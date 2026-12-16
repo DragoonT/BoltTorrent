@@ -19,7 +19,7 @@ pub enum Tone {
 pub fn tone(t: &Torrent) -> Tone {
     match t.state {
         StateName::Seeding => Tone::Green,
-        StateName::Checking | StateName::Downloading => Tone::Blue,
+        StateName::Checking | StateName::Moving | StateName::Downloading => Tone::Blue,
         StateName::Error => Tone::Red,
         // Waiting for the adapter is not the torrent's fault: the title bar and the graph say
         // it once.
@@ -32,6 +32,7 @@ pub fn state_word(t: &Torrent) -> &'static str {
         StateName::Seeding if t.kind == Kind::Intake => L("seeding", "раздаётся"),
         StateName::Seeding => L("sharing", "отдаёт"),
         StateName::Checking => L("checking", "проверка"),
+        StateName::Moving => L("moving files", "перенос файлов"),
         StateName::Downloading => L("downloading", "качается"),
         StateName::Queued => L("queued", "в очереди"),
         StateName::Paused => L("paused", "пауза"),
@@ -119,6 +120,10 @@ pub fn line(t: &Torrent, queue_no: Option<u32>) -> String {
                 format!("checking files · {p}"),
                 format!("проверка файлов · {p}"),
             );
+        }
+        StateName::Moving => {
+            let p = percent(t.check_fraction.unwrap_or(0.0) as f64);
+            return l2(format!("moving files · {p}"), format!("перенос файлов · {p}"));
         }
         _ => {}
     }
@@ -214,7 +219,7 @@ pub fn line(t: &Torrent, queue_no: Option<u32>) -> String {
         } else {
             of(t.progress_bytes, t.selected_bytes)
         }),
-        StateName::Error | StateName::Checking => {}
+        StateName::Error | StateName::Checking | StateName::Moving => {}
     }
     parts.join(" · ")
 }

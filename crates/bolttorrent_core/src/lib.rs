@@ -32,8 +32,8 @@ pub use config::{Config, DnsServer};
 /// BEP 52: the format of a torrent being created (v1, v2, hybrid).
 pub use librqbit::TorrentFormat;
 pub use engine::{
-    AddRequest, CreateRequest, Created, Engine, EngineOptions, FileStream, Preview, PreviewFile,
-    Source, validate_proxy,
+    AddRequest, Batch, CreateRequest, Created, Engine, EngineOptions, FileStream, Preview,
+    PreviewFile, Source, TorrentMeta, validate_proxy,
 };
 pub use i2p::{I2pSettings, I2pState, I2pView};
 pub use netx::{BanRule, NetExtras, NetExtrasStatus, NetExtrasView};

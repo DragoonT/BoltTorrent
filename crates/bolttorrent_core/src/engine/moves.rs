@@ -1,7 +1,29 @@
 //! Download relocation and the completion queue. The network lock is never held across a copy.
 use super::*;
 pub(super) mod journal;
+use std::sync::atomic::AtomicU64;
+
 use journal::{Journal, Stamp};
+
+/// How far a move is, in bytes; 0 of 0 while it waits for its turn.
+#[derive(Debug, Default)]
+pub(super) struct MoveShare {
+    done: AtomicU64,
+    total: AtomicU64,
+}
+
+impl MoveShare {
+    pub fn fraction(&self) -> f32 {
+        let done = self.done.load(Ordering::Relaxed);
+        let total = self.total.load(Ordering::Relaxed).max(1);
+        (done as f64 / total as f64).min(1.0) as f32
+    }
+
+    pub fn set(&self, done: u64, total: u64) {
+        self.total.store(total, Ordering::Relaxed);
+        self.done.store(done, Ordering::Relaxed);
+    }
+}
 
 impl Shared {
     /// Moves a download's files to `target` (multi-file torrents keep their own folder
@@ -28,6 +50,7 @@ impl Shared {
         );
         let target = std::path::absolute(&target)
             .with_context(|| format!("{} is not a valid folder path", target.display()))?;
+        let share = Arc::new(MoveShare::default());
         let (seed, meta, new_folder) = {
             let _guard = self.op_lock.lock().await;
             ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
@@ -126,6 +149,7 @@ impl Shared {
             self.moving
                 .lock()
                 .insert(hash.to_owned(), new_folder.clone());
+            self.move_shares.lock().insert(hash.to_owned(), share.clone());
             self.publish();
             (seed, meta, new_folder)
         };
@@ -143,7 +167,8 @@ impl Shared {
         let data = self.data_dir.clone();
         let id = hash.to_owned();
         let job = tokio::task::spawn_blocking(move || {
-            let journal = Journal::begin(&data, &id, &source, &destination, &files)?;
+            let mut journal = Journal::begin(&data, &id, &source, &destination, &files)?;
+            journal.share = share;
             let result = journal.transfer(true, &name);
             Ok::<_, anyhow::Error>((journal, files, result))
         })
@@ -188,6 +213,7 @@ impl Shared {
             Err(e) => Err(e),
         };
         let _guard = guard;
+        self.move_shares.lock().remove(hash);
         if result.is_err()
             && self
                 .data_dir
@@ -239,6 +265,7 @@ impl Shared {
             let hash = &pending.hash;
             let Ok(seed) = self.seed(hash) else { continue };
             if seed.kind != Kind::Intake || seed.finished_unix != Some(pending.finished_unix) {
+                self.move_shares.lock().remove(hash);
                 continue;
             }
             if self.moving.lock().contains_key(hash) {
@@ -299,13 +326,22 @@ impl Shared {
         // still ahead of the downloads that finished since.
         let mut queue = self.pending_moves.lock();
         for pending in again.into_iter().rev() {
+            if pending.done_event {
+                self.waits_to_move(&pending.hash);
+            }
             queue.push_front(pending);
         }
+    }
+
+    /// A download that just finished is not done yet: its files wait for their turn to move.
+    pub(super) fn waits_to_move(&self, hash: &str) {
+        self.move_shares.lock().entry(hash.to_owned()).or_default();
     }
 
     /// The "Download complete" event that waited for the move, recorded now that the files are
     /// where they stay (the new folder, or the old one when the move failed).
     fn report_done(&self, pending: &PendingMove) {
+        self.move_shares.lock().remove(&pending.hash);
         if !pending.done_event {
             return;
         }
@@ -341,10 +377,12 @@ struct MoveProgress<'a> {
     total: u64,
     done: u64,
     logged: Instant,
+    share: &'a MoveShare,
 }
 
 impl MoveProgress<'_> {
     fn report(&mut self, extra: u64) {
+        self.share.set(self.done.saturating_add(extra), self.total);
         if self.total > 0 && self.logged.elapsed() >= Duration::from_secs(3) {
             self.logged = Instant::now();
             let done = self.done.saturating_add(extra).min(self.total);

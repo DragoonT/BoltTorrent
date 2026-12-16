@@ -2945,6 +2945,10 @@ pub fn source_of(item: &str) -> Option<Source> {
 pub fn with_sample(h: Option<History>, s: &Snapshot) -> Option<History> {
     let Some(smp) = s.sample else { return h };
     let mut h = h?;
+    // The clock was set back: the engine moved what it has along, and so does this copy.
+    if smp.at_unix + 5 < h.end_unix {
+        h.end_unix = smp.at_unix.saturating_sub(1);
+    }
     if smp.at_unix <= h.end_unix {
         return Some(h);
     }
@@ -3011,6 +3015,15 @@ mod tests {
         assert_eq!(h2.up[SPAN - 1], s.sample.unwrap().up);
         assert_eq!(h2.air_up[SPAN - 1], s.sample.unwrap().air_up);
         assert!(h2.air_up[SPAN - 1] < h2.up[SPAN - 1], "Intake seeds too");
+
+        // The clock was three hours fast and was corrected: the graph goes on.
+        let fast = History {
+            end_unix: h2.end_unix + 3 * 3600,
+            ..h2.clone()
+        };
+        let h3 = with_sample(Some(fast), &s).unwrap();
+        assert_eq!(h3.end_unix, h2.end_unix);
+        assert_eq!(h3.up[..SPAN - 1], h2.up[1..]);
         // An old sample changes nothing.
         assert_eq!(with_sample(Some(h2.clone()), &s), Some(h2));
     }

@@ -199,6 +199,7 @@ fn both_move_paths_preserve_a_destination_created_after_preflight() {
         total: 4,
         done: 0,
         logged: Instant::now(),
+        share: &Default::default(),
     };
     assert!(move_file(&src, &dst, &mut progress, None).is_err());
     assert!(copy_to_volume(&src, &dst, &mut progress, None).is_err());
@@ -295,6 +296,11 @@ fn shutdown_during_move(timed: bool) {
         let moved = engine.move_storage(&hash, root.join("out"));
         tokio::task::yield_now().await;
         assert!(engine.shared.moving.lock().contains_key(&hash));
+        let state = || engine.snapshot().torrents[0].state.clone();
+        assert_eq!(state(), SeedState::Moving { fraction: 0.0 });
+        engine.shared.move_shares.lock()[&hash].set(1, 4);
+        engine.shared.publish();
+        assert_eq!(state(), SeedState::Moving { fraction: 0.25 });
         assert!(engine.moves_running());
         let shutdown = async {
             if timed {
@@ -313,6 +319,9 @@ fn shutdown_during_move(timed: bool) {
         assert_eq!(store.find(&hash).unwrap().folder, root.join("out"));
         assert_eq!(fs::read(root.join("out/file")).unwrap(), b"data");
         moved.await.unwrap();
+        assert!(engine.shared.move_shares.lock().is_empty());
+        engine.shared.publish();
+        assert!(!matches!(engine.snapshot().torrents[0].state, SeedState::Moving { .. }));
     });
 }
 
@@ -366,6 +375,7 @@ async fn completion_respects_a_manual_move_and_reports_only_after_the_move() {
     sh.store.lock().settings.move_completed_to = Some(root.join("out"));
     for h in [&hash, &other] {
         sh.store.lock().find_mut(h).unwrap().finished_unix = Some(2);
+        sh.waits_to_move(h);
         sh.pending_moves.lock().push_back(PendingMove {
             hash: h.clone(),
             from: root.join("in"),
@@ -373,11 +383,15 @@ async fn completion_respects_a_manual_move_and_reports_only_after_the_move() {
             done_event: true,
         });
     }
+    sh.publish();
+    assert!(engine.snapshot().torrents.iter().all(|t| t.move_waits));
     engine
         .move_storage(&hash, root.join("manual"))
         .await
         .unwrap();
     sh.run_pending_moves().await;
+    sh.publish();
+    assert!(!engine.snapshot().torrents.iter().any(|t| t.move_waits));
     assert_eq!(fs::read(root.join("manual/file")).unwrap(), b"data");
     assert_eq!(fs::read(root.join("out/other")).unwrap(), b"also");
     assert_eq!(
@@ -412,4 +426,96 @@ async fn older_overlapping_records_block_both_owners_and_keep_shared_data() {
     reopened.remove(&other, false).await.unwrap();
     reopened.remove(&hash, true).await.unwrap();
     assert!(!root.join("in/file").exists());
+}
+
+fn saved(dir: &tempfile::TempDir, name: &str) -> crate::store::Store {
+    // A copy: `Store::load` of the backup must not look for a backup of its own.
+    let copy = tempfile::tempdir().unwrap();
+    let path = copy.path().join("seeds.json");
+    fs::copy(dir.path().join("state").join(name), &path).unwrap();
+    crate::store::Store::load(path).unwrap()
+}
+
+/// A command on the whole list is one change of it: the copy kept beside the list is the list
+/// as it was before the command, not one of many steps on the way.
+#[tokio::test]
+async fn a_command_on_many_torrents_saves_the_list_once() {
+    let (dir, engine, first) = setup().await;
+    let mut hashes = vec![first];
+    for id in 2..=12 {
+        let name = format!("file{id}");
+        hashes.push(download(&engine, dir.path(), &name, id).await.unwrap());
+    }
+    let paused = |name: &str| {
+        let seeds = saved(&dir, name).seeds;
+        seeds.iter().filter(|s| s.pause_reason == Some(PauseReason::Manual)).count()
+    };
+    let in_list = |name: &str| saved(&dir, name).seeds.len();
+    engine.save_now();
+
+    let mut wanted = hashes.clone();
+    wanted.push("ffff".into());
+    let batch = engine.set_paused_many(wanted, true).await.unwrap();
+    assert_eq!(batch.done.len(), hashes.len());
+    assert_eq!(batch.failed.len(), 1, "{batch:?}");
+    assert_eq!(batch.failed[0].0, "ffff");
+    assert!(batch.failed[0].1.contains("not found"), "{batch:?}");
+    assert_eq!((paused("seeds.json"), paused("seeds.json.bak")), (hashes.len(), 0));
+    let again = engine.pause_all(None, true).await.unwrap();
+    assert_eq!(again, Batch::default(), "nothing is left to pause");
+
+    let edits = hashes.iter().map(|hash| TorrentMeta {
+        hash: hash.clone(),
+        name: None,
+        category: None,
+        tags: vec![" new ".into(), "new".into()],
+    });
+    let batch = engine.set_torrents_meta(edits.collect()).await.unwrap();
+    assert_eq!((batch.done.len(), batch.failed.len()), (hashes.len(), 0));
+    assert!(saved(&dir, "seeds.json").seeds.iter().all(|s| s.tags == ["new"]));
+    assert!(saved(&dir, "seeds.json.bak").seeds.iter().all(|s| s.tags.is_empty()));
+
+    let gone = hashes.split_off(2);
+    let batch = engine.remove_many(gone.clone(), false).await.unwrap();
+    assert_eq!((batch.done.len(), batch.failed.len()), (gone.len(), 0));
+    assert_eq!((in_list("seeds.json"), in_list("seeds.json.bak")), (2, 12));
+    assert_eq!(engine.snapshot().torrents.len(), 2);
+}
+
+/// "Pause all" and "Resume all" are about what runs and what was paused by hand. A download
+/// done at its limit keeps its state and its limits; resumed on purpose it seeds without them.
+#[tokio::test]
+async fn resume_all_leaves_the_finished_ones_and_their_limits_alone() {
+    let (dir, engine, done) = setup().await;
+    let other = download(&engine, dir.path(), "other", 2).await.unwrap();
+    {
+        let mut store = engine.shared.store.lock();
+        store.settings.default_ratio_limit = Some(2.0);
+        let seed = store.find_mut(&done).unwrap();
+        seed.finished_unix = Some(5);
+        seed.uploaded_total = 1_000;
+        seed.share.ratio_global = true;
+        seed.set_pause_reason(Some(PauseReason::Ratio));
+    }
+    let reason = |hash: &str| engine.shared.seed(hash).unwrap().pause_reason;
+    let follows = |hash: &str| engine.shared.seed(hash).unwrap().share.ratio_global;
+    let only = std::slice::from_ref::<String>;
+
+    assert_eq!(engine.pause_all(None, true).await.unwrap().done, only(&other));
+    assert_eq!(reason(&done), Some(PauseReason::Ratio));
+    assert_eq!(engine.pause_all(None, false).await.unwrap().done, only(&other));
+    assert_eq!(reason(&done), Some(PauseReason::Ratio));
+    assert!(follows(&done));
+
+    // Both picked: the paused one is what "resume" was for.
+    engine.set_paused(&other, true).await.unwrap();
+    let both = vec![done.clone(), other.clone()];
+    let batch = engine.set_paused_many(both.clone(), false).await.unwrap();
+    assert_eq!(batch.done, only(&other));
+    assert!(batch.unlimited.is_empty() && follows(&done));
+    // Nothing else to resume among them: the finished one it is, and its limit goes.
+    let batch = engine.set_paused_many(both, false).await.unwrap();
+    assert_eq!(batch.unlimited, only(&done));
+    assert_eq!(reason(&done), None);
+    assert!(!follows(&done));
 }

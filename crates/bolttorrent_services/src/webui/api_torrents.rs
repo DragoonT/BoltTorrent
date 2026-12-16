@@ -14,7 +14,7 @@ use serde_json::{Map, Value, json};
 use bolttorrent_core::{
     web_seeds::HttpSource,
     AddOptions, AddRequest, Category, ContentLayout, Kind, LimitChoice, SeedLimits, Source,
-    StopCondition, TorrentRow,
+    StopCondition, TorrentMeta, TorrentRow,
 };
 
 use super::{
@@ -28,6 +28,34 @@ use super::{
     qb,
 };
 use crate::state::AppState;
+
+/// A torrent's name, category and tags as they are.
+fn meta_of(t: &TorrentRow) -> TorrentMeta {
+    TorrentMeta {
+        hash: t.info_hash.clone(),
+        name: t.display_name.clone(),
+        category: t.category.clone(),
+        tags: t.tags.clone(),
+    }
+}
+
+/// Gives the torrents of `hashes` the name, category and tags `edit` makes for each, the
+/// changed ones in one go.
+async fn relabel(ctx: &Ctx<'_>, edit: impl Fn(&TorrentRow) -> TorrentMeta) -> ApiResult {
+    let (hashes, all) = ctx.hashes()?;
+    let hashes: HashSet<String> = hashes.into_iter().collect();
+    let edits: Vec<TorrentMeta> = {
+        let snap = ctx.state.engine.snapshot();
+        snap.torrents
+            .iter()
+            .filter(|t| hashes.contains(&t.info_hash))
+            .map(|t| (t, edit(t)))
+            .filter(|(t, e)| e.category != t.category || e.tags != t.tags)
+            .map(|(_, e)| e)
+            .collect()
+    };
+    Ctx::answer(all, ctx.state.engine.set_torrents_meta(edits).await?)
+}
 
 pub async fn call(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
     let engine = ctx.state.engine.clone();
@@ -72,34 +100,24 @@ pub async fn call(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
             ));
             Ok(r)
         }
-        "stop" | "pause" => {
-            ctx.each(|h| {
-                let e = engine.clone();
-                async move { e.set_paused(&h, true).await }
-            })
-            .await
-        }
-        "start" | "resume" => {
-            ctx.each(|h| {
-                let e = engine.clone();
-                async move { e.set_paused(&h, false).await }
-            })
-            .await
+        "stop" | "pause" | "start" | "resume" => {
+            let paused = matches!(name, "stop" | "pause");
+            let (hashes, all) = ctx.hashes()?;
+            let batch = if all {
+                engine.pause_all(None, paused).await?
+            } else {
+                engine.set_paused_many(hashes, paused).await?
+            };
+            Ctx::answer(all, batch)
         }
         "delete" => {
             let files = ctx.p.bool("deleteFiles").unwrap_or(false);
-            ctx.each(|h| {
-                let e = engine.clone();
-                async move { e.remove(&h, files).await }
-            })
-            .await
+            let (hashes, all) = ctx.hashes()?;
+            Ctx::answer(all, engine.remove_many(hashes, files).await?)
         }
         "recheck" => {
-            ctx.each(|h| {
-                let e = engine.clone();
-                async move { e.recheck(&h).await }
-            })
-            .await
+            let (hashes, all) = ctx.hashes()?;
+            Ctx::answer(all, engine.recheck_many(hashes).await?)
         }
         "reannounce" => {
             ctx.each(|h| {
@@ -246,21 +264,9 @@ pub async fn call(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
                 existing_category(ctx.state, &cat)
                     .ok_or_else(|| conflict("Category name does not exist"))?
             };
-            let state = ctx.state.clone();
-            ctx.each(|h| {
-                let (state, cat) = (state.clone(), cat.clone());
-                async move {
-                    let t = row(&state, &h)?;
-                    state
-                        .engine
-                        .set_torrent_meta(
-                            &h,
-                            t.display_name.clone(),
-                            (!cat.is_empty()).then_some(cat),
-                            t.tags.clone(),
-                        )
-                        .await
-                }
+            relabel(ctx, |t| TorrentMeta {
+                category: (!cat.is_empty()).then(|| cat.clone()),
+                ..meta_of(t)
             })
             .await
         }
@@ -295,65 +301,37 @@ pub async fn call(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
             let gone = tag_list(ctx.need("tags")?);
             ctx.state.webui.tags.lock().retain(|t| !gone.contains(t));
             ctx.state.webui.save_tags();
+            let mut edits: Vec<TorrentMeta> = Vec::new();
             for t in engine.snapshot().torrents.iter() {
                 if t.tags.iter().any(|x| gone.contains(x)) {
-                    let tags = t
-                        .tags
-                        .iter()
-                        .filter(|x| !gone.contains(x))
-                        .cloned()
-                        .collect();
-                    engine
-                        .set_torrent_meta(
-                            &t.info_hash,
-                            t.display_name.clone(),
-                            t.category.clone(),
-                            tags,
-                        )
-                        .await?;
+                    let mut edit = meta_of(t);
+                    edit.tags.retain(|x| !gone.contains(x));
+                    edits.push(edit);
                 }
             }
-            Ok(Reply::ok())
+            Ctx::answer(false, engine.set_torrents_meta(edits).await?)
         }
         "addTags" | "removeTags" | "setTags" => {
             let given = tag_list(ctx.p.get("tags").unwrap_or(""));
             if name != "removeTags" {
                 remember_tags(ctx.state, &given);
             }
-            let state = ctx.state.clone();
-            let mode = name.to_owned();
-            ctx.each(|h| {
-                let (state, given, mode) = (state.clone(), given.clone(), mode.clone());
-                async move {
-                    let t = row(&state, &h)?;
-                    let tags: Vec<String> = match mode.as_str() {
-                        "addTags" => {
-                            let mut tags = t.tags.clone();
-                            for g in &given {
-                                if !tags.contains(g) {
-                                    tags.push(g.clone());
-                                }
+            relabel(ctx, |t| {
+                let mut edit = meta_of(t);
+                match name {
+                    "addTags" => {
+                        for g in &given {
+                            if !edit.tags.contains(g) {
+                                edit.tags.push(g.clone());
                             }
-                            tags
                         }
-                        // an empty list removes every tag
-                        "removeTags" if given.is_empty() => Vec::new(),
-                        "removeTags" => t
-                            .tags
-                            .iter()
-                            .filter(|x| !given.contains(x))
-                            .cloned()
-                            .collect(),
-                        _ => given,
-                    };
-                    if tags == t.tags {
-                        return Ok(());
                     }
-                    state
-                        .engine
-                        .set_torrent_meta(&h, t.display_name.clone(), t.category.clone(), tags)
-                        .await
+                    // an empty list removes every tag
+                    "removeTags" if given.is_empty() => edit.tags.clear(),
+                    "removeTags" => edit.tags.retain(|x| !given.contains(x)),
+                    _ => edit.tags = given.clone(),
                 }
+                edit
             })
             .await
         }

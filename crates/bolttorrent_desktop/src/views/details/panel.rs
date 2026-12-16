@@ -98,6 +98,12 @@ fn status(t: &Torrent, place: Option<u32>, p: &Palette) -> (Hsla, bool, String, 
             L("Checking the files", "Проверка файлов").into(),
             percent(f64::from(t.check_fraction.unwrap_or(0.))),
         ),
+        StateName::Moving => (
+            p.text_2,
+            false,
+            L("Moving the files", "Перенос файлов").into(),
+            percent(f64::from(t.check_fraction.unwrap_or(0.))),
+        ),
         StateName::WaitingAdapter => (
             p.amber,
             false,
@@ -640,8 +646,9 @@ impl DetailsView {
         let (dot, glow, word, rest) = status(t, place, p);
         let red = t.error.is_some();
 
-        // The big figure: the copies given away, or the share while it downloads or checks.
-        let checking = t.state == StateName::Checking;
+        // The big figure: the copies given away, or the share while it downloads, or while its
+        // files are checked or moved.
+        let checking = t.state.on_files();
         let share_view = checking || (!air && !t.finished);
         let (digits, unit) = if share_view {
             let f = if checking {
@@ -1106,16 +1113,7 @@ impl DetailsView {
                 let (hp, paused) = (h.clone(), act == MainAct::Resume);
                 wide.debug_selector(|| "panel-pause".into())
                     .on_click(cx.listener(move |this, _, _, cx| {
-                    let h = hp.clone();
-                    this.fire(
-                        if paused {
-                            L("Couldn't resume", "Не удалось продолжить")
-                        } else {
-                            L("Couldn't pause", "Не удалось поставить на паузу")
-                        },
-                        move |b| b.set_paused(&h, !paused),
-                        cx,
-                    );
+                    crate::views::list::actions::set_paused(&this.model, vec![hp.clone()], !paused, cx);
                 }))
             }
         };

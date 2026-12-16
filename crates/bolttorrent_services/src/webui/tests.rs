@@ -772,6 +772,17 @@ async fn add_list_filter_sync_and_change_torrents() {
     let page = t.json("torrents/info?sort=name&limit=1&offset=1").await;
     assert_eq!(page.as_array().unwrap().len(), 1);
     assert_eq!(page[0]["name"], "beta.bin");
+    // stopping and starting them all, or the ones named; a hash nobody has is left out
+    for (call, hashes, running) in [
+        ("torrents/stop", "all".to_owned(), 0),
+        ("torrents/start", format!("{hash_b}|{}", "0".repeat(40)), 1),
+        ("torrents/start", "all".to_owned(), 2),
+        ("torrents/stop", hash_b.clone(), 1),
+    ] {
+        assert_eq!(t.post(call, &[("hashes", &hashes)]).await.0, 200);
+        let now = t.json("torrents/info?filter=running").await;
+        assert_eq!(now.as_array().unwrap().len(), running, "{call} {hashes}");
+    }
     let by_hash = t.json(&format!("torrents/info?hashes={hash_b}")).await;
     assert_eq!(by_hash.as_array().unwrap().len(), 1);
 

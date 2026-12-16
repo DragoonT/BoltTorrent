@@ -51,7 +51,7 @@ use crate::{
     views::{
         details::DetailsView,
         drag,
-        list::{actions as row_actions, sort::paused_now},
+        list::{actions as row_actions, sort::starts},
         popout,
         stats::StatsView,
     },
@@ -211,7 +211,7 @@ impl Status {
         use StateName as S;
         match self {
             Status::All => true,
-            Status::Downloading => t.state == S::Downloading,
+            Status::Downloading => t.state == S::Downloading || (t.state == S::Moving && !t.finished),
             Status::Seeding => t.state == S::Seeding,
             Status::Completed => complete(t),
             Status::Paused => matches!(t.state, S::Paused | S::Done),
@@ -227,7 +227,8 @@ pub fn complete(t: &Torrent) -> bool {
     t.finished
         || (t.selected_bytes > 0
             && t.progress_bytes >= t.selected_bytes
-            && !matches!(t.state, StateName::Checking | StateName::Error))
+            && !t.state.on_files()
+            && t.state != StateName::Error)
 }
 
 /// The site of a tracker host, the way a sidebar groups them: "bt4.example.net" → "example.net".
@@ -645,10 +646,8 @@ impl ClassicView {
     fn can_act(&self, cx: &App) -> (bool, bool, bool) {
         let targets = self.targets(cx);
         (
-            targets.iter().any(paused_now),
-            targets
-                .iter()
-                .any(|t| !paused_now(t) && t.state != StateName::Error),
+            targets.iter().any(starts),
+            targets.iter().any(|t| !starts(t)),
             !targets.is_empty(),
         )
     }
@@ -678,21 +677,17 @@ impl ClassicView {
     // ---- what the toolbar and the menus do ---------------------------------------------------
 
     fn start_selected(&mut self, cx: &mut Context<Self>) {
-        for t in self.targets(cx) {
-            if paused_now(&t) {
-                row_actions::set_paused(&self.model, &t.info_hash, false, cx);
-            }
-        }
+        self.set_paused_selected(false, cx);
     }
 
     fn pause_selected(&mut self, cx: &mut Context<Self>) {
-        for t in self
-            .targets(cx)
-            .into_iter()
-            .filter(|t| !paused_now(t) && t.state != StateName::Error)
-        {
-            row_actions::set_paused(&self.model, &t.info_hash, true, cx);
-        }
+        self.set_paused_selected(true, cx);
+    }
+
+    fn set_paused_selected(&mut self, paused: bool, cx: &mut Context<Self>) {
+        let targets = self.targets(cx).into_iter().filter(|t| starts(t) != paused);
+        let hashes = targets.map(|t| t.info_hash).collect();
+        row_actions::set_paused(&self.model, hashes, paused, cx);
     }
 
     fn remove_selected(&mut self, cx: &mut Context<Self>) {

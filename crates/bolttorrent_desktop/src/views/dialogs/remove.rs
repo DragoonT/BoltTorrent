@@ -15,7 +15,10 @@ use crate::{
     i18n::{L, Lang, count, lang},
     model::{AppModel, ToastTone},
     theme::{self, glyph},
-    views::dialogs::{Btn, DialogFocus, Frame, Shown, Size, btn, check, question, rich},
+    views::{
+        dialogs::{Btn, DialogFocus, Frame, Shown, Size, btn, check, question, rich},
+        list::actions::report_batch,
+    },
 };
 
 pub struct RemoveView {
@@ -46,7 +49,7 @@ impl RemoveView {
     fn remove(&mut self, cx: &mut Context<Self>) {
         let model = self.model.clone();
         let with_files = self.with_files;
-        let list: Vec<(String, String, Kind)> = {
+        let list: Vec<(String, Kind)> = {
             let m = model.read(cx);
             let hashes = m.removing.clone().unwrap_or_default();
             m.snap
@@ -55,7 +58,7 @@ impl RemoveView {
                     s.torrents
                         .iter()
                         .filter(|t| hashes.contains(&t.info_hash))
-                        .map(|t| (t.info_hash.clone(), t.name.clone(), t.kind))
+                        .map(|t| (t.info_hash.clone(), t.kind))
                         .collect()
                 })
                 .unwrap_or_default()
@@ -64,28 +67,25 @@ impl RemoveView {
             m.ask_remove(None, cx);
             m.set_picked(Vec::new(), cx);
         });
+        // What goes with its files (Intake, when asked) and what only leaves the list.
+        let (with, without): (Vec<_>, Vec<_>) = list
+            .into_iter()
+            .partition(|(_, kind)| *kind == Kind::Intake && with_files);
+        let hashes = |l: Vec<(String, Kind)>| l.into_iter().map(|(h, _)| h).collect::<Vec<_>>();
+        let (with, without) = (hashes(with), hashes(without));
+        let backend = model.read(cx).backend();
         cx.spawn(async move |_: WeakEntity<Self>, cx: &mut AsyncApp| {
-            // What went with its files (Intake, when asked) and what only left the list.
-            let (mut deleted, mut removed) = (0, 0);
-            for (hash, name, kind) in list {
-                let what = match lang() {
-                    Lang::En => format!("Couldn't remove “{name}”"),
-                    Lang::Ru => format!("Не удалось убрать «{name}»"),
-                };
-                let files = kind == Kind::Intake && with_files;
-                let task = model.update(cx, |m, cx| {
-                    let call = m.backend().remove(&hash, files);
-                    m.act(what, call, cx)
-                });
-                if task.await.is_some() {
-                    if files {
-                        deleted += 1;
-                    } else {
-                        removed += 1;
-                    }
+            let what = L("Couldn't remove", "Не удалось убрать");
+            let mut gone = [0, 0];
+            for (i, hashes) in [with, without].into_iter().enumerate() {
+                if hashes.is_empty() {
+                    continue;
                 }
+                let result = backend.remove_many(hashes, i == 0).await;
+                gone[i] = result.as_ref().map_or(0, |b| b.done.len());
+                model.update(cx, |m, cx| report_batch(m, what, result, None, cx));
             }
-            if let Some(text) = removed_text(deleted, removed) {
+            if let Some(text) = removed_text(gone[0], gone[1]) {
                 model.update(cx, |m, cx| {
                     m.toast(text, ToastTone::Ok, None, None, cx);
                 });

@@ -17,7 +17,7 @@ use chrono::{Datelike as _, TimeZone as _};
 use futures_timer::Delay;
 use parking_lot::Mutex;
 
-use super::{Backend, BackendEvent, Call, ready, types::*};
+use super::{Backend, BackendEvent, Batch, Call, TorrentMeta, ready, types::*};
 
 mod qb;
 use qb::{demo_peer_extra, demo_piece_availability};
@@ -2149,8 +2149,78 @@ impl State {
         Ok(hash)
     }
 
+    /// `Engine::set_paused_many` on the made-up list.
+    fn set_paused_many(&mut self, hashes: &[String], paused: bool) -> Batch {
+        let several = hashes.len() > 1;
+        let some_held = self
+            .torrents
+            .iter()
+            .any(|t| t.t.state == StateName::Paused && hashes.contains(&t.t.info_hash));
+        let mut batch = Batch::default();
+        for h in hashes {
+            let done = self.find(h).is_ok_and(|t| t.t.state == StateName::Done);
+            if several && done && (paused || some_held) {
+                continue;
+            }
+            if done && !paused {
+                batch.unlimited.push(h.clone());
+            }
+            match self.set_paused(h, paused) {
+                Ok(()) => batch.done.push(h.clone()),
+                Err(e) => batch.failed.push((h.clone(), format!("{e:#}"))),
+            }
+        }
+        batch
+    }
+
+    /// `Engine::pause_all` on the made-up list.
+    fn pause_all(&mut self, kind: Option<Kind>, paused: bool) -> Batch {
+        use StateName::{Done, Error, Paused};
+        let hashes = self
+            .torrents
+            .iter()
+            .filter(|t| kind.is_none_or(|k| t.t.kind == k))
+            .filter(|t| match paused {
+                true => !matches!(t.t.state, Paused | Done | Error),
+                false => t.t.state == Paused,
+            })
+            .map(|t| t.t.info_hash.clone());
+        let hashes: Vec<String> = hashes.collect();
+        self.set_paused_many(&hashes, paused)
+    }
+
+    /// One call after another on the made-up list, with the answer of a batch.
+    fn each(
+        &mut self,
+        hashes: Vec<String>,
+        mut act: impl FnMut(&mut Self, &str) -> anyhow::Result<()>,
+    ) -> Batch {
+        let mut batch = Batch::default();
+        for h in hashes {
+            match act(self, &h) {
+                Ok(()) => batch.done.push(h),
+                Err(e) => batch.failed.push((h, format!("{e:#}"))),
+            }
+        }
+        batch
+    }
+
+    fn set_torrent_meta(&mut self, edit: TorrentMeta) -> anyhow::Result<()> {
+        let t = self.find(&edit.hash)?;
+        let name = edit.name.map(|n| n.trim().to_owned());
+        t.t.display_name = name.filter(|n| !n.is_empty());
+        t.t.name = t.t.display_name.clone().unwrap_or_else(|| t.t.original_name.clone());
+        t.t.category = edit.category;
+        t.t.tags = edit.tags;
+        self.emit();
+        Ok(())
+    }
+
     fn set_paused(&mut self, h: &str, paused: bool) -> anyhow::Result<()> {
         let t = self.find(h)?;
+        if !paused {
+            t.t.error = None;
+        }
         if paused {
             t.t.state = StateName::Paused;
             t.t.pause_reason = Some(PauseReason::Manual);
@@ -3207,16 +3277,24 @@ impl Backend for DemoBackend {
         self.later(200, move |s| s.add(req))
     }
 
-    fn set_paused(&self, hash: &str, paused: bool) -> Call<()> {
-        self.now(|s| s.set_paused(hash, paused))
+    fn set_paused(&self, hashes: Vec<String>, paused: bool) -> Call<Batch> {
+        self.now(|s| Ok(s.set_paused_many(&hashes, paused)))
+    }
+
+    fn pause_all(&self, kind: Option<Kind>, paused: bool) -> Call<Batch> {
+        self.now(|s| Ok(s.pause_all(kind, paused)))
     }
 
     fn recheck(&self, hash: &str) -> Call<()> {
         self.now(|s| s.recheck(hash))
     }
 
-    fn remove(&self, hash: &str, delete_files: bool) -> Call<()> {
-        self.now(|s| s.remove(hash, delete_files))
+    fn recheck_many(&self, hashes: Vec<String>) -> Call<Batch> {
+        self.now(|s| Ok(s.each(hashes, |s, h| s.recheck(h))))
+    }
+
+    fn remove_many(&self, hashes: Vec<String>, delete_files: bool) -> Call<Batch> {
+        self.now(|s| Ok(s.each(hashes, |s, h| s.remove(h, delete_files))))
     }
 
     fn set_files(&self, hash: &str, files: Vec<u32>) -> Call<()> {
@@ -3452,21 +3530,28 @@ impl Backend for DemoBackend {
     }
 
     fn move_storage(&self, hash: &str, folder: String) -> Call<()> {
-        if let Err(e) = self
+        let before = match self
             .now(|s| {
-                if s.find(hash)?.t.kind == Kind::Air {
+                let t = &mut s.find(hash)?.t;
+                if t.kind == Kind::Air {
                     bail!("Air's files are never moved: they are seeded where they are");
                 }
-                Ok(())
+                let before = t.state;
+                t.state = StateName::Moving;
+                t.check_fraction = Some(0.43);
+                s.emit();
+                Ok(before)
             })
             .now_or_never_result()
         {
-            return ready(Err(e));
-        }
+            Ok(before) => before,
+            Err(e) => return ready(Err(e)),
+        };
         let hash = hash.to_owned();
         self.later(900, move |s| {
             let t = s.find(&hash)?;
             t.t.folder = format!("{folder}\\{}", t.t.original_name);
+            (t.t.state, t.t.check_fraction) = (before, None);
             // It stood on a full disk: from the new place it goes on.
             if t.t.state == StateName::Error {
                 t.t.state = StateName::Downloading;
@@ -3553,17 +3638,26 @@ impl Backend for DemoBackend {
         category: Option<String>,
         tags: Vec<String>,
     ) -> Call<()> {
+        let edit = TorrentMeta {
+            hash: hash.to_owned(),
+            name,
+            category,
+            tags,
+        };
+        self.now(|s| s.set_torrent_meta(edit))
+    }
+
+    fn set_torrents_meta(&self, edits: Vec<TorrentMeta>) -> Call<Batch> {
         self.now(|s| {
-            let t = s.find(hash)?;
-            t.t.display_name = name.map(|n| n.trim().to_owned()).filter(|n| !n.is_empty());
-            t.t.name =
-                t.t.display_name
-                    .clone()
-                    .unwrap_or_else(|| t.t.original_name.clone());
-            t.t.category = category;
-            t.t.tags = tags;
-            s.emit();
-            Ok(())
+            let mut batch = Batch::default();
+            for edit in edits {
+                let hash = edit.hash.clone();
+                match s.set_torrent_meta(edit) {
+                    Ok(()) => batch.done.push(hash),
+                    Err(e) => batch.failed.push((hash, format!("{e:#}"))),
+                }
+            }
+            Ok(batch)
         })
     }
 

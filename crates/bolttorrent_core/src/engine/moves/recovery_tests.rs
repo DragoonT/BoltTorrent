@@ -110,6 +110,7 @@ fn interrupted_batch(volume: Option<&Path>) {
         total: 8,
         done: 0,
         logged: Instant::now(),
+        share: &plan.share,
     };
     move_file(
         &from.join("one"),

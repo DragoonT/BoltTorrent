@@ -10,7 +10,7 @@ use std::{
 use hyper::{Method, StatusCode, header};
 use serde_json::{Map, Value, json};
 
-use bolttorrent_core::{SpeedMode, TorrentRow};
+use bolttorrent_core::{Batch, SpeedMode, TorrentRow};
 
 use super::{
     api_app, api_extra, api_torrents, auth,
@@ -113,6 +113,14 @@ impl Ctx<'_> {
                 .collect(),
             false,
         ))
+    }
+
+    /// The answer to a command the engine did on all of `hashes` at once, by the rule of `each`.
+    pub fn answer(all: bool, batch: Batch) -> ApiResult {
+        match batch.failed.into_iter().next() {
+            Some((_, why)) if !all => Err(anyhow::anyhow!(why).into()),
+            _ => Ok(Reply::ok()),
+        }
     }
 
     /// Runs `f` for each torrent of `hashes`. With `all`, a torrent that refuses is skipped;

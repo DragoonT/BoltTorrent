@@ -43,12 +43,21 @@ pub enum StateName {
     /// Intake only: its session on the regular network is not running yet.
     WaitingNetwork,
     Checking,
+    /// Its files are on their way to another folder, or wait for their turn.
+    Moving,
     Seeding,
     Downloading,
     Queued,
     Paused,
     Done,
     Error,
+}
+
+impl StateName {
+    /// Its files are checked or moved: its bar and its percent are of that (`check_fraction`).
+    pub fn on_files(self) -> bool {
+        matches!(self, StateName::Checking | StateName::Moving)
+    }
 }
 
 /// What the biggest file of a torrent is, for the library tiles.
@@ -91,7 +100,7 @@ pub struct Torrent {
     pub name: String,
     pub kind: Kind,
     pub state: StateName,
-    /// 0..1 while state is `Checking`.
+    /// 0..1 while state is `Checking` or `Moving`: how far the check or the move is.
     pub check_fraction: Option<f32>,
     pub total_bytes: u64,
     /// Bytes of the chosen files (all of them for air).

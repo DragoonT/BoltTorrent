@@ -96,7 +96,7 @@ mod progress {
         if running().next().is_some() {
             return TaskbarState::Normal(done, total);
         }
-        if snap.torrents.iter().any(|t| t.state == StateName::Checking) {
+        if snap.torrents.iter().any(|t| t.state.on_files()) {
             return TaskbarState::Checking;
         }
         if unfinished().next().is_some() && unfinished().all(|t| t.state == StateName::Paused) {

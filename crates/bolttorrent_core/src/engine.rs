@@ -62,6 +62,8 @@ use crate::{
     telemetry::{Fetching, Observation, Telemetry, unix_now},
 };
 
+mod batch;
+pub use batch::{Batch, TorrentMeta};
 mod extras;
 mod i2p_api;
 mod qb_disk;
@@ -297,6 +299,23 @@ impl std::fmt::Display for MoveBusy {
 
 impl std::error::Error for MoveBusy {}
 
+/// A .torrent file downloaded for a preview.
+struct FetchedUrl {
+    kind: Kind,
+    url: String,
+    hash: Id20,
+    bytes: Bytes,
+    at: Instant,
+}
+
+/// A release is often updated under the same address: after this long the address is asked again.
+const FETCHED_URL_LIFE: Duration = Duration::from_secs(10 * 60);
+
+/// How many magnet links look for their metadata at the same time in one session.
+const MAGNET_LOOKUPS: usize = 8;
+
+type MagnetLock = Arc<tokio::sync::Mutex<()>>;
+
 struct Shared {
     cfg: Config,
     data_dir: PathBuf,
@@ -309,11 +328,14 @@ struct Shared {
     shutdown: CancellationToken,
     notice: Mutex<Option<String>>,
     metadata: Mutex<HashMap<String, Arc<Metainfo>>>,
-    air_magnet_lock: tokio::sync::Mutex<()>,
-    intake_magnet_lock: tokio::sync::Mutex<()>,
+    /// One lookup per magnet link: whoever else asks for the same one waits and takes its answer.
+    magnet_locks: Mutex<HashMap<(Kind, Id20), MagnetLock>>,
+    air_magnet_slots: tokio::sync::Semaphore,
+    intake_magnet_slots: tokio::sync::Semaphore,
     magnets: Mutex<VecDeque<(Kind, Id20, ResolvedMagnet)>>,
-    /// Full metainfo downloaded from each URL, including its tracker fields.
-    urls: Mutex<VecDeque<(Kind, String, Id20, Bytes)>>,
+    /// Full metainfo downloaded from each URL, including its tracker fields: from a preview to
+    /// its add, so a one-time link is asked once.
+    urls: Mutex<VecDeque<FetchedUrl>>,
     telemetry: Mutex<Telemetry>,
     adapter_was_down: Mutex<bool>,
     peer_upload_samples: Mutex<PeerUploadSamples>,
@@ -327,6 +349,8 @@ struct Shared {
     /// Downloads whose files are being moved, with their new folder. They stay out of the
     /// session until the move ends, and their new paths count as taken.
     moving: Mutex<HashMap<String, PathBuf>>,
+    /// How far each of them is, and the just finished ones waiting for their turn to move.
+    move_shares: Mutex<HashMap<String, Arc<moves::MoveShare>>>,
     /// Moves release op_lock for slow copies. Shutdown still needs their commit or rollback.
     moves_in_flight: tokio::sync::RwLock<()>,
     /// Finished downloads waiting to be moved to `move_completed_to`, oldest first. One worker
@@ -460,8 +484,9 @@ impl Engine {
             shutdown: CancellationToken::new(),
             notice: Mutex::new(None),
             metadata: Mutex::new(metadata),
-            air_magnet_lock: tokio::sync::Mutex::new(()),
-            intake_magnet_lock: tokio::sync::Mutex::new(()),
+            magnet_locks: Mutex::new(HashMap::new()),
+            air_magnet_slots: tokio::sync::Semaphore::new(MAGNET_LOOKUPS),
+            intake_magnet_slots: tokio::sync::Semaphore::new(MAGNET_LOOKUPS),
             magnets: Mutex::new(VecDeque::new()),
             urls: Mutex::new(VecDeque::new()),
             telemetry: Mutex::new(telemetry),
@@ -475,6 +500,7 @@ impl Engine {
             upload_limiter,
             supervisor: Mutex::new(None),
             moving: Mutex::new(HashMap::new()),
+            move_shares: Mutex::new(HashMap::new()),
             moves_in_flight: tokio::sync::RwLock::new(()),
             pending_moves: Mutex::new(VecDeque::new()),
             move_worker: AtomicBool::new(false),
@@ -594,9 +620,8 @@ impl Engine {
         hash: &str,
         paused: bool,
     ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
-        let hash = hash.to_owned();
-        self.on_rt(async move { sh.set_paused(&hash, paused).await })
+        let done = self.pause_one(hash, paused);
+        async move { done.await.map(drop) }
     }
 
     /// Applies a disk guard decision only while the torrent still matches the checked folder
@@ -1000,8 +1025,8 @@ impl Engine {
             .map(|(_, _, cached)| &cached.bytes)
             .chain(
                 urls.iter()
-                    .filter(|(_, _, hash, _)| *hash == id)
-                    .map(|(_, _, _, bytes)| bytes),
+                    .filter(|fetched| fetched.hash == id)
+                    .map(|fetched| &fetched.bytes),
             );
         let first = versions.next()?;
         versions.all(|bytes| bytes == first).then(|| first.to_vec())
@@ -1291,7 +1316,15 @@ impl Engine {
         let sh = self.shared.clone();
         let hash = hash.to_owned();
         // A download in automatic mode follows its new category (`placing.rs`).
-        self.on_rt(async move { sh.set_meta_following(&hash, name, category, tags).await })
+        self.on_rt(async move {
+            let edit = TorrentMeta {
+                hash,
+                name,
+                category,
+                tags,
+            };
+            sh.set_meta_following(vec![edit]).await?.one().map(drop)
+        })
     }
 
     pub fn torrent_info(&self, hash: &str) -> anyhow::Result<TorrentInfo> {
@@ -1532,7 +1565,13 @@ impl Shared {
             }
         };
         match (current, probe) {
-            (Some(cur), Ok(now)) if cur == now => {}
+            (Some(cur), Ok(now)) if cur.same_for_air(&now, self.cfg.ipv6) => {
+                if cur != now
+                    && let Link::Up { adapter, .. } = &mut self.view.lock().link
+                {
+                    *adapter = now;
+                }
+            }
             (Some(_), Ok(now)) => {
                 self.adapter_lost("Adapter address changed");
                 self.stop_session(Kind::Air, "Adapter address changed")
@@ -1576,10 +1615,10 @@ impl Shared {
             }
         } else {
             let current = self.view.lock().intake_binding.clone();
-            if current.is_some()
+            if let Some(current) = current
                 && !self
                     .intake_binding()
-                    .is_ok_and(|binding| binding == current)
+                    .is_ok_and(|now| now.is_some_and(|now| current.still_holds(&now)))
             {
                 self.restart_session(Kind::Intake, "Intake adapter changed")
                     .await;
@@ -2829,8 +2868,8 @@ impl Shared {
             .urls
             .lock()
             .iter()
-            .find(|(k, u, _, _)| *k == kind && u == url)
-            .map(|(_, _, _, bytes)| bytes.clone());
+            .find(|f| f.kind == kind && f.url == url && f.at.elapsed() < FETCHED_URL_LIFE)
+            .map(|f| f.bytes.clone());
         if let Some(bytes) = cached {
             return Ok(ResolvedMagnet {
                 bytes,
@@ -2875,10 +2914,21 @@ impl Shared {
             peers: Vec::new(),
         };
         let mut urls = self.urls.lock();
-        urls.retain(|(k, u, _, _)| *k != kind || u != url);
-        urls.push_front((kind, url.to_owned(), hash, resolved.bytes.clone()));
+        urls.retain(|f| f.kind != kind || f.url != url);
+        urls.push_front(FetchedUrl {
+            kind,
+            url: url.to_owned(),
+            hash,
+            bytes: resolved.bytes.clone(),
+            at: Instant::now(),
+        });
         urls.truncate(32);
         Ok(resolved)
+    }
+
+    /// The torrent is in the list now: its link is asked again the next time.
+    fn forget_urls(&self, info_hash: &str) {
+        self.urls.lock().retain(|f| f.hash.as_string() != info_hash);
     }
 
     async fn load_magnet(
@@ -2895,16 +2945,25 @@ impl Shared {
             .as_id20()
             .or_else(|| magnet.as_id32().map(|h| h.truncate_for_dht()))
             .context("Magnet link has no info hash")?;
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+        let minute = Duration::from_secs(60);
         let timeout_message = "Could not fetch magnet metadata within 60 seconds";
+        // Somebody waits in front of a preview: it stands in no queue.
+        let mut _slot = None;
         if preview {
             self.require_session(kind)?;
+        } else if self.cached_magnet(kind, hash).is_none() {
+            let slots = match kind {
+                Kind::Air => &self.air_magnet_slots,
+                Kind::Intake => &self.intake_magnet_slots,
+            };
+            _slot = Some(slots.acquire().await?);
         }
-        let lock = match kind {
-            Kind::Air => &self.air_magnet_lock,
-            Kind::Intake => &self.intake_magnet_lock,
+        let lock = {
+            let mut locks = self.magnet_locks.lock();
+            locks.retain(|_, lock| Arc::strong_count(lock) > 1);
+            locks.entry((kind, hash)).or_default().clone()
         };
-        let _guard = tokio::time::timeout_at(deadline, lock.lock())
+        let _guard = tokio::time::timeout(minute, lock.lock())
             .await
             .context(timeout_message)?;
         let session = self.session(kind);
@@ -2947,7 +3006,7 @@ impl Shared {
         let resolved = tokio::select! {
             biased;
             _ = token.cancelled() => bail!(network_unavailable(kind)),
-            result = tokio::time::timeout_at(deadline, session.add_torrent(
+            result = tokio::time::timeout(minute, session.add_torrent(
                 AddTorrent::from_url(link),
                 Some(AddTorrentOptions {
                     list_only: true,
@@ -3022,6 +3081,7 @@ impl Shared {
         let source = self.load_source(req.kind, &req.source, false).await?;
         let meta = Arc::new(Metainfo::parse(&source.bytes)?);
         if let Some(hash) = self.merge_duplicate(&req, &meta).await? {
+            self.forget_urls(&hash);
             return Ok((hash, None));
         }
         // A magnet's `so=` chooses the files when the caller did not (read before the excluded
@@ -3206,6 +3266,7 @@ impl Shared {
             }
         }
         self.metadata.lock().insert(hash.clone(), meta.clone());
+        self.forget_urls(&hash);
         self.event(EventKind::Added, Some(&seed), "Torrent added");
         let session = self.session(seed.kind);
         self.after_add(&seed, &meta, &source.bytes, &plan, session.as_ref())
@@ -3378,11 +3439,14 @@ impl Shared {
         self.remove_locked(hash, delete_files).await
     }
 
-    /// Called after collecting the latest stats, with op_lock held through deletion.
-    async fn remove_locked(&self, hash: &str, delete_files: bool) -> anyhow::Result<()> {
+    /// The torrent as it may be removed now; with `delete_files` also what its files are.
+    fn removal_of(
+        &self,
+        hash: &str,
+        delete_files: bool,
+    ) -> anyhow::Result<(Seed, Option<Arc<Metainfo>>)> {
         self.ensure_not_moving(hash)?;
         let seed = self.seed(hash)?;
-        let session = self.session(seed.kind);
         ensure!(
             !delete_files || seed.kind == Kind::Intake,
             "Files seeded in Air cannot be deleted"
@@ -3397,6 +3461,12 @@ impl Shared {
         } else {
             None
         };
+        Ok((seed, deletion))
+    }
+
+    /// Called after collecting the latest stats, with op_lock held through deletion.
+    async fn remove_locked(&self, hash: &str, delete_files: bool) -> anyhow::Result<()> {
+        let (_, deletion) = self.removal_of(hash, delete_files)?;
         let seed = {
             let mut store = self.store.lock();
             let pos = store
@@ -3411,11 +3481,27 @@ impl Shared {
             }
             seed
         };
+        let session = self.session(seed.kind);
+        let result = self.after_removal(&seed, session.as_ref(), deletion).await;
+        self.finish_action(seed.kind, session.as_ref()).await?;
+        result
+    }
+
+    /// The torrent is out of the saved list: out of the session too, and its files go
+    /// (`deletion`) if they were to.
+    async fn after_removal(
+        &self,
+        seed: &Seed,
+        session: Option<&Arc<Session>>,
+        deletion: Option<Arc<Metainfo>>,
+    ) -> anyhow::Result<()> {
+        let hash = seed.info_hash.as_str();
         self.telemetry.lock().remove_seed(hash);
         self.pending_moves.lock().retain(|p| p.hash != hash);
+        self.move_shares.lock().remove(hash);
         self.move_failures.lock().remove(hash);
 
-        if let Some(session) = &session {
+        if let Some(session) = session {
             if let Some(handle) = torrent_handle(Some(session), hash) {
                 session
                     .delete(TorrentIdOrHash::Hash(handle.info_hash()), false)
@@ -3428,31 +3514,8 @@ impl Shared {
         self.metadata.lock().remove(hash);
         self.layouts.lock().remove(hash);
         self.seed_errors.lock().remove(hash);
-        self.event(EventKind::Removed, Some(&seed), "Torrent removed");
-        let result = deletion.map_or(Ok(()), |meta| self.remove_content(&seed, &meta));
-        self.finish_action(seed.kind, session.as_ref()).await?;
-        result
-    }
-
-    async fn set_paused(&self, hash: &str, paused: bool) -> anyhow::Result<()> {
-        let _guard = self.op_lock.lock().await;
-        let kind = self.seed(hash)?.kind;
-        let session = self.session(kind);
-        if let Some(session) = &session {
-            self.collect(kind, session);
-        }
-        self.edit_seed(hash, |seed| {
-            if !paused && seed.pause_reason == Some(PauseReason::Ratio) {
-                // Resuming a finished one means seeding on without a limit.
-                seed.clear_share_limits();
-            }
-            if paused {
-                seed.forced = false;
-            }
-            seed.set_pause_reason(paused.then_some(PauseReason::Manual));
-            Ok(())
-        })?;
-        self.finish_action(kind, session.as_ref()).await
+        self.event(EventKind::Removed, Some(seed), "Torrent removed");
+        deletion.map_or(Ok(()), |meta| self.remove_content(seed, &meta))
     }
 
     async fn set_disk_guard_paused(
@@ -3499,11 +3562,21 @@ impl Shared {
 
     /// `recheck` with `op_lock` already held.
     async fn recheck_locked(&self, hash: &str) -> anyhow::Result<()> {
+        let kind = self.seed(hash)?.kind;
+        if let Some(session) = self.session(kind) {
+            self.collect(kind, &session);
+        }
+        self.check_again(hash).await?;
+        self.finish_action(kind, self.session(kind).as_ref()).await
+    }
+
+    /// Puts the torrent into its session anew, every piece to be checked. The caller collects
+    /// the counters first and lets the queue decide afterwards.
+    async fn check_again(&self, hash: &str) -> anyhow::Result<()> {
         self.ensure_not_moving(hash)?;
         let seed = self.seed(hash)?;
         let session = self.require_session(seed.kind)?;
         let id = Id20::from_str(hash).map_err(|e| anyhow!("{e}"))?;
-        self.collect(seed.kind, &session);
         if session.get(TorrentIdOrHash::Hash(id)).is_some() {
             session.delete(TorrentIdOrHash::Hash(id), false).await?;
         } else if let Err(e) = session.clear_fastresume(id).await
@@ -3520,7 +3593,7 @@ impl Shared {
         }
         // Keep a ratio stop until the recheck can verify the selected files again.
         self.attach(&session, &seed, Vec::new(), true).await;
-        self.finish_action(seed.kind, Some(&session)).await
+        Ok(())
     }
 
     async fn set_only_files(&self, hash: &str, files: Vec<usize>) -> anyhow::Result<()> {
@@ -3689,6 +3762,8 @@ impl Shared {
         if let Some(session) = &session {
             self.collect(Kind::Intake, session);
         }
+        let settings = self.store.lock().settings.clone();
+        let metadata = self.metadata.lock().clone();
         self.edit_seed(hash, |seed| {
             ensure!(
                 seed.kind == Kind::Intake,
@@ -3697,9 +3772,7 @@ impl Shared {
             seed.forced = forced;
             if forced && seed.paused {
                 // Force start starts it, like resuming.
-                if seed.pause_reason == Some(PauseReason::Ratio) {
-                    seed.clear_share_limits();
-                }
+                batch::resume_past_limits(seed, &metadata, &settings);
                 seed.set_pause_reason(None);
             }
             Ok(())
@@ -3897,48 +3970,6 @@ impl Shared {
             )?;
         }
         self.finish_action(seed.kind, session.as_ref()).await
-    }
-
-    async fn set_torrent_meta(
-        &self,
-        hash: &str,
-        name: Option<String>,
-        category: Option<String>,
-        tags: Vec<String>,
-    ) -> anyhow::Result<()> {
-        let _guard = self.op_lock.lock().await;
-        let category = category
-            .map(|c| c.trim().to_owned())
-            .filter(|c| !c.is_empty());
-        if let Some(category) = &category {
-            ensure!(
-                self.store
-                    .lock()
-                    .settings
-                    .categories
-                    .iter()
-                    .any(|c| &c.name == category),
-                "There is no category \"{category}\". Add it in Settings first"
-            );
-        }
-        let mut clean_tags: Vec<String> = Vec::new();
-        for tag in tags.iter().map(|t| t.trim()).filter(|t| !t.is_empty()) {
-            if !clean_tags.iter().any(|t| t == tag) {
-                clean_tags.push(tag.to_owned());
-            }
-        }
-        self.edit_seed(hash, |seed| {
-            seed.display_name = name
-                .as_deref()
-                .map(str::trim)
-                .filter(|n| !n.is_empty() && *n != seed.name)
-                .map(str::to_owned);
-            seed.category = category;
-            seed.tags = clean_tags;
-            Ok(())
-        })?;
-        self.publish();
-        Ok(())
     }
 
     async fn set_categories(&self, categories: Vec<Category>) -> anyhow::Result<()> {
@@ -4190,8 +4221,8 @@ impl Shared {
         self.flush_sample();
         if changed {
             self.save_logged().await;
-        } else if let Err(e) = self.telemetry.lock().save_events() {
-            tracing::warn!("cannot save events.json: {e:#}");
+        } else {
+            self.save_events();
         }
         self.publish();
         self.start_pending_moves();
@@ -4219,10 +4250,16 @@ impl Shared {
     async fn save(&self) -> anyhow::Result<()> {
         let receipt = self.store.lock().enqueue()?;
         receipt.await.context("Torrent list writer stopped")?.context("Could not save seeds.json")?;
-        self.telemetry
-            .lock()
-            .save_events()
-            .context("Could not save events.json")
+        self.save_events();
+        Ok(())
+    }
+
+    /// The journal is written again with the next change or second: that it could not be written
+    /// now (an antivirus holds the file) fails no command that worked.
+    fn save_events(&self) {
+        if let Err(e) = self.telemetry.lock().save_events() {
+            tracing::warn!("Could not save events.json: {e:#}");
+        }
     }
 
     async fn save_logged(&self) {
@@ -4334,6 +4371,7 @@ impl Shared {
                     if seed.kind == Kind::Intake && (move_done_to || seed.final_folder.is_some()) {
                         // Reported done after the move (`report_done`), so what runs on
                         // completion finds the files where they stay.
+                        self.waits_to_move(&seed.info_hash);
                         self.pending_moves.lock().push_back(PendingMove {
                             hash: seed.info_hash.clone(),
                             from: seed.folder.clone(),
@@ -4608,6 +4646,16 @@ impl Shared {
             let secs = |(hash, obs): (&String, &Observation)| (hash.clone(), obs.running_secs(now));
             telemetry.observed.iter().map(secs).collect()
         };
+        // Moving with how far it is, or only waiting for its turn.
+        let moves: HashMap<String, Option<f32>> = {
+            let moving = self.moving.lock();
+            let shares = self.move_shares.lock();
+            let of = |(hash, share): (&String, &Arc<moves::MoveShare>)| {
+                let fraction = moving.contains_key(hash).then(|| share.fraction());
+                (hash.clone(), fraction)
+            };
+            shares.iter().map(of).collect()
+        };
         let metadata = self.metadata.lock().clone();
         let errors = self.seed_errors.lock().clone();
         let mut rows = Vec::with_capacity(seeds.len());
@@ -4750,6 +4798,10 @@ impl Shared {
                 }
                 row.seeders = row.trackers.iter().filter_map(|t| t.seeders).max();
                 row.leechers = row.trackers.iter().filter_map(|t| t.leechers).max();
+            }
+            match moves.get(&seed.info_hash) {
+                Some(&Some(fraction)) => row.state = SeedState::Moving { fraction },
+                waits => row.move_waits = waits.is_some(),
             }
             if let Some(error) = errors.get(&seed.info_hash)
                 && (seed.kind == Kind::Air || session.is_some())

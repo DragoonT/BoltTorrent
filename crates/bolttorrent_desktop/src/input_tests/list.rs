@@ -1,12 +1,13 @@
 use std::sync::Arc;
 
-use gpui_kit::{Modifiers, MouseButton, Pixels, Point, TestAppContext};
+use gpui_kit::{AppContext as _, Modifiers, MouseButton, Pixels, Point, TestAppContext};
 
 use super::{Win, click_first_row, open, selected};
 use crate::{
-    api::{BackendEvent, Kind},
+    api::{BackendEvent, Kind, StateName},
     model::{Filter, ViewMode},
     prefs::Look,
+    views::list::{actions, menu::RowAct},
 };
 
 fn picked(w: &mut Win) -> Vec<String> {
@@ -347,6 +348,140 @@ fn statistics_cannot_act_on_hidden_rows_and_find_returns_to_the_list(cx: &mut Te
         w.keys("ctrl-v enter");
         assert_eq!(selected(&mut w).as_ref(), Some(&rows[2]));
     }
+}
+
+fn states(w: &mut Win, rows: &[String]) -> Vec<StateName> {
+    w.read(|m| rows.iter().map(|h| m.torrent(h).unwrap().state).collect())
+}
+
+/// Runs a command as a menu line or a button does.
+fn command(w: &mut Win, act: RowAct, hash: Option<&str>) {
+    let model = w.model.clone();
+    w.cx.update(|_, cx| {
+        let view = cx.new(|_| ());
+        view.update(cx, |_, cx| actions::run(&model, act, hash, cx));
+    });
+    w.settle();
+}
+
+/// A list of the demo's torrents in the states named, for the tab that is open.
+fn downloads_in(w: &mut Win, want: &[StateName]) -> Vec<String> {
+    w.update_model(|m, cx| m.set_mode(Kind::Intake, cx));
+    w.read(|m| {
+        want.iter()
+            .map(|s| {
+                let found = m.torrents_of(Kind::Intake).into_iter().find(|t| t.state == *s);
+                found.unwrap_or_else(|| panic!("no {s:?} in the demo")).info_hash.clone()
+            })
+            .collect()
+    })
+}
+
+#[gpui_kit::test]
+fn space_acts_on_every_picked_row(cx: &mut TestAppContext) {
+    for look in [Look::Tablo, Look::Classic] {
+        let mut w = open(cx, look);
+        let rows = select_all(&mut w, look);
+        command(&mut w, RowAct::Resume, None);
+        w.keys("escape home shift-down shift-down");
+        let three = picked(&mut w);
+        assert_eq!(three.len(), 3, "{look:?}");
+        let rest: Vec<String> = rows.iter().filter(|r| !three.contains(r)).cloned().collect();
+        w.keys("space");
+        assert_eq!(states(&mut w, &three), [StateName::Paused; 3], "{look:?}");
+        let others = states(&mut w, &rest);
+        assert!(!others.contains(&StateName::Paused), "only the picked ones, {look:?}");
+        w.keys("space");
+        assert!(!states(&mut w, &three).contains(&StateName::Paused), "{look:?}");
+        // The current row is not among the picked: it alone.
+        w.update_model(|m, cx| {
+            m.set_picked(three[1..].to_vec(), cx);
+            m.select(Some(three[0].clone()), cx);
+        });
+        if picked(&mut w).is_empty() {
+            continue;
+        }
+        w.keys("space");
+        assert_eq!(states(&mut w, &three)[0], StateName::Paused);
+        assert!(!states(&mut w, &three[1..]).contains(&StateName::Paused), "{look:?}");
+    }
+}
+
+/// "Resume all" is for what was paused by hand. A finished download at its limit keeps both its
+/// state and its limit, unless it is started on purpose, and that is said.
+#[gpui_kit::test]
+fn resume_all_keeps_the_limits_of_finished_downloads(cx: &mut TestAppContext) {
+    for look in [Look::Tablo, Look::Classic] {
+        let mut w = open(cx, look);
+        let rows = downloads_in(&mut w, &[StateName::Done, StateName::Downloading]);
+        let limit = |w: &mut Win| w.read(|m| m.torrent(&rows[0]).unwrap().ratio_limit);
+        let before = limit(&mut w);
+        assert!(before.is_some());
+        w.keys("ctrl-alt-p");
+        assert_eq!(states(&mut w, &rows), [StateName::Done, StateName::Paused], "{look:?}");
+        w.keys("ctrl-alt-r");
+        let now = states(&mut w, &rows);
+        assert_eq!(now[0], StateName::Done, "{look:?}");
+        assert_ne!(now[1], StateName::Paused, "{look:?}");
+        assert_eq!(limit(&mut w), before);
+        let toasts = |w: &mut Win| w.read(|m| m.toasts.iter().map(|t| t.text.clone()).collect::<Vec<_>>());
+        assert!(toasts(&mut w).iter().all(|t| !t.contains("no limit")));
+
+        // Picked together with a paused one: the paused one is meant.
+        command(&mut w, RowAct::Pause, Some(&rows[1]));
+        w.update_model(|m, cx| m.set_picked(rows.clone(), cx));
+        command(&mut w, RowAct::Resume, None);
+        let now = states(&mut w, &rows);
+        assert_eq!(now[0], StateName::Done, "{look:?}");
+        assert_ne!(now[1], StateName::Paused, "{look:?}");
+        assert_eq!(limit(&mut w), before);
+
+        w.update_model(|m, cx| m.set_picked(Vec::new(), cx));
+        command(&mut w, RowAct::Resume, Some(&rows[0]));
+        assert_eq!(states(&mut w, &rows)[0], StateName::Seeding);
+        assert_eq!(limit(&mut w), None);
+        assert!(toasts(&mut w).iter().any(|t| t.contains("no limit")), "{:?}", toasts(&mut w));
+    }
+}
+
+/// The menu's line does what it says, also when the torrent changed while the menu was open.
+#[gpui_kit::test]
+fn a_menu_line_goes_the_way_it_was_drawn(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Classic);
+    let done = downloads_in(&mut w, &[StateName::Done]).remove(0);
+    let failed = w.read(|m| {
+        let all = &m.snap.as_ref().unwrap().torrents;
+        let t = all.iter().find(|t| t.state == StateName::Error).expect("one in error");
+        (t.kind, t.info_hash.clone())
+    });
+    // "Pause" was drawn while it was seeding; it has reached its limit since.
+    command(&mut w, RowAct::Pause, Some(&done));
+    assert_eq!(states(&mut w, &[done]), [StateName::Done]);
+    // One in error offers to try again, and does.
+    let (kind, failed) = failed;
+    w.update_model(|m, cx| m.set_mode(kind, cx));
+    let label = w.read(|m| crate::views::list::menu::pause_label(m.torrent(&failed).unwrap()));
+    assert_eq!(label, "Try again");
+    command(&mut w, RowAct::Resume, Some(&failed));
+    assert_ne!(states(&mut w, &[failed]), [StateName::Error]);
+}
+
+/// While its files are moved the row says so, with how far it is, and stays among its filter's.
+#[gpui_kit::test]
+fn a_download_says_that_its_files_are_moved(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    let done = downloads_in(&mut w, &[StateName::Done]).remove(0);
+    w.update_model(|m, cx| {
+        let call = m.backend().move_storage(&done, "E:\\New".into());
+        m.act("", call, cx).detach();
+    });
+    let row = w.read(|m| m.torrent(&done).unwrap().clone());
+    assert_eq!(row.state, StateName::Moving);
+    assert_eq!(crate::present::line(&row, None), "moving files · 43%");
+    assert!(crate::views::list::sort::passes(Kind::Intake, Filter::Done, &row));
+    let share = crate::views::list::sort::share_of(&row).0;
+    assert!((share - 0.43).abs() < 0.001, "the bar is the move's: {share}");
+    w.wait(|m| m.torrent(&done).unwrap().state == StateName::Done);
 }
 
 /// The Menu key in a list scrolled far down: the menu opens at the row, not where the row would

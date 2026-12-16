@@ -197,6 +197,7 @@ fn state_name(s: &SeedState) -> (&'static str, Option<f32>) {
         SeedState::WaitingAdapter => ("waiting_adapter", None),
         SeedState::WaitingNetwork => ("waiting_network", None),
         SeedState::Checking { fraction } => ("checking", Some(*fraction)),
+        SeedState::Moving { fraction } => ("moving", Some(*fraction)),
         SeedState::Seeding => ("seeding", None),
         SeedState::Downloading => ("downloading", None),
         SeedState::Queued => ("queued", None),
