@@ -1355,6 +1355,26 @@ fn countdown_keeps_a_live_cancel_button_even_among_action_toasts(cx: &mut TestAp
     });
 }
 
+/// The choice is for one time: once used, or cancelled by hand, every place that shows it says
+/// "nothing" again. A countdown that only a new download stopped keeps it.
+#[gpui_kit::test]
+fn a_used_or_cancelled_power_action_goes_back_to_nothing(cx: &mut TestAppContext) {
+    use crate::api::{AfterDone, BackendEvent};
+    let mut w = open(cx, Look::Tablo);
+    w.update_model(|m, cx| m.set_after_done(AfterDone::Sleep, cx));
+    let count = BackendEvent::AfterDone {
+        action: AfterDone::Sleep,
+        seconds: 60,
+    };
+    w.update_model(|m, cx| m.on_event(count.clone(), cx));
+    w.update_model(|m, cx| m.on_event(BackendEvent::AfterDoneCancelled, cx));
+    assert_eq!(w.read(after_done), AfterDone::Sleep, "the queue is not done yet");
+    w.update_model(|m, cx| m.on_event(count.clone(), cx));
+    w.update_model(|m, cx| m.on_event(BackendEvent::AfterDoneOver, cx));
+    assert_eq!(w.read(after_done), AfterDone::Nothing);
+    assert!(w.read(|m| !m.toasts.iter().any(|t| t.power.is_some())));
+}
+
 fn after_done(m: &AppModel) -> crate::api::AfterDone {
     m.app
         .as_ref()

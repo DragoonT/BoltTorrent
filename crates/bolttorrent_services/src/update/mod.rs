@@ -830,7 +830,8 @@ fn tell(state: &AppState) {
     let Some(version) = state.updates.view().found.map(|f| f.version) else {
         return;
     };
-    if state.updates.memo.lock().told.as_ref() == Some(&version) {
+    // Not marked as told either: with notifications on again it is still news.
+    if !state.alerts.get().show || state.updates.memo.lock().told.as_ref() == Some(&version) {
         return;
     }
     state.updates.remember(|m| m.told = Some(version.clone()));

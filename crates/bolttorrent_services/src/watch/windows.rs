@@ -10,10 +10,38 @@ use std::{
     path::Path,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    BY_HANDLE_FILE_INFORMATION, DELETE, FILE_ATTRIBUTE_REPARSE_POINT, FILE_DISPOSITION_INFO,
-    FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, FILE_RENAME_INFO, FILE_SHARE_READ,
-    FileDispositionInfo, FileRenameInfo, GetFileInformationByHandle, SetFileInformationByHandle,
+    BY_HANDLE_FILE_INFORMATION, DELETE, FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_REPARSE_POINT,
+    FILE_ATTRIBUTE_TAG_INFO, FILE_DISPOSITION_FLAG_DELETE,
+    FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE, FILE_DISPOSITION_INFO,
+    FILE_DISPOSITION_INFO_EX, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
+    FILE_RENAME_INFO, FILE_SHARE_READ, FileAttributeTagInfo, FileDispositionInfo,
+    FileDispositionInfoEx, FileRenameInfo, GetFileInformationByHandle,
+    GetFileInformationByHandleEx, SetFileInformationByHandle,
 };
+
+/// A link or a junction, which leads out of the folder. The other marks of this kind are on
+/// ordinary files: OneDrive's, deduplicated and compressed ones. Windows sets this bit in the
+/// tags of the first sort (IsReparseTagNameSurrogate).
+fn leads_away(attributes: u32, tag: u32) -> bool {
+    attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 && tag & 0x2000_0000 != 0
+}
+
+fn is_link(handle: &fs::File) -> io::Result<bool> {
+    let mut info = FILE_ATTRIBUTE_TAG_INFO::default();
+    // SAFETY: the live file handle and the output buffer of the given size outlive the call.
+    if unsafe {
+        GetFileInformationByHandleEx(
+            handle.as_raw_handle(),
+            FileAttributeTagInfo,
+            (&raw mut info).cast(),
+            size_of::<FILE_ATTRIBUTE_TAG_INFO>() as u32,
+        )
+    } == 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(leads_away(info.FileAttributes, info.ReparseTag))
+}
 
 pub(super) struct File {
     pub handle: fs::File,
@@ -34,7 +62,8 @@ impl File {
         }
         let handle = options.open(path)?;
         let meta = handle.metadata()?;
-        if !meta.is_file() || meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+        let marked = meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0;
+        if meta.is_dir() || (marked && is_link(&handle)?) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let mut info = BY_HANDLE_FILE_INFORMATION::default();
@@ -53,6 +82,25 @@ impl File {
     }
 
     pub fn delete(&self) -> io::Result<()> {
+        if self.handle.metadata()?.file_attributes() & FILE_ATTRIBUTE_READONLY != 0 {
+            // the plain way refuses a read-only file
+            let info = FILE_DISPOSITION_INFO_EX {
+                Flags: FILE_DISPOSITION_FLAG_DELETE
+                    | FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE,
+            };
+            // SAFETY: info is the fixed-size Windows disposition record for the checked handle.
+            if unsafe {
+                SetFileInformationByHandle(
+                    self.handle.as_raw_handle(),
+                    FileDispositionInfoEx,
+                    (&raw const info).cast(),
+                    size_of::<FILE_DISPOSITION_INFO_EX>() as u32,
+                )
+            } != 0
+            {
+                return Ok(());
+            }
+        }
         let info = FILE_DISPOSITION_INFO { DeleteFile: true };
         // SAFETY: info is the fixed-size Windows disposition record for the checked handle.
         if unsafe {

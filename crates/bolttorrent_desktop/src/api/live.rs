@@ -42,11 +42,18 @@ impl LiveBackend {
                         BackendEvent::Log(lines.into_iter().map(log_line).collect())
                     }
                     Ok(ServiceEvent::RssChanged) => BackendEvent::RssChanged,
-                    Ok(ServiceEvent::AfterDone { action, seconds }) => BackendEvent::AfterDone {
-                        action: action.into(),
-                        seconds,
-                    },
+                    Ok(ServiceEvent::AfterDone { action, seconds }) => {
+                        if !live.alerts().show {
+                            // Windows says nothing about it then: the window itself must be seen.
+                            let _ = window.try_send(WindowAction::Show);
+                        }
+                        BackendEvent::AfterDone {
+                            action: action.into(),
+                            seconds,
+                        }
+                    }
                     Ok(ServiceEvent::AfterDoneCancelled) => BackendEvent::AfterDoneCancelled,
+                    Ok(ServiceEvent::AfterDoneOver) => BackendEvent::AfterDoneOver,
                     Ok(ServiceEvent::OpenItems(items)) => BackendEvent::Opened(items),
                     Ok(ServiceEvent::DiskGuardPaused { volume }) => {
                         BackendEvent::DiskGuardPaused(volume)
