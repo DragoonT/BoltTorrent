@@ -10,6 +10,7 @@ use std::{
 use bolttorrent_core::{Event, EventKind, Kind};
 
 use crate::{
+    ServiceEvent,
     alerts::Alerts,
     state::{AfterDone, AppSettings, AppState},
     update::UpdateMode,
@@ -398,9 +399,17 @@ fn adapter_lost_text(adapter: &str, l: Translate) -> String {
 }
 
 /// The countdown to sleep or shutdown has started: said by Windows too, as the window with its own
-/// countdown may be in the tray. "Cancel" stops this countdown and no later one.
+/// countdown may be in the tray. "Cancel" stops this countdown and no later one. With
+/// notifications off the window itself comes up.
 pub fn on_after_done(state: &Arc<AppState>, action: AfterDone, countdown: Arc<()>) {
-    if state.background || cfg!(test) || !state.alerts.get().show {
+    if state.background {
+        return;
+    }
+    if !state.alerts.get().show {
+        let _ = state.events.send(ServiceEvent::ShowRequested);
+        return;
+    }
+    if cfg!(test) {
         return;
     }
     #[cfg(windows)]
@@ -630,6 +639,28 @@ mod tests {
         a = Alerts::default();
         s.after_done = AfterDone::Sleep;
         assert!(wants_sender(&s, &a));
+    }
+
+    /// Nobody would see the countdown of a window in the tray.
+    #[tokio::test]
+    async fn with_notifications_off_the_countdown_brings_the_window_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut state = crate::testserver::offline_state(dir.path());
+        let mut events = state.events.subscribe();
+        let silent = Alerts {
+            show: false,
+            ..state.alerts.get()
+        };
+        state.alerts.set(silent.clone(), None).unwrap();
+        on_after_done(&state, AfterDone::Sleep, Arc::new(()));
+        assert!(events.try_recv().is_err(), "a copy without a window has none to show");
+        Arc::get_mut(&mut state).unwrap().background = false;
+        on_after_done(&state, AfterDone::Sleep, Arc::new(()));
+        assert!(matches!(events.try_recv(), Ok(ServiceEvent::ShowRequested)));
+        let show = Alerts { show: true, ..silent };
+        state.alerts.set(show, None).unwrap();
+        on_after_done(&state, AfterDone::Sleep, Arc::new(()));
+        assert!(events.try_recv().is_err(), "Windows says it");
     }
 
     #[test]

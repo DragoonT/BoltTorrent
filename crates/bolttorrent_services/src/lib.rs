@@ -173,6 +173,19 @@ impl Services {
         self.state.content_hint(torrent)
     }
 
+    /// `shutdown` while Windows is closing, which gives a program a few seconds: the list is
+    /// saved first, and the rest gets what is left of `wait`.
+    pub async fn shutdown_within(&self, wait: Duration) {
+        self.state.achievements.flush();
+        let engine = &self.state.engine;
+        if tokio::time::timeout(wait, engine.shutdown_with_timeout(wait))
+            .await
+            .is_err()
+        {
+            tracing::warn!("Windows is closing: BoltTorrent did not finish in {wait:?}");
+        }
+    }
+
     /// Saves the torrent list and stops the engine's sessions before the runtime is dropped.
     pub async fn shutdown(&self) {
         #[cfg(windows)]
@@ -318,6 +331,17 @@ mod tests {
             serde_json::to_value(before).unwrap()
         );
         assert_eq!(std::fs::read(file).unwrap(), b"{broken");
+        services.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_log_off_saves_the_list_in_its_few_seconds() {
+        let data = tempfile::tempdir().unwrap();
+        let services = offline(data.path());
+        let list = data.path().join("seeds.json");
+        let _ = std::fs::remove_file(&list);
+        services.shutdown_within(Duration::from_secs(3)).await;
+        assert!(list.exists(), "saved");
         services.shutdown().await;
     }
 

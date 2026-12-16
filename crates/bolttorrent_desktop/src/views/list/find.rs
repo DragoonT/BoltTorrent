@@ -105,8 +105,13 @@ impl TrackerFilter {
 }
 
 /// The lines of the tracker filter with their counts: the four groups (always, as in
-/// qBittorrent), then the sites, the busiest first, at most `sites`.
-pub fn tracker_groups(all: &[&Torrent], sites: usize) -> Vec<(TrackerFilter, usize)> {
+/// qBittorrent), then the sites, the busiest first, at most `sites`, and the chosen one wherever
+/// it stands: a filter that works must be there to switch off.
+pub fn tracker_groups(
+    all: &[&Torrent],
+    sites: usize,
+    chosen: Option<&TrackerFilter>,
+) -> Vec<(TrackerFilter, usize)> {
     let mut out: Vec<(TrackerFilter, usize)> = [
         TrackerFilter::Trackerless,
         TrackerFilter::TrackerError,
@@ -134,10 +139,18 @@ pub fn tracker_groups(all: &[&Torrent], sites: usize) -> Vec<(TrackerFilter, usi
     }
     let mut by_site: Vec<(String, usize)> = by_site.into_iter().collect();
     by_site.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| cmp_names(&a.0, &b.0, false)));
+    let kept = match chosen {
+        Some(TrackerFilter::Site(s)) if !by_site.iter().take(sites).any(|(x, _)| x == s) => {
+            let n = by_site.iter().find(|(x, _)| x == s).map_or(0, |(_, n)| *n);
+            Some((s.clone(), n))
+        }
+        _ => None,
+    };
     out.extend(
         by_site
             .into_iter()
             .take(sites)
+            .chain(kept)
             .map(|(s, n)| (TrackerFilter::Site(s), n)),
     );
     out
@@ -213,7 +226,7 @@ mod tests {
         ];
         let d = torrent("d", Kind::Intake, StateName::Seeding);
         let all = [&a, &b, &c, &d];
-        let g = tracker_groups(&all, 8);
+        let g = tracker_groups(&all, 8, None);
         let count = |f: TrackerFilter| g.iter().find(|(x, _)| *x == f).map(|(_, n)| *n);
         assert_eq!(count(TrackerFilter::Trackerless), Some(1));
         assert_eq!(count(TrackerFilter::TrackerError), Some(1));
@@ -224,7 +237,13 @@ mod tests {
         assert_eq!(count(TrackerFilter::Site("opentrackr.org".into())), Some(1));
         assert_eq!(count(TrackerFilter::Site("demonii.com".into())), Some(1));
         // The four groups stay even when the sites are cut short.
-        assert_eq!(tracker_groups(&all, 1).len(), 5);
+        assert_eq!(tracker_groups(&all, 1, None).len(), 5);
+        // The chosen site stays in the list, also when no torrent has it any more.
+        let gone = TrackerFilter::Site("gone.example".into());
+        let g = tracker_groups(&all, 1, Some(&gone));
+        assert_eq!((g.len(), g.last()), (6, Some(&(gone.clone(), 0))));
+        let first = g[4].0.clone();
+        assert_eq!(tracker_groups(&all, 1, Some(&first)).len(), 5, "once");
         // A warning under an error is the error's.
         let mut e = torrent("e", Kind::Intake, StateName::Seeding);
         e.trackers = vec![tracker("x.org", Some("timed out"), Some("old"))];
