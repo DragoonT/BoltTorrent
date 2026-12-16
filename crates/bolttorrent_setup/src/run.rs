@@ -697,12 +697,13 @@ impl Run<'_> {
 
     fn autostart(&mut self, on: bool) -> Result<(), SetupError> {
         let root = &self.sys.root;
-        let run = root.run_key();
-        self.undo.push(Undo::Value {
-            path: run.clone(),
-            name: winint::RUN_VALUE.to_owned(),
-            value: root.reg().get_value(&run, winint::RUN_VALUE),
-        });
+        for key in [root.run_key(), root.startup_approved_key()] {
+            self.undo.push(Undo::Value {
+                path: key.clone(),
+                name: winint::RUN_VALUE.to_owned(),
+                value: root.reg().get_value(&key, winint::RUN_VALUE),
+            });
+        }
         winint::set_autostart(root, on, &self.plan.dir.join(APP_EXE))
             .map_err(reg_err("Start with Windows"))
     }

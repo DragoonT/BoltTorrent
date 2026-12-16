@@ -170,7 +170,8 @@ pub fn current_options(sys: &System, inst: &Installed) -> Options {
             .read_shortcut(&desktop)
             .is_none_or(|s| is_under(&s.target, &inst.dir));
     let autostart = winint::autostart_command(&sys.root)
-        .is_some_and(|c| c.to_lowercase().contains(&exe.display().to_string().to_lowercase()));
+        .is_some_and(|c| c.to_lowercase().contains(&exe.display().to_string().to_lowercase()))
+        && winint::autostart(&sys.root);
     let assoc = winint::registered(&sys.root, &exe);
     Options {
         desktop_shortcut,

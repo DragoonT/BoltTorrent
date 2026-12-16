@@ -596,6 +596,12 @@ mod launches {
             {
                 return Ok(false);
             }
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => bail!(L(
+                "BoltTorrent is already open as administrator. Use that window, or close it and \
+                 start BoltTorrent again.",
+                "BoltTorrent уже открыт от имени администратора. Работайте в том окне или закройте \
+                 его и запустите BoltTorrent снова.",
+            )),
             Err(e) => return Err(e).context("Could not contact the open BoltTorrent window"),
         };
         let exchange = async {

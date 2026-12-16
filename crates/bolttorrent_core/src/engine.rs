@@ -1387,6 +1387,12 @@ impl Engine {
         self.stop_extras().await;
     }
 
+    /// Whether a download's files are on their way to another folder now. `shutdown` waits for that,
+    /// and between two disks it can take an hour.
+    pub fn moves_running(&self) -> bool {
+        self.shared.moves_in_flight.try_write().is_err()
+    }
+
     async fn drain_moves(&self) {
         // No new move can start after cancellation. Do not hold op_lock here: each
         // move needs it once more to save its new path or roll the files back.

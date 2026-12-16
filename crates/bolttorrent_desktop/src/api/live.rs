@@ -126,8 +126,8 @@ impl Backend for LiveBackend {
         })
     }
 
-    fn streaming(&self) -> bool {
-        self.services.streaming()
+    fn busy(&self) -> bool {
+        self.services.busy()
     }
 
     fn events(&self) -> async_channel::Receiver<BackendEvent> {

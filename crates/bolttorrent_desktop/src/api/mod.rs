@@ -299,8 +299,8 @@ pub trait Backend: Send + Sync + 'static {
     /// Starts the installer of the downloaded version; the window then quits. `minimized`: where
     /// BoltTorrent comes back.
     fn install_update(&self, minimized: bool) -> Call<()>;
-    /// A player is being sent a file now.
-    fn streaming(&self) -> bool {
+    /// A restart would cut something off: a file sent to a player, a move of files.
+    fn busy(&self) -> bool {
         false
     }
 }
