@@ -1333,12 +1333,22 @@ impl Session {
         let mut futs = FuturesUnordered::new();
         let session = Arc::downgrade(&self);
         drop(self);
+        // BoltTorrent: after a failed `accept`, when to call it again: the handshakes under way
+        // go on meanwhile. 100 ms at first, so one connection reset too early is no outage.
+        const ACCEPT_PAUSE: Duration = Duration::from_millis(100);
+        let mut accept_at = tokio::time::Instant::now();
+        let mut pause = ACCEPT_PAUSE;
 
         loop {
+            let accept = async {
+                tokio::time::sleep_until(accept_at).await;
+                l.accept().await
+            };
             tokio::select! {
-                r = l.accept(), if futs.len() < max_pending_incoming_handshake_checks => {
+                r = accept, if futs.len() < max_pending_incoming_handshake_checks => {
                     match r {
                         Ok((addr, (read, write))) => {
+                            pause = ACCEPT_PAUSE;
                             trace!("accepted connection from {addr}");
                             let session = session.upgrade().context("session is dead")?;
                             session.stats.counters.incoming.fetch_add(1, Ordering::Relaxed);
@@ -1356,12 +1366,14 @@ impl Session {
                             warn!("error accepting: {e:#}");
                             // Whatever is the reason, ensure we are not stuck trying to
                             // accept indefinitely.
-                            tokio::time::sleep(Duration::from_secs(10)).await;
-                            continue
+                            accept_at = tokio::time::Instant::now() + pause;
+                            pause = (pause * 2).min(Duration::from_secs(10));
                         }
                     }
                 },
-                Some(Ok((live, checked))) = futs.next(), if !futs.is_empty() => {
+                // BoltTorrent: matched also when the check failed. With `Some(Ok(..))` here a
+                // failed one held up the others until the next connection came in.
+                Some(r) = futs.next(), if !futs.is_empty() => if let Ok((live, checked)) = r {
                     let (addr, kind) = (checked.addr, checked.kind);
                     if let Err(e) = live.add_incoming_peer(checked) {
                         warn!(?addr, ?kind, "error handing over incoming connection: {e:#}");

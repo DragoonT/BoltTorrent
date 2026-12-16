@@ -761,6 +761,25 @@ async fn keep_alives_go_out_while_pieces_arrive() {
     sender.abort();
     s.stop().await;
 }
+/// A connection that says nonsense and one that closes early do not hold up the next one, which
+/// was waiting for nobody else to connect.
+#[tokio::test]
+async fn a_failed_handshake_does_not_hold_up_the_others() {
+    let dir = tempfile::tempdir().unwrap();
+    let (s, torrent, _) = seeder(dir.path(), 2).await;
+    let to = s.listen_addr().unwrap();
+    let bad = TcpStream::connect(to).await.unwrap();
+    let mut good = FakePeer::new(TcpStream::connect(to).await.unwrap());
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    drop(bad);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    good.send_handshake(torrent.info_hash()).await;
+    good.read_handshake().await;
+    let m = good.next(Duration::from_secs(5)).await;
+    assert!(m.is_ok(), "{m:?}");
+    s.stop().await;
+}
+
 /// An HTTP tracker that answers with no peers. Returns its announce URL and the announces it
 /// got, each as "event uploaded downloaded left".
 async fn tracker() -> (String, Arc<parking_lot::Mutex<Vec<String>>>) {
