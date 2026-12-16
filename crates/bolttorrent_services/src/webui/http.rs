@@ -50,11 +50,80 @@ const ICON_SVG: &str = include_str!("assets/icon.svg");
 pub struct Running {
     tasks: Vec<JoinHandle<()>>,
     addrs: Vec<SocketAddr>,
+    /// `address` and `port` of the settings it was started with.
+    place: (String, u16),
+    shared: Arc<Shared>,
+    /// Told to end every connection, while the listener goes on.
+    hang_up: tokio::sync::watch::Sender<u64>,
+    /// The certificate files looked at last, whether they could be used or not.
+    seen: Option<CertFiles>,
+}
+
+/// What the accept loops read anew for every connection.
+struct Shared {
+    tls: parking_lot::RwLock<Option<tokio_rustls::TlsAcceptor>>,
+    any: bool,
+    limits: Arc<ConnLimits>,
+}
+
+/// When the certificate and the key were written, and their sizes: a program that renews a
+/// certificate writes the same two files again.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct CertFiles([Option<(std::time::SystemTime, u64)>; 2]);
+
+impl CertFiles {
+    fn of(settings: &WebUiSettings) -> Self {
+        Self([&settings.cert_path, &settings.key_path].map(|p| {
+            let m = std::fs::metadata(p).ok()?;
+            Some((m.modified().ok()?, m.len()))
+        }))
+    }
+}
+
+/// HTTPS as the settings ask for it: None for plain HTTP.
+pub struct Tls(Option<(tokio_rustls::TlsAcceptor, CertFiles)>);
+
+impl Tls {
+    /// Reads the certificate and the key and checks that they work together.
+    pub fn load(settings: &WebUiSettings) -> anyhow::Result<Self> {
+        if !settings.https {
+            return Ok(Self(None));
+        }
+        let files = CertFiles::of(settings);
+        Ok(Self(Some((tls_acceptor(settings)?, files))))
+    }
 }
 
 impl Running {
     pub fn addresses(&self) -> Vec<SocketAddr> {
         self.addrs.clone()
+    }
+
+    /// It listens where these settings want it to.
+    pub fn is_at(&self, settings: &WebUiSettings) -> bool {
+        self.place.0 == settings.address && self.place.1 == settings.port
+    }
+
+    /// New connections get this certificate (or plain HTTP); the open ones go on.
+    pub fn set_tls(&mut self, tls: Tls) {
+        let (acceptor, files) = tls.0.unzip();
+        *self.shared.tls.write() = acceptor;
+        self.seen = files;
+    }
+
+    /// Ends every connection open now.
+    pub fn hang_up(&self) {
+        self.hang_up.send_modify(|n| *n += 1);
+    }
+
+    /// The certificate files were written again since they were read (or tried) last.
+    pub fn certificate_changed(&mut self, settings: &WebUiSettings) -> bool {
+        let now = Some(CertFiles::of(settings));
+        let changed = settings.https && self.seen != now;
+        if changed {
+            self.seen = now;
+        }
+        changed
     }
 
     pub async fn stop(self) {
@@ -93,13 +162,17 @@ fn tls_acceptor(settings: &WebUiSettings) -> anyhow::Result<tokio_rustls::TlsAcc
     Ok(tokio_rustls::TlsAcceptor::from(Arc::new(config)))
 }
 
-/// Binds the configured address (both IPv4 and IPv6 for "*") and starts serving.
-pub async fn start(state: Arc<AppState>, settings: &WebUiSettings) -> anyhow::Result<Running> {
-    let tls = if settings.https {
-        Some(tls_acceptor(settings)?)
-    } else {
-        None
-    };
+/// Addresses that are taken but not answered yet.
+pub struct Bound {
+    listeners: Vec<TcpListener>,
+    addrs: Vec<SocketAddr>,
+    place: (String, u16),
+    any: bool,
+    tls: Tls,
+}
+
+/// Binds the configured address (both IPv4 and IPv6 for "*").
+pub async fn bind(settings: &WebUiSettings, tls: Tls) -> anyhow::Result<Bound> {
     let any = super::settings::every_address(&settings.address);
     let binds: Vec<SocketAddr> = if any {
         vec![
@@ -113,34 +186,59 @@ pub async fn start(state: Arc<AppState>, settings: &WebUiSettings) -> anyhow::Re
             .with_context(|| format!("\"{}\" is not an IP address", settings.address))?;
         vec![SocketAddr::from((ip, settings.port))]
     };
-    let mut running = Running {
-        tasks: Vec::new(),
+    let mut bound = Bound {
+        listeners: Vec::new(),
         addrs: Vec::new(),
+        place: (settings.address.clone(), settings.port),
+        any,
+        tls,
     };
-    let limits = Arc::new(ConnLimits::default());
     for (i, addr) in binds.into_iter().enumerate() {
         let listener = match TcpListener::bind(addr).await {
             Ok(l) => l,
             // IPv6 may be switched off: IPv4 is enough then
             Err(_) if any && i > 0 => continue,
-            Err(e) => {
-                running.stop().await;
-                return Err(anyhow::anyhow!(
-                    "Port {} is not available: {e}",
-                    settings.port
-                ));
+            // no adapter of this computer has the address (now)
+            Err(e) if e.kind() == std::io::ErrorKind::AddrNotAvailable => {
+                anyhow::bail!("No network adapter has the address {} now", settings.address);
             }
+            Err(e) => anyhow::bail!("Port {} is not available: {e}", settings.port),
         };
-        running.addrs.push(listener.local_addr()?);
-        running.tasks.push(tokio::spawn(accept_loop(
-            listener,
-            state.clone(),
-            tls.clone(),
-            any,
-            limits.clone(),
-        )));
+        bound.addrs.push(listener.local_addr()?);
+        bound.listeners.push(listener);
     }
-    Ok(running)
+    Ok(bound)
+}
+
+/// Starts answering on what `bind` took.
+pub fn serve_on(state: &Arc<AppState>, bound: Bound) -> Running {
+    let (acceptor, seen) = bound.tls.0.unzip();
+    let shared = Arc::new(Shared {
+        tls: parking_lot::RwLock::new(acceptor),
+        any: bound.any,
+        limits: Arc::new(ConnLimits::default()),
+    });
+    let hang_up = tokio::sync::watch::Sender::new(0);
+    let tasks = bound
+        .listeners
+        .into_iter()
+        .map(|l| {
+            tokio::spawn(accept_loop(
+                l,
+                state.clone(),
+                shared.clone(),
+                hang_up.subscribe(),
+            ))
+        })
+        .collect();
+    Running {
+        tasks,
+        addrs: bound.addrs,
+        place: bound.place,
+        shared,
+        hang_up,
+        seen,
+    }
 }
 
 /// One connection counted against the caps: what pushing out an idle one needs to know.
@@ -282,14 +380,21 @@ fn is_trusted_proxy(peer: IpAddr, settings: &WebUiSettings) -> bool {
 async fn accept_loop(
     listener: TcpListener,
     state: Arc<AppState>,
-    tls: Option<tokio_rustls::TlsAcceptor>,
-    any: bool,
-    limits: Arc<ConnLimits>,
+    shared: Arc<Shared>,
+    mut hang_up: tokio::sync::watch::Receiver<u64>,
 ) {
+    let any = shared.any;
     let mut conns = tokio::task::JoinSet::new();
     loop {
         while conns.try_join_next().is_some() {}
-        let Ok((stream, peer)) = listener.accept().await else {
+        let accepted = tokio::select! {
+            accepted = listener.accept() => accepted,
+            Ok(()) = hang_up.changed() => {
+                conns.abort_all();
+                continue;
+            }
+        };
+        let Ok((stream, peer)) = accepted else {
             tokio::time::sleep(Duration::from_millis(50)).await;
             continue;
         };
@@ -308,13 +413,14 @@ async fn accept_loop(
         let slot = if exempt {
             None
         } else {
-            let Some(slot) = limits.take(peer.ip()) else {
+            let Some(slot) = shared.limits.take(peer.ip()) else {
                 tracing::debug!("Web UI: too many connections, refused {peer}");
                 continue;
             };
             Some(slot)
         };
         let info = slot.as_ref().map(|s| s.info.clone());
+        let tls = shared.tls.read().clone();
         let ctx = Arc::new(Conn {
             state: state.clone(),
             peer,
@@ -322,7 +428,6 @@ async fn accept_loop(
             https: tls.is_some(),
             info: info.clone(),
         });
-        let tls = tls.clone();
         let state = state.clone();
         conns.spawn(async move {
             let _slot = slot;
@@ -462,6 +567,7 @@ fn basic_auth(headers: &HeaderMap) -> Option<(String, String)> {
 }
 
 /// Who is asking, after the checks.
+#[derive(Clone)]
 pub struct Caller {
     pub ip: IpAddr,
     /// Who it is when signed in (or bypassed, or Basic auth); None otherwise.
@@ -487,7 +593,7 @@ fn is_browser(headers: &HeaderMap) -> bool {
     header(headers, "user-agent").is_some_and(|v| v.trim_start().starts_with("Mozilla/"))
 }
 
-async fn handle(conn: &Conn, req: Request<Incoming>) -> Response<Full<Bytes>> {
+async fn handle(conn: &Arc<Conn>, req: Request<Incoming>) -> Response<Full<Bytes>> {
     // a connection answering a request is never pushed out for a new one
     let _busy = conn.info.as_ref().map(ConnInfo::busy);
     let settings = conn.state.webui.settings.lock().clone();
@@ -642,8 +748,23 @@ async fn handle(conn: &Conn, req: Request<Incoming>) -> Response<Full<Bytes>> {
                 }
             };
             let params = super::form::Params::parse(parts.uri.query(), ctype.as_deref(), &body);
-            break 'reply api::dispatch(conn, &settings, &caller, &parts.method, rest, params)
-                .await;
+            if !api::runs_to_the_end(rest) {
+                break 'reply api::dispatch(conn, &settings, &caller, &parts.method, rest, params)
+                    .await;
+            }
+            // A client that gives up waiting (a closed tab, a proxy's time limit) takes this
+            // connection's work with it. What it asked for is done all the same, as it would be
+            // in qBittorrent: not five torrents of ten, and nothing left half set.
+            let (conn, settings, caller) = (conn.clone(), settings.clone(), caller.clone());
+            let (method, rest) = (parts.method.clone(), rest.to_owned());
+            let rt = conn.state.rt.clone();
+            let done = rt.spawn(async move {
+                api::dispatch(&conn, &settings, &caller, &method, &rest, params).await
+            });
+            break 'reply done.await.unwrap_or_else(|e| {
+                tracing::error!("Web UI: {path} failed: {e}");
+                Reply::text(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error")
+            });
         }
         if is_api {
             break 'reply Reply::text(StatusCode::NOT_FOUND, "Endpoint does not exist");

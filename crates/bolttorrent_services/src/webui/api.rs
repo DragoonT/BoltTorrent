@@ -242,6 +242,13 @@ fn post_only(rest: &str) -> bool {
     })
 }
 
+/// A call that changes something is finished even when its client goes away meanwhile. Not the
+/// sign-in: a check whose client left counts nothing (`auth::Attempt`).
+pub fn runs_to_the_end(rest: &str) -> bool {
+    let rest = rest.trim_end_matches('/');
+    post_only(rest) && !rest.starts_with("auth/")
+}
+
 pub async fn dispatch(
     conn: &Conn,
     settings: &WebUiSettings,

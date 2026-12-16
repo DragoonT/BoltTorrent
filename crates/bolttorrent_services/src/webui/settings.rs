@@ -190,7 +190,7 @@ impl WebUiSettings {
         Ok(())
     }
 
-    /// The listener has to start again for this change.
+    /// The listener has something to do for this change.
     pub fn listener_changed(&self, next: &Self) -> bool {
         self.enabled != next.enabled
             || self.address != next.address

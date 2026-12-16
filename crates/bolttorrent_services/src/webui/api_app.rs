@@ -1208,18 +1208,17 @@ async fn set_preferences(ctx: &mut Ctx<'_>) -> ApiResult {
             }
             None => None,
         };
-        let mut w = state.webui.settings.lock().clone();
-        apply_web(&j, &mut w)?;
-        if let Some(h) = new_hash {
-            w.password_hash = h;
-        }
-        let restart = state
-            .webui
-            .store_settings(w)
-            .map_err(|e| bad(format!("{e:#}")))?;
-        if restart {
-            super::restart_later(state.clone(), std::time::Duration::from_millis(300));
-        }
+        let change = super::prepare(&state, |w| {
+            apply_web(&j, w).map_err(|e| anyhow::anyhow!(e.1))?;
+            if let Some(h) = new_hash {
+                w.password_hash = h;
+            }
+            Ok(())
+        })
+        .await
+        .map_err(|e| bad(format!("{e:#}")))?;
+        change.save().map_err(|e| bad(format!("{e:#}")))?;
+        change.switch_later(std::time::Duration::from_millis(300));
     }
     Ok(Reply::ok())
 }

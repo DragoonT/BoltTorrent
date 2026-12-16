@@ -1577,6 +1577,227 @@ async fn changes_made_in_the_window_reach_the_web_ui() {
     assert!(t.state.webui.activity.lock().is_empty());
 }
 
+/// Waits until `f` says yes; panics after ten seconds.
+async fn until(what: &str, mut f: impl FnMut() -> bool) {
+    for _ in 0..200 {
+        if f() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("{what}");
+}
+
+/// Sends a POST and hangs up without waiting for the answer, like a closed browser tab.
+async fn post_and_leave(t: &T, path: &str, pairs: &[(&str, &str)]) {
+    use tokio::io::AsyncWriteExt as _;
+    let body = form(pairs);
+    let head = format!(
+        "POST /api/v2/{path} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nCookie: SID={}\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: {}\r\n\r\n{body}",
+        t.port,
+        t.sid.as_ref().unwrap(),
+        body.len()
+    );
+    let mut s = tokio::net::TcpStream::connect(("127.0.0.1", t.port)).await.unwrap();
+    s.write_all(head.as_bytes()).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    drop(s);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_is_finished_when_its_client_leaves() {
+    let mut t = start(|_| {}).await;
+    t.login().await;
+    // the password is hashed first, which takes a while: the client is gone by then
+    let before = t.state.webui.settings.lock().password_hash.clone();
+    post_and_leave(
+        &t,
+        "app/setPreferences",
+        &[("json", r#"{"web_ui_password": "another one", "dl_limit": 1024000}"#)],
+    )
+    .await;
+    until("the new password is kept", || {
+        t.state.webui.settings.lock().password_hash != before
+    })
+    .await;
+    assert_eq!(t.state.engine.snapshot().settings.download_limit_kib, Some(1000));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn set_location_answers_at_once_and_moves_them_all() {
+    let mut t = start(|_| {}).await;
+    t.login().await;
+    let save = t.dir.path().join("downloads").display().to_string();
+    let mut hashes = Vec::new();
+    for n in 0..3u8 {
+        let (torrent, hash) =
+            make_torrent(&format!("f{n}.bin"), &[n; 30_000], "http://tracker.example/announce");
+        let (status, body) = t
+            .add_files(&[("a.torrent", torrent)], &[("savepath", &save), ("stopped", "true")])
+            .await;
+        assert_eq!(status, 200, "{body}");
+        hashes.push(hash);
+    }
+    let other = t.dir.path().join("other disk");
+    let target = other.display().to_string();
+    post_and_leave(
+        &t,
+        "torrents/setLocation",
+        &[("hashes", &hashes.join("|")), ("location", &target)],
+    )
+    .await;
+    until("all three are moved", || {
+        let snap = t.state.engine.snapshot();
+        hashes
+            .iter()
+            .all(|h| snap.torrents.iter().any(|x| &x.info_hash == h && x.folder == other))
+    })
+    .await;
+    // there already: nothing to do and nothing to complain about; a move that fails is told in
+    // the journal, for the answer was given before it began
+    let events = t.state.engine.events().len();
+    let place = [("hashes", hashes[0].as_str()), ("location", target.as_str())];
+    assert_eq!(t.post("torrents/setLocation", &place).await.0, 200);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(t.state.engine.events().len(), events);
+    let taken = t.dir.path().join("taken");
+    std::fs::create_dir_all(&taken).unwrap();
+    std::fs::write(taken.join("f0.bin"), b"someone else's").unwrap();
+    let taken = taken.display().to_string();
+    let place = [("hashes", hashes[0].as_str()), ("location", taken.as_str())];
+    assert_eq!(t.post("torrents/setLocation", &place).await.0, 200);
+    until("the failure is in the journal", || {
+        t.state.engine.events().iter().any(|e| e.text.starts_with("The files were not moved: "))
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_port_or_certificate_that_does_not_work_is_refused() {
+    let mut t = start(|_| {}).await;
+    t.login().await;
+    let set = async |t: &T, json: String| t.post("app/setPreferences", &[("json", &json)]).await;
+    let busy = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let taken = busy.local_addr().unwrap().port();
+    let before = t.state.webui.settings.lock().clone();
+    let nowhere = t.dir.path().join("none.pem").display().to_string().replace('\\', "\\\\");
+    for json in [
+        format!(r#"{{"web_ui_port": {taken}}}"#),
+        format!(
+            r#"{{"use_https": true, "web_ui_https_cert_path": "{nowhere}", "web_ui_https_key_path": "{nowhere}"}}"#
+        ),
+        // an address no adapter of this computer has
+        r#"{"web_ui_address": "192.0.2.77"}"#.to_owned(),
+    ] {
+        let (status, body) = set(&t, json.clone()).await;
+        assert_eq!(status, 400, "{json}: {body}");
+        assert!(!body.is_empty());
+    }
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(*t.state.webui.settings.lock(), before, "nothing is kept");
+    assert_eq!(t.get("app/version").await.0, 200, "the old address still answers");
+    // the window's own way in refuses the same
+    let services = crate::Services { state: t.state.clone() };
+    let mut wrong = before.clone();
+    wrong.port = taken;
+    assert!(services.set_webui(wrong, None).await.is_err());
+    assert_eq!(t.get("app/version").await.0, 200);
+    // a free port: the answer comes first, then the Web UI is there and nowhere else
+    let next = free_port();
+    let (status, body) = set(&t, format!(r#"{{"web_ui_port": {next}}}"#)).await;
+    assert_eq!(status, 200, "{body}");
+    until("the new port answers", || {
+        let st = t.state.webui.status.lock();
+        st.listening.iter().any(|a| a.port() == next)
+    })
+    .await;
+    assert!(t.http.get(format!("{}/", t.base)).send().await.is_err());
+    t.base = format!("http://127.0.0.1:{next}");
+    t.port = next;
+    assert_eq!(t.get("app/version").await.0, 403, "everybody signs in again");
+    t.login().await;
+    // another name on the same port: no new listener, but everybody signs in again
+    let (status, _) = set(&t, r#"{"web_ui_username": "owner"}"#.to_owned()).await;
+    assert_eq!(status, 200);
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert_eq!(t.get("app/version").await.0, 403);
+    let login = [("username", "owner"), ("password", PASS)];
+    assert_eq!(t.post("auth/login", &login).await.0, 200);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_web_ui_that_could_not_start_tries_again() {
+    let t = start(|_| {}).await;
+    let busy = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = busy.local_addr().unwrap().port();
+    // as it is after a start of BoltTorrent while another program has the port
+    let running = t.state.webui.running.lock().take().unwrap();
+    running.stop().await;
+    t.state.webui.settings.lock().port = port;
+    super::upkeep(&t.state).await;
+    {
+        let st = t.state.webui.status.lock();
+        assert!(st.listening.is_empty() && st.error.is_some());
+    }
+    // it does not work now anyway: other settings are taken, not refused
+    let services = crate::Services { state: t.state.clone() };
+    let mut other = t.state.webui.settings.lock().clone();
+    other.username = "owner".into();
+    services.set_webui(other, None).await.unwrap();
+    assert_eq!(t.state.webui.settings.lock().username, "owner");
+    drop(busy);
+    super::upkeep(&t.state).await;
+    let st = t.state.webui.status.lock().clone();
+    assert_eq!(st.listening.len(), 1);
+    assert_eq!((st.listening[0].port(), st.error), (port, None));
+    let r = t.http.get(format!("http://127.0.0.1:{port}/")).send().await.unwrap();
+    assert_eq!(r.status(), 200);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_renewed_certificate_is_taken_without_a_restart() {
+    use tokio_rustls::rustls::{self, pki_types::ServerName};
+    let dir = tempfile::tempdir().unwrap();
+    let (cert_file, key_file) = (dir.path().join("cert.pem"), dir.path().join("key.pem"));
+    let make = || rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
+    let (first, second) = (make(), make());
+    std::fs::write(&cert_file, first.cert.pem()).unwrap();
+    std::fs::write(&key_file, first.key_pair.serialize_pem()).unwrap();
+    let t = start(|s| {
+        s.https = true;
+        s.cert_path = cert_file.display().to_string();
+        s.key_path = key_file.display().to_string();
+    })
+    .await;
+    let mut roots = rustls::RootCertStore::empty();
+    roots.add(first.cert.der().clone()).unwrap();
+    roots.add(second.cert.der().clone()).unwrap();
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let client = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    let connector = tokio_rustls::TlsConnector::from(Arc::new(client));
+    let port = t.port;
+    let shown = async || {
+        let tcp = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        let tls = connector
+            .connect(ServerName::try_from("localhost").unwrap(), tcp)
+            .await
+            .unwrap();
+        tls.get_ref().1.peer_certificates().unwrap()[0].clone()
+    };
+    assert_eq!(&shown().await, first.cert.der());
+    // half way through a renewal the two files do not fit: the old one stays
+    std::fs::write(&cert_file, second.cert.pem() + "\n").unwrap();
+    super::upkeep(&t.state).await;
+    assert_eq!(&shown().await, first.cert.der());
+    std::fs::write(&key_file, second.key_pair.serialize_pem() + "\n").unwrap();
+    super::upkeep(&t.state).await;
+    assert_eq!(&shown().await, second.cert.der());
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_download_port_leaves_air_alone() {
     let mut t = start(|_| {}).await;
@@ -1588,7 +1809,8 @@ async fn the_download_port_leaves_air_alone() {
         .await;
     assert_eq!(status, 200, "{body}");
     let s = t.state.engine.snapshot().settings.clone();
-    assert_eq!(s.intake_port, Some(port));
+    // another test may have taken the port meanwhile: the engine then remembers what was asked
+    assert!(s.intake_port == Some(port) || s.intake_port_lost == Some(port));
     assert_eq!(s.air_port, before, "Air's port is not touched");
 }
 

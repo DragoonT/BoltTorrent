@@ -224,11 +224,7 @@ pub async fn call(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
             }
             std::fs::create_dir_all(&folder)
                 .map_err(|e| conflict(format!("Cannot create save path: {e}")))?;
-            ctx.each(|h| {
-                let (e, f) = (engine.clone(), folder.clone());
-                async move { e.move_storage(&h, f).await }
-            })
-            .await
+            set_location(ctx, folder).await
         }
         "setDownloadPath" => Err(conflict(
             "BoltTorrent keeps unfinished downloads in one folder for all of them (Settings → Downloads)",
@@ -480,6 +476,44 @@ fn remember_tags(state: &AppState, new: &[String]) {
     }
     if changed {
         state.webui.save_tags();
+    }
+}
+
+/// Moves the torrents' files to `folder`. The answer comes at once, as in qBittorrent: copying
+/// to another disk can take hours. What goes wrong then is written into the journal.
+async fn set_location(ctx: &Ctx<'_>, folder: PathBuf) -> ApiResult {
+    let engine = ctx.state.engine.clone();
+    let (hashes, all) = ctx.hashes()?;
+    let mut refused = None;
+    let mut moves = Vec::new();
+    for h in hashes {
+        let Ok(t) = row(ctx.state, &h) else { continue };
+        if t.kind == Kind::Air {
+            // refused before anything is done, in the engine's own words
+            refused = engine.move_storage(&h, folder.clone()).await.err().or(refused);
+            continue;
+        }
+        let (now_in, ..) = qb::paths(&t, &qb::static_info(ctx.state, &h));
+        // a torrent that is there already has nothing to move
+        if PathBuf::from(now_in.to_lowercase()) != PathBuf::from(folder.to_string_lossy().to_lowercase()) {
+            moves.push(h);
+        }
+    }
+    ctx.state.rt.spawn(async move {
+        for h in moves {
+            if let Err(e) = engine.move_storage(&h, folder.clone()).await {
+                let head = crate::notify::localize(
+                    "The files were not moved",
+                    "Файлы не\u{a0}перенесены",
+                );
+                tracing::warn!("Web UI: could not move {h}: {e:#}");
+                engine.note_torrent_problem(&h, &format!("{head}: {e:#}"));
+            }
+        }
+    });
+    match refused {
+        Some(e) if !all => Err(e.into()),
+        _ => Ok(Reply::ok()),
     }
 }
 
