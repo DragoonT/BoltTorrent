@@ -1,6 +1,12 @@
 <div align="center">
 
-# BoltTorrent
+<h1>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/logo-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/media/logo-light.svg">
+  <img alt="BoltTorrent" src="docs/media/logo-light.svg" width="440">
+</picture>
+</h1>
 
 **Торрент-клиент для Windows с двумя сетями: загрузки идут через обычное подключение,<br>
 а раздача уходит только через выбранный сетевой адаптер — например, ваш VPN.**
@@ -11,8 +17,8 @@
 ![Rust](https://img.shields.io/badge/Rust-%D0%B4%D0%B2%D0%B8%D0%B6%D0%BE%D0%BA%20%2B%20%D0%BE%D0%BA%D0%BD%D0%BE-B7410E?logo=rust&logoColor=white)
 ![Лицензия Apache-2.0](https://img.shields.io/badge/%D0%BB%D0%B8%D1%86%D0%B5%D0%BD%D0%B7%D0%B8%D1%8F-Apache--2.0-3DA639)
 [![CI](https://github.com/Piwqust/bolttorrent/actions/workflows/ci.yml/badge.svg)](https://github.com/Piwqust/bolttorrent/actions/workflows/ci.yml)
-[![Последний выпуск](https://img.shields.io/github/v/release/Piwqust/bolttorrent?label=%D0%B2%D1%8B%D0%BF%D1%83%D1%81%D0%BA&color=0E7065)](https://github.com/Piwqust/bolttorrent/releases/latest)
-[![Скачивания](https://img.shields.io/github/downloads/Piwqust/bolttorrent/total?label=%D1%81%D0%BA%D0%B0%D1%87%D0%B8%D0%B2%D0%B0%D0%BD%D0%B8%D1%8F&color=0E7065)](https://github.com/Piwqust/bolttorrent/releases)
+[![Последний выпуск](https://img.shields.io/github/v/release/Piwqust/bolttorrent?label=%D0%B2%D1%8B%D0%BF%D1%83%D1%81%D0%BA&labelColor=0A0A0B&color=E4F21A)](https://github.com/Piwqust/bolttorrent/releases/latest)
+[![Скачивания](https://img.shields.io/github/downloads/Piwqust/bolttorrent/total?label=%D1%81%D0%BA%D0%B0%D1%87%D0%B8%D0%B2%D0%B0%D0%BD%D0%B8%D1%8F&labelColor=0A0A0B&color=E4F21A)](https://github.com/Piwqust/bolttorrent/releases)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/ru/hero-dark.gif">

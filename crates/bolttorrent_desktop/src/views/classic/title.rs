@@ -25,6 +25,7 @@ use crate::{
         AddTorrent, CycleTheme, FindTorrent, OpenCreate, OpenLog, OpenPalette, OpenRss, OpenSearch,
         OpenSettings, ShowAir, ShowIntake, ShowStats, ToggleMini, ToggleQuiet,
     },
+    brand,
     i18n::L,
     prefs::Look,
     theme::{self, Palette, glyph},
@@ -48,21 +49,6 @@ use super::{
     TITLE_H, TogglePane,
 };
 
-/// The mark (`.t-logo`): "Sb" on a rounded square in the text colour.
-pub fn mark(p: &Palette, size: f32) -> Div {
-    div()
-        .flex_shrink_0()
-        .size(px(size))
-        .rounded(theme::r(size * 0.27))
-        .bg(p.text)
-        .text_color(p.bg)
-        .flex()
-        .items_center()
-        .justify_center()
-        .text_size(theme::fs(size * 0.45))
-        .font_weight(FontWeight::BOLD)
-        .child("Sb")
-}
 
 /// Windows' minimize, maximize and close, through GPUI's window control areas (snap layouts
 /// included), as Tablo's title bar draws them.
@@ -800,7 +786,7 @@ impl ClassicView {
             .flex()
             .items_center()
             .gap(px(10.))
-            .child(mark(&p, 22.))
+            .child(brand::tile(20.))
             .child(
                 div()
                     .text_size(theme::fs(13.))

@@ -401,11 +401,14 @@ def cmd_social(a):
     im.paste(ring, (x - 1, y - 1), rounded_mask(ring.size, 13))
     im.paste(w, (x, y), rounded_mask(w.size, 12))
     d = ImageDraw.Draw(im)
-    d.text((64, 200), "BoltTorrent", font=font("bold", 76), fill=t["text"])
+    sys.path.insert(0, str(ROOT / "tools" / "brand"))
+    import bolt
+    import make
+    logo = make.word_image(52, bolt.CHALK, bolt.LEMON)
+    im.paste(logo, (64, 214), logo)
     lines = ["A Windows BitTorrent client.", "Downloads on your connection,", "seeding only through your VPN."]
     for i, s in enumerate(lines):
         d.text((66, 310 + i * 40), s, font=font("regular", 29), fill=t["muted"])
-    d.rounded_rectangle((66, 290, 130, 294), 2, fill=t["accent"])
     im.save(a.out, optimize=True)
     print(f"{Path(a.out).name}: {W}x{H}, {Path(a.out).stat().st_size / 1e3:.0f} KB")
 

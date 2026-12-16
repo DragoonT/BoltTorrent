@@ -61,7 +61,7 @@ pub use status::drive_of;
 pub use strip::tab_look;
 pub use ui::text_w_in;
 pub use table::{Sort, leeches, seeds};
-pub use title::{caption_buttons, mark};
+pub use title::caption_buttons;
 pub use ui::grouped;
 
 actions!(

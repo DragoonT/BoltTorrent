@@ -21,6 +21,7 @@ use gpui_kit::{
 
 use crate::theme::KeyStop as _;
 use crate::{
+    brand,
     i18n::L,
     layout::Panel,
     model::{AppModel, PaneTab, RaisePanel},
@@ -492,7 +493,7 @@ impl Render for PopView {
                     .gap(px(10.))
                     .pl(px(14.))
                     .window_control_area(WindowControlArea::Drag)
-                    .child(classic::mark(&p, 20.))
+                    .child(brand::tile(20.))
                     .child(
                         div()
                             .flex_shrink_0()

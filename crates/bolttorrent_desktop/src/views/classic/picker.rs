@@ -14,6 +14,7 @@ use gpui_kit::{
 
 use crate::{
     api::Kind,
+    brand,
     i18n::L,
     model::AppModel,
     motion,
@@ -699,7 +700,7 @@ impl Render for LookPicker {
                             .gap(px(10.))
                             .pl(px(14.))
                             .window_control_area(WindowControlArea::Drag)
-                            .child(title::mark(&p, 22.))
+                            .child(brand::tile(20.))
                             .child(
                                 div()
                                     .text_size(theme::fs(13.))

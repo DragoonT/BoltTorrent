@@ -32,7 +32,8 @@ mod imp {
     use windows_sys::Win32::{
         System::Threading::GetCurrentThreadId,
         UI::WindowsAndMessaging::{
-            GUI_INMENUMODE, GUITHREADINFO, GetGUIThreadInfo, IsIconic, IsWindowVisible, SW_HIDE,
+            GUI_INMENUMODE, GUITHREADINFO, GetGUIThreadInfo, GetSystemMetrics, IsIconic,
+            IsWindowVisible, SM_CXSMICON, SW_HIDE,
             SW_RESTORE, SW_SHOW, SW_SHOWMINNOACTIVE, SetForegroundWindow, ShowWindow,
         },
     };
@@ -177,8 +178,21 @@ mod imp {
         }
     }
 
+    /// The icon at the sizes Windows gives the tray (100, 125, 150 and 200 %), each its own drawing.
+    const ICONS: [(i32, &[u8]); 4] = [
+        (16, include_bytes!("../icons/tray-16.png")),
+        (20, include_bytes!("../icons/tray-20.png")),
+        (24, include_bytes!("../icons/tray-24.png")),
+        (32, include_bytes!("../icons/tray-32.png")),
+    ];
+
     fn icon() -> anyhow::Result<Icon> {
-        let mut reader = png::Decoder::new(Cursor::new(bolttorrent_services::ICON_PNG)).read_info()?;
+        let want = unsafe { GetSystemMetrics(SM_CXSMICON) };
+        let (_, png) = ICONS
+            .into_iter()
+            .find(|(size, _)| *size >= want)
+            .unwrap_or(ICONS[ICONS.len() - 1]);
+        let mut reader = png::Decoder::new(Cursor::new(png)).read_info()?;
         let size = reader
             .output_buffer_size()
             .ok_or_else(|| anyhow::anyhow!("The BoltTorrent icon is too large"))?;

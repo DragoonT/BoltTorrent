@@ -1,6 +1,7 @@
 //! The pictures the window draws, inside the exe: a few icons of the window's own set («with
 //! icons», a line each, solid for what is on or ticked; MIT, `assets/LICENSE-with-icons.txt`, which
-//! the payload carries next to the exes; written by `tools/icons/import_icons.py`) and the strokes of the brand mark. GPUI Kit's own assets serve the rest (its controls).
+//! the payload carries next to the exes; written by `tools/icons/import_icons.py`) and the bolt of the
+//! logo (written by `tools/brand/make.py`). GPUI Kit's own assets serve the rest (its controls).
 
 use std::borrow::Cow;
 
@@ -45,8 +46,8 @@ const OURS: &[(&str, &[u8])] = icons![
     "x",
 ];
 
-/// The brand mark's strokes (the current icon, `marks\now.svg`): drawn over its green square.
-const MARK: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64"><g fill="none" stroke="#000" stroke-width="4.7" stroke-linecap="round" stroke-linejoin="round"><path d="M18.5 18h27"/><path d="M20 37 32 25l12 12"/><path d="M32 25v22.8"/></g></svg>"##;
+/// The bolt of the program's icon, drawn over its lemon tile.
+const MARK: &[u8] = include_bytes!("../../assets/brand/tile-sign.svg");
 
 pub const MARK_PATH: &str = "setup/mark.svg";
 

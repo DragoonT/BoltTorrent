@@ -11,6 +11,8 @@ the signed update file, and the release page is made from them (.github/workflow
 
 The first release on GitHub.
 
+- A new name and a new logo: BoltTorrent. It had another name before; the program file and the
+  settings folder still have it, so your list and settings stay where they were.
 - Two networks in one client: Air seeds your own files only through the adapter you choose, with a
   kill switch, and Intake downloads on your regular connection.
 - Automatic updates: BoltTorrent finds new versions on GitHub, checks their signature and installs them

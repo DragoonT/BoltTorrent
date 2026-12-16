@@ -14,7 +14,8 @@ use crate::{
     perform, plan,
     selfremove::{self, Start},
     state::{
-        self, APP_EXE, CLASSIC_EXE, LEGACY_UNINSTALL, RECORD, SETUP_EXE, SHORTCUT, UNINSTALL_KEY,
+        self, APP_EXE, CLASSIC_EXE, LEGACY_UNINSTALL, OLD_SHORTCUT, RECORD, SETUP_EXE, SHORTCUT,
+        UNINSTALL_KEY,
     },
     sys::{
         Procs as _, Shell as _,
@@ -489,6 +490,37 @@ fn a_shortcut_that_cannot_be_written_rolls_back() {
     assert!(!b.dir().exists());
 }
 
+/// The shortcuts of a build from before the program was called BoltTorrent.
+fn old_shortcuts(b: &Bench) -> [PathBuf; 2] {
+    let paths = &b.t.sys.paths;
+    [&paths.start_menu, &paths.desktop].map(|dir| {
+        let old = dir.join(OLD_SHORTCUT);
+        std::fs::rename(dir.join(SHORTCUT), &old).unwrap();
+        old
+    })
+}
+
+#[test]
+fn an_update_gives_the_old_shortcuts_the_new_name() {
+    let mut b = Bench::new();
+    let mine = Options {
+        desktop_shortcut: true,
+        ..Options::default()
+    };
+    b.install(&b.v1.clone(), mine).unwrap();
+    let old = old_shortcuts(&b);
+    let inst = state::detect(&b.t.sys).unwrap();
+    assert_eq!(state::current_options(&b.t.sys, &inst), mine, "the old one counts");
+    b.install(&b.v2.clone(), mine).unwrap();
+    for at in &old {
+        assert!(!at.exists(), "{} is gone", at.display());
+        assert!(at.with_file_name(SHORTCUT).exists(), "the new one is there");
+    }
+
+    let old = old_shortcuts(&b);
+    b.uninstall(false).unwrap();
+    assert!(old.iter().all(|at| !at.exists()), "uninstall knows them too");
+}
 // ---- repair and change --------------------------------------------------------------------------
 
 #[test]

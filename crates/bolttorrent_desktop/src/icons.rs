@@ -70,13 +70,17 @@ pub fn path(key: &str, filled: bool) -> SharedString {
     format!("icons/{dir}{key}.svg").into()
 }
 
-/// The window's asset source: the bundled set first, then gpui-kit's full catalogue.
+/// The window's asset source: the bundled set and the logo (crate::brand) first, then gpui-kit's
+/// full catalogue.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Assets;
 
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> anyhow::Result<Option<Cow<'static, [u8]>>> {
         if let Some(bytes) = find(path) {
+            return Ok(Some(Cow::Borrowed(bytes)));
+        }
+        if let Some((_, bytes)) = crate::brand::FILES.iter().find(|(p, _)| *p == path) {
             return Ok(Some(Cow::Borrowed(bytes)));
         }
         gpui_kit::assets::AllAssets.load(path)

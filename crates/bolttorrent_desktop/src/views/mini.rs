@@ -13,6 +13,7 @@ use gpui_kit::{
 
 use crate::{
     api::{Kind, StateName, Torrent},
+    brand,
     format::{duration, percent, ratio, speed_parts},
     i18n::{L, count},
     model::AppModel,
@@ -24,7 +25,6 @@ use crate::{
             figure::{figure, split_sign, with_unit},
             meters,
         },
-        title_bar::logo,
     },
 };
 
@@ -308,8 +308,8 @@ impl Render for MiniView {
             .gap(px(8.))
             .text_size(theme::fs(11.))
             .text_color(p.text_2)
-            .child(logo(&p))
-            .child(div().flex_1().child("BoltTorrent"))
+            .child(brand::name(10., p.text, p.k))
+            .child(div().flex_1())
             .child(
                 div()
                     .id("mini-tab")

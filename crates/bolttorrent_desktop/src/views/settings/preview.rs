@@ -16,6 +16,7 @@ use gpui_kit::{
 };
 
 use crate::{
+    brand,
     i18n::L,
     prefs::Look,
     theme::{self, Palette},
@@ -122,14 +123,7 @@ pub(super) fn window(look: Look, q: &Palette, h: f32) -> Div {
 // ---- Tablo -------------------------------------------------------------------------------------
 
 fn tablo_title(q: &Palette) -> Div {
-    let dot = || div().size(px(3.)).rounded_full().bg(q.text);
-    let logo = div()
-        .flex_shrink_0()
-        .flex()
-        .flex_col()
-        .gap(px(2.))
-        .child(div().flex().gap(px(2.)).child(dot()).child(dot()))
-        .child(div().flex().gap(px(2.)).child(dot()).child(dot()));
+
     let tab = |icon: &str, name: &str, n: &str, on: bool| {
         div()
             .h(px(20.))
@@ -156,13 +150,7 @@ fn tablo_title(q: &Palette) -> Div {
         .flex()
         .items_center()
         .gap(px(7.))
-        .child(logo)
-        .child(
-            div()
-                .text_size(theme::fs(11.5))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child("BoltTorrent"),
-        )
+        .child(brand::name(9.5, q.text, q.k))
         .child(
             div()
                 .ml(px(6.))
@@ -406,18 +394,7 @@ fn classic_menu(q: &Palette) -> Div {
         .gap(px(10.))
         .overflow_hidden()
         .child(
-            div()
-                .flex_shrink_0()
-                .size(px(15.))
-                .rounded(theme::r(4.))
-                .bg(q.text)
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_size(px(7.5))
-                .font_weight(FontWeight::BOLD)
-                .text_color(q.bg)
-                .child("Sb"),
+            brand::tile(15.),
         )
         .child(div().font_weight(FontWeight::SEMIBOLD).child("BoltTorrent"));
     for (en, ru) in [

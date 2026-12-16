@@ -23,6 +23,8 @@ pub const RECORD: &str = "install.json";
 /// What tools\deploy.ps1 installed before the setup existed.
 pub const LEGACY_UNINSTALL: &str = "uninstall.ps1";
 pub const SHORTCUT: &str = "BoltTorrent.lnk";
+/// The shortcut of the builds from before the program got its name.
+pub const OLD_SHORTCUT: &str = "BoltTorrent.lnk";
 /// Text files the release puts next to the exes (the payload carries them; uninstall removes
 /// them even from a folder without a record). The «with icons» licence covers the icons drawn in
 /// the setup's own window (the copy of the setup lives in the install folder too).
@@ -163,12 +165,14 @@ pub fn detect(sys: &System) -> Option<Installed> {
 /// The options as Windows has them for this install.
 pub fn current_options(sys: &System, inst: &Installed) -> Options {
     let exe = inst.app_exe();
-    let desktop = sys.paths.desktop.join(SHORTCUT);
-    let desktop_shortcut = sys.fs.exists(&desktop)
-        && sys
-            .shell
-            .read_shortcut(&desktop)
-            .is_none_or(|s| is_under(&s.target, &inst.dir));
+    let desktop_shortcut = [SHORTCUT, OLD_SHORTCUT].iter().any(|name| {
+        let at = sys.paths.desktop.join(name);
+        sys.fs.exists(&at)
+            && sys
+                .shell
+                .read_shortcut(&at)
+                .is_none_or(|s| is_under(&s.target, &inst.dir))
+    });
     let autostart = winint::autostart_command(&sys.root)
         .is_some_and(|c| c.to_lowercase().contains(&exe.display().to_string().to_lowercase()));
     let assoc = winint::registered(&sys.root, &exe);

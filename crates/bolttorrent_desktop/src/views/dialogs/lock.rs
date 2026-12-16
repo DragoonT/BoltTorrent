@@ -11,11 +11,12 @@ use gpui_kit::{
 };
 
 use crate::{
+    brand,
     i18n::L,
     model::AppModel,
     theme,
     views::{
-        classic::{caption_buttons, mark},
+        classic::caption_buttons,
         dialogs::{Btn, Size, btn, field_err, input_frame},
         session_ctl,
     },
@@ -123,7 +124,7 @@ impl Render for LockView {
             .flex_col()
             .items_center()
             .gap(px(14.))
-            .child(mark(&p, 44.))
+            .child(brand::tile(44.))
             .child(
                 div()
                     .font_family(theme::font_display())

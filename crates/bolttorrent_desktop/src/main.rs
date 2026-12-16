@@ -4,6 +4,7 @@
 mod api;
 mod app;
 mod appearance;
+mod brand;
 mod cli;
 mod film;
 mod format;

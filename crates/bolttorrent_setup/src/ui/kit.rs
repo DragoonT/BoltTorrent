@@ -127,33 +127,15 @@ pub fn spinner(size: f32, color: Hsla, still: bool) -> AnyElement {
     }
 }
 
-/// The brand mark (the current icon, `marks\now.svg`): a green rounded square with an arrow.
+/// The program's icon: the bolt on its lemon tile.
 pub fn mark(size: f32) -> Div {
-    let inset = size * 2.5 / 64.;
     div()
-        .relative()
         .flex_shrink_0()
         .size(px(size))
-        .child(
-            div()
-                .absolute()
-                .top(px(inset))
-                .left(px(inset))
-                .size(px(size - 2. * inset))
-                .rounded(px(size * 14.5 / 64.))
-                .bg(rgb(0x4ade80)),
-        )
-        .child(
-            svg()
-                .absolute()
-                .top_0()
-                .left_0()
-                .path(MARK_PATH)
-                .size(px(size))
-                .text_color(rgb(0x06260f)),
-        )
+        .rounded(px(size * 0.225))
+        .bg(rgb(0xe4f21a))
+        .child(svg().path(MARK_PATH).size(px(size)).text_color(rgb(0x0a0a0b)))
 }
-
 // ---- the frame --------------------------------------------------------------------------------------
 
 pub const TOP_H: f32 = 40.;

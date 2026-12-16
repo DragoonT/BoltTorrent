@@ -1,6 +1,12 @@
 <div align="center">
 
-# BoltTorrent
+<h1>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/logo-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/media/logo-light.svg">
+  <img alt="BoltTorrent" src="docs/media/logo-light.svg" width="440">
+</picture>
+</h1>
 
 **A Windows BitTorrent client with two networks: downloads on your normal connection,<br>
 and seeding that only ever leaves through the network adapter you choose, such as your VPN.**
@@ -11,8 +17,8 @@ and seeding that only ever leaves through the network adapter you choose, such a
 ![Rust](https://img.shields.io/badge/Rust-engine%20%2B%20window-B7410E?logo=rust&logoColor=white)
 ![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-3DA639)
 [![CI](https://github.com/Piwqust/bolttorrent/actions/workflows/ci.yml/badge.svg)](https://github.com/Piwqust/bolttorrent/actions/workflows/ci.yml)
-[![Latest release](https://img.shields.io/github/v/release/Piwqust/bolttorrent?label=release&color=0E7065)](https://github.com/Piwqust/bolttorrent/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/Piwqust/bolttorrent/total?label=downloads&color=0E7065)](https://github.com/Piwqust/bolttorrent/releases)
+[![Latest release](https://img.shields.io/github/v/release/Piwqust/bolttorrent?label=release&labelColor=0A0A0B&color=E4F21A)](https://github.com/Piwqust/bolttorrent/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Piwqust/bolttorrent/total?label=downloads&labelColor=0A0A0B&color=E4F21A)](https://github.com/Piwqust/bolttorrent/releases)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/hero-dark.gif">

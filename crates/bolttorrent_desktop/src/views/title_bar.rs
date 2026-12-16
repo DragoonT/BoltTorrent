@@ -1,5 +1,5 @@
 //! The title bar (components/TitleBar.tsx): the window has no OS frame, so this 48 px bar is its
-//! caption. The mark and name, the screen switch, the network pill, Settings and the window
+//! caption. The name with the bolt for its T (rand), the screen switch, the network pill, Settings and the window
 //! buttons. Empty parts of the bar drag the window; the window buttons are Windows' own caption
 //! buttons (snap layouts included) through GPUI's window control areas.
 
@@ -20,6 +20,7 @@ use gpui_kit::{
 use crate::{
     api::{IntakeLink, Kind, Link, SpeedMode, ThemePref},
     app::CloseTop,
+    brand,
     i18n::{L, Lang, lang},
     model::{AppModel, SettingsSection},
     motion,
@@ -35,24 +36,10 @@ use crate::{
     },
 };
 
-/// The mark: a 3×3 grid of dots, the middle one lime (Tablo's `.t-logo`).
-pub(super) fn logo(p: &Palette) -> gpui_kit::Div {
-    const ON: [u8; 9] = [1, 0, 1, 0, 2, 0, 1, 0, 1];
-    let mut grid = div().flex().flex_col().gap(px(2.));
-    for row in ON.chunks(3) {
-        let mut line = div().flex().gap(px(2.));
-        for &c in row {
-            let color = match c {
-                2 => p.k,
-                1 => p.text,
-                _ => p.text.opacity(0.16),
-            };
-            line = line.child(div().size(px(4.)).rounded_full().bg(color));
-        }
-        grid = grid.child(line);
-    }
-    grid
-}
+/// The capital letters of the name in the title bar, px, and the bolt that stands for
+/// it when the window is narrow.
+const NAME_CAP: f32 = 12.5;
+const SIGN: f32 = 18.;
 
 pub struct TitleBarView {
     model: Entity<AppModel>,
@@ -680,13 +667,13 @@ impl Render for TitleBarView {
                     - GAP
                     - 3. * size::CAPTION_BUTTON
                     - 4.,
-                brand: 16.
+                brand: SIGN
                     + if demo {
                         10. + 12. + tw(window, L("DEMO", "ДЕМО"), 10., FontWeight::BOLD)
                     } else {
                         0.
                     },
-                name: 10. + tw(window, "BoltTorrent", 13., FontWeight::SEMIBOLD),
+                name: brand::name_width(NAME_CAP) - SIGN,
                 tabs_frame: 8. + 2. + 6. + 2. * (n - 1.).max(0.) + n * (10. + 12. + 16. + 8.),
                 tabs: tab_widths,
                 palette: 34.,
@@ -710,15 +697,10 @@ impl Render for TitleBarView {
             .flex_shrink_0()
             .items_center()
             .gap(px(10.))
-            .child(logo(&p))
-            .when(fit.name, |d| {
-                d.child(
-                    div()
-                        .text_size(theme::fs(13.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(p.text)
-                        .child("BoltTorrent"),
-                )
+            .child(if fit.name {
+                brand::name(NAME_CAP, p.text, p.k).into_any_element()
+            } else {
+                brand::sign(SIGN, p.k).into_any_element()
             })
             .when(demo, |this| {
                 this.child(
