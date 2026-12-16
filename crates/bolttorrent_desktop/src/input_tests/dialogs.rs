@@ -123,3 +123,71 @@ fn a_category_is_renamed_in_its_row(cx: &mut TestAppContext) {
     assert_eq!(names(&mut w)[0], "Cinema");
     w.undo_until("the old name is back", |w| names(w) == before);
 }
+
+/// A value typed into a box and refused as Settings closes, or as another page opens, used to
+/// vanish without a word. A good one is saved.
+#[gpui_kit::test]
+fn a_refused_value_is_told_when_settings_closes(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    let up = |w: &mut Win| w.read(|m| m.engine_now().expect("settings").upload_limit_kib);
+    let was = up(&mut w);
+    let type_in = |w: &mut Win, text: &str| {
+        w.update_model(|m, cx| m.open_settings(true, Some(SettingsSection::Speed), cx));
+        w.frames(2);
+        let b = w.boxes_on_screen().into_iter().find(|(_, p)| ["no limit", "без предела"].contains(&p.as_str()));
+        w.click(&b.expect("the upload limit's box").0);
+        w.keys("ctrl-a");
+        w.type_text(text);
+    };
+    let en = crate::i18n::lang() == crate::i18n::Lang::En;
+    let said = if en { "Not saved: Upload limit" } else { "Не сохранено: Предел отдачи" };
+    let told = |w: &mut Win| w.texts().iter().filter(|t| t.starts_with(said)).count();
+    type_in(&mut w, "12x");
+    w.update_model(|m, cx| m.open_settings(false, None, cx));
+    w.frames(3);
+    assert_eq!((told(&mut w), up(&mut w)), (1, was));
+    type_in(&mut w, "13x");
+    w.update_model(|m, cx| m.open_settings(true, Some(SettingsSection::General), cx));
+    w.frames(3);
+    assert_eq!((told(&mut w), up(&mut w)), (2, was));
+    type_in(&mut w, "777");
+    w.update_model(|m, cx| m.open_settings(false, None, cx));
+    w.frames(3);
+    assert_eq!((told(&mut w), up(&mut w)), (2, Some(777)));
+}
+
+/// Settings closed while «Вернуть всё» is at work: the rest goes back too, and the window's
+/// own toast takes all of it back.
+#[gpui_kit::test]
+fn reset_all_is_finished_and_undone_after_settings_closed(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Classic);
+    let state = |w: &mut Win| {
+        w.read(|m| {
+            let a = m.app.as_ref().expect("app settings");
+            let s = m.engine_now().expect("settings");
+            (a.disk_guard, a.eta_seconds, s.preallocate, s.adding.add_to_top)
+        })
+    };
+    let start = state(&mut w);
+    w.update_model(|m, cx| m.open_settings(true, Some(SettingsSection::Downloads), cx));
+    w.scroll_to("set-disk-guard");
+    w.click_at("set-disk-guard");
+    w.update_model(|m, cx| {
+        m.save_app_settings("", |a| a.eta_seconds = !a.eta_seconds, cx);
+    });
+    let changed = state(&mut w);
+    assert_eq!((changed.0, changed.1), (!start.0, !start.1));
+    w.click_at("set-nav-changed");
+    w.click_at("set-reset-all");
+    w.update_model(|m, cx| m.open_settings(false, None, cx));
+    w.frames(3);
+    w.tick_until("the rows are at their defaults", |w| {
+        let s = state(w);
+        (s.0, s.1) == (true, false)
+    });
+    let undo = w
+        .read(|m| m.toasts.iter().rev().find_map(|t| t.action.clone()))
+        .expect("the window offers to take it back");
+    w.update_model(|m, cx| (undo.run)(m, cx));
+    w.tick_until("everything is as it was", |w| state(w) == changed);
+}

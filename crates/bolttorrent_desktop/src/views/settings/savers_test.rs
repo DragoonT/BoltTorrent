@@ -396,3 +396,30 @@ fn a_removing_action_asks_about_the_downloads_it_would_take_now(cx: &mut TestApp
     assert!(c.cx.update(|cx| c.model.read(cx).win.confirm.is_none()));
     assert_eq!(c.engine().share.action, RemoveWithFiles);
 }
+
+/// Findings 8 and 22: what changed elsewhere (the Web UI) is shown, and after a failed save the
+/// window shows what is really saved, not what it remembers.
+#[gpui_kit::test]
+fn the_apps_settings_shown_are_the_saved_ones(cx: &mut TestAppContext) {
+    let mut c = card(cx);
+    let app = |c: &mut Card| c.cx.update(|cx| c.model.read(cx).app.clone().unwrap());
+    let elsewhere = |c: &mut Card, dir: &str| {
+        let mut a = app(c);
+        a.download_dir = dir.into();
+        futures::executor::block_on(c.demo.set_app_settings(a)).unwrap();
+    };
+    elsewhere(&mut c, "E:\\Web");
+    let model = c.model.clone();
+    c.cx.update(|cx| model.update(cx, |m, cx| m.refresh_app_settings(cx)));
+    c.cx.run_until_parked();
+    assert_eq!(app(&mut c).download_dir, "E:\\Web");
+
+    elsewhere(&mut c, "F:\\Later");
+    let eta = app(&mut c).eta_seconds;
+    c.demo.refuse_next("The entry of \"Start with Windows\" was not written");
+    c.edit(|v, cx| v.edit_app(cx, |a| a.eta_seconds = !a.eta_seconds));
+    c.cx.run_until_parked();
+    assert_eq!(c.failures(), 1);
+    let a = app(&mut c);
+    assert_eq!((a.download_dir.as_str(), a.eta_seconds), ("F:\\Later", eta));
+}

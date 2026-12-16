@@ -1298,6 +1298,29 @@ impl SettingsView {
         if let Some(t) = pressed {
             ui::touch(t);
         }
+        // Left by closing Settings: nobody sees the error under the box.
+        if !self.model.read(cx).settings_open {
+            self.tell_refused(cx);
+        }
+    }
+
+    /// The boxes whose value was refused go back to the saved one, as Settings closes or
+    /// another page opens; a toast says what was not saved and why.
+    fn tell_refused(&mut self, cx: &mut Context<Self>) {
+        let mut told = None;
+        for (key, f) in &mut self.fields {
+            if let Some(why) = f.error.take() {
+                f.synced = None;
+                told = Some((self.titles.get(key).cloned(), why));
+            }
+        }
+        let Some((title, why)) = told else { return };
+        let text = match title {
+            Some(t) => tr(format!("Not saved: {t}. {why}"), format!("Не сохранено: {t}. {why}")),
+            None => tr(format!("Not saved. {why}"), format!("Не сохранено. {why}")),
+        };
+        self.model
+            .update(cx, |m, cx| m.toast(text, ToastTone::Error, None, None, cx));
     }
 
     fn commit_box(&mut self, key: Key, enter: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -3172,6 +3195,7 @@ impl Render for SettingsView {
                 self.changed_view = false;
                 self.changed_count = None;
                 self.finish_reset_closed(window, cx);
+                cx.defer_in(window, |this, _, cx| this.tell_refused(cx));
                 if let Some(s) = &self.search {
                     s.update(cx, |st, cx| st.set_value("", window, cx));
                 }
@@ -3203,8 +3227,8 @@ impl Render for SettingsView {
             // box left with a refused value and its error shows the saved value again.
             for f in self.fields.values_mut() {
                 f.synced = None;
-                f.error = None;
             }
+            cx.defer_in(window, |this, _, cx| this.tell_refused(cx));
             self.net.forget();
             self.web.forget();
             self.i2p.forget();
