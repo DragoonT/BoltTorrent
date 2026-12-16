@@ -100,7 +100,7 @@ pub async fn start(state: Arc<AppState>, settings: &WebUiSettings) -> anyhow::Re
     } else {
         None
     };
-    let any = settings.address == "*";
+    let any = super::settings::every_address(&settings.address);
     let binds: Vec<SocketAddr> = if any {
         vec![
             SocketAddr::from((Ipv4Addr::UNSPECIFIED, settings.port)),
