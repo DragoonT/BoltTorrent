@@ -2861,6 +2861,7 @@ impl State {
                         t.total_bytes
                     },
                     up: t.uploaded_bytes,
+                    added: t.added_unix,
                     downloaded: t.kind == Kind::Intake && t.finished && t.downloaded_bytes > 0,
                     seeding: t.state == StateName::Seeding,
                     seeders: t.seeders,

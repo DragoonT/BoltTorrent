@@ -89,7 +89,8 @@ impl Services {
             Err(e) => format!("{e:#}").contains("already in the list"),
         };
         if let Some(link) = link.filter(|_| done) {
-            self.state.rss.mark_link_downloaded(&link);
+            let hash = added.as_ref().ok().map(String::as_str);
+            self.state.rss.mark_link_downloaded(&link, hash);
         }
         added
     }
@@ -415,7 +416,7 @@ impl Services {
     }
 
     pub fn cancel_after_done(&self) {
-        self.state.cancel_countdown();
+        self.state.cancel_after_done(None);
     }
 
     pub async fn add_peers(&self, hash: &str, peers: Vec<String>) -> Result<usize> {

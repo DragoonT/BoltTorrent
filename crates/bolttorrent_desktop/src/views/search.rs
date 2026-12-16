@@ -798,8 +798,13 @@ impl SearchView {
             let path = task.await;
             let _ = this.update(cx, |this, cx| {
                 this.fetching = None;
-                if let Some(path) = path {
-                    this.add(Source::File(path), cx);
+                if let Some(got) = path {
+                    // some plugins find a magnet instead of saving a file
+                    let source = match is_magnet(&got) {
+                        true => Source::Magnet(got.trim().to_owned()),
+                        false => Source::File(got),
+                    };
+                    this.add(source, cx);
                 }
                 cx.notify();
             });
