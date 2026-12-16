@@ -20,7 +20,19 @@ use bolttorrent_setup::{
     sys::System,
 };
 
+/// DLLs loaded from here on come from System32 only: the setup runs in the Downloads folder, where a
+/// web page can put a file. (For those loaded before `main` the linker does the same: build.rs.)
+#[cfg(windows)]
+fn dlls_from_system32_only() {
+    use windows_sys::Win32::System::LibraryLoader::{
+        LOAD_LIBRARY_SEARCH_SYSTEM32, SetDefaultDllDirectories,
+    };
+    unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) };
+}
+
 fn main() {
+    #[cfg(windows)]
+    dlls_from_system32_only();
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     let cli = match cli::parse(&args) {
         Ok(c) => c,
