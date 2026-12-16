@@ -488,6 +488,7 @@ impl StatsView {
         period: Period,
         span: data::Span,
         moved: bool,
+        totals_since: Option<String>,
         skin: &Skin,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -546,7 +547,10 @@ impl StatsView {
                     .text_size(theme::fs(12.))
                     .text_color(p.text_3)
                     .whitespace_nowrap()
-                    .child(span_text(span)),
+                    .child(match totals_since {
+                        Some(since) => format!("{}, {since}", span_text(span)),
+                        None => span_text(span),
+                    }),
             )
             .child(div().flex_1())
             .child(export)
@@ -625,12 +629,19 @@ impl Render for StatsView {
         } else {
             (sum.up, sum.down)
         };
+        // Over the days that have history; said in words when they are fewer than the period's.
+        let kept = history.kept_days(span);
         let average = |bytes: u64| {
-            format!(
+            let a_day = format!(
                 "≈ {} {}",
-                format::bytes(bytes / span.days().max(1)),
+                format::bytes(bytes / kept),
                 L("a day", "в день")
-            )
+            );
+            if kept == span.days() {
+                return a_day;
+            }
+            let over = crate::i18n::count(kept, ["day", "days"], ["день", "дня", "дней"]);
+            format!("{a_day}, {} {over}", L("over", "за"))
         };
         let since = history.since().map_or_else(String::new, |date| {
             format!(
@@ -773,7 +784,11 @@ impl Render for StatsView {
             cx,
         );
 
-        let toolbar = self.toolbar(period, span, moved, &skin, window, cx);
+        // The totals reach back past the days kept one by one; the charts do not.
+        let totals_since = (all && history.since() < history.first()).then(|| {
+            format!("{} {since}", L("totals", "итоги"))
+        });
+        let toolbar = self.toolbar(period, span, moved, totals_since, &skin, window, cx);
         let badges = div()
             .flex()
             .flex_grow(1.)
@@ -859,7 +874,7 @@ impl Render for StatsView {
             .rev()
             .find(|(_, d)| d.air.is_none() && (d.up > 0 || d.down > 0))
             .map(|(date, _)| *date + Days::new(1));
-        let split = tiles::split(&sum, span, unsplit_until, &skin);
+        let split = tiles::split(&sum, kept, unsplit_until, &skin);
         let top = tiles::top(torrents, self.rank, &skin, window, cx);
         let groups = tiles::groups(torrents, self.group, &skin, window, cx);
 
