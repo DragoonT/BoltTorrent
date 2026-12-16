@@ -3,7 +3,9 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
   pull_request:
+    paths-ignore: ["**.md", "docs/**"]
   workflow_dispatch:
 
 permissions:
@@ -21,10 +23,10 @@ env:
 jobs:
   check:
     name: Tests and clippy (Windows)
-    runs-on: windows-latest
+    runs-on: windows-2025
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # The toolchain the code is checked with locally; bump it on purpose, so a new clippy lint
       # never turns CI red on its own.

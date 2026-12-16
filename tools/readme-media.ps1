@@ -1,18 +1,19 @@
 # Renders every picture and animation of README.md and README.ru.md into docs\media, off screen,
-# from the demo engine (`bolttorrent.exe --demo`): stills through tools\gpui-shots.ps1, films
+# in English and in Russian, from the demo engine (`bolttorrent.exe --demo`): stills through tools\gpui-shots.ps1, films
 # through tools\gpui-film.ps1, the installer through tools\setup-shots.ps1 (nothing appears on
 # screen or takes focus), then tools\readme_media.py lays them on calm cards and encodes the GIF
 # with ffmpeg.
 #
 #   tools\readme-media.ps1                         # everything, from dist\bolttorrent.exe
-#   tools\readme-media.ps1 -Only stills,looks      # parts: stills, looks, hero, setup, social, story
+#   tools\readme-media.ps1 -Only stills,looks      # parts: stills, looks, hero, killswitch, update,
+#                                                  # setup, social, story
 #   tools\readme-media.ps1 -Exe C:\sb-target\release\bolttorrent.exe -SetupExe C:\sb-target\release\bolttorrent-setup.exe
-#   tools\readme-media.ps1 -Lang ru -Out docs\media\ru
+#   tools\readme-media.ps1 -Lang ru                # README.ru.md's, into docs\media\ru
 #
 # docs\media gets only what README uses. The rest goes to -Work\extras: the hero as WebP and MP4
 # (for a release page or a post), its poster, the storyboard and the social preview (GitHub ->
 # Settings -> Social preview, uploaded by hand).
-# Needs: Python 3.12 with Pillow (py -3.12), ffmpeg on PATH. Takes about three minutes.
+# Needs: Python 3.12 with Pillow (py -3.12), ffmpeg on PATH. Takes about six minutes a language.
 # Each picture is in a dark and a light version; README serves them with <picture> and
 # prefers-color-scheme. A contact sheet of everything made is left in -Work for a look.
 param(
@@ -20,14 +21,20 @@ param(
     # The installer: the packed dist\bolttorrent-setup.exe or the bare build of it (its screens show
     # sample data either way).
     [string]$SetupExe = (Join-Path $PSScriptRoot "..\dist\bolttorrent-setup.exe"),
-    [string]$Out = (Join-Path $PSScriptRoot "..\docs\media"),
+    # Default: docs\media, for Russian docs\media\ru.
+    [string]$Out,
     [string[]]$Only = @(),
     [ValidateSet("en", "ru")][string]$Lang = "en",
-    [string]$Work = (Join-Path $env:TEMP "bolttorrent-readme-media"),
+    [string]$Work,
+    # Where the update's button is in the 1120x740 window (its words, so its middle, change).
+    [string]$UpdateCheck = "948,202",
+    [string]$UpdateGo = "905,211",
     # Keep the window pictures already in -Work (for a rerun of looks, story or social only).
     [switch]$Reuse
 )
 $ErrorActionPreference = "Stop"
+if (-not $Out) { $Out = Join-Path $PSScriptRoot $(if ($Lang -eq "ru") { "..\docs\media\ru" } else { "..\docs\media" }) }
+if (-not $Work) { $Work = Join-Path $env:TEMP "bolttorrent-readme-media-$Lang" }
 if (-not (Test-Path $Exe)) { throw "$Exe not found: build it with cargo build --release -p bolttorrent-desktop" }
 if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) { throw "ffmpeg is not on PATH" }
 $Exe = (Resolve-Path $Exe).Path
@@ -45,7 +52,8 @@ $stills = [ordered]@{
     "air"        = "mode=air"                                      # Tablo, seeding on Air
     "intake"     = "mode=intake&pick=arch"                         # Tablo, downloads and a panel
     "details"    = "mode=intake&open=details&pick=kdenlive&tab=2"  # a download's files
-    "killswitch" = "scenario=lost"                                 # the adapter is gone
+    "health"     = "scenario=unwell&open=health"                   # why Air stands
+    "fixes"      = "scenario=troubles&open=fixes"                  # everything that is wrong, with buttons
     "classic"    = "look=classic&mode=intake&pick=arch"            # Classic
     "stats"      = "open=stats"
     "awards"     = "open=achievements"
@@ -75,7 +83,7 @@ function Get-Still([string]$name, [string]$theme) { Join-Path $stillDir "readme-
 
 if (Test-Part "stills") {
     foreach ($name in $stills.Keys) {
-        if ($name -eq "gate" -or $name -eq "intake") { continue }   # only inside the storyboard and looks
+        if ($name -in "air", "intake", "classic") { continue }   # only inside the storyboard, looks and social
         $more = @(if ($name -eq "awards") { "--full" })   # the trophies have more than 256 colours
         foreach ($t in $themes) { Invoke-Py still (Get-Still $name $t) (Join-Path $Out "$name-$t.png") @more }
     }
@@ -84,21 +92,37 @@ if (Test-Part "stills") {
 # ---- the two looks on one card
 if (Test-Part "looks") {
     foreach ($t in $themes) {
-        Invoke-Py looks (Get-Still "intake" $t) (Get-Still "classic" $t) (Join-Path $Out "looks-$t.png") --theme $t
+        Invoke-Py looks (Get-Still "intake" $t) (Get-Still "classic" $t) (Join-Path $Out "looks-$t.png") --theme $t --lang $Lang
     }
 }
 
-# ---- hero: the main flow, calm (Air, then Intake, a download's details, Statistics). README
-# shows the GIF; the WebP, MP4 and poster go to the extras.
-if (Test-Part "hero") {
+# ---- films. README shows the GIFs; the WebP, MP4 and poster go to the extras. -Pointer: the window's
+# pictures have no pointer, so one is drawn where the acts press.
+function New-Film([string]$name, [string]$span, [string]$act, [string]$flags, [string]$pointer) {
     $filmDir = Join-Path $Work "film"
     foreach ($t in $themes) {
-        & (Join-Path $PSScriptRoot "gpui-film.ps1") -Exe $Exe -Out $filmDir -Name "hero-$t" -Lang $Lang `
-            -Width 1120 -Height 740 -Span "500-11500" -Sheet 12 `
-            -Act "2800 intake; 5400 open details; 8400 stats" -Flags "--theme $t --pick arch"
-        Invoke-Py film (Join-Path $filmDir "hero-$t") (Join-Path $extras "hero-$t") --theme $t
-        Move-Item -Force (Join-Path $extras "hero-$t.gif") (Join-Path $Out "hero-$t.gif")
+        & (Join-Path $PSScriptRoot "gpui-film.ps1") -Exe $Exe -Out $filmDir -Name "$name-$t" -Lang $Lang `
+            -Width 1120 -Height 740 -Span $span -Sheet 12 -Act $act -Flags "--theme $t $flags"
+        $more = @(if ($pointer) { "--pointer=$pointer" })
+        Invoke-Py film (Join-Path $filmDir "$name-$t") (Join-Path $extras "$name-$t") --theme $t @more
+        Move-Item -Force (Join-Path $extras "$name-$t.gif") (Join-Path $Out "$name-$t.gif")
     }
+}
+
+# The main flow, calm: Air, then Intake, a download's details, Statistics.
+if (Test-Part "hero") {
+    New-Film "hero" "500-11500" "2800 intake; 5400 open details; 8400 stats" "--pick arch" ""
+}
+
+# The VPN goes (Ctrl+Shift+L of the demo engine): Air stops, Intake downloads on, Air comes back.
+if (Test-Part "killswitch") {
+    New-Film "killswitch" "800-12200" "2200 key ctrl-shift-l; 5200 intake; 7800 air; 8800 key ctrl-shift-l" "--mode air" ""
+}
+
+# Settings -> General -> Updates: check, download, what's new, restart as the new version.
+if (Test-Part "update") {
+    New-Film "update" "1300-12600" "700 open updates; 2400 move $UpdateCheck; 2700 click $UpdateCheck; 8200 move $UpdateGo; 8500 click $UpdateGo" "--mode air" `
+        "0 620,560; 2700 $UpdateCheck click; 8500 $UpdateGo click"
 }
 
 # ---- the installer when BoltTorrent is installed: update, repair, uninstall

@@ -2,15 +2,13 @@
 
 BoltTorrent's main promise is that Air's traffic leaves only through the adapter you chose. A way to
 make any of it go elsewhere is a security problem, and so is anything that exposes the Web UI,
-the local API, your files or your tracker keys.
+the local API, your files or your tracker keys, or that makes BoltTorrent install an update its
+maintainer did not sign.
 
 ## Reporting a vulnerability
 
 Please **do not open a public issue**. Report it privately through GitHub:
 **Security → Report a vulnerability** on this repository (a private security advisory).
-
-<!-- If private vulnerability reporting is not switched on for the repository, replace the line
-above with a contact address before publishing. -->
 
 Include what you can of:
 
@@ -31,6 +29,8 @@ credited in the release notes unless you prefer not to be.
   checks)
 - Personal tracker keys showing in the window, the log or the API
 - The embedded tracker, the lock screen, the encrypted e-mail password
+- Updates: a file accepted without the right signature, a downgrade, or another program swapped in
+  between the check and the installation ([how updates work](docs/RELEASING.md))
 
 ## Out of scope
 
@@ -41,4 +41,5 @@ credited in the release notes unless you prefer not to be.
 
 ## Supported versions
 
-Only the latest release gets security fixes.
+Only the latest release gets security fixes. BoltTorrent 2.1 and later updates itself unless you switched
+that off (Settings → General → Updates).

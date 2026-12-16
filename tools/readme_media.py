@@ -4,6 +4,7 @@
     py -3.12 -I tools/readme_media.py card    <in.png> <out.png> --theme dark|light
     py -3.12 -I tools/readme_media.py looks   <tablo.png> <classic.png> <out.png> --theme dark|light
     py -3.12 -I tools/readme_media.py film    <frames dir> <out base> --theme dark|light [--fps 15]
+                                              [--pointer "0 700,600; 1800 983,214 click"]
     py -3.12 -I tools/readme_media.py story   <out base> --theme dark|light <step.png>...
     py -3.12 -I tools/readme_media.py social  <shot.png> <out.png>
     py -3.12 -I tools/readme_media.py sheet   <out.png> <file>...
@@ -11,6 +12,8 @@
 A film's frames (f<ms>.png from `bolttorrent.exe --film`) come at uneven times; they are put on a
 fixed frame rate, every hard cut (a tab switch) gets a short cross-fade, and each frame is laid on a
 calm card. Out come <base>.gif, <base>.webp, <base>.mp4 and <base>.png (a still for posters).
+The window's own pictures have no pointer: --pointer draws one that glides between the points (times
+and places as in --act, in the window's logical pixels) with a ring where it clicks.
 Needs Pillow; ffmpeg on PATH for the GIF, WebP and MP4.
 """
 import argparse
@@ -181,9 +184,22 @@ def cmd_still(a):
     print(f"{Path(a.out).name}: {q.width}x{q.height}, {Path(a.out).stat().st_size / 1e3:.0f} KB")
 
 
+def trim_black(im):
+    """The picture without the black lines a window of a fractional size leaves at its edges."""
+    box = [0, 0, im.width, im.height]
+    for side, step in ((0, 1), (1, 1), (2, -1), (3, -1)):
+        for _ in range(3):
+            at = box[side] if step > 0 else box[side] - 1
+            line = im.crop((at, 0, at + 1, im.height) if side % 2 == 0 else (0, at, im.width, at + 1))
+            if ImageStat.Stat(line.convert("L")).mean[0] > 6:
+                break
+            box[side] += step
+    return im.crop(box)
+
+
 def cmd_card(a):
     """A small window (the installer's) on the calm card, at its own size."""
-    im = Image.open(a.inp).convert("RGB")
+    im = trim_black(Image.open(a.inp).convert("RGB"))
     pad = 36
     card = Card(a.theme, im.size, im.width + 2 * pad, pad=pad, card_radius=18, win_radius=10)
     out = card.frame(im)
@@ -211,17 +227,74 @@ def cmd_looks(a):
         canvas.paste(w, (x, y), rounded_mask(w.size, 18))
     d = ImageDraw.Draw(canvas)
     f = font("semibold", 44)
-    d.text((90, H - 150), "Tablo", font=f, fill=t["text"])
-    d.text((90, H - 92), "big figures, a live graph, tiles", font=font("regular", 32), fill=t["muted"])
+    words = {
+        "en": ("Tablo", "big figures, a live graph, tiles", "Classic", "menus, a sidebar, a dense table"),
+        "ru": ("Табло", "крупные цифры, живой график, плитки", "Классика", "меню, боковая панель, плотная таблица"),
+    }[a.lang]
+    d.text((90, H - 150), words[0], font=f, fill=t["text"])
+    d.text((90, H - 92), words[1], font=font("regular", 32), fill=t["muted"])
     # Classic's label sits in the free corner, top right
-    lab = "Classic"
-    sub = "menus, a sidebar, a dense table"
+    lab, sub = words[2], words[3]
     x2 = W - 90 - max(d.textlength(lab, font=f), d.textlength(sub, font=font("regular", 32)))
     d.text((x2, 96), lab, font=f, fill=t["text"])
     d.text((x2, 154), sub, font=font("regular", 32), fill=t["muted"])
     out = canvas.resize((1200, round(H * 1200 / W)), Image.Resampling.LANCZOS)
     q = save_png(out, a.out)
     print(f"{Path(a.out).name}: {q.width}x{q.height}, {Path(a.out).stat().st_size / 1e3:.0f} KB")
+
+
+def parse_pointer(s):
+    """"0 700,600; 1800 983,214 click" -> [(ms, x, y, click)]."""
+    out = []
+    for part in filter(None, (p.strip() for p in (s or "").split(";"))):
+        at, xy, *click = part.split()
+        x, y = xy.split(",")
+        out.append((int(at), float(x), float(y), bool(click)))
+    return out
+
+
+def pointer_at(path, t, glide=620):
+    """Where the pointer is at `t` ms, and how long ago it clicked (None: not lately). It stands at a
+    point and sets off so as to be at the next one on time."""
+    x, y = path[0][1:3]
+    since = None
+    for at, nx, ny, click in path:
+        if t >= at:
+            x, y = nx, ny
+            if click and t - at < 420:
+                since = t - at
+        elif t > at - glide:
+            k = (t - (at - glide)) / glide
+            k = 4 * k**3 if k < 0.5 else 1 - (-2 * k + 2) ** 3 / 2
+            x, y = x + (nx - x) * k, y + (ny - y) * k
+            break
+        else:
+            break
+    return x, y, since
+
+
+def draw_pointer(im, x, y, since, scale=1.5):
+    """The arrow of Windows (and a ring that opens where it clicked), drawn big and shrunk."""
+    k = 4
+    box = 96
+    ox, oy = round(x) - box // 2, round(y) - box // 2
+    tile = im.crop((ox, oy, ox + box, oy + box)).convert("RGBA").resize((box * k, box * k), Image.Resampling.LANCZOS)
+    over = Image.new("RGBA", tile.size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(over)
+    cx = (x - ox) * k
+    cy = (y - oy) * k
+    if since is not None:
+        p = since / 420
+        r = (8 + 18 * (1 - (1 - p) ** 2)) * k
+        d.ellipse((cx - r, cy - r, cx + r, cy + r), outline=(110, 231, 183, round(230 * (1 - p))), width=3 * k)
+    arrow = [(0, 0), (0, 16.5), (3.8, 12.9), (6.3, 18.6), (8.8, 17.5), (6.4, 11.9), (11.6, 11.9)]
+    pts = [(cx + px * scale * k, cy + py * scale * k) for px, py in arrow]
+    d.polygon(pts, fill=(255, 255, 255, 255))
+    d.line(pts + [pts[0], pts[1]], fill=(24, 24, 27, 255), width=round(1.5 * k), joint="curve")
+    tile = Image.alpha_composite(tile, over).resize((box, box), Image.Resampling.LANCZOS)
+    out = im.copy()
+    out.paste(tile.convert("RGB"), (ox, oy))
+    return out
 
 
 def cmd_film(a):
@@ -248,6 +321,13 @@ def cmd_film(a):
             cache[p] = card.frame(Image.open(p))
         imgs.append(cache[p])
     imgs = crossfade_cuts(imgs, max(1, round(a.fade / step)))
+    path = parse_pointer(a.pointer)
+    if path:
+        # the window's logical pixels -> the frame's (the display's scale: 1, 1.25, 1.5 …) -> the card's
+        k = card.scale * round(first.width / a.logical_width * 4) / 4
+        for i, im in enumerate(imgs):
+            x, y, since = pointer_at(path, t0 + i * step)
+            imgs[i] = draw_pointer(im, card.pad + x * k, card.pad + y * k, since)
     # hold the first frame a moment, so the loop's start reads as a start
     imgs = [imgs[0]] * round(a.hold / step) + imgs
     base = Path(a.out)
@@ -263,7 +343,7 @@ def cmd_film(a):
 
 
 def cmd_story(a):
-    """add в†’ download в†’ seed: each step's picture on the card with a step bar under it."""
+    """add, download, seed: each step's picture on the card with a step bar under it."""
     t = THEMES[a.theme]
     steps = [("1", "Add", "a .torrent, a magnet or a link"),
              ("2", "Download", "on your regular connection"),
@@ -363,11 +443,14 @@ def main():
     s.add_argument("--full", action="store_true")
     s = sub.add_parser("card"); s.add_argument("inp"); s.add_argument("out"); s.add_argument("--theme", default="dark"); s.add_argument("--width", type=int, default=1200)
     s = sub.add_parser("looks"); s.add_argument("tablo"); s.add_argument("classic"); s.add_argument("out"); s.add_argument("--theme", default="dark")
+    s.add_argument("--lang", default="en", choices=["en", "ru"])
     s = sub.add_parser("film"); s.add_argument("dir"); s.add_argument("out"); s.add_argument("--theme", default="dark")
     s.add_argument("--fps", type=int, default=15); s.add_argument("--width", type=int, default=1200)
     s.add_argument("--fade", type=int, default=320, help="ms of cross-fade at each cut")
     s.add_argument("--hold", type=int, default=600, help="ms the first frame is held")
     s.add_argument("--poster", type=int, default=1200, help="ms of the poster frame")
+    s.add_argument("--pointer", default="", help="a drawn pointer: \"<ms> <x>,<y> [click]; ...\"")
+    s.add_argument("--logical-width", type=float, default=1120, help="the filmed window's width")
     s = sub.add_parser("story"); s.add_argument("out"); s.add_argument("steps", nargs=3); s.add_argument("--theme", default="dark")
     s.add_argument("--fps", type=int, default=12); s.add_argument("--width", type=int, default=1200)
     s.add_argument("--hold-s", type=float, default=2.4); s.add_argument("--fade-s", type=float, default=0.17)

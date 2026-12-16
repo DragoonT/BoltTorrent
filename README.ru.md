@@ -5,16 +5,19 @@
 **Торрент-клиент для Windows с двумя сетями: загрузки идут через обычное подключение,<br>
 а раздача уходит только через выбранный сетевой адаптер — например, ваш VPN.**
 
-[Скачать](../../releases/latest) · [Возможности](#возможности) · [Снимки](#поближе) · [Сборка](#сборка-из-исходников) · [Вопросы](#вопросы-и-ответы) · [English](README.md)
+[Скачать](../../releases/latest) · [Возможности](#возможности) · [Снимки](#поближе) · [Обновления](#обновления) · [Вопросы](#вопросы-и-ответы) · [Что нового](CHANGELOG.ru.md) · [English](README.md)
 
 ![Windows 10 и 11](https://img.shields.io/badge/Windows-10%20%C2%B7%2011-0078D4?logo=windows&logoColor=white)
 ![Rust](https://img.shields.io/badge/Rust-%D0%B4%D0%B2%D0%B8%D0%B6%D0%BE%D0%BA%20%2B%20%D0%BE%D0%BA%D0%BD%D0%BE-B7410E?logo=rust&logoColor=white)
 ![Лицензия Apache-2.0](https://img.shields.io/badge/%D0%BB%D0%B8%D1%86%D0%B5%D0%BD%D0%B7%D0%B8%D1%8F-Apache--2.0-3DA639)
+[![CI](https://github.com/Piwqust/bolttorrent/actions/workflows/ci.yml/badge.svg)](https://github.com/Piwqust/bolttorrent/actions/workflows/ci.yml)
+[![Последний выпуск](https://img.shields.io/github/v/release/Piwqust/bolttorrent?label=%D0%B2%D1%8B%D0%BF%D1%83%D1%81%D0%BA&color=0E7065)](https://github.com/Piwqust/bolttorrent/releases/latest)
+[![Скачивания](https://img.shields.io/github/downloads/Piwqust/bolttorrent/total?label=%D1%81%D0%BA%D0%B0%D1%87%D0%B8%D0%B2%D0%B0%D0%BD%D0%B8%D1%8F&color=0E7065)](https://github.com/Piwqust/bolttorrent/releases)
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/media/hero-dark.gif">
-  <source media="(prefers-color-scheme: light)" srcset="docs/media/hero-light.gif">
-  <img alt="BoltTorrent в работе: раздача в «Эфире» через VPN-адаптер, загрузки в «Приёмной», подробности загрузки и статистика" src="docs/media/hero-light.gif" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/ru/hero-dark.gif">
+  <source media="(prefers-color-scheme: light)" srcset="docs/media/ru/hero-light.gif">
+  <img alt="BoltTorrent в работе: раздача в «Эфире» через VPN-адаптер, загрузки в «Приёмной», подробности загрузки и статистика" src="docs/media/ru/hero-light.gif" width="100%">
 </picture>
 
 </div>
@@ -36,15 +39,23 @@
 | Файлы | Открываются только на чтение; скачивание выключено у каждой раздачи «Эфира» | Пишутся только в папку загрузок; файлы «Эфира» не трогаются |
 | Если VPN отвалился | Сразу встаёт, анонсов нет, сам продолжает | Работает дальше |
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/ru/killswitch-dark.gif">
+  <source media="(prefers-color-scheme: light)" srcset="docs/media/ru/killswitch-light.gif">
+  <img alt="VPN пропал и вернулся: «Эфир» сразу встал и отметил перерыв на графике, загрузки в «Приёмной» идут, потом «Эфир» сам продолжил" src="docs/media/ru/killswitch-light.gif" width="100%">
+</picture>
+
+<div align="center"><sub>VPN пропал: «Эфир» встал и отметил перерыв на графике, «Приёмная» качает дальше, а когда адаптер вернулся, «Эфир» продолжил сам</sub></div>
+
 ## Два вида
 
 При первом запуске BoltTorrent спрашивает, как ему выглядеть. Поменять можно в любой момент:
 **Настройки → Оформление**.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/media/looks-dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="docs/media/looks-light.png">
-  <img alt="Два вида рядом: «Табло» с крупными цифрами и живым графиком, «Классика» с меню, боковой панелью и плотной таблицей" src="docs/media/looks-light.png" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/ru/looks-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/media/ru/looks-light.png">
+  <img alt="Два вида рядом: «Табло» с крупными цифрами и живым графиком, «Классика» с меню, боковой панелью и плотной таблицей" src="docs/media/ru/looks-light.png" width="100%">
 </picture>
 
 - **Табло** — крупные цифры, график каждой сети за 30 минут с отметками событий, строки или таблица с
@@ -112,6 +123,7 @@
 
 - Русский и английский; значок в трее, запуск вместе с Windows, `.torrent` и magnet-ссылки открывает
   BoltTorrent
+- [Обновляется сам](#обновления) подписанными выпусками, или только сообщает о них, или не проверяет: на ваш выбор
 - Палитра команд (Ctrl+P) и клавиша для каждого действия; блокировка окна паролем
 - **Настройки, которые объясняют себя сами**: одно окно с поиском; под каждой группой строка о том,
   зачем она; самые нужные настройки раздела — ссылками вверху; **?** рядом с техническим словом
@@ -202,36 +214,56 @@ UDP-трекеров через I2P; статистики кеша чтения 
   <tr>
     <td width="50%">
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/media/killswitch-dark.png">
-        <source media="(prefers-color-scheme: light)" srcset="docs/media/killswitch-light.png">
-        <img alt="Адаптер пропал: «Эфир» встал, время без адаптера заштриховано на графике" src="docs/media/killswitch-light.png">
+        <source media="(prefers-color-scheme: dark)" srcset="docs/media/ru/details-dark.png">
+        <source media="(prefers-color-scheme: light)" srcset="docs/media/ru/details-light.png">
+        <img alt="Подробности загрузки: карта кусков, цифры и предел рейтинга" src="docs/media/ru/details-light.png">
       </picture>
     </td>
     <td width="50%">
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/media/details-dark.png">
-        <source media="(prefers-color-scheme: light)" srcset="docs/media/details-light.png">
-        <img alt="Подробности загрузки: карта кусков, цифры и предел рейтинга" src="docs/media/details-light.png">
+        <source media="(prefers-color-scheme: dark)" srcset="docs/media/ru/gate-dark.png">
+        <source media="(prefers-color-scheme: light)" srcset="docs/media/ru/gate-light.png">
+        <img alt="Добавление торрента: что делать, сеть, папка и файлы" src="docs/media/ru/gate-light.png">
       </picture>
     </td>
   </tr>
   <tr>
-    <td align="center"><sub>Нет адаптера: «Эфир» встал, загрузки идут</sub></td>
     <td align="center"><sub>Подробности загрузки</sub></td>
+    <td align="center"><sub>Добавление: сеть, папка, файлы</sub></td>
   </tr>
   <tr>
     <td>
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/media/stats-dark.png">
-        <source media="(prefers-color-scheme: light)" srcset="docs/media/stats-light.png">
-        <img alt="Статистика: трафик по дням для «Эфира» и «Приёмной», рекорды, часы недели" src="docs/media/stats-light.png">
+        <source media="(prefers-color-scheme: dark)" srcset="docs/media/ru/health-dark.png">
+        <source media="(prefers-color-scheme: light)" srcset="docs/media/ru/health-light.png">
+        <img alt="Здоровье Эфира: адаптер, порт, входящие пиры, трекеры и последние сутки по часам" src="docs/media/ru/health-light.png">
       </picture>
     </td>
     <td>
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/media/awards-dark.png">
-        <source media="(prefers-color-scheme: light)" srcset="docs/media/awards-light.png">
-        <img alt="Награды: достижения и прогресс" src="docs/media/awards-light.png">
+        <source media="(prefers-color-scheme: dark)" srcset="docs/media/ru/fixes-dark.png">
+        <source media="(prefers-color-scheme: light)" srcset="docs/media/ru/fixes-light.png">
+        <img alt="Что починить: все проблемы обеих сетей одним списком, у каждой своя кнопка" src="docs/media/ru/fixes-light.png">
+      </picture>
+    </td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Здоровье Эфира: почему раздача идёт или стоит</sub></td>
+    <td align="center"><sub>Что починить: один список, у каждой беды кнопка</sub></td>
+  </tr>
+  <tr>
+    <td>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/media/ru/stats-dark.png">
+        <source media="(prefers-color-scheme: light)" srcset="docs/media/ru/stats-light.png">
+        <img alt="Статистика: трафик по дням для «Эфира» и «Приёмной», рекорды, часы недели" src="docs/media/ru/stats-light.png">
+      </picture>
+    </td>
+    <td>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/media/ru/awards-dark.png">
+        <source media="(prefers-color-scheme: light)" srcset="docs/media/ru/awards-light.png">
+        <img alt="Награды: достижения и прогресс" src="docs/media/ru/awards-light.png">
       </picture>
     </td>
   </tr>
@@ -242,16 +274,16 @@ UDP-трекеров через I2P; статистики кеша чтения 
   <tr>
     <td>
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/media/search-dark.png">
-        <source media="(prefers-color-scheme: light)" srcset="docs/media/search-light.png">
-        <img alt="Поиск по индексаторам Torznab и плагинам, результаты по числу сидов" src="docs/media/search-light.png">
+        <source media="(prefers-color-scheme: dark)" srcset="docs/media/ru/search-dark.png">
+        <source media="(prefers-color-scheme: light)" srcset="docs/media/ru/search-light.png">
+        <img alt="Поиск по индексаторам Torznab и плагинам, результаты по числу сидов" src="docs/media/ru/search-light.png">
       </picture>
     </td>
     <td>
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/media/rss-dark.png">
-        <source media="(prefers-color-scheme: light)" srcset="docs/media/rss-light.png">
-        <img alt="Ленты RSS с правилами автозагрузки" src="docs/media/rss-light.png">
+        <source media="(prefers-color-scheme: dark)" srcset="docs/media/ru/rss-dark.png">
+        <source media="(prefers-color-scheme: light)" srcset="docs/media/ru/rss-light.png">
+        <img alt="Ленты RSS с правилами автозагрузки" src="docs/media/ru/rss-light.png">
       </picture>
     </td>
   </tr>
@@ -262,16 +294,16 @@ UDP-трекеров через I2P; статистики кеша чтения 
   <tr>
     <td>
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/media/settings-dark.png">
-        <source media="(prefers-color-scheme: light)" srcset="docs/media/settings-light.png">
-        <img alt="Настройки: строка о каждой группе, самые нужные настройки вверху, «?» у технических слов, «Изменено вами» в меню" src="docs/media/settings-light.png">
+        <source media="(prefers-color-scheme: dark)" srcset="docs/media/ru/settings-dark.png">
+        <source media="(prefers-color-scheme: light)" srcset="docs/media/ru/settings-light.png">
+        <img alt="Настройки: строка о каждой группе, самые нужные настройки вверху, «?» у технических слов, «Изменено вами» в меню" src="docs/media/ru/settings-light.png">
       </picture>
     </td>
     <td>
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/media/appearance-dark.png">
-        <source media="(prefers-color-scheme: light)" srcset="docs/media/appearance-light.png">
-        <img alt="Оформление: живое превью окна, темы, акцент, шрифты, плотность" src="docs/media/appearance-light.png">
+        <source media="(prefers-color-scheme: dark)" srcset="docs/media/ru/appearance-dark.png">
+        <source media="(prefers-color-scheme: light)" srcset="docs/media/ru/appearance-light.png">
+        <img alt="Оформление: живое превью окна, темы, акцент, шрифты, плотность" src="docs/media/ru/appearance-light.png">
       </picture>
     </td>
   </tr>
@@ -280,8 +312,6 @@ UDP-трекеров через I2P; статистики кеша чтения 
     <td align="center"><sub>Оформление с живым превью</sub></td>
   </tr>
 </table>
-
-<sub>Снимки сделаны на английском интерфейсе; русский включается в **Настройки → Общие → Язык**.</sub>
 
 ## Установка
 
@@ -299,12 +329,17 @@ UDP-трекеров через I2P; статистики кеша чтения 
 
 Раздачи и настройки лежат в `%APPDATA%\bolttorrent` и переживают обновления и удаление программы.
 
+> [!NOTE]
+> У файлов пока нет цифровой подписи Windows, поэтому SmartScreen может остановить первый запуск: нажмите
+> **Подробнее → Выполнить в любом случае**. Контрольные суммы лежат в `SHA256SUMS.txt` каждого выпуска, а
+> `gh attestation verify bolttorrent-setup.exe --repo Piwqust/bolttorrent` покажет, что файл собран этим репозиторием.
+
 ### Установщик
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/media/setup-dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="docs/media/setup-light.png">
-  <img alt="Установщик, когда BoltTorrent уже стоит: исправить или удалить, настройки установки, что он поставил на компьютер и что оставляет как есть" src="docs/media/setup-light.png" width="560">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/ru/setup-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/media/ru/setup-light.png">
+  <img alt="Установщик, когда BoltTorrent уже стоит: исправить или удалить, настройки установки, что он поставил на компьютер и что оставляет как есть" src="docs/media/ru/setup-light.png" width="560">
 </picture>
 
 `bolttorrent-setup.exe` — один файл, программа внутри. Запустите его ещё раз в любой момент: он обновит
@@ -317,7 +352,35 @@ Windows, ярлык на рабочем столе, открытие `.torrent` 
 Для сценариев: `bolttorrent-setup.exe --install --quiet` (а также `--repair`, `--uninstall`,
 `--autostart on|off`, `--desktop-shortcut on|off`; `--help` покажет всё и коды выхода).
 
-### Что нужно
+## Обновления
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/ru/update-dark.gif">
+  <source media="(prefers-color-scheme: light)" srcset="docs/media/ru/update-light.gif">
+  <img alt="Настройки, Общие, Обновления: BoltTorrent находит новую версию, скачивает её, показывает, что нового, и перезапускается уже новым" src="docs/media/ru/update-light.gif" width="100%">
+</picture>
+
+BoltTorrent обновляется сам, из [выпусков](../../releases) на этой странице. Он проверяет их дважды в сутки,
+скачивает новую версию в фоне и показывает, что в ней нового. Перезапуск занимает секунд десять; список,
+настройки и торренты остаются на месте, раздачи продолжаются сами.
+
+Сколько из этого делать без вас, решаете вы: **Настройки → Общие → Обновления**.
+
+| | Что делает BoltTorrent |
+| --- | --- |
+| **Устанавливать** (так сначала) | Скачивает новую версию и ставит её, когда вы выходите из программы или она спрятана в трей и ничего не качает |
+| **Сообщать** | Говорит, что вышла новая версия; кнопку нажимаете вы |
+| **Не проверять** | Сам ничего не ищет; кнопка «Проверить» работает |
+
+- **С подписью.** Каждый выпуск подписан ключом (Ed25519), который есть только у автора. Файл, который не
+  сходится с подписью, не запустится никогда.
+- **Не страшно, если сорвётся.** Не удалось записать новые файлы — вернутся старые, и запустится прежняя версия.
+- **Обычная сеть.** Проверка и загрузка обновлений не трогают адаптер «Эфира».
+- Переносная копия только сообщает о новых версиях: файлы в ней замените сами.
+
+Как это устроено внутри и как делается выпуск: [docs/RELEASING.md](docs/RELEASING.md) (на английском).
+
+## Что нужно
 
 - Windows 10 или Windows 11, 64 бита (x64)
 - Видеокарта с Direct3D 11 (окно рисуется на видеокарте); фону Mica нужна Windows 11 22H2 или новее
@@ -384,7 +447,7 @@ quiet_upload_kib = 256     # предел отдачи в тихом режим�
 | Файлы «Приёмной» | Пишутся только в выбранную папку загрузок. Удаление загрузки с файлами никогда не трогает файлы «Эфира» |
 | Плеер и API | Сервер только на `127.0.0.1`: случайный ключ в путях плеера; API включается вручную и проверяет `Host` |
 | Веб-интерфейс | По умолчанию выключен. Соединения, пришедшие на адаптер «Эфира», сразу закрываются; порт пробрасывается только через «Приёмную» |
-| Трафик приложения | Письма, RSS, плагины поиска и DynDNS ходят через обычную сеть; к адаптеру «Эфира» ничего нового не привязывается |
+| Трафик приложения | Обновления, письма, RSS, плагины поиска и DynDNS ходят через обычную сеть; к адаптеру «Эфира» ничего нового не привязывается |
 | Перезапуск | Список восстанавливает сам BoltTorrent: ничего не стартует, пока у раздачи нет своей сети, хранилища и места в очереди |
 
 ## Клавиши
@@ -476,8 +539,15 @@ BoltTorrent повторяет возможности и веб-API qBittorrent,
 систему написаны для Windows.
 
 **Собирает ли он данные?**
-Никакой телеметрии. Кроме трафика BitTorrent, BoltTorrent выходит в сеть только за тем, что вы включили:
-ленты RSS, поиск, списки трекеров по ссылке, база стран пиров, письма, DynDNS.
+Никакой телеметрии. Кроме трафика BitTorrent, BoltTorrent дважды в сутки спрашивает GitHub, не вышла ли новая
+версия (GitHub видит ваш адрес и номер вашей версии; выключается в **Настройки → Общие → Обновления → Не
+проверять**), и выходит в сеть за тем, что вы включили: ленты RSS, поиск, списки трекеров по ссылке, база
+стран пиров, письма, DynDNS.
+
+**Почему Windows предупреждает об установщике?**
+У BoltTorrent пока нет платного сертификата подписи, а SmartScreen предупреждает о каждом новом файле без него.
+Нажмите **Подробнее → Выполнить в любом случае** или сначала проверьте файл: как, написано в разделе
+[Установка](#установка). Обновления об этом больше не спрашивают: их подпись BoltTorrent проверяет сам.
 
 ## Благодарности
 

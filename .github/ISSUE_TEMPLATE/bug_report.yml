@@ -11,8 +11,8 @@ body:
     id: version
     attributes:
       label: BoltTorrent version
-      description: The first line of the log (Ctrl+L), or Help → About in Classic.
-      placeholder: "2.0.0"
+      description: Settings → General → Updates, or the first line of the log (Ctrl+L).
+      placeholder: "2.1.0"
     validations:
       required: true
   - type: input

@@ -7,8 +7,8 @@
 #
 # A build machine (.github\workflows\release.yml) sets BOLTTORRENT_RELEASE_DIR (the folder with the
 # built bolttorrent.exe and bolttorrent-classic.exe) and BOLTTORRENT_VERSION (2.1.0); -ReleaseDir and
-# -Version win over them. Without them: CARGO_TARGET_DIR (default C:\sb-target, as deploy.ps1)
-# and 2.0.0+<commit>[-dirty], as deploy.ps1 names the version in Settings > Apps.
+# -Version win over them. Without them: CARGO_TARGET_DIR (default C:\sb-target) and
+# 2.1.0+<commit>[-dirty].
 # Never asks anything; a failure ends it with exit code 1.
 #
 # How it goes: bolttorrent-setup.exe is built like any program, then bolttorrent-pack appends the

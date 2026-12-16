@@ -5,15 +5,14 @@
 **A Windows BitTorrent client with two networks: downloads on your normal connection,<br>
 and seeding that only ever leaves through the network adapter you choose, such as your VPN.**
 
-[Download](../../releases/latest) · [Features](#features) · [Screens](#a-closer-look) · [Build from source](#build-from-source) · [FAQ](#faq) · [Русский](README.ru.md)
+[Download](../../releases/latest) · [Features](#features) · [Screens](#a-closer-look) · [Updates](#updates) · [FAQ](#faq) · [What's new](CHANGELOG.md) · [Русский](README.ru.md)
 
 ![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%C2%B7%2011-0078D4?logo=windows&logoColor=white)
 ![Rust](https://img.shields.io/badge/Rust-engine%20%2B%20window-B7410E?logo=rust&logoColor=white)
 ![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-3DA639)
-<!-- After the repository exists, replace OWNER/REPO and uncomment:
-[![CI](https://github.com/OWNER/REPO/actions/workflows/ci.yml/badge.svg)](https://github.com/OWNER/REPO/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/OWNER/REPO?include_prereleases)](https://github.com/OWNER/REPO/releases)
--->
+[![CI](https://github.com/Piwqust/bolttorrent/actions/workflows/ci.yml/badge.svg)](https://github.com/Piwqust/bolttorrent/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/Piwqust/bolttorrent?label=release&color=0E7065)](https://github.com/Piwqust/bolttorrent/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Piwqust/bolttorrent/total?label=downloads&color=0E7065)](https://github.com/Piwqust/bolttorrent/releases)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/hero-dark.gif">
@@ -39,6 +38,14 @@ when the VPN drops. Each side runs in its own engine session:
 | Network | Only the adapter you name, with a kill switch. DHT and uTP off by default | Your regular connection, with DHT, PEX, UPnP / NAT-PMP, LSD and optional I2P or SOCKS5 |
 | Files | Opened read-only; downloading is switched off for every Air torrent | Written only to the download folder; never touches Air's files |
 | If the VPN drops | Stops at once, no announces, resumes on its own | Carries on |
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/killswitch-dark.gif">
+  <source media="(prefers-color-scheme: light)" srcset="docs/media/killswitch-light.gif">
+  <img alt="The VPN goes away and comes back: Air stops at once and marks the gap on its graph, downloads on Intake go on, then Air resumes by itself" src="docs/media/killswitch-light.gif" width="100%">
+</picture>
+
+<div align="center"><sub>The VPN drops: Air stops and the gap is marked on its graph, Intake keeps downloading, and Air resumes when the adapter is back</sub></div>
 
 ## Two looks
 
@@ -116,6 +123,7 @@ rearranged.
 **Window and keyboard**
 
 - English and Russian; tray icon, start with Windows, `.torrent` and magnet links opened by BoltTorrent
+- [Updates itself](#updates) with signed releases, or only tells you, or never checks: your choice
 - A command palette (Ctrl+P) and a key for every action; lock the window with a password
 - **Settings that explain themselves**: one searchable window; a line under each group says what it is
   for, the settings most people need are linked at the top of each section, a **?** beside a technical
@@ -204,22 +212,42 @@ and UDP trackers over I2P; read cache statistics (rqbit has no read cache).
   <tr>
     <td width="50%">
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/media/killswitch-dark.png">
-        <source media="(prefers-color-scheme: light)" srcset="docs/media/killswitch-light.png">
-        <img alt="The adapter is gone: Air stopped, the time without it hatched on the graph" src="docs/media/killswitch-light.png">
-      </picture>
-    </td>
-    <td width="50%">
-      <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/media/details-dark.png">
         <source media="(prefers-color-scheme: light)" srcset="docs/media/details-light.png">
         <img alt="A download's details: piece map, numbers and its ratio limit" src="docs/media/details-light.png">
       </picture>
     </td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/media/gate-dark.png">
+        <source media="(prefers-color-scheme: light)" srcset="docs/media/gate-light.png">
+        <img alt="Adding a torrent: what to do, the network, the folder and the files" src="docs/media/gate-light.png">
+      </picture>
+    </td>
   </tr>
   <tr>
-    <td align="center"><sub>No adapter: Air stops, downloads go on</sub></td>
     <td align="center"><sub>A download's details</sub></td>
+    <td align="center"><sub>Adding a torrent: network, folder, files</sub></td>
+  </tr>
+  <tr>
+    <td>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/media/health-dark.png">
+        <source media="(prefers-color-scheme: light)" srcset="docs/media/health-light.png">
+        <img alt="Air health: the adapter, the port, incoming peers, trackers and the last day by the hour" src="docs/media/health-light.png">
+      </picture>
+    </td>
+    <td>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/media/fixes-dark.png">
+        <source media="(prefers-color-scheme: light)" srcset="docs/media/fixes-light.png">
+        <img alt="What to fix: every problem of both networks in one list, each with a button" src="docs/media/fixes-light.png">
+      </picture>
+    </td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Air health: why seeding runs or stands</sub></td>
+    <td align="center"><sub>What to fix: one list, a button for each</sub></td>
   </tr>
   <tr>
     <td>
@@ -299,6 +327,11 @@ and UDP trackers over I2P; read cache statistics (rqbit has no read cache).
 
 Seeds and settings live in `%APPDATA%\bolttorrent` and survive updates and uninstalling.
 
+> [!NOTE]
+> The files have no Windows code signature yet, so SmartScreen may stop the first start: **More info →
+> Run anyway**. Every release has `SHA256SUMS.txt`, and
+> `gh attestation verify bolttorrent-setup.exe --repo Piwqust/bolttorrent` shows that the file was built by this repository.
+
 ### The installer
 
 <picture>
@@ -317,7 +350,35 @@ newer version unless told to (`--force`).
 For scripts: `bolttorrent-setup.exe --install --quiet` (also `--repair`, `--uninstall`, `--autostart on|off`,
 `--desktop-shortcut on|off`; `--help` lists everything and the exit codes).
 
-### System requirements
+## Updates
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/update-dark.gif">
+  <source media="(prefers-color-scheme: light)" srcset="docs/media/update-light.gif">
+  <img alt="Settings, General, Updates: BoltTorrent finds a new version, downloads it, shows what is new and restarts as the new version" src="docs/media/update-light.gif" width="100%">
+</picture>
+
+BoltTorrent keeps itself up to date from this page's [Releases](../../releases). It looks twice a day, downloads a
+new version in the background and shows what is new in it. The restart takes about ten seconds; your list,
+settings and torrents stay, and seeding carries on by itself.
+
+You choose how much of that happens alone, in **Settings → General → Updates**:
+
+| | What BoltTorrent does |
+| --- | --- |
+| **Install** (the default) | Downloads a new version and installs it when you quit, or while BoltTorrent sits in the tray with nothing downloading |
+| **Tell me** | Says that a version is out; you press the button |
+| **Don't check** | Never looks by itself; the button still does |
+
+- **Signed.** Each release carries a signature (Ed25519) made with a key that only the maintainer has. A file
+  that does not match it is never run.
+- **Safe to fail.** If the new files cannot be put in place, the old ones come back and the old version starts again.
+- **Regular network.** The check and the download never touch Air's adapter.
+- A portable copy only tells you about new versions: replace its files yourself.
+
+How it works inside, and how a release is made: [docs/RELEASING.md](docs/RELEASING.md).
+
+## System requirements
 
 - Windows 10 or Windows 11, 64-bit (x64)
 - A graphics adapter with Direct3D 11 (the window is drawn on the GPU); the Mica backdrop needs
@@ -384,7 +445,7 @@ And for both networks:
 | Intake files | Written only to the chosen download folder. Deleting a download with its files never touches Air's files |
 | Player and API | A server on `127.0.0.1` only: a random token in the player's paths; the API is opt-in and checks `Host` |
 | Web UI | Off by default. Connections that arrive on Air's adapter are closed at once; its port is forwarded only through Intake |
-| App traffic | E-mail, RSS, search plugins and DynDNS use the regular network; nothing new is bound to Air's adapter |
+| App traffic | Updates, e-mail, RSS, search plugins and DynDNS use the regular network; nothing new is bound to Air's adapter |
 | Restart | BoltTorrent restores the list itself: nothing starts before it has its network, storage and place in the queue |
 
 ## Keyboard
@@ -456,11 +517,12 @@ cargo clippy --release --all-targets -- -D warnings
 | `crates/i2p_sam` | The SAM v3 client for Intake's I2P |
 | `crates/upnp` | UPnP and NAT-PMP port forwarding (Intake only) |
 | `crates/bolttorrent_core` | The engine: Air's adapter-bound session with the kill switch, Intake's session, queue, share limits, history, journal |
-| `crates/bolttorrent_services` | App settings, RSS, Torznab search and search plugins, the local server, Web UI and WebAPI v2, watch folders, notifications, Windows integration |
+| `crates/bolttorrent_services` | App settings, updates, RSS, Torznab search and search plugins, the local server, Web UI and WebAPI v2, watch folders, notifications, Windows integration; `bolttorrent-sign`, which signs a release |
 | `crates/bolttorrent_desktop` | The window (`bolttorrent.exe`) on GPUI and GPUI Kit, the tray, single-instance IPC |
 | `crates/bolttorrent_setup` | The installer (`bolttorrent-setup.exe`): install, update, repair, change, uninstall |
 | `crates/bolttorrent_winint` | Windows integration in the user's registry, shared by the app and the installer |
 | `crates/bolttorrent` | The first, older window (`bolttorrent-classic.exe`) |
+| `tools` | The installer's and the releases' scripts, off-screen pictures and films of the window, the icon and trophy generators |
 
 </details>
 
@@ -495,8 +557,15 @@ Not now. Binding to an adapter uses Windows' `IP_UNICAST_IF`, and the window, tr
 integration are written for Windows.
 
 **Does it collect any data?**
-No telemetry. Besides BitTorrent traffic, BoltTorrent only reaches the network for things you turn on:
-RSS feeds, search, tracker lists by URL, the peer country database, e-mail, DynDNS.
+No telemetry. Besides BitTorrent traffic, BoltTorrent asks GitHub twice a day whether a new version is out
+(GitHub sees your address and the version you run; **Settings → General → Updates → Don't check** switches it
+off) and reaches the network for things you turn on: RSS feeds, search, tracker lists by URL, the peer
+country database, e-mail, DynDNS.
+
+**Why does Windows warn about the installer?**
+BoltTorrent has no paid code-signing certificate yet, and SmartScreen warns about every new file without one.
+Press **More info → Run anyway**, or check the file first: [Install](#install) says how. Updates do not ask
+again: BoltTorrent checks their signature itself.
 
 ## Credits
 

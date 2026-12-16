@@ -20,7 +20,7 @@ param(
 $ErrorActionPreference = "Stop"
 $root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 if (-not $Exe) { $Exe = Join-Path $root "dist\bolttorrent-setup.exe" }
-if (-not $Out) { $Out = Join-Path $root "docs\internal\round12\installer-impl\shots" }
+if (-not $Out) { $Out = Join-Path $root "docs\screenshots\setup" }
 if (-not (Test-Path $Exe)) { throw "no setup at $Exe (tools\make-setup.ps1 builds it)" }
 New-Item -ItemType Directory -Force $Out | Out-Null
 

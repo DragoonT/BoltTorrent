@@ -9,8 +9,7 @@ docs/internal/
 *.torrent.tmp
 *.log
 
-# agents' instructions and settings stay on this computer (not published); CLAUDE.md is still
-# tracked in the working repository, a publish branch drops it with `git rm --cached CLAUDE.md`
+# agents' instructions and settings
 /CLAUDE.md
 /AGENTS.md
 /.claude/

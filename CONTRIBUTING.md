@@ -7,7 +7,7 @@ for anything larger, open an issue first so we can agree on the shape before you
 
 Use the **Bug report** form. The most useful reports say:
 
-- the BoltTorrent version (the first line of the log, or **Help → About** in Classic) and the Windows
+- the BoltTorrent version (**Settings → General → Updates**, or the first line of the log) and the Windows
   version;
 - which look (Tablo or Classic) and which network (Air or Intake);
 - what you did, what you expected and what happened;
@@ -36,7 +36,7 @@ cargo test -p bolttorrent-core -p bolttorrent-services -p bolttorrent-desktop -p
 cargo clippy --release --all-targets -- -D warnings
 ```
 
-Both must pass; CI runs the same on `windows-latest`. Tests never open a window on screen and never
+Both must pass; CI runs the same on Windows. Tests never open a window on screen and never
 touch your clipboard: the window's tests run on GPUI's headless test platform.
 
 If you change what the window shows, look at it off screen and attach before/after pictures:
@@ -58,12 +58,21 @@ tools\gpui-film.ps1 -Exe target\release\bolttorrent.exe -Name menu -Act "800 men
   loops, tab or filter switches.
 - Keep each commit about one thing, with a message that says what changes for the user.
 
+## What changed for the user
+
+A change people will notice gets a `- ` item under the next version in [CHANGELOG.md](CHANGELOG.md) and
+[CHANGELOG.ru.md](CHANGELOG.ru.md): BoltTorrent shows that list before it updates itself. Releases are made by
+maintainers, [docs/RELEASING.md](docs/RELEASING.md) says how. If you change how updates work, run
+`tools\update-test.ps1`: it takes one version to the next in a sandbox, off screen. (It signs with the
+project's key; with your own, put its public half into `PUBLIC_KEYS` for the test.)
+
 ## README pictures
 
 Everything under `docs/media` is rendered from the demo engine:
 
 ```powershell
-tools\readme-media.ps1 -Exe target\release\bolttorrent.exe
+tools\readme-media.ps1 -Exe target\release\bolttorrent.exe            # docs\media
+tools\readme-media.ps1 -Exe target\release\bolttorrent.exe -Lang ru   # docs\media\ru
 ```
 
 It needs Python 3.12 with Pillow and ffmpeg on `PATH`. Regenerate after visible changes rather
