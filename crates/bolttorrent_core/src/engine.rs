@@ -62,6 +62,8 @@ use crate::{
     telemetry::{Fetching, Observation, Telemetry, unix_now},
 };
 
+mod batch;
+pub use batch::{Batch, TorrentMeta};
 mod extras;
 mod i2p_api;
 mod qb_disk;
@@ -613,9 +615,8 @@ impl Engine {
         hash: &str,
         paused: bool,
     ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
-        let hash = hash.to_owned();
-        self.on_rt(async move { sh.set_paused(&hash, paused).await })
+        let done = self.pause_one(hash, paused);
+        async move { done.await.map(drop) }
     }
 
     /// Applies a disk guard decision only while the torrent still matches the checked folder
@@ -1300,7 +1301,15 @@ impl Engine {
         let sh = self.shared.clone();
         let hash = hash.to_owned();
         // A download in automatic mode follows its new category (`placing.rs`).
-        self.on_rt(async move { sh.set_meta_following(&hash, name, category, tags).await })
+        self.on_rt(async move {
+            let edit = TorrentMeta {
+                hash,
+                name,
+                category,
+                tags,
+            };
+            sh.set_meta_following(vec![edit]).await?.one().map(drop)
+        })
     }
 
     pub fn torrent_info(&self, hash: &str) -> anyhow::Result<TorrentInfo> {
@@ -3319,11 +3328,14 @@ impl Shared {
         self.remove_locked(hash, delete_files).await
     }
 
-    /// Called after collecting the latest stats, with op_lock held through deletion.
-    async fn remove_locked(&self, hash: &str, delete_files: bool) -> anyhow::Result<()> {
+    /// The torrent as it may be removed now; with `delete_files` also what its files are.
+    fn removal_of(
+        &self,
+        hash: &str,
+        delete_files: bool,
+    ) -> anyhow::Result<(Seed, Option<Arc<Metainfo>>)> {
         self.ensure_not_moving(hash)?;
         let seed = self.seed(hash)?;
-        let session = self.session(seed.kind);
         ensure!(
             !delete_files || seed.kind == Kind::Intake,
             "Files seeded in Air cannot be deleted"
@@ -3338,6 +3350,12 @@ impl Shared {
         } else {
             None
         };
+        Ok((seed, deletion))
+    }
+
+    /// Called after collecting the latest stats, with op_lock held through deletion.
+    async fn remove_locked(&self, hash: &str, delete_files: bool) -> anyhow::Result<()> {
+        let (_, deletion) = self.removal_of(hash, delete_files)?;
         let seed = {
             let mut store = self.store.lock();
             let pos = store
@@ -3352,11 +3370,26 @@ impl Shared {
             }
             seed
         };
+        let session = self.session(seed.kind);
+        let result = self.after_removal(&seed, session.as_ref(), deletion).await;
+        self.finish_action(seed.kind, session.as_ref()).await?;
+        result
+    }
+
+    /// The torrent is out of the saved list: out of the session too, and its files go
+    /// (`deletion`) if they were to.
+    async fn after_removal(
+        &self,
+        seed: &Seed,
+        session: Option<&Arc<Session>>,
+        deletion: Option<Arc<Metainfo>>,
+    ) -> anyhow::Result<()> {
+        let hash = seed.info_hash.as_str();
         self.telemetry.lock().remove_seed(hash);
         self.pending_moves.lock().retain(|p| p.hash != hash);
         self.move_failures.lock().remove(hash);
 
-        if let Some(session) = &session {
+        if let Some(session) = session {
             if let Some(handle) = torrent_handle(Some(session), hash) {
                 session
                     .delete(TorrentIdOrHash::Hash(handle.info_hash()), false)
@@ -3369,31 +3402,8 @@ impl Shared {
         self.metadata.lock().remove(hash);
         self.layouts.lock().remove(hash);
         self.seed_errors.lock().remove(hash);
-        self.event(EventKind::Removed, Some(&seed), "Torrent removed");
-        let result = deletion.map_or(Ok(()), |meta| self.remove_content(&seed, &meta));
-        self.finish_action(seed.kind, session.as_ref()).await?;
-        result
-    }
-
-    async fn set_paused(&self, hash: &str, paused: bool) -> anyhow::Result<()> {
-        let _guard = self.op_lock.lock().await;
-        let kind = self.seed(hash)?.kind;
-        let session = self.session(kind);
-        if let Some(session) = &session {
-            self.collect(kind, session);
-        }
-        self.edit_seed(hash, |seed| {
-            if !paused && seed.pause_reason == Some(PauseReason::Ratio) {
-                // Resuming a finished one means seeding on without a limit.
-                seed.clear_share_limits();
-            }
-            if paused {
-                seed.forced = false;
-            }
-            seed.set_pause_reason(paused.then_some(PauseReason::Manual));
-            Ok(())
-        })?;
-        self.finish_action(kind, session.as_ref()).await
+        self.event(EventKind::Removed, Some(seed), "Torrent removed");
+        deletion.map_or(Ok(()), |meta| self.remove_content(seed, &meta))
     }
 
     async fn set_disk_guard_paused(
@@ -3440,11 +3450,21 @@ impl Shared {
 
     /// `recheck` with `op_lock` already held.
     async fn recheck_locked(&self, hash: &str) -> anyhow::Result<()> {
+        let kind = self.seed(hash)?.kind;
+        if let Some(session) = self.session(kind) {
+            self.collect(kind, &session);
+        }
+        self.check_again(hash).await?;
+        self.finish_action(kind, self.session(kind).as_ref()).await
+    }
+
+    /// Puts the torrent into its session anew, every piece to be checked. The caller collects
+    /// the counters first and lets the queue decide afterwards.
+    async fn check_again(&self, hash: &str) -> anyhow::Result<()> {
         self.ensure_not_moving(hash)?;
         let seed = self.seed(hash)?;
         let session = self.require_session(seed.kind)?;
         let id = Id20::from_str(hash).map_err(|e| anyhow!("{e}"))?;
-        self.collect(seed.kind, &session);
         if session.get(TorrentIdOrHash::Hash(id)).is_some() {
             session.delete(TorrentIdOrHash::Hash(id), false).await?;
         } else if let Err(e) = session.clear_fastresume(id).await
@@ -3461,7 +3481,7 @@ impl Shared {
         }
         // Keep a ratio stop until the recheck can verify the selected files again.
         self.attach(&session, &seed, Vec::new(), true).await;
-        self.finish_action(seed.kind, Some(&session)).await
+        Ok(())
     }
 
     async fn set_only_files(&self, hash: &str, files: Vec<usize>) -> anyhow::Result<()> {
@@ -3630,6 +3650,8 @@ impl Shared {
         if let Some(session) = &session {
             self.collect(Kind::Intake, session);
         }
+        let settings = self.store.lock().settings.clone();
+        let metadata = self.metadata.lock().clone();
         self.edit_seed(hash, |seed| {
             ensure!(
                 seed.kind == Kind::Intake,
@@ -3638,9 +3660,7 @@ impl Shared {
             seed.forced = forced;
             if forced && seed.paused {
                 // Force start starts it, like resuming.
-                if seed.pause_reason == Some(PauseReason::Ratio) {
-                    seed.clear_share_limits();
-                }
+                batch::resume_past_limits(seed, &metadata, &settings);
                 seed.set_pause_reason(None);
             }
             Ok(())
@@ -3838,48 +3858,6 @@ impl Shared {
             )?;
         }
         self.finish_action(seed.kind, session.as_ref()).await
-    }
-
-    async fn set_torrent_meta(
-        &self,
-        hash: &str,
-        name: Option<String>,
-        category: Option<String>,
-        tags: Vec<String>,
-    ) -> anyhow::Result<()> {
-        let _guard = self.op_lock.lock().await;
-        let category = category
-            .map(|c| c.trim().to_owned())
-            .filter(|c| !c.is_empty());
-        if let Some(category) = &category {
-            ensure!(
-                self.store
-                    .lock()
-                    .settings
-                    .categories
-                    .iter()
-                    .any(|c| &c.name == category),
-                "There is no category \"{category}\". Add it in Settings first"
-            );
-        }
-        let mut clean_tags: Vec<String> = Vec::new();
-        for tag in tags.iter().map(|t| t.trim()).filter(|t| !t.is_empty()) {
-            if !clean_tags.iter().any(|t| t == tag) {
-                clean_tags.push(tag.to_owned());
-            }
-        }
-        self.edit_seed(hash, |seed| {
-            seed.display_name = name
-                .as_deref()
-                .map(str::trim)
-                .filter(|n| !n.is_empty() && *n != seed.name)
-                .map(str::to_owned);
-            seed.category = category;
-            seed.tags = clean_tags;
-            Ok(())
-        })?;
-        self.publish();
-        Ok(())
     }
 
     async fn set_categories(&self, categories: Vec<Category>) -> anyhow::Result<()> {

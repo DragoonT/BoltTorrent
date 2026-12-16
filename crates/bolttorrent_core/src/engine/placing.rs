@@ -409,22 +409,23 @@ impl Shared {
         }
     }
 
-    /// `set_torrent_meta`, then a download in automatic mode follows its new category.
+    /// `set_meta_many`, then the downloads in automatic mode follow their new category.
     pub(super) async fn set_meta_following(
         self: &Arc<Self>,
-        hash: &str,
-        name: Option<String>,
-        category: Option<String>,
-        tags: Vec<String>,
-    ) -> anyhow::Result<()> {
-        let before = self.seed(hash)?.category;
-        self.set_torrent_meta(hash, name, category, tags).await?;
-        let seed = self.seed(hash)?;
-        if seed.category == before || !seed.auto_tmm || seed.kind != Kind::Intake {
-            return Ok(());
-        }
+        edits: Vec<TorrentMeta>,
+    ) -> anyhow::Result<Batch> {
+        let (mut batch, moved) = self.set_meta_many(edits).await?;
         let policy = self.store.lock().settings.adding.on_category_change;
-        self.follow(hash, policy).await
+        for (hash, category) in moved {
+            let follows = self.seed(&hash).is_ok_and(|seed| {
+                seed.auto_tmm && seed.kind == Kind::Intake && seed.category != category
+            });
+            if follows && let Err(e) = self.follow(&hash, policy).await {
+                batch.done.retain(|h| *h != hash);
+                batch.failed.push((hash, format!("{e:#}")));
+            }
+        }
+        Ok(batch)
     }
 
     /// `set_categories`, then the downloads in automatic mode whose category folder changed

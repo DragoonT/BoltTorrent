@@ -2,7 +2,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use bolttorrent_core::{EventKind, PauseReason};
+use bolttorrent_core::EventKind;
 
 use crate::{
     ServiceEvent, Services,
@@ -65,33 +65,6 @@ pub fn start(state: &Arc<AppState>) {
             }
         }
     });
-}
-
-/// Pauses every torrent, or resumes every one paused by hand. Returns how many changed.
-pub async fn pause_everything(state: &Arc<AppState>, pause: bool) -> usize {
-    let snap = state.engine.snapshot();
-    let targets: Vec<String> = snap
-        .torrents
-        .iter()
-        .filter(|t| (t.pause_reason == Some(PauseReason::Manual)) != pause)
-        .map(|t| t.info_hash.clone())
-        .collect();
-    let mut changed = 0;
-    for hash in &targets {
-        match state.engine.set_paused(hash, pause).await {
-            Ok(()) => changed += 1,
-            Err(e) => tracing::warn!(
-                "Could not {} {hash}: {e:#}",
-                if pause { "pause" } else { "resume" }
-            ),
-        }
-    }
-    tracing::info!(
-        "{} {changed} of {} torrents",
-        if pause { "Paused" } else { "Resumed" },
-        targets.len()
-    );
-    changed
 }
 
 /// Keeps the settings, then changes what lives in Windows only where the user changed it:
