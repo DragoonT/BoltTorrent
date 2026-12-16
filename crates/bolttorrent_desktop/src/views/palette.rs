@@ -505,22 +505,9 @@ impl PaletteView {
             PaletteAction::Lock => super::session_ctl::lock_in(m, cx),
             PaletteAction::OpenSettings(sec) => m.open_settings(true, sec, cx),
             PaletteAction::PauseAll(k) | PaletteAction::ResumeAll(k) => {
-                let paused = matches!(action, PaletteAction::PauseAll(_));
-                let what = if paused {
-                    L("Couldn't pause", "Не удалось поставить на паузу")
-                } else {
-                    L("Couldn't resume", "Не удалось продолжить")
-                };
-                let backend = m.backend();
-                let hashes: Vec<String> = m
-                    .torrents_of(k)
-                    .into_iter()
-                    .map(|t| t.info_hash.clone())
-                    .collect();
-                for h in hashes {
-                    let call = backend.set_paused(&h, paused);
-                    m.act(what, call, cx).detach();
-                }
+                let pause = matches!(action, PaletteAction::PauseAll(_));
+                let what = row_actions::pause_what(pause);
+                row_actions::batch_in(m, what, |b| b.pause_all(Some(k), pause), None, cx);
             }
             PaletteAction::OpenTorrent(k, hash) => {
                 m.set_mode(k, cx);

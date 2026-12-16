@@ -50,6 +50,12 @@ pub fn paused_now(t: &Torrent) -> bool {
     matches!(t.state, StateName::Paused | StateName::Done)
 }
 
+/// What the pause button and Space do to it: they start one that is paused, done or in error
+/// (it tries again), and pause any other.
+pub fn starts(t: &Torrent) -> bool {
+    paused_now(t) || t.state == StateName::Error
+}
+
 /// Compare runs without allocating a vector or a string per run. A byte boundary
 /// between ASCII digits and other characters is always a UTF-8 character boundary.
 fn natural(mut a: &str, mut b: &str) -> Ordering {

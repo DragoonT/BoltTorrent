@@ -16,6 +16,7 @@ use std::sync::Arc;
 
 use futures::future::BoxFuture;
 
+pub use bolttorrent_core::{Batch, TorrentMeta};
 pub use types::*;
 
 /// What every engine call returns.
@@ -75,9 +76,14 @@ pub trait Backend: Send + Sync + 'static {
     fn preview(&self, source: Source, air_folder: Option<String>, kind: Kind) -> Call<Preview>;
     /// Returns the info hash of the added torrent.
     fn add(&self, req: AddRequest) -> Call<String>;
-    fn set_paused(&self, hash: &str, paused: bool) -> Call<()>;
+    /// Pauses or resumes one torrent, or several at once (`Engine::set_paused_many`: several
+    /// leave the finished ones at their limits alone when a paused one is among them).
+    fn set_paused(&self, hashes: Vec<String>, paused: bool) -> Call<Batch>;
+    /// "Pause all" and "Resume all" of one network, or of both.
+    fn pause_all(&self, kind: Option<Kind>, paused: bool) -> Call<Batch>;
     fn recheck(&self, hash: &str) -> Call<()>;
-    fn remove(&self, hash: &str, delete_files: bool) -> Call<()>;
+    fn recheck_many(&self, hashes: Vec<String>) -> Call<Batch>;
+    fn remove_many(&self, hashes: Vec<String>, delete_files: bool) -> Call<Batch>;
     fn set_files(&self, hash: &str, files: Vec<u32>) -> Call<()>;
     fn move_in_queue(&self, hash: &str, pos: u32) -> Call<()>;
     fn set_ratio(&self, hash: &str, ratio: Option<f32>) -> Call<()>;
@@ -148,6 +154,7 @@ pub trait Backend: Send + Sync + 'static {
         category: Option<String>,
         tags: Vec<String>,
     ) -> Call<()>;
+    fn set_torrents_meta(&self, edits: Vec<TorrentMeta>) -> Call<Batch>;
     fn torrent_info(&self, hash: &str) -> Call<TorrentInfo>;
     fn magnet_link(&self, hash: &str) -> Call<String>;
     fn set_engine_options(&self, o: EngineOptions) -> Call<()>;

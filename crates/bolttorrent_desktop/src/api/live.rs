@@ -221,9 +221,12 @@ impl Backend for LiveBackend {
         })
     }
 
-    fn set_paused(&self, hash: &str, paused: bool) -> Call<()> {
-        let hash = hash.to_owned();
-        self.call(async move |s| s.set_paused(&hash, paused).await)
+    fn set_paused(&self, hashes: Vec<String>, paused: bool) -> Call<Batch> {
+        self.call(async move |s| s.set_paused_many(hashes, paused).await)
+    }
+
+    fn pause_all(&self, kind: Option<Kind>, paused: bool) -> Call<Batch> {
+        self.call(async move |s| s.pause_all(kind.map(Into::into), paused).await)
     }
 
     fn recheck(&self, hash: &str) -> Call<()> {
@@ -231,9 +234,12 @@ impl Backend for LiveBackend {
         self.call(async move |s| s.recheck(&hash).await)
     }
 
-    fn remove(&self, hash: &str, delete_files: bool) -> Call<()> {
-        let hash = hash.to_owned();
-        self.call(async move |s| s.remove(&hash, delete_files).await)
+    fn recheck_many(&self, hashes: Vec<String>) -> Call<Batch> {
+        self.call(async move |s| s.recheck_many(hashes).await)
+    }
+
+    fn remove_many(&self, hashes: Vec<String>, delete_files: bool) -> Call<Batch> {
+        self.call(async move |s| s.remove_many(hashes, delete_files).await)
     }
 
     fn set_files(&self, hash: &str, files: Vec<u32>) -> Call<()> {
@@ -456,6 +462,10 @@ impl Backend for LiveBackend {
     ) -> Call<()> {
         let hash = hash.to_owned();
         self.call(async move |s| s.set_torrent_meta(&hash, name, category, tags).await)
+    }
+
+    fn set_torrents_meta(&self, edits: Vec<TorrentMeta>) -> Call<Batch> {
+        self.call(async move |s| s.set_torrents_meta(edits).await)
     }
 
     fn torrent_info(&self, hash: &str) -> Call<TorrentInfo> {

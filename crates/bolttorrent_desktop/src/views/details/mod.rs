@@ -1167,15 +1167,7 @@ impl DetailsView {
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let h = h.clone();
-                    this.fire(
-                        if paused {
-                            L("Couldn't resume", "Не удалось продолжить")
-                        } else {
-                            L("Couldn't pause", "Не удалось поставить на паузу")
-                        },
-                        move |b| b.set_paused(&h, !paused),
-                        cx,
-                    );
+                    crate::views::list::actions::set_paused(&this.model, vec![h], !paused, cx);
                 })),
             )
             .child(

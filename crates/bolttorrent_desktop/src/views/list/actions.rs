@@ -4,8 +4,9 @@
 //!
 //! A command works on its targets: the rows picked with Ctrl or Shift when the row it was asked
 //! for is one of them (or when it named no row: a shortcut, the menu bar), else that row, else
-//! the selected one. Commands on several torrents run one engine call after another and report
-//! their failures in one toast.
+//! the selected one. Pausing, resuming, checking and removing several is one engine call with one
+//! save (`batch`); other commands run one call after another (`bulk`). The failures of either
+//! come back as one toast.
 
 use std::sync::Arc;
 
@@ -15,14 +16,14 @@ use gpui_kit::{
 };
 
 use crate::{
-    api::{AfterDone, Backend, Call, Kind, StateName, Torrent},
+    api::{AfterDone, Backend, Batch, Call, Kind, Torrent},
     i18n::{L, Lang, lang},
     model::{AppModel, DetailsTab, Gate, SettingsSection, ToastTone},
 };
 
 use super::{
     menu::{RowAct, can_order, can_super_seed, playable},
-    sort::paused_now,
+    sort::starts,
 };
 
 actions!(
@@ -294,6 +295,105 @@ pub(crate) fn call<V: 'static, T: Send + 'static>(
     })
 }
 
+/// A command the engine does on all its torrents at once, with one save of the list. Its
+/// failures come back as one toast; `ok`, if any, once all of it has worked.
+pub(crate) fn batch<V: 'static>(
+    model: &Entity<AppModel>,
+    what: &'static str,
+    make: impl FnOnce(&Arc<dyn Backend>) -> Call<Batch>,
+    ok: Option<String>,
+    cx: &mut Context<V>,
+) {
+    let model = model.clone();
+    let call = make(&model.read(cx).backend());
+    cx.spawn(async move |_: WeakEntity<V>, cx: &mut AsyncApp| {
+        let result = call.await;
+        model.update(cx, |m, cx| report_batch(m, what, result, ok, cx));
+    })
+    .detach();
+}
+
+/// `batch` from inside the model (a question's answer, the palette): the model is the one being
+/// updated, so it is reached through `cx`, not through its handle.
+pub(crate) fn batch_in(
+    m: &AppModel,
+    what: &'static str,
+    make: impl FnOnce(&Arc<dyn Backend>) -> Call<Batch>,
+    ok: Option<String>,
+    cx: &mut Context<AppModel>,
+) {
+    let call = make(&m.backend());
+    cx.spawn(async move |this: WeakEntity<AppModel>, cx: &mut AsyncApp| {
+        let result = call.await;
+        let _ = this.update(cx, |m, cx| report_batch(m, what, result, ok, cx));
+    })
+    .detach();
+}
+
+/// The toast after a command on many torrents: which failed and why, or that finished
+/// downloads now seed without the limit they had reached.
+pub(crate) fn report_batch(
+    m: &mut AppModel,
+    what: &str,
+    result: anyhow::Result<Batch>,
+    ok: Option<String>,
+    cx: &mut Context<AppModel>,
+) {
+    let batch = match result {
+        Ok(batch) => batch,
+        Err(e) => return m.failed(what, &e, cx),
+    };
+    match batch_trouble(m, what, &batch) {
+        Some(text) => m.toast(text, ToastTone::Error, None, None, cx),
+        None => match unlimited_text(m, &batch.unlimited).or(ok) {
+            Some(ok) => m.toast(ok, ToastTone::Ok, None, None, cx),
+            None => return,
+        },
+    };
+}
+
+fn l2(en: String, ru: String) -> String {
+    match lang() {
+        Lang::En => en,
+        Lang::Ru => ru,
+    }
+}
+
+/// What a command could not be done to: how many of how many, and the first one's reason.
+pub(crate) fn batch_trouble(m: &AppModel, what: &str, batch: &Batch) -> Option<String> {
+    let (hash, why) = batch.failed.first()?;
+    let why = crate::present::engine_text(why);
+    let why = why.trim_end_matches('.');
+    let (n, total) = (batch.failed.len(), batch.failed.len() + batch.done.len());
+    if total == 1 {
+        return Some(format!("{what}: {}.", crate::present::after_colon(why)));
+    }
+    let first = match m.torrent(hash) {
+        Some(t) => l2(format!("“{}”: ", t.name), format!("«{}»: ", t.name)),
+        None => String::new(),
+    };
+    Some(l2(
+        format!("{what}: failed for {n} of {total}. {first}{why}."),
+        format!("{what}: не получилось для {n} из {total}. {first}{why}."),
+    ))
+}
+
+/// Finished downloads resumed on purpose lose the limit they had reached: said, since it is
+/// for good.
+fn unlimited_text(m: &AppModel, hashes: &[String]) -> Option<String> {
+    let first = hashes.first()?;
+    Some(match (m.torrent(first), hashes.len()) {
+        (Some(t), 1) => l2(
+            format!("“{}” seeds on with no limit. You can set a new one in its options", t.name),
+            format!("«{}» раздаётся дальше, без предела. Новый можно задать в её настройках", t.name),
+        ),
+        (_, n) => l2(
+            format!("Seeding on with no limit: {n}"),
+            format!("Раздаются дальше, без предела: {n}"),
+        ),
+    })
+}
+
 /// One call per torrent, made only when the one before has answered (the live engine starts a
 /// call as soon as it is made, and queue moves must keep their order). The failures come back
 /// as one toast; `ok`, if any, once every call has worked.
@@ -323,8 +423,7 @@ pub(crate) fn bulk<V: 'static>(
     .detach();
 }
 
-/// `bulk` from inside the model (a question's answer, `ask_remove`): the model is the one
-/// being updated, so it is reached through `cx`, not through its handle.
+/// `bulk` from inside the model, as `batch_in` is to `batch`.
 pub(crate) fn bulk_in(
     m: &AppModel,
     what: &'static str,
@@ -357,11 +456,10 @@ pub(crate) fn remove_now(m: &AppModel, hashes: Vec<String>, cx: &mut Context<App
         Lang::En => format!("Removed from the list: {}", hashes.len()),
         Lang::Ru => format!("Убрано из списка: {}", hashes.len()),
     };
-    bulk_in(
+    batch_in(
         m,
         L("Couldn't remove", "Не удалось убрать"),
-        hashes,
-        |b, h| b.remove(h, false),
+        |b| b.remove_many(hashes, false),
         Some(ok),
         cx,
     );
@@ -397,29 +495,30 @@ pub(crate) fn report(
     }
 }
 
-/// Pauses a running torrent, resumes a paused or finished one.
+/// Pauses a running torrent, resumes a paused or finished one, lets a failed one try again.
 pub(crate) fn toggle_pause<V: 'static>(model: &Entity<AppModel>, t: &Torrent, cx: &mut Context<V>) {
-    let paused = paused_now(t);
-    set_paused(model, &t.info_hash, !paused, cx);
+    set_paused(model, vec![t.info_hash.clone()], !starts(t), cx);
+}
+
+/// Space on a row: what its button does, to every picked row when it is one of them.
+pub(crate) fn toggle_row<V: 'static>(model: &Entity<AppModel>, t: &Torrent, cx: &mut Context<V>) {
+    let act = if starts(t) { RowAct::Resume } else { RowAct::Pause };
+    run(model, act, Some(&t.info_hash), cx);
 }
 
 pub(crate) fn set_paused<V: 'static>(
     model: &Entity<AppModel>,
-    hash: &str,
+    hashes: Vec<String>,
     paused: bool,
     cx: &mut Context<V>,
 ) {
-    let h = hash.to_owned();
-    call(
-        model,
-        pause_what(paused),
-        move |b| b.set_paused(&h, paused),
-        cx,
-    )
-    .detach();
+    if !hashes.is_empty() {
+        let what = pause_what(paused);
+        batch(model, what, |b| b.set_paused(hashes, paused), None, cx);
+    }
 }
 
-fn pause_what(paused: bool) -> &'static str {
+pub(crate) fn pause_what(paused: bool) -> &'static str {
     if paused {
         L("Couldn't pause", "Не удалось поставить на паузу")
     } else {
@@ -479,30 +578,10 @@ pub(crate) fn add_from_clipboard<V: 'static>(model: &Entity<AppModel>, cx: &mut 
     });
 }
 
-/// Every torrent of the open tab paused, or every paused one resumed.
+/// Every torrent of the open tab paused, or every one paused by hand resumed.
 pub(crate) fn pause_all<V: 'static>(model: &Entity<AppModel>, pause: bool, cx: &mut Context<V>) {
-    let hashes: Vec<String> = {
-        let m = model.read(cx);
-        m.list_torrents()
-            .into_iter()
-            .filter(|t| {
-                if pause {
-                    !paused_now(t) && t.state != StateName::Error
-                } else {
-                    paused_now(t)
-                }
-            })
-            .map(|t| t.info_hash.clone())
-            .collect()
-    };
-    bulk(
-        model,
-        pause_what(pause),
-        hashes,
-        move |b, h| b.set_paused(h, pause),
-        None,
-        cx,
-    );
+    let scope = model.read(cx).scope();
+    batch(model, pause_what(pause), |b| b.pause_all(scope, pause), None, cx);
 }
 
 /// What the computer does once every download is done (Tablo's side panel has the same).
@@ -567,25 +646,8 @@ pub(crate) fn run<V: 'static>(
             .collect()
     };
     match act {
-        RowAct::PauseResume => {
-            // The clicked row says which way: a paused one resumes the paused targets.
-            let resume = paused_now(&t);
-            let list = hashes(&|x| {
-                if resume {
-                    paused_now(x)
-                } else {
-                    !paused_now(x) && x.state != StateName::Error
-                }
-            });
-            bulk(
-                model,
-                pause_what(!resume),
-                list,
-                move |b, h| b.set_paused(h, !resume),
-                None,
-                cx,
-            );
-        }
+        RowAct::Pause => set_paused(model, hashes(&|x| !starts(x)), true, cx),
+        RowAct::Resume => set_paused(model, hashes(&starts), false, cx),
         RowAct::Details => model.update(cx, |m, cx| m.open_details(Some(h), None, cx)),
         RowAct::Options => model.update(cx, |m, cx| {
             m.open_details(Some(h), Some(DetailsTab::Options), cx)
@@ -604,7 +666,8 @@ pub(crate) fn run<V: 'static>(
                 // "Confirm torrent recheck" (Advanced): the check runs once answered.
                 let n = list.len();
                 let go: crate::model::ToastRun = std::rc::Rc::new(move |m, cx| {
-                    bulk_in(m, what, list.clone(), |b, h| b.recheck(h), None, cx)
+                    let list = list.clone();
+                    batch_in(m, what, |b| b.recheck_many(list), None, cx)
                 });
                 model.update(cx, |m, cx| {
                     crate::views::session_ctl::ask(
@@ -614,7 +677,7 @@ pub(crate) fn run<V: 'static>(
                     )
                 });
             } else {
-                bulk(model, what, list, |b, h| b.recheck(h), None, cx)
+                batch(model, what, |b| b.recheck_many(list), None, cx)
             }
         }
         RowAct::Announce => bulk(
@@ -915,7 +978,7 @@ fn copy_magnets<V: 'static>(model: &Entity<AppModel>, hashes: Vec<String>, cx: &
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::views::list::sort::tests::torrent;
+    use crate::{api::StateName, views::list::sort::tests::torrent};
 
     #[test]
     fn keys_are_written_the_way_menus_show_them() {

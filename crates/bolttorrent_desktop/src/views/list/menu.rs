@@ -10,13 +10,16 @@ use crate::{
     theme::glyph,
 };
 
-use super::sort::{filter_label_in, paused_now, sort_label, sorts};
+use super::sort::{filter_label_in, sort_label, sorts, starts};
 
 /// What a torrent command does. The row menu offers most of them; the rest (`CopyHash`,
 /// `QueueBottom`) come from Classic's menu bar, the palette and the keyboard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RowAct {
-    PauseResume,
+    /// The menu says which of the two it is when it opens, and the click does that one, also
+    /// when the torrent has changed under the open menu.
+    Pause,
+    Resume,
     Details,
     OpenFolder,
     Check,
@@ -237,8 +240,10 @@ fn hinted(label: &str, g: char, act: RowAct, hint: &'static str) -> Entry {
 
 /// The label of the pause entry: what it will do to this torrent.
 pub fn pause_label(t: &Torrent) -> &'static str {
-    if paused_now(t) {
-        if t.state == StateName::Done {
+    if starts(t) {
+        if t.state == StateName::Error {
+            L("Try again", "Попробовать ещё раз")
+        } else if t.state == StateName::Done {
             L("Keep seeding, no limit", "Раздавать дальше, без предела")
         } else if t.kind == Kind::Intake && t.finished {
             // Tablo's panel opens the folder of a finished download with its wide button and
@@ -273,12 +278,12 @@ pub fn super_seed_label(t: &Torrent) -> &'static str {
 /// window's (`actions::bind_keys`); a command picked on one of several picked rows applies to
 /// all of them.
 pub fn row_menu(t: &Torrent, kind: Kind) -> Vec<Entry> {
-    let paused = paused_now(t);
+    let start = starts(t);
     let mut items = vec![
         hinted(
             pause_label(t),
-            if paused { glyph::PLAY } else { glyph::PAUSE },
-            RowAct::PauseResume,
+            if start { glyph::PLAY } else { glyph::PAUSE },
+            if start { RowAct::Resume } else { RowAct::Pause },
             L("Space", "Пробел"),
         ),
         hinted(
@@ -637,7 +642,7 @@ mod tests {
         let mut menu = row_menu(&t, Kind::Intake);
         menu.extend(copy_menu(&t));
         for (act, key) in [
-            (RowAct::PauseResume, "Space"),
+            (RowAct::Pause, "Space"),
             (RowAct::Force, "Ctrl+Shift+F"),
             (RowAct::Check, "Ctrl+Shift+R"),
             (RowAct::Announce, "Ctrl+Shift+U"),

@@ -1498,7 +1498,7 @@ impl ClassicView {
                     .cur_index(cx)
                     .and_then(|i| this.model.read(cx).torrent(&this.rows[i]).cloned());
                 if let Some(t) = t {
-                    row_actions::toggle_pause(&this.model, &t, cx);
+                    row_actions::toggle_row(&this.model, &t, cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &tablo::RemoveRows, _, cx| this.remove_selected(cx)))

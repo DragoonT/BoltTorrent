@@ -7,9 +7,10 @@ use std::{
 
 use anyhow::{Context, Result, anyhow};
 use bolttorrent_core::{
-    AdapterRow, AddRequest, Category, CreateRequest, Created, DailyArchive, DayTotals,
+    AdapterRow, AddRequest, Batch, Category, CreateRequest, Created, DailyArchive, DayTotals,
     EncryptionMode, EngineOptions, Event, FilePriority, FileRow, History, Kind, PeerDetail,
-    Preview, SessionStats, Snapshot, Source, SpeedMode, TorrentInfo, TrackerListRow, WindowShare,
+    Preview, SessionStats, Snapshot, Source, SpeedMode, TorrentInfo, TorrentMeta, TrackerListRow,
+    WindowShare,
 };
 
 use crate::{AppSettings, LogLine, Services, automation, sys};
@@ -83,6 +84,39 @@ impl Services {
 
     pub async fn set_paused(&self, hash: &str, paused: bool) -> Result<()> {
         self.state.engine.set_paused(hash, paused).await
+    }
+
+    /// Pauses or resumes the torrents named (`Engine::set_paused_many`).
+    pub async fn set_paused_many(&self, hashes: Vec<String>, paused: bool) -> Result<Batch> {
+        self.state.engine.set_paused_many(hashes, paused).await
+    }
+
+    /// "Pause all" and "Resume all" of one network, or of both (`Engine::pause_all`).
+    pub async fn pause_all(&self, kind: Option<Kind>, paused: bool) -> Result<Batch> {
+        let batch = self.state.engine.pause_all(kind, paused).await?;
+        tracing::info!(
+            "{} {} torrents",
+            if paused { "Paused" } else { "Resumed" },
+            batch.done.len()
+        );
+        Ok(batch)
+    }
+
+    /// A notification in the window's own words (nothing in background checks).
+    pub fn tell(&self, title: &'static str, text: String) {
+        crate::notify::show(&self.state, title, text);
+    }
+
+    pub async fn recheck_many(&self, hashes: Vec<String>) -> Result<Batch> {
+        self.state.engine.recheck_many(hashes).await
+    }
+
+    pub async fn remove_many(&self, hashes: Vec<String>, delete_files: bool) -> Result<Batch> {
+        self.state.engine.remove_many(hashes, delete_files).await
+    }
+
+    pub async fn set_torrents_meta(&self, edits: Vec<TorrentMeta>) -> Result<Batch> {
+        self.state.engine.set_torrents_meta(edits).await
     }
 
     pub async fn recheck(&self, hash: &str) -> Result<()> {

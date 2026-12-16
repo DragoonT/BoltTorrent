@@ -13,7 +13,7 @@ use gpui_kit::{
 };
 
 use crate::{
-    api::{Kind, Torrent},
+    api::{Kind, Torrent, TorrentMeta},
     i18n::{L, Lang, count, lang},
     model::AppModel,
     theme::{self, glyph},
@@ -267,7 +267,7 @@ impl EditView {
             return;
         }
         let Ok(c) = self.read(cx) else { return };
-        let plan: Vec<(String, Vec<Step>)> = targets
+        let mut plan: Vec<(String, Vec<Step>)> = targets
             .iter()
             .map(|t| (t.info_hash.clone(), steps(t, &c)))
             .filter(|(_, s)| !s.is_empty())
@@ -283,14 +283,21 @@ impl EditView {
         let total = plan.len();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let mut errors = Vec::new();
+            // Names, categories and tags of all of them in one change of the list.
+            let metas = take_metas(&mut plan);
+            if !metas.is_empty() {
+                let hashes: Vec<String> = metas.iter().map(|e| e.hash.clone()).collect();
+                let failed = match b.set_torrents_meta(metas).await {
+                    Ok(batch) => batch.failed,
+                    Err(e) => hashes.into_iter().map(|h| (h, format!("{e:#}"))).collect(),
+                };
+                plan.retain(|(h, _)| !failed.iter().any(|(f, _)| f == h));
+                errors.extend(failed.into_iter().map(|(_, why)| anyhow::anyhow!(why)));
+            }
             for (h, steps) in plan {
                 for s in steps {
                     let r = match s {
-                        Step::Meta {
-                            name,
-                            category,
-                            tags,
-                        } => b.set_torrent_meta(&h, name, category, tags).await,
+                        Step::Meta { .. } => continue,
                         Step::Limits { up, down, peers } => {
                             b.set_torrent_limits(&h, up, down, peers).await
                         }
@@ -360,6 +367,31 @@ impl EditView {
                 .text_size(theme::fs(13.)),
         )
     }
+}
+
+/// Takes the changes of name, category and tags out of the plan.
+fn take_metas(plan: &mut [(String, Vec<Step>)]) -> Vec<TorrentMeta> {
+    let mut metas = Vec::new();
+    for (hash, steps) in plan {
+        steps.retain(|s| {
+            let Step::Meta {
+                name,
+                category,
+                tags,
+            } = s
+            else {
+                return true;
+            };
+            metas.push(TorrentMeta {
+                hash: hash.clone(),
+                name: name.clone(),
+                category: category.clone(),
+                tags: tags.clone(),
+            });
+            false
+        });
+    }
+    metas
 }
 
 /// "500" when every torrent has 500, "—" when they differ, `none` when none has one.

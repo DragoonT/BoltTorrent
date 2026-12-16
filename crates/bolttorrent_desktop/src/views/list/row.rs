@@ -28,7 +28,8 @@ use crate::{
 
 use super::{
     Frame, ListView,
-    sort::{paused_now, share_of},
+    menu::pause_label,
+    sort::{share_of, starts},
     ui::{icon_button, mix_over, state_pill, tag_pill, text_width, tip},
 };
 /// The look of a row or table line from its marks, in the order app.css settles them.
@@ -189,7 +190,6 @@ impl ListView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let tn = tone(t);
-        let paused = paused_now(t);
         let downloading = t.kind == Kind::Intake && t.state == StateName::Downloading;
         let sp = if downloading { t.down_bps } else { t.up_bps };
         let story = line(t, queue_no);
@@ -483,17 +483,11 @@ impl ListView {
             .child(
                 icon_button(
                     SharedString::from(format!("row-pause-{h}")),
-                    if paused { glyph::PLAY } else { glyph::PAUSE },
+                    if starts(t) { glyph::PLAY } else { glyph::PAUSE },
                     p,
                 )
                 .tab_stop(stop)
-                .when(tips, |d| {
-                    d.tooltip(tip(if paused {
-                        L("Resume", "Продолжить")
-                    } else {
-                        L("Pause", "Пауза")
-                    }))
-                })
+                .when(tips, |d| d.tooltip(tip(pause_label(t))))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
                     this.select(Some(hp.clone()), cx);

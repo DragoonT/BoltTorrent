@@ -114,14 +114,6 @@ pub fn apply_settings(
 }
 
 impl Services {
-    pub async fn pause_all(&self) {
-        pause_everything(&self.state, true).await;
-    }
-
-    pub async fn resume_all(&self) {
-        pause_everything(&self.state, false).await;
-    }
-
     pub fn associations(&self) -> anyhow::Result<Assoc> {
         Ok(winint::associations(&Root::user(), &exe()?))
     }

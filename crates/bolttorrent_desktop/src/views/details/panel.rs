@@ -1106,16 +1106,7 @@ impl DetailsView {
                 let (hp, paused) = (h.clone(), act == MainAct::Resume);
                 wide.debug_selector(|| "panel-pause".into())
                     .on_click(cx.listener(move |this, _, _, cx| {
-                    let h = hp.clone();
-                    this.fire(
-                        if paused {
-                            L("Couldn't resume", "Не удалось продолжить")
-                        } else {
-                            L("Couldn't pause", "Не удалось поставить на паузу")
-                        },
-                        move |b| b.set_paused(&h, !paused),
-                        cx,
-                    );
+                    crate::views::list::actions::set_paused(&this.model, vec![hp.clone()], !paused, cx);
                 }))
             }
         };
