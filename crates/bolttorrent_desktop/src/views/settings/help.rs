@@ -492,8 +492,8 @@ pub fn help(t: Term) -> Help {
         Blocklist => h(
             L("IP blocklist", "Чёрный список IP"),
             L(
-                "A file of address ranges BoltTorrent never connects to: known spies of rights holders, broken clients. Lists come in eMule (.dat) and PeerGuardian (.p2p) formats.",
-                "Файл с диапазонами адресов, с которыми BoltTorrent не соединяется: известные наблюдатели правообладателей, сломанные клиенты. Бывают в форматах eMule (.dat) и PeerGuardian (.p2p).",
+                "A file of address ranges BoltTorrent never connects to: known spies of rights holders, broken clients. Lists come in eMule (.dat) and PeerGuardian (.p2p) formats. BoltTorrent reads the list again once a day.",
+                "Файл с диапазонами адресов, с которыми BoltTorrent не соединяется: известные наблюдатели правообладателей, сломанные клиенты. Бывают в форматах eMule (.dat) и PeerGuardian (.p2p). BoltTorrent перечитывает список раз в\u{a0}день.",
             ),
             None,
             None,

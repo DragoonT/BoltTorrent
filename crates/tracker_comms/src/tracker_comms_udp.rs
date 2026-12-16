@@ -387,7 +387,7 @@ impl UdpTrackerClient {
                 break;
             }
         }
-        let response = answer.context("the tracker did not answer")?.context("sender dead")?;
+        let response = answer.context("the tracker timed out")?.context("sender dead")?;
         match &response {
             Response::Error(e) => {
                 anyhow::bail!("remote errored: {e}")

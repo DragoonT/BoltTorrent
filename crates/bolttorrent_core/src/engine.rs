@@ -62,6 +62,7 @@ use crate::{
     telemetry::{Fetching, Observation, Telemetry, unix_now},
 };
 
+mod blocklist;
 mod extras;
 mod i2p_api;
 mod qb_disk;
@@ -335,6 +336,8 @@ struct Shared {
     move_worker: AtomicBool,
     /// The loaded blocklist and where it came from.
     blocklist: Mutex<Option<(String, Arc<IpRanges>)>>,
+    /// Told when saved options name another list, or none (`blocklist.rs`).
+    blocklist_changed: tokio::sync::Notify,
     /// One change of the engine options at a time, the blocklist download included; kept apart
     /// from `op_lock` so a slow blocklist never holds up the kill switch.
     options_lock: tokio::sync::Mutex<()>,
@@ -477,6 +480,7 @@ impl Engine {
             pending_moves: Mutex::new(VecDeque::new()),
             move_worker: AtomicBool::new(false),
             blocklist: Mutex::new(None),
+            blocklist_changed: tokio::sync::Notify::new(),
             options_lock: tokio::sync::Mutex::new(()),
             udp_skipped: Mutex::new(HashSet::new()),
             retracker_skipped: Mutex::new(HashSet::new()),
@@ -1422,24 +1426,13 @@ async fn supervise(sh: Arc<Shared>) {
         }
     });
 
-    // The blocklist may come over the network: the sessions start without it and take it
-    // when it is loaded.
-    let source = sh.store.lock().settings.blocklist.clone();
-    if let Some(source) = source {
+    // The blocklist may come over the network: the sessions start with the copy of last time
+    // and take the new one when it is loaded.
+    sh.load_blocklist_copy().await;
+    tokio::spawn({
         let sh = sh.clone();
-        tokio::spawn(async move {
-            match fetch_blocklist(&source).await {
-                Ok(list) => {
-                    let _options = sh.options_lock.lock().await;
-                    // Saved options may have named another list while this one loaded.
-                    if sh.store.lock().settings.blocklist.as_deref() == Some(source.as_str()) {
-                        sh.install_blocklist(&source, list);
-                    }
-                }
-                Err(e) => tracing::warn!("{e:#}"),
-            }
-        });
-    }
+        async move { sh.keep_blocklist().await }
+    });
     sh.check_intake().await;
     let period = Duration::from_millis(sh.cfg.check_interval_ms.max(100));
     let mut check = tokio::time::interval(period);
@@ -2470,14 +2463,6 @@ impl Shared {
         for session in [sessions.air, sessions.intake].into_iter().flatten() {
             self.apply_filters(&session);
         }
-    }
-
-    /// Gives a loaded blocklist to the running sessions.
-    fn install_blocklist(&self, source: &str, list: IpRanges) {
-        tracing::info!("Blocklist loaded: {} IP ranges", list.len());
-        *self.blocklist.lock() = Some((source.to_owned(), Arc::new(list)));
-        self.apply_filters_to_sessions();
-        self.publish();
     }
 
     /// Whether Intake goes through a proxy: then nothing of Intake's may go around it.
@@ -3938,7 +3923,7 @@ impl Shared {
             // A new address is loaded before it is kept: one that does not work is refused.
             // The saved one is not loaded again, so a dead saved address never blocks saving
             // the other options.
-            new_list = Some(fetch_blocklist(source).await?);
+            new_list = Some(blocklist::fetch_blocklist(source).await?);
         }
 
         let _guard = self.op_lock.lock().await;
@@ -3960,11 +3945,13 @@ impl Shared {
             }
             (before, store.settings.clone())
         };
-        if let (Some(source), Some(list)) = (&after.blocklist, new_list) {
-            self.install_blocklist(source, list);
-        } else if after.blocklist.is_none() && old_blocklist.is_some() {
-            *self.blocklist.lock() = None;
-            self.apply_filters_to_sessions();
+        if after.blocklist != old_blocklist {
+            if let (Some(source), Some(list)) = (&after.blocklist, new_list) {
+                self.install_blocklist(source, list);
+            } else if after.blocklist.is_none() {
+                self.drop_blocklist();
+            }
+            self.blocklist_changed.notify_one();
         }
         if before.intake_proxy != after.intake_proxy {
             self.udp_skipped.lock().clear();
@@ -5010,26 +4997,6 @@ async fn fetch_local_torrent(link: &str) -> anyhow::Result<LocalFetch> {
         return Ok(LocalFetch::Body(body.into()));
     }
     bail!("too many redirects")
-}
-
-/// Loads a blocklist (an http(s) URL is fetched over the regular network with a client of its
-/// own, never Air's).
-async fn fetch_blocklist(source: &str) -> anyhow::Result<IpRanges> {
-    tokio::time::timeout(Duration::from_secs(120), IpRanges::load(source))
-        .await
-        .map_err(|_| {
-            anyhow!(
-                "The blocklist at {} did not load within 2 minutes. Check the address",
-                sanitize(source)
-            )
-        })?
-        .map_err(|e| {
-            anyhow!(
-                "Could not load the blocklist from {}: {}. Check the address or the file",
-                sanitize(source),
-                sanitize(&format!("{e:#}"))
-            )
-        })
 }
 
 /// The `so=` file selection of a magnet link (BEP 53). Its indices count every file of the

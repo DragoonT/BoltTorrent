@@ -10,7 +10,10 @@ use std::{
     num::NonZeroU32,
     path::{Path, PathBuf},
     str::FromStr,
-    sync::{Arc, atomic::Ordering},
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -1168,5 +1171,63 @@ async fn a_banned_peer_is_refused_and_unbanning_lets_it_in() {
     for client in [first, second, third] {
         client.stop().await;
     }
+    engine.shutdown().await;
+}
+
+/// A list server that fails twice, or a computer that is started before its network: the list
+/// is asked for again until it loads, and a copy of it blocks from the first second next time.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_blocklist_is_asked_for_until_it_loads_and_kept_on_disk() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    init_logs();
+    let tmp = tempfile::tempdir().unwrap();
+    let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let source = format!("http://{}/list.dat", server.local_addr().unwrap());
+    let asked = Arc::new(AtomicUsize::new(0));
+    let count = asked.clone();
+    let serving = tokio::spawn(async move {
+        loop {
+            let (mut s, _) = server.accept().await.unwrap();
+            let _ = s.read(&mut [0; 4096]).await;
+            let body = match count.fetch_add(1, Ordering::SeqCst) {
+                0 => "<html>Come back later</html>",
+                1 => {
+                    let no = "HTTP/1.1 503 Busy\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                    let _ = s.write_all(no.as_bytes()).await;
+                    continue;
+                }
+                _ => "010.001.001.000 - 010.001.001.255 , 000 , Some\n010.2.0.0/16\n",
+            };
+            let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n", body.len());
+            let _ = s
+                .write_all(format!("{head}Connection: close\r\n\r\n{body}").as_bytes())
+                .await;
+        }
+    });
+    let cfg = test_config(tmp.path());
+    let mut store =
+        bolttorrent_core::store::Store::load(cfg.data_dir().join("seeds.json")).unwrap();
+    store.settings.blocklist = Some(source.clone());
+    store.save().unwrap();
+
+    let engine = start(&cfg).await;
+    wait_until("the third try works", 40, || {
+        engine.snapshot().blocklist_count == 2
+    })
+    .await;
+    assert_eq!(asked.load(Ordering::SeqCst), 3);
+    let copy = tmp.path().join("bolttorrent-data/blocklist.txt");
+    wait_until("the copy is kept", 10, || copy.exists()).await;
+    engine.shutdown().await;
+
+    // The server is gone: the copy is used.
+    serving.abort();
+    let _ = serving.await;
+    let engine = start(&cfg).await;
+    assert_eq!(engine.snapshot().blocklist_count, 2);
+    // No list: no copy either.
+    engine.set_engine_options(Default::default()).await.unwrap();
+    assert_eq!(engine.snapshot().blocklist_count, 0);
+    assert!(!copy.exists());
     engine.shutdown().await;
 }

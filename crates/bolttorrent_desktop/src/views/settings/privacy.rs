@@ -51,8 +51,8 @@ impl SettingsView {
             )
         } else {
             list_warn = Some(L(
-                "No ranges loaded from it yet. If this stays, check that the address opens or the file exists.",
-                "Из него пока ничего не загружено. Если так и останется, проверьте, что адрес открывается или файл на месте",
+                "No ranges loaded from it yet. BoltTorrent keeps trying. If this stays, check that the address opens or the file exists.",
+                "Из него пока ничего не загружено. BoltTorrent пробует снова. Если так и останется, проверьте, что адрес открывается или файл на месте",
             ));
             L(
                 "An address or a file of IP ranges.",

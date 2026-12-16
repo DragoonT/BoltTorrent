@@ -771,7 +771,7 @@ impl TrackerComms {
         let one = async |addr: SocketAddr| {
             if !client.can_send_to(&addr) {
                 let kind = if addr.is_ipv6() { "IPv6" } else { "IPv4" };
-                bail!("the tracker's address is {addr}, and there is no {kind} here");
+                bail!("the tracker at {addr} is unreachable: there is no {kind} here");
             }
             self.request_udp_addr(addr, client, event, stats)
                 .instrument(trace_span!("udp request", ?addr))
