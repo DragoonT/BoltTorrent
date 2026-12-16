@@ -48,6 +48,7 @@ impl Choice {
             add_to_top: Some(self.top),
             skip_check: self.skip_check,
             files_chosen: true,
+            ..AddOptions::default()
         }
     }
 }

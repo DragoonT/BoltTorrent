@@ -370,7 +370,7 @@ fn section_keywords(s: SettingsSection) -> &'static str {
         }
         SettingsSection::Notifications => super::settings::ALERTS_KEYWORDS,
         SettingsSection::Downloads => {
-            "add dialog paused stopped stop condition queue top duplicate merge trackers content layout subfolder excluded names extension tmm category watch folders move incomplete unfinished .!qb preallocate disk space guard recycle bin delete добавление папки категории автопапки перенос недокачанные место корзина"
+            "add dialog paused stopped stop condition queue top duplicate merge trackers content layout subfolder excluded names extension tmm category watch folders move incomplete unfinished .!qb preallocate disk space guard recycle bin delete qbittorrent import migrate импорт переход добавление папки категории автопапки перенос недокачанные место корзина"
         }
         SettingsSection::Speed => {
             "limit upload download quiet bandwidth schedule hours days weekdays weekends utp lan overhead скорость лимит тихо расписание часы дни будни выходные"
