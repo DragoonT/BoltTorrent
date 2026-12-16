@@ -37,6 +37,7 @@ mod i2p;
 mod peerlist;
 mod preview;
 mod privacy;
+mod qb_import;
 mod search;
 mod search_plugins;
 mod speed;
@@ -647,6 +648,8 @@ pub struct SettingsView {
     web: webui::WebPage,
     /// «Загрузки»: the box of excluded file names.
     dl_page: downloads::Page,
+    /// «Загрузки»: what qBittorrent on this computer has to bring over.
+    qb: qb_import::Page,
     /// «Уведомления» and «RSS».
     alerts: alerts::AlertsPage,
     /// «Поиск»: search plugins, Python and the search tabs.
@@ -728,6 +731,7 @@ impl SettingsView {
             net: netx::NetPage::default(),
             web: webui::WebPage::default(),
             dl_page: downloads::Page::default(),
+            qb: qb_import::Page::default(),
             alerts: alerts::AlertsPage::default(),
             plug: search_plugins::Page::default(),
             i2p: i2p::I2pPage::default(),
@@ -1034,6 +1038,7 @@ impl SettingsView {
                 if let Some(f) = self.fields.get(&Key::CatName) {
                     f.state.update(cx, |s, cx| s.set_value("", window, cx));
                 }
+                self.qb_enter(cx);
             }
             _ => {}
         }
