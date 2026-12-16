@@ -82,6 +82,7 @@ impl Shared {
         folder: &Path,
         meta: &Metainfo,
     ) -> anyhow::Result<()> {
+        self.ensure_not_deleting(folder, meta)?;
         let intake = self.files_for_kind(Kind::Intake)?;
         for (rel, _) in meta.paths() {
             let path = folder.join(rel);
@@ -116,6 +117,25 @@ impl Shared {
         conflicts
     }
 
+    /// The files of a removed download may still be on their way out ("remove with files").
+    pub(super) fn ensure_not_deleting(&self, folder: &Path, meta: &Metainfo) -> anyhow::Result<()> {
+        let deleting: Vec<_> = self.deleting.lock().values().cloned().collect();
+        if deleting.is_empty() {
+            return Ok(());
+        }
+        let wanted: HashSet<_> = download_names(&path_key(folder)?, meta).collect();
+        for (old, info) in deleting {
+            if download_names(&path_key(&old)?, &info).any(|p| wanted.contains(&p)) {
+                return Err(MoveBusy(format!(
+                    "The files of \"{}\" in this folder are still being deleted. Try again when that is done",
+                    info.name
+                ))
+                .into());
+            }
+        }
+        Ok(())
+    }
+
     /// Both names are reserved even before a queued download has opened its files.
     /// A move reserves its new paths as well until the record changes folders.
     pub(super) fn check_download_paths(
@@ -125,6 +145,7 @@ impl Shared {
     ) -> anyhow::Result<()> {
         check_output_paths(folder, meta)?;
         self.ensure_apart_from_air(folder, meta)?;
+        self.ensure_not_deleting(folder, meta)?;
         let root = path_key(folder)?;
         let wanted: HashSet<_> = download_names(&root, meta).collect();
         let moving = self.moving.lock().clone();
@@ -306,51 +327,6 @@ pub(super) fn check_output_paths(folder: &Path, meta: &Metainfo) -> anyhow::Resu
             path.display(),
             marked.display()
         );
-    }
-    Ok(())
-}
-
-pub(super) fn delete_intake_files(
-    folder: &Path,
-    meta: &Metainfo,
-    own_folder: bool,
-) -> anyhow::Result<()> {
-    let mut directories = HashSet::new();
-    for (rel, _) in meta.paths() {
-        // An unfinished file may still have its `.!qB` ending.
-        for path in crate::disk::both_names(&folder.join(&rel)) {
-            match std::fs::remove_file(&path) {
-                Ok(()) => {}
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => {
-                    return Err(e).with_context(|| format!("Could not delete {}", path.display()));
-                }
-            }
-        }
-        directories.extend(
-            rel.ancestors()
-                .skip(1)
-                .filter(|p| !p.as_os_str().is_empty())
-                .map(|p| folder.join(p)),
-        );
-    }
-    let mut directories: Vec<_> = directories.into_iter().collect();
-    directories.sort_by_key(|p| std::cmp::Reverse(p.components().count()));
-    if own_folder {
-        directories.push(folder.to_owned());
-    }
-    for dir in directories {
-        match std::fs::remove_dir(&dir) {
-            Ok(()) => {}
-            Err(e)
-                if matches!(
-                    e.kind(),
-                    std::io::ErrorKind::NotFound | std::io::ErrorKind::DirectoryNotEmpty
-                ) => {}
-            Err(e) => {
-                return Err(e).with_context(|| format!("Could not delete {}", dir.display()));
-            }
-        }
     }
     Ok(())
 }

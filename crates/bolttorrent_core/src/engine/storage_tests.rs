@@ -119,6 +119,82 @@ async fn removing_with_files_refuses_ambiguous_names() {
     engine.remove(&hash, false).await.unwrap();
 }
 
+/// Deleting can take long, and Windows can ask a question: the engine's lock is free by then
+/// (the adapter is checked under it), and the files stay reserved.
+#[tokio::test]
+async fn files_are_deleted_without_holding_the_engine() {
+    let (dir, engine, hash) = setup().await;
+    let sh = &engine.shared;
+    let file = dir.path().join("in/file");
+    fs::write(&file, b"data").unwrap();
+    let deletion = {
+        let _guard = sh.op_lock.lock().await;
+        sh.remove_locked(&hash, true, true).await.unwrap()
+    };
+    assert!(sh.seed(&hash).is_err());
+    assert!(file.exists(), "left for after the lock");
+    let (folder, meta) = sh.deleting.lock().get(&hash).cloned().unwrap();
+    let taken = sh.check_download_paths(&folder, &meta).unwrap_err();
+    assert!(format!("{taken:#}").contains("still being deleted"), "{taken:#}");
+    sh.delete_content(deletion).await.unwrap();
+    assert!(!file.exists());
+    assert!(sh.check_download_paths(&folder, &meta).is_ok());
+}
+
+/// The torrent is off the list when its files are deleted: what stays is said as it is, also
+/// in the journal, and the other files still go.
+#[cfg(windows)]
+#[tokio::test]
+async fn files_that_cannot_be_deleted_are_told() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let (dir, engine, hash) = setup().await;
+    let file = dir.path().join("in").join("file");
+    fs::write(&file, b"data").unwrap();
+    let held = fs::OpenOptions::new().read(true).share_mode(1).open(&file).unwrap();
+    let error = format!("{:#}", engine.remove(&hash, true).await.unwrap_err());
+    assert!(
+        error.starts_with("Removed from the list, but 1 of 1 files could not be deleted"),
+        "{error}"
+    );
+    assert!(error.contains("os error 32") && error.contains(file.to_str().unwrap()), "{error}");
+    assert!(engine.shared.seed(&hash).is_err());
+    assert!(engine.events().iter().any(|e| e.text == error));
+    drop(held);
+
+    let files = [file.clone(), dir.path().join("in/other")];
+    for f in &files {
+        fs::write(f, b"data").unwrap();
+    }
+    let held = fs::OpenOptions::new().read(true).share_mode(1).open(&file).unwrap();
+    let kept = crate::adding::delete(&files);
+    assert_eq!(kept.len(), 1);
+    assert!(!files[1].exists());
+    drop(held);
+}
+
+/// Without a Recycle Bin nothing is deleted, so the torrent stays in the list with its files.
+#[cfg(windows)]
+#[tokio::test]
+async fn a_drive_without_a_recycle_bin_keeps_the_torrent_in_the_list() {
+    let (_dir, engine, hash) = setup().await;
+    let drive = ('D'..='Z')
+        .rev()
+        .map(|l| PathBuf::from(format!("{l}:\\")))
+        .find(|root| !root.exists())
+        .expect("a free drive letter");
+    engine.shared.store.lock().settings.adding.remove_mode = crate::adding::RemoveMode::RecycleBin;
+    engine
+        .shared
+        .edit_seed(&hash, |s| {
+            s.folder = drive.join("dl");
+            Ok(())
+        })
+        .unwrap();
+    let error = format!("{:#}", engine.remove(&hash, true).await.unwrap_err());
+    assert!(error.contains("without a Recycle Bin"), "{error}");
+    assert!(engine.shared.seed(&hash).is_ok());
+}
+
 #[tokio::test]
 async fn changing_the_share_action_cancels_an_already_queued_deletion() {
     let (dir, engine, hash) = setup().await;

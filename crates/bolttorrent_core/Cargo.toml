@@ -29,6 +29,17 @@ bytes.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 tempfile.workspace = true
 
+# "Remove with files" to the Recycle Bin when nobody is there to answer a question
+# (IFileOperation with a progress sink).
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_PropertiesSystem",
+] }
+windows-core = "0.62"
+
 # "Remove with files" to the Recycle Bin (SHFileOperationW); flushing downloaded data.
 [target.'cfg(windows)'.dependencies.windows-sys]
 version = "0.61"
@@ -37,6 +48,7 @@ features = [
     "Win32_Foundation",
     "Win32_Storage_FileSystem",
     "Win32_System_IO",
+    "Win32_System_Registry",
     "Win32_UI_Shell",
 ]
 

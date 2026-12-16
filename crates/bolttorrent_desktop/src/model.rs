@@ -862,6 +862,12 @@ impl AppModel {
     /// to do about it.
     pub fn failed(&mut self, what: &str, e: &anyhow::Error, cx: &mut Context<Self>) {
         let raw = format!("{e:#}");
+        if raw.starts_with("Removed from the list, but ") {
+            // Only files stayed: "Couldn't remove" would not be true.
+            let text = crate::present::engine_text(&raw);
+            self.toast(text, ToastTone::Error, None, None, cx);
+            return;
+        }
         let lower = raw.to_lowercase();
         // The engine's reason in the reader's words, after the colon.
         let why = crate::present::after_colon(&crate::present::engine_text(&raw));

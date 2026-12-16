@@ -151,7 +151,8 @@ impl Shared {
     /// Settings, selection and pause ownership can change while a removal waits its turn.
     /// Revalidate under the same lock as deletion, including the exact action requested.
     pub(super) async fn remove_at_limit(&self, hash: &str, files: bool) -> anyhow::Result<()> {
-        let _guard = self.op_lock.lock().await;
+        let _in_flight = self.moves_in_flight.read().await;
+        let guard = self.op_lock.lock().await;
         if self.shutdown.is_cancelled() {
             return Ok(());
         }
@@ -174,7 +175,9 @@ impl Shared {
             && limits.action == requested
             && crate::share::reached(&seed, bytes, &limits).is_some()
         {
-            self.remove_locked(hash, files).await?;
+            let deletion = self.remove_locked(hash, files, false).await?;
+            drop(guard);
+            self.delete_content(deletion).await?;
         }
         Ok(())
     }

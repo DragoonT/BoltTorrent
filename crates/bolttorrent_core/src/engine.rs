@@ -67,7 +67,7 @@ mod i2p_api;
 mod qb_disk;
 mod paths;
 mod moves;
-use paths::{check_output_paths, delete_intake_files, normalize_path_case, path_key};
+use paths::{check_output_paths, normalize_path_case, path_key};
 use qb_disk::piece_order;
 /// Content layout, excluded names, stop conditions, automatic management and the rest of
 /// qBittorrent's adding options, as the engine applies them.
@@ -330,6 +330,9 @@ struct Shared {
     /// Downloads whose interrupted move could not be recovered, with the reason. They are in
     /// `moving` too, and wait for the user (`moves.rs`).
     held_moves: Mutex<HashMap<String, String>>,
+    /// Removed downloads whose files are being deleted, with their folder: their names stay
+    /// taken until that is over (`placing.rs`).
+    deleting: Mutex<HashMap<String, (PathBuf, Arc<Metainfo>)>>,
     /// Interrupted moves with files to copy back, started by the next tick.
     recoveries: Mutex<Vec<moves::journal::Unfinished>>,
     /// Moves release op_lock for slow copies. Shutdown still needs their commit or rollback.
@@ -479,6 +482,7 @@ impl Engine {
             supervisor: Mutex::new(None),
             moving: Mutex::new(HashMap::new()),
             held_moves: Mutex::new(HashMap::new()),
+            deleting: Mutex::new(HashMap::new()),
             recoveries: Mutex::new(Vec::new()),
             moves_in_flight: tokio::sync::RwLock::new(()),
             pending_moves: Mutex::new(VecDeque::new()),
@@ -3025,6 +3029,13 @@ impl Shared {
         } else {
             crate::adding::content_folder(plan.layout.unwrap_or_default(), &meta, &req.folder)
         };
+        // Removed with its files a moment ago and added again: they are gone in a moment.
+        for _ in 0..40 {
+            if self.ensure_not_deleting(&folder, &meta).is_ok() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
         let _guard = self.op_lock.lock().await;
         ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
         if req.kind == Kind::Intake {
@@ -3309,16 +3320,30 @@ impl Shared {
     }
 
     async fn remove(&self, hash: &str, delete_files: bool) -> anyhow::Result<()> {
-        let _guard = self.op_lock.lock().await;
-        let kind = self.seed(hash)?.kind;
-        if let Some(session) = self.session(kind) {
-            self.collect(kind, &session);
-        }
-        self.remove_locked(hash, delete_files).await
+        // Taken before the list changes: closing the program then waits for the files too.
+        let _in_flight = self.moves_in_flight.read().await;
+        let deletion = {
+            let _guard = self.op_lock.lock().await;
+            ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
+            let kind = self.seed(hash)?.kind;
+            if let Some(session) = self.session(kind) {
+                self.collect(kind, &session);
+            }
+            self.remove_locked(hash, delete_files, true).await?
+        };
+        self.delete_content(deletion).await
     }
 
-    /// Called after collecting the latest stats, with op_lock held through deletion.
-    async fn remove_locked(&self, hash: &str, delete_files: bool) -> anyhow::Result<()> {
+    /// Takes a torrent off the list. Called after collecting the latest stats, with `op_lock`
+    /// held. Its files are left to `delete_content`, after the lock: deleting them can take
+    /// long, and meanwhile the adapter must be checked and commands must run. `attended`:
+    /// the user asked for it and can answer a question of Windows.
+    async fn remove_locked(
+        &self,
+        hash: &str,
+        delete_files: bool,
+        attended: bool,
+    ) -> anyhow::Result<Option<placing::Deletion>> {
         self.settle_held_move(hash, delete_files)?;
         self.ensure_not_moving(hash)?;
         let seed = self.seed(hash)?;
@@ -3333,7 +3358,17 @@ impl Shared {
                 Err(_) => Arc::new(read_seed_metainfo(&seed)?.1),
             };
             self.check_download_paths(&seed.folder, &meta)?;
-            Some(meta)
+            let mode = self.store.lock().settings.adding.remove_mode;
+            if mode == crate::adding::RemoveMode::RecycleBin {
+                // Before the list changes, so the torrent stays there with its files.
+                crate::adding::ensure_recycle_bin(&seed.folder)?;
+            }
+            Some(placing::Deletion {
+                seed: seed.clone(),
+                meta,
+                mode,
+                attended,
+            })
         } else {
             None
         };
@@ -3357,9 +3392,10 @@ impl Shared {
 
         if let Some(session) = &session {
             if let Some(handle) = torrent_handle(Some(session), hash) {
-                session
-                    .delete(TorrentIdOrHash::Hash(handle.info_hash()), false)
-                    .await?;
+                let id = TorrentIdOrHash::Hash(handle.info_hash());
+                if let Err(e) = session.delete(id, false).await {
+                    tracing::warn!("\"{}\": {e:#}", seed.shown_name());
+                }
             } else if let Ok(hash) = hash.parse() {
                 let _ = session.clear_fastresume(hash).await;
             }
@@ -3369,9 +3405,16 @@ impl Shared {
         self.layouts.lock().remove(hash);
         self.seed_errors.lock().remove(hash);
         self.event(EventKind::Removed, Some(&seed), "Torrent removed");
-        let result = deletion.map_or(Ok(()), |meta| self.remove_content(&seed, &meta));
-        self.finish_action(seed.kind, session.as_ref()).await?;
-        result
+        if let Some(deletion) = &deletion {
+            self.deleting
+                .lock()
+                .insert(hash.to_owned(), (seed.folder.clone(), deletion.meta.clone()));
+        }
+        // The list without it is saved already.
+        if let Err(e) = self.finish_action(seed.kind, session.as_ref()).await {
+            tracing::warn!("{e:#}");
+        }
+        Ok(deletion)
     }
 
     async fn set_paused(&self, hash: &str, paused: bool) -> anyhow::Result<()> {
