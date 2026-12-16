@@ -1325,6 +1325,26 @@ fn the_torrents_of_qbittorrent_come_over_from_settings(cx: &mut TestAppContext) 
     w.update_model(|m, cx| m.open_settings(false, None, cx));
 }
 
+/// The empty Intake offers what a qBittorrent on this computer has, and leads to the row in
+/// Settings that brings it over.
+#[gpui_kit::test]
+fn the_empty_intake_offers_the_torrents_of_qbittorrent(cx: &mut TestAppContext) {
+    for (look, go) in [(Look::Tablo, "intake-qb-go"), (Look::Classic, "cl-intake-qb-go")] {
+        let mut w = open_with(
+            cx,
+            look,
+            Scenario::NoAdapter,
+            Prefs::default(),
+            StartOptions::default(),
+        );
+        w.update_model(|m, cx| m.set_mode(Kind::Intake, cx));
+        w.tick_until("the answer came", |w| w.drawn(go));
+        w.click_at(go);
+        assert!(w.read(|m| m.settings_open), "{look:?}");
+        w.tick_until("the row is there", |w| w.drawn("set-qb-go"));
+    }
+}
+
 #[gpui_kit::test]
 fn the_folder_button_asks_for_a_folder_and_reset_clears_it(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Tablo);
