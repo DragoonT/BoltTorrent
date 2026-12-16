@@ -213,7 +213,10 @@ pub fn passes(kind: Kind, f: Filter, t: &Torrent) -> bool {
     match (kind, f) {
         (_, Filter::All) => true,
         (Kind::Air, Filter::Active) => matches!(t.state, S::Seeding | S::Checking),
-        (Kind::Air, Filter::Waiting) => matches!(t.state, S::Paused | S::WaitingAdapter),
+        // One stopped at its own limit stands too: Air has no group «Done».
+        (Kind::Air, Filter::Waiting) => {
+            matches!(t.state, S::Paused | S::WaitingAdapter | S::Done)
+        }
         (Kind::Air, Filter::Done) => true,
         (Kind::Intake, Filter::Active) => {
             !t.finished && matches!(t.state, S::Downloading | S::Checking)
