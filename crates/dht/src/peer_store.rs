@@ -13,6 +13,12 @@ use tracing::trace;
 
 use crate::bprotocol::{AnnouncePeer, Want};
 
+/// BoltTorrent: the answer fits a packet, and a short question with a forged address does not
+/// send a long one to somebody else.
+const MAX_PEERS_IN_ANSWER: usize = 50;
+/// BoltTorrent: of one torrent. One host could fill the store alone, a port at a time.
+const MAX_PEERS_PER_IP: usize = 8;
+
 #[derive(Serialize, Deserialize)]
 struct StoredToken {
     token: [u8; 4],
@@ -160,11 +166,16 @@ impl PeerStore {
         use dashmap::mapref::entry::Entry;
         use std::sync::atomic::Ordering;
         let mut entry = self.peers.entry(announce.info_hash);
-        if let Entry::Occupied(occ) = &mut entry
-            && let Some(s) = occ.get_mut().iter_mut().find(|s| s.addr == addr)
-        {
-            s.time = Utc::now();
-            return true;
+        if let Entry::Occupied(occ) = &mut entry {
+            if let Some(s) = occ.get_mut().iter_mut().find(|s| s.addr == addr) {
+                s.time = Utc::now();
+                return true;
+            }
+            let same_ip = occ.get().iter().filter(|s| s.addr.ip() == addr.ip());
+            if same_ip.count() >= MAX_PEERS_PER_IP {
+                trace!("peer store: enough peers of this address");
+                return false;
+            }
         }
         if self
             .peers_len
@@ -188,6 +199,7 @@ impl PeerStore {
             let now = Utc::now();
             return stored_peers
                 .iter()
+                .rev()
                 .filter(|p| {
                     p.current(now) && matches!(
                         (p.addr, want),
@@ -196,6 +208,7 @@ impl PeerStore {
                     )
                 })
                 .map(|p| p.addr.into())
+                .take(MAX_PEERS_IN_ANSWER)
                 .collect();
         }
         Vec::new()
@@ -218,6 +231,27 @@ impl PeerStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_host_cannot_fill_the_store_and_an_answer_is_short() {
+        let id = Id20::default();
+        let store = PeerStore::new(id);
+        for ip in 1..=100u8 {
+            let addr = SocketAddr::from(([10, 0, 0, ip], 6100));
+            for port in 1..=20 {
+                let announce = AnnouncePeer {
+                    id,
+                    info_hash: id,
+                    port,
+                    implied_port: 0,
+                    token: store.gen_token_for(id, addr).to_vec().into(),
+                };
+                let stored = store.store_peer(&announce, addr);
+                assert_eq!(stored, usize::from(port) <= MAX_PEERS_PER_IP, "{port}");
+            }
+        }
+        assert_eq!(store.get_for_info_hash(id, Want::V4).len(), MAX_PEERS_IN_ANSWER);
+    }
 
     #[test]
     fn expired_peers_disappear_on_read_and_release_capacity_after_restart() {
