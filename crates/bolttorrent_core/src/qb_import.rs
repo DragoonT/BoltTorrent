@@ -60,6 +60,7 @@ impl GlobalLimits {
 /// One torrent of qBittorrent's list, ready to be added.
 #[derive(Debug)]
 pub struct Found {
+    pub info_hash: String,
     /// The name qBittorrent shows.
     pub name: String,
     /// Its .torrent with the trackers put back in.
@@ -68,6 +69,23 @@ pub struct Found {
     pub category: Option<String>,
     /// `source` is empty: the caller writes `torrent` somewhere and names the file.
     pub request: AddRequest,
+    /// The files qBittorrent has in full, where they must be now. Empty for an unfinished one.
+    files: Vec<(PathBuf, u64)>,
+}
+
+impl Found {
+    /// It was finished there, but a file of it is gone or has another size (a drive that is not
+    /// connected, a folder moved by hand). Started like that, it would be downloaded again.
+    pub fn files_lost(&self) -> bool {
+        self.files
+            .iter()
+            .any(|(path, len)| std::fs::metadata(path).map_or(true, |m| m.len() != *len))
+    }
+}
+
+/// The hash of a .torrent.
+pub fn info_hash(torrent: &[u8]) -> anyhow::Result<String> {
+    Ok(Metainfo::parse(torrent)?.info_hash)
 }
 
 /// The hashes of qBittorrent's list: the queue's order first, then the rest by name.
@@ -131,6 +149,7 @@ fn take(resume: &[u8], torrent: &[u8], global: GlobalLimits) -> anyhow::Result<F
         .map(|n| n.as_text().filter(|t| !t.is_empty()).map(|t| now_named(&t)))
         .collect();
     let (folder, layout, renames) = place(&meta, &mapped, &base)?;
+    let content = crate::adding::content_folder(layout, &meta, &folder);
 
     let priorities: Vec<i64> = r.list("file_priority").iter().filter_map(Node::int).collect();
     let priority = |index: usize| priorities.get(index).copied().unwrap_or(4);
@@ -216,7 +235,18 @@ fn take(resume: &[u8], torrent: &[u8], global: GlobalLimits) -> anyhow::Result<F
         forced: !paused && !managed,
         final_folder,
     };
+    let files = meta
+        .files
+        .iter()
+        .filter(|f| complete && priority(f.index) > 0)
+        .map(|f| {
+            let path = carried.renames.get(&f.index).unwrap_or(&f.path);
+            (path.iter().fold(content.clone(), |p, c| p.join(c)), f.length)
+        })
+        .collect();
     Ok(Found {
+        info_hash: meta.info_hash.clone(),
+        files,
         name: own_name.unwrap_or_else(|| meta.name.clone()),
         torrent,
         category: category.clone(),
