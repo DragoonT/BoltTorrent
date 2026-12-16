@@ -416,6 +416,21 @@ fn ru_part(s: &str) -> Option<String> {
     let s = s.trim().trim_end_matches('.');
     const FIXED: &[(&str, &str)] = &[
         ("Engine stopped", "Движок остановлен"),
+        // The import from qBittorrent (bolttorrent_services::qb_import).
+        (
+            "qBittorrent is open. Close it first",
+            "qBittorrent открыт. Сначала закройте его",
+        ),
+        (
+            "it saves its list when it quits",
+            "он сохраняет список при выходе",
+        ),
+        ("The import is already running", "Перенос уже идёт"),
+        (
+            "There is no qBittorrent on this computer",
+            "На этом компьютере нет qBittorrent",
+        ),
+        ("qBittorrent's list is empty", "Список qBittorrent пуст"),
         // BEP 52 (v2 and hybrid torrents) and the torrent creator.
         ("Torrent creation cancelled", "Создание торрента отменено"),
         ("Invalid web seed URL", "Неверный адрес веб-сида"),

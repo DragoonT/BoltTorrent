@@ -143,3 +143,20 @@ impl File {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_links_lead_away() {
+        let marked = FILE_ATTRIBUTE_REPARSE_POINT;
+        for link in [0xA000_000C, 0xA000_0003] {
+            assert!(leads_away(marked, link)); // a symbolic link, a junction
+        }
+        for file in [0x9000_001A, 0x9000_601A, 0x8000_0013, 0x8000_0017] {
+            assert!(!leads_away(marked, file)); // OneDrive's two, deduplicated, compressed
+        }
+        assert!(!leads_away(0, 0));
+    }
+}
