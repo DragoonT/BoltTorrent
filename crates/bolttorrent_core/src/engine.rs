@@ -159,6 +159,8 @@ pub struct Created {
     pub file: PathBuf,
     /// BEP 52: the v2 info hash (64 hex digits) of a v2 or hybrid torrent.
     pub info_hash_v2: Option<String>,
+    /// The file was made, but Air did not take it: why.
+    pub seed_error: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -1632,9 +1634,14 @@ impl Shared {
             let mut store = self.store.lock();
             let previous = store.settings.clone();
             match kind {
+                // Only the one switched becomes the window's: config.toml still holds the other.
                 Kind::Air => {
-                    store.settings.dht = Some(dht);
-                    store.settings.utp = Some(utp);
+                    if dht != air_before.0 {
+                        store.settings.dht = Some(dht);
+                    }
+                    if utp != air_before.1 {
+                        store.settings.utp = Some(utp);
+                    }
                 }
                 Kind::Intake => {
                     store.settings.intake_dht = dht;
@@ -2127,7 +2134,8 @@ impl Shared {
             })
             .await??
         };
-        let result = Created {
+        let mut result = Created {
+            seed_error: None,
             info_hash_v2: meta.info_hash_v2.clone(),
             info_hash: meta.info_hash,
             name: meta.name,
@@ -2137,17 +2145,22 @@ impl Shared {
             file: output.clone(),
         };
         if req.seed {
-            self.add_request(AddRequest {
-                source: Source::File(output),
-                kind: Kind::Air,
-                folder: path,
-                only_files: None,
-                start_paused: false,
-                ratio_limit: None,
-                opts: Default::default(),
-            })
-            .await
-            .context("Torrent created but could not be added to Air")?;
+            let seeded = self
+                .add_request(AddRequest {
+                    source: Source::File(output),
+                    kind: Kind::Air,
+                    folder: path,
+                    only_files: None,
+                    start_paused: false,
+                    ratio_limit: None,
+                    opts: Default::default(),
+                })
+                .await;
+            // Hours of hashing are done and the file is there: that is no failure to make it.
+            if let Err(e) = seeded {
+                tracing::warn!("\"{}\" was created but not added to Air: {e:#}", result.name);
+                result.seed_error = Some(format!("{e:#}"));
+            }
         }
         Ok(result)
     }

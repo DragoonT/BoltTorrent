@@ -967,6 +967,8 @@ pub struct Created {
     pub file: String,
     /// BEP 52: the v2 info hash of a v2 or hybrid torrent.
     pub info_hash_v2: Option<String>,
+    /// The file was made, but Air did not take it: why, in the engine's words.
+    pub seed_error: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -513,6 +513,10 @@ pub struct AppModel {
     /// Dropped or passed files waiting for the add dialog, one after another, with the network
     /// each was meant for.
     pub inbox: Vec<(Kind, Source)>,
+    /// Which of the things added together the add dialog shows ("2 of 20"), from 1.
+    pub gate_at: usize,
+    /// The last save of the window's own settings failed, and the user knows.
+    prefs_unsaved: bool,
     pub settings_open: bool,
     pub settings_section: SettingsSection,
     pub palette_open: bool,
@@ -669,6 +673,8 @@ impl AppModel {
             shares: None,
             gate: None,
             inbox: Vec::new(),
+            gate_at: 1,
+            prefs_unsaved: false,
             settings_open: false,
             settings_section: SettingsSection::General,
             palette_open: false,
@@ -729,9 +735,9 @@ impl AppModel {
             free: None,
         };
         // A change still waiting for its save is written before the app goes.
-        cx.on_app_quit(|m: &mut AppModel, _| {
+        cx.on_app_quit(|m: &mut AppModel, cx| {
             if m.layout_save.take().is_some() {
-                m.save_prefs();
+                m.save_prefs(cx);
             }
             if m.last_save.take().is_some() {
                 m.save_last_open();
@@ -1230,11 +1236,15 @@ impl AppModel {
     /// Things to add to a network: several, or one while the add dialog is open, are announced
     /// (they wait their turn).
     pub fn take_sources(&mut self, kind: Kind, sources: Vec<Source>, cx: &mut Context<Self>) {
-        if sources.len() > 1 || self.gate.is_some() {
+        // Without the dialog each one says for itself that it was added.
+        let asks = !crate::views::dialogs::quick::skips_dialog(self, kind);
+        if asks && (sources.len() > 1 || self.gate.is_some()) {
             let n = sources.len();
-            let text = match lang() {
-                Lang::En => format!("Adding {n} one by one, after the current window"),
-                Lang::Ru => format!("Добавим по очереди: {n} — после текущего окна"),
+            let text = match (lang(), self.gate.is_some()) {
+                (Lang::En, true) => format!("Adding {n} one by one, after the current window"),
+                (Lang::Ru, true) => format!("Добавим по очереди: {n} — после текущего окна"),
+                (Lang::En, false) => format!("Adding {n} one by one"),
+                (Lang::Ru, false) => format!("Добавим по очереди: {n}"),
             };
             self.toast(text, ToastTone::Info, None, None, cx);
         }
@@ -1254,17 +1264,30 @@ impl AppModel {
             crate::views::dialogs::quick::add_now(self, sources, cx);
             return;
         }
-        let mut it = sources.into_iter();
-        if self.gate.is_some() {
-            self.inbox.extend(it.map(|s| (kind, s)));
-        } else if let Some(first) = it.next() {
-            self.gate = Some(Gate {
+        for source in sources {
+            // Opened twice (a double click on the same file): once in the dialog is enough.
+            // The dialog would not notice that the next one, equal to the last, is another.
+            let next = Gate {
                 kind,
-                source: Some(first),
-            });
-            self.inbox.extend(it.map(|s| (kind, s)));
+                source: Some(source.clone()),
+            };
+            if self.gate.as_ref() == Some(&next) || self.inbox.contains(&(kind, source.clone())) {
+                continue;
+            }
+            if self.gate.is_some() {
+                self.inbox.push((kind, source));
+            } else {
+                self.gate_at = 1;
+                self.gate = Some(next);
+            }
         }
         cx.notify();
+    }
+
+    /// Closes the add dialog and forgets what waits behind it.
+    pub fn cancel_all_gates(&mut self, cx: &mut Context<Self>) {
+        self.inbox.clear();
+        self.open_gate(None, cx);
     }
 
     // ---- UI state (store.ts setters) -----------------------------------------------------
@@ -1547,12 +1570,16 @@ impl AppModel {
         self.gate = match gate {
             None if !self.inbox.is_empty() => {
                 let (kind, source) = self.inbox.remove(0);
+                self.gate_at += 1;
                 Some(Gate {
                     kind,
                     source: Some(source),
                 })
             }
-            g => g,
+            g => {
+                self.gate_at = 1;
+                g
+            }
         };
         cx.notify();
     }
@@ -1952,7 +1979,7 @@ impl AppModel {
             tray.sync_language();
         }
         self.prefs.lang = l;
-        self.save_prefs();
+        self.save_prefs(cx);
         cx.refresh_windows();
         cx.notify();
     }
@@ -1960,7 +1987,7 @@ impl AppModel {
     /// The theme choice; the root view applies it. Saved unless this is the demo.
     pub fn set_theme(&mut self, t: ThemePref, cx: &mut Context<Self>) {
         self.prefs.theme = t;
-        self.save_prefs();
+        self.save_prefs(cx);
         cx.notify();
     }
 
@@ -1973,7 +2000,7 @@ impl AppModel {
     /// unless this is the demo.
     pub fn set_look(&mut self, look: Look, cx: &mut Context<Self>) {
         self.prefs.look = Some(look);
-        self.save_prefs();
+        self.save_prefs(cx);
         // An open drawer becomes the pane's torrent.
         if look == Look::Classic
             && let Some(h) = self.details.take()
@@ -1989,7 +2016,7 @@ impl AppModel {
     pub fn set_appearance(&mut self, a: Appearance, cx: &mut Context<Self>) {
         if self.prefs.appearance != a {
             self.prefs.appearance = a;
-            self.save_prefs();
+            self.save_prefs(cx);
             cx.notify();
         }
     }
@@ -2007,9 +2034,9 @@ impl AppModel {
                     cx.background_executor()
                         .timer(Duration::from_millis(400))
                         .await;
-                    let _ = this.update(cx, |m, _| {
+                    let _ = this.update(cx, |m, cx| {
                         m.layout_save = None;
-                        m.save_prefs();
+                        m.save_prefs(cx);
                     });
                 },
             ));
@@ -2085,12 +2112,29 @@ impl AppModel {
         self.toast(label, ToastTone::Info, None, None, cx);
     }
 
-    fn save_prefs(&self) {
+    fn save_prefs(&mut self, cx: &mut Context<Self>) {
         if self.is_demo() {
             return;
         }
-        if let Err(e) = self.prefs.save_to(self.prefs_path.as_deref()) {
-            eprintln!("Could not save the window's settings: {e:#}");
+        let saved = self.prefs.save_to(self.prefs_path.as_deref());
+        self.prefs_saved(saved, cx);
+    }
+
+    /// Says that the window's own settings (the look, the theme, the layout) were not saved:
+    /// once, until they are saved again.
+    pub fn prefs_saved(&mut self, saved: anyhow::Result<()>, cx: &mut Context<Self>) {
+        let told = std::mem::replace(&mut self.prefs_unsaved, saved.is_err());
+        if let Err(e) = saved
+            && !told
+        {
+            self.failed(
+                L(
+                    "Couldn't save the window's settings",
+                    "Не удалось сохранить настройки окна",
+                ),
+                &e,
+                cx,
+            );
         }
     }
 

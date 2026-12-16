@@ -35,6 +35,8 @@ mod troubles;
 mod health;
 /// New versions of BoltTorrent: Settings, the toasts, restarting alone.
 mod updates;
+/// Round 21: the add dialogs' queue, "Add links" closed while it adds.
+mod dialogs;
 
 /// The text boxes made so far, in the order they were made.
 #[derive(Clone, Default)]

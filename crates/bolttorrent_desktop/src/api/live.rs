@@ -445,16 +445,6 @@ impl Backend for LiveBackend {
         self.call(async move |s| s.relocate(&hash, folder.into()).await)
     }
 
-    fn set_seed_limits(
-        &self,
-        hash: &str,
-        ratio: Option<f32>,
-        seed_time_mins: Option<u32>,
-    ) -> Call<()> {
-        let hash = hash.to_owned();
-        self.call(async move |s| s.set_seed_limits(&hash, ratio, seed_time_mins).await)
-    }
-
     fn set_forced(&self, hash: &str, forced: bool) -> Call<()> {
         let hash = hash.to_owned();
         self.call(async move |s| s.set_forced(&hash, forced).await)
@@ -1396,6 +1386,7 @@ impl From<core::Created> for Created {
             piece_length: v.piece_length.into(),
             file: v.file.display().to_string(),
             info_hash_v2: v.info_hash_v2,
+            seed_error: v.seed_error,
         }
     }
 }

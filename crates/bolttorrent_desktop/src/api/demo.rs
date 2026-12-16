@@ -2461,6 +2461,7 @@ impl State {
             piece_length: piece,
             pieces: total.div_ceil(piece) as u32,
             file: req.output.clone(),
+            seed_error: None,
             // A pure v2 torrent's own hash is its v2 hash cut to 40 digits.
             info_hash_v2: (req.format != TorrentFormat::V1).then(|| {
                 let more = make_hash(&mut self.r, &mut self.hash_n);
@@ -3549,23 +3550,6 @@ impl Backend for DemoBackend {
                 "bolttorrent_core::engine",
                 format!("{name}: seeding from {folder}"),
             );
-            s.emit();
-            Ok(())
-        })
-    }
-
-    fn set_seed_limits(
-        &self,
-        hash: &str,
-        ratio: Option<f32>,
-        seed_time_mins: Option<u32>,
-    ) -> Call<()> {
-        self.now(|s| {
-            let t = s.find(hash)?;
-            t.t.ratio_limit = ratio;
-            t.t.seed_time_limit_mins = seed_time_mins;
-            t.t.share.ratio = limits::own_or_none(ratio);
-            t.t.share.seed_time_mins = limits::own_or_none(seed_time_mins);
             s.emit();
             Ok(())
         })

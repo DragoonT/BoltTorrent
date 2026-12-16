@@ -145,12 +145,6 @@ pub trait Backend: Send + Sync + 'static {
     /// Air only: seeds from a folder the owner has already put the files in (nothing is moved;
     /// the files are checked, then verified again).
     fn relocate(&self, hash: &str, folder: String) -> Call<()>;
-    fn set_seed_limits(
-        &self,
-        hash: &str,
-        ratio: Option<f32>,
-        seed_time_mins: Option<u32>,
-    ) -> Call<()>;
     fn set_forced(&self, hash: &str, forced: bool) -> Call<()>;
     fn set_torrent_meta(
         &self,
