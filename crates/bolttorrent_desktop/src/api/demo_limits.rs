@@ -5,7 +5,8 @@ use anyhow::bail;
 
 use super::{Call, DemoBackend, State};
 use crate::api::{
-    EngineSettings, Kind, LimitChoice, PeerRules, SeedLimits, ShareAction, ShareSettings, Torrent,
+    EngineSettings, Kind, LimitChoice, PeerRules, SeedLimits, ShareAction, ShareSettings, ShareTry,
+    Torrent,
 };
 
 /// The made-up torrents' own choices: downloads follow the global limits unless they have a
@@ -70,6 +71,32 @@ impl State {
 }
 
 impl DemoBackend {
+    /// As the engine, from what the demo knows: the finished downloads whose ratio got there.
+    pub(super) fn demo_would_remove(&self, limits: ShareTry) -> Call<Vec<(String, bool)>> {
+        self.now(|s| {
+            let mut next = s.settings.clone();
+            next.share = limits.share;
+            next.default_ratio_limit = limits.ratio;
+            let due = |t: &Torrent| {
+                let ratio = t.uploaded_bytes as f64 / t.selected_bytes.max(1) as f64;
+                let got = t.ratio_limit.is_some_and(|r| ratio >= f64::from(r) - 0.005);
+                (t.kind == Kind::Intake && t.finished && got && t.share_action.removes())
+                    .then_some(t.share_action)
+            };
+            let mut out = Vec::new();
+            for t in &s.torrents {
+                let mut then = t.t.clone();
+                resolve(&mut then, &next);
+                if let Some(a) = due(&then)
+                    && due(&t.t) != Some(a)
+                {
+                    out.push((then.info_hash, a == ShareAction::RemoveWithFiles));
+                }
+            }
+            Ok(out)
+        })
+    }
+
     pub(super) fn demo_share_settings(&self, share: ShareSettings) -> Call<()> {
         self.now(|s| {
             if share.max_active_torrents == Some(0) {

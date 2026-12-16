@@ -5,9 +5,9 @@ use std::{future::Future, sync::Arc};
 
 use anyhow::ensure;
 
-use super::{Engine, Shared, seed_limit_reached, validate_ratio};
+use super::{Engine, Shared, seed_limit_reached, selected_seed_bytes, validate_ratio};
 use crate::{
-    share::{LimitChoice, SeedLimits, ShareAction, ShareSettings},
+    share::{LimitChoice, SeedLimits, ShareAction, ShareSettings, ShareTry, due_removal, resolve},
     speed_rules::{AltSpeed, PeerRules},
     store::{Kind, PauseReason},
 };
@@ -49,6 +49,60 @@ impl Engine {
                 up_kib: up_kib.filter(|&k| k > 0),
                 down_kib: down_kib.filter(|&k| k > 0),
             };
+            Ok(())
+        })
+    }
+
+    /// The downloads the global limits `t` would remove at once, though nothing removes them as
+    /// things are: those that have reached a limit already. True: with their files.
+    pub fn would_remove(&self, t: &ShareTry) -> Vec<(String, bool)> {
+        let sh = &self.shared;
+        let metadata = sh.metadata.lock();
+        let store = sh.store.lock();
+        let mut next = store.settings.clone();
+        // What cannot be saved removes nothing: the save says what is wrong with it.
+        let Ok(share) = t.share.clone().validated() else {
+            return Vec::new();
+        };
+        next.share = share;
+        next.default_ratio_limit = t.ratio;
+        next.default_seed_time_mins = t.seed_time_mins;
+        store
+            .seeds
+            .iter()
+            .filter_map(|seed| {
+                let bytes = selected_seed_bytes(seed, &metadata);
+                let action = due_removal(seed, bytes, &next)?;
+                (due_removal(seed, bytes, &store.settings) != Some(action))
+                    .then(|| (seed.info_hash.clone(), action == ShareAction::RemoveWithFiles))
+            })
+            .collect()
+    }
+
+    /// Keeps these downloads whatever the global action becomes: the action they have now
+    /// becomes their own ("stop", if that one removes).
+    pub fn keep_at_limit(
+        &self,
+        hashes: Vec<String>,
+    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
+        let sh = self.shared.clone();
+        self.on_rt(async move {
+            let _guard = sh.op_lock.lock().await;
+            {
+                let mut store = sh.store.lock();
+                let before = store.seeds.clone();
+                let settings = store.settings.clone();
+                for seed in store.seeds.iter_mut().filter(|s| hashes.contains(&s.info_hash)) {
+                    let now = resolve(seed, &settings).action;
+                    let keep = if now.removes() { ShareAction::Stop } else { now };
+                    seed.share.action = Some(keep);
+                }
+                if let Err(e) = store.save() {
+                    store.seeds = before;
+                    return Err(e);
+                }
+            }
+            sh.publish();
             Ok(())
         })
     }

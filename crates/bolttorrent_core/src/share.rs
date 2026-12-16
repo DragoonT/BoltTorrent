@@ -16,7 +16,7 @@ use std::{collections::HashMap, time::Instant};
 
 use serde::{Deserialize, Serialize};
 
-use crate::store::{EngineSettings, Kind, Seed};
+use crate::store::{EngineSettings, Kind, PauseReason, Seed};
 
 /// What happens when a torrent reaches its share limits.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -34,6 +34,11 @@ pub enum ShareAction {
 }
 
 impl ShareAction {
+    /// The torrent leaves the list (with or without its files).
+    pub fn removes(self) -> bool {
+        matches!(self, ShareAction::Remove | ShareAction::RemoveWithFiles)
+    }
+
     /// Air never removes anything: a removing action stops it instead.
     pub fn for_kind(self, kind: Kind) -> Self {
         match (kind, self) {
@@ -323,6 +328,32 @@ pub fn reached(seed: &Seed, selected_bytes: u64, r: &Resolved) -> Option<Hit> {
     } else {
         set.find(|(_, on)| *on).map(|(hit, _)| hit)
     }
+}
+
+/// The global limits as they would be, for `Engine::would_remove`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShareTry {
+    pub share: ShareSettings,
+    pub ratio: Option<f32>,
+    pub seed_time_mins: Option<u32>,
+}
+
+/// The removing action a finished download is due for under `settings`, now or once its
+/// session goes on. One paused by hand waits: resuming it takes its limits away.
+pub(crate) fn due_removal(
+    seed: &Seed,
+    selected_bytes: u64,
+    settings: &EngineSettings,
+) -> Option<ShareAction> {
+    if seed.kind != Kind::Intake
+        || seed.finished_unix.is_none()
+        || seed.pause_reason == Some(PauseReason::Manual)
+    {
+        return None;
+    }
+    let limits = resolve(seed, settings);
+    limits.action.removes().then_some(())?;
+    reached(seed, selected_bytes, &limits).map(|_| limits.action)
 }
 
 /// For a download held stopped at its limits (`PauseReason::Ratio`): queues its removal again

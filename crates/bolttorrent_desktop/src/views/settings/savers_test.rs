@@ -5,7 +5,7 @@ use gpui_kit::{Context, Entity, TestAppContext};
 use super::{Key, SettingsView};
 use crate::{
     api::{
-        Backend as _, EngineSettings, Kind,
+        Backend as _, EngineSettings, Kind, ShareTry,
         demo::{DemoBackend, DemoOptions},
     },
     model::{AppModel, Lane, StartOptions},
@@ -336,4 +336,63 @@ fn the_quiet_limits_shown_are_the_ones_in_effect(cx: &mut TestAppContext) {
     assert_eq!(s.limits_now(), (Some(100), None), "never more than the full speed");
     (s.alt.up_kib, s.alt.down_kib) = (Some(40), Some(900));
     assert_eq!(s.limits_now(), (Some(40), Some(900)));
+}
+
+/// "Delete with files" used to delete, in the same second, every download already stopped at
+/// its limit. Now it says how many first: cancel, keep those, or go on.
+#[gpui_kit::test]
+fn a_removing_action_asks_about_the_downloads_it_would_take_now(cx: &mut TestAppContext) {
+    use crate::api::ShareAction::{RemoveWithFiles, Stop};
+    let mut c = card(cx);
+    let try_ = |c: &mut Card| {
+        let t = c.cx.update(|cx| {
+            let s = c.model.read(cx).engine_now().unwrap();
+            ShareTry {
+                share: crate::api::ShareSettings { action: RemoveWithFiles, ..s.share },
+                ratio: s.default_ratio_limit,
+                seed_time_mins: s.default_seed_time_mins,
+            }
+        });
+        futures::executor::block_on(c.demo.would_remove(t)).unwrap()
+    };
+    let due = try_(&mut c);
+    assert!(!due.is_empty(), "the demo has downloads at their limit");
+    let ask = |c: &mut Card| {
+        c.edit(|v, cx| v.save_share(cx, |s| s.action = RemoveWithFiles));
+        c.cx.run_until_parked();
+        let q = c.cx.update(|cx| c.model.read(cx).win.confirm.clone());
+        assert_eq!(c.engine().share.action, Stop, "nothing is saved before the answer");
+        q.expect("the question")
+    };
+    let answer = |c: &mut Card, run: Option<crate::model::ToastRun>| {
+        let model = c.model.clone();
+        c.cx.update(|cx| {
+            model.update(cx, |m, cx| {
+                m.win.confirm = None;
+                if let Some(run) = run {
+                    run(m, cx);
+                }
+            })
+        });
+        c.cx.run_until_parked();
+    };
+    let q = ask(&mut c);
+    assert!(q.title.contains(&due.len().to_string()) && q.danger, "{}", q.title);
+    drop(q);
+    answer(&mut c, None);
+    assert_eq!(c.engine().share.action, Stop, "cancelled");
+    assert!(!c.toast());
+    // «Только с этого момента»: those downloads keep their own "stop".
+    let q = ask(&mut c);
+    answer(&mut c, q.other.map(|(_, run)| run));
+    assert_eq!(c.engine().share.action, RemoveWithFiles);
+    assert!(c.toast());
+    c.undo();
+    assert_eq!(c.engine().share.action, Stop);
+    assert!(try_(&mut c).is_empty(), "they are safe from it");
+    // Nothing is taken at once any more: no question.
+    c.edit(|v, cx| v.save_share(cx, |s| s.action = RemoveWithFiles));
+    c.cx.run_until_parked();
+    assert!(c.cx.update(|cx| c.model.read(cx).win.confirm.is_none()));
+    assert_eq!(c.engine().share.action, RemoveWithFiles);
 }

@@ -666,6 +666,14 @@ impl Backend for LiveBackend {
         })
     }
 
+    fn would_remove(&self, limits: ShareTry) -> Call<Vec<(String, bool)>> {
+        self.call(async move |s| Ok(s.would_remove(&limits)))
+    }
+
+    fn keep_at_limit(&self, hashes: Vec<String>) -> Call<()> {
+        self.call(async move |s| s.keep_at_limit(hashes).await)
+    }
+
     fn set_share_settings(&self, share: ShareSettings) -> Call<()> {
         self.call(async move |s| s.set_share_settings(share).await)
     }

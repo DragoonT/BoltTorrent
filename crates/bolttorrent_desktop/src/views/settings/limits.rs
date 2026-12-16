@@ -3,14 +3,15 @@
 //! the inactive seeding time, what happens at the share limits and "match all". All as rows of
 //! the «Группы» pages (`ui`).
 
-use gpui_kit::{Context, Window};
+use gpui_kit::{AsyncApp, Context, WeakEntity, Window};
 
 use super::{Key, Num, SettingsView, carry, defaults, fmt_num, help::Term, tr, ui};
 use crate::{
-    api::{EngineSettings, PeerRules, ShareAction, ShareSettings},
+    api::{EngineSettings, PeerRules, ShareAction, ShareSettings, ShareTry},
     format::speed,
     i18n::{L, Lang, lang},
     theme::Palette,
+    views::removals,
 };
 
 /// The number boxes of this module.
@@ -151,7 +152,73 @@ impl SettingsView {
         if share == s.share {
             return;
         }
-        self.send_share(s.share, share, cx);
+        let Some(next) = self.share_try(cx, |t| t.share = share.clone()) else {
+            return;
+        };
+        let old = s.share;
+        self.ask_removals(next, cx, move |this, cx| {
+            let Some(s) = this.engine(cx) else { return };
+            let now = carry(&s.share, &old, &share);
+            if now != s.share {
+                this.send_share(s.share, now, cx);
+            }
+        });
+    }
+
+    /// The global share limits as they are now, with one changed.
+    pub(super) fn share_try(
+        &self,
+        cx: &Context<Self>,
+        edit: impl FnOnce(&mut ShareTry),
+    ) -> Option<ShareTry> {
+        let s = self.engine(cx)?;
+        let mut t = ShareTry {
+            share: s.share,
+            ratio: s.default_ratio_limit,
+            seed_time_mins: s.default_seed_time_mins,
+        };
+        edit(&mut t);
+        Some(t)
+    }
+
+    /// Saves global share limits (`save`), after asking about the downloads that `next` would
+    /// remove at once (`views::removals`).
+    pub(super) fn ask_removals(
+        &mut self,
+        next: ShareTry,
+        cx: &mut Context<Self>,
+        save: impl FnOnce(&mut Self, &mut Context<Self>) + 'static,
+    ) {
+        // «Отменить» goes back to limits that were in force a moment ago.
+        if self.undoing || !removals::possible(self.model.read(cx), &next) {
+            return save(self, cx);
+        }
+        let name = ui::take_touched();
+        let quiet = self.bulk.is_some();
+        let answer = self
+            .model
+            .update(cx, |m, cx| removals::ask(m, next, quiet, cx));
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let go = answer.await;
+            let _ = this.update(cx, |this, cx| {
+                if go {
+                    if let Some(n) = name {
+                        ui::touch(n);
+                    }
+                    save(this, cx);
+                    ui::untouch();
+                } else {
+                    // The number typed goes: the box shows what holds.
+                    for key in [Key::Inactive, Key::SeedTime] {
+                        if let Some(f) = this.fields.get_mut(&key) {
+                            f.synced = None;
+                        }
+                    }
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     fn send_share(&mut self, old: ShareSettings, new: ShareSettings, cx: &mut Context<Self>) {

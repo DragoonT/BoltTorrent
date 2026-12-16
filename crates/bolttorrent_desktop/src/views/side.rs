@@ -15,20 +15,20 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, BoxShadow, Context, Div, Entity, FontWeight, HighlightStyle,
+    AnyElement, App, AppContext as _, AsyncApp, BoxShadow, Context, Div, Entity, FontWeight, HighlightStyle,
     InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render, ScrollHandle,
-    SharedString, StatefulInteractiveElement as _, Styled as _, StyledText, Window, anchored,
-    deferred, div, point, prelude::FluentBuilder as _, px, rgba,
+    SharedString, StatefulInteractiveElement as _, Styled as _, StyledText, WeakEntity, Window,
+    anchored, deferred, div, point, prelude::FluentBuilder as _, px, rgba,
 };
 
 use crate::{
-    api::{AfterDone, ContentHint, Kind, SpeedMode, StateName},
+    api::{AfterDone, ContentHint, Kind, ShareTry, SpeedMode, StateName},
     format::{ago, bytes, clock, ratio, speed},
     i18n::{L, Lang, lang},
-    model::AppModel,
+    model::{AppModel, Lane},
     present::{EventTone, content_glyph, event_for, event_text, event_tone},
     theme::{self, Palette, glyph},
-    views::{heatmap::HeatmapView, tablo::anim},
+    views::{heatmap::HeatmapView, removals, tablo::anim},
 };
 
 /// The journal shows the latest this many events.
@@ -713,16 +713,34 @@ impl SideView {
     }
 
     fn pick_ratio(&mut self, r: Option<f32>, cx: &mut Context<Self>) {
-        self.model.update(cx, |m, cx| {
-            let call = m.backend().set_default_ratio(r);
-            m.act(
+        let save = move |m: &mut AppModel, cx: &mut Context<AppModel>| {
+            m.save_engine_settings(
+                Lane::Settings,
                 L(
                     "Couldn't change the ratio limit",
                     "Не удалось сменить предел раздачи",
                 ),
-                call,
+                move |s| s.default_ratio_limit = r,
+                move |b| b.set_default_ratio(r),
                 cx,
-            )
+            );
+        };
+        self.model.update(cx, |m, cx| {
+            let Some(s) = m.engine_now() else { return };
+            let next = ShareTry {
+                share: s.share,
+                ratio: r,
+                seed_time_mins: s.default_seed_time_mins,
+            };
+            if !removals::possible(m, &next) {
+                return save(m, cx);
+            }
+            let answer = removals::ask(m, next, false, cx);
+            cx.spawn(async move |this: WeakEntity<AppModel>, cx: &mut AsyncApp| {
+                if answer.await {
+                    let _ = this.update(cx, save);
+                }
+            })
             .detach();
         });
     }

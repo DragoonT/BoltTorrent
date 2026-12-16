@@ -216,15 +216,20 @@ impl SettingsView {
         let Some(old) = self.engine(cx).map(|s| s.default_ratio_limit) else {
             return;
         };
-        self.change_engine(
-            L(
-                "Couldn't change the ratio limit",
-                "Не удалось сменить предел раздачи",
-            ),
-            cx,
-            move |s| s.default_ratio_limit = r,
-            move |b| b.set_default_ratio(r),
-            move |this, cx| this.set_ratio(old, cx),
-        );
+        let Some(next) = self.share_try(cx, |t| t.ratio = r) else {
+            return;
+        };
+        self.ask_removals(next, cx, move |this, cx| {
+            this.change_engine(
+                L(
+                    "Couldn't change the ratio limit",
+                    "Не удалось сменить предел раздачи",
+                ),
+                cx,
+                move |s| s.default_ratio_limit = r,
+                move |b| b.set_default_ratio(r),
+                move |this, cx| this.set_ratio(old, cx),
+            )
+        });
     }
 }

@@ -1437,14 +1437,21 @@ impl SettingsView {
                 cx,
                 |o| o.max_active_seeds = v,
             ),
-            Key::SeedTime => self.save_engine(
-                L(
-                    "Couldn't change the seed time limit",
-                    "Не удалось сменить предел времени раздачи",
-                ),
-                cx,
-                |o| o.default_seed_time_mins = v,
-            ),
+            Key::SeedTime => {
+                let Some(next) = self.share_try(cx, |t| t.seed_time_mins = v) else {
+                    return;
+                };
+                self.ask_removals(next, cx, move |this, cx| {
+                    this.save_engine(
+                        L(
+                            "Couldn't change the seed time limit",
+                            "Не удалось сменить предел времени раздачи",
+                        ),
+                        cx,
+                        |o| o.default_seed_time_mins = v,
+                    )
+                })
+            }
             Key::Downloads => {
                 if let Some(n) = v {
                     let old = s.max_active_downloads;

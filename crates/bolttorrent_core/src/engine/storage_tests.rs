@@ -163,6 +163,51 @@ async fn changing_the_share_action_cancels_an_already_queued_deletion() {
     assert_eq!(fs::read(root.join("in/file")).unwrap(), b"keep");
 }
 
+/// "Delete with files" chosen in Settings used to take every download that was already stopped
+/// at its limit, at once and without a word.
+#[tokio::test]
+async fn downloads_already_at_their_limit_are_counted_and_can_be_kept() {
+    let (dir, engine, hash) = setup().await;
+    let root = dir.path();
+    fs::write(root.join("in/file"), b"keep").unwrap();
+    let edit = |f: fn(&mut Seed)| {
+        engine
+            .shared
+            .edit_seed(&hash, |s| {
+                f(s);
+                Ok(())
+            })
+            .unwrap();
+    };
+    edit(|s| {
+        s.finished_unix = Some(1);
+        s.set_pause_reason(Some(PauseReason::Ratio));
+        s.seeding_secs = 3600;
+        s.set_share_limits(SeedLimits::default());
+    });
+    let try_ = |action, mins| crate::share::ShareTry {
+        share: crate::share::ShareSettings { action, ..Default::default() },
+        ratio: None,
+        seed_time_mins: mins,
+    };
+    let with = ShareAction::RemoveWithFiles;
+    assert_eq!(engine.would_remove(&try_(with, Some(60))), [(hash.clone(), true)]);
+    assert_eq!(engine.would_remove(&try_(ShareAction::Remove, Some(60))), [(hash.clone(), false)]);
+    assert_eq!(engine.would_remove(&try_(with, Some(61))), [], "not there yet");
+    assert_eq!(engine.would_remove(&try_(ShareAction::Stop, Some(60))), []);
+    edit(|s| s.set_pause_reason(Some(PauseReason::Manual)));
+    assert_eq!(engine.would_remove(&try_(with, Some(60))), [], "paused by hand");
+    edit(|s| s.set_pause_reason(Some(PauseReason::Ratio)));
+
+    engine.keep_at_limit(vec![hash.clone()]).await.unwrap();
+    assert_eq!(engine.would_remove(&try_(with, Some(60))), []);
+    engine.set_share_settings(try_(with, None).share).await.unwrap();
+    let seed = engine.shared.seed(&hash).unwrap();
+    assert_eq!(seed.share.action, Some(ShareAction::Stop));
+    engine.shared.remove_at_limit(&hash, true).await.unwrap();
+    assert!(engine.shared.seed(&hash).is_ok());
+}
+
 #[tokio::test]
 async fn session_pause_survives_individual_resume_and_force_start() {
     let (_dir, engine, hash) = setup().await;

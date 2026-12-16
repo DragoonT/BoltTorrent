@@ -231,6 +231,11 @@ pub trait Backend: Send + Sync + 'static {
     /// The share limit action, inactive seeding time, match all, the overall queue cap and the
     /// slow-torrent exemption.
     fn set_share_settings(&self, share: ShareSettings) -> Call<()>;
+    /// The downloads these global limits would remove at once, though nothing removes them now
+    /// (true: with their files).
+    fn would_remove(&self, limits: ShareTry) -> Call<Vec<(String, bool)>>;
+    /// Keeps these downloads whatever the global action becomes.
+    fn keep_at_limit(&self, hashes: Vec<String>) -> Call<()>;
     /// Rate-limit rules, upload slots, outgoing connections of seeds and requests per peer.
     fn set_peer_rules(&self, rules: PeerRules) -> Call<()>;
     /// The Quiet mode's upload and download limits, KiB/s; None = as before.

@@ -37,7 +37,7 @@ pub use engine::{
 pub use i2p::{I2pSettings, I2pState, I2pView};
 pub use netx::{BanRule, NetExtras, NetExtrasStatus, NetExtrasView};
 pub use preflight::{Analysis, analyze};
-pub use share::{LimitChoice, SeedLimits, ShareAction, ShareSettings};
+pub use share::{LimitChoice, SeedLimits, ShareAction, ShareSettings, ShareTry};
 pub use speed_rules::{AltSpeed, PeerRules};
 pub use status::{
     AirReach, ConnStat, DhtStats, Event, EventKind, FileRow, History, IntakeLink, Link, PeerDetail,

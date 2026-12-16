@@ -678,6 +678,7 @@ fn escape_closes_a_question_before_the_dialog_under_it(cx: &mut TestAppContext) 
             ok: "Quit".into(),
             danger: false,
             run: std::rc::Rc::new(|_, _| {}),
+            other: None,
         });
         cx.notify();
     });
@@ -694,6 +695,7 @@ fn escape_closes_a_question_before_the_dialog_under_it(cx: &mut TestAppContext) 
             ok: "Quit".into(),
             danger: false,
             run: std::rc::Rc::new(|_, _| {}),
+            other: None,
         });
         cx.notify();
     });

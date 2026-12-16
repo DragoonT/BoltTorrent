@@ -4317,6 +4317,21 @@ impl Backend for DemoBackend {
         })
     }
 
+    fn would_remove(&self, limits: ShareTry) -> Call<Vec<(String, bool)>> {
+        self.demo_would_remove(limits)
+    }
+
+    fn keep_at_limit(&self, hashes: Vec<String>) -> Call<()> {
+        self.now(|s| {
+            for t in s.torrents.iter_mut().filter(|t| hashes.contains(&t.t.info_hash)) {
+                t.t.share.action = Some(ShareAction::Stop);
+            }
+            s.resolve_shares();
+            s.emit();
+            Ok(())
+        })
+    }
+
     fn set_share_settings(&self, share: ShareSettings) -> Call<()> {
         self.demo_share_settings(share)
     }

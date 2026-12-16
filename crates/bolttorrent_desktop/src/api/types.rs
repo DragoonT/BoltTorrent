@@ -172,7 +172,9 @@ pub struct Torrent {
 }
 
 /// Share limits, queue extras and rate-limit rules: the engine's own types.
-pub use bolttorrent_core::{AltSpeed, LimitChoice, PeerRules, SeedLimits, ShareAction, ShareSettings};
+pub use bolttorrent_core::{
+    AltSpeed, LimitChoice, PeerRules, SeedLimits, ShareAction, ShareSettings, ShareTry,
+};
 
 /// The copy milestones the engine marks: 1, 2, 5, 10, 20, 50, … ×.
 pub const COPY_MILESTONES: [u32; 10] = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000];
