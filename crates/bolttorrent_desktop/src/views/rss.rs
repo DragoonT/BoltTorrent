@@ -424,6 +424,38 @@ pub fn episode_error(f: &str) -> Option<String> {
     })
 }
 
+/// The second line of a rule in the list: what it looks for, and why it takes nothing.
+fn rule_line(r: &RssRule) -> String {
+    let mut parts = Vec::new();
+    if !r.enabled {
+        parts.push(L("off", "выключено"));
+    }
+    if r.has_no_feeds() {
+        parts.push(L("no feeds chosen", "ленты не выбраны"));
+    }
+    parts.push(match r.must_contain.trim() {
+        "" => L("every item", "все записи"),
+        w => w,
+    });
+    parts.join(" \u{b7} ")
+}
+
+/// Why a rule with chosen feeds takes nothing: none is chosen, or none of them is in the list.
+fn feeds_note(r: &RssRule, feeds: &[RssFeed]) -> Option<&'static str> {
+    if r.has_no_feeds() {
+        return Some(L(
+            "No feeds are chosen, so this rule takes nothing. Choose a feed or pick All feeds.",
+            "Ленты не выбраны, поэтому правило ничего не берёт. Отметьте ленту или выберите «Все ленты».",
+        ));
+    }
+    (!r.feeds.iter().any(|id| feeds.iter().any(|f| &f.id == id))).then(|| {
+        L(
+            "None of the selected feeds are available. Add one back or choose another feed.",
+            "Выбранных лент нет в списке. Верните ленту или выберите другую.",
+        )
+    })
+}
+
 /// A copy of a rule under a new name and id, for "Clone rule".
 pub fn clone_rule(r: &RssRule, taken: &[RssRule]) -> RssRule {
     let base = match lang() {
@@ -515,6 +547,9 @@ impl RuleErr {
 }
 
 /// The errors of every rule, by id (`saveRules`).
+///
+/// A rule that is off may keep an expression that cannot be read here (it came from
+/// qBittorrent): its box says so, and it does not hold up the other rules.
 pub fn validate(rules: &[RssRule]) -> HashMap<String, RuleErr> {
     let mut out = HashMap::new();
     for r in rules {
@@ -526,15 +561,22 @@ pub fn validate(rules: &[RssRule]) -> HashMap<String, RuleErr> {
                 )
                 .to_owned()
             }),
-            must: expr_error(&r.must_contain, r.use_regex),
-            not: expr_error(&r.must_not_contain, r.use_regex),
-            episodes: episode_error(&r.episode_filter),
+            must: expr_error(&r.must_contain, r.use_regex).filter(|_| r.enabled),
+            not: expr_error(&r.must_not_contain, r.use_regex).filter(|_| r.enabled),
+            episodes: episode_error(&r.episode_filter).filter(|_| r.enabled),
         };
         if e.any() {
             out.insert(r.id.clone(), e);
         }
     }
     out
+}
+
+/// An expression or an episode filter of the rule cannot be read here.
+fn unreadable(r: &RssRule) -> bool {
+    expr_error(&r.must_contain, r.use_regex).is_some()
+        || expr_error(&r.must_not_contain, r.use_regex).is_some()
+        || episode_error(&r.episode_filter).is_some()
 }
 
 /// The refresh intervals of the footer, in minutes; the current one is always among them.
@@ -1581,6 +1623,7 @@ impl RssView {
             let Some(rules) = task.await else { return };
             let _ = this.update(cx, |this, cx| {
                 let list = this.rules.get_or_insert_with(Vec::new);
+                let off = rules.iter().filter(|r| unreadable(r)).count();
                 let n = merge_imported(list, rules);
                 this.tab = Tab::Rules;
                 if this.rule_id.is_none() {
@@ -1594,6 +1637,15 @@ impl RssView {
                     ),
                     cx,
                 );
+                if off > 0 {
+                    this.toast(
+                        l2(
+                            format!("Switched off, as their expressions don't work here: {off}"),
+                            format!("Выключено, потому что выражения здесь не работают: {off}"),
+                        ),
+                        cx,
+                    );
+                }
                 cx.notify();
             });
         })
@@ -3525,6 +3577,30 @@ mod tests {
         assert!(!errs.contains_key(&ok.id));
         assert!(errs[&nameless.id].name.is_some());
         assert!(errs[&broken.id].must.is_some() && errs[&broken.id].not.is_some());
+        // switched off, it keeps its expression and lets the others be saved
+        let off = RssRule {
+            enabled: false,
+            ..broken
+        };
+        assert!(validate(&[ok, off.clone()]).is_empty());
+        assert!(unreadable(&off));
+    }
+
+    #[test]
+    fn a_rule_without_feeds_says_so() {
+        let _g = crate::i18n::TEST_LOCK.lock();
+        crate::i18n::set_lang(Lang::En);
+        let feeds = [feed("a", "")];
+        let mut r = rule("R", "", "");
+        assert_eq!(rule_line(&r), "every item");
+        r.feeds = vec![bolttorrent_services::NO_FEEDS.into()];
+        r.enabled = false;
+        assert_eq!(rule_line(&r), "off \u{b7} no feeds chosen \u{b7} every item");
+        assert!(feeds_note(&r, &feeds).unwrap().contains("takes nothing"));
+        r.feeds = vec!["gone".into()];
+        assert!(feeds_note(&r, &feeds).unwrap().contains("available"));
+        r.feeds.push("a".into());
+        assert_eq!(feeds_note(&r, &feeds), None);
     }
 
     #[test]
