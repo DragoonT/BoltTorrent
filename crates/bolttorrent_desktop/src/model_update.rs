@@ -185,7 +185,7 @@ impl AppModel {
     }
 
     /// Whether the window, out of sight for `unseen`, may restart to update: nothing comes in,
-    /// nothing is being checked or watched, and no dialog is left half filled.
+    /// nothing is being checked, moved or watched, and no dialog is left half filled.
     pub(crate) fn may_update_alone(&self, unseen: Duration) -> bool {
         let v = &self.update;
         let waits = v.phase == UpdatePhase::Ready
@@ -204,7 +204,7 @@ impl AppModel {
         waits
             && unseen >= UNSEEN
             && !filling
-            && !self.backend().streaming()
+            && !self.backend().busy()
             && self.snap.as_deref().is_some_and(|s| {
                 s.down_bps < TRICKLE
                     && !s.torrents.iter().any(|t| t.state.on_files())

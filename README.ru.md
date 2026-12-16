@@ -525,7 +525,8 @@ POST /torrents/{hash}/pause|start|forget|delete
 
 ```powershell
 cargo build --release -p bolttorrent-desktop    # target\release\bolttorrent.exe
-tools\make-setup.ps1                         # dist\bolttorrent-setup.exe, установщик с программой внутри
+# dist\bolttorrent-setup.exe, установщик с программой внутри
+powershell -ExecutionPolicy Bypass -File tools\make-setup.ps1
 ```
 
 Если компоновщик падает с `LNK1104` (слишком длинный путь к `target`), задайте короткий:

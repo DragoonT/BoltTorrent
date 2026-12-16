@@ -1,11 +1,14 @@
 //! Small JSON files in the data folder (rss.json, indexers.json, schedule.json), ids and time.
 
 use std::{
-    path::Path,
+    collections::HashSet,
+    io::ErrorKind,
+    path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+use parking_lot::Mutex;
 use serde::{Serialize, de::DeserializeOwned};
 
 pub fn now_unix() -> u64 {
@@ -64,12 +67,54 @@ fn bad_name(path: &Path) -> std::path::PathBuf {
     }
 }
 
+/// Files that are there and could not be read: `save` leaves them alone, as what it would write
+/// began as the default and not as what they hold.
+static UNREAD: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
+
+/// How often a file that some other program holds is tried.
+const READ_TRIES: u32 = 10;
+
+/// A file's bytes, or None when there is none. One that a backup or an antivirus holds for a
+/// moment is tried again for about a second.
+fn read(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
+    let mut tries = 1;
+    loop {
+        match std::fs::read(path) {
+            Ok(bytes) => return Ok(Some(bytes)),
+            Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+                return Ok(None);
+            }
+            Err(e) if tries == READ_TRIES => return Err(e),
+            Err(_) => std::thread::sleep(Duration::from_millis(100)),
+        }
+        tries += 1;
+    }
+}
+
 /// Reads a file; a missing one gives the default. A damaged one is set aside under a name of
 /// its own (`.bad-<time>`, so a second damage never overwrites the first), and the previous
-/// good version `save` kept (`.bak`) is read instead when there is one.
+/// good version `save` kept (`.bak`) is read instead when there is one. One that cannot be read
+/// gives the default too, and is not written over until it was read.
 pub fn load<T: DeserializeOwned + Default>(path: &Path) -> T {
-    let Ok(bytes) = std::fs::read(path) else {
-        return T::default();
+    let bytes = match read(path) {
+        Ok(bytes) => {
+            if let Some(unread) = &mut *UNREAD.lock() {
+                unread.remove(path);
+            }
+            match bytes {
+                Some(bytes) => bytes,
+                None => return T::default(),
+            }
+        }
+        Err(e) => {
+            tracing::error!(
+                "{} could not be read ({e}): it is left as it is until BoltTorrent starts again",
+                path.display()
+            );
+            let mut unread = UNREAD.lock();
+            unread.get_or_insert_default().insert(path.to_owned());
+            return T::default();
+        }
     };
     match serde_json::from_slice(&bytes) {
         Ok(v) => v,
@@ -113,6 +158,12 @@ pub fn load<T: DeserializeOwned + Default>(path: &Path) -> T {
 
 /// Use the same durable replacement and validated previous generation as the torrent list.
 pub fn save<T: Serialize + DeserializeOwned>(path: &Path, value: &T) -> anyhow::Result<()> {
+    if UNREAD.lock().as_ref().is_some_and(|u| u.contains(path)) {
+        anyhow::bail!(
+            "{} could not be read when BoltTorrent started. Start it again, so that nothing in the file is lost",
+            path.display()
+        );
+    }
     bolttorrent_core::store::save_json_with_backup(path, value)
 }
 
@@ -126,6 +177,40 @@ mod tests {
         assert_ne!(fnv(&["ab", ""]), fnv(&["a", "b"]));
         assert_ne!(new_id("x"), new_id("x"));
         assert_eq!(new_id("x").len(), 12);
+    }
+
+    /// Held by another program at the start: nothing is written over it, not even later.
+    #[cfg(windows)]
+    #[test]
+    fn a_file_that_could_not_be_read_is_never_written_over() {
+        use std::os::windows::fs::OpenOptionsExt as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("x.json");
+        assert!(load::<Vec<u32>>(&path).is_empty(), "no file yet");
+        save(&path, &vec![1u32, 2]).unwrap();
+        let hold = || {
+            let mut o = std::fs::File::options();
+            o.read(true).share_mode(0).open(&path).unwrap()
+        };
+        let held = hold();
+        assert!(load::<Vec<u32>>(&path).is_empty());
+        drop(held);
+        for _ in 0..3 {
+            let e = save(&path, &Vec::<u32>::new()).unwrap_err();
+            assert!(e.to_string().contains("could not be read"), "{e}");
+        }
+        // the next start reads it, and then it is saved again
+        assert_eq!(load::<Vec<u32>>(&path), [1, 2]);
+        save(&path, &vec![3u32]).unwrap();
+        // held for a moment only
+        let held = hold();
+        let free = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(250));
+            drop(held);
+        });
+        assert_eq!(load::<Vec<u32>>(&path), [3]);
+        free.join().unwrap();
     }
 
     #[test]

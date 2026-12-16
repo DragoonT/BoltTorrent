@@ -416,7 +416,7 @@ impl Engine {
             .with_context(|| format!("cannot create {}", data_dir.display()))?;
         let mut store = Store::load(data_dir.join("seeds.json"))?;
         store.start_writer()?;
-        // The adapter chosen in the window wins over config.toml's, which the probe was made for.
+        // The adapter chosen in the window wins over config.toml's, which the probe looks at.
         if let Some(name) = &store.settings.air_adapter {
             probe.look_at(name);
         }
@@ -1420,6 +1420,12 @@ impl Engine {
             let _ = task.await;
         }
         self.stop_extras().await;
+    }
+
+    /// Whether a download's files are on their way to another folder now. `shutdown` waits for that,
+    /// and between two disks it can take an hour.
+    pub fn moves_running(&self) -> bool {
+        self.shared.moves_in_flight.try_write().is_err()
     }
 
     async fn drain_moves(&self) {
@@ -4537,6 +4543,8 @@ impl Shared {
             .duration_since(SystemTime::UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs();
+        // Before the list: a torrent whose event is counted here is in the rows below.
+        let events_rev = self.telemetry.lock().events_rev();
         let (seeds, settings, air_hours) = {
             let store = self.store.lock();
             (
@@ -4770,7 +4778,7 @@ impl Shared {
             updated: now,
             notice: self.notice.lock().clone(),
             settings,
-            events_rev: telemetry.events_rev(),
+            events_rev,
             sample: telemetry.sample(),
             blocklist_count: self
                 .blocklist

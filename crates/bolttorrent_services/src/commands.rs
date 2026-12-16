@@ -424,7 +424,7 @@ impl Services {
     }
 
     pub fn cancel_after_done(&self) {
-        self.state.cancel_countdown();
+        self.state.cancel_after_done(None);
     }
 
     pub async fn add_peers(&self, hash: &str, peers: Vec<String>) -> Result<usize> {

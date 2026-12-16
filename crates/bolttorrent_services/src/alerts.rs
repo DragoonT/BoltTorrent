@@ -322,6 +322,11 @@ pub fn on_event(state: &Arc<AppState>, e: &Event) {
                             "Could not start the \"on added\" program for \"{name}\": {e}"
                         ),
                     }
+                } else {
+                    tracing::warn!(
+                        "The \"on added\" program was not started for \"{name}\": \
+                         the torrent is not in the list any more"
+                    );
                 }
             }
         }
@@ -352,14 +357,10 @@ impl crate::Services {
         self.state.alerts.for_window()
     }
 
-    /// Keeps the settings; a notification setting switched on registers BoltTorrent with Windows.
+    /// Keeps the settings; Windows knows BoltTorrent as a sender while any notification is on.
     pub fn set_alerts(&self, next: Alerts, password: Option<String>) -> anyhow::Result<()> {
-        let before = self.state.alerts.get();
-        self.state.alerts.set(next.clone(), password)?;
-        let wants = next.show && (next.added || next.io_errors || next.tracker_errors);
-        if wants && !(before.show && (before.added || before.io_errors || before.tracker_errors)) {
-            crate::notify::register_sender(&self.state, true);
-        }
+        self.state.alerts.set(next, password)?;
+        crate::notify::sync_sender(&self.state);
         let _ = self
             .state
             .events
@@ -515,6 +516,7 @@ mod tests {
         let g = g.unwrap();
         assert_eq!(g.rcpt.len(), 2);
         assert!(g.data.contains("Test e-mail"), "{}", g.data);
+        assert!(g.data.contains("Message-ID: <"), "{}", g.data);
         assert!(g.auth.is_none());
     }
 }

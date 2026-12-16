@@ -25,17 +25,7 @@ pub fn start(state: &Arc<AppState>) {
             let _ = events.send(ServiceEvent::RssChanged);
         }
     });
-    let starts_with_notifications = {
-        let settings = state.settings.lock();
-        let a = state.alerts.get();
-        settings.notify_done
-            || settings.notify_adapter
-            || settings.disk_guard
-            || (a.show && (a.added || a.io_errors || a.tracker_errors))
-    };
-    if starts_with_notifications {
-        notify::register_sender(state, true);
-    }
+    notify::sync_sender(state);
     let st = state.clone();
     // Told by the journal's revision, each event once and none from before the start. Not by the
     // time on them: a clock that was set back would silence everything until it catches up.
@@ -84,14 +74,9 @@ pub fn apply_settings(
             }
             state.settings.lock().start_with_windows = winint::autostart(&root);
         }
-        if next.notify_done != cur.notify_done
-            || next.notify_adapter != cur.notify_adapter
-            || next.disk_guard != cur.disk_guard
-        {
-            notify::register_sender(
-                state,
-                next.notify_done || next.notify_adapter || next.disk_guard,
-            );
+        let alerts = state.alerts.get();
+        if notify::wants_sender(&next, &alerts) != notify::wants_sender(&cur, &alerts) {
+            notify::sync_sender(state);
         }
     }
     #[cfg(windows)]

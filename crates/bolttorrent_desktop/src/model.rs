@@ -1072,6 +1072,15 @@ impl AppModel {
                 self.toast(text, ToastTone::Error, None, None, cx);
             }
             BackendEvent::AfterDone { action, seconds } => self.countdown(action, seconds, cx),
+            BackendEvent::AfterDoneOver => {
+                if let Some(id) = self.countdown.take() {
+                    self.dismiss(id, cx);
+                }
+                if let Some(app) = &mut self.app {
+                    app.after_done = AfterDone::Nothing;
+                }
+                cx.notify();
+            }
             BackendEvent::AfterDoneCancelled => {
                 if let Some(id) = self.countdown.take() {
                     self.dismiss(id, cx);

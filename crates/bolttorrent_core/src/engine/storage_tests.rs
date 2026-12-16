@@ -301,6 +301,7 @@ fn shutdown_during_move(timed: bool) {
         engine.shared.move_shares.lock()[&hash].set(1, 4);
         engine.shared.publish();
         assert_eq!(state(), SeedState::Moving { fraction: 0.25 });
+        assert!(engine.moves_running());
         let shutdown = async {
             if timed {
                 engine.shutdown_with_timeout(Duration::ZERO).await;
@@ -313,6 +314,7 @@ fn shutdown_during_move(timed: bool) {
         release.send(()).unwrap();
         blocked.await.unwrap().unwrap();
         shutdown.await;
+        assert!(!engine.moves_running());
         let store = Store::load(engine.data_dir().join("seeds.json")).unwrap();
         assert_eq!(store.find(&hash).unwrap().folder, root.join("out"));
         assert_eq!(fs::read(root.join("out/file")).unwrap(), b"data");

@@ -490,6 +490,30 @@ impl AppState {
     pub fn cancel_countdown(&self) -> bool {
         self.completion.lock().timer.take().is_some()
     }
+
+    /// "Cancel", in the window or in the notification of the countdown `of` (an old notification
+    /// must not stop a later one). The choice goes back to "nothing" with it.
+    pub fn cancel_after_done(&self, of: Option<&Arc<()>>) {
+        {
+            // in the order of `watch_after_done`
+            let mut settings = self.settings.lock();
+            let mut completion = self.completion.lock();
+            let live = completion.timer.as_ref();
+            if !live.is_some_and(|t| of.is_none_or(|o| Arc::ptr_eq(t, o))) {
+                return;
+            }
+            completion.timer = None;
+            settings.after_done = AfterDone::Nothing;
+        }
+        let _ = self.events.send(ServiceEvent::AfterDoneOver);
+    }
+
+    /// The choice is for one time, as in qBittorrent: left on, the next small download would put
+    /// the computer to sleep again.
+    fn after_done_used(&self) {
+        self.settings.lock().after_done = AfterDone::Nothing;
+        let _ = self.events.send(ServiceEvent::AfterDoneOver);
+    }
 }
 
 /// A week; feeds are fetched at least that often.
@@ -596,6 +620,8 @@ pub fn watch_after_done(state: &Arc<AppState>, snap: &Snapshot) {
         action,
         seconds: COUNTDOWN,
     });
+    // the window may be in the tray, where its own countdown is not seen
+    crate::notify::on_after_done(state, action, token.clone());
     let state = state.clone();
     state.rt.clone().spawn(async move {
         tokio::time::sleep(Duration::from_secs(COUNTDOWN)).await;
@@ -607,6 +633,7 @@ pub fn watch_after_done(state: &Arc<AppState>, snap: &Snapshot) {
         {
             return;
         }
+        state.after_done_used();
         match action {
             AfterDone::Sleep => {
                 if !sys::sleep() {
@@ -664,6 +691,41 @@ mod tests {
         assert!(!c.finish(&pending, &idle));
         let disconnected = c.start();
         assert!(!c.finish(&disconnected, &snap(vec![])));
+    }
+
+    #[tokio::test]
+    async fn the_choice_is_for_one_time_and_cancel_takes_it_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::testserver::offline_state(dir.path());
+        let mut events = state.events.subscribe();
+        let mut over = || {
+            let mut n = 0;
+            while let Ok(e) = events.try_recv() {
+                n += usize::from(matches!(e, ServiceEvent::AfterDoneOver));
+            }
+            n
+        };
+        let chosen = || state.settings.lock().after_done;
+        let set = |v| state.settings.lock().after_done = v;
+        set(AfterDone::Sleep);
+        let old = state.completion.lock().start();
+        let now = state.completion.lock().start();
+        state.cancel_after_done(Some(&old));
+        assert_eq!((chosen(), over()), (AfterDone::Sleep, 0), "an old notification");
+        state.cancel_after_done(Some(&now));
+        assert_eq!((chosen(), over()), (AfterDone::Nothing, 1));
+        assert!(!state.cancel_countdown(), "the countdown is off too");
+        // the window's own button knows no countdown; without one it changes nothing
+        set(AfterDone::Shutdown);
+        state.cancel_after_done(None);
+        assert_eq!((chosen(), over()), (AfterDone::Shutdown, 0));
+        state.completion.lock().start();
+        state.cancel_after_done(None);
+        assert_eq!((chosen(), over()), (AfterDone::Nothing, 1));
+        // the countdown ran out: done once, and over
+        set(AfterDone::Sleep);
+        state.after_done_used();
+        assert_eq!((chosen(), over()), (AfterDone::Nothing, 1));
     }
 
     #[test]
