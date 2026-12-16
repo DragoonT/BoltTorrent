@@ -680,19 +680,19 @@ mod launches {
                     .unwrap()
                     .expect("the first one");
                 let (seen, handle) = (got.clone(), tokio::runtime::Handle::current());
+                let mut task = None;
                 let listens = async {
                     sleep(Duration::from_millis(300)).await;
-                    first
-                        .listen(&handle, move |items| seen.lock().unwrap().extend(items))
-                        .unwrap()
+                    let on_launch = move |items| seen.lock().unwrap().extend(items);
+                    task = Some(first.listen(&handle, on_launch).unwrap());
                 };
                 let items = ["magnet:?xt=1".to_owned()];
-                let (task, second) = tokio::join!(
+                let ((), second) = tokio::join!(
                     listens,
                     LaunchServer::claim_or_forward(&dir.0, &items, Duration::from_secs(20))
                 );
                 assert!(second.unwrap().is_none(), "the open one took it over");
-                task.abort();
+                task.expect("it listens").abort();
             });
             assert_eq!(*got.lock().unwrap(), ["magnet:?xt=1"]);
         }
