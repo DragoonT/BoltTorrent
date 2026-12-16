@@ -78,8 +78,9 @@ pub struct WebUi {
     running: Mutex<Option<http::Running>>,
     /// One start or stop at a time.
     turn: tokio::sync::Mutex<()>,
-    /// What does not change for a torrent (file layout, privacy, pieces), by info hash.
-    pub(crate) info: Mutex<HashMap<String, qb::StaticInfo>>,
+    /// What seldom changes for a torrent (file layout, trackers, pieces), by info hash, with
+    /// the engine's mark it was read at (`Engine::info_marks`).
+    pub(crate) info: Mutex<HashMap<String, (u64, Arc<qb::StaticInfo>)>>,
     /// When each torrent last moved data, by info hash (qBittorrent's `last_activity`).
     pub(crate) activity: Mutex<HashMap<String, u64>>,
     pub(crate) search: Mutex<Arc<dyn SearchProvider>>,

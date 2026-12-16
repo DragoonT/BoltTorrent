@@ -2,7 +2,7 @@
 //! call (so Air's rules apply as in the window: what Air refuses answers 409 with the engine's
 //! words).
 
-use std::{path::PathBuf, sync::Arc};
+use std::{collections::HashSet, path::PathBuf, sync::Arc};
 
 use hyper::StatusCode;
 use serde_json::{Map, Value, json};
@@ -15,11 +15,11 @@ use bolttorrent_core::{
 
 use super::{
     api::{
-        ApiError, ApiResult, Ctx, all_tags, bad, categories_json, conflict, not_found, to_kib,
-        torrents_map,
+        ApiError, ApiResult, Ctx, all_tags, bad, categories_json, conflict, not_found, off_thread,
+        to_kib, torrents_map,
     },
     bencode,
-    form::{Upload, pipe_list},
+    form::{Params, Upload, pipe_list},
     http::Reply,
     qb,
 };
@@ -28,7 +28,10 @@ use crate::state::AppState;
 pub async fn call(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
     let engine = ctx.state.engine.clone();
     match name {
-        "info" => info(ctx),
+        "info" => {
+            let (state, p) = (ctx.state.clone(), ctx.p.clone());
+            off_thread(move || info(&state, &p)).await
+        }
         "count" => Ok(Reply::text(
             StatusCode::OK,
             engine.snapshot().torrents.len().to_string(),
@@ -124,14 +127,9 @@ pub async fn call(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
             if ctx.p.get("hash").is_some_and(|h| !is_all(h)) && ctx.hashes()?.0.is_empty() {
                 return Err(not_found("Torrent hash was not found"));
             }
-            let state = ctx.state.clone();
             ctx.each(|h| {
-                let (state, urls) = (state.clone(), urls.clone());
-                async move {
-                    let r = state.engine.add_trackers(&h, urls).await;
-                    qb::forget(&state, &h);
-                    r
-                }
+                let (e, urls) = (engine.clone(), urls.clone());
+                async move { e.add_trackers(&h, urls).await }
             })
             .await
         }
@@ -156,7 +154,7 @@ pub async fn call(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
         "increasePrio" | "decreasePrio" | "topPrio" | "bottomPrio" => queue(ctx, name).await,
         "filePrio" => file_prio(ctx).await,
         "downloadLimit" | "uploadLimit" => {
-            let (hashes, _) = ctx.hashes()?;
+            let hashes: HashSet<String> = ctx.hashes()?.0.into_iter().collect();
             let snap = engine.snapshot();
             let mut out = Map::new();
             for t in snap
@@ -487,11 +485,10 @@ fn remember_tags(state: &AppState, new: &[String]) {
 
 // ---- the list and details ---------------------------------------------------------------------
 
-fn info(ctx: &Ctx) -> ApiResult {
-    let map = torrents_map(ctx.state);
-    let p = &ctx.p;
+fn info(state: &AppState, p: &Params) -> ApiResult {
+    let map = torrents_map(state);
     let filter = p.get("filter").unwrap_or("all");
-    let hashes: Option<Vec<String>> = p.text("hashes").map(|h| {
+    let hashes: Option<HashSet<String>> = p.text("hashes").map(|h| {
         pipe_list(h)
             .into_iter()
             .map(|h| h.to_ascii_lowercase())
@@ -557,6 +554,7 @@ fn properties(ctx: &Ctx) -> ApiResult {
     let now = qb::unix_now();
     let elapsed = now.saturating_sub(t.added_unix).max(1);
     let have = state_pieces_have(ctx.state, &t, &info);
+    let last = ctx.state.webui.activity.lock().get(&t.info_hash).copied().unwrap_or(0);
     let seeds = t
         .peers
         .iter()
@@ -581,7 +579,10 @@ fn properties(ctx: &Ctx) -> ApiResult {
         "infohash_v2": t.info_hash_v2.clone().unwrap_or_default(),
         "isPrivate": info.private,
         "is_private": info.private,
-        "last_seen": if t.finished || t.kind == Kind::Air { now as i64 } else { -1 },
+        "last_seen": match qb::seen_complete(&t, qb::last_activity(&t, last, now), now) {
+            0 => -1,
+            at => at as i64,
+        },
         "name": t.name,
     });
     let rest = json!({
@@ -1111,7 +1112,6 @@ async fn edit_tracker(ctx: &Ctx<'_>) -> ApiResult {
             .await?;
         engine.remove_tracker(&t.info_hash, index).await?;
     }
-    qb::forget(ctx.state, &t.info_hash);
     Ok(Reply::new(StatusCode::NO_CONTENT, "text/plain", ""))
 }
 
@@ -1135,7 +1135,6 @@ async fn remove_trackers(ctx: &Ctx<'_>) -> ApiResult {
             engine.remove_tracker(&h, i).await?;
             removed += 1;
         }
-        qb::forget(ctx.state, &h);
     }
     if removed == 0 {
         return Err(conflict("All urls were not found"));
@@ -1246,7 +1245,6 @@ async fn rename_path(ctx: &Ctx<'_>) -> ApiResult {
         .engine
         .rename_path(&t.info_hash, from, new_name)
         .await?;
-    qb::forget(ctx.state, &t.info_hash);
     Ok(Reply::ok())
 }
 

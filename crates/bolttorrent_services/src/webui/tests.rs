@@ -1450,6 +1450,134 @@ async fn web_seeds_and_availability() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_browser_behind_an_https_proxy_is_not_another_site() {
+    let t = start(|s| {
+        s.reverse_proxy = true;
+        s.trusted_proxies = "127.0.0.1".into();
+    })
+    .await;
+    let login = [("username", "admin"), ("password", PASS)];
+    let page = ("referer", "https://qb.example.com/");
+    let origin = ("origin", "https://qb.example.com");
+    let https = ("x-forwarded-proto", "https");
+    // Caddy, Traefik: the name is passed on, HTTPS ends at the proxy
+    let (status, body, headers) = t
+        .post_with("auth/login", &login, &[("host", "qb.example.com"), origin, page, https])
+        .await;
+    assert_eq!(status, 200, "{body}");
+    // the browser talks HTTPS, so the cookie is for HTTPS only
+    assert!(headers["set-cookie"].to_str().unwrap().ends_with("; Secure"));
+    // qBittorrent's nginx example: the name comes in X-Forwarded-Host
+    let host = format!("127.0.0.1:{}", t.port);
+    let nginx = [("host", host.as_str()), ("x-forwarded-host", "qb.example.com"), origin, page];
+    let (status, body, headers) = t.post_with("auth/login", &login, &nginx).await;
+    assert_eq!(status, 200, "{body}");
+    assert!(!headers["set-cookie"].to_str().unwrap().contains("Secure"));
+    // another site stays another site
+    let evil = [("host", "qb.example.com"), ("origin", "https://evil.example"), https];
+    assert_eq!(t.post_with("auth/login", &login, &evil).await.0, 401);
+    // and nobody but the listed proxy is believed
+    let mut s = t.state.webui.settings.lock().clone();
+    s.trusted_proxies = "192.0.2.1".into();
+    t.state.webui.store_settings(s).unwrap();
+    assert_eq!(t.post_with("auth/login", &login, &nginx).await.0, 401);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_browser_gets_a_cookie_of_this_port() {
+    let t = start(|_| {}).await;
+    let login = [("username", "admin"), ("password", PASS)];
+    let browser = ("user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+    let (_, _, headers) = t.post_with("auth/login", &login, &[browser]).await;
+    let cookie = headers["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_owned();
+    let (name, sid) = cookie.split_once('=').unwrap();
+    assert_eq!(name, format!("QBT_SID_{}", t.port));
+    // the SID of a qBittorrent on another port of this computer does not get in its way
+    let both = format!("SID={}; {cookie}", "n".repeat(32));
+    assert_eq!(t.post_with("app/version", &[], &[browser, ("cookie", &both)]).await.0, 200);
+    // the older name is read as well
+    let old = format!("SID={sid}");
+    assert_eq!(t.post_with("app/version", &[], &[("cookie", &old)]).await.0, 200);
+    let (_, _, headers) = t.post_with("auth/logout", &[], &[browser, ("cookie", &both)]).await;
+    let gone = headers["set-cookie"].to_str().unwrap();
+    assert!(gone.starts_with(&format!("{name}=; Max-Age=0")), "{gone}");
+    assert_eq!(t.post_with("app/version", &[], &[("cookie", &cookie)]).await.0, 403);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn two_clients_without_a_sign_in_each_get_their_own_changes() {
+    let t = start(|s| s.bypass_local_auth = true).await;
+    let mut cookies = Vec::new();
+    for _ in 0..2 {
+        let r = t.http.get(format!("{}/api/v2/app/version", t.base)).send().await.unwrap();
+        assert_eq!(r.status(), 200);
+        let cookie = r.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap();
+        cookies.push(cookie.to_owned());
+    }
+    assert_ne!(cookies[0], cookies[1]);
+    let poll = async |cookie: &str, rid: u64| -> Value {
+        let (status, body) = t
+            .get_with(&format!("sync/maindata?rid={rid}"), &[("cookie", cookie)])
+            .await;
+        assert_eq!(status, 200, "{body}");
+        serde_json::from_str(&body).unwrap()
+    };
+    for c in &cookies {
+        assert_eq!(poll(c, 0).await["full_update"], true);
+    }
+    for rid in 1..4 {
+        for c in &cookies {
+            let d = poll(c, rid).await;
+            assert!(d.get("full_update").is_none(), "{d}");
+            assert_eq!(d["rid"], rid + 1);
+        }
+    }
+    // the cookie alone opens nothing: without the bypass it is no session
+    let mut s = t.state.webui.settings.lock().clone();
+    s.bypass_local_auth = false;
+    t.state.webui.store_settings(s).unwrap();
+    assert_eq!(t.get_with("app/version", &[("cookie", &cookies[0])]).await.0, 403);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn changes_made_in_the_window_reach_the_web_ui() {
+    let mut t = start(|_| {}).await;
+    t.login().await;
+    let save = t.dir.path().join("downloads").display().to_string();
+    let (torrent, hash) = make_torrent("old.bin", &[4u8; 30_000], "http://one.example/announce");
+    let (status, body) = t
+        .add_files(&[("a.torrent", torrent)], &[("savepath", &save), ("stopped", "true")])
+        .await;
+    assert_eq!(status, 200, "{body}");
+    let first = t.json("sync/maindata?rid=0").await;
+    let row = &first["torrents"][&hash];
+    assert!(row["content_path"].as_str().unwrap().ends_with("old.bin"));
+    assert_eq!(row["trackers_count"], 1);
+    // behind the Web UI's back, as the window does it
+    let engine = t.state.engine.clone();
+    engine
+        .add_trackers(&hash, vec!["http://two.example/announce".into()])
+        .await
+        .unwrap();
+    engine
+        .rename_path(&hash, vec!["old.bin".into()], "new.bin".into())
+        .await
+        .unwrap();
+    let d = t.json("sync/maindata?rid=1").await;
+    let row = &d["torrents"][&hash];
+    assert!(row["content_path"].as_str().unwrap().ends_with("new.bin"), "{d}");
+    assert_eq!(row["trackers_count"], 2);
+    assert!(row["magnet_uri"].as_str().unwrap().contains("two.example"));
+    assert!(d["trackers"].as_object().unwrap().contains_key("http://two.example/announce"));
+    // a torrent that is gone leaves nothing behind
+    assert_eq!(t.state.webui.info.lock().len(), 1);
+    engine.remove(&hash, false).await.unwrap();
+    t.json("sync/maindata?rid=2").await;
+    assert!(t.state.webui.info.lock().is_empty());
+    assert!(t.state.webui.activity.lock().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_download_port_leaves_air_alone() {
     let mut t = start(|_| {}).await;
     t.login().await;

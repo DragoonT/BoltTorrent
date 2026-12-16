@@ -1305,6 +1305,37 @@ impl Engine {
         })
     }
 
+    /// For each torrent a number that changes when `torrent_info`, `files`, `trackers` or
+    /// `magnet_link` may say something new of it (its files renamed, its trackers changed,
+    /// another .torrent file): who keeps a copy of them sees when to read them again.
+    pub fn info_marks(&self) -> HashMap<String, u64> {
+        let mut marks: HashMap<String, u64> = self
+            .shared
+            .store
+            .lock()
+            .seeds
+            .iter()
+            .map(|seed| (seed.info_hash.clone(), seed_mark(seed)))
+            .collect();
+        for (hash, meta) in self.shared.metadata.lock().iter() {
+            if let Some(mark) = marks.get_mut(hash) {
+                *mark = with_metainfo(*mark, meta);
+            }
+        }
+        marks
+    }
+
+    /// `info_marks` of one torrent; 0 for an unknown one.
+    pub fn info_mark(&self, hash: &str) -> u64 {
+        let Some(mark) = self.shared.store.lock().find(hash).map(seed_mark) else {
+            return 0;
+        };
+        match self.shared.metainfo(hash) {
+            Ok(meta) => with_metainfo(mark, &meta),
+            Err(_) => mark,
+        }
+    }
+
     /// A magnet link with the torrent's name and its trackers (personal keys included: the
     /// link is for the user to copy).
     pub fn magnet_link(&self, hash: &str) -> anyhow::Result<String> {
@@ -4830,6 +4861,22 @@ fn validate_ratio(limit: Option<f32>) -> anyhow::Result<()> {
         "The ratio limit must be a finite, non-negative number"
     );
     Ok(())
+}
+
+/// What of a torrent's record its files, trackers and magnet link depend on (`info_marks`).
+fn seed_mark(seed: &Seed) -> u64 {
+    use std::hash::{DefaultHasher, Hash as _, Hasher as _};
+    let mut h = DefaultHasher::new();
+    (seed.kind == Kind::Air, seed.added_unix, &seed.torrent_file, &seed.renames).hash(&mut h);
+    for t in seed.trackers.iter().flatten() {
+        (&t.url, t.tier).hash(&mut h);
+    }
+    seed.trackers.is_some().hash(&mut h);
+    h.finish()
+}
+
+fn with_metainfo(mark: u64, meta: &Arc<Metainfo>) -> u64 {
+    mark.rotate_left(1) ^ (Arc::as_ptr(meta) as usize as u64)
 }
 
 fn selected_seed_bytes(seed: &Seed, metadata: &HashMap<String, Arc<Metainfo>>) -> u64 {

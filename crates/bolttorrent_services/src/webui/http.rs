@@ -466,6 +466,25 @@ pub struct Caller {
     pub ip: IpAddr,
     /// Who it is when signed in (or bypassed, or Basic auth); None otherwise.
     pub session: Option<auth::SessionKey>,
+    /// The name its session cookie gets: a browser's has the port in it (`auth::port_cookie`).
+    pub cookie: String,
+    /// The cookie is for HTTPS only: the client talks HTTPS to us, or to a trusted proxy.
+    pub secure: bool,
+}
+
+impl Caller {
+    pub fn set_cookie(&self, value: &str) -> (header::HeaderName, String) {
+        let secure = if self.secure { "; Secure" } else { "" };
+        (
+            header::SET_COOKIE,
+            format!("{}={value}; HttpOnly; SameSite=Strict; path=/{secure}", self.cookie),
+        )
+    }
+}
+
+/// A browser, not a program: it has one cookie jar for every port of a computer.
+fn is_browser(headers: &HeaderMap) -> bool {
+    header(headers, "user-agent").is_some_and(|v| v.trim_start().starts_with("Mozilla/"))
 }
 
 async fn handle(conn: &Conn, req: Request<Incoming>) -> Response<Full<Bytes>> {
@@ -485,9 +504,33 @@ async fn handle(conn: &Conn, req: Request<Incoming>) -> Response<Full<Bytes>> {
     let path = parts.uri.path().to_owned();
     let is_api = path.starts_with("/api/");
     let builtin = !settings.alt_webui_enabled;
+    // what a trusted reverse proxy says the browser asked for; from anyone else it is ignored
+    let proxied = is_trusted_proxy(conn.peer.ip(), &settings);
+    let told = |name: &str| header(headers, name).filter(|_| proxied).unwrap_or("");
+    let https = conn.https
+        || told("x-forwarded-proto")
+            .split(',')
+            .next()
+            .is_some_and(|p| p.trim().eq_ignore_ascii_case("https"));
+    let mut caller = Caller {
+        ip,
+        session: None,
+        cookie: if is_browser(headers) {
+            auth::port_cookie(conn.local.port())
+        } else {
+            auth::COOKIE.to_owned()
+        },
+        secure: https && settings.secure_cookie,
+    };
+    // a cookie for a client let in without one (see `auth::SessionKey`)
+    let mut new_tab = None;
 
-    let reply = 'reply: {
+    let mut reply = 'reply: {
         let host = header(headers, "host");
+        let hosts: Vec<&str> = host
+            .into_iter()
+            .chain(told("x-forwarded-host").split(','))
+            .collect();
         if settings.host_validation && !auth::host_valid(host, conn.local.ip(), &settings.domains) {
             tracing::warn!(
                 "Web UI: refused a request from {ip} with Host \"{}\"",
@@ -504,11 +547,10 @@ async fn handle(conn: &Conn, req: Request<Incoming>) -> Response<Full<Bytes>> {
         if settings.csrf
             && is_api
             && !auth::same_origin(
-                host,
+                &hosts,
                 header(headers, "origin"),
                 header(headers, "referer"),
                 header(headers, "sec-fetch-site"),
-                conn.https,
             )
         {
             tracing::warn!("Web UI: refused a cross-site request from {ip} to {path}");
@@ -524,14 +566,28 @@ async fn handle(conn: &Conn, req: Request<Incoming>) -> Response<Full<Bytes>> {
                 host.unwrap_or("")
             );
         }
-        let session = if let Some(sid) = cookie(headers, auth::COOKIE)
-            .filter(|sid| web.auth.touch(sid, settings.session_timeout_secs))
+        let given: Vec<String> = [auth::port_cookie(conn.local.port()).as_str(), auth::COOKIE]
+            .into_iter()
+            .filter_map(|name| cookie(headers, name))
+            .filter(|sid| auth::is_sid(sid))
+            .collect();
+        // only for a client known by its address
+        let mut tab = || {
+            let tab = given.first().cloned();
+            if tab.is_none() && is_api {
+                new_tab = Some(auth::random_token());
+            }
+            tab
+        };
+        let session = if let Some(sid) = given
+            .iter()
+            .find(|sid| web.auth.touch(sid, settings.session_timeout_secs))
         {
-            Some(auth::SessionKey::Sid(sid))
+            Some(auth::SessionKey::Sid(sid.clone()))
         } else if bypass {
-            Some(web.auth.touch_bypass(ip, settings.session_timeout_secs))
+            Some(web.auth.touch_bypass(ip, tab(), settings.session_timeout_secs))
         } else if let Some((u, p)) = basic_auth(headers) {
-            match web.auth.basic(ip, &settings, &u, &p).await {
+            match web.auth.basic(ip, tab(), &settings, &u, &p).await {
                 Ok(key) => Some(key),
                 Err(auth::LoginError::Banned) => {
                     break 'reply Reply::text(
@@ -556,7 +612,7 @@ async fn handle(conn: &Conn, req: Request<Incoming>) -> Response<Full<Bytes>> {
         {
             info.authed.store(true, Ordering::Release);
         }
-        let caller = Caller { ip, session };
+        caller.session = session;
         if let Some(rest) = path.strip_prefix("/api/v2/") {
             let ctype = header(headers, "content-type").map(str::to_owned);
             // nobody may make the server read a body before signing in: only the sign-in
@@ -601,6 +657,12 @@ async fn handle(conn: &Conn, req: Request<Incoming>) -> Response<Full<Bytes>> {
             alt_file(&settings.alt_webui_path, &path, caller.session.is_some()).await
         }
     };
+    if let Some(tab) = new_tab
+        && caller.session.is_some()
+        && reply.headers.iter().all(|(name, _)| name != header::SET_COOKIE)
+    {
+        reply.headers.push(caller.set_cookie(&tab));
+    }
     finish(reply, &settings, is_api, builtin)
 }
 
