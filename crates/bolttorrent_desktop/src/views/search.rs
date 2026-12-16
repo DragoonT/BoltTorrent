@@ -421,15 +421,16 @@ impl SearchView {
             || (!self.enabled_plugins().is_empty() && self.python_ok())
     }
 
-    /// Whether a plugin that would run knows the category.
+    /// Whether a plugin that is on would be asked: it knows the category, or doesn't load (the
+    /// search then names it).
     fn plugins_know(&self, cat: &str) -> bool {
         self.python_ok()
             && self
                 .plugins
                 .iter()
                 .flat_map(|v| &v.plugins)
-                .filter(|p| p.enabled && p.error.is_none())
-                .any(|p| cat == "all" || p.categories.iter().any(|c| c == cat))
+                .filter(|p| p.enabled)
+                .any(|p| p.error.is_some() || cat == "all" || p.categories.iter().any(|c| c == cat))
     }
 
     fn tab_index(&self, id: u64) -> Option<usize> {
