@@ -16,7 +16,7 @@
 #   forged   an installer other than the signed one is refused
 # Pictures of what the window said are left in -Work\shots. Needs Python 3.12 for the little server.
 param(
-    [string]$Key = (Join-Path $env:USERPROFILE ".bolttorrent-release\update-signing.key"),
+    [string]$Key = $env:BOLTTORRENT_KEY_FILE,   # the private half of the signing key, a file (docs\RELEASING.md)
     [string]$To = "99.0.0",
     [string]$Work = (Join-Path $env:TEMP "bolttorrent-update-test"),
     [ValidateSet("en", "ru")][string]$Lang = "en",
@@ -24,7 +24,7 @@ param(
 )
 $ErrorActionPreference = "Stop"
 if ($To -notmatch '^\d+\.\d+\.\d+$') { throw "-To is like 99.0.0" }
-if (-not (Test-Path $Key)) { throw "no signing key at $Key (docs\RELEASING.md)" }
+if (-not $Key -or -not (Test-Path $Key)) { throw "no signing key: pass -Key or set BOLTTORRENT_KEY_FILE (docs\RELEASING.md)" }
 $root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 if (-not $env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR = "C:\sb-target" }
 $rel = Join-Path $env:CARGO_TARGET_DIR "release"
