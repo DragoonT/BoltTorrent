@@ -1755,6 +1755,15 @@ impl Shared {
         let port = validate_port(Some(port))?;
         let _guard = self.op_lock.lock().await;
         ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
+        // A port set in config.toml is the one used: another one would be saved, never opened.
+        let fixed = self.cfg.intake_listen_port;
+        if fixed != 0 && port == Some(fixed) {
+            return Ok(());
+        }
+        ensure!(
+            fixed == 0,
+            "The port is set in config.toml (intake_listen_port = {fixed}). Change it there and restart BoltTorrent"
+        );
         {
             let mut store = self.store.lock();
             if store.settings.intake_port == port {
@@ -1772,10 +1781,8 @@ impl Shared {
                 return Err(e);
             }
         }
-        if self.cfg.intake_listen_port == 0 {
-            self.restart_session(Kind::Intake, "Changing Intake's port")
-                .await;
-        }
+        self.restart_session(Kind::Intake, "Changing Intake's port")
+            .await;
         self.publish();
         Ok(())
     }

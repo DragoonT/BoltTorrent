@@ -177,6 +177,31 @@ async fn incoming_accept_counts_for_air_and_resets_only_when_air_restarts() {
     engine.shutdown().await;
 }
 
+/// Intake's port of config.toml is the one that is open: another one is refused, not saved and
+/// never opened.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn intakes_port_of_config_toml_is_not_changed_alone_either() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut cfg = test_config(tmp.path());
+    let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    cfg.intake_listen_port = free.local_addr().unwrap().port();
+    drop(free);
+    let fixed = cfg.intake_listen_port;
+    let engine = Engine::start(
+        cfg.clone(),
+        FakeProbe::new(&cfg.interface, true),
+        tokio::runtime::Handle::current(),
+    )
+    .unwrap();
+    let before = engine.snapshot().settings.intake_port;
+    let other = if fixed == 50_000 { 50_001 } else { 50_000 };
+    let err = engine.set_intake_port(other).await.unwrap_err();
+    assert!(err.to_string().contains("config.toml"), "{err:#}");
+    engine.set_intake_port(i64::from(fixed)).await.unwrap();
+    assert_eq!(engine.snapshot().settings.intake_port, before);
+    engine.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn intake_accepts_on_the_selected_loopback_and_rejects_the_air_adapter() {
     let tmp = tempfile::tempdir().unwrap();
