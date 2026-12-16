@@ -1438,9 +1438,13 @@ async fn supervise(sh: Arc<Shared>) {
     let mut check = tokio::time::interval(period);
     check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
+        let before = SystemTime::now();
         tokio::select! {
             _ = sh.shutdown.cancelled() => break,
             _ = check.tick() => {}
+        }
+        if slept(before, SystemTime::now(), period) {
+            sh.after_sleep();
         }
         // Not inside `select!`: this must run to the end.
         sh.check_link().await;
@@ -1455,7 +1459,34 @@ async fn supervise(sh: Arc<Shared>) {
     sh.publish();
 }
 
+/// Whether the computer slept during a wait of `period` (a clock set forward looks the same and
+/// does no harm).
+fn slept(before: SystemTime, now: SystemTime, period: Duration) -> bool {
+    now.duration_since(before)
+        .is_ok_and(|waited| waited > period + Duration::from_secs(30))
+}
+
 impl Shared {
+    /// The peers and trackers have forgotten this computer while it slept: every running
+    /// torrent announces and looks in the DHT now, and the router forwards the port again.
+    fn after_sleep(&self) {
+        tracing::info!("The computer was asleep: announcing again");
+        let sessions = self.view.lock().sessions.clone();
+        for session in [sessions.air, sessions.intake].into_iter().flatten() {
+            if let Some(dht) = session.get_dht() {
+                dht.wake();
+            }
+            session.with_torrents(|all| {
+                for (_, handle) in all {
+                    if handle.live().is_some() {
+                        handle.reannounce();
+                    }
+                }
+            });
+        }
+        self.extras.forward_again();
+    }
+
     fn set_notice(&self, text: Option<String>) {
         *self.notice.lock() = text;
     }
@@ -5161,6 +5192,16 @@ fn port_unavailable(e: &anyhow::Error) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_gap_in_a_short_wait_is_sleep() {
+        let before = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+        let second = Duration::from_secs(1);
+        let after = |secs| slept(before, before + Duration::from_secs(secs), second);
+        assert!(!after(1) && !after(20), "a slow computer");
+        assert!(after(60) && after(8 * 3600));
+        assert!(!slept(before, before - second, second), "the clock was set back");
+    }
     use std::time::UNIX_EPOCH;
 
     #[test]
