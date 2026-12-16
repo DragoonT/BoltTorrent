@@ -19,6 +19,7 @@ mod notify;
 mod peerinfo;
 mod pieces;
 pub mod plugins;
+mod qb_import;
 #[cfg(windows)]
 mod power;
 mod programs;
@@ -56,6 +57,7 @@ pub use plugins::{
     PluginSearchPage, PluginSettings, PluginUpdated, PluginsView, PythonState, PythonStatus,
     SavedFilter, SavedTab, SearchPlugin, SearchSession,
 };
+pub use qb_import::{QbImported, QbLook};
 pub use rss::{
     FOLDER_SEP, FeedOp, MAX_MAX_ARTICLES, PreviewItem, RssOptions, clean_folder, rule_preview,
     validate_expr,
@@ -177,6 +179,19 @@ impl Services {
 
     pub fn content_hint(&self, torrent: &TorrentRow) -> &'static str {
         self.state.content_hint(torrent)
+    }
+
+    /// `shutdown` while Windows is closing, which gives a program a few seconds: the list is
+    /// saved first, and the rest gets what is left of `wait`.
+    pub async fn shutdown_within(&self, wait: Duration) {
+        self.state.achievements.flush();
+        let engine = &self.state.engine;
+        if tokio::time::timeout(wait, engine.shutdown_with_timeout(wait))
+            .await
+            .is_err()
+        {
+            tracing::warn!("Windows is closing: BoltTorrent did not finish in {wait:?}");
+        }
     }
 
     /// Saves the torrent list and stops the engine's sessions before the runtime is dropped.
@@ -404,6 +419,17 @@ mod tests {
         assert_eq!(got.watch_dirs, ["D:\\Watch"]);
         assert_eq!(got.download_dir, elsewhere.download_dir, "changed elsewhere, kept");
         assert_eq!(got.behaviour.confirm_remove, !base.behaviour.confirm_remove);
+        services.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_log_off_saves_the_list_in_its_few_seconds() {
+        let data = tempfile::tempdir().unwrap();
+        let services = offline(data.path());
+        let list = data.path().join("seeds.json");
+        let _ = std::fs::remove_file(&list);
+        services.shutdown_within(Duration::from_secs(3)).await;
+        assert!(list.exists(), "saved");
         services.shutdown().await;
     }
 

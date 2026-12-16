@@ -7,7 +7,10 @@
 //! keeps the behaviour BoltTorrent had before them. Only Intake writes files: none of this ever
 //! moves, renames or deletes a file Air seeds.
 
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
 
 use serde::{Deserialize, Serialize};
 
@@ -177,6 +180,57 @@ pub struct AddOptions {
     /// The caller chose the files itself (the add dialog): the excluded names are not applied
     /// again on top of its choice.
     pub files_chosen: bool,
+    /// What the torrent brings along from another client (`qb_import`). Intake only.
+    pub carried: Option<Box<Carried>>,
+}
+
+/// A torrent's past in another client: its dates and counters, its renamed files and its own
+/// settings, so it goes on here as it was there.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Carried {
+    pub added_unix: Option<u64>,
+    /// None for an unfinished download.
+    pub finished_unix: Option<u64>,
+    pub uploaded_total: u64,
+    pub downloaded_total: u64,
+    pub seeding_secs: u64,
+    pub display_name: Option<String>,
+    pub tags: Vec<String>,
+    /// As in `Seed::renames`: the files already have these names on disk.
+    pub renames: BTreeMap<usize, Vec<String>>,
+    pub high_files: Vec<usize>,
+    pub limits: crate::share::SeedLimits,
+    pub up_limit_kib: Option<u32>,
+    pub down_limit_kib: Option<u32>,
+    pub sequential: bool,
+    pub first_last_pieces: bool,
+    pub super_seeding: bool,
+    pub forced: bool,
+    /// Where an unfinished download moves when it is done; None: it stays in its folder.
+    pub final_folder: Option<PathBuf>,
+}
+
+impl Carried {
+    /// Gives the new `seed` its past.
+    pub(crate) fn apply(self, seed: &mut crate::store::Seed) {
+        seed.added_unix = self.added_unix.unwrap_or(seed.added_unix);
+        seed.finished_unix = self.finished_unix;
+        seed.uploaded_total = self.uploaded_total;
+        seed.downloaded_total = self.downloaded_total;
+        seed.seeding_secs = self.seeding_secs;
+        seed.display_name = self.display_name;
+        seed.tags = self.tags;
+        seed.renames = self.renames;
+        seed.high_files = self.high_files;
+        seed.up_limit_kib = self.up_limit_kib;
+        seed.down_limit_kib = self.down_limit_kib;
+        seed.sequential = self.sequential;
+        seed.first_last_pieces = self.first_last_pieces;
+        seed.super_seeding = self.super_seeding;
+        seed.forced = self.forced;
+        seed.final_folder = self.final_folder;
+        seed.set_share_limits(self.limits);
+    }
 }
 
 /// `a` and `b` name the same folder, whatever the case and a trailing slash.

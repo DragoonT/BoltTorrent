@@ -506,6 +506,9 @@ pub struct AppModel {
     pub details: Option<String>,
     /// The tab the drawer opens at next (the row menu asks for Options).
     pub details_tab: Option<DetailsTab>,
+    /// A torrent just shown from anywhere: its row must be in the list, so the list on screen
+    /// drops the search and the filters that hide it, at its next draw.
+    pub reveal_row: Option<String>,
     pub search: String,
     pub brush: Option<Brush>,
     pub shares: Option<Vec<WindowShare>>,
@@ -520,7 +523,6 @@ pub struct AppModel {
     pub settings_open: bool,
     pub settings_section: SettingsSection,
     pub palette_open: bool,
-    pub hero_compact: bool,
     pub removing: Option<Vec<String>>,
     /// Rows picked with Ctrl/Shift for an action on several at once.
     pub picked: Vec<String>,
@@ -620,10 +622,15 @@ pub struct AppModel {
     /// The free space of the download folder's disk, for the line over the empty Intake
     /// (`free_space_of`): the folder asked about, the answer once it came, when it was asked.
     free: Option<(String, Option<u64>, std::time::Instant)>,
+    /// Torrents of qBittorrent on this computer that are not here yet, for the line over the
+    /// empty Intake (`qb_waiting`), and when it was asked.
+    qb_fresh: Option<(usize, std::time::Instant)>,
 }
 
 /// Settings → Network's first row, where «Выбрать адаптер» leads (`AppModel::pick_adapter`).
 pub const ADAPTER_ROW: &str = "set-air-adapter";
+/// Settings → Downloads' row that brings qBittorrent's torrents over (`AppModel::open_qb_import`).
+pub const QB_ROW: &str = "set-qb-import";
 /// How long an answer about free space stands before it is asked again.
 const FREE_EVERY: Duration = Duration::from_secs(30);
 
@@ -668,6 +675,7 @@ impl AppModel {
             selected: PerKind::default(),
             details: None,
             details_tab: None,
+            reveal_row: None,
             search: String::new(),
             brush: None,
             shares: None,
@@ -678,7 +686,6 @@ impl AppModel {
             settings_open: false,
             settings_section: SettingsSection::General,
             palette_open: false,
-            hero_compact: false,
             removing: None,
             picked: Vec::new(),
             range_anchor: None,
@@ -733,7 +740,9 @@ impl AppModel {
             last_save: None,
             remembered: None,
             free: None,
+            qb_fresh: None,
         };
+        m.win.locked = m.prefs.locked;
         // A change still waiting for its save is written before the app goes.
         cx.on_app_quit(|m: &mut AppModel, cx| {
             if m.layout_save.take().is_some() {
@@ -985,6 +994,10 @@ impl AppModel {
         self.history = Some(history);
         crate::format::set_eta_seconds(app.eta_seconds);
         self.app = Some(app.clone());
+        // Locked when it last closed, and there is no password any more: nothing to ask for.
+        if self.prefs.locked && app.behaviour.lock_hash.is_none() {
+            crate::views::session_ctl::set_locked(self, false, cx);
+        }
         self.confirmed_app = Some(app);
         self.log_lines = logs;
         if let Some(copy) = self.backend.damaged_settings() {
@@ -1008,8 +1021,11 @@ impl AppModel {
         self.take_update(update, cx);
         if let Some(start) = self.start.take() {
             // What the command line asks to show comes before what was open last time.
-            let plain = start == StartOptions::default();
-            self.apply_start(start, cx);
+            let plain = start == StartOptions::default() || self.win.locked;
+            // Nothing opens under the lock.
+            if !self.win.locked {
+                self.apply_start(start, cx);
+            }
             if plain {
                 self.restore_selected();
             }
@@ -1212,8 +1228,16 @@ impl AppModel {
 
     // ---- incoming files and links ------------------------------------------------------------
 
-    /// Dropped paths, pasted text or command-line items for the add dialog.
+    /// Dropped paths, pasted text or command-line items for the add dialog. Under the lock
+    /// they wait for the password.
     pub fn take_incoming(&mut self, items: &[String], cx: &mut Context<Self>) {
+        if self.win.locked {
+            use crate::views::session_ctl::{Held, hold};
+            if !items.is_empty() {
+                hold(self, Held::Items(items.to_vec()), cx);
+            }
+            return;
+        }
         let sources: Vec<Source> = items.iter().filter_map(|s| source_of(s)).collect();
         if sources.is_empty() {
             if !items.is_empty() {
@@ -1236,7 +1260,7 @@ impl AppModel {
     /// Things to add to a network: several, or one while the add dialog is open, are announced
     /// (they wait their turn).
     pub fn take_sources(&mut self, kind: Kind, sources: Vec<Source>, cx: &mut Context<Self>) {
-        // Without the dialog each one says for itself that it was added.
+        // Without the dialog they are all added now, and that says so itself.
         let asks = !crate::views::dialogs::quick::skips_dialog(self, kind);
         if asks && (sources.len() > 1 || self.gate.is_some()) {
             let n = sources.len();
@@ -1421,6 +1445,13 @@ impl AppModel {
         cx.notify();
     }
 
+    /// Selects a torrent named elsewhere than in the list, and brings its row into the list
+    /// whatever the list is narrowed to.
+    pub fn show_in_list(&mut self, hash: String, cx: &mut Context<Self>) {
+        self.reveal_row = Some(hash.clone());
+        self.select(Some(hash), cx);
+    }
+
     pub fn select(&mut self, hash: Option<String>, cx: &mut Context<Self>) {
         self.set_selected(hash);
         cx.notify();
@@ -1483,6 +1514,7 @@ impl AppModel {
     ) {
         if let Some(h) = &hash {
             self.set_selected(Some(h.clone()));
+            self.reveal_row = Some(h.clone());
         }
         let detached = self.prefs.layout.windows.details.open;
         if self.look() == Look::Tablo && !detached && self.tablo_panel_column() {
@@ -1810,7 +1842,17 @@ impl AppModel {
     /// Opens "Add links" with this text in it, or closes it (None).
     pub fn open_links(&mut self, text: Option<String>, cx: &mut Context<Self>) {
         self.links = text;
+        if self.links.is_none() {
+            self.after_links(cx);
+        }
         cx.notify();
+    }
+
+    /// «Add links» is gone: what waited for the add dialog before it comes up now.
+    fn after_links(&mut self, cx: &mut Context<Self>) {
+        if self.gate.is_none() && !self.inbox.is_empty() && !self.win.locked {
+            self.open_gate(None, cx);
+        }
     }
 
     /// Opens "Category, tags, limits" for these torrents, or closes it (None).
@@ -1867,9 +1909,16 @@ impl AppModel {
         cx.notify();
     }
 
+    /// Tablo's tiles are folded to one line (Ctrl+H).
+    pub fn hero_compact(&self) -> bool {
+        self.prefs.layout.tablo.compact
+    }
+
+    /// Classic has no tiles: there it does nothing.
     pub fn toggle_hero_compact(&mut self, cx: &mut Context<Self>) {
-        self.hero_compact = !self.hero_compact;
-        cx.notify();
+        if self.look() == Look::Tablo {
+            self.edit_layout(|l| l.tablo.compact = !l.tablo.compact, cx);
+        }
     }
 
     /// Whether a dialog is open: the global shortcuts wait while one is.
@@ -1919,6 +1968,7 @@ impl AppModel {
     /// Closes the dialog on top, if one is open (in the order they are drawn, top first).
     /// Ported dialogs that handle Esc themselves never get here.
     pub fn close_top_dialog(&mut self, cx: &mut Context<Self>) -> bool {
+        let links = self.links.is_some();
         // A question lies over every dialog: it goes first, unanswered.
         if self.win.confirm.take().is_some()
             || std::mem::take(&mut self.palette_open)
@@ -1936,6 +1986,9 @@ impl AppModel {
             || std::mem::take(&mut self.achievements_open)
             || std::mem::take(&mut self.health_open)
         {
+            if links && self.links.is_none() {
+                self.after_links(cx);
+            }
             cx.notify();
             return true;
         }
@@ -1978,6 +2031,7 @@ impl AppModel {
         if let Some(tray) = cx.try_global::<crate::tray::Tray>() {
             tray.sync_language();
         }
+        crate::shell::sync_language(cx);
         self.prefs.lang = l;
         self.save_prefs(cx);
         cx.refresh_windows();
@@ -2150,6 +2204,19 @@ impl AppModel {
         }
     }
 
+    /// Whether the window is locked, for the next start; not in the demo.
+    pub fn save_locked(&mut self, locked: bool) {
+        self.prefs.locked = locked;
+        if self.is_demo() {
+            return;
+        }
+        if let Some(path) = &self.prefs_path
+            && let Err(e) = crate::prefs::save_locked(path, locked)
+        {
+            eprintln!("Could not save the window's lock: {e:#}");
+        }
+    }
+
     /// Keeps the open tab and the selected torrent for the next start, once the clicks (or a
     /// held arrow key) rest for a moment. Runs at every change of the model: cheap when
     /// neither moved.
@@ -2310,13 +2377,18 @@ impl AppModel {
 
     /// Counts what each unfinished download received since the last snapshot (`Received`);
     /// one that finished or left is forgotten.
-    fn note_received(&mut self, s: &Snapshot) {
+    pub(crate) fn note_received(&mut self, s: &Snapshot) {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());
         let fetching = |t: &&Torrent| t.kind == Kind::Intake && !t.finished;
-        self.received
-            .retain(|h, _| s.torrents.iter().filter(fetching).any(|t| &t.info_hash == h));
+        let still: HashSet<&str> = s
+            .torrents
+            .iter()
+            .filter(fetching)
+            .map(|t| t.info_hash.as_str())
+            .collect();
+        self.received.retain(|h, _| still.contains(h.as_str()));
         for t in s.torrents.iter().filter(fetching) {
             self.received.entry(t.info_hash.clone()).or_default().note(
                 t.progress_bytes,
@@ -2420,6 +2492,39 @@ impl AppModel {
         {
             eprintln!("Could not save the window's settings: {e:#}");
         }
+    }
+
+    /// How many torrents of qBittorrent could come over, as last answered (0 until the first
+    /// answer); asked again when the answer is half a minute old.
+    pub fn qb_waiting(&mut self, cx: &mut Context<Self>) -> usize {
+        let (known, fresh) = match self.qb_fresh {
+            Some((n, at)) => (n, at.elapsed() < FREE_EVERY),
+            None => (0, false),
+        };
+        if !fresh {
+            self.qb_fresh = Some((known, std::time::Instant::now()));
+            let call = self.backend.qb_look();
+            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                if let Ok(look) = call.await {
+                    let _ = this.update(cx, |m, cx| {
+                        if let Some((n, _)) = m.qb_fresh.as_mut()
+                            && *n != look.fresh
+                        {
+                            *n = look.fresh;
+                            cx.notify();
+                        }
+                    });
+                }
+            })
+            .detach();
+        }
+        known
+    }
+
+    /// «Перенести…»: Settings → Downloads, brought to the row that does it and lit.
+    pub fn open_qb_import(&mut self, cx: &mut Context<Self>) {
+        self.settings_start = Some(format!("jump:{QB_ROW}"));
+        self.open_settings(true, Some(SettingsSection::Downloads), cx);
     }
 
     /// The free space on `folder`'s disk as last answered (`None` until the first answer);
@@ -2576,14 +2681,16 @@ impl AppModel {
                     let _ = waits.send(ok);
                 }
                 match res {
+                    // Changed here again meanwhile: the next save is what differs from this one,
+                    // not from what the Web UI may have saved since.
+                    Ok(()) if m.app_dirty => {
+                        m.confirmed_app = Some(sending);
+                        m.flush_app_settings(cx);
+                    }
                     Ok(()) => {
                         let confirmed = fresh.unwrap_or(sending);
                         m.confirmed_app = Some(confirmed.clone());
-                        if m.app_dirty {
-                            m.flush_app_settings(cx);
-                        } else {
-                            m.app = Some(confirmed);
-                        }
+                        m.app = Some(confirmed);
                     }
                     Err(e) => {
                         if let Some(fresh) = fresh {
@@ -2887,7 +2994,7 @@ impl AppModel {
             Some("palette") => self.palette_open = true,
             Some("lock") => self.win.locked = true,
             Some("confirm") => {
-                let n = crate::views::session_ctl::active(&self.list_torrents());
+                let n = crate::views::session_ctl::active_now(self);
                 self.win.confirm = Some(crate::views::session_ctl::exit_question(
                     n,
                     std::rc::Rc::new(|_, _| {}),

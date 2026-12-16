@@ -23,7 +23,7 @@ use gpui_kit::{
 
 use crate::{
     api::{AfterDone, ContentHint, Kind, ShareTry, SpeedMode, StateName},
-    format::{ago, bytes, clock, ratio, speed},
+    format::{ago, bytes, journal_time, ratio, speed},
     i18n::{L, Lang, lang},
     model::{AppModel, Lane},
     present::{EventTone, content_glyph, event_for, event_text, event_tone},
@@ -417,7 +417,8 @@ impl SideView {
                     .w(px(38.))
                     .flex_shrink_0()
                     .text_color(p.text_3)
-                    .child(clock(r.at_unix, false)),
+                    .whitespace_nowrap()
+                    .child(journal_time(r.at_unix, now_unix())),
             )
             .child(div().flex_1().min_w_0().child(text))
             .map(|this| match r.hash {
@@ -429,7 +430,7 @@ impl SideView {
                     .tooltip(tip(L("Show in the list", "Показать в списке")))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let hash = hash.clone();
-                        this.model.update(cx, |m, cx| m.select(Some(hash), cx));
+                        this.model.update(cx, |m, cx| m.show_in_list(hash, cx));
                     })),
                 None => this.tooltip(tip(r.raw)),
             })

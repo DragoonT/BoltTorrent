@@ -902,6 +902,9 @@ struct HistF {
     disk: Vec<f64>,
 }
 
+/// Torrents of the demo's qBittorrent.
+const DEMO_QB: usize = 87;
+
 struct State {
     /// Tests: no snapshot goes out, as while the engine restarts a session.
     #[cfg(test)]
@@ -910,6 +913,9 @@ struct State {
     #[cfg(test)]
     refuse: Option<String>,
     opts: DemoOptions,
+    /// The import from qBittorrent: how far it is, and whether it is over.
+    qb_at: Option<usize>,
+    qb_imported: bool,
     r: Rng,
     hash_n: u32,
     now: u64,
@@ -966,6 +972,8 @@ impl State {
             quiet: false,
             #[cfg(test)]
             refuse: None,
+            qb_at: None,
+            qb_imported: false,
             r: Rng::new(20261207),
             hash_n: 0,
             now,
@@ -3800,6 +3808,34 @@ impl Backend for DemoBackend {
             };
             s.emit();
             Ok(())
+        })
+    }
+
+    fn qb_look(&self) -> Call<QbLook> {
+        self.now(|s| {
+            Ok(QbLook {
+                total: DEMO_QB,
+                fresh: if s.qb_imported { 0 } else { DEMO_QB },
+                ..QbLook::default()
+            })
+        })
+    }
+
+    fn qb_progress(&self) -> Option<(usize, usize)> {
+        self.state.lock().qb_at.map(|i| (i, DEMO_QB))
+    }
+
+    fn qb_import(&self, _stopped: bool) -> Call<QbImported> {
+        self.state.lock().qb_at = Some(DEMO_QB / 3);
+        self.later(900, |s| {
+            s.qb_at = None;
+            s.qb_imported = true;
+            Ok(QbImported {
+                added: DEMO_QB - 1,
+                without_files: 2,
+                already: 0,
+                failed: vec![("Old show".into(), "No file of it is chosen in qBittorrent".into())],
+            })
         })
     }
 

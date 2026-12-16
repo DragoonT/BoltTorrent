@@ -129,12 +129,17 @@ fn a_category_is_renamed_in_its_row(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_refused_value_is_told_when_settings_closes(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Tablo);
+    // Only in the active window does a box learn that it was left.
+    w.cx.update(|window, _| window.activate_window());
+    w.settle();
     let up = |w: &mut Win| w.read(|m| m.engine_now().expect("settings").upload_limit_kib);
     let was = up(&mut w);
     let type_in = |w: &mut Win, text: &str| {
         w.update_model(|m, cx| m.open_settings(true, Some(SettingsSection::Speed), cx));
         w.frames(2);
-        let b = w.boxes_on_screen().into_iter().find(|(_, p)| ["no limit", "без предела"].contains(&p.as_str()));
+        // The first box of the page that may stay empty: the upload limit.
+        let no_limit = ["no limit", "без предела"];
+        let b = (w.boxes_on_screen().into_iter()).find(|(_, p)| no_limit.contains(&p.as_str()));
         w.click(&b.expect("the upload limit's box").0);
         w.keys("ctrl-a");
         w.type_text(text);
@@ -146,7 +151,11 @@ fn a_refused_value_is_told_when_settings_closes(cx: &mut TestAppContext) {
     w.update_model(|m, cx| m.open_settings(false, None, cx));
     w.frames(3);
     assert_eq!((told(&mut w), up(&mut w)), (1, was));
+    // A press on another section takes the caret out of the box first.
     type_in(&mut w, "13x");
+    w.cx.update(|window, cx| window.blur(cx));
+    w.settle();
+    assert_eq!(told(&mut w), 1, "the error under the box says it");
     w.update_model(|m, cx| m.open_settings(true, Some(SettingsSection::General), cx));
     w.frames(3);
     assert_eq!((told(&mut w), up(&mut w)), (2, was));

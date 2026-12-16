@@ -15,7 +15,7 @@ use gpui_kit::{
     AnyElement, AppContext as _, ClickEvent, Context, Div, DragMoveEvent, FontWeight,
     InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement as _, Pixels,
     Point, SharedString, StatefulInteractiveElement as _, Styled as _, TextRun, Transformation,
-    Window, div, point, prelude::FluentBuilder as _, px, radians,
+    Window, div, prelude::FluentBuilder as _, px, radians,
 };
 
 use crate::{
@@ -261,13 +261,14 @@ fn pct(f: f64) -> String {
         Lang::En => "%",
         Lang::Ru => " %",
     };
-    if p >= 99.95 {
+    if p >= 100. {
         return format!("100{sign}");
     }
     if p <= 0. {
         return format!("0{sign}");
     }
-    let s = format!("{p:.1}");
+    // 100% only when everything is there.
+    let s = format!("{:.1}", p.min(99.9));
     let s = match lang() {
         Lang::Ru => s.replace('.', ","),
         Lang::En => s,
@@ -1505,11 +1506,11 @@ impl ClassicView {
             .on_action(cx.listener(|this, _: &tablo::RowMenu, window, cx| {
                 let Some(i) = this.cur_index(cx) else { return };
                 let h = this.rows[i].clone();
-                let at = this
-                    .scroll
-                    .bounds_for_item(i)
-                    .map(|b| point(b.left() + px(40.), b.bottom()))
-                    .unwrap_or_else(|| window.mouse_position());
+                let at = crate::views::list::viewport::Rows::under(
+                    &this.scroll,
+                    i,
+                    theme::row_h(ROW_H),
+                );
                 this.open_row_menu(h, at, true, window, cx);
             }))
             .on_action(cx.listener(|this, _: &tablo::PickAll, _, cx| {
@@ -1568,7 +1569,29 @@ impl ClassicView {
             )
             .debug_selector(|| "cl-intake-folder-change".into())
             .on_click(move |_, _, cx| hints::pick_download_dir(model.clone(), cx));
-            hints::folder_line(&folder, free, change.into_any_element(), true, p)
+            let line = hints::folder_line(&folder, free, change.into_any_element(), true, p);
+            let qb = self.model.update(cx, |m, cx| m.qb_waiting(cx));
+            let model = self.model.clone();
+            let qb_line = (qb > 0).then(|| {
+                let go = ui::tool_button(
+                    "cl-intake-qb-go",
+                    ui::Btn::Outline,
+                    "log-in",
+                    Some(hints::qb_button()),
+                    true,
+                    p,
+                )
+                .debug_selector(|| "cl-intake-qb-go".into())
+                .on_click(move |_, _, cx| model.update(cx, |m, cx| m.open_qb_import(cx)));
+                hints::qb_line(qb, go.into_any_element(), true, p)
+            });
+            div()
+                .id("cl-intake-hints")
+                .flex()
+                .flex_col()
+                .gap(px(6.))
+                .child(line)
+                .children(qb_line)
         } else {
             return None;
         };
@@ -1716,6 +1739,7 @@ mod tests {
         crate::i18n::set_lang(Lang::En);
         assert_eq!(pct(0.642), "64.2%");
         assert_eq!(pct(1.0), "100%");
+        assert_eq!(pct(0.99999), "99.9%", "100% only when it is all there");
         assert_eq!(pct(0.0), "0%");
         crate::i18n::set_lang(Lang::Ru);
         assert_eq!(pct(0.094), "9,4 %");
