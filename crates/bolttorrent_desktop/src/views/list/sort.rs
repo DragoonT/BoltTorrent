@@ -19,7 +19,7 @@ fn order_of(s: StateName) -> u8 {
     match s {
         StateName::Error => 0,
         StateName::WaitingAdapter | StateName::WaitingNetwork => 1,
-        StateName::Checking => 2,
+        StateName::Checking | StateName::Moving => 2,
         StateName::Downloading => 3,
         StateName::Seeding => 4,
         StateName::Queued => 5,
@@ -29,9 +29,9 @@ fn order_of(s: StateName) -> u8 {
 }
 
 /// How much of a torrent is there (`shareOf` of List.tsx): the check while checking, else the
-/// chosen bytes on disk; and, once finished with a ratio limit, how far it is to that limit.
+/// chosen bytes on disk (how far the move is while its files are moved); and, once finished with a ratio limit, how far it is to that limit.
 pub fn share_of(t: &Torrent) -> (f64, Option<f64>) {
-    let share = if t.state == StateName::Checking {
+    let share = if t.state.on_files() {
         t.check_fraction.unwrap_or(0.0) as f64
     } else if t.selected_bytes > 0 {
         t.progress_bytes as f64 / t.selected_bytes as f64
@@ -222,7 +222,7 @@ pub fn passes(kind: Kind, f: Filter, t: &Torrent) -> bool {
         (Kind::Air, Filter::Waiting) => matches!(t.state, S::Paused | S::WaitingAdapter),
         (Kind::Air, Filter::Done) => true,
         (Kind::Intake, Filter::Active) => {
-            !t.finished && matches!(t.state, S::Downloading | S::Checking)
+            !t.finished && matches!(t.state, S::Downloading | S::Checking | S::Moving)
         }
         (Kind::Intake, Filter::Waiting) => {
             !t.finished && matches!(t.state, S::Queued | S::Paused | S::WaitingNetwork)

@@ -465,3 +465,21 @@ fn a_menu_line_goes_the_way_it_was_drawn(cx: &mut TestAppContext) {
     command(&mut w, RowAct::Resume, Some(&failed));
     assert_ne!(states(&mut w, &[failed]), [StateName::Error]);
 }
+
+/// While its files are moved the row says so, with how far it is, and stays among its filter's.
+#[gpui_kit::test]
+fn a_download_says_that_its_files_are_moved(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    let done = downloads_in(&mut w, &[StateName::Done]).remove(0);
+    w.update_model(|m, cx| {
+        let call = m.backend().move_storage(&done, "E:\\New".into());
+        m.act("", call, cx).detach();
+    });
+    let row = w.read(|m| m.torrent(&done).unwrap().clone());
+    assert_eq!(row.state, StateName::Moving);
+    assert_eq!(crate::present::line(&row, None), "moving files · 43%");
+    assert!(crate::views::list::sort::passes(Kind::Intake, crate::model::Filter::Done, &row));
+    let share = crate::views::list::sort::share_of(&row).0;
+    assert!((share - 0.43).abs() < 0.001, "the bar is the move's: {share}");
+    w.wait(|m| m.torrent(&done).unwrap().state == StateName::Done);
+}

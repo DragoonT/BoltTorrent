@@ -298,7 +298,7 @@ function stateMatches(f, x) {
   switch (f) {
     case "downloading": return dl;
     case "seeding": return ul;
-    case "completed": return ul || s === "stoppedUP";
+    case "completed": return ul || s === "stoppedUP" || (s === "moving" && x.progress === 1);
     case "running": return !stopped;
     case "stopped": return stopped;
     case "active": return active;

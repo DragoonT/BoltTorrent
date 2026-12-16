@@ -3521,21 +3521,28 @@ impl Backend for DemoBackend {
     }
 
     fn move_storage(&self, hash: &str, folder: String) -> Call<()> {
-        if let Err(e) = self
+        let before = match self
             .now(|s| {
-                if s.find(hash)?.t.kind == Kind::Air {
+                let t = &mut s.find(hash)?.t;
+                if t.kind == Kind::Air {
                     bail!("Air's files are never moved: they are seeded where they are");
                 }
-                Ok(())
+                let before = t.state;
+                t.state = StateName::Moving;
+                t.check_fraction = Some(0.43);
+                s.emit();
+                Ok(before)
             })
             .now_or_never_result()
         {
-            return ready(Err(e));
-        }
+            Ok(before) => before,
+            Err(e) => return ready(Err(e)),
+        };
         let hash = hash.to_owned();
         self.later(900, move |s| {
             let t = s.find(&hash)?;
             t.t.folder = format!("{folder}\\{}", t.t.original_name);
+            (t.t.state, t.t.check_fraction) = (before, None);
             // It stood on a full disk: from the new place it goes on.
             if t.t.state == StateName::Error {
                 t.t.state = StateName::Downloading;

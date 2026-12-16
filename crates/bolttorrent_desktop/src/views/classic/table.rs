@@ -179,7 +179,8 @@ fn eta(t: &Torrent) -> Option<u64> {
 fn no_eta(t: &Torrent) -> &'static str {
     if t.finished
         || t.kind == Kind::Air
-        || matches!(t.state, StateName::Checking | StateName::Error)
+        || t.state.on_files()
+        || t.state == StateName::Error
     {
         "—"
     } else {
@@ -206,7 +207,7 @@ fn rank(t: &Torrent) -> u8 {
     match t.state {
         StateName::Downloading => 0,
         StateName::Seeding => 1,
-        StateName::Checking => 2,
+        StateName::Checking | StateName::Moving => 2,
         StateName::Queued => 3,
         StateName::WaitingAdapter | StateName::WaitingNetwork => 4,
         StateName::Paused => 5,

@@ -373,7 +373,7 @@ mod tests {
     #[test]
     fn only_what_runs_is_marked() {
         use StateName::*;
-        for state in [Paused, Queued, Checking, Done, Error, Seeding, WaitingNetwork] {
+        for state in [Paused, Queued, Checking, Moving, Done, Error, Seeding, WaitingNetwork] {
             let mut t = download();
             t.seeders = Some(0);
             t.stalled_secs = 9000;

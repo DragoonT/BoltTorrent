@@ -199,6 +199,7 @@ fn both_move_paths_preserve_a_destination_created_after_preflight() {
         total: 4,
         done: 0,
         logged: Instant::now(),
+        share: &Default::default(),
     };
     assert!(move_file(&src, &dst, &mut progress, None).is_err());
     assert!(copy_to_volume(&src, &dst, &mut progress, None).is_err());
@@ -295,6 +296,11 @@ fn shutdown_during_move(timed: bool) {
         let moved = engine.move_storage(&hash, root.join("out"));
         tokio::task::yield_now().await;
         assert!(engine.shared.moving.lock().contains_key(&hash));
+        let state = || engine.snapshot().torrents[0].state.clone();
+        assert_eq!(state(), SeedState::Moving { fraction: 0.0 });
+        engine.shared.move_shares.lock()[&hash].set(1, 4);
+        engine.shared.publish();
+        assert_eq!(state(), SeedState::Moving { fraction: 0.25 });
         let shutdown = async {
             if timed {
                 engine.shutdown_with_timeout(Duration::ZERO).await;
@@ -311,6 +317,9 @@ fn shutdown_during_move(timed: bool) {
         assert_eq!(store.find(&hash).unwrap().folder, root.join("out"));
         assert_eq!(fs::read(root.join("out/file")).unwrap(), b"data");
         moved.await.unwrap();
+        assert!(engine.shared.move_shares.lock().is_empty());
+        engine.shared.publish();
+        assert!(!matches!(engine.snapshot().torrents[0].state, SeedState::Moving { .. }));
     });
 }
 
@@ -364,6 +373,7 @@ async fn completion_respects_a_manual_move_and_reports_only_after_the_move() {
     sh.store.lock().settings.move_completed_to = Some(root.join("out"));
     for h in [&hash, &other] {
         sh.store.lock().find_mut(h).unwrap().finished_unix = Some(2);
+        sh.waits_to_move(h);
         sh.pending_moves.lock().push_back(PendingMove {
             hash: h.clone(),
             from: root.join("in"),
@@ -371,11 +381,15 @@ async fn completion_respects_a_manual_move_and_reports_only_after_the_move() {
             done_event: true,
         });
     }
+    sh.publish();
+    assert!(engine.snapshot().torrents.iter().all(|t| t.move_waits));
     engine
         .move_storage(&hash, root.join("manual"))
         .await
         .unwrap();
     sh.run_pending_moves().await;
+    sh.publish();
+    assert!(!engine.snapshot().torrents.iter().any(|t| t.move_waits));
     assert_eq!(fs::read(root.join("manual/file")).unwrap(), b"data");
     assert_eq!(fs::read(root.join("out/other")).unwrap(), b"also");
     assert_eq!(

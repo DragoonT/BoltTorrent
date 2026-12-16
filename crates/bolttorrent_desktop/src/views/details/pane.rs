@@ -343,7 +343,7 @@ impl DetailsView {
         let track = p.piece_miss;
         let fill_c = match t.state {
             StateName::Seeding | StateName::Done => p.green,
-            StateName::Checking => p.amber,
+            StateName::Checking | StateName::Moving => p.amber,
             StateName::Error => p.red,
             StateName::Paused | StateName::Queued if !t.finished => p.gray,
             _ => p.blue,

@@ -163,11 +163,11 @@ impl ListView {
     /// without a map, `fill` (the share as it glides to the latest, see [`fill_of`]) lit from
     /// the left.
     fn strip_cells(&self, t: &Torrent, n: usize, fill: f32) -> Vec<f32> {
-        if t.finished || (t.kind == Kind::Air && t.state != StateName::Checking) {
-            return vec![1.; n];
-        }
-        if t.state == StateName::Checking {
+        if t.state.on_files() {
             return meters::cells_from_left(fill, n);
+        }
+        if t.finished || t.kind == Kind::Air {
+            return vec![1.; n];
         }
         match self.haves.get(&t.info_hash) {
             Some(h) if h.pieces > 0 => meters::cells_of(h, n),
@@ -238,7 +238,7 @@ impl ListView {
 
         let icon_c = if tn == Tone::Red {
             p.red
-        } else if sp > 0 || t.state == StateName::Checking {
+        } else if sp > 0 || t.state.on_files() {
             p.text
         } else {
             p.text_3
@@ -411,7 +411,7 @@ impl ListView {
 
         let (share, seed) = share_of(t);
         let shares_now =
-            t.state != StateName::Checking && (t.kind == Kind::Air || t.finished || seed.is_some());
+            !t.state.on_files() && (t.kind == Kind::Air || t.finished || seed.is_some());
         let pct = if shares_now {
             ratio(copies(t))
         } else {
@@ -684,10 +684,10 @@ fn fit_story(window: &mut Window, story: &str, room: f32) -> String {
     story.to_owned()
 }
 
-/// How full a row's strip is without a piece map: the check's progress while it checks,
+/// How full a row's strip is without a piece map: how far the check or the move of the files is,
 /// else the share of the wanted bytes here.
 fn fill_of(t: &Torrent) -> f32 {
-    if t.state == StateName::Checking {
+    if t.state.on_files() {
         return t.check_fraction.unwrap_or(0.);
     }
     if t.selected_bytes > 0 {
@@ -720,6 +720,9 @@ fn copies_title(t: &Torrent) -> String {
 }
 
 fn progress_title(t: &Torrent) -> String {
+    if t.state == StateName::Moving {
+        return crate::present::line(t, None);
+    }
     let (share, seed) = share_of(t);
     let limit = t.ratio_limit.unwrap_or(0.0) as f64;
     match seed {

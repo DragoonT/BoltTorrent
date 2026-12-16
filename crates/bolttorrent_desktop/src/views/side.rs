@@ -525,7 +525,7 @@ impl SideView {
                 matches!(
                     t.state,
                     StateName::Downloading | StateName::Queued | StateName::Checking
-                )
+                ) || (t.state == StateName::Moving && !t.finished)
             })
             .count();
         let mut done: Vec<_> = list.iter().filter(|t| t.finished).collect();

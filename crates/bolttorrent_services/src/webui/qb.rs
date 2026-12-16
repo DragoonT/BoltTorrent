@@ -102,6 +102,7 @@ pub fn state_name(t: &TorrentRow) -> &'static str {
                 "checkingDL"
             }
         }
+        SeedState::Moving { .. } => "moving",
         SeedState::Paused | SeedState::Done => {
             if done || t.pause_reason == Some(PauseReason::Ratio) {
                 "stoppedUP"
@@ -465,7 +466,7 @@ pub fn filter_matches(filter: &str, obj: &Map<String, Value>) -> bool {
             | "pausedUP"
             | "queuedUP"
             | "forcedUP"
-    );
+    ) || state == "moving" && obj.get("progress").and_then(Value::as_f64) == Some(1.0);
     let stopped = matches!(state, "stoppedDL" | "stoppedUP" | "pausedDL" | "pausedUP");
     let active = up > 0
         || down > 0
@@ -563,6 +564,10 @@ mod tests {
         assert_eq!(state_name(&air), "checkingUP");
         air.state = SeedState::WaitingAdapter;
         assert_eq!(state_name(&air), "stalledUP");
+        assert_eq!(
+            state_name(&row(SeedState::Moving { fraction: 0.5 })),
+            "moving"
+        );
         let mut e = row(SeedState::Error);
         e.error = Some("File not found: D:\\x".into());
         assert_eq!(state_name(&e), "missingFiles");

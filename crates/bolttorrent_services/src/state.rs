@@ -499,10 +499,14 @@ const COUNTDOWN: u64 = 60;
 
 fn busy(t: &TorrentRow) -> bool {
     t.kind == Kind::Intake
-        && matches!(
-            t.state,
-            SeedState::Downloading | SeedState::Queued | SeedState::Checking { .. }
-        )
+        && (t.move_waits
+            || matches!(
+                t.state,
+                SeedState::Downloading
+                    | SeedState::Queued
+                    | SeedState::Checking { .. }
+                    | SeedState::Moving { .. }
+            ))
 }
 
 /// True once every download that was seen under way has really finished. Pausing a download by
@@ -557,6 +561,19 @@ impl Completion {
         self.timer = None;
         self.waiting.is_empty() && snap.intake_link.is_up() && !snap.torrents.iter().any(busy)
     }
+
+    /// Stops a countdown that no longer holds; true when there was one. Files on their way to
+    /// another folder only put it off: it starts again once they are there.
+    fn interrupt(&mut self, snap: &Snapshot) -> bool {
+        if self.timer.is_none() || (snap.intake_link.is_up() && !snap.torrents.iter().any(busy)) {
+            return false;
+        }
+        self.timer = None;
+        let moving = |t: &&TorrentRow| matches!(t.state, SeedState::Moving { .. });
+        let moved = snap.torrents.iter().filter(moving);
+        self.waiting.extend(moved.map(|t| t.info_hash.clone()));
+        true
+    }
 }
 
 /// Starts the countdown when Intake is up and the last download has finished.
@@ -565,8 +582,7 @@ pub fn watch_after_done(state: &Arc<AppState>, snap: &Snapshot) {
     let settings = state.settings.lock();
     let action = settings.after_done;
     let mut completion = state.completion.lock();
-    if completion.timer.is_some() && (!snap.intake_link.is_up() || snap.torrents.iter().any(busy)) {
-        completion.timer = None;
+    if completion.interrupt(snap) {
         let _ = state.events.send(ServiceEvent::AfterDoneCancelled);
     }
     if !snap.intake_link.is_up()
@@ -665,6 +681,27 @@ mod tests {
             &mut w,
             &snap(vec![row("a", SeedState::Seeding, true)])
         ));
+    }
+
+    /// The computer does not sleep over files on their way to another drive.
+    #[test]
+    fn a_download_is_done_once_its_files_are_moved() {
+        let mut w = HashSet::new();
+        downloads_done(&mut w, &snap(vec![row("a", SeedState::Downloading, false)]));
+        let mut waits = row("a", SeedState::Seeding, true);
+        waits.move_waits = true;
+        assert!(!downloads_done(&mut w, &snap(vec![waits])), "its turn has not come");
+        let moving = || snap(vec![row("a", SeedState::Moving { fraction: 0.5 }, true)]);
+        assert!(!downloads_done(&mut w, &moving()));
+        let there = || snap(vec![row("a", SeedState::Seeding, true)]);
+        assert!(downloads_done(&mut w, &there()));
+        // A move that starts in the countdown puts it off until the files are there.
+        let mut c = Completion::default();
+        c.start();
+        assert!(c.interrupt(&moving()));
+        assert!(!downloads_done(&mut c.waiting, &moving()));
+        assert!(downloads_done(&mut c.waiting, &there()));
+        assert!(!c.interrupt(&moving()), "nothing was counting down");
     }
 
     #[test]

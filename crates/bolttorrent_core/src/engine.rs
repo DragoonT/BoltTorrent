@@ -347,6 +347,8 @@ struct Shared {
     /// Downloads whose files are being moved, with their new folder. They stay out of the
     /// session until the move ends, and their new paths count as taken.
     moving: Mutex<HashMap<String, PathBuf>>,
+    /// How far each of them is, and the just finished ones waiting for their turn to move.
+    move_shares: Mutex<HashMap<String, Arc<moves::MoveShare>>>,
     /// Moves release op_lock for slow copies. Shutdown still needs their commit or rollback.
     moves_in_flight: tokio::sync::RwLock<()>,
     /// Finished downloads waiting to be moved to `move_completed_to`, oldest first. One worker
@@ -496,6 +498,7 @@ impl Engine {
             upload_limiter,
             supervisor: Mutex::new(None),
             moving: Mutex::new(HashMap::new()),
+            move_shares: Mutex::new(HashMap::new()),
             moves_in_flight: tokio::sync::RwLock::new(()),
             pending_moves: Mutex::new(VecDeque::new()),
             move_worker: AtomicBool::new(false),
@@ -3387,6 +3390,7 @@ impl Shared {
         let hash = seed.info_hash.as_str();
         self.telemetry.lock().remove_seed(hash);
         self.pending_moves.lock().retain(|p| p.hash != hash);
+        self.move_shares.lock().remove(hash);
         self.move_failures.lock().remove(hash);
 
         if let Some(session) = session {
@@ -4259,6 +4263,7 @@ impl Shared {
                     if seed.kind == Kind::Intake && (move_done_to || seed.final_folder.is_some()) {
                         // Reported done after the move (`report_done`), so what runs on
                         // completion finds the files where they stay.
+                        self.waits_to_move(&seed.info_hash);
                         self.pending_moves.lock().push_back(PendingMove {
                             hash: seed.info_hash.clone(),
                             from: seed.folder.clone(),
@@ -4531,6 +4536,16 @@ impl Shared {
             let secs = |(hash, obs): (&String, &Observation)| (hash.clone(), obs.running_secs(now));
             telemetry.observed.iter().map(secs).collect()
         };
+        // Moving with how far it is, or only waiting for its turn.
+        let moves: HashMap<String, Option<f32>> = {
+            let moving = self.moving.lock();
+            let shares = self.move_shares.lock();
+            let of = |(hash, share): (&String, &Arc<moves::MoveShare>)| {
+                let fraction = moving.contains_key(hash).then(|| share.fraction());
+                (hash.clone(), fraction)
+            };
+            shares.iter().map(of).collect()
+        };
         let metadata = self.metadata.lock().clone();
         let errors = self.seed_errors.lock().clone();
         let mut rows = Vec::with_capacity(seeds.len());
@@ -4673,6 +4688,10 @@ impl Shared {
                 }
                 row.seeders = row.trackers.iter().filter_map(|t| t.seeders).max();
                 row.leechers = row.trackers.iter().filter_map(|t| t.leechers).max();
+            }
+            match moves.get(&seed.info_hash) {
+                Some(&Some(fraction)) => row.state = SeedState::Moving { fraction },
+                waits => row.move_waits = waits.is_some(),
             }
             if let Some(error) = errors.get(&seed.info_hash)
                 && (seed.kind == Kind::Air || session.is_some())

@@ -96,6 +96,8 @@ pub(super) struct Journal {
     entries: Vec<Entry>,
     #[serde(skip)]
     path: PathBuf,
+    #[serde(skip)]
+    pub(super) share: Arc<MoveShare>,
 }
 
 impl Journal {
@@ -130,6 +132,7 @@ impl Journal {
             to: to.into(),
             entries,
             path,
+            share: Arc::default(),
         };
         fs::create_dir_all(data.join("moves"))?;
         crate::store::save_json(&plan.path, &plan)?;
@@ -174,6 +177,7 @@ impl Journal {
                 .fold(0u64, |n, e| n.saturating_add(e.original.bytes)),
             done: 0,
             logged: Instant::now(),
+            share: &self.share,
         };
         let mut pending = Vec::new();
         // Preflight every entry before changing even one. A detached volume must not
@@ -207,6 +211,7 @@ impl Journal {
             );
             move_file(&src, &dst, &mut progress, Some(&self.receipt(i, forward)))?;
             progress.done = progress.done.saturating_add(stamp.bytes);
+            progress.report(0);
         }
         Ok(())
     }

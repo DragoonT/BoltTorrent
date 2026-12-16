@@ -57,6 +57,11 @@ pub enum SeedState {
     Checking {
         fraction: f32,
     },
+    /// The files are on their way to another folder: neither seeding nor downloading
+    /// meanwhile. `fraction` is 0.0..=1.0.
+    Moving {
+        fraction: f32,
+    },
     /// Announced to the tracker with everything on disk: this is "seeding".
     Seeding,
     Downloading,
@@ -228,6 +233,8 @@ pub struct TorrentRow {
     pub down_speed_bps: u64,
     pub eta_secs: Option<u64>,
     pub finished: bool,
+    /// Just finished, and its files wait for their turn to move to the folder they stay in.
+    pub move_waits: bool,
     pub finished_unix: Option<u64>,
     pub ratio_limit: Option<f32>,
     pub pause_reason: Option<PauseReason>,

@@ -211,7 +211,7 @@ impl Status {
         use StateName as S;
         match self {
             Status::All => true,
-            Status::Downloading => t.state == S::Downloading,
+            Status::Downloading => t.state == S::Downloading || (t.state == S::Moving && !t.finished),
             Status::Seeding => t.state == S::Seeding,
             Status::Completed => complete(t),
             Status::Paused => matches!(t.state, S::Paused | S::Done),
@@ -227,7 +227,8 @@ pub fn complete(t: &Torrent) -> bool {
     t.finished
         || (t.selected_bytes > 0
             && t.progress_bytes >= t.selected_bytes
-            && !matches!(t.state, StateName::Checking | StateName::Error))
+            && !t.state.on_files()
+            && t.state != StateName::Error)
 }
 
 /// The site of a tracker host, the way a sidebar groups them: "bt4.example.net" → "example.net".

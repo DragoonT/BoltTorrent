@@ -964,6 +964,7 @@ fn torrent(t: &core::TorrentRow, content: &str) -> Torrent {
         SeedState::WaitingAdapter => (StateName::WaitingAdapter, None),
         SeedState::WaitingNetwork => (StateName::WaitingNetwork, None),
         SeedState::Checking { fraction } => (StateName::Checking, Some(fraction)),
+        SeedState::Moving { fraction } => (StateName::Moving, Some(fraction)),
         SeedState::Seeding => (StateName::Seeding, None),
         SeedState::Downloading => (StateName::Downloading, None),
         SeedState::Queued => (StateName::Queued, None),
