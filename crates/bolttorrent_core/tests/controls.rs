@@ -1231,3 +1231,62 @@ async fn a_blocklist_is_asked_for_until_it_loads_and_kept_on_disk() {
     assert!(!copy.exists());
     engine.shutdown().await;
 }
+/// A .torrent of 120 bytes that declares billions of pieces, or pieces of no size, saved by a
+/// version that took it: the program starts, says what is wrong with it, and the rest works.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_crafted_torrent_in_the_saved_list_is_a_fault_of_its_own() {
+    init_logs();
+    let tmp = tempfile::tempdir().unwrap();
+    let cfg = test_config(tmp.path());
+    let tracker = FakeTracker::start().await;
+    let good = make_single(tmp.path(), 1, &tracker).await;
+    let engine = start(&cfg).await;
+    engine.add(&good.torrent_file, tmp.path()).await.unwrap();
+    engine.shutdown().await;
+
+    let mut store = bolttorrent_core::store::Store::load(cfg.data_dir().join("seeds.json")).unwrap();
+    let mut bad = Vec::new();
+    for (length, piece_length) in [(4_000_000_000u64, 1), (40_000, 0)] {
+        for kind in [Kind::Air, Kind::Intake] {
+            let bytes = format!(
+                "d4:infod6:lengthi{length}e4:name4:evil12:piece lengthi{piece_length}e6:pieces20:\
+                 aaaaaaaaaaaaaaaaaaaa{}ee",
+                if kind == Kind::Air { "6:source1:x" } else { "" }
+            );
+            let meta = librqbit::torrent_from_bytes(bytes.as_bytes()).unwrap();
+            let hash = meta.info_hash.as_string();
+            let file = tmp.path().join(format!("{hash}.torrent"));
+            std::fs::write(&file, &bytes).unwrap();
+            let mut seed = store.seeds[0].clone();
+            seed.info_hash = hash.clone();
+            seed.torrent_file = file;
+            seed.kind = kind;
+            seed.total_bytes = length;
+            store.seeds.push(seed);
+            bad.push(hash);
+        }
+    }
+    store.save().unwrap();
+
+    let engine = start(&cfg).await;
+    wait_until("the good one seeds", 20, || {
+        row(&engine, &good.hash).state == SeedState::Seeding
+    })
+    .await;
+    wait_until("each bad one says why", 10, || {
+        bad.iter().all(|hash| row(&engine, hash).error.is_some())
+    })
+    .await;
+    for hash in &bad {
+        let r = row(&engine, hash);
+        assert_eq!(r.state, SeedState::Error);
+        assert!(r.error.unwrap().contains("Corrupt .torrent file"));
+        // Whatever is done to it, the program stays.
+        let _ = engine.set_paused(hash, true).await;
+        let _ = engine.set_paused(hash, false).await;
+        let _ = engine.recheck(hash).await;
+        engine.remove(hash, false).await.unwrap();
+    }
+    assert_eq!(row(&engine, &good.hash).state, SeedState::Seeding);
+    engine.shutdown().await;
+}
