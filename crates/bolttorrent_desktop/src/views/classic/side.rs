@@ -493,7 +493,7 @@ impl ClassicView {
         let refs: Vec<&crate::api::Torrent> = f.all.to_vec();
         let any_tracker = f.all.iter().any(|t| !t.trackers.is_empty());
         let tracker_items: Vec<Item> = if any_tracker {
-            find::tracker_groups(&refs, 8)
+            find::tracker_groups(&refs, 8, self.tracker.as_ref())
         } else {
             Vec::new()
         }
