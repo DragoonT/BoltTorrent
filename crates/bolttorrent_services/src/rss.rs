@@ -881,6 +881,21 @@ impl Rss {
         Ok(clean)
     }
 
+    /// The rules that file into the category `from` file into `to` (it was renamed).
+    pub fn rename_category(&self, from: &str, to: &str) -> anyhow::Result<()> {
+        let mut d = self.data.lock();
+        let before = d.rules.clone();
+        let mut changed = false;
+        for c in d.rules.iter_mut().filter_map(|r| r.category.as_mut()) {
+            changed |= bolttorrent_core::adding::rename_in(c, from, to);
+        }
+        if changed && let Err(e) = files::save(&self.file, &*d) {
+            d.rules = before;
+            return Err(e.context("The RSS rules still have the category's old name"));
+        }
+        Ok(())
+    }
+
     /// The items a rule takes now, newest first, whether added already or not: what it
     /// matches, with its episode memory and its "ignore for N days" played over the items in
     /// date order.
@@ -1216,14 +1231,15 @@ pub async fn apply_rules(state: &Arc<AppState>) {
             rss.give_up(&p.item_id);
             continue;
         };
+        // A category that is gone is left out: the rule's tags and folder still hold.
+        let known = p
+            .category
+            .as_ref()
+            .and_then(|c| snap.settings.categories.iter().find(|x| &x.name == c));
+        let category = known.map(|c| c.name.clone());
         // the rule's folder, else its category's folder, else the download folder
-        let category_dir = p.category.as_ref().and_then(|c| {
-            snap.settings
-                .categories
-                .iter()
-                .find(|x| &x.name == c)
-                .and_then(|x| x.folder.as_ref().map(|f| f.to_string_lossy().into_owned()))
-        });
+        let category_dir =
+            known.and_then(|x| x.folder.as_ref().map(|f| f.to_string_lossy().into_owned()));
         let folder = p
             .folder
             .clone()
@@ -1249,10 +1265,10 @@ pub async fn apply_rules(state: &Arc<AppState>) {
                 tracing::info!("RSS: rule \"{}\" added \"{}\"", p.rule, p.title);
                 rss.mark_downloaded(&p.item_id);
                 rss.accept(&p.rule_id, p.when, &p.episodes);
-                if (p.category.is_some() || !p.tags.is_empty())
+                if (category.is_some() || !p.tags.is_empty())
                     && let Err(e) = state
                         .engine
-                        .set_torrent_meta(&hash, None, p.category.clone(), p.tags.clone())
+                        .set_torrent_meta(&hash, None, category, p.tags.clone())
                         .await
                 {
                     tracing::warn!(
@@ -1558,6 +1574,23 @@ mod tests {
         assert_eq!(rss.options(), RssOptions::default());
         let saved = std::fs::read_to_string(dir.path().join("rss.json")).unwrap();
         assert!(saved.contains("\"syntax\": 1"), "{saved}");
+    }
+
+    #[test]
+    fn rules_follow_a_renamed_category() {
+        let dir = tempfile::tempdir().unwrap();
+        let rss = Rss::load(dir.path());
+        let of = |c: &str| Rule {
+            category: Some(c.to_owned()),
+            ..rule("x", "")
+        };
+        rss.set_rules(vec![of("Films"), of("Films/Old"), of("Filmstrips")]).unwrap();
+        rss.rename_category("Films", "Cinema").unwrap();
+        let names = |r: &Rss| -> Vec<String> {
+            r.rules().into_iter().filter_map(|r| r.category).collect()
+        };
+        assert_eq!(names(&rss), ["Cinema", "Cinema/Old", "Filmstrips"]);
+        assert_eq!(names(&Rss::load(dir.path())), ["Cinema", "Cinema/Old", "Filmstrips"]);
     }
 
     #[test]

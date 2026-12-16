@@ -1183,6 +1183,7 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
                             WindowAction::TaskbarCreated => cx.update(shell::taskbar_created),
                             WindowAction::SettingsChanged => {
                                 cx.update(|cx| live.sync_tray(offscreen, cx));
+                                model.update(cx, |m, cx| m.refresh_app_settings(cx));
                             }
                             WindowAction::Quit => {
                                 // "Confirm on exit" (Behaviour): the window comes up and asks.

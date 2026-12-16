@@ -441,7 +441,7 @@ impl SideView {
         let m = self.model.read(cx);
         let settings = m.snap.as_deref().map(|s| &s.settings);
         let mode = settings.map_or(SpeedMode::Full, |s| s.speed_mode);
-        let quiet = speed(settings.map_or(0, |s| s.quiet_upload_bps));
+        let quiet = speed(settings.map_or(0, |s| u64::from(s.quiet_up_kib()) * 1024));
         let explain = match (mode, lang()) {
             (SpeedMode::Full, _) => L(
                 "Sending as fast as the adapter allows.",

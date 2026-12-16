@@ -457,3 +457,69 @@ async fn completion_checks_again_and_copies_the_torrent_files() {
     engine.shutdown().await;
     source.stop().await;
 }
+
+/// Removing a category by mistake and taking it back: the torrents are filed as before, and one
+/// in automatic mode is in it again. A new name goes to the torrents, the watched folders and
+/// the categories inside.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_category_comes_back_with_its_torrents_and_takes_a_new_name() {
+    use bolttorrent_core::adding::{Filed, WatchFolder};
+    init_logs();
+    let tmp = tempfile::tempdir().unwrap();
+    let tracker = FakeTracker::start().await;
+    let tor = make_single(tmp.path(), 2, &tracker).await;
+    let source = serve(&tor, &tracker).await;
+    let engine = start(&test_config(tmp.path())).await;
+    engine.set_save_path(Some(tmp.path().join("downloads"))).await.unwrap();
+    let films = tmp.path().join("Films");
+    let list = vec![
+        Category { name: "Films".into(), folder: Some(films.clone()) },
+        Category { name: "Films/Old".into(), folder: None },
+    ];
+    engine.set_categories(list.clone()).await.unwrap();
+    engine
+        .set_adding(AddingSettings {
+            watch: vec![WatchFolder {
+                folder: tmp.path().join("watch"),
+                category: Some("Films/Old".into()),
+                ..WatchFolder::default()
+            }],
+            ..adding(&engine)
+        })
+        .await
+        .unwrap();
+    let hash = engine
+        .add_request(bolttorrent_core::AddRequest {
+            opts: AddOptions {
+                auto_tmm: Some(true),
+                category: Some("Films".into()),
+                ..AddOptions::default()
+            },
+            ..intake(Source::File(tor.torrent_file.clone()), tmp.path().join("ignored"))
+        })
+        .await
+        .unwrap();
+    wait_until("downloaded", 30, || row(&engine, &hash).finished).await;
+
+    engine.set_categories(Vec::new()).await.unwrap();
+    let r = row(&engine, &hash);
+    assert_eq!((r.category, r.auto_tmm), (None, false));
+    let filed = Filed { info_hash: hash.clone(), category: "Films".into(), auto_tmm: true };
+    engine.restore_categories(list, vec![filed]).await.unwrap();
+    let r = row(&engine, &hash);
+    assert_eq!((r.category.as_deref(), r.auto_tmm), (Some("Films"), true));
+    assert_eq!(r.folder, films, "the files are where they were");
+
+    engine.rename_category("Films", " Cinema ").await.unwrap();
+    let r = row(&engine, &hash);
+    assert_eq!((r.category.as_deref(), r.auto_tmm), (Some("Cinema"), true));
+    assert_eq!(r.folder, films);
+    let s = engine.snapshot().settings.clone();
+    let names: Vec<&str> = s.categories.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["Cinema", "Cinema/Old"]);
+    assert_eq!(s.adding.watch[0].category.as_deref(), Some("Cinema/Old"));
+    assert!(engine.rename_category("Films", "X").await.is_err(), "it has another name now");
+    assert!(engine.rename_category("Cinema", "").await.is_err());
+    engine.shutdown().await;
+    drop(source);
+}

@@ -1,12 +1,13 @@
 //! Small JSON files in the data folder (rss.json, indexers.json, schedule.json), ids and time.
 
 use std::{
-    path::Path,
+    path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
 
 use serde::{Serialize, de::DeserializeOwned};
+use serde_json::Value;
 
 pub fn now_unix() -> u64 {
     SystemTime::now()
@@ -42,12 +43,12 @@ pub fn new_id(seed: &str) -> String {
 }
 
 /// The previous good version of `path`, kept by `save`.
-fn backup_of(path: &Path) -> std::path::PathBuf {
+fn backup_of(path: &Path) -> PathBuf {
     path.with_extension("json.bak")
 }
 
 /// A name for a damaged file that no earlier one has: `x.json.bad-<unix time>[-n]`.
-fn bad_name(path: &Path) -> std::path::PathBuf {
+fn bad_name(path: &Path) -> PathBuf {
     let stamp = now_unix();
     let mut n = 0u32;
     loop {
@@ -107,6 +108,77 @@ pub fn load<T: DeserializeOwned + Default>(path: &Path) -> T {
                     T::default()
                 }
             }
+        }
+    }
+}
+
+/// The part of `v` a `T` can be read from: a value it refuses is left out by itself, down to
+/// one key of a group or one line of a list. `wrap` puts a part into its place in the whole.
+/// Every key of `T` and of its groups must be optional.
+fn readable<T: DeserializeOwned>(v: &Value, wrap: &dyn Fn(Value) -> Value) -> Option<Value> {
+    let reads = |v: &Value| T::deserialize(wrap(v.clone())).is_ok();
+    if reads(v) {
+        return Some(v.clone());
+    }
+    let rest = match v {
+        Value::Object(m) => Value::Object(
+            m.iter()
+                .filter_map(|(k, v)| {
+                    let in_place = |v| wrap(Value::Object([(k.clone(), v)].into_iter().collect()));
+                    Some((k.clone(), readable::<T>(v, &in_place)?))
+                })
+                .collect(),
+        ),
+        Value::Array(list) => Value::Array(
+            list.iter()
+                .filter_map(|v| readable::<T>(v, &|v| wrap(Value::Array(vec![v]))))
+                .collect(),
+        ),
+        _ => return None,
+    };
+    reads(&rest).then_some(rest)
+}
+
+/// What can be read of a JSON object, and the object without the values that cannot. None when
+/// all of it can.
+pub fn by_parts<T: DeserializeOwned + Default>(bytes: &[u8]) -> (T, Option<Value>) {
+    if bytes.trim_ascii().is_empty() {
+        return (T::default(), None);
+    }
+    if let Ok(v) = serde_json::from_slice(bytes) {
+        return (v, None);
+    }
+    let rest = serde_json::from_slice::<Value>(bytes)
+        .ok()
+        .filter(Value::is_object)
+        .and_then(|v| readable::<T>(&v, &|v| v))
+        .unwrap_or_else(|| Value::Object(Default::default()));
+    (T::deserialize(&rest).unwrap_or_default(), Some(rest))
+}
+
+/// Reads a file of settings by its parts: one bad value must not take the others with it. The
+/// damaged file is kept as `.bad-<time>` (returned, to tell the user) and replaced by what
+/// could be read of it, so that the next save has something to write into.
+pub fn load_by_parts<T: DeserializeOwned + Default>(path: &Path) -> (T, Option<PathBuf>) {
+    let Ok(bytes) = std::fs::read(path) else {
+        return (T::default(), None);
+    };
+    let (value, rest) = by_parts(&bytes);
+    let Some(rest) = rest else {
+        return (value, None);
+    };
+    let bad = bad_name(path);
+    let kept = std::fs::write(&bad, &bytes)
+        .map_err(anyhow::Error::from)
+        .and_then(|()| bolttorrent_core::store::save_json(path, &rest));
+    match kept {
+        Ok(()) => {
+            tracing::warn!("{} is damaged; kept as {}", path.display(), bad.display());
+            (value, Some(bad))
+        }
+        Err(e) => {
+            tracing::warn!("{} is damaged; could not set it aside: {e:#}", path.display());
+            (value, None)
         }
     }
 }

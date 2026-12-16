@@ -94,9 +94,7 @@ impl DemoBackend {
         self.now(|s| {
             s.settings.alt.up_kib = up_kib.filter(|&k| k > 0);
             s.settings.alt.down_kib = down_kib.filter(|&k| k > 0);
-            if let Some(k) = s.settings.alt.up_kib {
-                s.settings.quiet_upload_bps = u64::from(k) * 1024;
-            }
+
             s.emit();
             Ok(())
         })

@@ -212,15 +212,19 @@ impl SettingsView {
     }
 
     /// Sets the ratio new downloads seed to («Отменить» puts the old one back).
-    fn set_ratio(&mut self, r: Option<f32>, cx: &mut Context<Self>) {
+    pub(super) fn set_ratio(&mut self, r: Option<f32>, cx: &mut Context<Self>) {
         let Some(old) = self.engine(cx).map(|s| s.default_ratio_limit) else {
             return;
         };
-        let what = L(
-            "Couldn't change the ratio limit",
-            "Не удалось сменить предел раздачи",
+        self.change_engine(
+            L(
+                "Couldn't change the ratio limit",
+                "Не удалось сменить предел раздачи",
+            ),
+            cx,
+            move |s| s.default_ratio_limit = r,
+            move |b| b.set_default_ratio(r),
+            move |this, cx| this.set_ratio(old, cx),
         );
-        self.call(what, cx, move |b| b.set_default_ratio(r));
-        self.saved(move |this, cx| this.set_ratio(old, cx), cx);
     }
 }

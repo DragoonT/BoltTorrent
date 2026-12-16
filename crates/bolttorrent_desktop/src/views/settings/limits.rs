@@ -107,17 +107,19 @@ impl SettingsView {
                 } else {
                     (s.alt.up_kib, v)
                 };
-                let what = L(
-                    "Couldn't change the Quiet mode's limits",
-                    "Не удалось сменить пределы режима «Тихо»",
-                );
-                self.call(what, cx, move |b| b.set_alt_limits(up, down));
-                let (old_up, old_down) = (s.alt.up_kib, s.alt.down_kib);
-                self.saved(
-                    move |this, cx| {
-                        this.call(what, cx, move |b| b.set_alt_limits(old_up, old_down))
-                    },
+                let old = if key == Key::AltUp { s.alt.up_kib } else { s.alt.down_kib };
+                self.change_engine(
+                    L(
+                        "Couldn't change the Quiet mode's limits",
+                        "Не удалось сменить пределы режима «Тихо»",
+                    ),
                     cx,
+                    move |s| {
+                        s.alt.up_kib = up;
+                        s.alt.down_kib = down;
+                    },
+                    move |b| b.set_alt_limits(up, down),
+                    move |this, cx| this.save_limit_number(key, old, cx),
                 );
             }
             Key::Inactive => self.save_share(cx, |x| x.inactive_mins = v),
@@ -153,18 +155,16 @@ impl SettingsView {
     }
 
     fn send_share(&mut self, old: ShareSettings, new: ShareSettings, cx: &mut Context<Self>) {
-        let next = new.clone();
-        self.call(
+        let (next, shown) = (new.clone(), new.clone());
+        self.change_engine(
             L(
                 "Couldn't change the share limits",
                 "Не удалось сменить пределы раздачи",
             ),
             cx,
+            move |s| s.share = shown.clone(),
             move |b| b.set_share_settings(next),
-        );
-        self.saved(
             move |this, cx| this.save_share(cx, move |x| *x = carry(x, &new, &old)),
-            cx,
         );
     }
 
@@ -181,18 +181,16 @@ impl SettingsView {
     }
 
     fn send_rules(&mut self, old: PeerRules, new: PeerRules, cx: &mut Context<Self>) {
-        let next = new.clone();
-        self.call(
+        let (next, shown) = (new.clone(), new.clone());
+        self.change_engine(
             L(
                 "Couldn't change the connection rules",
                 "Не удалось сменить правила соединений",
             ),
             cx,
+            move |s| s.rules = shown.clone(),
             move |b| b.set_peer_rules(next),
-        );
-        self.saved(
             move |this, cx| this.save_rules(cx, move |r| *r = carry(r, &new, &old)),
-            cx,
         );
     }
 

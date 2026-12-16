@@ -88,6 +88,30 @@ pub struct AppSettings {
     pub behaviour: crate::behaviour::WindowBehaviour,
 }
 
+/// `now` with the fields that differ between `base` and `next` as in `next`, those of nested
+/// groups one by one (the lock's password and the title's speeds are both in `behaviour`).
+pub(crate) fn merged(now: &AppSettings, base: &AppSettings, next: &AppSettings) -> AppSettings {
+    use serde_json::Value;
+    fn put(now: &mut Value, base: &Value, next: &Value) {
+        if let (Value::Object(n), Value::Object(b), Value::Object(x)) = (&mut *now, base, next) {
+            for (k, v) in x {
+                let was = b.get(k).unwrap_or(&Value::Null);
+                if was != v {
+                    put(n.entry(k.clone()).or_insert(Value::Null), was, v);
+                }
+            }
+        } else {
+            *now = next.clone();
+        }
+    }
+    let json = |s: &AppSettings| serde_json::to_value(s);
+    let (Ok(mut out), Ok(b), Ok(x)) = (json(now), json(base), json(next)) else {
+        return next.clone();
+    };
+    put(&mut out, &b, &x);
+    serde_json::from_value(out).unwrap_or_else(|_| next.clone())
+}
+
 fn enabled() -> bool {
     true
 }
@@ -204,23 +228,21 @@ pub fn update_window_json(
     bolttorrent_core::store::save_json(path, &map)
 }
 
+/// `window.json` before the services start, whatever can be read of it.
+fn peek(data_dir: &Path) -> Saved {
+    std::fs::read(data_dir.join("window.json"))
+        .map(|b| crate::files::by_parts(&b).0)
+        .unwrap_or_default()
+}
+
 /// The log level the window last chose, read before anything logs.
 pub fn saved_log_level(data_dir: &Path) -> String {
-    std::fs::read(data_dir.join("window.json"))
-        .ok()
-        .and_then(|b| serde_json::from_slice::<Saved>(&b).ok())
-        .and_then(|s| s.log_level)
-        .unwrap_or_else(default_log_level)
+    peek(data_dir).log_level.unwrap_or_else(default_log_level)
 }
 
 /// What to do about new versions, read before the services start (`update::install_at_start`).
 pub fn saved_update_mode(data_dir: &Path) -> crate::update::UpdateMode {
-    std::fs::read(data_dir.join("window.json"))
-        .ok()
-        .and_then(|b| serde_json::from_slice::<Saved>(&b).ok())
-        .and_then(|s| s.behaviour)
-        .unwrap_or_default()
-        .updates
+    peek(data_dir).behaviour.unwrap_or_default().updates
 }
 
 pub struct AppState {
@@ -252,6 +274,8 @@ pub struct AppState {
     pub schedule: crate::schedule::Scheduler,
     pub achievements: crate::achievements::Achievements,
     settings_file: PathBuf,
+    /// `window.json` as it was found, when some of it could not be read.
+    pub damaged: Option<PathBuf>,
     /// The qBittorrent-compatible Web UI and WebAPI (`webui`).
     pub webui: crate::webui::WebUi,
     /// Notifications, e-mail and the "on added" program (`alerts.json`).
@@ -280,10 +304,10 @@ impl AppState {
     ) -> Self {
         let data_dir = engine.data_dir().to_path_buf();
         let settings_file = data_dir.join("window.json");
-        let saved: Saved = std::fs::read(&settings_file)
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default();
+        let (saved, damaged): (Saved, _) = {
+            let _guard = WINDOW_JSON_LOCK.lock();
+            crate::files::load_by_parts(&settings_file)
+        };
         let cfg = engine.config();
         let watch_dir = saved.watch_dir.unwrap_or_default();
         // one watch folder before there were several
@@ -326,7 +350,14 @@ impl AppState {
             eta_seconds: saved.eta_seconds,
             behaviour: saved
                 .behaviour
-                .and_then(|b| b.tidied().ok())
+                .and_then(|b| {
+                    // Only the lock's password can be refused: no password opens such a lock.
+                    let without_lock = crate::behaviour::WindowBehaviour {
+                        lock_hash: None,
+                        ..b.clone()
+                    };
+                    b.tidied().or_else(|_| without_lock.tidied()).ok()
+                })
                 .unwrap_or_default(),
         };
         if let Err(e) = logging
@@ -364,6 +395,7 @@ impl AppState {
             schedule: crate::schedule::Scheduler::load(&data_dir),
             achievements: crate::achievements::Achievements::load(&data_dir),
             settings_file,
+            damaged,
             webui: crate::webui::WebUi::load(&data_dir),
             alerts: crate::alerts::AlertStore::load(&data_dir),
             plugins: crate::plugins::Plugins::load(&data_dir),

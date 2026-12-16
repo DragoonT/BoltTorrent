@@ -276,6 +276,10 @@ impl Backend for LiveBackend {
         self.call(async move |s| s.set_limits(upload_kib, download_kib).await)
     }
 
+    fn set_normal_limits(&self, upload_kib: Option<u32>, download_kib: Option<u32>) -> Call<()> {
+        self.call(async move |s| s.set_normal_limits(upload_kib, download_kib).await)
+    }
+
     fn set_network(&self, kind: Kind, net: NetworkSettings) -> Call<()> {
         self.call(async move |s| {
             s.set_network(kind.into(), net.dht, net.utp, net.lsd, net.upnp)
@@ -355,12 +359,21 @@ impl Backend for LiveBackend {
         self.call(async move |s| Ok(s.logs().into_iter().map(log_line).collect()))
     }
 
+    fn damaged_settings(&self) -> Option<String> {
+        let copy = self.services.damaged_settings()?;
+        Some(copy.display().to_string())
+    }
+
     fn app_settings(&self) -> Call<AppSettings> {
         self.call(async move |s| Ok(s.app_settings().into()))
     }
 
     fn set_app_settings(&self, s: AppSettings) -> Call<()> {
         self.call(async move |services| services.set_app_settings(s.into()).await)
+    }
+
+    fn edit_app_settings(&self, base: AppSettings, next: AppSettings) -> Call<()> {
+        self.call(async move |s| s.change_app_settings(base.into(), next.into()).await)
     }
 
     fn free_space(&self, path: &str) -> Call<Option<u64>> {
@@ -487,22 +500,16 @@ impl Backend for LiveBackend {
     }
 
     fn set_categories(&self, categories: Vec<Category>) -> Call<()> {
-        self.call(async move |s| {
-            s.set_categories(
-                categories
-                    .into_iter()
-                    .map(|c| core::Category {
-                        name: c.name,
-                        folder: c
-                            .folder
-                            .map(|f| f.trim().to_owned())
-                            .filter(|f| !f.is_empty())
-                            .map(PathBuf::from),
-                    })
-                    .collect(),
-            )
-            .await
-        })
+        self.call(async move |s| s.set_categories(core_categories(categories)).await)
+    }
+
+    fn rename_category(&self, from: &str, to: &str) -> Call<()> {
+        let (from, to) = (from.to_owned(), to.to_owned());
+        self.call(async move |s| s.rename_category(&from, &to).await)
+    }
+
+    fn restore_categories(&self, categories: Vec<Category>, filed: Vec<Filed>) -> Call<()> {
+        self.call(async move |s| s.restore_categories(core_categories(categories), filed).await)
     }
 
     fn ban_peer(&self, addr: &str) -> Call<()> {
@@ -828,13 +835,16 @@ fn log_line(line: service::LogLine) -> LogLine {
 
 fn snapshot(services: &Services, s: &core::Snapshot) -> Snapshot {
     let adapter = services.adapter_name();
-    convert_snapshot(
+    let mut out = convert_snapshot(
         s,
         services.quiet_upload_bps(),
         services.network(),
         &adapter,
         |row| services.content_hint(row),
-    )
+    );
+    out.settings.schedule_now = services.schedule_now();
+    (out.settings.air_port_fixed, out.settings.intake_port_fixed) = services.fixed_ports();
+    out
 }
 
 fn convert_snapshot(
@@ -886,6 +896,9 @@ fn convert_snapshot(
         notice: s.notice.clone(),
         settings: EngineSettings {
             quiet_upload_bps,
+            schedule_now: None,
+            air_port_fixed: None,
+            intake_port_fixed: None,
             dht,
             utp,
             max_active_downloads: settings.max_active_downloads,
@@ -1469,6 +1482,19 @@ impl From<Schedule> for service::Schedule {
             down_kib: v.down_kib,
         }
     }
+}
+
+fn core_categories(list: Vec<Category>) -> Vec<core::Category> {
+    list.into_iter()
+        .map(|c| core::Category {
+            name: c.name,
+            folder: c
+                .folder
+                .map(|f| f.trim().to_owned())
+                .filter(|f| !f.is_empty())
+                .map(PathBuf::from),
+        })
+        .collect()
 }
 
 impl From<service::AppSettings> for AppSettings {

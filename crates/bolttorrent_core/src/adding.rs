@@ -365,6 +365,28 @@ fn class(p: &[char], c: char) -> Option<(bool, usize)> {
 
 // ---- automatic torrent management ------------------------------------------------------------
 
+/// How a torrent was filed before its category went or changed (`Engine::restore_categories`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Filed {
+    pub info_hash: String,
+    pub category: String,
+    pub auto_tmm: bool,
+}
+
+/// `name` after the category `from` was renamed to `to`: itself, or the one inside it
+/// ("Films/Old" of "Films"). Whether it changed.
+pub fn rename_in(name: &mut String, from: &str, to: &str) -> bool {
+    let new = if name == from {
+        to.to_owned()
+    } else if let Some(rest) = name.strip_prefix(from).and_then(|r| r.strip_prefix('/')) {
+        format!("{to}/{rest}")
+    } else {
+        return false;
+    };
+    *name = new;
+    true
+}
+
 /// The folder of a category in automatic mode: its own folder; a subcategory ("A/B") without
 /// one takes its parent's folder with its last part added; else the download folder.
 pub fn category_folder(

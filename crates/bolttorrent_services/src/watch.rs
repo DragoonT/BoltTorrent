@@ -81,13 +81,13 @@ pub async fn run(state: Arc<AppState>) {
 fn request(path: &Path, dir: &Path, download_dir: &str, settings: &EngineSettings) -> AddRequest {
     let adding: &AddingSettings = &settings.adding;
     let opts: WatchFolder = adding.watch_folder(dir).cloned().unwrap_or_default();
-    let category_dir = opts.category.as_deref().and_then(|c| {
-        settings
-            .categories
-            .iter()
-            .find(|x| x.name == c)
-            .and_then(|x| x.folder.clone())
-    });
+    // The engine refuses a category it does not have. One removed since must not stop the
+    // folder: its torrents come without a category.
+    let category = opts
+        .category
+        .as_deref()
+        .and_then(|c| settings.categories.iter().find(|x| x.name == c));
+    let category_dir = category.and_then(|x| x.folder.clone());
     let folder = opts
         .save_path
         .clone()
@@ -102,7 +102,7 @@ fn request(path: &Path, dir: &Path, download_dir: &str, settings: &EngineSetting
         ratio_limit: settings.default_ratio_limit,
         opts: AddOptions {
             layout: opts.layout,
-            category: opts.category,
+            category: category.map(|c| c.name.clone()),
             // A folder of its own wins over automatic mode.
             auto_tmm: opts.save_path.is_some().then_some(false),
             ..AddOptions::default()
@@ -233,6 +233,12 @@ mod tests {
         assert_eq!(req.folder, PathBuf::from("D:\\dl"));
         assert!(req.start_paused);
         assert_eq!(req.opts, AddOptions::default());
+        // The category was removed: the torrent still comes, without it.
+        settings.categories.clear();
+        let req = request(f, Path::new("D:\\Watch\\Films"), "D:\\dl", &settings);
+        assert_eq!(req.folder, PathBuf::from("D:\\dl"));
+        assert_eq!(req.opts.category, None);
+        assert_eq!(req.opts.layout, Some(ContentLayout::NoSubfolder));
     }
 
     #[test]

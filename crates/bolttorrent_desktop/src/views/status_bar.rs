@@ -254,25 +254,20 @@ impl Render for StatusBarView {
         let limits = settings
             .as_ref()
             .filter(|s| {
-                s.download_limit_kib.is_some()
-                    || s.upload_limit_kib.is_some()
-                    || s.speed_mode == SpeedMode::Quiet
+                let (up, down) = s.limits_now();
+                up.is_some() || down.is_some()
             })
             .map(|s| {
-                let down = s
-                    .download_limit_kib
-                    .map_or_else(|| L("none", "нет").to_owned(), kib);
-                let up = if s.speed_mode == SpeedMode::Quiet {
-                    let q = speed(s.quiet_upload_bps);
-                    if ru {
-                        format!("тихо, {q}")
+                let (up, down) = s.limits_now();
+                let show = |k: Option<u32>| k.map_or_else(|| L("none", "нет").to_owned(), kib);
+                let (mut up, down) = (show(up), show(down));
+                if s.speed_mode == SpeedMode::Quiet {
+                    up = if ru {
+                        format!("тихо, {up}")
                     } else {
-                        format!("quiet, {q}")
-                    }
-                } else {
-                    s.upload_limit_kib
-                        .map_or_else(|| L("none", "нет").to_owned(), kib)
-                };
+                        format!("quiet, {up}")
+                    };
+                }
                 format!("{}: ↓ {down} · ↑ {up}", L("limits", "пределы"))
             });
 
