@@ -1250,6 +1250,9 @@ impl AppModel {
         if self.shown != shown {
             self.shown = shown;
             if shown {
+                // What was earned meanwhile is greeted now.
+                let list = std::mem::take(&mut self.achievements);
+                self.set_achievements(list, cx);
                 cx.notify();
             }
         }

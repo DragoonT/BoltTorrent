@@ -4,11 +4,14 @@
 use futures::executor::block_on;
 use gpui_kit::{Modifiers, TestAppContext, point, px};
 
-use super::{Win, open};
+use super::{Win, open, open_on};
 use crate::{
-    api::{Kind, LimitChoice, SeedLimits, ShareAction, Torrent},
-    model::{DetailsTab, PaneTab},
-    prefs::Look,
+    api::{
+        Kind, LimitChoice, SeedLimits, ShareAction, Torrent,
+        demo::{DemoBackend, DemoOptions},
+    },
+    model::{DetailsTab, PaneTab, StartOptions},
+    prefs::{Look, Prefs},
 };
 
 /// The torrent as the engine has it now, once the window has it too.
@@ -285,4 +288,67 @@ fn the_tracker_box_empties_for_another_torrent(cx: &mut TestAppContext) {
         t.kind == Kind::Intake && t.info_hash != a.info_hash
     });
     assert_eq!(boxed.value(&mut w.cx), "");
+}
+
+/// The peers are asked for again and again only while the pane is seen: not folded, not under
+/// Statistics, not with the window in the tray. Unfolded, they load at once.
+#[gpui_kit::test]
+fn unseen_details_ask_for_nothing(cx: &mut TestAppContext) {
+    use std::sync::{Arc, atomic::Ordering};
+    let demo = Arc::new(DemoBackend::without_clock(DemoOptions::default()));
+    let (prefs, start) = (Prefs::default(), StartOptions::default());
+    let mut w = open_on(cx, Look::Classic, demo.clone(), prefs, start);
+    pane(&mut w, PaneTab::Peers, |t| t.peers_connected > 0);
+    let asked = |w: &mut Win| {
+        let n = || demo.peers_asked.load(Ordering::Relaxed);
+        let before = n();
+        for _ in 0..5 {
+            w.cx.executor().advance_clock(std::time::Duration::from_millis(1600));
+            w.frames(1);
+        }
+        n() - before
+    };
+    assert!(asked(&mut w) >= 4, "seen: they refresh");
+    let hide: [(&str, fn(&mut crate::model::AppModel, bool, &mut gpui_kit::Context<crate::model::AppModel>)); 3] = [
+        ("folded", |m, on, cx| m.fold_pane(on, cx)),
+        ("Statistics", |m, on, cx| if on { m.open_stats(cx) } else { m.close_stats(cx) }),
+        ("tray", |m, on, cx| m.set_shown(!on, cx)),
+    ];
+    for (what, set) in hide {
+        w.update_model(|m, cx| set(m, true, cx));
+        w.frames(2);
+        assert_eq!(asked(&mut w), 0, "{what}");
+        let n = demo.peers_asked.load(std::sync::atomic::Ordering::Relaxed);
+        w.update_model(|m, cx| set(m, false, cx));
+        w.frames(2);
+        let now = demo.peers_asked.load(std::sync::atomic::Ordering::Relaxed);
+        assert!(now > n || what == "tray", "{what}: back at once");
+        assert!(asked(&mut w) >= 4, "{what}: back");
+    }
+}
+
+/// An award earned while the window is in the tray is greeted when it is back.
+#[gpui_kit::test]
+fn an_award_waits_for_the_window(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    let list = block_on(w.read(|m| m.backend()).achievements()).unwrap();
+    let mut one = list.iter().find(|a| a.earned()).expect("an earned award").clone();
+    (one.seen, one.past) = (false, false);
+    w.update_model(|m, cx| {
+        m.achievements_shown.clear();
+        m.toasts.clear();
+        m.set_shown(false, cx);
+        m.set_achievements(vec![one.clone()], cx);
+    });
+    w.frames(1);
+    assert_eq!(w.read(|m| m.toasts.len()), 0, "nobody would see it");
+    w.update_model(|m, cx| m.set_shown(true, cx));
+    w.frames(1);
+    assert_eq!(w.read(|m| m.toasts.iter().filter(|t| t.awards == [one.award]).count()), 1);
+    // And only once.
+    w.update_model(|m, cx| {
+        m.set_shown(false, cx);
+        m.set_shown(true, cx);
+    });
+    assert_eq!(w.read(|m| m.toasts.iter().filter(|t| t.awards == [one.award]).count()), 1);
 }

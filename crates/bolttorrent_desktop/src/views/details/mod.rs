@@ -198,6 +198,10 @@ pub struct DetailsView {
     chart_day: bool,
     /// Always drawn as the pane, whatever the look: the details' own window (`views::popout`).
     pub always_docked: bool,
+    /// That window is on screen (not minimized).
+    pub own_shown: bool,
+    /// What `on_screen` said last: back on screen, the loads start at once.
+    seen: bool,
     /// The peer menu, the availability counts and the HTTP sources (`peer_extra.rs`).
     extra: peer_extra::Extra,
     /// A file or folder being renamed in place (`rename.rs`).
@@ -276,14 +280,11 @@ fn l2(en: String, ru: String) -> String {
     }
 }
 
-/// Waits while the main window is off screen (in the tray, minimized, covered): the loads of
-/// the open tab do not run for nobody. The details in a window of their own go on whatever the
-/// main window does. False once the view is gone.
+/// Waits while the details are not on screen (`DetailsView::on_screen`): the loads of the open
+/// tab do not run for nobody. False once the view is gone.
 async fn wait_shown(this: &WeakEntity<DetailsView>, cx: &mut AsyncApp) -> bool {
     loop {
-        match this.read_with(cx, |this, cx| {
-            this.always_docked || this.model.read(cx).shown
-        }) {
+        match this.read_with(cx, |this, cx| this.on_screen(cx)) {
             Ok(true) => return true,
             Ok(false) => {
                 cx.background_executor()
@@ -296,8 +297,41 @@ async fn wait_shown(this: &WeakEntity<DetailsView>, cx: &mut AsyncApp) -> bool {
 }
 
 impl DetailsView {
+    /// Whether somebody can see the details: in a window of their own, while that one is not
+    /// minimized; in the main window, while it is on screen and, in Classic, the pane is
+    /// unfolded and Statistics is not over it. (Tablo's panel drops its torrent when it goes,
+    /// see `new`; its drawer has none while it is closed.)
+    fn on_screen(&self, cx: &gpui_kit::App) -> bool {
+        if self.always_docked {
+            return self.own_shown;
+        }
+        let m = self.model.read(cx);
+        let covered = m.look() == crate::prefs::Look::Classic
+            && (m.stats_open
+                || m.pane_folded
+                || m.prefs.layout.classic.pane == crate::layout::PaneDock::Hidden
+                || crate::views::popout::is_open(cx, crate::layout::Panel::Details));
+        m.shown && !covered
+    }
+
+    /// The window of their own came on screen or left it.
+    pub fn set_own_shown(&mut self, shown: bool, cx: &mut Context<Self>) {
+        self.own_shown = shown;
+        self.follow_screen(cx);
+    }
+
+    /// Back on screen, the open tab loads now and not at the next look of `wait_shown`.
+    fn follow_screen(&mut self, cx: &mut Context<Self>) {
+        let seen = self.on_screen(cx);
+        if seen && !self.seen && self.hash.is_some() {
+            self.restart(cx);
+        }
+        self.seen = seen;
+    }
+
     pub fn new(model: Entity<AppModel>, cx: &mut Context<Self>) -> Self {
         cx.observe(&model, |this, model, cx| {
+            this.follow_screen(cx);
             // Tablo's panel left the screen (the selection went, Statistics opened, the column
             // closed): its loads stop now, not at its next draw, which may never come. It
             // loads afresh when it shows again.
@@ -360,6 +394,8 @@ impl DetailsView {
             minutes: None,
             chart_day: false,
             always_docked: false,
+            own_shown: true,
+            seen: true,
             extra: Default::default(),
             renaming: None,
             panel_tab_kbd: false,
