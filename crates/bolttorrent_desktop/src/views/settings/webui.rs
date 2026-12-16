@@ -698,6 +698,7 @@ impl SettingsView {
                 None,
             )
         } else if let (Some(e), false) = (&st.error, st.listening.is_empty()) {
+            let e = crate::present::engine_text(e);
             (
                 L("Works with the old certificate.", "Работает со\u{a0}старым сертификатом.")
                     .to_owned(),
@@ -707,6 +708,7 @@ impl SettingsView {
                 )),
             )
         } else if let Some(e) = &st.error {
+            let e = crate::present::engine_text(e);
             (
                 L("Not running.", "Не работает.").to_owned(),
                 Some(tr(format!("Not running: {e}"), format!("Не работает: {e}"))),
