@@ -42,6 +42,7 @@ use crate::{
             source_of, text_scale, th, thead,
             tint_btn, trow, unix_now,
         },
+        list::viewport::{Lines, line_key},
         search_filter as sf,
     },
 };
@@ -69,18 +70,16 @@ impl SortKey {
 }
 
 /// Biggest, most seeded or newest first (`desc`), else the other way round; unknown values
-/// last either way; ties keep the engines' order.
-pub fn sorted(results: &[SearchResult], key: SortKey, desc: bool) -> Vec<SearchResult> {
-    let mut v = results.to_vec();
+/// last either way; ties keep the engines' order. `rows`: places in `results`.
+fn sort(results: &[SearchResult], rows: &mut [usize], key: SortKey, desc: bool) {
     if desc {
-        v.sort_by_key(|r| std::cmp::Reverse(key.of(r)));
+        rows.sort_by_key(|i| std::cmp::Reverse(key.of(&results[*i])));
     } else {
-        v.sort_by_key(|r| {
-            let k = key.of(r);
+        rows.sort_by_key(|i| {
+            let k = key.of(&results[*i]);
             (k < 0, k)
         });
     }
-    v
 }
 
 /// The filter row's boxes.
@@ -203,6 +202,7 @@ pub struct SearchView {
     /// The demo's query, typed into the box on the next frame.
     pending_text: Option<String>,
     scroll: ScrollHandle,
+    lines: Lines,
     /// The tab strip: a new or picked tab is scrolled into sight (`reveal_tab`).
     tabs_scroll: ScrollHandle,
     reveal_tab: bool,
@@ -247,6 +247,7 @@ impl SearchView {
             focus_query: false,
             pending_text: None,
             scroll: ScrollHandle::new(),
+            lines: Lines::default(),
             tabs_scroll: ScrollHandle::new(),
             reveal_tab: false,
         }
@@ -931,12 +932,14 @@ impl Render for SearchView {
         let indexers = self.enabled_indexers();
         let plugins = self.enabled_plugins();
         let tab = self.tabs.get(self.current);
-        let rows: Vec<SearchResult> = tab
+        // The open tab's results that are shown, by their places in it.
+        let rows: Vec<usize> = tab
             .map(|t| {
-                sorted(&t.results, self.sort, self.sort_desc)
-                    .into_iter()
-                    .filter(|r| sf::passes(r, &t.filter, &t.query))
-                    .collect()
+                let mut v: Vec<usize> = (0..t.results.len())
+                    .filter(|i| sf::passes(&t.results[*i], &t.filter, &t.query))
+                    .collect();
+                sort(&t.results, &mut v, self.sort, self.sort_desc);
+                v
             })
             .unwrap_or_default();
         let total = tab.map_or(0, |t| t.results.len());
@@ -1169,7 +1172,7 @@ impl SearchView {
         query: &Entity<InputState>,
         indexers: &[String],
         plugins: &[String],
-        rows: &[SearchResult],
+        rows: &[usize],
         window: &mut Window,
         p: &Palette,
         cx: &mut Context<Self>,
@@ -1371,7 +1374,7 @@ impl SearchView {
             // The card's width less its padding.
             let body_w =
                 (window.viewport_size().width.as_f32() - 2. * DIALOG_EDGE).min(1100.) - 2. * 24.;
-            self.render_table(rows, body_w, p, cx)
+            self.render_table(rows, body_w, window, p, cx)
         };
         out.child(rest).into_any_element()
     }
@@ -2047,8 +2050,9 @@ impl SearchView {
 
     fn render_table(
         &self,
-        rows: &[SearchResult],
+        rows: &[usize],
         body_w: f32,
+        window: &Window,
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -2131,16 +2135,19 @@ impl SearchView {
             ))
             .child(div().w(px(w_act)).flex_shrink_0());
         let dash = || "\u{2014}".to_owned();
-        let mut body = div()
-            .id("sx-rows")
-            .track_scroll(&self.scroll)
-            .key_scroll(&self.scroll)
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .flex()
-            .flex_col();
-        for (i, r) in rows.iter().enumerate() {
+        // Only the results in sight are drawn.
+        let results = self
+            .tabs
+            .get(self.current)
+            .map_or(&[][..], |t| t.results.as_slice());
+        let rows: Vec<&SearchResult> = rows.iter().filter_map(|i| results.get(*i)).collect();
+        let key = |i: usize| line_key((&rows[i].link, &rows[i].title));
+        let part = self
+            .lines
+            .part(&self.scroll, rows.len(), 44., key, None, window);
+        let mut drawn: Vec<(u64, AnyElement)> = Vec::with_capacity(part.range.len());
+        for i in part.range.clone() {
+            let r = rows[i];
             let date = match r.pub_unix {
                 Some(t) => div()
                     .id(("sx-date", i))
@@ -2208,8 +2215,8 @@ impl SearchView {
                         .tooltip(tip(r.indexer.clone())),
                 )
             });
-            body = body.child(
-                trow(("sx-r", i), p)
+            let row = trow(("sx-r", i), p)
+                    .debug_selector(move || format!("sx-r-{i}"))
                     .child(title)
                     .child(
                         cell(Some(w_size), true)
@@ -2255,9 +2262,19 @@ impl SearchView {
                                 .children(page)
                                 .child(dl),
                         ),
-                    ),
-            );
+                    );
+            drawn.push((key(i), row.into_any_element()));
         }
+        let body = div()
+            .id("sx-rows")
+            .track_scroll(&self.scroll)
+            .key_scroll(&self.scroll)
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .child(self.lines.list(part, drawn, &self.scroll, cx.entity_id()));
         div()
             .flex_1()
             .min_h_0()
@@ -2304,10 +2321,9 @@ mod tests {
             r("c", Some(7), Some(2), None),
         ];
         let titles = |k, desc| {
-            sorted(&list, k, desc)
-                .into_iter()
-                .map(|x| x.title)
-                .collect::<Vec<_>>()
+            let mut v = vec![0, 1, 2];
+            sort(&list, &mut v, k, desc);
+            v.into_iter().map(|i| list[i].title.as_str()).collect::<Vec<_>>()
         };
         assert_eq!(titles(SortKey::Seeders, true), ["b", "c", "a"]);
         assert_eq!(titles(SortKey::Size, true), ["c", "a", "b"]);
@@ -2321,10 +2337,11 @@ mod tests {
     #[test]
     fn zero_seeders_sort_above_unknown() {
         let list = vec![r("x", None, None, None), r("y", None, Some(0), None)];
-        let s = sorted(&list, SortKey::Seeders, true);
-        assert_eq!(s[0].title, "y");
-        let s = sorted(&list, SortKey::Seeders, false);
-        assert_eq!(s[0].title, "y");
+        for desc in [true, false] {
+            let mut v = vec![0, 1];
+            sort(&list, &mut v, SortKey::Seeders, desc);
+            assert_eq!(v, [1, 0]);
+        }
     }
 
     /// The search window in a headless window on the demo engine (`rss::ui`).

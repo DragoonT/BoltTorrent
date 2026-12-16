@@ -33,6 +33,7 @@ use crate::{
         wait,
     },
 };
+use crate::views::list::viewport::{Lines, line_key};
 
 // ---- shared with Search ---------------------------------------------------------------------
 
@@ -717,6 +718,7 @@ pub struct RssView {
     rules_scroll: ScrollHandle,
     feeds_scroll: ScrollHandle,
     items_scroll: ScrollHandle,
+    item_lines: Lines,
     /// Every folder of the feed list, in the user's order.
     folders: Vec<String>,
     /// The folder whose items are shown (then `feed` is None).
@@ -858,6 +860,7 @@ impl RssView {
             rules_scroll: ScrollHandle::new(),
             feeds_scroll: ScrollHandle::new(),
             items_scroll: ScrollHandle::new(),
+            item_lines: Lines::default(),
             folders: Vec::new(),
             folder: None,
             renaming: None,
@@ -2920,7 +2923,7 @@ impl RssView {
             - 290.
             - 20.;
         let panel = match self.tab {
-            Tab::Items => self.render_items(&shown, &names, main_w, p, cx),
+            Tab::Items => self.render_items(&shown, &names, main_w, window, p, cx),
             Tab::Rules => self.render_rules(window, p, cx),
         };
         div()
@@ -2942,7 +2945,7 @@ impl RssView {
     }
 
     /// The items of the chosen feed, of the feeds of the chosen folder, or all.
-    fn shown_items(&self) -> Vec<RssItem> {
+    fn shown_items(&self) -> Vec<&RssItem> {
         let in_chosen_folder: Option<Vec<&str>> = self.folder.as_ref().map(|folder| {
             self.feeds
                 .iter()
@@ -2951,16 +2954,15 @@ impl RssView {
                 .map(|f| f.id.as_str())
                 .collect()
         });
-        chosen(&self.items, self.feed.as_deref(), in_chosen_folder)
-            .cloned()
-            .collect()
+        chosen(&self.items, self.feed.as_deref(), in_chosen_folder).collect()
     }
 
     fn render_items(
         &self,
-        shown: &[RssItem],
+        shown: &[&RssItem],
         names: &HashMap<String, String>,
         main_w: f32,
+        window: &Window,
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -3109,16 +3111,14 @@ impl RssView {
                 h.child(th(L("Published", "Опубликовано"), Some(date_w), false))
             })
             .child(div().w(px(act_w)).flex_shrink_0());
-        let mut rows = div()
-            .id("rss-rows")
-            .track_scroll(&self.items_scroll)
-            .key_scroll(&self.items_scroll)
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .flex()
-            .flex_col();
-        for (i, it) in shown.iter().enumerate() {
+        // Only the articles in sight are drawn.
+        let key = |i: usize| line_key(&shown[i].id);
+        let part = self
+            .item_lines
+            .part(&self.items_scroll, shown.len(), 48., key, None, window);
+        let mut drawn: Vec<(u64, AnyElement)> = Vec::with_capacity(part.range.len());
+        for i in part.range.clone() {
+            let it = shown[i];
             let (link, item_id) = (it.link.clone(), it.id.clone());
             // links written in the article besides the one it is downloaded by (5.3)
             let extra: Vec<String> = it
@@ -3312,8 +3312,8 @@ impl RssView {
                         this.open_page(id_o.clone(), url.clone(), cx)
                     }))
                 });
-            rows = rows.child(
-                trow(("rss-it", i), p)
+            let row = trow(("rss-it", i), p)
+                    .debug_selector(move || format!("rss-it-{i}"))
                     .child(title)
                     .child(
                         cell(Some(size_w), true)
@@ -3345,9 +3345,22 @@ impl RssView {
                                 .children(open)
                                 .child(dl),
                         ),
-                    ),
-            );
+                    );
+            drawn.push((key(i), row.into_any_element()));
         }
+        let rows = div()
+            .id("rss-rows")
+            .track_scroll(&self.items_scroll)
+            .key_scroll(&self.items_scroll)
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .child(
+                self.item_lines
+                    .list(part, drawn, &self.items_scroll, cx.entity_id()),
+            );
         div()
             .flex_1()
             .min_h_0()

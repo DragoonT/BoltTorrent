@@ -26,6 +26,13 @@ pub(super) struct Renaming {
     _sub: Subscription,
 }
 
+impl Renaming {
+    /// Whether this path's name is being edited.
+    pub(super) fn is_of(&self, path: &[String]) -> bool {
+        self.path == path
+    }
+}
+
 impl DetailsView {
     /// Turns the name of `path` into a field holding it, all of it selected.
     pub(super) fn start_rename(

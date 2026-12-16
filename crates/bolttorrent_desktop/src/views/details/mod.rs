@@ -48,7 +48,10 @@ use crate::{
     model::{AppModel, DetailsTab, ToastAction, ToastTone},
     present::{state_word, tone},
     theme::{self, Palette, glyph, size},
-    views::tablo::{anim, state_icon},
+    views::{
+        list::viewport::Lines,
+        tablo::{anim, state_icon},
+    },
 };
 
 use peers::PeerSort;
@@ -157,8 +160,17 @@ pub struct DetailsView {
     /// The line of the file list Tab brought the focus to: it shows its controls too.
     file_key: Option<String>,
 
+    /// The files by folders (`files.rs`); None until the tab is drawn.
+    file_tree: Option<files::FileTree>,
+    /// The file list's and the peer table's rows as they were measured.
+    file_lines: Lines,
+    peer_lines: Lines,
+
     peers: Option<Vec<PeerDetail>>,
+    /// The peers' order. It stays from torrent to torrent.
     peer_sort: PeerSort,
+    /// A second click turned it round.
+    peer_back: bool,
     peers_all: bool,
 
     tracker_rows: Option<Vec<TrackerRow>>,
@@ -375,7 +387,11 @@ impl DetailsView {
             file_hover: None,
             file_key: None,
             peers: None,
+            file_tree: None,
+            file_lines: Lines::default(),
+            peer_lines: Lines::default(),
             peer_sort: PeerSort::Up,
+            peer_back: false,
             peers_all: false,
             tracker_rows: None,
             clear_trackers_box: false,
@@ -552,13 +568,13 @@ impl DetailsView {
         self.path_copied = false;
         self.files = None;
         self.sel = None;
+        self.files_changed(false);
         self.dirty = false;
         self.open_dirs.clear();
         self.clear_files_q = true;
         self.file_hover = None;
         self.file_key = None;
         self.peers = None;
-        self.peer_sort = PeerSort::Up;
         self.peers_all = false;
         self.tracker_rows = None;
         self.clear_trackers_box = true;
@@ -743,6 +759,14 @@ impl DetailsView {
                     .collect(),
             );
         }
+        let same = self.files.as_ref().is_some_and(|old| {
+            old.len() == rows.len()
+                && old
+                    .iter()
+                    .zip(&rows)
+                    .all(|(a, b)| a.index == b.index && a.path == b.path)
+        });
+        self.files_changed(same);
         self.files = Some(rows);
         cx.notify();
     }

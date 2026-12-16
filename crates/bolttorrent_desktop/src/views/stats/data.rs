@@ -662,7 +662,7 @@ pub fn groups(torrents: &[Torrent], by: Group) -> Vec<GroupRow> {
 ///
 /// The first line names the separator for Excel: opened with a double click, it would split by
 /// Windows' list separator, which is a semicolon with Russian settings, and put every row in
-/// one column. LibreOffice reads the line too.
+/// one column. Excel does not show the line; a program that reads the file on its own skips it.
 pub fn csv(days: &[DayTotal]) -> String {
     let mut rows: Vec<&DayTotal> = days.iter().collect();
     rows.sort_by(|a, b| a.date.cmp(&b.date));
