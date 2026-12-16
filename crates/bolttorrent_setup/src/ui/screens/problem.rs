@@ -138,8 +138,8 @@ fn spec(s: &State, problem: &Problem) -> Spec {
             icon: "info",
             tone: Tone::Mute,
             title: L(
-                "Another BoltTorrent setup is running",
-                "Уже работает другая установка BoltTorrent",
+                "Another setup is running",
+                "Уже идёт другая установка",
             )
             .into(),
             text: L(
