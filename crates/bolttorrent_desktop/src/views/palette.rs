@@ -22,7 +22,7 @@ use crate::{
     views::{
         list::{
             actions as row_actions,
-            menu::{RowAct, can_super_seed, force_label, playable, super_seed_label},
+            menu::{RowAct, can_force, can_super_seed, force_label, playable, super_seed_label},
         },
         smoke,
     },
@@ -223,13 +223,6 @@ fn selection_commands(t: &Torrent) -> Vec<Command<RowAct>> {
             RowAct::Announce,
         ),
         (
-            "fast-forward",
-            force_label(t).to_owned(),
-            "force start queue вне очереди принудительно",
-            Some("Ctrl+Shift+F"),
-            RowAct::Force,
-        ),
-        (
             "folder-open",
             L("Open folder", "Открыть папку").to_owned(),
             "open folder explorer reveal папка",
@@ -317,6 +310,15 @@ fn selection_commands(t: &Torrent) -> Vec<Command<RowAct>> {
             "copy info hash v2 bep52 скопировать хеш",
             None,
             RowAct::CopyHashV2,
+        ));
+    }
+    if can_force(t) {
+        out.push((
+            "fast-forward",
+            force_label(t).to_owned(),
+            "force start queue вне очереди принудительно",
+            Some("Ctrl+Shift+F"),
+            RowAct::Force,
         ));
     }
     if can_super_seed(t) {
