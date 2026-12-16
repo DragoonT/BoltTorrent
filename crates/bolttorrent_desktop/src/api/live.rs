@@ -535,6 +535,18 @@ impl Backend for LiveBackend {
         self.call(async move |s| s.set_intake_adapter(name).await)
     }
 
+    fn qb_look(&self) -> Call<QbLook> {
+        self.call(async move |s| s.qb_look().await)
+    }
+
+    fn qb_progress(&self) -> Option<(usize, usize)> {
+        self.services.qb_progress()
+    }
+
+    fn qb_import(&self, stopped: bool) -> Call<QbImported> {
+        self.call(async move |s| s.qb_import(stopped).await)
+    }
+
     fn unban_peer(&self, ip: &str) -> Call<()> {
         let ip = ip.to_owned();
         self.call(async move |s| s.unban_peer(&ip).await)

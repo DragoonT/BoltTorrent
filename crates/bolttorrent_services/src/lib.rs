@@ -19,6 +19,7 @@ mod notify;
 mod peerinfo;
 mod pieces;
 pub mod plugins;
+mod qb_import;
 #[cfg(windows)]
 mod power;
 mod programs;
@@ -56,6 +57,7 @@ pub use plugins::{
     PluginSearchPage, PluginSettings, PluginUpdated, PluginsView, PythonState, PythonStatus,
     SavedFilter, SavedTab, SearchPlugin, SearchSession,
 };
+pub use qb_import::{QbImported, QbLook};
 pub use rss::{
     FOLDER_SEP, FeedOp, MAX_MAX_ARTICLES, PreviewItem, RssOptions, clean_folder, rule_preview,
     validate_expr,

@@ -2987,7 +2987,20 @@ impl Shared {
         } else {
             None
         };
+        // What it brings from another client says where its files are: it stays there.
+        let carried = (req.kind == Kind::Intake)
+            .then(|| req.opts.carried.take())
+            .flatten();
+        let meta = match &carried {
+            Some(c) if !c.renames.is_empty() => {
+                let mut named = (*meta).clone();
+                crate::disk::apply_renames(&mut named, &c.renames);
+                Arc::new(named)
+            }
+            _ => meta,
+        };
         let final_folder = (req.kind == Kind::Intake
+            && carried.is_none()
             && qb_disk::starts_incomplete(
                 plan.skip_check,
                 plan.layout.unwrap_or_default(),
@@ -3070,10 +3083,20 @@ impl Shared {
             stop_when_checked: plan.stop_when_checked,
             ..Seed::default()
         };
-        // "Automatically add these trackers to new downloads" (`extras.rs`).
-        self.add_auto_trackers(&mut seed, &meta);
-        // A download added with the default limits follows the global ones (qBittorrent).
-        crate::share::follow_defaults(&mut seed, default_ratio);
+        if let Some(carried) = carried {
+            carried.apply(&mut seed);
+            // The copies it gave away before are marks without a date, not events.
+            seed.copy_marks_since = None;
+            let selected = meta.selected_bytes(seed.only_files.as_deref());
+            self.telemetry
+                .lock()
+                .update_copy_marks(&mut seed, selected, added_unix);
+        } else {
+            // "Automatically add these trackers to new downloads" (`extras.rs`).
+            self.add_auto_trackers(&mut seed, &meta);
+            // A download added with the default limits follows the global ones (qBittorrent).
+            crate::share::follow_defaults(&mut seed, default_ratio);
+        }
         {
             let mut store = self.store.lock();
             let queue_before: Vec<u32> = store.seeds.iter().map(|s| s.queue_pos).collect();
