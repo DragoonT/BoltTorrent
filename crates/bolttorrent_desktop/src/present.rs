@@ -176,10 +176,26 @@ pub fn line(t: &Torrent, queue_no: Option<u32>) -> String {
                         format!("скачано · раздаём до {limit}, сейчас {c}"),
                     )
                 }
-                None => l2(
-                    format!("downloaded · seeding with no limit, {c}"),
-                    format!("скачано · раздаём без предела, {c}"),
-                ),
+                None => match (t.seed_time_limit_mins, t.inactive_limit_mins) {
+                    (Some(m), _) => {
+                        let d = duration(u64::from(m) * 60);
+                        l2(
+                            format!("downloaded · seeding for {d} at most, {c}"),
+                            format!("скачано · раздаём не дольше {d}, {c}"),
+                        )
+                    }
+                    (None, Some(m)) => {
+                        let d = duration(u64::from(m) * 60);
+                        l2(
+                            format!("downloaded · seeding until idle for {d}, {c}"),
+                            format!("скачано · раздаём до простоя в {d}, {c}"),
+                        )
+                    }
+                    (None, None) => l2(
+                        format!("downloaded · seeding with no limit, {c}"),
+                        format!("скачано · раздаём без предела, {c}"),
+                    ),
+                },
             });
             if t.peers_connected > 0 {
                 parts.push(peers(t));
@@ -347,6 +363,9 @@ fn whole_text(text: &str) -> Option<String> {
             ),
         ));
     }
+    if lang() == Lang::Ru && text.trim_end_matches('.') == "Expected a magnet: link" {
+        return Some("Нужна magnet-ссылка".to_owned());
+    }
     // bolttorrent_core's check of a folder for Air (`Analysis::problem`).
     if lang() == Lang::Ru
         && let Some(rest) = text.strip_prefix("In ")
@@ -416,6 +435,21 @@ fn ru_part(s: &str) -> Option<String> {
     let s = s.trim().trim_end_matches('.');
     const FIXED: &[(&str, &str)] = &[
         ("Engine stopped", "Движок остановлен"),
+        // The import from qBittorrent (bolttorrent_services::qb_import).
+        (
+            "qBittorrent is open. Close it first",
+            "qBittorrent открыт. Сначала закройте его",
+        ),
+        (
+            "it saves its list when it quits",
+            "он сохраняет список при выходе",
+        ),
+        ("The import is already running", "Перенос уже идёт"),
+        (
+            "There is no qBittorrent on this computer",
+            "На этом компьютере нет qBittorrent",
+        ),
+        ("qBittorrent's list is empty", "Список qBittorrent пуст"),
         // BEP 52 (v2 and hybrid torrents) and the torrent creator.
         ("Torrent creation cancelled", "Создание торрента отменено"),
         ("Invalid web seed URL", "Неверный адрес веб-сида"),
@@ -546,6 +580,9 @@ fn ru_part(s: &str) -> Option<String> {
     ];
     if let Some((_, ru)) = FIXED.iter().find(|(en, _)| *en == s) {
         return Some((*ru).to_owned());
+    }
+    if let Some(ru) = crate::engine_ru::say(s) {
+        return Some(ru);
     }
     // What follows these is a path or a name, kept as it is.
     const LEAD: &[(&str, &str)] = &[
@@ -814,7 +851,10 @@ pub fn event_text(e: &EngineEvent) -> String {
     }
     match e.kind {
         EventKind::AdapterLost => adapter_lost(e.text.trim()),
-        EventKind::PortFallback | EventKind::SessionError => engine_text(&e.text),
+        // A torrent's error is its own (files, storage), not a tracker's: see `line`.
+        EventKind::PortFallback | EventKind::SessionError | EventKind::TorrentError => {
+            engine_text(&e.text)
+        }
         _ => human_error(&e.text),
     }
 }
@@ -929,6 +969,37 @@ mod tests {
         assert!(line(by("Fedora"), Some(2)).starts_with("queued, 2nd in line · "));
         assert_eq!(ordinal(11), "11th");
         assert_eq!(ordinal(22), "22nd");
+    }
+
+    #[test]
+    fn the_line_names_the_limit_that_holds() {
+        let _g = TEST_LOCK.lock();
+        set_lang(Lang::En);
+        let mut t = crate::views::list::sort::tests::torrent("a", Kind::Intake, StateName::Seeding);
+        t.finished = true;
+        (t.ratio_limit, t.seed_time_limit_mins, t.inactive_limit_mins) = (None, None, None);
+        assert!(line(&t, None).contains("with no limit"));
+        t.inactive_limit_mins = Some(60);
+        assert!(line(&t, None).contains("until idle for 1\u{a0}h"), "{}", line(&t, None));
+        t.seed_time_limit_mins = Some(120);
+        assert!(line(&t, None).contains("for 2\u{a0}h at most"), "{}", line(&t, None));
+    }
+
+    /// A path that holds a network word is a path, not a tracker's trouble.
+    #[test]
+    fn a_torrents_error_is_not_read_as_a_trackers() {
+        let _g = TEST_LOCK.lock();
+        set_lang(Lang::En);
+        let text = r#"error writing to "D:\Kessler\tls.mkv": Access is denied. (os error 5)"#;
+        let e = EngineEvent {
+            at_unix: 0,
+            kind: EventKind::TorrentError,
+            info_hash: None,
+            name: None,
+            text: text.to_owned(),
+            scope: None,
+        };
+        assert_eq!(event_text(&e), text);
     }
 
     #[test]

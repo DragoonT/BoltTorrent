@@ -26,56 +26,9 @@ impl LiveBackend {
         window: async_channel::Sender<WindowAction>,
     ) -> Arc<Self> {
         let (tx, events) = async_channel::unbounded();
-        let mut source = services.subscribe();
+        let source = services.subscribe();
         let live = services.clone();
-        rt.spawn(async move {
-            loop {
-                let event = tokio::select! {
-                    _ = tx.closed() => break,
-                    event = source.recv() => event,
-                };
-                let update = match event {
-                    Ok(ServiceEvent::Snapshot(s)) => {
-                        BackendEvent::Snapshot(Arc::new(snapshot(&live, &s)))
-                    }
-                    Ok(ServiceEvent::Log(lines)) => {
-                        BackendEvent::Log(lines.into_iter().map(log_line).collect())
-                    }
-                    Ok(ServiceEvent::RssChanged) => BackendEvent::RssChanged,
-                    Ok(ServiceEvent::AfterDone { action, seconds }) => BackendEvent::AfterDone {
-                        action: action.into(),
-                        seconds,
-                    },
-                    Ok(ServiceEvent::AfterDoneCancelled) => BackendEvent::AfterDoneCancelled,
-                    Ok(ServiceEvent::OpenItems(items)) => BackendEvent::Opened(items),
-                    Ok(ServiceEvent::DiskGuardPaused { volume }) => {
-                        BackendEvent::DiskGuardPaused(volume)
-                    }
-                    Ok(ServiceEvent::ShowRequested) => {
-                        let _ = window.try_send(WindowAction::Show);
-                        continue;
-                    }
-                    Ok(ServiceEvent::AppSettingsChanged) => {
-                        let _ = window.try_send(WindowAction::SettingsChanged);
-                        continue;
-                    }
-                    Ok(ServiceEvent::ExitRequested) => {
-                        let _ = window.try_send(WindowAction::Quit);
-                        break;
-                    }
-                    Ok(ServiceEvent::Achievements(list)) => BackendEvent::Achievements(list),
-                    Ok(ServiceEvent::Update(v)) => BackendEvent::Update(v),
-                    Err(RecvError::Lagged(n)) => {
-                        tracing::warn!("The window missed {n} service events");
-                        continue;
-                    }
-                    Err(RecvError::Closed) => break,
-                };
-                if tx.try_send(update).is_err() {
-                    break;
-                }
-            }
-        });
+        rt.spawn(relay(source, tx, window, move |s| snapshot(&live, s)));
         Arc::new(Self {
             services,
             rt,
@@ -91,6 +44,61 @@ impl LiveBackend {
         let services = self.services.clone();
         let task = self.rt.spawn(async move { f(services).await });
         Box::pin(async move { task.await? })
+    }
+}
+
+/// Passes the services' events on to the window, for as long as either of them lives.
+async fn relay(
+    mut source: tokio::sync::broadcast::Receiver<ServiceEvent>,
+    tx: async_channel::Sender<BackendEvent>,
+    window: async_channel::Sender<WindowAction>,
+    snapshot_of: impl Fn(&core::Snapshot) -> Snapshot,
+) {
+    loop {
+        let event = tokio::select! {
+            _ = tx.closed() => break,
+            event = source.recv() => event,
+        };
+        let update = match event {
+            Ok(ServiceEvent::Snapshot(s)) => {
+                BackendEvent::Snapshot(Arc::new(snapshot_of(&s)))
+            }
+            Ok(ServiceEvent::Log(lines)) => {
+                BackendEvent::Log(lines.into_iter().map(log_line).collect())
+            }
+            Ok(ServiceEvent::RssChanged) => BackendEvent::RssChanged,
+            Ok(ServiceEvent::AfterDone { action, seconds }) => BackendEvent::AfterDone {
+                action: action.into(),
+                seconds,
+            },
+            Ok(ServiceEvent::AfterDoneCancelled) => BackendEvent::AfterDoneCancelled,
+            Ok(ServiceEvent::OpenItems(items)) => BackendEvent::Opened(items),
+            Ok(ServiceEvent::DiskGuardPaused { volume }) => {
+                BackendEvent::DiskGuardPaused(volume)
+            }
+            Ok(ServiceEvent::ShowRequested) => {
+                let _ = window.try_send(WindowAction::Show);
+                continue;
+            }
+            Ok(ServiceEvent::AppSettingsChanged) => {
+                let _ = window.try_send(WindowAction::SettingsChanged);
+                continue;
+            }
+            Ok(ServiceEvent::ExitRequested) => {
+                let _ = window.try_send(WindowAction::Exit);
+                continue;
+            }
+            Ok(ServiceEvent::Achievements(list)) => BackendEvent::Achievements(list),
+            Ok(ServiceEvent::Update(v)) => BackendEvent::Update(v),
+            Err(RecvError::Lagged(n)) => {
+                tracing::warn!("The window missed {n} service events");
+                continue;
+            }
+            Err(RecvError::Closed) => break,
+        };
+        if tx.try_send(update).is_err() {
+            break;
+        }
     }
 }
 
@@ -533,6 +541,18 @@ impl Backend for LiveBackend {
 
     fn set_intake_adapter(&self, name: Option<String>) -> Call<()> {
         self.call(async move |s| s.set_intake_adapter(name).await)
+    }
+
+    fn qb_look(&self) -> Call<QbLook> {
+        self.call(async move |s| s.qb_look().await)
+    }
+
+    fn qb_progress(&self) -> Option<(usize, usize)> {
+        self.services.qb_progress()
+    }
+
+    fn qb_import(&self, stopped: bool) -> Call<QbImported> {
+        self.call(async move |s| s.qb_import(stopped).await)
     }
 
     fn unban_peer(&self, ip: &str) -> Call<()> {
@@ -1622,5 +1642,25 @@ mod tests {
             (7200, 400, Some(3))
         );
         assert_eq!(converted.air_reach.hours, source.air_reach.hours);
+    }
+
+    /// The web interface asks to quit: the window is told, and goes on hearing from the engine
+    /// for as long as it is open.
+    #[test]
+    fn an_outside_request_to_quit_does_not_deafen_the_window() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        rt.block_on(async {
+            let (services, source) = tokio::sync::broadcast::channel(8);
+            let (tx, events) = async_channel::unbounded();
+            let (window, actions) = async_channel::unbounded();
+            assert!(services.send(ServiceEvent::ExitRequested).is_ok());
+            assert!(services.send(ServiceEvent::RssChanged).is_ok());
+            drop(services);
+            relay(source, tx, window, |_| unreachable!()).await;
+            assert_eq!(actions.recv().await.unwrap(), WindowAction::Exit);
+            assert!(matches!(events.recv().await, Ok(BackendEvent::RssChanged)));
+        });
     }
 }

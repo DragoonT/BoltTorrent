@@ -370,7 +370,7 @@ fn section_keywords(s: SettingsSection) -> &'static str {
         }
         SettingsSection::Notifications => super::settings::ALERTS_KEYWORDS,
         SettingsSection::Downloads => {
-            "add dialog paused stopped stop condition queue top duplicate merge trackers content layout subfolder excluded names extension tmm category watch folders move incomplete unfinished .!qb preallocate disk space guard recycle bin delete добавление папки категории автопапки перенос недокачанные место корзина"
+            "add dialog paused stopped stop condition queue top duplicate merge trackers content layout subfolder excluded names extension tmm category watch folders move incomplete unfinished .!qb preallocate disk space guard recycle bin delete qbittorrent import migrate импорт переход добавление папки категории автопапки перенос недокачанные место корзина"
         }
         SettingsSection::Speed => {
             "limit upload download quiet bandwidth schedule hours days weekdays weekends utp lan overhead скорость лимит тихо расписание часы дни будни выходные"
@@ -406,6 +406,8 @@ pub struct PaletteView {
     was_open: bool,
     selected: usize,
     scroll: ScrollHandle,
+    /// The language of the box's placeholder.
+    input_lang: Option<Lang>,
 }
 
 impl PaletteView {
@@ -421,17 +423,22 @@ impl PaletteView {
             was_open: false,
             selected: 0,
             scroll: ScrollHandle::new(),
+            input_lang: None,
         }
     }
 
     fn ensure_input(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<InputState> {
-        if let Some(inp) = &self.input {
-            return inp.clone();
-        }
         let ph = L(
             "Type a command, setting, or torrent…",
             "Введите команду, настройку или торрент…",
         );
+        let relabel = self.input_lang.replace(lang()) != Some(lang());
+        if let Some(inp) = &self.input {
+            if relabel {
+                inp.update(cx, |s, cx| s.set_placeholder(ph, window, cx));
+            }
+            return inp.clone();
+        }
         let inp = cx.new(|cx| InputState::new(window, cx).placeholder(ph));
         let sub = cx.subscribe_in(&inp, window, |this, state, ev: &InputEvent, _, cx| {
             if matches!(ev, InputEvent::Change) {
@@ -541,7 +548,7 @@ impl PaletteView {
             .snap
             .as_deref()
             .is_some_and(|s| s.settings.speed_mode == SpeedMode::Quiet);
-        let compact = m.hero_compact;
+        let compact = m.hero_compact();
         let table = m.view == ViewMode::Table;
         let mode = m.mode;
         let arrangement = &m.prefs.layout;
@@ -892,7 +899,14 @@ impl PaletteView {
                 ),
             );
         }
+        // The tiles and the rows are Tablo's: in Classic these would do nothing.
+        let classic = m.look() == Look::Classic;
         for (svg, title, kw, sc, action) in action_defs {
+            let tablo_only =
+                matches!(action, PaletteAction::ToggleHero | PaletteAction::ToggleView);
+            if classic && tablo_only {
+                continue;
+            }
             if matches(title) || matches(kw) {
                 items.push(PaletteItem {
                     group: Group::Actions,
