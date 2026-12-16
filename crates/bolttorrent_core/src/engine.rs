@@ -4082,8 +4082,8 @@ impl Shared {
         self.flush_sample();
         if changed {
             self.save_logged().await;
-        } else if let Err(e) = self.telemetry.lock().save_events() {
-            tracing::warn!("cannot save events.json: {e:#}");
+        } else {
+            self.save_events();
         }
         self.publish();
         self.start_pending_moves();
@@ -4111,10 +4111,16 @@ impl Shared {
     async fn save(&self) -> anyhow::Result<()> {
         let receipt = self.store.lock().enqueue()?;
         receipt.await.context("Torrent list writer stopped")?.context("Could not save seeds.json")?;
-        self.telemetry
-            .lock()
-            .save_events()
-            .context("Could not save events.json")
+        self.save_events();
+        Ok(())
+    }
+
+    /// The journal is written again with the next change or second: that it could not be written
+    /// now (an antivirus holds the file) fails no command that worked.
+    fn save_events(&self) {
+        if let Err(e) = self.telemetry.lock().save_events() {
+            tracing::warn!("Could not save events.json: {e:#}");
+        }
     }
 
     async fn save_logged(&self) {

@@ -384,3 +384,31 @@ async fn app_downloads_go_over_intakes_network() {
     assert_eq!(http.hits.lock().len(), before, "not around the proxy");
     engine.shutdown().await;
 }
+
+/// An antivirus or a backup that holds the journal fails no command that worked.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_journal_that_cannot_be_written_fails_no_command() {
+    let tmp = tempfile::tempdir().unwrap();
+    let tracker = FakeTracker::start().await;
+    let torrent = make_single(tmp.path(), 19, &tracker).await;
+    let cfg = test_config(tmp.path());
+    // A folder stands where the journal goes.
+    let journal = cfg.data_dir().join("events.json");
+    let engine = Engine::start(
+        cfg.clone(),
+        FakeProbe::new(&cfg.interface, true),
+        Handle::current(),
+    )
+    .unwrap();
+    wait_link(&engine).await;
+    let _ = std::fs::remove_file(&journal);
+    std::fs::create_dir_all(journal.join("held")).unwrap();
+    let folder = tmp.path().join("downloads");
+    let hash = engine
+        .add_request(intake(Source::File(torrent.torrent_file.clone()), folder))
+        .await
+        .unwrap();
+    engine.set_paused(&hash, true).await.unwrap();
+    assert_eq!(row(&engine, &hash).state, SeedState::Paused);
+    engine.shutdown().await;
+}

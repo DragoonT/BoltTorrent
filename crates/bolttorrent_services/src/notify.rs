@@ -2,12 +2,11 @@
 //! and both off in background checks (`--offscreen`), so tests never show or start anything.
 
 use std::{
-    collections::HashSet,
     path::{Path, PathBuf},
     sync::Arc,
 };
 
-use bolttorrent_core::{Event, EventKind, Kind};
+use bolttorrent_core::{Event, Kind};
 
 use crate::state::AppState;
 
@@ -23,49 +22,6 @@ pub fn set_notification_localizer(translate: Translate) {
 
 pub(crate) fn localize(en: &'static str, ru: &'static str) -> &'static str {
     TRANSLATE.get().map_or(en, |translate| translate(en, ru))
-}
-
-/// Picks the downloads that finished since the last look out of the engine's events, each once,
-/// and none from before the window started.
-pub struct DoneWatch {
-    since: u64,
-    rev: Option<u64>,
-    seen: HashSet<(String, u64)>,
-}
-
-impl DoneWatch {
-    pub fn new(since_unix: u64) -> Self {
-        Self {
-            since: since_unix,
-            rev: None,
-            seen: HashSet::new(),
-        }
-    }
-
-    pub fn take(&mut self, events_rev: u64, events: impl FnOnce() -> Vec<Event>) -> Vec<Event> {
-        if self.rev == Some(events_rev) {
-            return Vec::new();
-        }
-        self.rev = Some(events_rev);
-        let events = events();
-        let mut out = Vec::new();
-        for e in events.iter().rev() {
-            if e.kind != EventKind::DownloadDone || e.at_unix < self.since {
-                continue;
-            }
-            let key = (e.info_hash.clone().unwrap_or_default(), e.at_unix);
-            if self.seen.insert(key) {
-                out.push(e.clone());
-            }
-        }
-        // the engine keeps the last few hundred events; forget what fell out of them
-        let live: HashSet<(String, u64)> = events
-            .iter()
-            .map(|e| (e.info_hash.clone().unwrap_or_default(), e.at_unix))
-            .collect();
-        self.seen.retain(|k| live.contains(k));
-        out
-    }
 }
 
 /// Splits a command line the way Windows programs do: spaces separate, double quotes group,
@@ -472,45 +428,6 @@ pub fn on_done(state: &Arc<AppState>, e: &Event) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn ev(kind: EventKind, hash: &str, at: u64) -> Event {
-        Event {
-            at_unix: at,
-            kind,
-            scope: None,
-            info_hash: Some(hash.to_owned()),
-            name: Some(format!("n{hash}")),
-            text: String::new(),
-        }
-    }
-
-    #[test]
-    fn each_finished_download_once_and_none_from_before() {
-        let mut w = DoneWatch::new(100);
-        // newest first, as the engine keeps them
-        let list = vec![
-            ev(EventKind::DownloadDone, "b", 120),
-            ev(EventKind::Added, "c", 110),
-            ev(EventKind::DownloadDone, "a", 50),
-        ];
-        let got = w.take(1, || list.clone());
-        assert_eq!(
-            got.iter()
-                .map(|e| e.info_hash.as_deref().unwrap())
-                .collect::<Vec<_>>(),
-            ["b"]
-        );
-        assert!(
-            w.take(1, || panic!("same revision: not read again"))
-                .is_empty()
-        );
-        assert!(w.take(2, || list.clone()).is_empty());
-        let mut more = list.clone();
-        more.insert(0, ev(EventKind::DownloadDone, "d", 130));
-        let got = w.take(3, || more);
-        assert_eq!(got.len(), 1);
-        assert_eq!(got[0].name.as_deref(), Some("nd"));
-    }
 
     #[test]
     fn command_lines_split_like_windows() {

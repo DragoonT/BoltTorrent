@@ -6,8 +6,7 @@ use bolttorrent_core::{EventKind, PauseReason};
 
 use crate::{
     ServiceEvent, Services,
-    files::now_unix,
-    notify::{self, DoneWatch},
+    notify,
     state::AppState,
     winint::{self, Assoc, Root},
 };
@@ -38,29 +37,26 @@ pub fn start(state: &Arc<AppState>) {
         notify::register_sender(state, true);
     }
     let st = state.clone();
-    let mut adapter_rev = st.engine.snapshot().events_rev;
+    // Told by the journal's revision, each event once and none from before the start. Not by the
+    // time on them: a clock that was set back would silence everything until it catches up.
+    let (mut seen, _) = st.engine.events_since(u64::MAX);
     rt.spawn(async move {
-        let mut done = DoneWatch::new(now_unix());
-        let mut alerts = crate::alerts::EventWatch::new(now_unix());
         let mut rx = st.engine.subscribe();
         loop {
-            let rev = rx.borrow_and_update().events_rev;
-            for e in done.take(rev, || st.engine.events()) {
-                tracing::info!(
-                    "Download complete: {}",
-                    e.name.as_deref().unwrap_or_default()
-                );
-                notify::on_done(&st, &e);
-            }
-            for e in alerts.take(rev, || st.engine.events()) {
-                crate::alerts::on_event(&st, &e);
-            }
-            if rev > adapter_rev {
-                let (latest, events) = st.engine.events_since(adapter_rev);
-                adapter_rev = latest;
+            if rx.borrow_and_update().events_rev != seen {
+                let (latest, events) = st.engine.events_since(seen);
+                seen = latest;
                 for e in events.iter().rev() {
-                    if e.kind == EventKind::AdapterLost {
-                        notify::on_adapter_lost(&st);
+                    match e.kind {
+                        EventKind::DownloadDone => {
+                            tracing::info!(
+                                "Download complete: {}",
+                                e.name.as_deref().unwrap_or_default()
+                            );
+                            notify::on_done(&st, e);
+                        }
+                        EventKind::AdapterLost => notify::on_adapter_lost(&st),
+                        _ => crate::alerts::on_event(&st, e),
                     }
                 }
             }
