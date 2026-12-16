@@ -932,7 +932,7 @@ dependencies = [
 
 [[package]]
 name = "bolttorrent"
-version = "0.1.0"
+version = "2.1.0"
 dependencies = [
  "anyhow",
  "bolttorrent-core",
@@ -4953,7 +4953,6 @@ dependencies = [
  "serde",
  "serde_derive",
  "serde_json",
- "serde_urlencoded",
  "serde_with",
  "size_format",
  "socket2",
@@ -4968,7 +4967,6 @@ dependencies = [
  "tracing-subscriber",
  "url",
  "urlencoding",
- "uuid",
  "walkdir",
  "windows 0.62.2",
 ]
@@ -5122,7 +5120,6 @@ name = "librqbit-peer-protocol"
 version = "9.1.0"
 dependencies = [
  "anyhow",
- "bitvec",
  "byteorder",
  "bytes",
  "criterion",
@@ -5153,7 +5150,6 @@ dependencies = [
  "anyhow",
  "async-stream",
  "backon",
- "byteorder",
  "futures",
  "itertools 0.15.0",
  "librqbit-bencode",

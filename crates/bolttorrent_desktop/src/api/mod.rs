@@ -40,7 +40,7 @@ pub enum BackendEvent {
         action: AfterDone,
         seconds: u64,
     },
-    /// The countdown was cancelled: a new download started (`onAfterDone` with seconds 0).
+    /// Downloads, network status or the selected power action changed during the countdown.
     AfterDoneCancelled,
     /// Every achievement, after an unlock or a change of progress.
     Achievements(Vec<AwardState>),

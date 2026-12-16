@@ -179,7 +179,7 @@ impl ClassicView {
             s
         });
         self.subs.push(
-            cx.subscribe_in(&state, window, |this, state, ev: &InputEvent, _, cx| {
+            cx.subscribe_in(&state, window, |this, state, ev: &InputEvent, window, cx| {
                 if matches!(ev, InputEvent::Change) {
                     let v = state.read(cx).value().to_string();
                     this.model.update(cx, |m, cx| {
@@ -187,6 +187,9 @@ impl ClassicView {
                             m.set_search(v, cx)
                         }
                     });
+                } else if matches!(ev, InputEvent::PressEnter { .. }) && !this.rows.is_empty() {
+                    this.select_at(0, false, cx);
+                    window.focus(&this.table_focus, cx);
                 }
             }),
         );
@@ -219,7 +222,10 @@ impl ClassicView {
                         return;
                     }
                     if let Some(s) = this.search.clone() {
-                        s.update(cx, |s, cx| s.focus(window, cx));
+                        s.update(cx, |s, cx| {
+                            s.focus(window, cx);
+                            s.select_all(window, cx);
+                        });
                     }
                 }
                 UiEvent::RowMenu(..) => {}

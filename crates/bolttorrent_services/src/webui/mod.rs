@@ -70,6 +70,8 @@ pub struct WebUi {
     pub settings: Mutex<WebUiSettings>,
     pub tags: Mutex<Vec<String>>,
     file: PathBuf,
+    /// Settings and tags share a file. Serialize taking their snapshots and committing them.
+    writer: Mutex<()>,
     pub(crate) auth: auth::Auth,
     pub(crate) status: Mutex<WebUiStatus>,
     /// The running listener: stopping the token ends it and every connection.
@@ -111,6 +113,7 @@ impl WebUi {
             settings: Mutex::new(settings),
             tags: Mutex::new(saved.tags),
             file,
+            writer: Mutex::new(()),
             auth: auth::Auth::default(),
             status: Mutex::new(WebUiStatus::default()),
             running: Mutex::new(None),
@@ -130,8 +133,14 @@ impl WebUi {
     }
 
     fn save(&self) -> anyhow::Result<()> {
+        let _writer = self.writer.lock();
+        let settings = self.settings.lock().clone();
+        self.write(&settings)
+    }
+
+    fn write(&self, settings: &WebUiSettings) -> anyhow::Result<()> {
         let saved = Saved {
-            settings: self.settings.lock().clone(),
+            settings: settings.clone(),
             tags: self.tags.lock().clone(),
         };
         if let Some(dir) = self.file.parent() {
@@ -143,15 +152,7 @@ impl WebUi {
             // was rather than lost
             json["settings"]["dyndns_password"] = serde_json::Value::String(plain.to_owned());
         }
-        let tmp = self.file.with_extension("json.tmp");
-        {
-            use std::io::Write as _;
-            let mut f = std::fs::File::create(&tmp)?;
-            f.write_all(&serde_json::to_vec_pretty(&json)?)?;
-            f.sync_all()?;
-        }
-        std::fs::rename(&tmp, &self.file)?;
-        Ok(())
+        bolttorrent_core::store::save_json(&self.file, &json)
     }
 
     /// Keeps the settings (the password only as its hash) and restarts the listener when it
@@ -159,6 +160,7 @@ impl WebUi {
     pub(crate) fn store_settings(&self, next: WebUiSettings) -> anyhow::Result<bool> {
         let mut next = next.normalized();
         next.validate()?;
+        let _writer = self.writer.lock();
         let (saved, unsealed) = {
             let cur = self.settings.lock();
             (
@@ -179,15 +181,12 @@ impl WebUi {
             }
             _ => next.seal_dyndns_password(&saved)?,
         }
+        self.write(&next)?;
         let mut cur = self.settings.lock();
         let restart = cur.listener_changed(&next);
         let bypass_changed = cur.bypass_changed(&next);
-        let before = std::mem::replace(&mut *cur, next);
+        *cur = next;
         drop(cur);
-        if let Err(e) = self.save() {
-            *self.settings.lock() = before;
-            return Err(e);
-        }
         if bypass_changed {
             // clients let in by the old rules keep nothing
             self.auth.clear_clients();

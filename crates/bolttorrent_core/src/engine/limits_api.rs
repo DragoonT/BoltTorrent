@@ -125,26 +125,57 @@ impl Shared {
         let sh = self.clone();
         tokio::spawn(async move {
             for (hash, files) in removals {
-                let due = sh.seed(&hash).is_ok_and(|s| {
-                    s.pause_reason == Some(PauseReason::Ratio) && (s.kind == Kind::Intake || !files)
-                });
-                let failed = due
-                    && match sh.remove(&hash, files).await {
-                        Ok(()) => false,
-                        Err(e) => {
-                            // Out of the list already, only its files could not go: not again.
-                            let listed = sh.seed(&hash).is_ok();
-                            tracing::warn!(
-                                "Share limit: could not remove {hash}: {e:#}{}",
-                                if listed { ". Trying again in a minute" } else { "" }
-                            );
-                            listed
-                        }
-                    };
+                let failed = match sh.remove_at_limit(&hash, files).await {
+                    Ok(()) => false,
+                    Err(e) => {
+                        // Out of the list already, only its files could not go: not again.
+                        let listed = sh.seed(&hash).is_ok();
+                        tracing::warn!(
+                            "Share limit: could not remove {hash}: {e:#}{}",
+                            if listed {
+                                ". Trying again in a minute"
+                            } else {
+                                ""
+                            }
+                        );
+                        listed
+                    }
+                };
                 sh.share_watch
                     .lock()
                     .removal_over(&hash, failed, std::time::Instant::now());
             }
         });
+    }
+
+    /// Settings, selection and pause ownership can change while a removal waits its turn.
+    /// Revalidate under the same lock as deletion, including the exact action requested.
+    pub(super) async fn remove_at_limit(&self, hash: &str, files: bool) -> anyhow::Result<()> {
+        let _guard = self.op_lock.lock().await;
+        if self.shutdown.is_cancelled() {
+            return Ok(());
+        }
+        if let Some(session) = self.session(Kind::Intake) {
+            self.collect(Kind::Intake, &session);
+        }
+        let Ok(seed) = self.seed(hash) else {
+            return Ok(());
+        };
+        let limits = crate::share::resolve(&seed, &self.store.lock().settings);
+        let requested = if files {
+            ShareAction::RemoveWithFiles
+        } else {
+            ShareAction::Remove
+        };
+        let bytes = super::selected_seed_bytes(&seed, &self.metadata.lock());
+        if seed.kind == Kind::Intake
+            && seed.pause_reason == Some(PauseReason::Ratio)
+            && seed.finished_unix.is_some()
+            && limits.action == requested
+            && crate::share::reached(&seed, bytes, &limits).is_some()
+        {
+            self.remove_locked(hash, files).await?;
+        }
+        Ok(())
     }
 }

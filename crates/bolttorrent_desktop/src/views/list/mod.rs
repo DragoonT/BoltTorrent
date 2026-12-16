@@ -66,6 +66,8 @@ actions!(
         /// Home / End
         SelectFirst,
         SelectLast,
+        ExtendFirst,
+        ExtendLast,
         /// Enter
         OpenRow,
         /// Space: pause or resume
@@ -109,6 +111,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("alt-down", QueueDown, Some(LIST)),
         KeyBinding::new("home", SelectFirst, Some(LIST)),
         KeyBinding::new("end", SelectLast, Some(LIST)),
+        KeyBinding::new("shift-home", ExtendFirst, Some(LIST)),
+        KeyBinding::new("shift-end", ExtendLast, Some(LIST)),
         KeyBinding::new("enter", OpenRow, Some(LIST)),
         KeyBinding::new("space", ToggleRow, Some(LIST)),
         KeyBinding::new("delete", RemoveRows, Some(LIST)),
@@ -263,7 +267,10 @@ impl ListView {
     pub fn new(model: Entity<AppModel>, cx: &mut Context<Self>) -> Self {
         cx.observe(&model, |_, _, cx| cx.notify()).detach();
         // Whatever the list shows (a search box or not): the requests wait for the next draw.
-        cx.subscribe(&model, |this: &mut Self, _, ev: &UiEvent, cx| {
+        cx.subscribe(&model, |this: &mut Self, model, ev: &UiEvent, cx| {
+            if model.read(cx).look() != Look::Tablo {
+                return;
+            }
             this.asked.push(ev.clone());
             cx.notify();
         })
@@ -363,7 +370,7 @@ impl ListView {
         });
         // Typing filters the list.
         self.subs.push(
-            cx.subscribe_in(&state, window, |this, state, ev: &InputEvent, _, cx| {
+            cx.subscribe_in(&state, window, |this, state, ev: &InputEvent, window, cx| {
                 if matches!(ev, InputEvent::Change) {
                     let v = state.read(cx).value().to_string();
                     this.model.update(cx, |m, cx| {
@@ -371,6 +378,9 @@ impl ListView {
                             m.set_search(v, cx)
                         }
                     });
+                } else if matches!(ev, InputEvent::PressEnter { .. }) && !this.rows.is_empty() {
+                    this.select_at(0, false, cx);
+                    window.focus(&this.focus, cx);
                 }
             }),
         );
@@ -407,14 +417,11 @@ impl ListView {
                 continue;
             }
             match ev {
-                // Ctrl+F: the search box when the list shows one, else the list itself.
                 UiEvent::FocusSearch => {
-                    let shown = self.model.read(cx).list_torrents().len() > 4;
-                    if shown && let Some(s) = self.search.clone() {
-                        s.update(cx, |s, cx| s.focus(window, cx));
-                    } else {
-                        window.focus(&self.focus, cx);
-                    }
+                    self.ensure_search(window, cx).update(cx, |s, cx| {
+                        s.focus(window, cx);
+                        s.select_all(window, cx);
+                    });
                 }
                 // The details panel's "More" button: the row's own menu, at the button. A
                 // press on the button while its menu is open only closes the menu.
@@ -486,6 +493,13 @@ impl ListView {
             .cloned()
             .collect();
         self.rows = f.rows.iter().map(|t| t.info_hash.clone()).collect();
+        if f.rows.len() < f.all.len() {
+            self.model.update(cx, |m, cx| {
+                m.retain_visible(&self.rows, cx);
+                f.selected = m.selected.get(mode).clone();
+                f.picked = m.picked.clone();
+            });
+        }
         f
     }
 
@@ -516,10 +530,11 @@ impl ListView {
     ) {
         let m = self.model.read(cx);
         let b = m.backend();
+        let picked: HashSet<_> = m.picked.iter().collect();
         let calls: Vec<Call<()>> = m
             .list_torrents()
             .into_iter()
-            .filter(|t| m.picked.contains(&t.info_hash))
+            .filter(|t| picked.contains(&t.info_hash))
             .map(|t| make(&b, &t.info_hash))
             .collect();
         let model = self.model.clone();
@@ -577,37 +592,9 @@ impl ListView {
         self.kbd = false;
         window.focus(&self.focus, cx);
         let mods = ev.modifiers();
-        let selected = self.selected(cx);
-        let picked = self.model.read(cx).picked.clone();
-        if mods.control {
-            let base: Vec<String> = if !picked.is_empty() {
-                picked
-            } else {
-                match &selected {
-                    Some(s) if s != hash => vec![s.clone()],
-                    _ => Vec::new(),
-                }
-            };
-            let next = if base.iter().any(|h| h == hash) {
-                base.into_iter().filter(|h| h != hash).collect()
-            } else {
-                let mut b = base;
-                b.push(hash.to_owned());
-                b
-            };
-            self.set_picked(next, cx);
-            self.select(Some(hash.to_owned()), cx);
-        } else if mods.shift && selected.is_some() {
-            let a = self.rows.iter().position(|h| Some(h) == selected.as_ref());
-            let b = self.rows.iter().position(|h| h == hash);
-            if let (Some(a), Some(b)) = (a, b) {
-                let range = self.rows[a.min(b)..=a.max(b)].to_vec();
-                self.set_picked(range, cx);
-            }
-        } else {
-            self.set_picked(Vec::new(), cx);
-            self.select(Some(hash.to_owned()), cx);
-        }
+        self.model.update(cx, |m, cx| {
+            m.pick_row(&self.rows, hash, mods.control, mods.shift, cx);
+        });
         if ev.click_count() == 2 {
             let h = hash.to_owned();
             self.model
@@ -622,28 +609,22 @@ impl ListView {
 
     /// ↑/↓ with or without Shift (`onKey` of List.tsx).
     fn step(&mut self, down: bool, extend: bool, cx: &mut Context<Self>) {
-        self.kbd = true;
-        if self.rows.is_empty() {
-            return;
-        }
-        let i = self.cur_index(cx).map(|i| i as isize).unwrap_or(-1);
-        let n = (i + if down { 1 } else { -1 }).clamp(0, self.rows.len() as isize - 1) as usize;
-        let next = self.rows[n].clone();
-        if extend {
-            let picked = self.model.read(cx).picked.clone();
-            let mut base = if !picked.is_empty() {
-                picked
-            } else if i >= 0 {
-                vec![self.rows[i as usize].clone()]
+        let i = self.cur_index(cx).map_or(0, |i| {
+            if down {
+                (i + 1).min(self.rows.len() - 1)
             } else {
-                Vec::new()
-            };
-            if !base.contains(&next) {
-                base.push(next.clone());
+                i.saturating_sub(1)
             }
-            self.set_picked(base, cx);
+        });
+        self.select_at(i, extend, cx);
+    }
+
+    fn select_at(&mut self, i: usize, extend: bool, cx: &mut Context<Self>) {
+        self.kbd = true;
+        if let Some(h) = self.rows.get(i) {
+            self.model
+                .update(cx, |m, cx| m.pick_row(&self.rows, h, false, extend, cx));
         }
-        self.select(Some(next), cx);
     }
 
     /// Alt+↑/↓: on Intake, a torrent in the queue moves; anywhere else the keys just move the
@@ -1102,7 +1083,7 @@ impl ListView {
                 more: chip_w(window, more_label, None) + 6. + 12.,
                 more_errors: chip_w(window, more_label, None) + 6. + 6. + 6. + 12.,
                 more_on: chip_w(window, filter_label_in(f.scope, on_fk), Some(on_n)) + 6. + 12.,
-                search: n_all > 4,
+                search: n_all > 0 || !f.search.is_empty(),
                 create: (f.scope == Some(Kind::Air)).then(|| {
                     (
                         32. + 16. + 7. + 2. + tw(window, create_label, 13., FontWeight::SEMIBOLD),
@@ -1249,8 +1230,9 @@ impl ListView {
             head = head.child(row);
         }
         head = head.child(div().flex_1());
-        if n_all > 4 {
+        if n_all > 0 || !f.search.is_empty() {
             let state = self.ensure_search(window, cx);
+            let field = state.clone();
             let focused = state.focus_handle(cx).is_focused(window);
             let empty = state.read(cx).value().trim().is_empty();
             // The shortcut's hint leaves a box narrowed past its usual narrow width.
@@ -1259,6 +1241,13 @@ impl ListView {
                 div()
                     .id("list-search")
                     .key_context(SEARCH)
+                    .cursor_text()
+                    .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                        if !field.focus_handle(cx).is_focused(window) {
+                            field.update(cx, |s, cx| s.focus(window, cx));
+                        }
+                        window.prevent_default();
+                    })
                     .on_action(cx.listener(|this, _: &SearchEscape, window, cx| {
                         this.model
                             .update(cx, |m, cx| m.set_search(String::new(), cx));
@@ -1656,10 +1645,11 @@ impl ListView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
+        let picked: HashSet<_> = f.picked.iter().collect();
         let list: Vec<&Torrent> = f
             .all
             .iter()
-            .filter(|t| f.picked.contains(&t.info_hash))
+            .filter(|t| picked.contains(&t.info_hash))
             .collect();
         let size: u64 = list.iter().map(|t| t.selected_bytes).sum();
         let n = list.len();
@@ -1779,10 +1769,11 @@ impl ListView {
             .child(
                 remove.on_click(cx.listener(|this, _, _, cx| {
                     this.model.update(cx, |m, cx| {
+                        let picked: HashSet<_> = m.picked.iter().collect();
                         let hashes: Vec<String> = m
                             .list_torrents()
                             .into_iter()
-                            .filter(|t| m.picked.contains(&t.info_hash))
+                            .filter(|t| picked.contains(&t.info_hash))
                             .map(|t| t.info_hash.clone())
                             .collect();
                         m.ask_remove(Some(hashes), cx)
@@ -1970,10 +1961,10 @@ impl ListView {
         }
         let scope = scope.join(" · ");
         let text = match (q.is_empty(), scope.is_empty(), lang()) {
-            (false, false, Lang::En) => format!("Nothing in “{scope}” has “{q}” in its name."),
-            (false, false, Lang::Ru) => format!("В «{scope}» нет ничего с «{q}» в названии."),
-            (false, true, Lang::En) => format!("No name has “{q}” in it."),
-            (false, true, Lang::Ru) => format!("Ни в одном названии нет «{q}»."),
+            (false, false, Lang::En) => format!("No matches for “{q}” in “{scope}”."),
+            (false, false, Lang::Ru) => format!("В «{scope}» ничего не найдено по запросу «{q}»."),
+            (false, true, Lang::En) => format!("No matches for “{q}”."),
+            (false, true, Lang::Ru) => format!("По запросу «{q}» ничего не найдено."),
             (true, false, Lang::En) => format!("Nothing is in “{scope}” right now."),
             (true, false, Lang::Ru) => format!("Сейчас в «{scope}» ничего нет."),
             (true, true, _) => L("Nothing found.", "Ничего не нашлось.").to_owned(),
@@ -1985,8 +1976,8 @@ impl ListView {
             )
         } else {
             L(
-                "The search looks at names only.",
-                "Поиск смотрит только в названия.",
+                "Try part of the name or at least 6 digits of the info hash.",
+                "Введите часть названия или хотя бы 6 символов хеша раздачи.",
             )
         };
         div()
@@ -2416,16 +2407,16 @@ impl Render for ListView {
                 .on_action(cx.listener(|this, _: &QueueUp, _, cx| this.queue_step(true, cx)))
                 .on_action(cx.listener(|this, _: &QueueDown, _, cx| this.queue_step(false, cx)))
                 .on_action(cx.listener(|this, _: &SelectFirst, _, cx| {
-                    this.kbd = true;
-                    if let Some(h) = this.rows.first().cloned() {
-                        this.select(Some(h), cx);
-                    }
+                    this.select_at(0, false, cx);
                 }))
                 .on_action(cx.listener(|this, _: &SelectLast, _, cx| {
-                    this.kbd = true;
-                    if let Some(h) = this.rows.last().cloned() {
-                        this.select(Some(h), cx);
-                    }
+                    this.select_at(this.rows.len().saturating_sub(1), false, cx);
+                }))
+                .on_action(cx.listener(|this, _: &ExtendFirst, _, cx| {
+                    this.select_at(0, true, cx);
+                }))
+                .on_action(cx.listener(|this, _: &ExtendLast, _, cx| {
+                    this.select_at(this.rows.len().saturating_sub(1), true, cx);
                 }))
                 .on_action(cx.listener(|this, _: &OpenRow, window, cx| {
                     // A button in a row has the focus: the key presses that.
@@ -2479,14 +2470,8 @@ impl Render for ListView {
                     this.set_picked(all, cx);
                 }))
                 .on_action(cx.listener(|this, _: &InvertPicked, _, cx| {
-                    let m = this.model.read(cx);
-                    let picked = if m.picked.is_empty() {
-                        m.selected.get(m.mode).iter().cloned().collect()
-                    } else {
-                        m.picked.clone()
-                    };
-                    let next = find::inverted(&this.rows, &picked);
-                    this.set_picked(next, cx);
+                    this.model
+                        .update(cx, |m, cx| m.invert_picked(&this.rows, cx));
                 }))
                 .on_action(cx.listener(|this, _: &ClearPicked, _, cx| {
                     if this.model.read(cx).picked.is_empty() {

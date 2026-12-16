@@ -233,22 +233,16 @@ impl Shared {
         }
 
         // The new names must not be Air's files, nor any file already there.
-        super::check_output_paths(&seed.folder, &renamed)?;
-        let air = self.files_for_kind(Kind::Air)?;
+        self.check_download_paths(&seed.folder, &meta)?;
+        self.check_download_paths(&seed.folder, &renamed)?;
         for (_, old, new) in &changes {
             for (from, to) in disk::both_names(&seed.folder.join(old))
                 .into_iter()
                 .zip(disk::both_names(&seed.folder.join(new)))
             {
                 let to_key = path_key(&to)?;
-                if let Some(name) = air.get(&to_key) {
-                    anyhow::bail!(
-                        "{} is being seeded in Air ({name}). Choose a different name",
-                        to.display()
-                    );
-                }
                 ensure!(
-                    to_key == path_key(&from)? || std::fs::symlink_metadata(&to).is_err(),
+                    to_key == path_key(&from)? || !to.try_exists()?,
                     "{} already exists. Choose a different name",
                     to.display()
                 );

@@ -65,21 +65,25 @@ pub async fn start_player(
     ))
 }
 
-/// Starts the API listener on 127.0.0.1:`port`.
-pub async fn start_api(
-    state: Arc<AppState>,
-    port: u16,
-    token: String,
-) -> anyhow::Result<JoinHandle<()>> {
-    let listener = TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, port)))
+/// Reserve a new port before committing the settings or stopping the old listener.
+pub async fn bind_api(port: u16) -> anyhow::Result<TcpListener> {
+    TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, port)))
         .await
-        .with_context(|| format!("Port 127.0.0.1:{port} is in use"))?;
-    Ok(tokio::spawn(serve(listener, state, Door::Api, token)))
+        .with_context(|| format!("Port 127.0.0.1:{port} is in use"))
+}
+
+pub fn start_api(state: Arc<AppState>, listener: TcpListener, token: String) -> JoinHandle<()> {
+    state
+        .rt
+        .clone()
+        .spawn(serve(listener, state, Door::Api, token))
 }
 
 async fn serve(listener: TcpListener, state: Arc<AppState>, door: Door, token: String) {
     loop {
         let Ok((stream, peer)) = listener.accept().await else {
+            // A persistent resource error must not spin on the runtime thread.
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
             continue;
         };
         if !peer.ip().is_loopback() {

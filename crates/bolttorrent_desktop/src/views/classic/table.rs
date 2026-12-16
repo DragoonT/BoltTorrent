@@ -457,32 +457,9 @@ impl ClassicView {
         self.kbd = false;
         window.focus(&self.table_focus, cx);
         let mods = ev.modifiers();
-        let selected = self.selected(cx);
-        let picked = self.model.read(cx).picked.clone();
-        if mods.control {
-            let mut base: Vec<String> = if !picked.is_empty() {
-                picked
-            } else {
-                selected.iter().filter(|s| *s != hash).cloned().collect()
-            };
-            if let Some(i) = base.iter().position(|h| h == hash) {
-                base.remove(i);
-            } else {
-                base.push(hash.to_owned());
-            }
-            self.set_picked(base, cx);
-            self.select(Some(hash.to_owned()), cx);
-        } else if mods.shift && selected.is_some() {
-            let a = self.rows.iter().position(|h| Some(h) == selected.as_ref());
-            let b = self.rows.iter().position(|h| h == hash);
-            if let (Some(a), Some(b)) = (a, b) {
-                let range = self.rows[a.min(b)..=a.max(b)].to_vec();
-                self.set_picked(range, cx);
-            }
-        } else {
-            self.set_picked(Vec::new(), cx);
-            self.select(Some(hash.to_owned()), cx);
-        }
+        self.model.update(cx, |m, cx| {
+            m.pick_row(&self.rows, hash, mods.control, mods.shift, cx);
+        });
         if ev.click_count() == 2 {
             self.open_row(hash.to_owned(), cx);
         }
@@ -490,42 +467,21 @@ impl ClassicView {
 
     /// ↑/↓ with or without Shift.
     fn step(&mut self, down: bool, extend: bool, cx: &mut Context<Self>) {
-        self.kbd = true;
-        if self.rows.is_empty() {
-            return;
-        }
-        let i = self.cur_index(cx).map(|i| i as isize).unwrap_or(-1);
-        let n = (i + if down { 1 } else { -1 }).clamp(0, self.rows.len() as isize - 1) as usize;
-        let next = self.rows[n].clone();
-        if extend {
-            let picked = self.model.read(cx).picked.clone();
-            let mut base = if !picked.is_empty() {
-                picked
-            } else if i >= 0 {
-                vec![self.rows[i as usize].clone()]
+        let i = self.cur_index(cx).map_or(0, |i| {
+            if down {
+                (i + 1).min(self.rows.len() - 1)
             } else {
-                Vec::new()
-            };
-            if !base.contains(&next) {
-                base.push(next.clone());
+                i.saturating_sub(1)
             }
-            self.set_picked(base, cx);
-        } else if !self.model.read(cx).picked.is_empty() {
-            self.set_picked(Vec::new(), cx);
-        }
-        self.select(Some(next), cx);
+        });
+        self.select_at(i, extend, cx);
     }
 
-    fn select_at(&mut self, last: bool, cx: &mut Context<Self>) {
+    pub(super) fn select_at(&mut self, i: usize, extend: bool, cx: &mut Context<Self>) {
         self.kbd = true;
-        let h = if last {
-            self.rows.last()
-        } else {
-            self.rows.first()
-        };
-        if let Some(h) = h.cloned() {
-            self.set_picked(Vec::new(), cx);
-            self.select(Some(h), cx);
+        if let Some(h) = self.rows.get(i) {
+            self.model
+                .update(cx, |m, cx| m.pick_row(&self.rows, h, false, extend, cx));
         }
     }
 
@@ -1011,6 +967,7 @@ impl ClassicView {
 
         let mut row = div()
             .id(id("row"))
+            .debug_selector(|| format!("torrent-row-{h}"))
             .relative()
             .flex_shrink_0()
             .h(px(theme::row_h(ROW_H)))
@@ -1202,12 +1159,10 @@ impl ClassicView {
             MouseButton::Right,
             cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
                 this.kbd = false;
-                let picked = this.model.read(cx).picked.clone();
-                if !picked.contains(&h3) {
-                    this.set_picked(Vec::new(), cx);
-                }
                 this.select(Some(h3.clone()), cx);
                 this.open_row_menu(h3.clone(), ev.position, false, window, cx);
+                // Keep keyboard focus in the popup. Otherwise Esc clears the table's range.
+                window.prevent_default();
             }),
         )
         .into_any_element()
@@ -1511,8 +1466,18 @@ impl ClassicView {
             .on_action(
                 cx.listener(|this, _: &tablo::QueueDown, _, cx| this.queue_selected(false, cx)),
             )
-            .on_action(cx.listener(|this, _: &tablo::SelectFirst, _, cx| this.select_at(false, cx)))
-            .on_action(cx.listener(|this, _: &tablo::SelectLast, _, cx| this.select_at(true, cx)))
+            .on_action(cx.listener(|this, _: &tablo::SelectFirst, _, cx| {
+                this.select_at(0, false, cx);
+            }))
+            .on_action(cx.listener(|this, _: &tablo::SelectLast, _, cx| {
+                this.select_at(this.rows.len().saturating_sub(1), false, cx);
+            }))
+            .on_action(cx.listener(|this, _: &tablo::ExtendFirst, _, cx| {
+                this.select_at(0, true, cx);
+            }))
+            .on_action(cx.listener(|this, _: &tablo::ExtendLast, _, cx| {
+                this.select_at(this.rows.len().saturating_sub(1), true, cx);
+            }))
             .on_action(cx.listener(|this, _: &tablo::OpenRow, window, cx| {
                 // A button in a row has the focus: the key presses that.
                 if !this.table_focus.is_focused(window) {

@@ -27,6 +27,8 @@ use crate::{
 mod marks_and_hints;
 /// Round 13, idea 10: the whole window by keyboard.
 mod keyboard;
+/// Selection, filtering and row commands on the demo engine.
+mod list;
 /// Round 14: «Что починить» and the two halves for dropped files.
 mod troubles;
 /// Round 14, ideas 2 and 4: «Здоровье Эфира» and the health mark in a row.
@@ -1322,6 +1324,36 @@ fn the_folder_button_asks_for_a_folder_and_reset_clears_it(cx: &mut TestAppConte
 }
 
 // ---- round 12: the audit's quick fixes -------------------------------------------------------
+
+#[gpui_kit::test]
+fn countdown_keeps_a_live_cancel_button_even_among_action_toasts(cx: &mut TestAppContext) {
+    use crate::{
+        api::{AfterDone, BackendEvent},
+        model::ToastTone,
+    };
+    let mut w = open(cx, Look::Tablo);
+    w.update_model(|m, cx| {
+        m.on_event(
+            BackendEvent::AfterDone {
+                action: AfterDone::Shutdown,
+                seconds: 60,
+            },
+            cx,
+        );
+        let timer = m.toasts.iter_mut().find(|t| t.power.is_some()).unwrap();
+        let id = timer.id;
+        let action = timer.action.clone();
+        timer.born -= std::time::Duration::from_secs(17);
+        assert!(timer.message().contains("43"));
+        for _ in 0..6 {
+            m.toast("Another action", ToastTone::Info, None, action.clone(), cx);
+        }
+        assert_eq!(m.toasts.len(), 4);
+        assert!(m.toasts.iter().any(|t| t.id == id && t.action.is_some()));
+        m.on_event(BackendEvent::AfterDoneCancelled, cx);
+        assert!(!m.toasts.iter().any(|t| t.id == id));
+    });
+}
 
 fn after_done(m: &AppModel) -> crate::api::AfterDone {
     m.app

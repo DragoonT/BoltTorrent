@@ -2,7 +2,7 @@
 
 use std::{
     path::{Path, PathBuf},
-    sync::{Arc, atomic::Ordering},
+    sync::Arc,
 };
 
 use anyhow::{Context, Result, anyhow};
@@ -329,13 +329,43 @@ impl Services {
         edit: impl FnOnce(&AppSettings) -> Result<AppSettings>,
     ) -> Result<()> {
         let _turn = self.state.settings_lock.lock().await;
-        automation::apply_settings(&self.state, edit)?;
-        crate::sync_save_path(&self.state).await;
-        let state = self.state.clone();
-        self.state
-            .rt
-            .spawn(async move { crate::sync_api(&state).await })
-            .await?
+        let before = self.app_settings();
+        let mut next = edit(&before)?;
+        if next.api_port < 1024 {
+            next.api_port = before.api_port;
+        }
+        let retry = next.api_enabled && self.state.api_task.lock().is_none();
+        let change_api = before.api_enabled != next.api_enabled
+            || (next.api_enabled && before.api_port != next.api_port)
+            || retry;
+        let listener = if change_api && next.api_enabled {
+            match self
+                .state
+                .rt
+                .spawn(crate::server::bind_api(next.api_port))
+                .await?
+            {
+                Ok(listener) => Some(listener),
+                // A port already occupied at startup should not block unrelated edits.
+                Err(_) if before.api_enabled && before.api_port == next.api_port => None,
+                Err(e) => return Err(e),
+            }
+        } else {
+            None
+        };
+        // Windows integration can fail after the settings themselves have been saved.
+        let result = automation::apply_settings(&self.state, |_| Ok(next));
+        let saved = self.app_settings();
+        if saved.api_enabled != before.api_enabled
+            || (saved.api_enabled && saved.api_port != before.api_port)
+            || (saved.api_enabled && retry && listener.is_some() && result.is_ok())
+        {
+            crate::replace_api(&self.state, listener).await;
+        }
+        if saved.download_dir != before.download_dir {
+            crate::sync_save_path(&self.state).await;
+        }
+        result
     }
 
     pub async fn free_space(&self, path: PathBuf) -> Option<u64> {
@@ -356,8 +386,7 @@ impl Services {
     }
 
     pub fn cancel_after_done(&self) {
-        self.state.after_gen.fetch_add(1, Ordering::SeqCst);
-        self.state.counting.store(false, Ordering::SeqCst);
+        self.state.cancel_countdown();
     }
 
     pub async fn add_peers(&self, hash: &str, peers: Vec<String>) -> Result<usize> {

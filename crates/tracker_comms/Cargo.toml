@@ -16,7 +16,6 @@ futures.workspace = true
 async-stream.workspace = true
 buffers.workspace = true
 librqbit-core.workspace = true
-byteorder.workspace = true
 serde.workspace = true
 serde_derive.workspace = true
 urlencoding.workspace = true

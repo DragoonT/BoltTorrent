@@ -347,8 +347,34 @@ pub struct Toast {
     /// When it came and how many seconds it stays (0: until closed), for its countdown dots.
     pub born: std::time::Instant,
     pub ttl: u32,
+    /// Only power countdowns show live seconds and require an explicit Cancel button.
+    pub power: Option<AfterDone>,
     /// Achievements it announces, with their badges (`views::achievements`); empty for a note.
     pub awards: Vec<Award>,
+}
+
+impl Toast {
+    pub fn message(&self) -> String {
+        match self.power {
+            Some(action) => power_message(
+                action,
+                u64::from(self.ttl).saturating_sub(self.born.elapsed().as_secs()),
+            ),
+            None => self.text.clone(),
+        }
+    }
+}
+
+fn power_message(action: AfterDone, seconds: u64) -> String {
+    let d = duration(seconds);
+    match (lang(), action) {
+        (Lang::En, AfterDone::Shutdown) => {
+            format!("All downloaded. The computer shuts down in {d}.")
+        }
+        (Lang::En, _) => format!("All downloaded. The computer goes to sleep in {d}."),
+        (Lang::Ru, AfterDone::Shutdown) => format!("Всё скачано. Через {d} компьютер выключится."),
+        (Lang::Ru, _) => format!("Всё скачано. Через {d} компьютер уснёт."),
+    }
 }
 
 /// What the window can be asked to show at start: the demo address options of the React window
@@ -459,6 +485,8 @@ pub struct AppModel {
     pub removing: Option<Vec<String>>,
     /// Rows picked with Ctrl/Shift for an action on several at once.
     pub picked: Vec<String>,
+    /// Fixed end of a Shift range. A hash survives a reorder, a row number would not.
+    range_anchor: Option<String>,
     pub filter: PerKind<Filter>,
     pub sort: PerKind<SortKey>,
     /// The merged tab's own filter and order (`cur_filter`, `cur_sort`).
@@ -613,6 +641,7 @@ impl AppModel {
             hero_compact: false,
             removing: None,
             picked: Vec::new(),
+            range_anchor: None,
             filter: PerKind::default(),
             sort: PerKind::default(),
             merged_filter: Filter::All,
@@ -991,12 +1020,7 @@ impl AppModel {
                     // It is back: the word of its loss is not true any more.
                     self.dismiss(id, cx);
                 }
-                // A drawer whose torrent is gone closes.
-                if let Some(h) = &self.details
-                    && !s.torrents.iter().any(|t| &t.info_hash == h)
-                {
-                    self.details = None;
-                }
+                self.drop_missing_targets(&s);
                 self.snap = Some(s);
                 self.snap_gen += 1;
                 self.update_alone(cx);
@@ -1033,8 +1057,8 @@ impl AppModel {
                 }
                 self.toast(
                     L(
-                        "Countdown cancelled: a new download started. BoltTorrent waits for it too.",
-                        "Отсчёт отменён: началась новая загрузка. Подождём и её.",
+                        "Countdown cancelled. The computer will stay on.",
+                        "Отсчёт отменён. Компьютер останется включённым.",
                     ),
                     ToastTone::Info,
                     None,
@@ -1046,6 +1070,49 @@ impl AppModel {
             BackendEvent::Update(v) => self.take_update(*v, cx),
         }
         cx.notify();
+    }
+
+    /// A torrent can disappear while a question is open. An empty dialog draws nothing,
+    /// but would keep blocking shortcuts and could even reopen on a later add of the hash.
+    fn drop_missing_targets(&mut self, s: &Snapshot) {
+        let here = |h: &String| s.torrents.iter().any(|t| &t.info_hash == h);
+        if self.details.as_ref().is_some_and(|h| !here(h)) {
+            self.details = None;
+            self.details_tab = None;
+        }
+        if self.add_peers_for.as_ref().is_some_and(|h| !here(h)) {
+            self.add_peers_for = None;
+        }
+        if !self.picked.is_empty() || self.removing.is_some() || self.editing.is_some() {
+            let live: HashSet<_> = s.torrents.iter().map(|t| &t.info_hash).collect();
+            self.picked.retain(|h| live.contains(h));
+            for dialog in [&mut self.removing, &mut self.editing] {
+                if let Some(hashes) = dialog {
+                    hashes.retain(|h| live.contains(h));
+                    if hashes.is_empty() {
+                        *dialog = None;
+                    }
+                }
+            }
+        }
+        // A newly added torrent may be selected before its first snapshot arrives.
+        for kind in [Kind::Air, Kind::Intake] {
+            if self
+                .selected
+                .get(kind)
+                .as_ref()
+                .is_some_and(|h| !here(h) && self.torrent(h).is_some())
+            {
+                *self.selected.get_mut(kind) = if self.merged() || kind == self.mode {
+                    self.picked.first().cloned()
+                } else {
+                    None
+                };
+            }
+        }
+        if self.range_anchor.as_ref().is_some_and(|h| !here(h)) {
+            self.range_anchor = None;
+        }
     }
 
     fn refresh_events(&mut self, rev: u64, cx: &mut Context<Self>) {
@@ -1076,17 +1143,7 @@ impl AppModel {
     }
 
     fn countdown(&mut self, action: AfterDone, seconds: u64, cx: &mut Context<Self>) {
-        let d = duration(seconds);
-        let text = match (lang(), action) {
-            (Lang::En, AfterDone::Shutdown) => {
-                format!("All downloaded. The computer shuts down in {d}.")
-            }
-            (Lang::En, _) => format!("All downloaded. The computer goes to sleep in {d}."),
-            (Lang::Ru, AfterDone::Shutdown) => {
-                format!("Всё скачано. Через {d} компьютер выключится.")
-            }
-            (Lang::Ru, _) => format!("Всё скачано. Через {d} компьютер уснёт."),
-        };
+        let text = power_message(action, seconds);
         let cancel = ToastAction {
             label: L("Cancel", "Отменить").to_owned(),
             run: Rc::new(|m: &mut AppModel, cx: &mut Context<AppModel>| {
@@ -1106,6 +1163,9 @@ impl AppModel {
             cx,
         );
         self.countdown = Some(id);
+        if let Some(t) = self.toasts.iter_mut().find(|t| t.id == id) {
+            t.power = Some(action);
+        }
     }
 
     // ---- incoming files and links ------------------------------------------------------------
@@ -1203,6 +1263,7 @@ impl AppModel {
         self.details = None;
         self.search.clear();
         self.picked.clear();
+        self.range_anchor = None;
         cx.notify();
     }
 
@@ -1242,6 +1303,9 @@ impl AppModel {
         }
         let now = tabs.merged;
         self.edit_layout(|l| l.tabs = tabs, cx);
+        if was != now {
+            self.range_anchor = None;
+        }
         if now && !was {
             let sel = self.selected.get(self.mode).clone();
             self.selected = PerKind {
@@ -1306,6 +1370,11 @@ impl AppModel {
     /// The selection of the open list; the merged tab has one for both networks, so the
     /// tiles' switch between them keeps it.
     fn set_selected(&mut self, hash: Option<String>) {
+        // E.g. right-clicking outside the old selection must retarget Delete as well.
+        self.range_anchor = None;
+        if hash.as_ref().is_none_or(|h| !self.picked.contains(h)) {
+            self.picked.clear();
+        }
         if self.merged() {
             self.selected = PerKind {
                 air: hash.clone(),
@@ -1466,6 +1535,7 @@ impl AppModel {
     }
 
     pub fn ask_remove(&mut self, hashes: Option<Vec<String>>, cx: &mut Context<Self>) {
+        let hashes = hashes.filter(|h| !h.is_empty());
         // "Confirm when removing" off (qBittorrent): removed from the list at once, the files
         // stay.
         if let Some(list) = &hashes
@@ -1482,8 +1552,96 @@ impl AppModel {
     }
 
     pub fn set_picked(&mut self, hashes: Vec<String>, cx: &mut Context<Self>) {
+        self.range_anchor = None;
         self.picked = hashes;
+        if !self.picked.is_empty()
+            && self
+                .selected
+                .get(self.mode)
+                .as_ref()
+                .is_none_or(|h| !self.picked.contains(h))
+        {
+            self.set_selected(self.picked.first().cloned());
+        }
         cx.notify();
+    }
+
+    /// Both views know their final rows only after applying their own sidebar/chip filters.
+    /// Drop hidden targets together, including the fallback used by window shortcuts.
+    pub(crate) fn retain_visible(&mut self, rows: &[String], cx: &mut Context<Self>) {
+        let selected = self.selected.get(self.mode).as_ref();
+        let hidden = selected.is_some_and(|h| !rows.contains(h) && self.torrent(h).is_some());
+        let before = self.picked.len();
+        if before > 0 {
+            let visible: HashSet<_> = rows.iter().collect();
+            self.picked.retain(|h| visible.contains(h));
+        }
+        if hidden {
+            self.set_selected(self.picked.first().cloned());
+        }
+        if hidden || before != self.picked.len() {
+            self.range_anchor = None;
+            cx.notify();
+        }
+    }
+
+    /// Mouse and keyboard use the same range in the displayed order of either list.
+    pub(crate) fn pick_row(
+        &mut self,
+        rows: &[String],
+        hash: &str,
+        toggle: bool,
+        extend: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let current = self.selected.get(self.mode).as_ref();
+        if toggle {
+            if self.picked.is_empty() {
+                self.picked
+                    .extend(current.filter(|h| rows.contains(h)).cloned());
+            }
+            let next = if let Some(i) = self.picked.iter().position(|h| h == hash) {
+                self.picked.remove(i);
+                current
+                    .filter(|h| self.picked.contains(h))
+                    .or(self.picked.last())
+                    .cloned()
+            } else {
+                self.picked.push(hash.to_owned());
+                Some(hash.to_owned())
+            };
+            self.select(next, cx);
+            return;
+        }
+        let index = |h: &String| rows.iter().position(|r| r == h);
+        let anchor = self.range_anchor.as_ref().or(current).and_then(index);
+        if extend
+            && let Some(a) = anchor
+            && let Some(b) = rows.iter().position(|h| h == hash)
+        {
+            self.picked = rows[a.min(b)..=a.max(b)].to_vec();
+            self.set_selected(Some(hash.to_owned()));
+            self.range_anchor = Some(rows[a].clone());
+        } else {
+            self.picked.clear();
+            self.set_selected(Some(hash.to_owned()));
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn invert_picked(&mut self, rows: &[String], cx: &mut Context<Self>) {
+        let picked = if self.picked.is_empty() {
+            self.selected.get(self.mode).as_slice()
+        } else {
+            &self.picked
+        };
+        let next = crate::views::list::find::inverted(rows, picked);
+        if next.is_empty() {
+            // Unlike Esc, inverting all must not leave the cursor as a fallback target.
+            self.select(None, cx);
+        } else {
+            self.set_picked(next, cx);
+        }
     }
 
     pub fn set_filter(&mut self, f: Filter, cx: &mut Context<Self>) {
@@ -1493,6 +1651,7 @@ impl AppModel {
             *self.filter.get_mut(self.mode) = f;
         }
         self.picked.clear();
+        self.range_anchor = None;
         cx.notify();
     }
 
@@ -1746,6 +1905,7 @@ impl AppModel {
 
     /// Ctrl+F: asks the list to focus its search box.
     pub fn focus_search(&mut self, cx: &mut Context<Self>) {
+        self.close_stats(cx);
         cx.emit(UiEvent::FocusSearch);
     }
 
@@ -2393,6 +2553,7 @@ impl AppModel {
             action,
             born: std::time::Instant::now(),
             ttl,
+            power: None,
             awards: Vec::new(),
         });
         // Keep four; drop the oldest plain ones first, so a countdown with its Cancel stays.
@@ -2401,6 +2562,7 @@ impl AppModel {
                 .toasts
                 .iter()
                 .position(|t| t.action.is_none())
+                .or_else(|| self.toasts.iter().position(|t| t.power.is_none()))
                 .unwrap_or(0);
             self.toasts.remove(i);
         }

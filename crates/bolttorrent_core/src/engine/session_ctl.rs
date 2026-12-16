@@ -76,10 +76,19 @@ impl Shared {
         }
         let changed = {
             let mut store = self.store.lock();
+            let before = store.paused_sessions.clone();
+            let reasons: Vec<_> = store.seeds.iter().map(|s| s.pause_reason).collect();
             let n = mark_session(&mut store.seeds, kind, paused);
             let flags = set_paused_sessions(&mut store.paused_sessions, kind, paused);
-            if n > 0 || flags {
-                store.save()?;
+            if (n > 0 || flags)
+                && let Err(e) = store.save()
+            {
+                // A failed resume must not silently start torrents at the next tick.
+                store.paused_sessions = before;
+                for (seed, reason) in store.seeds.iter_mut().zip(reasons) {
+                    seed.set_pause_reason(reason);
+                }
+                return Err(e);
             }
             n
         };

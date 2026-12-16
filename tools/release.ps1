@@ -12,7 +12,7 @@ $ErrorActionPreference = "Stop"
 $root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $utf8 = New-Object Text.UTF8Encoding $false
 # The crates that carry BoltTorrent's version (the rqbit ones keep rqbit's).
-$crates = "bolttorrent_desktop", "bolttorrent_services", "bolttorrent_setup", "bolttorrent_winint"
+$crates = "bolttorrent_desktop", "bolttorrent", "bolttorrent_services", "bolttorrent_setup", "bolttorrent_winint"
 
 function Invoke-Tool([string]$what, [scriptblock]$run) {
     Write-Host "== $what"

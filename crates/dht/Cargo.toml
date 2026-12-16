@@ -10,7 +10,6 @@ readme = "README.md"
 
 [dependencies]
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net", "sync"] }
-tokio-stream = { workspace = true, features = ["sync"] }
 serde.workspace = true
 serde_derive.workspace = true
 leaky-bucket.workspace = true
@@ -34,4 +33,5 @@ librqbit-dualstack-sockets.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+tokio-stream.workspace = true
 tracing-subscriber.workspace = true

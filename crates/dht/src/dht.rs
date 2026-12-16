@@ -1158,6 +1158,11 @@ impl DhtWorker {
             loop {
                 interval.tick().await;
                 let mut found = 0;
+                // Both pingers run for the same store. Sweep once, including on the
+                // immediate first tick after reading the persisted DHT.
+                if is_v4 {
+                    self.dht.peer_store.garbage_collect_peers();
+                }
                 let now = now();
                 for node in table.read().iter() {
                     if matches!(

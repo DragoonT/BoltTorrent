@@ -118,8 +118,8 @@ impl SettingsView {
                 app.behaviour.shutdown_timeout_secs,
             )
             .hint(L(
-                "Trackers get the goodbye for at most this long; the list is saved first. Empty: as long as it takes.",
-                "Не дольше этого трекеры получают прощание; список раздач сохраняется заранее. Пусто\u{a0}— сколько нужно",
+                "Leave blank to wait for all trackers. File moves always finish before exit.",
+                "Оставьте поле пустым, чтобы дождаться всех трекеров. Перенос файлов всегда завершается до выхода.",
             ))
             .unit(secs)
             .empty(L("as long as it takes", "сколько нужно"))

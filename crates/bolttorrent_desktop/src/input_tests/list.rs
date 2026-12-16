@@ -1,0 +1,247 @@
+use std::sync::Arc;
+
+use gpui_kit::{Modifiers, MouseButton, Pixels, Point, TestAppContext};
+
+use super::{Win, click_first_row, open, selected};
+use crate::{api::BackendEvent, model::ViewMode, prefs::Look};
+
+fn picked(w: &mut Win) -> Vec<String> {
+    w.read(|m| m.picked.clone())
+}
+
+fn row_center(w: &mut Win, hash: &str) -> Point<Pixels> {
+    let selector = format!("torrent-row-{hash}").leak();
+    w.cx.debug_bounds(selector).unwrap().center()
+}
+
+fn select_all(w: &mut Win, look: Look) -> Vec<String> {
+    click_first_row(w, look);
+    w.keys("home ctrl-a");
+    let rows = picked(w);
+    assert!(rows.len() > 4);
+    rows
+}
+
+fn shrink_to(w: &mut Win, keep: &[String]) {
+    w.update_model(|m, cx| {
+        let mut s = m.snap.as_deref().unwrap().clone();
+        s.torrents.retain(|t| keep.contains(&t.info_hash));
+        m.win.snap_at = None;
+        m.on_event(BackendEvent::Snapshot(Arc::new(s)), cx);
+    });
+}
+
+#[gpui_kit::test]
+fn filtering_keeps_commands_on_visible_rows_only(cx: &mut TestAppContext) {
+    for look in [Look::Tablo, Look::Classic] {
+        let mut w = open(cx, look);
+        let rows = select_all(&mut w, look);
+        let keep = rows.last().unwrap().clone();
+        // Paste in one go. A hand-typed hash with fewer than six digits is a name search.
+        w.clip(&keep);
+        w.keys("ctrl-f ctrl-v");
+        assert_eq!(picked(&mut w), rows[rows.len() - 1..], "{look:?}");
+        w.keys("alt-enter");
+        assert_eq!(w.read(|m| m.editing.clone()), Some(vec![keep.clone()]));
+        w.keys("escape");
+        w.keys("ctrl-f");
+        w.keys("enter");
+        assert_eq!(selected(&mut w), Some(keep.clone()));
+        w.keys("delete");
+        assert_eq!(w.read(|m| m.removing.clone()), Some(vec![keep]));
+        w.keys("escape");
+        w.keys("ctrl-f");
+        w.type_text("no such torrent here");
+        assert_eq!(w.read(|m| m.search.clone()), "no such torrent here");
+        assert!(picked(&mut w).is_empty());
+        assert!(selected(&mut w).is_none());
+        w.keys("alt-enter");
+        assert!(!w.read(|m| m.modal_open()), "no hidden edit target");
+    }
+}
+
+#[gpui_kit::test]
+fn reversing_shift_shrinks_the_range_and_plain_navigation_ends_it(cx: &mut TestAppContext) {
+    for look in [Look::Tablo, Look::Classic] {
+        let mut w = open(cx, look);
+        let rows = select_all(&mut w, look);
+        w.keys("escape home down shift-down shift-down shift-up");
+        assert_eq!(picked(&mut w), rows[1..=2], "{look:?}");
+        w.keys("shift-up shift-up");
+        assert_eq!(picked(&mut w), rows[..=1]);
+        w.keys("shift-end");
+        assert_eq!(picked(&mut w), rows[1..]);
+        w.keys("shift-home");
+        assert_eq!(picked(&mut w), rows[..=1]);
+        for key in ["down", "end", "home"] {
+            w.keys("ctrl-a");
+            w.keys(key);
+            assert!(picked(&mut w).is_empty(), "{look:?} {key}");
+        }
+        w.keys("delete");
+        assert_eq!(w.read(|m| m.removing.clone()), Some(vec![rows[0].clone()]));
+    }
+}
+
+#[gpui_kit::test]
+fn inverting_everything_leaves_nothing_for_delete(cx: &mut TestAppContext) {
+    for look in [Look::Tablo, Look::Classic] {
+        let mut w = open(cx, look);
+        select_all(&mut w, look);
+        w.keys("ctrl-shift-a delete");
+        assert!(w.read(|m| m.removing.is_none()), "{look:?}");
+        assert!(picked(&mut w).is_empty());
+        assert!(selected(&mut w).is_none());
+        w.keys("ctrl-shift-a");
+        assert_eq!(picked(&mut w).len(), w.read(|m| m.list_torrents().len()));
+    }
+}
+
+#[gpui_kit::test]
+fn ctrl_click_drops_a_row_and_shift_click_uses_the_same_anchor_as_keys(cx: &mut TestAppContext) {
+    for look in [Look::Tablo, Look::Classic] {
+        let mut w = open(cx, look);
+        let rows = select_all(&mut w, look);
+        w.keys("escape home");
+        let click = |w: &mut Win, i: usize, control| {
+            let at = row_center(w, &rows[i]);
+            let mods = Modifiers {
+                control,
+                shift: !control,
+                ..Modifiers::none()
+            };
+            w.cx.simulate_click(at, mods);
+            w.settle();
+        };
+        click(&mut w, 2, false);
+        assert_eq!(selected(&mut w).as_ref(), Some(&rows[2]));
+        w.keys("shift-up");
+        assert_eq!(picked(&mut w), rows[..=1]);
+        click(&mut w, 1, true);
+        assert_eq!(selected(&mut w).as_ref(), Some(&rows[0]));
+        click(&mut w, 0, true);
+        w.keys("delete");
+        assert!(w.read(|m| m.removing.is_none()), "{look:?}");
+    }
+}
+
+#[gpui_kit::test]
+fn search_in_a_short_list_selects_the_first_match_on_enter(cx: &mut TestAppContext) {
+    for look in [Look::Tablo, Look::Classic] {
+        let mut w = open(cx, look);
+        let hashes = w.read(|m| {
+            m.list_torrents()
+                .iter()
+                .take(2)
+                .map(|t| t.info_hash.clone())
+                .collect::<Vec<_>>()
+        });
+        shrink_to(&mut w, &hashes);
+        w.keys("ctrl-f");
+        w.type_text("no such torrent");
+        w.keys("enter");
+        assert_eq!(w.read(|m| m.search.clone()), "no such torrent", "{look:?}");
+        w.keys("ctrl-a");
+        w.type_text(&hashes[1]);
+        w.keys("enter ctrl-c");
+        assert_eq!(selected(&mut w).as_ref(), Some(&hashes[1]));
+        let name = w.read(|m| m.torrent(&hashes[1]).unwrap().name.clone());
+        assert_eq!(w.clipboard(), Some(name));
+        w.keys("ctrl-f");
+        w.type_text(&hashes[0]);
+        assert_eq!(w.read(|m| m.search.clone()), hashes[0]);
+    }
+}
+
+#[gpui_kit::test]
+fn a_dialog_losing_its_last_torrent_releases_the_window(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    let rows = select_all(&mut w, Look::Tablo);
+    w.keys("escape home shift-down delete");
+    assert!(w.read(|m| m.removing.is_some()));
+    shrink_to(&mut w, &rows[1..]);
+    assert_eq!(w.read(|m| m.removing.clone()), Some(vec![rows[1].clone()]));
+    shrink_to(&mut w, &rows[2..]);
+    assert!(!w.read(|m| m.modal_open()));
+    assert!(picked(&mut w).is_empty());
+    w.update_model(|m, cx| m.ask_edit(Some(rows[2..=3].to_vec()), cx));
+    let tags = w.find(&["e.g. linux, iso", "например, linux, iso"]);
+    w.click(&tags);
+    w.type_text("archive");
+    shrink_to(&mut w, &rows[3..]);
+    assert_eq!(
+        tags.value(&mut w.cx),
+        "archive",
+        "keep the draft for the remaining row"
+    );
+    shrink_to(&mut w, &rows[4..]);
+    assert!(!w.read(|m| m.modal_open()));
+    w.update_model(|m, cx| m.ask_add_peers(Some(rows[4].clone()), cx));
+    shrink_to(&mut w, &rows[5..]);
+    assert!(!w.read(|m| m.modal_open()));
+    w.keys("ctrl-f");
+    w.type_text("back");
+    assert_eq!(w.read(|m| m.search.clone()), "back");
+}
+
+#[gpui_kit::test]
+fn row_menu_outside_the_range_retargets_delete(cx: &mut TestAppContext) {
+    for (look, view) in [
+        (Look::Tablo, ViewMode::Rows),
+        (Look::Tablo, ViewMode::Table),
+        (Look::Classic, ViewMode::Table),
+    ] {
+        let mut w = open(cx, look);
+        let rows = select_all(&mut w, look);
+        w.keys("escape home shift-down");
+        w.update_model(|m, cx| m.set_view(view, cx));
+        assert_eq!(picked(&mut w), rows[..=1], "before menu {look:?} {view:?}");
+        for i in [1, 2] {
+            let at = row_center(&mut w, &rows[i]);
+            w.cx.simulate_mouse_move(at, None, Modifiers::none());
+            w.settle();
+            w.cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+            w.cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::none());
+            w.settle();
+            assert_eq!(
+                selected(&mut w).as_ref(),
+                Some(&rows[i]),
+                "menu {look:?} {view:?} {i}"
+            );
+            if i == 1 {
+                assert_eq!(
+                    picked(&mut w),
+                    rows[..=1],
+                    "inside the range {look:?} {view:?}"
+                );
+            }
+            w.keys("escape");
+            if i == 1 {
+                assert_eq!(picked(&mut w), rows[..=1], "after Esc {look:?} {view:?}");
+            }
+        }
+        assert!(picked(&mut w).is_empty());
+        w.keys("delete");
+        assert_eq!(
+            w.read(|m| m.removing.clone()),
+            Some(vec![rows[2].clone()]),
+            "{look:?} {view:?}"
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn statistics_cannot_act_on_hidden_rows_and_find_returns_to_the_list(cx: &mut TestAppContext) {
+    for look in [Look::Tablo, Look::Classic] {
+        let mut w = open(cx, look);
+        let rows = select_all(&mut w, look);
+        w.update_model(|m, cx| m.open_stats(cx));
+        w.keys("delete alt-enter");
+        assert!(!w.read(|m| m.modal_open()), "{look:?}");
+        w.keys("ctrl-f");
+        assert!(!w.read(|m| m.stats_open));
+        w.clip(&rows[2]);
+        w.keys("ctrl-v enter");
+        assert_eq!(selected(&mut w).as_ref(), Some(&rows[2]));
+    }
+}

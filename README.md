@@ -195,7 +195,9 @@ rearranged.
 - RSS: feed folders and order, read marks, article and torrent links in the article text, back-off for
   failing feeds; rules with smart episode filter, ignore matches for N days, tags, content layout,
   category and folder, clone
+  - When you remove an RSS feed, its rules remember the URL. Add that URL again to resume matching that feed
 - Watch folders, each with its own folder, category, layout and paused state
+  - When archiving, repeated names get a number, for example `sample.torrent.added.1`
 - Run a program when a torrent is added or finishes, with all of qBittorrent's parameters
   (`%N %L %G %F %R %D %C %Z %T %I %J %K`); sleep or shut down when downloads finish, with a minute to
   cancel
@@ -341,6 +343,12 @@ and UDP trackers over I2P; read cache statistics (rqbit has no read cache).
 
 Seeds and settings live in `%APPDATA%\bolttorrent` and survive updates and uninstalling.
 
+**Recovering a damaged list**. BoltTorrent keeps the previous torrent list in `seeds.json.bak` in the data
+folder. If the main list is damaged, startup stops so you can check the backup. With BoltTorrent closed,
+rename the damaged `seeds.json` to keep it safe. Check the torrents and paths in the backup. If they are
+correct, copy `seeds.json.bak` to `seeds.json` and start the app. The backup covers the list and engine
+settings. Downloaded files are stored separately.
+
 > [!NOTE]
 > The files have no Windows code signature yet, so SmartScreen may stop the first start: **More info →
 > Run anyway**. Every release has `SHA256SUMS.txt`, and
@@ -473,6 +481,8 @@ And for both networks:
 | Ctrl+L, Ctrl+, | Log, settings |
 | ↑ ↓, Enter, Space, Del | Move in the list, open details, pause or resume, remove |
 | Ctrl+A, Ctrl+Shift+A | Select all, invert the selection |
+| Shift+↑ / Shift+↓, Shift+click | Extend or shrink a range from its starting row |
+| Ctrl+click | Add a row to the selection or remove it from the selection |
 | Ctrl+Shift+N | Create a `.torrent` |
 | Ctrl+Shift+Q | Quiet mode |
 | Ctrl+Shift+M | Mini window |

@@ -254,7 +254,7 @@ impl DiskLayout {
                 ));
                 continue;
             }
-            match std::fs::rename(current, &wanted) {
+            match rename_noreplace(current, &wanted) {
                 Ok(()) => place.on_disk = Some(wanted),
                 Err(e) => problems.push(format!(
                     "Could not rename {} to {}: {e}",
@@ -303,7 +303,7 @@ impl DiskLayout {
                     }
                     if let Err(e) = rename_file(&from, &to) {
                         for (from, to) in moved.iter().rev() {
-                            let _ = std::fs::rename(to, from);
+                            let _ = rename_noreplace(to, from);
                         }
                         return Err(e);
                     }
@@ -317,6 +317,51 @@ impl DiskLayout {
     }
 }
 
+/// The destination can appear after preflight. Ask Windows to check at the rename itself.
+#[cfg(windows)]
+pub fn rename_noreplace(from: &Path, to: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
+
+    fn wide(path: &Path) -> std::io::Result<Vec<u16>> {
+        let mut units: Vec<_> = path.as_os_str().encode_wide().collect();
+        if units.contains(&0) {
+            return Err(std::io::ErrorKind::InvalidInput.into());
+        }
+        if units.len() >= 248
+            && let (Some(dir), Some(name)) = (path.parent(), path.file_name())
+        {
+            // Canonical Windows paths use the extended-length prefix. The destination
+            // itself must not exist, so only resolve its parent.
+            units = dir
+                .canonicalize()?
+                .join(name)
+                .as_os_str()
+                .encode_wide()
+                .collect();
+        }
+        units.push(0);
+        Ok(units)
+    }
+    let (from, to) = (wide(from)?, wide(to)?);
+    // SAFETY: both UTF-16 buffers are NUL-terminated and live through the call.
+    // No MOVEFILE_REPLACE_EXISTING and no implicit copy across volumes.
+    if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), 0) } == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub fn rename_noreplace(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::hard_link(from, to)?;
+    if let Err(e) = std::fs::remove_file(from) {
+        let _ = std::fs::remove_file(to);
+        return Err(e);
+    }
+    Ok(())
+}
+
 /// Renames a file, making its folder first. Never over another file; a change of case only
 /// is allowed (the same file on Windows).
 pub(crate) fn rename_file(from: &Path, to: &Path) -> anyhow::Result<()> {
@@ -327,7 +372,7 @@ pub(crate) fn rename_file(from: &Path, to: &Path) -> anyhow::Result<()> {
     if let Some(dir) = to.parent() {
         std::fs::create_dir_all(dir).with_context(|| format!("Could not create {}", dir.display()))?;
     }
-    std::fs::rename(from, to)
+    rename_noreplace(from, to)
         .with_context(|| format!("Could not rename {} to {}", from.display(), to.display()))
 }
 
@@ -424,9 +469,17 @@ impl TorrentStorage for DiskStorage {
             let marked = with_incomplete_ext(&full);
             // Whichever name the file has now; a new file gets the ending while the option
             // is on.
-            let path = if marked.exists() {
+            let has_full = full.try_exists()?;
+            let has_marked = marked.try_exists()?;
+            ensure!(
+                !(has_full && has_marked),
+                "Both {} and {} exist. Move one of them away first",
+                full.display(),
+                marked.display()
+            );
+            let path = if has_marked {
                 marked
-            } else if full.exists() || !ext {
+            } else if has_full || !ext {
                 full
             } else {
                 marked

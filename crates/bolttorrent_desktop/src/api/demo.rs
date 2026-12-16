@@ -3769,7 +3769,15 @@ impl Backend for DemoBackend {
             if !(l.starts_with("http://") || l.starts_with("https://")) {
                 bail!("A feed address starts with http:// or https://");
             }
-            let id = format!("f{}", s.feeds.len() + 1);
+            let id = (1u64..)
+                .map(|n| format!("f{n}"))
+                .find(|id| !s.feeds.iter().any(|f| f.id == *id))
+                .unwrap();
+            for f in s.rules.iter_mut().flat_map(|r| &mut r.feeds) {
+                if *f == url {
+                    f.clone_from(&id);
+                }
+            }
             let name = name
                 .filter(|n| !n.is_empty())
                 .unwrap_or_else(|| host_of(&url));
@@ -3792,6 +3800,13 @@ impl Backend for DemoBackend {
 
     fn rss_remove_feed(&self, id: &str) -> Call<()> {
         self.now(|s| {
+            if let Some(removed) = s.feeds.iter().find(|f| f.id == id) {
+                for f in s.rules.iter_mut().flat_map(|r| &mut r.feeds) {
+                    if *f == id {
+                        f.clone_from(&removed.url);
+                    }
+                }
+            }
             s.feeds.retain(|x| x.id != id);
             s.rss_list.retain(|x| x.feed_id != id);
             s.rss_changed();

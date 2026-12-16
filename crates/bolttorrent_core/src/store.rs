@@ -634,10 +634,22 @@ pub struct Store {
 
 impl Store {
     pub fn load(path: PathBuf) -> anyhow::Result<Self> {
-        let damaged = || format!("{} is damaged", path.display());
-        let mut store = match std::fs::read_to_string(&path) {
+        let damaged = || {
+            let backup = path.with_extension("json.bak");
+            if backup.is_file() {
+                format!(
+                    "{} is damaged. The list was not changed. Check the previous copy at {} before restoring it.",
+                    path.display(),
+                    backup.display()
+                )
+            } else {
+                format!("{} is damaged", path.display())
+            }
+        };
+        let mut store = match std::fs::read(&path) {
             Ok(text) => {
-                let value: serde_json::Value = serde_json::from_str(&text).with_context(damaged)?;
+                let value: serde_json::Value =
+                    serde_json::from_slice(&text).with_context(damaged)?;
                 let has_limit = value
                     .get("settings")
                     .and_then(|s| s.get("upload_limit_kib"))
@@ -646,10 +658,19 @@ impl Store {
                 store.upload_limit_unset = !has_limit;
                 store
             }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Self {
-                upload_limit_unset: true,
-                ..Self::default()
-            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                let backup = path.with_extension("json.bak");
+                anyhow::ensure!(
+                    !backup.try_exists()?,
+                    "{} is missing. Check the previous copy at {} before starting a new list.",
+                    path.display(),
+                    backup.display()
+                );
+                Self {
+                    upload_limit_unset: true,
+                    ..Self::default()
+                }
+            }
             Err(e) => return Err(e).with_context(|| format!("cannot read {}", path.display())),
         };
         store.path = path;
@@ -670,7 +691,7 @@ impl Store {
         if let Some(dir) = self.path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        save_json(&self.path, self)
+        save_json_with_backup(&self.path, self)
     }
 
     pub fn find(&self, info_hash: &str) -> Option<&Seed> {
@@ -692,24 +713,91 @@ impl Store {
     }
 }
 
-pub(crate) fn save_json(path: &std::path::Path, value: &impl Serialize) -> anyhow::Result<()> {
-    use std::io::Write as _;
-    let tmp = path.with_extension("json.tmp");
+/// Flush a complete JSON document before replacing the destination in the same folder.
+pub fn save_json(path: &std::path::Path, value: &impl Serialize) -> anyhow::Result<()> {
+    write_atomic(path, &serde_json::to_vec_pretty(value)?)
+}
+
+/// Keep one independently flushed, readable generation. Never rotate truncated JSON or
+/// a document of the wrong shape into the backup, even if the primary changed after load.
+pub fn save_json_with_backup<T: Serialize + serde::de::DeserializeOwned>(
+    path: &std::path::Path,
+    value: &T,
+) -> anyhow::Result<()> {
     let bytes = serde_json::to_vec_pretty(value)?;
-    {
-        let mut file = std::fs::File::create(&tmp)?;
-        file.write_all(&bytes)?;
-        // The data has to be on the disk before the rename is: after a power cut a renamed file
-        // whose data was never flushed reads back as zeros ("seeds.json is damaged", 2026-12-10).
-        file.sync_all()?;
+    let backup = path.with_extension("json.bak");
+    match std::fs::read(path) {
+        Ok(old) => {
+            if old == bytes && backup.is_file() {
+                return Ok(());
+            }
+            if serde_json::from_slice::<T>(&old).is_ok()
+                && let Err(e) = write_atomic(&backup, &old)
+            {
+                // A read-only backup must never block saving the running session.
+                tracing::warn!("Cannot save {}: {e:#}", backup.display());
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            write_atomic(path, &bytes)?;
+            if !backup.exists()
+                && let Err(e) = write_atomic(&backup, &bytes)
+            {
+                tracing::warn!("Cannot save {}: {e:#}", backup.display());
+            }
+            return Ok(());
+        }
+        Err(e) => return Err(e).with_context(|| format!("cannot read {}", path.display())),
     }
-    std::fs::rename(tmp, path)?;
+    write_atomic(path, &bytes)
+}
+
+/// Writes a complete document to a separate file before publishing its name.
+pub fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> anyhow::Result<()> {
+    use std::io::Write as _;
+    let dir = path.parent().context("missing JSON file name")?;
+    let mut file = tempfile::NamedTempFile::new_in(dir)?;
+    file.write_all(bytes)?;
+    // After a power cut a renamed file whose data was never flushed can read back as zeros.
+    file.as_file().sync_all()?;
+    file.persist(path).map_err(|e| e.error)?;
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recovery_copy_is_validated_and_never_resumed_silently() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("seeds.json");
+        let backup = dir.path().join("seeds.json.bak");
+        let mut store = Store::load(path.clone()).unwrap();
+        store.seeds.push(Seed {
+            name: "original".into(),
+            ..Seed::default()
+        });
+        store.save().unwrap();
+        let first = std::fs::read(&path).unwrap();
+        assert_eq!(std::fs::read(&backup).unwrap(), first);
+        store.seeds[0].name = "renamed".into();
+        store.save().unwrap();
+        assert_eq!(std::fs::read(&backup).unwrap(), first);
+        for bad in [br#"{"seeds":"#.as_slice(), b"{}", &[0; 20], &[0xff]] {
+            std::fs::write(&path, bad).unwrap();
+            let err = Store::load(path.clone()).unwrap_err().to_string();
+            assert!(err.contains("seeds.json.bak"), "{err}");
+            assert_eq!(std::fs::read(&path).unwrap(), bad);
+            // A running instance still has a good in-memory list.
+            store.save().unwrap();
+            assert_eq!(std::fs::read(&backup).unwrap(), first);
+        }
+        std::fs::remove_file(&path).unwrap();
+        assert!(Store::load(path.clone()).is_err());
+        assert!(!path.exists());
+        assert_eq!(Store::load(backup).unwrap().seeds[0].name, "original");
+    }
 
     #[test]
     fn legacy_daily_history_rolls_into_the_archive_and_peaks_round_trip() {

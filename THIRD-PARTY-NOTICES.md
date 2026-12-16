@@ -25,6 +25,12 @@ Downloaded at run time, not part of the repository or the installer:
 
 | Crate | Licence | Origin |
 | --- | --- | --- |
+| bolttorrent 2.1.0 | Apache-2.0 | BoltTorrent |
+| bolttorrent-core 0.1.0 | Apache-2.0 | BoltTorrent |
+| bolttorrent-desktop 2.1.0 | Apache-2.0 | BoltTorrent |
+| bolttorrent-services 2.1.0 | Apache-2.0 | BoltTorrent |
+| bolttorrent-setup 2.1.0 | Apache-2.0 | BoltTorrent |
+| bolttorrent-winint 2.1.0 | Apache-2.0 | BoltTorrent |
 | librqbit 9.1.0 | Apache-2.0 | https://github.com/ikatson/rqbit |
 | librqbit-bencode 9.1.0 | Apache-2.0 | https://github.com/ikatson/rqbit |
 | librqbit-buffers 9.1.0 | Apache-2.0 | BoltTorrent |
@@ -38,21 +44,15 @@ Downloaded at run time, not part of the repository or the installer:
 | librqbit-sha1-wrapper 9.1.0 | Apache-2.0 | https://github.com/ikatson/rqbit |
 | librqbit-tracker-comms 9.1.0 | Apache-2.0 | https://github.com/ikatson/rqbit |
 | librqbit-upnp 9.1.0 | Apache-2.0 | https://github.com/ikatson/rqbit |
-| bolttorrent 0.1.0 | Apache-2.0 | BoltTorrent |
-| bolttorrent-core 0.1.0 | Apache-2.0 | BoltTorrent |
-| bolttorrent-desktop 2.1.0 | Apache-2.0 | BoltTorrent |
-| bolttorrent-services 2.1.0 | Apache-2.0 | BoltTorrent |
-| bolttorrent-setup 2.1.0 | Apache-2.0 | BoltTorrent |
-| bolttorrent-winint 2.1.0 | Apache-2.0 | BoltTorrent |
 
-## Crates from crates.io (653)
+## Crates from crates.io (652)
 
 By licence expression (as each crate declares it):
 
 | Licence | Crates |
 | --- | --- |
 | MIT OR Apache-2.0 | 299 |
-| MIT | 134 |
+| MIT | 133 |
 | Apache-2.0 OR MIT | 51 |
 | Apache-2.0 | 35 |
 | MIT/Apache-2.0 | 28 |
@@ -410,7 +410,6 @@ By licence expression (as each crate declares it):
 | native-tls | 0.2.18 | MIT OR Apache-2.0 | https://github.com/rust-native-tls/rust-native-tls |
 | network-interface | 2.0.5 | MIT OR Apache-2.0 | https://github.com/EstebanBorai/network-interface |
 | new_debug_unreachable | 1.0.6 | MIT | https://github.com/mbrubeck/rust-debug-unreachable |
-| nix | 0.30.1 | MIT | https://github.com/nix-rust/nix |
 | no_std_io2 | 0.9.4 | Apache-2.0 OR MIT | https://github.com/wcampbell0x2a/no-std-io2 |
 | nohash-hasher | 0.2.0 | Apache-2.0 OR MIT | https://github.com/paritytech/nohash-hasher |
 | nom | 8.0.0 | MIT | https://github.com/rust-bakery/nom |
@@ -1382,7 +1381,7 @@ You may use this code under the terms of either license.
 
 ### 5. The MIT License (MIT)
 
-Used by 68 crate(s), with their copyright lines:
+Used by 67 crate(s), with their copyright lines:
 
 - aho-corasick 1.1.5: Copyright (c) 2015 Andrew Gallant
 - arraydeque 0.5.1: Copyright (c) 2018 Andy Lok <andylokandy@hotmail.com>
@@ -1425,7 +1424,6 @@ Used by 68 crate(s), with their copyright lines:
 - lsp-types 0.97.0: Copyright (c) 2016 Markus Westerlind
 - memchr 2.8.3: Copyright (c) 2015 Andrew Gallant
 - mime_guess 2.0.5: Copyright (c) 2015 Austin Bonander
-- nix 0.30.1: Copyright (c) 2015 Carl Lerche + nix-rust Authors
 - nu-ansi-term 0.50.3: Copyright (c) 2014 Benjamin Sago; Copyright (c) 2021-2022 The Nushell Project Developers
 - oorandom 11.1.5: Copyright (c) 2019 Simon Heath
 - quick-xml 0.41.0: Copyright (c) 2016 Johann Tuffe

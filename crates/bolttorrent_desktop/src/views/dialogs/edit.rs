@@ -407,8 +407,19 @@ impl Render for EditView {
             // The cursor waits in the first box: tags can be typed or pasted at once.
             super::focus_later(b.add_tags.focus_handle(cx), window, cx);
         }
-        if open && (opened || hashes != self.for_hashes) {
+        // A snapshot can remove part of a group during editing. Keep the draft and any
+        // in-flight Apply while the remaining targets still belong to this dialog.
+        let changed = hashes != self.for_hashes;
+        let shrank = changed
+            && self.for_hashes.as_ref().is_some_and(|old| {
+                hashes
+                    .as_ref()
+                    .is_some_and(|now| now.len() < old.len() && now.iter().all(|h| old.contains(h)))
+            });
+        if open && changed {
             self.for_hashes = hashes;
+        }
+        if open && (opened || (changed && !shrank)) {
             self.category = CatChoice::Keep;
             self.ratio = 0;
             self.busy = false;

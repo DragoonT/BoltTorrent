@@ -49,6 +49,7 @@ impl ListView {
         cx: &mut Context<Self>,
     ) -> Stateful<gpui_kit::Div> {
         let (h0, h1, h2) = (hash.to_owned(), hash.to_owned(), hash.to_owned());
+        let el = el.debug_selector(|| format!("torrent-row-{hash}"));
         el.on_hover(cx.listener(move |this, on: &bool, _, cx| {
             if *on {
                 this.hovered = Some(h0.clone());

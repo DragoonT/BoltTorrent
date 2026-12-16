@@ -127,6 +127,7 @@ pub fn tracker_groups(all: &[&Torrent], sites: usize) -> Vec<(TrackerFilter, usi
 
 /// The picked rows turned inside out among the shown ones (qBittorrent's "Invert selection").
 pub fn inverted(shown: &[String], picked: &[String]) -> Vec<String> {
+    let picked: std::collections::HashSet<_> = picked.iter().collect();
     shown
         .iter()
         .filter(|h| !picked.contains(h))

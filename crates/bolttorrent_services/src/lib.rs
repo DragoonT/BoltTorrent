@@ -182,15 +182,8 @@ impl Services {
         let limit = self.state.settings.lock().behaviour.shutdown_timeout_secs;
         match limit {
             Some(secs) => {
-                // The list is saved first, so a cut-short close never loses it.
-                self.state.engine.save_now();
                 let wait = Duration::from_secs(u64::from(secs));
-                if tokio::time::timeout(wait, self.state.engine.shutdown())
-                    .await
-                    .is_err()
-                {
-                    tracing::warn!("The sessions did not close in {secs} s: quitting anyway");
-                }
+                self.state.engine.shutdown_with_timeout(wait).await;
             }
             None => self.state.engine.shutdown().await,
         }
@@ -203,8 +196,15 @@ async fn start_tasks(state: &Arc<AppState>) -> anyhow::Result<()> {
     *state.streams.lock() = Some(server::Streams { port, token });
     sync_save_path(state).await;
     state.rt.spawn(watch::run(state.clone()));
-    if let Err(e) = sync_api(state).await {
-        tracing::warn!("Could not start local API: {e:#}");
+    {
+        let _turn = state.settings_lock.lock().await;
+        let settings = state.settings.lock().clone();
+        if settings.api_enabled && state.api_task.lock().is_none() {
+            match server::bind_api(settings.api_port).await {
+                Ok(listener) => replace_api(state, Some(listener)).await,
+                Err(e) => tracing::warn!("Could not start local API: {e:#}"),
+            }
+        }
     }
     automation::start(state);
     webui::sync(state).await;
@@ -251,37 +251,110 @@ async fn sync_save_path(state: &Arc<AppState>) {
     }
 }
 
-/// Turns the local API on or off to match the settings (also after a port change).
-async fn sync_api(state: &Arc<AppState>) -> anyhow::Result<()> {
-    let _turn = state.api_lock.lock().await;
-    let (on, port) = {
-        let s = state.settings.lock();
-        (s.api_enabled, s.api_port)
-    };
+/// Called under settings_lock with the replacement port already bound.
+async fn replace_api(state: &Arc<AppState>, listener: Option<tokio::net::TcpListener>) {
     let old = state.api_task.lock().take();
-    if let Some(task) = old {
-        task.abort();
-        // Let the old listener close before the port is taken again.
-        tokio::time::sleep(Duration::from_millis(150)).await;
-    }
-    if on {
+    if let Some(listener) = listener {
         let token = state
             .streams
             .lock()
             .as_ref()
             .map(|s| s.token.clone())
             .unwrap_or_else(server::token);
-        let task = server::start_api(state.clone(), port, token).await?;
+        let port = state.settings.lock().api_port;
+        let task = server::start_api(state.clone(), listener, token);
         *state.api_task.lock() = Some(task);
         tracing::info!("Local API: http://127.0.0.1:{port}/");
     }
-    Ok(())
+    if let Some(task) = old {
+        task.abort();
+        let _ = task.await;
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use bolttorrent_core::{Config, SystemProbe};
+
+    fn offline(data: &Path) -> Services {
+        let config = Config {
+            data_dir: Some(data.into()),
+            ..Config::default()
+        };
+        let rt = Handle::current();
+        let probe = Arc::new(SystemProbe::new(config.interface.clone()));
+        let engine = Arc::new(Engine::start_offline(config, probe, rt.clone()).unwrap());
+        Services::new(
+            engine,
+            rt,
+            &data.join("config.toml"),
+            Logging::install("info"),
+            true,
+        )
+    }
+
+    #[tokio::test]
+    async fn failed_window_save_leaves_running_settings_unchanged() {
+        let data = tempfile::tempdir().unwrap();
+        let services = offline(data.path());
+        let file = data.path().join("window.json");
+        std::fs::write(&file, b"{broken").unwrap();
+        let before = services.app_settings();
+        let next = AppSettings {
+            after_done: AfterDone::Shutdown,
+            watch_enabled: !before.watch_enabled,
+            download_dir: "uncommitted".into(),
+            ..before.clone()
+        };
+        assert!(services.set_app_settings(next).await.is_err());
+        assert_eq!(
+            serde_json::to_value(services.app_settings()).unwrap(),
+            serde_json::to_value(before).unwrap()
+        );
+        assert_eq!(std::fs::read(file).unwrap(), b"{broken");
+        services.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn api_stays_up_on_unrelated_edits_and_a_busy_replacement_port() {
+        use tokio::net::{TcpListener, TcpStream};
+        let data = tempfile::tempdir().unwrap();
+        let services = offline(data.path());
+        let occupied = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let spare = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = spare.local_addr().unwrap();
+        drop(spare);
+        let mut settings = services.app_settings();
+        settings.api_enabled = true;
+        settings.api_port = addr.port();
+        services.set_app_settings(settings.clone()).await.unwrap();
+        let id = || services.state.api_task.lock().as_ref().unwrap().id();
+        let original = id();
+        settings.notify_done = !settings.notify_done;
+        services.set_app_settings(settings.clone()).await.unwrap();
+        assert_eq!(id(), original);
+        settings.api_port = occupied.local_addr().unwrap().port();
+        assert!(services.set_app_settings(settings.clone()).await.is_err());
+        assert_eq!(id(), original);
+        assert_eq!(services.app_settings().api_port, addr.port());
+        let json = std::fs::read(data.path().join("window.json")).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&json).unwrap()["api_port"],
+            addr.port()
+        );
+        TcpStream::connect(addr).await.unwrap();
+        drop(occupied);
+        services.set_app_settings(settings.clone()).await.unwrap();
+        assert_ne!(id(), original);
+        TcpStream::connect(("127.0.0.1", settings.api_port))
+            .await
+            .unwrap();
+        settings.api_enabled = false;
+        services.set_app_settings(settings).await.unwrap();
+        assert!(services.state.api_task.lock().is_none());
+        services.shutdown().await;
+    }
 
     #[tokio::test]
     async fn startup_publishes_to_subscribers_and_reuses_the_player() {

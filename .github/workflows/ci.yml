@@ -44,8 +44,8 @@ jobs:
       # - name: Format
       #   run: cargo fmt --all -- --check
 
-      - name: Tests
-        run: cargo test --locked -p bolttorrent-core -p bolttorrent -p bolttorrent-services -p bolttorrent-desktop -p bolttorrent-winint -p bolttorrent-setup
+      - name: Test the app and the patched torrent libraries
+        run: cargo test --locked --workspace --no-fail-fast
 
       - name: Clippy
         run: cargo clippy --locked --release --all-targets -- -D warnings

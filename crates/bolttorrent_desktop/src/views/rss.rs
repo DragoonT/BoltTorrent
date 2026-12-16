@@ -3637,6 +3637,18 @@ impl RssView {
             });
         let mut feeds_field = ed_field(L("Feeds", "Ленты"), div().flex().child(seg), p);
         if some {
+            if !rule
+                .feeds
+                .iter()
+                .any(|id| feeds.iter().any(|f| &f.id == id))
+            {
+                feeds_field = feeds_field.child(
+                    div().text_size(theme::fs(12.)).text_color(p.text_2).child(L(
+                        "None of the selected feeds are available. Add one back or choose another feed.",
+                        "Выбранных лент нет в списке. Верните ленту или выберите другую.",
+                    )),
+                );
+            }
             let mut boxes = div()
                 .flex()
                 .flex_wrap()

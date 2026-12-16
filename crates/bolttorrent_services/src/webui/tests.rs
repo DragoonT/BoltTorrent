@@ -403,6 +403,28 @@ async fn a_forged_bypass_cookie_is_no_session() {
 }
 
 #[test]
+fn settings_and_tags_share_a_single_writer() {
+    let dir = tempfile::tempdir().unwrap();
+    let web = super::WebUi::load(dir.path());
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            for n in 0..12 {
+                web.tags.lock().push(format!("tag-{n}"));
+                web.save_tags();
+            }
+        });
+        for n in 0..12 {
+            let mut next = web.settings.lock().clone();
+            next.dyndns_domain = format!("host-{n}.example");
+            web.store_settings(next).unwrap();
+        }
+    });
+    let reloaded = super::WebUi::load(dir.path());
+    assert_eq!(reloaded.tags.lock().len(), 12);
+    assert_eq!(reloaded.settings.lock().dyndns_domain, "host-11.example");
+}
+
+#[test]
 fn an_old_dyndns_password_survives_when_dpapi_fails() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("webui.json");

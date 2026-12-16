@@ -227,21 +227,32 @@ pub fn wire<E: InteractiveElement, V: 'static>(
 
 /// The torrents a command works on (see the module's comment), in the open tab's order.
 pub(crate) fn targets(m: &AppModel, hash: Option<&str>) -> Vec<Torrent> {
-    let list: Vec<Torrent> = m.list_torrents().into_iter().cloned().collect();
-    pick(&list, &m.picked, m.selected.get(m.mode).as_deref(), hash)
+    // The Statistics tab replaces the list. Keep the selection for the return trip,
+    // without offering commands on invisible rows in the menus or via shortcuts.
+    if m.stats_open && hash.is_none() {
+        return Vec::new();
+    }
+    pick(
+        m.list_torrents(),
+        &m.picked,
+        m.selected.get(m.mode).as_deref(),
+        hash,
+    )
 }
 
 /// The rule of `targets` on plain data: the tab's torrents, the picked and the selected rows.
 fn pick(
-    list: &[Torrent],
+    list: Vec<&Torrent>,
     picked: &[String],
     selected: Option<&str>,
     hash: Option<&str>,
 ) -> Vec<Torrent> {
     let in_picked = hash.is_none_or(|h| picked.iter().any(|p| p == h));
     if !picked.is_empty() && in_picked {
+        let picked: std::collections::HashSet<_> = picked.iter().collect();
         let v: Vec<Torrent> = list
             .iter()
+            .copied()
             .filter(|t| picked.contains(&t.info_hash))
             .cloned()
             .collect();
@@ -250,7 +261,7 @@ fn pick(
         }
     }
     let want = hash.or(selected);
-    list.iter()
+    list.into_iter()
         .filter(|t| Some(t.info_hash.as_str()) == want)
         .cloned()
         .collect()
@@ -953,14 +964,14 @@ mod tests {
 
     #[test]
     fn a_command_on_a_picked_row_takes_all_the_picked() {
-        let list = vec![
+        let list = [
             torrent("a", Kind::Intake, StateName::Downloading),
             torrent("b", Kind::Intake, StateName::Paused),
             torrent("c", Kind::Intake, StateName::Queued),
         ];
         let targets = |picked: &[&str], selected: Option<&str>, hash: Option<&str>| {
             let picked: Vec<String> = picked.iter().map(|s| s.to_string()).collect();
-            pick(&list, &picked, selected, hash)
+            pick(list.iter().collect(), &picked, selected, hash)
                 .into_iter()
                 .map(|t| t.info_hash)
                 .collect::<Vec<_>>()

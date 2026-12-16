@@ -173,7 +173,7 @@ pub struct Rule {
     pub take_state: bool,
 }
 
-#[derive(Serialize, Deserialize, Default)]
+#[derive(Serialize, Deserialize, Default, Clone)]
 #[serde(default)]
 struct Data {
     feeds: Vec<Feed>,
@@ -530,8 +530,11 @@ impl Rss {
         let mut d = self.data.lock();
         let woke = (next.fetching && !d.options.fetching)
             || (next.auto_download && !d.options.auto_download);
-        d.options = next;
-        self.save(&d);
+        let before = std::mem::replace(&mut d.options, next);
+        if let Err(e) = files::save(&self.file, &*d) {
+            d.options = before;
+            return Err(e);
+        }
         drop(d);
         self.bump();
         if woke {
@@ -546,10 +549,11 @@ impl Rss {
         if !(lower.starts_with("http://") || lower.starts_with("https://")) || url.len() < 10 {
             bail!("Use an http:// or https:// address of the feed");
         }
-        let mut d = self.data.lock();
-        if d.feeds.iter().any(|f| f.url == url) {
+        let mut active = self.data.lock();
+        if active.feeds.iter().any(|f| f.url == url) {
             bail!("This feed is already in the list");
         }
+        let mut d = active.clone();
         let id = files::new_id(url);
         d.feeds.push(Feed {
             id: id.clone(),
@@ -570,35 +574,49 @@ impl Rss {
                 }
             }
         }
-        self.save(&d);
-        drop(d);
+        files::save(&self.file, &d)?;
+        *active = d;
+        drop(active);
         self.bump();
         self.wake.notify_one();
         Ok(id)
     }
 
     pub fn remove_feed(&self, id: &str) -> anyhow::Result<()> {
-        let mut d = self.data.lock();
-        let before = d.feeds.len();
-        d.feeds.retain(|f| f.id != id);
-        if d.feeds.len() == before {
-            bail!("No such feed");
-        }
+        let mut active = self.data.lock();
+        let index = active
+            .feeds
+            .iter()
+            .position(|f| f.id == id)
+            .context("No such feed")?;
+        let mut d = active.clone();
+        let removed = d.feeds.remove(index);
         d.items.retain(|i| i.feed_id != id);
+        // An empty filter matches ALL feeds. Use the same pending URL as imported
+        // rules so removing a feed can never widen a rule to unrelated downloads.
         for r in &mut d.rules {
-            r.feeds.retain(|f| f != id);
+            for f in &mut r.feeds {
+                if f == id {
+                    f.clone_from(&removed.url);
+                }
+            }
         }
-        self.save(&d);
-        drop(d);
+        files::save(&self.file, &d)?;
+        *active = d;
+        drop(active);
         self.bump();
         Ok(())
     }
 
     pub fn set_feed(&self, id: &str, name: Option<String>, enabled: bool) -> anyhow::Result<()> {
         let mut d = self.data.lock();
-        let Some(f) = d.feeds.iter_mut().find(|f| f.id == id) else {
-            bail!("No such feed");
-        };
+        let index = d
+            .feeds
+            .iter()
+            .position(|f| f.id == id)
+            .context("No such feed")?;
+        let f = &mut d.feeds[index];
+        let before = f.clone();
         let name = name.map(|n| n.trim().to_owned()).filter(|n| !n.is_empty());
         // The name it shows already (its own title, or the host before the first fetch) is not
         // a name of the user's: switching a feed on or off passes it back, and keeping it would
@@ -609,7 +627,10 @@ impl Rss {
         };
         let woke = enabled && !f.enabled;
         f.enabled = enabled;
-        self.save(&d);
+        if let Err(e) = files::save(&self.file, &*d) {
+            d.feeds[index] = before;
+            return Err(e);
+        }
         drop(d);
         self.bump();
         if woke {
@@ -620,7 +641,8 @@ impl Rss {
 
     /// Folders, the order of feeds and folders, and read marks.
     pub fn feed_op(&self, op: FeedOp) -> anyhow::Result<()> {
-        let mut d = self.data.lock();
+        let mut active = self.data.lock();
+        let mut d = active.clone();
         match op {
             FeedOp::AddFolder(path) => {
                 let path = clean_folder(&path);
@@ -747,8 +769,9 @@ impl Rss {
                 }
             }
         }
-        self.save(&d);
-        drop(d);
+        files::save(&self.file, &d)?;
+        *active = d;
+        drop(active);
         self.bump();
         Ok(())
     }
@@ -824,8 +847,11 @@ impl Rss {
                 .collect();
             clean.push(r);
         }
-        d.rules = clean.clone();
-        self.save(&d);
+        let before = std::mem::replace(&mut d.rules, clean.clone());
+        if let Err(e) = files::save(&self.file, &*d) {
+            d.rules = before;
+            return Err(e);
+        }
         Ok(clean)
     }
 
@@ -1859,6 +1885,46 @@ mod tests {
         assert!(rss.due(30, 1000 + 4 * 1800).contains(&a));
         rss.merge(&a, ParsedFeed::default(), 9000);
         assert_eq!(rss.feeds()[0].fails, 0, "a fetch that works resets it");
+    }
+
+    #[test]
+    fn removing_a_rules_only_feed_never_selects_every_feed() {
+        let dir = tempfile::tempdir().unwrap();
+        let rss = Rss::load(dir.path());
+        let url = "https://example.org/tv";
+        let a = rss.add_feed(url, None).unwrap();
+        let b = rss.add_feed("https://example.org/other", None).unwrap();
+        let mut r = rule("Show", "");
+        r.feeds = vec![a.clone()];
+        rss.set_rules(vec![r]).unwrap();
+        rss.remove_feed(&a).unwrap();
+        let rss = Rss::load(dir.path());
+        assert_eq!(rss.rules()[0].feeds, [url]);
+        assert!(!Matcher::new(&rss.rules()[0]).unwrap().matches(&b, "Show"));
+        let back = rss.add_feed(url, None).unwrap();
+        assert_eq!(rss.rules()[0].feeds, [back]);
+    }
+
+    #[test]
+    fn failed_user_edits_are_reported_and_do_not_reach_automation() {
+        let dir = tempfile::tempdir().unwrap();
+        let rss = Rss::load(dir.path());
+        let a = rss.add_feed("https://example.org/rss", None).unwrap();
+        std::fs::rename(&rss.file, dir.path().join("old.json")).unwrap();
+        std::fs::create_dir(&rss.file).unwrap();
+        assert!(rss.remove_feed(&a).is_err());
+        assert!(rss.set_feed(&a, None, false).is_err());
+        assert!(rss.feeds()[0].enabled);
+        assert!(rss.add_feed("https://example.org/another", None).is_err());
+        assert_eq!(rss.feeds().len(), 1);
+        assert!(rss.set_rules(vec![rule("Show", "")]).is_err());
+        assert!(rss.rules().is_empty());
+        assert!(rss.feed_op(FeedOp::AddFolder("Folder".into())).is_err());
+        assert!(rss.folders().is_empty());
+        let mut options = rss.options();
+        options.auto_download = !options.auto_download;
+        assert!(rss.set_options(options.clone()).is_err());
+        assert_ne!(rss.options(), options);
     }
 
     #[test]

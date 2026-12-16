@@ -75,21 +75,31 @@ pub fn load<T: DeserializeOwned + Default>(path: &Path) -> T {
         Ok(v) => v,
         Err(e) => {
             let bad = bad_name(path);
-            tracing::warn!(
-                "{} is damaged ({e}); kept as {}",
-                path.display(),
-                bad.display()
-            );
-            let _ = std::fs::rename(path, &bad);
+            let archived = bolttorrent_core::disk::rename_noreplace(path, &bad);
+            match &archived {
+                Ok(()) => tracing::warn!(
+                    "{} is damaged ({e}); kept as {}",
+                    path.display(),
+                    bad.display()
+                ),
+                Err(err) => tracing::warn!(
+                    "{} is damaged ({e}); could not set it aside: {err}",
+                    path.display()
+                ),
+            }
             let bak = backup_of(path);
             match std::fs::read(&bak)
                 .ok()
-                .and_then(|b| serde_json::from_slice::<T>(&b).ok())
+                .and_then(|b| serde_json::from_slice::<T>(&b).ok().map(|value| (value, b)))
             {
-                Some(v) => {
+                Some((v, bytes)) => {
                     tracing::warn!("{}: read the previous version {}", path.display(), bak.display());
                     // put it back in place, so the next start reads it even before a save
-                    let _ = std::fs::copy(&bak, path);
+                    if archived.is_ok()
+                        && let Err(e) = bolttorrent_core::store::write_atomic(path, &bytes)
+                    {
+                        tracing::warn!("Could not restore {}: {e}", path.display());
+                    }
                     v
                 }
                 None => {
@@ -101,44 +111,9 @@ pub fn load<T: DeserializeOwned + Default>(path: &Path) -> T {
     }
 }
 
-/// The file looks like what `save` writes (JSON text), not zeros or nothing: only such a file
-/// becomes the `.bak`.
-fn looks_whole(path: &Path) -> bool {
-    use std::io::Read as _;
-    let Ok(mut f) = std::fs::File::open(path) else {
-        return false;
-    };
-    let mut head = [0u8; 64];
-    let Ok(n) = f.read(&mut head) else {
-        return false;
-    };
-    head[..n]
-        .iter()
-        .find(|b| !b.is_ascii_whitespace())
-        .is_some_and(|b| matches!(b, b'{' | b'['))
-}
-
-/// Writes through a temporary file flushed to the disk before it takes the file's place, so
-/// neither a crash nor a power cut leaves half a file or a file of zeros. The version it
-/// replaces stays as `.bak` (when it looks whole).
-pub fn save<T: Serialize>(path: &Path, value: &T) -> anyhow::Result<()> {
-    use std::io::Write as _;
-    let tmp = path.with_extension("json.tmp");
-    {
-        let mut f = std::fs::File::create(&tmp)?;
-        f.write_all(&serde_json::to_vec_pretty(value)?)?;
-        f.sync_all()?;
-    }
-    if looks_whole(path) {
-        let bak = backup_of(path);
-        let _ = std::fs::remove_file(&bak);
-        // a second name for the same data (no copy); a copy where links are not possible
-        if std::fs::hard_link(path, &bak).is_err() {
-            let _ = std::fs::copy(path, &bak);
-        }
-    }
-    std::fs::rename(&tmp, path)?;
-    Ok(())
+/// Use the same durable replacement and validated previous generation as the torrent list.
+pub fn save<T: Serialize + DeserializeOwned>(path: &Path, value: &T) -> anyhow::Result<()> {
+    bolttorrent_core::store::save_json_with_backup(path, value)
 }
 
 #[cfg(test)]
@@ -179,9 +154,10 @@ mod tests {
         assert_eq!(load::<Vec<u32>>(&path), vec![1, 2]);
         assert_eq!(bads(dir.path()), 2);
         assert_eq!(load::<Vec<u32>>(&path), vec![1, 2], "put back in place");
-        // zeros never become the .bak
-        std::fs::write(&path, [0u8; 100]).unwrap();
-        save(&path, &vec![4u32]).unwrap();
-        assert_eq!(load::<Vec<u32>>(&dir.path().join("x.json.bak")), vec![1, 2]);
+        for bad in [b"[1,".as_slice(), b"{}", &[0u8; 100]] {
+            std::fs::write(&path, bad).unwrap();
+            save(&path, &vec![4u32]).unwrap();
+            assert_eq!(load::<Vec<u32>>(&dir.path().join("x.json.bak")), vec![1, 2]);
+        }
     }
 }

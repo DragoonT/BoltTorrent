@@ -44,15 +44,25 @@ pub async fn run(state: Arc<AppState>) {
                     continue;
                 }
                 // a file still being written (a browser download) waits for the next round
-                if std::fs::metadata(&path)
-                    .and_then(|m| m.modified())
-                    .is_ok_and(|t| t.elapsed().unwrap_or_default() < Duration::from_secs(2))
+                let Ok(metadata) = std::fs::metadata(&path) else {
+                    continue;
+                };
+                if metadata
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.elapsed().ok())
+                    .is_some_and(|age| age < Duration::from_secs(2))
                 {
                     continue;
                 }
                 let settings = state.engine.snapshot().settings.clone();
                 let req = request(&path, Path::new(dir), &folder, &settings);
                 let result = state.engine.add_request(req).await;
+                // The download may have been replaced while the add was in flight. Leave
+                // that new file for the next scan, including in "always delete" mode.
+                if !unchanged(&path, &metadata) {
+                    continue;
+                }
                 if let Err(e) = &result {
                     tracing::warn!("Watch folder: could not add {}: {e:#}", path.display());
                 }
@@ -101,6 +111,14 @@ fn request(path: &Path, dir: &Path, download_dir: &str, settings: &EngineSetting
     }
 }
 
+fn unchanged(path: &Path, before: &std::fs::Metadata) -> bool {
+    std::fs::metadata(path).is_ok_and(|now| {
+        now.len() == before.len()
+            && now.modified().ok() == before.modified().ok()
+            && now.created().ok() == before.created().ok()
+    })
+}
+
 /// The .torrent file after the add: renamed to `.added` / `.error`, or deleted.
 fn finish(path: &Path, added: bool, after: TorrentFileAfter) -> anyhow::Result<()> {
     let delete = match after {
@@ -112,11 +130,22 @@ fn finish(path: &Path, added: bool, after: TorrentFileAfter) -> anyhow::Result<(
         return std::fs::remove_file(path)
             .map_err(|e| anyhow::anyhow!("could not delete {}: {e}", path.display()));
     }
-    let mut done = path.to_owned().into_os_string();
-    done.push(if added { ".added" } else { ".error" });
-    std::fs::rename(path, &done)
-        .map_err(|e| anyhow::anyhow!("could not rename {}: {e}", path.display()))
+    let suffix = if added { ".added" } else { ".error" };
+    for n in 0u32.. {
+        let mut done = path.as_os_str().to_owned();
+        done.push(suffix);
+        if n != 0 {
+            done.push(format!(".{n}"));
+        }
+        match bolttorrent_core::disk::rename_noreplace(path, Path::new(&done)) {
+            Ok(()) => return Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => anyhow::bail!("could not rename {}: {e}", path.display()),
+        }
+    }
+    anyhow::bail!("no free archive name for {}", path.display())
 }
+
 
 #[cfg(test)]
 mod tests {
@@ -149,6 +178,26 @@ mod tests {
         assert_eq!(req.folder, PathBuf::from("D:\\dl"));
         assert!(req.start_paused);
         assert_eq!(req.opts, AddOptions::default());
+    }
+
+    #[test]
+    fn a_repeated_name_keeps_previous_results_and_a_replacement_waits() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("release.torrent");
+        for suffix in ["added", "error"] {
+            std::fs::write(&file, b"first").unwrap();
+            let before = std::fs::metadata(&file).unwrap();
+            assert!(unchanged(&file, &before));
+            finish(&file, suffix == "added", TorrentFileAfter::Never).unwrap();
+            std::fs::write(&file, b"second").unwrap();
+            assert!(!unchanged(&file, &before));
+            finish(&file, suffix == "added", TorrentFileAfter::Never).unwrap();
+            let archived = |tail: &str| {
+                std::fs::read(dir.path().join(format!("release.torrent.{suffix}{tail}"))).unwrap()
+            };
+            assert_eq!(archived(""), b"first");
+            assert_eq!(archived(".1"), b"second");
+        }
     }
 
     #[test]

@@ -4,10 +4,7 @@
 use std::{
     collections::HashSet,
     path::{Path, PathBuf},
-    sync::{
-        Arc,
-        atomic::{AtomicBool, AtomicU64, Ordering},
-    },
+    sync::Arc,
     time::Duration,
 };
 
@@ -204,13 +201,7 @@ pub fn update_window_json(
         Err(e) => return Err(e.into()),
     };
     edit(&mut map);
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(
-        &tmp,
-        serde_json::to_vec_pretty(&serde_json::Value::Object(map))?,
-    )?;
-    std::fs::rename(&tmp, path)?;
-    Ok(())
+    bolttorrent_core::store::save_json(path, &map)
 }
 
 /// The log level the window last chose, read before anything logs.
@@ -246,16 +237,7 @@ pub struct AppState {
     pub power: Mutex<Option<crate::power::Monitor>>,
     #[cfg(windows)]
     pub power_wake: tokio::sync::Notify,
-    /// Bumped to cancel a running countdown.
-    pub after_gen: AtomicU64,
-    /// Downloads seen under way and not finished yet; the countdown starts when all of them are.
-    pub waiting: Mutex<HashSet<String>>,
-    /// Whether the last snapshot had a download under way (rechecked when the countdown ends).
-    pub busy_now: AtomicBool,
-    /// A countdown is running.
-    pub counting: AtomicBool,
-    /// Serialises turning the local API on and off.
-    pub api_lock: tokio::sync::Mutex<()>,
+    completion: Mutex<Completion>,
     pub logging: crate::logs::Logging,
     /// The loopback server for players: its port and path secret.
     pub streams: Mutex<Option<crate::server::Streams>>,
@@ -371,11 +353,7 @@ impl AppState {
             power: Mutex::new(None),
             #[cfg(windows)]
             power_wake: tokio::sync::Notify::new(),
-            after_gen: AtomicU64::new(0),
-            waiting: Mutex::new(HashSet::new()),
-            busy_now: AtomicBool::new(false),
-            counting: AtomicBool::new(false),
-            api_lock: tokio::sync::Mutex::new(()),
+            completion: Mutex::default(),
             logging,
             streams: Mutex::new(None),
             playing: std::sync::atomic::AtomicUsize::new(0),
@@ -407,7 +385,9 @@ impl AppState {
 
     /// Keeps the window's settings. "Start with Windows" is left to the caller: it lives in the
     /// registry, not here.
-    fn store_settings(&self, cur: &mut AppSettings, next: AppSettings) -> anyhow::Result<()> {
+    fn store_settings(&self, active: &mut AppSettings, next: AppSettings) -> anyhow::Result<()> {
+        // A failed save must not change the running watch folders, the API or the power action.
+        let mut cur = active.clone();
         let theme = match next.theme.as_str() {
             "dark" | "light" | "system" => next.theme.clone(),
             _ => "system".to_owned(),
@@ -415,13 +395,6 @@ impl AppState {
         let schedule = next.schedule.clone().normalized()?;
         // Checked before anything changes; a log file that cannot be opened is refused.
         let behaviour = next.behaviour.clone().tidied()?;
-        if behaviour.log_file != cur.behaviour.log_file {
-            let data_dir = PathBuf::from(&cur.data_dir);
-            self.logging
-                .buffer
-                .file
-                .configure(&behaviour.log_file, &data_dir)?;
-        }
         let watch_dirs = clean_dirs(&next.watch_dirs);
         let run_on_done = next
             .run_on_done
@@ -432,10 +405,14 @@ impl AppState {
         {
             crate::notify::check_program(program).map_err(anyhow::Error::msg)?;
         }
-        if cur.after_done != next.after_done {
-            // a new choice starts from scratch: no countdown left from the old one
-            self.after_gen.fetch_add(1, Ordering::SeqCst);
-        }
+        let switch_log = (behaviour.log_file != cur.behaviour.log_file)
+            .then(|| {
+                self.logging
+                    .buffer
+                    .file
+                    .prepare(&behaviour.log_file, Path::new(&cur.data_dir))
+            })
+            .transpose()?;
         cur.theme = theme;
         cur.after_done = next.after_done;
         cur.download_dir = next.download_dir;
@@ -458,10 +435,7 @@ impl AppState {
         if next.api_port >= 1024 {
             cur.api_port = next.api_port;
         }
-        if cur.log_level != next.log_level {
-            self.logging.set_level(&next.log_level)?;
-            cur.log_level = next.log_level;
-        }
+        cur.log_level = next.log_level;
         let saved = Saved {
             theme: Some(cur.theme.clone()),
             download_dir: Some(cur.download_dir.clone()),
@@ -490,15 +464,31 @@ impl AppState {
         let serde_json::Value::Object(fields) = value else {
             anyhow::bail!("unexpected serialized settings");
         };
-        update_window_json(&self.settings_file, |map| {
-            for (k, v) in fields {
-                map.insert(k, v);
+        let change_level = active.log_level != cur.log_level;
+        if change_level {
+            self.logging.set_level(&cur.log_level)?;
+        }
+        if let Err(e) = update_window_json(&self.settings_file, |map| map.extend(fields)) {
+            if change_level {
+                let _ = self.logging.set_level(&active.log_level);
             }
-        })?;
+            return Err(e);
+        }
+        if let Some(apply) = switch_log {
+            apply();
+        }
+        if active.after_done != cur.after_done && self.cancel_countdown() {
+            let _ = self.events.send(ServiceEvent::AfterDoneCancelled);
+        }
         cur.keep_awake = next.keep_awake;
         cur.disk_guard = next.disk_guard;
         cur.disk_guard_min_gb = disk_guard_min_gb;
+        *active = cur;
         Ok(())
+    }
+
+    pub fn cancel_countdown(&self) -> bool {
+        self.completion.lock().timer.take().is_some()
     }
 }
 
@@ -519,49 +509,73 @@ fn busy(t: &TorrentRow) -> bool {
 /// hand takes it out of the count; removing it too. One that stopped on an error keeps the
 /// countdown from starting: the computer should not sleep over a failed download.
 pub fn downloads_done(waiting: &mut HashSet<String>, snap: &Snapshot) -> bool {
+    // Visit each row once even when thousands of torrents are queued. Count only
+    // downloads seen in progress, and forget removed or manually paused rows.
+    let mut present = HashSet::with_capacity(waiting.len());
+    let mut ready = true;
     for t in &snap.torrents {
-        if busy(t) && !t.finished {
-            waiting.insert(t.info_hash.clone());
+        if t.kind != Kind::Intake || t.pause_reason == Some(PauseReason::Manual) {
+            continue;
+        }
+        if busy(t) {
+            ready = false;
+            if !t.finished && !waiting.contains(&t.info_hash) {
+                waiting.insert(t.info_hash.clone());
+            }
+        }
+        if waiting.contains(&t.info_hash) {
+            present.insert(t.info_hash.as_str());
+            ready &= t.finished;
         }
     }
-    waiting.retain(|h| {
-        snap.torrents
-            .iter()
-            .any(|t| &t.info_hash == h && t.pause_reason != Some(PauseReason::Manual))
-    });
-    if snap.torrents.iter().any(busy) || waiting.is_empty() {
-        return false;
-    }
-    let all = waiting.iter().all(|h| {
-        snap.torrents
-            .iter()
-            .any(|t| &t.info_hash == h && t.finished)
-    });
-    if all {
+    waiting.retain(|h| present.contains(h.as_str()));
+    if ready && !waiting.is_empty() {
         waiting.clear();
+        return true;
     }
-    all
+    false
+}
+
+#[derive(Default)]
+struct Completion {
+    waiting: HashSet<String>,
+    // A cancelled sleeper can still wake after the next countdown has started.
+    timer: Option<Arc<()>>,
+}
+
+impl Completion {
+    fn start(&mut self) -> Arc<()> {
+        let token = Arc::new(());
+        self.timer = Some(token.clone());
+        token
+    }
+
+    fn finish(&mut self, token: &Arc<()>, snap: &Snapshot) -> bool {
+        if !self.timer.as_ref().is_some_and(|t| Arc::ptr_eq(t, token)) {
+            return false;
+        }
+        self.timer = None;
+        self.waiting.is_empty() && snap.intake_link.is_up() && !snap.torrents.iter().any(busy)
+    }
 }
 
 /// Starts the countdown when Intake is up and the last download has finished.
 pub fn watch_after_done(state: &Arc<AppState>, snap: &Snapshot) {
-    if !snap.intake_link.is_up() {
-        return;
-    }
-    let busy_any = snap.torrents.iter().any(busy);
-    state.busy_now.store(busy_any, Ordering::SeqCst);
-    // a new download during the countdown cancels it: the computer waits for that one too
-    if busy_any && state.counting.swap(false, Ordering::SeqCst) {
-        state.after_gen.fetch_add(1, Ordering::SeqCst);
+    // Settings before completion, as in store_settings. Never hold either across the wait.
+    let settings = state.settings.lock();
+    let action = settings.after_done;
+    let mut completion = state.completion.lock();
+    if completion.timer.is_some() && (!snap.intake_link.is_up() || snap.torrents.iter().any(busy)) {
+        completion.timer = None;
         let _ = state.events.send(ServiceEvent::AfterDoneCancelled);
     }
-    let done = downloads_done(&mut state.waiting.lock(), snap);
-    let action = state.settings.lock().after_done;
-    if !done || action == AfterDone::Nothing {
+    if !snap.intake_link.is_up()
+        || !downloads_done(&mut completion.waiting, snap)
+        || action == AfterDone::Nothing
+    {
         return;
     }
-    let generation = state.after_gen.fetch_add(1, Ordering::SeqCst) + 1;
-    state.counting.store(true, Ordering::SeqCst);
+    let token = completion.start();
     let _ = state.events.send(ServiceEvent::AfterDone {
         action,
         seconds: COUNTDOWN,
@@ -569,15 +583,11 @@ pub fn watch_after_done(state: &Arc<AppState>, snap: &Snapshot) {
     let state = state.clone();
     state.rt.clone().spawn(async move {
         tokio::time::sleep(Duration::from_secs(COUNTDOWN)).await;
-        // the last look before acting: nothing started, nothing waiting (a failed download
-        // stays in `waiting`), the choice unchanged
-        let cancelled = state.after_gen.load(Ordering::SeqCst) != generation;
-        state.counting.store(false, Ordering::SeqCst);
-        if cancelled
-            || !state.engine.snapshot().intake_link.is_up()
-            || state.settings.lock().after_done != action
-            || state.busy_now.load(Ordering::SeqCst)
-            || !state.waiting.lock().is_empty()
+        // Check the latest engine snapshot even if its change notification is still queued.
+        if !state
+            .completion
+            .lock()
+            .finish(&token, &state.engine.snapshot())
         {
             return;
         }
@@ -620,6 +630,24 @@ mod tests {
             torrents: rows,
             ..Snapshot::empty("")
         }
+    }
+
+    #[test]
+    fn an_old_timer_cannot_finish_or_disarm_its_replacement() {
+        let mut c = Completion::default();
+        let mut idle = snap(vec![]);
+        idle.intake_link = bolttorrent_core::IntakeLink::Up { listen_port: None };
+        let old = c.start();
+        let new = c.start();
+        assert!(!c.finish(&old, &idle));
+        assert!(c.finish(&new, &idle));
+        assert!(!c.finish(&new, &idle));
+        let pending = c.start();
+        idle.torrents
+            .push(row("new", SeedState::Downloading, false));
+        assert!(!c.finish(&pending, &idle));
+        let disconnected = c.start();
+        assert!(!c.finish(&disconnected, &snap(vec![])));
     }
 
     #[test]

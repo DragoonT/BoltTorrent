@@ -561,6 +561,13 @@ impl ClassicView {
             .cloned()
             .collect();
         self.rows = f.rows.iter().map(|t| t.info_hash.clone()).collect();
+        if f.rows.len() < f.all.len() || self.net.is_some() {
+            self.model.update(cx, |m, cx| {
+                m.retain_visible(&self.rows, cx);
+                f.selected = m.selected.get(mode).clone();
+                f.picked = m.picked.clone();
+            });
+        }
         f
     }
 
@@ -582,13 +589,18 @@ impl ClassicView {
     /// merged list or the search may hide a picked or selected one).
     fn targets(&self, cx: &App) -> Vec<Torrent> {
         let m = self.model.read(cx);
+        if m.stats_open {
+            return Vec::new();
+        }
+        let visible: std::collections::HashSet<_> = self.rows.iter().collect();
         let list = m
             .list_torrents()
             .into_iter()
-            .filter(|t| self.rows.contains(&t.info_hash));
+            .filter(|t| visible.contains(&t.info_hash));
         if !m.picked.is_empty() {
+            let picked: std::collections::HashSet<_> = m.picked.iter().collect();
             return list
-                .filter(|t| m.picked.contains(&t.info_hash))
+                .filter(|t| picked.contains(&t.info_hash))
                 .cloned()
                 .collect();
         }
@@ -601,6 +613,9 @@ impl ClassicView {
     /// The selected torrent, for the queue buttons (when the table shows it).
     fn cursor(&self, cx: &App) -> Option<Torrent> {
         let m = self.model.read(cx);
+        if m.stats_open {
+            return None;
+        }
         let sel = m.selected.get(m.mode).clone()?;
         m.torrent(&sel)
             .filter(|t| (m.merged() || t.kind == m.mode) && self.rows.contains(&t.info_hash))
@@ -1184,19 +1199,17 @@ impl Render for ClassicView {
             .on_action(cx.listener(|this, _: &PauseSelected, _, cx| this.pause_selected(cx)))
             .on_action(cx.listener(|this, _: &RemoveSelected, _, cx| this.remove_selected(cx)))
             .on_action(cx.listener(|this, _: &SelectAll, _, cx| {
+                if this.model.read(cx).stats_open {
+                    return;
+                }
                 let all = this.rows.clone();
                 this.model.update(cx, |m, cx| m.set_picked(all, cx));
             }))
             .on_action(cx.listener(|this, _: &InvertSelection, _, cx| {
-                // Nothing picked: the selected row counts as the one picked.
-                let m = this.model.read(cx);
-                let picked = if m.picked.is_empty() {
-                    m.selected.get(m.mode).iter().cloned().collect()
-                } else {
-                    m.picked.clone()
-                };
-                let next = crate::views::list::find::inverted(&this.rows, &picked);
-                this.model.update(cx, |m, cx| m.set_picked(next, cx));
+                if !this.model.read(cx).stats_open {
+                    this.model
+                        .update(cx, |m, cx| m.invert_picked(&this.rows, cx));
+                }
             }))
             .on_action(
                 cx.listener(|this, _: &QueueUpSelected, _, cx| this.queue_selected(true, cx)),
