@@ -76,6 +76,11 @@ pub trait PeerConnectionHandler {
     fn choked_by_us(&self) -> bool {
         false
     }
+    /// BoltTorrent: how long the peer may stay silent when the user set no limit, now that
+    /// nothing came for `waited`. `None`: as long as for a handshake.
+    fn silence_limit(&self, _waited: Duration) -> Option<Duration> {
+        None
+    }
     /// BoltTorrent upload slots: a chunk request taken at choke epoch `epoch` may still be
     /// served (we did not choke the peer since: a choke discards outstanding requests).
     fn upload_still_wanted(&self, _epoch: u32) -> bool {
@@ -92,6 +97,9 @@ pub trait PeerConnectionHandler {
 const CHOKED_READ_TIMEOUT: Duration = Duration::from_secs(150);
 /// BoltTorrent: keep-alives to a peer we choke.
 const CHOKED_KEEP_ALIVE: Duration = Duration::from_secs(4);
+/// BoltTorrent: keep-alives to any other peer. Peers may close a connection that was silent for
+/// two minutes (BEP 3, libtorrent does), so one every two minutes comes too late.
+const KEEP_ALIVE: Duration = Duration::from_secs(60);
 /// BoltTorrent: least time to open a stream to an I2P peer.
 const I2P_CONNECT_TIMEOUT: Duration = Duration::from_secs(120);
 /// BoltTorrent: least read and write timeout over I2P.
@@ -137,6 +145,9 @@ pub(crate) struct PeerConnection<H> {
     info_hash: Id20,
     peer_id: Id20,
     options: PeerConnectionOptions,
+    /// BoltTorrent: the user chose `options.read_write_timeout`: it is the limit for a silent
+    /// peer too.
+    silence_limit_set: bool,
     spawner: BlockingSpawner,
     connector: Arc<StreamConnector>,
     /// BEP 52: a hybrid torrent also accepts incoming peers of its v2 swarm (the v2 hash
@@ -195,6 +206,7 @@ impl<H: PeerConnectionHandler> PeerConnection<H> {
         connector: Arc<StreamConnector>,
     ) -> Self {
         let mut options = options.unwrap_or_default();
+        let silence_limit_set = options.read_write_timeout.is_some();
         if crate::i2p::is_i2p_addr(&addr) {
             // BoltTorrent: an I2P stream takes long to open (tunnels, a lease set lookup) and
             // every round trip crosses several hops.
@@ -224,6 +236,7 @@ impl<H: PeerConnectionHandler> PeerConnection<H> {
             peer_id,
             spawner,
             options,
+            silence_limit_set,
             connector,
             alt_info_hash: None,
         }
@@ -493,7 +506,7 @@ impl<H: PeerConnectionHandler> PeerConnection<H> {
             let keep_alive_interval = self
                 .options
                 .keep_alive_interval
-                .unwrap_or_else(|| Duration::from_secs(120));
+                .unwrap_or(KEEP_ALIVE);
 
             if self.handler.should_send_bitfield() {
                 let len = self
@@ -691,11 +704,17 @@ impl<H: PeerConnectionHandler> PeerConnection<H> {
         let reader = async move {
             // The timeout follows the choke state during the wait: a peer we choke while a
             // read is pending gets the choked grace, not the normal timeout.
-            let read_timeout = || {
+            // rqbit cut off a peer that was silent for 10 s, though a peer with nothing to say
+            // sends a keep-alive every minute or two.
+            let read_timeout = |waited: Duration| {
+                let limit = match self.handler.silence_limit(waited) {
+                    Some(limit) if !self.silence_limit_set => limit.max(rwtimeout),
+                    _ => rwtimeout,
+                };
                 if self.handler.choked_by_us() {
-                    rwtimeout.max(CHOKED_READ_TIMEOUT)
+                    limit.max(CHOKED_READ_TIMEOUT)
                 } else {
-                    rwtimeout
+                    limit
                 }
             };
             loop {

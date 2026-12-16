@@ -249,26 +249,34 @@ impl TorrentStateLive {
     }
 
     fn webseed_acquire(&self, addr: PeerHandle) -> crate::Result<Option<ValidPieceIndex>> {
-        let mut g = self.lock_write("webseed_acquire");
-        let TorrentStateLocked {
-            pieces,
-            file_priorities,
-            ..
-        } = &mut **g;
-        let pieces = pieces.as_mut().ok_or(Error::ChunkTrackerEmpty)?;
-        let result = pieces.acquire_piece(AcquireRequest {
-            peer: addr,
-            // Never steals: a web seed only takes pieces nobody is fetching.
-            peer_avg_time: None,
-            priority_pieces: self.streams.iter_next_pieces(&self.lengths),
-            file_priorities,
-            file_infos: &self.metadata.file_infos,
-            peer_has_piece: |_| true,
-            can_steal: |_| false,
-        });
+        let result = {
+            let mut g = self.lock_write("webseed_acquire");
+            let TorrentStateLocked {
+                pieces,
+                file_priorities,
+                ..
+            } = &mut **g;
+            let pieces = pieces.as_mut().ok_or(Error::ChunkTrackerEmpty)?;
+            pieces.acquire_piece(AcquireRequest {
+                peer: addr,
+                // Never steals from a peer that sends: a web seed only takes pieces nobody is
+                // fetching, or a peer that chokes us holds.
+                peer_avg_time: None,
+                priority_pieces: self.streams.iter_next_pieces(&self.lengths),
+                file_priorities,
+                file_infos: &self.metadata.file_infos,
+                peer_has_piece: |_| true,
+                can_steal: |p| self.per_piece_locks[p.get_usize()].try_write().is_some(),
+            })
+        };
         Ok(match result {
             AcquireResult::Reserved(piece) => Some(piece),
-            AcquireResult::Stolen { .. } | AcquireResult::NoneAvailable => None,
+            AcquireResult::Stolen { piece, from_peer } => {
+                // With the state lock released (lock order: peers, then state).
+                self.peers.on_steal(from_peer, addr, piece);
+                Some(piece)
+            }
+            AcquireResult::NoneAvailable => None,
         })
     }
 

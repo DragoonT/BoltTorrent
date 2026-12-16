@@ -96,7 +96,9 @@ use crate::{
     peer_connection::{
         PeerConnection, PeerConnectionHandler, PeerConnectionOptions, WriterRequest,
     },
-    piece_tracker::{AcquireRequest, AcquireResult, PieceTracker, file_priority_order_for},
+    piece_tracker::{
+        AcquireRequest, AcquireResult, BlockNeed, PieceTracker, file_priority_order_for,
+    },
     session::CheckedIncomingConnection,
     session_stats::SessionStats,
     stream_connect::ConnectionKind,
@@ -235,6 +237,27 @@ pub struct TorrentStateLive {
 /// least this many times; then the torrent stops with an error.
 const UNREADABLE_FOR: Duration = Duration::from_secs(60);
 const UNREADABLE_PIECES: u32 = 5;
+
+/// BoltTorrent: how long a peer that owes us blocks may stay silent (libtorrent's request
+/// timeout). A seed that shares a slow line between many peers needs its time.
+const SILENCE_OWING: Duration = Duration::from_secs(60);
+/// BoltTorrent: how long any other peer may stay silent. Peers send a keep-alive every two
+/// minutes at most (BEP 3), so one that missed it is gone.
+const SILENCE_IDLE: Duration = Duration::from_secs(150);
+/// BoltTorrent: the same when the torrent has no place left for new peers. Libtorrent sends a
+/// keep-alive every minute.
+const SILENCE_IDLE_FULL: Duration = Duration::from_secs(75);
+
+/// How long a peer may stay silent now that nothing came for `waited`; `owes_since` is the age of
+/// its oldest unanswered request.
+fn silence_limit(waited: Duration, owes_since: Option<Duration>, full: bool) -> Duration {
+    match owes_since {
+        // A request made after a long silence gets its whole minute.
+        Some(age) => waited.saturating_sub(age) + SILENCE_OWING,
+        None if full => SILENCE_IDLE_FULL,
+        None => SILENCE_IDLE,
+    }
+}
 
 /// What a connected peer holds: a place under the torrent's cap and, when the session has
 /// one, under the session's.
@@ -1719,6 +1742,16 @@ impl PeerConnectionHandler for &'_ PeerHandler {
         self.state.is_peer_choked(self.addr)
     }
 
+    fn silence_limit(&self, waited: Duration) -> Option<Duration> {
+        let owes_since = self
+            .state
+            .peers
+            .with_live(self.addr, |live| live.oldest_request_age())
+            .flatten();
+        let full = self.state.peer_semaphore.available_permits() == 0;
+        Some(silence_limit(waited, owes_since, full))
+    }
+
     fn upload_still_wanted(&self, epoch: u32) -> bool {
         self.state.upload_still_wanted(self.addr, epoch)
     }
@@ -1891,6 +1924,12 @@ impl PeerHandler {
             self.state.peers.drop_peer(handle);
         };
         Ok(())
+    }
+
+    /// BoltTorrent: whether this peer should still ask for `chunk` of the piece it was given.
+    fn block_need(&self, chunk: &ChunkInfo) -> crate::Result<BlockNeed> {
+        let g = self.state.lock_read("block_need");
+        Ok(g.get_pieces()?.block_need(self.addr, chunk))
     }
 
     /// Acquire a piece for this peer: try steal (10x) → reserve → steal (3x).
@@ -2238,13 +2277,15 @@ impl PeerHandler {
             };
 
             for chunk in self.state.lengths.iter_chunk_infos(next) {
-                let request = Request {
-                    index: next.get(),
-                    begin: chunk.offset,
-                    length: chunk.size,
-                };
-
                 aframe!(self.wait_for_request_slot()).await;
+
+                // BoltTorrent: the piece may have gone to another peer while this one waited,
+                // and a piece taken from a peer has some of its blocks already.
+                match self.block_need(&chunk)? {
+                    BlockNeed::Needed => {}
+                    BlockNeed::Written => continue,
+                    BlockNeed::NotOurs => break,
+                }
 
                 // BoltTorrent: a peer the rules exempt is not rate limited.
                 let limited = !self.rate_unlimited();
@@ -2252,14 +2293,14 @@ impl PeerHandler {
                     self.state
                         .shared
                         .ratelimits
-                        .prepare_for_download(NonZeroU32::new(request.length).unwrap())
+                        .prepare_for_download(NonZeroU32::new(chunk.size).unwrap())
                         .await?;
                 }
 
                 if limited && let Some(session) = self.state.torrent().session.upgrade() {
                     session
                         .ratelimits
-                        .prepare_for_download(NonZeroU32::new(request.length).unwrap())
+                        .prepare_for_download(NonZeroU32::new(chunk.size).unwrap())
                         .await?;
                     if session.peer_rules.count_overhead() {
                         // The block's piece header comes in, our request goes out.
@@ -2283,12 +2324,15 @@ impl PeerHandler {
                 }
 
                 aframe!(self.wait_for_request_slot()).await;
+                if self.block_need(&chunk)? == BlockNeed::NotOurs {
+                    break;
+                }
 
                 match self
                     .state
                     .peers
                     .with_live_mut(handle, "add chunk request", |live| {
-                        live.add_inflight_request(chunk)
+                        live.request_block(chunk)
                     }) {
                     Some(true) => {}
                     Some(false) => {
@@ -2310,24 +2354,29 @@ impl PeerHandler {
                     // peer died
                     None => return Ok(()),
                 };
-
-                if self
-                    .tx
-                    .send(WriterRequest::Message(Message::Request(request)))
-                    .is_err()
-                {
-                    return Ok(());
-                }
             }
         }
     }
 
     fn on_i_am_choked(&self) {
         self.lock_flow_control("i_am_choked = true").i_am_choked = true;
+        self.set_peer_choking(true);
+    }
+
+    /// BoltTorrent: moves the requests the choke dropped, and opens the pieces of this peer to
+    /// the others or closes them again.
+    fn set_peer_choking(&self, choking: bool) {
+        let holds_pieces = self
+            .state
+            .lock_write("peer_choking")
+            .get_pieces_mut()
+            .is_ok_and(|p| p.set_choking(self.addr, choking));
         self.state
             .peers
-            .with_live_mut(self.addr, "peer_choking", |l| l.peer_choking = true);
-        self.notify_request_slots_changed();
+            .with_live_mut(self.addr, "peer_choking", |l| l.set_peer_choking(choking));
+        if choking && holds_pieces {
+            self.state.new_pieces_notify.notify_waiters();
+        }
     }
 
     fn on_peer_interested(&self) {
@@ -2340,10 +2389,7 @@ impl PeerHandler {
     fn on_i_am_unchoked(&self) {
         trace!("we are unchoked");
         self.lock_flow_control("i_am_choked = false").i_am_choked = false;
-        self.state
-            .peers
-            .with_live_mut(self.addr, "peer_choking", |l| l.peer_choking = false);
-        self.notify_request_slots_changed();
+        self.set_peer_choking(false);
     }
 
     async fn on_received_piece(&self, piece: Piece<ByteBuf<'_>>) -> anyhow::Result<()> {
@@ -2726,6 +2772,20 @@ mod tests {
         assert_eq!(progress(), Some(1.0));
 
         session.stop().await;
+    }
+
+    #[test]
+    fn how_long_a_peer_may_stay_silent() {
+        let s = Duration::from_secs;
+        // Nothing to say: until a keep-alive is overdue, less when places are short.
+        assert_eq!(silence_limit(s(0), None, false), s(150));
+        assert_eq!(silence_limit(s(70), None, true), s(75));
+        // It owes us blocks since the silence began.
+        assert_eq!(silence_limit(s(5), Some(s(5)), false), s(60));
+        assert_eq!(silence_limit(s(5), Some(s(30)), false), s(60));
+        // Asked after 100 s of rightful silence: a minute from the request.
+        assert_eq!(silence_limit(s(101), Some(s(1)), false), s(160));
+        assert_eq!(silence_limit(s(130), Some(s(30)), true), s(160));
     }
 
     /// A peer refused by a new ban or blocklist is disconnected, and the piece it was

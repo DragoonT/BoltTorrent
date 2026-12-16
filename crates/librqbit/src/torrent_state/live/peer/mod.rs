@@ -283,6 +283,10 @@ pub(crate) struct LivePeerState {
     // request went out (the request latency of the statistics).
     inflight_requests: HashMap<InflightRequest, Instant>,
 
+    // BoltTorrent: requests the peer dropped when it choked us (BEP 3). They take no place in the
+    // request window and are sent again when it unchokes us.
+    lost_requests: HashMap<InflightRequest, Instant>,
+
     // Bounded tolerance for chunks that arrive after we cancel requests.
     // This is intentionally approximate: we track a count instead of storing every
     // canceled chunk, so a peer is not disconnected for racing our cancel messages.
@@ -337,6 +341,7 @@ impl LivePeerState {
             bitfield_known: false,
             seeder: false,
             inflight_requests: Default::default(),
+            lost_requests: Default::default(),
             late_cancelled_request_tolerance: 0,
             request_slots_changed: Default::default(),
             tx,
@@ -378,16 +383,59 @@ impl LivePeerState {
         self.inflight_requests.len()
     }
 
-    pub fn add_inflight_request(&mut self, chunk: ChunkInfo) -> bool {
-        if self.inflight_requests.contains_key(&chunk) {
+    /// BoltTorrent: since when the oldest unanswered request waits.
+    pub fn oldest_request_age(&self) -> Option<Duration> {
+        self.inflight_requests.values().min().map(|t| t.elapsed())
+    }
+
+    /// Asks the peer for a block. If it choked us a moment ago, the request waits for the
+    /// unchoke (BoltTorrent). Returns false if the block was requested already.
+    pub fn request_block(&mut self, chunk: ChunkInfo) -> bool {
+        if self.inflight_requests.contains_key(&chunk) || self.lost_requests.contains_key(&chunk) {
             return false;
         }
-        self.inflight_requests.insert(chunk, Instant::now());
+        if self.peer_choking {
+            self.lost_requests.insert(chunk, Instant::now());
+        } else {
+            self.send_request(chunk);
+        }
         true
     }
 
+    fn send_request(&mut self, chunk: ChunkInfo) {
+        self.inflight_requests.insert(chunk, Instant::now());
+        let _ = self.tx.send(WriterRequest::Message(Message::Request(Request {
+            index: chunk.piece_index.get(),
+            begin: chunk.offset,
+            length: chunk.size,
+        })));
+    }
+
+    /// BoltTorrent: the peer choked or unchoked us. A choke drops the requests it has not
+    /// answered; rqbit kept waiting for them, with the window full of requests nobody would
+    /// answer and their pieces never finished.
+    pub fn set_peer_choking(&mut self, choking: bool) {
+        self.peer_choking = choking;
+        if choking {
+            self.lost_requests.extend(self.inflight_requests.drain());
+        } else if !self.lost_requests.is_empty() {
+            let mut again: Vec<ChunkInfo> = self.lost_requests.drain().map(|(c, _)| c).collect();
+            again.sort_unstable_by_key(|c| c.absolute_index);
+            // A peer that kept them after all answers twice.
+            self.late_cancelled_request_tolerance += u32::try_from(again.len()).unwrap_or(0);
+            for chunk in again {
+                self.send_request(chunk);
+            }
+        }
+        self.request_slots_changed.notify_waiters();
+    }
+
     pub fn remove_inflight_request(&mut self, chunk: &ChunkInfo) -> RemoveInflightRequestResult {
-        if let Some(sent) = self.inflight_requests.remove(chunk) {
+        if let Some(sent) = self
+            .inflight_requests
+            .remove(chunk)
+            .or_else(|| self.lost_requests.remove(chunk))
+        {
             self.request_slots_changed.notify_waiters();
             return RemoveInflightRequestResult::Expected(sent.elapsed());
         }
@@ -423,6 +471,12 @@ impl LivePeerState {
         if self.inflight_requests.len() != before {
             self.request_slots_changed.notify_waiters();
         }
+
+        let lost = self.lost_requests.len();
+        self.lost_requests.retain(|req, _| req.piece_index != piece);
+        // Their blocks may still be on the way.
+        self.late_cancelled_request_tolerance +=
+            u32::try_from(lost - self.lost_requests.len()).unwrap_or(0);
     }
 
     pub fn inflight_requests(&self) -> impl Iterator<Item = &InflightRequest> {
@@ -444,6 +498,65 @@ pub(crate) enum RemoveInflightRequestResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use librqbit_core::lengths::Lengths;
+
+    /// The blocks the peer is asked for, from what was queued to it.
+    fn requested(rx: &mut PeerRx) -> Vec<u32> {
+        std::iter::from_fn(|| rx.try_recv().ok())
+            .filter_map(|m| match m {
+                WriterRequest::Message(Message::Request(r)) => Some(r.index),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn requests_lost_to_a_choke_are_sent_again() {
+        let lengths = Lengths::new(16384 * 8, 16384).unwrap();
+        let chunk = |i: u32| {
+            let p = lengths.validate_piece_index(i).unwrap();
+            lengths.iter_chunk_infos(p).next().unwrap()
+        };
+        let (tx, mut rx) = unbounded_channel();
+        let mut live = LivePeerState::new(Id20::new([0; 20]), tx, false, ConnectionKind::Tcp);
+        live.set_peer_choking(false);
+        for i in 0..5 {
+            assert!(live.request_block(chunk(i)));
+        }
+        assert_eq!(requested(&mut rx), vec![0, 1, 2, 3, 4]);
+
+        live.set_peer_choking(true);
+        assert_eq!(live.requested_inflight_count(), 0, "the window is free");
+        assert!(live.oldest_request_age().is_none());
+        // A block that was on the way is taken.
+        assert!(matches!(
+            live.remove_inflight_request(&chunk(0)),
+            RemoveInflightRequestResult::Expected(_)
+        ));
+        // Another peer took piece 1; its block may still come.
+        live.cancel_inflight_requests_for_piece(chunk(1).piece_index);
+        assert!(matches!(
+            live.remove_inflight_request(&chunk(1)),
+            RemoveInflightRequestResult::LateCanceled
+        ));
+        // A request made while the choke was on its way waits too.
+        assert!(live.request_block(chunk(5)));
+        assert!(!live.request_block(chunk(2)));
+        assert!(requested(&mut rx).is_empty());
+
+        live.set_peer_choking(false);
+        assert_eq!(requested(&mut rx), vec![2, 3, 4, 5]);
+        assert_eq!(live.requested_inflight_count(), 4);
+        // Answered twice: once for the old request, once for the new one.
+        assert!(matches!(
+            live.remove_inflight_request(&chunk(2)),
+            RemoveInflightRequestResult::Expected(_)
+        ));
+        assert!(matches!(
+            live.remove_inflight_request(&chunk(2)),
+            RemoveInflightRequestResult::LateCanceled
+        ));
+    }
 
     #[test]
     fn peer_piece_count_requires_a_bitfield_and_ignores_padding() {

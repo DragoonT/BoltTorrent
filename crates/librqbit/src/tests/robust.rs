@@ -2,6 +2,7 @@
 //! at a bad moment, a file that cannot be read, peers that stay silent, choke or lie.
 
 use std::{
+    collections::HashSet,
     net::{Ipv4Addr, SocketAddr},
     path::Path,
     sync::{
@@ -11,9 +12,19 @@ use std::{
     time::{Duration, Instant},
 };
 
+use buffers::ByteBuf;
+use librqbit_core::hash_id::Id20;
+use peer_binary_protocol::{Handshake, Message, Piece, Request};
+use tokio::{
+    io::AsyncWriteExt,
+    net::{TcpListener, TcpStream, tcp::OwnedWriteHalf},
+};
+
 use crate::{
-    AddTorrent, AddTorrentOptions, CreateTorrentOptions, ListenerMode, ListenerOptions, Session,
-    SessionOptions,
+    AddTorrent, AddTorrentOptions, ConnectionOptions, CreateTorrentOptions, EncryptionMode,
+    ListenerMode, ListenerOptions, PeerConnectionOptions, Session, SessionOptions,
+    read_buf::ReadBuf,
+    type_aliases::BoxAsyncReadVectored,
     storage::{
         BoxStorageFactory, StorageFactory, StorageFactoryExt, TorrentStorage,
         filesystem::FilesystemStorageFactory,
@@ -40,6 +51,7 @@ async fn session_with(dir: &Path, change: impl FnOnce(&mut SessionOptions)) -> A
             ..Default::default()
         }),
         ipv4_only: true,
+        encryption: EncryptionMode::Off,
         ..Default::default()
     };
     change(&mut opts);
@@ -101,6 +113,88 @@ async fn wait_for(name: &str, within: Duration, mut what: impl FnMut() -> bool) 
     while !what() {
         assert!(Instant::now() < end, "waited {within:?} for: {name}");
         tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// A peer played by hand.
+struct FakePeer {
+    rb: ReadBuf,
+    r: BoxAsyncReadVectored,
+    w: OwnedWriteHalf,
+}
+
+impl FakePeer {
+    fn new(stream: TcpStream) -> Self {
+        stream.set_nodelay(true).unwrap();
+        let (r, w) = stream.into_split();
+        Self {
+            rb: ReadBuf::new(),
+            r: Box::new(r),
+            w,
+        }
+    }
+
+    async fn send_handshake(&mut self, info_hash: Id20) {
+        let mut buf = [0u8; 100];
+        let len = Handshake::new(info_hash, Id20::new([7; 20])).serialize_unchecked_len(&mut buf);
+        self.w.write_all(&buf[..len]).await.unwrap();
+    }
+
+    async fn read_handshake(&mut self) {
+        let within = Duration::from_secs(5);
+        self.rb.read_handshake(&mut self.r, within).await.unwrap();
+    }
+
+    /// Connects to a session that has the torrent.
+    async fn connect(to: SocketAddr, info_hash: Id20) -> Self {
+        let mut p = Self::new(TcpStream::connect(to).await.unwrap());
+        p.send_handshake(info_hash).await;
+        p.read_handshake().await;
+        p
+    }
+
+    /// Takes the next connection of a session.
+    async fn accept(l: &TcpListener, info_hash: Id20) -> Self {
+        let mut p = Self::new(l.accept().await.unwrap().0);
+        p.read_handshake().await;
+        p.send_handshake(info_hash).await;
+        p
+    }
+
+    async fn send(&mut self, m: Message<'_>) {
+        let mut buf = vec![0u8; PIECE + 1024];
+        let len = m.serialize(&mut buf, &Default::default).unwrap();
+        self.w.write_all(&buf[..len]).await.unwrap();
+    }
+
+    /// Says that it has all of `pieces` pieces and lets the other side ask for them.
+    async fn offer_all(&mut self, pieces: usize) {
+        let mut bits = vec![0u8; pieces.div_ceil(8)];
+        for i in 0..pieces {
+            bits[i / 8] |= 0x80 >> (i % 8);
+        }
+        self.send(Message::Bitfield(ByteBuf(&bits))).await;
+        self.send(Message::Unchoke).await;
+    }
+
+    async fn next(&mut self, within: Duration) -> crate::Result<Message<'_>> {
+        self.rb.read_message(&mut self.r, within).await
+    }
+
+    /// The next request for a block; other messages are skipped.
+    async fn next_request(&mut self, within: Duration) -> Request {
+        loop {
+            if let Message::Request(r) = self.next(within).await.unwrap() {
+                return r;
+            }
+        }
+    }
+
+    async fn answer(&mut self, r: &Request, data: &[u8]) {
+        let begin = r.index as usize * PIECE + r.begin as usize;
+        let block = &data[begin..begin + r.length as usize];
+        self.send(Message::Piece(Piece::from_data(r.index, r.begin, block)))
+            .await;
     }
 }
 
@@ -251,6 +345,129 @@ async fn a_piece_that_cannot_be_read_back_is_fetched_again() {
         .expect("the piece that could not be read was never fetched again")
         .unwrap();
     assert_eq!(faults.failed.load(Ordering::SeqCst), 1);
+    s.stop().await;
+    seed.stop().await;
+}
+
+/// A choke drops the requests that were not answered (BEP 3): they are made again after the
+/// unchoke.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn requests_dropped_by_a_choke_are_made_again() {
+    const PIECES: usize = 20;
+    let within = Duration::from_secs(3);
+    let dir = tempfile::tempdir().unwrap();
+    let (seed, seed_handle, torrent) = seeder(&dir.path().join("s"), PIECES).await;
+    let data = std::fs::read(dir.path().join("s").join("data.bin")).unwrap();
+    let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let leech_dir = dir.path().join("l");
+    let s = session(&leech_dir).await;
+    let handle = leech(&s, &torrent, &leech_dir, None).await;
+    add_peer(&handle, l.local_addr().unwrap());
+    let mut p = FakePeer::accept(&l, seed_handle.info_hash()).await;
+    p.offer_all(PIECES).await;
+    let mut asked = HashSet::new();
+    while asked.len() < PIECES {
+        asked.insert(p.next_request(within).await.index);
+    }
+    p.send(Message::Choke).await;
+    p.send(Message::Unchoke).await;
+    for _ in 0..PIECES {
+        let r = p.next_request(within).await;
+        p.answer(&r, &data).await;
+    }
+    tokio::time::timeout(within, handle.wait_until_completed())
+        .await
+        .expect("the download did not end")
+        .unwrap();
+    assert_eq!(std::fs::read(leech_dir.join("data.bin")).unwrap(), data);
+    s.stop().await;
+    seed.stop().await;
+}
+
+/// The pieces a peer was given before it choked us are fetched from another peer, also when
+/// the first one stays connected and never unchokes us.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn pieces_of_a_choking_peer_come_from_another_one() {
+    const PIECES: usize = 20;
+    let dir = tempfile::tempdir().unwrap();
+    let (seed, seed_handle, torrent) = seeder(&dir.path().join("s"), PIECES).await;
+    let data = std::fs::read(dir.path().join("s").join("data.bin")).unwrap();
+    let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let leech_dir = dir.path().join("l");
+    let s = session(&leech_dir).await;
+    let handle = leech(&s, &torrent, &leech_dir, None).await;
+    add_peer(&handle, l.local_addr().unwrap());
+    let mut p = FakePeer::accept(&l, seed_handle.info_hash()).await;
+    p.offer_all(PIECES).await;
+    for _ in 0..PIECES {
+        p.next_request(Duration::from_secs(3)).await;
+    }
+    p.send(Message::Choke).await;
+    let chatter = tokio::spawn(async move {
+        loop {
+            p.send(Message::KeepAlive).await;
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+    });
+    add_peer(&handle, seed.listen_addr().unwrap());
+    tokio::time::timeout(Duration::from_secs(15), handle.wait_until_completed())
+        .await
+        .expect("the pieces stayed with the peer that chokes us")
+        .unwrap();
+    assert_eq!(std::fs::read(leech_dir.join("data.bin")).unwrap(), data);
+    chatter.abort();
+    s.stop().await;
+    seed.stop().await;
+}
+
+/// A peer with nothing to say stays connected for longer than 10 s.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_silent_peer_keeps_its_connection() {
+    let dir = tempfile::tempdir().unwrap();
+    let (seed, seed_handle, _torrent) = seeder(&dir.path().join("s"), 4).await;
+    let data = std::fs::read(dir.path().join("s").join("data.bin")).unwrap();
+    let mut p = FakePeer::connect(seed.listen_addr().unwrap(), seed_handle.info_hash()).await;
+    tokio::time::sleep(Duration::from_secs(13)).await;
+    let block = Request {
+        index: 1,
+        begin: 0,
+        length: PIECE as u32,
+    };
+    p.send(Message::Request(block)).await;
+    loop {
+        let m = p.next(Duration::from_secs(5)).await;
+        if let Message::Piece(piece) = m.expect("the silent peer was dropped") {
+            assert_eq!(piece.index, 1);
+            let (a, b) = piece.data();
+            assert_eq!([a, b].concat(), data[PIECE..2 * PIECE]);
+            break;
+        }
+    }
+    seed.stop().await;
+}
+
+/// The limit the user set is the one that counts.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_chosen_limit_for_silent_peers_is_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let (seed, seed_handle, torrent) = seeder(&dir.path().join("s"), 4).await;
+    let leech_dir = dir.path().join("l");
+    let s = session_with(&leech_dir, |o| {
+        o.connect = Some(ConnectionOptions {
+            peer_opts: Some(PeerConnectionOptions {
+                read_write_timeout: Some(Duration::from_secs(1)),
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+    })
+    .await;
+    let _handle = leech(&s, &torrent, &leech_dir, None).await;
+    let mut p = FakePeer::connect(s.listen_addr().unwrap(), seed_handle.info_hash()).await;
+    let start = Instant::now();
+    while p.next(Duration::from_secs(8)).await.is_ok() {}
+    let after = start.elapsed();
+    assert!(after < Duration::from_secs(6), "dropped after {after:?}");
     s.stop().await;
     seed.stop().await;
 }

@@ -357,6 +357,14 @@ impl ChunkTracker {
         self.hns.needed_bytes
     }
 
+    /// BoltTorrent: the block is written already (its piece may be incomplete or unchecked).
+    pub(crate) fn is_chunk_written(&self, chunk: &ChunkInfo) -> bool {
+        let range = self.lengths.chunk_range(chunk.piece_index);
+        self.chunk_status
+            .get(range.start + chunk.chunk_index as usize)
+            .is_some_and(|b| *b)
+    }
+
     // return true if the whole piece is marked downloaded
     pub fn mark_chunk_downloaded(
         &mut self,

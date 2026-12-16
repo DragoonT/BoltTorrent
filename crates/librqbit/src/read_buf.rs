@@ -12,14 +12,14 @@ use tokio::io::AsyncReadExt;
 // This should be greater than MAX_MSG_LEN
 const BUFLEN: usize = 0x8000; // 32kb
 
-/// BoltTorrent: runs `fut` until it ends or until it has run longer than `timeout()` says at
-/// that moment. `timeout()` is asked again when the deadline it gave passes and at least every
-/// `recheck`, so a timeout that grows or shrinks during the wait takes effect. The future is
-/// never dropped and polled again, so a read in it loses no data.
+/// BoltTorrent: runs `fut` until it ends or until it has run longer than `timeout` says at
+/// that moment, given how long it has run. `timeout` is asked again when the deadline it gave
+/// passes and at least every `recheck`, so a timeout that grows or shrinks during the wait
+/// takes effect. The future is never dropped and polled again, so a read in it loses no data.
 #[cfg(not(feature = "miri"))]
 async fn with_changing_timeout<T>(
     name: &'static str,
-    timeout: &impl Fn() -> Duration,
+    timeout: &impl Fn(Duration) -> Duration,
     recheck: Duration,
     fut: impl std::future::Future<Output = Result<T>>,
 ) -> Result<T> {
@@ -28,7 +28,7 @@ async fn with_changing_timeout<T>(
     let mut fut = std::pin::pin!(fut);
     loop {
         let now = tokio::time::Instant::now();
-        let deadline = start + timeout();
+        let deadline = start + timeout(now - start);
         if now >= deadline {
             return Err(Error::Timeout(name));
         }
@@ -43,7 +43,7 @@ async fn with_changing_timeout<T>(
 #[cfg(feature = "miri")]
 async fn with_changing_timeout<T>(
     _name: &'static str,
-    _timeout: &impl Fn() -> Duration,
+    _timeout: &impl Fn(Duration) -> Duration,
     _recheck: Duration,
     fut: impl std::future::Future<Output = Result<T>>,
 ) -> Result<T> {
@@ -196,18 +196,18 @@ impl ReadBuf {
         conn: &mut BoxAsyncReadVectored,
         timeout: Duration,
     ) -> Result<Message<'_>> {
-        self.read_message_with(conn, &|| timeout, timeout).await
+        self.read_message_with(conn, &|_| timeout, timeout).await
     }
 
     /// BoltTorrent: like [`Self::read_message`], but the timeout of a wait for data may change
     /// while the wait goes on (a peer we choke while a read is pending gets the longer
-    /// timeout of a choked peer, and the other way round). `timeout()` is asked again at
-    /// least every `recheck`; a wait ends with a timeout once it has lasted longer than
-    /// what `timeout()` says now.
+    /// timeout of a choked peer, and the other way round). `timeout`, given how long the wait
+    /// has lasted, is asked again at least every `recheck`; a wait ends with a timeout once it
+    /// has lasted longer than what `timeout` says now.
     pub async fn read_message_with(
         &mut self,
         conn: &mut BoxAsyncReadVectored,
-        timeout: &impl Fn() -> Duration,
+        timeout: &impl Fn(Duration) -> Duration,
         recheck: Duration,
     ) -> Result<Message<'_>> {
         loop {
@@ -567,7 +567,7 @@ mod tests {
                 w
             }
         };
-        let timeout = || if long.load(Ordering::Relaxed) { LONG } else { SHORT };
+        let timeout = |_| if long.load(Ordering::Relaxed) { LONG } else { SHORT };
         let mut rb = ReadBuf::new();
         let (res, _w) = tokio::join!(rb.read_message_with(&mut r, &timeout, SHORT), flip);
         assert!(matches!(res, Ok(Message::KeepAlive)), "{res:?}");
@@ -584,7 +584,7 @@ mod tests {
                 long.store(false, Ordering::Relaxed);
             }
         };
-        let timeout = || if long.load(Ordering::Relaxed) { LONG } else { SHORT };
+        let timeout = |_| if long.load(Ordering::Relaxed) { LONG } else { SHORT };
         let mut rb = ReadBuf::new();
         let (res, ()) = tokio::join!(rb.read_message_with(&mut r, &timeout, SHORT), flip);
         assert!(matches!(res, Err(crate::Error::Timeout(_))), "{res:?}");
