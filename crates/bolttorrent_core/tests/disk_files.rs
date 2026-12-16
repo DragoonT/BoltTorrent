@@ -9,7 +9,7 @@ use std::{
     time::Duration,
 };
 
-use bolttorrent_core::{AddRequest, Config, Engine, SeedState, Source};
+use bolttorrent_core::{AddRequest, Config, Engine, EngineOptions, EventKind, SeedState, Source};
 use common::*;
 use librqbit::{
     AddTorrent, AddTorrentOptions, CreateTorrentOptions, Session, create_torrent,
@@ -395,4 +395,56 @@ async fn a_torrent_with_names_windows_refuses_downloads() {
     let refused = engine.add(&torrent, &t.parent).await.unwrap_err();
     assert!(format!("{refused:#}").contains("Unsafe Windows name"), "{refused:#}");
     engine.shutdown().await;
+}
+
+/// A finished download that could not go to the folder for finished ones goes there after a
+/// restart, when nothing is in the way any more. "Download complete" is said once, also for a
+/// download that finished between two looks of the engine.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_failed_move_of_a_finished_download_is_made_after_a_restart() {
+    init_logs();
+    let tmp = tempfile::tempdir().unwrap();
+    let tracker = FakeTracker::start().await;
+    let t = make_single(tmp.path(), 1, &tracker).await;
+    let source = serve(&t, &tracker).await;
+    let name = t.source_file.file_name().unwrap();
+    let done = tmp.path().join("done");
+    std::fs::create_dir_all(&done).unwrap();
+    std::fs::write(done.join(name), b"in the way").unwrap();
+    let cfg = test_config(tmp.path());
+    let engine = started(&cfg).await;
+    engine
+        .set_engine_options(EngineOptions {
+            move_completed_to: Some(done.clone()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let dl = tmp.path().join("dl");
+    let hash = engine
+        .add_request(intake(Source::File(t.torrent_file.clone()), dl.clone()))
+        .await
+        .unwrap();
+    let said = |engine: &Engine, kind: EventKind| {
+        engine.events().iter().filter(|e| e.kind == kind).count()
+    };
+    wait_until("finished, not moved, and told", 30, || {
+        said(&engine, EventKind::DownloadDone) == 1 && said(&engine, EventKind::TorrentError) == 1
+    })
+    .await;
+    assert_eq!(row(&engine, &hash).folder, dl);
+    engine.shutdown().await;
+    drop(engine);
+
+    std::fs::remove_file(done.join(name)).unwrap();
+    let engine = started(&cfg).await;
+    wait_until("moved after the restart", 30, || {
+        let r = row(&engine, &hash);
+        r.folder == done && r.state == SeedState::Seeding
+    })
+    .await;
+    assert!(done.join(name).is_file() && !dl.join(name).exists());
+    assert_eq!(said(&engine, EventKind::DownloadDone), 1);
+    engine.shutdown().await;
+    source.stop().await;
 }

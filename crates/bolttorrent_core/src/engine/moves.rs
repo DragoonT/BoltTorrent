@@ -162,6 +162,7 @@ impl Shared {
                     self.edit_seed(hash, |s| {
                         s.folder = new_folder.clone();
                         s.final_folder = None;
+                        s.move_due = false;
                         Ok(())
                     })
                     .map(|_| ())
@@ -344,25 +345,32 @@ impl Shared {
     }
 
     pub(super) async fn run_pending_moves(self: &Arc<Self>) {
-        let batch: Vec<PendingMove> = self.pending_moves.lock().drain(..).collect();
+        let batch: Vec<PendingMove> = {
+            let mut queue = self.pending_moves.lock();
+            *self.moving_soon.lock() = queue.iter().map(|p| p.hash.clone()).collect();
+            queue.drain(..).collect()
+        };
         let mut again = Vec::new();
         for pending in batch {
             if self.shutdown.is_cancelled() {
                 return;
             }
             let hash = &pending.hash;
+            let turn = Turn(&self.moving_soon, hash.clone());
             let Ok(seed) = self.seed(hash) else { continue };
             if seed.kind != Kind::Intake || seed.finished_unix != Some(pending.finished_unix) {
                 continue;
             }
             if self.moving.lock().contains_key(hash) {
-                again.push(pending);
+                again.push((pending, turn));
                 continue;
             }
             // Look up the current setting for each item. A copy ahead of it may have
             // taken minutes, during which the user chose a different destination.
             let global = self.store.lock().settings.move_completed_to.clone();
             let Some(folder) = global.as_ref().or(seed.final_folder.as_ref()) else {
+                // The user does not want it moved any more.
+                self.forget_move_due(hash);
                 self.report_done(&pending);
                 continue;
             };
@@ -373,11 +381,13 @@ impl Shared {
             {
                 Ok(()) => {
                     self.move_failures.lock().remove(hash);
+                    // There already, when no file had to move.
+                    self.forget_move_due(hash);
                     self.report_done(&pending);
                 }
                 Err(e) if e.downcast_ref::<MoveBusy>().is_some() => {
                     tracing::debug!("Moving \"{name}\" waits for another move: {e:#}");
-                    again.push(pending);
+                    again.push((pending, turn));
                 }
                 Err(e) => {
                     let failures = {
@@ -412,8 +422,14 @@ impl Shared {
         // Refused only because another move was in flight: tried again on a later tick,
         // still ahead of the downloads that finished since.
         let mut queue = self.pending_moves.lock();
-        for pending in again.into_iter().rev() {
+        for (pending, _turn) in again.into_iter().rev() {
             queue.push_front(pending);
+        }
+    }
+
+    fn forget_move_due(&self, hash: &str) {
+        if let Some(seed) = self.store.lock().find_mut(hash) {
+            seed.move_due = false;
         }
     }
 
@@ -428,6 +444,9 @@ impl Shared {
         };
         if seed.kind != Kind::Intake || seed.finished_unix != Some(pending.finished_unix) {
             return;
+        }
+        if let Some(seed) = self.store.lock().find_mut(&pending.hash) {
+            seed.done_due = false;
         }
         self.event(EventKind::DownloadDone, Some(&seed), "Download complete");
         self.publish();
@@ -447,6 +466,15 @@ impl Shared {
             }
             Some(_) => false,
         }
+    }
+}
+
+/// A download's place in `moving_soon`, given up when its turn is over, however it ends.
+struct Turn<'a>(&'a Mutex<HashSet<String>>, String);
+
+impl Drop for Turn<'_> {
+    fn drop(&mut self) {
+        self.0.lock().remove(&self.1);
     }
 }
 

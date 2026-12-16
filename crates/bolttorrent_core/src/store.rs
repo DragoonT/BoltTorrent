@@ -566,6 +566,14 @@ pub struct Seed {
     /// moves to when finished (multi-file torrents keep their own folder inside it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub final_folder: Option<PathBuf>,
+    /// Intake: finished, and its move to the folder for finished downloads
+    /// (`EngineSettings::move_completed_to`) is still to be made. Kept here so that a failed
+    /// move, or one the program's end came before, is made later.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub move_due: bool,
+    /// Intake: "Download complete" is said after that move.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub done_due: bool,
     /// Which share limits follow the global ones, the inactive seeding time and the action
     /// (`share`).
     #[serde(default, skip_serializing_if = "crate::share::SeedShare::is_default")]

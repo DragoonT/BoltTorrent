@@ -154,6 +154,15 @@ impl Shared {
     pub(super) fn run_motw(&self) {
         let due = std::mem::take(&mut *self.motw.lock());
         for hash in due {
+            // Written once the files are where they stay: the mark changes a file, and one that
+            // changes while it is moved fails the move. In the order a move goes through these.
+            let waits = self.pending_moves.lock().iter().any(|p| p.hash == hash)
+                || self.moving_soon.lock().contains(&hash)
+                || self.moving.lock().contains_key(&hash);
+            if waits {
+                self.motw.lock().push(hash);
+                continue;
+            }
             let (Ok(seed), Ok(meta)) = (self.seed(&hash), self.metainfo(&hash)) else {
                 continue;
             };

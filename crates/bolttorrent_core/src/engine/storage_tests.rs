@@ -512,6 +512,60 @@ async fn unfinished_download_neither_moves_nor_reports_a_stale_completion() {
     );
 }
 
+/// The Mark-of-the-Web changes a file, so it waits until the finished download has moved.
+#[cfg(windows)]
+#[tokio::test]
+async fn the_mark_of_the_web_waits_for_the_move() {
+    let (dir, engine, hash) = setup().await;
+    let root = dir.path();
+    let sh = &engine.shared;
+    fs::write(root.join("in/file"), b"data").unwrap();
+    sh.store.lock().settings.move_completed_to = Some(root.join("out"));
+    sh.store.lock().find_mut(&hash).unwrap().finished_unix = Some(2);
+    sh.pending_moves.lock().push_back(PendingMove {
+        hash: hash.clone(),
+        from: root.join("in"),
+        finished_unix: 2,
+        done_event: true,
+    });
+    sh.motw.lock().push(hash.clone());
+    sh.run_motw();
+    assert_eq!(*sh.motw.lock(), std::slice::from_ref(&hash), "still due");
+    sh.run_pending_moves().await;
+    assert!(sh.moving_soon.lock().is_empty());
+    sh.run_motw();
+    assert!(sh.motw.lock().is_empty());
+    let moved = root.join("out/file");
+    for _ in 0..200 {
+        if crate::behaviour::read_zone_identifier(&moved).is_some() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("no mark on {}", moved.display());
+}
+
+/// A download in the folder for incomplete ones stays there when its category (so its own
+/// folder) changes: only where it goes when it is finished is another place now.
+#[tokio::test]
+async fn an_unfinished_download_goes_to_its_new_folder_when_it_is_finished() {
+    let (dir, engine, hash) = setup().await;
+    let root = dir.path();
+    let sh = &engine.shared;
+    fs::write(root.join("in/file.!qB"), b"da").unwrap();
+    sh.edit_seed(&hash, |s| {
+        s.final_folder = Some(root.join("old"));
+        Ok(())
+    })
+    .unwrap();
+    sh.store.lock().settings.adding.save_path = Some(root.join("new"));
+    engine.set_auto_tmm(&hash, true).await.unwrap();
+    let seed = sh.seed(&hash).unwrap();
+    assert_eq!(seed.folder, root.join("in"));
+    assert_eq!(seed.final_folder, Some(root.join("new")));
+    assert!(root.join("in/file.!qB").exists());
+}
+
 #[tokio::test]
 async fn failed_session_resume_keeps_the_session_and_each_pause_intact() {
     let (dir, engine, hash) = setup().await;

@@ -590,6 +590,18 @@ impl Shared {
         let Some(base) = auto_folder(&settings, seed.category.as_deref()) else {
             return Ok(());
         };
+        if seed.finished_unix.is_none() && seed.final_folder.is_some() {
+            // Still in the folder for incomplete downloads: it moves when it is finished.
+            let _guard = self.op_lock.lock().await;
+            self.edit_seed(hash, |s| {
+                if s.final_folder.is_some() {
+                    s.final_folder = Some(base);
+                }
+                Ok(())
+            })?;
+            self.publish();
+            return Ok(());
+        }
         let meta = match self.metainfo(hash) {
             Ok(meta) => meta,
             Err(_) => Arc::new(read_seed_metainfo(&seed)?.1),

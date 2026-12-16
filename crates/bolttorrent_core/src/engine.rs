@@ -343,6 +343,8 @@ struct Shared {
     /// moves them one after another.
     pending_moves: Mutex<VecDeque<PendingMove>>,
     move_worker: AtomicBool,
+    /// The downloads the worker took from `pending_moves` and has not finished with.
+    moving_soon: Mutex<HashSet<String>>,
     /// The loaded blocklist and where it came from.
     blocklist: Mutex<Option<(String, Arc<IpRanges>)>>,
     /// One change of the engine options at a time, the blocklist download included; kept apart
@@ -490,6 +492,7 @@ impl Engine {
             moves_in_flight: tokio::sync::RwLock::new(()),
             pending_moves: Mutex::new(VecDeque::new()),
             move_worker: AtomicBool::new(false),
+            moving_soon: Mutex::new(HashSet::new()),
             blocklist: Mutex::new(None),
             options_lock: tokio::sync::Mutex::new(()),
             udp_skipped: Mutex::new(HashSet::new()),
@@ -4321,12 +4324,18 @@ impl Shared {
                 self.motw_due(seed);
             }
             if has_pieces && stats.finished {
-                let just_done = seed.kind == Kind::Intake && previous_finished == Some(false);
+                // Finished now, and by downloading: files that were there already (a torrent
+                // added over them, a check of all of them) are no "Download complete".
+                let just_done = seed.kind == Kind::Intake
+                    && seed.finished_unix.is_none()
+                    && seed.downloaded_total > 0;
                 let mut queued = false;
                 if seed.finished_unix.is_none() {
                     seed.finished_unix = Some(at_unix);
                     changed = true;
                     if seed.kind == Kind::Intake && (move_done_to || seed.final_folder.is_some()) {
+                        seed.move_due = true;
+                        seed.done_due = just_done;
                         // Reported done after the move (`report_done`), so what runs on
                         // completion finds the files where they stay.
                         self.pending_moves.lock().push_back(PendingMove {
@@ -4338,16 +4347,20 @@ impl Shared {
                         queued = true;
                     }
                 } else if let Some(finished_unix) = seed.finished_unix
-                    && seed.final_folder.is_some()
+                    && (seed.final_folder.is_some() || seed.move_due)
                     && self.final_move_due(&seed.info_hash, previous_finished.is_none())
                 {
-                    // Finished in the folder for incomplete downloads before the program
-                    // stopped, and not moved yet; or its move failed and is tried again.
+                    // Finished before the program stopped, and not moved yet; or its move
+                    // failed and is tried again.
+                    if motw && seed.move_due && previous_finished.is_none() {
+                        // It waited for the move too.
+                        self.motw_due(seed);
+                    }
                     self.pending_moves.lock().push_back(PendingMove {
                         hash: seed.info_hash.clone(),
                         from: seed.folder.clone(),
                         finished_unix,
-                        done_event: false,
+                        done_event: seed.done_due,
                     });
                 }
                 if just_done && !queued {
@@ -4359,6 +4372,7 @@ impl Shared {
                 }
             } else if has_pieces {
                 changed |= seed.finished_unix.take().is_some();
+                (seed.move_due, seed.done_due) = (false, false);
                 if seed.pause_reason == Some(PauseReason::Ratio) {
                     seed.set_pause_reason(None);
                     changed = true;
