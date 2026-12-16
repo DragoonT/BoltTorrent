@@ -334,7 +334,10 @@ impl Shared {
     /// Moves downloads that just finished to `move_completed_to`: one worker, one download
     /// after another. Called every tick, which also retries the moves put back.
     pub(super) fn start_pending_moves(self: &Arc<Self>) {
-        if self.pending_moves.lock().is_empty() || self.move_worker.swap(true, Ordering::SeqCst) {
+        if self.moves_held.load(Ordering::SeqCst)
+            || self.pending_moves.lock().is_empty()
+            || self.move_worker.swap(true, Ordering::SeqCst)
+        {
             return;
         }
         let sh = self.clone();
@@ -352,7 +355,8 @@ impl Shared {
         };
         let mut again = Vec::new();
         for pending in batch {
-            if self.shutdown.is_cancelled() {
+            if self.shutdown.is_cancelled() || self.moves_held.load(Ordering::SeqCst) {
+                // `Seed::move_due` keeps it for the next start.
                 return;
             }
             let hash = &pending.hash;

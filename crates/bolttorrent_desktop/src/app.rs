@@ -1185,8 +1185,7 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
                                     // The installer and deploy.ps1 ask this way: they are about
                                     // to change the files themselves.
                                     live.services.hold_update();
-                                    cx.update(|cx| cx.quit());
-                                    break;
+                                    model.update(cx, crate::views::session_ctl::leave);
                                 }
                                 Task::PauseAll | Task::ResumeAll => {
                                     let services = live.services.clone();
@@ -1232,8 +1231,7 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
                                 break;
                             }
                             WindowAction::Exit => {
-                                cx.update(|cx| cx.quit());
-                                break;
+                                model.update(cx, crate::views::session_ctl::leave);
                             }
                         }
                     }

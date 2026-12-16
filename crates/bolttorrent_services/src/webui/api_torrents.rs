@@ -94,7 +94,7 @@ pub async fn call(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
             let files = ctx.p.bool("deleteFiles").unwrap_or(false);
             ctx.each(|h| {
                 let e = engine.clone();
-                async move { e.remove(&h, files).await }
+                async move { e.remove_unattended(&h, files).await }
             })
             .await
         }

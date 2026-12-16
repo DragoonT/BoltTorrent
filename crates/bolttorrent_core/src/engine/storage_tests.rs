@@ -512,6 +512,34 @@ async fn unfinished_download_neither_moves_nor_reports_a_stale_completion() {
     );
 }
 
+/// Quitting waits for the move that runs, not for all those behind it: they are made after the
+/// next start.
+#[tokio::test]
+async fn quitting_starts_no_more_moves() {
+    let (dir, engine, hash) = setup().await;
+    let root = dir.path();
+    let sh = &engine.shared;
+    fs::write(root.join("in/file"), b"data").unwrap();
+    sh.store.lock().settings.move_completed_to = Some(root.join("out"));
+    {
+        let mut store = sh.store.lock();
+        let seed = store.find_mut(&hash).unwrap();
+        (seed.finished_unix, seed.move_due, seed.done_due) = (Some(2), true, true);
+    }
+    sh.pending_moves.lock().push_back(PendingMove {
+        hash: hash.clone(),
+        from: root.join("in"),
+        finished_unix: 2,
+        done_event: true,
+    });
+    assert!(!engine.moves_running());
+    engine.hold_new_moves();
+    sh.run_pending_moves().await;
+    let seed = sh.seed(&hash).unwrap();
+    assert_eq!(seed.folder, root.join("in"));
+    assert!(seed.move_due && seed.done_due);
+}
+
 /// The Mark-of-the-Web changes a file, so it waits until the finished download has moved.
 #[cfg(windows)]
 #[tokio::test]

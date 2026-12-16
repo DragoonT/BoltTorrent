@@ -343,6 +343,8 @@ struct Shared {
     /// moves them one after another.
     pending_moves: Mutex<VecDeque<PendingMove>>,
     move_worker: AtomicBool,
+    /// `Engine::hold_new_moves`.
+    moves_held: AtomicBool,
     /// The downloads the worker took from `pending_moves` and has not finished with.
     moving_soon: Mutex<HashSet<String>>,
     /// The loaded blocklist and where it came from.
@@ -492,6 +494,7 @@ impl Engine {
             moves_in_flight: tokio::sync::RwLock::new(()),
             pending_moves: Mutex::new(VecDeque::new()),
             move_worker: AtomicBool::new(false),
+            moves_held: AtomicBool::new(false),
             moving_soon: Mutex::new(HashSet::new()),
             blocklist: Mutex::new(None),
             options_lock: tokio::sync::Mutex::new(()),
@@ -611,7 +614,19 @@ impl Engine {
     ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
         let sh = self.shared.clone();
         let hash = hash.to_owned();
-        self.on_rt(async move { sh.remove(&hash, delete_files).await })
+        self.on_rt(async move { sh.remove(&hash, delete_files, true).await })
+    }
+
+    /// `remove` from a browser or a phone: nobody may be at this computer to answer a question
+    /// of Windows, so a file the Recycle Bin cannot take stays, and the error tells which.
+    pub fn remove_unattended(
+        &self,
+        hash: &str,
+        delete_files: bool,
+    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
+        let sh = self.shared.clone();
+        let hash = hash.to_owned();
+        self.on_rt(async move { sh.remove(&hash, delete_files, false).await })
     }
 
     pub fn set_paused(
@@ -1412,6 +1427,18 @@ impl Engine {
             let _ = task.await;
         }
         self.stop_extras().await;
+    }
+
+    /// Whether a download's files are on their way to another folder now. `shutdown` waits for that,
+    /// and between two disks it can take an hour.
+    pub fn moves_running(&self) -> bool {
+        self.shared.moves_in_flight.try_write().is_err()
+    }
+
+    /// BoltTorrent quits as soon as `moves_running` is over: finished downloads that wait for
+    /// their move stay where they are, and move after the next start.
+    pub fn hold_new_moves(&self) {
+        self.shared.moves_held.store(true, Ordering::SeqCst);
     }
 
     async fn drain_moves(&self) {
@@ -3332,7 +3359,7 @@ impl Shared {
         Ok(())
     }
 
-    async fn remove(&self, hash: &str, delete_files: bool) -> anyhow::Result<()> {
+    async fn remove(&self, hash: &str, delete_files: bool, attended: bool) -> anyhow::Result<()> {
         // Taken before the list changes: closing the program then waits for the files too.
         let _in_flight = self.moves_in_flight.read().await;
         let deletion = {
@@ -3342,7 +3369,7 @@ impl Shared {
             if let Some(session) = self.session(kind) {
                 self.collect(kind, &session);
             }
-            self.remove_locked(hash, delete_files, true).await?
+            self.remove_locked(hash, delete_files, attended).await?
         };
         self.delete_content(deletion).await
     }

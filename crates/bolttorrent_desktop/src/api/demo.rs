@@ -105,6 +105,12 @@ pub struct DemoOptions {
     pub theme: ThemePref,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The answer of the demo's `Backend::moves_running` in a test.
+    pub static MOVES_RUNNING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 // ---- seeded randomness --------------------------------------------------------------------
 
 /// mulberry32, exactly as mock.ts has it (32-bit wrapping arithmetic of `Math.imul`).
@@ -4304,6 +4310,11 @@ impl Backend for DemoBackend {
 
     fn session_paused(&self, kind: Option<Kind>) -> bool {
         self.demo_session_paused(kind)
+    }
+
+    #[cfg(test)]
+    fn moves_running(&self) -> bool {
+        MOVES_RUNNING.get()
     }
 
     fn set_engine_behaviour(&self, behaviour: EngineBehaviour) -> Call<()> {

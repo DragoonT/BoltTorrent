@@ -296,6 +296,12 @@ pub trait Backend: Send + Sync + 'static {
     /// Whether the session of `kind` (None: either) is paused: the engine's own state, which
     /// holds also when no torrent waits for the pause.
     fn session_paused(&self, kind: Option<Kind>) -> bool;
+    /// Whether files are being moved or deleted now: quitting waits for that.
+    fn moves_running(&self) -> bool {
+        false
+    }
+    /// Quitting: no finished download starts its move any more.
+    fn hold_new_moves(&self) {}
     // ---- updates of BoltTorrent itself (`bolttorrent_services::update`) ------------------------------
     fn update_view(&self) -> UpdateView;
     /// These three answer at once; how it goes comes as `BackendEvent::Update`.

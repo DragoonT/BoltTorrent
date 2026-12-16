@@ -435,6 +435,20 @@ async fn a_failed_move_of_a_finished_download_is_made_after_a_restart() {
     assert_eq!(row(&engine, &hash).folder, dl);
     engine.shutdown().await;
     drop(engine);
+    // The session keeps which pieces are there and nothing else: a list of its own, written
+    // again at each torrent, made the start of a long list slow.
+    let mut dirs = vec![cfg.data_dir()];
+    let mut pieces = 0;
+    while let Some(dir) = dirs.pop() {
+        for path in std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()) {
+            pieces += usize::from(path.extension().is_some_and(|e| e == "bitv"));
+            assert_ne!(path.file_name().unwrap(), "session.json");
+            if path.is_dir() {
+                dirs.push(path);
+            }
+        }
+    }
+    assert_eq!(pieces, 1);
 
     std::fs::remove_file(done.join(name)).unwrap();
     let engine = started(&cfg).await;
