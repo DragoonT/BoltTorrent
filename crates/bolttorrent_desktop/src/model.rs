@@ -583,10 +583,15 @@ pub struct AppModel {
     /// The free space of the download folder's disk, for the line over the empty Intake
     /// (`free_space_of`): the folder asked about, the answer once it came, when it was asked.
     free: Option<(String, Option<u64>, std::time::Instant)>,
+    /// Torrents of qBittorrent on this computer that are not here yet, for the line over the
+    /// empty Intake (`qb_waiting`), and when it was asked.
+    qb_fresh: Option<(usize, std::time::Instant)>,
 }
 
 /// Settings → Network's first row, where «Выбрать адаптер» leads (`AppModel::pick_adapter`).
 pub const ADAPTER_ROW: &str = "set-air-adapter";
+/// Settings → Downloads' row that brings qBittorrent's torrents over (`AppModel::open_qb_import`).
+pub const QB_ROW: &str = "set-qb-import";
 /// How long an answer about free space stands before it is asked again.
 const FREE_EVERY: Duration = Duration::from_secs(30);
 
@@ -695,6 +700,7 @@ impl AppModel {
             last_save: None,
             remembered: None,
             free: None,
+            qb_fresh: None,
         };
         m.win.locked = m.prefs.locked;
         // A change still waiting for its save is written before the app goes.
@@ -2381,6 +2387,39 @@ impl AppModel {
         {
             eprintln!("Could not save the window's settings: {e:#}");
         }
+    }
+
+    /// How many torrents of qBittorrent could come over, as last answered (0 until the first
+    /// answer); asked again when the answer is half a minute old.
+    pub fn qb_waiting(&mut self, cx: &mut Context<Self>) -> usize {
+        let (known, fresh) = match self.qb_fresh {
+            Some((n, at)) => (n, at.elapsed() < FREE_EVERY),
+            None => (0, false),
+        };
+        if !fresh {
+            self.qb_fresh = Some((known, std::time::Instant::now()));
+            let call = self.backend.qb_look();
+            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                if let Ok(look) = call.await {
+                    let _ = this.update(cx, |m, cx| {
+                        if let Some((n, _)) = m.qb_fresh.as_mut()
+                            && *n != look.fresh
+                        {
+                            *n = look.fresh;
+                            cx.notify();
+                        }
+                    });
+                }
+            })
+            .detach();
+        }
+        known
+    }
+
+    /// «Перенести…»: Settings → Downloads, brought to the row that does it and lit.
+    pub fn open_qb_import(&mut self, cx: &mut Context<Self>) {
+        self.settings_start = Some(format!("jump:{QB_ROW}"));
+        self.open_settings(true, Some(SettingsSection::Downloads), cx);
     }
 
     /// The free space on `folder`'s disk as last answered (`None` until the first answer);

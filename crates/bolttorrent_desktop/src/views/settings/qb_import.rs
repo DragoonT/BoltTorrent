@@ -15,7 +15,7 @@ use super::{SettingsView, tr, ui};
 use crate::{
     api::{QbImported, QbLook},
     i18n::{L, count},
-    model::{SettingsSection, ToastTone},
+    model::{QB_ROW, SettingsSection, ToastTone},
     theme::Palette,
 };
 
@@ -163,7 +163,7 @@ impl SettingsView {
             return None;
         }
         let title = L("Torrents of qBittorrent", "Раздачи из\u{a0}qBittorrent");
-        let mut row = ui::Row::new("set-qb-import", title).keywords(
+        let mut row = ui::Row::new(QB_ROW, title).keywords(
             "qbittorrent import move migrate bring transfer импорт перенос перенести переход мигрировать раздачи список",
         );
         if busy {
