@@ -4503,6 +4503,8 @@ impl Shared {
             .duration_since(SystemTime::UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs();
+        // Before the list: a torrent whose event is counted here is in the rows below.
+        let events_rev = self.telemetry.lock().events_rev();
         let (seeds, settings, air_hours) = {
             let store = self.store.lock();
             (
@@ -4722,7 +4724,7 @@ impl Shared {
             updated: now,
             notice: self.notice.lock().clone(),
             settings,
-            events_rev: telemetry.events_rev(),
+            events_rev,
             sample: telemetry.sample(),
             blocklist_count: self
                 .blocklist

@@ -72,6 +72,7 @@ async fn relay(
                 seconds,
             },
             Ok(ServiceEvent::AfterDoneCancelled) => BackendEvent::AfterDoneCancelled,
+            Ok(ServiceEvent::AfterDoneOver) => BackendEvent::AfterDoneOver,
             Ok(ServiceEvent::OpenItems(items)) => BackendEvent::Opened(items),
             Ok(ServiceEvent::DiskGuardPaused { volume }) => {
                 BackendEvent::DiskGuardPaused(volume)

@@ -42,6 +42,9 @@ pub enum BackendEvent {
     },
     /// Downloads, network status or the selected power action changed during the countdown.
     AfterDoneCancelled,
+    /// The power action was used, or its countdown was cancelled by hand: the choice is
+    /// "nothing" again.
+    AfterDoneOver,
     /// Every achievement, after an unlock or a change of progress.
     Achievements(Vec<AwardState>),
     /// What is known of a new version of BoltTorrent changed.
