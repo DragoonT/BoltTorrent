@@ -637,13 +637,17 @@ impl SettingsView {
             ))
             .row(remove);
 
+        let qb = self.qb_group(p, cx);
+
         // By how often people need them: folders, adding and categories first; the
-        // automatic management last.
+        // automatic management last. qBittorrent's torrents are there only until they are
+        // brought over.
         div()
             .flex()
             .flex_col()
             .child(storage.build(p))
             .child(adding.build(p))
+            .children(qb)
             .child(categories.build(p))
             .child(watched.build(p))
             .child(files.build(p))

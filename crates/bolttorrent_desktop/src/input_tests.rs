@@ -1306,6 +1306,26 @@ fn a_switch_row_saves_dims_its_dependents_and_undo_takes_it_back(cx: &mut TestAp
 }
 
 #[gpui_kit::test]
+fn the_torrents_of_qbittorrent_come_over_from_settings(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Classic);
+    w.update_model(|m, cx| {
+        m.open_settings(true, Some(crate::model::SettingsSection::Downloads), cx)
+    });
+    w.settle();
+    assert!(w.drawn("set-qb-go-stopped"), "both ways are offered");
+    w.scroll_to("set-qb-go");
+    w.click_at("set-qb-go");
+    w.settle();
+    assert!(!w.drawn("set-qb-go"), "one import at a time");
+    let said = |m: &AppModel| m.toasts.iter().any(|t| t.text.contains("Brought over: 86"));
+    w.tick_until("the toast says how it went", |w| w.read(said));
+    assert!(!w.drawn("set-qb-go"), "nothing is left to bring over");
+    assert!(w.drawn("set-qb-import"), "the row still says how it went");
+    // Opened again, the page has nothing to say about it: no list is left.
+    w.update_model(|m, cx| m.open_settings(false, None, cx));
+}
+
+#[gpui_kit::test]
 fn the_folder_button_asks_for_a_folder_and_reset_clears_it(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Tablo);
     w.update_model(|m, cx| {
