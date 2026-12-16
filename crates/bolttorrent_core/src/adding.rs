@@ -629,7 +629,9 @@ pub(crate) fn recycle(paths: &[PathBuf], ask: bool) -> Vec<Kept> {
     let done = if ask {
         recycle_or_ask(paths)
     } else {
-        recycle_quietly(paths)
+        // On a thread of its own: the pool's may have been set up for COM in another way.
+        std::thread::scope(|s| s.spawn(|| recycle_quietly(paths)).join())
+            .unwrap_or_else(|_| Err(anyhow::anyhow!("the Recycle Bin worker stopped")))
     };
     let mut why = match done {
         Ok(kept) if !kept.is_empty() => return kept,
