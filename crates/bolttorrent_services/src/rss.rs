@@ -1994,8 +1994,9 @@ mod tests {
         let mut with_url = old.clone();
         with_url.feeds = vec![url.into()];
         rss.set_rules(vec![with_url, old]).unwrap();
-        assert_eq!(rss.rules()[0].feeds, [back.clone()]);
-        assert_eq!(rss.rules()[1].feeds, [back, b]);
+        let rules = rss.rules();
+        assert_eq!(rules[1].feeds, [back, b]);
+        assert_eq!(rules[0].feeds, rules[1].feeds[..1]);
     }
 
     /// An article taken by hand counts as downloaded, by whichever of its links it went.

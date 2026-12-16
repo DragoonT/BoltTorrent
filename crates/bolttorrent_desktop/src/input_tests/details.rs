@@ -10,7 +10,7 @@ use crate::{
         Kind, LimitChoice, SeedLimits, ShareAction, Torrent,
         demo::{DemoBackend, DemoOptions},
     },
-    model::{DetailsTab, PaneTab, StartOptions},
+    model::{AppModel, DetailsTab, PaneTab, StartOptions},
     prefs::{Look, Prefs},
 };
 
@@ -309,7 +309,8 @@ fn unseen_details_ask_for_nothing(cx: &mut TestAppContext) {
         n() - before
     };
     assert!(asked(&mut w) >= 4, "seen: they refresh");
-    let hide: [(&str, fn(&mut crate::model::AppModel, bool, &mut gpui_kit::Context<crate::model::AppModel>)); 3] = [
+    type Set = fn(&mut AppModel, bool, &mut gpui_kit::Context<AppModel>);
+    let hide: [(&str, Set); 3] = [
         ("folded", |m, on, cx| m.fold_pane(on, cx)),
         ("Statistics", |m, on, cx| if on { m.open_stats(cx) } else { m.close_stats(cx) }),
         ("tray", |m, on, cx| m.set_shown(!on, cx)),

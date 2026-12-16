@@ -236,8 +236,15 @@ impl Render for StatusBarView {
             tcp
         });
         let dht = st.map(|st| match (&st.dht, ru) {
-            (Some(d), false) => format!("DHT {} nodes", d.nodes),
-            (Some(d), true) => format!("DHT {} узлов", d.nodes),
+            (Some(d), _) => format!(
+                "DHT {} {}",
+                d.nodes,
+                crate::i18n::plural(
+                    d.nodes as u64,
+                    ["node", "nodes"],
+                    ["узел", "узла", "узлов"],
+                )
+            ),
             (None, _) => L("DHT off", "DHT выкл").to_owned(),
         });
         let session = st.map(|st| {

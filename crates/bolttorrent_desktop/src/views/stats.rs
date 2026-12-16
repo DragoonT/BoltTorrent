@@ -486,9 +486,8 @@ impl StatsView {
     fn toolbar(
         &self,
         period: Period,
-        span: data::Span,
+        dates: String,
         moved: bool,
-        totals_since: Option<String>,
         skin: &Skin,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -547,10 +546,7 @@ impl StatsView {
                     .text_size(theme::fs(12.))
                     .text_color(p.text_3)
                     .whitespace_nowrap()
-                    .child(match totals_since {
-                        Some(since) => format!("{}, {since}", span_text(span)),
-                        None => span_text(span),
-                    }),
+                    .child(dates),
             )
             .child(div().flex_1())
             .child(export)
@@ -785,10 +781,11 @@ impl Render for StatsView {
         );
 
         // The totals reach back past the days kept one by one; the charts do not.
-        let totals_since = (all && history.since() < history.first()).then(|| {
-            format!("{} {since}", L("totals", "итоги"))
-        });
-        let toolbar = self.toolbar(period, span, moved, totals_since, &skin, window, cx);
+        let mut dates = span_text(span);
+        if all && history.since() < history.first() {
+            dates = format!("{dates}, {} {since}", L("totals", "итоги"));
+        }
+        let toolbar = self.toolbar(period, dates, moved, &skin, window, cx);
         let badges = div()
             .flex()
             .flex_grow(1.)

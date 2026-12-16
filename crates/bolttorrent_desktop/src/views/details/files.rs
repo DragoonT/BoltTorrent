@@ -809,7 +809,7 @@ impl DetailsView {
             })
             .children(twisty)
             .child(label);
-        let row = if tc.compact {
+        if tc.compact {
             row.child(size_cell(bytes(size), p).min_w(px(56. * scale())))
                 .child(progress_cell(
                     format!("ft-dp-{}", node.id),
@@ -824,8 +824,7 @@ impl DetailsView {
                 None => bytes(size),
             };
             row.child(size_cell(sz, p).min_w(px(64.))).into_any_element()
-        };
-        row
+        }
     }
 
     fn file_row(

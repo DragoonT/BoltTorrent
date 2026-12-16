@@ -1,6 +1,9 @@
 //! Fixed-height torrent rows. Spacers keep the full extent for the existing scrollbar.
 //! Rows of their own heights, in a list somewhere inside a scroll area: `Lines`.
-use gpui_kit::{AnyElement, Div, EntityId, ParentElement as _, ScrollHandle, Styled, Window, div, px};
+use gpui_kit::{
+    AnyElement, Div, EntityId, ParentElement as _, Pixels, Point, ScrollHandle, Styled, Window,
+    div, point, px,
+};
 use std::{cell::RefCell, collections::HashMap, hash::Hash, ops::Range, rc::Rc};
 
 const OVERSCAN: usize = 6;
@@ -40,6 +43,14 @@ impl Rows {
         let y = (-offset.y.as_f32()).clamp((top + height - viewport).max(0.), top);
         offset.y = px(-y);
         scroll.set_offset(offset);
+    }
+
+    /// Under the start of row `i`, in the window: where its menu opens from the keyboard. The
+    /// list's own edge for a row scrolled out of sight.
+    pub fn under(scroll: &ScrollHandle, i: usize, height: f32) -> Point<Pixels> {
+        let b = scroll.bounds();
+        let y = b.top() + scroll.offset().y + px((i + 1) as f32 * height);
+        point(b.left() + px(40.), y.max(b.top()).min(b.bottom()))
     }
 
     fn spacer(&self, n: usize) -> Option<Div> {
@@ -254,7 +265,7 @@ mod tests {
     #[test]
     fn uneven_rows_are_found_by_their_heights() {
         // Every tenth row is three times as high.
-        let odd = |i: usize| (i % 10 == 0).then_some(90.);
+        let odd = |i: usize| i.is_multiple_of(10).then_some(90.);
         let n = 20_000;
         let edge = |i: usize| i as f32 * 30. + (i.div_ceil(10)) as f32 * 60.;
         for y in [0., 40., 500., 20_130., 300_000., 5_000_000.] {
