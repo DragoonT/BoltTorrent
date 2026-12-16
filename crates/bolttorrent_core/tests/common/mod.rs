@@ -310,7 +310,10 @@ impl AdapterProbe for FakeProbe {
     }
 
     fn look_at(&self, name: &str) {
-        self.real.look_at(name);
+        // A name two tests give Air's adapter so that Intake may have the loopback one.
+        if name != "Air test adapter" {
+            self.real.look_at(name);
+        }
     }
 }
 
