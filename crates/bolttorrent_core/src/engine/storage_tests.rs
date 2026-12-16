@@ -470,6 +470,7 @@ fn shutdown_during_move(timed: bool) {
         let moved = engine.move_storage(&hash, root.join("out"));
         tokio::task::yield_now().await;
         assert!(engine.shared.moving.lock().contains_key(&hash));
+        assert!(engine.moves_running());
         let shutdown = async {
             if timed {
                 engine.shutdown_with_timeout(Duration::ZERO).await;
@@ -482,6 +483,7 @@ fn shutdown_during_move(timed: bool) {
         release.send(()).unwrap();
         blocked.await.unwrap().unwrap();
         shutdown.await;
+        assert!(!engine.moves_running());
         let store = Store::load(engine.data_dir().join("seeds.json")).unwrap();
         assert_eq!(store.find(&hash).unwrap().folder, root.join("out"));
         assert_eq!(fs::read(root.join("out/file")).unwrap(), b"data");

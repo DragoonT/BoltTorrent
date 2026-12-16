@@ -1,5 +1,6 @@
 //! The RSS rule list, live preview and rule editor.
 use super::*;
+use bolttorrent_services::NO_FEEDS;
 
 impl RssView {
     pub(super) fn render_rules(&self, window: &mut Window, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
@@ -68,15 +69,7 @@ impl RssView {
                 "" => L("Unnamed rule", "Правило без названия").to_owned(),
                 n => n.to_owned(),
             };
-            let words = match r.must_contain.trim() {
-                "" => L("every item", "все записи").to_owned(),
-                w => w.to_owned(),
-            };
-            let small = if r.enabled {
-                words
-            } else {
-                format!("{}{words}", L("off \u{b7} ", "выключено \u{b7} "))
-            };
+            let small = rule_line(r);
             list = list.child(
                 div()
                     .id(("rr-item", i))
@@ -375,17 +368,9 @@ impl RssView {
             });
         let mut feeds_field = ed_field(L("Feeds", "Ленты"), div().flex().child(seg), p);
         if some {
-            if !rule
-                .feeds
-                .iter()
-                .any(|id| feeds.iter().any(|f| &f.id == id))
-            {
-                feeds_field = feeds_field.child(
-                    div().text_size(theme::fs(12.)).text_color(p.text_2).child(L(
-                        "None of the selected feeds are available. Add one back or choose another feed.",
-                        "Выбранных лент нет в списке. Верните ленту или выберите другую.",
-                    )),
-                );
+            if let Some(note) = feeds_note(&rule, &feeds) {
+                feeds_field = feeds_field
+                    .child(div().text_size(theme::fs(12.)).text_color(p.text_2).child(note));
             }
             let mut boxes = div()
                 .flex()
@@ -423,6 +408,7 @@ impl RssView {
                                 if on {
                                     r.feeds.retain(|x| *x != id);
                                 } else {
+                                    r.feeds.retain(|x| x != NO_FEEDS);
                                     r.feeds.push(id);
                                 }
                                 true

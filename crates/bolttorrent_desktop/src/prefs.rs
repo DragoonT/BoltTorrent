@@ -167,7 +167,7 @@ fn object(text: Option<&str>) -> Map<String, Value> {
 }
 
 impl Prefs {
-    fn from_json(text: &str) -> Prefs {
+    pub(crate) fn from_json(text: &str) -> Prefs {
         let m = object(Some(text));
         let key = |k: &str| m.get(k).and_then(Value::as_str);
         Prefs {
