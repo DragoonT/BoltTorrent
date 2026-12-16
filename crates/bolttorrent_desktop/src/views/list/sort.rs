@@ -213,7 +213,10 @@ pub fn passes(kind: Kind, f: Filter, t: &Torrent) -> bool {
     match (kind, f) {
         (_, Filter::All) => true,
         (Kind::Air, Filter::Active) => matches!(t.state, S::Seeding | S::Checking),
-        (Kind::Air, Filter::Waiting) => matches!(t.state, S::Paused | S::WaitingAdapter),
+        // One stopped at its own limit stands too: Air has no group «Done».
+        (Kind::Air, Filter::Waiting) => {
+            matches!(t.state, S::Paused | S::WaitingAdapter | S::Done)
+        }
         (Kind::Air, Filter::Done) => true,
         (Kind::Intake, Filter::Active) => {
             !t.finished && matches!(t.state, S::Downloading | S::Checking)
@@ -542,6 +545,9 @@ pub(crate) mod tests {
         assert!(passes(Kind::Intake, Filter::Waiting, &q));
         let w = torrent("w", Kind::Air, StateName::WaitingAdapter);
         assert!(passes(Kind::Air, Filter::Waiting, &w));
+        // Air has no group «Done»: a torrent stopped at its limit stands.
+        let stopped = torrent("s", Kind::Air, StateName::Done);
+        assert!(passes(Kind::Air, Filter::Waiting, &stopped));
         assert!(!filters(Kind::Air).contains(&Filter::Done));
         assert!(!sorts(Kind::Air).contains(&SortKey::Progress));
         assert!(sorts(Kind::Intake).contains(&SortKey::Progress));

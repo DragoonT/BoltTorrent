@@ -176,10 +176,26 @@ pub fn line(t: &Torrent, queue_no: Option<u32>) -> String {
                         format!("скачано · раздаём до {limit}, сейчас {c}"),
                     )
                 }
-                None => l2(
-                    format!("downloaded · seeding with no limit, {c}"),
-                    format!("скачано · раздаём без предела, {c}"),
-                ),
+                None => match (t.seed_time_limit_mins, t.inactive_limit_mins) {
+                    (Some(m), _) => {
+                        let d = duration(u64::from(m) * 60);
+                        l2(
+                            format!("downloaded · seeding for {d} at most, {c}"),
+                            format!("скачано · раздаём не дольше {d}, {c}"),
+                        )
+                    }
+                    (None, Some(m)) => {
+                        let d = duration(u64::from(m) * 60);
+                        l2(
+                            format!("downloaded · seeding until idle for {d}, {c}"),
+                            format!("скачано · раздаём до простоя в {d}, {c}"),
+                        )
+                    }
+                    (None, None) => l2(
+                        format!("downloaded · seeding with no limit, {c}"),
+                        format!("скачано · раздаём без предела, {c}"),
+                    ),
+                },
             });
             if t.peers_connected > 0 {
                 parts.push(peers(t));
@@ -346,6 +362,9 @@ fn whole_text(text: &str) -> Option<String> {
                 "Файлы не совпадают с торрентом: сверено {done} из {total}. Укажите папку с полными исходными файлами и проверьте снова"
             ),
         ));
+    }
+    if lang() == Lang::Ru && text.trim_end_matches('.') == "Expected a magnet: link" {
+        return Some("Нужна magnet-ссылка".to_owned());
     }
     // bolttorrent_core's check of a folder for Air (`Analysis::problem`).
     if lang() == Lang::Ru
@@ -562,11 +581,30 @@ fn ru_part(s: &str) -> Option<String> {
     if let Some((_, ru)) = FIXED.iter().find(|(en, _)| *en == s) {
         return Some((*ru).to_owned());
     }
-    if let Some(path) = s
-        .strip_prefix("Could not open ")
-        .and_then(|r| r.strip_suffix(". Is its drive connected?"))
+    if let Some(ru) = crate::engine_ru::say(s) {
+        return Some(ru);
+    }
+    // bolttorrent_core's sizes: "Not enough room in D:\\ (12.4 GB needed, 3.1 GB free)".
+    if let Some((folder, sizes)) = s
+        .strip_prefix("Not enough room in ")
+        .and_then(|r| r.strip_suffix(" free)")?.rsplit_once(" ("))
+        && let Some((needed, free)) = sizes.split_once(" needed, ")
     {
-        return Some(format!("Не удалось открыть {path}. Подключён ли этот диск?"));
+        let ru = |size: &str| {
+            let mut size = size.replace('.', ",").replace(' ', "\u{a0}");
+            for (en, ru) in [("TB", "ТБ"), ("GB", "ГБ"), ("MB", "МБ"), ("KB", "КБ"), ("B", "Б")] {
+                if let Some(n) = size.strip_suffix(en) {
+                    size = format!("{n}{ru}");
+                    break;
+                }
+            }
+            size
+        };
+        return Some(format!(
+            "В {folder} не хватает места: нужно {}, свободно {}",
+            ru(needed),
+            ru(free)
+        ));
     }
     // What follows these is a path or a name, kept as it is.
     const LEAD: &[(&str, &str)] = &[
@@ -644,22 +682,6 @@ fn ru_part(s: &str) -> Option<String> {
     ) {
         return Some(format!(
             "{path} на диске без корзины, поэтому ничего не удалено. Удалите файлы вручную или выберите в настройках удаление «Насовсем»"
-        ));
-    }
-    // A finished download whose files were deleted or moved by hand.
-    if let Some((what, folder)) = s
-        .strip_suffix(". Put them back and check again. A check without them downloads them once more")
-        .and_then(|rest| rest.split_once("iles are not in "))
-    {
-        let todo = "Верните их на место и проверьте снова. Проверка без них скачает их заново";
-        return Some(match what.strip_suffix(" f").and_then(|n| n.split_once(" of ")) {
-            Some((missing, all)) => format!("В {folder} не хватает файлов ({missing} из {all}). {todo}"),
-            None => format!("Файлов нет в {folder}. {todo}"),
-        });
-    }
-    if let Some(path) = between("", " is gone from the disk. Check the files again to download it once more") {
-        return Some(format!(
-            "Файла {path} больше нет на диске. Проверьте файлы ещё раз, и он скачается заново"
         ));
     }
     if let Some(path) = between("", " already exists. Choose a different name") {
@@ -853,7 +875,10 @@ pub fn event_text(e: &EngineEvent) -> String {
     }
     match e.kind {
         EventKind::AdapterLost => adapter_lost(e.text.trim()),
-        EventKind::PortFallback | EventKind::SessionError => engine_text(&e.text),
+        // A torrent's error is its own (files, storage), not a tracker's: see `line`.
+        EventKind::PortFallback | EventKind::SessionError | EventKind::TorrentError => {
+            engine_text(&e.text)
+        }
         _ => human_error(&e.text),
     }
 }
@@ -971,6 +996,37 @@ mod tests {
     }
 
     #[test]
+    fn the_line_names_the_limit_that_holds() {
+        let _g = TEST_LOCK.lock();
+        set_lang(Lang::En);
+        let mut t = crate::views::list::sort::tests::torrent("a", Kind::Intake, StateName::Seeding);
+        t.finished = true;
+        (t.ratio_limit, t.seed_time_limit_mins, t.inactive_limit_mins) = (None, None, None);
+        assert!(line(&t, None).contains("with no limit"));
+        t.inactive_limit_mins = Some(60);
+        assert!(line(&t, None).contains("until idle for 1\u{a0}h"), "{}", line(&t, None));
+        t.seed_time_limit_mins = Some(120);
+        assert!(line(&t, None).contains("for 2\u{a0}h at most"), "{}", line(&t, None));
+    }
+
+    /// A path that holds a network word is a path, not a tracker's trouble.
+    #[test]
+    fn a_torrents_error_is_not_read_as_a_trackers() {
+        let _g = TEST_LOCK.lock();
+        set_lang(Lang::En);
+        let text = r#"error writing to "D:\Kessler\tls.mkv": Access is denied. (os error 5)"#;
+        let e = EngineEvent {
+            at_unix: 0,
+            kind: EventKind::TorrentError,
+            info_hash: None,
+            name: None,
+            text: text.to_owned(),
+            scope: None,
+        };
+        assert_eq!(event_text(&e), text);
+    }
+
+    #[test]
     fn errors_read_in_plain_words() {
         let _g = TEST_LOCK.lock();
         set_lang(Lang::En);
@@ -1064,12 +1120,20 @@ mod tests {
         );
         assert_eq!(
             engine_text(&gone.replace("The files", "2 of 14 files")),
-            "В D:\\dl не хватает файлов (2 из 14). Верните их на место и проверьте снова. \
+            "Не хватает файлов (2 из 14) в D:\\dl. Верните их на место и проверьте снова. \
              Проверка без них скачает их заново"
         );
         assert_eq!(
-            engine_text("Could not open E:\\dl. Is its drive connected?"),
-            "Не удалось открыть E:\\dl. Подключён ли этот диск?"
+            engine_text("Not enough room in D:\\ (12.4 GB needed, 310 MB free)"),
+            "В D:\\ не хватает места: нужно 12,4\u{a0}ГБ, свободно 310\u{a0}МБ"
+        );
+        assert_eq!(
+            engine_text(
+                "Removed from the list, but 1 of 3 files could not be deleted and stay in D:\\dl: \
+                 D:\\dl\\a.mkv: it does not fit into the Recycle Bin"
+            ),
+            "Убрано из списка, но файлы удалены не все: осталось 1 из 3 в D:\\dl: \
+             D:\\dl\\a.mkv: он не помещается в корзину"
         );
         assert_eq!(
             after_colon(&engine_text("Torrent not found in the list")),

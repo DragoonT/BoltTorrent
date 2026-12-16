@@ -1,5 +1,5 @@
 //! Fixed-height torrent rows. Spacers keep the full extent for the existing scrollbar.
-use gpui_kit::{Div, ScrollHandle, Styled, Window, div, px};
+use gpui_kit::{Div, Pixels, Point, ScrollHandle, Styled, Window, div, point, px};
 use std::ops::Range;
 
 const OVERSCAN: usize = 6;
@@ -39,6 +39,14 @@ impl Rows {
         let y = (-offset.y.as_f32()).clamp((top + height - viewport).max(0.), top);
         offset.y = px(-y);
         scroll.set_offset(offset);
+    }
+
+    /// Under the start of row `i`, in the window: where its menu opens from the keyboard. The
+    /// list's own edge for a row scrolled out of sight.
+    pub fn under(scroll: &ScrollHandle, i: usize, height: f32) -> Point<Pixels> {
+        let b = scroll.bounds();
+        let y = b.top() + scroll.offset().y + px((i + 1) as f32 * height);
+        point(b.left() + px(40.), y.max(b.top()).min(b.bottom()))
     }
 
     fn spacer(&self, n: usize) -> Option<Div> {

@@ -6,6 +6,7 @@ mod app;
 mod appearance;
 mod brand;
 mod cli;
+mod engine_ru;
 mod film;
 mod format;
 mod i18n;
