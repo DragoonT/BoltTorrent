@@ -490,7 +490,7 @@ impl AppView {
             .gap(px(10.))
             .when(hero, |d| {
                 // The tiles have a height of their own (compact or not): cached too.
-                let h = if m.hero_compact {
+                let h = if m.hero_compact() {
                     crate::views::hero::COMPACT_H
                 } else {
                     theme::size::HERO
@@ -964,6 +964,16 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
             if let Some(live) = &o.live {
                 cx.set_global(tray::Tray::default());
                 live.sync_tray(o.offscreen, cx);
+                // Windows ends the program at log-off before `main` can close the engine: the
+                // list is saved and the trackers are told here, in the few seconds it gives.
+                let (services, rt) = (live.services.clone(), live.rt.clone());
+                cx.on_app_quit(move |_| {
+                    if shell::session_ending() {
+                        rt.block_on(services.shutdown_within(Duration::from_secs(3)));
+                    }
+                    std::future::ready(())
+                })
+                .detach();
             }
             let starts_minimized = o.live.as_ref().is_some_and(|l| l.starts_minimized);
             let show = !o.offscreen && !starts_minimized;

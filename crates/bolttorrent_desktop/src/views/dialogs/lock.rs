@@ -109,7 +109,11 @@ impl Render for LockView {
             self.was_locked = locked;
             // Every lock starts with an empty box; the typed password never stays in it.
             self.error = None;
-            input.update(cx, |s, cx| s.set_value("", window, cx));
+            input.update(cx, |s, cx| {
+                s.set_value("", window, cx);
+                // The box was made when the window opened: the language may be another by now.
+                s.set_placeholder(L("Password", "Пароль"), window, cx);
+            });
             if locked {
                 let f = input.read(cx).focus_handle(cx);
                 window.defer(cx, move |window, cx| window.focus(&f, cx));

@@ -471,6 +471,9 @@ pub struct AppModel {
     pub details: Option<String>,
     /// The tab the drawer opens at next (the row menu asks for Options).
     pub details_tab: Option<DetailsTab>,
+    /// A torrent just shown from anywhere: its row must be in the list, so the list on screen
+    /// drops the search and the filters that hide it, at its next draw.
+    pub reveal_row: Option<String>,
     pub search: String,
     pub brush: Option<Brush>,
     pub shares: Option<Vec<WindowShare>>,
@@ -481,7 +484,6 @@ pub struct AppModel {
     pub settings_open: bool,
     pub settings_section: SettingsSection,
     pub palette_open: bool,
-    pub hero_compact: bool,
     pub removing: Option<Vec<String>>,
     /// Rows picked with Ctrl/Shift for an action on several at once.
     pub picked: Vec<String>,
@@ -630,6 +632,7 @@ impl AppModel {
             selected: PerKind::default(),
             details: None,
             details_tab: None,
+            reveal_row: None,
             search: String::new(),
             brush: None,
             shares: None,
@@ -638,7 +641,6 @@ impl AppModel {
             settings_open: false,
             settings_section: SettingsSection::General,
             palette_open: false,
-            hero_compact: false,
             removing: None,
             picked: Vec::new(),
             range_anchor: None,
@@ -1215,11 +1217,15 @@ impl AppModel {
     /// Things to add to a network: several, or one while the add dialog is open, are announced
     /// (they wait their turn).
     pub fn take_sources(&mut self, kind: Kind, sources: Vec<Source>, cx: &mut Context<Self>) {
-        if sources.len() > 1 || self.gate.is_some() {
+        // Without the dialog they are all added now, and that says so itself.
+        let asks = !crate::views::dialogs::quick::skips_dialog(self, kind);
+        if asks && (sources.len() > 1 || self.gate.is_some()) {
             let n = sources.len();
-            let text = match lang() {
-                Lang::En => format!("Adding {n} one by one, after the current window"),
-                Lang::Ru => format!("Добавим по очереди: {n} — после текущего окна"),
+            let text = match (lang(), self.gate.is_some()) {
+                (Lang::En, true) => format!("Adding {n} one by one, after the current window"),
+                (Lang::Ru, true) => format!("Добавим по очереди: {n} — после текущего окна"),
+                (Lang::En, false) => format!("Adding {n} one by one"),
+                (Lang::Ru, false) => format!("Добавим по очереди: {n}"),
             };
             self.toast(text, ToastTone::Info, None, None, cx);
         }
@@ -1383,6 +1389,13 @@ impl AppModel {
         cx.notify();
     }
 
+    /// Selects a torrent named elsewhere than in the list, and brings its row into the list
+    /// whatever the list is narrowed to.
+    pub fn show_in_list(&mut self, hash: String, cx: &mut Context<Self>) {
+        self.reveal_row = Some(hash.clone());
+        self.select(Some(hash), cx);
+    }
+
     pub fn select(&mut self, hash: Option<String>, cx: &mut Context<Self>) {
         self.set_selected(hash);
         cx.notify();
@@ -1445,6 +1458,7 @@ impl AppModel {
     ) {
         if let Some(h) = &hash {
             self.set_selected(Some(h.clone()));
+            self.reveal_row = Some(h.clone());
         }
         let detached = self.prefs.layout.windows.details.open;
         if self.look() == Look::Tablo && !detached && self.tablo_panel_column() {
@@ -1768,7 +1782,17 @@ impl AppModel {
     /// Opens "Add links" with this text in it, or closes it (None).
     pub fn open_links(&mut self, text: Option<String>, cx: &mut Context<Self>) {
         self.links = text;
+        if self.links.is_none() {
+            self.after_links(cx);
+        }
         cx.notify();
+    }
+
+    /// «Add links» is gone: what waited for the add dialog before it comes up now.
+    fn after_links(&mut self, cx: &mut Context<Self>) {
+        if self.gate.is_none() && !self.inbox.is_empty() && !self.win.locked {
+            self.open_gate(None, cx);
+        }
     }
 
     /// Opens "Category, tags, limits" for these torrents, or closes it (None).
@@ -1825,9 +1849,16 @@ impl AppModel {
         cx.notify();
     }
 
+    /// Tablo's tiles are folded to one line (Ctrl+H).
+    pub fn hero_compact(&self) -> bool {
+        self.prefs.layout.tablo.compact
+    }
+
+    /// Classic has no tiles: there it does nothing.
     pub fn toggle_hero_compact(&mut self, cx: &mut Context<Self>) {
-        self.hero_compact = !self.hero_compact;
-        cx.notify();
+        if self.look() == Look::Tablo {
+            self.edit_layout(|l| l.tablo.compact = !l.tablo.compact, cx);
+        }
     }
 
     /// Whether a dialog is open: the global shortcuts wait while one is.
@@ -1877,6 +1908,7 @@ impl AppModel {
     /// Closes the dialog on top, if one is open (in the order they are drawn, top first).
     /// Ported dialogs that handle Esc themselves never get here.
     pub fn close_top_dialog(&mut self, cx: &mut Context<Self>) -> bool {
+        let links = self.links.is_some();
         // A question lies over every dialog: it goes first, unanswered.
         if self.win.confirm.take().is_some()
             || std::mem::take(&mut self.palette_open)
@@ -1894,6 +1926,9 @@ impl AppModel {
             || std::mem::take(&mut self.achievements_open)
             || std::mem::take(&mut self.health_open)
         {
+            if links && self.links.is_none() {
+                self.after_links(cx);
+            }
             cx.notify();
             return true;
         }
@@ -1936,6 +1971,7 @@ impl AppModel {
         if let Some(tray) = cx.try_global::<crate::tray::Tray>() {
             tray.sync_language();
         }
+        crate::shell::sync_language(cx);
         self.prefs.lang = l;
         self.save_prefs();
         cx.refresh_windows();
@@ -2221,13 +2257,18 @@ impl AppModel {
 
     /// Counts what each unfinished download received since the last snapshot (`Received`);
     /// one that finished or left is forgotten.
-    fn note_received(&mut self, s: &Snapshot) {
+    pub(crate) fn note_received(&mut self, s: &Snapshot) {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());
         let fetching = |t: &&Torrent| t.kind == Kind::Intake && !t.finished;
-        self.received
-            .retain(|h, _| s.torrents.iter().filter(fetching).any(|t| &t.info_hash == h));
+        let still: HashSet<&str> = s
+            .torrents
+            .iter()
+            .filter(fetching)
+            .map(|t| t.info_hash.as_str())
+            .collect();
+        self.received.retain(|h, _| still.contains(h.as_str()));
         for t in s.torrents.iter().filter(fetching) {
             self.received.entry(t.info_hash.clone()).or_default().note(
                 t.progress_bytes,

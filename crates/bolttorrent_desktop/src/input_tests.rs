@@ -2150,3 +2150,56 @@ fn the_panels_windows_come_with_the_main_one(cx: &mut TestAppContext) {
     lock(&mut w);
     assert!(up(&mut w) && w.read(|m| !m.win.panels_up));
 }
+
+/// Ctrl+H folds Tablo's tiles, also for the next start; in Classic, which has none, it changes
+/// nothing unseen, and the palette does not offer what only Tablo has.
+#[gpui_kit::test]
+fn folding_the_tiles_is_tablos_and_is_kept(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    w.keys("ctrl-h");
+    assert!(w.read(|m| m.prefs.layout.tablo.compact && m.hero_compact()));
+    let mut w = open(cx, Look::Classic);
+    w.keys("ctrl-h");
+    assert!(w.read(|m| !m.prefs.layout.tablo.compact));
+    for (look, there) in [(Look::Tablo, true), (Look::Classic, false)] {
+        let mut w = open(cx, look);
+        w.keys("ctrl-p");
+        w.type_text("compact");
+        w.keys("enter");
+        assert_eq!(w.read(|m| !m.palette_open && m.hero_compact()), there, "{look:?}");
+    }
+}
+
+/// The palette's box was made when the window opened: it follows the language.
+#[gpui_kit::test]
+fn the_palettes_box_follows_the_language(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::TEST_LOCK.lock();
+    let mut w = open(cx, Look::Tablo);
+    w.keys("ctrl-p escape");
+    w.update_model(|m, cx| m.set_lang(crate::i18n::Lang::Ru, cx));
+    w.keys("ctrl-p");
+    w.find(&["Введите команду, настройку или торрент…"]);
+    w.update_model(|m, cx| m.set_lang(crate::i18n::Lang::En, cx));
+    w.find(&["Type a command, setting, or torrent…"]);
+}
+
+/// Two torrents wait for the add dialog; several links pasted into it move to «Add links». The
+/// second torrent comes up when that closes, with its button or with Esc.
+#[gpui_kit::test]
+fn a_torrent_waiting_behind_the_links_dialog_still_comes(cx: &mut TestAppContext) {
+    for esc in [false, true] {
+        let mut w = open(cx, Look::Tablo);
+        w.update_model(|m, cx| {
+            m.gate = None;
+            m.inbox = vec![(Kind::Intake, crate::api::Source::Magnet(MAGNET.to_owned()))];
+            m.open_links(Some(String::new()), cx);
+        });
+        assert!(w.read(|m| m.gate.is_none()));
+        if esc {
+            w.update_model(|m, cx| m.escape(cx));
+        } else {
+            w.update_model(|m, cx| m.open_links(None, cx));
+        }
+        assert!(w.read(|m| m.links.is_none() && m.gate.is_some() && m.inbox.is_empty()));
+    }
+}

@@ -25,7 +25,7 @@ use gpui_kit::{
 use crate::theme::KeyStop as _;
 use crate::{
     brand,
-    i18n::L,
+    i18n::{L, Lang, lang},
     layout::Panel,
     model::{AppModel, PaneTab, RaisePanel},
     sys,
@@ -373,6 +373,8 @@ struct PopView {
     /// The details shown (the details' window): its file list gives the Files tab its count.
     details: Option<Entity<DetailsView>>,
     focus: FocusHandle,
+    /// The language of the window's title.
+    lang: Lang,
     _subs: Vec<Subscription>,
 }
 
@@ -438,6 +440,7 @@ impl PopView {
             body,
             details,
             focus: cx.focus_handle(),
+            lang: lang(),
             _subs: subs,
         }
     }
@@ -552,6 +555,10 @@ impl Render for PopView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = theme::colors(cx);
         let panel = self.panel;
+        if self.lang != lang() {
+            self.lang = lang();
+            window.set_window_title(title(panel));
+        }
         let m = self.model.read(cx);
         let sub: Option<String> = match panel {
             Panel::Stats => None,

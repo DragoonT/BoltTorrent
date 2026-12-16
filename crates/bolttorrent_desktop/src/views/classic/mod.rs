@@ -237,10 +237,13 @@ pub fn site(host: &str) -> String {
         return host.to_owned();
     }
     let parts: Vec<&str> = host.split('.').filter(|s| !s.is_empty()).collect();
-    if parts.len() <= 2 {
-        return parts.join(".");
-    }
-    parts[parts.len() - 2..].join(".")
+    // "co.uk", "com.ua": a country's ending of two words, not a site.
+    const HALF: [&str; 9] = ["co", "com", "net", "org", "ac", "gov", "edu", "or", "ne"];
+    let n = match parts[..] {
+        [_, .., half, country] if country.len() == 2 && HALF.contains(&half) => 3,
+        _ => 2,
+    };
+    parts[parts.len().saturating_sub(n)..].join(".")
 }
 
 /// Where the controls that open menus were drawn last frame, by name: the menus hang from them.
@@ -513,7 +516,37 @@ impl ClassicView {
 
     // ---- reading -----------------------------------------------------------------------------
 
+    /// A torrent shown from elsewhere (`AppModel::reveal_row`): the search and the sidebar's
+    /// filters that hide its row let go.
+    fn let_through(&mut self, torrents: &[Torrent], cx: &mut Context<Self>) {
+        if self.model.read(cx).reveal_row.is_none() {
+            return;
+        }
+        let hash = self.model.update(cx, |m, _| m.reveal_row.take());
+        let m = self.model.read(cx);
+        let Some(t) = torrents
+            .iter()
+            .find(|t| Some(&t.info_hash) == hash.as_ref() && (m.merged() || t.kind == m.mode))
+        else {
+            return;
+        };
+        let text = m.search.trim().to_lowercase();
+        let searched = crate::views::list::find::Query::new(&text).matches(t);
+        if self.net.is_some_and(|k| k != t.kind) {
+            self.net = None;
+        }
+        if !self.passes(t) {
+            self.status = Status::All;
+            self.category = None;
+            self.tracker = None;
+        }
+        if !searched {
+            self.model.update(cx, |m, cx| m.set_search(String::new(), cx));
+        }
+    }
+
     fn frame<'a>(&mut self, torrents: &'a [Torrent], cx: &mut Context<Self>) -> Frame<'a> {
+        self.let_through(torrents, cx);
         let m = self.model.read(cx);
         let mode = m.mode;
         if !m.merged() {
