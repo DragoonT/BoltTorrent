@@ -58,6 +58,8 @@ pub(crate) fn file_priority_order_for(
 pub struct InflightPiece {
     pub peer: PeerHandle,
     pub started: Instant,
+    /// BoltTorrent: some of its blocks came from a peer it was taken from.
+    pub mixed: bool,
 }
 
 /// Result of attempting to acquire a piece.
@@ -244,6 +246,7 @@ impl PieceTracker {
             InflightPiece {
                 peer,
                 started: Instant::now(),
+                mixed: false,
             },
         );
         AcquireResult::Reserved(piece)
@@ -287,6 +290,7 @@ impl PieceTracker {
         let info = self.inflight.get_mut(&piece)?;
         let from_peer = std::mem::replace(&mut info.peer, to);
         info.started = Instant::now();
+        info.mixed |= self.chunks.has_written_chunks(piece);
         Some(AcquireResult::Stolen { piece, from_peer })
     }
 
@@ -315,6 +319,11 @@ impl PieceTracker {
     }
 
     // === PIECE COMPLETION ===
+
+    /// BoltTorrent: the peer that holds the piece did not send all of it.
+    pub fn is_mixed(&self, piece: ValidPieceIndex) -> bool {
+        self.inflight.get(&piece).is_some_and(|info| info.mixed)
+    }
 
     /// Remove piece from inflight tracking (e.g., after all chunks received).
     ///
@@ -805,6 +814,7 @@ mod tests {
             acquire(&mut tracker, 2, Some(a)),
             AcquireResult::Stolen { piece, from_peer } if piece == a && from_peer == peer(1)
         ));
+        assert!(tracker.is_mixed(a) && !tracker.is_mixed(b));
         assert_eq!(tracker.block_need(peer(1), &chunks_of(a)[1]), BlockNeed::NotOurs);
         assert_eq!(tracker.block_need(peer(2), &chunks_of(a)[0]), BlockNeed::Written);
         assert_eq!(tracker.block_need(peer(2), &chunks_of(a)[1]), BlockNeed::Needed);
@@ -812,6 +822,7 @@ mod tests {
             acquire(&mut tracker, 2, None),
             AcquireResult::Stolen { piece, .. } if piece == b
         ));
+        assert!(!tracker.is_mixed(b), "nothing of it had come");
         // Nothing is taken from the peer itself, or from one that does not choke us.
         assert!(!tracker.set_choking(peer(1), true));
         assert!(matches!(

@@ -365,6 +365,13 @@ impl ChunkTracker {
             .is_some_and(|b| *b)
     }
 
+    /// BoltTorrent: some blocks of the piece are written.
+    pub(crate) fn has_written_chunks(&self, piece: ValidPieceIndex) -> bool {
+        self.chunk_status
+            .get(self.lengths.chunk_range(piece))
+            .is_some_and(|b| b.any())
+    }
+
     // return true if the whole piece is marked downloaded
     pub fn mark_chunk_downloaded(
         &mut self,

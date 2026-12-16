@@ -151,6 +151,8 @@ pub struct Session {
     blocklist: ArcSwap<IpRanges>,
     /// Single addresses refused next to the blocklist, replaced with `set_banned`.
     banned: RwLock<HashSet<IpAddr>>,
+    /// BoltTorrent: addresses refused until the restart because they sent bad data.
+    bad_senders: RwLock<HashSet<IpAddr>>,
     pub allowlist: Option<IpRanges>,
 
     // Monitoring / tracing / logging
@@ -1068,6 +1070,7 @@ impl Session {
                 _disable_upload: opts.disable_upload,
                 blocklist: ArcSwap::from_pointee(blocklist),
                 banned: RwLock::new(HashSet::new()),
+                bad_senders: Default::default(),
                 allowlist,
                 lsd,
                 peer_sources: Default::default(),
@@ -2322,6 +2325,9 @@ impl Session {
     /// Whether connections to and from this address are refused: it is in the blocklist or
     /// banned.
     pub fn is_blocked(&self, ip: IpAddr) -> bool {
+        if self.bad_senders.read().contains(&ip.to_canonical()) {
+            return true;
+        }
         // BoltTorrent: an I2P peer's stand-in is no IP address; only a ban by hand applies.
         if crate::i2p::is_i2p_ip(&ip) {
             return self.banned.read().contains(&ip);
@@ -2397,6 +2403,16 @@ impl Session {
     /// Replaces the blocklist at run time and disconnects the peers it refuses.
     pub fn set_blocklist(&self, list: Arc<IpRanges>) {
         self.blocklist.store(list);
+        self.disconnect_blocked_peers();
+    }
+
+    /// BoltTorrent: refuses a peer that keeps sending bad data, until the restart or until the
+    /// user lifts a ban.
+    pub(crate) fn refuse_bad_sender(&self, ip: IpAddr) {
+        if !self.bad_senders.write().insert(ip.to_canonical()) {
+            return;
+        }
+        warn!(peer = %ip, "this peer keeps sending bad data: refused until the restart");
         self.disconnect_blocked_peers();
     }
 

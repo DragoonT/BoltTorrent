@@ -39,6 +39,7 @@
 // > so don't lock them both at the same time at all, or at the worst lock them in the
 // > same order (peers one first, then the global one).
 
+mod bad_senders;
 pub mod peer;
 pub mod peers;
 pub mod stats;
@@ -231,6 +232,9 @@ pub struct TorrentStateLive {
     /// BoltTorrent: since when written pieces could not be read back for their hash check, and
     /// how many ([`Self::check_written_piece`]). `None` while the checks work.
     unreadable_since: Mutex<Option<(Instant, u32)>>,
+
+    /// BoltTorrent: who sent pieces that do not match their hashes.
+    bad_senders: bad_senders::BadSenders,
 }
 
 /// BoltTorrent: pieces that cannot be read back are fetched again for at least this long and at
@@ -351,6 +355,7 @@ impl TorrentStateLive {
             held_back_outgoing: Default::default(),
             piece_trees: Default::default(),
             unreadable_since: Default::default(),
+            bad_senders: Default::default(),
         });
 
         state.spawn(
@@ -2553,7 +2558,11 @@ impl PeerHandler {
                     Some(ChunkMarkingResult::Completed) => {
                         trace!("piece={} done, will write and checksum", piece.index);
                         // Remove from inflight to prevent others from stealing it during hash check.
-                        g.get_pieces_mut()?.take_inflight(chunk_info.piece_index)
+                        let pieces = g.get_pieces_mut()?;
+                        let mixed = pieces.is_mixed(chunk_info.piece_index);
+                        pieces
+                            .take_inflight(chunk_info.piece_index)
+                            .map(|time| (time, mixed))
                     }
                     Some(ChunkMarkingResult::PreviouslyCompleted) => {
                         // TODO: we might need to send cancellations here.
@@ -2575,7 +2584,7 @@ impl PeerHandler {
             // It shouldn't impact perf anyway, but dropping just in case.
             drop(ppl_guard);
 
-            let full_piece_download_time = match full_piece_download_time {
+            let (full_piece_download_time, mixed) = match full_piece_download_time {
                 Some(t) => t,
                 None => return Ok(()),
             };
@@ -2586,6 +2595,9 @@ impl PeerHandler {
                     let piece_len = state.lengths.piece_length(chunk_info.piece_index) as u64;
                     counters.on_piece_completed(piece_len, full_piece_download_time);
                     state.peers.reset_peer_backoff(addr);
+                    if !mixed {
+                        state.bad_senders.good_piece(addr.ip());
+                    }
 
                     trace!(piece = index, "successfully downloaded and verified");
 
@@ -2596,7 +2608,8 @@ impl PeerHandler {
                         id = state.shared.id,
                         info_hash = ?state.shared.info_hash,
                         ?addr,
-                        "checksum for piece={} did not validate. disconnecting peer.", index
+                        mixed,
+                        "checksum for piece={} did not validate", index
                     );
                     let piece_len = state.lengths.piece_length(chunk_info.piece_index) as u64;
                     state.on_session_counters(|c| c.wasted_bytes(piece_len));
@@ -2605,6 +2618,20 @@ impl PeerHandler {
                         .get_pieces_mut()?
                         .mark_piece_hash_failed(chunk_info.piece_index);
                     state.new_pieces_notify.notify_waiters();
+                    if mixed {
+                        // BoltTorrent: the bad block may be from the peer the piece was taken
+                        // from. Whoever sent it will send a whole bad piece some day.
+                        return Ok(());
+                    }
+                    let verified = state
+                        .stats
+                        .downloaded_and_checked_pieces
+                        .load(Ordering::Relaxed);
+                    if state.bad_senders.bad_piece(addr.ip(), verified)
+                        && let Some(session) = state.shared.session.upgrade()
+                    {
+                        session.refuse_bad_sender(addr.ip());
+                    }
                     anyhow::bail!("i am probably a bogus peer. dying.")
                 }
             };

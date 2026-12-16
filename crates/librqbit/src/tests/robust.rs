@@ -147,7 +147,13 @@ impl FakePeer {
 
     /// Connects to a session that has the torrent.
     async fn connect(to: SocketAddr, info_hash: Id20) -> Self {
-        let mut p = Self::new(TcpStream::connect(to).await.unwrap());
+        Self::connect_from(Ipv4Addr::LOCALHOST, to, info_hash).await
+    }
+
+    async fn connect_from(from: Ipv4Addr, to: SocketAddr, info_hash: Id20) -> Self {
+        let socket = tokio::net::TcpSocket::new_v4().unwrap();
+        socket.bind((from, 0).into()).unwrap();
+        let mut p = Self::new(socket.connect(to).await.unwrap());
         p.send_handshake(info_hash).await;
         p.read_handshake().await;
         p
@@ -615,4 +621,47 @@ async fn incoming_peers_are_called_back_after_choosing_more_files() {
     .await
     .expect("not called back on its listening port");
     s.stop().await;
+}
+/// A peer that keeps sending bad data is refused, and the others are not.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_peer_that_sends_bad_data_is_refused() {
+    const PIECES: usize = 20;
+    let within = Duration::from_secs(5);
+    let liar = Ipv4Addr::new(127, 0, 0, 2);
+    let dir = tempfile::tempdir().unwrap();
+    let (seed, seed_handle, torrent) = seeder(&dir.path().join("s"), PIECES).await;
+    let data = std::fs::read(dir.path().join("s").join("data.bin")).unwrap();
+    let hash = seed_handle.info_hash();
+    let leech_dir = dir.path().join("l");
+    let s = session(&leech_dir).await;
+    let to = s.listen_addr().unwrap();
+    let handle = leech(&s, &torrent, &leech_dir, None).await;
+    let garbage = vec![0u8; data.len()];
+    for round in 0..3 {
+        assert!(!s.is_blocked(liar.into()), "refused after {round} bad pieces");
+        let mut p = FakePeer::connect_from(liar, to, hash).await;
+        p.offer_all(PIECES).await;
+        let r = p.next_request(within).await;
+        p.answer(&r, &garbage).await;
+        while p.next(within).await.is_ok() {}
+        // A good piece from somebody else: the disk works.
+        let mut honest = FakePeer::connect(to, hash).await;
+        honest.offer_all(PIECES).await;
+        let r = honest.next_request(within).await;
+        honest.answer(&r, &data).await;
+        wait_for("a good piece", within, || {
+            handle.stats().progress_bytes >= (round + 1) * PIECE as u64
+        })
+        .await;
+    }
+    wait_for("the ban", within, || s.is_blocked(liar.into())).await;
+    assert!(!s.is_blocked(Ipv4Addr::LOCALHOST.into()));
+    add_peer(&handle, seed.listen_addr().unwrap());
+    tokio::time::timeout(Duration::from_secs(30), handle.wait_until_completed())
+        .await
+        .expect("the download did not end")
+        .unwrap();
+    assert_eq!(std::fs::read(leech_dir.join("data.bin")).unwrap(), data);
+    s.stop().await;
+    seed.stop().await;
 }
