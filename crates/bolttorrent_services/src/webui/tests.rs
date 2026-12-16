@@ -1184,7 +1184,11 @@ async fn rss_folders_feeds_and_rules() {
     .await);
     let items = t.json("rss/items").await;
     assert_eq!(items["TV"]["Series"]["Alpha"]["url"], "https://feeds.example/a2.xml");
-    assert_ne!(items["TV"]["Series"]["Alpha"]["uid"], alpha_uid.as_str());
+    assert_eq!(
+        items["TV"]["Series"]["Alpha"]["uid"],
+        alpha_uid.as_str(),
+        "the same feed, with its articles and what was downloaded from it"
+    );
     let rules = t.json("rss/rules").await;
     assert_eq!(
         rules["Alpha rule"]["affectedFeeds"],
@@ -1197,6 +1201,11 @@ async fn rss_folders_feeds_and_rules() {
         )
         .await;
     assert_eq!(status, 409);
+    // a new rule as qBittorrent's own page makes it, empty at first: it takes nothing
+    ok(t.post("rss/setRule", &[("ruleName", "New"), ("ruleDef", "{}")]).await);
+    assert!(t.state.rss.rules().last().unwrap().has_no_feeds());
+    let rules = t.json("rss/rules").await;
+    assert_eq!(rules["New"]["affectedFeeds"], serde_json::json!([]));
     // a folder goes with what is in it
     ok(t.post("rss/removeItem", &[("path", "TV")]).await);
     assert_eq!(t.json("rss/items").await, serde_json::json!({}));

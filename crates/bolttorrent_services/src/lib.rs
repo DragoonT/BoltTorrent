@@ -60,7 +60,7 @@ pub use rss::{
     FOLDER_SEP, FeedOp, MAX_MAX_ARTICLES, PreviewItem, RssOptions, clean_folder, rule_preview,
     validate_expr,
 };
-pub use rss::{RssFeed, RssItem, Rule, validate_pattern};
+pub use rss::{NO_FEEDS, RssFeed, RssItem, Rule, validate_pattern};
 pub use rss_match::{
     DEFAULT_SMART_FILTERS, matches_episode_filter, valid_episode_filter, validate_smart_filters,
 };
@@ -90,6 +90,9 @@ pub enum ServiceEvent {
         seconds: u64,
     },
     AfterDoneCancelled,
+    /// What to do after the downloads is "nothing" again: the choice was used, or its countdown
+    /// was cancelled by the user.
+    AfterDoneOver,
     OpenItems(Vec<String>),
     DiskGuardPaused {
         volume: String,
