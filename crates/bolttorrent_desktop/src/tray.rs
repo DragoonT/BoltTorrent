@@ -477,22 +477,24 @@ impl MenuState {
     }
 }
 
-/// The menu's lines, top to bottom. A locked window names no downloads, as its tooltip shows no
-/// speeds. The words are those of the taskbar's jump list (`shell::title`) and the title bar.
+/// The menu's lines, top to bottom. A locked window names no downloads and offers no mini
+/// window, as its tooltip shows no speeds. The words are those of the taskbar's jump list (`shell::title`) and the title bar.
 #[cfg(any(windows, test))]
 fn entries(state: &MenuState, locked: bool) -> Vec<Entry> {
     use crate::i18n::L;
     let item = |c: Command, label: &str| Entry::Item(c, label.to_owned());
-    let mut menu = vec![
-        item(Command::Show, L("Show BoltTorrent", "Показать BoltTorrent")),
-        item(Command::Mini, L("Mini window", "Мини-окно")),
+    let mut menu = vec![item(Command::Show, L("Show BoltTorrent", "Показать BoltTorrent"))];
+    if !locked {
+        menu.push(item(Command::Mini, L("Mini window", "Мини-окно")));
+    }
+    menu.extend([
         item(Command::Add, L("Add torrent…", "Добавить торрент…")),
         Entry::Line,
         item(Command::PauseAll, L("Pause all", "Приостановить все")),
         item(Command::ResumeAll, L("Resume all", "Возобновить все")),
         Entry::Check(Command::Quiet, L("Quiet", "Тихо").to_owned(), state.quiet),
         Entry::Line,
-    ];
+    ]);
     if !locked && !state.finished.is_empty() {
         menu.push(Entry::Note(
             L("Finished downloads", "Последние загрузки").to_owned(),
@@ -627,8 +629,13 @@ mod tests {
         assert_ne!(fresh, menu);
         assert_eq!(folders(&fresh)[0].1, "going");
         assert_eq!(folders(&fresh).len(), FINISHED);
-        // A locked window gives no names away.
-        assert!(folders(&entries(&MenuState::of(&s), true)).is_empty());
+        // A locked window gives no names away, here or in the mini window.
+        let locked = entries(&MenuState::of(&s), true);
+        assert!(folders(&locked).is_empty());
+        let mini = |menu: &[Entry]| {
+            menu.iter().any(|e| matches!(e, Entry::Item(Command::Mini, _)))
+        };
+        assert!(mini(&menu) && !mini(&locked));
         set_lang(Lang::En);
     }
 

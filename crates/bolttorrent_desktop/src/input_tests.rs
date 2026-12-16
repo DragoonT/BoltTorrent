@@ -2038,3 +2038,115 @@ fn quitting_asks_about_the_other_tab_too(cx: &mut TestAppContext) {
     let text = w.read(|m| m.win.confirm.as_ref().unwrap().text.clone());
     assert!(text.contains(&seeds.to_string()), "{text}");
 }
+
+const PASS: &str = "correct horse";
+
+/// Sets a password for the lock and locks the window.
+fn lock(w: &mut Win) {
+    w.update_model(|m, cx| {
+        let hash = bolttorrent_services::behaviour::hash_password(PASS);
+        m.save_app_settings("", |a| a.behaviour.lock_hash = Some(hash), cx);
+        crate::views::session_ctl::set_locked(m, true, cx);
+    });
+}
+
+/// Under the lock nothing opens and takes the keys: the password typed next goes into its own
+/// box, and Enter after it unlocks. What was asked for meanwhile goes on then.
+#[gpui_kit::test]
+fn what_comes_under_the_lock_waits_for_the_password(cx: &mut TestAppContext) {
+    for look in [Look::Tablo, Look::Classic] {
+        let mut w = open(cx, look);
+        w.update_model(|m, cx| m.save_app_settings("", |a| a.behaviour.confirm_exit = true, cx));
+        lock(&mut w);
+        let magnet = "magnet:?xt=urn:btih:5a8062c076fa85e8056451c0d9aa04349ae27909&dn=A";
+        w.update_model(|m, cx| m.take_incoming(&[magnet.to_owned()], cx));
+        w.update_model(|m, cx| crate::app::apply_shell_task(crate::shell::Task::Rss, m, cx));
+        w.update_model(crate::views::session_ctl::ask_exit);
+        assert!(
+            w.read(|m| m.gate.is_none() && !m.rss_open && m.win.confirm.is_none()),
+            "{look:?}: nothing opens under the lock"
+        );
+        let pass = w.find(&["Password", "Пароль"]);
+        assert!(pass.focused(&mut w.cx), "{look:?}");
+        w.type_text("wrong");
+        w.keys("enter");
+        assert!(w.read(|m| m.win.locked), "{look:?}: a wrong password, and the window is still here");
+        w.keys("ctrl-a");
+        w.type_text(PASS);
+        w.keys("enter");
+        assert!(w.read(|m| !m.win.locked), "{look:?}");
+        assert!(w.read(|m| m.win.held.is_empty() && m.gate.is_some() && m.rss_open));
+        assert!(w.read(|m| m.win.confirm.is_some()), "{look:?}: now it asks about quitting");
+    }
+}
+
+/// The lock comes over a torrent being added: it and those behind it come again afterwards.
+#[gpui_kit::test]
+fn the_lock_keeps_the_torrents_waiting_to_be_added(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    let links: Vec<crate::api::Source> = ["a", "b"]
+        .map(|c| crate::api::Source::Magnet(format!("magnet:?xt=urn:btih:{}", c.repeat(40))))
+        .to_vec();
+    let all = links.clone();
+    w.update_model(|m, cx| m.take_sources(Kind::Intake, all, cx));
+    lock(&mut w);
+    assert!(w.read(|m| m.gate.is_none()));
+    w.update_model(|m, cx| crate::views::session_ctl::set_locked(m, false, cx));
+    assert_eq!(w.read(|m| m.gate.as_ref().and_then(|g| g.source.clone())), Some(links[0].clone()));
+    assert_eq!(w.read(|m| m.inbox.len()), 1, "once each");
+}
+
+/// Locked at the last exit: the window opens locked, before anything of the list is drawn, and
+/// a lock without a password lets go by itself.
+#[gpui_kit::test]
+fn the_lock_outlives_a_restart(cx: &mut TestAppContext) {
+    let prefs = Prefs {
+        locked: true,
+        ..Prefs::default()
+    };
+    let backend: Arc<dyn Backend> = Arc::new(DemoBackend::without_clock(DemoOptions::default()));
+    let p = prefs.clone();
+    let model =
+        cx.new(|cx| AppModel::new_with_prefs(backend, p, None, StartOptions::default(), cx));
+    assert!(model.read_with(cx, |m, _| m.win.locked && m.snap.is_none()));
+    let mut w = open_with(cx, Look::Tablo, Scenario::Normal, prefs, StartOptions::default());
+    assert!(w.read(|m| m.app.as_ref().unwrap().behaviour.lock_hash.is_none() && !m.win.locked));
+    lock(&mut w);
+    assert!(w.read(|m| m.prefs.locked));
+}
+
+/// Wires the panels' windows to the window of a test, as `app::run` does.
+fn with_panels(w: &mut Win) {
+    let model = w.model.clone();
+    w.cx.update(|window, cx| {
+        let main = window.window_handle();
+        crate::views::mini::init(cx, main, model.clone(), false);
+        crate::views::popout::init(cx, main, model, false);
+    });
+}
+
+/// Statistics in a window of their own when BoltTorrent starts in the tray: the window comes
+/// with the main one, not over what the user is doing; and not under the lock.
+#[gpui_kit::test]
+fn the_panels_windows_come_with_the_main_one(cx: &mut TestAppContext) {
+    use crate::{layout::Panel, views::popout};
+    let mut w = open(cx, Look::Tablo);
+    w.update_model(|m, cx| {
+        m.edit_layout(|l| l.windows.stats.open = true, cx);
+        m.set_shown(false, cx);
+    });
+    with_panels(&mut w);
+    w.cx.update(|_, cx| popout::restore_with_main(cx));
+    w.settle();
+    let up = |w: &mut Win| w.cx.update(|_, cx| popout::is_open(cx, Panel::Stats));
+    assert!(!up(&mut w), "started in the tray");
+    lock(&mut w);
+    w.update_model(|m, cx| m.set_shown(true, cx));
+    assert!(!up(&mut w), "the main window is up, but locked");
+    w.update_model(|m, cx| crate::views::session_ctl::set_locked(m, false, cx));
+    assert!(up(&mut w));
+    assert!(w.read(|m| m.win.panels_up));
+    // Locked with it open: it is out of sight, and nobody looks at it.
+    lock(&mut w);
+    assert!(up(&mut w) && w.read(|m| !m.win.panels_up));
+}

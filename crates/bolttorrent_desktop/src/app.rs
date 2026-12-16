@@ -51,9 +51,11 @@ use crate::{
         drop_halves::{DropHalves, FileDrag},
         fixes::FixesView,
         palette::PaletteView,
+        popout,
         rss::RssView,
         search::SearchView,
         search_plugins::PluginsDialog,
+        session_ctl::{Held, hold},
         settings::SettingsView,
         side::SideView,
         stats::StatsView,
@@ -218,7 +220,11 @@ impl AppView {
         if !offscreen && model.read(cx).prefs.look.is_none() {
             model.update(cx, |m, _| m.picking_look = true);
         }
-        // Off screen (pictures, films) the window counts as shown whatever Windows says.
+        // Off screen (pictures, films) the window counts as shown whatever Windows says. Started
+        // in the tray it is not, until it comes up.
+        model.update(cx, |m, _| {
+            m.shown = offscreen || window.visibility().is_visible();
+        });
         let visibility = {
             let model = model.clone();
             window.observe_window_visibility(move |v, _, cx| {
@@ -1065,7 +1071,12 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
             };
 
             mini::init(cx, opened.into(), model.clone(), o.offscreen);
-            crate::views::popout::init(cx, opened.into(), model.clone(), o.offscreen);
+            popout::init(cx, opened.into(), model.clone(), o.offscreen);
+            if model.read(cx).win.locked
+                && let Some(tray) = cx.try_global::<tray::Tray>()
+            {
+                tray.set_locked(true);
+            }
             let close_model = model.clone();
             let main_target = opened
                 .update(cx, |_, window, cx| {
@@ -1075,8 +1086,12 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
                                 .try_global::<tray::Tray>()
                                 .is_some_and(tray::Tray::active);
                             if mini::keep_after_main_close(cx, tray_active) {
-                                cx.spawn(async |_: &mut AsyncApp| tray::hide_window())
-                                    .detach();
+                                cx.spawn(async |cx: &mut AsyncApp| {
+                                    tray::hide_window();
+                                    // The panels' windows go into the tray with it.
+                                    cx.update(popout::sync);
+                                })
+                                .detach();
                                 return false;
                             }
                             // Closing quits here: "Confirm on exit" asks first.
@@ -1113,7 +1128,7 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
             };
             // The panels that were in windows of their own open there again.
             let pop_target = match open_pop {
-                Some(panel) => match crate::views::popout::open(cx, panel) {
+                Some(panel) => match popout::open(cx, panel) {
                     Ok(target) => target,
                     Err(e) => {
                         eprintln!("Could not open the panel's window: {e:#}");
@@ -1124,7 +1139,8 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
                 },
                 None => {
                     if !o.offscreen {
-                        crate::views::popout::restore(cx);
+                        // Started in the tray (or minimised), they come with the main window.
+                        popout::restore_with_main(cx);
                     }
                     None
                 }
@@ -1180,7 +1196,12 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
                                 model.update(cx, |m, cx| m.install_update(cx));
                             }
                             WindowAction::OpenFolder(hash) => {
-                                model.update(cx, |m, cx| m.open_folder_of(&hash, cx));
+                                model.update(cx, |m, cx| {
+                                    // The menu was open when the lock came.
+                                    if !m.win.locked {
+                                        m.open_folder_of(&hash, cx);
+                                    }
+                                });
                             }
                             #[cfg(windows)]
                             WindowAction::TaskbarCreated => cx.update(shell::taskbar_created),
@@ -1314,12 +1335,21 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
 }
 
 pub(crate) fn apply_shell_task(task: Task, m: &mut AppModel, cx: &mut Context<AppModel>) {
+    let magnet = (task == Task::Magnet)
+        .then(|| cx.read_from_clipboard().and_then(|item| item.text()))
+        .flatten()
+        .filter(|text| matches!(source_of(text), Some(Source::Magnet(_))));
+    if m.win.locked && task.opens_window() {
+        // The link as it is now: the clipboard may hold something else by then.
+        let what = match magnet {
+            Some(link) => Held::Items(vec![link]),
+            None => Held::Task(task),
+        };
+        return hold(m, what, cx);
+    }
     match task {
         Task::Add | Task::Magnet => {
-            if task == Task::Magnet
-                && let Some(text) = cx.read_from_clipboard().and_then(|item| item.text())
-                && let Some(source @ Source::Magnet(_)) = source_of(&text)
-            {
+            if let Some(source) = magnet.as_deref().and_then(source_of) {
                 m.receive(vec![source], cx);
             } else if m.gate.is_none() {
                 m.open_gate(

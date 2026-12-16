@@ -5,7 +5,10 @@
 
 #[cfg(windows)]
 mod imp {
-    use std::path::Path;
+    use std::{
+        path::Path,
+        sync::atomic::{AtomicUsize, Ordering},
+    };
 
     use anyhow::{Context as _, bail};
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -32,7 +35,7 @@ mod imp {
             Input::KeyboardAndMouse::ReleaseCapture,
             WindowsAndMessaging::{
                 GWL_EXSTYLE, GWL_STYLE, GetWindowLongPtrW, GetWindowPlacement,
-                GetWindowRect, IsWindow, IsZoomed, SW_HIDE, SW_SHOWMINIMIZED, SW_SHOWNA,
+                GetWindowRect, IsWindow, IsWindowVisible, IsZoomed, SW_HIDE, SW_SHOWMINIMIZED, SW_SHOWNA,
                 ShowWindow, WINDOWPLACEMENT, WPF_RESTORETOMAXIMIZED,
                 HTCAPTION, HWND_BOTTOM, HWND_TOPMOST,
                 LWA_ALPHA, MB_ICONERROR, MB_OK, MessageBoxW, PostMessageW, SC_MOVE,
@@ -72,16 +75,29 @@ mod imp {
 
     /// The main window, for the tray's show and hide. Kept by its handle: its title changes
     /// («Show speed in title bar»), and other windows of the program have titles too.
-    static MAIN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    static MAIN: Kept = Kept(AtomicUsize::new(0));
+
+    struct Kept(AtomicUsize);
+
+    impl Kept {
+        fn get(&self) -> Option<HWND> {
+            let hwnd = self.0.load(Ordering::Relaxed) as HWND;
+            (!hwnd.is_null() && unsafe { IsWindow(hwnd) } != 0).then_some(hwnd)
+        }
+    }
 
     pub fn set_main_window(target: WindowTarget) {
-        MAIN.store(target.0, std::sync::atomic::Ordering::Relaxed);
+        MAIN.0.store(target.0, Ordering::Relaxed);
     }
 
     /// The main window while it exists.
     pub fn main_window() -> Option<HWND> {
-        let hwnd = MAIN.load(std::sync::atomic::Ordering::Relaxed) as HWND;
-        (!hwnd.is_null() && unsafe { IsWindow(hwnd) } != 0).then_some(hwnd)
+        MAIN.get()
+    }
+
+    /// The main window is in the tray: hidden, not merely minimised.
+    pub fn main_in_tray() -> bool {
+        main_window().is_some_and(|hwnd| unsafe { IsWindowVisible(hwnd) } == 0)
     }
 
     /// Shows a window that was hidden, as it was and without giving it the focus, or hides it.
@@ -431,10 +447,10 @@ mod imp {
             )
         };
         assert!(!hwnd.is_null());
-        set_main_window(WindowTarget(hwnd as usize));
-        assert_eq!(main_window(), Some(hwnd));
+        let main = Kept(AtomicUsize::new(hwnd as usize));
+        assert_eq!(main.get(), Some(hwnd));
         unsafe { DestroyWindow(hwnd) };
-        assert_eq!(main_window(), None);
+        assert_eq!(main.get(), None);
     }
 }
 
@@ -452,6 +468,9 @@ mod imp {
         None
     }
     pub fn set_main_window(_: WindowTarget) {}
+    pub fn main_in_tray() -> bool {
+        false
+    }
     pub fn set_window_shown(_: WindowTarget, _: bool) {}
     pub fn frame_mini(_: WindowTarget) {}
     pub fn park_window(_: WindowTarget, _: (f32, f32)) {}

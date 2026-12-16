@@ -694,6 +694,7 @@ impl AppModel {
             remembered: None,
             free: None,
         };
+        m.win.locked = m.prefs.locked;
         // A change still waiting for its save is written before the app goes.
         cx.on_app_quit(|m: &mut AppModel, _| {
             if m.layout_save.take().is_some() {
@@ -946,6 +947,10 @@ impl AppModel {
         self.history = Some(history);
         crate::format::set_eta_seconds(app.eta_seconds);
         self.app = Some(app.clone());
+        // Locked when it last closed, and there is no password any more: nothing to ask for.
+        if self.prefs.locked && app.behaviour.lock_hash.is_none() {
+            crate::views::session_ctl::set_locked(self, false, cx);
+        }
         self.confirmed_app = Some(app);
         self.log_lines = logs;
         self.refresh_events(rev, cx);
@@ -966,8 +971,11 @@ impl AppModel {
         self.take_update(update, cx);
         if let Some(start) = self.start.take() {
             // What the command line asks to show comes before what was open last time.
-            let plain = start == StartOptions::default();
-            self.apply_start(start, cx);
+            let plain = start == StartOptions::default() || self.win.locked;
+            // Nothing opens under the lock.
+            if !self.win.locked {
+                self.apply_start(start, cx);
+            }
             if plain {
                 self.restore_selected();
             }
@@ -1175,8 +1183,16 @@ impl AppModel {
 
     // ---- incoming files and links ------------------------------------------------------------
 
-    /// Dropped paths, pasted text or command-line items for the add dialog.
+    /// Dropped paths, pasted text or command-line items for the add dialog. Under the lock
+    /// they wait for the password.
     pub fn take_incoming(&mut self, items: &[String], cx: &mut Context<Self>) {
+        if self.win.locked {
+            use crate::views::session_ctl::{Held, hold};
+            if !items.is_empty() {
+                hold(self, Held::Items(items.to_vec()), cx);
+            }
+            return;
+        }
         let sources: Vec<Source> = items.iter().filter_map(|s| source_of(s)).collect();
         if sources.is_empty() {
             if !items.is_empty() {
@@ -2072,6 +2088,19 @@ impl AppModel {
             && let Err(e) = place.save_to(path)
         {
             eprintln!("Could not save the window's place: {e:#}");
+        }
+    }
+
+    /// Whether the window is locked, for the next start; not in the demo.
+    pub fn save_locked(&mut self, locked: bool) {
+        self.prefs.locked = locked;
+        if self.is_demo() {
+            return;
+        }
+        if let Some(path) = &self.prefs_path
+            && let Err(e) = crate::prefs::save_locked(path, locked)
+        {
+            eprintln!("Could not save the window's lock: {e:#}");
         }
     }
 

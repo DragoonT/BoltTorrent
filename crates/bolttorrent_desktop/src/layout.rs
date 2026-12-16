@@ -749,12 +749,14 @@ impl TabloLayout {
 // ---- windows taken out of the main one ----------------------------------------------------------
 
 /// A panel that opens in its own window: whether it was open and where.
-#[derive(Clone, Copy, Debug, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
 #[serde(from = "Value")]
 pub struct Detached {
     pub open: bool,
     /// Logical pixels: x, y, width, height.
     pub bounds: Option<[f32; 4]>,
+    /// The id of the display it is on (`PlatformDisplay::uuid`); none in older files.
+    pub display: Option<String>,
 }
 
 impl From<Value> for Detached {
@@ -766,6 +768,7 @@ impl From<Value> for Detached {
             .get("bounds")
             .and_then(|b| <[f32; 4]>::deserialize(b).ok())
             .filter(|b| b.iter().all(|x| x.is_finite()) && b[2] >= 200. && b[3] >= 150.);
+        pick(&m, "display", &mut d.display);
         d
     }
 }
@@ -777,7 +780,7 @@ pub enum Panel {
     Details,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
 #[serde(from = "Value")]
 pub struct Windows {
     pub stats: Detached,
@@ -862,7 +865,7 @@ impl Layout {
     /// The arrangement without the windows' places: «Сбросить раскладку» keeps those.
     pub fn reset(&self) -> Layout {
         Layout {
-            windows: self.windows,
+            windows: self.windows.clone(),
             ..Layout::default()
         }
     }
@@ -901,6 +904,7 @@ mod tests {
         l.windows.stats = Detached {
             open: true,
             bounds: Some([100., 80., 900., 640.]),
+            display: Some("a-b".into()),
         };
         let text = serde_json::to_string(&l).unwrap();
         assert_eq!(read(&text), l);

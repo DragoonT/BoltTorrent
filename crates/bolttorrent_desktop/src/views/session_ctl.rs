@@ -14,7 +14,8 @@ use crate::{
     api::{Snapshot, StateName, Torrent},
     format,
     i18n::{L, Lang, lang},
-    model::{AppModel, SettingsSection, ToastRun, ToastTone},
+    model::{AppModel, Gate, SettingsSection, ToastRun, ToastTone},
+    shell::Task,
 };
 
 /// A question the window asks before doing something (`dialogs::confirm`).
@@ -27,10 +28,26 @@ pub struct Confirm {
     pub run: ToastRun,
 }
 
+/// What was asked for while the window was locked: it goes on once the password is given, so
+/// nothing opens under the lock and takes the keys meant for the password.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Held {
+    /// Files and links opened with BoltTorrent.
+    Items(Vec<String>),
+    /// A command of the tray or the taskbar that opens a dialog.
+    Task(Task),
+    /// Quitting, when "Ask before quitting" has a question to ask.
+    Quit,
+}
+
 #[derive(Default)]
 pub struct WindowState {
     /// The lock is on: the window shows only its password box.
     pub locked: bool,
+    /// What waits for the password, in the order it came.
+    pub held: Vec<Held>,
+    /// A panel in a window of its own is on screen (`popout::sync`).
+    pub panels_up: bool,
     /// The open question, if any.
     pub confirm: Option<Confirm>,
     /// When the window last took the engine's figures (the refresh interval).
@@ -140,13 +157,43 @@ pub fn set_locked(m: &mut AppModel, locked: bool, cx: &mut Context<AppModel>) {
     }
     m.win.locked = locked;
     if locked {
+        // The torrent in the add dialog goes back to those that wait: it comes again first.
+        if let Some(Gate { kind, source: Some(s) }) = m.gate.take() {
+            m.inbox.insert(0, (kind, s));
+        }
         // Nothing of the window shows over the lock.
         m.close_all_dialogs(cx);
     }
+    m.save_locked(locked);
     if let Some(t) = cx.try_global::<crate::tray::Tray>() {
         t.set_locked(locked);
     }
+    if !locked {
+        let held = std::mem::take(&mut m.win.held);
+        if m.gate.is_none() && !m.inbox.is_empty() {
+            m.open_gate(None, cx);
+        }
+        for h in &held {
+            match h {
+                Held::Items(items) => m.take_incoming(items, cx),
+                Held::Task(task) => crate::app::apply_shell_task(*task, m, cx),
+                Held::Quit => {}
+            }
+        }
+        // Over whatever the rest opened.
+        if held.contains(&Held::Quit) {
+            ask_exit(m, cx);
+        }
+    }
     cx.notify();
+}
+
+/// Keeps `what` until the window is unlocked.
+pub fn hold(m: &mut AppModel, what: Held, cx: &mut Context<AppModel>) {
+    if !m.win.held.contains(&what) {
+        m.win.held.push(what);
+        cx.notify();
+    }
 }
 
 /// Asks `c` (one question at a time: a new one replaces the old).
@@ -178,8 +225,11 @@ pub fn exit_question(n: usize, run: ToastRun) -> Confirm {
     }
 }
 
-/// Asks whether to quit; "Quit" quits.
+/// Asks whether to quit; "Quit" quits. A locked window asks for its password first.
 pub fn ask_exit(m: &mut AppModel, cx: &mut Context<AppModel>) {
+    if m.win.locked {
+        return hold(m, Held::Quit, cx);
+    }
     let n = active_now(m);
     ask(m, exit_question(n, Rc::new(|_, cx| cx.quit())), cx);
 }
