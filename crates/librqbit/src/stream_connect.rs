@@ -83,13 +83,16 @@ pub(crate) struct StreamConnectorArgs {
 /// real ones. Text that is not an encoding of UTF-8 stays as it is.
 fn percent_decode(s: &str) -> String {
     let b = s.as_bytes();
-    let hex = |i: usize| b.get(i).and_then(|c| (*c as char).to_digit(16));
+    let hex = |i: usize| {
+        let digit = b.get(i).and_then(|c| char::from(*c).to_digit(16))?;
+        u8::try_from(digit).ok()
+    };
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
     while i < b.len() {
         match (b[i], hex(i + 1), hex(i + 2)) {
             (b'%', Some(h), Some(l)) => {
-                out.push((h * 16 + l) as u8);
+                out.push(h * 16 + l);
                 i += 3;
             }
             (c, ..) => {
