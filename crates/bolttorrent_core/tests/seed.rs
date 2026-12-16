@@ -149,6 +149,31 @@ async fn incoming_accept_counts_for_air_and_resets_only_when_air_restarts() {
     assert_eq!(intake_port(&engine), intake);
     assert_ne!(air_port(&engine), port);
     assert_eq!(engine.snapshot().air_reach.incoming, 0);
+
+    // Intake's port alone: Air keeps its port and its session (its count of connections too).
+    let port = air_port(&engine);
+    let up_since = engine.snapshot().air_reach.up_since_unix;
+    let peer = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    wait_until("Air counts the accepted connection", 5, || {
+        engine.snapshot().air_reach.incoming == 1
+    })
+    .await;
+    drop(peer);
+    let next = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    engine.set_intake_port(i64::from(next)).await.unwrap();
+    assert_eq!(intake_port(&engine), next);
+    assert_eq!(air_port(&engine), port);
+    assert_eq!(engine.snapshot().settings.air_port, Some(port));
+    assert_eq!(engine.snapshot().air_reach.incoming, 1);
+    assert_eq!(engine.snapshot().air_reach.up_since_unix, up_since);
+    // Air's own port and a port out of range are refused.
+    assert!(engine.set_intake_port(i64::from(port)).await.is_err());
+    assert!(engine.set_intake_port(80).await.is_err());
+    assert_eq!(intake_port(&engine), next);
     engine.shutdown().await;
 }
 

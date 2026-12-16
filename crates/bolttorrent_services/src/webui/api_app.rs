@@ -843,7 +843,8 @@ async fn set_preferences(ctx: &mut Ctx<'_>) -> ApiResult {
         && s.intake_port.map(i64::from) != Some(port)
         && port > 0
     {
-        engine.set_ports(None, Some(port)).await.map_err(err)?;
+        // Intake's port alone: Air keeps its port and goes on seeding
+        engine.set_intake_port(port).await.map_err(err)?;
     }
     if j.any(&["upnp", "dht", "lsd", "bittorrent_protocol"]) {
         let utp = match j.i64("bittorrent_protocol") {

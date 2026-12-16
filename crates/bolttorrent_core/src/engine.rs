@@ -756,6 +756,16 @@ impl Engine {
         self.on_rt(async move { sh.set_ports(air, intake).await })
     }
 
+    /// Changes Intake's port alone (`set_ports` picks a new one for a port left out). Air keeps
+    /// its port and its session.
+    pub fn set_intake_port(
+        &self,
+        port: i64,
+    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
+        let sh = self.shared.clone();
+        self.on_rt(async move { sh.set_intake_port(port).await })
+    }
+
     pub fn adapters(&self) -> anyhow::Result<Vec<AdapterRow>> {
         adapter::adapters(&self.shared.air_adapter())
     }
@@ -1697,6 +1707,35 @@ impl Shared {
         }
         if restart_air {
             self.resume_air().await;
+        }
+        self.publish();
+        Ok(())
+    }
+
+    async fn set_intake_port(self: &Arc<Self>, port: i64) -> anyhow::Result<()> {
+        let port = validate_port(Some(port))?;
+        let _guard = self.op_lock.lock().await;
+        ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
+        {
+            let mut store = self.store.lock();
+            if store.settings.intake_port == port {
+                return Ok(());
+            }
+            ensure!(
+                store.settings.air_port != port,
+                "Air uses this port: choose another one for Intake"
+            );
+            let previous = store.settings.clone();
+            store.settings.intake_port = port;
+            store.settings.intake_port_lost = None;
+            if let Err(e) = store.save() {
+                store.settings = previous;
+                return Err(e);
+            }
+        }
+        if self.cfg.intake_listen_port == 0 {
+            self.restart_session(Kind::Intake, "Changing Intake's port")
+                .await;
         }
         self.publish();
         Ok(())

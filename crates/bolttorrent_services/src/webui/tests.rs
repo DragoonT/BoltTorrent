@@ -1449,6 +1449,21 @@ async fn web_seeds_and_availability() {
     assert_eq!(peers["show_flags"], true);
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn the_download_port_leaves_air_alone() {
+    let mut t = start(|_| {}).await;
+    t.login().await;
+    let before = t.state.engine.snapshot().settings.air_port;
+    let port = free_port();
+    let (status, body) = t
+        .post("app/setPreferences", &[("json", &format!(r#"{{"listen_port": {port}}}"#))])
+        .await;
+    assert_eq!(status, 200, "{body}");
+    let s = t.state.engine.snapshot().settings.clone();
+    assert_eq!(s.intake_port, Some(port));
+    assert_eq!(s.air_port, before, "Air's port is not touched");
+}
+
 /// Not a test: keeps a Web UI with two downloads on 127.0.0.1:18080 for a look in a browser
 /// (`cargo test -p bolttorrent-services --lib keep_running -- --ignored`).
 #[tokio::test(flavor = "multi_thread")]
