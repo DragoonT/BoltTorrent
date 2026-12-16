@@ -522,6 +522,10 @@ fn ru_part(s: &str) -> Option<String> {
             "The server did not send the .torrent file within 60 seconds",
             "Сервер не прислал .torrent-файл за 60 секунд",
         ),
+        (
+            "The link gives something other than a .torrent file, most often a web page or a sign-in page",
+            "По ссылке не .torrent-файл, а что-то другое, чаще всего веб-страница или страница входа",
+        ),
         ("Corrupt .torrent file", "Повреждённый .torrent-файл"),
         ("Could not start Intake session", "Приёмная не запустилась"),
         ("Could not start session", "Сессия не запустилась"),

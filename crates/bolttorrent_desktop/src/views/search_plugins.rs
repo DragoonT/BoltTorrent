@@ -90,6 +90,19 @@ const UNDO_FOR: u32 = 6;
 impl PluginsDialog {
     pub fn new(model: Entity<AppModel>, cx: &mut Context<Self>) -> Self {
         cx.observe(&model, |_, _, cx| cx.notify()).detach();
+        // A plugin that only waits for its «Undo» to pass goes before the app does.
+        cx.on_app_quit(|this, cx| {
+            let call = this
+                .going
+                .take()
+                .map(|(plugin, _)| this.model.read(cx).backend().uninstall_plugin(&plugin.id));
+            async move {
+                if let Some(call) = call {
+                    let _ = call.await;
+                }
+            }
+        })
+        .detach();
         Self {
             model,
             focus: DialogFocus::new(cx),
@@ -351,6 +364,8 @@ impl PluginsDialog {
             let _ = this.update(cx, |this, cx| {
                 this.busy = false;
                 if let Some(p) = got {
+                    // Removed a moment ago and installed again: it stays.
+                    this.going.take_if(|(old, _)| old.id == p.id);
                     let (name, v) = (p.display_name().to_owned(), p.version.clone());
                     this.toast(
                         l2(
@@ -379,7 +394,8 @@ impl PluginsDialog {
             .map(|s| s.read(cx).value().trim().to_owned())
             .unwrap_or_default();
         let lower = url.to_ascii_lowercase();
-        if !(lower.starts_with("http://") || lower.starts_with("https://"))
+        // Only https: a plugin is a program, and nothing in between may swap it.
+        if !lower.starts_with("https://")
             || !lower
                 .split(['?', '#'])
                 .next()
@@ -388,8 +404,8 @@ impl PluginsDialog {
         {
             self.link_err = Some(
                 L(
-                    "Paste an http:// or https:// link to the plugin's .py file.",
-                    "Вставьте ссылку http:// или https:// на файл плагина .py.",
+                    "Paste an https:// link to the plugin's .py file.",
+                    "Вставьте ссылку https:// на файл плагина .py.",
                 )
                 .to_owned(),
             );
@@ -1286,6 +1302,38 @@ mod tests {
             ui.settle(cx);
             assert!(view.read_with(cx, |v, _| v.going.is_none()));
             assert_eq!(installed(cx), before - 1, "uninstalled when the toast was done");
+        }
+
+        /// Removed and installed again before the toast is over: it stays. Quitting before
+        /// that: it goes, as the toast said.
+        #[gpui_kit::test]
+        fn a_pending_removal_neither_takes_a_new_copy_nor_gets_lost(cx: &mut TestAppContext) {
+            let ui = open(cx);
+            let view = ui.h.read_with(cx, |h, _| h.plugins.clone());
+            let model = ui.model(cx);
+            ui.act(cx, |_, cx| {
+                model.update(cx, |m, cx| m.open_plugins(true, cx))
+            });
+            let plugins = |v: &PluginsDialog| v.view.as_ref().unwrap().plugins.clone();
+            let first = view.read_with(cx, |v, _| plugins(v)[0].clone());
+            let has = |cx: &mut TestAppContext| {
+                view.read_with(cx, |v, _| plugins(v).iter().any(|p| p.id == first.id))
+            };
+            ui.act(cx, |_, cx| view.update(cx, |v, cx| v.remove(first.clone(), cx)));
+            let link = format!("https://example.org/{}.py", first.id);
+            ui.act(cx, |_, cx| view.update(cx, |v, cx| v.install(link, cx)));
+            ui.wait_engine(cx, 1500);
+            assert!(view.read_with(cx, |v, _| v.going.is_none() && !v.busy), "shown again");
+            cx.executor()
+                .advance_clock(std::time::Duration::from_secs(u64::from(UNDO_FOR) + 1));
+            ui.settle(cx);
+            assert!(has(cx), "the new copy stays");
+
+            ui.act(cx, |_, cx| view.update(cx, |v, cx| v.remove(first.clone(), cx)));
+            let backend = model.read_with(cx, |m, _| m.backend());
+            cx.quit();
+            let left = futures::executor::block_on(backend.search_plugins(false)).unwrap();
+            assert!(left.plugins.iter().all(|p| p.id != first.id), "gone with the app");
         }
     }
 

@@ -51,14 +51,48 @@ pub(crate) fn l2(en: String, ru: String) -> String {
     }
 }
 
-/// A magnet link or a link to a .torrent (`sourceOf`).
-pub(crate) fn source_of(link: &str) -> Source {
+/// Whether `link` starts with `scheme`, in any case.
+fn has_scheme(link: &str, scheme: &str) -> bool {
+    link.get(..scheme.len())
+        .is_some_and(|s| s.eq_ignore_ascii_case(scheme))
+}
+
+/// A magnet link or a web link to a .torrent (`sourceOf`). Links come from feeds and search
+/// engines: anything else (a file, another program's scheme) is none.
+pub(crate) fn source_of(link: &str) -> Option<Source> {
     let l = link.trim();
-    if l.len() >= 7 && l[..7].eq_ignore_ascii_case("magnet:") {
-        Source::Magnet(l.to_owned())
+    if has_scheme(l, "magnet:") {
+        Some(Source::Magnet(l.to_owned()))
     } else {
-        Source::Url(l.to_owned())
+        is_web(l).then(|| Source::Url(l.to_owned()))
     }
+}
+
+/// Whether an address from a feed or a search engine is a web page. Windows opens an address
+/// with whatever program its scheme names, so nothing else is ever handed to it.
+pub(crate) fn is_web(url: &str) -> bool {
+    let rest = ["https://", "http://"]
+        .into_iter()
+        .find(|s| has_scheme(url, s))
+        .map(|s| &url[s.len()..]);
+    rest.is_some_and(|r| {
+        !r.is_empty() && !r.contains(|c: char| c.is_whitespace() || c.is_control() || c == '"')
+    })
+}
+
+/// Opens a page in the browser, if it is one.
+pub(crate) fn open_web(url: &str, cx: &mut gpui_kit::App) {
+    if is_web(url) {
+        cx.open_url(url);
+    }
+}
+
+/// What is said of a result or an article with no usable link.
+pub(crate) fn no_source() -> &'static str {
+    L(
+        "The link is neither a magnet link nor a web address, so there is nothing to download.",
+        "Это не magnet-ссылка и не веб-адрес, скачивать по ней нечего.",
+    )
 }
 
 /// "7 Dec 2026, 12:50" / "7 дек. 2026 г., 12:50": the `title` of a date cell
@@ -744,11 +778,54 @@ fn without_folder(folders: &[String], feeds: &[RssFeed], path: &str) -> (Vec<Str
     (out, feeds)
 }
 
+/// The feeds a rule names follow the list: one that was removed is named by its address (as
+/// the engine keeps it, so the rule never widens to every feed), and one that is in the list
+/// (again) by its id. Rules being edited keep their edits.
+fn follow_feeds(rules: &mut [RssRule], old: &[RssFeed], new: &[RssFeed]) {
+    for f in rules.iter_mut().flat_map(|r| &mut r.feeds) {
+        if let Some(n) = new.iter().find(|n| n.url == *f) {
+            f.clone_from(&n.id);
+        } else if !new.iter().any(|n| n.id == *f)
+            && let Some(gone) = old.iter().find(|o| o.id == *f)
+        {
+            f.clone_from(&gone.url);
+        }
+    }
+}
+
+/// The articles of one feed, of the feeds of a folder, or all, in the engine's order: newest
+/// first, one without a date where it was first seen.
+fn chosen<'a>(
+    items: &'a [RssItem],
+    feed: Option<&'a str>,
+    folder: Option<Vec<&'a str>>,
+) -> impl Iterator<Item = &'a RssItem> {
+    items.iter().filter(move |x| {
+        feed.is_none_or(|f| x.feed_id == f)
+            && folder
+                .as_ref()
+                .is_none_or(|ids| ids.contains(&x.feed_id.as_str()))
+    })
+}
+
 mod rule_editor;
 
 impl RssView {
     pub fn new(model: Entity<AppModel>, cx: &mut Context<Self>) -> Self {
         cx.observe(&model, |_, _, cx| cx.notify()).detach();
+        // A folder that only waits for its «Undo» to pass goes before the app does.
+        cx.on_app_quit(|this, cx| {
+            let call = this.folder_going.take().map(|(path, _)| {
+                let b = this.model.read(cx).backend();
+                b.rss_feed_op(FeedOp::RemoveFolder(path))
+            });
+            async move {
+                if let Some(call) = call {
+                    let _ = call.await;
+                }
+            }
+        })
+        .detach();
         Self {
             model,
             focus: DialogFocus::new(cx),
@@ -1042,7 +1119,12 @@ impl RssView {
                         if this.folder.as_ref().is_some_and(|f| !folders.contains(f)) {
                             this.folder = None;
                         }
-                        this.feeds = Some(feeds);
+                        let old = this.feeds.replace(feeds).unwrap_or_default();
+                        let new = this.feeds.as_deref().unwrap_or_default();
+                        follow_feeds(&mut this.saved, &old, new);
+                        if let Some(rules) = &mut this.rules {
+                            follow_feeds(rules, &old, new);
+                        }
                         this.items = items;
                         this.folders = folders;
                     }
@@ -1102,7 +1184,12 @@ impl RssView {
     /// dialog off (as Search and an opened file do); then the window stays.
     fn download(&mut self, link: String, cx: &mut Context<Self>) {
         self.confirm = None;
-        let source = source_of(&link);
+        let Some(source) = source_of(&link) else {
+            self.model.update(cx, |m, cx| {
+                m.toast(no_source(), ToastTone::Error, None, None, cx);
+            });
+            return;
+        };
         self.model.update(cx, |m, cx| {
             let direct = m
                 .snap
@@ -1154,7 +1241,14 @@ impl RssView {
             .read(cx)
             .backend()
             .rss_set_feed(&id, name, enabled);
-        self.run(what, call, cx, |_, _, _| {});
+        self.run(what, call, cx, move |this, ok, _| {
+            // Not saved: the tick goes back to what the engine has.
+            if ok.is_none()
+                && let Some(f) = this.feeds.iter_mut().flatten().find(|f| f.id == id)
+            {
+                f.enabled = !enabled;
+            }
+        });
         cx.notify();
     }
 
@@ -1469,7 +1563,7 @@ impl RssView {
 
     /// Opens an article's page in the browser and marks it read.
     fn open_page(&mut self, item_id: String, url: String, cx: &mut Context<Self>) {
-        cx.open_url(&url);
+        open_web(&url, cx);
         self.mark_item_read(&item_id, cx);
     }
 
@@ -1605,18 +1699,29 @@ impl RssView {
             let Some(mut next) = m.app.clone() else {
                 return;
             };
-            next.rss_refresh_mins = mins;
+            let was = std::mem::replace(&mut next.rss_refresh_mins, mins);
             m.app = Some(next.clone());
             cx.notify();
             let call = m.backend().set_app_settings(next);
-            m.act(
+            let task = m.act(
                 L(
                     "Couldn't save the settings",
                     "Не удалось сохранить настройки",
                 ),
                 call,
                 cx,
-            )
+            );
+            cx.spawn(async move |this: WeakEntity<AppModel>, cx: &mut AsyncApp| {
+                if task.await.is_none() {
+                    // Not saved: the box goes back to the interval in effect.
+                    let _ = this.update(cx, |m, cx| {
+                        if let Some(a) = m.app.as_mut().filter(|a| a.rss_refresh_mins == mins) {
+                            a.rss_refresh_mins = was;
+                            cx.notify();
+                        }
+                    });
+                }
+            })
             .detach();
         });
     }
@@ -2836,7 +2941,7 @@ impl RssView {
             )
     }
 
-    /// The items of the chosen feed, of the feeds of the chosen folder, or all; newest first.
+    /// The items of the chosen feed, of the feeds of the chosen folder, or all.
     fn shown_items(&self) -> Vec<RssItem> {
         let in_chosen_folder: Option<Vec<&str>> = self.folder.as_ref().map(|folder| {
             self.feeds
@@ -2846,19 +2951,9 @@ impl RssView {
                 .map(|f| f.id.as_str())
                 .collect()
         });
-        let mut v: Vec<RssItem> = self
-            .items
-            .iter()
-            .filter(|x| self.feed.as_ref().is_none_or(|f| &x.feed_id == f))
-            .filter(|x| {
-                in_chosen_folder
-                    .as_ref()
-                    .is_none_or(|ids| ids.contains(&x.feed_id.as_str()))
-            })
+        chosen(&self.items, self.feed.as_deref(), in_chosen_folder)
             .cloned()
-            .collect();
-        v.sort_by_key(|x| std::cmp::Reverse(x.pub_unix.unwrap_or(0)));
-        v
+            .collect()
     }
 
     fn render_items(
@@ -2986,10 +3081,18 @@ impl RssView {
         // and a square button for the article's page in front of it
         let any_done = shown.iter().any(|x| x.downloaded);
         let any_page = shown.iter().any(|x| x.page_link);
+        // The article's page, the page its link gives, and the quiet Download.
+        let any_both = shown
+            .iter()
+            .any(|x| x.page_link && x.info_url.as_ref().is_some_and(|u| *u != x.link));
         // The fixed columns grow with the text size, so «✓ Downloaded» and a date never run
         // into each other.
         let s = text_scale();
-        let act_w = if any_done || any_page { 170. } else { 150. } * s;
+        let act_w = match (any_both, any_done || any_page) {
+            (true, _) => 208.,
+            (false, true) => 170.,
+            (false, false) => 150.,
+        } * s;
         // «вчера в 23:13» needs less than "yesterday at 23:13".
         let date_w = match lang() {
             Lang::En => 150.,
@@ -3132,37 +3235,44 @@ impl RssView {
                 format!("Скачать {}", it.title),
             );
             // Taken already: the status says so, and taking it again is a quiet square button
-            // (a button all the same, not words that look like text). An item whose link is
-            // only a web page opens it in the browser instead (qBittorrent 5.3); downloading
-            // it anyway is the quiet button.
+            // (a button all the same, not words that look like text). An item whose link may
+            // be only a web page opens it in the browser first (qBittorrent 5.3); the quiet
+            // button tries to download it all the same, as a rule does: some feeds' links
+            // give the .torrent without saying so in their address.
             let id_dl = item_id.clone();
+            let maybe_page = it.page_link && !it.downloaded;
+            let open = maybe_page.then(|| {
+                let (url, id_p) = (it.link.clone(), item_id.clone());
+                tint_btn(
+                    SharedString::from(format!("rss-pg-{i}")),
+                    Size::Sm,
+                    Some(glyph::OPEN),
+                    L("Open page", "Открыть"),
+                    false,
+                    p,
+                )
+                .tooltip(tip(L(
+                    "The feed seems to give a web page here, not a torrent: it opens in your browser",
+                    "Похоже, лента даёт здесь веб-страницу, а не торрент: она откроется в браузере",
+                )))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.open_page(id_p.clone(), url.clone(), cx)
+                }))
+            });
             let dl =
-                if it.page_link && !it.downloaded {
-                    let (url, id_p) = (it.link.clone(), item_id.clone());
-                    tint_btn(
-                        SharedString::from(format!("rss-pg-{i}")),
-                        Size::Sm,
-                        Some(glyph::OPEN),
-                        L("Open page", "Открыть"),
-                        false,
-                        p,
-                    )
-                    .tooltip(tip(L(
-                        "The feed gives a web page here, not a torrent: it opens in your browser",
-                        "Лента даёт здесь веб-страницу, а не торрент: она откроется в браузере",
-                    )))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.open_page(id_p.clone(), url.clone(), cx)
-                    }))
-                } else if it.downloaded {
+                if maybe_page || it.downloaded {
                     ibtn(
                         SharedString::from(format!("rss-dl-{i}")),
                         glyph::DOWNLOAD,
                         28.,
-                        l2(
-                            format!("Download {} again", it.title),
-                            format!("Скачать {} ещё раз", it.title),
-                        ),
+                        if it.downloaded {
+                            l2(
+                                format!("Download {} again", it.title),
+                                format!("Скачать {} ещё раз", it.title),
+                            )
+                        } else {
+                            dl_label
+                        },
                         false,
                         p,
                     )
@@ -3177,19 +3287,17 @@ impl RssView {
                     )
                     .tooltip(tip(dl_label))
                 };
-            let dl = if it.page_link && !it.downloaded {
-                dl
-            } else {
-                dl.on_click(cx.listener(move |this, _, _, cx| {
+            let dl = dl
+                .debug_selector(move || format!("rss-dl-{i}"))
+                .on_click(cx.listener(move |this, _, _, cx| {
                     this.mark_item_read(&id_dl, cx);
                     this.download(link.clone(), cx)
-                }))
-            };
+                }));
             // the article's own page, when there is one
             let page = it
                 .info_url
                 .clone()
-                .filter(|u| !it.page_link || *u != it.link)
+                .filter(|u| is_web(u) && (!it.page_link || *u != it.link))
                 .map(|url| {
                     let id_o = item_id.clone();
                     ibtn(
@@ -3234,6 +3342,7 @@ impl RssView {
                                     )
                                 })
                                 .children(page)
+                                .children(open)
                                 .child(dl),
                         ),
                     ),
@@ -3536,12 +3645,81 @@ mod tests {
         assert!(!is_feed_url("https://a b"));
         assert_eq!(
             source_of(" magnet:?xt=urn:btih:abc "),
-            Source::Magnet("magnet:?xt=urn:btih:abc".into())
+            Some(Source::Magnet("magnet:?xt=urn:btih:abc".into()))
         );
         assert_eq!(
             source_of("https://x/a.torrent"),
-            Source::Url("https://x/a.torrent".into())
+            Some(Source::Url("https://x/a.torrent".into()))
         );
+        // Outside data: a letter of several bytes at the seventh place, other programs'
+        // schemes, files.
+        for bad in ["раздача", "magnetё", "", "file:///c:/x.exe", "ms-settings:x", "c:\\x"] {
+            assert_eq!(source_of(bad), None, "{bad}");
+        }
+        assert!(is_web("HTTPS://x.org/a?b=c#d") && is_web("http://127.0.0.1:9117/dl/1"));
+        for bad in [
+            "file://server/share/x.lnk",
+            "\\\\server\\share",
+            "calculator:",
+            "javascript:alert(1)",
+            "https://",
+            "https://x /y",
+            "https://x\" --run",
+            "httpsё",
+        ] {
+            assert!(!is_web(bad), "{bad}");
+        }
+    }
+
+    /// A feed removed, or added back, while its rule has unsaved edits: the rule follows the
+    /// feed (by its address while it is away) and the edits stay the only difference.
+    #[test]
+    fn rules_follow_their_feeds() {
+        let old = [feed("a", ""), feed("b", "")];
+        let mut rules = vec![RssRule {
+            id: "r".into(),
+            feeds: vec!["a".into(), "b".into(), "https://x/new".into()],
+            ..Default::default()
+        }];
+        let mut new = vec![feed("b", ""), feed("c", "")];
+        new[1].url = "https://x/new".into();
+        follow_feeds(&mut rules, &old, &new);
+        assert_eq!(rules[0].feeds, ["https://x/a", "b", "c"]);
+        // Added back it has another id.
+        let mut again = feed("a2", "");
+        again.url = "https://x/a".into();
+        let list = [new[0].clone(), new[1].clone(), again];
+        follow_feeds(&mut rules, &new, &list);
+        assert_eq!(rules[0].feeds, ["a2", "b", "c"]);
+    }
+
+    /// The engine's order stays: an article without a date stands where it was first seen.
+    #[test]
+    fn articles_keep_the_engines_order() {
+        let item = |id: &str, at: Option<u64>| RssItem {
+            id: id.into(),
+            pub_unix: at,
+            ..blank_item()
+        };
+        let list = [item("new", Some(30)), item("undated", None), item("old", Some(10))];
+        let ids: Vec<&str> = chosen(&list, None, None).map(|x| x.id.as_str()).collect();
+        assert_eq!(ids, ["new", "undated", "old"]);
+    }
+
+    fn blank_item() -> RssItem {
+        RssItem {
+            id: String::new(),
+            feed_id: "a".into(),
+            title: String::new(),
+            link: String::new(),
+            size: None,
+            pub_unix: None,
+            downloaded: false,
+            info_url: None,
+            content_links: Vec::new(),
+            page_link: false,
+            read: false,
+        }
     }
 
     fn feed(id: &str, folder: &str) -> RssFeed {
@@ -4017,6 +4195,57 @@ pub(crate) mod ui {
             model.read_with(cx, |m, _| !m.toasts.is_empty()),
             "a note says the download was added"
         );
+    }
+
+    /// An article whose link may be only a page offers both: the page, and the Download a rule
+    /// would try. Once its torrent is added, by hand too, the article counts as downloaded.
+    #[gpui_kit::test]
+    fn an_article_taken_by_hand_is_marked(cx: &mut TestAppContext) {
+        let (ui, rss) = open_rss(cx);
+        let model = ui.model(cx);
+        ui.act(cx, |_, cx| {
+            model.update(cx, |m, _| {
+                let mut s = (**m.snap.as_ref().expect("a snapshot")).clone();
+                s.settings.adding.show_dialog = false;
+                m.snap = Some(Arc::new(s));
+            })
+        });
+        // Its feed alone, so that its row is in sight.
+        ui.act(cx, |_, cx| {
+            rss.update(cx, |r, cx| {
+                let page = r.items.iter().find(|x| x.page_link && !x.downloaded);
+                r.feed = page.map(|x| x.feed_id.clone());
+                cx.notify();
+            })
+        });
+        let (i, id) = rss
+            .read_with(cx, |r, _| {
+                let shown = r.shown_items();
+                let i = shown.iter().position(|x| x.page_link && !x.downloaded)?;
+                Some((i, shown[i].id.clone()))
+            })
+            .expect("the demo has an article with a page link");
+        let dl = format!("rss-dl-{i}").leak();
+        let mut vcx = gpui_kit::VisualTestContext::from_window(ui.window, cx);
+        let at = vcx.debug_bounds(dl).expect("Download stands beside «Open page»");
+        vcx.simulate_click(at.center(), gpui_kit::Modifiers::none());
+        ui.wait_engine(cx, 2000);
+        assert!(rss.read_with(cx, |r, _| {
+            r.items.iter().any(|x| x.id == id && x.downloaded && x.read)
+        }));
+    }
+
+    /// «Remove folder» waits for its «Undo»; quitting meanwhile still removes it.
+    #[gpui_kit::test]
+    fn a_folder_being_removed_goes_with_the_app(cx: &mut TestAppContext) {
+        let (ui, rss) = open_rss(cx);
+        let folder = rss.read_with(cx, |r, _| r.folders[0].clone());
+        ui.act(cx, |_, cx| rss.update(cx, |r, cx| r.remove_folder(folder.clone(), cx)));
+        let backend = ui.model(cx).read_with(cx, |m, _| m.backend());
+        let left = || futures::executor::block_on(backend.rss_folders()).unwrap();
+        assert!(left().contains(&folder), "«Undo» is still offered");
+        cx.quit();
+        assert!(!left().contains(&folder));
     }
 
     #[gpui_kit::test]

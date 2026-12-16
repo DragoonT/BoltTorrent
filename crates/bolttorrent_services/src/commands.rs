@@ -78,7 +78,20 @@ impl Services {
     }
 
     pub async fn add(&self, req: AddRequest) -> Result<String> {
-        self.state.engine.add_request(req).await
+        let link = match &req.source {
+            Source::Magnet(l) | Source::Url(l) => Some(l.clone()),
+            _ => None,
+        };
+        let added = self.state.engine.add_request(req).await;
+        // As a rule does it: an article whose torrent was in the list already is done too.
+        let done = match &added {
+            Ok(_) => true,
+            Err(e) => format!("{e:#}").contains("already in the list"),
+        };
+        if let Some(link) = link.filter(|_| done) {
+            self.state.rss.mark_link_downloaded(&link);
+        }
+        added
     }
 
     pub async fn set_paused(&self, hash: &str, paused: bool) -> Result<()> {

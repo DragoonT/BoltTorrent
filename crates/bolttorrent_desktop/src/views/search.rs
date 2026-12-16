@@ -30,7 +30,7 @@ use crate::{
     },
     format::{bytes, when},
     i18n::{L, count},
-    model::{AppModel, Gate, SettingsSection},
+    model::{AppModel, Gate, SettingsSection, ToastTone},
     theme::{self, Palette, glyph},
     views::{
         dialogs::{
@@ -38,7 +38,8 @@ use crate::{
             glyph_el, input_frame, scroll_thumb, select, spinner, tinted, tip, wait,
         },
         rss::{
-            cell, empty_state, full_date, fx_title, ibtn, l2, source_of, text_scale, th, thead,
+            cell, empty_state, full_date, fx_title, ibtn, is_web, l2, no_source, open_web,
+            source_of, text_scale, th, thead,
             tint_btn, trow, unix_now,
         },
         search_filter as sf,
@@ -120,6 +121,10 @@ struct Tab {
     max_unit: usize,
     /// Came back from the last run; its results may not have been kept.
     restored: bool,
+    /// No engine that is on knows the category, so none was asked.
+    unasked: bool,
+    /// The engines couldn't be asked (a toast said why).
+    failed: bool,
 }
 
 impl Tab {
@@ -139,6 +144,8 @@ impl Tab {
             min_unit: 1,
             max_unit: 1,
             restored: false,
+            unasked: false,
+            failed: false,
         }
     }
 
@@ -413,6 +420,17 @@ impl SearchView {
             || (!self.enabled_plugins().is_empty() && self.python_ok())
     }
 
+    /// Whether a plugin that would run knows the category.
+    fn plugins_know(&self, cat: &str) -> bool {
+        self.python_ok()
+            && self
+                .plugins
+                .iter()
+                .flat_map(|v| &v.plugins)
+                .filter(|p| p.enabled && p.error.is_none())
+                .any(|p| cat == "all" || p.categories.iter().any(|c| c == cat))
+    }
+
     fn tab_index(&self, id: u64) -> Option<usize> {
         self.tabs.iter().position(|t| t.id == id)
     }
@@ -456,7 +474,13 @@ impl SearchView {
         let Some(i) = self.tab_index(id) else { return };
         let (query, cat) = (self.tabs[i].query.clone(), self.tabs[i].category.clone());
         let backend = self.model.read(cx).backend();
-        if !self.enabled_indexers().is_empty() {
+        // Torznab has no pictures: asked without a category, an indexer gives everything.
+        let indexers = !self.enabled_indexers().is_empty()
+            && (cat == "all" || meta::torznab_category(&cat).is_some());
+        let plugins = self.plugins_know(&cat);
+        self.tabs[i].unasked = !indexers && !plugins;
+        self.tabs[i].failed = false;
+        if indexers {
             self.seq += 1;
             let seq = self.seq;
             self.tabs[i].torznab = Some(seq);
@@ -477,13 +501,15 @@ impl SearchView {
                     if let Some(r) = r {
                         t.results.extend(r.results);
                         t.torznab_errors = r.errors;
+                    } else {
+                        t.failed = true;
                     }
                     this.finished(cx);
                 });
             })
             .detach();
         }
-        if !self.enabled_plugins().is_empty() && self.python_ok() {
+        if plugins {
             self.tabs[i].plugins_starting = true;
             let call = backend.plugin_search_start(query, cat);
             let task = self.model.update(cx, |m, cx| {
@@ -517,6 +543,7 @@ impl SearchView {
                         return;
                     }
                     t.plugins_starting = false;
+                    t.failed |= job.is_none();
                     t.job = job;
                     t.next = 0;
                     if job.is_some() {
@@ -744,7 +771,12 @@ impl SearchView {
                     .any(|p| p.id == *pid && p.downloads)
         });
         let Some(pid) = own.map(str::to_owned) else {
-            self.add(source_of(&r.link), cx);
+            match source_of(&r.link) {
+                Some(source) => self.add(source, cx),
+                None => self.model.update(cx, |m, cx| {
+                    m.toast(no_source(), ToastTone::Error, None, None, cx);
+                }),
+            }
             return;
         };
         // The plugin fetches its own result (5.3), then it is added like a file.
@@ -1175,6 +1207,12 @@ impl SearchView {
             tab.id,
             tab.query.clone(),
         );
+        let (unasked, failed) = (tab.unasked, tab.failed && errors.is_empty());
+        let cat = meta::CATEGORIES
+            .iter()
+            .position(|c| *c == tab.category)
+            .and_then(|i| sf::category_labels().into_iter().nth(i))
+            .unwrap_or_default();
         if !empty {
             out = out.child(self.filter_row(window, p, cx));
         }
@@ -1221,6 +1259,63 @@ impl SearchView {
                     })
                     .into_any_element()
                 }),
+                p,
+            )
+            .into_any_element()
+        } else if empty && unasked {
+            empty_state(
+                glyph::SEARCH,
+                l2(
+                    format!("Nobody to ask about \u{201c}{cat}\u{201d}"),
+                    format!("В категории «{cat}» искать не через что"),
+                ),
+                L(
+                    "None of the indexers and plugins that are on knows this category, so none was asked.",
+                    "Ни один включённый индексатор или плагин её не знает, поэтому никого не спрашивали.",
+                ),
+                Some(
+                    btn(
+                        "sx-everywhere",
+                        Btn::Primary,
+                        Size::Md,
+                        Some(glyph::SEARCH),
+                        L("Search in everything", "Искать во всём"),
+                        false,
+                        p,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(i) = this.tab_index(tid) {
+                            this.tabs[i].category = "all".to_owned();
+                            this.again(tid, cx);
+                        }
+                    }))
+                    .into_any_element(),
+                ),
+                p,
+            )
+            .debug_selector(|| "sx-unasked".into())
+            .into_any_element()
+        } else if empty && failed {
+            empty_state(
+                glyph::WARNING,
+                L("The search failed", "Поиск не удался"),
+                L(
+                    "Not every engine could be asked, so this is not \u{201c}nothing found\u{201d} yet. Try again.",
+                    "Спросить удалось не всех, так что это ещё не «ничего нет». Повторите поиск.",
+                ),
+                Some(
+                    btn(
+                        "sx-retry-tab",
+                        Btn::Primary,
+                        Size::Md,
+                        Some(glyph::REFRESH),
+                        L("Search again", "Искать снова"),
+                        false,
+                        p,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| this.again(tid, cx)))
+                    .into_any_element(),
+                ),
                 p,
             )
             .into_any_element()
@@ -2056,7 +2151,8 @@ impl SearchView {
                 None => div().child(dash()).into_any_element(),
             };
             let fetching = self.fetching.as_deref() == Some(r.link.as_str());
-            let page = r.info_url.clone().map(|url| {
+            // A plugin's own words: only a web page is opened.
+            let page = r.info_url.clone().filter(|u| is_web(u)).map(|url| {
                 ibtn(
                     ("sx-page", i),
                     glyph::OPEN,
@@ -2065,7 +2161,7 @@ impl SearchView {
                     false,
                     p,
                 )
-                .on_click(move |_, _, cx| cx.open_url(&url))
+                .on_click(move |_, _, cx| open_web(&url, cx))
             });
             let hit = r.clone();
             let dl = tint_btn(
@@ -2314,6 +2410,42 @@ mod tests {
             });
             let mut vcx = gpui_kit::VisualTestContext::from_window(ui.window, cx);
             assert!(vcx.debug_bounds("sx-none").is_some(), "the note says why");
+        }
+
+        /// No engine that is on knows the category: the tab says so instead of "Nothing found",
+        /// and the Torznab indexers are not asked for everything under that name.
+        #[gpui_kit::test]
+        fn a_category_nobody_knows_is_said_so(cx: &mut TestAppContext) {
+            let (ui, view) = open_search(cx);
+            ui.act(cx, |_, cx| {
+                view.update(cx, |v, cx| {
+                    for p in v.plugins.iter_mut().flat_map(|v| &mut v.plugins) {
+                        p.categories = vec!["all".into(), "movies".into()];
+                    }
+                    v.category = meta::CATEGORIES.iter().position(|c| *c == "pictures").unwrap();
+                    v.run(Some("debian".into()), cx);
+                })
+            });
+            let tab = |cx: &mut TestAppContext| {
+                view.read_with(cx, |v, _| {
+                    let t = &v.tabs[v.current];
+                    (t.unasked, t.busy(), t.results.len())
+                })
+            };
+            assert_eq!(tab(cx), (true, false, 0), "nobody was asked");
+            let mut vcx = gpui_kit::VisualTestContext::from_window(ui.window, cx);
+            assert!(vcx.debug_bounds("sx-unasked").is_some());
+            // «Search in everything» asks them all.
+            ui.act(cx, |_, cx| {
+                view.update(cx, |v, cx| {
+                    let id = v.tabs[v.current].id;
+                    v.tabs[v.current].category = "all".into();
+                    v.again(id, cx);
+                })
+            });
+            assert!(tab(cx).1);
+            ui.wait_engine(cx, 1100);
+            assert!(tab(cx).2 > 0);
         }
 
         #[gpui_kit::test]

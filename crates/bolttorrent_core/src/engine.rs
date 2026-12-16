@@ -1099,14 +1099,13 @@ impl Engine {
         let progress = torrent_handle(self.shared.session(seed.kind).as_ref(), hash)
             .map(|handle| handle.stats().file_progress)
             .unwrap_or_default();
+        let set = |files: &[usize]| files.iter().copied().collect::<HashSet<usize>>();
+        let (only, high) = (seed.only_files.as_deref().map(set), set(&seed.high_files));
         Ok(metadata
             .files
             .iter()
             .map(|file| {
-                let included = seed
-                    .only_files
-                    .as_ref()
-                    .is_none_or(|files| files.contains(&file.index));
+                let included = only.as_ref().is_none_or(|files| files.contains(&file.index));
                 let have_bytes = progress.get(file.index).copied().unwrap_or_else(|| {
                     if included && seed.finished_unix.is_some() {
                         file.length
@@ -1122,7 +1121,7 @@ impl Engine {
                     included,
                     priority: if !included {
                         FilePriority::Skip
-                    } else if seed.high_files.contains(&file.index) {
+                    } else if high.contains(&file.index) {
                         FilePriority::High
                     } else {
                         FilePriority::Normal
@@ -2797,6 +2796,11 @@ impl Shared {
                 .map_err(|e| anyhow!("Could not download .torrent file: {}", sanitize(&format!("{e:#}"))))?,
         };
         drop(session);
+        // A .torrent is a bencoded dictionary: anything else is most often a web page.
+        ensure!(
+            bytes.first() == Some(&b'd'),
+            "The link gives something other than a .torrent file, most often a web page or a sign-in page"
+        );
         let meta = Metainfo::parse(&bytes)?;
         let hash = Id20::from_str(&meta.info_hash).map_err(|e| anyhow!("{e}"))?;
         let resolved = ResolvedMagnet {
