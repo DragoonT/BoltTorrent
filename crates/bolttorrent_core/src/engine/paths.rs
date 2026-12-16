@@ -1,10 +1,34 @@
 //! File ownership, aliases, and checks shared by add, rename, move and removal.
 use super::*;
 
+/// Every file the entries of Air or Intake use, with the torrent's name.
+#[derive(Default)]
+pub(super) struct Owned {
+    files: HashMap<PathBuf, String>,
+    /// Folders of torrents whose files could not be listed (a damaged .torrent, a drive that
+    /// does not answer): everything in them counts as theirs.
+    folders: Vec<(PathBuf, String)>,
+}
+
+impl Owned {
+    fn is_empty(&self) -> bool {
+        self.files.is_empty() && self.folders.is_empty()
+    }
+
+    /// Whose file this is. `key` as `path_key` gives it.
+    pub(super) fn owner(&self, key: &Path) -> Option<&str> {
+        self.files.get(key).map(String::as_str).or_else(|| {
+            self.folders
+                .iter()
+                .find(|(folder, _)| key.starts_with(folder))
+                .map(|(_, name)| name.as_str())
+        })
+    }
+}
+
 impl Shared {
-    /// Every file an Air or Intake entry uses, with the torrent's name. A download being
-    /// moved uses its files in both folders.
-    pub(super) fn files_for_kind(&self, kind: Kind) -> anyhow::Result<HashMap<PathBuf, String>> {
+    /// Whose files are where. A download being moved uses its files in both folders.
+    pub(super) fn files_for_kind(&self, kind: Kind) -> Owned {
         let mut seeds: Vec<Seed> = self
             .store
             .lock()
@@ -27,46 +51,73 @@ impl Shared {
                 .collect();
             seeds.extend(targets);
         }
-        let mut out = HashMap::new();
+        let mut out = Owned::default();
         for seed in &seeds {
-            let meta = match self.metainfo(&seed.info_hash) {
-                Ok(meta) => meta,
-                Err(_) => Arc::new(
-                    read_seed_metainfo(seed)
-                        .with_context(|| {
-                            format!(
-                                "Could not check the file paths for torrent \"{}\"",
-                                seed.name
-                            )
-                        })?
-                        .1,
-                ),
-            };
-            for (rel, _) in meta.paths() {
-                let path = seed.folder.join(rel);
-                if kind == Kind::Intake {
-                    // A download's unfinished file is `<name>.!qB` on disk.
-                    let marked = crate::disk::with_incomplete_ext(&path);
-                    out.insert(path_key(&marked)?, seed.name.clone());
+            let listed = self
+                .metainfo(&seed.info_hash)
+                .or_else(|_| read_seed_metainfo(seed).map(|(_, meta)| Arc::new(meta)))
+                .and_then(|meta| {
+                    let mut keys = Vec::new();
+                    for (rel, _) in meta.paths() {
+                        let path = seed.folder.join(rel);
+                        if kind == Kind::Intake {
+                            // A download's unfinished file is `<name>.!qB` on disk.
+                            keys.push(path_key(&crate::disk::with_incomplete_ext(&path))?);
+                        }
+                        keys.push(path_key(&path)?);
+                    }
+                    Ok(keys)
+                });
+            match listed {
+                Ok(keys) => out
+                    .files
+                    .extend(keys.into_iter().map(|key| (key, seed.name.clone()))),
+                Err(e) => {
+                    // One such torrent must not stop every download.
+                    tracing::debug!("The files of \"{}\" are not known: {e:#}", seed.name);
+                    let folder = path_key(&seed.folder)
+                        .unwrap_or_else(|_| normalize_path_case(seed.folder.as_os_str()));
+                    out.folders.push((folder, seed.name.clone()));
                 }
-                out.insert(path_key(&path)?, seed.name.clone());
             }
         }
-        Ok(out)
+        out
     }
 
-    /// A download writes to (and may later delete) every file of its torrent in its folder.
+    /// Looks Air's files up once for all the downloads of a session that starts: with many of
+    /// both, a lookup for each download took minutes. Call with `op_lock` held, under which
+    /// Air's list does not change; what it returns ends the use of that answer.
+    pub(super) fn remember_air_files(&self) -> impl Drop + '_ {
+        struct Forget<'a>(&'a Shared);
+        impl Drop for Forget<'_> {
+            fn drop(&mut self) {
+                *self.0.air_files.lock() = None;
+            }
+        }
+        *self.air_files.lock() = Some(Arc::new(self.files_for_kind(Kind::Air)));
+        Forget(self)
+    }
+
+    fn air_files(&self) -> Arc<Owned> {
+        let remembered = self.air_files.lock().clone();
+        remembered.unwrap_or_else(|| Arc::new(self.files_for_kind(Kind::Air)))
+    }
+
+    /// A download writes to (and may later delete) every file    /// A download writes to (and may later delete) every file of its torrent in its folder.
     /// None of them may be a file Air seeds: that file is the user's original.
     pub(super) fn ensure_apart_from_air(
         &self,
         folder: &Path,
         meta: &Metainfo,
     ) -> anyhow::Result<()> {
-        let air = self.files_for_kind(Kind::Air)?;
+        let air = self.air_files();
+        if air.is_empty() {
+            return Ok(());
+        }
         for (rel, _) in meta.paths() {
             // Its `.!qB` name too: the download writes there while the file is unfinished.
             for path in crate::disk::both_names(&folder.join(&rel)) {
-                if let Some(name) = air.get(&path_key(&path)?) {
+                if let Some(name) = air.owner(&path_key(&path)?) {
                     anyhow::bail!(
                         "{} is being seeded in Air ({name}). The download would overwrite it. Choose a different folder",
                         path.display()
@@ -83,10 +134,10 @@ impl Shared {
         meta: &Metainfo,
     ) -> anyhow::Result<()> {
         self.ensure_not_deleting(folder, meta)?;
-        let intake = self.files_for_kind(Kind::Intake)?;
+        let intake = self.files_for_kind(Kind::Intake);
         for (rel, _) in meta.paths() {
             let path = folder.join(rel);
-            if let Some(name) = intake.get(&path_key(&path)?) {
+            if let Some(name) = intake.owner(&path_key(&path)?) {
                 bail!(
                     "{} belongs to the download \"{name}\" in Intake. Remove it from the list first and keep its files",
                     path.display()
@@ -280,14 +331,10 @@ pub(super) fn check_output_paths(folder: &Path, meta: &Metainfo) -> anyhow::Resu
                 return Err(e).with_context(|| format!("Could not check {}", path.display()));
             }
         };
-        let link = metadata.is_symlink();
-        #[cfg(windows)]
-        let link = {
-            use std::os::windows::fs::MetadataExt;
-            link || metadata.file_attributes() & 0x400 != 0
-        };
+        // Symbolic links and junctions, which lead elsewhere. Other marks of the same kind do
+        // not: OneDrive puts one on every file and folder it keeps.
         ensure!(
-            !link
+            !metadata.is_symlink()
                 && if directory {
                     metadata.is_dir()
                 } else {
@@ -300,7 +347,17 @@ pub(super) fn check_output_paths(folder: &Path, meta: &Metainfo) -> anyhow::Resu
     }
 
     ensure!(!folder.as_os_str().is_empty(), "Choose a download folder");
-    check(folder, true)?;
+    // The folder itself may be a link: the user chose it, or made it so. Whose files are there
+    // is compared by where it leads (`path_key`).
+    match std::fs::metadata(folder) {
+        Ok(meta) => ensure!(
+            meta.is_dir(),
+            "Unsafe download path: {}",
+            folder.display()
+        ),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e).with_context(|| format!("Could not check {}", folder.display())),
+    }
     let mut names = HashSet::new();
     for (file, _) in meta.paths() {
         for rel in crate::disk::both_names(&file) {

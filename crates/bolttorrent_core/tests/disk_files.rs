@@ -347,3 +347,52 @@ async fn finished_files_deleted_by_hand_are_not_downloaded_again() {
         s.stop().await;
     }
 }
+
+/// Names that Windows refuses are changed as qBittorrent does, for a download; Air refuses
+/// such a torrent, because it seeds files under the names the torrent has.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_torrent_with_names_windows_refuses_downloads() {
+    init_logs();
+    let tmp = tempfile::tempdir().unwrap();
+    let tracker = FakeTracker::start().await;
+    let t = make_multi(
+        tmp.path(),
+        "Show_ S01",
+        &[("What_.bin", 200_000), ("Who_.bin", 100_000)],
+        64 * 1024,
+        &tracker,
+    )
+    .await;
+    // The same lengths, so only the names in the .torrent change (and its hash).
+    let text = std::fs::read(&t.torrent).unwrap();
+    let swap = |bytes: Vec<u8>, from: &[u8], to: &[u8]| {
+        let at = bytes.windows(from.len()).position(|w| w == from).unwrap();
+        let mut out = bytes;
+        out[at..at + to.len()].copy_from_slice(to);
+        out
+    };
+    let text = swap(text, b"What_.bin", b"What?.bin");
+    let text = swap(text, b"Show_ S01", b"Show: S01");
+    let torrent = tmp.path().join("odd.torrent");
+    std::fs::write(&torrent, &text).unwrap();
+    let cfg = test_config(tmp.path());
+    let engine = started(&cfg).await;
+    let hash = engine
+        .add_request(intake(Source::File(torrent.clone()), t.parent.clone()))
+        .await
+        .unwrap();
+    // The files are there already, under the names qBittorrent gives them.
+    wait_until("found and checked", 30, || row(&engine, &hash).finished).await;
+    let files = engine.files(&hash).unwrap();
+    assert_eq!(files[0].path, ["What_.bin"]);
+    engine
+        .rename_path(&hash, vec!["What_.bin".into()], "Why.bin".into())
+        .await
+        .unwrap();
+    assert!(t.parent.join("Show_ S01").join("Why.bin").is_file());
+    engine.remove(&hash, false).await.unwrap();
+    let refused = engine.add(&torrent, &t.parent).await.unwrap_err();
+    assert!(format!("{refused:#}").contains("Unsafe Windows name"), "{refused:#}");
+    engine.shutdown().await;
+}

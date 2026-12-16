@@ -107,6 +107,75 @@ async fn downloads_cannot_claim_another_tasks_names_before_files_are_created() {
     );
 }
 
+/// A download may go into a folder that is a junction, and a torrent's own folder may be one.
+/// A link further inside is still refused: the files would end up elsewhere.
+#[cfg(windows)]
+#[test]
+fn the_chosen_folder_may_be_a_junction_but_not_one_inside() {
+    let dir = tempfile::tempdir().unwrap();
+    let real = dir.path().join("real");
+    fs::create_dir_all(&real).unwrap();
+    let junction = |at: &Path| {
+        let made = std::process::Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .arg(at)
+            .arg(&real)
+            .stdout(std::process::Stdio::null())
+            .status()
+            .unwrap();
+        assert!(made.success());
+    };
+    let chosen = dir.path().join("chosen");
+    junction(&chosen);
+    let mut bytes = b"d4:infod5:filesld6:lengthi1e4:pathl3:sub1:aeee4:name1:n12:piece lengthi16384e6:pieces20:".to_vec();
+    bytes.extend([0; 20]);
+    bytes.extend(b"ee");
+    let meta = Metainfo::parse(&bytes).unwrap();
+    check_output_paths(&chosen, &meta).unwrap();
+    assert_eq!(
+        path_key(&chosen.join("sub/a")).unwrap(),
+        path_key(&real.join("sub/a")).unwrap(),
+        "whose files are there is compared by where the link leads"
+    );
+    let plain = dir.path().join("plain");
+    fs::create_dir(&plain).unwrap();
+    junction(&plain.join("sub"));
+    assert!(check_output_paths(&plain, &meta).is_err());
+    fs::write(dir.path().join("file"), b"x").unwrap();
+    assert!(check_output_paths(&dir.path().join("file"), &meta).is_err());
+}
+
+/// One damaged .torrent of Air's must not stop every download: only its own folder is closed.
+#[tokio::test]
+async fn a_damaged_torrent_in_air_closes_only_its_folder() {
+    let (dir, engine, hash) = setup().await;
+    let sh = &engine.shared;
+    let meta = sh.metainfo(&hash).unwrap();
+    let air = dir.path().join("air");
+    let torrent = dir.path().join("air.torrent");
+    fs::write(&torrent, [0; 64]).unwrap();
+    sh.store.lock().seeds.push(Seed {
+        info_hash: "cd".repeat(20),
+        name: "Original".into(),
+        folder: air.clone(),
+        torrent_file: torrent,
+        kind: Kind::Air,
+        ..Seed::default()
+    });
+    sh.check_download_paths(&dir.path().join("in"), &meta).unwrap();
+    for folder in [air.clone(), air.join("inside")] {
+        let error = format!("{:#}", sh.check_download_paths(&folder, &meta).unwrap_err());
+        assert!(error.contains("being seeded in Air (Original)"), "{error}");
+    }
+    // The answer kept while a session starts is the same, and goes with the guard.
+    let kept = sh.remember_air_files();
+    assert!(sh.check_download_paths(&air, &meta).is_err());
+    sh.store.lock().seeds.pop();
+    assert!(sh.check_download_paths(&air, &meta).is_err());
+    drop(kept);
+    sh.check_download_paths(&air, &meta).unwrap();
+}
+
 #[tokio::test]
 async fn removing_with_files_refuses_ambiguous_names() {
     let (dir, engine, hash) = setup().await;

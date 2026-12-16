@@ -1040,6 +1040,7 @@ mod tests {
             v2_only: false,
             web_seed_urls: Vec::new(),
             http_seed_urls: Vec::new(),
+            unfit_name: None,
         }
     }
 

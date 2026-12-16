@@ -330,6 +330,8 @@ struct Shared {
     /// Downloads whose interrupted move could not be recovered, with the reason. They are in
     /// `moving` too, and wait for the user (`moves.rs`).
     held_moves: Mutex<HashMap<String, String>>,
+    /// Air's files while a session restores its downloads (`remember_air_files`).
+    air_files: Mutex<Option<Arc<paths::Owned>>>,
     /// Removed downloads whose files are being deleted, with their folder: their names stay
     /// taken until that is over (`placing.rs`).
     deleting: Mutex<HashMap<String, (PathBuf, Arc<Metainfo>)>>,
@@ -482,6 +484,7 @@ impl Engine {
             supervisor: Mutex::new(None),
             moving: Mutex::new(HashMap::new()),
             held_moves: Mutex::new(HashMap::new()),
+            air_files: Mutex::new(None),
             deleting: Mutex::new(HashMap::new()),
             recoveries: Mutex::new(Vec::new()),
             moves_in_flight: tokio::sync::RwLock::new(()),
@@ -2576,6 +2579,7 @@ impl Shared {
         // Every Intake is registered with the right storage but with verification deferred.
         // Only the queue is allowed to start it.
         let conflicts = self.saved_download_conflicts(&seeds);
+        let _air_files = (kind == Kind::Intake).then(|| self.remember_air_files());
         for seed in &seeds {
             if let Some(path) = conflicts.get(&seed.info_hash) {
                 self.record_fault(
@@ -2679,9 +2683,9 @@ impl Shared {
                 "The .torrent file cannot be the source file"
             );
         }
-        let air = self.files_for_kind(Kind::Air)?;
+        let air = self.files_for_kind(Kind::Air);
         for key in [&output_key, &entry_key] {
-            if let Some(name) = key.ancestors().find_map(|path| air.get(path)) {
+            if let Some(name) = key.ancestors().find_map(|path| air.owner(path)) {
                 bail!(
                     "{} is being seeded in Air ({name}). Choose a different output .torrent file",
                     output.display()
@@ -2925,6 +2929,9 @@ impl Shared {
         let source_for_so = source.clone();
         let (meta, air) = tokio::task::spawn_blocking(move || {
             let meta = Metainfo::parse(&bytes)?;
+            if air_folder.is_some() {
+                meta.ensure_names_fit()?;
+            }
             let air = air_folder
                 .as_deref()
                 .map(|folder| analyze_metainfo(&meta, folder))
@@ -2957,6 +2964,9 @@ impl Shared {
     async fn add_request(&self, mut req: AddRequest) -> anyhow::Result<(String, Option<Analysis>)> {
         let source = self.load_source(req.kind, &req.source, false).await?;
         let meta = Arc::new(Metainfo::parse(&source.bytes)?);
+        if req.kind == Kind::Air {
+            meta.ensure_names_fit()?;
+        }
         if let Some(hash) = self.merge_duplicate(&req, &meta).await? {
             return Ok((hash, None));
         }
@@ -3058,8 +3068,8 @@ impl Shared {
             .data_dir
             .join("torrents")
             .join(format!("{hash}.torrent"));
-        tokio::fs::write(&copy, &source.bytes)
-            .await
+        // Flushed, like the list: after a power cut a copy full of zeros stopped the torrent.
+        crate::store::write_atomic(&copy, &source.bytes)
             .with_context(|| format!("Could not save {}", copy.display()))?;
         let (peer_limit, seed_time_limit_mins, default_ratio) = {
             let settings = &self.store.lock().settings;
