@@ -928,6 +928,8 @@ struct State {
     previews: HashMap<String, MockTorrent>,
     prio: HashMap<String, HashMap<u32, Priority>>,
     extra_trackers: HashMap<String, Vec<String>>,
+    /// Trackers taken off with their state, by their address: "Undo" puts them back.
+    gone_trackers: HashMap<String, Tracker>,
     assoc: Associations,
     feeds: Vec<RssFeed>,
     rss_list: Vec<RssItem>,
@@ -1086,6 +1088,7 @@ impl State {
             previews: HashMap::new(),
             prio: HashMap::new(),
             extra_trackers: HashMap::new(),
+            gone_trackers: HashMap::new(),
             assoc: Associations {
                 torrent: false,
                 magnet: false,
@@ -2493,26 +2496,50 @@ impl State {
             .chain(extra)
             .enumerate()
             .map(|(index, url)| TrackerRow {
-                index: index as u32,
+                id: address_id(&url),
                 url,
                 tier: if index < n { 0 } else { 1 },
             })
             .collect())
     }
 
-    fn remove_tracker(&mut self, h: &str, index: u32) -> anyhow::Result<()> {
+    fn remove_tracker(&mut self, h: &str, id: u64) -> anyhow::Result<RemovedTracker> {
+        let rows = self.trackers(h)?;
+        let Some(at) = rows.iter().position(|r| r.id == id) else {
+            bail!("This tracker is not on the list any more");
+        };
+        let url = rows[at].url.clone();
         let t = self.find(h)?;
         let n = t.t.trackers.len();
-        let index = index as usize;
-        if index < n {
+        if at < n {
             if t.t.kind == Kind::Air && n == 1 {
                 bail!("This is the private torrent's only tracker; it can't be removed");
             }
-            t.t.trackers.remove(index);
-        } else if let Some(extra) = self.extra_trackers.get_mut(h)
-            && index - n < extra.len()
-        {
-            extra.remove(index - n);
+            let gone = t.t.trackers.remove(at);
+            self.gone_trackers.insert(url.clone(), gone);
+        } else if let Some(extra) = self.extra_trackers.get_mut(h) {
+            extra.remove(at - n);
+        }
+        self.emit();
+        Ok(RemovedTracker {
+            entry: bolttorrent_core::TrackerEntry {
+                url,
+                tier: rows[at].tier,
+            },
+            at,
+        })
+    }
+
+    fn restore_tracker(&mut self, h: &str, r: RemovedTracker) -> anyhow::Result<()> {
+        let gone = self.gone_trackers.remove(&r.entry.url);
+        let t = self.find(h)?;
+        let n = t.t.trackers.len();
+        match gone {
+            Some(tracker) => t.t.trackers.insert(r.at.min(n), tracker),
+            None => {
+                let extra = self.extra_trackers.entry(h.to_owned()).or_default();
+                extra.insert(r.at.saturating_sub(n).min(extra.len()), r.entry.url);
+            }
         }
         self.emit();
         Ok(())
@@ -2776,6 +2803,14 @@ fn is_peer_addr(s: &str) -> bool {
         && host
             .bytes()
             .all(|b| b.is_ascii_hexdigit() || b == b'.' || b == b':')
+}
+
+/// What `TrackerRow::id` holds: the address in a number.
+fn address_id(url: &str) -> u64 {
+    use std::hash::{DefaultHasher, Hash as _, Hasher as _};
+    let mut h = DefaultHasher::new();
+    url.hash(&mut h);
+    h.finish()
 }
 
 fn host_of(url: &str) -> String {
@@ -3421,8 +3456,12 @@ impl Backend for DemoBackend {
         })
     }
 
-    fn remove_tracker(&self, hash: &str, index: u32) -> Call<()> {
-        self.now(|s| s.remove_tracker(hash, index))
+    fn remove_tracker(&self, hash: &str, id: u64) -> Call<RemovedTracker> {
+        self.now(|s| s.remove_tracker(hash, id))
+    }
+
+    fn restore_tracker(&self, hash: &str, tracker: RemovedTracker) -> Call<()> {
+        self.now(|s| s.restore_tracker(hash, tracker))
     }
 
     fn reannounce(&self, hash: &str) -> Call<()> {

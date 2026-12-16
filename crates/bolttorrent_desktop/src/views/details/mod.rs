@@ -45,7 +45,7 @@ use crate::{
         TrackerRow,
     },
     i18n::{L, Lang, lang},
-    model::{AppModel, DetailsTab, ToastTone},
+    model::{AppModel, DetailsTab, ToastAction, ToastTone},
     present::{state_word, tone},
     theme::{self, Palette, glyph, size},
     views::tablo::{anim, state_icon},
@@ -81,6 +81,9 @@ type OnPick = Rc<dyn Fn(&mut DetailsView, usize, &mut Context<DetailsView>)>;
 /// How far the drawer travels from the window's right edge as it comes and goes: enough to
 /// say where it lives, short of a full slide.
 const DRAWER_TRAVEL: f32 = 36.;
+
+/// How long «Undo» stands after a tracker or an HTTP source was removed, in seconds.
+const UNDO_FOR: u32 = 6;
 
 /// A select whose choices are open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -159,13 +162,23 @@ pub struct DetailsView {
     peers_all: bool,
 
     tracker_rows: Option<Vec<TrackerRow>>,
-    /// The added addresses went in: empty the box on the next draw (it needs the window).
+    /// The added addresses went in, or another torrent opened: empty the box on the next draw
+    /// (it needs the window).
     clear_trackers_box: bool,
 
     inputs: Option<Inputs>,
     /// The torrent and language the boxes were filled for.
     inputs_for: Option<(String, Lang)>,
+    /// What the boxes were filled with: a box that still says it was not touched, and follows
+    /// the torrent when it changes elsewhere.
+    filled: options::Filled,
     category: String,
+    /// «Own» was pressed and its value is not in effect yet, by limit: what its box started
+    /// with. Nothing is sent to the engine before the value is confirmed (`share.rs`).
+    own_open: [Option<String>; 3],
+    /// The share limit's box loses the focus without its value being meant (Esc, a press of
+    /// another choice): leaving it applies nothing this once.
+    skip_blur: bool,
     moving: bool,
     popup: Option<Popup>,
     subs: Vec<Subscription>,
@@ -334,7 +347,10 @@ impl DetailsView {
             clear_trackers_box: false,
             inputs: None,
             inputs_for: None,
+            filled: Default::default(),
             category: String::new(),
+            own_open: Default::default(),
+            skip_blur: false,
             moving: false,
             popup: None,
             subs: Vec::new(),
@@ -395,6 +411,41 @@ impl DetailsView {
             }
         })
         .detach();
+    }
+
+    /// "… removed" with «Undo» in a toast: `back` puts the thing back (it works after this
+    /// view is gone too), then `reload` reads the list again if the torrent is still shown.
+    /// `failed` is what the toast says when it could not.
+    fn offer_back(
+        &self,
+        said: String,
+        failed: &'static str,
+        hash: String,
+        back: impl Fn(&Arc<dyn Backend>) -> Call<()> + 'static,
+        reload: fn(&mut Self, &mut Context<Self>),
+        cx: &mut Context<Self>,
+    ) {
+        let weak = cx.entity().downgrade();
+        let undo = ToastAction {
+            label: L("Undo", "Вернуть").to_owned(),
+            run: Rc::new(move |m: &mut AppModel, cx: &mut Context<AppModel>| {
+                let call = back(&m.backend());
+                let task = m.act(failed, call, cx);
+                let (weak, hash) = (weak.clone(), hash.clone());
+                cx.spawn(async move |_: WeakEntity<AppModel>, cx: &mut AsyncApp| {
+                    task.await;
+                    let _ = weak.update(cx, |this, cx| {
+                        if this.hash.as_deref() == Some(hash.as_str()) {
+                            reload(this, cx);
+                        }
+                    });
+                })
+                .detach();
+            }),
+        };
+        self.model.update(cx, |m, cx| {
+            m.toast(said, ToastTone::Info, Some(UNDO_FOR), Some(undo), cx);
+        });
     }
 
     // ---- a torrent in error ------------------------------------------------------------------
@@ -474,6 +525,9 @@ impl DetailsView {
         self.peer_sort = PeerSort::Up;
         self.peers_all = false;
         self.tracker_rows = None;
+        self.clear_trackers_box = true;
+        self.own_open = Default::default();
+        self.skip_blur = false;
         self.minutes = None;
         self.moving = false;
         self.popup = None;
@@ -824,6 +878,22 @@ impl DetailsView {
                     }
                 }));
         }
+        // Leaving the box of an own share limit applies it too.
+        for (s, which) in [
+            (&ratio, share::Which::Ratio),
+            (&seed_time, share::Which::Time),
+            (&idle, share::Which::Idle),
+        ] {
+            self.subs.push(cx.subscribe_in(
+                s,
+                window,
+                move |this, _, ev: &InputEvent, window, cx| {
+                    if matches!(ev, InputEvent::Blur) {
+                        this.left_own_limit(which, window, cx);
+                    }
+                },
+            ));
+        }
         let trackers = cx.new(|cx| {
             TextareaState::new(window, cx).placeholder("udp://tracker.example.org:1337/announce")
         });
@@ -874,6 +944,7 @@ impl DetailsView {
             i.trackers.focus_handle(cx),
         ];
         if boxes.iter().any(|f| f.is_focused(window)) || self.source_box_focused(window, cx) {
+            self.skip_blur = self.own_limit_focused(window, cx);
             window.focus(&self.focus, cx);
             cx.notify();
             return true;
@@ -881,56 +952,72 @@ impl DetailsView {
         false
     }
 
-    /// Fills the boxes from the torrent when another one opens; the placeholders follow the
-    /// language.
+    /// Fills the boxes from the torrent when another one opens, and the boxes nobody touched
+    /// when this one changes elsewhere (the edit window, a rule, the Web UI); the placeholders
+    /// follow the language.
     fn fill_inputs(&mut self, t: &Torrent, window: &mut Window, cx: &mut Context<Self>) {
         self.ensure_inputs(window, cx);
         let want = (t.info_hash.clone(), lang());
-        if self.inputs_for.as_ref() == Some(&want) {
+        let now = options::Filled::of(t);
+        let same_for = self.inputs_for.as_ref() == Some(&want);
+        if same_for && self.filled == now {
             return;
         }
         let new_torrent = self.inputs_for.as_ref().map(|x| &x.0) != Some(&t.info_hash);
         self.inputs_for = Some(want);
+        let was = std::mem::replace(&mut self.filled, now.clone());
         let Some(i) = &self.inputs else { return };
-        let num = |n: Option<u32>| n.map(|v| v.to_string()).unwrap_or_default();
-        let own_ratio = match t.share.ratio {
-            crate::api::LimitChoice::Own(r) => format!("{r:.1}"),
-            _ => String::new(),
-        };
-        let own_idle = match t.share.inactive_mins {
-            crate::api::LimitChoice::Own(m) => m.to_string(),
-            _ => String::new(),
-        };
-        let fields: [(&Entity<InputState>, String, String); 8] = [
+        type Same = fn(&str, &str) -> bool;
+        let fields: [(&Entity<InputState>, String, String, Same, String); 8] = [
             (
                 &i.name,
-                t.display_name.clone().unwrap_or_default(),
+                was.name,
+                now.name,
+                options::same_text,
                 t.original_name.clone(),
             ),
             (
                 &i.tags,
-                t.tags.join(", "),
+                was.tags,
+                now.tags,
+                options::same_tags,
                 L("e.g. linux, iso", "например, linux, iso").to_owned(),
             ),
-            (&i.up, num(t.up_limit_kib), "∞".into()),
-            (&i.down, num(t.down_limit_kib), "∞".into()),
-            (&i.peers, num(t.peer_limit), "∞".into()),
-            (&i.seed_time, num(t.seed_time_limit_mins), "∞".into()),
-            (&i.ratio, own_ratio, "2.0".into()),
-            (&i.idle, own_idle, "60".into()),
+            (&i.up, was.up, now.up, options::same_num, "∞".into()),
+            (&i.down, was.down, now.down, options::same_num, "∞".into()),
+            (&i.peers, was.peers, now.peers, options::same_num, "∞".into()),
+            (
+                &i.seed_time,
+                was.seed_time,
+                now.seed_time,
+                options::same_num,
+                "∞".into(),
+            ),
+            (
+                &i.ratio,
+                was.ratio,
+                now.ratio,
+                share::same_ratio,
+                "2.0".into(),
+            ),
+            (&i.idle, was.idle, now.idle, options::same_num, "60".into()),
         ];
-        for (s, value, placeholder) in fields {
+        for (s, was, now, same, placeholder) in fields {
             s.update(cx, |s, cx| {
-                if new_torrent {
-                    s.set_value(value, window, cx);
+                let untouched = was != now && {
+                    let v = s.value();
+                    same(&v, &was) || same(&v, &now)
+                };
+                if new_torrent || untouched {
+                    s.set_value(now, window, cx);
                 }
-                s.set_placeholder(placeholder, window, cx);
+                if !same_for {
+                    s.set_placeholder(placeholder, window, cx);
+                }
             });
         }
-        if new_torrent {
-            i.trackers
-                .update(cx, |s, cx| s.set_value(String::new(), window, cx));
-            self.category = t.category.clone().unwrap_or_default();
+        if new_torrent || self.category == was.category {
+            self.category = now.category;
         }
     }
 

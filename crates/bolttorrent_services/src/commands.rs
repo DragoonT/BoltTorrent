@@ -239,8 +239,20 @@ impl Services {
         self.state.engine.add_trackers(hash, urls).await
     }
 
-    pub async fn remove_tracker(&self, hash: &str, index: usize) -> Result<()> {
-        self.state.engine.remove_tracker(hash, index).await
+    pub async fn remove_tracker(
+        &self,
+        hash: &str,
+        id: u64,
+    ) -> Result<bolttorrent_core::RemovedTracker> {
+        self.state.engine.remove_tracker(hash, id).await
+    }
+
+    pub async fn restore_tracker(
+        &self,
+        hash: &str,
+        tracker: bolttorrent_core::RemovedTracker,
+    ) -> Result<()> {
+        self.state.engine.restore_tracker(hash, tracker).await
     }
 
     pub fn reannounce(&self, hash: &str) -> Result<()> {

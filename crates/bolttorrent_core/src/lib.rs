@@ -41,8 +41,8 @@ pub use share::{LimitChoice, SeedLimits, ShareAction, ShareSettings};
 pub use speed_rules::{AltSpeed, PeerRules};
 pub use status::{
     AirReach, ConnStat, DhtStats, Event, EventKind, FileRow, History, IntakeLink, Link, PeerDetail,
-    PeerRow, Sample, SeedState, SessionStats, Snapshot, TorrentInfo, TorrentRow, TrackerListRow,
-    TrackerRow, WindowShare, host_of,
+    PeerRow, RemovedTracker, Sample, SeedState, SessionStats, Snapshot, TorrentInfo, TorrentRow,
+    TrackerListRow, TrackerRow, WindowShare, host_of,
 };
 pub use store::{
     AirHour, Category, DailyArchive, DayHours, DayPeak, DayTotals, EncryptionMode, EngineSettings,

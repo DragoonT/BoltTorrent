@@ -23,6 +23,8 @@ use crate::{
     prefs::{Look, Prefs},
 };
 
+/// Round 21: the details, their share limits, boxes, trackers and HTTP sources.
+mod details;
 /// Round 13: the chart's marks, Classic's empty pane and toasts, Settings' two groups.
 mod marks_and_hints;
 /// Round 13, idea 10: the whole window by keyboard.

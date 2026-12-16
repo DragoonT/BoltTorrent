@@ -412,9 +412,14 @@ impl Backend for LiveBackend {
         self.call(async move |s| s.add_trackers(&hash, urls).await)
     }
 
-    fn remove_tracker(&self, hash: &str, index: u32) -> Call<()> {
+    fn remove_tracker(&self, hash: &str, id: u64) -> Call<RemovedTracker> {
         let hash = hash.to_owned();
-        self.call(async move |s| s.remove_tracker(&hash, index as usize).await)
+        self.call(async move |s| s.remove_tracker(&hash, id).await)
+    }
+
+    fn restore_tracker(&self, hash: &str, tracker: RemovedTracker) -> Call<()> {
+        let hash = hash.to_owned();
+        self.call(async move |s| s.restore_tracker(&hash, tracker).await)
     }
 
     fn reannounce(&self, hash: &str) -> Call<()> {
@@ -1352,9 +1357,9 @@ impl From<core::ConnStat> for ConnStat {
 impl From<core::TrackerListRow> for TrackerRow {
     fn from(v: core::TrackerListRow) -> Self {
         Self {
+            id: v.id,
             url: v.url,
             tier: v.tier,
-            index: v.index as u32,
         }
     }
 }

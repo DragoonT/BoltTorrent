@@ -396,7 +396,7 @@ impl DetailsView {
         );
         if !empty {
             apply = apply.on_click(cx.listener(move |this, _, _, cx| {
-                let (h, pick) = (h.clone(), pick.clone());
+                let (hash, h, pick) = (h.clone(), h.clone(), pick.clone());
                 let task = this.call(
                     L(
                         "Couldn't change the file selection",
@@ -409,8 +409,11 @@ impl DetailsView {
                     async move |this: gpui_kit::WeakEntity<Self>, cx: &mut gpui_kit::AsyncApp| {
                         if task.await.is_some() {
                             let _ = this.update(cx, |this, cx| {
-                                this.dirty = false;
-                                this.reload_files(cx);
+                                // Another torrent's ticks by now are not applied yet.
+                                if this.hash.as_deref() == Some(hash.as_str()) {
+                                    this.dirty = false;
+                                    this.reload_files(cx);
+                                }
                             });
                         }
                     },
