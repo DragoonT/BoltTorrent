@@ -2,6 +2,8 @@
 //! sessions are rebuilt from it when they start.
 
 use std::{collections::BTreeMap, path::PathBuf};
+pub mod recovery;
+mod writer;
 
 use anyhow::Context;
 pub use librqbit::EncryptionMode;
@@ -608,8 +610,10 @@ impl Seed {
     }
 }
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct Store {
+    #[serde(skip)]
+    writer: Option<writer::Writer>,
     #[serde(skip)]
     path: PathBuf,
     pub seeds: Vec<Seed>,
@@ -687,11 +691,17 @@ impl Store {
     }
 
     /// Writes through a temporary file so a crash cannot leave half a file.
-    pub fn save(&self) -> anyhow::Result<()> {
+    fn write_direct(&self) -> anyhow::Result<()> {
         if let Some(dir) = self.path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        save_json_with_backup(&self.path, self)
+        // Avoid megabytes of indentation in the selected-file arrays of large libraries.
+        // Both forms use the same schema and are accepted by every previous version.
+        if self.seeds.len() >= 1_000 {
+            write_generation::<Self>(&self.path, serde_json::to_vec(self)?)
+        } else {
+            save_json_with_backup(&self.path, self)
+        }
     }
 
     pub fn find(&self, info_hash: &str) -> Option<&Seed> {
@@ -724,7 +734,10 @@ pub fn save_json_with_backup<T: Serialize + serde::de::DeserializeOwned>(
     path: &std::path::Path,
     value: &T,
 ) -> anyhow::Result<()> {
-    let bytes = serde_json::to_vec_pretty(value)?;
+    write_generation::<T>(path, serde_json::to_vec_pretty(value)?)
+}
+
+fn write_generation<T: serde::de::DeserializeOwned>(path: &std::path::Path, bytes: Vec<u8>) -> anyhow::Result<()> {
     let backup = path.with_extension("json.bak");
     match std::fs::read(path) {
         Ok(old) => {
@@ -767,6 +780,42 @@ pub fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> anyhow::Result<()> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "manual large-library disk benchmark"]
+    fn large_library_writes() {
+        use std::time::Instant;
+        for count in [5000, 20000] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("seeds.json");
+            let mut store = Store::load(path.clone()).unwrap();
+            store.seeds = (0..count).map(|i| Seed {
+                info_hash: format!("{i:040x}"),
+                name: format!("Archive {i}"),
+                folder: dir.path().join(format!("data-{i}")),
+                torrent_file: dir.path().join(format!("{i}.torrent")),
+                only_files: Some((0..100).collect()),
+                ..Seed::default()
+            }).collect();
+            store.save().unwrap();
+            store.start_writer().unwrap();
+            let mut samples = Vec::new();
+            let mut locks = Vec::new();
+            for n in 1..=5 {
+                store.seeds[0].uploaded_total = n;
+                let t = Instant::now();
+                let receipt = store.enqueue().unwrap();
+                locks.push(t.elapsed().as_micros());
+                receipt.blocking_recv().unwrap().unwrap();
+                samples.push(t.elapsed().as_micros());
+            }
+            locks.sort();
+            println!("{count} rows, median lock {} us", locks[2]);
+            samples.sort();
+            println!("{count} rows, {} bytes, median save {} us", std::fs::metadata(&path).unwrap().len(), samples[2]);
+            assert_eq!(Store::load(path).unwrap().seeds[0].uploaded_total, 5);
+        }
+    }
 
     #[test]
     fn recovery_copy_is_validated_and_never_resumed_silently() {

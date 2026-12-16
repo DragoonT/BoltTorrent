@@ -9,6 +9,105 @@ fn picked(w: &mut Win) -> Vec<String> {
     w.read(|m| m.picked.clone())
 }
 
+fn populate(w: &mut Win, count: usize) {
+    w.update_model(|m, cx| {
+        let mut s = m.snap.as_deref().unwrap().clone();
+        let template = s
+            .torrents
+            .iter()
+            .find(|t| t.kind == m.mode)
+            .unwrap()
+            .clone();
+        s.torrents = (0..count)
+            .map(|i| {
+                let mut t = template.clone();
+                t.info_hash = format!("{i:040x}");
+                t.name = format!("Archive {i:05} • Копия");
+                t
+            })
+            .collect();
+        m.win.snap_at = None;
+        m.on_event(BackendEvent::Snapshot(Arc::new(s)), cx);
+    });
+    w.settle();
+}
+
+#[gpui_kit::test]
+fn long_lists_scroll_to_both_ends_then_filter_without_stale_spacers(cx: &mut TestAppContext) {
+    for (look, view) in [
+        (Look::Tablo, ViewMode::Rows),
+        (Look::Tablo, ViewMode::Table),
+        (Look::Classic, ViewMode::Table),
+    ] {
+        let mut w = open(cx, look);
+        w.update_model(|m, cx| m.set_view(view, cx));
+        populate(&mut w, 1200);
+        click_first_row(&mut w, look);
+        w.keys("home");
+        let first = selected(&mut w).unwrap();
+        let at = row_center(&mut w, &first);
+        w.cx.simulate_event(gpui_kit::ScrollEvent {
+            position: at,
+            delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(
+                gpui_kit::px(0.),
+                gpui_kit::px(-2400.),
+            )),
+            modifiers: Modifiers::none(),
+            touch_phase: gpui_kit::TouchPhase::Moved,
+            source: gpui_kit::ScrollSource::Pointer,
+        });
+        w.settle();
+        assert!(
+            w.cx.debug_bounds(format!("torrent-row-{first}").leak())
+                .is_none(),
+            "offscreen row was retained {look:?} {view:?}"
+        );
+        w.keys("end");
+        let last = selected(&mut w).unwrap();
+        assert_ne!(first, last);
+        let y = row_center(&mut w, &last).y.as_f32();
+        assert!(
+            y > 0. && y < crate::theme::size::WINDOW_DEFAULT.1,
+            "last row y={y} {look:?} {view:?}"
+        );
+        w.clip(&first);
+        w.keys("ctrl-f ctrl-v enter");
+        assert_eq!(selected(&mut w), Some(first.clone()));
+        assert!(row_center(&mut w, &first).y.as_f32() > 0.);
+    }
+}
+
+#[gpui_kit::test]
+#[ignore = "manual headless GPUI benchmark for 5k and 20k rows"]
+fn measure_large_windows(cx: &mut TestAppContext) {
+    use std::time::Instant;
+    for look in [Look::Tablo, Look::Classic] {
+        let mut w = open(cx, look);
+        for count in [5000, 20000] {
+            populate(&mut w, count);
+            click_first_row(&mut w, look);
+            let mut samples = Vec::new();
+            for key in ["end", "home", "end", "home", "end"] {
+                let t = Instant::now();
+                w.keys(key);
+                samples.push(t.elapsed().as_micros());
+            }
+            samples.sort();
+            w.keys("ctrl-f");
+            w.clip("Archive 00042");
+            let t = Instant::now();
+            w.keys("ctrl-v enter");
+            let search = t.elapsed().as_micros();
+            assert_eq!(selected(&mut w), Some(format!("{:040x}", 42)));
+            println!(
+                "{look:?} {count} rows: median jump {} us, paste+find {search} us",
+                samples[2]
+            );
+            w.keys("ctrl-f ctrl-a backspace escape");
+        }
+    }
+}
+
 fn row_center(w: &mut Win, hash: &str) -> Point<Pixels> {
     let selector = format!("torrent-row-{hash}").leak();
     w.cx.debug_bounds(selector).unwrap().center()

@@ -302,16 +302,16 @@ struct PaneDrag;
 struct SideDrag;
 
 /// What one frame of the layout reads from the model.
-pub(crate) struct Frame {
+pub(crate) struct Frame<'a> {
     pub mode: Kind,
     /// The network the rows are limited to; none when the merged list shows both.
     pub scope: Option<Kind>,
     pub ready: bool,
     pub stats_open: bool,
     /// The open network's torrents, in the engine's order.
-    pub all: Vec<Torrent>,
+    pub all: Vec<&'a Torrent>,
     /// What passes the filters, in the table's order.
-    pub rows: Vec<Torrent>,
+    pub rows: Vec<&'a Torrent>,
     pub selected: Option<String>,
     pub picked: Vec<String>,
     pub search: String,
@@ -340,7 +340,7 @@ pub struct ClassicView {
     filters_for: Option<Kind>,
     sort: Sort,
     /// The steady order of the table, its "#" numbers, and what they were worked out for.
-    order: Vec<String>,
+    order: Vec<usize>,
     numbers: HashMap<String, usize>,
     order_for: Option<(Option<Kind>, Sort, u64)>,
     /// The rows of the last frame, in order: the keys move through them.
@@ -513,7 +513,7 @@ impl ClassicView {
 
     // ---- reading -----------------------------------------------------------------------------
 
-    fn frame(&mut self, cx: &mut Context<Self>) -> Frame {
+    fn frame<'a>(&mut self, torrents: &'a [Torrent], cx: &mut Context<Self>) -> Frame<'a> {
         let m = self.model.read(cx);
         let mode = m.mode;
         if !m.merged() {
@@ -528,12 +528,7 @@ impl ClassicView {
             self.category = None;
             self.tracker = None;
         }
-        let all: Vec<Torrent> = m
-            .list_torrents()
-            .into_iter()
-            .filter(|t| scope.is_none_or(|k| t.kind == k))
-            .cloned()
-            .collect();
+        let all: Vec<&Torrent> = torrents.iter().filter(|t| scope.is_none_or(|k| t.kind == k)).collect();
         let mut f = Frame {
             mode,
             scope,
@@ -546,21 +541,11 @@ impl ClassicView {
             all,
         };
         self.reorder(&f, unix_now());
-        let by_hash: HashMap<&str, &Torrent> =
-            f.all.iter().map(|t| (t.info_hash.as_str(), t)).collect();
-        let q = f.search.trim().to_lowercase();
-        f.rows = self
-            .order
-            .iter()
-            .filter_map(|h| by_hash.get(h.as_str()).copied())
-            .filter(|t| {
-                self.passes(t)
-                    && (crate::views::list::find::search_matches(t, &q)
-                        || (!q.is_empty() && t.hash_matches(&q)))
-            })
-            .cloned()
-            .collect();
-        self.rows = f.rows.iter().map(|t| t.info_hash.clone()).collect();
+        let text = f.search.trim().to_lowercase();
+        let query = crate::views::list::find::Query::new(&text);
+        f.rows = self.order.iter().map(|&i| f.all[i])
+            .filter(|t| self.passes(t) && query.matches(t)).collect();
+        crate::views::list::sort::update_rows(&mut self.rows, &f.rows);
         if f.rows.len() < f.all.len() || self.net.is_some() {
             self.model.update(cx, |m, cx| {
                 m.retain_visible(&self.rows, cx);
@@ -1013,7 +998,8 @@ impl Render for ClassicView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let _prof = crate::prof::probe("classic");
         let p = theme::colors(cx);
-        let f = self.frame(cx);
+        let snapshot = self.model.read(cx).snap.clone();
+        let f = self.frame(snapshot.as_deref().map_or(&[], |s| &s.torrents), cx);
 
         // A row menu whose torrent went away closes.
         if self.row_menu.is_some() && f.all.is_empty() {

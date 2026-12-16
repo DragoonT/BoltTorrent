@@ -8,17 +8,35 @@ use crate::{api::Torrent, i18n::L};
 
 use super::sort::cmp_names;
 
-/// Whether `t` answers the search `q` (already trimmed and lowercased; empty: everything): its
-/// name, or its info hash when `q` looks like one (hex, at least 6 characters: a prefix or a
-/// part copied from somewhere).
-pub fn search_matches(t: &Torrent, q: &str) -> bool {
-    if q.is_empty() || t.name.to_lowercase().contains(q) {
-        return true;
-    }
-    q.len() >= 6
-        && q.bytes().all(|b| b.is_ascii_hexdigit())
-        && t.info_hash.to_ascii_lowercase().contains(q)
+/// Parse pasted magnets and hash prefixes once per edit, not once per torrent.
+pub(crate) struct Query<'a> {
+    text: &'a str,
+    prefix: Option<&'a str>,
+    partial_hash: bool,
 }
+
+impl<'a> Query<'a> {
+    /// Callers already trim and lowercase the query once per frame.
+    pub(crate) fn new(text: &'a str) -> Self {
+        let hash = text.rsplit_once("btmh:1220").or_else(|| text.rsplit_once("btih:"))
+            .map_or(text, |(_, h)| h).split(['&', ' ']).next().unwrap_or_default();
+        let prefix = (hash.len() >= 6 && hash.bytes().all(|b| b.is_ascii_hexdigit())).then_some(hash);
+        Self { text, prefix, partial_hash: hash == text }
+    }
+
+    pub(super) fn prefix_matches(&self, t: &Torrent) -> bool {
+        self.prefix.is_some_and(|q| t.hash_prefix(q))
+    }
+
+    pub(crate) fn matches(&self, t: &Torrent) -> bool {
+        self.text.is_empty() || self.prefix_matches(t)
+            || (self.partial_hash && self.prefix.is_some_and(|q| t.info_hash.as_bytes().windows(q.len()).any(|s| s.eq_ignore_ascii_case(q.as_bytes()))))
+            || t.name.to_lowercase().contains(self.text)
+    }
+}
+
+#[cfg(test)]
+fn search_matches(t: &Torrent, q: &str) -> bool { Query::new(q).matches(t) }
 
 /// A line of the tracker filter.
 #[derive(Clone, Debug, PartialEq, Eq)]

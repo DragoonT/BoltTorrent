@@ -951,20 +951,9 @@ pub struct LogLine {
 }
 
 impl Torrent {
-    /// The search box finds a torrent by its info hash too: the start of the v1 hash or of
-    /// the v2 one (BEP 52; a hybrid torrent has both), at least 6 hex digits, any case, as
-    /// pasted from a magnet link (`btih:`, `btmh:1220`) or on its own.
-    pub fn hash_matches(&self, query: &str) -> bool {
-        let q = query.trim().to_ascii_lowercase();
-        let q = q
-            .rsplit_once("btmh:1220")
-            .or_else(|| q.rsplit_once("btih:"))
-            .map_or(q.as_str(), |(_, h)| h);
-        let q = q.split(['&', ' ']).next().unwrap_or("");
-        if q.len() < 6 || !q.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return false;
-        }
-        let prefix = |h: &str| h.len() >= q.len() && h[..q.len()].eq_ignore_ascii_case(q);
+    /// Match an already validated prefix of the v1 or v2 info hash (BEP 52).
+    pub(crate) fn hash_prefix(&self, q: &str) -> bool {
+        let prefix = |h: &str| h.get(..q.len()).is_some_and(|p| p.eq_ignore_ascii_case(q));
         prefix(&self.info_hash) || self.info_hash_v2.as_deref().is_some_and(prefix)
     }
 }

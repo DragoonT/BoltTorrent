@@ -17,6 +17,9 @@ use bolttorrent_core::{
 
 use crate::state::AppState;
 
+#[cfg(windows)]
+mod windows;
+
 pub async fn run(state: Arc<AppState>) {
     loop {
         tokio::time::sleep(Duration::from_secs(3)).await;
@@ -44,10 +47,11 @@ pub async fn run(state: Arc<AppState>) {
                     continue;
                 }
                 // a file still being written (a browser download) waits for the next round
-                let Ok(metadata) = std::fs::metadata(&path) else {
+                let Ok(before) = Watched::open(&path) else {
                     continue;
                 };
-                if metadata
+                if before
+                    .metadata
                     .modified()
                     .ok()
                     .and_then(|t| t.elapsed().ok())
@@ -58,20 +62,15 @@ pub async fn run(state: Arc<AppState>) {
                 let settings = state.engine.snapshot().settings.clone();
                 let req = request(&path, Path::new(dir), &folder, &settings);
                 let result = state.engine.add_request(req).await;
-                // The download may have been replaced while the add was in flight. Leave
-                // that new file for the next scan, including in "always delete" mode.
-                if !unchanged(&path, &metadata) {
-                    continue;
-                }
                 if let Err(e) = &result {
                     tracing::warn!("Watch folder: could not add {}: {e:#}", path.display());
                 }
-                match finish(&path, result.is_ok(), settings.adding.watch_after) {
+                match finish(&path, before, result.is_ok(), settings.adding.watch_after) {
                     Err(e) => tracing::warn!("Watch folder: {e:#}"),
-                    Ok(()) if result.is_ok() => {
+                    Ok(true) if result.is_ok() => {
                         tracing::info!("Watch folder: added {}", path.display())
                     }
-                    Ok(()) => {}
+                    Ok(_) => {}
                 }
             }
         }
@@ -111,24 +110,77 @@ fn request(path: &Path, dir: &Path, download_dir: &str, settings: &EngineSetting
     }
 }
 
-fn unchanged(path: &Path, before: &std::fs::Metadata) -> bool {
-    std::fs::metadata(path).is_ok_and(|now| {
+struct Watched {
+    metadata: std::fs::Metadata,
+    // Keeping the original handle alive also prevents reuse of its file ID during the add.
+    #[cfg(windows)]
+    original: windows::File,
+}
+
+impl Watched {
+    fn open(path: &Path) -> std::io::Result<Self> {
+        #[cfg(windows)]
+        {
+            let original = windows::File::open(path, false)?;
+            Ok(Self {
+                metadata: original.handle.metadata()?,
+                original,
+            })
+        }
+        #[cfg(not(windows))]
+        {
+            Ok(Self {
+                metadata: path.metadata()?,
+            })
+        }
+    }
+
+    fn unchanged(&self, now: &std::fs::Metadata) -> bool {
+        let before = &self.metadata;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            if before.dev() != now.dev() || before.ino() != now.ino() {
+                return false;
+            }
+        }
         now.len() == before.len()
             && now.modified().ok() == before.modified().ok()
             && now.created().ok() == before.created().ok()
-    })
+    }
 }
 
-/// The .torrent file after the add: renamed to `.added` / `.error`, or deleted.
-fn finish(path: &Path, added: bool, after: TorrentFileAfter) -> anyhow::Result<()> {
+/// False leaves a replacement for the next scan, including in "always delete" mode.
+fn finish(
+    path: &Path,
+    before: Watched,
+    added: bool,
+    after: TorrentFileAfter,
+) -> anyhow::Result<bool> {
+    #[cfg(windows)]
+    let file = {
+        let file = windows::File::open(path, true)?;
+        if file.id != before.original.id || !before.unchanged(&file.handle.metadata()?) {
+            return Ok(false);
+        }
+        file
+    };
+    #[cfg(not(windows))]
+    if !before.unchanged(&path.metadata()?) {
+        return Ok(false);
+    }
     let delete = match after {
         TorrentFileAfter::Never => false,
         TorrentFileAfter::IfAdded => added,
         TorrentFileAfter::Always => true,
     };
     if delete {
-        return std::fs::remove_file(path)
-            .map_err(|e| anyhow::anyhow!("could not delete {}: {e}", path.display()));
+        #[cfg(windows)]
+        let result = file.delete();
+        #[cfg(not(windows))]
+        let result = std::fs::remove_file(path);
+        result.map_err(|e| anyhow::anyhow!("could not delete {}: {e}", path.display()))?;
+        return Ok(true);
     }
     let suffix = if added { ".added" } else { ".error" };
     for n in 0u32.. {
@@ -137,15 +189,18 @@ fn finish(path: &Path, added: bool, after: TorrentFileAfter) -> anyhow::Result<(
         if n != 0 {
             done.push(format!(".{n}"));
         }
-        match bolttorrent_core::disk::rename_noreplace(path, Path::new(&done)) {
-            Ok(()) => return Ok(()),
+        #[cfg(windows)]
+        let result = file.rename_noreplace(Path::new(&done));
+        #[cfg(not(windows))]
+        let result = bolttorrent_core::disk::rename_noreplace(path, Path::new(&done));
+        match result {
+            Ok(()) => return Ok(true),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(e) => anyhow::bail!("could not rename {}: {e}", path.display()),
         }
     }
     anyhow::bail!("no free archive name for {}", path.display())
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -186,17 +241,54 @@ mod tests {
         let file = dir.path().join("release.torrent");
         for suffix in ["added", "error"] {
             std::fs::write(&file, b"first").unwrap();
-            let before = std::fs::metadata(&file).unwrap();
-            assert!(unchanged(&file, &before));
-            finish(&file, suffix == "added", TorrentFileAfter::Never).unwrap();
+            let archive =
+                |before| finish(&file, before, suffix == "added", TorrentFileAfter::Never).unwrap();
+            assert!(archive(Watched::open(&file).unwrap()));
+            std::fs::write(&file, b"still writing").unwrap();
+            let before = Watched::open(&file).unwrap();
             std::fs::write(&file, b"second").unwrap();
-            assert!(!unchanged(&file, &before));
-            finish(&file, suffix == "added", TorrentFileAfter::Never).unwrap();
+            assert!(!archive(before));
+            assert!(archive(Watched::open(&file).unwrap()));
             let archived = |tail: &str| {
                 std::fs::read(dir.path().join(format!("release.torrent.{suffix}{tail}"))).unwrap()
             };
             assert_eq!(archived(""), b"first");
             assert_eq!(archived(".1"), b"second");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn replacement_with_identical_size_and_times_is_never_archived_or_deleted() {
+        use std::{fs::FileTimes, os::windows::fs::FileTimesExt};
+
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("release.torrent");
+        let next = dir.path().join("next");
+        for after in [
+            TorrentFileAfter::Never,
+            TorrentFileAfter::IfAdded,
+            TorrentFileAfter::Always,
+        ] {
+            std::fs::write(&file, b"first").unwrap();
+            let before = Watched::open(&file).unwrap();
+            let times = FileTimes::new()
+                .set_created(before.metadata.created().unwrap())
+                .set_modified(before.metadata.modified().unwrap());
+            std::fs::write(&next, b"other").unwrap();
+            std::fs::rename(&next, &file).unwrap();
+            std::fs::File::options()
+                .write(true)
+                .open(&file)
+                .unwrap()
+                .set_times(times)
+                .unwrap();
+            let replacement = Watched::open(&file).unwrap();
+            assert!(before.unchanged(&replacement.metadata)); // old size/time check alone passes
+            assert_ne!(before.original.id, replacement.original.id);
+            assert!(!finish(&file, before, true, after).unwrap());
+            assert_eq!(std::fs::read(&file).unwrap(), b"other");
+            assert!(!dir.path().join("release.torrent.added").exists());
         }
     }
 
@@ -209,16 +301,40 @@ mod tests {
             p
         };
         let a = file("a.torrent");
-        finish(&a, true, TorrentFileAfter::Never).unwrap();
+        finish(
+            &a,
+            Watched::open(&a).unwrap(),
+            true,
+            TorrentFileAfter::Never,
+        )
+        .unwrap();
         assert!(dir.path().join("a.torrent.added").exists() && !a.exists());
         let b = file("b.torrent");
-        finish(&b, false, TorrentFileAfter::IfAdded).unwrap();
+        finish(
+            &b,
+            Watched::open(&b).unwrap(),
+            false,
+            TorrentFileAfter::IfAdded,
+        )
+        .unwrap();
         assert!(dir.path().join("b.torrent.error").exists());
         let c = file("c.torrent");
-        finish(&c, true, TorrentFileAfter::IfAdded).unwrap();
+        finish(
+            &c,
+            Watched::open(&c).unwrap(),
+            true,
+            TorrentFileAfter::IfAdded,
+        )
+        .unwrap();
         assert!(!c.exists() && !dir.path().join("c.torrent.added").exists());
         let d = file("d.torrent");
-        finish(&d, false, TorrentFileAfter::Always).unwrap();
+        finish(
+            &d,
+            Watched::open(&d).unwrap(),
+            false,
+            TorrentFileAfter::Always,
+        )
+        .unwrap();
         assert!(!d.exists() && !dir.path().join("d.torrent.error").exists());
     }
 }

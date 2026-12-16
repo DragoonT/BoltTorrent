@@ -3,7 +3,7 @@ use super::*;
 use crate::share::{LimitChoice, SeedLimits, ShareAction};
 use std::fs;
 
-fn offline(root: &Path) -> Engine {
+pub(super) fn offline(root: &Path) -> Engine {
     let config = Config {
         data_dir: Some(root.join("state")),
         ..Config::default()
@@ -38,7 +38,7 @@ async fn download(engine: &Engine, root: &Path, name: &str, id: u8) -> anyhow::R
         .await
 }
 
-async fn setup() -> (tempfile::TempDir, Engine, String) {
+pub(super) async fn setup() -> (tempfile::TempDir, Engine, String) {
     let dir = tempfile::tempdir().unwrap();
     let engine = offline(dir.path());
     let hash = download(&engine, dir.path(), "file", 1).await.unwrap();
@@ -200,13 +200,13 @@ fn both_move_paths_preserve_a_destination_created_after_preflight() {
         done: 0,
         logged: Instant::now(),
     };
-    assert!(move_file(&src, &dst, &mut progress).is_err());
-    assert!(copy_to_volume(&src, &dst, &mut progress).is_err());
+    assert!(move_file(&src, &dst, &mut progress, None).is_err());
+    assert!(copy_to_volume(&src, &dst, &mut progress, None).is_err());
     assert_eq!(fs::read(&dst).unwrap(), b"keep");
     assert_eq!(fs::read(&src).unwrap(), b"data");
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
     let new = dir.path().join("new");
-    copy_to_volume(&src, &new, &mut progress).unwrap();
+    copy_to_volume(&src, &new, &mut progress, None).unwrap();
     assert_eq!(fs::read(new).unwrap(), b"data");
     assert!(!src.exists());
 }
@@ -219,9 +219,10 @@ fn rollback_only_returns_the_files_actually_transferred() {
     fs::create_dir(&src).unwrap();
     fs::write(src.join("file.!qB"), b"data").unwrap();
     let files = vec![("file".into(), 4), ("file.!qB".into(), 4)];
-    let moved = move_files(&src, &dst, files, false, "file").unwrap();
+    let journal = Journal::begin(dir.path(), "move", &src, &dst, &files).unwrap();
+    journal.transfer(true, "file").unwrap();
     fs::write(dst.join("file"), b"keep").unwrap();
-    move_files(&dst, &src, moved, false, "file").unwrap();
+    journal.transfer(false, "file").unwrap();
     assert_eq!(fs::read(src.join("file.!qB")).unwrap(), b"data");
     assert_eq!(fs::read(dst.join("file")).unwrap(), b"keep");
     assert!(!src.join("file").exists());

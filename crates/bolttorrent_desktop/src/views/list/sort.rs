@@ -50,43 +50,47 @@ pub fn paused_now(t: &Torrent) -> bool {
     matches!(t.state, StateName::Paused | StateName::Done)
 }
 
-/// Splits a name into runs of digits and of everything else, for the numeric name order.
-fn chunks(s: &str) -> Vec<(bool, String)> {
-    let mut out: Vec<(bool, String)> = Vec::new();
-    for c in s.chars() {
-        let digit = c.is_ascii_digit();
-        match out.last_mut() {
-            Some((d, run)) if *d == digit => run.push(c),
-            _ => out.push((digit, c.to_string())),
-        }
+/// Compare runs without allocating a vector or a string per run. A byte boundary
+/// between ASCII digits and other characters is always a UTF-8 character boundary.
+fn natural(mut a: &str, mut b: &str) -> Ordering {
+    fn split(s: &str) -> (&str, &str, bool) {
+        let digits = s.as_bytes()[0].is_ascii_digit();
+        let end = s.bytes().position(|b| b.is_ascii_digit() != digits).unwrap_or(s.len());
+        (&s[..end], &s[end..], digits)
     }
-    out
+    while !a.is_empty() && !b.is_empty() {
+        let (x, rest_a, dx) = split(a);
+        let (y, rest_b, dy) = split(b);
+        let cmp = if dx && dy {
+            let (x, y) = (x.trim_start_matches('0'), y.trim_start_matches('0'));
+            x.len().cmp(&y.len()).then_with(|| x.cmp(y))
+        } else { x.cmp(y) };
+        if cmp != Ordering::Equal { return cmp; }
+        (a, b) = (rest_a, rest_b);
+    }
+    a.len().cmp(&b.len())
 }
 
-/// `localeCompare`: letters without regard to case first, then case as a tie-break; with
-/// `numeric`, runs of digits compare as numbers ("Part 2" before "Part 10").
 pub fn cmp_names(a: &str, b: &str, numeric: bool) -> Ordering {
     let (la, lb) = (a.to_lowercase(), b.to_lowercase());
-    let base = if numeric {
-        let (ca, cb) = (chunks(&la), chunks(&lb));
-        let mut ord = Ordering::Equal;
-        for (x, y) in ca.iter().zip(cb.iter()) {
-            ord = match (x.0, y.0) {
-                (true, true) => {
-                    let (nx, ny) = (x.1.trim_start_matches('0'), y.1.trim_start_matches('0'));
-                    nx.len().cmp(&ny.len()).then_with(|| nx.cmp(ny))
-                }
-                _ => x.1.cmp(&y.1),
-            };
-            if ord != Ordering::Equal {
-                break;
-            }
-        }
-        ord.then_with(|| ca.len().cmp(&cb.len()))
-    } else {
-        la.cmp(&lb)
-    };
+    let base = if numeric { natural(&la, &lb) } else { la.cmp(&lb) };
     base.then_with(|| b.cmp(a))
+}
+
+/// The order key includes the ordered sequence of hashes. Keep only the permutation
+/// until it changes, so scrolling never needs a new hash map of the entire library.
+pub(crate) fn indices(all: &[&Torrent], sorted: &[&Torrent]) -> Vec<usize> {
+    let by_hash: std::collections::HashMap<_, _> = all.iter().enumerate()
+        .map(|(i, t)| (t.info_hash.as_str(), i)).collect();
+    sorted.iter().map(|t| by_hash[t.info_hash.as_str()]).collect()
+}
+
+pub(crate) fn update_rows(rows: &mut Vec<String>, visible: &[&Torrent]) {
+    rows.truncate(visible.len());
+    for (row, t) in rows.iter_mut().zip(visible) {
+        if *row != t.info_hash { row.clone_from(&t.info_hash); }
+    }
+    rows.extend(visible[rows.len()..].iter().map(|t| t.info_hash.clone()));
 }
 
 /// The tab's torrents in the order of `key` (`sorted` of List.tsx).
@@ -149,6 +153,11 @@ pub fn order_key(list: &[&Torrent], key: SortKey, now_unix: u64) -> u64 {
         SortKey::State | SortKey::Name | SortKey::Added | SortKey::Size => {
             for t in list {
                 t.info_hash.hash(&mut h);
+                t.name.hash(&mut h);
+                t.selected_bytes.hash(&mut h);
+                t.total_bytes.hash(&mut h);
+                t.added_unix.hash(&mut h);
+                t.finished_unix.hash(&mut h);
                 (t.state as u8).hash(&mut h);
                 t.queue_pos.hash(&mut h);
                 t.finished.hash(&mut h);
@@ -423,13 +432,14 @@ pub(crate) mod tests {
         t.info_hash = "514c76c1f27ec61ca8b37851bcd1cbf0b26cf120".into();
         t.info_hash_v2 =
             Some("518fbaf39b37020c896e8768a967da6d76bbd5ef7a02c761021b65a72c6cfa11".into());
-        assert!(t.hash_matches("514C76C1"));
-        assert!(t.hash_matches("518fbaf39b37020c896e8768a967da6d76bbd5ef7a02c761021b65a72c6cfa11"));
-        assert!(t.hash_matches("magnet:?xt=urn:btmh:1220518fbaf39b37&dn=x"));
-        assert!(t.hash_matches("xt=urn:btih:514c76c1f27e"));
-        assert!(!t.hash_matches("514c7"), "too short");
-        assert!(!t.hash_matches("hybrid"));
-        assert!(!t.hash_matches("518fbb"));
+        let hash_matches = |text: &str| super::super::find::Query::new(&text.to_lowercase()).prefix_matches(&t);
+        assert!(hash_matches("514C76C1"));
+        assert!(hash_matches("518fbaf39b37020c896e8768a967da6d76bbd5ef7a02c761021b65a72c6cfa11"));
+        assert!(hash_matches("magnet:?xt=urn:btmh:1220518fbaf39b37&dn=x"));
+        assert!(hash_matches("xt=urn:btih:514c76c1f27e"));
+        assert!(!hash_matches("514c7"), "too short");
+        assert!(!hash_matches("hybrid"));
+        assert!(!hash_matches("518fbb"));
     }
 
     fn names(v: &[&Torrent]) -> Vec<String> {
@@ -492,6 +502,20 @@ pub(crate) mod tests {
             names(&sorted(&list, Kind::Intake, SortKey::Speed)),
             ["down", "up only"]
         );
+    }
+
+    #[test]
+    fn renamed_or_resized_torrents_refresh_the_order_without_a_state_change() {
+        let mut a = torrent("Part 3", Kind::Intake, StateName::Downloading);
+        let b = torrent("Part 12", Kind::Intake, StateName::Downloading);
+        let before = order_key(&[&a, &b], SortKey::Name, 1);
+        a.name = "Part 25".into();
+        assert_ne!(before, order_key(&[&a, &b], SortKey::Name, 1));
+        let sizes = order_key(&[&a, &b], SortKey::Size, 1);
+        a.selected_bytes += 1;
+        assert_ne!(sizes, order_key(&[&a, &b], SortKey::Size, 1));
+        let rows = [&a, &b];
+        assert_eq!(indices(&rows, &sorted(&rows, Kind::Intake, SortKey::Name)), [1, 0]);
     }
 
     #[test]

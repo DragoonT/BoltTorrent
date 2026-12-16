@@ -93,8 +93,11 @@ impl ListView {
             .flex_col();
         let n = f.rows.len();
         // One strip width for every row, so the strips stand in one column.
-        let strip = self.strip_width(&f.rows, window);
-        for (i, t) in f.rows.iter().enumerate() {
+        let shown = super::viewport::Rows::new(&self.scroll, n, crate::theme::row_h(52.), window);
+        let strip = self.strip_width(&f.rows[shown.range.clone()], window);
+        list = list.children(shown.before());
+        for i in shown.range.clone() {
+            let t = f.rows[i];
             let share = f.shares.as_ref().and_then(|s| s.get(&t.info_hash));
             let marks = Marks {
                 selected: f.selected.as_deref() == Some(t.info_hash.as_str()),
@@ -128,7 +131,7 @@ impl ListView {
             .border_color(p.line)
             .bg(p.bg_2)
             .overflow_hidden()
-            .child(list.children(extra))
+            .child(list.children(shown.after()).children(extra))
             .children(crate::views::dialogs::scroll_thumb(&self.scroll, p.line_2))
             // A row scrolled half under a corner keeps it round.
             .child(crate::views::dialogs::round_corners(
@@ -142,7 +145,7 @@ impl ListView {
 
     /// The strip's width in every row of the list now (round 13, «Полоса уступает»): see
     /// [`strip_for`], with the widest name of `rows` and its pills.
-    fn strip_width(&self, rows: &[Torrent], window: &mut Window) -> Option<f32> {
+    fn strip_width(&self, rows: &[&Torrent], window: &mut Window) -> Option<f32> {
         let width = self.scroll.bounds().size.width.as_f32();
         if width <= 0. {
             // Not laid out yet: the first frame draws it whole.

@@ -46,7 +46,12 @@ impl Engine {
 
     /// Saves the list now (before a shutdown that may be cut short).
     pub fn save_now(&self) {
-        self.shared.save_logged();
+        if let Err(e) = self.shared.store.lock().save() {
+            tracing::warn!("Could not save seeds.json: {e:#}");
+        }
+        if let Err(e) = self.shared.telemetry.lock().save_events() {
+            tracing::warn!("Could not save events.json: {e:#}");
+        }
     }
 
     /// Start paused, Mark-of-the-Web, peer timeouts and DHT entry points. Timeouts and entry

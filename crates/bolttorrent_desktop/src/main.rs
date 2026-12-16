@@ -17,6 +17,8 @@ mod model;
 mod model_update;
 mod motion;
 mod prefs;
+#[path = "../../recover_list.rs"]
+mod recover_list;
 mod present;
 mod prof;
 mod shell;
@@ -33,7 +35,7 @@ mod input_tests;
 
 use std::{ffi::OsString, path::Path, sync::Arc, time::Duration};
 
-use bolttorrent_core::{Config, Engine, SystemProbe};
+use bolttorrent_core::{Config, SystemProbe};
 use bolttorrent_services::{Logging, Services};
 
 use api::{
@@ -198,7 +200,9 @@ fn run_live(mut args: cli::Args) -> anyhow::Result<i32> {
     );
     let handle = rt.handle();
     let probe = Arc::new(SystemProbe::new(cfg.interface.clone()));
-    let engine = Arc::new(Engine::start(cfg, probe, handle.clone())?);
+    let Some(engine) = recover_list::start(cfg, probe, handle.clone(), !args.offscreen,
+        args.lang.map(|l| l == i18n::Lang::Ru))? else { return Ok(0) };
+    let engine = Arc::new(engine);
     let offscreen = args.offscreen;
     let services = Services::new(engine, handle.clone(), &config_path, logging, offscreen);
     let (win_tx, win_rx) = async_channel::unbounded::<WindowAction>();

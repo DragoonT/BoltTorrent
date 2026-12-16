@@ -897,7 +897,10 @@ async fn real_adapter_end_to_end_and_socket_audit() {
     let torrent_path = write_torrent(tmp.path(), &rel);
     let mut cfg = test_config(tmp.path());
     cfg.interface = name.clone();
-    let engine = Engine::start(cfg, Arc::new(probe), tokio::runtime::Handle::current()).unwrap();
+    // The test can withhold the real probe's result from this engine alone. The Windows
+    // adapter and the user's running seeding session stay up throughout the test.
+    let gate = FakeProbe::new(&name, true);
+    let engine = Engine::start(cfg, gate.clone(), tokio::runtime::Handle::current()).unwrap();
     wait_link(&engine).await;
     engine.add(torrent_path, rel.parent.clone()).await.unwrap();
     wait_until("seeding", 30, || {
@@ -961,6 +964,30 @@ async fn real_adapter_end_to_end_and_socket_audit() {
         );
     }
     assert_eq!(wildcard_udp, 1, "Intake's UDP tracker client");
+    gate.up.store(false, Ordering::SeqCst);
+    wait_until("Air waits for the real adapter", 12, || {
+        matches!(engine.snapshot().link, Link::Waiting { .. })
+            && row(&engine, &rel.info_hash).state == SeedState::WaitingAdapter
+    }).await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert!(TcpStream::connect(listen).await.is_err(), "old socket still open");
+    let stopped = tracker.announces_for(&rel.info_hash).len();
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert_eq!(tracker.announces_for(&rel.info_hash).len(), stopped);
+    assert_eq!(self::intake_port(&engine), intake_port);
+    probe.probe().expect("Windows adapter remained present");
+    gate.up.store(true, Ordering::SeqCst);
+    wait_until("Air restored on the same adapter", 30, || {
+        row(&engine, &rel.info_hash).state == SeedState::Seeding
+            && tracker.announces_for(&rel.info_hash).len() > stopped
+    }).await;
+    let Link::Up { listen: Some(back), .. } = engine.snapshot().link else {
+        panic!("Air did not resume listening")
+    };
+    assert_eq!(back.ip(), ip);
+    TcpStream::connect(back).await.expect("restored listener");
+    assert!(tracker.announces_for(&rel.info_hash).iter().all(|a| a.from.ip() == ip));
+    assert_eq!(self::intake_port(&engine), intake_port);
     engine.shutdown().await;
 }
 

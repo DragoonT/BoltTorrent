@@ -173,7 +173,7 @@ pub struct Rule {
     pub take_state: bool,
 }
 
-#[derive(Serialize, Deserialize, Default, Clone)]
+#[derive(Serialize, Deserialize, Default)]
 #[serde(default)]
 struct Data {
     feeds: Vec<Feed>,
@@ -549,11 +549,11 @@ impl Rss {
         if !(lower.starts_with("http://") || lower.starts_with("https://")) || url.len() < 10 {
             bail!("Use an http:// or https:// address of the feed");
         }
-        let mut active = self.data.lock();
-        if active.feeds.iter().any(|f| f.url == url) {
+        let mut d = self.data.lock();
+        if d.feeds.iter().any(|f| f.url == url) {
             bail!("This feed is already in the list");
         }
-        let mut d = active.clone();
+        let old_rules = d.rules.clone();
         let id = files::new_id(url);
         d.feeds.push(Feed {
             id: id.clone(),
@@ -574,24 +574,34 @@ impl Rss {
                 }
             }
         }
-        files::save(&self.file, &d)?;
-        *active = d;
-        drop(active);
+        if let Err(e) = files::save(&self.file, &*d) {
+            d.rules = old_rules;
+            d.feeds.pop();
+            return Err(e);
+        }
+        drop(d);
         self.bump();
         self.wake.notify_one();
         Ok(id)
     }
 
     pub fn remove_feed(&self, id: &str) -> anyhow::Result<()> {
-        let mut active = self.data.lock();
-        let index = active
+        let mut d = self.data.lock();
+        let index = d
             .feeds
             .iter()
             .position(|f| f.id == id)
             .context("No such feed")?;
-        let mut d = active.clone();
+        let old_rules = d.rules.clone();
         let removed = d.feeds.remove(index);
-        d.items.retain(|i| i.feed_id != id);
+        // Move article ownership instead of duplicating every title, URL and link list.
+        let mut removed_items = Vec::new();
+        let items = std::mem::take(&mut d.items);
+        d.items = Vec::with_capacity(items.len());
+        for (i, article) in items.into_iter().enumerate() {
+            if article.feed_id == id { removed_items.push((i, article)); }
+            else { d.items.push(article); }
+        }
         // An empty filter matches ALL feeds. Use the same pending URL as imported
         // rules so removing a feed can never widen a rule to unrelated downloads.
         for r in &mut d.rules {
@@ -601,9 +611,20 @@ impl Rss {
                 }
             }
         }
-        files::save(&self.file, &d)?;
-        *active = d;
-        drop(active);
+        if let Err(e) = files::save(&self.file, &*d) {
+            d.rules = old_rules;
+            d.feeds.insert(index, removed);
+            let mut retained = std::mem::take(&mut d.items).into_iter();
+            let mut restored = Vec::with_capacity(retained.len() + removed_items.len());
+            for (at, item) in removed_items {
+                restored.extend(retained.by_ref().take(at - restored.len()));
+                restored.push(item);
+            }
+            restored.extend(retained);
+            d.items = restored;
+            return Err(e);
+        }
+        drop(d);
         self.bump();
         Ok(())
     }
@@ -641,8 +662,9 @@ impl Rss {
 
     /// Folders, the order of feeds and folders, and read marks.
     pub fn feed_op(&self, op: FeedOp) -> anyhow::Result<()> {
-        let mut active = self.data.lock();
-        let mut d = active.clone();
+        let mut d = self.data.lock();
+        let before = (d.feeds.clone(), d.folders.clone());
+        let mut marked = Vec::new();
         match op {
             FeedOp::AddFolder(path) => {
                 let path = clean_folder(&path);
@@ -756,22 +778,26 @@ impl Rss {
                         .map(|f| f.id.clone())
                         .collect()
                 });
-                for i in &mut d.items {
+                for (index, i) in d.items.iter_mut().enumerate() {
                     let hit = match (&item, &feed, &in_folder) {
                         (Some(id), _, _) => i.id == *id,
                         (None, Some(f), _) => i.feed_id == *f,
                         (None, None, Some(set)) => set.contains(&i.feed_id),
                         (None, None, None) => true,
                     };
-                    if hit {
+                    if hit && !i.read {
+                        marked.push(index);
                         i.read = true;
                     }
                 }
             }
         }
-        files::save(&self.file, &d)?;
-        *active = d;
-        drop(active);
+        if let Err(e) = files::save(&self.file, &*d) {
+            (d.feeds, d.folders) = before;
+            for index in marked { d.items[index].read = false; }
+            return Err(e);
+        }
+        drop(d);
         self.bump();
         Ok(())
     }
@@ -1415,6 +1441,9 @@ impl crate::Services {
         crate::rss_qb::import(json, &self.state.rss.feed_urls())
     }
 }
+
+#[cfg(test)]
+mod large_tests;
 
 #[cfg(test)]
 mod tests {

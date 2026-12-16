@@ -343,11 +343,21 @@ and UDP trackers over I2P; read cache statistics (rqbit has no read cache).
 
 Seeds and settings live in `%APPDATA%\bolttorrent` and survive updates and uninstalling.
 
-**Recovering a damaged list**. BoltTorrent keeps the previous torrent list in `seeds.json.bak` in the data
-folder. If the main list is damaged, startup stops so you can check the backup. With BoltTorrent closed,
-rename the damaged `seeds.json` to keep it safe. Check the torrents and paths in the backup. If they are
-correct, copy `seeds.json.bak` to `seeds.json` and start the app. The backup covers the list and engine
-settings. Downloaded files are stored separately.
+### Recovering your torrent list
+
+If `seeds.json` is missing or damaged and the data folder contains a readable `seeds.json.bak`,
+BoltTorrent offers to restore it at startup. The dialog shows the backup date and task counts by
+network. When the original entries can still be read, it also shows how many tasks differ.
+
+* **No** closes the app without restoring anything. This is the default.
+* **Yes** keeps any damaged original as `seeds.json.damaged-…`, restores the list and engine
+  settings and starts the app. Old tasks and automated actions may return. Downloaded files are
+  stored separately.
+
+If the app stopped during a **file move**, reconnect both drives and start BoltTorrent. Before
+downloads start, BoltTorrent checks the files against its journal in `moves`. If the new folder
+had yet to be saved, verified files return to the original folder. If a drive or an expected file
+has been replaced, startup stops and the journal stays available for another attempt.
 
 > [!NOTE]
 > The files have no Windows code signature yet, so SmartScreen may stop the first start: **More info →

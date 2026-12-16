@@ -9,6 +9,7 @@ pub(crate) mod actions;
 pub(crate) mod find;
 pub(crate) mod menu;
 mod row;
+pub(crate) mod viewport;
 pub(crate) mod sort;
 mod table;
 mod ui;
@@ -185,7 +186,7 @@ struct Gone {
 }
 
 /// What one frame of the list reads from the model.
-struct Frame {
+struct Frame<'a> {
     /// What the tiles speak of; in the merged tab the list shows both networks (`scope`).
     mode: Kind,
     /// The network the list is limited to; none in the merged tab.
@@ -201,8 +202,8 @@ struct Frame {
     brush: bool,
     shares: Option<HashMap<String, WindowShare>>,
     side_open: bool,
-    all: Vec<Torrent>,
-    rows: Vec<Torrent>,
+    all: Vec<&'a Torrent>,
+    rows: Vec<&'a Torrent>,
     cats: Vec<String>,
     queue: HashMap<String, u32>,
     now: u64,
@@ -223,7 +224,7 @@ pub struct ListView {
     asked: Vec<UiEvent>,
     scroll: ScrollHandle,
     /// The steady order (hashes) and what it was worked out for.
-    order: Vec<String>,
+    order: Vec<usize>,
     order_for: Option<(Option<Kind>, SortKey, u64)>,
     /// The visible rows of the last frame, in order: the keys move through them.
     rows: Vec<String>,
@@ -338,9 +339,11 @@ impl ListView {
         if !m.shown {
             return (m.backend(), Vec::new());
         }
+        let h = if m.view == ViewMode::Rows { theme::row_h(52.) } else { 34. };
+        let first = ((-self.scroll.offset().y.as_f32() / h).floor() as usize).saturating_sub(1);
         let wanted: Vec<String> = self
             .rows
-            .iter()
+            .iter().skip(first).take(100)
             .filter_map(|h| m.torrent(h))
             .filter(|t| {
                 t.kind == Kind::Intake
@@ -437,11 +440,11 @@ impl ListView {
 
     // ---- reading -------------------------------------------------------------------------
 
-    fn frame(&mut self, cx: &mut Context<Self>) -> Frame {
+    fn frame<'a>(&mut self, torrents: &'a [Torrent], cx: &mut Context<Self>) -> Frame<'a> {
         let m = self.model.read(cx);
         let mode = m.mode;
         let scope = m.scope();
-        let all: Vec<Torrent> = m.list_torrents().into_iter().cloned().collect();
+        let all: Vec<&Torrent> = torrents.iter().filter(|t| scope.is_none_or(|k| t.kind == k)).collect();
         let sort = m.cur_sort();
         let filter = m.cur_filter();
         let cats = categories(m);
@@ -468,31 +471,17 @@ impl ListView {
             now: unix_now(),
         };
 
-        let refs: Vec<&Torrent> = f.all.iter().collect();
-        let key = (scope, sort, order_key(&refs, sort, f.now));
+        let key = (scope, sort, order_key(&f.all, sort, f.now));
         if self.order_for != Some(key) {
-            self.order = sorted_in(&refs, scope, sort)
-                .into_iter()
-                .map(|t| t.info_hash.clone())
-                .collect();
+            self.order = sort::indices(&f.all, &sorted_in(&f.all, scope, sort));
             self.order_for = Some(key);
         }
-        f.queue = queue_numbers(&refs).into_iter().collect();
-        let by_hash: HashMap<&str, &Torrent> =
-            f.all.iter().map(|t| (t.info_hash.as_str(), t)).collect();
-        let q = f.search.trim().to_lowercase();
-        f.rows = self
-            .order
-            .iter()
-            .filter_map(|h| by_hash.get(h.as_str()).copied())
-            .filter(|t| {
-                passes_in(scope, filter, t)
-                    && self.cat.passes(t)
-                    && (find::search_matches(t, &q) || (!q.is_empty() && t.hash_matches(&q)))
-            })
-            .cloned()
-            .collect();
-        self.rows = f.rows.iter().map(|t| t.info_hash.clone()).collect();
+        f.queue = queue_numbers(&f.all).into_iter().collect();
+        let text = f.search.trim().to_lowercase();
+        let query = crate::views::list::find::Query::new(&text);
+        f.rows = self.order.iter().map(|&i| f.all[i])
+            .filter(|t| passes_in(scope, filter, t) && self.cat.passes(t) && query.matches(t)).collect();
+        crate::views::list::sort::update_rows(&mut self.rows, &f.rows);
         if f.rows.len() < f.all.len() {
             self.model.update(cx, |m, cx| {
                 m.retain_visible(&self.rows, cx);
@@ -1028,9 +1017,9 @@ impl ListView {
         } else {
             String::new()
         };
-        let all: Vec<&Torrent> = f.all.iter().collect();
+        let all = &f.all;
         let chips = if n_all > 0 {
-            chip_list(f.scope, f.filter, &all)
+            chip_list(f.scope, f.filter, all)
         } else {
             Vec::new()
         };
@@ -1649,6 +1638,7 @@ impl ListView {
         let list: Vec<&Torrent> = f
             .all
             .iter()
+            .copied()
             .filter(|t| picked.contains(&t.info_hash))
             .collect();
         let size: u64 = list.iter().map(|t| t.selected_bytes).sum();
@@ -2299,7 +2289,8 @@ impl Render for ListView {
         let _prof = crate::prof::probe("list");
         self.answer(window, cx);
         let p = theme::colors(cx);
-        let f = self.frame(cx);
+        let snapshot = self.model.read(cx).snap.clone();
+        let f = self.frame(snapshot.as_deref().map_or(&[], |s| &s.torrents), cx);
 
         // A row menu whose torrent went away closes.
         if let Some(Popup {
@@ -2327,7 +2318,8 @@ impl Render for ListView {
             if let Some(sel) = &f.selected
                 && let Some(i) = f.rows.iter().position(|t| &t.info_hash == sel)
             {
-                self.scroll.scroll_to_item(i);
+                let h = if f.view == ViewMode::Rows { theme::row_h(52.) } else { 34. };
+                viewport::Rows::reveal(&self.scroll, i, h);
             }
             self.scrolled_to = f.selected.clone();
         }

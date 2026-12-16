@@ -402,26 +402,23 @@ impl ClassicView {
     /// The steady order and the "#" numbers, worked out again only when the set, a state or
     /// the queue changes (or every few seconds for orders that follow speeds).
     pub(super) fn reorder(&mut self, f: &Frame, now: u64) {
-        let refs: Vec<&Torrent> = f.all.iter().collect();
+        let refs = &f.all;
         let by = if self.sort.col.steady() {
             SortKey::State
         } else {
             SortKey::Speed
         };
-        let key = (f.scope, self.sort, order_key(&refs, by, now));
+        let key = (f.scope, self.sort, order_key(refs, by, now));
         if self.order_for == Some(key) {
             return;
         }
-        let base = sorted_in(&refs, f.scope, SortKey::State);
+        let base = sorted_in(refs, f.scope, SortKey::State);
         self.numbers = base
             .iter()
             .enumerate()
             .map(|(i, t)| (t.info_hash.clone(), i + 1))
             .collect();
-        self.order = order(&base, self.sort)
-            .into_iter()
-            .map(|t| t.info_hash.clone())
-            .collect();
+        self.order = crate::views::list::sort::indices(refs, &order(&base, self.sort));
         self.order_for = Some(key);
     }
 
@@ -1393,7 +1390,7 @@ impl ClassicView {
             if let Some(sel) = &f.selected
                 && let Some(i) = f.rows.iter().position(|t| &t.info_hash == sel)
             {
-                self.scroll.scroll_to_item(i);
+                crate::views::list::viewport::Rows::reveal(&self.scroll, i, theme::row_h(ROW_H));
             }
             self.scrolled_to = f.selected.clone();
         }
@@ -1422,7 +1419,9 @@ impl ClassicView {
                 .track_scroll(&self.scroll)
                 .flex()
                 .flex_col();
-            for t in &f.rows {
+            let shown = crate::views::list::viewport::Rows::new(&self.scroll, f.rows.len(), theme::row_h(ROW_H), window);
+            list = list.children(shown.before());
+            for &t in &f.rows[shown.range.clone()] {
                 let h = t.info_hash.as_str();
                 let picked = f.picked.iter().any(|x| x == h);
                 let cursor = f.selected.as_deref() == Some(h);
@@ -1435,7 +1434,7 @@ impl ClassicView {
                 .min_h_0()
                 .flex()
                 .flex_col()
-                .child(list)
+                .child(list.children(shown.after()))
                 .children(crate::views::dialogs::scroll_thumb(&self.scroll, p.line_2))
                 .into_any_element()
         };
