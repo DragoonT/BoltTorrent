@@ -2,7 +2,11 @@
 //! call (so Air's rules apply as in the window: what Air refuses answers 409 with the engine's
 //! words).
 
-use std::{collections::HashSet, path::PathBuf, sync::Arc};
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use hyper::StatusCode;
 use serde_json::{Map, Value, json};
@@ -483,6 +487,11 @@ fn remember_tags(state: &AppState, new: &[String]) {
     }
 }
 
+/// One folder written two ways: letter case, the kind of slash and one at the end do not count.
+fn same_folder(a: &str, b: &str) -> bool {
+    Path::new(&a.to_lowercase()) == Path::new(&b.to_lowercase())
+}
+
 /// Moves the torrents' files to `folder`. The answer comes at once, as in qBittorrent: copying
 /// to another disk can take hours. What goes wrong then is written into the journal.
 async fn set_location(ctx: &Ctx<'_>, folder: PathBuf) -> ApiResult {
@@ -499,7 +508,7 @@ async fn set_location(ctx: &Ctx<'_>, folder: PathBuf) -> ApiResult {
         }
         let (now_in, ..) = qb::paths(&t, &qb::static_info(ctx.state, &h));
         // a torrent that is there already has nothing to move
-        if PathBuf::from(now_in.to_lowercase()) != PathBuf::from(folder.to_string_lossy().to_lowercase()) {
+        if !same_folder(&now_in, &folder.to_string_lossy()) {
             moves.push(h);
         }
     }
@@ -1345,26 +1354,6 @@ async fn edit_category(ctx: &Ctx<'_>, create: bool) -> ApiResult {
 
 // ---- web seeds --------------------------------------------------------------------------------
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_file_name_in_any_alphabet() {
-        assert_eq!(
-            attachment("Debian (12).torrent"),
-            "attachment; filename=\"Debian (12).torrent\"; filename*=UTF-8''Debian%20%2812%29.torrent"
-        );
-        let h = attachment("Фильм: \"1\"\n.torrent");
-        assert_eq!(
-            h,
-            "attachment; filename=\"______ _1__.torrent\"; \
-             filename*=UTF-8''%D0%A4%D0%B8%D0%BB%D1%8C%D0%BC_%20_1__.torrent"
-        );
-        assert!(hyper::header::HeaderValue::from_str(&h).is_ok());
-    }
-}
-
 /// A web seed address qBittorrent accepts: http or https with a host.
 fn web_seed_url(u: &str) -> Result<String, ApiError> {
     let u = u.trim();
@@ -1414,4 +1403,31 @@ async fn web_seeds(ctx: &Ctx<'_>, name: &str) -> ApiResult {
     }
     engine.set_web_seeds(&t.info_hash, list).await?;
     Ok(Reply::ok())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_written_another_way_is_the_same() {
+        assert!(same_folder("D:\\Фильмы\\TV", "d:/фильмы/tv/"));
+        assert!(!same_folder("D:\\Films", "D:\\Films\\TV"));
+    }
+
+    #[test]
+    fn a_file_name_in_any_alphabet() {
+        assert_eq!(
+            attachment("Debian (12).torrent"),
+            "attachment; filename=\"Debian (12).torrent\"; filename*=UTF-8''Debian%20%2812%29.torrent"
+        );
+        let h = attachment("Фильм: \"1\"\n.torrent");
+        assert_eq!(
+            h,
+            "attachment; filename=\"______ _1__.torrent\"; \
+             filename*=UTF-8''%D0%A4%D0%B8%D0%BB%D1%8C%D0%BC_%20_1__.torrent"
+        );
+        assert!(hyper::header::HeaderValue::from_str(&h).is_ok());
+    }
 }

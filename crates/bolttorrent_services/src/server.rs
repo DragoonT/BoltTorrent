@@ -380,9 +380,8 @@ async fn answer(
     door: Door,
     token: &str,
 ) -> anyhow::Result<()> {
-    let mut stream = stream;
     if !req.host_ok {
-        return reply(&mut stream, "403 Forbidden", "text/plain", b"forbidden").await;
+        return reply(stream, "403 Forbidden", "text/plain", b"forbidden").await;
     }
     let path = req.path.split('?').next().unwrap_or("/").to_owned();
     let seg: Vec<&str> = path.trim_matches('/').split('/').collect();
@@ -394,7 +393,7 @@ async fn answer(
         match &seg[2..] {
             ["stream", hash, idx] => {
                 let idx: usize = or_refuse(BAD_REQUEST, idx.parse().context("Invalid file index"))?;
-                return stream_file(&mut stream, state, hash, idx, req.range, head_only).await;
+                return stream_file(stream, state, hash, idx, req.range, head_only).await;
             }
             ["playlist", name] => {
                 let hash = name.trim_end_matches(".m3u8");
@@ -402,17 +401,17 @@ async fn answer(
                 let streams = or_refuse(CONFLICT, streams.context("Player is not ready yet"))?;
                 let body =
                     or_refuse(NOT_FOUND, playlist(state, hash, |i| streams.stream_url(hash, i)))?;
-                return reply(&mut stream, "200 OK", "audio/x-mpegurl", body.as_bytes()).await;
+                return reply(stream, "200 OK", "audio/x-mpegurl", body.as_bytes()).await;
             }
             _ => {}
         }
     }
     if door != Door::Api {
-        return reply(&mut stream, "404 Not Found", "text/plain", b"not found").await;
+        return reply(stream, "404 Not Found", "text/plain", b"not found").await;
     }
     if req.from_page {
         return reply(
-            &mut stream,
+            stream,
             "403 Forbidden",
             "text/plain",
             b"requests from web pages are not accepted",
@@ -424,7 +423,7 @@ async fn answer(
     match (req.method.as_str(), seg.as_slice()) {
         ("GET", [""]) => {
             json(
-                &mut stream,
+                stream,
                 &serde_json::json!({
                     "server": "bolttorrent",
                     "apis": {
@@ -452,7 +451,7 @@ async fn answer(
                 state.engine.network(),
                 |t| state.content_hint(t),
             );
-            json(&mut stream, &snapshot).await
+            json(stream, &snapshot).await
         }
         ("GET", ["torrents", "playlist"]) => {
             let snap = state.engine.snapshot();
@@ -463,25 +462,25 @@ async fn answer(
                     out.push_str(p.trim_start_matches("#EXTM3U\n"));
                 }
             }
-            reply(&mut stream, "200 OK", "audio/x-mpegurl", out.as_bytes()).await
+            reply(stream, "200 OK", "audio/x-mpegurl", out.as_bytes()).await
         }
         ("GET", ["torrents", hash]) => {
             let snap = state.engine.snapshot();
             let t = snap.torrents.iter().find(|t| t.info_hash == *hash);
             let t = or_refuse(NOT_FOUND, t.context("Torrent not found"))?;
-            json(&mut stream, &wire::torrent(t, state.content_hint(t))).await
+            json(stream, &wire::torrent(t, state.content_hint(t))).await
         }
         ("GET" | "HEAD", ["torrents", hash, "stream", idx]) => {
             let idx: usize = or_refuse(BAD_REQUEST, idx.parse().context("Invalid file index"))?;
-            stream_file(&mut stream, state, hash, idx, req.range, head_only).await
+            stream_file(stream, state, hash, idx, req.range, head_only).await
         }
         ("GET", ["torrents", hash, "playlist"]) => {
             let port = state.settings.lock().api_port;
             let body = playlist(state, hash, |i| format!("http://127.0.0.1:{port}/torrents/{hash}/stream/{i}"));
             let body = or_refuse(NOT_FOUND, body)?;
-            reply(&mut stream, "200 OK", "audio/x-mpegurl", body.as_bytes()).await
+            reply(stream, "200 OK", "audio/x-mpegurl", body.as_bytes()).await
         }
-        ("GET", ["stats"]) => json(&mut stream, &wire::stats(&state.engine.session_stats())).await,
+        ("GET", ["stats"]) => json(stream, &wire::stats(&state.engine.session_stats())).await,
         ("GET", ["metrics"]) => {
             let s = state.engine.session_stats();
             let snap = state.engine.snapshot();
@@ -496,7 +495,7 @@ async fn answer(
                     t.info_hash, t.uploaded_bytes, t.info_hash, t.up_speed_bps, t.info_hash, t.down_speed_bps
                 ));
             }
-            reply(&mut stream, "200 OK", "text/plain; version=0.0.4", m.as_bytes()).await
+            reply(stream, "200 OK", "text/plain; version=0.0.4", m.as_bytes()).await
         }
         ("POST", ["torrents"]) => {
             let text = String::from_utf8_lossy(&req.body).trim().to_owned();
@@ -528,7 +527,7 @@ async fn answer(
                 })
                 .await;
             let hash = or_refuse(status, hash)?;
-            json(&mut stream, &serde_json::json!({ "info_hash": hash })).await
+            json(stream, &serde_json::json!({ "info_hash": hash })).await
         }
         ("POST", ["torrents", hash, action]) => {
             let r = match *action {
@@ -536,14 +535,14 @@ async fn answer(
                 "start" => state.engine.set_paused(hash, false).await,
                 "forget" => state.engine.remove(hash, false).await,
                 "delete" => state.engine.remove(hash, true).await,
-                _ => return reply(&mut stream, "404 Not Found", "text/plain", b"not found").await,
+                _ => return reply(stream, "404 Not Found", "text/plain", b"not found").await,
             };
             match r {
-                Ok(()) => json(&mut stream, &serde_json::json!({ "ok": true })).await,
-                Err(e) => reply(&mut stream, "400 Bad Request", "text/plain; charset=utf-8", format!("{e:#}").as_bytes()).await,
+                Ok(()) => json(stream, &serde_json::json!({ "ok": true })).await,
+                Err(e) => reply(stream, "400 Bad Request", "text/plain; charset=utf-8", format!("{e:#}").as_bytes()).await,
             }
         }
-        _ => reply(&mut stream, "404 Not Found", "text/plain", b"not found").await,
+        _ => reply(stream, "404 Not Found", "text/plain", b"not found").await,
     }
 }
 
