@@ -53,6 +53,14 @@ when the VPN drops. Each side runs in its own engine session:
 
 <div align="center"><sub>The VPN drops: Air stops and the gap is marked on its graph, Intake keeps downloading, and Air resumes when the adapter is back</sub></div>
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/story-dark.gif">
+  <source media="(prefers-color-scheme: light)" srcset="docs/media/story-light.gif">
+  <img alt="Three steps: add a torrent, download it on your regular connection, seed it only through your VPN adapter" src="docs/media/story-light.gif" width="100%">
+</picture>
+
+<div align="center"><sub>Add a torrent, download it on your regular connection, seed it only through your VPN</sub></div>
+
 ## Two looks
 
 On first start BoltTorrent asks how it should look. You can switch at any time in

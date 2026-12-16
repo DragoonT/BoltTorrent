@@ -53,6 +53,14 @@
 
 <div align="center"><sub>VPN пропал: «Эфир» встал и отметил перерыв на графике, «Приёмная» качает дальше, а когда адаптер вернулся, «Эфир» продолжил сам</sub></div>
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/ru/story-dark.gif">
+  <source media="(prefers-color-scheme: light)" srcset="docs/media/ru/story-light.gif">
+  <img alt="Три шага: добавить торрент, скачать через обычное подключение, раздавать только через VPN" src="docs/media/ru/story-light.gif" width="100%">
+</picture>
+
+<div align="center"><sub>Добавить торрент, скачать через обычное подключение, раздавать только через VPN</sub></div>
+
 ## Два вида
 
 При первом запуске BoltTorrent спрашивает, как ему выглядеть. Поменять можно в любой момент:

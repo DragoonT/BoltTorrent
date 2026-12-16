@@ -11,7 +11,7 @@
 #   tools\readme-media.ps1 -Lang ru                # README.ru.md's, into docs\media\ru
 #
 # docs\media gets only what README uses. The rest goes to -Work\extras: the hero as WebP and MP4
-# (for a release page or a post), its poster, the storyboard and the social preview (GitHub ->
+# (for a release page or a post), its poster and the social preview (GitHub ->
 # Settings -> Social preview, uploaded by hand).
 # Needs: Python 3.12 with Pillow (py -3.12), ffmpeg on PATH. Takes about six minutes a language.
 # Each picture is in a dark and a light version; README serves them with <picture> and
@@ -29,7 +29,7 @@ param(
     # Where the update's button is in the 1120x740 window (its words, so its middle, change).
     [string]$UpdateCheck = "948,202",
     [string]$UpdateGo = "905,211",
-    # Keep the window pictures already in -Work (for a rerun of looks, story or social only).
+    # Keep the window's pictures and films already in -Work (to lay them out or encode them again).
     [switch]$Reuse
 )
 $ErrorActionPreference = "Stop"
@@ -44,6 +44,16 @@ $Out = (Resolve-Path $Out).Path
 $Work = (Resolve-Path $Work).Path
 $py = Join-Path $PSScriptRoot "readme_media.py"
 $themes = @("dark", "light")
+
+# The window reads its look from %APPDATA%\bolttorrent\window.json: the pictures get a profile of their own, so
+# nobody's settings show in them, with the two themes in the colours of the logo.
+$clean = Join-Path $Work "profile"
+New-Item -ItemType Directory -Force (Join-Path $clean "bolttorrent") | Out-Null
+[IO.File]::WriteAllText((Join-Path $clean "bolttorrent\window.json"),
+    '{"appearance":{"tablo_dark":"night","tablo_light":"paper","classic_dark":"classic-dark","classic_light":"classic-light"}}')
+$appData = $env:APPDATA
+$env:APPDATA = $clean
+try {
 function Test-Part([string]$part) { -not $Only.Count -or $Only -contains $part }
 function Invoke-Py { & py -3.12 -I $py @args; if ($LASTEXITCODE) { throw "readme_media.py $($args[0]) failed" } }
 
@@ -101,8 +111,10 @@ if (Test-Part "looks") {
 function New-Film([string]$name, [string]$span, [string]$act, [string]$flags, [string]$pointer) {
     $filmDir = Join-Path $Work "film"
     foreach ($t in $themes) {
-        & (Join-Path $PSScriptRoot "gpui-film.ps1") -Exe $Exe -Out $filmDir -Name "$name-$t" -Lang $Lang `
-            -Width 1120 -Height 740 -Span $span -Sheet 12 -Act $act -Flags "--theme $t $flags"
+        if (-not ($Reuse -and (Test-Path (Join-Path $filmDir "$name-$t")))) {
+            & (Join-Path $PSScriptRoot "gpui-film.ps1") -Exe $Exe -Out $filmDir -Name "$name-$t" -Lang $Lang `
+                -Width 1120 -Height 740 -Span $span -Sheet 12 -Act $act -Flags "--theme $t $flags"
+        }
         $more = @(if ($pointer) { "--pointer=$pointer" })
         Invoke-Py film (Join-Path $filmDir "$name-$t") (Join-Path $extras "$name-$t") --theme $t @more
         Move-Item -Force (Join-Path $extras "$name-$t.gif") (Join-Path $Out "$name-$t.gif")
@@ -136,10 +148,11 @@ if (Test-Part "setup") {
     }
 }
 
-# ---- extras: the storyboard (add -> download -> seed) and GitHub's social preview
+# ---- the storyboard (add -> download -> seed) and, for the extras, GitHub's social preview
 if (Test-Part "story") {
     foreach ($t in $themes) {
-        Invoke-Py story (Join-Path $extras "story-$t") (Get-Still "gate" $t) (Get-Still "intake" $t) (Get-Still "air" $t) --theme $t
+        Invoke-Py story (Join-Path $extras "story-$t") (Get-Still "gate" $t) (Get-Still "intake" $t) (Get-Still "air" $t) --theme $t --lang $Lang
+        Move-Item -Force (Join-Path $extras "story-$t.gif") (Join-Path $Out "story-$t.gif")
     }
 }
 if (Test-Part "social") {
@@ -153,3 +166,4 @@ if ($made) {
     $mb = (Get-ChildItem $Out -File | Measure-Object Length -Sum).Sum / 1MB
     Write-Host ("docs\media: {0} files, {1:N1} MB; extras in {2}; contact sheet: {3}" -f (Get-ChildItem $Out -File).Count, $mb, $extras, (Join-Path $Work "check.png"))
 }
+} finally { $env:APPDATA = $appData }

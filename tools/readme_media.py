@@ -23,6 +23,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont, ImageStat
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -32,10 +33,10 @@ FONTS = ROOT / "crates" / "bolttorrent_desktop" / "assets" / "fonts"
 # corners melt into it. The card is a calm tone a step away from the page.
 THEMES = {
     "dark": {"page": (13, 17, 23), "card": (22, 25, 29), "line": (48, 54, 61),
-             "text": (230, 237, 243), "muted": (139, 148, 158), "accent": (110, 231, 183),
+             "text": (230, 237, 243), "muted": (139, 148, 158), "accent": (228, 242, 26),
              "shadow": 0},
     "light": {"page": (255, 255, 255), "card": (241, 243, 240), "line": (208, 215, 222),
-              "text": (31, 35, 40), "muted": (89, 99, 110), "accent": (14, 112, 101),
+              "text": (31, 35, 40), "muted": (89, 99, 110), "accent": (10, 10, 11),
               "shadow": 70},
 }
 
@@ -110,15 +111,36 @@ def ffmpeg():
     return ff
 
 
-def encode(frames_dir, fps, base: Path, gif_colors=256):
+def ui_palette(images):
+    """256 colours for pictures of the window. A plain median cut counts pixels, and the few of the accent
+    (a toggle, a chart's line, the bolt in the name) end up in a neighbour's colour; here they get a share."""
+    parts = []
+    for im in images:
+        a = np.asarray(im.convert("RGB"))
+        flat = a.reshape(-1, 3)
+        strong = flat[flat.max(1).astype(int) - flat.min(1) > 50]
+        parts.append(flat)
+        if len(strong):
+            parts.append(np.resize(strong, (max(len(strong), len(flat) // 8), 3)))
+    px = np.concatenate(parts)
+    px = px[: len(px) // 512 * 512].reshape(-1, 512, 3)
+    return Image.fromarray(px).quantize(256, method=Image.Quantize.MEDIANCUT, kmeans=4, dither=Image.Dither.NONE)
+
+
+def encode(frames_dir, fps, base: Path):
     ff = ffmpeg()
     pat = str(frames_dir / "c%05d.png")
     common = [ff, "-y", "-loglevel", "error", "-framerate", str(fps), "-i", pat]
     # GIF: one palette for the film (UI colours are few), no dither (clean text, small diffs),
     # only the changed rectangle of each frame stored.
-    subprocess.run(common + ["-vf", f"split[a][b];[a]palettegen=max_colors={gif_colors}:"
-                             "stats_mode=full:reserve_transparent=0[p];[b][p]paletteuse="
-                             "dither=none:diff_mode=rectangle", "-loop", "0",
+    files = sorted(frames_dir.glob("c*.png"))
+    some = [Image.open(f).convert("RGB") for f in files[:: max(1, len(files) // 14)]]
+    table = (ui_palette(some).getpalette() + [0] * 768)[:768]
+    chart = Image.new("RGB", (16, 16))
+    chart.putdata([tuple(table[i:i + 3]) for i in range(0, 768, 3)])
+    chart.save(frames_dir / "palette.png")
+    subprocess.run(common + ["-i", str(frames_dir / "palette.png"), "-lavfi",
+                             "paletteuse=dither=none:diff_mode=rectangle", "-loop", "0",
                              str(base.with_suffix(".gif"))], check=True)
     subprocess.run(common + ["-c:v", "libwebp_anim", "-lossless", "0", "-q:v", "82",
                              "-compression_level", "6", "-preset", "picture", "-loop", "0",
@@ -135,7 +157,8 @@ def save_png(im, path, full=False):
     if full:
         im.save(path, optimize=True)
         return im
-    q = im.convert("RGB").quantize(256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+    im = im.convert("RGB")
+    q = im.quantize(palette=ui_palette([im]), dither=Image.Dither.NONE)
     q.save(path, optimize=True)
     return q
 
@@ -348,6 +371,10 @@ def cmd_story(a):
     steps = [("1", "Add", "a .torrent, a magnet or a link"),
              ("2", "Download", "on your regular connection"),
              ("3", "Seed", "only through your VPN adapter")]
+    if a.lang == "ru":
+        steps = [("1", "Добавить", ".torrent, magnet или ссылку"),
+                 ("2", "Скачать", "через обычное подключение"),
+                 ("3", "Раздать", "только через ваш VPN")]
     shots = [Image.open(p).convert("RGB") for p in a.steps]
     bar_h = 84
     card = Card(a.theme, shots[0].size, a.width, pad=40, bottom=bar_h - 16)
@@ -454,7 +481,7 @@ def main():
     s.add_argument("--poster", type=int, default=1200, help="ms of the poster frame")
     s.add_argument("--pointer", default="", help="a drawn pointer: \"<ms> <x>,<y> [click]; ...\"")
     s.add_argument("--logical-width", type=float, default=1120, help="the filmed window's width")
-    s = sub.add_parser("story"); s.add_argument("out"); s.add_argument("steps", nargs=3); s.add_argument("--theme", default="dark")
+    s = sub.add_parser("story"); s.add_argument("--lang", default="en"); s.add_argument("out"); s.add_argument("steps", nargs=3); s.add_argument("--theme", default="dark")
     s.add_argument("--fps", type=int, default=12); s.add_argument("--width", type=int, default=1200)
     s.add_argument("--hold-s", type=float, default=2.4); s.add_argument("--fade-s", type=float, default=0.17)
     s = sub.add_parser("social"); s.add_argument("inp"); s.add_argument("out")
