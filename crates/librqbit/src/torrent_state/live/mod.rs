@@ -535,9 +535,10 @@ impl TorrentStateLive {
                 addr,
                 epoch,
             } = up;
-            if !self.upload_still_wanted(addr, epoch) {
-                // We choked the peer since it asked: the request is void. Its writer drops it
-                // (and counts it off the peer's waiting requests) without spending the limit.
+            if !self.upload_still_wanted(addr, epoch, &ci) {
+                // We choked the peer since it asked, or it does not want the block any more: the
+                // request is void. Its writer drops it (and counts it off the peer's waiting
+                // requests) without spending the limit.
                 let _ = tx.send(WriterRequest::ReadChunkRequest(ci, epoch));
                 continue;
             }
@@ -1493,9 +1494,7 @@ impl PeerConnectionHandler for &'_ PeerHandler {
                 // Only the upload slots use it (see choke.rs).
                 self.state.on_peer_interest(self.addr, false);
             }
-            Message::Cancel(_) => {
-                trace!("received \"cancel\", but we don't process it yet")
-            }
+            Message::Cancel(request) => self.on_cancel(&request),
             Message::Extended(ExtendedMessage::UtMetadata(UtMetadata::Request(
                 metadata_piece_id,
             ))) => {
@@ -1551,6 +1550,10 @@ impl PeerConnectionHandler for &'_ PeerHandler {
         let len = msg.serialize(buf, &Default::default)?;
         trace!("sending: {:?}, length={}", &msg, len);
         Ok(len)
+    }
+
+    fn bitfield_len(&self) -> usize {
+        self.state.lengths.piece_bitfield_bytes()
     }
 
     fn on_handshake(
@@ -1785,15 +1788,20 @@ impl PeerConnectionHandler for &'_ PeerHandler {
         Some(silence_limit(waited, owes_since, full))
     }
 
-    fn upload_still_wanted(&self, epoch: u32) -> bool {
-        self.state.upload_still_wanted(self.addr, epoch)
+    fn upload_still_wanted(&self, epoch: u32, chunk: &ChunkInfo) -> bool {
+        self.state.upload_still_wanted(self.addr, epoch, chunk)
     }
 
     fn on_bep52_reply_sent(&self) {
         PeerHandler::on_bep52_reply_sent(self)
     }
 
-    fn on_upload_dropped(&self) {
+    fn on_upload_dropped(&self, chunk: &ChunkInfo) {
+        self.state
+            .peers
+            .with_live_mut(self.addr, "cancelled_uploads", |live| {
+                live.cancelled_uploads.remove(chunk)
+            });
         // Only the writer takes from the count, so it cannot go below zero.
         if self.queued_uploads.load(Ordering::Relaxed) > 0 {
             self.queued_uploads.fetch_sub(1, Ordering::Relaxed);
@@ -2088,6 +2096,12 @@ impl PeerHandler {
             return Ok(());
         }
         self.queued_uploads.fetch_add(1, Ordering::Relaxed);
+        // Asked for again after a cancel.
+        self.state
+            .peers
+            .with_live_mut(self.addr, "cancelled_uploads", |live| {
+                live.cancelled_uploads.remove(&chunk_info)
+            });
 
         if self.rate_unlimited() {
             // BoltTorrent: "apply rate limit to µTP / to peers on LAN" is off for this peer.
@@ -2111,6 +2125,35 @@ impl PeerHandler {
             },
         ))?;
         Ok(())
+    }
+
+    /// BoltTorrent: the peer does not want a block any more (it came from another peer). rqbit sent
+    /// it all the same, which costs most under an upload limit.
+    fn on_cancel(&self, request: &Request) {
+        let chunk = self
+            .state
+            .lengths
+            .validate_piece_index(request.index)
+            .and_then(|piece| {
+                self.state.lengths.chunk_info_from_received_data(
+                    piece,
+                    request.begin,
+                    request.length,
+                )
+            });
+        let waiting = self.queued_uploads.load(Ordering::Relaxed);
+        self.state
+            .peers
+            .with_live_mut(self.addr, "cancelled_uploads", |live| {
+                if waiting == 0 {
+                    // All that it asked for is sent: nothing to cancel.
+                    live.cancelled_uploads.clear();
+                } else if let Some(chunk) = chunk
+                    && live.cancelled_uploads.len() < waiting
+                {
+                    live.cancelled_uploads.insert(chunk);
+                }
+            });
     }
 
     /// BoltTorrent: the session's peer rules exempt this peer from the rate limits.

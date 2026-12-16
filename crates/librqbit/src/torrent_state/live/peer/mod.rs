@@ -404,6 +404,8 @@ pub(crate) struct LivePeerState {
     /// BoltTorrent upload slots: how many times we choked this peer. A request is served only if
     /// no choke came between it and its turn (a choke discards outstanding requests, BEP 3).
     pub choke_epoch: u32,
+    /// BoltTorrent: blocks the peer asked for and cancelled while they waited for their turn.
+    pub cancelled_uploads: HashSet<ChunkInfo>,
 }
 
 impl LivePeerState {
@@ -438,6 +440,7 @@ impl LivePeerState {
             am_choking: false,
             interested_msg: false,
             choke_epoch: 0,
+            cancelled_uploads: HashSet::new(),
         }
     }
 

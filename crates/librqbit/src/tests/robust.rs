@@ -168,7 +168,7 @@ impl FakePeer {
     }
 
     async fn send(&mut self, m: Message<'_>) {
-        let mut buf = vec![0u8; PIECE + 1024];
+        let mut buf = vec![0u8; 64 * 1024];
         let len = m.serialize(&mut buf, &Default::default).unwrap();
         self.w.write_all(&buf[..len]).await.unwrap();
     }
@@ -664,4 +664,100 @@ async fn a_peer_that_sends_bad_data_is_refused() {
     assert_eq!(std::fs::read(leech_dir.join("data.bin")).unwrap(), data);
     s.stop().await;
     seed.stop().await;
+}
+/// A cancelled request that still waits for the upload limit is not answered.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn cancelled_requests_are_not_answered() {
+    let dir = tempfile::tempdir().unwrap();
+    let seed_dir = dir.path().join("s");
+    std::fs::create_dir_all(&seed_dir).unwrap();
+    let file = seed_dir.join("data.bin");
+    create_new_file_with_random_content(&file, 20 * PIECE);
+    // Four blocks a second.
+    let seed = session_with(&seed_dir, |o| {
+        o.ratelimits = crate::limits::LimitsConfig {
+            upload_bps: std::num::NonZeroU32::new(4 * PIECE as u32),
+            download_bps: None,
+        };
+    })
+    .await;
+    let (_torrent, handle) = seed
+        .create_and_serve_torrent(
+            &file,
+            CreateTorrentOptions {
+                piece_length: Some(PIECE as u32),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    handle.wait_until_initialized().await.unwrap();
+    let block = |index| Request {
+        index,
+        begin: 0,
+        length: PIECE as u32,
+    };
+    let mut p = FakePeer::connect(seed.listen_addr().unwrap(), handle.info_hash()).await;
+    for i in 0..20 {
+        p.send(Message::Request(block(i))).await;
+    }
+    for i in 10..20 {
+        p.send(Message::Cancel(block(i))).await;
+    }
+    // Wanted after all.
+    p.send(Message::Request(block(15))).await;
+    let mut got = Vec::new();
+    while got.last() != Some(&15) {
+        let m = p.next(Duration::from_secs(5)).await;
+        if let Message::Piece(piece) = m.expect("the block asked for again did not come") {
+            got.push(piece.index);
+        }
+    }
+    let cancelled: Vec<u32> = got.into_iter().filter(|i| *i >= 10 && *i != 15).collect();
+    assert_eq!(cancelled, Vec::<u32>::new());
+    seed.stop().await;
+}
+
+/// A seed hears a keep-alive from us in time while pieces from others arrive.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn keep_alives_go_out_while_pieces_arrive() {
+    const PIECES: usize = 40;
+    let dir = tempfile::tempdir().unwrap();
+    let (seed, seed_handle, torrent) = seeder(&dir.path().join("s"), PIECES).await;
+    let data = std::fs::read(dir.path().join("s").join("data.bin")).unwrap();
+    let hash = seed_handle.info_hash();
+    seed.stop().await;
+    let leech_dir = dir.path().join("l");
+    // With upload slots a peer is choked at first, and hears from us every 4 s.
+    let s = session_with(&leech_dir, |o| {
+        o.peer_rules = crate::PeerRulesConfig {
+            upload_slots_per_torrent: Some(1),
+            ..Default::default()
+        };
+    })
+    .await;
+    let _handle = leech(&s, &torrent, &leech_dir, None).await;
+    let to = s.listen_addr().unwrap();
+    let mut quiet = FakePeer::connect(to, hash).await;
+    quiet.offer_all(PIECES).await;
+    quiet.send(Message::Choke).await;
+    let mut slow = FakePeer::connect(to, hash).await;
+    slow.offer_all(PIECES).await;
+    let sender = tokio::spawn(async move {
+        loop {
+            let r = slow.next_request(Duration::from_secs(60)).await;
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            slow.answer(&r, &data).await;
+        }
+    });
+    let heard = tokio::time::timeout(Duration::from_secs(7), async {
+        while !matches!(
+            quiet.next(Duration::from_secs(30)).await.unwrap(),
+            Message::KeepAlive
+        ) {}
+    })
+    .await;
+    assert!(heard.is_ok(), "no keep-alive while pieces arrive");
+    sender.abort();
+    s.stop().await;
 }
