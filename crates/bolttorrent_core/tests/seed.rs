@@ -308,12 +308,11 @@ async fn retracker_is_hidden_and_never_queried_by_air_but_intake_announces() {
     cfg.dns = vec![bolttorrent_core::DnsServer(dns.addr)];
     let loopback = cfg.interface.clone();
     cfg.interface = "Air test adapter".to_owned();
-    let engine = Engine::start(
-        cfg,
-        FakeProbe::new(&loopback, true),
-        tokio::runtime::Handle::current(),
-    )
-    .unwrap();
+    let probe = FakeProbe::new(&loopback, true);
+    let engine = Engine::start(cfg, probe.clone(), tokio::runtime::Handle::current()).unwrap();
+    // Air runs on loopback under a name of its own, so that Intake may have loopback too. The
+    // engine has just told the probe to look at that name.
+    probe.look_at(&loopback);
     wait_link(&engine).await;
 
     engine.add(torrent.clone(), rel.parent).await.unwrap();
