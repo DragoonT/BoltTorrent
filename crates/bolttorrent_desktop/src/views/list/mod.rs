@@ -2366,6 +2366,25 @@ impl Render for ListView {
                 .on_click(move |_, _, cx| hints::pick_download_dir(model.clone(), cx));
                 hints::folder_line(&folder, free, change.into_any_element(), false, &p)
             });
+        let qb = if folder_line.is_some() {
+            self.model.update(cx, |m, cx| m.qb_waiting(cx))
+        } else {
+            0
+        };
+        let qb_line = (qb > 0).then(|| {
+            let model = self.model.clone();
+            let go = button(
+                "intake-qb-go",
+                Variant::Ghost,
+                true,
+                None,
+                hints::qb_button(),
+                &p,
+            )
+            .debug_selector(|| "intake-qb-go".into())
+            .on_click(move |_, _, cx| model.update(cx, |m, cx| m.open_qb_import(cx)));
+            hints::qb_line(qb, go.into_any_element(), false, &p)
+        });
 
         let body: AnyElement = if f.all.is_empty() {
             self.render_empty(empty_kind, &p, window, cx)
@@ -2506,6 +2525,7 @@ impl Render for ListView {
             .gap(px(8.))
             .children(adapter_bar)
             .children(folder_line)
+            .children(qb_line)
             .child(header)
             .children(controls)
             .child(body)

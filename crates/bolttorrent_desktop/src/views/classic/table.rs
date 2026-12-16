@@ -1570,7 +1570,29 @@ impl ClassicView {
             )
             .debug_selector(|| "cl-intake-folder-change".into())
             .on_click(move |_, _, cx| hints::pick_download_dir(model.clone(), cx));
-            hints::folder_line(&folder, free, change.into_any_element(), true, p)
+            let line = hints::folder_line(&folder, free, change.into_any_element(), true, p);
+            let qb = self.model.update(cx, |m, cx| m.qb_waiting(cx));
+            let model = self.model.clone();
+            let qb_line = (qb > 0).then(|| {
+                let go = ui::tool_button(
+                    "cl-intake-qb-go",
+                    ui::Btn::Outline,
+                    "log-in",
+                    Some(hints::qb_button()),
+                    true,
+                    p,
+                )
+                .debug_selector(|| "cl-intake-qb-go".into())
+                .on_click(move |_, _, cx| model.update(cx, |m, cx| m.open_qb_import(cx)));
+                hints::qb_line(qb, go.into_any_element(), true, p)
+            });
+            div()
+                .id("cl-intake-hints")
+                .flex()
+                .flex_col()
+                .gap(px(6.))
+                .child(line)
+                .children(qb_line)
         } else {
             return None;
         };
