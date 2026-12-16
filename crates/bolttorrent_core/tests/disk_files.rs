@@ -274,3 +274,76 @@ async fn finished_files_are_free_for_other_programs() {
     engine.shutdown().await;
     source.stop().await;
 }
+
+/// A finished download whose files were deleted or moved by hand while BoltTorrent was closed
+/// says so and leaves the disk alone. Only a check the user asks for downloads them again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn finished_files_deleted_by_hand_are_not_downloaded_again() {
+    init_logs();
+    let tmp = tempfile::tempdir().unwrap();
+    let tracker = FakeTracker::start().await;
+    let (a, b) = (
+        make_single(tmp.path(), 1, &tracker).await,
+        make_single(tmp.path(), 2, &tracker).await,
+    );
+    let sources = [serve(&a, &tracker).await, serve(&b, &tracker).await];
+    let cfg = test_config(tmp.path());
+    let engine = started(&cfg).await;
+    let dl = tmp.path().join("dl");
+    for t in [&a, &b] {
+        engine
+            .add_request(intake(Source::File(t.torrent_file.clone()), dl.clone()))
+            .await
+            .unwrap();
+        wait_until("downloaded", 30, || row(&engine, &t.hash).finished).await;
+    }
+    engine.set_paused(&b.hash, true).await.unwrap();
+    engine.shutdown().await;
+    drop(engine);
+    let files = [&a, &b].map(|t| dl.join(t.source_file.file_name().unwrap()));
+    for f in &files {
+        std::fs::remove_file(f).unwrap();
+    }
+
+    let engine = started(&cfg).await;
+    let before = row(&engine, &a.hash).downloaded_bytes;
+    for t in [&a, &b] {
+        wait_until("the missing files are reported", 20, || {
+            row(&engine, &t.hash).state == SeedState::Error
+        })
+        .await;
+        let error = row(&engine, &t.hash).error.unwrap();
+        assert!(error.contains("The files are not in"), "{error}");
+    }
+    engine.set_paused(&b.hash, false).await.unwrap();
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    for f in &files {
+        assert!(!f.exists(), "{} came back by itself", f.display());
+    }
+    assert_eq!(row(&engine, &a.hash).downloaded_bytes, before);
+    assert!(row(&engine, &a.hash).finished_unix.is_some());
+
+    engine.recheck(&a.hash).await.unwrap();
+    wait_until("downloaded once more after a check", 30, || {
+        files[0].exists() && row(&engine, &a.hash).state == SeedState::Seeding
+    })
+    .await;
+    assert_eq!(
+        std::fs::read(&files[0]).unwrap(),
+        std::fs::read(&a.source_file).unwrap()
+    );
+
+    // Deleted while it runs: found when the download is resumed.
+    engine.set_paused(&a.hash, true).await.unwrap();
+    std::fs::remove_file(&files[0]).unwrap();
+    engine.set_paused(&a.hash, false).await.unwrap();
+    wait_until("found on resume", 10, || {
+        row(&engine, &a.hash).state == SeedState::Error
+    })
+    .await;
+    assert!(!files[0].exists());
+    engine.shutdown().await;
+    for s in sources {
+        s.stop().await;
+    }
+}

@@ -3154,6 +3154,9 @@ impl Shared {
             if let Some(selection) = &mut only_files {
                 meta.validate_selection(selection)?;
             }
+            if !recheck && seed.finished_unix.is_some() {
+                paths::ensure_files_in_place(seed, &meta)?;
+            }
         }
         let initial_peers = (!meta.private && !peers.is_empty()).then_some(peers);
         let trackers = if !intake || self.intake_proxied() {
@@ -4431,6 +4434,16 @@ impl Shared {
                 }
             }
             for (seed, handle) in resume {
+                // One waiting for its check is let through: the user may have asked for it.
+                if kind == Kind::Intake
+                    && seed.finished_unix.is_some()
+                    && matches!(handle.stats().state, TorrentStatsState::Paused)
+                    && let Ok(meta) = self.metainfo(&seed.info_hash)
+                    && let Err(e) = paths::ensure_files_in_place(&seed, &meta)
+                {
+                    self.record_fault(&seed, e);
+                    continue;
+                }
                 if matches!(handle.stats().state, TorrentStatsState::Initializing { .. }) {
                     self.telemetry
                         .lock()

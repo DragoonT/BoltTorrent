@@ -171,6 +171,44 @@ impl Shared {
     }
 }
 
+/// Refuses a finished download whose files were deleted or moved by hand, or whose drive is not
+/// there. Attached without this, it would count as a new download into empty files.
+pub(super) fn ensure_files_in_place(seed: &Seed, meta: &Metainfo) -> anyhow::Result<()> {
+    let wanted: Vec<_> = meta
+        .files
+        .iter()
+        .filter(|f| {
+            f.length > 0
+                && seed
+                    .only_files
+                    .as_ref()
+                    .is_none_or(|chosen| chosen.contains(&f.index))
+        })
+        .collect();
+    let missing = wanted
+        .iter()
+        .filter(|f| {
+            let path = seed.folder.join(f.path.iter().collect::<PathBuf>());
+            !crate::disk::both_names(&path)
+                .iter()
+                .any(|p| p.try_exists().unwrap_or(false))
+        })
+        .count();
+    // No ": " in these messages: the window translates them link by link at ": ".
+    let todo = "Put them back and check again. A check without them downloads them once more";
+    let folder = seed.folder.display();
+    ensure!(
+        missing < wanted.len() || wanted.is_empty(),
+        "The files are not in {folder}. {todo}"
+    );
+    ensure!(
+        missing == 0,
+        "{missing} of {} files are not in {folder}. {todo}",
+        wanted.len()
+    );
+    Ok(())
+}
+
 pub(super) fn normalize_path_case(part: &std::ffi::OsStr) -> PathBuf {
     if cfg!(windows) {
         PathBuf::from(part.to_string_lossy().replace('/', "\\").to_lowercase())

@@ -547,6 +547,12 @@ fn ru_part(s: &str) -> Option<String> {
     if let Some((_, ru)) = FIXED.iter().find(|(en, _)| *en == s) {
         return Some((*ru).to_owned());
     }
+    if let Some(path) = s
+        .strip_prefix("Could not open ")
+        .and_then(|r| r.strip_suffix(". Is its drive connected?"))
+    {
+        return Some(format!("Не удалось открыть {path}. Подключён ли этот диск?"));
+    }
     // What follows these is a path or a name, kept as it is.
     const LEAD: &[(&str, &str)] = &[
         ("Could not read ", "Не удалось прочитать "),
@@ -564,6 +570,7 @@ fn ru_part(s: &str) -> Option<String> {
             "Could not open a free TCP and UDP port",
             "Не нашлось свободного порта TCP и UDP",
         ),
+        ("Could not open ", "Не удалось открыть "),
     ];
     for (en, ru) in LEAD {
         if let Some(rest) = s.strip_prefix(en) {
@@ -622,6 +629,22 @@ fn ru_part(s: &str) -> Option<String> {
     ) {
         return Some(format!(
             "{path} на диске без корзины, поэтому ничего не удалено. Удалите файлы вручную или выберите в настройках удаление «Насовсем»"
+        ));
+    }
+    // A finished download whose files were deleted or moved by hand.
+    if let Some((what, folder)) = s
+        .strip_suffix(". Put them back and check again. A check without them downloads them once more")
+        .and_then(|rest| rest.split_once("iles are not in "))
+    {
+        let todo = "Верните их на место и проверьте снова. Проверка без них скачает их заново";
+        return Some(match what.strip_suffix(" f").and_then(|n| n.split_once(" of ")) {
+            Some((missing, all)) => format!("В {folder} не хватает файлов ({missing} из {all}). {todo}"),
+            None => format!("Файлов нет в {folder}. {todo}"),
+        });
+    }
+    if let Some(path) = between("", " is gone from the disk. Check the files again to download it once more") {
+        return Some(format!(
+            "Файла {path} больше нет на диске. Проверьте файлы ещё раз, и он скачается заново"
         ));
     }
     if let Some(path) = between("", " already exists. Choose a different name") {
@@ -695,6 +718,7 @@ pub fn files_missing(error: &str) -> bool {
         "missing files",
         "missing or unreadable",
         "files are missing",
+        "files are not in ",
     ]
     .iter()
     .any(|w| e.contains(w))
@@ -1013,6 +1037,24 @@ mod tests {
                 "In E:\\Games, found 5 of 8 files. missing files: A.EXE, B.DAT, C.CFG and 1 more"
             ),
             "В E:\\Games найдено 5 из 8 файлов. Нет файлов: A.EXE, B.DAT, C.CFG и ещё 1"
+        );
+        // Files of a finished download deleted or moved by hand (bolttorrent_core::engine::paths).
+        let gone = "The files are not in D:\\dl. Put them back and check again. A check without \
+                    them downloads them once more";
+        assert!(files_missing(gone));
+        assert_eq!(
+            engine_text(gone),
+            "Файлов нет в D:\\dl. Верните их на место и проверьте снова. Проверка без них \
+             скачает их заново"
+        );
+        assert_eq!(
+            engine_text(&gone.replace("The files", "2 of 14 files")),
+            "В D:\\dl не хватает файлов (2 из 14). Верните их на место и проверьте снова. \
+             Проверка без них скачает их заново"
+        );
+        assert_eq!(
+            engine_text("Could not open E:\\dl. Is its drive connected?"),
+            "Не удалось открыть E:\\dl. Подключён ли этот диск?"
         );
         assert_eq!(
             after_colon(&engine_text("Torrent not found in the list")),
