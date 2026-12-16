@@ -545,6 +545,9 @@ pub(crate) mod tests {
         assert!(passes(Kind::Intake, Filter::Waiting, &q));
         let w = torrent("w", Kind::Air, StateName::WaitingAdapter);
         assert!(passes(Kind::Air, Filter::Waiting, &w));
+        // Air has no group «Done»: a torrent stopped at its limit stands.
+        let stopped = torrent("s", Kind::Air, StateName::Done);
+        assert!(passes(Kind::Air, Filter::Waiting, &stopped));
         assert!(!filters(Kind::Air).contains(&Filter::Done));
         assert!(!sorts(Kind::Air).contains(&SortKey::Progress));
         assert!(sorts(Kind::Intake).contains(&SortKey::Progress));

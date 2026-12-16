@@ -1386,6 +1386,10 @@ mod tests {
         assert_eq!(site("bt4.example.net"), "example.net");
         assert_eq!(site("tracker.opentrackr.org:1337"), "opentrackr.org");
         assert_eq!(site("archlinux.org"), "archlinux.org");
+        assert_eq!(site("bt.tracker.co.uk:80"), "tracker.co.uk");
+        assert_eq!(site("bt2.toloka.com.ua"), "toloka.com.ua");
+        assert_eq!(site("com.ua"), "com.ua");
+        assert_eq!(site("bt.t-example.org"), "t-example.org");
         assert_eq!(site("10.0.0.2:80"), "10.0.0.2");
     }
 

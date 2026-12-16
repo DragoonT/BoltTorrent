@@ -2203,3 +2203,33 @@ fn a_torrent_waiting_behind_the_links_dialog_still_comes(cx: &mut TestAppContext
         assert!(w.read(|m| m.links.is_none() && m.gate.is_some() && m.inbox.is_empty()));
     }
 }
+
+/// Several files at once: the note says «after the current window» only when there is one, and
+/// nothing at all when they are added without the dialog.
+#[gpui_kit::test]
+fn the_note_about_several_torrents_is_true(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::TEST_LOCK.lock();
+    let links = || {
+        let second = MAGNET.replace("0123", "4567");
+        vec![
+            crate::api::Source::Magnet(MAGNET.to_owned()),
+            crate::api::Source::Magnet(second),
+        ]
+    };
+    let said = |w: &mut Win, part: &str| w.read(|m| m.toasts.iter().any(|t| t.text.contains(part)));
+    let mut w = open(cx, Look::Tablo);
+    w.update_model(|m, cx| m.set_lang(crate::i18n::Lang::En, cx));
+    w.update_model(|m, cx| m.take_sources(Kind::Intake, links(), cx));
+    assert!(said(&mut w, "Adding 2 one by one"));
+    assert!(!said(&mut w, "after the current window"));
+    w.update_model(|m, cx| m.take_sources(Kind::Intake, links(), cx));
+    assert!(said(&mut w, "after the current window"));
+    let mut w = open(cx, Look::Tablo);
+    w.update_model(|m, cx| {
+        let mut s = m.snap.as_deref().unwrap().clone();
+        s.settings.adding.show_dialog = false;
+        m.snap = Some(Arc::new(s));
+        m.take_sources(Kind::Intake, links(), cx);
+    });
+    assert!(!said(&mut w, "one by one"));
+}
