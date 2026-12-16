@@ -297,6 +297,21 @@ impl std::fmt::Display for MoveBusy {
 
 impl std::error::Error for MoveBusy {}
 
+/// A .torrent file downloaded for a preview.
+struct FetchedUrl {
+    kind: Kind,
+    url: String,
+    hash: Id20,
+    bytes: Bytes,
+    at: Instant,
+}
+
+/// A release is often updated under the same address: after this long the address is asked again.
+const FETCHED_URL_LIFE: Duration = Duration::from_secs(10 * 60);
+
+/// How many magnet links look for their metadata at the same time in one session.
+const MAGNET_LOOKUPS: usize = 8;
+
 struct Shared {
     cfg: Config,
     data_dir: PathBuf,
@@ -309,11 +324,14 @@ struct Shared {
     shutdown: CancellationToken,
     notice: Mutex<Option<String>>,
     metadata: Mutex<HashMap<String, Arc<Metainfo>>>,
-    air_magnet_lock: tokio::sync::Mutex<()>,
-    intake_magnet_lock: tokio::sync::Mutex<()>,
+    /// One lookup per magnet link: whoever else asks for the same one waits and takes its answer.
+    magnet_locks: Mutex<HashMap<(Kind, Id20), Arc<tokio::sync::Mutex<()>>>>,
+    air_magnet_slots: tokio::sync::Semaphore,
+    intake_magnet_slots: tokio::sync::Semaphore,
     magnets: Mutex<VecDeque<(Kind, Id20, ResolvedMagnet)>>,
-    /// Full metainfo downloaded from each URL, including its tracker fields.
-    urls: Mutex<VecDeque<(Kind, String, Id20, Bytes)>>,
+    /// Full metainfo downloaded from each URL, including its tracker fields: from a preview to
+    /// its add, so a one-time link is asked once.
+    urls: Mutex<VecDeque<FetchedUrl>>,
     telemetry: Mutex<Telemetry>,
     adapter_was_down: Mutex<bool>,
     peer_upload_samples: Mutex<PeerUploadSamples>,
@@ -460,8 +478,9 @@ impl Engine {
             shutdown: CancellationToken::new(),
             notice: Mutex::new(None),
             metadata: Mutex::new(metadata),
-            air_magnet_lock: tokio::sync::Mutex::new(()),
-            intake_magnet_lock: tokio::sync::Mutex::new(()),
+            magnet_locks: Mutex::new(HashMap::new()),
+            air_magnet_slots: tokio::sync::Semaphore::new(MAGNET_LOOKUPS),
+            intake_magnet_slots: tokio::sync::Semaphore::new(MAGNET_LOOKUPS),
             magnets: Mutex::new(VecDeque::new()),
             urls: Mutex::new(VecDeque::new()),
             telemetry: Mutex::new(telemetry),
@@ -990,8 +1009,8 @@ impl Engine {
             .map(|(_, _, cached)| &cached.bytes)
             .chain(
                 urls.iter()
-                    .filter(|(_, _, hash, _)| *hash == id)
-                    .map(|(_, _, _, bytes)| bytes),
+                    .filter(|fetched| fetched.hash == id)
+                    .map(|fetched| &fetched.bytes),
             );
         let first = versions.next()?;
         versions.all(|bytes| bytes == first).then(|| first.to_vec())
@@ -2752,8 +2771,8 @@ impl Shared {
             .urls
             .lock()
             .iter()
-            .find(|(k, u, _, _)| *k == kind && u == url)
-            .map(|(_, _, _, bytes)| bytes.clone());
+            .find(|f| f.kind == kind && f.url == url && f.at.elapsed() < FETCHED_URL_LIFE)
+            .map(|f| f.bytes.clone());
         if let Some(bytes) = cached {
             return Ok(ResolvedMagnet {
                 bytes,
@@ -2798,10 +2817,21 @@ impl Shared {
             peers: Vec::new(),
         };
         let mut urls = self.urls.lock();
-        urls.retain(|(k, u, _, _)| *k != kind || u != url);
-        urls.push_front((kind, url.to_owned(), hash, resolved.bytes.clone()));
+        urls.retain(|f| f.kind != kind || f.url != url);
+        urls.push_front(FetchedUrl {
+            kind,
+            url: url.to_owned(),
+            hash,
+            bytes: resolved.bytes.clone(),
+            at: Instant::now(),
+        });
         urls.truncate(32);
         Ok(resolved)
+    }
+
+    /// The torrent is in the list now: its link is asked again the next time.
+    fn forget_urls(&self, info_hash: &str) {
+        self.urls.lock().retain(|f| f.hash.as_string() != info_hash);
     }
 
     async fn load_magnet(
@@ -2818,16 +2848,25 @@ impl Shared {
             .as_id20()
             .or_else(|| magnet.as_id32().map(|h| h.truncate_for_dht()))
             .context("Magnet link has no info hash")?;
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+        let minute = Duration::from_secs(60);
         let timeout_message = "Could not fetch magnet metadata within 60 seconds";
+        // Somebody waits in front of a preview: it stands in no queue.
+        let mut _slot = None;
         if preview {
             self.require_session(kind)?;
+        } else if self.cached_magnet(kind, hash).is_none() {
+            let slots = match kind {
+                Kind::Air => &self.air_magnet_slots,
+                Kind::Intake => &self.intake_magnet_slots,
+            };
+            _slot = Some(slots.acquire().await?);
         }
-        let lock = match kind {
-            Kind::Air => &self.air_magnet_lock,
-            Kind::Intake => &self.intake_magnet_lock,
+        let lock = {
+            let mut locks = self.magnet_locks.lock();
+            locks.retain(|_, lock| Arc::strong_count(lock) > 1);
+            locks.entry((kind, hash)).or_default().clone()
         };
-        let _guard = tokio::time::timeout_at(deadline, lock.lock())
+        let _guard = tokio::time::timeout(minute, lock.lock())
             .await
             .context(timeout_message)?;
         let session = self.session(kind);
@@ -2870,7 +2909,7 @@ impl Shared {
         let resolved = tokio::select! {
             biased;
             _ = token.cancelled() => bail!(network_unavailable(kind)),
-            result = tokio::time::timeout_at(deadline, session.add_torrent(
+            result = tokio::time::timeout(minute, session.add_torrent(
                 AddTorrent::from_url(link),
                 Some(AddTorrentOptions {
                     list_only: true,
@@ -2945,6 +2984,7 @@ impl Shared {
         let source = self.load_source(req.kind, &req.source, false).await?;
         let meta = Arc::new(Metainfo::parse(&source.bytes)?);
         if let Some(hash) = self.merge_duplicate(&req, &meta).await? {
+            self.forget_urls(&hash);
             return Ok((hash, None));
         }
         // A magnet's `so=` chooses the files when the caller did not (read before the excluded
@@ -3106,6 +3146,7 @@ impl Shared {
             }
         }
         self.metadata.lock().insert(hash.clone(), meta.clone());
+        self.forget_urls(&hash);
         self.event(EventKind::Added, Some(&seed), "Torrent added");
         let session = self.session(seed.kind);
         self.after_add(&seed, &meta, &source.bytes, &plan, session.as_ref())
