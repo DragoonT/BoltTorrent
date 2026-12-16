@@ -314,6 +314,8 @@ const FETCHED_URL_LIFE: Duration = Duration::from_secs(10 * 60);
 /// How many magnet links look for their metadata at the same time in one session.
 const MAGNET_LOOKUPS: usize = 8;
 
+type MagnetLock = Arc<tokio::sync::Mutex<()>>;
+
 struct Shared {
     cfg: Config,
     data_dir: PathBuf,
@@ -327,7 +329,7 @@ struct Shared {
     notice: Mutex<Option<String>>,
     metadata: Mutex<HashMap<String, Arc<Metainfo>>>,
     /// One lookup per magnet link: whoever else asks for the same one waits and takes its answer.
-    magnet_locks: Mutex<HashMap<(Kind, Id20), Arc<tokio::sync::Mutex<()>>>>,
+    magnet_locks: Mutex<HashMap<(Kind, Id20), MagnetLock>>,
     air_magnet_slots: tokio::sync::Semaphore,
     intake_magnet_slots: tokio::sync::Semaphore,
     magnets: Mutex<VecDeque<(Kind, Id20, ResolvedMagnet)>>,

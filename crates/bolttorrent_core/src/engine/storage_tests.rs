@@ -497,10 +497,11 @@ async fn resume_all_leaves_the_finished_ones_and_their_limits_alone() {
     }
     let reason = |hash: &str| engine.shared.seed(hash).unwrap().pause_reason;
     let follows = |hash: &str| engine.shared.seed(hash).unwrap().share.ratio_global;
+    let only = std::slice::from_ref::<String>;
 
-    assert_eq!(engine.pause_all(None, true).await.unwrap().done, [other.clone()]);
+    assert_eq!(engine.pause_all(None, true).await.unwrap().done, only(&other));
     assert_eq!(reason(&done), Some(PauseReason::Ratio));
-    assert_eq!(engine.pause_all(None, false).await.unwrap().done, [other.clone()]);
+    assert_eq!(engine.pause_all(None, false).await.unwrap().done, only(&other));
     assert_eq!(reason(&done), Some(PauseReason::Ratio));
     assert!(follows(&done));
 
@@ -508,11 +509,11 @@ async fn resume_all_leaves_the_finished_ones_and_their_limits_alone() {
     engine.set_paused(&other, true).await.unwrap();
     let both = vec![done.clone(), other.clone()];
     let batch = engine.set_paused_many(both.clone(), false).await.unwrap();
-    assert_eq!(batch.done, [other.clone()]);
+    assert_eq!(batch.done, only(&other));
     assert!(batch.unlimited.is_empty() && follows(&done));
     // Nothing else to resume among them: the finished one it is, and its limit goes.
     let batch = engine.set_paused_many(both, false).await.unwrap();
-    assert_eq!(batch.unlimited, [done.clone()]);
+    assert_eq!(batch.unlimited, only(&done));
     assert_eq!(reason(&done), None);
     assert!(!follows(&done));
 }

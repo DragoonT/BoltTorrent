@@ -519,7 +519,7 @@ mod tests {
         for (link, shown) in [
             (format!("https://t.example/{KEY}/announce"), "https://t.example/…/announce"),
             (format!("http://t.example:8080/announce/{KEY}"), "http://t.example:8080/announce/…"),
-            (format!("https://t.example/aB3dE5gH7jK9mN1p/ann"), "https://t.example/…/ann"),
+            ("https://t.example/aB3dE5gH7jK9mN1p/ann".to_owned(), "https://t.example/…/ann"),
             (
                 "https://t.example/550e8400-e29b-41d4-a716-446655440000/ann".to_owned(),
                 "https://t.example/…/ann",

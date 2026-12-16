@@ -6,7 +6,7 @@ use std::rc::Rc;
 use gpui_kit::{Context, Pixels, Point, Window};
 
 use crate::{
-    api::{StateName, Torrent},
+    api::Torrent,
     i18n::{L, Lang, lang},
     views::list::{actions as row_actions, sort::starts},
 };
@@ -136,7 +136,7 @@ impl ClassicView {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::Kind;
+    use crate::api::{Kind, StateName};
     use crate::views::list::sort::tests::torrent;
 
     #[test]

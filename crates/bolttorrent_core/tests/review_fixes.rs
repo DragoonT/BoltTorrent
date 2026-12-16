@@ -433,7 +433,7 @@ async fn starting_a_failed_torrent_tries_again() {
 
     std::fs::rename(&away, &torrent.source_file).unwrap();
     let batch = engine.set_paused_many(vec![hash.clone()], false).await.unwrap();
-    assert_eq!(batch.done, [hash.clone()]);
+    assert_eq!(batch.done, std::slice::from_ref(&hash));
     wait_until("it seeds again", 15, || is(&engine, SeedState::Seeding)).await;
     assert_eq!(row(&engine, &hash).error, None);
     engine.shutdown().await;
