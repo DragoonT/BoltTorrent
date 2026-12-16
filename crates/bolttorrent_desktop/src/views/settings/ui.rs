@@ -2,7 +2,7 @@
 //!
 //! # «Группы» (round 11): how to build a page
 //!
-//! The owner picked the «Группы» look (concept: `docs\internal\ui-research\bolttorrent10`). A page
+//! The «Группы» look. A page
 //! is a column of **groups**. A group is a plain semibold heading (13 px, no caps, no dot), with
 //! an optional scope tag such as «↓ Приёмная», over **one rounded card** that holds the group's
 //! **rows**, one under another with hairlines between them. A row is a title (13.5 px medium), an

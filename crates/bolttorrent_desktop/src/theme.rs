@@ -69,7 +69,7 @@ pub struct Tokens {
     pub hov: u32,
 }
 
-/// «Табло» (docs/internal/ui-research/bolttorrent3/tablo.html), dark: near-black panels, white
+/// «Табло», dark: near-black panels, white
 /// dots and one lime accent for both tabs. `green` is the lime, `blue` a cool white: the tabs
 /// differ by the switch in the title bar, not by colour.
 pub const DARK: Tokens = Tokens {
@@ -135,7 +135,7 @@ pub const LIGHT: Tokens = Tokens {
     hov: 0xf2f1ecff,
 };
 
-/// «Классика» (docs/internal/ui-research/bolttorrent4/torrent.html, variant A), dark: neutral
+/// «Классика», dark: neutral
 /// near-black, blue for downloading (Intake), green for seeding (Air).
 pub const CLASSIC_DARK: Tokens = Tokens {
     bg: 0x111113ff,
@@ -1287,7 +1287,7 @@ pub fn font_display() -> &'static str {
 
 /// Tabular figures: live numbers keep their width while they change. Set it on the element that
 /// holds numbers (a figure, a table, a status bar), never on the whole window: Inter's tabular set
-/// also widens the hyphen, so "Moby-Dick" and "bt.t-example.org" would read "Moby - Dick".
+/// also widens the hyphen, so "Moby-Dick" and "bt.some-site.org" would read "Moby - Dick".
 pub fn tnum() -> FontFeatures {
     FontFeatures(Arc::new(vec![("tnum".into(), 1)]))
 }

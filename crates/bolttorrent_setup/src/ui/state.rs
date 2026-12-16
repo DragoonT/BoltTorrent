@@ -1,7 +1,7 @@
 //! What the window shows: the screen, the facts it reads from the computer and the progress of a
 //! run. The screens read it; `SetupView` changes it. Nothing here touches the system.
 //!
-//! The screens follow docs\internal\round12\installer-look\flows.md (codes in brackets): install
+//! The screens and their codes (in brackets): install
 //! (I1–I5u), maintenance (M1–M4), uninstall (U1–U3), errors (E1–E7).
 
 use std::{path::PathBuf, time::Instant};

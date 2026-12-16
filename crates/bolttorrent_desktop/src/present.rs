@@ -936,8 +936,8 @@ mod tests {
         let _g = TEST_LOCK.lock();
         set_lang(Lang::En);
         assert_eq!(
-            human_error("bt.t-example.org · tracker timed out after 20 s"),
-            "bt.t-example.org: the tracker did not answer in time"
+            human_error("bt.example.org · tracker timed out after 20 s"),
+            "bt.example.org: the tracker did not answer in time"
         );
         assert_eq!(human_error("something else"), "something else");
         assert_eq!(

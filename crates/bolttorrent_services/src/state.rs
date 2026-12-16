@@ -222,6 +222,16 @@ pub fn saved_log_level(data_dir: &Path) -> String {
         .unwrap_or_else(default_log_level)
 }
 
+/// What to do about new versions, read before the services start (`update::install_at_start`).
+pub fn saved_update_mode(data_dir: &Path) -> crate::update::UpdateMode {
+    std::fs::read(data_dir.join("window.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Saved>(&b).ok())
+        .and_then(|s| s.behaviour)
+        .unwrap_or_default()
+        .updates
+}
+
 pub struct AppState {
     pub engine: Arc<Engine>,
     pub rt: tokio::runtime::Handle,
@@ -249,6 +259,8 @@ pub struct AppState {
     pub logging: crate::logs::Logging,
     /// The loopback server for players: its port and path secret.
     pub streams: Mutex<Option<crate::server::Streams>>,
+    /// Files a player is being sent now.
+    pub playing: std::sync::atomic::AtomicUsize,
     /// The local API listener, while it is on.
     pub api_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
     /// Feeds and Torznab go over the regular network with this client, never Air's.
@@ -264,6 +276,8 @@ pub struct AppState {
     pub alerts: crate::alerts::AlertStore,
     /// Search plugins in qBittorrent's format (`plugins`).
     pub plugins: crate::plugins::Plugins,
+    /// New versions of BoltTorrent itself (`update`).
+    pub updates: crate::update::Updates,
 }
 
 fn default_download_dir() -> String {
@@ -341,14 +355,16 @@ impl AppState {
             tracing::warn!("Could not open the log file: {e:#}");
         }
         let quiet_upload_bps = u64::from(cfg.quiet_upload_kib) * 1024;
+        let events = broadcast::channel(64).0;
         Self {
+            updates: crate::update::Updates::load(&data_dir, config_path, events.clone()),
             engine,
             rt,
             settings: Mutex::new(settings),
             content: ContentCache::default(),
             quiet_upload_bps,
             background,
-            events: broadcast::channel(64).0,
+            events,
             started: OnceCell::new(),
             settings_lock: tokio::sync::Mutex::new(()),
             #[cfg(windows)]
@@ -362,6 +378,7 @@ impl AppState {
             api_lock: tokio::sync::Mutex::new(()),
             logging,
             streams: Mutex::new(None),
+            playing: std::sync::atomic::AtomicUsize::new(0),
             api_task: Mutex::new(None),
             http: crate::feed::client(),
             rss: crate::rss::Rss::load(&data_dir),
@@ -572,6 +589,7 @@ pub fn watch_after_done(state: &Arc<AppState>, snap: &Snapshot) {
             }
             AfterDone::Shutdown => {
                 // save the list and stop announcing before Windows closes us
+                state.updates.hold();
                 state.engine.shutdown().await;
                 if let Err(e) = sys::shutdown() {
                     tracing::warn!("shutdown failed: {e}");

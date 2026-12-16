@@ -297,7 +297,7 @@ impl Run<'_> {
         {
             self.note(format!("bolttorrent.exe --do quit: {e}"));
         }
-        left.retain(|p| !procs.wait_exit(p.pid, Duration::from_secs(30)));
+        left.retain(|p| !procs.wait_exit(p.pid, self.req.close_wait));
         // the classic window and old builds close on WM_CLOSE
         for p in &left {
             procs.close_windows(p.pid);
@@ -520,6 +520,7 @@ impl Run<'_> {
                     .map(|r| r.installed)
                     .filter(|d| !d.is_empty())
                     .unwrap_or_else(today),
+                sandbox: self.sys.sandbox.clone(),
             },
             (_, None) => return Err(SetupError::NoPayload),
         };

@@ -13,6 +13,9 @@ use bolttorrent_setup::{
 
 use super::state::{Problem, Screen, State};
 
+/// The version the sample setup carries: this one.
+const OURS: &str = concat!(env!("CARGO_PKG_VERSION"), "+b5621ea");
+
 /// (name, flows.md code, what it shows).
 pub const SCREENS: &[(&str, &str, &str)] = &[
     ("welcome", "I1", "Установка одним щелчком"),
@@ -86,7 +89,7 @@ pub fn demo(screen: &str) -> Option<State> {
     let dir = PathBuf::from("C:\\Users\\you\\AppData\\Local\\Programs\\BoltTorrent");
     let data = PathBuf::from("C:\\Users\\you\\AppData\\Roaming\\bolttorrent");
     let mut s = State::blank(dir, data);
-    s.ours = Some("2.0.0+b5621ea".into());
+    s.ours = Some(OURS.into());
     s.size = 113 * MB;
     s.installed_size = 113 * MB;
     s.free = Some(212 * GB);
@@ -108,7 +111,7 @@ pub fn demo(screen: &str) -> Option<State> {
         "options" => s.screen = Screen::Options,
         "ask" => {
             installed(&mut s, "2.0.0+019c566");
-            s.ours = Some("2.1.0+c0ffee1".into());
+            s.ours = Some("3.0.0+c0ffee1".into());
             s.open = true;
             s.action = Action::Install;
             s.pending = Action::Install;
@@ -116,7 +119,7 @@ pub fn demo(screen: &str) -> Option<State> {
         }
         "closing" => {
             installed(&mut s, "2.0.0+019c566");
-            s.ours = Some("2.1.0+c0ffee1".into());
+            s.ours = Some("3.0.0+c0ffee1".into());
             s.begin(Action::Install);
             s.event(Event::Begin { total: 12 });
             s.event(Event::Step {
@@ -138,28 +141,28 @@ pub fn demo(screen: &str) -> Option<State> {
         }
         "updated" => {
             installed(&mut s, "2.0.0+019c566");
-            s.ours = Some("2.1.0+c0ffee1".into());
+            s.ours = Some("3.0.0+c0ffee1".into());
             s.action = Action::Install;
             s.upgrade = true;
             s.relaunched = true;
             s.screen = Screen::Done;
         }
         "maintenance" => {
-            installed(&mut s, "2.0.0+b5621ea");
+            installed(&mut s, OURS);
             s.screen = Screen::Maintenance;
         }
         "maintenance-update" => {
             installed(&mut s, "2.0.0+019c566");
-            s.ours = Some("2.1.0+c0ffee1".into());
+            s.ours = Some("3.0.0+c0ffee1".into());
             s.screen = Screen::Maintenance;
         }
         "change" => {
-            installed(&mut s, "2.0.0+b5621ea");
+            installed(&mut s, OURS);
             s.options.desktop_shortcut = true;
             s.screen = Screen::Maintenance;
         }
         "repair" => {
-            installed(&mut s, "2.0.0+b5621ea");
+            installed(&mut s, OURS);
             s.begin(Action::Repair);
             s.event(Event::Checking { done: 1, total: 1 });
             s.event(Event::Begin { total: 10 });
@@ -173,20 +176,20 @@ pub fn demo(screen: &str) -> Option<State> {
             });
         }
         "repaired" => {
-            installed(&mut s, "2.0.0+b5621ea");
+            installed(&mut s, OURS);
             s.action = Action::Repair;
             s.replaced = 1;
             s.fixed = (true, false);
             s.screen = Screen::Done;
         }
         "uninstall" | "uninstall-data" => {
-            installed(&mut s, "2.0.0+b5621ea");
+            installed(&mut s, OURS);
             s.delete_data = screen == "uninstall-data";
             s.open = screen == "uninstall";
             s.screen = Screen::Uninstall;
         }
         "uninstall-progress" => {
-            installed(&mut s, "2.0.0+b5621ea");
+            installed(&mut s, OURS);
             s.delete_data = true;
             s.open = true;
             s.was_open = true;
@@ -214,7 +217,7 @@ pub fn demo(screen: &str) -> Option<State> {
         }
         "e1" => {
             installed(&mut s, "2.0.0+019c566");
-            s.ours = Some("2.1.0+c0ffee1".into());
+            s.ours = Some("3.0.0+c0ffee1".into());
             problem(&mut s, Problem::Running, Action::Install);
         }
         "e2" => problem(
@@ -242,10 +245,10 @@ pub fn demo(screen: &str) -> Option<State> {
             Action::Install,
         ),
         "e4" => {
-            installed(&mut s, "2.1.0+c0ffee1");
+            installed(&mut s, "3.0.0+c0ffee1");
             let p = Problem::Newer {
-                installed: "2.1.0+c0ffee1".into(),
-                ours: "2.0.0+b5621ea".into(),
+                installed: "3.0.0+c0ffee1".into(),
+                ours: OURS.into(),
             };
             problem(&mut s, p, Action::Install);
             s.upgrade = false;

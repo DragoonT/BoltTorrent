@@ -30,6 +30,7 @@ mod search;
 mod server;
 mod state;
 pub mod sys;
+pub mod update;
 #[cfg(test)]
 mod testserver;
 mod watch;
@@ -98,6 +99,8 @@ pub enum ServiceEvent {
     ExitRequested,
     /// Every achievement, when an unlock or a progress changed.
     Achievements(Vec<AwardState>),
+    /// What is known of a new version of BoltTorrent changed.
+    Update(Box<update::UpdateView>),
 }
 
 /// Shared application state. Background tasks use the supplied runtime for their lifetime.
@@ -234,6 +237,7 @@ async fn start_tasks(state: &Arc<AppState>) -> anyhow::Result<()> {
         }
     });
     achievements::start(state);
+    update::start(state);
     Ok(())
 }
 

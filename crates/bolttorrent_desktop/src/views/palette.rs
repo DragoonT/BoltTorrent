@@ -80,6 +80,8 @@ enum PaletteAction {
     AddLinks,
     Events,
     Health,
+    /// Settings → General → «Обновления», looking for a new version.
+    Updates,
     AfterDone(AfterDone),
     /// Pauses (true) or resumes the open tab's session (`views::session_ctl`).
     Session(bool),
@@ -122,6 +124,13 @@ fn more_actions(after: AfterDone) -> Vec<Command<PaletteAction>> {
             "health why not seeding adapter port incoming trackers vpn здоровье почему не раздаёт адаптер порт входящие трекеры",
             None,
             PaletteAction::Health,
+        ),
+        (
+            "package",
+            L("Check for updates", "Проверить обновления").to_owned(),
+            "update upgrade new version release обновление обновить новая версия",
+            None,
+            PaletteAction::Updates,
         ),
         (
             "circle-stop",
@@ -351,7 +360,7 @@ fn selection_commands(t: &Torrent) -> Vec<Command<RowAct>> {
 fn section_keywords(s: SettingsSection) -> &'static str {
     match s {
         SettingsSection::General => {
-            "language folder data eta seconds tray startup launch awake lock password confirm remove exit recheck title session paused mark of the web motw smartscreen default apps magnet associations язык папка секунды трей автозапуск блокировка пароль подтверждение удаление выход заголовок"
+            "update version release обновление версия language folder data eta seconds tray startup launch awake lock password confirm remove exit recheck title session paused mark of the web motw smartscreen default apps magnet associations язык папка секунды трей автозапуск блокировка пароль подтверждение удаление выход заголовок"
         }
         SettingsSection::Appearance => {
             "theme colors accent font size density dark light corners mica motion smooth scroll тема цвет шрифт размер оформление тёмная светлая углы анимация прокрутка"
@@ -456,6 +465,7 @@ impl PaletteView {
             PaletteAction::AddLinks => m.open_links(Some(String::new()), cx),
             PaletteAction::Events => m.open_events(cx),
             PaletteAction::Health => m.open_health(true, cx),
+            PaletteAction::Updates => m.look_for_updates(cx),
             PaletteAction::Mode(k) => m.set_mode(k, cx),
             PaletteAction::ToggleMerge => m.edit_tabs(|t| t.merged = !t.merged, cx),
             PaletteAction::Stats => m.open_stats(cx),

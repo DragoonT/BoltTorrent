@@ -33,6 +33,8 @@ pub struct WindowBehaviour {
     /// second; a longer interval skips some).
     pub refresh_ms: u32,
     pub log_file: LogFileSettings,
+    /// What to do about new versions of BoltTorrent (`update`).
+    pub updates: crate::update::UpdateMode,
 }
 
 pub const DEFAULT_REFRESH_MS: u32 = 500;
@@ -49,6 +51,7 @@ impl Default for WindowBehaviour {
             shutdown_timeout_secs: None,
             refresh_ms: DEFAULT_REFRESH_MS,
             log_file: LogFileSettings::default(),
+            updates: Default::default(),
         }
     }
 }

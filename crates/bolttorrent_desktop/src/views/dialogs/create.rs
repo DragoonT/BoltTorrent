@@ -192,7 +192,7 @@ impl CreateView {
         let trackers = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .rows(3)
-                .placeholder("http://bt.t-example.org/ann?pk=…")
+                .placeholder("https://tracker.example.org/announce")
         });
         let comment = cx.new(|cx| InputState::new(window, cx));
         let web_seeds =
@@ -766,8 +766,8 @@ impl Render for CreateView {
                 Some(e) => form.child(field_err(e.clone(), &p)),
                 None => form.child(hint(
                     L(
-                        "For private trackers, use the announce URL from the tracker's rules. After posting, still download the .torrent from the topic page: it holds your personal key.",
-                        "Для закрытых трекеров — адрес анонса из правил трекера. После публикации всё равно скачайте .torrent со страницы темы: в нём ваш личный ключ.",
+                        "For a private tracker, use the announce URL from its rules. After posting, still download the .torrent from your post's page: it holds your personal key.",
+                        "Для закрытого трекера укажите адрес анонса из его правил. После публикации всё равно скачайте .torrent со страницы своей раздачи: в нём ваш личный ключ.",
                     ),
                     &p,
                 )),
@@ -1032,9 +1032,9 @@ mod tests {
 
     #[test]
     fn tracker_addresses() {
-        assert!(is_tracker("http://bt.t-example.org/ann?pk=1"));
+        assert!(is_tracker("http://bt.example.org/ann?pk=1"));
         assert!(is_tracker("UDP://tracker.opentrackr.org:1337/announce"));
-        assert!(!is_tracker("bt.t-example.org/ann"));
+        assert!(!is_tracker("bt.example.org/ann"));
         assert!(!is_tracker("http://"));
         assert!(!is_tracker("https://a b"));
     }

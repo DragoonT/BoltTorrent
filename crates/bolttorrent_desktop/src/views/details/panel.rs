@@ -1,5 +1,5 @@
 //! Tablo's details panel: the selected torrent in the right column, where the inspector stood
-//! (round 8, «Панель», docs/internal/ui-research/bolttorrent8/decision.md). The list stays in view
+//! (round 8, «Панель»). The list stays in view
 //! and ↑ ↓ there change the torrent; the panel follows the selection. A click in the panel gives
 //! it the focus: Esc then closes its own select or menu first, and ↑ ↓ go on to the list.
 //!

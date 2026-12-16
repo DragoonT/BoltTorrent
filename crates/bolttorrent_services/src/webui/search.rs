@@ -453,8 +453,8 @@ mod tests {
         assert_eq!(Engines::parse("enabled"), Engines::Enabled);
         assert_eq!(Engines::parse("all"), Engines::All);
         assert_eq!(
-            Engines::parse("piratebay|torznab:Jackett"),
-            Engines::Named(vec!["piratebay".into(), "torznab:Jackett".into()])
+            Engines::parse("archive|torznab:Jackett"),
+            Engines::Named(vec!["archive".into(), "torznab:Jackett".into()])
         );
         let c = categories(["movies", "tv", "all"]);
         assert_eq!(c.len(), 3);

@@ -1153,6 +1153,9 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
                             WindowAction::ToggleMini => cx.update(mini::toggle),
                             WindowAction::Do(task) => match task {
                                 Task::Quit => {
+                                    // The installer and deploy.ps1 ask this way: they are about
+                                    // to change the files themselves.
+                                    live.services.hold_update();
                                     cx.update(|cx| cx.quit());
                                     break;
                                 }
@@ -1170,6 +1173,9 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
                                     model.update(cx, |m, cx| apply_shell_task(task, m, cx));
                                 }
                             },
+                            WindowAction::Update => {
+                                model.update(cx, |m, cx| m.install_update(cx));
+                            }
                             WindowAction::OpenFolder(hash) => {
                                 model.update(cx, |m, cx| m.open_folder_of(&hash, cx));
                             }

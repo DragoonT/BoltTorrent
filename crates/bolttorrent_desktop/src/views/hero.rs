@@ -31,7 +31,8 @@ use gpui_kit::{
 
 use crate::{
     api::{
-        AfterDone, EngineEvent, EventKind, History, IntakeLink, Kind, Link, StateName, WindowShare,
+        AfterDone, EngineEvent, EventKind, History, IntakeLink, Kind, Link, Snapshot, StateName,
+        WindowShare,
     },
     app::CloseTop,
     format::{NB, ago, bytes, clock, duration, local, month_short, speed, speed_parts},
@@ -224,6 +225,15 @@ pub(super) fn split_unit(s: String) -> (String, String) {
     }
 }
 
+/// What Air's torrents give away now (before the first one-second sample).
+fn air_speed(s: &Snapshot) -> u64 {
+    s.torrents
+        .iter()
+        .filter(|t| t.kind == Kind::Air)
+        .map(|t| t.up_bps)
+        .sum()
+}
+
 /// The last `n` days of `daily`, oldest first, as shares of the busiest one.
 fn days(daily: &[crate::api::DayTotal], n: usize, up: bool) -> Vec<f32> {
     let today = chrono::Local::now().date_naive();
@@ -236,7 +246,7 @@ fn days(daily: &[crate::api::DayTotal], n: usize, up: bool) -> Vec<f32> {
             daily
                 .iter()
                 .find(|d| d.date == key)
-                .map_or(0, |d| if up { d.up } else { d.down })
+                .map_or(0, |d| if up { d.air_up() } else { d.down })
         })
         .collect();
     let top = vals.iter().copied().max().unwrap_or(0).max(1) as f32;
@@ -945,7 +955,7 @@ impl Render for HeroView {
         let start = axis.start;
 
         let series: &[u64] = match (history, mode) {
-            (Some(h), Kind::Air) => &h.up,
+            (Some(h), Kind::Air) => &h.air_up,
             (Some(h), Kind::Intake) => &h.down,
             (None, _) => &[],
         };
@@ -1047,9 +1057,9 @@ impl Render for HeroView {
         };
 
         let value = snap.map_or(0, |s| match (mode, s.sample) {
-            (Kind::Air, Some(smp)) => smp.up,
+            (Kind::Air, Some(smp)) => smp.air_up,
             (Kind::Intake, Some(smp)) => smp.down,
-            (Kind::Air, None) => s.up_bps,
+            (Kind::Air, None) => air_speed(s),
             (Kind::Intake, None) => s.down_bps,
         });
         let (num, unit) = if value > 0 {
@@ -1060,7 +1070,7 @@ impl Render for HeroView {
 
         let list = m.torrents_of(mode);
         let day = m.daily.iter().find(|d| d.date == today_key());
-        let today = day.map_or(0, |d| if mode == Kind::Air { d.up } else { d.down });
+        let today = day.map_or(0, |d| if mode == Kind::Air { d.air_up() } else { d.down });
         let (today_num, today_unit) = split_unit(bytes(today));
         let last_days = days(&m.daily, 24, mode == Kind::Air);
 
@@ -2100,9 +2110,9 @@ fn render_compact_hero(
 ) -> impl IntoElement {
     let snap = m.snap.as_deref();
     let value = snap.map_or(0, |s| match (mode, s.sample) {
-        (Kind::Air, Some(smp)) => smp.up,
+        (Kind::Air, Some(smp)) => smp.air_up,
         (Kind::Intake, Some(smp)) => smp.down,
-        (Kind::Air, None) => s.up_bps,
+        (Kind::Air, None) => air_speed(s),
         (Kind::Intake, None) => s.down_bps,
     });
     let (num, unit) = if value > 0 {
@@ -2116,7 +2126,7 @@ fn render_compact_hero(
     match mode {
         Kind::Air => {
             if let Some(d) = day {
-                kpis.push((L("Today", "Сегодня").to_owned(), bytes(d.up)));
+                kpis.push((L("Today", "Сегодня").to_owned(), bytes(d.air_up())));
             }
             let giving = list.iter().filter(|t| t.up_bps > 0).count();
             kpis.push((

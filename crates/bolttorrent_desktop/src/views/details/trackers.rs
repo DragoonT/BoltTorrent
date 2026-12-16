@@ -434,7 +434,7 @@ mod tests {
 
     fn tr() -> Tracker {
         Tracker {
-            host: "bt.t-example.org".into(),
+            host: "bt.example.org".into(),
             seeders: None,
             leechers: None,
             last_ok_secs: None,

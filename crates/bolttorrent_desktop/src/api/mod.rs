@@ -44,6 +44,8 @@ pub enum BackendEvent {
     AfterDoneCancelled,
     /// Every achievement, after an unlock or a change of progress.
     Achievements(Vec<AwardState>),
+    /// What is known of a new version of BoltTorrent changed.
+    Update(Box<UpdateView>),
 }
 
 /// api.ts method by method, in its order. Names are snake_case; two differ: `events()` of api.ts
@@ -286,6 +288,19 @@ pub trait Backend: Send + Sync + 'static {
     /// Whether the session of `kind` (None: either) is paused: the engine's own state, which
     /// holds also when no torrent waits for the pause.
     fn session_paused(&self, kind: Option<Kind>) -> bool;
+    // ---- updates of BoltTorrent itself (`bolttorrent_services::update`) ------------------------------
+    fn update_view(&self) -> UpdateView;
+    /// These three answer at once; how it goes comes as `BackendEvent::Update`.
+    fn check_update(&self) -> Call<()>;
+    fn download_update(&self) -> Call<()>;
+    fn cancel_update(&self) -> Call<()>;
+    /// Starts the installer of the downloaded version; the window then quits. `minimized`: where
+    /// BoltTorrent comes back.
+    fn install_update(&self, minimized: bool) -> Call<()>;
+    /// A player is being sent a file now.
+    fn streaming(&self) -> bool {
+        false
+    }
 }
 
 /// A ready answer, for implementations that know it at once.

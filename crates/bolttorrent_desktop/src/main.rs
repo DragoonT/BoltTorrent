@@ -13,6 +13,7 @@ mod health;
 mod layout;
 mod mark;
 mod model;
+mod model_update;
 mod motion;
 mod prefs;
 mod present;
@@ -166,6 +167,18 @@ fn run_live(mut args: cli::Args) -> anyhow::Result<i32> {
     if args.task == Some(shell::Task::Quit) {
         return Ok(0);
     }
+    // Started into the tray (with Windows) with a downloaded version waiting: the installer puts
+    // it in first and starts BoltTorrent again.
+    if args.minimized
+        && !args.offscreen
+        && items.is_empty()
+        && rt.block_on(bolttorrent_services::update::install_at_start(
+            &data_dir,
+            &config_path,
+        ))
+    {
+        return Ok(0);
+    }
     // The classic/Tauri windows use this lock for the same seed list.
     anyhow::ensure!(
         bolttorrent_services::sys::single_instance(&data_dir.to_string_lossy()),
@@ -179,7 +192,7 @@ fn run_live(mut args: cli::Args) -> anyhow::Result<i32> {
     }
     tracing::info!(
         "BoltTorrent {}, data folder: {}",
-        env!("CARGO_PKG_VERSION"),
+        bolttorrent_services::update::VERSION,
         data_dir.display()
     );
     let handle = rt.handle();
@@ -190,7 +203,10 @@ fn run_live(mut args: cli::Args) -> anyhow::Result<i32> {
     let (win_tx, win_rx) = async_channel::unbounded::<WindowAction>();
     let backend = LiveBackend::new(services.clone(), handle.clone(), win_tx.clone());
     let starts_minimized =
-        cfg!(windows) && !offscreen && (args.minimized || services.app_settings().start_minimized);
+        cfg!(windows)
+            && !offscreen
+            && !args.shown
+            && (args.minimized || services.app_settings().start_minimized);
     let mut options = run_options(args, Some(data_dir.join("window.json")));
 
     let result = (|| {
@@ -221,6 +237,8 @@ fn run_live(mut args: cli::Args) -> anyhow::Result<i32> {
         Ok(code)
     })();
     rt.block_on(services.shutdown());
+    // Everything is saved and closed: a downloaded version goes in on the way out.
+    rt.block_on(services.install_update_on_exit());
     result
 }
 

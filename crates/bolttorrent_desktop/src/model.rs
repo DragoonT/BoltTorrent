@@ -510,6 +510,8 @@ pub struct AppModel {
     /// The toast that says sleep or shut down was chosen, with its «Отменить»: a newer choice
     /// replaces it.
     after_toast: Option<u64>,
+    /// The toast of a lost adapter: it goes when the adapter is back.
+    lost_toast: Option<u64>,
     /// The full-window choice between the two looks is on screen.
     pub picking_look: bool,
     /// Classic's bottom pane: its open tab and whether it is folded to its tab strip.
@@ -539,6 +541,9 @@ pub struct AppModel {
     pub shown: bool,
     /// The lock, the open question and the refresh interval (`views::session_ctl`).
     pub win: crate::views::session_ctl::WindowState,
+    /// New versions of BoltTorrent (`model_update.rs`).
+    pub update: crate::api::UpdateView,
+    pub(crate) update_watch: crate::model_update::UpdateWatch,
     /// The engine's journal came at least once: it knows whether Air's adapter was ever up.
     journal_read: bool,
     /// The open tab's and torrent's save, waiting for the clicks to rest (`note_open`).
@@ -637,6 +642,7 @@ impl AppModel {
             next_toast: 0,
             countdown: None,
             after_toast: None,
+            lost_toast: None,
             picking_look: false,
             pane_tab: prefs.layout.classic.pane_tab,
             panel_tab: DetailsTab::Overview,
@@ -652,6 +658,8 @@ impl AppModel {
             layout_save: None,
             shown: true,
             win: Default::default(),
+            update: Default::default(),
+            update_watch: Default::default(),
             journal_read: false,
             last_save: None,
             remembered: None,
@@ -925,6 +933,8 @@ impl AppModel {
         })
         .detach();
         self.load_achievements(cx);
+        let update = self.backend.update_view();
+        self.take_update(update, cx);
         if let Some(start) = self.start.take() {
             // What the command line asks to show comes before what was open last time.
             let plain = start == StartOptions::default();
@@ -975,6 +985,11 @@ impl AppModel {
                     && matches!(s.link, Link::Waiting { .. })
                 {
                     self.adapter_lost(s.link.adapter().to_owned(), cx);
+                } else if s.link.is_up()
+                    && let Some(id) = self.lost_toast.take()
+                {
+                    // It is back: the word of its loss is not true any more.
+                    self.dismiss(id, cx);
                 }
                 // A drawer whose torrent is gone closes.
                 if let Some(h) = &self.details
@@ -984,6 +999,7 @@ impl AppModel {
                 }
                 self.snap = Some(s);
                 self.snap_gen += 1;
+                self.update_alone(cx);
                 if !self.engine_in_flight
                     && !self.engine_dirty
                     && self.snap_gen > self.engine_sent_gen
@@ -1027,6 +1043,7 @@ impl AppModel {
                 );
             }
             BackendEvent::Achievements(list) => self.set_achievements(list, cx),
+            BackendEvent::Update(v) => self.take_update(*v, cx),
         }
         cx.notify();
     }
@@ -2045,7 +2062,7 @@ impl AppModel {
             label: L("Choose adapter", "Выбрать адаптер").to_owned(),
             run: Rc::new(|m: &mut AppModel, cx: &mut Context<AppModel>| m.pick_adapter(cx)),
         };
-        self.toast(text, ToastTone::Error, Some(12), Some(pick), cx);
+        self.lost_toast = Some(self.toast(text, ToastTone::Error, Some(12), Some(pick), cx));
     }
 
     /// Air has an adapter the user set up: it is up now, or was up once (window.json, the
@@ -2470,6 +2487,9 @@ impl AppModel {
                 })
             }
             Some("settings") => self.open_settings(true, o.section, cx),
+            Some("updates") => {
+                self.show_updates(crate::views::settings::updates::UPDATE_ROW, cx)
+            }
             Some("logs") => self.logs_open = true,
             Some("rss") => {
                 self.rss_open = true;
@@ -2644,6 +2664,7 @@ pub fn with_sample(h: Option<History>, s: &Snapshot) -> Option<History> {
         return Some(History {
             end_unix: smp.at_unix,
             up: vec![smp.up],
+            air_up: vec![smp.air_up],
             down: vec![smp.down],
             disk: vec![smp.disk],
         });
@@ -2657,6 +2678,7 @@ pub fn with_sample(h: Option<History>, s: &Snapshot) -> Option<History> {
         }
     };
     grow(&mut h.up, smp.up);
+    grow(&mut h.air_up, smp.air_up);
     grow(&mut h.down, smp.down);
     grow(&mut h.disk, smp.disk);
     h.end_unix = smp.at_unix;
@@ -2698,6 +2720,8 @@ mod tests {
         // The skipped second is a zero, the new one is the sample.
         assert_eq!(h2.up[SPAN - 2], 0);
         assert_eq!(h2.up[SPAN - 1], s.sample.unwrap().up);
+        assert_eq!(h2.air_up[SPAN - 1], s.sample.unwrap().air_up);
+        assert!(h2.air_up[SPAN - 1] < h2.up[SPAN - 1], "Intake seeds too");
         // An old sample changes nothing.
         assert_eq!(with_sample(Some(h2.clone()), &s), Some(h2));
     }

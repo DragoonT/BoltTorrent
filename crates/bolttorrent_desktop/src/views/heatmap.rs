@@ -35,7 +35,7 @@ struct Cell {
 fn cells(days: &[DayTotal], up: bool, today: NaiveDate) -> Vec<Cell> {
     let by_date: HashMap<NaiveDate, u64> = days
         .iter()
-        .filter_map(|d| Some((parse_ymd(&d.date)?, if up { d.up } else { d.down })))
+        .filter_map(|d| Some((parse_ymd(&d.date)?, if up { d.air_up() } else { d.down })))
         .collect();
     let dow = today.weekday().num_days_from_monday() as u64;
     let first = today - Days::new(dow + (WEEKS as u64 - 1) * 7);

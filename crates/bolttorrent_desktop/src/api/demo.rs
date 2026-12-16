@@ -25,6 +25,8 @@ mod i2p;
 mod troubles;
 #[path = "demo_limits.rs"]
 mod limits;
+#[path = "demo_update.rs"]
+mod update;
 #[path = "demo_window.rs"]
 mod window;
 #[path = "demo_health.rs"]
@@ -895,6 +897,7 @@ fn demo_hours(
 struct HistF {
     end_unix: u64,
     up: Vec<f64>,
+    air_up: Vec<f64>,
     down: Vec<f64>,
     disk: Vec<f64>,
 }
@@ -936,6 +939,7 @@ struct State {
     alerts: Alerts,
     /// The networks whose session is paused (`demo_window.rs`), as the engine keeps them.
     paused_sessions: Vec<Kind>,
+    update: UpdateView,
 }
 
 /// An event noted while the torrents are borrowed, logged right after.
@@ -968,6 +972,7 @@ impl State {
             hist: HistF {
                 end_unix: now,
                 up: Vec::new(),
+                air_up: Vec::new(),
                 down: Vec::new(),
                 disk: Vec::new(),
             },
@@ -1192,6 +1197,7 @@ impl State {
                 ..Default::default()
             },
             paused_sessions: Vec::new(),
+            update: update::view(now),
         };
 
         if !scenario.empty() {
@@ -1289,9 +1295,24 @@ impl State {
             t.hist.down = down.iter().map(|v| v * t.down_base / down_sum).collect();
             t.hist.peers = vec![t.t.peers_connected; up.len()];
         }
+        // Air's part: what its torrents gave, nothing while the adapter was gone.
+        let mut air_up: Vec<f64> = (0..SPAN)
+            .map(|i| {
+                st.torrents
+                    .iter()
+                    .filter(|t| t.t.kind == Kind::Air)
+                    .map(|t| t.hist.up[i])
+                    .sum()
+            })
+            .collect();
+        air_up[lost_at..lost_at + 40].fill(0.0);
+        if scenario == Scenario::Lost {
+            air_up[SPAN - 95..].fill(0.0);
+        }
         st.hist = HistF {
             end_unix: now,
             up,
+            air_up,
             down,
             disk,
         };
@@ -1511,7 +1532,11 @@ impl State {
             (
                 LogLevel::Info,
                 "bolttorrent_desktop",
-                "BoltTorrent 2.0.0, data in C:\\Users\\you\\AppData\\Roaming\\bolttorrent",
+                concat!(
+                    "BoltTorrent ",
+                    env!("CARGO_PKG_VERSION"),
+                    ", data in C:\\Users\\you\\AppData\\Roaming\\bolttorrent"
+                ),
             ),
             (
                 LogLevel::Info,
@@ -1589,6 +1614,7 @@ impl State {
         self.now += 1;
         let now = self.now;
         let mut up_all = 0.0;
+        let mut air_up = 0.0;
         let mut down_all = 0.0;
         let mut active = 0;
         let mut queue: Vec<usize> = (0..self.torrents.len())
@@ -1717,6 +1743,9 @@ impl State {
                 }
             }
             up_all += t.t.up_bps as f64;
+            if t.t.kind == Kind::Air {
+                air_up += t.t.up_bps as f64;
+            }
             down_all += t.t.down_bps as f64;
             push_capped(&mut t.hist.up, t.t.up_bps as f64);
             push_capped(&mut t.hist.down, t.t.down_bps as f64);
@@ -1736,6 +1765,7 @@ impl State {
         }
         let prev_down = self.hist.down.last().copied().unwrap_or(0.0);
         push_capped(&mut self.hist.up, up_all);
+        push_capped(&mut self.hist.air_up, air_up);
         push_capped(&mut self.hist.down, down_all);
         let disk = (prev_down * (0.92 + self.r.next() * 0.1)).floor();
         push_capped(&mut self.hist.disk, disk);
@@ -1743,6 +1773,9 @@ impl State {
         if let Some(today) = self.days.last_mut() {
             today.up += up_all as u64;
             today.down += down_all as u64;
+            if let Some(air) = &mut today.air {
+                air.up += air_up as u64;
+            }
         }
         self.emit();
     }
@@ -1817,6 +1850,7 @@ impl State {
             sample: Some(Sample {
                 at_unix: self.hist.end_unix,
                 up: last(&self.hist.up),
+                air_up: last(&self.hist.air_up),
                 down: last(&self.hist.down),
                 disk: last(&self.hist.disk),
             }),
@@ -1856,6 +1890,7 @@ impl State {
         History {
             end_unix: self.hist.end_unix,
             up: round(&self.hist.up),
+            air_up: round(&self.hist.air_up),
             down: round(&self.hist.down),
             disk: round(&self.hist.disk),
         }
@@ -3074,6 +3109,26 @@ impl DemoBackend {
 impl Backend for DemoBackend {
     fn is_demo(&self) -> bool {
         true
+    }
+
+    fn update_view(&self) -> UpdateView {
+        self.demo_update_view()
+    }
+
+    fn check_update(&self) -> Call<()> {
+        self.demo_check_update()
+    }
+
+    fn download_update(&self) -> Call<()> {
+        self.demo_download_update()
+    }
+
+    fn cancel_update(&self) -> Call<()> {
+        self.demo_cancel_update()
+    }
+
+    fn install_update(&self, _minimized: bool) -> Call<()> {
+        self.demo_install_update()
     }
 
     fn events(&self) -> async_channel::Receiver<BackendEvent> {
@@ -4427,6 +4482,9 @@ mod tests {
             .filter(|t| t.kind == Kind::Air)
             .any(|t| t.up_bps > 0);
         assert!(!air_running);
+        // Air's own figure and graph say so too, whatever Intake gives away.
+        assert_eq!(s.sample.unwrap().air_up, 0);
+        assert!(s.sample.unwrap().up > 0);
         assert!(
             s.torrents
                 .iter()

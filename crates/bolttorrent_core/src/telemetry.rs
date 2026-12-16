@@ -416,6 +416,7 @@ impl Telemetry {
         let mut sample = Sample {
             at_unix,
             up: 0,
+            air_up: 0,
             down: 0,
             disk: 0,
         };
@@ -431,11 +432,13 @@ impl Telemetry {
             }
             detail.peers = detail.peers.saturating_add(traffic.peers_max);
         }
+        sample.air_up = detail.air.up;
         if let Some(last) = self.history.back_mut()
             && sample.at_unix <= last.sample.at_unix
         {
             sample.at_unix = last.sample.at_unix;
             last.sample.up = last.sample.up.saturating_add(sample.up);
+            last.sample.air_up = last.sample.air_up.saturating_add(sample.air_up);
             last.sample.down = last.sample.down.saturating_add(sample.down);
             last.sample.disk = last.sample.disk.saturating_add(sample.disk);
             for (hash, share) in shares {
@@ -457,6 +460,7 @@ impl Telemetry {
                         sample: Sample {
                             at_unix,
                             up: 0,
+                            air_up: 0,
                             down: 0,
                             disk: 0,
                         },
@@ -484,6 +488,7 @@ impl Telemetry {
         History {
             end_unix: self.sample().map_or(0, |sample| sample.at_unix),
             up: self.history.iter().map(|f| f.sample.up).collect(),
+            air_up: self.history.iter().map(|f| f.sample.air_up).collect(),
             down: self.history.iter().map(|f| f.sample.down).collect(),
             disk: self.history.iter().map(|f| f.sample.disk).collect(),
         }
@@ -573,6 +578,8 @@ mod tests {
         let (sample, detail) = telemetry.tick(1000);
         assert_eq!((sample.up, sample.down), (130, 500));
         assert_eq!(detail.air, UpDown { up: 100, down: 0 });
+        assert_eq!(sample.air_up, 100);
+        assert_eq!(telemetry.history().air_up, [100]);
         // The idle torrent moved nothing: its peers did not exchange data.
         assert_eq!(detail.peers, 27);
         let (sample, detail) = telemetry.tick(1001);

@@ -1,5 +1,5 @@
 //! «Классика»: the second look of the main window, a standard torrent client made with care
-//! (docs/internal/ui-research/bolttorrent4/torrent.html, variant A). Top to bottom: the title bar
+//! for those used to qBittorrent. Top to bottom: the title bar
 //! with its menus (40 px), the toolbar (48), the sidebar of filters (214 wide) beside the table
 //! of torrents with the details pane under it, the status bar (28).
 //!
@@ -230,7 +230,7 @@ pub fn complete(t: &Torrent) -> bool {
             && !matches!(t.state, StateName::Checking | StateName::Error))
 }
 
-/// The site of a tracker host, the way a sidebar groups them: "bt4.t-example.org" → "t-example.org".
+/// The site of a tracker host, the way a sidebar groups them: "bt4.example.net" → "example.net".
 pub fn site(host: &str) -> String {
     let host = host.split(':').next().unwrap_or(host);
     if host.parse::<std::net::Ipv4Addr>().is_ok() {
@@ -712,7 +712,7 @@ impl ClassicView {
             .unwrap_or_else(|| "VPN".to_owned());
         let text = format!(
             "BoltTorrent {} · {}",
-            env!("CARGO_PKG_VERSION"),
+            bolttorrent_services::update::VERSION,
             match lang() {
                 Lang::En => format!("Air seeds only through {name}"),
                 Lang::Ru => format!("Эфир раздаёт только через {name}"),
@@ -1351,7 +1351,7 @@ mod tests {
 
     #[test]
     fn trackers_group_by_site() {
-        assert_eq!(site("bt4.t-example.org"), "t-example.org");
+        assert_eq!(site("bt4.example.net"), "example.net");
         assert_eq!(site("tracker.opentrackr.org:1337"), "opentrackr.org");
         assert_eq!(site("archlinux.org"), "archlinux.org");
         assert_eq!(site("10.0.0.2:80"), "10.0.0.2");

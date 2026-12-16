@@ -543,7 +543,7 @@ mod tests {
 
     #[test]
     fn query_roundtrip_parses_a_records_with_compression() {
-        let q = build_query(0x1234, "bt.t-example.org", QTYPE_A).unwrap();
+        let q = build_query(0x1234, "bt.example.org", QTYPE_A).unwrap();
         // Build a reply: header + the question + one A answer using a name pointer.
         let mut r = q.clone();
         r[2] = 0x81;

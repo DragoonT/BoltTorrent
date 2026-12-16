@@ -64,6 +64,7 @@ impl LiveBackend {
                         break;
                     }
                     Ok(ServiceEvent::Achievements(list)) => BackendEvent::Achievements(list),
+                    Ok(ServiceEvent::Update(v)) => BackendEvent::Update(v),
                     Err(RecvError::Lagged(n)) => {
                         tracing::warn!("The window missed {n} service events");
                         continue;
@@ -96,6 +97,37 @@ impl LiveBackend {
 impl Backend for LiveBackend {
     fn is_demo(&self) -> bool {
         false
+    }
+
+    fn update_view(&self) -> UpdateView {
+        self.services.update_view()
+    }
+
+    fn check_update(&self) -> Call<()> {
+        self.services.check_update();
+        ready(Ok(()))
+    }
+
+    fn download_update(&self) -> Call<()> {
+        self.services.download_update();
+        ready(Ok(()))
+    }
+
+    fn cancel_update(&self) -> Call<()> {
+        self.services.cancel_update();
+        ready(Ok(()))
+    }
+
+    fn install_update(&self, minimized: bool) -> Call<()> {
+        self.call(async move |s| {
+            s.install_update(service::update::Relaunch { minimized })
+                .await
+                .map_err(|f| anyhow::anyhow!(crate::views::settings::updates::fault_words(&f)))
+        })
+    }
+
+    fn streaming(&self) -> bool {
+        self.services.streaming()
     }
 
     fn events(&self) -> async_channel::Receiver<BackendEvent> {
@@ -903,6 +935,7 @@ fn convert_snapshot(
         sample: s.sample.map(|p| Sample {
             at_unix: p.at_unix,
             up: p.up,
+            air_up: p.air_up,
             down: p.down,
             disk: p.disk,
         }),
@@ -1164,6 +1197,7 @@ impl From<core::History> for History {
         Self {
             end_unix: v.end_unix,
             up: v.up,
+            air_up: v.air_up,
             down: v.down,
             disk: v.disk,
         }

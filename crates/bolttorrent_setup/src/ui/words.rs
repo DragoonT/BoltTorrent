@@ -1,5 +1,4 @@
-//! Numbers, sizes, dates and paths in the window's words (docs\internal\round12\installer-look\
-//! flows.md, «Правила текста»): a number and its unit joined by a no-break space, «113 МБ»;
+//! Numbers, sizes, dates and paths in the window's words: a number and its unit joined by a no-break space, «113 МБ»;
 //! paths shortened to `…\AppData\Local\Programs\BoltTorrent`.
 
 use std::path::Path;

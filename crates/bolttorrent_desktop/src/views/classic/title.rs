@@ -35,7 +35,7 @@ use crate::{
             CopyMagnet,
             CopyName, EditTorrents, ForceStart, LockWindow, OpenFolder, OpenQueueSettings,
             OpenSpeedSettings, PauseAll, PlayTorrent, QueueBottom, QueueTop, Reannounce, Recheck,
-            ResumeAll, SaveTorrentFile, SetLocation, ShowEvents, ShowHealth, SuperSeed, ToggleSession,
+            ResumeAll, SaveTorrentFile, LookForUpdates, SetLocation, ShowEvents, ShowHealth, SuperSeed, ToggleSession,
             OpenSearchPlugins,
         },
         menu::{can_order, can_super_seed, force_label, playable, super_seed_label},
@@ -537,6 +537,11 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
             ),
             item(L("App log", "Журнал программы"), "scroll-text", OpenLog),
             Line::Sep,
+            item(
+                L("Check for updates…", "Проверить обновления…"),
+                "package",
+                LookForUpdates,
+            ),
             item(L("About BoltTorrent", "О BoltTorrent"), "badge-info", About),
         ],
     }

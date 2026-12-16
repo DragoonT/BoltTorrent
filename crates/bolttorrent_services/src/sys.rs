@@ -97,6 +97,12 @@ mod imp {
             .map(|_| ())
     }
 
+    /// Windows is signing out, restarting or shutting down: nothing new should be started.
+    pub fn windows_is_closing() -> bool {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SHUTTINGDOWN};
+        unsafe { GetSystemMetrics(SM_SHUTTINGDOWN) != 0 }
+    }
+
     pub struct InstanceLock(HANDLE);
 
     impl Drop for InstanceLock {
@@ -160,6 +166,9 @@ mod imp {
     }
     pub fn shutdown() -> std::io::Result<()> {
         Ok(())
+    }
+    pub fn windows_is_closing() -> bool {
+        false
     }
     pub struct InstanceLock;
     pub fn instance_key(prefix: &str, key: &str) -> String {

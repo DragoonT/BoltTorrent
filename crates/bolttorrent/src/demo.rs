@@ -91,8 +91,8 @@ pub fn snapshot(kind: &str) -> Snapshot {
         },
     ];
     a.trackers = vec![
-        tracker("bt.t-example.org", 14, 3, 40),
-        tracker("bt2.t-example.org", 14, 3, 95),
+        tracker("bt.example.org", 14, 3, 40),
+        tracker("bt2.example.org", 14, 3, 95),
     ];
 
     let mut b = row(
@@ -102,7 +102,7 @@ pub fn snapshot(kind: &str) -> Snapshot {
         0.0,
     );
     b.trackers = vec![TrackerRow {
-        host: "bt.t-example.org".to_owned(),
+        host: "bt.example.org".to_owned(),
         seeders: None,
         leechers: None,
         last_ok_secs: None,
@@ -122,7 +122,7 @@ pub fn snapshot(kind: &str) -> Snapshot {
     let mut d = row("Инди-игра 1.4", SeedState::Seeding, 23.9, 8.4);
     d.peers_connected = 0;
     d.trackers = vec![TrackerRow {
-        host: "bt.t-example.org".to_owned(),
+        host: "bt.example.org".to_owned(),
         seeders: None,
         leechers: None,
         last_ok_secs: None,
@@ -222,7 +222,7 @@ pub fn add_panel() -> AddPanel {
             wrong_size: Vec::new(),
             folder: PathBuf::from("D:\\Seeds\\Полевые записи 2026"),
             private: true,
-            tracker_hosts: vec!["bt.t-example.org".to_owned(), "bt2.t-example.org".to_owned()],
+            tracker_hosts: vec!["bt.example.org".to_owned(), "bt2.example.org".to_owned()],
         })),
         busy: false,
     }

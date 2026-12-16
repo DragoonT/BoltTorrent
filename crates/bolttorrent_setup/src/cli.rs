@@ -26,6 +26,10 @@ bolttorrent-setup: installs BoltTorrent for this Windows user (no administrator 
   --force                            install even over a newer version
   --force-close                      stop a BoltTorrent that does not quit when asked
   --launch                           start BoltTorrent after installing (with --quiet)
+  --launch-args <text>               its command line then, e.g. --minimized
+  --update                           what BoltTorrent itself runs to update: --install --quiet, with
+                                     three minutes for the open BoltTorrent to close; with --launch
+                                     it is started again also when the update failed
   --dir <folder>                     another folder for a first install
   --root <folder>                    a sandbox: files, a fake registry and fake shortcuts all
                                      inside this folder; nothing else on the computer is touched
@@ -54,6 +58,8 @@ pub struct Cli {
     pub force: bool,
     pub force_close: bool,
     pub launch: bool,
+    pub launch_args: String,
+    pub update: bool,
     pub delete_data: bool,
     pub desktop_shortcut: Option<bool>,
     pub autostart: Option<bool>,
@@ -122,6 +128,8 @@ pub fn parse(args: &[OsString]) -> Result<Cli, String> {
             "--force" => c.force = true,
             "--force-close" => c.force_close = true,
             "--launch" => c.launch = true,
+            "--launch-args" => c.launch_args = value("--launch-args")?.to_string_lossy().into(),
+            "--update" => c.update = true,
             "--delete-data" => c.delete_data = true,
             "--desktop-shortcut" => c.desktop_shortcut = Some(on_off(&key, Some(value(&key)?))?),
             "--autostart" => c.autostart = Some(on_off(&key, Some(value(&key)?))?),
@@ -177,6 +185,13 @@ pub fn parse(args: &[OsString]) -> Result<Cli, String> {
             _ => return Err(format!("unknown argument: {s}")),
         }
     }
+    if c.update {
+        if c.action.is_some_and(|a| a != Action::Install) {
+            return Err("--update installs: it goes with no other action".into());
+        }
+        c.action = Some(Action::Install);
+        c.quiet = true;
+    }
     if c.quiet && c.action.is_none() && !c.verify {
         return Err("--quiet needs --install, --repair, --modify or --uninstall".into());
     }
@@ -210,6 +225,16 @@ mod tests {
         assert!(p(&["--quiet"]).is_err(), "quiet needs something to do");
         assert!(p(&["--autostart", "maybe"]).is_err());
         assert!(p(&["--nonsense"]).is_err());
+    }
+
+    #[test]
+    fn an_update_is_a_quiet_install() {
+        let c = p(&["--update", "--launch", "--launch-args", "--minimized --config \"D:\\my sb\\c.toml\""]).unwrap();
+        assert!(c.update && c.quiet && c.launch);
+        assert_eq!(c.action, Some(Action::Install));
+        assert_eq!(c.launch_args, "--minimized --config \"D:\\my sb\\c.toml\"");
+        assert!(p(&["--update", "--uninstall"]).is_err());
+        assert!(p(&["--launch-args"]).is_err());
     }
 
     #[test]

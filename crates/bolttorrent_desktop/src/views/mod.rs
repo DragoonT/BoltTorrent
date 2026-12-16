@@ -1,5 +1,4 @@
-//! The regions of the window, one module each, in the places of the React components (see
-//! docs/internal/gpui-port.md). Every region is a GPUI view entity made the same way:
+//! The regions of the window, one module each. Every region is a GPUI view entity made the same way:
 //!
 //! ```ignore
 //! pub struct HeroView { model: Entity<AppModel> }

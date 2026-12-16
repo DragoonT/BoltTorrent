@@ -31,6 +31,8 @@ mod keyboard;
 mod troubles;
 /// Round 14, ideas 2 and 4: «Здоровье Эфира» and the health mark in a row.
 mod health;
+/// New versions of BoltTorrent: Settings, the toasts, restarting alone.
+mod updates;
 
 /// The text boxes made so far, in the order they were made.
 #[derive(Clone, Default)]
@@ -1595,6 +1597,30 @@ fn with_link(w: &mut Win, link: crate::api::Link) {
         m.win.snap_at = None;
         m.on_event(crate::api::BackendEvent::Snapshot(Arc::new(s)), cx);
     });
+}
+
+/// The adapter goes and comes back: the toast of its loss does not outlive the loss.
+#[gpui_kit::test]
+fn the_toast_of_a_lost_adapter_goes_when_it_is_back(cx: &mut TestAppContext) {
+    let mut w = open_with(
+        cx,
+        Look::Tablo,
+        Scenario::Normal,
+        Prefs::default(),
+        StartOptions::default(),
+    );
+    let up = w.read(|m| m.snap.as_deref().expect("a snapshot").link.clone());
+    let before = w.read(|m| m.toasts.len());
+    with_link(
+        &mut w,
+        crate::api::Link::Waiting {
+            reason: "gone".into(),
+            adapter: "TorrentVPN".into(),
+        },
+    );
+    assert_eq!(w.read(|m| m.toasts.len()), before + 1);
+    with_link(&mut w, up);
+    assert_eq!(w.read(|m| m.toasts.len()), before);
 }
 
 /// A first start without an adapter: the bar over Air's list in both looks, its button opens

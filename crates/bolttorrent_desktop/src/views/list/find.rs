@@ -31,7 +31,7 @@ pub enum TrackerFilter {
     OtherError,
     /// A tracker answered with a warning message.
     Warning,
-    /// The torrents that announce to a site (`bt4.t-example.org` → `t-example.org`).
+    /// The torrents that announce to a site (`bt4.example.net` → `example.net`).
     Site(String),
 }
 
@@ -174,12 +174,12 @@ mod tests {
     fn tracker_groups_count_errors_warnings_and_sites() {
         let mut a = torrent("a", Kind::Intake, StateName::Seeding);
         a.trackers = vec![
-            tracker("bt4.t-example.org", None, None),
-            tracker("bt2.t-example.org", None, None),
+            tracker("bt4.example.net", None, None),
+            tracker("bt2.example.net", None, None),
         ];
         let mut b = torrent("b", Kind::Intake, StateName::Seeding);
         b.trackers = vec![tracker(
-            "bt.t-example.org",
+            "bt.example.net",
             Some("tracker returned failure. Failure reason: Torrent not registered"),
             None,
         )];
@@ -201,7 +201,7 @@ mod tests {
         assert_eq!(count(TrackerFilter::OtherError), Some(1));
         assert_eq!(count(TrackerFilter::Warning), Some(1));
         // A torrent with two trackers of one site counts once; the busiest site comes first.
-        assert_eq!(g[4], (TrackerFilter::Site("t-example.org".into()), 2));
+        assert_eq!(g[4], (TrackerFilter::Site("example.net".into()), 2));
         assert_eq!(count(TrackerFilter::Site("opentrackr.org".into())), Some(1));
         assert_eq!(count(TrackerFilter::Site("demonii.com".into())), Some(1));
         // The four groups stay even when the sites are cut short.

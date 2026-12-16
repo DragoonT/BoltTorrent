@@ -1,8 +1,7 @@
 //! The setup window: GPUI + GPUI Kit like the app, in the look the owner picked in round 12:
 //! «Табло» (640 × 440, own frame, «Ночь» / «Бумага» after the system theme, one lime accent,
 //! Inter Display, progress as a big percent) for install, update, maintenance and errors, and
-//! «Опись» rows for uninstall and the list of what is installed (docs\internal\round12\
-//! DECISIONS.md; screens and texts: installer-look\flows.md).
+//! «Опись» rows for uninstall and the list of what is installed.
 //!
 //! `SetupView` holds the state and the actions; `screens` draw it with `kit`; the engine runs on a
 //! thread of its own and reports through a channel.

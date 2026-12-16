@@ -326,8 +326,9 @@ impl Shell for RealShell {
     fn associations_changed(&self) {
         bolttorrent_winint::refresh_shell();
     }
-    fn launch(&self, exe: &Path) -> io::Result<()> {
+    fn launch_with(&self, exe: &Path, args: &str) -> io::Result<()> {
         let file = wide(exe.as_os_str());
+        let args = (!args.is_empty()).then(|| wide(args.as_ref()));
         let dir = exe.parent().map(|d| wide(d.as_os_str()));
         let verb = wide("open".as_ref());
         let r = unsafe {
@@ -335,7 +336,7 @@ impl Shell for RealShell {
                 std::ptr::null_mut(),
                 verb.as_ptr(),
                 file.as_ptr(),
-                std::ptr::null(),
+                args.as_ref().map_or(std::ptr::null(), |a| a.as_ptr()),
                 dir.as_ref().map_or(std::ptr::null(), |d| d.as_ptr()),
                 SW_SHOWNORMAL,
             )
@@ -634,5 +635,62 @@ mod tests {
         std::fs::remove_file(&b).unwrap();
         RealFs.rename(&a, &b).unwrap();
         assert!(free_space(t.path()).unwrap() > 0);
+    }
+
+    /// The update waits for BoltTorrent like this: it sees the program that runs from the folder, and
+    /// goes on once it has ended.
+    #[test]
+    fn a_program_in_the_folder_is_seen_and_waited_for() {
+        let t = tempfile::tempdir().unwrap();
+        let exe = t.path().join("app").join("bolttorrent.exe");
+        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32");
+        std::fs::copy(system.join("PING.EXE"), &exe).unwrap();
+        let pid = RealProcs
+            .spawn(&exe, &["-n".into(), "3".into(), "127.0.0.1".into()])
+            .unwrap();
+        let seen = RealProcs.running_in(exe.parent().unwrap());
+        assert_eq!(seen.iter().map(|p| p.pid).collect::<Vec<_>>(), [pid], "{seen:?}");
+        assert!(RealProcs.running_in(&t.path().join("ap")).is_empty());
+        assert!(!RealProcs.wait_exit(pid, Duration::from_millis(50)));
+        assert!(RealProcs.wait_exit(pid, Duration::from_secs(30)));
+        assert!(RealProcs.running_in(exe.parent().unwrap()).is_empty());
+    }
+
+    /// `--launch-args` reach the started program as they were written, quotes included. By hand:
+    /// `wscript.exe` is an optional part of Windows by now.
+    #[test]
+    #[ignore = "needs wscript.exe"]
+    fn a_started_app_gets_its_command_line() {
+        let t = tempfile::tempdir().unwrap();
+        let (script, out) = (t.path().join("say.vbs"), t.path().join("said.txt"));
+        std::fs::write(
+            &script,
+            format!(
+                "Set f = CreateObject(\"Scripting.FileSystemObject\").CreateTextFile(\"{}\")\r\n\
+                 For Each a In WScript.Arguments\r\nf.WriteLine a\r\nNext\r\nf.Close\r\n",
+                out.display()
+            ),
+        )
+        .unwrap();
+        let wscript = PathBuf::from(std::env::var_os("SystemRoot").unwrap())
+            .join("System32")
+            .join("wscript.exe");
+        let args = format!(
+            "//B //Nologo \"{}\" --shown --config \"D:\\my files\\config.toml\"",
+            script.display()
+        );
+        RealShell.launch_with(&wscript, &args).unwrap();
+        for _ in 0..50 {
+            std::thread::sleep(Duration::from_millis(100));
+            if std::fs::read_to_string(&out).is_ok_and(|s| s.contains("config.toml")) {
+                break;
+            }
+        }
+        let said = std::fs::read_to_string(&out).unwrap();
+        assert_eq!(
+            said.lines().collect::<Vec<_>>(),
+            ["--shown", "--config", "D:\\my files\\config.toml"]
+        );
     }
 }

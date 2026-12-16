@@ -2,8 +2,7 @@
 //! the drawer's frame. The pane follows the selection (no focus moves), keeps its tab while the
 //! selection changes, and loads what the tab shows with the drawer's own loaders. Trackers,
 //! Files and Options are the drawer's tab bodies as they are; General, Peers and Speed are drawn
-//! here in the concept's table language (docs/internal/ui-research/bolttorrent4/torrent.src.html:
-//! `.t-gen`, `.t-bars`, `.t-info`, `.t-peers`).
+//! here in Classic's own table language.
 //!
 //! ClassicView draws the tab strip; the open tab is `AppModel::pane_tab`.
 

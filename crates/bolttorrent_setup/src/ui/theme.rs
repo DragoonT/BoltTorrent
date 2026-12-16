@@ -1,6 +1,5 @@
 //! The setup window's look, «Табло» as the owner picked it (round 12): «Ночь» (dark) and
-//! «Бумага» (light) from the app's theme.rs, one lime accent, Inter and Inter Display. Values from
-//! the concept's mockup (docs\internal\round12\installer-look\proto\window.css, direction A).
+//! «Бумага» (light) from the app's theme.rs, one lime accent, Inter and Inter Display.
 //!
 //! Copied, not shared: the app's theme.rs is large and tied to its appearance settings; the
 //! installer needs a dozen colours. The font files are the app's (crates/bolttorrent_desktop/assets/

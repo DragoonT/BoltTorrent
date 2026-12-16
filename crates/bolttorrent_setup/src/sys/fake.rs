@@ -244,6 +244,11 @@ impl Fs for TestFs {
 #[derive(Default)]
 pub struct FakeShell {
     pub launched: Mutex<Vec<PathBuf>>,
+    /// The command line of each launch.
+    pub launch_args: Mutex<Vec<String>>,
+    /// The sandbox writes its launches down here instead of starting anything: one line each,
+    /// the exe, a tab, the command line.
+    pub launch_log: Option<PathBuf>,
     pub notices: AtomicUsize,
     pub fail_shortcuts: AtomicBool,
 }
@@ -267,7 +272,15 @@ impl Shell for FakeShell {
     fn associations_changed(&self) {
         self.notices.fetch_add(1, Ordering::Relaxed);
     }
-    fn launch(&self, exe: &Path) -> io::Result<()> {
+    fn launch_with(&self, exe: &Path, args: &str) -> io::Result<()> {
+        if let Some(log) = &self.launch_log {
+            let mut f = std::fs::OpenOptions::new().create(true).append(true).open(log)?;
+            writeln!(f, "{}\t{args}", exe.display())?;
+        }
+        self.launch_args
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(args.to_owned());
         self.launched
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -393,14 +406,22 @@ impl Procs for FakeProcs {
 
 /// The sandbox's processes: the pretend ones from `processes.json` for everything the setup
 /// closes, real ones for what it starts (the relocated uninstaller, the last cleanup), so a
-/// sandboxed uninstall runs its self-removal for real, inside the folder.
+/// sandboxed uninstall runs its self-removal for real, inside the folder. A real program
+/// started from inside the sandbox is seen and waited for too, but never asked to quit,
+/// closed or stopped.
 struct SandboxProcs {
     fake: FakeProcs,
+    root: PathBuf,
 }
 
 impl Procs for SandboxProcs {
     fn running_in(&self, dir: &Path) -> Vec<Proc> {
-        self.fake.running_in(dir)
+        let mut out = self.fake.running_in(dir);
+        #[cfg(windows)]
+        if is_under(dir, &self.root) {
+            out.extend(super::real::RealProcs.running_in(dir));
+        }
+        out
     }
     fn ask_quit(&self, app: &Path) -> io::Result<()> {
         self.fake.ask_quit(app)
@@ -492,9 +513,13 @@ pub fn sandbox(dir: &Path) -> io::Result<System> {
     Ok(System {
         fs: Arc::new(TestFs::with_trash(dir.join("RecycleBin"))),
         root: Root::with(reg),
-        shell: Arc::new(FakeShell::default()),
+        shell: Arc::new(FakeShell {
+            launch_log: Some(dir.join("launches.txt")),
+            ..FakeShell::default()
+        }),
         procs: Arc::new(SandboxProcs {
             fake: FakeProcs::new(procs),
+            root: dir.clone(),
         }),
         paths,
         ignore_pids: Vec::new(),

@@ -83,6 +83,9 @@ pub struct Record {
     /// yyyymmdd of the first install.
     #[serde(default)]
     pub installed: String,
+    /// The sandbox (`--root`) this install lives in: an update the app starts stays in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sandbox: Option<PathBuf>,
 }
 
 /// An installed BoltTorrent.

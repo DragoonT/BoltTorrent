@@ -398,7 +398,10 @@ pub struct EngineOptions {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Sample {
     pub at_unix: u64,
+    /// Both networks together.
     pub up: u64,
+    /// Air's part of `up`.
+    pub air_up: u64,
     pub down: u64,
     pub disk: u64,
 }
@@ -424,6 +427,8 @@ pub struct Snapshot {
 pub struct History {
     pub end_unix: u64,
     pub up: Vec<u64>,
+    /// Air's part of `up`.
+    pub air_up: Vec<u64>,
     pub down: Vec<u64>,
     pub disk: Vec<u64>,
 }
@@ -527,6 +532,13 @@ pub struct DayTotal {
     pub hours: Option<bolttorrent_core::DayHours>,
     /// The most peers exchanging data at once; 0 when unknown.
     pub peers_max: u32,
+}
+
+impl DayTotal {
+    /// What Air gave away that day; the whole upload on days before the split was kept.
+    pub fn air_up(&self) -> u64 {
+        self.air.map_or(self.up, |a| a.up)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -710,6 +722,9 @@ pub struct AppSettings {
 
 pub use bolttorrent_core::behaviour::Behaviour as EngineBehaviour;
 pub use bolttorrent_services::behaviour::WindowBehaviour;
+pub use bolttorrent_services::update::{
+    FoundUpdate, UpdateFault, UpdateMode, UpdatePhase, UpdateView,
+};
 
 /// Alternative speed limits inside a time window.
 #[derive(Clone, Debug, PartialEq)]

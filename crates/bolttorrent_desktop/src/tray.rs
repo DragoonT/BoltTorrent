@@ -7,6 +7,8 @@ pub enum WindowAction {
     Do(crate::shell::Task),
     /// A finished download of the tray's menu: its folder opens in Explorer.
     OpenFolder(String),
+    /// «Обновить до 2.2.0»: the downloaded version is installed.
+    Update,
     #[cfg(windows)]
     TaskbarCreated,
     SettingsChanged,
@@ -75,7 +77,17 @@ mod imp {
 
         /// The quiet mode and the last finished downloads, for the menu.
         pub fn set_snapshot(&self, s: &Snapshot) {
-            *self.state.borrow_mut() = MenuState::of(s);
+            let update = self.state.borrow_mut().update.take();
+            *self.state.borrow_mut() = MenuState {
+                update,
+                ..MenuState::of(s)
+            };
+            self.sync_menu();
+        }
+
+        /// A downloaded version waits to be installed.
+        pub fn set_update(&self, version: Option<String>) {
+            self.state.borrow_mut().update = version;
             self.sync_menu();
         }
 
@@ -231,6 +243,7 @@ mod imp {
         let state = MenuState {
             quiet: Some(true),
             finished: vec![("abc".into(), "Tom & Jerry".into())],
+            update: None,
         };
         let lines = entries(&state, false);
         let (menu, quiet) = menu(&lines).unwrap();
@@ -315,6 +328,8 @@ mod imp {
         pub fn set_speeds(&self, _: u64, _: u64) {}
 
         pub fn set_snapshot(&self, _: &Snapshot) {}
+
+        pub fn set_update(&self, _: Option<String>) {}
     }
 
     pub fn show_window() {}
@@ -334,6 +349,7 @@ enum Command {
     Quiet,
     /// The folder of this finished download (its info hash).
     Folder(String),
+    Update,
     Quit,
 }
 
@@ -351,6 +367,7 @@ impl Command {
             Self::ResumeAll => "bolttorrent-resume".into(),
             Self::Quiet => "bolttorrent-quiet".into(),
             Self::Folder(hash) => format!("{}{hash}", Self::FOLDER),
+            Self::Update => "bolttorrent-update".into(),
             Self::Quit => "bolttorrent-quit".into(),
         }
     }
@@ -366,6 +383,7 @@ impl Command {
             Self::PauseAll,
             Self::ResumeAll,
             Self::Quiet,
+            Self::Update,
             Self::Quit,
         ]
         .into_iter()
@@ -383,6 +401,7 @@ impl Command {
             Self::ResumeAll => WindowAction::Do(Task::ResumeAll),
             Self::Quiet => WindowAction::Do(Task::Quiet),
             Self::Folder(hash) => WindowAction::OpenFolder(hash),
+            Self::Update => WindowAction::Update,
             // Asks first when "Confirm on exit" says so, unlike `Task::Quit`.
             Self::Quit => WindowAction::Quit,
         }
@@ -413,6 +432,8 @@ struct MenuState {
     quiet: Option<bool>,
     /// The downloads finished last, newest first: info hash and name.
     finished: Vec<(String, String)>,
+    /// A downloaded version of BoltTorrent that waits for a restart.
+    update: Option<String>,
 }
 
 #[cfg(any(windows, test))]
@@ -433,6 +454,7 @@ impl MenuState {
                 .take(FINISHED)
                 .map(|(_, t)| (t.info_hash.clone(), t.name.clone()))
                 .collect(),
+            update: None,
         }
     }
 }
@@ -461,6 +483,15 @@ fn entries(state: &MenuState, locked: bool) -> Vec<Entry> {
             menu.push(Entry::Item(Command::Folder(hash.clone()), menu_name(name)));
         }
         menu.push(Entry::Line);
+    }
+    if let Some(version) = &state.update {
+        menu.push(Entry::Item(
+            Command::Update,
+            match crate::i18n::lang() {
+                crate::i18n::Lang::En => format!("Restart and update to {version}"),
+                crate::i18n::Lang::Ru => format!("Обновить до {version} и перезапустить"),
+            },
+        ));
     }
     menu.push(item(Command::Quit, L("Quit", "Выход")));
     menu
@@ -651,6 +682,8 @@ mod tests {
     fn every_item_comes_back_from_its_id() {
         let mut state = MenuState::of(&with(&[("a", Some(1))]));
         state.finished[0].0 = "0123abcd".into();
+        state.update = Some("2.2.0".into());
+        assert!(entries(&state, true).iter().any(|e| matches!(e, Entry::Item(Command::Update, _))));
         for e in entries(&state, false) {
             if let Entry::Item(c, _) | Entry::Check(c, _, _) = e {
                 assert_eq!(Command::parse(&c.id()), Some(c));
@@ -672,6 +705,7 @@ mod tests {
             WindowAction::OpenFolder("abc".into())
         );
         assert_eq!(Command::Quit.action(), WindowAction::Quit, "it may ask first");
+        assert_eq!(Command::Update.action(), WindowAction::Update);
     }
 
     #[test]

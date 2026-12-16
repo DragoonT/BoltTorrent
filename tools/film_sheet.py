@@ -46,7 +46,7 @@ def main():
     # ---- the sheet: frames picked evenly, each with its animation time
     pick = frames
     if a.sheet and len(frames) > a.sheet:
-        step = (len(frames) - 1) / (a.sheet - 1)
+        step = (len(frames) - 1) / max(1, a.sheet - 1)
         pick = [frames[round(i * step)] for i in range(a.sheet)]
     first = load(pick[0])
     cols = 4

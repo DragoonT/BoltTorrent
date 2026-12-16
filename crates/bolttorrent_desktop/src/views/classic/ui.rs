@@ -1,5 +1,4 @@
-//! The small parts of Classic, drawn as in docs/internal/ui-research/bolttorrent4/torrent.src.html
-//! (variant A): its extra tokens, the toolbar buttons, the state of a torrent as colour, icon
+//! The small parts of Classic: its extra tokens, the toolbar buttons, the state of a torrent as colour, icon
 //! and word, the progress bar with its figure on it.
 
 use crate::theme::KeyStop as _;

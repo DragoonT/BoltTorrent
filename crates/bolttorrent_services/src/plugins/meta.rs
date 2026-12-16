@@ -191,7 +191,7 @@ mod tests {
 
     #[test]
     fn reads_result_lines() {
-        let l = parse_line("magnet:?xt=urn:btih:5F5E|ubuntu-20.04.6-desktop-amd64.iso|4351463424|15|2|https://thepiratebay.org|https://thepiratebay.org/description.php?id=72774917|1696870394").unwrap();
+        let l = parse_line("magnet:?xt=urn:btih:5F5E|ubuntu-20.04.6-desktop-amd64.iso|4351463424|15|2|https://torrents.example.org|https://torrents.example.org/description.php?id=72774917|1696870394").unwrap();
         assert_eq!(l.name, "ubuntu-20.04.6-desktop-amd64.iso");
         assert_eq!(
             (l.size, l.seeds, l.leech, l.pub_unix),
@@ -199,7 +199,7 @@ mod tests {
         );
         assert_eq!(
             l.desc_link.as_deref(),
-            Some("https://thepiratebay.org/description.php?id=72774917")
+            Some("https://torrents.example.org/description.php?id=72774917")
         );
         // 5.3 percent-encodes the name.
         let l = parse_line("magnet:?xt=urn:btih:02|Tears%20of%20Steel%20%282012%29%20%7C%201080p|571346576|24|0|https://e|https://e/1|1350291937").unwrap();
@@ -258,7 +258,7 @@ mod tests {
 
     #[test]
     fn names_and_categories() {
-        assert!(valid_id("piratebay") && valid_id("my_site2") && valid_id("_x"));
+        assert!(valid_id("archive") && valid_id("my_site2") && valid_id("_x"));
         assert!(!valid_id("2fast") && !valid_id("bad-name") && !valid_id(""));
         assert!(!valid_id("helpers") && !valid_id("NovaPrinter"));
         assert_eq!(category(" Movies "), Some("movies"));

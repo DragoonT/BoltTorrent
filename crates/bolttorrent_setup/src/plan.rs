@@ -7,6 +7,7 @@ use std::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
+    time::Duration,
 };
 
 use bolttorrent_winint::Assoc;
@@ -31,6 +32,10 @@ pub enum Action {
     Uninstall,
 }
 
+/// `Request::close_wait` of a run the user started; an update from the app waits longer.
+pub const CLOSE_WAIT: Duration = Duration::from_secs(30);
+pub const CLOSE_WAIT_UPDATE: Duration = Duration::from_secs(180);
+
 #[derive(Clone, Debug)]
 pub struct Request {
     pub action: Action,
@@ -42,6 +47,8 @@ pub struct Request {
     pub force_downgrade: bool,
     /// Stop a BoltTorrent that does not quit when asked.
     pub force_close: bool,
+    /// How long an open BoltTorrent may take to quit once asked: its trackers are told it leaves.
+    pub close_wait: Duration,
     /// Another folder for a first install.
     pub dir: Option<PathBuf>,
     /// Set from another thread (the window's «Stop») to stop an install, repair or change: the
@@ -58,6 +65,7 @@ impl Request {
             delete_data: false,
             force_downgrade: false,
             force_close: false,
+            close_wait: CLOSE_WAIT,
             dir: None,
             cancel: None,
         }

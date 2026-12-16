@@ -726,18 +726,18 @@ mod tests {
         assert!(matches!(&c[2], Entry::Item(i) if i.on));
         // The tracker filter follows the categories, with its counts.
         use crate::views::list::find::TrackerFilter;
-        let picked = Cat::Tracker(TrackerFilter::Site("t-example.org".into()));
+        let picked = Cat::Tracker(TrackerFilter::Site("example.net".into()));
         let c = cat_menu(
             &[],
             &picked,
             &[
                 (TrackerFilter::Trackerless, 1),
-                (TrackerFilter::Site("t-example.org".into()), 3),
+                (TrackerFilter::Site("example.net".into()), 3),
             ],
         );
         assert_eq!(
             labels(&c),
-            ["All categories", "No category", "—", "Trackerless", "t-example.org"]
+            ["All categories", "No category", "—", "Trackerless", "example.net"]
         );
         assert!(matches!(&c[4], Entry::Item(i) if i.on && i.count == Some(3)));
     }

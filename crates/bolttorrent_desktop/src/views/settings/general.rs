@@ -1,5 +1,5 @@
 //! General («Общие»): a link to «Оформление» (the window's look and theme live there only),
-//! language, times left, the data folder; startup and the tray; power; confirmations; the window
+//! language, times left, the data folder; startup and the tray; updates (`updates.rs`); power; confirmations; the window
 //! (speeds in its title, the lock); how the session starts; file associations. In the groups and
 //! rows of «Группы», with the changed marks against what a new install has. «Подтверждения» and
 //! «Окно» are two groups since round 13 (they were one, «Подтверждения и окно»).
@@ -374,6 +374,7 @@ impl SettingsView {
             .flex_col()
             .child(interface.build(p))
             .child(startup.build(p))
+            .child(self.updates(app, p, cx).build(p))
             .child(files.build(p))
             .child(confirm.build(p))
             .child(window_group.build(p))

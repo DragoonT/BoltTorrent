@@ -28,6 +28,8 @@ pub enum Act {
     Close,
     Mode(Kind),
     Stats,
+    /// What «Restart and update» does.
+    Update,
     /// What `--toast` takes.
     Toast(String),
     Move(f32, f32),
@@ -104,6 +106,7 @@ pub fn parse_acts(s: &str) -> Result<Vec<(u64, Act)>, String> {
             "air" => Act::Mode(Kind::Air),
             "intake" => Act::Mode(Kind::Intake),
             "stats" => Act::Stats,
+            "update" => Act::Update,
             "toast" => Act::Toast(arg),
             "move" => {
                 let (x, y) = xy(&arg)?;
@@ -161,7 +164,7 @@ pub fn parse_acts(s: &str) -> Result<Vec<(u64, Act)>, String> {
             "type" if !arg.is_empty() => Act::Type(arg),
             _ => {
                 return Err(format!(
-                    "«{verb}»: acts are open, close, air, intake, stats, toast, move, down, up, \
+                    "«{verb}»: acts are open, close, air, intake, stats, update, toast, move, down, up, \
                      click, menu, key, type, wheel, drag, dragto, drop, dragout"
                 ));
             }
@@ -205,6 +208,7 @@ pub fn perform(act: &Act, model: &Entity<AppModel>, window: &mut Window, cx: &mu
         Act::Close => model.update(cx, |m, cx| m.escape(cx)),
         Act::Mode(kind) => model.update(cx, |m, cx| m.set_mode(*kind, cx)),
         Act::Stats => model.update(cx, |m, cx| m.open_stats(cx)),
+        Act::Update => model.update(cx, |m, cx| m.install_update(cx)),
         Act::Toast(which) => model.update(cx, |m, cx| m.film_toast(which, cx)),
         Act::Move(x, y) => pointer(
             window,

@@ -121,7 +121,7 @@ mod tests {
         "list-ordered", "list-plus", "loader-circle", "lock", "lock-keyhole", "log-in", "log-out",
         "magnet", "mail", "map-pin", "medal", "megaphone", "message-circle-question",
         "message-square", "minus", "monitor", "monitor-smartphone", "moon", "music", "network",
-        "newspaper", "notebook", "octagon-alert", "package-check", "palette", "panel-bottom",
+        "newspaper", "notebook", "octagon-alert", "package", "package-check", "palette", "panel-bottom",
         "panel-left", "panel-right", "panel-right-close", "pause", "pencil",
         "picture-in-picture-2", "pin", "play", "plug", "plus", "power", "puzzle", "radar", "radio",
         "radio-tower", "refresh-cw", "rocket", "rotate-ccw", "router", "rows", "rss", "ruler",

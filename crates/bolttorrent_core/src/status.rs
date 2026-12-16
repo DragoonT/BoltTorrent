@@ -325,7 +325,10 @@ pub struct AirReach {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Sample {
     pub at_unix: u64,
+    /// Both networks together.
     pub up: u64,
+    /// Air's part of `up`.
+    pub air_up: u64,
     pub down: u64,
     pub disk: u64,
 }
@@ -334,6 +337,8 @@ pub struct Sample {
 pub struct History {
     pub end_unix: u64,
     pub up: Vec<u64>,
+    /// Air's part of `up`.
+    pub air_up: Vec<u64>,
     pub down: Vec<u64>,
     pub disk: Vec<u64>,
 }
@@ -454,10 +459,10 @@ mod tests {
 
     #[test]
     fn personal_key_is_removed_from_errors() {
-        let e = "error sending request for url (http://bt.t-example.org/ann?uk=SECRETKEY123&info_hash=x): timed out\nCaused by: ...";
+        let e = "error sending request for url (http://bt.example.org/ann?uk=SECRETKEY123&info_hash=x): timed out\nCaused by: ...";
         let s = sanitize(e);
         assert!(!s.contains("SECRETKEY123"), "{s}");
-        assert!(s.contains("http://bt.t-example.org/ann?…"), "{s}");
+        assert!(s.contains("http://bt.example.org/ann?…"), "{s}");
         assert!(!s.contains("Caused by"), "{s}");
     }
 
@@ -484,7 +489,7 @@ mod tests {
 
     #[test]
     fn host_only() {
-        assert_eq!(host_of("http://bt.t-example.org/ann?uk=KEY"), "bt.t-example.org");
+        assert_eq!(host_of("http://bt.example.org/ann?uk=KEY"), "bt.example.org");
         assert_eq!(
             host_of("udp://tracker.opentrackr.org:1337/announce"),
             "tracker.opentrackr.org"

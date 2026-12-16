@@ -118,7 +118,11 @@ pub trait Shell: Send + Sync {
     /// Tells Explorer the file associations changed.
     fn associations_changed(&self);
     /// Starts the installed app for the user.
-    fn launch(&self, exe: &Path) -> io::Result<()>;
+    fn launch(&self, exe: &Path) -> io::Result<()> {
+        self.launch_with(exe, "")
+    }
+    /// The same with a command line as it is (the caller quotes what needs quotes).
+    fn launch_with(&self, exe: &Path, args: &str) -> io::Result<()>;
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -247,6 +247,22 @@ pub fn playlist(
     Ok(out)
 }
 
+/// Counts a file being sent to a player, until it is dropped.
+struct Playing<'a>(&'a std::sync::atomic::AtomicUsize);
+
+impl<'a> Playing<'a> {
+    fn start(n: &'a std::sync::atomic::AtomicUsize) -> Self {
+        n.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Playing(n)
+    }
+}
+
+impl Drop for Playing<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
 async fn stream_file(
     stream: &mut BufReader<TcpStream>,
     state: &AppState,
@@ -295,6 +311,7 @@ async fn stream_file(
     if head_only || count == 0 {
         return Ok(());
     }
+    let _playing = Playing::start(&state.playing);
     file.seek(std::io::SeekFrom::Start(start)).await?;
     let mut limited = file.take(count);
     // While a piece is missing the stream waits for it and the copy would not notice a closed

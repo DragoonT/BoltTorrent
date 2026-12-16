@@ -20,6 +20,8 @@ pub struct Args {
     /// The window parked off screen: no focus, no taskbar button (automatic checks).
     pub offscreen: bool,
     pub minimized: bool,
+    /// The window opens even when Settings say to start minimized (after an update).
+    pub shown: bool,
     pub config: Option<PathBuf>,
     pub items: Vec<OsString>,
     pub task: Option<Task>,
@@ -59,6 +61,7 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
   --demo                     open the window on made-up data (the engine is not touched)
   --offscreen                keep the window off screen, without focus or taskbar button
   --minimized                start minimized, or in the tray when enabled
+  --shown                    open the window even if it is set to start minimized
   --config <file>            use a custom config.toml (default: %APPDATA%\\bolttorrent\\config.toml)
   --do <task>                add, magnet, create, search, rss, pause-all, resume-all, quit
                              (quit closes the open BoltTorrent; with none open it does nothing)
@@ -67,7 +70,8 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
   --film <dir>               photograph the window frame after frame into <dir>, then exit
   --film-span <from>-<to>    when the frames are taken, in ms (default 0-3000)
   --act '<ms> <act>; ...'    what happens meanwhile: open <what>, close, air, intake,
-                             stats, toast <kind>, move|down|up|click|menu <x>,<y>, key <k>,
+                             stats, update, toast <kind>, move|down|up|click|menu <x>,<y>,
+                             key <k>,
                              drag <path> <x>,<y>, dragto|drop <x>,<y>, dragout (files)
   --slow <x>                 the window's animations take x times longer
   --size <W>x<H>             window size in logical pixels (default 1200x820)
@@ -88,7 +92,8 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
   --open <what>              details | gate | settings | logs | rss | search | create |
                              addpeers | remove | palette | mini | stats | look |
                              stats-window | details-window | links | edit | events |
-                             achievements | sessionstats | plugins | fixes | health
+                             achievements | sessionstats | plugins | fixes | health |
+                             updates
   --pick <text>              the torrent whose name contains this text
   --tab <1-7>                the details tab: overview, files, peers, trackers, options, journal,
                              http sources
@@ -130,6 +135,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
             "--demo" => out.demo = true,
             "--offscreen" => out.offscreen = true,
             "--minimized" => out.minimized = true,
+            "--shown" => out.shown = true,
             "--help" | "-h" | "/?" => out.help = true,
             "--config" => out.config = Some(PathBuf::from(value("a file path")?)),
             "--do" => {
@@ -220,7 +226,9 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                 )
             }
             "--open" => {
-                const OPEN: [&str; 27] = [
+                const OPEN: [&str; 28] = [
+                    // Settings → General → «Обновления».
+                    "updates",
                     // The list «Что починить» (round 14).
                     "fixes",
                     // The lock, the question before quitting, the log's Peers page.
@@ -422,6 +430,8 @@ mod tests {
             Some(Task::PauseAll)
         );
         assert_eq!(p(&["--do", "quit"]).unwrap().task, Some(Task::Quit));
+        let a = p(&["--shown", "--config", "D:\\my seeds\\config.toml"]).unwrap();
+        assert!(a.shown && !a.minimized && a.config.is_some(), "how the installer starts it");
         assert!(p(&["--do", "unknown"]).is_err());
         assert!(p(&["--nope"]).is_err());
         assert!(p(&["--tab", "9"]).is_err());

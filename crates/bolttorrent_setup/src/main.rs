@@ -13,7 +13,7 @@ use bolttorrent_setup::{
     error::code,
     i18n::{self, L},
     payload::Payload,
-    perform,
+    perform, plan,
     selfremove::{self, Start},
     starting_options,
     state,
@@ -217,6 +217,9 @@ fn request(sys: &System, cli: &cli::Cli, action: Action) -> Request {
     req.delete_data = cli.delete_data;
     req.force_downgrade = cli.force;
     req.force_close = cli.force_close;
+    if cli.update {
+        req.close_wait = plan::CLOSE_WAIT_UPDATE;
+    }
     req.dir = cli.dir.clone();
     req
 }
@@ -270,15 +273,31 @@ fn quiet(
     }
     if c == code::OK {
         println!("{}", L("Done.", "Готово."));
-        if cli.launch
-            && needs_files
-            && let Some(app) = app
-            && let Err(e) = sys.shell.launch(&app)
-        {
-            eprintln!("{}: {e}", app.display());
-        }
+    }
+    if let Some(app) = app_to_start(sys, cli, needs_files, app, dir)
+        && let Err(e) = sys.shell.launch_with(&app, &cli.launch_args)
+    {
+        eprintln!("{}: {e}", app.display());
     }
     c
+}
+
+/// What `--launch` starts after a quiet run: the app just installed; after a failed update the
+/// one that was there before (everything was put back), so an update never leaves BoltTorrent closed.
+fn app_to_start(
+    sys: &System,
+    cli: &cli::Cli,
+    needs_files: bool,
+    installed: Option<PathBuf>,
+    dir: &std::path::Path,
+) -> Option<PathBuf> {
+    if !cli.launch || !needs_files {
+        return None;
+    }
+    installed.or_else(|| {
+        let old = dir.join(state::APP_EXE);
+        (cli.update && sys.fs.exists(&old)).then_some(old)
+    })
 }
 
 fn window(
@@ -341,6 +360,26 @@ fn window(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_update_starts_the_old_app_again() {
+        let t = tempfile::tempdir().unwrap();
+        let sys = System::sandbox(t.path()).unwrap();
+        let dir = sys.paths.install.clone();
+        let old = dir.join(state::APP_EXE);
+        let cli = |a: &[&str]| cli::parse(&a.iter().map(OsString::from).collect::<Vec<_>>()).unwrap();
+        let update = cli(&["--update", "--launch"]);
+        assert_eq!(app_to_start(&sys, &update, true, None, &dir), None, "nothing is there");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&old, b"old").unwrap();
+        assert_eq!(app_to_start(&sys, &update, true, None, &dir), Some(old.clone()));
+        assert_eq!(app_to_start(&sys, &update, true, Some(old.clone()), &dir), Some(old));
+        // An install the user ran says what went wrong and starts nothing; so does an update on
+        // the way out.
+        let install = cli(&["--install", "--quiet", "--launch"]);
+        assert_eq!(app_to_start(&sys, &install, true, None, &dir), None);
+        assert_eq!(app_to_start(&sys, &cli(&["--update"]), true, None, &dir), None);
+    }
 
     #[test]
     fn the_relocated_copy_gets_absolute_folders() {
