@@ -1,5 +1,6 @@
 //! BoltTorrent: what happens to a transfer when something goes wrong in the middle of it: a pause
 //! at a bad moment, a file that cannot be read, peers that stay silent, choke or lie.
+#![allow(clippy::cast_possible_truncation)]
 
 use std::{
     collections::HashSet,

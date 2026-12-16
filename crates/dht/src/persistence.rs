@@ -191,7 +191,6 @@ impl PersistentDht {
                 cancellation_token: cancellation_token.clone(),
                 bind_device,
                 resolver: resolver.clone(),
-                ..Default::default()
             };
             let listen_addr = dht_listen_addr(port, stored_port, ipv4_only);
             let dht = match DhtState::with_config(make_config(

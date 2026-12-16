@@ -253,7 +253,10 @@ mod tests {
     #[test]
     fn the_list_of_known_peers_is_bounded() {
         let peers = make_peer_states();
-        let addr = |i: usize| SocketAddr::from(([10, 0, (i >> 8) as u8, i as u8], 6881));
+        let addr = |i: usize| {
+            let i = u32::try_from(i).unwrap();
+            SocketAddr::from((std::net::Ipv4Addr::from_bits((10 << 24) + i), 6881))
+        };
         for i in 0..MAX_KNOWN_PEERS {
             assert!(peers.add_if_not_seen(addr(i)).is_some());
         }
@@ -273,7 +276,8 @@ mod tests {
         assert!(peers.add_if_not_seen(addr(MAX_KNOWN_PEERS)).is_some());
         assert!(peers.states.len() < MAX_KNOWN_PEERS);
         assert!(!peers.states.contains_key(&addr(0)) && !peers.states.contains_key(&addr(2)));
-        assert_eq!(peers.stats().dead + peers.stats().queued, peers.states.len() as u32);
+        let stats = peers.stats();
+        assert_eq!((stats.dead + stats.queued) as usize, peers.states.len());
 
         // With many gone ones, those that never answered go first.
         let peers = make_peer_states();

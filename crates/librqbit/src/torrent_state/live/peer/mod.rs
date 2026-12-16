@@ -64,7 +64,8 @@ impl Peer {
         counters: &PeerStates,
         connection_kind: ConnectionKind,
     ) -> Self {
-        let state = PeerState::Live(LivePeerState::new(peer_id, tx, true, connection_kind));
+        let live = LivePeerState::new(peer_id, tx, true, connection_kind);
+        let state = PeerState::Live(Box::new(live));
         for counter in [&counters.session_stats, &counters.stats] {
             counter.inc(&state);
         }
@@ -178,7 +179,7 @@ pub(crate) enum PeerState {
     // Will be tried to be connected as soon as possible.
     Queued,
     Connecting(PeerTx),
-    Live(LivePeerState),
+    Live(Box<LivePeerState>),
     // There was an error, and it's waiting for exponential backoff.
     Dead,
     // We don't need to do anything with the peer any longer.
@@ -206,7 +207,7 @@ impl PeerState {
 
     pub fn take_live_no_counters(self) -> Option<LivePeerState> {
         match self {
-            PeerState::Live(l) => Some(l),
+            PeerState::Live(l) => Some(*l),
             _ => None,
         }
     }
@@ -305,7 +306,12 @@ impl Peer {
         match self.take_state(counters) {
             PeerState::Queued | PeerState::Dead | PeerState::NotNeeded => {
                 self.set_state(
-                    PeerState::Live(LivePeerState::new(peer_id, tx, true, connection_kind)),
+                    PeerState::Live(Box::new(LivePeerState::new(
+                        peer_id,
+                        tx,
+                        true,
+                        connection_kind,
+                    ))),
                     counters,
                 );
             }
@@ -326,7 +332,7 @@ impl Peer {
                 _ => unreachable!(),
             };
             self.set_state(
-                PeerState::Live(LivePeerState::new(peer_id, tx, false, conn_kind)),
+                PeerState::Live(Box::new(LivePeerState::new(peer_id, tx, false, conn_kind))),
                 counters,
             );
             self.get_live_mut()
