@@ -631,7 +631,7 @@ async fn search(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
             state.rt.spawn(async move {
                 // 5.3: the plugin fetches its own result (it may need the site's cookies).
                 let source = match provider.download(st.clone(), plugin, url.clone()).await {
-                    Ok(Some(path)) => Source::File(path),
+                    Ok(Some(source)) => source,
                     Ok(None) if url.starts_with("magnet:") => Source::Magnet(url),
                     Ok(None) => Source::Url(url),
                     Err(e) => {

@@ -7,7 +7,7 @@ use reqwest::header::{HeaderMap, HeaderValue};
 use bolttorrent_core::{Config, Engine, SystemProbe};
 use serde_json::Value;
 
-use super::{bencode::Value as B, password, settings::WebUiSettings};
+use super::{bencode::Value as B, password, search::SearchProvider as _, settings::WebUiSettings};
 use crate::{logs::Logging, state::AppState};
 
 const PASS: &str = "testpass1";
@@ -1049,6 +1049,9 @@ class webfake(object):
         prettyPrinter({'link': 'magnet:?xt=urn:btih:aa', 'name': 'found ' + what, 'size': '1 GB',
                        'seeds': 5, 'leech': 1, 'engine_url': self.url,
                        'desc_link': self.url + '/x'})
+
+    def download_torrent(self, info):
+        print('magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567 ' + info)
 "#,
     )
     .unwrap();
@@ -1088,6 +1091,13 @@ class webfake(object):
     assert_eq!(r["engineName"], "Web Fake");
     assert_eq!(r["siteUrl"], "https://fake.example");
     assert_eq!(r["nbSeeders"], 5);
+    // its own download may answer with a magnet
+    let link = "https://fake.example/1".to_owned();
+    let got = super::search::BoltTorrent
+        .download(t.state.clone(), "webfake".into(), link)
+        .await
+        .unwrap();
+    assert!(matches!(got, Some(bolttorrent_core::Source::Magnet(m)) if m.ends_with("4567")));
     // switched off, then removed
     let (status, _) = t
         .post(
