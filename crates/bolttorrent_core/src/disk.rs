@@ -203,8 +203,11 @@ pub(crate) struct DiskLayout {
     folder: PathBuf,
     /// By torrent file index; None for padding files.
     places: Mutex<Vec<Option<Place>>>,
-    /// By torrent file index: written since its data was last flushed to the disk itself.
+    /// By torrent file index: written since its data was last sent to the drive.
     unflushed: Vec<AtomicBool>,
+    /// Sent to the drive, which may still hold it in a cache of its own. Locked while data is
+    /// being sent, so `flush_data` never passes over a file `settle` is busy with.
+    in_drive_cache: Mutex<bool>,
     /// The handles of the storage in use now.
     open: Mutex<Weak<Slots>>,
     /// `settle` is at work.
@@ -234,6 +237,7 @@ impl DiskLayout {
             folder: folder.to_owned(),
             places: Mutex::new(places),
             unflushed: (0..count).map(|_| AtomicBool::new(false)).collect(),
+            in_drive_cache: Mutex::new(false),
             open: Mutex::new(Weak::new()),
             settling: AtomicBool::new(false),
             preallocate,
@@ -358,28 +362,53 @@ impl DiskLayout {
         }
     }
 
-    /// Flushes what was written since the last call from Windows' cache to the disk itself. The
+    /// Brings what was written since the last call from Windows' cache to the disk itself. The
     /// saved list of checked pieces is written after it, so that after a power cut it never
     /// vouches for data that did not reach the disk.
     pub(crate) fn flush_data(&self) -> anyhow::Result<()> {
+        let mut in_drive_cache = self.in_drive_cache.lock();
+        let mut last = None;
         for index in 0..self.unflushed.len() {
-            self.flush_file(index)?;
+            if self.send_to_drive(index, &mut in_drive_cache)? {
+                last = Some(index);
+            }
+        }
+        if *in_drive_cache {
+            // One flush of any file empties the cache of the drive, which all of them share:
+            // with many small files that costs a small part of a flush of each.
+            let file = last
+                .into_iter()
+                .chain(0..self.unflushed.len())
+                .find_map(|index| self.flush_handle(index).ok().flatten());
+            match file {
+                Some(file) => file.sync_data().context("Could not flush the drive's cache")?,
+                // No file is left there, or each is in use in a way that does not let us.
+                None => bail!("Could not flush the drive's cache"),
+            }
+            *in_drive_cache = false;
         }
         Ok(())
     }
 
-    fn flush_file(&self, index: usize) -> anyhow::Result<()> {
+    /// Sends what was written to the file to its drive. False when there was nothing to send.
+    fn send_to_drive(&self, index: usize, in_drive_cache: &mut bool) -> anyhow::Result<bool> {
         if !self.unflushed[index].swap(false, Ordering::AcqRel) {
-            return Ok(());
+            return Ok(false);
         }
-        let flushed = self.flush_handle(index).and_then(|file| match file {
-            Some(file) => Ok(file.sync_data()?),
-            None => Ok(()),
-        });
-        if flushed.is_err() {
-            self.unflushed[index].store(true, Ordering::Release);
+        match self.flush_handle(index).and_then(|file| match file {
+            Some(file) => Ok(Some(send_to_drive(&file)?)),
+            None => Ok(None),
+        }) {
+            Ok(None) => Ok(false),
+            Ok(Some(())) => {
+                *in_drive_cache = true;
+                Ok(true)
+            }
+            Err(e) => {
+                self.unflushed[index].store(true, Ordering::Release);
+                Err(e).context("Could not flush the downloaded data to the disk")
+            }
         }
-        flushed.context("Could not flush the downloaded data to the disk")
     }
 
     /// A handle of its own to flush the file with, so that reads, writes and a pause do not wait
@@ -440,7 +469,8 @@ impl DiskLayout {
             return;
         }
         for &index in files {
-            if let Err(e) = self.flush_file(index) {
+            let sent = self.send_to_drive(index, &mut self.in_drive_cache.lock());
+            if let Err(e) = sent {
                 tracing::debug!("{e:#}");
                 continue;
             }
@@ -552,6 +582,40 @@ impl DiskLayout {
         place.rel = rel.to_owned();
         Ok(moved)
     }
+}
+
+/// Writes the file's data from Windows' cache to its drive, without the much slower order to
+/// the drive to empty its own cache.
+#[cfg(windows)]
+fn send_to_drive(file: &File) -> std::io::Result<()> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::{
+        Wdk::Storage::FileSystem::NtFlushBuffersFileEx, Win32::System::IO::IO_STATUS_BLOCK,
+    };
+    /// ntifs.h: write the data and the metadata, do not send the drive a SYNC.
+    const FLUSH_FLAGS_NO_SYNC: u32 = 2;
+    let mut status = IO_STATUS_BLOCK::default();
+    // SAFETY: the File owns the live handle, `status` is writable throughout the call, and no
+    // parameters are passed.
+    let code = unsafe {
+        NtFlushBuffersFileEx(
+            file.as_raw_handle(),
+            FLUSH_FLAGS_NO_SYNC,
+            std::ptr::null(),
+            0,
+            &mut status,
+        )
+    };
+    if code >= 0 {
+        return Ok(());
+    }
+    // A file system that does not know the flag.
+    file.sync_data()
+}
+
+#[cfg(not(windows))]
+fn send_to_drive(file: &File) -> std::io::Result<()> {
+    file.sync_data()
 }
 
 /// The destination can appear after preflight. Ask Windows to check at the rename itself.
@@ -831,6 +895,11 @@ impl TorrentStorage for DiskStorage {
         self.write(file_id, |file| Ok(file.set_len(length)?))
     }
 
+    fn data_flusher(&self) -> Option<librqbit::storage::DataFlusher> {
+        let layout = self.layout.clone();
+        Some(Arc::new(move || layout.flush_data()))
+    }
+
     fn take(&self) -> anyhow::Result<Box<dyn TorrentStorage>> {
         for slot in self.slots.iter() {
             // Waits for a read or a write under way; later ones are refused.
@@ -886,7 +955,11 @@ mod tests {
         ] {
             assert!(validate_file_name(bad).is_err(), "{bad:?} must be refused");
         }
-        assert!(validate_file_name(&"a".repeat(256)).is_err());
+        // Windows counts UTF-16 units, and ".!qB" must still fit.
+        validate_file_name(&"ю".repeat(251)).unwrap();
+        for long in ["ю".repeat(252), "a".repeat(252), "😀".repeat(126)] {
+            assert!(validate_file_name(&long).is_err());
+        }
     }
 
     #[test]
@@ -977,6 +1050,63 @@ mod tests {
         assert!(!dir.path().join("sub/b.bin.!qB").exists());
         layout.rename(0, Path::new("A.bin")).unwrap();
         assert_eq!(layout.on_disk(0).unwrap(), dir.path().join("A.bin"));
+    }
+
+    /// A storage over `layout`, as the session has it after the check.
+    fn storage(layout: &Arc<DiskLayout>, files: usize) -> DiskStorage {
+        DiskStorage {
+            layout: layout.clone(),
+            slots: layout.new_slots(files),
+            checked: true,
+        }
+    }
+
+    #[test]
+    fn complete_files_are_closed_for_writing_once_their_data_is_on_the_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let m = meta(&["a.bin", "sub/b.bin"]);
+        let layout = DiskLayout::new(dir.path(), &m, false, true);
+        let disk = storage(&layout, 2);
+        assert!(std::fs::read_dir(dir.path()).unwrap().next().is_none(), "nothing yet");
+        disk.pwrite_all(0, 0, b"0123456789").unwrap();
+        disk.pwrite_all(1, 0, b"012").unwrap();
+        assert!(dir.path().join("a.bin.!qB").exists() && dir.path().join("sub/b.bin.!qB").exists());
+        let unflushed = || {
+            layout
+                .unflushed
+                .iter()
+                .map(|f| f.load(Ordering::SeqCst))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(unflushed(), [true, true]);
+
+        let progress = [10, 3];
+        assert_eq!(layout.to_settle(&progress), [0], "only the complete one");
+        layout.settle(&[0]);
+        assert!(layout.to_settle(&progress).is_empty());
+        assert_eq!(unflushed(), [false, true]);
+        assert!(*layout.in_drive_cache.lock(), "the drive has not been told to write it yet");
+        let mut buf = [0u8; 10];
+        disk.pread_exact(0, 0, &mut buf).unwrap();
+        assert_eq!(&buf, b"0123456789");
+        assert!(layout.to_settle(&progress).is_empty(), "reading opens it for reading");
+
+        layout.flush_data().unwrap();
+        assert_eq!(unflushed(), [false, false]);
+        assert!(!*layout.in_drive_cache.lock());
+
+        // A pause closes everything; what was not flushed yet still is.
+        disk.pwrite_all(1, 3, b"345").unwrap();
+        let next = disk.take().unwrap();
+        assert!(disk.pwrite_all(1, 6, b"6").is_err(), "the old storage is closed");
+        layout.flush_data().unwrap();
+        assert_eq!(unflushed(), [false, false]);
+
+        // A file deleted by hand does not come back empty, with its pieces counted as there.
+        std::fs::remove_file(dir.path().join("sub/b.bin.!qB")).unwrap();
+        let err = next.pwrite_all(1, 6, b"6789").unwrap_err();
+        assert!(format!("{err:#}").contains("gone from the disk"), "{err:#}");
+        assert!(!dir.path().join("sub/b.bin.!qB").exists());
     }
 
     #[test]

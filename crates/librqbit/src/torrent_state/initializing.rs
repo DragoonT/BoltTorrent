@@ -213,7 +213,7 @@ impl TorrentStateInitializing {
 
         let have_pieces = self.validate_fastresume(&*bitv_factory, have_pieces).await;
 
-        let have_pieces = match have_pieces {
+        let mut have_pieces = match have_pieces {
             Some(h) => h,
             None => {
                 info!("Doing initial checksum validation, this might take a while...");
@@ -231,6 +231,10 @@ impl TorrentStateInitializing {
                     .context("error storing initial check bitfield")?
             }
         };
+
+        if let Some(flusher) = self.files.data_flusher() {
+            have_pieces.flush_data_first(flusher);
+        }
 
         let selected_pieces = compute_selected_pieces(
             self.metadata.lengths(),

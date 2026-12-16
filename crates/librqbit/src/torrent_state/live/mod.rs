@@ -946,6 +946,7 @@ impl TorrentStateLive {
 
         // It should be impossible to make a fatal error after pausing.
         g.fatal_errors_tx.take();
+        g.try_flush_bitv(&self.shared, false);
 
         let piece_tracker = g
             .pieces
