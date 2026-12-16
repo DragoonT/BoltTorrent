@@ -471,3 +471,148 @@ async fn a_chosen_limit_for_silent_peers_is_kept() {
     s.stop().await;
     seed.stop().await;
 }
+/// A finished torrent dials a peer whose connection broke when a tracker, the DHT or another
+/// peer names it again, but not at once and not a peer that has everything.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_seeding_torrent_calls_back_a_peer_that_is_named_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let (seed, handle, _torrent) = seeder(&dir.path().join("s"), 4).await;
+    let soon = Duration::from_millis(300);
+    let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let addr = l.local_addr().unwrap();
+    let idle = || {
+        let snap = handle
+            .live()
+            .unwrap()
+            .per_peer_stats_snapshot(crate::PeerStatsFilter {
+                state: crate::PeerStatsFilterState::All,
+            });
+        snap.peers[&addr.to_string()].state == "not needed"
+    };
+
+    add_peer(&handle, addr);
+    let mut p = FakePeer::accept(&l, handle.info_hash()).await;
+    p.send(Message::Interested).await;
+    drop(p);
+    wait_for("the lost peer", Duration::from_secs(5), idle).await;
+    add_peer(&handle, addr);
+    assert!(
+        tokio::time::timeout(soon, l.accept()).await.is_err(),
+        "called back at once"
+    );
+    // A test waits 1 s where the program waits two minutes.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    add_peer(&handle, addr);
+    let mut p = tokio::time::timeout(
+        Duration::from_secs(5),
+        FakePeer::accept(&l, handle.info_hash()),
+    )
+    .await
+    .expect("never called back");
+
+    // Now it has everything: there is nothing to give it.
+    p.offer_all(4).await;
+    p.send(Message::NotInterested).await;
+    while p.next(Duration::from_secs(8)).await.is_ok() {}
+    wait_for("the seed is let go", Duration::from_secs(5), idle).await;
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    add_peer(&handle, addr);
+    assert!(
+        tokio::time::timeout(soon, l.accept()).await.is_err(),
+        "a seed was called back by a seed"
+    );
+    seed.stop().await;
+}
+
+/// PEX: a bounded number of addresses from a message, and one message a minute.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_flood_of_peer_exchange_is_cut() {
+    use peer_binary_protocol::extended::{ExtendedMessage, PeerExtendedMessageIds, ut_pex::UtPex};
+    let dir = tempfile::tempdir().unwrap();
+    let (seed, handle, _torrent) = seeder(&dir.path().join("s"), 4).await;
+    let mut p = FakePeer::connect(seed.listen_addr().unwrap(), handle.info_hash()).await;
+    for n in 0..3u8 {
+        // Port 0: nothing is dialled.
+        let addrs = (0..=255u8).map(move |i| SocketAddr::from(([10, 9, n, i], 0)));
+        let pex = UtPex::from_addrs(addrs.clone().take(200), addrs.skip(200));
+        let mut buf = vec![0u8; 4096];
+        let len = Message::Extended(ExtendedMessage::UtPex(pex.as_borrowed()))
+            .serialize(&mut buf, &PeerExtendedMessageIds::my)
+            .unwrap();
+        p.w.write_all(&buf[..len]).await.unwrap();
+    }
+    let known = || handle.live().unwrap().stats_snapshot().peer_stats.seen;
+    wait_for("the first message", Duration::from_secs(5), || known() > 1).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(known(), 1 + 100);
+    seed.stop().await;
+}
+/// A peer that came in while the torrent was finished is called back, on the port it listens
+/// on, when the user chooses more files.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn incoming_peers_are_called_back_after_choosing_more_files() {
+    use peer_binary_protocol::extended::{ExtendedMessage, handshake::ExtendedHandshake};
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    for name in ["a.bin", "b.bin"] {
+        create_new_file_with_random_content(&src.join(name), 4 * PIECE);
+    }
+    let torrent = crate::create_torrent(
+        &src,
+        CreateTorrentOptions {
+            piece_length: Some(PIECE as u32),
+            ..Default::default()
+        },
+        &crate::spawn_utils::BlockingSpawner::new(1),
+    )
+    .await
+    .unwrap();
+    let leech_dir = dir.path().join("l");
+    let s = session(&leech_dir).await;
+    let handle = s
+        .add_torrent(
+            AddTorrent::from_bytes(torrent.as_bytes().unwrap()),
+            Some(AddTorrentOptions {
+                output_folder: Some(leech_dir.to_str().unwrap().to_owned()),
+                overwrite: true,
+                // Nothing to fetch: finished at once.
+                only_files: Some(vec![]),
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap()
+        .into_handle()
+        .unwrap();
+    handle.wait_until_initialized().await.unwrap();
+
+    let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let mut p = FakePeer::connect(s.listen_addr().unwrap(), handle.info_hash()).await;
+    let mut hs = ExtendedHandshake::new();
+    hs.p = Some(l.local_addr().unwrap().port().into());
+    p.send(Message::Extended(ExtendedMessage::Handshake(hs)))
+        .await;
+    p.offer_all(8).await;
+    let live = handle.live().unwrap();
+    wait_for("the peer", Duration::from_secs(5), || {
+        live.stats_snapshot().peer_stats.live_seeders == 1
+    })
+    .await;
+    drop(p);
+    wait_for("the peer to leave", Duration::from_secs(5), || {
+        live.stats_snapshot().peer_stats.live == 0
+    })
+    .await;
+
+    s.update_only_files(&handle, &HashSet::from([0]))
+        .await
+        .unwrap();
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        FakePeer::accept(&l, handle.info_hash()),
+    )
+    .await
+    .expect("not called back on its listening port");
+    s.stop().await;
+}

@@ -320,6 +320,7 @@ impl TorrentStateLive {
                 stats: Default::default(),
                 states: Default::default(),
                 live_outgoing_peers: Default::default(),
+                no_room_since: Default::default(),
             },
             _locked: RwLock::new(TorrentStateLocked {
                 pieces: Some(PieceTracker::new(paused.chunk_tracker)),
@@ -443,6 +444,8 @@ impl TorrentStateLive {
             }
         };
 
+        // BoltTorrent: the connected peers have their own limit, so this one is taken anyway.
+        self.peers.make_room();
         let counters = match self.peers.states.entry(checked_peer.addr) {
             Entry::Occupied(mut occ) => {
                 let peer = occ.get_mut();
@@ -589,7 +592,7 @@ impl TorrentStateLive {
             pex_started: AtomicBool::new(false),
             i2p_pex_started: AtomicBool::new(false),
             bep52_queued: AtomicUsize::new(0),
-            i2p_pex_taken_at: Mutex::new(None),
+            pex_taken_at: Mutex::new(None),
         };
         let _token_guard = handler.cancel_token.clone().drop_guard();
         let options = PeerConnectionOptions {
@@ -660,7 +663,7 @@ impl TorrentStateLive {
             pex_started: AtomicBool::new(false),
             i2p_pex_started: AtomicBool::new(false),
             bep52_queued: AtomicUsize::new(0),
-            i2p_pex_taken_at: Mutex::new(None),
+            pex_taken_at: Mutex::new(None),
         };
         let _token_guard = handler.cancel_token.clone().drop_guard();
 
@@ -733,6 +736,7 @@ impl TorrentStateLive {
 
             if session.ipv4_only && addr.is_ipv6() {
                 debug!(?addr, "skipping ipv6 peer (ipv4_only=true)");
+                state.peers.mark_peer_not_needed(addr);
                 continue;
             }
 
@@ -746,6 +750,7 @@ impl TorrentStateLive {
                     ?addr,
                     "skipping a peer of a network this torrent does not use"
                 );
+                state.peers.mark_peer_not_needed(addr);
                 continue;
             }
 
@@ -754,12 +759,16 @@ impl TorrentStateLive {
             {
                 debug!(?addr, "not connecting out: the torrent is finished");
                 state.peers.mark_peer_not_needed(addr);
-                state.held_back_outgoing.lock().insert(addr);
+                let mut held = state.held_back_outgoing.lock();
+                if held.len() < peers::MAX_KNOWN_PEERS {
+                    held.insert(addr);
+                }
                 continue;
             }
 
             if addr.port() == 0 {
                 debug!(?addr, "skipping peer with port 0");
+                state.peers.mark_peer_not_needed(addr);
                 continue;
             }
 
@@ -771,6 +780,8 @@ impl TorrentStateLive {
                     .fetch_add(1, Ordering::Relaxed);
                 debug!(?addr, "blocked outgoing connection (by the blacklist)");
                 session.log_ban(addr.ip(), "not connecting to it");
+                // Looked at again if it is named after the ban is lifted.
+                state.peers.mark_peer_not_needed(addr);
                 continue;
             }
 
@@ -785,6 +796,7 @@ impl TorrentStateLive {
                     .blocked_outgoing
                     .fetch_add(1, Ordering::Relaxed);
                 debug!(?addr, "blocked outgoing connection (by the allowlist)");
+                state.peers.mark_peer_not_needed(addr);
                 continue;
             }
 
@@ -867,13 +879,19 @@ impl TorrentStateLive {
         let _ = self.have_broadcast_tx.send(index);
     }
 
-    /// Queues a connection to `addr` unless the peer is already known. Returns whether it was
-    /// new.
+    /// Queues a connection to `addr` unless the peer is already known and needs no call
+    /// ([`peer::Peer::call_back`]). Returns whether it was queued.
     pub fn add_peer_if_not_seen(&self, addr: SocketAddr) -> crate::Result<bool> {
-        match self.peers.add_if_not_seen(addr) {
-            Some(handle) => handle,
-            None => return Ok(false),
-        };
+        if self.peers.add_if_not_seen(addr).is_none()
+            && !self
+                .peers
+                .with_peer_mut(addr, "call_back", |p| {
+                    p.call_back(&self.peers, || self.is_finished_and_no_active_streams())
+                })
+                .unwrap_or(false)
+        {
+            return Ok(false);
+        }
 
         self.peer_queue_tx
             .send(addr)
@@ -1252,13 +1270,26 @@ impl TorrentStateLive {
     }
 
     pub(crate) fn reconnect_all_not_needed_peers(&self) {
-        self.peers
-            .states
-            .iter_mut()
-            .filter_map(|mut p| p.value_mut().reconnect_not_needed_peer(&self.peers))
-            .map(|socket_addr| self.peer_queue_tx.send(socket_addr))
-            .take_while(|r| r.is_ok())
-            .last();
+        // BoltTorrent: a peer that came in from another port than it listens on is a new entry
+        // of the table, made after the walk (rqbit queued the address without one, and the
+        // connection failed).
+        let mut other_addresses = Vec::new();
+        for mut p in self.peers.states.iter_mut() {
+            match p.value_mut().reconnect_not_needed_peer(&self.peers) {
+                Some(addr) if addr == *p.key() => {
+                    if self.peer_queue_tx.send(addr).is_err() {
+                        return;
+                    }
+                }
+                Some(addr) => other_addresses.push(addr),
+                None => {}
+            }
+        }
+        for addr in other_addresses {
+            if self.add_peer_if_not_seen(addr).is_err() {
+                return;
+            }
+        }
     }
 
     /// BoltTorrent: "seeding outgoing connections" was turned back on: the peers not connected to
@@ -1292,6 +1323,17 @@ impl TorrentStateLive {
         let mut dropped = Vec::with_capacity(MAX_SENT_PEERS);
         let mut peer_view_of_live_peers = HashSet::new();
 
+        let peer_ip_non_local = match this_peer_addr.ip() {
+            IpAddr::V4(a) => !a.is_loopback() && !a.is_private(),
+            IpAddr::V6(a) => !a.is_loopback() && !a.is_unique_local(),
+        };
+        let other_ip_is_local = |addr: &IpAddr| match addr {
+            IpAddr::V4(a) => a.is_loopback() || a.is_private(),
+            IpAddr::V6(a) => a.is_loopback() || a.is_unicast_link_local() || a.is_unique_local(),
+        };
+        // The addresses of our own network mean nothing outside it.
+        let filter = |addr: &SocketAddr| !(peer_ip_non_local && other_ip_is_local(&addr.ip()));
+
         // Wait 10 seconds before sending the first message to assure that peer will stay with us
         tokio::time::sleep(Duration::from_secs(10)).await;
 
@@ -1314,7 +1356,7 @@ impl TorrentStateLive {
                     live_peers
                         .difference(&peer_view_of_live_peers)
                         // BoltTorrent: I2P peers go only into I2P PEX.
-                        .filter(|a| !crate::i2p::is_i2p_addr(a))
+                        .filter(|a| !crate::i2p::is_i2p_addr(a) && filter(a))
                         .take(MAX_SENT_PEERS)
                         .copied(),
                 );
@@ -1327,20 +1369,6 @@ impl TorrentStateLive {
             }
 
             trace!(connected_len = connected.len(), dropped_len = dropped.len());
-
-            let peer_ip_non_local = match this_peer_addr.ip() {
-                IpAddr::V4(a) => !a.is_loopback() && !a.is_private(),
-                IpAddr::V6(a) => !a.is_loopback() && !a.is_unique_local(),
-            };
-
-            let other_ip_is_local = |addr: &IpAddr| match addr {
-                IpAddr::V4(a) => a.is_loopback() || a.is_private(),
-                IpAddr::V6(a) => {
-                    a.is_loopback() || a.is_unicast_link_local() || a.is_unique_local()
-                }
-            };
-
-            let filter = |addr: &SocketAddr| !(peer_ip_non_local && other_ip_is_local(&addr.ip()));
 
             // BEP 11 - Dont send closed if they are now in live
             // it's assured by mutual exclusion of two  above sets  if in sent_peers_live, it cannot be in addrs_live_to_sent,
@@ -1358,7 +1386,7 @@ impl TorrentStateLive {
                 for addr in &dropped {
                     peer_view_of_live_peers.remove(addr);
                 }
-                peer_view_of_live_peers.extend(connected.iter().filter(|a| filter(a)).copied());
+                peer_view_of_live_peers.extend(connected.iter().copied());
             }
         }
     }
@@ -1417,8 +1445,8 @@ struct PeerHandler {
     i2p_pex_started: AtomicBool,
     /// BoltTorrent: BEP 52 replies queued to this peer and not written yet (`v2_hashes`).
     bep52_queued: AtomicUsize,
-    /// BoltTorrent: when an I2P PEX message from this peer was last taken (`i2p_pex`).
-    i2p_pex_taken_at: Mutex<Option<Instant>>,
+    /// BoltTorrent: when a PEX message from this peer was last taken ([`Self::take_pex_message`]).
+    pex_taken_at: Mutex<Option<Instant>>,
 }
 
 impl PeerConnectionHandler for &'_ PeerHandler {
@@ -1872,6 +1900,9 @@ impl PeerHandler {
             if cfg!(feature = "_disable_reconnect_test") {
                 return Ok(());
             }
+            self.state
+                .peers
+                .with_peer_mut(handle, "retrying", |p| p.retrying = p.is_idle());
             self.state.clone().spawn(
                 debug_span!(
                     parent: self.state.shared.span.clone(),
@@ -2622,9 +2653,28 @@ impl PeerHandler {
         Ok(())
     }
 
+    /// BoltTorrent: whether a PEX message (of either kind: a peer uses one) may be taken from
+    /// this peer now. They come once a minute (BEP 11); more than that is a flood.
+    fn take_pex_message(&self) -> bool {
+        let mut last = self.pex_taken_at.lock();
+        let now = Instant::now();
+        if last.is_some_and(|t| now.duration_since(t) < i2p_pex::MIN_INTERVAL) {
+            debug!("PEX: a message too soon after the last one, ignored");
+            return false;
+        }
+        *last = Some(now);
+        true
+    }
+
     fn on_pex_message(&self, msg: UtPex<ByteBuf<'_>>) {
-        msg.dropped_peers()
-            .chain(msg.added_peers())
+        /// BEP 11: at most 50 in a message, here for each of IPv4 and IPv6.
+        const MAX_TAKEN: usize = 100;
+        if !self.take_pex_message() {
+            return;
+        }
+        // The "dropped" ones are those the peer lost: no news for us.
+        msg.added_peers()
+            .take(MAX_TAKEN)
             .for_each(|peer| {
                 self.state
                     .add_peer_if_not_seen(peer.addr)
@@ -2760,7 +2810,7 @@ mod tests {
             pex_started: AtomicBool::new(false),
             i2p_pex_started: AtomicBool::new(false),
             bep52_queued: AtomicUsize::new(0),
-            i2p_pex_taken_at: Mutex::new(None),
+            pex_taken_at: Mutex::new(None),
         };
         let addr = addr.to_string();
         let progress = || state.per_peer_stats_snapshot(Default::default()).peers[&addr].progress;
@@ -2869,7 +2919,7 @@ mod tests {
             pex_started: AtomicBool::new(false),
             i2p_pex_started: AtomicBool::new(false),
             bep52_queued: AtomicUsize::new(0),
-            i2p_pex_taken_at: Mutex::new(None),
+            pex_taken_at: Mutex::new(None),
         };
         let piece = {
             let mut g = state.lock_write("test");

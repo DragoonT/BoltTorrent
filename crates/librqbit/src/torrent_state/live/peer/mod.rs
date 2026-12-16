@@ -34,7 +34,21 @@ pub(crate) struct Peer {
     /// Where we learned of this peer outside the session's peer stream (PEX); the stream's
     /// sources are kept by the session (`Session::peer_sources`). A mask of `PEER_SOURCE_*`.
     pub sources: u8,
+    /// BoltTorrent: since when we neither talk to the peer nor plan to.
+    idle_since: Option<Instant>,
+    /// BoltTorrent: the peer had everything when we last talked to it.
+    was_seed: bool,
+    /// BoltTorrent: a broken connection to it is being retried after a pause.
+    pub retrying: bool,
+    /// BoltTorrent: how many times it was called back with nothing coming of it, and the bytes
+    /// moved until the last of them ([`Self::call_back`]).
+    call_backs: u32,
+    moved_before: u64,
 }
+
+/// BoltTorrent: the least time before a peer that is named again is called back; it doubles each
+/// time nothing comes of it, up to about an hour.
+const CALL_BACK_AFTER: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 120 });
 
 /// Where a peer came from, as a bit mask (qBittorrent's H, X, L flags and the tracker).
 pub const PEER_SOURCE_TRACKER: u8 = 1;
@@ -60,6 +74,11 @@ impl Peer {
             stats: Default::default(),
             outgoing_address: None,
             sources: 0,
+            idle_since: None,
+            was_seed: false,
+            retrying: false,
+            call_backs: 0,
+            moved_before: 0,
         }
     }
 
@@ -70,7 +89,61 @@ impl Peer {
             stats: Default::default(),
             state: Default::default(),
             sources: 0,
+            idle_since: None,
+            was_seed: false,
+            retrying: false,
+            call_backs: 0,
+            moved_before: 0,
         }
+    }
+
+    /// BoltTorrent: a tracker, the DHT or another peer names this peer again. Queues it, and
+    /// returns true, if we let it go a while ago and it may want something from us, or has
+    /// something for us. rqbit ignored every address it had seen before, so a finished torrent
+    /// never came back to a peer whose connection broke once.
+    pub(crate) fn call_back(
+        &mut self,
+        counters: &PeerStates,
+        finished: impl FnOnce() -> bool,
+    ) -> bool {
+        if !self.is_idle() || self.retrying {
+            return false;
+        }
+        let c = &self.stats.counters;
+        let moved = c.uploaded_bytes.load(Ordering::Relaxed) + c.fetched_bytes.load(Ordering::Relaxed);
+        if moved > self.moved_before {
+            self.call_backs = 0;
+        }
+        let pause = CALL_BACK_AFTER * 2u32.pow(self.call_backs.min(5));
+        if self.idle_since.is_some_and(|t| t.elapsed() < pause) || (self.was_seed && finished()) {
+            return false;
+        }
+        self.call_backs += 1;
+        self.moved_before = moved;
+        self.outgoing_address = Some(self.addr);
+        self.set_state(PeerState::Queued, counters);
+        true
+    }
+
+    /// We neither talk to the peer nor are about to.
+    pub(crate) fn is_idle(&self) -> bool {
+        matches!(self.state, PeerState::Dead | PeerState::NotNeeded)
+    }
+
+    /// Which idle peers to forget first when there are too many: the least worth, then the ones
+    /// idle for longest.
+    pub(crate) fn worth(&self) -> Option<(u8, Instant)> {
+        if !self.is_idle() {
+            return None;
+        }
+        let connected = self.stats.counters.outgoing_connections.load(Ordering::Relaxed) > 0;
+        let worth = match (connected, self.was_seed && matches!(self.state, PeerState::NotNeeded)) {
+            // It never answered, or it came from a port nobody can connect to.
+            (false, _) => 0,
+            (true, true) => 1,
+            (true, false) => 2,
+        };
+        Some((worth, self.idle_since?))
     }
 
     pub(crate) fn reconnect_not_needed_peer(
@@ -166,6 +239,13 @@ impl Peer {
     pub fn set_state(&mut self, new: PeerState, counters: &PeerStates) -> PeerState {
         for counter in [&counters.session_stats, &counters.stats] {
             counter.incdec(&self.state, &new);
+        }
+        if let PeerState::Live(l) = &self.state {
+            self.was_seed = l.seeder;
+        }
+        match &new {
+            PeerState::Dead | PeerState::NotNeeded => self.idle_since = Some(Instant::now()),
+            _ => self.retrying = false,
         }
         if let Some(addr) = self.outgoing_address {
             if matches!(&self.state, PeerState::Live(..)) {
