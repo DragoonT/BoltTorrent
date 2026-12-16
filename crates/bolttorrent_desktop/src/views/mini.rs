@@ -21,6 +21,7 @@ use crate::{
     theme::{self, Palette},
     tray,
     views::{
+        session_ctl,
         tablo::{
             figure::{figure, split_sign, with_unit},
             meters,
@@ -130,7 +131,15 @@ fn close(cx: &mut App) {
         window.remove_window();
     });
     if quit {
-        cx.quit();
+        // The main window was closed before it: this one was the program. "Ask before
+        // quitting" asks here too, in the main window.
+        let model = cx.global::<Windows>().model.clone();
+        if session_ctl::exit_needs_asking(model.read(cx)) {
+            show_main(cx);
+            model.update(cx, session_ctl::ask_exit);
+        } else {
+            cx.quit();
+        }
     }
 }
 

@@ -1091,6 +1091,9 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
                 })
                 .ok()
                 .flatten();
+            if let Some(main) = main_target {
+                sys::set_main_window(main);
+            }
             let mini_target = if open_mini || restore_mini {
                 match mini::open(cx, o.start.mode) {
                     Ok(target) => target,
@@ -1194,6 +1197,10 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
                                     model.update(cx, crate::views::session_ctl::ask_exit);
                                     continue;
                                 }
+                                cx.update(|cx| cx.quit());
+                                break;
+                            }
+                            WindowAction::Exit => {
                                 cx.update(|cx| cx.quit());
                                 break;
                             }

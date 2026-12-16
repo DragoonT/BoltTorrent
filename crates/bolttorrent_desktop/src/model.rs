@@ -2697,7 +2697,7 @@ impl AppModel {
             Some("palette") => self.palette_open = true,
             Some("lock") => self.win.locked = true,
             Some("confirm") => {
-                let n = crate::views::session_ctl::active(&self.list_torrents());
+                let n = crate::views::session_ctl::active_now(self);
                 self.win.confirm = Some(crate::views::session_ctl::exit_question(
                     n,
                     std::rc::Rc::new(|_, _| {}),

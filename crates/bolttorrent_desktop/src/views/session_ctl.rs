@@ -46,10 +46,15 @@ pub fn session_paused(m: &AppModel) -> bool {
 }
 
 /// Torrents that are downloading or seeding now (what "active" means when quitting).
-pub fn active(list: &[&Torrent]) -> usize {
+pub fn active(list: &[Torrent]) -> usize {
     list.iter()
         .filter(|t| matches!(t.state, StateName::Downloading | StateName::Seeding))
         .count()
+}
+
+/// `active` over both networks: quitting stops them all, whichever tab is open.
+pub fn active_now(m: &AppModel) -> usize {
+    m.snap.as_deref().map_or(0, |s| active(&s.torrents))
 }
 
 /// Pauses or resumes the session of the open tab (both in the merged one).
@@ -152,7 +157,7 @@ pub fn ask(m: &mut AppModel, c: Confirm, cx: &mut Context<AppModel>) {
 
 /// Whether quitting now should ask first: the option is on and something is active.
 pub fn exit_needs_asking(m: &AppModel) -> bool {
-    m.app.as_ref().is_some_and(|a| a.behaviour.confirm_exit) && active(&m.list_torrents()) > 0
+    m.app.as_ref().is_some_and(|a| a.behaviour.confirm_exit) && active_now(m) > 0
 }
 
 /// The question before quitting with `n` torrents active.
@@ -175,7 +180,7 @@ pub fn exit_question(n: usize, run: ToastRun) -> Confirm {
 
 /// Asks whether to quit; "Quit" quits.
 pub fn ask_exit(m: &mut AppModel, cx: &mut Context<AppModel>) {
-    let n = active(&m.list_torrents());
+    let n = active_now(m);
     ask(m, exit_question(n, Rc::new(|_, cx| cx.quit())), cx);
 }
 
@@ -278,7 +283,7 @@ mod tests {
         let a = torrent("a", Kind::Air, StateName::Seeding);
         let i = torrent("i", Kind::Intake, StateName::Paused);
         let d = torrent("d", Kind::Intake, StateName::Downloading);
-        assert_eq!(active(&[&a, &i, &d]), 2);
+        assert_eq!(active(&[a, i, d]), 2);
     }
 
     #[test]

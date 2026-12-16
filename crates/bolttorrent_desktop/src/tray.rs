@@ -12,7 +12,11 @@ pub enum WindowAction {
     #[cfg(windows)]
     TaskbarCreated,
     SettingsChanged,
+    /// Asks first when "Ask before quitting" says so.
     Quit,
+    /// The web interface, or the shutdown after the downloads, ended the program: nobody is
+    /// here to answer a question.
+    Exit,
 }
 
 #[cfg(windows)]
@@ -292,7 +296,7 @@ mod imp {
     }
 
     pub fn show_window() {
-        if let Some(window) = sys::own_window() {
+        if let Some(window) = sys::main_window() {
             unsafe {
                 if IsIconic(window) != 0 {
                     ShowWindow(window, SW_RESTORE);
@@ -305,13 +309,13 @@ mod imp {
     }
 
     pub fn hide_window() {
-        if let Some(window) = sys::own_window() {
+        if let Some(window) = sys::main_window() {
             unsafe { ShowWindow(window, SW_HIDE) };
         }
     }
 
     pub fn minimize_window() {
-        if let Some(window) = sys::own_window() {
+        if let Some(window) = sys::main_window() {
             unsafe { ShowWindow(window, SW_SHOWMINNOACTIVE) };
         }
     }

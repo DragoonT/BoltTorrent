@@ -2019,3 +2019,22 @@ fn the_trays_add_opens_the_add_dialog(cx: &mut TestAppContext) {
     w.update_model(|m, cx| crate::app::apply_shell_task(crate::shell::Task::Add, m, cx));
     assert!(w.read(|m| m.gate.as_ref().is_some_and(|g| g.source.is_none())));
 }
+
+/// "Ask before quitting" counts what works in both networks, not only in the open tab.
+#[gpui_kit::test]
+fn quitting_asks_about_the_other_tab_too(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    w.update_model(|m, cx| {
+        m.save_app_settings("", |a| a.behaviour.confirm_exit = true, cx);
+        m.set_mode(Kind::Intake, cx);
+        let mut s = m.snap.as_deref().unwrap().clone();
+        s.torrents.retain(|t| t.kind == Kind::Air);
+        m.snap = Some(Arc::new(s));
+    });
+    let seeds = w.read(crate::views::session_ctl::active_now);
+    assert!(seeds > 0 && w.read(|m| m.list_torrents().is_empty()));
+    assert!(w.read(crate::views::session_ctl::exit_needs_asking));
+    w.update_model(crate::views::session_ctl::ask_exit);
+    let text = w.read(|m| m.win.confirm.as_ref().unwrap().text.clone());
+    assert!(text.contains(&seeds.to_string()), "{text}");
+}

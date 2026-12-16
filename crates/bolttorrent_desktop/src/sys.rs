@@ -10,7 +10,7 @@ mod imp {
     use anyhow::{Context as _, bail};
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use windows_sys::Win32::{
-        Foundation::{HWND, LPARAM, POINT, RECT},
+        Foundation::{HWND, POINT, RECT},
         Graphics::{
             Dwm::{
                 DWMWA_EXTENDED_FRAME_BOUNDS, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
@@ -31,10 +31,10 @@ mod imp {
             HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI},
             Input::KeyboardAndMouse::ReleaseCapture,
             WindowsAndMessaging::{
-                EnumWindows, GWL_EXSTYLE, GWL_STYLE, GetWindowLongPtrW, GetWindowPlacement,
-                GetWindowRect, IsZoomed, SW_SHOWMINIMIZED, WINDOWPLACEMENT,
-                WPF_RESTORETOMAXIMIZED,
-                GetWindowTextW, GetWindowThreadProcessId, HTCAPTION, HWND_BOTTOM, HWND_TOPMOST,
+                GWL_EXSTYLE, GWL_STYLE, GetWindowLongPtrW, GetWindowPlacement,
+                GetWindowRect, IsWindow, IsZoomed, SW_HIDE, SW_SHOWMINIMIZED, SW_SHOWNA,
+                ShowWindow, WINDOWPLACEMENT, WPF_RESTORETOMAXIMIZED,
+                HTCAPTION, HWND_BOTTOM, HWND_TOPMOST,
                 LWA_ALPHA, MB_ICONERROR, MB_OK, MessageBoxW, PostMessageW, SC_MOVE,
                 SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetLayeredWindowAttributes,
                 SetWindowLongPtrW, SetWindowPos, WM_SYSCOMMAND, WS_EX_LAYERED, WS_EX_NOACTIVATE,
@@ -50,38 +50,6 @@ mod imp {
 
     fn wide(s: &str) -> Vec<u16> {
         s.encode_utf16().chain(std::iter::once(0)).collect()
-    }
-
-    /// The main window of this process for the tray's visibility commands.
-    unsafe fn is_own_window(hwnd: HWND) -> bool {
-        unsafe {
-            let mut pid = 0u32;
-            GetWindowThreadProcessId(hwnd, &mut pid);
-            if pid != std::process::id() {
-                return false;
-            }
-            let mut title = [0u16; 128];
-            let n = GetWindowTextW(hwnd, title.as_mut_ptr(), title.len() as i32);
-            String::from_utf16_lossy(&title[..n.max(0) as usize]) == "BoltTorrent"
-        }
-    }
-
-    unsafe extern "system" fn find_each(hwnd: HWND, found: LPARAM) -> i32 {
-        unsafe {
-            if is_own_window(hwnd) {
-                *(found as *mut HWND) = hwnd;
-                return 0;
-            }
-            1
-        }
-    }
-
-    pub fn own_window() -> Option<HWND> {
-        let mut found: HWND = std::ptr::null_mut();
-        unsafe {
-            EnumWindows(Some(find_each), &mut found as *mut HWND as LPARAM);
-        }
-        (!found.is_null()).then_some(found)
     }
 
     // Keep an integer copy so PrintWindow can run off the UI thread.
@@ -100,6 +68,25 @@ mod imp {
         fn hwnd(self) -> HWND {
             self.0 as HWND
         }
+    }
+
+    /// The main window, for the tray's show and hide. Kept by its handle: its title changes
+    /// («Show speed in title bar»), and other windows of the program have titles too.
+    static MAIN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+    pub fn set_main_window(target: WindowTarget) {
+        MAIN.store(target.0, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// The main window while it exists.
+    pub fn main_window() -> Option<HWND> {
+        let hwnd = MAIN.load(std::sync::atomic::Ordering::Relaxed) as HWND;
+        (!hwnd.is_null() && unsafe { IsWindow(hwnd) } != 0).then_some(hwnd)
+    }
+
+    /// Shows a window that was hidden, as it was and without giving it the focus, or hides it.
+    pub fn set_window_shown(target: WindowTarget, shown: bool) {
+        unsafe { ShowWindow(target.hwnd(), if shown { SW_SHOWNA } else { SW_HIDE }) };
     }
 
     pub fn frame_mini(target: WindowTarget) {
@@ -420,6 +407,35 @@ mod imp {
     }
 
     pub type InstanceLock = bolttorrent_services::sys::InstanceLock;
+
+    /// The tray finds the main window whatever its title is now («Show speed in title bar»).
+    #[test]
+    fn the_main_window_is_known_by_its_handle() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow};
+        let (class, title) = (wide("STATIC"), wide("[D: 1 MB/s, U: 2 MB/s] BoltTorrent"));
+        // Never shown: no WS_VISIBLE, and nothing here shows it.
+        let hwnd = unsafe {
+            CreateWindowExW(
+                0,
+                class.as_ptr(),
+                title.as_ptr(),
+                0,
+                0,
+                0,
+                0,
+                0,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null(),
+            )
+        };
+        assert!(!hwnd.is_null());
+        set_main_window(WindowTarget(hwnd as usize));
+        assert_eq!(main_window(), Some(hwnd));
+        unsafe { DestroyWindow(hwnd) };
+        assert_eq!(main_window(), None);
+    }
 }
 
 #[cfg(not(windows))]
@@ -435,6 +451,8 @@ mod imp {
     pub fn window_target(_window: &gpui_kit::Window) -> Option<WindowTarget> {
         None
     }
+    pub fn set_main_window(_: WindowTarget) {}
+    pub fn set_window_shown(_: WindowTarget, _: bool) {}
     pub fn frame_mini(_: WindowTarget) {}
     pub fn park_window(_: WindowTarget, _: (f32, f32)) {}
     pub fn show_mini(_: WindowTarget, _: (f32, f32), _: Option<[i32; 2]>) {}

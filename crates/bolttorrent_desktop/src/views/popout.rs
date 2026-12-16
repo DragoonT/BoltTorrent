@@ -44,7 +44,7 @@ struct Popouts {
 
 impl Global for Popouts {}
 
-/// The title of a panel's window. Not "BoltTorrent" alone: the tray finds the main window by it.
+/// The title of a panel's window.
 fn title(panel: Panel) -> &'static str {
     match panel {
         Panel::Stats => L("Statistics · BoltTorrent", "Статистика · BoltTorrent"),
