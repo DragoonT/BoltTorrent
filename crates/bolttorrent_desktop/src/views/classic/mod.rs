@@ -1443,9 +1443,7 @@ impl Render for ClassicView {
                 this.edit_layout(cx, |l| l.side = !l.side);
             }))
             .on_action(cx.listener(|this, _: &AirSettings, _, cx| {
-                this.model.update(cx, |m, cx| {
-                    m.open_settings(true, Some(crate::model::SettingsSection::Network), cx)
-                });
+                this.model.update(cx, |m, cx| m.open_air_setting(cx));
             }))
             .on_action(cx.listener(|this, _: &SwapPaneDock, _, cx| {
                 let next = match this.layout(cx).pane {

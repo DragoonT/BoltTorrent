@@ -96,6 +96,15 @@ fn an_ordinary_client_says_nothing_of_air(cx: &mut TestAppContext) {
         });
         let said: Vec<_> = words.iter().filter(|x| of_air(x)).collect();
         assert_eq!(said.len(), 1, "{said:?}");
+        // Classic's own places for the networks.
+        if look == Look::Classic {
+            w.frames(2);
+            assert!(w.drawn("cl-sec-status"));
+            assert!(!w.drawn("cl-sec-net") && !w.drawn("cl-sb-vpn"));
+            w.update_model(|m, cx| m.set_air(true, cx));
+            w.frames(2);
+            assert!(w.drawn("cl-sec-net") && w.drawn("cl-sb-vpn"));
+        }
     }
 }
 

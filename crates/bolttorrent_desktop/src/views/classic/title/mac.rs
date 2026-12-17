@@ -214,7 +214,7 @@ pub fn wire<V: 'static>(
         TogglePane => |_: &M, _: &T, _: &mut Context<V>| (),
         ToggleSide => |_: &M, _: &T, _: &mut Context<V>| (),
         AirSettings => |m: &M, _: &T, cx: &mut Context<V>| m.update(cx, |m, cx| {
-            m.open_settings(true, Some(SettingsSection::Network), cx)
+            m.open_air_setting(cx)
         }),
         ShowBothNets => |_: &M, _: &T, _: &mut Context<V>| (),
         LookTablo => |_: &M, _: &T, _: &mut Context<V>| (),
