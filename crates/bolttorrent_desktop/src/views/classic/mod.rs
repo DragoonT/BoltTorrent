@@ -20,6 +20,8 @@ mod status;
 mod strip;
 mod table;
 mod title;
+#[cfg(target_os = "macos")]
+pub use title::mac as menu_bar;
 mod toolbar;
 mod ui;
 
@@ -34,7 +36,7 @@ use gpui_kit::component::input::InputState;
 use gpui_kit::component::menu::PopupMenu;
 use gpui_kit::{
     Anchor, App, AppContext as _, Bounds, Context, DragMoveEvent, Entity, FocusHandle,
-    Focusable as _, InteractiveElement as _, IntoElement, KeyBinding, KeyDownEvent,
+    Focusable as _, InteractiveElement as _, IntoElement, KeyDownEvent,
     ModifiersChangedEvent, MouseButton, ParentElement as _, Pixels, Point, Render, ScrollHandle,
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, actions, div,
     prelude::FluentBuilder as _, px,
@@ -43,6 +45,7 @@ use gpui_kit::{
 use crate::{
     api::{Kind, SessionStats, Source, StateName, Torrent},
     i18n::{L, Lang, lang},
+    keys,
     layout::{self, ClassicLayout, Column, PaneDock, Panel, Section},
     model::{AppModel, Gate, ToastTone},
     motion,
@@ -114,13 +117,16 @@ const TABLE_MIN: f32 = 420.;
 /// Hints in the menus for the keys the table already has.
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
-        KeyBinding::new("delete", RemoveSelected, Some(ROOT)),
-        KeyBinding::new("ctrl-a", SelectAll, Some(ROOT)),
-        KeyBinding::new("ctrl-shift-a", InvertSelection, Some(ROOT)),
-        KeyBinding::new("alt-up", QueueUpSelected, Some(ROOT)),
-        KeyBinding::new("alt-down", QueueDownSelected, Some(ROOT)),
-        KeyBinding::new("ctrl-j", TogglePane, Some(ROOT)),
-        KeyBinding::new("ctrl-shift-j", SwapPaneDock, Some(ROOT)),
+        keys::bind("delete", RemoveSelected, Some(ROOT)),
+        // A big keyboard of a Mac has ⌦ too.
+        #[cfg(target_os = "macos")]
+        gpui_kit::KeyBinding::new("delete", RemoveSelected, Some(ROOT)),
+        keys::bind("ctrl-a", SelectAll, Some(ROOT)),
+        keys::bind("ctrl-shift-a", InvertSelection, Some(ROOT)),
+        keys::bind("alt-up", QueueUpSelected, Some(ROOT)),
+        keys::bind("alt-down", QueueDownSelected, Some(ROOT)),
+        keys::bind("ctrl-j", TogglePane, Some(ROOT)),
+        keys::bind("ctrl-shift-j", SwapPaneDock, Some(ROOT)),
     ]);
 }
 
@@ -133,6 +139,38 @@ pub(crate) fn pane_width(l: &ClassicLayout, vw: f32) -> f32 {
         PaneDock::Right => l.pane_w.min(ClassicLayout::pane_w_max(main_w, TABLE_MIN)),
         _ => main_w,
     }
+}
+
+/// Whether a torrent can go up and down the download queue: not past its first and last places.
+pub(crate) fn queue_room(m: &AppModel, t: Option<&Torrent>) -> (bool, bool) {
+    let Some(q) = t
+        .filter(|t| t.kind == Kind::Intake && !t.finished)
+        .and_then(|t| t.queue_pos)
+    else {
+        return (false, false);
+    };
+    let last = m
+        .torrents_of(Kind::Intake)
+        .into_iter()
+        .filter(|t| !t.finished)
+        .filter_map(|t| t.queue_pos)
+        .max()
+        .unwrap_or(q);
+    (q > 0, q < last)
+}
+
+/// Help → About, as a toast.
+pub(crate) fn about(m: &mut AppModel, cx: &mut Context<AppModel>) {
+    let name = m.adapter_name().unwrap_or_else(|| "VPN".to_owned());
+    let text = format!(
+        "BoltTorrent {} · {}",
+        bolttorrent_services::update::VERSION,
+        match lang() {
+            Lang::En => format!("Air seeds only through {name}"),
+            Lang::Ru => format!("Эфир раздаёт только через {name}"),
+        }
+    );
+    m.toast(text, ToastTone::Info, None, None, cx);
 }
 
 /// The narrowest a Classic toast gets: a sidebar made narrower than this lets it reach out.
@@ -474,6 +512,10 @@ impl ClassicView {
 
     /// The menu bar shows: by the layout, or for a while by Alt.
     pub(super) fn menus_shown(&self, cx: &App) -> bool {
+        // A Mac has them at the top of the screen (`title::mac`).
+        if cfg!(target_os = "macos") {
+            return false;
+        }
         self.menu_peek || self.model.read(cx).prefs.layout.classic.menu_bar
     }
 
@@ -662,23 +704,7 @@ impl ClassicView {
     /// Whether the selected torrent can go up and down the download queue: not past its
     /// first and last places.
     fn queue_room(&self, cx: &App) -> (bool, bool) {
-        let Some(q) = self
-            .cursor(cx)
-            .filter(|t| t.kind == Kind::Intake && !t.finished)
-            .and_then(|t| t.queue_pos)
-        else {
-            return (false, false);
-        };
-        let last = self
-            .model
-            .read(cx)
-            .torrents_of(Kind::Intake)
-            .into_iter()
-            .filter(|t| !t.finished)
-            .filter_map(|t| t.queue_pos)
-            .max()
-            .unwrap_or(q);
-        (q > 0, q < last)
+        queue_room(self.model.read(cx), self.cursor(cx).as_ref())
     }
 
     // ---- what the toolbar and the menus do ---------------------------------------------------
@@ -740,21 +766,7 @@ impl ClassicView {
     }
 
     fn about(&mut self, cx: &mut Context<Self>) {
-        let name = self
-            .model
-            .read(cx)
-            .adapter_name()
-            .unwrap_or_else(|| "VPN".to_owned());
-        let text = format!(
-            "BoltTorrent {} · {}",
-            bolttorrent_services::update::VERSION,
-            match lang() {
-                Lang::En => format!("Air seeds only through {name}"),
-                Lang::Ru => format!("Эфир раздаёт только через {name}"),
-            }
-        );
-        self.model
-            .update(cx, |m, cx| m.toast(text, ToastTone::Info, None, None, cx));
+        self.model.update(cx, about);
     }
 
     // ---- the row menu ------------------------------------------------------------------------

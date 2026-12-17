@@ -820,6 +820,7 @@ pub fn bar(indent: bool) -> Div {
 /// things in turn ("Tab, ← / →"), " / " alternatives ("Ctrl+O / Ctrl+N"). A bare "," or "/" is
 /// a key ("Ctrl+,").
 pub fn kbd_chord(keys: &str, p: &Palette) -> Div {
+    let keys = &crate::keys::chord(keys);
     let mut row = div().flex().flex_wrap().items_center().gap(px(6.));
     for (gi, group) in keys.split(", ").enumerate() {
         if gi > 0 {

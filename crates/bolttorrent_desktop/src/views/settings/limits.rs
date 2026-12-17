@@ -278,14 +278,14 @@ impl SettingsView {
             || L("no limit", "без предела").to_owned(),
             |k| k.to_string(),
         );
-        let up_hint = tr(
+        let up_hint = crate::i18n::here(tr(
             format!(
                 "Switch it with the lightning button in the title bar (Classic: the toolbar) or Ctrl+Shift+Q. Empty: {file_value} from config.toml."
             ),
             format!(
                 "Включается кнопкой с\u{a0}молнией в\u{a0}заголовке окна (в\u{a0}Классике\u{a0}— на панели кнопок) или Ctrl+Shift+Q. Пусто\u{a0}— {file_value} из config.toml"
             ),
-        );
+        ));
         vec![
             self.num_row(
                 Num::new(

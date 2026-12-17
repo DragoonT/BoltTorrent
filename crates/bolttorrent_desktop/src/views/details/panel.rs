@@ -2195,7 +2195,7 @@ impl DetailsView {
                             .font_features(theme::tnum())
                             .child(bytes(f.length)),
                     )
-                    .tooltip(ui::tip(f.path.join("\\")))
+                    .tooltip(ui::tip(f.path.join(std::path::MAIN_SEPARATOR_STR)))
                     .into_any_element(),
                 Vec::new(),
             ));

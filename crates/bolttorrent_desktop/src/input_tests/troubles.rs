@@ -250,8 +250,8 @@ fn a_torrent_goes_to_the_half_it_is_dropped_on(cx: &mut TestAppContext) {
 fn a_folder_is_only_seeded(cx: &mut TestAppContext) {
     let dir = std::env::temp_dir();
     let dir = dir.to_string_lossy();
-    let dir = dir.trim_end_matches('\\');
-    let name = dir.rsplit('\\').next().unwrap().to_owned();
+    let dir = dir.trim_end_matches(['\\', '/']);
+    let name = dir.rsplit(['\\', '/']).next().unwrap().to_owned();
     for look in [Look::Tablo, Look::Classic] {
         let mut w = open(cx, look);
         w.drag_in(dir, left());

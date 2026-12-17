@@ -197,7 +197,7 @@ impl Listed {
             let missing: HashSet<&str> = c.missing.iter().map(String::as_str).collect();
             let wrong_size: HashSet<&str> = c.wrong_size.iter().map(String::as_str).collect();
             for f in &files {
-                let rel = f.path.join("\\");
+                let rel = f.path.join(std::path::MAIN_SEPARATOR_STR);
                 let status = if missing.contains(rel.as_str()) {
                     Status::Missing
                 } else if wrong_size.contains(rel.as_str()) {

@@ -14,7 +14,7 @@ use std::{
     io::{Read, Write},
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
     num::NonZeroU32,
-    path::{Component, Path, PathBuf},
+    path::{Component, MAIN_SEPARATOR, Path, PathBuf},
     str::FromStr,
     sync::{
         Arc,
@@ -49,7 +49,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     adding::Filed,
     adapter::{self, AdapterInfo, AdapterProbe, AdapterRow, IntakeBinding},
-    config::Config,
+    config::{Config, EXAMPLE_DIR},
     preflight::{Analysis, Metainfo, analyze_metainfo, validate_component},
     status::{
         AirReach, DhtStats, Event, EventKind, FileRow, History, IntakeLink, Link, PeerDetail,
@@ -4211,7 +4211,7 @@ impl Shared {
             if let Some(folder) = &folder {
                 ensure!(
                     folder.is_absolute(),
-                    "The folder of category \"{name}\" must be a full path, such as D:\\Downloads\\{name}"
+                    "The folder of category \"{name}\" must be a full path, such as {EXAMPLE_DIR}Downloads{MAIN_SEPARATOR}{name}"
                 );
             }
             clean.push(Category { name, folder });
@@ -4270,7 +4270,7 @@ impl Shared {
         if let Some(folder) = &move_completed_to {
             ensure!(
                 folder.is_absolute(),
-                "Choose a full folder path to move finished downloads to, such as D:\\Done"
+                "Choose a full folder path to move finished downloads to, such as {EXAMPLE_DIR}Done"
             );
         }
         let blocklist = opts

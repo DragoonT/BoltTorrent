@@ -1253,7 +1253,7 @@ impl gpui_kit::Render for PaletteView {
                                     .font_family(theme::font_mono())
                                     .text_size(theme::fs(10.5))
                                     .text_color(p.text_2)
-                                    .child(sc),
+                                    .child(crate::keys::shown(sc)),
                             )
                         })
                         .when(active && item.shortcut.is_none(), |this| {
@@ -1350,7 +1350,7 @@ impl gpui_kit::Render for PaletteView {
             .child(list)
             .child(footer);
 
-        let caps = 3. * sz::CAPTION_BUTTON;
+        let caps = crate::chrome::CAPTIONS;
         // A command menu is opened many times a day: it opens and closes at once, with no
         // motion to wait for (the `emil-animations` rule for things used a hundred times a day).
         div()

@@ -61,14 +61,14 @@ fn tab_line(t: TabId) -> &'static str {
 
 /// The keys that open the `n` tabs of the bar, as many as there are.
 fn tab_keys(n: usize) -> String {
-    match (lang(), n) {
+    crate::i18n::here(match (lang(), n) {
         (Lang::En, 1) => "Ctrl+1 opens it.".to_owned(),
         (Lang::Ru, 1) => "Ctrl+1 открывает её.".to_owned(),
         (Lang::En, 2) => "Ctrl+1 and 2 open them in this order.".to_owned(),
         (Lang::Ru, 2) => "Ctrl+1 и 2 открывают их в этом порядке.".to_owned(),
         (Lang::En, _) => "Ctrl+1, 2 and 3 open them in this order.".to_owned(),
         (Lang::Ru, _) => "Ctrl+1, 2 и 3 открывают их в этом порядке.".to_owned(),
-    }
+    })
 }
 
 /// A 28 px square button with a Lucide icon and its hint; a disabled one is quiet.
@@ -440,10 +440,10 @@ impl SettingsView {
                         .child(if hidden {
                             // The key after the shown tabs' opens a hidden Statistics.
                             let n = n_shown + 1;
-                            match lang() {
+                            crate::i18n::here(match lang() {
                                 Lang::En => format!("Hidden: Ctrl+{n} still opens it"),
                                 Lang::Ru => format!("Скрыта: Ctrl+{n} по-прежнему открывает"),
-                            }
+                            })
                         } else {
                             tab_line(t).to_owned()
                         }),
@@ -946,7 +946,8 @@ impl SettingsView {
             .row(sections_row)
             .row(columns_row)
             .row(labels)
-            .row(menu)
+            // A Mac has its menus at the top of the screen.
+            .rows((!cfg!(target_os = "macos")).then_some(menu))
             .row(status)
     }
 

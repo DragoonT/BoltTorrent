@@ -20,7 +20,7 @@ use gpui_kit::{
 use crate::{
     api::{IntakeLink, Kind, Link, SpeedMode, ThemePref},
     app::CloseTop,
-    brand,
+    brand, chrome,
     i18n::{L, Lang, lang},
     model::{AppModel, SettingsSection},
     motion,
@@ -663,9 +663,10 @@ impl Render for TitleBarView {
             fit(&Widths {
                 // A few pixels of slack for the rounding of the layout.
                 room: window.viewport_size().width.as_f32()
-                    - 16.
+                    - chrome::lead(16., window)
                     - GAP
-                    - 3. * size::CAPTION_BUTTON
+                    - chrome::CAPTIONS
+                    - chrome::TAIL
                     - 4.,
                 brand: SIGN
                     + if demo {
@@ -678,7 +679,7 @@ impl Render for TitleBarView {
                 tabs: tab_widths,
                 palette: 34.,
                 word: 8. + tw(window, L("Commands", "Команды"), 12., FontWeight::NORMAL),
-                kbd: 8. + 12. + tw(window, "Ctrl+P", 10.5, FontWeight::MEDIUM),
+                kbd: 8. + 12. + tw(window, &crate::keys::shown("Ctrl+P"), 10.5, FontWeight::MEDIUM),
                 net_full: 16. + dot + 8. + tw(window, &pill.label, 11.5, FontWeight::MEDIUM),
                 net_short: 16. + dot + 8. + tw(window, &pill.short, 11.5, FontWeight::MEDIUM),
                 net_dot: 16. + dot,
@@ -805,6 +806,7 @@ impl Render for TitleBarView {
                     slot + 1
                 ),
             };
+            let hint = crate::i18n::here(hint);
             // The label lights up as the highlight arrives under it (same weight, only colour).
             let color = theme::mix(p.text, p.text_2, lit[slot]);
             let (hover, press) = (p.text, p.raise_2);
@@ -1088,7 +1090,7 @@ impl Render for TitleBarView {
                         .line_height(theme::fs(12.))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(p.text_2)
-                        .child("Ctrl+P"),
+                        .child(crate::keys::shown("Ctrl+P")),
                 )
             });
         let palette_btn = tool(
@@ -1334,8 +1336,9 @@ impl Render for TitleBarView {
                     .flex()
                     .items_center()
                     .gap(px(GAP))
-                    .pl(px(16.))
-                    .window_control_area(WindowControlArea::Drag)
+                    .pl(px(chrome::lead(16., window)))
+                    .pr(px(chrome::TAIL))
+                    .map(|d| chrome::drag(d, window, cx))
                     .child(brand)
                     .child(switch)
                     .child(palette_btn)
@@ -1346,7 +1349,7 @@ impl Render for TitleBarView {
                     .child(theme_btn)
                     .child(settings),
             )
-            .child(caps)
+            .children((chrome::CAPTIONS > 0.).then_some(caps))
             .children(menu_el)
     }
 }

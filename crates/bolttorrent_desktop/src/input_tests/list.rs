@@ -210,7 +210,8 @@ fn ctrl_click_drops_a_row_and_shift_click_uses_the_same_anchor_as_keys(cx: &mut 
         let click = |w: &mut Win, i: usize, control| {
             let at = row_center(w, &rows[i]);
             let mods = Modifiers {
-                control,
+                control: control && !cfg!(target_os = "macos"),
+                platform: control && cfg!(target_os = "macos"),
                 shift: !control,
                 ..Modifiers::none()
             };

@@ -13,6 +13,20 @@ use crate::{
     shell::Task,
 };
 
+/// The help as it is on this system.
+pub fn help() -> String {
+    if cfg!(target_os = "macos") {
+        HELP.replace(
+            "%APPDATA%\\bolttorrent\\config.toml",
+            "~/Library/Application Support/BoltTorrent/config.toml",
+        )
+        .replace("without focus or taskbar button", "without focus")
+        .replace("start minimized, or in the tray when enabled", "start without the window")
+    } else {
+        HELP.to_owned()
+    }
+}
+
 #[derive(Debug, Default, PartialEq)]
 pub struct Args {
     /// Made-up data instead of the engine.

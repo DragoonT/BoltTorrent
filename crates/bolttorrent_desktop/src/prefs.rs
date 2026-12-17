@@ -148,7 +148,19 @@ impl MiniPrefs {
 }
 
 pub fn path() -> Option<PathBuf> {
+    if cfg!(target_os = "macos") {
+        return Some(bolttorrent_core::Config::default_dir().join("window.json"));
+    }
     std::env::var_os("APPDATA").map(|d| PathBuf::from(d).join("bolttorrent").join("window.json"))
+}
+
+/// The language until one is chosen: on a Mac, which has no installer to ask, the system's.
+fn first_lang() -> Lang {
+    #[cfg(all(target_os = "macos", not(test)))]
+    if crate::sys::speaks_russian() {
+        return Lang::Ru;
+    }
+    Lang::default()
 }
 
 /// A structured key; missing or unreadable reads as the default.
@@ -171,7 +183,10 @@ impl Prefs {
         let m = object(Some(text));
         let key = |k: &str| m.get(k).and_then(Value::as_str);
         Prefs {
-            lang: key("lang").and_then(Lang::parse).unwrap_or_default(),
+            lang: match key("lang") {
+                Some(l) => Lang::parse(l).unwrap_or_default(),
+                None => first_lang(),
+            },
             theme: key("theme").and_then(ThemePref::parse).unwrap_or_default(),
             look: key("look").and_then(Look::parse),
             appearance: object_key(&m, "appearance"),

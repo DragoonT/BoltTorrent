@@ -254,7 +254,7 @@ impl Win {
     }
 
     fn keys(&mut self, keys: &str) {
-        self.cx.simulate_keystrokes(keys);
+        self.cx.simulate_keystrokes(&crate::keys::pressed(keys));
         self.settle();
     }
 
@@ -1487,6 +1487,7 @@ fn when_done_is_a_menu_and_sleep_comes_with_undo(cx: &mut TestAppContext) {
 impl Win {
     /// A key down and up: a focused control is pressed when the key comes up.
     fn press(&mut self, key: &'static str) {
+        let key: &'static str = crate::keys::pressed(key).leak();
         self.cx.simulate_keystrokes(key);
         let keystroke = gpui_kit::Keystroke::parse(key).expect("a key");
         self.cx.simulate_event(gpui_kit::KeyUpEvent { keystroke });

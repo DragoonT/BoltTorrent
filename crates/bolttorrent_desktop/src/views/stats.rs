@@ -943,7 +943,7 @@ fn intro(skin: &Skin, model: &Entity<AppModel>, docked: bool) -> Div {
         .active(move |s| s.bg(press))
         .child(theme::svg_icon_inherit("plus", 16.))
         .child(L("Add a torrent", "Добавить торрент"))
-        .child(div().ml(px(2.)).text_color(p.text_3).child("Ctrl+O"))
+        .child(div().ml(px(2.)).text_color(p.text_3).child(crate::keys::shown("Ctrl+O")))
         .on_click(move |_, _, cx| {
             model.update(cx, |m, cx| {
                 let gate = Gate {

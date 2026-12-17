@@ -457,7 +457,7 @@ impl ClassicView {
         window.focus(&self.table_focus, cx);
         let mods = ev.modifiers();
         self.model.update(cx, |m, cx| {
-            m.pick_row(&self.rows, hash, mods.control, mods.shift, cx);
+            m.pick_row(&self.rows, hash, mods.secondary(cx), mods.shift, cx);
         });
         if ev.click_count() == 2 {
             self.open_row(hash.to_owned(), cx);
@@ -575,7 +575,7 @@ impl ClassicView {
                                                 .flex_shrink_0()
                                                 .text_size(theme::fs(11.5))
                                                 .text_color(if disabled { p.faint } else { p.text_3 })
-                                                .child(hint),
+                                                .child(crate::keys::shown(hint)),
                                         )
                                 })
                                 .accessibility_label(it.label.clone())

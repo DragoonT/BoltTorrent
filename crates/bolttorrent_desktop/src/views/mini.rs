@@ -98,7 +98,8 @@ pub fn open(cx: &mut App, mode: Option<Kind>) -> anyhow::Result<Option<sys::Wind
             titlebar: None,
             window_background: WindowBackgroundAppearance::Transparent,
             focus: false,
-            show: !cfg!(windows) && !offscreen,
+            // `sys::show_mini` shows it, in its place.
+            show: !cfg!(any(windows, target_os = "macos")) && !offscreen,
             is_resizable: false,
             is_minimizable: false,
             ..Default::default()
@@ -184,13 +185,25 @@ fn close(cx: &mut App) {
 
 pub fn keep_after_main_close(cx: &mut App, tray_active: bool) -> bool {
     let state = cx.global_mut::<Windows>();
+    // A Mac's app goes on without its window: the Dock brings it back.
+    let stays = tray_active || cfg!(target_os = "macos");
     // Under the lock the mini window is out of sight: it would leave nothing to come back by.
-    let keep = tray_active || (state.mini.is_some() && !state.locked);
-    state.main_closed = keep && !tray_active;
+    let keep = stays || (state.mini.is_some() && !state.locked);
+    state.main_closed = keep && !stays;
     keep
 }
 
+/// The main window, while it exists.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn main_window(cx: &App) -> Option<AnyWindowHandle> {
+    cx.try_global::<Windows>().map(|w| w.main)
+}
+
 pub fn show_main(cx: &mut App) {
+    // A Mac may ask before the window is made: it comes up by itself then.
+    if !cx.has_global::<Windows>() {
+        return;
+    }
     let state = cx.global_mut::<Windows>();
     if state.offscreen {
         return;

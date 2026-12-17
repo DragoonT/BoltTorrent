@@ -105,6 +105,10 @@ pub(super) fn poll_free(model: &Entity<AppModel>, cx: &mut Context<ClassicView>)
 
 /// "E:" of "E:\_films"; empty for other paths.
 pub fn drive_of(path: &str) -> String {
+    // A Mac's other disks by their names; its own has none worth telling.
+    if let Some(rest) = path.strip_prefix("/Volumes/") {
+        return rest.split('/').next().unwrap_or_default().to_owned();
+    }
     let b = path.as_bytes();
     if b.len() >= 2 && b[1] == b':' && b[0].is_ascii_alphabetic() {
         path[..2].to_uppercase()
@@ -515,5 +519,7 @@ mod tests {
         assert_eq!(drive_of("e:\\_films\\Dexter"), "E:");
         assert_eq!(drive_of("\\\\nas\\share"), "");
         assert_eq!(drive_of(""), "");
+        assert_eq!(drive_of("/Volumes/Films/Dexter"), "Films");
+        assert_eq!(drive_of("/Users/you/Downloads"), "");
     }
 }

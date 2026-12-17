@@ -8,12 +8,13 @@
 </picture>
 </h1>
 
-**A Windows BitTorrent client with two networks: downloads on your normal connection,<br>
+**A BitTorrent client for Windows and macOS with two networks: downloads on your normal connection,<br>
 and seeding that only ever leaves through the network adapter you choose, such as your VPN.**
 
 [Download](../../releases/latest) · [Features](#features) · [Screens](#a-closer-look) · [Updates](#updates) · [FAQ](#faq) · [What's new](CHANGELOG.md) · [Русский](README.ru.md)
 
 ![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%C2%B7%2011-0078D4?logo=windows&logoColor=white)
+![macOS 13 or later](https://img.shields.io/badge/macOS-13%2B-000000?logo=apple&logoColor=white)
 ![Rust](https://img.shields.io/badge/Rust-engine%20%2B%20window-B7410E?logo=rust&logoColor=white)
 ![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-3DA639)
 [![CI](https://github.com/Piwqust/BoltTorrent/actions/workflows/ci.yml/badge.svg)](https://github.com/Piwqust/BoltTorrent/actions/workflows/ci.yml)
@@ -32,7 +33,7 @@ and seeding that only ever leaves through the network adapter you choose, such a
 
 Most clients let you *prefer* a network interface. BoltTorrent **binds** every socket of its seeding
 side to one adapter: trackers, peers, DNS, DHT and uTP all leave from the adapter's own address with
-`IP_UNICAST_IF` set, so Windows has no other route to pick. When the adapter disappears or changes its
+`IP_UNICAST_IF` set (`IP_BOUND_IF` on a Mac), so the system has no other route to pick. When the adapter disappears or changes its
 address, seeding stops within a second and comes back by itself when the adapter does.
 
 Downloads are a separate job with separate rules, so they keep going on your regular connection
@@ -141,6 +142,9 @@ rearranged.
 
 - English and Russian; tray icon, start with Windows, `.torrent` and magnet links opened by BoltTorrent
 - [Updates itself](#updates) with signed releases, or only tells you, or never checks: your choice
+- **At home on a Mac**: the menu bar with every command, ⌘ shortcuts, the window's own traffic lights,
+  progress on the Dock icon, an icon with the speeds in the menu bar if you want one, opening at login,
+  the Trash, notifications, passwords behind the login keychain
 - A command palette (Ctrl+P) and a key for every action; lock the window with a password
 - **Settings that explain themselves**: one searchable window; a line under each group says what it is
   for, the settings most people need are linked at the top of each section, a **?** beside a technical
@@ -168,7 +172,7 @@ rearranged.
 - Add options as in qBittorrent: add stopped, a stop condition, top of the queue, skip the hash check,
   merge trackers of a torrent already in the list, add without the dialog
 - Reserve disk space for whole files, keep unfinished downloads in a folder of their own, `.!qB` on files
-  still downloading; "Remove with files" can send them to the Recycle Bin
+  still downloading; "Remove with files" can send them to the Recycle Bin (the Trash)
 - BitTorrent v2 and hybrid torrents (BEP 52): `.torrent` files and `btmh` magnet links, merkle piece
   checks, piece layers fetched from peers, both swarms of a hybrid torrent
 - Rate limits for uTP, LAN peers and protocol overhead; upload slots; a cap on requests per peer
@@ -205,7 +209,7 @@ rearranged.
   (`%N %L %G %F %R %D %C %Z %T %I %J %K`); sleep or shut down when downloads finish, with a minute to
   cancel
 - E-mail when a download finishes: several recipients, STARTTLS or SSL/TLS, the password kept encrypted
-  by Windows (DPAPI)
+  by Windows (DPAPI), on a Mac with a key from the login keychain
 - A local HTTP API with Prometheus metrics, on `127.0.0.1` only and off by default
 
 **Window and behaviour**
@@ -217,7 +221,7 @@ rearranged.
 - Pause the whole session and resume exactly what ran; start paused; a time limit on waiting at exit
 - Lock the window with a password (kept as a PBKDF2 hash); ask before removing, exiting and rechecking;
   speed in the window title; keep the PC awake while seeding
-- Mark-of-the-Web on Intake's downloaded files (on by default)
+- Mark-of-the-Web on Intake's downloaded files, the quarantine mark on a Mac (on by default)
 - A log file with rotation; a Peers page in the log with refused addresses
 
 **Left out**: the DLNA media server and mDNS; WebTorrent (WebRTC); the fast extension (BEP 6); I2P DHT
@@ -345,6 +349,20 @@ and UDP trackers over I2P; read cache statistics (rqbit has no read cache).
 
 Seeds and settings live in `%APPDATA%\bolttorrent` and survive updates and uninstalling.
 
+### On a Mac
+
+1. Download `bolttorrent-…-macos-universal.dmg` from the [Releases](../../releases) page (Apple silicon and
+   Intel in one), open it and drag BoltTorrent into **Applications**.
+2. Open it. The app is not notarized by Apple yet, so macOS stops the first start: open **System Settings →
+   Privacy & Security** and press **Open Anyway**.
+3. **For Air**, turn your VPN on and pick its adapter (`utun…`) in **Settings → Network → VPN adapter**.
+4. If macOS asks, let BoltTorrent accept incoming connections and find devices on the local network: the
+   second is for opening the port on your router.
+
+The red button only hides the window: BoltTorrent goes on working, a click in the Dock brings the window
+back, ⌘Q quits. Seeds and settings live in `~/Library/Application Support/BoltTorrent`. To remove the app,
+quit it and drag it to the Trash.
+
 ### Recovering your torrent list
 
 If `seeds.json` is missing or damaged and the data folder contains a readable `seeds.json.bak`,
@@ -408,7 +426,7 @@ You choose how much of that happens alone, in **Settings → General → Updates
   that does not match it is never run.
 - **Safe to fail.** If the new files cannot be put in place, the old ones come back and the old version starts again.
 - **Regular network.** The check and the download never touch Air's adapter.
-- A portable copy only tells you about new versions: replace its files yourself.
+- A portable copy and the Mac app only tell you about new versions: replace the files yourself.
 
 How it works inside, and how a release is made: [docs/RELEASING.md](docs/RELEASING.md).
 
@@ -417,6 +435,7 @@ How it works inside, and how a release is made: [docs/RELEASING.md](docs/RELEASI
 - Windows 10 or Windows 11, 64-bit (x64)
 - A graphics adapter with Direct3D 11 (the window is drawn on the GPU); the Mica backdrop needs
   Windows 11 22H2 or later
+- Or a Mac with macOS 13 or later, Apple silicon or Intel
 - For Air: any network adapter with an address, for example a WireGuard, OpenVPN or other VPN adapter
 - Optional: Python 3.9+ for search plugins; an I2P router (i2pd or Java I2P) for I2P
 
@@ -441,7 +460,8 @@ network, for Air the adapter (without the adapter an Air link cannot be opened).
 ## Configuration
 
 Almost everything is set in the window (**Ctrl+,**). The few things that need a restart live in
-`%APPDATA%\bolttorrent\config.toml` (or your own file: `bolttorrent.exe --config D:\bolttorrent\config.toml`):
+`%APPDATA%\bolttorrent\config.toml` (or your own file: `bolttorrent.exe --config D:\bolttorrent\config.toml`),
+on a Mac in `~/Library/Application Support/BoltTorrent/config.toml`:
 
 ```toml
 # Air: everything here goes through the adapter
@@ -464,7 +484,7 @@ For **Air**, every byte goes through the adapter:
 
 | What | How |
 | --- | --- |
-| Outgoing sockets (trackers, peers, DNS) | Bound to the adapter: its IP as the source address plus `IP_UNICAST_IF`, so no other interface can carry them |
+| Outgoing sockets (trackers, peers, DNS) | Bound to the adapter: its IP as the source address plus `IP_UNICAST_IF` (`IP_BOUND_IF` on a Mac), so no other interface can carry them |
 | Incoming connections | Listened for on the adapter's address only, never `0.0.0.0` |
 | Tracker names | Resolved by BoltTorrent's own DNS client through the adapter; the system resolver is not used |
 | Magnet and http links | Only inside Air's live session: trackers, DHT and the http fetch all go through the adapter |
@@ -500,6 +520,9 @@ And for both networks:
 | Ctrl+Shift+M | Mini window |
 | Ctrl+Alt+L | Lock the window |
 
+On a Mac it is ⌘ instead of Ctrl, ⌥ instead of Alt and ⌫ instead of Del. Quiet mode is ⇧⌘D there, since
+⇧⌘Q logs out. The menu bar shows the key of every command.
+
 ## Web UI and local API
 
 The **Web UI** (Settings → Access) speaks qBittorrent's WebAPI v2, so qBittorrent clients and tools
@@ -533,6 +556,17 @@ powershell -ExecutionPolicy Bypass -File tools\make-setup.ps1
 If the linker fails with `LNK1104` (the path to `target` is too long), use a short one:
 `$env:CARGO_TARGET_DIR = "C:\sb-target"`.
 
+On a Mac you need Xcode 26 or later and Rust:
+
+```sh
+tools/mac/build.sh            # dist/mac/BoltTorrent.app for this Mac
+tools/mac/build.sh --universal --dmg    # the disk image of a release
+tools/mac/install.sh          # puts the app into /Applications and starts it
+```
+
+`tools/mac/identity.sh` makes a signing certificate of your own, once: with it macOS keeps the
+permissions you gave the app when you build it again.
+
 Tests (none of them open a window on screen):
 
 ```powershell
@@ -550,16 +584,16 @@ cargo clippy --release --all-targets -- -D warnings
 | Path | What lives there |
 | --- | --- |
 | `crates/librqbit` and its neighbours | rqbit 9.1.0 with BoltTorrent's changes (listed in `NOTICE`) |
-| `crates/dualstack_sockets` | Binding sockets to one adapter on Windows |
+| `crates/dualstack_sockets` | Binding sockets to one adapter, on Windows and on macOS |
 | `crates/i2p_sam` | The SAM v3 client for Intake's I2P |
 | `crates/upnp` | UPnP and NAT-PMP port forwarding (Intake only) |
 | `crates/bolttorrent_core` | The engine: Air's adapter-bound session with the kill switch, Intake's session, queue, share limits, history, journal |
-| `crates/bolttorrent_services` | App settings, updates, RSS, Torznab search and search plugins, the local server, Web UI and WebAPI v2, watch folders, notifications, Windows integration; `bolttorrent-sign`, which signs a release |
-| `crates/bolttorrent_desktop` | The window (`bolttorrent.exe`) on GPUI and GPUI Kit, the tray, single-instance IPC |
+| `crates/bolttorrent_services` | App settings, updates, RSS, Torznab search and search plugins, the local server, Web UI and WebAPI v2, watch folders, notifications, the integration with Windows and macOS; `bolttorrent-sign`, which signs a release |
+| `crates/bolttorrent_desktop` | The window (`bolttorrent.exe`, `BoltTorrent.app`) on GPUI and GPUI Kit, the tray, the Mac's menu bar, single-instance IPC |
 | `crates/bolttorrent_setup` | The installer (`bolttorrent-setup.exe`): install, update, repair, change, uninstall |
 | `crates/bolttorrent_winint` | Windows integration in the user's registry, shared by the app and the installer |
 | `crates/bolttorrent` | The first, older window (`bolttorrent-classic.exe`) |
-| `tools` | The installer's and the releases' scripts, off-screen pictures and films of the window, the icon and trophy generators |
+| `tools` | The installer's and the releases' scripts, off-screen pictures and films of the window, the icon and trophy generators; `tools/mac` builds, signs and installs the Mac app |
 
 </details>
 
@@ -572,7 +606,8 @@ Linux images and the like.
 
 **Does Air work with my VPN?**
 Air works with any adapter Windows lists in Network Connections that has an address: WireGuard,
-OpenVPN (Wintun or TAP), Tailscale and other VPN or tunnel adapters. BoltTorrent does not configure the
+OpenVPN (Wintun or TAP), Tailscale and other VPN or tunnel adapters. On a Mac those are the `utun`
+interfaces the VPN app makes. BoltTorrent does not configure the
 VPN; it only refuses to seed through anything else.
 
 **What happens when the VPN disconnects?**
@@ -590,8 +625,8 @@ native, drawn with GPUI. BoltTorrent follows qBittorrent's features and Web API 
 with it.
 
 **macOS or Linux?**
-Not now. Binding to an adapter uses Windows' `IP_UNICAST_IF`, and the window, tray and shell
-integration are written for Windows.
+macOS, yes: [the same program as a Mac app](#on-a-mac). Linux, not now: binding to an adapter and
+everything around the window are written for each system separately.
 
 **Does it collect any data?**
 No telemetry. Besides BitTorrent traffic, BoltTorrent asks GitHub twice a day whether a new version is out

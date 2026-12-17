@@ -2165,7 +2165,7 @@ impl SettingsView {
                             .line_height(theme::fs(11.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(p.text_3)
-                            .child("Ctrl+F"),
+                            .child(crate::keys::shown("Ctrl+F")),
                     )
                 } else {
                     this.child(
@@ -2328,7 +2328,7 @@ impl SettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let caps = 3. * sz::CAPTION_BUTTON;
+        let caps = crate::chrome::CAPTIONS;
         let max_w = (window.viewport_size().width - px(2. * DIALOG_EDGE)).max(px(640.));
         let max_h = (window.viewport_size().height - px(DIALOG_TOP + DIALOG_EDGE)).max(px(360.));
         let leaving = at.leaving;

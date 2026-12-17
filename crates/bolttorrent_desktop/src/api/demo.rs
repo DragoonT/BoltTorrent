@@ -2066,7 +2066,7 @@ impl State {
                 files_total: files.len() as u32,
                 files_found: if empty { 0 } else { files.len() as u32 },
                 missing: if empty {
-                    files.iter().map(|f| f.path.join("\\")).collect()
+                    files.iter().map(|f| f.path.join(std::path::MAIN_SEPARATOR_STR)).collect()
                 } else {
                     Vec::new()
                 },

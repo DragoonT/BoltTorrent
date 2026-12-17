@@ -4012,7 +4012,7 @@ pub(crate) mod ui {
         }
 
         pub fn press(&self, cx: &mut TestAppContext, keys: &str) {
-            self.act(cx, |w, cx| w.press(keys, cx));
+            self.act(cx, |w, cx| w.press(&crate::keys::pressed(keys), cx));
         }
 
         pub fn typing(&self, cx: &mut TestAppContext, text: &str) {

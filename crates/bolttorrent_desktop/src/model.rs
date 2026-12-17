@@ -2045,6 +2045,10 @@ impl AppModel {
             tray.sync_language();
         }
         crate::shell::sync_language(cx);
+        #[cfg(all(target_os = "macos", not(test)))]
+        if !self.is_demo() {
+            crate::sys::speak(l);
+        }
         self.prefs.lang = l;
         self.save_prefs(cx);
         cx.refresh_windows();
@@ -2173,8 +2177,7 @@ impl AppModel {
             (ThemePref::Dark, Lang::Ru) => "Тема: тёмная",
             (ThemePref::Light, Lang::En) => "Theme: Light",
             (ThemePref::Light, Lang::Ru) => "Тема: светлая",
-            (ThemePref::System, Lang::En) => "Theme: Match Windows",
-            (ThemePref::System, Lang::Ru) => "Тема: как в Windows",
+            (ThemePref::System, _) => L("Theme: Match Windows", "Тема: как в Windows"),
         };
         self.toast(label, ToastTone::Info, None, None, cx);
     }

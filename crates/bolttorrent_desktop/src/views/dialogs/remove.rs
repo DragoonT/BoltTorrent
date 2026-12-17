@@ -12,7 +12,7 @@ use gpui_kit::{
 use crate::{
     api::{Kind, RemoveMode, StateName, Torrent},
     format::bytes,
-    i18n::{L, Lang, count, lang},
+    i18n::{L, Lang, count, here, lang},
     model::{AppModel, ToastTone},
     theme::{self, glyph},
     views::{
@@ -109,7 +109,7 @@ fn removed_text(deleted: usize, removed: usize, bin: bool) -> Option<String> {
     let with = match (lang(), bin) {
         (Lang::En, false) => format!("Deleted with files: {deleted}"),
         (Lang::Ru, false) => format!("Удалено с файлами: {deleted}"),
-        (Lang::En, true) => format!("Removed, files in the Recycle Bin: {deleted}"),
+        (Lang::En, true) => here(format!("Removed, files in the Recycle Bin: {deleted}")),
         (Lang::Ru, true) => format!("Удалено, файлы в\u{a0}корзине: {deleted}"),
     };
     let only = |first: bool| match (lang(), first) {
@@ -255,14 +255,14 @@ impl Render for RemoveView {
                 ));
             }
             let label = match (lang(), bin) {
-                (Lang::En, false) => format!(
+                (Lang::En, false) => here(format!(
                     "Also delete the downloaded files ({size}) — they skip the Recycle Bin and can't be restored"
-                ),
+                )),
                 (Lang::Ru, false) => format!(
                     "Удалить и скачанные файлы ({size}) — без корзины, вернуть будет нельзя"
                 ),
                 (Lang::En, true) => {
-                    format!("Also move the downloaded files ({size}) to the Recycle Bin")
+                    here(format!("Also move the downloaded files ({size}) to the Recycle Bin"))
                 }
                 (Lang::Ru, true) => format!("Убрать и скачанные файлы ({size}) в\u{a0}корзину"),
             };

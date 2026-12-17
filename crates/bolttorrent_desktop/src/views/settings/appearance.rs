@@ -16,7 +16,7 @@
 //! choices as titled rows, so «тема» or «акцент» finds them.
 
 use crate::theme::KeyStop as _;
-use std::{ops::Range, path::PathBuf};
+use std::ops::Range;
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
@@ -1145,7 +1145,10 @@ impl SettingsView {
                 13.,
             ),
             FontSlot::Display => (L("1.24 GB/s · Settings", "1,24 ГБ/с · Настройки"), 17.),
-            FontSlot::Mono => ("D:\\Downloads · 25e6438e…3a09", 12.),
+            FontSlot::Mono => (
+                crate::i18n::L("D:\\Downloads · 25e6438e…3a09", "D:\\Downloads · 25e6438e…3a09"),
+                12.,
+            ),
         };
         let missing = a.font(slot).filter(|f| !f.eq_ignore_ascii_case(now));
         let open = self.look_page.picking == Some(slot);
@@ -1636,7 +1639,12 @@ impl SettingsView {
             ))
             .row(motion)
             .row(smooth)
-            .row(mica.keywords("transparent backdrop прозрачность фон").help(Term::Mica))
+            // Windows' own backdrop: a Mac has no such row.
+            .rows(
+                (!cfg!(target_os = "macos")).then(|| {
+                    mica.keywords("transparent backdrop прозрачность фон").help(Term::Mica)
+                }),
+            )
             .build(p)
     }
 
@@ -1704,8 +1712,8 @@ impl SettingsView {
 
     fn export_appearance(&mut self, cx: &mut Context<Self>) {
         let a = self.model.read(cx).prefs.appearance.clone();
-        let dir = std::env::var_os("USERPROFILE")
-            .map(|h| PathBuf::from(h).join("Documents"))
+        let dir = std::env::home_dir()
+            .map(|h| h.join("Documents"))
             .filter(|d| d.is_dir())
             .unwrap_or_else(std::env::temp_dir);
         let rx = cx.prompt_for_new_path(&dir, Some("bolttorrent-theme.json"));
@@ -1889,6 +1897,8 @@ fn quick_fonts(slot: FontSlot, names: &'static [String]) -> Vec<(&'static str, O
             &[
                 &["Segoe UI Variable Text", "Segoe UI Variable"],
                 &["Segoe UI"],
+                &["SF Pro Text", "SF Pro"],
+                &["Helvetica Neue"],
                 &[theme::INTER_DISPLAY],
             ],
         ),
@@ -1898,6 +1908,8 @@ fn quick_fonts(slot: FontSlot, names: &'static [String]) -> Vec<(&'static str, O
                 &[theme::INTER],
                 &["Segoe UI Variable Display", "Segoe UI Variable"],
                 &["Segoe UI"],
+                &["SF Pro Display", "SF Pro"],
+                &["Helvetica Neue"],
             ],
         ),
         FontSlot::Mono => (
@@ -1906,6 +1918,8 @@ fn quick_fonts(slot: FontSlot, names: &'static [String]) -> Vec<(&'static str, O
                 &["Cascadia Mono"],
                 &["Cascadia Code"],
                 &["Consolas"],
+                &["SF Mono"],
+                &["Monaco"],
                 &["Courier New"],
             ],
         ),

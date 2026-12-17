@@ -367,7 +367,8 @@ impl SettingsView {
                 "Открываются ли .torrent и magnet-ссылки в BoltTorrent",
             ))
             .rows(self.associations(p, window, cx))
-            .row(default_apps);
+            // A Mac keeps no such page of its settings: the switches above are all there is.
+            .rows((!cfg!(target_os = "macos")).then_some(default_apps));
 
         div()
             .flex()

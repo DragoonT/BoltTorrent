@@ -391,7 +391,7 @@ impl ClassicView {
                 + 8.
                 + 2.
                 + ui::text_w(window, placeholder(), theme::fs(12.5).as_f32())
-                + ui::text_w(window, FIND_KEY, theme::fs(10.5).as_f32())
+                + ui::text_w(window, &crate::keys::shown(FIND_KEY), theme::fs(10.5).as_f32())
                 + 12.;
             need.clamp(180., 250.).ceil()
         } else {
@@ -441,7 +441,7 @@ impl ClassicView {
                         .text_size(theme::fs(12.5)),
                 ),
             )
-            .when(!focused && empty, |d| d.child(kbd(FIND_KEY, &p)));
+            .when(!focused && empty, |d| d.child(kbd(&crate::keys::shown(FIND_KEY), &p)));
 
         // The speed limits; a click opens them in Settings.
         let kib = |k: Option<u32>| k.map_or_else(|| "∞".to_owned(), |k| speed(k as u64 * 1024));

@@ -803,7 +803,7 @@ impl SettingsView {
                 format!("Intake leaves through {name} only."),
                 format!("Приёмная выходит только через {name}."),
             ),
-            (None, Some(w)) if w.vpn => tr(
+            (None, Some(w)) if w.vpn => crate::i18n::here(tr(
                 format!(
                     "Windows sends traffic through {}, a VPN, so Intake goes through it too. Pick your Wi-Fi or Ethernet to keep downloads off the VPN.",
                     w.name
@@ -812,11 +812,11 @@ impl SettingsView {
                     "Windows отправляет трафик через {}\u{a0}— это VPN, значит, и Приёмная идёт через него. Выберите Wi-Fi или Ethernet, чтобы загрузки шли мимо VPN.",
                     w.name
                 ),
-            ),
-            (None, Some(w)) => tr(
+            )),
+            (None, Some(w)) => crate::i18n::here(tr(
                 format!("Windows sends Intake through {}.", w.name),
                 format!("Windows отправляет Приёмную через {}.", w.name),
-            ),
+            )),
             (None, None) => L(
                 "Intake follows Windows routing.",
                 "Приёмная идёт так, как решит Windows.",

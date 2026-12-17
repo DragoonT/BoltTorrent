@@ -459,21 +459,40 @@ fn trackers(f: &Facts, net: Kind, out: &mut Vec<Fix>) {
     }
 }
 
-/// The number of "(os error 112)".
+/// The number of "(os error 112)", as Windows counts: a Mac's own for the same trouble is turned
+/// into it.
 fn os_code(error: &str) -> Option<u32> {
     let (_, rest) = error.rsplit_once("(os error ")?;
-    rest.split_once(')')?.0.parse().ok()
+    let code = rest.split_once(')')?.0.parse().ok()?;
+    if !cfg!(target_os = "macos") {
+        return Some(code);
+    }
+    Some(match code {
+        1 | 13 => 5,
+        6 | 19 => 21,
+        16 | 26 => 32,
+        20 => 3,
+        28 | 69 => 112,
+        2 => 2,
+        // Its other numbers mean something else on Windows; it has none this big.
+        code if code < 110 => return None,
+        code => code,
+    })
 }
 
 fn disk_full(t: &Torrent) -> bool {
     t.state == StateName::Error && matches!(t.error.as_deref().and_then(os_code), Some(39 | 112))
 }
 
-/// "D:" of a path, or the share it is on.
+/// "D:" of a path, or the share it is on; the disk's name on a Mac.
 fn disk_of(folder: &str) -> String {
     let drive = super::classic::drive_of(folder);
     if !drive.is_empty() {
         return drive;
+    }
+    #[cfg(target_os = "macos")]
+    if folder.starts_with('/') {
+        return crate::sys::startup_disk();
     }
     let parts: Vec<&str> = folder
         .split('\\')
@@ -1650,7 +1669,8 @@ mod tests {
             x.text,
             "Сверено 2,0\u{a0}ГБ из 2,4\u{a0}ГБ. Укажите папку с полными исходными файлами"
         );
-        for code in [112, 39] {
+        let mac = cfg!(target_os = "macos");
+        for code in if mac { [112, 28] } else { [112, 39] } {
             let mut t = broken(
                 "b",
                 Kind::Intake,
@@ -1669,7 +1689,7 @@ mod tests {
                 ]
             );
         }
-        for code in [5, 32, 21] {
+        for code in if mac { [13, 16, 6] } else { [5, 32, 21] } {
             let x = one(broken(
                 "c",
                 Kind::Intake,

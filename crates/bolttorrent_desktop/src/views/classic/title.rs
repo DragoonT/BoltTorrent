@@ -16,7 +16,8 @@ use gpui_kit::component::{
 use gpui_kit::{
     Action, Anchor, AnyElement, Context, Div, Focusable as _, FontWeight, Hsla,
     InteractiveElement as _, IntoElement, MouseButton, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, Window, WindowControlArea, div, point, px,
+    StatefulInteractiveElement as _, Styled as _, Window, WindowControlArea, div, point,
+    prelude::FluentBuilder as _, px,
 };
 
 use crate::{
@@ -43,6 +44,9 @@ use crate::{
     },
 };
 
+#[cfg(target_os = "macos")]
+pub mod mac;
+
 use super::{
     About, ClassicView, InvertSelection, LookClassic, LookTablo, PauseSelected, QueueDownSelected,
     QueueUpSelected, Quit, RemoveSelected, SelectAll, ShowBothNets, ShowKeys, StartSelected,
@@ -51,8 +55,11 @@ use super::{
 
 
 /// Windows' minimize, maximize and close, through GPUI's window control areas (snap layouts
-/// included), as Tablo's title bar draws them.
+/// included), as Tablo's title bar draws them. A Mac draws its own (`crate::chrome`).
 pub fn caption_buttons(p: &Palette, maximized: bool) -> Div {
+    if crate::chrome::CAPTIONS == 0. {
+        return div();
+    }
     let cap = |id: &'static str, g: char, area: WindowControlArea, close: bool| {
         let (hover_bg, hover_fg): (Hsla, Hsla) = if close {
             (gpui_kit::rgb(0xc42b1c).into(), gpui_kit::white())
@@ -102,7 +109,7 @@ pub fn caption_buttons(p: &Palette, maximized: bool) -> Div {
 
 /// What the menus need to know when they open.
 #[derive(Clone)]
-struct Now {
+pub struct Now {
     mode: Kind,
     look: Look,
     quiet: bool,
@@ -129,7 +136,7 @@ struct Now {
 }
 
 impl ClassicView {
-    fn now(&self, cx: &gpui_kit::App) -> Now {
+    pub(crate) fn now(&self, cx: &gpui_kit::App) -> Now {
         let m = self.model.read(cx);
         let targets = row_actions::targets(m, None);
         let sel = m.selected.get(m.mode).clone();
@@ -830,8 +837,8 @@ impl ClassicView {
                     .h_full()
                     .flex()
                     .items_center()
-                    .pl(px(14.))
-                    .window_control_area(WindowControlArea::Drag)
+                    .pl(px(crate::chrome::lead(14., window)))
+                    .map(|d| crate::chrome::drag(d, window, cx))
                     .child(brand)
                     .child(menus)
                     .children(demo_badge),
