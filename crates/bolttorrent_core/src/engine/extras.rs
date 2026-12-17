@@ -161,7 +161,7 @@ impl Shared {
             status.url_error = None;
         }
         if session_changes(&before, &next) {
-            self.restart_session(Kind::Intake, "Changing Intake's tracker settings")
+            self.restart_session(Kind::Intake, "Changing the tracker settings")
                 .await;
         }
         self.extras.poke.notify_one();
@@ -422,7 +422,7 @@ async fn run(sh: Weak<Shared>, shutdown: CancellationToken) {
                 }
                 if listeners.is_empty() {
                     let why = if failed.is_empty() {
-                        "Intake has no IPv4 address to listen on".to_owned()
+                        "There is no IPv4 address to listen on".to_owned()
                     } else {
                         format!("port {} is not available: {}", key.port, failed.join("; "))
                     };
@@ -579,7 +579,7 @@ async fn run(sh: Weak<Shared>, shutdown: CancellationToken) {
                 && let Some(session) = &session
             {
                 tracing::info!(
-                    "Intake's address or port changed: announcing to every tracker again"
+                    "The address or the port changed: announcing to every tracker again"
                 );
                 session.with_torrents(|all| {
                     for (_, handle) in all {
@@ -646,20 +646,20 @@ fn natpmp_route(
         let Some((index, gateway)) = librqbit::dualstack::ipv4_default_gateway(&adapters, index)
             .map_err(|e| e.to_string())?
         else {
-            return Err("no router found for Intake's network".to_owned());
+            return Err("no router found on this network".to_owned());
         };
         let adapter = adapters
             .iter()
             .find(|a| a.index == index)
-            .ok_or_else(|| "no router found for Intake's network".to_owned())?;
+            .ok_or_else(|| "no router found on this network".to_owned())?;
         let is_air = air.is_some_and(|a| a.index == index)
             || adapter.name.eq_ignore_ascii_case(air_name.trim());
         if is_air {
             return Err(
                 if cfg!(windows) {
-                    "Windows routes Intake through Air's adapter: NAT-PMP is not used there"
+                    "Windows routes downloads through Air's adapter: NAT-PMP is not used there"
                 } else {
-                    "The system routes Intake through Air's adapter: NAT-PMP is not used there"
+                    "The system routes downloads through Air's adapter: NAT-PMP is not used there"
                 }.to_owned(),
             );
         }
@@ -667,7 +667,7 @@ fn natpmp_route(
             .ipv4
             .first()
             .copied()
-            .ok_or_else(|| "Intake's adapter has no IPv4 address".to_owned())?;
+            .ok_or_else(|| "the adapter has no IPv4 address".to_owned())?;
         Ok((local, gateway))
     }
     #[cfg(not(any(windows, target_os = "macos")))]

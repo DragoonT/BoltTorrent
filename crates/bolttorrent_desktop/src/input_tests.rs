@@ -1257,8 +1257,9 @@ fn often_needed_brings_its_row_into_sight(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn every_often_needed_link_has_its_row(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Tablo);
+    let air = w.read(|m| m.air_on());
     for s in crate::model::SettingsSection::ALL {
-        let ids = crate::views::settings::often_ids(s);
+        let ids = crate::views::settings::often_ids(s, air);
         if ids.is_empty() {
             continue;
         }

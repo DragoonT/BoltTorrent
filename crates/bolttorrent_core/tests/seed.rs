@@ -1427,7 +1427,7 @@ async fn air_never_takes_a_file_targeted_by_intake() {
         .unwrap();
     let error = engine.add(&air_file, tmp.path()).await.unwrap_err();
     let text = format!("{error:#}");
-    assert!(text.contains("\"payload-1.bin\" in Intake"), "{text}");
+    assert!(text.contains("the download \"payload-1.bin\""), "{text}");
     assert!(
         text.contains("Remove it from the list first and keep its files"),
         "{text}"

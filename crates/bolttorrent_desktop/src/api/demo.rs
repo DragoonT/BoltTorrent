@@ -2520,7 +2520,7 @@ impl State {
                 LogLevel::Info,
                 "bolttorrent_core::engine",
                 format!(
-                    "Intake session restarted: DHT {}, uTP {}, LSD {}, UPnP {}",
+                    "Download session restarted: DHT {}, uTP {}, LSD {}, UPnP {}",
                     on_off(net.dht),
                     on_off(net.utp),
                     on_off(net.lsd),
@@ -2565,17 +2565,27 @@ impl State {
                 }
             }),
         };
-        if req.seed {
+        if let Some(kind) = req.seed {
             let leaked: &'static str = Box::leak(name.into_boxed_str());
             let seed = Seed {
                 state: Some(StateName::Checking),
                 private: req.private,
                 folder: req.path.clone(),
-                ..Seed::new(leaked, Kind::Air, total as f64, ContentHint::Video, 0.0)
+                // The files are all there: Air's "amount" is what it gave away, a download's
+                // what it has.
+                ..Seed::new(
+                    leaked,
+                    kind,
+                    total as f64,
+                    ContentHint::Video,
+                    if kind == Kind::Air { 0.0 } else { 1.0 },
+                )
             };
             let mut t = make_torrent(&mut self.r, &mut self.hash_n, &seed, self.now);
             t.t.info_hash = info_hash.clone();
             t.t.check_fraction = Some(0.0);
+            t.t.folder = req.path.clone();
+            (t.t.uploaded_bytes, t.t.downloaded_bytes, t.t.ratio_limit) = (0, 0, None);
             self.torrents.push(t);
             self.event(EventKind::Added, "Torrent added", &info_hash);
             self.emit();
@@ -3954,7 +3964,7 @@ impl Backend for DemoBackend {
                 Encryption::Allow => "allow",
                 Encryption::Off => "off",
             };
-            let tab = if kind == Kind::Air { "Air" } else { "Intake" };
+            let tab = if kind == Kind::Air { "Air" } else { "Download" };
             s.add_log(
                 LogLevel::Info,
                 "bolttorrent_core::engine",
@@ -4024,7 +4034,7 @@ impl Backend for DemoBackend {
         self.now(|s| {
             let wanted = name.clone().unwrap_or_else(|| DEMO_ADAPTER.into());
             if s.settings.intake_adapter.as_ref() == Some(&wanted) {
-                bail!("Intake uses this adapter: choose another one for Intake first");
+                bail!("Downloads use this adapter: choose another one for them first");
             }
             s.settings.air_adapter = name;
             let found = demo_adapters().into_iter().find(|a| a.name == wanted);
@@ -4075,14 +4085,14 @@ impl Backend for DemoBackend {
     fn set_intake_adapter(&self, name: Option<String>) -> Call<()> {
         self.now(|s| {
             if name.as_deref() == Some("TorrentVPN") {
-                bail!("That is Air's adapter; Intake can't use it");
+                bail!("Downloads cannot use Air's adapter");
             }
             let on = name.clone().unwrap_or_else(|| "Windows routing".into());
             s.settings.intake_adapter = name;
             s.add_log(
                 LogLevel::Info,
                 "bolttorrent_core::engine",
-                format!("Intake session restarted on {on}"),
+                format!("Download session restarted on {on}"),
             );
             s.emit();
             Ok(())

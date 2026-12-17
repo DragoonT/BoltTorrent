@@ -371,12 +371,12 @@ const SAYS: &[(&str, &str)] = &[
     ),
     ("Adapter unavailable", "Адаптер недоступен"),
     (
-        "Intake session unavailable",
-        "Сеть Приёмной недоступна",
+        "The download session is unavailable",
+        "Сеть загрузок недоступна",
     ),
     (
-        "Intake cannot use Air's adapter",
-        "Приёмная не может идти через адаптер Эфира",
+        "Downloads cannot use Air's adapter",
+        "Загрузки не могут идти через адаптер Эфира",
     ),
     (
         "LSD and UPnP are not available on Air",
