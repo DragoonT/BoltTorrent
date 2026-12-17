@@ -548,6 +548,8 @@ pub struct Rss {
     data: Mutex<Data>,
     /// Failed adds this session: item id → (tries or `GIVEN_UP`, last try).
     failures: Mutex<HashMap<String, (u32, u64)>>,
+    /// Feeds removed this session: id → address. A window may still name them by the id.
+    removed: Mutex<HashMap<String, String>>,
     /// What each feed's server said its answer was, and when it was last read whole. Kept in
     /// memory only: the first fetch after a start reads every feed whole.
     versions: Mutex<HashMap<String, (feed::Version, u64)>>,
@@ -581,6 +583,7 @@ impl Rss {
             file,
             data: Mutex::new(data),
             failures: Mutex::new(HashMap::new()),
+            removed: Mutex::new(HashMap::new()),
             versions: Mutex::new(HashMap::new()),
             apply: tokio::sync::Mutex::new(()),
             changed: watch::channel(0).0,
@@ -746,6 +749,7 @@ impl Rss {
             d.items = restored;
             return Err(e);
         }
+        self.removed.lock().insert(removed.id, removed.url);
         self.versions.lock().remove(id);
         drop(d);
         self.bump();
@@ -993,6 +997,10 @@ impl Rss {
         let mut clean = Vec::with_capacity(rules.len());
         let mut d = self.data.lock();
         for (n, mut r) in rules.into_iter().enumerate() {
+            // The window's copy may be older than the feed list.
+            for f in &mut r.feeds {
+                self.follow_feed(&d.feeds, f);
+            }
             r.name = r.name.trim().to_owned();
             if r.name.is_empty() {
                 r.name = format!("Rule {}", n + 1);
@@ -1037,6 +1045,33 @@ impl Rss {
             return Err(e);
         }
         Ok(clean)
+    }
+
+    /// The rules that file into the category `from` file into `to` (it was renamed).
+    pub fn rename_category(&self, from: &str, to: &str) -> anyhow::Result<()> {
+        let mut d = self.data.lock();
+        let before = d.rules.clone();
+        let mut changed = false;
+        for c in d.rules.iter_mut().filter_map(|r| r.category.as_mut()) {
+            changed |= bolttorrent_core::adding::rename_in(c, from, to);
+        }
+        if changed && let Err(e) = files::save(&self.file, &*d) {
+            d.rules = before;
+            return Err(e.context("The RSS rules still have the category's old name"));
+        }
+        Ok(())
+    }
+
+    /// A feed as a rule names it, against the list as it is: by its id while it is there, and
+    /// by its address once it was removed, so the rule takes it up again if it comes back.
+    fn follow_feed(&self, feeds: &[Feed], f: &mut String) {
+        if feeds.iter().any(|x| x.id == *f) {
+            return;
+        }
+        let gone = self.removed.lock();
+        let url = gone.get(f.as_str()).unwrap_or(f);
+        let now = feeds.iter().find(|x| x.url == *url).map_or(url, |x| &x.id);
+        *f = now.clone();
     }
 
     /// The items a rule takes now, newest first, whether added already or not: what it
@@ -1317,6 +1352,24 @@ impl Rss {
             }
         }
         out
+    }
+
+    /// A link was added by hand: the articles that offer it count as downloaded, as when a
+    /// rule takes them. `hash`: the torrent's info hash, when known.
+    pub fn mark_link_downloaded(&self, link: &str, hash: Option<&str>) {
+        let link = link.trim();
+        let ids: Vec<String> = {
+            let d = self.data.lock();
+            d.items
+                .iter()
+                .filter(|i| i.link == link || i.links.iter().any(|l| l == link))
+                .filter(|i| !d.downloaded.contains(&i.id))
+                .map(|i| i.id.clone())
+                .collect()
+        };
+        for id in ids {
+            self.mark_downloaded(&id, hash);
+        }
     }
 
     /// The item is added (or was in the list). `hash`: the torrent's info hash, when known.
@@ -1876,6 +1929,23 @@ mod tests {
     }
 
     #[test]
+    fn rules_follow_a_renamed_category() {
+        let dir = tempfile::tempdir().unwrap();
+        let rss = Rss::load(dir.path());
+        let of = |c: &str| Rule {
+            category: Some(c.to_owned()),
+            ..rule("x", "")
+        };
+        rss.set_rules(vec![of("Films"), of("Films/Old"), of("Filmstrips")]).unwrap();
+        rss.rename_category("Films", "Cinema").unwrap();
+        let names = |r: &Rss| -> Vec<String> {
+            r.rules().into_iter().filter_map(|r| r.category).collect()
+        };
+        assert_eq!(names(&rss), ["Cinema", "Cinema/Old", "Filmstrips"]);
+        assert_eq!(names(&Rss::load(dir.path())), ["Cinema", "Cinema/Old", "Filmstrips"]);
+    }
+
+    #[test]
     fn feeds_items_rules_and_memory() {
         let dir = tempfile::tempdir().unwrap();
         let rss = Rss::load(dir.path());
@@ -2247,6 +2317,62 @@ mod tests {
         assert!(!Matcher::new(&rss.rules()[0]).unwrap().matches(&b, "Show"));
         let back = rss.add_feed(url, None).unwrap();
         assert_eq!(rss.rules()[0].feeds, [back]);
+    }
+
+    /// The window saves rules it read before the feed list changed: an id of a feed removed
+    /// since becomes its address (as the engine's own copy), an address of one that is back
+    /// becomes its id.
+    #[test]
+    fn rules_saved_from_an_old_window_keep_their_feeds() {
+        let dir = tempfile::tempdir().unwrap();
+        let rss = Rss::load(dir.path());
+        let url = "https://example.org/tv";
+        let a = rss.add_feed(url, None).unwrap();
+        let b = rss.add_feed("https://example.org/other", None).unwrap();
+        let mut old = rule("Show", "");
+        old.feeds = vec![a.clone(), b.clone()];
+        rss.set_rules(vec![old.clone()]).unwrap();
+        rss.remove_feed(&a).unwrap();
+        // The window's copy still has the id.
+        rss.set_rules(vec![old.clone()]).unwrap();
+        assert_eq!(rss.rules()[0].feeds, [url.to_owned(), b.clone()]);
+        let back = rss.add_feed(url, None).unwrap();
+        // And now the window has the address, or still the old id.
+        let mut with_url = old.clone();
+        with_url.feeds = vec![url.into()];
+        rss.set_rules(vec![with_url, old]).unwrap();
+        let rules = rss.rules();
+        assert_eq!(rules[1].feeds, [back, b]);
+        assert_eq!(rules[0].feeds, rules[1].feeds[..1]);
+    }
+
+    /// An article taken by hand counts as downloaded, by whichever of its links it went.
+    #[test]
+    fn a_link_added_by_hand_marks_its_articles() {
+        let dir = tempfile::tempdir().unwrap();
+        let rss = Rss::load(dir.path());
+        let a = rss.add_feed("https://example.org/rss", None).unwrap();
+        let mut two = item("Two", "https://example.org/2.torrent", "2", Some(20));
+        two.content_links = vec!["https://example.org/2b.torrent".into()];
+        rss.merge(
+            &a,
+            ParsedFeed {
+                title: None,
+                items: vec![item("One", "https://example.org/1.torrent", "1", Some(10)), two],
+            },
+            1000,
+        );
+        let done = |rss: &Rss| -> Vec<String> {
+            let all = rss.items(None);
+            all.into_iter().filter(|i| i.downloaded).map(|i| i.title).collect()
+        };
+        rss.mark_link_downloaded("https://example.org/other.torrent", None);
+        assert!(done(&rss).is_empty());
+        rss.mark_link_downloaded(" https://example.org/2b.torrent ", None);
+        assert_eq!(done(&rss), ["Two"]);
+        rss.set_rules(vec![rule("", "")]).unwrap();
+        let plan: Vec<String> = rss.plan(1000).into_iter().map(|p| p.title).collect();
+        assert_eq!(plan, ["One"], "a rule does not take it again");
     }
 
     #[test]

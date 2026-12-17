@@ -8,7 +8,7 @@
 //! for Air before it gets here).
 
 use super::*;
-use crate::adding::{self, AddingSettings, ContentLayout, RemoveMode, StopCondition, TmmChange};
+use crate::adding::{self, AddingSettings, ContentLayout, Filed, RemoveMode, StopCondition, TmmChange};
 
 /// Work on completed downloads collected under the store's lock, done on the next tick.
 #[derive(Default)]
@@ -440,22 +440,23 @@ impl Shared {
         bail!(text)
     }
 
-    /// `set_torrent_meta`, then a download in automatic mode follows its new category.
+    /// `set_meta_many`, then the downloads in automatic mode follow their new category.
     pub(super) async fn set_meta_following(
         self: &Arc<Self>,
-        hash: &str,
-        name: Option<String>,
-        category: Option<String>,
-        tags: Vec<String>,
-    ) -> anyhow::Result<()> {
-        let before = self.seed(hash)?.category;
-        self.set_torrent_meta(hash, name, category, tags).await?;
-        let seed = self.seed(hash)?;
-        if seed.category == before || !seed.auto_tmm || seed.kind != Kind::Intake {
-            return Ok(());
-        }
+        edits: Vec<TorrentMeta>,
+    ) -> anyhow::Result<Batch> {
+        let (mut batch, moved) = self.set_meta_many(edits).await?;
         let policy = self.store.lock().settings.adding.on_category_change;
-        self.follow(hash, policy).await
+        for (hash, category) in moved {
+            let follows = self.seed(&hash).is_ok_and(|seed| {
+                seed.auto_tmm && seed.kind == Kind::Intake && seed.category != category
+            });
+            if follows && let Err(e) = self.follow(&hash, policy).await {
+                batch.done.retain(|h| *h != hash);
+                batch.failed.push((hash, format!("{e:#}")));
+            }
+        }
+        Ok(batch)
     }
 
     /// `set_categories`, then the downloads in automatic mode whose category folder changed
@@ -465,7 +466,70 @@ impl Shared {
         categories: Vec<Category>,
     ) -> anyhow::Result<()> {
         let before = self.auto_folders();
-        self.set_categories(categories).await?;
+        self.set_categories(categories, &[]).await?;
+        let policy = self.store.lock().settings.adding.on_category_folder_change;
+        self.follow_changed(before, policy).await
+    }
+
+    /// `set_categories` with the torrents of `filed` back where they were filed; those in
+    /// automatic mode go back to their category's folder.
+    pub(super) async fn restore_categories(
+        self: &Arc<Self>,
+        categories: Vec<Category>,
+        filed: Vec<Filed>,
+    ) -> anyhow::Result<()> {
+        self.set_categories(categories, &filed).await?;
+        let mut first_error = None;
+        for f in filed.iter().filter(|f| f.auto_tmm) {
+            let there = self
+                .seed(&f.info_hash)
+                .is_ok_and(|s| s.auto_tmm && s.category.as_ref() == Some(&f.category));
+            if there && let Err(e) = self.move_to_auto_folder(&f.info_hash).await {
+                tracing::warn!("{e:#}");
+                first_error.get_or_insert(e);
+            }
+        }
+        first_error.map_or(Ok(()), Err)
+    }
+
+    pub(super) async fn rename_category(
+        self: &Arc<Self>,
+        from: &str,
+        to: &str,
+    ) -> anyhow::Result<()> {
+        let to = to.trim();
+        let before = self.auto_folders();
+        {
+            let _guard = self.op_lock.lock().await;
+            let mut store = self.store.lock();
+            ensure!(
+                store.settings.categories.iter().any(|c| c.name == from),
+                "There is no category \"{from}\""
+            );
+            let mut categories = store.settings.categories.clone();
+            for c in &mut categories {
+                adding::rename_in(&mut c.name, from, to);
+            }
+            let categories = Self::clean_categories(categories)?;
+            let had = (store.settings.clone(), store.seeds.clone());
+            store.settings.categories = categories;
+            for w in &mut store.settings.adding.watch {
+                if let Some(c) = &mut w.category {
+                    adding::rename_in(c, from, to);
+                }
+            }
+            for s in &mut store.seeds {
+                if let Some(c) = &mut s.category {
+                    adding::rename_in(c, from, to);
+                }
+            }
+            if let Err(e) = store.save() {
+                (store.settings, store.seeds) = had;
+                return Err(e);
+            }
+        }
+        self.publish();
+        // A category without a folder of its own can be named by its folder ("Films/Old").
         let policy = self.store.lock().settings.adding.on_category_folder_change;
         self.follow_changed(before, policy).await
     }

@@ -22,7 +22,7 @@ use crate::{
     views::{
         list::{
             actions as row_actions,
-            menu::{RowAct, can_super_seed, force_label, playable, super_seed_label},
+            menu::{RowAct, can_force, can_super_seed, force_label, playable, super_seed_label},
         },
         smoke,
     },
@@ -223,13 +223,6 @@ fn selection_commands(t: &Torrent) -> Vec<Command<RowAct>> {
             RowAct::Announce,
         ),
         (
-            "fast-forward",
-            force_label(t).to_owned(),
-            "force start queue вне очереди принудительно",
-            Some("Ctrl+Shift+F"),
-            RowAct::Force,
-        ),
-        (
             "folder-open",
             L("Open folder", "Открыть папку").to_owned(),
             "open folder explorer reveal папка",
@@ -317,6 +310,15 @@ fn selection_commands(t: &Torrent) -> Vec<Command<RowAct>> {
             "copy info hash v2 bep52 скопировать хеш",
             None,
             RowAct::CopyHashV2,
+        ));
+    }
+    if can_force(t) {
+        out.push((
+            "fast-forward",
+            force_label(t).to_owned(),
+            "force start queue вне очереди принудительно",
+            Some("Ctrl+Shift+F"),
+            RowAct::Force,
         ));
     }
     if can_super_seed(t) {
@@ -512,22 +514,9 @@ impl PaletteView {
             PaletteAction::Lock => super::session_ctl::lock_in(m, cx),
             PaletteAction::OpenSettings(sec) => m.open_settings(true, sec, cx),
             PaletteAction::PauseAll(k) | PaletteAction::ResumeAll(k) => {
-                let paused = matches!(action, PaletteAction::PauseAll(_));
-                let what = if paused {
-                    L("Couldn't pause", "Не удалось поставить на паузу")
-                } else {
-                    L("Couldn't resume", "Не удалось продолжить")
-                };
-                let backend = m.backend();
-                let hashes: Vec<String> = m
-                    .torrents_of(k)
-                    .into_iter()
-                    .map(|t| t.info_hash.clone())
-                    .collect();
-                for h in hashes {
-                    let call = backend.set_paused(&h, paused);
-                    m.act(what, call, cx).detach();
-                }
+                let pause = matches!(action, PaletteAction::PauseAll(_));
+                let what = row_actions::pause_what(pause);
+                row_actions::batch_in(m, what, |b| b.pause_all(Some(k), pause), None, cx);
             }
             PaletteAction::OpenTorrent(k, hash) => {
                 m.set_mode(k, cx);

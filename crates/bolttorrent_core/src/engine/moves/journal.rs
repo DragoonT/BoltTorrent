@@ -175,6 +175,8 @@ pub(super) struct Journal {
     entries: Vec<Entry>,
     #[serde(skip)]
     path: PathBuf,
+    #[serde(skip)]
+    pub(super) share: Arc<MoveShare>,
 }
 
 pub(super) fn path_of(data: &Path, hash: &str) -> PathBuf {
@@ -213,6 +215,7 @@ impl Journal {
             to: to.into(),
             entries,
             path,
+            share: Arc::default(),
         };
         plan.ensure_room()?;
         fs::create_dir_all(data.join("moves"))?;
@@ -387,6 +390,7 @@ impl Journal {
             }),
             done: 0,
             logged: Instant::now(),
+            share: &self.share,
         };
         let (moves, copies): (Vec<_>, Vec<_>) = steps
             .into_iter()
@@ -407,6 +411,7 @@ impl Journal {
                     );
                     move_file(&src, &dst, &mut progress, Some(&self.receipt(entry, to_new)))?;
                     progress.done = progress.done.saturating_add(stamp.bytes);
+                    progress.report(0);
                 }
                 Step::DropCopy { path, stamp } => {
                     if Stamp::at(&path)?.is_some_and(|now| now.unchanged(&stamp))
@@ -524,6 +529,11 @@ pub(in crate::engine) struct Unfinished {
 impl Unfinished {
     pub(in crate::engine) fn hash(&self) -> &str {
         &self.seed.info_hash
+    }
+
+    /// How far it is, for the rows.
+    pub(in crate::engine) fn share(&self) -> Arc<MoveShare> {
+        self.journal.share.clone()
     }
 
     /// Waits for the disks: not on an async thread.

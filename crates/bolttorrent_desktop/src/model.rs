@@ -11,6 +11,7 @@ use std::{
     time::Duration,
 };
 
+use futures::channel::oneshot;
 use gpui_kit::{AsyncApp, Context, EventEmitter, Task, WeakEntity};
 
 use crate::{
@@ -31,6 +32,37 @@ use crate::{
 pub const SPAN: usize = 1800;
 /// Log lines kept for the log window.
 const LOG_LINES: usize = 2000;
+
+/// Which changes of the engine's settings go one after another: the engine runs calls side by
+/// side, and the older of two could land last. The options go apart from the rest, because a
+/// blocklist behind a slow address may take minutes to load.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lane {
+    Settings,
+    Options,
+}
+
+/// The answer to a change sent: whether it was saved. May be left unread.
+pub struct Saving(oneshot::Receiver<bool>);
+
+impl Saving {
+    pub async fn ok(self) -> bool {
+        self.0.await.unwrap_or(false)
+    }
+}
+
+/// A change of the engine's settings no snapshot shows yet (`AppModel::engine_now`).
+struct EngineEdit {
+    id: u64,
+    lane: Lane,
+    shown: Box<dyn Fn(&mut EngineSettings)>,
+    /// Snapshots that came since the engine took it; None while it is on its way.
+    seen: Option<u8>,
+}
+
+/// A change the engine took stays on top of the snapshots for at most this many: by then they
+/// have it, or the engine tidied what was typed.
+const EDIT_SNAPSHOTS: u8 = 4;
 
 /// What a download received in each of the last 30 minutes. The engine keeps per-minute counts
 /// of uploads only, so the window counts this itself, from the bytes the download had at each
@@ -445,12 +477,15 @@ pub struct AppModel {
     app_in_flight: bool,
     app_dirty: bool,
     pending_app_what: String,
-    snap_gen: u64,
-    pending_engine: Option<EngineOptions>,
-    engine_in_flight: bool,
-    engine_dirty: bool,
-    pending_engine_what: String,
-    engine_sent_gen: u64,
+    /// Who waits to hear whether the app's settings were saved: with the save on its way, and
+    /// with the one after it.
+    app_sent: Vec<oneshot::Sender<bool>>,
+    app_waiting: Vec<oneshot::Sender<bool>>,
+    /// The engine's settings changed here and not in a snapshot yet, oldest first.
+    engine_edits: Vec<EngineEdit>,
+    engine_edit_id: u64,
+    /// The last call of each lane: the next one waits for its end.
+    engine_turn: [Option<oneshot::Receiver<()>>; 2],
     /// The log as it comes (`logs()` then `BackendEvent::Log`), oldest first.
     pub log_lines: Vec<LogLine>,
     /// Bumped when feeds or their items change: the RSS window reloads them.
@@ -481,6 +516,10 @@ pub struct AppModel {
     /// Dropped or passed files waiting for the add dialog, one after another, with the network
     /// each was meant for.
     pub inbox: Vec<(Kind, Source)>,
+    /// Which of the things added together the add dialog shows ("2 of 20"), from 1.
+    pub gate_at: usize,
+    /// The last save of the window's own settings failed, and the user knows.
+    prefs_unsaved: bool,
     pub settings_open: bool,
     pub settings_section: SettingsSection,
     pub palette_open: bool,
@@ -620,12 +659,11 @@ impl AppModel {
             app_in_flight: false,
             app_dirty: false,
             pending_app_what: String::new(),
-            snap_gen: 0,
-            pending_engine: None,
-            engine_in_flight: false,
-            engine_dirty: false,
-            pending_engine_what: String::new(),
-            engine_sent_gen: 0,
+            app_sent: Vec::new(),
+            app_waiting: Vec::new(),
+            engine_edits: Vec::new(),
+            engine_edit_id: 0,
+            engine_turn: [None, None],
             log_lines: Vec::new(),
             rss_rev: 0,
             rss_start: None,
@@ -643,6 +681,8 @@ impl AppModel {
             shares: None,
             gate: None,
             inbox: Vec::new(),
+            gate_at: 1,
+            prefs_unsaved: false,
             settings_open: false,
             settings_section: SettingsSection::General,
             palette_open: false,
@@ -704,9 +744,9 @@ impl AppModel {
         };
         m.win.locked = m.prefs.locked;
         // A change still waiting for its save is written before the app goes.
-        cx.on_app_quit(|m: &mut AppModel, _| {
+        cx.on_app_quit(|m: &mut AppModel, cx| {
             if m.layout_save.take().is_some() {
-                m.save_prefs();
+                m.save_prefs(cx);
             }
             if m.last_save.take().is_some() {
                 m.save_last_open();
@@ -871,12 +911,6 @@ impl AppModel {
     /// to do about it.
     pub fn failed(&mut self, what: &str, e: &anyhow::Error, cx: &mut Context<Self>) {
         let raw = format!("{e:#}");
-        if raw.starts_with("Removed from the list, but ") {
-            // Only files stayed: "Couldn't remove" would not be true.
-            let text = crate::present::engine_text(&raw);
-            self.toast(text, ToastTone::Error, None, None, cx);
-            return;
-        }
         let lower = raw.to_lowercase();
         // The engine's reason in the reader's words, after the colon.
         let why = crate::present::after_colon(&crate::present::engine_text(&raw));
@@ -957,7 +991,6 @@ impl AppModel {
             self.note_air_worked();
         }
         self.snap = Some(Arc::new(snap));
-        self.snap_gen += 1;
         self.history = Some(history);
         crate::format::set_eta_seconds(app.eta_seconds);
         self.app = Some(app.clone());
@@ -967,6 +1000,9 @@ impl AppModel {
         }
         self.confirmed_app = Some(app);
         self.log_lines = logs;
+        if let Some(copy) = self.backend.damaged_settings() {
+            self.tell_damaged(copy, cx);
+        }
         self.refresh_events(rev, cx);
         let daily = self.backend.daily();
         let what = L(
@@ -1021,6 +1057,7 @@ impl AppModel {
                     std::time::Instant::now(),
                 );
                 if !news && !due {
+                    self.settle_engine_edits();
                     self.history = with_sample(self.history.take(), &s);
                     self.note_received(&s);
                     return;
@@ -1049,14 +1086,8 @@ impl AppModel {
                 }
                 self.drop_missing_targets(&s);
                 self.snap = Some(s);
-                self.snap_gen += 1;
+                self.settle_engine_edits();
                 self.update_alone(cx);
-                if !self.engine_in_flight
-                    && !self.engine_dirty
-                    && self.snap_gen > self.engine_sent_gen
-                {
-                    self.pending_engine = None;
-                }
             }
             BackendEvent::Log(lines) => {
                 self.log_lines.extend(lines);
@@ -1082,7 +1113,8 @@ impl AppModel {
                 if let Some(id) = self.countdown.take() {
                     self.dismiss(id, cx);
                 }
-                if let Some(app) = &mut self.app {
+                // The saved ones too: the same choice made again differs from them.
+                for app in [&mut self.app, &mut self.confirmed_app].into_iter().flatten() {
                     app.after_done = AfterDone::Nothing;
                 }
                 cx.notify();
@@ -1266,17 +1298,30 @@ impl AppModel {
             crate::views::dialogs::quick::add_now(self, sources, cx);
             return;
         }
-        let mut it = sources.into_iter();
-        if self.gate.is_some() {
-            self.inbox.extend(it.map(|s| (kind, s)));
-        } else if let Some(first) = it.next() {
-            self.gate = Some(Gate {
+        for source in sources {
+            // Opened twice (a double click on the same file): once in the dialog is enough.
+            // The dialog would not notice that the next one, equal to the last, is another.
+            let next = Gate {
                 kind,
-                source: Some(first),
-            });
-            self.inbox.extend(it.map(|s| (kind, s)));
+                source: Some(source.clone()),
+            };
+            if self.gate.as_ref() == Some(&next) || self.inbox.contains(&(kind, source.clone())) {
+                continue;
+            }
+            if self.gate.is_some() {
+                self.inbox.push((kind, source));
+            } else {
+                self.gate_at = 1;
+                self.gate = Some(next);
+            }
         }
         cx.notify();
+    }
+
+    /// Closes the add dialog and forgets what waits behind it.
+    pub fn cancel_all_gates(&mut self, cx: &mut Context<Self>) {
+        self.inbox.clear();
+        self.open_gate(None, cx);
     }
 
     // ---- UI state (store.ts setters) -----------------------------------------------------
@@ -1293,6 +1338,9 @@ impl AppModel {
         if self.shown != shown {
             self.shown = shown;
             if shown {
+                // What was earned meanwhile is greeted now.
+                let list = std::mem::take(&mut self.achievements);
+                self.set_achievements(list, cx);
                 cx.notify();
             }
         }
@@ -1567,12 +1615,16 @@ impl AppModel {
         self.gate = match gate {
             None if !self.inbox.is_empty() => {
                 let (kind, source) = self.inbox.remove(0);
+                self.gate_at += 1;
                 Some(Gate {
                     kind,
                     source: Some(source),
                 })
             }
-            g => g,
+            g => {
+                self.gate_at = 1;
+                g
+            }
         };
         cx.notify();
     }
@@ -1994,7 +2046,7 @@ impl AppModel {
         }
         crate::shell::sync_language(cx);
         self.prefs.lang = l;
-        self.save_prefs();
+        self.save_prefs(cx);
         cx.refresh_windows();
         cx.notify();
     }
@@ -2002,7 +2054,7 @@ impl AppModel {
     /// The theme choice; the root view applies it. Saved unless this is the demo.
     pub fn set_theme(&mut self, t: ThemePref, cx: &mut Context<Self>) {
         self.prefs.theme = t;
-        self.save_prefs();
+        self.save_prefs(cx);
         cx.notify();
     }
 
@@ -2015,7 +2067,7 @@ impl AppModel {
     /// unless this is the demo.
     pub fn set_look(&mut self, look: Look, cx: &mut Context<Self>) {
         self.prefs.look = Some(look);
-        self.save_prefs();
+        self.save_prefs(cx);
         // An open drawer becomes the pane's torrent.
         if look == Look::Classic
             && let Some(h) = self.details.take()
@@ -2031,7 +2083,7 @@ impl AppModel {
     pub fn set_appearance(&mut self, a: Appearance, cx: &mut Context<Self>) {
         if self.prefs.appearance != a {
             self.prefs.appearance = a;
-            self.save_prefs();
+            self.save_prefs(cx);
             cx.notify();
         }
     }
@@ -2049,9 +2101,9 @@ impl AppModel {
                     cx.background_executor()
                         .timer(Duration::from_millis(400))
                         .await;
-                    let _ = this.update(cx, |m, _| {
+                    let _ = this.update(cx, |m, cx| {
                         m.layout_save = None;
-                        m.save_prefs();
+                        m.save_prefs(cx);
                     });
                 },
             ));
@@ -2075,7 +2127,7 @@ impl AppModel {
             SpeedMode::Full => SpeedMode::Quiet,
             SpeedMode::Quiet => SpeedMode::Full,
         };
-        let quiet_bps = s.settings.quiet_upload_bps;
+        let quiet_bps = u64::from(s.settings.quiet_up_kib()) * 1024;
         let call = self.backend.set_speed_mode(next);
         let task = self.act(
             L(
@@ -2127,12 +2179,29 @@ impl AppModel {
         self.toast(label, ToastTone::Info, None, None, cx);
     }
 
-    fn save_prefs(&self) {
+    fn save_prefs(&mut self, cx: &mut Context<Self>) {
         if self.is_demo() {
             return;
         }
-        if let Err(e) = self.prefs.save_to(self.prefs_path.as_deref()) {
-            eprintln!("Could not save the window's settings: {e:#}");
+        let saved = self.prefs.save_to(self.prefs_path.as_deref());
+        self.prefs_saved(saved, cx);
+    }
+
+    /// Says that the window's own settings (the look, the theme, the layout) were not saved:
+    /// once, until they are saved again.
+    pub fn prefs_saved(&mut self, saved: anyhow::Result<()>, cx: &mut Context<Self>) {
+        let told = std::mem::replace(&mut self.prefs_unsaved, saved.is_err());
+        if let Err(e) = saved
+            && !told
+        {
+            self.failed(
+                L(
+                    "Couldn't save the window's settings",
+                    "Не удалось сохранить настройки окна",
+                ),
+                &e,
+                cx,
+            );
         }
     }
 
@@ -2257,23 +2326,66 @@ impl AppModel {
     }
 
     /// Serialises app-settings changes, updating optimistically and rolling back to the last
-    /// server-confirmed copy if a save fails.
+    /// server-confirmed copy if a save fails. The answer says whether they were saved.
     pub fn save_app_settings(
         &mut self,
         what: impl Into<String>,
         edit: impl FnOnce(&mut AppSettings),
         cx: &mut Context<Self>,
-    ) {
+    ) -> Saving {
+        let (tx, saved) = oneshot::channel();
         let Some(mut next) = self.app.clone() else {
-            return;
+            return Saving(saved);
         };
         edit(&mut next);
         crate::format::set_eta_seconds(next.eta_seconds);
         self.app = Some(next);
         self.app_dirty = true;
         self.pending_app_what = what.into();
+        self.app_waiting.push(tx);
         cx.notify();
         self.flush_app_settings(cx);
+        Saving(saved)
+    }
+
+    /// Some of window.json could not be read at this start; `copy` is the file as it was.
+    fn tell_damaged(&mut self, copy: String, cx: &mut Context<Self>) {
+        let text = L(
+            "Some saved settings could not be read and are back to their defaults. The file as it was is kept.",
+            "Часть сохранённых настроек не прочиталась: вместо них стандартные. Прежний файл сохранён",
+        );
+        let show = ToastAction {
+            label: L("Show", "Показать").to_owned(),
+            run: Rc::new(move |m: &mut AppModel, cx: &mut Context<AppModel>| {
+                let call = m.backend.reveal(&copy);
+                let what = L("Couldn't open the folder", "Не удалось открыть папку");
+                m.act(what, call, cx).detach();
+            }),
+        };
+        self.toast(text, ToastTone::Error, None, Some(show), cx);
+    }
+
+    /// The app's settings were changed somewhere else (the Web UI, the local API): they are read
+    /// again, so that the window shows them and does not save the old ones over them. A save on
+    /// its way reads them itself when it is over.
+    pub fn refresh_app_settings(&mut self, cx: &mut Context<Self>) {
+        if self.app_in_flight || self.app_dirty {
+            return;
+        }
+        let call = self.backend.app_settings();
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let Ok(fresh) = call.await else { return };
+            let _ = this.update(cx, |m, cx| {
+                if m.app_in_flight || m.app_dirty || m.app.as_ref() == Some(&fresh) {
+                    return;
+                }
+                crate::format::set_eta_seconds(fresh.eta_seconds);
+                m.confirmed_app = Some(fresh.clone());
+                m.app = Some(fresh);
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// Counts what each unfinished download received since the last snapshot (`Received`);
@@ -2565,30 +2677,43 @@ impl AppModel {
         };
         self.app_dirty = false;
         self.app_in_flight = true;
+        self.app_sent = std::mem::take(&mut self.app_waiting);
         let what = self.pending_app_what.clone();
+        // Only what was changed here goes: the Web UI may have changed the rest meanwhile.
+        let base = self.confirmed_app.clone().unwrap_or_else(|| sending.clone());
         let backend = self.backend.clone();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let res = backend.set_app_settings(sending.clone()).await;
-            let fresh = if res.is_ok() {
-                backend.app_settings().await.ok()
-            } else {
-                None
-            };
+            let res = backend.edit_app_settings(base, sending.clone()).await;
+            // Read back after a failure too: a part may have been saved (the settings were, the
+            // entry of "Start with Windows" was not).
+            let fresh = backend.app_settings().await.ok();
             let _ = this.update(cx, |m, cx| {
                 m.app_in_flight = false;
+                let ok = res.is_ok();
+                for waits in m.app_sent.drain(..) {
+                    let _ = waits.send(ok);
+                }
                 match res {
+                    // Changed here again meanwhile: the next save is what differs from this one,
+                    // not from what the Web UI may have saved since.
+                    Ok(()) if m.app_dirty => {
+                        m.confirmed_app = Some(sending);
+                        m.flush_app_settings(cx);
+                    }
                     Ok(()) => {
                         let confirmed = fresh.unwrap_or(sending);
                         m.confirmed_app = Some(confirmed.clone());
-                        if m.app_dirty {
-                            m.flush_app_settings(cx);
-                        } else {
-                            m.app = Some(confirmed);
-                        }
+                        m.app = Some(confirmed);
                     }
                     Err(e) => {
+                        if let Some(fresh) = fresh {
+                            m.confirmed_app = Some(fresh);
+                        }
                         m.app_dirty = false;
                         m.app = m.confirmed_app.clone();
+                        for waits in m.app_waiting.drain(..) {
+                            let _ = waits.send(false);
+                        }
                         m.failed(&what, &e, cx);
                     }
                 }
@@ -2598,71 +2723,132 @@ impl AppModel {
         .detach();
     }
 
-    /// Serialises engine-options changes against the latest pending values so quick edits in
-    /// different fields never overwrite each other.
-    /// The engine options as the next save will build on them: a save still on its way, else
-    /// the snapshot's (Settings keeps them to take a change back).
-    pub fn engine_options_now(&self) -> Option<EngineOptions> {
-        self.pending_engine
-            .clone()
-            .or_else(|| self.snap.as_deref().map(|s| engine_options_of(&s.settings)))
+    /// The engine's settings as the last snapshot has them, with every change made here since on
+    /// top. Settings shows these and builds the next change on them: two changes made close
+    /// together (while a session restarts, say) keep each other.
+    pub fn engine_now(&self) -> Option<EngineSettings> {
+        let mut s = self.snap.as_deref()?.settings.clone();
+        for e in &self.engine_edits {
+            (e.shown)(&mut s);
+        }
+        Some(s)
     }
 
+    /// How many changes are not in a snapshot yet.
+    #[cfg(test)]
+    pub fn engine_edits_left(&self) -> usize {
+        self.engine_edits.len()
+    }
+
+    /// The engine options as the next save will build on them.
+    pub fn engine_options_now(&self) -> Option<EngineOptions> {
+        self.engine_now().map(|s| engine_options_of(&s))
+    }
+
+    /// Sends a change of the engine's settings after those of its lane still on their way.
+    /// `shown` is the change as `engine_now` has it until a snapshot does. The answer says
+    /// whether the engine took it; a refusal is told in a toast and the change is dropped.
+    pub fn save_engine_settings(
+        &mut self,
+        lane: Lane,
+        what: impl Into<String>,
+        shown: impl Fn(&mut EngineSettings) + 'static,
+        call: impl FnOnce(&dyn Backend) -> Call<()> + 'static,
+        cx: &mut Context<Self>,
+    ) -> Saving {
+        self.engine_edit_id += 1;
+        let id = self.engine_edit_id;
+        self.engine_edits.push(EngineEdit {
+            id,
+            lane,
+            shown: Box::new(shown),
+            seen: None,
+        });
+        let what = what.into();
+        let (tx, saved) = oneshot::channel();
+        let (over, turn) = oneshot::channel();
+        let before = self.engine_turn[lane as usize].replace(turn);
+        let backend = self.backend.clone();
+        cx.notify();
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            if let Some(before) = before {
+                let _ = before.await;
+            }
+            let res = call(backend.as_ref()).await;
+            drop(over);
+            let _ = tx.send(res.is_ok());
+            let _ = this.update(cx, |m, cx| {
+                match res {
+                    Ok(()) => {
+                        if let Some(e) = m.engine_edits.iter_mut().find(|e| e.id == id) {
+                            e.seen = Some(0);
+                        }
+                    }
+                    Err(e) => {
+                        m.engine_edits.retain(|e| e.id != id);
+                        m.failed(&what, &e, cx);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        Saving(saved)
+    }
+
+    /// A snapshot came: the changes it has go.
+    fn settle_engine_edits(&mut self) {
+        if self.engine_edits.is_empty() {
+            return;
+        }
+        for e in &mut self.engine_edits {
+            if let Some(n) = &mut e.seen {
+                *n = n.saturating_add(1);
+            }
+        }
+        let taken = self.engine_edits.iter().all(|e| e.seen.is_some());
+        if taken && self.engine_now().as_ref() == self.snap.as_deref().map(|s| &s.settings) {
+            self.engine_edits.clear();
+            return;
+        }
+        // In order: without its newer ones an older change would show through again.
+        let mut held = Vec::new();
+        self.engine_edits.retain(|e| {
+            let keep = held.contains(&e.lane) || e.seen.is_none_or(|n| n < EDIT_SNAPSHOTS);
+            if keep {
+                held.push(e.lane);
+            }
+            keep
+        });
+    }
+
+    /// The engine options with a change on top, sent whole.
     pub fn save_engine_options(
         &mut self,
         what: impl Into<String>,
         edit: impl FnOnce(&mut EngineOptions),
         cx: &mut Context<Self>,
-    ) {
-        let Some(mut opts) = self
-            .pending_engine
-            .clone()
-            .or_else(|| self.snap.as_deref().map(|s| engine_options_of(&s.settings)))
-        else {
-            return;
+    ) -> Saving {
+        let Some(mut opts) = self.engine_options_now() else {
+            return Saving(oneshot::channel().1);
         };
         edit(&mut opts);
-        self.pending_engine = Some(opts);
-        self.engine_dirty = true;
-        self.pending_engine_what = what.into();
-        self.flush_engine_options(cx);
-    }
-
-    fn flush_engine_options(&mut self, cx: &mut Context<Self>) {
-        if self.engine_in_flight || !self.engine_dirty {
-            return;
-        }
-        let Some(sending) = self.pending_engine.clone() else {
-            self.engine_dirty = false;
-            return;
-        };
-        self.engine_dirty = false;
-        self.engine_in_flight = true;
-        self.engine_sent_gen = self.snap_gen;
-        let what = self.pending_engine_what.clone();
-        let backend = self.backend.clone();
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let res = backend.set_engine_options(sending).await;
-            let _ = this.update(cx, |m, cx| {
-                m.engine_in_flight = false;
-                match res {
-                    Ok(()) => {
-                        if m.engine_dirty {
-                            m.flush_engine_options(cx);
-                        } else if m.snap_gen > m.engine_sent_gen {
-                            m.pending_engine = None;
-                        }
-                    }
-                    Err(e) => {
-                        m.engine_dirty = false;
-                        m.pending_engine = None;
-                        m.failed(&what, &e, cx);
-                    }
-                }
-                cx.notify();
-            });
-        })
-        .detach();
+        let next = opts.clone();
+        self.save_engine_settings(
+            Lane::Options,
+            what,
+            move |s| {
+                s.peer_limit_global = opts.peer_limit_global;
+                s.peer_limit_default = opts.peer_limit_default;
+                s.max_active_seeds = opts.max_active_seeds;
+                s.default_seed_time_mins = opts.default_seed_time_mins;
+                s.move_completed_to = opts.move_completed_to.clone();
+                s.blocklist = opts.blocklist.clone();
+                s.intake_proxy = opts.intake_proxy.clone();
+            },
+            move |b| b.set_engine_options(next),
+            cx,
+        )
     }
 
     // ---- toasts ------------------------------------------------------------------------------
@@ -2951,6 +3137,10 @@ pub fn source_of(item: &str) -> Option<Source> {
 pub fn with_sample(h: Option<History>, s: &Snapshot) -> Option<History> {
     let Some(smp) = s.sample else { return h };
     let mut h = h?;
+    // The clock was set back: the engine moved what it has along, and so does this copy.
+    if smp.at_unix + 5 < h.end_unix {
+        h.end_unix = smp.at_unix.saturating_sub(1);
+    }
     if smp.at_unix <= h.end_unix {
         return Some(h);
     }
@@ -3017,6 +3207,15 @@ mod tests {
         assert_eq!(h2.up[SPAN - 1], s.sample.unwrap().up);
         assert_eq!(h2.air_up[SPAN - 1], s.sample.unwrap().air_up);
         assert!(h2.air_up[SPAN - 1] < h2.up[SPAN - 1], "Intake seeds too");
+
+        // The clock was three hours fast and was corrected: the graph goes on.
+        let fast = History {
+            end_unix: h2.end_unix + 3 * 3600,
+            ..h2.clone()
+        };
+        let h3 = with_sample(Some(fast), &s).unwrap();
+        assert_eq!(h3.end_unix, h2.end_unix);
+        assert_eq!(h3.up[..SPAN - 1], h2.up[1..]);
         // An old sample changes nothing.
         assert_eq!(with_sample(Some(h2.clone()), &s), Some(h2));
     }

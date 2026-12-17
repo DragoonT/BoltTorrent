@@ -19,7 +19,7 @@ pub enum Tone {
 pub fn tone(t: &Torrent) -> Tone {
     match t.state {
         StateName::Seeding => Tone::Green,
-        StateName::Checking | StateName::Downloading => Tone::Blue,
+        StateName::Checking | StateName::Moving | StateName::Downloading => Tone::Blue,
         StateName::Error => Tone::Red,
         // Waiting for the adapter is not the torrent's fault: the title bar and the graph say
         // it once.
@@ -32,6 +32,7 @@ pub fn state_word(t: &Torrent) -> &'static str {
         StateName::Seeding if t.kind == Kind::Intake => L("seeding", "раздаётся"),
         StateName::Seeding => L("sharing", "отдаёт"),
         StateName::Checking => L("checking", "проверка"),
+        StateName::Moving => L("moving files", "перенос файлов"),
         StateName::Downloading => L("downloading", "качается"),
         StateName::Queued => L("queued", "в очереди"),
         StateName::Paused => L("paused", "пауза"),
@@ -119,6 +120,10 @@ pub fn line(t: &Torrent, queue_no: Option<u32>) -> String {
                 format!("checking files · {p}"),
                 format!("проверка файлов · {p}"),
             );
+        }
+        StateName::Moving => {
+            let p = percent(t.check_fraction.unwrap_or(0.0) as f64);
+            return l2(format!("moving files · {p}"), format!("перенос файлов · {p}"));
         }
         _ => {}
     }
@@ -214,7 +219,7 @@ pub fn line(t: &Torrent, queue_no: Option<u32>) -> String {
         } else {
             of(t.progress_bytes, t.selected_bytes)
         }),
-        StateName::Error | StateName::Checking => {}
+        StateName::Error | StateName::Checking | StateName::Moving => {}
     }
     parts.join(" · ")
 }
@@ -556,6 +561,10 @@ fn ru_part(s: &str) -> Option<String> {
             "The server did not send the .torrent file within 60 seconds",
             "Сервер не прислал .torrent-файл за 60 секунд",
         ),
+        (
+            "The link gives something other than a .torrent file, most often a web page or a sign-in page",
+            "По ссылке не .torrent-файл, а что-то другое, чаще всего веб-страница или страница входа",
+        ),
         ("Corrupt .torrent file", "Повреждённый .torrent-файл"),
         ("Could not start Intake session", "Приёмная не запустилась"),
         ("Could not start session", "Сессия не запустилась"),
@@ -655,6 +664,14 @@ fn ru_part(s: &str) -> Option<String> {
     if let Some(name) = between("Adapter \"", "\"") {
         return Some(format!("Адаптер {name}"));
     }
+    if let Some(line) = between(
+        "The port is set in config.toml (",
+        "). Change it there and restart BoltTorrent",
+    ) {
+        return Some(format!(
+            "Порт задан в\u{a0}config.toml ({line}). Смените его там и перезапустите BoltTorrent"
+        ));
+    }
     if let Some(path) = between("error opening ", " in read/write mode") {
         return Some(format!("Не удалось открыть {path}"));
     }
@@ -678,10 +695,10 @@ fn ru_part(s: &str) -> Option<String> {
     }
     if let Some(path) = between(
         "",
-        " is on a drive without a Recycle Bin, so nothing was deleted. Delete the files by hand, or choose Permanently for removed files in the settings",
+        " is on a drive without a Recycle Bin, so nothing was deleted. Delete the files by hand, or choose \"Permanently, at once\" in Settings → Downloads",
     ) {
         return Some(format!(
-            "{path} на диске без корзины, поэтому ничего не удалено. Удалите файлы вручную или выберите в настройках удаление «Насовсем»"
+            "{path} на диске без корзины, поэтому ничего не удалено. Удалите файлы вручную или выберите «Сразу насовсем» в\u{a0}настройках загрузок"
         ));
     }
     if let Some(path) = between("", " already exists. Choose a different name") {

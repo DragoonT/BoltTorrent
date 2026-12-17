@@ -6,8 +6,8 @@
 //! (`i2p`). Air's groups carry «↑ Эфир», Intake's «↓ Приёмная».
 //!
 //! The engine calls here (`set_network`, `set_encryption`, `set_ports`, `set_air_adapter`,
-//! `set_intake_adapter`) go past the central savers: each says `saved` itself, with the call
-//! that puts the old value back.
+//! `set_intake_adapter`) go through `change_engine`, each with the call that puts the old value
+//! back.
 
 use std::rc::Rc;
 
@@ -18,7 +18,7 @@ use gpui_kit::{
 
 use super::{Key, SettingsView, defaults, help::Term, tr, ui};
 use crate::{
-    api::{AppSettings, Encryption, IntakeLink, Kind, Link, NetworkSettings, Snapshot},
+    api::{AppSettings, Encryption, EngineSettings, IntakeLink, Kind, Link, NetworkSettings, Snapshot},
     i18n::L,
     model::{AppModel, ToastAction, ToastTone},
     theme::{self, Palette},
@@ -38,6 +38,25 @@ fn enc_label(e: Encryption) -> &'static str {
         Encryption::Require => L("Encrypted only", "Только с\u{a0}шифрованием"),
         Encryption::Allow => L("Plain unless the peer asks", "Без шифрования, если пир не просит"),
         Encryption::Off => L("Never encrypt", "Не шифровать"),
+    }
+}
+
+/// The switches of one session's network.
+fn net_of(s: &EngineSettings, kind: Kind) -> NetworkSettings {
+    if kind == Kind::Air {
+        NetworkSettings {
+            dht: s.dht,
+            utp: s.utp,
+            lsd: false,
+            upnp: false,
+        }
+    } else {
+        NetworkSettings {
+            dht: s.intake_dht,
+            utp: s.intake_utp,
+            lsd: s.intake_lsd,
+            upnp: s.intake_upnp,
+        }
     }
 }
 
@@ -63,6 +82,19 @@ fn state_word(text: &str, p: &Palette) -> Div {
         .line_height(theme::fs(17.))
         .text_color(p.text_3)
         .child(text.to_owned())
+}
+
+/// The row of a port that config.toml sets (`key`): what it is and where to change it.
+fn fixed_port(row: ui::Row, port: u16, key: &str, p: &Palette) -> ui::Row {
+    row.hint(tr(
+        format!(
+            "Set in config.toml ({key}), so it can't be changed here. Change it there and restart BoltTorrent, or put 0 there to set it here."
+        ),
+        format!(
+            "Задан в\u{a0}config.toml ({key}), поэтому здесь не меняется. Смените его там и перезапустите BoltTorrent или впишите туда 0, чтобы задавать порт здесь"
+        ),
+    ))
+    .control(state_word(&port.to_string(), p))
 }
 
 impl SettingsView {
@@ -130,7 +162,21 @@ impl SettingsView {
 
     // ---- the engine's calls, with «Отменить» ---------------------------------------------
 
-    /// Switches of one session's network; «Отменить» puts `old` back.
+    /// Changes the switches of one session's network; «Отменить» puts back the ones that
+    /// changed. Built on the switches as they are when it is pressed, not as they were drawn.
+    pub(super) fn edit_net(
+        &mut self,
+        kind: Kind,
+        cx: &mut Context<Self>,
+        edit: impl FnOnce(&mut NetworkSettings),
+    ) {
+        let Some(s) = self.engine(cx) else { return };
+        let old = net_of(&s, kind);
+        let mut next = old;
+        edit(&mut next);
+        self.set_net(kind, next, old, cx);
+    }
+
     fn set_net(
         &mut self,
         kind: Kind,
@@ -152,24 +198,54 @@ impl SettingsView {
                 "Не удалось изменить сеть загрузок",
             )
         };
-        self.call(what, cx, move |b| b.set_network(kind, next));
-        self.saved(move |this, cx| this.set_net(kind, old, next, cx), cx);
+        self.change_engine(
+            what,
+            cx,
+            move |s| {
+                if kind == Kind::Air {
+                    (s.dht, s.utp) = (next.dht, next.utp);
+                } else {
+                    (s.intake_dht, s.intake_utp) = (next.dht, next.utp);
+                    (s.intake_lsd, s.intake_upnp) = (next.lsd, next.upnp);
+                }
+            },
+            move |b| b.set_network(kind, next),
+            move |this, cx| {
+                let Some(s) = this.engine(cx) else { return };
+                let now = net_of(&s, kind);
+                let back = |now, next, old| if next == old { now } else { old };
+                let was = NetworkSettings {
+                    dht: back(now.dht, next.dht, old.dht),
+                    utp: back(now.utp, next.utp, old.utp),
+                    lsd: back(now.lsd, next.lsd, old.lsd),
+                    upnp: back(now.upnp, next.upnp, old.upnp),
+                };
+                this.set_net(kind, was, now, cx)
+            },
+        );
     }
 
     /// One session's encryption; «Отменить» puts `old` back.
-    fn set_enc(&mut self, kind: Kind, mode: Encryption, old: Encryption, cx: &mut Context<Self>) {
+    pub(super) fn set_enc(&mut self, kind: Kind, mode: Encryption, old: Encryption, cx: &mut Context<Self>) {
         if mode == old {
             return;
         }
-        self.call(
+        self.change_engine(
             L(
                 "Couldn't change encryption",
                 "Не удалось сменить шифрование",
             ),
             cx,
+            move |s| {
+                if kind == Kind::Air {
+                    s.air_encryption = mode;
+                } else {
+                    s.intake_encryption = mode;
+                }
+            },
             move |b| b.set_encryption(kind, mode),
+            move |this, cx| this.set_enc(kind, old, mode, cx),
         );
-        self.saved(move |this, cx| this.set_enc(kind, old, mode, cx), cx);
     }
 
     /// Air's adapter (None: the one config.toml names); «Отменить» puts `old` back.
@@ -182,9 +258,14 @@ impl SettingsView {
         if next == old {
             return;
         }
-        let n = next.clone();
-        self.call(couldnt_change_air(), cx, move |b| b.set_air_adapter(n));
-        self.saved(move |this, cx| this.set_air_adapter(old, next, cx), cx);
+        let (n, shown) = (next.clone(), next.clone());
+        self.change_engine(
+            couldnt_change_air(),
+            cx,
+            move |s| s.air_adapter = shown.clone(),
+            move |b| b.set_air_adapter(n),
+            move |this, cx| this.set_air_adapter(old, next, cx),
+        );
     }
 
     /// An adapter that does not look like a VPN was picked for Air: nothing changes before the
@@ -210,20 +291,20 @@ impl SettingsView {
     /// others. One that is not connected can be picked: Air waits for it.
     fn air_adapter_list(
         &mut self,
-        snap: &Snapshot,
+        es: &EngineSettings,
         app: &AppSettings,
         unset: bool,
         p: &Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let now = snap.settings.air_adapter.clone();
+        let now = es.air_adapter.clone();
         let name = now.clone().unwrap_or_else(|| app.interface.clone());
         let mut adapters: Vec<_> = self.adapters.clone().unwrap_or_default();
         // Not Intake's own, and not this computer's loopback: nothing leaves through it.
         adapters.retain(|a| {
             a.air
-                || (Some(&a.name) != snap.settings.intake_adapter.as_ref()
+                || (Some(&a.name) != es.intake_adapter.as_ref()
                     && !a.ipv4.as_ref().is_some_and(|ip| ip.starts_with("127.")))
         });
         adapters.sort_by_key(|a| (!a.vpn, !a.up || a.ipv4.is_none()));
@@ -282,44 +363,53 @@ impl SettingsView {
     }
 
     /// Intake's adapter (None: as Windows routes); «Отменить» puts `old` back.
-    fn set_adapter(&mut self, next: Option<String>, old: Option<String>, cx: &mut Context<Self>) {
+    pub(super) fn set_adapter(&mut self, next: Option<String>, old: Option<String>, cx: &mut Context<Self>) {
         if next == old {
             return;
         }
-        let n = next.clone();
-        self.call(
+        let (n, shown) = (next.clone(), next.clone());
+        self.change_engine(
             L(
                 "Couldn't change Intake's adapter",
                 "Не удалось сменить адаптер Приёмной",
             ),
             cx,
+            move |s| s.intake_adapter = shown.clone(),
             move |b| b.set_intake_adapter(n),
+            move |this, cx| this.set_adapter(old, next, cx),
         );
-        self.saved(move |this, cx| this.set_adapter(old, next, cx), cx);
     }
 
     /// Air's port (None: chosen when Air starts); «Отменить» puts `old` back.
-    fn set_air(&mut self, next: Option<u16>, old: Option<u16>, cx: &mut Context<Self>) {
+    pub(super) fn set_air(&mut self, next: Option<u16>, old: Option<u16>, cx: &mut Context<Self>) {
         let Some(s) = self.engine(cx) else { return };
         if next == old {
             return;
         }
         let intake = s.intake_port;
-        let what = L("Couldn't change the port", "Не удалось сменить порт");
-        self.call(what, cx, move |b| b.set_ports(next, intake));
-        self.saved(move |this, cx| this.set_air(old, next, cx), cx);
+        self.change_engine(
+            L("Couldn't change the port", "Не удалось сменить порт"),
+            cx,
+            move |s| s.air_port = next,
+            move |b| b.set_ports(next, intake),
+            move |this, cx| this.set_air(old, next, cx),
+        );
     }
 
     /// Intake's port (None: chosen when Intake starts); «Отменить» puts `old` back. Air's stays.
-    fn set_intake(&mut self, next: Option<u16>, old: Option<u16>, cx: &mut Context<Self>) {
+    pub(super) fn set_intake(&mut self, next: Option<u16>, old: Option<u16>, cx: &mut Context<Self>) {
         let Some(s) = self.engine(cx) else { return };
         if next == old {
             return;
         }
         let air = s.air_port;
-        let what = L("Couldn't change the port", "Не удалось сменить порт");
-        self.call(what, cx, move |b| b.set_ports(air, next));
-        self.saved(move |this, cx| this.set_intake(old, next, cx), cx);
+        self.change_engine(
+            L("Couldn't change the port", "Не удалось сменить порт"),
+            cx,
+            move |s| s.intake_port = next,
+            move |b| b.set_ports(air, next),
+            move |this, cx| this.set_intake(old, next, cx),
+        );
     }
 
     // ---- rows ------------------------------------------------------------------------------
@@ -390,11 +480,12 @@ impl SettingsView {
         &mut self,
         app: &AppSettings,
         snap: &Snapshot,
+        s: &EngineSettings,
         p: &Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let s = &snap.settings;
+
         let d = defaults::engine();
 
         // ---- Air · connection -----------------------------------------------------------
@@ -439,7 +530,7 @@ impl SettingsView {
                 adapter.hint(L("Looking for the adapter…", "Ищем адаптер…"))
             }
         };
-        let list = self.air_adapter_list(snap, app, unset, p, window, cx);
+        let list = self.air_adapter_list(s, app, unset, p, window, cx);
         adapter = adapter.control(list);
         let config = app.config_path.clone();
         let more = ui::Row::new(
@@ -499,11 +590,14 @@ impl SettingsView {
                 this.set_air_port(window, cx)
             }));
         }
-        let port = ui::Row::new("set-air-port-row", set_title)
-            .hint(port_hint)
-            .error(port_error.clone())
+        let row = ui::Row::new("set-air-port-row", set_title)
             .keywords("port forward forwarding incoming порт проброс входящие")
-            .help(Term::Port)
+            .help(Term::Port);
+        let port = if let Some(n) = s.air_port_fixed {
+            fixed_port(row, n, "listen_port", p)
+        } else {
+            row.hint(port_hint)
+            .error(port_error.clone())
             .focus_on_label(port_focus.clone())
             .control(
                 div()
@@ -519,7 +613,8 @@ impl SettingsView {
                         p,
                     ))
                     .child(set_btn),
-            );
+            )
+        };
 
         let reach = &snap.air_reach;
         let link_up = snap.link.is_up();
@@ -608,12 +703,6 @@ impl SettingsView {
             .row(more);
 
         // ---- Air · peers -------------------------------------------------------------------
-        let air_net = NetworkSettings {
-            dht: s.dht,
-            utp: s.utp,
-            lsd: false,
-            upnp: false,
-        };
         // Their defaults come from config.toml: no changed mark; the hints say where they come
         // from instead.
         let air_dht = ui::switch_row(
@@ -630,11 +719,7 @@ impl SettingsView {
         ))
         .help(Term::Dht)
         .on_click(cx.listener(move |this, _, _, cx| {
-            let next = NetworkSettings {
-                dht: !air_net.dht,
-                ..air_net
-            };
-            this.set_net(Kind::Air, next, air_net, cx)
+            this.edit_net(Kind::Air, cx, |n| n.dht = !n.dht)
         }));
         let air_utp = ui::switch_row(
             "set-air-utp",
@@ -650,11 +735,7 @@ impl SettingsView {
         ))
         .help(Term::Utp)
         .on_click(cx.listener(move |this, _, _, cx| {
-            let next = NetworkSettings {
-                utp: !air_net.utp,
-                ..air_net
-            };
-            this.set_net(Kind::Air, next, air_net, cx)
+            this.edit_net(Kind::Air, cx, |n| n.utp = !n.utp)
         }));
         let air_enc = self.enc_row(Kind::Air, s.air_encryption, p, window, cx);
         let air_local = ui::Row::new(
@@ -859,10 +940,13 @@ impl SettingsView {
                 this.set_intake_port(window, cx)
             }));
         }
-        let intake_port = ui::Row::new("set-in-port-row", in_set_title)
-            .hint(in_port_hint)
+        let row = ui::Row::new("set-in-port-row", in_set_title)
+            .keywords("port forward forwarding incoming порт проброс входящие");
+        let intake_port = if let Some(n) = s.intake_port_fixed {
+            fixed_port(row, n, "intake_listen_port", p)
+        } else {
+            row.hint(in_port_hint)
             .error(in_port_error.clone())
-            .keywords("port forward forwarding incoming порт проброс входящие")
             .focus_on_label(in_port_focus.clone())
             .control(
                 div()
@@ -878,7 +962,8 @@ impl SettingsView {
                         p,
                     ))
                     .child(in_set_btn),
-            );
+            )
+        };
         let intake_link = ui::Group::new(L("Connection", "Подключение"))
             .intake()
             .icon("cable")
@@ -891,12 +976,7 @@ impl SettingsView {
             .row(intake_adapter);
 
         // ---- Intake · peers -----------------------------------------------------------------
-        let net = NetworkSettings {
-            dht: s.intake_dht,
-            utp: s.intake_utp,
-            lsd: s.intake_lsd,
-            upnp: s.intake_upnp,
-        };
+        let net = net_of(s, Kind::Intake);
         let dn = NetworkSettings {
             dht: d.intake_dht,
             utp: d.intake_utp,
@@ -915,20 +995,20 @@ impl SettingsView {
              hint: &str,
              on: bool,
              default: bool,
-             flip: fn(NetworkSettings) -> NetworkSettings,
-             reset: fn(NetworkSettings, NetworkSettings) -> NetworkSettings,
+             flip: fn(&mut NetworkSettings),
+             reset: fn(&mut NetworkSettings, &NetworkSettings),
              window: &mut Window,
              cx: &mut Context<Self>| {
                 ui::switch_row(id, on, title.to_owned(), p, window, cx)
                     .hint(hint.to_owned())
                     .warn((proxied && on).then_some(by_proxy))
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.set_net(Kind::Intake, flip(net), net, cx)
+                        this.edit_net(Kind::Intake, cx, flip)
                     }))
                     .changed(
                         on != default,
                         cx.listener(move |this, _, _, cx| {
-                            this.set_net(Kind::Intake, reset(net, dn), net, cx)
+                            this.edit_net(Kind::Intake, cx, |n| reset(n, &dn))
                         }),
                     )
             };
@@ -941,8 +1021,8 @@ impl SettingsView {
             ),
             net.dht,
             dn.dht,
-            |n| NetworkSettings { dht: !n.dht, ..n },
-            |n, d| NetworkSettings { dht: d.dht, ..n },
+            |n| n.dht = !n.dht,
+            |n, d| n.dht = d.dht,
             window,
             cx,
         )
@@ -961,8 +1041,8 @@ impl SettingsView {
             ),
             net.upnp,
             dn.upnp,
-            |n| NetworkSettings { upnp: !n.upnp, ..n },
-            |n, d| NetworkSettings { upnp: d.upnp, ..n },
+            |n| n.upnp = !n.upnp,
+            |n, d| n.upnp = d.upnp,
             window,
             cx,
         )
@@ -981,8 +1061,8 @@ impl SettingsView {
             ),
             net.lsd,
             dn.lsd,
-            |n| NetworkSettings { lsd: !n.lsd, ..n },
-            |n, d| NetworkSettings { lsd: d.lsd, ..n },
+            |n| n.lsd = !n.lsd,
+            |n, d| n.lsd = d.lsd,
             window,
             cx,
         )
@@ -997,8 +1077,8 @@ impl SettingsView {
             ),
             net.utp,
             dn.utp,
-            |n| NetworkSettings { utp: !n.utp, ..n },
-            |n, d| NetworkSettings { utp: d.utp, ..n },
+            |n| n.utp = !n.utp,
+            |n, d| n.utp = d.utp,
             window,
             cx,
         )

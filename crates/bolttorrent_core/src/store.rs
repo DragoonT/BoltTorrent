@@ -10,7 +10,7 @@ use anyhow::Context;
 pub use librqbit::EncryptionMode;
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
     #[default]
@@ -245,6 +245,12 @@ pub struct UpDown {
     pub up: u64,
     pub down: u64,
 }
+
+/// Days of the history kept one by one: two years and a month, so that twelve months can be
+/// compared with the twelve before them. Older ones are added up in the archive.
+const DAYS_KEPT: usize = 762;
+/// Days that keep their hours too (they take most of a day's room in the file).
+const HOURS_KEPT: usize = 400;
 
 /// A day's traffic by local hour. Each row is saved as one string of 24 numbers, so 400 days
 /// of hours stay a few lines each in seeds.json.
@@ -728,12 +734,19 @@ impl Store {
     }
 
     pub(crate) fn trim_daily(&mut self) {
-        for _ in 0..self.daily.len().saturating_sub(400) {
+        for _ in 0..self.daily.len().saturating_sub(DAYS_KEPT) {
             let (date, day) = self
                 .daily
                 .pop_first()
                 .expect("daily history is over capacity");
             self.daily_archive.add_totals(&date, &day);
+        }
+        // Called every second: the days past the limit lost their hours before, so the walk
+        // ends at the first one that has none.
+        for day in self.daily.values_mut().rev().skip(HOURS_KEPT) {
+            if day.hours.take().is_none() {
+                break;
+            }
         }
     }
 }
@@ -880,7 +893,7 @@ mod tests {
             at_unix: 1,
             kind: Kind::Air,
         };
-        for offset in 1..=400 {
+        for offset in 1..=DAYS_KEPT as u64 {
             let date = first + chrono::Days::new(offset);
             store.daily.insert(
                 date.to_string(),
@@ -888,6 +901,7 @@ mod tests {
                     up: 1,
                     down: 0,
                     peak: Some(peak),
+                    hours: Some(DayHours::default()),
                     ..DayTotals::default()
                 },
             );
@@ -895,7 +909,10 @@ mod tests {
         store.trim_daily();
         store.save().unwrap();
         let store = Store::load(path).unwrap();
-        assert_eq!(store.daily.len(), 400);
+        assert_eq!(store.daily.len(), DAYS_KEPT);
+        let with_hours = store.daily.values().filter(|d| d.hours.is_some()).count();
+        assert_eq!(with_hours, HOURS_KEPT, "the newest keep their hours");
+        assert!(store.daily.values().next_back().unwrap().hours.is_some());
         assert_eq!(store.daily["2025-01-02"].peak, Some(peak));
         assert_eq!((store.daily_archive.up, store.daily_archive.down), (7, 11));
         assert_eq!(store.daily_archive.first_day.as_deref(), Some("2025-01-01"));

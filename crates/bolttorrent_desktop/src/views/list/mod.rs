@@ -30,10 +30,10 @@ use gpui_kit::{
 };
 
 use crate::{
-    api::{Backend, Call, Haves, Kind, StateName, Torrent, WindowShare},
-    format::{bytes, count},
+    api::{Backend, Haves, Kind, StateName, Torrent, WindowShare},
+    format::bytes,
     i18n::{L, Lang, lang},
-    model::{AppModel, Filter, Gate, SortKey, ToastTone, UiEvent, ViewMode},
+    model::{AppModel, Filter, Gate, SortKey, UiEvent, ViewMode},
     motion,
     prefs::Look,
     tabs::TabId,
@@ -488,6 +488,10 @@ impl ListView {
         let sort = m.cur_sort();
         let filter = m.cur_filter();
         let cats = categories(m);
+        // Removed or renamed in Settings: the list would stay empty under a name that is gone.
+        if matches!(&self.cat, Cat::Named(c) if !cats.contains(c)) {
+            self.cat = Cat::All;
+        }
         let mut f = Frame {
             mode,
             scope,
@@ -548,50 +552,6 @@ impl ListView {
 
     fn run_row(&mut self, act: RowAct, hash: &str, cx: &mut Context<Self>) {
         actions::run_row(&self.model, act, hash, cx);
-    }
-
-    /// Runs one engine call per picked torrent; the failures come back as one toast.
-    fn bulk(
-        &self,
-        what: &'static str,
-        make: impl Fn(&Arc<dyn Backend>, &str) -> Call<()>,
-        cx: &mut Context<Self>,
-    ) {
-        let m = self.model.read(cx);
-        let b = m.backend();
-        let picked: HashSet<_> = m.picked.iter().collect();
-        let calls: Vec<Call<()>> = m
-            .list_torrents()
-            .into_iter()
-            .filter(|t| picked.contains(&t.info_hash))
-            .map(|t| make(&b, &t.info_hash))
-            .collect();
-        let model = self.model.clone();
-        cx.spawn(async move |_: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let mut failed = 0u64;
-            for call in calls {
-                if call.await.is_err() {
-                    failed += 1;
-                }
-            }
-            if failed > 0 {
-                let n = count(
-                    failed,
-                    ["torrent", "torrents"],
-                    ["раздачи", "раздач", "раздач"],
-                );
-                let text = match lang() {
-                    Lang::En => format!("{what}: failed for {n}. Open their details to see why."),
-                    Lang::Ru => format!(
-                        "{what}: не получилось для {n}. Откройте их подробности, там причина."
-                    ),
-                };
-                model.update(cx, |m, cx| {
-                    m.toast(text, ToastTone::Error, None, None, cx);
-                });
-            }
-        })
-        .detach();
     }
 
     // ---- selection -----------------------------------------------------------------------
@@ -1772,12 +1732,12 @@ impl ListView {
             .child(div().flex_1())
             .child(
                 cmd("bulk-pause", glyph::PAUSE, pause_l).on_click(cx.listener(|this, _, _, cx| {
-                    this.bulk(L("Pause", "Пауза"), |b, h| b.set_paused(h, true), cx)
+                    actions::run(&this.model, RowAct::Pause, None, cx)
                 })),
             )
             .child(
                 cmd("bulk-resume", glyph::PLAY, resume_l).on_click(cx.listener(|this, _, _, cx| {
-                    this.bulk(L("Resume", "Продолжить"), |b, h| b.set_paused(h, false), cx)
+                    actions::run(&this.model, RowAct::Resume, None, cx)
                 })),
             )
             .child(
@@ -2496,7 +2456,7 @@ impl Render for ListView {
                         .cur_index(cx)
                         .and_then(|i| this.model.read(cx).torrent(&this.rows[i]).cloned());
                     if let Some(t) = t {
-                        this.toggle_pause(&t, cx);
+                        actions::toggle_row(&this.model, &t, cx);
                     }
                 }))
                 .on_action(cx.listener(|this, _: &RemoveRows, _, cx| {

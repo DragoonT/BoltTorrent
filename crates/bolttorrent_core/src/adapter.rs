@@ -43,10 +43,25 @@ fn looks_like_vpn(name: &str, description: &str) -> bool {
     .any(|s| text.contains(s))
 }
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone)]
 pub(crate) struct IntakeBinding {
     pub adapter: AdapterInfo,
     pub dns: Vec<SocketAddr>,
+    /// Every address on the adapter, not only the two in `adapter`.
+    pub addresses: Vec<std::net::IpAddr>,
+}
+
+impl IntakeBinding {
+    /// Whether a session bound as `self` can go on with the adapter as it is `now`. Windows
+    /// makes a new temporary IPv6 address every day; while the old one is there too, nothing
+    /// has to restart.
+    pub fn still_holds(&self, now: &Self) -> bool {
+        let (was, is) = (&self.adapter, &now.adapter);
+        let v6 = was.ipv6 == is.ipv6
+            || was.ipv6.is_some_and(|ip| now.addresses.contains(&ip.into()));
+        v6 && (&was.name, was.index, was.ipv4) == (&is.name, is.index, is.ipv4)
+            && self.dns == now.dns
+    }
 }
 
 #[cfg(windows)]
@@ -169,6 +184,7 @@ pub(crate) fn intake_binding(name: &str) -> anyhow::Result<IntakeBinding> {
                 ipv6,
             },
             dns,
+            addresses: adapter.all_addresses,
         })
     }
     #[cfg(not(windows))]
@@ -184,6 +200,14 @@ pub struct AdapterInfo {
 }
 
 impl AdapterInfo {
+    /// Whether Air, started on `self`, can go on with the adapter as it is `now`. Its IPv6
+    /// address counts only when Air uses IPv6 (`ipv6` of config.toml): it comes a second after
+    /// IPv4 on many VPNs, and a temporary one changes every day.
+    pub(crate) fn same_for_air(&self, now: &Self, ipv6: bool) -> bool {
+        (&self.name, self.index, self.ipv4) == (&now.name, now.index, now.ipv4)
+            && (!ipv6 || self.ipv6 == now.ipv6)
+    }
+
     /// Human-readable address list for the UI.
     pub fn addresses(&self) -> String {
         let mut v = Vec::new();
@@ -259,6 +283,39 @@ impl AdapterProbe for SystemProbe {
 mod tests {
     use super::*;
     use std::net::{IpAddr, SocketAddrV6};
+
+    #[test]
+    fn an_ipv6_address_counts_only_where_it_is_used() {
+        let v6 = |last| Some(Ipv6Addr::new(0xfd00, 0, 0, 0, 0, 0, 0, last));
+        let adapter = |ipv6| AdapterInfo {
+            name: "TorrentVPN".into(),
+            index: 7,
+            ipv4: Some(Ipv4Addr::new(10, 0, 0, 2)),
+            ipv6,
+        };
+        let moved = AdapterInfo {
+            ipv4: Some(Ipv4Addr::new(10, 0, 0, 3)),
+            ..adapter(None)
+        };
+        for ipv6 in [false, true] {
+            assert!(!adapter(None).same_for_air(&moved, ipv6), "IPv4 always counts");
+            assert_eq!(adapter(None).same_for_air(&adapter(v6(1)), ipv6), !ipv6);
+            assert_eq!(adapter(v6(1)).same_for_air(&adapter(v6(2)), ipv6), !ipv6);
+        }
+
+        let binding = |ipv6: Option<Ipv6Addr>, all: &[Option<Ipv6Addr>]| IntakeBinding {
+            adapter: adapter(ipv6),
+            dns: vec![([1, 1, 1, 1], 53).into()],
+            addresses: all.iter().flatten().map(|&ip| IpAddr::V6(ip)).collect(),
+        };
+        let was = binding(v6(1), &[v6(1)]);
+        assert!(was.still_holds(&binding(v6(2), &[v6(2), v6(1)])), "the old one is there too");
+        assert!(!was.still_holds(&binding(v6(2), &[v6(2)])), "the old one is gone");
+        assert!(!binding(None, &[]).still_holds(&was), "IPv6 came: use it");
+        let mut other_dns = was.clone();
+        other_dns.dns.clear();
+        assert!(!was.still_holds(&other_dns));
+    }
 
     #[test]
     fn vpn_adapters_are_told_from_the_ordinary_ones() {

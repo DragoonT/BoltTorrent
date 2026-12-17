@@ -23,6 +23,10 @@ use crate::{
     prefs::{Look, Prefs},
 };
 
+/// Round 21: big lists draw only what is in sight.
+mod big;
+/// Round 21: the details, their share limits, boxes, trackers and HTTP sources.
+mod details;
 /// Round 13: the chart's marks, Classic's empty pane and toasts, Settings' two groups.
 mod marks_and_hints;
 /// Round 13, idea 10: the whole window by keyboard.
@@ -35,6 +39,8 @@ mod troubles;
 mod health;
 /// New versions of BoltTorrent: Settings, the toasts, restarting alone.
 mod updates;
+/// Round 21: the add dialogs' queue, "Add links" closed while it adds.
+mod dialogs;
 
 /// The text boxes made so far, in the order they were made.
 #[derive(Clone, Default)]
@@ -92,6 +98,22 @@ fn open_with(
     prefs: Prefs,
     start: StartOptions,
 ) -> Win {
+    let backend = DemoBackend::without_clock(DemoOptions {
+        scenario,
+        reach_none: false,
+        theme: ThemePref::Dark,
+    });
+    open_on(cx, look, Arc::new(backend), prefs, start)
+}
+
+/// `open_with` on a demo engine of the test's own.
+fn open_on(
+    cx: &mut TestAppContext,
+    look: Look,
+    backend: Arc<dyn Backend>,
+    prefs: Prefs,
+    start: StartOptions,
+) -> Win {
     // The demo engine answers some calls after a delay on a timer thread of its own.
     cx.executor().allow_parking();
     let boxes = Boxes::default();
@@ -112,11 +134,6 @@ fn open_with(
         )
         .detach();
     });
-    let backend: Arc<dyn Backend> = Arc::new(DemoBackend::without_clock(DemoOptions {
-        scenario,
-        reach_none: false,
-        theme: ThemePref::Dark,
-    }));
     let mut prefs = Prefs {
         look: Some(look),
         ..prefs
@@ -676,6 +693,7 @@ fn escape_closes_a_question_before_the_dialog_under_it(cx: &mut TestAppContext) 
             ok: "Quit".into(),
             danger: false,
             run: std::rc::Rc::new(|_, _| {}),
+            other: None,
         });
         cx.notify();
     });
@@ -692,6 +710,7 @@ fn escape_closes_a_question_before_the_dialog_under_it(cx: &mut TestAppContext) 
             ok: "Quit".into(),
             danger: false,
             run: std::rc::Rc::new(|_, _| {}),
+            other: None,
         });
         cx.notify();
     });
@@ -2130,9 +2149,20 @@ fn files_left_by_a_removal_are_told_as_they_are(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Tablo);
     let error = "Removed from the list, but 1 of 3 files could not be deleted and stay in D:\\dl: \
                  D:\\dl\\a.mkv: in use";
-    w.update_model(|m, cx| m.failed("Couldn't remove", &anyhow::anyhow!(error), cx));
-    let said = w.read(|m| m.toasts.last().unwrap().text.clone());
-    assert!(!said.contains("Couldn't remove") && said.contains("a.mkv"), "{said}");
+    let gone = |h: &str| (h.to_owned(), error.to_owned());
+    let batch = crate::api::Batch {
+        done: vec!["a".into(), "b".into(), "c".into()],
+        left: vec![gone("a"), gone("b")],
+        ..Default::default()
+    };
+    w.update_model(|m, cx| {
+        let ok = Some("Removed".to_owned());
+        crate::views::list::actions::report_batch(m, "Couldn't remove", Ok(batch), ok, cx);
+    });
+    let said = w.read(|m| m.toasts.iter().map(|t| t.text.clone()).collect::<Vec<_>>());
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(!said[0].contains("Couldn't remove") && said[0].contains("a.mkv"), "{said:?}");
+    assert!(said[0].ends_with(": 1."), "one more torrent: {said:?}");
 }
 
 const PASS: &str = "correct horse";
@@ -2152,7 +2182,9 @@ fn lock(w: &mut Win) {
 fn what_comes_under_the_lock_waits_for_the_password(cx: &mut TestAppContext) {
     for look in [Look::Tablo, Look::Classic] {
         let mut w = open(cx, look);
-        w.update_model(|m, cx| m.save_app_settings("", |a| a.behaviour.confirm_exit = true, cx));
+        w.update_model(|m, cx| {
+            m.save_app_settings("", |a| a.behaviour.confirm_exit = true, cx);
+        });
         lock(&mut w);
         let magnet = "magnet:?xt=urn:btih:5a8062c076fa85e8056451c0d9aa04349ae27909&dn=A";
         w.update_model(|m, cx| m.take_incoming(&[magnet.to_owned()], cx));

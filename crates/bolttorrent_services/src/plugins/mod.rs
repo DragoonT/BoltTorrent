@@ -861,7 +861,11 @@ fn hit(r: meta::ResultLine, p: &SearchPlugin) -> Hit {
         link: r.link,
         indexer: p.display_name().to_owned(),
         pub_unix: r.pub_unix,
-        info_url: r.desc_link,
+        // it is opened in the browser: nothing but a web page
+        info_url: r.desc_link.filter(|u| {
+            let u = u.to_ascii_lowercase();
+            u.starts_with("https://") || u.starts_with("http://")
+        }),
         plugin: Some(p.id.clone()),
     }
 }

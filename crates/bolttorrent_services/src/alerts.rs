@@ -5,7 +5,7 @@
 //! password only as a DPAPI blob of the current Windows user.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -140,7 +140,7 @@ impl AlertStore {
     fn may_tell(&self, hash: &str, kind: u8, every: u64, now: u64) -> bool {
         let mut t = self.told.lock();
         let key = (hash.to_owned(), kind);
-        if t.get(&key).is_some_and(|&last| now < last + every) {
+        if t.get(&key).is_some_and(|&last| (last..last + every).contains(&now)) {
             return false;
         }
         t.insert(key, now);
@@ -293,58 +293,6 @@ pub async fn test_mail(mail: Mail, password: Option<String>) -> anyhow::Result<S
     Ok(o.to.join(", "))
 }
 
-/// Picks the events the alerts care about (added, errors) out of the engine's events, each
-/// once, none from before the window started.
-pub struct EventWatch {
-    since: u64,
-    rev: Option<u64>,
-    seen: HashSet<(String, u64, u8)>,
-}
-
-fn kind_code(k: EventKind) -> Option<u8> {
-    match k {
-        EventKind::Added => Some(1),
-        EventKind::TorrentError => Some(2),
-        EventKind::TrackerError => Some(3),
-        _ => None,
-    }
-}
-
-impl EventWatch {
-    pub fn new(since_unix: u64) -> Self {
-        Self {
-            since: since_unix,
-            rev: None,
-            seen: HashSet::new(),
-        }
-    }
-
-    pub fn take(&mut self, events_rev: u64, events: impl FnOnce() -> Vec<Event>) -> Vec<Event> {
-        if self.rev == Some(events_rev) {
-            return Vec::new();
-        }
-        self.rev = Some(events_rev);
-        let events = events();
-        let key = |e: &Event, k: u8| (e.info_hash.clone().unwrap_or_default(), e.at_unix, k);
-        let mut out = Vec::new();
-        for e in events.iter().rev() {
-            let Some(k) = kind_code(e.kind) else { continue };
-            if e.at_unix < self.since {
-                continue;
-            }
-            if self.seen.insert(key(e, k)) {
-                out.push(e.clone());
-            }
-        }
-        let live: HashSet<(String, u64, u8)> = events
-            .iter()
-            .filter_map(|e| kind_code(e.kind).map(|k| key(e, k)))
-            .collect();
-        self.seen.retain(|k| live.contains(k));
-        out
-    }
-}
-
 /// An event the alerts care about: a notification and the "on added" program, as set.
 pub fn on_event(state: &Arc<AppState>, e: &Event) {
     if state.background || cfg!(test) {
@@ -439,17 +387,6 @@ impl crate::Services {
 mod tests {
     use super::*;
 
-    fn ev(kind: EventKind, hash: &str, at: u64) -> Event {
-        Event {
-            at_unix: at,
-            kind,
-            scope: None,
-            info_hash: Some(hash.to_owned()),
-            name: Some(format!("n{hash}")),
-            text: String::new(),
-        }
-    }
-
     #[test]
     fn old_files_and_defaults() {
         let a: Alerts = serde_json::from_str("{}").unwrap();
@@ -527,20 +464,7 @@ mod tests {
     }
 
     #[test]
-    fn added_and_errors_once_each_and_none_from_before() {
-        let mut w = EventWatch::new(100);
-        let list = vec![
-            ev(EventKind::TrackerError, "b", 130),
-            ev(EventKind::DownloadDone, "c", 120),
-            ev(EventKind::Added, "b", 110),
-            ev(EventKind::Added, "a", 50),
-        ];
-        let got = w.take(1, || list.clone());
-        let kinds: Vec<EventKind> = got.iter().map(|e| e.kind).collect();
-        assert_eq!(kinds, [EventKind::Added, EventKind::TrackerError]);
-        assert!(w.take(1, || panic!("same revision")).is_empty());
-        assert!(w.take(2, || list.clone()).is_empty());
-
+    fn an_error_is_told_once_in_a_while() {
         let dir = tempfile::tempdir().unwrap();
         let store = AlertStore::load(dir.path());
         assert!(store.may_tell("h", 3, 3600, 1000));

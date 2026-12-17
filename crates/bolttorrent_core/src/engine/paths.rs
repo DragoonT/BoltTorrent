@@ -94,7 +94,8 @@ impl Shared {
                 *self.0.air_files.lock() = None;
             }
         }
-        *self.air_files.lock() = Some(Arc::new(self.files_for_kind(Kind::Air)));
+        let files = Arc::new(self.files_for_kind(Kind::Air));
+        *self.air_files.lock() = Some(files);
         Forget(self)
     }
 
@@ -103,7 +104,7 @@ impl Shared {
         remembered.unwrap_or_else(|| Arc::new(self.files_for_kind(Kind::Air)))
     }
 
-    /// A download writes to (and may later delete) every file    /// A download writes to (and may later delete) every file of its torrent in its folder.
+    /// A download writes to (and may later delete) every file of its torrent in its folder.
     /// None of them may be a file Air seeds: that file is the user's original.
     pub(super) fn ensure_apart_from_air(
         &self,

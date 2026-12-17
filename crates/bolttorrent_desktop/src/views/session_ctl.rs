@@ -26,6 +26,8 @@ pub struct Confirm {
     pub ok: String,
     pub danger: bool,
     pub run: ToastRun,
+    /// A second way to go on, between Cancel and `ok`.
+    pub other: Option<(String, ToastRun)>,
 }
 
 /// What was asked for while the window was locked: it goes on once the password is given, so
@@ -277,6 +279,7 @@ fn exit_after_moves(run: ToastRun) -> Confirm {
         ok: L("Quit when done", "Выйти потом").to_owned(),
         danger: false,
         run,
+        other: None,
     }
 }
 
@@ -295,6 +298,7 @@ pub fn exit_question(n: usize, run: ToastRun) -> Confirm {
         ok: L("Quit", "Выйти").to_owned(),
         danger: true,
         run,
+        other: None,
     }
 }
 
@@ -336,6 +340,7 @@ pub fn recheck_question(n: usize, go: ToastRun) -> Confirm {
         ok: L("Check", "Проверить").to_owned(),
         danger: false,
         run: go,
+        other: None,
     }
 }
 
@@ -390,7 +395,8 @@ pub fn take_snapshot(last: &mut Option<Instant>, every_ms: u32, now: Instant) ->
 }
 
 /// Whether `new` says more than figures that moved: settings, the state of a network, a torrent
-/// that came, went or changed its state. Such a snapshot is shown whatever the interval.
+/// that came, went or changed its state or its own options. Such a snapshot is shown whatever
+/// the interval.
 pub fn tells_news(old: &Snapshot, new: &Snapshot) -> bool {
     old.settings != new.settings
         || old.link != new.link
@@ -405,6 +411,15 @@ pub fn tells_news(old: &Snapshot, new: &Snapshot) -> bool {
                 || a.category != b.category
                 || a.tags != b.tags
                 || a.error != b.error
+                || a.share != b.share
+                || a.forced != b.forced
+                || a.super_seeding != b.super_seeding
+                || a.sequential != b.sequential
+                || a.first_last_pieces != b.first_last_pieces
+                || a.auto_tmm != b.auto_tmm
+                || a.folder != b.folder
+                || (a.up_limit_kib, a.down_limit_kib, a.peer_limit)
+                    != (b.up_limit_kib, b.down_limit_kib, b.peer_limit)
         })
 }
 

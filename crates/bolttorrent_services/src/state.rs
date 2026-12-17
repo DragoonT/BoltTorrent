@@ -88,6 +88,30 @@ pub struct AppSettings {
     pub behaviour: crate::behaviour::WindowBehaviour,
 }
 
+/// `now` with the fields that differ between `base` and `next` as in `next`, those of nested
+/// groups one by one (the lock's password and the title's speeds are both in `behaviour`).
+pub(crate) fn merged(now: &AppSettings, base: &AppSettings, next: &AppSettings) -> AppSettings {
+    use serde_json::Value;
+    fn put(now: &mut Value, base: &Value, next: &Value) {
+        if let (Value::Object(n), Value::Object(b), Value::Object(x)) = (&mut *now, base, next) {
+            for (k, v) in x {
+                let was = b.get(k).unwrap_or(&Value::Null);
+                if was != v {
+                    put(n.entry(k.clone()).or_insert(Value::Null), was, v);
+                }
+            }
+        } else {
+            *now = next.clone();
+        }
+    }
+    let json = |s: &AppSettings| serde_json::to_value(s);
+    let (Ok(mut out), Ok(b), Ok(x)) = (json(now), json(base), json(next)) else {
+        return next.clone();
+    };
+    put(&mut out, &b, &x);
+    serde_json::from_value(out).unwrap_or_else(|_| next.clone())
+}
+
 fn enabled() -> bool {
     true
 }
@@ -188,6 +212,7 @@ pub fn update_window_json(
     edit: impl FnOnce(&mut serde_json::Map<String, serde_json::Value>),
 ) -> anyhow::Result<()> {
     let _guard = WINDOW_JSON_LOCK.lock();
+    crate::files::writable(path)?;
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
@@ -204,23 +229,21 @@ pub fn update_window_json(
     bolttorrent_core::store::save_json(path, &map)
 }
 
+/// `window.json` before the services start, whatever can be read of it.
+fn peek(data_dir: &Path) -> Saved {
+    std::fs::read(data_dir.join("window.json"))
+        .map(|b| crate::files::by_parts(&b).0)
+        .unwrap_or_default()
+}
+
 /// The log level the window last chose, read before anything logs.
 pub fn saved_log_level(data_dir: &Path) -> String {
-    std::fs::read(data_dir.join("window.json"))
-        .ok()
-        .and_then(|b| serde_json::from_slice::<Saved>(&b).ok())
-        .and_then(|s| s.log_level)
-        .unwrap_or_else(default_log_level)
+    peek(data_dir).log_level.unwrap_or_else(default_log_level)
 }
 
 /// What to do about new versions, read before the services start (`update::install_at_start`).
 pub fn saved_update_mode(data_dir: &Path) -> crate::update::UpdateMode {
-    std::fs::read(data_dir.join("window.json"))
-        .ok()
-        .and_then(|b| serde_json::from_slice::<Saved>(&b).ok())
-        .and_then(|s| s.behaviour)
-        .unwrap_or_default()
-        .updates
+    peek(data_dir).behaviour.unwrap_or_default().updates
 }
 
 pub struct AppState {
@@ -252,6 +275,8 @@ pub struct AppState {
     pub schedule: crate::schedule::Scheduler,
     pub achievements: crate::achievements::Achievements,
     settings_file: PathBuf,
+    /// `window.json` as it was found, when some of it could not be read.
+    pub damaged: Option<PathBuf>,
     /// The qBittorrent-compatible Web UI and WebAPI (`webui`).
     pub webui: crate::webui::WebUi,
     /// Notifications, e-mail and the "on added" program (`alerts.json`).
@@ -280,10 +305,10 @@ impl AppState {
     ) -> Self {
         let data_dir = engine.data_dir().to_path_buf();
         let settings_file = data_dir.join("window.json");
-        let saved: Saved = std::fs::read(&settings_file)
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default();
+        let (saved, damaged): (Saved, _) = {
+            let _guard = WINDOW_JSON_LOCK.lock();
+            crate::files::load_by_parts(&settings_file)
+        };
         let cfg = engine.config();
         let watch_dir = saved.watch_dir.unwrap_or_default();
         // one watch folder before there were several
@@ -326,7 +351,14 @@ impl AppState {
             eta_seconds: saved.eta_seconds,
             behaviour: saved
                 .behaviour
-                .and_then(|b| b.tidied().ok())
+                .and_then(|b| {
+                    // Only the lock's password can be refused: no password opens such a lock.
+                    let without_lock = crate::behaviour::WindowBehaviour {
+                        lock_hash: None,
+                        ..b.clone()
+                    };
+                    b.tidied().or_else(|_| without_lock.tidied()).ok()
+                })
                 .unwrap_or_default(),
         };
         if let Err(e) = logging
@@ -364,6 +396,7 @@ impl AppState {
             schedule: crate::schedule::Scheduler::load(&data_dir),
             achievements: crate::achievements::Achievements::load(&data_dir),
             settings_file,
+            damaged,
             webui: crate::webui::WebUi::load(&data_dir),
             alerts: crate::alerts::AlertStore::load(&data_dir),
             plugins: crate::plugins::Plugins::load(&data_dir),
@@ -523,10 +556,14 @@ const COUNTDOWN: u64 = 60;
 
 fn busy(t: &TorrentRow) -> bool {
     t.kind == Kind::Intake
-        && matches!(
-            t.state,
-            SeedState::Downloading | SeedState::Queued | SeedState::Checking { .. }
-        )
+        && (t.move_waits
+            || matches!(
+                t.state,
+                SeedState::Downloading
+                    | SeedState::Queued
+                    | SeedState::Checking { .. }
+                    | SeedState::Moving { .. }
+            ))
 }
 
 /// True once every download that was seen under way has really finished. Pausing a download by
@@ -581,6 +618,19 @@ impl Completion {
         self.timer = None;
         self.waiting.is_empty() && snap.intake_link.is_up() && !snap.torrents.iter().any(busy)
     }
+
+    /// Stops a countdown that no longer holds; true when there was one. Files on their way to
+    /// another folder only put it off: it starts again once they are there.
+    fn interrupt(&mut self, snap: &Snapshot) -> bool {
+        if self.timer.is_none() || (snap.intake_link.is_up() && !snap.torrents.iter().any(busy)) {
+            return false;
+        }
+        self.timer = None;
+        let moving = |t: &&TorrentRow| matches!(t.state, SeedState::Moving { .. });
+        let moved = snap.torrents.iter().filter(moving);
+        self.waiting.extend(moved.map(|t| t.info_hash.clone()));
+        true
+    }
 }
 
 /// Starts the countdown when Intake is up and the last download has finished.
@@ -589,8 +639,7 @@ pub fn watch_after_done(state: &Arc<AppState>, snap: &Snapshot) {
     let settings = state.settings.lock();
     let action = settings.after_done;
     let mut completion = state.completion.lock();
-    if completion.timer.is_some() && (!snap.intake_link.is_up() || snap.torrents.iter().any(busy)) {
-        completion.timer = None;
+    if completion.interrupt(snap) {
         let _ = state.events.send(ServiceEvent::AfterDoneCancelled);
     }
     if !snap.intake_link.is_up()
@@ -727,6 +776,27 @@ mod tests {
             &mut w,
             &snap(vec![row("a", SeedState::Seeding, true)])
         ));
+    }
+
+    /// The computer does not sleep over files on their way to another drive.
+    #[test]
+    fn a_download_is_done_once_its_files_are_moved() {
+        let mut w = HashSet::new();
+        downloads_done(&mut w, &snap(vec![row("a", SeedState::Downloading, false)]));
+        let mut waits = row("a", SeedState::Seeding, true);
+        waits.move_waits = true;
+        assert!(!downloads_done(&mut w, &snap(vec![waits])), "its turn has not come");
+        let moving = || snap(vec![row("a", SeedState::Moving { fraction: 0.5 }, true)]);
+        assert!(!downloads_done(&mut w, &moving()));
+        let there = || snap(vec![row("a", SeedState::Seeding, true)]);
+        assert!(downloads_done(&mut w, &there()));
+        // A move that starts in the countdown puts it off until the files are there.
+        let mut c = Completion::default();
+        c.start();
+        assert!(c.interrupt(&moving()));
+        assert!(!downloads_done(&mut c.waiting, &moving()));
+        assert!(downloads_done(&mut c.waiting, &there()));
+        assert!(!c.interrupt(&moving()), "nothing was counting down");
     }
 
     #[test]
