@@ -109,6 +109,9 @@ rearranged.
 
 - BoltTorrent follows qBittorrent 5.3.1 feature by feature, from add options and content layout to the
   peer table's flags, RSS rules and the Advanced page
+- **Your torrents come over from qBittorrent**: folders, trackers, categories, tags, limits and counters
+  move to Intake in one go (Settings → Downloads). Your files stay where they are, and qBittorrent's own
+  list is only read, never changed
 - **Web UI and WebAPI v2 compatible with qBittorrent**: VueTorrent, Sonarr, Radarr, Prowlarr and phone
   apps connect to BoltTorrent as to qBittorrent. HTTPS, login, ban after failed logins, CSRF and `Host`
   checks. Off by default
