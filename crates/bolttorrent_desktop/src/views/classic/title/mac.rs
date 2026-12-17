@@ -26,9 +26,9 @@ use objc2_app_kit::{
 use objc2_foundation::NSString;
 
 use super::super::{
-    About, InvertSelection, LookClassic, LookTablo, PauseSelected, QueueDownSelected,
-    QueueUpSelected, Quit, RemoveSelected, SelectAll, ShowBothNets, ShowKeys, StartSelected,
-    ClassicView, TogglePane, about, queue_room,
+    About, AirSettings, InvertSelection, LookClassic, LookTablo, PauseSelected,
+    QueueDownSelected, QueueUpSelected, Quit, RemoveSelected, SelectAll, ShowBothNets, ShowKeys,
+    StartSelected, ClassicView, TogglePane, ToggleSide, about, queue_room,
 };
 use super::{Line, Menu, Now, item, lines};
 use crate::{
@@ -120,7 +120,8 @@ macro_rules! for_the_main_window {
             QueueDownSelected, QueueTop, QueueBottom, SelectAll, InvertSelection, Recheck,
             Reannounce, EditTorrents, SetLocation, SuperSeed, AddPeersTo, OpenFolder,
             PlayTorrent, CopyName, CopyHash, CopyHashV2, CopyMagnet, CopyComment,
-            CopyContentPath, ShowBothNets, ShowIntake, ShowAir, TogglePane,
+            CopyContentPath, ShowBothNets, ShowIntake, ShowAir, TogglePane, ToggleSide,
+            AirSettings,
             ToggleHero, ShowStats, ShowEvents, OpenLog, CycleTheme, LookTablo, LookClassic,
             OpenPalette, ToggleQuiet, LockWindow, ShowHealth, AfterDoneNothing, AfterDoneSleep,
             AfterDoneShutdown, OpenSpeedSettings, OpenQueueSettings, OpenSettings, ShowKeys,
@@ -211,6 +212,10 @@ pub fn wire<V: 'static>(
         QueueUpSelected => |m: &M, l: &T, cx: &mut Context<V>| in_list(m, l, cx, |l, cx| l.queue_step(true, cx)),
         QueueDownSelected => |m: &M, l: &T, cx: &mut Context<V>| in_list(m, l, cx, |l, cx| l.queue_step(false, cx)),
         TogglePane => |_: &M, _: &T, _: &mut Context<V>| (),
+        ToggleSide => |_: &M, _: &T, _: &mut Context<V>| (),
+        AirSettings => |m: &M, _: &T, cx: &mut Context<V>| m.update(cx, |m, cx| {
+            m.open_settings(true, Some(SettingsSection::Network), cx)
+        }),
         ShowBothNets => |_: &M, _: &T, _: &mut Context<V>| (),
         LookTablo => |_: &M, _: &T, _: &mut Context<V>| (),
         LookClassic => |m: &M, _: &T, cx: &mut Context<V>| m.update(cx, |m, cx| m.set_look(Look::Classic, cx)),
@@ -233,6 +238,8 @@ pub fn now_in_tablo(m: &AppModel) -> Now {
     let (can_up, can_down) = queue_room(m, cursor.as_ref());
     Now {
         mode: m.mode,
+        air: m.air_on(),
+        side: false,
         look: m.look(),
         quiet: (m.snap.as_deref()).is_some_and(|s| s.settings.speed_mode == SpeedMode::Quiet),
         pane_shown: false,
@@ -322,7 +329,11 @@ fn bar(n: &Now) -> Vec<(&'static str, Vec<Line>)> {
     let in_tablo = n.look == Look::Tablo;
     let mut view = without(
         Menu::View,
-        if in_tablo { &["bolttorrent_classic::TogglePane"] } else { &[] },
+        if in_tablo {
+            &["bolttorrent_classic::TogglePane", "bolttorrent_classic::ToggleSide"]
+        } else {
+            &[]
+        },
     );
     if in_tablo {
         view.extend([
@@ -534,6 +545,8 @@ mod tests {
     fn now(look: Look) -> Now {
         Now {
             mode: crate::api::Kind::Intake,
+            air: true,
+            side: true,
             look,
             quiet: false,
             pane_shown: true,

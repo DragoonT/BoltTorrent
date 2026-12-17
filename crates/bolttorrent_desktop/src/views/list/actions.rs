@@ -560,6 +560,18 @@ pub(crate) fn reveal<V: 'static>(model: &Entity<AppModel>, t: &Torrent, cx: &mut
     .detach();
 }
 
+/// The torrent in the owner's player.
+pub(crate) fn play<V: 'static>(model: &Entity<AppModel>, t: &Torrent, cx: &mut Context<V>) {
+    let h = t.info_hash.clone();
+    call(
+        model,
+        L("Couldn't open the player", "Не удалось открыть плеер"),
+        move |b| b.open_in_player(&h, None),
+        cx,
+    )
+    .detach();
+}
+
 pub(crate) fn move_in_queue<V: 'static>(
     model: &Entity<AppModel>,
     hash: &str,
@@ -787,15 +799,7 @@ pub(crate) fn run<V: 'static>(
                 cx,
             );
         }
-        RowAct::Play if playable(&t) => {
-            call(
-                model,
-                L("Couldn't open the player", "Не удалось открыть плеер"),
-                move |b| b.open_in_player(&h, None),
-                cx,
-            )
-            .detach();
-        }
+        RowAct::Play if playable(&t) => play(model, &t, cx),
         RowAct::Play => {}
         RowAct::CopyName => {
             let text = all.iter().map(|x| x.name.as_str()).collect::<Vec<_>>();

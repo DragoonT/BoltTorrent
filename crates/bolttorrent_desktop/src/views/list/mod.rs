@@ -7,6 +7,7 @@
 
 pub(crate) mod actions;
 pub(crate) mod find;
+pub(crate) mod query;
 pub(crate) mod menu;
 mod row;
 pub(crate) mod viewport;
