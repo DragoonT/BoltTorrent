@@ -932,7 +932,7 @@ dependencies = [
 
 [[package]]
 name = "bolttorrent"
-version = "2.2.0"
+version = "2.3.0"
 dependencies = [
  "anyhow",
  "bolttorrent-core",
@@ -977,7 +977,7 @@ dependencies = [
 
 [[package]]
 name = "bolttorrent-desktop"
-version = "2.2.0"
+version = "2.3.0"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -1008,7 +1008,7 @@ dependencies = [
 
 [[package]]
 name = "bolttorrent-services"
-version = "2.2.0"
+version = "2.3.0"
 dependencies = [
  "anyhow",
  "aws-lc-rs",
@@ -1057,7 +1057,7 @@ dependencies = [
 
 [[package]]
 name = "bolttorrent-setup"
-version = "2.2.0"
+version = "2.3.0"
 dependencies = [
  "accesskit 0.25.2",
  "async-channel",
@@ -1077,7 +1077,7 @@ dependencies = [
 
 [[package]]
 name = "bolttorrent-winint"
-version = "2.2.0"
+version = "2.3.0"
 dependencies = [
  "serde",
  "serde_json",
