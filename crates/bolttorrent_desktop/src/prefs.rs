@@ -37,6 +37,9 @@ pub struct Prefs {
     pub last: LastOpen,
     /// The window was locked when BoltTorrent closed: it opens locked.
     pub locked: bool,
+    /// Seeding through a VPN adapter (Air), a feature for those who publish torrents: shown
+    /// or not, as the user chose; `None` until then (`AppModel::air_on`).
+    pub air: Option<bool>,
 }
 
 /// The network's tab and the torrent selected in it, for the next start
@@ -59,6 +62,13 @@ impl LastOpen {
             m.insert("last_torrent".into(), serde_json::json!(self.torrent));
         })
     }
+}
+
+/// Keeps in window.json whether seeding through a VPN shows (`Prefs::air`).
+pub fn save_air(path: &std::path::Path, on: bool) -> anyhow::Result<()> {
+    bolttorrent_services::update_window_json(path, |m| {
+        m.insert("vpn_seeding".into(), on.into());
+    })
 }
 
 /// Keeps in window.json whether the window is locked (`Prefs::locked`).
@@ -182,6 +192,10 @@ impl Prefs {
     pub(crate) fn from_json(text: &str) -> Prefs {
         let m = object(Some(text));
         let key = |k: &str| m.get(k).and_then(Value::as_str);
+        let one_list = m
+            .get("layout")
+            .and_then(|l| l.get("tabs")?.get("one_list"))
+            .is_some();
         Prefs {
             lang: match key("lang") {
                 Some(l) => Lang::parse(l).unwrap_or_default(),
@@ -209,12 +223,17 @@ impl Prefs {
                 .and_then(Value::as_bool)
                 .unwrap_or_default(),
             last: LastOpen {
-                tab: key("last_tab").and_then(Kind::parse),
+                // A file from before the one list kept the tab of the two: the one list opens
+                // on the tiles of everything.
+                tab: key("last_tab")
+                    .filter(|_| one_list)
+                    .and_then(Kind::parse),
                 torrent: key("last_torrent")
                     .filter(|h| !h.is_empty())
                     .map(str::to_owned),
             },
             locked: m.get("locked").and_then(Value::as_bool).unwrap_or_default(),
+            air: m.get("vpn_seeding").and_then(Value::as_bool),
         }
     }
 
@@ -223,6 +242,7 @@ impl Prefs {
         self.air_worked = false;
         self.last = LastOpen::default();
         self.locked = false;
+        self.air = None;
     }
 
     /// The saved choices; the file is created with the defaults when it is missing.
@@ -369,7 +389,11 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sb-last-open-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("window.json");
-        std::fs::write(&file, r#"{"lang":"ru","download_dir":"D:\\dl"}"#).unwrap();
+        std::fs::write(
+            &file,
+            r#"{"lang":"ru","download_dir":"D:\\dl","layout":{"tabs":{"one_list":true}}}"#,
+        )
+        .unwrap();
         let last = LastOpen {
             tab: Some(Kind::Intake),
             torrent: Some("abc".into()),
@@ -385,6 +409,10 @@ mod tests {
         save_locked(&file, true).unwrap();
         p = Prefs::from_json(&std::fs::read_to_string(&file).unwrap());
         assert!(p.locked && p.last == last);
+        assert_eq!(p.air, None);
+        save_air(&file, true).unwrap();
+        let on = Prefs::from_json(&std::fs::read_to_string(&file).unwrap());
+        assert_eq!(on.air, Some(true));
         p.forget_use();
         assert!(!p.locked, "the demo is never locked by the user's lock");
         assert!(!p.air_worked && p.last == LastOpen::default());

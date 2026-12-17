@@ -115,7 +115,8 @@ impl TitleBarView {
     ) {
         let model = self.model.clone();
         let view = cx.entity().downgrade();
-        let tabs = self.model.read(cx).tabs().clone();
+        let tabs = self.model.read(cx).tabs();
+        let air_on = self.model.read(cx).air_on();
         let shown = tabs.shown();
         let i = shown.iter().position(|x| *x == t).unwrap_or(0);
         let (air, intake) = (tabs.name(TabId::Air), tabs.name(TabId::Intake));
@@ -150,7 +151,8 @@ impl TitleBarView {
                         .on_click(edit(|tabs, t| tabs.step(t, false))),
                 )
                 .separator();
-            if t != TabId::Stats {
+            // One network has nothing to split.
+            if t != TabId::Stats && air_on {
                 let label = if tabs.merged {
                     match lang() {
                         Lang::En => format!("Split into «{air}» and «{intake}»"),
@@ -623,7 +625,7 @@ impl Render for TitleBarView {
         let (fixes_n, fixes_red) = fixes::tally(m);
         let fixes_probe = fixes::badge_probe(m);
         let maximized = window.is_maximized();
-        let tabs = m.tabs().clone();
+        let tabs = m.tabs();
         let shown = tabs.shown();
         let count_of = |t: TabId| match t {
             TabId::Air => busy[0],

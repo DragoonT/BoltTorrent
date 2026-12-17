@@ -72,6 +72,9 @@ pub enum Scenario {
     /// Nobody gets into Air since its port moved, and three downloads are in trouble
     /// (`demo_health.rs`).
     Unwell,
+    /// As most people have it: downloads and seeds on the regular network, no VPN adapter and
+    /// no Air.
+    Plain,
 }
 
 impl Scenario {
@@ -85,6 +88,7 @@ impl Scenario {
             "noadapter" => Some(Scenario::NoAdapter),
             "troubles" => Some(Scenario::Troubles),
             "unwell" => Some(Scenario::Unwell),
+            "plain" => Some(Scenario::Plain),
             _ => None,
         }
     }
@@ -1234,7 +1238,9 @@ impl State {
         if !scenario.empty() {
             for s in seeds() {
                 let t = make_torrent(&mut st.r, &mut st.hash_n, &s, now);
-                st.torrents.push(t);
+                if scenario != Scenario::Plain || t.t.kind == Kind::Intake {
+                    st.torrents.push(t);
+                }
             }
         }
         match scenario {
@@ -1252,7 +1258,7 @@ impl State {
                 };
             }
             // Never there: no loss to tell of.
-            Scenario::NoAdapter => {
+            Scenario::NoAdapter | Scenario::Plain => {
                 st.link = Link::Waiting {
                     reason: NO_ADAPTER.into(),
                     adapter: DEMO_ADAPTER.into(),

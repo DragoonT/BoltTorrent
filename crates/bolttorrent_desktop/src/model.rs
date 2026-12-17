@@ -670,7 +670,7 @@ impl AppModel {
             stats_start: None,
             stats_hover: None,
             settings_start: None,
-            mode: start.mode.or(prefs.last.tab).unwrap_or_default(),
+            mode: start.mode.or(prefs.last.tab).unwrap_or(Kind::Intake),
             stats_open: false,
             selected: PerKind::default(),
             details: None,
@@ -799,13 +799,59 @@ impl AppModel {
 
     // ---- the tabs (tabs.rs): names, merged lists ---------------------------------------------
 
-    pub fn tabs(&self) -> &Tabs {
-        &self.prefs.layout.tabs
+    /// The tabs as they show: one list while there is one network (`air_on`).
+    pub fn tabs(&self) -> Tabs {
+        Tabs {
+            merged: self.merged(),
+            ..self.prefs.layout.tabs.clone()
+        }
     }
 
-    /// Air and Intake show as one tab with both lists.
+    /// All torrents show in one list: the way it is until the user gives the two networks a
+    /// tab each, and always while seeding through a VPN is off.
     pub fn merged(&self) -> bool {
-        self.prefs.layout.tabs.merged
+        self.prefs.layout.tabs.merged || !self.air_on()
+    }
+
+    /// Seeding through a VPN adapter (Air) shows in the window: its tiles, its settings, its
+    /// place in the add dialog. A feature for the few who publish torrents, so it is off
+    /// until it is turned on (`set_air`), or until this copy has used it: an adapter that was
+    /// up once, or a torrent that is there. With torrents in it, it cannot hide.
+    pub fn air_on(&self) -> bool {
+        self.prefs.air.unwrap_or(self.prefs.air_worked) || self.air_torrents() > 0
+    }
+
+    /// The torrents seeded through the VPN adapter: with any, the feature stays.
+    pub fn air_torrents(&self) -> usize {
+        self.snap
+            .as_deref()
+            .map_or(0, |s| s.torrents.iter().filter(|t| t.kind == Kind::Air).count())
+    }
+
+    /// Turns seeding through a VPN on or off. While torrents are seeded there it stays on: they
+    /// have nowhere else to go.
+    pub fn set_air(&mut self, on: bool, cx: &mut Context<Self>) {
+        if !on && self.air_torrents() > 0 {
+            return;
+        }
+        let was = self.merged();
+        self.prefs.air = Some(on);
+        self.settle_mode();
+        self.relist(was);
+        if !self.is_demo()
+            && let Some(path) = self.prefs_path.clone()
+        {
+            let saved = crate::prefs::save_air(&path, on);
+            self.prefs_saved(saved, cx);
+        }
+        cx.notify();
+    }
+
+    /// Without Air there is nothing of it to speak of.
+    fn settle_mode(&mut self) {
+        if self.mode == Kind::Air && self.snap.is_some() && !self.air_on() {
+            self.mode = Kind::Intake;
+        }
     }
 
     /// A tab's name: the user's, or its own.
@@ -991,6 +1037,7 @@ impl AppModel {
             self.note_air_worked();
         }
         self.snap = Some(Arc::new(snap));
+        self.settle_mode();
         self.history = Some(history);
         crate::format::set_eta_seconds(app.eta_seconds);
         self.app = Some(app.clone());
@@ -1085,7 +1132,10 @@ impl AppModel {
                     self.dismiss(id, cx);
                 }
                 self.drop_missing_targets(&s);
+                let was = self.merged();
                 self.snap = Some(s);
+                self.settle_mode();
+                self.relist(was);
                 self.settle_engine_edits();
                 self.update_alone(cx);
             }
@@ -1347,6 +1397,7 @@ impl AppModel {
     }
 
     pub fn set_mode(&mut self, m: Kind, cx: &mut Context<Self>) {
+        let m = if self.air_on() { m } else { Kind::Intake };
         // In the merged tab both lists stay: only what the tiles speak of changes.
         if self.merged() {
             self.mode = m;
@@ -1397,8 +1448,15 @@ impl AppModel {
         if tabs == self.prefs.layout.tabs {
             return;
         }
-        let now = tabs.merged;
         self.edit_layout(|l| l.tabs = tabs, cx);
+        self.relist(was);
+        cx.notify();
+    }
+
+    /// The lists became one or two (`was`: one before): the selection goes over to both, or
+    /// each list gets back only its own.
+    fn relist(&mut self, was: bool) {
+        let now = self.merged();
         if was != now {
             self.range_anchor = None;
         }
@@ -1423,7 +1481,6 @@ impl AppModel {
             self.picked.clear();
             self.search.clear();
         }
-        cx.notify();
     }
 
     pub fn open_stats(&mut self, cx: &mut Context<Self>) {
@@ -2417,6 +2474,9 @@ impl AppModel {
     /// The toast of a lost adapter: Air waits for it, and «Выбрать адаптер» opens Settings →
     /// Network, whose first row is the adapter.
     fn adapter_lost(&mut self, name: String, cx: &mut Context<Self>) {
+        if !self.air_on() {
+            return;
+        }
         let text = match (lang(), name.is_empty()) {
             (Lang::En, false) => {
                 format!("Adapter {name} is gone: Air stopped. It resumes when the adapter is back.")
@@ -2469,9 +2529,11 @@ impl AppModel {
     /// Air waits for an adapter that was never chosen: the bar over Air's list, «Адаптер не
     /// выбран» in the title and the status bar. Not while the engine still looks for one.
     pub fn needs_adapter(&self) -> bool {
-        self.snap
-            .as_deref()
-            .is_some_and(|s| matches!(s.link, Link::Waiting { .. }))
+        self.air_on()
+            && self
+                .snap
+                .as_deref()
+                .is_some_and(|s| matches!(s.link, Link::Waiting { .. }))
             && !self.adapter_chosen()
     }
 
@@ -2931,6 +2993,7 @@ impl AppModel {
     fn apply_start(&mut self, o: StartOptions, cx: &mut Context<Self>) {
         if let Some(m) = o.mode {
             self.mode = m;
+            self.settle_mode();
         }
         let list = self.torrents_of(self.mode);
         let pick = match &o.pick {
