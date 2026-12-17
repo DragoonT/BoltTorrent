@@ -25,12 +25,12 @@ Downloaded at run time, not part of the repository or the installer:
 
 | Crate | Licence | Origin |
 | --- | --- | --- |
-| bolttorrent 2.1.0 | Apache-2.0 | BoltTorrent |
+| bolttorrent 2.2.0 | Apache-2.0 | BoltTorrent |
 | bolttorrent-core 0.1.0 | Apache-2.0 | BoltTorrent |
-| bolttorrent-desktop 2.1.0 | Apache-2.0 | BoltTorrent |
-| bolttorrent-services 2.1.0 | Apache-2.0 | BoltTorrent |
-| bolttorrent-setup 2.1.0 | Apache-2.0 | BoltTorrent |
-| bolttorrent-winint 2.1.0 | Apache-2.0 | BoltTorrent |
+| bolttorrent-desktop 2.2.0 | Apache-2.0 | BoltTorrent |
+| bolttorrent-services 2.2.0 | Apache-2.0 | BoltTorrent |
+| bolttorrent-setup 2.2.0 | Apache-2.0 | BoltTorrent |
+| bolttorrent-winint 2.2.0 | Apache-2.0 | BoltTorrent |
 | librqbit 9.1.0 | Apache-2.0 | https://github.com/ikatson/rqbit |
 | librqbit-bencode 9.1.0 | Apache-2.0 | https://github.com/ikatson/rqbit |
 | librqbit-buffers 9.1.0 | Apache-2.0 | BoltTorrent |
@@ -45,7 +45,7 @@ Downloaded at run time, not part of the repository or the installer:
 | librqbit-tracker-comms 9.1.0 | Apache-2.0 | https://github.com/ikatson/rqbit |
 | librqbit-upnp 9.1.0 | Apache-2.0 | https://github.com/ikatson/rqbit |
 
-## Crates from crates.io (652)
+## Crates from crates.io (653)
 
 By licence expression (as each crate declares it):
 
@@ -55,7 +55,7 @@ By licence expression (as each crate declares it):
 | MIT | 133 |
 | Apache-2.0 OR MIT | 51 |
 | Apache-2.0 | 35 |
-| MIT/Apache-2.0 | 28 |
+| MIT/Apache-2.0 | 29 |
 | Unicode-3.0 | 22 |
 | Unlicense OR MIT | 16 |
 | BSD-3-Clause | 11 |
@@ -328,6 +328,7 @@ By licence expression (as each crate declares it):
 | hybrid-array | 0.4.15 | MIT OR Apache-2.0 | https://github.com/RustCrypto/hybrid-array |
 | hyper | 1.12.0 | MIT | https://github.com/hyperium/hyper |
 | hyper-rustls | 0.27.10 | Apache-2.0 OR ISC OR MIT | https://github.com/rustls/hyper-rustls |
+| hyper-tls | 0.6.0 | MIT/Apache-2.0 | https://github.com/hyperium/hyper-tls |
 | hyper-util | 0.1.21 | MIT | https://github.com/hyperium/hyper-util |
 | icu_collections | 2.4.0 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
 | icu_locale_core | 2.4.0 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
@@ -984,7 +985,7 @@ limitations under the License.
 
 ### 3. Permission is hereby granted, free of charge, to any
 
-Used by 338 crate(s), with their copyright lines:
+Used by 339 crate(s), with their copyright lines:
 
 - adler2 2.0.1
 - aligned 0.4.3: Copyright (c) 2017 Jorge Aparicio
@@ -1107,6 +1108,7 @@ Used by 338 crate(s), with their copyright lines:
 - hybrid-array 0.4.15: Copyright (c) 2022-2026 The RustCrypto Project Developers
 - hyper 1.12.0: Copyright (c) 2014-2026 Sean McArthur
 - hyper-rustls 0.27.10: Copyright (c) 2016 Joseph Birr-Pixton <jpixton@gmail.com>
+- hyper-tls 0.6.0: Copyright (c) 2017 Sean McArthur
 - hyper-util 0.1.21: Copyright (c) 2023-2025 Sean McArthur
 - idna 1.1.0: Copyright (c) 2013-2025 The rust-url developers
 - idna_adapter 1.2.2: Copyright (c) The rust-url developers
@@ -1526,7 +1528,7 @@ For more information, please refer to <http://unlicense.org/>
 
 ### 7. Apache License
 
-Used by 285 crate(s), with their copyright lines:
+Used by 286 crate(s), with their copyright lines:
 
 - aligned 0.4.3: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - arc-swap 1.9.3: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
@@ -1639,6 +1641,7 @@ Used by 285 crate(s), with their copyright lines:
 - httpdate 1.0.3: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - hybrid-array 0.4.15: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - hyper-rustls 0.27.10: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
+- hyper-tls 0.6.0: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - idna 1.1.0: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - idna_adapter 1.2.2: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - imgref 1.12.3: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
