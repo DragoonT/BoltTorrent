@@ -25,7 +25,7 @@ use gpui_kit::{
 use bolttorrent_core::DailyArchive;
 
 use crate::{
-    api::{DayPeak, DayTotal, Kind},
+    api::{DayPeak, DayTotal},
     format::{self, parse_ymd},
     i18n::{L, Lang, lang},
     model::{AppModel, Gate, ToastTone},
@@ -993,6 +993,7 @@ fn intro(skin: &Skin, model: &Entity<AppModel>, docked: bool) -> Div {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::api::Kind;
 
     fn date(s: &str) -> NaiveDate {
         parse_ymd(s).unwrap()

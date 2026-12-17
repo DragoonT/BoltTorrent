@@ -20,8 +20,8 @@ use crate::{
     api::{AppSettings, Kind},
     i18n::{L, Lang, lang},
     layout::{
-        ClassicLayout, Column, InspectorDock, Layout, PaneDock, Panel, StatusItem, TabloLayout,
-        Tile,
+        ClassicLayout, Column, InspectorDock, Layout, PaneDock, Panel, Section, StatusItem,
+        TabloLayout, Tile,
     },
     model::AppModel,
     tabs::{TabId, Tabs},
@@ -760,10 +760,15 @@ impl SettingsView {
             }),
         );
 
-        // The sidebar's sections.
-        let n = c.sections.len();
+        // The sidebar's sections; its networks are a choice only with Air (`at`: as the tiles).
+        let air = self.air_on(cx);
+        let at: Vec<usize> = (0..c.sections.len())
+            .filter(|&i| air || c.sections[i] != Section::Network)
+            .collect();
+        let n = at.len();
         let mut sections = list_box(p);
-        for (i, s) in c.sections.iter().copied().enumerate() {
+        for (i, s) in at.iter().map(|&i| c.sections[i]).enumerate() {
+            let at = at.clone();
             let folded = c.folded(s);
             let line: SharedString = if folded {
                 L("Folded", "Свёрнут").into()
@@ -782,7 +787,11 @@ impl SettingsView {
                     p,
                     cx,
                     move |l| l.classic.toggle_section(s),
-                    |l, from, to, after| reorder(&mut l.classic.sections, from, to, after),
+                    move |l, from, to, after| {
+                        if let (Some(&from), Some(&to)) = (at.get(from), at.get(to)) {
+                            reorder(&mut l.classic.sections, from, to, after);
+                        }
+                    },
                 )
                 .child(
                     mini(
@@ -932,9 +941,10 @@ impl SettingsView {
             }),
         );
 
-        // The status bar's parts, as chips.
+        // The status bar's parts, as chips; the adapter's only with Air.
         let mut chips = div().flex().flex_wrap().gap(px(6.));
-        for item in StatusItem::ALL {
+        let parts = StatusItem::ALL.into_iter();
+        for item in parts.filter(|&i| air || i != StatusItem::Vpn) {
             chips = chips.child(
                 ui::chip(format!("lay-sb-{item:?}"), item.name(), c.shows(item), p).on_click(
                     cx.listener(move |this, _, _, cx| {
