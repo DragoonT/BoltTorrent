@@ -16,9 +16,9 @@ and seeding that only ever leaves through the network adapter you choose, such a
 ![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%C2%B7%2011-0078D4?logo=windows&logoColor=white)
 ![Rust](https://img.shields.io/badge/Rust-engine%20%2B%20window-B7410E?logo=rust&logoColor=white)
 ![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-3DA639)
-[![CI](https://github.com/Piwqust/bolttorrent/actions/workflows/ci.yml/badge.svg)](https://github.com/Piwqust/bolttorrent/actions/workflows/ci.yml)
-[![Latest release](https://img.shields.io/github/v/release/Piwqust/bolttorrent?label=release&labelColor=0A0A0B&color=E4F21A)](https://github.com/Piwqust/bolttorrent/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/Piwqust/bolttorrent/total?label=downloads&labelColor=0A0A0B&color=E4F21A)](https://github.com/Piwqust/bolttorrent/releases)
+[![CI](https://github.com/Piwqust/BoltTorrent/actions/workflows/ci.yml/badge.svg)](https://github.com/Piwqust/BoltTorrent/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/Piwqust/BoltTorrent?label=release&labelColor=0A0A0B&color=E4F21A)](https://github.com/Piwqust/BoltTorrent/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Piwqust/BoltTorrent/total?label=downloads&labelColor=0A0A0B&color=E4F21A)](https://github.com/Piwqust/BoltTorrent/releases)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/hero-dark.gif">
@@ -364,7 +364,7 @@ has been replaced, startup stops and the journal stays available for another att
 > [!NOTE]
 > The files have no Windows code signature yet, so SmartScreen may stop the first start: **More info →
 > Run anyway**. Every release has `SHA256SUMS.txt`, and
-> `gh attestation verify bolttorrent-setup.exe --repo Piwqust/bolttorrent` shows that the file was built by this repository.
+> `gh attestation verify bolttorrent-setup.exe --repo Piwqust/BoltTorrent` shows that the file was built by this repository.
 
 ### The installer
 

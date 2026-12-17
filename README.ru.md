@@ -16,9 +16,9 @@
 ![Windows 10 и 11](https://img.shields.io/badge/Windows-10%20%C2%B7%2011-0078D4?logo=windows&logoColor=white)
 ![Rust](https://img.shields.io/badge/Rust-%D0%B4%D0%B2%D0%B8%D0%B6%D0%BE%D0%BA%20%2B%20%D0%BE%D0%BA%D0%BD%D0%BE-B7410E?logo=rust&logoColor=white)
 ![Лицензия Apache-2.0](https://img.shields.io/badge/%D0%BB%D0%B8%D1%86%D0%B5%D0%BD%D0%B7%D0%B8%D1%8F-Apache--2.0-3DA639)
-[![CI](https://github.com/Piwqust/bolttorrent/actions/workflows/ci.yml/badge.svg)](https://github.com/Piwqust/bolttorrent/actions/workflows/ci.yml)
-[![Последний выпуск](https://img.shields.io/github/v/release/Piwqust/bolttorrent?label=%D0%B2%D1%8B%D0%BF%D1%83%D1%81%D0%BA&labelColor=0A0A0B&color=E4F21A)](https://github.com/Piwqust/bolttorrent/releases/latest)
-[![Скачивания](https://img.shields.io/github/downloads/Piwqust/bolttorrent/total?label=%D1%81%D0%BA%D0%B0%D1%87%D0%B8%D0%B2%D0%B0%D0%BD%D0%B8%D1%8F&labelColor=0A0A0B&color=E4F21A)](https://github.com/Piwqust/bolttorrent/releases)
+[![CI](https://github.com/Piwqust/BoltTorrent/actions/workflows/ci.yml/badge.svg)](https://github.com/Piwqust/BoltTorrent/actions/workflows/ci.yml)
+[![Последний выпуск](https://img.shields.io/github/v/release/Piwqust/BoltTorrent?label=%D0%B2%D1%8B%D0%BF%D1%83%D1%81%D0%BA&labelColor=0A0A0B&color=E4F21A)](https://github.com/Piwqust/BoltTorrent/releases/latest)
+[![Скачивания](https://img.shields.io/github/downloads/Piwqust/BoltTorrent/total?label=%D1%81%D0%BA%D0%B0%D1%87%D0%B8%D0%B2%D0%B0%D0%BD%D0%B8%D1%8F&labelColor=0A0A0B&color=E4F21A)](https://github.com/Piwqust/BoltTorrent/releases)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/ru/hero-dark.gif">
@@ -366,7 +366,7 @@ UDP-трекеров через I2P; статистики кеша чтения 
 > [!NOTE]
 > У файлов пока нет цифровой подписи Windows, поэтому SmartScreen может остановить первый запуск: нажмите
 > **Подробнее → Выполнить в любом случае**. Контрольные суммы лежат в `SHA256SUMS.txt` каждого выпуска, а
-> `gh attestation verify bolttorrent-setup.exe --repo Piwqust/bolttorrent` покажет, что файл собран этим репозиторием.
+> `gh attestation verify bolttorrent-setup.exe --repo Piwqust/BoltTorrent` покажет, что файл собран этим репозиторием.
 
 ### Установщик
 
