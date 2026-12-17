@@ -126,7 +126,7 @@ impl Services {
     }
 
     pub async fn remove_many(&self, hashes: Vec<String>, delete_files: bool) -> Result<Batch> {
-        self.state.engine.remove_many(hashes, delete_files).await
+        self.state.engine.remove_many(hashes, delete_files, true).await
     }
 
     pub async fn set_torrents_meta(&self, edits: Vec<TorrentMeta>) -> Result<Batch> {

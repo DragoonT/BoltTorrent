@@ -2118,6 +2118,53 @@ fn quitting_asks_about_the_other_tab_too(cx: &mut TestAppContext) {
     assert!(text.contains(&seeds.to_string()), "{text}");
 }
 
+/// While files are being moved BoltTorrent asks, then stays until that is over: nobody sees a
+/// program without a window, and the next start would find it still there.
+#[gpui_kit::test]
+fn quitting_waits_in_sight_while_files_are_moved(cx: &mut TestAppContext) {
+    use crate::{api::demo::MOVES_RUNNING, views::session_ctl as ctl};
+    let mut w = open(cx, Look::Classic);
+    assert!(!w.read(ctl::exit_needs_asking));
+    MOVES_RUNNING.set(true);
+    assert!(w.read(ctl::exit_needs_asking));
+    w.update_model(ctl::ask_exit);
+    let question = w.read(|m| m.win.confirm.clone().unwrap());
+    assert!(question.text.contains("moved") || question.text.contains("переносятся"));
+    w.update_model(|m, cx| (question.run)(m, cx));
+    assert_eq!(w.read(|m| m.win.leaving), ctl::Leaving::AfterMoves);
+    assert!(w.read(|m| ctl::title_text(m) != "BoltTorrent" && !m.toasts.is_empty()));
+    w.cx.executor().advance_clock(Duration::from_secs(60));
+    w.settle();
+    assert_eq!(w.read(|m| m.win.leaving), ctl::Leaving::AfterMoves);
+    MOVES_RUNNING.set(false);
+    w.cx.executor().advance_clock(Duration::from_secs(1));
+    w.settle();
+    assert_eq!(w.read(|m| m.win.leaving), ctl::Leaving::Now);
+}
+
+/// The torrent is gone from the list and some of its files are not: the toast says that, not
+/// that it could not be removed.
+#[gpui_kit::test]
+fn files_left_by_a_removal_are_told_as_they_are(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    let error = "Removed from the list, but 1 of 3 files could not be deleted and stay in D:\\dl: \
+                 D:\\dl\\a.mkv: in use";
+    let gone = |h: &str| (h.to_owned(), error.to_owned());
+    let batch = crate::api::Batch {
+        done: vec!["a".into(), "b".into(), "c".into()],
+        left: vec![gone("a"), gone("b")],
+        ..Default::default()
+    };
+    w.update_model(|m, cx| {
+        let ok = Some("Removed".to_owned());
+        crate::views::list::actions::report_batch(m, "Couldn't remove", Ok(batch), ok, cx);
+    });
+    let said = w.read(|m| m.toasts.iter().map(|t| t.text.clone()).collect::<Vec<_>>());
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(!said[0].contains("Couldn't remove") && said[0].contains("a.mkv"), "{said:?}");
+    assert!(said[0].ends_with(": 1."), "one more torrent: {said:?}");
+}
+
 const PASS: &str = "correct horse";
 
 /// Sets a password for the lock and locks the window.

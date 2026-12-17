@@ -9,6 +9,7 @@ use super::{Engine, Shared, seed_limit_reached, selected_seed_bytes, validate_ra
 use crate::{
     share::{LimitChoice, SeedLimits, ShareAction, ShareSettings, ShareTry, due_removal, resolve},
     speed_rules::{AltSpeed, PeerRules},
+    status::EventKind,
     store::{Kind, PauseReason},
 };
 
@@ -184,7 +185,16 @@ impl Shared {
                     Ok(()) => false,
                     Err(e) => {
                         // Out of the list already, only its files could not go: not again.
-                        let listed = sh.seed(&hash).is_ok();
+                        let seed = sh.seed(&hash);
+                        let listed = seed.is_ok();
+                        let why = format!("Could not remove at its share limit: {e:#}");
+                        if let Ok(seed) = seed
+                            && !sh.moving.lock().contains_key(&hash)
+                            && sh.share_watch.lock().tell_failure(&hash, &why)
+                        {
+                            // Nobody watches this removal, so the journal tells.
+                            sh.event(EventKind::TorrentError, Some(&seed), &why);
+                        }
                         tracing::warn!(
                             "Share limit: could not remove {hash}: {e:#}{}",
                             if listed {
@@ -206,7 +216,8 @@ impl Shared {
     /// Settings, selection and pause ownership can change while a removal waits its turn.
     /// Revalidate under the same lock as deletion, including the exact action requested.
     pub(super) async fn remove_at_limit(&self, hash: &str, files: bool) -> anyhow::Result<()> {
-        let _guard = self.op_lock.lock().await;
+        let _in_flight = self.moves_in_flight.read().await;
+        let guard = self.op_lock.lock().await;
         if self.shutdown.is_cancelled() {
             return Ok(());
         }
@@ -229,7 +240,9 @@ impl Shared {
             && limits.action == requested
             && crate::share::reached(&seed, bytes, &limits).is_some()
         {
-            self.remove_locked(hash, files).await?;
+            let deletion = self.remove_locked(hash, files, false).await?;
+            drop(guard);
+            self.delete_content(deletion).await?;
         }
         Ok(())
     }

@@ -1449,8 +1449,12 @@ impl Session {
             }
         }
         self.cancellation_token.cancel();
+        let saved = tokio::time::timeout(Duration::from_secs(10), self.bitv_factory.finish_flushing());
         // this sucks, but hopefully will be enough
-        tokio::time::sleep(Duration::from_secs(1)).await;
+        let (saved, ()) = tokio::join!(saved, tokio::time::sleep(Duration::from_secs(1)));
+        if saved.is_err() {
+            warn!("the disk is too slow: pieces downloaded last may be downloaded again");
+        }
     }
 
     /// Run a callback given the currently managed torrents.

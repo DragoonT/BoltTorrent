@@ -159,12 +159,19 @@ async fn incoming_accept_counts_for_air_and_resets_only_when_air_restarts() {
     })
     .await;
     drop(peer);
-    let next = std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
-    engine.set_intake_port(i64::from(next)).await.unwrap();
+    let mut next = 0;
+    for _ in 0..5 {
+        next = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        engine.set_intake_port(i64::from(next)).await.unwrap();
+        if intake_port(&engine) == next {
+            break;
+        }
+        // A connection of a test beside this one took the port meanwhile.
+    }
     assert_eq!(intake_port(&engine), next);
     assert_eq!(air_port(&engine), port);
     assert_eq!(engine.snapshot().settings.air_port, Some(port));

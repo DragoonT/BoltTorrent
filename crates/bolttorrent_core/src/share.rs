@@ -392,6 +392,8 @@ pub(crate) struct Watch {
     slow_since: HashMap<String, Instant>,
     /// Torrents whose action removes them: (hash, with its files).
     pub removals: Vec<(String, bool)>,
+    /// Why the last try to remove each of them failed.
+    removal_failed: HashMap<String, String>,
     /// Removals queued and not over yet, or failed: not queued again before this time.
     removal_hold: HashMap<String, Instant>,
 }
@@ -415,12 +417,18 @@ impl Watch {
         true
     }
 
+    /// Whether this failure of a removal is news: each minute's try fails for the same reason.
+    pub fn tell_failure(&mut self, hash: &str, why: &str) -> bool {
+        self.removal_failed.insert(hash.to_owned(), why.to_owned()).as_deref() != Some(why)
+    }
+
     /// The queued removal ended: done (or no longer due), or failed and tried again later.
     pub fn removal_over(&mut self, hash: &str, failed: bool, now: Instant) {
         if failed {
             self.removal_hold.insert(hash.to_owned(), now + REMOVAL_RETRY);
         } else {
             self.removal_hold.remove(hash);
+            self.removal_failed.remove(hash);
         }
     }
 

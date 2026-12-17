@@ -84,7 +84,8 @@ impl RemoveView {
                     continue;
                 }
                 let result = backend.remove_many(hashes, i == 0).await;
-                gone[i] = result.as_ref().map_or(0, |b| b.done.len());
+                // Those whose files stayed are told by `report_batch`.
+                gone[i] = result.as_ref().map_or(0, |b| b.done.len() - b.left.len());
                 model.update(cx, |m, cx| report_batch(m, what, result, None, cx));
             }
             if let Some(text) = removed_text(gone[0], gone[1], recycles) {

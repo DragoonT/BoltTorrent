@@ -136,34 +136,61 @@ const SAYS: &[(&str, &str)] = &[
         "Не удалось остановить загрузку для переноса. Попробуйте снова",
     ),
     (
-        "File move interrupted. Reconnect both drives and restart BoltTorrent",
-        "Перенос файлов прервался. Подключите оба диска и перезапустите BoltTorrent",
+        "The move from {} to {} was interrupted. {} is not connected. Connect the drive and check again",
+        "Перенос из {} в {} прервался. {} не подключён. Подключите диск и проверьте снова",
     ),
     (
-        "The file move needs recovery. Reconnect both drives and restart BoltTorrent",
-        "Перенос файлов не закончен. Подключите оба диска и перезапустите BoltTorrent",
+        "The move from {} to {} was interrupted. A different disk is mounted at {}. Connect the drive and check again",
+        "Перенос из {} в {} прервался. По пути {} подключён другой диск. Подключите нужный и проверьте снова",
+    ),
+    (
+        "The move from {} to {} was interrupted. Look at both folders, then check again to go on from {}",
+        "Перенос из {} в {} прервался. Посмотрите обе папки и проверьте снова: раздача продолжится из {}",
+    ),
+    (
+        "A move of these files was interrupted. Check again to go on from {}",
+        "Перенос этих файлов прервался. Проверьте снова: раздача продолжится из {}",
+    ),
+    (
+        "The files are being put back after an interrupted move. Try again when that is done",
+        "Файлы возвращаются на место после прерванного переноса. Попробуйте, когда это закончится",
+    ),
+    (
+        "Connect the drive of the interrupted move first",
+        "Сначала подключите диск, на который или с которого шёл перенос",
+    ),
+    ("{} is not connected", "{} не подключён"),
+    (
+        "The files could not be put back ({})",
+        "Вернуть файлы на место не удалось ({})",
+    ),
+    (
+        "Source size changed during the move",
+        "Размер файла изменился во время переноса",
     ),
     (
         "A previous move still needs recovery",
         "Прошлый перенос ещё не закончен",
     ),
     ("File move worker stopped", "Перенос файлов прервался"),
+    ("File recovery worker stopped", "Возврат файлов прервался"),
     (
-        "Cannot recover a file move between {} and {}. Reconnect both drives and retry. Manifest",
-        "Не удалось закончить перенос между {} и {}. Подключите оба диска и попробуйте снова. Запись о переносе",
+        "Unknown file in move manifest",
+        "В записи о переносе есть чужой файл",
     ),
     (
         "Destination already exists",
         "На новом месте уже есть такой файл",
     ),
     (
-        "A different disk is mounted at the saved path",
-        "По этому пути подключён другой диск",
+        "A different disk is mounted at {}",
+        "По пути {} подключён другой диск",
     ),
     (
         "File already exists or changed",
         "Файл уже есть или изменился",
     ),
+    ("File already exists", "Файл уже есть"),
     (
         "File missing from both folders",
         "Файла нет ни в старой папке, ни в новой",
@@ -194,6 +221,40 @@ const SAYS: &[(&str, &str)] = &[
     (
         "Could not rename {} to {}",
         "Не удалось переименовать {} в {}",
+    ),
+    // ---- files that are gone, and removing with files
+    (
+        "Could not open {}. Is its drive connected?",
+        "Не удалось открыть {}. Подключён ли этот диск?",
+    ),
+    (
+        "The files are not in {}. Put them back and check again. A check without them downloads them once more",
+        "Файлов нет в {}. Верните их на место и проверьте снова. Проверка без них скачает их заново",
+    ),
+    (
+        "{} of {} files are not in {}. Put them back and check again. A check without them downloads them once more",
+        "Не хватает файлов ({} из {}) в {}. Верните их на место и проверьте снова. Проверка без них скачает их заново",
+    ),
+    (
+        "{} is gone from the disk. Check the files again to download it once more",
+        "Файла {} больше нет на диске. Проверьте файлы ещё раз, и он скачается заново",
+    ),
+    (
+        "Removed from the list, but {} of {} files could not be deleted and stay in {}",
+        "Убрано из списка, но файлы удалены не все: осталось {} из {} в {}",
+    ),
+    (
+        "Could not remove at its share limit",
+        "Не удалось убрать по пределу раздачи",
+    ),
+    (
+        "it does not fit into the Recycle Bin",
+        "он не помещается в корзину",
+    ),
+    ("Windows kept it", "Windows его оставила"),
+    (
+        "The files of \"{}\" in this folder are still being deleted. Try again when that is done",
+        "Файлы «{}» из этой папки ещё удаляются. Попробуйте, когда это закончится",
     ),
     (
         "Windows could not move the files to the Recycle Bin (code {})",

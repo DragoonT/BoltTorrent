@@ -117,7 +117,7 @@ impl Ctx<'_> {
 
     /// The answer to a command the engine did on all of `hashes` at once, by the rule of `each`.
     pub fn answer(all: bool, batch: Batch) -> ApiResult {
-        match batch.failed.into_iter().next() {
+        match batch.failed.into_iter().chain(batch.left).next() {
             Some((_, why)) if !all => Err(anyhow::anyhow!(why).into()),
             _ => Ok(Reply::ok()),
         }

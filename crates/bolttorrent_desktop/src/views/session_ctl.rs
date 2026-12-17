@@ -42,6 +42,15 @@ pub enum Held {
     Quit,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Leaving {
+    #[default]
+    No,
+    /// As soon as no file is being moved or deleted.
+    AfterMoves,
+    Now,
+}
+
 #[derive(Default)]
 pub struct WindowState {
     /// The lock is on: the window shows only its password box.
@@ -54,6 +63,8 @@ pub struct WindowState {
     pub confirm: Option<Confirm>,
     /// When the window last took the engine's figures (the refresh interval).
     pub snap_at: Option<Instant>,
+    /// Quitting, see `leave`.
+    pub leaving: Leaving,
     /// The log opens on its Peers page, once (`--open logpeers`).
     pub logs_peers: bool,
 }
@@ -204,9 +215,72 @@ pub fn ask(m: &mut AppModel, c: Confirm, cx: &mut Context<AppModel>) {
     cx.notify();
 }
 
-/// Whether quitting now should ask first: the option is on and something is active.
+/// Whether quitting now should ask first: the option is on and something is active, or
+/// BoltTorrent could not close at once.
 pub fn exit_needs_asking(m: &AppModel) -> bool {
-    m.app.as_ref().is_some_and(|a| a.behaviour.confirm_exit) && active_now(m) > 0
+    m.backend().moves_running()
+        || m.app.as_ref().is_some_and(|a| a.behaviour.confirm_exit) && active_now(m) > 0
+}
+
+/// Quits. While files are being moved or deleted BoltTorrent stays where it is, on the screen
+/// or in the tray, and quits when that is over: without its window it would look closed, and the
+/// next start would find it still there.
+pub fn leave(m: &mut AppModel, cx: &mut Context<AppModel>) {
+    if !m.backend().moves_running() {
+        m.win.leaving = Leaving::Now;
+        return cx.quit();
+    }
+    if m.win.leaving == Leaving::AfterMoves {
+        return;
+    }
+    m.win.leaving = Leaving::AfterMoves;
+    m.backend().hold_new_moves();
+    m.toast(
+        L(
+            "BoltTorrent closes when the files are moved",
+            "BoltTorrent закроется, когда перенесёт файлы",
+        ),
+        ToastTone::Info,
+        Some(0),
+        None,
+        cx,
+    );
+    cx.spawn(
+        async move |this: gpui_kit::WeakEntity<AppModel>, cx: &mut gpui_kit::AsyncApp| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(300))
+                    .await;
+                let wait = this.update(cx, |m, cx| {
+                    let wait = m.backend().moves_running();
+                    if !wait {
+                        leave(m, cx);
+                    }
+                    wait
+                });
+                if !matches!(wait, Ok(true)) {
+                    return;
+                }
+            }
+        },
+    )
+    .detach();
+}
+
+/// The question before quitting while files are being moved or deleted.
+fn exit_after_moves(run: ToastRun) -> Confirm {
+    Confirm {
+        title: L("Quit BoltTorrent?", "Закрыть BoltTorrent?").to_owned(),
+        text: L(
+            "Files are being moved or deleted now. BoltTorrent will close by itself when that is done.",
+            "Сейчас переносятся или удаляются файлы. BoltTorrent закроется сам, когда закончит.",
+        )
+        .to_owned(),
+        ok: L("Quit when done", "Выйти потом").to_owned(),
+        danger: false,
+        run,
+        other: None,
+    }
 }
 
 /// The question before quitting with `n` torrents active.
@@ -233,8 +307,13 @@ pub fn ask_exit(m: &mut AppModel, cx: &mut Context<AppModel>) {
     if m.win.locked {
         return hold(m, Held::Quit, cx);
     }
-    let n = active_now(m);
-    ask(m, exit_question(n, Rc::new(|_, cx| cx.quit())), cx);
+    let run: ToastRun = Rc::new(leave);
+    let question = if m.backend().moves_running() {
+        exit_after_moves(run)
+    } else {
+        exit_question(active_now(m), run)
+    };
+    ask(m, question, cx);
 }
 
 /// File → Quit and the like: quits, or asks first when the option says so.
@@ -268,6 +347,13 @@ pub fn recheck_question(n: usize, go: ToastRun) -> Confirm {
 /// The window's title: plain, or with the speeds in front (qBittorrent's "Show speed in
 /// title bar").
 pub fn title_text(m: &AppModel) -> String {
+    if m.win.leaving == Leaving::AfterMoves {
+        return L(
+            "BoltTorrent · closes when the files are moved",
+            "BoltTorrent · закроется, когда перенесёт файлы",
+        )
+        .to_owned();
+    }
     let on = m.app.as_ref().is_some_and(|a| a.behaviour.speed_in_title);
     match (&m.snap, on) {
         (Some(s), true) => match lang() {

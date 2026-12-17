@@ -107,6 +107,75 @@ async fn downloads_cannot_claim_another_tasks_names_before_files_are_created() {
     );
 }
 
+/// A download may go into a folder that is a junction, and a torrent's own folder may be one.
+/// A link further inside is still refused: the files would end up elsewhere.
+#[cfg(windows)]
+#[test]
+fn the_chosen_folder_may_be_a_junction_but_not_one_inside() {
+    let dir = tempfile::tempdir().unwrap();
+    let real = dir.path().join("real");
+    fs::create_dir_all(&real).unwrap();
+    let junction = |at: &Path| {
+        let made = std::process::Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .arg(at)
+            .arg(&real)
+            .stdout(std::process::Stdio::null())
+            .status()
+            .unwrap();
+        assert!(made.success());
+    };
+    let chosen = dir.path().join("chosen");
+    junction(&chosen);
+    let mut bytes = b"d4:infod5:filesld6:lengthi1e4:pathl3:sub1:aeee4:name1:n12:piece lengthi16384e6:pieces20:".to_vec();
+    bytes.extend([0; 20]);
+    bytes.extend(b"ee");
+    let meta = Metainfo::parse(&bytes).unwrap();
+    check_output_paths(&chosen, &meta).unwrap();
+    assert_eq!(
+        path_key(&chosen.join("sub/a")).unwrap(),
+        path_key(&real.join("sub/a")).unwrap(),
+        "whose files are there is compared by where the link leads"
+    );
+    let plain = dir.path().join("plain");
+    fs::create_dir(&plain).unwrap();
+    junction(&plain.join("sub"));
+    assert!(check_output_paths(&plain, &meta).is_err());
+    fs::write(dir.path().join("file"), b"x").unwrap();
+    assert!(check_output_paths(&dir.path().join("file"), &meta).is_err());
+}
+
+/// One damaged .torrent of Air's must not stop every download: only its own folder is closed.
+#[tokio::test]
+async fn a_damaged_torrent_in_air_closes_only_its_folder() {
+    let (dir, engine, hash) = setup().await;
+    let sh = &engine.shared;
+    let meta = sh.metainfo(&hash).unwrap();
+    let air = dir.path().join("air");
+    let torrent = dir.path().join("air.torrent");
+    fs::write(&torrent, [0; 64]).unwrap();
+    sh.store.lock().seeds.push(Seed {
+        info_hash: "cd".repeat(20),
+        name: "Original".into(),
+        folder: air.clone(),
+        torrent_file: torrent,
+        kind: Kind::Air,
+        ..Seed::default()
+    });
+    sh.check_download_paths(&dir.path().join("in"), &meta).unwrap();
+    for folder in [air.clone(), air.join("inside")] {
+        let error = format!("{:#}", sh.check_download_paths(&folder, &meta).unwrap_err());
+        assert!(error.contains("being seeded in Air (Original)"), "{error}");
+    }
+    // The answer kept while a session starts is the same, and goes with the guard.
+    let kept = sh.remember_air_files();
+    assert!(sh.check_download_paths(&air, &meta).is_err());
+    sh.store.lock().seeds.pop();
+    assert!(sh.check_download_paths(&air, &meta).is_err());
+    drop(kept);
+    sh.check_download_paths(&air, &meta).unwrap();
+}
+
 #[tokio::test]
 async fn removing_with_files_refuses_ambiguous_names() {
     let (dir, engine, hash) = setup().await;
@@ -117,6 +186,133 @@ async fn removing_with_files_refuses_ambiguous_names() {
     assert_eq!(fs::read(root.join("in/file")).unwrap(), b"keep");
     assert_eq!(fs::read(root.join("in/file.!qB")).unwrap(), b"part");
     engine.remove(&hash, false).await.unwrap();
+}
+
+/// Deleting can take long, and Windows can ask a question: the engine's lock is free by then
+/// (the adapter is checked under it), and the files stay reserved.
+#[tokio::test]
+async fn files_are_deleted_without_holding_the_engine() {
+    let (dir, engine, hash) = setup().await;
+    let sh = &engine.shared;
+    let file = dir.path().join("in/file");
+    fs::write(&file, b"data").unwrap();
+    let deletion = {
+        let _guard = sh.op_lock.lock().await;
+        sh.remove_locked(&hash, true, true).await.unwrap()
+    };
+    assert!(sh.seed(&hash).is_err());
+    assert!(file.exists(), "left for after the lock");
+    let (folder, meta) = sh.deleting.lock().get(&hash).cloned().unwrap();
+    let taken = sh.check_download_paths(&folder, &meta).unwrap_err();
+    assert!(format!("{taken:#}").contains("still being deleted"), "{taken:#}");
+    sh.delete_content(deletion).await.unwrap();
+    assert!(!file.exists());
+    assert!(sh.check_download_paths(&folder, &meta).is_ok());
+}
+
+/// The torrent is off the list when its files are deleted: what stays is said as it is, also
+/// in the journal, and the other files still go.
+#[cfg(windows)]
+#[tokio::test]
+async fn files_that_cannot_be_deleted_are_told() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let (dir, engine, hash) = setup().await;
+    let file = dir.path().join("in").join("file");
+    fs::write(&file, b"data").unwrap();
+    let held = fs::OpenOptions::new().read(true).share_mode(1).open(&file).unwrap();
+    let error = format!("{:#}", engine.remove(&hash, true).await.unwrap_err());
+    assert!(
+        error.starts_with("Removed from the list, but 1 of 1 files could not be deleted"),
+        "{error}"
+    );
+    assert!(error.contains("os error 32") && error.contains(file.to_str().unwrap()), "{error}");
+    assert!(engine.shared.seed(&hash).is_err());
+    assert!(engine.events().iter().any(|e| e.text == error));
+    drop(held);
+
+    let files = [file.clone(), dir.path().join("in/other")];
+    for f in &files {
+        fs::write(f, b"data").unwrap();
+    }
+    let held = fs::OpenOptions::new().read(true).share_mode(1).open(&file).unwrap();
+    let kept = crate::adding::delete(&files);
+    assert_eq!(kept.len(), 1);
+    assert!(!files[1].exists());
+    drop(held);
+}
+
+/// Many at once: the files go after the list is saved and without the lock, and the report
+/// tells a torrent that is gone while a file of it stayed from one that could not be removed.
+#[cfg(windows)]
+#[tokio::test]
+async fn many_removed_with_files_say_which_files_stayed() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let (dir, engine, hash) = setup().await;
+    let root = dir.path();
+    let sh = &engine.shared;
+    let other = download(&engine, root, "other", 2).await.unwrap();
+    let moving = download(&engine, root, "moving", 3).await.unwrap();
+    for name in ["file", "other", "moving"] {
+        fs::write(root.join("in").join(name), b"data").unwrap();
+    }
+    sh.moving.lock().insert(moving.clone(), root.join("out"));
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(1)
+        .open(root.join("in/file"))
+        .unwrap();
+
+    let hashes = vec![hash.clone(), other.clone(), moving.clone()];
+    let (batch, deletions) = sh.take_off(hashes, true, false).await.unwrap();
+    assert!(sh.op_lock.try_lock().is_ok());
+    assert_eq!(batch.done.len(), 2);
+    assert_eq!(deletions.len(), 2);
+    assert_eq!(batch.failed[0].0, moving);
+    assert!(root.join("in/other").exists(), "left for after the lock");
+    assert_eq!(sh.deleting.lock().len(), 2);
+    for deletion in deletions {
+        let gone = deletion.seed.info_hash.clone();
+        assert_eq!(sh.delete_content(Some(deletion)).await.is_err(), gone == hash);
+    }
+    assert!(!root.join("in/other").exists() && root.join("in/moving").exists());
+    assert!(sh.deleting.lock().is_empty());
+    drop(held);
+
+    // The same through the command.
+    let again = download(&engine, root, "file", 1).await.unwrap();
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(1)
+        .open(root.join("in/file"))
+        .unwrap();
+    let batch = engine.remove_many(vec![again.clone()], true, false).await.unwrap();
+    assert_eq!(batch.done, std::slice::from_ref(&again));
+    assert!(batch.failed.is_empty());
+    assert!(batch.left[0].1.starts_with("Removed from the list, but 1 of 1"));
+    drop(held);
+}
+
+/// Without a Recycle Bin nothing is deleted, so the torrent stays in the list with its files.
+#[cfg(windows)]
+#[tokio::test]
+async fn a_drive_without_a_recycle_bin_keeps_the_torrent_in_the_list() {
+    let (_dir, engine, hash) = setup().await;
+    let drive = ('D'..='Z')
+        .rev()
+        .map(|l| PathBuf::from(format!("{l}:\\")))
+        .find(|root| !root.exists())
+        .expect("a free drive letter");
+    engine.shared.store.lock().settings.adding.remove_mode = crate::adding::RemoveMode::RecycleBin;
+    engine
+        .shared
+        .edit_seed(&hash, |s| {
+            s.folder = drive.join("dl");
+            Ok(())
+        })
+        .unwrap();
+    let error = format!("{:#}", engine.remove(&hash, true).await.unwrap_err());
+    assert!(error.contains("without a Recycle Bin"), "{error}");
+    assert!(engine.shared.seed(&hash).is_ok());
 }
 
 #[tokio::test]
@@ -257,6 +453,37 @@ fn both_move_paths_preserve_a_destination_created_after_preflight() {
     assert!(!src.exists());
 }
 
+/// A copy to another drive keeps the Mark-of-the-Web and the time of the file, and the parts of
+/// a sparse file that were never written take no room there either.
+#[cfg(windows)]
+#[test]
+fn a_copy_to_another_drive_keeps_the_mark_and_the_holes() {
+    const MIB: u64 = 1024 * 1024;
+    let dir = tempfile::tempdir().unwrap();
+    let (src, dst) = (dir.path().join("source"), dir.path().join("copy"));
+    let file = fs::File::create_new(&src).unwrap();
+    librqbit::storage::filesystem::mark_file_sparse(&file);
+    file.set_len(64 * MIB).unwrap();
+    std::os::windows::fs::FileExt::seek_write(&file, b"data", 40 * MIB + 5).unwrap();
+    drop(file);
+    crate::behaviour::mark_of_the_web(&src, None).unwrap();
+    let original = fs::read(&src).unwrap();
+    let time = fs::metadata(&src).unwrap().modified().unwrap();
+    let mut progress = MoveProgress {
+        name: "file",
+        total: 64 * MIB,
+        done: 0,
+        logged: Instant::now(),
+        share: &MoveShare::default(),
+    };
+    copy_to_volume(&src, &dst, &mut progress, None).unwrap();
+    assert!(fs::read(&dst).unwrap() == original);
+    assert_eq!(fs::metadata(&dst).unwrap().modified().unwrap(), time);
+    assert!(crate::behaviour::read_zone_identifier(&dst).unwrap().contains("ZoneId=3"));
+    let room = crate::disk::room_taken(&dst, 64 * MIB);
+    assert!(room <= 2 * MIB, "{room}");
+}
+
 #[test]
 fn rollback_only_returns_the_files_actually_transferred() {
     let dir = tempfile::tempdir().unwrap();
@@ -266,9 +493,9 @@ fn rollback_only_returns_the_files_actually_transferred() {
     fs::write(src.join("file.!qB"), b"data").unwrap();
     let files = vec![("file".into(), 4), ("file.!qB".into(), 4)];
     let journal = Journal::begin(dir.path(), "move", &src, &dst, &files).unwrap();
-    journal.transfer(true, "file").unwrap();
+    journal.transfer("file").unwrap();
     fs::write(dst.join("file"), b"keep").unwrap();
-    journal.transfer(false, "file").unwrap();
+    journal.undo("file").unwrap();
     assert_eq!(fs::read(src.join("file.!qB")).unwrap(), b"data");
     assert_eq!(fs::read(dst.join("file")).unwrap(), b"keep");
     assert!(!src.join("file").exists());
@@ -391,6 +618,88 @@ async fn unfinished_download_neither_moves_nor_reports_a_stale_completion() {
             .iter()
             .all(|e| e.kind != EventKind::DownloadDone)
     );
+}
+
+/// Quitting waits for the move that runs, not for all those behind it: they are made after the
+/// next start.
+#[tokio::test]
+async fn quitting_starts_no_more_moves() {
+    let (dir, engine, hash) = setup().await;
+    let root = dir.path();
+    let sh = &engine.shared;
+    fs::write(root.join("in/file"), b"data").unwrap();
+    sh.store.lock().settings.move_completed_to = Some(root.join("out"));
+    {
+        let mut store = sh.store.lock();
+        let seed = store.find_mut(&hash).unwrap();
+        (seed.finished_unix, seed.move_due, seed.done_due) = (Some(2), true, true);
+    }
+    sh.pending_moves.lock().push_back(PendingMove {
+        hash: hash.clone(),
+        from: root.join("in"),
+        finished_unix: 2,
+        done_event: true,
+    });
+    assert!(!engine.moves_running());
+    engine.hold_new_moves();
+    sh.run_pending_moves().await;
+    let seed = sh.seed(&hash).unwrap();
+    assert_eq!(seed.folder, root.join("in"));
+    assert!(seed.move_due && seed.done_due);
+}
+
+/// The Mark-of-the-Web changes a file, so it waits until the finished download has moved.
+#[cfg(windows)]
+#[tokio::test]
+async fn the_mark_of_the_web_waits_for_the_move() {
+    let (dir, engine, hash) = setup().await;
+    let root = dir.path();
+    let sh = &engine.shared;
+    fs::write(root.join("in/file"), b"data").unwrap();
+    sh.store.lock().settings.move_completed_to = Some(root.join("out"));
+    sh.store.lock().find_mut(&hash).unwrap().finished_unix = Some(2);
+    sh.pending_moves.lock().push_back(PendingMove {
+        hash: hash.clone(),
+        from: root.join("in"),
+        finished_unix: 2,
+        done_event: true,
+    });
+    sh.motw.lock().push(hash.clone());
+    sh.run_motw();
+    assert_eq!(*sh.motw.lock(), std::slice::from_ref(&hash), "still due");
+    sh.run_pending_moves().await;
+    assert!(sh.moving_soon.lock().is_empty());
+    sh.run_motw();
+    assert!(sh.motw.lock().is_empty());
+    let moved = root.join("out/file");
+    for _ in 0..200 {
+        if crate::behaviour::read_zone_identifier(&moved).is_some() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("no mark on {}", moved.display());
+}
+
+/// A download in the folder for incomplete ones stays there when its category (so its own
+/// folder) changes: only where it goes when it is finished is another place now.
+#[tokio::test]
+async fn an_unfinished_download_goes_to_its_new_folder_when_it_is_finished() {
+    let (dir, engine, hash) = setup().await;
+    let root = dir.path();
+    let sh = &engine.shared;
+    fs::write(root.join("in/file.!qB"), b"da").unwrap();
+    sh.edit_seed(&hash, |s| {
+        s.final_folder = Some(root.join("old"));
+        Ok(())
+    })
+    .unwrap();
+    sh.store.lock().settings.adding.save_path = Some(root.join("new"));
+    engine.set_auto_tmm(&hash, true).await.unwrap();
+    let seed = sh.seed(&hash).unwrap();
+    assert_eq!(seed.folder, root.join("in"));
+    assert_eq!(seed.final_folder, Some(root.join("new")));
+    assert!(root.join("in/file.!qB").exists());
 }
 
 #[tokio::test]
@@ -521,7 +830,7 @@ async fn a_command_on_many_torrents_saves_the_list_once() {
     assert!(saved(&dir, "seeds.json.bak").seeds.iter().all(|s| s.tags.is_empty()));
 
     let gone = hashes.split_off(2);
-    let batch = engine.remove_many(gone.clone(), false).await.unwrap();
+    let batch = engine.remove_many(gone.clone(), false, true).await.unwrap();
     assert_eq!((batch.done.len(), batch.failed.len()), (gone.len(), 0));
     assert_eq!((in_list("seeds.json"), in_list("seeds.json.bak")), (2, 12));
     assert_eq!(engine.snapshot().torrents.len(), 2);

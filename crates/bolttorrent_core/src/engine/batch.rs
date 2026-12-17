@@ -13,6 +13,9 @@ pub struct Batch {
     pub unlimited: Vec<String>,
     /// The torrents it could not be done to, each with the reason.
     pub failed: Vec<(String, String)>,
+    /// Of `done`, the removed ones some of whose files could not be deleted, each with what
+    /// stays and why ("Removed from the list, but ...").
+    pub left: Vec<(String, String)>,
 }
 
 impl Batch {
@@ -105,13 +108,16 @@ impl Engine {
     }
 
     /// `remove` for many. With `delete_files`, a torrent of Air is refused and stays.
+    /// `attended`: somebody is at this computer to answer a question of Windows, see
+    /// `remove_unattended`.
     pub fn remove_many(
         &self,
         hashes: Vec<String>,
         delete_files: bool,
+        attended: bool,
     ) -> impl Future<Output = anyhow::Result<Batch>> + Send + 'static + use<> {
         let sh = self.shared.clone();
-        self.on_rt(async move { sh.remove_many(hashes, delete_files).await })
+        self.on_rt(async move { sh.remove_many(hashes, delete_files, attended).await })
     }
 
     /// `set_torrent_meta` for many.
@@ -324,8 +330,34 @@ impl Shared {
         Ok(batch)
     }
 
-    async fn remove_many(&self, hashes: Vec<String>, delete_files: bool) -> anyhow::Result<Batch> {
+    async fn remove_many(
+        &self,
+        hashes: Vec<String>,
+        delete_files: bool,
+        attended: bool,
+    ) -> anyhow::Result<Batch> {
+        // As in `remove`: closing the program waits for the files, which go without the lock.
+        let _in_flight = self.moves_in_flight.read().await;
+        let (mut batch, deletions) = self.take_off(hashes, delete_files, attended).await?;
+        for deletion in deletions {
+            let hash = deletion.seed.info_hash.clone();
+            if let Err(e) = self.delete_content(Some(deletion)).await {
+                batch.left.push((hash, format!("{e:#}")));
+            }
+        }
+        Ok(batch)
+    }
+
+    /// Takes the torrents off the list, with `op_lock` held. Their files are left to
+    /// `delete_content`.
+    pub(super) async fn take_off(
+        &self,
+        hashes: Vec<String>,
+        delete_files: bool,
+        attended: bool,
+    ) -> anyhow::Result<(Batch, Vec<placing::Deletion>)> {
         let _guard = self.op_lock.lock().await;
+        ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
         let sessions = self.view.lock().sessions.clone();
         for kind in [Kind::Air, Kind::Intake] {
             if let Some(session) = sessions.get(kind) {
@@ -333,17 +365,18 @@ impl Shared {
             }
         }
         let mut batch = Batch::default();
-        let mut going: HashMap<String, Option<Arc<Metainfo>>> = HashMap::new();
+        let mut going: HashMap<String, Option<placing::Deletion>> = HashMap::new();
         for hash in hashes {
-            match self.removal_of(&hash, delete_files) {
-                Ok((_, content)) => {
-                    going.insert(hash, content);
+            match self.removal_of(&hash, delete_files, attended) {
+                Ok(deletion) => {
+                    going.insert(hash, deletion);
                 }
                 Err(e) => batch.fail(&hash, &e),
             }
         }
+        let mut deletions = Vec::new();
         if going.is_empty() {
-            return Ok(batch);
+            return Ok((batch, deletions));
         }
         let gone: Vec<Seed> = {
             let mut store = self.store.lock();
@@ -360,15 +393,14 @@ impl Shared {
             gone
         };
         for seed in gone {
-            let content = going.remove(&seed.info_hash).flatten();
+            let deletion = going.remove(&seed.info_hash).flatten();
             let session = sessions.get(seed.kind);
-            match self.after_removal(&seed, session, content).await {
-                Ok(()) => batch.done.push(seed.info_hash),
-                Err(e) => batch.fail(&seed.info_hash, &e),
-            }
+            self.after_removal(&seed, session, deletion.as_ref()).await;
+            deletions.extend(deletion);
+            batch.done.push(seed.info_hash);
         }
         self.settle(&sessions).await;
-        Ok(batch)
+        Ok((batch, deletions))
     }
 
     /// The names, categories and tags in one change of the list. `Vec<(hash, old category)>`:

@@ -343,8 +343,13 @@ pub(crate) fn report_batch(
         Ok(batch) => batch,
         Err(e) => return m.failed(what, &e, cx),
     };
+    let left = left_text(&batch);
+    if let Some(text) = &left {
+        m.toast(text.clone(), ToastTone::Error, None, None, cx);
+    }
     match batch_trouble(m, what, &batch) {
         Some(text) => m.toast(text, ToastTone::Error, None, None, cx),
+        None if left.is_some() => return,
         None => match unlimited_text(m, &batch.unlimited).or(ok) {
             Some(ok) => m.toast(ok, ToastTone::Ok, None, None, cx),
             None => return,
@@ -376,6 +381,21 @@ pub(crate) fn batch_trouble(m: &AppModel, what: &str, batch: &Batch) -> Option<S
         format!("{what}: failed for {n} of {total}. {first}{why}."),
         format!("{what}: не получилось для {n} из {total}. {first}{why}."),
     ))
+}
+
+/// Torrents that are gone from the list while files of theirs could not be deleted: where the
+/// first one's are and why. Not "couldn't remove", which would not be true.
+fn left_text(batch: &Batch) -> Option<String> {
+    let (_, first) = batch.left.first()?;
+    let text = crate::present::engine_text(first);
+    let text = text.trim_end_matches('.');
+    Some(match batch.left.len() - 1 {
+        0 => format!("{text}."),
+        more => l2(
+            format!("{text}. Other torrents with files left: {more}."),
+            format!("{text}. Ещё раздач, от которых остались файлы: {more}."),
+        ),
+    })
 }
 
 /// Finished downloads resumed on purpose lose the limit they had reached: said, since it is

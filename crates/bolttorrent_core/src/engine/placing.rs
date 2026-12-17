@@ -31,6 +31,35 @@ pub(super) struct Plan {
     pub skip_check: bool,
 }
 
+/// The files of a removed download, deleted once the engine's lock is free.
+pub(super) struct Deletion {
+    pub seed: Seed,
+    pub meta: Arc<Metainfo>,
+    pub mode: RemoveMode,
+    /// Somebody is there to answer a question of Windows.
+    pub attended: bool,
+}
+
+impl Deletion {
+    /// Deletes the files, or puts them into the Recycle Bin, as the settings say. Only the
+    /// torrent's files and the folders they leave empty go; a folder the files were put
+    /// straight into (no folder of their own) stays. Returns the files that stay, and how many
+    /// there were. Waits for the disk, and for the user when Windows asks him.
+    fn run(self) -> (Vec<adding::Kept>, usize) {
+        let own = adding::own_folder(self.seed.layout, &self.meta);
+        let (files, dirs) = adding::removal_paths(&self.seed.folder, &self.meta, own);
+        let kept = match self.mode {
+            RemoveMode::Delete => adding::delete(&files),
+            RemoveMode::RecycleBin => adding::recycle(&files, self.attended),
+        };
+        for dir in dirs {
+            // Fails on a folder that still holds something: it stays.
+            let _ = std::fs::remove_dir(dir);
+        }
+        (kept, files.len())
+    }
+}
+
 impl Engine {
     /// Replaces qBittorrent's adding options (Settings → Downloads). The download folder kept
     /// for automatic mode is not part of it: `set_save_path` keeps that one.
@@ -297,13 +326,12 @@ impl Shared {
         let copy_to = self.store.lock().settings.adding.copy_torrents_to.clone();
         if let Some(dir) = copy_to {
             let (name, bytes) = (seed.name.clone(), bytes.clone());
-            match tokio::task::spawn_blocking(move || adding::copy_torrent(&dir, &name, &bytes))
-                .await
-            {
-                Ok(Ok(path)) => tracing::debug!("Copied the .torrent file to {}", path.display()),
-                Ok(Err(e)) => tracing::warn!("Could not copy the .torrent file: {e:#}"),
-                Err(e) => tracing::warn!("Could not copy the .torrent file: {e}"),
-            }
+            // Not waited for: the folder can be on a drive that does not answer, and the engine
+            // is locked here.
+            tokio::task::spawn_blocking(move || match adding::copy_torrent(&dir, &name, &bytes) {
+                Ok(path) => tracing::debug!("Copied the .torrent file to {}", path.display()),
+                Err(e) => tracing::warn!("Could not copy the .torrent file: {e:#}"),
+            });
         }
         if plan.skip_check
             && seed.kind == Kind::Intake
@@ -359,24 +387,22 @@ impl Shared {
         if !copies.is_empty()
             && let Some(dir) = copy_to
         {
-            for (name, file) in copies {
-                let dir = dir.clone();
-                let copied = tokio::task::spawn_blocking(move || {
-                    let bytes = std::fs::read(&file)
-                        .with_context(|| format!("Could not read {}", file.display()))?;
-                    adding::copy_torrent(&dir, &name, &bytes)
-                })
-                .await;
-                match copied {
-                    Ok(Ok(path)) => {
-                        tracing::info!("Copied the .torrent file to {}", path.display())
+            // Not waited for, as in `after_add`.
+            tokio::task::spawn_blocking(move || {
+                for (name, file) in copies {
+                    let copied = std::fs::read(&file)
+                        .with_context(|| format!("Could not read {}", file.display()))
+                        .and_then(|bytes| adding::copy_torrent(&dir, &name, &bytes));
+                    match copied {
+                        Ok(path) => {
+                            tracing::info!("Copied the .torrent file to {}", path.display())
+                        }
+                        Err(e) => {
+                            tracing::warn!("Could not copy the finished .torrent file: {e:#}")
+                        }
                     }
-                    Ok(Err(e)) => {
-                        tracing::warn!("Could not copy the finished .torrent file: {e:#}")
-                    }
-                    Err(e) => tracing::warn!("Could not copy the finished .torrent file: {e}"),
                 }
-            }
+            });
         }
         let rechecks = std::mem::take(&mut *self.placing.rechecks.lock());
         for hash in &rechecks {
@@ -389,24 +415,29 @@ impl Shared {
         !rechecks.is_empty()
     }
 
-    /// "Remove with files": deleted, or into the Recycle Bin, as the settings say. Only the
-    /// torrent's files and the folders they leave empty go; a folder the files were put
-    /// straight into (no folder of their own) stays.
-    pub(super) fn remove_content(&self, seed: &Seed, meta: &Metainfo) -> anyhow::Result<()> {
-        let mode = self.store.lock().settings.adding.remove_mode;
-        let own = adding::own_folder(seed.layout, meta);
-        match mode {
-            RemoveMode::Delete => delete_intake_files(&seed.folder, meta, own),
-            RemoveMode::RecycleBin => {
-                let (files, dirs) = adding::removal_paths(&seed.folder, meta, own);
-                adding::recycle(&files)?;
-                for dir in dirs {
-                    // Fails on a folder that still holds something: it stays.
-                    let _ = std::fs::remove_dir(dir);
-                }
-                Ok(())
-            }
-        }
+    /// The files of a download just taken off the list ("remove with files"). Call without
+    /// `op_lock`. What could not be deleted is told: in the answer and in the journal.
+    pub(super) async fn delete_content(&self, deletion: Option<Deletion>) -> anyhow::Result<()> {
+        let Some(deletion) = deletion else {
+            return Ok(());
+        };
+        let seed = deletion.seed.clone();
+        let kept = tokio::task::spawn_blocking(move || deletion.run()).await;
+        self.deleting.lock().remove(&seed.info_hash);
+        let (kept, total) = kept.context("The files could not be deleted")?;
+        let Some(first) = kept.first() else {
+            return Ok(());
+        };
+        let text = format!(
+            "Removed from the list, but {} of {total} files could not be deleted and stay in {}: {}: {}",
+            kept.len(),
+            seed.folder.display(),
+            first.path.display(),
+            first.why
+        );
+        self.event(EventKind::TorrentError, Some(&seed), &text);
+        self.publish();
+        bail!(text)
     }
 
     /// `set_meta_many`, then the downloads in automatic mode follow their new category.
@@ -623,6 +654,18 @@ impl Shared {
         let Some(base) = auto_folder(&settings, seed.category.as_deref()) else {
             return Ok(());
         };
+        if seed.finished_unix.is_none() && seed.final_folder.is_some() {
+            // Still in the folder for incomplete downloads: it moves when it is finished.
+            let _guard = self.op_lock.lock().await;
+            self.edit_seed(hash, |s| {
+                if s.final_folder.is_some() {
+                    s.final_folder = Some(base);
+                }
+                Ok(())
+            })?;
+            self.publish();
+            return Ok(());
+        }
         let meta = match self.metainfo(hash) {
             Ok(meta) => meta,
             Err(_) => Arc::new(read_seed_metainfo(&seed)?.1),

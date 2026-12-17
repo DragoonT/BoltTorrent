@@ -3,6 +3,7 @@
 
 use std::{collections::BTreeMap, path::PathBuf};
 pub mod recovery;
+mod reserve;
 mod writer;
 
 use anyhow::Context;
@@ -571,6 +572,14 @@ pub struct Seed {
     /// moves to when finished (multi-file torrents keep their own folder inside it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub final_folder: Option<PathBuf>,
+    /// Intake: finished, and its move to the folder for finished downloads
+    /// (`EngineSettings::move_completed_to`) is still to be made. Kept here so that a failed
+    /// move, or one the program's end came before, is made later.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub move_due: bool,
+    /// Intake: "Download complete" is said after that move.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub done_due: bool,
     /// Which share limits follow the global ones, the inactive seeding time and the action
     /// (`share`).
     #[serde(default, skip_serializing_if = "crate::share::SeedShare::is_default")]
@@ -706,11 +715,14 @@ impl Store {
         }
         // Avoid megabytes of indentation in the selected-file arrays of large libraries.
         // Both forms use the same schema and are accepted by every previous version.
-        if self.seeds.len() >= 1_000 {
-            write_generation::<Self>(&self.path, serde_json::to_vec(self)?)
+        let bytes = if self.seeds.len() >= 1_000 {
+            serde_json::to_vec(self)?
         } else {
-            save_json_with_backup(&self.path, self)
-        }
+            serde_json::to_vec_pretty(self)?
+        };
+        reserve::with_reserve(&self.path, bytes.len() as u64, || {
+            write_generation::<Self>(&self.path, &bytes)
+        })
     }
 
     pub fn find(&self, info_hash: &str) -> Option<&Seed> {
@@ -750,10 +762,10 @@ pub fn save_json_with_backup<T: Serialize + serde::de::DeserializeOwned>(
     path: &std::path::Path,
     value: &T,
 ) -> anyhow::Result<()> {
-    write_generation::<T>(path, serde_json::to_vec_pretty(value)?)
+    write_generation::<T>(path, &serde_json::to_vec_pretty(value)?)
 }
 
-fn write_generation<T: serde::de::DeserializeOwned>(path: &std::path::Path, bytes: Vec<u8>) -> anyhow::Result<()> {
+fn write_generation<T: serde::de::DeserializeOwned>(path: &std::path::Path, bytes: &[u8]) -> anyhow::Result<()> {
     let backup = path.with_extension("json.bak");
     match std::fs::read(path) {
         Ok(old) => {
@@ -768,9 +780,9 @@ fn write_generation<T: serde::de::DeserializeOwned>(path: &std::path::Path, byte
             }
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            write_atomic(path, &bytes)?;
+            write_atomic(path, bytes)?;
             if !backup.exists()
-                && let Err(e) = write_atomic(&backup, &bytes)
+                && let Err(e) = write_atomic(&backup, bytes)
             {
                 tracing::warn!("Cannot save {}: {e:#}", backup.display());
             }
@@ -778,7 +790,7 @@ fn write_generation<T: serde::de::DeserializeOwned>(path: &std::path::Path, byte
         }
         Err(e) => return Err(e).with_context(|| format!("cannot read {}", path.display())),
     }
-    write_atomic(path, &bytes)
+    write_atomic(path, bytes)
 }
 
 /// Writes a complete document to a separate file before publishing its name.

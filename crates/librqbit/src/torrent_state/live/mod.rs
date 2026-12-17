@@ -121,7 +121,7 @@ use self::{
 
 use super::{
     ManagedTorrentShared, TorrentMetadata,
-    paused::TorrentStatePaused,
+    paused::{TorrentStatePaused, size_chosen_files},
     streaming::TorrentStreams,
     utils::{TimedExistence, timeit},
 };
@@ -1003,6 +1003,7 @@ impl TorrentStateLive {
 
         // It should be impossible to make a fatal error after pausing.
         g.fatal_errors_tx.take();
+        g.try_flush_bitv(&self.shared, false);
 
         let piece_tracker = g
             .pieces
@@ -1034,7 +1035,18 @@ impl TorrentStateLive {
         Err(res)
     }
 
-    pub(crate) fn update_only_files(&self, only_files: &HashSet<usize>) -> anyhow::Result<()> {
+    pub(crate) fn update_only_files(
+        &self,
+        only_files: &HashSet<usize>,
+        added: &[usize],
+    ) -> anyhow::Result<()> {
+        // Before their pieces are asked for.
+        size_chosen_files(
+            &self.shared,
+            &self.metadata,
+            &*self.files,
+            added.iter().copied(),
+        );
         let hns = self
             .lock_write("update_only_files")
             .get_pieces_mut()?

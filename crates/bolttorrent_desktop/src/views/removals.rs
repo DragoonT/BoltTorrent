@@ -95,11 +95,12 @@ fn question(
     );
     let gone = match (files, bin) {
         (false, _) => "",
+        // Nobody is asked at a share limit, so nothing is deleted for good (`Deletion::attended`).
         (true, true) => say(
-            " Its files go to the Recycle Bin.",
-            " Their files go to the Recycle Bin.",
-            " Её файлы окажутся в\u{a0}корзине.",
-            " Их файлы окажутся в\u{a0}корзине.",
+            " Its files go to the Recycle Bin; what doesn't fit there stays on disk.",
+            " Their files go to the Recycle Bin; what doesn't fit there stays on disk.",
+            " Её файлы окажутся в\u{a0}корзине, а\u{a0}что туда не\u{a0}поместится, останется на\u{a0}диске.",
+            " Их файлы окажутся в\u{a0}корзине, а\u{a0}что туда не\u{a0}поместится, останется на\u{a0}диске.",
         ),
         (true, false) => say(
             " Its files can't be restored.",

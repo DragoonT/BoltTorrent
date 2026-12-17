@@ -3,7 +3,10 @@ use super::*;
 pub(super) mod journal;
 use std::sync::atomic::AtomicU64;
 
-use journal::{Journal, Stamp};
+use journal::{DriveAway, Journal, Stamp};
+
+/// What the name of a file being copied to another drive begins with, until it is whole.
+const COPY_PREFIX: &str = ".bolttorrent-";
 
 /// How far a move is, in bytes; 0 of 0 while it waits for its turn.
 #[derive(Debug, Default)]
@@ -87,6 +90,7 @@ impl Shared {
                 seed.kind == Kind::Intake,
                 "Files seeded in Air are never moved: Air seeds your originals where they are"
             );
+            self.settle_held_move(hash, true)?;
             self.ensure_not_moving(hash)?;
             let meta = match self.metainfo(hash) {
                 Ok(meta) => meta,
@@ -169,7 +173,7 @@ impl Shared {
         let job = tokio::task::spawn_blocking(move || {
             let mut journal = Journal::begin(&data, &id, &source, &destination, &files)?;
             journal.share = share;
-            let result = journal.transfer(true, &name);
+            let result = journal.transfer(&name);
             Ok::<_, anyhow::Error>((journal, files, result))
         })
         .await
@@ -183,6 +187,7 @@ impl Shared {
                     self.edit_seed(hash, |s| {
                         s.folder = new_folder.clone();
                         s.final_folder = None;
+                        s.move_due = false;
                         Ok(())
                     })
                     .map(|_| ())
@@ -196,7 +201,7 @@ impl Shared {
                         journal.clear()?;
                         remove_empty_dirs(&seed.folder, &files, multi_file);
                     } else {
-                        journal.transfer(false, seed.shown_name())?;
+                        journal.undo(seed.shown_name())?;
                         journal.clear()?;
                     }
                     Ok::<_, anyhow::Error>(())
@@ -207,32 +212,31 @@ impl Shared {
                 guard = self.op_lock.lock().await;
                 match clean {
                     Ok(()) => result,
-                    Err(e) => Err(e.context("The file move needs recovery. Reconnect both drives and restart BoltTorrent")),
+                    // The first reason says more than what followed from it.
+                    Err(e) => Err(match result {
+                        Err(first) => first.context(format!("The files could not be put back ({e:#})")),
+                        Ok(()) => e,
+                    }),
                 }
             }
             Err(e) => Err(e),
         };
         let _guard = guard;
         self.move_shares.lock().remove(hash);
-        if result.is_err()
-            && self
-                .data_dir
-                .join("moves")
-                .join(format!("{hash}.json"))
-                .try_exists()
-                .unwrap_or(true)
-        {
-            // Fail closed until recovery: no recheck, removal or new writer may
-            // touch either folder while the transaction is unresolved.
-            if let Ok(seed) = self.seed(hash) {
-                self.record_fault(
-                    &seed,
-                    anyhow!("File move interrupted. Reconnect both drives and restart BoltTorrent"),
-                );
+        let result = match result {
+            // Nothing may touch either folder until the user decides.
+            Err(e)
+                if journal::path_of(&self.data_dir, hash)
+                    .try_exists()
+                    .unwrap_or(true) =>
+            {
+                let text = format!("{e:#}");
+                self.hold_move(hash, e);
+                self.publish();
+                bail!(text);
             }
-            self.publish();
-            return result;
-        }
+            result => result,
+        };
         self.moving.lock().remove(hash);
         let session = self.session(Kind::Intake);
         if let (Some(session), Ok(seed)) = (&session, self.seed(hash)) {
@@ -242,10 +246,131 @@ impl Shared {
         result.and(saved)
     }
 
+    /// Keeps a download whose move could be neither finished nor undone out of the session,
+    /// with an error that names both folders, and keeps both folders reserved. What the user
+    /// does with the download settles it (`settle_held_move`).
+    pub(super) fn hold_move(&self, hash: &str, error: anyhow::Error) {
+        let Ok(seed) = self.seed(hash) else { return };
+        let text = match journal::folders(self, hash) {
+            Some([from, to]) => {
+                let other = if seed.folder == to { &from } else { &to };
+                self.moving.lock().insert(hash.to_owned(), other.clone());
+                let moved = format!(
+                    "The move from {} to {} was interrupted",
+                    from.display(),
+                    to.display()
+                );
+                if let Some(away) = error.downcast_ref::<DriveAway>() {
+                    format!("{moved}. {away}. Connect the drive and check again")
+                } else {
+                    format!(
+                        "{moved}. Look at both folders, then check again to go on from {}: {error:#}",
+                        seed.folder.display()
+                    )
+                }
+            }
+            None => format!(
+                "A move of these files was interrupted. Check again to go on from {}: {error:#}",
+                seed.folder.display()
+            ),
+        };
+        tracing::warn!("\"{}\": {text}", seed.shown_name());
+        self.held_moves.lock().insert(hash.to_owned(), text.clone());
+        self.record_fault(&seed, anyhow!(text));
+    }
+
+    /// The user checks, moves or removes a download whose move was interrupted: the move is
+    /// undone (or finished) now if that is possible, for one whose drive is back. Else it is
+    /// forgotten and the files stay where they are; with a drive still away that is refused
+    /// when the files are `needed`. Call with `op_lock` held.
+    pub(super) fn settle_held_move(&self, hash: &str, needed: bool) -> anyhow::Result<()> {
+        if !self.held_moves.lock().contains_key(hash) {
+            return Ok(());
+        }
+        match journal::recover(self, &journal::path_of(&self.data_dir, hash)) {
+            Ok(None) => {}
+            Ok(Some(work)) => {
+                self.held_moves.lock().remove(hash);
+                self.seed_errors.lock().remove(hash);
+                self.recoveries.lock().push(work);
+                return Err(MoveBusy(
+                    "The files are being put back after an interrupted move. Try again when that is done"
+                        .into(),
+                )
+                .into());
+            }
+            Err(e) if needed && e.downcast_ref::<DriveAway>().is_some() => {
+                return Err(e.context("Connect the drive of the interrupted move first"));
+            }
+            Err(e) => {
+                tracing::warn!("An interrupted move is given up: {e:#}");
+                journal::give_up(self, hash)?;
+            }
+        }
+        self.held_moves.lock().remove(hash);
+        self.moving.lock().remove(hash);
+        self.seed_errors.lock().remove(hash);
+        Ok(())
+    }
+
+    /// Starts the recoveries that copy files between drives. Called every tick.
+    pub(super) fn start_recoveries(self: &Arc<Self>) {
+        let work = std::mem::take(&mut *self.recoveries.lock());
+        if work.is_empty() {
+            return;
+        }
+        for recovery in &work {
+            // Shown as a move, which it is.
+            self.move_shares
+                .lock()
+                .insert(recovery.hash().to_owned(), recovery.share());
+        }
+        let sh = self.clone();
+        tokio::spawn(async move {
+            for recovery in work {
+                sh.run_recovery(recovery).await;
+            }
+        });
+    }
+
+    async fn run_recovery(&self, recovery: journal::Unfinished) {
+        let _in_flight = self.moves_in_flight.read().await;
+        if self.shutdown.is_cancelled() {
+            // Its manifest stays for the next start.
+            return;
+        }
+        let hash = recovery.hash().to_owned();
+        let result = tokio::task::spawn_blocking(move || recovery.finish())
+            .await
+            .context("File recovery worker stopped")
+            .and_then(|r| r);
+        let _guard = self.op_lock.lock().await;
+        self.move_shares.lock().remove(&hash);
+        match result {
+            Ok(()) => {
+                self.moving.lock().remove(&hash);
+                let session = self.session(Kind::Intake);
+                if let (Some(session), Ok(seed)) = (&session, self.seed(&hash)) {
+                    self.attach(session, &seed, Vec::new(), false).await;
+                }
+                if let Err(e) = self.finish_action(Kind::Intake, session.as_ref()).await {
+                    tracing::warn!("{e:#}");
+                }
+            }
+            Err(e) => {
+                self.hold_move(&hash, e);
+                self.publish();
+            }
+        }
+    }
+
     /// Moves downloads that just finished to `move_completed_to`: one worker, one download
     /// after another. Called every tick, which also retries the moves put back.
     pub(super) fn start_pending_moves(self: &Arc<Self>) {
-        if self.pending_moves.lock().is_empty() || self.move_worker.swap(true, Ordering::SeqCst) {
+        if self.moves_held.load(Ordering::SeqCst)
+            || self.pending_moves.lock().is_empty()
+            || self.move_worker.swap(true, Ordering::SeqCst)
+        {
             return;
         }
         let sh = self.clone();
@@ -256,26 +381,34 @@ impl Shared {
     }
 
     pub(super) async fn run_pending_moves(self: &Arc<Self>) {
-        let batch: Vec<PendingMove> = self.pending_moves.lock().drain(..).collect();
+        let batch: Vec<PendingMove> = {
+            let mut queue = self.pending_moves.lock();
+            *self.moving_soon.lock() = queue.iter().map(|p| p.hash.clone()).collect();
+            queue.drain(..).collect()
+        };
         let mut again = Vec::new();
         for pending in batch {
-            if self.shutdown.is_cancelled() {
+            if self.shutdown.is_cancelled() || self.moves_held.load(Ordering::SeqCst) {
+                // `Seed::move_due` keeps it for the next start.
                 return;
             }
             let hash = &pending.hash;
+            let turn = Turn(&self.moving_soon, hash.clone());
             let Ok(seed) = self.seed(hash) else { continue };
             if seed.kind != Kind::Intake || seed.finished_unix != Some(pending.finished_unix) {
                 self.move_shares.lock().remove(hash);
                 continue;
             }
             if self.moving.lock().contains_key(hash) {
-                again.push(pending);
+                again.push((pending, turn));
                 continue;
             }
             // Look up the current setting for each item. A copy ahead of it may have
             // taken minutes, during which the user chose a different destination.
             let global = self.store.lock().settings.move_completed_to.clone();
             let Some(folder) = global.as_ref().or(seed.final_folder.as_ref()) else {
+                // The user does not want it moved any more.
+                self.forget_move_due(hash);
                 self.report_done(&pending);
                 continue;
             };
@@ -286,11 +419,13 @@ impl Shared {
             {
                 Ok(()) => {
                     self.move_failures.lock().remove(hash);
+                    // There already, when no file had to move.
+                    self.forget_move_due(hash);
                     self.report_done(&pending);
                 }
                 Err(e) if e.downcast_ref::<MoveBusy>().is_some() => {
                     tracing::debug!("Moving \"{name}\" waits for another move: {e:#}");
-                    again.push(pending);
+                    again.push((pending, turn));
                 }
                 Err(e) => {
                     let failures = {
@@ -325,11 +460,17 @@ impl Shared {
         // Refused only because another move was in flight: tried again on a later tick,
         // still ahead of the downloads that finished since.
         let mut queue = self.pending_moves.lock();
-        for pending in again.into_iter().rev() {
+        for (pending, _turn) in again.into_iter().rev() {
             if pending.done_event {
                 self.waits_to_move(&pending.hash);
             }
             queue.push_front(pending);
+        }
+    }
+
+    fn forget_move_due(&self, hash: &str) {
+        if let Some(seed) = self.store.lock().find_mut(hash) {
+            seed.move_due = false;
         }
     }
 
@@ -351,6 +492,9 @@ impl Shared {
         if seed.kind != Kind::Intake || seed.finished_unix != Some(pending.finished_unix) {
             return;
         }
+        if let Some(seed) = self.store.lock().find_mut(&pending.hash) {
+            seed.done_due = false;
+        }
         self.event(EventKind::DownloadDone, Some(&seed), "Download complete");
         self.publish();
     }
@@ -369,6 +513,15 @@ impl Shared {
             }
             Some(_) => false,
         }
+    }
+}
+
+/// A download's place in `moving_soon`, given up when its turn is over, however it ends.
+struct Turn<'a>(&'a Mutex<HashSet<String>>, String);
+
+impl Drop for Turn<'_> {
+    fn drop(&mut self) {
+        self.0.lock().remove(&self.1);
     }
 }
 
@@ -432,8 +585,15 @@ fn copy_to_volume(
         let original = Stamp::read(&input)?;
         let size = input.metadata()?.len();
         let mut output = tempfile::Builder::new()
-            .prefix(".bolttorrent-")
+            .prefix(COPY_PREFIX)
             .tempfile_in(dst.parent().ok_or(std::io::ErrorKind::InvalidInput)?)?;
+        // The parts of an unfinished or skipped file that were never written take no room on
+        // the other drive either.
+        let sparse = crate::disk::is_sparse(&input.metadata()?);
+        #[cfg(windows)]
+        if sparse {
+            librqbit::storage::filesystem::mark_file_sparse(output.as_file());
+        }
         let mut buf = vec![0u8; 1024 * 1024];
         let mut copied = 0u64;
         loop {
@@ -441,13 +601,21 @@ fn copy_to_volume(
             if n == 0 {
                 break;
             }
-            output.write_all(&buf[..n])?;
+            if sparse && buf[..n].iter().all(|b| *b == 0) {
+                std::io::Seek::seek(&mut output, std::io::SeekFrom::Current(n as i64))?;
+            } else {
+                output.write_all(&buf[..n])?;
+            }
             copied += n as u64;
             progress.report(copied);
         }
         if copied != size || input.metadata()?.len() != size {
             return Err(std::io::Error::other("Source size changed during the move"));
         }
+        if sparse {
+            output.as_file().set_len(size)?;
+        }
+        crate::behaviour::copy_zone_identifier(src, output.path());
         if let Ok(modified) = input.metadata().and_then(|m| m.modified()) {
             let _ = output.as_file().set_modified(modified);
         }
@@ -463,7 +631,7 @@ fn copy_to_volume(
     let original =
         copy().with_context(|| format!("Could not copy {} to {}", src.display(), dst.display()))?;
     ensure!(
-        Stamp::at(src)?.as_ref() == Some(&original),
+        Stamp::at(src)?.is_some_and(|now| now.unchanged(&original)),
         "Source changed during copy: {}",
         src.display()
     );

@@ -534,7 +534,7 @@ async fn answer(
                 "pause" => state.engine.set_paused(hash, true).await,
                 "start" => state.engine.set_paused(hash, false).await,
                 "forget" => state.engine.remove(hash, false).await,
-                "delete" => state.engine.remove(hash, true).await,
+                "delete" => state.engine.remove_unattended(hash, true).await,
                 _ => return reply(stream, "404 Not Found", "text/plain", b"not found").await,
             };
             match r {

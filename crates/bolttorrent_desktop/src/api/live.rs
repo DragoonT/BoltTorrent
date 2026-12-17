@@ -753,6 +753,14 @@ impl Backend for LiveBackend {
         self.services.session_paused(kind.map(core::Kind::from))
     }
 
+    fn moves_running(&self) -> bool {
+        self.services.moves_running()
+    }
+
+    fn hold_new_moves(&self) {
+        self.services.hold_new_moves();
+    }
+
     fn set_engine_behaviour(&self, behaviour: EngineBehaviour) -> Call<()> {
         self.call(async move |s| s.set_engine_behaviour(behaviour).await)
     }

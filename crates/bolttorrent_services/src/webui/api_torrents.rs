@@ -113,7 +113,8 @@ pub async fn call(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
         "delete" => {
             let files = ctx.p.bool("deleteFiles").unwrap_or(false);
             let (hashes, all) = ctx.hashes()?;
-            Ctx::answer(all, engine.remove_many(hashes, files).await?)
+            // Nobody may be at this computer to answer a question of Windows.
+            Ctx::answer(all, engine.remove_many(hashes, files, false).await?)
         }
         "recheck" => {
             let (hashes, all) = ctx.hashes()?;

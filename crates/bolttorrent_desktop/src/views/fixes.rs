@@ -524,6 +524,17 @@ fn torrent(f: &Facts, t: &Torrent) -> Option<Fix> {
             Act::Reveal(t.folder.clone()),
         )
     };
+    if error.contains("iles are not in ") {
+        return Some(fix(
+            "triangle-alert",
+            L("the files are missing", "файлов нет на месте").to_owned(),
+            files_text(error, t.kind),
+            vec![
+                check(Tone::Main),
+                reveal(L("Open folder", "Открыть папку")),
+            ],
+        ));
+    }
     if files_missing(error) {
         return Some(fix(
             "triangle-alert",

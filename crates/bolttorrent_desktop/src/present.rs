@@ -593,6 +593,28 @@ fn ru_part(s: &str) -> Option<String> {
     if let Some(ru) = crate::engine_ru::say(s) {
         return Some(ru);
     }
+    // bolttorrent_core's sizes: "Not enough room in D:\\ (12.4 GB needed, 3.1 GB free)".
+    if let Some((folder, sizes)) = s
+        .strip_prefix("Not enough room in ")
+        .and_then(|r| r.strip_suffix(" free)")?.rsplit_once(" ("))
+        && let Some((needed, free)) = sizes.split_once(" needed, ")
+    {
+        let ru = |size: &str| {
+            let mut size = size.replace('.', ",").replace(' ', "\u{a0}");
+            for (en, ru) in [("TB", "ТБ"), ("GB", "ГБ"), ("MB", "МБ"), ("KB", "КБ"), ("B", "Б")] {
+                if let Some(n) = size.strip_suffix(en) {
+                    size = format!("{n}{ru}");
+                    break;
+                }
+            }
+            size
+        };
+        return Some(format!(
+            "В {folder} не хватает места: нужно {}, свободно {}",
+            ru(needed),
+            ru(free)
+        ));
+    }
     // What follows these is a path or a name, kept as it is.
     const LEAD: &[(&str, &str)] = &[
         ("Could not read ", "Не удалось прочитать "),
@@ -610,6 +632,7 @@ fn ru_part(s: &str) -> Option<String> {
             "Could not open a free TCP and UDP port",
             "Не нашлось свободного порта TCP и UDP",
         ),
+        ("Could not open ", "Не удалось открыть "),
     ];
     for (en, ru) in LEAD {
         if let Some(rest) = s.strip_prefix(en) {
@@ -672,10 +695,10 @@ fn ru_part(s: &str) -> Option<String> {
     }
     if let Some(path) = between(
         "",
-        " is on a drive without a Recycle Bin, so nothing was deleted. Delete the files by hand, or choose Permanently for removed files in the settings",
+        " is on a drive without a Recycle Bin, so nothing was deleted. Delete the files by hand, or choose \"Permanently, at once\" in Settings → Downloads",
     ) {
         return Some(format!(
-            "{path} на диске без корзины, поэтому ничего не удалено. Удалите файлы вручную или выберите в настройках удаление «Насовсем»"
+            "{path} на диске без корзины, поэтому ничего не удалено. Удалите файлы вручную или выберите «Сразу насовсем» в\u{a0}настройках загрузок"
         ));
     }
     if let Some(path) = between("", " already exists. Choose a different name") {
@@ -749,6 +772,7 @@ pub fn files_missing(error: &str) -> bool {
         "missing files",
         "missing or unreadable",
         "files are missing",
+        "files are not in ",
     ]
     .iter()
     .any(|w| e.contains(w))
@@ -1101,6 +1125,32 @@ mod tests {
                 "In E:\\Games, found 5 of 8 files. missing files: A.EXE, B.DAT, C.CFG and 1 more"
             ),
             "В E:\\Games найдено 5 из 8 файлов. Нет файлов: A.EXE, B.DAT, C.CFG и ещё 1"
+        );
+        // Files of a finished download deleted or moved by hand (bolttorrent_core::engine::paths).
+        let gone = "The files are not in D:\\dl. Put them back and check again. A check without \
+                    them downloads them once more";
+        assert!(files_missing(gone));
+        assert_eq!(
+            engine_text(gone),
+            "Файлов нет в D:\\dl. Верните их на место и проверьте снова. Проверка без них \
+             скачает их заново"
+        );
+        assert_eq!(
+            engine_text(&gone.replace("The files", "2 of 14 files")),
+            "Не хватает файлов (2 из 14) в D:\\dl. Верните их на место и проверьте снова. \
+             Проверка без них скачает их заново"
+        );
+        assert_eq!(
+            engine_text("Not enough room in D:\\ (12.4 GB needed, 310 MB free)"),
+            "В D:\\ не хватает места: нужно 12,4\u{a0}ГБ, свободно 310\u{a0}МБ"
+        );
+        assert_eq!(
+            engine_text(
+                "Removed from the list, but 1 of 3 files could not be deleted and stay in D:\\dl: \
+                 D:\\dl\\a.mkv: it does not fit into the Recycle Bin"
+            ),
+            "Убрано из списка, но файлы удалены не все: осталось 1 из 3 в D:\\dl: \
+             D:\\dl\\a.mkv: он не помещается в корзину"
         );
         assert_eq!(
             after_colon(&engine_text("Torrent not found in the list")),

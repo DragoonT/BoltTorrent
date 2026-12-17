@@ -560,7 +560,7 @@ async fn a_torrent_of_qbittorrent_goes_on_from_its_files() {
     let engine = start(&test_config(tmp.path())).await;
     let file = write_torrent(tmp.path(), &release);
     let request = bolttorrent_core::AddRequest {
-        source: Source::File(file),
+        source: Source::File(file.clone()),
         ..found.request
     };
     engine.add_request(request).await.unwrap();
@@ -590,5 +590,38 @@ async fn a_torrent_of_qbittorrent_goes_on_from_its_files() {
     })
     .await;
     assert!(show.join("First.bin").is_file() && !show.join("a.bin").exists());
+    engine.remove(&hash, false).await.unwrap();
+
+    // Brought over when its files are gone: it is added stopped, says where they should be, and
+    // starting it downloads nothing. With the files back it seeds.
+    let away = release.parent.join("Elsewhere");
+    std::fs::rename(&show, &away).unwrap();
+    let found = qb_import::read(&backup, &hash, GlobalLimits::default()).unwrap();
+    assert!(found.files_lost());
+    let request = bolttorrent_core::AddRequest {
+        source: Source::File(file),
+        start_paused: true,
+        ..found.request
+    };
+    engine.add_request(request).await.unwrap();
+    for start in [false, true] {
+        if start {
+            engine.set_paused(&hash, false).await.unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+        }
+        let r = row(&engine, &hash);
+        assert_eq!(r.state, SeedState::Error);
+        let error = r.error.unwrap();
+        assert!(error.contains("files are not in") && error.contains("My show"), "{error}");
+        assert_eq!(r.downloaded_bytes, 0);
+        assert!(!show.exists(), "nothing is created there");
+    }
+    std::fs::rename(&away, &show).unwrap();
+    engine.set_paused(&hash, false).await.unwrap();
+    wait_until("seeding from the files put back", 20, || {
+        row(&engine, &hash).state == SeedState::Seeding
+    })
+    .await;
+    assert_eq!(row(&engine, &hash).downloaded_bytes, 0);
     engine.shutdown().await;
 }
