@@ -679,15 +679,145 @@ pub const SWATCHES: [(&str, &str, u32); 10] = [
 
 /// Layout measures of the Tablo window, in px.
 pub mod size {
-    pub const TITLE_BAR: f32 = 44.;
+    use super::fit;
+
+    /// Tablo's title bar.
+    pub fn title_bar() -> f32 {
+        fit().title
+    }
     /// The row of tiles that replaced the hero.
-    pub const HERO: f32 = 158.;
-    pub const STATUS_BAR: f32 = 28.;
+    pub fn hero() -> f32 {
+        fit().hero
+    }
+    pub fn status_bar() -> f32 {
+        fit().status
+    }
     pub const DRAWER: f32 = 520.;
     /// Window buttons of the title bar.
     pub const CAPTION_BUTTON: f32 = 46.;
-    pub const WINDOW_MIN: (f32, f32) = (960., 640.);
-    pub const WINDOW_DEFAULT: (f32, f32) = (1200., 820.);
+    pub fn window_min() -> (f32, f32) {
+        fit().window_min
+    }
+    pub fn window_default() -> (f32, f32) {
+        fit().window
+    }
+}
+
+/// The sizes of the window that a Mac has its own of (round 24): its frame, its rows, its
+/// controls and its text, measured against Apple's guidelines and the Mac's own programs. Windows
+/// keeps the design's sizes (`Fit::DESIGN`); every view asks `fit()` instead of a number of its
+/// own wherever the two differ.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Fit {
+    /// Tablo's title bar.
+    pub title: f32,
+    /// Tablo's row of tiles.
+    pub hero: f32,
+    /// Both status bars.
+    pub status: f32,
+    /// A row of Tablo's list («Строки»), before the density.
+    pub tablo_row: f32,
+    /// Classic's toolbar; on a Mac also its title bar.
+    pub tool: f32,
+    /// Classic's own title bar: none on a Mac, whose menu bar is the system's.
+    pub classic_title: f32,
+    /// The header and the rows of Classic's table, before the density.
+    pub head: f32,
+    pub row: f32,
+    /// A row of Classic's sidebar and its step.
+    pub side_item: f32,
+    pub side_pitch: f32,
+    /// Factor on the height of buttons, fields, chips and tabs (`ctl`).
+    pub control: f32,
+    /// Factor on the padding of panels, tiles and lists (`pad`).
+    pub space: f32,
+    /// Factor on every text size, under the user's own text size.
+    pub text: f32,
+    /// The system's font (SF Pro) where the user chose none, instead of Inter.
+    pub system_font: bool,
+    /// The line height of text that sets none, as a share of its size: GPUI's own (1.618) where
+    /// None; a Mac sets its text tighter (13 pt on 16).
+    pub leading: Option<f32>,
+    pub window: (f32, f32),
+    pub window_min: (f32, f32),
+}
+
+impl Fit {
+    /// The design's sizes: Windows, and the Mac before round 24.
+    pub const DESIGN: Fit = Fit {
+        title: 44.,
+        hero: 158.,
+        status: 28.,
+        tablo_row: 52.,
+        tool: 48.,
+        classic_title: 40.,
+        head: 32.,
+        row: 34.,
+        side_item: 29.,
+        side_pitch: 30.,
+        control: 1.,
+        space: 1.,
+        text: 1.,
+        system_font: false,
+        leading: None,
+        window: (1200., 820.),
+        window_min: (960., 640.),
+    };
+
+    /// A Mac's own (round 24, «Родной»; docs/internal/round24/mac-fit.html): the system's font
+    /// at 13 pt on a tighter line, Apple's heights (table rows 24, sidebar rows 28, one bar of
+    /// 52 on top as in Finder, status bar 24), controls and padding a size smaller, and a
+    /// smaller window. Rejected: «Плотный» (Inter 11.5, rows 22: below Apple's 13 pt; the
+    /// «Компактная» density gives it on top of this) and «Свой, легче» (Inter, rows 28: the
+    /// least gain, still not a Mac's).
+    pub const MAC: Fit = Fit {
+        title: 38.,
+        hero: 132.,
+        status: 24.,
+        tablo_row: 44.,
+        tool: 52.,
+        classic_title: 0.,
+        head: 24.,
+        row: 24.,
+        side_item: 27.,
+        side_pitch: 28.,
+        control: 0.86,
+        space: 0.8,
+        text: 1.04,
+        system_font: true,
+        leading: Some(1.3),
+        window: (1120., 720.),
+        window_min: (780., 500.),
+    };
+}
+
+/// The sizes of this system.
+pub fn fit() -> Fit {
+    if cfg!(target_os = "macos") {
+        Fit::MAC
+    } else {
+        Fit::DESIGN
+    }
+}
+
+/// A row's height `h` at the user's text size: a Mac's rows are set close around their text, so
+/// they grow with it; the design's rows have room enough for any size and stay as they are.
+pub fn grow(h: f32) -> f32 {
+    let scale = live().scale;
+    if fit() == Fit::DESIGN || scale <= 1. {
+        return h;
+    }
+    (h * (1. + (scale - 1.) * 0.8)).round()
+}
+
+/// The height of a button, field, chip or tab of the design (`h` px) on this system.
+pub fn ctl(h: f32) -> Pixels {
+    px((h * fit().control).round())
+}
+
+/// A padding or gap of a panel of the design on this system.
+pub fn pad(v: f32) -> Pixels {
+    px((v * fit().space).round())
 }
 
 /// With the Mica backdrop the window's background lets this much of the token through: the same
@@ -1274,15 +1404,37 @@ fn set_live(cx: &App, a: &Appearance) {
     *LIVE.write().unwrap_or_else(|e| e.into_inner()) = next;
 }
 
-/// `--font`: Inter, the text cut, or the user's interface font.
+/// `--font`: Inter, the text cut (the system's font on a Mac), or the user's interface font.
 pub fn font_text() -> &'static str {
-    live().text.unwrap_or(INTER)
+    live().text.unwrap_or_else(default_text)
 }
+
+/// The text font without a choice: the system's on a Mac, Inter elsewhere.
+pub fn default_text() -> &'static str {
+    if fit().system_font { SYSTEM } else { INTER }
+}
+
+/// The font of big figures and headings without a choice.
+pub fn default_display() -> &'static str {
+    if fit().system_font {
+        SYSTEM
+    } else {
+        INTER_DISPLAY
+    }
+}
+
+/// The name a family is shown by: the system's font by its own name.
+pub fn font_name(family: &str) -> &str {
+    if family == SYSTEM { "SF Pro" } else { family }
+}
+
+/// The system's interface font (SF Pro on a Mac), by GPUI's name for it.
+pub const SYSTEM: &str = ".SystemUIFont";
 
 /// `--font-d`: big numbers and headings, Inter's display cut (Medium, SemiBold, Bold), or the
 /// user's font for them.
 pub fn font_display() -> &'static str {
-    live().display.unwrap_or(INTER_DISPLAY)
+    live().display.unwrap_or_else(default_display)
 }
 
 /// Tabular figures: live numbers keep their width while they change. Set it on the element that
@@ -1357,6 +1509,12 @@ pub fn default_mono() -> &'static str {
 /// A text size of the design, in the user's text size. Body text follows it fully; big
 /// figures less and less (not at all from 40 px), so tiles and headings keep their room.
 pub fn fs(size: f32) -> Pixels {
+    let t = fit().text;
+    let size = if t == 1. {
+        size
+    } else {
+        (size * t * 2.).round() / 2.
+    };
     px(scaled(size, live().scale))
 }
 
@@ -1922,6 +2080,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_mac_has_apples_sizes_and_windows_keeps_the_design() {
+        assert_eq!(fit() == Fit::MAC, cfg!(target_os = "macos"));
+        let m = Fit::MAC;
+        // Table rows 24, sidebar rows 28, one bar of 52 on top, no title bar of Classic's own.
+        assert_eq!(
+            (m.row, m.head, m.side_pitch, m.tool, m.classic_title),
+            (24., 24., 28., 52., 0.)
+        );
+        // The design's 12.5 px body is 13 pt, Apple's body size.
+        assert_eq!((12.5 * m.text * 2.).round() / 2., 13.);
+        // Windows: the sizes before round 24.
+        let d = Fit::DESIGN;
+        assert_eq!(
+            (d.title, d.hero, d.row, d.tool, d.classic_title),
+            (44., 158., 34., 48., 40.)
+        );
+        assert_eq!((d.control, d.space, d.text, d.leading), (1., 1., 1., None));
+    }
+
+    #[test]
+    fn the_system_font_is_shown_by_its_name() {
+        assert_eq!(font_name(SYSTEM), "SF Pro");
+        assert_eq!(font_name(INTER), INTER);
+    }
+
+    #[test]
     fn the_tab_colour_follows_the_tab() {
         let air = Palette::new(true, Kind::Air, false, Look::Tablo);
         let intake = Palette::new(true, Kind::Intake, false, Look::Tablo);
@@ -2108,12 +2292,36 @@ mod tests {
     #[test]
     fn what_tab_reaches_is_scrolled_into_sight() {
         let view = (100., 500.);
-        assert_eq!(scroll_to_show(view, (200., 232.), -50., 900.), None, "in sight");
-        assert_eq!(scroll_to_show(view, (600., 632.), 0., 900.), Some(-144.), "below");
-        assert_eq!(scroll_to_show(view, (60., 92.), -300., 900.), Some(-248.), "above");
-        assert_eq!(scroll_to_show(view, (600., 632.), -890., 900.), Some(-900.), "the end");
-        assert_eq!(scroll_to_show(view, (90., 120.), 0., 900.), None, "the very top");
-        assert_eq!(scroll_to_show(view, (520., 1200.), 0., 900.), Some(-408.), "a tall one");
+        assert_eq!(
+            scroll_to_show(view, (200., 232.), -50., 900.),
+            None,
+            "in sight"
+        );
+        assert_eq!(
+            scroll_to_show(view, (600., 632.), 0., 900.),
+            Some(-144.),
+            "below"
+        );
+        assert_eq!(
+            scroll_to_show(view, (60., 92.), -300., 900.),
+            Some(-248.),
+            "above"
+        );
+        assert_eq!(
+            scroll_to_show(view, (600., 632.), -890., 900.),
+            Some(-900.),
+            "the end"
+        );
+        assert_eq!(
+            scroll_to_show(view, (90., 120.), 0., 900.),
+            None,
+            "the very top"
+        );
+        assert_eq!(
+            scroll_to_show(view, (520., 1200.), 0., 900.),
+            Some(-408.),
+            "a tall one"
+        );
     }
 
     /// One tick box in both looks (round 13): a 16 px square with 4 px corners.

@@ -26,7 +26,7 @@ use crate::{
 };
 
 use super::{
-    ClassicView, Frame, Pop, TOOL_H, pop,
+    ClassicView, Frame, Pop, pop, tool_h,
     ui::{self, Btn, kbd, probe, tip, tok, tool_button, vsep},
 };
 
@@ -813,7 +813,8 @@ impl ClassicView {
             + 12.)
             .clamp(200., 290.)
             .ceil();
-        let room = window.viewport_size().width.as_f32() - 24.;
+        let lead = if super::title_h() <= 0. { crate::chrome::lead(12., window) } else { 12. };
+        let room = window.viewport_size().width.as_f32() - 12. - lead;
         let groups: Vec<Vec<Tool>> = Tool::GROUPS
             .iter()
             .map(|g| g.iter().copied().filter(|t| l.has_tool(*t)).collect::<Vec<_>>())
@@ -995,7 +996,7 @@ impl ClassicView {
             .ml_auto()
             .flex_shrink_0()
             .w(px(find_w))
-            .h(px(32.))
+            .h(theme::ctl(32.))
             .rounded(theme::r(8.))
             .bg(tk.card)
             .border_1()
@@ -1012,7 +1013,7 @@ impl ClassicView {
                     Input::new(&state)
                         .appearance(false)
                         .bordered(false)
-                        .h(px(28.))
+                        .h(theme::ctl(28.))
                         .px_0()
                         .text_size(theme::fs(12.5)),
                 ),
@@ -1034,7 +1035,7 @@ impl ClassicView {
             .id("cl-limits")
             .relative()
             .flex_shrink_0()
-            .h(px(32.))
+            .h(theme::ctl(32.))
             .rounded(theme::r(8.))
             .border_1()
             .border_color(if quiet {
@@ -1116,6 +1117,9 @@ impl ClassicView {
                     .on_click(cx.listener(|this, _, window, cx| this.press_view(window, cx))),
             );
 
+        // On a Mac the toolbar is the window's title bar (Classic has no bar of its own there):
+        // the window's buttons sit at its left end and its empty places move the window.
+        let titled = super::title_h() <= 0.;
         div()
             .id("cl-toolbar")
             .debug_selector(|| "cl-toolbar".to_owned())
@@ -1126,12 +1130,14 @@ impl ClassicView {
                     this.tools_menu(ev.position, window, cx)
                 }),
             )
-            .h(px(TOOL_H))
+            .when(titled, |d| d.map(|d| crate::chrome::drag(d, window, cx)))
+            .h(px(tool_h()))
             .flex_shrink_0()
             .flex()
             .items_center()
             .gap(px(6.))
-            .px(px(12.))
+            .pl(px(if titled { crate::chrome::lead(12., window) } else { 12. }))
+            .pr(px(12.))
             .bg(p.bg_2)
             .border_b_1()
             .border_color(p.line)

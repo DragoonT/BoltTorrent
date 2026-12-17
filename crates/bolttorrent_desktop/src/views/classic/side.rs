@@ -55,8 +55,12 @@ fn section_name(s: Section) -> &'static str {
 }
 
 /// Height of an item and the step between items (`.t-f` and the 1 px gap of `.t-side`).
-const ITEM_H: f32 = 29.;
-const PITCH: f32 = 30.;
+fn item_h() -> f32 {
+    theme::grow(theme::fit().side_item)
+}
+fn pitch() -> f32 {
+    theme::grow(theme::fit().side_pitch)
+}
 
 /// What an item shows on its left.
 enum Mark {
@@ -319,7 +323,7 @@ impl ClassicView {
         // The highlight stands on the chosen item at once: the filters are clicked all day long,
         // and a highlight sliding after every click only got in the way.
         let shown: f32 = if on.is_some() { 1. } else { 0. };
-        let y = on.map_or(0., |i| i as f32 * PITCH);
+        let y = on.map_or(0., |i| i as f32 * pitch());
         let clicks: Vec<_> = items.iter().map(|i| i.click.clone()).collect();
         let keys = cx.listener(move |this, e: &gpui_kit::KeyDownEvent, _, cx| {
             let down = match e.keystroke.key.as_str() {
@@ -357,7 +361,7 @@ impl ClassicView {
                 .left_0()
                 .right_0()
                 .top(px(y))
-                .h(px(ITEM_H))
+                .h(px(item_h()))
                 .rounded(theme::r(7.))
                 .bg(tk.card2.opacity(shown))
                 .border_1()
@@ -406,7 +410,7 @@ impl ClassicView {
                     .id(SharedString::from(format!("cl-side-{id}-{i}")))
                     .debug_selector(|| format!("cl-side-{id}-{i}"))
                     .relative()
-                    .h(px(ITEM_H))
+                    .h(px(item_h()))
                     .flex()
                     .items_center()
                     .gap(px(9.))

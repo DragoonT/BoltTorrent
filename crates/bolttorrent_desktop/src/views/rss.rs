@@ -28,7 +28,7 @@ use crate::{
     model::{AppModel, Gate, ToastAction, ToastTone},
     theme::{self, Palette, glyph},
     views::dialogs::{
-        Btn, DIALOG_EDGE, DIALOG_TOP, DialogFocus, Frame, Menus, Shown, Size, btn, check, dialog,
+        Btn, DIALOG_EDGE, dialog_top, DialogFocus, Frame, Menus, Shown, Size, btn, check, dialog,
         field_err, glyph_el, input_frame, press_shade, scroll_thumb, select, spinner, tinted, tip,
         wait,
     },
@@ -1955,7 +1955,7 @@ impl Render for RssView {
         }
 
         // The window's height less the dialog's header, footer and its room around it.
-        let body_h = (window.viewport_size().height.as_f32() - 202. - DIALOG_TOP - DIALOG_EDGE)
+        let body_h = (window.viewport_size().height.as_f32() - 202. - dialog_top() - DIALOG_EDGE)
             .clamp(360., 560.);
         // The feed list keeps room for about three feeds between «All feeds» and the form that
         // adds one; in a window too low for that (960×640, larger text) the list and the form

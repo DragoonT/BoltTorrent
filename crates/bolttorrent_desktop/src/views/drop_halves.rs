@@ -189,8 +189,8 @@ impl DropHalves {
             .unwrap_or(1.);
         let p = theme::colors(cx);
         let (top, bottom) = match look {
-            Look::Tablo => (sz::TITLE_BAR, sz::STATUS_BAR),
-            Look::Classic => (classic::TITLE_H + classic::TOOL_H, classic::STATUS_H),
+            Look::Tablo => (sz::title_bar(), sz::status_bar()),
+            Look::Classic => (classic::title_h() + classic::tool_h(), classic::status_h()),
         };
         let areas = if model.read(cx).air_on() {
             let vpn = model

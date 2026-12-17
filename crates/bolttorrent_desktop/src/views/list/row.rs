@@ -15,7 +15,7 @@ use crate::{
     format::{bytes, percent, ratio, speed},
     i18n::{L, Lang, lang},
     present::{Tone, copies, line, tone},
-    theme::{Palette, glyph},
+    theme::{self, Palette, glyph},
     views::{
         health_mark::{SIDE, sign},
         tablo::{
@@ -94,7 +94,7 @@ impl ListView {
             .flex_col();
         let n = f.rows.len();
         // One strip width for every row, so the strips stand in one column.
-        let shown = super::viewport::Rows::new(&self.scroll, n, crate::theme::row_h(52.), window);
+        let shown = super::viewport::Rows::new(&self.scroll, n, crate::theme::row_h(crate::theme::grow(crate::theme::fit().tablo_row)), window);
         let strip = self.strip_width(&f.rows[shown.range.clone()], window);
         list = list.children(shown.before());
         for i in shown.range.clone() {
@@ -546,7 +546,7 @@ impl ListView {
         let slot = div()
             .relative()
             .w(px(104.))
-            .h(px(30.))
+            .h(theme::ctl(30.))
             .flex_shrink_0()
             .child(speed_el)
             .child(actions);
@@ -554,7 +554,7 @@ impl ListView {
         // The height follows the density (theme::row_h); the selection mark stays centred. It
         // comes with the row's shade: it fades in from two thirds of its height (never from
         // nothing) and goes the same way.
-        let row_h = crate::theme::row_h(52.);
+        let row_h = crate::theme::row_h(crate::theme::grow(crate::theme::fit().tablo_row));
         let mark_v = sel.max(pk);
         let mark_h = MARK_H * (0.66 + 0.34 * mark_v);
         let el = div()

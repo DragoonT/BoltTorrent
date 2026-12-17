@@ -376,10 +376,12 @@ impl AppView {
         crate::smooth::set_enabled(smooth && !cx.reduce_motion());
         let m = self.model.read(cx);
         // The first-start choice of the look has Classic's bar too.
-        let bar_height = if m.picking_look || m.look() == Look::Classic {
-            crate::views::classic::TITLE_H
+        let bar_height = if m.picking_look {
+            theme::Fit::DESIGN.classic_title
+        } else if m.look() == Look::Classic {
+            crate::views::classic::bar_h()
         } else {
-            theme::size::TITLE_BAR
+            theme::size::title_bar()
         };
         if self.bar_height != bar_height {
             self.bar_height = bar_height;
@@ -534,7 +536,7 @@ impl AppView {
                 let h = if m.hero_compact() {
                     crate::views::hero::COMPACT_H
                 } else {
-                    theme::size::HERO
+                    theme::size::hero()
                 };
                 d.child(
                     self.hero.clone().cached(
@@ -667,7 +669,7 @@ impl Render for AppView {
                     self.status_bar.clone().cached(
                         gpui_kit::StyleRefinement::default()
                             .w_full()
-                            .h(px(theme::size::STATUS_BAR))
+                            .h(px(theme::size::status_bar()))
                             .flex_shrink_0(),
                     ),
                 )
@@ -731,7 +733,7 @@ impl Render for AppView {
                     self.title_bar.clone().cached(
                         gpui_kit::StyleRefinement::default()
                             .w_full()
-                            .h(px(theme::size::TITLE_BAR))
+                            .h(px(theme::size::title_bar()))
                             .flex_shrink_0(),
                     ),
                 )
@@ -780,6 +782,7 @@ impl Render for AppView {
             // No tabular figures here: they widen Inter's hyphen. Elements that show live numbers
             // set `theme::tnum()` themselves.
             .text_size(theme::fs(14.))
+            .when_some(theme::fit().leading, |d, l| d.line_height(gpui_kit::relative(l)))
             .on_drag_move(
                 cx.listener(|this, ev: &DragMoveEvent<ExternalPaths>, window, cx| {
                     this.on_files_over(ev, window, cx)
@@ -1088,7 +1091,7 @@ pub fn run(backend: Arc<dyn Backend>, mut o: RunOptions) -> i32 {
             // Size and display are chosen together: with several monitors of different scale
             // GPUI throws a size away that does not belong to the display the window opens on.
             let (w, h) = o.size;
-            let (min_w, min_h) = sz::WINDOW_MIN;
+            let (min_w, min_h) = sz::window_min();
             // The real window opens where it was last time, as big, maximised if it was, on
             // the display it was on (`AppView::placement_changed`). A display that is gone, or
             // a place off it (GPUI checks), opens it in the middle of the main one. Pictures,

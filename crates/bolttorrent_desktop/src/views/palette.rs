@@ -1424,14 +1424,14 @@ impl gpui_kit::Render for PaletteView {
                             .top_0()
                             .left_0()
                             .right(px(caps))
-                            .h(px(sz::TITLE_BAR))
+                            .h(px(sz::title_bar()))
                             .on_click(cx.listener(|this, _, window, cx| this.close(window, cx))),
                     )
                     .child(
                         div()
                             .id("palette-out")
                             .absolute()
-                            .top(px(sz::TITLE_BAR))
+                            .top(px(sz::title_bar()))
                             .left_0()
                             .right_0()
                             .bottom_0()

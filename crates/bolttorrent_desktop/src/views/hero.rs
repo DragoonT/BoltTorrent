@@ -59,19 +59,31 @@ use crate::{
 struct TileMove(Tile);
 
 /// The height of a tile's title, which is its drag handle.
-const HANDLE_H: f32 = 32.;
+fn handle_h() -> f32 {
+    (32. * k()).round()
+}
 
 /// Half an hour, in seconds.
 const SPAN: u64 = model::SPAN as u64;
-const H: f32 = theme::size::HERO;
+/// The row's height, and its share of the design's height, which the parts inside follow.
+fn h() -> f32 {
+    theme::size::hero()
+}
+fn k() -> f32 {
+    h() / theme::Fit::DESIGN.hero
+}
 /// The height of the row in its compact form (Ctrl+H).
 pub const COMPACT_H: f32 = 52.;
 /// The chart: the pitch of its columns (a column and its gap), their height, and the band for
 /// the event marks above them.
 const PITCH: f32 = 6.3;
-const BARS_H: f32 = 38.;
+fn bars_h() -> f32 {
+    (38. * k()).round()
+}
 const MARKS_H: f32 = 9.;
-const CHART_H: f32 = MARKS_H + BARS_H;
+fn chart_h() -> f32 {
+    MARKS_H + bars_h()
+}
 /// The chart's width before its first paint.
 const FIRST_WIDTH: f32 = 320.;
 /// The three small tiles.
@@ -113,8 +125,12 @@ fn fitting(order: &[Tile], room: f32) -> Vec<Tile> {
     out
 }
 /// The size of the big figure and of the small tiles' figures, and of their units.
-const BIG: f32 = 48.;
-const SMALL: f32 = 30.;
+fn big_size() -> f32 {
+    (48. * k()).round()
+}
+fn small_size() -> f32 {
+    (30. * k()).round()
+}
 const UNIT: f32 = 13.;
 
 /// Averages the seconds of the half hour into `n` columns; a column before the history begins
@@ -314,7 +330,7 @@ fn paint_columns(s: &Scene, bounds: Bounds<Pixels>, window: &mut Window) {
     let n = s.cols.len();
     let left = snap.edge(bounds.origin.x.as_f32());
     let top = bounds.origin.y.as_f32() + MARKS_H;
-    let bottom = top + BARS_H;
+    let bottom = top + bars_h();
     let gap = 2. * snap.one();
     for (x, v) in s.cols.iter().enumerate() {
         let x0 = left + x as f32 * s.pitch;
@@ -345,7 +361,7 @@ fn paint_columns(s: &Scene, bounds: Bounds<Pixels>, window: &mut Window) {
         } else {
             s.on.opacity(s.on.a * 0.86)
         };
-        let tall = (l * BARS_H).max(2.);
+        let tall = (l * bars_h()).max(2.);
         snap.rect(window, [x0, bottom - tall, x1, bottom], r, c);
     }
 }
@@ -553,7 +569,7 @@ impl HeroView {
             .top_0()
             .left_0()
             .right_0()
-            .h(px(HANDLE_H))
+            .h(px(handle_h()))
             // Windows has no open hand in GPUI's cursors: the pointing hand says "take me".
             .cursor_pointer()
             .on_drag(TileMove(t), move |_, at, _, cx| {
@@ -695,9 +711,9 @@ pub(super) fn tile(p: &Palette) -> Div {
         .relative()
         .flex()
         .flex_col()
-        .gap(px(6.))
-        .px(px(14.))
-        .py(px(12.))
+        .gap(theme::pad(6.))
+        .px(theme::pad(14.))
+        .py(theme::pad(12.))
         .rounded(theme::r(16.))
         .bg(p.bg_2)
         .border_1()
@@ -806,15 +822,17 @@ pub(super) fn readout(digits: Div, unit: impl Into<SharedString>, size: f32, p: 
 }
 
 /// The room inside a small tile: its width less its padding and hairline.
-const SMALL_ROOM: f32 = TILE_W - 2. * 14. - 2.;
+fn small_room() -> f32 {
+    TILE_W - 2. * theme::pad(14.).as_f32() - 2.
+}
 
-/// How wide a small tile's figure and its unit are drawn (`readout` at `SMALL`).
+/// How wide a small tile's figure and its unit are drawn (`readout` at `small_size()`).
 fn readout_width(window: &mut Window, num: &str, unit: &str) -> f32 {
-    let figure = text_width(window, num, theme::fs(SMALL), FontWeight::SEMIBOLD);
+    let figure = text_width(window, num, theme::fs(small_size()), FontWeight::SEMIBOLD);
     if unit.is_empty() {
         return figure;
     }
-    let gap = (SMALL * 0.13).round().max(3.);
+    let gap = (small_size() * 0.13).round().max(3.);
     figure + gap + text_width(window, unit, theme::fs(UNIT), FontWeight::MEDIUM)
 }
 
@@ -1281,12 +1299,12 @@ impl Render for HeroView {
         let big = figure(
             "hero-led",
             &num,
-            BIG,
+            big_size(),
             if value > 0 { p.text } else { p.faint },
             window,
             cx,
         );
-        let today_led = figure("hero-today", &today_num, SMALL, p.text, window, cx);
+        let today_led = figure("hero-today", &today_num, small_size(), p.text, window, cx);
 
         let scene = Scene {
             cols,
@@ -1344,7 +1362,7 @@ impl Render for HeroView {
         let chart = div()
             .id("hero-chart")
             .relative()
-            .h(px(CHART_H))
+            .h(px(chart_h()))
             .w_full()
             .flex_shrink_0()
             .cursor_crosshair()
@@ -1379,7 +1397,7 @@ impl Render for HeroView {
                 let chip = div()
                     .debug_selector(|| "hero-tip".to_owned())
                     .absolute()
-                    .bottom(px(CHART_H + 4.))
+                    .bottom(px(chart_h() + 4.))
                     .px(px(7.))
                     .py(px(2.))
                     .rounded(theme::r(6.))
@@ -1447,7 +1465,7 @@ impl Render for HeroView {
                     .flex()
                     .items_center()
                     .gap(px(10.))
-                    .child(readout(big, unit, BIG, &p))
+                    .child(readout(big, unit, big_size(), &p))
                     .when(value > 0, |d| d.child(motion::status_dot(6., p.k, true)))
                     .when(switch, |d| {
                         d.child(div().flex_1()).child(kind_switch(mode, &p, cx))
@@ -1456,7 +1474,7 @@ impl Render for HeroView {
             .child(div().flex_1())
             .child(match session_down {
                 Some(msg) => div()
-                    .h(px(CHART_H))
+                    .h(px(chart_h()))
                     .flex()
                     .items_end()
                     .text_size(theme::fs(12.))
@@ -1491,7 +1509,7 @@ impl Render for HeroView {
                 false,
                 &p,
             ))
-            .child(readout(today_led, today_unit, SMALL, &p))
+            .child(readout(today_led, today_unit, small_size(), &p))
             .child(
                 div()
                     .mt_auto()
@@ -1523,7 +1541,7 @@ impl Render for HeroView {
                 let up_led = figure(
                     "hero-up",
                     &up_num,
-                    SMALL,
+                    small_size(),
                     if up_bps > 0 { p.text } else { p.faint },
                     window,
                     cx,
@@ -1543,7 +1561,7 @@ impl Render for HeroView {
                 };
                 // Big text or a narrow font: the unit keeps its first word rather than running
                 // into the tile's edge.
-                let eta_unit = if readout_width(window, &eta_num, eta_unit) <= SMALL_ROOM {
+                let eta_unit = if readout_width(window, &eta_num, eta_unit) <= small_room() {
                     eta_unit
                 } else {
                     eta_short
@@ -1551,7 +1569,7 @@ impl Render for HeroView {
                 let eta_led = figure(
                     "hero-eta",
                     &eta_num,
-                    SMALL,
+                    small_size(),
                     if eta.is_some() { p.text } else { p.faint },
                     window,
                     cx,
@@ -1574,7 +1592,7 @@ impl Render for HeroView {
                         false,
                         &p,
                     ))
-                    .child(readout(up_led, up_unit, SMALL, &p))
+                    .child(readout(up_led, up_unit, small_size(), &p))
                     .child(tile_foot(L("peers", "пиры"), peers.to_string(), false, &p));
                 let (shown, on, hot) = blocks;
                 let queue_tile = tile(&p)
@@ -1595,7 +1613,7 @@ impl Render for HeroView {
                         false,
                         &p,
                     ))
-                    .child(readout(eta_led, eta_unit, SMALL, &p))
+                    .child(readout(eta_led, eta_unit, small_size(), &p))
                     .when(shown > 0, |d| {
                         d.child(meters::blocks(shown, on, hot, p.text, p.line_2))
                     })
@@ -1640,7 +1658,7 @@ impl Render for HeroView {
                 let copies_led = figure(
                     "hero-copies",
                     &copies_num,
-                    SMALL,
+                    small_size(),
                     if copies.is_some() { p.text } else { p.faint },
                     window,
                     cx,
@@ -1653,7 +1671,7 @@ impl Render for HeroView {
                 let warn = adapter.warn;
                 // The status on one line when it fits; else it breaks where its «·» is, each part
                 // on a line of its own, never a word left alone on the second.
-                let status_room = SMALL_ROOM - 6. - 7.;
+                let status_room = small_room() - 6. - 7.;
                 let status_lines: Vec<String> = if text_width(
                     window,
                     &adapter.status,
@@ -1677,7 +1695,7 @@ impl Render for HeroView {
                             text_width(window, first_label, theme::fs(11.), FontWeight::NORMAL)
                                 + 6.
                                 + text_width(window, &long, theme::fs(11.), FontWeight::SEMIBOLD);
-                        if need <= SMALL_ROOM {
+                        if need <= small_room() {
                             long
                         } else {
                             crate::format::when(t, now)
@@ -1691,7 +1709,7 @@ impl Render for HeroView {
                 let s = theme::fs(16.).as_f32() / 16.;
                 let used = 2. * 12. + 2. + 3. * 4. + 2. + 1.
                     + s * ((12.5 + 10.5) * 1.618 + status_lines.len() as f32 * 15. + 11. * 1.618);
-                let fit = ((H - used) / (13.5 * s)).floor().clamp(0., 2.) as usize;
+                let fit = ((h() - used) / (13.5 * s)).floor().clamp(0., 2.) as usize;
                 // A warning keeps a line (it says why to press the tile); the foot gives way.
                 let squeezed = warn && fit == 0 && adapter.note.is_some();
                 let note_lines = if squeezed { 1 } else { fit };
@@ -1806,7 +1824,7 @@ impl Render for HeroView {
                         false,
                         &p,
                     ))
-                    .child(readout(copies_led, copies_unit, SMALL, &p))
+                    .child(readout(copies_led, copies_unit, small_size(), &p))
                     .child(tile_foot(first_label, first_copy, false, &p));
                 vec![
                     (Tile::Adapter, adapter_tile.into_any_element()),
@@ -1883,7 +1901,7 @@ impl Render for HeroView {
             .relative()
             .flex()
             .gap(px(TILE_GAP))
-            .h(px(H))
+            .h(px(h()))
             .w_full()
             .flex_shrink_0()
             .font_features(theme::tnum())
@@ -2389,7 +2407,7 @@ fn bubble(
     let el = div()
         .id("hero-bubble")
         .absolute()
-        .bottom(px(CHART_H + 8.))
+        .bottom(px(chart_h() + 8.))
         .max_w(px(380.))
         .px(px(12.))
         .py(px(8.))

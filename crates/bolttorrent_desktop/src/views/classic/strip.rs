@@ -177,7 +177,7 @@ impl ClassicView {
                 div()
                     .id(SharedString::from(format!("cl-tab-{tab:?}")))
                     .flex_shrink_0()
-                    .h(px(28.))
+                    .h(theme::ctl(28.))
                     .px(px(if icon_only { 7. } else { 11. }))
                     .rounded(theme::r(7.))
                     .flex()

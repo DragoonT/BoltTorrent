@@ -687,7 +687,7 @@ impl Render for LookPicker {
             }))
             .child(
                 div()
-                    .h(px(super::TITLE_H))
+                    .h(px(crate::theme::Fit::DESIGN.classic_title))
                     .flex_shrink_0()
                     .flex()
                     .child(

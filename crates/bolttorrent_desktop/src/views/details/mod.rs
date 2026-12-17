@@ -1593,7 +1593,7 @@ impl Render for DetailsView {
             .track_focus(&self.focus)
             .occlude()
             .absolute()
-            .top(px(size::TITLE_BAR))
+            .top(px(size::title_bar()))
             .right_0()
             .bottom_0()
             .w(px(size::DRAWER))

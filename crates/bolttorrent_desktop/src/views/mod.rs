@@ -69,7 +69,7 @@ use crate::theme::{self, Palette};
 /// Put the dialog over it, in a full-size box that centres it.
 pub fn smoke(id: &'static str, p: &Palette) -> Div {
     let caps = crate::chrome::CAPTIONS;
-    let top = theme::size::TITLE_BAR;
+    let top = theme::size::title_bar();
     div()
         .absolute()
         .top_0()

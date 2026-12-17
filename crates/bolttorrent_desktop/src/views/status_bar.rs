@@ -306,7 +306,7 @@ impl Render for StatusBarView {
         // Cached by the window, laid out on its own: the whole width of the box it was given.
         let mut bar = div()
             .w_full()
-            .h(px(size::STATUS_BAR))
+            .h(px(size::status_bar()))
             .flex_shrink_0()
             .flex()
             .items_center()
@@ -512,7 +512,7 @@ impl Render for StatusBarView {
                 .flex_shrink_0()
                 .items_center()
                 .gap(px(6.))
-                .h(px(24.))
+                .h(theme::ctl(24.))
                 .px_2()
                 .rounded(theme::r(5.))
                 .text_color(p.text_2)

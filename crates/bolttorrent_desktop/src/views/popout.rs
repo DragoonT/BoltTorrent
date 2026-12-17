@@ -236,7 +236,7 @@ fn open_as(
         window_background: WindowBackgroundAppearance::Opaque,
         titlebar: Some(TitlebarOptions {
             title: Some(title(panel).into()),
-            traffic_light_position: Some(chrome::lights(classic::TITLE_H)),
+            traffic_light_position: Some(chrome::lights(crate::theme::Fit::DESIGN.classic_title)),
             ..TitleBar::title_bar_options()
         }),
         window_min_size: Some(size(px(min_w), px(min_h))),
@@ -602,7 +602,7 @@ impl Render for PopView {
             .on_click(move |_, _, cx| cx.defer(move |cx| close(cx, panel)));
         let bar = div()
             .id("pop-title")
-            .h(px(classic::TITLE_H))
+            .h(px(crate::theme::Fit::DESIGN.classic_title))
             .flex_shrink_0()
             .flex()
             .items_center()

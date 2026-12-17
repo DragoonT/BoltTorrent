@@ -357,7 +357,7 @@ impl ListView {
         if !m.shown {
             return (m.backend(), Vec::new());
         }
-        let h = if m.view == ViewMode::Rows { theme::row_h(52.) } else { 34. };
+        let h = if m.view == ViewMode::Rows { theme::row_h(theme::grow(theme::fit().tablo_row)) } else { 34. };
         let first = ((-self.scroll.offset().y.as_f32() / h).floor() as usize).saturating_sub(1);
         let wanted: Vec<String> = self
             .rows
@@ -1284,7 +1284,7 @@ impl ListView {
                     }))
                     .flex_shrink_0()
                     .w(px(fit.search_w))
-                    .h(px(30.))
+                    .h(theme::ctl(30.))
                     .rounded(theme::r(6.))
                     .bg(p.raise_2)
                     .border_1()
@@ -1310,7 +1310,7 @@ impl ListView {
                                 Input::new(&state)
                                     .appearance(false)
                                     .bordered(false)
-                                    .h(px(26.))
+                                    .h(theme::ctl(26.))
                                     .px_0()
                                     .text_size(theme::fs(13.)),
                             ),
@@ -1350,7 +1350,7 @@ impl ListView {
                 div()
                     .id("list-create")
                     .flex_shrink_0()
-                    .size(px(32.))
+                    .size(theme::ctl(32.))
                     .rounded_full()
                     .border_1()
                     .border_color(p.line_2)
@@ -2036,7 +2036,7 @@ impl ListView {
             .py(px(28.))
             .child(
                 div()
-                    .size(px(36.))
+                    .size(theme::ctl(36.))
                     .mb(px(2.))
                     .rounded_full()
                     .border_1()
@@ -2379,7 +2379,7 @@ impl Render for ListView {
             if let Some(sel) = &f.selected
                 && let Some(i) = f.rows.iter().position(|t| &t.info_hash == sel)
             {
-                let h = if f.view == ViewMode::Rows { theme::row_h(52.) } else { 34. };
+                let h = if f.view == ViewMode::Rows { theme::row_h(theme::grow(theme::fit().tablo_row)) } else { 34. };
                 viewport::Rows::reveal(&self.scroll, i, h);
             }
             self.scrolled_to = f.selected.clone();
@@ -2519,7 +2519,7 @@ impl Render for ListView {
                     let Some(i) = this.cur_index(cx) else { return };
                     let h = this.rows[i].clone();
                     let rows = this.model.read(cx).view == ViewMode::Rows;
-                    let row_h = if rows { theme::row_h(52.) } else { 34. };
+                    let row_h = if rows { theme::row_h(theme::grow(theme::fit().tablo_row)) } else { 34. };
                     let at = viewport::Rows::under(&this.scroll, i, row_h);
                     this.open_row_menu(h, at, window, cx);
                 }))

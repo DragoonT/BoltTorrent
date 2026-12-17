@@ -141,7 +141,7 @@ fn run_options(args: cli::Args, prefs_path: Option<std::path::PathBuf>) -> app::
         prefs_path,
         start: args.start,
         offscreen: args.offscreen,
-        size: args.size.unwrap_or(theme::size::WINDOW_DEFAULT),
+        size: args.size.unwrap_or(theme::size::window_default()),
         shot: args.shot,
         film: args.film.map(|dir| crate::film::Film {
             dir,

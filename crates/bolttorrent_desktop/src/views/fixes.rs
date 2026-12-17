@@ -32,7 +32,7 @@ use crate::{
     theme::{self, KeyStop as _, Palette, size as sz},
     trouble,
     views::{
-        classic::STATUS_H,
+        classic::status_h,
         details,
         dialogs::{inert_cover, press_shade, scroll_thumb, tip},
     },
@@ -1370,8 +1370,8 @@ impl Render for FixesView {
         let badge = at.map_or_else(
             // Not drawn yet (the first frame): about where it will be.
             || match look {
-                Look::Tablo => (vw - 290., 8., vw - 240., sz::TITLE_BAR - 8.),
-                Look::Classic => (12., vh - STATUS_H, 90., vh),
+                Look::Tablo => (vw - 290., 8., vw - 240., sz::title_bar() - 8.),
+                Look::Classic => (12., vh - status_h(), 90., vh),
             },
             |b| {
                 (

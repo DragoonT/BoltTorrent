@@ -47,8 +47,12 @@ use super::{
 
 pub use crate::layout::Column as Col;
 
-pub const HEAD_H: f32 = 32.;
-pub const ROW_H: f32 = 34.;
+pub fn head_height() -> f32 {
+    theme::grow(theme::fit().head)
+}
+pub fn row_height() -> f32 {
+    theme::grow(theme::fit().row)
+}
 
 /// A header being dragged to another place among the columns.
 #[derive(Clone, Copy)]
@@ -1019,7 +1023,7 @@ impl ClassicView {
             .id("cl-head")
             .relative()
             .flex_shrink_0()
-            .h(px(HEAD_H))
+            .h(px(head_height()))
             .flex()
             .items_center()
             .gap(px(GAP))
@@ -1240,7 +1244,7 @@ impl ClassicView {
             .debug_selector(|| format!("torrent-row-{h}"))
             .relative()
             .flex_shrink_0()
-            .h(px(theme::row_h(ROW_H)))
+            .h(px(theme::row_h(row_height())))
             .font_features(theme::tnum())
             .flex()
             .items_center()
@@ -1858,7 +1862,7 @@ impl ClassicView {
                 && let Some(i) = f.rows.iter().position(|t| &t.info_hash == sel)
                 && let Some(i) = groups::line_of(&f.lines, i)
             {
-                let h = theme::row_h(ROW_H);
+                let h = theme::row_h(row_height());
                 // The first row of a group shows with its heading.
                 if i > 0 && matches!(f.lines[i - 1], Line::Head(_)) {
                     crate::views::list::viewport::Rows::reveal(&self.scroll, i - 1, h);
@@ -1894,7 +1898,7 @@ impl ClassicView {
                 .track_scroll(&self.scroll)
                 .flex()
                 .flex_col();
-            let shown = crate::views::list::viewport::Rows::new(&self.scroll, f.lines.len(), theme::row_h(ROW_H), window);
+            let shown = crate::views::list::viewport::Rows::new(&self.scroll, f.lines.len(), theme::row_h(row_height()), window);
             list = list.children(shown.before());
             for &line in &f.lines[shown.range.clone()] {
                 let i = match line {
@@ -2007,7 +2011,7 @@ impl ClassicView {
                 let at = crate::views::list::viewport::Rows::under(
                     &this.scroll,
                     groups::line_of(&this.lines, i).unwrap_or(i),
-                    theme::row_h(ROW_H),
+                    theme::row_h(row_height()),
                 );
                 this.open_row_menu(h, at, true, window, cx);
             }))
@@ -2090,7 +2094,7 @@ impl ClassicView {
             .child(
                 div()
                     .absolute()
-                    .top(px(HEAD_H))
+                    .top(px(head_height()))
                     .bottom_0()
                     .right_0()
                     .w(px(10.))

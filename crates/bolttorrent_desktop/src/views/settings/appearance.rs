@@ -1183,7 +1183,7 @@ impl SettingsView {
                     .font_family(now)
                     .text_size(theme::fs(12.5))
                     .text_color(p.text)
-                    .child(now),
+                    .child(theme::font_name(now)),
             )
             .child(theme::svg_icon("chevrons-up-down", 16., p.text_3))
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -1218,8 +1218,8 @@ impl SettingsView {
                         .line_height(theme::fs(16.))
                         .text_color(p.amber)
                         .child(match lang() {
-                            Lang::En => format!("“{f}” is not installed; {now} stands in."),
-                            Lang::Ru => format!("Шрифта «{f}» нет в\u{a0}системе\u{a0}— вместо него {now}"),
+                            Lang::En => format!("“{f}” is not installed; {} stands in.", theme::font_name(now)),
+                            Lang::Ru => format!("Шрифта «{f}» нет в\u{a0}системе\u{a0}— вместо него {}", theme::font_name(now)),
                         }),
                 )
             });
@@ -1256,8 +1256,8 @@ impl SettingsView {
             };
             let label = if save.is_none() {
                 match lang() {
-                    Lang::En => format!("{family} · default"),
-                    Lang::Ru => format!("{family} · по умолчанию"),
+                    Lang::En => format!("{} · default", theme::font_name(family)),
+                    Lang::Ru => format!("{} · по умолчанию", theme::font_name(family)),
                 }
             } else {
                 family.to_owned()
@@ -1898,8 +1898,10 @@ fn slot_font(slot: FontSlot) -> &'static str {
 fn quick_fonts(slot: FontSlot, names: &'static [String]) -> Vec<(&'static str, Option<String>)> {
     let (default, choices): (&'static str, &[&[&str]]) = match slot {
         FontSlot::Text => (
-            theme::INTER,
+            theme::default_text(),
             &[
+                // On a Mac, where the system's font is the default, the bundled one.
+                &[theme::INTER],
                 &["Segoe UI Variable Text", "Segoe UI Variable"],
                 &["Segoe UI"],
                 &["SF Pro Text", "SF Pro"],
@@ -1908,8 +1910,9 @@ fn quick_fonts(slot: FontSlot, names: &'static [String]) -> Vec<(&'static str, O
             ],
         ),
         FontSlot::Display => (
-            theme::INTER_DISPLAY,
+            theme::default_display(),
             &[
+                &[theme::INTER_DISPLAY],
                 &[theme::INTER],
                 &["Segoe UI Variable Display", "Segoe UI Variable"],
                 &["Segoe UI"],

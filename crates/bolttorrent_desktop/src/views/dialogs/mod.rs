@@ -218,7 +218,9 @@ pub struct Frame {
 
 /// The room a dialog leaves above it: the title bar stays in sight (and its window buttons in
 /// reach) with a margin under it.
-pub const DIALOG_TOP: f32 = sz::TITLE_BAR + 8.;
+pub fn dialog_top() -> f32 {
+    sz::title_bar() + 8.
+}
 /// The room a dialog leaves at the window's bottom and sides.
 pub const DIALOG_EDGE: f32 = 24.;
 
@@ -425,7 +427,7 @@ fn dialog_with<V: 'static>(
     let At { v, leaving } = f.at;
     let (c1, c2, c3, c4) = (close.clone(), close.clone(), close.clone(), close);
     let caps = crate::chrome::CAPTIONS;
-    let max_h = (window.viewport_size().height - px(DIALOG_TOP + DIALOG_EDGE)).max(px(200.));
+    let max_h = (window.viewport_size().height - px(dialog_top() + DIALOG_EDGE)).max(px(200.));
     let body_scrolls = f.body_scrolls;
     // The scroll of a body the dialog scrolls itself: kept while the dialog is drawn, so its
     // thumb shows how much is below (a short window, bigger text); a new opening starts at
@@ -596,14 +598,14 @@ fn dialog_with<V: 'static>(
                     .top_0()
                     .left_0()
                     .right(px(caps))
-                    .h(px(sz::TITLE_BAR))
+                    .h(px(sz::title_bar()))
                     .on_click(cx.listener(move |this, _, window, cx| c3(this, window, cx))),
             )
             .child(
                 div()
                     .id(SharedString::from(format!("{id}-out")))
                     .absolute()
-                    .top(px(sz::TITLE_BAR))
+                    .top(px(sz::title_bar()))
                     .left_0()
                     .right_0()
                     .bottom_0()
@@ -625,7 +627,7 @@ fn dialog_with<V: 'static>(
                 .flex()
                 .items_center()
                 .justify_center()
-                .pt(px(DIALOG_TOP))
+                .pt(px(dialog_top()))
                 .px(px(DIALOG_EDGE))
                 .pb(px(DIALOG_EDGE))
                 .child(card),

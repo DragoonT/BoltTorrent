@@ -159,7 +159,8 @@ fn open_on(
     prefs.appearance.motion = crate::appearance::MotionPref::Reduced;
     let model = cx.new(|cx| AppModel::new_with_prefs(backend, prefs, None, start, cx));
     let m = model.clone();
-    let (w, h) = crate::theme::size::WINDOW_DEFAULT;
+    // The same window on every system: the checks below point at places in it.
+    let (w, h) = crate::theme::Fit::DESIGN.window;
     let window = cx.open_window(
         gpui_kit::size(gpui_kit::px(w), gpui_kit::px(h)),
         |window, cx| {

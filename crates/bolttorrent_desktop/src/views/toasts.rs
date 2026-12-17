@@ -289,7 +289,7 @@ fn corner(m: &AppModel, window: &Window, cx: &gpui_kit::App) -> Spot {
     use crate::layout::{InspectorDock, LIST_MIN};
     let vp = window.viewport_size();
     let (vw, vh) = (vp.width.as_f32(), vp.height.as_f32());
-    let plain = Spot::right(16., size::STATUS_BAR + 12.);
+    let plain = Spot::right(16., size::status_bar() + 12.);
     match m.look() {
         Look::Classic => crate::views::classic::toast_room(
             &m.prefs.layout.classic,

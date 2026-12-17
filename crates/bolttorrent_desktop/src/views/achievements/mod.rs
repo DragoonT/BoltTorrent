@@ -806,7 +806,7 @@ impl Render for AchievementsView {
         // As tall as the window leaves, whatever the header takes at the text size in use: the
         // body asks for all of it and gives way to the card's height (`body_scrolls`), so the
         // grid scrolls and the dialog never scrolls around it.
-        let body_h = (vh - dialogs::DIALOG_TOP - dialogs::DIALOG_EDGE).max(240.);
+        let body_h = (vh - dialogs::dialog_top() - dialogs::DIALOG_EDGE).max(240.);
         let body = div()
             .h(px(body_h))
             .flex_shrink(1.)

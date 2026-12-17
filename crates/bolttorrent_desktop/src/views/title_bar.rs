@@ -1018,7 +1018,7 @@ impl Render for TitleBarView {
             .id("tb-pill")
             .debug_selector(|| "tb-pill".into())
             .occlude()
-            .h(px(28.))
+            .h(theme::ctl(28.))
             .px(px(8.))
             .rounded(theme::r(8.))
             .flex()
@@ -1057,7 +1057,7 @@ impl Render for TitleBarView {
                 .occlude()
                 .relative()
                 .flex_shrink_0()
-                .h(px(28.))
+                .h(theme::ctl(28.))
                 .px(px(10.))
                 .rounded(theme::r(8.))
                 .border_1()
@@ -1087,7 +1087,7 @@ impl Render for TitleBarView {
         // Short of room it drops its shortcut, then its word: a square with the magnifier.
         let palette_face = div()
             .flex_shrink_0()
-            .h(px(28.))
+            .h(theme::ctl(28.))
             .map(|d| {
                 if fit.word {
                     d.pl(px(10.)).pr(px(8.))
@@ -1143,7 +1143,7 @@ impl Render for TitleBarView {
         let quiet_face = div()
             .flex_shrink_0()
             .when(quiet_on, |d| {
-                d.h(px(28.))
+                d.h(theme::ctl(28.))
                     .px(px(9.))
                     .rounded(theme::r(7.))
                     .border_1()
@@ -1152,7 +1152,7 @@ impl Render for TitleBarView {
                     .text_size(theme::fs(12.))
                     .font_weight(FontWeight::SEMIBOLD)
             })
-            .when(!quiet_on, |d| d.w(px(34.)).h(px(32.)).rounded(theme::r(6.)))
+            .when(!quiet_on, |d| d.w(px(34.)).h(theme::ctl(32.)).rounded(theme::r(6.)))
             .flex()
             .items_center()
             .justify_center()
@@ -1214,7 +1214,7 @@ impl Render for TitleBarView {
             div()
                 .flex_shrink_0()
                 .w(px(34.))
-                .h(px(32.))
+                .h(theme::ctl(32.))
                 .rounded(theme::r(6.))
                 .flex()
                 .items_center()
@@ -1342,7 +1342,7 @@ impl Render for TitleBarView {
                     cx.propagate();
                 }
             }))
-            .h(px(size::TITLE_BAR))
+            .h(px(size::title_bar()))
             .flex_shrink_0()
             .border_b_1()
             .border_color(p.line)

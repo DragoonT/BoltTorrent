@@ -72,7 +72,7 @@ fn long_lists_scroll_to_both_ends_then_filter_without_stale_spacers(cx: &mut Tes
         assert_ne!(first, last);
         let y = row_center(&mut w, &last).y.as_f32();
         assert!(
-            y > 0. && y < crate::theme::size::WINDOW_DEFAULT.1,
+            y > 0. && y < crate::theme::Fit::DESIGN.window.1,
             "last row y={y} {look:?} {view:?}"
         );
         w.clip(&first);

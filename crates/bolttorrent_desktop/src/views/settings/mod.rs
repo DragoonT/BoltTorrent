@@ -80,7 +80,7 @@ use crate::{
     theme::{self, Palette, size as sz},
     views::{
         dialogs::{
-            At, DIALOG_EDGE, DIALOG_TOP, DialogFocus, Menus, Shown, card_at, close_button,
+            At, DIALOG_EDGE, dialog_top, DialogFocus, Menus, Shown, card_at, close_button,
             icon_button, inert_cover, press_shade, scroll_thumb, smoke_still, tip,
         },
         smoke,
@@ -2365,7 +2365,7 @@ impl SettingsView {
     ) -> AnyElement {
         let caps = crate::chrome::CAPTIONS;
         let max_w = (window.viewport_size().width - px(2. * DIALOG_EDGE)).max(px(640.));
-        let max_h = (window.viewport_size().height - px(DIALOG_TOP + DIALOG_EDGE)).max(px(360.));
+        let max_h = (window.viewport_size().height - px(dialog_top() + DIALOG_EDGE)).max(px(360.));
         let leaving = at.leaving;
         let focus: FocusHandle = self.focus.handle.clone();
         // `.g-hic`: the section's icon on a quiet tile before its name.
@@ -2572,7 +2572,7 @@ impl SettingsView {
                         .top_0()
                         .left_0()
                         .right(px(caps))
-                        .h(px(sz::TITLE_BAR))
+                        .h(px(sz::title_bar()))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.menus.close();
                             this.close(window, cx)
@@ -2582,7 +2582,7 @@ impl SettingsView {
                     div()
                         .id("settings-out")
                         .absolute()
-                        .top(px(sz::TITLE_BAR))
+                        .top(px(sz::title_bar()))
                         .left_0()
                         .right_0()
                         .bottom_0()
@@ -2608,7 +2608,7 @@ impl SettingsView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .pt(px(DIALOG_TOP))
+                    .pt(px(dialog_top()))
                     .px(px(DIALOG_EDGE))
                     .pb(px(DIALOG_EDGE))
                     // Tab and Shift+Tab go round the card's boxes, never to the window under it.
