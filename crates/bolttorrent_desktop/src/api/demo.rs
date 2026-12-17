@@ -3259,6 +3259,25 @@ impl DemoBackend {
         t.t.info_hash.clone()
     }
 
+    /// A .torrent of `files` files, a hundred in a folder, to open in the add dialog.
+    #[cfg(test)]
+    pub fn big_preview(&self, files: usize) -> Source {
+        let source = Source::File("C:\\big.torrent".into());
+        let mut s = self.state.lock();
+        s.preview(&source, None);
+        s.previews.get_mut(source.key()).expect("made just now").files = (0..files)
+            .map(|i| MockFile {
+                path: vec![
+                    "Archive".into(),
+                    format!("Folder {:03}", i / 100),
+                    format!("Chapter {i:05} of the archive.txt"),
+                ],
+                length: 1000 + i as u64,
+            })
+            .collect();
+        source
+    }
+
     /// Fills the first feed with `n` articles, each a minute older than the one before.
     #[cfg(test)]
     pub fn big_feed(&self, n: usize) {

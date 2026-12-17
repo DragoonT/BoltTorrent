@@ -13,8 +13,8 @@ Please update from 2.1.0: its updater could leave the program folder to be delet
 
 - Updates are safe: they never delete the installed program, wait until files are moved, and start
   BoltTorrent again if something goes wrong.
-- Air: a tracker can no longer learn your real address through its certificate. A tracker whose
-  certificate chain is incomplete is refused.
+- A tracker can no longer learn, through its certificate, the address that Air or a proxy hides. A
+  tracker whose certificate chain is incomplete is refused.
 - Torrents come over from qBittorrent with their folders, trackers, categories, limits and counters
   (**Settings → Downloads**, or the line over an empty Intake).
 - Air's VPN adapter is picked from a list in **Settings → Network** and changes without a restart.
@@ -34,7 +34,7 @@ Please update from 2.1.0: its updater could leave the program folder to be delet
 - The time the computer was asleep no longer counts toward seeding limits.
 - Windows warns a minute before sleep or shutdown after downloads, with a Cancel button.
 - Lists with thousands of torrents, files, peers and articles stay quick, and long lists start several
-  times faster.
+  times faster. In the add dialog the wheel over a long file list moves only the list.
 - The lock covers every window and stays after a restart. Panel windows go to the tray and come back
   with the main one.
 - RSS rules without feeds take nothing, failed downloads are tried again, and the same torrent is never

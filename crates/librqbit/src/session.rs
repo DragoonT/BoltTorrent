@@ -708,6 +708,17 @@ impl PeerDiscovery {
     }
 }
 
+/// BoltTorrent: the start of a session's HTTP client. On Windows it checks certificates with the
+/// same library as `bound_net` (vendor/schannel). The other one lets Windows look up revocation
+/// and missing issuers by itself, at addresses the server's certificate names: past the proxy and
+/// past the adapter, so a tracker could learn the address they hide.
+pub(crate) fn http_client_builder() -> reqwest::ClientBuilder {
+    let builder = reqwest::Client::builder();
+    #[cfg(windows)]
+    let builder = builder.tls_backend_native();
+    builder
+}
+
 impl Session {
     /// Create a new session with default options.
     /// The passed in folder will be used as a default unless overridden per torrent.
@@ -850,10 +861,10 @@ impl Session {
                 let builder = if let Some(proxy_url) = proxy_url {
                     let proxy = reqwest::Proxy::all(proxy_url)
                         .context("error creating socks5 proxy for HTTP")?;
-                    reqwest::Client::builder().proxy(proxy)
+                    http_client_builder().proxy(proxy)
                 } else {
                     #[allow(unused_mut)]
-                    let mut b = reqwest::Client::builder();
+                    let mut b = http_client_builder();
                     #[cfg(not(windows))]
                     if let Some(bd) = opts.bind_device_name.as_ref() {
                         b = b.interface(bd);

@@ -638,6 +638,15 @@ mod tests {
             let url = Url::parse(&tracker_url).unwrap();
             let answer = TrackerNet::http_get(&*net, url).await;
             assert_eq!(answer.is_ok(), insecure, "{:?}", answer.err());
+
+            // The session's other client: Intake's trackers behind a proxy, web seeds.
+            let client = crate::session::http_client_builder()
+                .no_proxy()
+                .danger_accept_invalid_certs(insecure)
+                .build()
+                .unwrap();
+            let answer = client.get(&tracker_url).send().await;
+            assert_eq!(answer.is_ok(), insecure, "{:?}", answer.err());
         }
         assert_eq!(asked.load(Ordering::SeqCst), 0, "asked outside the adapter");
     }

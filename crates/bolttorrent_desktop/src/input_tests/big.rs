@@ -8,10 +8,10 @@ use gpui_kit::{Modifiers, TestAppContext, point, px};
 use super::{Win, open_on};
 use crate::{
     api::{
-        Backend as _, Kind, SavedTab, SearchResult, SearchSession,
+        Backend as _, Kind, SavedTab, SearchResult, SearchSession, Source,
         demo::{DemoBackend, DemoOptions},
     },
-    model::{DetailsTab, PaneTab, StartOptions},
+    model::{DetailsTab, Gate, PaneTab, StartOptions},
     prefs::{Look, Prefs},
 };
 
@@ -37,6 +37,21 @@ fn details(w: &mut Win, hash: &str, tab: DetailsTab) {
     w.frames(2);
 }
 
+/// The add dialog with the files of `source` on screen.
+fn add_dialog(w: &mut Win, source: Source) {
+    w.update_model(|m, cx| {
+        let gate = Gate {
+            kind: Kind::Intake,
+            source: Some(source),
+        };
+        m.open_gate(Some(gate), cx);
+    });
+    w.tick_until("the files are listed", |w| {
+        w.frames(1);
+        w.drawn("g-file-0")
+    });
+}
+
 #[gpui_kit::test]
 #[ignore = "a measurement, not a check"]
 fn numbers(cx: &mut TestAppContext) {
@@ -49,6 +64,13 @@ fn numbers(cx: &mut TestAppContext) {
         details(&mut w, &hash, DetailsTab::Files);
         let ms = frame_ms(&mut w);
         println!("files {n}: {ms:.1} ms a frame (Overview: {base:.1} ms)");
+    }
+    for n in [100, 20_000] {
+        let b = demo();
+        let source = b.big_preview(n);
+        let mut w = open_on(cx, Look::Tablo, b, Prefs::default(), StartOptions::default());
+        add_dialog(&mut w, source);
+        println!("add dialog {n}: {:.1} ms a frame", frame_ms(&mut w));
     }
     for n in [30, 3_000] {
         let b = demo();
@@ -144,6 +166,35 @@ fn files_of_a_big_torrent_are_drawn_where_they_are_seen(cx: &mut TestAppContext)
     assert!(rows.iter().any(|r| r.1 < 600.) && rows.iter().any(|r| r.2 > 600.));
     wheel(&mut w, at, -1_000_000.);
     assert_eq!(drawn(&mut w, "ft-line-", N).last().unwrap().0, N - 1);
+}
+
+/// The add dialog's list: a file far down can be reached.
+#[gpui_kit::test]
+fn files_of_the_add_dialog_are_drawn_where_they_are_seen(cx: &mut TestAppContext) {
+    const N: usize = 3_000;
+    let b = demo();
+    let source = b.big_preview(N);
+    let mut w = open_on(cx, Look::Tablo, b, Prefs::default(), StartOptions::default());
+    add_dialog(&mut w, source);
+    let first = w.cx.debug_bounds("g-file-0").expect("the first file");
+    let at = (first.center().x.as_f32(), first.center().y.as_f32() + 60.);
+    let rows = drawn(&mut w, "g-file-", N);
+    assert!(rows[0].0 == 0 && rows.len() < 60, "{} rows", rows.len());
+    // One turn of the wheel moves the list alone, not the dialog with it.
+    let below = |w: &mut Win| w.cx.debug_bounds("g-more").expect("the options").top();
+    let stood = below(&mut w);
+    wheel(&mut w, at, -60.);
+    assert_eq!(drawn(&mut w, "g-file-", N)[0].1, rows[0].1 - 60.);
+    assert_eq!(below(&mut w), stood);
+    wheel(&mut w, at, -20_000.);
+    let rows = drawn(&mut w, "g-file-", N);
+    assert!(rows[0].0 > 500 && rows.len() < 60, "{:?}", rows[0]);
+    wheel(&mut w, at, -1_000_000.);
+    assert_eq!(drawn(&mut w, "g-file-", N).last().unwrap().0, N - 1);
+    assert_eq!(below(&mut w), stood);
+    // At its end the wheel goes on to the dialog.
+    wheel(&mut w, at, -60.);
+    assert_eq!(below(&mut w), stood - px(60.));
 }
 
 #[gpui_kit::test]

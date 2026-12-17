@@ -29,6 +29,7 @@ use crate::{
             folder_box, glyph_el, hint, input_frame, note, rich, scroll_thumb, select, tinted, tip,
             wait,
         },
+        list::viewport::{Lines, line_key},
         tree::{Node, TreeFile, build as build_tree},
     },
 };
@@ -123,7 +124,9 @@ pub struct GateView {
     seen: Option<Gate>,
     kind: Kind,
     source: Option<Source>,
-    preview: Option<Preview>,
+    preview: Option<Rc<Preview>>,
+    /// The files of `preview`, worked out once: a torrent may have thousands.
+    listed: Rc<Listed>,
     loading: bool,
     error: Option<String>,
     /// The link box's complaint.
@@ -155,6 +158,7 @@ pub struct GateView {
     excluded: BTreeSet<u32>,
     body_scroll: ScrollHandle,
     files_scroll: ScrollHandle,
+    file_lines: Lines,
     /// «Ещё параметры» opened or closed by hand; `None` follows the window (open only when it
     /// is tall, `OPTS_OPEN_H`).
     opts_open: Option<bool>,
@@ -163,8 +167,70 @@ pub struct GateView {
 /// From this window height the options under «Ещё параметры» start open.
 const OPTS_OPEN_H: f32 = 900.;
 /// Up to this many rows the file list grows with the body, which alone scrolls; a longer one
-/// keeps a box of its own (drawing thousands of rows every frame would be slow).
+/// keeps a box of its own and draws only the rows in sight.
 const ROWS_GROW: usize = 200;
+
+/// The files of a preview as the dialog shows them.
+#[derive(Default)]
+struct Listed {
+    files: Vec<TreeFile>,
+    /// The files by folders, a lone top folder unwrapped.
+    top: Option<Node>,
+    /// For Air: what the check of the folder said of each.
+    statuses: HashMap<u32, Status>,
+}
+
+impl Listed {
+    fn of(preview: &Preview) -> Self {
+        let files: Vec<TreeFile> = preview
+            .files
+            .iter()
+            .map(|f| TreeFile {
+                index: f.index,
+                path: f.path.clone(),
+                length: f.length,
+                have: None,
+            })
+            .collect();
+        let mut statuses = HashMap::new();
+        if let Some(c) = &preview.air {
+            let missing: HashSet<&str> = c.missing.iter().map(String::as_str).collect();
+            let wrong_size: HashSet<&str> = c.wrong_size.iter().map(String::as_str).collect();
+            for f in &files {
+                let rel = f.path.join("\\");
+                let status = if missing.contains(rel.as_str()) {
+                    Status::Missing
+                } else if wrong_size.contains(rel.as_str()) {
+                    Status::Size
+                } else {
+                    Status::Ok
+                };
+                statuses.insert(f.index, status);
+            }
+        }
+        Self {
+            top: Some(build_tree(files.clone())),
+            files,
+            statuses,
+        }
+    }
+}
+
+/// One row of the file tree as it is unfolded now.
+#[derive(Clone, Copy)]
+enum Line<'a> {
+    Dir(&'a Node, usize),
+    File(&'a TreeFile, usize),
+}
+
+impl Line<'_> {
+    fn key(&self) -> u64 {
+        match self {
+            Line::Dir(d, _) => line_key(&d.id),
+            Line::File(f, _) => line_key(f.index),
+        }
+    }
+}
 
 const RATIOS: [Option<f32>; 5] = [Some(1.0), Some(1.5), Some(2.0), Some(3.0), None];
 
@@ -187,7 +253,11 @@ fn ratio_label(r: Option<f32>) -> String {
         None => L("no limit", "без предела").to_owned(),
         Some(r) if (r * 10.0).fract().abs() < 0.001 => {
             let s = format!("{r:.1}×");
-            if lang() == Lang::Ru { s.replace('.', ",") } else { s }
+            if lang() == Lang::Ru {
+                s.replace('.', ",")
+            } else {
+                s
+            }
         }
         Some(r) => crate::format::ratio(f64::from(r)),
     }
@@ -205,6 +275,7 @@ impl GateView {
             kind: Kind::Intake,
             source: None,
             preview: None,
+            listed: Rc::default(),
             loading: false,
             error: None,
             src_error: None,
@@ -227,6 +298,7 @@ impl GateView {
             excluded: BTreeSet::new(),
             body_scroll: ScrollHandle::new(),
             files_scroll: ScrollHandle::new(),
+            file_lines: Lines::default(),
             opts_open: None,
         }
     }
@@ -367,7 +439,8 @@ impl GateView {
                                 this.sel = offered.into_iter().collect();
                             }
                         }
-                        this.preview = Some(p);
+                        this.listed = Rc::new(Listed::of(&p));
+                        this.preview = Some(Rc::new(p));
                     }
                     Err(e) => this.error = Some(format!("{e:#}")),
                 }
@@ -1042,208 +1115,219 @@ impl GateView {
             )
     }
 
+    fn is_open(&self, d: &Node, depth: usize) -> bool {
+        (depth < 2) != self.toggled.contains(&d.id)
+    }
+
     /// The rows of the file tree (FileTree.tsx), flattened.
-    #[allow(clippy::too_many_arguments)]
-    fn tree_rows(
+    fn unfold<'a>(&self, node: &'a Node, depth: usize, out: &mut Vec<Line<'a>>) {
+        for d in &node.dirs {
+            out.push(Line::Dir(d, depth));
+            if self.is_open(d, depth) {
+                self.unfold(d, depth + 1, out);
+            }
+        }
+        out.extend(node.files.iter().map(|f| Line::File(f, depth)));
+    }
+
+    fn tree_row(
         &self,
-        node: &Node,
-        depth: usize,
+        line: Line,
         editable: bool,
         statuses: &HashMap<u32, Status>,
         p: &Palette,
         cx: &mut Context<Self>,
-        out: &mut Vec<AnyElement>,
-    ) {
+    ) -> AnyElement {
         let hover = p.raise;
-        for d in &node.dirs {
-            let files: Vec<u32> = d.all().iter().map(|f| f.index).collect();
-            let size_all: u64 = d.all().iter().map(|f| f.length).sum();
-            let on: Vec<u32> = if editable {
-                files
-                    .iter()
-                    .copied()
-                    .filter(|i| self.sel.contains(i))
-                    .collect()
-            } else {
-                files.clone()
-            };
-            let size: u64 = if editable {
-                d.all()
-                    .iter()
-                    .filter(|f| self.sel.contains(&f.index))
-                    .map(|f| f.length)
-                    .sum()
-            } else {
-                size_all
-            };
-            let open = (depth < 2) != self.toggled.contains(&d.id);
-            let id = d.id.clone();
-            let label = div()
-                .flex()
-                .items_center()
-                .gap(px(4.))
-                .min_w_0()
-                .child(
-                    crate::theme::svg_icon(
-                        if open { "folder-open" } else { "folder" },
-                        16.,
-                        p.text_3,
+        match line {
+            Line::Dir(d, depth) => {
+                let files: Vec<u32> = d.all().iter().map(|f| f.index).collect();
+                let size_all: u64 = d.all().iter().map(|f| f.length).sum();
+                let on: Vec<u32> = if editable {
+                    files
+                        .iter()
+                        .copied()
+                        .filter(|i| self.sel.contains(i))
+                        .collect()
+                } else {
+                    files.clone()
+                };
+                let size: u64 = if editable {
+                    d.all()
+                        .iter()
+                        .filter(|f| self.sel.contains(&f.index))
+                        .map(|f| f.length)
+                        .sum()
+                } else {
+                    size_all
+                };
+                let open = self.is_open(d, depth);
+                let id = d.id.clone();
+                let label = div()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.))
+                    .min_w_0()
+                    .child(
+                        crate::theme::svg_icon(
+                            if open { "folder-open" } else { "folder" },
+                            16.,
+                            p.text_3,
+                        )
+                        .mr(px(2.)),
                     )
-                    .mr(px(2.)),
-                )
-                .child(div().min_w_0().truncate().child(d.name.clone()));
-            let all_on = on.len() == files.len();
-            let twisty_hover = p.raise_2;
-            let row = div()
-                .id(SharedString::from(format!("ft-{}", d.id)))
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .pl(px(depth as f32 * 18.))
-                .pr(px(12.))
-                .py(px(3.))
-                .min_h(px(30.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_size(theme::fs(13.))
-                .hover(move |s| s.bg(hover))
-                .child(
-                    div()
-                        .id(SharedString::from(format!("ft-tw-{}", d.id)))
-                        .flex_shrink_0()
-                        .size(px(24.))
-                        .ml(px(-4.))
-                        .rounded(theme::r(4.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_color(p.text_3)
-                        .cursor_pointer()
-                        .key_stop()
-                        .hover(move |s| s.bg(twisty_hover))
-                        .child(glyph_el(
-                            if open {
-                                glyph::CHEVRON_DOWN
-                            } else {
-                                glyph::CHEVRON_RIGHT
-                            },
-                            12.,
-                        ))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if !this.toggled.remove(&id) {
-                                this.toggled.insert(id.clone());
-                            }
-                            cx.notify();
-                        })),
-                )
-                .map(|this| {
-                    if editable {
-                        let files = files.clone();
-                        this.child(
-                            check(
-                                SharedString::from(format!("ft-ck-{}", d.id)),
-                                all_on,
-                                !on.is_empty(),
-                                label,
-                                p,
-                            )
-                            .flex_1()
-                            .on_click(cx.listener(
-                                move |this, _, _, cx| {
-                                    for f in &files {
-                                        if all_on {
-                                            this.sel.remove(f);
-                                        } else {
-                                            this.sel.insert(*f);
-                                        }
-                                    }
-                                    cx.notify();
-                                },
-                            )),
-                        )
-                    } else {
-                        this.child(label.flex_1())
-                    }
-                })
-                .child(size_cell(bytes(size), p));
-            out.push(row.into_any_element());
-            if open {
-                self.tree_rows(d, depth + 1, editable, statuses, p, cx, out);
-            }
-        }
-        for f in &node.files {
-            let name = f.path.last().cloned().unwrap_or_default();
-            let on = !editable || self.sel.contains(&f.index);
-            let index = f.index;
-            let row = div()
-                .id(SharedString::from(format!("ft-f-{}", f.index)))
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .pl(px(depth as f32 * 18. + 24.))
-                .pr(px(12.))
-                .py(px(3.))
-                .min_h(px(30.))
-                .text_size(theme::fs(13.))
-                .hover(move |s| s.bg(hover))
-                .map(|this| {
-                    if editable {
-                        this.child(
-                            check(
-                                SharedString::from(format!("ft-fc-{}", f.index)),
-                                on,
-                                false,
-                                div()
-                                    .text_color(if on { p.text } else { p.text_3 })
-                                    .child(name.clone()),
-                                p,
-                            )
-                            .flex_1()
-                            .on_click(cx.listener(
-                                move |this, _, _, cx| {
-                                    if !this.sel.remove(&index) {
-                                        this.sel.insert(index);
-                                    }
-                                    cx.notify();
-                                },
-                            )),
-                        )
-                    } else {
-                        this.child(div().flex_1().min_w_0().truncate().child(name.clone()))
-                    }
-                })
-                .when_some(
-                    statuses.get(&f.index).copied().filter(|s| *s != Status::Ok),
-                    |this, s| {
-                        this.child(
-                            div()
-                                .flex_shrink_0()
-                                .text_size(theme::fs(11.))
-                                .whitespace_nowrap()
-                                .text_color(p.red)
-                                .child(if s == Status::Missing {
-                                    L("missing on disk", "нет на диске")
+                    .child(div().min_w_0().truncate().child(d.name.clone()));
+                let all_on = on.len() == files.len();
+                let twisty_hover = p.raise_2;
+                let row = div()
+                    .id(SharedString::from(format!("ft-{}", d.id)))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .pl(px(depth as f32 * 18.))
+                    .pr(px(12.))
+                    .py(px(3.))
+                    .min_h(px(30.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_size(theme::fs(13.))
+                    .hover(move |s| s.bg(hover))
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("ft-tw-{}", d.id)))
+                            .flex_shrink_0()
+                            .size(px(24.))
+                            .ml(px(-4.))
+                            .rounded(theme::r(4.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_color(p.text_3)
+                            .cursor_pointer()
+                            .key_stop()
+                            .hover(move |s| s.bg(twisty_hover))
+                            .child(glyph_el(
+                                if open {
+                                    glyph::CHEVRON_DOWN
                                 } else {
-                                    L("size differs", "другой размер")
-                                }),
-                        )
-                    },
-                )
-                // Left out by the excluded names of Settings → Downloads.
-                .when(
-                    editable && !on && self.excluded.contains(&f.index),
-                    |this| {
-                        this.child(
-                            div()
-                                .flex_shrink_0()
-                                .text_size(theme::fs(11.))
-                                .whitespace_nowrap()
-                                .text_color(p.text_3)
-                                .child(L("excluded by name", "исключён по имени")),
-                        )
-                    },
-                )
-                .child(size_cell(bytes(f.length), p));
-            out.push(row.into_any_element());
+                                    glyph::CHEVRON_RIGHT
+                                },
+                                12.,
+                            ))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if !this.toggled.remove(&id) {
+                                    this.toggled.insert(id.clone());
+                                }
+                                cx.notify();
+                            })),
+                    )
+                    .map(|this| {
+                        if editable {
+                            let files = files.clone();
+                            this.child(
+                                check(
+                                    SharedString::from(format!("ft-ck-{}", d.id)),
+                                    all_on,
+                                    !on.is_empty(),
+                                    label,
+                                    p,
+                                )
+                                .flex_1()
+                                .on_click(cx.listener(
+                                    move |this, _, _, cx| {
+                                        for f in &files {
+                                            if all_on {
+                                                this.sel.remove(f);
+                                            } else {
+                                                this.sel.insert(*f);
+                                            }
+                                        }
+                                        cx.notify();
+                                    },
+                                )),
+                            )
+                        } else {
+                            this.child(label.flex_1())
+                        }
+                    })
+                    .child(size_cell(bytes(size), p));
+                row.into_any_element()
+            }
+            Line::File(f, depth) => {
+                let name = f.path.last().cloned().unwrap_or_default();
+                let on = !editable || self.sel.contains(&f.index);
+                let index = f.index;
+                let row = div()
+                    .id(SharedString::from(format!("ft-f-{}", f.index)))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .pl(px(depth as f32 * 18. + 24.))
+                    .pr(px(12.))
+                    .py(px(3.))
+                    .min_h(px(30.))
+                    .text_size(theme::fs(13.))
+                    .hover(move |s| s.bg(hover))
+                    .map(|this| {
+                        if editable {
+                            this.child(
+                                check(
+                                    SharedString::from(format!("ft-fc-{}", f.index)),
+                                    on,
+                                    false,
+                                    div()
+                                        .text_color(if on { p.text } else { p.text_3 })
+                                        .child(name.clone()),
+                                    p,
+                                )
+                                .flex_1()
+                                .on_click(cx.listener(
+                                    move |this, _, _, cx| {
+                                        if !this.sel.remove(&index) {
+                                            this.sel.insert(index);
+                                        }
+                                        cx.notify();
+                                    },
+                                )),
+                            )
+                        } else {
+                            this.child(div().flex_1().min_w_0().truncate().child(name.clone()))
+                        }
+                    })
+                    .when_some(
+                        statuses.get(&f.index).copied().filter(|s| *s != Status::Ok),
+                        |this, s| {
+                            this.child(
+                                div()
+                                    .flex_shrink_0()
+                                    .text_size(theme::fs(11.))
+                                    .whitespace_nowrap()
+                                    .text_color(p.red)
+                                    .child(if s == Status::Missing {
+                                        L("missing on disk", "нет на диске")
+                                    } else {
+                                        L("size differs", "другой размер")
+                                    }),
+                            )
+                        },
+                    )
+                    // Left out by the excluded names of Settings → Downloads.
+                    .when(
+                        editable && !on && self.excluded.contains(&f.index),
+                        |this| {
+                            this.child(
+                                div()
+                                    .flex_shrink_0()
+                                    .text_size(theme::fs(11.))
+                                    .whitespace_nowrap()
+                                    .text_color(p.text_3)
+                                    .child(L("excluded by name", "исключён по имени")),
+                            )
+                        },
+                    )
+                    .child(size_cell(bytes(f.length), p));
+                row.debug_selector(move || format!("g-file-{index}"))
+                    .into_any_element()
+            }
         }
     }
 }
@@ -1334,35 +1418,9 @@ impl Render for GateView {
         };
 
         let preview = self.preview.clone();
-        let check_res = preview.as_ref().and_then(|p| p.air.clone());
-        let mut statuses = HashMap::new();
-        let files: Vec<TreeFile> = preview
-            .as_ref()
-            .map(|pv| {
-                pv.files
-                    .iter()
-                    .map(|f| {
-                        if let Some(c) = check_res.as_ref() {
-                            let rel = f.path.join("\\");
-                            let status = if c.missing.contains(&rel) {
-                                Status::Missing
-                            } else if c.wrong_size.contains(&rel) {
-                                Status::Size
-                            } else {
-                                Status::Ok
-                            };
-                            statuses.insert(f.index, status);
-                        }
-                        TreeFile {
-                            index: f.index,
-                            path: f.path.clone(),
-                            length: f.length,
-                            have: None,
-                        }
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let check_res = preview.as_ref().and_then(|p| p.air.as_ref());
+        let listed = self.listed.clone();
+        let files = &listed.files;
         let chosen: Vec<&TreeFile> = if air {
             files.iter().collect()
         } else {
@@ -1520,9 +1578,7 @@ impl Render for GateView {
                         .tooltip(tip(full)),
                 )
             });
-            b = b.child(
-                Self::step(L("3 · Files", "3 · Файлы"), aside, &p).children(format_chip),
-            );
+            b = b.child(Self::step(L("3 · Files", "3 · Файлы"), aside, &p).children(format_chip));
             if self.loading {
                 let text = match (&source, air) {
                     (Some(Source::Magnet(_)), true) => L(
@@ -1796,18 +1852,59 @@ impl Render for GateView {
                     }
                 }
                 // `.g-files`: the tree, a lone top folder unwrapped.
-                let top = build_tree(files);
-                let mut rows = Vec::new();
-                self.tree_rows(&top, 0, !air, &statuses, &p, cx, &mut rows);
+                let mut lines = Vec::new();
+                if let Some(top) = &listed.top {
+                    self.unfold(top, 0, &mut lines);
+                }
                 // One scroll: the list is as tall as its rows and the body scrolls (the wheel
                 // used to move the list one moment and the dialog the next). A very long list
                 // keeps a box of its own.
-                let grows = rows.len() <= ROWS_GROW;
+                let grows = lines.len() <= ROWS_GROW;
+                let rows = if grows {
+                    div().children(
+                        lines
+                            .iter()
+                            .map(|l| self.tree_row(*l, !air, &listed.statuses, &p, cx)),
+                    )
+                } else {
+                    let scroll = &self.files_scroll;
+                    let part = self.file_lines.part(
+                        scroll,
+                        lines.len(),
+                        30.,
+                        |i| lines[i].key(),
+                        None,
+                        window,
+                    );
+                    let drawn = lines[part.range.clone()]
+                        .iter()
+                        .map(|l| {
+                            let row = self.tree_row(*l, !air, &listed.statuses, &p, cx);
+                            (l.key(), row)
+                        })
+                        .collect();
+                    self.file_lines.list(part, drawn, scroll, cx.entity_id())
+                };
+                // The wheel over a list in its box moves the list, and the body only when the
+                // list stands at its edge. It used to move both at once.
+                let list_scroll = self.files_scroll.clone();
+                // Past the edge the offset is put right only when the list is laid out again.
+                let place = |s: &ScrollHandle| {
+                    let most = s.max_offset().y.max(px(0.));
+                    s.offset().y.clamp(-most, px(0.))
+                };
+                let stood = place(&list_scroll);
                 files_list = Some(
                     div()
                         .relative()
                         .flex_shrink_0()
-                        .when(!grows, |d| d.h(px(360.)))
+                        .when(!grows, move |d| {
+                            d.h(px(360.)).on_scroll(move |_, _, cx| {
+                                if place(&list_scroll) != stood {
+                                    cx.stop_propagation();
+                                }
+                            })
+                        })
                         .rounded(theme::r(8.))
                         .border_1()
                         .border_color(p.line)
@@ -1815,7 +1912,7 @@ impl Render for GateView {
                         .flex()
                         .flex_col()
                         .child(if grows {
-                            div().id("g-files").py(px(4.)).children(rows)
+                            div().id("g-files").py(px(4.)).child(rows)
                         } else {
                             div()
                                 .id("g-files")
@@ -1825,7 +1922,7 @@ impl Render for GateView {
                                 .min_h_0()
                                 .overflow_y_scroll()
                                 .py(px(4.))
-                                .children(rows)
+                                .child(rows)
                         })
                         .when(!grows, |d| {
                             d.children(scroll_thumb(&self.files_scroll, p.line_2))
@@ -1840,9 +1937,9 @@ impl Render for GateView {
                 if !air {
                     // «Ещё параметры»: open by default only in a tall window, so a short one
                     // gives its room to the files.
-                    let open = self.opts_open.unwrap_or(
-                        window.viewport_size().height.as_f32() >= OPTS_OPEN_H,
-                    );
+                    let open = self
+                        .opts_open
+                        .unwrap_or(window.viewport_size().height.as_f32() >= OPTS_OPEN_H);
                     opts = Some(
                         div()
                             .flex_shrink_0()

@@ -51,7 +51,7 @@ anyhow.workspace = true
 itertools.workspace = true
 http.workspace = true
 regex.workspace = true
-reqwest = { workspace = true, features = ["json", "socks", "stream", "default-tls"] }
+reqwest = { workspace = true, features = ["json", "socks", "stream", "default-tls", "native-tls"] }
 urlencoding.workspace = true
 byteorder.workspace = true
 bitvec.workspace = true
