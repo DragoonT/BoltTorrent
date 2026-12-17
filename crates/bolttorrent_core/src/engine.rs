@@ -319,6 +319,12 @@ const MAGNET_LOOKUPS: usize = 8;
 
 type MagnetLock = Arc<tokio::sync::Mutex<()>>;
 
+/// Where several of these locks are held at once, they are taken in this order, or two threads
+/// wait for each other for good: `options_lock`, `moves_in_flight`, `op_lock`,
+/// `peer_upload_samples`, `view`, `store`, `share_watch`, `metadata`, `seed_errors`,
+/// `telemetry`, `peer_detail_samples`, then `notice` and `blocklist`, or the queues of finished
+/// downloads (`placing`, `motw`, `move_failures`, `pending_moves`, `moving_soon`, `moving`,
+/// `move_shares`). `magnets` goes before `urls`; the others are held alone.
 struct Shared {
     cfg: Config,
     data_dir: PathBuf,
