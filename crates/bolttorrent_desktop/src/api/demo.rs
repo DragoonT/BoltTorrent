@@ -1485,6 +1485,9 @@ impl State {
             if scenario == Scenario::Lost {
                 ev(&mut st, 95, EventKind::AdapterLost, NO_ADAPTER, None);
             }
+            if scenario == Scenario::Plain {
+                st.log.retain(|e| e.scope != Some(Kind::Air));
+            }
             st.log.sort_by_key(|e| std::cmp::Reverse(e.at_unix));
         }
 

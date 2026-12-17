@@ -372,6 +372,14 @@ pub fn search_end(p: &Palette) -> Vec<AnyElement> {
     drawn
 }
 
+/// The rows that answered the search, by id; the pass is over.
+#[cfg(test)]
+pub fn search_ids() -> Vec<String> {
+    PASS.with(|f| f.borrow_mut().take())
+        .map(|f| f.found.iter().map(|r| r.id.to_string()).collect())
+        .unwrap_or_default()
+}
+
 /// Rows drawn for one card: the first and the last know they sit in its rounded corners.
 fn in_card(rows: Vec<Row>, p: &Palette) -> Vec<AnyElement> {
     let n = rows.len();

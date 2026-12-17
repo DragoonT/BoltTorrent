@@ -314,6 +314,13 @@ struct Pill {
     tip: String,
 }
 
+/// What the state of the network says: its words and its tooltip.
+#[cfg(test)]
+pub fn pill_words(m: &AppModel) -> [String; 2] {
+    let p = pill(&Palette::new(true, Kind::Intake, false, crate::prefs::Look::Tablo), m);
+    [p.label, p.tip]
+}
+
 fn pill(p: &Palette, m: &AppModel) -> Pill {
     let snap = m.snap.as_deref();
     let tinted =

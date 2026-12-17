@@ -59,6 +59,11 @@ impl I2pPage {
     pub(super) fn view(&self) -> Option<&I2pView> {
         self.view.as_ref()
     }
+
+    /// The engine answered, one way or the other: the groups have the rows they will have.
+    pub(super) fn settled(&self) -> bool {
+        self.view.is_some() || self.failed
+    }
 }
 
 fn box_value(b: I2pBox, s: &I2pSettings) -> String {

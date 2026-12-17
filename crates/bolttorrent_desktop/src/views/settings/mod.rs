@@ -376,6 +376,29 @@ pub(crate) fn often_ids(s: SettingsSection, air: bool) -> Vec<&'static str> {
     section_often(s, air).into_iter().map(|(id, _)| id).collect()
 }
 
+/// The rows of every page that say a word starting with `q`, by id.
+#[cfg(test)]
+pub(crate) fn rows_saying(
+    view: &mut SettingsView,
+    q: &str,
+    window: &mut Window,
+    cx: &mut Context<SettingsView>,
+) -> Vec<String> {
+    let (Some(app), Some(snap)) = (view.app(cx), view.model.read(cx).snap.clone()) else {
+        return Vec::new();
+    };
+    view.load_for_search(cx);
+    let p = theme::colors(cx);
+    let mut out = Vec::new();
+    for s in menu_order().filter(|s| row_search(*s)) {
+        ui::search_begin(q);
+        let _ = view.page(s, &app, &snap, &p, window, cx);
+        out.extend(ui::search_ids());
+        assert!(!section_desc(s).to_lowercase().contains(q), "{s:?}: the line under its name");
+    }
+    out
+}
+
 /// `air`: Air is on, and its rows are there to link to.
 fn section_often(s: SettingsSection, air: bool) -> Vec<(&'static str, &'static str)> {
     use SettingsSection::*;
@@ -3418,8 +3441,14 @@ impl Render for SettingsView {
         self.find_at.set(None);
         // The row a «Часто нужно» link asked for, laid out in the last frame, comes into view
         // and is lit; a row the page does not draw now is given up after a few frames.
+        // While Network waits for the engine, the rows above may still come and push it down:
+        // the jump waits with it.
+        let settled =
+            section != SettingsSection::Network || (self.net.settled() && self.i2p.settled());
         let mut jumping = None;
-        if let Some((id, tries)) = self.jump.take() {
+        if !settled {
+            jumping = self.jump.take();
+        } else if let Some((id, tries)) = self.jump.take() {
             match self.jump_at.take() {
                 Some(hit) => {
                     self.bring_into_view(hit);
@@ -3431,7 +3460,7 @@ impl Render for SettingsView {
             }
         }
         ui::page_begin(&self.find_q, self.find_at.clone());
-        if let Some((id, _)) = &jumping {
+        if let Some((id, _)) = jumping.as_ref().filter(|_| settled) {
             ui::page_jump(id.clone(), self.jump_at.clone());
             window.request_animation_frame();
         }

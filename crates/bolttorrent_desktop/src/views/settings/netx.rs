@@ -64,6 +64,11 @@ impl NetPage {
     pub(super) fn view(&self) -> Option<&NetExtrasView> {
         self.view.as_ref()
     }
+
+    /// The engine answered, one way or the other: the groups have the rows they will have.
+    pub(super) fn settled(&self) -> bool {
+        self.view.is_some() || self.failed
+    }
 }
 
 /// The saved value a box shows.

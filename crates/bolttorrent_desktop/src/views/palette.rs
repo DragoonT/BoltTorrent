@@ -546,6 +546,15 @@ impl PaletteView {
         });
     }
 
+    /// Every command and torrent as it reads, for the tests of what the window says.
+    #[cfg(test)]
+    pub fn words(&self, cx: &App) -> Vec<String> {
+        self.build_items(&crate::theme::colors(cx), cx)
+            .into_iter()
+            .map(|i| format!("{} · {}", i.title, i.subtitle.unwrap_or_default()))
+            .collect()
+    }
+
     fn build_items(&self, p: &Palette, cx: &App) -> Vec<PaletteItem> {
         let m = self.model.read(cx);
         let q = self.query.trim().to_lowercase();
