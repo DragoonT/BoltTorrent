@@ -55,8 +55,8 @@ On first start BoltTorrent asks how it should look. You can switch at any time i
 
 - **Tablo** — big figures, a 30-minute graph with event marks, rows or a sortable table, a
   details panel, a mini window that stays on top.
-- **Classic** — menus, a toolbar, a sidebar with filters by state, category and tracker, a dense table
-  and a details pane, the way qBittorrent users expect.
+- **Classic** — menus, a toolbar with the buttons you choose, a sidebar with filters, categories and
+  tags, a dense table with groups and a details pane, the way qBittorrent users expect.
 
 Both come in light and dark, with theme presets, your own accent colour, fonts, text size (up to
 125 %), density, corner style and the Windows 11 Mica backdrop; the parts of the window can be
@@ -183,8 +183,12 @@ rearranged.
 
 **Window and behaviour**
 
-- Filter by state, category and tracker (no tracker, tracker error, warning, each site); search by
-  info hash; in Classic, start, stop or remove everything in a filter
+- Filter by state, category and tracker (no tracker, tracker error, warning, each site); in Classic also
+  by tag and folder, and start, stop or remove everything in a filter
+- Search by name or info hash, and with conditions: `size:>1gb`, `ratio:<1`, `added:<7d`, `tag:linux`,
+  `-word`
+- In Classic: rows in groups (status, category, tracker, folder, day added), sideways scrolling for many
+  columns, drag torrents onto a category or a tag, a summary of several selected torrents
 - A "Copy" submenu (name, info hash v1 and v2, magnet link, comment, content path), invert selection, a
   second sort column, "Open destination folder"
 - Pause the whole session and resume exactly what ran; start paused; a time limit on waiting at exit

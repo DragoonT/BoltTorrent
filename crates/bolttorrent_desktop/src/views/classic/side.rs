@@ -644,7 +644,7 @@ impl ClassicView {
         {
             let mut n: std::collections::HashMap<&str, usize> = Default::default();
             for t in &f.all {
-                *n.entry(t.folder.as_str()).or_default() += 1;
+                *n.entry(super::groups::place(t)).or_default() += 1;
             }
             folders.extend(n.into_iter().map(|(a, b)| (a.to_owned(), b)));
             folders.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
@@ -659,7 +659,7 @@ impl ClassicView {
                 let of = path.clone();
                 Item {
                     tip: Some(path.clone()),
-                    pass: Some(Rc::new(move |t: &Torrent| t.folder == of)),
+                    pass: Some(Rc::new(move |t: &Torrent| super::groups::place(t) == of)),
                     ..Item::new(
                         Mark::Icon("folder", p.text_3),
                         short_path(&path),

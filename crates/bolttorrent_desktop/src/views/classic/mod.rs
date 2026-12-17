@@ -787,7 +787,7 @@ impl ClassicView {
             self.tag = None;
         }
         if let Some(x) = &self.folder
-            && !all.iter().any(|t| t.folder == *x)
+            && !all.iter().any(|t| groups::place(t) == *x)
         {
             self.folder = None;
         }
@@ -859,7 +859,7 @@ impl ClassicView {
                     t.tags.contains(x)
                 }
             })
-            && self.folder.as_ref().is_none_or(|x| t.folder == *x)
+            && self.folder.as_ref().is_none_or(|x| groups::place(t) == *x)
             && self
                 .tracker
                 .as_ref()

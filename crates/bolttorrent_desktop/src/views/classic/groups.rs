@@ -39,6 +39,25 @@ pub enum Line {
     Row(usize),
 }
 
+/// The folder a torrent was put in. One of several files has a folder of its own there, named
+/// after it: by that one every torrent would be alone.
+pub fn place(t: &Torrent) -> &str {
+    let path = t.folder.trim_end_matches(['\\', '/']);
+    let Some(i) = path.rfind(['\\', '/']) else {
+        return &t.folder;
+    };
+    if path[i + 1..] != t.original_name {
+        return &t.folder;
+    }
+    // A drive and the root keep their slash.
+    let up = &path[..i];
+    if up.is_empty() || up.ends_with(':') {
+        &path[..=i]
+    } else {
+        up
+    }
+}
+
 /// Which group a torrent is in: its place among the groups and its name. `now` is for the days.
 pub fn group_of(by: GroupBy, t: &Torrent, now: u64) -> (u8, String) {
     use StateName as S;
@@ -66,7 +85,7 @@ pub fn group_of(by: GroupBy, t: &Torrent, now: u64) -> (u8, String) {
             Some(x) => (0, site(&x.host)),
             None => none(L("Trackerless", "Без трекера")),
         },
-        GroupBy::Folder => (0, t.folder.clone()),
+        GroupBy::Folder => (0, place(t).to_owned()),
         GroupBy::Added => {
             let days = (local(now).date_naive() - local(t.added_unix).date_naive()).num_days();
             let (i, name) = match days {
@@ -246,7 +265,7 @@ pub fn stamp(by: GroupBy, t: &Torrent, h: &mut impl std::hash::Hasher) {
     match by {
         GroupBy::None | GroupBy::Status | GroupBy::Added => {}
         GroupBy::Category => t.category.hash(h),
-        GroupBy::Folder => t.folder.hash(h),
+        GroupBy::Folder => place(t).hash(h),
         GroupBy::Tracker => t.trackers.first().map(|x| &x.host).hash(h),
     }
 }
@@ -265,6 +284,24 @@ pub fn cmp_labels(a: Option<&str>, b: Option<&str>) -> Ordering {
 mod tests {
     use super::*;
     use crate::{api::Kind, views::list::sort::tests::torrent};
+
+    #[test]
+    fn a_torrents_own_folder_is_not_its_place() {
+        let mut t = torrent("x", Kind::Intake, StateName::Seeding);
+        t.original_name = "Arch".to_owned();
+        for (folder, at) in [
+            ("D:\\Downloads\\Arch", "D:\\Downloads"),
+            ("D:\\Downloads\\Arch\\", "D:\\Downloads"),
+            ("D:\\Downloads", "D:\\Downloads"),
+            ("D:\\Arch", "D:\\"),
+            ("/Users/me/Arch", "/Users/me"),
+            ("/Arch", "/"),
+            ("", ""),
+        ] {
+            t.folder = folder.to_owned();
+            assert_eq!(place(&t), at, "{folder}");
+        }
+    }
 
     #[test]
     fn rows_gather_under_their_group_and_keep_their_order() {

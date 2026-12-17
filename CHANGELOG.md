@@ -20,6 +20,17 @@ publish torrents of their own.
   torrents, folders and settings stay.
 - A torrent you have just created can be seeded at once on the regular network, from where its files are.
 - Without seeding through a VPN, Statistics show what was sent and received, without a split by network.
+- Classic is rebuilt. Torrents can be shown in groups: by status, category, tracker, folder or day added,
+  and a group folds with a click.
+- Classic has many more columns, and the table can scroll sideways instead of hiding them. The sorting,
+  the columns and the groups are kept.
+- In Classic, categories and tags are made, renamed and removed right in the sidebar; drag torrents onto
+  one to file them. The sidebar also filters by tag, by folder, and by active or stalled torrents.
+- The search understands conditions in both looks: `size:>1gb`, `ratio:<1`, `added:<7d`, `tag:linux`, and
+  a minus before a word to exclude it. In Classic the button in the search box lists them.
+- Select several torrents in Classic, and the panel below sums them up, with buttons for all of them.
+- The buttons of Classic's toolbar are yours to choose: right-click the toolbar. What a double click does
+  is a choice too, for downloads and for finished torrents apart.
 
 ## 2.2.0 — 2026-12-17
 
