@@ -159,11 +159,7 @@ async fn incoming_accept_counts_for_air_and_resets_only_when_air_restarts() {
     })
     .await;
     drop(peer);
-    let next = std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    let next = free_port();
     engine.set_intake_port(i64::from(next)).await.unwrap();
     assert_eq!(intake_port(&engine), next);
     assert_eq!(air_port(&engine), port);
@@ -1644,9 +1640,18 @@ async fn explicit_session_restore_reuses_fastresume_without_auto_adding_torrents
     restored.stop().await;
 }
 
+/// A port nobody has, and below those Windows gives to outgoing connections: the other tests of
+/// this file make hundreds of them, and one took the port before the engine opened it.
 fn free_port() -> u16 {
-    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    l.local_addr().unwrap().port()
+    use std::sync::atomic::AtomicU16;
+    static NEXT: AtomicU16 = AtomicU16::new(0);
+    let start = 20_000 + (std::process::id() % 20_000) as u16;
+    loop {
+        let port = start + NEXT.fetch_add(1, Ordering::SeqCst);
+        if std::net::TcpListener::bind(("0.0.0.0", port)).is_ok() {
+            return port;
+        }
+    }
 }
 
 /// A port set in config.toml is the one that is open: the window's box used to say "saved"
