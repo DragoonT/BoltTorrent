@@ -4,11 +4,11 @@
 
 use gpui_kit::{Bounds, Modifiers, Pixels, TestAppContext, px};
 
-use super::{Win, open, open_with};
+use super::{Win, air_on, open, open_with, split};
 use crate::{
     api::{EngineEvent, EventKind, Kind, demo::Scenario},
     model::{DetailsTab, StartOptions, ToastTone},
-    prefs::{Look, Prefs},
+    prefs::Look,
 };
 
 impl Win {
@@ -161,7 +161,7 @@ fn the_empty_classic_pane_offers_the_ways_to_add_a_torrent(cx: &mut TestAppConte
         cx,
         Look::Classic,
         Scenario::Empty,
-        Prefs::default(),
+        split(air_on()),
         StartOptions::default(),
     );
     w.update_model(|m, cx| m.set_mode(Kind::Intake, cx));

@@ -627,8 +627,11 @@ pub struct AppModel {
     qb_fresh: Option<(usize, std::time::Instant)>,
 }
 
-/// Settings → Network's first row, where «Выбрать адаптер» leads (`AppModel::pick_adapter`).
+/// Settings → Network's row of Air's adapter, where «Выбрать адаптер» leads
+/// (`AppModel::pick_adapter`).
 pub const ADAPTER_ROW: &str = "set-air-adapter";
+/// Settings → Network's switch that turns seeding through a VPN on (`AppModel::set_air`).
+pub const AIR_ROW: &str = "set-air-on";
 /// Settings → Downloads' row that brings qBittorrent's torrents over (`AppModel::open_qb_import`).
 pub const QB_ROW: &str = "set-qb-import";
 /// How long an answer about free space stands before it is asked again.
@@ -859,7 +862,7 @@ impl AppModel {
         self.prefs.layout.tabs.name(t)
     }
 
-    /// The name of a network's tab ("Эфир", or what the user called it).
+    /// The name of a network's tab («Загрузки», or what the user called it).
     pub fn kind_name(&self, k: Kind) -> String {
         self.tab_name(TabId::of(k))
     }
@@ -1343,8 +1346,9 @@ impl AppModel {
 
     /// `receive` for a network chosen otherwise (the half of the window they were dropped on).
     pub fn receive_as(&mut self, kind: Kind, sources: Vec<Source>, cx: &mut Context<Self>) {
+        let kind = self.open_kind(kind);
         if crate::views::dialogs::quick::skips_dialog(self, kind) {
-            // "Show the add dialog" is off: straight to Intake with the defaults.
+            // "Show the add dialog" is off: straight to the list with the defaults.
             crate::views::dialogs::quick::add_now(self, sources, cx);
             return;
         }
@@ -1396,8 +1400,13 @@ impl AppModel {
         }
     }
 
+    /// `kind` while Air is on; with Air off everything belongs to the regular network.
+    pub fn open_kind(&self, kind: Kind) -> Kind {
+        if self.air_on() { kind } else { Kind::Intake }
+    }
+
     pub fn set_mode(&mut self, m: Kind, cx: &mut Context<Self>) {
-        let m = if self.air_on() { m } else { Kind::Intake };
+        let m = self.open_kind(m);
         // In the merged tab both lists stay: only what the tiles speak of changes.
         if self.merged() {
             self.mode = m;
@@ -1442,8 +1451,13 @@ impl AppModel {
     /// selection over to both lists; splitting gives each list back only its own.
     pub fn edit_tabs(&mut self, edit: impl FnOnce(&mut Tabs), cx: &mut Context<Self>) {
         let was = self.merged();
-        let mut tabs = self.prefs.layout.tabs.clone();
+        // Edited as they show. While one list is all there can be, the choice to split it
+        // stays as it was.
+        let mut tabs = self.tabs();
         edit(&mut tabs);
+        if tabs.merged == was {
+            tabs.merged = self.prefs.layout.tabs.merged;
+        }
         let tabs = tabs.normalized();
         if tabs == self.prefs.layout.tabs {
             return;
@@ -1680,7 +1694,10 @@ impl AppModel {
             }
             g => {
                 self.gate_at = 1;
-                g
+                g.map(|g| Gate {
+                    kind: self.open_kind(g.kind),
+                    ..g
+                })
             }
         };
         cx.notify();
@@ -1891,10 +1908,10 @@ impl AppModel {
         cx.notify();
     }
 
-    /// Opens or closes «Здоровье Эфира»; before any adapter was chosen it leads to the setting
-    /// instead, where everything starts.
+    /// Opens or closes «Здоровье Эфира»; with Air off, or before any adapter was chosen, it
+    /// leads to the setting instead, where everything starts.
     pub fn open_health(&mut self, open: bool, cx: &mut Context<Self>) {
-        if open && self.needs_adapter() {
+        if open && (self.needs_adapter() || !self.air_on()) {
             return self.pick_adapter(cx);
         }
         self.health_open = open;
@@ -2472,22 +2489,24 @@ impl AppModel {
     }
 
     /// The toast of a lost adapter: Air waits for it, and «Выбрать адаптер» opens Settings →
-    /// Network, whose first row is the adapter.
+    /// Network at the adapter's row.
     fn adapter_lost(&mut self, name: String, cx: &mut Context<Self>) {
         if !self.air_on() {
             return;
         }
         let text = match (lang(), name.is_empty()) {
             (Lang::En, false) => {
-                format!("Adapter {name} is gone: Air stopped. It resumes when the adapter is back.")
+                format!("Adapter {name} is gone: seeding through the VPN stopped. It resumes when the adapter is back.")
             }
             (Lang::Ru, false) => {
-                format!("Адаптер {name} пропал: Эфир стоит. Вернётся — продолжим.")
+                format!("Адаптер {name} пропал: раздача через VPN стоит. Вернётся — продолжим.")
             }
             (Lang::En, true) => {
-                "The adapter is gone: Air stopped. It resumes when the adapter is back.".to_owned()
+                "The VPN's adapter is gone: seeding through it stopped. It resumes when the adapter is back.".to_owned()
             }
-            (Lang::Ru, true) => "Адаптер пропал: Эфир стоит. Вернётся — продолжим.".to_owned(),
+            (Lang::Ru, true) => {
+                "Адаптер VPN пропал: раздача через него стоит. Вернётся — продолжим.".to_owned()
+            }
         };
         let pick = ToastAction {
             label: L("Choose adapter", "Выбрать адаптер").to_owned(),
@@ -2537,9 +2556,20 @@ impl AppModel {
             && !self.adapter_chosen()
     }
 
-    /// «Выбрать адаптер»: Settings → Network, brought to the adapter's row and lit.
+    /// «Выбрать адаптер»: Settings → Network, brought to the adapter's row and lit; while Air
+    /// is off, to the switch that brings the row there.
     pub fn pick_adapter(&mut self, cx: &mut Context<Self>) {
-        self.settings_start = Some(format!("jump:{ADAPTER_ROW}"));
+        let row = if self.air_on() { ADAPTER_ROW } else { AIR_ROW };
+        self.open_network_at(row, cx);
+    }
+
+    /// «Раздача через VPN…»: Settings → Network, brought to the feature's switch and lit.
+    pub fn open_air_setting(&mut self, cx: &mut Context<Self>) {
+        self.open_network_at(AIR_ROW, cx);
+    }
+
+    fn open_network_at(&mut self, row: &str, cx: &mut Context<Self>) {
+        self.settings_start = Some(format!("jump:{row}"));
         self.open_settings(true, Some(SettingsSection::Network), cx);
     }
 
@@ -3141,8 +3171,8 @@ impl AppModel {
         let all = which == "all";
         if all || which == "info" {
             let text = L(
-                "Added to Intake: Arch Linux 2026.12.01",
-                "Добавлено в Приёмную: Arch Linux 2026.12.01",
+                "Added: Arch Linux 2026.12.01",
+                "Добавлено: Arch Linux 2026.12.01",
             );
             self.toast(text, ToastTone::Ok, Some(600), None, cx);
         }

@@ -204,6 +204,8 @@ struct Frame<'a> {
     mode: Kind,
     /// The network the list is limited to; none in the merged tab.
     scope: Option<Kind>,
+    /// Seeding through a VPN is on (`AppModel::air_on`).
+    air: bool,
     /// The merged tab's name, for its heading.
     merged_name: Option<String>,
     view: ViewMode,
@@ -508,6 +510,7 @@ impl ListView {
         let mut f = Frame {
             mode,
             scope,
+            air: m.air_on(),
             merged_name: m.merged().then(|| m.tab_name(TabId::All)),
             view: m.view,
             filter,
@@ -1116,7 +1119,7 @@ impl ListView {
                         32.,
                     )
                 }),
-                rest: if f.scope.is_none() { 12. + 30. } else { 0. }
+                rest: if f.scope.is_none() && f.air { 12. + 30. } else { 0. }
                     + 12.
                     + 32.
                     + 16.
@@ -1381,12 +1384,15 @@ impl ListView {
                     })),
             );
         }
-        // The merged tab seeds and downloads: both ways in, the seeding one as a round button
-        // beside Add, so the header keeps room for its chips.
-        if f.scope.is_none() {
+        // One list with Air on has both ways in, the seeding one as a round button beside Add,
+        // so the header keeps room for its chips.
+        if f.scope.is_none() && f.air {
             head = head.child(
                 icon_button("list-seed", glyph::AIR, p)
-                    .tooltip(tip(L("Seed your own files", "Раздать свои файлы")))
+                    .tooltip(tip(L(
+                        "Seed your own files through the VPN",
+                        "Раздать свои файлы через VPN",
+                    )))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.model.update(cx, |m, cx| {
                             m.open_gate(
@@ -1814,14 +1820,16 @@ impl ListView {
             )
     }
 
-    /// The tab has nothing yet (`Empty` of List.tsx).
+    /// The list has nothing yet (`Empty` of List.tsx); `scope`: its network, none in the one
+    /// list.
     fn render_empty(
         &self,
-        mode: Kind,
+        scope: Option<Kind>,
         p: &Palette,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let mode = scope.unwrap_or(Kind::Intake);
         let picture = window.viewport_size().height.as_f32() >= hints::SHORT_WINDOW;
         let gate = move |this: &mut Self, cx: &mut Context<Self>| {
             this.model.update(cx, |m, cx| {
@@ -1834,20 +1842,27 @@ impl ListView {
                 )
             })
         };
-        let (title, text) = match mode {
+        let (title, text) = match scope {
             // What Air is, in a line («Вид и подсказки», round 13).
-            Kind::Air => (
+            Some(Kind::Air) => (
                 L("No seeds yet", "Раздач пока нет"),
                 L(
-                    "Seed your own files or create a .torrent. Air seeds only through the VPN adapter.",
-                    "Раздайте свои файлы или создайте .torrent. Эфир раздаёт только через адаптер VPN.",
+                    "Seed your own files or create a .torrent. Air is seeding through a VPN adapter only.",
+                    "Раздайте свои файлы или создайте .torrent. Эфир — это раздача только через адаптер VPN.",
                 ),
             ),
-            Kind::Intake => (
+            Some(Kind::Intake) => (
                 L("No downloads yet", "Загрузок пока нет"),
                 L(
                     "Drop a .torrent on the window or paste a magnet or http link (Ctrl+V). Downloads use your regular internet connection, not the VPN.",
                     "Перетащите .torrent в окно или вставьте magnet- или http-ссылку (Ctrl+V). Загрузки идут через обычный интернет, а не через VPN.",
+                ),
+            ),
+            None => (
+                L("No torrents yet", "Торрентов пока нет"),
+                L(
+                    "Drop a .torrent on the window or paste a magnet or http link (Ctrl+V).",
+                    "Перетащите .torrent в окно или вставьте magnet- или http-ссылку (Ctrl+V).",
                 ),
             ),
         };
@@ -1889,7 +1904,11 @@ impl ListView {
                         Variant::Primary,
                         false,
                         Some(glyph::ADD),
-                        L("Add download", "Добавить загрузку"),
+                        if scope.is_none() {
+                            L("Add torrent", "Добавить торрент")
+                        } else {
+                            L("Add download", "Добавить загрузку")
+                        },
                         p,
                     )
                     .on_click(cx.listener(move |this, _, _, cx| gate(this, cx))),
@@ -2387,8 +2406,7 @@ impl Render for ListView {
             });
 
         // Over the empty Intake: where downloads will go.
-        let empty_kind = f.scope.unwrap_or(Kind::Intake);
-        let folder_line = (f.all.is_empty() && empty_kind == Kind::Intake)
+        let folder_line = (f.all.is_empty() && f.scope != Some(Kind::Air))
             .then(|| hints::download_folder(self.model.read(cx)))
             .flatten()
             .map(|folder| {
@@ -2427,7 +2445,7 @@ impl Render for ListView {
         });
 
         let body: AnyElement = if f.all.is_empty() {
-            self.render_empty(empty_kind, &p, window, cx)
+            self.render_empty(f.scope, &p, window, cx)
         } else {
             let ring = (self.kbd || window.last_input_was_keyboard())
                 && self.focus.is_focused(window);

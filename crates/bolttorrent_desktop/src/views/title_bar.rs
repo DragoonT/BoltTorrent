@@ -314,6 +314,13 @@ struct Pill {
     tip: String,
 }
 
+/// What the state of the network says: its words and its tooltip.
+#[cfg(test)]
+pub fn pill_words(m: &AppModel) -> [String; 2] {
+    let p = pill(&Palette::new(true, Kind::Intake, false, crate::prefs::Look::Tablo), m);
+    [p.label, p.tip]
+}
+
 fn pill(p: &Palette, m: &AppModel) -> Pill {
     let snap = m.snap.as_deref();
     let tinted =
@@ -378,20 +385,38 @@ fn pill(p: &Palette, m: &AppModel) -> Pill {
                 .into_iter()
                 .filter_map(|(on, name)| on.then_some(name))
                 .collect();
-                let short = L("Regular network", "Обычная сеть");
+                // Only beside Air is there a network to tell from another.
+                let air = m.air_on();
+                let short = if air {
+                    L("Regular network", "Обычная сеть")
+                } else {
+                    L("Connected", "Подключено")
+                };
                 let mut label = short.to_owned();
                 for e in extras {
                     label.push_str(" · ");
                     label.push_str(e);
                 }
-                let port = port(*listen_port);
-                let tip = match lang() {
-                    Lang::En => format!(
-                        "Downloads use your regular internet connection, not the VPN{port}. They keep going when the adapter is gone."
+                let tip = match (lang(), air, listen_port) {
+                    (Lang::En, true, n) => format!(
+                        "Everything except VPN seeding uses your regular internet connection{}. It keeps going when the VPN adapter is gone.",
+                        port(*n)
                     ),
-                    Lang::Ru => format!(
-                        "Загрузки идут через обычный интернет, а не через VPN{port}. Без адаптера они не останавливаются."
+                    (Lang::Ru, true, n) => format!(
+                        "Всё, кроме раздачи через VPN, идёт через обычный интернет{}. Без адаптера VPN это не останавливается.",
+                        port(*n)
                     ),
+                    (Lang::En, false, Some(n)) => format!(
+                        "BoltTorrent takes connections on port {n}. Click for the network settings."
+                    ),
+                    (Lang::Ru, false, Some(n)) => format!(
+                        "BoltTorrent принимает подключения на порту {n}. Щёлкните, чтобы открыть настройки сети."
+                    ),
+                    (_, false, None) => L(
+                        "Click for the network settings.",
+                        "Щёлкните, чтобы открыть настройки сети.",
+                    )
+                    .to_owned(),
                 };
                 tinted(p.blue, 0.11, 0.32, glyph::GLOBE, label, short, tip)
             }
@@ -427,8 +452,8 @@ fn pill(p: &Palette, m: &AppModel) -> Pill {
             .to_owned(),
             L("No adapter chosen", "Адаптер не выбран"),
             L(
-                "Air seeds only through a VPN adapter. Click to choose it: Settings → Network",
-                "Эфир раздаёт только через адаптер VPN. Щёлкните, чтобы выбрать его: Настройки → Сеть",
+                "Air is seeding through a VPN adapter only. Click to choose the adapter: Settings → Network",
+                "Эфир — это раздача только через адаптер VPN. Щёлкните, чтобы выбрать адаптер: Настройки → Сеть",
             )
             .to_owned(),
         ),
@@ -438,8 +463,8 @@ fn pill(p: &Palette, m: &AppModel) -> Pill {
             0.40,
             glyph::WARNING,
             L(
-                "No adapter · traffic stopped",
-                "Нет адаптера · обмен остановлен",
+                "No adapter · Air stopped",
+                "Нет адаптера · Эфир стоит",
             )
             .to_owned(),
             L("No adapter", "Нет адаптера"),
@@ -464,13 +489,13 @@ fn pill(p: &Palette, m: &AppModel) -> Pill {
                 Lang::En => (
                     format!("Only {adapter} · kill switch"),
                     format!(
-                        "Air goes only through {adapter} ({where_}). If the adapter disappears, Air stops at once; downloads in Intake keep going. Click for Air's health."
+                        "Air, seeding through the VPN, goes only through {adapter} ({where_}). If the adapter disappears, Air stops at once; everything else keeps going. Click for Air's health."
                     ),
                 ),
                 Lang::Ru => (
                     format!("Только через {adapter}"),
                     format!(
-                        "Эфир идёт только через {adapter} ({where_}). Если адаптер пропадёт, Эфир сразу остановится, а загрузки в Приёмной продолжатся. Щёлкните, чтобы открыть «Здоровье Эфира»."
+                        "Эфир, раздача через VPN, идёт только через {adapter} ({where_}). Если адаптер пропадёт, Эфир сразу остановится, а остальное продолжит работать. Щёлкните, чтобы открыть «Здоровье Эфира»."
                     ),
                 ),
             };

@@ -408,15 +408,16 @@ fn whole_text(text: &str) -> Option<String> {
             "В {folder} найдено {found} из {total} {files}. {parts}"
         ));
     }
-    // A port fallback ("Air port 51413 is reserved or in use. Using port 50122.").
+    // A port fallback ("Air port 51413 is reserved or in use. Using port 50122."; without
+    // "Air" for the regular network, and with "Intake" in journals up to 2.2.0).
     if lang() == Lang::Ru
-        && let Some((tab, rest)) = text.split_once(" port ")
-        && let Some((old, rest)) = rest.split_once(" is reserved or in use. Using port ")
+        && let Some((of, rest)) = text.split_once(" is reserved or in use. Using port ")
+        && let Some((whose, old)) = of.rsplit_once(' ')
     {
         let new = rest.trim_end_matches('.');
-        let tab = match tab {
-            "Air" => "Эфир",
-            "Intake" => "Приёмная",
+        let tab = match whose {
+            "Air port" => "Эфир",
+            "Port" | "Intake port" => "BoltTorrent",
             _ => return None,
         };
         return Some(if cfg!(target_os = "macos") {
@@ -568,7 +569,9 @@ fn ru_part(s: &str) -> Option<String> {
             "По ссылке не .torrent-файл, а что-то другое, чаще всего веб-страница или страница входа",
         ),
         ("Corrupt .torrent file", "Повреждённый .torrent-файл"),
-        ("Could not start Intake session", "Приёмная не запустилась"),
+        ("Could not start the download session", "Сеть не запустилась"),
+        // As journals up to 2.2.0 have it.
+        ("Could not start Intake session", "Сеть не запустилась"),
         ("Could not start session", "Сессия не запустилась"),
         (
             "Could not find a free TCP and UDP port",
@@ -587,6 +590,10 @@ fn ru_part(s: &str) -> Option<String> {
         (
             "Torrent created but could not be added to Air",
             "Торрент создан, но в Эфир не добавился",
+        ),
+        (
+            "Torrent created but could not be added to the list",
+            "Торрент создан, но в список не добавился",
         ),
     ];
     if let Some((_, ru)) = FIXED.iter().find(|(en, _)| *en == s) {
@@ -628,7 +635,7 @@ fn ru_part(s: &str) -> Option<String> {
         ("Could not write ", "Не удалось записать "),
         ("error writing to ", "Не удалось записать "),
         ("Could not check ", "Не удалось проверить "),
-        ("Air already seeds it from ", "Эфир уже раздаёт её из "),
+        ("Air already seeds it from ", "Она уже раздаётся через VPN из "),
         ("Invalid .torrent file", "Неверный .torrent-файл"),
         (
             "Could not open a free TCP and UDP port",
@@ -728,12 +735,12 @@ fn ru_part(s: &str) -> Option<String> {
     if let Some((path, name)) =
         s.split_once(" belongs to the download \"")
             .and_then(|(path, rest)| {
-                rest.strip_suffix("\" in Intake. Remove it from the list first and keep its files")
+                rest.strip_suffix("\". Remove it from the list first and keep its files")
                     .map(|name| (path, name))
             })
     {
         return Some(format!(
-            "{path} принадлежит загрузке «{name}» в Приёмной. Сначала уберите её из списка, оставив файлы"
+            "{path} принадлежит загрузке «{name}». Сначала уберите её из списка, оставив файлы"
         ));
     }
     os_error(s).map(str::to_owned)
@@ -1125,9 +1132,9 @@ mod tests {
         assert_eq!(
             event_text(&ev(
                 EventKind::SessionError,
-                "Could not start Intake session: Could not open a free TCP and UDP port for Intake"
+                "Could not start the download session: Could not open a free TCP and UDP port"
             )),
-            "Приёмная не запустилась: не нашлось свободного порта TCP и UDP"
+            "Сеть не запустилась: не нашлось свободного порта TCP и UDP"
         );
         assert_eq!(
             human_error(

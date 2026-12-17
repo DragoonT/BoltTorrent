@@ -853,6 +853,7 @@ impl SettingsView {
 
         let mut row = div().flex().flex_wrap().items_center().gap(px(8.));
         let own_on = saved.is_none();
+        let air = self.model.read(cx).air_on();
         let hover = p.text_3;
         row = row.child(
             div()
@@ -878,7 +879,7 @@ impl SettingsView {
                     div()
                         .flex()
                         .child(div().size(px(16.)).rounded_full().bg(own_color))
-                        .when(look == Look::Classic, |d| {
+                        .when(look == Look::Classic && air, |d| {
                             d.child(
                                 div()
                                     .ml(px(-6.))
@@ -1010,9 +1011,13 @@ impl SettingsView {
                     "The colour of switches, selection, buttons and bars. Too pale for a light theme, it becomes the text on a dark pill, like the lime.",
                     "Цвет переключателей, выделения, кнопок и полос. Слишком светлый для светлой темы цвет становится надписью на тёмной плашке, как лайм",
                 ),
+                Look::Classic if air => L(
+                    "The theme's own: blue, and green for seeding through a VPN. A colour of your own paints both; the colours of states stay.",
+                    "Свой у\u{a0}темы: синий, а\u{a0}у\u{a0}раздачи через VPN\u{a0}— зелёный. Выбранный цвет красит и\u{a0}то, и\u{a0}другое; цвета состояний раздач остаются",
+                ),
                 Look::Classic => L(
-                    "The theme's own: blue Intake, green Air. A colour of your own paints both tabs; the colours of states stay.",
-                    "Свой у\u{a0}темы: синяя Приёмная, зелёный Эфир. Выбранный цвет красит обе вкладки; цвета состояний раздач остаются",
+                    "The colour of buttons, selection and bars. The theme's own is blue; the colours of states stay.",
+                    "Цвет кнопок, выделения и\u{a0}полос. Свой у\u{a0}темы\u{a0}— синий; цвета состояний раздач остаются",
                 ),
             })
         };

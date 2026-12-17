@@ -297,8 +297,8 @@ pub fn on_disk_guard(state: &AppState, volume: &str) {
     let text = format!(
         "{volume} · {}",
         localize(
-            "Intake downloads are paused until there is enough free space.",
-            "Загрузки Приёмной приостановлены, пока не освободится место.",
+            "Downloads are paused until there is enough free space.",
+            "Загрузки приостановлены, пока не освободится место.",
         ),
     );
     let icon = icon_file(state.engine.data_dir());

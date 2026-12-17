@@ -34,7 +34,7 @@ impl TabId {
     pub fn default_name(self) -> &'static str {
         match self {
             TabId::Air => L("Air", "Эфир"),
-            TabId::Intake => L("Intake", "Приёмная"),
+            TabId::Intake => L("Downloads", "Загрузки"),
             TabId::Stats => L("Stats", "Статистика"),
             TabId::All => L("Torrents", "Торренты"),
         }

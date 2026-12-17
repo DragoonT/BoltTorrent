@@ -107,8 +107,8 @@ fn status(t: &Torrent, place: Option<u32>, p: &Palette) -> (Hsla, bool, String, 
         StateName::WaitingAdapter => (
             p.amber,
             false,
-            L("Waiting for the adapter", "Ждёт адаптер").into(),
-            L("Air stands until it is back", "Эфир стоит, пока его нет").into(),
+            L("Waiting for the VPN adapter", "Ждёт адаптер VPN").into(),
+            L("seeding goes on once it is back", "вернётся — раздача продолжится").into(),
         ),
         StateName::WaitingNetwork => (
             p.amber,
@@ -630,12 +630,12 @@ impl DetailsView {
             .category
             .clone()
             .unwrap_or_else(|| content_word(t.content).to_owned());
-        // The network by the name its tab has (the user may have renamed it).
-        let eyebrow = format!(
-            "{} · {}",
-            self.model.read(cx).kind_name(t.kind).to_uppercase(),
+        // Only seeding through a VPN is worth naming: the rest is as in any client.
+        let eyebrow = if air {
+            format!("{} · {}", L("AIR · VPN", "ЭФИР · VPN"), what.to_uppercase())
+        } else {
             what.to_uppercase()
-        );
+        };
         let place = {
             let m = self.model.read(cx);
             crate::views::list::sort::queue_numbers(&m.list_torrents())

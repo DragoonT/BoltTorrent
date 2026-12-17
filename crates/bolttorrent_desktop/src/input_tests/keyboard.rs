@@ -128,6 +128,7 @@ fn what_tab_reaches_in_settings_comes_into_sight(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn arrows_choose_in_classics_strip_and_sidebar(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Classic);
+    w.update_model(|m, cx| m.edit_tabs(|t| t.merged = false, cx));
     click_first_row(&mut w, Look::Classic);
     w.update_model(|m, cx| m.set_pane_tab(PaneTab::ALL[0], cx));
     w.tab_to("cl-strip");

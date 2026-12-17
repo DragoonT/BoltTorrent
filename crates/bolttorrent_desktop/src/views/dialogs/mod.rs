@@ -1504,10 +1504,10 @@ pub fn to_folder_dialog<V: 'static>(
                     "Не удалось раздавать из новой папки",
                 ),
                 match lang() {
-                    Lang::En if n == 1 => format!("Air seeds it from {dir} once the check is done"),
-                    Lang::En => format!("Air seeds {n} from {dir} once they are checked"),
-                    Lang::Ru if n == 1 => format!("Эфир раздаёт из {dir} после проверки"),
-                    Lang::Ru => format!("Эфир раздаёт из {dir} после проверки: {n}"),
+                    Lang::En if n == 1 => format!("It seeds from {dir} once the check is done"),
+                    Lang::En => format!("{n} seed from {dir} once they are checked"),
+                    Lang::Ru if n == 1 => format!("Проверим файлы и раздадим из {dir}"),
+                    Lang::Ru => format!("Проверим файлы и раздадим из {dir}: {n}"),
                 },
             )
         } else {

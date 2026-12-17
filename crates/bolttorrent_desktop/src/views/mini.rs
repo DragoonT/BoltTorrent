@@ -335,24 +335,26 @@ impl Render for MiniView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = theme::colors(cx);
         let m = self.model.read(cx);
+        // Without Air there is one network, so nothing to name or to switch.
+        let (mode, air_on) = (m.open_kind(self.mode), m.air_on());
         let snap = m.snap.clone();
         let torrents = snap
             .as_deref()
             .map_or(&[][..], |snap| snap.torrents.as_slice());
         let (down, up) = torrents
             .iter()
-            .filter(|t| t.kind == self.mode)
+            .filter(|t| t.kind == mode)
             .fold((0u64, 0u64), |(down, up), t| {
                 (down.saturating_add(t.down_bps), up.saturating_add(t.up_bps))
             });
-        let active = m.busy_count(self.mode);
-        let eta = eta_line(torrents, self.mode);
-        let rows = busiest(torrents, self.mode);
-        let tab = match self.mode {
-            Kind::Intake => L("INTAKE", "ПРИЁМНАЯ"),
-            Kind::Air => L("AIR", "ЭФИР"),
+        let active = m.busy_count(mode);
+        let eta = eta_line(torrents, mode);
+        let rows = busiest(torrents, mode);
+        let tab = match mode {
+            Kind::Intake => L("DOWNLOADS", "ЗАГРУЗКИ"),
+            Kind::Air => L("AIR · VPN", "ЭФИР · VPN"),
         };
-        let empty = match self.mode {
+        let empty = match mode {
             Kind::Intake => L("Nothing is downloading", "Ничего не качается"),
             Kind::Air => L("Nothing is seeding", "Ничего не раздаётся"),
         };
@@ -373,7 +375,7 @@ impl Render for MiniView {
             .text_color(p.text_2)
             .child(brand::name(10., p.text, p.k))
             .child(div().flex_1())
-            .child(
+            .children(air_on.then(|| {
                 div()
                     .id("mini-tab")
                     .px(px(6.))
@@ -392,8 +394,8 @@ impl Render for MiniView {
                         this.mode = this.mode.other();
                         cx.notify();
                     }))
-                    .child(tab),
-            )
+                    .child(tab)
+            }))
             // Always on top: the pin is filled.
             .child(theme::svg_icon_as("pin", 12., p.text_2, true))
             .child(

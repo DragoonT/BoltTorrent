@@ -140,7 +140,7 @@ impl Shared {
             let path = folder.join(rel);
             if let Some(name) = intake.owner(&path_key(&path)?) {
                 bail!(
-                    "{} belongs to the download \"{name}\" in Intake. Remove it from the list first and keep its files",
+                    "{} belongs to the download \"{name}\". Remove it from the list first and keep its files",
                     path.display()
                 );
             }

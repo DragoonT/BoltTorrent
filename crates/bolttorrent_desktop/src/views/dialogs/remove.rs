@@ -172,8 +172,8 @@ impl Render for RemoveView {
         };
         let with_files = self.with_files;
         let title = match (lang(), air, with_files) {
-            (Lang::En, true, _) => format!("Remove {name} from Air?"),
-            (Lang::Ru, true, _) => format!("Убрать {name} из Эфира?"),
+            (Lang::En, true, _) => format!("Stop seeding {name} through the VPN?"),
+            (Lang::Ru, true, _) => format!("Убрать {name} из раздачи через VPN?"),
             (Lang::En, false, true) => format!("Delete {name} and the downloaded files?"),
             (Lang::Ru, false, true) => format!("Удалить {name} вместе с файлами?"),
             (Lang::En, false, false) => format!("Remove {name} from the list?"),
@@ -250,8 +250,8 @@ impl Render for RemoveView {
             let mut text = format!("{what} {files}");
             if list.iter().any(|t| t.kind == Kind::Air) {
                 text.push_str(L(
-                    " Files of Air torrents are never deleted.",
-                    " Файлы раздач Эфира не удаляются никогда.",
+                    " The files seeded through the VPN are never deleted.",
+                    " Файлы, которые раздаются через VPN, не удаляются никогда.",
                 ));
             }
             let label = match (lang(), bin) {
