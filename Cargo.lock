@@ -4948,6 +4948,7 @@ dependencies = [
  "parking_lot",
  "pollster 1.0.3",
  "rand 0.10.3",
+ "rcgen",
  "regex",
  "reqwest",
  "rlimit",
@@ -4961,6 +4962,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tokio-native-tls",
+ "tokio-rustls",
  "tokio-socks",
  "tokio-stream",
  "tokio-util",
@@ -5038,7 +5040,6 @@ name = "librqbit-dht"
 version = "9.1.0"
 dependencies = [
  "anyhow",
- "backon",
  "bytes",
  "chrono",
  "dashmap",
@@ -5055,6 +5056,7 @@ dependencies = [
  "serde",
  "serde_derive",
  "serde_json",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tokio-stream",
@@ -5150,7 +5152,6 @@ version = "9.1.0"
 dependencies = [
  "anyhow",
  "async-stream",
- "backon",
  "futures",
  "itertools 0.15.0",
  "librqbit-bencode",
@@ -7783,8 +7784,6 @@ dependencies = [
 [[package]]
 name = "schannel"
 version = "0.1.30"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9cb23c424d8ee841bb4d813677ca237e2a610067d594fec130f87d6093495ab5"
 dependencies = [
  "windows-sys 0.61.2",
 ]

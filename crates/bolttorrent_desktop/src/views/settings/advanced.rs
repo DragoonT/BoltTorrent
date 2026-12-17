@@ -67,8 +67,8 @@ impl SettingsView {
                 behaviour::value(Key::RwTimeout, s, app),
             )
             .hint(L(
-                "A peer that sends and takes nothing this long is dropped. Empty: 10 s (Air: config.toml). Applies after BoltTorrent restarts.",
-                "Пир, который столько ничего не шлёт и не берёт, отключается. Пусто: 10 с\u{a0}(Эфир\u{a0}— из config.toml). Действует после перезапуска BoltTorrent.",
+                "A peer that sends nothing this long is dropped. Empty: a minute if it owes us data, otherwise two and a half (Air: config.toml). Applies after BoltTorrent restarts.",
+                "Пир, который столько ничего не шлёт, отключается. Пусто: минута, если он должен нам данные, иначе две с\u{a0}половиной (Эфир\u{a0}— из config.toml). Действует после перезапуска BoltTorrent.",
             ))
             .unit(secs)
             .empty(L("default", "по умолчанию"))

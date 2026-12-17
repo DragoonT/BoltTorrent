@@ -19,7 +19,6 @@ bencode.workspace = true
 anyhow.workspace = true
 parking_lot.workspace = true
 tracing.workspace = true
-backon = { workspace = true, features = ["tokio-sleep"] }
 futures.workspace = true
 rand.workspace = true
 indexmap.workspace = true
@@ -33,5 +32,7 @@ librqbit-dualstack-sockets.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
 tokio-stream.workspace = true
 tracing-subscriber.workspace = true

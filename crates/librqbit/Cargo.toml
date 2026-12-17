@@ -102,3 +102,5 @@ axum = { workspace = true, features = ["tokio", "http1"] }
 tracing-subscriber = { workspace = true, features = ["fmt", "std"] }
 tempfile.workspace = true
 i2p_sam = { workspace = true, features = ["fake"] }
+rcgen = "0.13"
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws-lc-rs", "tls12"] }

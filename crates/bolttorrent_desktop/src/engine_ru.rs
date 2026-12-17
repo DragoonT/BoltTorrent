@@ -363,6 +363,10 @@ const SAYS: &[(&str, &str)] = &[
         "{}. Проверьте адрес или файл",
     ),
     (
+        "there are no IP ranges in it",
+        "в нём нет диапазонов IP",
+    ),
+    (
         "Enter the address of the tracker list",
         "Введите адрес списка трекеров",
     ),
