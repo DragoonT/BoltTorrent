@@ -7,6 +7,20 @@ Updates** before you install a version. The list in Russian: [CHANGELOG.ru.md](C
 in the words of the person using BoltTorrent. bolttorrent-sign puts the items of the released version into
 the signed update file, and the release page is made from them (.github/workflows/release.yml). -->
 
+## Unreleased
+
+BoltTorrent is an ordinary torrent client first: seeding through a VPN is now an extra for those who
+publish torrents of their own.
+
+- Downloads and seeds stand in one list. Two tabs, as before, are a choice in **Settings → Layout** while
+  seeding through a VPN is on.
+- Seeding through a VPN (Air) is turned on in **Settings → Network**. Until then nothing in the window
+  speaks of it. If you have used it, it stays on with everything as it was.
+- "Intake" is no more: its tab is called "Downloads", and its network is simply the regular one. Your
+  torrents, folders and settings stay.
+- A torrent you have just created can be seeded at once on the regular network, from where its files are.
+- Without seeding through a VPN, Statistics show what was sent and received, without a split by network.
+
 ## 2.2.0 — 2026-12-17
 
 Please update from 2.1.0: its updater could leave the program folder to be deleted at the next sign-in.
