@@ -714,8 +714,8 @@ pub fn help(t: Term) -> Help {
         Tmm => h(
             L("Automatic and manual", "Автоматический и ручной"),
             L(
-                "Automatic: BoltTorrent keeps a download in its category's folder and moves the files when the category or its folder changes. Manual: the files stay where they were put.",
-                "Автоматический: BoltTorrent сам держит загрузку в папке её категории и переносит файлы, когда меняется категория или её папка. Ручной: файлы лежат там, куда их положили.",
+                "Automatic: a download lies in its category's folder and moves when it gets another category. What to do when the folder itself changes is chosen below. Manual: the files stay where they were put.",
+                "Автоматический: загрузка лежит в папке своей категории и переезжает, когда категория меняется. Что делать, если сменилась сама папка, выбирается ниже. Ручной: файлы лежат там, куда их положили.",
             ),
             None,
             Some(L(

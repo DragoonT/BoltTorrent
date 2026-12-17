@@ -28,7 +28,8 @@ use crate::{
 
 use super::{
     Frame, ListView,
-    sort::{paused_now, share_of},
+    menu::pause_label,
+    sort::{share_of, starts},
     ui::{icon_button, mix_over, state_pill, tag_pill, text_width, tip},
 };
 /// The look of a row or table line from its marks, in the order app.css settles them.
@@ -162,11 +163,11 @@ impl ListView {
     /// without a map, `fill` (the share as it glides to the latest, see [`fill_of`]) lit from
     /// the left.
     fn strip_cells(&self, t: &Torrent, n: usize, fill: f32) -> Vec<f32> {
-        if t.finished || (t.kind == Kind::Air && t.state != StateName::Checking) {
-            return vec![1.; n];
-        }
-        if t.state == StateName::Checking {
+        if t.state.on_files() {
             return meters::cells_from_left(fill, n);
+        }
+        if t.finished || t.kind == Kind::Air {
+            return vec![1.; n];
         }
         match self.haves.get(&t.info_hash) {
             Some(h) if h.pieces > 0 => meters::cells_of(h, n),
@@ -189,7 +190,6 @@ impl ListView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let tn = tone(t);
-        let paused = paused_now(t);
         let downloading = t.kind == Kind::Intake && t.state == StateName::Downloading;
         let sp = if downloading { t.down_bps } else { t.up_bps };
         let story = line(t, queue_no);
@@ -238,7 +238,7 @@ impl ListView {
 
         let icon_c = if tn == Tone::Red {
             p.red
-        } else if sp > 0 || t.state == StateName::Checking {
+        } else if sp > 0 || t.state.on_files() {
             p.text
         } else {
             p.text_3
@@ -411,7 +411,7 @@ impl ListView {
 
         let (share, seed) = share_of(t);
         let shares_now =
-            t.state != StateName::Checking && (t.kind == Kind::Air || t.finished || seed.is_some());
+            !t.state.on_files() && (t.kind == Kind::Air || t.finished || seed.is_some());
         let pct = if shares_now {
             ratio(copies(t))
         } else {
@@ -483,17 +483,11 @@ impl ListView {
             .child(
                 icon_button(
                     SharedString::from(format!("row-pause-{h}")),
-                    if paused { glyph::PLAY } else { glyph::PAUSE },
+                    if starts(t) { glyph::PLAY } else { glyph::PAUSE },
                     p,
                 )
                 .tab_stop(stop)
-                .when(tips, |d| {
-                    d.tooltip(tip(if paused {
-                        L("Resume", "Продолжить")
-                    } else {
-                        L("Pause", "Пауза")
-                    }))
-                })
+                .when(tips, |d| d.tooltip(tip(pause_label(t))))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
                     this.select(Some(hp.clone()), cx);
@@ -690,10 +684,10 @@ fn fit_story(window: &mut Window, story: &str, room: f32) -> String {
     story.to_owned()
 }
 
-/// How full a row's strip is without a piece map: the check's progress while it checks,
+/// How full a row's strip is without a piece map: how far the check or the move of the files is,
 /// else the share of the wanted bytes here.
 fn fill_of(t: &Torrent) -> f32 {
-    if t.state == StateName::Checking {
+    if t.state.on_files() {
         return t.check_fraction.unwrap_or(0.);
     }
     if t.selected_bytes > 0 {
@@ -726,6 +720,9 @@ fn copies_title(t: &Torrent) -> String {
 }
 
 fn progress_title(t: &Torrent) -> String {
+    if t.state == StateName::Moving {
+        return crate::present::line(t, None);
+    }
     let (share, seed) = share_of(t);
     let limit = t.ratio_limit.unwrap_or(0.0) as f64;
     match seed {

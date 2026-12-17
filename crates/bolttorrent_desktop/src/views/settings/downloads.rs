@@ -63,18 +63,16 @@ impl SettingsView {
     }
 
     fn send_adding(&mut self, old: AddingSettings, new: AddingSettings, cx: &mut Context<Self>) {
-        let next = new.clone();
-        self.call(
+        let (next, shown) = (new.clone(), new.clone());
+        self.change_engine(
             L(
                 "Couldn't save the download settings",
                 "Не удалось сохранить настройки загрузок",
             ),
             cx,
+            move |s| s.adding = shown.clone(),
             move |b| b.set_adding(next),
-        );
-        self.saved(
             move |this, cx| this.save_adding(cx, move |a| *a = carry(a, &new, &old)),
-            cx,
         );
     }
 

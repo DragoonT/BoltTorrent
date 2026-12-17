@@ -802,6 +802,7 @@ mod tests {
                 ipv6: None,
             },
             dns: Vec::new(),
+            addresses: Vec::new(),
         });
         assert_eq!(tracker_binds(&binding, None), vec![lan[0]]);
     }

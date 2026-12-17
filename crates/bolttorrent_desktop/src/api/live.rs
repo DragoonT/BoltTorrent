@@ -230,9 +230,12 @@ impl Backend for LiveBackend {
         })
     }
 
-    fn set_paused(&self, hash: &str, paused: bool) -> Call<()> {
-        let hash = hash.to_owned();
-        self.call(async move |s| s.set_paused(&hash, paused).await)
+    fn set_paused(&self, hashes: Vec<String>, paused: bool) -> Call<Batch> {
+        self.call(async move |s| s.set_paused_many(hashes, paused).await)
+    }
+
+    fn pause_all(&self, kind: Option<Kind>, paused: bool) -> Call<Batch> {
+        self.call(async move |s| s.pause_all(kind.map(Into::into), paused).await)
     }
 
     fn recheck(&self, hash: &str) -> Call<()> {
@@ -240,9 +243,12 @@ impl Backend for LiveBackend {
         self.call(async move |s| s.recheck(&hash).await)
     }
 
-    fn remove(&self, hash: &str, delete_files: bool) -> Call<()> {
-        let hash = hash.to_owned();
-        self.call(async move |s| s.remove(&hash, delete_files).await)
+    fn recheck_many(&self, hashes: Vec<String>) -> Call<Batch> {
+        self.call(async move |s| s.recheck_many(hashes).await)
+    }
+
+    fn remove_many(&self, hashes: Vec<String>, delete_files: bool) -> Call<Batch> {
+        self.call(async move |s| s.remove_many(hashes, delete_files).await)
     }
 
     fn set_files(&self, hash: &str, files: Vec<u32>) -> Call<()> {
@@ -283,6 +289,10 @@ impl Backend for LiveBackend {
 
     fn set_limits(&self, upload_kib: Option<u32>, download_kib: Option<u32>) -> Call<()> {
         self.call(async move |s| s.set_limits(upload_kib, download_kib).await)
+    }
+
+    fn set_normal_limits(&self, upload_kib: Option<u32>, download_kib: Option<u32>) -> Call<()> {
+        self.call(async move |s| s.set_normal_limits(upload_kib, download_kib).await)
     }
 
     fn set_network(&self, kind: Kind, net: NetworkSettings) -> Call<()> {
@@ -364,12 +374,21 @@ impl Backend for LiveBackend {
         self.call(async move |s| Ok(s.logs().into_iter().map(log_line).collect()))
     }
 
+    fn damaged_settings(&self) -> Option<String> {
+        let copy = self.services.damaged_settings()?;
+        Some(copy.display().to_string())
+    }
+
     fn app_settings(&self) -> Call<AppSettings> {
         self.call(async move |s| Ok(s.app_settings().into()))
     }
 
     fn set_app_settings(&self, s: AppSettings) -> Call<()> {
         self.call(async move |services| services.set_app_settings(s.into()).await)
+    }
+
+    fn edit_app_settings(&self, base: AppSettings, next: AppSettings) -> Call<()> {
+        self.call(async move |s| s.change_app_settings(base.into(), next.into()).await)
     }
 
     fn free_space(&self, path: &str) -> Call<Option<u64>> {
@@ -421,9 +440,14 @@ impl Backend for LiveBackend {
         self.call(async move |s| s.add_trackers(&hash, urls).await)
     }
 
-    fn remove_tracker(&self, hash: &str, index: u32) -> Call<()> {
+    fn remove_tracker(&self, hash: &str, id: u64) -> Call<RemovedTracker> {
         let hash = hash.to_owned();
-        self.call(async move |s| s.remove_tracker(&hash, index as usize).await)
+        self.call(async move |s| s.remove_tracker(&hash, id).await)
+    }
+
+    fn restore_tracker(&self, hash: &str, tracker: RemovedTracker) -> Call<()> {
+        let hash = hash.to_owned();
+        self.call(async move |s| s.restore_tracker(&hash, tracker).await)
     }
 
     fn reannounce(&self, hash: &str) -> Call<()> {
@@ -441,16 +465,6 @@ impl Backend for LiveBackend {
         self.call(async move |s| s.relocate(&hash, folder.into()).await)
     }
 
-    fn set_seed_limits(
-        &self,
-        hash: &str,
-        ratio: Option<f32>,
-        seed_time_mins: Option<u32>,
-    ) -> Call<()> {
-        let hash = hash.to_owned();
-        self.call(async move |s| s.set_seed_limits(&hash, ratio, seed_time_mins).await)
-    }
-
     fn set_forced(&self, hash: &str, forced: bool) -> Call<()> {
         let hash = hash.to_owned();
         self.call(async move |s| s.set_forced(&hash, forced).await)
@@ -465,6 +479,10 @@ impl Backend for LiveBackend {
     ) -> Call<()> {
         let hash = hash.to_owned();
         self.call(async move |s| s.set_torrent_meta(&hash, name, category, tags).await)
+    }
+
+    fn set_torrents_meta(&self, edits: Vec<TorrentMeta>) -> Call<Batch> {
+        self.call(async move |s| s.set_torrents_meta(edits).await)
     }
 
     fn torrent_info(&self, hash: &str) -> Call<TorrentInfo> {
@@ -496,22 +514,16 @@ impl Backend for LiveBackend {
     }
 
     fn set_categories(&self, categories: Vec<Category>) -> Call<()> {
-        self.call(async move |s| {
-            s.set_categories(
-                categories
-                    .into_iter()
-                    .map(|c| core::Category {
-                        name: c.name,
-                        folder: c
-                            .folder
-                            .map(|f| f.trim().to_owned())
-                            .filter(|f| !f.is_empty())
-                            .map(PathBuf::from),
-                    })
-                    .collect(),
-            )
-            .await
-        })
+        self.call(async move |s| s.set_categories(core_categories(categories)).await)
+    }
+
+    fn rename_category(&self, from: &str, to: &str) -> Call<()> {
+        let (from, to) = (from.to_owned(), to.to_owned());
+        self.call(async move |s| s.rename_category(&from, &to).await)
+    }
+
+    fn restore_categories(&self, categories: Vec<Category>, filed: Vec<Filed>) -> Call<()> {
+        self.call(async move |s| s.restore_categories(core_categories(categories), filed).await)
     }
 
     fn ban_peer(&self, addr: &str) -> Call<()> {
@@ -690,6 +702,14 @@ impl Backend for LiveBackend {
         })
     }
 
+    fn would_remove(&self, limits: ShareTry) -> Call<Vec<(String, bool)>> {
+        self.call(async move |s| Ok(s.would_remove(&limits)))
+    }
+
+    fn keep_at_limit(&self, hashes: Vec<String>) -> Call<()> {
+        self.call(async move |s| s.keep_at_limit(hashes).await)
+    }
+
     fn set_share_settings(&self, share: ShareSettings) -> Call<()> {
         self.call(async move |s| s.set_share_settings(share).await)
     }
@@ -849,13 +869,16 @@ fn log_line(line: service::LogLine) -> LogLine {
 
 fn snapshot(services: &Services, s: &core::Snapshot) -> Snapshot {
     let adapter = services.adapter_name();
-    convert_snapshot(
+    let mut out = convert_snapshot(
         s,
         services.quiet_upload_bps(),
         services.network(),
         &adapter,
         |row| services.content_hint(row),
-    )
+    );
+    out.settings.schedule_now = services.schedule_now();
+    (out.settings.air_port_fixed, out.settings.intake_port_fixed) = services.fixed_ports();
+    out
 }
 
 fn convert_snapshot(
@@ -907,6 +930,9 @@ fn convert_snapshot(
         notice: s.notice.clone(),
         settings: EngineSettings {
             quiet_upload_bps,
+            schedule_now: None,
+            air_port_fixed: None,
+            intake_port_fixed: None,
             dht,
             utp,
             max_active_downloads: settings.max_active_downloads,
@@ -975,6 +1001,7 @@ fn torrent(t: &core::TorrentRow, content: &str) -> Torrent {
         SeedState::WaitingAdapter => (StateName::WaitingAdapter, None),
         SeedState::WaitingNetwork => (StateName::WaitingNetwork, None),
         SeedState::Checking { fraction } => (StateName::Checking, Some(fraction)),
+        SeedState::Moving { fraction } => (StateName::Moving, Some(fraction)),
         SeedState::Seeding => (StateName::Seeding, None),
         SeedState::Downloading => (StateName::Downloading, None),
         SeedState::Queued => (StateName::Queued, None),
@@ -1373,9 +1400,9 @@ impl From<core::ConnStat> for ConnStat {
 impl From<core::TrackerListRow> for TrackerRow {
     fn from(v: core::TrackerListRow) -> Self {
         Self {
+            id: v.id,
             url: v.url,
             tier: v.tier,
-            index: v.index as u32,
         }
     }
 }
@@ -1404,6 +1431,7 @@ impl From<core::Created> for Created {
             piece_length: v.piece_length.into(),
             file: v.file.display().to_string(),
             info_hash_v2: v.info_hash_v2,
+            seed_error: v.seed_error,
         }
     }
 }
@@ -1490,6 +1518,19 @@ impl From<Schedule> for service::Schedule {
             down_kib: v.down_kib,
         }
     }
+}
+
+fn core_categories(list: Vec<Category>) -> Vec<core::Category> {
+    list.into_iter()
+        .map(|c| core::Category {
+            name: c.name,
+            folder: c
+                .folder
+                .map(|f| f.trim().to_owned())
+                .filter(|f| !f.is_empty())
+                .map(PathBuf::from),
+        })
+        .collect()
 }
 
 impl From<service::AppSettings> for AppSettings {

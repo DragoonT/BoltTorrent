@@ -1189,14 +1189,20 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
                                     break;
                                 }
                                 Task::PauseAll | Task::ResumeAll => {
+                                    let pause = task == Task::PauseAll;
                                     let services = live.services.clone();
-                                    live.rt.spawn(async move {
-                                        if task == Task::PauseAll {
-                                            services.pause_all().await;
-                                        } else {
-                                            services.resume_all().await;
-                                        }
+                                    let work = live.rt.spawn({
+                                        let services = services.clone();
+                                        async move { services.pause_all(None, pause).await }
                                     });
+                                    let model = model.clone();
+                                    cx.spawn(async move |cx: &mut AsyncApp| {
+                                        let Ok(result) = work.await else { return };
+                                        model.update(cx, |m, cx| {
+                                            paused_from_the_tray(m, &services, pause, result, cx)
+                                        });
+                                    })
+                                    .detach();
                                 }
                                 _ => {
                                     model.update(cx, |m, cx| apply_shell_task(task, m, cx));
@@ -1217,6 +1223,7 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
                             WindowAction::TaskbarCreated => cx.update(shell::taskbar_created),
                             WindowAction::SettingsChanged => {
                                 cx.update(|cx| live.sync_tray(offscreen, cx));
+                                model.update(cx, |m, cx| m.refresh_app_settings(cx));
                             }
                             WindowAction::Quit => {
                                 // "Confirm on exit" (Behaviour): the window comes up and asks.
@@ -1342,6 +1349,29 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
             .detach();
         });
     EXIT_CODE.load(Ordering::SeqCst)
+}
+
+/// What "Pause all" or "Resume all" of the tray and the taskbar could not do: in the window,
+/// or in a notification while there is no window to see it in.
+fn paused_from_the_tray(
+    m: &mut AppModel,
+    services: &bolttorrent_services::Services,
+    pause: bool,
+    result: anyhow::Result<crate::api::Batch>,
+    cx: &mut Context<AppModel>,
+) {
+    use crate::views::list::actions::{batch_trouble, pause_what, report_batch};
+    let what = pause_what(pause);
+    if !m.shown {
+        let trouble = match &result {
+            Ok(batch) => batch_trouble(m, what, batch),
+            Err(e) => Some(format!("{what}: {}", crate::present::engine_text(&format!("{e:#}")))),
+        };
+        if let Some(text) = trouble {
+            services.tell("BoltTorrent", text);
+        }
+    }
+    report_batch(m, what, result, None, cx);
 }
 
 pub(crate) fn apply_shell_task(task: Task, m: &mut AppModel, cx: &mut Context<AppModel>) {

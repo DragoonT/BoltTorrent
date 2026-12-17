@@ -324,6 +324,19 @@ const SAYS: &[(&str, &str)] = &[
         "There is no category \"{}\". Add it in Settings first",
         "Категории «{}» нет. Сначала добавьте её в настройках",
     ),
+    ("There is no category \"{}\"", "Категории «{}» нет"),
+    (
+        "The RSS rules still have the category's old name",
+        "В правилах RSS осталось старое имя категории",
+    ),
+    (
+        "The port is set in config.toml ({} = {}). Change it there and restart BoltTorrent",
+        "Порт задан в config.toml ({} = {}). Измените его там и перезапустите BoltTorrent",
+    ),
+    (
+        "{} could not be read when BoltTorrent started. Start it again, so that nothing in the file is lost",
+        "{} не прочитался при запуске BoltTorrent. Перезапустите его, чтобы ничего в файле не пропало",
+    ),
     ("Give every category a name", "Дайте каждой категории имя"),
     (
         "There are two categories named \"{}\". Give them different names",
@@ -415,6 +428,26 @@ const SAYS: &[(&str, &str)] = &[
         "Could not change the file associations",
         "Не удалось сменить программу для .torrent и magnet",
     ),
+    // ---- the Web UI's listener
+    (
+        "Could not read the certificate {}",
+        "Не удалось прочитать сертификат {}",
+    ),
+    (
+        "{} is not a PEM certificate",
+        "{} — не сертификат в формате PEM",
+    ),
+    ("{} has no certificate in it", "В файле {} нет сертификата"),
+    ("Could not read the key {}", "Не удалось прочитать ключ {}"),
+    (
+        "The certificate and the key do not fit together",
+        "Сертификат и ключ не подходят друг к другу",
+    ),
+    (
+        "No network adapter has the address {} now",
+        "Адреса {} сейчас нет ни у одного сетевого адаптера",
+    ),
+    ("Port {} is not available", "Порт {} занят или недоступен"),
     // ---- the player
     (
         "Player is still starting. Try again in a second",

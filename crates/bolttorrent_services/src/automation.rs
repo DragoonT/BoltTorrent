@@ -2,12 +2,11 @@
 
 use std::{sync::Arc, time::Duration};
 
-use bolttorrent_core::{EventKind, PauseReason};
+use bolttorrent_core::EventKind;
 
 use crate::{
     ServiceEvent, Services,
-    files::now_unix,
-    notify::{self, DoneWatch},
+    notify,
     state::AppState,
     winint::{self, Assoc, Root},
 };
@@ -28,29 +27,26 @@ pub fn start(state: &Arc<AppState>) {
     });
     notify::sync_sender(state);
     let st = state.clone();
-    let mut adapter_rev = st.engine.snapshot().events_rev;
+    // Told by the journal's revision, each event once and none from before the start. Not by the
+    // time on them: a clock that was set back would silence everything until it catches up.
+    let (mut seen, _) = st.engine.events_since(u64::MAX);
     rt.spawn(async move {
-        let mut done = DoneWatch::new(now_unix());
-        let mut alerts = crate::alerts::EventWatch::new(now_unix());
         let mut rx = st.engine.subscribe();
         loop {
-            let rev = rx.borrow_and_update().events_rev;
-            for e in done.take(rev, || st.engine.events()) {
-                tracing::info!(
-                    "Download complete: {}",
-                    e.name.as_deref().unwrap_or_default()
-                );
-                notify::on_done(&st, &e);
-            }
-            for e in alerts.take(rev, || st.engine.events()) {
-                crate::alerts::on_event(&st, &e);
-            }
-            if rev > adapter_rev {
-                let (latest, events) = st.engine.events_since(adapter_rev);
-                adapter_rev = latest;
+            if rx.borrow_and_update().events_rev != seen {
+                let (latest, events) = st.engine.events_since(seen);
+                seen = latest;
                 for e in events.iter().rev() {
-                    if e.kind == EventKind::AdapterLost {
-                        notify::on_adapter_lost(&st);
+                    match e.kind {
+                        EventKind::DownloadDone => {
+                            tracing::info!(
+                                "Download complete: {}",
+                                e.name.as_deref().unwrap_or_default()
+                            );
+                            notify::on_done(&st, e);
+                        }
+                        EventKind::AdapterLost => notify::on_adapter_lost(&st),
+                        _ => crate::alerts::on_event(&st, e),
                     }
                 }
             }
@@ -59,33 +55,6 @@ pub fn start(state: &Arc<AppState>) {
             }
         }
     });
-}
-
-/// Pauses every torrent, or resumes every one paused by hand. Returns how many changed.
-pub async fn pause_everything(state: &Arc<AppState>, pause: bool) -> usize {
-    let snap = state.engine.snapshot();
-    let targets: Vec<String> = snap
-        .torrents
-        .iter()
-        .filter(|t| (t.pause_reason == Some(PauseReason::Manual)) != pause)
-        .map(|t| t.info_hash.clone())
-        .collect();
-    let mut changed = 0;
-    for hash in &targets {
-        match state.engine.set_paused(hash, pause).await {
-            Ok(()) => changed += 1,
-            Err(e) => tracing::warn!(
-                "Could not {} {hash}: {e:#}",
-                if pause { "pause" } else { "resume" }
-            ),
-        }
-    }
-    tracing::info!(
-        "{} {changed} of {} torrents",
-        if pause { "Paused" } else { "Resumed" },
-        targets.len()
-    );
-    changed
 }
 
 /// Keeps the settings, then changes what lives in Windows only where the user changed it:
@@ -130,14 +99,6 @@ pub fn apply_settings(
 }
 
 impl Services {
-    pub async fn pause_all(&self) {
-        pause_everything(&self.state, true).await;
-    }
-
-    pub async fn resume_all(&self) {
-        pause_everything(&self.state, false).await;
-    }
-
     pub fn associations(&self) -> anyhow::Result<Assoc> {
         Ok(winint::associations(&Root::user(), &exe()?))
     }

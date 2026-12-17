@@ -10,7 +10,7 @@ use std::{
 use gpui_kit::{AsyncApp, Context, WeakEntity};
 
 use crate::{
-    api::{StateName, UpdateFault, UpdateMode, UpdatePhase, UpdateView},
+    api::{UpdateFault, UpdateMode, UpdatePhase, UpdateView},
     i18n::{L, Lang, lang},
     model::{AppModel, SettingsSection, ToastAction, ToastTone},
     views::settings::updates::{NOTES_ROW, UPDATE_ROW, fault_words},
@@ -207,7 +207,7 @@ impl AppModel {
             && !self.backend().busy()
             && self.snap.as_deref().is_some_and(|s| {
                 s.down_bps < TRICKLE
-                    && !s.torrents.iter().any(|t| t.state == StateName::Checking)
+                    && !s.torrents.iter().any(|t| t.state.on_files())
             })
     }
 }

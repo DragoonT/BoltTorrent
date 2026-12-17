@@ -149,6 +149,56 @@ async fn incoming_accept_counts_for_air_and_resets_only_when_air_restarts() {
     assert_eq!(intake_port(&engine), intake);
     assert_ne!(air_port(&engine), port);
     assert_eq!(engine.snapshot().air_reach.incoming, 0);
+
+    // Intake's port alone: Air keeps its port and its session (its count of connections too).
+    let port = air_port(&engine);
+    let up_since = engine.snapshot().air_reach.up_since_unix;
+    let peer = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    wait_until("Air counts the accepted connection", 5, || {
+        engine.snapshot().air_reach.incoming == 1
+    })
+    .await;
+    drop(peer);
+    let next = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    engine.set_intake_port(i64::from(next)).await.unwrap();
+    assert_eq!(intake_port(&engine), next);
+    assert_eq!(air_port(&engine), port);
+    assert_eq!(engine.snapshot().settings.air_port, Some(port));
+    assert_eq!(engine.snapshot().air_reach.incoming, 1);
+    assert_eq!(engine.snapshot().air_reach.up_since_unix, up_since);
+    // Air's own port and a port out of range are refused.
+    assert!(engine.set_intake_port(i64::from(port)).await.is_err());
+    assert!(engine.set_intake_port(80).await.is_err());
+    assert_eq!(intake_port(&engine), next);
+    engine.shutdown().await;
+}
+
+/// Intake's port of config.toml is the one that is open: another one is refused, not saved and
+/// never opened.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn intakes_port_of_config_toml_is_not_changed_alone_either() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut cfg = test_config(tmp.path());
+    let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    cfg.intake_listen_port = free.local_addr().unwrap().port();
+    drop(free);
+    let fixed = cfg.intake_listen_port;
+    let engine = Engine::start(
+        cfg.clone(),
+        FakeProbe::new(&cfg.interface, true),
+        tokio::runtime::Handle::current(),
+    )
+    .unwrap();
+    let before = engine.snapshot().settings.intake_port;
+    let other = if fixed == 50_000 { 50_001 } else { 50_000 };
+    let err = engine.set_intake_port(other).await.unwrap_err();
+    assert!(err.to_string().contains("config.toml"), "{err:#}");
+    engine.set_intake_port(i64::from(fixed)).await.unwrap();
+    assert_eq!(engine.snapshot().settings.intake_port, before);
     engine.shutdown().await;
 }
 
@@ -1592,4 +1642,44 @@ async fn explicit_session_restore_reuses_fastresume_without_auto_adding_torrents
         "an unchanged bitmap should have been read rather than recomputed"
     );
     restored.stop().await;
+}
+
+fn free_port() -> u16 {
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    l.local_addr().unwrap().port()
+}
+
+/// A port set in config.toml is the one that is open: the window's box used to say "saved"
+/// about another one that nothing ever opened.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_port_of_config_toml_is_not_changed_by_the_window() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut cfg = test_config(tmp.path());
+    cfg.intake_listen_port = free_port();
+    let engine = Engine::start(
+        cfg.clone(),
+        FakeProbe::new(&cfg.interface, true),
+        tokio::runtime::Handle::current(),
+    )
+    .unwrap();
+    wait_link(&engine).await;
+    let (air, intake) = (air_port(&engine), cfg.intake_listen_port);
+    assert_eq!(engine.fixed_ports(), (None, Some(intake)));
+    let before = engine.snapshot().settings.clone();
+    let err = engine
+        .set_ports(Some(i64::from(air)), Some(i64::from(free_port())))
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("config.toml (intake_listen_port"), "{err:#}");
+    assert_eq!(engine.snapshot().settings.intake_port, before.intake_port);
+    // The other session's port still changes.
+    let next = free_port();
+    engine
+        .set_ports(Some(i64::from(next)), before.intake_port.map(i64::from).or(Some(intake.into())))
+        .await
+        .unwrap();
+    wait_link(&engine).await;
+    assert_eq!(air_port(&engine), next);
+    assert_eq!(intake_port(&engine), intake);
+    engine.shutdown().await;
 }

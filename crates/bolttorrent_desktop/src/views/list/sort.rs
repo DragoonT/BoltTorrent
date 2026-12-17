@@ -19,7 +19,7 @@ fn order_of(s: StateName) -> u8 {
     match s {
         StateName::Error => 0,
         StateName::WaitingAdapter | StateName::WaitingNetwork => 1,
-        StateName::Checking => 2,
+        StateName::Checking | StateName::Moving => 2,
         StateName::Downloading => 3,
         StateName::Seeding => 4,
         StateName::Queued => 5,
@@ -28,15 +28,14 @@ fn order_of(s: StateName) -> u8 {
     }
 }
 
-/// How much of a torrent is there (`shareOf` of List.tsx): the check while checking, else the
-/// chosen bytes on disk; and, once finished with a ratio limit, how far it is to that limit.
+/// How much of a torrent is there (`shareOf` of List.tsx): the check while checking, the move
+/// while its files are moved, else the chosen bytes on disk; and, once finished with a ratio
+/// limit, how far it is to that limit.
 pub fn share_of(t: &Torrent) -> (f64, Option<f64>) {
-    let share = if t.state == StateName::Checking {
+    let share = if t.state.on_files() {
         t.check_fraction.unwrap_or(0.0) as f64
-    } else if t.selected_bytes > 0 {
-        t.progress_bytes as f64 / t.selected_bytes as f64
     } else {
-        0.0
+        have_of(t)
     };
     let seed = match t.ratio_limit {
         Some(limit) if t.finished && limit != 0.0 => Some((copies(t) / limit as f64).min(1.0)),
@@ -45,9 +44,24 @@ pub fn share_of(t: &Torrent) -> (f64, Option<f64>) {
     (share, seed)
 }
 
+/// The chosen bytes on disk, as a share of them all.
+pub fn have_of(t: &Torrent) -> f64 {
+    if t.selected_bytes > 0 {
+        t.progress_bytes as f64 / t.selected_bytes as f64
+    } else {
+        0.0
+    }
+}
+
 /// Paused or done: the play button resumes it (`pausedNow`).
 pub fn paused_now(t: &Torrent) -> bool {
     matches!(t.state, StateName::Paused | StateName::Done)
+}
+
+/// What the pause button and Space do to it: they start one that is paused, done or in error
+/// (it tries again), and pause any other.
+pub fn starts(t: &Torrent) -> bool {
+    paused_now(t) || t.state == StateName::Error
 }
 
 /// Compare runs without allocating a vector or a string per run. A byte boundary
@@ -219,7 +233,7 @@ pub fn passes(kind: Kind, f: Filter, t: &Torrent) -> bool {
         }
         (Kind::Air, Filter::Done) => true,
         (Kind::Intake, Filter::Active) => {
-            !t.finished && matches!(t.state, S::Downloading | S::Checking)
+            !t.finished && matches!(t.state, S::Downloading | S::Checking | S::Moving)
         }
         (Kind::Intake, Filter::Waiting) => {
             !t.finished && matches!(t.state, S::Queued | S::Paused | S::WaitingNetwork)

@@ -381,11 +381,26 @@ async fn trackers_are_added_removed_and_announced_now() {
     })
     .await;
 
-    engine.remove_tracker(&hash, 0).await.unwrap();
+    // Removed by its address: asked twice from one list (a double click), it never takes the
+    // tracker that moved up into its place. What it gives back puts it where it stood.
+    let first_id = list[0].id;
+    assert_ne!(first_id, list[1].id);
+    let gone = engine.remove_tracker(&hash, first_id).await.unwrap();
     let list = engine.trackers(&hash).unwrap();
     assert_eq!(list.len(), 1);
     assert!(list[0].url.starts_with(&second.url()));
-    assert!(engine.remove_tracker(&hash, 5).await.is_err());
+    assert!(engine.remove_tracker(&hash, first_id).await.is_err());
+    assert_eq!(engine.trackers(&hash).unwrap().len(), 1);
+    engine.restore_tracker(&hash, gone.clone()).await.unwrap();
+    engine.restore_tracker(&hash, gone).await.unwrap();
+    let list = engine.trackers(&hash).unwrap();
+    assert_eq!(list.len(), 2, "{list:?}");
+    assert_eq!((list[0].id, list[0].tier), (first_id, 0));
+    assert_eq!(list[1].tier, 1);
+    engine.remove_tracker(&hash, first_id).await.unwrap();
+    let list = engine.trackers(&hash).unwrap();
+    assert_eq!(list.len(), 1);
+    assert!(list[0].url.starts_with(&second.url()));
     tokio::time::sleep(Duration::from_millis(500)).await;
     let (first_count, second_count) = (
         first.announces_for(&hash).len(),
@@ -431,7 +446,8 @@ async fn trackers_are_added_removed_and_announced_now() {
     std::fs::write(&private_torrent, created.as_bytes().unwrap()).unwrap();
     engine.add(&private_torrent, tmp.path()).await.unwrap();
     let private_hash = created.info_hash().as_string();
-    let err = engine.remove_tracker(&private_hash, 0).await.unwrap_err();
+    let only = engine.trackers(&private_hash).unwrap()[0].id;
+    let err = engine.remove_tracker(&private_hash, only).await.err().unwrap();
     assert!(format!("{err:#}").contains("private"), "{err:#}");
     assert!(engine.torrent_info(&private_hash).unwrap().private);
     assert_eq!(engine.trackers(&private_hash).unwrap().len(), 1);
