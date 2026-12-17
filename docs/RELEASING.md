@@ -55,6 +55,10 @@ The job `mac` runs `tools/mac/build.sh --universal --dmg --sign -`: one app for 
 `bolttorrent-<version>-macos-universal.dmg`. It does not update itself: like a portable copy it reads the same
 signed file and says that a version is out.
 
+The window of the disk image is drawn by `tools/mac/dmg/draw.py` (run it after a change; the pictures are in the
+repository) and laid out by `tools/mac/dmg/make.py`; both take the places from `layout.py`. A release has the English
+words with the line about **Open Anyway**; `--lang ru` takes the Russian ones.
+
 The app is signed ad hoc, so macOS stops its first start until the user presses **Open Anyway**. To end
 that takes an Apple Developer ID: give its name to `--sign` (the hardened runtime and
 `tools/mac/BoltTorrent.entitlements` are then switched on by the script), send the disk image through

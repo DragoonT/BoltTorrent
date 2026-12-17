@@ -4,6 +4,7 @@
 #   tools/mac/build.sh                 # dist/mac/BoltTorrent.app for this Mac's processor
 #   tools/mac/build.sh --universal     # for Apple silicon and Intel in one app
 #   tools/mac/build.sh --dmg           # and dist/mac/bolttorrent-<version>-macos-<arch>.dmg
+#   tools/mac/build.sh --dmg --lang ru # with Russian words in its window (tools/mac/dmg)
 #   tools/mac/build.sh --no-build      # packs the program that is already built
 #   tools/mac/build.sh --sign <name>   # a certificate of the keychain; "-" signs ad hoc
 #
@@ -15,13 +16,14 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 here=$root/tools/mac
 out=$root/dist/mac
-universal= dmg= build=1 sign=
+universal= dmg= build=1 sign= lang=en
 while [ $# -gt 0 ]; do
     case $1 in
         --universal) universal=1 ;;
         --dmg) dmg=1 ;;
         --no-build) build= ;;
         --sign) sign=$2; shift ;;
+        --lang) lang=$2; shift ;;
         --out) out=$2; shift ;;
         *) echo "build.sh: what is $1?" >&2; exit 2 ;;
     esac
@@ -119,13 +121,15 @@ say "$out/BoltTorrent.app  $(du -sh "$out/BoltTorrent.app" | cut -f1)"
 # ---- the disk image ------------------------------------------------------------------------------
 if [ -n "$dmg" ]; then
     image=$out/bolttorrent-$version-macos-$arch.dmg
-    stage=$work/dmg
-    mkdir "$stage"
-    ditto "$app" "$stage/BoltTorrent.app"
-    ln -s /Applications "$stage/Applications"
-    rm -f "$image"
-    hdiutil create -quiet -volname "BoltTorrent $version" -srcfolder "$stage" -fs HFS+ -format ULFO "$image"
+    tools=$target/dmg-tools
+    [ -x "$tools/bin/python" ] || python3 -m venv "$tools"
+    "$tools/bin/python" -m pip install --quiet --disable-pip-version-check --only-binary :all: --require-hashes \
+        -r "$here/dmg/requirements.txt"
+    "$tools/bin/python" "$here/dmg/make.py" "$app" "$image" --lang "$lang"
     if [ "$sign" != - ]; then codesign "$@" --sign "$sign" "$image" 2>/dev/null || true; fi
     hdiutil verify -quiet "$image"
+    # the file gets the volume's icon too (only here: a download does not carry it)
+    osascript -l JavaScript -e 'function run(a) { ObjC.import("AppKit"); $.NSWorkspace.sharedWorkspace.setIconForFileOptions(
+        $.NSImage.alloc.initWithContentsOfFile(a[0]), a[1], 0) }' "$here/dmg/volume.png" "$image" >/dev/null 2>&1 || true
     say "$image  $(du -h "$image" | cut -f1)"
 fi
