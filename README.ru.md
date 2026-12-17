@@ -24,7 +24,7 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/ru/hero-dark.gif">
   <source media="(prefers-color-scheme: light)" srcset="docs/media/ru/hero-light.gif">
-  <img alt="BoltTorrent в работе: раздача через адаптер VPN, загрузки, подробности загрузки и статистика" src="docs/media/ru/hero-light.gif" width="100%">
+  <img alt="BoltTorrent в работе: загрузки и раздачи в одном списке, добавление торрента и статистика" src="docs/media/ru/hero-light.gif" width="100%">
 </picture>
 
 </div>

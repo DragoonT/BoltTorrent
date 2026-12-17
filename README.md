@@ -24,7 +24,7 @@ its Web UI included. Publish torrents of your own? It can seed those only throug
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/hero-dark.gif">
   <source media="(prefers-color-scheme: light)" srcset="docs/media/hero-light.gif">
-  <img alt="BoltTorrent in motion: seeding through the VPN adapter, downloads, a download's details and the statistics" src="docs/media/hero-light.gif" width="100%">
+  <img alt="BoltTorrent in motion: downloads and seeds in one list, adding a torrent and the statistics" src="docs/media/hero-light.gif" width="100%">
 </picture>
 
 </div>

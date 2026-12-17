@@ -2373,8 +2373,9 @@ impl Render for ListView {
             self.popup_gone = None;
         }
 
-        // Keep the selected row in sight when the selection changes.
-        if f.selected != self.scrolled_to {
+        // Keep the selected row in sight when the selection changes. Not before the list was laid
+        // out once: its height is not known yet, and the row would go to the very top.
+        if f.selected != self.scrolled_to && self.scroll.bounds().size.height > px(0.) {
             if let Some(sel) = &f.selected
                 && let Some(i) = f.rows.iter().position(|t| &t.info_hash == sel)
             {

@@ -124,9 +124,9 @@ function New-Film([string]$name, [string]$span, [string]$act, [string]$flags, [s
     }
 }
 
-# The main flow, calm: the list, a download's details, its files, Statistics.
+# The main flow, calm: the list, adding a torrent, Statistics.
 if (Test-Part "hero") {
-    New-Film "hero" "500-9800" "2600 open details; 5600 close; 6600 stats" "--scenario plain" ""
+    New-Film "hero" "500-9800" "2400 open gate; 5400 close; 6800 stats" "--scenario plain" ""
 }
 
 # The VPN goes (Ctrl+Shift+L of the demo engine): Air stops, Intake downloads on, Air comes back.
@@ -159,7 +159,7 @@ if (Test-Part "story") {
     }
 }
 if (Test-Part "social") {
-    if ($Lang -eq "en") { Invoke-Py social (Get-Still "air" "dark") (Join-Path $Out "social-preview.png") }
+    if ($Lang -eq "en") { Invoke-Py social (Get-Still "tablo" "dark") (Join-Path $Out "social-preview.png") }
 }
 
 # ---- a contact sheet of everything made, to look at before committing
