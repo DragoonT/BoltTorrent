@@ -664,9 +664,9 @@ fn name_need(window: &mut Window, t: &Torrent) -> f32 {
     name + pills
 }
 
-/// A row's second line in `room`: whole facts from the start (they are split by «·») and «…»
-/// for the rest, rather than a fact cut in the middle. A line whose first fact does not fit is
-/// left to be cut with "…" as it is; the tooltip has it all.
+/// A row's second line in `room`: whole facts from the start (they are split by «·», their
+/// halves by a comma) and «…» for the rest, rather than a fact cut in the middle. A line whose
+/// first fact does not fit is left to be cut with "…" as it is; the tooltip has it all.
 fn fit_story(window: &mut Window, story: &str, room: f32) -> String {
     let w = |window: &mut Window, s: &str| {
         text_width(window, s, crate::theme::fs(12.), FontWeight::NORMAL)
@@ -674,14 +674,20 @@ fn fit_story(window: &mut Window, story: &str, room: f32) -> String {
     if room <= 0. || w(window, story) <= room {
         return story.to_owned();
     }
-    let facts: Vec<&str> = story.split(" · ").collect();
-    for n in (1..facts.len()).rev() {
-        let short = format!("{} · …", facts[..n].join(" · "));
-        if w(window, &short) <= room {
-            return short;
-        }
-    }
-    story.to_owned()
+    story_cuts(story)
+        .into_iter()
+        .find(|short| w(window, short) <= room)
+        .unwrap_or_else(|| story.to_owned())
+}
+
+/// The ways to shorten a line for [`fit_story`], the longest first.
+fn story_cuts(story: &str) -> Vec<String> {
+    let mut ends: Vec<usize> = [" · ", ", "]
+        .iter()
+        .flat_map(|sep| story.match_indices(sep).map(|(i, sep)| i + sep.len()))
+        .collect();
+    ends.sort_unstable_by(|a, b| b.cmp(a));
+    ends.into_iter().map(|i| format!("{}…", &story[..i])).collect()
 }
 
 /// How full a row's strip is without a piece map: how far the check or the move of the files is,
@@ -740,6 +746,19 @@ fn progress_title(t: &Torrent) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_line_is_shortened_by_whole_facts_and_at_commas() {
+        assert_eq!(
+            story_cuts("скачано · раздаём до 2,0×, сейчас 0,08× · 2 пира"),
+            [
+                "скачано · раздаём до 2,0×, сейчас 0,08× · …",
+                "скачано · раздаём до 2,0×, …",
+                "скачано · …",
+            ]
+        );
+        assert!(story_cuts("на паузе").is_empty());
+    }
 
     /// Round 13, «Полоса уступает»: the strip shrinks to 64 px as the names need, then goes;
     /// only then is a name cut.
