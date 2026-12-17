@@ -710,7 +710,7 @@ impl ClassicView {
                     // «Очередь ›»: up, down, first and last in one line.
                     if !std::mem::replace(&mut queue_done, true) {
                         let (queued, h, view) = (queued.clone(), hash.clone(), view.clone());
-                        let icon = Some(theme::menu_icon(Some("list-ordered"), false));
+                        let icon = Some(theme::menu_icon(Some("chevrons-up-down"), false));
                         let label = L("Queue", "Очередь");
                         menu = menu.submenu_with_icon(icon, label, window, cx, move |mut sub, _, _| {
                             for e in &queued {

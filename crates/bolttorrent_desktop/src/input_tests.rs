@@ -26,6 +26,7 @@ use crate::{
 /// Round 21: big lists draw only what is in sight.
 mod big;
 /// Round 21: the details, their share limits, boxes, trackers and HTTP sources.
+mod classic;
 mod details;
 /// Round 13: the chart's marks, Classic's empty pane and toasts, Settings' two groups.
 mod marks_and_hints;

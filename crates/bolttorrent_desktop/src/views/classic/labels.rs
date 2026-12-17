@@ -179,7 +179,7 @@ impl ClassicView {
             Some("plus"),
             move |this, window, cx| this.name(NameOf::Category(for_them.clone()), window, cx),
         ));
-        Pop::sub(L("Category", "Категория"), "layers", items)
+        Pop::sub(L("Category", "Категория"), "layout-grid", items)
     }
 
     /// «Метки ›» of the row menu: each is put on or taken off all the targets.
@@ -312,7 +312,7 @@ impl ClassicView {
         });
         // After the menu that asked for it has given the focus back.
         let field = input.clone();
-        window.on_next_frame(move |window, cx| {
+        super::after_menu(window, cx, move |window, cx| {
             field.update(cx, |s, cx| {
                 s.focus(window, cx);
                 s.select_all(window, cx);

@@ -65,6 +65,14 @@ enum Mark {
     Tag(Hsla),
 }
 
+/// The tracker filter's lines as they were worked out, and what for.
+pub(super) struct Sites {
+    snap: std::sync::Arc<crate::api::Snapshot>,
+    scope: Option<Kind>,
+    chosen: Option<TrackerFilter>,
+    lines: Vec<(TrackerFilter, usize)>,
+}
+
 type OnClick = Rc<dyn Fn(&mut ClassicView, &mut Context<ClassicView>)>;
 
 /// What dropping rows of the table on an item does to them.
@@ -666,12 +674,26 @@ impl ClassicView {
         // Trackers (qBittorrent's tracker filter): trackerless, tracker error, other error and
         // warning, then the sites, the busiest first. The groups show once a torrent has a
         // tracker; a group without torrents is faint but there, as in qBittorrent.
-        let refs: Vec<&crate::api::Torrent> = f.all.to_vec();
         let any_tracker = f.all.iter().any(|t| !t.trackers.is_empty());
-        let tracker_items: Vec<Item> = if any_tracker {
-            find::tracker_groups(&refs, 8, self.tracker.as_ref())
-        } else {
-            Vec::new()
+        let tracker_items: Vec<Item> = match &m.snap {
+            Some(snap) if any_tracker => {
+                let mut kept = self.sites.borrow_mut();
+                let good = kept.as_ref().is_some_and(|s| {
+                    std::sync::Arc::ptr_eq(&s.snap, snap)
+                        && s.scope == f.scope
+                        && s.chosen == self.tracker
+                });
+                if !good {
+                    *kept = Some(Sites {
+                        snap: snap.clone(),
+                        scope: f.scope,
+                        chosen: self.tracker.clone(),
+                        lines: find::tracker_groups(&f.all, 8, self.tracker.as_ref()),
+                    });
+                }
+                kept.as_ref().map(|s| s.lines.clone()).unwrap_or_default()
+            }
+            _ => Vec::new(),
         }
         .into_iter()
         .filter(|(tf, n)| !hide_empty || *n > 0 || self.tracker.as_ref() == Some(tf))
@@ -737,7 +759,7 @@ impl ClassicView {
         }))
         .into_any_element();
         // A tag lives on torrents: it is made for the picked ones.
-        let has_rows = !self.targets(cx).is_empty();
+        let has_rows = !m.picked.is_empty() || m.selected.get(m.mode).is_some();
         let add_tag = has_rows.then(|| {
             add(
                 "cl-side-add-tag",

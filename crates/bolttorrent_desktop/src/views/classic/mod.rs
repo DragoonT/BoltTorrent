@@ -319,6 +319,16 @@ pub fn site(host: &str) -> String {
     parts[parts.len().saturating_sub(n)..].join(".")
 }
 
+/// Runs `f` once a menu whose line was just pressed has closed and given the focus back to the
+/// table: what takes the focus for itself comes after that.
+pub(super) fn after_menu(
+    window: &mut Window,
+    cx: &mut App,
+    f: impl FnOnce(&mut Window, &mut App) + 'static,
+) {
+    window.defer(cx, move |window, cx| window.defer(cx, f));
+}
+
 /// Where the controls that open menus were drawn last frame, by name: the menus hang from them.
 pub(super) type Probes = Rc<RefCell<HashMap<&'static str, Bounds<Pixels>>>>;
 
@@ -510,6 +520,9 @@ pub struct ClassicView {
     wide_scroll: ScrollHandle,
     /// The window has room for the speed card of the sidebar.
     tall: bool,
+    /// The sidebar's trackers with their counts, kept for a snapshot: taking every tracker's
+    /// host apart at each move of the pointer is dear with thousands of torrents.
+    sites: RefCell<Option<side::Sites>>,
     /// A name being typed in the sidebar: a new category or tag, or another name for one.
     naming: Option<labels::Naming>,
     /// The rows of the last frame, in order: the keys move through them.
@@ -601,6 +614,7 @@ impl ClassicView {
             wide_scroll: ScrollHandle::new(),
             naming: None,
             tall: true,
+            sites: RefCell::new(None),
             order: Vec::new(),
             numbers: HashMap::new(),
             order_for: None,
@@ -860,20 +874,21 @@ impl ClassicView {
         if m.stats_open {
             return Vec::new();
         }
-        let visible: std::collections::HashSet<_> = self.rows.iter().collect();
-        let list = m
-            .list_torrents()
-            .into_iter()
-            .filter(|t| visible.contains(&t.info_hash));
-        if !m.picked.is_empty() {
-            let picked: std::collections::HashSet<_> = m.picked.iter().collect();
-            return list
-                .filter(|t| picked.contains(&t.info_hash))
-                .cloned()
-                .collect();
+        let list = m.list_torrents().into_iter();
+        if m.picked.is_empty() {
+            // One row, the usual case: no set of every row for it.
+            let Some(sel) = m.selected.get(m.mode).as_ref() else {
+                return Vec::new();
+            };
+            if !self.rows.contains(sel) {
+                return Vec::new();
+            }
+            return list.filter(|t| t.info_hash == *sel).cloned().collect();
         }
-        let sel = m.selected.get(m.mode).clone();
-        list.filter(|t| Some(&t.info_hash) == sel.as_ref())
+        let picked: std::collections::HashSet<_> = m.picked.iter().collect();
+        let visible: std::collections::HashSet<_> =
+            self.rows.iter().filter(|h| picked.contains(h)).collect();
+        list.filter(|t| visible.contains(&t.info_hash))
             .cloned()
             .collect()
     }

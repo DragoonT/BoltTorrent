@@ -48,6 +48,18 @@ struct Face {
     on: bool,
 }
 
+/// What the buttons can do to the picked torrents now, worked out once for all of them: with
+/// thousands of rows it is the dear part.
+#[derive(Clone, Copy)]
+struct Ready {
+    start: bool,
+    pause: bool,
+    any: bool,
+    up: bool,
+    down: bool,
+    play: bool,
+}
+
 /// The buttons that say their names where there is room; the rest are known by their icons.
 fn named(t: Tool) -> bool {
     matches!(t, Tool::Link | Tool::Start | Tool::Pause | Tool::Remove)
@@ -306,7 +318,7 @@ impl ClassicView {
                 let text = format!("{now}{gap}{q}{end}");
                 this.model.update(cx, |m, cx| m.set_search(text.clone(), cx));
                 if let Some(s) = this.search.clone() {
-                    window.on_next_frame(move |window, cx| {
+                    super::after_menu(window, cx, move |window, cx| {
                         s.update(cx, |s, cx| {
                             s.set_value(text, window, cx);
                             s.focus(window, cx);
@@ -338,13 +350,14 @@ impl ClassicView {
         cx: &mut Context<Self>,
     ) {
         let l = self.layout(cx);
+        let ready = self.ready(cx);
         let mut items = vec![Pop::Title(L("Toolbar", "Панель инструментов"))];
         for (i, group) in Tool::GROUPS.into_iter().enumerate() {
             if i > 0 {
                 items.push(Pop::Sep);
             }
             for &t in group {
-                let face = self.face(t, cx);
+                let face = self.face(t, ready, cx);
                 items.push(Pop::check(face.label, l.has_tool(t), false, move |this, _, cx| {
                     this.edit_layout(cx, |l| l.toggle_tool(t))
                 }));
@@ -370,10 +383,30 @@ impl ClassicView {
         self.popup(at, items, window, cx);
     }
 
-    fn face(&self, t: Tool, cx: &gpui_kit::App) -> Face {
+    fn ready(&self, cx: &gpui_kit::App) -> Ready {
+        let (start, pause, any) = self.can_act(cx);
+        let cursor = self.cursor(cx);
+        let (up, down) = super::queue_room(self.model.read(cx), cursor.as_ref());
+        Ready {
+            start,
+            pause,
+            any,
+            up,
+            down,
+            play: cursor.as_ref().is_some_and(playable),
+        }
+    }
+
+    fn face(&self, t: Tool, r: Ready, cx: &gpui_kit::App) -> Face {
         let m = self.model.read(cx);
-        let (can_start, can_pause, any) = self.can_act(cx);
-        let (can_up, can_down) = self.queue_room(cx);
+        let Ready {
+            start: can_start,
+            pause: can_pause,
+            any,
+            up: can_up,
+            down: can_down,
+            play,
+        } = r;
         let f = |icon, label, hint: String, enabled| Face {
             icon,
             label,
@@ -485,7 +518,7 @@ impl ClassicView {
                 "clapperboard",
                 L("Play in your player", "Смотреть в плеере"),
                 L("Play in your player", "Смотреть в плеере").to_owned(),
-                self.cursor(cx).as_ref().is_some_and(playable),
+                play,
             ),
             Tool::Quiet => {
                 let on = m
@@ -571,8 +604,15 @@ impl ClassicView {
     }
 
     /// A button of the toolbar; `words`: there is room for names.
-    fn tool(&self, t: Tool, words: bool, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
-        let face = self.face(t, cx);
+    fn tool(
+        &self,
+        t: Tool,
+        ready: Ready,
+        words: bool,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let face = self.face(t, ready, cx);
         let label = (words && named(t)).then_some(face.label);
         let kind = match (t, label) {
             (Tool::Link, _) => Btn::Outline,
@@ -752,6 +792,7 @@ impl ClassicView {
         let (up_l, down_l) = settings.as_ref().map_or((None, None), |s| s.limits_now());
         let (up_l, down_l) = (kib(up_l), kib(down_l));
 
+        let ready = self.ready(cx);
         // What has room: the names, then the icons, then «⋯» for the rest.
         let (text, small_text) = (theme::fs(12.5).as_f32(), theme::fs(10.5).as_f32());
         let add_words = L("Add torrent", "Добавить торрент");
@@ -785,7 +826,7 @@ impl ClassicView {
                     g.iter()
                         .map(|&t| {
                             let w = if words && named(t) {
-                                word(window, self.face(t, cx).label)
+                                word(window, self.face(t, ready, cx).label)
                             } else {
                                 32.
                             };
@@ -855,7 +896,7 @@ impl ClassicView {
                     if i == 0 {
                         tools.push(vsep(&p).into_any_element());
                     }
-                    tools.push(self.tool(t, words, &p, cx));
+                    tools.push(self.tool(t, ready, words, &p, cx));
                 } else {
                     left_out.push(t);
                 }
@@ -871,15 +912,18 @@ impl ClassicView {
                     .child(
                         tool_button("cl-more", Btn::Icon, "ellipsis", None, true, &p)
                             .debug_selector(|| "cl-more".to_owned())
-                            .tooltip(tip(L("More buttons", "Ещё кнопки")))
+                            .when(!self.menu_is(pop::MORE), |d| {
+                                d.tooltip(tip(L("More buttons", "Ещё кнопки")))
+                            })
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 if this.put_away(pop::MORE, window, cx) {
                                     return;
                                 }
+                                let ready = this.ready(cx);
                                 let items = left_out
                                     .iter()
                                     .map(|&t| {
-                                        let face = this.face(t, cx);
+                                        let face = this.face(t, ready, cx);
                                         Pop::Item {
                                             label: face.label.into(),
                                             icon: Some(face.icon),
@@ -917,18 +961,18 @@ impl ClassicView {
             .hover(move |s| s.bg(chip_hover).text_color(chip_ink))
             .child(probe(self.probes.clone(), FIND_PROBE))
             .child(theme::svg_icon_inherit("list-filter", 16.))
-            .tooltip(tip(L(
-                "Conditions: size, ratio, date, tag…",
-                "Условия: размер, рейтинг, дата, метка…",
-            )))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, window, cx| {
-                    cx.stop_propagation();
-                    window.prevent_default();
-                    this.press_find_help(window, cx);
-                }),
-            );
+            .when(!self.menu_is(pop::FIND), |d| {
+                d.tooltip(tip(L(
+                    "Conditions: size, ratio, date, tag…",
+                    "Условия: размер, рейтинг, дата, метка…",
+                )))
+            })
+            // The press is not the field's.
+            .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                cx.stop_propagation();
+                window.prevent_default();
+            })
+            .on_click(cx.listener(|this, _, window, cx| this.press_find_help(window, cx)));
         let field = state.clone();
         let find = div()
             .id("cl-find")
@@ -1063,10 +1107,12 @@ impl ClassicView {
             .child(
                 tool_button("cl-view", Btn::Icon, "table-2", None, true, &p)
                     .debug_selector(|| "cl-view".to_owned())
-                    .tooltip(tip(L(
-                        "The table's view: groups, columns, row height",
-                        "Вид таблицы: группы, колонки, высота строк",
-                    )))
+                    .when(!self.menu_is(pop::VIEW), |d| {
+                        d.tooltip(tip(L(
+                            "The table's view: groups, columns, row height",
+                            "Вид таблицы: группы, колонки, высота строк",
+                        )))
+                    })
                     .on_click(cx.listener(|this, _, window, cx| this.press_view(window, cx))),
             );
 

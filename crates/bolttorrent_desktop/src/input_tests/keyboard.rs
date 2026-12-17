@@ -33,7 +33,7 @@ impl Win {
         panic!("Tab never reached {selector}");
     }
 
-    fn download(&mut self, part: &str) -> String {
+    pub(super) fn download(&mut self, part: &str) -> String {
         self.update_model(|m, cx| m.set_mode(Kind::Intake, cx));
         self.read(|m| {
             m.snap
@@ -45,7 +45,7 @@ impl Win {
     }
 
     /// The text box that has the focus.
-    fn box_in_focus(&mut self) -> Option<TextBox> {
+    pub(super) fn box_in_focus(&mut self) -> Option<TextBox> {
         let lines: Vec<_> = self.boxes.lines.borrow().clone();
         lines.into_iter().map(TextBox::Line).find(|b| {
             let TextBox::Line(s) = b else { return false };
