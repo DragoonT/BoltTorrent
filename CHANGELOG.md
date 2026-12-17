@@ -7,11 +7,14 @@ Updates** before you install a version. The list in Russian: [CHANGELOG.ru.md](C
 in the words of the person using BoltTorrent. bolttorrent-sign puts the items of the released version into
 the signed update file, and the release page is made from them (.github/workflows/release.yml). -->
 
-## Unreleased
+## 2.3.0 — 2026-12-17
 
 BoltTorrent is an ordinary torrent client first: seeding through a VPN is now an extra for those who
-publish torrents of their own.
+publish torrents of their own. Please update from 2.2.0: it kept the processor busy all the time.
 
+- BoltTorrent no longer takes about two processor cores while it seeds or waits, as 2.2.0 did.
+- BoltTorrent runs on a Mac too: macOS 13 or later, Apple silicon and Intel, with the menu bar, the Dock
+  and shortcuts with ⌘.
 - Downloads and seeds stand in one list. Two tabs, as before, are a choice in **Settings → Layout** while
   seeding through a VPN is on.
 - Seeding through a VPN (Air) is turned on in **Settings → Network**. Until then nothing in the window
