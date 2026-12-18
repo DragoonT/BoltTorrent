@@ -437,8 +437,10 @@ pub struct StartOptions {
     pub rss: Option<String>,
     /// `indexers=none`: the demo engine forgets its indexers (search's empty state).
     pub indexers_none: bool,
-    /// `stats-period=7d|30d|12m|all`: the period Statistics opens on.
+    /// `stats-period=1d|7d|30d|12m|all`: the period Statistics opens on.
     pub stats_period: Option<String>,
+    /// `stats-flow=all|sent|received`: what Statistics tells of.
+    pub stats_flow: Option<crate::prefs::Flow>,
     /// `stats-hover=<column>[,<weekday>,<hour>]`: Statistics as if pointed at (for pictures).
     pub stats_hover: Option<String>,
     /// `settings-show=changed|help:<row id>|jump:<row id>`: Settings opens on «Изменено
@@ -492,8 +494,6 @@ pub struct AppModel {
     pub rss_rev: u64,
     /// `--rss rules|test`: what the RSS window opens on, taken by it once.
     pub rss_start: Option<String>,
-    /// `--stats-period`: the period Statistics shows until one is picked there.
-    pub stats_start: Option<String>,
     /// `--stats-hover`: where Statistics is pointed at when it first shows.
     pub stats_hover: Option<String>,
     /// `--settings-show`: what Settings shows when it first opens, taken by it once.
@@ -670,7 +670,6 @@ impl AppModel {
             log_lines: Vec::new(),
             rss_rev: 0,
             rss_start: None,
-            stats_start: None,
             stats_hover: None,
             settings_start: None,
             mode: start.mode.or(prefs.last.tab).unwrap_or(Kind::Intake),
@@ -1505,6 +1504,26 @@ impl AppModel {
         }
         self.stats_open = true;
         self.details = None;
+        cx.notify();
+    }
+
+    /// What Statistics tells of and over which period (its key, "30d"), kept for the next start.
+    pub fn edit_stats(
+        &mut self,
+        edit: impl FnOnce(&mut crate::prefs::StatsPrefs),
+        cx: &mut Context<Self>,
+    ) {
+        let was = self.prefs.stats.clone();
+        edit(&mut self.prefs.stats);
+        if self.prefs.stats == was {
+            return;
+        }
+        if !self.is_demo()
+            && let Some(path) = self.prefs_path.clone()
+        {
+            let saved = self.prefs.stats.save_to(&path);
+            self.prefs_saved(saved, cx);
+        }
         cx.notify();
     }
 
@@ -3047,7 +3066,12 @@ impl AppModel {
         let tab = o
             .tab
             .and_then(|n| DetailsTab::ALL.get(n.saturating_sub(1)).copied());
-        self.stats_start = o.stats_period.clone();
+        if o.stats_period.is_some() {
+            self.prefs.stats.period = o.stats_period.clone();
+        }
+        if let Some(flow) = o.stats_flow {
+            self.prefs.stats.flow = flow;
+        }
         self.stats_hover = o.stats_hover.clone();
         self.settings_start = o.settings_show.clone();
         match o.open.as_deref() {
