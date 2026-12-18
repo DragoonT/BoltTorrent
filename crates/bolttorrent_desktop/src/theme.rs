@@ -1064,6 +1064,12 @@ pub fn key_wash(s: gpui_kit::StyleRefinement) -> gpui_kit::StyleRefinement {
     }])
 }
 
+/// The ground of a picked card: the window's own with a wash of `accent`. With a check it is the
+/// sign of what is chosen (round 25: no frames round it).
+pub fn picked_bg(accent: Hsla, p: &Palette) -> Hsla {
+    mix(accent, p.bg, if p.dark { 0.22 } else { 0.16 })
+}
+
 /// The edge of a text box or a list of choices: a shade stronger while it is open or typed
 /// into. The cursor tells the rest.
 pub fn field_edge(on: bool, p: &Palette) -> Hsla {

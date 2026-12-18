@@ -490,9 +490,9 @@ impl SettingsView {
                     .items_center()
                     .gap(px(14.))
                     .rounded(theme::r(12.))
-                    .bg(if on { picked_bg(p) } else { p.raise })
+                    .bg(if on { theme::picked_bg(p.k, p) } else { p.raise })
                     .border_1()
-                    .border_color(if on { picked_bg(p) } else { p.line })
+                    .border_color(if on { theme::picked_bg(p.k, p) } else { p.line })
                     .cursor_pointer()
                     .key_stop()
                     .when(!on, |d| {
@@ -726,7 +726,7 @@ impl SettingsView {
         let shown_dark = p.dark;
         let (hover, press) = (p.raise_3, p.raise_2);
         // The name's strip is the tile's ground: filled when the theme is picked.
-        let ground = if on { picked_bg(p) } else { p.raise_2 };
+        let ground = if on { theme::picked_bg(p.k, p) } else { p.raise_2 };
         div()
             .id(SharedString::from(format!("set-preset-{key}")))
             .relative()
@@ -836,8 +836,8 @@ impl SettingsView {
                 .mr(px(4.))
                 .rounded_full()
                 .border_1()
-                .border_color(if own_on { picked_bg(p) } else { p.line_2 })
-                .when(own_on, |d| d.bg(picked_bg(p)))
+                .border_color(if own_on { theme::picked_bg(p.k, p) } else { p.line_2 })
+                .when(own_on, |d| d.bg(theme::picked_bg(p.k, p)))
                 .flex()
                 .items_center()
                 .gap(px(7.))
@@ -1899,12 +1899,6 @@ fn look_name(l: Look) -> &'static str {
         Look::Tablo => L("Tablo", "Табло"),
         Look::Classic => L("Classic", "Классика"),
     }
-}
-
-/// The ground of a picked tile: the window's own with a wash of the tab colour. Together with the
-/// check it is the sign of what is chosen (round 25: no frames round it).
-fn picked_bg(p: &Palette) -> Hsla {
-    theme::mix(p.k, p.bg, if p.dark { 0.22 } else { 0.16 })
 }
 
 /// A theme's name on its tile, where a long one has no room beside the check.

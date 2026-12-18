@@ -38,7 +38,6 @@ pub(super) struct Marks {
     pub picked: bool,
     pub hl: bool,
     pub dim: bool,
-    pub ring: bool,
     /// The details of the selected torrent stand beside the list.
     pub panel: bool,
 }
@@ -80,7 +79,6 @@ impl ListView {
         &self,
         f: &Frame,
         picked: &HashSet<&str>,
-        ring: bool,
         extra: Option<AnyElement>,
         p: &Palette,
         window: &mut Window,
@@ -108,12 +106,7 @@ impl ListView {
                 picked: picked.contains(t.info_hash.as_str()),
                 hl: f.brush && share.is_some(),
                 dim: f.brush && share.is_none(),
-                ring: false,
                 panel,
-            };
-            let marks = Marks {
-                ring: ring && marks.selected,
-                ..marks
             };
             let amount = share
                 .map(|s| if t.kind == Kind::Air { s.up } else { s.down })
@@ -580,19 +573,6 @@ impl ListView {
                         .h(px(mark_h))
                         .rounded_r(crate::theme::r(3.))
                         .bg(p.k.opacity(mark_v)),
-                )
-            })
-            .when(marks.ring, |s| {
-                s.child(
-                    div()
-                        .absolute()
-                        .top(px(2.))
-                        .bottom(px(2.))
-                        .left(px(2.))
-                        .right(px(2.))
-                        .rounded(crate::theme::r(10.))
-                        .border_1()
-                        .border_color(p.k),
                 )
             })
             .child(state_mark)

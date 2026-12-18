@@ -1047,23 +1047,14 @@ impl GateView {
             .p(px(14.))
             .rounded(theme::r(16.))
             .border_1()
-            // Opaque, so the ring below stays a ring and does not tint the card.
-            .bg(p.surface)
+            .text_color(p.text_2)
             .cursor_pointer()
             .map(|this| {
+                let picked = theme::picked_bg(c, p);
                 if on {
-                    this.border_color(c)
-                        .text_color(p.text_2)
-                        .shadow(vec![gpui_kit::BoxShadow {
-                            color: c.opacity(0.14),
-                            offset: gpui_kit::point(px(0.), px(0.)),
-                            blur_radius: px(0.),
-                            spread_radius: px(3.),
-                            inset: false,
-                        }])
+                    this.bg(picked).border_color(picked)
                 } else {
                     this.border_color(p.line_2)
-                        .text_color(p.text_2)
                         .hover(move |s| s.bg(hover))
                         .active(move |s| s.bg(press))
                 }

@@ -315,7 +315,7 @@ pub struct ListView {
     chips_shown: usize,
     /// Where each popup is this frame (`POP_IDS`): 0 gone … 1 in place, `None` once it left.
     pops: [Option<f32>; 5],
-    /// The keyboard moved last: the selected row shows the focus ring (`:focus-visible`), and
+    /// The keyboard moved last: a list without a chosen row shows that it has the keys, and
     /// the selection moves without a fade.
     kbd: bool,
     /// The row under the pointer: its shade fades in and out.
@@ -2094,9 +2094,7 @@ impl ListView {
             .pl(px(12.))
             .pr(px(4.))
             .rounded(theme::r(8.))
-            .bg(ui::mix_over(p.k, p.raise, 0.12))
-            .border_1()
-            .border_color(p.k.opacity(0.35))
+            .bg(ui::mix_over(p.k, p.raise, 0.16))
             .child(
                 div()
                     .flex_shrink_0()
@@ -2823,7 +2821,7 @@ impl Render for ListView {
             let picked: HashSet<&str> = f.picked.iter().map(String::as_str).collect();
             let none = f.lines.is_empty().then(|| self.render_none(&f, &p, cx));
             let content = match f.view {
-                ViewMode::Rows => self.render_rows(&f, &picked, ring, none, &p, window, cx),
+                ViewMode::Rows => self.render_rows(&f, &picked, none, &p, window, cx),
                 ViewMode::Table => self.render_table(&f, &picked, none, &p, window, cx),
             };
             div()

@@ -390,8 +390,8 @@ fn half(
         .p(px(24.))
         .rounded(theme::r(18.))
         .border_2()
-        .border_color(if on { p.k } else { p.line_2 })
-        .bg(if on { p.card2 } else { p.bg_2 })
+        .border_color(if on { theme::picked_bg(p.k, p) } else { p.line_2 })
+        .bg(if on { theme::picked_bg(p.k, p) } else { p.bg_2 })
         .text_center()
         .child(circle)
         .child(
