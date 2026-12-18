@@ -19,7 +19,7 @@ use crate::{
     appearance::Density,
     i18n::{L, Lang, lang},
     layout::{RowOpen, Tool},
-    model::{Gate, Lane, SettingsSection, UiEvent},
+    model::{Gate, SettingsSection, UiEvent},
     prefs::Look,
     theme::{self, Palette},
     views::list::{SearchEscape, actions as row_actions, menu::{RowAct, playable}, query},
@@ -30,9 +30,6 @@ use super::{
     ui::{self, Btn, kbd, probe, tip, tok, tool_button, vsep},
 };
 
-/// The common limits the speed menu offers, in KiB/s.
-const DOWN_STEPS: [u32; 5] = [1024, 2048, 5120, 10240, 20480];
-const UP_STEPS: [u32; 5] = [256, 512, 1024, 2048, 5120];
 const LIMITS_PROBE: &str = "cl-limits";
 const VIEW_PROBE: &str = "cl-view";
 const FIND_PROBE: &str = "cl-find-help";
@@ -69,71 +66,7 @@ fn key(text: &str, keys: &str) -> String {
     format!("{text} ({})", crate::keys::shown(keys))
 }
 
-/// The lines of a limit in the speed menu: none, the steps, and the one set now when it is not
-/// a step. `set` runs with the chosen limit.
-fn limit_lines(
-    now: Option<u32>,
-    steps: &[u32],
-    set: fn(&mut ClassicView, Option<u32>, &mut Context<ClassicView>),
-) -> Vec<Pop> {
-    let mut out = vec![Pop::check(
-        L("No limit", "Без предела"),
-        now.is_none(),
-        false,
-        move |this, _, cx| set(this, None, cx),
-    )];
-    let mut all: Vec<u32> = steps.to_vec();
-    if let Some(n) = now.filter(|n| !steps.contains(n)) {
-        all.push(n);
-        all.sort_unstable();
-    }
-    for k in all {
-        out.push(Pop::check(
-            speed(k as u64 * 1024),
-            now == Some(k),
-            false,
-            move |this, _, cx| set(this, Some(k), cx),
-        ));
-    }
-    out
-}
-
 impl ClassicView {
-    /// Sets the download limit, keeping the upload one (`None`: no limit).
-    fn set_down_limit(&mut self, kib: Option<u32>, cx: &mut Context<Self>) {
-        self.set_limits(None, Some(kib), cx);
-    }
-
-    fn set_up_limit(&mut self, kib: Option<u32>, cx: &mut Context<Self>) {
-        self.set_limits(Some(kib), None, cx);
-    }
-
-    /// The engine's limits with one of them changed (`Some(None)`: no limit).
-    fn set_limits(
-        &mut self,
-        up: Option<Option<u32>>,
-        down: Option<Option<u32>>,
-        cx: &mut Context<Self>,
-    ) {
-        self.model.update(cx, |m, cx| {
-            let Some(s) = m.engine_now() else {
-                return;
-            };
-            let up = up.unwrap_or(s.upload_limit_kib);
-            let down = down.unwrap_or(s.download_limit_kib);
-            m.save_engine_settings(
-                Lane::Settings,
-                L(
-                    "Couldn't change the speed limits",
-                    "Не удалось сменить пределы скорости",
-                ),
-                move |s| (s.upload_limit_kib, s.download_limit_kib) = (up, down),
-                move |b| b.set_limits(up, down),
-                cx,
-            );
-        });
-    }
-
     /// The speed menu under its button; a second press puts it away.
     fn press_limits(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.put_away(pop::LIMITS, window, cx) {
@@ -142,47 +75,13 @@ impl ClassicView {
         let Some(b) = self.probes.borrow().get(LIMITS_PROBE).copied() else {
             return;
         };
-        let Some(s) = self
-            .model
-            .read(cx)
-            .snap
-            .as_deref()
-            .map(|s| s.settings.clone())
-        else {
+        let model = self.model.clone();
+        let Some((menu, lines)) = crate::views::speed_menu::build(&model, window, cx) else {
             return;
         };
-        let quiet = s.speed_mode == SpeedMode::Quiet;
-        let mut items = vec![Pop::Title(L("Download", "Загрузка"))];
-        items.extend(limit_lines(
-            s.download_limit_kib,
-            &DOWN_STEPS,
-            Self::set_down_limit,
-        ));
-        items.push(Pop::Sep);
-        items.push(Pop::Title(L("Upload", "Отдача")));
-        items.extend(limit_lines(
-            s.upload_limit_kib,
-            &UP_STEPS,
-            Self::set_up_limit,
-        ));
-        items.push(Pop::Sep);
-        items.push(Pop::check(
-            L("Quiet upload", "Тихая отдача"),
-            quiet,
-            false,
-            |this, _, cx| this.model.update(cx, |m, cx| m.toggle_quiet(cx)),
-        ));
-        items.push(Pop::item(
-            L("Speed settings…", "Настройки скорости…"),
-            Some("gauge"),
-            |this, _, cx| {
-                this.model.update(cx, |m, cx| {
-                    m.open_settings(true, Some(SettingsSection::Speed), cx)
-                });
-            },
-        ));
         let at = point(b.right(), b.bottom() + px(4.));
-        self.popup_at(at, Some(Anchor::TopRight), pop::LIMITS, items, window, cx);
+        let corner = Some(Anchor::TopRight);
+        self.show_menu(menu, at, corner, lines, pop::LIMITS, false, window, cx);
     }
 
     /// A press on the button of an open menu puts it away: true when it was there.

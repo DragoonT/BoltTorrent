@@ -49,16 +49,15 @@ pub enum RowAct {
     /// Air: seed from the folder the files were moved to by hand.
     Relocate,
     QueueBottom,
-    /// Opens the two piece-order toggles below (`order_menu`): Tablo's menu shows them in
-    /// its place, Classic's as a submenu.
-    PieceOrder,
     /// qBittorrent's "Download in sequential order".
     Sequential,
     /// qBittorrent's "Download first and last pieces first".
     FirstLast,
-    /// Opens "Copy ›" (`copy_menu`): Tablo's menu shows it in its place, Classic's as a
-    /// submenu.
+    /// These three open a list of their own (`submenu`): "Queue ›", "Copy ›" and "More ›".
+    /// Tablo's menu shows it in its place, Classic's beside it.
+    QueueMenu,
     CopyMenu,
+    MoreMenu,
     /// The comment of the .torrent.
     CopyComment,
     /// Where the torrent's content is on disk (qBittorrent's "Copy content path").
@@ -125,8 +124,8 @@ pub fn first_last_label() -> &'static str {
     )
 }
 
-/// The two toggles of "Download order", ticked when on.
-pub fn order_menu(t: &Torrent) -> Vec<Entry> {
+/// The two toggles of the piece order, ticked when on.
+fn order_toggles(t: &Torrent) -> Vec<Entry> {
     let toggle = |label: &str, on: bool, act: RowAct| {
         Entry::Item(Item {
             glyph: None,
@@ -154,6 +153,141 @@ pub fn can_super_seed(t: &Torrent) -> bool {
 /// Force start jumps the queue, and Air never waits in one.
 pub fn can_force(t: &Torrent) -> bool {
     t.kind == Kind::Intake
+}
+
+/// It has a place in the queue of downloads.
+fn in_queue(t: &Torrent) -> bool {
+    t.kind == Kind::Intake && !t.finished && t.queue_pos.is_some()
+}
+
+/// It stands in a queue now: what one wants of it then is to start it past the others.
+fn waits(t: &Torrent) -> bool {
+    can_force(t) && t.state == StateName::Queued && !t.forced
+}
+
+fn force_entry(t: &Torrent) -> Entry {
+    hinted(
+        force_label(t),
+        glyph::FORCE,
+        RowAct::Force,
+        "Ctrl+Shift+F",
+    )
+}
+
+/// "Queue ›": past it or back into it, and the place in it.
+fn queue_menu(t: &Torrent) -> Vec<Entry> {
+    let first = t.queue_pos == Some(0);
+    let step = |label: &str, g: char, act: RowAct, hint: &'static str, disabled: bool| {
+        Entry::Item(Item {
+            hint: Some(hint),
+            disabled,
+            ..row(label, g, act)
+        })
+    };
+    let mut items = Vec::new();
+    // While it waits that line stands in the menu itself.
+    if !waits(t) {
+        items.extend([force_entry(t), Entry::Sep]);
+    }
+    items.extend([
+        step(
+            L("Move up in queue", "Выше в очереди"),
+            glyph::QUEUE_UP,
+            RowAct::QueueUp,
+            "Alt+↑",
+            first,
+        ),
+        step(
+            L("Move down in queue", "Ниже в очереди"),
+            glyph::QUEUE_DOWN,
+            RowAct::QueueDown,
+            "Alt+↓",
+            false,
+        ),
+        step(
+            L("Move to top of queue", "Первой в очереди"),
+            glyph::QUEUE_TOP,
+            RowAct::QueueTop,
+            "Alt+Home",
+            first,
+        ),
+        step(
+            L("Move to bottom of queue", "Последней в очереди"),
+            glyph::QUEUE_BOTTOM,
+            RowAct::QueueBottom,
+            "Alt+End",
+            false,
+        ),
+    ]);
+    items
+}
+
+/// "More ›": what is wanted once in a while.
+fn more_menu(t: &Torrent) -> Vec<Entry> {
+    let mut items = vec![
+        hinted(
+            L("Announce now", "Обновить трекеры"),
+            glyph::ANNOUNCE,
+            RowAct::Announce,
+            "Ctrl+Shift+U",
+        ),
+        Entry::Item(row(
+            L("Add peers…", "Добавить пиров…"),
+            glyph::ADD_PEER,
+            RowAct::AddPeers,
+        )),
+        hinted(
+            L("Save .torrent…", "Сохранить .torrent…"),
+            glyph::SAVE,
+            RowAct::SaveTorrent,
+            "Ctrl+S",
+        ),
+    ];
+    if can_super_seed(t) {
+        items.push(Entry::Item(row(
+            super_seed_label(t),
+            glyph::SUPER_SEED,
+            RowAct::SuperSeed,
+        )));
+    }
+    // A finished download has no place in the queue to speak of, but may seed past the limits.
+    if can_force(t) && !in_queue(t) && !waits(t) {
+        items.push(force_entry(t));
+    }
+    if can_order(t) {
+        items.push(Entry::Sep);
+        items.extend(order_toggles(t));
+    }
+    items
+}
+
+/// The list a line of the row menu opens; none for a command.
+pub fn submenu(t: &Torrent, act: RowAct) -> Option<Vec<Entry>> {
+    match act {
+        RowAct::QueueMenu => Some(queue_menu(t)),
+        RowAct::CopyMenu => Some(copy_menu(t)),
+        RowAct::MoreMenu => Some(more_menu(t)),
+        _ => None,
+    }
+}
+
+fn submenu_title(act: RowAct) -> &'static str {
+    match act {
+        RowAct::QueueMenu => L("Queue", "Очередь"),
+        RowAct::CopyMenu => L("Copy", "Скопировать"),
+        _ => L("More", "Ещё"),
+    }
+}
+
+/// `submenu` as it stands in the menu's own place: under the line that leads back.
+pub fn in_place(t: &Torrent, act: RowAct) -> Vec<Entry> {
+    let back = Item {
+        pick: Pick::Back,
+        ..row(submenu_title(act), glyph::BACK, act)
+    };
+    let mut items = vec![Entry::Item(back), Entry::Sep];
+    items.extend(submenu(t, act).unwrap_or_default());
+    items
 }
 
 /// The category filter of the list (`cat` of List.tsx): local to the list, like there.
@@ -191,6 +325,8 @@ impl Cat {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Pick {
     Row(RowAct),
+    /// From a list in the row menu's place back to the menu.
+    Back,
     Sort(SortKey),
     Cat(Cat),
     Filter(Filter),
@@ -297,38 +433,42 @@ pub fn with_details_shown(mut menu: Vec<Entry>) -> Vec<Entry> {
     menu
 }
 
-/// The menu of a row: what is done to the torrent first, then where to look at it, what to
-/// copy, where its files are, its place in the queue, and removing it last. Shortcuts are the
-/// window's (`actions::bind_keys`); a command picked on one of several picked rows applies to
-/// all of them.
+/// The menu of a row, the ten things it is opened for: run it and look at it, change what it is
+/// and where it lies, three lists for the rest (`submenu`), and removing it last. Shortcuts are
+/// the window's (`actions::bind_keys`); a command picked on one of several picked rows applies
+/// to all of them.
 pub fn row_menu(t: &Torrent, kind: Kind) -> Vec<Entry> {
     let start = starts(t);
-    let mut items = vec![
-        hinted(
-            pause_label(t),
-            if start { glyph::PLAY } else { glyph::PAUSE },
-            if start { RowAct::Resume } else { RowAct::Pause },
-            L("Space", "Пробел"),
-        ),
-        hinted(
-            L("Check files", "Проверить файлы"),
-            glyph::RECHECK,
-            RowAct::Check,
-            "Ctrl+Shift+R",
-        ),
-        hinted(
-            L("Announce now", "Обновить трекеры"),
-            glyph::ANNOUNCE,
-            RowAct::Announce,
-            "Ctrl+Shift+U",
-        ),
-        Entry::Sep,
+    let mut items = vec![hinted(
+        pause_label(t),
+        if start { glyph::PLAY } else { glyph::PAUSE },
+        if start { RowAct::Resume } else { RowAct::Pause },
+        L("Space", "Пробел"),
+    )];
+    if waits(t) {
+        items.push(force_entry(t));
+    }
+    items.push(hinted(
+        L("Open folder", "Открыть папку"),
+        glyph::FOLDER_OPEN,
+        RowAct::OpenFolder,
+        "Ctrl+E",
+    ));
+    if playable(t) {
+        items.push(Entry::Item(row(
+            L("Play in your player", "Смотреть в плеере"),
+            glyph::PLAYER,
+            RowAct::Play,
+        )));
+    }
+    items.extend([
         hinted(
             L("Details", "Подробнее"),
             glyph::INFO,
             RowAct::Details,
             "Enter",
         ),
+        Entry::Sep,
         hinted(
             L("Category, tags, limits…", "Категория, метки, пределы…"),
             glyph::EDIT,
@@ -341,102 +481,33 @@ pub fn row_menu(t: &Torrent, kind: Kind) -> Vec<Entry> {
             RowAct::Rename,
             "F2",
         ),
+        Entry::Item(if kind == Kind::Intake {
+            row(
+                L("Move files…", "Перенести файлы…"),
+                glyph::MOVE,
+                RowAct::MoveFiles,
+            )
+        } else {
+            row(
+                L("Set location…", "Указать новое место…"),
+                glyph::PLACE,
+                RowAct::Relocate,
+            )
+        }),
         hinted(
-            L("Open folder", "Открыть папку"),
-            glyph::FOLDER_OPEN,
-            RowAct::OpenFolder,
-            "Ctrl+E",
-        ),
-    ];
-    if can_force(t) {
-        let force = hinted(
-            force_label(t),
-            glyph::FORCE,
-            RowAct::Force,
-            "Ctrl+Shift+F",
-        );
-        items.insert(1, force);
-    }
-    if playable(t) {
-        items.push(Entry::Item(row(
-            L("Play in your player", "Смотреть в плеере"),
-            glyph::PLAYER,
-            RowAct::Play,
-        )));
-    }
-    items.extend([
-        Entry::Sep,
-        hinted(L("Copy", "Скопировать"), glyph::COPY, RowAct::CopyMenu, "›"),
-        hinted(
-            L("Save .torrent…", "Сохранить .torrent…"),
-            glyph::SAVE,
-            RowAct::SaveTorrent,
-            "Ctrl+S",
+            L("Check files", "Проверить файлы"),
+            glyph::RECHECK,
+            RowAct::Check,
+            "Ctrl+Shift+R",
         ),
         Entry::Sep,
     ]);
-    items.push(Entry::Item(if kind == Kind::Intake {
-        row(
-            L("Move files…", "Перенести файлы…"),
-            glyph::MOVE,
-            RowAct::MoveFiles,
-        )
-    } else {
-        row(
-            L("Set location…", "Указать новое место…"),
-            glyph::PLACE,
-            RowAct::Relocate,
-        )
-    }));
-    items.push(Entry::Item(row(
-        L("Add peers…", "Добавить пиров…"),
-        glyph::ADD_PEER,
-        RowAct::AddPeers,
-    )));
-    if can_super_seed(t) {
-        items.push(Entry::Item(row(
-            super_seed_label(t),
-            glyph::SUPER_SEED,
-            RowAct::SuperSeed,
-        )));
+    let list = |g: char, act: RowAct| hinted(submenu_title(act), g, act, "›");
+    if in_queue(t) {
+        items.push(list(glyph::QUEUE, RowAct::QueueMenu));
     }
-    if can_order(t) {
-        items.push(hinted(
-            L("Download order", "Порядок загрузки"),
-            glyph::ORDER,
-            RowAct::PieceOrder,
-            "›",
-        ));
-    }
-    if kind == Kind::Intake && !t.finished && t.queue_pos.is_some() {
-        items.push(Entry::Sep);
-        items.push(Entry::Item(Item {
-            hint: Some("Alt+↑"),
-            disabled: t.queue_pos == Some(0),
-            ..row(
-                L("Move up in queue", "Выше в очереди"),
-                glyph::QUEUE_UP,
-                RowAct::QueueUp,
-            )
-        }));
-        items.push(Entry::Item(Item {
-            hint: Some("Alt+↓"),
-            ..row(
-                L("Move down in queue", "Ниже в очереди"),
-                glyph::QUEUE_DOWN,
-                RowAct::QueueDown,
-            )
-        }));
-        items.push(Entry::Item(Item {
-            hint: Some("Alt+Home"),
-            disabled: t.queue_pos == Some(0),
-            ..row(
-                L("Move to top of queue", "Первой в очереди"),
-                glyph::QUEUE_TOP,
-                RowAct::QueueTop,
-            )
-        }));
-    }
+    items.push(list(glyph::COPY, RowAct::CopyMenu));
+    items.push(list(glyph::MORE, RowAct::MoreMenu));
     items.push(Entry::Sep);
     items.push(Entry::Item(Item {
         hint: Some("Del"),
@@ -556,6 +627,20 @@ mod tests {
         })
     }
 
+    /// The menu's lines and those of its lists.
+    fn whole(t: &Torrent) -> Vec<String> {
+        let menu = row_menu(t, t.kind);
+        let mut all = labels(&menu);
+        for e in &menu {
+            if let Entry::Item(i) = e
+                && let Pick::Row(act) = i.pick
+            {
+                all.extend(labels(&submenu(t, act).unwrap_or_default()));
+            }
+        }
+        all
+    }
+
     #[test]
     fn air_menu_has_no_queue_and_removes_from_air() {
         let _g = TEST_LOCK.lock();
@@ -567,23 +652,28 @@ mod tests {
             got,
             [
                 "Pause",
-                "Check files",
-                "Announce now",
-                "—",
-                "Details",
-                "Category, tags, limits…",
-                "Rename…",
                 "Open folder",
                 "Play in your player",
+                "Details",
+                "—",
+                "Category, tags, limits…",
+                "Rename…",
+                "Set location…",
+                "Check files",
                 "—",
                 "Copy",
-                "Save .torrent…",
-                "—",
-                "Set location…",
-                "Add peers…",
-                "Start super seeding",
+                "More",
                 "—",
                 "Remove from Air…",
+            ]
+        );
+        assert_eq!(
+            labels(&submenu(&t, RowAct::MoreMenu).unwrap()),
+            [
+                "Announce now",
+                "Add peers…",
+                "Save .torrent…",
+                "Start super seeding"
             ]
         );
     }
@@ -596,26 +686,47 @@ mod tests {
         t.queue_pos = Some(0);
         let menu = row_menu(&t, Kind::Intake);
         let got = labels(&menu);
-        assert_eq!(got[..2], ["Pause", "Force start"]);
+        assert_eq!(got[..3], ["Pause", "Force start", "Open folder"]);
         assert!(got.contains(&"Move files…".to_owned()));
         assert!(!got.contains(&"Set location…".to_owned()));
-        assert!(got.contains(&"Move to top of queue".to_owned()));
         assert!(
             !got.contains(&"Play in your player".to_owned()),
             "nothing to play before a byte came in"
         );
         assert!(
-            !got.contains(&"Start super seeding".to_owned()),
+            !whole(&t).contains(&"Start super seeding".to_owned()),
             "super seeding waits for the download to finish"
         );
         assert_eq!(got.last().unwrap(), "Remove or delete…");
-        let up = item(&menu, RowAct::QueueUp).unwrap();
-        assert!(up.disabled, "the first in line cannot move up");
-        assert!(item(&menu, RowAct::QueueTop).unwrap().disabled);
+        let queue = submenu(&t, RowAct::QueueMenu).unwrap();
+        assert_eq!(
+            labels(&queue),
+            [
+                "Move up in queue",
+                "Move down in queue",
+                "Move to top of queue",
+                "Move to bottom of queue"
+            ],
+            "starting past the queue stands in the menu itself while it waits"
+        );
+        assert!(
+            item(&queue, RowAct::QueueUp).unwrap().disabled,
+            "the first in line cannot move up"
+        );
+        assert!(item(&queue, RowAct::QueueTop).unwrap().disabled);
+        // Once it runs that line is the queue's, and it leads back when it was used.
+        t.state = StateName::Downloading;
+        t.forced = true;
+        assert!(!labels(&row_menu(&t, Kind::Intake)).contains(&"Back to the queue".to_owned()));
+        let queue = submenu(&t, RowAct::QueueMenu).unwrap();
+        assert_eq!(labels(&queue)[..2], ["Back to the queue", "—"]);
         let mut done = torrent("d", Kind::Intake, StateName::Done);
         done.finished = true;
         done.super_seeding = true;
-        let got = labels(&row_menu(&done, Kind::Intake));
+        let menu = row_menu(&done, Kind::Intake);
+        assert!(item(&menu, RowAct::QueueMenu).is_none(), "no place in it");
+        let got = whole(&done);
+        assert!(got.contains(&"Force start".to_owned()));
         assert_eq!(got[0], "Keep seeding, no limit");
         // A finished download paused by hand: «⋯» is where seeding starts again, as Tablo's
         // panel opens the folder with its wide button.
@@ -627,36 +738,56 @@ mod tests {
         assert!(!got.contains(&"Move up in queue".to_owned()));
         assert!(got.contains(&"Stop super seeding".to_owned()));
         assert!(
-            !got.contains(&"Download order".to_owned()),
+            !got.contains(&sequential_label().to_owned()),
             "nothing left to fetch, no order to choose"
         );
     }
 
     #[test]
-    fn download_order_opens_two_ticked_toggles_for_downloads_only() {
+    fn the_piece_order_is_two_ticked_toggles_for_downloads_only() {
+        let _g = TEST_LOCK.lock();
+        set_lang(Lang::En);
+        let mut t = torrent("x", Kind::Intake, StateName::Downloading);
+        t.queue_pos = Some(1);
+        t.sequential = true;
+        let more = submenu(&t, RowAct::MoreMenu).unwrap();
+        assert_eq!(
+            labels(&more)[3..],
+            [
+                "—",
+                "Download in sequential order",
+                "Download first and last pieces first"
+            ]
+        );
+        assert!(item(&more, RowAct::Sequential).unwrap().on);
+        assert!(!item(&more, RowAct::FirstLast).unwrap().on);
+        assert!(
+            item(&more, RowAct::Sequential).unwrap().glyph.is_none(),
+            "a tick, not an icon"
+        );
+        let air = torrent("a", Kind::Air, StateName::Seeding);
+        let more = submenu(&air, RowAct::MoreMenu).unwrap();
+        assert!(item(&more, RowAct::Sequential).is_none());
+    }
+
+    #[test]
+    fn a_list_in_the_menus_place_leads_back() {
         let _g = TEST_LOCK.lock();
         set_lang(Lang::En);
         let mut t = torrent("x", Kind::Intake, StateName::Downloading);
         t.queue_pos = Some(1);
         let menu = row_menu(&t, Kind::Intake);
-        assert!(item(&menu, RowAct::PieceOrder).is_some());
-        t.sequential = true;
-        let order = order_menu(&t);
-        assert_eq!(
-            labels(&order),
-            [
-                "Download in sequential order",
-                "Download first and last pieces first"
-            ]
-        );
-        assert!(item(&order, RowAct::Sequential).unwrap().on);
-        assert!(!item(&order, RowAct::FirstLast).unwrap().on);
-        assert!(
-            item(&order, RowAct::Sequential).unwrap().glyph.is_none(),
-            "a tick, not an icon"
-        );
-        let air = torrent("a", Kind::Air, StateName::Seeding);
-        assert!(item(&row_menu(&air, Kind::Air), RowAct::PieceOrder).is_none());
+        for act in [RowAct::QueueMenu, RowAct::CopyMenu, RowAct::MoreMenu] {
+            let line = item(&menu, act).unwrap();
+            assert_eq!(line.hint, Some("›"));
+            let list = in_place(&t, act);
+            let Entry::Item(back) = &list[0] else {
+                panic!("the way back comes first");
+            };
+            assert_eq!((&back.label, &back.pick), (&line.label, &Pick::Back));
+            assert_eq!(list[2..], submenu(&t, act).unwrap());
+        }
+        assert!(submenu(&t, RowAct::Check).is_none());
     }
 
     #[test]
@@ -666,7 +797,9 @@ mod tests {
         let mut t = torrent("x", Kind::Intake, StateName::Downloading);
         t.queue_pos = Some(2);
         let mut menu = row_menu(&t, Kind::Intake);
-        menu.extend(copy_menu(&t));
+        for act in [RowAct::QueueMenu, RowAct::CopyMenu, RowAct::MoreMenu] {
+            menu.extend(submenu(&t, act).unwrap());
+        }
         for (act, key) in [
             (RowAct::Pause, "Space"),
             (RowAct::Force, "Ctrl+Shift+F"),
@@ -682,6 +815,7 @@ mod tests {
             (RowAct::QueueUp, "Alt+↑"),
             (RowAct::QueueDown, "Alt+↓"),
             (RowAct::QueueTop, "Alt+Home"),
+            (RowAct::QueueBottom, "Alt+End"),
             (RowAct::Remove, "Del"),
         ] {
             assert_eq!(item(&menu, act).and_then(|i| i.hint), Some(key), "{act:?}");
@@ -709,12 +843,17 @@ mod tests {
         let menu = row_menu(&t, Kind::Intake);
         let items = menu.iter().filter(|e| matches!(e, Entry::Item(_))).count();
         let seps = menu.len() - items;
-        // 30 px a line, 9 a separator, 8 of padding: under 960×640 with room to spare. (The
-        // piece order is one line that opens its two toggles, not two lines here.)
+        // A dozen and one lines at the very most; 34 px a line, 9 a separator, 10 of padding:
+        // two thirds of a 960×640 window, and the rest of it stays in sight.
+        assert!(items <= 13, "{items} lines");
         assert!(
-            items * 30 + seps * 9 + 8 <= 610,
+            items * 34 + seps * 9 + 10 <= 490,
             "{items} lines, {seps} separators"
         );
+        // An ordinary one has ten and the one that removes it.
+        let t = torrent("x", Kind::Air, StateName::Seeding);
+        let menu = row_menu(&t, Kind::Air);
+        assert!(menu.iter().filter(|e| matches!(e, Entry::Item(_))).count() <= 11);
         set_lang(Lang::En);
     }
 

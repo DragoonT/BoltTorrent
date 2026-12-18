@@ -501,6 +501,34 @@ pub fn search_end(p: &Palette) -> Vec<AnyElement> {
     drawn
 }
 
+/// The rows that answered the search and hold each of `words` (in the name of their section,
+/// `place`, at the least), for the palette: how far the words are (0: all in the title, 1: in
+/// the title and the keywords, 2: elsewhere), the row's id and its title. The pass is over.
+pub fn search_hits(words: &[&str], place: &str) -> Vec<(u8, SharedString, SharedString)> {
+    let found = PASS.with(|f| f.borrow_mut().take()).map_or(Vec::new(), |f| f.found);
+    found
+        .into_iter()
+        .filter_map(|r| {
+            let within = |texts: &[&str]| {
+                words
+                    .iter()
+                    .all(|w| texts.iter().any(|t| word_at(t, w).is_some()))
+            };
+            let hint = r.hint.clone().unwrap_or_default();
+            let far = if within(&[&r.title]) {
+                0
+            } else if within(&[&r.title, r.keywords]) {
+                1
+            } else if within(&[&r.title, r.keywords, &hint, place]) {
+                2
+            } else {
+                return None;
+            };
+            Some((far, r.id, r.title))
+        })
+        .collect()
+}
+
 /// The rows that answered the search, by id; the pass is over.
 #[cfg(test)]
 pub fn search_ids() -> Vec<String> {

@@ -1675,6 +1675,10 @@ pub mod glyph {
     pub const DISC: char = '\u{F824}';
     pub const BOOK: char = '\u{F825}';
     pub const SIDE: char = '\u{F826}';
+    pub const QUEUE: char = '\u{F827}';
+    pub const QUEUE_BOTTOM: char = '\u{F828}';
+    /// Back from a list that stands in a menu's place.
+    pub const BACK: char = '\u{F829}';
 }
 
 /// The icon key (`crate::icons`) a glyph constant draws. `None` only for the window caption
@@ -1761,6 +1765,9 @@ pub fn glyph_key(g: char) -> Option<&'static str> {
         glyph::DISC => "disc",
         glyph::BOOK => "book-open",
         glyph::SIDE => "panel-right",
+        glyph::QUEUE => "chevrons-up-down",
+        glyph::QUEUE_BOTTOM => "arrow-down-to-line",
+        glyph::BACK => "chevron-left",
         _ => return None,
     })
 }
@@ -1801,6 +1808,37 @@ pub fn menu_title(text: &'static str) -> gpui_kit::component::menu::PopupMenuIte
     gpui_kit::component::menu::PopupMenuItem::element(move |_, _| gpui_kit::div().child(text))
         .icon(menu_icon(None, false))
         .disabled(true)
+}
+
+/// A gpui-kit menu's line with its shortcut faint on the right, as Tablo's own menu shows it.
+pub fn menu_hinted(
+    label: impl Into<SharedString>,
+    keys: &'static str,
+    disabled: bool,
+) -> gpui_kit::component::menu::PopupMenuItem {
+    use gpui_kit::{ParentElement as _, Styled as _, div};
+    let label = label.into();
+    let name = label.clone();
+    gpui_kit::component::menu::PopupMenuItem::element(move |_, cx| {
+        let p = colors(cx);
+        div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(16.))
+            .child(div().min_w_0().truncate().child(label.clone()))
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .text_size(fs(11.5))
+                    .text_color(if disabled { p.faint } else { p.text_3 })
+                    .child(crate::keys::shown(keys)),
+            )
+    })
+    .accessibility_label(name)
+    .disabled(disabled)
 }
 
 /// An icon of the set (`crate::icons`) by its key (e.g. `"folder"`), as a line, in a fixed colour,
@@ -2533,6 +2571,9 @@ mod tests {
             glyph::DISC,
             glyph::BOOK,
             glyph::SIDE,
+            glyph::QUEUE,
+            glyph::QUEUE_BOTTOM,
+            glyph::BACK,
         ] {
             let key = glyph_key(g).unwrap_or_else(|| panic!("no icon for glyph {g:?}"));
             let path = icon_path(key, false);

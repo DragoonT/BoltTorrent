@@ -48,6 +48,8 @@ mod updates;
 mod dialogs;
 /// Round 25: tabs dragged into another order, hidden troubles, no box round what is picked.
 mod review25;
+/// Round 25: the row menu, the palette, the speed menu, adding and making a torrent.
+mod flow25;
 /// Round 25: the size of Settings, its folds and Appearance's preview.
 mod settings;
 /// Round 25: Statistics of one direction alone.

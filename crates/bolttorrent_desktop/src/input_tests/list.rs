@@ -146,8 +146,9 @@ fn filtering_keeps_commands_on_visible_rows_only(cx: &mut TestAppContext) {
         w.keys("ctrl-f ctrl-v");
         assert_eq!(picked(&mut w), rows[rows.len() - 1..], "{look:?}");
         w.keys("alt-enter");
-        assert_eq!(w.read(|m| m.editing.clone()), Some(vec![keep.clone()]));
-        w.keys("escape");
+        // The one in sight: its own Options, no dialog for the hidden ones.
+        assert!(w.read(|m| m.editing.is_none()), "{look:?}");
+        assert_eq!(selected(&mut w), Some(keep.clone()));
         w.keys("ctrl-f");
         w.keys("enter");
         assert_eq!(selected(&mut w), Some(keep.clone()));

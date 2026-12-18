@@ -50,6 +50,7 @@ pub mod search_filter;
 pub mod search_plugins;
 pub mod settings;
 pub mod side;
+pub mod speed_menu;
 pub mod stats;
 pub mod status_bar;
 pub mod tablo;

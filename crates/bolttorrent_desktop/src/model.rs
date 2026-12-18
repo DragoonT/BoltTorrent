@@ -1745,9 +1745,9 @@ impl AppModel {
         cx.notify();
     }
 
-    /// F2: the torrent's Options with the cursor in the box of its name, all of it selected
-    /// (`DetailsView` takes `rename_wanted` when it draws the tab).
-    pub fn rename_torrent(&mut self, hash: String, cx: &mut Context<Self>) {
+    /// The torrent's Options (its category, tags and limits), where its details are. A pane
+    /// that Classic's layout hid comes back for them.
+    pub fn open_options(&mut self, hash: String, cx: &mut Context<Self>) {
         let detached = self.prefs.layout.windows.details.open;
         if self.look() == Look::Classic
             && !detached
@@ -1755,8 +1755,21 @@ impl AppModel {
         {
             self.edit_layout(|l| l.classic.pane = crate::layout::PaneDock::Bottom, cx);
         }
-        self.rename_wanted = Some(hash.clone());
+        // They stand there already: the panel answers as it does to «Подробнее».
+        if self.panel_tab == DetailsTab::Options
+            && self.details_shown(&hash)
+            && self.rename_wanted.is_none()
+        {
+            self.details_called += 1;
+        }
         self.open_details(Some(hash), Some(DetailsTab::Options), cx);
+    }
+
+    /// F2: the torrent's Options with the cursor in the box of its name, all of it selected
+    /// (`DetailsView` takes `rename_wanted` when it draws the tab).
+    pub fn rename_torrent(&mut self, hash: String, cx: &mut Context<Self>) {
+        self.rename_wanted = Some(hash.clone());
+        self.open_options(hash, cx);
     }
 
     pub fn set_search(&mut self, s: String, cx: &mut Context<Self>) {
@@ -2338,6 +2351,45 @@ impl AppModel {
         .detach();
     }
 
+    /// The speed menu: the limit of the upload (`up`) or of the download, KiB/s; None: no limit.
+    /// What is picked works at once: Quiet mode, when it holds this direction now, ends.
+    pub fn set_speed_limit(&mut self, up: bool, kib: Option<u32>, cx: &mut Context<Self>) {
+        let Some(s) = self.engine_now() else {
+            return;
+        };
+        let (u, d) = if up {
+            (kib, s.download_limit_kib)
+        } else {
+            (s.upload_limit_kib, kib)
+        };
+        let ends = s.speed_mode == SpeedMode::Quiet && (up || s.alt.down_kib.is_some());
+        self.save_engine_settings(
+            Lane::Settings,
+            L(
+                "Couldn't change the speed limits",
+                "Не удалось сменить пределы скорости",
+            ),
+            move |s| {
+                (s.upload_limit_kib, s.download_limit_kib) = (u, d);
+                if ends {
+                    s.speed_mode = SpeedMode::Full;
+                }
+            },
+            move |b| {
+                let limits = b.set_limits(u, d);
+                let full = ends.then(|| b.set_speed_mode(SpeedMode::Full));
+                Box::pin(async move {
+                    limits.await?;
+                    match full {
+                        Some(full) => full.await,
+                        None => Ok(()),
+                    }
+                })
+            },
+            cx,
+        );
+    }
+
     /// Cycles `Dark -> Light -> System` theme and saves it in `window.json` + app settings.
     pub fn cycle_theme(&mut self, cx: &mut Context<Self>) {
         let next = match self.prefs.theme {
@@ -2684,8 +2736,18 @@ impl AppModel {
     }
 
     fn open_network_at(&mut self, row: &str, cx: &mut Context<Self>) {
+        self.open_settings_at(SettingsSection::Network, row, cx);
+    }
+
+    /// Settings at `section`, brought to its row `row` (an id), which lights up for a moment.
+    pub fn open_settings_at(
+        &mut self,
+        section: SettingsSection,
+        row: &str,
+        cx: &mut Context<Self>,
+    ) {
         self.settings_start = Some(format!("jump:{row}"));
-        self.open_settings(true, Some(SettingsSection::Network), cx);
+        self.open_settings(true, Some(section), cx);
     }
 
     /// Settings → Network, from the connection in the title and the status bar; Air without its
