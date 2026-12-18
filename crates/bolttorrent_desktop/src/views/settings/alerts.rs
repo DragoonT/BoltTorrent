@@ -886,10 +886,10 @@ impl SettingsView {
         }
         let note = div()
             // As readable a line as a hint's, a little longer.
-            .max_w(px(48. * f32::from(theme::fs(12.))))
-            .text_size(theme::fs(12.))
-            .line_height(theme::fs(16.8))
-            .text_color(p.text_3)
+            .max_w(px(48. * f32::from(theme::fs(12.5))))
+            .text_size(theme::fs(12.5))
+            .line_height(theme::fs(18.))
+            .text_color(p.text_2)
             .child(L(
                 "The values also come as BOLTTORRENT_NAME, BOLTTORRENT_FOLDER, BOLTTORRENT_HASH, BOLTTORRENT_CONTENT, BOLTTORRENT_CATEGORY and BOLTTORRENT_TAGS. cmd.exe, PowerShell and other shells are refused as the program: point it at your own .exe, .cmd or .bat. Script hosts (python, wscript, bash, node…) get names and paths only in these variables, never in their arguments, because they can run an argument as code.",
                 "Значения приходят и в\u{a0}переменных BOLTTORRENT_NAME, BOLTTORRENT_FOLDER, BOLTTORRENT_HASH, BOLTTORRENT_CONTENT, BOLTTORRENT_CATEGORY и BOLTTORRENT_TAGS. cmd.exe, PowerShell и другие оболочки программой не принимаются: укажите свой .exe, .cmd или .bat. Интерпретаторы скриптов (python, wscript, bash, node…) получают названия и пути только в\u{a0}этих переменных, не в\u{a0}аргументах: аргумент они могут выполнить как код",
@@ -1077,7 +1077,7 @@ impl SettingsView {
             ))
             .row(on_done)
             .row(on_added)
-            .more("set-more-program", [self.params_row(p), console]);
+            .rows([self.params_row(p), console]);
 
         // ---- e-mail -------------------------------------------------------------------------
         let mail_on = a.mail.enabled;
@@ -1262,11 +1262,7 @@ impl SettingsView {
                 "Письмо на почту, когда загрузка готова; уходит через ваш почтовый сервис",
             ))
             .row(mail)
-            .under(
-                mail_on,
-                "set-more-mail",
-                [from, to, server, security, auth, user, password, test],
-            );
+            .rows([from, to, server, security, auth, user, password, test]);
 
         div()
             .flex()
@@ -1550,7 +1546,7 @@ impl SettingsView {
                 "Новые записи, которые подходят под ваши правила, качаются сами",
             ))
             .row(auto)
-            .more("set-more-rss", [repacks, filters_row]);
+            .rows([repacks, filters_row]);
 
         div()
             .flex()

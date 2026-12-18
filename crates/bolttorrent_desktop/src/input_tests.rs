@@ -55,7 +55,7 @@ mod dialogs;
 mod review25;
 /// Round 25: the row menu, the palette, the speed menu, adding and making a torrent.
 mod flow25;
-/// Round 25: the size of Settings, its folds and Appearance's preview.
+/// Rounds 25 and 26: the size of Settings, its table of contents and Appearance's preview.
 mod settings;
 /// Round 25: Statistics of one direction alone.
 mod stats;
@@ -843,8 +843,6 @@ fn every_box_of_every_settings_section_takes_text(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Tablo);
     let under: Vec<TextBox> = w.boxes_on_screen().into_iter().map(|(b, _)| b).collect();
     let mut total = 0;
-    // The boxes behind the folds too.
-    w.update_model(|m, _| m.settings_start = Some("open".into()));
     for sec in crate::model::SettingsSection::ALL {
         w.update_model(|m, cx| m.open_settings(true, Some(sec), cx));
         total += w.sweep_except(&format!("Settings → {sec:?}"), &under, &mut out);
@@ -1268,6 +1266,8 @@ fn changed_by_you_lists_resets_one_and_resets_all_with_undo(cx: &mut TestAppCont
 #[gpui_kit::test]
 fn often_needed_brings_its_row_into_sight(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Tablo);
+    // The line stands where there is no room for the table of contents.
+    w.cx.simulate_resize(gpui_kit::size(px(960.), px(640.)));
     w.update_model(|m, cx| {
         m.open_settings(true, Some(crate::model::SettingsSection::Downloads), cx)
     });
@@ -1292,6 +1292,7 @@ fn often_needed_brings_its_row_into_sight(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn every_often_needed_link_has_its_row(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Tablo);
+    w.cx.simulate_resize(gpui_kit::size(px(960.), px(640.)));
     let air = w.read(|m| m.air_on());
     for s in crate::model::SettingsSection::ALL {
         let ids = crate::views::settings::often_ids(s, air, Look::Tablo);

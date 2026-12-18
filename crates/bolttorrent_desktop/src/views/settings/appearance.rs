@@ -129,7 +129,7 @@ pub(super) fn aside_width(page_w: f32) -> Option<f32> {
 }
 
 /// The room between the groups and the preview.
-pub(super) const ASIDE_GAP: f32 = 32.;
+pub(super) const ASIDE_GAP: f32 = 36.;
 
 /// The names of every theme, for the search.
 const THEME_WORDS: &str = "themes presets night graphite midnight contrast paper sand chalk dark fjord oled frost parchment темы ночь графит полночь контраст бумага песок мел тёмная фьорд иней пергамент";
@@ -231,7 +231,7 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Div {
         // The header, the words and the buttons under the drawing.
-        let room = h - 64. - 24. - 200. * ui::text_scale();
+        let room = h - 64. - ui::GROUP_GAP - 200. * ui::text_scale();
         let (a, look, kind) = {
             let m = self.model.read(cx);
             (m.prefs.appearance.clone(), m.look(), m.mode)
@@ -244,7 +244,7 @@ impl SettingsView {
         div()
             .debug_selector(|| "set-look-aside".to_owned())
             .size_full()
-            .pt(px(24.))
+            .pt(px(ui::GROUP_GAP))
             .flex()
             .flex_col()
             .child(preview::window(l, &q, w, room))
@@ -274,9 +274,9 @@ impl SettingsView {
             .child(
                 div()
                     .mt(px(6.))
-                    .text_size(theme::fs(12.))
-                    .line_height(theme::fs(17.))
-                    .text_color(p.text_3)
+                    .text_size(theme::fs(12.5))
+                    .line_height(theme::fs(18.))
+                    .text_color(p.text_2)
                     .child(L(
                         "Rest the pointer on a theme or a colour to try it here. A click applies it.",
                         "Наведите на тему или цвет, чтобы примерить их здесь. Щелчок применит",
@@ -439,7 +439,8 @@ impl SettingsView {
             // A jump to «Вид окна» lands here (the row of a search pass has this id).
             .children(ui::jump_anchor("set-look-row", p))
             .child(self.look_tiles(a, look, true, p, cx));
-        ui::group_frame(Some(LOOK_ICON), title, None, None, tiles, p).into_any_element()
+        let frame = ui::group_frame(Some(LOOK_ICON), title, None, None, tiles, p);
+        ui::part(title, false, frame, p).into_any_element()
     }
 
     /// The two looks as tiles, each with a small drawing of itself in its own theme (the one under
@@ -1305,7 +1306,7 @@ impl SettingsView {
             Lang::Ru => format!("Шрифтов: {count}"),
         };
         div()
-            .px(px(16.))
+            .px(px(ui::ROW_X))
             .pt(px(12.))
             .pb(px(8.))
             .flex()
@@ -1794,16 +1795,17 @@ fn concept_group(
     cells: Vec<AnyElement>,
     p: &Palette,
 ) -> AnyElement {
-    ui::group_frame(Some(icon), title.to_owned(), None, None, ui::card(cells, p), p)
-        .into_any_element()
+    let title = SharedString::from(title.to_owned());
+    let frame = ui::group_frame(Some(icon), title.clone(), None, None, ui::card(cells, p), p);
+    ui::part(title, false, frame, p).into_any_element()
 }
 
 /// A cell of a card without a title (`.g-row.wide`): the row's padding around `content`.
 fn wide_cell(content: impl gpui_kit::IntoElement) -> AnyElement {
     div()
-        .pt(px(12.))
-        .pb(px(14.))
-        .px(px(16.))
+        .pt(px(14.))
+        .pb(px(ui::ROW_X))
+        .px(px(ui::ROW_X))
         .child(content)
         .into_any_element()
 }

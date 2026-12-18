@@ -555,7 +555,7 @@ impl SettingsView {
                 "Скрытая сеть для большей приватности. Нужен отдельный маршрутизатор I2P",
             ))
             .row(enable)
-            .under(on, "set-more-i2p", [status, host, port, mixed, pex]);
+            .rows([status, host, port, mixed, pex]);
 
         let quantity_hint = L(
             "From 1 to 16. More tunnels are steadier and take more traffic.",
@@ -616,10 +616,7 @@ impl SettingsView {
             ));
         for (b, title, hint, placeholder) in rows {
             let row = self.i2p_field(b, title, hint, placeholder, false, None, s, p, window, cx);
-            tunnels = tunnels.more(
-                "set-more-tunnels",
-                [row.keywords("i2p tunnel hops туннель узлы").help(Term::Tunnels)],
-            );
+            tunnels = tunnels.rows([row.keywords("i2p tunnel hops туннель узлы").help(Term::Tunnels)]);
         }
 
         vec![main, tunnels]

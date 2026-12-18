@@ -4,7 +4,6 @@
 
 use gpui_kit::{
     Context, Div, Focusable as _, ParentElement as _, Styled as _, Window, div,
-    prelude::FluentBuilder as _,
 };
 
 use super::{Key, Num, SettingsView, behaviour, defaults, help::Term, ui};
@@ -44,11 +43,7 @@ impl SettingsView {
                 "The log as a file on disk, to keep it or to send it with a bug report",
                 "Журнал в файле на диске: чтобы сохранить его или приложить к сообщению об ошибке",
             ))
-            .map(|g| {
-                let mut rows = self.log_file(app, p, window, cx).into_iter();
-                let on = app.behaviour.log_file.enabled;
-                g.rows(rows.next()).under(on, "set-more-log", rows)
-            });
+            .rows(self.log_file(app, p, window, cx));
 
         let air = self.air_on(cx);
         let air_default = L(
@@ -103,7 +98,7 @@ impl SettingsView {
                 "How long to wait for slow peers. Usually left alone; applies after BoltTorrent restarts",
                 "Сколько ждать медленных пиров. Обычно не трогают; действует после перезапуска BoltTorrent",
             ))
-            .more("set-more-timeouts", [connect, exchange]);
+            .rows([connect, exchange]);
 
         let dht = ui::Group::new("DHT")
             .icon("atom")
@@ -161,8 +156,8 @@ impl SettingsView {
             .flex()
             .flex_col()
             .child(log.build(p))
-            .child(quitting.build(p))
             .child(file.build(p))
+            .child(quitting.build(p))
             .child(peers.build(p))
             .child(dht.build(p))
     }

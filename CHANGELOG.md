@@ -20,8 +20,9 @@ the signed update file, and the release page is made from them (.github/workflow
 - 24 new awards, 14 of them secret, each with its own animated trophy. Secrets now give a hint. The awards
   window and the trophies are much larger, and a trophy no longer blinks when its animation ends.
 - What is wrong can be hidden: each line of "What to fix" has "Hide", and hidden ones can be brought back.
-- Settings take nearly the whole window, with the preview of Appearance beside the themes. Rarely needed
-  settings are folded at the end of their group; search still finds them.
+- Settings take nearly the whole window and are easier to read: larger text and more room between the groups.
+  "On this page" on the right shows where you are and takes you to a group. In Appearance the preview stands
+  there.
 - Tabs of the title bar can be dragged into another order again.
 - Nothing you pick gets a frame round it any more: it lies on a stronger ground.
 - The menu of a torrent is shorter: queue, copying and rare commands are one press further. If the details

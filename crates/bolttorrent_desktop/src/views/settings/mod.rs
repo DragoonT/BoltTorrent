@@ -1,9 +1,9 @@
 //! Settings in the «Группы» look (round 11): a dialog over nearly the whole window (`card_size`,
 //! round 25), with the sections down the left (232 px: «Настройки», the search, the groups of
 //! sections, «Клавиши» pinned at the bottom) and the open one on the right (a 64 px header with
-//! its name and what it holds, then its groups of rows). With room enough the headings of the
-//! groups stand in a column beside their cards (`ui::set_beside`), and Appearance's preview in
-//! one of its own (`aside`). The open section is
+//! its name and what it holds, then its groups of rows, all of them open). With room enough a
+//! column stands beside the page and does not scroll with it (`aside`): the table of contents
+//! «На этой странице» (`toc`, round 26), on Appearance the preview. The open section is
 //! `AppModel::settings_section`; `open_settings(true, Some(section), cx)` opens it at one.
 //! Language and theme are `AppModel::set_lang` / `set_theme` (saved in window.json, applied at
 //! once); the rest goes to the engine (`set_limits`, `set_engine_options`, …) or to the app's
@@ -56,7 +56,7 @@ mod savers_test;
 use crate::theme::KeyStop as _;
 use std::{
     cell::{Cell, RefCell},
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     rc::Rc,
     time::{Duration, Instant},
 };
@@ -67,8 +67,8 @@ use gpui_kit::{
     Bounds, ClickEvent, Context, Div, Entity, FocusHandle, Focusable as _, FontWeight,
     InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, ParentElement as _,
     PathPromptOptions, Pixels, Render, ScrollHandle, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, div, point,
-    prelude::FluentBuilder as _, px,
+    StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, canvas, div,
+    point, prelude::FluentBuilder as _, px,
 };
 use serde::{Serialize, de::DeserializeOwned};
 
@@ -680,6 +680,26 @@ fn card_size(vw: f32, vh: f32, tall: bool) -> (f32, f32) {
     )
 }
 
+/// How much nearer to the header a page's first group stands than one group to another.
+const TOP_LIFT: f32 = 10.;
+
+/// The width of the table of contents beside a page `page_w` px wide (the two together), when the
+/// cards keep room enough for a title, its hint and a folder on one line.
+fn toc_width(page_w: f32) -> Option<f32> {
+    let ts = ui::text_scale();
+    let w = (186. * ts).round();
+    (page_w - w - appearance::ASIDE_GAP >= (580. * ts).max(590.)).then_some(w)
+}
+
+/// Which part of a page is being read: `tops` are where the parts begin, `y` how far the page is
+/// turned (at most `max`), `view` how much of it is seen. The line one reads at goes from the top
+/// of the view on the first lines to its bottom at the end, so every part has its turn.
+fn reading(tops: &[f32], y: f32, max: f32, view: f32) -> usize {
+    let t = if max > 0. { (y / max).clamp(0., 1.) } else { 0. };
+    let line = y + 48. + t * (view - 48.).max(0.);
+    tops.iter().rposition(|top| *top <= line).unwrap_or(0)
+}
+
 /// The height the menu of sections + pinned «Клавиши» needs: at the default text size it fits
 /// without scrolling (`<= 716`).
 fn nav_height() -> f32 {
@@ -786,6 +806,8 @@ pub struct SettingsView {
     changed_view: bool,
     /// How many rows differ from their defaults: (count, `saved_gen` then, when counted).
     changed_count: Option<(usize, u64, Instant)>,
+    /// When Settings was opened: the pages load what they show a moment later.
+    opened_at: Instant,
     /// Those rows, by id in the order of the menu, with what puts each back: as the last
     /// frame found them (pages are built only while a frame is drawn).
     changed_resets: Vec<(SharedString, ui::Reset)>,
@@ -793,14 +815,17 @@ pub struct SettingsView {
     bulk: Option<Bulk>,
     /// The window the card is in (the steps of «Вернуть всё» need it).
     window_handle: Option<AnyWindowHandle>,
-    /// The folds of the groups that are open (`ui::Group::more`), until Settings closes.
-    folds: Rc<RefCell<HashSet<SharedString>>>,
     /// The width of the column beside the open page (Appearance's preview), when it has one.
     aside: Option<f32>,
+    /// The parts of the page as it was drawn last, and the top of it then: the table of contents
+    /// beside it lights the one being read.
+    parts: Vec<ui::Part>,
+    page_top: ui::Spot,
+    /// The part a press in the table of contents went to, and where the page stood then: it is
+    /// the one being read until the page moves (the last ones cannot come to the top).
+    part_held: Option<(usize, Pixels)>,
     /// `--settings-show tall`: the card as high as the window, for a picture of a whole page.
     tall: bool,
-    /// `--settings-show open`: the same with every fold open.
-    folds_open: bool,
 }
 
 impl SettingsView {
@@ -858,13 +883,15 @@ impl SettingsView {
             flash: None,
             changed_view: false,
             changed_count: None,
+            opened_at: Instant::now(),
             changed_resets: Vec::new(),
             bulk: None,
             window_handle: None,
-            folds: Rc::default(),
+            parts: Vec::new(),
+            page_top: Rc::default(),
+            part_held: None,
             aside: None,
             tall: false,
-            folds_open: false,
         }
     }
 
@@ -2438,10 +2465,10 @@ impl SettingsView {
                     .child(
                         div()
                             .truncate()
-                            .mt(px(2.))
-                            .text_size(theme::fs(12.))
-                            .line_height(theme::fs(16.))
-                            .text_color(p.text_3)
+                            .mt(px(1.))
+                            .text_size(theme::fs(12.5))
+                            .line_height(theme::fs(17.))
+                            .text_color(p.text_2)
                             .child(desc),
                     ),
             )
@@ -2454,6 +2481,7 @@ impl SettingsView {
                 )),
             );
         let toast = self.toast(p, cx);
+        let page_top = self.page_top.clone();
         let right_pane = div()
             .flex_1()
             .min_w_0()
@@ -2483,7 +2511,24 @@ impl SettingsView {
                                 None => BODY_X,
                             }))
                             .pt(px(4.))
-                            .child(div().flex().flex_col().pb(px(72.)).child(body)),
+                            .child(
+                                div()
+                                    .relative()
+                                    .flex()
+                                    .flex_col()
+                                    .pb(px(72.))
+                                    .child(
+                                        canvas(
+                                            move |b, _, _| page_top.set(Some(b)),
+                                            |_, _, _, _| {},
+                                        )
+                                        .absolute()
+                                        .top_0()
+                                        .left_0()
+                                        .size_full(),
+                                    )
+                                    .child(body),
+                            ),
                     )
                     // Over the page, so the wheel turns the page wherever the pointer is.
                     .children(aside.map(|(w, el)| {
@@ -2980,16 +3025,118 @@ impl SettingsView {
         }
         let mut body = div().flex().flex_col();
         for (s, rows, _) in found {
-            body = body.child(ui::group_frame(
-                Some(section_svg(s)),
-                ui::crumb_words(group_of(s), s.label(), p),
-                None,
-                None,
-                ui::card(rows, p),
-                p,
-            ));
+            let words = ui::crumb_words(group_of(s), s.label(), p);
+            let frame =
+                ui::group_frame(Some(section_svg(s)), words, None, None, ui::card(rows, p), p);
+            body = body.child(ui::part(s.label(), false, frame, p));
         }
         body
+    }
+
+    /// The part of the page being read: its place in `parts`, as they were laid out last.
+    fn part_now(&self, parts: &[ui::Part]) -> usize {
+        let same = parts.len() == self.parts.len()
+            && parts.iter().zip(&self.parts).all(|(a, b)| a.name == b.name);
+        let Some(top) = self.page_top.get().filter(|_| same) else {
+            return 0;
+        };
+        let y = -self.scroll.offset().y;
+        if let Some((i, _)) = self.part_held.filter(|(_, at)| (*at - y).abs() < px(1.)) {
+            return i.min(parts.len().saturating_sub(1));
+        }
+        let tops: Vec<f32> = self
+            .parts
+            .iter()
+            .map(|s| s.at.get().map_or(0., |b| (b.top() - top.top()).as_f32() + ui::GROUP_GAP))
+            .collect();
+        let max = self.scroll.max_offset().y.as_f32();
+        reading(&tops, y.as_f32(), max, self.scroll.bounds().size.height.as_f32())
+    }
+
+    /// Brings part `i` of the page to the top (as far as the page goes) and lights it.
+    fn go_part(&mut self, i: usize, cx: &mut Context<Self>) {
+        let Some(b) = self.parts.get(i).and_then(|s| s.at.get()) else {
+            return;
+        };
+        self.flash = Some((ui::part_id(i), Instant::now()));
+        self.help_open = None;
+        let (view, off) = (self.scroll.bounds(), self.scroll.offset());
+        let max = self.scroll.max_offset().y.max(px(0.));
+        let y = (b.top() + px(ui::GROUP_GAP - 20.) - view.top() - off.y).max(px(0.)).min(max);
+        self.scroll.set_offset(point(px(0.), -y));
+        self.part_held = Some((i, y));
+        cx.notify();
+    }
+
+    /// «На этой странице»: the parts of the page just built, beside it in a column `w` wide; the
+    /// one being read is lit, a press goes to one. None when there is no room for it.
+    fn toc(
+        &mut self,
+        w: Option<f32>,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<(f32, AnyElement)> {
+        let parts = ui::parts_end();
+        let now = self.part_now(&parts);
+        let twice = |s: &ui::Part| parts.iter().filter(|x| x.name == s.name).count() > 1;
+        let (text, press) = (p.text, p.text_2);
+        // A pixel in: the mark of the part being read is wider than the line it lies on.
+        let mut list = div().ml(px(1.)).flex().flex_col().border_l_1().border_color(p.line_2);
+        for (i, s) in parts.iter().enumerate() {
+            let on = i == now;
+            let id = SharedString::from(format!("set-part-{i}"));
+            let name = if s.air && twice(s) {
+                SharedString::from(format!("{} · {}", s.name, L("Air", "Эфир")))
+            } else {
+                s.name.clone()
+            };
+            list = list.child(
+                div()
+                    .id(id.clone())
+                    .debug_selector(|| id.to_string())
+                    .relative()
+                    .pl(px(14.))
+                    .py(px(5.))
+                    .text_size(theme::fs(12.5))
+                    .line_height(theme::fs(17.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(if on { p.text } else { p.text_3 })
+                    .cursor_pointer()
+                    .key_stop()
+                    .hover(move |d| d.text_color(text))
+                    .active(move |d| d.text_color(press))
+                    .when(on, |d| {
+                        d.child(
+                            div()
+                                .debug_selector(|| "set-part-now".to_owned())
+                                .absolute()
+                                .left(px(-2.))
+                                .top(px(5.))
+                                .bottom(px(5.))
+                                .w(px(2.))
+                                .rounded(px(1.))
+                                .bg(p.k),
+                        )
+                    })
+                    .child(name)
+                    .on_click(cx.listener(move |this, _, _, cx| this.go_part(i, cx))),
+            );
+        }
+        let many = parts.len() > 1;
+        self.parts = parts;
+        let w = w?;
+        let column = div().debug_selector(|| "set-parts".to_owned()).size_full().overflow_hidden();
+        let column = column.when(many, |d| {
+            d.pt(px(4. + ui::GROUP_GAP - TOP_LIFT)).flex().flex_col().gap(px(10.)).child(
+                div()
+                    .text_size(theme::fs(12.))
+                    .line_height(theme::fs(22.))
+                    .text_color(p.text_3)
+                    .child(L("On this page", "На этой странице")),
+            )
+            .child(list)
+        });
+        Some((w, column.into_any_element()))
     }
 
     /// `.q-often`: «Часто нужно:» and links to the rows of the section people come for most;
@@ -3091,9 +3238,9 @@ impl SettingsView {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .text_size(theme::fs(12.))
-                    .line_height(theme::fs(17.))
-                    .text_color(p.text_3)
+                    .text_size(theme::fs(12.5))
+                    .line_height(theme::fs(18.))
+                    .text_color(p.text_2)
                     .child(help::nb(L(
                         "Settings that differ from a new install. “Reset” on a row puts back only that one.",
                         "Настройки, которые отличаются от значений после установки. «Вернуть» у строки возвращает только её",
@@ -3119,14 +3266,10 @@ impl SettingsView {
             );
         let mut body = div().flex().flex_col().child(top);
         for (s, rows) in found {
-            body = body.child(ui::group_frame(
-                Some(section_svg(s)),
-                ui::crumb_words(group_of(s), s.label(), p),
-                None,
-                None,
-                ui::card(ui::draw_changed(rows, p), p),
-                p,
-            ));
+            let words = ui::crumb_words(group_of(s), s.label(), p);
+            let rows = ui::card(ui::draw_changed(rows, p), p);
+            let frame = ui::group_frame(Some(section_svg(s)), words, None, None, rows, p);
+            body = body.child(ui::part(s.label(), false, frame, p));
         }
         body
     }
@@ -3158,7 +3301,8 @@ impl Render for SettingsView {
                 self.nav_kbd = false;
                 self.saved = None;
                 self.look_page.forget();
-                self.folds.borrow_mut().clear();
+                self.parts.clear();
+                self.part_held = None;
                 self.help_open = None;
                 self.help_last = None;
                 self.jump = None;
@@ -3180,6 +3324,7 @@ impl Render for SettingsView {
             if self.shown.is_none() {
                 // Settings just opened: the pages that load what they show load it now, so
                 // «Изменено вами» counts their rows too.
+                self.opened_at = Instant::now();
                 cx.defer_in(window, |this, _, cx| this.load_for_search(cx));
             } else {
                 self.leave_changed_view();
@@ -3192,11 +3337,14 @@ impl Render for SettingsView {
             self.nav_kbd = false;
             self.menus.close();
             self.scroll.set_offset(point(px(0.), px(0.)));
+            self.part_held = None;
             // Where the last section's search hit was is no place in this one.
             self.find_at.set(None);
             // A section opened again starts from the saved values (React mounts it anew): a
-            // box left with a refused value and its error shows the saved value again.
-            for f in self.fields.values_mut() {
+            // box left with a refused value and its error shows the saved value again. Such a
+            // box waits for `tell_refused`: this frame may build its page too (the count of
+            // «Изменено вами»), and the error would go before it is told.
+            for f in self.fields.values_mut().filter(|f| f.error.is_none()) {
                 f.synced = None;
             }
             cx.defer_in(window, |this, _, cx| this.tell_refused(cx));
@@ -3223,15 +3371,14 @@ impl Render for SettingsView {
             } else if let Some(id) = show.strip_prefix("jump:") {
                 self.jump = Some((SharedString::from(id.to_owned()), 0));
             } else {
-                (self.tall, self.folds_open) = (true, show == "open");
+                self.tall = true;
             }
         }
         let (Some(app), Some(snap)) = (app, snap) else {
             return div().into_any_element();
         };
 
-        // How the page uses the card's width: Appearance keeps its preview beside its groups, the
-        // others put the headings of the groups there.
+        // What stands beside the page: Appearance's preview, else the page's table of contents.
         let q = self.search_query.trim().to_lowercase();
         let vp = window.viewport_size();
         let page_w = card_size(vp.width.as_f32(), vp.height.as_f32(), self.tall).0
@@ -3240,20 +3387,7 @@ impl Render for SettingsView {
             - 2. * BODY_X;
         let looks = section == SettingsSection::Appearance && q.is_empty() && !self.changed_view;
         self.aside = looks.then(|| appearance::aside_width(page_w)).flatten();
-        ui::set_beside(if looks { None } else { ui::room_beside(page_w) });
-        let folds = self.folds.clone();
-        let me = cx.weak_entity();
-        ui::folds_begin((!self.folds_open).then(|| ui::FoldCtx {
-            open: folds.clone(),
-            reveal: self.find_pending,
-            toggle: Rc::new(move |id: &SharedString, _: &mut Window, cx: &mut gpui_kit::App| {
-                let mut open = folds.borrow_mut();
-                if !open.remove(id) {
-                    open.insert(id.clone());
-                }
-                let _ = me.update(cx, |_, cx| cx.notify());
-            }),
-        }));
+        let toc = if looks { None } else { toc_width(page_w) };
 
         // «Справка рядом»: which card is out, and what the «?» of the rows do.
         let help_open = self.help_open.clone();
@@ -3303,6 +3437,9 @@ impl Render for SettingsView {
         // How many rows differ from their defaults (the menu shows it): counted again after a
         // change, else every few seconds (the engine's settings may change from elsewhere).
         let mut changed_list = None;
+        // Just opened, the rows of the pages still loading come one after another.
+        let soon = self.opened_at.elapsed() < Duration::from_secs(4);
+        let every = Duration::from_millis(if soon { 400 } else { 3000 });
         if self.changed_view || self.bulk.is_some() {
             let list = self.changed_rows(&app, &snap, &p, window, cx);
             let n = list.iter().map(|(_, r)| r.len()).sum();
@@ -3310,7 +3447,7 @@ impl Render for SettingsView {
             self.keep_changed(&list);
             changed_list = Some(list);
         } else if self.changed_count.as_ref().is_none_or(|(_, g, t)| {
-            *g != self.saved_gen || t.elapsed() > Duration::from_secs(3)
+            *g != self.saved_gen || t.elapsed() > every
         }) {
             let list = self.changed_rows(&app, &snap, &p, window, cx);
             let n = list.iter().map(|(_, r)| r.len()).sum();
@@ -3339,7 +3476,9 @@ impl Render for SettingsView {
             } else {
                 tr(format!("Found: {total}"), format!("Найдено: {total}"))
             };
+            ui::parts_begin();
             let body = self.results(&q, found, &p, cx);
+            let aside = self.toc(toc, &p, cx);
             // A section found by its name (no rows) shows no number but is not dimmed.
             let nav = self.nav(section, Some(&hits), changed_n, &p, window, cx);
             return self.frame(
@@ -3348,7 +3487,7 @@ impl Render for SettingsView {
                 desc.into(),
                 nav,
                 body,
-                None,
+                aside,
                 at,
                 &p,
                 window,
@@ -3374,7 +3513,9 @@ impl Render for SettingsView {
                     ),
                 )
             };
+            ui::parts_begin();
             let body = self.changed_body(list, &p, cx);
+            let aside = self.toc(toc, &p, cx);
             let nav = self.nav(section, None, changed_n, &p, window, cx);
             return self.frame(
                 Some("undo-2"),
@@ -3382,7 +3523,7 @@ impl Render for SettingsView {
                 desc.into(),
                 nav,
                 body,
-                None,
+                aside,
                 at,
                 &p,
                 window,
@@ -3424,17 +3565,25 @@ impl Render for SettingsView {
             window.request_animation_frame();
         }
         self.jump = jumping;
+        ui::parts_begin();
         let page = self.page(section, &app, &snap, &p, window, cx);
         // A hit to bring into view is laid out in this frame: the next one scrolls to it.
         if ui::page_end() && self.find_pending {
             window.request_animation_frame();
         }
-        let often = self.often_line(section, &p, cx);
-        let body = div().flex().flex_col().children(often).child(page);
-        let aside = self.aside.map(|w| {
-            let h = card_size(vp.width.as_f32(), vp.height.as_f32(), false).1;
-            (w, self.look_aside(w, h, &p, cx).into_any_element())
-        });
+        // The table of contents names every part of the page; without it, the most needed rows.
+        let often = if toc.is_some() { None } else { self.often_line(section, &p, cx) };
+        let lift = if often.is_some() { 0. } else { TOP_LIFT };
+        let body =
+            div().flex().flex_col().children(often).child(div().mt(px(-lift)).child(page));
+        let parts = self.toc(toc, &p, cx);
+        let aside = match self.aside {
+            Some(w) => {
+                let h = card_size(vp.width.as_f32(), vp.height.as_f32(), false).1;
+                Some((w, self.look_aside(w, h, &p, cx).into_any_element()))
+            }
+            None => parts,
+        };
         let nav = self.nav(section, None, changed_n, &p, window, cx);
         self.frame(
             Some(section_svg(section)),
@@ -3760,6 +3909,24 @@ fn same_path(a: &str, b: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The table of contents: every part has its turn while the page is turned from its top to
+    /// its end, also the short ones that never reach the top.
+    #[test]
+    fn every_part_of_a_page_has_its_turn() {
+        let (tops, view, height) = ([36., 400., 900., 1500., 1620., 1700.], 800., 1900.);
+        let max = height - view;
+        let mut seen = Vec::new();
+        for y in 0..=max as usize {
+            let now = reading(&tops, y as f32, max, view);
+            if seen.last() != Some(&now) {
+                seen.push(now);
+            }
+        }
+        assert_eq!(seen, [0, 1, 2, 3, 4, 5]);
+        // A page that fits stays at its first part.
+        assert_eq!(reading(&tops[..2], 0., 0., view), 0);
+    }
 
     /// The words of the sections, for the links `search_all` gives when no row of a page says
     /// the word. The rows themselves are searched live in

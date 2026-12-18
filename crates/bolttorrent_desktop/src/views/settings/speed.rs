@@ -115,14 +115,14 @@ impl SettingsView {
                 "Другие пределы в выбранные часы и дни",
             ))
             .row(switch)
-            .under(app.schedule.enabled, "set-more-schedule", hours);
+            .rows(hours);
         let rules = ui::Group::new(L("What the limits count", "Что считать в\u{a0}пределах"))
             .icon("calculator")
             .about(L(
                 "Which traffic the limits count. Usually left alone",
                 "Какой трафик учитывают пределы. Обычно не трогают",
             ))
-            .more("set-more-rates", self.rate_rules(s, p, window, cx));
+            .rows(self.rate_rules(s, p, window, cx));
 
         div()
             .flex()

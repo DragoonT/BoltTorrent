@@ -1,5 +1,5 @@
-//! Round 25: the size of Settings, the line its controls end on, its folds and Appearance's
-//! preview.
+//! Rounds 25 and 26: the size of Settings, the line its controls end on, that nothing is folded
+//! away, the table of contents beside a page and Appearance's preview.
 
 use super::*;
 use crate::model::SettingsSection;
@@ -57,7 +57,7 @@ fn the_folder_controls_end_on_the_line_of_the_others(cx: &mut TestAppContext) {
             (w.spot_of(row).right() - w.spot_of(control).right()).as_f32()
         };
         let there = room(&mut w, "set-dl-dir", "set-dl-dir-pick");
-        assert!((there - 16.).abs() < 1., "«Обзор…» of the download folder: {there}");
+        assert!((there - 20.).abs() < 1., "«Обзор…» of the download folder: {there}");
         let mut at = Vec::new();
         for dir in [None, Some("D:\\Ready".to_owned())] {
             let some = dir.is_some();
@@ -67,38 +67,32 @@ fn the_folder_controls_end_on_the_line_of_the_others(cx: &mut TestAppContext) {
             w.tick_until("the folder is saved", |w| w.drawn("set-move-clear") == some);
             at.push(room(&mut w, "set-move", "set-move-pick"));
         }
-        assert!(at.iter().all(|r| (r - 16.).abs() < 1.), "without a folder and with one: {at:?}");
+        assert!(at.iter().all(|r| (r - 20.).abs() < 1.), "without a folder and with one: {at:?}");
         let (x, pick) = (w.spot_of("set-move-clear"), w.spot_of("set-move-pick"));
         assert!(x.right() < pick.left(), "the × is inside the field: {x:?} and {pick:?}");
     }
 }
 
-/// The rare rows of a group wait behind its fold: a press shows and hides them, and Settings
-/// opened anew is folded again.
+/// Nothing is folded away (the owner, round 26): the rare rows of a group, and the rows of a
+/// switch that is off, stand on their page at once.
 #[gpui_kit::test]
-fn a_fold_hides_the_rare_rows_until_it_is_pressed(cx: &mut TestAppContext) {
+fn every_row_is_there_without_a_press(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Tablo);
     w.section(SettingsSection::Downloads);
-    assert!(!w.drawn("set-dl-merge"));
-    w.scroll_to("set-more-adding");
-    let at = w.spot_of("set-more-adding");
-    w.click_at("set-more-adding");
-    assert!(w.drawn("set-dl-merge"));
-    assert_eq!(w.spot_of("set-more-adding").top(), at.top(), "the line stays under the pointer");
-    w.click_at("set-more-adding");
-    assert!(!w.drawn("set-dl-merge"));
-    w.click_at("set-more-adding");
-    assert!(w.drawn("set-dl-merge"));
-    w.update_model(|m, cx| m.open_settings(false, None, cx));
-    w.frames(2);
-    w.section(SettingsSection::Downloads);
-    assert!(!w.drawn("set-dl-merge"), "folded when Settings opens anew");
+    for row in ["set-dl-merge", "set-dl-recheck", "set-dl-copydone"] {
+        assert!(w.drawn(row), "{row}");
+    }
+    w.section(SettingsSection::Connections);
+    assert!(w.drawn("set-num-PeersGlobal"));
+    // Classic's panels are set from Tablo too.
+    w.section(SettingsSection::Layout);
+    assert!(w.drawn("lay-columns-row"));
 }
 
-/// What is behind a fold is never lost: the search shows it and leads to it, a link brings it
-/// into sight, and «Изменено вами» lists it.
+/// A row is never lost: the search shows it and leads to it, a link brings it into sight, and
+/// «Изменено вами» lists it.
 #[gpui_kit::test]
-fn folded_rows_are_found_linked_to_and_listed(cx: &mut TestAppContext) {
+fn a_row_is_found_linked_to_and_listed(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Tablo);
     w.section(SettingsSection::General);
     let find = w.find(&["Find a setting", "Найти настройку"]);
@@ -108,7 +102,7 @@ fn folded_rows_are_found_linked_to_and_listed(cx: &mut TestAppContext) {
     w.keys("enter");
     w.frames(3);
     assert_eq!(w.read(|m| m.settings_section), SettingsSection::Rss);
-    assert!(w.drawn("set-rss-repack"), "its fold opens on the page the search leads to");
+    assert!(w.drawn("set-rss-repack"), "the search leads to its page");
 
     // A link (a fix elsewhere in the window, «Часто нужно»).
     w.update_model(|m, _| m.settings_start = Some("jump:set-dl-merge".into()));
@@ -118,13 +112,65 @@ fn folded_rows_are_found_linked_to_and_listed(cx: &mut TestAppContext) {
     let b = w.spot_of("set-dl-merge");
     assert!(b.top() > px(60.) && b.bottom() < vp.height, "in sight: {b:?}");
 
-    // Changed, and folded again.
     w.click_at("set-dl-merge");
-    w.scroll_to("set-more-adding");
-    w.click_at("set-more-adding");
-    assert!(!w.drawn("set-dl-merge"));
     w.click_at("set-nav-changed");
-    assert!(w.drawn("set-dl-merge-reset"), "«Изменено вами» knows no folds");
+    assert!(w.drawn("set-dl-merge-reset"), "«Изменено вами» lists it");
+}
+
+/// «На этой странице»: beside every page with room for it, the parts in the order they stand;
+/// the one being read is marked, a press brings one into sight and marks it. In a narrow
+/// window «Часто нужно» stands at the top of the page instead.
+#[gpui_kit::test]
+fn the_contents_beside_a_page_lead_to_its_parts(cx: &mut TestAppContext) {
+    const PARTS: [&str; 12] = [
+        "set-part-0", "set-part-1", "set-part-2", "set-part-3", "set-part-4", "set-part-5",
+        "set-part-6", "set-part-7", "set-part-8", "set-part-9", "set-part-10", "set-part-11",
+    ];
+    let mut w = open(cx, Look::Tablo);
+    let marked = |w: &mut Win, part: &'static str| {
+        let (mark, part) = (w.spot_of("set-part-now"), w.spot_of(part));
+        mark.top() >= part.top() && mark.bottom() <= part.bottom()
+    };
+    let top_of = |w: &mut Win, i: usize| {
+        w.settle();
+        let sel: &'static str = Box::leak(format!("set-part-at-{i}").into_boxed_str());
+        w.cx.debug_bounds(sel).map(|b| b.top())
+    };
+    for s in SettingsSection::ALL {
+        w.section(s);
+        if s == SettingsSection::Appearance {
+            assert!(!w.drawn("set-parts"), "the preview stands there");
+            continue;
+        }
+        let tops: Vec<_> = (0..PARTS.len()).map_while(|i| top_of(&mut w, i)).collect();
+        assert!(!tops.is_empty(), "{s:?} has parts");
+        assert!(tops.is_sorted(), "{s:?}: listed as they stand on the page: {tops:?}");
+        let listed = PARTS.iter().filter(|id| w.drawn(id)).count();
+        assert_eq!(listed, if tops.len() > 1 { tops.len() } else { 0 }, "{s:?}");
+    }
+
+    w.section(SettingsSection::Downloads);
+    assert!(marked(&mut w, "set-part-0"), "the first part at the top of the page");
+    let n = PARTS.iter().filter(|id| w.drawn(id)).count();
+    let vp = w.cx.update(|window, _| window.viewport_size());
+    // One in the middle comes to the top, the last one as far as the page goes.
+    for (i, high) in [(3, true), (n - 1, false)] {
+        w.click_at(PARTS[i]);
+        w.frames(2);
+        let top = top_of(&mut w, i).expect("the part is on the page");
+        assert!(top > px(0.) && top < vp.height, "part {i} in sight at {top:?}");
+        assert!(!high || top < px(140.), "part {i} under the header: {top:?}");
+        assert!(marked(&mut w, PARTS[i]), "part {i} is marked");
+    }
+    // Another page starts at its first part.
+    w.section(SettingsSection::Speed);
+    assert!(marked(&mut w, "set-part-0"));
+    assert!(!w.drawn("set-often-set-num-Down"));
+
+    w.cx.simulate_resize(gpui_kit::size(px(960.), px(640.)));
+    w.section(SettingsSection::Downloads);
+    assert!(!w.drawn("set-parts"), "no room for it");
+    assert!(w.drawn("set-often-set-watch-on"), "«Часто нужно» instead");
 }
 
 /// Appearance: with room enough the preview stands beside the groups and stays in sight while

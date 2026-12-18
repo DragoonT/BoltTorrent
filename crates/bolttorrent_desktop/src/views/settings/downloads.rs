@@ -304,7 +304,7 @@ impl SettingsView {
                 "What happens to files while they download",
                 "Что происходит с файлами, пока они качаются",
             ))
-            .more("set-more-unfinished", self.disk_rows(s, p, window, cx));
+            .rows(self.disk_rows(s, p, window, cx));
 
         // ---- when adding ---------------------------------------------------------------
         let dialog = self.adding_switch(
@@ -397,7 +397,7 @@ impl SettingsView {
             .row(dialog)
             .row(paused)
             .row(top)
-            .more("set-more-adding", [stop, merge]);
+            .rows([stop, merge]);
 
         // ---- where the files go -----------------------------------------------------------
         let layout = self.adding_choice(
@@ -464,7 +464,7 @@ impl SettingsView {
                 "Какие папки создавать и какие файлы пропускать",
             ))
             .row(layout)
-            .more("set-more-files", [masks_row, no_ext]);
+            .rows([masks_row, no_ext]);
 
         // ---- automatic torrent management --------------------------------------------------
         let relocate = [
@@ -534,7 +534,7 @@ impl SettingsView {
                 "Whether BoltTorrent moves a download into its category's folder by itself",
                 "Может ли BoltTorrent сам переносить загрузку в папку её категории",
             ))
-            .more("set-more-tmm", [tmm, cat_change, cat_dir, save_dir]);
+            .rows([tmm, cat_change, cat_dir, save_dir]);
 
         // ---- categories and watched folders -------------------------------------------------
         let categories = self.categories(&s.categories, p, window, cx).icon("tag").about(L(
@@ -605,7 +605,7 @@ impl SettingsView {
                 "A check after downloading and copies of .torrent files",
                 "Проверка после загрузки и копии файлов .torrent",
             ))
-            .more("set-more-copies", [recheck, copy_added, copy_done]);
+            .rows([recheck, copy_added, copy_done]);
 
         // ---- removing ------------------------------------------------------------------------
         let remove = self.adding_choice(
@@ -633,17 +633,15 @@ impl SettingsView {
             ))
             .row(remove);
 
-        let qb = self.qb_group(p, cx);
-
         // By how often people need them: folders, adding and categories first; the
         // automatic management last. qBittorrent's torrents are there only until they are
-        // brought over.
+        // brought over. (Built in this order: the page's table of contents keeps it.)
+        let first = [storage.build(p), adding.build(p)];
         div()
             .flex()
             .flex_col()
-            .child(storage.build(p))
-            .child(adding.build(p))
-            .children(qb)
+            .children(first)
+            .children(self.qb_group(p, cx))
             .child(categories.build(p))
             .child(watched.build(p))
             .child(files.build(p))

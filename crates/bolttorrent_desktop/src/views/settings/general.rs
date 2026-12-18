@@ -119,7 +119,7 @@ impl SettingsView {
             ))
             .row(look)
             .row(language)
-            .more("set-more-interface", [eta, data]);
+            .rows([eta, data]);
 
         // ---- Startup and the tray
         let tray_text = if app.tray {

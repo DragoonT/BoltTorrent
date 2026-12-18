@@ -309,11 +309,10 @@ impl SettingsView {
                         });
                     })),
             );
-        const FOLD: &str = "set-more-watch";
         let mut g = ui::Group::new(L("Watched folders", "Папки слежения"))
             .intake(self.air_on(cx))
             .row(switch)
-            .under(on, FOLD, [list]);
+            .rows([list]);
         for (i, d) in dirs.iter().enumerate() {
             let label = tr(
                 format!("Stop watching {d}"),
@@ -345,9 +344,9 @@ impl SettingsView {
                         })),
                     ),
                 );
-            g = g.under(on, FOLD, [folder]);
+            g = g.rows([folder]);
         }
-        g.under(on, FOLD, [self.watch_after(s, on, p, cx)])
+        g.rows([self.watch_after(s, on, p, cx)])
     }
 
     /// «Категории» of Downloads: a row for each category with its folder, and a row

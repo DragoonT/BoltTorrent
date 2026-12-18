@@ -739,7 +739,7 @@ impl SettingsView {
             .row(adapter)
             .row(port)
             .row(reach_row)
-            .more("set-more-air", [more]);
+            .rows([more]);
 
         // ---- Air · peers -------------------------------------------------------------------
         // Their defaults come from config.toml: no changed mark; the hints say where they come
@@ -796,7 +796,7 @@ impl SettingsView {
                 "How Air finds the others in a torrent. Any change here restarts Air",
                 "Как Эфир находит других участников раздачи. Любое изменение здесь перезапускает Эфир",
             ))
-            .more("set-more-air-peers", [air_dht, air_utp, air_enc, air_local]);
+            .rows([air_dht, air_utp, air_enc, air_local]);
         vec![group, air_peers]
     }
 
@@ -1160,7 +1160,7 @@ impl SettingsView {
             .row(in_upnp)
             .rows(router)
             .row(in_enc)
-            .more("set-more-finding", [in_lsd, in_utp]);
+            .rows([in_lsd, in_utp]);
 
         // ---- trackers, I2P, and the VPN last --------------------------------------------------
         let trackers = self.net_groups(p, window, cx);

@@ -139,15 +139,18 @@ fn list_line(last: bool, p: &Palette) -> Div {
         .when(!last, |d| d.border_b_1().border_color(p.line))
 }
 
-/// The name of a line (cut with an ellipsis) and an optional quiet line under it.
+/// The name of a line (cut with an ellipsis) and optional quiet words, in a column after it.
 fn line_text(name: &'static str, line: Option<SharedString>, p: &Palette) -> Div {
     div()
         .flex_1()
         .min_w_0()
         .flex()
-        .flex_col()
+        .items_center()
+        .gap(px(12.))
         .child(
             div()
+                .when(line.is_some(), |d| d.w(px(200. * ui::text_scale())))
+                .min_w_0()
                 .truncate()
                 .text_size(theme::fs(13.))
                 .line_height(theme::fs(18.))
@@ -158,10 +161,12 @@ fn line_text(name: &'static str, line: Option<SharedString>, p: &Palette) -> Div
         .when_some(line, |d, s| {
             d.child(
                 div()
+                    .flex_1()
+                    .min_w_0()
                     .truncate()
-                    .text_size(theme::fs(12.))
-                    .line_height(theme::fs(16.))
-                    .text_color(p.text_3)
+                    .text_size(theme::fs(12.5))
+                    .line_height(theme::fs(18.))
+                    .text_color(p.text_2)
                     .child(s),
             )
         })
@@ -441,8 +446,8 @@ impl SettingsView {
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .text_size(theme::fs(12.))
-                        .text_color(p.text_3)
+                        .text_size(theme::fs(12.5))
+                        .text_color(p.text_2)
                         .child(if hidden {
                             // The key after the shown tabs' opens a hidden Statistics.
                             let n = n_shown + 1;
@@ -690,13 +695,7 @@ impl SettingsView {
                     this.edit_arrangement(cx, |l| l.tablo.inspector = d_dock)
                 }),
             );
-        // The look that is not in use: behind a fold.
-        let used = self.model.read(cx).look() == Look::Tablo;
-        ui::Group::new(L("Tablo", "Табло")).under(
-            used,
-            "set-more-tablo",
-            [hero, tiles_row, inspector],
-        )
+        ui::Group::new(L("Tablo", "Табло")).rows([hero, tiles_row, inspector])
     }
 
     // ---- Classic -------------------------------------------------------------------------------
@@ -740,7 +739,7 @@ impl SettingsView {
                 c.side_w
             ),
             Lang::Ru => format!(
-                "{:.0} пкс. Перетащите правый край, чтобы изменить; двойной щелчок по нему вернёт 214.",
+                "{:.0} пкс. Перетащите правый край, чтобы изменить; двойной щелчок по нему вернёт\u{a0}214",
                 c.side_w
             ),
         };
@@ -973,12 +972,11 @@ impl SettingsView {
                 }),
             );
 
-        let used = self.model.read(cx).look() == Look::Classic;
         ui::Group::new(L("Classic", "Классика"))
-            .under(used, "set-more-classic", [pane, side, sections_row, columns_row, labels])
+            .rows([pane, side, sections_row, columns_row, labels])
             // A Mac has its menus at the top of the screen.
-            .under(used, "set-more-classic", (!cfg!(target_os = "macos")).then_some(menu))
-            .under(used, "set-more-classic", [status])
+            .rows((!cfg!(target_os = "macos")).then_some(menu))
+            .rows([status])
     }
 
     pub(super) fn layout(
@@ -1074,7 +1072,7 @@ impl SettingsView {
                 "The panels, columns and bars of the Classic look",
                 "Панели, колонки и строки окна в виде «Классика»",
             ));
-        let everything = ui::Group::new(L("Everything", "Всё сразу"))
+        let everything = ui::Group::new(L("Reset", "Сброс"))
             .icon("rotate-ccw")
             .about(L(
                 "Tabs, panels and columns back as they were installed",

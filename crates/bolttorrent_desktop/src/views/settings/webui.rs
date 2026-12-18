@@ -966,8 +966,8 @@ impl SettingsView {
             .row(status)
             .row(address)
             .row(port)
-            .under(https_open, "set-more-web", [https, cert, key])
-            .more("set-more-web", [upnp]);
+            .rows([https, cert, key])
+            .rows([upnp]);
 
         // ---- sign-in ------------------------------------------------------------------------------
         let user = self.web_field(
@@ -1126,7 +1126,7 @@ impl SettingsView {
             .row(user)
             .row(pass)
             .row(local)
-            .more("set-more-sign-in", [wl, wl_row, fails, ban, timeout, sessions]);
+            .rows([wl, wl_row, fails, ban, timeout, sessions]);
 
         // ---- security -------------------------------------------------------------------------------
         let click = self.web_switch(
@@ -1316,13 +1316,10 @@ impl SettingsView {
                 "Guards the web UI against other pages and requests. Usually left alone",
                 "Защита веб-интерфейса от чужих страниц и запросов. Обычно не трогают",
             ))
-            .more(
-                "set-more-web-security",
-                [
+            .rows([
                     click, csrf, secure, host, domains, headers_t, headers, proxy, proxies, alt,
                     alt_path,
-                ],
-            );
+                ]);
 
         // ---- dynamic DNS ------------------------------------------------------------------------------
         let dyn_on = s.dyndns_enabled;
@@ -1454,7 +1451,7 @@ impl SettingsView {
                 "Постоянное имя для меняющегося домашнего IP",
             ))
             .row(dyn_t)
-            .under(dyn_on, "set-more-dyn", [service, dyn_domain, dyn_user, dyn_pass]);
+            .rows([service, dyn_domain, dyn_user, dyn_pass]);
 
         vec![server, sign_in, security, dyndns]
     }
