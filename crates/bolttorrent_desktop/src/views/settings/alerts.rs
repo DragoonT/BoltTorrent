@@ -862,11 +862,13 @@ impl SettingsView {
 
     /// The parameters of the command lines, with what each stands for.
     fn params_row(&self, p: &Palette) -> ui::Row {
+        // Two columns that fill the row.
         let mut grid = div().w_full().flex().flex_wrap().gap_y(px(3.));
         for (k, v) in parameters() {
             grid = grid.child(
                 div()
-                    .w(px(300.))
+                    .w(gpui_kit::relative(0.5))
+                    .pr(px(12.))
                     .flex()
                     .gap(px(8.))
                     .text_size(theme::fs(12.))
@@ -879,10 +881,12 @@ impl SettingsView {
                             .text_color(p.text)
                             .child(k),
                     )
-                    .child(div().text_color(p.text_2).child(v)),
+                    .child(div().flex_1().min_w_0().text_color(p.text_2).child(v)),
             );
         }
         let note = div()
+            // As readable a line as a hint's, a little longer.
+            .max_w(px(48. * f32::from(theme::fs(12.))))
             .text_size(theme::fs(12.))
             .line_height(theme::fs(16.8))
             .text_color(p.text_3)
@@ -950,10 +954,7 @@ impl SettingsView {
         let show = self.alert_switch(
             "set-al-show",
             L("Show notifications", "Показывать уведомления"),
-            L(
-                "Off: BoltTorrent shows no Windows notifications at all, whatever is ticked below.",
-                "Выключено: BoltTorrent не показывает уведомлений Windows совсем, что бы ни было отмечено ниже",
-            ),
+            "",
             &a,
             |a| &mut a.show,
             None,
@@ -965,8 +966,8 @@ impl SettingsView {
             "set-al-added",
             L("Torrent added", "Раздача добавлена"),
             L(
-                "For every torrent added, also by RSS, watch folders and links.",
-                "О\u{a0}каждой добавленной раздаче, в\u{a0}том числе из RSS, папок слежения и по ссылкам",
+                "From RSS and watch folders too.",
+                "И\u{a0}из RSS, и\u{a0}из папок слежения",
             ),
             &a,
             |a| &mut a.added,
@@ -977,8 +978,8 @@ impl SettingsView {
             "set-notify-done",
             L("Download finished", "Загрузка завершена"),
             L(
-                "For each finished download, with a button to open its folder.",
-                "О\u{a0}каждой готовой загрузке, с\u{a0}кнопкой «Открыть папку»",
+                "With a button that opens its folder.",
+                "С\u{a0}кнопкой «Открыть папку»",
             ),
             app,
             a.show,
@@ -1005,8 +1006,8 @@ impl SettingsView {
             "set-al-io",
             L("Torrent errors", "Ошибки раздач"),
             L(
-                "When a torrent stops on a file or disk error (read, write, missing files).",
-                "Когда раздача встала из-за ошибки файлов или диска (чтение, запись, нет файлов)",
+                "When one stops because its files are missing or the disk can't be read or written.",
+                "Когда раздача встала: пропали файлы или диск не\u{a0}даёт читать и\u{a0}писать",
             ),
             &a,
             |a| &mut a.io_errors,
@@ -1017,8 +1018,8 @@ impl SettingsView {
             "set-al-tracker",
             L("Tracker errors", "Ошибки трекеров"),
             L(
-                "When a tracker answers with an error; at most once an hour for a torrent.",
-                "Когда трекер ответил ошибкой; не чаще раза в\u{a0}час для одной раздачи",
+                "At most once an hour for a torrent.",
+                "Не\u{a0}чаще раза в\u{a0}час для одной раздачи",
             ),
             &a,
             |a| &mut a.tracker_errors,
@@ -1028,8 +1029,8 @@ impl SettingsView {
         let windows = ui::Group::new(L("Windows notifications", "Уведомления Windows"))
             .icon("bell-ring")
             .about(L(
-                "Windows pop-ups: what BoltTorrent tells you about",
-                "Всплывающие сообщения Windows: о чём BoltTorrent сообщает",
+                "What BoltTorrent tells you about in a pop-up",
+                "О чём BoltTorrent сообщает всплывающим окном",
             ))
             .row(show)
             .row(added)
@@ -1061,10 +1062,9 @@ impl SettingsView {
                 "A program or script of yours, run after a torrent is added or finished",
                 "Своя программа или скрипт после добавления или завершения загрузки",
             ))
-            .row(on_added)
             .row(on_done)
-            .row(console)
-            .row(self.params_row(p));
+            .row(on_added)
+            .more("set-more-program", [self.params_row(p), console]);
 
         // ---- e-mail -------------------------------------------------------------------------
         let mail_on = a.mail.enabled;
@@ -1256,14 +1256,11 @@ impl SettingsView {
                 "Письмо на почту, когда загрузка готова; уходит через ваш почтовый сервис",
             ))
             .row(mail)
-            .row(from)
-            .row(to)
-            .row(server)
-            .row(security)
-            .row(auth)
-            .row(user)
-            .row(password)
-            .row(test);
+            .under(
+                mail_on,
+                "set-more-mail",
+                [from, to, server, security, auth, user, password, test],
+            );
 
         div()
             .flex()
@@ -1479,10 +1476,7 @@ impl SettingsView {
         let auto = self.rss_switch(
             "set-rss-auto",
             L("Download by the RSS rules", "Скачивать по правилам RSS"),
-            L(
-                "The rules add matching items by themselves.",
-                "Правила сами добавляют подходящие записи",
-            ),
+            "",
             &r,
             |r| &mut r.auto_download,
             p,
@@ -1546,12 +1540,11 @@ impl SettingsView {
             .intake(self.air_on(cx))
             .icon("bot")
             .about(L(
-                "New episodes download by themselves, by your rules",
-                "Новые серии качаются сами, по вашим правилам",
+                "New items that match your rules download by themselves",
+                "Новые записи, которые подходят под ваши правила, качаются сами",
             ))
             .row(auto)
-            .row(repacks)
-            .row(filters_row);
+            .more("set-more-rss", [repacks, filters_row]);
 
         div()
             .flex()

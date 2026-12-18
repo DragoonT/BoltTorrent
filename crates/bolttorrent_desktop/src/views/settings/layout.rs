@@ -24,6 +24,7 @@ use crate::{
         TabloLayout, Tile,
     },
     model::AppModel,
+    prefs::Look,
     tabs::{TabId, Tabs},
     theme::{self, Palette},
     views::{dialogs::tip, drag, popout},
@@ -689,10 +690,13 @@ impl SettingsView {
                     this.edit_arrangement(cx, |l| l.tablo.inspector = d_dock)
                 }),
             );
-        ui::Group::new(L("Tablo", "Табло"))
-            .row(hero)
-            .row(tiles_row)
-            .row(inspector)
+        // The look that is not in use: behind a fold.
+        let used = self.model.read(cx).look() == Look::Tablo;
+        ui::Group::new(L("Tablo", "Табло")).under(
+            used,
+            "set-more-tablo",
+            [hero, tiles_row, inspector],
+        )
     }
 
     // ---- Classic -------------------------------------------------------------------------------
@@ -969,15 +973,12 @@ impl SettingsView {
                 }),
             );
 
+        let used = self.model.read(cx).look() == Look::Classic;
         ui::Group::new(L("Classic", "Классика"))
-            .row(pane)
-            .row(side)
-            .row(sections_row)
-            .row(columns_row)
-            .row(labels)
+            .under(used, "set-more-classic", [pane, side, sections_row, columns_row, labels])
             // A Mac has its menus at the top of the screen.
-            .rows((!cfg!(target_os = "macos")).then_some(menu))
-            .row(status)
+            .under(used, "set-more-classic", (!cfg!(target_os = "macos")).then_some(menu))
+            .under(used, "set-more-classic", [status])
     }
 
     pub(super) fn layout(
@@ -1081,7 +1082,7 @@ impl SettingsView {
             ))
             .row(reset);
         // The look in use first: its group is the one people come for.
-        let (first, second) = if self.model.read(cx).look() == crate::prefs::Look::Classic {
+        let (first, second) = if self.model.read(cx).look() == Look::Classic {
             (classic, tablo)
         } else {
             (tablo, classic)

@@ -1,7 +1,9 @@
-//! Settings in the «Группы» look (round 11): a dialog over the window, 960×716 and smaller with
-//! the window, with the sections down the left (232 px: «Настройки», the search, the groups of
+//! Settings in the «Группы» look (round 11): a dialog over nearly the whole window (`card_size`,
+//! round 25), with the sections down the left (232 px: «Настройки», the search, the groups of
 //! sections, «Клавиши» pinned at the bottom) and the open one on the right (a 64 px header with
-//! its name and what it holds, then its groups of rows). The open section is
+//! its name and what it holds, then its groups of rows). With room enough the headings of the
+//! groups stand in a column beside their cards (`ui::set_beside`), and Appearance's preview in
+//! one of its own (`aside`). The open section is
 //! `AppModel::settings_section`; `open_settings(true, Some(section), cx)` opens it at one.
 //! Language and theme are `AppModel::set_lang` / `set_theme` (saved in window.json, applied at
 //! once); the rest goes to the engine (`set_limits`, `set_engine_options`, …) or to the app's
@@ -53,7 +55,7 @@ mod savers_test;
 use crate::theme::KeyStop as _;
 use std::{
     cell::{Cell, RefCell},
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     rc::Rc,
     time::{Duration, Instant},
 };
@@ -76,11 +78,12 @@ use crate::{
     i18n::{L, Lang, lang},
     model::{AppModel, Lane, Saving, SettingsSection, ToastAction, ToastTone},
     motion,
+    prefs::Look,
     tabs::TabId,
     theme::{self, Palette, size as sz},
     views::{
         dialogs::{
-            At, DIALOG_EDGE, dialog_top, DialogFocus, Menus, Shown, card_at, close_button,
+            At, dialog_top, DialogFocus, Menus, Shown, card_at, close_button,
             icon_button, inert_cover, press_shade, scroll_thumb, smoke_still, tip,
         },
         smoke,
@@ -372,8 +375,8 @@ const BULK_PATIENCE: u32 = 20;
 /// The rows «Часто нужно» links to on page `s` (the headless test opens each page and looks
 /// for them).
 #[cfg(test)]
-pub(crate) fn often_ids(s: SettingsSection, air: bool) -> Vec<&'static str> {
-    section_often(s, air).into_iter().map(|(id, _)| id).collect()
+pub(crate) fn often_ids(s: SettingsSection, air: bool, look: Look) -> Vec<&'static str> {
+    section_often(s, air, look).into_iter().map(|(id, _)| id).collect()
 }
 
 /// The rows of every page that say a word starting with `q`, by id.
@@ -399,8 +402,13 @@ pub(crate) fn rows_saying(
     out
 }
 
-/// `air`: Air is on, and its rows are there to link to.
-fn section_often(s: SettingsSection, air: bool) -> Vec<(&'static str, &'static str)> {
+/// `air`: Air is on, and its rows are there to link to; `look`: the window's, whose panels Layout
+/// links to.
+fn section_often(
+    s: SettingsSection,
+    air: bool,
+    look: Look,
+) -> Vec<(&'static str, &'static str)> {
     use SettingsSection::*;
     match s {
         General => vec![
@@ -409,15 +417,22 @@ fn section_often(s: SettingsSection, air: bool) -> Vec<(&'static str, &'static s
             ("set-autostart", L("Start with Windows", "Запуск с Windows")),
             ("set-assoc-torrent", L(".torrent files", "Файлы .torrent")),
         ],
+        // Not the look and the themes: they open the page.
         Appearance => vec![
-            ("set-look-row", L("Window look", "Вид окна")),
-            ("set-look-mode-row", L("Light or dark", "Светлая или тёмная")),
             ("set-text-row", L("Text size", "Размер текста")),
+            ("set-density-row", L("Density", "Плотность")),
+            ("set-font-row-text", L("Font", "Шрифт")),
+            ("set-motion-row", L("Motion", "Анимация")),
+        ],
+        Layout if look == Look::Classic => vec![
+            ("lay-tabs-row", L("Tabs", "Вкладки")),
+            ("lay-pane-row", L("Details pane", "Панель подробностей")),
+            ("lay-columns-row", L("Table columns", "Колонки таблицы")),
         ],
         Layout => vec![
             ("lay-tabs-row", L("Tabs", "Вкладки")),
-            ("lay-pane-row", L("Details panel", "Панель подробностей")),
-            ("lay-columns-row", L("Table columns", "Колонки таблицы")),
+            ("lay-tiles-row", L("Tiles", "Плитки")),
+            ("lay-insp-row", L("Details column", "Колонка подробностей")),
         ],
         Notifications => vec![
             ("set-al-show", L("Notifications", "Уведомления")),
@@ -643,8 +658,29 @@ fn nav_item_h() -> f32 {
 /// The room between the search and «Изменено вами» under it.
 const CHANGED_GAP: f32 = 6.;
 
-/// The height the menu of sections + pinned «Клавиши» needs: the card grows with larger text so
-/// every group fits without scrolling at the default text size (`<= 716`).
+/// The width of the menu of sections, and the room at either side of a page beside it.
+const NAV_W: f32 = 232.;
+const BODY_X: f32 = 28.;
+
+/// The room the card leaves at the window's sides and bottom (as under the title bar,
+/// `dialog_top`), and its size in a window that has more: past that a page's rows only drift
+/// apart.
+const EDGE: f32 = 8.;
+const MAX_W: f32 = 1284.;
+const MAX_H: f32 = 900.;
+
+/// The card's size in a window `vw` × `vh`: nearly all of it, up to `MAX_W` × `MAX_H` (the menu
+/// of sections always fits a tall window). `tall`: as high as the window (for pictures).
+fn card_size(vw: f32, vh: f32, tall: bool) -> (f32, f32) {
+    let h = (vh - dialog_top() - EDGE).max(360.);
+    (
+        (vw - 2. * EDGE).clamp(640., MAX_W),
+        if tall { h } else { h.min(nav_height().max(MAX_H)) },
+    )
+}
+
+/// The height the menu of sections + pinned «Клавиши» needs: at the default text size it fits
+/// without scrolling (`<= 716`).
 fn nav_height() -> f32 {
     let fs = |v: f32| f32::from(theme::fs(v));
     // «Настройки», the search and «Изменено вами»: 16 above, 10 and 6 between, 10 under.
@@ -756,6 +792,12 @@ pub struct SettingsView {
     bulk: Option<Bulk>,
     /// The window the card is in (the steps of «Вернуть всё» need it).
     window_handle: Option<AnyWindowHandle>,
+    /// The folds of the groups that are open (`ui::Group::more`), until Settings closes.
+    folds: Rc<RefCell<HashSet<SharedString>>>,
+    /// The width of the column beside the open page (Appearance's preview), when it has one.
+    aside: Option<f32>,
+    /// `--settings-show tall`: the card as high as the window, for a picture of a whole page.
+    tall: bool,
 }
 
 impl SettingsView {
@@ -816,6 +858,9 @@ impl SettingsView {
             changed_resets: Vec::new(),
             bulk: None,
             window_handle: None,
+            folds: Rc::default(),
+            aside: None,
+            tall: false,
         }
     }
 
@@ -1999,9 +2044,7 @@ impl SettingsView {
         if view.size.height <= px(0.) {
             return;
         }
-        // What a page pins over its top (Appearance's preview) hides what is under it.
-        let pin = px(self.pinned_top());
-        let top = view.origin.y + pin + px(8.);
+        let top = view.origin.y + px(8.);
         let bottom = view.origin.y + view.size.height - px(8.);
         if hit.origin.y >= top && hit.origin.y + hit.size.height <= bottom {
             return;
@@ -2010,7 +2053,7 @@ impl SettingsView {
         let max = self.scroll.max_offset().y.max(px(0.));
         // Where the hit is in the page, from the page's top.
         let at = hit.origin.y - view.origin.y - off.y;
-        let y = (at - pin - px(56.)).max(px(0.)).min(max);
+        let y = (at - px(56.)).max(px(0.)).min(max);
         self.scroll.set_offset(point(px(0.), -y));
     }
 
@@ -2298,7 +2341,7 @@ impl SettingsView {
         let keys_item = nav_row(SettingsSection::Keys, cx);
         div()
             .flex_shrink_0()
-            .w(px(232.))
+            .w(px(NAV_W))
             .h_full()
             .bg(p.bg_2)
             .border_r_1()
@@ -2347,9 +2390,9 @@ impl SettingsView {
             )
     }
 
-    /// The «Группы» card (`960×716`, smaller with the window): the menu on the left; on the
-    /// right a 64 px header (`title`, `desc`, the close button) over the body that scrolls, and
-    /// the toast of the last change at the bottom.
+    /// The «Группы» card (`card_size`): the menu on the left; on the right a 64 px header
+    /// (`title`, `desc`, the close button) over the body that scrolls (beside it `aside`, which
+    /// stays), and the toast of the last change at the bottom.
     #[allow(clippy::too_many_arguments)]
     fn frame(
         &mut self,
@@ -2358,14 +2401,15 @@ impl SettingsView {
         desc: SharedString,
         nav: Div,
         body: Div,
+        aside: Option<AnyElement>,
         at: At,
         p: &Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let caps = crate::chrome::CAPTIONS;
-        let max_w = (window.viewport_size().width - px(2. * DIALOG_EDGE)).max(px(640.));
-        let max_h = (window.viewport_size().height - px(dialog_top() + DIALOG_EDGE)).max(px(360.));
+        let vp = window.viewport_size();
+        let (card_w, card_h) = card_size(vp.width.as_f32(), vp.height.as_f32(), self.tall);
         let leaving = at.leaving;
         let focus: FocusHandle = self.focus.handle.clone();
         // `.g-hic`: the section's icon on a quiet tile before its name.
@@ -2387,7 +2431,7 @@ impl SettingsView {
             .debug_selector(|| "set-frame-head".to_owned())
             .flex_shrink_0()
             .h(px((f32::from(theme::fs(22.)) + f32::from(theme::fs(16.)) + 26.).max(64.)))
-            .pl(px(28.))
+            .pl(px(BODY_X))
             .pr(px(14.))
             .border_b_1()
             .border_color(p.line)
@@ -2443,20 +2487,29 @@ impl SettingsView {
                     .flex_1()
                     .min_h_0()
                     .flex()
-                    .flex_col()
                     .child(
                         div()
-                            .id("set-body")
-                            .track_scroll(&self.scroll)
-                            .key_scroll(&self.scroll)
+                            .relative()
                             .flex_1()
-                            .min_h_0()
-                            .overflow_y_scroll()
-                            .px(px(28.))
-                            .pt(px(4.))
-                            .child(div().flex().flex_col().pb(px(72.)).child(body)),
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .child(
+                                div()
+                                    .id("set-body")
+                                    .track_scroll(&self.scroll)
+                                    .key_scroll(&self.scroll)
+                                    .flex_1()
+                                    .min_h_0()
+                                    .overflow_y_scroll()
+                                    .pl(px(BODY_X))
+                                    .pr(px(if aside.is_some() { appearance::GROUPS_R } else { BODY_X }))
+                                    .pt(px(4.))
+                                    .child(div().flex().flex_col().pb(px(72.)).child(body)),
+                            )
+                            .children(scroll_thumb(&self.scroll, p.line_2)),
                     )
-                    .children(scroll_thumb(&self.scroll, p.line_2))
+                    .children(aside)
                     .children(toast),
             );
 
@@ -2543,10 +2596,9 @@ impl SettingsView {
                 }),
             )
             .occlude()
-            .w(px(960.))
-            .h(px(nav_height().max(716.)))
-            .max_w(max_w)
-            .max_h(max_h)
+            .flex_shrink_0()
+            .w(px(card_w))
+            .h(px(card_h))
             .flex()
             .flex_row()
             .bg(p.surface)
@@ -2609,8 +2661,8 @@ impl SettingsView {
                     .items_center()
                     .justify_center()
                     .pt(px(dialog_top()))
-                    .px(px(DIALOG_EDGE))
-                    .pb(px(DIALOG_EDGE))
+                    .px(px(EDGE))
+                    .pb(px(EDGE))
                     // Tab and Shift+Tab go round the card's boxes, never to the window under it.
                     .child(if leaving {
                         card_at(card, at).into_any_element()
@@ -2941,14 +2993,14 @@ impl SettingsView {
         }
         let mut body = div().flex().flex_col();
         for (s, rows, _) in found {
-            body = body.child(
-                div()
-                    .mt(px(20.))
-                    .flex()
-                    .flex_col()
-                    .child(ui::crumb(group_of(s), s.label(), p))
-                    .child(ui::card(rows, p)),
-            );
+            body = body.child(ui::group_frame(
+                Some(section_svg(s)),
+                ui::crumb_words(group_of(s), s.label(), p),
+                None,
+                None,
+                ui::card(rows, p),
+                p,
+            ));
         }
         body
     }
@@ -2961,25 +3013,11 @@ impl SettingsView {
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
-        let links = section_often(s, self.air_on(cx));
+        let links = section_often(s, self.air_on(cx), self.model.read(cx).look());
         if links.is_empty() {
             return None;
         }
-        let mut line = div()
-            .mt(px(16.))
-            .mx(px(2.))
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_x(px(14.))
-            .gap_y(px(6.))
-            .text_size(theme::fs(12.))
-            .line_height(theme::fs(17.))
-            .child(
-                div()
-                    .text_color(p.text_3)
-                    .child(L("Often needed:", "Часто нужно:")),
-            );
+        let mut line = div().flex().flex_wrap().items_center().gap_x(px(16.)).gap_y(px(6.));
         let (text_2, text, line_2) = (p.text_2, p.text, p.line_2);
         for (id, label) in links {
             let link_id = SharedString::from(format!("set-often-{id}"));
@@ -3006,7 +3044,7 @@ impl SettingsView {
                     })),
             );
         }
-        Some(line)
+        Some(ui::line_frame(L("Often needed:", "Часто нужно:"), line, p))
     }
 
     /// The body of «Изменено вами»: what it is and «Вернуть всё», then the changed rows of
@@ -3094,110 +3132,16 @@ impl SettingsView {
             );
         let mut body = div().flex().flex_col().child(top);
         for (s, rows) in found {
-            body = body.child(
-                div()
-                    .mt(px(20.))
-                    .flex()
-                    .flex_col()
-                    .child(ui::heading_with(
-                        Some(section_svg(s)),
-                        ui::crumb_words(group_of(s), s.label(), p),
-                        None,
-                        p,
-                    ))
-                    .child(ui::card(ui::draw_changed(rows, p), p)),
-            );
+            body = body.child(ui::group_frame(
+                Some(section_svg(s)),
+                ui::crumb_words(group_of(s), s.label(), p),
+                None,
+                None,
+                ui::card(ui::draw_changed(rows, p), p),
+                p,
+            ));
         }
         body
-    }
-
-    /// *Deprecated: use `num_row`.* `NumberSetting`: a title, its hint (or the error) and a box
-    /// with its unit.
-    #[allow(clippy::too_many_arguments)]
-    #[allow(dead_code)] // kept while pages move; no page uses it any more
-    fn number_row(
-        &mut self,
-        key: Key,
-        label: &str,
-        hint: SharedString,
-        value: Option<u32>,
-        unit: &str,
-        empty: &str,
-        p: &Palette,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let text = value.map(|v| v.to_string()).unwrap_or_default();
-        let (boxed, error) = self.input(
-            key,
-            Some(text),
-            empty,
-            false,
-            Some(120.),
-            32.,
-            p,
-            window,
-            cx,
-        );
-        let line = match error {
-            Some(e) => (SharedString::from(e), p.red),
-            None => (hint, p.text_3),
-        };
-        // A press on the label puts the caret in its box, as a <label for> does.
-        let state = self.fields.get(&key).map(|f| f.state.clone());
-        ui::row(p)
-            .child(ui::label(label.to_owned(), Some(line), p).on_mouse_down(
-                MouseButton::Left,
-                move |_, window, cx| {
-                    if let Some(s) = &state {
-                        cx.stop_propagation();
-                        let f = s.read(cx).focus_handle(cx);
-                        window.focus(&f, cx);
-                    }
-                },
-            ))
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(boxed)
-                    .child(
-                        div()
-                            .min_w(px(34.))
-                            .text_size(theme::fs(13.))
-                            .text_color(p.text_3)
-                            .child(unit.to_owned()),
-                    ),
-            )
-    }
-
-    /// *Deprecated: use `num_row` with `.unit(L("KB/s", "КБ/с"))`.* `Limit`: a speed cap, "no
-    /// limit" or KB/s (1024 bytes, like every speed here) from 16 up.
-    #[allow(clippy::too_many_arguments)]
-    #[allow(dead_code)] // kept while pages move; no page uses it any more
-    fn limit_row(
-        &mut self,
-        key: Key,
-        label: &str,
-        hint: &str,
-        value: Option<u32>,
-        p: &Palette,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        self.number_row(
-            key,
-            label,
-            hint.to_owned().into(),
-            value,
-            L("KB/s", "КБ/с"),
-            L("no limit", "без предела"),
-            p,
-            window,
-            cx,
-        )
     }
 
 }
@@ -3228,6 +3172,7 @@ impl Render for SettingsView {
                 self.nav_kbd = false;
                 self.saved = None;
                 self.look_page.forget();
+                self.folds.borrow_mut().clear();
                 self.help_open = None;
                 self.help_last = None;
                 self.jump = None;
@@ -3281,7 +3226,7 @@ impl Render for SettingsView {
             });
         }
         // `--settings-show` (for pictures): «Изменено вами», a row's «?» card (the row brought
-        // into sight first), or a «Часто нужно» jump. Taken once.
+        // into sight first), a «Часто нужно» jump, or the whole page at once. Taken once.
         if ready && let Some(show) = self.model.update(cx, |m, _| m.settings_start.take()) {
             if show == "changed" {
                 cx.defer_in(window, |this, window, cx| this.open_changed_view(window, cx));
@@ -3291,11 +3236,38 @@ impl Render for SettingsView {
                 self.help_open = Some(id);
             } else if let Some(id) = show.strip_prefix("jump:") {
                 self.jump = Some((SharedString::from(id.to_owned()), 0));
+            } else if show == "tall" {
+                self.tall = true;
             }
         }
         let (Some(app), Some(snap)) = (app, snap) else {
             return div().into_any_element();
         };
+
+        // How the page uses the card's width: Appearance keeps its preview beside its groups, the
+        // others put the headings of the groups there.
+        let q = self.search_query.trim().to_lowercase();
+        let vp = window.viewport_size();
+        let page_w = card_size(vp.width.as_f32(), vp.height.as_f32(), self.tall).0
+            - 2.
+            - NAV_W
+            - 2. * BODY_X;
+        let looks = section == SettingsSection::Appearance && q.is_empty() && !self.changed_view;
+        self.aside = looks.then(|| appearance::aside_width(page_w)).flatten();
+        ui::set_beside(!looks && ui::room_beside(page_w));
+        let folds = self.folds.clone();
+        let me = cx.weak_entity();
+        ui::folds_begin(Some(ui::FoldCtx {
+            open: folds.clone(),
+            reveal: self.find_pending,
+            toggle: Rc::new(move |id: &SharedString, _: &mut Window, cx: &mut gpui_kit::App| {
+                let mut open = folds.borrow_mut();
+                if !open.remove(id) {
+                    open.insert(id.clone());
+                }
+                let _ = me.update(cx, |_, cx| cx.notify());
+            }),
+        }));
 
         // «Справка рядом»: which card is out, and what the «?» of the rows do.
         let help_open = self.help_open.clone();
@@ -3361,7 +3333,6 @@ impl Render for SettingsView {
         }
         let changed_n = self.changed_count.as_ref().map_or(0, |(n, _, _)| *n);
 
-        let q = self.search_query.trim().to_lowercase();
         if !q.is_empty() {
             // A search: the rows that answer it, from every page that has rows.
             let found = self.search_all(&q, &app, &snap, &p, window, cx);
@@ -3391,6 +3362,7 @@ impl Render for SettingsView {
                 desc.into(),
                 nav,
                 body,
+                None,
                 at,
                 &p,
                 window,
@@ -3424,6 +3396,7 @@ impl Render for SettingsView {
                 desc.into(),
                 nav,
                 body,
+                None,
                 at,
                 &p,
                 window,
@@ -3470,11 +3443,12 @@ impl Render for SettingsView {
         if ui::page_end() && self.find_pending {
             window.request_animation_frame();
         }
-        // Appearance puts «Часто нужно» under the preview it pins over its top.
-        let often = (section != SettingsSection::Appearance)
-            .then(|| self.often_line(section, &p, cx))
-            .flatten();
+        let often = self.often_line(section, &p, cx);
         let body = div().flex().flex_col().children(often).child(page);
+        let aside = self.aside.map(|w| {
+            let h = card_size(vp.width.as_f32(), vp.height.as_f32(), false).1;
+            self.look_aside(w, h, &p, cx).into_any_element()
+        });
         let nav = self.nav(section, None, changed_n, &p, window, cx);
         self.frame(
             Some(section_svg(section)),
@@ -3482,6 +3456,7 @@ impl Render for SettingsView {
             section_desc(section).into(),
             nav,
             body,
+            aside,
             at,
             &p,
             window,

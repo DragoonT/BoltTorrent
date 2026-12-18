@@ -304,7 +304,7 @@ impl SettingsView {
                 "What happens to files while they download",
                 "Что происходит с файлами, пока они качаются",
             ))
-            .rows(self.disk_rows(s, p, window, cx));
+            .more("set-more-unfinished", self.disk_rows(s, p, window, cx));
 
         // ---- when adding ---------------------------------------------------------------
         let dialog = self.adding_switch(
@@ -343,10 +343,7 @@ impl SettingsView {
         let top = self.adding_switch(
             "set-dl-top",
             L("Put new ones at the top of the queue", "Ставить новые в\u{a0}начало очереди"),
-            L(
-                "A new download goes ahead of the ones waiting, not after them.",
-                "Новая загрузка встаёт перед ожидающими, а не после них",
-            ),
+            "",
             |a| &mut a.add_to_top,
             &a,
             p,
@@ -400,8 +397,7 @@ impl SettingsView {
             .row(dialog)
             .row(paused)
             .row(top)
-            .row(stop)
-            .row(merge);
+            .more("set-more-adding", [stop, merge]);
 
         // ---- where the files go -----------------------------------------------------------
         let layout = self.adding_choice(
@@ -468,8 +464,7 @@ impl SettingsView {
                 "Какие папки создавать и какие файлы пропускать",
             ))
             .row(layout)
-            .row(masks_row)
-            .row(no_ext);
+            .more("set-more-files", [masks_row, no_ext]);
 
         // ---- automatic torrent management --------------------------------------------------
         let relocate = [
@@ -539,10 +534,7 @@ impl SettingsView {
                 "Whether BoltTorrent moves a download into its category's folder by itself",
                 "Может ли BoltTorrent сам переносить загрузку в папку её категории",
             ))
-            .row(tmm)
-            .row(cat_change)
-            .row(cat_dir)
-            .row(save_dir);
+            .more("set-more-tmm", [tmm, cat_change, cat_dir, save_dir]);
 
         // ---- categories and watched folders -------------------------------------------------
         let categories = self.categories(&s.categories, p, window, cx).icon("tag").about(L(
@@ -613,9 +605,7 @@ impl SettingsView {
                 "A check after downloading and copies of .torrent files",
                 "Проверка после загрузки и копии файлов .torrent",
             ))
-            .row(recheck)
-            .row(copy_added)
-            .row(copy_done);
+            .more("set-more-copies", [recheck, copy_added, copy_done]);
 
         // ---- removing ------------------------------------------------------------------------
         let remove = self.adding_choice(

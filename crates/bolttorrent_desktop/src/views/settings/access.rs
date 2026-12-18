@@ -38,8 +38,8 @@ impl SettingsView {
             cx,
         )
         .hint(L(
-            "The list and stats, adding, pausing, stream links and a playlist for VLC, metrics for Prometheus. Only on 127.0.0.1: other computers can't reach it.",
-            "Список и статистика, добавление, пауза, потоковые ссылки и плейлист для VLC, метрики для Prometheus. Только на 127.0.0.1: с\u{a0}других компьютеров недоступен",
+            "Only on 127.0.0.1: other computers can't reach it. The list and stats, adding, pausing, a playlist for VLC, metrics for Prometheus.",
+            "Только на 127.0.0.1: с\u{a0}других компьютеров недоступен. Список и\u{a0}статистика, добавление, пауза, плейлист для VLC, метрики для Prometheus",
         ))
         .keywords("api http localhost loopback rest vlc prometheus metrics метрики")
         .help(Term::HttpApi)

@@ -398,7 +398,7 @@ impl SettingsView {
                 "Close a search tab with a middle click",
                 "Закрывать вкладку поиска средней кнопкой мыши",
             ),
-            L("As in a web browser.", "Как в\u{a0}браузере"),
+            "",
             &s,
             |s| &mut s.middle_click_closes,
             None,
@@ -407,9 +407,9 @@ impl SettingsView {
             cx,
         );
         let tabs = ui::Group::new(L("Search tabs", "Вкладки поиска"))
-            .row(history)
             .row(keep_tabs)
             .row(keep_results)
+            .row(history)
             .row(middle);
         Some((plugins, tabs))
     }

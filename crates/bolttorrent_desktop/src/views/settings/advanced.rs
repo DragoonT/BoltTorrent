@@ -2,7 +2,10 @@
 //! timeouts, DHT bootstrap nodes, window refresh interval and shutdown wait. Groups of rows
 //! (`ui`); the log rows are in `access.rs` (`logs`) and `behaviour.rs` (`log_file`).
 
-use gpui_kit::{Context, Div, Focusable as _, ParentElement as _, Styled as _, Window, div};
+use gpui_kit::{
+    Context, Div, Focusable as _, ParentElement as _, Styled as _, Window, div,
+    prelude::FluentBuilder as _,
+};
 
 use super::{Key, Num, SettingsView, behaviour, defaults, help::Term, ui};
 use crate::{
@@ -41,7 +44,11 @@ impl SettingsView {
                 "The log as a file on disk, to keep it or to send it with a bug report",
                 "Журнал в файле на диске: чтобы сохранить его или приложить к сообщению об ошибке",
             ))
-            .rows(self.log_file(app, p, window, cx));
+            .map(|g| {
+                let mut rows = self.log_file(app, p, window, cx).into_iter();
+                let on = app.behaviour.log_file.enabled;
+                g.rows(rows.next()).under(on, "set-more-log", rows)
+            });
 
         let air = self.air_on(cx);
         let air_default = L(
