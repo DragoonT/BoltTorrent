@@ -8,8 +8,8 @@ use gpui_kit::TestAppContext;
 
 use super::{Win, open, open_with};
 use crate::{
-    api::{BackendEvent, CopyMark, demo::Scenario},
-    model::StartOptions,
+    api::{BackendEvent, CopyMark, Kind, demo::Scenario},
+    model::{DetailsTab, StartOptions},
     prefs::{Look, Prefs},
 };
 
@@ -65,7 +65,7 @@ fn a_new_rank_is_told_once_and_to_who_sees_it(cx: &mut TestAppContext) {
     w.frames(1);
     assert_eq!(
         notes(&mut w),
-        ["Moby-Dick, audiobook (LibriVox) is a Sprout now\nThe first full copy is out"]
+        ["Moby-Dick, audiobook (LibriV…\nNow a Sprout, the first copy"]
     );
 
     // Turned off in Settings → Notifications.
@@ -81,13 +81,18 @@ fn a_new_rank_is_told_once_and_to_who_sees_it(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn the_details_show_the_way_ahead_and_fold_what_is_behind(cx: &mut TestAppContext) {
-    let start = StartOptions {
-        open: Some("details".into()),
-        pick: Some("blender".into()),
-        ..StartOptions::default()
-    };
+    let start = StartOptions::default();
     let mut w = open_with(cx, Look::Tablo, Scenario::Miles, Prefs::default(), start);
-    w.frames(3);
+    let hash = w.read(|m| {
+        let s = m.snap.as_ref().unwrap();
+        let t = s.torrents.iter().find(|t| t.name.starts_with("Blender"));
+        t.unwrap().info_hash.clone()
+    });
+    w.update_model(|m, cx| {
+        m.set_mode(Kind::Air, cx);
+        m.open_details(Some(hash), Some(DetailsTab::Overview), cx);
+    });
+    w.frames(2);
     // At 41×: a hundred and two hundred lie ahead, 20× and 10× belong to this tenfold.
     for shown in ["panel-mile-100", "panel-mile-200", "panel-mile-20", "panel-mile-10"] {
         assert!(w.drawn(shown), "{shown}");

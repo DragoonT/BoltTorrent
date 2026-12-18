@@ -243,11 +243,11 @@ const PIP: f32 = 8.;
 /// Between two steps.
 pub const STEP_GAP: f32 = 3.;
 /// A road narrower than this shows the step being walked alone.
-const PIPS_MIN: f32 = 60.;
+const PIPS_MIN: f32 = 52.;
 /// A strip narrower than this leaves out the milestone after its road («50×»), and one
 /// narrower still the rank's mark before it.
 const GOAL_MIN: f32 = 120.;
-const MARK_MIN: f32 = 86.;
+const MARK_MIN: f32 = 78.;
 
 /// The road to the next milestone, `h` high: the step being walked, lit by how far it is, with
 /// the other steps of its tenfold beside it, `pip` wide each: those behind in a softer ink, those

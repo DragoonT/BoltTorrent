@@ -357,20 +357,20 @@ pub fn grown(old: &Snapshot, new: &Snapshot) -> Vec<Grown> {
 /// What the note about new ranks says: the torrent and what it gave, or several by a line each.
 pub fn grown_text(list: &[Grown]) -> String {
     let short = |s: &str| -> String {
-        if s.chars().count() <= 34 {
+        if s.chars().count() <= 30 {
             return s.to_owned();
         }
-        let head: String = s.chars().take(32).collect();
+        let head: String = s.chars().take(28).collect();
         format!("{}…", head.trim_end())
     };
     if let [one] = list {
         let n = one.rank.opens_at();
         let (name, rank) = (short(&one.name), one.rank.name());
         return match (lang(), n) {
-            (Lang::En, 1) => format!("{name} is a {rank} now\nThe first full copy is out"),
-            (Lang::Ru, 1) => format!("{name}{NB}— теперь {rank}\nУшла первая полная копия"),
-            (Lang::En, _) => format!("{name} is a {rank} now\n{} full copies given away", grouped(n.into())),
-            (Lang::Ru, _) => format!("{name}{NB}— теперь {rank}\nОтдано {} полных копий", grouped(n.into())),
+            (Lang::En, 1) => format!("{name}\nNow a {rank}, the first copy"),
+            (Lang::Ru, 1) => format!("{name}\nТеперь {rank}, первая копия"),
+            (Lang::En, _) => format!("{name}\nNow a {rank}, {} copies", grouped(n.into())),
+            (Lang::Ru, _) => format!("{name}\nТеперь {rank}, {} копий", grouped(n.into())),
         };
     }
     let mut named: Vec<String> = list
@@ -577,7 +577,7 @@ mod tests {
         );
         assert_eq!(
             grown_text(&news[..1]).replace(NB, " "),
-            "a — теперь Дерево\nОтдано 10 полных копий"
+            "a\nТеперь Дерево, 10 копий"
         );
         // The same journal: nothing is looked through.
         let same = snap(1, new.torrents.clone());

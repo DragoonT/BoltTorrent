@@ -256,13 +256,10 @@ pub fn help(t: Term) -> Help {
         Miles => h(
             L("Copies and milestones", "Копии и вехи"),
             L(
-                "How many times the whole torrent has gone out, which other programs call the ratio. The milestones never end: 1×, 2×, 5×, 10×, 20×, 50×, 100× and on.",
-                "Сколько раз раздача ушла целиком, в других программах это рейтинг. Вехи не кончаются: 1×, 2×, 5×, 10×, 20×, 50×, 100× и дальше.",
+                "How many times the whole torrent has gone out; other programs call it the ratio. The torrent grows with its copies: a Sprout at 1×, a Tree at 10×, a Grove at 100×, a Forest at 1000×, a Taiga at 10,000×. The milestones never end.",
+                "Сколько раз раздача ушла целиком; в других программах это рейтинг. С копиями она растёт: на 1× Росток, на 10× Дерево, на 100× Роща, на 1000× Лес, на 10\u{a0}000× Тайга. Вехи не кончаются.",
             ),
-            Some(L(
-                "With copies the torrent grows: a Sprout at 1×, a Tree at 10×, a Grove at 100×, a Forest at 1000×, a Taiga at 10,000×.",
-                "С каждой копией раздача растёт: на 1× она Росток, на 10× Дерево, на 100× Роща, на 1000× Лес, на 10 000× Тайга.",
-            )),
+            None,
             None,
         ),
         SeedTime => h(
