@@ -179,6 +179,8 @@ fn day_title(d: NaiveDate, today: NaiveDate) -> String {
 
 /// The 26 px circle of an entry's icon.
 fn icon_dot(icon: &'static str, mark: Mark, p: &Palette) -> AnyElement {
+    // A rank that was reached is solid, as it is everywhere.
+    let solid = Rank::ALL.iter().any(|r| r.icon() == icon);
     let (bg, fg): (Hsla, Hsla) = match mark {
         Mark::Mile => (p.k, p.k_ink),
         Mark::Warn => (p.amber.opacity(0.14), p.amber),
@@ -193,7 +195,7 @@ fn icon_dot(icon: &'static str, mark: Mark, p: &Palette) -> AnyElement {
         .flex()
         .items_center()
         .justify_center()
-        .child(theme::svg_icon(icon, 16., fg))
+        .child(theme::svg_icon_as(icon, 16., fg, solid))
         .into_any_element()
 }
 

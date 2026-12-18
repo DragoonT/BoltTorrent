@@ -121,6 +121,9 @@ pub fn ratio(r: f64) -> String {
         let step = step * 10.0;
         return format!("{}×", num((r * step).floor() / step, digits as usize + 1));
     }
+    if r >= 9999.5 {
+        return format!("{}×", crate::views::classic::grouped(r.round() as u64));
+    }
     format!("{}×", num(r, digits as usize))
 }
 
@@ -361,6 +364,7 @@ mod tests {
         assert_eq!(ratio(49.96), "49.9×");
         assert_eq!(ratio(50.0), "50×");
         assert_eq!(ratio(47.8), "48×");
+        assert_eq!(ratio(34_000.2), "34,000×");
     }
 
     #[test]

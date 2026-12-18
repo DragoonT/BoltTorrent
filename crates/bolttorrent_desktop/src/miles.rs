@@ -184,10 +184,7 @@ pub fn pace(t: &Torrent, goal: u32, left: u64, now: u64) -> Pace {
         StateName::Seeding => {}
         _ => return Pace::Waits,
     }
-    if let Some(limit) = t.ratio_limit.map(f64::from)
-        && limit > 0.
-        && limit < f64::from(goal)
-    {
+    if let Some(limit) = stops_at(t).filter(|&l| l < f64::from(goal)) {
         return Pace::Limit(limit);
     }
     let age = now.saturating_sub(t.added_unix);
@@ -249,10 +246,19 @@ pub fn about(secs: u64) -> String {
 
 // ---- words --------------------------------------------------------------------------------------
 
-/// The way to the next milestone in a sentence or two: "15.5 GB more to 50×, about 3 days".
+/// The way to the next milestone, a sentence or two on one line.
 pub fn to_go(t: &Torrent, now: u64) -> String {
+    match way(t, now) {
+        (way, Some(more)) => format!("{way}. {more}"),
+        (way, None) => way,
+    }
+}
+
+/// The way to the next milestone ("15.5 GB more to 50×, about 3 days"), and apart from it why
+/// there is no telling when, for a torrent nobody downloads.
+pub fn way(t: &Torrent, now: u64) -> (String, Option<String>) {
     let Some(next) = Place::of(copies(t)).next else {
-        return String::new();
+        return (String::new(), None);
     };
     let left = left_to(next, t.selected_bytes, t.uploaded_bytes);
     let way = match (lang(), next) {
@@ -262,7 +268,7 @@ pub fn to_go(t: &Torrent, now: u64) -> String {
         (Lang::Ru, _) => format!("До {} ещё{NB}{}", mile(next), bytes(left)),
     };
     let no_telling = L("so no telling when", "срок не угадать");
-    match pace(t, next, left, now) {
+    let way = match pace(t, next, left, now) {
         Pace::Waits => way,
         Pace::Stands => format!(
             "{way}, {}",
@@ -282,10 +288,18 @@ pub fn to_go(t: &Torrent, now: u64) -> String {
                 Lang::En => "Nobody is downloading yet".to_owned(),
                 Lang::Ru => "Пока никто не качает".to_owned(),
             };
-            format!("{way}. {quiet}, {no_telling}")
+            return (way, Some(format!("{quiet}, {no_telling}")));
         }
         Pace::About(s) => format!("{way}, {}", about(s)),
-    }
+    };
+    (way, None)
+}
+
+/// The share limit a running torrent stops at, when it has one.
+pub fn stops_at(t: &Torrent) -> Option<f64> {
+    t.ratio_limit
+        .map(f64::from)
+        .filter(|&l| l > 0. && !matches!(t.state, StateName::Paused | StateName::Done))
 }
 
 /// The strip's tooltip: what was given, what the torrent is now and the way on.
@@ -340,7 +354,7 @@ pub fn grown(old: &Snapshot, new: &Snapshot) -> Vec<Grown> {
         .collect()
 }
 
-/// What the note about new ranks says: one torrent in full, several in one line.
+/// What the note about new ranks says: the torrent and what it gave, or several by a line each.
 pub fn grown_text(list: &[Grown]) -> String {
     let short = |s: &str| -> String {
         if s.chars().count() <= 34 {
@@ -353,10 +367,10 @@ pub fn grown_text(list: &[Grown]) -> String {
         let n = one.rank.opens_at();
         let (name, rank) = (short(&one.name), one.rank.name());
         return match (lang(), n) {
-            (Lang::En, 1) => format!("{name} is a {rank} now: the first full copy is out"),
-            (Lang::Ru, 1) => format!("{name}{NB}— теперь {rank}: ушла первая полная копия"),
-            (Lang::En, _) => format!("{name} is a {rank} now: {} copies given away", grouped(n.into())),
-            (Lang::Ru, _) => format!("{name}{NB}— теперь {rank}: отдано {} копий", grouped(n.into())),
+            (Lang::En, 1) => format!("{name} is a {rank} now\nThe first full copy is out"),
+            (Lang::Ru, 1) => format!("{name}{NB}— теперь {rank}\nУшла первая полная копия"),
+            (Lang::En, _) => format!("{name} is a {rank} now\n{} full copies given away", grouped(n.into())),
+            (Lang::Ru, _) => format!("{name}{NB}— теперь {rank}\nОтдано {} полных копий", grouped(n.into())),
         };
     }
     let mut named: Vec<String> = list
@@ -367,8 +381,8 @@ pub fn grown_text(list: &[Grown]) -> String {
     let rest = list.len().saturating_sub(2) as u64;
     if rest > 0 {
         named.push(match lang() {
-            Lang::En => format!("{rest} more"),
-            Lang::Ru => format!("ещё {rest}"),
+            Lang::En => format!("and {rest} more"),
+            Lang::Ru => format!("и{NB}ещё {rest}"),
         });
     }
     let head = match lang() {
@@ -379,7 +393,7 @@ pub fn grown_text(list: &[Grown]) -> String {
             format!("{grew} {}", count(n, ["", ""], ["раздача", "раздачи", "раздач"]))
         }
     };
-    format!("{head}: {}", named.join("; "))
+    format!("{head}\n{}", named.join("\n"))
 }
 
 #[cfg(test)]
@@ -559,11 +573,11 @@ mod tests {
         assert_eq!(got, [("a", Rank::Tree), ("c", Rank::Shoot)]);
         assert_eq!(
             grown_text(&news).replace(NB, " "),
-            "Подросли 2 раздачи: a — Дерево; c — Росток"
+            "Подросли 2 раздачи\na — Дерево\nc — Росток"
         );
         assert_eq!(
             grown_text(&news[..1]).replace(NB, " "),
-            "a — теперь Дерево: отдано 10 копий"
+            "a — теперь Дерево\nОтдано 10 полных копий"
         );
         // The same journal: nothing is looked through.
         let same = snap(1, new.torrents.clone());

@@ -1591,12 +1591,23 @@ impl DetailsView {
         let tick = |m: u32, on: bool| {
             div()
                 .flex()
+                .items_center()
                 .justify_end()
+                .gap(px(4.))
                 .pr(px(1.))
                 .whitespace_nowrap()
-                .text_color(if on { p.text } else { p.text_3 })
-                .when(on, |d| d.font_weight(FontWeight::SEMIBOLD))
-                .child(mile(m))
+                .text_color(p.text_3)
+                // What the next milestone makes of it stands right at its number.
+                .when_some(Rank::opened_by(m).filter(|_| on), |d, r| {
+                    d.child(theme::svg_icon(r.icon(), 12., p.text_3)).child(r.name())
+                })
+                .child(
+                    div()
+                        .when(on, |d| {
+                            d.text_color(p.text).font_weight(FontWeight::SEMIBOLD)
+                        })
+                        .child(mile(m)),
+                )
         };
         let ticks = div()
             .flex()
@@ -1616,9 +1627,20 @@ impl DetailsView {
                 .text_color(p.text_3)
                 .child(s.to_owned())
         };
+        // The numbers' column, wider on the far stretch of the road.
+        let later = at.later();
+        let far = (later.iter().copied().chain(t.copy_marks.iter().map(|m| m.copies)))
+            .max()
+            .unwrap_or(0);
+        let num_w = match far {
+            100_000.. => 64.,
+            10_000.. => 56.,
+            _ => 44.,
+        } * scale;
         // A milestone's line: the number, what it makes of the torrent, and its fact.
         let line = |m: u32, reached: bool, what: AnyElement, fact: String| {
             div()
+                .debug_selector(move || format!("panel-mile-{m}"))
                 .flex()
                 .items_center()
                 .gap(px(8.))
@@ -1627,7 +1649,7 @@ impl DetailsView {
                 .font_features(theme::tnum())
                 .child(
                     div()
-                        .w(px(44. * scale))
+                        .w(px(num_w))
                         .flex_shrink_0()
                         .whitespace_nowrap()
                         .font_weight(FontWeight::SEMIBOLD)
@@ -1659,16 +1681,34 @@ impl DetailsView {
                 .into_any_element()
         };
 
-        let mut later = div().flex().flex_col();
-        for m in at.later() {
+        // What its share limit lets it reach; past that the way ends by the user's own choice.
+        let limit = miles::stops_at(t);
+        let cut = |m: u32| limit.is_some_and(|l| l < f64::from(m));
+        let stop = limit.filter(|_| !at.next.is_some_and(cut) && later.iter().any(|&m| cut(m)));
+        let mut next = div().flex().flex_col();
+        let reachable: Vec<u32> = later.into_iter().filter(|&m| !cut(m)).collect();
+        let ahead_of_it = !reachable.is_empty() || stop.is_some();
+        for m in reachable {
             let left = bytes(left_to(m, t.selected_bytes, t.uploaded_bytes));
-            later = later.child(line(
+            next = next.child(line(
                 m,
                 false,
                 Rank::opened_by(m).map_or_else(|| div().into_any_element(), |r| grows(r, false)),
                 l2(format!("{left} more"), format!("ещё {left}")),
             ));
         }
+        next = next.when_some(stop, |d, l| {
+            d.child(
+                div()
+                    .text_size(theme::fs(12.))
+                    .line_height(theme::fs(17.))
+                    .text_color(p.text_3)
+                    .child(l2(
+                        format!("At {} seeding stops: the limit is in Options", ratio(l)),
+                        format!("На\u{a0}{} раздача остановится: предел задан в\u{a0}«Опциях»", ratio(l)),
+                    )),
+            )
+        });
 
         // The milestones behind, the newest first; those before this tenfold wait in one line.
         let marks: Vec<CopyMark> = t.copy_marks.iter().rev().copied().collect();
@@ -1690,7 +1730,9 @@ impl DetailsView {
                 .zip(before)
                 .map(|(a, b)| a.saturating_sub(b))
                 .filter(|&s| s >= 60)
-                .map(|s| l2(format!("in {}", duration(s)), format!("за {}", duration(s))));
+                // After ten days the hours say nothing.
+                .map(|s| duration(if s < 10 * 86_400 { s } else { s / 86_400 * 86_400 }))
+                .map(|s| l2(format!("in {s}"), format!("за {s}")));
             let what = match Rank::opened_by(m.copies) {
                 Some(r) => grows(r, true),
                 None => div()
@@ -1743,6 +1785,7 @@ impl DetailsView {
             );
         }
 
+        let (way, why) = miles::way(t, now);
         let help = Explain::new("pn-miles", &[Term::Miles], p);
         sec_with(L("Copies", "Копии"), Some(help), rank, top, p)
             .child(
@@ -1759,19 +1802,22 @@ impl DetailsView {
                     .line_height(theme::fs(17.))
                     .text_color(p.text_2)
                     .font_features(theme::tnum())
-                    .child(miles::to_go(t, now)),
+                    .child(way)
+                    .children(why.map(|w| div().text_color(p.text_3).child(w))),
             )
-            .child(
-                div()
-                    .pt(px(4.))
-                    .child(caption(L("What comes next", "Дальше")))
-                    .child(later),
-            )
+            .when(ahead_of_it, |d| {
+                d.child(
+                    div()
+                        .pt(px(4.))
+                        .child(caption(L("What comes next", "Дальше")))
+                        .child(next),
+                )
+            })
             .when(!marks.is_empty(), |d| {
                 d.child(
                     div()
                         .pt(px(4.))
-                        .child(caption(L("Behind you", "Пройдено")))
+                        .child(caption(L("Reached", "Пройдено")))
                         .child(reached),
                 )
             })

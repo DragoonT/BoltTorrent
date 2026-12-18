@@ -314,8 +314,8 @@ pub fn copies_strip(copies: f64, w: f32, p: &Palette) -> Div {
         .when(w >= GOAL_MIN, |d| {
             d.child(
                 div()
-                    // One width up to 500×, so the roads of a list end in one line.
-                    .min_w(theme::fs(30.))
+                    // One width up to 5000×, so the roads of a list end in one line.
+                    .min_w(theme::fs(35.))
                     .flex_shrink_0()
                     .whitespace_nowrap()
                     .text_size(theme::fs(11.))
