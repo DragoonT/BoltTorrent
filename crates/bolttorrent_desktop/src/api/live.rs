@@ -644,6 +644,13 @@ impl Backend for LiveBackend {
         self.call(async move |s| s.achievements_seen(&awards))
     }
 
+    fn achievements_opened(&self) -> Call<()> {
+        self.call(async move |s| {
+            s.achievements_opened();
+            Ok(())
+        })
+    }
+
     fn piece_availability(&self, hash: &str) -> Call<Vec<u32>> {
         let hash = hash.to_owned();
         self.call(async move |s| s.piece_availability(&hash))

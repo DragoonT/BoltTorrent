@@ -24,6 +24,7 @@ use crate::{
 };
 
 /// Round 21: big lists draw only what is in sight.
+mod awards;
 mod big;
 /// Round 25: how much time the speed charts show.
 mod chart;

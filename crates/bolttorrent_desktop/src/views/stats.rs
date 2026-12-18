@@ -883,7 +883,7 @@ impl Render for StatsView {
             .flex_shrink(1.)
             .flex_basis(px(380.))
             .min_w(px(360.))
-            .child(badge::tile(&achievements, &self.model, self.docked, &p));
+            .child(badge::tile(&achievements, &self.model, self.docked, window, &p));
 
         let page = div()
             .id("stats")

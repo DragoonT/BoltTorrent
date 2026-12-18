@@ -15,8 +15,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import art  # noqa: E402
 
 SIZE, LIMIT = 256, 24
-RIBBONS = {"copies_10", "copies_100", "copies_1000"}
-FLYING = {"up_1t", "first_download", "downloads_10", "downloads_100", "down_100g", "streak_30", "feeds", "lightspeed"}
+RIBBONS = {"copies_10", "copies_100", "copies_1000", "copies_10000"}
+FLYING = {"up_1t", "first_download", "downloads_10", "downloads_100", "down_100g", "streak_30", "feeds", "lightspeed",
+          "sprint"}
 
 
 def worst(data):

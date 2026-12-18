@@ -102,7 +102,7 @@ rearranged.
 
 - **Statistics**: traffic by day or month, records, ratio over time, the
   hours of the week, top torrents, trackers and categories, a year grid; export as CSV
-- **Awards**: forty achievements counted from what the client really did, with their progress, each an
+- **Awards**: 64 achievements, 19 of them secret, counted from what the client really did, with their progress, each an
   animated trophy of its own
 - Drag across the graph to see how much moved in that span and which torrents moved it
 - **What to fix**: everything that went wrong, in one list with a button for each
