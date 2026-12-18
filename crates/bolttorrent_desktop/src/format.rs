@@ -112,7 +112,16 @@ pub fn ratio(r: f64) -> String {
     if r > 0.0 && r < 0.095 {
         return format!("{}×", num(r, 2));
     }
-    format!("{}×", num(r, if r < 10.0 { 1 } else { 0 }))
+    let digits = if r < 10.0 { 1 } else { 0 };
+    // 0.97 and 49.8 would read «1.0×» and «50×», a copy milestone not reached yet: such a one
+    // gets a digit more, cut instead of rounded.
+    let step = 10f64.powi(digits);
+    let near = (r * step).round() / step;
+    if near > r && bolttorrent_core::copy_milestones().any(|m| f64::from(m) == near) {
+        let step = step * 10.0;
+        return format!("{}×", num((r * step).floor() / step, digits as usize + 1));
+    }
+    format!("{}×", num(r, digits as usize))
 }
 
 /// "65%" / "65 %": English writes the sign close, Russian puts a no-break space before it.
@@ -345,6 +354,13 @@ mod tests {
         assert_eq!(ratio(f64::INFINITY), "—");
         // toFixed rounds an exact tie up.
         assert_eq!(ratio(0.25), "0.3×");
+        // A copy milestone is said only once it is reached.
+        assert_eq!(ratio(0.97), "0.97×");
+        assert_eq!(ratio(0.9999), "0.99×");
+        assert_eq!(ratio(1.0), "1.0×");
+        assert_eq!(ratio(49.96), "49.9×");
+        assert_eq!(ratio(50.0), "50×");
+        assert_eq!(ratio(47.8), "48×");
     }
 
     #[test]

@@ -22,9 +22,10 @@ use gpui_kit::{
 };
 
 use crate::{
-    api::{ContentHint, Kind, StateName, Torrent},
+    api::{ContentHint, CopyMark, Kind, StateName, Torrent},
     format::{ago, bytes, duration, local, percent, ratio, speed},
     i18n::{L, Lang, count, lang},
+    miles::{self, Place, Rank, left_to, mile},
     model::{DetailsTab, UiEvent},
     present::copies,
     theme::{self, Palette, glyph},
@@ -1541,7 +1542,7 @@ impl DetailsView {
             );
         }
         if !downloading {
-            body = body.child(self.panel_miles(t, p, top()));
+            body = body.child(self.panel_miles(t, p, top(), cx));
         }
         body = body.child(self.panel_chart(t, p, top(), cx));
         body = body.child(self.panel_facts(t, p, top(), cx));
@@ -1552,120 +1553,228 @@ impl DetailsView {
         body.into_any_element()
     }
 
-    /// «Вехи»: the six steps toward the next milestone, the bytes still to go, and the
-    /// milestones reached with their dates.
-    fn panel_miles(&self, t: &Torrent, p: &Palette, top: f32) -> AnyElement {
-        let c = copies(t);
-        let shown = c as f32;
-        let bounds = meters::mile_bounds(c);
-        let next = meters::next_mile(c);
+    /// «Вехи», the road of copies: the step being walked with its neighbours, the way to the
+    /// next milestone in words, what lies past it (the answer to «а что дальше?») and what is
+    /// behind, the older tenfolds folded into one line.
+    fn panel_miles(
+        &self,
+        t: &Torrent,
+        p: &Palette,
+        top: f32,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let now = unix_now();
+        let at = Place::of(copies(t));
+        let scale = text_scale();
+        // What it has grown into: the block's one spot of colour.
+        let rank = at.rank().map(|r| {
+            div()
+                .flex()
+                .items_center()
+                .gap(px(5.))
+                .text_size(theme::fs(12.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(p.text)
+                .child(meters::rank_mark(
+                    r,
+                    true,
+                    crate::views::achievements::accent(p),
+                ))
+                .child(r.name())
+                .into_any_element()
+        });
+
+        // The milestones under the ends of their steps; the next one stands out.
+        let (behind, ahead) = at.beside();
+        let wide = behind.iter().chain(&ahead).any(|&m| m >= 10_000);
+        let pip = if wide { 52. } else { 38. } * scale;
+        let tick = |m: u32, on: bool| {
+            div()
+                .flex()
+                .justify_end()
+                .pr(px(1.))
+                .whitespace_nowrap()
+                .text_color(if on { p.text } else { p.text_3 })
+                .when(on, |d| d.font_weight(FontWeight::SEMIBOLD))
+                .child(mile(m))
+        };
         let ticks = div()
             .flex()
+            .gap(px(meters::STEP_GAP))
             .text_size(theme::fs(10.5))
             .line_height(theme::fs(12.))
             .font_features(theme::tnum())
-            .children(bounds[1..].iter().map(|&m| {
-                let on = Some(m) == next;
-                div()
-                    .flex_1()
-                    .flex()
-                    .justify_end()
-                    .pr(px(1.))
-                    .text_color(if on { p.text } else { p.text_3 })
-                    .when(on, |d| d.font_weight(FontWeight::SEMIBOLD))
-                    .child(format!("{m}×"))
-            }));
-        let to_go = match next {
-            Some(m) => {
-                let left =
-                    bytes((u64::from(m) * t.selected_bytes).saturating_sub(t.uploaded_bytes));
-                match lang() {
-                    Lang::En => format!("{left} more to {m}×"),
-                    Lang::Ru => format!("До {m}× осталось отдать {left}"),
-                }
-            }
-            None => L(
-                "Past a thousand copies: no milestones left",
-                "Больше тысячи копий — дальше вех нет",
-            )
-            .to_owned(),
+            .children(behind.iter().map(|&m| tick(m, false).w(px(pip)).flex_shrink_0()))
+            .children(at.next.map(|m| tick(m, true).flex_1()))
+            .children(ahead.iter().map(|&m| tick(m, false).w(px(pip)).flex_shrink_0()));
+
+        let caption = |s: &str| {
+            div()
+                .pb(px(2.))
+                .text_size(theme::fs(11.5))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(p.text_3)
+                .child(s.to_owned())
         };
-        let mut reached = div().flex().flex_col();
-        let marks: Vec<_> = t.copy_marks.iter().rev().take(6).collect();
-        if marks.is_empty() {
-            reached = reached.child(
-                div()
-                    .text_size(theme::fs(12.))
-                    .text_color(p.text_3)
-                    .child(L(
-                        "The first full copy hasn't gone yet",
-                        "Первая полная копия ещё не ушла",
-                    )),
-            );
-        }
-        for m in marks {
-            let what = if m.copies == 1 {
-                L("first full copy", "первая полная копия").to_owned()
-            } else {
-                count(
-                    u64::from(m.copies),
-                    ["copy", "copies"],
-                    ["копия", "копии", "копий"],
+        // A milestone's line: the number, what it makes of the torrent, and its fact.
+        let line = |m: u32, reached: bool, what: AnyElement, fact: String| {
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .min_h(theme::fs(23.))
+                .text_size(theme::fs(12.))
+                .font_features(theme::tnum())
+                .child(
+                    div()
+                        .w(px(44. * scale))
+                        .flex_shrink_0()
+                        .whitespace_nowrap()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(if reached { p.text } else { p.text_2 })
+                        .child(mile(m)),
                 )
+                .child(div().flex_1().min_w_0().child(what))
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .whitespace_nowrap()
+                        .text_color(p.text_3)
+                        .child(fact),
+                )
+        };
+        let grows = |r: Rank, reached: bool| {
+            let (mark, name) = if reached {
+                (p.text_2, p.text)
+            } else {
+                (p.text_3, p.text_2)
             };
+            div()
+                .flex()
+                .items_center()
+                .gap(px(5.))
+                .text_color(name)
+                .child(meters::rank_mark(r, reached, mark))
+                .child(r.name())
+                .into_any_element()
+        };
+
+        let mut later = div().flex().flex_col();
+        for m in at.later() {
+            let left = bytes(left_to(m, t.selected_bytes, t.uploaded_bytes));
+            later = later.child(line(
+                m,
+                false,
+                Rank::opened_by(m).map_or_else(|| div().into_any_element(), |r| grows(r, false)),
+                l2(format!("{left} more"), format!("ещё {left}")),
+            ));
+        }
+
+        // The milestones behind, the newest first; those before this tenfold wait in one line.
+        let marks: Vec<CopyMark> = t.copy_marks.iter().rev().copied().collect();
+        let this = at.rank().map_or(1, |_| 10u32.pow(at.last.max(1).ilog10()));
+        let fresh = marks.iter().filter(|m| m.copies >= this).count();
+        let older = &marks[fresh..];
+        let open = self.miles_open || older.len() < 2;
+        let shown = if open { marks.len() } else { fresh };
+        let mut reached = div().flex().flex_col();
+        for (i, m) in marks.iter().enumerate().take(shown) {
             let when = m.at_unix.map_or_else(
                 || L("earlier", "раньше").to_owned(),
-                |at| ago(at, unix_now()),
+                |at| ago(at, now),
             );
+            // How long the way from the milestone before it took, when both days are known.
+            let before = marks.get(i + 1).map_or(Some(t.added_unix), |b| b.at_unix);
+            let took = m
+                .at_unix
+                .zip(before)
+                .map(|(a, b)| a.saturating_sub(b))
+                .filter(|&s| s >= 60)
+                .map(|s| l2(format!("in {}", duration(s)), format!("за {}", duration(s))));
+            let what = match Rank::opened_by(m.copies) {
+                Some(r) => grows(r, true),
+                None => div()
+                    .truncate()
+                    .text_color(p.text_3)
+                    .children(took)
+                    .into_any_element(),
+            };
+            reached = reached.child(line(m.copies, true, what, when));
+        }
+        if older.len() >= 2 {
+            let (from, to) = (older[older.len() - 1].copies, older[0].copies);
+            let hover = p.text;
+            let label = if open {
+                L("Show less", "Свернуть").to_owned()
+            } else {
+                let n = older.len() as u64;
+                l2(
+                    format!("Earlier: {n} milestones, {} to {}", mile(from), mile(to)),
+                    format!(
+                        "Раньше: {}, от {} до {}",
+                        count(n, ["", ""], ["веха", "вехи", "вех"]),
+                        mile(from),
+                        mile(to)
+                    ),
+                )
+            };
             reached = reached.child(
                 div()
+                    .id("panel-miles-older")
+                    .debug_selector(|| "panel-miles-older".into())
                     .flex()
-                    .items_baseline()
-                    .gap(px(8.))
-                    .py(px(3.))
+                    .items_center()
+                    .gap(px(4.))
+                    .min_h(theme::fs(23.))
                     .text_size(theme::fs(12.))
-                    .font_features(theme::tnum())
-                    .child(
-                        div()
-                            .w(px(40.))
-                            .flex_shrink_0()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(p.text)
-                            .child(format!("{}×", m.copies)),
-                    )
-                    // A short phrase wraps rather than losing its last word to an ellipsis.
-                    .child(div().flex_1().min_w_0().text_color(p.text_2).child(what))
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .whitespace_nowrap()
-                            .text_color(p.text_3)
-                            .child(when),
-                    ),
+                    .text_color(p.text_3)
+                    .cursor_pointer()
+                    .key_stop()
+                    .hover(move |s| s.text_color(hover))
+                    .child(label)
+                    .child(theme::svg_icon_inherit(
+                        if open { "chevron-up" } else { "chevron-down" },
+                        12.,
+                    ))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.miles_open = !this.miles_open;
+                        cx.notify();
+                    })),
             );
         }
-        // The copies given away are the ratio of other clients.
-        let help = Explain::new("pn-ratio", &[Term::Ratio], p);
-        sec_with(L("Copies", "Копии"), Some(help), None, top, p)
+
+        let help = Explain::new("pn-miles", &[Term::Miles], p);
+        sec_with(L("Copies", "Копии"), Some(help), rank, top, p)
             .child(
                 div()
                     .flex()
                     .flex_col()
                     .gap(px(6.))
-                    .child(
-                        meters::miles(shown, 3., 6., p.text, meters::ink_soft(p), p.piece_miss)
-                            .w_full(),
-                    )
+                    .child(meters::road(&at, pip, 6., p).w_full())
                     .child(ticks),
             )
             .child(
                 div()
                     .text_size(theme::fs(12.))
+                    .line_height(theme::fs(17.))
                     .text_color(p.text_2)
                     .font_features(theme::tnum())
-                    .child(to_go),
+                    .child(miles::to_go(t, now)),
             )
-            .child(reached)
+            .child(
+                div()
+                    .pt(px(4.))
+                    .child(caption(L("What comes next", "Дальше")))
+                    .child(later),
+            )
+            .when(!marks.is_empty(), |d| {
+                d.child(
+                    div()
+                        .pt(px(4.))
+                        .child(caption(L("Behind you", "Пройдено")))
+                        .child(reached),
+                )
+            })
             .into_any_element()
     }
 

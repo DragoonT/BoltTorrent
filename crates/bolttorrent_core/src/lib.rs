@@ -11,6 +11,7 @@ pub mod config;
 pub mod disk;
 pub mod engine;
 pub mod i2p;
+pub mod miles;
 pub mod netx;
 pub mod peer_facts;
 pub mod preflight;
@@ -36,6 +37,7 @@ pub use engine::{
     PreviewFile, Source, TorrentMeta, validate_proxy,
 };
 pub use i2p::{I2pSettings, I2pState, I2pView};
+pub use miles::copy_milestones;
 pub use netx::{BanRule, NetExtras, NetExtrasStatus, NetExtrasView};
 pub use preflight::{Analysis, analyze};
 pub use share::{LimitChoice, SeedLimits, ShareAction, ShareSettings, ShareTry};

@@ -472,13 +472,13 @@ impl Engine {
             .collect();
         let mut telemetry = Telemetry::load(&data_dir)?;
         let at_unix = unix_now();
-        for seed in store
-            .seeds
-            .iter_mut()
-            .filter(|s| s.copy_marks_since.is_none())
-        {
+        for seed in &mut store.seeds {
             let selected_bytes = selected_seed_bytes(seed, &metadata);
-            telemetry.update_copy_marks(seed, selected_bytes, at_unix);
+            if seed.copy_marks_since.is_none() {
+                telemetry.update_copy_marks(seed, selected_bytes, at_unix);
+            } else {
+                crate::miles::mark_long_passed(seed, selected_bytes);
+            }
         }
         let link = Link::Starting {
             reason: "Starting…".to_owned(),

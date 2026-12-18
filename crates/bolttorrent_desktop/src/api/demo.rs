@@ -717,10 +717,8 @@ fn make_torrent(r: &mut Rng, hash_n: &mut u32, s: &Seed, now: u64) -> MockTorren
     } else {
         0.
     };
-    let reached: Vec<u32> = COPY_MILESTONES
-        .iter()
-        .copied()
-        .filter(|&m| copies >= f64::from(m))
+    let reached: Vec<u32> = copy_milestones()
+        .take_while(|&m| copies >= f64::from(m))
         .collect();
     let span = now.saturating_sub(t.added_unix).max(3600);
     let spread = |i: usize| t.added_unix + span * (i as u64 + 1) / (reached.len() as u64 + 1);

@@ -357,37 +357,21 @@ impl ListView {
         // In a narrow list the strip gives way to the name: narrower, then gone (the number
         // after it stays).
         let meter: Option<AnyElement> = strip_w.map(|w| {
-            if t.kind == Kind::Air && t.state != StateName::Checking {
-                // «Вехи»: six steps 0–1–2–5–10–20–50 copies, each lit by its share, and the
-                // next milestone after them (when the strip has room for it).
-                let shown = copies(t) as f32;
-                let next = meters::next_mile(f64::from(shown));
+            if gives(t) {
+                // «Вехи»: what it has grown into, the way from the last milestone to the next,
+                // and the next one.
                 div()
                     .id(SharedString::from(format!("copies-{h}")))
-                    .w(px(w))
-                    .py(px(10.))
+                    .py(px(6.))
                     .flex_shrink_0()
-                    .flex()
-                    .items_center()
-                    .gap(px(7.))
-                    .child(
-                        meters::miles(shown, 3., STRIP_H - 1., p.text, meters::ink_soft(p), miss)
-                            .flex_1(),
+                    .when(
+                        matches!(t.state, StateName::Paused | StateName::Queued),
+                        |d| d.opacity(0.55),
                     )
-                    .when(w >= NEXT_MILE_MIN, |d| {
-                        d.child(
-                            div()
-                                .w(px(30.))
-                                .flex_shrink_0()
-                                .whitespace_nowrap()
-                                .text_size(crate::theme::fs(11.))
-                                .line_height(crate::theme::fs(12.))
-                                .text_color(p.text_3)
-                                .font_features(crate::theme::tnum())
-                                .child(next.map(|m| format!("{m}×")).unwrap_or_default()),
-                        )
+                    .child(meters::copies_strip(copies(t), w, p))
+                    .when(tips, |d| {
+                        d.tooltip(tip(crate::miles::title(t, crate::model::unix_now())))
                     })
-                    .when(tips, |d| d.tooltip(tip(copies_title(t))))
                     .into_any_element()
             } else {
                 let fill = fill_of(t);
@@ -618,8 +602,6 @@ const STRIP_W: f32 = 190.;
 const STRIP_MIN: f32 = 64.;
 const STRIP_H: f32 = 6.;
 const STRIP_CELLS: usize = 96;
-/// An Air strip narrower than this leaves out the next milestone («5×») after its steps.
-const NEXT_MILE_MIN: f32 = 120.;
 /// The mark on the selected row's left edge, at full height.
 const MARK_H: f32 = 28.;
 /// The gap between a row's parts.
@@ -703,25 +685,14 @@ fn fill_of(t: &Torrent) -> f32 {
     }
 }
 
-fn copies_title(t: &Torrent) -> String {
-    let c = copies(t);
-    let sent = match lang() {
-        Lang::En => format!("Sent {}, {} of the size", bytes(t.uploaded_bytes), ratio(c)),
-        Lang::Ru => format!(
-            "Отдано {} — это {} от размера",
-            bytes(t.uploaded_bytes),
-            ratio(c)
-        ),
-    };
-    match meters::next_mile(c) {
-        Some(m) => {
-            let left = bytes((u64::from(m) * t.selected_bytes).saturating_sub(t.uploaded_bytes));
-            match lang() {
-                Lang::En => format!("{sent}. {left} more to {m}×"),
-                Lang::Ru => format!("{sent}. До {m}× ещё {left}"),
-            }
-        }
-        None => sent,
+/// Its strip is the road of copies: everything in Air, and a download that is here in full and
+/// gives itself away. One that its limit has stopped keeps the full bar of what is done.
+fn gives(t: &Torrent) -> bool {
+    let files = t.state.on_files();
+    if t.kind == Kind::Air {
+        t.state != StateName::Checking
+    } else {
+        t.finished && !files && !matches!(t.state, StateName::Done | StateName::Error)
     }
 }
 
