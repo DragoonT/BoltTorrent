@@ -2371,8 +2371,8 @@ impl SettingsView {
     }
 
     /// The «Группы» card (`card_size`): the menu on the left; on the right a 64 px header
-    /// (`title`, `desc`, the close button) over the body that scrolls (beside it `aside`, which
-    /// stays), and the toast of the last change at the bottom.
+    /// (`title`, `desc`, the close button) over the body that scrolls (beside it `aside` with its
+    /// width, which stays), and the toast of the last change at the bottom.
     #[allow(clippy::too_many_arguments)]
     fn frame(
         &mut self,
@@ -2381,7 +2381,7 @@ impl SettingsView {
         desc: SharedString,
         nav: Div,
         body: Div,
-        aside: Option<AnyElement>,
+        aside: Option<(f32, AnyElement)>,
         at: At,
         p: &Palette,
         window: &mut Window,
@@ -2467,29 +2467,34 @@ impl SettingsView {
                     .flex_1()
                     .min_h_0()
                     .flex()
+                    .flex_col()
                     .child(
                         div()
-                            .relative()
+                            .id("set-body")
+                            .track_scroll(&self.scroll)
+                            .key_scroll(&self.scroll)
                             .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .child(
-                                div()
-                                    .id("set-body")
-                                    .track_scroll(&self.scroll)
-                                    .key_scroll(&self.scroll)
-                                    .flex_1()
-                                    .min_h_0()
-                                    .overflow_y_scroll()
-                                    .pl(px(BODY_X))
-                                    .pr(px(if aside.is_some() { appearance::GROUPS_R } else { BODY_X }))
-                                    .pt(px(4.))
-                                    .child(div().flex().flex_col().pb(px(72.)).child(body)),
-                            )
-                            .children(scroll_thumb(&self.scroll, p.line_2)),
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .pl(px(BODY_X))
+                            .pr(px(match &aside {
+                                Some((w, _)) => BODY_X + w + appearance::ASIDE_GAP,
+                                None => BODY_X,
+                            }))
+                            .pt(px(4.))
+                            .child(div().flex().flex_col().pb(px(72.)).child(body)),
                     )
-                    .children(aside)
+                    // Over the page, so the wheel turns the page wherever the pointer is.
+                    .children(aside.map(|(w, el)| {
+                        div()
+                            .absolute()
+                            .top_0()
+                            .bottom_0()
+                            .right(px(BODY_X))
+                            .w(px(w))
+                            .child(el)
+                    }))
+                    .children(scroll_thumb(&self.scroll, p.line_2))
                     .children(toast),
             );
 
@@ -3124,7 +3129,6 @@ impl SettingsView {
         }
         body
     }
-
 }
 
 impl Render for SettingsView {
@@ -3428,7 +3432,7 @@ impl Render for SettingsView {
         let body = div().flex().flex_col().children(often).child(page);
         let aside = self.aside.map(|w| {
             let h = card_size(vp.width.as_f32(), vp.height.as_f32(), false).1;
-            self.look_aside(w, h, &p, cx).into_any_element()
+            (w, self.look_aside(w, h, &p, cx).into_any_element())
         });
         let nav = self.nav(section, None, changed_n, &p, window, cx);
         self.frame(

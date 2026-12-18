@@ -123,16 +123,13 @@ fn save_theme(m: &mut AppModel, t: ThemePref, cx: &mut Context<AppModel>) {
 /// groups keep room enough for four themes in a row and a row's choices.
 pub(super) fn aside_width(page_w: f32) -> Option<f32> {
     let ts = ui::text_scale();
-    let both = page_w - ASIDE_L - GROUPS_R;
+    let both = page_w - ASIDE_GAP;
     let w = (both - 560. * ts).min(page_w * 0.36).clamp(288., 380.).floor();
     (both - w >= 476. * ts).then_some(w)
 }
 
-/// The room between the groups and the preview: before the page's scroll bar, and after it.
-pub(super) const GROUPS_R: f32 = 18.;
-const ASIDE_L: f32 = 14.;
-/// The room at the pane's right edge.
-const ASIDE_R: f32 = 28.;
+/// The room between the groups and the preview.
+pub(super) const ASIDE_GAP: f32 = 32.;
 
 /// The names of every theme, for the search.
 const THEME_WORDS: &str = "themes presets night graphite midnight contrast paper sand chalk dark fjord oled frost parchment темы ночь графит полночь контраст бумага песок мел тёмная фьорд иней пергамент";
@@ -246,15 +243,10 @@ impl SettingsView {
         let name = format!("{} · {}", look_name(l), pr.name());
         div()
             .debug_selector(|| "set-look-aside".to_owned())
-            .flex_shrink_0()
-            .h_full()
-            .w(px(ASIDE_L + w + ASIDE_R))
-            .pl(px(ASIDE_L))
-            .pr(px(ASIDE_R))
+            .size_full()
             .pt(px(24.))
             .flex()
             .flex_col()
-            .overflow_hidden()
             .child(preview::window(l, &q, w, room))
             .child(
                 div()
