@@ -6,6 +6,7 @@
 use crate::{
     api::{ContentHint, Kind, StateName, Torrent},
     i18n::L,
+    layout::{Column, GroupBy, ListTable},
     model::{Filter, SortKey},
     theme::glyph,
 };
@@ -330,6 +331,24 @@ pub enum Pick {
     Sort(SortKey),
     Cat(Cat),
     Filter(Filter),
+    /// The table's columns (`columns_menu`).
+    Table(TableAct),
+}
+
+/// What the menu of the table's heading does. The first three leave it open: several are set in a
+/// row, and the table behind shows each at once.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TableAct {
+    Column(Column),
+    Group(GroupBy),
+    Totals,
+    Reset,
+}
+
+impl TableAct {
+    pub fn stays(self) -> bool {
+        self != TableAct::Reset
+    }
 }
 
 /// One line of the popup (`MenuItem` of Menu.tsx); `on` marks the chosen value of a select.
@@ -349,6 +368,8 @@ pub struct Item {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Entry {
     Sep,
+    /// The small heading over the lines that follow.
+    Head(&'static str),
     Item(Item),
 }
 
@@ -558,12 +579,74 @@ pub fn filter_menu(scope: Option<Kind>, chips: &[(Filter, usize)], current: Filt
         .collect()
 }
 
-/// The choices of the sort select.
+/// The choices of the sort select; the order of a table's column that has no line here comes last
+/// while it is on.
 pub fn sort_menu(kind: Kind, current: SortKey) -> Vec<Entry> {
-    sorts(kind)
-        .into_iter()
+    let mut keys = sorts(kind);
+    if !keys.contains(&current) {
+        keys.push(current);
+    }
+    keys.into_iter()
         .map(|k| choice(sort_label(k).to_owned(), k == current, Pick::Sort(k)))
         .collect()
+}
+
+/// The menu of the table's heading, all of it in sight: the columns in the groups Classic's menu
+/// has, what the rows are gathered under, the line of sums, the way back. `note`: why a column
+/// that is on is not there.
+pub fn columns_menu(l: &ListTable, note: impl Fn(Column) -> Option<&'static str>) -> Vec<Entry> {
+    let heads = [
+        L("Download", "Загрузка"),
+        L("Network", "Сеть"),
+        L("Seeding and dates", "Раздача и даты"),
+        L("Labels and place", "Метки и место"),
+    ];
+    let table = |label: &str, on: bool, act: TableAct| match choice(
+        label.to_owned(),
+        on,
+        Pick::Table(act),
+    ) {
+        Entry::Item(i) => i,
+        _ => unreachable!("a choice is an item"),
+    };
+    let mut v = Vec::new();
+    for (head, cols) in heads.into_iter().zip(Column::GROUPS) {
+        v.push(Entry::Head(head));
+        for &c in cols.iter().filter(|c| ListTable::ALL.contains(c)) {
+            let on = !l.hidden.contains(&c);
+            let name = match c {
+                Column::Progress => L("Done and copies", "Готово и копии"),
+                Column::Day => L("Sent in 24 hours", "Отдано за сутки"),
+                Column::Status => L("State", "Состояние"),
+                c => c.name(),
+            };
+            v.push(Entry::Item(Item {
+                hint: note(c).filter(|_| on),
+                ..table(name, on, TableAct::Column(c))
+            }));
+        }
+    }
+    v.push(Entry::Head(L("Group rows", "Группировка")));
+    for g in GroupBy::ALL {
+        let name = if g == GroupBy::Status {
+            L("By state", "По состоянию")
+        } else {
+            g.name()
+        };
+        v.push(Entry::Item(table(name, l.group == g, TableAct::Group(g))));
+    }
+    v.push(Entry::Sep);
+    v.push(Entry::Item(table(
+        L("Sums under the list", "Итоги под списком"),
+        l.totals,
+        TableAct::Totals,
+    )));
+    v.push(Entry::Item(table(
+        L("Reset the columns", "Сбросить колонки"),
+        false,
+        TableAct::Reset,
+    )));
+    v
 }
 
 /// The choices of the category select: all, each category, none; then the tracker filter's
@@ -595,7 +678,7 @@ pub fn cat_menu(
                 count: Some(*n),
                 ..match choice(f.label(), *current == cat, Pick::Cat(cat)) {
                     Entry::Item(i) => i,
-                    Entry::Sep => unreachable!("a choice is an item"),
+                    _ => unreachable!("a choice is an item"),
                 }
             }));
         }
@@ -614,7 +697,7 @@ mod tests {
     fn labels(v: &[Entry]) -> Vec<String> {
         v.iter()
             .map(|e| match e {
-                Entry::Sep => "—".to_owned(),
+                Entry::Sep | Entry::Head(_) => "—".to_owned(),
                 Entry::Item(i) => i.label.clone(),
             })
             .collect()
@@ -639,6 +722,31 @@ mod tests {
             }
         }
         all
+    }
+
+    #[test]
+    fn the_columns_menu_has_every_column_and_group_once() {
+        let _g = TEST_LOCK.lock();
+        set_lang(Lang::En);
+        let l = ListTable::default();
+        let menu = columns_menu(&l, |c| (c == Column::Tracker).then_some("no room"));
+        let of = |act| {
+            let mut found = menu.iter().filter_map(|e| match e {
+                Entry::Item(i) if i.pick == Pick::Table(act) => Some(i),
+                _ => None,
+            });
+            let one = found.next().unwrap_or_else(|| panic!("no line for {act:?}"));
+            assert!(found.next().is_none(), "two lines for {act:?}");
+            one
+        };
+        for c in ListTable::ALL.into_iter().filter(|c| *c != Column::Name) {
+            let i = of(TableAct::Column(c));
+            assert_eq!(i.on, !l.hidden.contains(&c), "{c:?}");
+            assert_eq!(i.hint.is_some(), c == Column::Tracker);
+        }
+        assert!(of(TableAct::Group(GroupBy::Status)).on);
+        assert!(of(TableAct::Totals).on);
+        assert!(TableAct::Totals.stays() && !TableAct::Reset.stays());
     }
 
     #[test]

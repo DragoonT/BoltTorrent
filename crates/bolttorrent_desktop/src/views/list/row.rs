@@ -705,7 +705,7 @@ fn gives(t: &Torrent) -> bool {
     }
 }
 
-fn progress_title(t: &Torrent) -> String {
+pub(super) fn progress_title(t: &Torrent) -> String {
     if t.state == StateName::Moving {
         return crate::present::line(t, None);
     }

@@ -23,7 +23,7 @@ use crate::{
     appearance::Appearance,
     format::{duration, speed},
     i18n::{L, Lang, lang},
-    layout::{Layout, Panel},
+    layout::{Column, Layout, Panel},
     miles::{Grown, Rank},
     prefs::{LastOpen, Look, Prefs},
     tabs::{TabId, Tabs},
@@ -141,7 +141,8 @@ impl<T> PerKind<T> {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum SortKey {
     #[default]
     State,
@@ -151,9 +152,21 @@ pub enum SortKey {
     Progress,
     Added,
     Ratio,
+    /// A column of the table that the menu «Сортировка» has no line of its own for.
+    Col(Column),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+/// The order of one of Tablo's lists: by what, and whether turned round (the smallest first, the
+/// names from the end).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Hash, serde::Serialize, serde::Deserialize)]
+pub struct Order {
+    pub by: SortKey,
+    #[serde(default)]
+    pub turned: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum ViewMode {
     #[default]
     Rows,
@@ -533,10 +546,9 @@ pub struct AppModel {
     /// Fixed end of a Shift range. A hash survives a reorder, a row number would not.
     range_anchor: Option<String>,
     pub filter: PerKind<Filter>,
-    pub sort: PerKind<SortKey>,
-    /// The merged tab's own filter and order (`cur_filter`, `cur_sort`).
+    /// The merged tab's own filter (`cur_filter`).
     pub merged_filter: Filter,
-    pub merged_sort: SortKey,
+    /// «Строки» or «Таблица»: the layout's, unless the command line asked for one.
     pub view: ViewMode,
     /// The side column in the table view, opened on demand.
     pub side_open: bool,
@@ -705,10 +717,8 @@ impl AppModel {
             picked: Vec::new(),
             range_anchor: None,
             filter: PerKind::default(),
-            sort: PerKind::default(),
             merged_filter: Filter::All,
-            merged_sort: SortKey::State,
-            view: start.view.unwrap_or_default(),
+            view: start.view.unwrap_or(prefs.layout.tablo.view),
             side_open: false,
             logs_open: false,
             rss_open: false,
@@ -911,7 +921,7 @@ impl AppModel {
         }
     }
 
-    /// The list's filter and order: each tab keeps its own, the merged tab too.
+    /// The list's filter: each tab keeps its own, the merged tab too.
     pub fn cur_filter(&self) -> Filter {
         if self.merged() {
             self.merged_filter
@@ -920,12 +930,10 @@ impl AppModel {
         }
     }
 
-    pub fn cur_sort(&self) -> SortKey {
-        if self.merged() {
-            self.merged_sort
-        } else {
-            *self.sort.get(self.mode)
-        }
+    /// The list's order: each tab keeps its own, the merged tab too.
+    pub fn cur_order(&self) -> Order {
+        let mut o = self.prefs.layout.tablo.orders;
+        *o.of(self.scope())
     }
 
     /// How many torrents of a tab are busy: giving something away (Air) or downloading
@@ -1954,17 +1962,20 @@ impl AppModel {
         cx.notify();
     }
 
+    /// The list in the order of `k`; picked again, the same order turns round.
     pub fn set_sort(&mut self, k: SortKey, cx: &mut Context<Self>) {
-        if self.merged() {
-            self.merged_sort = k;
-        } else {
-            *self.sort.get_mut(self.mode) = k;
-        }
-        cx.notify();
+        let now = self.cur_order();
+        let next = Order {
+            by: k,
+            turned: now.by == k && !now.turned,
+        };
+        let scope = self.scope();
+        self.edit_layout(|l| *l.tablo.orders.of(scope) = next, cx);
     }
 
     pub fn set_view(&mut self, v: ViewMode, cx: &mut Context<Self>) {
         self.view = v;
+        self.edit_layout(|l| l.tablo.view = v, cx);
         cx.notify();
     }
 
@@ -2289,6 +2300,10 @@ impl AppModel {
     pub fn set_layout(&mut self, l: Layout, cx: &mut Context<Self>) {
         if self.prefs.layout == l {
             return;
+        }
+        // «Сбросить раскладку» brings the rows back too.
+        if self.prefs.layout.tablo.view != l.tablo.view {
+            self.view = l.tablo.view;
         }
         self.prefs.layout = l;
         if !self.is_demo() {

@@ -386,6 +386,30 @@ pub fn columns(heights: Vec<f32>, hot: Option<usize>, on: Hsla, ghost: Hsla) -> 
     .flex_shrink_0()
 }
 
+/// A small chart in a table's cell: bars from the box's left edge, `heights` 0..1 each, all in
+/// one ink; where there is nothing, a dash on the line keeps the place. The size comes from the
+/// layout.
+pub fn spark(heights: Vec<f32>, on: Hsla, rest: Hsla) -> Canvas<()> {
+    canvas(
+        |_, _, _| {},
+        move |bounds: Bounds<Pixels>, (), window, _| {
+            let snap = Snap::new(window);
+            let (w, h) = (bounds.size.width.as_f32(), bounds.size.height.as_f32());
+            let (left, bottom) = (bounds.origin.x.as_f32(), bounds.origin.y.as_f32() + h);
+            // Whole device pixels: the bars are alike and as far apart as a pixel or two.
+            let pitch = (w / snap.one() / heights.len().max(1) as f32).floor().max(2.);
+            let gap = if pitch >= 5. { 2. } else { 1. };
+            for (i, v) in heights.iter().enumerate() {
+                let x0 = snap.edge(left) + i as f32 * pitch * snap.one();
+                let x1 = x0 + (pitch - gap) * snap.one();
+                let (tall, c) = if *v > 0. { ((v * h).max(2.), on) } else { (1., rest) };
+                snap.rect(window, [x0, bottom - tall, x1, bottom], [1., 1., 0., 0.], c);
+            }
+        },
+    )
+    .flex_shrink_0()
+}
+
 /// The queue: `n` upright bars, the first `hot` solid (downloading), up to `on` half lit
 /// (waiting their turn), the rest empty.
 pub fn blocks(n: usize, on: usize, hot: usize, solid: Hsla, rest: Hsla) -> Canvas<()> {

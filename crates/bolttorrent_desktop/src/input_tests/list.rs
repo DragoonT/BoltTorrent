@@ -86,8 +86,13 @@ fn long_lists_scroll_to_both_ends_then_filter_without_stale_spacers(cx: &mut Tes
 #[ignore = "manual headless GPUI benchmark for 5k and 20k rows"]
 fn measure_large_windows(cx: &mut TestAppContext) {
     use std::time::Instant;
-    for look in [Look::Tablo, Look::Classic] {
+    for (look, view) in [
+        (Look::Tablo, ViewMode::Rows),
+        (Look::Tablo, ViewMode::Table),
+        (Look::Classic, ViewMode::Table),
+    ] {
         let mut w = open(cx, look);
+        w.update_model(|m, cx| m.set_view(view, cx));
         for count in [5000, 20000] {
             populate(&mut w, count);
             click_first_row(&mut w, look);
@@ -105,7 +110,7 @@ fn measure_large_windows(cx: &mut TestAppContext) {
             let search = t.elapsed().as_micros();
             assert_eq!(selected(&mut w), Some(format!("{:040x}", 42)));
             println!(
-                "{look:?} {count} rows: median jump {} us, paste+find {search} us",
+                "{look:?} {view:?} {count} rows: median jump {} us, paste+find {search} us",
                 samples[2]
             );
             w.keys("ctrl-f ctrl-a backspace escape");
