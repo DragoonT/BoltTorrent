@@ -34,14 +34,19 @@ fn the_row_menus_lists_open_in_its_place_and_lead_back(cx: &mut TestAppContext) 
     for gone in ["menu-QueueUp", "menu-Announce", "menu-SaveTorrent"] {
         assert!(!w.drawn(gone), "{gone} waits in its list");
     }
-    // The way back lies where the line that was pressed lay, under the pointer.
+    // The way back lies where the line that was pressed lay, under the pointer; a list with no
+    // room under it (a Mac's sizes) is lifted just enough to stay in the window.
     let menu = w.cx.debug_bounds("row-menu").unwrap();
     let line = w.cx.debug_bounds("menu-CopyMenu").unwrap();
     w.click_at("menu-CopyMenu");
     w.frames(1);
     let back = w.cx.debug_bounds("menu-back").unwrap();
-    assert!((back.top() - line.top()).as_f32().abs() < 1., "{back:?}, {line:?}");
-    assert_eq!(w.cx.debug_bounds("row-menu").unwrap().size.width, menu.size.width);
+    let list = w.cx.debug_bounds("row-menu").unwrap();
+    let window = w.cx.update(|window, _| window.viewport_size().height);
+    let in_place = (back.top() - line.top()).as_f32().abs() < 1.;
+    let lifted = back.top() < line.top() && (window - list.bottom()).as_f32() < 5.;
+    assert!(in_place || lifted, "{back:?}, {line:?}, {list:?} in {window:?}");
+    assert_eq!(list.size.width, menu.size.width);
     assert!(w.drawn("menu-CopyMagnet") && !w.drawn("menu-Pause"));
     w.click_at("menu-back");
     w.frames(1);
