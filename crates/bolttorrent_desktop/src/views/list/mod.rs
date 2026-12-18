@@ -16,18 +16,20 @@ mod table;
 mod ui;
 
 use std::{
+    cell::RefCell,
     collections::{HashMap, HashSet},
+    rc::Rc,
     sync::Arc,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
-    AnyElement, App, AppContext as _, AsyncApp, ClickEvent, Context, Div, Entity, FocusHandle,
-    Focusable as _, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
+    AnyElement, App, AppContext as _, AsyncApp, Bounds, ClickEvent, Context, Div, Entity,
+    FocusHandle, Focusable as _, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
     MouseDownEvent, ParentElement as _, Pixels, Point, Render, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, TextRun, WeakEntity, Window,
-    actions, anchored, deferred, div, font, prelude::FluentBuilder as _, px,
+    actions, anchored, canvas, deferred, div, font, point, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
@@ -43,7 +45,7 @@ use crate::{
     views::{hints, tablo::anim},
 };
 
-use menu::{Cat, Entry, Pick, RowAct, cat_menu, filter_menu, order_menu, row_menu, sort_menu};
+use menu::{Cat, Entry, Pick, RowAct, cat_menu, filter_menu, row_menu, sort_menu};
 use sort::{
     filter_label_in, filters_in, order_key, passes_in, queue_numbers, sort_label, sorted_in,
     sorts_in,
@@ -92,6 +94,9 @@ actions!(
         MenuNext,
         MenuPick,
         MenuClose,
+        /// → on a line that opens a list, ← back from it
+        MenuInto,
+        MenuBack,
     ]
 );
 
@@ -141,6 +146,8 @@ pub fn bind_keys(cx: &mut App) {
         keys::bind("enter", MenuPick, Some(MENU)),
         keys::bind("space", MenuPick, Some(MENU)),
         keys::bind("escape", MenuClose, Some(MENU)),
+        keys::bind("right", MenuInto, Some(MENU)),
+        keys::bind("left", MenuBack, Some(MENU)),
     ]);
 }
 
@@ -149,18 +156,30 @@ pub fn bind_keys(cx: &mut App) {
 /// under it.
 #[derive(Clone, Debug, PartialEq)]
 enum PopupKind {
-    /// `order`: the menu shows the two piece-order toggles in its place ("Download order").
     Row {
         hash: String,
         at: Point<Pixels>,
-        order: bool,
-        /// The menu shows "Copy ›" in its place.
-        copy: bool,
+        /// The list that stands in the menu's place ("Queue ›", "Copy ›", "More ›").
+        list: Option<Opened>,
     },
     Sort,
     Category,
     Filter,
 }
+
+/// A list of the row menu in the menu's place: its first line, the way back, lies on the line
+/// that opened it, under the pointer that pressed it, and it is as wide as the menu was.
+#[derive(Clone, Debug, PartialEq)]
+struct Opened {
+    act: RowAct,
+    at: Point<Pixels>,
+    width: Pixels,
+}
+
+/// The narrowest a popup gets.
+const POPUP_W: Pixels = px(230.);
+/// From the popup's edge to its lines: the border and the padding.
+const POPUP_EDGE: Pixels = px(5.);
 
 impl PopupKind {
     /// Which of the four popups this is: each comes and goes on its own (`POP_IDS`).
@@ -170,6 +189,13 @@ impl PopupKind {
             PopupKind::Sort => 1,
             PopupKind::Category => 2,
             PopupKind::Filter => 3,
+        }
+    }
+
+    fn least_w(&self) -> Pixels {
+        match self {
+            PopupKind::Row { list: Some(l), .. } => l.width,
+            _ => POPUP_W,
         }
     }
 }
@@ -248,6 +274,8 @@ pub struct ListView {
     cat_for: Option<Kind>,
     popup: Option<Popup>,
     popup_gone: Option<Gone>,
+    /// Where the lines of the row menu that open a list were drawn.
+    openers: Rc<RefCell<HashMap<usize, Bounds<Pixels>>>>,
     /// The popup (`PopupKind::slot`) a mouse down outside it just closed, and where: the
     /// click of that same press on the box that opened it must not open it again (a second
     /// click on a select, on «More» or on a «⋯» button closes its popup).
@@ -338,6 +366,7 @@ impl ListView {
             cat_for: None,
             popup: None,
             popup_gone: None,
+            openers: Rc::default(),
             closed_by: None,
             chips_shown: 0,
             pops: [None; 4],
@@ -686,20 +715,14 @@ impl ListView {
         };
         let m = self.model.read(cx);
         match &p.kind {
-            PopupKind::Row {
-                hash, order, copy, ..
-            } => m
+            PopupKind::Row { hash, list, .. } => m
                 .torrent(hash)
-                .map(|t| {
-                    if *copy {
-                        menu::copy_menu(t)
-                    } else if *order {
-                        order_menu(t)
-                    } else if m.details_shown(hash) {
+                .map(|t| match list {
+                    Some(l) => menu::in_place(t, l.act),
+                    None if m.details_shown(hash) => {
                         menu::with_details_shown(row_menu(t, t.kind))
-                    } else {
-                        row_menu(t, t.kind)
                     }
+                    None => row_menu(t, t.kind),
                 })
                 .unwrap_or_default(),
             PopupKind::Sort => sort_menu(m.scope().unwrap_or(Kind::Intake), m.cur_sort()),
@@ -819,31 +842,95 @@ impl ListView {
         }
     }
 
-    fn popup_pick(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
+    /// The pointer is on a line: the keys go on from there, and only that line is lit.
+    fn popup_hover(&mut self, i: usize, cx: &mut Context<Self>) {
+        if let Some(p) = &mut self.popup
+            && p.hi != Some(i)
+        {
+            p.hi = Some(i);
+            cx.notify();
+        }
+    }
+
+    /// The row menu turns into the list its line `i` opens; false when that line opens none.
+    /// With the keys (`by_keys`) its first choice is lit, else the way back, where the pointer is.
+    fn popup_into(&mut self, i: usize, by_keys: bool, cx: &mut Context<Self>) -> bool {
+        let entries = self.popup_entries(cx);
+        let Some(Pick::Row(act)) = entries.get(i).and_then(|e| e.item()).map(|x| x.pick.clone())
+        else {
+            return false;
+        };
+        let line = self.openers.borrow().get(&i).copied();
+        let Some(p) = &mut self.popup else {
+            return false;
+        };
+        let PopupKind::Row { list, at, hash } = &mut p.kind else {
+            return false;
+        };
+        let opens = self
+            .model
+            .read(cx)
+            .torrent(hash)
+            .is_some_and(|t| menu::submenu(t, act).is_some());
+        if !opens {
+            return false;
+        }
+        *list = Some(match line {
+            Some(b) => Opened {
+                act,
+                at: point(b.left() - POPUP_EDGE, b.top() - POPUP_EDGE),
+                width: b.size.width + POPUP_EDGE * 2.,
+            },
+            None => Opened {
+                act,
+                at: *at,
+                width: POPUP_W,
+            },
+        });
+        p.hi = Some(if by_keys { 2 } else { 0 });
+        p.up = false;
+        cx.notify();
+        true
+    }
+
+    /// From a list in the row menu's place back to the menu, on the line that opened it; false
+    /// when the menu itself stands there.
+    fn popup_back(&mut self, window: &Window, cx: &mut Context<Self>) -> bool {
+        let Some(Popup {
+            kind: PopupKind::Row { list, at, .. },
+            ..
+        }) = &mut self.popup
+        else {
+            return false;
+        };
+        let (Some(was), at) = (list.take(), *at) else {
+            return false;
+        };
+        let entries = self.popup_entries(cx);
+        let hi = entries
+            .iter()
+            .position(|e| e.item().is_some_and(|x| x.pick == Pick::Row(was.act)));
+        if let Some(p) = &mut self.popup {
+            p.hi = hi;
+            p.up = anim::opens_up(at.y, menu_height(&entries), window.viewport_size().height);
+        }
+        cx.notify();
+        true
+    }
+
+    fn popup_pick(&mut self, i: usize, by_keys: bool, window: &mut Window, cx: &mut Context<Self>) {
         let entries = self.popup_entries(cx);
         let Some(item) = entries.get(i).and_then(|e| e.item()).cloned() else {
             return;
         };
-        let kind = self.popup.as_ref().map(|p| p.kind.clone());
-        let sub = [RowAct::PieceOrder, RowAct::CopyMenu]
-            .into_iter()
-            .find(|a| item.pick == Pick::Row(*a));
-        if let Some(sub) = sub
-            && let Some(PopupKind::Row { hash, at, .. }) = kind
-        {
-            // The menu turns into the two toggles (or the copy choices), in place.
-            if let Some(p) = &mut self.popup {
-                p.kind = PopupKind::Row {
-                    hash,
-                    at,
-                    order: sub == RowAct::PieceOrder,
-                    copy: sub == RowAct::CopyMenu,
-                };
-                p.hi = Some(0);
-            }
-            cx.notify();
+        if item.pick == Pick::Back {
+            self.popup_back(window, cx);
             return;
         }
+        if self.popup_into(i, by_keys, cx) {
+            return;
+        }
+        let kind = self.popup.as_ref().map(|p| p.kind.clone());
         self.close_popup(true, window, cx);
         match (item.pick, kind) {
             (Pick::Sort(k), _) => self.model.update(cx, |m, cx| m.set_sort(k, cx)),
@@ -868,8 +955,7 @@ impl ListView {
             PopupKind::Row {
                 hash,
                 at,
-                order: false,
-                copy: false,
+                list: None,
             },
             window,
             cx,
@@ -883,9 +969,11 @@ impl ListView {
         entries: Vec<Entry>,
         hi: Option<usize>,
         live: bool,
+        least: Pixels,
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> gpui_kit::Stateful<Div> {
+        self.openers.borrow_mut().clear();
         let mut card = div()
             .id(if live {
                 "list-popup"
@@ -899,11 +987,22 @@ impl ListView {
                     .on_action(cx.listener(|this, _: &MenuNext, _, cx| this.popup_move(true, cx)))
                     .on_action(cx.listener(|this, _: &MenuPick, window, cx| {
                         if let Some(i) = this.popup.as_ref().and_then(|p| p.hi) {
-                            this.popup_pick(i, window, cx);
+                            this.popup_pick(i, true, window, cx);
                         }
                     }))
+                    .on_action(cx.listener(|this, _: &MenuInto, _, cx| {
+                        if let Some(i) = this.popup.as_ref().and_then(|p| p.hi) {
+                            this.popup_into(i, true, cx);
+                        }
+                    }))
+                    .on_action(cx.listener(|this, _: &MenuBack, window, cx| {
+                        this.popup_back(window, cx);
+                    }))
+                    // Esc goes out of a list first, then out of the menu.
                     .on_action(cx.listener(|this, _: &MenuClose, window, cx| {
-                        this.close_popup(true, window, cx)
+                        if !this.popup_back(window, cx) {
+                            this.close_popup(true, window, cx)
+                        }
                     }))
                     .on_mouse_down_out(cx.listener(|this, ev: &MouseDownEvent, window, cx| {
                         this.closed_by = this.popup.as_ref().map(|p| (p.kind.slot(), ev.position));
@@ -913,7 +1012,7 @@ impl ListView {
                     .occlude()
             })
             .when(live, |card| card.debug_selector(|| "row-menu".into()))
-            .min_w(px(230.))
+            .min_w(least)
             .flex()
             .flex_col()
             .p(px(4.))
@@ -936,9 +1035,34 @@ impl ListView {
                     let press = anim::pressed(hover, fg);
                     let disabled = it.disabled;
                     let usable = live && !disabled;
+                    let back = it.pick == Pick::Back;
+                    let name = match &it.pick {
+                        Pick::Row(act) => format!("menu-{act:?}"),
+                        Pick::Back => "menu-back".to_owned(),
+                        _ => format!("list-popup-{i}"),
+                    };
+                    // A line that opens a list: the list comes where the line is.
+                    let opener = matches!(
+                        it.pick,
+                        Pick::Row(RowAct::QueueMenu | RowAct::CopyMenu | RowAct::MoreMenu)
+                    )
+                    .then(|| {
+                        let openers = self.openers.clone();
+                        canvas(
+                            move |b, _, _| {
+                                openers.borrow_mut().insert(i, b);
+                            },
+                            |_, _, _, _| {},
+                        )
+                        .absolute()
+                        .inset_0()
+                    });
                     card = card.child(
                         div()
                             .id(SharedString::from(format!("list-popup-{i}")))
+                            .when(live, |s| s.debug_selector(move || name))
+                            .relative()
+                            .children(opener)
                             .w_full()
                             .flex()
                             .items_center()
@@ -965,7 +1089,15 @@ impl ListView {
                                         s.child(icon(glyph::CHECK, 12.).text_color(p.k))
                                     }),
                             )
-                            .child(div().flex_1().whitespace_nowrap().child(it.label))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .whitespace_nowrap()
+                                    .when(back, |s| {
+                                        s.font_weight(FontWeight::SEMIBOLD).text_color(p.text_2)
+                                    })
+                                    .child(it.label),
+                            )
                             .when_some(it.count, |s, n| {
                                 s.child(
                                     div()
@@ -990,8 +1122,11 @@ impl ListView {
                                 )
                             })
                             .when(usable, |s| {
-                                s.on_click(cx.listener(move |this, _, window, cx| {
-                                    this.popup_pick(i, window, cx)
+                                s.on_mouse_move(cx.listener(move |this, _, _, cx| {
+                                    this.popup_hover(i, cx)
+                                }))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.popup_pick(i, false, window, cx)
                                 }))
                             }),
                     );
@@ -1012,12 +1147,12 @@ impl ListView {
         let v = self.pops[slot]?;
         if let Some(open) = self.popup.as_ref().filter(|x| x.kind.slot() == slot) {
             let (kind, hi, up) = (open.kind.clone(), open.hi, open.up);
-            let card = self.render_popup(self.popup_entries(cx), hi, true, p, cx);
+            let card = self.render_popup(self.popup_entries(cx), hi, true, kind.least_w(), p, cx);
             return Some((anim::popped(card, v, up), kind, up));
         }
         let gone = self.popup_gone.as_ref().filter(|g| g.kind.slot() == slot)?;
         let (kind, entries, hi, up) = (gone.kind.clone(), gone.entries.clone(), gone.hi, gone.up);
-        let card = self.render_popup(entries, hi, false, p, cx);
+        let card = self.render_popup(entries, hi, false, kind.least_w(), p, cx);
         Some((anim::popped(card, v, up), kind, up))
     }
 
@@ -2541,10 +2676,10 @@ impl Render for ListView {
         };
 
         let popup = match self.popup_at(0, &p, cx) {
-            Some((card, PopupKind::Row { at, .. }, up)) => Some(
+            Some((card, PopupKind::Row { at, list, .. }, up)) => Some(
                 deferred(
                     anchored()
-                        .position(at)
+                        .position(list.map_or(at, |l| l.at))
                         .when(up, |a| a.anchor(gpui_kit::Anchor::BottomLeft))
                         .snap_to_window_with_margin(px(4.))
                         .child(card),

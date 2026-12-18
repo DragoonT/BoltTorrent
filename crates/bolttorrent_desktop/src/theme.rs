@@ -1675,6 +1675,10 @@ pub mod glyph {
     pub const DISC: char = '\u{F824}';
     pub const BOOK: char = '\u{F825}';
     pub const SIDE: char = '\u{F826}';
+    pub const QUEUE: char = '\u{F827}';
+    pub const QUEUE_BOTTOM: char = '\u{F828}';
+    /// Back from a list that stands in a menu's place.
+    pub const BACK: char = '\u{F829}';
 }
 
 /// The icon key (`crate::icons`) a glyph constant draws. `None` only for the window caption
@@ -1761,6 +1765,9 @@ pub fn glyph_key(g: char) -> Option<&'static str> {
         glyph::DISC => "disc",
         glyph::BOOK => "book-open",
         glyph::SIDE => "panel-right",
+        glyph::QUEUE => "chevrons-up-down",
+        glyph::QUEUE_BOTTOM => "arrow-down-to-line",
+        glyph::BACK => "chevron-left",
         _ => return None,
     })
 }
@@ -2533,6 +2540,9 @@ mod tests {
             glyph::DISC,
             glyph::BOOK,
             glyph::SIDE,
+            glyph::QUEUE,
+            glyph::QUEUE_BOTTOM,
+            glyph::BACK,
         ] {
             let key = glyph_key(g).unwrap_or_else(|| panic!("no icon for glyph {g:?}"));
             let path = icon_path(key, false);

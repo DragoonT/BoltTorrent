@@ -1660,9 +1660,9 @@ impl AppModel {
         cx.notify();
     }
 
-    /// F2: the torrent's Options with the cursor in the box of its name, all of it selected
-    /// (`DetailsView` takes `rename_wanted` when it draws the tab).
-    pub fn rename_torrent(&mut self, hash: String, cx: &mut Context<Self>) {
+    /// The torrent's Options (its category, tags and limits), where its details are. A pane
+    /// that Classic's layout hid comes back for them.
+    pub fn open_options(&mut self, hash: String, cx: &mut Context<Self>) {
         let detached = self.prefs.layout.windows.details.open;
         if self.look() == Look::Classic
             && !detached
@@ -1670,8 +1670,21 @@ impl AppModel {
         {
             self.edit_layout(|l| l.classic.pane = crate::layout::PaneDock::Bottom, cx);
         }
-        self.rename_wanted = Some(hash.clone());
+        // They stand there already: the panel answers as it does to «Подробнее».
+        if self.panel_tab == DetailsTab::Options
+            && self.details_shown(&hash)
+            && self.rename_wanted.is_none()
+        {
+            self.details_called += 1;
+        }
         self.open_details(Some(hash), Some(DetailsTab::Options), cx);
+    }
+
+    /// F2: the torrent's Options with the cursor in the box of its name, all of it selected
+    /// (`DetailsView` takes `rename_wanted` when it draws the tab).
+    pub fn rename_torrent(&mut self, hash: String, cx: &mut Context<Self>) {
+        self.rename_wanted = Some(hash.clone());
+        self.open_options(hash, cx);
     }
 
     pub fn set_search(&mut self, s: String, cx: &mut Context<Self>) {

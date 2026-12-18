@@ -46,6 +46,8 @@ mod updates;
 mod dialogs;
 /// Round 25: tabs dragged into another order, hidden troubles, no box round what is picked.
 mod review25;
+/// Round 25: the row menu, the palette, the speed menu, adding and making a torrent.
+mod flow25;
 
 /// The text boxes made so far, in the order they were made.
 #[derive(Clone, Default)]

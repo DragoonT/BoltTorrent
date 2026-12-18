@@ -22,7 +22,7 @@ use crate::{
     api::{ContentHint, Kind, StateName, Torrent},
     format::{bytes, duration, speed, when},
     i18n::{L, Lang, lang},
-    layout::{self, COL_GAP as GAP, COL_PAD as PAD, ClassicLayout, GroupBy, NAME_MIN, Panel, RowOpen},
+    layout::{self, COL_GAP as GAP, COL_PAD as PAD, ClassicLayout, GroupBy, NAME_MIN, PaneDock, RowOpen},
     model::{Gate, SettingsSection, SortKey},
     motion,
     theme::{self, Palette, mix},
@@ -30,7 +30,7 @@ use crate::{
         drag, hints,
         list::{
             self as tablo,
-            menu::{Entry, Pick, RowAct, row_menu},
+            menu::{self, Entry, Item, Pick, RowAct, row_menu},
             sort::{cmp_names, order_key, share_of, sorted_in},
         },
         tablo::state_solid,
@@ -532,6 +532,49 @@ fn air_chip(p: &Palette) -> Div {
         .child(L("Air", "Эфир"))
 }
 
+/// A line of the row menu or of one of its lists, run on the torrent `hash`: its icon (or the
+/// tick of what is on) in the 16 px slot every line has, its shortcut faint on the right, as
+/// Tablo's menu shows it.
+fn row_line(it: Item, hash: &str, view: &gpui_kit::WeakEntity<ClassicView>) -> PopupMenuItem {
+    let hint = it.hint.filter(|_| !it.danger);
+    let mut item = match hint {
+        Some(hint) => {
+            let label = SharedString::from(it.label.clone());
+            let disabled = it.disabled;
+            PopupMenuItem::element(move |_, cx| {
+                let p = theme::colors(cx);
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(16.))
+                    .child(div().min_w_0().truncate().child(label.clone()))
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .text_size(theme::fs(11.5))
+                            .text_color(if disabled { p.faint } else { p.text_3 })
+                            .child(crate::keys::shown(hint)),
+                    )
+            })
+            .accessibility_label(it.label.clone())
+        }
+        None => PopupMenuItem::new(it.label),
+    }
+    .checked(it.on)
+    .disabled(it.disabled)
+    .icon(theme::menu_icon(it.glyph.and_then(theme::glyph_key), it.on));
+    if let Pick::Row(act) = it.pick {
+        let (hash, view) = (hash.to_owned(), view.clone());
+        item = item.on_click(move |_, _, cx| {
+            let _ = view.update(cx, |this, cx| this.run_row(act, &hash, cx));
+        });
+    }
+    if it.danger { item.danger() } else { item }
+}
+
 impl ClassicView {
     /// The steady order and the "#" numbers, worked out again only when the set, a state or
     /// the queue changes (or every few seconds for orders that follow speeds).
@@ -662,7 +705,7 @@ impl ClassicView {
 
     pub(super) fn run_row(&mut self, act: RowAct, hash: &str, cx: &mut Context<Self>) {
         // «Details» shows them in the pane, which comes back if the layout hid it.
-        if matches!(act, RowAct::Details | RowAct::Options) {
+        if act == RowAct::Details {
             self.show_hidden_pane(cx);
         }
         row_actions::run_row(&self.model, act, hash, cx);
@@ -683,155 +726,64 @@ impl ClassicView {
             return;
         };
         // The row's own network: in the merged list it may not be the open one.
-        let entries = row_menu(&t, t.kind);
+        let mut entries = row_menu(&t, t.kind);
+        // The pane says it all about this one already: its details can only go to a window.
+        let l = &m.prefs.layout;
+        let in_pane = !l.windows.details.open
+            && l.classic.pane != PaneDock::Hidden
+            && !m.pane_folded
+            && m.selected_torrent().is_some_and(|x| x.info_hash == hash);
+        if in_pane {
+            entries = menu::with_details_shown(entries);
+        }
         let targets = row_actions::targets(m, Some(&hash));
+        // Here a category, a tag and a limit are one press each; the line with all of them
+        // goes to the head of «Ещё ›».
+        let edit = |e: &Entry| matches!(e, Entry::Item(i) if i.pick == Pick::Row(RowAct::Edit));
         let filing = [
             self.category_pop(&targets, cx),
             self.tags_pop(&targets, cx),
             self.limits_pop(&targets),
         ];
-        let detached = crate::views::popout::is_open(cx, Panel::Details);
-        let seps = entries.iter().filter(|e| matches!(e, Entry::Sep)).count() + 1;
-        // The queue's lines are one, and the three above are more.
-        let queue = |e: &Entry| {
-            matches!(e, Entry::Item(i) if matches!(
-                i.pick,
-                Pick::Row(RowAct::QueueUp | RowAct::QueueDown | RowAct::QueueTop | RowAct::QueueBottom)
-            ))
-        };
-        let queued: Vec<Entry> = entries.iter().filter(|e| queue(e)).cloned().collect();
-        let lines = (
-            entries.len() + 1 + 3 - seps - queued.len().saturating_sub(1),
-            seps,
-        );
-        let view = cx.weak_entity();
-        let order = crate::views::list::menu::order_menu(&t);
-        let copies = crate::views::list::menu::copy_menu(&t);
-        let menu = PopupMenu::build(window, cx, move |mut menu, window, cx| {
-            let mut queue_done = false;
-            for e in entries {
-                if queue(&e) {
-                    // «Очередь ›»: up, down, first and last in one line.
-                    if !std::mem::replace(&mut queue_done, true) {
-                        let (queued, h, view) = (queued.clone(), hash.clone(), view.clone());
-                        let icon = Some(theme::menu_icon(Some("chevrons-up-down"), false));
-                        let label = L("Queue", "Очередь");
-                        menu = menu.submenu_with_icon(icon, label, window, cx, move |mut sub, _, _| {
-                            for e in &queued {
-                                let Entry::Item(q) = e else { continue };
-                                let Pick::Row(act) = q.pick else { continue };
-                                let (h, view) = (h.clone(), view.clone());
-                                sub = sub.item(
-                                    PopupMenuItem::new(q.label.clone())
-                                        .icon(theme::menu_icon(q.glyph.and_then(theme::glyph_key), false))
-                                        .disabled(q.disabled)
-                                        .on_click(move |_, _, cx| {
-                                            let _ = view
-                                                .update(cx, |this, cx| this.run_row(act, &h, cx));
-                                        }),
-                                );
-                            }
-                            sub
-                        });
+        let seps = entries.iter().filter(|e| matches!(e, Entry::Sep)).count();
+        let lines = (entries.len() - seps + filing.len() - 1, seps);
+        let lists: Vec<(RowAct, Vec<Entry>)> =
+            [RowAct::QueueMenu, RowAct::CopyMenu, RowAct::MoreMenu]
+                .into_iter()
+                .filter_map(|act| {
+                    let mut list = menu::submenu(&t, act)?;
+                    if act == RowAct::MoreMenu {
+                        let all = entries.iter().find(|e| edit(e)).cloned();
+                        list.splice(0..0, all.into_iter().chain([Entry::Sep]));
                     }
+                    Some((act, list))
+                })
+                .collect();
+        let view = cx.weak_entity();
+        let menu = PopupMenu::build(window, cx, move |mut menu, window, cx| {
+            for e in entries {
+                if edit(&e) {
+                    menu = Pop::fill(menu, filing.to_vec(), &view, window, cx);
                     continue;
                 }
-                if matches!(&e, Entry::Item(i) if i.pick == Pick::Row(RowAct::Edit)) {
-                    menu = Pop::fill(menu, filing.to_vec(), &view, window, cx);
-                }
-                match e {
-                    Entry::Sep => menu = menu.separator(),
-                    Entry::Item(it)
-                        if it.pick == Pick::Row(RowAct::PieceOrder)
-                            || it.pick == Pick::Row(RowAct::CopyMenu) =>
-                    {
-                        // "Download order ›": its two toggles, ticked when on; "Copy ›": what
-                        // to copy.
-                        let order = if it.pick == Pick::Row(RowAct::CopyMenu) {
-                            copies.clone()
-                        } else {
-                            order.clone()
-                        };
-                        let (h, view) = (hash.clone(), view.clone());
-                        let icon = Some(theme::menu_icon(it.glyph.and_then(theme::glyph_key), false));
-                        menu = menu.submenu_with_icon(icon, it.label, window, cx, move |mut sub, _, _| {
-                            for e in &order {
-                                let Entry::Item(o) = e else { continue };
-                                let Pick::Row(act) = o.pick else { continue };
-                                let (h, view) = (h.clone(), view.clone());
-                                sub = sub.item(
-                                    PopupMenuItem::new(o.label.clone())
-                                        .checked(o.on)
-                                        .disabled(o.disabled)
-                                        .on_click(move |_, _, cx| {
-                                            let _ = view
-                                                .update(cx, |this, cx| this.run_row(act, &h, cx));
-                                        }),
-                                );
-                            }
-                            sub
-                        });
-                    }
-                    Entry::Item(it) => {
-                        let Pick::Row(act) = it.pick else { continue };
-                        let (h, view) = (hash.clone(), view.clone());
-                        // A shortcut on the right, faint, as Tablo's menu shows it.
-                        let hint = it.hint.filter(|_| !it.danger);
-                        let mut item = match hint {
-                            Some(hint) => {
-                                let label = SharedString::from(it.label.clone());
-                                let disabled = it.disabled;
-                                PopupMenuItem::element(move |_, cx| {
-                                    let p = theme::colors(cx);
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .flex()
-                                        .items_center()
-                                        .justify_between()
-                                        .gap(px(16.))
-                                        .child(div().min_w_0().truncate().child(label.clone()))
-                                        .child(
-                                            div()
-                                                .flex_shrink_0()
-                                                .text_size(theme::fs(11.5))
-                                                .text_color(if disabled { p.faint } else { p.text_3 })
-                                                .child(crate::keys::shown(hint)),
-                                        )
-                                })
-                                .accessibility_label(it.label.clone())
-                            }
-                            None => PopupMenuItem::new(it.label),
-                        }
-                        .disabled(it.disabled)
-                        .on_click(move |_, _, cx| {
-                            let _ = view.update(cx, |this, cx| this.run_row(act, &h, cx));
-                        });
-                        // Every line gets the 16 px slot, so the labels line up.
-                        item = item.icon(theme::menu_icon(it.glyph.and_then(theme::glyph_key), false));
-                        if it.danger {
-                            item = item.danger();
-                        }
-                        menu = menu.item(item);
-                    }
-                }
-            }
-            // The details of this torrent in a window of their own.
-            if !detached {
-                menu = menu.separator().item(
-                    PopupMenuItem::new(L(
-                        "Details in a separate window",
-                        "Подробности в отдельном окне",
-                    ))
-                    .icon(theme::menu_icon(Some("external-link"), false))
-                    .on_click(|_, _, cx| {
-                        cx.defer(|cx| {
-                            if let Err(e) = crate::views::popout::open(cx, Panel::Details) {
-                                tracing::warn!("Could not open the details' window: {e:#}");
-                            }
+                let Entry::Item(it) = e else {
+                    menu = menu.separator();
+                    continue;
+                };
+                let list = lists.iter().find(|(act, _)| it.pick == Pick::Row(*act));
+                menu = match list {
+                    Some((_, list)) => {
+                        let (list, h, view) = (list.clone(), hash.clone(), view.clone());
+                        let icon = theme::menu_icon(it.glyph.and_then(theme::glyph_key), false);
+                        menu.submenu_with_icon(Some(icon), it.label, window, cx, move |sub, _, _| {
+                            list.iter().fold(sub, |sub, e| match e {
+                                Entry::Sep => sub.separator(),
+                                Entry::Item(it) => sub.item(row_line(it.clone(), &h, &view)),
+                            })
                         })
-                    }),
-                );
+                    }
+                    None => menu.item(row_line(it, &hash, &view)),
+                };
             }
             menu.min_w(px(232.))
         });
