@@ -193,6 +193,21 @@ fn a_magnet_is_downloaded_before_its_files_are_found(cx: &mut TestAppContext) {
     assert_eq!(source, link("nobody").pop());
 }
 
+#[gpui_kit::test]
+fn the_journals_button_opens_what_happened(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    w.click_at("sb-log");
+    assert!(w.read(|m| m.logs_open));
+    // The levels and the pause belong to the technical page.
+    assert!(w.drawn("pg-events") && !w.drawn("logs-pause"));
+    w.click_at("pg-log");
+    assert!(w.drawn("logs-pause"));
+    w.update_model(|m, cx| m.open_logs(false, cx));
+    w.frames(2);
+    w.keys("ctrl-l");
+    assert!(w.drawn("logs-pause"), "Ctrl+L is the technical page at once");
+}
+
 /// Presses «Создать .torrent» on this folder, with `trackers` typed and `before` done; whether
 /// it got as far as asking where to save the file.
 fn creates(w: &mut Win, trackers: &str, before: &[&'static str]) -> bool {

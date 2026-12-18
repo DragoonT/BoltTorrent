@@ -532,9 +532,13 @@ impl Render for StatusBarView {
                 .active(move |s| s.bg(press).text_color(hover_fg))
                 .child(theme::icon_inherit(glyph::LOGS, 12.))
                 .child(L("Log", "Журнал"))
-                .tooltip(tip(L("App log (Ctrl+L)", "Журнал программы (Ctrl+L)")))
+                .debug_selector(|| "sb-log".into())
+                .tooltip(tip(L(
+                    "What happened: downloads, uploads, errors (Ctrl+Shift+E)",
+                    "Что происходило: скачано, отдано, ошибки (Ctrl+Shift+E)",
+                )))
                 .on_click(cx.listener(|this, _, _, cx| {
-                    this.model.update(cx, |m, cx| m.open_logs(true, cx));
+                    this.model.update(cx, |m, cx| m.open_events(cx));
                 })),
         );
         // The bar cuts what runs past its edge; the menu stands over the window.
