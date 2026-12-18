@@ -120,10 +120,11 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
   --src none                 the add dialog starts without a file
   --bulk <n>                 pick n rows
   --toast countdown|error|info|achievement|all   show these toasts at start (for pictures)
-  --stats-period 7d|30d|12m|all      the period Statistics opens on
+  --stats-period 1d|7d|30d|12m|all   the period Statistics opens on
+  --stats-flow all|sent|received     what Statistics tells of
   --stats-hover <col>[,<wd>,<h>]     Statistics as if the pointer were on a column of the chart
                                      (and on a weekday 1-7 and hour of the week's map)
-  --scenario normal|lost|empty|starting|firstday|noadapter   the demo engine's situation
+  --scenario normal|lost|empty|starting|firstday|young|noadapter   the demo engine's situation
              troubles        something to mend of every kind (the list «Что починить»)
              unwell          nobody gets into Air, downloads in trouble («Здоровье Эфира»)
              plain           no VPN and no Air: what most people see
@@ -222,7 +223,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                 out.scenario = Scenario::parse(&value("a scenario")?).ok_or_else(|| {
                     bad(
                         &key,
-                        "normal, lost, empty, starting, firstday, noadapter, troubles, unwell, or miles",
+                        "normal, lost, empty, starting, firstday, young, noadapter, troubles, unwell, or miles",
                     )
                 })?
             }
@@ -346,11 +347,18 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                 out.start.toast = Some(v);
             }
             "--stats-period" => {
-                let v = value("7d, 30d, 12m, or all")?;
-                if !["7d", "30d", "12m", "all"].contains(&v.as_str()) {
-                    return Err(bad(&key, "7d, 30d, 12m, or all"));
+                let v = value("1d, 7d, 30d, 12m, or all")?;
+                if !["1d", "7d", "30d", "12m", "all"].contains(&v.as_str()) {
+                    return Err(bad(&key, "1d, 7d, 30d, 12m, or all"));
                 }
                 out.start.stats_period = Some(v);
+            }
+            "--stats-flow" => {
+                let v = value("all, sent, or received")?;
+                match crate::prefs::Flow::parse(&v) {
+                    Some(flow) => out.start.stats_flow = Some(flow),
+                    None => return Err(bad(&key, "all, sent, or received")),
+                }
             }
             "--stats-hover" => {
                 let what = "<column> or <column>,<weekday 1-7>,<hour 0-23>";
@@ -531,6 +539,11 @@ mod tests {
             Some("12m")
         );
         assert!(p(&["--stats-period", "week"]).is_err());
+        assert_eq!(
+            p(&["--stats-flow", "sent"]).unwrap().start.stats_flow,
+            Some(crate::prefs::Flow::Up)
+        );
+        assert!(p(&["--stats-flow", "up"]).is_err());
         assert_eq!(
             p(&["--stats-hover", "25,6,21"])
                 .unwrap()

@@ -3,7 +3,8 @@
 //! adapter can drop. The torrents and live graphs use the seeded generator from mock.ts, and
 //! the Statistics page has its own year of daily traffic.
 //!
-//! Scenario (`--scenario`): normal | lost | empty | starting | firstday | noadapter | troubles | unwell | miles.
+//! Scenario (`--scenario`): normal | lost | empty | starting | firstday | young | noadapter | troubles |
+//! unwell | miles.
 //! `--reach none`: nobody reached Air.
 
 use std::{
@@ -65,6 +66,8 @@ pub enum Scenario {
     Starting,
     /// The torrents of Normal, but the daily history is today's alone (the first day).
     FirstDay,
+    /// The torrents of Normal with twelve days of history behind them.
+    Young,
     /// A first start without an adapter: Empty, and config.toml's default adapter is not
     /// there («Адаптер не выбран», the hints of round 13).
     NoAdapter,
@@ -89,6 +92,7 @@ impl Scenario {
             "empty" => Some(Scenario::Empty),
             "starting" => Some(Scenario::Starting),
             "firstday" => Some(Scenario::FirstDay),
+            "young" => Some(Scenario::Young),
             "noadapter" => Some(Scenario::NoAdapter),
             "troubles" => Some(Scenario::Troubles),
             "unwell" => Some(Scenario::Unwell),
@@ -1511,6 +1515,7 @@ impl State {
         let mut detail_rng = Rng::new(29);
         let first = match scenario {
             Scenario::FirstDay => 0,
+            Scenario::Young => 11,
             // No history: the engine has noted today, and nothing moved yet.
             _ if scenario.empty() => 0,
             _ => 364,

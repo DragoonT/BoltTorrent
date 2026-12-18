@@ -50,6 +50,8 @@ mod dialogs;
 mod review25;
 /// Round 25: the size of Settings, its folds and Appearance's preview.
 mod settings;
+/// Round 25: Statistics of one direction alone.
+mod stats;
 
 /// The text boxes made so far, in the order they were made.
 #[derive(Clone, Default)]
