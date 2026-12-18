@@ -48,6 +48,8 @@ mod updates;
 mod dialogs;
 /// Round 25: tabs dragged into another order, hidden troubles, no box round what is picked.
 mod review25;
+/// Round 25: the size of Settings, its folds and Appearance's preview.
+mod settings;
 
 /// The text boxes made so far, in the order they were made.
 #[derive(Clone, Default)]
@@ -832,6 +834,8 @@ fn every_box_of_every_settings_section_takes_text(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Tablo);
     let under: Vec<TextBox> = w.boxes_on_screen().into_iter().map(|(b, _)| b).collect();
     let mut total = 0;
+    // The boxes behind the folds too.
+    w.update_model(|m, _| m.settings_start = Some("open".into()));
     for sec in crate::model::SettingsSection::ALL {
         w.update_model(|m, cx| m.open_settings(true, Some(sec), cx));
         total += w.sweep_except(&format!("Settings → {sec:?}"), &under, &mut out);
@@ -1281,7 +1285,7 @@ fn every_often_needed_link_has_its_row(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Tablo);
     let air = w.read(|m| m.air_on());
     for s in crate::model::SettingsSection::ALL {
-        let ids = crate::views::settings::often_ids(s, air);
+        let ids = crate::views::settings::often_ids(s, air, Look::Tablo);
         if ids.is_empty() {
             continue;
         }

@@ -304,7 +304,7 @@ impl SettingsView {
                 "What happens to files while they download",
                 "Что происходит с файлами, пока они качаются",
             ))
-            .rows(self.disk_rows(s, p, window, cx));
+            .more("set-more-unfinished", self.disk_rows(s, p, window, cx));
 
         // ---- when adding ---------------------------------------------------------------
         let dialog = self.adding_switch(
@@ -343,10 +343,7 @@ impl SettingsView {
         let top = self.adding_switch(
             "set-dl-top",
             L("Put new ones at the top of the queue", "Ставить новые в\u{a0}начало очереди"),
-            L(
-                "A new download goes ahead of the ones waiting, not after them.",
-                "Новая загрузка встаёт перед ожидающими, а не после них",
-            ),
+            "",
             |a| &mut a.add_to_top,
             &a,
             p,
@@ -400,8 +397,7 @@ impl SettingsView {
             .row(dialog)
             .row(paused)
             .row(top)
-            .row(stop)
-            .row(merge);
+            .more("set-more-adding", [stop, merge]);
 
         // ---- where the files go -----------------------------------------------------------
         let layout = self.adding_choice(
@@ -468,8 +464,7 @@ impl SettingsView {
                 "Какие папки создавать и какие файлы пропускать",
             ))
             .row(layout)
-            .row(masks_row)
-            .row(no_ext);
+            .more("set-more-files", [masks_row, no_ext]);
 
         // ---- automatic torrent management --------------------------------------------------
         let relocate = [
@@ -539,10 +534,7 @@ impl SettingsView {
                 "Whether BoltTorrent moves a download into its category's folder by itself",
                 "Может ли BoltTorrent сам переносить загрузку в папку её категории",
             ))
-            .row(tmm)
-            .row(cat_change)
-            .row(cat_dir)
-            .row(save_dir);
+            .more("set-more-tmm", [tmm, cat_change, cat_dir, save_dir]);
 
         // ---- categories and watched folders -------------------------------------------------
         let categories = self.categories(&s.categories, p, window, cx).icon("tag").about(L(
@@ -613,17 +605,15 @@ impl SettingsView {
                 "A check after downloading and copies of .torrent files",
                 "Проверка после загрузки и копии файлов .torrent",
             ))
-            .row(recheck)
-            .row(copy_added)
-            .row(copy_done);
+            .more("set-more-copies", [recheck, copy_added, copy_done]);
 
         // ---- removing ------------------------------------------------------------------------
         let remove = self.adding_choice(
             "set-dl-remove",
             L("Where deleted files go", "Куда уходят удалённые файлы"),
             L(
-                "For “Remove with files”. Files in the Recycle Bin can be restored. If one doesn't fit there, Windows asks before deleting it; at a share limit or from the Web UI it stays. Only a download's own files go.",
-                "Для команды «Удалить с\u{a0}файлами». Из корзины файлы можно вернуть. Если файл туда не\u{a0}помещается, Windows спросит, удалять ли его, а\u{a0}по пределу раздачи и\u{a0}из Web\u{a0}UI он останется. Удаляются только файлы самой загрузки.",
+                "Files in the Recycle Bin can be restored. If one doesn't fit there, Windows asks before deleting it; at a share limit or from the Web UI it stays.",
+                "Из корзины файлы можно вернуть. Если файл туда не\u{a0}помещается, Windows спросит, удалять ли его, а\u{a0}по пределу раздачи и\u{a0}из Web\u{a0}UI он останется",
             ),
             &[
                 (RemoveMode::RecycleBin, L("To the Recycle Bin", "В\u{a0}корзину")),
@@ -638,8 +628,8 @@ impl SettingsView {
         let removing = ui::Group::new(L("Removing", "Удаление"))
             .icon("eraser")
             .about(L(
-                "What “Remove with files” does with them",
-                "Что значит «Удалить с файлами»",
+                "What “Remove with files” does. Only a download's own files go",
+                "Что делает команда «Удалить с файлами». Посторонние файлы в папке она не трогает",
             ))
             .row(remove);
 
