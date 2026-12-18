@@ -2683,13 +2683,11 @@ fn bubble(
 
     // As wide as its longest line: a narrow tile does not squeeze it, the window alone does.
     let size = theme::fs(12.);
-    let w = [
-        text_width(window, &line, size, FontWeight::BOLD) + 4.,
-        text_width(window, &second, size, FontWeight::NORMAL),
-        third.as_ref().map_or(0., |t| text_width(window, t, size, FontWeight::NORMAL)),
-    ]
-    .into_iter()
-    .fold(0f32, f32::max);
+    // The tile's figures are tabular: a «1» takes the room of any other.
+    let mut wide = |t: &str, w| text_width(window, &t.replace('1', "0"), size, w);
+    let w = (wide(&line, FontWeight::BOLD) + 8.)
+        .max(wide(&second, FontWeight::NORMAL))
+        .max(third.as_ref().map_or(0., |t| wide(t, FontWeight::NORMAL)));
     let w = (w.ceil() + 27.).min(440. * size.as_f32() / 12.).min(room.1 - room.0);
 
     let el = div()
