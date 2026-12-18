@@ -565,7 +565,12 @@ impl HeroView {
 
     /// «30 мин ⌄» in the speed tile's title: how much time the chart shows.
     fn span_button(&self, span: ChartSpan, p: &Palette, cx: &Context<Self>) -> AnyElement {
-        let (rest, hover, press) = (p.raise, p.raise_2, p.raise_3);
+        // On paper the first raised ground is the tile's own white.
+        let (rest, hover, press) = if p.dark {
+            (p.raise, p.raise_2, p.raise_3)
+        } else {
+            (p.raise_2, p.raise_3, p.raise_3)
+        };
         let open = self.span_open;
         let at = self.span_at.clone();
         div()
@@ -1226,25 +1231,33 @@ impl Render for HeroView {
             _ => None,
         };
         let bubble = match (m.brush, band, history, self.drag) {
-            (Some(b), Some(band), Some(h), None) => Some(bubble(
-                b,
-                span,
-                band,
-                &axis,
-                Counted { secs: &h.secs, series, disk },
-                mode,
-                m.shares.as_deref(),
-                bubble_v,
-                &p,
-            )),
+            (Some(b), Some(band), Some(h), None) => {
+                // The window's edges, as the chart counts its own width.
+                let left = self.bounds.get().origin.x.as_f32();
+                let room = (8. - left, window.viewport_size().width.as_f32() - left - 8.);
+                Some(bubble(
+                    b,
+                    span,
+                    band,
+                    room,
+                    &axis,
+                    Counted { secs: &h.secs, series, disk },
+                    mode,
+                    m.shares.as_deref(),
+                    bubble_v,
+                    window,
+                    &p,
+                ))
+            }
             _ => None,
         };
 
         let cursor_x = self.cursor.map(|c| axis.x_of(end.saturating_sub(c)));
+        // A menu over the chart has the pointer to itself.
         let pointer = self
             .hover
             .or(cursor_x)
-            .filter(|x| !on_mark && *x >= 0. && *x < wc);
+            .filter(|x| !on_mark && self.menu.is_none() && *x >= 0. && *x < wc);
         let hover_col = pointer.map(|x| ((x / pitch).floor() as usize).min(n - 1));
         let tip_el = match (pointer, hover_col, self.drag, history) {
             (Some(x), Some(c), None, Some(h)) => {
@@ -1484,6 +1497,11 @@ impl Render for HeroView {
             window,
             cx,
         );
+        // The tip's place: it begins at the pointer and never leaves the chart.
+        let tip_el = tip_el.map(|(x, text)| {
+            let chip = text_width(window, &text, theme::fs(11.5), FontWeight::MEDIUM) + 16.;
+            ((x - 6.).min(wc - chip).max(0.), text)
+        });
         let today_led = figure("hero-today", &today_num, small_size(), p.text, window, cx);
 
         let scene = Scene {
@@ -1597,12 +1615,7 @@ impl Render for HeroView {
                     .text_color(p.text)
                     .whitespace_nowrap()
                     .child(text);
-                let chip = if x > wc - 150. {
-                    chip.right(px(wc - x - 6.))
-                } else {
-                    chip.left(px(x - 6.))
-                };
-                el.child(deferred(chip).with_priority(1))
+                el.child(deferred(chip.left(px(x))).with_priority(1))
             })
             .children(bubble.map(|b| deferred(b).with_priority(2)))
             .when(focused && self.cursor.is_some(), |el| {
@@ -2523,21 +2536,34 @@ fn readout_at(
     format!("{} · {said}", moment(axis.column(c, cols.len()), span, false))
 }
 
+/// Where a bubble `w` wide begins beside the band `a`–`b`: after it, else before it, and always
+/// inside `room`, the window's edges.
+fn bubble_x((a, b): (f32, f32), w: f32, room: (f32, f32)) -> f32 {
+    let (after, before) = (b + 10., a - 10. - w);
+    let x = if after + w > room.1 && before >= room.0 {
+        before
+    } else {
+        after
+    };
+    x.min(room.1 - w).max(room.0)
+}
+
 /// `.bubble`: what moved in the brushed stretch and who moved the most; `shown` 0..1 as it
 /// rises in.
 #[allow(clippy::too_many_arguments)]
 fn bubble(
     brush: Brush,
     span: ChartSpan,
-    (a, b): (f32, f32),
+    band: (f32, f32),
+    room: (f32, f32),
     axis: &Axis,
     of: Counted,
     mode: Kind,
     shares: Option<&[WindowShare]>,
     shown: f32,
+    window: &mut Window,
     p: &Palette,
 ) -> AnyElement {
-    let w = axis.w;
     let offset = axis.total.saturating_sub(of.series.len());
     let steps = axis.step_of(brush.from)..=axis.step_of(brush.to);
     let over = |v: &[u64]| -> u64 {
@@ -2569,19 +2595,24 @@ fn bubble(
     // The line wraps only between its facts, and a separator stays at the end of the fact
     // before it: a wrapped line never starts with «·».
     let fact = || div().flex().gap(px(4.));
-    let mut first = div().flex().flex_wrap().gap(px(4.)).child(
-        fact()
-            // A long chart's stretch ends where its last step does.
-            .child(bold(stretch(brush.from, brush.to + u64::from(axis.step > 1), span)))
-            .child(plain("·".to_owned())),
-    );
+    // A long chart's stretch ends where its last step does.
+    let when = stretch(brush.from, brush.to + u64::from(axis.step > 1), span);
+    let mut line = format!("{when} · ");
+    let mut first = div()
+        .flex()
+        .flex_wrap()
+        .gap(px(4.))
+        .child(fact().child(bold(when)).child(plain("·".to_owned())));
     if mode == Kind::Air {
+        line += &format!("{} {}", L("sent", "ушло"), bytes(sum));
         first = first.child(
             fact()
                 .child(plain(L("sent", "ушло").to_owned()))
                 .child(bold(bytes(sum))),
         );
     } else {
+        let disk = format!("{} {}", L("to disk", "на диск"), bytes(sum_disk));
+        line += &format!("{} {} · {disk}", L("received", "пришло"), bytes(sum));
         first = first
             .child(
                 fact()
@@ -2589,11 +2620,7 @@ fn bubble(
                     .child(bold(bytes(sum)))
                     .child(plain("·".to_owned())),
             )
-            .child(plain(format!(
-                "{} {}",
-                L("to disk", "на диск"),
-                bytes(sum_disk)
-            )));
+            .child(plain(disk));
     }
 
     let second = match (shares, mine.first()) {
@@ -2654,12 +2681,24 @@ fn bubble(
         }
     });
 
+    // As wide as its longest line: a narrow tile does not squeeze it, the window alone does.
+    let size = theme::fs(12.);
+    let w = [
+        text_width(window, &line, size, FontWeight::BOLD) + 4.,
+        text_width(window, &second, size, FontWeight::NORMAL),
+        third.as_ref().map_or(0., |t| text_width(window, t, size, FontWeight::NORMAL)),
+    ]
+    .into_iter()
+    .fold(0f32, f32::max);
+    let w = (w.ceil() + 27.).min(440. * size.as_f32() / 12.).min(room.1 - room.0);
+
     let el = div()
         .id("hero-bubble")
         .debug_selector(|| "hero-bubble".into())
         .absolute()
         .bottom(px(chart_h() + 8.))
-        .max_w(px(380.))
+        .left(px(bubble_x(band, w, room)))
+        .w(px(w))
         .px(px(12.))
         .py(px(8.))
         .rounded(theme::r(8.))
@@ -2680,12 +2719,7 @@ fn bubble(
                 .child(second),
         )
         .children(third.map(|t| div().text_color(p.text_3).child(t)));
-    let placed = if b > w * 0.68 {
-        el.right(px(w - a + 10.))
-    } else {
-        el.left(px(b + 10.))
-    };
-    motion::rise_by(placed, shown, 6.).into_any_element()
+    motion::rise_by(el, shown, 6.).into_any_element()
 }
 
 #[cfg(test)]
@@ -2823,6 +2857,19 @@ mod tests {
             assert_eq!((b.from % step, (b.to + 1) % step), (0, 0), "{span:?}");
             assert!(b.from <= t && b.to >= t + span.secs() / 10);
         }
+    }
+
+    #[test]
+    fn the_bubble_stays_in_the_window() {
+        // The leftmost tile of a wide window, then the rightmost of a narrow one.
+        let room = (-20., 1200.);
+        assert_eq!(bubble_x((100., 150.), 300., room), 160.);
+        assert_eq!(bubble_x((300., 350.), 300., room), 360.);
+        let room = (-500., 360.);
+        assert_eq!(bubble_x((100., 150.), 300., room), -210.);
+        // Neither side has the place: as far as the window goes.
+        assert_eq!(bubble_x((100., 150.), 300., (-20., 360.)), 60.);
+        assert_eq!(bubble_x((0., 350.), 390., (-20., 370.)), -20.);
     }
 
     #[test]

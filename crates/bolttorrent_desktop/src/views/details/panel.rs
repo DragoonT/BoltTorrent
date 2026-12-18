@@ -1724,8 +1724,9 @@ impl DetailsView {
                 }
             }
         }
-        // The four names need about 210 px beside the title.
-        let narrow = self.room.is_some_and(|w| w < 300. * theme::fs(16.).as_f32() / 16.);
+        // The four names need about 300 px with the title beside them: in a narrower column they
+        // take a line of their own.
+        let narrow = self.room.is_some_and(|w| w < 305. * text_scale());
         let seg =
             |id: &'static str, label: &str, to: ChartSpan, cx: &mut Context<Self>| {
                 let on = span == to;
@@ -1734,11 +1735,12 @@ impl DetailsView {
                     .id(id)
                     .debug_selector(move || id.to_owned())
                     .h(px(22.))
-                    .px(px(if narrow { 6. } else { 8. }))
+                    .px(px(if narrow { 2. } else { 8. }))
+                    .when(narrow, |d| d.flex_1().justify_center())
                     .rounded(theme::r(6.))
                     .flex()
                     .items_center()
-                    .text_size(theme::fs(if narrow { 11. } else { 11.5 }))
+                    .text_size(theme::fs(11.5))
                     .font_weight(FontWeight::MEDIUM)
                     .whitespace_nowrap()
                     .cursor_pointer()
@@ -1776,7 +1778,11 @@ impl DetailsView {
         } else {
             L("Upload", "Отдача")
         };
-        let sec = sec(title, switch, top, p);
+        let sec = if narrow {
+            sec(title, None, top, p).children(switch)
+        } else {
+            sec(title, switch, top, p)
+        };
         if vals.is_empty() {
             let text = if day {
                 L(

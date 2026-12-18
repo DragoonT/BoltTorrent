@@ -222,9 +222,21 @@ impl State {
     /// the rest of what it gave away lies in the days since it was added.
     fn make_days(&mut self, life: &Life) {
         let now = self.now;
-        for (n, t) in self.torrents.iter().enumerate() {
-            let t = &t.t;
+        for (n, t) in self.torrents.iter_mut().enumerate() {
+            let t = &mut t.t;
             let hours: u64 = t.up_hours.iter().sum();
+            // Its last day too has the night asleep and the evening busy.
+            let of_day: Vec<f64> = (0..24u64)
+                .map(|i| now - (23 - i) * HOUR)
+                .map(|at| match life.asleep(at) {
+                    true => 0.,
+                    false => Life::shape(at) * (0.6 + 0.8 * chance(at / HOUR, 400 + n as u64)),
+                })
+                .collect();
+            let all: f64 = of_day.iter().sum();
+            if hours > 0 && all > 0. {
+                t.up_hours = of_day.iter().map(|v| (hours as f64 * v / all) as u64).collect();
+            }
             let before = t.uploaded_bytes.saturating_sub(hours) as f64 * 0.85;
             let quarters: Vec<(u64, f64)> = (4..120u64)
                 .rev()
