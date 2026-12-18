@@ -540,7 +540,7 @@ impl Render for LookPicker {
             );
             // The arrows move the choice: its ground moves at once, as keyboard moves do.
             let ring = if self.hi == i { 1. } else { 0. };
-            let ground = if self.hi == i { theme::picked_bg(p.k, &p) } else { tk.card };
+            let ground = if self.hi == i { theme::picked_bg(&p) } else { tk.card };
             let (name, text) = match look {
                 Look::Tablo => (
                     L("Tablo", "Табло"),

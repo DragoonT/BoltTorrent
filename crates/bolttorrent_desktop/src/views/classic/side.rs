@@ -317,7 +317,6 @@ impl ClassicView {
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> gpui_kit::Stateful<Div> {
-        let tk = tok(p);
         let drop_bg = p.k.opacity(0.18);
         let on = items.iter().position(|i| i.on);
         // The highlight stands on the chosen item at once: the filters are clicked all day long,
@@ -363,18 +362,7 @@ impl ClassicView {
                 .top(px(y))
                 .h(px(item_h()))
                 .rounded(theme::r(7.))
-                .bg(tk.card2.opacity(shown))
-                .border_1()
-                .border_color(p.line_2.opacity(shown))
-                .when(!p.dark, |d| {
-                    d.shadow(vec![gpui_kit::BoxShadow {
-                        color: gpui_kit::black().opacity(0.04 * shown),
-                        offset: gpui_kit::point(px(0.), px(1.)),
-                        blur_radius: px(2.),
-                        spread_radius: px(0.),
-                        inset: false,
-                    }])
-                }),
+                .bg(p.raise_3.opacity(shown)),
         );
         for (i, it) in items.into_iter().enumerate() {
             if it.naming {

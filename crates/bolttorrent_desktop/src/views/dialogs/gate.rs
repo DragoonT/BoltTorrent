@@ -1050,7 +1050,7 @@ impl GateView {
             .text_color(p.text_2)
             .cursor_pointer()
             .map(|this| {
-                let picked = theme::picked_bg(c, p);
+                let picked = theme::picked_bg(p);
                 if on {
                     this.bg(picked).border_color(picked)
                 } else {
