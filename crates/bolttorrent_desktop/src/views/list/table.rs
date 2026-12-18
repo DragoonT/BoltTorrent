@@ -22,7 +22,8 @@ use std::{
 
 use gpui_kit::{
     AnyElement, AppContext as _, ClickEvent, Context, Div, DragMoveEvent, FontWeight, Hsla,
-    InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement as _,
+    InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement as _, Pixels,
+    Point,
     SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, TextRun, Window, div,
     prelude::FluentBuilder as _, px,
 };
@@ -75,7 +76,7 @@ const ARROW: f32 = 12.;
 /// The bar of the progress cell: its least length, how much longer a wide window makes it.
 const BAR: f32 = 68.;
 /// Among seeds alone: the room for the mark of what a torrent has grown into.
-const BAR_SEEDS: f32 = 90.;
+const BAR_SEEDS: f32 = 80.;
 const BAR_MORE: f32 = 70.;
 const BAR_H: f32 = 5.;
 /// The day's chart.
@@ -86,8 +87,12 @@ const TOOL: f32 = 24.;
 const TOOLS: f32 = 3. * TOOL + 10.;
 /// No name asks for more room than this.
 const NAME_MOST: f32 = 620.;
-/// A column of words (a category, a tracker, what an error says) at the most.
+/// A column of words (a category, a tracker) at the most.
 const WORDS_MOST: f32 = 170.;
+/// The state's words at the least, so that the column does not jump with every new one.
+const WORDS_LEAST: f32 = 84.;
+const ERROR: f32 = 140.;
+const ERROR_MORE: f32 = 80.;
 
 /// How high a row of the table is, at the user's density and text size. In whole device pixels,
 /// as the window draws it: the card ends where its last row does.
@@ -476,10 +481,13 @@ impl ListView {
                         w = w.max(tw(s));
                     }
                 }
+                w = w.clamp(grown(WORDS_LEAST), grown(WORDS_MOST));
+                // An error is a sentence: its beginning, and all of it where there is room.
                 if has.error {
-                    w = w.max(grown(WORDS_MOST));
+                    w = w.max(grown(ERROR));
+                    more = grown(ERROR_MORE);
                 }
-                w.min(grown(WORDS_MOST))
+                w
             }
             Column::Progress => {
                 more = BAR_MORE;
@@ -617,7 +625,7 @@ impl ListView {
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(|this, ev: &MouseDownEvent, window, cx| {
-                    this.open_popup(PopupKind::Columns { at: ev.position }, window, cx);
+                    this.open_columns(ev.position, window, cx);
                     // The menu keeps the focus, as a row's does.
                     window.prevent_default();
                 }),
@@ -741,9 +749,7 @@ impl ListView {
                 if this.just_closed(PopupKind::COLUMNS, ev) {
                     return;
                 }
-                let at = ev.position();
-                let at = gpui_kit::point(at.x, at.y + px(14.));
-                this.open_popup(PopupKind::Columns { at }, window, cx);
+                this.open_columns(ev.position(), window, cx);
             }));
         head.child(
             div()
@@ -756,6 +762,12 @@ impl ListView {
                 .child(button),
         )
         .into_any_element()
+    }
+
+    /// The menu of columns and groups, under the headings: what it changes stays in sight.
+    fn open_columns(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let at = gpui_kit::point(at.x, at.y + px(head_height() / 2.));
+        self.open_popup(PopupKind::Columns { at }, window, cx);
     }
 
     /// The heading under a dragged one takes it before or after itself; the name always after.
@@ -1151,9 +1163,12 @@ impl ListView {
             (false, false) => (hov > 0.001).then(|| p.raise.opacity(hov)),
         };
         let tips = self.popup.is_none();
-        let tools = over || selected;
         let name_w = self.table.fitted.name;
-        let room = name_w - NAME_X - PAD - if tools { TOOLS } else { 0. };
+        // The row under the pointer has its buttons; the selected one keeps them while its whole
+        // name fits beside them.
+        let beside = (name_w - NAME_X - PAD - TOOLS).max(0.);
+        let tools = over || (selected && self.table.cut(window, &t.name, beside).is_none());
+        let room = if tools { beside } else { name_w - NAME_X - PAD };
         let cut = self.table.cut(window, &t.name, room.max(0.));
         // No hint while a menu is open: it opens on the line, under the pointer.
         let full = (cut.is_some() && tips).then(|| t.name.clone());

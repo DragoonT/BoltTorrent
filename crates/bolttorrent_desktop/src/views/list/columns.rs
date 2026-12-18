@@ -5,9 +5,9 @@
 use crate::layout::{Column, ListTable};
 
 /// The name keeps at least this much, whatever else has to go.
-const NAME_LEAST: f32 = 150.;
+const NAME_LEAST: f32 = 200.;
 /// Below this (or the longest name, if it is shorter) columns step aside for the name.
-const NAME_EASY: f32 = 300.;
+const NAME_EASY: f32 = 360.;
 
 /// A column asking for its room.
 #[derive(Clone, Copy, Debug)]
@@ -197,9 +197,9 @@ mod tests {
 
     #[test]
     fn a_narrow_table_lets_whole_columns_go_in_their_order() {
-        // 976 for the columns and 300 for the name.
-        assert!(fit(&all(), 1276., need(900.)).out.is_empty());
-        assert_eq!(fit(&all(), 1275., need(900.)).out, [Column::Tracker]);
+        // 976 for the columns and 360 for the name.
+        assert!(fit(&all(), 1336., need(900.)).out.is_empty());
+        assert_eq!(fit(&all(), 1335., need(900.)).out, [Column::Tracker]);
         // A list of short names keeps its columns longer.
         assert!(fit(&all(), 1176., need(200.)).out.is_empty());
         let f = fit(&all(), 700., need(900.));
@@ -226,19 +226,19 @@ mod tests {
         // The column after it begins where it ends.
         assert_eq!(f.left_of(9) - f.left_of(8), 150.);
         // Short of room it gives back what it took before a column has to go.
-        let f = fit(&v, 1276. + 20., need(900.));
+        let f = fit(&v, 1336. + 20., need(900.));
         assert!(f.out.is_empty());
         assert_eq!(w(&f, Column::Uploaded), 92.);
-        assert_eq!(f.name, 300.);
+        assert_eq!(f.name, NAME_EASY);
     }
 
     #[test]
     fn a_long_name_keeps_both_its_ends() {
         let per_letter = |s: &str| s.chars().count() as f32 * 10.;
         assert_eq!(cut_middle("short.iso", 90., per_letter), None);
-        let a = cut_middle("resolume-arena-7-29-0-anglebird-setup.exe", 250., per_letter).unwrap();
-        let b = cut_middle("resolume-arena-7-29-0-anglebird.exe", 250., per_letter).unwrap();
-        assert_eq!(a, "resolume-arena-…setup.exe");
+        let a = cut_middle("field-recorder-7-29-0-installer-setup.exe", 250., per_letter).unwrap();
+        let b = cut_middle("field-recorder-7-29-0-installer.exe", 250., per_letter).unwrap();
+        assert_eq!(a, "field-recorder-…setup.exe");
         assert_ne!(a, b);
         assert!(per_letter(&a) <= 250. && per_letter(&b) <= 250.);
         // No room at all: a letter and the dots, never a panic.
