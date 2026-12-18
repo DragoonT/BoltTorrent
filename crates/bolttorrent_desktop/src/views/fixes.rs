@@ -979,7 +979,7 @@ pub fn press_badge(m: &mut AppModel, e: &ClickEvent, cx: &mut Context<AppModel>)
 }
 
 /// The list's width, and the room it leaves at the window's edges.
-const WIDTH: f32 = 440.;
+const WIDTH: f32 = 470.;
 const EDGE: f32 = 8.;
 /// Between the badge and the list.
 const GAP: f32 = 6.;
@@ -1272,8 +1272,15 @@ impl FixesView {
                 .enumerate()
                 .map(|(j, b)| self.button(i, j, b, p, cx))
                 .collect::<Vec<_>>(),
-        )
-        .child(self.hide_button(i, x, p, cx));
+        );
+        let aside = div()
+            .flex_shrink_0()
+            .flex()
+            .flex_col()
+            .items_end()
+            .gap(px(1.))
+            .children(when)
+            .child(self.hide_button(i, x, p, cx));
         div()
             .flex()
             .items_start()
@@ -1301,7 +1308,7 @@ impl FixesView {
                             .items_start()
                             .gap(px(11.))
                             .child(div().flex_1().min_w_0().child(words))
-                            .children(when),
+                            .child(aside),
                     )
                     // Under the time too: two long buttons fit side by side.
                     .child(acts),
@@ -1312,7 +1319,8 @@ impl FixesView {
     fn hide_button(&self, i: usize, x: &Fix, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let mute = x.mute.clone();
         quiet_word(format!("fix-hide-{i}"), "eye-off", L("Hide", "Скрыть"), p)
-            .ml_auto()
+            .h(px(24.))
+            .mr(px(-8.))
             .tooltip(tip(if for_good(&x.mute) {
                 L(
                     "Stop counting this tracker as a problem",
@@ -1995,7 +2003,7 @@ mod tests {
     fn the_list_never_leaves_the_window() {
         // Tablo: under the badge, its right edge on the badge's.
         let (x, y, w, h) = place(Look::Tablo, (900., 8., 950., 36.), 1200., 820.);
-        assert_eq!((x, y, w), (510., 42., 440.));
+        assert_eq!((x, y, w), (480., 42., 470.));
         assert_eq!(y + h, 812.);
         // A badge near the left edge of a narrow window.
         assert_eq!(place(Look::Tablo, (200., 8., 250., 36.), 960., 640.).0, 8.);

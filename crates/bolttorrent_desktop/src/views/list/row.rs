@@ -39,6 +39,8 @@ pub(super) struct Marks {
     pub hl: bool,
     pub dim: bool,
     pub ring: bool,
+    /// The details of the selected torrent stand beside the list.
+    pub panel: bool,
 }
 
 impl ListView {
@@ -97,6 +99,7 @@ impl ListView {
         let shown = super::viewport::Rows::new(&self.scroll, n, crate::theme::row_h(crate::theme::grow(crate::theme::fit().tablo_row)), window);
         let strip = self.strip_width(&f.rows[shown.range.clone()], window);
         list = list.children(shown.before());
+        let panel = self.model.read(cx).tablo_panel();
         for i in shown.range.clone() {
             let t = f.rows[i];
             let share = f.shares.as_ref().and_then(|s| s.get(&t.info_hash));
@@ -106,6 +109,7 @@ impl ListView {
                 hl: f.brush && share.is_some(),
                 dim: f.brush && share.is_none(),
                 ring: false,
+                panel,
             };
             let marks = Marks {
                 ring: ring && marks.selected,
@@ -310,6 +314,8 @@ impl ListView {
             false
         };
         let story_shown = fit_story(window, &story, room);
+        // A tooltip says what the row could not: never the words that stand under the pointer.
+        let story_cut = story_shown != story;
         let name_line = div()
             .flex()
             .items_center()
@@ -346,7 +352,7 @@ impl ListView {
                     // grey (the third is for captions).
                     .text_color(if tn == Tone::Red { p.red } else { p.text_2 })
                     .child(story_shown)
-                    .when(tips, |d| d.tooltip(tip(story))),
+                    .when(tips && story_cut, |d| d.tooltip(tip(story))),
             );
 
         // The strip: pieces while it downloads, copies given away in Air.
@@ -444,7 +450,10 @@ impl ListView {
             window,
             cx,
             key("tools"),
-            marks.selected || self.hovered.as_ref() == Some(&h),
+            // The selected torrent has the same buttons in the panel beside it: its row keeps
+            // its speed until the pointer or Tab comes to it.
+            self.hovered.as_ref() == Some(&h)
+                || (marks.selected && (!marks.panel || crate::theme::walking())),
             self.kbd,
         );
         let speed_el = div()

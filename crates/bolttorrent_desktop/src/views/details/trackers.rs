@@ -462,6 +462,28 @@ impl DetailsView {
                 .child(ui::textarea(&state, focused, p))
                 .child(div().mt(px(2.)).mb(px(8.)).flex().justify_end().child(add));
         }
+        // Its tab shows once there is a source; the way to the first one is here.
+        if t.kind == crate::api::Kind::Intake && !self.has_sources(t) {
+            let h = t.info_hash.clone();
+            col = col.child(
+                div().flex().child(
+                    button(
+                        "dt-first-source",
+                        Variant::Quiet,
+                        true,
+                        Some(glyph::ADD),
+                        L("Add an HTTP source…", "Добавить HTTP-источник…"),
+                        false,
+                        p,
+                    )
+                    .ml(px(-12.))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.first_source = Some(h.clone());
+                        this.turn_to(super::DetailsTab::Sources, cx);
+                    })),
+                ),
+            );
+        }
         col.into_any_element()
     }
 }
