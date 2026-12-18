@@ -5,14 +5,14 @@
 //!
 //! Top: the kind and what it is, the name, the state in a line, the big copies figure (the
 //! share while it downloads) with sent, size and peers beside it. Underline tabs: Overview
-//! (the upload chart for the half hour or the day, the copy milestones, the facts, where it
+//! (the upload chart from the half hour to the month, the copy milestones, the facts, where it
 //! lies, the .torrent file), Journal, Peers, Trackers, Files (only with more than one file),
 //! Options. Bottom: round buttons and the wide button, whose label follows the state
 //! ([`MainAct`]); only a finished download's «Открыть папку» and an error's way out are lit
 //! with the accent (round 13, «Ярко только по делу»).
 
 use crate::theme::KeyStop as _;
-use chrono::Timelike as _;
+use chrono::{Datelike as _, Timelike as _};
 use gpui_kit::{
     AnyElement, ClickEvent, ClipboardItem, Context, Div, FontWeight, Hsla,
     InteractiveElement as _,
@@ -22,7 +22,7 @@ use gpui_kit::{
 };
 
 use crate::{
-    api::{ContentHint, Kind, StateName, Torrent},
+    api::{ChartSpan, ContentHint, Kind, StateName, Torrent},
     format::{ago, bytes, duration, local, percent, ratio, speed},
     i18n::{L, Lang, count, lang},
     model::{DetailsTab, UiEvent},
@@ -37,7 +37,13 @@ use crate::{
 };
 
 use super::{
-    DetailsView, l2, pieces::piece_map, trackers::tracker_sub, ui, ui::text_width, unix_now,
+    DetailsView, l2,
+    long_chart::{bar_start, long_bars, long_caption, long_label},
+    pieces::piece_map,
+    trackers::tracker_sub,
+    ui,
+    ui::text_width,
+    unix_now,
 };
 
 /// The big figure and its unit.
@@ -1669,7 +1675,8 @@ impl DetailsView {
             .into_any_element()
     }
 
-    /// The upload by the minute (the half hour) or by the hour (the day).
+    /// The upload by the minute (the half hour), the hour (the day), the quarter of a day (the
+    /// week) or the day (the month).
     fn panel_chart(
         &self,
         t: &Torrent,
@@ -1680,8 +1687,15 @@ impl DetailsView {
         // A download still fetching shows what came in (the window's own count, minute by
         // minute: the engine counts the hours of uploads only); after 100 %, what went out.
         let receiving = t.kind == Kind::Intake && !t.finished;
-        let day = self.chart_day && !receiving;
+        let span = if receiving { ChartSpan::HalfHour } else { self.chart };
+        let (day, long) = (
+            span == ChartSpan::Day,
+            matches!(span, ChartSpan::Week | ChartSpan::Month),
+        );
         let now = unix_now();
+        // The quarter of a day, or the day, a bar of the long charts is (local, since 1970).
+        let days = self.days.as_ref().filter(|_| long);
+        let last_bar = days.map_or(0, |d| if span == ChartSpan::Week { d.end } else { d.end / 4 });
         let mut counted = 30;
         let mut vals: Vec<u64> = if receiving {
             let (v, c) = self
@@ -1694,10 +1708,12 @@ impl DetailsView {
             v
         } else if day {
             t.up_hours.clone()
+        } else if long {
+            days.map(|d| long_bars(d, span)).unwrap_or_default()
         } else {
             self.minutes.clone().unwrap_or_default()
         };
-        if !day && !receiving {
+        if span == ChartSpan::HalfHour && !receiving {
             // A torrent added within the half hour: the minutes before it belong to an earlier
             // life of the same torrent (removed and added again), not to this one.
             let n = vals.len();
@@ -1708,18 +1724,23 @@ impl DetailsView {
                 }
             }
         }
+        // The four names need about 210 px beside the title.
+        let narrow = self.room.is_some_and(|w| w < 300. * theme::fs(16.).as_f32() / 16.);
         let seg =
-            |id: &'static str, label: &str, on: bool, to_day: bool, cx: &mut Context<Self>| {
+            |id: &'static str, label: &str, to: ChartSpan, cx: &mut Context<Self>| {
+                let on = span == to;
                 let (hover, raise) = (p.text, p.raise);
                 div()
                     .id(id)
+                    .debug_selector(move || id.to_owned())
                     .h(px(22.))
-                    .px(px(8.))
+                    .px(px(if narrow { 6. } else { 8. }))
                     .rounded(theme::r(6.))
                     .flex()
                     .items_center()
-                    .text_size(theme::fs(11.5))
+                    .text_size(theme::fs(if narrow { 11. } else { 11.5 }))
                     .font_weight(FontWeight::MEDIUM)
+                    .whitespace_nowrap()
                     .cursor_pointer()
                     .key_stop()
                     .map(|d| {
@@ -1733,8 +1754,7 @@ impl DetailsView {
                     })
                     .child(label.to_owned())
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.chart_day = to_day;
-                        cx.notify();
+                        this.show_chart(to, cx);
                     }))
             };
         // Hours are counted for uploads only: a download has the half hour.
@@ -1745,8 +1765,10 @@ impl DetailsView {
                 .gap(px(1.))
                 .rounded(theme::r(8.))
                 .bg(p.raise_2)
-                .child(seg("panel-span-30", L("30 min", "30 мин"), !day, false, cx))
-                .child(seg("panel-span-day", L("Day", "Сутки"), day, true, cx))
+                .child(seg("panel-span-30", L("30 min", "30 мин"), ChartSpan::HalfHour, cx))
+                .child(seg("panel-span-day", L("Day", "Сутки"), ChartSpan::Day, cx))
+                .child(seg("panel-span-week", L("Week", "Неделя"), ChartSpan::Week, cx))
+                .child(seg("panel-span-month", L("Month", "Месяц"), ChartSpan::Month, cx))
                 .into_any_element()
         });
         let title = if receiving {
@@ -1778,7 +1800,9 @@ impl DetailsView {
         // The engine counts whole hours of the clock (unix time) and minutes back from the last
         // second it saw: the labels say exactly those spans, in local time.
         let label_of = |i: usize| -> String {
-            if day {
+            if long {
+                long_label(last_bar.saturating_sub((n - 1 - i) as u64), span)
+            } else if day {
                 let back = (n - 1 - i) as u64;
                 let start = (now / 3600).saturating_sub(back) * 3600;
                 let (s, e) = (local(start), local(start + 3600));
@@ -1803,7 +1827,7 @@ impl DetailsView {
             .h(px(CHART_H))
             .flex()
             .items_end()
-            .gap(px(if day { 3. } else { 2. }));
+            .gap(px(if day || span == ChartSpan::Week { 3. } else { 2. }));
         for (i, &v) in vals.iter().enumerate() {
             let h = if v == 0 {
                 2.
@@ -1821,6 +1845,7 @@ impl DetailsView {
             bars = bars.child(
                 div()
                     .id(SharedString::from(format!("panel-bar-{i}")))
+                    .debug_selector(move || format!("panel-bar-{i}"))
                     .flex_1()
                     .h(px(h))
                     .rounded_t(px(if v == 0 { 1. } else { 2. }))
@@ -1836,7 +1861,17 @@ impl DetailsView {
             );
         }
         let axis_label = |s: String| div().child(s);
-        let axis = if day {
+        let axis = if long {
+            let first = |i: usize| {
+                let date = bar_start(last_bar.saturating_sub((n - 1 - i) as u64), span).date();
+                format!("{}\u{a0}{}", date.day(), crate::format::month_short(date))
+            };
+            vec![
+                axis_label(first(0)),
+                axis_label(first(n / 2)),
+                axis_label(L("today", "сегодня").into()),
+            ]
+        } else if day {
             let first = label_of(0);
             let first = first.split('–').next().unwrap_or("").to_owned();
             let mid = label_of(n / 2);
@@ -1871,6 +1906,8 @@ impl DetailsView {
                 ),
                 (_, Lang::Ru) => format!("{} за {counted} мин, с открытия окна", bytes(total)),
             }
+        } else if let Some(d) = days {
+            long_caption(d, span, t.added_unix, now, total, peak.map(&label_of))
         } else if total == 0 {
             if day {
                 L(
@@ -1930,6 +1967,15 @@ impl DetailsView {
                 ),
         )
         .into_any_element()
+    }
+
+    /// Another span of the panel's chart; the long ones are asked of the engine at once.
+    fn show_chart(&mut self, span: ChartSpan, cx: &mut Context<Self>) {
+        self.chart = span;
+        if matches!(span, ChartSpan::Week | ChartSpan::Month) && self.days.is_none() {
+            self.restart(cx);
+        }
+        cx.notify();
     }
 
     /// The facts the top does not already say.

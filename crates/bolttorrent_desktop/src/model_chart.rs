@@ -6,7 +6,7 @@ use gpui_kit::{AsyncApp, Context, WeakEntity};
 use crate::{
     api::{ChartSpan, History, Sample, Snapshot},
     i18n::{L, Lang, lang},
-    model::{AppModel, ToastTone},
+    model::AppModel,
 };
 
 /// A chart that keeps a span of its own.
@@ -111,9 +111,8 @@ impl AppModel {
         }
         let wanted = self.long_spans();
         self.trends.retain(|(s, _)| wanted.contains(s));
-        if !self.is_demo()
-            && let Some(path) = self.prefs_path()
-        {
+        // The demo has no window.json of its own.
+        if let Some(path) = self.prefs_path() {
             let saved = self.prefs.charts.save_to(&path);
             self.prefs_saved(saved, cx);
         }

@@ -1471,6 +1471,15 @@ impl State {
                 &spell(2.4 * GB, 2 * 3600 + 900, 4),
                 t,
             );
+            // For the marks of the longer charts: the downloads that finished days ago, and one
+            // long loss of the adapter.
+            for (name, ago) in [("Sintel", 3600 * 20), ("Big Buck", 3600 * 70)] {
+                let t = find(&st, name);
+                ev(&mut st, ago, EventKind::DownloadDone, "Download complete", t);
+            }
+            const LONG_AGO: u64 = 86400 * 5 + 7000;
+            ev(&mut st, LONG_AGO, EventKind::AdapterLost, NO_ADAPTER, None);
+            ev(&mut st, LONG_AGO - 1500, EventKind::AdapterBack, "Adapter available again", None);
             let t = find(&st, "Moby");
             ev(
                 &mut st,

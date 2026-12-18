@@ -72,7 +72,7 @@ impl Life {
     fn at(&self, t: u64, out: &mut [(f64, f64)]) {
         // The last hours rise to the speeds the window opens with.
         let near = 1. - (self.now.saturating_sub(t) as f64 / (3. * HOUR as f64)).min(1.);
-        let shape = Self::shape(t) * 0.55 * (1. - near) + near;
+        let shape = Self::shape(t) * 0.8 * (1. - near) + near;
         let noise = 0.62 + 0.5 * drift(t, 1500, 5) + 0.26 * drift(t, 170, 6);
         // A download or two in a stretch of a few hours, more of them in the evening.
         let slot = t / (3 * HOUR);
@@ -123,13 +123,15 @@ impl State {
                     (t.t.info_hash.clone(), t.t.name.clone(), air, up, down)
                 })
                 .collect(),
-            up: self.torrents.iter().map(|t| t.up_base).sum(),
+            // The half hour the chart opens with, on the whole.
+            up: self.hist.up.iter().sum::<f64>() / self.hist.up.len().max(1) as f64,
         };
+        let half = self.fast_tens();
         let mut rates = vec![(0., 0.); life.who.len()];
         for span in [ChartSpan::Month, ChartSpan::Week, ChartSpan::Day, ChartSpan::Hours3] {
             let step = span.step();
-            // Looks at a few moments of each step.
-            let looks = (step / 300).clamp(5, 12);
+            // Looks at a few moments of each step; at every second of the shortest.
+            let looks = if step == 10 { 10 } else { (step / 300).clamp(5, 12) };
             let first = (now - span.secs()) / step + 1;
             for n in first..=now / step {
                 let at = n * step;
@@ -175,12 +177,31 @@ impl State {
                 let air_up = parts.iter().filter(|p| p.air).map(|p| p.up).sum();
                 let down = parts.iter().map(|p| p.down).sum();
                 let moved = Moved { up, air_up, down, disk: down };
-                let fast = if step > 10 { 1.18 } else { 1. };
-                let peak = peak.map(|p| (p * fast) as u64);
+                // The half hour is known by the second, the rest by the looks; the shortest
+                // step is its own peak.
+                let mut peak = peak.map(|p| p as u64);
+                if step == 10 || self.now - at < SPAN as u64 {
+                    peak = [0; 3];
+                }
+                for (_, tens) in half.iter().filter(|(t, _)| (at..at + step).contains(t)) {
+                    peak = std::array::from_fn(|i| peak[i].max(tens[i]));
+                }
                 self.trend.fill(step, at, secs.max(1), moved, peak, &parts);
             }
         }
         self.make_days(&life);
+    }
+
+    /// The half hour by ten seconds: when each begins, and its speeds up, of Air, and down.
+    fn fast_tens(&self) -> Vec<(u64, [u64; 3])> {
+        let first = self.now + 1 - self.hist.up.len() as u64;
+        (first.div_ceil(10)..self.now / 10)
+            .map(|n| {
+                let from = (n * 10 - first) as usize;
+                let mean = |v: &[f64]| (v[from..from + 10].iter().sum::<f64>() / 10.) as u64;
+                (n * 10, [mean(&self.hist.up), mean(&self.hist.air_up), mean(&self.hist.down)])
+            })
+            .collect()
     }
 
     /// The rates of a moment: of the chart's own seconds where it has them.

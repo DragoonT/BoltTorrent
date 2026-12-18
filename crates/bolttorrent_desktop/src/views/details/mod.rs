@@ -9,6 +9,7 @@
 mod copy_path;
 mod files;
 mod journal;
+mod long_chart;
 mod options;
 mod overview;
 mod pane;
@@ -41,8 +42,8 @@ use gpui_kit::{
 
 use crate::{
     api::{
-        Backend, Call, FileRow, Haves, Kind, PeerDetail, StateName, Torrent, TorrentInfo,
-        TrackerRow,
+        Backend, Call, ChartSpan, FileRow, Haves, Kind, PeerDetail, StateName, Torrent,
+        TorrentInfo, TrackerRow, UploadDays,
     },
     i18n::{L, Lang, lang},
     model::{AppModel, DetailsTab, ToastAction, ToastTone},
@@ -206,8 +207,10 @@ pub struct DetailsView {
     room: Option<f32>,
     /// The torrent's upload in each of the last 30 minutes (the panel's chart).
     minutes: Option<Vec<u64>>,
-    /// The panel's chart shows the last day by the hour instead of the half hour.
-    chart_day: bool,
+    /// Its upload by the quarter of a day, a month back; asked for while the chart shows it.
+    days: Option<UploadDays>,
+    /// What the panel's chart shows: the half hour, the day, the week or the month.
+    chart: ChartSpan,
     /// Always drawn as the pane, whatever the look: the details' own window (`views::popout`).
     pub always_docked: bool,
     /// That window is on screen (not minimized).
@@ -408,7 +411,8 @@ impl DetailsView {
             panel: false,
             room: None,
             minutes: None,
-            chart_day: false,
+            days: None,
+            chart: ChartSpan::HalfHour,
             always_docked: false,
             own_shown: true,
             seen: true,
@@ -581,6 +585,7 @@ impl DetailsView {
         self.own_open = Default::default();
         self.skip_blur = false;
         self.minutes = None;
+        self.days = None;
         self.moving = false;
         self.popup = None;
         self.popup_gone.set(None);
@@ -635,6 +640,14 @@ impl DetailsView {
                             })
                             .unwrap_or(false);
                         let mins = b.minutes(&hash).await;
+                        let long = |this: &mut Self| {
+                            matches!(this.chart, ChartSpan::Week | ChartSpan::Month)
+                        };
+                        let days = if this.update(cx, |this, _| long(this)).unwrap_or(false) {
+                            b.upload_days(&hash).await.ok()
+                        } else {
+                            None
+                        };
                         let haves = if want_pieces && n.is_multiple_of(2) {
                             Some(b.haves(&hash).await)
                         } else {
@@ -648,6 +661,9 @@ impl DetailsView {
                         let ok = this.update(cx, |this, cx| {
                             if let Ok(m) = mins {
                                 this.minutes = Some(m);
+                            }
+                            if days.is_some() {
+                                this.days = days;
                             }
                             if avail.is_some() {
                                 this.extra.avail = avail;

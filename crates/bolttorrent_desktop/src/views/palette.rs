@@ -11,10 +11,12 @@ use gpui_kit::{
 };
 
 use crate::{
-    api::{AfterDone, Kind, SpeedMode, StateName, Torrent},
+    api::{AfterDone, ChartSpan, Kind, SpeedMode, StateName, Torrent},
     format::{bytes, speed},
     i18n::{L, Lang, count, lang},
+    layout::Tile,
     model::{AppModel, Gate, SettingsSection, ViewMode},
+    model_chart::ChartAt,
     prefs::Look,
     present::{content_glyph, state_word},
     tabs::TabId,
@@ -64,6 +66,8 @@ enum PaletteAction {
     CycleTheme,
     ToggleLang,
     ToggleHero,
+    /// The speed tile's chart shows this much time.
+    Chart(ChartSpan),
     ToggleMini,
     ToggleView,
     OpenSearch,
@@ -515,6 +519,7 @@ impl PaletteView {
                 m.set_lang(next, cx);
             }
             PaletteAction::ToggleHero => m.toggle_hero_compact(cx),
+            PaletteAction::Chart(s) => m.set_chart(ChartAt::Tile, Some(s), cx),
             PaletteAction::ToggleMini => cx.defer(super::mini::toggle),
             PaletteAction::ToggleView => {
                 let next = match m.view {
@@ -544,6 +549,11 @@ impl PaletteView {
             PaletteAction::Detach(p) => cx.defer(move |cx| super::popout::toggle(cx, p)),
             PaletteAction::Arrange(edit) => m.edit_layout(edit, cx),
         });
+    }
+
+    #[cfg(test)]
+    pub fn look_for(&mut self, q: &str) {
+        self.query = q.to_owned();
     }
 
     /// Every command and torrent as it reads, for the tests of what the window says.
@@ -963,6 +973,30 @@ impl PaletteView {
                     subtitle: None,
                     shortcut: sc,
                     action,
+                });
+            }
+        }
+        // The spans of the speed tile's chart, where the tile is drawn; six more lines only for
+        // who looks for them.
+        let chart = !classic
+            && !compact
+            && arrangement.tablo.hero
+            && arrangement.tablo.tiles_of(mode).contains(&Tile::Speed);
+        for span in ChartSpan::ALL.into_iter().filter(|_| chart && !q.is_empty()) {
+            let title = AppModel::chart_command(span);
+            let kw = "speed chart graph time range period span history график скорость история \
+                      время период отрезок 30 минут 3 часа 12 часов 24 сутки день неделя месяц";
+            if matches(&title) || matches(kw) {
+                items.push(PaletteItem {
+                    group: Group::Actions,
+                    svg: Some("chart-column"),
+                    glyph: None,
+                    accent: None,
+                    title,
+                    subtitle: (span == m.chart_span())
+                        .then(|| L("shown now", "показан сейчас").to_owned()),
+                    shortcut: None,
+                    action: PaletteAction::Chart(span),
                 });
             }
         }

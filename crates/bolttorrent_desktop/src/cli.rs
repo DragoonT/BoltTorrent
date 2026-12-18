@@ -5,7 +5,7 @@
 use std::{ffi::OsString, path::PathBuf};
 
 use crate::{
-    api::{Kind, ThemePref, demo::Scenario},
+    api::{ChartSpan, Kind, ThemePref, demo::Scenario},
     appearance::Appearance,
     i18n::Lang,
     model::{SettingsSection, StartOptions, ViewMode},
