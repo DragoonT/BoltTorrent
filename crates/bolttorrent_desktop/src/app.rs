@@ -255,6 +255,7 @@ impl AppView {
         let details = cx.new(|cx| DetailsView::new(m.clone(), cx));
         let stats = cx.new(|cx| StatsView::new(m.clone(), cx));
         let (d, s) = (details.clone(), stats.clone());
+        let settings = cx.new(|cx| SettingsView::new(m.clone(), cx));
         let mut this = AppView {
             focus: cx.focus_handle(),
             mica,
@@ -279,11 +280,11 @@ impl AppView {
             links: cx.new(|cx| LinksView::new(m.clone(), cx)),
             edit: cx.new(|cx| EditView::new(m.clone(), cx)),
             logs: cx.new(|cx| LogsView::new(m.clone(), cx)),
-            settings: cx.new(|cx| SettingsView::new(m.clone(), cx)),
+            settings: settings.clone(),
             rss: cx.new(|cx| RssView::new(m.clone(), cx)),
             search: cx.new(|cx| SearchView::new(m.clone(), cx)),
             plugins: cx.new(|cx| PluginsDialog::new(m.clone(), cx)),
-            palette: cx.new(|cx| PaletteView::new(m.clone(), cx)),
+            palette: cx.new(|cx| PaletteView::new(m.clone(), cx).with_settings(settings, cx)),
             achievements: cx.new(|cx| AchievementsView::new(m.clone(), cx)),
             toasts: cx.new(|cx| ToastsView::new(m.clone(), cx)),
             classic: cx.new(|cx| ClassicView::new(m.clone(), d, s, cx)),

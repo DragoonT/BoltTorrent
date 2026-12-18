@@ -6,8 +6,9 @@ use gpui_kit::{Modifiers, MouseButton, TestAppContext};
 use super::{Win, click_first_row, open};
 use crate::{
     api::Kind,
+    i18n::L,
     layout::PaneDock,
-    model::{DetailsTab, PaneTab},
+    model::{DetailsTab, PaneTab, SettingsSection},
     prefs::Look,
 };
 
@@ -64,6 +65,46 @@ fn the_row_menus_lists_open_in_its_place_and_lead_back(cx: &mut TestAppContext) 
     let name = w.read(|m| m.torrent(&hash).unwrap().name.clone());
     assert_eq!(w.clipboard(), Some(name));
     assert!(!w.drawn("row-menu"));
+}
+
+#[gpui_kit::test]
+fn the_palette_finds_the_rows_of_settings(cx: &mut TestAppContext) {
+    for look in [Look::Tablo, Look::Classic] {
+        let mut w = open(cx, look);
+        let mut go = |typed: &str| {
+            w.keys("ctrl-p");
+            w.type_text(typed);
+            w.frames(2);
+            w.keys("enter");
+            w.frames(8);
+            let at = w.read(|m| m.settings_open.then_some(m.settings_section));
+            let lit: Vec<bool> = ["set-in-port-row", "set-num-ShutdownSecs"]
+                .into_iter()
+                .map(|id| {
+                    let vh = w.cx.update(|window, _| window.viewport_size().height);
+                    w.cx.debug_bounds(id)
+                        .is_some_and(|b| b.top() > gpui_kit::px(0.) && b.bottom() < vh)
+                })
+                .collect();
+            let rss = w.read(|m| m.rss_open);
+            w.update_model(|m, cx| {
+                m.open_settings(false, None, cx);
+                m.open_rss(false, cx);
+            });
+            (at, lit, rss)
+        };
+        // «порт» inside «экспорт» is not it: the setting called so comes first.
+        let (at, lit, _) = go(L("port", "порт"));
+        assert_eq!(at, Some(SettingsSection::Network), "{look:?}");
+        assert!(lit[0], "{look:?}: its row is in sight");
+        // Each word may start its own; the row lies far down its page.
+        let (at, lit, _) = go(L("wait quit", "ждать выход"));
+        assert_eq!(at, Some(SettingsSection::Advanced), "{look:?}");
+        assert!(lit[1], "{look:?}: the page is brought to it");
+        // A command is still a command.
+        let (at, _, rss) = go("rss");
+        assert!(at.is_none() && rss, "{look:?}");
+    }
 }
 
 #[gpui_kit::test]

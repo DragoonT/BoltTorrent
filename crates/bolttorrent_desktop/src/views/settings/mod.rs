@@ -27,6 +27,7 @@ mod connections;
 mod defaults;
 mod disk;
 mod downloads;
+pub(in crate::views) mod found;
 mod general;
 pub(in crate::views) mod help;
 mod layout;

@@ -2612,8 +2612,18 @@ impl AppModel {
     }
 
     fn open_network_at(&mut self, row: &str, cx: &mut Context<Self>) {
+        self.open_settings_at(SettingsSection::Network, row, cx);
+    }
+
+    /// Settings at `section`, brought to its row `row` (an id), which lights up for a moment.
+    pub fn open_settings_at(
+        &mut self,
+        section: SettingsSection,
+        row: &str,
+        cx: &mut Context<Self>,
+    ) {
         self.settings_start = Some(format!("jump:{row}"));
-        self.open_settings(true, Some(SettingsSection::Network), cx);
+        self.open_settings(true, Some(section), cx);
     }
 
     /// Settings → Network, from the connection in the title and the status bar; Air without its
