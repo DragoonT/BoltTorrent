@@ -35,9 +35,10 @@ use crate::{
         WindowShare,
     },
     app::CloseTop,
-    format::{NB, ago, bytes, clock, duration, local, month_short, speed, speed_parts},
+    format::{NB, bytes, clock, duration, local, month_short, speed, speed_parts},
     i18n::{L, Lang, count, lang, plural},
     layout::Tile,
+    miles::{Place, left_to, mile},
     model::{self, AppModel, Brush, SettingsSection},
     motion,
     present::{EventTone, after_colon, engine_text, event_for, event_text, event_tone},
@@ -898,8 +899,8 @@ enum Smalls {
     },
     Air {
         adapter: AdapterInfo,
-        copies: Option<f32>,
-        first_copy: Option<u64>,
+        /// The bytes given and the bytes of all the torrents; None without any.
+        copies: Option<(u64, u64)>,
     },
 }
 
@@ -1287,8 +1288,7 @@ impl Render for HeroView {
                 let sent: u64 = list.iter().map(|t| t.uploaded_bytes).sum();
                 Smalls::Air {
                     adapter,
-                    copies: (size > 0).then(|| sent as f32 / size as f32),
-                    first_copy: list.iter().filter_map(|t| t.first_copy_unix).max(),
+                    copies: (size > 0).then_some((sent, size)),
                 }
             }
         };
@@ -1649,10 +1649,10 @@ impl Render for HeroView {
             Smalls::Air {
                 adapter,
                 copies,
-                first_copy,
             } => {
-                let (copies_num, copies_unit) = match copies {
-                    Some(c) => split_sign(&crate::format::ratio(c as f64)),
+                let given = copies.map(|(sent, size)| sent as f64 / size as f64);
+                let (copies_num, copies_unit) = match given {
+                    Some(c) => split_sign(&crate::format::ratio(c)),
                     None => ("—".to_owned(), String::new()),
                 };
                 let copies_led = figure(
@@ -1683,25 +1683,25 @@ impl Render for HeroView {
                 } else {
                     adapter.status.split(" · ").map(str::to_owned).collect()
                 };
-                // The first full copy as the rest of the window writes a time ("ср в 02:12",
-                // "2 окт"), or shorter ("ср") when the line has no room for it.
-                let first_label = L("first full copy", "первая копия");
-                let first_copy = first_copy.map_or_else(
-                    || "—".to_owned(),
-                    |t| {
-                        let now = now_unix();
-                        let long = ago(t, now);
-                        let need =
-                            text_width(window, first_label, theme::fs(11.), FontWeight::NORMAL)
-                                + 6.
-                                + text_width(window, &long, theme::fs(11.), FontWeight::SEMIBOLD);
-                        if need <= small_room() {
-                            long
-                        } else {
-                            crate::format::when(t, now)
-                        }
-                    },
-                );
+                // The road of copies, for all the torrents together: to the next milestone.
+                let road = copies.zip(given).and_then(|((sent, size), c)| {
+                    let at = Place::of(c);
+                    let m = at.next?;
+                    let left = crate::format::bytes(left_to(m, size, sent));
+                    let (to, left) = match lang() {
+                        Lang::En => (format!("to {}", mile(m)), format!("{left} more")),
+                        Lang::Ru => (format!("до {}", mile(m)), format!("ещё {left}")),
+                    };
+                    Some(
+                        div()
+                            .mt_auto()
+                            .flex()
+                            .flex_col()
+                            .gap(px(8.))
+                            .child(meters::road(&at, 8., 6., &p).w_full())
+                            .child(tile_foot(&to, left, false, &p)),
+                    )
+                });
                 // Tighter than the other tiles: a lost adapter needs two lines of status and two
                 // of note. Bigger text leaves the note fewer lines (the tile does not grow): what
                 // it may take is the tile's height less its padding and hairline, the head, the
@@ -1825,7 +1825,7 @@ impl Render for HeroView {
                         &p,
                     ))
                     .child(readout(copies_led, copies_unit, small_size(), &p))
-                    .child(tile_foot(first_label, first_copy, false, &p));
+                    .children(road);
                 vec![
                     (Tile::Adapter, adapter_tile.into_any_element()),
                     (Tile::Copies, copies_tile.into_any_element()),

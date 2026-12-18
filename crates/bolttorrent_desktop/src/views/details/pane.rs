@@ -460,6 +460,17 @@ impl DetailsView {
                 format!("{} → goal {}", two(copies(t)), two(r as f64)),
                 format!("{} → цель {}", two(copies(t)), two(r as f64)),
             ),
+            // Without a limit the road goes on: the rank, and what is left to the next milestone.
+            None if t.finished || t.kind == Kind::Air => {
+                let at = crate::miles::Place::of(copies(t));
+                let rank = at.rank().map(|r| format!(" · {}", r.name())).unwrap_or_default();
+                let left = at.next.map(|m| {
+                    let left = bytes(crate::miles::left_to(m, t.selected_bytes, t.uploaded_bytes));
+                    let m = crate::miles::mile(m);
+                    l2(format!(" · {left} to {m}"), format!(" · до {m} ещё {left}"))
+                });
+                format!("{}{rank}{}", two(copies(t)), left.unwrap_or_default())
+            }
             None => two(copies(t)),
         };
         let (cs, ss) = crate::views::classic::seeds(t);
@@ -557,7 +568,7 @@ impl DetailsView {
                 let (row, col) = (i / 3, i % 3);
                 // The words people may not know: what they mean, and how to read the figures.
                 let help = match i {
-                    5 => Some(Explain::new("pane-ratio", &[Term::Ratio], p)),
+                    5 => Some(Explain::new("pane-ratio", &[Term::Ratio, Term::Miles], p)),
                     6 => Some(Explain::new("pane-seeds", &[Term::Seed], p).note(L(
                         "“3 of 12”: you are connected to 3, the tracker counts 12 in all.",
                         "«3 из 12» — вы соединены с тремя, всего трекер насчитал двенадцать.",
@@ -643,6 +654,8 @@ impl DetailsView {
                                 cx,
                             );
                         }));
+                } else if i == 5 && (t.finished || t.kind == Kind::Air) {
+                    cell = cell.tooltip(ui::tip(crate::miles::title(t, now)));
                 } else if v.chars().count() > 18 {
                     cell = cell.tooltip(ui::tip(full));
                 }

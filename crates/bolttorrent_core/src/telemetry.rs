@@ -8,11 +8,11 @@ use anyhow::Context;
 use chrono::{DateTime, Local, NaiveDate};
 
 use crate::{
+    miles::copy_milestones,
     status::{Event, EventKind, History, Sample, WindowShare, sanitize},
     store::{AirHours, CopyMark, Kind, Seed, UpDown, save_json},
 };
 
-const COPY_MILESTONES: [u32; 10] = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000];
 const EVENT_CAP: usize = 1000;
 /// What comes by the hundred (a list of dead trackers, the checks of every start) leaves a full
 /// journal before anything else does, until this many of the kind are left.
@@ -293,7 +293,7 @@ impl Telemetry {
     ) -> bool {
         let total = seed.uploaded_total.checked_div(selected_bytes).unwrap_or(0);
         let first_copy_unix = seed.first_copy_unix;
-        let reached = COPY_MILESTONES.into_iter().take_while(|&copies| {
+        let reached = copy_milestones().take_while(|&copies| {
             u64::from(copies) <= total || (copies == 1 && first_copy_unix.is_some())
         });
         if seed.copy_marks_since.is_none() {
@@ -667,6 +667,14 @@ mod tests {
             (210, 110, &[2][..], EventKind::Copies, "2"),
             (510, 120, &[5][..], EventKind::Copies, "5"),
             (5000, 130, &[10, 20, 50][..], EventKind::Copies, "50"),
+            // The marks do not stop at a thousand.
+            (
+                210_000,
+                140,
+                &[100, 200, 500, 1000, 2000][..],
+                EventKind::Copies,
+                "2000",
+            ),
         ] {
             let revision = telemetry.events_rev();
             let previous_marks = seed.copy_marks.len();

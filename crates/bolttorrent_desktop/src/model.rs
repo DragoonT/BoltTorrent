@@ -24,6 +24,7 @@ use crate::{
     format::{duration, speed},
     i18n::{L, Lang, lang},
     layout::{Column, Layout, Panel},
+    miles::{Grown, Rank},
     prefs::{LastOpen, Look, Prefs},
     tabs::{TabId, Tabs},
 };
@@ -396,6 +397,8 @@ pub struct Toast {
     pub power: Option<AfterDone>,
     /// Achievements it announces, with their badges (`views::achievements`); empty for a note.
     pub awards: Vec<Award>,
+    /// An icon of the set in place of the dot: what the note is about.
+    pub icon: Option<&'static str>,
 }
 
 impl Toast {
@@ -620,6 +623,10 @@ pub struct AppModel {
     /// The main window is on screen (not hidden in the tray, minimized or covered): the views'
     /// own loads (piece maps, peers, files) wait while it is not.
     pub shown: bool,
+    /// The torrents whose new rank no note has told of yet, and the note that is out with the
+    /// ones it names (`miles::grown`).
+    grown: Vec<Grown>,
+    grown_toast: Option<(u64, Vec<Grown>)>,
     /// The lock, the open question and the refresh interval (`views::session_ctl`).
     pub win: crate::views::session_ctl::WindowState,
     /// New versions of BoltTorrent (`model_update.rs`).
@@ -746,6 +753,8 @@ impl AppModel {
             start: Some(start),
             layout_save: None,
             shown: true,
+            grown: Vec::new(),
+            grown_toast: None,
             win: Default::default(),
             update: Default::default(),
             update_watch: Default::default(),
@@ -1144,7 +1153,11 @@ impl AppModel {
                 }
                 self.drop_missing_targets(&s);
                 let was = self.merged();
+                if let Some(old) = self.snap.as_deref() {
+                    self.grown.extend(crate::miles::grown(old, &s));
+                }
                 self.snap = Some(s);
+                self.tell_grown(cx);
                 self.settle_mode();
                 self.relist(was);
                 self.settle_engine_edits();
@@ -1403,9 +1416,61 @@ impl AppModel {
                 // What was earned meanwhile is greeted now.
                 let list = std::mem::take(&mut self.achievements);
                 self.set_achievements(list, cx);
+                self.tell_grown(cx);
                 cx.notify();
             }
         }
+    }
+
+    /// One note for the torrents that reached a new rank: those that come while it is still out
+    /// join it, and those of the time the window was away wait until it is back. Settings →
+    /// Notifications can turn it off.
+    fn tell_grown(&mut self, cx: &mut Context<Self>) {
+        if !self.shown || self.grown.is_empty() {
+            return;
+        }
+        let news = std::mem::take(&mut self.grown);
+        let call = self.backend.alerts();
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            if call.await.is_ok_and(|a| a.show && a.ranks) {
+                let _ = this.update(cx, |m, cx| m.grown_note(news, cx));
+            }
+        })
+        .detach();
+    }
+
+    fn grown_note(&mut self, news: Vec<Grown>, cx: &mut Context<Self>) {
+        let mut list = match self.grown_toast.take() {
+            Some((id, told)) if self.toasts.iter().any(|t| t.id == id) => {
+                self.dismiss(id, cx);
+                told
+            }
+            _ => Vec::new(),
+        };
+        // A torrent that grew twice in that time is named once, as it is now.
+        list.retain(|g| !news.iter().any(|n| n.hash == g.hash));
+        list.extend(news);
+        let open = match list.as_slice() {
+            [one] => {
+                let hash = one.hash.clone();
+                Some(ToastAction {
+                    label: L("Open", "Открыть").to_owned(),
+                    run: Rc::new(move |m: &mut AppModel, cx: &mut Context<AppModel>| {
+                        if m.torrent(&hash).is_some() {
+                            m.open_details(Some(hash.clone()), Some(DetailsTab::Overview), cx);
+                        }
+                    }),
+                })
+            }
+            _ => None,
+        };
+        let text = crate::miles::grown_text(&list);
+        let top = list.iter().map(|g| g.rank).max();
+        let id = self.toast(text, ToastTone::Ok, Some(9), open, cx);
+        if let Some(t) = self.toasts.iter_mut().find(|t| t.id == id) {
+            t.icon = top.map(Rank::icon);
+        }
+        self.grown_toast = Some((id, list));
     }
 
     /// `kind` while Air is on; with Air off everything belongs to the regular network.
@@ -2984,6 +3049,7 @@ impl AppModel {
             ttl,
             power: None,
             awards: Vec::new(),
+            icon: None,
         });
         // Keep four; drop the oldest plain ones first, so a countdown with its Cancel stays.
         while self.toasts.len() > 4 {
@@ -3202,6 +3268,19 @@ impl AppModel {
         // Not in "all": the toasts' own picture keeps its note, error and countdown.
         if which == "achievement" {
             self.demo_achievement_toasts(cx);
+        }
+        if which == "rank" {
+            let list: Vec<Grown> = (self.snap.iter().flat_map(|s| &s.torrents))
+                .filter_map(|t| {
+                    Some(Grown {
+                        hash: t.info_hash.clone(),
+                        name: t.name.clone(),
+                        rank: Rank::of(crate::present::copies(t))?,
+                    })
+                })
+                .take(3)
+                .collect();
+            self.grown_note(list, cx);
         }
     }
 }

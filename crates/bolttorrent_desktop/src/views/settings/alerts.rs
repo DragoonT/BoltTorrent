@@ -1025,6 +1025,18 @@ impl SettingsView {
             p,
             cx,
         );
+        let ranks = self.alert_check(
+            "set-al-ranks",
+            L("A torrent has grown", "Раздача подросла"),
+            L(
+                "A note in BoltTorrent's own window when a torrent reaches 1, 10, 100, 1000 or 10,000 copies.",
+                "Записка в\u{a0}окне BoltTorrent, когда раздача отдала 1, 10, 100, 1000 или 10\u{a0}000 копий",
+            ),
+            &a,
+            |a| &mut a.ranks,
+            p,
+            cx,
+        );
         let windows = ui::Group::new(L("Windows notifications", "Уведомления Windows"))
             .icon("bell-ring")
             .about(L(
@@ -1036,7 +1048,8 @@ impl SettingsView {
             .row(done)
             .rows(self.air_on(cx).then_some(adapter))
             .row(io)
-            .row(tracker);
+            .row(tracker)
+            .row(ranks);
 
         // ---- programs -----------------------------------------------------------------------
         let on_added = self.program_row(Prog::Added, a.run_on_added.clone(), p, window, cx);

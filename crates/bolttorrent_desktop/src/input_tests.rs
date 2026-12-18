@@ -36,6 +36,8 @@ mod vpn;
 mod keyboard;
 /// Selection, filtering and row commands on the demo engine.
 mod list;
+/// Round 25: the road of copies.
+mod miles;
 /// Round 14: «Что починить» and the two halves for dropped files.
 mod troubles;
 /// Round 14, ideas 2 and 4: «Здоровье Эфира» and the health mark in a row.

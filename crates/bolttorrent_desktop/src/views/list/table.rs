@@ -49,7 +49,7 @@ use super::{
     Frame, ListView, PopupKind,
     columns::{Fitted, NAME_EASY, NAME_LEAST, Name, Want, cut_middle, fit},
     menu::pause_label,
-    row::{copies_title, progress_title},
+    row::progress_title,
     sort::{errors_heading, key_of, marked, share_of, starts},
     ui::{icon, mix_over, tip},
 };
@@ -72,6 +72,8 @@ const UNIT_GAP: f32 = 3.;
 const ARROW: f32 = 12.;
 /// The bar of the progress cell: its least length, how much longer a wide window makes it.
 const BAR: f32 = 68.;
+/// Among seeds alone: the room for the mark of what a torrent has grown into.
+const BAR_SEEDS: f32 = 90.;
 const BAR_MORE: f32 = 70.;
 const BAR_H: f32 = 5.;
 /// The day's chart.
@@ -444,7 +446,8 @@ impl ListView {
             Column::Progress => {
                 more = BAR_MORE;
                 let (num, sign) = self.share_w(window);
-                BAR + 8. + num + 2. + sign
+                let bar = if has.part { BAR } else { BAR_SEEDS };
+                bar + 8. + num + 2. + sign
             }
             Column::Day => {
                 more = DAY_MORE;
@@ -787,20 +790,19 @@ impl ListView {
 
     /// The bar and its figure: how much of a download is here, how many copies of what is whole
     /// went out. What stands is paler.
-    fn progress(&self, t: &Torrent, (num_w, sign_w): (f32, f32), p: &Palette) -> Div {
+    fn progress(&self, t: &Torrent, w: f32, (num_w, sign_w): (f32, f32), p: &Palette) -> Div {
+        let room = w - 2. * PAD - 8. - num_w - 2. - sign_w;
         let still = !matches!(
             t.state,
             StateName::Seeding | StateName::Downloading | StateName::Checking | StateName::Moving
         );
         let (bar, text, nothing) = if whole(t) {
             let c = copies(t);
-            let past = meters::ink_soft(p);
-            let bar = meters::miles(c as f32, 2., BAR_H, p.text, past, p.piece_miss);
-            (bar, ratio(c), c <= 0.)
+            (meters::copies_strip(c, room, p), ratio(c), c <= 0.)
         } else {
             let share = share_of(t).0;
             let bar = meters::meter(share as f32, BAR_H, p.text, p.piece_miss);
-            (bar, percent(share), share <= 0.)
+            (div().w(px(room)).child(bar.w_full()), percent(share), share <= 0.)
         };
         let (num, sign) = split_sign(&text);
         let ink = match (nothing, still) {
@@ -813,11 +815,8 @@ impl ListView {
             .flex()
             .items_center()
             .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .when(still, |d| d.opacity(0.55))
-                    .child(bar.w_full()),
+                bar.flex_shrink_0()
+                    .when(still, |d| d.opacity(0.55)),
             )
             .child(
                 div()
@@ -854,6 +853,7 @@ impl ListView {
         t: &Torrent,
         f: &Frame,
         look: &Look,
+        w: f32,
         p: &Palette,
     ) -> Option<AnyElement> {
         let text = |s: String, ink: Hsla| {
@@ -873,7 +873,7 @@ impl ListView {
                     },
                 )
             }
-            Column::Progress => Some(self.progress(t, look.share_w, p).into_any_element()),
+            Column::Progress => Some(self.progress(t, w, look.share_w, p).into_any_element()),
             Column::Day => day_chart(t, 15., p).map(|c| c.w_full().into_any_element()),
             Column::Peers if t.peers_connected == 0 => None,
             Column::Peers => text(t.peers_connected.to_string(), p.text_2),
@@ -1165,7 +1165,7 @@ impl ListView {
             .children(ground.map(|c| div().absolute().top_0().left_0().size_full().bg(c)))
             .child(name_cell);
         for &(c, w) in &self.table.fitted.cols {
-            let cell = cell_box(c, w).children(self.cell(c, t, f, look, p));
+            let cell = cell_box(c, w).children(self.cell(c, t, f, look, w, p));
             let hint = if tips { cell_hint(c, t, f.now) } else { None };
             line = line.child(match hint {
                 Some(s) => cell
@@ -1367,7 +1367,7 @@ fn cell_hint(c: Column, t: &Torrent, now: u64) -> Option<String> {
             let e = t.error.as_deref().filter(|_| t.state == StateName::Error)?;
             Some(engine_text(e))
         }
-        Column::Progress if whole(t) => Some(copies_title(t)),
+        Column::Progress if whole(t) => Some(crate::miles::title(t, now)),
         Column::Progress => Some(progress_title(t)),
         Column::Day if day_sent(t) == 0 => None,
         c => cell_tip(c, t, now),

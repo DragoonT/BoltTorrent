@@ -208,6 +208,8 @@ pub struct DetailsView {
     minutes: Option<Vec<u64>>,
     /// The panel's chart shows the last day by the hour instead of the half hour.
     chart_day: bool,
+    /// The copy milestones of the tenfolds before this one are unfolded.
+    miles_open: bool,
     /// Always drawn as the pane, whatever the look: the details' own window (`views::popout`).
     pub always_docked: bool,
     /// That window is on screen (not minimized).
@@ -409,6 +411,7 @@ impl DetailsView {
             room: None,
             minutes: None,
             chart_day: false,
+            miles_open: false,
             always_docked: false,
             own_shown: true,
             seen: true,

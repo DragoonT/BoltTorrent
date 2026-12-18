@@ -19,6 +19,7 @@ pub enum Term {
     Requests,
     Slow,
     Ratio,
+    Miles,
     SeedTime,
     SuperSeed,
     Tracker,
@@ -251,6 +252,18 @@ pub fn help(t: Term) -> Help {
                 "Private trackers often ask you to keep it at 1.0× or more.",
                 "Закрытые трекеры часто требуют держать рейтинг не ниже 1,0×.",
             )),
+        ),
+        Miles => h(
+            L("Copies and milestones", "Копии и вехи"),
+            L(
+                "How many times the whole torrent has gone out, which other programs call the ratio. The milestones never end: 1×, 2×, 5×, 10×, 20×, 50×, 100× and on.",
+                "Сколько раз раздача ушла целиком, в других программах это рейтинг. Вехи не кончаются: 1×, 2×, 5×, 10×, 20×, 50×, 100× и дальше.",
+            ),
+            Some(L(
+                "With copies the torrent grows: a Sprout at 1×, a Tree at 10×, a Grove at 100×, a Forest at 1000×, a Taiga at 10,000×.",
+                "С каждой копией раздача растёт: на 1× она Росток, на 10× Дерево, на 100× Роща, на 1000× Лес, на 10 000× Тайга.",
+            )),
+            None,
         ),
         SeedTime => h(
             L("Seeding time", "Время раздачи"),
@@ -905,7 +918,7 @@ mod tests {
         let _g = crate::i18n::TEST_LOCK.lock();
         use Term::*;
         let all = [
-            Peer, Seed, Piece, Availability, Slot, Requests, Slow, Ratio, SeedTime, SuperSeed, Tracker, Tiers, Announce,
+            Peer, Seed, Piece, Availability, Slot, Requests, Slow, Ratio, Miles, SeedTime, SuperSeed, Tracker, Tiers, Announce,
             AnnounceAddr, Dht, Pex, DhtNodes, Lsd, Utp, LanPeers, Overhead, Port, Upnp,
             Encryption, Adapter, Networks, Reach, Anonymous, Proxy, Blocklist, Cidr, Prealloc,
             QbExt, Watch, Torznab, Jackett, ApiKey, Plugins, RssRules, Repack, EpisodeFilter,

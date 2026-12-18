@@ -222,7 +222,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                 out.scenario = Scenario::parse(&value("a scenario")?).ok_or_else(|| {
                     bad(
                         &key,
-                        "normal, lost, empty, starting, firstday, noadapter, troubles, or unwell",
+                        "normal, lost, empty, starting, firstday, noadapter, troubles, unwell, or miles",
                     )
                 })?
             }
@@ -337,10 +337,11 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                 out.start.indexers_none = true;
             }
             "--toast" => {
-                const TOASTS: [&str; 5] = ["countdown", "error", "info", "achievement", "all"];
-                let v = value("countdown, error, info, achievement, or all")?;
+                const TOASTS: [&str; 6] =
+                    ["countdown", "error", "info", "achievement", "rank", "all"];
+                let v = value("countdown, error, info, achievement, rank, or all")?;
                 if !TOASTS.contains(&v.as_str()) {
-                    return Err(bad(&key, "countdown, error, info, achievement, or all"));
+                    return Err(bad(&key, "countdown, error, info, achievement, rank, or all"));
                 }
                 out.start.toast = Some(v);
             }
