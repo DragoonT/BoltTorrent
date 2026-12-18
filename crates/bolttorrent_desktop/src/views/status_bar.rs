@@ -9,19 +9,21 @@ use std::time::Duration;
 
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
-    App, AsyncApp, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
-    WeakEntity, Window, div, prelude::FluentBuilder as _, px,
+    App, AsyncApp, ClickEvent, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
+    MouseButton, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
+    Styled as _, WeakEntity, Window, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
     api::{ConnStat, Link, SessionStats, SpeedMode},
+    app::CloseTop,
     format::{bytes, duration, speed},
     i18n::{L, Lang, lang},
-    model::{AppModel, SettingsSection},
+    model::AppModel,
     theme::{self, glyph, size},
     views::{
         classic::drive_of,
+        speed_menu::{SpeedMenu, kib},
         tablo::{anim::pressed, text_width},
     },
 };
@@ -126,6 +128,8 @@ pub struct StatusBarView {
     stats: Option<SessionStats>,
     /// The disk of the downloads' folder and the room left on it, asked every 30 s.
     free: Option<(String, u64)>,
+    /// The speed menu over the limits.
+    speed: SpeedMenu,
 }
 
 impl StatusBarView {
@@ -179,7 +183,7 @@ impl StatusBarView {
             }
         })
         .detach();
-        Self { model, stats: None, free: None }
+        Self { model, stats: None, free: None, speed: SpeedMenu::default() }
     }
 }
 
@@ -204,12 +208,6 @@ fn sep(_: &theme::Palette) -> gpui_kit::Div {
     div().w(px(4.)).flex_shrink_0()
 }
 
-fn kib(n: u32) -> String {
-    match lang() {
-        Lang::En => format!("{n} KB/s"),
-        Lang::Ru => format!("{n} КБ/с"),
-    }
-}
 
 fn conn(c: &ConnStat) -> String {
     if c.attempts == 0 {
@@ -230,7 +228,8 @@ impl Render for StatusBarView {
         let (down, up) = snap.map_or((0, 0), |s| (s.down_bps, s.up_bps));
         let up_link =
             snap.is_some_and(|s| matches!(s.link, Link::Up { .. }) || s.intake_link.is_up());
-        let settings = snap.map(|s| s.settings.clone());
+        // With a change that is still on its way: the limits answer their menu at once.
+        let settings = m.engine_now();
         let ru = lang() == Lang::Ru;
 
         // The texts of the parts first, then which of them fit (`keep`).
@@ -433,32 +432,52 @@ impl Render for StatusBarView {
         if let Some(limits) = limits.filter(|_| keep.limits) {
             let amber_hover = p.amber.opacity(0.14);
             let amber_press = pressed(amber_hover, p.amber);
+            let open = self.speed.is_open();
             bar = bar.child(
-                part(
-                    "sb-limits",
-                    L(
-                        "Speed limits are in Settings, under Speed (click to open)",
-                        "Пределы скорости — в настройках, раздел «Скорость» (нажмите, чтобы открыть)",
+                div()
+                    .id("sb-limits")
+                    .debug_selector(|| "sb-limits".into())
+                    .relative()
+                    .flex()
+                    .flex_shrink_0()
+                    .items_center()
+                    .gap_1()
+                    .px(px(6.))
+                    .h(px(22.))
+                    .rounded(theme::r(4.))
+                    .text_color(p.amber)
+                    .cursor_pointer()
+                    .key_stop()
+                    .when(open, |s| s.bg(amber_press))
+                    .when(!open, |s| {
+                        s.hover(move |s| s.bg(amber_hover)).tooltip(tip(L(
+                            "Speed limits: click to change them",
+                            "Пределы скорости: щёлкните, чтобы сменить",
+                        )))
+                    })
+                    .active(move |s| s.bg(amber_press))
+                    // On the press, so that a second one puts the menu away.
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, window, cx| {
+                            cx.stop_propagation();
+                            window.prevent_default();
+                            let model = this.model.clone();
+                            SpeedMenu::press(this, |v| &mut v.speed, &model, true, window, cx);
+                        }),
                     )
-                    .to_owned(),
-                )
-                .px(px(6.))
-                .h(px(22.))
-                .rounded(theme::r(4.))
-                .text_color(p.amber)
-                .cursor_pointer()
-                .key_stop()
-                .hover(move |s| s.bg(amber_hover))
-                .active(move |s| s.bg(amber_press))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.model.update(cx, |m, cx| {
-                        m.open_settings(true, Some(SettingsSection::Speed), cx)
-                    });
-                }))
-                .child(theme::svg_icon("gauge", 12., p.amber))
-                .child(limits),
+                    .on_click(cx.listener(|this, e: &ClickEvent, window, cx| {
+                        if matches!(e, ClickEvent::Keyboard(_)) {
+                            let model = this.model.clone();
+                            SpeedMenu::press(this, |v| &mut v.speed, &model, true, window, cx);
+                        }
+                    }))
+                    .child(self.speed.probe())
+                    .child(theme::svg_icon("gauge", 12., p.amber))
+                    .child(limits),
             );
         }
+        let menu = self.speed.draw("sb-speed-menu", true, window, cx);
 
         let (hover_bg, hover_fg) = (p.raise_2, p.text);
         let press = pressed(hover_bg, hover_fg);
@@ -496,7 +515,7 @@ impl Render for StatusBarView {
                 .child(free),
             );
         }
-        bar.child(
+        let bar = bar.child(
             div()
                 .id("sb-log")
                 .flex()
@@ -517,7 +536,19 @@ impl Render for StatusBarView {
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.model.update(cx, |m, cx| m.open_logs(true, cx));
                 })),
-        )
+        );
+        // The bar cuts what runs past its edge; the menu stands over the window.
+        div()
+            .id("status-bar")
+            .w_full()
+            .flex_shrink_0()
+            .on_action(cx.listener(|this, _: &CloseTop, _, cx| {
+                if !this.speed.close(cx) {
+                    cx.propagate();
+                }
+            }))
+            .child(bar)
+            .children(menu)
     }
 }
 

@@ -1810,6 +1810,37 @@ pub fn menu_title(text: &'static str) -> gpui_kit::component::menu::PopupMenuIte
         .disabled(true)
 }
 
+/// A gpui-kit menu's line with its shortcut faint on the right, as Tablo's own menu shows it.
+pub fn menu_hinted(
+    label: impl Into<SharedString>,
+    keys: &'static str,
+    disabled: bool,
+) -> gpui_kit::component::menu::PopupMenuItem {
+    use gpui_kit::{ParentElement as _, Styled as _, div};
+    let label = label.into();
+    let name = label.clone();
+    gpui_kit::component::menu::PopupMenuItem::element(move |_, cx| {
+        let p = colors(cx);
+        div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(16.))
+            .child(div().min_w_0().truncate().child(label.clone()))
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .text_size(fs(11.5))
+                    .text_color(if disabled { p.faint } else { p.text_3 })
+                    .child(crate::keys::shown(keys)),
+            )
+    })
+    .accessibility_label(name)
+    .disabled(disabled)
+}
+
 /// An icon of the set (`crate::icons`) by its key (e.g. `"folder"`), as a line, in a fixed colour,
 /// at `size` snapped to 12 / 16 / 20 / 24.
 pub fn svg_icon(name: &str, size: f32, color: Hsla) -> gpui_kit::Div {

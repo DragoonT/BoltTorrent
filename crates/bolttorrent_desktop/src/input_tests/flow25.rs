@@ -5,7 +5,7 @@ use gpui_kit::{Modifiers, MouseButton, TestAppContext};
 
 use super::{Win, click_first_row, open};
 use crate::{
-    api::Kind,
+    api::{Kind, SpeedMode},
     i18n::L,
     layout::PaneDock,
     model::{DetailsTab, PaneTab, SettingsSection},
@@ -105,6 +105,52 @@ fn the_palette_finds_the_rows_of_settings(cx: &mut TestAppContext) {
         let (at, _, rss) = go("rss");
         assert!(at.is_none() && rss, "{look:?}");
     }
+}
+
+#[gpui_kit::test]
+fn the_rocket_opens_the_speed_menu(cx: &mut TestAppContext) {
+    let limits = |w: &mut Win| {
+        w.read(|m| {
+            let s = m.engine_now().unwrap();
+            (s.speed_mode, s.upload_limit_kib, s.download_limit_kib)
+        })
+    };
+    let mut w = open(cx, Look::Tablo);
+    assert_eq!(limits(&mut w), (SpeedMode::Full, None, None));
+    assert!(!w.drawn("sb-limits"));
+    w.click_at("tb-speed");
+    assert!(w.drawn("speed-menu"), "a press opens it");
+    assert_eq!(limits(&mut w).0, SpeedMode::Full, "and changes nothing");
+    w.click_at("tb-speed");
+    w.frames(2);
+    assert!(!w.drawn("speed-menu"), "a second one puts it away");
+    w.click_at("tb-speed");
+    w.keys("escape");
+    w.frames(2);
+    assert!(!w.drawn("speed-menu"), "so does Esc");
+    // Its first line is Quiet mode.
+    w.click_at("tb-speed");
+    w.keys("down enter");
+    w.wait(|m| m.snap.as_ref().unwrap().settings.speed_mode == SpeedMode::Quiet);
+    w.frames(2);
+    assert!(!w.drawn("speed-menu"));
+    // The status bar says the limits, and they open the same menu.
+    w.click_at("sb-limits");
+    assert!(w.drawn("speed-menu"));
+    w.keys("escape");
+    w.frames(2);
+    // A limit picked while Quiet mode holds the upload is meant to work now.
+    w.update_model(|m, cx| m.set_speed_limit(true, Some(2048), cx));
+    assert_eq!(limits(&mut w), (SpeedMode::Full, Some(2048), None));
+    w.wait(|m| {
+        let s = &m.snap.as_ref().unwrap().settings;
+        (s.speed_mode, s.upload_limit_kib) == (SpeedMode::Full, Some(2048))
+    });
+    // One of the download does not end it.
+    w.keys("ctrl-shift-q");
+    w.wait(|m| m.snap.as_ref().unwrap().settings.speed_mode == SpeedMode::Quiet);
+    w.update_model(|m, cx| m.set_speed_limit(false, Some(5120), cx));
+    assert_eq!(limits(&mut w), (SpeedMode::Quiet, Some(2048), Some(5120)));
 }
 
 #[gpui_kit::test]

@@ -2266,6 +2266,45 @@ impl AppModel {
         .detach();
     }
 
+    /// The speed menu: the limit of the upload (`up`) or of the download, KiB/s; None: no limit.
+    /// What is picked works at once: Quiet mode, when it holds this direction now, ends.
+    pub fn set_speed_limit(&mut self, up: bool, kib: Option<u32>, cx: &mut Context<Self>) {
+        let Some(s) = self.engine_now() else {
+            return;
+        };
+        let (u, d) = if up {
+            (kib, s.download_limit_kib)
+        } else {
+            (s.upload_limit_kib, kib)
+        };
+        let ends = s.speed_mode == SpeedMode::Quiet && (up || s.alt.down_kib.is_some());
+        self.save_engine_settings(
+            Lane::Settings,
+            L(
+                "Couldn't change the speed limits",
+                "Не удалось сменить пределы скорости",
+            ),
+            move |s| {
+                (s.upload_limit_kib, s.download_limit_kib) = (u, d);
+                if ends {
+                    s.speed_mode = SpeedMode::Full;
+                }
+            },
+            move |b| {
+                let limits = b.set_limits(u, d);
+                let full = ends.then(|| b.set_speed_mode(SpeedMode::Full));
+                Box::pin(async move {
+                    limits.await?;
+                    match full {
+                        Some(full) => full.await,
+                        None => Ok(()),
+                    }
+                })
+            },
+            cx,
+        );
+    }
+
     /// Cycles `Dark -> Light -> System` theme and saves it in `window.json` + app settings.
     pub fn cycle_theme(&mut self, cx: &mut Context<Self>) {
         let next = match self.prefs.theme {

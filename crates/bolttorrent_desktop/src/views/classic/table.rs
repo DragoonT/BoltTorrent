@@ -538,29 +538,7 @@ fn air_chip(p: &Palette) -> Div {
 fn row_line(it: Item, hash: &str, view: &gpui_kit::WeakEntity<ClassicView>) -> PopupMenuItem {
     let hint = it.hint.filter(|_| !it.danger);
     let mut item = match hint {
-        Some(hint) => {
-            let label = SharedString::from(it.label.clone());
-            let disabled = it.disabled;
-            PopupMenuItem::element(move |_, cx| {
-                let p = theme::colors(cx);
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(16.))
-                    .child(div().min_w_0().truncate().child(label.clone()))
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .text_size(theme::fs(11.5))
-                            .text_color(if disabled { p.faint } else { p.text_3 })
-                            .child(crate::keys::shown(hint)),
-                    )
-            })
-            .accessibility_label(it.label.clone())
-        }
+        Some(hint) => theme::menu_hinted(it.label, hint, it.disabled),
         None => PopupMenuItem::new(it.label),
     }
     .checked(it.on)
