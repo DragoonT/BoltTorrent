@@ -61,6 +61,7 @@ use crate::{
         Kind, PauseReason, Seed, SpeedMode, Store, TrackerEntry,
     },
     telemetry::{Fetching, Observation, Telemetry, unix_now},
+    trend::{ChartSpan, UploadDays},
 };
 
 mod batch;
@@ -347,6 +348,8 @@ struct Shared {
     /// its add, so a one-time link is asked once.
     urls: Mutex<VecDeque<FetchedUrl>>,
     telemetry: Mutex<Telemetry>,
+    /// Held while the chart's history is written: the last copy taken is the last one written.
+    trend_file: Mutex<()>,
     adapter_was_down: Mutex<bool>,
     peer_upload_samples: Mutex<PeerUploadSamples>,
     peer_detail_samples: Mutex<HashMap<(Id20, String), PeerTrafficSample>>,
@@ -480,6 +483,7 @@ impl Engine {
                 crate::miles::mark_long_passed(seed, selected_bytes);
             }
         }
+        telemetry.settle(&store.daily, &store.seeds, at_unix);
         let link = Link::Starting {
             reason: "Starting…".to_owned(),
         };
@@ -516,6 +520,7 @@ impl Engine {
             magnets: Mutex::new(VecDeque::new()),
             urls: Mutex::new(VecDeque::new()),
             telemetry: Mutex::new(telemetry),
+            trend_file: Mutex::new(()),
             adapter_was_down: Mutex::new(false),
             peer_upload_samples: Mutex::new(HashMap::new()),
             peer_detail_samples: Mutex::new(HashMap::new()),
@@ -1154,16 +1159,22 @@ impl Engine {
         Ok((stream, file.length))
     }
 
-    pub fn history(&self) -> History {
-        self.shared.telemetry.lock().history()
+    pub fn history(&self, span: ChartSpan) -> History {
+        self.shared.telemetry.lock().history(span)
     }
 
     pub fn minutes(&self, hash: &str) -> Vec<u64> {
         self.shared.telemetry.lock().minutes(hash)
     }
 
-    pub fn window(&self, from_unix: u64, to_unix: u64) -> Vec<WindowShare> {
-        self.shared.telemetry.lock().window(from_unix, to_unix)
+    /// What the torrent uploaded by the quarter of a day, a month back.
+    pub fn upload_days(&self, hash: &str) -> UploadDays {
+        self.shared.telemetry.lock().upload_days(hash)
+    }
+
+    /// Who moved the most between two moments of the history of `span`.
+    pub fn window(&self, span: ChartSpan, from_unix: u64, to_unix: u64) -> Vec<WindowShare> {
+        self.shared.telemetry.lock().window(span, from_unix, to_unix)
     }
 
     pub fn events(&self) -> Vec<Event> {
@@ -1597,12 +1608,18 @@ async fn supervise(sh: Arc<Shared>) {
             sample.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             let mut save = tokio::time::interval(Duration::from_secs(30));
             save.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            let mut trend = tokio::time::interval_at(now + TREND_EVERY, TREND_EVERY);
+            trend.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
                 tokio::select! {
                     _ = sh.shutdown.cancelled() => break,
                     _ = publish.tick() => sh.publish(),
                     _ = sample.tick() => sh.tick().await,
                     _ = save.tick() => sh.save_logged().await,
+                    _ = trend.tick() => {
+                        let sh = sh.clone();
+                        tokio::task::spawn_blocking(move || sh.save_trend());
+                    }
                 }
             }
         }
@@ -1639,7 +1656,13 @@ async fn supervise(sh: Arc<Shared>) {
         sh.stop_session(Kind::Intake, "BoltTorrent closed"),
     );
     sh.publish();
+    drop(_guard);
+    let _ = tokio::task::spawn_blocking(move || sh.save_trend()).await;
 }
+
+/// How often the chart's long history is written: losing the last minutes of it to a power cut
+/// costs little.
+const TREND_EVERY: Duration = Duration::from_secs(600);
 
 /// Whether the computer slept during a wait of `period` (a clock set forward looks the same and
 /// does no harm).
@@ -4503,6 +4526,15 @@ impl Shared {
     fn save_events(&self) {
         if let Err(e) = self.telemetry.lock().save_events() {
             tracing::warn!("Could not save events.json: {e:#}");
+        }
+    }
+
+    /// Writes the chart's long history; blocks, so never on the tick.
+    fn save_trend(&self) {
+        let _file = self.trend_file.lock();
+        let trend = self.telemetry.lock().trend();
+        if let Err(e) = trend.save(&self.data_dir) {
+            tracing::warn!("Could not save speeds.json: {e:#}");
         }
     }
 

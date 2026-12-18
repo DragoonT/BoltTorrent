@@ -5,7 +5,7 @@
 use std::{ffi::OsString, path::PathBuf};
 
 use crate::{
-    api::{Kind, ThemePref, demo::Scenario},
+    api::{ChartSpan, Kind, ThemePref, demo::Scenario},
     appearance::Appearance,
     i18n::Lang,
     model::{SettingsSection, StartOptions, ViewMode},
@@ -113,6 +113,7 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
                              http sources
   --view rows|table          the list view
   --section <name>           the Settings section (general, speed, network, access, …)
+  --chart 30m|3h|12h|24h|7d|30d      the time the speed charts show
   --brush <a>-<b>            pick the graph from a to b minutes ago
   --q <text>                 the search window's query
   --indexers none            the search window starts without indexers
@@ -303,6 +304,11 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                     let all: Vec<&str> = SettingsSection::ALL.iter().map(|s| s.key()).collect();
                     bad(&key, &all.join(", "))
                 })?);
+            }
+            "--chart" => {
+                let what = "30m, 3h, 12h, 24h, 7d, or 30d";
+                out.start.chart =
+                    Some(ChartSpan::parse(&value(what)?).ok_or_else(|| bad(&key, what))?);
             }
             "--brush" => {
                 let v = value("<a>-<b>")?;
@@ -522,6 +528,8 @@ mod tests {
             Some("default")
         );
         assert!(p(&["--layout"]).is_err());
+        assert_eq!(p(&["--chart", "7d"]).unwrap().start.chart, Some(ChartSpan::Week));
+        assert!(p(&["--chart", "1y"]).is_err());
         assert_eq!(
             p(&["--open", "details-window"])
                 .unwrap()

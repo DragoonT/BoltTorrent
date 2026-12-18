@@ -34,6 +34,8 @@ mod window;
 mod health;
 #[path = "demo_miles.rs"]
 mod miles;
+#[path = "demo_trend.rs"]
+mod trend;
 #[path = "demo_search.rs"]
 mod search_plugins;
 
@@ -963,6 +965,8 @@ struct State {
     /// Intake runs on the regular network: the adapter coming and going never touches it.
     intake_link: IntakeLink,
     hist: HistF,
+    /// The longer spans of the chart (`demo_trend.rs`).
+    trend: bolttorrent_core::trend::Trend,
     log: Vec<EngineEvent>,
     events_rev: u64,
     days: Vec<DayTotal>,
@@ -1034,6 +1038,7 @@ impl State {
                 down: Vec::new(),
                 disk: Vec::new(),
             },
+            trend: Default::default(),
             log: Vec::new(),
             events_rev: 1,
             days: Vec::new(),
@@ -1499,6 +1504,15 @@ impl State {
                 &spell(2.4 * GB, 2 * 3600 + 900, 4),
                 t,
             );
+            // For the marks of the longer charts: the downloads that finished days ago, and one
+            // long loss of the adapter.
+            for (name, ago) in [("Sintel", 3600 * 20), ("Big Buck", 3600 * 70)] {
+                let t = find(&st, name);
+                ev(&mut st, ago, EventKind::DownloadDone, "Download complete", t);
+            }
+            const LONG_AGO: u64 = 86400 * 5 + 7000;
+            ev(&mut st, LONG_AGO, EventKind::AdapterLost, NO_ADAPTER, None);
+            ev(&mut st, LONG_AGO - 1500, EventKind::AdapterBack, "Adapter available again", None);
             let t = find(&st, "Moby");
             ev(
                 &mut st,
@@ -1669,6 +1683,7 @@ impl State {
         if scenario == Scenario::Unwell {
             st.make_unwell();
         }
+        st.make_trend();
         st
     }
 
@@ -1863,6 +1878,7 @@ impl State {
         let disk = (prev_down * (0.92 + self.r.next() * 0.1)).floor();
         push_capped(&mut self.hist.disk, disk);
         self.hist.end_unix = now;
+        self.trend_tick();
         if let Some(today) = self.days.last_mut() {
             today.up += up_all as u64;
             today.down += down_all as u64;
@@ -1986,10 +2002,13 @@ impl State {
         let round = |a: &Vec<f64>| a.iter().map(|v| v.round() as u64).collect();
         History {
             end_unix: self.hist.end_unix,
+            step: 1,
+            secs: vec![1; self.hist.up.len()],
             up: round(&self.hist.up),
             air_up: round(&self.hist.air_up),
             down: round(&self.hist.down),
             disk: round(&self.hist.disk),
+            ..History::default()
         }
     }
 
@@ -2011,6 +2030,7 @@ impl State {
                 out.push(WindowShare {
                     info_hash: t.t.info_hash.clone(),
                     name: t.t.name.clone(),
+                    air: t.t.kind == Kind::Air,
                     up: up as u64,
                     down: down as u64,
                     peers_max: peers,
@@ -3452,12 +3472,26 @@ impl Backend for DemoBackend {
         self.now(|s| Ok(s.snap()))
     }
 
-    fn history(&self) -> Call<History> {
-        self.now(|s| Ok(s.history()))
+    fn history(&self, span: ChartSpan) -> Call<History> {
+        self.now(|s| {
+            Ok(match span {
+                ChartSpan::HalfHour => s.history(),
+                long => s.long_history(long),
+            })
+        })
     }
 
-    fn window(&self, from_unix: u64, to_unix: u64) -> Call<Vec<WindowShare>> {
-        self.now(|s| Ok(s.window(from_unix, to_unix)))
+    fn window(&self, span: ChartSpan, from_unix: u64, to_unix: u64) -> Call<Vec<WindowShare>> {
+        self.now(|s| {
+            Ok(match span {
+                ChartSpan::HalfHour => s.window(from_unix, to_unix),
+                long => s.long_window(long, from_unix, to_unix),
+            })
+        })
+    }
+
+    fn upload_days(&self, hash: &str) -> Call<UploadDays> {
+        self.now(|s| Ok(s.upload_days(hash)))
     }
 
     fn engine_events(&self) -> Call<Vec<EngineEvent>> {

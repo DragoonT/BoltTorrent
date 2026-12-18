@@ -22,6 +22,7 @@ pub mod status;
 pub mod store;
 mod telemetry;
 pub mod tracker_server;
+pub mod trend;
 pub mod web_seeds;
 
 pub use adapter::{AdapterInfo, AdapterProbe, AdapterRow, SystemProbe};
@@ -51,3 +52,4 @@ pub use store::{
     AirHour, Category, DailyArchive, DayHours, DayPeak, DayTotals, EncryptionMode, EngineSettings,
     FilePriority, Kind, PauseReason, SpeedMode, TrackerEntry, UpDown,
 };
+pub use trend::{ChartSpan, UploadDays};

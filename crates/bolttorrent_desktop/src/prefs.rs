@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use serde_json::{Map, Value};
 
 use crate::{
-    api::{Kind, ThemePref},
+    api::{ChartSpan, Kind, ThemePref},
     appearance::Appearance,
     i18n::Lang,
     layout::Layout,
@@ -43,6 +43,8 @@ pub struct Prefs {
     /// The troubles the user hid in «Что починить» (`views::fixes::Fix::mute`).
     pub hidden_fixes: Vec<String>,
     pub stats: StatsPrefs,
+    /// How much time the speed charts show.
+    pub charts: ChartPrefs,
 }
 
 /// What Statistics tells of: everything, only what was sent, or only what was received.
@@ -100,6 +102,26 @@ impl StatsPrefs {
             if let Some(period) = &self.period {
                 m.insert("stats_period".into(), period.as_str().into());
             }
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct ChartPrefs {
+    /// Tablo's speed tile.
+    pub tile: ChartSpan,
+    /// Classic's speed tab; `None`: its five minutes.
+    pub pane: Option<ChartSpan>,
+}
+
+impl ChartPrefs {
+    pub fn save_to(self, path: &std::path::Path) -> anyhow::Result<()> {
+        bolttorrent_services::update_window_json(path, |m| {
+            m.insert("chart_span".into(), self.tile.key().into());
+            m.insert(
+                "speed_tab_span".into(),
+                serde_json::json!(self.pane.map(ChartSpan::key)),
+            );
         })
     }
 }
@@ -308,6 +330,12 @@ impl Prefs {
                 flow: key("stats_flow").and_then(Flow::parse).unwrap_or_default(),
                 period: key("stats_period").map(str::to_owned),
             },
+            charts: ChartPrefs {
+                tile: key("chart_span")
+                    .and_then(ChartSpan::parse)
+                    .unwrap_or_default(),
+                pane: key("speed_tab_span").and_then(ChartSpan::parse),
+            },
         }
     }
 
@@ -319,6 +347,7 @@ impl Prefs {
         self.air = None;
         self.hidden_fixes.clear();
         self.stats = StatsPrefs::default();
+        self.charts = ChartPrefs::default();
     }
 
     /// The saved choices; the file is created with the defaults when it is missing.
