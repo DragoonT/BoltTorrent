@@ -159,46 +159,42 @@ pub fn line(t: &Torrent, queue_no: Option<u32>) -> String {
             parts.push(queued_text(queue_no));
             parts.push(bytes(t.selected_bytes));
         }
-        StateName::Paused => {
-            parts.push(L("paused", "пауза").to_owned());
-            parts.push(if t.finished {
-                l2(
-                    format!("downloaded, shared {c}"),
-                    format!("скачано, роздано {c}"),
-                )
-            } else {
-                let p = percent(t.progress_bytes as f64 / t.selected_bytes.max(1) as f64);
-                let size = bytes(t.selected_bytes);
-                l2(format!("{p} of {size}"), format!("{p} из {size}"))
-            });
-        }
+        // Its sign and the right column say that it stands.
+        StateName::Paused => parts.push(if t.finished {
+            l2(
+                format!("downloaded, shared {c}"),
+                format!("скачано, роздано {c}"),
+            )
+        } else {
+            of(t.progress_bytes, t.selected_bytes)
+        }),
         StateName::Seeding => {
             parts.push(match t.ratio_limit {
                 Some(limit) => {
                     let limit = ratio(limit as f64);
                     l2(
-                        format!("downloaded · seeding to {limit}, now {c}"),
-                        format!("скачано · раздаём до {limit}, сейчас {c}"),
+                        format!("downloaded · seeding to {limit}"),
+                        format!("скачано · раздаём до {limit}"),
                     )
                 }
                 None => match (t.seed_time_limit_mins, t.inactive_limit_mins) {
                     (Some(m), _) => {
                         let d = duration(u64::from(m) * 60);
                         l2(
-                            format!("downloaded · seeding for {d} at most, {c}"),
-                            format!("скачано · раздаём не дольше {d}, {c}"),
+                            format!("downloaded · seeding for {d} at most"),
+                            format!("скачано · раздаём не дольше {d}"),
                         )
                     }
                     (None, Some(m)) => {
                         let d = duration(u64::from(m) * 60);
                         l2(
-                            format!("downloaded · seeding until idle for {d}, {c}"),
-                            format!("скачано · раздаём до простоя в {d}, {c}"),
+                            format!("downloaded · seeding until idle for {d}"),
+                            format!("скачано · раздаём до простоя в {d}"),
                         )
                     }
                     (None, None) => l2(
-                        format!("downloaded · seeding with no limit, {c}"),
-                        format!("скачано · раздаём без предела, {c}"),
+                        "downloaded · seeding with no limit".to_owned(),
+                        "скачано · раздаём без предела".to_owned(),
                     ),
                 },
             });

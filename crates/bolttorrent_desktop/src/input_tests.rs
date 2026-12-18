@@ -498,7 +498,7 @@ const LINKS_PLACEHOLDER: &str = "magnet:?xt=urn:btih:…\nhttps://example.org/re
 #[gpui_kit::test]
 fn ctrl_v_pastes_into_the_list_search_tablo(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Tablo);
-    let search = w.find(&["Find", "Найти"]);
+    let search = w.find(&["Find in the list", "Найти в списке"]);
     w.click(&search);
     assert!(
         search.focused(&mut w.cx),
@@ -533,7 +533,7 @@ fn ctrl_v_outside_a_text_box_still_adds_the_link(cx: &mut TestAppContext) {
 /// A click on the first row of the list: it takes the focus (and the keys of a listbox).
 fn click_first_row(w: &mut Win, look: Look) {
     let below = match look {
-        Look::Tablo => w.find(&["Find", "Найти"]),
+        Look::Tablo => w.find(&["Find in the list", "Найти в списке"]),
         Look::Classic => w.find(&["Filter torrents", "Фильтр раздач"]),
     };
     let at = below.center(&mut w.cx);
@@ -627,7 +627,7 @@ fn ctrl_v_pastes_into_the_classic_filter(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn escape_in_the_list_search_empties_it(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Tablo);
-    let search = w.find(&["Find", "Найти"]);
+    let search = w.find(&["Find in the list", "Найти в списке"]);
     w.click(&search);
     w.type_text("arch");
     assert_eq!(w.read(|m| m.search.clone()), "arch");

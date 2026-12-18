@@ -412,7 +412,7 @@ impl ListView {
         }
         let initial = self.model.read(cx).search.clone();
         let state = cx.new(|cx| {
-            let mut s = InputState::new(window, cx).placeholder(L("Find", "Найти"));
+            let mut s = InputState::new(window, cx).placeholder(L("Find in the list", "Найти в списке"));
             if !initial.is_empty() {
                 s.set_value(initial, window, cx);
             }
@@ -449,7 +449,7 @@ impl ListView {
                         s.set_value(want, window, cx);
                     }
                     if relabel {
-                        s.set_placeholder(L("Find", "Найти"), window, cx);
+                        s.set_placeholder(L("Find in the list", "Найти в списке"), window, cx);
                     }
                 });
             }),
@@ -1195,11 +1195,17 @@ impl ListView {
             String::new()
         };
         let all = &f.all;
-        let chips = if n_all > 0 {
+        let mut chips = if n_all > 0 {
             chip_list(f.scope, f.filter, all)
         } else {
             Vec::new()
         };
+        // «Все 4» beside «Отдают 4» divides nothing: the chips come when there are two groups.
+        if chips.len() < 3 && f.filter == Filter::All {
+            chips.clear();
+        }
+        // The chip «Все» has the number already.
+        let total = if chips.is_empty() { total } else { String::new() };
         let on = chips
             .iter()
             .position(|(fk, _)| *fk == f.filter)
@@ -1401,8 +1407,8 @@ impl ListView {
             let field = state.clone();
             let focused = state.focus_handle(cx).is_focused(window);
             let empty = state.read(cx).value().trim().is_empty();
-            // The shortcut's hint leaves a box narrowed past its usual narrow width.
-            let hint = fit.search_w >= SEARCH_TIGHT;
+            // The shortcut's hint leaves a narrowed box: what the box is for comes first.
+            let hint = fit.search_w >= SEARCH_W - 2.;
             head = head.child(
                 div()
                     .id("list-search")
@@ -1635,7 +1641,7 @@ impl ListView {
                 |window: &mut Window, s: &str| 20. + 16. + 6. + tw(window, s, FontWeight::MEDIUM);
             let mut tools = Vec::new();
             if finds {
-                tools.push(quiet(window, L("Search", "Поиск")));
+                tools.push(quiet(window, L("Find torrents", "Найти торрент")));
                 tools.push(quiet(window, "RSS"));
             }
             let seg_full = 6. + 2. + seg(window, rows_label) + seg(window, table_label);
@@ -1696,7 +1702,7 @@ impl ListView {
                     quiet(
                         "list-tsearch",
                         glyph::FIND,
-                        L("Search", "Поиск"),
+                        L("Find torrents", "Найти торрент"),
                         fit.words,
                     )
                     .tooltip(tip(L(

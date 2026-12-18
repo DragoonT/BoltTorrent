@@ -78,19 +78,22 @@ fn status(t: &Torrent, place: Option<u32>, p: &Palette) -> (Hsla, bool, String, 
         return (p.red, false, word.into(), crate::present::engine_text(e));
     }
     match t.state {
-        StateName::Paused | StateName::Done => (
+        // Its share is the big figure right under the line.
+        StateName::Paused => (
             p.text_3,
             false,
             L("Paused", "На паузе").into(),
             if air || t.finished {
                 L("not announced to the trackers", "трекерам не сообщает").into()
             } else {
-                let share = t.progress_bytes as f64 / t.selected_bytes.max(1) as f64;
-                l2(
-                    format!("{} downloaded", percent(share)),
-                    format!("скачано {}", percent(share)),
-                )
+                String::new()
             },
+        ),
+        StateName::Done => (
+            p.text_3,
+            false,
+            L("Done", "Готово").into(),
+            L("seeded to its limit", "роздано до предела").into(),
         ),
         StateName::Checking => (
             p.text_2,
@@ -446,11 +449,14 @@ pub fn text_scale() -> f32 {
     theme::fs(16.).as_f32() / 16.
 }
 
-/// The tabs the panel shows for `t`: Files only with more than one file.
-pub fn shown_tabs(files: Option<usize>) -> Vec<DetailsTab> {
+/// The tabs the panel shows for a torrent: Files only with more than one file, HTTP sources only
+/// when it has some (or the user is about to add the first one, from Trackers): a tab most
+/// torrents have nothing in took the words from all the others.
+pub fn shown_tabs(files: Option<usize>, sources: bool) -> Vec<DetailsTab> {
     DetailsTab::SHOWN
         .into_iter()
         .filter(|&k| k != DetailsTab::Files || files.is_some_and(|n| n > 1))
+        .filter(|&k| k != DetailsTab::Sources || sources)
         .collect()
 }
 
@@ -489,6 +495,15 @@ impl DetailsView {
         self.set_tab(tab, cx);
     }
 
+    /// Turns to a tab wherever the details are drawn.
+    pub(super) fn turn_to(&mut self, tab: DetailsTab, cx: &mut Context<Self>) {
+        if self.panel {
+            self.panel_to(tab, cx);
+        } else {
+            self.set_tab(tab, cx);
+        }
+    }
+
     pub(super) fn render_panel(
         &mut self,
         window: &mut Window,
@@ -501,13 +516,9 @@ impl DetailsView {
         };
         let want = t.as_ref().map(|t| t.info_hash.clone());
         let files_n = self.files.as_ref().map(Vec::len);
-        let mut tabs = shown_tabs(files_n);
-        // HTTP sources are Intake's: Air never uses them.
-        if t.as_ref().is_some_and(|t| t.kind != Kind::Intake) {
-            tabs.retain(|&k| k != DetailsTab::Sources);
-        }
+        let tabs = shown_tabs(files_n, t.as_ref().is_some_and(|t| self.has_sources(t)));
         // A tab the torrent has not got (Files of a single file) shows the Overview.
-        let tab = if tabs.contains(&tab) || files_n.is_none() {
+        let tab = if tabs.contains(&tab) || (files_n.is_none() && tab == DetailsTab::Files) {
             tab
         } else {
             DetailsTab::Overview
@@ -704,7 +715,8 @@ impl DetailsView {
             } else {
                 t.progress_bytes as f64 / t.selected_bytes.max(1) as f64
             };
-            (format!("{:.0}", (f * 100.).floor()), "%".to_owned())
+            // Rounded as the row does it: 41 % there is 41 % here.
+            split_sign(&percent(f))
         } else {
             split_sign(&ratio(copies(t)))
         };
@@ -1560,6 +1572,21 @@ impl DetailsView {
         (t.kind == Kind::Intake && !t.finished) || t.state == StateName::Checking
     }
 
+    /// Whether the torrent has a tab of HTTP sources (Air never uses them).
+    pub(super) fn has_sources(&self, t: &Torrent) -> bool {
+        t.kind == Kind::Intake
+            && (t.web_seeds > 0 || self.first_source.as_deref() == Some(&t.info_hash))
+    }
+
+    /// Whether the torrent does anything now; one that stands shows no empty chart and no empty
+    /// map of its pieces.
+    fn at_work(t: &Torrent) -> bool {
+        !matches!(
+            t.state,
+            StateName::Paused | StateName::Done | StateName::Queued | StateName::Error
+        )
+    }
+
     fn panel_overview(&mut self, t: &Torrent, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let air = t.kind == Kind::Air;
         let downloading = !air && !t.finished;
@@ -1593,7 +1620,8 @@ impl DetailsView {
             first = false;
             v
         };
-        if self.shows_pieces(t) {
+        let some_pieces = self.haves.as_ref().is_some_and(|h| h.bits.iter().any(|b| *b > 0));
+        if self.shows_pieces(t) && (some_pieces || Self::at_work(t)) {
             body = body.child(
                 sec_with(
                     L("Pieces", "Куски"),
@@ -1609,7 +1637,9 @@ impl DetailsView {
         if !downloading {
             body = body.child(self.panel_miles(t, p, top()));
         }
-        body = body.child(self.panel_chart(t, p, top(), cx));
+        if Self::at_work(t) || self.moved_lately(t, cx) {
+            body = body.child(self.panel_chart(t, p, top(), cx));
+        }
         body = body.child(self.panel_facts(t, p, top(), cx));
         body = body.child(self.panel_where(t, p, top(), cx));
         if self.info.is_some() {
@@ -1733,6 +1763,19 @@ impl DetailsView {
             )
             .child(reached)
             .into_any_element()
+    }
+
+    /// Whether the chart has anything to show at any of its spans.
+    fn moved_lately(&self, t: &Torrent, cx: &Context<Self>) -> bool {
+        if t.kind == Kind::Intake && !t.finished {
+            self.model
+                .read(cx)
+                .received
+                .get(&t.info_hash)
+                .is_some_and(|r| r.minutes(unix_now()).0.iter().any(|v| *v > 0))
+        } else {
+            t.up_hours.iter().any(|v| *v > 0)
+        }
     }
 
     /// The upload by the minute (the half hour) or by the hour (the day).
@@ -2007,38 +2050,17 @@ impl DetailsView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let now = unix_now();
+        // What it has of how much, its share and the time left stand at the top of the panel.
         let mut items: Vec<AnyElement> = Vec::new();
-        if t.kind == Kind::Intake && !t.finished {
-            let share = t.progress_bytes as f64 / t.selected_bytes.max(1) as f64;
-            items.push(
-                row(
-                    L("Downloaded", "Скачано"),
-                    val(
-                        l2(
-                            format!("{} of {}", bytes(t.progress_bytes), bytes(t.selected_bytes)),
-                            format!("{} из {}", bytes(t.progress_bytes), bytes(t.selected_bytes)),
-                        ),
-                        Some(format!("· {}", percent(share))),
-                        p,
-                    ),
-                    p,
-                )
-                .into_any_element(),
-            );
-            if let Some(eta) = t.eta_secs.filter(|_| t.down_bps > 0) {
-                items.push(
-                    row(L("Time left", "Осталось"), crate::format::eta(eta), p).into_any_element(),
-                );
-            }
-        }
         // qBittorrent's Availability: the copies the connected peers hold between them.
-        if let Some(a) = t.availability {
+        // A download has it at the bar under its pieces.
+        let at_bar =
+            self.shows_pieces(t) && self.extra.avail.as_ref().is_some_and(|c| !c.is_empty());
+        if let Some(a) = t.availability.filter(|_| !at_bar) {
             items.push(
                 row_with(
                     L("Availability", "Доступность"),
-                    // A download explains it at the bar under its pieces already.
-                    (!self.shows_pieces(t) || self.extra.avail.as_ref().is_none_or(|c| c.is_empty()))
-                        .then(|| Explain::new("pn-avail-fact", &[Term::Availability], p)),
+                    Some(Explain::new("pn-avail-fact", &[Term::Availability], p)),
                     super::peer_extra::copies_text(a),
                     p,
                 )
@@ -2461,11 +2483,14 @@ mod tests {
 
     #[test]
     fn files_have_a_tab_only_when_there_are_several() {
-        assert!(!shown_tabs(None).contains(&DetailsTab::Files));
-        assert!(!shown_tabs(Some(1)).contains(&DetailsTab::Files));
-        assert!(shown_tabs(Some(3)).contains(&DetailsTab::Files));
+        assert!(!shown_tabs(None, false).contains(&DetailsTab::Files));
+        assert!(!shown_tabs(Some(1), false).contains(&DetailsTab::Files));
+        // A torrent without HTTP sources has no tab of them.
+        assert!(!shown_tabs(Some(1), false).contains(&DetailsTab::Sources));
+        assert!(shown_tabs(Some(1), true).contains(&DetailsTab::Sources));
+        assert!(shown_tabs(Some(3), false).contains(&DetailsTab::Files));
         assert_eq!(
-            shown_tabs(Some(1))[..2],
+            shown_tabs(Some(1), false)[..2],
             [DetailsTab::Overview, DetailsTab::Journal]
         );
     }

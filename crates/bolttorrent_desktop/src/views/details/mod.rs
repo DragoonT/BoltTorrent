@@ -141,6 +141,8 @@ pub struct DetailsView {
 
     haves: Option<Haves>,
     haves_failed: bool,
+    /// The torrent the user is about to give its first HTTP source: it has the tab meanwhile.
+    first_source: Option<String>,
     info: Option<TorrentInfo>,
     hash_copied: bool,
     magnet_copied: bool,
@@ -375,6 +377,7 @@ impl DetailsView {
             info_task: None,
             haves: None,
             haves_failed: false,
+            first_source: None,
             info: None,
             hash_copied: false,
             magnet_copied: false,
@@ -1382,13 +1385,9 @@ impl DetailsView {
     }
 
     /// The drawer's tabs for `t`: as the panel's, Files only with more than one file and HTTP
-    /// sources only for Intake (Air never uses them).
+    /// sources only when it has some.
     fn drawer_tabs(&self, t: &Torrent) -> Vec<DetailsTab> {
-        let mut tabs = panel::shown_tabs(self.files.as_ref().map(Vec::len));
-        if t.kind != Kind::Intake {
-            tabs.retain(|&k| k != DetailsTab::Sources);
-        }
-        tabs
+        panel::shown_tabs(self.files.as_ref().map(Vec::len), self.has_sources(t))
     }
 
     fn render_tabs(

@@ -392,11 +392,15 @@ fn pill(p: &Palette, m: &AppModel) -> Pill {
                 } else {
                     L("Connected", "Подключено")
                 };
-                let mut label = short.to_owned();
-                for e in extras {
-                    label.push_str(" · ");
-                    label.push_str(e);
-                }
+                // How peers are found is for the tooltip: nobody acts on «DHT · UPnP · LSD».
+                let on = (!extras.is_empty()).then(|| {
+                    let list = extras.join(", ");
+                    match lang() {
+                        Lang::En => format!(" Also on: {list}."),
+                        Lang::Ru => format!(" Включены {list}."),
+                    }
+                });
+                let label = short.to_owned();
                 let tip = match (lang(), air, listen_port) {
                     (Lang::En, true, n) => format!(
                         "Everything except VPN seeding uses your regular internet connection{}. It keeps going when the VPN adapter is gone.",
@@ -417,7 +421,7 @@ fn pill(p: &Palette, m: &AppModel) -> Pill {
                         "Щёлкните, чтобы открыть настройки сети.",
                     )
                     .to_owned(),
-                };
+                } + &on.unwrap_or_default();
                 tinted(p.blue, 0.11, 0.32, glyph::GLOBE, label, short, tip)
             }
         };
