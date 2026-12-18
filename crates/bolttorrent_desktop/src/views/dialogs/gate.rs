@@ -2138,8 +2138,7 @@ impl Render for GateView {
 }
 
 impl GateView {
-    /// The line that opens and closes the options: «Ещё параметры», and while they are closed
-    /// what they are set to, so nothing is hidden unseen.
+    /// The line that opens and closes the options (`dialogs::more_line`).
     fn opts_header(
         &self,
         open: bool,
@@ -2168,46 +2167,7 @@ impl GateView {
             (None, Lang::En) => "seed with no limit".to_owned(),
             (None, Lang::Ru) => "раздавать без предела".to_owned(),
         });
-        let hover = p.text;
-        div()
-            .id("g-more")
-            .debug_selector(|| "g-more".into())
-            // Tab reaches it, Enter or Space opens it, as the dialog's buttons.
-            .tab_index(0)
-            .focus_visible(theme::key_wash)
-            .key_spot()
-            .rounded(theme::r(4.))
-            .mt(px(14.))
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .cursor_pointer()
-            .text_size(theme::fs(12.))
-            .text_color(p.text_2)
-            .hover(move |s| s.text_color(hover))
-            .child(theme::icon_inherit(
-                if open {
-                    glyph::CHEVRON_DOWN
-                } else {
-                    glyph::CHEVRON_RIGHT
-                },
-                12.,
-            ))
-            .child(
-                div()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(p.text)
-                    .child(L("More options", "Ещё параметры")),
-            )
-            .when(!open, |d| {
-                d.child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .text_color(p.text_3)
-                        .child(said.join(" · ")),
-                )
-            })
+        dialogs::more_line("g-more", open, &said, p)
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.opts_open = Some(!open);
                 cx.notify();

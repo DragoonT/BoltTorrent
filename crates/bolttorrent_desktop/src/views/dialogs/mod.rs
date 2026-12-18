@@ -830,6 +830,52 @@ pub fn check(
         .child(div().min_w_0().child(label))
 }
 
+/// The line that opens and closes a dialog's rare fields: «Ещё параметры», and while they are
+/// closed what they are set to, so nothing is hidden unseen. The caller adds the click.
+pub fn more_line(id: &'static str, open: bool, said: &[String], p: &Palette) -> Stateful<Div> {
+    let hover = p.text;
+    div()
+        .id(id)
+        .debug_selector(move || id.into())
+        // Tab reaches it, Enter or Space opens it, as the dialog's buttons.
+        .tab_index(0)
+        .focus_visible(theme::key_wash)
+        .key_spot()
+        .rounded(theme::r(4.))
+        .mt(px(14.))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .cursor_pointer()
+        .text_size(theme::fs(12.))
+        .text_color(p.text_2)
+        .hover(move |s| s.text_color(hover))
+        .child(glyph_el(
+            if open {
+                glyph::CHEVRON_DOWN
+            } else {
+                glyph::CHEVRON_RIGHT
+            },
+            12.,
+        ))
+        .child(
+            div()
+                .flex_shrink_0()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(p.text)
+                .child(L("More options", "Ещё параметры")),
+        )
+        .when(!open, |d| {
+            d.child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(p.text_3)
+                    .child(said.join(" · ")),
+            )
+        })
+}
+
 /// `.input` (and `.g-mask input`, `.field textarea`): the frame around a gpui-component input
 /// drawn without its own look.
 pub fn input_frame(focused: bool, bad: bool, p: &Palette) -> Div {

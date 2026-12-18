@@ -167,6 +167,47 @@ fn the_add_dialog_leads_to_ones_own_files(cx: &mut TestAppContext) {
     }
 }
 
+/// Presses «Создать .torrent» on this folder, with `trackers` typed and `before` done; whether
+/// it got as far as asking where to save the file.
+fn creates(w: &mut Win, trackers: &str, before: &[&'static str]) -> bool {
+    w.update_model(|m, cx| m.open_create(false, cx));
+    w.frames(2);
+    let dir = std::env::temp_dir().to_string_lossy().into_owned();
+    w.update_model(|m, cx| m.open_create_from(dir, cx));
+    if !trackers.is_empty() {
+        w.click_at("cr-trackers");
+        w.type_text(trackers);
+    }
+    for at in before {
+        w.click_at(at);
+    }
+    w.click_at("cr-go");
+    let asked = w.cx.did_prompt_for_new_path();
+    if asked {
+        w.cx.simulate_new_path_selection(|_| None);
+        w.settle();
+    }
+    asked
+}
+
+#[gpui_kit::test]
+fn the_private_tick_follows_the_trackers(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    // No tracker: an open torrent, with nothing to complain of.
+    assert!(creates(&mut w, "", &[]));
+    // Ticked by hand it needs one.
+    assert!(!creates(&mut w, "", &["cr-private"]));
+    assert!(creates(&mut w, "https://t.example/announce", &[]));
+    // The rare fields wait behind their line, and stay as they were left.
+    assert!(!w.drawn("cr-format-sel") && w.drawn("cr-more"));
+    w.click_at("cr-more");
+    assert!(w.drawn("cr-web-seeds"));
+    w.update_model(|m, cx| m.open_create(false, cx));
+    w.frames(2);
+    w.update_model(|m, cx| m.open_create(true, cx));
+    assert!(w.drawn("cr-web-seeds"));
+}
+
 #[gpui_kit::test]
 fn category_and_limits_of_one_are_its_options(cx: &mut TestAppContext) {
     for look in [Look::Tablo, Look::Classic] {
