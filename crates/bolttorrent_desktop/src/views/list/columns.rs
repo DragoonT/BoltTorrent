@@ -208,7 +208,7 @@ mod tests {
         for c in [Column::Status, Column::Progress, Column::Down, Column::Up] {
             assert!(f.cols.iter().any(|x| x.0 == c), "{c:?} {f:?}");
         }
-        let f = fit(&all(), 500., need(900.));
+        let f = fit(&all(), 530., need(900.));
         assert_eq!(f.cols.len(), 3, "from the right at the very last: {f:?}");
         // Not measured yet: all of them.
         assert_eq!(fit(&all(), 0., need(300.)).cols.len(), 11);

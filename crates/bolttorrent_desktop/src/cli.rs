@@ -127,6 +127,7 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
              troubles        something to mend of every kind (the list «Что починить»)
              unwell          nobody gets into Air, downloads in trouble («Здоровье Эфира»)
              plain           no VPN and no Air: what most people see
+             few             four seeds whose long names differ only at the end
   --reach none               nobody has reached Air yet
   --help                     show this help
 ";
@@ -222,7 +223,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                 out.scenario = Scenario::parse(&value("a scenario")?).ok_or_else(|| {
                     bad(
                         &key,
-                        "normal, lost, empty, starting, firstday, noadapter, troubles, unwell, or miles",
+                        "normal, lost, empty, starting, firstday, noadapter, troubles, unwell, plain, few or miles",
                     )
                 })?
             }
