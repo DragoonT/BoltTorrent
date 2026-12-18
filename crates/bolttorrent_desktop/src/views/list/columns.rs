@@ -5,9 +5,9 @@
 use crate::layout::{Column, ListTable};
 
 /// The name keeps at least this much, whatever else has to go.
-pub const NAME_LEAST: f32 = 150.;
+const NAME_LEAST: f32 = 150.;
 /// Below this (or the longest name, if it is shorter) columns step aside for the name.
-pub const NAME_EASY: f32 = 300.;
+const NAME_EASY: f32 = 300.;
 
 /// A column asking for its room.
 #[derive(Clone, Copy, Debug)]
@@ -26,6 +26,8 @@ pub struct Want {
 pub struct Name {
     pub need: f32,
     pub tools: f32,
+    /// How much bigger the text is than the design's.
+    pub grow: f32,
 }
 
 impl Want {
@@ -39,6 +41,8 @@ impl Want {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Fitted {
     pub name: f32,
+    /// What the name does not give up to a column widened by hand.
+    pub easy: f32,
     pub cols: Vec<(Column, f32)>,
     /// Those that had to step aside.
     pub out: Vec<Column>,
@@ -56,19 +60,20 @@ impl Fitted {
 /// Short of room, whole columns go in the order of `ListTable::DROP` (then from the right) until
 /// the name is easy to read. With room to spare the name gets all it needs, with its buttons; then
 /// the bars and the chart grow; then all the columns and the name move apart alike, so that a wide
-/// window has no hole in the middle of its rows. Once a width was set by hand nothing grows by itself: the rest is the name's, and an
-/// edge being dragged stays under the pointer.
+/// window has no hole in the middle of its rows. Once a width was set by hand nothing grows by
+/// itself: the rest is the name's, and an edge being dragged stays under the pointer.
 pub fn fit(wants: &[Want], width: f32, name: Name) -> Fitted {
     let mut keep: Vec<Want> = wants.to_vec();
     let mut out = Vec::new();
-    let easy = name.need.clamp(NAME_LEAST, NAME_EASY);
+    let least = NAME_LEAST * name.grow;
+    let easy = name.need.clamp(least, NAME_EASY * name.grow);
     let floors = |keep: &[Want]| keep.iter().map(Want::floor).sum::<f32>();
     while width > 0. && !keep.is_empty() && width - floors(&keep) < easy {
         let next = ListTable::DROP
             .iter()
             .find_map(|c| keep.iter().position(|w| w.col == *c));
         // The state, the progress and the speeds let the name shrink to its least first.
-        if next.is_none() && width - floors(&keep) >= NAME_LEAST {
+        if next.is_none() && width - floors(&keep) >= least {
             break;
         }
         out.push(keep.remove(next.unwrap_or(keep.len() - 1)).col);
@@ -106,6 +111,7 @@ pub fn fit(wants: &[Want], width: f32, name: Name) -> Fitted {
     }
     Fitted {
         name: (width - cols.iter().map(|c| c.1).sum::<f32>()).max(0.),
+        easy,
         cols,
         out,
     }
@@ -170,7 +176,7 @@ mod tests {
     }
 
     fn need(need: f32) -> Name {
-        Name { need, tools: 0. }
+        Name { need, tools: 0., grow: 1. }
     }
 
     fn sum(f: &Fitted) -> f32 {

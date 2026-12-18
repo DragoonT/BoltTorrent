@@ -16,6 +16,8 @@ use std::{
     cell::RefCell,
     collections::{HashMap, HashSet},
     hash::{BuildHasher as _, BuildHasherDefault, DefaultHasher},
+    rc::Rc,
+    sync::Arc,
 };
 
 use gpui_kit::{
@@ -26,7 +28,7 @@ use gpui_kit::{
 };
 
 use crate::{
-    api::{Kind, StateName, Torrent},
+    api::{Kind, Snapshot, StateName, Torrent},
     format::{NB, bytes, duration, percent, ratio, speed_parts, when},
     i18n::{L, Lang, lang},
     layout::{self, Column, GroupBy, ListTable},
@@ -47,7 +49,7 @@ use crate::{
 
 use super::{
     Frame, ListView, PopupKind,
-    columns::{Fitted, NAME_EASY, NAME_LEAST, Name, Want, cut_middle, fit},
+    columns::{Fitted, Name, Want, cut_middle, fit},
     menu::pause_label,
     row::progress_title,
     sort::{errors_heading, key_of, marked, share_of, starts},
@@ -126,12 +128,21 @@ pub(super) struct State {
     moving: Option<Column>,
     /// Where a dragged heading would land: the column under the pointer, before or after it.
     drop: Option<(Column, bool)>,
+    /// What the list has to show, and the state of the engine, the tab and the language it was
+    /// looked through for: a frame without news does not go through the list.
+    has: Rc<Has>,
+    has_for: Option<(Arc<Snapshot>, Option<Kind>, Lang)>,
     /// The longest name of the list, and the order and font it was measured for.
     name: f32,
     name_for: u64,
     /// Widths of texts already measured, and the long names as they were cut, by `text_key`.
     widths: RefCell<HashMap<u64, f32>>,
     cuts: RefCell<HashMap<u64, Option<SharedString>>>,
+}
+
+/// A width of words in the design, at the user's text size.
+fn grown(w: f32) -> f32 {
+    w * theme::fs(16.).as_f32() / 16.
 }
 
 fn hash_of(x: impl std::hash::Hash) -> u64 {
@@ -149,6 +160,20 @@ fn text_key(text: &str, size: f32, weight: FontWeight, room: f32) -> u64 {
 }
 
 impl State {
+    fn has(&mut self, f: &Frame, snap: Option<&Arc<Snapshot>>) -> Rc<Has> {
+        let same = match (&self.has_for, snap) {
+            (Some((of, scope, l)), Some(snap)) => {
+                Arc::ptr_eq(of, snap) && *scope == f.scope && *l == lang()
+            }
+            _ => false,
+        };
+        if !same {
+            self.has = Rc::new(Has::of(f));
+            self.has_for = snap.map(|s| (s.clone(), f.scope, lang()));
+        }
+        self.has.clone()
+    }
+
     /// How wide `text` is at `size` px of the design, with the table's figures.
     fn width(&self, window: &mut Window, text: &str, size: f32, weight: FontWeight) -> f32 {
         let size = theme::fs(size);
@@ -225,8 +250,8 @@ fn words(t: &Torrent, queue: Option<u32>) -> Option<(String, Ink)> {
         )),
         StateName::Downloading => match t.eta_secs.filter(|_| t.down_bps > 0) {
             Some(s) => Some((time_left(&crate::format::eta(s)), Ink::Time)),
-            None if t.peers_connected == 0 => quiet(L("waiting for peers", "ждёт пиров")),
-            None if t.down_bps == 0 => quiet(L("nothing comes in", "ничего не приходит")),
+            None if t.peers_connected == 0 => quiet(no_peers()),
+            None if t.down_bps == 0 => quiet(no_data()),
             None => None,
         },
         StateName::Queued => match queue.filter(|q| *q > 0) {
@@ -245,6 +270,14 @@ fn words(t: &Torrent, queue: Option<u32>) -> Option<(String, Ink)> {
     }
 }
 
+fn no_peers() -> &'static str {
+    L("waiting for peers", "ждёт пиров")
+}
+
+fn no_data() -> &'static str {
+    L("waiting for data", "ждёт данных")
+}
+
 fn time_left(d: &str) -> String {
     match lang() {
         Lang::En => format!("{d} left"),
@@ -255,7 +288,7 @@ fn time_left(d: &str) -> String {
 /// What the torrents of the list have to show: a column nobody fills stays away, and the others
 /// are as wide as what is in them.
 #[derive(Default)]
-struct Has<'a> {
+struct Has {
     /// Unfinished downloads, and the others: what the progress cell shows.
     part: bool,
     whole: bool,
@@ -263,21 +296,23 @@ struct Has<'a> {
     /// Added in an earlier year: the date has the year.
     old: bool,
     error: bool,
-    eta: bool,
-    /// The other words of the states, each once.
+    /// Downloads under way: the words of one change all the time, so there is room for any.
+    loads: bool,
+    /// The words of the other states, each once.
     words: Vec<String>,
     /// The longest of their kind.
-    category: &'a str,
-    host: &'a str,
-    folder: &'a str,
+    category: String,
+    host: String,
+    folder: String,
     /// Letters of the longest line of tags.
     tags: usize,
 }
 
-impl<'a> Has<'a> {
-    fn of(f: &Frame<'a>) -> Self {
+impl Has {
+    fn of(f: &Frame) -> Self {
         use chrono::Datelike as _;
         let mut h = Has::default();
+        let (mut category, mut host, mut folder) = ("", "", "");
         let year = u64::from(crate::format::local(f.now).ordinal()) * 86_400;
         let year = f.now.saturating_sub(year);
         let longer = |a: &str, b: &str| b.len() > a.len();
@@ -298,7 +333,7 @@ impl<'a> Has<'a> {
                         last = Some((t, q));
                     }
                 }
-                StateName::Downloading if t.down_bps > 0 && t.eta_secs.is_some() => h.eta = true,
+                StateName::Downloading => h.loads = true,
                 s => {
                     if seen.insert((s as u8, t.forced || t.peers_connected == 0))
                         && let Some((w, _)) = words(t, None)
@@ -307,14 +342,14 @@ impl<'a> Has<'a> {
                     }
                 }
             }
-            if let Some(c) = t.category.as_deref().filter(|c| longer(h.category, c)) {
-                h.category = c;
+            if let Some(c) = t.category.as_deref().filter(|c| longer(category, c)) {
+                category = c;
             }
-            if let Some(x) = t.trackers.first().filter(|x| longer(h.host, &x.host)) {
-                h.host = &x.host;
+            if let Some(x) = t.trackers.first().filter(|x| longer(host, &x.host)) {
+                host = &x.host;
             }
-            if longer(h.folder, &t.folder) {
-                h.folder = &t.folder;
+            if longer(folder, &t.folder) {
+                folder = &t.folder;
             }
             if !t.tags.is_empty() {
                 h.tags = h.tags.max(t.tags.iter().map(|x| x.chars().count() + 2).sum());
@@ -323,13 +358,14 @@ impl<'a> Has<'a> {
         if let Some((t, q)) = last {
             h.words.extend(words(t, Some(q)).map(|w| w.0));
         }
+        (h.category, h.host, h.folder) = (category.into(), host.into(), folder.into());
         h
     }
 
     /// Whether some torrent of the list has something in column `c`.
     fn fills(&self, c: Column) -> bool {
         match c {
-            Column::Status => self.error || self.eta || !self.words.is_empty(),
+            Column::Status => self.error || self.loads || !self.words.is_empty(),
             Column::Down | Column::Eta | Column::Left => self.part,
             Column::Day => self.day,
             Column::Category => !self.category.is_empty(),
@@ -429,15 +465,16 @@ impl ListView {
     /// The room a column asks for: its heading with the arrow, or the widest thing it shows.
     fn want(&self, c: Column, has: &Has, l: &ListTable, window: &mut Window) -> Want {
         let long = duration(23 * 3600 + 59 * 60);
-        let grown = |w: f32| w * theme::fs(16.).as_f32() / 16.;
         let head = self.table.width(window, label(c, has), HEAD, FontWeight::MEDIUM) + 4. + ARROW;
         let mut tw = |s: &str| self.table.width(window, s, TEXT, FontWeight::NORMAL);
         let mut more = 0.;
         let value = match c {
             Column::Status => {
                 let mut w = has.words.iter().map(|s| tw(s)).fold(0., f32::max);
-                if has.eta {
-                    w = w.max(tw(&time_left(&long)));
+                if has.loads {
+                    for s in [&time_left(&long), no_peers(), no_data()] {
+                        w = w.max(tw(s));
+                    }
                 }
                 if has.error {
                     w = w.max(grown(WORDS_MOST));
@@ -477,10 +514,10 @@ impl ListView {
             Column::Eta => tw(&long),
             Column::Seeding => tw(&format!("00{NB}{}", L("min", "мин"))),
             Column::Limits => grown(120.),
-            Column::Category => (tw(has.category) + 15.).min(grown(WORDS_MOST)),
-            Column::Tracker => tw(&site(has.host)).min(grown(WORDS_MOST)),
+            Column::Category => (tw(&has.category) + 15.).min(grown(WORDS_MOST)),
+            Column::Tracker => tw(&site(&has.host)).min(grown(WORDS_MOST)),
             Column::Tags => (has.tags as f32 * tw("0")).min(grown(WORDS_MOST)),
-            Column::Folder => tw(has.folder).min(grown(220.)),
+            Column::Folder => tw(&has.folder).min(grown(220.)),
             Column::Name | Column::Num => 0.,
         };
         Want {
@@ -515,6 +552,7 @@ impl ListView {
         Name {
             need: (NAME_X + self.table.name + 2. * PAD).ceil().min(NAME_MOST),
             tools: TOOLS,
+            grow: grown(1.),
         }
     }
 
@@ -643,8 +681,7 @@ impl ListView {
         // The edges that resize: each column by its left one, the name gives or takes the rest.
         // While a heading is dragged they step aside, or they would catch the drop.
         if self.table.moving.is_none() {
-            let easy = (NAME_X + self.table.name + 2. * PAD).clamp(NAME_LEAST, NAME_EASY);
-            let room = fitted.name - easy;
+            let room = fitted.name - fitted.easy;
             for (i, &(c, w)) in fitted.cols.iter().enumerate() {
                 head = head.child(
                     drag::grip(
@@ -1195,7 +1232,7 @@ impl ListView {
         }
         let l = self.model.read(cx).prefs.layout.tablo.table.clone();
         let by_state = l.groups_by(f.order) == GroupBy::Status;
-        let has = Has::of(f);
+        let has = self.table.has(f, self.model.read(cx).snap.as_ref());
         let (shown, empty): (Vec<Column>, Vec<Column>) =
             l.shown().into_iter().partition(|c| has.fills(*c));
         let wants: Vec<Want> = shown
