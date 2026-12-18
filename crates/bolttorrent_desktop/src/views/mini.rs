@@ -562,7 +562,7 @@ fn torrent_row(t: &Torrent, p: &Palette) -> Div {
         Kind::Air => {
             let copies = present::copies(t);
             (
-                meters::copies(copies as f32, 3, 3., 4., p.text, miss),
+                meters::road(&crate::miles::Place::of(copies), 8., 4., p),
                 ratio(copies),
             )
         }

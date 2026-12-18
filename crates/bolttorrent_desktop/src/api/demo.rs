@@ -3,7 +3,8 @@
 //! adapter can drop. The torrents and live graphs use the seeded generator from mock.ts, and
 //! the Statistics page has its own year of daily traffic.
 //!
-//! Scenario (`--scenario`): normal | lost | empty | starting | firstday | noadapter | troubles | unwell.
+//! Scenario (`--scenario`): normal | lost | empty | starting | firstday | young | noadapter | troubles |
+//! unwell | miles.
 //! `--reach none`: nobody reached Air.
 
 use std::{
@@ -31,6 +32,8 @@ mod update;
 mod window;
 #[path = "demo_health.rs"]
 mod health;
+#[path = "demo_miles.rs"]
+mod miles;
 #[path = "demo_search.rs"]
 mod search_plugins;
 
@@ -63,6 +66,8 @@ pub enum Scenario {
     Starting,
     /// The torrents of Normal, but the daily history is today's alone (the first day).
     FirstDay,
+    /// The torrents of Normal with twelve days of history behind them.
+    Young,
     /// A first start without an adapter: Empty, and config.toml's default adapter is not
     /// there («Адаптер не выбран», the hints of round 13).
     NoAdapter,
@@ -75,6 +80,8 @@ pub enum Scenario {
     /// As most people have it: downloads and seeds on the regular network, no VPN adapter and
     /// no Air.
     Plain,
+    /// Torrents all along the road of copies, 0× to 34 000× (`demo_miles.rs`).
+    Miles,
 }
 
 impl Scenario {
@@ -85,10 +92,12 @@ impl Scenario {
             "empty" => Some(Scenario::Empty),
             "starting" => Some(Scenario::Starting),
             "firstday" => Some(Scenario::FirstDay),
+            "young" => Some(Scenario::Young),
             "noadapter" => Some(Scenario::NoAdapter),
             "troubles" => Some(Scenario::Troubles),
             "unwell" => Some(Scenario::Unwell),
             "plain" => Some(Scenario::Plain),
+            "miles" => Some(Scenario::Miles),
             _ => None,
         }
     }
@@ -717,10 +726,8 @@ fn make_torrent(r: &mut Rng, hash_n: &mut u32, s: &Seed, now: u64) -> MockTorren
     } else {
         0.
     };
-    let reached: Vec<u32> = COPY_MILESTONES
-        .iter()
-        .copied()
-        .filter(|&m| copies >= f64::from(m))
+    let reached: Vec<u32> = copy_milestones()
+        .take_while(|&m| copies >= f64::from(m))
         .collect();
     let span = now.saturating_sub(t.added_unix).max(3600);
     let spread = |i: usize| t.added_unix + span * (i as u64 + 1) / (reached.len() as u64 + 1);
@@ -969,7 +976,7 @@ struct State {
 /// An event noted while the torrents are borrowed, logged right after.
 struct Pending {
     kind: EventKind,
-    text: &'static str,
+    text: String,
     hash: String,
     name: String,
     scope: Kind,
@@ -1236,7 +1243,12 @@ impl State {
         };
 
         if !scenario.empty() {
-            for s in seeds() {
+            let list = if scenario == Scenario::Miles {
+                miles::seeds()
+            } else {
+                seeds()
+            };
+            for s in list {
                 let t = make_torrent(&mut st.r, &mut st.hash_n, &s, now);
                 if scenario != Scenario::Plain || t.t.kind == Kind::Intake {
                     st.torrents.push(t);
@@ -1488,6 +1500,9 @@ impl State {
             if scenario == Scenario::Plain {
                 st.log.retain(|e| e.scope != Some(Kind::Air));
             }
+            if scenario == Scenario::Miles {
+                miles::set(&mut st);
+            }
             st.log.sort_by_key(|e| std::cmp::Reverse(e.at_unix));
         }
 
@@ -1500,6 +1515,7 @@ impl State {
         let mut detail_rng = Rng::new(29);
         let first = match scenario {
             Scenario::FirstDay => 0,
+            Scenario::Young => 11,
             // No history: the engine has noted today, and nothing moved yet.
             _ if scenario.empty() => 0,
             _ => 364,
@@ -1712,10 +1728,10 @@ impl State {
             } else {
                 0
             };
-            let mut note = |t: &Torrent, kind, text| {
+            let mut note = |t: &Torrent, kind, text: &str| {
                 pending.push(Pending {
                     kind,
-                    text,
+                    text: text.to_owned(),
                     hash: t.info_hash.clone(),
                     name: t.name.clone(),
                     scope: t.kind,
@@ -1770,7 +1786,23 @@ impl State {
                 && t.t.uploaded_bytes >= t.t.total_bytes
             {
                 t.t.first_copy_unix = Some(now);
+                t.t.copy_marks.push(CopyMark {
+                    copies: 1,
+                    at_unix: Some(now),
+                });
                 note(&t.t, EventKind::FirstCopy, "Uploaded one full copy");
+            }
+            // The next milestone, marked and told as the engine does.
+            let last = t.t.copy_marks.last().map_or(0, |m| m.copies);
+            if last > 0
+                && let Some(next) = copy_milestones().find(|&m| m > last)
+                && t.t.uploaded_bytes >= u64::from(next) * t.t.selected_bytes
+            {
+                t.t.copy_marks.push(CopyMark {
+                    copies: next,
+                    at_unix: Some(now),
+                });
+                note(&t.t, EventKind::Copies, &next.to_string());
             }
             t.t.peers = if running {
                 peers_for(&mut self.r, t.t.peers_connected, t.t.up_bps as f64)
@@ -1795,7 +1827,7 @@ impl State {
             );
         }
         for p in pending {
-            self.event_raw(p.kind, p.text, Some((p.hash, p.name)), Some(p.scope));
+            self.event_raw(p.kind, &p.text, Some((p.hash, p.name)), Some(p.scope));
         }
         self.sess_up += up_all;
         self.sess_down += down_all;

@@ -36,6 +36,8 @@ mod vpn;
 mod keyboard;
 /// Selection, filtering and row commands on the demo engine.
 mod list;
+/// Round 25: the road of copies.
+mod miles;
 /// Round 14: «Что починить» and the two halves for dropped files.
 mod troubles;
 /// Round 14, ideas 2 and 4: «Здоровье Эфира» and the health mark in a row.
@@ -48,6 +50,10 @@ mod dialogs;
 mod review25;
 /// Round 25: the row menu, the palette, the speed menu, adding and making a torrent.
 mod flow25;
+/// Round 25: the size of Settings, its folds and Appearance's preview.
+mod settings;
+/// Round 25: Statistics of one direction alone.
+mod stats;
 
 /// The text boxes made so far, in the order they were made.
 #[derive(Clone, Default)]
@@ -832,6 +838,8 @@ fn every_box_of_every_settings_section_takes_text(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Tablo);
     let under: Vec<TextBox> = w.boxes_on_screen().into_iter().map(|(b, _)| b).collect();
     let mut total = 0;
+    // The boxes behind the folds too.
+    w.update_model(|m, _| m.settings_start = Some("open".into()));
     for sec in crate::model::SettingsSection::ALL {
         w.update_model(|m, cx| m.open_settings(true, Some(sec), cx));
         total += w.sweep_except(&format!("Settings → {sec:?}"), &under, &mut out);
@@ -1281,7 +1289,7 @@ fn every_often_needed_link_has_its_row(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Tablo);
     let air = w.read(|m| m.air_on());
     for s in crate::model::SettingsSection::ALL {
-        let ids = crate::views::settings::often_ids(s, air);
+        let ids = crate::views::settings::often_ids(s, air, Look::Tablo);
         if ids.is_empty() {
             continue;
         }

@@ -472,13 +472,13 @@ impl Engine {
             .collect();
         let mut telemetry = Telemetry::load(&data_dir)?;
         let at_unix = unix_now();
-        for seed in store
-            .seeds
-            .iter_mut()
-            .filter(|s| s.copy_marks_since.is_none())
-        {
+        for seed in &mut store.seeds {
             let selected_bytes = selected_seed_bytes(seed, &metadata);
-            telemetry.update_copy_marks(seed, selected_bytes, at_unix);
+            if seed.copy_marks_since.is_none() {
+                telemetry.update_copy_marks(seed, selected_bytes, at_unix);
+            } else {
+                crate::miles::mark_long_passed(seed, selected_bytes);
+            }
         }
         let link = Link::Starting {
             reason: "Starting…".to_owned(),
@@ -5739,6 +5739,38 @@ mod tests {
         let store = Store::load(path).unwrap();
         assert_eq!(store.seeds[0].copy_marks, expected);
         assert!(store.seeds[0].copy_marks_since.is_some());
+    }
+
+    /// Versions up to 2.3 marked no milestone past a thousand: the first start of a newer one
+    /// marks what was passed long ago, and tells nobody of it as news.
+    #[tokio::test]
+    async fn milestones_passed_before_they_were_marked_are_no_news() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("seeds.json"),
+            r#"{"seeds":[{"info_hash":"old","name":"Old","total_bytes":100,"folder":"data",
+                "torrent_file":"missing.torrent","added_unix":1,"uploaded_total":530000,
+                "paused":false,"first_copy_unix":42,"copy_marks_since":1,
+                "copy_marks":[{"copies":500,"at_unix":50},{"copies":1000,"at_unix":60}]}]}"#,
+        )
+        .unwrap();
+        let config = Config {
+            data_dir: Some(dir.path().into()),
+            ..Config::default()
+        };
+        let probe = Arc::new(crate::SystemProbe::new(config.interface.clone()));
+        let engine =
+            Engine::start_offline(config, probe, tokio::runtime::Handle::current()).unwrap();
+        let marks: Vec<_> = engine.snapshot().torrents[0]
+            .copy_marks
+            .iter()
+            .map(|m| (m.copies, m.at_unix))
+            .collect();
+        assert_eq!(
+            marks,
+            [(500, Some(50)), (1000, Some(60)), (2000, None), (5000, None)]
+        );
+        assert!(engine.events().is_empty());
     }
 
     #[test]

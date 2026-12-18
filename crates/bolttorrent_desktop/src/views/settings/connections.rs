@@ -73,7 +73,7 @@ impl SettingsView {
                 window,
                 cx,
             ))
-            .rows(self.slot_rows(s, p, window, cx));
+            .more("set-more-peers", self.slot_rows(s, p, window, cx));
 
         let air = self.air_on(cx);
         let queue = ui::Group::new(L("Download queue", "Очередь загрузок"))
@@ -99,7 +99,7 @@ impl SettingsView {
                 window,
                 cx,
             ))
-            .rows(self.queue_extras(s, p, window, cx));
+            .more("set-more-queue", self.queue_extras(s, p, window, cx));
 
         let seeds = self.num_row(
             Num::new(
@@ -156,10 +156,10 @@ impl SettingsView {
                     "Раздачи через VPN эти правила не касаются",
                 ),
             ))
-            .row(seeds)
             .row(ratio)
             .row(seed_time)
-            .rows(self.share_rows(s, p, window, cx));
+            .row(seeds)
+            .more("set-more-seeding", self.share_rows(s, p, window, cx));
 
         let peer_list = ui::Group::new(L("Peer list", "Список пиров"))
             .icon("contact")

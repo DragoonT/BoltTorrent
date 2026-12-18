@@ -16,7 +16,7 @@ use crate::{
     format::{bytes, speed},
     i18n::{L, Lang, count, lang},
     model::{AppModel, Gate, SettingsSection, ViewMode},
-    prefs::Look,
+    prefs::{Flow, Look},
     present::{content_glyph, state_word},
     tabs::TabId,
     theme::{self, Palette, glyph, size as sz},
@@ -67,6 +67,8 @@ enum PaletteAction {
     /// Settings → Network at the switch of seeding through a VPN.
     AirSetting,
     Stats,
+    /// Statistics of everything, or of one direction alone.
+    StatsFlow(Flow),
     Achievements,
     /// The list «Что починить» (`views::fixes`).
     Fixes,
@@ -557,6 +559,10 @@ impl PaletteView {
             PaletteAction::AirSetting => m.open_air_setting(cx),
             PaletteAction::ToggleMerge => m.edit_tabs(|t| t.merged = !t.merged, cx),
             PaletteAction::Stats => m.open_stats(cx),
+            PaletteAction::StatsFlow(flow) => {
+                m.edit_stats(|s| s.flow = flow, cx);
+                m.open_stats(cx);
+            }
             PaletteAction::Achievements => m.open_achievements(true, None, cx),
             PaletteAction::Fixes => m.open_fixes(true, cx),
             PaletteAction::HiddenFixes => m.open_hidden_fixes(cx),
@@ -726,6 +732,36 @@ impl PaletteView {
                 "stats statistics traffic статистика трафик",
                 key_of(TabId::Stats),
                 PaletteAction::Stats,
+            ),
+            (
+                "chart-column",
+                L(
+                    "Statistics: only what was sent",
+                    "Статистика: только отдача",
+                ),
+                "stats statistics sent upload only статистика отдача отдано раздача только",
+                None,
+                PaletteAction::StatsFlow(Flow::Up),
+            ),
+            (
+                "chart-column",
+                L(
+                    "Statistics: only what was received",
+                    "Статистика: только загрузка",
+                ),
+                "stats statistics received download only статистика загрузка скачано только",
+                None,
+                PaletteAction::StatsFlow(Flow::Down),
+            ),
+            (
+                "chart-column",
+                L(
+                    "Statistics: sent and received",
+                    "Статистика: отдача и загрузка вместе",
+                ),
+                "stats statistics all both everything статистика всё вместе отдача загрузка",
+                None,
+                PaletteAction::StatsFlow(Flow::All),
             ),
             (
                 "columns-3",
