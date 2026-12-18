@@ -23,9 +23,8 @@ use std::{
 use gpui_kit::{
     AnyElement, AppContext as _, ClickEvent, Context, Div, DragMoveEvent, FontWeight, Hsla,
     InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement as _, Pixels,
-    Point,
-    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, TextRun, Window, div,
-    prelude::FluentBuilder as _, px,
+    Point, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, TextRun, Window,
+    div, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
