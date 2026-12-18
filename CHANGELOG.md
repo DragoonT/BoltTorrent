@@ -7,6 +7,34 @@ Updates** before you install a version. The list in Russian: [CHANGELOG.ru.md](C
 in the words of the person using BoltTorrent. bolttorrent-sign puts the items of the released version into
 the signed update file, and the release page is made from them (.github/workflows/release.yml). -->
 
+## 2.4.0 — 2026-12-18
+
+- Statistics can show only what you sent or only what you received: one switch changes the whole page and
+  the CSV. There is a new Today by the hour, and a running total beside the period before.
+- The speed chart can show 30 minutes, 3 or 12 hours, a day, a week or a month: press the time on the tile.
+  The history survives a restart. A torrent's details show its upload over a week and a month.
+- The table is new: torrents grouped by state with totals, progress and copies as bars, a chart of the last
+  24 hours, and columns you can choose, move and resize.
+- Copy milestones no longer end at 50×. A torrent grows from Sprout to Tree, Grove, Forest and Taiga, and
+  its details show what comes next and roughly when.
+- 24 new awards, 14 of them secret, each with its own animated trophy. Secrets now give a hint. The awards
+  window and the trophies are much larger, and a trophy no longer blinks when its animation ends.
+- What is wrong can be hidden: each line of "What to fix" has "Hide", and hidden ones can be brought back.
+- Settings take nearly the whole window, with the preview of Appearance beside the themes. Rarely needed
+  settings are folded at the end of their group; search still finds them.
+- Tabs of the title bar can be dragged into another order again.
+- Nothing you pick gets a frame round it any more: it lies on a stronger ground.
+- The menu of a torrent is shorter: queue, copying and rare commands are one press further. If the details
+  are open already, it offers them in a window of their own.
+- The Pause button shows the speed it stops. The rocket opens speed limits and tells in amber what holds the
+  speed.
+- A magnet link can be downloaded without waiting for its file list.
+- Ctrl+P finds settings and opens them in place.
+- "Create .torrent" asks only for what is needed, and a torrent without trackers is no longer private by
+  default. The add dialog also leads to sharing your own files.
+- The details and the rows no longer repeat themselves, and the status bar shows the free space on the disk.
+- On a Mac the window has the system's own font and sizes, with one bar on top instead of two.
+
 ## 2.3.0 — 2026-12-17
 
 BoltTorrent is an ordinary torrent client first: seeding through a VPN is now an extra for those who
