@@ -12,7 +12,7 @@ use std::{
     sync::{Arc, Mutex, OnceLock, RwLock},
 };
 
-use gpui_kit::component::{Theme, ThemeMode};
+use gpui_kit::component::{Theme, ThemeMode, ThemeRegistry};
 use gpui_kit::{
     App, BoxShadow, FontFeatures, Global, Hsla, Pixels, Rgba, SharedString, point, px, rgba,
 };
@@ -1937,6 +1937,24 @@ pub fn caption_icon(g: char, size: f32) -> gpui_kit::Div {
 
 // ---- gpui-component's theme -----------------------------------------------------------------
 
+/// `gpui_kit::init` that leaves the Kit no mono font to look for. To learn whether Consolas is
+/// installed, the Kit (1.0) also asks for a font nobody has, and on Windows GPUI reads all the
+/// system's fonts again for every font it does not find: 12 s at each start on a PC with 2800
+/// families. Nothing here is drawn in the Kit's mono font (`font_mono` is ours), so it gets one
+/// that is always there.
+pub fn init_kit(cx: &mut App) {
+    let mut theme = Theme::default();
+    theme.mono_font_family = SYSTEM.into();
+    cx.set_global(theme);
+    gpui_kit::init(cx);
+    let kit = ThemeRegistry::global(cx);
+    let light = kit.default_light_theme().clone();
+    let dark = kit.default_dark_theme().clone();
+    let theme = Theme::global_mut(cx);
+    theme.light_theme = light;
+    theme.dark_theme = dark;
+}
+
 /// Puts the tokens of `dark`/`kind` into gpui-component's theme and the `Palette` global, and
 /// refreshes the windows. Called at start, when the tab changes, when light/dark changes and
 /// when the appearance changes: its preset of the look, accent, fonts, sizes and corners
@@ -1967,8 +1985,6 @@ pub fn apply(
     Theme::update(cx, |t| {
         t.font_family = font_text().into();
         t.font_size = fs(14.);
-        t.mono_font_family = font_mono().into();
-        t.mono_font_size = fs(13.);
         t.radius = r(8.);
         t.radius_lg = r(16.);
         t.shadow = true;

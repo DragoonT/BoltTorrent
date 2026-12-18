@@ -4045,7 +4045,7 @@ pub(crate) mod ui {
         let model = cx.new(|cx| {
             AppModel::new_with_prefs(backend, Prefs::default(), None, StartOptions::default(), cx)
         });
-        let (window, h) = cx
+        let opening = cx
             .update(|cx| {
                 gpui_kit::open_window(
                     WindowOptions {
@@ -4056,7 +4056,7 @@ pub(crate) mod ui {
                         ..Default::default()
                     },
                     cx,
-                    |window, cx| {
+                    move |window, cx| {
                         let rss = cx.new(|cx| RssView::new(model.clone(), cx));
                         let search = cx.new(|cx| SearchView::new(model.clone(), cx));
                         let plugins = cx.new(|cx| PluginsDialog::new(model.clone(), cx));
@@ -4074,7 +4074,10 @@ pub(crate) mod ui {
                         })
                     },
                 )
-            })
+            });
+        let (window, h) = cx
+            .foreground_executor()
+            .block_test(opening)
             .expect("a test window");
         let ui = Ui {
             window,

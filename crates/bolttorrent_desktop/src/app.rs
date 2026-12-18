@@ -9,6 +9,8 @@
 
 use crate::theme::KeyStop as _;
 use std::{
+    cell::OnceCell,
+    rc::Rc,
     sync::{
         Arc,
         atomic::{AtomicI32, Ordering},
@@ -1031,7 +1033,7 @@ pub fn run(backend: Arc<dyn Backend>, mut o: RunOptions) -> i32 {
     }
     application
         .run(move |cx: &mut App| {
-            gpui_kit::init(cx);
+            theme::init_kit(cx);
             theme::load_fonts(cx);
             bind_keys(cx);
             #[cfg(target_os = "macos")]
@@ -1151,17 +1153,21 @@ pub fn run(backend: Arc<dyn Backend>, mut o: RunOptions) -> i32 {
                 ..TitleBar::window_options()
             };
             let (prefs, prefs_path, start) = (o.prefs, o.prefs_path, o.start.clone());
-            let model =
-                cx.new(|cx| AppModel::new_with_prefs(backend, prefs, prefs_path, start, cx));
             #[cfg(target_os = "macos")]
             if !o.offscreen {
                 let tx = o.live.as_ref().map(|l| l.win_tx.clone());
                 crate::views::classic::menu_bar::install(cx, tx);
             }
-            let view_model = model.clone();
             let offscreen = o.offscreen;
-            let opened = cx.open_window(options, move |window, cx| {
-                let view = cx.new(|cx| AppView::new(view_model, mica, offscreen, window, cx));
+            // The model is made with the window, not before it: the engine's first answers must find
+            // the window laid out, or a picked row and a setting asked for are not scrolled to.
+            let made: Rc<OnceCell<Entity<AppModel>>> = Rc::default();
+            let model = made.clone();
+            let opening = cx.open_window(options, move |window, cx| {
+                let model = made.get_or_init(|| {
+                    cx.new(|cx| AppModel::new_with_prefs(backend, prefs, prefs_path, start, cx))
+                });
+                let view = cx.new(|cx| AppView::new(model.clone(), mica, offscreen, window, cx));
                 let focus = view.read(cx).focus_handle();
                 window.focus(&focus, cx);
                 cx.new(|cx| {
@@ -1173,189 +1179,198 @@ pub fn run(backend: Arc<dyn Backend>, mut o: RunOptions) -> i32 {
                     }
                 })
             });
-            let film_model = model.clone();
-            let opened = match opened {
-                Ok(window) => window,
-                Err(e) => {
-                    let reason = format!("Could not open the window: {e:#}");
-                    if o.live.is_some() && !o.offscreen {
-                        sys::fatal(&reason);
-                    } else {
-                        eprintln!("{reason}");
-                    }
-                    EXIT_CODE.store(1, Ordering::SeqCst);
-                    cx.quit();
-                    return;
-                }
-            };
-
-            mini::init(cx, opened.into(), model.clone(), o.offscreen);
-            popout::init(cx, opened.into(), model.clone(), o.offscreen);
-            if model.read(cx).win.locked
-                && let Some(tray) = cx.try_global::<tray::Tray>()
-            {
-                tray.set_locked(true);
-            }
-            let close_model = model.clone();
-            let main_target = opened
-                .update(cx, |_, window, cx| {
-                    if !o.offscreen {
-                        window.on_window_should_close(cx, move |_, cx| {
-                            let tray_active = cx
-                                .try_global::<tray::Tray>()
-                                .is_some_and(tray::Tray::active);
-                            if mini::keep_after_main_close(cx, tray_active) {
-                                cx.spawn(async |cx: &mut AsyncApp| {
-                                    tray::hide_window();
-                                    // The panels' windows go into the tray with it.
-                                    cx.update(popout::sync);
-                                })
-                                .detach();
-                                return false;
-                            }
-                            // Closing quits here: "Confirm on exit" asks first.
-                            if crate::views::session_ctl::exit_needs_asking(close_model.read(cx)) {
-                                close_model.update(cx, crate::views::session_ctl::ask_exit);
-                                return false;
-                            }
-                            true
-                        });
-                    }
-                    sys::window_target(window)
-                })
-                .ok()
-                .flatten();
-            if let Some(main) = main_target {
-                sys::set_main_window(main);
-            }
-            let mini_target = if open_mini || restore_mini {
-                match mini::open(cx, o.start.mode) {
-                    Ok(target) => target,
-                    Err(e) if open_mini && o.shot.is_some() => {
-                        eprintln!("Could not open the mini window: {e:#}");
+            // GPUI makes the window after this closure has returned: the rest waits for it.
+            cx.spawn(async move |cx: &mut AsyncApp| {
+                let opened = match opening.await {
+                    Ok(window) => window,
+                    Err(e) => {
+                        let reason = format!("Could not open the window: {e:#}");
+                        if o.live.is_some() && !o.offscreen {
+                            sys::fatal(&reason);
+                        } else {
+                            eprintln!("{reason}");
+                        }
                         EXIT_CODE.store(1, Ordering::SeqCst);
-                        cx.quit();
+                        cx.update(|cx| cx.quit());
                         return;
                     }
-                    Err(e) => {
-                        tracing::warn!("Could not open the mini window: {e:#}");
+                };
+                let model = model.get().expect("an open window has its model").clone();
+                let film_model = model.clone();
+                let main_target = cx.update(|cx| {
+                    mini::init(cx, opened.into(), model.clone(), o.offscreen);
+                    popout::init(cx, opened.into(), model.clone(), o.offscreen);
+                    if model.read(cx).win.locked
+                        && let Some(tray) = cx.try_global::<tray::Tray>()
+                    {
+                        tray.set_locked(true);
+                    }
+                    let close_model = model.clone();
+                    let main_target = opened
+                        .update(cx, |_, window, cx| {
+                            if !o.offscreen {
+                                window.on_window_should_close(cx, move |_, cx| {
+                                    let tray_active = cx
+                                        .try_global::<tray::Tray>()
+                                        .is_some_and(tray::Tray::active);
+                                    if mini::keep_after_main_close(cx, tray_active) {
+                                        cx.spawn(async |cx: &mut AsyncApp| {
+                                            tray::hide_window();
+                                            // The panels' windows go into the tray with it.
+                                            cx.update(popout::sync);
+                                        })
+                                        .detach();
+                                        return false;
+                                    }
+                                    // Closing quits here: "Confirm on exit" asks first.
+                                    if crate::views::session_ctl::exit_needs_asking(close_model.read(cx)) {
+                                        close_model.update(cx, crate::views::session_ctl::ask_exit);
+                                        return false;
+                                    }
+                                    true
+                                });
+                            }
+                            sys::window_target(window)
+                        })
+                        .ok()
+                        .flatten();
+                    if let Some(main) = main_target {
+                        sys::set_main_window(main);
+                    }
+                    main_target
+                });
+                let mini_target = if open_mini || restore_mini {
+                    let opening = cx.update(|cx| mini::open(cx, o.start.mode));
+                    match opening.await {
+                        Ok(target) => target,
+                        Err(e) if open_mini && o.shot.is_some() => {
+                            eprintln!("Could not open the mini window: {e:#}");
+                            EXIT_CODE.store(1, Ordering::SeqCst);
+                            cx.update(|cx| cx.quit());
+                            return;
+                        }
+                        Err(e) => {
+                            tracing::warn!("Could not open the mini window: {e:#}");
+                            None
+                        }
+                    }
+                } else {
+                    None
+                };
+                // The panels that were in windows of their own open there again.
+                let pop_target = match open_pop {
+                    Some(panel) => {
+                        let opening = cx.update(|cx| popout::open(cx, panel));
+                        match opening.await {
+                            Ok(target) => target,
+                            Err(e) => {
+                                eprintln!("Could not open the panel's window: {e:#}");
+                                EXIT_CODE.store(1, Ordering::SeqCst);
+                                cx.update(|cx| cx.quit());
+                                return;
+                            }
+                        }
+                    }
+                    None => {
+                        if !o.offscreen {
+                            // Started in the tray (or minimised), they come with the main window.
+                            cx.update(popout::restore_with_main);
+                        }
                         None
                     }
-                }
-            } else {
-                None
-            };
-            // The panels that were in windows of their own open there again.
-            let pop_target = match open_pop {
-                Some(panel) => match popout::open(cx, panel) {
-                    Ok(target) => target,
-                    Err(e) => {
-                        eprintln!("Could not open the panel's window: {e:#}");
-                        EXIT_CODE.store(1, Ordering::SeqCst);
-                        cx.quit();
-                        return;
-                    }
-                },
-                None => {
-                    if !o.offscreen {
-                        // Started in the tray (or minimised), they come with the main window.
-                        popout::restore_with_main(cx);
-                    }
-                    None
-                }
-            };
+                };
 
-            if let Some(live) = o.live {
-                let offscreen = o.offscreen;
-                if !offscreen {
-                    let _ = opened.update(cx, |_, window, cx| {
-                        shell::install(window, cx, &model, live.win_tx.clone());
-                    });
-                }
-                let minimize_to_taskbar = starts_minimized && !cx.global::<tray::Tray>().active();
-                cx.spawn(async move |cx: &mut AsyncApp| {
-                    if minimize_to_taskbar {
-                        tray::minimize_window();
+                if let Some(live) = o.live {
+                    let offscreen = o.offscreen;
+                    if !offscreen {
+                        let _ = opened.update(cx, |_, window, cx| {
+                            shell::install(window, cx, &model, live.win_tx.clone());
+                        });
                     }
-                    while let Ok(action) = live.win_rx.recv().await {
-                        let show = match &action {
-                            WindowAction::Show => true,
-                            WindowAction::Do(task) => task.opens_window(),
-                            _ => false,
-                        };
-                        if show && !offscreen {
-                            cx.update(mini::show_main);
+                    let minimize_to_taskbar =
+                        starts_minimized && !cx.update(|cx| cx.global::<tray::Tray>().active());
+                    cx.spawn(async move |cx: &mut AsyncApp| {
+                        if minimize_to_taskbar {
+                            tray::minimize_window();
                         }
-                        match action {
-                            WindowAction::Show => {}
-                            WindowAction::ToggleMini => cx.update(mini::toggle),
-                            WindowAction::Do(task) => match task {
-                                Task::Quit => {
-                                    // The installer and deploy.ps1 ask this way: they are about
-                                    // to change the files themselves.
-                                    live.services.hold_update();
+                        while let Ok(action) = live.win_rx.recv().await {
+                            let show = match &action {
+                                WindowAction::Show => true,
+                                WindowAction::Do(task) => task.opens_window(),
+                                _ => false,
+                            };
+                            if show && !offscreen {
+                                cx.update(mini::show_main);
+                            }
+                            match action {
+                                WindowAction::Show => {}
+                                WindowAction::ToggleMini => cx.update(mini::toggle),
+                                WindowAction::Do(task) => match task {
+                                    Task::Quit => {
+                                        // The installer and deploy.ps1 ask this way: they are about
+                                        // to change the files themselves.
+                                        live.services.hold_update();
+                                        model.update(cx, crate::views::session_ctl::leave);
+                                    }
+                                    Task::PauseAll | Task::ResumeAll => {
+                                        let pause = task == Task::PauseAll;
+                                        let services = live.services.clone();
+                                        let work = live.rt.spawn({
+                                            let services = services.clone();
+                                            async move { services.pause_all(None, pause).await }
+                                        });
+                                        let model = model.clone();
+                                        cx.spawn(async move |cx: &mut AsyncApp| {
+                                            let Ok(result) = work.await else { return };
+                                            model.update(cx, |m, cx| {
+                                                paused_from_the_tray(m, &services, pause, result, cx)
+                                            });
+                                        })
+                                        .detach();
+                                    }
+                                    _ => {
+                                        model.update(cx, |m, cx| apply_shell_task(task, m, cx));
+                                    }
+                                },
+                                WindowAction::Update => {
+                                    model.update(cx, |m, cx| m.install_update(cx));
+                                }
+                                WindowAction::OpenFolder(hash) => {
+                                    model.update(cx, |m, cx| {
+                                        // The menu was open when the lock came.
+                                        if !m.win.locked {
+                                            m.open_folder_of(&hash, cx);
+                                        }
+                                    });
+                                }
+                                #[cfg(windows)]
+                                WindowAction::TaskbarCreated => cx.update(shell::taskbar_created),
+                                WindowAction::SettingsChanged => {
+                                    cx.update(|cx| live.sync_tray(offscreen, cx));
+                                    model.update(cx, |m, cx| m.refresh_app_settings(cx));
+                                }
+                                WindowAction::Quit => {
+                                    // "Confirm on exit" (Behaviour): the window comes up and asks.
+                                    let ask = cx.update(|cx| {
+                                        crate::views::session_ctl::exit_needs_asking(model.read(cx))
+                                    });
+                                    if ask && !offscreen {
+                                        cx.update(mini::show_main);
+                                        model.update(cx, crate::views::session_ctl::ask_exit);
+                                        continue;
+                                    }
+                                    cx.update(|cx| cx.quit());
+                                    break;
+                                }
+                                WindowAction::Exit => {
                                     model.update(cx, crate::views::session_ctl::leave);
                                 }
-                                Task::PauseAll | Task::ResumeAll => {
-                                    let pause = task == Task::PauseAll;
-                                    let services = live.services.clone();
-                                    let work = live.rt.spawn({
-                                        let services = services.clone();
-                                        async move { services.pause_all(None, pause).await }
-                                    });
-                                    let model = model.clone();
-                                    cx.spawn(async move |cx: &mut AsyncApp| {
-                                        let Ok(result) = work.await else { return };
-                                        model.update(cx, |m, cx| {
-                                            paused_from_the_tray(m, &services, pause, result, cx)
-                                        });
-                                    })
-                                    .detach();
-                                }
-                                _ => {
-                                    model.update(cx, |m, cx| apply_shell_task(task, m, cx));
-                                }
-                            },
-                            WindowAction::Update => {
-                                model.update(cx, |m, cx| m.install_update(cx));
-                            }
-                            WindowAction::OpenFolder(hash) => {
-                                model.update(cx, |m, cx| {
-                                    // The menu was open when the lock came.
-                                    if !m.win.locked {
-                                        m.open_folder_of(&hash, cx);
-                                    }
-                                });
-                            }
-                            #[cfg(windows)]
-                            WindowAction::TaskbarCreated => cx.update(shell::taskbar_created),
-                            WindowAction::SettingsChanged => {
-                                cx.update(|cx| live.sync_tray(offscreen, cx));
-                                model.update(cx, |m, cx| m.refresh_app_settings(cx));
-                            }
-                            WindowAction::Quit => {
-                                // "Confirm on exit" (Behaviour): the window comes up and asks.
-                                let ask = cx.update(|cx| {
-                                    crate::views::session_ctl::exit_needs_asking(model.read(cx))
-                                });
-                                if ask && !offscreen {
-                                    cx.update(mini::show_main);
-                                    model.update(cx, crate::views::session_ctl::ask_exit);
-                                    continue;
-                                }
-                                cx.update(|cx| cx.quit());
-                                break;
-                            }
-                            WindowAction::Exit => {
-                                model.update(cx, crate::views::session_ctl::leave);
                             }
                         }
-                    }
-                })
-                .detach();
-            }
+                    })
+                    .detach();
+                }
 
-            cx.spawn(async move |cx: &mut AsyncApp| {
                 let target = if open_mini {
                     mini_target
                 } else if open_pop.is_some() {

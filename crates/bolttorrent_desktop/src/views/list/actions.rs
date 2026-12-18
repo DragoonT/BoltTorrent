@@ -686,11 +686,7 @@ pub(crate) fn run<V: 'static>(
         RowAct::Details => model.update(cx, |m, cx| m.open_details(Some(h), None, cx)),
         RowAct::DetailsWindow => {
             model.update(cx, |m, cx| m.select(Some(h), cx));
-            cx.defer(|cx| {
-                if let Err(e) = crate::views::popout::open(cx, crate::layout::Panel::Details) {
-                    tracing::warn!("Could not open the details' window: {e:#}");
-                }
-            });
+            cx.defer(|cx| crate::views::popout::take_out(cx, crate::layout::Panel::Details));
         }
         RowAct::Options => model.update(cx, |m, cx| m.open_options(h, cx)),
         RowAct::Rename => model.update(cx, |m, cx| m.rename_torrent(h, cx)),
