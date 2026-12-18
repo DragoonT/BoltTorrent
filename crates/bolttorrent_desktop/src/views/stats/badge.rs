@@ -7,7 +7,7 @@ use std::cmp::Reverse;
 
 use gpui_kit::{
     Div, Entity, FontWeight, InteractiveElement as _, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, div, px,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 
 use crate::{
@@ -64,8 +64,12 @@ pub(super) fn tile(
     list: &[AwardState],
     model: &Entity<AppModel>,
     docked: bool,
+    window: &Window,
     p: &Palette,
 ) -> Div {
+    // In a window that has the room the trophies take it.
+    let wide = window.viewport_size().width >= px(1160.);
+    let trophy = if wide { 92. } else { 68. };
     let earned = list.iter().filter(|s| s.earned()).count();
     let caption = match lang() {
         Lang::En => format!("{earned} of {} · All awards →", list.len()),
@@ -94,7 +98,7 @@ pub(super) fn tile(
             .hover(move |s| s.bg(hover))
             .active(move |s| s.bg(press))
             .tooltip(tip(copy::name(s)))
-            .child(badge(a, Shown::of(s), 64.))
+            .child(badge(a, Shown::of(s), trophy))
             .child(
                 div()
                     .max_w_full()
@@ -107,7 +111,7 @@ pub(super) fn tile(
                     .text_ellipsis()
                     .child(copy::name(s)),
             )
-            .child(status_line(s, 68., p))
+            .child(status_line(s, trophy + 4., p))
             .on_click(move |_, _, cx| {
                 model.update(cx, |m, cx| m.open_achievements(true, Some(a), cx));
                 if !docked {
@@ -145,7 +149,7 @@ pub(super) fn tile(
         row = row.child(group(L("Latest", "Последние"), &got));
     }
     if !got.is_empty() && !ahead.is_empty() {
-        row = row.child(div().w(px(1.)).h(px(100.)).mt(px(6.)).bg(p.line));
+        row = row.child(div().w(px(1.)).h(px(trophy + 36.)).mt(px(6.)).bg(p.line));
     }
     if !ahead.is_empty() {
         row = row.child(group(L("Next", "Следующие"), &ahead));

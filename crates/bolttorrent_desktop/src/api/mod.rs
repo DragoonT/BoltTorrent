@@ -215,6 +215,8 @@ pub trait Backend: Send + Sync + 'static {
     fn achievements(&self) -> Call<Vec<AwardState>>;
     /// The window has shown the toasts of these unlocks.
     fn achievements_seen(&self, awards: Vec<Award>) -> Call<()>;
+    /// The gallery was opened (one of the secrets waits for that on a certain day).
+    fn achievements_opened(&self) -> Call<()>;
 
     /// Demo only: drop or bring back the adapter (Ctrl+Shift+L). The live engine ignores it.
     fn toggle_adapter(&self) {}

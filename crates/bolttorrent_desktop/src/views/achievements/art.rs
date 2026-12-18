@@ -4,10 +4,11 @@
 //!
 //! A trophy rests on its poster frame. It plays one loop when there is a reason (an unlock, a
 //! pick, the pointer resting on it) and comes to rest again; with reduced motion it never moves.
-//! One not earned yet is the same thing without its colours; a secret one stays under a cloth.
+//! One not earned yet is the same thing without its colours; a secret one stays under its cloth.
 //!
-//! The resting pictures are drawn off the main thread, once for each size, and kept. A playing
-//! trophy is drawn as it is shown: 1 to 4 ms a frame, and only while it plays.
+//! All of it is drawn off the main thread: the resting pictures once for each size, the frames of a
+//! playing trophy a few ahead of their time. A big one takes 3 to 9 ms a frame, and only while it
+//! plays. The gallery's pictures are put away a while after it closes.
 
 use std::{
     collections::HashMap,
@@ -32,8 +33,9 @@ include!(concat!(env!("OUT_DIR"), "/trophy_assets.rs"));
 
 /// The covered trophy that stands for a secret not found yet.
 const COVERED: &str = "hidden";
-/// How much of a trophy not earned yet shows.
+/// How much of a trophy not earned yet shows; the cloth over a secret keeps its colour.
 const UNEARNED: f32 = 0.42;
+const VEILED: f32 = 0.62;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shown {
@@ -61,7 +63,15 @@ pub enum Place {
     /// The big one of the gallery's panel.
     Panel,
     Card(Award),
+    /// A step of a family, under the big one.
+    Step(Award),
     Toast(u64),
+}
+
+impl Place {
+    fn of_gallery(self) -> bool {
+        !matches!(self, Place::Toast(_))
+    }
 }
 
 /// How long one loop takes.
@@ -89,7 +99,11 @@ pub fn tick(since: Instant, now: Instant) -> Option<u32> {
 
 fn frame(award: Award, shown: Shown, w: f32, play: Option<(Place, Option<u32>)>) -> Div {
     let key = key(award, shown);
-    let grey = shown != Shown::Earned;
+    let (grey, seen) = match shown {
+        Shown::Earned => (false, 1.),
+        Shown::Locked => (true, UNEARNED),
+        Shown::Hidden => (false, VEILED),
+    };
     let picture = canvas(
         |_, _, _| {},
         move |bounds: Bounds<Pixels>, (), window, cx| {
@@ -100,7 +114,7 @@ fn frame(award: Award, shown: Shown, w: f32, play: Option<(Place, Option<u32>)>)
     div()
         .flex_shrink_0()
         .size(px(w))
-        .when(grey, |d| d.opacity(UNEARNED))
+        .when(seen < 1., |d| d.opacity(seen))
         .child(picture)
 }
 fn key(award: Award, shown: Shown) -> &'static str {
@@ -150,24 +164,48 @@ impl<T> Made<T> {
     }
 }
 
-/// The trophies read so far, their resting pictures by size, and the running ones.
+/// How many frames ahead of the one shown are drawn: a big one takes up to 10 ms, and they are
+/// drawn side by side.
+const AHEAD: u32 = 4;
+const LOOP: u32 = lottie::FRAMES as u32;
+
+/// The resting pictures by size, the running trophies, and the files read for those.
 #[derive(Default)]
 struct Shelf {
+    stills: HashMap<Still, Made<RenderImage>>,
+    running: HashMap<Place, Running>,
     read: HashMap<&'static str, Made<Lottie>>,
-    stills: HashMap<(&'static str, u32), Made<RenderImage>>,
-    /// The picture each place shows now; the next one takes its room in the sprite atlas.
-    moving: HashMap<Place, Moving>,
 }
 
-/// One frame of a running trophy, kept until the next one is drawn.
-struct Moving {
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct Still {
     key: &'static str,
     side: u32,
+    /// Made for the gallery: put away after it closes.
+    gallery: bool,
+}
+
+/// A trophy that plays in one place.
+struct Running {
+    key: &'static str,
+    side: u32,
+    /// The frame shown now; it stays until a later one is there, so the place is never empty.
+    shown: Option<Drawn>,
+    /// Frames drawn ahead of their time, and those being drawn.
+    ready: Vec<Drawn>,
+    asked: Vec<u32>,
+    /// Nothing else would draw the window again when a frame comes.
+    waits: bool,
+}
+
+#[derive(Clone)]
+struct Drawn {
     tick: u32,
     picture: Arc<RenderImage>,
 }
 
 impl Global for Shelf {}
+
 fn find(key: &str) -> Option<&'static [u8]> {
     TROPHIES
         .binary_search_by(|(k, _)| (*k).cmp(key))
@@ -180,12 +218,41 @@ fn image(trophy: &Lottie, t: f32, side: u32) -> Option<RenderImage> {
     Some(RenderImage::new(vec![image::Frame::new(buffer)]))
 }
 
-/// The read trophy, or None while it is being read.
-fn trophy(key: &'static str, cx: &mut App) -> Option<Arc<Lottie>> {
-    if let Some(made) = cx.default_global::<Shelf>().read.get(key) {
+/// The resting picture, or None while it is being drawn. The file is read for it and let go:
+/// all of them at once would take more memory than their pictures.
+fn still(still: Still, cx: &mut App) -> Option<Arc<RenderImage>> {
+    if let Some(made) = cx.default_global::<Shelf>().stills.get(&still) {
         return made.get();
     }
-    cx.default_global::<Shelf>().read.insert(key, Made::Asked);
+    let shelf = cx.default_global::<Shelf>();
+    shelf.stills.insert(still, Made::Asked);
+    cx.spawn(async move |cx| {
+        let drawn = cx
+            .background_executor()
+            .spawn(async move {
+                let trophy = find(still.key).and_then(Lottie::read)?;
+                image(&trophy, trophy.poster, still.side)
+            })
+            .await;
+        cx.update(|cx| {
+            let shelf = cx.default_global::<Shelf>();
+            shelf.stills.insert(still, Made::from(drawn));
+            cx.refresh_windows();
+        });
+    })
+    .detach();
+    None
+}
+
+/// The file of a trophy that plays, or None while it is being read. Kept while it plays.
+fn trophy(key: &'static str, cx: &mut App) -> Option<Arc<Lottie>> {
+    let shelf = cx.default_global::<Shelf>();
+    if let Some(made) = shelf.read.get(key) {
+        return made.get();
+    }
+    let playing: Vec<&str> = shelf.running.values().map(|r| r.key).collect();
+    shelf.read.retain(|k, _| playing.contains(k));
+    shelf.read.insert(key, Made::Asked);
     cx.spawn(async move |cx| {
         let read = cx
             .background_executor()
@@ -202,72 +269,115 @@ fn trophy(key: &'static str, cx: &mut App) -> Option<Arc<Lottie>> {
     None
 }
 
-/// The resting picture, or None while it is being drawn.
-fn still(key: &'static str, side: u32, cx: &mut App) -> Option<Arc<RenderImage>> {
-    if let Some(made) = cx.default_global::<Shelf>().stills.get(&(key, side)) {
-        return made.get();
-    }
-    let trophy = trophy(key, cx)?;
-    cx.default_global::<Shelf>()
-        .stills
-        .insert((key, side), Made::Asked);
-    cx.spawn(async move |cx| {
-        let drawn = cx
-            .background_executor()
-            .spawn(async move { image(&trophy, trophy.poster, side) })
-            .await;
-        cx.update(|cx| {
-            cx.default_global::<Shelf>()
-                .stills
-                .insert((key, side), Made::from(drawn));
-            cx.refresh_windows();
-        });
-    })
-    .detach();
-    None
-}
-
-/// Takes the running picture of a place away, from the sprite atlas too.
-fn forget(place: Place, window: Option<&mut Window>, cx: &mut App) {
-    if let Some(last) = cx.default_global::<Shelf>().moving.remove(&place) {
-        cx.drop_image(last.picture, window);
+/// Takes what a place was playing away, from the sprite atlas too.
+fn forget(place: Place, mut window: Option<&mut Window>, cx: &mut App) {
+    if let Some(last) = cx.default_global::<Shelf>().running.remove(&place) {
+        for drawn in last.shown.into_iter().chain(last.ready) {
+            cx.drop_image(drawn.picture, window.as_deref_mut());
+        }
     }
 }
 
-/// The picture a place shows at frame `tick` of its loop (0 is the resting one). It is drawn
-/// here and now, unless it is there from the last time.
+/// The picture a place shows at frame `tick` of its loop (0 is the resting one): that frame, or
+/// the last one before it that is drawn already. None: not one is yet. The frames are drawn off
+/// the main thread, a few ahead of their time.
 fn run(
     place: Place,
     key: &'static str,
     side: u32,
     tick: u32,
-    window: Option<&mut Window>,
+    plays: bool,
+    mut window: Option<&mut Window>,
     cx: &mut App,
 ) -> Option<Arc<RenderImage>> {
-    if let Some(m) = cx.default_global::<Shelf>().moving.get(&place)
-        && (m.key, m.side, m.tick) == (key, side, tick)
+    let running = &cx.default_global::<Shelf>().running;
+    if running.get(&place).is_none_or(|r| (r.key, r.side) != (key, side)) {
+        forget(place, window.as_deref_mut(), cx);
+        let fresh = Running {
+            key,
+            side,
+            shown: None,
+            ready: Vec::new(),
+            asked: Vec::new(),
+            waits: false,
+        };
+        cx.default_global::<Shelf>().running.insert(place, fresh);
+    }
+    let file = trophy(key, cx);
+    let r = cx.default_global::<Shelf>().running.get_mut(&place)?;
+    r.waits = !plays || r.shown.is_none();
+
+    // What is wanted and neither here nor on its way.
+    let mut wanted = Vec::new();
+    if file.is_some() {
+        for ahead in 0..=(if plays { AHEAD } else { 0 }) {
+            let t = (tick + ahead) % LOOP;
+            let here = |d: &Drawn| d.tick == t;
+            if !r.shown.iter().chain(&r.ready).any(here) && !r.asked.contains(&t) {
+                r.asked.push(t);
+                wanted.push(t);
+            }
+        }
+    }
+
+    // The newest frame that is due: the fewest frames behind `tick`, round the loop.
+    let late = |d: &Drawn| (tick + LOOP - d.tick) % LOOP;
+    let due = (r.ready.iter())
+        .filter(|d| late(d) < LOOP / 2)
+        .min_by_key(|d| late(d))
+        .cloned();
+    let mut gone = Vec::new();
+    if let Some(due) = due
+        && r.shown.as_ref().is_none_or(|now| late(&due) < late(now))
     {
-        return Some(m.picture.clone());
+        gone.extend(r.shown.take());
+        let passed = |d: &mut Drawn| late(d) >= late(&due) && late(d) < LOOP / 2;
+        gone.extend(r.ready.extract_if(.., passed).filter(|d| d.tick != due.tick));
+        r.shown = Some(due);
     }
-    let trophy = trophy(key, cx)?;
-    let picture = Arc::new(image(&trophy, trophy.poster + tick as f32, side)?);
-    let now = Moving {
-        key,
-        side,
-        tick,
-        picture: picture.clone(),
-    };
-    if let Some(last) = cx.default_global::<Shelf>().moving.insert(place, now) {
-        cx.drop_image(last.picture, window);
+    let picture = r.shown.as_ref().map(|d| d.picture.clone());
+    for drawn in gone {
+        cx.drop_image(drawn.picture, window.as_deref_mut());
     }
-    Some(picture)
+    if let Some(trophy) = file {
+        for t in wanted {
+            draw_ahead(place, trophy.clone(), key, side, t, cx);
+        }
+    }
+    picture
+}
+
+fn draw_ahead(place: Place, trophy: Arc<Lottie>, key: &'static str, side: u32, tick: u32, cx: &mut App) {
+    cx.spawn(async move |cx| {
+        let drawn = cx
+            .background_executor()
+            .spawn(async move { image(&trophy, trophy.poster + tick as f32, side) })
+            .await;
+        cx.update(|cx| {
+            let running = &mut cx.default_global::<Shelf>().running;
+            let Some(r) = running
+                .get_mut(&place)
+                .filter(|r| (r.key, r.side) == (key, side))
+            else {
+                return;
+            };
+            r.asked.retain(|t| *t != tick);
+            r.ready.extend(drawn.map(|p| Drawn {
+                tick,
+                picture: Arc::new(p),
+            }));
+            if r.waits {
+                cx.refresh_windows();
+            }
+        });
+    })
+    .detach();
 }
 
 /// What to show now. `play`: the place and the frame of its loop, None at rest.
 ///
 /// A loop ends on the resting picture without a gap: until that one is made (the toast and the
-/// panel start playing before they have ever rested) the place draws it itself, as it drew the
-/// frames before.
+/// panel start playing before they have ever rested) the place goes on with its own frames.
 fn picture(
     key: &'static str,
     side: u32,
@@ -275,26 +385,80 @@ fn picture(
     mut window: Option<&mut Window>,
     cx: &mut App,
 ) -> Option<Arc<RenderImage>> {
+    let rest = Still {
+        key,
+        side,
+        gallery: play.is_some_and(|(place, _)| place.of_gallery()),
+    };
     match play {
-        Some((place, Some(tick))) => run(place, key, side, tick, window, cx)
-            .or_else(|| still(key, side, cx)),
-        // The panel's is big and there is one at a time: its own picture is its resting one.
-        Some((Place::Panel, None)) => run(Place::Panel, key, side, 0, window, cx),
-        Some((place, None)) => {
-            let rest = still(key, side, cx);
-            if rest.is_some() {
-                forget(place, window.take(), cx);
-                return rest;
-            }
-            let played = cx
-                .default_global::<Shelf>()
-                .moving
-                .get(&place)
-                .is_some_and(|m| (m.key, m.side) == (key, side));
-            played.then(|| run(place, key, side, 0, window, cx))?
+        // The panel's is big and there is one at a time: its own frame is its resting picture.
+        // Before the first one is drawn, the card's stands in for it.
+        Some((Place::Panel, tick)) => {
+            let plays = tick.is_some();
+            run(Place::Panel, key, side, tick.unwrap_or(0), plays, window, cx).or_else(|| {
+                let stills = &cx.default_global::<Shelf>().stills;
+                (stills.iter())
+                    .filter(|(s, _)| s.key == key)
+                    .max_by_key(|(s, _)| s.side)
+                    .and_then(|(_, made)| made.get())
+            })
         }
-        None => still(key, side, cx),
+        Some((place, Some(tick))) => {
+            run(place, key, side, tick, true, window, cx).or_else(|| still(rest, cx))
+        }
+        Some((place, None)) => {
+            let picture = still(rest, cx);
+            if picture.is_some() {
+                forget(place, window.take(), cx);
+                return picture;
+            }
+            let played = (cx.default_global::<Shelf>().running.get(&place))
+                .is_some_and(|r| (r.key, r.side) == (key, side));
+            played.then(|| run(place, key, side, 0, false, window, cx))?
+        }
+        None => still(rest, cx),
     }
+}
+
+/// The gallery is closed: its pictures leave the memory and the sprite atlas. Small ones made
+/// for a toast or the Statistics stay.
+pub fn put_away(cx: &mut App) {
+    let shelf = cx.default_global::<Shelf>();
+    let places: Vec<Place> = (shelf.running.keys().copied())
+        .filter(|p| p.of_gallery())
+        .collect();
+    let stills: Vec<Made<RenderImage>> = (shelf.stills)
+        .extract_if(|s, _| s.gallery)
+        .map(|(_, made)| made)
+        .collect();
+    for place in places {
+        forget(place, None, cx);
+    }
+    for picture in stills.iter().filter_map(Made::get) {
+        cx.drop_image(picture, None);
+    }
+    let shelf = cx.default_global::<Shelf>();
+    let playing: Vec<&str> = shelf.running.values().map(|r| r.key).collect();
+    shelf.read.retain(|k, _| playing.contains(k));
+}
+
+/// How many pictures and running trophies the gallery holds.
+#[cfg(test)]
+pub fn held(cx: &mut App) -> usize {
+    let shelf = cx.default_global::<Shelf>();
+    shelf.stills.keys().filter(|s| s.gallery).count()
+        + shelf.running.keys().filter(|p| p.of_gallery()).count()
+}
+
+/// The place of a picture `side` device pixels wide, moved by less than one so that each of its
+/// pixels falls on one of the screen: between them it would be blurred (125 %, 150 %).
+fn whole_pixels(bounds: Bounds<Pixels>, side: u32, scale: f32) -> Bounds<Pixels> {
+    let whole = |x: Pixels| px((f32::from(x) * scale).round() / scale);
+    let w = px(side as f32 / scale);
+    Bounds::new(
+        gpui_kit::point(whole(bounds.origin.x), whole(bounds.origin.y)),
+        gpui_kit::size(w, w),
+    )
 }
 
 fn paint(
@@ -305,8 +469,14 @@ fn paint(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let side = (f32::from(bounds.size.width) * window.scale_factor()).round() as u32;
+    let scale = window.scale_factor();
+    let side = (f32::from(bounds.size.width) * scale).round() as u32;
     if side == 0 {
+        return;
+    }
+    // A card far down the gallery waits for its picture until the list comes near it.
+    let sight = window.content_mask().bounds;
+    if !sight.dilate(sight.size.height).intersects(&bounds) {
         return;
     }
     let play = play.map(|(place, tick)| (place, tick.filter(|_| !cx.reduce_motion())));
@@ -314,9 +484,11 @@ fn paint(
         window.request_animation_frame();
     }
     if let Some(picture) = picture(key, side, play, Some(window), cx) {
+        let bounds = whole_pixels(bounds, side, scale);
         let _ = window.paint_image(bounds, bounds, Corners::default(), picture, 0, grey);
     }
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -347,7 +519,6 @@ mod tests {
         keys.sort_unstable();
         let bundled: Vec<&str> = TROPHIES.iter().map(|(k, _)| *k).collect();
         assert_eq!(bundled, keys);
-        const SIDE: u32 = 48;
         for key in keys {
             let t = Lottie::read(find(key).unwrap()).unwrap_or_else(|| panic!("{key}: not read"));
             for at in [t.poster, t.poster + 45., t.poster + 90., t.poster + 135.] {
@@ -367,7 +538,6 @@ mod tests {
     /// of the file is bigger than a step elsewhere (a flash of lightning is a big step anywhere).
     #[test]
     fn every_loop_ends_where_it_rests() {
-        const SIDE: u32 = 48;
         let step = |a: &[u8], b: &[u8]| {
             let off: u64 = a
                 .iter()
@@ -409,42 +579,115 @@ mod tests {
         });
     }
 
+    /// What a place shows, as bytes; every frame asked for is drawn before the next call.
+    fn shown(
+        play: (Place, Option<u32>),
+        key: &'static str,
+        cx: &mut gpui_kit::TestAppContext,
+    ) -> Option<Vec<u8>> {
+        let now = cx.update(|cx| picture(key, SIDE, Some(play), None, cx));
+        cx.run_until_parked();
+        now.map(|p| p.as_bytes(0).unwrap().to_vec())
+    }
+
+    const SIDE: u32 = 40;
+
     /// The blink of 2.3.0: the toast and the panel begin to play before they have ever rested,
     /// so when the loop was over nobody had drawn the resting picture yet and the place stood
-    /// empty for a frame or two. Now a place that has played is never empty.
+    /// empty for a frame or two. Now a place that has shown something is never empty.
     #[gpui_kit::test]
     fn a_loop_ends_without_a_gap(cx: &mut gpui_kit::TestAppContext) {
-        const SIDE: u32 = 40;
-        let shown = |play: (Place, Option<u32>), key: &'static str, cx: &mut gpui_kit::TestAppContext| {
-            cx.update(|cx| picture(key, SIDE, Some(play), None, cx))
-                .map(|p| p.as_bytes(0).unwrap().to_vec())
-        };
         for (place, key) in [
             (Place::Panel, "phoenix"),
             (Place::Toast(7), "up_1t"),
             (Place::Card(Award::Hush), "hush"),
         ] {
             let trophy = Lottie::read(find(key).unwrap()).unwrap();
-            let rest = trophy.frame(trophy.poster, SIDE).unwrap();
-            // Nothing to show while the file is read; then frame after frame.
-            assert!(shown((place, Some(0)), key, cx).is_none());
-            cx.run_until_parked();
-            for tick in [0, 1, 90, 179] {
-                let now = shown((place, Some(tick)), key, cx);
-                assert_eq!(
-                    now,
-                    trophy.frame(trophy.poster + tick as f32, SIDE),
-                    "{place:?} at {tick}"
-                );
+            let frame = |tick: u32| trophy.frame(trophy.poster + tick as f32, SIDE);
+            // The file is read, then the first frames are drawn; from then on it is never empty.
+            let first = (0..4).find_map(|_| shown((place, Some(0)), key, cx));
+            assert_eq!(first, frame(0), "{place:?}");
+            for tick in 1..180 {
+                // Drawn ahead, every frame is there in its time.
+                assert!(shown((place, Some(tick)), key, cx) == frame(tick), "{place:?} at {tick}");
             }
             // The loop is over: the resting picture at once, and the same one ever after.
-            assert!(shown((place, None), key, cx) == Some(rest.clone()), "{place:?}: a gap");
-            cx.run_until_parked();
-            assert!(shown((place, None), key, cx) == Some(rest), "{place:?}: a jump");
+            for _ in 0..3 {
+                assert!(shown((place, None), key, cx) == frame(0), "{place:?}: not the resting one");
+            }
         }
         // Only the panel keeps a picture of its own at rest.
-        let left = cx.update(|cx| cx.default_global::<Shelf>().moving.len());
-        assert_eq!(left, 1);
+        let left: Vec<Place> = cx.update(|cx| {
+            let running = &cx.default_global::<Shelf>().running;
+            running.keys().copied().collect()
+        });
+        assert_eq!(left, [Place::Panel]);
+    }
+
+    #[test]
+    fn a_picture_lies_on_whole_pixels() {
+        for scale in [1., 1.25, 1.5, 1.75, 2.] {
+            for w in [38., 48., 58., 96., 136., 277.] {
+                let at = Bounds::new(gpui_kit::point(px(10.3), px(77.77)), gpui_kit::size(px(w), px(w)));
+                let side = (w * scale).round();
+                let b = whole_pixels(at, side as u32, scale);
+                let on = |x: Pixels| (f32::from(x) * scale - (f32::from(x) * scale).round()).abs() < 1e-3;
+                assert!(on(b.origin.x) && on(b.origin.y), "{scale} {w}");
+                assert!((f32::from(b.size.width) * scale - side).abs() < 1e-3);
+                assert!((f32::from(b.origin.x) - 10.3).abs() <= 0.5 / scale + 1e-3);
+            }
+        }
+    }
+
+    /// A slow computer: frames come late. The last one drawn stays until then, also at the end.
+    #[gpui_kit::test]
+    fn late_frames_leave_no_hole(cx: &mut gpui_kit::TestAppContext) {
+        let (place, key) = (Place::Panel, "hush");
+        let trophy = Lottie::read(find(key).unwrap()).unwrap();
+        let frame = |tick: u32| trophy.frame(trophy.poster + tick as f32, SIDE);
+        let now = |tick: Option<u32>, cx: &mut gpui_kit::TestAppContext| {
+            let picture = cx.update(|cx| picture(key, SIDE, Some((place, tick)), None, cx));
+            picture.map(|p| p.as_bytes(0).unwrap().to_vec())
+        };
+        while now(Some(0), cx).is_none() {
+            cx.run_until_parked();
+        }
+        // Nothing is drawn between these: each shows the newest frame there is.
+        assert!(now(Some(3), cx) == frame(3), "drawn ahead");
+        assert!(now(Some(40), cx) == frame(4), "the newest before it");
+        assert!(now(Some(90), cx) == frame(4));
+        assert!(now(None, cx) == frame(4), "over, and the resting one is not drawn yet");
+        cx.run_until_parked();
+        assert!(now(None, cx) == frame(0));
+        // Another award in the same place never shows the one before it.
+        let other = cx.update(|cx| picture("phoenix", SIDE, Some((place, Some(0))), None, cx));
+        assert!(other.is_none());
+    }
+
+    /// A closed gallery leaves nothing behind; what a toast shows stays.
+    #[gpui_kit::test]
+    fn the_gallery_is_put_away(cx: &mut gpui_kit::TestAppContext) {
+        let places = [
+            (Place::Panel, Some(5)),
+            (Place::Card(Award::Hush), None),
+            (Place::Step(Award::Hush), None),
+            (Place::Toast(1), Some(5)),
+        ];
+        for _ in 0..3 {
+            for play in places {
+                shown(play, "hush", cx);
+            }
+        }
+        cx.update(put_away);
+        cx.update(|cx| {
+            let shelf = cx.default_global::<Shelf>();
+            assert!(shelf.stills.keys().all(|s| !s.gallery));
+            assert!(shelf.running.keys().eq([&Place::Toast(1)]));
+            assert!(shelf.read.keys().eq([&"hush"]));
+        });
+        // Opened again it is drawn again.
+        shown(places[1], "hush", cx);
+        assert!(shown(places[1], "hush", cx).is_some());
     }
 
     /// A loop is cut into its own 60 frames a second and is over after the last one.

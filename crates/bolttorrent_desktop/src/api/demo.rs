@@ -3027,6 +3027,11 @@ impl State {
         if !self.opts.scenario.empty() {
             // A session that held 31 hours before this one.
             f.set(Metric::AirUptime, 31 * 3600);
+            // A few of the secrets found.
+            for m in [Metric::AllDay, Metric::FullMoon, Metric::Friday13] {
+                f.set(m, 1);
+            }
+            f.set(Metric::DayDownloads, 4);
         }
         let feeds = u64::from(!self.feeds.is_empty());
         f.set(
@@ -3089,6 +3094,15 @@ impl State {
                 Metric::Streak => streak_day(r.target),
                 _ => None,
             };
+            // The last such day there was.
+            let last = |fits: fn(chrono::NaiveDate) -> bool| {
+                (today.iter_days().rev().skip(1).take(400)).find(|d| fits(*d))
+            };
+            let day = day.or_else(|| match a {
+                Award::NewYear => last(|d| d.ordinal() == 1),
+                Award::Friday13 => last(|d| d.day() == 13 && d.weekday() == chrono::Weekday::Fri),
+                _ => None,
+            });
             if let Some(at) = day.and_then(at_noon) {
                 return Some(at);
             }
@@ -3110,6 +3124,8 @@ impl State {
                 Award::Rescuer => 58,
                 Award::NightShift => 44,
                 Award::AirDay => 30,
+                Award::AllDay => 81,
+                Award::FullMoon => 25,
                 _ => 5 + (a as u64 * 37) % 200,
             };
             Some(now.saturating_sub(days_ago * DAY))
@@ -4250,6 +4266,10 @@ impl Backend for DemoBackend {
     }
 
     fn achievements_seen(&self, _awards: Vec<Award>) -> Call<()> {
+        ready(Ok(()))
+    }
+
+    fn achievements_opened(&self) -> Call<()> {
         ready(Ok(()))
     }
 

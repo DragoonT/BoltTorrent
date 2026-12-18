@@ -24,6 +24,7 @@ use crate::{
 };
 
 /// Round 21: big lists draw only what is in sight.
+mod awards;
 mod big;
 /// Round 21: the details, their share limits, boxes, trackers and HTTP sources.
 mod classic;

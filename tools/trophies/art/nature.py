@@ -81,6 +81,28 @@ def sprout(t):
     spark(t, 286, 96, 134, 34)
 
 
+def tuft(t, tree, name, cx, cy, r, col, ph, k=1.0, n=9):
+    """A round of leaves with a scalloped edge that breathes."""
+    mat = enamel(col)
+    sw = (lambda f, k=1.0, p=0.0: k * math.sin(TAU * (f / END + p)))
+
+    def at(f):
+        pts = []
+        for i in range(n * 2):
+            a = TAU * i / (n * 2) + 0.2
+            q = r * (1.0 if i % 2 else 0.86) * (1 + 0.02 * math.sin(TAU * 2 * f / END + i * 1.9 + ph))
+            pts.append((cx + q * 1.12 * math.cos(a), cy + q * 0.94 * math.sin(a)))
+        return spline(*pts, k=0.66)
+    l = t.layer(name, tree, pivot=(cx, cy), d=B(lambda f: (sw(f, 5 * k, ph / 9), sw(f, 3 * k, ph / 9 + 0.3)), 6), r=B(lambda f: sw(f, 2.4, ph / 7), 6))
+    m = Morph(at, 9)
+    l.stroke(m, mat.dark, 16)
+    l.fill(m, rad((cx - r * 0.4, cy - r * 0.5), r * 1.9, (0, mat.fill[0]), (0.4, col), (1, mat.lo)))
+    for i, (dx, dy) in enumerate(((-0.45, -0.35), (0.1, -0.5), (0.5, -0.15), (-0.15, 0.05), (-0.55, 0.2), (0.3, 0.35))):
+        x, y, q = cx + dx * r, cy + dy * r, r * 0.17
+        l.stroke(arc(x, y, q, q * 0.8, 195, 330, 3), mat.hi if i < 3 else mat.dark, 6, o=75 if i < 3 else 45)
+    return l
+
+
 @trophy("veteran")
 def oak(t):
     ground(t, y=486, r=176)
@@ -111,31 +133,12 @@ def oak(t):
         g.fill(ell(x, 342, 5.4, 6.4), "#ffe26b")
         g.fill(ell(x + 0.6, 342, 2.4, 3.6), "#1f0f06")
 
-    def tuft(name, cx, cy, r, col, ph, k=1.0, n=9):
-        """A round of leaves with a scalloped edge that breathes."""
-        mat = enamel(col)
-
-        def at(f):
-            pts = []
-            for i in range(n * 2):
-                a = TAU * i / (n * 2) + 0.2
-                q = r * (1.0 if i % 2 else 0.86) * (1 + 0.02 * math.sin(TAU * 2 * f / END + i * 1.9 + ph))
-                pts.append((cx + q * 1.12 * math.cos(a), cy + q * 0.94 * math.sin(a), *(() if i % 2 else ())))
-            return spline(*pts, k=0.66)
-        l = t.layer(name, tree, pivot=(cx, cy), d=B(lambda f: (sw(f, 5 * k, ph / 9), sw(f, 3 * k, ph / 9 + 0.3)), 6), r=B(lambda f: sw(f, 2.4, ph / 7), 6))
-        m = Morph(at, 9)
-        l.stroke(m, mat.dark, 16)
-        l.fill(m, rad((cx - r * 0.4, cy - r * 0.5), r * 1.9, (0, mat.fill[0]), (0.4, col), (1, mat.lo)))
-        for i, (dx, dy) in enumerate(((-0.45, -0.35), (0.1, -0.5), (0.5, -0.15), (-0.15, 0.05), (-0.55, 0.2), (0.3, 0.35))):
-            x, y, q = cx + dx * r, cy + dy * r, r * 0.17
-            l.stroke(arc(x, y, q, q * 0.8, 195, 330, 3), mat.hi if i < 3 else mat.dark, 6, o=75 if i < 3 else 45)
-        return l
-    tuft("leaves back l", 150, 206, 76, "#3c9a3a", 0.5)
-    tuft("leaves back r", 366, 208, 78, "#379338", 1.6)
-    tuft("leaves back m", 256, 110, 86, "#41a43d", 2.8)
-    tuft("leaves l", 178, 150, 82, "#57b93f", 3.7, 1.2)
-    tuft("leaves r", 338, 150, 84, "#4fb13c", 4.9, 1.2)
-    tuft("leaves m", 256, 186, 80, "#6cca48", 6.1, 1.3)
+    tuft(t, tree, "leaves back l", 150, 206, 76, "#3c9a3a", 0.5)
+    tuft(t, tree, "leaves back r", 366, 208, 78, "#379338", 1.6)
+    tuft(t, tree, "leaves back m", 256, 110, 86, "#41a43d", 2.8)
+    tuft(t, tree, "leaves l", 178, 150, 82, "#57b93f", 3.7, 1.2)
+    tuft(t, tree, "leaves r", 338, 150, 84, "#4fb13c", 4.9, 1.2)
+    tuft(t, tree, "leaves m", 256, 186, 80, "#6cca48", 6.1, 1.3)
 
     def acorn(g, x, y, k=1.0):
         a = g.group(pivot=(x, y), s=(100 * k, 100 * k))
