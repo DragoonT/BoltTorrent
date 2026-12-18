@@ -3450,7 +3450,14 @@ impl Backend for DemoBackend {
         } else {
             1400
         };
-        self.later(ms, move |s| Ok(s.preview(&source, air_folder)))
+        self.later(ms, move |s| {
+            // A link nobody has the files of.
+            anyhow::ensure!(
+                !source.key().contains("dn=nobody"),
+                "Could not fetch magnet metadata within 60 seconds"
+            );
+            Ok(s.preview(&source, air_folder))
+        })
     }
 
     fn add(&self, req: AddRequest) -> Call<String> {

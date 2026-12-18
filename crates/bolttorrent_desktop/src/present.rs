@@ -545,6 +545,10 @@ fn ru_part(s: &str) -> Option<String> {
             "В magnet-ссылке нет хеша BitTorrent v1",
         ),
         (
+            "Could not fetch magnet metadata within 60 seconds",
+            "За минуту никто не прислал список файлов",
+        ),
+        (
             "Could not fetch magnet metadata",
             "Не удалось получить данные по magnet-ссылке",
         ),

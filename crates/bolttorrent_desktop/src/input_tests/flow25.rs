@@ -8,7 +8,7 @@ use crate::{
     api::{Kind, Source, SpeedMode},
     i18n::L,
     layout::PaneDock,
-    model::{DetailsTab, Gate, PaneTab, SettingsSection},
+    model::{AppModel, DetailsTab, Gate, PaneTab, SettingsSection},
     prefs::Look,
 };
 
@@ -165,6 +165,32 @@ fn the_add_dialog_leads_to_ones_own_files(cx: &mut TestAppContext) {
         w.update_model(|m, cx| m.receive(vec![Source::File("D:\\a.torrent".into())], cx));
         assert!(!w.drawn("g-own"), "{look:?}");
     }
+}
+
+#[gpui_kit::test]
+fn a_magnet_is_downloaded_before_its_files_are_found(cx: &mut TestAppContext) {
+    let count = |m: &AppModel| m.snap.as_ref().unwrap().torrents.len();
+    let mut w = open(cx, Look::Tablo);
+    let had = w.read(count);
+    let link = |dn: &str| vec![Source::Magnet(format!("magnet:?xt=urn:btih:ab12&dn={dn}"))];
+    w.update_model(|m, cx| m.receive(link("Wiki+dump"), cx));
+    assert!(w.drawn("g-more") && w.drawn("g-folder"), "where it goes is asked already");
+    assert!(!w.drawn("g-all"), "the files are not known yet");
+    w.click_at("g-start");
+    assert!(w.read(|m| m.gate.is_none()), "the dialog does not keep one waiting");
+    assert!(w.read(|m| m.toasts.iter().any(|t| t.text.contains("Wiki dump"))));
+    assert_eq!(w.read(count), had);
+    w.wait(move |m| count(m) == had + 1);
+    // A link whose files nobody has comes back.
+    w.update_model(|m, cx| m.receive(link("nobody"), cx));
+    w.click_at("g-start");
+    w.wait(|m| m.toasts.iter().any(|t| t.action.is_some()));
+    w.update_model(|m, cx| {
+        let back = m.toasts.iter().find_map(|t| t.action.clone()).unwrap();
+        (back.run)(m, cx)
+    });
+    let source = w.read(|m| m.gate.clone().and_then(|g| g.source));
+    assert_eq!(source, link("nobody").pop());
 }
 
 /// Presses «Создать .torrent» on this folder, with `trackers` typed and `before` done; whether
