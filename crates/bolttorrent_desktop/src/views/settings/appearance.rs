@@ -123,7 +123,7 @@ fn save_theme(m: &mut AppModel, t: ThemePref, cx: &mut Context<AppModel>) {
 /// groups keep room enough for four themes in a row and a row's choices.
 pub(super) fn aside_width(page_w: f32) -> Option<f32> {
     let w = (page_w * 0.36).clamp(320., 380.).round();
-    (page_w - ASIDE_L - GROUPS_R - w >= 500. * ui::text_scale()).then_some(w)
+    (page_w - ASIDE_L - GROUPS_R - w >= 476. * ui::text_scale()).then_some(w)
 }
 
 /// The room between the groups and the preview: before the page's scroll bar, and after it.

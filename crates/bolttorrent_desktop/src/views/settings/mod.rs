@@ -798,6 +798,8 @@ pub struct SettingsView {
     aside: Option<f32>,
     /// `--settings-show tall`: the card as high as the window, for a picture of a whole page.
     tall: bool,
+    /// `--settings-show open`: the same with every fold open.
+    folds_open: bool,
 }
 
 impl SettingsView {
@@ -861,6 +863,7 @@ impl SettingsView {
             folds: Rc::default(),
             aside: None,
             tall: false,
+            folds_open: false,
         }
     }
 
@@ -2573,6 +2576,7 @@ impl SettingsView {
                 }),
             )
             .occlude()
+            .debug_selector(|| "set-card".to_owned())
             .flex_shrink_0()
             .w(px(card_w))
             .h(px(card_h))
@@ -3213,8 +3217,8 @@ impl Render for SettingsView {
                 self.help_open = Some(id);
             } else if let Some(id) = show.strip_prefix("jump:") {
                 self.jump = Some((SharedString::from(id.to_owned()), 0));
-            } else if show == "tall" {
-                self.tall = true;
+            } else {
+                (self.tall, self.folds_open) = (true, show == "open");
             }
         }
         let (Some(app), Some(snap)) = (app, snap) else {
@@ -3234,7 +3238,7 @@ impl Render for SettingsView {
         ui::set_beside(!looks && ui::room_beside(page_w));
         let folds = self.folds.clone();
         let me = cx.weak_entity();
-        ui::folds_begin(Some(ui::FoldCtx {
+        ui::folds_begin((!self.folds_open).then(|| ui::FoldCtx {
             open: folds.clone(),
             reveal: self.find_pending,
             toggle: Rc::new(move |id: &SharedString, _: &mut Window, cx: &mut gpui_kit::App| {

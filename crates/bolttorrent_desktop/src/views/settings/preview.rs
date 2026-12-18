@@ -28,6 +28,7 @@ struct Row {
     done: f32,
 }
 
+// `done` never ends under the figure in the middle of Classic's bar: the figure has one colour.
 const ROWS: [Row; 7] = [
     Row {
         name: "Blender Open Movies 4K",
@@ -55,7 +56,7 @@ const ROWS: [Row; 7] = [
         line: ("1.9 GB uploaded · 2 peers", "отдано 1,9 ГБ · 2 пира"),
         ratio: ("1.2×", "1,2×"),
         up: ("84 KB/s", "84 КБ/с"),
-        done: 0.46,
+        done: 0.22,
     },
     Row {
         name: "Sintel 4K",
@@ -69,14 +70,14 @@ const ROWS: [Row; 7] = [
         line: ("5.1 GB uploaded · 2 peers", "отдано 5,1 ГБ · 2 пира"),
         ratio: ("2.2×", "2,2×"),
         up: ("210 KB/s", "210 КБ/с"),
-        done: 0.61,
+        done: 0.81,
     },
     Row {
         name: "LibriVox audiobooks, 2025",
         line: ("3.4 GB uploaded · 1 peer", "отдано 3,4 ГБ · 1 пир"),
         ratio: ("0.8×", "0,8×"),
         up: ("48 KB/s", "48 КБ/с"),
-        done: 0.34,
+        done: 0.3,
     },
 ];
 
@@ -542,6 +543,7 @@ fn classic_split(q: &Palette, n: usize) -> Div {
                     .text_size(theme::fs(9.))
                     .line_height(theme::fs(13.))
                     .font_weight(FontWeight::SEMIBOLD)
+                    .when(r.done > 0.5, |d| d.text_color(theme::ink_for(fill)))
                     .child(format!("{pct}\u{a0}%")),
             );
         table = table.child(cols(

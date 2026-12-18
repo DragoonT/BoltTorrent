@@ -154,7 +154,7 @@ use gpui_kit::{
 
 use super::help::Term;
 use crate::{
-    i18n::L,
+    i18n::{L, Lang, lang},
     motion,
     theme::{self, Palette},
     views::dialogs::{glyph_el, tip},
@@ -255,13 +255,13 @@ const SIDE_GAP: f32 = 28.;
 
 /// The width of the column of headings at the text size in use.
 fn side_w() -> f32 {
-    (236. * text_scale()).round()
+    (224. * text_scale()).round()
 }
 
 /// Whether a page `w` px wide has room for that column: the cards beside it must still hold a
 /// title, its hint and a control on one line.
 pub fn room_beside(w: f32) -> bool {
-    w >= side_w() + SIDE_GAP + 580. * text_scale()
+    w >= side_w() + SIDE_GAP + (540. * text_scale()).max(610.)
 }
 
 /// What a press on a fold does, from the frame.
@@ -277,7 +277,7 @@ pub struct FoldCtx {
 }
 
 /// The frame about to be built: how the folds of its groups work (None: every fold is open, as
-/// in a unit test).
+/// in a picture of a whole page).
 pub fn folds_begin(ctx: Option<FoldCtx>) {
     FOLDS.with(|f| *f.borrow_mut() = ctx);
 }
@@ -321,7 +321,10 @@ fn fold_row(
     let label = match (alone, open) {
         (true, true) => L("Hide", "Скрыть").to_owned(),
         (true, false) => L("Show", "Показать").to_owned(),
-        (false, _) => format!("{}\u{a0}{}", L("More:", "Ещё"), rows.len()),
+        (false, _) => match lang() {
+            Lang::En => format!("{}\u{a0}more", rows.len()),
+            Lang::Ru => format!("Ещё\u{a0}{}", rows.len()),
+        },
     };
     let names = rows
         .iter()
@@ -1798,7 +1801,7 @@ impl Row {
                     .flex_shrink_0()
                     .flex()
                     .items_center()
-                    .gap(px(4.))
+                    .gap(px(if mode == Mode::Changed { 8. } else { 4. }))
                     .children(reset_btn)
                     .children(control.map(|c| cover(div().relative().child(c))))
             });
