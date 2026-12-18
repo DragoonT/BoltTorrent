@@ -1000,7 +1000,7 @@ impl ClassicView {
             .rounded(theme::r(8.))
             .bg(tk.card)
             .border_1()
-            .border_color(if focused { p.k.opacity(0.7) } else { p.line })
+            .border_color(if focused { p.text_3 } else { p.line })
             .flex()
             .items_center()
             .gap(px(8.))

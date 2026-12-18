@@ -1480,7 +1480,7 @@ impl DetailsView {
                                 .active(move |s| s.text_color(hover).border_color(line))
                         }
                     })
-                    .children(theme::tab_ring(on && focused))
+                    .children(theme::tab_wash(on && focused))
                     .flex_shrink_0()
                     .child(tab_label(k, t, name))
                     .on_click(cx.listener(move |this, _, window, cx| {

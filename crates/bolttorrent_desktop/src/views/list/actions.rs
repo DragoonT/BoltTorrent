@@ -684,6 +684,14 @@ pub(crate) fn run<V: 'static>(
         RowAct::Pause => set_paused(model, hashes(&|x| !starts(x)), true, cx),
         RowAct::Resume => set_paused(model, hashes(&starts), false, cx),
         RowAct::Details => model.update(cx, |m, cx| m.open_details(Some(h), None, cx)),
+        RowAct::DetailsWindow => {
+            model.update(cx, |m, cx| m.select(Some(h), cx));
+            cx.defer(|cx| {
+                if let Err(e) = crate::views::popout::open(cx, crate::layout::Panel::Details) {
+                    tracing::warn!("Could not open the details' window: {e:#}");
+                }
+            });
+        }
         RowAct::Options => model.update(cx, |m, cx| {
             m.open_details(Some(h), Some(DetailsTab::Options), cx)
         }),

@@ -694,7 +694,7 @@ pub fn press_shade(rest: Hsla, hover: Hsla, p: &Palette) -> Hsla {
 /// `.btn` with its variant and size; a disabled one is dimmed and takes no hover (attach the
 /// click only when it is enabled). Hover and press change only the colours: the label keeps its
 /// weight and place. An enabled one is a Tab stop in the order it is drawn: Enter or Space
-/// presses it, and the keyboard's focus shows as a 2 px ring (`theme::focus_ring`).
+/// presses it, and who walks with Tab sees it washed (`theme::key_wash`).
 pub fn btn(
     id: impl Into<SharedString>,
     v: Btn,
@@ -758,8 +758,6 @@ fn btn_with(
         ),
     };
     let press_bg = press_shade(bg, hover_bg, p);
-    // Most of them sit in a dialog's footer.
-    let ring = theme::focus_ring_on(p, p.bg_2);
     let (h, pad, font) = match size {
         Size::Sm => (28., 10., 12.),
         Size::Md => (32., 14., 13.),
@@ -793,7 +791,7 @@ fn btn_with(
             } else {
                 this.cursor_pointer()
                     .tab_index(0)
-                    .focus_visible(move |s| s.shadow(ring))
+                    .focus_visible(theme::key_wash)
                     .key_spot()
                     .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
                     .active(move |s| s.bg(press_bg).text_color(hover_fg))
@@ -809,8 +807,7 @@ pub fn glyph_el(g: char, size: f32) -> Div {
 }
 
 /// `.chk`: an 18 px box and its label; `mixed` draws the dash of a part-checked folder. A Tab
-/// stop: Space (or Enter) ticks it, and the keyboard's focus shows as a ring round box and
-/// label.
+/// stop: Space (or Enter) ticks it, and who walks with Tab sees box and label washed.
 pub fn check(
     id: impl Into<SharedString>,
     checked: bool,
@@ -818,8 +815,6 @@ pub fn check(
     label: impl IntoElement,
     p: &Palette,
 ) -> Stateful<Div> {
-    // In a dialog's body.
-    let ring = theme::focus_ring_on(p, p.surface);
     div()
         .id(id.into())
         .min_w_0()
@@ -829,7 +824,7 @@ pub fn check(
         .rounded(theme::r(4.))
         .cursor_pointer()
         .tab_index(0)
-        .focus_visible(move |s| s.shadow(ring))
+        .focus_visible(theme::key_wash)
         .key_spot()
         .child(theme::check_box(checked, mixed, p))
         .child(div().min_w_0().child(label))
@@ -845,10 +840,8 @@ pub fn input_frame(focused: bool, bad: bool, p: &Palette) -> Div {
         .border_1()
         .border_color(if bad {
             p.red
-        } else if focused {
-            p.k
         } else {
-            p.line_2
+            theme::field_edge(focused, p)
         })
         .text_size(theme::fs(13.))
         .text_color(p.text)
@@ -1094,7 +1087,7 @@ pub fn select<V: 'static>(
         .pr(px(6.))
         .rounded(theme::r(6.))
         .border_1()
-        .border_color(if is_open { p.k } else { p.line })
+        .border_color(if is_open { p.text_3 } else { p.line })
         .bg(p.raise_2)
         .flex()
         .items_center()

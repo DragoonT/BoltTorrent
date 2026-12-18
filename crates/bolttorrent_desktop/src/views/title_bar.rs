@@ -887,6 +887,7 @@ impl Render for TitleBarView {
             tab_buttons.push(
                 div()
                     .id(SharedString::from(format!("tab-{t:?}")))
+                    .debug_selector(move || format!("tab-{t:?}"))
                     .occlude()
                     .relative()
                     .flex()
@@ -940,6 +941,9 @@ impl Render for TitleBarView {
                             this.tab_drag_over(t, ev, cx)
                         }),
                     )
+                    // The tabs lie over the switch and take the pointer from it (`occlude`):
+                    // a drop is told to the tab under it, not to the switch.
+                    .on_drop(cx.listener(|this, m: &TabMove, _, cx| this.drop_tab(m.0, cx)))
                     .on_mouse_down(
                         MouseButton::Right,
                         cx.listener(move |this, ev: &MouseDownEvent, window, cx| {

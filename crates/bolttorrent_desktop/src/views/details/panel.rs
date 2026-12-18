@@ -14,7 +14,7 @@
 use crate::theme::KeyStop as _;
 use chrono::Timelike as _;
 use gpui_kit::{
-    AnyElement, ClickEvent, ClipboardItem, Context, Div, FontWeight, Hsla,
+    AnimationExt as _, AnyElement, ClickEvent, ClipboardItem, Context, Div, FontWeight, Hsla,
     InteractiveElement as _,
     IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement as _, SharedString,
     Stateful, StatefulInteractiveElement as _, Styled as _, Window, div, point,
@@ -294,7 +294,7 @@ fn ib(id: String, icon: &str, tip: &str, p: &Palette) -> Stateful<Div> {
         .tooltip(ui::tip(tip.to_owned()))
 }
 
-/// A round 40 px button with a hairline; a play triangle sits a pixel toward its point.
+/// A round 40 px button; a play triangle sits a pixel toward its point.
 fn round(id: String, g: char, p: &Palette) -> Stateful<Div> {
     let (hover_bg, hover_fg) = (p.raise_3, p.text);
     let press = anim::pressed(hover_bg, hover_fg);
@@ -303,9 +303,7 @@ fn round(id: String, g: char, p: &Palette) -> Stateful<Div> {
         .flex_shrink_0()
         .size(px(40.))
         .rounded_full()
-        .border_1()
-        .border_color(p.line_2)
-        .bg(p.bg_2)
+        .bg(p.raise_2)
         .flex()
         .items_center()
         .justify_center()
@@ -318,42 +316,48 @@ fn round(id: String, g: char, p: &Palette) -> Stateful<Div> {
         .child(theme::icon_inherit(g, 16.))
 }
 
-/// The wide 40 px button of the foot. Loud ([`MainAct::loud`]): the accent with its ink. Quiet
-/// (Pause, Resume): the raised grey of a ghost button with a hairline, the text colour, still
-/// plainly a button: it lightens under the pointer, darkens when pressed, and Tab reaches it
-/// with the 2 px focus ring.
-fn main_button(id: String, act: MainAct, label: &str, p: &Palette) -> Stateful<Div> {
+/// The disc at the head of the wide button, and the room round it.
+const DISC: f32 = 30.;
+const DISC_PAD: f32 = 5.;
+
+/// The wide 40 px button of the foot. Loud ([`MainAct::loud`]): the accent with its ink. Pause
+/// and Resume are a key of a player: a filled pill with the sign on a disc of its own, light for
+/// Pause, the accent for Resume, and at its end what the press would stop or start (`tail`).
+/// No outline: the fill says it is a button.
+fn main_button(
+    id: String,
+    act: MainAct,
+    label: &str,
+    tail: Option<String>,
+    p: &Palette,
+) -> Stateful<Div> {
     let loud = act.loud();
-    let (bg, fg, hover) = if loud {
-        (
+    let (bg, fg, hover, disc) = match act {
+        MainAct::OpenFolder | MainAct::Mend => (
             p.k,
             p.k_ink,
             theme::mix(p.k, gpui_kit::white(), 0.88),
-        )
-    } else {
-        (p.raise_2, p.text, p.raise_3)
+            None,
+        ),
+        MainAct::Pause => (p.raise_3, p.text, p.text.opacity(0.17), Some((p.text, p.bg_2))),
+        MainAct::Resume => (p.k.opacity(0.16), p.text, p.k.opacity(0.24), Some((p.k, p.k_ink))),
     };
     let press = anim::pressed(hover, fg);
-    // A quiet face is see-through in the dark themes: its ring keeps the panel's ground inside.
-    let ring = if loud {
-        theme::focus_ring(p)
-    } else {
-        theme::focus_ring_on(p, p.bg_2)
-    };
+    let sign = theme::icon_inherit(act.glyph(), 16.);
     div()
         .id(SharedString::from(id))
         .flex_1()
         .min_w_0()
         .h(px(40.))
-        .px(px(12.))
         .rounded_full()
         .bg(bg)
         .text_color(fg)
-        .when(!loud, |d| d.border_1().border_color(p.line_2))
         .flex()
         .items_center()
-        .justify_center()
-        .gap(px(7.))
+        .map(|d| match disc {
+            Some(_) => d.pl(px(DISC_PAD)).pr(px(16.)).gap(px(10.)),
+            None => d.justify_center().px(px(12.)).gap(px(7.)),
+        })
         .text_size(theme::fs(13.))
         .font_weight(if loud {
             FontWeight::BOLD
@@ -363,12 +367,37 @@ fn main_button(id: String, act: MainAct, label: &str, p: &Palette) -> Stateful<D
         .whitespace_nowrap()
         .cursor_pointer()
         .tab_index(0)
-        .focus_visible(move |s| s.shadow(ring))
+        .focus_visible(theme::key_wash)
         .key_spot()
         .hover(move |s| s.bg(hover))
         .active(move |s| s.bg(press))
-        .child(theme::icon_inherit(act.glyph(), 16.))
+        .child(match disc {
+            Some((ground, ink)) => div()
+                .flex_shrink_0()
+                .size(px(DISC))
+                .rounded_full()
+                .bg(ground)
+                .text_color(ink)
+                .flex()
+                .items_center()
+                .justify_center()
+                .when(act == MainAct::Resume, |d| d.pl(px(1.)))
+                .child(sign),
+            None => sign,
+        })
         .child(div().min_w_0().truncate().child(label.to_owned()))
+        .when_some(tail, |d, tail| {
+            d.child(
+                div()
+                    .ml_auto()
+                    .flex_shrink_0()
+                    .text_size(theme::fs(12.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .font_features(theme::tnum())
+                    .text_color(p.text_2)
+                    .child(tail),
+            )
+        })
 }
 
 /// What the wide button at the foot of the panel does: it follows the torrent's state.
@@ -397,8 +426,8 @@ impl MainAct {
         }
     }
 
-    /// Lit with the accent only when there is something to do; Pause and Resume are quiet,
-    /// never the loudest thing on screen.
+    /// All of it in the accent only when there is something to do; Pause and Resume are never
+    /// the loudest thing on screen.
     pub fn loud(self) -> bool {
         matches!(self, MainAct::OpenFolder | MainAct::Mend)
     }
@@ -551,8 +580,24 @@ impl DetailsView {
             body
         };
 
+        // Asked for while it shows already: it lights up once and fades.
+        let called = self.model.read(cx).details_called;
+        let called = (called > 0 && !cx.reduce_motion()).then(|| {
+            div()
+                .absolute()
+                .inset_0()
+                .rounded(theme::r(18.))
+                .bg(p.text.opacity(0.10))
+                .with_animation(
+                    ("panel-called", called),
+                    gpui_kit::Animation::new(std::time::Duration::from_millis(600)),
+                    |d, v| d.opacity((1. - v).powi(2)),
+                )
+        });
+
         div()
             .id("panel")
+            .relative()
             // A click in the panel gives it the focus (not the window's root), so Esc reaches
             // its open select or peer menu first, and ↑ ↓ still move through the list.
             .track_focus(&self.focus)
@@ -615,6 +660,7 @@ impl DetailsView {
             )
             .children(files_apply)
             .child(self.panel_foot(&t, &p, window, cx))
+            .children(called)
             .into_any_element()
     }
 
@@ -630,12 +676,14 @@ impl DetailsView {
             .category
             .clone()
             .unwrap_or_else(|| content_word(t.content).to_owned());
-        // Only seeding through a VPN is worth naming: the rest is as in any client.
-        let eyebrow = if air {
-            format!("{} · {}", L("AIR · VPN", "ЭФИР · VPN"), what.to_uppercase())
-        } else {
+        // The panel is called as the command that opens it («Подробнее»). Only seeding through a
+        // VPN is worth naming: the rest is as in any client.
+        let eyebrow = format!(
+            "{}{} · {}",
+            L("DETAILS", "ПОДРОБНЕЕ"),
+            if air { L(" · AIR", " · ЭФИР") } else { "" },
             what.to_uppercase()
-        };
+        );
         let place = {
             let m = self.model.read(cx);
             crate::views::list::sort::queue_numbers(&m.list_torrents())
@@ -787,6 +835,7 @@ impl DetailsView {
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(p.text)
                     .line_clamp(2)
+                    .text_ellipsis()
                     .child(t.name.clone())
                     .tooltip(ui::tip(t.name.clone())),
             )
@@ -975,7 +1024,7 @@ impl DetailsView {
                                 .active(move |s| s.text_color(hover).border_color(line))
                         }
                     })
-                    .children(theme::tab_ring(on && focused))
+                    .children(theme::tab_wash(on && focused))
                     // The open tab's icon is filled.
                     .when(with_icon, |d| {
                         d.child(theme::svg_icon_inherit_as(super::tab_icon(k), 16., on))
@@ -1084,13 +1133,30 @@ impl DetailsView {
             MainAct::OpenFolder => L("Open folder", "Открыть папку"),
             MainAct::Mend => Self::mend_label(t),
         };
-        // Its icon, gap, padding and hairline beside the words; 46 px a round button.
-        let words = text_width(window, label, theme::fs(13.), FontWeight::BOLD) + 16. + 7. + 26.;
+        // Its sign, gap and padding beside the words; 46 px a round button.
+        let face = if matches!(act, MainAct::Pause | MainAct::Resume) {
+            DISC_PAD + DISC + 10. + 16.
+        } else {
+            16. + 7. + 24.
+        };
+        let words = text_width(window, label, theme::fs(13.), FontWeight::BOLD) + face;
         let room = self.room.unwrap_or(f32::MAX);
         while !rounds.is_empty() && words > room - 46. * (rounds.len() + 1) as f32 {
             rounds.pop();
         }
-        let wide = main_button(format!("panel-pause-{h}"), act, label, p);
+        // What a pause would stop, where there is room for it: the speed now.
+        let now = if t.kind == Kind::Intake && !t.finished {
+            (t.down_bps, "↓")
+        } else {
+            (t.up_bps, "↑")
+        };
+        let tail = (act == MainAct::Pause && now.0 > 0)
+            .then(|| format!("{} {}", now.1, speed(now.0)))
+            .filter(|s| {
+                let w = text_width(window, s, theme::fs(12.), FontWeight::MEDIUM) + 12.;
+                words + w <= room - 46. * (rounds.len() + 1) as f32
+            });
+        let wide = main_button(format!("panel-pause-{h}"), act, label, tail, p);
         let wide = match act {
             MainAct::Mend => {
                 let t2 = t.clone();

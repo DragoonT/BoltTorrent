@@ -21,6 +21,8 @@ pub enum RowAct {
     Pause,
     Resume,
     Details,
+    /// The same in a window of their own.
+    DetailsWindow,
     OpenFolder,
     Check,
     SaveTorrent,
@@ -276,6 +278,23 @@ pub fn super_seed_label(t: &Torrent) -> &'static str {
     } else {
         L("Start super seeding", "Включить суперсид")
     }
+}
+
+/// The menu of a torrent whose details already stand in the panel beside the list: «Подробнее»
+/// would do nothing there, so its place goes to the details in a window of their own.
+pub fn with_details_shown(mut menu: Vec<Entry>) -> Vec<Entry> {
+    for e in &mut menu {
+        if let Entry::Item(it) = e
+            && matches!(it.pick, Pick::Row(RowAct::Details))
+        {
+            *it = row(
+                L("Details in a separate window", "Подробнее в отдельном окне"),
+                glyph::OPEN,
+                RowAct::DetailsWindow,
+            );
+        }
+    }
+    menu
 }
 
 /// The menu of a row: what is done to the torrent first, then where to look at it, what to

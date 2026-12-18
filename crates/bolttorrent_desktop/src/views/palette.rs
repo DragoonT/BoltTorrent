@@ -58,6 +58,8 @@ enum PaletteAction {
     Achievements,
     /// The list «Что починить» (`views::fixes`).
     Fixes,
+    /// The same list with its hidden part unfolded.
+    HiddenFixes,
     AddTorrent,
     CreateTorrent,
     ToggleQuiet,
@@ -497,6 +499,7 @@ impl PaletteView {
             PaletteAction::Stats => m.open_stats(cx),
             PaletteAction::Achievements => m.open_achievements(true, None, cx),
             PaletteAction::Fixes => m.open_fixes(true, cx),
+            PaletteAction::HiddenFixes => m.open_hidden_fixes(cx),
             PaletteAction::AddTorrent => m.open_gate(
                 Some(Gate {
                     kind: m.mode,
@@ -933,6 +936,17 @@ impl PaletteView {
                     PaletteAction::Fixes,
                 ),
             );
+        }
+        let hidden_n = super::fixes::hidden(m).len();
+        let hidden_label = super::fixes::hidden_text(hidden_n);
+        if hidden_n > 0 {
+            action_defs.push((
+                "eye-off",
+                &hidden_label,
+                "hidden errors problems show скрытые ошибки проблемы неполадки показать вернуть",
+                None,
+                PaletteAction::HiddenFixes,
+            ));
         }
         // The tiles and the rows are Tablo's: in Classic these would do nothing.
         let classic = m.look() == Look::Classic;

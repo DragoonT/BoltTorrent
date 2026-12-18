@@ -93,10 +93,10 @@ pub fn icon(g: char, size: f32) -> Div {
     theme::icon_inherit(g, size)
 }
 
-/// `.ibtn`: a 30 px round button with a glyph and a hairline (Tablo's `.t-rb`). It takes
+/// `.ibtn`: a 30 px round button with a glyph (Tablo's `.t-rb`), filled, no outline. It takes
 /// clicks a little past its circle (`hit_area`): 34 × 40, while it looks and lays out as 30.
 pub fn icon_button(id: impl Into<SharedString>, g: char, p: &Palette) -> Stateful<Div> {
-    let (hover_bg, hover_fg) = (p.raise_2, p.text);
+    let (hover_bg, hover_fg) = (p.text.opacity(0.17), p.text);
     let press = pressed(hover_bg, hover_fg);
     let id: SharedString = id.into();
     let group = SharedString::from(format!("{id}-hit"));
@@ -104,9 +104,7 @@ pub fn icon_button(id: impl Into<SharedString>, g: char, p: &Palette) -> Statefu
         .id(SharedString::from(format!("{id}-face")))
         .size(theme::ctl(30.))
         .rounded_full()
-        .border_1()
-        .border_color(p.line_2)
-        .bg(p.bg_2)
+        .bg(p.raise_3)
         .flex()
         .items_center()
         .justify_center()
@@ -162,15 +160,14 @@ pub fn more_chip(
 }
 
 /// The look of a chip, on or off, without its words. A Tab stop: Enter or Space picks it, and
-/// the keyboard's focus shows as a 2 px ring.
+/// who walks with Tab sees it washed.
 fn chip_face(id: impl Into<SharedString>, on: bool, p: &Palette) -> Stateful<Div> {
     let (hover_bg, hover_fg) = (p.raise_2, p.text);
-    let ring = theme::focus_ring_on(p, p.bg);
     let id: SharedString = id.into();
     div()
         .id(id)
         .tab_index(0)
-        .focus_visible(move |s| s.shadow(ring))
+        .focus_visible(theme::key_wash)
         .key_spot()
         .flex_shrink_0()
         .h(theme::ctl(26.))
@@ -307,7 +304,7 @@ pub fn select_box(
         .pr(px(8.))
         .rounded(theme::r(9.))
         .border_1()
-        .border_color(if open { p.k } else { p.line })
+        .border_color(if open { p.line_2 } else { p.line })
         .bg(p.bg_2)
         .when(!open, |s| s.hover(move |s| s.border_color(hover_line)))
         .active(move |s| s.bg(press))

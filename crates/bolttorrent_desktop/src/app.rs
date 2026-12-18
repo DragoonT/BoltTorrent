@@ -123,6 +123,7 @@ pub const WINDOW: &str = "BoltTorrent";
 /// context they rank below every deeper one: a key reaches the window only when what has the
 /// focus does not take it (a text box lets Esc and Ctrl+F through).
 pub fn bind_keys(cx: &mut App) {
+    theme::watch_tab(cx);
     let w = Some(WINDOW);
     cx.bind_keys([
         keys::bind("ctrl-1", ShowTab1, w),

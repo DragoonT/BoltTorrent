@@ -695,6 +695,8 @@ impl ListView {
                         menu::copy_menu(t)
                     } else if *order {
                         order_menu(t)
+                    } else if m.details_shown(hash) {
+                        menu::with_details_shown(row_menu(t, t.kind))
                     } else {
                         row_menu(t, t.kind)
                     }
@@ -1289,7 +1291,7 @@ impl ListView {
                     .bg(p.raise_2)
                     .border_1()
                     .border_color(if focused {
-                        p.k
+                        p.line_2
                     } else {
                         gpui_kit::transparent_black()
                     })
@@ -2534,7 +2536,7 @@ impl Render for ListView {
                 }))
                 .relative()
                 .child(content)
-                .children(theme::list_ring(ring && self.cur_index(cx).is_none()))
+                .children(theme::list_wash(ring && self.cur_index(cx).is_none()))
                 .into_any_element()
         };
 

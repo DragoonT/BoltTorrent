@@ -40,6 +40,8 @@ pub struct Prefs {
     /// Seeding through a VPN adapter (Air), a feature for those who publish torrents: shown
     /// or not, as the user chose; `None` until then (`AppModel::air_on`).
     pub air: Option<bool>,
+    /// The troubles the user hid in «Что починить» (`views::fixes::Fix::mute`).
+    pub hidden_fixes: Vec<String>,
 }
 
 /// The network's tab and the torrent selected in it, for the next start
@@ -68,6 +70,13 @@ impl LastOpen {
 pub fn save_air(path: &std::path::Path, on: bool) -> anyhow::Result<()> {
     bolttorrent_services::update_window_json(path, |m| {
         m.insert("vpn_seeding".into(), on.into());
+    })
+}
+
+/// Keeps in window.json the hidden troubles (`Prefs::hidden_fixes`).
+pub fn save_hidden_fixes(path: &std::path::Path, hidden: &[String]) -> anyhow::Result<()> {
+    bolttorrent_services::update_window_json(path, |m| {
+        m.insert("hidden_troubles".into(), serde_json::json!(hidden));
     })
 }
 
@@ -234,6 +243,7 @@ impl Prefs {
             },
             locked: m.get("locked").and_then(Value::as_bool).unwrap_or_default(),
             air: m.get("vpn_seeding").and_then(Value::as_bool),
+            hidden_fixes: object_key(&m, "hidden_troubles"),
         }
     }
 
@@ -243,6 +253,7 @@ impl Prefs {
         self.last = LastOpen::default();
         self.locked = false;
         self.air = None;
+        self.hidden_fixes.clear();
     }
 
     /// The saved choices; the file is created with the defaults when it is missing.

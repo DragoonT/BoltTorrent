@@ -1019,35 +1019,55 @@ fn shadow_of((color, y, blur): (u32, f32, f32)) -> BoxShadow {
     }
 }
 
-/// The ring of a control the keyboard is on (`focus_visible`): 2 px of the third grey, which
-/// stands 4.5:1 on every ground, hugging the control's own corners. For a control with an
-/// opaque face; one that is see-through takes `focus_ring_on`.
-pub fn focus_ring(p: &Palette) -> Vec<BoxShadow> {
-    vec![ring_shadow(p.text_3, 2.)]
-}
-
-/// `focus_ring` for a see-through control (a ghost button, a check, a chip) on `ground`: GPUI
-/// paints a shadow as a filled box under the control, which would show through it, so a box of
-/// the ground's colour covers the inside again, leaving a 1 px gap and the 2 px ring outside.
-pub fn focus_ring_on(p: &Palette, ground: Hsla) -> Vec<BoxShadow> {
-    vec![ring_shadow(p.text_3, 3.), ring_shadow(ground, 1.)]
-}
-
-fn ring_shadow(color: Hsla, spread: f32) -> BoxShadow {
-    BoxShadow {
-        color,
-        offset: point(px(0.), px(0.)),
-        blur_radius: px(0.),
-        spread_radius: px(spread),
-        inset: false,
-    }
-}
-
 thread_local! {
-    /// The palette's grey of the keyboard ring and the window's ground, for `KeyStop` (its
-    /// builders have no palette at hand); set with the palette.
-    static KEY_RING: std::cell::Cell<(Hsla, Hsla)> =
-        const { std::cell::Cell::new((gpui_kit::hsla(0., 0., 0.6, 1.), gpui_kit::hsla(0., 0., 0., 1.))) };
+    /// The palette's third grey, for `key_wash` (`KeyStop`'s builders have no palette at hand);
+    /// set with the palette.
+    static KEY_INK: std::cell::Cell<Hsla> =
+        const { std::cell::Cell::new(gpui_kit::hsla(0., 0., 0.6, 1.)) };
+    /// Somebody walks the window with Tab: its last press has not been followed by one of the
+    /// pointer's buttons.
+    static WALKING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Watches for Tab (before the key does its work, so that the stop it reaches is drawn at once).
+pub fn watch_tab(cx: &mut gpui_kit::App) {
+    cx.intercept_keystrokes(|e, _, _| {
+        let m = &e.keystroke.modifiers;
+        if e.keystroke.key == "tab" && !m.alt && !m.control && !m.platform {
+            WALKING.with(|w| w.set(true));
+        }
+    })
+    .detach();
+}
+
+/// Whether the keyboard's place is shown: only to somebody who walks the window with Tab. A
+/// control pressed with the pointer, or a shortcut pressed after that, shows nothing: no box
+/// stands around what is picked (the owner's word, round 25).
+pub fn walking() -> bool {
+    WALKING.with(std::cell::Cell::get)
+}
+
+/// The keyboard's place for who walks with Tab: a wash of grey over the control's own face, no
+/// ring. The middle grey shows on every ground and on the accent alike.
+pub fn key_wash(s: gpui_kit::StyleRefinement) -> gpui_kit::StyleRefinement {
+    use gpui_kit::Styled as _;
+    if !walking() {
+        return s;
+    }
+    // An inner shadow whose hole lies far away covers all of the face, its corners too.
+    s.shadow(vec![BoxShadow {
+        color: KEY_INK.with(std::cell::Cell::get).opacity(0.38),
+        offset: point(px(20_000.), px(0.)),
+        blur_radius: px(0.),
+        spread_radius: px(0.),
+        inset: true,
+    }])
+}
+
+/// The edge of a text box or a list of choices: a shade stronger while it is open or typed
+/// into. The cursor tells the rest.
+pub fn field_edge(on: bool, p: &Palette) -> Hsla {
+    if on { p.text_3 } else { p.line_2 }
 }
 
 thread_local! {
@@ -1074,19 +1094,9 @@ pub trait KeyStop:
     gpui_kit::InteractiveElement + gpui_kit::ParentElement + Sized + 'static
 {
     /// What takes a click is a Tab stop: Enter and Space press it (GPUI turns them into a
-    /// click), and the keyboard's focus shows as a ring drawn inside its edge, over its own
-    /// face, so it needs no ground to stand on and no room around it.
+    /// click), and who walks with Tab sees where they are by a wash over its face (`key_wash`).
     fn key_stop(self) -> Self {
-        use gpui_kit::Styled as _;
-        let (ring, ground) = KEY_RING.with(std::cell::Cell::get);
-        self.tab_index(0)
-            .focus_visible(move |s| {
-                s.shadow(vec![
-                    ring_shadow(ground, 3.).inset(),
-                    ring_shadow(ring, 2.).inset(),
-                ])
-            })
-            .key_spot()
+        self.tab_index(0).focus_visible(key_wash).key_spot()
     }
 
     /// Says where it stands when Tab brings the focus to it or into it, so the scroll area
@@ -1135,34 +1145,40 @@ pub trait KeyStop:
         })
     }
 
-    /// The window's root: the next Tab starts afresh.
+    /// The window's root: the next Tab starts afresh, and a press of the pointer ends the walk.
     fn key_root(self) -> Self {
         self.on_key_up(|_, _, _| KEY_SPOT.with(|k| k.set(None)))
+            .capture_any_mouse_down(|_, window, _| {
+                if WALKING.with(|w| w.replace(false)) {
+                    window.refresh();
+                }
+            })
     }
 }
 
-/// The keyboard's ring around a whole list, over its rows: for one that has the focus and no
-/// row to show it on.
-pub fn list_ring(on: bool) -> Option<gpui_kit::Div> {
+/// Tab stands on a whole list (or a chart) that has no row to show it on: a light wash over it.
+pub fn list_wash(on: bool) -> Option<gpui_kit::Div> {
     use gpui_kit::Styled as _;
-    on.then(|| {
+    (on && walking()).then(|| {
         gpui_kit::div()
             .absolute()
             .inset_0()
-            .border_2()
-            .border_color(KEY_RING.with(std::cell::Cell::get).0)
+            .bg(KEY_INK.with(std::cell::Cell::get).opacity(0.1))
     })
 }
 
-/// The keyboard's ring around the open tab of a text strip, a little outside its words.
-pub fn tab_ring(on: bool) -> Option<gpui_kit::Div> {
+/// Tab stands on a strip of text tabs: a wash behind the open one, a little outside its words.
+pub fn tab_wash(on: bool) -> Option<gpui_kit::Div> {
     use gpui_kit::Styled as _;
-    list_ring(on).map(|d| {
-        d.left(px(-4.))
+    (on && walking()).then(|| {
+        gpui_kit::div()
+            .absolute()
+            .left(px(-4.))
             .right(px(-4.))
             .top(px(-4.))
             .bottom(px(2.))
             .rounded(r(5.))
+            .bg(KEY_INK.with(std::cell::Cell::get).opacity(0.38))
     })
 }
 
@@ -1891,7 +1907,7 @@ pub fn apply(
 ) {
     set_live(cx, appearance);
     let p = Palette::themed(dark, kind, mica, look, appearance);
-    KEY_RING.with(|r| r.set((p.text_3, p.bg)));
+    KEY_INK.with(|k| k.set(p.text_3));
     cx.set_global(p);
     Theme::change(
         if dark {

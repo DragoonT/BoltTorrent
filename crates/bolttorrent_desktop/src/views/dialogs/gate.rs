@@ -2138,13 +2138,12 @@ impl GateView {
             (None, Lang::Ru) => "раздавать без предела".to_owned(),
         });
         let hover = p.text;
-        let ring = theme::focus_ring_on(p, p.surface);
         div()
             .id("g-more")
             .debug_selector(|| "g-more".into())
             // Tab reaches it, Enter or Space opens it, as the dialog's buttons.
             .tab_index(0)
-            .focus_visible(move |s| s.shadow(ring.clone()))
+            .focus_visible(theme::key_wash)
             .key_spot()
             .rounded(theme::r(4.))
             .mt(px(14.))

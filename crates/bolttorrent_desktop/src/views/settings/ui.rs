@@ -1786,10 +1786,7 @@ fn help_button(
         .cursor_pointer()
         .hover(move |s| s.bg(raise_2).text_color(text))
         .key_spot()
-        .focus_visible({
-            let k = p.k;
-            move |s| s.border_1().border_color(k)
-        })
+        .focus_visible(theme::key_wash)
         .on_click(move |e, window, cx| {
             cx.stop_propagation();
             let at = match e {

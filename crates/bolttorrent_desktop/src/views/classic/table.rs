@@ -2029,7 +2029,7 @@ impl ClassicView {
             .relative()
             .children(self.render_hint(f, &p, cx))
             .child(table)
-            .children(theme::list_ring(
+            .children(theme::list_wash(
                 window.last_input_was_keyboard()
                     && self.table_focus.is_focused(window)
                     && self.cur_index(cx).is_none(),

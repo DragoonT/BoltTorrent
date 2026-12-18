@@ -546,7 +546,12 @@ pub struct AppModel {
     /// by it once.
     pub create_path: Option<String>,
     /// The list «Что починить» (`views::fixes`) is open, over whatever tab is.
+    /// Goes up when the details are asked for while they already show: the panel lights up for a
+    /// moment, so that the command does not look like nothing.
+    pub details_called: usize,
     pub fixes_open: bool,
+    /// The hidden troubles are unfolded at the foot of that list.
+    pub fixes_hidden: bool,
     /// Where its badge was drawn last (the title bar in Tablo, the status bar in Classic): the
     /// list hangs from it.
     pub fixes_at: Rc<std::cell::Cell<Option<gpui_kit::Bounds<gpui_kit::Pixels>>>>,
@@ -704,7 +709,9 @@ impl AppModel {
             search_query: String::new(),
             create_open: false,
             create_path: None,
+            details_called: 0,
             fixes_open: false,
+            fixes_hidden: false,
             fixes_at: Rc::default(),
             fixes_shut_at: None,
             run_unix: unix_now(),
@@ -1137,6 +1144,7 @@ impl AppModel {
                 self.drop_missing_targets(&s);
                 let was = self.merged();
                 self.snap = Some(s);
+                self.settle_hidden_fixes();
                 self.settle_mode();
                 self.relist(was);
                 self.settle_engine_edits();
@@ -1581,6 +1589,14 @@ impl AppModel {
             }
     }
 
+    /// Tablo's right column shows the details of this torrent already.
+    pub fn details_shown(&self, hash: &str) -> bool {
+        self.tablo_panel()
+            && self
+                .selected_torrent()
+                .is_some_and(|t| t.info_hash == hash)
+    }
+
     /// The selected torrent of the open tab, if it belongs to it (the merged tab has both).
     pub fn selected_torrent(&self) -> Option<&Torrent> {
         self.selected
@@ -1597,6 +1613,9 @@ impl AppModel {
         cx: &mut Context<Self>,
     ) {
         if let Some(h) = &hash {
+            if tab.is_none() && self.details_shown(h) {
+                self.details_called += 1;
+            }
             self.set_selected(Some(h.clone()));
             self.reveal_row = Some(h.clone());
         }
@@ -1893,6 +1912,7 @@ impl AppModel {
         let open = open && !crate::views::fixes::of(self).is_empty();
         if self.fixes_open != open {
             self.fixes_open = open;
+            self.fixes_hidden = false;
             cx.notify();
         }
     }
@@ -2291,6 +2311,16 @@ impl AppModel {
             && let Err(e) = place.save_to(path)
         {
             eprintln!("Could not save the window's place: {e:#}");
+        }
+    }
+
+    /// The troubles the user hid, for the next start; not in the demo.
+    pub(crate) fn write_hidden_fixes(&self) -> anyhow::Result<()> {
+        match &self.prefs_path {
+            Some(path) if !self.is_demo() => {
+                crate::prefs::save_hidden_fixes(path, &self.prefs.hidden_fixes)
+            }
+            _ => Ok(()),
         }
     }
 

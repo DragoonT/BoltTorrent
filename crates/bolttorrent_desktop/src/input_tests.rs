@@ -44,6 +44,8 @@ mod health;
 mod updates;
 /// Round 21: the add dialogs' queue, "Add links" closed while it adds.
 mod dialogs;
+/// Round 25: tabs dragged into another order, hidden troubles, no box round what is picked.
+mod review25;
 
 /// The text boxes made so far, in the order they were made.
 #[derive(Clone, Default)]
