@@ -329,7 +329,9 @@ mod tests {
         assert!(mean(19..22) > mean(9..12) * 3 / 2);
         let slept = month.secs.iter().filter(|s| **s == 0).count();
         assert!((60..360).contains(&slept), "{slept} hours of 720");
-        assert_eq!(month.secs.last().map(|s| *s > 0), Some(true));
+        // The hour that runs now, unless it has only just begun.
+        let ran = month.secs.last().copied().unwrap_or(0);
+        assert!(ran > 0 || month.end_unix % HOUR < 60, "{ran} s of this hour");
 
         let mut before = [0; 3];
         for span in [ChartSpan::Hours3, ChartSpan::Hours12, ChartSpan::Day, ChartSpan::Week, ChartSpan::Month] {
