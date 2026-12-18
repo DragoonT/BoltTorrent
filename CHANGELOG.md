@@ -7,7 +7,7 @@ Updates** before you install a version. The list in Russian: [CHANGELOG.ru.md](C
 in the words of the person using BoltTorrent. bolttorrent-sign puts the items of the released version into
 the signed update file, and the release page is made from them (.github/workflows/release.yml). -->
 
-## 2.4.0 — 2026-12-18
+## 2.4.0 — 2026-12-19
 
 - Statistics can show only what you sent or only what you received: one switch changes the whole page and
   the CSV. There is a new Today by the hour, and a running total beside the period before.
