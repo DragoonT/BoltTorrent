@@ -35,7 +35,7 @@ use crate::{
 use super::{
     ClassicView, Frame, Pop, Status,
     labels::{self, NameOf, RowsMove},
-    ui::{self, cat_color, tok},
+    ui::{self, cat_color},
 };
 
 /// The folders the sidebar lists at most, the fullest first.

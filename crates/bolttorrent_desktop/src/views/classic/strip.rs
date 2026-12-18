@@ -16,7 +16,7 @@ use crate::{i18n::L, layout::PaneDock, model::PaneTab, theme};
 
 use super::{
     ClassicView, Frame, STRIP_H,
-    ui::{self, tip, tok},
+    ui::{self, tip},
 };
 
 /// Where the selected torrent's name is drawn (`ClassicView::probes`).
