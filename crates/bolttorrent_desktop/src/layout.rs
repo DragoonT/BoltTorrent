@@ -1646,6 +1646,45 @@ mod tests {
     }
 
     #[test]
+    fn tablos_table_is_kept_and_an_old_file_still_opens() {
+        use crate::model::SortKey;
+        // A file from before the table had columns of its own.
+        let old = read(r#"{"tablo": {"compact": true}}"#);
+        assert_eq!(old.tablo.table, ListTable::default());
+        assert_eq!((old.tablo.view, old.tablo.orders), (ViewMode::Rows, Orders::default()));
+
+        let mut l = Layout::default();
+        l.tablo.view = ViewMode::Table;
+        *l.tablo.orders.of(Some(Kind::Air)) = Order { by: SortKey::Col(Column::Day), turned: true };
+        let t = &mut l.tablo.table;
+        t.toggle_column(Column::Ratio);
+        t.toggle_column(Column::Name);
+        t.move_column(Column::Ratio, Column::Name, false);
+        t.move_column(Column::Name, Column::Size, true);
+        t.set_width(Column::Up, 5.);
+        t.group = GroupBy::Tracker;
+        t.totals = false;
+        assert_eq!(t.columns[..2], [Column::Name, Column::Ratio], "the name stays first");
+        assert_eq!(t.shown()[0], Column::Ratio);
+        assert_eq!(t.widths[&Column::Up], Column::Up.min_width());
+        assert_eq!(read(&serde_json::to_string(&l).unwrap()), l);
+
+        // Words of a newer version, a column that does not exist here, junk.
+        let t = read(
+            r#"{"tablo": {"view": "map", "orders": {"all": {"by": "moon", "turned": true}},
+                "table": {"columns": ["size", "num", "comet", "name"], "hidden": ["name", "up"],
+                    "group": "weather", "widths": {"num": 90, "down": 100}}}}"#,
+        )
+        .tablo;
+        assert_eq!((t.view, t.orders.all.by), (ViewMode::Rows, SortKey::State));
+        assert_eq!(t.table.columns[..2], [Column::Name, Column::Size]);
+        assert_eq!(t.table.columns.len(), ListTable::ALL.len());
+        assert_eq!(t.table.hidden[0], Column::Up);
+        assert_eq!(t.table.group, GroupBy::Status);
+        assert_eq!(t.table.widths.len(), 1);
+    }
+
+    #[test]
     fn every_column_and_tool_has_one_place_in_its_menu() {
         let mut cols: Vec<Column> = Column::GROUPS.concat();
         cols.push(Column::Name);

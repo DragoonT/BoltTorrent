@@ -621,6 +621,31 @@ mod tests {
     }
 
     #[test]
+    fn the_columns_menu_has_every_column_and_group_once() {
+        let _g = TEST_LOCK.lock();
+        set_lang(Lang::En);
+        let l = ListTable::default();
+        let menu = columns_menu(&l, |c| (c == Column::Tracker).then_some("no room"));
+        let of = |act| {
+            let mut found = menu.iter().filter_map(|e| match e {
+                Entry::Item(i) if i.pick == Pick::Table(act) => Some(i),
+                _ => None,
+            });
+            let one = found.next().unwrap_or_else(|| panic!("no line for {act:?}"));
+            assert!(found.next().is_none(), "two lines for {act:?}");
+            one
+        };
+        for c in ListTable::ALL.into_iter().filter(|c| *c != Column::Name) {
+            let i = of(TableAct::Column(c));
+            assert_eq!(i.on, !l.hidden.contains(&c), "{c:?}");
+            assert_eq!(i.hint.is_some(), c == Column::Tracker);
+        }
+        assert!(of(TableAct::Group(GroupBy::Status)).on);
+        assert!(of(TableAct::Totals).on);
+        assert!(TableAct::Totals.stays() && !TableAct::Reset.stays());
+    }
+
+    #[test]
     fn air_menu_has_no_queue_and_removes_from_air() {
         let _g = TEST_LOCK.lock();
         set_lang(Lang::En);

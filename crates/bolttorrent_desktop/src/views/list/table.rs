@@ -87,14 +87,15 @@ const NAME_MOST: f32 = 620.;
 /// A column of words (a category, a tracker, what an error says) at the most.
 const WORDS_MOST: f32 = 170.;
 
-/// How high a row of the table is, at the user's density and text size.
-pub(super) fn row_h() -> f32 {
-    theme::row_h(row_height())
+/// How high a row of the table is, at the user's density and text size. In whole device pixels,
+/// as the window draws it: the card ends where its last row does.
+pub(super) fn row_h(scale: f32) -> f32 {
+    (theme::row_h(row_height()) * scale).floor() / scale
 }
 
 /// How high the heading of a group is: lower than a row, a label and no more.
-pub(super) fn group_h() -> f32 {
-    (row_h() * 0.765).round()
+pub(super) fn group_h(scale: f32) -> f32 {
+    (theme::row_h(row_height()) * 0.765 * scale).floor() / scale
 }
 
 /// A heading dragged to another place among the columns.
@@ -983,7 +984,7 @@ impl ListView {
             .id(("tt-group", i))
             .debug_selector(|| format!("tt-group-{}", g.label))
             .flex_shrink_0()
-            .h(px(group_h()))
+            .h(px(self.steps.low))
             .flex()
             .items_center()
             .pr(px(GUTTER))
@@ -1157,7 +1158,7 @@ impl ListView {
             .relative()
             .flex()
             .flex_shrink_0()
-            .h(px(row_h()))
+            .h(px(self.steps.row))
             .pr(px(GUTTER))
             .text_size(theme::fs(TEXT))
             .font_features(theme::tnum())

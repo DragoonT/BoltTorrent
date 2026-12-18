@@ -38,6 +38,8 @@ mod keyboard;
 mod list;
 /// Round 25: the road of copies.
 mod miles;
+/// Round 25: Tablo's table.
+mod table;
 /// Round 14: «Что починить» and the two halves for dropped files.
 mod troubles;
 /// Round 14, ideas 2 and 4: «Здоровье Эфира» and the health mark in a row.

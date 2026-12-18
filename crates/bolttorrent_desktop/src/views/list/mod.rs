@@ -395,7 +395,7 @@ impl ListView {
         if !m.shown || m.view == ViewMode::Table {
             return (m.backend(), Vec::new());
         }
-        let h = row_height(m.view);
+        let h = row_height();
         let first = ((-self.scroll.offset().y.as_f32() / h).floor() as usize).saturating_sub(1);
         let wanted: Vec<String> = self
             .rows
@@ -533,7 +533,12 @@ impl ListView {
         });
     }
 
-    fn frame<'a>(&mut self, torrents: &'a [Torrent], cx: &mut Context<Self>) -> Frame<'a> {
+    fn frame<'a>(
+        &mut self,
+        torrents: &'a [Torrent],
+        scale: f32,
+        cx: &mut Context<Self>,
+    ) -> Frame<'a> {
         let scope = self.model.read(cx).scope();
         if scope != self.cat_for {
             // A category or a tracker of one network would leave the other's list empty.
@@ -653,8 +658,11 @@ impl ListView {
             .filter(|(_, l)| matches!(l, Line::Head(_)))
             .map(|(i, _)| i)
             .collect();
-        self.steps =
-            viewport::Steps::new(f.lines.len(), row_height(f.view), table::group_h(), heads);
+        let (row, low) = match f.view {
+            ViewMode::Rows => (row_height(), 0.),
+            ViewMode::Table => (table::row_h(scale), table::group_h(scale)),
+        };
+        self.steps = viewport::Steps::new(f.lines.len(), row, low, heads);
         crate::views::list::sort::update_rows(&mut self.rows, &f.rows);
         if f.rows.len() < f.all.len() {
             self.model.update(cx, |m, cx| {
@@ -2298,12 +2306,9 @@ fn put(to: &mut Div, child: impl IntoElement) {
     *to = std::mem::replace(to, div()).child(child);
 }
 
-/// How high a row of the list is, at the user's density and text size.
-fn row_height(view: ViewMode) -> f32 {
-    match view {
-        ViewMode::Rows => theme::row_h(theme::grow(theme::fit().tablo_row)),
-        ViewMode::Table => table::row_h(),
-    }
+/// How high a row of the rows view is, at the user's density and text size.
+fn row_height() -> f32 {
+    theme::row_h(theme::grow(theme::fit().tablo_row))
 }
 
 /// The categories of the open tab: those of Settings, then those only torrents have.
@@ -2569,7 +2574,8 @@ impl Render for ListView {
         self.answer(window, cx);
         let p = theme::colors(cx);
         let snapshot = self.model.read(cx).snap.clone();
-        let f = self.frame(snapshot.as_deref().map_or(&[], |s| &s.torrents), cx);
+        let torrents = snapshot.as_deref().map_or(&[][..], |s| &s.torrents);
+        let f = self.frame(torrents, window.scale_factor(), cx);
 
         // A row menu whose torrent went away closes.
         if let Some(Popup {

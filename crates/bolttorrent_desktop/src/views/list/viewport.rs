@@ -70,8 +70,8 @@ impl Rows {
 pub(crate) struct Steps {
     n: usize,
     /// The height of a row, of a heading.
-    row: f32,
-    low: f32,
+    pub row: f32,
+    pub low: f32,
     /// The places of the headings, in order.
     heads: Vec<usize>,
 }
