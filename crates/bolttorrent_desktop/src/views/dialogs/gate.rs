@@ -26,9 +26,9 @@ use crate::{
     views::{
         dialogs::{
             self, Btn, DialogFocus, Frame, Menus, Shown, Size, btn, check, dialog, field_err,
-            folder_box, glyph_el, hint, input_frame, note, rich, scroll_thumb, select, tinted, tip,
-            wait,
+            folder_box, glyph_el, input_frame, note, rich, scroll_thumb, select, tinted, tip, wait,
         },
+        explain::{Explain, Term},
         list::viewport::{Lines, line_key},
         tree::{Node, TreeFile, build as build_tree},
     },
@@ -809,6 +809,23 @@ impl GateView {
                         .text_size(theme::fs(13.)),
                 ),
             )
+            // Where the list of files comes from, for who wants to know.
+            .child({
+                let help = Explain::new("g-link", &[Term::Magnet], p);
+                if air {
+                    help.note(L(
+                        "For Air, seeding through the VPN, the link opens through the adapter: the file list comes from the link's trackers (and from DHT if it's on for Air), and a .torrent over http downloads through the adapter too.",
+                        "Для Эфира, раздачи через VPN, ссылка открывается через адаптер: список файлов приходит от трекеров из ссылки (и из DHT, если он включён для Эфира), .torrent по http скачивается тоже через адаптер.",
+                    ))
+                } else if self.model.read(cx).air_on() {
+                    help.note(L(
+                        "The file list comes from the link's trackers and DHT, over your regular internet connection.",
+                        "Список файлов приходит от трекеров из ссылки и из DHT, через обычный интернет.",
+                    ))
+                } else {
+                    help
+                }
+            })
             .child(
                 btn(
                     "g-open-link",
@@ -821,31 +838,38 @@ impl GateView {
                 )
                 .on_click(cx.listener(|this, _, _, cx| this.open_link(cx))),
             );
-        let below = match &self.src_error {
-            Some(e) => field_err(e.clone(), p),
-            None => hint(
-                if air {
-                    L(
-                        "For Air, seeding through the VPN, the link opens through the adapter: the file list comes from the link's trackers (and from DHT if it's on for Air), and a .torrent over http downloads through the adapter too.",
-                        "Для Эфира, раздачи через VPN, ссылка открывается через адаптер: список файлов приходит от трекеров из ссылки (и из DHT, если он включён для Эфира), .torrent по http скачивается тоже через адаптер.",
-                    )
-                } else if !self.model.read(cx).air_on() {
-                    L(
-                        "The file list comes from the link's trackers and DHT.",
-                        "Список файлов приходит от трекеров из ссылки и из DHT.",
-                    )
-                } else {
-                    L(
-                        "The file list comes from the link's trackers and DHT, over your regular internet connection.",
-                        "Список файлов приходит от трекеров из ссылки и из DHT, через обычный интернет.",
-                    )
-                },
-                p,
-            ),
-        };
+        // The other way round: one's own files, which have no .torrent yet.
+        let (own_bg, own_press) = (p.raise, p.raise_2);
+        let own = div()
+            .id("g-own")
+            .debug_selector(|| "g-own".into())
+            .tab_index(0)
+            .focus_visible(theme::key_wash)
+            .key_spot()
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .px(px(12.))
+            .py(px(8.))
+            .rounded(theme::r(8.))
+            .text_color(p.text_2)
+            .cursor_pointer()
+            .hover(move |s| s.bg(own_bg))
+            .active(move |s| s.bg(own_press))
+            .child(glyph_el(glyph::CREATE, 16.))
+            .child(L(
+                "Share your own folder or file…",
+                "Раздать свою папку или файл…",
+            ))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.model.update(cx, |m, cx| {
+                    m.open_gate(None, cx);
+                    m.open_create(true, cx);
+                })
+            }));
         div()
             .pt(px(8.))
-            .pb(px(4.))
+            .pb(px(8.))
             .flex()
             .flex_col()
             .child(drop)
@@ -858,7 +882,9 @@ impl GateView {
                     .child(L("or", "или")),
             )
             .child(magnet)
-            .child(below)
+            .children(self.src_error.clone().map(|e| field_err(e, p)))
+            .child(div().mt(px(12.)).mb(px(6.)).h(px(1.)).bg(p.line))
+            .child(own)
             .into_any_element()
     }
 
@@ -1516,17 +1542,22 @@ impl Render for GateView {
             let m = self.model.read(cx);
             (m.gate_at, m.inbox.len())
         };
-        let sub = match (&preview, &self.source) {
-            (Some(pv), _) => pv.name.clone(),
-            (None, Some(_)) => L("Getting the file list…", "получаем список файлов…").to_owned(),
-            (None, None) => L("What are you adding?", "Что добавляем?").to_owned(),
+        let sub = match &preview {
+            Some(pv) => pv.name.clone(),
+            None => L("Getting the file list…", "получаем список файлов…").to_owned(),
         };
         // Several were opened together: which of them this is.
         let all = at_now + waiting;
         let sub: SharedString = match lang() {
-            _ if all < 2 || self.source.is_none() => sub.into(),
+            _ if all < 2 => sub.into(),
             Lang::En => format!("{at_now} of {all} · {sub}").into(),
             Lang::Ru => format!("{at_now} из {all} · {sub}").into(),
+        };
+        // With nothing chosen yet the title says it all.
+        let (title, sub) = if self.source.is_some() {
+            (L("Before you start", "Перед запуском"), Some(sub))
+        } else {
+            (L("Add a torrent", "Добавить торрент"), None)
         };
 
         // The body scrolls by itself (`Frame::body_scrolls`): a column the height of the room
@@ -2090,8 +2121,8 @@ impl Render for GateView {
             Frame {
                 id: "gate",
                 width: 640.,
-                title: L("Before you start", "Перед запуском").into(),
-                sub: Some(sub),
+                title: title.into(),
+                sub,
                 body,
                 footer,
                 at,

@@ -5,10 +5,10 @@ use gpui_kit::{Modifiers, MouseButton, TestAppContext};
 
 use super::{Win, click_first_row, open};
 use crate::{
-    api::{Kind, SpeedMode},
+    api::{Kind, Source, SpeedMode},
     i18n::L,
     layout::PaneDock,
-    model::{DetailsTab, PaneTab, SettingsSection},
+    model::{DetailsTab, Gate, PaneTab, SettingsSection},
     prefs::Look,
 };
 
@@ -151,6 +151,20 @@ fn the_rocket_opens_the_speed_menu(cx: &mut TestAppContext) {
     w.wait(|m| m.snap.as_ref().unwrap().settings.speed_mode == SpeedMode::Quiet);
     w.update_model(|m, cx| m.set_speed_limit(false, Some(5120), cx));
     assert_eq!(limits(&mut w), (SpeedMode::Quiet, Some(2048), Some(5120)));
+}
+
+#[gpui_kit::test]
+fn the_add_dialog_leads_to_ones_own_files(cx: &mut TestAppContext) {
+    for look in [Look::Tablo, Look::Classic] {
+        let mut w = open(cx, look);
+        w.update_model(|m, cx| m.open_gate(Some(Gate { kind: m.mode, source: None }), cx));
+        w.click_at("g-own");
+        assert!(w.read(|m| m.gate.is_none() && m.create_open), "{look:?}");
+        // With a torrent in it the dialog is about that torrent.
+        w.update_model(|m, cx| m.open_create(false, cx));
+        w.update_model(|m, cx| m.receive(vec![Source::File("D:\\a.torrent".into())], cx));
+        assert!(!w.drawn("g-own"), "{look:?}");
+    }
 }
 
 #[gpui_kit::test]
