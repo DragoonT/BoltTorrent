@@ -74,12 +74,20 @@ pub fn badge(award: Award, shown: Shown, w: f32) -> Div {
     frame(award, shown, w, None)
 }
 
-/// A trophy that plays one loop from `since`; None: at rest.
-pub fn playing(award: Award, shown: Shown, w: f32, place: Place, since: Option<Instant>) -> Div {
-    frame(award, shown, w, Some((place, since)))
+/// A trophy at frame `tick` of its loop; None: at rest.
+pub fn playing(award: Award, shown: Shown, w: f32, place: Place, tick: Option<u32>) -> Div {
+    frame(award, shown, w, Some((place, tick)))
 }
 
-fn frame(award: Award, shown: Shown, w: f32, play: Option<(Place, Option<Instant>)>) -> Div {
+/// The frame shown at `now` of a loop that began at `since`, counted from the resting one;
+/// None: it is over. A loop has 60 frames a second, so on a faster screen the same picture is
+/// shown more than once.
+pub fn tick(since: Instant, now: Instant) -> Option<u32> {
+    let k = now.saturating_duration_since(since).as_secs_f32() / length().as_secs_f32();
+    (k < 1.).then_some((k * lottie::FRAMES) as u32)
+}
+
+fn frame(award: Award, shown: Shown, w: f32, play: Option<(Place, Option<u32>)>) -> Div {
     let key = key(award, shown);
     let grey = shown != Shown::Earned;
     let picture = canvas(
@@ -95,7 +103,6 @@ fn frame(award: Award, shown: Shown, w: f32, play: Option<(Place, Option<Instant
         .when(grey, |d| d.opacity(UNEARNED))
         .child(picture)
 }
-
 fn key(award: Award, shown: Shown) -> &'static str {
     match shown {
         Shown::Hidden => COVERED,
@@ -149,11 +156,18 @@ struct Shelf {
     read: HashMap<&'static str, Made<Lottie>>,
     stills: HashMap<(&'static str, u32), Made<RenderImage>>,
     /// The picture each place shows now; the next one takes its room in the sprite atlas.
-    moving: HashMap<Place, Arc<RenderImage>>,
+    moving: HashMap<Place, Moving>,
+}
+
+/// One frame of a running trophy, kept until the next one is drawn.
+struct Moving {
+    key: &'static str,
+    side: u32,
+    tick: u32,
+    picture: Arc<RenderImage>,
 }
 
 impl Global for Shelf {}
-
 fn find(key: &str) -> Option<&'static [u8]> {
     TROPHIES
         .binary_search_by(|(k, _)| (*k).cmp(key))
@@ -213,11 +227,81 @@ fn still(key: &'static str, side: u32, cx: &mut App) -> Option<Arc<RenderImage>>
     None
 }
 
+/// Takes the running picture of a place away, from the sprite atlas too.
+fn forget(place: Place, window: Option<&mut Window>, cx: &mut App) {
+    if let Some(last) = cx.default_global::<Shelf>().moving.remove(&place) {
+        cx.drop_image(last.picture, window);
+    }
+}
+
+/// The picture a place shows at frame `tick` of its loop (0 is the resting one). It is drawn
+/// here and now, unless it is there from the last time.
+fn run(
+    place: Place,
+    key: &'static str,
+    side: u32,
+    tick: u32,
+    window: Option<&mut Window>,
+    cx: &mut App,
+) -> Option<Arc<RenderImage>> {
+    if let Some(m) = cx.default_global::<Shelf>().moving.get(&place)
+        && (m.key, m.side, m.tick) == (key, side, tick)
+    {
+        return Some(m.picture.clone());
+    }
+    let trophy = trophy(key, cx)?;
+    let picture = Arc::new(image(&trophy, trophy.poster + tick as f32, side)?);
+    let now = Moving {
+        key,
+        side,
+        tick,
+        picture: picture.clone(),
+    };
+    if let Some(last) = cx.default_global::<Shelf>().moving.insert(place, now) {
+        cx.drop_image(last.picture, window);
+    }
+    Some(picture)
+}
+
+/// What to show now. `play`: the place and the frame of its loop, None at rest.
+///
+/// A loop ends on the resting picture without a gap: until that one is made (the toast and the
+/// panel start playing before they have ever rested) the place draws it itself, as it drew the
+/// frames before.
+fn picture(
+    key: &'static str,
+    side: u32,
+    play: Option<(Place, Option<u32>)>,
+    mut window: Option<&mut Window>,
+    cx: &mut App,
+) -> Option<Arc<RenderImage>> {
+    match play {
+        Some((place, Some(tick))) => run(place, key, side, tick, window, cx)
+            .or_else(|| still(key, side, cx)),
+        // The panel's is big and there is one at a time: its own picture is its resting one.
+        Some((Place::Panel, None)) => run(Place::Panel, key, side, 0, window, cx),
+        Some((place, None)) => {
+            let rest = still(key, side, cx);
+            if rest.is_some() {
+                forget(place, window.take(), cx);
+                return rest;
+            }
+            let played = cx
+                .default_global::<Shelf>()
+                .moving
+                .get(&place)
+                .is_some_and(|m| (m.key, m.side) == (key, side));
+            played.then(|| run(place, key, side, 0, window, cx))?
+        }
+        None => still(key, side, cx),
+    }
+}
+
 fn paint(
     key: &'static str,
     grey: bool,
     bounds: Bounds<Pixels>,
-    play: Option<(Place, Option<Instant>)>,
+    play: Option<(Place, Option<u32>)>,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -225,35 +309,14 @@ fn paint(
     if side == 0 {
         return;
     }
-    // How far through its loop it is, if it plays.
-    let at = play
-        .and_then(|(_, since)| since)
-        .filter(|_| !cx.reduce_motion())
-        .map(|since| since.elapsed().as_secs_f32() / length().as_secs_f32())
-        .filter(|k| *k < 1.);
-    let mut picture = None;
-    if let (Some((place, _)), Some(k)) = (play, at) {
+    let play = play.map(|(place, tick)| (place, tick.filter(|_| !cx.reduce_motion())));
+    if let Some((_, Some(_))) = play {
         window.request_animation_frame();
-        if let Some(trophy) = trophy(key, cx)
-            && let Some(now) = image(&trophy, trophy.poster + k * lottie::FRAMES, side)
-        {
-            let now = Arc::new(now);
-            picture = Some(now.clone());
-            if let Some(last) = cx.default_global::<Shelf>().moving.insert(place, now) {
-                let _ = window.drop_image(last);
-            }
-        }
-    } else if let Some((place, _)) = play
-        && let Some(last) = cx.default_global::<Shelf>().moving.remove(&place)
-    {
-        let _ = window.drop_image(last);
     }
-    let picture = picture.or_else(|| still(key, side, cx));
-    if let Some(picture) = picture {
+    if let Some(picture) = picture(key, side, play, Some(window), cx) {
         let _ = window.paint_image(bounds, bounds, Corners::default(), picture, 0, grey);
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -299,10 +362,11 @@ mod tests {
         }
     }
 
-    /// The loop closes: from its last frame to its first one a trophy changes no more than it
-    /// does between two frames elsewhere (a flash of lightning is a big step anywhere).
+    /// A trophy comes to rest without a jump: the loop as the window plays it, from the resting
+    /// frame round to it, ends on the very same picture, and neither its last step nor the seam
+    /// of the file is bigger than a step elsewhere (a flash of lightning is a big step anywhere).
     #[test]
-    fn every_loop_closes() {
+    fn every_loop_ends_where_it_rests() {
         const SIDE: u32 = 48;
         let step = |a: &[u8], b: &[u8]| {
             let off: u64 = a
@@ -314,20 +378,30 @@ mod tests {
         };
         let check = |key: &str, tgs: &[u8]| {
             let t = Lottie::read(tgs).unwrap();
-            let first = t.frame(0., SIDE).unwrap();
-            let (mut last, mut usual) = (first.clone(), 0_f32);
-            for i in 1..lottie::FRAMES as u32 {
-                let now = t.frame(i as f32, SIDE).unwrap();
-                usual = usual.max(step(&last, &now));
-                last = now;
+            let count = lottie::FRAMES as usize;
+            let at = |i: usize| t.frame(t.poster + i as f32, SIDE).unwrap();
+            let rest = at(0);
+            assert!(at(count) == rest, "{key}: the loop ends on another picture");
+            let mut last = rest.clone();
+            let steps: Vec<f32> = (1..=count)
+                .map(|i| {
+                    let now = at(i);
+                    step(&std::mem::replace(&mut last, now), &last)
+                })
+                .collect();
+            let seams = [count - 1, count - 1 - t.poster as usize];
+            let usual = (0..count)
+                .filter(|i| !seams.contains(i))
+                .fold(0_f32, |m, i| m.max(steps[i]));
+            for seam in seams {
+                let seam = steps[seam];
+                assert!(
+                    seam <= usual * 1.3 + 0.5,
+                    "{key}: the seam {seam}, elsewhere {usual}"
+                );
             }
-            let seam = step(&last, &first);
-            assert!(
-                seam <= usual * 1.3 + 0.5,
-                "{key}: the seam {seam}, elsewhere {usual}"
-            );
         };
-        // 7380 frames: each trophy on a thread of its own.
+        // 180 frames of each: every trophy on a thread of its own.
         std::thread::scope(|s| {
             for (key, tgs) in TROPHIES {
                 s.spawn(move || check(key, tgs));
@@ -335,6 +409,56 @@ mod tests {
         });
     }
 
+    /// The blink of 2.3.0: the toast and the panel begin to play before they have ever rested,
+    /// so when the loop was over nobody had drawn the resting picture yet and the place stood
+    /// empty for a frame or two. Now a place that has played is never empty.
+    #[gpui_kit::test]
+    fn a_loop_ends_without_a_gap(cx: &mut gpui_kit::TestAppContext) {
+        const SIDE: u32 = 40;
+        let shown = |play: (Place, Option<u32>), key: &'static str, cx: &mut gpui_kit::TestAppContext| {
+            cx.update(|cx| picture(key, SIDE, Some(play), None, cx))
+                .map(|p| p.as_bytes(0).unwrap().to_vec())
+        };
+        for (place, key) in [
+            (Place::Panel, "phoenix"),
+            (Place::Toast(7), "up_1t"),
+            (Place::Card(Award::Hush), "hush"),
+        ] {
+            let trophy = Lottie::read(find(key).unwrap()).unwrap();
+            let rest = trophy.frame(trophy.poster, SIDE).unwrap();
+            // Nothing to show while the file is read; then frame after frame.
+            assert!(shown((place, Some(0)), key, cx).is_none());
+            cx.run_until_parked();
+            for tick in [0, 1, 90, 179] {
+                let now = shown((place, Some(tick)), key, cx);
+                assert_eq!(
+                    now,
+                    trophy.frame(trophy.poster + tick as f32, SIDE),
+                    "{place:?} at {tick}"
+                );
+            }
+            // The loop is over: the resting picture at once, and the same one ever after.
+            assert!(shown((place, None), key, cx) == Some(rest.clone()), "{place:?}: a gap");
+            cx.run_until_parked();
+            assert!(shown((place, None), key, cx) == Some(rest), "{place:?}: a jump");
+        }
+        // Only the panel keeps a picture of its own at rest.
+        let left = cx.update(|cx| cx.default_global::<Shelf>().moving.len());
+        assert_eq!(left, 1);
+    }
+
+    /// A loop is cut into its own 60 frames a second and is over after the last one.
+    #[test]
+    fn a_tick_is_a_frame_of_the_loop() {
+        let since = Instant::now();
+        let at = |k: f32| tick(since, since + length().mul_f32(k));
+        assert_eq!(at(0.), Some(0));
+        assert_eq!(at(0.5), Some(90));
+        assert_eq!(at(0.999), Some(179));
+        assert_eq!(at(1.), None);
+        // Not begun yet: it stands on its first frame.
+        assert_eq!(tick(since + Duration::from_secs(1), since), Some(0));
+    }
     /// Pictures for `tools/trophies/compare.py`, which holds them against rlottie's:
     /// `BOLTTORRENT_TROPHY_DUMP=<dir> cargo test -p bolttorrent-desktop dump_trophies -- --ignored`.
     #[test]

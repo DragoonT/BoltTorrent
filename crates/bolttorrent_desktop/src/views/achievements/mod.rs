@@ -287,11 +287,11 @@ pub fn toast_line(t: &Toast, narrow: bool, p: &Palette, action: Option<AnyElemen
     let single = t.awards.len() == 1;
     let mut stack = div().relative().flex_shrink_0();
     if single {
-        let since = Some(t.born + motion::d(motion::TOAST_IN));
+        let tick = art::tick(t.born + motion::d(motion::TOAST_IN), Instant::now());
         let (a, place) = (t.awards[0], Place::Toast(t.id));
         stack = stack
             .my(px(-2.))
-            .child(playing(a, Shown::Earned, TOAST_ONE, place, since));
+            .child(playing(a, Shown::Earned, TOAST_ONE, place, tick));
     } else {
         let n = t.awards.len().min(3);
         stack = stack
@@ -482,13 +482,15 @@ impl AchievementsView {
     }
 
     /// Takes the finished loops away; the one under the pointer starts again.
-    fn tick_plays(&mut self) {
+    fn tick_plays(&mut self, now: Instant) {
         let (length, hovered) = (art::length(), self.hovered);
         self.plays.retain(|place, since| {
-            if since.elapsed() < length {
+            let played = now.saturating_duration_since(*since);
+            if played < length {
                 return true;
             }
-            *since = Instant::now();
+            // In step with the loop before it, unless nothing was drawn for long.
+            *since = if played < length * 2 { *since + length } else { now };
             hovered == Some(*place)
         });
     }
@@ -593,7 +595,9 @@ impl Render for AchievementsView {
             self.detail_scroll
                 .set_offset(gpui_kit::point(px(0.), px(0.)));
         }
-        self.tick_plays();
+        // One moment for the whole frame: no loop ends between here and the painting.
+        let now = Instant::now();
+        self.tick_plays(now);
         let classic = p.look == Look::Classic;
         let radius = if classic { 6. } else { 12. };
         let card_bg = flat(p.raise, p.surface);
@@ -726,7 +730,7 @@ impl Render for AchievementsView {
                 let picked = self.picked == Some(a);
                 let dim = !s.earned();
                 let place = Place::Card(a);
-                let since = self.plays.get(&place).copied();
+                let tick = self.plays.get(&place).and_then(|since| art::tick(*since, now));
                 cards = cards.child(
                     div()
                         .id(SharedString::from(format!("ach-{}", a.rule().key)))
@@ -746,7 +750,7 @@ impl Render for AchievementsView {
                         .key_stop()
                         .hover(move |st| st.bg(hover))
                         .active(move |st| st.bg(press))
-                        .child(playing(a, Shown::of(s), CARD_TROPHY, place, since))
+                        .child(playing(a, Shown::of(s), CARD_TROPHY, place, tick))
                         .child(
                             div()
                                 .h(px(30.))
@@ -797,11 +801,11 @@ impl Render for AchievementsView {
         }
 
         let fade = self.detail_fade(window, cx);
-        let since = self.plays.get(&Place::Panel).copied();
+        let tick = self.plays.get(&Place::Panel).and_then(|since| art::tick(*since, now));
         let detail = self
             .picked
             .and_then(|a| list.iter().find(|s| s.award == a))
-            .map(|s| detail(s, &list, fade, since, &self.detail_scroll, &p, cx));
+            .map(|s| detail(s, &list, fade, tick, &self.detail_scroll, &p, cx));
 
         // As tall as the window leaves, whatever the header takes at the text size in use: the
         // body asks for all of it and gives way to the card's height (`body_scrolls`), so the
@@ -857,13 +861,13 @@ impl Render for AchievementsView {
     }
 }
 
-/// The panel on the right: the picked award in full, and its family's steps. `since`: when its
-/// trophy began to play.
+/// The panel on the right: the picked award in full, and its family's steps. `tick`: the frame
+/// of its trophy's loop, None at rest.
 fn detail(
     s: &AwardState,
     list: &[AwardState],
     fade: f32,
-    since: Option<Instant>,
+    tick: Option<u32>,
     detail_scroll: &ScrollHandle,
     p: &Palette,
     cx: &mut Context<AchievementsView>,
@@ -1014,7 +1018,7 @@ fn detail(
                             Shown::of(s),
                             PANEL_TROPHY,
                             Place::Panel,
-                            since,
+                            tick,
                         ))
                         .on_hover(cx.listener(|this, over: &bool, _, cx| {
                             this.hover(Place::Panel, *over, cx)
