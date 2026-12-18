@@ -255,7 +255,7 @@ pub fn status_line(s: &AwardState, w: f32, p: &Palette) -> Div {
         );
     } else if let Some(text) = copy::progress(s) {
         d = d
-            .child(meters::meter(s.fraction(), 4., accent(p), p.piece_miss).w(px(w)))
+            .child(meters::meter(s.fraction(), 4., accent(p), p.piece_miss).w(px(w)).max_w_full())
             .child(
                 div()
                     .max_w_full()

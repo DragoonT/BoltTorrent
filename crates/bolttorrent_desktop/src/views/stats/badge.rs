@@ -7,7 +7,7 @@ use std::cmp::Reverse;
 
 use gpui_kit::{
     Div, Entity, FontWeight, InteractiveElement as _, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    StatefulInteractiveElement as _, Styled as _, div, px,
 };
 
 use crate::{
@@ -22,7 +22,6 @@ use crate::{
             copy, status_line,
         },
         dialogs::tip,
-        hero::tile as panel,
     },
 };
 
@@ -59,16 +58,16 @@ fn pick(list: &[AwardState]) -> Vec<&AwardState> {
 /// The tile fits the 180 px the Statistics screen gives its lower row at the smallest window:
 /// a line of four badges; the head's caption («Все награды →») opens the gallery.
 /// `docked`: on the main window's Statistics; in the Statistics window of its own the gallery
-/// opens in the main window, which comes forward to show it.
+/// opens in the main window, which comes forward to show it. `panel`: the screen's own card.
 pub(super) fn tile(
     list: &[AwardState],
     model: &Entity<AppModel>,
     docked: bool,
-    window: &Window,
+    panel: Div,
+    wide: bool,
     p: &Palette,
 ) -> Div {
     // In a window that has the room the trophies take it.
-    let wide = window.viewport_size().width >= px(1160.);
     let trophy = if wide { 92. } else { 68. };
     let earned = list.iter().filter(|s| s.earned()).count();
     let caption = match lang() {
@@ -192,7 +191,7 @@ pub(super) fn tile(
                     }
                 }),
         );
-    panel(p)
+    panel
         .flex_1()
         .flex_grow(1.2)
         .min_w_0()

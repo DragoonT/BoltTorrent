@@ -877,13 +877,16 @@ impl Render for StatsView {
             dates = format!("{dates}, {}", L("no history before", "раньше данных нет"));
         }
         let toolbar = self.toolbar((period, flow), dates, moved, &skin, window, cx);
+        // Classic's sidebar takes its part of the window.
+        let side = if skin.classic { 220. } else { 0. };
+        let wide = window.viewport_size().width >= px(1160. + side);
         let badges = div()
             .flex()
             .flex_grow(1.)
             .flex_shrink(1.)
-            .flex_basis(px(380.))
+            .flex_basis(px(if skin.classic { 430. } else { 380. }))
             .min_w(px(360.))
-            .child(badge::tile(&achievements, &self.model, self.docked, window, &p));
+            .child(badge::tile(&achievements, &self.model, self.docked, skin.panel(), wide, &p));
 
         let page = div()
             .id("stats")
