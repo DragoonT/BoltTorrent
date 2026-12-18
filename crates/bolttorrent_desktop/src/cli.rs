@@ -517,6 +517,8 @@ mod tests {
             Some("default")
         );
         assert!(p(&["--layout"]).is_err());
+        assert_eq!(p(&["--chart", "7d"]).unwrap().start.chart, Some(ChartSpan::Week));
+        assert!(p(&["--chart", "1y"]).is_err());
         assert_eq!(
             p(&["--open", "details-window"])
                 .unwrap()

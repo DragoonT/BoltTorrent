@@ -3,6 +3,8 @@
 //! asleep, downloads come in bursts, and the last hours lead to the speeds of now. Made from the
 //! absolute time, so every span tells the same story.
 
+use std::collections::BTreeMap;
+
 use bolttorrent_core::trend::{Moved, Part, Trend};
 use chrono::{Datelike as _, Timelike as _};
 
@@ -126,9 +128,10 @@ impl State {
             // The half hour the chart opens with, on the whole.
             up: self.hist.up.iter().sum::<f64>() / self.hist.up.len().max(1) as f64,
         };
-        let half = self.fast_tens();
+        // From the finest span to the longest, whose peaks are never below the shorter ones'.
+        let mut fastest: BTreeMap<u64, [u64; 3]> = self.fast_tens().into_iter().collect();
         let mut rates = vec![(0., 0.); life.who.len()];
-        for span in [ChartSpan::Month, ChartSpan::Week, ChartSpan::Day, ChartSpan::Hours3] {
+        for span in [ChartSpan::Hours3, ChartSpan::Day, ChartSpan::Week, ChartSpan::Month] {
             let step = span.step();
             // Looks at a few moments of each step; at every second of the shortest.
             let looks = if step == 10 { 10 } else { (step / 300).clamp(5, 12) };
@@ -183,9 +186,10 @@ impl State {
                 if step == 10 || self.now - at < SPAN as u64 {
                     peak = [0; 3];
                 }
-                for (_, tens) in half.iter().filter(|(t, _)| (at..at + step).contains(t)) {
-                    peak = std::array::from_fn(|i| peak[i].max(tens[i]));
+                for (_, p) in fastest.range(at..at + step) {
+                    peak = std::array::from_fn(|i| peak[i].max(p[i]));
                 }
+                fastest.insert(at, peak);
                 self.trend.fill(step, at, secs.max(1), moved, peak, &parts);
             }
         }
@@ -292,5 +296,66 @@ impl State {
 
     pub(super) fn upload_days(&self, hash: &str) -> UploadDays {
         self.trend.upload_days(hash, self.hist.end_unix)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::DemoOptions;
+    use super::*;
+
+    fn made(scenario: Scenario) -> State {
+        let (tx, _) = async_channel::unbounded();
+        State::new(DemoOptions { scenario, ..Default::default() }, tx)
+    }
+
+    /// The month of the demo looks lived in: evenings above mornings, nights and naps the
+    /// computer slept, and a longer span never says a lower peak than a shorter one.
+    #[test]
+    fn the_long_history_looks_lived_in() {
+        let s = made(Scenario::Normal);
+        let month = s.long_history(ChartSpan::Month);
+        let mean = |hours: std::ops::Range<u32>| {
+            let (mut sum, mut ran) = (0, 0);
+            for i in 0..month.up.len() - 4 {
+                let at = month.end_unix / HOUR * HOUR - (month.up.len() - 1 - i) as u64 * HOUR;
+                if hours.contains(&crate::format::local(at).hour()) {
+                    (sum, ran) = (sum + month.up[i], ran + u64::from(month.secs[i]));
+                }
+            }
+            sum / ran.max(1)
+        };
+        assert!(mean(19..22) > mean(9..12) * 3 / 2);
+        let slept = month.secs.iter().filter(|s| **s == 0).count();
+        assert!((60..360).contains(&slept), "{slept} hours of 720");
+        assert_eq!(month.secs.last().map(|s| *s > 0), Some(true));
+
+        let mut before = [0; 3];
+        for span in [ChartSpan::Hours3, ChartSpan::Hours12, ChartSpan::Day, ChartSpan::Week, ChartSpan::Month] {
+            let h = s.long_history(span);
+            assert!(h.secs.contains(&0), "{span:?} has a gap");
+            let top = |v: &[u64]| v.iter().copied().max().unwrap_or(0);
+            let now = [top(&h.peak_up), top(&h.peak_air_up), top(&h.peak_down)];
+            assert!(now.iter().zip(before).all(|(a, b)| *a >= b), "{span:?}: {now:?} {before:?}");
+            before = now;
+            assert!(h.up.iter().zip(&h.air_up).all(|(all, air)| air <= all));
+        }
+    }
+
+    /// What the details panel shows of a seed: the last day's hours are in the last quarters,
+    /// and nothing before it was added.
+    #[test]
+    fn the_days_of_a_torrent_agree_with_its_hours() {
+        for scenario in [Scenario::Normal, Scenario::FirstDay, Scenario::Empty] {
+            let s = made(scenario);
+            for t in &s.torrents {
+                let t = &t.t;
+                let d = s.upload_days(&t.info_hash);
+                let hours: u64 = t.up_hours.iter().sum();
+                let last: u64 = d.quarters.iter().rev().take(5).sum();
+                assert!(last + 64 * 1024 >= hours, "{}: {last} {hours}", t.name);
+                assert!(d.quarters.iter().sum::<u64>() <= t.uploaded_bytes.max(hours) + 64 * 1024);
+            }
+        }
     }
 }

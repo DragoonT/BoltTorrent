@@ -817,10 +817,8 @@ impl Trend {
                     s.secs = get(1).min(tier.step);
                     s.moved = Moved::of([get(2), get(3), get(4), get(5)]);
                     s.peak = [get(6), get(7), get(8)];
-                    for part in row.get(9..).unwrap_or_default().chunks_exact(4) {
-                        let &[who, up, down, peers] = part else {
-                            continue;
-                        };
+                    let (parts, _) = row.get(9..).unwrap_or_default().as_chunks::<4>();
+                    for &[who, up, down, peers] in parts {
                         let known = usize::try_from(who)
                             .ok()
                             .and_then(|i| out.who.get(i))
