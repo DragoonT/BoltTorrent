@@ -122,8 +122,10 @@ fn save_theme(m: &mut AppModel, t: ThemePref, cx: &mut Context<AppModel>) {
 /// The width of the preview's column beside a page `page_w` px wide (the two together), when the
 /// groups keep room enough for four themes in a row and a row's choices.
 pub(super) fn aside_width(page_w: f32) -> Option<f32> {
-    let w = (page_w * 0.36).clamp(320., 380.).round();
-    (page_w - ASIDE_L - GROUPS_R - w >= 476. * ui::text_scale()).then_some(w)
+    let ts = ui::text_scale();
+    let both = page_w - ASIDE_L - GROUPS_R;
+    let w = (both - 560. * ts).min(page_w * 0.36).clamp(288., 380.).floor();
+    (both - w >= 476. * ts).then_some(w)
 }
 
 /// The room between the groups and the preview: before the page's scroll bar, and after it.
@@ -156,8 +158,6 @@ fn list_takes_wheel(h: &UniformListScrollHandle, e: &ScrollEvent, window: &Windo
     }
 }
 
-/// A preset tile's width: four fit in a row at the narrowest window.
-const CARD_W: f32 = 146.;
 /// The height of a line of the font list.
 const FONT_ROW_H: f32 = 34.;
 
@@ -467,15 +467,15 @@ impl SettingsView {
             (
                 Look::Tablo,
                 L(
-                    "Big figures and tiles over the list",
-                    "Крупные цифры и плитки над списком",
+                    "Big figures and tiles",
+                    "Крупные цифры и\u{a0}плитки",
                 ),
             ),
             (
                 Look::Classic,
                 L(
-                    "Menus and a dense table, as in qBittorrent",
-                    "Меню и плотная таблица, как в\u{a0}qBittorrent",
+                    "A table, as in qBittorrent",
+                    "Таблица, как в\u{a0}qBittorrent",
                 ),
             ),
         ] {
@@ -511,11 +511,12 @@ impl SettingsView {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .pr(px(22.))
                             .flex()
                             .flex_col()
                             .child(
+                                // Beside the check.
                                 div()
+                                    .pr(px(22.))
                                     .text_size(theme::fs(13.5))
                                     .line_height(theme::fs(19.))
                                     .font_weight(FontWeight::SEMIBOLD)
@@ -641,7 +642,7 @@ impl SettingsView {
                 n += 1;
             }
             for _ in n..4 {
-                grid = grid.child(div().flex_1().min_w(px(CARD_W - 16.)));
+                grid = grid.child(div().flex_1().min_w_0());
             }
             out = out.child(head).child(grid);
         }
@@ -738,7 +739,7 @@ impl SettingsView {
             .id(SharedString::from(format!("set-preset-{key}")))
             .relative()
             .flex_1()
-            .min_w(px(CARD_W - 16.))
+            .min_w_0()
             .flex()
             .flex_col()
             .overflow_hidden()

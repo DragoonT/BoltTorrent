@@ -3235,7 +3235,7 @@ impl Render for SettingsView {
             - 2. * BODY_X;
         let looks = section == SettingsSection::Appearance && q.is_empty() && !self.changed_view;
         self.aside = looks.then(|| appearance::aside_width(page_w)).flatten();
-        ui::set_beside(!looks && ui::room_beside(page_w));
+        ui::set_beside(if looks { None } else { ui::room_beside(page_w) });
         let folds = self.folds.clone();
         let me = cx.weak_entity();
         ui::folds_begin((!self.folds_open).then(|| ui::FoldCtx {

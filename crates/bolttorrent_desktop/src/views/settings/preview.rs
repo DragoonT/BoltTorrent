@@ -4,7 +4,7 @@
 //! costs one plain layout when the page is drawn. It takes the palette to show (the chosen
 //! theme, or the one under the pointer) and the window's own fonts, text size, corners and
 //! density, which `theme` already holds for every view. It is as wide as the column it stands in
-//! (`appearance::aside_width`, 320 to 380 px), so it shows only what a narrow window would.
+//! (`appearance::aside_width`, 288 to 380 px), so it shows only what a narrow window would.
 
 use gpui_kit::{
     AnyElement, Div, FontWeight, Hsla, IntoElement as _, ParentElement as _, Styled as _, div,
@@ -133,7 +133,7 @@ pub(super) fn window(look: Look, q: &Palette, w: f32, room: f32) -> Div {
         .whitespace_nowrap();
     match look {
         Look::Tablo => root
-            .child(tablo_title(q))
+            .child(tablo_title(q, w >= 316. * super::ui::text_scale()))
             .child(tablo_tiles(q))
             .child(tablo_list(q, n)),
         Look::Classic => root
@@ -145,7 +145,8 @@ pub(super) fn window(look: Look, q: &Palette, w: f32, room: f32) -> Div {
 
 // ---- Tablo -------------------------------------------------------------------------------------
 
-fn tablo_title(q: &Palette) -> Div {
+/// `words`: there is room for the second tab's name, not for its icon alone.
+fn tablo_title(q: &Palette, words: bool) -> Div {
     let tab = |icon: &str, name: &str, n: &str, on: bool| {
         div()
             .h(px(20.))
@@ -184,7 +185,12 @@ fn tablo_title(q: &Palette) -> Div {
                 .rounded(theme::r(7.))
                 .bg(q.raise_2)
                 .child(tab(TabId::All.icon(), TabId::All.default_name(), "8", true))
-                .child(tab(TabId::Stats.icon(), TabId::Stats.default_name(), "", false)),
+                .child(tab(
+                    TabId::Stats.icon(),
+                    if words { TabId::Stats.default_name() } else { "" },
+                    "",
+                    false,
+                )),
         )
         .child(div().ml_auto().flex_shrink_0().size(px(6.)).rounded_full().bg(q.k))
 }
@@ -328,7 +334,6 @@ fn tablo_list(q: &Palette, n: usize) -> Div {
             .child(
                 div()
                     .flex_shrink_0()
-                    .w(px(32.))
                     .flex()
                     .justify_end()
                     .font_weight(FontWeight::MEDIUM)
@@ -351,7 +356,7 @@ fn tablo_list(q: &Palette, n: usize) -> Div {
             } else {
                 div()
                     .flex_shrink_0()
-                    .w(px(54.))
+                    .min_w(px(54.))
                     .flex()
                     .justify_end()
                     .text_color(q.text_2)

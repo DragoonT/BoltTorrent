@@ -234,34 +234,28 @@ thread_local! {
     static HELP: RefCell<Option<HelpCtx>> = const { RefCell::new(None) };
     /// The row a «Часто нужно» link brought into view, and how strongly it is lit (1 → 0).
     static FLASH: RefCell<Option<(SharedString, f32)>> = const { RefCell::new(None) };
-    /// A group's heading stands beside its card, not over it (`set_beside`).
-    static BESIDE: Cell<bool> = const { Cell::new(false) };
+    /// The width of the column the groups' headings stand in, beside the cards and not over them
+    /// (`set_beside`).
+    static BESIDE: Cell<Option<f32>> = const { Cell::new(None) };
     /// What the folds of the groups need from the frame (`folds_begin`).
     static FOLDS: RefCell<Option<FoldCtx>> = const { RefCell::new(None) };
 }
 
-/// The frame about to be built is wide enough for the headings of the groups to stand in a
-/// column of their own, left of the cards.
-pub fn set_beside(on: bool) {
-    BESIDE.with(|b| b.set(on));
-}
-
-fn beside() -> bool {
-    BESIDE.with(Cell::get)
+/// The frame about to be built: the width of the column the headings of the groups stand in, left
+/// of the cards ([`room_beside`]); None: the headings stand over the cards.
+pub fn set_beside(side: Option<f32>) {
+    BESIDE.with(|b| b.set(side));
 }
 
 /// The room between the column of headings and the cards.
-const SIDE_GAP: f32 = 28.;
+const SIDE_GAP: f32 = 24.;
 
-/// The width of the column of headings at the text size in use.
-fn side_w() -> f32 {
-    (224. * text_scale()).round()
-}
-
-/// Whether a page `w` px wide has room for that column: the cards beside it must still hold a
-/// title, its hint and a control on one line.
-pub fn room_beside(w: f32) -> bool {
-    w >= side_w() + SIDE_GAP + (540. * text_scale()).max(610.)
+/// The width of the column of headings on a page `w` px wide, when there is room for one: the
+/// cards beside it must still hold a title, its hint and a folder ([`PATH_W`]) on one line.
+pub fn room_beside(w: f32) -> Option<f32> {
+    let ts = text_scale();
+    let side = (w * 0.235).clamp(200. * ts, 232. * ts).round();
+    (w - side - SIDE_GAP >= (540. * ts).max(584.)).then_some(side)
 }
 
 /// What a press on a fold does, from the frame.
@@ -1098,7 +1092,7 @@ pub fn group_frame(
     content: impl IntoElement,
     p: &Palette,
 ) -> Div {
-    if !beside() {
+    let Some(side) = BESIDE.with(Cell::get) else {
         let iconed = icon.is_some();
         return div()
             .mt(px(20.))
@@ -1107,7 +1101,7 @@ pub fn group_frame(
             .child(heading_with(icon, title, scope, p))
             .when_some(about, |d, a| d.child(about_line(a, iconed, p)))
             .child(content);
-    }
+    };
     let words = div()
         .flex_1()
         .min_w_0()
@@ -1144,7 +1138,7 @@ pub fn group_frame(
             // On the line of the first row's title.
             div()
                 .flex_shrink_0()
-                .w(px(side_w()))
+                .w(px(side))
                 .pt(px(12.))
                 .flex()
                 .items_start()
@@ -1157,9 +1151,9 @@ pub fn group_frame(
 /// A quiet line of the page that is no group («Часто нужно»): its label in the column of the
 /// headings when there is one.
 pub fn line_frame(label: &'static str, content: Div, p: &Palette) -> Div {
-    let side = beside();
+    let side = BESIDE.with(Cell::get);
     div()
-        .mt(px(if side { 18. } else { 16. }))
+        .mt(px(if side.is_some() { 18. } else { 16. }))
         .flex()
         .items_start()
         .text_size(theme::fs(12.))
@@ -1168,12 +1162,9 @@ pub fn line_frame(label: &'static str, content: Div, p: &Palette) -> Div {
             div()
                 .flex_shrink_0()
                 .text_color(p.text_3)
-                .map(|d| {
-                    if side {
-                        d.w(px(side_w())).pl(px(ICON_ROOM)).mr(px(SIDE_GAP))
-                    } else {
-                        d.ml(px(2.)).mr(px(14.))
-                    }
+                .map(|d| match side {
+                    Some(w) => d.w(px(w)).pl(px(ICON_ROOM)).mr(px(SIDE_GAP)),
+                    None => d.ml(px(2.)).mr(px(14.)),
                 })
                 .child(label),
         )
@@ -1610,6 +1601,31 @@ impl Row {
             }
         };
 
+        // «Вернуть как было», quiet and only under the pointer, follows the title and the dot it
+        // answers: at the control it would keep an empty place beside every changed one. In
+        // «Изменено вами» it is a button before the control, in view on every row.
+        let listed = mode == Mode::Changed;
+        let reset_btn = reset.filter(|_| !inert).map(|f| {
+            let reset_id = SharedString::from(format!("{id}-reset"));
+            let btn = if listed {
+                button(reset_id, Some("undo-2"), L("Reset", "Вернуть"), p)
+            } else {
+                x_btn(reset_id, "undo-2", L("Reset to default", "Вернуть как было"), p)
+                    // No higher than the title's line.
+                    .my(px(-5.))
+                    .ml(px(4.))
+                    .opacity(0.)
+                    .group_hover(group.clone(), |s| s.opacity(1.))
+                    .focus(|s| s.opacity(1.))
+            };
+            btn.on_click(move |e, window, cx| {
+                cx.stop_propagation();
+                f(e, window, cx)
+            })
+            .into_any_element()
+        });
+        let (in_title, reset_btn) = if listed { (None, reset_btn) } else { (reset_btn, None) };
+
         let size = if indent { 13. } else { 13.5 };
         let title_line = div()
             .flex()
@@ -1638,7 +1654,8 @@ impl Row {
                         .bg(p.k),
                 )
             })
-            .children(help_btn);
+            .children(help_btn)
+            .children(in_title);
         let line = match (error, warn, hint) {
             (Some(e), _, _) => Some(div().text_color(p.red).child(e)),
             (None, Some(w), _) => Some(div().text_color(warn_color(p)).child(w)),
@@ -1693,26 +1710,6 @@ impl Row {
             None => column(text),
         };
 
-        let reset_btn = reset.filter(|_| !inert).map(|f| {
-            let reset_id = SharedString::from(format!("{id}-reset"));
-            if mode == Mode::Changed {
-                // «Изменено вами»: «Вернуть» is in view on every row.
-                return button(reset_id, Some("undo-2"), L("Reset", "Вернуть"), p)
-                    .on_click(move |e, window, cx| {
-                        cx.stop_propagation();
-                        f(e, window, cx)
-                    })
-                    .into_any_element();
-            }
-            x_btn(reset_id, "undo-2", L("Reset to default", "Вернуть как было"), p)
-                .opacity(0.)
-                .group_hover(group.clone(), |s| s.opacity(1.))
-                .on_click(move |e, window, cx| {
-                    cx.stop_propagation();
-                    f(e, window, cx)
-                })
-                .into_any_element()
-        });
         let cover = |d: Div| -> Div { if inert { d.opacity(0.5) } else { d } };
 
         let raise_2 = p.raise_2;
@@ -1794,14 +1791,14 @@ impl Row {
                 )
                 .children(control.map(|c| cover(div().relative().w_full().child(c))));
         } else {
-            // «Вернуть как было» comes before the control, so the controls of a card stay in
-            // one line at its right edge whether a row is changed or not.
+            // «Вернуть» comes before the control, so the controls of a card stay in one line at
+            // its right edge.
             let controls = (control.is_some() || reset_btn.is_some()).then(|| {
                 div()
                     .flex_shrink_0()
                     .flex()
                     .items_center()
-                    .gap(px(if mode == Mode::Changed { 8. } else { 4. }))
+                    .gap(px(8.))
                     .children(reset_btn)
                     .children(control.map(|c| cover(div().relative().child(c))))
             });
@@ -2405,7 +2402,7 @@ pub fn file_control(
 }
 
 /// The width of a field that holds a path, with the button after it.
-const PATH_W: f32 = 330.;
+const PATH_W: f32 = 312.;
 
 /// `.c-path` with its icon, what an empty one says and its tail: a quiet icon button (×, or
 /// open) inside the field, only when there is one. So «Обзор…» always ends the row, and the
