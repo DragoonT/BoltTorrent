@@ -856,7 +856,7 @@ impl GateView {
             .border_color(if self.src_error.is_some() {
                 p.red
             } else if focused {
-                p.k
+                p.text_3
             } else {
                 gpui_kit::transparent_black()
             })

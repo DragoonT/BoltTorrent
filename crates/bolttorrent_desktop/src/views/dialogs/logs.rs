@@ -856,7 +856,7 @@ impl Render for LogsView {
                     .bg(p.raise_2)
                     .border_1()
                     .border_color(if focused {
-                        p.k
+                        p.text_3
                     } else {
                         gpui_kit::transparent_black()
                     })
