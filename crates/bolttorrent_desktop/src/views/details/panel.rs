@@ -1712,7 +1712,7 @@ impl DetailsView {
 
         // The milestones behind, the newest first; those before this tenfold wait in one line.
         let marks: Vec<CopyMark> = t.copy_marks.iter().rev().copied().collect();
-        let this = at.rank().map_or(1, |_| 10u32.pow(at.last.max(1).ilog10()));
+        let this = 10u32.pow(at.last.max(1).ilog10());
         let fresh = marks.iter().filter(|m| m.copies >= this).count();
         let older = &marks[fresh..];
         let open = self.miles_open || older.len() < 2;
