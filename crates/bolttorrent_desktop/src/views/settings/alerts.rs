@@ -1206,7 +1206,7 @@ impl SettingsView {
             pw_title,
             String::new(),
             if pw_saved { "••••••••" } else { "" },
-            Some(if pw_saved { 286. } else { 320. }),
+            Some(320.),
             None,
             !auth_on,
             p,
@@ -1214,7 +1214,7 @@ impl SettingsView {
             cx,
         );
         let forget = pw_saved.then(|| {
-            ui::x_btn(
+            ui::field_btn(
                 "set-al-pw-x",
                 "x",
                 L("Forget the password", "Забыть пароль"),
@@ -1228,8 +1228,8 @@ impl SettingsView {
         let password = ui::Row::new("set-al-pw", pw_title)
             .hint(if pw_saved {
                 L(
-                    "Saved. A new one typed here replaces it, × forgets it.",
-                    "Сохранён. Новый, введённый здесь, заменит его, а ×\u{a0}— забудет",
+                    "Saved. Type a new one to replace it.",
+                    "Сохранён. Введите новый, чтобы сменить",
                 )
             } else {
                 L(
@@ -1239,14 +1239,7 @@ impl SettingsView {
             })
             .error(pw_error)
             .focus_on_label(pw_focus)
-            .control(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .child(pw_box)
-                    .children(forget),
-            )
+            .control(ui::with_btn(pw_box, forget))
             .sub(auth_on);
         let test = self.test_row(mail_on, p, cx);
         let email = ui::Group::new(L("E-mail when a download finishes", "Письмо о\u{a0}готовой загрузке"))

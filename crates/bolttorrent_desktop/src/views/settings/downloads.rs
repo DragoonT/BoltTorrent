@@ -612,8 +612,8 @@ impl SettingsView {
             "set-dl-remove",
             L("Where deleted files go", "Куда уходят удалённые файлы"),
             L(
-                "For “Remove with files”. Files in the Recycle Bin can be restored. If one doesn't fit there, Windows asks before deleting it; at a share limit or from the Web UI it stays. Only a download's own files go.",
-                "Для команды «Удалить с\u{a0}файлами». Из корзины файлы можно вернуть. Если файл туда не\u{a0}помещается, Windows спросит, удалять ли его, а\u{a0}по пределу раздачи и\u{a0}из Web\u{a0}UI он останется. Удаляются только файлы самой загрузки.",
+                "Files in the Recycle Bin can be restored. If one doesn't fit there, Windows asks before deleting it; at a share limit or from the Web UI it stays.",
+                "Из корзины файлы можно вернуть. Если файл туда не\u{a0}помещается, Windows спросит, удалять ли его, а\u{a0}по пределу раздачи и\u{a0}из Web\u{a0}UI он останется",
             ),
             &[
                 (RemoveMode::RecycleBin, L("To the Recycle Bin", "В\u{a0}корзину")),
@@ -628,8 +628,8 @@ impl SettingsView {
         let removing = ui::Group::new(L("Removing", "Удаление"))
             .icon("eraser")
             .about(L(
-                "What “Remove with files” does with them",
-                "Что значит «Удалить с файлами»",
+                "What “Remove with files” does. Only a download's own files go",
+                "Что делает команда «Удалить с файлами». Посторонние файлы в папке она не трогает",
             ))
             .row(remove);
 

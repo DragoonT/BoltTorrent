@@ -99,11 +99,11 @@ impl SettingsView {
             .row(api)
             .row(port);
 
-        // The web UI and its sign-in first (what people come here for), then the local API,
-        // then the web UI's security and dynamic DNS.
+        // The web UI first (what people come here for), with its sign-in and security; then the
+        // local API, then dynamic DNS.
         let mut web = self.webui_groups(p, window, cx).into_iter();
         let mut page = div().flex().flex_col();
-        for g in web.by_ref().take(2) {
+        for g in web.by_ref().take(3) {
             page = page.child(g.build(p));
         }
         page = page.child(local.build(p));
@@ -275,6 +275,7 @@ pub(super) fn keys(p: &Palette) -> Div {
             g = g.row(
                 ui::Row::new(SharedString::from(format!("set-key-{gi}-{i}")), what)
                     .keywords(k)
+                    .slim()
                     .control(ui::kbd_chord(k, p)),
             );
         }

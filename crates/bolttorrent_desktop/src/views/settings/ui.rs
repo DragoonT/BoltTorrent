@@ -179,22 +179,6 @@ fn card_surface(d: Div, p: &Palette) -> Div {
     }
 }
 
-/// *Deprecated: use [`Row::new`] in a [`Group`].* `.set-row`: an elevated rounded setting card
-/// (`p.raise` + hairline border).
-pub fn row(p: &Palette) -> Div {
-    card_surface(
-        div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap(px(16.))
-            .px(px(16.))
-            .py(px(13.))
-            .mb(px(8.)),
-        p,
-    )
-}
-
 /// What a pass over a page is for.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
@@ -611,70 +595,6 @@ pub fn word_at(text: &str, q: &str) -> Option<std::ops::Range<usize>> {
     None
 }
 
-/// *Deprecated: [`Row`] draws its own title.* `<b>` of a settings row. A title that holds the
-/// search that led to the page is in the tab colour, and the first such title reports where it
-/// is (the page scrolls it into view).
-pub fn title(text: impl Into<SharedString>, p: &Palette) -> Div {
-    let text: SharedString = text.into();
-    let mark = PASS.with(|f| {
-        let mut f = f.borrow_mut();
-        let f = f.as_mut()?;
-        if f.mode != Mode::Page || f.q.is_empty() || !text.to_lowercase().contains(&f.q) {
-            return None;
-        }
-        let first = !f.hit;
-        f.hit = true;
-        Some(first.then(|| f.at.clone()))
-    });
-    div()
-        .relative()
-        .text_size(theme::fs(13.5))
-        .line_height(theme::fs(19.))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(if mark.is_some() { p.k } else { p.text })
-        .child(text)
-        .when_some(mark.flatten(), |this, at| {
-            this.child(
-                canvas(move |bounds, _, _| at.set(Some(bounds)), |_, _, _, _| {})
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full(),
-            )
-        })
-}
-
-/// *Deprecated: use the «Группы» blocks.* `.set-row small`: the quiet line under a title, in `color` (`.set-err`, `.st-amber`).
-pub fn small(text: impl Into<SharedString>, color: Hsla) -> Div {
-    div()
-        .mt(px(2.))
-        .text_size(theme::fs(12.))
-        .line_height(theme::fs(16.))
-        .text_color(color)
-        .child(text.into())
-}
-
-/// *Deprecated: use the «Группы» blocks.* `.set-row > div:first-child`: the title and, under it, a line.
-pub fn label(
-    title_text: impl Into<SharedString>,
-    line: Option<(SharedString, Hsla)>,
-    p: &Palette,
-) -> Div {
-    div()
-        .flex_1()
-        .min_w_0()
-        .flex()
-        .flex_col()
-        .child(title(title_text, p))
-        .when_some(line, |this, (t, c)| this.child(small(t, c)))
-}
-
-/// *Deprecated: use the «Группы» blocks.* `.chk-box`: the 18 px tick box.
-#[allow(dead_code)] // kept while pages move; no page uses it any more
-pub fn check_box(on: bool, p: &Palette) -> Div {
-    theme::check_box(on, false, p)
-}
-
 /// Animated 38×22 pill toggle switch keyed by `id`: slides smoothly over `motion::TOGGLE`
 /// (160ms ease-out) and jumps under reduced motion.
 pub fn switch_at(
@@ -793,54 +713,6 @@ fn seg_item_inner(
             this.child(crate::theme::svg_icon_inherit(icon, 16.))
         })
         .child(text.into())
-}
-
-/// *Deprecated: use the «Группы» blocks.* `.input` (`mono`: `.input-m`) of `width` (None: the whole width) around a text box. Clicks
-/// inside it stay inside, so the card's click-to-blur does not take the focus back.
-pub fn input_box(
-    state: &Entity<InputState>,
-    focused: bool,
-    bad: bool,
-    mono: bool,
-    width: Option<f32>,
-    height: f32,
-    p: &Palette,
-) -> Div {
-    let size = if mono { 12. } else { 13. };
-    let mut input = Input::new(state)
-        .appearance(false)
-        .bordered(false)
-        .h(px(height - 2.))
-        .px_0()
-        .text_size(theme::fs(size));
-    if mono {
-        input = input.font_family(theme::font_mono());
-    }
-    div()
-        .key_spot()
-        .map(|this| match width {
-            Some(w) => this.flex_shrink_0().w(px(w)),
-            None => this.flex_1().min_w_0(),
-        })
-        .h(px(height))
-        .rounded(theme::r(7.))
-        .bg(p.raise_2)
-        .border_1()
-        .border_color(if bad {
-            p.red
-        } else if focused {
-            p.k
-        } else {
-            p.line_2
-        })
-        .px(px(10.))
-        .flex()
-        .items_center()
-        .text_size(theme::fs(size))
-        .text_color(p.text)
-        .when(mono, |this| this.font_family(theme::font_mono()))
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .child(input)
 }
 
 /// `.ibtn`: a 30 px glyph button with its label as a tooltip; attach the click.
@@ -1483,6 +1355,7 @@ pub struct Row {
     label_focus: Option<FocusHandle>,
     /// First and last in its card: its shade on hover takes the card's round corners.
     ends: (bool, bool),
+    slim: bool,
     /// The terms its «?» explains (none: no «?»).
     help: Vec<Term>,
 }
@@ -1513,6 +1386,7 @@ impl Row {
             keywords: "",
             label_focus: None,
             ends: (false, false),
+            slim: false,
             help: Vec::new(),
         }
     }
@@ -1521,7 +1395,6 @@ impl Row {
     pub fn id(&self) -> &SharedString {
         &self.id
     }
-
 
     /// What «Вернуть как было» runs, while the value is not the default.
     pub fn reset(&self) -> Option<Reset> {
@@ -1535,6 +1408,12 @@ impl Row {
         self
     }
 
+    /// A row of a list that is only read (a shortcut and its keys): as low as a line of a table.
+    pub fn slim(mut self) -> Self {
+        self.slim = true;
+        self
+    }
+
     /// The row is the first (`top`) or the last (`bottom`) of its card. [`Group`] says it; a
     /// row drawn alone into a card of its own says `ends(true, true)`.
     pub fn ends(mut self, top: bool, bottom: bool) -> Self {
@@ -1542,8 +1421,8 @@ impl Row {
         self
     }
 
-    /// The quiet line under the title: what it does, what empty means.
-    /// Only what the title does not already say; an empty one is none.
+    /// The quiet line under the title: what it does, what empty means. Only what the title does
+    /// not already say; an empty one is none.
     pub fn hint(mut self, hint: impl Into<SharedString>) -> Self {
         let hint = hint.into();
         self.hint = (!hint.is_empty()).then_some(hint);
@@ -1696,6 +1575,7 @@ impl Row {
             keywords: _,
             label_focus,
             ends,
+            slim,
             help,
         } = self;
         let indent = sub.is_some();
@@ -1840,9 +1720,14 @@ impl Row {
             .relative()
             .w_full()
             .flex()
-            .min_h(px(if indent { 48. } else { 54. }))
-            .pt(px(11.))
-            .pb(px(11.))
+            .min_h(px(if slim {
+                36.
+            } else if indent {
+                48.
+            } else {
+                54.
+            }))
+            .py(px(if slim { 5. } else { 11. }))
             .pr(px(16.))
             .pl(px(if indent { 40. } else { 16. }))
             .when(ends.0, |d| d.rounded_t(theme::r_in(12., 1.)))
@@ -2418,6 +2303,44 @@ pub fn acts() -> Div {
     div().flex().items_center().gap(px(2.)).mr(px(-6.))
 }
 
+/// A quiet icon button inside a field, at its right end: × that empties it, or open.
+pub fn field_btn(
+    id: impl Into<SharedString>,
+    glyph: &'static str,
+    label: &str,
+    p: &Palette,
+) -> gpui_kit::Stateful<Div> {
+    let id: SharedString = id.into();
+    crate::views::dialogs::icon_button(
+        id.clone(),
+        theme::svg_icon_inherit(glyph, if glyph == "x" { 12. } else { 16. }),
+        22.,
+        28.,
+        6.,
+        p.text_3,
+        p.text,
+        p,
+    )
+    .debug_selector(move || id.to_string())
+    .tooltip(tip(label.to_owned()))
+}
+
+/// A text box with a button of its own ([`field_btn`]) at its right end, over the box.
+pub fn with_btn(boxed: Div, btn: Option<impl IntoElement>) -> Div {
+    div().relative().flex_shrink_0().child(boxed).when_some(btn, |d, b| {
+        d.child(
+            div()
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .right(px(4.))
+                .flex()
+                .items_center()
+                .child(b),
+        )
+    })
+}
+
 /// `.c-path`: the one folder control: the folder in a field with a folder icon («Не выбрана»
 /// when there is none) and «Обзор…» (`browse`); where the folder may be empty, × inside the
 /// field while there is one (`clear`). Use it through `SettingsView::folder_row`.
@@ -2495,21 +2418,10 @@ fn path_control(
 ) -> Div {
     let tail = tail.map(|(f, glyph, label)| {
         let which = if glyph == "x" { "clear" } else { glyph };
-        let id = SharedString::from(format!("{id}-{which}"));
-        crate::views::dialogs::icon_button(
-            id.clone(),
-            theme::svg_icon_inherit(glyph, if glyph == "x" { 12. } else { 16. }),
-            22.,
-            28.,
-            6.,
-            p.text_3,
-            p.text,
-            p,
-        )
-        .debug_selector(move || id.to_string())
-        .tooltip(tip(label.to_owned()))
-        .on_click(f)
+        field_btn(format!("{id}-{which}"), glyph, label, p).on_click(f)
     });
+    // What an empty field says may be a path too (the Python that was found).
+    let whole = path.or(Some(empty).filter(|e| e.contains(['\\', '/'])));
     let value = div()
         .id(SharedString::from(format!("{id}-path")))
         .flex_1()
@@ -2536,7 +2448,7 @@ fn path_control(
                 .min_w_0()
                 .truncate()
                 .child(path.map_or_else(|| empty.to_owned(), str::to_owned))
-                .when_some(path, |d, f| d.tooltip(tip(f.to_owned()))),
+                .when_some(whole, |d, f| d.tooltip(tip(f.to_owned()))),
         )
         .children(tail);
     div()
@@ -2701,7 +2613,8 @@ pub fn text_area(focused: bool, bad: bool, p: &Palette) -> Div {
         } else {
             p.line_2
         })
-        .px(px(10.))
+        // The text editor has 10 px of its own.
+        .px(px(1.))
         .py(px(4.))
         .text_size(theme::fs(12.))
         .text_color(p.text)

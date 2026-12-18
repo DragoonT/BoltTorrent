@@ -366,9 +366,10 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                 out.start.stats_hover = Some(v);
             }
             "--settings-show" => {
-                let what = "changed, help:<row id> or jump:<row id>";
+                let what = "changed, tall, help:<row id> or jump:<row id>";
                 let v = value(what)?;
-                if !(v == "changed" || v.starts_with("help:") || v.starts_with("jump:")) {
+                let known = matches!(v.as_str(), "changed" | "tall");
+                if !(known || v.starts_with("help:") || v.starts_with("jump:")) {
                     return Err(bad(&key, what));
                 }
                 out.start.settings_show = Some(v);

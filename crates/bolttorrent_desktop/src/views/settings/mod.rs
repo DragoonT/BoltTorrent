@@ -1268,29 +1268,6 @@ impl SettingsView {
         f.state.clone()
     }
 
-    /// The box of `key` in its `.input` frame, and the error it shows.
-    #[allow(clippy::too_many_arguments)]
-    fn input(
-        &mut self,
-        key: Key,
-        value: Option<String>,
-        placeholder: &str,
-        mono: bool,
-        width: Option<f32>,
-        height: f32,
-        p: &Palette,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> (Div, Option<String>) {
-        let state = self.field(key, value, placeholder, window, cx);
-        let focused = state.read(cx).focus_handle(cx).is_focused(window);
-        let error = self.fields.get(&key).and_then(|f| f.error.clone());
-        (
-            ui::input_box(&state, focused, error.is_some(), mono, width, height, p),
-            error,
-        )
-    }
-
     fn text_of(&self, key: Key, cx: &Context<Self>) -> String {
         self.fields
             .get(&key)
