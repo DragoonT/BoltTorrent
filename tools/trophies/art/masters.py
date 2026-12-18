@@ -28,7 +28,12 @@ def mailbox(t):
     l.fill(side_, lin((300, 150), (300, 338), "#ffd08a", "#ffa23c", "#ff8a1e", "#e8650c", "#b84606"))
     l.stroke(Path([(168, 170, 168, 170, 260, 170), (376, 170, 320, 170, 412, 170), (436, 214, 434, 186, 436, 214)], False), "#fff0d2", 8, o=85)
     l.stroke(poly((230, 324), (446, 324), closed=False), orange.dark, 5, o=45)
-    # The sign of a feed; its waves light one after another.
+    # Air mail stripe on the rolled edge.
+    l.fill(rrect(165, 181, 244, 22, 8), "#ffefd2")
+    for i in range(8):
+        x = 172 + 29*i
+        l.fill(poly((x, 201), (x+10, 183), (x+25, 183), (x+15, 201)), "#e83246" if i%2 else "#2265c1")
+    # The sign of a feed. Its waves light one after another.
     sx, sy = 284, 306
     for part, w in (("dot", 0), (34, 15), (64, 15)):
         i = {"dot": 0, 34: 1, 64: 2}[part]
@@ -69,7 +74,7 @@ def mailbox(t):
     body(door, d, orange, w=6, edge=5, ang=80)
     door.fill(ell(146, 398, 8), orange.dark)
     # Letters that fly in, one a beat.
-    for i, (t0, sx0, sy0, c) in enumerate(((gulp - 66, 58, 92, "#ffffff"), (gulp + 28, 74, 60, "#bfe3ff"))):
+    for i, (t0, sx0, sy0, c) in enumerate(((gulp - 66, 89, 92, "#ffffff"), (gulp + 28, 97, 60, "#bfe3ff"))):
         dur = 66
         n = 8
         pts = [(lerp(sx0, 146, k), lerp(sy0, 262, k) - 34 * math.sin(math.pi * k) * (1 - 0.3 * i)) for k in [j / n for j in range(n + 1)]]
@@ -77,7 +82,7 @@ def mailbox(t):
                     r=K((t0, -38, "soft"), (t0 + dur, 8)), s=K((t0, (0, 0), "out"), (t0 + 20, (100, 100), "hold"), (t0 + 44, (100, 100), "in"), (t0 + dur, (62, 62))))
         envelope(g, 0, 0, 104, 68, c)
         for dy in (-18, 4, 26):
-            g.stroke(poly((-96 - abs(dy), dy), (-68, dy), closed=False), "#cfe0f5", 6, o=70)
+            g.stroke(poly((-79 - abs(dy)*0.46, dy), (-66, dy), closed=False), "#cfe0f5", 6, o=70)
     # The flag goes up when the post has come.
     flag_r = keyed((0, 0), (30, 0, "in"), (46, -84, "hold"), (gulp + 2, -84, "out"), (gulp + 20, 12), (gulp + 36, -5), (gulp + 50, 0), (END, 0))
     fl = t.layer("flag", root, pivot=(398, 246), r=B(flag_r, 2))
@@ -96,7 +101,7 @@ def mailbox(t):
     spark(t, 96, 190, 140, 32, parent=root)
 
 
-@trophy("seeker")
+@trophy("seeker", fit=(0.96, (256, 400)))
 def lens(t):
     c, R = (226, 250), 132
     move = (lambda f: (16 * math.sin(TAU * f / END), 11 * math.sin(TAU * 2 * f / END)))
@@ -167,6 +172,11 @@ def lens(t):
     bandp = spline((hc - 79, 98, 0), (hc, 110), (hc + 79, 98, 0), (hc + 80, 128, 0), (hc, 136), (hc - 80, 128, 0))
     hat.fill(bandp, lin((hc - 80, 100), (hc + 80, 130), "#5a1420", "#c22a3c", "#8a1a2a", "#5a1420"))
     hat.stroke(bandp, felt.dark, 5)
+    plume = hat.group(pivot=(hc+38, 112), r=B(wave(5, 2), 5))
+    p = leaf(hc+38, 112, 42, 113, 37)
+    body(plume, p, enamel("#23c5bc"), w=7, edge=3)
+    plume.stroke(poly((hc+38, 112), (hc+97, 47), closed=False), "#187788", 4)
+    jewel(hat, hc+38, 109, 11, "#ee3450")
     body(hat, brim, felt, w=7, edge=6, ang=80)
     spark(t, 130, 178, 4, 44, parent=root)
     spark(t, 330, 320, 60, 40, parent=root)
@@ -184,6 +194,10 @@ def author(t):
     l.stroke(p, paper.dark, 16)
     l.fill(p, lin((98, 96), (374, 438), *paper.fill))
     l.stroke(p.inset(13), "#e0b777", 4, o=80)
+    l.stroke(p.inset(23), "#b67a32", 2.5, o=67)
+    for x in (119, 352):
+        for y in (125, 408):
+            l.fill(spark_path(16, 0.37).move(x, y), "#d19435")
     for y, up in ((86, True), (442, False)):
         roll = rrect(72, y - 21, 328, 42, 21)
         l.stroke(roll, paper.dark, 16)
@@ -206,6 +220,10 @@ def author(t):
     seal = t.layer("seal", sheet_, pivot=(330, 388), s=K((0, (100, 100), "soft"), (12, (0, 0), "hold"), (144, (0, 0), "out"), (154, (122, 122), "io"), (164, (95, 95), "io"), (172, (100, 100))), r=-8)
     wax = enamel("#e0263a")
     blob = spline(*[(330 + (38 + 4 * math.sin(i * 2.3)) * math.cos(TAU * i / 11), 388 + (38 + 4 * math.sin(i * 2.3)) * math.sin(TAU * i / 11)) for i in range(11)])
+    for s in (-1, 1):
+        tail = poly((330, 388), (330+s*31, 388), (330+s*51, 458), (330+s*30, 447), (330+s*16, 461))
+        seal.stroke(tail, wax.dark, 7)
+        seal.fill(tail, lin((330, 390), (330, 460), "#700836", "#f82448"))
     seal.stroke(blob, wax.dark, 14)
     body(seal, blob, wax, w=5, edge=5)
     seal.stroke(ell(330, 388, 24), wax.dark, 5, o=70)
@@ -251,6 +269,7 @@ def author(t):
     pen.fill(ell(0, -38, 4.4), GOLD.dark)
     body(pen, grip_, navy, w=5, edge=5, ang=10)
     body(pen, barrel, navy, w=6, edge=6, ang=8)
+    jewel(pen, 0, -235, 10, "#1cdeff")
     for y, h in ((-112, 13), (-212, 11)):
         b = rrect(-28, y, 56, h, 4)
         pen.stroke(b, GOLD.dark, 10)
@@ -311,6 +330,9 @@ def alarm(t):
     l.fill(b.move(0, 9), "#8c0f20")
     l.stroke(b, red.dark, 16)
     body(l, b, red, w=7, edge=8)
+    for angle in range(0, 360, 30):
+        a = math.radians(angle)
+        jewel(l, c[0] + 126*math.cos(a), c[1] + 126*math.sin(a), 6, "#ffc62b")
     face = ell(*c, 108)
     l.stroke(face, red.dark, 18)
     l.stroke(face, lin((150, 180), (362, 390), *SILVER.fill), 8)
@@ -339,7 +361,7 @@ def alarm(t):
     spark(t, 366, 372, 140, 38, parent=root)
 
 
-@trophy("order", fit=(0.92, (256, 270)))
+@trophy("order", fit=(0.895, (256, 270)))
 def tags(t):
     """Three labels on one ring: they scatter, then hang in order again."""
     hook = (256, 92)
@@ -356,6 +378,11 @@ def tags(t):
         g.fill(p.move(5, 8), mix(mat.lo, mat.dark, 0.5))
         g.stroke(p, mat.dark, 16)
         body(g, p, mat, w=7, edge=7)
+        # Recessed borders, with different cuts on the three tags.
+        notch = {"heart": "#ad1247", "star": "#14379f", "check": "#b0450c"}[sign]
+        for j in range(3):
+            mark = spark_path(12 if j == 1 else 8, 0.48).move(x + 24*(j-1), y+305)
+            g.fill(mark, notch)
         seam = p.inset(19)
         g.stroke(seam, mat.hi, 3.6, o=55)
         g.fill(ell(x, y + 104, 25), mat.dark)
@@ -372,6 +399,7 @@ def tags(t):
         else:
             s = None
         if s:
+            g.stroke(s.move(0, 6), notch, 14)
             g.stroke(s, mat.dark, 13)
             g.fill(s, lin((x - 50, cy - 50), (x + 50, cy + 50), "#ffffff", "#f6f8ff", mix(col, "#ffffff", 0.72)))
         else:

@@ -5,12 +5,12 @@ from art.intake import cube
 from parts import *  # noqa: F403
 
 
-@trophy("sprint", fit=(0.92, (340, 470)))
+@trophy("sprint", fit=(0.88, (356, 420)))
 def winged_shoe(t):
     """Here and gone within a minute."""
     ground(t, y=462, r=180, o=36)
     for i, (y, w, t0) in enumerate(((150, 96, 0), (230, 130, 24), (310, 104, 52), (398, 150, 78), (190, 84, 104), (350, 120, 126))):
-        g = t.layer("wind", pivot=(0, 0), ip=t0, op=min(END, t0 + 46), d=K((t0, (130, 0), "soft"), (t0 + 46, (-70, 0))), o=K((t0, 0, "out"), (t0 + 12, 90, "in"), (t0 + 46, 0)))
+        g = t.layer("wind", pivot=(0, 0), ip=t0, op=min(END, t0 + 46), d=K((t0, (130, 0), "soft"), (t0 + 46, (-44, 0))), o=K((t0, 0, "out"), (t0 + 12, 90, "in"), (t0 + 46, 0)))
         g.stroke(poly((20, y), (20 + w, y), closed=False), lin((20, 0), (20 + w, 0), (0, "#cfe6ff", 0), (0.5, "#cfe6ff", 0.8), (1, "#ffffff", 1)), 8)
     beat = (lambda f: math.sin(TAU * 4 * f / END))
     lift = (lambda f: 9 * math.sin(TAU * 4 * f / END - 0.9))
@@ -59,6 +59,11 @@ def winged_shoe(t):
         l2.stroke(p, sole.dark, 18)
         l2.stroke(p, lin((x - 20, y), (x + 20, y), "#ffffff", "#dfe7f1"), 9)
     bolt = poly((250, 312), (206, 366), (240, 366), (222, 404), (292, 344), (254, 344), (274, 312), r=3)
+    # Two curved leather insets run up into the toe cap.
+    for i in range(2):
+        stripe = spline((260+i*39, 397), (304+i*34, 385), (349+i*30, 353), closed=False)
+        l2.stroke(stripe, "#a52049", 15)
+        l2.stroke(stripe, "#ffd4a1" if i else "#fff4db", 8)
     l2.stroke(bolt, GOLD.dark, 13)
     l2.fill(bolt, lin((210, 312), (290, 404), *GOLD.fill[1:6]))
     s_ = t.layer("sole", root)
@@ -112,6 +117,13 @@ def cuckoo(t):
     hole = join(arc(256, 128, 37, 37, 180, 360, 5), poly((293, 166), (219, 166), closed=False))
     h.stroke(hole, roof.dark, 13)
     h.fill(hole, lin((220, 90), (290, 170), "#1c0c05", "#3a1c0c", "#6a3818"))
+    for side in (-1, 1):
+        x = 256 + side*98
+        h.stroke(spline((x, 284), (x-side*9, 252), (x, 216), closed=False), "#65402a", 6)
+        for j in range(3):
+            h.fill(leaf(x-side*4, 276-18*j, 44*(-1)**j, 24, 12), "#a7c753")
+        h.fill(star(x, 206, 21, 11, 6, round_out=4), "#fff4cd")
+        h.fill(ell(x, 206, 9), "#ff493c")
     # The dial.
     face = t.layer("dial", hang)
     c = (256, 246)
@@ -223,6 +235,12 @@ def slot_machine(t):
         on_ = B(lambda f, i=i: mix("#b8860e", "#fffbd0", clamp(0.5 + 0.5 * math.sin(TAU * (6 * f / END + i * 0.5)) * (1 + 2 * win(f)))), 3)
         lamps.fill(ell(x, y, 9), GOLD.dark)
         lamps.fill(ell(x, y, 6), on_)
+    for j in (-1, 0, 1):
+        x = 238 + j*58
+        gem = lamps.group(pivot=(x, 133), s=B(lambda f, j=j: (88+14*math.sin(TAU*4*f/END+j*2)+15*win(f),)*2, 4))
+        p = star(x, 133, 22, 12, round_out=3)
+        gem.stroke(p, "#9e203e", 8)
+        gem.fill(p, lin((x, 112), (x, 151), "#ffffd6", "#ffbf05", "#ff8728"))
     glass = rrect(108, 168, 260, 132, 18)
     b.stroke(glass, GOLD.dark, 27)
     b.stroke(glass, lin((108, 168), (368, 300), *GOLD.fill), 15)
@@ -314,6 +332,13 @@ def scales(t):
         st.stroke(q, GOLD.dark, 11)
         st.fill(q, lin((256 - r, 0), (256 + r, 0), *round_bands(GOLD)))
 
+    # Two tendrils grow from the stem and curl back towards the pan chains.
+    for side in (-1, 1):
+        curl = svg("M251 227 C200 205 171 239 186 267 C204 292 228 253 205 253")[0]
+        if side > 0:
+            curl = curl.mirror()
+        st.stroke(curl, GOLD.dark, 21)
+        st.stroke(curl, lin((0, 210), (0, 279), *GOLD.fill), 11)
     def end(s, f):
         a = math.radians(tip(f))
         return c[0] + s * L * math.cos(a) - 0 * s, c[1] + s * L * math.sin(a) + 14 * math.cos(a)
@@ -416,7 +441,15 @@ def cake(t):
             x = 256 + (x - 256) * 1.2
         q = poly((-5, -2), (5, 2), closed=False).rot(i * 50, (0, 0)).move(x, y)
         sprinkles.stroke(q, ("#2f8cff", "#ffd23f", "#34c77b", "#ffffff")[i % 4], 6)
-    # Three candles, each with its own flame, and a cherry between them.
+    # Cherries on the lower tier recoil with a delay as the cake lands.
+    for s in (-1, 1):
+        x = 256 + s*137
+        berry = t.layer("cherry", root, pivot=(x, 344), r=B(lambda f, s=s: s*ring(f, 45, 28, 36, 0.055), 3))
+        berry.stroke(spline((x, 316), (x + 5*s, 292), (x + 18*s, 276), closed=False), "#4e8527", 6)
+        body(berry, leaf(x + s*7, 292, s*79, 40, 18), enamel("#6dbf32"), w=4, edge=2)
+        part(berry, ell(x, 322, 22, 21), enamel("#ec1949"), w=5, edge=4, skirt=12)
+        berry.fill(ell(x-7, 314, 7, 4, -26), "#fff0cf")
+    # Three candles, each with its own flame.
     for i, (x, h, c0, c1) in enumerate(((196, 74, "#49b4ff", "#1f6fd8"), (316, 74, "#7ddb5a", "#2f9e3f"), (256, 92, "#ffd23f", "#f0971c"))):
         l = t.layer("candle", root)
         y1 = 236 if x == 256 else 232

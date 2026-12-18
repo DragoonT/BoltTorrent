@@ -60,6 +60,10 @@ def phoenix(t):
         for k in (-1, 0, 1):
             x, y = 256 + k * 19 + (9 if r % 2 else 0) - (4 if r % 2 else 0), 226 + r * 21
             b.stroke(Path([(x - 9, y) * 3, (x, y + 10, x - 8, y + 9, x + 8, y + 9), (x + 9, y) * 3], False), "#d8620c", 4, o=80)
+    # A pulse travels out from the phoenix's heart after each downstroke.
+    jewel(b, 256, 244, 22, "#fb1844", GOLD, 1.24)
+    glow(b, (256, 245), 98, "#ffe957", 0.9, opacity=B(lambda f: 33 - 31*flap(f), 4))
+    b.fill(spark_path(29, 0.20).move(256, 244), "#fffeb5", o=B(lambda f: 64 - 34*flap(f), 4))
     b.stroke(torso, "#8f1606", 7)
     nod = t.null("nod", root, pivot=(256, 176), r=B(lambda f: 4 * math.sin(TAU * f / END) - 4 * flap(f) * 0.4, 5))
     c = t.layer("crest", nod)
@@ -97,7 +101,7 @@ def super_seed(t):
         # It takes off: lines of speed fall past it.
         g = t.layer("speed", pivot=(0, 0), ip=t0, op=t0 + 34, d=K((t0, (x, 120), "in"), (t0 + 34, (x, 420))), o=K((t0, 0, "out"), (t0 + 8, 85, "in"), (t0 + 34, 0)))
         g.stroke(poly((0, 0), (0, l_), closed=False), "#cfe6ff", 8)
-    root = t.null("hero", pivot=(256, 300), d=B(lambda f: (4 * math.sin(TAU * f / END), up(f) + 10), 3), r=B(lambda f: 5 * math.sin(TAU * f / END + 0.5), 4),
+    root = t.null("hero", pivot=(256, 300), d=B(lambda f: (4 * math.sin(TAU * f / END), up(f) + 24), 3), r=B(lambda f: 5 * math.sin(TAU * f / END + 0.5), 4),
                   s=B(lambda f: (94 - 0.35 * (up(max(f - 3, 0)) - up(f)), 94 + 0.35 * (up(max(f - 3, 0)) - up(f))), 3))
     red = enamel("#ec2f3d")
 
@@ -136,10 +140,12 @@ def super_seed(t):
     blue = enamel("#2f6cf0")
     mask = spline((150, 206), (200, 190), (256, 204), (312, 190), (362, 206), (356, 250), (314, 268), (270, 248), (256, 244), (242, 248), (198, 268), (156, 250))
     ties = spline((356, 214, 0), (404, 196), (424, 208), (396, 224), (430, 240), (404, 250), (358, 238, 0))
-    face.stroke(ties, blue.dark, 13)
-    body(face, ties, blue, w=5, edge=4)
+    knot_tail = face.group(pivot=(356, 225), r=B(wave(12, 4), 4), s=B(lambda f: (94+8*math.sin(TAU*f/45), 100), 4))
+    knot_tail.stroke(ties, blue.dark, 13)
+    body(knot_tail, ties, blue, w=5, edge=4)
     face.stroke(mask, blue.dark, 15)
     body(face, mask, blue, w=6, edge=6)
+    face.fill(poly((238, 204), (256, 218), (274, 204), (256, 233), r=3), "#ffe148")
     look = keyed((0, 0), (40, 0), (56, 6), (110, 6), (128, -7), (156, -7), (172, 0), (END, 0))
     blink = B(lambda f: (100, 100 * (1 - 0.94 * smooth((f - 92) / 3) * (1 - smooth((f - 98) / 5)))), 2)
     for s in (-1, 1):
@@ -227,6 +233,8 @@ def lotus(t):
                   (256, y - l_, 256 + w * 0.10, y - l_ * 0.92, 256 - w * 0.10, y - l_ * 0.92), (256 - w * 0.5, y - l_ * 0.52, 256 - w * 0.40, y - l_ * 0.76, 256 - w * 0.58, y - l_ * 0.32)])
         g.stroke(p, mat.dark, 14)
         g.fill(p, lin((256, y - l_), (256, y), tipc, mat.fill[0], mat.fill[1], mat.fill[2]))
+        g.fill(Path([p.pts[0], p.pts[1], p.pts[2]]),
+               lin((256, y-l_), (256, y), (0, "#fd55a1", 0.08), (1, "#9436c5", 0.50)))
         g.stroke(p.inset(6), lin((256 - w / 2, y - l_), (256 + w / 2, y), (0, "#ffffff", 0.95), (0.6, "#ffffff", 0.15), (1, "#ffffff", 0)), 4.5)
         for dx in (-0.16, 0.16):
             g.stroke(spline((256 + w * dx * 0.5, y - l_ * 0.2), (256 + w * dx, y - l_ * 0.5), (256 + w * dx * 0.5, y - l_ * 0.8), closed=False), mat.dark, 3, o=35)
@@ -245,6 +253,10 @@ def lotus(t):
         petal(a, 196, 88, 0.34, mid, "#ffd9f0", ph=0.03)
     for a in (-92, 92, -62, 62, -32, 32, 0):
         petal(a, 138, 84, 0.22, near, "#fff0fa", ph=0.06)
+    for i, (x, y, r) in enumerate(((250, 304, 12), (259, 324, 6), (199, 343, 8), (322, 351, 7))):
+        drop = t.layer("dew", root, pivot=(x, y), d=B(lambda f, i=i: (0, 10 * br(f-i*5)), 5))
+        drop.fill(ell(x, y, r), rad((x, y-r*0.4), r*1.35, "#fffeff", "#e483ce", "#a84f9c"))
+        drop.fill(ell(x-r*0.33, y-r*0.33, r*0.32), "#ffffff")
     # A dragonfly comes, rests on the tip and leaves.
     fly = t.null("fly", pivot=(0, 0), d=K((0, (404, 128), "io"), (26, (430, 92), "io"), (62, (338, 70), "io"), (92, (262, 116), "soft"), (128, (262, 118), "io"), (156, (350, 88), "io"), (END, (404, 128))),
                  r=K((0, -18), (40, 14), (92, 0), (128, 0), (150, -26), (END, -18)), s=(92, 92))
@@ -286,8 +298,8 @@ def bolt(t):
             if s0 + 44 > END:
                 continue
             k, kk = math.cos(a), math.sin(a)
-            l = t.layer("star", pivot=(0, 0), ip=s0, op=s0 + 44, d=K((s0, (256 + 120 * k, 256 + 120 * kk), "in"), (s0 + 44, (256 + 300 * k, 256 + 300 * kk))), r=math.degrees(a),
-                        s=K((s0, (20, 60), "in"), (s0 + 44, (170, 115))), o=K((s0, 0, "out"), (s0 + 12, 100, "hold"), (s0 + 44, 100)))
+            l = t.layer("star", pivot=(0, 0), ip=s0, op=s0 + 44, d=K((s0, (256 + 120 * k, 256 + 120 * kk), "in"), (s0 + 44, (256 + 244 * k, 256 + 244 * kk))), r=math.degrees(a),
+                        s=K((s0, (20, 60), "in"), (s0 + 44, (170, 115))), o=K((s0, 0, "out"), (s0 + 12, 100, "hold"), (s0 + 31, 100, "in"), (s0 + 44, 0)))
             col = ("#8fd0ff", "#ffffff", "#c9b4ff", "#ffe08a")[i % 4]
             l.stroke(poly((-58, 0), (0, 0), closed=False), lin((-58, 0), (0, 0), (0, col, 0), (0.5, col, 0.8), (1, col, 1)), 9)
     ring_tilt = t.null("ring", pivot=c, r=B(lambda f: -24 + 6 * math.sin(TAU * f / END), 5), s=B(lambda f: (100 + 3 * math.sin(TAU * 2 * f / END),) * 2, 5))
@@ -317,6 +329,9 @@ def bolt(t):
     z = poly((300, 22), (132, 282), (238, 282), (196, 490), (384, 204), (276, 204), r=12)
     f_ = slab(l, c, z, 46, yaw, GOLD, w=17, n=6, step=3)
     body(f_, z, GOLD, w=6, edge=8, fill=["#fffbd0", "#ffe45c", "#ffc927", "#fff3a0", "#ffb81e", "#f79411"])
+    f_.fill(poly((288, 68), (259, 237), (212, 264), (170, 265)), "#fffdb4")
+    f_.fill(poly((258, 240), (352, 224), (220, 447)), lin((265, 233), (272, 406), "#ff8616", "#f25119"))
+    f_.stroke(poly((284, 87), (259, 237), (223, 420), closed=False), "#ffffed", 5, o=88)
     # Cut like a stone: a ridge runs down it.
     for tri, col, o in ((poly((288, 58), (146, 276), (206, 250)), "#ffffff", 45), (poly((278, 210), (364, 212), (286, 244)), "#ffffff", 50), (poly((240, 288), (212, 440), (272, 300)), "#ffffff", 30),
                         (poly((366, 218), (216, 448), (286, 262)), "#d8620c", 40)):
@@ -352,7 +367,18 @@ def globe(t):
     sc.clip(ell(*c, R - 4))
     for cx, cy, rx, ry, col in ((140, 372, 130, 66, "#b9cdf0"), (370, 376, 140, 70, "#cbdcf6"), (256, 392, 220, 70, "#ffffff")):
         sc.fill(ell(cx, cy, rx, ry), lin((cx, cy - ry), (cx, cy + ry * 0.4), "#ffffff", col, tone(col, -0.1)))
-    tree = t.null("tree", root, pivot=(256, 344), r=B(lambda f: -0.55 * tip(max(f - 5, 0)) + 1.2 * math.sin(TAU * f / END), 3))
+    # A warm cabin behind the tree in the snow globe.
+    cabin = sc.group(pivot=(151, 312), r=-5)
+    body(cabin, rrect(110, 255, 88, 63, 9), enamel("#a86249"), w=7, edge=3)
+    roof = poly((99, 261), (153, 213), (209, 261), closed=False)
+    cabin.stroke(roof, "#51447d", 31)
+    cabin.stroke(roof, "#fffaff", 19)
+    cabin.stroke(roof.move(0, 6), "#b3e8ff", 6)
+    for x in (132, 164):
+        glow(cabin, (x, 286), 42, "#ffc831", 0.8, opacity=B(wave(26, 2, 0, 72), 5))
+        cabin.fill(rrect(x-9, 273, 18, 24, 4), "#fff9b8")
+    sc.fill(ell(164, 330, 76, 22), "#edfaff")
+    tree = t.null("tree", root, pivot=(256, 344), d=(22, -22), s=(84, 100), r=B(lambda f: -0.55 * tip(max(f - 5, 0)) + 1.2 * math.sin(TAU * f / END), 3))
     tr = t.layer("fir", tree)
     tr.stroke(poly((256, 318), (256, 350), closed=False), "#4a2410", 36)
     tr.stroke(poly((256, 318), (256, 350), closed=False), "#9a5a30", 20)
@@ -447,6 +473,10 @@ def covered(t):
     l.fill(m, lin((110, 60), (400, 440), "#b184ff", "#8f55f0", "#7a3fe0", "#5a24b8", "#431694"))
     folds = t.layer("folds", root)
     folds.clip(m)
+    for i, (x, y, r) in enumerate(((196, 146, 19), (315, 120, 26), (150, 302, 15), (335, 330, 20),
+                                  (190, 379, 17), (275, 390, 11), (362, 215, 15), (250, 90, 14))):
+        stitch = folds.group(pivot=(x, y), r=B(wave(9, 2, i/8), 5), o=B(wave(22, 2, i/8, 70), 5))
+        stitch.fill(spark_path(r, 0.31).move(x, y), "#ffde81" if i % 2 else "#cfbbff")
     for i, (x0, x1, x2, o) in enumerate(((166, 148, 148, 60), (212, 196, 184, 50), (250, 232, 220, 36), (286, 300, 292, 50), (330, 342, 328, 60), (366, 384, 364, 60))):
         def fold(f, x0=x0, x1=x1, x2=x2, i=i):
             return spline((x0, 120 + 30 * abs(i - 2.5)), (x1, 290), (x2 + 5 * math.sin(TAU * 2 * f / END + i), 462), closed=False)

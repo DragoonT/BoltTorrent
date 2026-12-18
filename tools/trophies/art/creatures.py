@@ -19,6 +19,10 @@ def pelican(t):
         p = rrect(x - 26, y0 - 30, 52, 74, 8)
         part(post, p, wood, w=6, edge=5, ang=10)
         part(post, ell(x, y0 - 30, 30, 10), wood, w=5, edge=0.1, hi=0, lo=0)
+        for j in range(2):
+            wrap = arc(x, y0-3+j*12, 28, 8, 0, 180)
+            post.stroke(wrap, "#693211", 15)
+            post.stroke(wrap, "#ecbd67", 8)
     root = t.null("bird", pivot=(206, 412), r=B(lambda f: 1.6 * math.sin(TAU * f / END) + 3.4 * gulp(f), 3), s=B(lambda f: (100 + 1.2 * sway(1, 2)(f), 100 - 1.2 * sway(1, 2)(f)), 5))
     lg = t.layer("legs", root)
     for x in (178, 238):
@@ -70,6 +74,12 @@ def pelican(t):
     part(wg, wing, white, w=6, edge=6)
     for y in (286, 310):
         wg.stroke(spline((128, y + 4), (166, y + 10), (200, y - 2), closed=False), "#7486b0", 5, o=70)
+    # The sailor's scarf trails a beat behind the swallow.
+    scarf = t.layer("scarf", nk, pivot=(208, 227), r=B(lambda f: 5*sway(1, 2)(f)-11*gulp(f), 3))
+    silk = enamel("#f33250")
+    part(scarf, spline((224, 214), (169, 202), (116, 188, 0), (140, 216), (110, 233, 0), (164, 236), (209, 226)), silk, w=5)
+    part(scarf, spline((210, 216), (280, 207), (278, 228), (215, 240)), silk, w=5)
+    part(scarf, ell(210, 222, 18), silk, w=4, edge=3)
     # One more comes flying, out of the water far below.
     n_ = 10
     path = [(lerp(486, 360, k), 360 - 210 * (4 * k * (1 - k)) - 190 * k) for k in [i / n_ for i in range(n_ + 1)]]
@@ -93,7 +103,7 @@ def snail(t):
     trail = t.layer("trail")
     trail.stroke(spline((34, 466), (130, 470), (240, 467), closed=False), lin((34, 0), (240, 0), (0, "#bfe9ff", 0), (0.5, "#bfe9ff", 0.7), (1, "#ffffff", 0.9)), 9)
     # The flag it has been going to for a month.
-    fl = t.layer("flag")
+    fl = t.layer("flag", pivot=(452, 470), s=(100, 124))
     fl.stroke(poly((452, 180), (452, 470), closed=False), SILVER.dark, 20)
     fl.stroke(poly((452, 180), (452, 470), closed=False), lin((446, 0), (458, 0), *SILVER.fill[:6]), 8)
     part(fl, ell(452, 176, 10), GOLD, w=4, edge=0.1, hi=0, lo=0)
@@ -153,8 +163,13 @@ def snail(t):
     def coil(r0, r1, turns, a0):
         n = 26
         return spline(*[(c[0] + lerp(r0, r1, i / n) * math.cos(a0 + TAU * turns * i / n) * 1.02, c[1] + lerp(r0, r1, i / n) * math.sin(a0 + TAU * turns * i / n)) for i in range(n + 1)], closed=False)
-    sh.stroke(coil(104, 14, 2.1, 0.75), shell.dark, 17)
+    # Iridescent chambers and a travelling glint that follows the spiral.
+    track = coil(104, 14, 2.1, 0.75)
+    sh.stroke(track, lin((68, 214), (226, 383), "#95ebff", "#ca77ff", "#5729bf"), 39)
+    sh.stroke(track, shell.dark, 17)
     sh.stroke(coil(104, 14, 2.1, 0.75), lin((70, 190), (290, 410), "#ffd66b", "#ffb52e", "#e07a1c"), 8)
+    sh.stroke(track, "#fffbd9", 7, trim=(K((15, 0), (135, 100)), K((5, 0), (123, 100))))
+    jewel(sh, *c, 16, "#6bddfa")
     for i in range(9):
         a = 0.2 + i * 0.72
         r = 112 - i * 1.5
@@ -235,6 +250,8 @@ def dog(t):
     tag = t.layer("tag", root, pivot=(256, 288), r=B(lambda f: 11 * math.sin(TAU * 5 * f / END), 2))
     heart = Path([(256, 350, 240, 336, 272, 336), (290, 306, 290, 322, 290, 290), (256, 304, 262, 288, 250, 288), (222, 306, 222, 290, 222, 322)])
     part(tag, heart, GOLD, w=5, edge=4)
+    tag.fill(heart.scale(0.65, c=(256, 319)), lin((242, 306), (254, 332), "#ff799a", "#e41636"))
+    tag.fill(ell(245, 308, 6, 4, -26), "#ffffff", o=82)
     tag.stroke(ell(256, 290, 7), GOLD.dark, 8)
     tag.stroke(ell(256, 290, 7), GOLD.fill[1], 3)
     for i, (x, t0) in enumerate(((392, 10), (120, 66), (410, 112))):
@@ -264,11 +281,11 @@ def wolf(t):
         mo.stroke(arc(x, y, r, r * 0.94, 20, 170, 4), "#fffbe0", 4, o=80)
     mo.stroke(moon, lin((120, 80), (400, 380), *stone.line), 7)
     mo.stroke(arc(*c, R - 12, R - 12, 186, 268, 5), "#ffffff", 8, o=85)
-    for i, (y, w, dx, ph) in enumerate(((96, 130, 26, 0.0), (300, 170, -30, 0.4))):
+    for i, (y, w, dx, ph) in enumerate(((152, 108, 16, 0.0), (300, 170, -30, 0.4))):
         g = t.layer("cloud", pivot=(256, y), d=B(lambda f, dx=dx, ph=ph: (dx * math.sin(TAU * (f / END + ph)) + (120 if dx > 0 else -130), 0), 5))
-        p = rrect(256 - w / 2, y - 11, w, 22, 11)
-        g.fill(p, "#4a5688", o=75)
-        g.fill(rrect(256 - w * 0.3, y - 25, w * 0.56, 22, 11), "#4a5688", o=75)
+        p = spline((256-w*0.58, y+5, 0), (256-w*0.31, y-7), (250, y-26), (271, y-15),
+                   (256+w*0.3, y-12), (256+w*0.57, y+5, 0), (266, y+13))
+        g.fill(p, lin((246, y-28), (258, y+12), "#f1ecff", "#b0c1ec", "#758ac9"))
         g.stroke(poly((256 - w * 0.36, y - 3), (256 + w * 0.2, y - 3), closed=False), "#a9b9ee", 4, o=70)
     rock = Mat(["#141a30", "#2c365a", "#141a30"], ["#6a78a8", "#414d78", "#262f52"], "#b4c4f4", "#10152a")
     cl = t.layer("rock")
@@ -289,6 +306,9 @@ def wolf(t):
     part(b, bd, fur, w=7, edge=8)
     haunch = spline((206, 310), (244, 326), (250, 370), (262, 396, 0), (178, 396, 0), (166, 350))
     part(b, haunch, fur, w=6, edge=6)
+    b.fill(spline((251, 233), (277, 218), (294, 244), (288, 277), (278, 302, 0),
+                  (265, 285), (263, 307, 0), (252, 283), (234, 291, 0)),
+           lin((253, 232), (271, 290), "#c3d6fd", "#788dc9"))
     leg = spline((276, 296), (312, 290), (314, 350), (330, 396, 0), (272, 396, 0), (278, 350))
     part(b, leg, fur, w=6, edge=5)
     b.fill(spline((300, 222), (322, 262), (314, 316, 0), (300, 296), (290, 306, 0), (282, 262), (276, 230)), "#c9d6fb", o=85)

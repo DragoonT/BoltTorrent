@@ -109,7 +109,7 @@ def ratio_50(t):
     r = cup(t, PLAT, "X50", 64, [(128, 98, 0), (123, 188), (98, 260), (24, 310, 0)], [(20, 298, 0), (32, 320), (18, 342), (62, 388, 0)],
             [(120, 124), (164, 78), (198, 112), (174, 176), (142, 204), (166, 232), (110, 246)], yaw, 206, 110, "#26348f", w=15, base="#2b2470", extra=ribs)
     # A stone as big as a fist hangs over it and turns.
-    st = t.null("stone", r, pivot=(CX, 30), d=B(lambda f: (0, -16 + 8 * math.sin(TAU * 2 * f / END)), 4))
+    st = t.null("stone", r, pivot=(CX, 30), d=B(lambda f: (0, -7 + 7 * math.sin(TAU * 2 * f / END)), 4))
     g = t.layer("diamond", st)
     diamond(g, (CX, 18), 56, lambda f: 135 * f / END)
     for i in range(6):
@@ -157,7 +157,7 @@ def ratio_100(t):
     whole = t.null("ring back", pivot=(CX, 476), d=d)
     stars("star back", False, whole)
     r = cup(t, two, "X100", 56, [(136, 92, 0), (130, 188), (102, 264), (24, 314, 0)], [(20, 302, 0), (34, 324), (19, 346), (70, 388, 0)],
-            [(128, 118), (168, 66), (206, 96), (190, 160), (150, 190), (170, 232), (112, 250)], yaw, 204, 116, "#141d66", w=17, base="#3a0f4a", extra=dress)
+            None, yaw, 204, 116, "#141d66", w=17, base="#3a0f4a", extra=dress)
     fire = t.layer("fire", r)
     flame(fire, CX - 48, 92, 64, 82, BLUE_FIRE, seed=0.5, lean=-10, cycles=4, halo=False)
     flame(fire, CX + 48, 92, 64, 86, BLUE_FIRE, seed=0.8, lean=10, cycles=4, halo=False)
@@ -184,7 +184,15 @@ def galaxy(t):
     far = t.layer("halo", pivot=c, s=B(lambda f: (100 + sway(4, 2)(f),) * 2, 6))
     glow(far, c, 254, "#8a5bff", 0.5)
     tilt = t.null("tilt", pivot=c, r=B(lambda f: -22 + 3 * math.sin(TAU * f / END), 6), d=B(lambda f: (0, -6 * math.sin(TAU * f / END)), 6))
-    flat = t.null("flat", tilt, pivot=c, s=(100, 46))
+    # Two distant shooting stars cross the space above and below the rotating disc.
+    for start, x, y in ((4, 366, 37), (78, 427, 328)):
+        tail = t.layer("comet", ip=start, op=start + 50, pivot=(0, 0),
+                       d=K((start, (x, y), "soft"), (start + 50, (x - 254, y + 128))),
+                       s=K((start, (0, 0), "out"), (start + 14, (100, 100)), (start + 50, (0, 0))))
+        tail.fill(poly((0, -6), (86, -43), (2, 6)), lin((0, 0), (86, -43), (0, "#d2faff", 1), (1, "#64abff", 0)))
+        tail.fill(spark_path(21), "#ffffff")
+        glow(tail, (0, 0), 30, "#8acfff")
+    flat = t.null("flat", tilt, pivot=c, s=(100, 53))
     night = Mat(["#160f45", "#2d2180", "#160f45"], ["#fff0ff", "#b98cff", "#4a5be8"], "#ffffff", "#1c1560")
 
     def arm(a0, turns, r0, r1, w, n=15):
@@ -242,9 +250,9 @@ def galaxy(t):
                 l.stroke(ell(0, 0, q * 1.7, q * 0.5, -18), "#ffe68c", 3.4)
     worlds("world front", True)
     worlds("world back", False)
-    t.layers.insert(3, t.layers.pop())
-    t.layers.insert(3, t.layers.pop())
-    t.layers.insert(3, t.layers.pop())
+    # Keep the far halves behind the spiral regardless of the scenery layers.
+    for _ in range(3):
+        t.layers.insert(t.layers.index(flat), t.layers.pop())
     for x, y, t0, s in ((96, 118, 4, 40), (410, 108, 40, 34), (430, 372, 84, 42), (126, 402, 112, 34), (250, 238, 134, 50), (330, 60, 70, 26)):
         spark(t, x, y, t0, s, tint="#c9b4ff")
 
@@ -252,7 +260,7 @@ def galaxy(t):
 @trophy("downloads_1000", fit=(0.96, (256, 486)))
 def great_magnet(t):
     """Gold, and strong enough to keep a ring of blocks in the air."""
-    t.poster = 24
+    t.poster = 12
     ground(t, y=488, r=140)
     root = t.null("root", pivot=(256, 440), d=B(lambda f: (0, 5 * math.sin(TAU * 2 * f / END)), 4), r=B(lambda f: 3 * math.sin(TAU * f / END), 5))
     halo = t.layer("halo", root, pivot=(256, 170), s=B(lambda f: (100 + sway(7, 3)(f),) * 2, 5))
@@ -269,8 +277,8 @@ def great_magnet(t):
                         o=B(lambda f, ang=ang: 100 if (math.sin(ang(f)) > 0) == front else 0, 1))
             cube(l, 0, 0, 27, m)
     whirl("blocks back", False)
-    for j, (a, b) in enumerate(((0, 22), (26, 46), (54, 76), (82, 104), (112, 132), (140, 162), (164, 180))):
-        l = t.layer("arc", root, pivot=(256, 150), ip=a, op=b, o=K((a, 100, "hold"), (a + 5, 40, "hold"), (a + 8, 100, "soft"), (b, 0)))
+    for j, (a, b) in enumerate(((3, 22), (26, 46), (54, 76), (82, 104), (112, 132), (140, 162), (164, 180))):
+        l = t.layer("arc", root, pivot=(256, 150), ip=a, op=b, o=K((a, 0, "out"), (a + 3, 100), (a + 5, 40, "hold"), (a + 8, 100, "soft"), (b, 0)))
         for r in (0, 1):
             pts = [(190 + 132 * i / 7, 168 - 26 * r - (22 + 14 * r) * math.sin(math.pi * i / 7) + (0 if i in (0, 7) else (14 if (i + j + r) % 2 else -14) * (0.6 + 0.4 * math.sin(i * 3 + j * 2)))) for i in range(8)]
             z = poly(*pts, closed=False)
@@ -285,8 +293,9 @@ def great_magnet(t):
                 g.stroke(p, GOLD.dark, 9)
                 g.fill(p, lin((256 + side * 104 - 44, 0), (256 + side * 104 + 44, 0), "#b81526", "#ff6a68", "#e0222f", "#7a0f1c"))
         c = (256, 422)
-        part(g, ell(*c, 36, 34), PLAT, w=5, edge=4, skirt=12)
-        g.fill(text("1000", FONT, 24, 255, 422, -1), PLAT.dark)
+        part(g, rrect(186, 388, 140, 65, 26), GOLD, w=6, edge=4, skirt=12)
+        g.fill(rrect(194, 395, 124, 51, 20), "#a81c37")
+        g.fill(text("1000", FONT, 44, 255, 422, -2), "#fff3c9")
     magnet(t, GOLD, enamel("#e0222f"), root, coil=dress)
     whirl("blocks front", True)
     spark(t, 144, 372, 2, 40, parent=root)
@@ -298,13 +307,13 @@ def great_magnet(t):
 def dragon(t):
     """It sleeps on everything that was ever downloaded, with one eye open."""
     ground(t, y=480, r=200)
-    green, belly = enamel("#2fae62"), enamel("#ffd36b")
+    green, belly = enamel("#17bd93"), enamel("#ffd36b")
     breath = (lambda f: math.sin(TAU * 2 * f / END))
     peek = (lambda f: smooth((f - 74) / 8) * (1 - smooth((f - 128) / 8)))
     halo = t.layer("halo", pivot=(256, 340), s=B(lambda f: (100 + sway(4, 2)(f),) * 2, 6))
     glow(halo, (256, 320), 200, "#ffc93a", 0.45)
     back = t.null("back", pivot=(300, 400), s=B(lambda f: (100 + 1.0 * breath(f), 100 + 2.6 * breath(f)), 4))
-    w = t.layer("wing", back, pivot=(318, 230), r=B(lambda f: 3 * breath(f), 4))
+    w = t.layer("wing", back, pivot=(318, 230), r=B(lambda f: 5 * breath(f) + ring(f, 76, 17, 43, 0.052) * smooth((180 - f)/28), 3))
     web = enamel("#f0803c")
     sail = spline((300, 250, 0), (296, 150), (322, 60, 0), (372, 96), (430, 96, 0), (428, 160), (468, 196, 0), (430, 236), (440, 290, 0), (370, 280))
     part(w, sail, web, w=6, edge=6)
@@ -393,7 +402,7 @@ def dragon(t):
         part(paw, Path([(x - 6, 396) * 3, (x - 2, 416, x - 8, 408, x + 4, 410), (x + 10, 396) * 3]), belly, w=3, edge=0.1, hi=0, lo=0, skirt=9)
     # Smoke from its nose, in time with its breath.
     for i in range(4):
-        t0 = 6 + i * 44
+        t0 = 5 + i * 37
         sm = t.layer("smoke", pivot=(0, 0), ip=t0, op=min(END, t0 + 60), d=K((t0, (70, 304), "out"), (t0 + 60, (44 + 8 * (i % 2), 204))), s=K((t0, (22, 22), "out"), (t0 + 60, (120, 120))),
                      o=K((t0, 0, "out"), (t0 + 10, 78, "in"), (t0 + 60, 0)), r=K((t0, 0), (t0 + 60, 70)))
         for x, y, r in ((-9, 4, 13), (10, 6, 11), (2, -9, 14)):

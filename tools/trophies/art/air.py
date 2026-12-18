@@ -71,8 +71,11 @@ def found(t):
     c = (256, 168)
     pin.fill(ell(*c, 78), red.dark)
     pin.fill(ell(*c, 70), lin((206, 118), (306, 218), "#ffffff", "#eef3fb", "#c3cfe2"))
+    pin.stroke(arc(*c, 83, 83, 25, 155), "#ffb378", 7)
+    for side in (-1, 1):
+        pin.fill(ell(256 + side * 44, 187, 12, 8), "#ff829c")
     # The one who found you looks about, and blinks.
-    look = keyed((0, (0, 0)[0]), (30, -15), (62, 13), (88, 0), (END, 0))
+    look = keyed((0, 0), (30, -15), (62, 13), (88, 0), (END, 0))
     blink = B(lambda f: 100 * (1 - smooth((f - 100) / 4) * (1 - smooth((f - 107) / 6)) * 0.94), 2)
     for side in (-1, 1):
         e = pin.group(pivot=(256 + side * 26, 164), d=B(lambda f: (look(f), 0), 3), s=blink.map(lambda v: (100, v)))
@@ -113,7 +116,7 @@ def radio(t):
     body(l, case, wood, w=6, edge=7)
     face = rrect(90, 208, 332, 212, 34)
     l.stroke(face, BRONZE.dark, 13)
-    l.fill(face, lin((90, 208), (422, 420), *BRONZE.fill))
+    l.fill(face, lin((90, 208), (422, 420), "#d1fff1", "#51d4c8", "#1c8892", "#146576"))
     l.stroke(face.inset(7), lin((90, 208), (330, 420), (0, BRONZE.hi, 1), (1, BRONZE.hi, 0)), 4)
     c = (180, 314)
     l.fill(ell(*c, 80), BRONZE.dark)
@@ -128,6 +131,11 @@ def radio(t):
         h = math.sqrt(73 ** 2 - (i * 21) ** 2) - 4
         g.stroke(poly((180 + i * 21, 314 - h), (180 + i * 21, 314 + h), closed=False), "#2a1006", 9, o=80)
         g.stroke(poly((178 + i * 21, 314 - h), (178 + i * 21, 314 + h), closed=False), "#eab183", 3.4, o=85)
+    g.stroke(ell(*c, 76), lin((139, 232), (214, 396), *BRONZE.fill), 8)
+    for i in range(6):
+        x = 299 + 17 * i
+        g.fill(rrect(x, 398, 11, 6, 3), "#0b465f")
+        g.fill(rrect(x, 398, 11, 6, 3), "#ffe782", o=B(lambda f, i=i: 100 * smooth(beat(f) * 2 - i * 0.24), 3))
     win = rrect(284, 232, 118, 66, 13)
     g.stroke(win, BRONZE.dark, 13)
     g.fill(win, lin((284, 232), (402, 298), "#fff7d8", "#ffdf94", "#ffbe55"))
@@ -195,7 +203,8 @@ def mic(t):
         top = spline((x - bend, 24), (x + bend * 0.2, 90), (x + bend * 0.35, 160), closed=False)
         low = spline((x + bend * 0.3, 216), (x, 280), (x - bend * 1.2, 346), closed=False)
         for p in (top, low):
-            grill.stroke(p, "#2c364b", 15)
+            grill.stroke(p, "#172456", 15)
+            grill.stroke(p, "#31eaff", 6, o=B(lambda f, i=i: 86 * smooth(math.sin(TAU * (5*f/END - i/9))), 3))
             grill.stroke(p.move(-5, 0), "#ffffff", 3.4, o=70)
     band = poly((120, 158), (392, 158), (392, 220), (120, 220))
     grill.fill(band, SILVER.dark)
@@ -245,7 +254,7 @@ def satellite(t):
         q = rrect(min(x0, x1), 206, 144, 128, 9)
         p.stroke(q, GOLD.dark, 19)
         p.stroke(q, lin((min(x0, x1), 206), (max(x0, x1), 334), *GOLD.fill), 8)
-        p.fill(q, lin((min(x0, x1), 200), (max(x0, x1), 340), "#6fb0ff", "#2f6cf0", "#1a3fb8", "#3b7bff", "#12308f"))
+        p.fill(q, lin((min(x0, x1), 200), (max(x0, x1), 340), "#6be6ff", "#2660f1", "#3736c5", "#62bfff", "#19257d"))
         for i in range(1, 4):
             x = min(x0, x1) + 36 * i
             p.stroke(poly((x, 208), (x, 332), closed=False), "#0c1f66", 5)
@@ -265,6 +274,7 @@ def satellite(t):
         l.fill(ell(x, 322, 8), GOLD.dark)
         i = (x - 226) // 30
         l.fill(ell(x, 322, 5), B(lambda f, c=c, i=i: mix(mix(c, "#301000", 0.55), c, 0.5 + 0.5 * math.sin(TAU * (3 * f / END - i / 3))), 5))
+    jewel(l, 256, 270, 24, "#1ecdf5")
     dish = t.layer("dish", tilt, pivot=(256, 206), r=B(lambda f: 10 * math.sin(TAU * f / END + 2.2), 5))
     waves(t, dish, 256, 84, "#ffe08a", (-90,), r0=26, step=22, n=3, w=9, spread_=44)
     neck = poly((246, 170), (266, 170), (272, 210), (240, 210), r=3)
@@ -326,13 +336,24 @@ def pawn(t, parent, x, y, k, mat, t0, h=44, name="pawn", crown=None, blink=90, p
     l.fill(col, lin((x - 38, y - 130), (x + 38, y - 116), mat.hi, mat.fill[0], mat.fill[-1]))
     body(l, head, mat, w=6, edge=6)
     l.fill(head, rad((x - 18, y - 190), 82, (0, "#ffffff", 0.55), (0.4, "#ffffff", 0), (1, mat.dark, 0.4)))
+    # Different expressions across the crowd. The leader wears the team colours.
+    if k > 1:
+        ribbon = poly((x-26, y-116), (x, y-104), (x+26, y-116), (x+31, y-82),
+                      (x, y-94), (x-31, y-82), r=6)
+        body(l, ribbon, enamel("#df154d" if crown else "#2d62ca"), w=5, edge=3)
+        jewel(l, x, y-99, 8, "#ec3d50" if crown else "#1acde8")
     if face:
         eye = B(lambda f: (100, 100 * (1 - 0.92 * smooth((f - blink) / 3) * (1 - smooth((f - blink - 6) / 5)))), 2)
         for s in (-1, 1):
+            l.fill(ell(x + s * 32, y - 149, 8, 5), "#ff91ac", o=82)
             g = l.group(pivot=(x + s * 18 + 4, y - 166), s=eye)
             g.fill(ell(x + s * 18 + 4, y - 166, 7.5, 12), "#1d1426")
             g.fill(ell(x + s * 18 + 2, y - 171, 2.8, 4), "#ffffff")
-        l.stroke(arc(x + 4, y - 154, 10, 9, 25, 155, 3), "#1d1426", 4.6)
+        if x > 300 or k > 1:
+            l.fill(ell(x + 3, y - 146, 10, 9), "#39112d")
+            l.fill(ell(x + 3, y - 142, 7, 4), "#ff7b99")
+        else:
+            l.stroke(arc(x + 4, y - 154, 10, 9, 25, 155, 3), "#1d1426", 4.6)
     if crown:
         crown(l, x, y - 214)
     return l

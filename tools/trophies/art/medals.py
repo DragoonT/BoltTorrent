@@ -3,7 +3,7 @@ from art import trophy
 from parts import *  # noqa: F403
 
 
-def ribbon(t, root, mat, stripe, y_of, half=58, w=58, top=2):
+def ribbon(t, root, mat, stripe, y_of, half=58, w=67, top=-14):
     """Two bands meeting at the medal's eye; `y_of(frame)` is how far the medal hangs."""
     cx = 256
 
@@ -43,8 +43,8 @@ def ribbon(t, root, mat, stripe, y_of, half=58, w=58, top=2):
         l.stroke(m, mat.dark, 8)
 
 
-def spin(start=26, end=112):
-    return keyed((0, 0), (14, -13, "in"), (start + 10, 30, "lin"), (end - 26, 322, "out"), (end + 18, 366, "io"),
+def spin(start=26, end=116):
+    return keyed((0, 0), (18, -19, "in"), (start + 10, 30, "lin"), (end - 26, 322, "out"), (end + 18, 366, "io"),
                  (end + 42, 357, "io"), (END, 360))
 
 
@@ -52,13 +52,13 @@ def bob(deep=30):
     return keyed((0, 0, "io"), (14, 9, "out"), (48, -deep, "io"), (96, 12, "io"), (126, -5, "io"), (152, 0), (END, 0))
 
 
-def medal(t, mat, path, text_paths, rib, stripe, depth=30, ring_r=None, under=None, cy=318, R=142, cross=None):
+def medal(t, mat, path, text_paths, rib, stripe, depth=38, ring_r=None, under=None, cy=318, R=142, cross=None):
     c = (256, cy)
-    y, yaw = bob(), spin()
+    bounce, yaw = bob(39), spin()
     root = t.null("root", pivot=(256, 0),
                   r=B(lambda f: 2.2 * math.sin(TAU * f / END) + ring(f, 110, 2.6, 34, 0.04) * clamp((END - f) / 30), 4))
-    ribbon(t, root, rib, stripe, y)
-    hang = t.null("hang", root, pivot=c, d=B(lambda f: (0, y(f)), 3),
+    ribbon(t, root, rib, stripe, bounce)
+    hang = t.null("hang", root, pivot=c, d=B(lambda f: (0, bounce(f)), 3),
                   r=B(lambda f: 4 * math.sin(TAU * (f / 90)) * smooth(f / 20) * smooth((END - f) / 40), 3))
     eye = t.layer("eye", hang)
     e = turned(eye, (256, cy - R - 12), 0, lambda f: 0.62 * math.degrees(math.asin(math.sin(math.radians(yaw(f))))))
@@ -78,6 +78,26 @@ def medal(t, mat, path, text_paths, rib, stripe, depth=30, ring_r=None, under=No
         f.fill(inner, rad((256, cy), ring_r, (0, mat.lo, 0), (0.7, mat.lo, 0.06), (1, mat.lo, 0.5)))
         f.stroke(inner, lin(*diag(inner.bbox(), 58), mat.line[0], mat.line[1], mat.line[2]), 7)
         f.stroke(ell(*c, ring_r + 6), lin(*diag(inner.bbox(), 238), (0, mat.hi, 0.95), (0.5, mat.hi, 0.1)), 4)
+    # A sunburst of enamel under the lettering. The edge, rays and number turn together.
+    if ring_r:
+        tint = {BRONZE: "#ce4c20", SILVER: "#5254da", GOLD: "#d51b4e", PLAT: "#234ccc"}[mat]
+        rr = ring_r - 7
+        f.fill(ell(*c, rr), rad((256, cy + 40), rr * 1.46, tone(tint, 0.18), tint, tone(tint, -0.22, 1, 18)))
+        rays = [poly(c, (256 - rr * 0.095, cy - rr + 1), (256 + rr * 0.095, cy - rr + 1)).rot(i * 22.5, c)
+                for i in range(16)]
+        f.fill(rays, rad(c, rr, (0.18, mat.hi, 0), (0.81, mat.hi, 0.29), (1, mat.hi, 0.08)))
+        f.stroke(arc(*c, rr - 1, rr - 1, 38, 142), mat.hi, 3.5, o=76)
+        if mat is not PLAT:
+            y = cy - (75 if mat is BRONZE else 60)
+            if mat is BRONZE:
+                studs = [poly((256, y - 14), (268, y), (256, y + 14), (244, y))]
+            else:
+                studs = [star(256 + j * 31, y + abs(j) * 9, 17 - 6 * abs(j), 8 - 3 * abs(j), round_out=2)
+                         for j in (-1, 0, 1)]
+            f.fill(studs, lin((256, y - 13), (256, y + 18), mat.hi, mat.fill[1], mat.fill[0]))
+            for side in (-1, 1):
+                f.stroke(arc(*c, rr - 17, rr - 17, 90 + side * 13, 90 + side * 44), mat.hi, 4, o=75)
+            jewel(f, 256, cy + rr - 17, 7, tint, mat)
     if cross:
         cross(f, c)
     relief(f, text_paths, mat)
@@ -100,7 +120,8 @@ def copies_100(t):
     c = (256, 322)
 
     def wreath(l, yaw):
-        laurel(l.group(), c, 140, SILVER, n=9, l=56, wd=27)
+        branches = l.group(pivot=c, s=B(lambda f: (100 * max(0.06, abs(math.cos(math.radians(yaw(f))))), 100), 3))
+        laurel(branches, c, 140, SILVER, n=9, l=56, wd=27)
     hang = medal(t, SILVER, ell(*c, 124), text("100", FONT, 92, 254, 322, -5), enamel("#7a52e8"),
                  [(0.16, 0.30, "#e9e2ff"), (0.70, 0.84, "#e9e2ff")], ring_r=96, under=wreath, cy=322, R=128)
     spark(t, 120, 300, 10, 34, parent=hang)

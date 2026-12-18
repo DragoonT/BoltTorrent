@@ -82,6 +82,12 @@ def tree_house(t):
     for x0, x1 in ((148, 204), (310, 364)):
         hs.stroke(poly((x0, 254), (x1, 254), closed=False), plank.dark, 15)
         hs.stroke(poly((x0, 254), (x1, 254), closed=False), plank.fill[0], 6)
+    # A short string of pennants over the front porch.
+    hs.stroke(spline((164, 160), (250, 180), (348, 160), closed=False), "#70341d", 5)
+    for i in range(-2, 3):
+        x, y = 256 + i*30, 180-i*i*2.7
+        flag = hs.group(pivot=(x, y), r=B(wave(9, 3, 0.125*i, -6*i), 4))
+        flag.fill(poly((x-13, y), (x+13, y), (x, y+24), r=2), ("#ffda2e", "#ec2341", "#29d3ed")[i%3])
     # A swing under the bough.
     sg = t.layer("swing", tree, pivot=(390, 250), r=B(lambda f: 15 * math.sin(TAU * 2 * f / END), 3))
     for x in (374, 408):
@@ -128,6 +134,9 @@ def golden_tree(t):
     top = spline((62, 350, 0), (100, 322), (180, 308), (256, 304), (332, 308), (412, 322), (450, 350, 0), (420, 372), (392, 358), (360, 378), (322, 362), (284, 382), (246, 364),
                  (206, 380), (168, 362), (130, 376), (96, 362))
     part(gr, top, grass, w=7, edge=7, ang=80, skirt=16)
+    # A pool at the lip of the waterfall.
+    gr.fill(ell(341, 343, 49, 11), "#2ec7ff")
+    gr.stroke(arc(341, 343, 36, 7, 180, 328), "#b2ffff", 5)
     # A spring that runs over the edge.
     w = t.layer("water", isle)
     fall = spline((352, 336), (388, 334), (408, 352), (412, 404), (414, 470, 0), (370, 470, 0), (372, 404), (368, 356))
@@ -240,6 +249,9 @@ def helicopter(t):
     b2.fill(cross, "#e0222f")
     b2.stroke(hull, lin((90, 130), (326, 270), *red.line), 8)
     lamp = t.layer("lamp", fly)
+    beam = lamp.group(pivot=(206, 280), r=B(wave(19, 1, 0.08, 26), 4))
+    beam.fill(poly((196, 279), (216, 279), (283, 456), (129, 456)),
+              lin((206, 280), (206, 455), (0, "#fff8b5", 0.76), (1, "#ffe586", 0)))
     glow(lamp, (206, 284), 40, "#ffd23f", 0.9, opacity=B(lambda f: 100 * smooth(math.sin(TAU * 5 * f / END) * 2), 3))
     part(lamp, ell(206, 280, 11, 9), enamel("#ffb52e"), w=4, edge=0.1, hi=0, lo=0, skirt=11)
     mast = t.layer("mast", fly)
@@ -277,6 +289,7 @@ def lighthouse(t):
     for i, (x, y, r) in enumerate(((110, 180, 5), (160, 96, 6), (376, 110, 5), (420, 220, 5), (330, 64, 4), (92, 268, 4), (412, 300, 4))):
         g = sky.group(pivot=(x, y), s=B(lambda f, i=i: (70 + 50 * math.sin(TAU * (2 * f / END + i * 0.3)),) * 2, 6))
         g.fill(spark_path(r * 3).move(x, y), "#e9f0ff")
+    aurora(t, 236, 199, "#39ffe3")
     lamp = (256, 118)
     turn = (lambda f: TAU * (f / END + 0.06))
 

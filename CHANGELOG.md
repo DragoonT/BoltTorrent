@@ -19,6 +19,7 @@ the signed update file, and the release page is made from them (.github/workflow
   its details show what comes next and roughly when.
 - 24 new awards, 14 of them secret, each with its own animated trophy. Secrets now give a hint. The awards
   window and the trophies are much larger, and a trophy no longer blinks when its animation ends.
+- Refreshed the artwork and animations for all 64 awards. Medals, cups and magnets are easier to tell apart by tier.
 - What is wrong can be hidden: each line of "What to fix" has "Hide", and hidden ones can be brought back.
 - Settings take nearly the whole window and are easier to read: larger text and more room between the groups.
   "On this page" on the right shows where you are and takes you to a group. In Appearance the preview stands

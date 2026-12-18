@@ -24,6 +24,9 @@ def eye(g, x, y, r, blink=(100, 100), look=(0, 0), iris=None, ring_="#1d1426", s
     e.fill(ell(x, y, r * 1.18, r * 1.22), ring_)
     if iris:
         e.fill(ell(x, y, r, r * 1.04), rad((x - r * 0.2, y - r * 0.3), r * 1.5, (0, tone(iris, 0.16, 0.7)), (0.5, iris), (1, tone(iris, -0.16))))
+    if not iris:
+        e.fill(ell(x, y, r, r*1.03), rad((x, y + r*0.67), r*1.5, "#715386", "#271735", "#130d28"))
+        e.stroke(arc(x, y, r*0.86, r*0.83, 64, 130), "#ffd4eb", r*0.095, o=70)
     q = e.group(pivot=(x, y), d=look)
     if iris:
         q.fill(ell(x, y, r * 0.52 * slit, r * 0.72), "#14101c")
@@ -63,7 +66,7 @@ def drop(g, k=1.0, mat=None):
     g.fill(p, lin((-8, -12), (8, 12), "#e9faff", "#7fd0ff", "#2f9be8"))
 
 
-@trophy("whale", fit=(0.84, (206, 480)))
+@trophy("whale", fit=(0.83, (196, 480)))
 def whale(t):
     blue, pale = enamel("#2f78e0"), enamel("#d7ecff")
     sea(t, "sea back", 392, 12, 2, 0.7, enamel("#1c6fc4"), deep=44, x0=30, x1=482, foam=False)
@@ -83,6 +86,12 @@ def whale(t):
     b.stroke(m.inset(8), lin((90, 150), (330, 330), (0, "#e6f6ff", 1), (0.5, "#e6f6ff", 0.2), (1, "#e6f6ff", 0)), 7)
     bl = t.layer("belly", root)
     bl.clip(m)
+    # The moving caustic stays on the whale, even when the tail comes up.
+    glint = bl.group(d=B(lambda f: (14*math.sin(TAU*f/END), 4*math.cos(TAU*2*f/END)), 6))
+    glint.fill(spline((72, 254), (140, 180), (222, 175), (295, 208), (212, 203), (137, 219)),
+               lin((95, 190), (272, 228), (0, "#b3ffff", 0.88), (1, "#68d3ff", 0.03)))
+    for dx, dy, r in ((116, 244, 11), (140, 230, 6), (103, 273, 5)):
+        glint.fill(ell(dx, dy, r, r*0.55, -34), "#defdff", o=82)
     belly = spline((40, 316, 0), (120, 330), (210, 322), (300, 330), (372, 372, 0), (300, 430), (160, 430), (40, 400))
     bl.fill(belly, lin((200, 316), (200, 410), "#ffffff", "#d7ecff", "#9cc4ee"))
     bl.stroke(belly, blue.dark, 6, o=55)
@@ -159,6 +168,13 @@ def ant(t):
     bx = t.layer("block", load)
     glow(bx, (250, 170), 190, "#49b4ff", 0.42)
     cube(bx, 250, 178, 116, enamel("#2f8cff"), edge=5, w=9)
+    # Translucent stacked packets on the top face, offset in depth.
+    for i in range(3):
+        cap = bx.group(d=B(lambda f, i=i: (0, -i*(8 + 4*math.sin(TAU*3*f/END))), 4))
+        lid = poly((250, 85), (328, 128), (250, 170), (172, 128), r=6)
+        cap.stroke(lid, "#2971dd", 6)
+        cap.fill(lid, lin((191, 102), (278, 158), "#ecffff", "#59e8ff", "#4495ff"))
+        cap.stroke(arc(250, 128, 26, 13, 0, 360, 6), "#ffffff", 6)
     up = poly((-30, 26), (-30, -8), (-56, -8), (0, -62), (56, -8), (30, -8), (30, 26), r=5)
     for side, shade in ((-1, 0.0), (1, 0.25)):
         # The arrow of what is given, lying on each side of the block.
@@ -227,6 +243,9 @@ def squirrel(t):
         p = poly((c[0] + 40 * math.cos(a), c[1] + 40 * math.sin(a)), (c[0] + (R - 10) * math.cos(a), c[1] + (R - 10) * math.sin(a)), closed=False)
         wheel.stroke(p, BRONZE.dark, 9, o=75)
         wheel.stroke(p, "#d58c57", 3.6, o=70)
+        # A bright peg travels with every other spoke.
+        if i % 2 == 0:
+            jewel(wheel, c[0] + (R-37)*math.cos(a), c[1] + (R-37)*math.sin(a), 10, "#21c4ea", BRONZE)
     for i in range(24):
         a = TAU * (i + 0.5) / 24
         wheel.fill(ell(c[0] + R * math.cos(a), c[1] + R * math.sin(a), 5), "#ffe6c8")
@@ -291,7 +310,18 @@ def black_cat(t):
     ground(t, y=484, r=170)
     back = t.layer("halo", pivot=(256, 250), s=B(lambda f: (100 + sway(4, 2)(f),) * 2, 6))
     glow(back, (256, 236), 236, "#9a6bff", 0.5)
-    brick = enamel("#b4552f")
+    # A lucky cat on an unlucky night. Two little bats beat their wings behind it.
+    for side in (-1, 1):
+        bat = t.layer("bat", pivot=(0, 0), d=B(lambda f, s=side: (256+s*(170+8*math.sin(TAU*f/END)),
+                      118+30*s + 27*math.sin(TAU*2*f/END+s)), 4), r=side*20)
+        for s in (-1, 1):
+            wing = bat.group(r=B(wave(24*s, 6, 0.17*side), 3))
+            path = svg("M0 0 Q15 -20 40 -16 Q31 -3 39 9 Q28 5 20 17 Q10 10 0 16 Z")[0]
+            wing.fill(path.scale(s, 1, (0, 0)), "#9d72ed")
+        bat.fill(ell(0, 6, 10, 14), "#613ca6")
+        for s in (-1, 1):
+            bat.fill(ell(s*4, 3, 2.4), "#ffd579")
+    brick = enamel("#9f4b51")
     w = t.layer("wall")
     wall = rrect(76, 372, 360, 108, 12)
     w.stroke(wall, brick.dark, 16)
@@ -345,6 +375,7 @@ def black_cat(t):
     h = t.layer("head", hd)
     face = spline((256, 76), (322, 88), (360, 136), (350, 192), (306, 228), (256, 236), (206, 228), (162, 192), (152, 136), (190, 88))
     part(h, face, fur, w=7, edge=8)
+    h.fill(spark_path(16, 0.35).move(256, 96), "#ffce78")
     look = B(lambda f: (keyed((0, 0), (40, 0), (54, -6), (96, -6), (116, 6), (142, 6), (158, 0), (END, 0))(f), 0), 3)
     for s in (-1, 1):
         eye(h, 256 + s * 45, 148, 28, blinks(26, 104, 168), look, iris="#ffd02e", ring_="#0f0a18", slit=0.5)
@@ -395,6 +426,10 @@ def frog(t):
     c.stroke(top, red.dark, 13)
     c.fill(top, lin((114, 276), (398, 340), *red.fill))
     c.stroke(poly((128, 288), (380, 288), closed=False), "#ffb3b0", 5, o=80)
+    for sgn in (-1, 1):
+        x = 256 + sgn*113
+        for i in range(3):
+            c.fill(spark_path(12, 0.34).move(x, 372 + i*30), "#ec3f63" if i == 1 else "#fcb050")
     num_ = text("29", FONT, 124, 254, 402, -6)
     c.stroke(num_, "#7a0f1c", 14)
     c.fill(num_, lin((180, 350), (330, 456), "#ff6a68", "#ec2f3d", "#b0142a"))
@@ -454,6 +489,9 @@ def frog(t):
         q.fill(ell(x, 102, 18, 13), "#14101c")
         q.fill(ell(x - 8, 95, 6.5), "#ffffff")
         q.fill(ell(x + 8, 108, 3), "#ffffff", o=80)
+    smile = h.group(pivot=(256, 187), s=B(lambda f: (100, 8 + 100*air(f)), 2))
+    smile.fill(spline((208, 180, 0), (256, 188), (304, 180, 0), (276, 214), (236, 214)), "#592841")
+    smile.fill(ell(256, 208, 21, 8), "#fd7a95")
     h.stroke(spline((176, 160), (214, 184), (256, 190), (298, 184), (336, 160), closed=False), green.dark, 8)
     for s in (-1, 1):
         h.fill(ell(256 + s * 10, 150, 3.6, 3), green.dark)

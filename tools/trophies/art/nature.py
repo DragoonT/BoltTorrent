@@ -2,7 +2,7 @@
 from art import trophy
 from parts import *  # noqa: F403
 
-LEAF = enamel("#4cc33f")
+LEAF = enamel("#41c942")
 
 
 def big_leaf(g, x, y, l, w, ang, mat=LEAF, curl=0.0, line=8):
@@ -13,6 +13,15 @@ def big_leaf(g, x, y, l, w, ang, mat=LEAF, curl=0.0, line=8):
     vein = spline((0, -l * 0.04), (curl * w * 0.2, -l * 0.45), (curl * w * 0.8, -l * 0.86), closed=False).rot(ang, (0, 0)).move(x, y)
     g.stroke(p, mat.dark, line * 2 - 1)
     body(g, p, mat, w=line - 2, edge=5, ang=ang * 0.4 + 60)
+    if l > 90:
+        # A broad highlight along one fold of the leaf and a bead of dew.
+        fold = join(vein, Path([p.pts[2], p.pts[3], p.pts[0]], False))
+        g.fill(fold, lin(*diag(p.bbox(), 80), (0, "#ffff92", 0.49), (1, "#b3ff4b", 0.04)))
+        px, py = p.pts[1][:2]
+        dx, dy = lerp(x, px, 0.54), lerp(y, py, 0.54)
+        q = w * 0.098
+        g.fill(ell(dx, dy+1, q, q*0.92), rad((dx, dy-q*0.6), q*1.6, "#d8ffff", "#3cae8c", "#dbff84"))
+        g.fill(ell(dx-q*0.27, dy-q*0.35, q*0.38, q*0.25, -25), "#ffffff")
     g.stroke(vein, mat.dark, 5, o=70)
     g.stroke(vein.move(2, 2), mat.hi, 2.6, o=55)
     return p
@@ -67,6 +76,9 @@ def sprout(t):
     front.stroke(arc(256, 327, 112, 28, 14, 166, 8), "#ffe6d0", 5, o=90)
     # An arrow up: it was given, not taken.
     sign = poly((256, 384), (286, 416), (268, 416), (268, 446), (244, 446), (244, 416), (226, 416), r=5)
+    for sx in (-1, 1):
+        side = 256 + sx * 60
+        front.fill(poly((side, 398), (side + 9, 414), (side, 430), (side - 9, 414), r=3), "#ffe2a6")
     front.stroke(sign, clay.dark, 11, o=80)
     front.fill(sign, lin((226, 384), (286, 446), "#fff3e4", "#ffe0c2"))
     for a, b in ((8, 44), (124, 164)):
@@ -83,6 +95,11 @@ def sprout(t):
 
 def tuft(t, tree, name, cx, cy, r, col, ph, k=1.0, n=9):
     """A round of leaves with a scalloped edge that breathes."""
+    # The tree house grows in blue-green foliage. The high island catches the sunset.
+    if t.key == "veteran_2":
+        col = tone(col, -0.035, 1, 34)
+    elif t.key == "veteran_3":
+        col = tone(col, 0, 1.08, -14 if ph < 5 else 0)
     mat = enamel(col)
     sw = (lambda f, k=1.0, p=0.0: k * math.sin(TAU * (f / END + p)))
 
@@ -97,9 +114,16 @@ def tuft(t, tree, name, cx, cy, r, col, ph, k=1.0, n=9):
     m = Morph(at, 9)
     l.stroke(m, mat.dark, 16)
     l.fill(m, rad((cx - r * 0.4, cy - r * 0.5), r * 1.9, (0, mat.fill[0]), (0.4, col), (1, mat.lo)))
-    for i, (dx, dy) in enumerate(((-0.45, -0.35), (0.1, -0.5), (0.5, -0.15), (-0.15, 0.05), (-0.55, 0.2), (0.3, 0.35))):
+    # Clusters of new leaves catch the light above the dark canopy.
+    for j in range(3):
+        x = cx + (j-1)*r*0.48
+        y = cy - (0.22 if j != 1 else 0.46)*r
+        sprig = l.group(pivot=(x, y), r=B(wave(10, 2, ph + j*0.17), 6))
+        for side in (-1, 1):
+            sprig.fill(leaf(x, y, side * 50, 0.31*r, 0.16*r), mix(col, mat.hi, 0.78), o=91)
+    for dx, dy in ((-0.15, 0.05), (-0.55, 0.2), (0.3, 0.35)):
         x, y, q = cx + dx * r, cy + dy * r, r * 0.17
-        l.stroke(arc(x, y, q, q * 0.8, 195, 330, 3), mat.hi if i < 3 else mat.dark, 6, o=75 if i < 3 else 45)
+        l.stroke(arc(x, y, q, q * 0.8, 195, 330, 3), mat.dark, 5, o=42)
     return l
 
 
@@ -126,6 +150,13 @@ def oak(t):
     hole = ell(260, 342, 14, 20)
     tr.stroke(hole, bark.dark, 9)
     tr.fill(hole, lin((250, 322), (270, 362), "#1f0f06", "#4a2a14"))
+    for dx in (-6, 6):
+        peek = tr.group(pivot=(260+dx, 342), s=K((0, (100, 8)), (44, (100, 8)), (53, (100, 100)),
+                        (98, (100, 100)), (102, (100, 5)), (108, (100, 100)), (130, (100, 100)), (142, (100, 8))))
+        peek.fill(ell(260+dx, 342, 4, 6), "#ffef9a")
+    for x, y, size in ((146, 446, 14), (186, 456, 9), (347, 439, 13)):
+        hill.fill(star(x, y, size, size*0.46, 6, round_out=4), "#ffffed")
+        hill.fill(ell(x, y, size*0.34), "#ffb400")
     # A lodger looks out of the hollow now and then.
     eyes = B(lambda f: (100, 100 * (smooth((f - 58) / 6) * (1 - smooth((f - 92) / 5)) * (1 - 0.95 * smooth((f - 74) / 3) * (1 - smooth((f - 79) / 3))) + 0.001)), 2)
     g = tr.group(pivot=(260, 342), s=eyes)
@@ -223,6 +254,12 @@ def lifebuoy(t):
         for a in (a0, a1):
             q = math.radians(a)
             l.stroke(poly((c[0] + r * math.cos(q), c[1] + r * math.sin(q)), (c[0] + R * math.cos(q), c[1] + R * math.sin(q)), closed=False), "#7a0f1c", 6, o=80)
+    # Blue piping and brass eyelets at the four rope attachments.
+    for a in range(0, 360, 90):
+        tab = l.group(pivot=c, r=a)
+        tab.stroke(arc(*c, mid, mid, -13, 13), "#104799", 29)
+        tab.stroke(arc(*c, mid, mid, -13, 13), "#369ef8", 19)
+        jewel(tab, c[0] + mid, c[1], 12, "#2063cb")
     # Round like a tyre: light on the upper left of the tube, shade inside and below.
     l.fill(ring_, rad(c, R, (r / R, "#3a0a18", 0.55), (r / R + 0.14, "#3a0a18", 0.06), (0.74, "#ffffff", 0.28), (0.86, "#3a0a18", 0.0), (1, "#3a0a18", 0.5)))
     l.stroke(arc(*c, mid + 14, mid + 14, 186, 290, 6), "#ffffff", 13, o=80)
@@ -284,6 +321,11 @@ def cloche(t):
     # The last seed itself, a drop of light at the tip.
     halo = t.layer("seed light", plant, pivot=(256, 210), s=B(lambda f: (100 + 14 * breath(f),) * 2, 5))
     glow(halo, (256, 206), 108, "#fff3a0", 0.95)
+    for side in (-1, 1):
+        petals = t.layer("golden husk", plant, pivot=(256, 248), r=B(wave(side * 9, 2, 0.2), 3))
+        for j in range(2):
+            p = leaf(256, 248, side * (38 + j * 26), 95 - 22 * j, 32 - 6 * j)
+            body(petals, p, GOLD, w=6, edge=4)
     sd = t.layer("seed", plant, pivot=(256, 236), r=B(lambda f: 5 * math.sin(TAU * f / END + 1), 6))
     seed = Path([(256, 152, 250, 164, 262, 164), (294, 214, 294, 186, 294, 240), (256, 254, 280, 254, 232, 254), (218, 214, 218, 240, 218, 186)])
     gold = enamel("#ffc531")

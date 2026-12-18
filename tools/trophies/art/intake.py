@@ -53,12 +53,17 @@ def first_download(t):
     back.fill(hole, lin((256, 204), (256, 326), "#2e1606", "#5b3112", "#7d4a20"))
     glow(back, (256, 270), 150, "#49b4ff", 0.6, opacity=B(lambda f: 45 + 55 * smooth((f - 40) / 18) * smooth((126 - f) / 50), 4))
 
-    y = keyed((0, 0), (20, -26, "in"), (hit, 244, "hold"), (104, -190, "out"), (134, 12), (156, -4), (END, 0))
+    y = keyed((0, 0), (20, -26, "in"), (hit, 244, "hold"), (104, 132, "out"), (134, -17), (156, 5), (END, 0))
     turn = keyed((0, 0), (hit, 0, "hold"), (104, -150, "out"), (150, 0), (END, 0))
     arrow = t.layer("arrow", pivot=(256, 140), d=B(lambda f: (0, y(f) + 5 * math.sin(TAU * 2 * f / END) * (1 if f < 20 or f > 150 else 0)), 2),
                     s=B(lambda f: ((92 if f < 88 else 92 * smooth((f - 92) / 26)) * (1 - 0.1 * smooth((f - 30) / 20) * (f < 80)),
                                    (92 if f < 88 else 92 * smooth((f - 92) / 26)) * (1 + 0.14 * smooth((f - 30) / 20) * (f < 80))), 2))
-    arrow.clip(None)
+    # A pulse travels out of the box when the arrow hits.
+    for start in (hit, hit + 8):
+        echo = t.layer("impact", box, pivot=(256, 257), ip=start, op=start + 27,
+                       s=K((start, (15, 15), "out"), (start + 27, (115, 115))),
+                       o=K((start, 100), (start + 27, 0)))
+        echo.stroke(ell(256, 257, 144, 44), "#93f5ff", 9)
     yaw = (lambda f: turn(f) + 9 * math.sin(TAU * f / END) * (1 if f < 20 or f > 120 else 0.3))
     a = arrow_down(256, 140)
     face = slab(arrow, (256, 140), a, 34, yaw, BLUE, w=15, n=5, step=2)
@@ -70,10 +75,20 @@ def first_download(t):
     front = t.layer("front", box)
     left, right = poly(L, C, C2, (*L2, 12)), poly(C, R, (*R2, 12), C2)
     front.stroke([left, right], CARD.dark, 15)
-    front.fill(left, lin(L, C2, "#e9b071", "#cf8f4e", "#b87638"))
-    front.fill(right, lin(C, R2, "#b3743a", "#96592a", "#7b451e"))
+    front.fill(left, lin(L, C2, "#ffd687", "#ffa93c", "#eb7325"))
+    front.fill(right, lin(C, R2, "#ed8532", "#ce5825", "#85331b"))
     front.stroke(poly((L[0] + 8, L[1] + 12), (C[0], C[1] + 9), (R[0] - 8, R[1] + 12), closed=False), "#ffe2b5", 5, o=90)
     front.stroke(poly((256, 336), (256, 464), closed=False), "#ffdcaa", 4, o=60)
+    # Airmail label and its perforation follow the perspective of the cardboard.
+    label = front.group(pivot=(180, 388), r=-5)
+    def paper(p):
+        return p.map(lambda x, y: (x, y + (x - 182) * 0.53))
+    sticker = paper(rrect(142, 363, 83, 49, 6))
+    label.stroke(sticker, "#884018", 7)
+    label.fill(sticker, "#fff3d4")
+    for i, width in enumerate((5, 2, 6, 3, 5, 2, 4)):
+        x = 155 + 9 * i
+        label.stroke(paper(poly((x, 374), (x, 396), closed=False)), "#623242", width)
     # The tape, and the mark of what came.
     front.fill(poly((146, 286), (192, 303), (192, 350), (178, 338), (164, 344), (146, 328)), "#f7e3bd", o=90)
     badge = arrow_down(0, 0, 0.42, 4)
@@ -117,6 +132,25 @@ def magnet(t, mat, tip, root, r=104, w=76, leg=118, cy=318, coil=None):
         p = poly((x - w / 2, cy - leg - 44), (x + w / 2, cy - leg - 44), (x + w / 2, cy - leg + 22), (x - w / 2, cy - leg + 22), r=7)
         l.stroke(p, tip.dark, 15)
         body(l, p, tip, ang=20, w=5, edge=5)
+        y = cy - leg - 12
+        l.stroke(poly((x - 22, y), (x + 22, y), closed=False), tip.dark, 10)
+        if side < 0:
+            l.stroke(poly((x, y - 18), (x, y + 18), closed=False), tip.dark, 10)
+        glow(l, (x, y - 28), 56, "#94f7ff" if tip is not SILVER else "#fff9cc", 0.72,
+             opacity=B(wave(44, 4, side * 0.12, 55), 4))
+    if mat is BRONZE:
+        # Two painted bands and an inset horseshoe inside the copper casting.
+        for side in (-1, 1):
+            x = cx + side * r
+            body(l, rrect(x - 41, 231, 82, 32, 7), enamel("#17c5c6"), ang=0, w=6, edge=4)
+        l.stroke(arc(cx, cy, r, r, 5, 175), mat.dark, 14)
+        l.stroke(arc(cx, cy, r, r, 5, 175), "#ffedb9", 7)
+    elif mat is SILVER:
+        # Flash at each catch, after the current jumps the gap.
+        bolt = poly((265, 374), (227, 426), (249, 426), (245, 456), (286, 405), (263, 405), r=3)
+        l.stroke(bolt, "#182f80", 12)
+        l.fill(bolt, lin((245, 396), (262, 440), "#8dfdff", "#2666ff"))
+        l.fill(bolt, "#ffffff", o=B(lambda f: 94 * abs(recoil(f, (50, 74, 96, 122, 146, 168))), 2))
     for a, b in ((34, 76), (122, 162)):
         shine(l, u, u.bbox(), a, b, 0.75)
     return l
@@ -151,11 +185,11 @@ def recoil(f, beats=(58, 100, 148)):
 
 @trophy("downloads_10")
 def downloads_10(t):
-    t.poster = 30
+    t.poster = 22
     ground(t, y=486, r=128)
     root = t.null("root", pivot=(256, 440), d=B(lambda f: (0, 9 * recoil(f)), 3), r=B(lambda f: -14 + 2.5 * math.sin(TAU * f / END) + 5 * recoil(f), 3), s=(100, 100))
     pull_waves(t, root, 256, 250, "#ffb27a", 2)
-    fall(t, root, ((150, 20, 0), (330, -10, 42), (244, 0, 90), (372, 30, 118)), (BLUE, enamel("#34c77b"), enamel("#ffb52e")), (256, 300), 25)
+    fall(t, root, ((168, 55, 0), (330, 64, 42), (244, 34, 90), (366, 69, 118)), (BLUE, enamel("#34c77b"), enamel("#ffb52e")), (256, 300), 25)
     magnet(t, BRONZE, SILVER, root)
     spark(t, 130, 178, 8, 36, parent=root)
     spark(t, 398, 372, 112, 36, parent=root)
@@ -163,7 +197,7 @@ def downloads_10(t):
 
 @trophy("downloads_100")
 def downloads_100(t):
-    t.poster = 98
+    t.poster = 100
     ground(t, y=486, r=128)
     root = t.null("root", pivot=(256, 440), d=B(lambda f: (0, 8 * recoil(f, (44, 74, 104, 134, 158))), 3),
                   r=B(lambda f: 12 + 2.5 * math.sin(TAU * f / END) - 4 * recoil(f, (44, 74, 104, 134, 158)), 3), s=(100, 100))
@@ -177,11 +211,11 @@ def downloads_100(t):
                 g.stroke(p, "#6a2c08", 8)
                 g.fill(p, lin((x - 47, y), (x + 47, y + 20), "#f7a160", "#ffd9b0", "#e07b34", "#a04a14"))
                 g.stroke(poly((x - 34, y + 6), (x + 6, y + 6), closed=False), "#fff1de", 3.4, o=90)
-    fall(t, root, ((120, 0, 0), (300, -30, 24), (400, 30, 46), (210, -20, 72), (350, -10, 96), (140, 20, 118)),
+    fall(t, root, ((120, 74, 0), (300, 50, 24), (354, 53, 46), (210, 63, 72), (330, 46, 96), (140, 74, 118)),
          (BLUE, enamel("#b65cff"), enamel("#34c77b"), enamel("#ff5a6b")), (256, 300), 22, 50)
     # Sparks of current jump between the poles.
-    for j, (a, b) in enumerate(((0, 20), (30, 50), (64, 84), (96, 116), (126, 146), (154, 178))):
-        l = t.layer("arc", root, pivot=(256, 178), ip=a, op=b, o=K((a, 100, "hold"), (a + 5, 35, "hold"), (a + 8, 100, "soft"), (b, 0)))
+    for j, (a, b) in enumerate(((3, 20), (30, 50), (64, 84), (96, 116), (126, 146), (154, 178))):
+        l = t.layer("arc", root, pivot=(256, 178), ip=a, op=b, o=K((a, 0, "out"), (a + 3, 100), (a + 5, 35, "hold"), (a + 8, 100, "soft"), (b, 0)))
         pts = [(192 + 128 * i / 7, 178 + (0 if i in (0, 7) else (17 if (i + j) % 2 else -17) * (0.6 + 0.4 * math.sin(i * 3 + j * 2)))) for i in range(8)]
         z = poly(*pts, closed=False)
         glow(l, (256, 178), 92, "#58b8ff", 0.75)
@@ -211,7 +245,7 @@ def barrel(t):
                     r=B(lambda f, i=i: (-12, 14, 4, 10, -10)[i] + ring(f, 94, 10 * (-1) ** i, 36, 0.06) * clamp((END - f) / 24), 4))
         cube(l, x, y, (31, 30, 34, 30, 30)[i], mats[i])
     # One block jumps out, turns over and drops back.
-    path = [(256, 150), (262, 70), (268, 36), (274, 48), (278, 96), (276, 176)]
+    path = [(256, 150), (262, 70), (268, 51), (274, 59), (278, 96), (276, 176)]
     l = t.layer("jump", root, pivot=(0, 0), ip=82, op=140, d=K(*[(82 + round(58 * i / 5), p, "lin") for i, p in enumerate(path)]),
                 r=K((82, 0, "soft"), (140, 300)), s=K((82, (80, 80), "out"), (92, (100, 100), "hold"), (140, (100, 100))))
     cube(l, 0, 0, 28, mats[2])
@@ -234,6 +268,13 @@ def barrel(t):
             x, y = 256 + r0 * math.cos(q), (y0 + y1) / 2 + 31 * math.sin(q)
             side.fill(ell(x, y, 6.4), BRONZE.dark)
             side.fill(ell(x - 1, y - 1.4, 3.6), BRONZE.hi)
+    # Brand on the widest stave.
+    stamp = arrow_down(256, 350, 0.47, 7)
+    side.stroke(stamp.move(0, 3), "#ffc86a", 7, o=60)
+    side.fill(stamp, "#713217")
+    for sgn in (-1, 1):
+        for n in range(3):
+            side.fill(leaf(256 + sgn * (42 + n * 9), 377 - n * 23, sgn * (69 - n * 10), 30, 12), "#783317")
     rim = arc(256, 196, 118, 32, 0, 180, 8)
     side.stroke(rim, wood.dark, 22)
     side.stroke(rim, lin((138, 196), (374, 200), "#a8662d", "#f0bd80", "#ffd9a6", "#d39452", "#8a4f20"), 9)
@@ -325,6 +366,11 @@ def chest(t):
     for x, y in ((120, 340), (124, 400), (392, 340), (388, 400), (170, 289), (342, 289), (170, 455), (342, 455)):
         front.fill(ell(x, y, 7), SILVER.dark)
         front.fill(ell(x - 1.2, y - 1.6, 4), "#ffffff")
+    for sgn in (-1, 1):
+        x = 256 + sgn * 75
+        jewel(front, x, 370, 16, "#23e5cf")
+        for j in range(2):
+            front.stroke(arc(x, 370, 26 + j * 11, 26 + j * 11, 45, 135), "#ffbf3e", 5)
     lock = poly((222, 278), (290, 278), (290, 336), (256, 360), (222, 336), r=10)
     front.stroke(lock, GOLD.dark, 14)
     body(front, lock, GOLD, w=5, edge=5)
