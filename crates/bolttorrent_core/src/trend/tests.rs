@@ -60,6 +60,14 @@ fn seconds_add_up_in_every_span_with_the_peak_of_ten_seconds() {
     }
     // Only what was asked for.
     assert_eq!(t.window(ChartSpan::Hours3, NOON + 30, NOON + 39)[0].up, 50 * MB);
+    // The first second of a step is no peak, however fast; the step is, once it has gone on.
+    second(&mut t, NOON + 120, 90 * MB);
+    let top = |t: &Trend, at| t.history(ChartSpan::Hours3, at).peak_up.into_iter().max();
+    assert_eq!(top(&t, NOON + 120), Some(5 * MB));
+    for i in 121..130 {
+        second(&mut t, NOON + i, 0);
+    }
+    assert_eq!(top(&t, NOON + 129), Some(9 * MB));
     assert!(t.window(ChartSpan::Hours3, NOON - 900, NOON - 1).is_empty());
 }
 

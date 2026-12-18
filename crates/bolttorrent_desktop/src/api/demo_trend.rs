@@ -189,7 +189,8 @@ impl State {
                 for (_, p) in fastest.range(at..at + step) {
                     peak = std::array::from_fn(|i| peak[i].max(p[i]));
                 }
-                fastest.insert(at, peak);
+                let mean = if secs >= 5 { [up, air_up, down].map(|v| v / secs) } else { [0; 3] };
+                fastest.insert(at, std::array::from_fn(|i| peak[i].max(mean[i])));
                 self.trend.fill(step, at, secs.max(1), moved, peak, &parts);
             }
         }

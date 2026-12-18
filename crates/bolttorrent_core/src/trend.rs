@@ -338,6 +338,9 @@ impl Default for Trend {
     }
 }
 
+/// Fewer seconds of a ten-second step than this are no peak: one fast second is not.
+const PEAK_SECS: u64 = 5;
+
 impl Trend {
     // ---- counting --------------------------------------------------------------------------------
 
@@ -410,7 +413,9 @@ impl Trend {
         let Some(over) = self.ten.replace(now).filter(|&ten| ten != now) else {
             return;
         };
-        let Some(rates) = self.tiers[0].find(over).filter(|s| s.secs >= 5).map(|s| s.rates()) else {
+        let Some(rates) =
+            self.tiers[0].find(over).filter(|s| s.secs >= PEAK_SECS).map(|s| s.rates())
+        else {
             return;
         };
         for tier in &mut self.tiers[1..] {
@@ -612,7 +617,8 @@ impl Trend {
             };
             h.secs[i] = s.secs as u32;
             [h.up[i], h.air_up[i], h.down[i], h.disk[i]] = s.moved.values();
-            let rates = s.rates();
+            // A step that has only begun says nothing of a peak yet, as in the longer steps.
+            let rates = if s.secs >= PEAK_SECS { s.rates() } else { [0; 3] };
             let peak: [u64; 3] = std::array::from_fn(|k| s.peak[k].max(rates[k]));
             [h.peak_up[i], h.peak_air_up[i], h.peak_down[i]] = peak;
         }
