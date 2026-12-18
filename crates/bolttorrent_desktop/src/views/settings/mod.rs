@@ -2189,7 +2189,7 @@ impl SettingsView {
             .rounded(theme::r(8.))
             .bg(p.raise_2)
             .border_1()
-            .border_color(if search_focused { p.k } else { p.line })
+            .border_color(if search_focused { p.text_3 } else { p.line })
             .flex()
             .items_center()
             .gap(px(7.))

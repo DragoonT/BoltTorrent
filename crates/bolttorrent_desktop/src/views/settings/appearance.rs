@@ -940,7 +940,7 @@ impl SettingsView {
             .border_color(if bad {
                 p.red
             } else if focused {
-                p.k
+                p.text_3
             } else {
                 p.line_2
             })
@@ -1141,7 +1141,7 @@ impl SettingsView {
             .rounded(theme::r(7.))
             .bg(ui::field_bg(p))
             .border_1()
-            .border_color(if open { p.k } else { p.line_2 })
+            .border_color(if open { p.text_3 } else { p.line_2 })
             .flex()
             .items_center()
             .gap(px(8.))

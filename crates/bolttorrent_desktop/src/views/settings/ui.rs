@@ -2498,7 +2498,7 @@ pub fn num_box(
         .border_color(if bad {
             p.red
         } else if focused {
-            p.k
+            p.text_3
         } else {
             p.line_2
         })
@@ -2573,7 +2573,7 @@ pub fn text_box_inert(
         .border_color(if bad {
             p.red
         } else if focused {
-            p.k
+            p.text_3
         } else {
             p.line_2
         })
@@ -2609,7 +2609,7 @@ pub fn text_area(focused: bool, bad: bool, p: &Palette) -> Div {
         .border_color(if bad {
             p.red
         } else if focused {
-            p.k
+            p.text_3
         } else {
             p.line_2
         })
