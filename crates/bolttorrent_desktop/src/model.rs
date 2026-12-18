@@ -16,7 +16,8 @@ use gpui_kit::{AsyncApp, Context, EventEmitter, Task, WeakEntity};
 
 use crate::{
     api::{
-        AfterDone, AppSettings, Award, AwardState, Backend, BackendEvent, Call, DailyHistory,
+        AfterDone, AppSettings, Award, AwardState, Backend, BackendEvent, Call, ChartSpan,
+        DailyHistory,
         DayTotal, EngineEvent, EngineOptions, EngineSettings, EventKind, History, Kind, Link,
         LogLine, Snapshot, Source, SpeedMode, StateName, ThemePref, Torrent, WindowShare,
     },
@@ -425,6 +426,8 @@ pub struct StartOptions {
     pub section: Option<SettingsSection>,
     /// "a-b": minutes ago, from and to.
     pub brush: Option<(u64, u64)>,
+    /// `chart=30m|3h|12h|24h|7d|30d`: the span of the speed chart (and of Classic's speed tab).
+    pub chart: Option<ChartSpan>,
     /// The search window's query.
     pub q: Option<String>,
     /// `src=none`: the add dialog opens on its first step.
@@ -464,7 +467,12 @@ pub struct RaisePanel(pub Panel);
 pub struct AppModel {
     backend: Arc<dyn Backend>,
     pub snap: Option<Arc<Snapshot>>,
+    /// The last half hour, second by second.
     pub history: Option<History>,
+    /// The longer histories the charts show now (`model_chart.rs`), and how many times a chart
+    /// was asked for another one.
+    pub(crate) trends: Vec<(ChartSpan, History)>,
+    pub(crate) chart_turn: u32,
     /// What each download received minute by minute, counted by the window (`Received`).
     pub received: HashMap<String, Received>,
     /// The engine's journal, newest first.
@@ -682,6 +690,8 @@ impl AppModel {
             search: String::new(),
             brush: None,
             shares: None,
+            trends: Vec::new(),
+            chart_turn: 0,
             gate: None,
             inbox: Vec::new(),
             gate_at: 1,
@@ -986,8 +996,13 @@ impl AppModel {
         let rx = b.events();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let first =
-                futures::future::try_join4(b.snapshot(), b.history(), b.app_settings(), b.logs())
-                    .await;
+                futures::future::try_join4(
+                    b.snapshot(),
+                    b.history(ChartSpan::HalfHour),
+                    b.app_settings(),
+                    b.logs(),
+                )
+                .await;
             let ok = this.update(cx, |m, cx| match first {
                 Ok((snap, history, app, logs)) => m.connected(snap, history, app, logs, cx),
                 Err(e) => {
@@ -1019,7 +1034,11 @@ impl AppModel {
                     .timer(Duration::from_secs(60))
                     .await;
                 let Ok(daily) = b.daily().await else { continue };
-                if this.update(cx, |m, cx| m.set_daily(daily, cx)).is_err() {
+                let told = this.update(cx, |m, cx| {
+                    m.set_daily(daily, cx);
+                    m.load_trends(cx);
+                });
+                if told.is_err() {
                     break;
                 }
             }
@@ -1042,6 +1061,7 @@ impl AppModel {
         self.snap = Some(Arc::new(snap));
         self.settle_mode();
         self.history = Some(history);
+        self.load_trends(cx);
         crate::format::set_eta_seconds(app.eta_seconds);
         self.app = Some(app.clone());
         // Locked when it last closed, and there is no password any more: nothing to ask for.
@@ -1108,11 +1128,13 @@ impl AppModel {
                 );
                 if !news && !due {
                     self.settle_engine_edits();
+                    self.note_trends(&s, cx);
                     self.history = with_sample(self.history.take(), &s);
                     self.note_received(&s);
                     return;
                 }
                 crate::format::set_eta_seconds(self.app.as_ref().is_some_and(|a| a.eta_seconds));
+                self.note_trends(&s, cx);
                 self.history = with_sample(self.history.take(), &s);
                 self.note_received(&s);
                 if let Some(tray) = cx.try_global::<crate::tray::Tray>() {
@@ -1666,7 +1688,7 @@ impl AppModel {
         self.shares = None;
         cx.notify();
         let Some(b) = brush else { return };
-        let call = self.backend.window(b.from, b.to);
+        let call = self.backend.window(self.chart_span(), b.from, b.to);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             if let Ok(shares) = call.await {
                 let _ = this.update(cx, |m, cx| {
@@ -2340,6 +2362,11 @@ impl AppModel {
                 });
             }),
         );
+    }
+
+    /// The window's own window.json, where it has one.
+    pub(crate) fn prefs_path(&self) -> Option<PathBuf> {
+        self.prefs_path.clone()
     }
 
     /// A window.json of a test's own, for what the window saves by itself.
@@ -3124,6 +3151,11 @@ impl AppModel {
         if !bulk.is_empty() {
             self.picked = bulk;
         }
+        if o.chart.is_some() {
+            self.prefs.charts.tile = o.chart.unwrap_or_default();
+            self.prefs.charts.pane = o.chart;
+            self.load_trends(cx);
+        }
         if let (Some((a, b)), Some(h)) = (o.brush, &self.history) {
             let end = h.end_unix;
             let brush = Brush {
@@ -3244,10 +3276,13 @@ pub fn with_sample(h: Option<History>, s: &Snapshot) -> Option<History> {
     if h.up.is_empty() {
         return Some(History {
             end_unix: smp.at_unix,
+            step: 1,
+            secs: vec![1],
             up: vec![smp.up],
             air_up: vec![smp.air_up],
             down: vec![smp.down],
             disk: vec![smp.disk],
+            ..History::default()
         });
     }
     let gap = ((smp.at_unix - h.end_unix) as usize).min(SPAN);
@@ -3258,6 +3293,12 @@ pub fn with_sample(h: Option<History>, s: &Snapshot) -> Option<History> {
             a.drain(..a.len() - SPAN);
         }
     };
+    // Seconds without news for over a minute: the computer slept through them.
+    let ran = u32::from(gap <= 60);
+    h.secs.extend(std::iter::repeat_n(ran, gap - 1));
+    h.secs.push(1);
+    let over = h.secs.len().saturating_sub(SPAN);
+    h.secs.drain(..over);
     grow(&mut h.up, smp.up);
     grow(&mut h.air_up, smp.air_up);
     grow(&mut h.down, smp.down);
@@ -3291,13 +3332,13 @@ mod tests {
     #[test]
     fn samples_extend_the_history() {
         let demo = DemoBackend::without_clock(Default::default());
-        let h = futures::executor::block_on(demo.history()).unwrap();
+        let h = futures::executor::block_on(demo.history(ChartSpan::HalfHour)).unwrap();
         demo.tick();
         demo.tick();
         let s = futures::executor::block_on(demo.snapshot()).unwrap();
         let h2 = with_sample(Some(h.clone()), &s).unwrap();
         assert_eq!(h2.end_unix, h.end_unix + 2);
-        assert_eq!(h2.up.len(), SPAN);
+        assert_eq!((h2.up.len(), h2.secs.len()), (SPAN, SPAN));
         // The skipped second is a zero, the new one is the sample.
         assert_eq!(h2.up[SPAN - 2], 0);
         assert_eq!(h2.up[SPAN - 1], s.sample.unwrap().up);

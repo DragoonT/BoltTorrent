@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use serde_json::{Map, Value};
 
 use crate::{
-    api::{Kind, ThemePref},
+    api::{ChartSpan, Kind, ThemePref},
     appearance::Appearance,
     i18n::Lang,
     layout::Layout,
@@ -40,6 +40,28 @@ pub struct Prefs {
     /// Seeding through a VPN adapter (Air), a feature for those who publish torrents: shown
     /// or not, as the user chose; `None` until then (`AppModel::air_on`).
     pub air: Option<bool>,
+    /// How much time the speed charts show.
+    pub charts: ChartPrefs,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct ChartPrefs {
+    /// Tablo's speed tile.
+    pub tile: ChartSpan,
+    /// Classic's speed tab; `None`: its five minutes.
+    pub pane: Option<ChartSpan>,
+}
+
+impl ChartPrefs {
+    pub fn save_to(self, path: &std::path::Path) -> anyhow::Result<()> {
+        bolttorrent_services::update_window_json(path, |m| {
+            m.insert("chart_span".into(), self.tile.key().into());
+            m.insert(
+                "speed_tab_span".into(),
+                serde_json::json!(self.pane.map(ChartSpan::key)),
+            );
+        })
+    }
 }
 
 /// The network's tab and the torrent selected in it, for the next start
@@ -234,6 +256,12 @@ impl Prefs {
             },
             locked: m.get("locked").and_then(Value::as_bool).unwrap_or_default(),
             air: m.get("vpn_seeding").and_then(Value::as_bool),
+            charts: ChartPrefs {
+                tile: key("chart_span")
+                    .and_then(ChartSpan::parse)
+                    .unwrap_or_default(),
+                pane: key("speed_tab_span").and_then(ChartSpan::parse),
+            },
         }
     }
 
@@ -243,6 +271,7 @@ impl Prefs {
         self.last = LastOpen::default();
         self.locked = false;
         self.air = None;
+        self.charts = ChartPrefs::default();
     }
 
     /// The saved choices; the file is created with the defaults when it is missing.

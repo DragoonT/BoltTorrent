@@ -31,6 +31,8 @@ mod update;
 mod window;
 #[path = "demo_health.rs"]
 mod health;
+#[path = "demo_trend.rs"]
+mod trend;
 #[path = "demo_search.rs"]
 mod search_plugins;
 
@@ -935,6 +937,8 @@ struct State {
     /// Intake runs on the regular network: the adapter coming and going never touches it.
     intake_link: IntakeLink,
     hist: HistF,
+    /// The longer spans of the chart (`demo_trend.rs`).
+    trend: bolttorrent_core::trend::Trend,
     log: Vec<EngineEvent>,
     events_rev: u64,
     days: Vec<DayTotal>,
@@ -1006,6 +1010,7 @@ impl State {
                 down: Vec::new(),
                 disk: Vec::new(),
             },
+            trend: Default::default(),
             log: Vec::new(),
             events_rev: 1,
             days: Vec::new(),
@@ -1632,6 +1637,7 @@ impl State {
         if scenario == Scenario::Unwell {
             st.make_unwell();
         }
+        st.make_trend();
         st
     }
 
@@ -1810,6 +1816,7 @@ impl State {
         let disk = (prev_down * (0.92 + self.r.next() * 0.1)).floor();
         push_capped(&mut self.hist.disk, disk);
         self.hist.end_unix = now;
+        self.trend_tick();
         if let Some(today) = self.days.last_mut() {
             today.up += up_all as u64;
             today.down += down_all as u64;
@@ -1933,10 +1940,13 @@ impl State {
         let round = |a: &Vec<f64>| a.iter().map(|v| v.round() as u64).collect();
         History {
             end_unix: self.hist.end_unix,
+            step: 1,
+            secs: vec![1; self.hist.up.len()],
             up: round(&self.hist.up),
             air_up: round(&self.hist.air_up),
             down: round(&self.hist.down),
             disk: round(&self.hist.disk),
+            ..History::default()
         }
     }
 
@@ -1958,6 +1968,7 @@ impl State {
                 out.push(WindowShare {
                     info_hash: t.t.info_hash.clone(),
                     name: t.t.name.clone(),
+                    air: t.t.kind == Kind::Air,
                     up: up as u64,
                     down: down as u64,
                     peers_max: peers,
@@ -3399,12 +3410,26 @@ impl Backend for DemoBackend {
         self.now(|s| Ok(s.snap()))
     }
 
-    fn history(&self) -> Call<History> {
-        self.now(|s| Ok(s.history()))
+    fn history(&self, span: ChartSpan) -> Call<History> {
+        self.now(|s| {
+            Ok(match span {
+                ChartSpan::HalfHour => s.history(),
+                long => s.long_history(long),
+            })
+        })
     }
 
-    fn window(&self, from_unix: u64, to_unix: u64) -> Call<Vec<WindowShare>> {
-        self.now(|s| Ok(s.window(from_unix, to_unix)))
+    fn window(&self, span: ChartSpan, from_unix: u64, to_unix: u64) -> Call<Vec<WindowShare>> {
+        self.now(|s| {
+            Ok(match span {
+                ChartSpan::HalfHour => s.window(from_unix, to_unix),
+                long => s.long_window(long, from_unix, to_unix),
+            })
+        })
+    }
+
+    fn upload_days(&self, hash: &str) -> Call<UploadDays> {
+        self.now(|s| Ok(s.upload_days(hash)))
     }
 
     fn engine_events(&self) -> Call<Vec<EngineEvent>> {

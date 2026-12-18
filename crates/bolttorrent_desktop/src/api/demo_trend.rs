@@ -1,0 +1,263 @@
+//! The demo engine's long history (`bolttorrent_core::trend`, the real engine's own store): a
+//! month that looks lived in. Evenings are busier than mornings, most nights the computer is
+//! asleep, downloads come in bursts, and the last hours lead to the speeds of now. Made from the
+//! absolute time, so every span tells the same story.
+
+use bolttorrent_core::trend::{Moved, Part, Trend};
+use chrono::{Datelike as _, Timelike as _};
+
+use super::{MB, Rng, SPAN, Scenario, State};
+use crate::api::{ChartSpan, History, Kind, StateName, UploadDays, WindowShare};
+
+const HOUR: u64 = 3600;
+const DAY: u64 = 86_400;
+/// How much goes on at each hour of the local day, against the busiest one.
+const DAY_SHAPE: [f64; 25] = [
+    0.55, 0.40, 0.26, 0.18, 0.15, 0.14, 0.16, 0.22, 0.30, 0.36, 0.40, 0.42, 0.46, 0.44, 0.42, 0.46,
+    0.54, 0.66, 0.80, 0.94, 1.00, 0.98, 0.88, 0.72, 0.55,
+];
+/// The computer slept for a quarter of an hour not two hours ago.
+const NAP: std::ops::Range<u64> = 5700..6600;
+
+/// A made-up number in 0..1 that is always the same for the same two.
+fn chance(a: u64, b: u64) -> f64 {
+    Rng::new((a as u32).wrapping_mul(0x9e37_79b1) ^ (b as u32).wrapping_mul(0x85eb_ca6b)).next()
+}
+
+/// Noise that passes smoothly from one stretch of `each` seconds to the next, 0..1.
+fn drift(t: u64, each: u64, salt: u64) -> f64 {
+    let (n, f) = (t / each, (t % each) as f64 / each as f64);
+    let f = f * f * (3. - 2. * f);
+    chance(n, salt) * (1. - f) + chance(n + 1, salt) * f
+}
+
+/// What each torrent moves a second at a moment; none while the computer sleeps.
+struct Life {
+    now: u64,
+    from: u64,
+    /// Hash, name, Air's; its share of the upload and of the downloads of those days.
+    who: Vec<(String, String, bool, f64, f64)>,
+    up: f64,
+}
+
+impl Life {
+    fn asleep(&self, t: u64) -> bool {
+        let ago = self.now.saturating_sub(t);
+        if t < self.from || NAP.contains(&ago) {
+            return true;
+        }
+        if ago < 4 * HOUR {
+            return false;
+        }
+        // A trip, then the nights: to bed after one, up by nine, some nights it runs through.
+        if (10 * DAY + 7 * HOUR..11 * DAY + 12 * HOUR).contains(&ago) {
+            return true;
+        }
+        let at = crate::format::local(t);
+        let day = at.num_days_from_ce() as u64;
+        let hour = f64::from(at.hour()) + f64::from(at.minute()) / 60.;
+        let (bed, up) = (0.8 + 1.4 * chance(day, 1), 7.4 + 1.8 * chance(day, 2));
+        chance(day, 3) < 0.75 && (bed..up).contains(&hour)
+    }
+
+    fn shape(t: u64) -> f64 {
+        let at = crate::format::local(t);
+        let (h, f) = (at.hour() as usize, f64::from(at.minute()) / 60.);
+        let day = DAY_SHAPE[h] * (1. - f) + DAY_SHAPE[h + 1] * f;
+        let weekend = if at.weekday().number_from_monday() > 5 { 1.25 } else { 1. };
+        day * weekend * (0.7 + 0.6 * drift(t, DAY, 4))
+    }
+
+    /// Up and down of every torrent, bytes a second.
+    fn at(&self, t: u64, out: &mut [(f64, f64)]) {
+        // The last hours rise to the speeds the window opens with.
+        let near = 1. - (self.now.saturating_sub(t) as f64 / (3. * HOUR as f64)).min(1.);
+        let shape = Self::shape(t) * 0.55 * (1. - near) + near;
+        let noise = 0.62 + 0.5 * drift(t, 1500, 5) + 0.26 * drift(t, 170, 6);
+        // A download or two in a stretch of a few hours, more of them in the evening.
+        let slot = t / (3 * HOUR);
+        let busy = near > 0.4 || chance(slot, 7) < 0.25 + 0.5 * Self::shape(t);
+        let mut sum = (0., 0.);
+        for (i, ((_, _, _, up, down), o)) in self.who.iter().zip(out.iter_mut()).enumerate() {
+            // Who gives the most changes from one part of the day to the next.
+            let turn = 0.25 + 1.5 * drift(t, 5 * HOUR, 20 + i as u64);
+            o.0 = up * (turn * (1. - near) + near);
+            let on = chance(slot, 60 + i as u64) < 0.3 + near;
+            o.1 = if busy && on { down * (0.4 + 0.9 * drift(t, 900, 90 + i as u64)) } else { 0. };
+            sum = (sum.0 + o.0, sum.1 + o.1);
+        }
+        let k = if sum.0 > 0. { self.up * shape * noise / sum.0 } else { 0. };
+        for o in out.iter_mut() {
+            o.0 *= k;
+        }
+    }
+}
+
+impl State {
+    /// Fills every span but the half hour, whose seconds the chart has already (`hist`).
+    pub(super) fn make_trend(&mut self) {
+        self.trend = Trend::default();
+        if self.opts.scenario.empty() {
+            return;
+        }
+        let now = self.now;
+        // On the first day BoltTorrent has run since this morning.
+        let from = match self.opts.scenario {
+            Scenario::FirstDay => now - 5 * HOUR,
+            _ => 0,
+        };
+        let life = Life {
+            now,
+            from,
+            who: self
+                .torrents
+                .iter()
+                .map(|t| {
+                    let air = t.t.kind == Kind::Air;
+                    let up = if t.up_base > 0. { t.up_base } else { 0.06 * MB };
+                    let down = match t.t.state {
+                        _ if air => 0.,
+                        StateName::Downloading => t.down_base,
+                        _ => 2.6 * MB,
+                    };
+                    (t.t.info_hash.clone(), t.t.name.clone(), air, up, down)
+                })
+                .collect(),
+            up: self.torrents.iter().map(|t| t.up_base).sum(),
+        };
+        let mut rates = vec![(0., 0.); life.who.len()];
+        for span in [ChartSpan::Month, ChartSpan::Week, ChartSpan::Day, ChartSpan::Hours3] {
+            let step = span.step();
+            // Looks at a few moments of each step.
+            let looks = (step / 300).clamp(5, 12);
+            let first = (now - span.secs()) / step + 1;
+            for n in first..=now / step {
+                let at = n * step;
+                let (mut ran, mut peak) = (0u64, [0f64; 3]);
+                let mut sums = vec![(0f64, 0f64); life.who.len()];
+                for i in 0..looks {
+                    let t = at + (2 * i + 1) * step / (2 * looks);
+                    if t > now || life.asleep(t) {
+                        continue;
+                    }
+                    ran += 1;
+                    self.rates(&life, t, &mut rates);
+                    let mut all = [0f64; 3];
+                    for ((sum, r), who) in sums.iter_mut().zip(&rates).zip(&life.who) {
+                        *sum = (sum.0 + r.0, sum.1 + r.1);
+                        all[0] += r.0;
+                        all[1] += if who.2 { r.0 } else { 0. };
+                        all[2] += r.1;
+                    }
+                    for (p, v) in peak.iter_mut().zip(all) {
+                        *p = p.max(v);
+                    }
+                }
+                if ran == 0 {
+                    continue;
+                }
+                let secs = ran * step / looks;
+                let each = step as f64 / looks as f64;
+                let parts: Vec<Part> = sums
+                    .iter()
+                    .zip(&life.who)
+                    .filter(|(s, _)| s.0 + s.1 > 0.)
+                    .map(|(s, who)| Part {
+                        info_hash: &who.0,
+                        name: &who.1,
+                        air: who.2,
+                        up: (s.0 * each) as u64,
+                        down: (s.1 * each) as u64,
+                        peers: 2 + (chance(n, 200) * 9.) as u32,
+                    })
+                    .collect();
+                let up = parts.iter().map(|p| p.up).sum();
+                let air_up = parts.iter().filter(|p| p.air).map(|p| p.up).sum();
+                let down = parts.iter().map(|p| p.down).sum();
+                let moved = Moved { up, air_up, down, disk: down };
+                let fast = if step > 10 { 1.18 } else { 1. };
+                let peak = peak.map(|p| (p * fast) as u64);
+                self.trend.fill(step, at, secs.max(1), moved, peak, &parts);
+            }
+        }
+        self.make_days(&life);
+    }
+
+    /// The rates of a moment: of the chart's own seconds where it has them.
+    fn rates(&self, life: &Life, t: u64, out: &mut [(f64, f64)]) {
+        let ago = (self.now - t) as usize;
+        if ago < SPAN {
+            for (t, o) in self.torrents.iter().zip(out) {
+                let i = SPAN - 1 - ago;
+                let get = |v: &Vec<f64>| v.get(i).copied().unwrap_or(0.);
+                *o = (get(&t.hist.up), get(&t.hist.down));
+            }
+        } else {
+            life.at(t, out);
+        }
+    }
+
+    /// Each torrent's upload by the quarter of a day: its last day is the hours it shows, and
+    /// the rest of what it gave away lies in the days since it was added.
+    fn make_days(&mut self, life: &Life) {
+        let now = self.now;
+        for (n, t) in self.torrents.iter().enumerate() {
+            let t = &t.t;
+            let hours: u64 = t.up_hours.iter().sum();
+            let before = t.uploaded_bytes.saturating_sub(hours) as f64 * 0.85;
+            let quarters: Vec<(u64, f64)> = (4..120u64)
+                .rev()
+                .map(|q| now - q * 6 * HOUR)
+                .filter(|&at| at > t.added_unix && !life.asleep(at))
+                .map(|at| (at, Life::shape(at) * (0.3 + chance(at / DAY, 300 + n as u64))))
+                .collect();
+            let all: f64 = quarters.iter().map(|q| q.1).sum();
+            for (at, v) in quarters {
+                self.trend.count_day(&t.info_hash, at, (before * v / all) as u64);
+            }
+            for (i, &up) in t.up_hours.iter().enumerate().filter(|(_, up)| **up > 0) {
+                let at = now - (23 - i as u64) * HOUR;
+                self.trend.count_day(&t.info_hash, at, up);
+            }
+        }
+    }
+
+    /// The second that just passed, as the engine counts it.
+    pub(super) fn trend_tick(&mut self) {
+        let last = |v: &Vec<f64>| v.last().copied().unwrap_or(0.) as u64;
+        let moved = Moved {
+            up: last(&self.hist.up),
+            air_up: last(&self.hist.air_up),
+            down: last(&self.hist.down),
+            disk: last(&self.hist.disk),
+        };
+        let parts = self
+            .torrents
+            .iter()
+            .filter(|t| t.t.up_bps > 0 || t.t.down_bps > 0)
+            .map(|t| Part {
+                info_hash: &t.t.info_hash,
+                name: &t.t.name,
+                air: t.t.kind == Kind::Air,
+                up: t.t.up_bps,
+                down: t.t.down_bps,
+                peers: t.t.peers_connected,
+            });
+        self.trend.add(self.now, moved, parts);
+        for t in self.torrents.iter().filter(|t| t.t.up_bps > 0) {
+            self.trend.count_day(&t.t.info_hash, self.now, t.t.up_bps);
+        }
+    }
+
+    pub(super) fn long_history(&self, span: ChartSpan) -> History {
+        self.trend.history(span, self.hist.end_unix)
+    }
+
+    pub(super) fn long_window(&self, span: ChartSpan, from: u64, to: u64) -> Vec<WindowShare> {
+        self.trend.window(span, from, to)
+    }
+
+    pub(super) fn upload_days(&self, hash: &str) -> UploadDays {
+        self.trend.upload_days(hash, self.hist.end_unix)
+    }
+}

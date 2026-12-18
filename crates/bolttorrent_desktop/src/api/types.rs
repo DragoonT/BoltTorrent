@@ -480,25 +480,8 @@ pub struct Snapshot {
     pub events_rev: u64,
 }
 
-/// One value per second, oldest first; the last one is at `end_unix`.
-#[derive(Clone, Debug, PartialEq, Default)]
-pub struct History {
-    pub end_unix: u64,
-    pub up: Vec<u64>,
-    /// Air's part of `up`.
-    pub air_up: Vec<u64>,
-    pub down: Vec<u64>,
-    pub disk: Vec<u64>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct WindowShare {
-    pub info_hash: String,
-    pub name: String,
-    pub up: u64,
-    pub down: u64,
-    pub peers_max: u32,
-}
+/// What the speed charts show, as the engine keeps it.
+pub use bolttorrent_core::{ChartSpan, History, UploadDays, WindowShare};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EventKind {

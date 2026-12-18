@@ -18,6 +18,7 @@ mod layout;
 mod mac_texts;
 mod mark;
 mod model;
+mod model_chart;
 mod model_update;
 mod motion;
 mod prefs;
