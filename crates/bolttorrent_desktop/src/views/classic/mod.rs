@@ -13,7 +13,7 @@
 mod anim;
 pub mod empty_pane;
 mod filter_acts;
-mod groups;
+pub(crate) mod groups;
 mod labels;
 pub mod many;
 pub mod picker;
@@ -21,7 +21,7 @@ mod pop;
 mod side;
 mod status;
 mod strip;
-mod table;
+pub(crate) mod table;
 mod title;
 #[cfg(target_os = "macos")]
 pub use title::mac as menu_bar;
@@ -65,7 +65,7 @@ use crate::{
 
 pub use status::drive_of;
 pub use strip::tab_look;
-pub use ui::text_w_in;
+pub use ui::{cat_color, text_w_in};
 pub use table::{Sort, leeches, seeds};
 pub use title::caption_buttons;
 pub use ui::grouped;

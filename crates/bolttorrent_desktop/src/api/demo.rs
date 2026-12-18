@@ -3,7 +3,8 @@
 //! adapter can drop. The torrents and live graphs use the seeded generator from mock.ts, and
 //! the Statistics page has its own year of daily traffic.
 //!
-//! Scenario (`--scenario`): normal | lost | empty | starting | firstday | noadapter | troubles | unwell.
+//! Scenario (`--scenario`): normal | lost | empty | starting | firstday | noadapter | troubles | unwell |
+//! plain | few.
 //! `--reach none`: nobody reached Air.
 
 use std::{
@@ -75,6 +76,9 @@ pub enum Scenario {
     /// As most people have it: downloads and seeds on the regular network, no VPN adapter and
     /// no Air.
     Plain,
+    /// Four seeds whose long names differ only at the end, and nothing else (round 25: how the
+    /// owner's own list looks).
+    Few,
 }
 
 impl Scenario {
@@ -89,6 +93,7 @@ impl Scenario {
             "troubles" => Some(Scenario::Troubles),
             "unwell" => Some(Scenario::Unwell),
             "plain" => Some(Scenario::Plain),
+            "few" => Some(Scenario::Few),
             _ => None,
         }
     }
@@ -564,6 +569,23 @@ fn seeds() -> Vec<Seed> {
             peers: Some(2),
             ..intake("Godot 4.5 — demo projects", 1.7 * GB, App, 1.0, 0)
         },
+    ]
+}
+
+/// The torrents of `Scenario::Few`.
+fn few() -> Vec<Seed> {
+    let of = |name, size: f64, copies, up: f64, peers, ago_days| Seed {
+        up: Some(up * MB),
+        peers: Some(peers),
+        ago_days,
+        folder: "E:\\Releases".to_owned(),
+        ..Seed::new(name, Kind::Air, size * GB, ContentHint::App, copies)
+    };
+    vec![
+        of("field-recorder-7-29-0-win64-installer-setup.exe", 1.7, 35.2, 0.0, 0, 4),
+        of("field-recorder-7-29-0-win64-installer.exe", 1.7, 41.3, 0.9, 2, 7),
+        of("node-composer-2026-33230-win64-installer-setup.exe", 2.6, 21.4, 2.3, 17, 10),
+        of("node-composer-2026-33230-macos-universal-repack.dmg", 0.72, 31.1, 0.0, 0, 10),
     ]
 }
 
@@ -1236,7 +1258,8 @@ impl State {
         };
 
         if !scenario.empty() {
-            for s in seeds() {
+            let list = if scenario == Scenario::Few { few() } else { seeds() };
+            for s in list {
                 let t = make_torrent(&mut st.r, &mut st.hash_n, &s, now);
                 if scenario != Scenario::Plain || t.t.kind == Kind::Intake {
                     st.torrents.push(t);

@@ -6,6 +6,7 @@
 //! `UiEvent::FocusSearch` from the model and focuses the search box.
 
 pub(crate) mod actions;
+mod columns;
 pub(crate) mod find;
 pub(crate) mod query;
 pub(crate) mod menu;
@@ -35,18 +36,26 @@ use crate::{
     format::bytes,
     i18n::{L, Lang, lang},
     keys,
-    model::{AppModel, Filter, Gate, SortKey, UiEvent, ViewMode},
+    layout::GroupBy,
+    model::{AppModel, Filter, Gate, Order, SortKey, UiEvent, ViewMode},
     motion,
     prefs::Look,
     tabs::TabId,
     theme::{self, Palette, glyph},
-    views::{hints, tablo::anim},
+    views::{
+        classic::groups::{self, Group, Line},
+        hints,
+        tablo::anim,
+    },
 };
 
-use menu::{Cat, Entry, Pick, RowAct, cat_menu, filter_menu, order_menu, row_menu, sort_menu};
+use menu::{
+    Cat, Entry, Pick, RowAct, TableAct, cat_menu, columns_menu, filter_menu, order_menu, row_menu,
+    sort_menu,
+};
 use sort::{
-    filter_label_in, filters_in, order_key, passes_in, queue_numbers, sort_label, sorted_in,
-    sorts_in,
+    filter_label_in, filters_in, gathered, order_key, ordered, passes_in, queue_numbers,
+    sort_label, sorts_in, state_group,
 };
 use ui::{Variant, button, icon, icon_button, quiet_icon, seg_button, select_box, text_width, tip};
 
@@ -160,26 +169,33 @@ enum PopupKind {
     Sort,
     Category,
     Filter,
+    /// The table's columns and groups, at a heading or its button.
+    Columns { at: Point<Pixels> },
 }
 
 impl PopupKind {
-    /// Which of the four popups this is: each comes and goes on its own (`POP_IDS`).
+    /// The slot of the columns' menu.
+    const COLUMNS: usize = 4;
+
+    /// Which of the popups this is: each comes and goes on its own (`POP_IDS`).
     fn slot(&self) -> usize {
         match self {
             PopupKind::Row { .. } => 0,
             PopupKind::Sort => 1,
             PopupKind::Category => 2,
             PopupKind::Filter => 3,
+            PopupKind::Columns { .. } => Self::COLUMNS,
         }
     }
 }
 
 /// The keys of the popups' presence, by `PopupKind::slot`.
-const POP_IDS: [&str; 4] = [
+const POP_IDS: [&str; 5] = [
     "list-pop-row",
     "list-pop-sort",
     "list-pop-cat",
     "list-pop-filter",
+    "list-pop-columns",
 ];
 
 struct Popup {
@@ -210,7 +226,7 @@ struct Frame<'a> {
     merged_name: Option<String>,
     view: ViewMode,
     filter: Filter,
-    sort: SortKey,
+    order: Order,
     search: String,
     selected: Option<String>,
     picked: Vec<String>,
@@ -218,7 +234,13 @@ struct Frame<'a> {
     shares: Option<HashMap<String, WindowShare>>,
     side_open: bool,
     all: Vec<&'a Torrent>,
+    /// What the list shows, without the rows of the folded groups.
     rows: Vec<&'a Torrent>,
+    /// The table's headings (none when there would be a single one), what it draws from top to
+    /// bottom, and the sums of everything that passes the filters.
+    groups: Vec<Group>,
+    lines: Vec<Line>,
+    total: Group,
     cats: Vec<String>,
     queue: HashMap<String, u32>,
     now: u64,
@@ -240,9 +262,18 @@ pub struct ListView {
     scroll: ScrollHandle,
     /// The steady order (hashes) and what it was worked out for.
     order: Vec<usize>,
-    order_for: Option<(Option<Kind>, SortKey, u64)>,
+    order_for: Option<(Option<Kind>, Order, GroupBy, u64)>,
+    /// The table's groups: that of each torrent of `order`, their names, the folded ones.
+    group_at: Vec<usize>,
+    group_names: Vec<String>,
+    folded: HashSet<String>,
     /// The visible rows of the last frame, in order: the keys move through them.
     rows: Vec<String>,
+    /// The table's lines of the last frame; empty while a row's place is its line.
+    lines: Vec<Line>,
+    /// Where the lines of the last frame stand: the rows, the table's lower headings among them.
+    steps: viewport::Steps,
+    table: table::State,
     cat: Cat,
     /// The list (`AppModel::scope`) `cat` was chosen in.
     cat_for: Option<Kind>,
@@ -256,7 +287,7 @@ pub struct ListView {
     /// last header drawn, so an open menu follows a tab switch or a resize.
     chips_shown: usize,
     /// Where each popup is this frame (`POP_IDS`): 0 gone … 1 in place, `None` once it left.
-    pops: [Option<f32>; 4],
+    pops: [Option<f32>; 5],
     /// The keyboard moved last: the selected row shows the focus ring (`:focus-visible`), and
     /// the selection moves without a fade.
     kbd: bool,
@@ -333,14 +364,20 @@ impl ListView {
             scroll: ScrollHandle::new(),
             order: Vec::new(),
             order_for: None,
+            group_at: Vec::new(),
+            group_names: Vec::new(),
+            folded: HashSet::new(),
             rows: Vec::new(),
+            lines: Vec::new(),
+            steps: viewport::Steps::default(),
+            table: table::State::default(),
             cat: Cat::All,
             cat_for: None,
             popup: None,
             popup_gone: None,
             closed_by: None,
             chips_shown: 0,
-            pops: [None; 4],
+            pops: [None; 5],
             kbd: false,
             hovered: None,
             scrolled_to: None,
@@ -353,11 +390,12 @@ impl ListView {
     /// queued), and forgets the maps of the others.
     fn haves_wanted(&mut self, cx: &App) -> (Arc<dyn Backend>, Vec<String>) {
         let m = self.model.read(cx);
-        // Off screen nothing is drawn: the maps wait (and the old ones stay for the return).
-        if !m.shown {
+        // Off screen nothing is drawn: the maps wait (and the old ones stay for the return). The
+        // table draws plain bars.
+        if !m.shown || m.view == ViewMode::Table {
             return (m.backend(), Vec::new());
         }
-        let h = if m.view == ViewMode::Rows { theme::row_h(theme::grow(theme::fit().tablo_row)) } else { 34. };
+        let h = row_height(m.view);
         let first = ((-self.scroll.offset().y.as_f32() / h).floor() as usize).saturating_sub(1);
         let wanted: Vec<String> = self
             .rows
@@ -479,6 +517,12 @@ impl ListView {
         let text = m.search.trim().to_lowercase();
         let searched = find::Query::new(&text).matches(t);
         let filtered = passes_in(scope, m.cur_filter(), t);
+        let by = m.prefs.layout.tablo.table.group;
+        let heading = match by {
+            GroupBy::Status => state_group(t).1.to_owned(),
+            by => groups::group_of(by, t, unix_now()).1,
+        };
+        self.folded.remove(&heading);
         self.model.update(cx, |m, cx| {
             if !searched {
                 m.set_search(String::new(), cx);
@@ -500,8 +544,13 @@ impl ListView {
         let m = self.model.read(cx);
         let mode = m.mode;
         let all: Vec<&Torrent> = torrents.iter().filter(|t| scope.is_none_or(|k| t.kind == k)).collect();
-        let sort = m.cur_sort();
+        let order = m.cur_order();
         let filter = m.cur_filter();
+        // The rows view has no headings.
+        let by = match m.view {
+            ViewMode::Table => m.prefs.layout.tablo.table.groups_by(order),
+            ViewMode::Rows => GroupBy::None,
+        };
         let cats = categories(m);
         // Removed or renamed in Settings: the list would stay empty under a name that is gone.
         if matches!(&self.cat, Cat::Named(c) if !cats.contains(c)) {
@@ -514,7 +563,7 @@ impl ListView {
             merged_name: m.merged().then(|| m.tab_name(TabId::All)),
             view: m.view,
             filter,
-            sort,
+            order,
             search: m.search.clone(),
             selected: m.selected.get(mode).clone(),
             picked: m.picked.clone(),
@@ -526,21 +575,86 @@ impl ListView {
             side_open: m.side_open,
             all,
             rows: Vec::new(),
+            groups: Vec::new(),
+            lines: Vec::new(),
+            total: Group::default(),
             cats,
             queue: HashMap::new(),
             now: unix_now(),
         };
 
-        let key = (scope, sort, order_key(&f.all, sort, f.now));
+        let stamp = {
+            use std::hash::{Hash as _, Hasher as _};
+            let mut h = std::hash::DefaultHasher::new();
+            order_key(&f.all, order.by, f.now).hash(&mut h);
+            // Edits of what the rows are gathered by; the days turn with the hour.
+            if by != GroupBy::None {
+                (f.now / 3600, lang() as u8).hash(&mut h);
+                for t in &f.all {
+                    (t.state as u8).hash(&mut h);
+                    groups::stamp(by, t, &mut h);
+                }
+            }
+            h.finish()
+        };
+        let key = (scope, order, by, stamp);
         if self.order_for != Some(key) {
-            self.order = sort::indices(&f.all, &sorted_in(&f.all, scope, sort));
+            let sorted = ordered(&f.all, scope, order);
+            let (rows, at, names) = gathered(&sorted, by, order.turned, f.now);
+            if self.order_for.is_some_and(|k| k.2 != by) {
+                self.folded.clear();
+            }
+            self.order = sort::indices(&f.all, &rows);
+            (self.group_at, self.group_names) = (at, names);
             self.order_for = Some(key);
         }
         f.queue = queue_numbers(&f.all).into_iter().collect();
         let text = f.search.trim().to_lowercase();
         let query = crate::views::list::find::Query::new(&text);
-        f.rows = self.order.iter().map(|&i| f.all[i])
-            .filter(|t| passes_in(scope, filter, t) && self.cat.passes(t) && query.matches(t)).collect();
+        let passing: Vec<(usize, &Torrent)> = self
+            .order
+            .iter()
+            .enumerate()
+            .map(|(k, &i)| (k, f.all[i]))
+            .filter(|(_, t)| {
+                passes_in(scope, filter, t) && self.cat.passes(t) && query.matches(t)
+            })
+            .collect();
+        f.groups = self
+            .group_names
+            .iter()
+            .map(|n| Group {
+                label: n.clone(),
+                folded: self.folded.contains(n),
+                ..Group::default()
+            })
+            .collect();
+        for (k, t) in &passing {
+            f.total.add(t);
+            if let Some(&g) = self.group_at.get(*k) {
+                f.groups[g].add(t);
+            }
+        }
+        // One heading over everything says nothing: the list goes without it.
+        if f.groups.iter().filter(|g| g.n > 0).count() < 2 {
+            f.groups.clear();
+        }
+        f.rows = passing
+            .into_iter()
+            .filter(|(k, _)| f.groups.is_empty() || !f.groups[self.group_at[*k]].folded)
+            .map(|(_, t)| t)
+            .collect();
+        f.lines = groups::lines(&f.groups, f.rows.len());
+        self.lines.clear();
+        if !f.groups.is_empty() {
+            self.lines.extend_from_slice(&f.lines);
+        }
+        let heads = (self.lines.iter().enumerate())
+            .filter(|(_, l)| matches!(l, Line::Head(_)))
+            .map(|(i, _)| i)
+            .collect();
+        self.steps =
+            viewport::Steps::new(f.lines.len(), row_height(f.view), table::group_h(), heads);
         crate::views::list::sort::update_rows(&mut self.rows, &f.rows);
         if f.rows.len() < f.all.len() {
             self.model.update(cx, |m, cx| {
@@ -614,6 +728,10 @@ impl ListView {
 
     /// ↑/↓ with or without Shift (`onKey` of List.tsx).
     fn step(&mut self, down: bool, extend: bool, cx: &mut Context<Self>) {
+        // Every group folded: no row to go to.
+        if self.rows.is_empty() {
+            return;
+        }
         let i = self.cur_index(cx).map_or(0, |i| {
             if down {
                 (i + 1).min(self.rows.len() - 1)
@@ -700,7 +818,10 @@ impl ListView {
                     }
                 })
                 .unwrap_or_default(),
-            PopupKind::Sort => sort_menu(m.scope().unwrap_or(Kind::Intake), m.cur_sort()),
+            PopupKind::Sort => sort_menu(m.scope().unwrap_or(Kind::Intake), m.cur_order().by),
+            PopupKind::Columns { .. } => {
+                columns_menu(&m.prefs.layout.tablo.table, |c| self.column_note(c))
+            }
             PopupKind::Category => {
                 let f = categories(m);
                 cat_menu(&f, &self.cat, &tracker_lines(m, &self.cat))
@@ -842,6 +963,13 @@ impl ListView {
             cx.notify();
             return;
         }
+        if let Pick::Table(act) = item.pick {
+            if !act.stays() {
+                self.close_popup(true, window, cx);
+            }
+            self.arrange_table(act, cx);
+            return;
+        }
         self.close_popup(true, window, cx);
         match (item.pick, kind) {
             (Pick::Sort(k), _) => self.model.update(cx, |m, cx| m.set_sort(k, cx)),
@@ -853,6 +981,30 @@ impl ListView {
             (Pick::Row(act), Some(PopupKind::Row { hash, .. })) => self.run_row(act, &hash, cx),
             _ => {}
         }
+    }
+
+    /// A line of the columns' menu: the table behind it changes at once.
+    fn arrange_table(&mut self, act: TableAct, cx: &mut Context<Self>) {
+        self.model.update(cx, |m, cx| {
+            let by_state = act == TableAct::Group(GroupBy::Status);
+            m.edit_layout(
+                |l| {
+                    let t = &mut l.tablo.table;
+                    match act {
+                        TableAct::Column(c) => t.toggle_column(c),
+                        TableAct::Group(g) => t.group = g,
+                        TableAct::Totals => t.totals = !t.totals,
+                        TableAct::Reset => t.reset_columns(),
+                    }
+                },
+                cx,
+            );
+            // The states have their headings in their own order.
+            if by_state && m.cur_order().by != SortKey::State {
+                m.set_sort(SortKey::State, cx);
+            }
+        });
+        cx.notify();
     }
 
     fn open_row_menu(
@@ -922,10 +1074,30 @@ impl ListView {
             .shadow(p.shadow_sm())
             .text_size(theme::fs(13.))
             .font_weight(FontWeight::NORMAL);
+        // The menu of the table's columns is all in sight, its groups side by side; a plain menu
+        // is one column of lines.
+        let wide = entries.iter().any(|e| matches!(e, Entry::Head(_)));
+        let block = || div().flex().flex_col().min_w(px(160.));
+        let mut blocks = [block(), block(), block(), block()];
+        let mut heads = 0;
+        let mut foot: Option<Div> = None;
         for (i, e) in entries.into_iter().enumerate() {
             match e {
+                Entry::Sep if wide => foot = Some(div().flex().justify_between().gap(px(8.))),
                 Entry::Sep => {
                     card = card.child(div().h(px(1.)).mx(px(6.)).my(px(4.)).bg(p.line));
+                }
+                Entry::Head(name) => {
+                    let head = div()
+                        .px(px(10.))
+                        .pt(px(if heads == HEADS_UNDER { 12. } else { 6. }))
+                        .pb(px(4.))
+                        .text_size(theme::fs(11.5))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(p.text_3)
+                        .child(name);
+                    put(&mut blocks[block_of(heads)], head);
+                    heads += 1;
                 }
                 Entry::Item(it) => {
                     let fg = if it.danger { p.red } else { p.text };
@@ -934,10 +1106,11 @@ impl ListView {
                     let press = anim::pressed(hover, fg);
                     let disabled = it.disabled;
                     let usable = live && !disabled;
-                    card = card.child(
-                        div()
+                    let reset = it.pick == Pick::Table(TableAct::Reset);
+                    let line = div()
                             .id(SharedString::from(format!("list-popup-{i}")))
-                            .w_full()
+                            .debug_selector(|| format!("list-popup-{i}"))
+                            .when(foot.is_none(), |s| s.w_full())
                             .flex()
                             .items_center()
                             .gap(px(10.))
@@ -961,6 +1134,9 @@ impl ListView {
                                     })
                                     .when(it.on && it.glyph.is_none(), |s| {
                                         s.child(icon(glyph::CHECK, 12.).text_color(p.k))
+                                    })
+                                    .when(reset, |s| {
+                                        s.child(theme::svg_icon_inherit("rotate-ccw", 16.))
                                     }),
                             )
                             .child(div().flex_1().whitespace_nowrap().child(it.label))
@@ -991,10 +1167,20 @@ impl ListView {
                                 s.on_click(cx.listener(move |this, _, window, cx| {
                                     this.popup_pick(i, window, cx)
                                 }))
-                            }),
-                    );
+                            });
+                    match &mut foot {
+                        Some(foot) => put(foot, line),
+                        None if wide => put(&mut blocks[block_of(heads - 1)], line),
+                        None => card = card.child(line),
+                    }
                 }
             }
+        }
+        if wide {
+            card = card
+                .child(div().flex().items_start().gap(px(4.)).pb(px(4.)).children(blocks))
+                .child(div().h(px(1.)).mx(px(6.)).my(px(4.)).bg(p.line))
+                .children(foot);
         }
         card
     }
@@ -1467,7 +1653,15 @@ impl ListView {
             self.popup.as_ref().map(|x| &x.kind),
             Some(PopupKind::Category)
         );
-        let sort_labels: Vec<&str> = sorts_in(f.scope).into_iter().map(sort_label).collect();
+        // A column of the table that the menu has no line for, and the order turned round, say so
+        // here too.
+        let sort_now = if f.order.turned {
+            format!("{} ↑", sort_label(f.order.by))
+        } else {
+            sort_label(f.order.by).to_owned()
+        };
+        let mut sort_labels: Vec<&str> = sorts_in(f.scope).into_iter().map(sort_label).collect();
+        sort_labels.push(&sort_now);
         let sort_w = fit_width(window, &sort_labels);
         let trackers = tracker_lines(self.model.read(cx), &self.cat);
         let cat_w = (!f.cats.is_empty() || !trackers.is_empty()).then(|| {
@@ -1524,7 +1718,7 @@ impl ListView {
                     .child(icon(glyph::SORT, 16.))
                     .child(self.select_with_popup(
                         "list-sort",
-                        sort_label(f.sort),
+                        &sort_now,
                         fit.sort_w,
                         sort_open,
                         PopupKind::Sort,
@@ -2087,6 +2281,31 @@ impl ListView {
     }
 }
 
+/// The place of a heading of the columns' menu among its four blocks: the fourth one
+/// («Метки и место») stands under the first, which is short.
+fn block_of(head: usize) -> usize {
+    match head {
+        HEADS_UNDER => 0,
+        n if n > HEADS_UNDER => n - 1,
+        n => n,
+    }
+}
+
+const HEADS_UNDER: usize = 3;
+
+/// Adds a child to an element kept by reference.
+fn put(to: &mut Div, child: impl IntoElement) {
+    *to = std::mem::replace(to, div()).child(child);
+}
+
+/// How high a row of the list is, at the user's density and text size.
+fn row_height(view: ViewMode) -> f32 {
+    match view {
+        ViewMode::Rows => theme::row_h(theme::grow(theme::fit().tablo_row)),
+        ViewMode::Table => table::row_h(),
+    }
+}
+
 /// The categories of the open tab: those of Settings, then those only torrents have.
 fn categories(m: &AppModel) -> Vec<String> {
     let mut cats: Vec<String> = m
@@ -2310,7 +2529,7 @@ fn menu_height(entries: &[Entry]) -> f32 {
     let line = theme::fs(13.).as_f32() * 1.618;
     let (items, rules) = entries.iter().fold((0., 0.), |(i, r), e| match e {
         Entry::Sep => (i, r + 1.),
-        Entry::Item(_) => (i + 1., r),
+        Entry::Head(_) | Entry::Item(_) => (i + 1., r),
     });
     2. + 8. + items * (12. + line) + rules * 9.
 }
@@ -2378,9 +2597,13 @@ impl Render for ListView {
         if f.selected != self.scrolled_to && self.scroll.bounds().size.height > px(0.) {
             if let Some(sel) = &f.selected
                 && let Some(i) = f.rows.iter().position(|t| &t.info_hash == sel)
+                && let Some(i) = groups::line_of(&f.lines, i)
             {
-                let h = if f.view == ViewMode::Rows { theme::row_h(theme::grow(theme::fit().tablo_row)) } else { 34. };
-                viewport::Rows::reveal(&self.scroll, i, h);
+                // The first row of a group shows with its heading.
+                if i > 0 && matches!(f.lines[i - 1], Line::Head(_)) {
+                    self.steps.reveal(&self.scroll, i - 1);
+                }
+                self.steps.reveal(&self.scroll, i);
             }
             self.scrolled_to = f.selected.clone();
         }
@@ -2451,10 +2674,10 @@ impl Render for ListView {
             let ring = (self.kbd || window.last_input_was_keyboard())
                 && self.focus.is_focused(window);
             let picked: HashSet<&str> = f.picked.iter().map(String::as_str).collect();
-            let none = f.rows.is_empty().then(|| self.render_none(&f, &p, cx));
+            let none = f.lines.is_empty().then(|| self.render_none(&f, &p, cx));
             let content = match f.view {
                 ViewMode::Rows => self.render_rows(&f, &picked, ring, none, &p, window, cx),
-                ViewMode::Table => self.render_table(&f, &picked, ring, none, &p, window, cx),
+                ViewMode::Table => self.render_table(&f, &picked, none, &p, window, cx),
             };
             div()
                 .id("list-rows")
@@ -2518,9 +2741,8 @@ impl Render for ListView {
                 .on_action(cx.listener(|this, _: &RowMenu, window, cx| {
                     let Some(i) = this.cur_index(cx) else { return };
                     let h = this.rows[i].clone();
-                    let rows = this.model.read(cx).view == ViewMode::Rows;
-                    let row_h = if rows { theme::row_h(theme::grow(theme::fit().tablo_row)) } else { 34. };
-                    let at = viewport::Rows::under(&this.scroll, i, row_h);
+                    let line = groups::line_of(&this.lines, i).unwrap_or(i);
+                    let at = this.steps.under(&this.scroll, line);
                     this.open_row_menu(h, at, window, cx);
                 }))
                 .on_action(cx.listener(|this, _: &PickAll, _, cx| this.pick_all(cx)))
@@ -2551,6 +2773,18 @@ impl Render for ListView {
             ),
             _ => None,
         };
+        let columns = match self.popup_at(PopupKind::COLUMNS, &p, cx) {
+            Some((card, PopupKind::Columns { at }, _)) => Some(
+                deferred(
+                    anchored()
+                        .position(at)
+                        .snap_to_window_with_margin(px(8.))
+                        .child(card),
+                )
+                .with_priority(2),
+            ),
+            _ => None,
+        };
 
         // `min_h_0`: under the tiles in a short window the column shrinks and the rows scroll,
         // instead of running under the status bar.
@@ -2572,5 +2806,6 @@ impl Render for ListView {
             .children(controls)
             .child(body)
             .children(popup)
+            .children(columns)
     }
 }

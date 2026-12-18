@@ -324,26 +324,6 @@ pub fn select_box(
         .child(icon(glyph::CHEVRON_DOWN, 12.).text_color(p.text_2))
 }
 
-/// The text colour of a tone (`.st-*`).
-pub fn tone_text(p: &Palette, t: Tone) -> Hsla {
-    match t {
-        Tone::Green => p.green,
-        Tone::Blue => p.blue_text,
-        Tone::Gray => p.text_2,
-        Tone::Red => p.red,
-    }
-}
-
-/// The colour of a tone's bar (`--c` of `.row-*`, `.pb-*`).
-pub fn tone_bar(p: &Palette, t: Tone) -> Hsla {
-    match t {
-        Tone::Green => p.green,
-        Tone::Blue => p.blue,
-        Tone::Gray => p.gray,
-        Tone::Red => p.red,
-    }
-}
-
 /// `.row-st`: the state word as a small pill.
 pub fn state_pill(text: &str, t: Tone, p: &Palette) -> Div {
     let fg = match t {

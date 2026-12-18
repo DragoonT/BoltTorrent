@@ -703,7 +703,7 @@ fn fill_of(t: &Torrent) -> f32 {
     }
 }
 
-fn copies_title(t: &Torrent) -> String {
+pub(super) fn copies_title(t: &Torrent) -> String {
     let c = copies(t);
     let sent = match lang() {
         Lang::En => format!("Sent {}, {} of the size", bytes(t.uploaded_bytes), ratio(c)),
@@ -725,7 +725,7 @@ fn copies_title(t: &Torrent) -> String {
     }
 }
 
-fn progress_title(t: &Torrent) -> String {
+pub(super) fn progress_title(t: &Torrent) -> String {
     if t.state == StateName::Moving {
         return crate::present::line(t, None);
     }

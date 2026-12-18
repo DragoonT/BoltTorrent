@@ -78,7 +78,7 @@ pub(super) struct Resize {
 }
 
 impl Col {
-    fn right(self) -> bool {
+    pub(crate) fn right(self) -> bool {
         matches!(
             self,
             Col::Size
@@ -99,7 +99,7 @@ impl Col {
     }
 
     /// Big numbers first on the first click.
-    fn first_desc(self) -> bool {
+    pub(crate) fn first_desc(self) -> bool {
         matches!(
             self,
             Col::Size
@@ -117,6 +117,7 @@ impl Col {
                 | Col::Finished
                 | Col::Limits
                 | Col::Availability
+                | Col::Day
         )
     }
 
@@ -204,6 +205,11 @@ pub fn leeches(t: &Torrent) -> (u32, Option<u32>) {
     (t.peers_connected.saturating_sub(known_seeds), t.leechers)
 }
 
+/// What went out in the last 24 hours.
+pub(crate) fn day_sent(t: &Torrent) -> u64 {
+    t.up_hours.iter().sum()
+}
+
 fn eta(t: &Torrent) -> Option<u64> {
     t.eta_secs
         .filter(|_| t.state == StateName::Downloading && t.down_bps > 0)
@@ -239,7 +245,7 @@ fn coarse_duration(secs: u64) -> String {
 }
 
 /// What is still to come of a download.
-fn left(t: &Torrent) -> u64 {
+pub(super) fn left(t: &Torrent) -> u64 {
     if t.finished || t.kind == Kind::Air {
         0
     } else {
@@ -266,7 +272,7 @@ fn limits(t: &Torrent) -> String {
 }
 
 /// What a cell too narrow for it says in full under the pointer.
-fn cell_tip(c: Col, t: &Torrent, now: u64) -> Option<String> {
+pub(crate) fn cell_tip(c: Col, t: &Torrent, now: u64) -> Option<String> {
     match c {
         Col::Folder => Some(t.folder.clone()),
         Col::Tracker if !t.trackers.is_empty() => Some(
@@ -279,10 +285,35 @@ fn cell_tip(c: Col, t: &Torrent, now: u64) -> Option<String> {
         Col::Tags if !t.tags.is_empty() => Some(t.tags.join(", ")),
         Col::Category => t.category.clone(),
         Col::Added => Some(crate::format::ago(t.added_unix, now)),
+        Col::Day => day_title(t, now),
         Col::Finished => t.finished_unix.map(|x| crate::format::ago(x, now)),
         Col::Limits => Some(limits(t)).filter(|s| s != "—"),
         _ => None,
     }
+}
+
+/// What the day's chart says in words: how much went out and in which hour the most did.
+fn day_title(t: &Torrent, now: u64) -> Option<String> {
+    let sum = day_sent(t);
+    let (i, _) = t.up_hours.iter().enumerate().max_by_key(|(_, v)| **v)?;
+    if sum == 0 {
+        return None;
+    }
+    let back = (t.up_hours.len() - 1 - i) as u64;
+    let at = crate::format::clock((now / 3600).saturating_sub(back) * 3600, false);
+    let sum = bytes(sum);
+    Some(match lang() {
+        Lang::En => format!("{sum} sent in 24 hours, most of it at {at}"),
+        Lang::Ru => format!("За сутки отдано {sum}, больше всего в {at}"),
+    })
+}
+
+/// The day's chart of a torrent: an upright bar for each of the 24 hours, the tallest as high as
+/// the cell; a quiet hour keeps its place on the line. Nothing where nothing went out.
+pub(crate) fn day_chart(t: &Torrent, h: f32, p: &Palette) -> Option<gpui_kit::Canvas<()>> {
+    let most = t.up_hours.iter().copied().max().filter(|m| *m > 0)? as f32;
+    let heights = t.up_hours.iter().map(|v| *v as f32 / most).collect();
+    Some(crate::views::tablo::meters::spark(heights, p.text_2, p.piece_miss).h(px(h)))
 }
 
 /// Where a state stands when the table is sorted by status: busy first, trouble last.
@@ -299,7 +330,7 @@ fn rank(t: &Torrent) -> u8 {
     }
 }
 
-fn cmp(col: Col, a: &Torrent, b: &Torrent) -> Ordering {
+pub(crate) fn cmp(col: Col, a: &Torrent, b: &Torrent) -> Ordering {
     let f = |x: f64, y: f64| x.partial_cmp(&y).unwrap_or(Ordering::Equal);
     match col {
         Col::Num => Ordering::Equal,
@@ -332,6 +363,7 @@ fn cmp(col: Col, a: &Torrent, b: &Torrent) -> Ordering {
         Col::Left => left(a).cmp(&left(b)),
         Col::Downloaded => a.downloaded_bytes.cmp(&b.downloaded_bytes),
         Col::Uploaded => a.uploaded_bytes.cmp(&b.uploaded_bytes),
+        Col::Day => day_sent(a).cmp(&day_sent(b)),
         Col::Seeding => a.seeding_secs.cmp(&b.seeding_secs),
         Col::Limits => (a.down_limit_kib, a.up_limit_kib)
             .cmp(&(b.down_limit_kib, b.up_limit_kib))
@@ -393,7 +425,7 @@ fn pair((n, swarm): (Option<u32>, Option<u32>)) -> String {
 
 /// What a cell shows as text (`status`: the state's word), and the room its icon or bar takes
 /// beside it: what a double click on a column's edge fits the column to.
-fn cell_text_of(
+pub(crate) fn cell_text_of(
     numbers: &HashMap<String, usize>,
     c: Col,
     t: &Torrent,
@@ -426,6 +458,7 @@ fn cell_text_of(
         Col::Left if left(t) > 0 => (bytes(left(t)), 0.),
         Col::Downloaded => (bytes(t.downloaded_bytes), 0.),
         Col::Uploaded => (bytes(t.uploaded_bytes), 0.),
+        Col::Day => (bytes(day_sent(t)), 0.),
         Col::Seeding if t.seeding_secs > 0 => (coarse_duration(t.seeding_secs), 0.),
         Col::Limits => (limits(t), 0.),
         Col::Tags | Col::Left | Col::Seeding | Col::Folder => ("—".to_owned(), 0.),
@@ -740,7 +773,7 @@ impl ClassicView {
                     menu = Pop::fill(menu, filing.to_vec(), &view, window, cx);
                 }
                 match e {
-                    Entry::Sep => menu = menu.separator(),
+                    Entry::Sep | Entry::Head(_) => menu = menu.separator(),
                     Entry::Item(it)
                         if it.pick == Pick::Row(RowAct::PieceOrder)
                             || it.pick == Pick::Row(RowAct::CopyMenu) =>
@@ -1471,6 +1504,10 @@ impl ClassicView {
                         .child(text)
                         .into_any_element()
                 }
+                Col::Day => match day_chart(t, 16., p) {
+                    Some(chart) => chart.w_full().into_any_element(),
+                    None => muted("—".into()).into_any_element(),
+                },
                 Col::Availability => match t.availability {
                     Some(v) => div().child(two(f64::from(v))).into_any_element(),
                     None => muted("—".into()).into_any_element(),
