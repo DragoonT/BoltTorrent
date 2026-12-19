@@ -68,7 +68,6 @@ jobs:
           foreach ($f in "CHANGELOG.md", "CHANGELOG.ru.md") {
             if (-not (Select-String $f -Pattern "^## $([regex]::Escape($ver)) " -Quiet)) { throw "$f says nothing about $ver" }
           }
-          if (-not (Test-Path "docs\releases\$ver.ru.md")) { throw "docs\releases\$ver.ru.md is missing" }
           .\tools\release-notes.ps1 -Version $ver -Ref $env:TAG -Repo "${{ github.server_url }}/${{ github.repository }}" -Out notes.md
           "VERSION=$ver" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
           "version=$ver" | Out-File -Append -Encoding utf8 $env:GITHUB_OUTPUT

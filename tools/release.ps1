@@ -42,7 +42,7 @@ try {
         throw "$($missing -join ' and '): no section `"## $Version — $(Get-Date -Format yyyy-MM-dd)`". Write what changes for the user first: the app shows it before installing."
     }
     # A version without its own cover, pictures and words about each feature is not ready (docs\RELEASING.md).
-    foreach ($f in "docs\releases\$Version.md", "docs\releases\$Version.ru.md", "docs\media\releases\$Version\en\cover.png", "docs\media\releases\$Version\ru\cover.png") {
+    foreach ($f in "docs\releases\$Version.md", "docs\media\releases\$Version\cover.png") {
         if (-not (Test-Path (Join-Path $root $f))) { throw "$f is missing: every version tells its story with pictures of its own (docs\RELEASING.md)" }
     }
     & "$PSScriptRoot\release-notes.ps1" -Version $Version -Out (Join-Path $env:TEMP "bolttorrent-notes.md")

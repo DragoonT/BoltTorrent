@@ -37,18 +37,19 @@ never goes back to a lower version by itself.
 
 ## The story of a version and its pictures
 
-Every version has its own: `docs/releases/<version>.md` and `<version>.ru.md`. The release page is made of the English one
-(`tools\release-notes.ps1`, which the workflow runs) and links to the Russian one.
+Every version has its own, in English: `docs/releases/<version>.md`. The release page is made of it
+(`tools\release-notes.ps1`, which the workflow runs), with all the changes folded below and then the files. Keep it short: what
+is new should be seen in about two screens.
 
-- **Words.** One `##` for each feature worth a name: a picture, then in a few sentences what it is, what it is for and
-  where it stands in the window (`**Where:**`). Small changes go into one list at the end. What is written must be seen in the
-  window or the code. `<!-- only here -->` … `<!-- /only here -->` keeps a paragraph off the release page.
-- **Cover.** A drawing for this version alone, with a motif from its main feature; never the last one again. 2.4.0, where
-  torrents got ranks from Sprout to Taiga, has a speed chart that grows into a forest.
+- **Cover.** A wide, low drawing for this version alone, with a motif from its main feature; never the last one again. 2.4.0,
+  where torrents got ranks from Sprout to Taiga, has a speed chart that grows into a forest.
+- **Features.** A grid of two in a row, six to eight in all: a picture, the name in bold, one or two sentences on what it is and
+  where to find it. The rest goes into one line under the grid. What is written must be seen in the window or the code.
+  `<!-- only here -->` … `<!-- /only here -->` keeps a paragraph off the release page.
 - **Pictures.** `tools\release-art\<version>\media.psd1` lists what to photograph and film in the demo window;
-  `cards.html` beside it lays the pictures out, one `<section class="card">` each, in both languages. Start from the last
-  version's two files: keep the way a card is written, make new cards. Show the part of the window that matters, close up;
-  use a film where something changes when you press it.
+  `cards.html` beside it lays the pictures out, one `<section class="card">` each. Start from the last version's two files:
+  keep the way a card is written, make new cards. GitHub shows a card about 400 px wide, so show a small part of the window,
+  close up; use a film where something changes when you press it.
 
 ```powershell
 tools\release-media.ps1 -Version 2.5.0                        # photographs, films, draws: docs\media\releases\2.5.0
@@ -56,9 +57,8 @@ tools\release-media.ps1 -Version 2.5.0 -Reuse -Only cover     # draws again with
 tools\release-notes.ps1 -Version 2.5.0 -Out notes.md          # the release page as it will be
 ```
 
-Nothing appears on screen. Look at every picture in both languages before committing: words differ in length. Films are WebP,
-a third of a GIF's weight; a version should stay under 6 MB. Pictures of the Mac's window come from a Mac
-(`tools/mac/shots.sh` with the version's `mac-views`).
+Nothing appears on screen. Look at every picture before committing. Films are WebP, a third of a GIF's weight; a version
+should stay under 3 MB. Pictures of the Mac's window come from a Mac (`tools/mac/shots.sh` with the version's `mac-views`).
 
 The text of a published release can still be changed (`gh release edit v2.5.0 --notes-file notes.md`). When the pictures came after
 the tag, give `-Ref` the commit that has them.

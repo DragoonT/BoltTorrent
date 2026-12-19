@@ -23,12 +23,13 @@ $story = [IO.File]::ReadAllText($file, $utf8).Replace("`r`n", "`n")
 $story = [regex]::Replace($story, '(?s)<!-- only here -->.*?<!-- /only here -->\n*', '')   # for a reader of the file itself
 $story = [regex]::Replace($story, '\A# [^\n]*\n+', '')                                    # the page has a title
 
-foreach ($m in [regex]::Matches($story, '\]\(\.\./(media/[^)]+)\)')) {
+foreach ($m in [regex]::Matches($story, '(?:\]\(|src=")\.\./(media/[^)"]+)')) {
     $picture = $m.Groups[1].Value
     if (-not (Test-Path (Join-Path $root "docs\$picture"))) { throw "$Version.md shows docs/$picture, which is not there" }
 }
-if ($story -notmatch '\]\(\.\./media/releases/') { throw "$Version.md has no picture of its own (docs\media\releases\$Version)" }
-$story = $story.Replace("](../media/", "]($Repo/raw/$Ref/docs/media/").Replace("](../../", "]($Repo/blob/$Ref/")
+if ($story -notmatch '\.\./media/releases/') { throw "$Version.md has no picture of its own (docs\media\releases\$Version)" }
+$story = $story.Replace("](../media/", "]($Repo/raw/$Ref/docs/media/").Replace('src="../media/', "src=`"$Repo/raw/$Ref/docs/media/")
+$story = $story.Replace("](../../", "]($Repo/blob/$Ref/")
 $story = [regex]::Replace($story, '\]\((?=[\w.]+\.md\))', "]($Repo/blob/$Ref/docs/releases/")
 
 $log = [IO.File]::ReadAllText((Join-Path $root "CHANGELOG.md"), $utf8).Replace("`r`n", "`n")
@@ -80,13 +81,11 @@ gh attestation verify bolttorrent-setup.exe --repo {OWNER}
 </details>
 '@
 $install = $install.Replace("`r`n", "`n").Replace("{VERSION}", $Version).Replace("{OWNER}", ($Repo -replace '^https://[^/]+/', ''))
-$ru = if (Test-Path (Join-Path $root "docs\releases\$Version.ru.md")) { "[По-русски]($Repo/blob/$Ref/docs/releases/$Version.ru.md) · " } else { "" }
 
 $page = @(
-    "$ru[Install](#install) · [All versions]($Repo/blob/$Ref/CHANGELOG.md)"
     (Join-Wrapped $story).Trim()
-    "<details>`n<summary>All changes in short</summary>`n`n$(Join-Wrapped $short)`n`n</details>"
+    "<details>`n<summary>All changes</summary>`n`n$(Join-Wrapped $short)`n`n[All versions]($Repo/blob/$Ref/CHANGELOG.md)`n`n</details>"
     $install.Trim()
 ) -join "`n`n"
 [IO.File]::WriteAllText([IO.Path]::GetFullPath([IO.Path]::Combine($PWD.Path, $Out)), "$page`n", $utf8)
-Write-Host "$Out`: $($page.Length) characters, $([regex]::Matches($page, '!\[').Count) pictures"
+Write-Host "$Out`: $($page.Length) characters, $([regex]::Matches($page, '!\[|<img ').Count) pictures"
