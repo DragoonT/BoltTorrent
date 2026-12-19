@@ -11,10 +11,15 @@ items into the signed update file. -->
 
 ## Next
 
-- Libraries with published security problems are replaced with fixed versions: `serde_json` 1.0.157 and `url`
-  2.5.9. Withdrawn versions of `serde` and `pin-project-lite` are gone too.
+![BoltTorrent 2.4.1: fresh parts](docs/media/releases/2.4.1/cover.png)
+
+**Fresh parts.** [What is new, in pictures](docs/releases/2.4.1.md)
+
+### Fixed
+
 - On Windows uTP no longer stops until the next start when one peer goes away or sends too large a packet.
-- `ringbuf`, a library under uTP, is a fixed version too.
+- Libraries with published security problems are replaced with fixed versions: `serde_json` 1.0.157, `url`
+  2.5.9 and `ringbuf` 0.5.2. Withdrawn versions of `serde` and `pin-project-lite` are gone too.
 
 ## 2.4.0 — 2026-12-19
 
