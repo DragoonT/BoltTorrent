@@ -47,8 +47,8 @@ def found(t):
         inside.stroke(poly(up[i], down[i], closed=False), "#ffffff" if i == 2 else "#123a2a", 4, o=55)
     inside.stroke(whole.inset(6), "#f3ffe9", 4, o=80)
     road = spline((440, 352), (398, 386), (348, 366), (306, 398), (258, 398), closed=False)
-    inside.stroke(road, "#ffffff", 13, trim=(0, K((0, 100, "hold"), (20, 0, "soft"), (84, 100, "hold"), (END, 100))))
-    inside.stroke(road, "#e8313d", 7, trim=(0, K((0, 100, "hold"), (20, 0, "soft"), (84, 100, "hold"), (END, 100))))
+    inside.stroke(road, "#ffffff", 13, trim=(0, K((0, 100, "soft"), (20, 0, "soft"), (84, 100, "hold"), (END, 100))))
+    inside.stroke(road, "#e8313d", 7, trim=(0, K((0, 100, "soft"), (20, 0, "soft"), (84, 100, "hold"), (END, 100))))
     for i in range(3):
         for a in (land, 0):
             s = a + i * 11
@@ -56,8 +56,10 @@ def found(t):
                         o=K((s, 100, "soft"), (s + 50, 0)))
             r.stroke(ell(256, 400, 92, 34), "#ffffff", 8)
     y = keyed((0, 0), (18, 8, "out"), (58, -30, "in"), (land, 0, "out"), (land + 18, -14, "in"), (land + 34, 0), (END, 0))
-    sy = B(lambda f: (100 + ring(f, land, 10, 28, 0.06) - 4 * smooth((f - 60) / 26) * (f < land) + 3 * smooth(f / 18) * (f < 30) * (1 - smooth((f - 18) / 12)),
-                      100 - ring(f, land, 12, 28, 0.06) + 6 * smooth((f - 60) / 26) * (f < land) - 4 * smooth(f / 18) * (f < 30) * (1 - smooth((f - 18) / 12))), 2)
+    # Stretch leads the landing. The pin settles over several frames instead of
+    # snapping from the longest stretch straight into the squash.
+    sy = K((0, (100, 100)), (18, (103, 96)), (35, (98, 102)), (58, (100, 100)),
+           (88, (97, 104)), (101, (106, 92)), (115, (98, 103)), (136, (101, 99)), (162, (100, 100)))
     sh = t.layer("pin shadow", pivot=(256, 402), s=B(lambda f: (100 + y(f) * 0.9,) * 2, 4), o=B(lambda f: 70 + y(f), 4))
     sh.fill(ell(256, 402, 46, 17), "#0c2c1e", o=60)
     red = enamel("#f2323f")
@@ -221,11 +223,19 @@ def mic(t):
         shine(top, head, head.bbox(), a, b, 0.6)
     # The sign «on air» breathes.
     plate = rrect(188, 160, 136, 58, 15)
+    # The recessed meters pulse separately under the glass on the two sides.
+    for side in (-1, 1):
+        x = 256 + side*85
+        top.fill(rrect(x-9, 165, 18, 49, 5), "#16284b")
+        for i in range(5):
+            shade = "#69ffe7" if i < 3 else "#ffe27c"
+            top.fill(rrect(x-5, 202-i*8, 10, 5, 1.5), shade,
+                     o=B(lambda f, i=i, side=side: 30 + 70*smooth(2.5-i*0.6 + math.sin(TAU*f/30+side)), 3))
     glow(top, (256, 189), 118, "#ff3b3b", 0.75, opacity=B(lambda f: 55 + 45 * math.sin(TAU * 3 * f / END), 5))
     top.stroke(plate, "#4a0712", 15)
     top.fill(plate, lin((188, 160), (324, 218), "#ff6a5e", "#f0263a", "#b80f25"))
     top.stroke(plate.inset(6), lin((188, 160), (300, 218), (0, "#ffe0da", 0.95), (1, "#ffe0da", 0)), 4)
-    top.fill(text("ON AIR", FONT, 31, 255, 190, 0), B(lambda f: mix("#ffd9d2", "#ffffff", 0.5 + 0.5 * math.sin(TAU * 3 * f / END)), 5))
+    top.fill(text("ON AIR", FONT, 32, 255, 190, 0), B(lambda f: mix("#ffd9d2", "#ffffff", 0.5 + 0.5 * math.sin(TAU * 3 * f / END)), 5))
     spark(t, 196, 80, 2, 42, parent=root)
     spark(t, 338, 288, 70, 36, parent=root)
     spark(t, 330, 96, 128, 40, parent=root)

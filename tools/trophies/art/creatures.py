@@ -84,7 +84,7 @@ def pelican(t):
     n_ = 10
     path = [(lerp(486, 360, k), 360 - 210 * (4 * k * (1 - k)) - 190 * k) for k in [i / n_ for i in range(n_ + 1)]]
     fly = t.layer("fish", pivot=(0, 0), ip=54, op=land, d=K(*[(54 + round((land - 54) * i / n_), p, "lin") for i, p in enumerate(path)]), r=K((54, -60, "lin"), (land, -260)),
-                  s=K((54, (0, 0), "out"), (64, (100, 100), "hold"), (land - 6, (100, 100), "in"), (land, (60, 60))))
+                  s=K((54, (0, 0), "out"), (64, (100, 100), "hold"), (land - 6, (100, 100), "in"), (land, (0, 0))))
     cube(fly, 0, 0, 25, enamel("#35c9e0"))
     for i in range(7):
         q = math.radians(-160 + 140 * i / 6)

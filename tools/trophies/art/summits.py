@@ -107,8 +107,8 @@ def ratio_50(t):
     light = t.layer("light", pivot=(CX, 70), s=B(lambda f: (100 + sway(8, 2)(f),) * 2, 6))
     glow(light, (CX, 40), 130, "#8fdcff", 0.55)
     r = cup(t, PLAT, "X50", 64, [(128, 98, 0), (123, 188), (98, 260), (24, 310, 0)], [(20, 298, 0), (32, 320), (18, 342), (62, 388, 0)],
-            [(120, 124), (164, 78), (198, 112), (174, 176), (142, 204), (166, 232), (110, 246)], yaw, 206, 110, "#26348f", w=15, base="#2b2470", extra=ribs)
-    # A stone as big as a fist hangs over it and turns.
+            None, yaw, 206, 110, "#26348f", w=15, base="#2b2470", extra=ribs)
+    # A cut crystal turns over the rim.
     st = t.null("stone", r, pivot=(CX, 30), d=B(lambda f: (0, -7 + 7 * math.sin(TAU * 2 * f / END)), 4))
     g = t.layer("diamond", st)
     diamond(g, (CX, 18), 56, lambda f: 135 * f / END)
@@ -153,8 +153,8 @@ def ratio_100(t):
             p = star(0, 0, 25, 11, 5, round_out=3, round_in=1)
             l.stroke(p, GOLD.dark, 12)
             l.fill(p, lin((-20, -20), (20, 20), *GOLD.fill[1:6]))
-    d, s = hop(20, 12, 30, 5)
-    whole = t.null("ring back", pivot=(CX, 476), d=d)
+    d, s = hop(17, 18, 38, 4)
+    whole = t.null("ring back", pivot=(CX, 476), d=d, s=s)
     stars("star back", False, whole)
     r = cup(t, two, "X100", 56, [(136, 92, 0), (130, 188), (102, 264), (24, 314, 0)], [(20, 302, 0), (34, 324), (19, 346), (70, 388, 0)],
             None, yaw, 204, 116, "#141d66", w=17, base="#3a0f4a", extra=dress)
@@ -205,17 +205,20 @@ def galaxy(t):
             h = w * (0.30 + 0.70 * math.sin(math.pi * min(k * 0.9 + 0.08, 1.0))) * (1 - 0.75 * max(0, k - 0.75) * 4)
             left.append((c[0] + (r + h) * math.cos(a), c[1] + (r + h) * math.sin(a)))
             right.append((c[0] + max(r - h, 4) * math.cos(a), c[1] + max(r - h, 4) * math.sin(a)))
-        return spline(*left, *reversed(right))
+        # The tips are corners. A smooth tangent across the two edges of the
+        # spiral flips back over the last segment when it is seen foreshortened.
+        return spline((*left[0], 0), *left[1:-1], (*left[-1], 0), (*right[-1], 0),
+                      *reversed(right[1:-1]), (*right[0], 0), k=0.43)
     spin_ = K((0, 0, "lin"), (END, 180))
     wide, thin = [arm(math.pi * j, 0.92, 30, 224, 31) for j in (0, 1)], [arm(math.pi * j + 1.45, 0.72, 40, 196, 13) for j in (0, 1)]
-    for k in (16, 8):
+    for k in (12, 6):
         d_ = t.layer("thick", flat, pivot=c, r=spin_, d=(0, k * 2))
-        d_.stroke(wide, night.dark, 18)
+        d_.stroke(wide, night.dark, 12)
         d_.fill(wide, "#2d2180")
     dk = t.layer("arms", flat, pivot=c, r=spin_)
-    dk.stroke(thin, night.dark, 15)
+    dk.stroke(thin, night.dark, 10)
     dk.fill(thin, rad(c, 220, (0, "#ffe9ff"), (0.4, "#ff8fd0"), (1, "#7a3fe0")))
-    dk.stroke(wide, night.dark, 18)
+    dk.stroke(wide, night.dark, 12)
     dk.fill(wide, rad(c, 236, (0, "#fffbe0"), (0.22, "#ffd0f0"), (0.45, "#c58bff"), (0.72, "#6a6bff"), (1, "#35c4ff")))
     for j in (0, 1):
         ridge = arm(math.pi * j + 0.06, 0.84, 44, 210, 7)
@@ -260,11 +263,29 @@ def galaxy(t):
 @trophy("downloads_1000", fit=(0.96, (256, 486)))
 def great_magnet(t):
     """Gold, and strong enough to keep a ring of blocks in the air."""
-    t.poster = 12
+    t.poster = 33
     ground(t, y=488, r=140)
     root = t.null("root", pivot=(256, 440), d=B(lambda f: (0, 5 * math.sin(TAU * 2 * f / END)), 4), r=B(lambda f: 3 * math.sin(TAU * f / END), 5))
     halo = t.layer("halo", root, pivot=(256, 170), s=B(lambda f: (100 + sway(7, 3)(f),) * 2, 5))
     glow(halo, (256, 170), 200, "#ffd66b", 0.34)
+    # A spinning power crystal in a suspended cage. The cubes pass in front
+    # of the field and the lower point drops between the two red terminals.
+    field = t.layer("field", root, pivot=(256, 281), d=B(lambda f: (0, 12*sway(1, 2)(f)), 4))
+    glow(field, (256, 273), 151, "#ffc648", 0.76)
+    cage = field.group(pivot=(256, 277), r=K((0, 0, "lin"), (END, 180)))
+    for i in range(2):
+        orbit = arc(256, 277, 59, 59, i*180 + 18, i*180 + 147, 6)
+        cage.stroke(orbit, "#9a2c17", 13)
+        cage.stroke(orbit, lin((232, 224), (258, 316), *GOLD.fill), 7)
+        jewel(cage, *orbit.pts[-1][:2], 7, "#ff3a4d")
+    stone = field.group(pivot=(256, 276), r=B(wave(9, 2, 0.1), 4))
+    crown = poly((256, 221), (293, 269), (256, 334), (219, 269), r=4)
+    stone.stroke(crown, "#731b40", 12)
+    stone.fill(crown, lin((246, 221), (271, 319), "#ffecb6", "#ff535e", "#c90755", "#660047"))
+    stone.fill(poly((256, 222), (254, 279), (220, 269)), "#ffc6ac")
+    stone.fill(poly((254, 279), (291, 269), (256, 330)), "#ff5753")
+    stone.stroke(poly((220, 269), (254, 279), (291, 269), closed=False), "#fff5b4", 4)
+    shine(stone, crown, crown.bbox(), 56, 111)
     # The ring must close: eight blocks move on by a quarter, so each colour comes every other one.
     mats = [enamel(("#2f8cff", "#34c77b")[i % 2]) for i in range(8)]
 
@@ -272,13 +293,13 @@ def great_magnet(t):
         for i, m in enumerate(mats):
             def ang(f, i=i):
                 return math.radians((45 * i + 90 * f / END) % 360)
-            l = t.layer(name, root, pivot=(0, 0), d=B(lambda f, ang=ang: (256 + 206 * math.cos(ang(f)), 128 + 50 * math.sin(ang(f))), 3),
+            l = t.layer(name, root, pivot=(0, 0), d=B(lambda f, ang=ang: (256 + 206 * math.cos(ang(f)), 106 + 48 * math.sin(ang(f))), 3),
                         s=B(lambda f, ang=ang: (82 + 24 * math.sin(ang(f)),) * 2, 4), r=B(lambda f, i=i: 14 * math.sin(TAU * 2 * f / END + (i % 2) * 1.6), 4),
                         o=B(lambda f, ang=ang: 100 if (math.sin(ang(f)) > 0) == front else 0, 1))
             cube(l, 0, 0, 27, m)
     whirl("blocks back", False)
     for j, (a, b) in enumerate(((3, 22), (26, 46), (54, 76), (82, 104), (112, 132), (140, 162), (164, 180))):
-        l = t.layer("arc", root, pivot=(256, 150), ip=a, op=b, o=K((a, 0, "out"), (a + 3, 100), (a + 5, 40, "hold"), (a + 8, 100, "soft"), (b, 0)))
+        l = t.layer("arc", root, pivot=(256, 150), ip=a, op=b, o=K((a, 0, "out"), (a + 4, 94), (a + 7, 58), (a + 10, 96), (b, 0)))
         for r in (0, 1):
             pts = [(190 + 132 * i / 7, 168 - 26 * r - (22 + 14 * r) * math.sin(math.pi * i / 7) + (0 if i in (0, 7) else (14 if (i + j + r) % 2 else -14) * (0.6 + 0.4 * math.sin(i * 3 + j * 2)))) for i in range(8)]
             z = poly(*pts, closed=False)

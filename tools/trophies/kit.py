@@ -548,6 +548,14 @@ def _tr(pivot=(0, 0), d=(0, 0), r=0, s=(100, 100), o=100):
 def _sh(path):
     if isinstance(path, Morph):
         frames = [(t, [path.at(t).lottie()]) for t in path.frames()]
+        # Lottie interpolates corresponding vertices by index. A missing vertex
+        # displaces everything that follows it, including clips and outlines.
+        first = frames[0][1][0]
+        for t, (shape,) in frames[1:]:
+            if shape["c"] != first["c"] or len(shape["v"]) != len(first["v"]):
+                raise ValueError(f"Morph changes topology at frame {t}: "
+                                 f"{len(first['v'])} to {len(shape['v'])} vertices, "
+                                 f"closed {first['c']} to {shape['c']}")
         if all(f[1] == frames[0][1] for f in frames):
             return {"ty": "sh", "ks": {"a": 0, "k": frames[0][1][0]}}
         return {"ty": "sh", "ks": {"a": 1, "k": _linear(frames)}}
@@ -761,12 +769,17 @@ def shine(g, path, box, t0, t1, power=0.85, ang=32.0, width=0.5):
     a, b = diag(box, ang)
     dx, dy = b[0] - a[0], b[1] - a[1]
     at = (lambda k: (a[0] + dx * k, a[1] + dy * k))
-    keys = (lambda k0, k1: K((0, at(k0), "hold"), (t0, at(k0), "soft"), (t1, at(k1), "hold"), (END, at(k1), "hold")))
+    # A narrow, fully white reflection can blink on and off in one frame at card size.
+    # Let the light cover a wider area, with a soft shoulder and no hard white centre.
+    width = max(width, 0.62)
+    power *= 0.66
+    def keys(k0, k1):
+        return K((t0, at(k0), "soft"), (t1, at(k1)))
     g.fill(path, Grad(1, keys(-width - 0.05, 1.05), keys(-0.05, 1.05 + width),
-                      [(0, "#ffffff", 0), (0.22, "#ffffff", power * 0.12), (0.26, "#ffffff", power * 0.53),
-                       (0.30, "#ffffff", power * 0.53), (0.32, "#ffffff", power * 0.1),
-                       (0.42, "#ffffff", power * 0.18), (0.46, "#ffffff", power),
-                       (0.54, "#ffffff", power * 0.9), (0.59, "#ffffff", power * 0.25), (1, "#ffffff", 0)]))
+                      [(0, "#c2e6ff", 0), (0.25, "#dbf5ff", power * 0.12),
+                       (0.36, "#edfbff", power * 0.29), (0.44, "#ffffff", power * 0.93),
+                       (0.52, "#fffcef", power), (0.66, "#fff3df", power * 0.23),
+                       (1, "#ffeddf", 0)]))
 
 
 def glow(g, c, r, colour, o=0.6, opacity=100):
@@ -801,8 +814,8 @@ def spark(t, x, y, t0, size=34, dur=46, turn=110, drift=(0, -10), colour="#fffff
     l = t.layer("spark", parent, pivot=(0, 0), ip=t0, op=t1,
                 d=K((t0, (x, y), "soft"), (t1, (x + drift[0], y + drift[1]))),
                 r=K((t0, 0, "soft"), (t1, turn)),
-                s=K((t0, (0, 0), "out"), (mid, (100, 100), "soft"), (t1, (0, 0))))
-    glow(l, (0, 0), size * 0.95, tint or colour, 0.75)
+                s=K((t0, (0, 0), "soft"), (mid, (100, 100), "soft"), (t1, (0, 0))))
+    glow(l, (0, 0), size * 1.12, tint or "#fff2dc", 0.57)
     l.fill(spark_path(size, 0.115), colour)
     if size >= 32:
         l.group(r=45).fill(spark_path(size * 0.56, 0.10), colour, o=78)

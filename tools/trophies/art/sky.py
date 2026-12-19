@@ -44,12 +44,19 @@ def balloon(t):
         return [(256 + r * s, y + (16 * math.cos(math.radians(a)) if i == len(ys) - 1 else 0)) for i, (r, y) in enumerate(prof)]
     full = spline(*meridian(90)[1:], *reversed(meridian(-90)[1:]), (256, top))
     env.stroke(full, "#5a1f0a", 16)
+    env.fill(full, "#eb6939")
     n, colours = 12, ("#fc4635", "#fff3c9")
     for i in range(n):
         def gore(f, i=i):
             mid = (360 * (i + 0.5) / n + 60 * f / END + 180) % 360 - 180
             a0, a1 = clamp(mid - 15, -90, 90), clamp(mid + 15, -90, 90)
-            return join(spline(*meridian(a0), closed=False), spline(*meridian(a1), closed=False).reverse())
+            # Keep both ends at the neck even when the gore is seen edge-on.
+            # join() normally welds coincident ends, which shifted the next vertex
+            # by a full panel when the second meridian came back into view.
+            left = spline(*meridian(a0), closed=False).pts
+            right = spline(*meridian(a1), closed=False).reverse().pts
+            pole = (*left[0][:2], *right[-1][2:4], *left[0][4:])
+            return Path([pole, *left[1:], *right[:-1]])
 
         def seen(f, i=i):
             mid = (360 * (i + 0.5) / n + 60 * f / END + 180) % 360 - 180
@@ -101,7 +108,7 @@ def rocket(t):
                     d=K((t0, (x, 256 - half), "lin"), (t0 + dur, (x, 256 + half - l))),
                     o=K((t0, 0), (t0 + 9, 100), (t0 + 33, 100), (t0 + dur, 0)))
         s.stroke(poly((0, 0), (0, l), closed=False), lin((0, 0), (0, l), (0, "#bfe0ff", 0), (0.3, "#bfe0ff", 0.9), (1, "#ffffff", 0.9)), w)
-    y = keyed((0, 0), (22, 20, "in"), (52, -34, "out"), (86, 8), (120, -12), (150, 3), (END, 0))
+    y = keyed((0, 0), (22, 20, "soft"), (54, -34, "soft"), (86, 8), (120, -12), (150, 3), (END, 0))
     ship = t.null("ship", back, pivot=(256, 256),
                   d=B(lambda f: (1.6 * math.sin(TAU * 11 * f / END) * smooth(f / 10) * smooth((END - f) / 10), y(f)), 3),
                   r=B(lambda f: 2.4 * math.sin(TAU * 2 * f / END), 5),

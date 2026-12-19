@@ -258,19 +258,19 @@ def helicopter(t):
     part(mast, poly((180, 108), (238, 108), (256, 136), (162, 136), r=8), steel, w=6, edge=4)
     mast.stroke(poly((209, 66), (209, 108), closed=False), steel.dark, 26)
     mast.stroke(poly((209, 66), (209, 108), closed=False), lin((200, 0), (218, 0), *steel.fill[:6]), 12)
-    # The blades: two that sweep round, on the blur of all the others.
+    # Project four tapered blades in the tilted rotor plane. Rotating a group
+    # inside that plane preserves their width even when looking down a blade.
     bl = t.layer("rotor", fly)
-    bl.fill(ell(209, 66, 204, 24), "#dfe8f7", o=24)
-    bl.stroke(ell(209, 66, 204, 24), "#ffffff", 3, o=30)
-    for j in range(2):
-        def blade(f, j=j):
-            a = TAU * (15 * f / END + j / 4)
-            x, y = 198 * math.cos(a), 21 * math.sin(a)
-            n = 7 + 3 * abs(math.sin(a))
-            return poly((209 - x, 66 - y - n), (209 + x, 66 + y - n), (209 + x, 66 + y + n), (209 - x, 66 - y + n))
-        m = Morph(blade, 1)
-        bl.stroke(m, steel.dark, 9)
-        bl.fill(m, "#e6edf5")
+    plane = bl.group(pivot=(209, 66), s=(100, 13))
+    plane.fill(ell(209, 66, 204), "#d2edff", o=20)
+    plane.stroke(ell(209, 66, 204), "#e4faff", 4, o=46)
+    hub = plane.group(pivot=(209, 66), r=K((0, 0, "lin"), (END, 360 * 7)))
+    for i in range(4):
+        blade = hub.group(pivot=(209, 66), r=i*90)
+        blade.fill(join(arc(209, 66, 192, 192, -49, -3), arc(209, 66, 50, 50, -3, -49)),
+                   "#cae7ff", o=35)
+        blade.fill(poly((207, 52), (399, 40), (407, 88), (207, 77), r=7), "#eaf6ff")
+        blade.fill(poly((362, 42), (389, 41), (394, 87), (366, 85)), "#ff9536")
     part(bl, ell(209, 64, 18, 13), GOLD, w=5, edge=3, skirt=13)
     for a, e in ((20, 60), (116, 154)):
         shine(b2, hull, hull.bbox(), a, e, 0.45)

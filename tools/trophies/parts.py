@@ -206,18 +206,15 @@ def hop(h=26, t0=14, air=34, squash=7, settle=True):
         k = (t - up) / air
         return -h * 4 * k * (1 - k)
 
+    # Keep launch, stretch and recovery on the same curve. A late squash after
+    # take-off used to make the rim of a large cup jump several pixels in a frame.
+    bend = keyed((0, 0), (max(5, up - 5), 0.46), (up + 5, -0.32),
+                 (up + air / 2, 0), (land - 4, -0.31), (land + 5, 0.71),
+                 (land + 16, -0.21 if settle else 0), (land + 32, 0))
     def s(t):
-        v = 0.0
-        if t < up:
-            v = squash * smooth(t / up) * 0.9
-            v *= 1 if t < up - 4 else (up - t) / 4
-        elif t <= land:
-            k = (t - up) / air
-            v = -squash * 0.8 * abs(math.cos(math.pi * k)) * smooth(min(k, 1 - k) * 8)
-        else:
-            v = ring(t, land, squash * 1.2, 28, 0.06) if settle else 0.0
+        v = squash * bend(t)
         return 100 + v, 100 - v
-    return B(lambda t: (0, y(t)), 3), B(s, 3)
+    return B(lambda t: (0, y(t)), 2), B(s, 2)
 
 
 def ground(t, cx=256, y=486, r=120, o=34):

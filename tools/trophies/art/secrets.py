@@ -6,10 +6,23 @@ from parts import *  # noqa: F403
 
 @trophy("phoenix")
 def phoenix(t):
-    flap = (lambda f: math.sin(TAU * 2 * f / END))
+    flap = keyed((0, 0), (25, 0.79), (64, -1), (102, 0.98), (127, 0.63), (156, -0.5), (END, 0))
     halo = t.layer("halo", pivot=(256, 250), s=B(lambda f: (100 + 7 * flap(f),) * 2, 5))
     glow(halo, (256, 250), 250, "#ff8a1e", 0.55)
-    root = t.null("bird", pivot=(256, 280), d=B(lambda f: (0, 13 * math.sin(TAU * 2 * f / END + 1.1) - 8), 4), s=(92, 92))
+    # A solar eclipse. Its corona opens behind the bird, follows the slower
+    # second beat, then withdraws into the wings.
+    eclipse = t.layer("eclipse", pivot=(256, 219),
+                      s=K((0, (92, 92)), (30, (81, 81)), (70, (110, 110)), (116, (98, 98)), (END, (92, 92))))
+    disc = ell(256, 219, 143)
+    eclipse.fill(disc, rad((256, 145), 207, "#62207c", "#ac185a", "#ff5029", "#ffaf31"))
+    eclipse.stroke(disc, "#ff952e", 12)
+    eclipse.stroke(disc, "#fff1a7", 6)
+    orbit = eclipse.group(pivot=(256, 219), r=K((0, 0, "lin"), (END, 60)))
+    for i in range(12):
+        ray = orbit.group(pivot=(256, 219), r=i*30)
+        ray.fill(poly((249, 62), (256, 37 if i%2 else 23), (263, 62), r=3), "#ffb438")
+    root = t.null("bird", pivot=(256, 280), s=(92, 92),
+                  d=K((0, (0, 2)), (26, (0, -14)), (64, (0, 16)), (112, (0, -22)), (158, (0, 8)), (END, (0, 2))))
     # The tail: long plumes of fire that trail behind each beat.
     for i, (a, l_, w, c0, c1) in enumerate(((-36, 152, 44, "#ff5a1c", "#ffb52e"), (36, 152, 44, "#ff5a1c", "#ffb52e"), (-17, 176, 48, "#ff7a1e", "#ffd23f"), (17, 176, 48, "#ff7a1e", "#ffd23f"), (0, 190, 52, "#ff9a2a", "#fff0a0"))):
         g = t.layer("tail", root, pivot=(256, 318))
@@ -32,7 +45,7 @@ def phoenix(t):
         """Three rows of feathers on one shoulder; the whole fan opens and shuts with the beat."""
         sh = (256 + s * 40, 232)
         w = t.null("shoulder", root, pivot=sh, r=B(lambda f: s * (6 + 21 * flap(f)), 3))
-        rows = ((8, 226, 50, 44, 116, ("#e8320f", "#ff6a1c", "#ffa22e")), (7, 164, 44, 46, 114, ("#ff5a1c", "#ff9a2a", "#ffd23f")), (5, 104, 38, 52, 108, ("#ff8a1e", "#ffc53a", "#fff3a8")))
+        rows = ((7, 231, 52, 44, 118, ("#7d1348", "#ff2048", "#ff7917")), (6, 164, 50, 46, 114, ("#ba1042", "#ff6910", "#ffc324")), (4, 102, 47, 52, 108, ("#f54112", "#ffd639", "#ffffbd")))
         for r, (n, l_, wd, a0, a1, cols) in enumerate(rows):
             for j in range(n):
                 k = j / (n - 1)
@@ -73,7 +86,8 @@ def phoenix(t):
         g.stroke(p, "#a11d08", 12)
         g.fill(p, lin((258, 104), p.pts[1][:2], "#ff5a1c", "#ffb52e", "#fff0a0"))
     h = t.layer("head", nod)
-    hd = ell(256, 136, 48, 46)
+    hd = spline((197, 102, 0), (231, 110), (256, 98), (281, 110), (315, 102, 0),
+                (301, 142), (285, 167), (256, 184), (227, 167), (211, 142))
     h.stroke(hd, "#8f1606", 16)
     body(h, hd, red, w=6, edge=6)
     beak = Path([(256, 142, 246, 142, 266, 142), (270, 158, 272, 150, 268, 168), (256, 184, 260, 178, 252, 178), (242, 158, 244, 168, 240, 150)])
@@ -81,6 +95,8 @@ def phoenix(t):
     body(h, beak, GOLD, w=5, edge=3)
     bl = B(lambda f: (100, 100 * (1 - 0.94 * smooth((f - 70) / 3) * (1 - smooth((f - 76) / 5)))), 2)
     for s in (-1, 1):
+        brow = spline((257, 143, 0), (269, 119), (295, 119), (316, 110, 0), (299, 139), (275, 151))
+        h.fill(brow if s > 0 else brow.mirror(), "#ffda63")
         g = h.group(pivot=(256 + s * 23, 132), s=bl)
         g.fill(ell(256 + s * 23, 132, 12.5, 14.5), "#4a0c06")
         g.fill(ell(256 + s * 23, 132, 9, 11), "#ffe26b")
@@ -95,7 +111,7 @@ def phoenix(t):
 
 @trophy("super_seed")
 def super_seed(t):
-    up = keyed((0, 0), (22, 16, "in"), (44, -24, "out"), (84, -6), (122, -16), (158, 5), (END, 0))
+    up = keyed((0, 0), (22, 16, "soft"), (49, -24, "soft"), (84, -6), (122, -16), (158, 5), (END, 0))
     ground(t, y=488, r=104)
     for i, (x, t0, l_) in enumerate(((150, 30, 70), (366, 36, 84), (118, 52, 54), (396, 60, 58), (186, 44, 46), (330, 50, 48))):
         # It takes off: lines of speed fall past it.
@@ -322,7 +338,7 @@ def bolt(t):
             glow(g, (0, 0), 44, "#a9f0ff", 0.95)
             g.fill(ell(0, 0, 12), "#ffffff")
     runner("run back", False)
-    shake = (lambda f: 1.6 * math.sin(TAU * f / 5))
+    shake = (lambda f: 0.8 * math.sin(TAU * f / 12))
     yaw = keyed((0, 0), (30, -24), (66, 28), (100, -14), (136, 10), (164, 0), (END, 0))
     hit = t.null("bolt", pivot=c, d=B(lambda f: (shake(f), -shake(f) * 0.6 - 8 * math.sin(TAU * f / END)), 1), r=8)
     l = t.layer("bolt", hit, pivot=c, s=(96, 96))
@@ -341,7 +357,7 @@ def bolt(t):
     half("ring front", 0, 180)
     runner("run front", True)
     for j, (a, b) in enumerate(((6, 24), (44, 62), (82, 100), (118, 136), (150, 170))):
-        g = t.layer("arc", hit, ip=a, op=b, o=K((a, 100, "hold"), (a + 5, 30, "hold"), (a + 8, 100, "soft"), (b, 0)))
+        g = t.layer("arc", hit, ip=a, op=b, o=K((a, 0, "soft"), (a + 6, 100), (a + 9, 70), (a + 12, 94), (b, 0)))
         x0, y0 = ((330, 120), (170, 330), (350, 260), (160, 240), (270, 420))[j]
         dx, dy = ((74, -34), (-76, 40), (84, 30), (-80, -36), (70, 34))[j]
         p = poly(*[(x0 + dx * k + (0 if k in (0, 1) else (-1) ** n * 13 * dy / 60), y0 + dy * k + (0 if k in (0, 1) else (-1) ** n * 13)) for n, k in enumerate((0, 0.25, 0.5, 0.75, 1))], closed=False)
@@ -355,7 +371,7 @@ def bolt(t):
 @trophy("new_year", fit=(0.96, (256, 250)))
 def globe(t):
     c, R = (256, 220), 170
-    tip = keyed((0, 0), (18, -11, "io"), (36, 12), (54, -9), (72, 6), (90, -2), (108, 0), (END, 0))
+    tip = keyed((0, 0), (21, -8, "soft"), (47, 10, "soft"), (71, -6, "soft"), (94, 3), (116, -1), (138, 0), (END, 0))
     ground(t, y=486, r=150)
     root = t.null("globe", pivot=(256, 474), r=B(tip, 2))
     back = t.layer("glass back", root)
@@ -458,21 +474,26 @@ def covered(t):
     plinth(base, 256, 436, 250, 34, enamel("#3a3350"), r=12)
     plinth(base, 256, 424, 214, 16, GOLD, r=5)
     vio = enamel("#7a3fe0")
-    root = t.null("cloth", pivot=(256, 430), r=B(lambda f: 5 * stir(f), 2), s=B(lambda f: (100 - 4 * abs(stir(f)) + 0.8 * math.sin(TAU * 2 * f / END), 100 + 5 * abs(stir(f)) - 0.8 * math.sin(TAU * 2 * f / END)), 3))
+    root = t.null("cloth", pivot=(256, 430), r=B(lambda f: 4 * stir(f), 2), s=B(lambda f: (100 - 4 * stir(f)**2 + 0.8 * math.sin(TAU * 2 * f / END), 100 + 5 * stir(f)**2 - 0.8 * math.sin(TAU * 2 * f / END)), 3))
     hem = [(112, 436), (148, 452), (184, 440), (220, 458), (256, 446), (292, 458), (328, 440), (364, 452), (400, 436)]
 
     def drape(f):
-        h = [(x + 5 * math.sin(TAU * (2 * f / END) + i * 1.1), y + 5 * math.sin(TAU * (2 * f / END) + i * 1.7)) for i, (x, y) in enumerate(hem)]
+        # Move the sides and hem in one contour. Joining them after the sway
+        # merged their corner vertices only on some frames.
+        h = [(x + 5 * math.sin(TAU * (2 * f / END) + i * 1.1),
+              y + 5 * math.sin(TAU * (2 * f / END) + i * 1.7)) for i, (x, y) in enumerate(hem)]
         s = stir(f)
-        return join(spline((256, 56), (318, 62), (352, 106), (400, 152), (404, 214), (372, 292), (382, 366), h[-1], closed=False).map(lambda x, y: (x + 10 * s * (1 - y / 440), y)),
-                    spline(*reversed(h), closed=False),
-                    spline(h[0], (130, 366), (140, 292), (108, 214), (112, 152), (160, 106), (194, 62), (256, 56), closed=False).map(lambda x, y: (x + 10 * s * (1 - y / 440), y)))
+        fabric = spline((256, 56), (318, 62), (352, 106), (400, 152), (404, 214), (372, 292),
+                        (382, 366), (*h[-1], 0), *reversed(h[1:-1]), (*h[0], 0),
+                        (130, 366), (140, 292), (108, 214), (112, 152), (160, 106), (194, 62))
+        return fabric.map(lambda x, y: (x + 10 * s * clamp(1 - y / 420), y))
     m = Morph(drape, 3)
     l = t.layer("drape", root)
     l.stroke(m, vio.dark, 16)
     l.fill(m, lin((110, 60), (400, 440), "#b184ff", "#8f55f0", "#7a3fe0", "#5a24b8", "#431694"))
     folds = t.layer("folds", root)
     folds.clip(m)
+    folds.fill(m, rad((267, 248), 183, (0, "#321073", 0.81), (0.63, "#3e158a", 0.67), (1, "#4e34bb", 0)))
     for i, (x, y, r) in enumerate(((196, 146, 19), (315, 120, 26), (150, 302, 15), (335, 330, 20),
                                   (190, 379, 17), (275, 390, 11), (362, 215, 15), (250, 90, 14))):
         stitch = folds.group(pivot=(x, y), r=B(wave(9, 2, i/8), 5), o=B(wave(22, 2, i/8, 70), 5))
@@ -487,8 +508,16 @@ def covered(t):
     folds.stroke(Morph(lambda f: spline(*[(x + 5 * math.sin(TAU * (2 * f / END) + i * 1.1), y - 6 + 5 * math.sin(TAU * (2 * f / END) + i * 1.7)) for i, (x, y) in enumerate(hem)], closed=False), 3), lin((110, 430), (400, 450), *GOLD.fill), 13)
     e = t.layer("edge", root)
     e.stroke(m, lin((110, 60), (400, 440), "#4a1aa0", "#36107a", "#280a5e"), 8)
-    q = t.layer("question", root, pivot=(256, 250), s=B(lambda f: (100 + 4 * math.sin(TAU * 2 * f / END),) * 2, 6))
-    g = text("?", FONT, 216, 256, 252)
+    q = t.layer("question", root, pivot=(256, 250), s=B(lambda f: (94 + 3 * math.sin(TAU * 2 * f / END),) * 2, 6))
+    # A faceted clasp catches the light as something stirs beneath the cloth.
+    seal = poly((256, 129), (357, 196), (357, 304), (256, 371), (155, 304), (155, 196), r=26)
+    q.stroke(seal.move(0, 7), "#280f64", 19)
+    body(q, seal, GOLD, w=6, edge=4)
+    face = seal.inset(14)
+    q.fill(face, rad((287, 315), 185, "#6e43ec", "#4826c2", "#231973"))
+    q.stroke(face, "#6835b8", 5)
+    q.fill(poly((177, 205), (254, 153), (336, 205), (296, 201), (213, 244), (177, 249), r=10), "#ac91ff", o=42)
+    g = text("?", FONT, 154, 256, 252)
     q.stroke([p.move(4, 7) for p in g], "#2a0a66", 20, o=60)
     q.stroke(g, GOLD.dark, 18)
     q.fill(g, lin((200, 170), (320, 330), *GOLD.fill))

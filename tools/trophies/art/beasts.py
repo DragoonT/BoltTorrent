@@ -66,14 +66,14 @@ def drop(g, k=1.0, mat=None):
     g.fill(p, lin((-8, -12), (8, 12), "#e9faff", "#7fd0ff", "#2f9be8"))
 
 
-@trophy("whale", fit=(0.83, (196, 480)))
+@trophy("whale", fit=(0.82, (176, 480)))
 def whale(t):
     blue, pale = enamel("#2f78e0"), enamel("#d7ecff")
     sea(t, "sea back", 392, 12, 2, 0.7, enamel("#1c6fc4"), deep=44, x0=30, x1=482, foam=False)
     # It rises, hangs for a moment and settles back; the tail follows later.
-    rise = keyed((0, 0), (20, 10, "in"), (54, -26, "out"), (104, -8), (140, 8), (END, 0))
+    rise = keyed((0, 0), (20, 10, "soft"), (58, -35, "soft"), (104, -8), (140, 8), (END, 0))
     beat = (lambda f: 17 * math.sin(TAU * (2 * f / END) - 0.5))
-    root = t.null("whale", pivot=(256, 330), d=B(lambda f: (0, rise(f)), 3), r=B(lambda f: 0.16 * (rise(f - 5 if f > 5 else 0) - rise(f)) * 8 + 2 * math.sin(TAU * f / END), 4))
+    root = t.null("whale", pivot=(256, 330), d=B(lambda f: (0, rise(f)), 3), r=B(lambda f: 0.80 * (rise(max(0, f - 5)) - rise(f)) + 2 * math.sin(TAU * f / END), 4))
     b = t.layer("body", root)
 
     def hull(f):
@@ -447,13 +447,18 @@ def frog(t):
         # The hind legs: folded at rest, long in the air.
         lg = t.layer("leg", fr)
 
+        def foot_y(f):
+            # Extend at take-off, then fold up. Never push the toes down
+            # through the page as the body lifts off the calendar.
+            return 254 + min(26 * air(f), max(0, -y(f)) * 0.62)
+
         def leg(f, s=s):
             a = air(f)
-            return spline((256 + s * 70, 214), (256 + s * lerp(146, 118, a), lerp(196, 262, a)), (256 + s * lerp(112, 132, a), lerp(254, 330, a)), closed=False)
+            return spline((256 + s * 70, 214), (256 + s * lerp(146, 118, a), lerp(196, 233, a)), (256 + s * lerp(112, 132, a), foot_y(f) - 5), closed=False)
 
         def toe(f, s=s):
             a = air(f)
-            return (256 + s * lerp(124, 138, a), lerp(258, 338, a))
+            return (256 + s * lerp(124, 138, a), foot_y(f))
         m = Morph(leg, 2)
         lg.stroke(m, green.dark, 59)
         lg.stroke(m, lin((100, 180), (420, 280), *green.fill), 43)

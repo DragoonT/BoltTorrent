@@ -202,7 +202,7 @@ def slot_machine(t):
     pull = (lambda f: smooth((f - 10) / 12) * (1 - smooth((f - 30) / 22)))
     stops = (84, 104, 124)            # when each reel stops
     win = (lambda f: smooth((f - 124) / 6) * (1 - smooth((f - 170) / 10)))
-    jolt = (lambda f: sum(ring(f, s, 1, 14, 0.12) for s in stops) + 1.6 * ring(f, 24, 1, 20, 0.1))
+    jolt = (lambda f: sum(ring(f, s, 0.64, 21, 0.12) for s in stops) + ring(f, 24, 1, 24, 0.1))
     root = t.null("machine", pivot=(240, 476), s=B(lambda f: (100 + 1.6 * jolt(f), 100 - 1.8 * jolt(f)), 2))
     # The handle turns toward us on the right.
     arm = t.layer("handle", root)
@@ -268,14 +268,16 @@ def slot_machine(t):
         cube(g, x + 39, y + 3, 28, enamel("#2f8cff"), w=7)
     for i, stop in enumerate(stops):
         x = 116 + i * 83
-        turns = 4 + i * 2
-        go = keyed((0, 0), (24, 0, "in"), (40, 0.12, "lin"), (stop - 12, 0.96, "out"), (stop, 1.006), (stop + 9, 1), (END, 1))
+        # A continuous strip. Interpolating a modulo-wrapped position can send a
+        # whole reel backwards between samples on a fractional-frame player.
+        turns = (1, 2, 2)[i]
+        go = keyed((0, 0), (22, 0, "soft"), (stop - 5, 1.012), (stop + 7, 1), (END, 1))
         r_ = t.layer("reel", root)
         r_.clip(cell_(x))
         r_.fill(cell_(x), lin((0, 172), (0, 296), "#9aa7bd", "#ffffff", "#ffffff", "#9aa7bd"))
-        strip = r_.group(d=B(lambda f, go=go, turns=turns: (0, (go(f) * turns * STEP * 4) % (STEP * 4)), 1))
-        for j, draw in enumerate((seven, cherry, gem, coin, seven, cherry)):
-            draw(strip, x, 234 - STEP * j + STEP * 0)
+        strip = r_.group(d=B(lambda f, go=go, turns=turns: (0, go(f) * turns * STEP * 4), 1))
+        for j, draw in enumerate((seven, cherry, gem, coin) * turns + (seven,)):
+            draw(strip, x, 234 - STEP * j)
         r_.fill(cell_(x), lin((0, 172), (0, 296), (0, "#1d1426", 0.6), (0.24, "#1d1426", 0), (0.76, "#1d1426", 0), (1, "#1d1426", 0.6)))
         edge = t.layer("reel edge", root)
         edge.stroke(cell_(x), "#1d1426", 7)
@@ -301,6 +303,7 @@ def slot_machine(t):
         c = ell(0, 0, 15)
         l.stroke(c, GOLD.dark, 8)
         l.fill(c, lin((-12, -12), (12, 12), *GOLD.fill[:6]))
+        l.tr["o"] = K((t0, 0), (t0 + 5, 100), (t0 + 22, 100), (t0 + 30, 0))
     heap = t.layer("coins", root)
     for i, (x, y) in enumerate(((186, 398), (222, 402), (258, 400), (292, 398), (206, 388), (244, 386), (276, 388))):
         q = ell(x, y, 19, 9)

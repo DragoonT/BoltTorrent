@@ -30,10 +30,11 @@ def big_leaf(g, x, y, l, w, ang, mat=LEAF, curl=0.0, line=8):
 @trophy("first_copy", fit=(0.95, (256, 490)))
 def sprout(t):
     ground(t, y=482, r=130)
-    up = 70
-    clay = enamel("#d8703a")
-    sq = B(lambda f: (100 - ring(f, 26, 2.4, 14, 0.06) + ring(f, up, 7, 30, 0.05), 100 + ring(f, 26, 2.4, 14, 0.06) - ring(f, up, 9, 30, 0.05)), 2)
-    root = t.null("root", pivot=(256, 476), s=sq, r=B(lambda f: 2.6 * math.sin(TAU * f / 14) * smooth((f - 34) / 12) * (1 - smooth((f - 62) / 8)), 2))
+    up = 54
+    clay = enamel("#137f90")
+    pulse = keyed((0, 0), (31, 0.1), (52, -1), (71, 0.8), (92, -0.3), (116, 0))
+    root = t.null("root", pivot=(256, 476), s=B(lambda f: (100 - 3*pulse(f), 100 + 4*pulse(f)), 3),
+                  r=K((0, 0), (33, -3), (64, 3), (105, -1.5), (154, 0)))
     back = t.layer("pot back", root)
     e = ell(256, 322, 112, 27)
     back.stroke(e, clay.dark, 16)
@@ -42,23 +43,37 @@ def sprout(t):
     back.fill(soil, lin((160, 306), (352, 346), "#5a3420", "#7a4a2c", "#42241a"))
     for x, y, r in ((200, 322, 7), (232, 334, 5), (300, 320, 6), (322, 332, 7), (270, 338, 5)):
         back.fill(ell(x, y, r, r * 0.6), "#a06a44", o=80)
-    # It hides in the earth, then shoots up and opens its leaves.
-    grow = keyed((0, 1), (20, 1.05, "in"), (40, 0.0, "hold"), (up, 0.0, "out"), (up + 22, 1.18), (up + 42, 0.94), (up + 60, 1.03), (up + 78, 1), (END, 1))
-    open_ = keyed((0, 0), (20, -6, "in"), (38, 62, "hold"), (up, 62, "lin"), (up + 10, 52, "out"), (up + 34, -16), (up + 54, 8), (up + 74, 0), (END, 0))
-    show = B(lambda f: 0 if 39 <= f < up else 100, 1)
-    clipped = t.null("plant", root, pivot=(256, 330), s=B(lambda f: (100 * clamp(0.4 + 0.6 * grow(f), 0, 1.2), 100 * max(grow(f), 0.01)), 2),
-                     r=B(lambda f: 3 * math.sin(TAU * 2 * f / END), 4))
-    stem = t.layer("stem", clipped, o=show)
+    # Fold in to protect the bud, then unfurl into a five-petalled flower.
+    grow = keyed((0, 1), (20, 1.025), (46, 0.72), (77, 1.02), (103, 0.97), (140, 1))
+    open_ = keyed((0, 0), (22, -5), (51, 35), (86, -15), (118, 5), (158, 0))
+    plant = t.null("plant", root, pivot=(256, 330), s=B(lambda f: (100, 100*grow(f)), 2),
+                   r=K((0, 0), (36, 6), (81, -4), (121, 2), (END, 0)))
+    stem = t.layer("stem", plant)
     s = spline((256, 334), (262, 276), (250, 222), (256, 176), closed=False)
     stem.stroke(s, LEAF.dark, 31)
     stem.stroke(s, lin((246, 180), (270, 330), *LEAF.fill), 17)
     stem.stroke(s.move(-4, 0), LEAF.hi, 4, o=85)
     for side, l, w, a, ph in ((1, 178, 112, 58, 0.0), (-1, 196, 122, -54, 0.15)):
-        g = t.layer("leaf", clipped, pivot=(256, 180), o=show,
+        g = t.layer("leaf", plant, pivot=(256, 203),
                     r=B(lambda f, side=side, ph=ph: side * (-open_(f) + 3.4 * math.sin(TAU * (2 * f / END + ph))), 3))
-        big_leaf(g, 256, 184, l, w, a, curl=side * 0.12)
-    bud = t.layer("bud", clipped, pivot=(256, 180), o=show)
-    big_leaf(bud, 256, 186, 92, 50, 4, enamel("#8be04e"))
+        big_leaf(g, 256, 207, l, w, a, curl=side * 0.12)
+    bud = t.layer("bud", plant, pivot=(256, 184))
+    big_leaf(bud, 256, 192, 97, 63, 4, enamel("#9fea38"))
+    bloom = t.null("bloom", plant, pivot=(256, 142), r=K((0, -26), (63, -26), (120, 10), (168, 34)),
+                   d=K((0, (0, 0)), (54, (0, 0)), (84, (0, -26)), (124, (0, -23)), (165, (0, 0))))
+    pink = enamel("#fb4a65")
+    for i in range(5):
+        start = 48 + i*3
+        p = t.layer("petal", bloom, pivot=(256, 142), r=i*72,
+                    s=K((start, (0, 0)), (start+21, (106, 109)), (start+31, (100, 100)),
+                        (129+i*2, (100, 100)), (158+i*2, (0, 0))))
+        shape = spline((256, 144), (227, 112), (231, 82), (256, 73), (281, 82), (285, 112))
+        body(p, shape, pink, w=6, edge=4, fill=["#ffc8b4", "#ff6784", "#d92157"])
+        p.fill(ell(245, 87, 10, 5, -24), "#fff8df", o=82)
+    heart = t.layer("pollen", bloom, pivot=(256, 142),
+                    s=K((42, (0, 0)), (66, (110, 110)), (84, (100, 100)), (142, (100, 100)), (169, (0, 0))))
+    jewel(heart, 256, 142, 25, "#ffb300")
+    spark(t, 275, 134, 83, 34, parent=bloom, drift=(0, 0))
     # The shell of the seed it came from.
     shell = t.layer("seed", root, pivot=(316, 318), r=B(lambda f: 14 + ring(f, up, 26, 36, 0.05), 3), d=B(lambda f: (0, -24 * abs(ring(f, up, 1, 44, 0.05))), 3))
     nut = enamel("#e8b25a")
@@ -68,18 +83,20 @@ def sprout(t):
     front = t.layer("pot", root)
     pot = poly((154, 350), (358, 350), (334, 470, 20), (178, 470, 20), r=2)
     front.stroke(pot, clay.dark, 16)
-    front.fill(pot, lin((154, 360), (358, 380), "#b4552a", "#f39a5e", "#ffb57e", "#e07a42", "#b8552a", "#93401e"))
-    front.fill(pot, lin((256, 350), (256, 470), (0, "#5a1f08", 0.55), (0.25, "#5a1f08", 0), (1, "#5a1f08", 0.3)))
+    front.fill(pot, lin((154, 360), (358, 380), "#0e7993", "#25d1cb", "#87fff1", "#1bbeba", "#08718f", "#074473"))
+    front.fill(pot, lin((256, 350), (256, 470), (0, "#14255c", 0.7), (0.38, "#14255c", 0), (1, "#14255c", 0.38)))
     rim = join(arc(256, 322, 118, 29, 0, 180, 8), arc(256, 356, 112, 26, 180, 0, 8))
-    front.stroke(rim, clay.dark, 16)
-    front.fill(rim, lin((138, 330), (374, 350), "#c05c2e", "#ffab70", "#ffcfa6", "#ec8a50", "#c05c2e", "#9c4522"))
+    front.stroke(rim, GOLD.dark, 16)
+    front.fill(rim, lin((138, 330), (374, 350), *round_bands(GOLD)))
     front.stroke(arc(256, 327, 112, 28, 14, 166, 8), "#ffe6d0", 5, o=90)
     # An arrow up: it was given, not taken.
     sign = poly((256, 384), (286, 416), (268, 416), (268, 446), (244, 446), (244, 416), (226, 416), r=5)
+    jewel(front, 256, 419, 29, "#036995")
     for sx in (-1, 1):
         side = 256 + sx * 60
         front.fill(poly((side, 398), (side + 9, 414), (side, 430), (side - 9, 414), r=3), "#ffe2a6")
-    front.stroke(sign, clay.dark, 11, o=80)
+    sign = sign.scale(0.73, c=(256, 416)).move(0, 2)
+    front.stroke(sign, clay.dark, 8, o=80)
     front.fill(sign, lin((226, 384), (286, 446), "#fff3e4", "#ffe0c2"))
     for a, b in ((8, 44), (124, 164)):
         shine(front, pot, pot.bbox(), a, b, 0.5)
@@ -90,7 +107,7 @@ def sprout(t):
              ("#7a4a2c", "#a8f07a", "#ffd66b")[i % 3])
     spark(t, 150, 190, 4, 42)
     spark(t, 372, 150, 108, 46)
-    spark(t, 286, 96, 134, 34)
+    spark(t, 292, 117, 129, 34)
 
 
 def tuft(t, tree, name, cx, cy, r, col, ph, k=1.0, n=9):
