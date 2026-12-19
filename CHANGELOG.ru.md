@@ -11,9 +11,9 @@
 
 ## 2.4.0 — 2026-12-19
 
-![BoltTorrent 2.4: раздачи растут](docs/media/releases/2.4.0/ru/cover.png)
+![BoltTorrent 2.4: раздачи растут](docs/media/releases/2.4.0/cover.png)
 
-**Раздачи растут.** [Рассказ об этой версии с картинками и роликами](docs/releases/2.4.0.ru.md)
+**Раздачи растут.** [Новое в картинках, по-английски](docs/releases/2.4.0.md)
 
 ### Новое
 

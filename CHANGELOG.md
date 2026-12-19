@@ -11,9 +11,9 @@ items into the signed update file. -->
 
 ## 2.4.0 — 2026-12-19
 
-![BoltTorrent 2.4: torrents that grow](docs/media/releases/2.4.0/en/cover.png)
+![BoltTorrent 2.4: torrents that grow](docs/media/releases/2.4.0/cover.png)
 
-**Torrents that grow.** [The story of this version, with pictures and films](docs/releases/2.4.0.md)
+**Torrents that grow.** [What is new, in pictures](docs/releases/2.4.0.md)
 
 ### New
 
