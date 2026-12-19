@@ -1,0 +1,26 @@
+/* What the pictures of every release share: the type, the three grounds of the logo and the way a window lies on them.
+   What makes a release its own (the cover, the order, the drawings) is in its folder, <version>/cards.html. */
+@font-face { font-family: Display; font-weight: 700; src: url(../../crates/bolttorrent_desktop/assets/fonts/InterDisplay-Bold.ttf); }
+@font-face { font-family: Text; font-weight: 400; src: url(../../crates/bolttorrent_desktop/assets/fonts/Inter-Regular.ttf); }
+@font-face { font-family: Text; font-weight: 600; src: url(../../crates/bolttorrent_desktop/assets/fonts/Inter-SemiBold.ttf); }
+
+* { box-sizing: border-box; margin: 0; }
+:root { --ink: #0a0a0b; --lemon: #e4f21a; --paper: #eeede8; }
+html, body { width: 1200px; background: #808080; }
+html[lang="ru"] [lang="en"], html[lang="en"] [lang="ru"] { display: none !important; }
+
+/* One card is one picture, 1200 px wide; GitHub shows it at about 830. So no text under 22 px. */
+.card { position: relative; width: 1200px; overflow: hidden; display: none; font: 400 27px/1.35 Text, sans-serif; }
+.card.on { display: block; }
+.ink { background: var(--ink); color: #f4f4f5; --soft: #a1a1a8; --line: #2b2b30; }
+.lemon { background: var(--lemon); color: var(--ink); --soft: #4a4f00; --line: #b4bf10; }
+.paper { background: var(--paper); color: var(--ink); --soft: #62615a; --line: #cfcdc4; }
+
+h1 { font: 700 72px/1 Display, sans-serif; letter-spacing: -0.028em; text-wrap: balance; }
+.card > h1 { position: absolute; left: 56px; top: 52px; max-width: 1088px; }
+.card > p { position: absolute; left: 58px; top: 144px; max-width: 900px; color: var(--soft); }
+
+/* A window, or a part of one: kit.js puts the shot in (data-shot) or leaves a hole for the film (data-film). */
+.win { position: absolute; overflow: hidden; border-radius: 14px; box-shadow: 0 0 0 1.5px var(--line); background: var(--line); }
+.win img { position: absolute; display: block; max-width: none; }
+.hole { background: none; }
