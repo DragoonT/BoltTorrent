@@ -1,21 +1,17 @@
-// Shows one card of the page in one language and tells render.py where its moving parts go.
-//   cards.html?card=cover&lang=ru&shots=file:///D:/work/ru
+// Shows one card of the page and tells render.py where its moving parts go.
+//   cards.html?card=cover&shots=file:///D:/work
 //
 // <figure class="win" data-shot="table" data-of="1200" data-box="0,0,1200,760" style="left:…;top:…;width:…">
 //   data-of: the width of the photographed window; data-box: the part of it to show, x,y,w,h, both in the window's own
-//   pixels (data-box-en / data-box-ru where the words move things). The height follows from the box.
+//   pixels. The height follows from the box.
 // data-film="stats" instead of data-shot: the same, filled by the film. data-trophy="whale": a trophy, moving (data-still: at rest).
 const q = new URLSearchParams(location.search);
-const lang = q.get("lang") || "en";
-document.documentElement.lang = lang;
 const card = document.getElementById(q.get("card") || "") || document.querySelector(".card");
 card.classList.add("on");
 
-const own = (el, name) => el.dataset[name + (lang === "ru" ? "Ru" : "En")] ?? el.dataset[name];
-
 for (const f of card.querySelectorAll("[data-shot], [data-film]")) {
   const of = Number(f.dataset.of);
-  const [x, y, w, h] = own(f, "box").split(",").map(Number);
+  const [x, y, w, h] = f.dataset.box.split(",").map(Number);
   const k = f.getBoundingClientRect().width / w;
   f.style.height = `${h * k}px`;
   if (f.dataset.film) { f.classList.add("hole"); continue; }
@@ -34,7 +30,7 @@ addEventListener("load", async () => {
     const r = el.getBoundingClientRect();
     return [r.left, r.top, r.width, r.height];
   };
-  const of = (el) => ({ rect: rect(el), box: own(el, "box"), of: Number(el.dataset.of), radius: parseFloat(getComputedStyle(el).borderRadius) || 0 });
+  const of = (el) => ({ rect: rect(el), box: el.dataset.box, of: Number(el.dataset.of), radius: parseFloat(getComputedStyle(el).borderRadius) || 0 });
   const out = {
     size: rect(card).slice(2),
     films: [...card.querySelectorAll("[data-film]")].map((e) => ({ film: e.dataset.film, ...of(e) })),

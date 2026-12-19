@@ -1,11 +1,10 @@
 """The pictures of a release from its page of cards (tools/release-media.ps1 calls this).
 
-    py -3.12 tools/release-art/render.py <version> --lang ru --work <dir> --out <dir> [--only cover,stats]
+    py -3.12 tools/release-art/render.py <version> --work <dir> --out <dir> [--only cover,stats]
 
-<version>/cards.html is drawn card by card in Edge, without a window. A card that stands still becomes <id>.png, 1600 px
-wide. A card with a film (data-film) or trophies (data-trophy) becomes <id>.webp, 1200 px wide, moving: GitHub shows WebP,
-which has every colour and weighs a third of a GIF (data-quality and data-fps on the card, where it is still too heavy). `data-shared` on a card means there are no words on it: one file serves
-both languages (drawn with --lang en).
+<version>/cards.html is drawn card by card in Edge, without a window. A card that stands still becomes <id>.png, a card
+with a film (data-film) or trophies (data-trophy) <id>.webp, moving: GitHub shows WebP, which has every colour and weighs a
+third of a GIF. data-quality, data-fps and data-px (its width) on a card: where it is still too heavy.
 <work> holds what the window was photographed into: <name>.png, and films in films/<name>/f<ms>.png.
 Needs Pillow, numpy, ffmpeg on PATH; trophies need rlottie-python.
 """
@@ -25,7 +24,7 @@ import readme_media as rm  # noqa: E402
 
 EDGE = next((p for p in (Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"),
                          Path(r"C:\Program Files\Microsoft\Edge\Application\msedge.exe")) if p.exists()), None)
-STILL, MOVING = 1600, 1200      # px across; a card is 1200 CSS px wide
+WIDE, HALF = 1600, 1000         # px across, for a card 1200 and 600 CSS px wide
 FPS = 20
 
 
@@ -116,7 +115,6 @@ def webp(frames, out, quality, fps=FPS):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("version")
-    ap.add_argument("--lang", default="en", choices=["en", "ru"])
     ap.add_argument("--work", required=True, type=Path)
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--only", default="")
@@ -132,26 +130,30 @@ def main():
     total = 0
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
         for name, attrs in cards:
-            if only and name not in only or "data-shared" in attrs and a.lang != "en":
+            if only and name not in only:
                 continue
-            url = f"{page.as_uri()}?card={name}&lang={a.lang}&shots={a.work.resolve().as_uri()}"
+            url = f"{page.as_uri()}?card={name}&shots={a.work.resolve().as_uri()}"
             dom = edge(profile, url, "--window-size=1200,1400", "--dump-dom")
             found = re.search(r'<script type="application/json" id="places">(.*?)</script>', dom, re.S)
             if not found:
                 sys.exit(f"{name}: the page did not finish ({len(dom)} characters)")
             at = json.loads(found.group(1))
+            px = int((re.search(r'data-px="(\d+)"', attrs) or [0, WIDE if at["size"][0] > 600 else HALF])[1])
+            zoom = px / at["size"][0]
             quality = int((re.search(r'data-quality="(\d+)"', attrs) or [0, 84])[1])
             if not at["films"] and not at["trophies"]:
                 out = a.out / f"{name}.png"
-                rm.save_png(shoot(profile, url, at["size"], STILL), out, "data-full" in attrs)
+                rm.save_png(shoot(profile, url, at["size"], px), out, "data-full" in attrs)
             else:
                 out = a.out / f"{name}.webp"
-                base, fps = shoot(profile, url, at["size"], MOVING), FPS
+                base, fps = shoot(profile, url, at["size"], px), FPS
+                for part in at["films"] + at["trophies"]:
+                    part["rect"] = [v * zoom for v in part["rect"]]
                 if at["films"]:
                     f = at["films"][0]
                     laid = film_frames(a.work, f, films.get(f["film"], {}))
                     spot = round(f["rect"][0]), round(f["rect"][1])
-                    mask = rm.rounded_mask(laid[0].size, f["radius"])
+                    mask = rm.rounded_mask(laid[0].size, f["radius"] * zoom)
                     frames = []
                     for im in laid:
                         b = base.copy()
@@ -170,8 +172,8 @@ def main():
                 webp(frames, out, quality, fps)
                 frames[min(len(frames) - 1, len(frames) // 2)].save(a.work / f"{name}-still.png")
             total += out.stat().st_size
-            print(f"{a.lang} {out.name}: {out.stat().st_size / 1e3:.0f} KB", flush=True)
-    print(f"{a.lang}: {total / 1e6:.1f} MB")
+            print(f"{out.name}: {out.stat().st_size / 1e3:.0f} KB", flush=True)
+    print(f"together: {total / 1e6:.1f} MB")
 
 
 if __name__ == "__main__":
