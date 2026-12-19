@@ -1,0 +1,177 @@
+<!doctype html>
+<!-- BoltTorrent 2.4.0: the version where torrents grow. The cover's chart of the speed turns into a taiga, from the first bar to
+     the tallest spruce: the ranks of the road of copies. Drawn by tools/release-art/render.py, one <section> a picture. -->
+<meta charset="utf-8">
+<title>BoltTorrent 2.4.0</title>
+<link rel="stylesheet" href="../kit.css">
+<style>
+  #cover { height: 600px; }
+  #cover svg { position: absolute; inset: 0; }
+  #cover .logo { position: absolute; left: 56px; top: 54px; width: 268px; }
+  #cover .number { position: absolute; left: 44px; top: 96px; font: 700 250px/1 Display; letter-spacing: -0.05em; }
+  #cover .words { position: absolute; left: 58px; top: 352px; font: 700 50px/1.05 Display; letter-spacing: -0.02em; }
+
+  #stats { height: 760px; }
+  #chart { height: 760px; }
+  #table { height: 780px; }
+  #table .mark { position: absolute; top: 178px; font: 600 25px/1.2 Text; white-space: nowrap; padding-left: 16px; height: 78px; border-left: 3px solid var(--ink); }
+
+  #road { height: 900px; }
+  #road .ranks { position: absolute; left: 56px; right: 56px; top: 170px; height: 330px; border-bottom: 5px solid var(--ink); display: grid; grid-template-columns: 150px 180px 215px 250px 1fr; align-items: end; justify-items: center; }
+  #road .ranks img { display: block; }
+  #road .names { position: absolute; left: 56px; right: 56px; top: 520px; display: grid; grid-template-columns: 150px 180px 215px 250px 1fr; justify-items: center; text-align: center; font: 400 26px/1.25 Text; }
+  #road .names b { display: block; font: 700 40px/1.1 Display; letter-spacing: -0.02em; }
+  #road .say { position: absolute; left: 660px; top: 668px; width: 480px; font: 400 29px/1.35 Text; }
+
+  #awards { height: 620px; background: #131316; }
+  #awards i { position: absolute; display: block; }
+
+  #settings { height: 800px; }
+  #fixes { height: 580px; }
+  #fixes .say { position: absolute; left: 56px; top: 52px; width: 450px; }
+  #fixes h1 { font-size: 64px; margin-bottom: 26px; }
+  #fixes p { color: var(--soft); }
+
+  #small { height: 1000px; }
+  #small.on { display: grid; grid-template: 1fr 1fr / 1fr 1fr; }
+  #small div { position: relative; overflow: hidden; }
+  #small h2 { position: absolute; left: 44px; top: 40px; width: 510px; font: 700 38px/1.08 Display; letter-spacing: -0.02em; text-wrap: balance; }
+
+  #mac { height: 800px; }
+  /* macOS draws its three buttons over the window; the picture is taken without it */
+  #mac .lights { position: absolute; left: 73px; top: 225px; display: flex; gap: 6px; }
+  #mac .lights i { width: 14px; height: 14px; border-radius: 50%; background: #ff5f57; }
+  #mac .lights i:nth-child(2) { background: #febc2e; }
+  #mac .lights i:nth-child(3) { background: #28c840; }
+</style>
+
+<section class="card lemon" id="cover" data-full>
+  <svg viewBox="0 0 1200 600" width="1200" height="600"></svg>
+  <img class="logo" src="../../../docs/media/logo-light.svg" alt="">
+  <div class="number">2.4</div>
+  <div class="words"><span lang="en">Torrents that grow</span><span lang="ru">Раздачи растут</span></div>
+</section>
+
+<section class="card ink" id="stats">
+  <h1><span lang="en">Sent and received, apart</span><span lang="ru">Отдача и загрузка порознь</span></h1>
+  <p><span lang="en">One switch changes the whole page, its records and the CSV.</span><span lang="ru">Один переключатель меняет всю страницу, рекорды и CSV.</span></p>
+  <figure class="win" data-film="stats" data-of="1120" data-box="0,0,1120,600" style="left:56px;top:214px;width:1088px"></figure>
+</section>
+
+<section class="card lemon" id="chart">
+  <h1><span lang="en">From half an hour to a month</span><span lang="ru">От получаса до месяца</span></h1>
+  <p><span lang="en">Press the time on the tile. The history survives a restart.</span><span lang="ru">Нажмите на время в плитке. История переживёт перезапуск.</span></p>
+  <figure class="win" data-film="chart" data-of="1120" data-box="2,46,636,330" style="left:56px;top:214px;width:1088px"></figure>
+</section>
+
+<section class="card paper" id="table">
+  <h1><span lang="en">The table, made anew</span><span lang="ru">Таблица сделана заново</span></h1>
+  <div class="mark" style="left:86px"><span lang="en">Groups with totals</span><span lang="ru">Группы с итогами</span></div>
+  <div class="mark" lang="ru" style="left:626px">Готовность и копии</div>
+  <div class="mark" lang="ru" style="left:1027px">24 часа</div>
+  <div class="mark" lang="en" style="left:657px">Progress and copies</div>
+  <div class="mark" lang="en" style="left:1038px">24 hours</div>
+  <figure class="win" data-shot="table" data-of="1200" data-box="13.5,308.5,860,420" data-box-en="13.5,308.5,900,405" style="left:56px;top:256px;width:1170px;border-radius:24px"></figure>
+</section>
+
+<section class="card lemon" id="road">
+  <h1><span lang="en">The road of copies goes on</span><span lang="ru">Дорога копий не кончается</span></h1>
+  <div class="ranks">
+    <img src="../../../crates/bolttorrent_desktop/assets/icons/fill/shoot.svg" width="84" height="84" style="margin-bottom:-6px" alt="">
+    <img src="../../../crates/bolttorrent_desktop/assets/icons/fill/tree.svg" width="140" height="140" style="margin-bottom:-10px" alt="">
+    <img src="../../../crates/bolttorrent_desktop/assets/icons/fill/grove.svg" width="190" height="190" style="margin-bottom:-14px" alt="">
+    <img src="../../../crates/bolttorrent_desktop/assets/icons/fill/forest.svg" width="245" height="245" style="margin-bottom:-18px" alt="">
+    <img src="../../../crates/bolttorrent_desktop/assets/icons/fill/taiga.svg" width="310" height="310" style="margin-bottom:-23px" alt="">
+  </div>
+  <div class="names">
+    <span><b>1×</b><span lang="en">Sprout</span><span lang="ru">Росток</span></span>
+    <span><b>10×</b><span lang="en">Tree</span><span lang="ru">Дерево</span></span>
+    <span><b>100×</b><span lang="en">Grove</span><span lang="ru">Роща</span></span>
+    <span><b>1000×</b><span lang="en">Forest</span><span lang="ru">Лес</span></span>
+    <span><b><span lang="en">10,000×</span><span lang="ru">10&nbsp;000×</span></b><span lang="en">Taiga</span><span lang="ru">Тайга</span></span>
+  </div>
+  <figure class="win" data-shot="road" data-of="1120" data-box="806,252,288,150" style="left:56px;top:640px;width:560px"></figure>
+  <div class="say"><span lang="en">The details show what comes next, how much is left and roughly when you get there.</span><span lang="ru">В подробностях видно, что дальше, сколько осталось и примерно когда дойдёте.</span></div>
+</section>
+
+<!-- no words: one file for both languages. Ten in the open, fourteen secrets under their cloth, as in the window -->
+<section class="card ink" id="awards" data-shared data-quality="72" data-fps="15"></section>
+
+<section class="card paper" id="settings">
+  <h1><span lang="en">Settings with room to breathe</span><span lang="ru">Настройки стали просторнее</span></h1>
+  <p><span lang="en">“On this page” shows where you are and takes you to a group.</span><span lang="ru">«На этой странице» показывает, где вы, и ведёт к нужной группе.</span></p>
+  <figure class="win" data-shot="settings" data-of="1200" data-box="245,54,945,480" style="left:56px;top:214px;width:1170px"></figure>
+</section>
+
+<section class="card ink" id="fixes">
+  <div class="say">
+  <h1><span lang="en">A problem can be hidden</span><span lang="ru">Неполадку можно скрыть</span></h1>
+  <p><span lang="en">“Hide” takes a line out of “What to fix”. It can be brought back.</span><span lang="ru">«Скрыть» убирает строку из «Что починить». Её можно вернуть.</span></p>
+  </div>
+  <figure class="win" data-shot="fixes" data-of="1120" data-box="320,42,473,470" style="left:560px;top:52px;width:640px;border-radius:20px"></figure>
+</section>
+
+<section class="card" id="small">
+  <div class="ink"><h2><span lang="en">The rocket opens speed limits</span><span lang="ru">Ракета открывает пределы скорости</span></h2>
+    <figure class="win" data-shot="rocket" data-of="1200" data-box="662,2,340,210" data-box-ru="671,2,331,204" style="left:44px;top:156px;width:580px"></figure></div>
+  <div class="lemon"><h2><span lang="en">Pause shows the speed it stops</span><span lang="ru">Пауза показывает, какую скорость остановит</span></h2>
+    <figure class="win" data-shot="mac-dark" data-of="1120" data-box="725,440,383,245" style="left:44px;top:156px;width:512px;border-radius:0 0 20px 20px"></figure></div>
+  <div class="paper"><h2><span lang="en">A magnet starts before its files are found</span><span lang="ru">Magnet качается, не дожидаясь списка файлов</span></h2>
+    <figure class="win" data-shot="magnet" data-of="1120" data-box="237,210,646,350" style="left:44px;top:156px;width:640px"></figure></div>
+  <div class="ink" style="background:#1c1c20"><h2><span lang="en">Ctrl+P finds settings too</span><span lang="ru">Ctrl+P находит и настройки</span></h2>
+    <figure class="win" data-shot="palette" data-of="1120" data-box="267,82,585,185" style="left:44px;top:156px;width:700px"></figure></div>
+</section>
+
+<section class="card lemon" id="mac">
+  <h1><span lang="en">At home on a Mac</span><span lang="ru">На Маке как родной</span></h1>
+  <p><span lang="en">The system’s font and sizes, one bar on top instead of two.</span><span lang="ru">Системный шрифт и размеры, сверху одна полоса вместо двух.</span></p>
+  <figure class="win" data-shot="mac-light" data-of="1120" data-box="0,0,1120,620" style="left:56px;top:214px;width:1088px"></figure>
+  <div class="lights"><i></i><i></i><i></i></div>
+</section>
+
+<script>
+  // The cover: columns of a speed chart that turn into sprouts, trees and spruces.
+  {
+    const rnd = (i) => { const v = Math.sin(i * 12.9898 + 4.1) * 43758.5453; return v - Math.floor(v); };
+    const base = 600, ink = "#0a0a0b", ground = "#e4f21a", out = [];
+    // one outline from the tip down one side and up the other; `tiers` steps, each wider than the one above
+    const spruce = (x, h, tiers, color = ink) => {
+      const w = h * 0.2, top = base - h, foot = base - h * 0.085, side = [];
+      for (let i = 1; i <= tiers; i++) {
+        const y = top + (foot - top) * (i / tiers) ** 0.86, half = w * (0.3 + 0.7 * (i / tiers));
+        side.push([half, y], [half * (i < tiers ? 0.52 : 0), y - (i < tiers ? h * 0.012 : 0)]);
+      }
+      const pts = [[0, top], ...side.slice(0, -1), ...side.slice(0, -1).reverse().map(([dx, y]) => [-dx, y])];
+      const d = "M" + pts.map(([dx, y]) => `${(x + dx).toFixed(1)} ${y.toFixed(1)}`).join("L") + "Z";
+      const r = Math.max(2.5, h * 0.016);
+      out.push(`<path d="${d}" fill="${ground}" stroke="${ground}" stroke-width="${r + 13}" stroke-linejoin="round"/>`,
+        `<rect x="${x - h * 0.02}" y="${foot - 2}" width="${h * 0.04}" height="${h * 0.1 + 6}" fill="${color}"/>`,
+        `<path d="${d}" fill="${color}" stroke="${color}" stroke-width="${r}" stroke-linejoin="round"/>`);
+    };
+    const round = (x, h) => {
+      const r = h * 0.29;
+      out.push(`<circle cx="${x}" cy="${base - h + r}" r="${r + 6}" fill="${ground}"/><circle cx="${x}" cy="${base - h + r}" r="${r}" fill="${ink}"/><rect x="${x - 3}" y="${base - h + r}" width="6" height="${h}" fill="${ink}"/>`);
+    };
+    const sprout = (x, h) => {
+      const k = h / 17;
+      out.push(`<g transform="translate(${x - 9 * k} ${base - 21 * k}) scale(${k})" stroke="${ink}" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path fill="${ink}" d="M9 14.5C9 8.6 13 4.5 20.5 4.5C20.5 10.6 16.4 14.5 9 14.5Z"/><path fill="none" stroke-width="2.4" d="M9 23V14.5M9 18.4C6.6 18.4 4.4 17.2 3.5 14.6"/></g>`);
+    };
+    // the chart
+    for (let i = 0; i < 15; i++) { const h = 22 + i * 2.6 + 40 * rnd(i) * (0.5 + i / 24); out.push(`<rect x="${58 + i * 25}" y="${base - h}" width="15" height="${h + 8}" rx="4" fill="${ink}"/>`); }
+    [[462, 50], [520, 66]].forEach(([x, h]) => sprout(x, h));
+    [[586, 96], [638, 124], [696, 108]].forEach(([x, h]) => round(x, h));
+    // far trees first, then the near ones from the tallest to the smallest
+    [[1010, 356, 5], [1120, 452, 6], [872, 258, 4], [770, 172, 3]].forEach(([x, h, n]) => spruce(x, h, n, "#b4c010"));
+    [[1178, 560, 7], [1066, 452, 6], [962, 340, 5], [904, 226, 4], [818, 250, 4], [742, 168, 3], [1016, 222, 4], [1126, 270, 4], [1194, 190, 4]].forEach(([x, h, n]) => spruce(x, h, n));
+    document.querySelector("#cover svg").innerHTML = out.join("");
+  }
+  // The awards of this version.
+  {
+    const open = ["ratio_50", "ratio_100", "copies_10000", "up_100t", "down_10t", "downloads_1000", "rescuer_10", "veteran_2", "veteran_3", "night_100"];
+    const at = (key, x, y, w) => `<i data-trophy="${key}"${key === "hidden" ? " data-still" : ""} style="left:${x}px;top:${y}px;width:${w}px;height:${w}px"></i>`;
+    document.getElementById("awards").innerHTML =
+      open.map((k, i) => at(k, 40 + (i % 5) * 226, 24 + Math.floor(i / 5) * 240, 216)).join("") +
+      Array.from({ length: 14 }, (_, i) => at("hidden", 36 + i * 81, 512, 76)).join("");
+  }
+</script>
+<script src="../kit.js"></script>
