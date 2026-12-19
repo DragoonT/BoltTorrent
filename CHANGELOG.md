@@ -13,6 +13,8 @@ items into the signed update file. -->
 
 - Libraries with published security problems are replaced with fixed versions: `serde_json` 1.0.157 and `url`
   2.5.9. Withdrawn versions of `serde` and `pin-project-lite` are gone too.
+- On Windows uTP no longer stops until the next start when one peer goes away or sends too large a packet.
+- `ringbuf`, a library under uTP, is a fixed version too.
 
 ## 2.4.0 — 2026-12-19
 
