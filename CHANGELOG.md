@@ -12,6 +12,7 @@ items into the signed update file. -->
 ## Next
 
 - Add Torrent and Add Links remember the last download folder you chose, even after a restart. Category folders and automatic management still take priority.
+- Clear one entry or the whole journal in Events or on a torrent’s Journal tab. When searching Events, you can clear just the matches.
 
 ## 2.4.1 — 2026-12-19
 
