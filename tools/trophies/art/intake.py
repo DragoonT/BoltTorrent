@@ -498,101 +498,223 @@ def barrel(t):
     spark(t, 330, 122, 148, 38, parent=root, dur=32)
 
 
-@trophy("down_1t")
+@trophy("down_1t", fit=(0.94, (246, 480)))
 def chest(t):
-    ground(t, y=478, r=180)
-    wood = enamel("#8a4a2c")
-    # The lid: shut for a moment, then thrown open.
-    op = keyed((0, 1), (16, 1.04), (48, 0, "hold"), (62, 0), (71, -0.035),
-               (98, 1.10), (116, 0.96), (139, 1.015), (161, 1))
-    sq = B(lambda f: (100 + ring(f, 44, 5, 24, 0.09) + ring(f, 70, -6, 30, 0.06) * clamp((END - f) / 24),
-                      100 - ring(f, 44, 6, 24, 0.09) - ring(f, 70, -7, 30, 0.06) * clamp((END - f) / 24)), 3)
-    root = t.null("root", pivot=(256, 470), s=sq)
-    x0, x1, hinge = 84, 428, 262
-    shine_o = B(lambda f: 100 * clamp(op(f)), 4)
-    rays = t.layer("rays", root, pivot=(256, 270), o=shine_o)
-    glow(rays, (256, 240), 220, "#ffd24a", 0.6)
+    """The lid slams; something knocks from inside, light comes through the crack, and it is thrown open in a shower of gold."""
+    W_, D_, H_, UP_ = 158, 100, 154, 98                  # half as wide, half as deep, how high, how high the lid is vaulted
+    V = View(-25, 17, c=(246, 262), k=1.03, far=1700)
+    wood = Mat(["#5b2415", "#7a3420", "#4a1a10"], ["#d98a58", "#b05f37", "#7d3b21"], "#ffd9ad", "#4a1a10")
+    slam, out = 33, 75          # multiples of 3, like the steps of the lid
 
-    def lid(f, inner=False, rim=0.0):
-        """Seen from the front and a little above: the round top swings back on its hinge."""
-        a = clamp(op(f), -0.1, 1.2) * 108
-        pts = [View(0, 24 + a, c=(0, hinge)).at(0, -0.0 - 92 * math.sin(math.radians(q)) * 1.0, 150 - 150 * (1 - math.cos(math.radians(q))) / 1.0)[1]
-               for q in range(0, 181, 15)]
-        return min(pts), min(max(pts), 300)
+    # ---- the lid: 0 is shut, 112 stands open. Knocks lift it a little, each one harder.
+    knocks = ((45, 7), (54, 9.5), (63, 12.5))
+    swing = keyed((0, 112), (6, 112), (20, 124, "in"), (slam, 0, "out"), (slam + 4, 9, "in"), (slam + 8, 0), (out, 0, "out"), (out + 9, 141), (out + 21, 101), (out + 33, 117), (out + 45, 110), (out + 57, 112), (END, 112))
 
-    def top(f):
-        y0, y1 = lid(f)
-        k = clamp(op(f))
-        out = 10 * k
-        return poly((x0 - out, y0, 34), (x1 + out, y0, 34), (x1, max(y1, y0 + 30), 8), (x0, max(y1, y0 + 30), 8))
-    back = t.layer("lid", root)
-    m = Morph(top, 2)
-    back.stroke(m, SILVER.dark, 17)
-    back.fill(m, lin((84, 120), (428, 280), *wood.fill))
+    def theta(f):
+        return swing(f) + sum(a * math.sin(math.pi * clamp((f - b) / 9)) for b, a in knocks)
+    boil = (lambda f: smooth((f - 40) / 26) * (1 if f < out else 0))
+    squash = keyed((0, 0), (8, 0), (20, -0.035), (slam, -0.01, "out"), (slam + 4, 0.11), (slam + 12, -0.04), (slam + 19, 0), (out - 9, 0.02), (out - 1, 0.14, "out"), (out + 7, -0.08), (out + 20, 0.10), (out + 32, -0.04),
+                   (out + 44, 0.015), (out + 54, 0), (END, 0))
+    up = keyed((0, 0), (out, 0, "out"), (out + 9, -13, "in"), (out + 19, 0), (END, 0))
+    hits = (lambda f: sum(math.sin(math.pi * clamp((f - b) / 9)) * (-6 if i % 2 else 6) for i, (b, _) in enumerate(knocks)))
+    lean = (lambda f: 0.012 * hits(f) + 0.018 * math.sin(f * 0.72) * boil(f) + 0.035 * settle(f, out + 19, 1, 26, 0.06) * calm(f) - 0.05 * during(f, 10, slam + 2, 9))
+    shadow_of(t, 454, 200, cx=246, height=up, wide=squash)
+    for s in (-1, 1):
+        dust(t, None, 246 + s * 128, 448, slam + 1, 0.85, side=s, dur=22)
+        dust(t, None, 246 + s * 128, 448, out + 19, 0.85, side=s, dur=24)
+    root = pose(t, "root", None, (246, 470), d=lambda f: (0, up(f) - 0.7 * abs(hits(f))), lean=lean, squash=squash)
+    halo(t, (258, 204), 214, "#ffd24a", 0.62, lambda f: clamp(theta(f) / 112) + 0.35 * during(f, out + 2, out + 40, 10), root)
 
-    def hollow(f):
-        y0, y1 = lid(f)
-        k = smooth(clamp(op(f)) * 1.5)
-        return poly((x0 + 26, lerp(y1 - 2, y0 + 30, k), 22), (x1 - 26, lerp(y1 - 2, y0 + 30, k), 22), (x1 - 22, y1, 2), (x0 + 22, y1, 2))
-    h = Morph(hollow, 2)
-    # The straps of the outside, while it is shut.
-    for x in (118, 394):
-        def strap(f, x=x):
-            y0, y1 = lid(f)
-            return poly((x - 19, y0 + 4, 6), (x + 19, y0 + 4, 6), (x + 19, y1), (x - 19, y1))
-        s = Morph(strap, 2)
-        back.stroke(s, SILVER.dark, 8, o=B(lambda f: 100 * smooth((0.55 - op(f)) / 0.48), 2))
-        back.fill(s, lin((x - 19, 0), (x + 19, 40), *SILVER.fill[:6]), o=B(lambda f: 100 * smooth((0.55 - op(f)) / 0.48), 2))
-    back.stroke(m.inset(9), lin((84, 100), (300, 280), *SILVER.fill[:6]), 14)
-    back.stroke(m, SILVER.dark, 5)
-    back.fill(h, lin((256, 130), (256, 270), "#2a1006", "#4a1f0d", "#b0641a"), o=B(lambda f: 100 * smooth(clamp(op(f)) * 3), 3))
-    back.stroke(h, SILVER.dark, 5, o=B(lambda f: 100 * smooth(clamp(op(f)) * 3), 3))
-    pile = t.layer("pile", root, pivot=(256, 290), d=B(lambda f: (0, 146 * (1 - op(f))), 2))
-    heap = spline((112, 292, 0), (130, 250), (176, 228), (220, 206), (262, 196), (306, 208), (350, 232), (386, 256), (400, 292, 0))
-    pile.clip(rrect(90, 106, 332, 200, 12))
-    pile.stroke(heap, GOLD.dark, 12)
-    pile.fill(heap, lin((120, 200), (400, 290), *GOLD.fill))
-    for i, (x, y) in enumerate(((150, 262), (192, 240), (240, 220), (290, 216), (334, 240), (372, 266), (214, 262), (270, 250), (316, 268), (172, 280), (252, 280))):
-        c = ell(x, y, 20, 12, (-14, 12, -6, 18)[i % 4])
+    # ---- the lid in space
+    LW = W_ + 5
+
+    def prof(s):
+        """Round the lid, from its front edge (0) over the top to the hinge (1): (z, y) and which way it faces."""
+        if s < 0.14:
+            return (D_ + 3, -24 * s / 0.14), (1.0, 0.0)
+        if s > 0.86:
+            return (-D_, -24 * (1 - s) / 0.14), (-1.0, 0.0)
+        q = math.pi * (s - 0.14) / 0.72
+        return ((D_ + 1.5) * math.cos(q) + 1.5, -24 - (UP_ - 24) * math.sin(q)), (math.cos(q) / D_, -math.sin(q) / (UP_ - 24))
+
+    def turned_(z, y, a):
+        c, s = math.cos(a), math.sin(a)
+        return z * c + y * s, -z * s + y * c
+
+    def on(f, x, s, k=1.0):
+        """A point of the lid at frame f; k < 1: that much nearer to its axis."""
+        (z, y), _ = prof(s)
+        z, y = turned_(z * k + D_, y * k, math.radians(theta(f)))
+        return V.at(x, y, z - D_)
+
+    def seen(f, s):
+        (nz, ny) = turned_(*prof(s)[1], math.radians(theta(f)))
+        return V.turn(0, ny, nz)[2] > 0
+
+    def edge_(f):
+        """How far round the outside is seen."""
+        if not seen(f, 0):
+            return 0.0
+        lo, hi = 0.0, 1.0
+        for _ in range(12):
+            m = (lo + hi) / 2
+            lo, hi = (m, hi) if seen(f, m) else (lo, m)
+        return lo
+
+    def skin(x0, x1, s0=0.0, s1=1.0, n=5):
+        def at(f):
+            e = edge_(f)
+            ss = [lerp(min(s0, e), min(s1, e), i / (n - 1)) for i in range(n)]
+            a, b = [on(f, x0, s) for s in ss], [on(f, x1, s) for s in reversed(ss)]
+            return spline((*a[0], 0), *a[1:-1], (*a[-1], 0), (*b[0], 0), *b[1:-1], (*b[-1], 0))
+        return Morph(at, 3)
+    outside = B(lambda f: 100 if seen(f, 0) else 0, 1)
+    inside = B(lambda f: 100 if theta(f) > 17 else 0, 1)
+    shut_box = (52, 120, 430, 330)
+
+    behind = t.layer("hold", root)
+    rim = [V.at(*p) for p in ((-W_, 0, D_), (W_, 0, D_), (W_, 0, -D_), (-W_, 0, -D_))]
+    behind.stroke(poly(*rim), SILVER.dark, 17)
+    behind.fill(poly(*rim), lin((150, 220), (330, 320), "#2a0d08", "#5a1f12", "#a8541a"))
+    # The light in the crack, between the walls and the lid's edge.
+    crack = Morph(lambda f: poly(rim[0], on(f, -LW, 0), on(f, LW, 0), rim[2], rim[1]), 2)
+    behind.fill(crack, lin((60, 280), (430, 280), "#fff6c0", "#ffe36a", "#ffc02e"), o=B(lambda f: 100 if f > slam and theta(f) < 24 else 0, 1))
+
+    lid = t.layer("lid", root)
+    cap_pts = [0, 0.14, 0.26, 0.38, 0.5, 0.62, 0.74, 0.86, 1]
+
+    def cap(x, k=1.0):
+        return Morph(lambda f: spline(*[(*on(f, x, s, k), *((0,) if s in (0, 1) else ())) for s in cap_pts], k=0.46), 3)
+    shell, far_end = skin(-LW, LW, n=6), cap(LW)
+    mouth_ = Morph(lambda f: poly(on(f, -LW, 0), on(f, LW, 0), on(f, LW, 1), on(f, -LW, 1)), 3)
+    lid.group(o=outside).stroke(shell, SILVER.dark, 17)
+    lid.stroke([far_end, mouth_], SILVER.dark, 17)
+    o = lid.group(o=outside)
+    o.fill(shell, lin(B(lambda f: on(f, 0, edge_(f)), 3), B(lambda f: on(f, 0, 0), 3), "#b9683c", "#efad78", "#d68750", "#ad5c34", "#8a4527"))
+    for s in (0.27, 0.40, 0.53):
+        o.stroke(Morph(lambda f, s=s: poly(on(f, -LW, min(s, edge_(f))), on(f, LW, min(s, edge_(f))), closed=False), 3), wood.dark, 5, o=B(lambda f, s=s: 85 * smooth((edge_(f) - s) / 0.05), 3))
+    for x0, x1 in ((-LW, -LW + 34), (LW - 34, LW)):
+        band = skin(x0, x1, 0.0, 1.0)
+        o.stroke(band, SILVER.dark, 9)
+        o.fill(band, lin(B(lambda f, x=x0: on(f, x, edge_(f)), 3), B(lambda f, x=x1: on(f, x, 0), 3), "#c9d8ee", "#ffffff", "#dfeafa", "#9fb3d4", "#7f93b8"))
+    skirt = skin(-LW, LW, 0.0, 0.14, 2)
+    o.stroke(skirt, SILVER.dark, 9)
+    o.fill(skirt, lin((60, 250), (380, 330), *SILVER.fill[:6]))
+    o.stroke(Morph(lambda f: poly(on(f, -LW + 6, min(0.115, edge_(f))), on(f, LW - 6, min(0.115, edge_(f))), closed=False), 3), "#ffffff", 3, o=80)
+    for x in (-LW + 17, -70, 70, LW - 17):
+        rv = o.group(d=B(lambda f, x=x: on(f, x, 0.07), 3))
+        rv.fill(ell(0, 0, 6.5), SILVER.dark)
+        rv.fill(ell(-1.2, -1.5, 3.8), "#ffffff")
+    # Its near end, wood in a rim of metal.
+    mid = B(lambda f: tuple(a - b for a, b in zip(on(f, LW, 0.5, 0.5), (-34, -44))), 3)
+    lid.fill(far_end, lin(mid, mid.map(lambda p: (p[0] - 68, p[1] - 88)), "#4c1d11", "#7b3c22", "#a35a35"))
+    hoop = Morph(lambda f: spline(*[on(f, LW, s, 0.92) for s in cap_pts], closed=False, k=0.46), 3)
+    lid.stroke(hoop, SILVER.dark, 21)
+    lid.stroke(hoop, lin((390, 140), (470, 260), "#e8f0fb", "#a9bbd8", "#c9d6ea", "#7487ab"), 13)
+
+    # What the open lid shows: red velvet, and the far end of the vault.
+    velvet = t.layer("velvet", root, o=inside).clip(mouth_)
+    velvet.fill(mouth_, lin(B(lambda f: on(f, 0, 0), 3), B(lambda f: on(f, 0, 1), 3), "#a81736", "#7c0c28", "#c4442f"))
+    velvet.fill(cap(-LW), "#d8324a", o=60)
+    for s in (0.32, 0.5, 0.68):
+        velvet.stroke(Morph(lambda f, s=s: poly(on(f, -LW, s), on(f, LW, s), closed=False), 3), "#5c0820", 5, o=55)
+    frame = t.layer("frame", root, o=inside)
+    frame.stroke(mouth_, SILVER.dark, 23)
+    frame.stroke(mouth_, lin((160, 40), (460, 240), *SILVER.fill[:6]), 13)
+    frame.stroke(mouth_, "#ffffff", 2.6, o=70)
+
+    # ---- the hoard: it sinks under the falling lid and swells when it is let out
+    full = (lambda f: clamp(math.sin(math.radians(clamp(theta(f), 0, 100))) * 1.05) ** 0.8 * (1 + 0.13 * during(f, out + 4, out + 30, 9) + 0.04 * settle(f, out + 26, 1, 20, 0.07) * calm(f)))
+    pile = t.layer("pile", root, pivot=(246, 300), s=B(lambda f: (100, 100 * max(full(f), 0.05)), 2), o=inside)
+    heap = spline((66, 300, 0), (96, 252), (148, 222), (200, 206), (252, 200), (306, 206), (356, 226), (404, 246), (430, 268, 0), (366, 330, 0))
+    pile.stroke(heap, GOLD.dark, 13)
+    pile.fill(heap, lin((120, 190), (380, 320), *GOLD.fill))
+    for i, (x, y) in enumerate(((118, 254), (160, 234), (212, 220), (330, 226), (376, 246), (406, 262), (136, 272), (188, 256), (240, 246), (292, 250), (344, 262), (386, 282), (100, 278), (222, 278), (276, 282), (330, 296))):
+        a = (-14, 12, -6, 18)[i % 4]
+        c = ell(x, y, 21, 12.5, a)
         pile.stroke(c, GOLD.dark, 7)
         pile.fill(c, lin((x - 18, y - 10), (x + 18, y + 10), *GOLD.fill[:6]))
-        pile.stroke(ell(x, y, 12, 6.4, (-14, 12, -6, 18)[i % 4]), GOLD.line[1], 2.4)
-    for i, (x, y, s, c) in enumerate(((206, 206, 25, "#2f8cff"), (312, 202, 27, "#ff4d63"), (258, 178, 29, "#34c77b"), (356, 238, 20, "#9a6bff"), (160, 238, 19, "#ffffff"))):
-        g = pile.group(pivot=(x, y), r=(-14, 12, 3, 20, -20)[i])
-        cube(g, x, y, s, enamel(c) if c != "#ffffff" else SILVER)
-    for i in range(10):
-        q = math.radians(-160 + 140 * i / 9)
-        far = 170 + 40 * (i % 3)
-        mote(t, [(256 + far * k * math.cos(q), 230 + far * k * math.sin(q) + 80 * k * k) for k in (0, 0.35, 0.7, 1)], 76 + i % 4 * 2, 118 + i % 3 * 8,
-             7 + i % 3 * 2, ("#ffd84f", "#ffffff", "#7fd0ff")[i % 3], parent=root)
+        pile.stroke(ell(x, y, 12.5, 6.8, a), GOLD.line[1], 2.4)
+    gems = (("#2f8cff", 172, 212, 30, -14), ("#ff4d63", 318, 208, 31, 12), ("#34c77b", 246, 184, 35, 3), ("#9a6bff", 380, 238, 25, 18), ("#25c9e6", 114, 246, 24, -18))
+    for c, x, y, s, r in gems:
+        cube(pile.group(pivot=(x, y), r=r), x, y, s, enamel(c), w=8)
+
+    # ---- what flies: gold and gems, up out of it and back in or down behind
+    mats = [enamel(c) for c, *_ in gems]
+
+    def treasure(g, i):
+        if i % 3 == 1:
+            cube(g, 0, 0, 25, mats[(i // 3) % 5], w=7)
+        else:
+            coins(19)(g, i)
+    toss(t, root, ((200, 250, -140, 176, 1.0, 380), (230, 240, -64, 192, 1.05, -260), (262, 240, 24, 186, 1.0, 420), (292, 250, 96, 190, 1.0, -340), (318, 250, 128, 150, 1.05, 280),
+                   (180, 250, -108, 120, 0.95, -400), (246, 240, 60, 128, 0.9, 300), (210, 250, -30, 148, 1.0, -300), (300, 250, 40, 104, 1.0, 260), (340, 260, 92, 104, 0.95, -300)),
+         out + 1, treasure, floor=300, stagger=0.8)
+
+    # ---- the box
+    def wall(x, y, z):
+        k = 1 - 0.07 * y / H_
+        return V.at(x * k, y, z * k)
+
+    def face(x0, y0, x1, y1):
+        return poly(wall(x0, y0, D_), wall(x1, y0, D_), wall(x1, y1, D_), wall(x0, y1, D_), r=2)
+
+    def end(z0, y0, z1, y1):
+        return poly(wall(W_, y0, z0), wall(W_, y0, z1), wall(W_, y1, z1), wall(W_, y1, z0), r=2)
     front = t.layer("chest", root)
-    b = poly((x0, 282, 6), (x1, 282, 6), (x1 - 16, 466, 16), (x0 + 16, 466, 16))
-    front.stroke(b, SILVER.dark, 17)
-    front.fill(b, lin((84, 282), (428, 466), "#b86a41", "#9a5230", "#6f3419"))
-    for y in (328, 374, 420):
-        front.stroke(poly((92, y), (420, y), closed=False), wood.dark, 5, o=80)
-        front.stroke(poly((92, y + 5), (420, y + 5), closed=False), "#f0b083", 2.4, o=45)
-    front.fill(b, lin((256, 282), (256, 466), (0, "#ffd8a0", 0.3), (0.35, "#000000", 0), (1, "#2a0d02", 0.5)))
-    lip = poly((x0 - 6, 272), (x1 + 6, 272), (x1 + 4, 306), (x0 - 4, 306), r=8)
-    for p in (poly((98, 300), (138, 300), (146, 468), (112, 468), r=4), poly((374, 300), (414, 300), (400, 468), (366, 468), r=4), lip,
-              poly((102, 440), (410, 440), (408, 470), (104, 470), r=8)):
+    a, b = face(-W_, 0, W_, H_), end(D_, 0, -D_, H_)
+    front.stroke([a, b], SILVER.dark, 17)
+    front.fill(a, lin((60, 280), (330, 470), "#dd9160", "#b96a40", "#8a4427"))
+    front.fill(b, lin((350, 320), (430, 420), "#7d3f26", "#5b2817", "#431a0f"))
+    for y in (62, 96):
+        front.stroke(poly(wall(-W_, y, D_), wall(W_, y, D_), closed=False), "#6b2d1a", 5, o=85)
+        front.stroke(poly(wall(W_, y, D_), wall(W_, y, -D_), closed=False), "#3a140b", 5, o=85)
+    steel, shade = SILVER, Mat(SILVER.line, ["#a9bad6", "#dfe9f7", "#8ea1c2", "#c2d0e6", "#7487ab"], "#f2f7ff", SILVER.lo)
+
+    def plate(p, mat):
         front.stroke(p, SILVER.dark, 13)
-        body(front, p, SILVER, w=4, edge=4, ang=30)
-    for x, y in ((120, 340), (124, 400), (392, 340), (388, 400), (170, 289), (342, 289), (170, 455), (342, 455)):
-        front.fill(ell(x, y, 7), SILVER.dark)
-        front.fill(ell(x - 1.2, y - 1.6, 4), "#ffffff")
-    for sgn in (-1, 1):
-        x = 256 + sgn * 75
-        jewel(front, x, 370, 16, "#23e5cf")
-        for j in range(2):
-            front.stroke(arc(x, 370, 26 + j * 11, 26 + j * 11, 45, 135), "#ffbf3e", 5)
-    lock = poly((222, 278), (290, 278), (290, 336), (256, 360), (222, 336), r=10)
-    front.stroke(lock, GOLD.dark, 14)
+        body(front, p, mat, w=4, edge=4, ang=30)
+    for z0, z1 in ((D_, D_ - 34), (-D_ + 34, -D_)):
+        plate(end(z0, 20, z1, H_ - 8), shade)
+    for x0, x1 in ((-W_, -W_ + 34), (W_ - 34, W_)):
+        plate(face(x0, 20, x1, H_ - 8), steel)
+    plate(end(D_, H_ - 30, -D_, H_), shade)
+    plate(face(-W_, H_ - 30, W_, H_), steel)
+    plate(end(D_ + 5, -2, -D_, 28), shade)
+    plate(face(-W_ - 5, -2, W_ + 5, 28), steel)
+    for x, y in ((-W_ + 17, 14), (W_ - 17, 14), (-W_ + 17, 58), (W_ - 17, 58), (-W_ + 17, 98), (W_ - 17, 98), (-W_ + 17, H_ - 15), (W_ - 17, H_ - 15), (-80, H_ - 15), (80, H_ - 15), (-80, 14), (80, 14)):
+        x, y = wall(x, y, D_)
+        front.fill(ell(x, y, 6.5), SILVER.dark)
+        front.fill(ell(x - 1.2, y - 1.6, 3.8), "#ffffff")
+    for x in (-82, 82):
+        x, y = wall(x, 78, D_)
+        jewel(front, x, y, 17, "#23e5cf")
+    # The lock hangs from the rim; its tongue goes up with the lid.
+    lx, ly = V.at(0, 24, D_ + 4)
+    lock = poly((lx - 34, ly - 32), (lx + 34, ly - 21), (lx + 34, ly + 34), (lx, ly + 58), (lx - 34, ly + 26), r=10)
+    front.stroke(lock, GOLD.dark, 15)
     body(front, lock, GOLD, w=5, edge=5)
-    front.fill(join(arc(256, 309, 9.5, 9.5, 130, 410, 5), Path([(264, 338) * 3, (248, 338) * 3], False)), GOLD.dark)
-    for a, c in ((18, 46), (108, 150)):
-        shine(front, b, b.bbox(), a, c, 0.5)
-    spark(t, 262, 150, 2, 46, parent=root, dur=40)
-    spark(t, 330, 188, 112, 40, parent=root)
-    spark(t, 182, 208, 134, 44, parent=root)
-    spark(t, 284, 290, 56, 30, parent=root)
+    hole = [ell(lx, ly + 2, 10), poly((lx - 5, ly + 4), (lx + 5, ly + 4), (lx + 8, ly + 30), (lx - 8, ly + 28), r=2)]
+    front.fill(hole, GOLD.dark)
+    front.fill(hole, "#fff6c0", o=B(lambda f: 100 * boil(f), 3))
+    tongue = front.group(d=B(lambda f: tuple(p - q for p, q in zip(on(f, 0, 0), on(slam + 8, 0, 0))), 3), o=B(lambda f: 100 if slam <= f <= out else 0, 1))
+    tx, ty = on(slam + 8, 0, 0)
+    tg = poly((tx - 19, ty - 27), (tx + 19, ty - 21), (tx + 17, ty + 22), (tx, ty + 32), (tx - 17, ty + 17), r=7)
+    tongue.stroke(tg, GOLD.dark, 13)
+    body(tongue, tg, GOLD, w=4, edge=4)
+    for p, q in ((0, 30), (128, 166)):
+        shine(front, a, a.bbox(), p, q, 0.5)
+
+    # The light that gets out before the lid does.
+    leak = t.layer("leak", root, o=B(lambda f: 100 * clamp(theta(f) / 7) * (1 if slam + 8 < f < out + 4 else 0), 2))
+    for x in (-110, 0, 110):
+        x, y = V.at(x, -4, D_)
+        glow(leak, (x, y), 74, "#ffe27a", 0.62)
+    for b, _ in knocks:
+        for i, x in enumerate((-126, -30, 72, 140)):
+            x, y = V.at(x, -6, D_)
+            mote(t, [(x, y), (x - 16 + 11 * i, y - 34), (x - 26 + 17 * i, y - 40)], b + 2 + i % 2, b + 18 + i % 3, 6, ("#ffe27a", "#ffffff")[i % 2], parent=root)
+    toss(t, root, ((120, 268, -72, 118, 0.95, -300), (300, 300, 74, 96, 0.95, 320), (214, 280, -52, 62, 0.85, 260)), out + 3, lambda g, i: coins(19)(g, i), floor=440)
+    spark(t, 262, 152, 0, 44, parent=root, dur=28)
+    spark(t, 330, 188, 126, 38, parent=root, dur=40)
+    spark(t, 158, 196, 140, 40, parent=root, dur=38)
