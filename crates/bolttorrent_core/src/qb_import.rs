@@ -70,8 +70,15 @@ pub struct Found {
     pub torrent: Vec<u8>,
     /// Its category there; the caller makes it when BoltTorrent has none of that name.
     pub category: Option<String>,
+    /// qBittorrent managed it automatically (its `qBt-savePath` is empty: `useAutoTMM =
+    /// savePath.isEmpty()` in `bencoderesumedatastorage.cpp`). `request` has it in manual mode:
+    /// the caller turns automatic mode on only where that leaves its files where they are.
+    pub auto_tmm: bool,
     /// `source` is empty: the caller writes `torrent` somewhere and names the file.
     pub request: AddRequest,
+    /// Which of its limits (ratio, seeding time, inactive time, action) were "Default" there:
+    /// its category's, else the global ones (`follow_category`).
+    defaults: [bool; 4],
     /// The files qBittorrent has in full, where they must be now. Empty for an unfinished one.
     files: Vec<(PathBuf, u64)>,
     /// Every file of it with its place among the pieces, for `Carried::have`. Empty when the
@@ -131,6 +138,29 @@ impl Found {
             carried.have = None;
         }
     }
+
+    /// Its limits that were "Default" in qBittorrent follow its category here where the
+    /// category has a value of its own (qBittorrent: torrent → category → global); the others
+    /// keep qBittorrent's global values as their own, as read.
+    pub fn follow_category(&mut self, share: &crate::share::CategoryShare) {
+        let [ratio, time, inactive, action] = self.defaults;
+        let Some(carried) = self.request.opts.carried.as_deref_mut() else {
+            return;
+        };
+        let limits = &mut carried.limits;
+        if ratio && !share.ratio.is_global() {
+            limits.ratio = LimitChoice::Global;
+        }
+        if time && !share.seed_time_mins.is_global() {
+            limits.seed_time_mins = LimitChoice::Global;
+        }
+        if inactive && !share.inactive_mins.is_global() {
+            limits.inactive_mins = LimitChoice::Global;
+        }
+        if action && share.action.is_some() {
+            limits.action = None;
+        }
+    }
 }
 
 /// `Found::look_at_pieces` for one map. False: the map is not to be taken.
@@ -182,6 +212,88 @@ fn file_offsets(torrent: &[u8]) -> Option<Vec<u64>> {
             Some(here)
         })
         .collect()
+}
+
+/// What a category of qBittorrent's `categories.json` becomes here, and what of it could not
+/// come over.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct QbCategory {
+    /// Its folder; None when it has none, or one relative to qBittorrent's default save path.
+    pub folder: Option<PathBuf>,
+    pub rules: crate::category::CategoryRules,
+    /// Its action removed torrents (with or without their files): it stops them here. Nothing
+    /// is removed on the word of another program's settings.
+    pub removal_stopped: bool,
+    /// Its folder for incomplete downloads could not be said here (one relative to
+    /// qBittorrent's own, while BoltTorrent has none to put it in): it follows the global one.
+    pub download_path_lost: bool,
+}
+
+/// A category of qBittorrent 5.x (`CategoryOptions::fromJSON`): `save_path`, `download_path`
+/// (null: the global one, false: none, true or a path: on), and the share limits (-2 or absent:
+/// the global value, -1: none), `share_limit_action` and `share_limits_mode`. `incomplete`:
+/// BoltTorrent's global folder for incomplete downloads, for a path relative to qBittorrent's.
+pub fn category(name: &str, one: &serde_json::Value, incomplete: Option<&Path>) -> QbCategory {
+    use crate::category::DownloadPath;
+    let mut out = QbCategory {
+        folder: one["save_path"]
+            .as_str()
+            .map(own_path)
+            .filter(|p| p.is_absolute()),
+        ..QbCategory::default()
+    };
+    let path = |p: &str| {
+        let p = own_path(p);
+        if p.as_os_str().is_empty() {
+            incomplete.map(|i| i.join(name))
+        } else if p.is_absolute() {
+            Some(p)
+        } else {
+            incomplete.map(|i| i.join(p))
+        }
+    };
+    let download = match &one["download_path"] {
+        serde_json::Value::Bool(false) => Some(Some(DownloadPath::Off)),
+        serde_json::Value::Bool(true) => Some(path("").map(DownloadPath::Folder)),
+        serde_json::Value::String(p) => Some(path(p).map(DownloadPath::Folder)),
+        _ => None,
+    };
+    match download {
+        Some(Some(d)) => out.rules.download_path = d,
+        Some(None) => out.download_path_lost = true,
+        None => {}
+    }
+    let share = &mut out.rules.share;
+    if let Some(r) = one["ratio_limit"].as_f64() {
+        share.ratio = match r {
+            r if r <= -2. => LimitChoice::Global,
+            r if r < 0. => LimitChoice::Unlimited,
+            r if r.is_finite() && r <= 9998. => LimitChoice::Own(r as f32),
+            _ => LimitChoice::Global,
+        };
+    }
+    let mins = |key: &str| match one[key].as_i64() {
+        Some(-1) => LimitChoice::Unlimited,
+        Some(n) if n >= 0 => u32::try_from(n).map_or(LimitChoice::Global, LimitChoice::Own),
+        _ => LimitChoice::Global,
+    };
+    share.seed_time_mins = mins("seeding_time_limit");
+    share.inactive_mins = mins("inactive_seeding_time_limit");
+    share.action = match one["share_limit_action"].as_str() {
+        Some("Stop") => Some(ShareAction::Stop),
+        Some("EnableSuperSeeding") => Some(ShareAction::SuperSeed),
+        Some("Remove" | "RemoveWithContent") => {
+            out.removal_stopped = true;
+            Some(ShareAction::Stop)
+        }
+        _ => None,
+    };
+    share.match_all = match one["share_limits_mode"].as_str() {
+        Some("MatchAll") => Some(true),
+        Some("MatchAny") => Some(false),
+        _ => None,
+    };
+    out
 }
 
 /// `Found::beside`: the folders next to `content` (links are not followed), each looked at for
@@ -320,6 +432,16 @@ fn take(resume: &[u8], torrent: &[u8], global: GlobalLimits) -> anyhow::Result<F
         Some(text) => text,
         None => r.number("qBt-ratioLimit").unwrap_or(-2000) as f64 / 1000.,
     };
+    let default_action = !matches!(
+        r.text("qBt-shareLimitAction").as_deref(),
+        Some("Stop" | "Remove" | "RemoveWithContent" | "EnableSuperSeeding")
+    );
+    let defaults = [
+        ratio <= -2.,
+        r.number("qBt-seedingTimeLimit").unwrap_or(-2) == -2,
+        r.number("qBt-inactiveSeedingTimeLimit").unwrap_or(-2) == -2,
+        default_action,
+    ];
     let limits = SeedLimits {
         ratio: if ratio <= -2. {
             own_or_none(global.ratio)
@@ -340,6 +462,7 @@ fn take(resume: &[u8], torrent: &[u8], global: GlobalLimits) -> anyhow::Result<F
         .text("qBt-savePath")
         .map(|p| own_path(&p))
         .filter(|p| !complete && p.is_absolute() && !crate::adding::same_folder(p, &base));
+    let auto_tmm = r.text("qBt-savePath").is_none_or(|p| p.trim().is_empty());
 
     let own_name = r.text("qBt-name").filter(|n| !n.trim().is_empty());
     let category = r.text("qBt-category").filter(|c| !c.trim().is_empty());
@@ -401,6 +524,8 @@ fn take(resume: &[u8], torrent: &[u8], global: GlobalLimits) -> anyhow::Result<F
         name: own_name.unwrap_or_else(|| meta.name.clone()),
         torrent,
         category: category.clone(),
+        auto_tmm,
+        defaults,
         request: AddRequest {
             source: Source::File(PathBuf::new()),
             kind: Kind::Intake,
@@ -411,7 +536,8 @@ fn take(resume: &[u8], torrent: &[u8], global: GlobalLimits) -> anyhow::Result<F
             opts: AddOptions {
                 layout: Some(layout),
                 auto_tmm: Some(false),
-                category,
+                // As it was there, none included: the masks of issue #19 do not file it.
+                category: Some(category.unwrap_or_default()),
                 stop_condition: Some(StopCondition::None),
                 add_to_top: Some(false),
                 skip_check: complete,
@@ -1173,6 +1299,94 @@ mod tests {
             ("qBt-shareLimitAction", text("RemoveWithContent")),
         ]);
         assert_eq!((l.ratio, l.action), (LimitChoice::Own(0.75), Some(ShareAction::Stop)));
+    }
+
+    /// Issue #27: "Default" limits follow the category where it has values of its own; the
+    /// rest keep qBittorrent's global values, and the torrent's own stay its own.
+    #[test]
+    fn default_limits_follow_the_category_that_has_them() {
+        use crate::share::CategoryShare;
+        let ini = "[BitTorrent]\r\nSession\\GlobalMaxRatio=1.5\r\nSession\\GlobalMaxSeedingMinutes=600\r\n";
+        let global = GlobalLimits::from_ini(ini);
+        let serials = CategoryShare {
+            ratio: LimitChoice::Own(3.0),
+            action: Some(ShareAction::SuperSeed),
+            ..CategoryShare::default()
+        };
+        let mut f = take(&resume(&[]), &folder_torrent(), global).unwrap();
+        f.follow_category(&serials);
+        let l = carried(&f).limits;
+        assert_eq!(
+            (l.ratio, l.seed_time_mins, l.action),
+            (LimitChoice::Global, LimitChoice::Own(600), None)
+        );
+        let own = [
+            ("qBt-ratioLimit", num(500)),
+            ("qBt-shareLimitAction", text("Stop")),
+        ];
+        let mut f = take(&resume(&own), &folder_torrent(), global).unwrap();
+        f.follow_category(&serials);
+        let l = carried(&f).limits;
+        assert_eq!((l.ratio, l.action), (LimitChoice::Own(0.5), Some(ShareAction::Stop)));
+        // A category that follows the global settings changes nothing.
+        let mut f = take(&resume(&[]), &folder_torrent(), global).unwrap();
+        f.follow_category(&CategoryShare::default());
+        let l = carried(&f).limits;
+        assert_eq!((l.ratio, l.action), (LimitChoice::Own(1.5), Some(ShareAction::Stop)));
+    }
+
+    #[test]
+    fn automatic_management_is_an_empty_save_path() {
+        assert!(!found(&[]).auto_tmm);
+        assert!(found(&[("qBt-savePath", text(""))]).auto_tmm);
+        assert_eq!(found(&[("qBt-savePath", text(""))]).request.opts.auto_tmm, Some(false));
+        assert_eq!(found(&[]).request.opts.category.as_deref(), Some(""));
+    }
+
+    /// The owner's `categories.json` of issue #27, and what qBittorrent 5.x can write besides.
+    #[test]
+    fn categories_of_qbittorrent_come_over_with_their_options() {
+        use crate::category::DownloadPath;
+        use serde_json::json;
+        let tmp = Path::new(if cfg!(windows) { "C:\\tmp" } else { "/tmp" });
+        let c = category(
+            "serials",
+            &json!({"save_path": "F:/serials", "ratio_limit": 3, "share_limit_action": "EnableSuperSeeding",
+                    "seeding_time_limit": -2, "download_path": null}),
+            None,
+        );
+        assert_eq!(c.rules.share.ratio, LimitChoice::Own(3.0));
+        assert_eq!(c.rules.share.seed_time_mins, LimitChoice::Global);
+        assert_eq!(c.rules.share.action, Some(ShareAction::SuperSeed));
+        assert_eq!(c.rules.download_path, DownloadPath::Global);
+        assert!(!c.removal_stopped && !c.download_path_lost);
+        if cfg!(windows) {
+            assert_eq!(c.folder.as_deref(), Some(Path::new("F:\\serials")));
+        }
+        let c = category(
+            "films",
+            &json!({"ratio_limit": -2, "share_limit_action": "RemoveWithContent",
+                    "share_limits_mode": "MatchAll", "inactive_seeding_time_limit": 30,
+                    "seeding_time_limit": -1, "download_path": false}),
+            None,
+        );
+        assert_eq!(c.rules.share.ratio, LimitChoice::Global);
+        assert_eq!(c.rules.share.action, Some(ShareAction::Stop), "never removes");
+        assert!(c.removal_stopped);
+        assert_eq!(c.rules.share.match_all, Some(true));
+        assert_eq!(c.rules.share.inactive_mins, LimitChoice::Own(30));
+        assert_eq!(c.rules.share.seed_time_mins, LimitChoice::Unlimited);
+        assert_eq!(c.rules.download_path, DownloadPath::Off);
+        // A download path relative to qBittorrent's: in ours, or lost without one.
+        let c = category("x", &json!({"download_path": "temp"}), Some(tmp));
+        assert_eq!(c.rules.download_path, DownloadPath::Folder(tmp.join("temp")));
+        let c = category("x", &json!({"download_path": true}), Some(tmp));
+        assert_eq!(c.rules.download_path, DownloadPath::Folder(tmp.join("x")));
+        let c = category("x", &json!({"download_path": "temp"}), None);
+        assert!(c.download_path_lost);
+        assert_eq!(c.rules.download_path, DownloadPath::Global);
+        let old = category("Old", &json!({"save_path": "Films"}), None);
+        assert_eq!(old, QbCategory::default(), "relative folder: none");
     }
 
     #[test]

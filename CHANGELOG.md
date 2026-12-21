@@ -35,7 +35,9 @@ items into the signed update file. -->
 - You can drag the scrollbar in Classic and Tablo, even in lists with thousands of torrents.
   Click above or below the thumb to move one page.
 - Before reading a block queued for upload, BoltTorrent checks that the piece is still marked as available.
-- The qBittorrent import now lists categories whose share limits or separate folders for unfinished files could not be carried over.
+- The qBittorrent import brings over each category's share limits, the action at them, its folder for unfinished
+  files, and automatic management. Torrents whose limits were “Default” there follow their category. A category that
+  removed torrents at its limits stops them instead, and the import summary says so.
 - Importing from qBittorrent now recognises complete torrents with a packed piece map, including the last partial byte.
   Those torrents can use the shorter sample check when their files are in place.
 - The Web API accepts full tracker addresses for edits and removals. When two trackers share a masked address,
