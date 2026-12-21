@@ -2811,6 +2811,8 @@ fn the_built_in_page_does_what_it_shows() {
         node.creation_flags(0x0800_0000);
     }
     let Ok(out) = node.output() else {
+        // GitHub's computers have it: there a check must not go away unseen.
+        assert!(std::env::var_os("CI").is_none(), "no Node: the built-in page is not checked");
         eprintln!("No Node on this computer: the built-in page's script is not checked");
         return;
     };

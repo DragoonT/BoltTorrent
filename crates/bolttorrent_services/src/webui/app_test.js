@@ -63,6 +63,7 @@ function page(torrents, opts) {
   const answer = (url) => {
     const name = url.replace("api/v2/", "").split("?")[0];
     if (server.status[name] || server.status.all) return [server.status[name] || server.status.all, "Unauthorized"];
+    if (server.answers && server.answers[name]) return [200, server.answers[name]];
     if (name === "app/version") return [200, "v5"];
     if (name === "app/preferences") return [200, server.prefs];
     if (name === "sync/maindata") {
@@ -118,7 +119,90 @@ function page(torrents, opts) {
 const torrent = (name, more) => ({ name, state: "stalledUP", progress: 1, size: 1, tags: "", category: "", added_on: 1, ...more });
 const three = () => ({ h1: torrent("One", { tags: "a, b" }), h2: torrent("Two", { tags: "a, c", category: "tv" }), h3: torrent("Other", { tags: "a" }) });
 
+const TABLES = "[T, STATES, WAITS, STARTUP]";
+
 const checks = {
+  // Issue #23: the page in every language it has.
+  async "every string is in every language"() {
+    const p = page({});
+    await p.settle();
+    // of each table: { en: { name: what it is }, ru: … }
+    const what = "(v) => typeof v === 'function' ? `a function of ${v.length}` : Array.isArray(v) ? `${v.filter(Boolean).length} words` : v.trim() ? 'a string' : 'nothing'";
+    const tables = p.js(`${TABLES}.map((x) => Object.fromEntries(Object.entries(x).map(([l, words]) =>
+      [l, Object.fromEntries(Object.entries(words).map(([k, v]) => [k, (${what})(v)]))])))`);
+    const languages = Object.keys(tables[0]);
+    assert.ok(languages.includes("en") && languages.length > 1);
+    for (const table of tables) {
+      assert.deepEqual(Object.keys(table), languages, "a table without one of the languages");
+      for (const l of languages) assert.deepEqual(table[l], table.en, `${l} against en`);
+    }
+    const source = fs.readFileSync(path.join(__dirname, "assets", "app.js"), "utf8");
+    const asked = [...source.matchAll(/\bt\("(\w+)"\)/g)].map((m) => m[1]);
+    for (const k of new Set(asked)) assert.ok(k in tables[0].en, `t("${k}") has no words`);
+    assert.doesNotMatch(source, /\blang ===/, "words chosen past the tables");
+  },
+
+  // The whole page in a made-up language, every string of it in ‹marks›: words without them are
+  // written in the code, and stay English in every language.
+  async "nothing is said past the tables"() {
+    // Names without a letter: what has letters is the page's.
+    const p = page({
+      1: torrent("001", { hash: "1", size: 3e9, dlspeed: 5000, progress: 0.5, state: "downloading", eta: 100000, tags: "7", category: "8", bolttorrent_kind: "air", added_on: 0 }),
+      2: torrent("002", { hash: "2", state: "checkingResumeData", bolttorrent_waits: "load", tags: "7, 9", added_on: 0 }),
+      3: torrent("003", { hash: "3", state: "downloading", progress: 0.5, eta: 300, added_on: 0 }),
+    }, { prefs: { save_path: "/1" } });
+    await p.settle();
+    p.server.files = [{ index: 0, name: "1/2", size: 5, progress: 0.5, priority: 1, bolttorrent_check: "waiting" }, { index: 1, name: "3", size: 5, progress: 1, priority: 1 }];
+    p.server.answers = {
+      "torrents/properties": { save_path: "/1", total_size: 5e9, pieces_have: 1, pieces_num: 2, piece_size: 3, share_ratio: 1, seeds: 1, seeds_total: 2, peers: 3, peers_total: 4 },
+      "torrents/trackers": [{ url: "1", tier: 0, status: 2, num_seeds: 1, num_leeches: 1, msg: "" }],
+      "sync/torrentPeers": { peers: { 1: { ip: "1", port: 2, client: "3", connection: "", progress: 1, dl_speed: 5, up_speed: 5 } } },
+      "transfer/getSpeedLimits": {},
+    };
+    p.js(`for (const table of ${TABLES}) {
+      const mark = (v) => Array.isArray(v) ? v.map(mark) : typeof v === "function" ? (...a) => mark(v(...a)) : "‹" + v + "›";
+      table.zz = Object.fromEntries(Object.entries(table.en).map(([k, v]) => [k, k === "locale" ? v : mark(v)]));
+    }
+    lang = "zz"; layout(); S.server.bolt_startup = { step: "loading", done: 1, total: 2, eta: 50, waiting_to_load: 1 }`);
+    // The last ones are the server's categories and tags (`page`).
+    const names = ["BoltTorrent", "IP", "magnet:?xt=…\nhttps://…/file.torrent", "films", "tv", "a", "b", "c"];
+    const past = new Set();
+    let seen = 0;
+    const look = (where) => {
+      const texts = (e) => e instanceof Text ? [e.text]
+        : [e.attrs.placeholder, e.attrs.title, e.attrs["aria-label"], ...e.kids.flatMap(texts)];
+      for (const text of [p.app, p.body].flatMap(texts).filter(Boolean)) {
+        seen += text.includes("‹");
+        let rest = text;
+        while (rest !== (rest = rest.replace(/‹[^‹›]*›/g, "")));
+        if (/\p{L}/u.test(rest) && !names.includes(text)) past.add(`${where}: ${text}`);
+      }
+    };
+    for (const tab of ["general", "trackers", "peers", "files"]) {
+      p.js(`S.tab = "${tab}"; S.selected = new Set(["1"]); render(); renderDetails()`);
+      await p.settle();
+      look(tab);
+    }
+    const source = fs.readFileSync(path.join(__dirname, "assets", "app.js"), "utf8");
+    const dialogs = [...source.matchAll(/function (\w+Dialog)\(/g)].map((m) => m[1]);
+    assert.ok(dialogs.length > 8, "the dialogs are found by their names");
+    for (const d of dialogs) {
+      for (const chosen of [["1"], ["1", "2"]]) {
+        p.js(`S.selected = new Set(${JSON.stringify(chosen)}); render(); ${d}("1", "1/2")`);
+        await p.settle();
+        assert.ok(p.dialog(), `${d} opens a dialog`);
+        look(d);
+        p.dialog().parent.remove();
+      }
+    }
+    for (const s of ["showLogin()", "showTrouble(t('lost'))"]) {
+      p.js(s);
+      look(s);
+    }
+    assert.ok(seen > 200, "the strings are marked");
+    assert.deepEqual([...past], []);
+  },
+
   async "nothing happens to a torrent a filter hides"() {
     const p = page(three());
     await p.settle();

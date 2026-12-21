@@ -3,8 +3,12 @@
 // and every value from the server goes into the page as text, never as HTML.
 "use strict";
 
+// Every string of the page. A new language is one more key here and in STATES, WAITS and STARTUP;
+// app_test.js tells what it lacks, and what the page says without asking these tables.
 const T = {
   en: {
+    locale: "en-US", units: ["B", "KB", "MB", "GB", "TB"], second: "s",
+    days: (d, h) => `${d}d ${h}h`, hours: (h, m) => `${h}h ${m}m`, minutes: (m) => `${m}m`,
     signIn: "Sign in", user: "User name", pass: "Password", wrong: "Wrong user name or password",
     banned: "Too many failed attempts: this address is banned for a while", add: "Add",
     start: "Start", stop: "Stop", remove: "Remove", recheck: "Check files", reannounce: "Announce",
@@ -47,6 +51,8 @@ const T = {
     refused: "BoltTorrent refused this page: it doesn't know the address in your browser. On the computer with BoltTorrent, look at Settings, Web UI: Server domains and Behind a reverse proxy",
   },
   ru: {
+    locale: "ru-RU", units: ["Б", "КБ", "МБ", "ГБ", "ТБ"], second: "с",
+    days: (d, h) => `${d} д ${h} ч`, hours: (h, m) => `${h} ч ${m} мин`, minutes: (m) => `${m} мин`,
     signIn: "Войти", user: "Имя пользователя", pass: "Пароль", wrong: "Неверное имя или пароль",
     banned: "Слишком много неудачных попыток: этот адрес временно заблокирован", add: "Добавить",
     start: "Запустить", stop: "Остановить", remove: "Убрать", recheck: "Проверить файлы",
@@ -100,7 +106,9 @@ function plural(n, one, few, many) {
   return d >= 2 && d <= 4 && (h < 12 || h > 14) ? few : many;
 }
 
-let lang = (navigator.language || "en").toLowerCase().startsWith("ru") ? "ru" : "en";
+// The page's language for "ru-RU" or "ru", if it has one.
+const known = (locale) => Object.keys(T).find((l) => (locale || "").toLowerCase().startsWith(l.toLowerCase()));
+let lang = known(navigator.language) || "en";
 const t = (k) => (T[lang] && T[lang][k]) || T.en[k] || k;
 
 const STATES = {
@@ -254,14 +262,14 @@ function el(tag, attrs, ...kids) {
 }
 
 function num(n, digits) {
-  return Number(n).toLocaleString(lang === "ru" ? "ru-RU" : "en-US", {
+  return Number(n).toLocaleString(t("locale"), {
     maximumFractionDigits: digits, minimumFractionDigits: digits,
   });
 }
 
 function size(b) {
   if (b === undefined || b === null || b < 0) return "";
-  const units = lang === "ru" ? ["Б", "КБ", "МБ", "ГБ", "ТБ"] : ["B", "KB", "MB", "GB", "TB"];
+  const units = t("units");
   let i = 0;
   let v = b;
   while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
@@ -270,7 +278,7 @@ function size(b) {
 
 function speed(b) {
   if (!b) return "";
-  return `${size(b)}/${lang === "ru" ? "с" : "s"}`;
+  return `${size(b)}/${t("second")}`;
 }
 
 function eta(s) {
@@ -280,14 +288,13 @@ function eta(s) {
 function span(s) {
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
-  if (h >= 24) return lang === "ru" ? `${Math.floor(h / 24)} д ${h % 24} ч` : `${Math.floor(h / 24)}d ${h % 24}h`;
-  if (h > 0) return lang === "ru" ? `${h} ч ${m} мин` : `${h}h ${m}m`;
-  return lang === "ru" ? `${m} мин` : `${m}m`;
+  if (h >= 24) return t("days")(Math.floor(h / 24), h % 24);
+  return h > 0 ? t("hours")(h, m) : t("minutes")(m);
 }
 
 function date(unix) {
   if (!unix || unix < 0) return "";
-  return new Date(unix * 1000).toLocaleString(lang === "ru" ? "ru-RU" : "en-US");
+  return new Date(unix * 1000).toLocaleString(t("locale"));
 }
 
 async function api(path, params, opts) {
@@ -406,8 +413,7 @@ async function tick() {
 async function start() {
   try {
     S.prefs = await get("app/preferences");
-    if (S.prefs.locale && S.prefs.locale.startsWith("ru")) lang = "ru";
-    else if (S.prefs.locale && S.prefs.locale.startsWith("en")) lang = "en";
+    lang = known(S.prefs.locale) || lang;
     document.documentElement.lang = lang;
   } catch (e) {
     if (e.message === "signed out") return;
