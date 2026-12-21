@@ -7,7 +7,7 @@ use bolttorrent_core::{
 use tokio::runtime::Handle;
 
 use super::*;
-use crate::{Alerts, Indexer, Logging, Mail, Rule, Schedule, webui::tests::make_torrent};
+use crate::{Alerts, Indexer, RemoteEdit, Logging, Mail, Rule, Schedule, webui::tests::make_torrent};
 
 /// A profile of its own over an engine without network.
 struct Profile {
@@ -124,7 +124,8 @@ fn with_secrets() -> BackupTake {
     BackupTake { secrets: true, ..all_parts() }
 }
 
-const SECRETS: [&str; 5] = ["proxypass", "mail secret", "dyn secret", "KEY123", "lockword"];
+const SECRETS: [&str; 6] =
+    ["proxypass", "mail secret", "dyn secret", "KEY123", "lockword", "nas secret"];
 
 /// A profile with something of its own in every part of a copy, passwords too.
 async fn filled() -> Profile {
@@ -206,6 +207,15 @@ async fn filled() -> Profile {
         ..Default::default()
     };
     st.webui.store_settings(web).unwrap();
+    let nas = RemoteEdit {
+        name: "NAS".to_owned(),
+        url: "https://nas.local:8080".to_owned(),
+        username: "admin".to_owned(),
+        secret: Some("nas secret".to_owned()),
+        remember: true,
+        ..RemoteEdit::default()
+    };
+    st.remote.save(nas).unwrap();
     p
 }
 
@@ -233,6 +243,7 @@ async fn settings_come_over_whole_and_without_passwords() {
     assert!(!look.secrets && !look.own);
     assert_eq!((look.categories_new.as_slice(), look.tags_new.len()), (&["Serials".to_owned()][..], 1));
     assert_eq!((look.rss.feeds_new, look.rss.rules_new), (1, 1));
+    assert_eq!(look.remotes.new, ["NAS"]);
     assert!(look.gaps.is_empty(), "{:?}", look.gaps);
     let change = |key: &str| look.changes.iter().find(|c| c.key == key);
     assert_eq!(change("max_active_downloads").unwrap().new, 9);
@@ -264,6 +275,10 @@ async fn settings_come_over_whole_and_without_passwords() {
     assert_eq!(look.changes, []);
     assert!(look.categories_new.is_empty() && look.categories_changed.is_empty());
     assert_eq!((look.tags_new.len(), look.rss), (0, RssCarried::default()));
+    assert_eq!(look.remotes, RemotesCarried::default());
+    let nas = &here.state().remote.servers()[0];
+    assert_eq!((nas.url.as_str(), nas.has_secret), ("https://nas.local:8080/", false));
+    assert_eq!(here.state().remote.last(), None, "no server is connected to by itself");
 }
 
 /// Where downloads went through a chosen adapter alone, a computer without one is told before
@@ -304,6 +319,7 @@ async fn passwords_come_only_when_asked_for() {
             web.password_hash,
             st.indexers.list()[0].api_key.clone(),
             p.services.app_settings().behaviour.lock_hash,
+            st.remote.secrets_out().into_iter().map(|s| s.secret).collect::<Vec<_>>(),
         )
     };
 
@@ -313,7 +329,13 @@ async fn passwords_come_only_when_asked_for() {
     let needed = |of, in_file| {
         look.notes.iter().any(|(_, n)| *n == BackupNote::PasswordNeeded { of, in_file })
     };
-    for of in [BackupService::Proxy, BackupService::Mail, BackupService::SearchSites, BackupService::WebUi] {
+    for of in [
+        BackupService::Proxy,
+        BackupService::Mail,
+        BackupService::SearchSites,
+        BackupService::WebUi,
+        BackupService::RemoteServers,
+    ] {
         assert!(needed(of, true), "{of:?}: {:?}", look.notes);
     }
     let shown = format!("{look:?}");
@@ -321,7 +343,8 @@ async fn passwords_come_only_when_asked_for() {
         assert!(!shown.contains(secret), "a look never shows {secret}");
     }
     without.import(&file, all_parts()).await.unwrap();
-    let (proxy, mail, dyn_dns, web, key, lock) = unsealed(&without);
+    let (proxy, mail, dyn_dns, web, key, lock, remotes) = unsealed(&without);
+    assert!(remotes.is_empty());
     assert_eq!(proxy.as_deref(), Some("socks5://127.0.0.1:1080"));
     assert_eq!((mail, dyn_dns.as_str(), web.as_str(), key.as_str(), lock), (None, "", "", "", None));
 
@@ -331,7 +354,7 @@ async fn passwords_come_only_when_asked_for() {
     assert_eq!(unsealed(&with), unsealed(&there));
     // On disk only as every other password: encrypted.
     let files = with.files();
-    for secret in ["mail secret", "dyn secret"] {
+    for secret in ["mail secret", "dyn secret", "nas secret"] {
         let has = |(_, b): (&PathBuf, &Vec<u8>)| String::from_utf8_lossy(b).contains(secret);
         assert!(!files.iter().any(has), "{secret}");
     }

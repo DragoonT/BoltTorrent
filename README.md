@@ -203,8 +203,9 @@ rearranged.
 - A "Copy" submenu (name, info hash v1 and v2, magnet link, comment, content path), invert selection, a
   second sort column, "Open destination folder"
 - Pause the whole session and resume exactly what ran; start paused; a time limit on waiting at exit
-- Settings, categories, tags, RSS feeds and rules and the speed schedule in one file, with the torrent list and its
-  `.torrent` files if you want a full backup; an import shows what will change first and keeps the settings from before
+- Settings, categories, tags, RSS feeds and rules, the speed schedule and the remote servers in one file, with
+  the torrent list and its `.torrent` files if you want a full backup; an import shows what will change first
+  and keeps the settings from before
 - Lock the window with a password (kept as a PBKDF2 hash); ask before removing, exiting and rechecking;
   speed in the window title; keep the PC awake while seeding
 - Mark-of-the-Web on downloaded files, the quarantine mark on a Mac (on by default)
@@ -576,11 +577,12 @@ A request for every file of a torrent, a file another torrent uses or a file see
 and deletes nothing. In `torrents/files` a deleted file has `bolttorrent_deleted: true`; `torrents/filePrio` with a
 priority above 0 downloads it again.
 
-`app/exportSettings` returns the file of Settings → General → Export settings, without passwords. `parts` takes
-any of `settings`, `categories`, `tags`, `rss`, `schedule`, `webui` and `torrents`, separated by commas; all but
-the torrents when it is missing. `POST app/importSettings` takes such a file as multipart form data (up to 64 MB)
-with the same `parts`, `secrets=true` for the passwords in it and `folders`, a JSON object of folders in the file
-and the ones here. `preview=true` returns what would change and changes nothing.
+`app/exportSettings` returns the file of Settings → General → Export settings, without passwords. `parts`
+takes any of `settings`, `categories`, `tags`, `rss`, `schedule`, `webui`, `remotes` and `torrents`,
+separated by commas; all but the torrents when it is missing. `POST app/importSettings` takes such a file as
+multipart form data (up to 64 MB) with the same `parts`, `secrets=true` for the passwords in it and
+`folders`, a JSON object of folders in the file and the ones here. `preview=true` returns what would change
+and changes nothing.
 
 `torrents/info` and `sync/maindata` include `tracker_status` (`working`, `updating`, `not_working`, `not_contacted` or
 `disabled`), `trackers_working` and `tracker_msg`. One working tracker is enough for `working`. The message

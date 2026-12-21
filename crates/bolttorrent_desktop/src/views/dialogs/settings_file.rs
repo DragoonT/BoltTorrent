@@ -251,8 +251,8 @@ impl SettingsFileView {
             self.secrets,
             L("Passwords", "Пароли"),
             L(
-                "Proxy, e-mail, Web UI, dynamic DNS, search sites and the window lock",
-                "Прокси, почта, веб-интерфейс, динамический DNS, поисковые сайты и\u{a0}блокировка окна",
+                "Proxy, e-mail, Web UI, dynamic DNS, search sites, remote servers and the window lock",
+                "Прокси, почта, веб-интерфейс, динамический DNS, поисковые сайты, удалённые серверы и\u{a0}блокировка окна",
             ),
             p,
         )
@@ -652,6 +652,7 @@ fn part_id(part: BackupPart) -> &'static str {
         BackupPart::Rss => "sf-rss",
         BackupPart::Schedule => "sf-schedule",
         BackupPart::WebUi => "sf-webui",
+        BackupPart::Remotes => "sf-remotes",
         BackupPart::Torrents => "sf-torrents",
     }
 }
@@ -702,7 +703,7 @@ fn tick_line(
         .line_height(theme::fs(19.))
         .child(
             div()
-                .w(theme::fs(150.))
+                .w(theme::fs(165.))
                 .flex_shrink_0()
                 .text_size(theme::fs(14.))
                 .text_color(p.text)

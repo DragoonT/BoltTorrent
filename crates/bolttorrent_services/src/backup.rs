@@ -14,7 +14,7 @@
 //! **A new setting** in a structure that is copied (`EngineSettings`, `AppSettings`, the window's own
 //! keys of window.json, `Alerts`, `WebUiSettings`, `RssOptions`) travels by itself. Name it in
 //! `OWN_SETTINGS` (core), `OWN_WINDOW` or `take_out_secrets` when it belongs to this computer or is a
-//! password. **A new file** in the data folder does not travel until it has its part here: read in
+//! password; the window names it in `settings_file/names.rs`. **A new file** in the data folder does not travel until it has its part here: read in
 //! `make`, compared in `plan`, put in place in `apply`, its passwords in `Secrets`. Left out on
 //! purpose: `config.toml` (the program's own file, made for one computer), `events.json`, the
 //! history and achievements, `plugins`, `i2p.key` (this program's address in I2P), `dht.json`.
@@ -31,7 +31,13 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value, value::RawValue};
 use sha2::{Digest, Sha256};
 
-use crate::{ServiceEvent, Services, files::now_unix, rss::RssCarried, state::AppState};
+use crate::{
+    ServiceEvent, Services,
+    files::now_unix,
+    remote::{CarriedSecret, RemotesCarried},
+    rss::RssCarried,
+    state::AppState,
+};
 
 mod places;
 mod plan;
@@ -86,18 +92,21 @@ pub enum BackupPart {
     Rss,
     Schedule,
     WebUi,
+    /// The saved servers of the remote client (issue #16).
+    Remotes,
     /// Every torrent of the list with its .torrent file.
     Torrents,
 }
 
 impl BackupPart {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Settings,
         Self::Categories,
         Self::Tags,
         Self::Rss,
         Self::Schedule,
         Self::WebUi,
+        Self::Remotes,
         Self::Torrents,
     ];
 
@@ -110,6 +119,7 @@ impl BackupPart {
             Self::Rss => "rss",
             Self::Schedule => "schedule",
             Self::WebUi => "webui",
+            Self::Remotes => "remotes",
             Self::Torrents => "torrents",
         }
     }
@@ -166,6 +176,7 @@ pub enum BackupService {
     Proxy,
     Mail,
     SearchSites,
+    RemoteServers,
 }
 
 /// A setting that would be another one. `key` is its place in the copy: `net.anonymous`,
@@ -200,6 +211,7 @@ pub struct BackupLook {
     pub categories_changed: Vec<String>,
     pub tags_new: Vec<String>,
     pub rss: RssCarried,
+    pub remotes: RemotesCarried,
     pub torrents_new: usize,
     pub torrents_here: usize,
     pub notes: Vec<(BackupPart, BackupNote)>,
@@ -258,6 +270,9 @@ struct Secrets {
     /// The API keys of the search sites by their addresses.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     search_sites: BTreeMap<String, String>,
+    /// The passwords and API keys of the remote servers.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    remotes: Vec<CarriedSecret>,
 }
 
 /// The part `secrets`: as text for another computer, or encrypted for this user of this one
@@ -380,6 +395,10 @@ fn take_out_secrets(state: &AppState, parts: &mut BTreeMap<&'static str, Value>)
             one["api_key"] = "".into();
         }
     }
+    if parts.contains_key("remotes") {
+        // The part itself has none (`CarriedServer`).
+        out.remotes = state.remote.secrets_out();
+    }
     if let Some(web) = parts.get_mut("webui").and_then(Value::as_object_mut) {
         let hash = web.remove("password_hash");
         out.webui_password =
@@ -447,6 +466,9 @@ fn make(state: &AppState, take: &BackupParts, with: With) -> anyhow::Result<(Str
     }
     if take.contains(&BackupPart::WebUi) {
         parts.insert("webui", serde_json::to_value(&*state.webui.settings.lock())?);
+    }
+    if take.contains(&BackupPart::Remotes) {
+        parts.insert("remotes", serde_json::to_value(state.remote.carry_out())?);
     }
     let secrets = take_out_secrets(state, &mut parts);
     let mut texts: BTreeMap<&str, String> = BTreeMap::new();
@@ -742,6 +764,10 @@ async fn apply(services: &Services, p: Plan, done: &mut BackupDone) {
         && told.of(BackupPart::Rss, state.rss.carry_in(rss)).is_some()
     {
         let _ = state.events.send(ServiceEvent::RssChanged);
+    }
+    if let Some((servers, secrets)) = p.remotes {
+        let carried = state.remote.carry_in(&servers, &secrets);
+        told.of(BackupPart::Remotes, carried.map_err(Into::into));
     }
     if !p.torrents.is_empty()
         && let Some(restored) =

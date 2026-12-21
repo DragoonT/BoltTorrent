@@ -906,7 +906,7 @@ pub use bolttorrent_services::{QbImported, QbLook, QbLost};
 /// The settings in a file (`bolttorrent_services::backup`).
 pub use bolttorrent_services::{
     BackupChange, BackupDone, BackupLook, BackupMade, BackupNote, BackupPart, BackupParts,
-    BackupService, BackupSource, BackupTake, FolderGap, FolderOf, RssCarried,
+    BackupService, BackupSource, BackupTake, FolderGap, FolderOf, RemotesCarried, RssCarried,
 };
 pub use bolttorrent_services::{Alerts, FeedOp, Mail, MailSecurity, RssOptions};
 

@@ -40,7 +40,7 @@ fn an_export_writes_the_parts_ticked_and_no_passwords_unasked(cx: &mut TestAppCo
         assert!(w.settings_open(), "the settings under it stay open");
         assert_eq!(
             backend.settings_file(),
-            ["export {Settings, Categories, Tags, Schedule, WebUi} secrets=false to mine.json"]
+            ["export {Settings, Categories, Tags, Schedule, WebUi, Remotes} secrets=false to mine.json"]
         );
         // The next one starts from the usual choice; the passwords and the torrents on request.
         w.click_at("set-export");
@@ -51,11 +51,19 @@ fn an_export_writes_the_parts_ticked_and_no_passwords_unasked(cx: &mut TestAppCo
         w.tick_until("the second file", |w| w.read(|m| m.settings_file.is_none()));
         assert_eq!(
             backend.settings_file()[1],
-            "export {Settings, Categories, Tags, Rss, Schedule, WebUi, Torrents} secrets=true to all.json"
+            "export {Settings, Categories, Tags, Rss, Schedule, WebUi, Remotes, Torrents} secrets=true to all.json"
         );
         // Nothing ticked: there is nothing to save.
         w.click_at("set-export");
-        for part in ["sf-settings", "sf-categories", "sf-tags", "sf-rss", "sf-schedule", "sf-webui"] {
+        for part in [
+            "sf-settings",
+            "sf-categories",
+            "sf-tags",
+            "sf-rss",
+            "sf-schedule",
+            "sf-webui",
+            "sf-remotes",
+        ] {
             w.click_at(part);
         }
         w.click_at("sf-save");
@@ -81,7 +89,7 @@ fn an_import_shows_first_and_takes_what_is_ticked(cx: &mut TestAppContext) {
     w.tick_until("how it went", |w| w.drawn("sf-done"));
     assert_eq!(
         backend.settings_file()[1],
-        "import {Settings, Categories, Tags, Rss, Schedule} secrets=true folders=0"
+        "import {Settings, Categories, Tags, Rss, Schedule, Remotes} secrets=true folders=0"
     );
     w.click_at("sf-done");
     assert!(w.read(|m| m.settings_file.is_none()) && w.settings_open());

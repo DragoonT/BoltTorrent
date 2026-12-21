@@ -21,6 +21,7 @@ use super::{
 };
 use crate::{
     Alerts, AppSettings, Indexer,
+    remote::{CarriedSecret, CarriedServer},
     rss::RssCarry,
     schedule::{Limits, Schedule},
     state::AppState,
@@ -48,6 +49,8 @@ pub(super) struct Plan {
     pub(super) tags: Vec<String>,
     pub(super) rss: Option<RssCarry>,
     pub(super) webui: Option<WebUiSettings>,
+    /// The remote servers, and the passwords taken of them.
+    pub(super) remotes: Option<(Vec<CarriedServer>, Vec<CarriedSecret>)>,
     pub(super) torrents: Vec<Returning>,
 }
 
@@ -104,6 +107,9 @@ pub(super) fn plan(state: &AppState, copy: &Copy, take: &BackupTake) -> anyhow::
     }
     if taken(Part::WebUi) {
         planner.webui()?;
+    }
+    if taken(Part::Remotes) {
+        planner.remotes()?;
     }
     if taken(Part::Torrents) {
         planner.torrents()?;
@@ -711,6 +717,27 @@ impl Planner<'_, '_> {
         if changed || !next.dyndns_password.is_empty() {
             self.p.webui = Some(next);
         }
+        Ok(())
+    }
+
+    fn remotes(&mut self) -> anyhow::Result<()> {
+        let Some(list) = self.copy.part::<Vec<CarriedServer>>("remotes")? else {
+            return Ok(());
+        };
+        let secrets = self.secrets.map(|s| s.remotes.clone()).unwrap_or_default();
+        let told = self.state.remote.carry_look(&list);
+        let in_copy = self.copy.secrets.as_ref().is_some_and(|s| !s.remotes.is_empty());
+        if !told.new.is_empty() && in_copy && secrets.is_empty() {
+            let note = Note::PasswordNeeded { of: Service::RemoteServers, in_file: true };
+            self.note(Part::Remotes, note);
+        }
+        if told.bad > 0 {
+            tracing::warn!("Settings copy: remote servers without a usable address: {}", told.bad);
+        }
+        if !told.new.is_empty() || !secrets.is_empty() {
+            self.p.remotes = Some((list, secrets));
+        }
+        self.p.told.remotes = told;
         Ok(())
     }
 

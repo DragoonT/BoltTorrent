@@ -2971,6 +2971,8 @@ impl AppModel {
                 Err(e) => eprintln!("Could not read the window's settings again: {e:#}"),
             }
         }
+        // The button of «Remote qBittorrent», when its first server came.
+        self.remote_saved = !self.backend.remote().servers().0.is_empty();
         self.refresh_app_settings(cx);
         cx.notify();
     }

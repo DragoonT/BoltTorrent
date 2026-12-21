@@ -36,6 +36,7 @@ use parking_lot::Mutex;
 
 pub use cert::{CertTrouble, RemoteCert};
 use profiles::Profiles;
+pub use profiles::{CarriedSecret, CarriedServer, RemotesCarried};
 use session::Session;
 pub use types::*;
 
@@ -177,6 +178,31 @@ impl Remote {
 
     pub fn servers(&self) -> Vec<RemoteServer> {
         self.profiles.all()
+    }
+
+    /// The saved servers for a copy of the settings (`backup`, issue #37), without their passwords.
+    pub(crate) fn carry_out(&self) -> Vec<CarriedServer> {
+        self.profiles.carry_out()
+    }
+
+    /// Their passwords and API keys, as they were typed.
+    pub(crate) fn secrets_out(&self) -> Vec<CarriedSecret> {
+        self.profiles.secrets_out()
+    }
+
+    /// What bringing the servers of a copy in would do.
+    pub(crate) fn carry_look(&self, list: &[CarriedServer]) -> RemotesCarried {
+        self.profiles.carry_look(list)
+    }
+
+    /// Adds the servers of a copy that are not here (`Profiles::carry_in`). An open session goes
+    /// on with what it signed in with.
+    pub(crate) fn carry_in(
+        &self,
+        list: &[CarriedServer],
+        secrets: &[CarriedSecret],
+    ) -> Result<RemotesCarried> {
+        self.profiles.carry_in(list, secrets)
     }
 
     /// The server that was open last, if it is still saved.

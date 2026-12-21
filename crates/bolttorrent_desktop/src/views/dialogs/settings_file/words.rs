@@ -46,6 +46,7 @@ pub(super) fn part_name(part: Part) -> &'static str {
         Part::Rss => L("RSS", "RSS"),
         Part::Schedule => L("Speed schedule", "Расписание скорости"),
         Part::WebUi => L("Web UI", "Веб-интерфейс"),
+        Part::Remotes => L("Remote qBittorrent", "Удалённый qBittorrent"),
         Part::Torrents => L("Torrents", "Раздачи"),
     }
 }
@@ -67,6 +68,10 @@ pub(super) fn part_holds(part: Part, n: usize) -> String {
         Part::WebUi => L(
             "Port, sign-in and security options",
             "Порт, вход и\u{a0}параметры безопасности",
+        ),
+        Part::Remotes => L(
+            "The saved servers, with their user names and the certificates you agreed to",
+            "Сохранённые серверы, имена пользователей на\u{a0}них и\u{a0}принятые сертификаты",
         ),
         Part::Torrents => {
             return say(
@@ -124,6 +129,12 @@ pub(super) fn part_brings(part: Part, look: &BackupLook) -> Option<String> {
                 }
             }
         }
+        Part::Remotes => {
+            if !look.remotes.new.is_empty() {
+                let names = few(&look.remotes.new);
+                out.push(say(format!("New: {names}"), format!("Новые: {names}")));
+            }
+        }
         Part::Torrents => {
             if look.torrents_new > 0 {
                 out.push(say(
@@ -153,6 +164,7 @@ fn service(of: Service) -> &'static str {
         Service::Proxy => L("proxy", "прокси"),
         Service::Mail => L("e-mail", "почта"),
         Service::SearchSites => L("search sites", "поисковые сайты"),
+        Service::RemoteServers => L("remote servers", "удалённые серверы"),
     }
 }
 

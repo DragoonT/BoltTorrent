@@ -115,9 +115,10 @@ items into the signed update file. -->
 - You can choose the ending of unfinished files: `.!qB` as before, or your own, such as `.part` or `.!bt`
   (Settings → Downloads, under “An ending on unfinished files”). The files you are downloading now are renamed too.
   The Web API has the ending as `bolttorrent_incomplete_files_ext`; `incomplete_files_ext` still turns it on and off.
-- “Export settings…” in Settings → General puts your settings, categories, tags, RSS feeds and rules, the speed schedule
-  and the Web UI options into one file. Tick Torrents for a full backup with the list and its .torrent files. Passwords
-  stay out unless you tick them; they are written as plain text.
+- “Export settings…” in Settings → General puts your settings, categories, tags, RSS feeds and rules, the speed
+  schedule, the Web UI options and the saved servers of Remote qBittorrent into one file. Tick Torrents for a full
+  backup with the list and its .torrent files. Passwords stay out unless you tick them; they are written as plain
+  text.
 - “Import settings…” shows what a file would change before it changes anything. You choose which parts to take and say
   where folders of the other computer are on this one. Your present settings are saved to a file first. New torrents come
   in stopped, and those you have are not touched.
