@@ -182,6 +182,10 @@ pub struct AddOptions {
     pub files_chosen: bool,
     /// What the torrent brings along from another client (`qb_import`). Intake only.
     pub carried: Option<Box<Carried>>,
+    /// The name of the folder of its own, in place of the torrent's (the add dialog's "Folder
+    /// name"). Only where the layout gives it a folder; None or blank: the torrent's name.
+    /// Checked with `folder_name_problem`. Intake only.
+    pub folder_name: Option<String>,
 }
 
 /// A torrent's past in another client: its dates and counters, its renamed files and its own
@@ -284,21 +288,78 @@ pub(crate) fn root_folder_name(
     } else {
         meta.name.as_str()
     };
-    let own = match layout {
-        ContentLayout::Original | ContentLayout::Subfolder if meta.multi_file => name,
-        ContentLayout::Original | ContentLayout::NoSubfolder => return None,
-        ContentLayout::Subfolder => stem(name),
-    };
+    let own = own_folder_name(layout, meta.multi_file, name)?;
     let asked = asked.map(str::trim).filter(|a| !a.is_empty());
-    Some(asked.unwrap_or(own).to_owned())
+    Some(asked.map_or(own, str::to_owned))
 }
 
-/// The folder a torrent's files are rooted in when it is put into `base` with `layout`, in a
-/// folder of its own name when it gets one.
-pub(crate) fn content_folder(layout: ContentLayout, meta: &Metainfo, base: &Path) -> PathBuf {
-    match root_folder_name(layout, meta, None) {
-        Some(name) => base.join(name),
-        None => base.to_owned(),
+/// The name of the folder of its own a torrent called `name` gets with `layout` when none is
+/// asked for: its name, or for a single file in a subfolder the name without the extension.
+/// None when its files go straight into the chosen folder.
+pub fn own_folder_name(layout: ContentLayout, multi_file: bool, name: &str) -> Option<String> {
+    match layout {
+        ContentLayout::Original | ContentLayout::Subfolder if multi_file => Some(name.to_owned()),
+        ContentLayout::Original | ContentLayout::NoSubfolder => None,
+        ContentLayout::Subfolder => Some(stem(name).to_owned()),
+    }
+}
+
+/// Why a name cannot be a download's own folder (`AddOptions::folder_name`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FolderNameProblem {
+    /// "." or "..".
+    Dots,
+    /// One of `\ / : * ? " < > |`, or a control character.
+    Character,
+    /// A dot or a space at the end.
+    Ending,
+    /// `.!qB` at the end: the mark of unfinished files.
+    Unfinished,
+    /// A name Windows keeps for a device: CON, PRN, AUX, NUL, COM1…, LPT1…, with any extension.
+    Device,
+    /// Longer than a name can be (255 UTF-16 units).
+    TooLong,
+}
+
+impl FolderNameProblem {
+    /// In English, for the Web API and the journal (the window says it in its own words).
+    pub fn words(self) -> &'static str {
+        match self {
+            Self::Dots => "A folder cannot be called \".\" or \"..\"",
+            Self::Character => "A folder name cannot contain any of \\/:*?\"<>|",
+            Self::Ending => "A folder name cannot end with a dot or a space",
+            Self::Unfinished => "A folder name cannot end with .!qB, which marks unfinished files",
+            Self::Device => "Windows keeps this name for a device",
+            Self::TooLong => "The folder name is too long",
+        }
+    }
+}
+
+/// What is wrong with `name` as a download's own folder; None when it can be one, or is blank
+/// (the torrent's name then). The same rules on every system: a folder named on a Mac must be
+/// fine on a Windows drive too. Spaces around the name do not count, they are taken away.
+pub fn folder_name_problem(name: &str) -> Option<FolderNameProblem> {
+    use FolderNameProblem as P;
+    let name = name.trim();
+    let unfinished = name
+        .to_ascii_lowercase()
+        .ends_with(&crate::disk::INCOMPLETE_EXT.to_ascii_lowercase());
+    if name.is_empty() {
+        None
+    } else if name == "." || name == ".." {
+        Some(P::Dots)
+    } else if name.chars().any(|c| c.is_control() || "\\/:*?\"<>|".contains(c)) {
+        Some(P::Character)
+    } else if name.ends_with(['.', ' ']) {
+        Some(P::Ending)
+    } else if unfinished {
+        Some(P::Unfinished)
+    } else if crate::preflight::is_device(name) {
+        Some(P::Device)
+    } else if name.encode_utf16().count() > 255 {
+        Some(P::TooLong)
+    } else {
+        None
     }
 }
 
@@ -1126,19 +1187,16 @@ mod tests {
 
     #[test]
     fn layouts_place_single_and_multi_file_torrents() {
-        let base = Path::new("D:\\dl");
         let multi = meta(true, "Show");
         let single = meta(false, "Film.2024.mkv");
         use ContentLayout::*;
-        assert_eq!(content_folder(Original, &multi, base), base.join("Show"));
-        assert_eq!(content_folder(Original, &single, base), base);
-        assert_eq!(content_folder(Subfolder, &multi, base), base.join("Show"));
-        assert_eq!(
-            content_folder(Subfolder, &single, base),
-            base.join("Film.2024")
-        );
-        assert_eq!(content_folder(NoSubfolder, &multi, base), base);
-        assert_eq!(content_folder(NoSubfolder, &single, base), base);
+        let own = |layout, meta: &Metainfo| root_folder_name(layout, meta, None);
+        assert_eq!(own(Original, &multi).as_deref(), Some("Show"));
+        assert_eq!(own(Original, &single), None);
+        assert_eq!(own(Subfolder, &multi).as_deref(), Some("Show"));
+        assert_eq!(own(Subfolder, &single).as_deref(), Some("Film.2024"));
+        assert_eq!(own(NoSubfolder, &multi), None);
+        assert_eq!(own(NoSubfolder, &single), None);
         assert_eq!(root_of(None, true), Root::Own);
         assert_eq!(root_of(None, false), Root::None);
         assert_eq!(root_of(Some(Subfolder), false), Root::Own);
@@ -1153,6 +1211,35 @@ mod tests {
         assert_eq!(stem(".hidden"), ".hidden");
         assert_eq!(stem("noext"), "noext");
         assert_eq!(stem("a. .mkv"), "a");
+    }
+
+    /// A download's folder name is checked by the rules of Windows on every system.
+    #[test]
+    fn folder_names_follow_the_rules_of_windows_everywhere() {
+        use FolderNameProblem as P;
+        for fine in ["", "  ", "Сериал - ТВ3", " Mine ", "a.b", "CONSOLE", "COM10", ".hidden"] {
+            assert_eq!(folder_name_problem(fine), None, "{fine}");
+        }
+        for (bad, problem) in [
+            (".", P::Dots),
+            ("..", P::Dots),
+            ("a/b", P::Character),
+            ("a\\b", P::Character),
+            ("a:b", P::Character),
+            ("What?", P::Character),
+            ("a\tb", P::Character),
+            ("Name.", P::Ending),
+            ("Show.!qB", P::Unfinished),
+            ("show.!QB", P::Unfinished),
+            ("CON", P::Device),
+            ("nul.txt", P::Device),
+            ("Com1", P::Device),
+            ("LPT9.x", P::Device),
+        ] {
+            assert_eq!(folder_name_problem(bad), Some(problem), "{bad}");
+        }
+        assert_eq!(folder_name_problem(&"я".repeat(256)), Some(P::TooLong));
+        assert_eq!(folder_name_problem(&"я".repeat(255)), None);
     }
 
     #[test]

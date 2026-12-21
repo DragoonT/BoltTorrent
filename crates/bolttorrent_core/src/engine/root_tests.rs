@@ -341,3 +341,98 @@ async fn a_record_from_before_has_its_root_by_its_layout() {
     let saved = fs::read_to_string(root.join("state/seeds.json")).unwrap();
     assert!(!saved.contains("\"root\""), "a record from before stays as it was: {saved}");
 }
+
+fn named(name: &str) -> AddOptions {
+    AddOptions {
+        folder_name: Some(name.into()),
+        ..AddOptions::default()
+    }
+}
+
+/// The name given for its folder at the add takes the place of the torrent's, only where the
+/// layout gives it a folder; a name Windows would refuse is refused on every system.
+#[tokio::test]
+async fn a_folder_name_given_at_the_add_names_its_own_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let engine = offline(root);
+    let sh = &engine.shared;
+    for bad in ["CON", "a/b", "Show.!qB", "Name."] {
+        let refused = add(&engine, root, M, named(bad)).await.unwrap_err();
+        assert!(format!("{refused:#}").contains(bad), "{refused:#}");
+    }
+    assert!(sh.store.lock().seeds.is_empty(), "nothing is added");
+    let multi = add(&engine, root, M, named(" Сериал - ТВ3 ")).await.unwrap();
+    let single = add(&engine, root, ("x.bin", false, 1), named("Box")).await.unwrap();
+    let opts = AddOptions {
+        layout: Some(ContentLayout::Subfolder),
+        ..named("Box")
+    };
+    let boxed = add(&engine, root, ("s.bin", false, 2), opts).await.unwrap();
+    let opts = AddOptions {
+        layout: Some(ContentLayout::NoSubfolder),
+        ..named("Box")
+    };
+    let loose = add(&engine, root, ("n", true, 3), opts).await.unwrap();
+    let seen = |hash: &str| {
+        let seed = sh.seed(hash).unwrap();
+        (seed.folder, row(&engine, hash).root)
+    };
+    let series = root.join("in").join("Сериал - ТВ3");
+    assert_eq!(seen(&multi), (series.clone(), Some("Сериал - ТВ3".into())));
+    assert_eq!(seen(&single), (root.join("in"), None));
+    assert_eq!(seen(&boxed), (root.join("in/Box"), Some("Box".into())));
+    assert_eq!(seen(&loose), (root.join("in"), None));
+    assert_eq!(sh.seed(&multi).unwrap().name, "m", "the torrent keeps its own name");
+
+    // The folder made under that name is its own: removed with the files, it goes if empty.
+    fs::create_dir_all(&series).unwrap();
+    for file in ["a", "b", "c"] {
+        fs::write(series.join(file), file.repeat(4)).unwrap();
+    }
+    engine.remove(&multi, true).await.unwrap();
+    assert!(!series.exists() && root.join("in").exists());
+}
+
+/// With a folder for incomplete downloads, it downloads there under the name given and moves
+/// by that name when finished. Its files already under that name are seeded where they are.
+#[tokio::test]
+async fn a_folder_name_holds_in_the_folder_for_incomplete_downloads() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let engine = offline(root);
+    let sh = &engine.shared;
+    engine
+        .set_disk_options(false, Some(root.join("inc")), true, false)
+        .await
+        .unwrap();
+    let hash = add(&engine, root, M, named("Mine")).await.unwrap();
+    let seed = sh.seed(&hash).unwrap();
+    assert_eq!((seed.folder, seed.final_folder), (root.join("inc/Mine"), Some(root.join("in"))));
+    let inc = root.join("inc/Mine");
+    fs::create_dir_all(&inc).unwrap();
+    for file in ["a", "b", "c"] {
+        fs::write(inc.join(file), file.repeat(4)).unwrap();
+    }
+    {
+        let mut store = sh.store.lock();
+        let seed = store.find_mut(&hash).unwrap();
+        (seed.finished_unix, seed.move_due) = (Some(3), true);
+    }
+    sh.pending_moves.lock().push_back(PendingMove {
+        hash: hash.clone(),
+        from: inc.clone(),
+        finished_unix: 3,
+        done_event: false,
+    });
+    sh.run_pending_moves().await;
+    assert_eq!(sh.seed(&hash).unwrap().folder, root.join("in/Mine"));
+    assert_eq!(fs::read_to_string(root.join("in/Mine/a")).unwrap(), "aaaa");
+    assert!(!inc.exists());
+
+    // Added again where its files are under that name: they are not downloaded again.
+    engine.remove(&hash, false).await.unwrap();
+    let hash = add(&engine, root, M, named("Mine")).await.unwrap();
+    let seed = sh.seed(&hash).unwrap();
+    assert_eq!((seed.folder, seed.final_folder), (root.join("in/Mine"), None));
+}

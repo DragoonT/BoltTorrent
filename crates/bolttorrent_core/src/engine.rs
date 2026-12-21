@@ -192,6 +192,8 @@ pub struct Preview {
     pub private: bool,
     pub tracker_hosts: Vec<String>,
     pub files: Vec<PreviewFile>,
+    /// Its files are in a folder of its name (a multi-file torrent), not one file alone.
+    pub multi_file: bool,
     pub already: Option<Kind>,
     pub air: Option<Analysis>,
     /// The files a magnet link's `so=` chooses; None: all.
@@ -3455,6 +3457,7 @@ impl Shared {
                 .filter(|host| kind != Kind::Air || !is_retracker_host(host))
                 .collect(),
             files: meta.files,
+            multi_file: meta.multi_file,
             already,
             air,
         })
@@ -3524,10 +3527,13 @@ impl Shared {
             }
             _ => meta,
         };
-        // The folder of its own it gets in the chosen one, by the torrent's name; none when its
-        // files go straight in there.
-        let own_root =
-            crate::adding::root_folder_name(plan.layout.unwrap_or_default(), &meta, None);
+        // The folder of its own it gets in the chosen one, by the name asked for or the
+        // torrent's; none when its files go straight in there.
+        let own_root = crate::adding::root_folder_name(
+            plan.layout.unwrap_or_default(),
+            &meta,
+            plan.folder_name.as_deref(),
+        );
         let content_in = |base: &Path| match &own_root {
             Some(name) => base.join(name),
             None => base.to_owned(),

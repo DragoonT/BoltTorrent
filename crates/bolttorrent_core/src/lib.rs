@@ -27,8 +27,8 @@ pub mod web_seeds;
 
 pub use adapter::{AdapterInfo, AdapterProbe, AdapterRow, SystemProbe};
 pub use adding::{
-    AddOptions, AddingSettings, Carried, ContentLayout, RemoveMode, StopCondition, TmmChange,
-    TorrentFileAfter, WatchFolder,
+    AddOptions, AddingSettings, Carried, ContentLayout, FolderNameProblem, RemoveMode,
+    StopCondition, TmmChange, TorrentFileAfter, WatchFolder, folder_name_problem,
 };
 pub use config::{Config, DnsServer, EXAMPLE_DIR};
 /// BEP 52: the format of a torrent being created (v1, v2, hybrid).

@@ -310,7 +310,7 @@ fn refuse_unsafe(name: &str) -> anyhow::Result<()> {
 }
 
 /// Windows keeps these names for devices, with any extension.
-fn is_device(name: &str) -> bool {
+pub(crate) fn is_device(name: &str) -> bool {
     let device = name
         .split('.')
         .next()
@@ -436,6 +436,14 @@ fn names_on_disk(files: &mut [PreviewFile]) {
             file.path[depth].clone_from(name);
         }
     }
+}
+
+/// What a .torrent file holds, read as a new download reads it: its name, whether its files are
+/// in a folder of its own (a multi-file torrent), and its files. For a look at one without the
+/// engine (the window's demo).
+pub fn listing(bytes: &[u8]) -> anyhow::Result<(String, bool, Vec<crate::PreviewFile>)> {
+    let meta = Metainfo::parse(bytes)?;
+    Ok((meta.name, meta.multi_file, meta.files))
 }
 
 /// Parses the torrent and compares it with the folder. The folder may be the release

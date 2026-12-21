@@ -65,6 +65,9 @@ items into the signed update file. -->
 - The Web API gives a download's save path, content path, root path and file names by the folder it is really in,
   as qBittorrent does: one put straight into a folder that happens to have the torrent's name has no folder of its
   own there, and a single file in a subfolder is "Subfolder/File".
+- A download brought over from qBittorrent whose folder was renamed there keeps that folder as its own: moved by
+  hand, by its category or when it completes, its files stay together in a folder of that name instead of landing
+  loose in the new place, and removed with its files, the folder goes too once it is empty.
 - A big list of downloads loads faster at a start, several times faster for downloads of many files: each folder of a download is read once, instead of asking the disk about every file three or four times.
 - While a big list of downloads loads, the window and the Web API no longer freeze on the first second of the start, and seeding through the VPN starts first instead of waiting for every download.
 - With a big list of downloads, the downloads' network, the Web UI and seeding start within seconds of a start, not after the whole list is loaded: the list goes in a few dozen at a time, the ones that can seed at once first, and the window and every command answer in between. Starting, force starting, rechecking or "Check first" on a download not loaded yet loads it at once; a pause or a removal is kept and the load follows it.
