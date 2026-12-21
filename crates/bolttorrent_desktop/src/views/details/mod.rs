@@ -8,6 +8,7 @@
 
 mod comment;
 mod copy_path;
+mod file_sort;
 mod files;
 mod journal;
 mod long_chart;
@@ -97,6 +98,8 @@ enum Popup {
     Priority(u32),
     /// What happens at the share limits (Options).
     ShareAction,
+    /// What the file list is ordered by (Tablo's Files tab).
+    FileOrder,
 }
 
 /// The text boxes of Options and the tracker editor; made on the first draw, which has the
@@ -165,6 +168,8 @@ pub struct DetailsView {
     file_hover: Option<String>,
     /// The line of the file list Tab brought the focus to: it shows its controls too.
     file_key: Option<String>,
+    /// The pointer is over the file list: a new order by progress waits until it leaves.
+    files_pointed: bool,
 
     /// The files by folders (`files.rs`); None until the tab is drawn.
     file_tree: Option<files::FileTree>,
@@ -398,6 +403,7 @@ impl DetailsView {
             clear_files_q: false,
             file_hover: None,
             file_key: None,
+            files_pointed: false,
             peers: None,
             file_tree: None,
             file_lines: Lines::default(),
@@ -589,6 +595,7 @@ impl DetailsView {
         self.clear_files_q = true;
         self.file_hover = None;
         self.file_key = None;
+        self.files_pointed = false;
         self.peers = None;
         self.peers_all = false;
         self.tracker_rows = None;
@@ -795,6 +802,9 @@ impl DetailsView {
         if self.files.as_ref() == Some(&rows) {
             if ticks {
                 self.files_changed(true);
+            }
+            // An order that waited (the pointer over the list, its five seconds) may be due.
+            if ticks || self.file_tree.as_ref().is_some_and(|t| t.waits()) {
                 cx.notify();
             }
             return;

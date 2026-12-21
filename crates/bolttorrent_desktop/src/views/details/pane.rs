@@ -332,6 +332,10 @@ impl DetailsView {
         let footer = (tab == PaneTab::Files)
             .then(|| self.render_files_apply(&t, &p, cx))
             .flatten();
+        // The files' header stays at the top while their lines scroll under it.
+        let pinned = (tab == PaneTab::Files)
+            .then(|| self.files_pinned_head(&t, &p, cx))
+            .flatten();
         // Tabs are switched often: the new one is simply there (the owner's rule: no motion
         // on tab switches).
         let body = div().child(body).into_any_element();
@@ -359,6 +363,7 @@ impl DetailsView {
                             .pb(px(16.))
                             .child(body),
                     )
+                    .children(pinned)
                     .children(crate::views::dialogs::scroll_thumb(&self.scroll, p.line_2)),
             )
             .children(footer)

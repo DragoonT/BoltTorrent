@@ -10,6 +10,7 @@ use crate::views::list::actions::RenameTorrent;
 use std::{
     collections::{BTreeSet, HashMap},
     rc::Rc,
+    time::{Duration, Instant},
 };
 
 use gpui_kit::{
@@ -22,13 +23,57 @@ use crate::{
     api::{FileRow, Kind, Priority, Torrent},
     format::{bytes, count, percent},
     i18n::{L, Lang, lang},
+    layout::{FileKey, FileOrder},
     theme::{Palette, glyph},
 };
 
 use super::{
-    DetailsView, OnPick, Popup, l2,
+    DetailsView, OnPick, Popup,
+    file_sort::{self, Facts},
+    l2,
     ui::{self, Variant, button, check_box, icon, icon_button},
 };
+
+/// How long a new order by how far the files are (or what is left, their priority, their
+/// sizes ticked) waits after the last: lines that jump while they are read are lost.
+const RESORT: Duration = Duration::from_secs(5);
+/// The height of Classic's header over the file list.
+const HEAD_H: f32 = 26.;
+
+/// Whether the file list is put in `order` now. It was in `sorted` since then (None: never);
+/// `stale`, what the order reads changed since; `hold`, the lines are pointed at, chosen from or
+/// renamed. Another order is taken at once, new values at most every [`RESORT`] and not while
+/// held, so lines do not jump under the pointer or under the eye.
+fn resort_due(
+    sorted: Option<(FileOrder, Instant)>,
+    order: FileOrder,
+    stale: bool,
+    hold: bool,
+    now: Instant,
+) -> bool {
+    match sorted {
+        None => true,
+        Some((was, _)) if was != order => true,
+        Some((_, at)) => stale && !hold && now.saturating_duration_since(at) >= RESORT,
+    }
+}
+
+/// The width of a file's priority select.
+fn prio_width() -> f32 {
+    match lang() {
+        Lang::En => 70.,
+        Lang::Ru => 86.,
+    }
+}
+
+/// The width of the actions' place at the end of a Classic line ([`TreeCtx::act_w`]).
+fn act_width(editable: bool, media: bool) -> f32 {
+    match (editable, media) {
+        (true, _) => 128.,
+        (false, true) => 26.,
+        (false, false) => 0.,
+    }
+}
 use crate::views::{
     list::viewport::line_key,
     tree::{Node, TreeFile, build},
@@ -53,17 +98,40 @@ pub(super) struct FileTree {
     media: bool,
     /// What each folder has ticked, by the folder's id. None: to be added up.
     sums: Option<HashMap<String, Ticked>>,
-    /// What the filter finds, and the words it was asked for.
+    /// What the filter finds (in the order), and the words it was asked for.
     found: Option<(String, Rc<Vec<u32>>)>,
+    /// The order the tree is in, and when it was put in it; None: as `build` made it.
+    sorted: Option<(FileOrder, Instant)>,
+    /// What the order reads changed since (the sums were added up anew).
+    stale: bool,
 }
 
-/// The files of a folder, and the ticked ones among them.
+/// The files of a folder, and the ticked ones among them: their sizes, how much of them is here,
+/// how many have high priority and what is left of them.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Ticked {
     files: usize,
     on: usize,
     size: u64,
     have: u64,
+    high: usize,
+    left: u64,
+}
+
+impl Ticked {
+    /// What the folder's line shows, for its order among its neighbours.
+    fn facts(&self) -> Facts {
+        Facts {
+            size: self.size,
+            done: (self.size > 0).then(|| self.have as f64 / self.size as f64),
+            priority: match (self.on, self.high) {
+                (0, _) => 0,
+                (_, 0) => 1,
+                _ => 2,
+            },
+            left: self.left,
+        }
+    }
 }
 
 impl FileTree {
@@ -87,7 +155,14 @@ impl FileTree {
             }),
             sums: None,
             found: None,
+            sorted: None,
+            stale: false,
         }
+    }
+
+    /// The lines wait for a new order: what it reads changed since they were put in it.
+    pub(super) fn waits(&self) -> bool {
+        self.stale
     }
 
     fn add_up(
@@ -102,9 +177,11 @@ impl FileTree {
         };
         for f in node.files.iter().filter(|f| sel.contains(&f.index)) {
             sum.on += 1;
-            if let Some((length, have)) = row(f.index) {
+            if let Some((length, have, high)) = row(f.index) {
                 sum.size += length;
                 sum.have += have;
+                sum.high += usize::from(high);
+                sum.left += length.saturating_sub(have);
             }
         }
         for d in &node.dirs {
@@ -113,14 +190,16 @@ impl FileTree {
             sum.on += x.on;
             sum.size += x.size;
             sum.have += x.have;
+            sum.high += x.high;
+            sum.left += x.left;
         }
         out.insert(node.id.clone(), sum);
         sum
     }
 }
 
-/// A file's size and how much of it is here.
-type FileRowSize = (u64, u64);
+/// A file's size, how much of it is here, and whether it has high priority.
+type FileRowSize = (u64, u64, bool);
 
 /// One line of the tree as it is unfolded now, or a file the filter found.
 enum Line<'a> {
@@ -197,9 +276,12 @@ impl<'a> TreeCtx<'a> {
 }
 
 impl DetailsView {
-    /// Puts together what the Files tab reads: the tree, its sums and what the filter finds.
-    /// Nothing to do while the files, the ticks and the filter are the same.
-    fn group_files(&mut self, q: &str) {
+    /// Puts together what the Files tab reads: the tree in `order`, its sums and what the
+    /// filter finds. Nothing to do while the files, the ticks, the order and the filter are the
+    /// same. Another order is taken at once; new progress, ticks or priorities move the lines
+    /// at most every [`RESORT`], and not while `hold` (the pointer is over the list, a
+    /// priority's choices are open, a name is being edited).
+    fn group_files(&mut self, q: &str, order: FileOrder, hold: bool) {
         let (Some(rows), Some(sel)) = (&self.files, &self.sel) else {
             return;
         };
@@ -207,14 +289,44 @@ impl DetailsView {
         if tree.sums.is_none() {
             let row = |i: u32| {
                 let f = tree.at.get(&i).and_then(|i| rows.get(*i))?;
-                Some((f.length, f.have_bytes))
+                Some((f.length, f.have_bytes, f.priority == Priority::High))
             };
             let mut sums = HashMap::new();
             FileTree::add_up(&tree.top, &row, sel, &mut sums);
             tree.sums = Some(sums);
+            // Names do not change with the sums: that order holds.
+            tree.stale = order.by != FileKey::Name;
+        }
+        let due = resort_due(tree.sorted, order, tree.stale, hold, Instant::now());
+        let file = |i: u32| {
+            let row = tree.at.get(&i).and_then(|k| rows.get(*k));
+            Facts::of_file(row, sel.contains(&i))
+        };
+        if due {
+            let sums = &tree.sums;
+            let dir = |d: &Node| {
+                sums.as_ref()
+                    .and_then(|s| s.get(&d.id))
+                    .map(Ticked::facts)
+                    .unwrap_or_default()
+            };
+            file_sort::sort_tree(&mut tree.top, order, &|f| file(f.index), &dir);
+            tree.sorted = Some((order, Instant::now()));
+            tree.stale = false;
+            tree.found = None;
         }
         if tree.found.as_ref().is_none_or(|(of, _)| of != q) {
-            tree.found = Some((q.to_owned(), Rc::new(matching(rows, q))));
+            let mut found = matching(rows, q);
+            file_sort::sort_found(&mut found, order, &|i| {
+                let path = tree
+                    .at
+                    .get(&i)
+                    .and_then(|k| rows.get(*k))
+                    .map(|r| r.path.join("/"))
+                    .unwrap_or_default();
+                (path, file(i))
+            });
+            tree.found = Some((q.to_owned(), Rc::new(found)));
         }
     }
 
@@ -260,7 +372,12 @@ impl DetailsView {
             .as_ref()
             .map(|q| q.read(cx).value().trim().to_lowercase())
             .unwrap_or_default();
-        self.group_files(&q);
+        let order = self.file_order(t, cx);
+        // The lines keep their places while they are pointed at, chosen from or renamed.
+        let hold = self.files_pointed
+            || matches!(self.popup, Some(Popup::Priority(_)))
+            || self.renaming.is_some();
+        self.group_files(&q, order, hold);
         let (Some(rows), Some(sel), Some(file_tree)) = (&self.files, &self.sel, &self.file_tree)
         else {
             return div()
@@ -352,12 +469,17 @@ impl DetailsView {
                 &q,
                 editable,
                 narrow,
+                (compact, order),
                 q_box.as_ref(),
                 window,
                 p,
                 cx,
             )
         });
+        let act_w = act_width(editable, any_media);
+        // Classic: the columns' names over the lines; Tablo orders from its tools above.
+        let columns =
+            (!compact).then(|| self.files_head("ft-th", order, editable, any_media, p, cx));
 
         let tc = TreeCtx {
             rows,
@@ -369,11 +491,7 @@ impl DetailsView {
             p,
             compact,
             narrow,
-            act_w: match (editable, any_media) {
-                (true, _) => 128.,
-                (false, true) => 26.,
-                (false, false) => 0.,
-            },
+            act_w,
             play_slot: any_media,
         };
         let mut lines: Vec<Line> = Vec::new();
@@ -428,17 +546,156 @@ impl DetailsView {
                 .list(part, drawn, &self.scroll, cx.entity_id())
         }
         .text_size(crate::theme::fs(13.));
+        let tree = div()
+            .id("ft-list")
+            .on_hover(cx.listener(|this, on: &bool, _, cx| {
+                if this.files_pointed != *on {
+                    this.files_pointed = *on;
+                    cx.notify();
+                }
+            }))
+            .child(tree);
         div()
             .pt(px(4.))
             .flex()
             .flex_col()
             .child(head)
             .children(tools)
+            .children(columns)
             .child(tree)
             .into_any_element()
     }
 
-    /// The filter box, the count it finds, and (Intake) ticks for every file it shows.
+    /// The order the files of `t` are in: the one kept in the layout, by name for a torrent
+    /// seeded as it is where the key means nothing for it.
+    fn file_order(&self, t: &Torrent, cx: &gpui_kit::App) -> FileOrder {
+        self.model.read(cx).prefs.layout.files.of(t.kind == Kind::Air)
+    }
+
+    /// Classic's header over the file list, its columns over the lines' cells: a name orders
+    /// the files by it, a second click turns the order round, an arrow shows which way.
+    fn files_head(
+        &self,
+        id: &str,
+        order: FileOrder,
+        editable: bool,
+        media: bool,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let act_w = act_width(editable, media);
+        // (key, width (None: what is left), right-aligned), as `file_row` lays its cells out.
+        let mut cols: Vec<(Option<FileKey>, Option<f32>, bool)> = vec![
+            (Some(FileKey::Name), None, false),
+            (Some(FileKey::Progress), Some(70.), false),
+        ];
+        if act_w > 0. {
+            // Air's place for ▶ has no name: its files have no priority.
+            cols.push((editable.then_some(FileKey::Priority), Some(act_w), false));
+        }
+        // «Priority» over the select, which stands at the end of its place, before ▶'s.
+        let prio_at = act_w - prio_width() - if media { 32. } else { 0. };
+        cols.push((Some(FileKey::Size), Some(64.), true));
+        if editable {
+            cols.push((Some(FileKey::Left), Some(64.), true));
+        }
+        let mut head = div()
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .h(px(HEAD_H))
+            .pl(px(24.))
+            .pr(px(12.))
+            .border_b_1()
+            .border_color(p.line)
+            .whitespace_nowrap()
+            .text_size(crate::theme::fs(11.5))
+            .text_color(p.text_3)
+            .font_weight(FontWeight::NORMAL);
+        for (key, w, right) in cols {
+            let cell = div()
+                .h_full()
+                .flex()
+                .items_center()
+                .gap(px(3.))
+                .overflow_hidden()
+                .when(right, |d| d.justify_end())
+                .map(|d| match w {
+                    None => d.flex_1().min_w_0(),
+                    Some(w) => d.w(px(w)).flex_shrink_0(),
+                });
+            let Some(key) = key else {
+                head = head.child(cell);
+                continue;
+            };
+            // The column it is ordered by says so in colour, not weight: its neighbours stay.
+            let on = order.by == key;
+            let arrow = on.then(|| {
+                let way = if order.descending() {
+                    "chevron-down"
+                } else {
+                    "chevron-up"
+                };
+                crate::theme::svg_icon(way, 12., p.text).flex_shrink_0()
+            });
+            let (hover, press) = (p.text_2, p.text);
+            let next = order.pick(key);
+            let sel = format!("ft-th-{key:?}");
+            let cell = cell.when(key == FileKey::Priority, |d| d.pl(px(prio_at.max(0.))));
+            head = head.child(
+                cell.id(SharedString::from(format!("{id}-{key:?}")))
+                    .debug_selector(move || sel.clone())
+                    .cursor_pointer()
+                    .when(on, |d| d.text_color(p.text))
+                    .when(!on, |d| d.hover(move |s| s.text_color(hover)))
+                    .active(move |s| s.text_color(press))
+                    .child(key.label())
+                    .children(arrow)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.model.update(cx, |m, cx| m.set_file_order(next, cx));
+                    })),
+            );
+        }
+        head.into_any_element()
+    }
+
+    /// Classic's header pinned over the top of the pane while the one over the lines is
+    /// scrolled out of sight; None while it is in sight (or in Tablo, which has none).
+    pub(super) fn files_pinned_head(
+        &self,
+        t: &Torrent,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if p.look == crate::prefs::Look::Tablo {
+            return None;
+        }
+        let tree = self.file_tree.as_ref()?;
+        // Where the header over the lines begins in the pane's content (it stands right above
+        // them), and how far the content is scrolled.
+        let at = self.file_lines.top() - HEAD_H;
+        let scrolled = -self.scroll.offset().y.as_f32();
+        if at <= 0. || scrolled <= at {
+            return None;
+        }
+        let editable = t.kind == Kind::Intake;
+        let order = self.file_order(t, cx);
+        let head = self.files_head("ft-thp", order, editable, tree.media, p, cx);
+        Some(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .right_0()
+                .bg(p.window_bg())
+                .child(head)
+                .into_any_element(),
+        )
+    }
+
+    /// The filter box, the count it finds, Tablo's order of the files (`(compact, order)`), and
+    /// (Intake) ticks for every file it shows.
     #[allow(clippy::too_many_arguments)]
     fn files_tools(
         &self,
@@ -447,8 +704,9 @@ impl DetailsView {
         q: &str,
         editable: bool,
         narrow: bool,
+        (compact, order): (bool, FileOrder),
         q_box: Option<&gpui_kit::Entity<gpui_kit::component::input::InputState>>,
-        window: &Window,
+        window: &mut Window,
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -499,6 +757,9 @@ impl DetailsView {
                 .text_color(p.text_3)
                 .child(shown),
         );
+        if compact {
+            bar = bar.child(self.files_order_tools(editable, order, window, p, cx));
+        }
         if editable && !found.is_empty() {
             let (on, off) = (found.clone(), found.clone());
             let (tick, untick) = if q.is_empty() {
@@ -538,6 +799,92 @@ impl DetailsView {
                 .into_any_element(),
             None => bar.into_any_element(),
         }
+    }
+
+    /// Tablo's order of the files, narrow enough for the panel: what by (a select) and which
+    /// way round (↑ ↓, a press turns it).
+    fn files_order_tools(
+        &self,
+        editable: bool,
+        order: FileOrder,
+        window: &mut Window,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let keys: Vec<FileKey> = FileKey::ALL
+            .into_iter()
+            .filter(|k| editable || k.for_air())
+            .collect();
+        let choices = keys
+            .iter()
+            .map(|k| (k.label().to_owned(), *k == order.by))
+            .collect();
+        let pick: OnPick = Rc::new(move |this: &mut Self, i: usize, cx: &mut Context<Self>| {
+            let Some(by) = keys.get(i).copied() else {
+                return;
+            };
+            // Another key starts its own way round; the same one stays as it is.
+            let next = if by == order.by {
+                order
+            } else {
+                FileOrder { by, turned: false }
+            };
+            this.model.update(cx, |m, cx| m.set_file_order(next, cx));
+        });
+        let width = match lang() {
+            Lang::En => 92.,
+            Lang::Ru => 110.,
+        };
+        let select = self.select_with_popup(
+            "ft-order",
+            order.by.label(),
+            true,
+            false,
+            width,
+            Popup::FileOrder,
+            choices,
+            pick,
+            window,
+            p,
+            cx,
+        );
+        let now = match (order.by, order.descending()) {
+            (FileKey::Name, false) => L("From A to Z", "От А до Я"),
+            (FileKey::Name, true) => L("From Z to A", "От Я до А"),
+            (_, true) => L("The most first", "Сначала больше"),
+            (_, false) => L("The least first", "Сначала меньше"),
+        };
+        let tip = l2(
+            format!("{now}. A click turns the order round."),
+            format!("{now}. Щелчок переворачивает порядок."),
+        );
+        let turned = FileOrder {
+            turned: !order.turned,
+            ..order
+        };
+        let way = icon_button(
+            "ft-order-way",
+            if order.descending() {
+                glyph::DOWN
+            } else {
+                glyph::UP
+            },
+            true,
+            &tip,
+            p,
+        )
+        .debug_selector(|| "ft-order-way".into())
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.model.update(cx, |m, cx| m.set_file_order(turned, cx));
+        }));
+        div()
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap(px(4.))
+            .child(select)
+            .child(way)
+            .into_any_element()
     }
 
     /// `.dt-apply`: the bar under the tree while the ticks differ from the engine's.
@@ -668,6 +1015,8 @@ impl DetailsView {
             on,
             size,
             have,
+            left,
+            ..
         } = tc
             .tree
             .sums
@@ -819,11 +1168,33 @@ impl DetailsView {
                 ))
                 .into_any_element()
         } else {
-            let sz = match share {
-                Some(s) => format!("{} · {}", percent(s), bytes(size)),
-                None => bytes(size),
-            };
-            row.child(size_cell(sz, p).min_w(px(64.))).into_any_element()
+            // The cells of a file's line, so the header's columns stand over the folder's sums
+            // too: how far, the actions' place (empty), the size and what is left.
+            let bar = share.filter(|_| some_on || !tc.editable).map(|s| {
+                div()
+                    .id(SharedString::from(format!("ft-dp-{}", node.id)))
+                    .flex_shrink_0()
+                    .w(px(70.))
+                    .py(px(4.))
+                    .child(
+                        crate::views::tablo::meters::meter(
+                            s as f32,
+                            4.,
+                            if s >= 1. { p.k } else { p.text },
+                            p.piece_miss,
+                        )
+                        .w_full(),
+                    )
+                    .tooltip(ui::tip(percent(s)))
+            });
+            row.children(bar)
+                .when(tc.act_w > 0., |d| d.child(div().flex_shrink_0().w(px(tc.act_w))))
+                .child(size_cell(bytes(size), p).w(px(64.)))
+                .when(tc.editable, |d| {
+                    let left = if some_on { bytes(left) } else { "—".to_owned() };
+                    d.child(size_cell(left, p).w(px(64.)))
+                })
+                .into_any_element()
         }
     }
 
@@ -936,6 +1307,11 @@ impl DetailsView {
                 .tooltip(ui::tip(percent(s)))
         });
         let act = self.file_actions(f, &name, on, tc, window, cx);
+        // What is left to download of it (the header's «Left»); nothing for what is unticked.
+        let left = match tc.row(idx) {
+            Some(r) if on => bytes(r.length.saturating_sub(r.have_bytes)),
+            _ => "—".to_owned(),
+        };
         let row = div()
             .id(SharedString::from(format!("ft-f-{idx}")))
             .py(px(3.))
@@ -959,6 +1335,7 @@ impl DetailsView {
                 )
             })
             .child(size_cell(bytes(f.length), p).w(px(64.)))
+            .when(tc.editable, |d| d.child(size_cell(left, p).w(px(64.))))
             .into_any_element()
     }
 
@@ -1211,10 +1588,7 @@ impl DetailsView {
                 )
                 .detach();
             });
-            let width = match lang() {
-                Lang::En => 70.,
-                Lang::Ru => 86.,
-            };
+            let width = prio_width();
             self.select_with_popup(
                 &format!("ft-prio-{idx}"),
                 if hi {
@@ -1418,18 +1792,32 @@ mod tests {
         ];
         let t = FileTree::new(&rows);
         assert!(t.media);
-        let one = |i: u32| rows.iter().find(|f| f.index == i).map(|f| (f.length, f.have_bytes));
+        // The third file has high priority.
+        let one = |i: u32| {
+            let f = rows.iter().find(|f| f.index == i)?;
+            Some((f.length, f.have_bytes, i == 3))
+        };
         let mut sums = HashMap::new();
         FileTree::add_up(&t.top, &one, &BTreeSet::from([1, 3]), &mut sums);
-        let sum = |files, on, size, have| Ticked {
+        let sum = |files, on, size, have, high, left| Ticked {
             files,
             on,
             size,
             have,
+            high,
+            left,
         };
-        assert_eq!(sums[&t.top.id], sum(3, 2, 20, 4));
+        assert_eq!(sums[&t.top.id], sum(3, 2, 20, 4, 1, 16));
         let extras = &t.top.dirs[0];
-        assert_eq!(sums[&extras.id], sum(2, 1, 10, 3));
+        assert_eq!(sums[&extras.id], sum(2, 1, 10, 3, 1, 7));
+        // What orders a folder among its neighbours: what its line shows.
+        let f = sums[&extras.id].facts();
+        assert_eq!((f.size, f.done, f.priority, f.left), (10, Some(0.3), 2, 7));
+        let none = Ticked {
+            files: 2,
+            ..Ticked::default()
+        };
+        assert_eq!((none.facts().priority, none.facts().done), (0, None));
         assert_eq!(folder_path(extras), Some(vec!["Show".into(), "Extras".into()]));
         assert_eq!(folder_path(&extras.dirs[0]).unwrap().last().unwrap(), "Deep");
     }
@@ -1448,6 +1836,22 @@ mod tests {
         assert!(file_line_hot(false, Some(Popup::Priority(3)), None, 3));
         assert!(file_line_hot(false, None, Some(Popup::Priority(3)), 3));
         assert!(!file_line_hot(false, Some(Popup::Priority(4)), None, 3));
+    }
+
+    /// Issue #8: another order is taken at once; new progress moves the lines at most every five
+    /// seconds, and not while they are pointed at, chosen from or renamed.
+    #[test]
+    fn the_lines_move_only_when_nobody_is_reading_them() {
+        let t0 = Instant::now();
+        let size = FileOrder::default().pick(FileKey::Size);
+        let left = FileOrder::default().pick(FileKey::Left);
+        assert!(resort_due(None, FileOrder::default(), false, true, t0), "a new tree");
+        let was = Some((size, t0));
+        assert!(resort_due(was, left, false, true, t0), "another order: at once, held or not");
+        assert!(!resort_due(was, size, false, false, t0 + RESORT * 3), "nothing changed");
+        assert!(!resort_due(was, size, true, false, t0 + RESORT / 2), "too soon");
+        assert!(resort_due(was, size, true, false, t0 + RESORT), "five seconds on");
+        assert!(!resort_due(was, size, true, true, t0 + RESORT * 3), "pointed at");
     }
 
     #[test]

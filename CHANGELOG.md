@@ -11,6 +11,11 @@ items into the signed update file. -->
 
 ## Next
 
+- A torrent's file list can be ordered by name, progress, priority, size or what is left: click a column's name in
+  Classic (again to reverse), or choose it above the list in Tablo with ↑↓ beside it. Folders come first with their
+  totals, the files of each folder are ordered among themselves, and the order is remembered. Lines whose progress
+  changes do not jump under the pointer. Classic's file list gets a **Left** column, and its header stays in view
+  while the list scrolls.
 - A torrent's comment in its details can be selected and copied, and its web links open in the browser with a
   click. Its right-click menu copies the whole comment, or opens or copies the link under the pointer. Classic
   shows the comment in full under the facts instead of one cut line, and a very long comment shows its start with
