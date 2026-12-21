@@ -13,6 +13,8 @@ items into the signed update file. -->
 
 ### New
 
+- Shorter background checks go first within each priority group, so more torrents can start seeding sooner.
+  Checks you request still take priority.
 - “Remember last download folder” is on by default. You can turn it off beside the folder in Add Torrent or Add Links,
   or in Settings → Downloads.
 
