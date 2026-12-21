@@ -574,6 +574,12 @@ A request for every file of a torrent, a file another torrent uses or a file see
 and deletes nothing. In `torrents/files` a deleted file has `bolttorrent_deleted: true`; `torrents/filePrio` with a
 priority above 0 downloads it again.
 
+`app/exportSettings` returns the file of Settings → General → Export settings, without passwords. `parts` takes
+any of `settings`, `categories`, `tags`, `rss`, `schedule`, `webui` and `torrents`, separated by commas; all but
+the torrents when it is missing. `POST app/importSettings` takes such a file as multipart form data (up to 64 MB)
+with the same `parts`, `secrets=true` for the passwords in it and `folders`, a JSON object of folders in the file
+and the ones here. `preview=true` returns what would change and changes nothing.
+
 `torrents/info` and `sync/maindata` include `tracker_status` (`working`, `updating`, `not_working`, `not_contacted` or
 `disabled`), `trackers_working` and `tracker_msg`. One working tracker is enough for `working`. The message
 shows a warning from a working tracker or, if all failed, the first error.

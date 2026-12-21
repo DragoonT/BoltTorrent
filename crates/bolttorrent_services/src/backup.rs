@@ -72,7 +72,8 @@ const OWN_WINDOW: [&str; 17] = [
 ];
 
 /// What of a copy is brought in or not, by the user's choice.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[serde(rename_all = "lowercase")]
 pub enum BackupPart {
     /// The engine's and the window's settings, notifications, the search sites.
     Settings,
@@ -113,7 +114,8 @@ impl BackupPart {
 pub type BackupParts = BTreeSet<BackupPart>;
 
 /// Something of a copy the user should know before bringing it in.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
 pub enum BackupNote {
     /// On in the copy and off here: it stays off, to be switched on by hand.
     StaysOff(BackupService),
@@ -145,7 +147,8 @@ pub enum BackupNote {
     AirTorrents { torrents: usize, adapter: String },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
 pub enum BackupService {
     WebUi,
     LocalApi,
@@ -160,7 +163,7 @@ pub enum BackupService {
 
 /// A setting that would be another one. `key` is its place in the copy: `net.anonymous`,
 /// `window.tray`, `alerts.added`, `webui.port`, `schedule.from`, `rss.fetching`.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct BackupChange {
     pub part: BackupPart,
     pub key: String,
@@ -169,8 +172,9 @@ pub struct BackupChange {
 }
 
 /// What a copy holds and what bringing it in would do.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Serialize, Clone, Debug, Default, PartialEq)]
 pub struct BackupLook {
+    /// Empty when it was sent through the Web API.
     pub file: PathBuf,
     /// The SHA-256 of the file: the import goes on only with the same one.
     pub fingerprint: String,
@@ -217,7 +221,7 @@ pub struct BackupTake {
 }
 
 /// A copy brought in.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Serialize, Clone, Debug, Default, PartialEq)]
 pub struct BackupDone {
     /// The settings as they were before.
     pub before: PathBuf,
@@ -746,6 +750,13 @@ impl BackupSource {
 }
 
 impl Services {
+    /// The text of a copy without passwords, for the Web API.
+    pub(crate) async fn backup_text(&self, parts: BackupParts) -> anyhow::Result<String> {
+        ensure!(!parts.is_empty(), "Choose what to export");
+        let state = self.state.clone();
+        tokio::task::spawn_blocking(move || Ok(make(&state, &parts, With::None)?.0)).await?
+    }
+
     /// Writes a copy to `to`; `secrets`: with the passwords, as plain text.
     pub async fn backup_export(
         &self,

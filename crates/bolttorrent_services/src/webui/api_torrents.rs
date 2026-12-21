@@ -503,7 +503,7 @@ fn torrent_bytes(state: &AppState, hash: &str) -> Result<Vec<u8>, ApiError> {
 
 /// `Content-Disposition` of a file to save: the name in ASCII for old clients, and as it is in
 /// `filename*` (RFC 6266); a header with other letters in it would not be sent at all.
-fn attachment(name: &str) -> String {
+pub(super) fn attachment(name: &str) -> String {
     let name: String = name
         .chars()
         .map(|c| if c.is_control() || r#"\/:*?"<>|"#.contains(c) { '_' } else { c })

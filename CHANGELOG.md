@@ -115,6 +115,8 @@ items into the signed update file. -->
 - You can choose the ending of unfinished files: `.!qB` as before, or your own, such as `.part` or `.!bt`
   (Settings → Downloads, under “An ending on unfinished files”). The files you are downloading now are renamed too.
   The Web API has the ending as `bolttorrent_incomplete_files_ext`; `incomplete_files_ext` still turns it on and off.
+- The Web API returns all settings as one file (`app/exportSettings`) and takes such a file back
+  (`app/importSettings`), with a preview of what would change.
 
 ### Fixed
 

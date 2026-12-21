@@ -18,7 +18,10 @@ use super::{
     password,
     settings::{DynDnsService, WebUiSettings},
 };
-use crate::{MailSecurity, RssOptions, log_file::AgeUnit, state::AppState};
+use crate::{
+    BackupPart, BackupParts, BackupSource, BackupTake, MailSecurity, RssOptions,
+    log_file::AgeUnit, state::AppState,
+};
 
 pub async fn call(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
     match name {
@@ -42,6 +45,8 @@ pub async fn call(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
         }
         "preferences" => Ok(Reply::json(&preferences(ctx.state))),
         "setPreferences" => set_preferences(ctx).await,
+        "exportSettings" => export_settings(ctx).await,
+        "importSettings" => import_settings(ctx).await,
         "defaultSavePath" => Ok(Reply::text(
             StatusCode::OK,
             ctx.state.settings.lock().download_dir.clone(),
@@ -1478,6 +1483,63 @@ async fn set_preferences_now(ctx: &mut Ctx<'_>) -> ApiResult {
         );
     }
     Ok(Reply::ok())
+}
+
+/// The parts of a copy of the settings named by `parts` (`settings,tags`); None when it is missing.
+fn backup_parts(ctx: &Ctx<'_>) -> Result<Option<BackupParts>, super::api::ApiError> {
+    let Some(names) = ctx.p.text("parts") else {
+        return Ok(None);
+    };
+    let of = |name: &str| {
+        let known = BackupPart::ALL.into_iter().find(|p| p.name() == name);
+        known.ok_or_else(|| {
+            let all: Vec<&str> = BackupPart::ALL.iter().map(|p| p.name()).collect();
+            bad(format!("\"{name}\" is no part of the settings: use {}", all.join(", ")))
+        })
+    };
+    let names = names.split([',', '|']).map(str::trim).filter(|n| !n.is_empty());
+    names.map(of).collect::<Result<_, _>>().map(Some)
+}
+
+/// BoltTorrent's own call: the file of the window's "Export settings" (`parts`: all but the
+/// torrents when missing). It never has the passwords.
+async fn export_settings(ctx: &Ctx<'_>) -> ApiResult {
+    let all = || BackupPart::ALL.into_iter().filter(|p| *p != BackupPart::Torrents).collect();
+    let parts = backup_parts(ctx)?.unwrap_or_else(all);
+    let text = ctx.services().backup_text(parts).await?;
+    let mut r = Reply::new(StatusCode::OK, "application/json", text);
+    r.headers.push((
+        hyper::header::CONTENT_DISPOSITION,
+        super::api_torrents::attachment("BoltTorrent settings.json"),
+    ));
+    Ok(r)
+}
+
+/// BoltTorrent's own call: brings in the file sent with it. `parts`: what of it (all it has when
+/// missing); `secrets=true`: its passwords too; `folders`: `{"D:\\Films": "E:\\Films"}`, folders of
+/// the file and the ones here; `preview=true`: only says what would change.
+async fn import_settings(ctx: &mut Ctx<'_>) -> ApiResult {
+    let parts = backup_parts(ctx)?;
+    let folders = match ctx.p.text("folders") {
+        Some(text) => serde_json::from_str::<std::collections::BTreeMap<String, PathBuf>>(text)
+            .map_err(|e| bad(format!("'folders' is not an object of paths: {e}")))?,
+        None => Default::default(),
+    };
+    let folders: Vec<(String, PathBuf)> = folders.into_iter().collect();
+    let mut files = std::mem::take(&mut ctx.p.files).into_values().flatten();
+    let (Some(file), None) = (files.next(), files.next()) else {
+        return Err(bad("Send one file of BoltTorrent's settings"));
+    };
+    let services = ctx.services();
+    let from = BackupSource::Sent(file.data);
+    if ctx.p.bool("preview").unwrap_or(false) {
+        return Ok(Reply::json(&services.backup_look(from, folders).await?));
+    }
+    let parts = parts.unwrap_or_else(|| BackupPart::ALL.into());
+    let secrets = ctx.p.bool("secrets").unwrap_or(false);
+    tracing::info!("Web UI: {} sent settings to import", ctx.caller.ip);
+    let take = BackupTake { parts, secrets, folders };
+    Ok(Reply::json(&services.backup_import(from, None, take).await?))
 }
 
 /// The Web UI's own settings among the preferences, checked and with their listener ready; None

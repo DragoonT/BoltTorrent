@@ -227,6 +227,15 @@ impl T {
 
     /// Sends .torrent files as a multipart body, like the qBittorrent Web UI.
     async fn add_files(&self, files: &[(&str, Vec<u8>)], fields: &[(&str, &str)]) -> (u16, String) {
+        self.send_files("torrents/add", files, fields).await
+    }
+
+    async fn send_files(
+        &self,
+        path: &str,
+        files: &[(&str, Vec<u8>)],
+        fields: &[(&str, &str)],
+    ) -> (u16, String) {
         let boundary = "----bolttorrenttestboundary";
         let mut body = Vec::new();
         for (k, v) in fields {
@@ -247,7 +256,7 @@ impl T {
         body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
         let r = self
             .http
-            .post(format!("{}/api/v2/torrents/add", self.base))
+            .post(format!("{}/api/v2/{path}", self.base))
             .headers(self.headers(&[]))
             .header(
                 "content-type",
@@ -1830,6 +1839,59 @@ async fn tracker_prefix_replace_keeps_keys_and_reports_each_refusal() {
     assert_eq!(s, 200, "{body}");
     let got: Value = serde_json::from_str(&body).unwrap();
     assert_eq!(got, serde_json::json!({ "torrents": 0, "trackers": 0, "failed": [] }));
+}
+
+/// `app/exportSettings` and `app/importSettings`, behind the sign-in like everything else.
+#[tokio::test(flavor = "multi_thread")]
+async fn settings_are_exported_and_imported() {
+    let mut t = start(|s| s.dyndns_password = "dyn secret".to_owned()).await;
+    for path in ["app/exportSettings", "app/importSettings"] {
+        assert_eq!(t.post(path, &[]).await.0, 403, "{path}");
+        assert_ne!(t.get(path).await.0, 200, "{path}");
+    }
+    t.login().await;
+    assert_eq!(t.get("app/importSettings").await.0, 405);
+    let (s, _) = t.post("torrents/createCategory", &[("category", "Films")]).await;
+    assert_eq!(s, 200);
+    let (s, copy) = t.get("app/exportSettings").await;
+    assert_eq!(s, 200, "{copy}");
+    let hash = t.state.webui.settings.lock().password_hash.clone();
+    for secret in ["dyn secret", hash.as_str(), "secrets"] {
+        assert!(!copy.contains(secret), "{secret}");
+    }
+    assert_eq!(t.get("app/exportSettings?parts=tags,films").await.0, 400);
+    let (_, few) = t.get("app/exportSettings?parts=tags,categories").await;
+    let few: Value = serde_json::from_str(&few).unwrap();
+    let names: Vec<&String> = few["parts"].as_object().unwrap().keys().collect();
+    assert_eq!(names, ["categories", "tags"]);
+
+    let prefs = |up: u32| [("json", format!("{{\"max_active_downloads\":{up}}}"))];
+    let [(k, v)] = &prefs(7);
+    assert_eq!(t.post("app/setPreferences", &[(*k, v.as_str())]).await.0, 200);
+    let send = async |copy: &str, fields: &[(&str, &str)]| {
+        t.send_files("app/importSettings", &[("s.json", copy.into())], fields).await
+    };
+    let (s, look) = send(&copy, &[("preview", "true")]).await;
+    assert_eq!(s, 200, "{look}");
+    let look: Value = serde_json::from_str(&look).unwrap();
+    let change = &look["changes"][0];
+    assert_eq!((&change["key"], &change["old"]), (&"max_active_downloads".into(), &7.into()), "{look}");
+    let downloads = || t.state.engine.snapshot().settings.max_active_downloads;
+    assert_eq!(downloads(), 7, "a preview changes nothing");
+
+    let cut = &copy[..copy.len() - 9];
+    let (s, why) = send(cut, &[]).await;
+    assert!(s >= 400 && why.contains("damaged"), "{s} {why}");
+    assert_eq!(send(&copy, &[("folders", "[1]")]).await.0, 400);
+    assert_eq!(downloads(), 7);
+
+    let (s, done) = send(&copy, &[("parts", "settings|webui")]).await;
+    assert_eq!(s, 200, "{done}");
+    let done: Value = serde_json::from_str(&done).unwrap();
+    assert_eq!(done["problems"], serde_json::json!([]), "{done}");
+    assert!(std::path::Path::new(done["before"].as_str().unwrap()).is_file());
+    assert_eq!(downloads(), 3);
+    assert_eq!(t.get("app/version").await.0, 200, "it still answers");
 }
 
 #[tokio::test(flavor = "multi_thread")]

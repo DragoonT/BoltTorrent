@@ -35,7 +35,7 @@ pub struct RssCarry {
 }
 
 /// What bringing a copy's RSS in does or did.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Serialize, Clone, Debug, Default, PartialEq, Eq)]
 pub struct RssCarried {
     pub feeds_new: usize,
     /// Feeds whose address is not an http(s) one: left out.

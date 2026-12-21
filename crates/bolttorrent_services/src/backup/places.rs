@@ -10,8 +10,11 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use serde::Serialize;
+
 /// Whose folder is missing.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
 pub enum FolderOf {
     Downloads,
     Completed,
@@ -26,7 +29,7 @@ pub enum FolderOf {
 }
 
 /// A folder of a copy that something needs and that is not on this computer.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Serialize, Clone, Debug, Default, PartialEq, Eq)]
 pub struct FolderGap {
     pub folder: String,
     /// The folder is here, but the files of these torrents are not in it.

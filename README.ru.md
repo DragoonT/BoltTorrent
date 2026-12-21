@@ -573,6 +573,12 @@ qBittorrent подключаются к нему как к qBittorrent 5.3.1; е
 HTTP 409, и ничего не удаляется. В `torrents/files` у удалённого файла стоит `bolttorrent_deleted: true`;
 `torrents/filePrio` с приоритетом выше 0 скачивает его снова.
 
+`app/exportSettings` отдаёт файл из «Настройки → Общие → Экспорт настроек», без паролей. В `parts` через запятую
+перечисляются `settings`, `categories`, `tags`, `rss`, `schedule`, `webui` и `torrents`; без него — всё, кроме
+торрентов. `POST app/importSettings` принимает такой файл как multipart-форму (до 64 МБ) с тем же `parts`,
+`secrets=true` для паролей из файла и `folders` — JSON-объектом с папками из файла и здешними. С `preview=true`
+ответ говорит, что изменится, и ничего не меняет.
+
 В `torrents/info` и `sync/maindata` есть состояние трекеров `tracker_status` (`working`, `updating`, `not_working`,
 `not_contacted` или `disabled`), число работающих `trackers_working` и сообщение `tracker_msg`. Для `working`
 достаточно одного работающего трекера. В сообщении будет предупреждение работающего трекера или первая
