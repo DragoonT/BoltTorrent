@@ -132,7 +132,9 @@ pub fn state_name(t: &TorrentRow) -> &'static str {
         SeedState::CheckWaiting | SeedState::LoadWaiting => "checkingResumeData",
         SeedState::Moving { .. } => "moving",
         SeedState::Paused | SeedState::Done => {
-            if done || t.pause_reason == Some(PauseReason::Ratio) {
+            // Paused midway in its check (issue #9), it is not known to be whole.
+            let whole = done && !paused_in_check(t);
+            if whole || t.pause_reason == Some(PauseReason::Ratio) {
                 "stoppedUP"
             } else {
                 "stoppedDL"
@@ -274,6 +276,17 @@ pub fn seen_complete(t: &TorrentRow, last_activity: u64, now: u64) -> u64 {
 }
 
 pub fn progress(t: &TorrentRow) -> f64 {
+    match t.state {
+        // As qBittorrent: how far the check is while the files are checked; nothing read yet
+        // while it waits for its turn. The engine's own figure then is a guess from before the
+        // check (all of a finished one, none of the rest).
+        SeedState::Checking { fraction } => return f64::from(fraction).clamp(0.0, 1.0),
+        SeedState::CheckWaiting => return 0.0,
+        // Paused midway in its check: the check reads every file again when it is resumed, and
+        // till then nothing is known, as for one waiting for its turn (the window has a dash).
+        _ if paused_in_check(t) => return 0.0,
+        _ => {}
+    }
     if t.kind == Kind::Air || (t.finished && t.selected_bytes == t.progress_bytes) {
         return 1.0;
     }
@@ -281,6 +294,24 @@ pub fn progress(t: &TorrentRow) -> f64 {
         return 0.0;
     }
     (t.progress_bytes as f64 / t.selected_bytes as f64).clamp(0.0, 1.0)
+}
+
+/// qBittorrent's `completed`: the bytes of the chosen files that are here; while the files are
+/// checked, as much as the check has read of them ([`progress`]).
+fn done_bytes(t: &TorrentRow) -> u64 {
+    match t.state {
+        SeedState::Checking { .. } | SeedState::CheckWaiting => {
+            (t.selected_bytes as f64 * progress(t)) as u64
+        }
+        _ if paused_in_check(t) => 0,
+        _ => t.progress_bytes,
+    }
+}
+
+/// A torrent paused midway in the check of its files: the engine keeps its check's row (issue
+/// #9), and its own figure of what is here is the guess from before the check.
+fn paused_in_check(t: &TorrentRow) -> bool {
+    t.state == SeedState::Paused && t.check.is_some()
 }
 
 /// The folder of a multi-file torrent's own name its files are in, when there is one: its
@@ -377,7 +408,7 @@ pub fn torrent_json(
         .unwrap_or_default();
     let has_tracker_error =
         !t.trackers.is_empty() && t.trackers.iter().all(|tr| tr.error.is_some());
-    let amount_left = t.selected_bytes.saturating_sub(t.progress_bytes);
+    let amount_left = t.selected_bytes.saturating_sub(done_bytes(t));
     let time_active = if t.finished || t.kind == Kind::Air {
         t.seeding_secs
     } else {
@@ -399,7 +430,7 @@ pub fn torrent_json(
     put("availability", json!(t.availability.map_or(-1.0, f64::from)));
     put("category", json!(t.category.clone().unwrap_or_default()));
     put("comment", json!(info.comment));
-    put("completed", json!(t.progress_bytes));
+    put("completed", json!(done_bytes(t)));
     put(
         "completion_on",
         json!(t.finished_unix.map_or(-1, |u| u as i64)),
@@ -494,6 +525,8 @@ pub fn torrent_json(
         "bolttorrent_kind",
         json!(if t.kind == Kind::Air { "air" } else { "intake" }),
     );
+    // Its check was paused midway (issue #9): what is here is known only once it runs again.
+    put("bolttorrent_check_paused", json!(paused_in_check(t)));
     // What a `checkingResumeData` one waits for: to be loaded at a start, or for its check.
     put(
         "bolttorrent_waits",
@@ -731,6 +764,47 @@ mod tests {
         // half of the files were there already: not twice the window's ratio
         t.downloaded_bytes = 5_000;
         assert_eq!(ratio(&t), 1.0);
+    }
+
+    /// Issues #9 and #10: while the files are checked, `progress`, `completed` and `amount_left`
+    /// say how far the check has read, as qBittorrent's do, not the engine's guess from before it
+    /// (all of a finished download, none of the rest); one waiting for its check has read nothing.
+    #[test]
+    fn a_check_says_how_far_it_read_not_the_guess_before_it() {
+        let info = StaticInfo::default();
+        let field = |t: &TorrentRow, k: &str| torrent_json(t, &info, 0, 0, 0)[k].clone();
+        let mut t = row(SeedState::Checking { fraction: 0.25 });
+        t.finished = true;
+        t.selected_bytes = 10_000;
+        t.progress_bytes = 10_000;
+        assert_eq!(state_name(&t), "checkingUP");
+        assert_eq!(field(&t, "progress"), json!(0.25));
+        assert_eq!(field(&t, "completed"), json!(2_500));
+        assert_eq!(field(&t, "amount_left"), json!(7_500));
+        t.state = SeedState::CheckWaiting;
+        assert_eq!(state_name(&t), "checkingResumeData");
+        assert_eq!(field(&t, "progress"), json!(0.0));
+        assert_eq!(field(&t, "amount_left"), json!(10_000));
+        // Paused midway: nothing is known till its check reads every file again.
+        t.state = SeedState::Paused;
+        t.check = Some(bolttorrent_core::CheckRow {
+            phase: bolttorrent_core::CheckPhase::Waiting,
+            file: None,
+        });
+        assert_eq!(state_name(&t), "stoppedDL");
+        assert_eq!(field(&t, "progress"), json!(0.0));
+        assert_eq!(field(&t, "completed"), json!(0));
+        assert_eq!(field(&t, "amount_left"), json!(10_000));
+        assert_eq!(field(&t, "bolttorrent_check_paused"), json!(true));
+        // Paused before its check read anything: no check row, what was known before.
+        t.check = None;
+        assert_eq!(state_name(&t), "stoppedUP");
+        assert_eq!(field(&t, "progress"), json!(1.0));
+        assert_eq!(field(&t, "bolttorrent_check_paused"), json!(false));
+        // Checked: what it found.
+        t.state = SeedState::Seeding;
+        assert_eq!(field(&t, "progress"), json!(1.0));
+        assert_eq!(field(&t, "completed"), json!(10_000));
     }
 
     #[test]

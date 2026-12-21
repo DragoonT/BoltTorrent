@@ -225,7 +225,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                 out.scenario = Scenario::parse(&value("a scenario")?).ok_or_else(|| {
                     bad(
                         &key,
-                        "normal, lost, empty, starting, firstday, young, noadapter, troubles, unwell, plain, few or miles",
+                        "normal, lost, empty, starting, firstday, young, noadapter, troubles, unwell, plain, few, miles, loading or checks",
                     )
                 })?
             }

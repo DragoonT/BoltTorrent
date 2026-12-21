@@ -107,7 +107,8 @@ pub(super) struct FileTree {
 }
 
 /// The files of a folder, and the ticked ones among them: their sizes, how much of them is here,
-/// how many have high priority and what is left of them.
+/// how many have high priority and what is left of them; while the files are checked, how many
+/// of them the check has not come to and how many it reads now (issue #9).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Ticked {
     files: usize,
@@ -116,9 +117,31 @@ struct Ticked {
     have: u64,
     high: usize,
     left: u64,
+    waiting: usize,
+    reading: usize,
 }
 
 impl Ticked {
+    /// What the folder's line ends with. Till the check has told of every ticked file in it, a
+    /// share would be a guess: it says where the check is with them instead (it reads one now, or
+    /// none yet).
+    fn progress(&self, on: bool) -> Progress {
+        if !on {
+            Progress::Skipped
+        } else if self.reading > 0 {
+            Progress::Checking(None)
+        } else if self.waiting > 0 {
+            Progress::Waiting
+        } else {
+            progress_of((self.size > 0).then(|| self.have as f64 / self.size as f64), true)
+        }
+    }
+
+    /// The check has not told yet of every ticked file in it: nothing is said of what is left.
+    fn unknown_yet(&self) -> bool {
+        self.waiting + self.reading > 0
+    }
+
     /// What the folder's line shows, for its order among its neighbours.
     fn facts(&self) -> Facts {
         Facts {
@@ -177,11 +200,16 @@ impl FileTree {
         };
         for f in node.files.iter().filter(|f| sel.contains(&f.index)) {
             sum.on += 1;
-            if let Some((length, have, high)) = row(f.index) {
+            if let Some((length, have, high, check)) = row(f.index) {
                 sum.size += length;
                 sum.have += have;
                 sum.high += usize::from(high);
                 sum.left += length.saturating_sub(have);
+                match check {
+                    Some(FileCheck::Waiting) => sum.waiting += 1,
+                    Some(FileCheck::Reading { .. }) => sum.reading += 1,
+                    _ => {}
+                }
             }
         }
         for d in &node.dirs {
@@ -192,14 +220,17 @@ impl FileTree {
             sum.have += x.have;
             sum.high += x.high;
             sum.left += x.left;
+            sum.waiting += x.waiting;
+            sum.reading += x.reading;
         }
         out.insert(node.id.clone(), sum);
         sum
     }
 }
 
-/// A file's size, how much of it is here, and whether it has high priority.
-type FileRowSize = (u64, u64, bool);
+/// A file's size, how much of it is here, whether it has high priority, and where the check of
+/// the files is with it.
+type FileRowSize = (u64, u64, bool, Option<FileCheck>);
 
 /// One line of the tree as it is unfolded now, or a file the filter found.
 enum Line<'a> {
@@ -295,7 +326,7 @@ impl DetailsView {
         if tree.sums.is_none() {
             let row = |i: u32| {
                 let f = tree.at.get(&i).and_then(|i| rows.get(*i))?;
-                Some((f.length, f.have_bytes, f.priority == Priority::High))
+                Some((f.length, f.have_bytes, f.priority == Priority::High, f.check))
             };
             let mut sums = HashMap::new();
             FileTree::add_up(&tree.top, &row, sel, &mut sums);
@@ -1016,6 +1047,13 @@ impl DetailsView {
     ) -> AnyElement {
         let p = tc.p;
         let open = self.dir_open(node, depth);
+        let sums = tc
+            .tree
+            .sums
+            .as_ref()
+            .and_then(|s| s.get(&node.id))
+            .copied()
+            .unwrap_or_default();
         let Ticked {
             files,
             on,
@@ -1023,13 +1061,7 @@ impl DetailsView {
             have,
             left,
             ..
-        } = tc
-            .tree
-            .sums
-            .as_ref()
-            .and_then(|s| s.get(&node.id))
-            .copied()
-            .unwrap_or_default();
+        } = sums;
         let all_on = on == files;
         let some_on = on > 0;
         let (id, id_tick) = (node.id.clone(), node.id.clone());
@@ -1140,6 +1172,20 @@ impl DetailsView {
             name.flex_1().into_any_element()
         };
         let share = (size > 0).then(|| have as f64 / size as f64);
+        // Issue #9: while the check has not told of all its files, where it is with them.
+        let progress = sums.progress(some_on || !tc.editable);
+        let in_check = matches!(progress, Progress::Waiting | Progress::Checking(_));
+        let check_tip = match progress {
+            Progress::Waiting => Some(L(
+                "Waiting: the check of the files has not come to all of them yet",
+                "Ждёт: проверка файлов ещё не дошла до всех его файлов",
+            )),
+            Progress::Checking(_) => Some(L(
+                "The check of the files reads them now",
+                "Проверка файлов читает их сейчас",
+            )),
+            _ => None,
+        };
         let row = div()
             .id(SharedString::from(format!("ft-d-{}", node.id)))
             .flex()
@@ -1168,36 +1214,45 @@ impl DetailsView {
             row.child(size_cell(bytes(size), p).min_w(px(56. * scale())))
                 .child(progress_cell(
                     format!("ft-dp-{}", node.id),
-                    progress_of(share, some_on || !tc.editable),
-                    None,
+                    progress,
+                    check_tip.map(str::to_owned),
                     p,
                 ))
                 .into_any_element()
         } else {
             // The cells of a file's line, so the header's columns stand over the folder's sums
             // too: how far, the actions' place (empty), the size and what is left.
-            let bar = share.filter(|_| some_on || !tc.editable).map(|s| {
-                div()
-                    .id(SharedString::from(format!("ft-dp-{}", node.id)))
-                    .flex_shrink_0()
-                    .w(px(70.))
-                    .py(px(4.))
-                    .child(
-                        crate::views::tablo::meters::meter(
-                            s as f32,
-                            4.,
-                            if s >= 1. { p.k } else { p.text },
-                            p.piece_miss,
+            let id = format!("ft-dp-{}", node.id);
+            let bar = if in_check {
+                Some(classic_cell(id, progress, p).tooltip(ui::tip(check_tip.unwrap_or_default())))
+            } else {
+                share.filter(|_| some_on || !tc.editable).map(|s| {
+                    div()
+                        .id(SharedString::from(id))
+                        .flex_shrink_0()
+                        .w(px(70.))
+                        .py(px(4.))
+                        .child(
+                            crate::views::tablo::meters::meter(
+                                s as f32,
+                                4.,
+                                if s >= 1. { p.k } else { p.text },
+                                p.piece_miss,
+                            )
+                            .w_full(),
                         )
-                        .w_full(),
-                    )
-                    .tooltip(ui::tip(percent(s)))
-            });
+                        .tooltip(ui::tip(percent(s)))
+                })
+            };
             row.children(bar)
                 .when(tc.act_w > 0., |d| d.child(div().flex_shrink_0().w(px(tc.act_w))))
                 .child(size_cell(bytes(size), p).w(px(64.)))
                 .when(tc.editable, |d| {
-                    let left = if some_on { bytes(left) } else { "—".to_owned() };
+                    let left = if some_on && !sums.unknown_yet() {
+                        bytes(left)
+                    } else {
+                        "—".to_owned()
+                    };
                     d.child(size_cell(left, p).w(px(64.)))
                 })
                 .into_any_element()
@@ -1416,10 +1471,6 @@ impl DetailsView {
             } else {
                 Vec::new()
             };
-            // Issue #9: the file the check of the files reads now.
-            let reading = tc
-                .row(idx)
-                .is_some_and(|r| matches!(r.check, Some(FileCheck::Reading { .. })));
             let words = div()
                 .min_w_0()
                 .flex()
@@ -1428,13 +1479,13 @@ impl DetailsView {
                 .child(
                     div()
                         .id(SharedString::from(format!("ft-n-{idx}")))
+                        .debug_selector(move || format!("ft-name-{idx}"))
                         .min_w_0()
                         .truncate()
                         .text_color(if on || !tc.editable { p.text } else { p.text_3 })
                         .child(name.clone())
                         .tooltip(ui::tip(format!("{name} · {}", bytes(f.length)))),
                 )
-                .children(reading.then(|| checking_tag(idx, p)))
                 .when(!at_end, |d| d.children(std::mem::take(&mut tools)));
             if tc.editable {
                 div()
@@ -1505,13 +1556,19 @@ impl DetailsView {
                         .tooltip(ui::tip(L("High priority", "Высокий приоритет"))),
                 )
             })
-            .child(size)
-            .child(progress_cell(
-                format!("ft-p-{idx}"),
-                file_progress(tc.row(idx), on || !tc.editable),
-                tc.row(idx).and_then(|r| r.check.map(|c| check_words(c, r))),
-                p,
-            ))
+            .map(|d| {
+                let progress = file_progress(tc.row(idx), on || !tc.editable);
+                let tip = tc.row(idx).and_then(|r| r.check.map(|c| check_words(c, r)));
+                if let Progress::Checking(read) = progress {
+                    // Issue #9: the file the check reads now. Its mark and how much of it was
+                    // read take the place of its size (in the name's tooltip) and bar, so its
+                    // name keeps as much room as its neighbours' even in a narrow column.
+                    d.child(reading_cell(idx, read, tip, p))
+                } else {
+                    d.child(size)
+                        .child(progress_cell(format!("ft-p-{idx}"), progress, tip, p))
+                }
+            })
         };
         row.into_any_element()
     }
@@ -1774,7 +1831,8 @@ fn check_words(c: FileCheck, f: &FileRow) -> String {
     }
 }
 
-/// Issue #9: the mark beside the name of the file the check of the files reads now.
+/// Issue #9: the mark of the file the check of the files reads now, beside its name in Classic and
+/// at the end of its line in Tablo (`reading_cell`).
 fn checking_tag(idx: u32, p: &Palette) -> gpui_kit::Stateful<Div> {
     div()
         .id(SharedString::from(format!("ft-now-{idx}")))
@@ -1798,8 +1856,14 @@ fn checking_tag(idx: u32, p: &Palette) -> gpui_kit::Stateful<Div> {
 /// Classic's cell of how far a file is, while the files are checked: «waiting», an amber bar of
 /// what the check read of it, or once past it what it found (a red word if it could not read it).
 fn check_cell(idx: u32, c: FileCheck, f: &FileRow, p: &Palette) -> gpui_kit::Stateful<Div> {
+    classic_cell(format!("ft-p-{idx}"), file_progress(Some(f), true), p)
+        .tooltip(ui::tip(check_words(c, f)))
+}
+
+/// Classic's cell of how far a file or a folder is, in a check of the files ([`check_cell`]).
+fn classic_cell(id: String, progress: Progress, p: &Palette) -> gpui_kit::Stateful<Div> {
     let cell = div()
-        .id(SharedString::from(format!("ft-p-{idx}")))
+        .id(SharedString::from(id))
         .flex_shrink_0()
         .w(px(70.))
         .py(px(4.))
@@ -1810,7 +1874,7 @@ fn check_cell(idx: u32, c: FileCheck, f: &FileRow, p: &Palette) -> gpui_kit::Sta
     let bar = |s: f64, fill| {
         crate::views::tablo::meters::meter(s as f32, 4., fill, p.piece_miss).w_full()
     };
-    let cell = match file_progress(Some(f), true) {
+    match progress {
         Progress::Waiting => cell.text_color(p.text_3).child(L("waiting", "ждёт")),
         Progress::Checking(Some(s)) => cell.child(bar(s, p.amber)),
         Progress::Checking(None) => cell.text_color(p.amber).child(L("checking", "проверка")),
@@ -1818,8 +1882,7 @@ fn check_cell(idx: u32, c: FileCheck, f: &FileRow, p: &Palette) -> gpui_kit::Sta
         Progress::Done => cell.child(bar(1., p.k)),
         Progress::Part(s) => cell.child(bar(s, p.text)),
         Progress::Skipped | Progress::Unknown => cell,
-    };
-    cell.tooltip(ui::tip(check_words(c, f)))
+    }
 }
 
 /// The end of a compact line, one width in every line so the sizes stand in one column: a
@@ -1884,6 +1947,45 @@ fn progress_cell(
         ),
     };
     match tip.or(said) {
+        Some(t) => cell.tooltip(ui::tip(t)),
+        None => cell,
+    }
+}
+
+/// Issue #9, the end of Tablo's line of the file the check reads now: the «checking» mark and the
+/// share of it read (a quick check says none), right-aligned in the room of the size and the bar,
+/// so the percents and the sizes of the other lines stay in their columns.
+fn reading_cell(
+    idx: u32,
+    read: Option<f64>,
+    tip: Option<String>,
+    p: &Palette,
+) -> gpui_kit::Stateful<Div> {
+    let pct_w = 38. * scale();
+    let cell = div()
+        .id(SharedString::from(format!("ft-p-{idx}")))
+        .debug_selector(move || format!("ft-reading-{idx}"))
+        .flex_shrink_0()
+        .min_w(px(56. * scale() + 8. + 34. + 8. + pct_w))
+        .flex()
+        .items_center()
+        .justify_end()
+        .gap(px(8.))
+        .whitespace_nowrap()
+        .text_size(crate::theme::fs(12.))
+        .font_weight(FontWeight::NORMAL)
+        .font_features(crate::theme::tnum())
+        .text_color(p.amber)
+        .child(checking_tag(idx, p))
+        .children(read.map(|s| {
+            div()
+                .w(px(pct_w))
+                .flex_shrink_0()
+                .flex()
+                .justify_end()
+                .child(percent(s))
+        }));
+    match tip {
         Some(t) => cell.tooltip(ui::tip(t)),
         None => cell,
     }
@@ -1954,7 +2056,7 @@ mod tests {
         // The third file has high priority.
         let one = |i: u32| {
             let f = rows.iter().find(|f| f.index == i)?;
-            Some((f.length, f.have_bytes, i == 3))
+            Some((f.length, f.have_bytes, i == 3, None))
         };
         let mut sums = HashMap::new();
         FileTree::add_up(&t.top, &one, &BTreeSet::from([1, 3]), &mut sums);
@@ -1965,6 +2067,7 @@ mod tests {
             have,
             high,
             left,
+            ..Ticked::default()
         };
         assert_eq!(sums[&t.top.id], sum(3, 2, 20, 4, 1, 16));
         let extras = &t.top.dirs[0];
@@ -1979,6 +2082,54 @@ mod tests {
         assert_eq!((none.facts().priority, none.facts().done), (0, None));
         assert_eq!(folder_path(extras), Some(vec!["Show".into(), "Extras".into()]));
         assert_eq!(folder_path(&extras.dirs[0]).unwrap().last().unwrap(), "Deep");
+    }
+
+    /// Issue #9: till the check has told of every ticked file of a folder, its line says where
+    /// the check is with them, not a share that would be a guess, and nothing of what is left.
+    #[test]
+    fn a_folder_in_a_check_says_where_the_check_is() {
+        let row = |i: u32, path: &[&str]| FileRow {
+            index: i,
+            path: path.iter().map(|s| s.to_string()).collect(),
+            length: 10,
+            have_bytes: 10,
+            included: true,
+            priority: Priority::Normal,
+            folder: None,
+            check: None,
+        };
+        let rows = [
+            row(1, &["Show", "a.mkv"]),
+            row(2, &["Show", "Extras", "b.txt"]),
+            row(3, &["Show", "Extras", "c.txt"]),
+        ];
+        let t = FileTree::new(&rows);
+        let extras = t.top.dirs[0].id.clone();
+        let sums_with = |checks: [Option<FileCheck>; 3], sel: &[u32]| {
+            let of = |i: u32| Some((10, 10, false, checks[i as usize - 1]));
+            let mut sums = HashMap::new();
+            FileTree::add_up(&t.top, &of, &sel.iter().copied().collect(), &mut sums);
+            sums
+        };
+        let read = Some(FileCheck::Checked { unreadable: false });
+        let reading = Some(FileCheck::Reading { checked: Some(4) });
+        let waiting = Some(FileCheck::Waiting);
+        // The check reads a file of Extras: the top says so too; Extras' other file waits.
+        let s = sums_with([read, reading, waiting], &[1, 2, 3]);
+        assert_eq!(s[&t.top.id].progress(true), Progress::Checking(None));
+        assert_eq!(s[&extras].progress(true), Progress::Checking(None));
+        assert!(s[&extras].unknown_yet());
+        // Past Show's own file, not yet in Extras: it waits.
+        let s = sums_with([read, waiting, waiting], &[1, 2, 3]);
+        assert_eq!(s[&extras].progress(true), Progress::Waiting);
+        // Done with Extras: what it found, as any time; an unticked file is not waited for.
+        let s = sums_with([read, read, waiting], &[1, 2]);
+        assert_eq!(s[&extras].progress(true), Progress::Done);
+        assert!(!s[&extras].unknown_yet());
+        assert_eq!(s[&extras].progress(false), Progress::Skipped);
+        // No check: the share.
+        let s = sums_with([None, None, None], &[1, 2, 3]);
+        assert_eq!(s[&t.top.id].progress(true), Progress::Done);
     }
 
     /// Round 13, «Файлы» in one line: a bar only where something is left to download.

@@ -12,6 +12,8 @@ const T = {
     quiet: "Quiet mode", status: "Status", categories: "Categories", tags: "Tags", all: "All",
     downloading: "Downloading", seeding: "Seeding", completed: "Completed", running: "Running",
     stopped: "Stopped", active: "Active", inactive: "Inactive", stalled: "Stalled", errored: "Errors",
+    checking: "Checking", fileWaiting: "waiting", fileReading: "checking", fileUnreadable: "unreadable",
+    checkPaused: "Check paused",
     none: "None", name: "Name", size: "Size", progress: "Progress", state: "State", down: "Down",
     up: "Up", eta: "ETA", ratio: "Ratio", category: "Category", added: "Added", general: "General",
     trackers: "Trackers", peers: "Peers", files: "Files", savePath: "Save path", links: "Links (one a line)",
@@ -47,6 +49,8 @@ const T = {
     categories: "Категории", tags: "Метки", all: "Все", downloading: "Загружаются", seeding: "Раздаются",
     completed: "Готовые", running: "Запущены", stopped: "Остановлены", active: "Активные",
     inactive: "Неактивные", stalled: "Простаивают", errored: "С ошибками", none: "Без категории",
+    checking: "Проверяются", fileWaiting: "ждёт", fileReading: "проверяется", fileUnreadable: "не читается",
+    checkPaused: "Проверка на паузе",
     name: "Название", size: "Размер", progress: "Готово", state: "Состояние", down: "Приём",
     up: "Отдача", eta: "Осталось", ratio: "Рейтинг", category: "Категория", added: "Добавлен",
     general: "Общее", trackers: "Трекеры", peers: "Пиры", files: "Файлы", savePath: "Папка",
@@ -127,10 +131,16 @@ const STARTUP = {
 // A torrent's state in words. checkingResumeData is qBittorrent's word for both a torrent not
 // loaded yet at a start and one waiting for its check: bolttorrent_waits says which.
 function stateLabel(x) {
+  // A check paused midway starts over when resumed: what is here is not known till then.
+  if (x.bolttorrent_check_paused === true) return t("checkPaused");
   const waits = (WAITS[lang] || WAITS.en)[x.bolttorrent_waits];
   if (x.state === "checkingResumeData" && waits) return waits;
   return (STATES[lang] || STATES.en)[x.state] || x.state;
 }
+
+// The files are checked (`progress` is how far the check read) or wait for a check (nothing is
+// known of them yet: no percent, no time left).
+const CHECKING = ["checkingUP", "checkingDL", "checkingResumeData"];
 
 // ---- helpers --------------------------------------------------------------------------------
 
@@ -350,7 +360,7 @@ function layout() {
 }
 
 const FILTERS = ["all", "downloading", "seeding", "completed", "running", "stopped", "active",
-  "inactive", "stalled", "errored"];
+  "inactive", "stalled", "checking", "errored"];
 
 function stateMatches(f, x) {
   const s = x.state;
@@ -367,6 +377,7 @@ function stateMatches(f, x) {
     case "active": return active;
     case "inactive": return !active;
     case "stalled": return s === "stalledUP" || s === "stalledDL";
+    case "checking": return CHECKING.includes(s);
     case "errored": return s === "error" || s === "missingFiles";
     default: return true;
   }
@@ -446,15 +457,23 @@ function renderList() {
   }, t(label) + (S.sort === k ? (S.reverse ? " ↓" : " ↑") : ""))));
   const rows = list.map((x) => {
     const st = stateLabel(x);
+    // Its check paused midway, or waiting for its check (not one waiting to be loaded, which
+    // keeps what it had): nothing is known of its files yet, 0 % would read as lost.
+    const cut = x.bolttorrent_check_paused === true;
+    const unknown = cut || (x.state === "checkingResumeData" && x.bolttorrent_waits !== "load");
     const p = Math.round((x.progress || 0) * 1000) / 10;
+    const checking = CHECKING.includes(x.state);
+    const share = unknown
+      ? "—"
+      : [el("span", { class: checking ? "bar check" : "bar", title: `${num(p, 1)} %` }, el("i", { style: `width:${p}%` })), ` ${num(p, 1)} %`];
     return el("tr", { class: S.selected.has(x.hash) ? "sel" : "", onclick: (e) => select(x.hash, e) },
       el("td", { class: "name" }, x.name, x.bolttorrent_kind === "air" ? el("span", { class: "badge" }, t("air")) : null),
       el("td", { class: "num" }, size(x.size)),
-      el("td", { class: "num" }, el("span", { class: "bar", title: `${num(p, 1)} %` }, el("i", { style: `width:${p}%` })), ` ${num(p, 1)} %`),
+      el("td", { class: "num" }, share),
       el("td", {}, el("span", { class: x.state === "error" || x.state === "missingFiles" ? "state err" : "state", title: x.error || "" }, st)),
       el("td", { class: "num" }, speed(x.dlspeed)),
       el("td", { class: "num" }, speed(x.upspeed)),
-      el("td", { class: "num" }, x.progress >= 1 ? "" : eta(x.eta)),
+      el("td", { class: "num" }, x.progress >= 1 || checking || cut ? "" : eta(x.eta)),
       el("td", { class: "num" }, num(x.ratio || 0, 2)),
       el("td", {}, x.category || ""),
       el("td", { class: "num muted" }, date(x.added_on)));
@@ -581,6 +600,14 @@ async function peers(hash, pane) {
       el("td", { class: "num" }, speed(r.dl_speed)), el("td", { class: "num" }, speed(r.up_speed)))))));
 }
 
+// How much of a file is here; while the files are checked (BoltTorrent's `bolttorrent_check`),
+// where the check is with it: not come to it yet, reading it now, or what it found.
+function fileShare(f) {
+  const word = { waiting: "fileWaiting", checking: "fileReading", unreadable: "fileUnreadable" }[f.bolttorrent_check];
+  if (word) return el("span", { class: f.bolttorrent_check === "unreadable" ? "state err" : "state" }, t(word));
+  return `${num(f.progress * 100, 1)} %`;
+}
+
 async function files(hash, pane) {
   const list = await get(`torrents/files?hash=${hash}`);
   const prio = (f) => {
@@ -595,7 +622,7 @@ async function files(hash, pane) {
     el("thead", {}, el("tr", {}, [t("name"), t("size"), t("progress"), t("priority"), ""].map((h) => el("th", {}, h)))),
     el("tbody", {}, list.map((f) => el("tr", {},
       el("td", { class: "name" }, f.name), el("td", { class: "num" }, size(f.size)),
-      el("td", { class: "num" }, `${num(f.progress * 100, 1)} %`),
+      el("td", { class: "num" }, fileShare(f)),
       el("td", {}, prio(f)),
       el("td", {}, el("button", { onclick: () => renameFileDialog(hash, f.name) }, t("rename"))))))));
 }

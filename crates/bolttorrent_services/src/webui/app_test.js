@@ -69,6 +69,7 @@ function page(torrents, opts) {
       return [200, { rid: 1, full_update: true, torrents: server.torrents, categories: { films: {}, tv: {} }, tags: ["a", "b", "c"], server_state: {} }];
     }
     if (name === "torrents/properties") return [200, {}];
+    if (name === "torrents/files") return [200, server.files || []];
     return [200, "Ok."];
   };
   const context = vm.createContext({
@@ -261,6 +262,42 @@ const checks = {
     q.server.status = {};
     await q.tick();
     assert.ok(q.app.querySelector("footer.status"), "and it begins once it is let in");
+  },
+
+  async "a check says how far it read, one waiting for it says no percent"() {
+    const p = page({
+      h1: torrent("Waits", { state: "checkingResumeData", progress: 0, eta: 8640000, bolttorrent_waits: "check" }),
+      h2: torrent("Read", { state: "checkingDL", progress: 0.375, eta: 8640000 }),
+      h3: torrent("Here", { state: "stalledDL", progress: 0.5, eta: 600 }),
+      h4: torrent("Cut", { state: "stoppedDL", progress: 0, eta: 8640000, bolttorrent_check_paused: true }),
+    }, { prefs: { locale: "ru" } });
+    await p.settle();
+    const row = (name) => p.app.find("tr").find((r) => r.kids[0] && r.kids[0].textContent === name);
+    const cells = (name) => row(name).kids.map((c) => c.textContent);
+    assert.deepEqual(cells("Waits").slice(2, 4), ["—", "Ждёт проверки"]);
+    assert.equal(cells("Waits")[6], "", "no time left while it waits");
+    assert.deepEqual(cells("Read").slice(2, 4), [" 37,5 %", "Проверка"]);
+    assert.ok(row("Read").find("span.bar")[0].className.includes("check"));
+    assert.equal(cells("Read")[6], "");
+    assert.deepEqual([cells("Here")[2], cells("Here")[6]], [" 50,0 %", "10 мин"]);
+    // its check paused midway: no 0 %, it says so
+    assert.deepEqual(cells("Cut").slice(2, 4), ["—", "Проверка на паузе"]);
+    assert.equal(cells("Cut")[6], "");
+    // the side's «Checking» holds both
+    const side = p.app.find("div.item").map((i) => i.textContent);
+    assert.ok(side.includes("Проверяются2"), side.join("|"));
+    // the files of one being checked say where the check is with each
+    p.server.files = [
+      { index: 0, name: "a.mkv", size: 10, progress: 0.93, priority: 1, bolttorrent_check: "checked" },
+      { index: 1, name: "b.mkv", size: 10, progress: 0.2, priority: 1, bolttorrent_check: "checking" },
+      { index: 2, name: "c.mkv", size: 10, progress: 0, priority: 1, bolttorrent_check: "waiting" },
+      { index: 3, name: "d.mkv", size: 10, progress: 0, priority: 1, bolttorrent_check: "unreadable" },
+      { index: 4, name: "e.mkv", size: 10, progress: 1, priority: 1 },
+    ];
+    p.js("S.selected = new Set(['h2']); S.tab = 'files'; renderDetails()");
+    await p.settle();
+    const shares = p.app.querySelector("section.details").find("tr").slice(1).map((r) => r.kids[2].textContent);
+    assert.deepEqual(shares, ["93,0 %", "проверяется", "ждёт", "не читается", "100,0 %"]);
   },
 
   async "a late answer does not wipe the sign-in form"() {

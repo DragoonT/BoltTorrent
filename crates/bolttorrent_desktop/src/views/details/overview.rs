@@ -67,6 +67,16 @@ fn ratio_note(t: &Torrent, every: bool) -> String {
     )
 }
 
+/// How much of a download is here, «1.2 GB · 41 %»; a dash while its files wait for a check (the
+/// share it had would read as found, 0 % as lost).
+fn downloaded(t: &Torrent) -> String {
+    if crate::present::share_unknown(t) {
+        return "—".to_owned();
+    }
+    let share = t.progress_bytes as f64 / t.selected_bytes.max(1) as f64;
+    format!("{} · {}", bytes(t.progress_bytes), percent(share))
+}
+
 /// The rows of the numbers list, in Details.tsx's order.
 pub fn kv_rows(t: &Torrent, now: u64) -> Vec<(String, String)> {
     let mut kv: Vec<(String, String)> = Vec::new();
@@ -78,11 +88,7 @@ pub fn kv_rows(t: &Torrent, now: u64) -> Vec<(String, String)> {
     };
     kv.push((L("Size", "Размер").into(), size));
     if t.kind == Kind::Intake && !t.finished {
-        let share = t.progress_bytes as f64 / t.selected_bytes.max(1) as f64;
-        kv.push((
-            L("Downloaded", "Скачано").into(),
-            format!("{} · {}", bytes(t.progress_bytes), percent(share)),
-        ));
+        kv.push((L("Downloaded", "Скачано").into(), downloaded(t)));
         kv.push((L("Download speed", "Приём").into(), speed(t.down_bps)));
         if let Some(eta) = t.eta_secs.filter(|_| t.down_bps > 0) {
             kv.push((L("Time left", "Осталось").into(), crate::format::eta(eta)));
@@ -146,6 +152,15 @@ fn bar(text: AnyElement, action: AnyElement, p: &Palette) -> gpui_kit::Div {
 }
 
 impl DetailsView {
+    /// The map of the pieces here; while the files wait for a check, the note that it comes
+    /// after one (a count of the pieces found so far would read as all there is).
+    pub(super) fn piece_map_of(&self, t: &Torrent, p: &Palette) -> AnyElement {
+        if crate::present::share_unknown(t) {
+            return piece_map(None, true, p.k, p);
+        }
+        piece_map(self.haves.as_ref(), self.haves_failed, p.k, p)
+    }
+
     pub(super) fn render_overview(
         &mut self,
         t: &Torrent,
@@ -196,7 +211,7 @@ impl DetailsView {
                     .items_center()
                     .gap(px(4.))
                     .child(Explain::new("ov-pieces", &[Term::Piece], p)),
-            )            .child(piece_map(self.haves.as_ref(), self.haves_failed, p.k, p))
+            )            .child(self.piece_map_of(t, p))
             .children(self.availability_block(t, p));
 
         let size_val = if t.selected_bytes != t.total_bytes {
@@ -206,11 +221,7 @@ impl DetailsView {
             bytes(t.total_bytes)
         };
         let (io_label, io_val) = if t.kind == Kind::Intake && !t.finished {
-            let share = t.progress_bytes as f64 / t.selected_bytes.max(1) as f64;
-            (
-                L("Downloaded", "Скачано"),
-                format!("{} · {}", bytes(t.progress_bytes), percent(share)),
-            )
+            (L("Downloaded", "Скачано"), downloaded(t))
         } else {
             (
                 L("Uploaded", "Отдано"),

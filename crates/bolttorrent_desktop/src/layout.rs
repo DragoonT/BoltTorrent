@@ -288,7 +288,9 @@ impl Column {
             Column::Name => 0.,
             Column::Size => 66.,
             Column::Progress => 128.,
-            Column::Status => 104.,
+            // «Ждёт проверки», «Ждёт загрузки», "Waiting for check" read whole beside their
+            // icon; no wider, or a 1200 px window loses Seeds.
+            Column::Status => 128.,
             Column::Seeds => 62.,
             Column::Peers => 56.,
             Column::Down => 74.,
@@ -1686,11 +1688,12 @@ mod tests {
     #[test]
     fn the_auto_hiding_works_on_the_users_choice() {
         let mut c = ClassicLayout::default();
-        // Hidden by hand: the space goes to the name, so Ratio comes back at 960.
+        // Hidden by hand: the space goes to the name, so Ratio comes back at 1000.
+        assert!(!c.fit(1000. - 215.).iter().any(|x| x.0 == Column::Ratio));
         c.toggle_column(Column::Seeds);
         c.toggle_column(Column::Peers);
         c.toggle_column(Column::Eta);
-        let cols = c.fit(960. - 215.);
+        let cols = c.fit(1000. - 215.);
         assert!(cols.iter().any(|x| x.0 == Column::Ratio));
         assert!(!cols.iter().any(|x| x.0 == Column::Seeds));
         // Very wide columns of the user's: past the minor ones, the rightmost go.

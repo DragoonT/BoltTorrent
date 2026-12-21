@@ -791,38 +791,43 @@ fn files(ctx: &Ctx) -> ApiResult {
         if let Some(r) = &root {
             name = format!("{r}/{name}");
         }
-        let progress = file_progress(f);
-        out.push(json!({
+        let mut file = json!({
             "index": f.index,
             "name": name,
             "size": f.length,
-            "progress": progress,
+            "progress": file_progress(f),
             "priority": qb::file_priority(f.priority, f.included),
             "is_seed": f.have_bytes >= f.length,
             "piece_range": [first, last],
             "availability": file_availability(&counts, first, last),
-        }));
+        });
+        // BoltTorrent's own, while the files are checked: where the check is with this one.
+        if let Some(c) = f.check {
+            file["bolttorrent_check"] = json!(check_word(c));
+        }
+        out.push(file);
     }
     Ok(Reply::json(&out))
 }
 
-/// A file's `progress`: how much of it is here; while the files are checked (issue #9), how much
-/// of it the check has read (a quick check of the saved progress says it only file by file).
+/// A file's `progress`: how much of it is here. While the files are checked (issue #9), what the
+/// check has found whole of it so far, as qBittorrent's: nothing before the check comes to it, and
+/// a file it went past is not whole for having been read (`bolttorrent_check` says where it is).
 fn file_progress(f: &FileRow) -> f64 {
-    let share = |part: u64| {
-        if f.length == 0 {
-            1.0
-        } else {
-            (part as f64 / f.length as f64).min(1.0)
-        }
-    };
-    match f.check {
-        None => share(f.have_bytes),
-        Some(FileCheck::Waiting | FileCheck::Reading { checked: None }) => 0.0,
-        Some(FileCheck::Reading {
-            checked: Some(checked),
-        }) => share(checked),
-        Some(FileCheck::Checked { .. }) => 1.0,
+    if f.length == 0 {
+        1.0
+    } else {
+        (f.have_bytes as f64 / f.length as f64).min(1.0)
+    }
+}
+
+/// `bolttorrent_check` of a file in `torrents/files`.
+fn check_word(c: FileCheck) -> &'static str {
+    match c {
+        FileCheck::Waiting => "waiting",
+        FileCheck::Reading { .. } => "checking",
+        FileCheck::Checked { unreadable: true } => "unreadable",
+        FileCheck::Checked { unreadable: false } => "checked",
     }
 }
 
@@ -1449,9 +1454,10 @@ mod tests {
         assert!(hyper::header::HeaderValue::from_str(&h).is_ok());
     }
 
-    /// Issue #9: while the files are checked, a file's progress is the share of it checked.
+    /// Issue #9: while the files are checked, a file's progress is what the check found whole of
+    /// it so far, never more; `bolttorrent_check` says where the check is with it.
     #[test]
-    fn a_file_in_a_check_shows_how_much_of_it_was_read() {
+    fn a_file_in_a_check_shows_what_the_check_found() {
         let file = |have, check| FileRow {
             index: 0,
             path: vec!["a.mkv".to_owned()],
@@ -1464,13 +1470,19 @@ mod tests {
         };
         assert_eq!(file_progress(&file(200, None)), 1.0);
         assert_eq!(file_progress(&file(50, None)), 0.25);
-        // All of it was here before the check: that says nothing until the check reads it.
+        // Not come to yet: nothing found (the engine says 0 then, whatever was there before).
         assert_eq!(file_progress(&file(0, Some(FileCheck::Waiting))), 0.0);
+        assert_eq!(check_word(FileCheck::Waiting), "waiting");
+        // Read now: 150 of 200 read, 100 of them whole.
         let reading = FileCheck::Reading { checked: Some(150) };
-        assert_eq!(file_progress(&file(100, Some(reading))), 0.75);
-        let quick = FileCheck::Reading { checked: None };
-        assert_eq!(file_progress(&file(200, Some(quick))), 0.0);
-        let read = FileCheck::Checked { unreadable: true };
-        assert_eq!(file_progress(&file(0, Some(read))), 1.0);
+        assert_eq!(file_progress(&file(100, Some(reading))), 0.5);
+        assert_eq!(check_word(reading), "checking");
+        // Gone past: 93 % whole is not all of it, an unreadable one has nothing.
+        let read = FileCheck::Checked { unreadable: false };
+        assert_eq!(file_progress(&file(186, Some(read))), 0.93);
+        assert_eq!(check_word(read), "checked");
+        let bad = FileCheck::Checked { unreadable: true };
+        assert_eq!(file_progress(&file(0, Some(bad))), 0.0);
+        assert_eq!(check_word(bad), "unreadable");
     }
 }

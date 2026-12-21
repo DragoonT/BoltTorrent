@@ -53,7 +53,7 @@ use crate::{
     theme::{self, Palette, glyph, size},
     views::{
         list::viewport::Lines,
-        tablo::{anim, state_icon},
+        tablo::{anim, torrent_icon},
     },
 };
 
@@ -1289,7 +1289,7 @@ impl DetailsView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(state_icon(t.state, 16., if red { p.red } else { p.text })),
+                    .child(torrent_icon(t, 16., if red { p.red } else { p.text })),
             )
             .child(
                 div()

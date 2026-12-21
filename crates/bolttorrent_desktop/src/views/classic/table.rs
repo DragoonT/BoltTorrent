@@ -33,7 +33,6 @@ use crate::{
             menu::{self, Entry, Item, Pick, RowAct, row_menu},
             sort::{cmp_names, order_key, share_of, sorted_in},
         },
-        tablo::state_solid,
     },
 };
 
@@ -223,6 +222,7 @@ fn no_eta(t: &Torrent) -> &'static str {
         || t.kind == Kind::Air
         || t.state.on_files()
         || t.state == StateName::Error
+        || crate::present::share_unknown(t)
     {
         "—"
     } else {
@@ -244,9 +244,9 @@ fn coarse_duration(secs: u64) -> String {
     }
 }
 
-/// What is still to come of a download.
+/// What is still to come of a download (none said while its files wait for a check).
 pub(super) fn left(t: &Torrent) -> u64 {
-    if t.finished || t.kind == Kind::Air {
+    if t.finished || t.kind == Kind::Air || crate::present::share_unknown(t) {
         0
     } else {
         t.selected_bytes.saturating_sub(t.progress_bytes)
@@ -414,6 +414,16 @@ fn pct(f: f64) -> String {
     format!("{s}{sign}")
 }
 
+/// The figure of the progress cell: a dash while the files wait for a check (the share it had,
+/// or 0 %, would say what nobody knows yet).
+fn progress_text(t: &Torrent) -> String {
+    if crate::present::share_unknown(t) {
+        "—".to_owned()
+    } else {
+        pct(share_of(t).0)
+    }
+}
+
 /// «connected (swarm)»; a dash where the connected count is not known.
 fn pair((n, swarm): (Option<u32>, Option<u32>)) -> String {
     let n = n.map_or_else(|| "—".to_owned(), |n| n.to_string());
@@ -463,7 +473,7 @@ pub(crate) fn cell_text_of(
         Col::Limits => (limits(t), 0.),
         Col::Tags | Col::Left | Col::Seeding | Col::Folder => ("—".to_owned(), 0.),
         Col::Size => (bytes(size_of(t)), 0.),
-        Col::Progress => (pct(share_of(t).0), 36.),
+        Col::Progress => (progress_text(t), 36.),
         Col::Status => (status.to_owned(), 19.),
         Col::Seeds => (pair(seeds(t)), 0.),
         Col::Peers => {
@@ -1194,7 +1204,7 @@ impl ClassicView {
         let lk = look_of(t, p);
         let share = share_of(t).0;
         // New data shows as it comes: a bar gliding after every update kept the table moving.
-        let shown = share as f32;
+        let shown = if crate::present::share_unknown(t) { 0. } else { share as f32 };
         let err = t.state == StateName::Error;
         let muted = |s: String| div().text_color(p.text_3).child(s);
         let num = |s: String, zero: bool| {
@@ -1308,7 +1318,7 @@ impl ClassicView {
                     } else {
                         lk.color
                     };
-                    let text = pct(share);
+                    let text = progress_text(t);
                     let label_w = ui::text_w_in(
                         window,
                         &text,
@@ -1340,10 +1350,21 @@ impl ClassicView {
                                 }))
                                 .into_any_element()
                         }
-                        None => theme::svg_icon_as(lk.icon, 16., lk.color, state_solid(t.state))
+                        None => theme::svg_icon_as(lk.icon, 16., lk.color, ui::solid(t))
                             .into_any_element(),
                     })
-                    .child(div().min_w_0().truncate().child(lk.word))
+                    .child({
+                        // A word cut short ("Waiting for check" in a narrow column) shows in
+                        // full under the pointer, like the name.
+                        let cut = name_cut(lk.word, w - 16. - 6., window);
+                        div()
+                            .id(id("state"))
+                            .debug_selector(|| format!("cl-state-{h}"))
+                            .min_w_0()
+                            .truncate()
+                            .child(lk.word)
+                            .when(cut, |d| d.tooltip(ui::tip(lk.word)))
+                    })
                     .into_any_element(),
                 Col::Seeds | Col::Peers => {
                     let v = if c == Col::Seeds {

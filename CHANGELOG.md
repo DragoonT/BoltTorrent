@@ -33,16 +33,26 @@ items into the signed update file. -->
 - Files you pick later in a download that is already in its folder download in the folder for unfinished downloads,
   when one is set, and join the others once the download is complete. The files it already has stay where they
   are: nothing is copied back.
-- A long start says what it is doing and how far it got: the title bar (with a bar), Classic's status bar and the tray icon say "Opening the network", then "Loading torrents 1250 / 3163 · 39%", then "Checking torrents 12 / 40", also once downloads already seed. Their tooltip tells the time left, the torrent it is at, and how many torrents wait to load, wait for their check, are being checked, are ready and are seeding. The Web API gives the same as `bolt_startup` in `transfer/info` and `sync/maindata`, and the built-in Web UI shows it in its status bar.
-- While a big list loads at a start, a download not loaded yet says "Waiting to load" instead of "Waiting for network" with nothing done: its progress and its pause stay as they were. The Web API shows it as `checkingResumeData`, like qBittorrent, and `bolttorrent_waits` tells it (`"load"`) from one waiting for its check (`"check"`).
+- A long start says what it is doing and how far it got: the title bar (with a bar), Classic's status bar and the tray icon say "Opening the network", then "Loading torrents 1250 / 3163 · 39%", then "Checking torrents 12 / 40", also once downloads already seed. Their tooltip tells the time left, the torrent it is at, and how many torrents wait to load, wait for their check, are being checked, are ready and are seeding. Where Classic's status bar is short of room, its other parts step aside first, then the words of the start (the numbers "1250 / 3163" stay, the words go to the tooltip), and the free space stays in view at its right edge. The Web API gives the same as `bolt_startup` in `transfer/info` and `sync/maindata`, and the built-in Web UI shows it in its status bar.
+- While a big list loads at a start, a download not loaded yet says "Waiting to load" instead of "Waiting for network" with nothing done: its progress and its pause stay as they were, and its row in Tablo reads "waiting to load · 378 MB of 922 MB". The Web API shows it as `checkingResumeData`, like qBittorrent, and `bolttorrent_waits` tells it (`"load"`) from one waiting for its check (`"check"`).
 - Checks wait their turn in a line you can see: a download waiting for its check says "Waiting for check" (`checkingResumeData` in the Web API), the ones you add, recheck or start are checked first, then the ones with saved check data, and "Check first" in a download's menu, in the command palette or `torrents/checkFirst` in the Web API moves one up. How many are checked at once is a setting (Settings → Advanced → Checking files, 1 to 4, and `max_active_checking_torrents` in the Web API, which now says the real number).
 - "Check every download again when it completes" no longer skips a download whose files are being moved at that
   moment: the check runs once they are in their folder.
 - While a torrent's files are checked, its file list shows where the check is, in both looks: the file being read
-  has a **checking** mark and a bar of how much of it was read, the files the check has not come to say
-  **waiting**, and those it went past show what it found (all here, a part with its percent, or **unreadable**).
+  has a **checking** mark and how much of it was read (in Tablo in place of its size and bar, so a long name keeps
+  its room in a narrow panel), the files the check has not come to say **waiting**, and those it went past show
+  what it found (all here, a part with its percent, or **unreadable**).
+  A folder says **checking** while the check reads one of its files and **waiting** till it comes to them, and
+  shows its percent once the check went past them all.
   The details name the file being read and how far into it, "Checking · Episode 3.mkv, 1.2 GB of 4.0 GB"; a quick
-  check of the progress saved last time counts the pieces it reads.
+  check of the progress saved last time says "quick check" and counts the pieces it reads. A download waiting for
+  its turn says "waiting for check · in the line of checks", with a clock and a dash instead of a percent, of what
+  it has and of the time left, in the list and the details; every file says **waiting** (its check reads them all)
+  and the piece map waits for the check instead of showing none. One whose check you paused says "check paused ·
+  starts over when resumed" (in Classic's Status column too), with dashes as well, and its files keep what the
+  check had found; the progress on the taskbar button (on the Dock icon on a Mac) leaves it out. A state cut
+  short in Classic's narrow Status column shows in full under the pointer. That column is a little wider by default,
+  so "Waiting for check" and "Waiting to load" read whole in it.
 
 ### Fixed
 
@@ -55,8 +65,16 @@ items into the signed update file. -->
   and stands at 100 % long before the check ends.
 - While the files are checked, a torrent's file list no longer shows every file as complete (or as empty) before
   the check has read it: a file shows what the check has found of it so far.
-- While the files are checked, the Web API's `torrents/files` gives as each file's `progress` the share of it the
-  check has read.
+- While the files are checked, the Web API says how far the check has read: `progress`, `completed` and
+  `amount_left` of `torrents/info` no longer show a downloaded torrent as complete (or the others as empty) before
+  the check has read it, and one waiting for its check has 0 there. In `torrents/files` a file's `progress` is what
+  the check has found whole of it so far, and `bolttorrent_check` says where the check is with it: `waiting`,
+  `checking`, `checked` or `unreadable`. A download whose check was paused midway has 0 there too and is
+  `stoppedDL` (its check reads every file again when it is resumed), with `bolttorrent_check_paused` set.
+- The built-in Web UI says "Waiting for check" with a dash instead of a percent for a download waiting for its
+  check, and "Check paused" with a dash for one whose check was paused midway, draws the bar of a check in amber,
+  shows no time left while the files are checked, has a **Checking** filter, and in a download's files shows where
+  the check is with each: **waiting**, **checking**, **unreadable**.
 - A link from an RSS feed or a search result that hides letters which show nothing or turn the text round, or
   that is longer than 2,048 characters, is no longer opened in the browser: it could look like another address.
 - Saving the list of downloads, the settings or BoltTorrent's other files no longer fails now and then with "Access is

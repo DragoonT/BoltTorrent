@@ -4,12 +4,13 @@
 use futures::executor::block_on;
 use gpui_kit::{Modifiers, TestAppContext, point, px};
 
-use super::{Win, open, open_on};
+use super::{Win, open, open_on, open_with};
 use crate::{
     api::{
         Kind, LimitChoice, SeedLimits, ShareAction, Torrent,
-        demo::{DemoBackend, DemoOptions},
+        demo::{DemoBackend, DemoOptions, Scenario},
     },
+    i18n::Lang,
     model::{AppModel, DetailsTab, PaneTab, StartOptions},
     prefs::{Look, Prefs},
 };
@@ -571,6 +572,156 @@ fn classic_marks_the_file_being_checked(cx: &mut TestAppContext) {
     });
     pane(&mut w, PaneTab::General, checking);
     w.tick_until("General names the file", |w| w.drawn("pane-check-file"));
+}
+
+fn full_check(t: &Torrent) -> bool {
+    checking(t) && t.check.as_ref().is_some_and(|c| c.phase == crate::api::CheckPhase::Full)
+}
+
+fn waits_for_check(t: &Torrent) -> bool {
+    t.check_waits()
+}
+
+fn check_paused(t: &Torrent) -> bool {
+    crate::present::check_paused(t)
+}
+
+/// `--scenario checks` (a check waiting, one full, one quick, one paused midway) in `look` and
+/// `lang` (the demo names the downloads and their files in it), the window `width` wide.
+fn checks(cx: &mut TestAppContext, look: Look, lang: Lang, width: f32) -> Win {
+    crate::i18n::set_lang(lang);
+    let mut w = open_with(cx, look, Scenario::Checks, Prefs::default(), StartOptions::default());
+    w.cx.simulate_resize(gpui_kit::size(px(width), px(1000.)));
+    w.frames(2);
+    w
+}
+
+fn bounds(w: &mut Win, selector: String) -> Option<gpui_kit::Bounds<gpui_kit::Pixels>> {
+    let selector: &'static str = Box::leak(selector.into_boxed_str());
+    w.settle();
+    w.cx.debug_bounds(selector)
+}
+
+/// Issue #9 in Tablo, in both languages, narrow and wide: the line of the file being read ends
+/// with its «checking» mark and percent in the room of the size and the bar, so nothing covers
+/// its name, and in a narrow column the name is cut no shorter than its neighbours'.
+#[gpui_kit::test]
+fn tablo_keeps_the_name_of_the_file_being_read(cx: &mut TestAppContext) {
+    use crate::api::FileCheck;
+    let _lang = crate::i18n::TEST_LOCK.lock();
+    for (lang, width) in [(Lang::Ru, 960.), (Lang::En, 960.), (Lang::Ru, 1480.)] {
+        let at = format!("{lang:?}, {width} wide");
+        let mut w = checks(cx, Look::Tablo, lang, width);
+        let t = column(&mut w, DetailsTab::Files, full_check);
+        let rows = block_on(w.read(|m| m.backend()).files(&t.info_hash)).unwrap();
+        let read = rows
+            .iter()
+            .find(|r| matches!(r.check, Some(FileCheck::Reading { .. })))
+            .expect("the check reads a file");
+        let i = read.index;
+        w.tick_until("the file being read is drawn", |w| {
+            bounds(w, format!("ft-reading-{i}")).is_some()
+        });
+        let line = bounds(&mut w, format!("ft-line-{i}")).unwrap();
+        let name = bounds(&mut w, format!("ft-name-{i}")).unwrap();
+        let cell = bounds(&mut w, format!("ft-reading-{i}")).unwrap();
+        let mark = bounds(&mut w, format!("ft-checking-{i}")).unwrap();
+        assert!(name.right() <= cell.left(), "{at}: the name ends before the mark: {name:?} {cell:?}");
+        assert!(
+            cell.left() <= mark.left() && mark.right() <= line.right(),
+            "{at}: the mark is at the end of the line: {mark:?} in {line:?}"
+        );
+        assert!(name.size.width > px(0.), "{at}: the name is drawn");
+        if width > 1000. {
+            continue;
+        }
+        // A neighbour as deep in the tree, waiting for the check, with a long name too.
+        let next = rows
+            .iter()
+            .filter(|r| r.index != i && r.path.len() == read.path.len())
+            .filter(|r| r.check == Some(FileCheck::Waiting) && r.priority == read.priority)
+            .filter(|r| r.path.last().is_some_and(|n| !n.ends_with(".txt")))
+            .find_map(|r| bounds(&mut w, format!("ft-name-{}", r.index)))
+            .expect("a neighbour is drawn");
+        assert!(
+            name.size.width + px(0.5) >= next.size.width,
+            "{at}: the name of the file being read is cut no shorter: {name:?} {next:?}"
+        );
+    }
+    crate::i18n::set_lang(Lang::En);
+}
+
+/// Issues #9 and #10: a download waiting for its check, or paused midway in it, has nothing to
+/// show of what is whole: no file is marked as read, the piece map waits for the check, and
+/// Classic's columns of progress, what is left and time left have a dash.
+#[gpui_kit::test]
+fn a_check_waiting_or_paused_promises_no_share(cx: &mut TestAppContext) {
+    use crate::{api::FileCheck, layout::Column, views::classic::table::cell_text_of};
+    let _lang = crate::i18n::TEST_LOCK.lock();
+    let mut w = checks(cx, Look::Tablo, Lang::En, 1480.);
+    for like in [waits_for_check as fn(&Torrent) -> bool, check_paused] {
+        let t = column(&mut w, DetailsTab::Files, like);
+        let rows = block_on(w.read(|m| m.backend()).files(&t.info_hash)).unwrap();
+        assert!(rows.iter().all(|r| !matches!(r.check, Some(FileCheck::Reading { .. }))));
+        if t.check_waits() {
+            assert!(rows.iter().all(|r| r.check == Some(FileCheck::Waiting)), "{}", t.name);
+        } else {
+            // What the check found before the pause stays.
+            assert!(rows.iter().any(|r| matches!(r.check, Some(FileCheck::Checked { .. }))));
+        }
+        w.tick_until("the files are drawn", |w| {
+            rows.iter().any(|r| bounds(w, format!("ft-line-{}", r.index)).is_some())
+        });
+        for r in &rows {
+            assert!(bounds(&mut w, format!("ft-checking-{}", r.index)).is_none(), "{}", t.name);
+            assert!(bounds(&mut w, format!("ft-reading-{}", r.index)).is_none(), "{}", t.name);
+        }
+        column(&mut w, DetailsTab::Overview, like);
+        w.tick_until("the piece map waits for the check", |w| w.drawn("pieces-after-check"));
+        let numbers = std::collections::HashMap::new();
+        for c in [Column::Progress, Column::Left, Column::Eta] {
+            assert_eq!(cell_text_of(&numbers, c, &t, "").0, "—", "{c:?} of {}", t.name);
+        }
+    }
+}
+
+/// Issue #9 in Classic: General says under the bars why a check reads nothing (it waits its
+/// turn, or was paused) or which file it reads; a check paused midway marks no file, and
+/// resumed it starts over at the first.
+#[gpui_kit::test]
+fn classic_says_where_each_check_stands(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::TEST_LOCK.lock();
+    let mut w = checks(cx, Look::Classic, Lang::En, 1480.);
+    for like in [waits_for_check as fn(&Torrent) -> bool, check_paused, full_check] {
+        let t = pane(&mut w, PaneTab::General, like);
+        w.tick_until(&format!("General says where the check of {} is", t.name), |w| {
+            w.drawn("pane-check-file")
+        });
+    }
+    let t = pane(&mut w, PaneTab::Files, full_check);
+    let hash = t.info_hash.clone();
+    w.tick_until("the file being checked is marked", |w| {
+        let (reading, drawn) = check_marks(w, &hash);
+        reading.len() == 1 && drawn == reading
+    });
+    let backend = w.read(|m| m.backend());
+    block_on(backend.set_paused(vec![hash.clone()], true)).unwrap();
+    w.tick_until("the window has the check paused", |w| {
+        w.read(|m| m.torrent(&hash).is_some_and(check_paused))
+    });
+    w.tick_until("no file is marked", |w| {
+        let (reading, drawn) = check_marks(w, &hash);
+        reading.is_empty() && drawn.is_empty()
+    });
+    pane(&mut w, PaneTab::General, check_paused);
+    w.tick_until("General says the check is paused", |w| w.drawn("pane-check-file"));
+    block_on(backend.set_paused(vec![hash.clone()], false)).unwrap();
+    pane(&mut w, PaneTab::Files, |t| t.info_hash == hash);
+    w.tick_until("the check starts over at the first file", |w| {
+        let (reading, drawn) = check_marks(w, &hash);
+        reading == [0] && drawn == reading
+    });
+    crate::i18n::set_lang(Lang::En);
 }
 
 /// Issue #8 in Tablo: the files' lines follow the order chosen, and ↑↓ turns it round.
