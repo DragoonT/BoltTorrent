@@ -41,6 +41,8 @@ mod keyboard;
 mod list;
 /// Round 25: the road of copies.
 mod miles;
+/// Issue #31: the thumb of every list taken with the mouse.
+mod scrollbar;
 /// Round 25: Tablo's table.
 mod table;
 /// Round 14: «Что починить» and the two halves for dropped files.

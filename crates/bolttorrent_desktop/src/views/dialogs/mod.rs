@@ -19,6 +19,7 @@ pub mod logs_peers;
 pub mod quick;
 pub mod remove;
 pub mod session_stats;
+pub mod thumb;
 pub mod use_folder;
 
 use crate::theme::KeyStop as _;
@@ -269,23 +270,11 @@ pub fn round_corners(radius: Pixels, border_w: f32, border: Option<Hsla>, backdr
 }
 
 /// A thin bar at the right edge of a list that scrolls, as long and as far down as the part in
-/// sight is of the whole; none when the list fits. Only a sign: the wheel moves the list. Put
-/// it, absolute, in a relative box the list fills.
+/// sight is of the whole (never shorter than 24 px); none when the list fits. The mouse takes it
+/// in a strip wider than the bar: dragged, the list follows; pressed beside it, a page
+/// (`thumb`, issue #31). Put it, absolute, last in a relative box the list fills.
 pub fn scroll_thumb(handle: &gpui_kit::ScrollHandle, color: Hsla) -> Option<Div> {
-    let view = handle.bounds().size.height.as_f32();
-    let max = handle.max_offset().y.as_f32();
-    (max > 1. && view > 0.).then(|| {
-        let h = (view * view / (view + max)).max(24.).min(view);
-        let top = (-handle.offset().y.as_f32() / max).clamp(0., 1.) * (view - h);
-        div()
-            .absolute()
-            .right(px(3.))
-            .top(px(top))
-            .w(px(3.))
-            .h(px(h))
-            .rounded_full()
-            .bg(color)
-    })
+    thumb::thumb(handle, color)
 }
 
 /// The bin at the end of a row of a journal (`id`, also its debug selector): `run` clears the

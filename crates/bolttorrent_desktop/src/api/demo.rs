@@ -3692,6 +3692,30 @@ impl DemoBackend {
         s.count_rss();
     }
 
+    /// Copies of the first download until `kind` has `n` torrents, the list of issue #31 (3164
+    /// in Classic). Returns their hashes, in the order they were made.
+    #[cfg(test)]
+    pub fn many_torrents(&self, kind: Kind, n: usize) -> Vec<String> {
+        let mut s = self.state.lock();
+        let one = s
+            .torrents
+            .iter()
+            .find(|t| t.t.kind == kind)
+            .expect("the demo has a torrent of this kind")
+            .clone();
+        let have = s.torrents.iter().filter(|t| t.t.kind == kind).count();
+        (have..n)
+            .map(|i| {
+                let mut t = one.clone();
+                t.t.info_hash = format!("{:040x}", 0x31_0000_0000u64 + i as u64);
+                t.t.name = format!("Copy {i:05} of {}", one.t.name);
+                let h = t.t.info_hash.clone();
+                s.torrents.push(t);
+                h
+            })
+            .collect()
+    }
+
     /// One second of the simulation.
     #[cfg(test)]
     pub fn tick(&self) {
