@@ -60,7 +60,7 @@ use librqbit_core::{
     magnet::Magnet,
     peer_id::generate_azereus_style,
     spawn_utils::spawn_with_cancel,
-    torrent_metainfo::{TorrentMetaV1Owned, ValidatedTorrentMetaV1Info},
+    torrent_metainfo::{NameRules, TorrentMetaV1Owned, ValidatedTorrentMetaV1Info},
 };
 use librqbit_lsd::{LocalServiceDiscovery, LocalServiceDiscoveryOptions};
 use librqbit_utp::BindDevice;
@@ -299,6 +299,11 @@ pub struct AddTorrentOptions {
     /// Used once; a bitfield of the wrong length is still checked.
     #[serde(default)]
     pub trust_fastresume: bool,
+    /// How the names of a .torrent file are read: the rules a torrent was first added with, so
+    /// that its files are found under the names they were given. Ignored for a magnet link,
+    /// whose files are new.
+    #[serde(default)]
+    pub name_rules: NameRules,
     /// A regex to only download files matching it.
     pub only_files_regex: Option<String>,
     /// An explicit list of file IDs to download.
@@ -1660,7 +1665,7 @@ impl Session {
                             .filter_map(|u| std::str::from_utf8(u.as_ref()).ok()),
                     );
 
-                    let mut info = torrent.meta.info.data.validate()?;
+                    let mut info = torrent.meta.info.data.validate_with(opts.name_rules)?;
                     info.attach_piece_layers(torrent.meta.piece_layers.as_ref())?;
                     InternalAddResult {
                         info_hash: torrent.meta.info_hash,
@@ -3085,6 +3090,73 @@ mod tests {
         assert!(lookups.load(Ordering::Relaxed) > 0);
         tracker_task.await.unwrap();
         peer_task.await.unwrap();
+        session.stop().await;
+    }
+
+    /// The session reads a .torrent's names by the rules it is given: a torrent added before
+    /// `name.utf-8` was read finds its files under the names it gave them then (issue #15).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn names_are_read_by_the_rules_given() {
+        let name = "Dollhouse - ТВ3.mkv";
+        // The same in CP1251: two bytes of Cyrillic, which the guess takes for Thai.
+        let plain = b"Dollhouse - \xd2\xc23.mkv".to_vec();
+        let info = [
+            b"d6:lengthi3e4:name".as_slice(),
+            format!("{}:", plain.len()).as_bytes(),
+            &plain,
+            b"10:name.utf-8",
+            format!("{}:", name.len()).as_bytes(),
+            name.as_bytes(),
+            b"12:piece lengthi16384e6:pieces20:",
+            &[0u8; 20],
+            b"e",
+        ]
+        .concat();
+        let bytes = [b"d4:info".as_slice(), &info, b"e"].concat();
+        let guess = librqbit_core::torrent_metainfo::torrent_from_bytes(&bytes)
+            .unwrap()
+            .info
+            .data
+            .detect_encoding()
+            .decode(&plain)
+            .0
+            .into_owned();
+        assert_ne!(guess, name);
+        let tmp = tempfile::TempDir::new().unwrap();
+        let session = Session::new_with_opts(
+            tmp.path().to_owned(),
+            SessionOptions {
+                dht: None,
+                disable_local_service_discovery: true,
+                listen: None,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        for (rules, expected) in [
+            (librqbit_core::torrent_metainfo::NameRules::Utf8, name.to_owned()),
+            (librqbit_core::torrent_metainfo::NameRules::Legacy, guess),
+        ] {
+            let opts = AddTorrentOptions {
+                list_only: true,
+                name_rules: rules,
+                ..Default::default()
+            };
+            let added = session
+                .add_torrent(AddTorrent::from_bytes(bytes.clone()), Some(opts))
+                .await
+                .unwrap();
+            let AddTorrentResponse::ListOnly(listed) = added else {
+                panic!("expected the list of files");
+            };
+            let files: Vec<String> = listed
+                .info
+                .iter_file_details()
+                .map(|f| f.filename.to_string())
+                .collect();
+            assert_eq!(files, [expected], "{rules:?}");
+        }
         session.stop().await;
     }
 
