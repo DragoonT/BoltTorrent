@@ -21,7 +21,7 @@ use librqbit::{
 use parking_lot::Mutex;
 use bolttorrent_core::{
     AdapterInfo, AdapterProbe, AddRequest, Config, Engine, IntakeLink, Kind, Link, Source,
-    SystemProbe, TorrentRow, store::Store,
+    StartupStep, SystemProbe, TorrentRow, store::Store,
 };
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -350,7 +350,7 @@ pub async fn wait_link(engine: &Engine) {
         let snap = engine.snapshot();
         if snap.link.is_up()
             && !matches!(snap.intake_link, IntakeLink::Starting { .. })
-            && snap.loading.is_none()
+            && snap.startup.as_ref().is_none_or(|s| s.step == StartupStep::Checking)
         {
             return;
         }

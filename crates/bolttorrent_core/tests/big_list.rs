@@ -140,7 +140,7 @@ async fn a_long_list_comes_alive_before_it_is_loaded() {
         tokio::spawn(async move {
             // As soon as Intake starts: a command on the last torrent of the list.
             while matches!(engine.snapshot().intake_link, IntakeLink::Starting { .. })
-                && engine.snapshot().loading.is_none()
+                && engine.snapshot().startup.is_none()
                 && began.elapsed() < Duration::from_secs(60)
             {
                 tokio::time::sleep(Duration::from_millis(1)).await;

@@ -30,6 +30,16 @@ pub(super) struct IntakeLoad {
     /// How many the session had to take when it started, and when that was.
     pub(super) total: usize,
     pub(super) began: Option<Instant>,
+    /// The session is being opened, before it takes its list.
+    opening: bool,
+    /// The name of the download the load is at.
+    current: Option<String>,
+    /// The downloads seen waiting for their check or being checked since the start, and when
+    /// the first was: the step after the load counts them (issue #12).
+    checked: HashSet<String>,
+    checks_began: Option<Instant>,
+    /// The start is over: the list is in and its checks are done.
+    over: bool,
     /// Air's files, and the downloads that write the same file, as last looked up: each with the
     /// print of the list it came from (`list_print`), and looked up again when that changes.
     air: Option<(u64, Arc<paths::Owned>)>,
@@ -92,6 +102,25 @@ impl Shared {
         tokio::spawn(async move { sh.load_list(generation, session).await });
     }
 
+    /// The Intake session is being opened: the window says so, with the size of its list.
+    pub(super) fn open_load(&self) {
+        let total = self
+            .store
+            .lock()
+            .seeds
+            .iter()
+            .filter(|s| s.kind == Kind::Intake)
+            .count();
+        let mut load = self.intake_load.lock();
+        *load = IntakeLoad {
+            generation: load.generation + 1,
+            total,
+            began: Some(Instant::now()),
+            opening: true,
+            ..Default::default()
+        };
+    }
+
     /// The Intake session stops: nothing waits for it, and a load of it still under way stops.
     pub(super) fn end_load(&self) {
         let mut load = self.intake_load.lock();
@@ -101,14 +130,57 @@ impl Shared {
         };
     }
 
-    /// How far a starting session got with its list; None once it is all in.
-    pub(super) fn load_progress(&self) -> Option<Loading> {
-        let load = self.intake_load.lock();
-        (!load.pending.is_empty()).then(|| Loading {
-            kind: Kind::Intake,
-            done: load.total.saturating_sub(load.pending.len()),
-            total: load.total,
-        })
+    /// The start of the Intake session with its list, as the rows of this look have it (issue
+    /// #12): its step, how far it got, where the downloads are. None when it is over, or when
+    /// there is no list to take.
+    pub(super) fn startup(&self, link: &IntakeLink, rows: &[TorrentRow]) -> Option<Startup> {
+        let mut load = self.intake_load.lock();
+        let load = &mut *load;
+        if load.over || load.total == 0 || matches!(link, IntakeLink::Error { .. }) {
+            return None;
+        }
+        let mut startup = Startup::default();
+        let mut checking_now = None;
+        for row in rows.iter().filter(|r| r.kind == Kind::Intake) {
+            match row.state {
+                SeedState::LoadWaiting | SeedState::WaitingNetwork | SeedState::WaitingAdapter => {
+                    startup.load_waiting += 1
+                }
+                SeedState::CheckWaiting => startup.check_waiting += 1,
+                SeedState::Checking { .. } => {
+                    startup.checking += 1;
+                    checking_now.get_or_insert(&row.name);
+                }
+                SeedState::Seeding => startup.seeding += 1,
+                _ => startup.ready += 1,
+            }
+            if matches!(row.state, SeedState::CheckWaiting | SeedState::Checking { .. }) {
+                load.checks_began.get_or_insert_with(Instant::now);
+                if !load.checked.contains(&row.info_hash) {
+                    load.checked.insert(row.info_hash.clone());
+                }
+            }
+        }
+        let checks_left = startup.check_waiting + startup.checking;
+        if load.opening {
+            startup.total = load.total;
+        } else if !load.pending.is_empty() {
+            startup.step = StartupStep::Loading;
+            startup.total = load.total;
+            startup.done = load.total.saturating_sub(load.pending.len());
+            startup.eta_secs = eta(load.began, startup.done, startup.total);
+            startup.current = load.current.clone();
+        } else if checks_left > 0 {
+            startup.step = StartupStep::Checking;
+            startup.total = load.checked.len();
+            startup.done = startup.total.saturating_sub(checks_left);
+            startup.eta_secs = eta(load.checks_began, startup.done, startup.total);
+            startup.current = checking_now.cloned();
+        } else {
+            load.over = true;
+            return None;
+        }
+        Some(startup)
     }
 
     async fn load_list(self: Arc<Self>, generation: u64, session: Arc<Session>) {
@@ -128,8 +200,15 @@ impl Shared {
                 let store = self.store.lock();
                 waiting.iter().filter_map(|h| store.find(h).cloned()).collect()
             };
-            if looked.is_empty() {
+            let Some(first) = looked.first() else {
                 continue;
+            };
+            {
+                let mut load = self.intake_load.lock();
+                if load.generation != generation {
+                    return;
+                }
+                load.current = Some(first.name.clone());
             }
             // The disk is asked without the lock; closing the program does not wait for it.
             let prepared = tokio::select! {
@@ -359,6 +438,13 @@ fn load_class(seed: &Seed, sample: bool) -> u8 {
         (false, false, true) => 2,
         (false, false, false) => 3,
     }
+}
+
+/// Seconds left of a step at its pace so far: told once it has gone a few seconds.
+fn eta(began: Option<Instant>, done: usize, total: usize) -> Option<u64> {
+    let secs = began?.elapsed().as_secs_f64();
+    (done > 0 && done < total && secs >= 3.0)
+        .then(|| (secs / done as f64 * (total - done) as f64).round() as u64)
 }
 
 /// Whether the list still has a download as it was when it was looked at.
@@ -612,7 +698,7 @@ mod tests {
         assert_eq!(sh.unloaded(), hashes, "the new session's list waits for its own load");
         sh.clone().load_list(now, session.clone()).await;
         assert_eq!(session.with_torrents(|all| all.count()), 2);
-        assert!(sh.unloaded().is_empty() && sh.load_progress().is_none());
+        assert!(sh.unloaded().is_empty());
 
         // Stopped: what waited for it waits no more, and a load of it does nothing.
         let other = quiet_session(root).await;
@@ -626,6 +712,106 @@ mod tests {
         sh.shutdown.cancel();
         sh.clone().load_list(generation, other.clone()).await;
         assert_eq!(other.with_torrents(|all| all.count()), 0);
+    }
+
+    /// A start tells its step, how far it got and where the downloads are, until its list is in
+    /// and the checks it found are done (issue #12). A session without a list, or one that
+    /// failed, tells nothing.
+    #[tokio::test]
+    async fn a_start_tells_its_step_and_where_the_downloads_are() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let engine = offline(root);
+        let sh = engine.shared.clone();
+        let seeds: Vec<Seed> = (1..=4)
+            .map(|i| listed(&engine, root, &format!("n{i}"), i))
+            .collect();
+        let up = IntakeLink::Up { listen_port: None };
+        let row = |i: usize, state: SeedState| TorrentRow {
+            info_hash: seeds[i].info_hash.clone(),
+            name: seeds[i].name.clone(),
+            kind: Kind::Intake,
+            state,
+            ..Default::default()
+        };
+        let counts =
+            |s: &Startup| (s.load_waiting, s.check_waiting, s.checking, s.ready, s.seeding);
+
+        sh.open_load();
+        let starting = IntakeLink::Starting { reason: String::new() };
+        let rows: Vec<_> = (0..4).map(|i| row(i, SeedState::WaitingNetwork)).collect();
+        let s = sh.startup(&starting, &rows).unwrap();
+        assert_eq!(
+            (s.step, s.done, s.total, counts(&s)),
+            (StartupStep::Opening, 0, 4, (4, 0, 0, 0, 0))
+        );
+        let failed = IntakeLink::Error { reason: String::new() };
+        assert_eq!(sh.startup(&failed, &rows), None);
+
+        sh.begin_load();
+        sh.loaded(&seeds[0].info_hash);
+        sh.intake_load.lock().current = Some("n2".into());
+        let rows = vec![
+            row(0, SeedState::Seeding),
+            row(1, SeedState::LoadWaiting),
+            row(2, SeedState::LoadWaiting),
+            row(3, SeedState::LoadWaiting),
+        ];
+        let s = sh.startup(&up, &rows).unwrap();
+        assert_eq!(
+            (s.step, s.done, s.total, counts(&s)),
+            (StartupStep::Loading, 1, 4, (3, 0, 0, 0, 1))
+        );
+        assert_eq!(s.current.as_deref(), Some("n2"));
+        assert_eq!(s.eta_secs, None, "too soon to tell");
+
+        for seed in &seeds[1..] {
+            sh.loaded(&seed.info_hash);
+        }
+        let rows = vec![
+            row(0, SeedState::Seeding),
+            row(1, SeedState::Checking { fraction: 0.5 }),
+            row(2, SeedState::CheckWaiting),
+            row(3, SeedState::Paused),
+        ];
+        let s = sh.startup(&up, &rows).unwrap();
+        assert_eq!(
+            (s.step, s.done, s.total, counts(&s)),
+            (StartupStep::Checking, 0, 2, (0, 1, 1, 1, 1))
+        );
+        assert_eq!(s.current.as_deref(), Some("n2"));
+        let rows = vec![
+            row(0, SeedState::Seeding),
+            row(1, SeedState::Downloading),
+            row(2, SeedState::Checking { fraction: 0.1 }),
+            row(3, SeedState::Paused),
+        ];
+        let s = sh.startup(&up, &rows).unwrap();
+        assert_eq!((s.step, s.done, s.total), (StartupStep::Checking, 1, 2));
+        let rows = vec![
+            row(0, SeedState::Seeding),
+            row(1, SeedState::Downloading),
+            row(2, SeedState::Seeding),
+            row(3, SeedState::Paused),
+        ];
+        assert_eq!(sh.startup(&up, &rows), None);
+        // Over: a recheck the user asks for later is no start.
+        let rows = vec![row(0, SeedState::Checking { fraction: 0.0 })];
+        assert_eq!(sh.startup(&up, &rows), None);
+
+        sh.store.lock().seeds.clear();
+        sh.begin_load();
+        assert_eq!(sh.startup(&up, &[]), None, "no list, nothing to tell");
+    }
+
+    #[test]
+    fn a_step_tells_its_time_left_once_it_has_a_pace() {
+        let began = Instant::now() - Duration::from_secs(10);
+        assert_eq!(eta(Some(began), 100, 400), Some(30));
+        assert_eq!(eta(Some(began), 0, 400), None);
+        assert_eq!(eta(Some(began), 400, 400), None);
+        assert_eq!(eta(Some(Instant::now()), 100, 400), None);
+        assert_eq!(eta(None, 100, 400), None);
     }
 
     /// Saved check data and a finished download go first: they seed within seconds. What the

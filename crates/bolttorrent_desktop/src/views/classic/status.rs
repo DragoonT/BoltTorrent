@@ -9,11 +9,11 @@ use std::time::Duration;
 use gpui_kit::{
     AnyElement, AsyncApp, Context, Div, Entity, FontWeight, Hsla, InteractiveElement as _,
     IntoElement, MouseButton, MouseDownEvent, ParentElement as _, StatefulInteractiveElement as _,
-    Styled as _, Task, WeakEntity, Window, div, prelude::FluentBuilder as _, px,
+    Styled as _, Task, WeakEntity, Window, div, prelude::FluentBuilder as _, px, relative,
 };
 
 use crate::{
-    api::{IntakeLink, Kind, Link},
+    api::{IntakeLink, Kind, Link, StartupStep},
     format::{bytes, speed},
     i18n::{L, Lang, lang, plural},
     layout::StatusItem,
@@ -197,25 +197,26 @@ impl ClassicView {
         // VPN's has its own part.
         let mode = if m.merged() { Kind::Intake } else { f.mode };
 
+        // A start of the download session with its list: its step and how far it got, also once
+        // the session is up and the list still goes in (issue #12).
+        let startup = snap.filter(|_| mode == Kind::Intake).and_then(|s| s.startup.as_ref());
+
         // The open network's connection.
-        let (ok, wait, text, port) = match (mode, snap) {
-            (_, None) => (false, true, L("Starting…", "Запуск…").to_owned(), None),
-            (Kind::Intake, Some(s)) => match &s.intake_link {
+        let (ok, wait, text, port) = match (mode, snap, startup) {
+            (_, None, _) => (false, true, L("Starting…", "Запуск…").to_owned(), None),
+            (Kind::Intake, Some(_), Some(st)) => {
+                (false, true, crate::present::startup_text(st), None)
+            }
+            (Kind::Intake, Some(s), None) => match &s.intake_link {
                 IntakeLink::Up { listen_port } => (
                     true,
                     false,
                     L("Connected", "Подключено").to_owned(),
                     *listen_port,
                 ),
-                IntakeLink::Starting { .. } => (
-                    false,
-                    true,
-                    match s.loading.filter(|l| l.kind == Kind::Intake) {
-                        Some(l) => crate::present::loading_text(&l),
-                        None => L("Starting…", "Запуск…").to_owned(),
-                    },
-                    None,
-                ),
+                IntakeLink::Starting { .. } => {
+                    (false, true, L("Starting…", "Запуск…").to_owned(), None)
+                }
                 IntakeLink::Error { .. } => (
                     false,
                     false,
@@ -223,7 +224,7 @@ impl ClassicView {
                     None,
                 ),
             },
-            (Kind::Air, Some(s)) => match &s.link {
+            (Kind::Air, Some(s), _) => match &s.link {
                 Link::Up { listen_port, .. } => (
                     true,
                     false,
@@ -295,10 +296,25 @@ impl ClassicView {
                             .child(strong(port.to_string(), p.text))
                     }),
             )
-            .tooltip(tip(L(
-                "Network settings (click)",
-                "Настройки сети (нажмите)",
-            )))
+            .when_some(startup.filter(|st| st.step != StartupStep::Opening), |d, st| {
+                let part = crate::present::startup_part(st);
+                d.child(
+                    div()
+                        .flex_shrink_0()
+                        .w(px(64.))
+                        .h(px(4.))
+                        .rounded(theme::r(2.))
+                        .bg(p.line)
+                        .child(div().h_full().w(relative(part)).rounded(theme::r(2.)).bg(p.blue)),
+                )
+            })
+            .tooltip(tip(match startup.map(crate::present::startup_details) {
+                Some(details) if !details.is_empty() => format!(
+                    "{details}\n{}",
+                    L("Network settings (click)", "Настройки сети (нажмите)")
+                ),
+                _ => L("Network settings (click)", "Настройки сети (нажмите)").to_owned(),
+            }))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.model.update(cx, |m, cx| m.open_connection(cx));
             }));

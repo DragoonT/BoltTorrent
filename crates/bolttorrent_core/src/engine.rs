@@ -53,9 +53,9 @@ use crate::{
     config::{Config, EXAMPLE_DIR},
     preflight::{Analysis, Metainfo, analyze_metainfo, validate_component},
     status::{
-        AirReach, DhtStats, Event, EventKind, FileRow, History, IntakeLink, Link, Loading,
-        PeerDetail, PeerRow, RemovedTracker, SeedState, SessionStats, Snapshot, TorrentInfo,
-        TorrentRow, TrackerListRow, TrackerRow, WindowShare, host_of, sanitize,
+        AirReach, DhtStats, Event, EventKind, FileRow, History, IntakeLink, Link, PeerDetail,
+        PeerRow, RemovedTracker, SeedState, SessionStats, Snapshot, Startup, StartupStep,
+        TorrentInfo, TorrentRow, TrackerListRow, TrackerRow, WindowShare, host_of, sanitize,
     },
     store::{
         Category, DailyArchive, DayPeak, DayTotals, EncryptionMode, EngineSettings, FilePriority,
@@ -2781,6 +2781,7 @@ impl Shared {
         self.view.lock().intake_link = IntakeLink::Starting {
             reason: "Starting the download session".to_owned(),
         };
+        self.open_load();
         self.publish();
         match self.build_intake().await {
             Ok((session, binding, notice)) => {
@@ -2813,6 +2814,7 @@ impl Shared {
                 if !failing {
                     self.link_event(EventKind::SessionError, Kind::Intake, &reason);
                 }
+                self.end_load();
                 self.view.lock().intake_link = IntakeLink::Error { reason };
                 *self.next_intake_start_after.lock() =
                     Some(Instant::now() + Duration::from_secs(5));
@@ -5296,7 +5298,6 @@ impl Shared {
                 v.air_up_since_unix,
             )
         };
-        let loading = self.load_progress();
         let now = SystemTime::now();
         let at_unix = now
             .duration_since(SystemTime::UNIX_EPOCH)
@@ -5533,6 +5534,7 @@ impl Shared {
             }
             store.trim_daily();
         }
+        let startup = self.startup(&intake_link, &rows);
         let telemetry = self.telemetry.lock();
         Snapshot {
             link,
@@ -5551,7 +5553,7 @@ impl Shared {
                 .lock()
                 .as_ref()
                 .map_or(0, |(_, list)| list.len()),
-            loading,
+            startup,
         }
     }
 }
@@ -6185,8 +6187,8 @@ mod tests {
         tokio::time::timeout(Duration::from_secs(5), sh.tick())
             .await
             .expect("the look waited for the start");
-        let loading = engine.snapshot().loading;
-        assert_eq!(loading.map(|l| (l.done, l.total)), Some((7, 3163)));
+        let startup = engine.snapshot().startup.clone().unwrap();
+        assert_eq!((startup.step, startup.done, startup.total), (StartupStep::Loading, 7, 3163));
     }
 
     /// A download its session has not taken yet says so ("Waiting to load"), unless the user

@@ -483,18 +483,13 @@ pub struct Snapshot {
     pub settings: EngineSettings,
     pub sample: Option<Sample>,
     pub events_rev: u64,
-    /// A session that is starting attaches its list: how far it got. None once it is attached.
-    pub loading: Option<Loading>,
+    /// The download session's start with its list: its step and how far it got (issue #12).
+    /// None once the list is in and the checks the start found are over.
+    pub startup: Option<Startup>,
 }
 
-/// The list of one network being attached to its starting session (thousands of torrents take
-/// minutes).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Loading {
-    pub kind: Kind,
-    pub done: u64,
-    pub total: u64,
-}
+/// A start of the download session with its list, as the engine tells it.
+pub use bolttorrent_core::{Startup, StartupStep};
 
 /// What the speed charts show, as the engine keeps it.
 pub use bolttorrent_core::{ChartSpan, History, UploadDays, WindowShare};
