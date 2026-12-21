@@ -53,6 +53,11 @@ items into the signed update file. -->
   check had found; the progress on the taskbar button (on the Dock icon on a Mac) leaves it out. A state cut
   short in Classic's narrow Status column shows in full under the pointer. That column is a little wider by default,
   so "Waiting for check" and "Waiting to load" read whole in it.
+- New in Settings → Privacy: **Use the system proxy (HTTP_PROXY, HTTPS_PROXY)**, off by default. Turned on, trackers,
+  .torrent links, RSS, search, search plugins and updates go through the proxy those variables set for all
+  programs; links to this computer still go straight. A SOCKS5 proxy in the settings comes first for trackers and
+  links, and seeding through the VPN never uses it. In the Web API it is `bolttorrent_use_system_proxy` of
+  `app/preferences`.
 
 ### Fixed
 
@@ -86,7 +91,8 @@ items into the signed update file. -->
 - BoltTorrent no longer goes through a proxy that the HTTP_PROXY or HTTPS_PROXY variable sets for all programs:
   trackers, .torrent links, RSS, search, search plugins and updates go straight out, the same way as the peers of
   the download, as in qBittorrent. Before, they went through that proxy while the peers went around it. A SOCKS5
-  proxy in BoltTorrent's settings works as before.
+  proxy in BoltTorrent's settings works as before, and **Use the system proxy** in Settings → Privacy brings the old
+  way back.
 - Creating a torrent no longer fails now and then with "Access is denied" while another program looks at the new
   .torrent file, such as the antivirus or a Web API client waiting for it.
 

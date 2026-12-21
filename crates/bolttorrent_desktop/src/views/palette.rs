@@ -435,7 +435,7 @@ fn section_keywords(s: SettingsSection) -> &'static str {
             "vpn adapter kill switch dht utp encryption port upnp nat-pmp lsd tracker announce tier embedded i2p sam b32 mixed tunnels pex адаптер сеть шифрование порт роутер трекер туннели"
         }
         SettingsSection::Privacy => {
-            "blocklist proxy socks anonymous ban cidr range прокси приватность блокировка диапазон анонимный"
+            "blocklist proxy socks system http_proxy https_proxy anonymous ban cidr range прокси системный приватность блокировка диапазон анонимный"
         }
         SettingsSection::Search => "torznab jackett prowlarr indexers plugins python tabs индексаторы поиск плагины",
         SettingsSection::Rss => super::settings::RSS_KEYWORDS,

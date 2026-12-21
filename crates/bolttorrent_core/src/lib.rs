@@ -39,7 +39,8 @@ pub use engine::{
 };
 pub use i2p::{I2pSettings, I2pState, I2pView};
 pub use miles::copy_milestones;
-pub use netx::{BanRule, NetExtras, NetExtrasStatus, NetExtrasView};
+pub use librqbit::{EnvProxy, HttpRoute};
+pub use netx::{BanRule, HttpUser, NetExtras, NetExtrasStatus, NetExtrasView, http_route};
 pub use preflight::{Analysis, analyze};
 pub use share::{LimitChoice, SeedLimits, ShareAction, ShareSettings, ShareTry};
 pub use speed_rules::{AltSpeed, PeerRules};

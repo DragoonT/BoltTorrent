@@ -158,7 +158,8 @@ rearranged.
 - I2P through a SAM v3 bridge (i2pd or Java I2P): I2P trackers and peers, mixed mode, I2P peer
   exchange, tunnel settings, a persistent `.b32.i2p` address
 - An IP blocklist (a URL or a file, P2P/eMule format), banning a peer, an IP, a CIDR block or a range,
-  a SOCKS5 proxy (with it set, no torrent traffic of the regular network goes around it)
+  a SOCKS5 proxy (with it set, no torrent traffic of the regular network goes around it); the system
+  proxy of HTTP_PROXY and HTTPS_PROXY only when you turn it on, never for seeding through the VPN
 - Peer table with qBittorrent's flags and legend, client, TCP or uTP, encryption, progress, relevance,
   the files a peer has, our contribution and, when switched on, the peer's country (DB-IP Lite) and
   host name; add peers by hand

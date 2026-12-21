@@ -1957,6 +1957,7 @@ async fn preferences_sent_back_as_they_came_change_nothing() {
     assert_eq!(prefs["proxy_hostname_lookup"], true);
     assert_eq!(prefs["file_log_enabled"], false);
     assert_eq!(prefs["resolve_peer_host_names"], true);
+    assert_eq!(prefs["bolttorrent_use_system_proxy"], false);
     // Quiet mode holds the upload though nobody set a limit for it
     assert_ne!(prefs["alt_up_limit"], 0);
     let send = async |v: &Value| t.post("app/setPreferences", &[("json", &v.to_string())]).await;
@@ -2011,6 +2012,7 @@ async fn preferences_that_were_only_for_show_act() {
         "proxy_username": "me",
         "proxy_password": "a b@c",
         "proxy_hostname_lookup": false,
+        "bolttorrent_use_system_proxy": true,
         "max_active_downloads": -1,
         "scan_dirs": {},
     });
@@ -2022,6 +2024,7 @@ async fn preferences_that_were_only_for_show_act() {
     }
     let s = t.state.engine.snapshot().settings.clone();
     assert_eq!(s.intake_proxy.as_deref(), Some("socks5://me:a%20b%40c@127.0.0.1:1080"));
+    assert!(s.net.system_proxy);
     assert!(s.max_active_downloads > 1000);
     assert!(s.move_completed_files);
     assert!(std::path::Path::new(&logs).join("bolttorrent.log").exists());
