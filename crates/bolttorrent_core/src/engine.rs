@@ -1448,6 +1448,73 @@ impl Engine {
         self.on_rt(async move { sh.add_trackers(&hash, urls).await })
     }
 
+    /// Replace an announce address in its own tier. Look up personal keys here, under the
+    /// same lock as the edit, so the Web API never needs a list of unmasked addresses.
+    pub fn edit_tracker_url(
+        &self,
+        hash: &str,
+        old: &str,
+        new: &str,
+    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
+        let sh = self.shared.clone();
+        let (hash, old, new) = (hash.to_owned(), old.to_owned(), new.to_owned());
+        self.on_rt(async move {
+            let _guard = sh.op_lock.lock().await;
+            let seed = sh.seed(&hash)?;
+            let meta = sh.metainfo(&hash)?;
+            let mut list = configured_trackers(&seed, &meta);
+            let old = tracker_address(&list, seed.kind, &old)?.context("Tracker not found")?.to_owned();
+            ensure!(
+                parse_tracker_url(&new).is_some() && !new.contains('…')
+                    && (seed.kind != Kind::Air || !is_retracker(&new)),
+                "New tracker URL is invalid"
+            );
+            ensure!(!list.iter().any(|t| t.url == new), "New tracker URL already exists");
+            for entry in list.iter_mut().filter(|t| t.url == old) {
+                entry.url.clone_from(&new);
+            }
+            sh.apply_trackers(&seed, list).await
+        })
+    }
+
+    /// Resolve every mask before removing anything, including for a request spanning torrents.
+    pub fn remove_tracker_urls(
+        &self,
+        hashes: Vec<String>,
+        urls: Vec<String>,
+    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
+        let sh = self.shared.clone();
+        self.on_rt(async move {
+            let _guard = sh.op_lock.lock().await;
+            let mut changes = Vec::new();
+            for hash in hashes {
+                let seed = sh.seed(&hash)?;
+                let meta = sh.metainfo(&hash)?;
+                let mut list = configured_trackers(&seed, &meta);
+                let mut remove = HashSet::new();
+                for url in &urls {
+                    if let Some(address) = tracker_address(&list, seed.kind, url)? {
+                        remove.insert(address.to_owned());
+                    }
+                }
+                if remove.is_empty() {
+                    continue;
+                }
+                list.retain(|t| !remove.contains(&t.url));
+                ensure!(
+                    seed.kind != Kind::Air || !meta.private || list.iter().any(|t| !is_retracker(&t.url)),
+                    "This private torrent needs at least one tracker"
+                );
+                changes.push((seed, list));
+            }
+            ensure!(!changes.is_empty(), "All urls were not found");
+            for (seed, list) in changes {
+                sh.apply_trackers(&seed, list).await?;
+            }
+            Ok(())
+        })
+    }
+
     /// Removes the tracker with this address (`TrackerListRow::id`), wherever it stands in the
     /// list by now. What it gives back puts the tracker in its place again
     /// (`restore_tracker`).
@@ -5698,6 +5765,31 @@ fn configured_trackers(seed: &Seed, meta: &Metainfo) -> Vec<TrackerEntry> {
             })
             .collect()
     })
+}
+
+/// A real URL must match exactly, even when it differs only in its passkey. The text
+/// returned by `trackers` is also accepted if it names just one distinct visible URL.
+fn tracker_address<'a>(
+    list: &'a [TrackerEntry],
+    kind: Kind,
+    requested: &str,
+) -> anyhow::Result<Option<&'a str>> {
+    let masked = requested.contains('…');
+    let mut found = None;
+    for t in list {
+        if t.url != requested && !(masked && sanitize(&t.url) == requested) {
+            continue;
+        }
+        if kind == Kind::Air && is_retracker(&t.url) {
+            continue;
+        }
+        ensure!(
+            found.is_none_or(|url| url == t.url),
+            "Ambiguous tracker address. Supply the full tracker URL"
+        );
+        found = Some(t.url.as_str());
+    }
+    Ok(found)
 }
 
 /// What names a tracker to the window: its address in a number, since the address itself may
