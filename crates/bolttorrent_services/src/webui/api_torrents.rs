@@ -126,20 +126,17 @@ pub async fn call(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
             let (hashes, all) = ctx.hashes()?;
             Ctx::answer(all, engine.recheck_many(hashes).await?)
         }
-        // BoltTorrent's own (issue #10): qBittorrent has no line of checks to skip. Air checks
-        // as soon as it starts, so its torrents are left out rather than refused.
+        // BoltTorrent's own (issues #10, #17): qBittorrent has no line of checks to skip. Air's
+        // torrents wait in the same line as the downloads. Unknown hashes are left out rather
+        // than refused.
         "checkFirst" => {
             let (hashes, _) = ctx.hashes()?;
             let snap = engine.snapshot();
-            let intake: Vec<String> = hashes
+            let known: Vec<String> = hashes
                 .into_iter()
-                .filter(|h| {
-                    snap.torrents.iter().any(|t| {
-                        &t.info_hash == h && t.kind == bolttorrent_core::Kind::Intake
-                    })
-                })
+                .filter(|h| snap.torrents.iter().any(|t| &t.info_hash == h))
                 .collect();
-            engine.check_first(intake).await?;
+            engine.check_first(known).await?;
             Ok(Reply::ok())
         }
         "reannounce" => {

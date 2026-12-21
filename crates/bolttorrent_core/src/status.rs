@@ -60,8 +60,8 @@ pub enum SeedState {
     Checking {
         fraction: f32,
     },
-    /// Its files wait for their check: only a few are checked at once
-    /// (`Behaviour::max_checking`), the ones the user asked for first.
+    /// Its files wait for their check: only a few are checked at once, downloads and Air
+    /// together (`Behaviour::max_checking`), the ones the user asked for first, then Air's.
     CheckWaiting,
     /// The files are on their way to another folder: neither seeding nor downloading
     /// meanwhile. `fraction` is 0.0..=1.0.

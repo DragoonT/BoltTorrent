@@ -69,6 +69,8 @@ mod batch;
 pub use batch::{Batch, TorrentMeta};
 mod blocklist;
 mod checking;
+/// The one line of checks of both sessions (issue #17).
+mod check_queue;
 mod extras;
 mod i2p_api;
 mod qb_disk;
@@ -354,9 +356,13 @@ struct Shared {
     /// as it is instead of reading samples of every file again (issue #6); a recheck, an error
     /// or another folder ends it.
     verified: Mutex<HashMap<String, PathBuf>>,
-    /// Downloads waiting for their check that the user asked for (added, rechecked, started,
+    /// Torrents waiting for their check that the user asked for (added, rechecked, started,
     /// "Check first"): they get the next free check before the background ones (issue #10).
     check_first: Mutex<HashSet<String>>,
+    /// Paused torrents whose files are checked all the same when their turn comes, and that
+    /// stay paused after: Air's paused ones at every start, a download rechecked while it stood
+    /// paused or at its limits (issue #17, `check_queue.rs`).
+    paused_checks: Mutex<HashSet<String>>,
     /// Downloads attached with a saved bitfield: their check reads a sample, not every piece,
     /// so they go before the full checks and seed again within minutes (issue #6).
     has_fastresume: Mutex<HashSet<String>>,
@@ -540,6 +546,7 @@ impl Engine {
             held_restarts: Mutex::new(HeldRestarts::default()),
             verified: Mutex::new(HashMap::new()),
             check_first: Mutex::new(HashSet::new()),
+            paused_checks: Mutex::new(HashSet::new()),
             has_fastresume: Mutex::new(HashSet::new()),
             intake_load: Mutex::new(Default::default()),
             snap_tx,
@@ -626,8 +633,9 @@ impl Engine {
         self.shared.snap_tx.subscribe()
     }
 
-    /// "Check first": downloads waiting for their check get the next free ones, before the
-    /// checks that run in the background (issue #10). Those not waiting are only marked.
+    /// "Check first": torrents waiting for their check, downloads or Air's, get the next free
+    /// ones, before the checks that run in the background (issues #10, #17). Those not waiting
+    /// are only marked.
     pub fn check_first(
         &self,
         hashes: Vec<String>,
@@ -635,19 +643,23 @@ impl Engine {
         let sh = self.shared.clone();
         self.on_rt(async move {
             let _guard = sh.op_lock.lock().await;
+            let mut kinds = Vec::new();
             for hash in &hashes {
-                ensure!(
-                    sh.seed(hash)?.kind == Kind::Intake,
-                    "Air checks its files as soon as it starts: there is no line to skip"
-                );
+                let kind = sh.seed(hash)?.kind;
+                if !kinds.contains(&kind) {
+                    kinds.push(kind);
+                }
             }
             for hash in &hashes {
                 sh.check_soon(hash);
             }
             // One the start has not loaded yet goes in now, to wait for its check first.
             sh.load_now(&hashes).await;
-            let session = sh.session(Kind::Intake);
-            sh.finish_action(Kind::Intake, session.as_ref()).await
+            for kind in kinds {
+                let session = sh.session(kind);
+                sh.finish_action(kind, session.as_ref()).await?;
+            }
+            Ok(())
         })
     }
 
@@ -1784,29 +1796,6 @@ const TREND_EVERY: Duration = Duration::from_secs(600);
 /// `op_lock` before it gives up this second and only publishes.
 const TICK_LOCK_WAIT: Duration = Duration::from_millis(400);
 
-/// A download waiting for its check, as `checks_to_start` sees it.
-#[derive(Clone, Copy, Debug, Default)]
-struct CheckWait {
-    /// The user asked for it: added, rechecked, started or "Check first".
-    asked: bool,
-    /// It has a saved bitfield: its check reads a sample, not every piece.
-    sample: bool,
-    /// Its bitfield was confirmed in this run: it reads nothing and takes no check.
-    trusted: bool,
-}
-
-/// Which of the waiting downloads (indices, in the order of the list) start their check now,
-/// with `running` checks under way and at most `max` at once: every trusted one, then the free
-/// places to the ones the user asked for, then to the short checks, then to the full ones.
-fn checks_to_start(waiting: &[CheckWait], running: usize, max: usize) -> Vec<usize> {
-    let mut start: Vec<usize> = (0..waiting.len()).filter(|&i| waiting[i].trusted).collect();
-    let mut rest: Vec<usize> = (0..waiting.len()).filter(|&i| !waiting[i].trusted).collect();
-    // Stable: within a class the order of the list stays.
-    rest.sort_by_key(|&i| (!waiting[i].asked, !waiting[i].sample));
-    start.extend(rest.into_iter().take(max.saturating_sub(running)));
-    start
-}
-
 /// Restarts of the sessions put off while settings change together.
 #[derive(Default)]
 struct HeldRestarts {
@@ -2725,6 +2714,8 @@ impl Shared {
             // Before `encryption`: its lock of the store lasts to the end of this expression.
             peer_rules: self.session_rules(Kind::Air),
             max_connected_peers: self.peer_limit_global(),
+            // As Intake's: the one line of checks of both sessions decides (`check_queue.rs`).
+            concurrent_init_limit: Some(crate::behaviour::MAX_CHECKING as usize),
             encryption: self.store.lock().settings.air_encryption,
             ..Default::default()
         };
@@ -2904,8 +2895,9 @@ impl Shared {
             peer_rules: settings.rules.for_session(Kind::Intake),
             shared_upload_limit: Some(self.upload_limiter.clone()),
             max_connected_peers: settings.peer_limit_global.map(|n| n as usize),
-            // The engine lets as many checks start as the setting says (`queue_checks`); the
-            // library's own slots only stand above that, so the setting needs no restart.
+            // The engine lets as many checks start as the setting says, in both sessions together
+            // (`check_queue.rs`); the library's own slots only stand above that, so the setting
+            // needs no restart.
             concurrent_init_limit: Some(crate::behaviour::MAX_CHECKING as usize),
             // Peers and HTTP trackers through the proxy; what cannot go through it is off
             // (`IntakeNet`), udp:// trackers are skipped (`session_trackers`). Air never gets one.
@@ -3831,14 +3823,11 @@ impl Shared {
                     .to_owned(),
             ),
             overwrite: true,
-            paused: intake || seed.paused,
+            // Every check, Air's too, waits for its turn in the line of checks (issue #17): the
+            // queue starts it, or starts it paused (`paused_checks`).
+            paused: true,
             seed_only: !intake,
-            defer_initial_check: intake
-                && !(recheck
-                    && matches!(
-                        seed.pause_reason,
-                        Some(PauseReason::Manual | PauseReason::Ratio)
-                    )),
+            defer_initial_check: true,
             only_files,
             initial_peers,
             storage_factory: layout.map(|l| crate::disk::DiskStorageFactory::new(l).boxed()),
@@ -3862,7 +3851,25 @@ impl Shared {
                     .is_some_and(|folder| *folder == seed.folder),
             ..Default::default()
         };
-        let checking = !options.paused || !options.defer_initial_check;
+        // Paused, its files are checked all the same, as before the line: Air's paused ones at
+        // every start, a download rechecked while it stood paused or at its limits.
+        let check_paused = if intake {
+            recheck
+                && matches!(
+                    seed.pause_reason,
+                    Some(PauseReason::Manual | PauseReason::Ratio)
+                )
+        } else {
+            seed.paused
+        };
+        {
+            let mut paused_checks = self.paused_checks.lock();
+            if check_paused {
+                paused_checks.insert(seed.info_hash.clone());
+            } else {
+                paused_checks.remove(&seed.info_hash);
+            }
+        }
         if intake {
             // A saved bitfield makes a short check, which the queue of checks lets go before the
             // full ones.
@@ -3884,14 +3891,6 @@ impl Shared {
             && let Some(handle) = handle
         {
             handle.set_high_priority_files(&seed.high_files);
-        }
-        if checking {
-            self.telemetry
-                .lock()
-                .observed
-                .entry(seed.info_hash.clone())
-                .or_default()
-                .checking = true;
         }
         Ok(())
     }
@@ -3939,6 +3938,7 @@ impl Shared {
             // The same torrent added again later is checked as any new one.
             self.verified.lock().remove(hash);
             self.check_first.lock().remove(hash);
+            self.paused_checks.lock().remove(hash);
             self.remove_locked(hash, delete_files, attended).await?
         };
         self.delete_content(deletion).await
@@ -4953,6 +4953,7 @@ impl Shared {
             if has_pieces || errored {
                 // Its check is over: no longer first in line for one.
                 self.check_first.lock().remove(&seed.info_hash);
+                self.paused_checks.lock().remove(&seed.info_hash);
             }
             let seeding = matches!(stats.state, TorrentStatsState::Live)
                 && stats.finished
@@ -5243,10 +5244,7 @@ impl Shared {
                     self.record_fault(&seed, e.context("Could not pause torrent"));
                 }
             }
-            let resume = match kind {
-                Kind::Intake => self.queue_checks(session, resume, max_checking),
-                Kind::Air => resume,
-            };
+            let resume = self.queue_checks(kind, session, resume, max_checking);
             for (seed, handle) in resume {
                 // One waiting for its check is let through: the user may have asked for it.
                 if kind == Kind::Intake
@@ -5274,61 +5272,7 @@ impl Shared {
         changed
     }
 
-    /// Of the downloads the queue lets run, those that still have to check their files start
-    /// as checks become free, at most `max` at once (issues #6, #10). First the ones the user
-    /// asked for, then those with a saved bitfield (a short sample: they seed again within
-    /// minutes), then the full checks in the order of the list. One whose saved bitfield this
-    /// run confirmed reads nothing and goes at once. A check already running is never paused
-    /// for another: it would start again from the first piece.
-    fn queue_checks(
-        &self,
-        session: &Arc<Session>,
-        resume: Vec<(Seed, Arc<ManagedTorrent>)>,
-        max: usize,
-    ) -> Vec<(Seed, Arc<ManagedTorrent>)> {
-        let waits = |h: &ManagedTorrent| {
-            h.with_state(|s| matches!(s, ManagedTorrentState::Initializing(_)))
-        };
-        let (mut checks, mut go): (Vec<_>, Vec<_>) =
-            resume.into_iter().partition(|(_, h)| waits(h));
-        if checks.is_empty() {
-            return go;
-        }
-        let verified = self.verified.lock().clone();
-        let trusted =
-            |seed: &Seed| verified.get(&seed.info_hash).is_some_and(|f| *f == seed.folder);
-        let trusted_hashes: HashSet<Id20> = verified
-            .keys()
-            .filter_map(|h| Id20::from_str(h).ok())
-            .collect();
-        let running = session.with_torrents(|all| {
-            all.filter(|(_, t)| {
-                !t.is_paused() && waits(t) && !trusted_hashes.contains(&t.info_hash())
-            })
-            .count()
-        });
-        let first = self.check_first.lock().clone();
-        let fastresume = self.has_fastresume.lock().clone();
-        let waiting: Vec<CheckWait> = checks
-            .iter()
-            .map(|(seed, _)| CheckWait {
-                asked: first.contains(&seed.info_hash),
-                sample: fastresume.contains(&seed.info_hash),
-                trusted: trusted(seed),
-            })
-            .collect();
-        let start: HashSet<usize> = checks_to_start(&waiting, running, max).into_iter().collect();
-        go.extend(
-            checks
-                .drain(..)
-                .enumerate()
-                .filter(|(i, _)| start.contains(i))
-                .map(|(_, c)| c),
-        );
-        go
-    }
-
-    /// The user asked for these downloads: their check (when they wait for one) comes next.
+    /// The user asked for these torrents: their check (when they wait for one) comes next.
     fn check_soon(&self, hash: &str) {
         self.check_first.lock().insert(hash.to_owned());
     }
@@ -6377,31 +6321,6 @@ mod tests {
         sh.end_load();
         sh.publish();
         assert_eq!(states(&engine)[1], S::Queued);
-    }
-
-    /// The free checks go to what the user asked for, then to the short checks of torrents with a
-    /// saved bitfield, then to the full ones in the list's order; trusted ones take none, and a
-    /// running check is never made room for (issues #6, #10).
-    #[test]
-    fn checks_start_in_the_users_order_and_never_more_than_the_limit() {
-        let w = |asked, sample, trusted| CheckWait {
-            asked,
-            sample,
-            trusted,
-        };
-        let full = w(false, false, false);
-        let short = w(false, true, false);
-        let asked = w(true, false, false);
-        let trusted = w(false, false, true);
-        let waiting = [full, short, full, asked, trusted, short];
-        assert_eq!(checks_to_start(&waiting, 0, 3), [4, 3, 1, 5]);
-        assert_eq!(checks_to_start(&waiting, 1, 3), [4, 3, 1]);
-        // Every place taken: only the trusted one goes; more running than the limit (the
-        // setting was lowered) is no reason to stop any.
-        assert_eq!(checks_to_start(&waiting, 3, 3), [4]);
-        assert_eq!(checks_to_start(&waiting, 5, 3), [4]);
-        assert_eq!(checks_to_start(&[full, full, full], 0, 2), [0, 1]);
-        assert!(checks_to_start(&[], 0, 3).is_empty());
     }
 
     /// Settings changed together put their restarts off and restart each session once; a hold
