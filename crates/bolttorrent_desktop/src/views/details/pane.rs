@@ -969,7 +969,7 @@ impl DetailsView {
             .gap(px(12.))
             .child(buttons);
         if t.kind == Kind::Intake {
-            bar = bar.child(div().child(self.render_ratio(t, p, cx)).mt(px(-14.)));
+            bar = bar.child(div().child(self.render_ratio(t, p, window, cx)).mt(px(-14.)));
         }
         out.child(bar).into_any_element()
     }

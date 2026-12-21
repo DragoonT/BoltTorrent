@@ -14,7 +14,7 @@ use crate::{
 
 /// How wide `text` is drawn in the text font at `size` and `weight`: to tell whether a name is
 /// cut short, and which parts of a row of controls still fit before it is laid out.
-pub fn text_width(window: &mut Window, text: &str, size: Pixels, weight: FontWeight) -> f32 {
+pub fn text_width(window: &Window, text: &str, size: Pixels, weight: FontWeight) -> f32 {
     let mut f = font(theme::font_text());
     f.weight = weight;
     let run = TextRun {

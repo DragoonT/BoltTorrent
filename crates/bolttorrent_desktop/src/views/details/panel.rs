@@ -1676,7 +1676,7 @@ impl DetailsView {
         if Self::at_work(t) || self.moved_lately(t, cx) {
             body = body.child(self.panel_chart(t, p, top(), cx));
         }
-        body = body.child(self.panel_facts(t, p, top(), cx));
+        body = body.child(self.panel_facts(t, p, top(), window, cx));
         body = body.child(self.panel_where(t, p, top(), cx));
         if self.info.is_some() {
             body = body.child(self.panel_about(t, p, top(), cx));
@@ -2284,6 +2284,7 @@ impl DetailsView {
         t: &Torrent,
         p: &Palette,
         top: f32,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let now = unix_now();
@@ -2414,7 +2415,7 @@ impl DetailsView {
         }
         let mut s = sec(L("Torrent", "Раздача"), None, top, p).child(rows(items, p));
         if t.kind == Kind::Intake {
-            s = s.child(self.render_ratio(t, p, cx));
+            s = s.child(self.render_ratio(t, p, window, cx));
         }
         s.into_any_element()
     }

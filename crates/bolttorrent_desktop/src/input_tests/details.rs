@@ -762,3 +762,48 @@ fn tablos_files_follow_their_order_and_turn_round(cx: &mut TestAppContext) {
     let small_first = sizes(&mut w);
     assert!(small_first.is_sorted(), "{small_first:?}");
 }
+
+/// How wide `text` is drawn at `size` in the window's text font.
+fn text_w(w: &mut Win, text: &str, size: f32, weight: gpui_kit::FontWeight) -> gpui_kit::Pixels {
+    w.cx.update(|window, _| {
+        px(crate::views::tablo::text_width(window, text, crate::theme::fs(size), weight))
+    })
+}
+
+/// Tablo's panel in both languages, in a narrow, a middle and a wide window: the words of a
+/// download's share limit stand on one line, beside its buttons or above them, never a word to
+/// a line nor a word broken in two.
+#[gpui_kit::test]
+fn the_share_limits_words_keep_whole(cx: &mut TestAppContext) {
+    use crate::i18n::L;
+    let _lang = crate::i18n::TEST_LOCK.lock();
+    for (lang, width) in [
+        (Lang::Ru, 960.),
+        (Lang::En, 960.),
+        (Lang::Ru, 1100.),
+        (Lang::En, 1100.),
+        (Lang::Ru, 1480.),
+        (Lang::En, 1480.),
+    ] {
+        let at = format!("{lang:?}, {width} wide");
+        crate::i18n::set_lang(lang);
+        let mut w = open(cx, Look::Tablo);
+        w.cx.simulate_resize(gpui_kit::size(px(width), px(1000.)));
+        column(&mut w, DetailsTab::Overview, |t| t.kind == Kind::Intake && !t.finished);
+        w.tick_until("the share limit is drawn", |w| w.drawn("dt-ratio-label"));
+        let words = w.cx.debug_bounds("dt-ratio-label").unwrap();
+        let seg = w.cx.debug_bounds("dt-ratio-seg").unwrap();
+        let label = L("After download, seed up to", "Раздавать после загрузки до");
+        let need = text_w(&mut w, label, 13., gpui_kit::FontWeight::NORMAL);
+        assert!(
+            words.size.width + px(0.5) >= need,
+            "{at}: the words have {:?} of the {need:?} they take on one line",
+            words.size.width
+        );
+        assert!(
+            words.bottom() <= seg.top() || words.right() <= seg.left(),
+            "{at}: the words and the buttons overlap: {words:?} {seg:?}"
+        );
+    }
+    crate::i18n::set_lang(Lang::En);
+}

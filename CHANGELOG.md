@@ -90,6 +90,8 @@ items into the signed update file. -->
   end of the bar's colour runs under the digits, the digits on the colour turn dark or white to suit it (dark on the
   yellow of a check) and those on the empty part keep the colour of the text. It was white with a thin rim and hard
   to read.
+- In Tablo's narrow details panel the words "After download, seed up to" no longer break in the middle of a word or
+  stand one word to a line: where they do not fit beside the 1× 2× 3× ∞ buttons, they stand on a line above them.
 
 ### Licence
 
