@@ -165,6 +165,67 @@ impl Shared {
         Ok(None)
     }
 
+    /// The first of `part` (some files of a download, in `folder`) that Air or another download
+    /// of the list has as well, with its name: issue #34 deletes no file from under a torrent.
+    pub(super) fn used_elsewhere(
+        &self,
+        folder: &Path,
+        part: &Metainfo,
+    ) -> anyhow::Result<Option<(PathBuf, String)>> {
+        let root = path_key(folder)?;
+        let wanted: HashSet<PathBuf> = download_names(&root, part).collect();
+        // By the name the file has in the torrent, not by the key it is compared by.
+        let shown = |key: &Path| {
+            part.paths()
+                .map(|(rel, _)| rel)
+                .find(|rel| {
+                    crate::disk::both_names(rel)
+                        .iter()
+                        .any(|name| normalize_path_case(root.join(name).as_os_str()) == key)
+                })
+                .map_or_else(|| key.to_owned(), |rel| folder.join(rel))
+        };
+        let air = self.air_files();
+        if let Some((key, name)) = wanted.iter().find_map(|k| Some((k, air.owner(k)?))) {
+            return Ok(Some((shown(key), name.to_owned())));
+        }
+        let moving = self.moving.lock().clone();
+        let others: Vec<Seed> = self
+            .store
+            .lock()
+            .seeds
+            .iter()
+            .filter(|s| s.kind == Kind::Intake && s.info_hash != part.info_hash)
+            .cloned()
+            .collect();
+        for seed in &others {
+            let split = seed.split.as_ref().map(|s| (&s.folder, Some(&s.files)));
+            let folders = std::iter::once((&seed.folder, None))
+                .chain(split)
+                .chain(moving.get(&seed.info_hash).map(|f| (f, None)));
+            for (other, only) in folders {
+                let other = path_key(other)?;
+                if !root.starts_with(&other) && !other.starts_with(&root) {
+                    continue;
+                }
+                let meta = self
+                    .metainfo(&seed.info_hash)
+                    .or_else(|_| read_seed_metainfo(seed).map(|(_, meta)| Arc::new(meta)))
+                    .with_context(|| {
+                        format!("The files of \"{}\" are not known", seed.shown_name())
+                    })?;
+                let shared = match only {
+                    Some(files) => split_names(&other, &meta, files).find(|p| wanted.contains(p)),
+                    None => download_names(&other, &meta).find(|p| wanted.contains(p)),
+                };
+                if let Some(path) = shared {
+                    return Ok(Some((shown(&path), seed.shown_name().to_owned())));
+                }
+            }
+        }
+        Ok(None)
+    }
+
     pub(super) fn air_files(&self) -> Arc<Owned> {
         let remembered = self.air_files.lock().clone();
         remembered.unwrap_or_else(|| Arc::new(self.files_for_kind(Kind::Air)))

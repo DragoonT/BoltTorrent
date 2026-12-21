@@ -356,18 +356,29 @@ impl Shared {
             "Files seeded in Air are never renamed. Air seeds your originals as they are"
         );
         self.ensure_not_moving(hash)?;
+        self.ensure_drop_over(hash)?;
         self.ensure_no_leftover(hash)?;
         let meta = match self.metainfo(hash) {
             Ok(meta) => meta,
             Err(_) => Arc::new(read_seed_metainfo(&seed)?.1),
         };
-        let moved = disk::plan_rename(&meta, &from, &new_name)?;
+        // By the names the list shows: a file deleted from the disk (issue #34) has only a small
+        // file there, which keeps its name. It gets the new one in the list, for when it is back.
+        let mut named = (*meta).clone();
+        for file in &mut named.files {
+            file.path = meta.own_path(file).to_vec();
+        }
+        let moved = disk::plan_rename(&named, &from, &new_name)?;
         if moved.is_empty() {
             return Ok(());
         }
         let mut renamed = (*meta).clone();
         let mut changes = Vec::new();
         for (index, path) in &moved {
+            if let Some(gone) = renamed.deleted.get_mut(index) {
+                gone.path.clone_from(path);
+                continue;
+            }
             let file = renamed
                 .files
                 .iter_mut()

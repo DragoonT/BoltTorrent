@@ -11,6 +11,7 @@ mod writer;
 
 use anyhow::Context;
 pub use librqbit::EncryptionMode;
+use librqbit::KeptEnds;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -596,6 +597,10 @@ pub struct Seed {
     /// Intake: files renamed from the window, by file index: the new path inside `folder`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub renames: BTreeMap<usize, Vec<String>>,
+    /// Intake: files deleted from the disk while the rest is seeded (issue #34), by file index:
+    /// what is kept of each for the files it shares pieces with (`disk::kept_path`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub deleted_files: BTreeMap<usize, KeptEnds>,
     /// Intake, while it downloads into the folder for incomplete downloads: the folder it
     /// moves to when finished (multi-file torrents keep their own folder inside it).
     #[serde(default, skip_serializing_if = "Option::is_none")]

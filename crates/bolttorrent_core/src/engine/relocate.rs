@@ -14,7 +14,9 @@
 //! (`download_rest`). The folder is the user's: never removed, not moved when finished, no
 //! category folder (`Seed::folder_by_hand`).
 
-use librqbit::{CheckedPieces, NameRules, ReadOnlyCheck};
+use std::collections::BTreeMap;
+
+use librqbit::{CheckedPieces, KeptEnds, NameRules, ReadOnlyCheck};
 
 use super::{batch::Which, *};
 use crate::{
@@ -129,6 +131,33 @@ fn look(meta: &Metainfo, chosen: &Path, marked: bool) -> (PathBuf, Vec<Spot>) {
         Some((folder, spots, _)) => (folder, spots),
         None => (chosen.to_owned(), Vec::new()),
     }
+}
+
+/// The files of `seed` deleted from the disk (issue #34) that stay deleted in `folder`: a whole
+/// one that lies there under its own name is an ordinary file of the torrent again. `meta` and
+/// `spots` get the small file with what is kept of each of the others, when it came along.
+fn still_deleted(
+    seed: &Seed,
+    meta: &mut Metainfo,
+    folder: &Path,
+    spots: &mut [Spot],
+) -> BTreeMap<usize, KeptEnds> {
+    let mut kept = seed.deleted_files.clone();
+    kept.retain(|index, _| !spots.iter().any(|s| s.index == *index && s.sized));
+    crate::disk::apply_deleted(meta, &kept);
+    for spot in spots.iter_mut() {
+        let Some(ends) = kept.get(&spot.index) else {
+            continue;
+        };
+        let small: PathBuf = crate::disk::kept_path(&meta.info_hash, spot.index).iter().collect();
+        let small = folder.join(small);
+        let there = std::fs::symlink_metadata(&small);
+        spot.path = there
+            .is_ok_and(|m| m.is_file() && ends.stored() > 0 && m.len() >= ends.stored())
+            .then_some(small);
+        spot.sized = false;
+    }
+    kept
 }
 
 /// The files that count: chosen and not empty.
@@ -337,8 +366,8 @@ impl Shared {
         // Looking at the folder and opening its files may take a while: outside the lock.
         let s = seed.clone();
         let prepared = tokio::task::spawn_blocking(move || {
-            let (bytes, meta) = candidate_meta(&s)?;
-            let (folder, spots) = look(&meta, &chosen, intake);
+            let (bytes, mut meta) = candidate_meta(&s)?;
+            let (folder, mut spots) = look(&meta, &chosen, intake);
             let first = folder_look(&folder, &spots, s.only_files.as_deref());
             if intake {
                 ensure!(
@@ -357,13 +386,15 @@ impl Shared {
                     folder.display()
                 );
             }
+            let kept = still_deleted(&s, &mut meta, &folder, &mut spots);
             let by_index: HashMap<usize, PathBuf> = spots
                 .iter()
                 .filter_map(|s| Some((s.index, s.path.clone()?)))
                 .collect();
             let check = ReadOnlyCheck::new(bytes, NameRules::Utf8, |index, _| {
                 by_index.get(&index).cloned()
-            })?;
+            })?
+            .kept(kept);
             Ok::<_, anyhow::Error>((meta, folder, spots, check))
         })
         .await
@@ -372,7 +403,14 @@ impl Shared {
         let meta = Arc::new(meta);
         let job = Arc::new(Verifying {
             check,
-            files: meta.files.clone(),
+            files: meta
+                .files
+                .iter()
+                .map(|f| PreviewFile {
+                    path: meta.own_path(f).to_vec(),
+                    ..f.clone()
+                })
+                .collect(),
         });
 
         // Out of its session; the folder is held for it while it is read.
@@ -381,11 +419,14 @@ impl Shared {
             ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
             let now = self.seed(hash)?;
             ensure!(
-                now.folder == seed.folder && now.renames == seed.renames,
+                now.folder == seed.folder
+                    && now.renames == seed.renames
+                    && now.deleted_files == seed.deleted_files,
                 "The torrent changed meanwhile. Try again"
             );
             // Also while its files are checked in another folder already.
             self.ensure_not_moving(hash)?;
+            self.ensure_drop_over(hash)?;
             ensure!(
                 path_key(&folder)? != path_key(&now.folder)?,
                 "Its files are read from {} already. \"Check files\" checks them again",
@@ -482,7 +523,9 @@ impl Shared {
         let found = found_files(folder, read.spots, only, read.checked, read.infos);
         // What may have changed while it read: the torrent, Air's files, the other downloads.
         ensure!(
-            seed.folder == before.folder && seed.renames == before.renames,
+            seed.folder == before.folder
+                && seed.renames == before.renames
+                && seed.deleted_files == before.deleted_files,
             "The torrent changed while its files were checked. Nothing was changed"
         );
         self.check_place(&seed, folder, meta)?;
@@ -512,6 +555,7 @@ impl Shared {
             s.root = Some(if meta.multi_file { Root::Found } else { Root::None });
             s.names = crate::store::NAMES_NOW;
             s.split = None;
+            s.deleted_files = meta.deleted.iter().map(|(i, d)| (*i, d.kept)).collect();
             s.final_folder = None;
             s.move_due = false;
             s.done_due = false;

@@ -143,6 +143,11 @@ fn report_of(seed: &Seed) -> anyhow::Result<CompleteReport> {
         let on_disk = placed.and_then(|p| p.on_disk());
         let (found, unreadable) = match &on_disk {
             Some(path) => match librqbit::storage::regular_file_length(path) {
+                // Deleted (issue #34), and all that is kept of it is there: the pieces its
+                // neighbours share with it can be claimed.
+                Ok(Some(there)) if let Some(gone) = meta.deleted.get(&file.index) => {
+                    (Some(gone.kept.whole_length(file.length, there)), None)
+                }
                 Ok(found) => (found, None),
                 Err(e) => (None, Some(format!("{e:#}"))),
             },
@@ -150,7 +155,7 @@ fn report_of(seed: &Seed) -> anyhow::Result<CompleteReport> {
         };
         let entry = CompleteFile {
             index: file.index,
-            path: file.path.join("/"),
+            path: meta.own_path(file).join("/"),
             expected: file.length,
             chosen: seed
                 .only_files
@@ -325,6 +330,7 @@ impl Shared {
         );
         self.settle_held_move(hash, true)?;
         self.ensure_not_moving(hash)?;
+        self.ensure_drop_over(hash)?;
         let old = session.load_fastresume(id).await?;
         self.collect(seed.kind, &session);
         drop(handle);

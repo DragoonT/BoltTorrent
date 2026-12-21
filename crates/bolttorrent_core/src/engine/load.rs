@@ -415,6 +415,7 @@ impl Shared {
                 split.files.hash(&mut print);
             }
             seed.renames.hash(&mut print);
+            seed.deleted_files.keys().for_each(|index| index.hash(&mut print));
         }
         print.finish()
     }

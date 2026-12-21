@@ -32,7 +32,7 @@ use std::{
 
 use anyhow::{Context, bail, ensure};
 use librqbit::{
-    ManagedTorrentShared, TorrentMetadata,
+    KEPT_FOLDER, KeptEnds, ManagedTorrentShared, TorrentMetadata,
     storage::{
         BoxStorageFactory, StorageFactory, StorageFactoryExt, TorrentStorage,
         filesystem::{FilesystemStorageFactory, OurFileExt},
@@ -40,7 +40,7 @@ use librqbit::{
 };
 use parking_lot::{Mutex, RwLock, RwLockWriteGuard};
 
-use crate::preflight::{Metainfo, validate_component};
+use crate::preflight::{DeletedFile, Metainfo, validate_component};
 
 /// What qBittorrent appends to the name of a file that is not complete yet.
 pub const INCOMPLETE_EXT: &str = ".!qB";
@@ -157,6 +157,49 @@ pub(crate) fn apply_renames(meta: &mut Metainfo, renames: &BTreeMap<usize, Vec<S
     }
 }
 
+/// Where what is kept of the deleted file `index` of torrent `info_hash` is, in the folder the
+/// file was in. Two torrents may lie in one folder: the name tells them apart.
+pub(crate) fn kept_path(info_hash: &str, index: usize) -> Vec<String> {
+    let hash = info_hash.get(..16).unwrap_or(info_hash);
+    vec![KEPT_FOLDER.to_owned(), format!("{hash}-{index}.kept")]
+}
+
+/// Puts the small file of what is kept in the place of each file deleted from the disk
+/// (`Seed::deleted_files`): from here on that is the file of the torrent there. `meta.deleted`
+/// keeps its own path.
+pub(crate) fn apply_deleted(meta: &mut Metainfo, deleted: &BTreeMap<usize, KeptEnds>) {
+    for file in &mut meta.files {
+        if let Some(kept) = deleted.get(&file.index) {
+            let path = std::mem::replace(&mut file.path, kept_path(&meta.info_hash, file.index));
+            meta.deleted.insert(file.index, DeletedFile { path, kept: *kept });
+        }
+    }
+}
+
+/// Hides the folder with what is kept of deleted files, as the dot in its name does on a Mac.
+pub(crate) fn hide_kept_folder(folder: &Path) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt as _;
+        use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_HIDDEN, SetFileAttributesW};
+        let dir = folder.join(KEPT_FOLDER);
+        if let Ok(meta) = std::fs::symlink_metadata(&dir)
+            && meta.is_dir()
+            && meta.file_attributes() & FILE_ATTRIBUTE_HIDDEN == 0
+        {
+            // SAFETY: the path ends with a 0. A folder that stays visible does no harm.
+            unsafe {
+                SetFileAttributesW(
+                    wide(&dir).as_ptr(),
+                    meta.file_attributes() | FILE_ATTRIBUTE_HIDDEN,
+                )
+            };
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = folder;
+}
+
 fn key(path: &[String]) -> Vec<String> {
     path.iter().map(|c| c.to_lowercase()).collect()
 }
@@ -235,6 +278,9 @@ struct Place {
     /// Its path inside that folder.
     rel: PathBuf,
     length: u64,
+    /// Deleted from the disk (issue #34): `rel` has only these ends of it. It has one name
+    /// whatever the option for unfinished files, and no pass over the files touches it.
+    kept: Option<KeptEnds>,
     /// Where the storage found or created it; None until then.
     on_disk: Option<PathBuf>,
     /// It got its full size on disk, so it must not become sparse.
@@ -275,6 +321,8 @@ pub(crate) struct DiskLayout {
     /// `settle` is at work.
     settling: AtomicBool,
     preallocate: bool,
+    /// The files deleted from the disk with what is kept of each, and their full length.
+    kept: BTreeMap<usize, (KeptEnds, u64)>,
     incomplete_ext: AtomicBool,
     /// The engine has just found where the files are (`found_already`): the storage's `init`
     /// takes that instead of asking the disk again, once.
@@ -299,10 +347,16 @@ impl DiskLayout {
                 folder: folder.to_owned(),
                 rel: file.path.iter().collect(),
                 length: file.length,
+                kept: meta.deleted.get(&file.index).map(|d| d.kept),
                 on_disk: None,
                 preallocated: false,
             });
         }
+        let kept = meta
+            .files
+            .iter()
+            .filter_map(|f| Some((f.index, (meta.deleted.get(&f.index)?.kept, f.length))))
+            .collect();
         Arc::new(Self {
             folder: folder.to_owned(),
             places: Mutex::new(places),
@@ -311,6 +365,7 @@ impl DiskLayout {
             open: Mutex::new(Weak::new()),
             settling: AtomicBool::new(false),
             preallocate,
+            kept,
             incomplete_ext: AtomicBool::new(incomplete_ext),
             found: AtomicBool::new(false),
             changed: AtomicU64::new(0),
@@ -393,9 +448,24 @@ impl DiskLayout {
         slots
     }
 
+    /// Where `len` bytes at `offset` of file `index` are in the file on disk: the same place,
+    /// but for a file deleted from the disk (issue #34). An error for bytes that are gone: a
+    /// read of them never gives others.
+    fn place_in_file(&self, index: usize, offset: u64, len: usize) -> anyhow::Result<u64> {
+        match self.kept.get(&index) {
+            None => Ok(offset),
+            Some((kept, length)) => kept
+                .place(*length, offset, len as u64)
+                .context("the file was deleted from the disk"),
+        }
+    }
+
     /// Whichever of its two names the file has on disk, if any.
     fn find(&self, place: &Place) -> anyhow::Result<Option<PathBuf>> {
         let full = place.full();
+        if place.kept.is_some() {
+            return Ok(full.try_exists()?.then_some(full));
+        }
         let marked = with_incomplete_ext(&full);
         let has_full = full.try_exists()?;
         let has_marked = marked.try_exists()?;
@@ -436,7 +506,10 @@ impl DiskLayout {
         let meta = std::fs::metadata(path)
             .with_context(|| format!("Could not check {}", path.display()))?;
         ensure!(meta.is_file(), "{} is not a file", path.display());
-        Ok(Some(meta.len()))
+        Ok(Some(match place.kept {
+            Some(kept) => kept.whole_length(place.length, meta.len()),
+            None => meta.len(),
+        }))
     }
 
     fn open_for_reading(&self, index: usize) -> anyhow::Result<File> {
@@ -471,7 +544,7 @@ impl DiskLayout {
             None => {
                 // A new file gets the ending while the option is on.
                 let full = place.full();
-                if self.incomplete_ext.load(Ordering::SeqCst) {
+                if place.kept.is_none() && self.incomplete_ext.load(Ordering::SeqCst) {
                     with_incomplete_ext(&full)
                 } else {
                     full
@@ -502,6 +575,15 @@ impl DiskLayout {
                 return Err(e).with_context(|| format!("Could not open {}", path.display()));
             }
         };
+        if let Some(kept) = place.kept {
+            // Both ends have their place in it from the start: `length_on_disk` goes by its size.
+            if file.metadata()?.len() < kept.stored() {
+                file.set_len(kept.stored())?;
+            }
+            hide_kept_folder(&place.folder);
+            place.on_disk = Some(path);
+            return Ok(file);
+        }
         #[cfg(windows)]
         if !place.preallocated {
             librqbit::storage::filesystem::mark_file_sparse(&file);
@@ -651,7 +733,9 @@ impl DiskLayout {
         let mut problems = Vec::new();
         let mut places = self.places.lock();
         for (index, place) in places.iter_mut().enumerate() {
-            let Some(place) = place else { continue };
+            let Some(place) = place.as_mut().filter(|p| p.kept.is_none()) else {
+                continue;
+            };
             let Some(current) = &place.on_disk else {
                 continue;
             };
@@ -705,6 +789,10 @@ impl DiskLayout {
             .get_mut(index)
             .and_then(Option::as_mut)
             .context("No such file in the torrent")?;
+        if place.kept.is_some() {
+            // What is kept of a deleted file is named by the torrent, not by the file.
+            return Ok(None);
+        }
         let moved = match place.on_disk.clone() {
             Some(current) => {
                 let full = place.folder.join(rel);
@@ -841,6 +929,7 @@ impl DiskLayout {
                 let place = place.as_ref()?;
                 let have = *progress.get(index)?;
                 (have >= place.length
+                    && place.kept.is_none()
                     && place.folder != home
                     && place.on_disk.as_ref() == Some(&place.full()))
                 .then(|| (index, place.folder.clone()))
@@ -863,6 +952,7 @@ impl DiskLayout {
                 folder: folder.to_owned(),
                 rel: place.rel.clone(),
                 length: place.length,
+                kept: place.kept,
                 on_disk: None,
                 preallocated: false,
             };
@@ -1286,6 +1376,7 @@ impl TorrentStorage for DiskStorage {
         if buf.is_empty() {
             return Ok(());
         }
+        let at = self.layout.place_in_file(file_id, offset, buf.len())?;
         let lock = self.slot(file_id)?;
         let mut slot = lock.read();
         if matches!(*slot, Slot::Shut) {
@@ -1302,14 +1393,15 @@ impl TorrentStorage for DiskStorage {
         let Slot::Open { file, .. } = &*slot else {
             bail!("the file is closed");
         };
-        file.pread_exact(offset, buf)
+        file.pread_exact(at, buf)
     }
 
     fn pwrite_all(&self, file_id: usize, offset: u64, buf: &[u8]) -> anyhow::Result<()> {
         if buf.is_empty() {
             return Ok(());
         }
-        self.write(file_id, |file| file.pwrite_all(offset, buf))?;
+        let at = self.layout.place_in_file(file_id, offset, buf.len())?;
+        self.write(file_id, |file| file.pwrite_all(at, buf))?;
         self.layout.written(file_id);
         Ok(())
     }
@@ -1323,7 +1415,9 @@ impl TorrentStorage for DiskStorage {
         if bufs.iter().all(|b| b.is_empty()) {
             return Ok(0);
         }
-        let written = self.write(file_id, |file| file.pwrite_all_vectored(offset, bufs))?;
+        let len = bufs.iter().map(|b| b.len()).sum();
+        let at = self.layout.place_in_file(file_id, offset, len)?;
+        let written = self.write(file_id, |file| file.pwrite_all_vectored(at, bufs))?;
         self.layout.written(file_id);
         Ok(written)
     }
@@ -1355,6 +1449,10 @@ impl TorrentStorage for DiskStorage {
     /// Preallocated files get their clusters now; the others are sparse, as rqbit's own storage
     /// makes them.
     fn ensure_file_length(&self, file_id: usize, length: u64) -> anyhow::Result<()> {
+        if self.layout.kept.contains_key(&file_id) {
+            // Deleted: nobody downloads it, and what is kept of it has the size it needs.
+            return Ok(());
+        }
         {
             let mut places = self.layout.places.lock();
             let place = places
@@ -1392,6 +1490,11 @@ impl TorrentStorage for DiskStorage {
 
     fn length_on_disk(&self, file_id: usize) -> anyhow::Result<Option<u64>> {
         self.layout.length_on_disk(file_id)
+    }
+
+    fn gone_from_disk(&self, file_id: usize) -> Option<std::ops::Range<u64>> {
+        let (kept, length) = self.layout.kept.get(&file_id)?;
+        Some(kept.gone(*length))
     }
 
     /// Issue #21: the layout's count of renames, moves, copies, changes of size and removals.

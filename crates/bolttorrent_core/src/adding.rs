@@ -1241,6 +1241,7 @@ mod tests {
             web_seed_urls: Vec::new(),
             http_seed_urls: Vec::new(),
             unfit_name: None,
+            deleted: BTreeMap::new(),
         }
     }
 

@@ -64,6 +64,16 @@ impl Deletion {
             files.extend(f);
             dirs.extend(d);
         }
+        // What was kept of files deleted before (issue #34) is no file of the user's: it goes for
+        // good, the Recycle Bin is not asked to keep it.
+        let small: Vec<PathBuf> = self
+            .meta
+            .deleted
+            .keys()
+            .map(|&index| drop_files::kept_file(&self.seed.folder, &self.meta.info_hash, index))
+            .collect();
+        let of_deleted: Vec<PathBuf> = files.extract_if(.., |p| small.contains(p)).collect();
+        adding::delete(&of_deleted);
         let kept = match self.mode {
             RemoveMode::Delete => adding::delete(&files),
             RemoveMode::RecycleBin => adding::recycle(&files, self.attended),
@@ -464,7 +474,7 @@ impl Shared {
     /// Saves `have` as the piece data of a download not checked yet: through Intake's session,
     /// else straight into its folder, where the session finds it when it starts, after a
     /// restart too. Flushed before it takes the name, like the list.
-    async fn save_pieces(
+    pub(super) async fn save_pieces(
         &self,
         session: Option<&Arc<Session>>,
         id: Id20,

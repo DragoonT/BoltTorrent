@@ -559,6 +559,8 @@ pub struct FileRow {
     pub folder: Option<PathBuf>,
     /// Where the check of the files is with this one; None when no check is on (issue #9).
     pub check: Option<FileCheck>,
+    /// Deleted from the disk while the rest is seeded (issue #34). Chosen again it downloads anew.
+    pub deleted: bool,
 }
 
 /// A file in a check of the torrent's files (issue #9). The check reads the files in their

@@ -1624,6 +1624,7 @@ mod tests {
             priority: bolttorrent_core::FilePriority::Normal,
             folder: None,
             check,
+            deleted: false,
         };
         assert_eq!(file_progress(&file(200, None)), 1.0);
         assert_eq!(file_progress(&file(50, None)), 0.25);

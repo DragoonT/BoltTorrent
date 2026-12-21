@@ -103,6 +103,7 @@ impl Shared {
             );
             self.settle_held_move(hash, true)?;
             self.ensure_not_moving(hash)?;
+            self.ensure_drop_over(hash)?;
             let meta = match self.metainfo(hash) {
                 Ok(meta) => meta,
                 Err(_) => Arc::new(read_seed_metainfo(&seed)?.1),

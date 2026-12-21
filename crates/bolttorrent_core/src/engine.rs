@@ -70,6 +70,8 @@ mod batch;
 pub use batch::{Batch, TorrentMeta};
 mod blocklist;
 mod checking;
+mod drop_files;
+pub use drop_files::{DeletedFiles, FileDeletion};
 /// The one line of checks of both sessions (issue #17).
 mod check_queue;
 mod extras;
@@ -432,6 +434,9 @@ struct Shared {
     /// Removed downloads whose files are being deleted, with their folder: their names stay
     /// taken until that is over (`placing.rs`).
     deleting: Mutex<HashMap<String, (PathBuf, Arc<Metainfo>)>>,
+    /// Downloads whose files are being deleted from the disk, or whose deletion was cut off and
+    /// waits for its drive (issue #34, `drop_files.rs`).
+    drops: Mutex<HashMap<String, drop_files::DropState>>,
     /// Interrupted moves with files to copy back, started by the next tick.
     recoveries: Mutex<Vec<moves::journal::Unfinished>>,
     /// How far each of them is, and the just finished ones waiting for their turn to move.
@@ -607,6 +612,7 @@ impl Engine {
             held_moves: Mutex::new(HashMap::new()),
             air_files: Mutex::new(None),
             deleting: Mutex::new(HashMap::new()),
+            drops: Mutex::new(HashMap::new()),
             recoveries: Mutex::new(Vec::new()),
             move_shares: Mutex::new(HashMap::new()),
             moves_in_flight: tokio::sync::RwLock::new(()),
@@ -626,6 +632,7 @@ impl Engine {
             move_failures: Mutex::new(HashMap::new()),
             motw: Mutex::new(Vec::new()),
         });
+        shared.recover_drops();
         for recovery in moves::journal::recover_all(&shared) {
             if start_network {
                 shared.recoveries.lock().push(recovery);
@@ -1366,6 +1373,8 @@ impl Engine {
                             checking::file_in_check(c, *paused, file.index, file.length);
                         (Some(state), have)
                     }
+                    // Deleted: the bytes kept of it are its neighbours', not a part of it.
+                    None if metadata.deleted.contains_key(&file.index) => (None, 0),
                     None => (
                         None,
                         progress.get(file.index).copied().unwrap_or_else(|| {
@@ -1379,7 +1388,7 @@ impl Engine {
                 };
                 FileRow {
                     index: file.index,
-                    path: file.path.clone(),
+                    path: metadata.own_path(file).to_vec(),
                     length: file.length,
                     have_bytes,
                     included,
@@ -1393,6 +1402,7 @@ impl Engine {
                     folder: (seed.file_folder(file.index) != seed.folder)
                         .then(|| seed.file_folder(file.index).to_owned()),
                     check,
+                    deleted: metadata.deleted.contains_key(&file.index),
                 }
             })
             .collect())
@@ -2580,7 +2590,7 @@ impl Shared {
         let file_name = |index: usize| -> Option<String> {
             let m = meta?;
             let pos = m.files.binary_search_by_key(&index, |f| f.index).ok()?;
-            m.files[pos].path.last().cloned()
+            m.own_path(&m.files[pos]).last().cloned()
         };
         let snapshot = live.per_peer_stats_snapshot(PeerStatsFilter {
             state: PeerStatsFilterState::All,
@@ -3936,6 +3946,19 @@ impl Shared {
         } else if self.moving.lock().contains_key(&seed.info_hash) {
             // Its files are on their way; the move attaches it when done.
         } else {
+            // A deletion of its files that was cut off is finished first (issue #34); what was
+            // looked at before is not true any more then.
+            let fresh = match self.finish_left_drop(&seed.info_hash).await {
+                Ok(false) => None,
+                Ok(true) => self.seed(&seed.info_hash).ok(),
+                Err(e) => {
+                    self.record_fault(seed, e);
+                    self.loaded(&seed.info_hash);
+                    return;
+                }
+            };
+            let prepared = if fresh.is_some() { None } else { prepared };
+            let seed = fresh.as_ref().unwrap_or(seed);
             let attached = match prepared {
                 Some(Ok(prepared)) => {
                     self.attach_prepared(session, seed, prepared, peers, recheck)
@@ -4177,6 +4200,9 @@ impl Shared {
     }
 
     fn ensure_not_moving(&self, hash: &str) -> anyhow::Result<()> {
+        if self.drops.lock().get(hash) == Some(&drop_files::DropState::Working) {
+            self.ensure_drop_over(hash)?;
+        }
         if let Some(folder) = self.moving.lock().get(hash)
             && self.verifying.lock().contains_key(hash)
         {
@@ -4334,6 +4360,7 @@ impl Shared {
         }
         // An original a move of its files left goes by what is on the disk now.
         self.hand_over_left(seed, deletion);
+        self.forget_deleted_files(seed, deletion.is_some());
     }
 
     async fn set_disk_guard_paused(
@@ -4428,7 +4455,23 @@ impl Shared {
 
     /// Changes the files a download fetches. Call with `op_lock` held.
     async fn select_files(&self, hash: &str, mut files: Vec<usize>) -> anyhow::Result<()> {
+        let back = self.deleted_among(hash, &files);
+        if back.is_empty() {
+            return self.select_files_there(hash, files).await;
+        }
+        // Issue #34: deleted from the disk before, these download again.
         self.ensure_not_moving(hash)?;
+        self.metainfo(hash)?.validate_selection(&mut files)?;
+        self.bring_back(hash, &back).await?;
+        let chosen = self.select_files_there(hash, files).await;
+        self.back_to_session(hash).await;
+        chosen
+    }
+
+    /// `select_files` for files none of which was deleted from the disk.
+    async fn select_files_there(&self, hash: &str, mut files: Vec<usize>) -> anyhow::Result<()> {
+        self.ensure_not_moving(hash)?;
+        self.ensure_drop_over(hash)?;
         let seed = self.seed(hash)?;
         ensure!(
             seed.kind == Kind::Intake,
@@ -5771,8 +5814,16 @@ impl Shared {
                     .as_ref()
                     .filter(|c| checking::shows_check(c, paused))
                     .map(|c| {
-                        let files = metadata.get(&seed.info_hash).map(|m| &m.files[..]);
-                        checking::check_row(c, files.unwrap_or_default())
+                        let meta = metadata.get(&seed.info_hash);
+                        let files = meta.map(|m| &m.files[..]);
+                        let mut row = checking::check_row(c, files.unwrap_or_default());
+                        // By its own name, not the one of what is kept of it (issue #34).
+                        if let Some(file) = &mut row.file
+                            && let Some(gone) = meta.and_then(|m| m.deleted.get(&file.index))
+                        {
+                            file.path.clone_from(&gone.path);
+                        }
+                        row
                     });
                 if let Some(live) = &stats.live {
                     row.up_speed_bps = live.upload_speed.as_bytes();
@@ -5926,6 +5977,7 @@ fn read_seed_metainfo(seed: &Seed) -> anyhow::Result<(Bytes, Metainfo)> {
         "Saved .torrent file does not match the record"
     );
     crate::disk::apply_renames(&mut meta, &seed.renames);
+    crate::disk::apply_deleted(&mut meta, &seed.deleted_files);
     Ok((bytes.into(), meta))
 }
 
@@ -5979,6 +6031,9 @@ fn seed_mark(seed: &Seed) -> u64 {
     use std::hash::{DefaultHasher, Hash as _, Hasher as _};
     let mut h = DefaultHasher::new();
     (seed.kind == Kind::Air, seed.added_unix, &seed.torrent_file, &seed.renames).hash(&mut h);
+    for (index, kept) in &seed.deleted_files {
+        (index, kept.head, kept.tail).hash(&mut h);
+    }
     for t in seed.trackers.iter().flatten() {
         (&t.url, t.tier).hash(&mut h);
     }
