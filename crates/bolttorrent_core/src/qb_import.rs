@@ -589,6 +589,7 @@ mod tests {
     use super::*;
 
     const HASH_LEN: usize = 20;
+    const FOLDER: &str = if cfg!(windows) { "D:/Torrents" } else { "/Volumes/Data/Torrents" };
 
     fn text(s: &str) -> Vec<u8> {
         string(s.as_bytes())
@@ -637,10 +638,9 @@ mod tests {
     }
 
     fn resume(extra: &[(&str, Vec<u8>)]) -> Vec<u8> {
-        let folder = if cfg!(windows) { "D:/Torrents" } else { "/Volumes/Data/Torrents" };
         let mut all = vec![
-            ("save_path", text(folder)),
-            ("qBt-savePath", text(folder)),
+            ("save_path", text(FOLDER)),
+            ("qBt-savePath", text(FOLDER)),
             ("paused", num(0)),
             ("auto_managed", num(1)),
             ("pieces", string(&[1, 1])),
@@ -705,9 +705,8 @@ mod tests {
             let f = found(&[("pieces", pieces), ("qBt-seedStatus", num(1))]);
             assert!(!f.request.opts.skip_check);
         }
-        let folder = if cfg!(windows) { "D:/Torrents" } else { "/Volumes/Data/Torrents" };
         for status in [0, 1] {
-            let r = dict(&[("save_path", text(folder)), ("qBt-seedStatus", num(status))]);
+            let r = dict(&[("save_path", text(FOLDER)), ("qBt-seedStatus", num(status))]);
             let f = take(&r, &folder_torrent(), GlobalLimits::default()).unwrap();
             assert_eq!(f.request.opts.skip_check, status == 1);
         }
@@ -715,11 +714,21 @@ mod tests {
 
     #[test]
     fn an_explicit_resume_version_disambiguates_a_single_piece() {
-        for (version, byte, complete) in [(1, 1, true), (2, 0x80, true), (1, 0x80, false), (2, 1, false)] {
+        for (version, byte, complete) in [
+            (1, 1, true),
+            (2, 0x80, true),
+            (1, 0x80, false),
+            (2, 1, false),
+            (3, 0xff, false),
+        ] {
             let r = resume(&[("file-version", num(version)), ("pieces", string(&[byte]))]);
             let f = take(&r, &one_file(1), GlobalLimits::default()).unwrap();
             assert_eq!(f.request.opts.skip_check, complete);
         }
+        let short = found(&[("file-version", num(1)), ("pieces", string(&[0xff]))]);
+        assert!(!short.request.opts.skip_check, "a truncated v1 map is not a packed map");
+        let long = found(&[("file-version", num(2)), ("pieces", string(&[1, 1]))]);
+        assert!(!long.request.opts.skip_check, "an oversized v2 map is not a v1 map");
     }
 
     #[test]

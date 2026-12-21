@@ -23,6 +23,7 @@ items into the signed update file. -->
 
 ### Fixed
 
+- The qBittorrent import now lists categories whose share limits or separate folders for unfinished files could not be carried over.
 - Importing from qBittorrent now recognises complete torrents with a packed piece map, including the last partial byte.
   Those torrents can use the shorter sample check when their files are in place.
 - The Web API accepts full tracker addresses for edits and removals. When two trackers share a masked address,

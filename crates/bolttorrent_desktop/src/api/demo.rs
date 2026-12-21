@@ -4567,8 +4567,8 @@ impl Backend for DemoBackend {
             Ok(QbImported {
                 added: DEMO_QB - 1,
                 lost,
-                already: 0,
                 failed: vec![("Old show".into(), "No file of it is chosen in qBittorrent".into())],
+                ..QbImported::default()
             })
         })
     }
