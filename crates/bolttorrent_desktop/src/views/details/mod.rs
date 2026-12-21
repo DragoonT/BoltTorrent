@@ -778,13 +778,26 @@ impl DetailsView {
     }
 
     fn got_files(&mut self, rows: Vec<FileRow>, cx: &mut Context<Self>) {
+        let mut ticks = false;
         if !(self.dirty && self.sel.is_some()) {
-            self.sel = Some(
-                rows.iter()
-                    .filter(|f| f.included)
-                    .map(|f| f.index)
-                    .collect(),
-            );
+            let sel: BTreeSet<u32> = rows
+                .iter()
+                .filter(|f| f.included)
+                .map(|f| f.index)
+                .collect();
+            if self.sel.as_ref() != Some(&sel) {
+                self.sel = Some(sel);
+                ticks = true;
+            }
+        }
+        // A poll that brings the files as they are shown changes nothing: the folders' sums
+        // stay (adding them up is a walk through the whole tree), nothing is drawn anew.
+        if self.files.as_ref() == Some(&rows) {
+            if ticks {
+                self.files_changed(true);
+                cx.notify();
+            }
+            return;
         }
         let same = self.files.as_ref().is_some_and(|old| {
             old.len() == rows.len()
