@@ -23,6 +23,7 @@ items into the signed update file. -->
 
 ### Fixed
 
+- Number fields in Settings now grow to fit longer units, leaving room for the value and the cursor.
 - You can drag the scrollbar in Classic and Tablo, even in lists with thousands of torrents.
   Click above or below the thumb to move one page.
 - Before reading a block queued for upload, BoltTorrent checks that the piece is still marked as available.
