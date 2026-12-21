@@ -309,6 +309,8 @@ pub fn clear_row(
         p,
     )
     .debug_selector(move || id)
+    // No taller than a line of text: the rows of Events keep their height.
+    .my(px(-4.))
     .opacity(0.)
     .group_hover(row, |s| s.opacity(1.))
     .focus(|s| s.opacity(1.))

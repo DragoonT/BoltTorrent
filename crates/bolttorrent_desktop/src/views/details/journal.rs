@@ -370,6 +370,8 @@ impl DetailsView {
                                 move |m, cx| m.clear_journal_entry(&hash, key, cx),
                                 p,
                             )
+                            // Level with the entry's words, which stand 4 px down.
+                            .mt(px(1.))
                         })
                         // The thread from this icon down to the next one of the day.
                         .when(!last, |d| {
