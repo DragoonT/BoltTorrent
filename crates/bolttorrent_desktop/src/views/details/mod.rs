@@ -589,8 +589,15 @@ impl DetailsView {
     }
 
     /// A download pointed at a folder that holds a part of its files (issue #14): what its check
-    /// found there, and the two ways on: download the rest into that folder, or another folder.
-    fn found_plate(&self, t: &Torrent, p: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// found there, and the ways on: another folder, and (`rest`: where no wide button says it)
+    /// downloading the rest into that one.
+    fn found_plate(
+        &self,
+        t: &Torrent,
+        rest: bool,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         use crate::views::dialogs::use_folder;
         let found = t.found_part.as_ref()?;
         let (h1, h2) = (t.info_hash.clone(), t.info_hash.clone());
@@ -606,7 +613,7 @@ impl DetailsView {
             .flex()
             .flex_wrap()
             .gap(px(8.))
-            .child(
+            .when(rest, |d| d.child(
                 button(
                     SharedString::from(format!("found-rest-{h1}")),
                     Variant::Primary,
@@ -621,7 +628,7 @@ impl DetailsView {
                     let h = h1.clone();
                     this.model.update(cx, |m, cx| use_folder::download_rest(m, h, cx));
                 })),
-            )
+            ))
             .child(
                 button(
                     SharedString::from(format!("found-other-{h2}")),

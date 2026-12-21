@@ -369,7 +369,7 @@ fn main_button(
 ) -> Stateful<Div> {
     let loud = act.loud();
     let (bg, fg, hover, disc) = match act {
-        MainAct::OpenFolder | MainAct::Mend => (
+        MainAct::OpenFolder | MainAct::Mend | MainAct::Rest => (
             p.k,
             p.k_ink,
             theme::mix(p.k, gpui_kit::white(), 0.88),
@@ -446,6 +446,9 @@ pub enum MainAct {
     OpenFolder,
     /// A torrent in error: the way out its error names (`DetailsView::mend`).
     Mend,
+    /// A download pointed at a folder that holds a part of its files: "Download the rest here"
+    /// (it does not resume without being told so, issue #14).
+    Rest,
 }
 
 impl MainAct {
@@ -453,6 +456,8 @@ impl MainAct {
         let paused = matches!(t.state, StateName::Paused | StateName::Done);
         if t.state == StateName::Error {
             MainAct::Mend
+        } else if t.found_part.is_some() {
+            MainAct::Rest
         } else if paused && t.kind == Kind::Intake && t.finished {
             MainAct::OpenFolder
         } else if paused {
@@ -465,7 +470,7 @@ impl MainAct {
     /// All of it in the accent only when there is something to do; Pause and Resume are never
     /// the loudest thing on screen.
     pub fn loud(self) -> bool {
-        matches!(self, MainAct::OpenFolder | MainAct::Mend)
+        matches!(self, MainAct::OpenFolder | MainAct::Mend | MainAct::Rest)
     }
 
     pub fn glyph(self) -> char {
@@ -473,6 +478,7 @@ impl MainAct {
             MainAct::Pause => glyph::PAUSE,
             MainAct::Resume => glyph::PLAY,
             MainAct::OpenFolder | MainAct::Mend => glyph::FOLDER_OPEN,
+            MainAct::Rest => glyph::DOWNLOAD,
         }
     }
 }
@@ -1225,6 +1231,7 @@ impl DetailsView {
             MainAct::Resume => L("Resume", "Продолжить"),
             MainAct::OpenFolder => L("Open folder", "Открыть папку"),
             MainAct::Mend => Self::mend_label(t),
+            MainAct::Rest => crate::views::dialogs::use_folder::rest_label(),
         };
         // Its sign, gap and padding beside the words; 46 px a round button.
         let face = if matches!(act, MainAct::Pause | MainAct::Resume) {
@@ -1266,6 +1273,16 @@ impl DetailsView {
                             move |b| b.reveal(&f),
                             cx,
                         );
+                    }))
+            }
+            MainAct::Rest => {
+                let hr = h.clone();
+                wide.debug_selector(|| "panel-rest".into())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let h = hr.clone();
+                        this.model.update(cx, |m, cx| {
+                            crate::views::dialogs::use_folder::download_rest(m, h, cx)
+                        });
                     }))
             }
             MainAct::Pause | MainAct::Resume => {
@@ -1701,7 +1718,8 @@ impl DetailsView {
                     .child(mend),
             );
         }
-        if let Some(plate) = self.found_plate(t, p, cx) {
+        // The wide button below downloads the rest: the plate offers another folder.
+        if let Some(plate) = self.found_plate(t, false, p, cx) {
             body = body.child(div().mb(px(14.)).child(plate));
         }
         let mut first = true;
@@ -2844,11 +2862,16 @@ mod tests {
         assert_eq!(at(Kind::Air, StateName::Paused, true), MainAct::Resume);
         assert_eq!(at(Kind::Air, StateName::Error, true), MainAct::Mend);
         assert_eq!(at(Kind::Intake, StateName::Error, false), MainAct::Mend);
+        // A part of its files found in a folder: it goes on only by downloading the rest there.
+        let mut part = torrent("p", Kind::Intake, StateName::Paused);
+        part.found_part = Some(Default::default());
+        assert_eq!(MainAct::of(&part), MainAct::Rest);
         for (act, loud) in [
             (MainAct::Pause, false),
             (MainAct::Resume, false),
             (MainAct::OpenFolder, true),
             (MainAct::Mend, true),
+            (MainAct::Rest, true),
         ] {
             assert_eq!(act.loud(), loud, "{act:?}");
         }

@@ -4166,6 +4166,8 @@ impl Backend for DemoBackend {
                 t.t.check_fraction = Some(0.0);
                 t.t.error = None;
                 t.cut = None;
+                // Out of its session while it is read: no peers, no speed.
+                (t.t.up_bps, t.t.down_bps, t.up_base, t.down_base) = (0, 0, 0.0, 0.0);
                 t.sync_check();
                 s.emit();
                 Ok(look)

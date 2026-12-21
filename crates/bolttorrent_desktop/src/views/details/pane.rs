@@ -787,7 +787,7 @@ impl DetailsView {
                     .child(div().flex_shrink_0().child(mend)),
             );
         }
-        if let Some(plate) = self.found_plate(t, p, cx) {
+        if let Some(plate) = self.found_plate(t, true, p, cx) {
             body = body.child(plate);
         }
         if self.hash_copied {

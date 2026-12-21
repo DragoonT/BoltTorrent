@@ -292,13 +292,15 @@ fn tell(
                     m.toast(text, ToastTone::Ok, None, None, cx);
                 }
             }
+            // Short, beside its button: what was found file by file is on the details' plate.
             Ok(found) => {
+                let of = of_files(found.total);
                 let text = l2(
-                    format!("“{name}”: {}. It waits on pause.", found_words(&found)),
-                    format!("«{name}»: {}. Загрузка на паузе.", found_words(&found)),
+                    format!("“{name}”: found {} {of}, it waits on pause.", found.found),
+                    format!("«{name}»: найдено {} {of}, загрузка на паузе.", found.found),
                 );
                 let rest = ToastAction {
-                    label: rest_label().to_owned(),
+                    label: L("Download the rest", "Докачать").to_owned(),
                     run: Rc::new(move |m, cx| download_rest(m, h.clone(), cx)),
                 };
                 m.toast(text, ToastTone::Info, Some(0), Some(rest), cx);
