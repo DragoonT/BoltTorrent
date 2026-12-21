@@ -11,7 +11,8 @@ items into the signed update file. -->
 
 ## Next
 
-- You can turn off “Remember last download folder” in Settings → Downloads. It’s on by default for Add Torrent and Add Links.
+- “Remember last download folder” is on by default. You can turn it off below the folder in Add Torrent or Add Links,
+  or in Settings → Downloads.
 
 ## 2.5.0 — 2026-12-21
 

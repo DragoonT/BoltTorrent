@@ -707,7 +707,9 @@ impl GateView {
             m.open_gate(None, cx);
             m.toast(text, ToastTone::Info, Some(6), None, cx)
         });
-        let keep = self.by_hand.then(|| req.folder.clone());
+        // A later dialog can turn remembering back on before this magnet resolves.
+        let keep = (self.by_hand && self.model.read(cx).prefs.remembers_download_folder())
+            .then(|| req.folder.clone());
         *self.early.borrow_mut() = Some((req, said, keep));
     }
 
@@ -754,7 +756,11 @@ impl GateView {
         // Already here, with "merge trackers" on: the add only merges the trackers.
         let merging = p.already.is_some();
         // A folder chosen by hand is kept for the next time once the torrent is in.
-        let keep = (!air && !merging && self.by_hand).then(|| req.folder.clone());
+        let keep = (!air
+            && !merging
+            && self.by_hand
+            && self.model.read(cx).prefs.remembers_download_folder())
+        .then(|| req.folder.clone());
         self.busy = true;
         cx.notify();
         let model = self.model.clone();
@@ -2181,6 +2187,42 @@ impl Render for GateView {
     }
 }
 
+/// Shared with Add Links. The preference takes effect immediately, but the folder
+/// shown for the current download stays exactly as the user chose it.
+pub(super) fn remember_folder_check(
+    id: &'static str,
+    model: &Entity<AppModel>,
+    p: &Palette,
+    cx: &App,
+) -> Div {
+    let enabled = model.read(cx).prefs.remembers_download_folder();
+    let model = model.clone();
+    div()
+        .flex()
+        .mb(px(8.))
+        .text_size(theme::fs(13.))
+        .text_color(p.text)
+        .child(
+            check(
+                id,
+                enabled,
+                false,
+                L("Remember last download folder", "Запоминать последнюю папку загрузки"),
+                p,
+            )
+            .debug_selector(move || id.into())
+            .tooltip(tip(L(
+                "Turning this off clears the saved folder and keeps the current selection.",
+                "Если снять флажок, сохранённый путь будет сброшен. Выбранная сейчас папка не изменится.",
+            )))
+            .on_click(move |_, _, cx| {
+                model.update(cx, |m, cx| {
+                    m.set_remember_download_folder(!enabled, None, cx);
+                });
+            }),
+        )
+}
+
 impl GateView {
     /// Where the files go, and whether they fit (`need`: their size, once it is known).
     fn render_folder(&self, need: Option<u64>, p: &Palette, cx: &mut Context<Self>) -> Div {
@@ -2213,7 +2255,7 @@ impl GateView {
             .into(),
             (None, None) => opts::layout_hint(self.adding.layout).into(),
         };
-        folder_box(
+        let folder = folder_box(
             short.map(|_| false),
             if self.folder.is_empty() {
                 L("No folder chosen", "Папка не выбрана").to_owned()
@@ -2244,7 +2286,17 @@ impl GateView {
                 .into_any_element(),
             ],
             p,
-        )
+        );
+        div()
+            .flex()
+            .flex_col()
+            .child(folder)
+            .child(remember_folder_check(
+                "g-remember-folder",
+                &self.model,
+                p,
+                cx,
+            ))
     }
 
     /// The line that opens and closes the options (`dialogs::more_line`).

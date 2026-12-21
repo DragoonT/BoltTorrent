@@ -47,6 +47,41 @@ fn a_queue_of_torrents_counts_skips_twins_and_is_cancelled_at_once(cx: &mut Test
     assert_eq!(w.read(|m| m.gate_at), 1);
 }
 
+#[gpui_kit::test]
+fn a_magnet_can_use_a_folder_once_without_remembering_it(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    let picked = std::env::temp_dir();
+    let folder = picked.display().to_string();
+    let default = w.read(|m| m.add_folder(true));
+    w.update_model(|m, cx| {
+        m.remember_add_folder("previous", cx);
+        m.receive_as(Kind::Intake, vec![magnet(7)], cx);
+    });
+    // The checkbox is available while a magnet is still looking for its files.
+    assert!(w.read(|m| m.prefs.remembers_download_folder()));
+    w.click_at("g-folder");
+    w.cx.simulate_path_prompt_response(|_| Some(vec![picked.clone()]));
+    w.click_at("g-remember-folder");
+    assert!(w.read(|m| !m.prefs.remembers_download_folder() && m.prefs.last_download.is_none()));
+    w.click_at("g-start");
+    w.wait(|m| m.gate.is_none());
+
+    // Re-enabling the shared setting must not let the earlier add record its folder.
+    w.update_model(|m, cx| m.open_links(Some(magnet(8).key().to_owned()), cx));
+    w.click_at("ln-remember-folder");
+    assert!(w.read(|m| m.prefs.remembers_download_folder()));
+    w.click_at("ln-cancel");
+    w.wait(|m| {
+        m.snap.as_ref().is_some_and(|s| {
+            s.torrents
+                .iter()
+                .any(|t| t.name.starts_with("Wikipedia") && t.folder.starts_with(&folder))
+        })
+    });
+    assert!(w.read(|m| m.prefs.last_download.is_none()));
+    assert_eq!(w.read(|m| m.add_folder(false)), default);
+}
+
 /// An explicit destination in Add Torrent carries over to Add Links. Cancelling a new
 /// choice leaves the previous one alone, and the configured download folder never changes.
 #[gpui_kit::test]
