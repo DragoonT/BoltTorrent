@@ -1391,12 +1391,12 @@ mod tests {
         let mut t =
             crate::views::list::sort::tests::torrent("a", Kind::Intake, StateName::Downloading);
         assert!(!line(&t, None).contains("original"));
-        t.note = Some(
+        let busy = if cfg!(target_os = "macos") { 16 } else { 32 };
+        t.note = Some(format!(
             "The original of a moved file stays at D:\\inc\\a.mkv: The process cannot access the \
-             file because it is being used by another process. (os error 32). Close the program \
-             that holds it, or delete it yourself; Check again tries at once"
-                .into(),
-        );
+             file because it is being used by another process. (os error {busy}). Close the \
+             program that holds it, or delete it yourself; Check again tries at once"
+        ));
         assert!(line(&t, None).ends_with(" · a moved file's original stays"), "{}", line(&t, None));
         set_lang(Lang::Ru);
         assert_eq!(
