@@ -276,6 +276,9 @@ pub struct TorrentRow {
     pub auto_tmm: bool,
     /// BEP 52: the v2 info hash (64 hex digits) of a v2 or hybrid torrent.
     pub info_hash_v2: Option<String>,
+    /// While its files are checked (or wait for it): how far the check is and the file it reads
+    /// (issue #9).
+    pub check: Option<CheckRow>,
 }
 
 #[derive(Debug, Clone)]
@@ -428,10 +431,58 @@ pub struct FileRow {
     pub index: usize,
     pub path: Vec<String>,
     pub length: u64,
+    /// While the files are checked (`check` is Some): what the check found whole so far.
     pub have_bytes: u64,
     pub included: bool,
     /// Skip when not included.
     pub priority: FilePriority,
+    /// Where the check of the files is with this one; None when no check is on (issue #9).
+    pub check: Option<FileCheck>,
+}
+
+/// A file in a check of the torrent's files (issue #9). The check reads the files in their
+/// order, one after another.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileCheck {
+    /// The check has not come to it yet (or waits for its turn and will read it again).
+    Waiting,
+    /// Being read now: `checked` bytes of it so far. A quick check reads a few of its pieces
+    /// only: None.
+    Reading { checked: Option<u64> },
+    /// The check went past it: `have_bytes` is what is whole of it. `unreadable`: it could not
+    /// be read, and what is missing comes again from the peers.
+    Checked { unreadable: bool },
+}
+
+/// What the check of a torrent's files is doing (issue #9).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CheckPhase {
+    /// Nothing is read: the check waits for its turn, or it was paused.
+    Waiting,
+    /// The progress saved last time is taken after a few pieces of each file are read and found
+    /// whole: `done` of `total` pieces so far.
+    Quick { done: u32, total: u32 },
+    /// Every piece is read, in order.
+    Full,
+}
+
+/// The check of a torrent's files, while it is on (issue #9).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CheckRow {
+    pub phase: CheckPhase,
+    /// The file it reads now; None while nothing is read.
+    pub file: Option<CheckingFile>,
+}
+
+/// The file a check reads now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CheckingFile {
+    pub index: usize,
+    /// Its path in the torrent.
+    pub path: Vec<String>,
+    /// What of it the check went past (a quick check: where in it the piece it reads lies).
+    pub checked: u64,
+    pub length: u64,
 }
 
 /// One tracker of a torrent, for the tracker list (`Engine::trackers`).

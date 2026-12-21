@@ -67,6 +67,7 @@ use crate::{
 mod batch;
 pub use batch::{Batch, TorrentMeta};
 mod blocklist;
+mod checking;
 mod extras;
 mod i2p_api;
 mod qb_disk;
@@ -1227,9 +1228,21 @@ impl Engine {
     pub fn files(&self, hash: &str) -> anyhow::Result<Vec<FileRow>> {
         let seed = self.shared.seed(hash)?;
         let metadata = self.shared.metainfo(hash)?;
-        let progress = torrent_handle(self.shared.session(seed.kind).as_ref(), hash)
-            .map(|handle| handle.stats().file_progress)
-            .unwrap_or_default();
+        let handle = torrent_handle(self.shared.session(seed.kind).as_ref(), hash);
+        let (progress, check) = match handle {
+            Some(handle) => {
+                let stats = handle.stats();
+                let paused = matches!(stats.state, TorrentStatsState::Initializing { paused: true });
+                // Issue #9: while the files are checked, each says where the check is with it,
+                // not what the torrent had before (all of it, or nothing).
+                let check = handle
+                    .check_files()
+                    .filter(|c| checking::shows_check(c, paused))
+                    .map(|c| (c, paused));
+                (stats.file_progress, check)
+            }
+            None => (Vec::new(), None),
+        };
         let set = |files: &[usize]| files.iter().copied().collect::<HashSet<usize>>();
         let (only, high) = (seed.only_files.as_deref().map(set), set(&seed.high_files));
         Ok(metadata
@@ -1237,13 +1250,23 @@ impl Engine {
             .iter()
             .map(|file| {
                 let included = only.as_ref().is_none_or(|files| files.contains(&file.index));
-                let have_bytes = progress.get(file.index).copied().unwrap_or_else(|| {
-                    if included && seed.finished_unix.is_some() {
-                        file.length
-                    } else {
-                        0
+                let (check, have_bytes) = match &check {
+                    Some((c, paused)) => {
+                        let (state, have) =
+                            checking::file_in_check(c, *paused, file.index, file.length);
+                        (Some(state), have)
                     }
-                });
+                    None => (
+                        None,
+                        progress.get(file.index).copied().unwrap_or_else(|| {
+                            if included && seed.finished_unix.is_some() {
+                                file.length
+                            } else {
+                                0
+                            }
+                        }),
+                    ),
+                };
                 FileRow {
                     index: file.index,
                     path: file.path.clone(),
@@ -1257,6 +1280,7 @@ impl Engine {
                     } else {
                         FilePriority::Normal
                     },
+                    check,
                 }
             })
             .collect())
@@ -5200,6 +5224,11 @@ impl Shared {
                     };
                 }
                 row.error = stats.error.as_deref().map(sanitize);
+                // Issue #9: the file the check reads now.
+                row.check = stats.check.as_ref().map(|c| {
+                    let files = metadata.get(&seed.info_hash).map(|m| &m.files[..]);
+                    checking::check_row(c, files.unwrap_or_default())
+                });
                 if let Some(live) = &stats.live {
                     row.up_speed_bps = live.upload_speed.as_bytes();
                     row.down_speed_bps = live.download_speed.as_bytes();

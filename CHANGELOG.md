@@ -33,6 +33,8 @@ items into the signed update file. -->
   that is longer than 2,048 characters, is no longer opened in the browser: it could look like another address.
 - A check of the files that is paused and started again counts from the start: its percent no longer jumps ahead
   and stands at 100 % long before the check ends.
+- While the files are checked, a torrent's file list no longer shows every file as complete (or as empty) before
+  the check has read it: a file shows what the check has found of it so far.
 
 ## 2.4.1 — 2026-12-19
 
