@@ -39,7 +39,8 @@ items into the signed update file. -->
   has a **checking** mark and a bar of how much of it was read, the files the check has not come to say
   **waiting**, and those it went past show what it found (all here, a part with its percent, or **unreadable**).
   The details name the file being read and how far into it, "Checking · Episode 3.mkv, 1.2 GB of 4.0 GB"; a quick
-  check of the progress saved last time counts the pieces it reads.
+  check of the progress saved last time counts the pieces it reads. A download waiting for its turn shows every
+  file **waiting** (its check reads them all), and one whose check you paused keeps what the check had found.
 
 ### Fixed
 

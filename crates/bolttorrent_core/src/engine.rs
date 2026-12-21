@@ -1276,12 +1276,12 @@ impl Engine {
         let (progress, check) = match handle {
             Some(handle) => {
                 let stats = handle.stats();
-                let paused = matches!(stats.state, TorrentStatsState::Initializing { paused: true });
+                let paused = checking::held(stats.state, seed.pause_reason.is_some());
                 // Issue #9: while the files are checked, each says where the check is with it,
                 // not what the torrent had before (all of it, or nothing).
                 let check = handle
                     .check_files()
-                    .filter(|c| checking::shows_check(c, paused))
+                    .filter(|c| checking::shows_check(&c.stats, paused))
                     .map(|c| (c, paused));
                 (stats.file_progress, check)
             }
@@ -5418,11 +5418,17 @@ impl Shared {
                     };
                 }
                 row.error = stats.error.as_deref().map(sanitize);
-                // Issue #9: the file the check reads now.
-                row.check = stats.check.as_ref().map(|c| {
-                    let files = metadata.get(&seed.info_hash).map(|m| &m.files[..]);
-                    checking::check_row(c, files.unwrap_or_default())
-                });
+                // Issue #9: the file the check reads now. One paused midway keeps its row (the
+                // window says the check stopped); one paused before it read anything has none.
+                let paused = checking::held(stats.state, seed.pause_reason.is_some());
+                row.check = stats
+                    .check
+                    .as_ref()
+                    .filter(|c| checking::shows_check(c, paused))
+                    .map(|c| {
+                        let files = metadata.get(&seed.info_hash).map(|m| &m.files[..]);
+                        checking::check_row(c, files.unwrap_or_default())
+                    });
                 if let Some(live) = &stats.live {
                     row.up_speed_bps = live.upload_speed.as_bytes();
                     row.down_speed_bps = live.download_speed.as_bytes();

@@ -34,10 +34,19 @@ pub(super) fn check_row(stats: &CheckStats, files: &[PreviewFile]) -> CheckRow {
     }
 }
 
-/// Whether the file list shows the check. A torrent paused before its check began shows its files
-/// as they were last known: nothing was read to say otherwise.
-pub(super) fn shows_check(c: &CheckFiles, paused: bool) -> bool {
-    !(paused && c.stats.phase == librqbit::CheckPhase::Waiting && c.stats.position == 0)
+/// Whether the row and the file list show the check. A torrent paused before its check began
+/// (every paused one after a start) shows its files as they were last known: nothing was read to
+/// say otherwise. `paused`: by someone ([`held`]), not only in the line of checks.
+pub(super) fn shows_check(s: &CheckStats, paused: bool) -> bool {
+    !(paused && s.phase == librqbit::CheckPhase::Waiting && s.position == 0)
+}
+
+/// Whether a torrent whose files are to be checked stands paused by someone (the user, the queue,
+/// the disk guard), its check where it stopped. librqbit holds the ones waiting in the line of
+/// checks paused as well (`SeedState::CheckWaiting`): their check reads every file again, from
+/// the first, once its turn comes.
+pub(super) fn held(state: librqbit::TorrentStatsState, paused_by_someone: bool) -> bool {
+    matches!(state, librqbit::TorrentStatsState::Initializing { paused: true }) && paused_by_someone
 }
 
 /// A file of a torrent in its check: where the check is with it, and the bytes of it found whole
@@ -138,7 +147,7 @@ mod tests {
         use FileCheck::*;
         // Paused in the second file: the first is checked, the rest wait.
         let c = check(librqbit::CheckPhase::Waiting, 15, None);
-        assert!(shows_check(&c, true));
+        assert!(shows_check(&c.stats, true));
         assert_eq!(
             all(&c, true),
             [
@@ -151,8 +160,25 @@ mod tests {
         assert_eq!(all(&c, false), [(Waiting, 0); 3]);
         // Paused before it began: the files are shown as they were last known.
         let never = check(librqbit::CheckPhase::Waiting, 0, None);
-        assert!(!shows_check(&never, true));
-        assert!(shows_check(&never, false));
+        assert!(!shows_check(&never.stats, true));
+        assert!(shows_check(&never.stats, false));
+    }
+
+    /// librqbit holds a download waiting in the line of checks paused, as one the user paused:
+    /// only the second stands where it stopped. The first waits for its turn (all its files wait).
+    #[test]
+    fn the_line_of_checks_is_no_pause() {
+        use librqbit::TorrentStatsState as S;
+        let held_back = S::Initializing { paused: true };
+        assert!(held(held_back, true), "paused by the user, the queue or the disk guard");
+        assert!(!held(held_back, false), "only waiting for its turn");
+        assert!(!held(S::Initializing { paused: false }, true), "its check runs");
+        assert!(!held(S::Paused, true), "checked already");
+        // In the line, after the user had paused it midway: every file waits again.
+        let c = check(librqbit::CheckPhase::Waiting, 15, None);
+        let paused = held(held_back, false);
+        assert!(shows_check(&c.stats, paused));
+        assert_eq!(all(&c, paused), [(FileCheck::Waiting, 0); 3]);
     }
 
     #[test]
