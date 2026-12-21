@@ -626,7 +626,11 @@ fn tablo_keeps_the_name_of_the_file_being_read(cx: &mut TestAppContext) {
         let name = bounds(&mut w, format!("ft-name-{i}")).unwrap();
         let cell = bounds(&mut w, format!("ft-reading-{i}")).unwrap();
         let mark = bounds(&mut w, format!("ft-checking-{i}")).unwrap();
-        assert!(name.right() <= cell.left(), "{at}: the name ends before the mark: {name:?} {cell:?}");
+        // Beside the mark, or in a narrow panel on a line of its own above it.
+        assert!(
+            name.right() <= cell.left() || name.bottom() <= cell.top(),
+            "{at}: the name ends before the mark: {name:?} {cell:?}"
+        );
         assert!(
             cell.left() <= mark.left() && mark.right() <= line.right(),
             "{at}: the mark is at the end of the line: {mark:?} in {line:?}"
@@ -647,6 +651,83 @@ fn tablo_keeps_the_name_of_the_file_being_read(cx: &mut TestAppContext) {
             name.size.width + px(0.5) >= next.size.width,
             "{at}: the name of the file being read is cut no shorter: {name:?} {next:?}"
         );
+    }
+    crate::i18n::set_lang(Lang::En);
+}
+
+/// Tablo's narrow panel, in both languages: a file's name has its line's whole width and its
+/// size and how far it is a line under it, so «01. Симфония № 1 ре минор…» reads where beside
+/// them it was cut to «01. С…». The file the check reads keeps its mark and percent and its
+/// size, nothing reaches past the end of a line.
+#[gpui_kit::test]
+fn a_narrow_panel_gives_a_files_name_a_line_of_its_own(cx: &mut TestAppContext) {
+    use crate::api::FileCheck;
+    let _lang = crate::i18n::TEST_LOCK.lock();
+    for lang in [Lang::Ru, Lang::En] {
+        let at = format!("{lang:?}");
+        let mut w = checks(cx, Look::Tablo, lang, 960.);
+        let t = column(&mut w, DetailsTab::Files, full_check);
+        let rows = block_on(w.read(|m| m.backend()).files(&t.info_hash)).unwrap();
+        let read = rows
+            .iter()
+            .find(|r| matches!(r.check, Some(FileCheck::Reading { .. })))
+            .expect("the check reads a file")
+            .index;
+        w.tick_until("the file being read is drawn", |w| {
+            bounds(w, format!("ft-reading-{read}")).is_some()
+        });
+        let mut seen = 0;
+        for r in &rows {
+            let i = r.index;
+            let Some(line) = bounds(&mut w, format!("ft-line-{i}")) else {
+                continue;
+            };
+            let name = bounds(&mut w, format!("ft-name-{i}")).unwrap();
+            let words = r.path.last().unwrap();
+            let whole = text_w(&mut w, words, 13., gpui_kit::FontWeight::NORMAL);
+            // What the line leaves the name: from where it starts to the line's end padding.
+            let room = line.right() - px(16.) - name.left();
+            assert!(
+                name.size.width + px(1.) >= whole.min(room),
+                "{at}: «{words}» has {:?} of {whole:?}, the line leaves it {room:?}",
+                name.size.width
+            );
+            let end = if i == read {
+                bounds(&mut w, format!("ft-reading-{i}"))
+            } else {
+                bounds(&mut w, format!("ft-p-{i}"))
+            }
+            .unwrap_or_else(|| panic!("{at}: file {i} says how far it is"));
+            let size = bounds(&mut w, format!("ft-size-{i}"))
+                .unwrap_or_else(|| panic!("{at}: file {i} shows its size"));
+            for (what, b) in [("its size", size), ("how far it is", end)] {
+                assert!(name.bottom() <= b.top(), "{at}: {what} is under «{words}»: {name:?} {b:?}");
+                assert!(b.right() <= line.right(), "{at}: {what} of «{words}» is in its line: {b:?} {line:?}");
+            }
+            assert!(size.right() <= end.left(), "{at}: «{words}»: {size:?} {end:?}");
+            seen += 1;
+        }
+        assert!(seen >= 5, "{at}: {seen} lines drawn");
+        let mark = bounds(&mut w, format!("ft-checking-{read}")).expect("the mark");
+        assert!(mark.size.width > px(0.), "{at}");
+        // Under the pointer the end of a line turns into the priority and Play, under the name
+        // and inside the line, which keeps its height.
+        let i = rows
+            .iter()
+            .map(|r| r.index)
+            .find(|&i| i != read && bounds(&mut w, format!("ft-line-{i}")).is_some())
+            .unwrap();
+        let line = bounds(&mut w, format!("ft-line-{i}")).unwrap();
+        w.cx.simulate_mouse_move(line.center(), None, gpui_kit::Modifiers::none());
+        w.tick_until("the line's controls come", |w| bounds(w, format!("ft-act-{i}")).is_some());
+        let act = bounds(&mut w, format!("ft-act-{i}")).unwrap();
+        let name = bounds(&mut w, format!("ft-name-{i}")).unwrap();
+        let now = bounds(&mut w, format!("ft-line-{i}")).unwrap();
+        assert!(name.bottom() <= act.top() + px(4.), "{at}: {name:?} {act:?}");
+        assert!(act.right() <= now.right(), "{at}: {act:?} {now:?}");
+        assert_eq!(now.size.height, line.size.height, "{at}: the line keeps its height");
+        assert!(bounds(&mut w, format!("ft-size-{i}")).is_some(), "{at}: the size stays");
+        w.cx.simulate_mouse_move(gpui_kit::point(px(5.), px(5.)), None, gpui_kit::Modifiers::none());
     }
     crate::i18n::set_lang(Lang::En);
 }

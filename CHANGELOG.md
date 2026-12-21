@@ -39,9 +39,8 @@ items into the signed update file. -->
 - "Check every download again when it completes" no longer skips a download whose files are being moved at that
   moment: the check runs once they are in their folder.
 - While a torrent's files are checked, its file list shows where the check is, in both looks: the file being read
-  has a **checking** mark and how much of it was read (in Tablo in place of its size and bar, so a long name keeps
-  its room in a narrow panel), the files the check has not come to say **waiting**, and those it went past show
-  what it found (all here, a part with its percent, or **unreadable**).
+  has a **checking** mark and how much of it was read, the files the check has not come to say **waiting**, and
+  those it went past show what it found (all here, a part with its percent, or **unreadable**).
   A folder says **checking** while the check reads one of its files and **waiting** till it comes to them, and
   shows its percent once the check went past them all.
   The details name the file being read and how far into it, "Checking · Episode 3.mkv, 1.2 GB of 4.0 GB"; a quick
@@ -95,6 +94,10 @@ items into the signed update file. -->
 - The state under a torrent's name in Tablo's details panel is no longer cut short in a narrow panel ("Waiting for
   check · in the line of ch…"): where one line is too short, what follows the state's word goes to a second line
   under it.
+- In Tablo's narrow details panel the names in a torrent's file list are no longer cut to a letter or two ("01.
+  S…"): a file's or a folder's name has the whole width of its line, and its size and how far it is (under the
+  pointer, its priority and Play) stand on a line under it. The file the check reads keeps its **checking** mark
+  and percent there, the files it has not come to say **waiting**.
 
 ### Licence
 
