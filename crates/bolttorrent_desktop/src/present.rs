@@ -543,6 +543,10 @@ fn ru_part(s: &str) -> Option<String> {
             "The torrent is not open in the session yet. Try again in a moment",
             "Раздача ещё не открыта в сессии. Попробуйте чуть позже",
         ),
+        (
+            "The download waits for its turn to load. Try again in a moment",
+            "Загрузка ждёт своей очереди при запуске. Попробуйте чуть позже",
+        ),
         ("Torrent is not running", "Раздача не запущена"),
         ("Torrent is still being checked", "Раздача ещё проверяется"),
         ("Torrent is in an error state", "У раздачи ошибка"),

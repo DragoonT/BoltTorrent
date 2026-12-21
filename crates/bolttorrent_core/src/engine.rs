@@ -229,8 +229,6 @@ struct View {
     air_up_since_unix: Option<u64>,
     intake_binding: Option<IntakeBinding>,
     sessions: Sessions,
-    /// `restore` attaching a list: shown while the session is not up yet.
-    loading: Option<Loading>,
 }
 
 #[derive(Clone, Default)]
@@ -532,7 +530,6 @@ impl Engine {
                 air_up_since_unix: None,
                 intake_binding: None,
                 sessions: Sessions::default(),
-                loading: None,
             }),
             op_lock: tokio::sync::Mutex::new(()),
             held_restarts: Mutex::new(HeldRestarts::default()),
@@ -638,6 +635,8 @@ impl Engine {
             for hash in &hashes {
                 sh.check_soon(hash);
             }
+            // One the start has not loaded yet goes in now, to wait for its check first.
+            sh.load_now(&hashes).await;
             let session = sh.session(Kind::Intake);
             sh.finish_action(Kind::Intake, session.as_ref()).await
         })
@@ -1113,7 +1112,7 @@ impl Engine {
             let kind = sh.seed(&hash)?.kind;
             let session = sh.require_session(kind)?;
             let live = torrent_handle(Some(&session), &hash)
-                .context("Torrent is not open in the session")?
+                .with_context(|| sh.not_open(&hash))?
                 .live()
                 .context("Torrent is not running")?;
             let mut added = 0;
@@ -1196,7 +1195,7 @@ impl Engine {
             .context("File not found in torrent")?;
         let session = self.shared.require_session(seed.kind)?;
         let handle =
-            torrent_handle(Some(&session), hash).context("Torrent is not open in the session")?;
+            torrent_handle(Some(&session), hash).with_context(|| self.shared.not_open(hash))?;
         let stats = handle.stats();
         match stats.state {
             TorrentStatsState::Initializing { .. } => bail!("Torrent is still being checked"),
@@ -1317,7 +1316,7 @@ impl Engine {
     pub fn haves(&self, hash: &str) -> anyhow::Result<(Vec<u8>, u32)> {
         let session = self.shared.require_session(self.shared.seed(hash)?.kind)?;
         torrent_handle(Some(&session), hash)
-            .context("Torrent is not open in the session")?
+            .with_context(|| self.shared.not_open(hash))?
             .have_pieces()
     }
 
@@ -1406,8 +1405,13 @@ impl Engine {
     pub fn reannounce(&self, hash: &str) -> anyhow::Result<()> {
         let kind = self.shared.seed(hash)?.kind;
         let session = self.shared.require_session(kind)?;
-        let handle = torrent_handle(Some(&session), hash)
-            .context("The torrent is not open in the session yet. Try again in a moment")?;
+        let handle = torrent_handle(Some(&session), hash).with_context(|| {
+            if self.shared.waits_to_load(hash) {
+                self.shared.not_open(hash)
+            } else {
+                "The torrent is not open in the session yet. Try again in a moment"
+            }
+        })?;
         ensure!(
             handle.live().is_some(),
             "The torrent is not running. Start it, then announce again"
@@ -2591,7 +2595,7 @@ impl Shared {
         {
             Ok((session, notice)) => {
                 let up_since = unix_now();
-                self.restore(Kind::Air, &session).await;
+                self.restore_air(&session).await;
                 let listen = session.listen_addr();
                 {
                     let mut v = self.view.lock();
@@ -2780,7 +2784,7 @@ impl Shared {
         self.publish();
         match self.build_intake().await {
             Ok((session, binding, notice)) => {
-                self.restore(Kind::Intake, &session).await;
+                let generation = self.begin_load();
                 {
                     let mut v = self.view.lock();
                     v.intake_link = IntakeLink::Up {
@@ -2795,6 +2799,10 @@ impl Shared {
                 if let Some(text) = &notice {
                     self.link_event(EventKind::PortFallback, Kind::Intake, text);
                 }
+                // Up and published now: the list follows a batch at a time, and each download
+                // seeds or checks as soon as it is in, not after the last one (issue #11). Every
+                // one is registered with its storage, its check deferred: only the queue starts it.
+                self.load_in_background(generation, &session);
             }
             Err(e) => {
                 let reason = format!(
@@ -3004,57 +3012,26 @@ impl Shared {
         Ok(())
     }
 
-    async fn restore(&self, kind: Kind, session: &Arc<Session>) {
+    /// Air's list into its starting session, all of it before the session is published: it is
+    /// the user's own releases and short. Intake's goes in batches (`load.rs`).
+    async fn restore_air(&self, session: &Arc<Session>) {
         let seeds: Vec<_> = self
             .store
             .lock()
             .seeds
             .iter()
-            .filter(|seed| seed.kind == kind)
+            .filter(|seed| seed.kind == Kind::Air)
             .cloned()
             .collect();
-        // Every Intake is registered with the right storage but with verification deferred.
-        // Only the queue is allowed to start it.
-        let conflicts = self.saved_download_conflicts(&seeds);
-        let _air_files = (kind == Kind::Intake).then(|| self.remember_air_files());
-        if kind == Kind::Intake {
-            // Their rows say "Waiting to load" until each is in.
-            self.begin_load(seeds.iter().map(|s| s.info_hash.clone()).collect());
-        }
-        let total = seeds.len();
-        // Published by the background loop twice a second, which needs no lock held here.
-        self.view.lock().loading = Some(Loading {
-            kind,
-            done: 0,
-            total,
-        });
-        let mut done = 0;
-        // A few at a time: the folders they share are read once, the drives at the same time.
         for chunk in seeds.chunks(64) {
             let prepared = self.prepare_many(chunk).await;
             for (seed, prepared) in chunk.iter().zip(prepared) {
-                if let Some(path) = conflicts.get(&seed.info_hash) {
-                    self.record_fault(
-                        seed,
-                        anyhow!(
-                            "Two downloads use {}. Remove one from the list and keep its files",
-                            path.display()
-                        ),
-                    );
-                    self.loaded(&seed.info_hash);
-                } else {
-                    self.attach_ready(session, seed, Some(prepared), Vec::new(), false)
-                        .await;
-                }
-                done += 1;
-                if let Some(loading) = &mut self.view.lock().loading {
-                    loading.done = done;
-                }
+                self.attach_ready(session, seed, Some(prepared), Vec::new(), false)
+                    .await;
             }
         }
-        self.collect(kind, session);
-        self.reconcile(kind, Some(session)).await;
-        self.view.lock().loading = None;
+        self.collect(Kind::Air, session);
+        self.reconcile(Kind::Air, Some(session)).await;
     }
 
     fn reset_observations(&self, kind: Kind) {
@@ -3756,7 +3733,8 @@ impl Shared {
             None
         };
         if intake {
-            // Air's list as it is now (a start keeps it for the whole list, `remember_air_files`).
+            // Air's list as it is now (a batch of a starting list keeps it for the batch,
+            // `remember_these_air_files`).
             // New and moved downloads reserve their paths before attaching.
             if !recheck {
                 self.keys_apart_from_air(keys)?;
@@ -4308,6 +4286,10 @@ impl Shared {
             }
             Ok(())
         })?;
+        if forced {
+            // Started now, also when the start has not loaded it yet.
+            self.load_now(&[hash.to_owned()]).await;
+        }
         self.finish_action(Kind::Intake, session.as_ref()).await
     }
 
@@ -4779,11 +4761,10 @@ impl Shared {
     }
 
     async fn tick(self: &Arc<Self>) {
-        // A session that starts holds the lock while it attaches its whole list: minutes on
-        // thousands of torrents. Waiting for it here stopped the loop that publishes, and the
-        // window and the Web API showed the first second of the start all that time. A short
-        // command is waited for; a long one costs this second's look, and the window still
-        // gets the snapshot.
+        // A long command, or a session that starts, may hold the lock for a while. Waiting for
+        // it here stopped the loop that publishes, and the window and the Web API showed an old
+        // second all that time. A short one is waited for; a long one costs this second's look,
+        // and the window still gets the snapshot.
         let Ok(_guard) = tokio::time::timeout(TICK_LOCK_WAIT, self.op_lock.lock()).await else {
             self.publish();
             return;
@@ -5306,16 +5287,16 @@ impl Shared {
         previous: &PeerUploadSamples,
         samples: &mut PeerUploadSamples,
     ) -> Snapshot {
-        let (link, intake_link, sessions, up_since_unix, loading) = {
+        let (link, intake_link, sessions, up_since_unix) = {
             let v = self.view.lock();
             (
                 v.link.clone(),
                 v.intake_link.clone(),
                 v.sessions.clone(),
                 v.air_up_since_unix,
-                v.loading,
             )
         };
+        let loading = self.load_progress();
         let now = SystemTime::now();
         let at_unix = now
             .duration_since(SystemTime::UNIX_EPOCH)
@@ -6197,11 +6178,10 @@ mod tests {
             Engine::start_offline(config, probe, tokio::runtime::Handle::current()).unwrap();
         let sh = engine.shared.clone();
         let _start = sh.op_lock.lock().await;
-        sh.view.lock().loading = Some(Loading {
-            kind: Kind::Intake,
-            done: 7,
-            total: 3163,
-        });
+        sh.wait_for_load((0..3163).map(|i| i.to_string()).collect());
+        for i in 0..7 {
+            sh.loaded(&i.to_string());
+        }
         tokio::time::timeout(Duration::from_secs(5), sh.tick())
             .await
             .expect("the look waited for the start");
@@ -6252,7 +6232,7 @@ mod tests {
             Engine::start_offline(config, probe, tokio::runtime::Handle::current()).unwrap();
         let sh = engine.shared.clone();
         let hash = |i: usize| format!("{i:040}");
-        sh.begin_load((0..4).map(hash).collect());
+        sh.wait_for_load((0..4).map(hash).collect());
         sh.publish();
         let states = |engine: &Engine| -> Vec<SeedState> {
             engine.snapshot().torrents.iter().map(|r| r.state.clone()).collect()

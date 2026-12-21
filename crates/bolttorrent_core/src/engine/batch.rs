@@ -267,6 +267,10 @@ impl Shared {
                 self.try_again(session, &seed).await;
             }
         }
+        if !paused && !matches!(which, Which::All(_)) {
+            // Started by name while the start has not loaded them yet: they go in now.
+            self.load_now(&batch.done).await;
+        }
         self.settle(&sessions).await;
         Ok(batch)
     }

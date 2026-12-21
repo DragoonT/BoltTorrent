@@ -97,17 +97,23 @@ impl Shared {
         out
     }
 
-    /// Looks Air's files up once for all the downloads of a session that starts: with many of
-    /// both, a lookup for each download took minutes. Call with `op_lock` held, under which
-    /// Air's list does not change; what it returns ends the use of that answer.
+    /// `remember_these_air_files`, looked up now.
+    #[cfg(test)]
     pub(super) fn remember_air_files(&self) -> impl Drop + '_ {
+        self.remember_these_air_files(Arc::new(self.files_for_kind(Kind::Air)))
+    }
+
+    /// Air's files, looked up once for a batch of downloads that go into their session: with
+    /// many of both, a lookup for each download took minutes (`load.rs` gives Air's list as it
+    /// is now). Call with `op_lock` held, under which Air's list does not change; what it
+    /// returns ends the use of that answer.
+    pub(super) fn remember_these_air_files(&self, files: Arc<Owned>) -> impl Drop + '_ {
         struct Forget<'a>(&'a Shared);
         impl Drop for Forget<'_> {
             fn drop(&mut self) {
                 *self.0.air_files.lock() = None;
             }
         }
-        let files = Arc::new(self.files_for_kind(Kind::Air));
         *self.air_files.lock() = Some(files);
         Forget(self)
     }
