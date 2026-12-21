@@ -10,6 +10,7 @@
 
 pub mod demo;
 pub mod live;
+pub mod remote;
 pub mod types;
 
 use std::sync::Arc;
@@ -17,6 +18,7 @@ use std::sync::Arc;
 use futures::future::BoxFuture;
 
 pub use bolttorrent_core::{Batch, CompleteFile, CompleteReport, TorrentMeta};
+pub use remote::{RemoteApi, RemoteCall};
 pub use types::*;
 
 /// What every engine call returns.
@@ -375,6 +377,9 @@ pub trait Backend: Send + Sync + 'static {
     fn busy(&self) -> bool {
         false
     }
+    /// A qBittorrent on another computer (issue #16, `views::remote`): a list of its own, which
+    /// never mixes with this computer's.
+    fn remote(&self) -> Arc<dyn RemoteApi>;
 }
 
 /// A ready answer, for implementations that know it at once.

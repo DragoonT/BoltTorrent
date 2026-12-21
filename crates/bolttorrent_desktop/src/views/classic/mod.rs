@@ -22,11 +22,11 @@ mod side;
 mod status;
 mod strip;
 pub(crate) mod table;
-mod title;
+pub(crate) mod title;
 #[cfg(target_os = "macos")]
 pub use title::mac as menu_bar;
 mod toolbar;
-mod ui;
+pub(crate) mod ui;
 
 use std::{
     cell::RefCell,

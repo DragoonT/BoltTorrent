@@ -107,7 +107,7 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
                              addpeers | remove | palette | mini | stats | look |
                              stats-window | details-window | links | edit | events |
                              achievements | sessionstats | plugins | fixes | health |
-                             updates
+                             updates | remote
   --pick <text>              the torrent whose name contains this text
   --tab <1-7>                the details tab: overview, files, peers, trackers, options, journal,
                              http sources
@@ -246,7 +246,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                 )
             }
             "--open" => {
-                const OPEN: [&str; 30] = [
+                const OPEN: [&str; 31] = [
                     // The question of "Use existing folder…" (issue #14), as for the torrent
                     // picked and a folder under D:\Video.
                     "usefolder",
@@ -283,6 +283,8 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                     "sessionstats",
                     "plugins",
                     "health",
+                    // The remote qBittorrent (issue #16).
+                    "remote",
                 ];
                 let v = value("what to open")?;
                 if !OPEN.contains(&v.as_str()) {

@@ -66,6 +66,12 @@ items into the signed update file. -->
   for half an hour. It asks the trackers for the numbers, so waiting downloads show their seeds and peers in the list
   too. Forced torrents keep running, and seeding through the VPN is not affected. Off by default. In the Web API:
   `bolttorrent_seed_rotation`, `bolttorrent_seed_rotation_interval` and `bolttorrent_seed_rotation_min_active`.
+- A qBittorrent on another computer, such as a server, a NAS or a seedbox, now has a page in BoltTorrent. Enter the
+  address of its Web UI, the user name and password (or an API key), and see its torrents with progress and speeds,
+  their files, trackers and peers. Add magnet links and .torrent files, start, stop, check and remove torrents, set
+  limits, categories and tags. Open it from File → Remote qBittorrent…, Settings → Access or the command palette.
+  Your own torrents stay on their page, and no action there touches them. Saved passwords are encrypted, and a
+  self-signed certificate is accepted only after you have seen it and agreed.
 
 ### Fixed
 

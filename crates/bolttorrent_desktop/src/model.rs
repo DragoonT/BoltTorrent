@@ -585,6 +585,10 @@ pub struct AppModel {
     pub logs_open: bool,
     pub rss_open: bool,
     pub search_open: bool,
+    /// «Remote qBittorrent» (`views::remote`, issue #16).
+    pub remote_open: bool,
+    /// A remote server is saved: Tablo's bar shows the way to it.
+    pub remote_saved: bool,
     /// The search window's query.
     pub search_query: String,
     pub create_open: bool,
@@ -708,6 +712,7 @@ impl AppModel {
         start: StartOptions,
         cx: &mut Context<Self>,
     ) -> Self {
+        let remote_saved = !backend.remote().servers().0.is_empty();
         let mut m = AppModel {
             backend,
             snap: None,
@@ -762,6 +767,8 @@ impl AppModel {
             logs_open: false,
             rss_open: false,
             search_open: false,
+            remote_open: false,
+            remote_saved,
             search_query: String::new(),
             create_open: false,
             create_path: None,
@@ -2235,6 +2242,12 @@ impl AppModel {
         cx.notify();
     }
 
+    /// The screen of a qBittorrent on another computer (`views::remote`).
+    pub fn open_remote(&mut self, open: bool, cx: &mut Context<Self>) {
+        self.remote_open = open;
+        cx.notify();
+    }
+
     /// The search plugins dialog, over the search window or on its own.
     pub fn open_plugins(&mut self, open: bool, cx: &mut Context<Self>) {
         self.plugins_open = open;
@@ -2383,6 +2396,15 @@ impl AppModel {
 
     /// Whether a dialog is open: the global shortcuts wait while one is.
     pub fn modal_open(&self) -> bool {
+        self.remote_open || self.dialog_open()
+    }
+
+    /// The page of a remote server has the window, with no dialog over it.
+    pub fn remote_on_top(&self) -> bool {
+        self.remote_open && !self.dialog_open()
+    }
+
+    fn dialog_open(&self) -> bool {
         self.palette_open
             || self.picking_look
             || self.gate.is_some()
@@ -2414,6 +2436,7 @@ impl AppModel {
         self.logs_open = false;
         self.rss_open = false;
         self.search_open = false;
+        self.remote_open = false;
         self.create_open = false;
         self.add_peers_for = None;
         self.replacing_trackers = None;
@@ -2442,6 +2465,7 @@ impl AppModel {
             || self.links.take().is_some()
             || std::mem::take(&mut self.plugins_open)
             || std::mem::take(&mut self.search_open)
+            || std::mem::take(&mut self.remote_open)
             || std::mem::take(&mut self.rss_open)
             || std::mem::take(&mut self.logs_open)
             || std::mem::take(&mut self.create_open)
@@ -3617,6 +3641,7 @@ impl AppModel {
                 self.search_query = o.q.clone().unwrap_or_default();
             }
             Some("create") => self.create_open = true,
+            Some("remote") => self.remote_open = true,
             Some("plugins") => self.plugins_open = true,
             Some("fixes") => self.open_fixes(true, cx),
             Some("addpeers") => self.add_peers_for = pick.clone(),

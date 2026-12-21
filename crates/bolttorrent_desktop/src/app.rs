@@ -94,6 +94,8 @@ actions!(
         OpenRss,
         /// Ctrl+K
         OpenSearch,
+        /// «Remote qBittorrent» (issue #16)
+        OpenRemote,
         /// Ctrl+Shift+N
         OpenCreate,
         /// Ctrl+Shift+Q
@@ -187,6 +189,7 @@ pub struct AppView {
     settings: Entity<SettingsView>,
     rss: Entity<RssView>,
     search: Entity<SearchView>,
+    remote: Entity<crate::views::remote::RemoteScreen>,
     plugins: Entity<PluginsDialog>,
     palette: Entity<PaletteView>,
     achievements: Entity<AchievementsView>,
@@ -247,8 +250,10 @@ impl AppView {
         // above the root's context when there is none) until something is clicked. The focus
         // goes to the nearest part around it that is still there, else to the window.
         let focus_back = cx.on_focus_lost(window, |this, window, cx| {
-            let back = window
-                .focus_lost_restore_target(cx)
+            // The page of another computer has a place of its own for it: its list.
+            let home = this.remote.read(cx).home();
+            let back = home
+                .or_else(|| window.focus_lost_restore_target(cx))
                 .unwrap_or_else(|| this.focus.clone());
             window.focus(&back, cx);
         });
@@ -289,6 +294,7 @@ impl AppView {
             settings: settings.clone(),
             rss: cx.new(|cx| RssView::new(m.clone(), cx)),
             search: cx.new(|cx| SearchView::new(m.clone(), cx)),
+            remote: cx.new(|cx| crate::views::remote::RemoteScreen::new(m.clone(), cx)),
             plugins: cx.new(|cx| PluginsDialog::new(m.clone(), cx)),
             palette: cx.new(|cx| PaletteView::new(m.clone(), cx).with_settings(settings, cx)),
             achievements: cx.new(|cx| AchievementsView::new(m.clone(), cx)),
@@ -443,6 +449,12 @@ impl AppView {
             return;
         }
         if m.win.locked || m.picking_look {
+            return;
+        }
+        if m.remote_on_top() {
+            // They go to the server on screen, not to this computer.
+            let paths = paths.paths().to_vec();
+            self.remote.update(cx, |r, cx| r.take_files(&paths, window, cx));
             return;
         }
         let mut items: Vec<String> = paths
@@ -646,12 +658,12 @@ impl Render for AppView {
         let model = self.model.clone();
         // "Show speed in title bar" (Behaviour).
         crate::views::session_ctl::sync_title(window, &model, cx);
-        let (ready, look, stats_open) = {
+        let (ready, look, stats_open, remote) = {
             let m = self.model.read(cx);
-            (m.snap.is_some(), m.look(), m.stats_open)
+            (m.snap.is_some(), m.look(), m.stats_open, m.remote_open)
         };
 
-        let body = if look == Look::Classic {
+        let body = if look == Look::Classic || remote {
             div()
         } else if ready {
             // Tablo: the tiles over the list, the inspector the full height beside them (on the
@@ -747,7 +759,11 @@ impl Render for AppView {
                 )
                 .child(body),
         };
-        let layout = if switched {
+        let layout = if remote {
+            // Another machine's page stands in place of all that is about this one.
+            let page = div().flex_1().min_h_0().flex().flex_col().child(self.remote.clone());
+            motion::enter_fade(page, "remote-in", motion::PAGE).into_any_element()
+        } else if switched {
             motion::enter_fade(
                 layout,
                 gpui_kit::SharedString::from(format!("look-in-{}", look.as_str())),
@@ -769,7 +785,8 @@ impl Render for AppView {
             .dropping
             .render(&self.model, modal, look, window, cx)
             .map(|d| {
-                d.on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
+                let to = self.model.read(cx).remote_on_top().then(|| self.remote.read(cx).drop_card(&p));
+                d.children(to.flatten()).on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                     this.on_drop(paths, window, cx)
                 }))
             });
@@ -863,6 +880,11 @@ impl Render for AppView {
                     this.model.update(cx, |m, cx| m.open_search(true, cx));
                 }
             }))
+            .on_action(cx.listener(|this, _: &OpenRemote, _, cx| {
+                if this.free(cx) {
+                    this.model.update(cx, |m, cx| m.open_remote(true, cx));
+                }
+            }))
             .on_action(cx.listener(|this, _: &OpenCreate, _, cx| {
                 if this.free(cx) {
                     this.model.update(cx, |m, cx| m.open_create(true, cx));
@@ -919,7 +941,7 @@ impl Render for AppView {
             .child(layout)
             // The drawer, when Tablo has no column for the details (the inspector hidden).
             .when(
-                look == Look::Tablo && !self.model.read(cx).tablo_panel_column(),
+                look == Look::Tablo && !remote && !self.model.read(cx).tablo_panel_column(),
                 |this| this.child(self.details.clone()),
             )
             .child(self.fixes.clone())
@@ -936,6 +958,8 @@ impl Render for AppView {
             .child(self.logs.clone())
             .child(self.rss.clone())
             .child(self.search.clone())
+            // Closed, it draws nothing; it is asked all the same, to see that it was closed.
+            .when(!remote, |this| this.child(self.remote.clone()))
             .child(self.plugins.clone())
             // Over the dialogs it can open from (a .torrent opened in Explorer or a second
             // launch while one of them is open): never behind them. Awards stay over it: a

@@ -680,6 +680,7 @@ impl Render for TitleBarView {
         };
         let theme_pref = m.prefs.theme;
         let settings_open = m.settings_open;
+        let remote_saved = m.remote_saved;
         let pill = pill(&p, m);
         let (fixes_n, fixes_red) = fixes::tally(m);
         let fixes_probe = fixes::badge_probe(m);
@@ -742,7 +743,9 @@ impl Render for TitleBarView {
                 net_full: 16. + dot + 8. + tw(window, &pill.label, 11.5, FontWeight::MEDIUM),
                 net_short: 16. + dot + 8. + tw(window, &pill.short, 11.5, FontWeight::MEDIUM),
                 net_dot: 16. + dot,
-                tools: if held.is_some() { SPEED_HELD } else { 34. } + 2. * 34.,
+                tools: if held.is_some() { SPEED_HELD } else { 34. }
+                    + 2. * 34.
+                    + if remote_saved { GAP + 34. } else { 0. },
                 limits: held_w,
                 fixes: if fixes_n > 0 {
                     let n = tw(window, &fixes_n.to_string(), 12., FontWeight::SEMIBOLD);
@@ -1308,6 +1311,26 @@ impl Render for TitleBarView {
             this.model.update(cx, |m, cx| m.cycle_theme(cx));
         }));
 
+        // Only for who has one: the page of a qBittorrent on another computer.
+        let remote = remote_saved.then(|| {
+            tool(
+                "tb-remote",
+                square()
+                    .text_color(p.text_2)
+                    .child(theme::svg_icon_inherit("satellite-dish", 16.)),
+                tool_hover_bg,
+                tool_hover_fg,
+                None,
+            )
+            .debug_selector(|| "tb-remote".into())
+            .tooltip(tip(L(
+                "qBittorrent on another computer",
+                "qBittorrent на другом компьютере",
+            )))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.model.update(cx, |m, cx| m.open_remote(true, cx));
+            }))
+        });
         let settings = tool(
             "tb-settings",
             square()
@@ -1447,6 +1470,7 @@ impl Render for TitleBarView {
                     .child(div().flex_1().min_w(px(SPACER)))
                     .children(fixes_badge)
                     .child(net)
+                    .children(remote)
                     .child(speed_btn)
                     .child(theme_btn)
                     .child(settings),

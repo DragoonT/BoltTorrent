@@ -90,6 +90,9 @@ rearranged.
 - **Web UI and WebAPI v2 compatible with qBittorrent**: VueTorrent, Sonarr, Radarr, Prowlarr and phone
   apps connect to BoltTorrent as to qBittorrent. HTTPS, login, ban after failed logins, CSRF and `Host`
   checks. Off by default
+- **A qBittorrent on another computer**: File → Remote qBittorrent… shows a server, a NAS or a seedbox on a
+  page of its own, with its torrents, files, trackers and peers. Add, start, stop and remove torrents there
+  from here. This computer's list and Air stay separate
 
 **Finding and automating**
 
@@ -588,6 +591,31 @@ POST /torrents/{hash}/pause|start|forget|delete
 ```
 
 Requests with a foreign `Host` header, or sent by a web page (`Origin`, `Sec-Fetch-Site`), are refused.
+
+### A remote qBittorrent
+
+BoltTorrent can also be the window of a qBittorrent on another computer (4.1 or later, 5.x included, or
+another BoltTorrent with its Web UI on). Open File → **Remote qBittorrent…** in Classic, Settings → Access,
+or "Remote qBittorrent" in the command palette (Ctrl+P). Enter the address of its Web UI, such as
+`http://192.168.1.20:8080` or `https://example.com/qbittorrent/`, then the user name and password, or an API
+key if it is qBittorrent 5.2 or later. Once a server is saved, Tablo's title bar has a button for it.
+
+- The page shows the server's torrents with their progress, speeds, ratio and time left, its totals, and the
+  files, trackers and peers of the selected torrent. Search, sorting and filters work as in the local list.
+- The buttons and the right-click menu start, stop, force start, check, reannounce and remove torrents, and
+  set their speed limits, category, tags and place in the queue. Removing asks first. The files stay on the
+  server unless you tick the box that deletes them.
+- "Add" sends magnet links, http links and .torrent files. You can also drop files on the page or paste links
+  with Ctrl+V. The save folder is a folder of the server.
+- Everything on this page happens on the server. "Back to this computer" returns to your own torrents in one
+  click. Requests go over the regular network, never through Air's adapter.
+- HTTPS certificates are always checked. If the server made its own certificate, BoltTorrent shows its
+  SHA-256 fingerprint and connects only after you agree to that certificate. If it changes, you are asked again.
+- Plain `http://` to an address outside this computer and the local network gets a warning, because the
+  password then travels unprotected.
+- "Remember the password" keeps it encrypted in `remotes.json` in the data folder, with Windows DPAPI or, on a
+  Mac, with a key from the login keychain. Untick it and you are asked at every connection.
+- The page asks the server only while you are looking at it, and only for what changed since the last answer.
 
 ## Build from source
 

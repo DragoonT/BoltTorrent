@@ -17,6 +17,7 @@ pub struct LiveBackend {
     services: Services,
     rt: Handle,
     events: async_channel::Receiver<BackendEvent>,
+    remote: Arc<remote::LiveRemote>,
 }
 
 impl LiveBackend {
@@ -30,6 +31,7 @@ impl LiveBackend {
         let live = services.clone();
         rt.spawn(relay(source, tx, window, move |s| snapshot(&live, s)));
         Arc::new(Self {
+            remote: remote::LiveRemote::new(services.clone(), rt.clone()),
             services,
             rt,
             events,
@@ -106,6 +108,10 @@ async fn relay(
 impl Backend for LiveBackend {
     fn is_demo(&self) -> bool {
         false
+    }
+
+    fn remote(&self) -> Arc<dyn RemoteApi> {
+        self.remote.clone()
     }
 
     fn update_view(&self) -> UpdateView {

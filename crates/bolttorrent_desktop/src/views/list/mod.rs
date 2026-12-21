@@ -14,7 +14,7 @@ mod row;
 pub(crate) mod viewport;
 pub(crate) mod sort;
 mod table;
-mod ui;
+pub(crate) mod ui;
 
 use std::{
     cell::RefCell,

@@ -43,6 +43,7 @@ pub mod mark_complete;
 pub mod mini;
 pub mod palette;
 pub mod popout;
+pub mod remote;
 pub mod removals;
 pub mod session_ctl;
 pub mod rss;

@@ -26,7 +26,7 @@ mod rename;
 mod share;
 mod trackers;
 pub(crate) use trackers::tracker_sub;
-mod ui;
+pub(crate) mod ui;
 mod v2;
 
 use crate::theme::KeyStop as _;

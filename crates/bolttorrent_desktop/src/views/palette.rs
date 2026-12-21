@@ -89,6 +89,8 @@ enum PaletteAction {
     OpenSearch,
     OpenSearchPlugins,
     OpenRss,
+    /// «Remote qBittorrent» (`views::remote`).
+    OpenRemote,
     OpenLogs,
     OpenSettings(Option<SettingsSection>),
     /// A row of Settings, by its id.
@@ -643,6 +645,7 @@ impl PaletteView {
             PaletteAction::OpenSearch => m.open_search(true, cx),
             PaletteAction::OpenSearchPlugins => m.open_plugins(true, cx),
             PaletteAction::OpenRss => m.open_rss(true, cx),
+            PaletteAction::OpenRemote => m.open_remote(true, cx),
             PaletteAction::OpenLogs => m.open_logs(true, cx),
             PaletteAction::Session(paused) => super::session_ctl::pause_in(m, paused, cx),
             PaletteAction::Lock => super::session_ctl::lock_in(m, cx),
@@ -1043,6 +1046,16 @@ impl PaletteView {
                 "rss feed auto rule лента",
                 Some("Ctrl+R"),
                 PaletteAction::OpenRss,
+            ),
+            (
+                "satellite-dish",
+                L(
+                    "Remote qBittorrent: a server, NAS or seedbox…",
+                    "Удалённый qBittorrent: сервер, NAS или сидбокс…",
+                ),
+                "remote qbittorrent server nas seedbox web ui connect удалённый сервер сидбокс подключиться",
+                None,
+                PaletteAction::OpenRemote,
             ),
             (
                 "scroll-text",

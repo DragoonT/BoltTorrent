@@ -18,7 +18,7 @@ use chrono::{Datelike as _, TimeZone as _};
 use futures_timer::Delay;
 use parking_lot::Mutex;
 
-use super::{Backend, BackendEvent, Batch, Call, Journal, TorrentMeta, ready, types::*};
+use super::{Backend, BackendEvent, Batch, Call, Journal, RemoteApi, TorrentMeta, ready, types::*};
 
 mod qb;
 use qb::{demo_peer_extra, demo_piece_availability};
@@ -44,6 +44,8 @@ mod search_plugins;
 mod checks;
 #[path = "demo_complete.rs"]
 mod complete;
+#[path = "demo_remote.rs"]
+pub mod remote;
 
 const GB: f64 = 1024.0 * 1024.0 * 1024.0;
 const MB: f64 = 1024.0 * 1024.0;
@@ -3593,6 +3595,8 @@ pub struct DemoBackend {
     net: Arc<Mutex<NetExtrasView>>,
     /// Search plugins, their searches and the saved search tabs.
     plugins: Arc<Mutex<search_plugins::DemoPlugins>>,
+    /// A made-up qBittorrent on another computer (`views::remote`).
+    pub remote: Arc<remote::DemoRemote>,
     /// How many times the peers were asked for.
     #[cfg(test)]
     pub peers_asked: std::sync::atomic::AtomicUsize,
@@ -3705,6 +3709,7 @@ impl DemoBackend {
             rx,
             net: Arc::new(Mutex::new(demo_net_extras())),
             plugins: Arc::new(Mutex::new(search_plugins::DemoPlugins::new())),
+            remote: Default::default(),
             #[cfg(test)]
             peers_asked: Default::default(),
         }
@@ -3858,6 +3863,10 @@ impl DemoBackend {
 impl Backend for DemoBackend {
     fn is_demo(&self) -> bool {
         true
+    }
+
+    fn remote(&self) -> Arc<dyn RemoteApi> {
+        self.remote.clone()
     }
 
     fn update_view(&self) -> UpdateView {

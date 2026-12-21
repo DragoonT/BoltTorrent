@@ -23,8 +23,8 @@ use gpui_kit::{
 use crate::{
     api::{AfterDone, Kind, SpeedMode, Torrent},
     app::{
-        AddTorrent, CycleTheme, FindTorrent, OpenCreate, OpenLog, OpenPalette, OpenRss, OpenSearch,
-        OpenSettings, ShowAir, ShowIntake, ShowStats, ToggleMini, ToggleQuiet,
+        AddTorrent, CycleTheme, FindTorrent, OpenCreate, OpenLog, OpenPalette, OpenRemote,
+        OpenRss, OpenSearch, OpenSettings, ShowAir, ShowIntake, ShowStats, ToggleMini, ToggleQuiet,
     },
     brand,
     i18n::L,
@@ -285,6 +285,11 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
                 L("Search plugins…", "Поисковые плагины…"),
                 "puzzle",
                 OpenSearchPlugins,
+            ),
+            item(
+                L("Remote qBittorrent…", "Удалённый qBittorrent…"),
+                "satellite-dish",
+                OpenRemote,
             ),
             Line::Sep,
             item(L("Quit", "Выход"), "power", Quit),
@@ -993,6 +998,7 @@ mod tests {
             OpenRss.name(),
             OpenSearch.name(),
             OpenSearchPlugins.name(),
+            OpenRemote.name(),
             ShowEvents.name(),
             ShowHealth.name(),
             OpenLog.name(),
