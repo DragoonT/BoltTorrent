@@ -24,6 +24,8 @@ items into the signed update file. -->
 - A download with none of its files on the disk yet starts at once instead of waiting for a check.
   When only some files are there, the check reads only those. Files on a drive that is not connected,
   or in a folder BoltTorrent cannot open, are never taken as missing.
+- The Web API's createCategory and editCategory take qBittorrent's fields for a category's share limits, the action
+  at them and its folder for unfinished files. torrents/categories and sync/maindata return them.
 
 ### Fixed
 

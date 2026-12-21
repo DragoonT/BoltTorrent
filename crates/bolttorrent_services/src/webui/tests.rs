@@ -2447,3 +2447,78 @@ async fn keep_running_for_a_manual_look() {
     eprintln!("Web UI on http://127.0.0.1:{port}/ (admin / {PASS})");
     tokio::time::sleep(Duration::from_secs(20 * 60)).await;
 }
+
+/// A category takes qBittorrent's options by their WebAPI names and gives them back as its
+/// `categories.json` writes them; an edit changes only what it names.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_category_keeps_the_options_qbittorrent_gives_it() {
+    let mut t = start(|_| {}).await;
+    t.login().await;
+    let save = t.dir.path().join("films").display().to_string();
+    let part = t.dir.path().join("part").display().to_string();
+    let new = [
+        ("category", "Films"),
+        ("savePath", save.as_str()),
+        ("downloadPathEnabled", "true"),
+        ("downloadPath", part.as_str()),
+        ("ratioLimit", "2.5"),
+        ("seedingTimeLimit", "-1"),
+        ("inactiveSeedingTimeLimit", "-2"),
+        ("shareLimitAction", "Stop"),
+        ("shareLimitsMode", "MatchAll"),
+        ("upLimit", "102400"),
+        ("tags", "hd, film"),
+        ("autoFiles", "*.mkv"),
+    ];
+    assert_eq!(t.post("torrents/createCategory", &new).await.0, 200);
+    let all = t.json("torrents/categories").await;
+    let c = &all["Films"];
+    assert_eq!(c["savePath"], save.as_str());
+    assert_eq!(c["download_path"], part.as_str());
+    assert_eq!(c["ratio_limit"], 2.5);
+    assert_eq!((&c["seeding_time_limit"], &c["inactive_seeding_time_limit"]), (&(-1).into(), &(-2).into()));
+    assert_eq!((&c["share_limit_action"], &c["share_limits_mode"]), (&"Stop".into(), &"MatchAll".into()));
+    assert_eq!((&c["upLimit"], &c["dlLimit"]), (&102_400.into(), &0.into()));
+    assert_eq!(c["tags"], serde_json::json!(["hd", "film"]));
+    assert_eq!(c["autoFiles"], "*.mkv");
+    // the names of categories.json do as well, and what is not named stays
+    let edit = [("category", "Films"), ("ratio_limit", "-2"), ("downloadPathEnabled", "false")];
+    assert_eq!(t.post("torrents/editCategory", &edit).await.0, 200);
+    let c = &t.json("torrents/categories").await["Films"];
+    assert_eq!((&c["ratio_limit"], &c["download_path"]), (&(-2).into(), &false.into()));
+    assert_eq!((&c["savePath"], &c["share_limit_action"]), (&save.as_str().into(), &"Stop".into()));
+    let wrong = [("category", "Films"), ("shareLimitAction", "Explode")];
+    assert_eq!(t.post("torrents/editCategory", &wrong).await.0, 400);
+    let relative = [("category", "Films"), ("downloadPath", "part")];
+    assert_eq!(t.post("torrents/editCategory", &relative).await.0, 409);
+    // sync/maindata carries the same
+    let main = t.json("sync/maindata").await;
+    assert_eq!(main["categories"]["Films"]["share_limit_action"], "Stop");
+    assert_eq!(main["categories"]["Films"]["ratio_limit"], -2);
+
+    // Issue #19: a torrent added without a category (qBittorrent's Web UI sends an empty one)
+    // takes the one its files match; one added with a category keeps that.
+    let downloads = t.dir.path().join("dl").display().to_string();
+    let (film, film_hash) = make_torrent("film.mkv", &[3u8; 20_000], "http://tracker.example/announce");
+    let (other, other_hash) = make_torrent("other.mkv", &[4u8; 20_000], "http://tracker.example/announce");
+    let (status, body) = t
+        .add_files(
+            &[("film.torrent", film)],
+            &[("savepath", &downloads), ("stopped", "true"), ("category", "")],
+        )
+        .await;
+    assert_eq!(status, 200, "{body}");
+    let (status, body) = t
+        .add_files(
+            &[("other.torrent", other)],
+            &[("savepath", &downloads), ("stopped", "true"), ("category", "Music")],
+        )
+        .await;
+    assert_eq!(status, 200, "{body}");
+    let rows = t.json("torrents/info").await;
+    let category_of = |hash: &str| {
+        rows.as_array().unwrap().iter().find(|r| r["hash"] == hash).unwrap()["category"].clone()
+    };
+    assert_eq!(category_of(&film_hash), "Films");
+    assert_eq!(category_of(&other_hash), "Music");
+}

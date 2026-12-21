@@ -377,17 +377,49 @@ pub fn categories_json(state: &AppState) -> Map<String, Value> {
         .settings
         .categories
         .iter()
-        .map(|c| {
-            (
-                c.name.clone(),
-                json!({
-                    "name": c.name,
-                    "savePath": c.folder.as_ref().map(|f| f.display().to_string()).unwrap_or_default(),
-                    "downloadPath": Value::Null,
-                }),
-            )
-        })
+        .map(|c| (c.name.clone(), category_json(c)))
         .collect()
+}
+
+/// One category as qBittorrent 5.x writes it in `categories.json` (and its WebAPI answers),
+/// with BoltTorrent's own options after: speed limits in bytes/s, tags and the masks that pick
+/// it for new downloads.
+fn category_json(c: &bolttorrent_core::Category) -> Value {
+    use bolttorrent_core::{DownloadPath, LimitChoice};
+    fn limit<T: Into<f64> + Copy>(l: LimitChoice<T>) -> Value {
+        match l {
+            LimitChoice::Global => json!(-2),
+            LimitChoice::Unlimited => json!(-1),
+            LimitChoice::Own(v) => json!(v.into()),
+        }
+    }
+    let r = &c.rules;
+    let download = match &r.download_path {
+        DownloadPath::Global => Value::Null,
+        DownloadPath::Off => Value::Bool(false),
+        DownloadPath::Folder(f) => Value::String(f.display().to_string()),
+    };
+    let bytes = |kib: Option<u32>| kib.map_or(0, |k| u64::from(k) * 1024);
+    json!({
+        "name": c.name,
+        "savePath": c.folder.as_ref().map(|f| f.display().to_string()).unwrap_or_default(),
+        "download_path": download,
+        "downloadPath": download,
+        "ratio_limit": limit(r.share.ratio),
+        "seeding_time_limit": limit(r.share.seed_time_mins),
+        "inactive_seeding_time_limit": limit(r.share.inactive_mins),
+        "share_limit_action": qb::action_name(r.share.action),
+        "share_limits_mode": match r.share.match_all {
+            None => "Default",
+            Some(true) => "MatchAll",
+            Some(false) => "MatchAny",
+        },
+        "upLimit": bytes(r.up_limit_kib),
+        "dlLimit": bytes(r.down_limit_kib),
+        "tags": r.tags,
+        "autoNames": r.auto.names.join("\n"),
+        "autoFiles": r.auto.files.join("\n"),
+    })
 }
 
 /// Every tag: those created through the WebAPI and those in use.
