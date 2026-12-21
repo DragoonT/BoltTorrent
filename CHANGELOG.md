@@ -14,12 +14,23 @@ items into the signed update file. -->
 ### New
 
 - A long start says how far it got: while a big list of downloads loads, the title bar, the status bar, the tray icon and the Web API (`bolt_loading` in `transfer/info`) show "Loading torrents 1250 / 3163" instead of a bare "Starting".
+- A torrent's file list can be ordered by name, progress, priority, size or what is left: click a column's name in
+  Classic (again to reverse), or choose it above the list in Tablo with ↑↓ beside it. Folders come first with their
+  totals, the files of each folder are ordered among themselves, and the order is remembered. Lines whose progress
+  changes do not jump under the pointer. Classic's file list gets a **Left** column, and its header stays in view
+  while the list scrolls.
+- A torrent's comment in its details can be selected and copied, and its web links open in the browser with a
+  click. Its right-click menu copies the whole comment, or opens or copies the link under the pointer. Classic
+  shows the comment in full under the facts instead of one cut line, and a very long comment shows its start with
+  **Show all**.
 
 ### Fixed
 
 - While a big list of downloads loads, the window and the Web API no longer freeze on the first second of the start, and seeding through the VPN starts first instead of waiting for every download.
 - After a network setting changes (port, adapter, proxy, encryption, DHT and so on), or seeding through the VPN reconnects, torrents already checked since BoltTorrent started seed again at once: they are no longer read from the disk again or put behind the downloads that need a full check. A recheck still reads every piece.
 - A Web API client that changes several network settings at once (port, DHT, encryption, proxy and so on) restarts the download session once, not once for each of them: every restart loads the whole list again.
+- A link from an RSS feed or a search result that hides letters which show nothing or turn the text round, or
+  that is longer than 2,048 characters, is no longer opened in the browser: it could look like another address.
 
 ## 2.4.1 — 2026-12-19
 

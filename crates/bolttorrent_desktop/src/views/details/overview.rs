@@ -6,7 +6,7 @@ use chrono::Datelike as _;
 use gpui_kit::{
     AnyElement, AsyncApp, ClipboardItem, Context, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity,
-    div, prelude::FluentBuilder as _, px,
+    Window, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
@@ -150,6 +150,7 @@ impl DetailsView {
         &mut self,
         t: &Torrent,
         p: &Palette,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let now = unix_now();
@@ -390,7 +391,8 @@ impl DetailsView {
                 .is_some_and(|s| s.settings.share.match_all);
             body = body.child(ui::note(ratio_note(t, every), p));
         }
-        body.into_any_element()
+        body.children(self.comment_menu_layer(window, p, cx))
+            .into_any_element()
     }
 
     /// `.dt-ratio`: "After download, seed up to" and 1× 2× 3× ∞.
@@ -508,8 +510,8 @@ impl DetailsView {
                 ),
             ));
         }
-        if let Some(c) = &info.comment {
-            rows.push((L("Comment", "Комментарий").into(), text(c.clone())));
+        if let Some(c) = self.comment_text("dt-comment", p, cx) {
+            rows.push((L("Comment", "Комментарий").into(), c));
         }
         for (k, v) in super::v2::v2_facts(&t.info_hash, info) {
             rows.push((

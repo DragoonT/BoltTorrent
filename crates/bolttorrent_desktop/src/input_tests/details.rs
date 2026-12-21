@@ -353,3 +353,198 @@ fn an_award_waits_for_the_window(cx: &mut TestAppContext) {
     });
     assert_eq!(w.read(|m| m.toasts.iter().filter(|t| t.awards == [one.award]).count()), 1);
 }
+
+/// The demo's private torrents carry a comment: the page of their release on the tracker.
+const LINK: &str = "https://bt.example.org/forum/viewtopic.php?t=6512340";
+const COMMENT: &str = "https://bt.example.org/forum/viewtopic.php?t=6512340\n\
+                       The description, screenshots and talk are there.";
+
+fn private(t: &Torrent) -> bool {
+    t.trackers.iter().any(|x| x.host.ends_with("example.org"))
+}
+
+/// Issue #7, once the comment is in sight: a click on its link opens the page, the right
+/// button's menu opens it too and copies the link or the whole comment, Esc closes it.
+fn the_comment_works(w: &mut Win) {
+    use gpui_kit::MouseButton;
+    w.tick_until("the comment is drawn", |w| w.drawn("comment-text"));
+    // In the middle of the window, or as near as the page goes: it is near its end.
+    let vp = w.cx.update(|window, _| window.viewport_size());
+    let mut last = None;
+    for _ in 0..60 {
+        let b = w.cx.debug_bounds("comment-text").unwrap();
+        let low = b.bottom() + px(10.) > vp.height - px(110.);
+        if !low && b.top() >= px(120.) || last == Some(b.top()) {
+            break;
+        }
+        last = Some(b.top());
+        w.cx.simulate_event(gpui_kit::ScrollEvent {
+            position: point(b.center().x, vp.height / 2.),
+            delta: gpui_kit::ScrollDelta::Pixels(point(px(0.), px(if low { -80. } else { 60. }))),
+            modifiers: Modifiers::none(),
+            touch_phase: gpui_kit::TouchPhase::Moved,
+            source: gpui_kit::ScrollSource::Pointer,
+        });
+        w.settle();
+    }
+    let b = w.cx.debug_bounds("comment-text").unwrap();
+    // On the link: the comment's first line starts with it.
+    let on = b.origin + point(px(14.), px(6.));
+    // The test platform keeps the last address opened: a mark of none.
+    let none = |w: &mut Win| w.cx.update(|_, cx| cx.open_url("none:"));
+    none(w);
+    w.cx.simulate_click(on, Modifiers::none());
+    w.settle();
+    assert_eq!(w.cx.opened_url().as_deref(), Some(LINK), "a click opens it");
+    // A press that moves away selects; it opens nothing.
+    none(w);
+    w.cx.simulate_mouse_down(on, MouseButton::Left, Modifiers::none());
+    w.cx.simulate_mouse_move(on + point(px(60.), px(0.)), Some(MouseButton::Left), Modifiers::none());
+    w.cx.simulate_mouse_up(on + point(px(60.), px(0.)), MouseButton::Left, Modifiers::none());
+    w.settle();
+    assert_eq!(w.cx.opened_url().as_deref(), Some("none:"), "a drag is no click");
+
+    let menu = |w: &mut Win| {
+        w.cx.simulate_mouse_down(on, MouseButton::Right, Modifiers::none());
+        w.cx.simulate_mouse_up(on, MouseButton::Right, Modifiers::none());
+        w.settle();
+    };
+    menu(w);
+    for item in ["comment-menu-open", "comment-menu-link", "comment-menu-copy"] {
+        assert!(w.drawn(item), "{item} is in the menu");
+    }
+    w.click_at("comment-menu-link");
+    assert_eq!(w.clipboard().as_deref(), Some(LINK));
+    assert!(!w.drawn("comment-menu-copy"), "the menu went");
+    w.clip("something else");
+    menu(w);
+    w.click_at("comment-menu-copy");
+    assert_eq!(w.clipboard().as_deref(), Some(COMMENT), "the whole comment");
+    menu(w);
+    none(w);
+    w.click_at("comment-menu-open");
+    assert_eq!(w.cx.opened_url().as_deref(), Some(LINK));
+    menu(w);
+    w.keys("escape");
+    assert!(!w.drawn("comment-menu-copy"), "Esc closes the menu");
+    // On the words under the link the menu only copies, and a click opens nothing.
+    let off = point(b.left() + px(14.), b.bottom() - px(6.));
+    none(w);
+    w.cx.simulate_click(off, Modifiers::none());
+    w.settle();
+    assert_eq!(w.cx.opened_url().as_deref(), Some("none:"));
+    w.cx.simulate_mouse_down(off, MouseButton::Right, Modifiers::none());
+    w.settle();
+    assert!(w.drawn("comment-menu-copy") && !w.drawn("comment-menu-open"));
+    w.keys("escape");
+}
+
+#[gpui_kit::test]
+fn the_comment_of_a_torrent_in_classics_pane(cx: &mut TestAppContext) {
+    let mut prefs = Prefs::default();
+    // The right dock is as high as the window: the comment is in sight without scrolling.
+    prefs.layout.classic.pane = crate::layout::PaneDock::Right;
+    let demo = std::sync::Arc::new(DemoBackend::without_clock(DemoOptions::default()));
+    let mut w = open_on(cx, Look::Classic, demo, prefs, StartOptions::default());
+    pane(&mut w, PaneTab::General, private);
+    the_comment_works(&mut w);
+}
+
+#[gpui_kit::test]
+fn the_comment_of_a_torrent_in_tablos_panel(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    column(&mut w, DetailsTab::Overview, private);
+    the_comment_works(&mut w);
+}
+
+fn lessons(t: &Torrent) -> bool {
+    t.name.starts_with("Kdenlive")
+}
+
+/// Issue #8: a name in Classic's header orders the files by it, a second click turns the order
+/// round, another name starts from its own end; the order is kept in the layout.
+#[gpui_kit::test]
+fn classics_header_orders_the_files(cx: &mut TestAppContext) {
+    use crate::layout::{FileKey, FileOrder};
+    let mut w = open(cx, Look::Classic);
+    pane(&mut w, PaneTab::Files, lessons);
+    w.tick_until("the header is drawn", |w| w.drawn("ft-th-Size"));
+    assert!(w.drawn("ft-th-Priority") && w.drawn("ft-th-Left"), "a download's columns");
+    let kept = |w: &mut Win| w.read(|m| m.prefs.layout.files);
+    let order = |by, turned| FileOrder { by, turned };
+    assert_eq!(kept(&mut w), FileOrder::default());
+    w.click_at("ft-th-Size");
+    assert_eq!(kept(&mut w), order(FileKey::Size, false), "the biggest first");
+    w.click_at("ft-th-Size");
+    assert_eq!(kept(&mut w), order(FileKey::Size, true));
+    w.click_at("ft-th-Left");
+    assert_eq!(kept(&mut w), order(FileKey::Left, false));
+    w.click_at("ft-th-Name");
+    assert_eq!(kept(&mut w), FileOrder::default(), "the names from A");
+    // Scrolled down the list, the header stays at the top of the pane, and still orders.
+    let before = w.cx.debug_bounds("ft-th-Name").unwrap();
+    for _ in 0..4 {
+        w.cx.simulate_event(gpui_kit::ScrollEvent {
+            position: point(before.center().x, before.bottom() + px(40.)),
+            delta: gpui_kit::ScrollDelta::Pixels(point(px(0.), px(-80.))),
+            modifiers: Modifiers::none(),
+            touch_phase: gpui_kit::TouchPhase::Moved,
+            source: gpui_kit::ScrollSource::Pointer,
+        });
+        w.settle();
+    }
+    w.frames(2);
+    // The header over the lines went up out of the pane: the one drawn last is the pinned one,
+    // at the pane's top, under its tabs.
+    // It rose by what stood above it (the hint and the filter, about 90 px), not by all the
+    // pane scrolled (some 170 px): scrolled with the lines it would stand above the pane, under
+    // the torrents' table.
+    let pinned = w.cx.debug_bounds("ft-th-Name").unwrap();
+    assert!(pinned.top() < before.top(), "the lines scrolled: {before:?} → {pinned:?}");
+    assert!(before.top() - pinned.top() < px(120.), "{before:?} → {pinned:?}");
+    w.click_at("ft-th-Size");
+    assert_eq!(kept(&mut w), order(FileKey::Size, false), "the pinned header orders");
+    // A seed's files have no priority and nothing left: no such columns.
+    pane(&mut w, PaneTab::Files, |t| t.kind == Kind::Air && t.name.starts_with("Blender"));
+    w.tick_until("the seed's header is drawn", |w| w.drawn("ft-th-Size"));
+    assert!(!w.drawn("ft-th-Priority") && !w.drawn("ft-th-Left"));
+}
+
+/// Issue #8 in Tablo: the files' lines follow the order chosen, and ↑↓ turns it round.
+#[gpui_kit::test]
+fn tablos_files_follow_their_order_and_turn_round(cx: &mut TestAppContext) {
+    use crate::layout::{FileKey, FileOrder};
+    let mut w = open(cx, Look::Tablo);
+    let t = column(&mut w, DetailsTab::Files, lessons);
+    w.tick_until("the files are drawn", |w| w.drawn("ft-order-way"));
+    let rows = block_on(w.read(|m| m.backend()).files(&t.info_hash)).unwrap();
+    // The sizes of the files drawn, from the top down.
+    let sizes = |w: &mut Win| {
+        let mut seen: Vec<(f32, u64)> = rows
+            .iter()
+            .filter_map(|r| {
+                let sel: &'static str = Box::leak(format!("ft-line-{}", r.index).into_boxed_str());
+                w.cx.debug_bounds(sel).map(|b| (b.top().as_f32(), r.length))
+            })
+            .collect();
+        seen.sort_by(|a, b| a.0.total_cmp(&b.0));
+        seen.into_iter().map(|s| s.1).collect::<Vec<u64>>()
+    };
+    let start = sizes(&mut w);
+    assert!(start.len() >= 4, "{start:?}");
+    w.update_model(|m, cx| {
+        m.set_file_order(FileOrder { by: FileKey::Size, turned: false }, cx)
+    });
+    w.frames(2);
+    let big_first = sizes(&mut w);
+    assert!(big_first.is_sorted_by(|a, b| a >= b), "{big_first:?}");
+    assert_ne!(big_first, start, "the lines moved");
+    w.click_at("ft-order-way");
+    assert_eq!(
+        w.read(|m| m.prefs.layout.files),
+        FileOrder { by: FileKey::Size, turned: true }
+    );
+    w.frames(2);
+    let small_first = sizes(&mut w);
+    assert!(small_first.is_sorted(), "{small_first:?}");
+}

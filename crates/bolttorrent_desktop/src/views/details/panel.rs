@@ -556,7 +556,7 @@ impl DetailsView {
         }
 
         let body = match self.tab {
-            DetailsTab::Overview => self.panel_overview(&t, &p, cx),
+            DetailsTab::Overview => self.panel_overview(&t, &p, window, cx),
             DetailsTab::Journal => self.render_journal(&t, &p, cx),
             DetailsTab::Files => self.render_files(&t, window, &p, cx),
             DetailsTab::Peers => self.panel_peers(&t, window, &p, cx),
@@ -645,12 +645,15 @@ impl DetailsView {
             .border_color(p.line)
             .text_size(theme::fs(13.))
             .on_action(cx.listener(|this, _: &crate::app::CloseTop, window, cx| {
-                // Esc closes an open select or the peer menu first, then leaves a text box
-                // (what was typed stays); after that the window lets the selection go.
+                // Esc closes an open select or a menu first, then leaves a text box (what was
+                // typed stays); after that the window lets the selection go.
                 if this.popup.is_some() {
                     this.close_select();
                     cx.notify();
-                } else if !this.close_peer_menu(cx) && !this.esc_in_field(window, cx) {
+                } else if !this.close_peer_menu(cx)
+                    && !this.close_comment_menu(cx)
+                    && !this.esc_in_field(window, cx)
+                {
                     cx.propagate();
                 }
             }))
@@ -1594,7 +1597,13 @@ impl DetailsView {
         )
     }
 
-    fn panel_overview(&mut self, t: &Torrent, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn panel_overview(
+        &mut self,
+        t: &Torrent,
+        p: &Palette,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let air = t.kind == Kind::Air;
         let downloading = !air && !t.finished;
         let mut body = div().px(px(16.)).pt(px(14.)).pb(px(18.)).flex().flex_col();
@@ -1650,9 +1659,10 @@ impl DetailsView {
         body = body.child(self.panel_facts(t, p, top(), cx));
         body = body.child(self.panel_where(t, p, top(), cx));
         if self.info.is_some() {
-            body = body.child(self.panel_about(t, p, top()));
+            body = body.child(self.panel_about(t, p, top(), cx));
         }
-        body.into_any_element()
+        body.children(self.comment_menu_layer(window, p, cx))
+            .into_any_element()
     }
 
     /// «Вехи», the road of copies: the step being walked with its neighbours, the way to the
@@ -2553,7 +2563,7 @@ impl DetailsView {
     }
 
     /// The facts of the .torrent file.
-    fn panel_about(&self, t: &Torrent, p: &Palette, top: f32) -> AnyElement {
+    fn panel_about(&self, t: &Torrent, p: &Palette, top: f32, cx: &mut Context<Self>) -> AnyElement {
         let Some(info) = &self.info else {
             return div().into_any_element();
         };
@@ -2622,8 +2632,23 @@ impl DetailsView {
         for (k, v) in super::v2::v2_facts(&t.info_hash, info) {
             items.push(row(k, v, p).into_any_element());
         }
-        if let Some(c) = info.comment.as_ref().filter(|c| !c.trim().is_empty()) {
-            items.push(row(L("Comment", "Комментарий"), c.clone(), p).into_any_element());
+        // The comment under its label, the column's whole width: beside a 96 px label a link of
+        // a tracker's forum would break into a letter or two a line.
+        if let Some(c) = self.comment_text("pn-comment", p, cx) {
+            items.push(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(3.))
+                    .py(px(6.))
+                    .border_b_1()
+                    .border_color(p.line)
+                    .text_size(theme::fs(12.5))
+                    .line_height(theme::fs(17.))
+                    .child(div().text_color(p.text_2).child(L("Comment", "Комментарий")))
+                    .child(div().text_color(p.text).child(c))
+                    .into_any_element(),
+            );
         }
         sec(L("The .torrent file", "Файл .torrent"), None, top, p)
             .child(rows(items, p))

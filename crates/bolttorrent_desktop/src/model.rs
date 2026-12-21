@@ -1995,6 +1995,14 @@ impl AppModel {
         self.edit_layout(|l| *l.tablo.orders.of(scope) = next, cx);
     }
 
+    /// The order of every torrent's file list (Classic's header, Tablo's select and ↑↓); kept
+    /// in the layout.
+    pub fn set_file_order(&mut self, order: crate::layout::FileOrder, cx: &mut Context<Self>) {
+        if self.prefs.layout.files != order {
+            self.edit_layout(|l| l.files = order, cx);
+        }
+    }
+
     pub fn set_view(&mut self, v: ViewMode, cx: &mut Context<Self>) {
         self.view = v;
         self.edit_layout(|l| l.tablo.view = v, cx);
