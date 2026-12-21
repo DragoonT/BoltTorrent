@@ -201,6 +201,17 @@ impl UploadGate {
         Self::unverified_in(&state, piece)
     }
 
+    /// Whether nothing of `piece` may go out before [`Self::claim`] lets it: it was taken on trust
+    /// and not hashed yet, or it failed (issue #37 asks before it serves from memory). Cheap when
+    /// none waits; never blocks.
+    pub(crate) fn needs_check(&self, piece: u32) -> bool {
+        if self.remaining() == 0 {
+            return false;
+        }
+        let state = self.state.lock();
+        state.refused.contains(&piece) || Self::unverified_in(&state, piece)
+    }
+
     fn unverified_in(state: &GateState, piece: u32) -> bool {
         state
             .unverified
@@ -312,6 +323,25 @@ pub(crate) fn verified_block(
             "invalid upload request"
         );
     }
+    verified_range(meta, files, piece, block.map(|c| (c.offset, c.size)))
+        .map(|bytes| block.map(|_| bytes))
+}
+
+/// [`verified_block`] for any part of the piece (from an offset in it, how many bytes): the read
+/// cache keeps more of the piece than the block asked for (issue #37). None: an empty answer.
+pub(crate) fn verified_range(
+    meta: &TorrentMetadata,
+    files: &dyn TorrentStorage,
+    piece: ValidPieceIndex,
+    range: Option<(u32, u32)>,
+) -> anyhow::Result<Vec<u8>> {
+    let lengths = meta.lengths();
+    let (offset, len) = range.unwrap_or_default();
+    ensure!(
+        lengths.validate_piece_index(piece.get()).is_some()
+            && u64::from(offset) + u64::from(len) <= u64::from(lengths.piece_length(piece)),
+        "invalid part of piece {piece}"
+    );
     ensure!(
         !cfg!(feature = "_disable_disk_write_net_benchmark"),
         "hash check disabled"
@@ -319,14 +349,14 @@ pub(crate) fn verified_block(
     let capture = Capture {
         files,
         meta,
-        start: block.map_or(0, |c| lengths.chunk_absolute_offset(c)),
-        block: Mutex::new(vec![0; block.map_or(0, |c| c.size as usize)]),
+        start: lengths.piece_offset(piece) + u64::from(offset),
+        block: Mutex::new(vec![0; len as usize]),
     };
     let ops = FileOps::new(&meta.info, &capture, &meta.file_infos);
     if !ops.check_piece(piece)? {
         return Err(HashMismatch(piece.get()).into());
     }
-    Ok(block.map(|_| capture.block.into_inner()))
+    Ok(capture.block.into_inner())
 }
 
 /// The storage as `verified_block` reads it: every read also lands in the block when it covers

@@ -51,6 +51,9 @@ pub(crate) mod choke;
 mod upload_queue;
 #[cfg(test)]
 mod upload_integrity;
+mod cached_reads;
+#[cfg(test)]
+mod read_cache_tests;
 
 use std::{
     borrow::Cow,
@@ -237,6 +240,9 @@ pub struct TorrentStateLive {
 
     /// BoltTorrent: who sent pieces that do not match their hashes.
     bad_senders: bad_senders::BadSenders,
+
+    /// BoltTorrent (issue #37): this run's blocks in the session's read cache.
+    cached: cached_reads::CachedReads,
 }
 
 /// BoltTorrent: pieces that cannot be read back are fetched again for at least this long and at
@@ -358,6 +364,10 @@ impl TorrentStateLive {
             piece_trees: Default::default(),
             unreadable_since: Default::default(),
             bad_senders: Default::default(),
+            cached: cached_reads::CachedReads::new(
+                session.read_cache.clone(),
+                lengths.total_pieces(),
+            ),
         });
 
         state.spawn(
@@ -601,6 +611,7 @@ impl TorrentStateLive {
             i2p_pex_started: AtomicBool::new(false),
             bep52_queued: AtomicUsize::new(0),
             pex_taken_at: Mutex::new(None),
+            read_ahead: self.cached.read_ahead(),
         };
         let _token_guard = handler.cancel_token.clone().drop_guard();
         let options = PeerConnectionOptions {
@@ -672,6 +683,7 @@ impl TorrentStateLive {
             i2p_pex_started: AtomicBool::new(false),
             bep52_queued: AtomicUsize::new(0),
             pex_taken_at: Mutex::new(None),
+            read_ahead: state.cached.read_ahead(),
         };
         let _token_guard = handler.cancel_token.clone().drop_guard();
 
@@ -1002,6 +1014,8 @@ impl TorrentStateLive {
         self.cancellation_token.cancel();
         // Issue #21: the files may change while it is paused (copied in by hand, moved).
         self.shared.upload_gate.withdraw();
+        // Issue #37: after the trust is withdrawn, see `cached_reads`.
+        self.forget_cached_reads();
 
         let mut g = self.lock_write("pause");
 
@@ -1029,6 +1043,7 @@ impl TorrentStateLive {
     fn on_fatal_error(&self, e: anyhow::Error) -> anyhow::Result<()> {
         // Issue #21: an error of the disk says nothing good of what was hashed before it.
         self.shared.upload_gate.withdraw();
+        self.forget_cached_reads();
         let mut g = self.lock_write("fatal_error");
         let tx = g
             .fatal_errors_tx
@@ -1057,6 +1072,8 @@ impl TorrentStateLive {
             .lock_write("update_only_files")
             .get_pieces_mut()?
             .update_only_files(&self.metadata.file_infos, only_files)?;
+        // Issue #37: the files left out may be deleted now.
+        self.forget_cached_reads();
         // With the state lock released. A dying peer holds its shard of the peer table
         // while it asks whether the torrent is finished (on_peer_died), so touching the
         // table under the state lock is the reverse order, and the two deadlock.
@@ -1244,8 +1261,9 @@ impl TorrentStateLive {
         piece: ValidPieceIndex,
         block: Option<(&ChunkInfo, &mut [u8])>,
     ) -> anyhow::Result<bool> {
-        use super::upload_gate::{Claim, files_of_piece, verified_block};
+        use super::upload_gate::{Claim, files_of_piece, verified_block, verified_range};
         let gate = &self.shared.upload_gate;
+        let generation = self.read_generation(piece);
         // A file renamed, moved, resized or removed since the last look: hashed again.
         gate.files_unchanged(self.files.files_changed());
         let ticket = match gate.claim(piece.get()) {
@@ -1254,11 +1272,25 @@ impl TorrentStateLive {
             Claim::Verify(ticket) => ticket,
         };
         let chunk = block.as_ref().map(|(chunk, _)| **chunk);
-        let result = verified_block(&self.metadata, &*self.files, piece, chunk.as_ref());
+        // Issue #37: the whole piece is read for the hash; the read cache keeps what it can of
+        // it for the requests that follow.
+        let room = chunk.and_then(|chunk| self.room_for_verified(&chunk, generation));
+        let result = match (chunk, room) {
+            (Some(chunk), Some(room)) => {
+                let kept = (room.0.offset(), room.0.len());
+                verified_range(&self.metadata, &*self.files, piece, Some(kept)).map(|data| {
+                    let from = (chunk.offset - kept.0) as usize;
+                    let bytes = data[from..from + chunk.size as usize].to_vec();
+                    (Some(bytes), Some((room, data)))
+                })
+            }
+            _ => verified_block(&self.metadata, &*self.files, piece, chunk.as_ref())
+                .map(|bytes| (bytes, None)),
+        };
         let matched = result.is_ok();
         let current = gate.settle(ticket, matched);
-        let bytes = match result {
-            Ok(bytes) => bytes,
+        let (bytes, kept) = match result {
+            Ok(read) => read,
             Err(error) => {
                 if current {
                     let unreadable = error
@@ -1285,8 +1317,11 @@ impl TorrentStateLive {
             "piece {piece} is not ours any more, not sent"
         );
         match (bytes, block) {
-            (Some(bytes), Some((_, buf))) if bytes.len() == buf.len() => {
+            (Some(bytes), Some((chunk, buf))) if bytes.len() == buf.len() => {
                 buf.copy_from_slice(&bytes);
+                if let Some((room, data)) = kept {
+                    self.keep_verified(room, chunk, data);
+                }
                 Ok(true)
             }
             _ => Ok(false),
@@ -1325,6 +1360,7 @@ impl TorrentStateLive {
             }
             revoked
         };
+        self.forget_cached_piece(piece);
         if revoked {
             // Never below zero.
             let have = self.stats.have_bytes.load(Ordering::Relaxed);
@@ -1584,6 +1620,9 @@ struct PeerHandler {
     bep52_queued: AtomicUsize,
     /// BoltTorrent: when a PEX message from this peer was last taken ([`Self::take_pex_message`]).
     pex_taken_at: Mutex<Option<Instant>>,
+    /// BoltTorrent (issue #37): what this peer asks for and how it takes it, for the length of
+    /// the next read.
+    read_ahead: Mutex<crate::read_cache::ReadAhead>,
 }
 
 impl PeerConnectionHandler for &'_ PeerHandler {
@@ -1751,16 +1790,27 @@ impl PeerConnectionHandler for &'_ PeerHandler {
     }
 
     fn read_chunk(&self, chunk: &ChunkInfo, buf: &mut [u8]) -> anyhow::Result<()> {
+        let generation = self.state.read_generation(chunk.piece_index);
         // The request may have waited in either upload queue. Check our current bitfield
         // again, releasing the state lock before the disk read.
         self.ensure_upload_ready(chunk)?;
         // Issue #21: a piece taken on trust is hashed first; its first block is the one read
         // for the hash.
         if self.state.verify_before_upload(chunk.piece_index, Some((chunk, &mut *buf)))? {
+            self.block_read(chunk);
             return Ok(());
         }
-        self.state.file_ops().read_chunk(self.addr, chunk, buf)?;
+        // Issue #37: with other blocks around it, or from memory.
+        if self.state.cached.cache.enabled() {
+            self.read_through_cache(chunk, generation, buf)?;
+        } else {
+            self.state.file_ops().read_chunk(self.addr, chunk, buf)?;
+        }
         self.state.ensure_files_unchanged_since_upload_check()
+    }
+
+    fn read_chunk_cached(&self, chunk: &ChunkInfo, buf: &mut [u8]) -> anyhow::Result<bool> {
+        self.read_from_cache(chunk, buf)
     }
 
     fn on_extended_handshake(&self, hs: &ExtendedHandshake<ByteBuf>) -> anyhow::Result<()> {
@@ -1937,6 +1987,7 @@ impl PeerConnectionHandler for &'_ PeerHandler {
     }
 
     fn on_upload_dropped(&self, chunk: &ChunkInfo) {
+        self.block_not_wanted(chunk);
         self.state
             .peers
             .with_live_mut(self.addr, "cancelled_uploads", |live| {
@@ -2238,6 +2289,7 @@ impl PeerHandler {
             return Ok(());
         }
         self.queued_uploads.fetch_add(1, Ordering::Relaxed);
+        self.block_asked(&chunk_info);
         // Asked for again after a cancel.
         self.state
             .peers
@@ -2283,6 +2335,9 @@ impl PeerHandler {
                     request.length,
                 )
             });
+        if let Some(chunk) = &chunk {
+            self.block_not_wanted(chunk);
+        }
         let waiting = self.queued_uploads.load(Ordering::Relaxed);
         self.state
             .peers
@@ -2720,6 +2775,7 @@ impl PeerHandler {
             // the write is finished.
             //
 
+            state.on_piece_write(chunk_info.piece_index);
             if !cfg!(feature = "_disable_disk_write_net_benchmark") {
                 match state.file_ops().write_chunk(addr, piece, chunk_info) {
                     Ok(()) => {}
@@ -3023,6 +3079,7 @@ mod tests {
             i2p_pex_started: AtomicBool::new(false),
             bep52_queued: AtomicUsize::new(0),
             pex_taken_at: Mutex::new(None),
+            read_ahead: state.cached.read_ahead(),
         };
         let addr = addr.to_string();
         let progress = || state.per_peer_stats_snapshot(Default::default()).peers[&addr].progress;
@@ -3132,6 +3189,7 @@ mod tests {
             i2p_pex_started: AtomicBool::new(false),
             bep52_queued: AtomicUsize::new(0),
             pex_taken_at: Mutex::new(None),
+            read_ahead: state.cached.read_ahead(),
         };
         let piece = {
             let mut g = state.lock_write("test");

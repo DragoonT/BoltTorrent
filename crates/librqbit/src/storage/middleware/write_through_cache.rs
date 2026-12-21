@@ -157,6 +157,10 @@ impl<U: TorrentStorage> TorrentStorage for WriteThroughCacheStorage<U> {
     fn files_changed(&self) -> u64 {
         self.underlying.files_changed()
     }
+
+    fn file_stamp(&self, file_id: usize) -> Option<crate::storage::FileStamp> {
+        self.underlying.file_stamp(file_id)
+    }
 }
 
 #[cfg(test)]

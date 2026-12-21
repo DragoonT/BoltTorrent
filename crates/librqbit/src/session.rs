@@ -178,6 +178,8 @@ pub struct Session {
     pub(crate) peer_rules: Arc<crate::peer_rules::PeerRules>,
     /// BoltTorrent: the SAM session, when I2P is on.
     pub(crate) i2p: Option<Arc<crate::i2p::I2pRuntime>>,
+    /// BoltTorrent (issue #37): blocks read for peers (`read_cache`).
+    pub(crate) read_cache: Arc<crate::read_cache::ReadCache>,
 }
 
 /// A 40 character hex string is a v1 info hash. Checking the length alone
@@ -616,6 +618,10 @@ pub struct SessionOptions {
     /// HTTP client. None, the default: it never goes through them. Not taken with a
     /// `connect.proxy_url`, which is the way then, nor by a session bound to a device.
     pub env_proxy: Option<crate::EnvProxy>,
+    /// BoltTorrent (issue #37): the cache of blocks read for peers. Give two sessions the same
+    /// one to keep them under one budget. None: a cache of the session's own, off until
+    /// `ReadCache::configure` turns it on.
+    pub read_cache: Option<Arc<crate::read_cache::ReadCache>>,
 }
 
 impl Default for SessionOptions {
@@ -656,6 +662,7 @@ impl Default for SessionOptions {
             peer_rules: Default::default(),
             i2p: None,
             env_proxy: None,
+            read_cache: None,
         }
     }
 }
@@ -1141,6 +1148,7 @@ impl Session {
                 ban_log: Default::default(),
                 peer_rules: Arc::new(crate::peer_rules::PeerRules::new(opts.peer_rules)),
                 i2p,
+                read_cache: opts.read_cache.unwrap_or_default(),
             });
 
             if let Some(rt) = session.i2p.clone() {
@@ -1166,6 +1174,21 @@ impl Session {
                 let weak = Arc::downgrade(&session);
                 crate::choker::run(weak, session.peer_rules.clone())
             });
+
+            session.spawn(
+                debug_span!(parent: session.rs(), "read_cache"),
+                "read_cache",
+                {
+                    let cache = session.read_cache.clone();
+                    async move {
+                        // Issue #37: the memory of peers that left does not stay taken.
+                        loop {
+                            tokio::time::sleep(Duration::from_secs(10)).await;
+                            cache.drop_old();
+                        }
+                    }
+                },
+            );
 
             if let Some(mut listen) = listen_result {
                 if let Some(tcp) = listen.tcp_socket.take() {
@@ -2529,6 +2552,11 @@ impl Session {
                 live.disconnect_peers_where(|ip| self.is_blocked(ip));
             }
         }
+    }
+
+    /// BoltTorrent (issue #37): the cache of blocks read for peers, with its counters.
+    pub fn read_cache(&self) -> &Arc<crate::read_cache::ReadCache> {
+        &self.read_cache
     }
 
     /// BoltTorrent: changes the peer connection rules at once (no restart).

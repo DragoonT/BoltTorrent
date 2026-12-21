@@ -16,7 +16,7 @@ use tracing::{debug, trace, warn};
 
 use crate::{
     file_info::FileInfo,
-    storage::TorrentStorage,
+    storage::{FileStamp, TorrentStorage},
     torrent_state::check_progress::CheckProgress,
     type_aliases::{BF, FileInfos, PeerHandle},
 };
@@ -447,42 +447,104 @@ impl<'a> FileOps<'a> {
         if result_buf.len() < chunk_info.size as usize {
             anyhow::bail!("read_chunk(): not enough capacity in the provided buffer")
         }
-        let mut absolute_offset = self.torrent.lengths().chunk_absolute_offset(chunk_info);
-        let mut buf = result_buf;
+        trace!(
+            "piece={}, handle={}. To read chunk: {:?}",
+            chunk_info.piece_index, who_sent, &chunk_info
+        );
+        self.read_range(
+            chunk_info.piece_index,
+            chunk_info.offset,
+            &mut result_buf[..chunk_info.size as usize],
+        )
+    }
 
-        for (file_idx, file_info) in self.file_infos.iter().enumerate() {
-            let file_len = file_info.len;
-            if absolute_offset > file_len {
-                absolute_offset -= file_len;
-                continue;
-            }
-            let file_remaining_len = file_len - absolute_offset;
-            let to_read_in_file = std::cmp::min(file_remaining_len, buf.len() as u64).try_into()?;
-
-            trace!(
-                "piece={}, handle={}, file_idx={}, seeking to {}. To read chunk: {:?}",
-                chunk_info.piece_index, who_sent, file_idx, absolute_offset, &chunk_info
+    /// BoltTorrent (issue #37): reads `buf.len()` bytes of the piece from `offset`, which may
+    /// span several files: one read for each file it touches (none for an empty file),
+    /// padding files filled with zeros without a read. Refuses a range past the piece.
+    pub fn read_range(
+        &self,
+        piece: ValidPieceIndex,
+        offset: u32,
+        buf: &mut [u8],
+    ) -> anyhow::Result<()> {
+        let lengths = self.torrent.lengths();
+        let piece_len = lengths.piece_length(piece);
+        let end = u64::from(offset)
+            .checked_add(buf.len() as u64)
+            .context("read range overflows")?;
+        if end > u64::from(piece_len) {
+            bail!(
+                "read of {} bytes at {offset} is past the end of piece {piece} ({piece_len} bytes)",
+                buf.len()
             );
-            if file_info.attrs.padding {
-                buf[..to_read_in_file].fill(0);
+        }
+        let start = lengths
+            .piece_offset(piece)
+            .checked_add(u64::from(offset))
+            .context("read offset overflows")?;
+        let mut buf = buf;
+        for (file_idx, in_file, len) in self.files_under(start, buf.len() as u64) {
+            let part;
+            (part, buf) = buf.split_at_mut(usize::try_from(len)?);
+            if self.file_infos[file_idx].attrs.padding {
+                part.fill(0);
             } else {
                 self.files
-                    .pread_exact(file_idx, absolute_offset, &mut buf[..to_read_in_file])
+                    .pread_exact(file_idx, in_file, part)
                     .with_context(|| {
-                        format!("error reading {file_idx} bytes, file_id: {to_read_in_file}")
+                        format!("error reading {len} bytes at {in_file}, file_id: {file_idx}")
                     })?;
             }
-
-            buf = &mut buf[to_read_in_file..];
-
-            if buf.is_empty() {
-                break;
-            }
-
-            absolute_offset = 0;
         }
-
+        if !buf.is_empty() {
+            bail!(
+                "piece {piece}: {} bytes past the end of the torrent's files",
+                buf.len()
+            );
+        }
         Ok(())
+    }
+
+    /// The files `len` bytes from `start` (an offset in the torrent) lie in, empty ones left out:
+    /// the index, where in the file they start and how many there are. The first one is found by
+    /// a binary search: the files lie one after another.
+    fn files_under(&self, start: u64, len: u64) -> impl Iterator<Item = (usize, u64, u64)> + '_ {
+        let end = start.saturating_add(len);
+        let first = self
+            .file_infos
+            .partition_point(|f| f.offset_in_torrent + f.len <= start);
+        self.file_infos
+            .iter()
+            .enumerate()
+            .skip(first)
+            .take_while(move |(_, f)| f.offset_in_torrent < end)
+            .filter_map(move |(index, f)| {
+                let from = start.max(f.offset_in_torrent);
+                let to = end.min(f.offset_in_torrent + f.len);
+                (from < to).then(|| (index, from - f.offset_in_torrent, to - from))
+            })
+    }
+
+    /// BoltTorrent (issue #37): the files under these bytes of the piece, as the storage sees
+    /// them now ([`TorrentStorage::file_stamp`]). One it cannot tell of is left out.
+    pub(crate) fn stamps(
+        &self,
+        piece: ValidPieceIndex,
+        offset: u32,
+        len: u32,
+    ) -> Vec<(usize, FileStamp)> {
+        let start = self.torrent.lengths().piece_offset(piece) + u64::from(offset);
+        self.files_under(start, u64::from(len))
+            .filter(|&(index, ..)| !self.file_infos[index].attrs.padding)
+            .filter_map(|(index, ..)| Some((index, self.files.file_stamp(index)?)))
+            .collect()
+    }
+
+    /// The storage says the same of those files now.
+    pub(crate) fn stamps_stand(&self, stamps: &[(usize, FileStamp)]) -> bool {
+        stamps
+            .iter()
+            .all(|(index, stamp)| self.files.file_stamp(*index).as_ref() == Some(stamp))
     }
 
     pub fn write_chunk(

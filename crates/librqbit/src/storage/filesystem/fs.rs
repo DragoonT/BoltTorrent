@@ -104,6 +104,10 @@ impl TorrentStorage for FilesystemStorage {
         Ok(Some(f.lock_read()?.metadata()?.len()))
     }
 
+    fn file_stamp(&self, file_id: usize) -> Option<crate::storage::FileStamp> {
+        crate::storage::FileStamp::of(&*self.opened_files.get(file_id)?.lock_read().ok()?)
+    }
+
     fn take(&self) -> anyhow::Result<Box<dyn TorrentStorage>> {
         Ok(Box::new(Self {
             opened_files: self

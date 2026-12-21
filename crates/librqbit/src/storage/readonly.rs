@@ -195,6 +195,10 @@ impl TorrentStorage for ReadOnlyStorage {
         Some(ends.gone(length))
     }
 
+    fn file_stamp(&self, file_id: usize) -> Option<crate::storage::FileStamp> {
+        crate::storage::FileStamp::of(self.files.get(file_id)?.file.as_ref()?)
+    }
+
     fn take(&self) -> anyhow::Result<Box<dyn TorrentStorage>> {
         Ok(Box::new(Self {
             output_folder: self.output_folder.clone(),

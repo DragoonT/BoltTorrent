@@ -467,6 +467,21 @@ impl ManagedTorrent {
         Ok(())
     }
 
+    /// BoltTorrent (issue #37): the read cache forgets what it keeps of this torrent, or of one of
+    /// its files (by its index), and nothing that is being read now is kept. The one call for
+    /// whoever changes or deletes a file of a running torrent past its storage; what goes through
+    /// the storage (`TorrentStorage::files_changed`), a pause, a check and a removal do it by
+    /// themselves.
+    pub fn forget_cached_reads(&self, file: Option<usize>) {
+        let Some(live) = self.live() else {
+            return;
+        };
+        match file {
+            Some(file) => live.forget_cached_file(file),
+            None => live.forget_cached_reads(),
+        }
+    }
+
     /// BoltTorrent (issue #21): its next check takes the saved bitfield without reading the
     /// files first (plainly or with the pieces hashed before upload), so it needs no check slot.
     pub fn trusts_saved_pieces(&self) -> bool {

@@ -85,6 +85,13 @@ impl TorrentStorage for Probe {
     fn files_changed(&self) -> u64 {
         41
     }
+
+    fn file_stamp(&self, _file_id: usize) -> Option<crate::storage::FileStamp> {
+        Some(crate::storage::FileStamp {
+            len: 7,
+            modified: None,
+        })
+    }
 }
 
 // Everything a wrapper has to pass through to the storage it wraps and can't decide on
@@ -119,5 +126,10 @@ pub(crate) fn assert_forwards_defaults<S: TorrentStorage>(storage: &S, probe: &P
         41,
         "files_changed() didn't reach the storage: a moved file would be uploaded without a \
          new hash (issue #21)"
+    );
+    assert!(
+        storage.file_stamp(0).is_some_and(|s| s.len == 7),
+        "file_stamp() didn't reach the storage: a file another program changed would be served \
+         from memory (issue #37)"
     );
 }

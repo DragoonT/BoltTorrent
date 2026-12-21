@@ -219,6 +219,31 @@ pub trait TorrentStorage: Send + Sync {
     fn files_changed(&self) -> u64 {
         0
     }
+
+    /// BoltTorrent (issue #37): the length and the time of the last write of a file, by which a
+    /// change made by another program is noticed. Asked while its bytes are kept in memory
+    /// (`read_cache`), about once a second. None: the storage cannot tell.
+    fn file_stamp(&self, _file_id: usize) -> Option<FileStamp> {
+        None
+    }
+}
+
+/// See [`TorrentStorage::file_stamp`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FileStamp {
+    pub len: u64,
+    pub modified: Option<std::time::SystemTime>,
+}
+
+impl FileStamp {
+    /// Of an open file. Reads nothing from it.
+    pub fn of(file: &std::fs::File) -> Option<Self> {
+        let m = file.metadata().ok()?;
+        Some(Self {
+            len: m.len(),
+            modified: m.modified().ok(),
+        })
+    }
 }
 
 /// `std::fs::metadata` as [`TorrentStorage::length_on_disk`] answers it for one path: a regular
@@ -292,6 +317,10 @@ impl<U: TorrentStorage + ?Sized> TorrentStorage for Box<U> {
 
     fn files_changed(&self) -> u64 {
         (**self).files_changed()
+    }
+
+    fn file_stamp(&self, file_id: usize) -> Option<FileStamp> {
+        (**self).file_stamp(file_id)
     }
 }
 

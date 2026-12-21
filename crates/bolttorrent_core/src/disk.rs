@@ -1305,6 +1305,31 @@ impl DiskStorage {
         self.slots.get(index).context("no such file")
     }
 
+    /// Runs `f` on the file, opened for reading if it is not open yet.
+    fn read<R>(
+        &self,
+        file_id: usize,
+        f: impl FnOnce(&File) -> anyhow::Result<R>,
+    ) -> anyhow::Result<R> {
+        let lock = self.slot(file_id)?;
+        let mut slot = lock.read();
+        if matches!(*slot, Slot::Shut) {
+            drop(slot);
+            let mut open = lock.write();
+            if matches!(*open, Slot::Shut) {
+                *open = Slot::Open {
+                    file: self.layout.open_for_reading(file_id)?,
+                    writable: false,
+                };
+            }
+            slot = RwLockWriteGuard::downgrade(open);
+        }
+        let Slot::Open { file, .. } = &*slot else {
+            bail!("the file is closed");
+        };
+        f(file)
+    }
+
     /// Runs `f` on the file, opened for writing.
     fn write<R>(
         &self,
@@ -1377,23 +1402,7 @@ impl TorrentStorage for DiskStorage {
             return Ok(());
         }
         let at = self.layout.place_in_file(file_id, offset, buf.len())?;
-        let lock = self.slot(file_id)?;
-        let mut slot = lock.read();
-        if matches!(*slot, Slot::Shut) {
-            drop(slot);
-            let mut open = lock.write();
-            if matches!(*open, Slot::Shut) {
-                *open = Slot::Open {
-                    file: self.layout.open_for_reading(file_id)?,
-                    writable: false,
-                };
-            }
-            slot = RwLockWriteGuard::downgrade(open);
-        }
-        let Slot::Open { file, .. } = &*slot else {
-            bail!("the file is closed");
-        };
-        file.pread_exact(at, buf)
+        self.read(file_id, |file| file.pread_exact(at, buf))
     }
 
     fn pwrite_all(&self, file_id: usize, offset: u64, buf: &[u8]) -> anyhow::Result<()> {
@@ -1495,6 +1504,12 @@ impl TorrentStorage for DiskStorage {
     fn gone_from_disk(&self, file_id: usize) -> Option<std::ops::Range<u64>> {
         let (kept, length) = self.layout.kept.get(&file_id)?;
         Some(kept.gone(*length))
+    }
+
+    /// Issue #37: by the open handle, which asks nothing of the disk.
+    fn file_stamp(&self, file_id: usize) -> Option<librqbit::storage::FileStamp> {
+        self.read(file_id, |file| Ok(librqbit::storage::FileStamp::of(file)))
+            .ok()?
     }
 
     /// Issue #21: the layout's count of renames, moves, copies, changes of size and removals.
