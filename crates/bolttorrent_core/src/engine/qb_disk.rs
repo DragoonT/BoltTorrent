@@ -200,7 +200,9 @@ impl Shared {
             return Ok(None);
         }
         self.edit_seed(&seed.info_hash, |s| s.put_files(&new, &folder))?;
-        if let Some(layout) = self.layouts.lock().get(&seed.info_hash).cloned() {
+        // Out of the lock first: `forget_new_files_apart` takes it again.
+        let layout = self.layouts.lock().get(&seed.info_hash).cloned();
+        if let Some(layout) = layout {
             let list: Vec<usize> = new.iter().copied().collect();
             if let Err(e) = layout.place_new(&list, &folder) {
                 // One appeared meanwhile: everything stays as it was.
@@ -245,7 +247,8 @@ impl Shared {
             tracing::warn!("{e:#}");
             return;
         }
-        if let Some(layout) = self.layouts.lock().get(hash).cloned() {
+        let layout = self.layouts.lock().get(hash).cloned();
+        if let Some(layout) = layout {
             let list: Vec<usize> = back.iter().copied().collect();
             if let Err(e) = layout.place_new(&list, &home) {
                 // Made just now: kept apart on the list again, where the layout has them.

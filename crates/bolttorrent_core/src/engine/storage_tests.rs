@@ -1157,6 +1157,47 @@ async fn a_choice_taken_back_keeps_list_and_layout_together() {
     assert_eq!(layout.folder_of(2), Some(home.clone()));
 }
 
+/// A choice of new files that the layout refuses (it has opened `b` at home once, deleted by
+/// hand since; or a file appeared there meanwhile) is refused and taken back, and the engine
+/// goes on: nothing waits for a lock it holds itself.
+#[tokio::test]
+async fn a_choice_the_layout_refuses_is_taken_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let engine = offline(root);
+    let sh = &engine.shared;
+    let hash = three_files(&engine, root, "in").await;
+    let home = root.join("in/m");
+    sh.edit_seed(&hash, |s| {
+        s.only_files = Some(vec![0]);
+        s.finished_unix = Some(2);
+        Ok(())
+    })
+    .unwrap();
+    fs::create_dir_all(&home).unwrap();
+    fs::write(home.join("a"), b"a").unwrap();
+    engine
+        .set_disk_options(false, Some(root.join("inc")), true, false)
+        .await
+        .unwrap();
+    let layout = sh.disk_layout(&sh.seed(&hash).unwrap(), &sh.metainfo(&hash).unwrap());
+    // Opened by the session once (a piece it shares with `a`), deleted by hand since.
+    layout.moved_to(1, &home.join("b"), &home);
+    {
+        let _guard = sh.op_lock.lock().await;
+        let (shared, seed) = (sh.clone(), sh.seed(&hash).unwrap());
+        let (tx, rx) = std::sync::mpsc::channel();
+        // On a thread of its own: a lock taken twice would stop this one for good.
+        std::thread::spawn(move || {
+            let _ = tx.send(shared.keep_new_files_apart(&seed, &[0, 1, 2]).is_err());
+        });
+        let refused = rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the engine stopped: a lock it holds was taken again");
+        assert!(refused);
+    }
+}
+
 /// Review of #1: a file another program holds (no sharing of deletion) is not moved, nothing
 /// changes for it, and the other files still move.
 #[cfg(windows)]
