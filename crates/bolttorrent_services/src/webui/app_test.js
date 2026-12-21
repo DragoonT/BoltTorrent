@@ -357,6 +357,44 @@ const checks = {
     assert.equal("max_active_downloads" in json, false);
   },
 
+  async "the password of the page is set in its settings"() {
+    const p = page(three(), { prefs: { web_ui_username: "admin", bolttorrent_one_time_password: true } });
+    await p.settle();
+    await p.click("Set a password");
+    let d = p.dialog();
+    assert.match(d.textContent, /made for this run only/);
+    let pass = d.find("input").find((i) => i.attrs.type === "password");
+    pass.value = "my-own-pass";
+    await p.submit(d);
+    let json = JSON.parse(p.calls.at(-1)[1].json);
+    assert.equal(json.web_ui_password, "my-own-pass");
+    assert.equal("web_ui_username" in json, false, "only what was changed");
+
+    const q = page(three(), { prefs: { web_ui_username: "admin" } });
+    await q.settle();
+    assert.equal(q.button("Set a password"), undefined);
+    await q.click("Settings");
+    d = q.dialog();
+    assert.doesNotMatch(d.textContent, /made for this run only/);
+    d.find("input").find((i) => i.value === "admin").value = " seeder ";
+    await q.submit(d);
+    json = JSON.parse(q.calls.at(-1)[1].json);
+    assert.equal(json.web_ui_username, "seeder");
+    assert.equal("web_ui_password" in json, false, "an empty box keeps the password");
+  },
+
+  async "the page keeps the browser's language until one is chosen"() {
+    for (const [prefs, stop] of [
+      [{ locale: "en", bolttorrent_locale_chosen: false }, "Остановить"],
+      [{ locale: "en", bolttorrent_locale_chosen: true }, "Stop"],
+      [{ locale: "en" }, "Stop"],
+    ]) {
+      const p = page(three(), { prefs, language: "ru-RU" });
+      await p.settle();
+      assert.ok(p.button(stop), JSON.stringify(prefs));
+    }
+  },
+
   async "the page says that nobody answers, and goes on"() {
     const p = page(three());
     await p.settle();

@@ -297,7 +297,8 @@ async function tick() {
 async function start() {
   try {
     S.prefs = await get("app/preferences");
-    await speak(S.prefs.locale);
+    // On a server nobody has chosen one: the browser's stays.
+    if (S.prefs.bolttorrent_locale_chosen !== false) await speak(S.prefs.locale);
   } catch (e) {
     if (e.message === "signed out") return;
   }
@@ -332,6 +333,8 @@ function layout() {
     V.search,
     V.quiet,
     el("button", { onclick: limitsDialog }, t("limits")),
+    S.prefs.bolttorrent_one_time_password
+      ? el("button", { class: "primary", onclick: settingsDialog, title: t("oneTime") }, t("setPassword")) : null,
     el("button", { onclick: settingsDialog }, t("settings")),
     el("button", { onclick: () => act(async () => { await api("auth/logout"); showLogin(); }) }, t("logout")));
   V.side = el("nav", { class: "side", "aria-label": t("status") });
@@ -822,6 +825,9 @@ async function settingsDialog() {
     });
     const ratio = el("input", { type: "number", min: "0", step: "any", value: p.max_ratio_enabled ? String(p.max_ratio) : "" });
     const port = el("input", { type: "number", min: "0", max: "65535", value: String(p.listen_port || "") });
+    // the page's own sign-in: the password is never shown, an empty box keeps it
+    const user = el("input", { type: "text", autocomplete: "username", minlength: "3", required: true, value: p.web_ui_username || "" });
+    const pass = el("input", { type: "password", autocomplete: "new-password", minlength: "6", placeholder: t("webPassHint") });
     const paused = el("input", { type: "checkbox", checked: !!p.add_stopped_enabled });
     const dht = el("input", { type: "checkbox", checked: !!p.dht });
     const lsd = el("input", { type: "checkbox", checked: !!p.lsd });
@@ -830,6 +836,8 @@ async function settingsDialog() {
       el("label", {}, t("downloadFolder"), folder),
       el("div", { class: "row" }, el("label", {}, t("maxActive"), active), el("label", {}, t("ratioLimit"), ratio)),
       el("label", {}, t("port"), port),
+      el("div", { class: "row" }, el("label", {}, t("webUser"), user), el("label", {}, t("webPass"), pass)),
+      p.bolttorrent_one_time_password ? el("p", { class: "muted" }, t("oneTime")) : null,
       el("label", { class: "check" }, paused, t("startPausedPref")),
       el("label", { class: "check" }, dht, t("dht")),
       el("label", { class: "check" }, lsd, t("lsd")),
@@ -843,9 +851,12 @@ async function settingsDialog() {
       };
       if (Number(active.value) > 0) json.max_active_downloads = Number(active.value);
       if (Number(port.value) > 0) json.listen_port = Number(port.value);
+      if (user.value.trim() !== (p.web_ui_username || "")) json.web_ui_username = user.value.trim();
+      if (pass.value) json.web_ui_password = pass.value;
       await api("app/setPreferences", { json: JSON.stringify(json) });
-      toast(t("saved"));
+      toast(t("web_ui_username" in json || "web_ui_password" in json ? "signAgain" : "saved"));
     }, t("save"));
+    if (p.bolttorrent_one_time_password) pass.focus();
   });
 }
 

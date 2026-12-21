@@ -68,6 +68,8 @@ items into the signed update file. -->
   app itself with `--server` on Windows or a Mac, and manage downloads in the Web UI. It prints a password for the first
   sign-in. The server has a list and settings of its own, and its Web UI answers on that computer only until you open it
   to your network. The steps are in docs/SERVER.md.
+- The Web UI's built-in page can change its own user name and password, under Settings. On a new server a “Set a password”
+  button takes you there, and the page speaks your browser's language.
 
 ### Fixed
 
