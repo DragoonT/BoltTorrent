@@ -254,6 +254,8 @@ pub struct TorrentRow {
     pub first_last_pieces: bool,
     /// Intake: downloading in the folder for incomplete downloads; moves here when finished.
     pub final_folder: Option<PathBuf>,
+    /// Intake: the folder some of its files are in for a while, not `folder` (`Seed::split`).
+    pub apart_folder: Option<PathBuf>,
     /// The torrent's own choice for each share limit (global, none or its own value).
     /// `ratio_limit` and `seed_time_limit_mins` are the limits in effect.
     pub share: crate::share::SeedLimits,
@@ -422,6 +424,9 @@ pub struct FileRow {
     pub included: bool,
     /// Skip when not included.
     pub priority: FilePriority,
+    /// The folder `path` starts from when it is not the torrent's: a file kept apart for a while
+    /// (`Seed::split`).
+    pub folder: Option<PathBuf>,
 }
 
 /// One tracker of a torrent, for the tracker list (`Engine::trackers`).

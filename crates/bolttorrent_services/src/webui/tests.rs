@@ -1956,6 +1956,7 @@ async fn preferences_that_were_only_for_show_act() {
         "file_log_age_type": 0,
         "i2p_mixed_mode": true,
         "i2p_port": 7657,
+        "move_completed_files_early": true,
         "proxy_type": "SOCKS5",
         "proxy_ip": "127.0.0.1",
         "proxy_port": 1080,
@@ -1975,6 +1976,7 @@ async fn preferences_that_were_only_for_show_act() {
     let s = t.state.engine.snapshot().settings.clone();
     assert_eq!(s.intake_proxy.as_deref(), Some("socks5://me:a%20b%40c@127.0.0.1:1080"));
     assert!(s.max_active_downloads > 1000);
+    assert!(s.move_completed_files);
     assert!(std::path::Path::new(&logs).join("bolttorrent.log").exists());
     // none at once would stop every download: refused, with nothing else changed either
     let (status, body) = t

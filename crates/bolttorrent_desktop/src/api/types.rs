@@ -393,6 +393,8 @@ pub struct EngineSettings {
     pub preallocate: bool,
     pub incomplete_folder: Option<String>,
     pub incomplete_ext: bool,
+    /// Each finished file leaves the folder for incomplete downloads at once.
+    pub move_completed_files: bool,
     /// Share limit action, inactive seeding time, match all, overall queue cap, slow torrents.
     pub share: ShareSettings,
     /// Rate-limit rules, upload slots, outgoing connections of seeds, requests per peer.
@@ -608,6 +610,9 @@ pub struct FileRow {
     pub have_bytes: u64,
     pub included: bool,
     pub priority: Priority,
+    /// The folder `path` starts from when it is not the torrent's: a file kept apart for a
+    /// while, in the folder for incomplete downloads or already in the download's own.
+    pub folder: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

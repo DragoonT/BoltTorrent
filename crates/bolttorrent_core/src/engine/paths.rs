@@ -1,5 +1,6 @@
 //! File ownership, aliases, and checks shared by add, rename, move and removal.
 use super::*;
+use std::collections::BTreeSet;
 
 /// Every file the entries of Air or Intake use, with the torrent's name.
 #[derive(Default)]
@@ -27,7 +28,9 @@ impl Owned {
 }
 
 impl Shared {
-    /// Whose files are where. A download being moved uses its files in both folders.
+    /// Whose files are where. A download being moved uses its files in both folders, and one
+    /// whose files are in two folders for a while (`Seed::split`) has them in its own folder
+    /// as well: they come back there.
     pub(super) fn files_for_kind(&self, kind: Kind) -> Owned {
         let mut seeds: Vec<Seed> = self
             .store
@@ -45,6 +48,7 @@ impl Shared {
                     let folder = moving.get(&seed.info_hash)?.clone();
                     Some(Seed {
                         folder,
+                        split: None,
                         ..seed.clone()
                     })
                 })
@@ -58,13 +62,19 @@ impl Shared {
                 .or_else(|_| read_seed_metainfo(seed).map(|(_, meta)| Arc::new(meta)))
                 .and_then(|meta| {
                     let mut keys = Vec::new();
-                    for (rel, _) in meta.paths() {
-                        let path = seed.folder.join(rel);
-                        if kind == Kind::Intake {
-                            // A download's unfinished file is `<name>.!qB` on disk.
-                            keys.push(path_key(&crate::disk::with_incomplete_ext(&path))?);
+                    for file in &meta.files {
+                        let rel: PathBuf = file.path.iter().collect();
+                        let mut paths = vec![seed.folder.join(&rel)];
+                        if seed.file_folder(file.index) != seed.folder {
+                            paths.push(seed.file_folder(file.index).join(&rel));
                         }
-                        keys.push(path_key(&path)?);
+                        for path in paths {
+                            if kind == Kind::Intake {
+                                // A download's unfinished file is `<name>.!qB` on disk.
+                                keys.push(path_key(&crate::disk::with_incomplete_ext(&path))?);
+                            }
+                            keys.push(path_key(&path)?);
+                        }
                     }
                     Ok(keys)
                 });
@@ -75,9 +85,12 @@ impl Shared {
                 Err(e) => {
                     // One such torrent must not stop every download.
                     tracing::debug!("The files of \"{}\" are not known: {e:#}", seed.name);
-                    let folder = path_key(&seed.folder)
-                        .unwrap_or_else(|_| normalize_path_case(seed.folder.as_os_str()));
-                    out.folders.push((folder, seed.name.clone()));
+                    let folders = std::iter::once(&seed.folder).chain(seed.split.as_ref().map(|s| &s.folder));
+                    for folder in folders {
+                        let folder = path_key(folder)
+                            .unwrap_or_else(|_| normalize_path_case(folder.as_os_str()));
+                        out.folders.push((folder, seed.name.clone()));
+                    }
                 }
             }
         }
@@ -159,7 +172,11 @@ impl Shared {
                 // attach reports a missing torrent or inaccessible folder separately.
                 continue;
             };
-            for path in download_names(&root, &meta) {
+            let apart = seed.split.as_ref().and_then(|split| {
+                let root = path_key(&split.folder).ok()?;
+                Some(split_names(&root, &meta, &split.files).collect::<Vec<_>>())
+            });
+            for path in download_names(&root, &meta).chain(apart.into_iter().flatten()) {
                 if let Some(other) = owners.insert(path.clone(), &seed.info_hash) {
                     conflicts.insert(other.clone(), path.clone());
                     conflicts.insert(seed.info_hash.clone(), path);
@@ -188,6 +205,16 @@ impl Shared {
         Ok(())
     }
 
+    /// `check_download_paths` where a download's files are: in its folder, and the files it
+    /// keeps apart for a while in theirs (`Seed::split`).
+    pub(super) fn check_seed_paths(&self, seed: &Seed, meta: &Metainfo) -> anyhow::Result<()> {
+        self.check_download_paths(&seed.folder, meta)?;
+        if let Some(split) = &seed.split {
+            self.check_download_paths(&split.folder, &only_files(meta, &split.files))?;
+        }
+        Ok(())
+    }
+
     /// Both names are reserved even before a queued download has opened its files.
     /// A move reserves its new paths as well until the record changes folders.
     pub(super) fn check_download_paths(
@@ -212,10 +239,28 @@ impl Shared {
                     s.info_hash.clone(),
                     s.folder.clone(),
                     s.shown_name().to_owned(),
+                    s.split.clone(),
                 )
             })
             .collect();
-        for (hash, old, name) in others {
+        for (hash, old, name, split) in others {
+            if let Some(split) = split {
+                // Its files kept in another folder for a while.
+                let other_root = path_key(&split.folder)?;
+                if root.starts_with(&other_root) || other_root.starts_with(&root) {
+                    let info = self.metainfo(&hash).with_context(|| {
+                        format!("Could not check the file paths for torrent \"{name}\"")
+                    })?;
+                    if let Some(path) =
+                        split_names(&other_root, &info, &split.files).find(|p| wanted.contains(p))
+                    {
+                        bail!(
+                            "{} belongs to the download \"{name}\". Choose a different folder",
+                            path.display()
+                        );
+                    }
+                }
+            }
             for other in std::iter::once(&old).chain(moving.get(&hash)) {
                 let other_root = path_key(other)?;
                 if !root.starts_with(&other_root) && !other_root.starts_with(&root) {
@@ -261,7 +306,9 @@ pub(super) fn ensure_files_in_place(seed: &Seed, meta: &Metainfo) -> anyhow::Res
     let missing = wanted
         .iter()
         .filter(|f| {
-            let path = seed.folder.join(f.path.iter().collect::<PathBuf>());
+            let path = seed
+                .file_folder(f.index)
+                .join(f.path.iter().collect::<PathBuf>());
             !crate::disk::both_names(&path)
                 .iter()
                 .any(|p| p.try_exists().unwrap_or(false))
@@ -330,6 +377,26 @@ pub(super) fn path_key(path: &Path) -> anyhow::Result<PathBuf> {
 fn download_names(root: &Path, meta: &Metainfo) -> impl Iterator<Item = PathBuf> {
     meta.paths()
         .flat_map(move |(rel, _)| crate::disk::both_names(&root.join(rel)))
+        .map(|p| normalize_path_case(p.as_os_str()))
+}
+
+/// The torrent with only these files: what is checked in the folder they are kept in.
+pub(super) fn only_files(meta: &Metainfo, files: &BTreeSet<usize>) -> Metainfo {
+    let mut part = meta.clone();
+    part.files.retain(|f| files.contains(&f.index));
+    part
+}
+
+/// `download_names` of the files of `Seed::split` only, in their folder.
+fn split_names<'a>(
+    root: &'a Path,
+    meta: &'a Metainfo,
+    files: &'a BTreeSet<usize>,
+) -> impl Iterator<Item = PathBuf> + 'a {
+    meta.files
+        .iter()
+        .filter(|f| files.contains(&f.index))
+        .flat_map(move |f| crate::disk::both_names(&root.join(f.path.iter().collect::<PathBuf>())))
         .map(|p| normalize_path_case(p.as_os_str()))
 }
 

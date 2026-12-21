@@ -6,7 +6,10 @@
 //! folders (`Shared::hold_move`), and what the user does with it decides.
 use super::*;
 use serde::{Deserialize, Serialize};
-use std::fs::{self, File};
+use std::{
+    collections::BTreeSet,
+    fs::{self, File},
+};
 
 fn yes() -> bool {
     true
@@ -114,6 +117,30 @@ impl Stamp {
 struct Entry {
     rel: PathBuf,
     original: Stamp,
+    /// The folder it moves from when that is not the move's `from`: a download whose files were
+    /// in two folders (`Seed::split`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    origin: Option<Origin>,
+    /// The torrent's file it is, in a move of some files only (`Journal::files`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    file: Option<usize>,
+}
+
+/// A folder a file moves from, with the volume that held it when the move began.
+#[derive(Clone, Serialize, Deserialize)]
+struct Origin {
+    folder: PathBuf,
+    volume: u64,
+}
+
+/// A file a move is to take (`Journal::begin_with`).
+pub(in crate::engine) struct Planned {
+    /// Its path inside the folders, with the name it has on disk.
+    pub rel: PathBuf,
+    /// The folder it is in, when that is not the move's `from`.
+    pub from: Option<PathBuf>,
+    /// The torrent's file it is: needed by a move of some files only.
+    pub file: Option<usize>,
 }
 
 /// A drive of the move is not there (or another disk has its letter): everything may still be
@@ -173,6 +200,10 @@ pub(super) struct Journal {
     from: PathBuf,
     to: PathBuf,
     entries: Vec<Entry>,
+    /// A move of these files of the download only, saved once the list has them in `to`
+    /// (`Seed::file_folder`). None: of the whole download, saved once its folder is `to`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    files: Option<BTreeSet<usize>>,
     #[serde(skip)]
     path: PathBuf,
     #[serde(skip)]
@@ -184,6 +215,8 @@ pub(super) fn path_of(data: &Path, hash: &str) -> PathBuf {
 }
 
 impl Journal {
+    /// A move of all these files from `from`, as the moves before `begin_with` were written.
+    #[cfg(test)]
     pub(super) fn begin(
         data: &Path,
         hash: &str,
@@ -191,19 +224,65 @@ impl Journal {
         to: &Path,
         files: &[(PathBuf, u64)],
     ) -> anyhow::Result<Self> {
+        let planned: Vec<Planned> = files
+            .iter()
+            .map(|(rel, _)| Planned {
+                rel: rel.clone(),
+                from: None,
+                file: None,
+            })
+            .collect();
+        Self::begin_with(data, hash, from, to, &planned, None)
+    }
+
+    /// Writes down a move of the files that are on disk (the others have nothing to move), each
+    /// from `from` or from a folder of its own; of the whole download, or of `files` only.
+    pub(in crate::engine) fn begin_with(
+        data: &Path,
+        hash: &str,
+        from: &Path,
+        to: &Path,
+        planned: &[Planned],
+        files: Option<BTreeSet<usize>>,
+    ) -> anyhow::Result<Self> {
         let path = path_of(data, hash);
         ensure!(!path.try_exists()?, "A previous move still needs recovery");
         let mut entries = Vec::new();
-        for (rel, _) in files {
-            if let Some(original) = Stamp::at(&from.join(rel))? {
+        let mut volumes: HashMap<PathBuf, u64> = HashMap::new();
+        for p in planned {
+            ensure!(
+                files.is_none() || p.file.is_some(),
+                "bug: a move of single files without the file"
+            );
+            let source = p.from.as_deref().unwrap_or(from);
+            if let Some(original) = Stamp::at(&source.join(&p.rel))? {
                 ensure!(
-                    !to.join(rel).try_exists()?,
+                    !to.join(&p.rel).try_exists()?,
                     "Destination already exists: {}",
-                    to.join(rel).display()
+                    to.join(&p.rel).display()
                 );
+                let origin = match &p.from {
+                    Some(folder) => {
+                        let id = match volumes.get(folder) {
+                            Some(id) => *id,
+                            None => {
+                                let id = volume(folder)?;
+                                volumes.insert(folder.clone(), id);
+                                id
+                            }
+                        };
+                        Some(Origin {
+                            folder: folder.clone(),
+                            volume: id,
+                        })
+                    }
+                    None => None,
+                };
                 entries.push(Entry {
-                    rel: rel.clone(),
+                    rel: p.rel.clone(),
                     original,
+                    origin,
+                    file: p.file,
                 });
             }
         }
@@ -214,6 +293,7 @@ impl Journal {
             from: from.into(),
             to: to.into(),
             entries,
+            files,
             path,
             share: Arc::default(),
         };
@@ -223,15 +303,31 @@ impl Journal {
         Ok(plan)
     }
 
+    /// The folder `entry` moves from.
+    fn source<'a>(&'a self, entry: &'a Entry) -> &'a Path {
+        entry.origin.as_ref().map_or(&self.from, |o| &o.folder)
+    }
+
+    /// Whether some file goes to another drive: copied, which takes long.
+    pub(super) fn crosses_volumes(&self) -> bool {
+        self.entries.iter().any(|e| {
+            e.origin.as_ref().map_or(self.volumes[0], |o| o.volume) != self.volumes[1]
+        })
+    }
+
     /// Refuses a move to another drive that has no room for it, before the first file is
     /// copied.
     fn ensure_room(&self) -> anyhow::Result<()> {
-        if self.volumes[0] == self.volumes[1] {
+        let needed = self.entries.iter().fold(0u64, |sum, e| {
+            if e.origin.as_ref().map_or(self.volumes[0], |o| o.volume) == self.volumes[1] {
+                // Renamed on its drive.
+                return sum;
+            }
+            sum.saturating_add(crate::disk::room_taken(&self.source(e).join(&e.rel), e.original.bytes))
+        });
+        if needed == 0 {
             return Ok(());
         }
-        let needed = self.entries.iter().fold(0u64, |sum, e| {
-            sum.saturating_add(crate::disk::room_taken(&self.from.join(&e.rel), e.original.bytes))
-        });
         // The folder may not exist yet.
         let free = self.to.ancestors().find_map(crate::disk::free_room);
         if let Some(free) = free
@@ -270,11 +366,11 @@ impl Journal {
         Ok(serde_json::from_slice::<Stamp>(&fs::read(proof)?)?.same_file(stamp))
     }
 
-    /// Whether the disk that had this folder when the move began is there.
+    /// Whether the disks that had the new folder (`new`), or the old ones, when the move began
+    /// are there.
     fn drive_is_back(&self, new: bool) -> Result<(), DriveAway> {
-        let folder = if new { &self.to } else { &self.from };
-        match volume(folder) {
-            Ok(now) if now == self.volumes[usize::from(new)] => Ok(()),
+        let there = |folder: &Path, was: u64| match volume(folder) {
+            Ok(now) if now == was => Ok(()),
             Ok(_) => Err(DriveAway(format!(
                 "A different disk is mounted at {}",
                 folder.display()
@@ -283,17 +379,30 @@ impl Journal {
                 tracing::debug!("{}: {e:#}", folder.display());
                 Err(DriveAway(format!("{} is not connected", folder.display())))
             }
+        };
+        if new {
+            return there(&self.to, self.volumes[1]);
         }
+        there(&self.from, self.volumes[0])?;
+        for origin in self.entries.iter().filter_map(|e| e.origin.as_ref()) {
+            there(&origin.folder, origin.volume)?;
+        }
+        Ok(())
     }
 
     /// Moves every file to the new folder. A file there already is never replaced.
     pub(super) fn transfer(&self, name: &str) -> anyhow::Result<()> {
+        let steps = self.preflight()?;
+        self.run(steps, true, name)
+    }
+
+    /// What `transfer` does, each file checked before even one is changed.
+    fn preflight(&self) -> anyhow::Result<Vec<Step>> {
         self.drive_is_back(false)?;
         self.drive_is_back(true)?;
         let mut steps = Vec::new();
-        // Preflight every entry before changing even one.
         for (i, entry) in self.entries.iter().enumerate() {
-            let (src, dst) = (self.from.join(&entry.rel), self.to.join(&entry.rel));
+            let (src, dst) = (self.source(entry).join(&entry.rel), self.to.join(&entry.rel));
             ensure!(
                 Stamp::at(&dst)?.is_none(),
                 "File already exists: {}",
@@ -313,7 +422,84 @@ impl Journal {
                 stamp,
             });
         }
-        self.run(steps, true, name)
+        Ok(steps)
+    }
+
+    /// `transfer` of a move of single files while the download goes on (`moves/files.rs`): a
+    /// file is renamed by the layout that reads it, which knows its new place at once; one that
+    /// goes to another drive is copied and keeps its original until the list is saved
+    /// (`drop_originals`). Returns the copies, which the layout is to read from now.
+    pub(in crate::engine) fn transfer_live(
+        &self,
+        layout: Option<&crate::disk::DiskLayout>,
+        name: &str,
+    ) -> anyhow::Result<Vec<(usize, PathBuf)>> {
+        let steps = self.preflight()?;
+        let mut progress = MoveProgress {
+            name,
+            total: steps.iter().fold(0u64, |n, step| match step {
+                Step::Move { stamp, .. } => n.saturating_add(stamp.bytes),
+                Step::DropCopy { .. } => n,
+            }),
+            done: 0,
+            logged: Instant::now(),
+            share: &self.share,
+        };
+        let mut copies = Vec::new();
+        for step in steps {
+            let Step::Move {
+                entry,
+                src,
+                dst,
+                stamp,
+            } = step
+            else {
+                continue;
+            };
+            let index = self.entries[entry]
+                .file
+                .context("bug: a file move without its file")?;
+            ensure!(
+                Stamp::at(&src)?.is_some_and(|now| now.same_file(&stamp)),
+                "File changed: {}",
+                src.display()
+            );
+            let renamed = match layout {
+                Some(layout) => layout.rename_to(index, &src, &dst, &self.to)?,
+                None => match crate::disk::rename_noreplace(&src, &dst) {
+                    Ok(()) => true,
+                    Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => false,
+                    Err(e) => {
+                        return Err(e).with_context(|| format!("Could not move {}", src.display()));
+                    }
+                },
+            };
+            if !renamed {
+                copy_across(&src, &dst, &mut progress, Some(&self.receipt(entry, true)))?;
+                copies.push((index, dst));
+            }
+            progress.done = progress.done.saturating_add(stamp.bytes);
+            progress.report(0);
+        }
+        Ok(copies)
+    }
+
+    /// After the list was saved with the files in their new folder: the originals of the copies
+    /// go, while each copy is there and the original is the file that was copied.
+    pub(in crate::engine) fn drop_originals(&self) {
+        for (i, entry) in self.entries.iter().enumerate() {
+            let src = self.source(entry).join(&entry.rel);
+            // A file renamed into place is not there any more.
+            let Ok(Some(now)) = Stamp::at(&src) else { continue };
+            let copy = Stamp::at(&self.to.join(&entry.rel)).ok().flatten();
+            let copied = copy.is_some_and(|c| self.our_copy(i, true, &c).unwrap_or(false));
+            if copied
+                && now.same_file(&entry.original)
+                && let Err(e) = fs::remove_file(&src)
+            {
+                tracing::warn!("The original of a moved file stays at {}: {e}", src.display());
+            }
+        }
     }
 
     /// Puts every file back where it was.
@@ -327,13 +513,13 @@ impl Journal {
     fn plan(&self, saved: bool) -> anyhow::Result<Vec<Step>> {
         self.drive_is_back(saved)?;
         let other_away = self.drive_is_back(!saved).err();
-        let (home, other) = if saved {
-            (&self.to, &self.from)
-        } else {
-            (&self.from, &self.to)
-        };
         let mut steps = Vec::new();
         for (i, entry) in self.entries.iter().enumerate() {
+            let (home, other) = if saved {
+                (self.to.as_path(), self.source(entry))
+            } else {
+                (self.source(entry), self.to.as_path())
+            };
             let (here, there) = (home.join(&entry.rel), other.join(&entry.rel));
             let found = Stamp::at(&here)?;
             if let Some(away) = &other_away {
@@ -356,6 +542,13 @@ impl Journal {
                         here.display()
                     );
                     if !saved && self.our_copy(i, true, &copy)? {
+                        steps.push(Step::DropCopy {
+                            path: there,
+                            stamp: copy,
+                        });
+                    } else if saved && self.files.is_some() && copy.same_file(&entry.original) {
+                        // A move of single files keeps the original until the list is saved
+                        // (`drop_originals`): the program stopped before it went.
                         steps.push(Step::DropCopy {
                             path: there,
                             stamp: copy,
@@ -460,38 +653,88 @@ impl Journal {
         }
     }
 
-    /// Checks that the manifest is about this download, and says what is left to do.
-    fn recovery(&self, shared: &Shared, seed: &Seed) -> anyhow::Result<Vec<Step>> {
-        ensure!(
-            seed.kind == Kind::Intake && (seed.folder == self.from || seed.folder == self.to),
-            "The saved folder has changed"
-        );
+    /// Whether the list has the files in the new folder, the move's commit point: the
+    /// download's folder for a whole move, the folder of each file for a move of single files.
+    /// Refused when the list has them in neither place: the manifest is not about them.
+    fn saved(&self, seed: &Seed) -> anyhow::Result<bool> {
+        ensure!(seed.kind == Kind::Intake, "The saved folder has changed");
+        let Some(files) = &self.files else {
+            ensure!(
+                seed.folder == self.from || seed.folder == self.to,
+                "The saved folder has changed"
+            );
+            return Ok(seed.folder == self.to);
+        };
+        ensure!(!files.is_empty(), "Invalid move manifest");
+        let moved = files.iter().filter(|&&i| seed.file_folder(i) == self.to).count();
+        if moved == files.len() {
+            return Ok(true);
+        }
+        ensure!(moved == 0, "The saved folder has changed");
+        for entry in &self.entries {
+            let file = entry.file.context("Invalid move manifest")?;
+            ensure!(
+                files.contains(&file) && seed.file_folder(file) == self.source(entry),
+                "The saved folder has changed"
+            );
+        }
+        Ok(false)
+    }
+
+    /// Checks that the manifest is about this download, and says what is left to do and
+    /// whether the move was saved.
+    fn recovery(&self, shared: &Shared, seed: &Seed) -> anyhow::Result<(Vec<Step>, bool)> {
+        let saved = self.saved(seed)?;
         let meta = shared.metainfo(&self.hash)?;
+        let origins: Vec<&Path> = self
+            .entries
+            .iter()
+            .filter_map(|e| e.origin.as_ref().map(|o| o.folder.as_path()))
+            .collect();
         ensure!(
             self.from.is_absolute()
                 && self.to.is_absolute()
-                && path_key(&self.from)? != path_key(&self.to)?,
+                && path_key(&self.from)? != path_key(&self.to)?
+                && origins.iter().all(|o| o.is_absolute()),
             "Invalid move roots"
         );
+        for origin in &origins {
+            ensure!(path_key(origin)? != path_key(&self.to)?, "Invalid move roots");
+        }
         let mut allowed: HashSet<_> = meta
-            .paths()
-            .flat_map(|(p, _)| crate::disk::both_names(&p))
+            .files
+            .iter()
+            .flat_map(|f| {
+                let rel: PathBuf = f.path.iter().collect();
+                crate::disk::both_names(&rel).map(|p| (p, f.index))
+            })
             .collect();
         for entry in &self.entries {
-            ensure!(allowed.remove(&entry.rel), "Unknown file in move manifest");
+            let known = match entry.file {
+                Some(file) => allowed.remove(&(entry.rel.clone(), file)),
+                None => {
+                    let found = allowed.iter().find(|(p, _)| *p == entry.rel).cloned();
+                    found.is_some_and(|key| allowed.remove(&key))
+                }
+            };
+            ensure!(known, "Unknown file in move manifest");
         }
-        let steps = self.plan(seed.folder == self.to)?;
+        let steps = self.plan(saved)?;
         if !steps.is_empty() {
             // Something is to be changed: not through a link, nor in another torrent's files.
             shared.check_download_paths(&self.from, &meta)?;
             shared.check_download_paths(&self.to, &meta)?;
+            for origin in origins {
+                shared.check_download_paths(origin, &meta)?;
+            }
         }
-        Ok(steps)
+        Ok((steps, saved))
     }
 
-    fn finish(&self, steps: Vec<Step>, seed: &Seed) -> anyhow::Result<()> {
-        self.run(steps, seed.folder == self.to, seed.shown_name())?;
-        for folder in [&self.from, &self.to] {
+    fn finish(&self, steps: Vec<Step>, saved: bool, seed: &Seed) -> anyhow::Result<()> {
+        self.run(steps, saved, seed.shown_name())?;
+        let origins = self.entries.iter().filter_map(|e| e.origin.as_ref().map(|o| &o.folder));
+        for folder in [&self.from, &self.to].into_iter().chain(origins) {
             self.remove_half_copies(folder);
         }
         self.clear()
@@ -523,6 +766,7 @@ impl Journal {
 pub(in crate::engine) struct Unfinished {
     journal: Journal,
     steps: Vec<Step>,
+    saved: bool,
     seed: Seed,
 }
 
@@ -538,7 +782,7 @@ impl Unfinished {
 
     /// Waits for the disks: not on an async thread.
     pub(in crate::engine) fn finish(self) -> anyhow::Result<()> {
-        self.journal.finish(self.steps, &self.seed)
+        self.journal.finish(self.steps, self.saved, &self.seed)
     }
 }
 
@@ -560,21 +804,20 @@ pub(super) fn recover(shared: &Shared, path: &Path) -> anyhow::Result<Option<Unf
     let hash = path.file_stem().unwrap_or_default().to_string_lossy();
     let seed = shared.seed(&hash)?;
     let journal = read(path)?;
-    let steps = journal.recovery(shared, &seed)?;
+    let (steps, saved) = journal.recovery(shared, &seed)?;
     shared
         .moving
         .lock()
         .insert(seed.info_hash.clone(), journal.other_folder(&seed));
-    if journal.volumes[0] != journal.volumes[1]
-        && steps.iter().any(|s| matches!(s, Step::Move { .. }))
-    {
+    if journal.crosses_volumes() && steps.iter().any(|s| matches!(s, Step::Move { .. })) {
         return Ok(Some(Unfinished {
             journal,
             steps,
+            saved,
             seed,
         }));
     }
-    journal.finish(steps, &seed)?;
+    journal.finish(steps, saved, &seed)?;
     Ok(None)
 }
 

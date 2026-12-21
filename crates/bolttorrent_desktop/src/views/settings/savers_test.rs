@@ -111,6 +111,7 @@ fn two_quick_changes_keep_each_other_in_every_saver(cx: &mut TestAppContext) {
         v.save_rules(cx, |r| r.upload_slots_per_torrent = Some(9));
         v.save_disk(cx, |d| d.preallocate = true);
         v.save_disk(cx, |d| d.ext = true);
+        v.save_disk(cx, |d| d.one_by_one = true);
         v.save_adding(cx, |a| a.start_paused = true);
         v.save_adding(cx, |a| a.add_to_top = true);
         v.edit_engine_behaviour(cx, |b| b.peer_connect_timeout_secs = Some(7));
@@ -132,7 +133,7 @@ fn two_quick_changes_keep_each_other_in_every_saver(cx: &mut TestAppContext) {
         assert_eq!((s.alt.up_kib, s.alt.down_kib), (Some(70), Some(80)), "{who}");
         assert_eq!((s.share.inactive_mins, s.share.max_active_torrents), (Some(30), Some(9)), "{who}");
         assert_eq!((s.rules.limit_lan, s.rules.upload_slots_per_torrent), (!before.rules.limit_lan, Some(9)), "{who}");
-        assert!(s.preallocate && s.incomplete_ext, "{who}");
+        assert!(s.preallocate && s.incomplete_ext && s.move_completed_files, "{who}");
         assert!(s.adding.start_paused && s.adding.add_to_top, "{who}");
         assert_eq!(s.behaviour.peer_connect_timeout_secs, Some(7), "{who}");
         assert_eq!(s.behaviour.peer_read_write_timeout_secs, Some(77), "{who}");

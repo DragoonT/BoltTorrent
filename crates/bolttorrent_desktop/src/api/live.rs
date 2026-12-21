@@ -713,9 +713,10 @@ impl Backend for LiveBackend {
         preallocate: bool,
         incomplete_folder: Option<String>,
         incomplete_ext: bool,
+        move_completed_files: bool,
     ) -> Call<()> {
         self.call(async move |s| {
-            s.set_disk_options(preallocate, incomplete_folder, incomplete_ext)
+            s.set_disk_options(preallocate, incomplete_folder, incomplete_ext, move_completed_files)
                 .await
         })
     }
@@ -1004,6 +1005,7 @@ fn convert_snapshot(
                 .as_ref()
                 .map(|p| p.display().to_string()),
             incomplete_ext: settings.incomplete_ext,
+            move_completed_files: settings.move_completed_files,
             share: settings.share.clone(),
             rules: settings.rules.clone(),
             alt: settings.alt,
@@ -1296,6 +1298,7 @@ impl From<core::FileRow> for FileRow {
             included: v.included,
             index: v.index as u32,
             priority: v.priority.into(),
+            folder: v.folder.map(|p| p.display().to_string()),
         }
     }
 }

@@ -1,7 +1,10 @@
 //! The list of torrents being seeded, kept in `seeds.json`. It is the source of truth: the
 //! sessions are rebuilt from it when they start.
 
-use std::{collections::BTreeMap, path::PathBuf};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::{Path, PathBuf},
+};
 pub mod recovery;
 mod reserve;
 mod writer;
@@ -125,6 +128,10 @@ pub struct EngineSettings {
     pub incomplete_folder: Option<PathBuf>,
     /// Intake: a file still downloading is named `<name>.!qB` (`disk::INCOMPLETE_EXT`).
     pub incomplete_ext: bool,
+    /// Intake: each finished file goes from the folder for incomplete downloads to the
+    /// download's own folder at once, the rest downloads on (`engine/moves/files.rs`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub move_completed_files: bool,
     /// Share limit action, inactive seeding time, "match all", the overall queue cap and the
     /// slow-torrent exemption (`share`).
     pub share: crate::share::ShareSettings,
@@ -176,6 +183,7 @@ impl Default for EngineSettings {
             preallocate: false,
             incomplete_folder: None,
             incomplete_ext: false,
+            move_completed_files: false,
             share: Default::default(),
             rules: Default::default(),
             alt: Default::default(),
@@ -601,6 +609,21 @@ pub struct Seed {
     /// last byte.
     #[serde(default, skip_serializing_if = "is_zero_secs")]
     pub stalled_secs: u64,
+    /// Intake: files that are in another folder than `folder` for a while, the folder for
+    /// incomplete downloads or the download's own one (`Seed::file_folder`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub split: Option<Split>,
+}
+
+/// Files of a download kept apart from its folder: the new files of a finished download in the
+/// folder for incomplete downloads, or the finished files of one still downloading there,
+/// already in the download's own folder.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Split {
+    /// Taken like `Seed::folder`: a multi-file torrent's own folder is part of it.
+    pub folder: PathBuf,
+    /// By torrent file index.
+    pub files: BTreeSet<usize>,
 }
 
 /// `PauseReason::Session` goes to the file as `manual` (with `Seed::session_paused`).
@@ -625,6 +648,56 @@ impl Seed {
     /// The name shown in the list and the journal.
     pub fn shown_name(&self) -> &str {
         self.display_name.as_deref().unwrap_or(&self.name)
+    }
+
+    /// The folder file `index` is in now: `folder`, or the other one for a file in `split`.
+    pub fn file_folder(&self, index: usize) -> &Path {
+        match &self.split {
+            Some(split) if split.files.contains(&index) => &split.folder,
+            _ => &self.folder,
+        }
+    }
+
+    /// Notes that `files` are in `folder` now. Refused when that would leave the download's
+    /// files in three folders: the list could not say where each one is.
+    pub(crate) fn put_files(&mut self, files: &BTreeSet<usize>, folder: &Path) -> anyhow::Result<()> {
+        if folder == self.folder {
+            if let Some(split) = &mut self.split {
+                split.files.retain(|i| !files.contains(i));
+                if split.files.is_empty() {
+                    self.split = None;
+                }
+            }
+            return Ok(());
+        }
+        let kept = match self.split.take() {
+            None => Split {
+                folder: folder.to_owned(),
+                files: files.clone(),
+            },
+            Some(mut split) if split.folder == folder => {
+                split.files.extend(files);
+                split
+            }
+            // All the files kept apart go to the new place.
+            Some(split) if split.files.is_subset(files) => Split {
+                folder: folder.to_owned(),
+                files: files.clone(),
+            },
+            Some(split) => {
+                let text = format!(
+                    "The files of \"{}\" would be in three folders: {}, {} and {}",
+                    self.shown_name(),
+                    self.folder.display(),
+                    split.folder.display(),
+                    folder.display()
+                );
+                self.split = Some(split);
+                anyhow::bail!(text);
+            }
+        };
+        self.split = Some(kept);
+        Ok(())
     }
 }
 
@@ -1215,5 +1288,33 @@ mod tests {
         let back = Store::load(path).unwrap();
         assert_eq!(back.seeds[0].pause_reason, Some(PauseReason::Session));
         assert!(back.seeds[0].session_paused && back.seeds[0].paused);
+    }
+
+    /// Where each file of a download is: its folder, or the one of the files kept apart. A
+    /// change that would leave them in three folders is refused and changes nothing.
+    #[test]
+    fn files_kept_apart_say_where_they_are() {
+        let (home, inc, other) = (Path::new("/h"), Path::new("/i"), Path::new("/o"));
+        let mut seed = Seed {
+            folder: home.to_owned(),
+            ..Default::default()
+        };
+        let text = serde_json::to_string(&seed).unwrap();
+        assert!(!text.contains("split"), "nothing written while nothing is apart");
+        seed.put_files(&[1, 2].into(), inc).unwrap();
+        assert_eq!((seed.file_folder(0), seed.file_folder(2)), (home, inc));
+        seed.put_files(&[3].into(), inc).unwrap();
+        let text = serde_json::to_string(&seed).unwrap();
+        let back: Seed = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.split, seed.split);
+        let before = seed.split.clone();
+        assert!(seed.put_files(&[1].into(), other).is_err());
+        assert_eq!(seed.split, before);
+        seed.put_files(&[1, 2, 3, 4].into(), other).unwrap();
+        assert_eq!(seed.file_folder(4), other);
+        seed.put_files(&[1, 2].into(), home).unwrap();
+        assert_eq!((seed.file_folder(1), seed.file_folder(3)), (home, other));
+        seed.put_files(&[3, 4].into(), home).unwrap();
+        assert_eq!(seed.split, None);
     }
 }

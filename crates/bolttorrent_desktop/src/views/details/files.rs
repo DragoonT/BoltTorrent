@@ -273,6 +273,12 @@ impl<'a> TreeCtx<'a> {
     fn row(&self, index: u32) -> Option<&'a FileRow> {
         self.tree.at.get(&index).and_then(|i| self.rows.get(*i))
     }
+
+    /// Where file `index` is on disk (Copy path): in its own folder while it is kept apart.
+    fn disk_path(&self, index: u32, path: &[String]) -> std::path::PathBuf {
+        let folder = self.row(index).and_then(|r| r.folder.as_deref());
+        super::copy_path::disk_path(folder.unwrap_or(&self.folder), path)
+    }
 }
 
 impl DetailsView {
@@ -1238,7 +1244,7 @@ impl DetailsView {
                 self.rename_button(format!("ft-ren-f{idx}"), real.clone(), false, p, cx);
             let copy = self.copy_path_button(
                 format!("ft-cp-f{idx}"),
-                super::copy_path::disk_path(&tc.folder, &real),
+                tc.disk_path(idx, &real),
                 p,
                 cx,
             );
@@ -1283,7 +1289,7 @@ impl DetailsView {
                 .child(div().min_w_0().truncate().child(name.clone()))
                 .child(self.copy_path_button(
                     format!("ft-cp-f{idx}"),
-                    super::copy_path::disk_path(&tc.folder, &real),
+                    tc.disk_path(idx, &real),
                     p,
                     cx,
                 ))
@@ -1393,7 +1399,7 @@ impl DetailsView {
                 }
                 v.push(self.copy_path_button(
                     format!("ft-cp-f{idx}"),
-                    super::copy_path::disk_path(&tc.folder, &real),
+                    tc.disk_path(idx, &real),
                     p,
                     cx,
                 ));
@@ -1762,6 +1768,7 @@ mod tests {
             have_bytes: 0,
             included: true,
             priority: Priority::Normal,
+            folder: None,
         };
         let rows = [
             row(0, &["Season 1", "E01.mkv"]),
@@ -1784,6 +1791,7 @@ mod tests {
             have_bytes: u64::from(i),
             included: true,
             priority: Priority::Normal,
+            folder: None,
         };
         let rows = [
             row(1, &["Show", "a.mkv"]),

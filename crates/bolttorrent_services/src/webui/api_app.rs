@@ -302,6 +302,7 @@ pub fn preferences(state: &AppState) -> Map<String, Value> {
         },
         "preallocate_all": s.preallocate,
         "incomplete_files_ext": s.incomplete_ext,
+        "move_completed_files_early": s.move_completed_files,
         "use_unwanted_folder": false,
         "auto_tmm_enabled": ad.auto_tmm,
         "torrent_changed_tmm_enabled": ad.on_category_change == TmmChange::Relocate,
@@ -1017,6 +1018,7 @@ async fn set_preferences(ctx: &mut Ctx<'_>) -> ApiResult {
         "temp_path_enabled",
         "temp_path",
         "incomplete_files_ext",
+        "move_completed_files_early",
     ]) {
         let folder = opt_path(
             j.bool("temp_path_enabled"),
@@ -1028,6 +1030,8 @@ async fn set_preferences(ctx: &mut Ctx<'_>) -> ApiResult {
                 j.bool("preallocate_all").unwrap_or(s.preallocate),
                 folder,
                 j.bool("incomplete_files_ext").unwrap_or(s.incomplete_ext),
+                j.bool("move_completed_files_early")
+                    .unwrap_or(s.move_completed_files),
             )
             .await
             .map_err(err)?;

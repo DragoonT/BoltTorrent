@@ -43,6 +43,138 @@ async fn restart_uses_the_durable_folder_and_keeps_partial_extensions() {
     }
 }
 
+/// A move of a download whose files are in two folders (`Seed::split`), stopped after the files
+/// went: each goes back to the folder it came from unless the list was saved.
+#[tokio::test]
+async fn a_move_from_two_folders_is_undone_into_both() {
+    for committed in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let (engine, hash) = super::storage_tests::kept_apart(root).await;
+        let (home, apart, to) = (root.join("in/m"), root.join("inc/m"), root.join("out/m"));
+        let planned: Vec<journal::Planned> = ["a", "b", "c"]
+            .iter()
+            .enumerate()
+            .map(|(i, name)| journal::Planned {
+                rel: name.into(),
+                from: (i == 1).then(|| apart.clone()),
+                file: Some(i),
+            })
+            .collect();
+        let journal =
+            Journal::begin_with(engine.data_dir(), &hash, &home, &to, &planned, None).unwrap();
+        journal.transfer("m").unwrap();
+        assert!(!apart.join("b").exists() && to.join("b").exists());
+        if committed {
+            engine
+                .shared
+                .edit_seed(&hash, |s| {
+                    s.folder = to.clone();
+                    s.split = None;
+                    Ok(())
+                })
+                .unwrap();
+        }
+        drop(engine);
+        let reopened = super::storage_tests::offline(root);
+        assert!(reopened.shared.held_moves.lock().is_empty());
+        for (name, was) in [("a", &home), ("b", &apart), ("c", &home)] {
+            let expected = if committed { &to } else { was };
+            assert_eq!(fs::read(expected.join(name)).unwrap(), name.as_bytes(), "{name}");
+        }
+        assert_eq!(apart.join("b").exists(), !committed);
+        assert!(!journal::path_of(reopened.data_dir(), &hash).exists());
+    }
+}
+
+/// A move of some files only is saved when the list has them in the new folder; stopped before,
+/// they go back. One copied to another drive that kept its original until the list was saved
+/// loses that original then.
+#[tokio::test]
+async fn a_move_of_some_files_follows_the_list() {
+    for committed in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let (engine, hash) = super::storage_tests::kept_apart(root).await;
+        let (home, apart) = (root.join("in/m"), root.join("inc/m"));
+        let planned = [journal::Planned {
+            rel: "b".into(),
+            from: None,
+            file: Some(1),
+        }];
+        let journal = Journal::begin_with(
+            engine.data_dir(),
+            &hash,
+            &apart,
+            &home,
+            &planned,
+            Some([1].into()),
+        )
+        .unwrap();
+        journal.transfer("m").unwrap();
+        if committed {
+            engine
+                .shared
+                .edit_seed(&hash, |s| s.put_files(&[1].into(), &home))
+                .unwrap();
+        }
+        drop(engine);
+        let reopened = super::storage_tests::offline(root);
+        assert!(reopened.shared.held_moves.lock().is_empty());
+        let seed = reopened.shared.seed(&hash).unwrap();
+        assert_eq!(seed.split.is_none(), committed);
+        assert_eq!(fs::read(seed.file_folder(1).join("b")).unwrap(), b"b");
+        assert_eq!(home.join("b").exists(), committed);
+        assert_eq!(apart.join("b").exists(), !committed);
+    }
+
+    // Copied, the list saved, and the program stopped before the original went.
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (engine, hash) = super::storage_tests::kept_apart(root).await;
+    let (home, apart) = (root.join("in/m"), root.join("inc/m"));
+    let planned = [journal::Planned {
+        rel: "b".into(),
+        from: None,
+        file: Some(1),
+    }];
+    let journal =
+        Journal::begin_with(engine.data_dir(), &hash, &apart, &home, &planned, Some([1].into()))
+            .unwrap();
+    fs::copy(apart.join("b"), home.join("b")).unwrap();
+    let copy = Stamp::at(&home.join("b")).unwrap().unwrap();
+    crate::store::save_json(&journal.receipt(0, true), &copy).unwrap();
+    engine
+        .shared
+        .edit_seed(&hash, |s| s.put_files(&[1].into(), &home))
+        .unwrap();
+    drop(engine);
+    let reopened = super::storage_tests::offline(root);
+    assert!(reopened.shared.held_moves.lock().is_empty());
+    assert_eq!(fs::read(home.join("b")).unwrap(), b"b");
+    assert!(!apart.join("b").exists(), "the original went");
+    // Not saved: the copy goes, the original stays.
+    let (engine, hash) = (reopened, hash);
+    fs::create_dir_all(&apart).unwrap();
+    fs::rename(home.join("b"), apart.join("b")).unwrap();
+    engine
+        .shared
+        .edit_seed(&hash, |s| s.put_files(&[1].into(), &apart))
+        .unwrap();
+    let journal =
+        Journal::begin_with(engine.data_dir(), &hash, &apart, &home, &planned, Some([1].into()))
+            .unwrap();
+    fs::copy(apart.join("b"), home.join("b")).unwrap();
+    let copy = Stamp::at(&home.join("b")).unwrap().unwrap();
+    crate::store::save_json(&journal.receipt(0, true), &copy).unwrap();
+    drop(engine);
+    let reopened = super::storage_tests::offline(root);
+    assert!(reopened.shared.held_moves.lock().is_empty());
+    assert_eq!(fs::read(apart.join("b")).unwrap(), b"b");
+    assert!(!home.join("b").exists(), "the copy went");
+    assert_eq!(reopened.shared.seed(&hash).unwrap().file_folder(1), apart);
+}
+
 #[tokio::test]
 async fn recovery_rejects_replaced_destination_and_unrelated_manifest_entries() {
     let (dir, engine, hash) = setup().await;

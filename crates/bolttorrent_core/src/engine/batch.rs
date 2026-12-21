@@ -288,7 +288,7 @@ impl Shared {
             } else if seed.kind == Kind::Intake {
                 // It never got into the session: its files may be another download's.
                 let (_, meta) = read_seed_metainfo(seed)?;
-                self.check_download_paths(&seed.folder, &meta)?;
+                self.check_seed_paths(seed, &meta)?;
             }
             self.seed_errors.lock().remove(hash);
             self.telemetry.lock().observed.remove(hash);

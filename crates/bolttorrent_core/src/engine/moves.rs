@@ -1,7 +1,8 @@
 //! Download relocation and the completion queue. The network lock is never held across a copy.
 use super::*;
+pub(super) mod files;
 pub(super) mod journal;
-use std::sync::atomic::AtomicU64;
+use std::{collections::BTreeSet, sync::atomic::AtomicU64};
 
 use journal::{DriveAway, Journal, Stamp};
 
@@ -37,22 +38,30 @@ impl Shared {
         hash: &str,
         target: PathBuf,
     ) -> anyhow::Result<()> {
-        self.move_if_current(hash, target, None).await
+        self.move_if_current(hash, Some(target), None).await
     }
 
+    /// Moves the download to `target`, or with None brings the files it keeps in another
+    /// folder (`Seed::split`) into its own. The files of both folders go.
     async fn move_if_current(
         self: &Arc<Self>,
         hash: &str,
-        target: PathBuf,
+        target: Option<PathBuf>,
         pending: Option<&PendingMove>,
     ) -> anyhow::Result<()> {
         let _in_flight = self.moves_in_flight.read().await;
-        ensure!(
-            !target.as_os_str().is_empty(),
-            "Choose a folder to move the files to"
-        );
-        let target = std::path::absolute(&target)
-            .with_context(|| format!("{} is not a valid folder path", target.display()))?;
+        let target = match target {
+            Some(target) => {
+                ensure!(
+                    !target.as_os_str().is_empty(),
+                    "Choose a folder to move the files to"
+                );
+                Some(std::path::absolute(&target).with_context(|| {
+                    format!("{} is not a valid folder path", target.display())
+                })?)
+            }
+            None => None,
+        };
         let share = Arc::new(MoveShare::default());
         let (seed, meta, new_folder) = {
             let _guard = self.op_lock.lock().await;
@@ -72,7 +81,7 @@ impl Shared {
                 }
                 let global = self.store.lock().settings.move_completed_to.clone();
                 let current = global.as_ref().or(seed.final_folder.as_ref());
-                if current.map(std::path::absolute).transpose()?.as_ref() != Some(&target)
+                if current.map(std::path::absolute).transpose()? != target
                     || self.moving.lock().contains_key(hash)
                 {
                     return Err(MoveBusy("The move destination is changing".into()).into());
@@ -96,15 +105,35 @@ impl Shared {
                 Ok(meta) => meta,
                 Err(_) => Arc::new(read_seed_metainfo(&seed)?.1),
             };
-            let new_folder =
-                crate::adding::content_folder(seed.layout.unwrap_or_default(), &meta, &target);
-            if path_key(&new_folder)? == path_key(&seed.folder)? {
+            let new_folder = match &target {
+                Some(target) => {
+                    crate::adding::content_folder(seed.layout.unwrap_or_default(), &meta, target)
+                }
+                // Its own folder, as the list names it: the files kept apart are saved there by
+                // that very name (`Seed::file_folder`).
+                None => seed.folder.clone(),
+            };
+            let new_key = path_key(&new_folder)?;
+            // The files that are there already: those kept apart, when they are kept there.
+            let home_there = path_key(&seed.folder)? == new_key;
+            let apart_there = match &seed.split {
+                Some(split) => path_key(&split.folder)? == new_key,
+                None => false,
+            };
+            let mut stays = BTreeSet::new();
+            for file in &meta.files {
+                let apart = seed.split.as_ref().is_some_and(|s| s.files.contains(&file.index));
+                if if apart { apart_there } else { home_there } {
+                    stays.insert(file.index);
+                }
+            }
+            if stays.len() == meta.files.len() {
                 if pending.is_some() {
                     return Ok(());
                 }
                 bail!("The files are already in {}", new_folder.display());
             }
-            self.check_download_paths(&seed.folder, &meta)?;
+            self.check_seed_paths(&seed, &meta)?;
             self.check_download_paths(&new_folder, &meta)?;
             if seed.finished_unix.is_some() {
                 // An unplugged drive can look like an empty folder. Do not silently
@@ -118,7 +147,9 @@ impl Shared {
                     {
                         continue;
                     }
-                    let path = seed.folder.join(file.path.iter().collect::<PathBuf>());
+                    let path = seed
+                        .file_folder(file.index)
+                        .join(file.path.iter().collect::<PathBuf>());
                     ensure!(
                         path.try_exists()?
                             || crate::disk::with_incomplete_ext(&path).try_exists()?,
@@ -127,7 +158,8 @@ impl Shared {
                     );
                 }
             }
-            for (rel, _) in meta.paths() {
+            for file in meta.files.iter().filter(|f| !stays.contains(&f.index)) {
+                let rel: PathBuf = file.path.iter().collect();
                 for path in crate::disk::both_names(&new_folder.join(rel)) {
                     ensure!(
                         !path.try_exists()?,
@@ -155,26 +187,59 @@ impl Shared {
                 .insert(hash.to_owned(), new_folder.clone());
             self.move_shares.lock().insert(hash.to_owned(), share.clone());
             self.publish();
-            (seed, meta, new_folder)
+            (seed, meta, (new_folder, stays))
         };
+        let (new_folder, stays) = new_folder;
 
-        // A failed rollback keeps both locations reserved until recovery on startup.
-        let files: Vec<(PathBuf, u64)> = meta
-            .paths()
-            .flat_map(|(rel, len)| crate::disk::both_names(&rel).map(|p| (p, len)))
-            .collect();
+        // What goes, by the folder it is in now: the download's own, and the one of the files
+        // it keeps apart (`Seed::split`).
+        let apart = seed.split.clone();
+        let mut home_rels: Vec<(PathBuf, u64)> = Vec::new();
+        let mut apart_rels: Vec<(PathBuf, u64)> = Vec::new();
+        let mut planned = Vec::new();
+        for file in meta.files.iter().filter(|f| !stays.contains(&f.index)) {
+            let rel: PathBuf = file.path.iter().collect();
+            let kept = apart.as_ref().filter(|s| s.files.contains(&file.index));
+            for name in crate::disk::both_names(&rel) {
+                planned.push(journal::Planned {
+                    rel: name.clone(),
+                    from: kept.map(|s| s.folder.clone()),
+                    file: Some(file.index),
+                });
+                match kept {
+                    Some(_) => apart_rels.push((name, file.length)),
+                    None => home_rels.push((name, file.length)),
+                }
+            }
+        }
+        // Into its own folder only the files kept apart go, from theirs: that is a move of these
+        // files, saved when the list has them there. Any other is the download's, saved when
+        // its folder is the new one.
+        let gather = target.is_none() || path_key(&new_folder)? == path_key(&seed.folder)?;
+        let (source, by_file) = match (&apart, gather) {
+            (Some(split), true) => {
+                for p in &mut planned {
+                    p.from = None;
+                }
+                (split.folder.clone(), Some(split.files.clone()))
+            }
+            _ => (seed.folder.clone(), None),
+        };
+        // Gathered into its folder by the name the list has for it.
+        let destination = if gather { seed.folder.clone() } else { new_folder.clone() };
         // Its own folder goes with it once empty; a folder it was put straight into stays.
         let multi_file = crate::adding::own_folder(seed.layout, &meta);
         let name = seed.shown_name().to_owned();
-        let source = seed.folder.clone();
-        let destination = new_folder.clone();
         let data = self.data_dir.clone();
         let id = hash.to_owned();
+        let to = destination.clone();
+        let gathered = by_file.clone();
         let job = tokio::task::spawn_blocking(move || {
-            let mut journal = Journal::begin(&data, &id, &source, &destination, &files)?;
+            let mut journal =
+                Journal::begin_with(&data, &id, &source, &to, &planned, by_file)?;
             journal.share = share;
             let result = journal.transfer(&name);
-            Ok::<_, anyhow::Error>((journal, files, result))
+            Ok::<_, anyhow::Error>((journal, result))
         })
         .await
         .context("File move worker stopped")
@@ -182,10 +247,17 @@ impl Shared {
 
         let mut guard = self.op_lock.lock().await;
         let result = match job {
-            Ok((journal, files, transfer)) => {
+            Ok((journal, transfer)) => {
                 let result = transfer.and_then(|()| {
                     self.edit_seed(hash, |s| {
-                        s.folder = new_folder.clone();
+                        match &gathered {
+                            Some(files) => s.put_files(files, &destination)?,
+                            None => {
+                                s.folder = destination.clone();
+                                // Every file is in it now.
+                                s.split = None;
+                            }
+                        }
                         s.final_folder = None;
                         s.move_due = false;
                         Ok(())
@@ -199,7 +271,10 @@ impl Shared {
                 let clean = tokio::task::spawn_blocking(move || {
                     if done {
                         journal.clear()?;
-                        remove_empty_dirs(&seed.folder, &files, multi_file);
+                        remove_empty_dirs(&seed.folder, &home_rels, multi_file);
+                        if let Some(split) = &apart {
+                            remove_empty_dirs(&split.folder, &apart_rels, multi_file);
+                        }
                     } else {
                         journal.undo(seed.shown_name())?;
                         journal.clear()?;
@@ -367,6 +442,8 @@ impl Shared {
     /// Moves downloads that just finished to `move_completed_to`: one worker, one download
     /// after another. Called every tick, which also retries the moves put back.
     pub(super) fn start_pending_moves(self: &Arc<Self>) {
+        // The finished files of downloads still downloading, one by one (`files.rs`).
+        self.start_file_moves();
         if self.moves_held.load(Ordering::SeqCst)
             || self.pending_moves.lock().is_empty()
             || self.move_worker.swap(true, Ordering::SeqCst)
@@ -406,17 +483,17 @@ impl Shared {
             // Look up the current setting for each item. A copy ahead of it may have
             // taken minutes, during which the user chose a different destination.
             let global = self.store.lock().settings.move_completed_to.clone();
-            let Some(folder) = global.as_ref().or(seed.final_folder.as_ref()) else {
+            let target = global.as_ref().or(seed.final_folder.as_ref()).cloned();
+            if target.is_none() && seed.split.is_none() {
                 // The user does not want it moved any more.
                 self.forget_move_due(hash);
                 self.report_done(&pending);
                 continue;
-            };
+            }
+            // Without a folder to go to, the files kept apart come into its own.
+            let folder = target.clone().unwrap_or_else(|| seed.folder.clone());
             let (name, old) = (seed.shown_name(), &seed.folder);
-            match self
-                .move_if_current(hash, folder.clone(), Some(&pending))
-                .await
-            {
+            match self.move_if_current(hash, target, Some(&pending)).await {
                 Ok(()) => {
                     self.move_failures.lock().remove(hash);
                     // There already, when no file had to move.
@@ -580,6 +657,23 @@ fn copy_to_volume(
     progress: &mut MoveProgress,
     proof: Option<&Path>,
 ) -> anyhow::Result<()> {
+    copy_across(src, dst, progress, proof)?;
+    if let Err(e) = std::fs::remove_file(src) {
+        // Keep both copies. The destination may already have been replaced.
+        return Err(e)
+            .with_context(|| format!("Could not delete {} after copying it", src.display()));
+    }
+    Ok(())
+}
+
+/// `copy_to_volume` that keeps the source: the copy is whole, on the disk and the same as
+/// the source when it returns.
+fn copy_across(
+    src: &Path,
+    dst: &Path,
+    progress: &mut MoveProgress,
+    proof: Option<&Path>,
+) -> anyhow::Result<()> {
     let mut copy = || -> std::io::Result<Stamp> {
         let mut input = std::fs::File::open(src)?;
         let original = Stamp::read(&input)?;
@@ -635,11 +729,6 @@ fn copy_to_volume(
         "Source changed during copy: {}",
         src.display()
     );
-    if let Err(e) = std::fs::remove_file(src) {
-        // Keep both copies. The destination may already have been replaced.
-        return Err(e)
-            .with_context(|| format!("Could not delete {} after copying it", src.display()));
-    }
     Ok(())
 }
 

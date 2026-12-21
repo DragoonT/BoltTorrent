@@ -38,6 +38,56 @@ async fn download(engine: &Engine, root: &Path, name: &str, id: u8) -> anyhow::R
         .await
 }
 
+/// A download of three 4-byte files `m/a`, `m/b`, `m/c` into `root/<folder>`.
+pub(super) async fn three_files(engine: &Engine, root: &Path, folder: &str) -> String {
+    let mut bytes = b"d4:infod5:filesl".to_vec();
+    for name in ["a", "b", "c"] {
+        bytes.extend(format!("d6:lengthi4e4:pathl1:{name}ee").into_bytes());
+    }
+    bytes.extend(b"e4:name1:m12:piece lengthi16384e6:pieces20:");
+    bytes.extend([7; 20]);
+    bytes.extend(b"ee");
+    let torrent = root.join("m.torrent");
+    fs::write(&torrent, bytes).unwrap();
+    let folder = root.join(folder);
+    fs::create_dir_all(&folder).unwrap();
+    engine
+        .add_request(AddRequest {
+            source: Source::File(torrent),
+            kind: Kind::Intake,
+            folder,
+            only_files: None,
+            start_paused: false,
+            ratio_limit: None,
+            opts: Default::default(),
+        })
+        .await
+        .unwrap()
+}
+
+/// `three_files`, finished, with `b` kept apart in `root/inc/m` and `a`, `c` in `root/in/m`.
+pub(super) async fn kept_apart(root: &Path) -> (Engine, String) {
+    let engine = offline(root);
+    let hash = three_files(&engine, root, "in").await;
+    for (dir, name) in [("in", "a"), ("inc", "b"), ("in", "c")] {
+        let dir = root.join(dir).join("m");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(name), name).unwrap();
+    }
+    engine
+        .shared
+        .edit_seed(&hash, |s| {
+            s.finished_unix = Some(2);
+            s.split = Some(crate::store::Split {
+                folder: root.join("inc").join("m"),
+                files: [1].into(),
+            });
+            Ok(())
+        })
+        .unwrap();
+    (engine, hash)
+}
+
 pub(super) async fn setup() -> (tempfile::TempDir, Engine, String) {
     let dir = tempfile::tempdir().unwrap();
     let engine = offline(dir.path());
@@ -700,6 +750,285 @@ async fn an_unfinished_download_goes_to_its_new_folder_when_it_is_finished() {
     assert_eq!(seed.folder, root.join("in"));
     assert_eq!(seed.final_folder, Some(root.join("new")));
     assert!(root.join("in/file.!qB").exists());
+}
+
+/// A download whose files are in two folders for a while (`Seed::split`): kept so over a
+/// restart, its names taken in both, its files moved from both and gathered into its own.
+#[tokio::test]
+async fn files_kept_apart_are_found_and_moved_from_both_folders() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (engine, hash) = kept_apart(root).await;
+    drop(engine);
+    let engine = offline(root);
+    let sh = &engine.shared;
+    let seed = sh.seed(&hash).unwrap();
+    let (home, apart) = (root.join("in/m"), root.join("inc/m"));
+    assert_eq!(seed.folder, home);
+    assert_eq!(seed.file_folder(1), apart);
+    assert_eq!(seed.file_folder(2), home);
+    let meta = sh.metainfo(&hash).unwrap();
+    paths::ensure_files_in_place(&seed, &meta).unwrap();
+    fs::rename(apart.join("b"), root.join("b")).unwrap();
+    assert!(paths::ensure_files_in_place(&seed, &meta).is_err(), "looked for where it is");
+    fs::rename(root.join("b"), apart.join("b")).unwrap();
+
+    // Another download cannot take the name of the file kept apart.
+    let mut bytes = b"d4:infod6:lengthi4e4:name1:b12:piece lengthi16384e6:pieces20:".to_vec();
+    bytes.extend([9; 20]);
+    bytes.extend(b"ee");
+    let other = Metainfo::parse(&bytes).unwrap();
+    let taken = format!("{:#}", sh.check_download_paths(&apart, &other).unwrap_err());
+    assert!(taken.contains("belongs to the download"), "{taken}");
+    sh.check_download_paths(&root.join("inc/other"), &other).unwrap();
+
+    // Moved: from both folders, which go when empty.
+    engine.move_storage(&hash, root.join("out")).await.unwrap();
+    let seed = sh.seed(&hash).unwrap();
+    assert_eq!((seed.folder.clone(), seed.split.clone()), (root.join("out/m"), None));
+    for name in ["a", "b", "c"] {
+        assert_eq!(fs::read(root.join("out/m").join(name)).unwrap(), name.as_bytes());
+    }
+    assert!(!home.exists() && !apart.exists());
+    assert!(root.join("inc").exists(), "the folder it was put into stays");
+
+    // Gathered: only the file kept apart moves, into the download's folder.
+    fs::create_dir_all(&apart).unwrap();
+    fs::rename(root.join("out/m/b"), apart.join("b")).unwrap();
+    sh.edit_seed(&hash, |s| {
+        s.split = Some(crate::store::Split {
+            folder: apart.clone(),
+            files: [1].into(),
+        });
+        Ok(())
+    })
+    .unwrap();
+    sh.move_if_current(&hash, None, None).await.unwrap();
+    let seed = sh.seed(&hash).unwrap();
+    assert_eq!((seed.folder.clone(), seed.split.clone()), (root.join("out/m"), None));
+    assert_eq!(fs::read(root.join("out/m/b")).unwrap(), b"b");
+    assert!(!apart.exists());
+    let again = sh.move_if_current(&hash, None, None).await.unwrap_err();
+    assert!(format!("{again:#}").contains("already in"), "{again:#}");
+}
+
+/// Files chosen later in a download that is in its own folder download in the folder for
+/// incomplete downloads, while one is set: only those on the disk nowhere yet. When the download
+/// is finished they come into its folder, and only then is it done.
+#[tokio::test]
+async fn files_chosen_later_download_in_the_folder_for_incomplete_ones() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let engine = offline(root);
+    let sh = &engine.shared;
+    let hash = three_files(&engine, root, "in").await;
+    let (home, apart) = (root.join("in/m"), root.join("inc/m"));
+    sh.edit_seed(&hash, |s| {
+        s.only_files = Some(vec![0]);
+        s.finished_unix = Some(2);
+        Ok(())
+    })
+    .unwrap();
+    fs::create_dir_all(&home).unwrap();
+    fs::write(home.join("a"), b"a").unwrap();
+    // No folder for incomplete downloads: at home, as before.
+    engine.set_only_files(&hash, vec![0, 1]).await.unwrap();
+    assert_eq!(sh.seed(&hash).unwrap().split, None);
+    engine.set_only_files(&hash, vec![0]).await.unwrap();
+
+    engine
+        .set_disk_options(false, Some(root.join("inc")), true, false)
+        .await
+        .unwrap();
+    let layout = sh.disk_layout(&sh.seed(&hash).unwrap(), &sh.metainfo(&hash).unwrap());
+    // On the disk at home already (a piece it shares with a chosen file): it stays there.
+    fs::write(home.join("c.!qB"), b"").unwrap();
+    engine.set_only_files(&hash, vec![0, 1, 2]).await.unwrap();
+    let seed = sh.seed(&hash).unwrap();
+    assert_eq!(
+        seed.split,
+        Some(crate::store::Split {
+            folder: apart.clone(),
+            files: [1].into()
+        })
+    );
+    assert_eq!(seed.file_folder(2), home);
+    assert_eq!(seed.finished_unix, None);
+    assert_eq!(layout.folder_of(1), Some(apart.clone()), "the open layout makes it there");
+    assert_eq!(layout.folder_of(2), Some(home.clone()));
+    let row = &engine.files(&hash).unwrap()[1];
+    assert_eq!(row.folder.as_deref(), Some(apart.as_path()));
+    // Not chosen any more and chosen again: where it was put.
+    engine.set_only_files(&hash, vec![0, 2]).await.unwrap();
+    engine.set_only_files(&hash, vec![0, 1, 2]).await.unwrap();
+    assert_eq!(sh.seed(&hash).unwrap().file_folder(1), apart);
+
+    // Finished: it comes home, then the download is done.
+    fs::create_dir_all(&apart).unwrap();
+    fs::write(apart.join("b"), b"b").unwrap();
+    {
+        let mut store = sh.store.lock();
+        let seed = store.find_mut(&hash).unwrap();
+        (seed.finished_unix, seed.move_due, seed.done_due) = (Some(3), true, true);
+    }
+    sh.pending_moves.lock().push_back(PendingMove {
+        hash: hash.clone(),
+        from: home.clone(),
+        finished_unix: 3,
+        done_event: true,
+    });
+    sh.run_pending_moves().await;
+    let seed = sh.seed(&hash).unwrap();
+    assert_eq!((seed.split.clone(), seed.move_due), (None, false));
+    assert_eq!(fs::read(home.join("b")).unwrap(), b"b");
+    assert!(!apart.exists());
+    assert!(engine.events().iter().any(|e| e.kind == EventKind::DownloadDone));
+}
+
+/// A download in the folder for incomplete ones, `a` and `b` there, its own folder `dl/m`.
+async fn still_downloading(root: &Path) -> (Engine, String, Arc<crate::disk::DiskLayout>) {
+    let engine = offline(root);
+    let sh = &engine.shared;
+    let hash = three_files(&engine, root, "inc").await;
+    sh.edit_seed(&hash, |s| {
+        s.final_folder = Some(root.join("dl"));
+        Ok(())
+    })
+    .unwrap();
+    let inc = root.join("inc/m");
+    fs::create_dir_all(&inc).unwrap();
+    for name in ["a", "b"] {
+        fs::write(inc.join(name), name).unwrap();
+    }
+    let seed = sh.seed(&hash).unwrap();
+    let layout = sh.disk_layout(&seed, &sh.metainfo(&hash).unwrap());
+    (engine, hash, layout)
+}
+
+/// A finished file goes to the download's own folder by itself (issue #1): renamed on its
+/// drive, or copied to another one, read from the copy once it is whole, the original deleted
+/// only after the list is saved. The move of the rest leaves it there.
+#[tokio::test]
+async fn a_finished_file_moves_to_its_folder_by_itself() {
+    for other_drive in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let (engine, hash, layout) = still_downloading(root).await;
+        let sh = &engine.shared;
+        let (inc, home) = (root.join("inc/m"), root.join("dl/m"));
+        if other_drive {
+            crate::disk::OTHER_DRIVE.lock().push(home.clone());
+        }
+        let job = files::FileMove {
+            hash: hash.clone(),
+            files: [0].into(),
+            from: inc.clone(),
+            to: home.clone(),
+        };
+        sh.try_move_files(&job).await.unwrap();
+        let seed = sh.seed(&hash).unwrap();
+        assert_eq!((seed.folder.clone(), seed.file_folder(0)), (inc.clone(), home.as_path()));
+        assert_eq!(fs::read(home.join("a")).unwrap(), b"a");
+        assert!(!inc.join("a").exists(), "the original went");
+        assert_eq!(layout.on_disk(0), Some(home.join("a")), "read from its new place");
+        assert_eq!(layout.folder_of(1), Some(inc.clone()));
+        assert!(!journal::path_of(engine.data_dir(), &hash).exists());
+        assert!(sh.moving.lock().is_empty());
+        let moved = fs::read_dir(engine.data_dir().join("moves")).unwrap().count();
+        assert_eq!(moved, 0, "no receipt is left");
+
+        // Kept over a restart; the move of the rest takes only the rest.
+        drop(engine);
+        let engine = offline(root);
+        let sh = &engine.shared;
+        assert_eq!(sh.seed(&hash).unwrap().file_folder(0), home);
+        engine.move_storage(&hash, root.join("dl")).await.unwrap();
+        let seed = sh.seed(&hash).unwrap();
+        assert_eq!((seed.folder.clone(), seed.split.clone()), (home.clone(), None));
+        assert_eq!(fs::read(home.join("a")).unwrap(), b"a");
+        assert_eq!(fs::read(home.join("b")).unwrap(), b"b");
+        assert!(!inc.exists());
+        crate::disk::OTHER_DRIVE.lock().retain(|d| d != &home);
+    }
+}
+
+/// A move that cannot be saved puts the file back where the list has it: a copy goes, the
+/// original stays.
+#[tokio::test]
+async fn a_file_move_that_cannot_be_saved_is_undone() {
+    for other_drive in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let (engine, hash, _layout) = still_downloading(root).await;
+        let sh = &engine.shared;
+        let (inc, home) = (root.join("inc/m"), root.join("dl/m"));
+        if other_drive {
+            crate::disk::OTHER_DRIVE.lock().push(home.clone());
+        }
+        let list = engine.data_dir().join("seeds.json");
+        fs::rename(&list, root.join("original.json")).unwrap();
+        fs::create_dir(&list).unwrap();
+        let job = files::FileMove {
+            hash: hash.clone(),
+            files: [0].into(),
+            from: inc.clone(),
+            to: home.clone(),
+        };
+        assert!(sh.try_move_files(&job).await.is_err());
+        assert_eq!(fs::read(inc.join("a")).unwrap(), b"a");
+        assert!(!home.join("a").exists());
+        assert_eq!(sh.seed(&hash).unwrap().split, None);
+        assert!(!journal::path_of(engine.data_dir(), &hash).exists());
+        assert!(sh.moving.lock().is_empty() && sh.held_moves.lock().is_empty());
+        crate::disk::OTHER_DRIVE.lock().retain(|d| d != &home);
+    }
+}
+
+/// Files already in the download's own folder follow it when that folder changes (automatic
+/// mode, a category), all together, whether files move one by one or not.
+#[tokio::test]
+async fn files_moved_already_follow_a_new_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (engine, hash, _layout) = still_downloading(root).await;
+    let sh = &engine.shared;
+    let (inc, home) = (root.join("inc/m"), root.join("dl/m"));
+    assert!(sh.next_file_move().is_none(), "nothing apart, nothing to follow");
+    let job = files::FileMove {
+        hash: hash.clone(),
+        files: [0].into(),
+        from: inc.clone(),
+        to: home.clone(),
+    };
+    sh.try_move_files(&job).await.unwrap();
+    assert!(sh.next_file_move().is_none(), "where it belongs");
+    sh.edit_seed(&hash, |s| {
+        s.final_folder = Some(root.join("films"));
+        Ok(())
+    })
+    .unwrap();
+    let job = sh.next_file_move().unwrap();
+    assert_eq!((job.from.clone(), job.to.clone()), (home.clone(), root.join("films/m")));
+    sh.try_move_files(&job).await.unwrap();
+    let seed = sh.seed(&hash).unwrap();
+    assert_eq!(seed.file_folder(0), root.join("films/m"));
+    assert_eq!(fs::read(root.join("films/m/a")).unwrap(), b"a");
+    assert!(!home.exists(), "its old folder goes once empty");
+    assert!(inc.join("b").exists());
+}
+
+/// Removing with its files takes each from where it is, and nothing of that name elsewhere.
+#[tokio::test]
+async fn removing_takes_files_kept_apart_from_their_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (engine, hash) = kept_apart(root).await;
+    fs::write(root.join("in/m/b"), b"not ours").unwrap();
+    engine.remove(&hash, true).await.unwrap();
+    assert!(!root.join("in/m/a").exists() && !root.join("in/m/c").exists());
+    assert!(!root.join("inc/m").exists());
+    assert_eq!(fs::read(root.join("in/m/b")).unwrap(), b"not ours");
+    assert!(root.join("inc").exists());
 }
 
 #[tokio::test]

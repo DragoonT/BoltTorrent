@@ -17,6 +17,8 @@ pub(super) struct Pending {
     rechecks: Mutex<Vec<String>>,
     /// The torrent's own name and its saved .torrent file, to copy to `copy_finished_to`.
     copies: Mutex<Vec<(String, PathBuf)>>,
+    /// Finished files of downloads still downloading, moved to their folder one by one.
+    pub(super) files: super::moves::files::FileMoves,
 }
 
 /// What `plan_add` decided for one add.
@@ -47,7 +49,12 @@ impl Deletion {
     /// there were. Waits for the disk, and for the user when Windows asks him.
     fn run(self) -> (Vec<adding::Kept>, usize) {
         let own = adding::own_folder(self.seed.layout, &self.meta);
-        let (files, dirs) = adding::removal_paths(&self.seed.folder, &self.meta, own);
+        let (mut files, mut dirs) = (Vec::new(), Vec::new());
+        for (folder, meta) in places(&self.seed, &self.meta) {
+            let (f, d) = adding::removal_paths(&folder, &meta, own);
+            files.extend(f);
+            dirs.extend(d);
+        }
         let kept = match self.mode {
             RemoveMode::Delete => adding::delete(&files),
             RemoveMode::RecycleBin => adding::recycle(&files, self.attended),
@@ -58,6 +65,29 @@ impl Deletion {
         }
         (kept, files.len())
     }
+}
+
+/// The entry of `Shared::deleting` for the files a removed download kept apart.
+fn apart_key(hash: &str) -> String {
+    format!("{hash}/apart")
+}
+
+/// Where a download's files are: its folder with the files there, and the folder of the files
+/// it keeps apart for a while (`Seed::split`) with those. Only a file's own place is touched:
+/// a file of that name in the other folder is somebody else's.
+fn places(seed: &Seed, meta: &Arc<Metainfo>) -> Vec<(PathBuf, Arc<Metainfo>)> {
+    let Some(split) = &seed.split else {
+        return vec![(seed.folder.clone(), meta.clone())];
+    };
+    let mut home = (**meta).clone();
+    home.files.retain(|f| !split.files.contains(&f.index));
+    vec![
+        (seed.folder.clone(), Arc::new(home)),
+        (
+            split.folder.clone(),
+            Arc::new(paths::only_files(meta, &split.files)),
+        ),
+    ]
 }
 
 impl Engine {
@@ -416,6 +446,18 @@ impl Shared {
         !rechecks.is_empty()
     }
 
+    /// The names of the files of a download just taken off the list stay taken until
+    /// `delete_content` is done with them: in its folder and, for the files it kept apart, in
+    /// theirs.
+    pub(super) fn reserve_deletion(&self, seed: &Seed, meta: &Arc<Metainfo>) {
+        let mut deleting = self.deleting.lock();
+        deleting.insert(seed.info_hash.clone(), (seed.folder.clone(), meta.clone()));
+        if let Some(split) = &seed.split {
+            let apart = Arc::new(paths::only_files(meta, &split.files));
+            deleting.insert(apart_key(&seed.info_hash), (split.folder.clone(), apart));
+        }
+    }
+
     /// The files of a download just taken off the list ("remove with files"). Call without
     /// `op_lock`. What could not be deleted is told: in the answer and in the journal.
     pub(super) async fn delete_content(&self, deletion: Option<Deletion>) -> anyhow::Result<()> {
@@ -424,7 +466,11 @@ impl Shared {
         };
         let seed = deletion.seed.clone();
         let kept = tokio::task::spawn_blocking(move || deletion.run()).await;
-        self.deleting.lock().remove(&seed.info_hash);
+        {
+            let mut deleting = self.deleting.lock();
+            deleting.remove(&seed.info_hash);
+            deleting.remove(&apart_key(&seed.info_hash));
+        }
         let (kept, total) = kept.context("The files could not be deleted")?;
         let Some(first) = kept.first() else {
             return Ok(());
