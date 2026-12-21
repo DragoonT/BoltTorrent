@@ -15,7 +15,7 @@ use crate::{
     format,
     i18n::{L, Lang, lang},
     model::{AppModel, ToastRun, ToastTone},
-    present::engine_text,
+    present::{after_colon, engine_text},
     views::{
         list::actions::{batch_in, call},
         session_ctl::{self, Confirm},
@@ -100,12 +100,12 @@ pub(crate) fn refusal(reports: &[CompleteReport]) -> Option<String> {
                 .collect();
             let why = if files.is_empty() {
                 let said: Vec<String> = r.refused.iter().map(|s| engine_text(s)).collect();
-                said.join(". ")
+                after_colon(&said.join(". "))
             } else {
                 some_of(files.iter().map(|f| file_problem(f)).collect())
             };
             if reports.len() > 1 {
-                format!("{}: {why}", r.name)
+                format!("{} — {why}", r.name)
             } else {
                 why
             }
@@ -115,10 +115,10 @@ pub(crate) fn refusal(reports: &[CompleteReport]) -> Option<String> {
         return None;
     }
     let head = L(
-        "Not marked as complete: every chosen file must be there with its size",
-        "Не отмечено: все выбранные файлы должны быть на месте и нужного размера",
+        "Not marked as complete. Every chosen file must be there with its size",
+        "Не отмечено. Все выбранные файлы должны быть на месте и нужного размера",
     );
-    Some(format!("{head}. {}", reasons.join(". ")))
+    Some(format!("{head}: {}", reasons.join("; ")))
 }
 
 /// The first three, and how many more.
@@ -228,7 +228,7 @@ mod tests {
         let text = refusal(&both).unwrap();
         assert!(
             text.starts_with(
-                "Not marked as complete: every chosen file must be there with its size. Set: a.bin is 100"
+                "Not marked as complete. Every chosen file must be there with its size: Set — a.bin is 100"
             ),
             "{text}"
         );
