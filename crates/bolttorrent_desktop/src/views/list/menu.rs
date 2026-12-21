@@ -273,7 +273,7 @@ fn more_menu(t: &Torrent) -> Vec<Entry> {
         )),
         Entry::Item(row(
             crate::views::dialogs::replace_trackers::label(),
-            glyph::ANNOUNCE,
+            glyph::REPLACE,
             RowAct::ReplaceTrackers,
         )),
         hinted(

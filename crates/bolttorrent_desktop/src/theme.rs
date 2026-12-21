@@ -1685,6 +1685,8 @@ pub mod glyph {
     pub const QUEUE_BOTTOM: char = '\u{F828}';
     /// Back from a list that stands in a menu's place.
     pub const BACK: char = '\u{F829}';
+    /// One start of tracker addresses put in place of another (issue #28).
+    pub const REPLACE: char = '\u{F82A}';
 }
 
 /// The icon key (`crate::icons`) a glyph constant draws. `None` only for the window caption
@@ -1774,6 +1776,7 @@ pub fn glyph_key(g: char) -> Option<&'static str> {
         glyph::QUEUE => "chevrons-up-down",
         glyph::QUEUE_BOTTOM => "arrow-down-to-line",
         glyph::BACK => "chevron-left",
+        glyph::REPLACE => "replace",
         _ => return None,
     })
 }
@@ -2596,6 +2599,7 @@ mod tests {
             glyph::QUEUE,
             glyph::QUEUE_BOTTOM,
             glyph::BACK,
+            glyph::REPLACE,
         ] {
             let key = glyph_key(g).unwrap_or_else(|| panic!("no icon for glyph {g:?}"));
             let path = icon_path(key, false);
