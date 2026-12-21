@@ -55,8 +55,11 @@ items into the signed update file. -->
   and stands at 100 % long before the check ends.
 - While the files are checked, a torrent's file list no longer shows every file as complete (or as empty) before
   the check has read it: a file shows what the check has found of it so far.
-- While the files are checked, the Web API's `torrents/files` gives as each file's `progress` the share of it the
-  check has read.
+- While the files are checked, the Web API says how far the check has read: `progress`, `completed` and
+  `amount_left` of `torrents/info` no longer show a downloaded torrent as complete (or the others as empty) before
+  the check has read it, and one waiting for its check has 0 there. In `torrents/files` a file's `progress` is what
+  the check has found whole of it so far, and `bolttorrent_check` says where the check is with it: `waiting`,
+  `checking`, `checked` or `unreadable`.
 - A link from an RSS feed or a search result that hides letters which show nothing or turn the text round, or
   that is longer than 2,048 characters, is no longer opened in the browser: it could look like another address.
 
