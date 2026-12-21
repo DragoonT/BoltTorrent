@@ -580,75 +580,173 @@ def dog(t):
 
 @trophy("full_moon", fit=(0.96, (256, 490)))
 def wolf(t):
-    t.poster = 92                     # at the top of its howl
+    """It breathes the moonlight in till the moon is small and pale, and howls it full again."""
     c, R = (256, 220), 194
-    halo = t.layer("halo", pivot=c, s=B(lambda f: (100 + sway(3, 2)(f),) * 2, 6))
-    glow(halo, c, 254, "#ffe9a8", 0.6)
-    mo = t.layer("moon")
+    full, out, done = 48, 56, 112         # the breath is full; the howl is out; it dies away
+    howl = keyed((0, 0), (full + 2, 0, "go"), (out + 2, 1), (done, 1), (done + 14, 0), (END, 0))
+    inhale = keyed((0, 0), (10, 0), (full - 4, 1), (full + 2, 1), (out + 4, 0), (END, 0))
+    shiver = (lambda f: math.sin(TAU * f / 5) * during(f, out, done + 4, 6))
+    moon_k = keyed((0, 1), (10, 1), (full - 4, 0.67), (full + 3, 0.63), (out + 9, 1.10), (out + 16, 1.0), (out + 25, 1.07), (out + 35, 1.015), (out + 45, 1.055), (done + 8, 1.01), (done + 30, 1), (END, 1))
+    shine_ = keyed((0, 0), (10, 0), (full - 4, -1), (full + 3, -1), (out + 9, 1), (done, 0.8), (done + 34, 0), (END, 0))
+
+    halo_ = t.layer("halo", pivot=c, s=B(lambda f: (100 * (moon_k(f) + 0.03 * shine_(f)),) * 2, 4), o=B(lambda f: 62 + 38 * shine_(f), 4))
+    glow(halo_, c, 254, "#ffe9a8", 0.9)
+    mo = t.layer("moon", pivot=c, s=B(lambda f: (100 * moon_k(f),) * 2, 2))
     moon = ell(*c, R)
     stone = Mat(["#8a7430", "#b39a4c", "#8a7430"], ["#fffbe4", "#ffefb0", "#e8c76a"], "#ffffff", "#b08a34")
     mo.stroke(moon, stone.dark, 16)
     mo.fill(moon, rad((200, 160), 300, (0, "#fffef2"), (0.45, "#ffefb4"), (0.85, "#eccb72"), (1, "#d3a94a")))
-    for x, y, r in ((150, 150, 30), (330, 120, 22), (120, 250, 18), (352, 210, 34), (220, 90, 15), (290, 300, 24), (180, 320, 20), (400, 284, 14)):
+    for x, y, r in ((150, 150, 30), (330, 110, 22), (112, 250, 18), (372, 196, 30), (220, 84, 15), (396, 290, 16), (150, 330, 20)):
         mo.fill(ell(x, y, r, r * 0.94), "#d9b860", o=55)
         mo.stroke(arc(x, y, r, r * 0.94, 20, 170, 4), "#fffbe0", 4, o=80)
+    mo.fill(moon, "#5a6a9e", o=B(lambda f: 46 * max(0.0, -shine_(f)), 3))
+    mo.fill(moon, "#fffef4", o=B(lambda f: 42 * max(0.0, shine_(f)), 3))
     mo.stroke(moon, lin((120, 80), (400, 380), *stone.line), 7)
     mo.stroke(arc(*c, R - 12, R - 12, 186, 268, 5), "#ffffff", 8, o=85)
-    for i, (y, w, dx, ph) in enumerate(((152, 108, 16, 0.0), (300, 170, -30, 0.4))):
-        g = t.layer("cloud", pivot=(256, y), d=B(lambda f, dx=dx, ph=ph: (dx * math.sin(TAU * (f / END + ph)) + (120 if dx > 0 else -130), 0), 5))
-        p = spline((256-w*0.58, y+5, 0), (256-w*0.31, y-7), (250, y-26), (271, y-15),
-                   (256+w*0.3, y-12), (256+w*0.57, y+5, 0), (266, y+13))
-        g.fill(p, lin((246, y-28), (258, y+12), "#f1ecff", "#b0c1ec", "#758ac9"))
-        g.stroke(poly((256 - w * 0.36, y - 3), (256 + w * 0.2, y - 3), closed=False), "#a9b9ee", 4, o=70)
+
+    # ---- the clouds draw together over the pale moon, and the howl throws them off
+    for x, y, k, side in ((392, 142, 1.0, 1), (112, 292, 1.15, -1), (150, 104, 0.72, -1)):
+        near = keyed((0, 0), (12, 0), (full, -92 * k), (out + 1, -98 * k, "out"), (out + 22, 74), (out + 23, 40, "hold"), (124, 40, "out"), (166, 0), (END, 0))
+        size = keyed((0, 1), (12, 1), (full, 1.18), (out + 1, 1.18), (out + 22, 0.12), (out + 23, 0, "hold"), (124, 0), (158, 1.04), (170, 1), (END, 1))
+        g = t.layer("cloud", pivot=(0, 0), d=B(lambda f, x=x, y=y, near=near, side=side: (x + side * near(f) + 3 * math.sin(TAU * f / END), y - 0.16 * max(0.0, near(f))), 2),
+                    s=B(lambda f, k=k, size=size: (100 * k * size(f),) * 2, 2))
+        puffs = [ell(-34, 4, 26, 20), ell(-4, -10, 32, 28), ell(32, 2, 27, 21), rrect(-60, 2, 119, 23, 11)]
+        g.stroke(puffs, "#6474b8", 13)
+        for p in puffs:
+            g.fill(p, lin((0, -38), (0, 26), "#ffffff", "#dfe4ff", "#a5b2ea"))
+        g.stroke(arc(-6, -10, 22, 19, 200, 280, 3), "#ffffff", 5)
+
+    # ---- bats, startled from behind the rock
+    def bat(at, size, t0, life, beats, tilt):
+        l = t.layer("bat", pivot=(0, 0), ip=t0, op=t0 + life, d=B(at, 2, t0, t0 + life), s=B(size, 2, t0, t0 + life), r=tilt)
+        wing = svg("M0 0 Q15 -20 40 -16 Q31 -3 39 9 Q28 5 20 17 Q10 10 0 16 Z")[0]
+        for s in (-1, 1):
+            g = l.group(r=B(lambda f, s=s: s * (34 * math.sin((f - t0) * beats)), 1, t0, t0 + life))
+            p = wing.scale(s, 1, (0, 0))
+            g.stroke(p, "#241747", 8)
+            g.fill(p, lin((0, -20), (0, 16), "#9b7be8", "#6140b8"))
+        l.stroke(ell(0, 6, 10, 14), "#241747", 8)
+        l.fill(ell(0, 6, 10, 14), "#4c3295")
+        for s in (-1, 1):
+            l.fill(poly((s * 9, -4), (s * 7, -15), (s * 1, -6)), "#4c3295")
+            l.fill(ell(s * 4, 3, 2.8), "#ffd579")
+    for i, (x0, x1, y1, top, k, late) in enumerate(((150, 74, 150, 40, 1.0, 0), (352, 440, 262, 34, 0.92, 2), (196, 138, 70, 0, 0.8, 5), (330, 408, 92, 20, 1.05, 7), (180, 70, 250, 60, 0.72, 10))):
+        t0, life = out + late, 52 + 3 * i
+
+        def at(f, x0=x0, x1=x1, y1=y1, top=top, t0=t0, life=life):
+            q = clamp((f - t0) / life)
+            go = 1 - (1 - q) ** 2
+            return lerp(x0, x1, go) + 9 * math.sin(q * 11), lerp(390, y1, go) - top * math.sin(math.pi * q) + 6 * math.sin(q * 17)
+
+        def size(f, k=k, t0=t0, life=life):
+            q = clamp((f - t0) / life)
+            return (100 * k * smooth(q / 0.16 + 0.1) * (1 - smooth((q - 0.62) / 0.38)),) * 2
+        bat(at, size, t0, life, 0.75 + 0.05 * i, (-14 if x1 < x0 else 14))
+
+    # ---- the rock and what grows on it
     rock = Mat(["#141a30", "#2c365a", "#141a30"], ["#6a78a8", "#414d78", "#262f52"], "#b4c4f4", "#10152a")
+    pine = Mat(["#0f1a2c", "#1f3350", "#0f1a2c"], ["#5f8fa6", "#33597a", "#1f3557"], "#bfe6f4", "#0d1424")
+    for x, y, k, side in ((104, 436, 0.92, -1), (408, 440, 1.12, 1), (438, 452, 0.76, 1)):
+        g = t.layer("pine", pivot=(x, y), r=B(lambda f, side=side: side * (11 * during(f, out + 1, done + 6, 9) + 2.5 * shiver(f)) - side * 4 * during(f, 16, out, 12) + 1.2 * math.sin(TAU * 2 * f / END) * calm(f), 2))
+        p = poly((0, -92, 3), (17, -62, 3), (10, -62, 2), (26, -36, 3), (15, -36, 2), (34, -4, 4), (-34, -4, 4), (-15, -36, 2), (-26, -36, 3), (-10, -62, 2), (-17, -62, 3)).scale(k, c=(0, 0)).move(x, y)
+        g.stroke(poly((x, y - 4), (x, y + 14), closed=False), pine.dark, 16)
+        part(g, p, pine, w=5, edge=4, skirt=13)
     cl = t.layer("rock")
-    crag = spline((64, 488, 0), (78, 440, 0), (124, 424, 0), (150, 396, 0), (214, 388), (308, 384), (366, 392, 0), (392, 424, 0), (440, 442, 0), (452, 488, 0), k=0.3)
+    crag = spline((56, 488, 0), (72, 442, 0), (124, 424, 0), (150, 396, 0), (214, 388), (308, 384), (366, 392, 0), (392, 424, 0), (446, 442, 0), (460, 488, 0), k=0.3)
     part(cl, crag, rock, w=7, edge=7, ang=70)
     for q in (poly((150, 398), (176, 430), (160, 466), closed=False), poly((300, 388), (286, 424), (312, 452), closed=False), poly((392, 426), (372, 448), closed=False)):
         cl.stroke(q, rock.dark, 6, o=80)
-    # It sits, lifts its muzzle and howls; the chest fills first.
-    howl = (lambda f: smooth((f - 22) / 22) * (1 - smooth((f - 122) / 26)))
-    call = (lambda f: smooth((f - 44) / 8) * (1 - smooth((f - 116) / 8)))
-    shiver = (lambda f: call(f) * math.sin(TAU * f / 6))
+
+    # ---- the wolf
     fur = Mat(["#121728", "#2a3350", "#121728"], ["#8b9ac8", "#55628e", "#323c62"], "#dbe5ff", "#151b32")
-    root = t.null("wolf", pivot=(250, 396), s=B(lambda f: (100 + 1.5 * howl(f), 100 + 1.5 * howl(f)), 4))
-    tl = t.layer("tail", root, pivot=(180, 378), r=B(lambda f: 5 * math.sin(TAU * 2 * f / END), 4))
-    part(tl, spline((208, 356), (160, 340), (112, 356), (84, 398, 0), (136, 404), (200, 396)), fur, w=6, edge=6)
+    pale = ("#e2ecff", "#b9c9f4", "#8496cc")
+    squash = keyed((0, 0), (10, 0), (full - 6, -0.03), (full + 2, 0.13), (out, -0.05, "out"), (out + 6, -0.17), (out + 13, -0.11), (done, -0.12), (done + 14, 0.06), (done + 26, -0.02), (done + 38, 0), (END, 0))
+    lean = keyed((0, 0), (10, 0), (full - 4, -0.05), (full + 2, 0.05), (out + 4, -0.05), (done, -0.03), (done + 12, 0.05), (done + 28, 0), (END, 0))
+    burst(t, None, (322, 128), 12, out + 2, stars(15), power=176, up=0.45, spread_=130, dur=50, fall=0.42, seed=21, stagger=3.0, lead=-34)
+    root = pose(t, "wolf", None, (246, 398), lean=lambda f: lean(f) + 0.006 * shiver(f), squash=lambda f: squash(f) + 0.010 * math.sin(TAU * 2 * f / END) * calm(f) * (1 - howl(f)), step=2)
+    shake = (lambda f: math.sin((f - 132) * 0.95) * during(f, 130, 153, 6))
+    neck_at = keyed((0, 0), (10, 0), (28, 16), (full - 4, 12), (full + 2, 26), (out + 2, 12), (out + 10, 4), (done, 4), (done + 14, 14), (done + 28, 0), (END, 0))
+    turn = keyed((0, 0), (10, 0), (28, 15), (full - 4, 10), (full + 2, 27, "go"), (out + 3, -62), (out + 11, -51), (out + 28, -57), (done, -53), (done + 15, 15), (done + 28, -2), (done + 40, 0), (END, 0))
+    P = (262, 226)
+
+    def bush(f):
+        """The tail lies on the rock; the howl lifts it, tip last."""
+        up, late = howl(f), howl(max(0.0, f - 5))
+        s = 7 * math.sin(TAU * 2 * f / END) * calm(f) * (1 - up) + 4 * shiver(f)
+        return whole(spline((214, 356), (168 - 6 * up, 344 - 10 * up), (118 - 20 * late + 0.5 * s, 352 - 56 * late), (78 + 20 * late + 1.4 * s, 392 - 158 * late, 0), (128 + 26 * late + 0.8 * s, 406 - 92 * late), (198, 398)))
+    tl = t.layer("tail", root)
+    m = Morph(once(bush), Pace((0, 5), (full, 2), (done + 20, 5)))
+    tl.stroke(m, fur.dark, 15)
+    tl.fill(m, lin((90, 330), (200, 410), "#c9d6fb", *fur.fill))
+    tl.stroke(m, fur.dark, 6)
     b = t.layer("body", root)
-    bd = spline((246, 206), (296, 214), (318, 262), (310, 330), (316, 394, 0), (182, 396, 0), (164, 352), (180, 296), (214, 250))
-    part(b, bd, fur, w=7, edge=8)
-    haunch = spline((206, 310), (244, 326), (250, 370), (262, 396, 0), (178, 396, 0), (166, 350))
-    part(b, haunch, fur, w=6, edge=6)
-    b.fill(spline((251, 233), (277, 218), (294, 244), (288, 277), (278, 302, 0),
-                  (265, 285), (263, 307, 0), (252, 283), (234, 291, 0)),
-           lin((253, 232), (271, 290), "#c3d6fd", "#788dc9"))
-    leg = spline((276, 296), (312, 290), (314, 350), (330, 396, 0), (272, 396, 0), (278, 350))
-    part(b, leg, fur, w=6, edge=5)
-    b.fill(spline((300, 222), (322, 262), (314, 316, 0), (300, 296), (290, 306, 0), (282, 262), (276, 230)), "#c9d6fb", o=85)
-    hd = t.null("head", root, pivot=(268, 218), r=B(lambda f: 6 - 46 * howl(f) + 1.4 * shiver(f) + 1.5 * math.sin(TAU * 2 * f / END) * (1 - howl(f)), 2))
+    pace = Pace((0, 6), (10, 4), (full, 2), (done + 28, 6))
+
+    def torso(f):
+        k = inhale(f) + 0.45 * howl(f)
+        return whole(spline((226 - 8 * k, 234 - 6 * k), (280 + 6 * k, 226), (318 + 24 * k, 268 - 4 * k), (314 + 16 * k, 332), (304, 396, 0), (178, 396, 0), (162, 352), (178 - 5 * k, 296), (200 - 12 * k, 256 - 4 * k)))
+
+    def neck(f):
+        y = neck_at(f)
+        return whole(tube(((238, 300), (246, 262 + 0.4 * y), (P[0] - 4, P[1] - 8 + y)), lambda u: lerp(46, 40, u), 5, ends=(0.4, 0.6)))
+    far = lin((280, 300), (330, 396), "#55628e", "#323c62", "#262e4e")
+    leg2 = spline((284, 300), (320, 300), (330, 350), (348, 388), (344, 398, 0), (300, 398, 0), (296, 350))
+    b.stroke(leg2, fur.dark, 14)
+    b.fill(leg2, far)
+    shapes = [Morph(once(torso), pace), Morph(once(neck), pace)]
+    for p in shapes:
+        b.stroke(p, fur.dark, 16)
+    for p in shapes:
+        b.fill(p, lin((180, 220), (320, 400), *fur.fill))
+    b.stroke(Morph(lambda f: spline((170, 344), (184 - 5 * inhale(f), 296), (206 - 11 * inhale(f), 256), closed=False), pace), fur.hi, 6, o=90)
+
+    def ruff(f):
+        """The pale fur of the breast, in points that stir."""
+        k, y = inhale(f) + 0.45 * howl(f), neck_at(f)
+        w = 5 * shiver(f) + 4 * math.sin(TAU * 3 * f / END) * calm(f)
+        return whole(spline((262, 236 + 0.7 * y), (292, 236 + 0.7 * y), (312 + 22 * k, 268), (310 + 18 * k, 312), (303 + 10 * k + w, 346, 0), (292 + 10 * k, 318), (282 + 6 * k + w, 338, 0), (274 + 6 * k, 306), (260 + 3 * k + w, 320, 0), (258, 286), (243 + w, 292, 0), (250, 258)))
+    b.fill(Morph(once(ruff), Pace((0, 6), (10, 4), (full, 2), (done + 28, 6))), lin((250, 236), (300, 340), *pale))
+    part(b, spline((204, 312), (242, 326), (250, 370), (262, 397, 0), (176, 397, 0), (164, 352)), fur, w=6, edge=6)
+    part(b, spline((268, 300), (304, 296), (306, 350), (324, 386), (320, 398, 0), (264, 398, 0), (272, 350)), fur, w=6, edge=5)
+    for x in (286, 302):
+        b.stroke(poly((x, 389), (x + 1, 397), closed=False), fur.dark, 4.5)
+    for x in (222, 238):
+        b.stroke(poly((x, 389), (x + 1, 396), closed=False), fur.dark, 4.5)
+
+    # ---- its head
+    hd = t.null("head", root, pivot=P, s=(109, 109), d=B(lambda f: (-6 * inhale(f) + 2.5 * shake(f), neck_at(f)), 2), r=B(lambda f: turn(f) + 1.6 * shiver(f) + 8 * shake(f) + 1.5 * math.sin(TAU * 2 * f / END) * calm(f) * (1 - howl(f)), 2))
+    back = (lambda f: 24 * inhale(f) + 34 * howl(f) + 14 * shake(max(0.0, f - 2)) + 13 * ring(f, 4, 1, 9, 0.2) * calm(f, 4))
     h = t.layer("head", hd)
-    far_ear = spline((262, 150, 0), (270, 88, 0), (300, 138, 0), k=0.2)
-    part(h, far_ear, fur, w=5, edge=4)
-    jaw = h.group(pivot=(312, 196), r=B(lambda f: 15 * call(f) + 1.5 * shiver(f), 2))
-    part(jaw, spline((290, 202), (340, 196), (378, 198), (372, 212), (330, 224), (292, 226)), fur, w=5, edge=4)
-    skull = spline((226, 196), (238, 152), (282, 134), (322, 148), (352, 170), (394, 176), (400, 190), (380, 202), (326, 208), (296, 236), (250, 252), (218, 236))
+    g = h.group(pivot=(282, 142), r=B(lambda f: -back(f), 2))
+    part(g, spline((262, 150, 0), (274, 90, 0), (304, 140, 0), k=0.2), Mat(fur.line, ["#55628e", "#3d486f", "#2a3254"], fur.hi, fur.lo), w=5, edge=4)
+    gape = keyed((0, 0), (full + 3, 0, "out"), (out + 3, 1), (done - 2, 0.9), (done + 9, 0), (done + 16, 0.42), (done + 34, 0.36), (done + 44, 0), (END, 0))
+    jaw = h.group(pivot=(308, 200), r=B(lambda f: 27 * gape(f) + 1.8 * shiver(f), 2))
+    inner = spline((300, 196), (344, 190), (384, 192), (374, 204), (330, 212))
+    jaw.fill(inner, "#7a1f3a")
+    part(jaw, spline((288, 204), (336, 203), (380, 200, 0), (378, 212), (334, 226), (292, 230)), fur, w=5, edge=0.1, hi=0, lo=0)
+    jaw.fill(spline((306, 208), (346, 205), (366, 204), (344, 212), (312, 216)), "#ff7d9b", o=B(lambda f: 100 if gape(f) > 0.15 else 0, 1))
+    jaw.fill(poly((360, 203), (366, 192), (371, 202)), "#ffffff", o=B(lambda f: 100 if gape(f) > 0.15 else 0, 1))
+    skull = spline((222, 194), (236, 152), (280, 132), (318, 144), (346, 166), (392, 172), (402, 187), (384, 201), (328, 207), (304, 226), (296, 254, 0), (276, 242), (262, 264, 0), (246, 246), (226, 256, 0), (222, 226))
     part(h, skull, fur, w=7, edge=7)
-    h.fill(spline((330, 182), (392, 182), (378, 198), (326, 204), (290, 232), (262, 240), (292, 206)), "#c9d6fb", o=85)
-    part(h, spline((232, 162, 0), (226, 92, 0), (272, 138, 0), k=0.2), fur, w=6, edge=5)
-    h.fill(poly((240, 146), (236, 112), (258, 136), r=3), "#c98ab0", o=80)
-    h.fill(ell(396, 178, 11, 9), "#0d1120")
-    h.fill(ell(392, 174, 3.6), "#ffffff", o=85)
-    e = h.group(pivot=(322, 172), s=B(lambda f: (100, 100 - 88 * smooth((f - 30) / 12) * (1 - smooth((f - 126) / 12))), 3))
-    e.fill(ell(322, 172, 12, 11), "#0d1120")
-    e.fill(ell(322, 171, 8.4), "#ffd23f")
-    e.fill(ell(324, 171, 4, 6), "#0d1120")
-    for s, y in ((0, 230), (1, 252)):
-        h.stroke(spline((214 + s * 12, y), (232 + s * 8, y + 14), (246 + s * 8, y + 8), closed=False), fur.dark, 6, o=75)
-    # The howl goes up in rings.
-    for i, t0 in enumerate((50, 68, 86, 104)):
-        l = t.layer("howl", pivot=(352, 92), ip=t0, op=t0 + 42, d=K((t0, (0, 20), "out"), (t0 + 42, (30, -20))), s=K((t0, (24, 24), "out"), (t0 + 42, (112, 112))), o=K((t0, 0, "out"), (t0 + 8, 95, "in"), (t0 + 42, 0)))
-        l.stroke(arc(352, 92, 58, 58, -98, 8, 4), "#5b6fb8", 15, o=85)
-        l.stroke(arc(352, 92, 58, 58, -98, 8, 4), "#ffffff", 8)
-    spark(t, 122, 120, 8, 40)
-    spark(t, 168, 226, 80, 32)
-    spark(t, 400, 330, 134, 36)
+    h.fill(spline((336, 184), (390, 184), (380, 197), (326, 203), (300, 222), (293, 244, 0), (276, 230), (263, 250, 0), (258, 226), (286, 206)), lin((330, 180), (270, 250), *pale))
+    g = h.group(pivot=(248, 152), r=B(lambda f: -back(f), 2))
+    part(g, spline((228, 164, 0), (222, 86, 0), (272, 138, 0), k=0.2), fur, w=6, edge=5)
+    g.fill(poly((237, 148), (232, 108), (259, 137), r=3), "#c98ab0", o=80)
+    h.fill(ell(396, 176, 12, 10), "#0d1120")
+    h.fill(ell(392, 172, 4), "#ffffff", o=85)
+    h.fill(poly((352, 200), (357, 211), (363, 199)), "#ffffff", o=B(lambda f: 100 if gape(f) > 0.15 else 0, 1))
+    wide = (lambda f: 1 - 0.96 * max(during(f, 22, done + 10, 5), during(f, 134, 150, 4), during(f, 166, 173, 3)) + 0.12 * during(f, 6, 22, 5))
+    gaze(h, 318, 172, 13, "#0d1120", wide, B(lambda f: (1.5, -3 * during(f, 6, 24, 5)), 3), iris="#ffd23f", ring_="#0d1120", slit=0.72)
+    h.stroke(spline((300, 152), (318, 150), (334, 160), closed=False), pale[1], 6, o=85)
+
+    # ---- the light goes in at its nose, and comes out again
+    for i in range(9):
+        a = TAU * i / 9 + 0.5
+        r = 128 + 34 * (i % 3)
+        x, y = c[0] + r * math.cos(a), c[1] - 20 + r * 0.8 * math.sin(a)
+        t0 = 14 + 2 * i
+        mote(t, [(x, y), (lerp(x, 396, 0.35) + 22, lerp(y, 214, 0.25) - 16), (lerp(x, 396, 0.8) + 8, lerp(y, 214, 0.75)), (384, 216)], t0, t0 + 24 - i % 3 * 2, shape=lambda g, i=i: g.fill(spark_path(19 - 2 * (i % 3), 0.34), ("#ffe26b", "#fff6c8", "#ffd23f")[i % 3]))
+
+    for x, y, t0, s in ((66, 74, 24, 34), (446, 70, 32, 40), (452, 330, 38, 30), (60, 372, 30, 28)):
+        spark(t, x, y, t0, s, dur=30)
+    spark(t, 130, 130, 140, 40, dur=32)
