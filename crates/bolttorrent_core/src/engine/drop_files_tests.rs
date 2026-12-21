@@ -1,6 +1,9 @@
 //! See `drop_files.rs`.
 use super::*;
 
+#[path = "drop_files_tests/carried.rs"]
+mod carried;
+
 /// The steps of a deletion a test can look at, or cut it off at as a power cut would.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum At {

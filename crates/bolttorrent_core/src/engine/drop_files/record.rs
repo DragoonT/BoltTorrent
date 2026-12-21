@@ -79,7 +79,7 @@ fn is_there(folder: &Path, rel: &Path, endings: &Endings) -> anyhow::Result<bool
 }
 
 /// The small file is there with both ends.
-pub(super) fn is_whole(side: &Path, kept: &KeptEnds) -> bool {
+pub(in crate::engine) fn is_whole(side: &Path, kept: &KeptEnds) -> bool {
     kept.stored() > 0
         && std::fs::symlink_metadata(side).is_ok_and(|m| m.is_file() && m.len() >= kept.stored())
 }

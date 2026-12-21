@@ -7,7 +7,8 @@
 //! to be taken at once.
 //!
 //! A torrent comes back as its record says (counters, limits, trackers, names, places), but
-//! nothing the copy says of its pieces is believed: they are checked when it is started. It is
+//! nothing the copy says of its pieces is believed: they are checked when it is started, and so
+//! are the ones it had left unread there (issue #32), whose marks stay on that computer. It is
 //! stopped whatever it was, and one that is in the list already stays as it is here.
 
 use std::{collections::BTreeSet, fmt};
@@ -21,6 +22,7 @@ use serde_json::{Map, Value};
 
 use super::*;
 use crate::share::ShareAction;
+use librqbit::TorrentLayout;
 
 /// The settings that belong to this computer or to the moment: never in a copy, never taken from
 /// one. The categories travel by themselves (`Engine::set_categories`).
@@ -277,7 +279,16 @@ impl Returning {
             seed.final_folder = None;
             seed.renames.clear();
             seed.high_files.clear();
+            seed.deleted_files.clear();
             seed.queue_pos = 0;
+        }
+        if !seed.deleted_files.is_empty() {
+            // They stay not chosen, whatever becomes of them here (`settle_deleted`).
+            let chosen = seed.only_files.take();
+            let chosen = chosen.unwrap_or_else(|| meta.files.iter().map(|f| f.index).collect());
+            let gone = |i: &usize| seed.deleted_files.contains_key(i);
+            seed.only_files = Some(chosen.into_iter().filter(|i| !gone(i)).collect());
+            seed.high_files.retain(|i| !seed.deleted_files.contains_key(i));
         }
         if let Some(files) = &mut seed.only_files {
             meta.validate_selection(files)?;
@@ -362,6 +373,36 @@ impl Returning {
         crate::disk::names_of(&path, &self.meta.endings)
             .iter()
             .any(|p| std::fs::symlink_metadata(p).is_ok())
+    }
+
+    /// The files deleted from the disk there (issue #34), once its folder is known. What was kept
+    /// of them for the files beside them does not travel. Where it is here all the same (the copy
+    /// came home), they stay deleted. Any other is a file that is not chosen: nothing is said to
+    /// be here of it, and what it shares with a chosen one is downloaded again.
+    fn settle_deleted(&mut self) -> anyhow::Result<()> {
+        if self.seed.deleted_files.is_empty() {
+            return Ok(());
+        }
+        let layout = TorrentLayout::of(self.torrent.clone().into(), self.seed.name_rules())?;
+        let mut still = std::mem::take(&mut self.seed.deleted_files);
+        still.retain(|&index, kept| {
+            let Some(file) = self.meta.files.iter().find(|f| f.index == index) else {
+                return false;
+            };
+            let own = self.seed.folder.join(file.path.iter().collect::<PathBuf>());
+            let side = drop_files::kept_file(&self.seed.folder, &self.seed.info_hash, index);
+            // The ends a file made by hand names could be any.
+            *kept == layout.kept_ends(index)
+                && drop_files::is_kept_whole(&side, kept)
+                && !crate::disk::names_of(&own, &self.meta.endings)
+                    .iter()
+                    .any(|p| std::fs::symlink_metadata(p).is_ok())
+        });
+        let mut meta = (*self.meta).clone();
+        crate::disk::apply_deleted(&mut meta, &still);
+        self.meta = Arc::new(meta);
+        self.seed.deleted_files = still;
+        Ok(())
     }
 
     /// The names of its files where its record says they are, every ending counted.
@@ -620,12 +661,12 @@ impl Shared {
         };
         let now = unix_now();
         let mut coming: Vec<(Seed, Arc<Metainfo>)> = Vec::new();
-        for one in batch {
+        for mut one in batch {
             if taken.known.contains(&one.seed.info_hash) {
                 out.here += 1;
                 continue;
             }
-            match self.prepare_return(&one, taken).await {
+            match self.prepare_return(&mut one, taken).await {
                 Ok(seed) => {
                     taken.known.insert(seed.info_hash.clone());
                     coming.push((seed, one.meta));
@@ -687,7 +728,12 @@ impl Shared {
     }
 
     /// Checks the place of a torrent of a copy and saves its .torrent.
-    async fn prepare_return(&self, one: &Returning, taken: &mut Taken) -> anyhow::Result<Seed> {
+    async fn prepare_return(
+        &self,
+        one: &mut Returning,
+        taken: &mut Taken,
+    ) -> anyhow::Result<Seed> {
+        one.settle_deleted()?;
         let hash = &one.seed.info_hash;
         self.ensure_not_deleting(&one.seed.folder, &one.meta)?;
         taken.take(one)?;
