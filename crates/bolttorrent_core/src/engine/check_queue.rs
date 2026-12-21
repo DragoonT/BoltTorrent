@@ -166,9 +166,11 @@ impl Shared {
                 .iter()
                 .filter(|s| s.kind == k && !unloaded.contains(&s.info_hash))
                 .collect();
-            // As the queue of downloads has them (`reconcile`).
-            if k == Kind::Intake {
-                seeds.sort_by_key(|s| (s.finished_unix.is_some(), s.queue_pos));
+            match k {
+                // As the queue of downloads has them (`reconcile`).
+                Kind::Intake => seeds.sort_by_key(|s| (s.finished_unix.is_some(), s.queue_pos)),
+                // The ones that seed once checked before the paused ones.
+                Kind::Air => seeds.sort_by_key(|s| s.paused),
             }
             for seed in seeds {
                 let hash = &seed.info_hash;
@@ -364,8 +366,9 @@ mod tests {
     }
 
     /// Issue #17: with one check at a time, one is under way in both sessions together, never
-    /// more; the next goes to what the user asked for, then to Air, then to the downloads in
-    /// their order. Air's torrents wait for their turn as downloads do, and say so.
+    /// more; the next goes to what the user asked for, then to Air (a paused one, checked as
+    /// before, after the ones that seed), then to the downloads in their order. Air's torrents
+    /// wait for their turn as downloads do, and say so.
     #[tokio::test]
     async fn one_check_at_a_time_in_both_sessions() {
         let dir = tempfile::tempdir().unwrap();
@@ -375,11 +378,15 @@ mod tests {
         let sessions = two_sessions(&engine, root, 1).await;
         let d1 = listed(&engine, root, Kind::Intake, "d1", 1);
         let d2 = listed(&engine, root, Kind::Intake, "d2", 2);
-        let a1 = listed(&engine, root, Kind::Air, "a1", 3);
-        let a2 = listed(&engine, root, Kind::Air, "a2", 4);
+        let a0 = listed(&engine, root, Kind::Air, "a0", 3);
+        let a1 = listed(&engine, root, Kind::Air, "a1", 4);
+        let a2 = listed(&engine, root, Kind::Air, "a2", 5);
+        let paused = Some(PauseReason::Manual);
+        sh.store.lock().find_mut(&a0.info_hash).unwrap().set_pause_reason(paused);
+        let a0 = sh.seed(&a0.info_hash).unwrap();
         {
             let _guard = sh.op_lock.lock().await;
-            for seed in [&d1, &d2, &a1, &a2] {
+            for seed in [&d1, &d2, &a0, &a1, &a2] {
                 sh.attach(sessions.get(seed.kind).unwrap(), seed, Vec::new(), false)
                     .await;
             }
@@ -397,8 +404,14 @@ mod tests {
         check_done(&sessions, &d2).await;
         tick(&engine, &sessions).await;
         assert_eq!(checking(&engine, &sessions), ["a2"]);
-        // A download's turn comes; nothing waits for good.
         check_done(&sessions, &a2).await;
+        tick(&engine, &sessions).await;
+        assert_eq!(checking(&engine, &sessions), ["a0"]);
+        let handle = torrent_handle(sessions.get(Kind::Air), &a0.info_hash).unwrap();
+        assert!(handle.is_paused(), "checked, it stays paused");
+        assert_eq!(state(&engine, &a0), SeedState::Paused);
+        // A download's turn comes; nothing waits for good.
+        check_done(&sessions, &a0).await;
         tick(&engine, &sessions).await;
         assert_eq!(checking(&engine, &sessions), ["d1"]);
         // "Check first" takes Air's torrents too.
