@@ -82,6 +82,11 @@ jobs:
         run: >-
           cargo test --locked --workspace --bin bolttorrent -- input_tests::fit::
 
+      # The program the tests have just built, on this computer only: a first start, a download from a
+      # tracker of its own, every way to stop.
+      - name: Run the server without a window
+        run: python -I -X utf8 tools/server_smoke.py target/debug/bolttorrent-server.exe
+
       - name: Clippy
         run: cargo clippy --locked --release --all-targets -- -D warnings
 
@@ -240,6 +245,12 @@ jobs:
         if: ${{ !cancelled() }}
         run: >-
           cargo test --locked --workspace $NOT_HERE --bin bolttorrent -- input_tests::fit::
+
+      # Written on Windows and not seen on a Mac yet: it reports, and stops nothing. Take
+      # continue-on-error out once it has passed here.
+      - name: Run the server without a window
+        continue-on-error: true
+        run: python3 -I -X utf8 tools/server_smoke.py target/debug/bolttorrent-server
 
       - name: Clippy
         run: cargo clippy --locked --release --workspace $NOT_HERE --all-targets -- -D warnings
