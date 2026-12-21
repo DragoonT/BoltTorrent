@@ -60,6 +60,9 @@ items into the signed update file. -->
   the check has read it, and one waiting for its check has 0 there. In `torrents/files` a file's `progress` is what
   the check has found whole of it so far, and `bolttorrent_check` says where the check is with it: `waiting`,
   `checking`, `checked` or `unreadable`.
+- The built-in Web UI says "Waiting for check" with a dash instead of a percent for a download waiting for its
+  check, draws the bar of a check in amber, shows no time left while the files are checked, has a **Checking**
+  filter, and in a download's files shows where the check is with each: **waiting**, **checking**, **unreadable**.
 - A link from an RSS feed or a search result that hides letters which show nothing or turn the text round, or
   that is longer than 2,048 characters, is no longer opened in the browser: it could look like another address.
 
