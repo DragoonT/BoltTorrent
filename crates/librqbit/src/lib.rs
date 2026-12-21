@@ -69,6 +69,8 @@ mod peer_sources;
 pub mod peer_rules;
 mod piece_tracker;
 mod read_buf;
+/// BoltTorrent (issue #14): a full check that only reads the files.
+pub mod read_only_check;
 mod session;
 mod session_persistence;
 pub mod session_stats;
@@ -100,6 +102,7 @@ pub use librqbit_dualstack_sockets as dualstack;
 pub use librqbit_core::spawn_utils::spawn as librqbit_spawn;
 pub use listen::{ListenerMode, ListenerOptions};
 pub use mse::EncryptionMode;
+pub use read_only_check::{CheckedPieces, ReadOnlyCheck};
 pub use peer_connection::PeerConnectionOptions;
 pub use peer_rules::PeerRulesConfig;
 pub use session::{

@@ -3587,6 +3587,13 @@ impl AppModel {
                 self.win.logs_peers = true;
             }
             Some("look") => self.picking_look = true,
+            Some("usefolder") => {
+                if let Some(h) = pick.clone() {
+                    let name = self.torrent(&h).map(|t| t.name.clone()).unwrap_or_default();
+                    let dir = format!("D:\\Video\\{name}");
+                    crate::views::dialogs::use_folder::ask_about(cx.entity(), h, dir, cx);
+                }
+            }
             Some("achievements") => self.achievements_open = true,
             // "player": the in-window player is gone; Play opens the owner's player.
             _ => {}

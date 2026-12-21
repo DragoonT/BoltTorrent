@@ -131,6 +131,7 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
              unwell          nobody gets into Air, downloads in trouble («Здоровье Эфира»)
              plain           no VPN and no Air: what most people see
              few             four seeds whose long names differ only at the end
+             found           a download pointed at a folder with a part of its files
   --reach none               nobody has reached Air yet
   --help                     show this help
 ";
@@ -245,7 +246,10 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                 )
             }
             "--open" => {
-                const OPEN: [&str; 28] = [
+                const OPEN: [&str; 29] = [
+                    // The question of "Use existing folder…" (issue #14), as for the torrent
+                    // picked and a folder under D:\Video.
+                    "usefolder",
                     // Settings → General → «Обновления».
                     "updates",
                     // The list «Что починить» (round 14).

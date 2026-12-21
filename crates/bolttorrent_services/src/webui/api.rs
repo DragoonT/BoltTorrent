@@ -183,6 +183,8 @@ const POST_ONLY: &[&str] = &[
     "torrents/setShareLimits",
     "torrents/setUploadLimit",
     "torrents/setLocation",
+    "torrents/setContentPath",
+    "torrents/downloadRest",
     "torrents/setSavePath",
     "torrents/setDownloadPath",
     "torrents/rename",

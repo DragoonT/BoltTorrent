@@ -641,9 +641,15 @@ impl Shared {
     async fn set_auto_tmm(self: &Arc<Self>, hash: &str, on: bool) -> anyhow::Result<()> {
         {
             let _guard = self.op_lock.lock().await;
+            let seed = self.seed(hash)?;
             ensure!(
-                self.seed(hash)?.kind == Kind::Intake,
+                seed.kind == Kind::Intake,
                 "Automatic management is for downloads. Air seeds your files where they are"
+            );
+            ensure!(
+                !on || !seed.folder_by_hand,
+                "Its folder was pointed at by hand, and automatic management would move it. To \
+                 put it in its category's folder, move its files there with \"Move files\""
             );
             self.edit_seed(hash, |s| {
                 s.auto_tmm = on;
@@ -733,6 +739,10 @@ impl Shared {
         let Some(base) = auto_folder(&settings, seed.category.as_deref()) else {
             return Ok(());
         };
+        if seed.folder_by_hand {
+            // Pointed at by hand: it stays where it is (`set_auto_tmm` refuses to turn it on).
+            return Ok(());
+        }
         if seed.finished_unix.is_none() && seed.final_folder.is_some() {
             // Still in the folder for incomplete downloads: it moves when it is finished.
             let _guard = self.op_lock.lock().await;

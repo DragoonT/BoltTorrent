@@ -163,9 +163,16 @@ pub trait Backend: Send + Sync + 'static {
     fn reannounce(&self, hash: &str) -> Call<()>;
     /// Intake only: moves the files and carries on from the new folder.
     fn move_storage(&self, hash: &str, folder: String) -> Call<()>;
-    /// Air only: seeds from a folder the owner has already put the files in (nothing is moved;
-    /// the files are checked, then verified again).
-    fn relocate(&self, hash: &str, folder: String) -> Call<()>;
+    /// "Use existing folder…": which of its files are in `folder` by their paths and sizes.
+    /// Reads no file's content.
+    fn look_at_folder(&self, hash: &str, folder: String) -> Call<FolderLook>;
+    /// "Use existing folder…": the torrent goes on from `folder`, where its files already are,
+    /// once every piece of them there is checked by reading only. Nothing is moved; refused, it
+    /// stays where it was.
+    fn use_folder(&self, hash: &str, folder: String) -> Call<FoundFiles>;
+    /// "Download the rest here": a download that found only a part of its files in the folder
+    /// it was pointed at downloads the rest there.
+    fn download_rest(&self, hash: &str) -> Call<()>;
     fn set_forced(&self, hash: &str, forced: bool) -> Call<()>;
     fn set_torrent_meta(
         &self,

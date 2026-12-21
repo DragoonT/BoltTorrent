@@ -89,6 +89,8 @@ use qb_disk::piece_order;
 mod placing;
 /// qBittorrent's content and root paths and current tracker, for external programs.
 mod program_values;
+/// "Use existing folder…" (issue #14).
+mod relocate;
 pub use program_values::ProgramValues;
 #[cfg(test)]
 mod names_tests;
@@ -395,6 +397,9 @@ struct Shared {
     /// Downloads whose files are being moved, with their new folder. They stay out of the
     /// session until the move ends, and their new paths count as taken.
     moving: Mutex<HashMap<String, PathBuf>>,
+    /// Torrents whose files are checked in a folder pointed at by hand (`relocate.rs`). They are
+    /// in `moving` as well, with that folder, while the check reads it.
+    verifying: Mutex<HashMap<String, Arc<relocate::Verifying>>>,
     /// Downloads whose interrupted move could not be recovered, with the reason. They are in
     /// `moving` too, and wait for the user (`moves.rs`).
     held_moves: Mutex<HashMap<String, String>>,
@@ -570,6 +575,7 @@ impl Engine {
             upload_limiter,
             supervisor: Mutex::new(None),
             moving: Mutex::new(HashMap::new()),
+            verifying: Mutex::new(HashMap::new()),
             held_moves: Mutex::new(HashMap::new()),
             air_files: Mutex::new(None),
             deleting: Mutex::new(HashMap::new()),
@@ -1302,8 +1308,11 @@ impl Engine {
         let seed = self.shared.seed(hash)?;
         let metadata = self.shared.metainfo(hash)?;
         let handle = torrent_handle(self.shared.session(seed.kind).as_ref(), hash);
-        let (progress, check) = match handle {
-            Some(handle) => {
+        // Checked in a folder pointed at by hand: what that check found of each file.
+        let verifying = self.shared.verifying.lock().get(hash).cloned();
+        let (progress, check) = match (verifying, handle) {
+            (Some(job), _) => (Vec::new(), Some((job.check.files(), false))),
+            (None, Some(handle)) => {
                 let stats = handle.stats();
                 let paused = checking::held(stats.state, seed.pause_reason.is_some());
                 // Issue #9: while the files are checked, each says where the check is with it,
@@ -1314,7 +1323,7 @@ impl Engine {
                     .map(|c| (c, paused));
                 (stats.file_progress, check)
             }
-            None => (Vec::new(), None),
+            (None, None) => (Vec::new(), None),
         };
         let set = |files: &[usize]| files.iter().copied().collect::<HashSet<usize>>();
         let (only, high) = (seed.only_files.as_deref().map(set), set(&seed.high_files));
@@ -1478,18 +1487,6 @@ impl Engine {
         let sh = self.shared.clone();
         let hash = hash.to_owned();
         self.on_rt(async move { sh.move_storage(&hash, folder).await })
-    }
-
-    /// Air only: seeds the torrent from another folder that already holds its files (the
-    /// owner moved them himself). Checked like an add, verified again, counters kept.
-    pub fn relocate(
-        &self,
-        hash: &str,
-        folder: PathBuf,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
-        let hash = hash.to_owned();
-        self.on_rt(async move { sh.relocate(&hash, folder).await })
     }
 
     /// Seeding stops at whichever comes first: the ratio or the seeding time.
@@ -3918,6 +3915,14 @@ impl Shared {
     }
 
     fn ensure_not_moving(&self, hash: &str) -> anyhow::Result<()> {
+        if let Some(folder) = self.moving.lock().get(hash)
+            && self.verifying.lock().contains_key(hash)
+        {
+            bail!(
+                "Its files in {} are being checked. Wait until the check ends, or pause it",
+                folder.display()
+            );
+        }
         ensure!(
             !self.moving.lock().contains_key(hash),
             "The files of this download are being moved. Wait until the move finishes"
@@ -4337,6 +4342,10 @@ impl Shared {
                 seed.kind == Kind::Intake,
                 "Force start is available only for downloads. Air torrents never wait in a queue"
             );
+            ensure!(
+                !forced || seed.found_part.is_none(),
+                relocate::REST_FIRST
+            );
             seed.forced = forced;
             if forced && seed.paused {
                 // Force start starts it, like resuming.
@@ -4609,7 +4618,8 @@ impl Shared {
                     && seed.category.as_ref().is_none_or(|c| *c == f.category)
                 {
                     seed.category = Some(f.category.clone());
-                    seed.auto_tmm |= f.auto_tmm;
+                    // A folder pointed at by hand since stays where it is.
+                    seed.auto_tmm |= f.auto_tmm && !seed.folder_by_hand;
                 }
             }
             for seed in &mut store.seeds {
@@ -4735,74 +4745,6 @@ impl Shared {
         self.apply_filters_to_sessions();
         self.publish();
         Ok(())
-    }
-
-    /// Points an Air torrent at `target`, where the owner has put its files (another disk, a
-    /// renamed folder). The folder is checked as when the torrent was added, nothing on disk
-    /// changes, the counters stay, and the pieces are verified again from the new place.
-    async fn relocate(&self, hash: &str, target: PathBuf) -> anyhow::Result<()> {
-        ensure!(
-            !target.as_os_str().is_empty(),
-            "Choose the folder that holds the files"
-        );
-        let target = std::path::absolute(&target)
-            .with_context(|| format!("{} is not a valid folder path", target.display()))?;
-        let seed = self.seed(hash)?;
-        ensure!(
-            seed.kind == Kind::Air,
-            "A download's files are moved with \"Move files\", which carries them over"
-        );
-        let meta = match self.metainfo(hash) {
-            Ok(meta) => meta,
-            Err(_) => Arc::new(read_seed_metainfo(&seed)?.1),
-        };
-        // Reading the files' sizes may take a while on a slow disk: outside the lock.
-        let m = meta.clone();
-        let analysis = tokio::task::spawn_blocking(move || analyze_metainfo(&m, &target))
-            .await
-            .map_err(|e| anyhow!("Internal error: {e}"))??;
-        if let Some(problem) = analysis.problem() {
-            bail!(problem);
-        }
-        let folder = analysis.folder;
-
-        let _guard = self.op_lock.lock().await;
-        ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
-        let seed = self.seed(hash)?;
-        ensure!(
-            path_key(&folder)? != path_key(&seed.folder)?,
-            "Air already seeds it from {}",
-            folder.display()
-        );
-        self.ensure_apart_from_intake(&folder, &meta)?;
-        let session = self.require_session(Kind::Air)?;
-        let id = Id20::from_str(hash).map_err(|e| anyhow!("{e}"))?;
-        self.collect(Kind::Air, &session);
-        if session.get(TorrentIdOrHash::Hash(id)).is_some() {
-            session.delete(TorrentIdOrHash::Hash(id), false).await?;
-        } else if let Err(e) = session.clear_fastresume(id).await
-            && !e
-                .downcast_ref::<std::io::Error>()
-                .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound)
-        {
-            return Err(e.context("Could not clear the saved piece verification data"));
-        }
-        self.seed_errors.lock().remove(hash);
-        self.telemetry.lock().observed.remove(hash);
-        let moved = match self.edit_seed(hash, |s| {
-            s.folder = folder.clone();
-            Ok(())
-        }) {
-            Ok(moved) => moved,
-            Err(e) => {
-                // The list still names the old folder: seed from there again.
-                self.attach(&session, &seed, Vec::new(), true).await;
-                self.finish_action(Kind::Air, Some(&session)).await?;
-                return Err(e);
-            }
-        };
-        self.attach(&session, &moved, Vec::new(), true).await;
-        self.finish_action(Kind::Air, Some(&session)).await
     }
 
     async fn finish_action(
@@ -5014,8 +4956,11 @@ impl Shared {
                 if seed.finished_unix.is_none() {
                     seed.finished_unix = Some(at_unix);
                     changed = true;
-                    // Files kept apart (`Seed::split`) come into its folder then too.
-                    let moves = move_done_to || seed.final_folder.is_some() || seed.split.is_some();
+                    // Files kept apart (`Seed::split`) come into its folder then too. A folder
+                    // pointed at by hand stays where it is.
+                    let moves = (move_done_to && !seed.folder_by_hand)
+                        || seed.final_folder.is_some()
+                        || seed.split.is_some();
                     if seed.kind == Kind::Intake && moves {
                         seed.move_due = true;
                         seed.done_due = just_done;
@@ -5342,6 +5287,7 @@ impl Shared {
         };
         let metadata = self.metadata.lock().clone();
         let errors = self.seed_errors.lock().clone();
+        let verifying = self.verifying.lock().clone();
         let unloaded = self.unloaded();
         let mut rows = Vec::with_capacity(seeds.len());
         let mut total_up_speed_bps = 0u64;
@@ -5430,6 +5376,8 @@ impl Shared {
                 stalled_secs: seed.stalled_secs,
                 share_action: limits.action,
                 auto_tmm: seed.auto_tmm,
+                folder_by_hand: seed.folder_by_hand,
+                found_part: seed.found_part.clone(),
                 info_hash_v2: metadata
                     .get(&seed.info_hash)
                     .and_then(|meta| meta.info_hash_v2.clone()),
@@ -5516,6 +5464,15 @@ impl Shared {
             match moves.get(&seed.info_hash) {
                 Some(&Some(fraction)) => row.state = SeedState::Moving { fraction },
                 waits => row.move_waits = waits.is_some(),
+            }
+            // Its files are checked in a folder pointed at by hand (`relocate.rs`), out of its
+            // session: the check's own state.
+            if let Some(job) = verifying.get(&seed.info_hash) {
+                row.state = SeedState::Checking {
+                    fraction: job.fraction(),
+                };
+                row.check = Some(checking::check_row(&job.check.stats(), &job.files));
+                row.error = None;
             }
             if let Some(error) = errors.get(&seed.info_hash)
                 && (seed.kind == Kind::Air || session.is_some())

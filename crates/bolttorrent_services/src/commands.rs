@@ -348,9 +348,28 @@ impl Services {
         self.state.engine.move_storage(hash, folder).await
     }
 
-    /// Air: seed from the folder the owner moved the files to.
-    pub async fn relocate(&self, hash: &str, folder: PathBuf) -> Result<()> {
-        self.state.engine.relocate(hash, folder).await
+    /// "Use existing folder…": which of the torrent's files are in `folder`, by paths and sizes.
+    pub async fn look_at_folder(
+        &self,
+        hash: &str,
+        folder: PathBuf,
+    ) -> Result<bolttorrent_core::FolderLook> {
+        self.state.engine.look_at_folder(hash, folder).await
+    }
+
+    /// "Use existing folder…": the torrent goes on from `folder`, where its files are, once
+    /// they are checked there by reading only (`Engine::use_folder`).
+    pub async fn use_folder(
+        &self,
+        hash: &str,
+        folder: PathBuf,
+    ) -> Result<bolttorrent_core::FoundFiles> {
+        self.state.engine.use_folder(hash, folder).await
+    }
+
+    /// "Download the rest here".
+    pub async fn download_rest(&self, hash: &str) -> Result<()> {
+        self.state.engine.download_rest(hash).await
     }
 
     pub async fn set_seed_limits(

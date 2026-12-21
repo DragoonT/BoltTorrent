@@ -47,7 +47,7 @@ pub struct TorrentMeta {
 
 /// Which torrents a pause or a resume is for.
 #[derive(Debug, Clone)]
-enum Which {
+pub(super) enum Which {
     /// One torrent, on purpose.
     One(String),
     Picked(Vec<String>),
@@ -181,7 +181,15 @@ enum Step {
 }
 
 impl Shared {
-    async fn pause_many(&self, which: Which, paused: bool) -> anyhow::Result<Batch> {
+    pub(super) async fn pause_many(&self, which: Which, paused: bool) -> anyhow::Result<Batch> {
+        if paused {
+            // A check of a folder pointed at by hand stops: the torrent stays where it was.
+            match &which {
+                Which::One(hash) => self.stop_folder_checks(std::iter::once(hash.as_str())),
+                Which::Picked(hashes) => self.stop_folder_checks(hashes.iter().map(String::as_str)),
+                Which::All(_) => {}
+            }
+        }
         let _guard = self.op_lock.lock().await;
         // Started by name: if it still has to check its files, that check comes next.
         if !paused {
@@ -238,6 +246,14 @@ impl Shared {
             let mut before = Vec::new();
             for (at, seed) in store.seeds.iter_mut().enumerate() {
                 if !is_wanted(seed) {
+                    continue;
+                }
+                // A part of its files was found in a folder pointed at by hand: the rest downloads
+                // there only when the user says so (`download_rest`).
+                if !paused && seed.found_part.is_some() {
+                    if !matches!(which, Which::All(_)) {
+                        batch.fail(&seed.info_hash, &anyhow!(super::relocate::REST_FIRST));
+                    }
                     continue;
                 }
                 let failed = errored.contains(&seed.info_hash);

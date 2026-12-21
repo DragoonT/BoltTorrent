@@ -172,7 +172,9 @@ impl Shared {
                     .get(&(hash.clone(), file))
                     .is_some_and(|(next, _)| now < *next)
             };
-            match self.file_move_of(&seed, session.as_ref(), one_by_one, global.as_deref(), &waits)
+            // A folder pointed at by hand is not moved when finished: its files stay there too.
+            let global = global.as_deref().filter(|_| !seed.folder_by_hand);
+            match self.file_move_of(&seed, session.as_ref(), one_by_one, global, &waits)
             {
                 Ok(Some(job)) => return Some(job),
                 Ok(None) => {}

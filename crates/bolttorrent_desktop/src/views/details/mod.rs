@@ -62,12 +62,18 @@ use crate::{
 use peers::PeerSort;
 use ui::{Variant, button};
 
-/// What mends a torrent whose files went missing or changed: Air seeds from the folder the
-/// files are in now (`relocate`, checked again from there); a download's files are moved
-/// (the engine takes a new place for a download only with its files).
+/// The way out of an error is the folder of the files: they went missing or changed (Air's
+/// errors all are), so the torrent is pointed at where they are now. Another error of a
+/// download (a full disk) moves its files.
+fn files_astray(t: &Torrent) -> bool {
+    t.kind == Kind::Air || t.error.as_deref().is_some_and(crate::present::files_missing)
+}
+
+/// What mends a torrent in error: "Use existing folder…" when its files are not where the list
+/// has them (checked there by reading, nothing moved), else a download's files are moved.
 pub fn mend_label(t: &Torrent) -> &'static str {
-    if t.kind == Kind::Air {
-        L("Choose folder…", "Указать папку…")
+    if files_astray(t) {
+        crate::views::dialogs::use_folder::label()
     } else {
         L("Move files…", "Перенести файлы…")
     }
@@ -76,8 +82,8 @@ pub fn mend_label(t: &Torrent) -> &'static str {
 /// Asks for the folder and does what `mend_label` says.
 pub fn mend<V: 'static>(model: &Entity<AppModel>, t: &Torrent, cx: &mut Context<V>) {
     let (model, h) = (model.clone(), t.info_hash.clone());
-    if t.kind == Kind::Air {
-        crate::views::dialogs::to_folder_dialog(model, vec![h], true, cx);
+    if files_astray(t) {
+        crate::views::dialogs::use_folder::use_folder_dialog(model, vec![h], cx);
     } else {
         crate::views::dialogs::move_storage_dialog(model, h, |_: &mut V, _, _| {}, cx);
     }
@@ -580,6 +586,85 @@ impl DetailsView {
                 })),
             )
             .into_any_element()
+    }
+
+    /// A download pointed at a folder that holds a part of its files (issue #14): what its check
+    /// found there, and the ways on: another folder, and (`rest`: where no wide button says it)
+    /// downloading the rest into that one.
+    fn found_plate(
+        &self,
+        t: &Torrent,
+        rest: bool,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        use crate::views::dialogs::use_folder;
+        let found = t.found_part.as_ref()?;
+        let (h1, h2) = (t.info_hash.clone(), t.info_hash.clone());
+        let words = format!(
+            "{}. {}",
+            use_folder::found_words(found),
+            L(
+                "The rest is not downloaded until you say so.",
+                "Недостающее не качается, пока вы не скажете.",
+            )
+        );
+        let buttons = div()
+            .flex()
+            .flex_wrap()
+            .gap(px(8.))
+            .when(rest, |d| d.child(
+                button(
+                    SharedString::from(format!("found-rest-{h1}")),
+                    Variant::Primary,
+                    true,
+                    Some(glyph::DOWNLOAD),
+                    use_folder::rest_label(),
+                    false,
+                    p,
+                )
+                .debug_selector(|| "found-rest".into())
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let h = h1.clone();
+                    this.model.update(cx, |m, cx| use_folder::download_rest(m, h, cx));
+                })),
+            ))
+            .child(
+                button(
+                    SharedString::from(format!("found-other-{h2}")),
+                    Variant::Ghost,
+                    true,
+                    Some(glyph::FOLDER_OPEN),
+                    use_folder::label(),
+                    false,
+                    p,
+                )
+                .debug_selector(|| "found-other".into())
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let model = this.model.clone();
+                    use_folder::use_folder_dialog(model, vec![h2.clone()], cx);
+                })),
+            );
+        Some(
+            div()
+                .id("found-part")
+                .py(px(9.))
+                .px(px(12.))
+                .rounded(theme::r(10.))
+                .bg(p.k.opacity(0.1))
+                .flex()
+                .flex_col()
+                .gap(px(9.))
+                .child(
+                    div()
+                        .text_size(theme::fs(12.5))
+                        .line_height(theme::fs(17.))
+                        .text_color(p.text)
+                        .child(words),
+                )
+                .child(buttons)
+                .into_any_element(),
+        )
     }
 
     // ---- loading ---------------------------------------------------------------------------
