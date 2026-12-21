@@ -362,6 +362,7 @@ impl Plugins {
             engines: self.engines(),
             tmp: self.root.join("downloads"),
             info_limit: INFO_LIMIT,
+            system_proxy: false,
         })
     }
 

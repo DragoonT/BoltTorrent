@@ -56,6 +56,8 @@ mod dht_utils;
 mod error;
 pub mod file_info;
 mod file_ops;
+/// BoltTorrent: the way of each HTTP client, never reqwest's own look at the environment.
+mod http_proxy;
 mod ip_ranges;
 pub mod limits;
 mod listen;
@@ -90,6 +92,7 @@ pub use create_torrent_file::{
     TorrentFormat, create_torrent,
 };
 pub use dht;
+pub use http_proxy::{EnvProxy, HttpRoute};
 pub use ip_ranges::IpRanges;
 pub use tracker_comms::TrackerOptions;
 pub use librqbit_core::Id20;

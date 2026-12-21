@@ -263,13 +263,14 @@ impl Updates {
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
+        // Straight out: never through a proxy the environment gives every program (HTTP_PROXY).
         let http = reqwest::Client::builder()
+            .no_proxy()
             .user_agent(format!("BoltTorrent/{}", src.current))
             .connect_timeout(Duration::from_secs(15))
             // No limit on the whole: an installer takes as long as the line needs.
             .read_timeout(Duration::from_secs(45))
             .https_only(!src.local);
-        let http = if src.local { http.no_proxy() } else { http };
         let view = UpdateView {
             current: src.current.clone(),
             installed: matches!(place, Place::Installed { .. }),
@@ -282,7 +283,7 @@ impl Updates {
             ..UpdateView::default()
         };
         Updates {
-            http: http.build().unwrap_or_default(),
+            http: http.build().unwrap_or_else(|_| crate::feed::straight()),
             dir,
             config: config.to_owned(),
             place,

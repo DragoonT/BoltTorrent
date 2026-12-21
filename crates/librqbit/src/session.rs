@@ -586,6 +586,10 @@ pub struct SessionOptions {
     /// BoltTorrent: I2P peers and trackers through a SAM bridge. None = off (`.i2p` trackers
     /// are then not asked at all).
     pub i2p: Option<crate::i2p::I2pOptions>,
+    /// BoltTorrent: the environment's proxies (HTTP_PROXY, HTTPS_PROXY, ...) for the session's
+    /// HTTP client. None, the default: it never goes through them. Not taken with a
+    /// `connect.proxy_url`, which is the way then, nor by a session bound to a device.
+    pub env_proxy: Option<crate::EnvProxy>,
 }
 
 impl Default for SessionOptions {
@@ -625,6 +629,7 @@ impl Default for SessionOptions {
             accept_invalid_tracker_certs: false,
             peer_rules: Default::default(),
             i2p: None,
+            env_proxy: None,
         }
     }
 }
@@ -867,14 +872,20 @@ impl Session {
                 .client_name_and_version
                 .unwrap_or_else(|| crate::client_name_and_version().to_owned());
 
+            // BoltTorrent: the client's way is always given (`http_proxy`); reqwest never reads
+            // the environment's proxies by itself. A session bound to a device keeps to it.
+            let route = match (proxy_url, opts.env_proxy.take()) {
+                (Some(url), _) => crate::HttpRoute::Own(url.clone()),
+                (None, Some(env)) if opts.bind_device_name.is_none() => crate::HttpRoute::Env(env),
+                _ => crate::HttpRoute::Direct,
+            };
             let make_client = |insecure_tls: bool| -> anyhow::Result<reqwest::Client> {
-                let builder = if let Some(proxy_url) = proxy_url {
-                    let proxy = reqwest::Proxy::all(proxy_url)
-                        .context("error creating socks5 proxy for HTTP")?;
-                    http_client_builder().proxy(proxy)
+                let builder = route.apply(http_client_builder())?;
+                let builder = if proxy_url.is_some() {
+                    builder
                 } else {
                     #[allow(unused_mut)]
-                    let mut b = http_client_builder();
+                    let mut b = builder;
                     #[cfg(not(any(windows, target_os = "macos")))]
                     if let Some(bd) = opts.bind_device_name.as_ref() {
                         b = b.interface(bd);

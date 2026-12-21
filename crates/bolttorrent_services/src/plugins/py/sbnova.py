@@ -13,6 +13,7 @@ import json
 import os
 import sys
 import urllib.parse
+import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -56,9 +57,20 @@ def download(engines, pid, url):
         print(helpers.download_file(url), flush=True)
 
 
+def same_way():
+    """A plugin that calls urllib itself goes the way helpers go: urllib would otherwise fall back
+    on the system's own proxy settings."""
+    if HERE not in sys.path:
+        sys.path.insert(0, HERE)
+    import helpers
+    handler = urllib.request.ProxyHandler(helpers.proxies())
+    urllib.request.install_opener(urllib.request.build_opener(handler))
+
+
 def main(argv):
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding='utf-8', errors='replace')
+    same_way()
     if len(argv) >= 3 and argv[0] == 'info':
         info(argv[1], argv[2:])
     elif len(argv) >= 4 and argv[0] == 'search':

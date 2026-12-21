@@ -112,7 +112,7 @@ impl Shared {
 /// own, never Air's).
 pub(super) async fn fetch_blocklist(source: &str) -> anyhow::Result<IpRanges> {
     let load = async {
-        let list = IpRanges::load(source).await?;
+        let list = IpRanges::load(source, &librqbit::HttpRoute::Direct).await?;
         // A page with an error in place of the list, for one.
         ensure!(!list.is_empty(), "there are no IP ranges in it");
         Ok(list)

@@ -495,14 +495,21 @@ fn on_text(
     }
 }
 
-/// A plain client on the regular network for feeds, indexers and nothing of Air's.
+/// A plain client on the regular network for feeds, indexers and nothing of Air's. Straight out:
+/// never through a proxy the environment gives every program (HTTP_PROXY).
 pub fn client() -> reqwest::Client {
     reqwest::Client::builder()
+        .no_proxy()
         .user_agent(concat!("BoltTorrent/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(Duration::from_secs(15))
         .timeout(Duration::from_secs(45))
         .build()
-        .unwrap_or_else(|_| reqwest::Client::new())
+        .unwrap_or_else(|_| straight())
+}
+
+/// The plainest client, never through a proxy.
+pub fn straight() -> reqwest::Client {
+    reqwest::Client::builder().no_proxy().build().unwrap_or_default()
 }
 
 /// An error of the HTTP client in plain words, without the address: feed and indexer addresses
