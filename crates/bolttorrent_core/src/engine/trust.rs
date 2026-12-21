@@ -396,10 +396,15 @@ mod tests {
 
     /// a.bin in pieces 0-1, b/b.bin in 2-4, c.bin in 5-6.
     fn set_files() -> Vec<(&'static str, Vec<u8>)> {
+        files_of(0)
+    }
+
+    /// `set_files` with other bytes for another torrent.
+    fn files_of(other: u64) -> Vec<(&'static str, Vec<u8>)> {
         vec![
-            ("a.bin", noise(1, 2 * PIECE)),
-            ("b/b.bin", noise(2, 3 * PIECE)),
-            ("c.bin", noise(3, PIECE + 100)),
+            ("a.bin", noise(1 + other, 2 * PIECE)),
+            ("b/b.bin", noise(2 + other, 3 * PIECE)),
+            ("c.bin", noise(3 + other, PIECE + 100)),
         ]
     }
 
@@ -413,8 +418,13 @@ mod tests {
 
     /// The torrent "Set" in the list, not in a session yet; its info hash.
     async fn listed(engine: &Engine, root: &Path) -> String {
-        let source = root.join("made").join("Set");
-        put(&source, &set_files());
+        listed_as(engine, root, "Set", 0).await
+    }
+
+    /// The torrent `name` of `files_of(other)` in the list, not in a session yet.
+    async fn listed_as(engine: &Engine, root: &Path, name: &str, other: u64) -> String {
+        let source = root.join("made").join(name);
+        put(&source, &files_of(other));
         let created = create_torrent(
             &source,
             CreateTorrentOptions {
@@ -425,7 +435,7 @@ mod tests {
         )
         .await
         .unwrap();
-        let torrent = root.join("Set.torrent");
+        let torrent = root.join(format!("{name}.torrent"));
         fs::write(&torrent, created.as_bytes().unwrap()).unwrap();
         fs::remove_dir_all(root.join("made")).unwrap();
         let folder = root.join("in");
@@ -617,6 +627,39 @@ mod tests {
         assert_eq!(fs::read(content.join("a.bin")).unwrap(), files[0].1);
         assert_eq!(fs::read(content.join("b/b.bin")).unwrap(), on_disk[1].1);
         assert_eq!(fs::read(content.join("c.bin")).unwrap(), noise(9, PIECE + 100));
+        session.stop().await;
+    }
+
+    /// Issue #29, all or nothing: when one download of a batch cannot be marked (a file of it is
+    /// missing), none is, and the one that could says why it was left as it was.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_batch_with_one_refusal_marks_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let engine = offline(root);
+        let sh = engine.shared.clone();
+        let first = listed_as(&engine, root, "Set", 0).await;
+        let second = listed_as(&engine, root, "Other", 10).await;
+        put(&sh.seed(&first).unwrap().folder, &files_of(0));
+        let mut other = files_of(10);
+        other.pop();
+        put(&sh.seed(&second).unwrap().folder, &other);
+        let session = session(&engine, root).await;
+        let batch = engine
+            .mark_complete(vec![first.clone(), second.clone()], true)
+            .await
+            .unwrap();
+        assert!(batch.done.is_empty(), "{batch:?}");
+        let why = |hash: &str| {
+            let (_, why) = batch.failed.iter().find(|(h, _)| h == hash).unwrap();
+            why.clone()
+        };
+        assert_eq!(why(&second), "c.bin is missing");
+        assert!(why(&first).starts_with("Not changed"), "{}", why(&first));
+        assert!(!sh.seed(&first).unwrap().marked_complete);
+        assert!(!sh.seed(&second).unwrap().marked_complete);
+        let id = Id20::from_str(&first).unwrap();
+        assert!(session.load_fastresume(id).await.unwrap().is_none(), "no bitfield written");
         session.stop().await;
     }
 
