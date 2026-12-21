@@ -167,6 +167,7 @@ const POST_ONLY: &[&str] = &[
     "torrents/resume",
     "torrents/delete",
     "torrents/recheck",
+    "torrents/checkFirst",
     "torrents/reannounce",
     "torrents/add",
     "torrents/addTrackers",

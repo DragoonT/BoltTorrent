@@ -334,6 +334,16 @@ fn selection_commands(t: &Torrent, many: bool) -> Vec<Command<RowAct>> {
             RowAct::AddPeers,
         ),
     ];
+    // Only while it waits for its check, as in the row menu (issue #10).
+    if t.check_waits() {
+        out.push((
+            "scan-search",
+            L("Check first", "Проверить первым").to_owned(),
+            "check first queue waiting priority проверить первым очередь ждёт",
+            None,
+            RowAct::CheckFirst,
+        ));
+    }
     // For one the first command opens them.
     if many {
         out.push((
