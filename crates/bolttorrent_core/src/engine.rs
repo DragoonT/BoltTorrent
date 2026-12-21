@@ -55,7 +55,8 @@ use crate::{
     status::{
         AirReach, DhtStats, Event, EventKind, FileRow, History, IntakeLink, Link, PeerDetail,
         PeerRow, RemovedTracker, SeedState, SessionStats, Snapshot, Startup, StartupStep,
-        TorrentInfo, TorrentRow, TrackerListRow, TrackerRow, WindowShare, host_of, sanitize,
+        TorrentInfo, TorrentRow, TrackerListRow, TrackerReplace, TrackerReplaceFailure, TrackerRow,
+        WindowShare, host_of, sanitize,
     },
     store::{
         Category, DailyArchive, DayPeak, DayTotals, EncryptionMode, EngineSettings, FilePriority,
@@ -1525,6 +1526,122 @@ impl Engine {
                 sh.apply_trackers(&seed, list).await?;
             }
             Ok(())
+        })
+    }
+
+    /// Puts `to` in place of `from` at the start of the announce addresses of `hashes` (every
+    /// torrent when `None`) and keeps what follows: the path and each torrent's own key. A
+    /// torrent whose new list would not be valid keeps its own and is named in the answer; the
+    /// others are written to seeds.json together, in one save.
+    pub fn replace_tracker_prefix(
+        &self,
+        hashes: Option<Vec<String>>,
+        from: &str,
+        to: &str,
+    ) -> impl Future<Output = anyhow::Result<TrackerReplace>> + Send + 'static + use<> {
+        let sh = self.shared.clone();
+        let (from, to) = (from.trim().to_owned(), to.trim().to_owned());
+        self.on_rt(async move {
+            let prefix = TrackerPrefix::new(&from)?;
+            ensure!(
+                !to.contains('…') && parse_tracker_url(&to).is_some(),
+                "The new address must start with http://, https:// or udp:// and a host"
+            );
+            ensure!(from != to, "The new address is the same as the old one");
+            let _guard = sh.op_lock.lock().await;
+            let named = hashes.is_some();
+            let hashes = hashes.unwrap_or_else(|| {
+                sh.store.lock().seeds.iter().map(|s| s.info_hash.clone()).collect()
+            });
+            let failure = |hash: &str, name: &str, error: String| TrackerReplaceFailure {
+                hash: hash.to_owned(),
+                name: name.to_owned(),
+                error,
+            };
+            let mut report = TrackerReplace::default();
+            let mut changes: Vec<(Seed, Vec<TrackerEntry>)> = Vec::new();
+            for hash in hashes {
+                let Ok(seed) = sh.seed(&hash) else {
+                    report.failed.push(failure(&hash, "", "Torrent not found in the list".into()));
+                    continue;
+                };
+                let list = match (sh.metainfo(&hash), &seed.trackers) {
+                    (Ok(meta), _) => configured_trackers(&seed, &meta),
+                    (Err(_), Some(list)) => list.clone(),
+                    // A link still waiting for its metadata: its trackers are not known yet.
+                    (Err(e), None) => {
+                        if named {
+                            report.failed.push(failure(&hash, seed.shown_name(), format!("{e:#}")));
+                        }
+                        continue;
+                    }
+                };
+                match replaced(&list, &prefix, &to, seed.kind) {
+                    Ok(None) => {}
+                    Ok(Some((list, n))) => {
+                        report.torrents += 1;
+                        report.trackers += n;
+                        changes.push((seed, list));
+                    }
+                    Err(e) => {
+                        report.failed.push(failure(&hash, seed.shown_name(), format!("{e:#}")))
+                    }
+                }
+            }
+            if changes.is_empty() {
+                return Ok(report);
+            }
+            {
+                let mut store = sh.store.lock();
+                let mut before = Vec::with_capacity(changes.len());
+                for (seed, list) in &changes {
+                    if let Some(s) = store.find_mut(&seed.info_hash) {
+                        before.push((seed.info_hash.clone(), s.trackers.replace(list.clone())));
+                    }
+                }
+                if let Err(e) = store.save() {
+                    for (hash, old) in before {
+                        if let Some(s) = store.find_mut(&hash) {
+                            s.trackers = old;
+                        }
+                    }
+                    return Err(e);
+                }
+            }
+            let mut kinds: Vec<Kind> = Vec::new();
+            for (seed, _) in &changes {
+                if !kinds.contains(&seed.kind) {
+                    kinds.push(seed.kind);
+                }
+            }
+            for &kind in &kinds {
+                if let Some(session) = sh.session(kind) {
+                    sh.collect(kind, &session);
+                }
+            }
+            for (seed, list) in &changes {
+                let session = sh.session(seed.kind);
+                let Some(handle) = torrent_handle(session.as_ref(), &seed.info_hash) else {
+                    continue;
+                };
+                let urls = sh.session_urls(seed, list);
+                let session = session.expect("a handle comes from a session");
+                if session.update_trackers_tiered(&handle, urls).await.is_err() {
+                    report.failed.push(failure(
+                        &seed.info_hash,
+                        seed.shown_name(),
+                        "Saved, but the torrent could not switch to the new trackers. Pause and resume it"
+                            .into(),
+                    ));
+                }
+            }
+            // seeds.json was written above; the tick saves what the sessions change next.
+            for kind in kinds {
+                let session = sh.session(kind);
+                sh.reconcile(kind, session.as_ref()).await;
+            }
+            sh.publish();
+            Ok(report)
         })
     }
 
@@ -4685,16 +4802,20 @@ impl Shared {
 
     /// Saves the tracker list and gives it to the torrent in its session (a live torrent
     /// restarts its announces). Call with `op_lock` held.
-    async fn apply_trackers(&self, seed: &Seed, list: Vec<TrackerEntry>) -> anyhow::Result<()> {
+    /// The addresses of `list` the session announces to, with their tiers.
+    fn session_urls(&self, seed: &Seed, list: &[TrackerEntry]) -> Vec<(url::Url, usize)> {
         let tiers: HashMap<&str, u32> = list.iter().map(|t| (t.url.as_str(), t.tier)).collect();
-        let urls: Vec<(url::Url, usize)> = self
-            .session_trackers(seed, list.iter().map(|t| t.url.clone()).collect())
+        self.session_trackers(seed, list.iter().map(|t| t.url.clone()).collect())
             .iter()
             .filter_map(|url| {
                 let tier = tiers.get(url.as_str()).copied().unwrap_or(u32::MAX / 2) as usize;
                 parse_tracker_url(url).map(|u| (u, tier))
             })
-            .collect();
+            .collect()
+    }
+
+    async fn apply_trackers(&self, seed: &Seed, list: Vec<TrackerEntry>) -> anyhow::Result<()> {
+        let urls = self.session_urls(seed, &list);
         self.edit_seed(&seed.info_hash, |s| {
             s.trackers = Some(list);
             Ok(())
@@ -5928,6 +6049,93 @@ fn tracker_address<'a>(
     Ok(found)
 }
 
+/// The start of announce addresses that a bulk change replaces. Its scheme and host match in any
+/// case, what follows them (a path, a key) only as written. Where it ends with the host, the
+/// address must end its host there too: `http://tracker.example` is not the start of
+/// `http://tracker.example.org/announce`.
+struct TrackerPrefix<'a> {
+    text: &'a str,
+    authority_end: usize,
+    has_port: bool,
+}
+
+impl<'a> TrackerPrefix<'a> {
+    fn new(text: &'a str) -> anyhow::Result<Self> {
+        ensure!(
+            !text.contains('…'),
+            "Type the start of the address itself: «…» stands for a hidden key"
+        );
+        ensure!(
+            parse_tracker_url(text).is_some(),
+            "The old address must start with http://, https:// or udp:// and a host"
+        );
+        let scheme_end = text.find("://").context("No scheme")? + 3;
+        let authority_end = text[scheme_end..]
+            .find(['/', '?', '#'])
+            .map_or(text.len(), |i| scheme_end + i);
+        let authority = &text[scheme_end..authority_end];
+        let host_end = authority.rfind(']').map_or(0, |i| i + 1);
+        Ok(Self {
+            text,
+            authority_end,
+            has_port: authority[host_end..].contains(':'),
+        })
+    }
+
+    /// What follows the prefix in `url`, if `url` starts with it.
+    fn rest<'u>(&self, url: &'u str) -> Option<&'u str> {
+        let (end, n) = (self.authority_end, self.text.len());
+        if !url.get(..end)?.eq_ignore_ascii_case(&self.text[..end]) || url.get(end..n)? != &self.text[end..] {
+            return None;
+        }
+        let rest = &url[n..];
+        if n == end {
+            match rest.chars().next() {
+                None | Some('/' | '?' | '#') => {}
+                Some(':') if !self.has_port => {}
+                _ => return None,
+            }
+        }
+        Some(rest)
+    }
+}
+
+/// `list` with `to` in place of `prefix` at the start of its addresses, and how many it changed;
+/// None when none starts with it. An address that comes out twice stays once, in the first one's
+/// place.
+fn replaced(
+    list: &[TrackerEntry],
+    prefix: &TrackerPrefix,
+    to: &str,
+    kind: Kind,
+) -> anyhow::Result<Option<(Vec<TrackerEntry>, usize)>> {
+    let mut n = 0;
+    let mut out: Vec<TrackerEntry> = Vec::with_capacity(list.len());
+    for t in list {
+        let url = match prefix.rest(&t.url) {
+            Some(rest) => {
+                let new = format!("{to}{rest}");
+                ensure!(
+                    parse_tracker_url(&new).is_some(),
+                    "The new address {} would not be valid",
+                    sanitize(&new)
+                );
+                ensure!(
+                    kind != Kind::Air || !is_retracker(&new),
+                    "Air does not announce to retracker.local"
+                );
+                n += 1;
+                new
+            }
+            None => t.url.clone(),
+        };
+        if !out.iter().any(|o| o.url == url) {
+            out.push(TrackerEntry { url, tier: t.tier });
+        }
+    }
+    Ok((n > 0).then_some((out, n)))
+}
+
 /// What names a tracker to the window: its address in a number, since the address itself may
 /// hold a personal key and is shown masked. The same in one run of the program, never saved.
 fn tracker_id(url: &str) -> u64 {
@@ -6316,6 +6524,49 @@ mod tests {
         assert!(!slept(before, before - second, second), "the clock was set back");
     }
     use std::time::UNIX_EPOCH;
+
+    /// Issue #28: a bulk change keeps each torrent's key and never reaches past a host's end.
+    #[test]
+    fn a_tracker_prefix_keeps_the_rest_and_matches_whole_hosts() {
+        let p = TrackerPrefix::new("http://Plab.Site").unwrap();
+        assert_eq!(p.rest("http://plab.site/ann?uk=KEY_1"), Some("/ann?uk=KEY_1"));
+        assert_eq!(p.rest("HTTP://PLAB.SITE:2710/ann?uk=K"), Some(":2710/ann?uk=K"));
+        assert_eq!(p.rest("http://plab.site"), Some(""));
+        assert_eq!(p.rest("http://plab.site.evil.example/ann"), None);
+        assert_eq!(p.rest("https://plab.site/ann"), None);
+        let ported = TrackerPrefix::new("http://plab.site:27").unwrap();
+        assert_eq!(ported.rest("http://plab.site:2710/ann"), None);
+        // After the host the rest is a path or a key: matched as written.
+        let path = TrackerPrefix::new("http://plab.site/ann?uk=Ab").unwrap();
+        assert_eq!(path.rest("http://plab.site/ann?uk=Abc"), Some("c"));
+        assert_eq!(path.rest("http://plab.site/ann?uk=aBc"), None);
+        let v6 = TrackerPrefix::new("udp://[2001:db8::1]").unwrap();
+        assert_eq!(v6.rest("udp://[2001:db8::1]:6969/announce"), Some(":6969/announce"));
+        for bad in ["", "plab.site", "http://", "http://plab.site/ann?…", "magnet:?xt=1"] {
+            assert!(TrackerPrefix::new(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_replaced_list_keeps_tiers_and_merges_what_comes_out_twice() {
+        let entry = |url: &str, tier| TrackerEntry { url: url.into(), tier };
+        let list = [
+            entry("http://plab.site/ann?uk=K", 0),
+            entry("udp://open.example:1337/announce", 1),
+            entry("https://plab.site/ann?uk=K", 2),
+        ];
+        let p = TrackerPrefix::new("http://plab.site").unwrap();
+        let (out, n) = replaced(&list, &p, "https://plab.site", Kind::Intake).unwrap().unwrap();
+        assert_eq!(n, 1);
+        assert_eq!(out, [entry("https://plab.site/ann?uk=K", 0), list[1].clone()]);
+        let none = TrackerPrefix::new("http://other.example").unwrap();
+        assert!(replaced(&list, &none, "https://x.example", Kind::Intake).unwrap().is_none());
+        let err = replaced(&list, &p, "http://retracker.local", Kind::Air).unwrap_err();
+        assert!(!format!("{err:#}").contains("uk=K"));
+        // A replacement that is not an address names it without the key.
+        let err = replaced(&list, &p, "udp://plab.site:x", Kind::Intake).unwrap_err();
+        assert!(!format!("{err:#}").contains("uk=K"), "{err:#}");
+    }
 
     #[test]
     fn magnet_so_counts_padding_files() {

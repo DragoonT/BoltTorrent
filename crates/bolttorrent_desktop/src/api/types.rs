@@ -914,7 +914,7 @@ pub use bolttorrent_core::{I2pSettings, I2pState, I2pView};
 
 /// One HTTP source of a torrent: a BEP 19 web seed or a BEP 17 HTTP seed.
 pub use bolttorrent_core::adding::Filed;
-pub use bolttorrent_core::{RemovedTracker, web_seeds::HttpSource};
+pub use bolttorrent_core::{RemovedTracker, TrackerReplace, web_seeds::HttpSource};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Associations {

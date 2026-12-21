@@ -46,6 +46,9 @@ items into the signed update file. -->
   No trackers, with how many trackers work, such as “Working 1/3”. Sort by it to bring the torrents no tracker answers
   to the top. Its hint shows what each tracker said, the seeds and peers it counted and when it is asked next.
   In Tablo's rows, a running torrent says when no tracker works, and the tracker filter has “No tracker works”.
+- “Replace tracker address…” in the torrent menu changes the start of the tracker addresses of all selected
+  torrents at once, for example from `http://` to `https://`, and keeps each torrent's own key. The list is saved once.
+  The Web API has the same call, `torrents/replaceTrackers`.
 
 ### Fixed
 

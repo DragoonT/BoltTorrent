@@ -617,6 +617,8 @@ pub struct AppModel {
     pub links: Option<String>,
     /// "Category, tags, limits" of these torrents.
     pub editing: Option<Vec<String>>,
+    /// «Заменить адрес трекера» for these torrents (issue #28).
+    pub replacing_trackers: Option<Vec<String>>,
     /// The log window opens on the engine's event journal (taken by it once).
     pub logs_events: bool,
     /// An event picked over the Air or Intake chart (`show_event`): this torrent's journal
@@ -775,6 +777,7 @@ impl AppModel {
             health_open: false,
             links: None,
             editing: None,
+            replacing_trackers: None,
             logs_events: false,
             journal_focus: None,
             events_focus: None,
@@ -1293,10 +1296,14 @@ impl AppModel {
         if self.add_peers_for.as_ref().is_some_and(|h| !here(h)) {
             self.add_peers_for = None;
         }
-        if !self.picked.is_empty() || self.removing.is_some() || self.editing.is_some() {
+        if !self.picked.is_empty()
+            || self.removing.is_some()
+            || self.editing.is_some()
+            || self.replacing_trackers.is_some()
+        {
             let live: HashSet<_> = s.torrents.iter().map(|t| &t.info_hash).collect();
             self.picked.retain(|h| live.contains(h));
-            for dialog in [&mut self.removing, &mut self.editing] {
+            for dialog in [&mut self.removing, &mut self.editing, &mut self.replacing_trackers] {
                 if let Some(hashes) = dialog {
                     hashes.retain(|h| live.contains(h));
                     if hashes.is_empty() {
@@ -2308,6 +2315,12 @@ impl AppModel {
         cx.notify();
     }
 
+    /// Opens «Заменить адрес трекера» for these torrents, or closes it with `None`.
+    pub fn ask_replace_trackers(&mut self, hashes: Option<Vec<String>>, cx: &mut Context<Self>) {
+        self.replacing_trackers = hashes.filter(|h| !h.is_empty());
+        cx.notify();
+    }
+
     /// The log window on its Events page.
     pub fn open_events(&mut self, cx: &mut Context<Self>) {
         self.logs_events = true;
@@ -2380,6 +2393,7 @@ impl AppModel {
             || self.search_open
             || self.create_open
             || self.add_peers_for.is_some()
+            || self.replacing_trackers.is_some()
             || self.session_stats_open
             || self.health_open
             || self.links.is_some()
@@ -2402,6 +2416,7 @@ impl AppModel {
         self.search_open = false;
         self.create_open = false;
         self.add_peers_for = None;
+        self.replacing_trackers = None;
         self.session_stats_open = false;
         self.health_open = false;
         self.links = None;
@@ -2421,6 +2436,7 @@ impl AppModel {
             || std::mem::take(&mut self.palette_open)
             || self.removing.take().is_some()
             || self.add_peers_for.take().is_some()
+            || self.replacing_trackers.take().is_some()
             || std::mem::take(&mut self.session_stats_open)
             || self.editing.take().is_some()
             || self.links.take().is_some()
@@ -3604,6 +3620,7 @@ impl AppModel {
             Some("plugins") => self.plugins_open = true,
             Some("fixes") => self.open_fixes(true, cx),
             Some("addpeers") => self.add_peers_for = pick.clone(),
+            Some("replacetrackers") => self.replacing_trackers = pick.clone().map(|h| vec![h]),
             Some("sessionstats") => self.session_stats_open = true,
             Some("health") => self.health_open = true,
             Some("remove") => self.removing = pick.clone().map(|h| vec![h]),

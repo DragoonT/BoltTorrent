@@ -330,6 +330,13 @@ fn selection_commands(t: &Torrent, many: bool) -> Vec<Command<RowAct>> {
             None,
             RowAct::AddPeers,
         ),
+        (
+            "replace",
+            crate::views::dialogs::replace_trackers::label().to_owned(),
+            "replace tracker address http https passkey announce заменить адрес трекера",
+            None,
+            RowAct::ReplaceTrackers,
+        ),
     ];
     if intake {
         out.push((

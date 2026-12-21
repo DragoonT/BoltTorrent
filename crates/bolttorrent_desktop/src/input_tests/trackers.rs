@@ -1,4 +1,5 @@
 //! Issue #36: the tracker column in Classic and in Tablo's table, sorted with the broken first.
+//! Issue #28: «Заменить адрес трекера» for many torrents at once.
 
 use super::*;
 use crate::{layout::Column, model::ViewMode};
@@ -55,4 +56,54 @@ fn the_tracker_column_shows_in_both_looks(cx: &mut TestAppContext) {
         let shown = hashes.iter().filter(|h| w.drawn(cell(h))).count();
         assert!(shown > 3, "{look:?}: {shown} tracker cells");
     }
+}
+
+#[gpui_kit::test]
+fn replacing_the_start_of_tracker_addresses_counts_what_changed(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Classic);
+    let private: Vec<String> = w.read(|m| {
+        let s = m.snap.as_ref().unwrap();
+        s.torrents
+            .iter()
+            .filter(|t| t.trackers.iter().any(|x| x.host == "bt.example.org"))
+            .map(|t| t.info_hash.clone())
+            .collect()
+    });
+    assert!(private.len() > 1);
+    w.update_model(|m, cx| m.ask_replace_trackers(Some(private.clone()), cx));
+    assert!(w.drawn("rt-go"));
+    let from = w.find(&["http://tracker.example"]);
+    let to = w.find(&["https://tracker.example"]);
+    assert!(from.focused(&mut w.cx), "the old start takes the keys at once");
+    w.type_text("http://bt.example.org");
+    w.click(&to);
+    // Without a scheme it is no address: the dialog says so and keeps what was typed.
+    w.type_text("bt.example.org");
+    w.click_at("rt-go");
+    assert!(w.read(|m| m.replacing_trackers.is_some()));
+    assert_eq!(to.value(&mut w.cx), "bt.example.org");
+    w.click(&to);
+    w.keys("ctrl-a");
+    w.type_text("https://bt.example.org");
+    w.keys("enter");
+    w.wait(|m| m.replacing_trackers.is_none());
+    let said: Vec<String> = w.read(|m| m.toasts.iter().map(|t| t.text.clone()).collect());
+    let n = private.len();
+    assert!(
+        said.iter().any(|t| t.contains(&format!("{n} torrents")) || t.contains(&format!("раздач: {n}"))),
+        "{said:?}"
+    );
+    // Nothing starts with it any more: the dialog stays open and says why.
+    w.update_model(|m, cx| m.ask_replace_trackers(Some(private.clone()), cx));
+    let from = w.find(&["http://tracker.example"]);
+    w.click(&from);
+    w.type_text("udp://nothing.example");
+    let to = w.find(&["https://tracker.example"]);
+    w.click(&to);
+    w.type_text("udp://other.example");
+    w.click_at("rt-go");
+    w.settle();
+    assert!(w.read(|m| m.replacing_trackers.is_some()));
+    w.keys("escape");
+    assert!(w.read(|m| m.replacing_trackers.is_none()));
 }

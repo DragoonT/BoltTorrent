@@ -716,6 +716,25 @@ pub struct RemovedTracker {
     pub at: usize,
 }
 
+/// What a bulk change of tracker addresses did (`Engine::replace_tracker_prefix`). Nothing in it
+/// holds a personal key: the addresses in its errors are masked.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct TrackerReplace {
+    /// Torrents whose list changed.
+    pub torrents: usize,
+    /// Addresses replaced in them.
+    pub trackers: usize,
+    /// Torrents with a matching address that kept their list, and why.
+    pub failed: Vec<TrackerReplaceFailure>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TrackerReplaceFailure {
+    pub hash: String,
+    pub name: String,
+    pub error: String,
+}
+
 /// What the .torrent file says about itself (`Engine::torrent_info`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TorrentInfo {

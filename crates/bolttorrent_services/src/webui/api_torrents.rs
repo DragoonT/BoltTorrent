@@ -170,6 +170,7 @@ pub async fn call(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
         }
         "editTracker" => edit_tracker(ctx).await,
         "removeTrackers" => remove_trackers(ctx).await,
+        "replaceTrackers" => replace_trackers(ctx).await,
         "addPeers" => {
             let peers = pipe_list(ctx.need("peers")?);
             let valid: Vec<String> = peers
@@ -1233,6 +1234,43 @@ async fn remove_trackers(ctx: &Ctx<'_>) -> ApiResult {
     }
     ctx.state.engine.remove_tracker_urls(hashes, urls).await?;
     Ok(Reply::ok())
+}
+
+/// BoltTorrent's own (issue #28): `from` at the start of the tracker addresses of `hashes`
+/// becomes `to`, the rest of each address (its path and key) stays. All torrents in one save of
+/// the list. The answer counts what changed and names the torrents left as they were.
+async fn replace_trackers(ctx: &Ctx<'_>) -> ApiResult {
+    let (from, to) = (ctx.need("from")?.trim(), ctx.need("to")?.trim());
+    for (name, value) in [("from", from), ("to", to)] {
+        let ok = !value.contains('…')
+            && url::Url::parse(value)
+                .is_ok_and(|u| matches!(u.scheme(), "http" | "https" | "udp") && u.has_host());
+        if !ok {
+            return Err(bad(format!("'{name}' must start with http://, https:// or udp:// and a host")));
+        }
+    }
+    let (hashes, all) = ctx.hashes()?;
+    if !all && hashes.is_empty() {
+        return Err(not_found("Torrent hash was not found"));
+    }
+    let report = ctx
+        .state
+        .engine
+        .replace_tracker_prefix((!all).then_some(hashes), from, to)
+        .await?;
+    let failed: Vec<Value> = report
+        .failed
+        .iter()
+        .map(|f| {
+            let error = bolttorrent_core::status::sanitize(&f.error);
+            json!({ "hash": f.hash, "name": f.name, "error": error })
+        })
+        .collect();
+    Ok(Reply::json(&json!({
+        "torrents": report.torrents,
+        "trackers": report.trackers,
+        "failed": failed,
+    })))
 }
 
 // ---- queue and files --------------------------------------------------------------------------

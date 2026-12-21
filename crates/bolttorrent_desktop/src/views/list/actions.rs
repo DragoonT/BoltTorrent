@@ -58,6 +58,8 @@ actions!(
         PlayTorrent,
         SuperSeed,
         AddPeersTo,
+        /// «Заменить адрес трекера…» of the targets (issue #28)
+        ReplaceTrackerAddress,
         /// Alt+Home / Alt+End in the list
         QueueTop,
         QueueBottom,
@@ -196,6 +198,9 @@ pub fn wire<E: InteractiveElement, V: 'static>(
         PlayTorrent => |m: &Entity<AppModel>, cx: &mut Context<V>| run(m, RowAct::Play, None, cx),
         SuperSeed => |m: &Entity<AppModel>, cx: &mut Context<V>| run(m, RowAct::SuperSeed, None, cx),
         AddPeersTo => |m: &Entity<AppModel>, cx: &mut Context<V>| run(m, RowAct::AddPeers, None, cx),
+        ReplaceTrackerAddress => |m: &Entity<AppModel>, cx: &mut Context<V>| {
+            run(m, RowAct::ReplaceTrackers, None, cx)
+        },
         QueueTop => |m: &Entity<AppModel>, cx: &mut Context<V>| run(m, RowAct::QueueTop, None, cx),
         QueueBottom => |m: &Entity<AppModel>, cx: &mut Context<V>| run(m, RowAct::QueueBottom, None, cx),
         PauseAll => |m: &Entity<AppModel>, cx: &mut Context<V>| pause_all(m, true, cx),
@@ -891,6 +896,10 @@ pub(crate) fn run<V: 'static>(
             cx,
         ),
         RowAct::AddPeers => model.update(cx, |m, cx| m.ask_add_peers(Some(h), cx)),
+        RowAct::ReplaceTrackers => {
+            let list = hashes(&|x| !x.trackers.is_empty());
+            model.update(cx, |m, cx| m.ask_replace_trackers(Some(list), cx));
+        }
         // One has them among its Options; the dialog with «don't change» is for several.
         RowAct::Edit if all.len() == 1 => model.update(cx, |m, cx| m.open_options(h, cx)),
         RowAct::Edit => {

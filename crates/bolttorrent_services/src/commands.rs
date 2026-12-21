@@ -353,6 +353,16 @@ impl Services {
         self.state.engine.restore_tracker(hash, tracker).await
     }
 
+    /// Issue #28: `from` at the start of the tracker addresses of `hashes` becomes `to`.
+    pub async fn replace_tracker_prefix(
+        &self,
+        hashes: Option<Vec<String>>,
+        from: &str,
+        to: &str,
+    ) -> Result<bolttorrent_core::TrackerReplace> {
+        self.state.engine.replace_tracker_prefix(hashes, from, to).await
+    }
+
     pub fn reannounce(&self, hash: &str) -> Result<()> {
         self.state.engine.reannounce(hash)
     }

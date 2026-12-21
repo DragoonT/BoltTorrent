@@ -165,6 +165,9 @@ pub trait Backend: Send + Sync + 'static {
     /// By its address (`TrackerRow::id`); gives back what `restore_tracker` puts in its place.
     fn remove_tracker(&self, hash: &str, id: u64) -> Call<RemovedTracker>;
     fn restore_tracker(&self, hash: &str, tracker: RemovedTracker) -> Call<()>;
+    /// `from` at the start of the tracker addresses of `hashes` becomes `to`; the rest of each
+    /// address (its path, its key) stays. One save for all of them (issue #28).
+    fn replace_trackers(&self, hashes: Vec<String>, from: String, to: String) -> Call<TrackerReplace>;
     fn reannounce(&self, hash: &str) -> Call<()>;
     /// Intake only: moves the files and carries on from the new folder.
     fn move_storage(&self, hash: &str, folder: String) -> Call<()>;

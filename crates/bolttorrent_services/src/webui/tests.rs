@@ -1576,6 +1576,87 @@ async fn tracker_edits_keep_a_private_air_torrent_reachable() {
     assert_eq!(engine.trackers(&hash).unwrap(), before);
 }
 
+/// Issue #28: one call moves many torrents from http:// to https:// and keeps each one's key.
+/// What one torrent cannot take is reported by name; the others change anyway.
+#[tokio::test(flavor = "multi_thread")]
+async fn tracker_prefix_replace_keeps_keys_and_reports_each_refusal() {
+    let mut t = start(|_| {}).await;
+    t.login().await;
+    let a = "http://tracker.example/announce?uk=PRIVATE_A";
+    let b = "http://Tracker.Example/announce?uk=PRIVATE_B";
+    let b_https = "https://tracker.example/announce?uk=PRIVATE_B";
+    let other = "udp://tracker.example.org:1337/announce";
+    let (one, h1) = make_torrent("one.bin", &[3; 40_000], a);
+    let (two, h2) = make_torrent("two.bin", &[4; 40_000], other);
+    let save = t.dir.path().join("downloads").display().to_string();
+    let (status, body) = t.add_files(
+        &[("one.torrent", one), ("two.torrent", two)],
+        &[("savepath", &save), ("stopped", "true")],
+    ).await;
+    assert_eq!(status, 200, "{body}");
+    // An Air torrent of the same tracker: Air refuses retracker.local.
+    let folder = t.dir.path().join("mine");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("mine.bin"), [7; 30_000]).unwrap();
+    let (mine, h3) = make_torrent("mine.bin", &[7; 30_000], "http://tracker.example/announce?uk=PRIVATE_C");
+    let file = t.dir.path().join("mine.torrent");
+    std::fs::write(&file, mine).unwrap();
+    let engine = &t.state.engine;
+    engine.add(&file, &folder).await.unwrap();
+    engine.add_trackers(&h2, vec![b.into(), b_https.into()]).await.unwrap();
+
+    for (from, to, status) in [
+        ("http://tracker.example/announce?…", "https://tracker.example", 400),
+        ("tracker.example", "https://tracker.example", 400),
+        ("http://tracker.example", "magnet:?xt=urn", 400),
+    ] {
+        let (s, body) = t.post("torrents/replaceTrackers",
+            &[("hashes", "all"), ("from", from), ("to", to)]).await;
+        assert_eq!(s, status, "{from} → {to}: {body}");
+    }
+    let (s, _) = t.post("torrents/replaceTrackers",
+        &[("hashes", "ffffffffffffffffffffffffffffffffffffffff"),
+          ("from", "http://tracker.example"), ("to", "https://tracker.example")]).await;
+    assert_eq!(s, 404);
+
+    let before3 = engine.trackers(&h3).unwrap();
+    let (s, body) = t.post("torrents/replaceTrackers",
+        &[("hashes", "all"), ("from", "http://tracker.example"), ("to", "http://retracker.local")]).await;
+    assert_eq!(s, 200, "{body}");
+    let got: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!((got["torrents"].as_u64(), got["trackers"].as_u64()), (Some(2), Some(2)), "{got}");
+    assert_eq!(got["failed"].as_array().unwrap().len(), 1, "{got}");
+    assert_eq!(got["failed"][0]["hash"], h3.as_str());
+    assert_eq!(got["failed"][0]["name"], "mine.bin");
+    assert!(!body.contains("PRIVATE_"), "{body}");
+    assert_eq!(engine.trackers(&h3).unwrap(), before3, "the refused torrent keeps its list");
+
+    // Back and on to https: the key after the host stays each torrent's own; the merged
+    // duplicate stays once, in the first one's tier.
+    let (s, body) = t.post("torrents/replaceTrackers",
+        &[("hashes", &format!("{h1}|{h2}")), ("from", "http://retracker.local"),
+          ("to", "https://tracker.example")]).await;
+    assert_eq!(s, 200, "{body}");
+    let got: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!((got["torrents"].as_u64(), got["trackers"].as_u64()), (Some(2), Some(2)), "{got}");
+    assert!(got["failed"].as_array().unwrap().is_empty(), "{got}");
+    let two = engine.trackers(&h2).unwrap();
+    assert_eq!(two.iter().filter(|r| r.url.starts_with("https://tracker.example/")).count(), 1);
+    assert_eq!(two.len(), 2, "{two:?}");
+    let seeds = std::fs::read_to_string(t.dir.path().join("data").join("seeds.json")).unwrap();
+    for url in ["https://tracker.example/announce?uk=PRIVATE_A", b_https] {
+        assert!(seeds.contains(url), "{url} in seeds.json");
+    }
+    assert!(!seeds.contains("retracker.local"));
+    assert_eq!(engine.trackers(&h3).unwrap(), before3, "the Air torrent was never touched");
+    // Nothing left to match is no error: the counts say so.
+    let (s, body) = t.post("torrents/replaceTrackers",
+        &[("hashes", &h1), ("from", "http://nothing.example"), ("to", "https://nothing.example")]).await;
+    assert_eq!(s, 200, "{body}");
+    let got: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(got, serde_json::json!({ "torrents": 0, "trackers": 0, "failed": [] }));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn web_seeds_and_availability() {
     let mut t = start(|_| {}).await;

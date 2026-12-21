@@ -197,6 +197,7 @@ impl AppModel {
             || self.editing.is_some()
             || self.links.is_some()
             || self.add_peers_for.is_some()
+            || self.replacing_trackers.is_some()
             || self.removing.is_some()
             || self.rss_open
             || self.picking_look

@@ -2997,6 +2997,51 @@ impl State {
             .collect())
     }
 
+    /// The engine's prefix change over the made-up addresses of `trackers`: the hosts of the
+    /// torrent's own trackers follow, the added ones change in place.
+    fn replace_trackers(
+        &mut self,
+        hashes: &[String],
+        from: &str,
+        to: &str,
+    ) -> anyhow::Result<TrackerReplace> {
+        let whole = |u: &str| {
+            ["http://", "https://", "udp://"].iter().any(|p| u.to_lowercase().starts_with(p))
+                && !u.contains('…')
+        };
+        if !whole(from) || !whole(to) {
+            bail!("The old and the new address must start with http://, https:// or udp:// and a host");
+        }
+        let starts = |u: &str| {
+            u.get(..from.len()).is_some_and(|head| head.eq_ignore_ascii_case(from))
+        };
+        let mut report = TrackerReplace::default();
+        for h in hashes {
+            let urls = self.trackers(h)?;
+            let n_base = self.find(h)?.t.trackers.len();
+            let mut changed = 0;
+            for (i, row) in urls.iter().enumerate() {
+                if !starts(&row.url) {
+                    continue;
+                }
+                let new = format!("{to}{}", &row.url[from.len()..]);
+                if i < n_base {
+                    let host = bolttorrent_core::host_of(&new);
+                    self.find(h)?.t.trackers[i].host = host;
+                } else if let Some(extra) = self.extra_trackers.get_mut(h) {
+                    extra[i - n_base] = new;
+                }
+                changed += 1;
+            }
+            if changed > 0 {
+                report.torrents += 1;
+                report.trackers += changed;
+            }
+        }
+        self.emit();
+        Ok(report)
+    }
+
     fn remove_tracker(&mut self, h: &str, id: u64) -> anyhow::Result<RemovedTracker> {
         let rows = self.trackers(h)?;
         let Some(at) = rows.iter().position(|r| r.id == id) else {
@@ -4185,6 +4230,10 @@ impl Backend for DemoBackend {
 
     fn restore_tracker(&self, hash: &str, tracker: RemovedTracker) -> Call<()> {
         self.now(|s| s.restore_tracker(hash, tracker))
+    }
+
+    fn replace_trackers(&self, hashes: Vec<String>, from: String, to: String) -> Call<TrackerReplace> {
+        self.now(move |s| s.replace_trackers(&hashes, from.trim(), to.trim()))
     }
 
     fn reannounce(&self, hash: &str) -> Call<()> {

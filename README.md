@@ -556,6 +556,11 @@ connect to it as they would to qBittorrent 5.3.1; it also has a built-in page of
 `torrents/editTracker` and in `urls` for `torrents/removeTrackers`. A masked address works only if it identifies
 one tracker on each matching torrent. An ambiguous address returns HTTP 409. Use a full URL for `newUrl`.
 
+`POST torrents/replaceTrackers` with `hashes` (or `all`), `from` and `to` replaces the start of tracker URLs in
+many torrents at once and keeps the rest of each URL with its key, e.g. `from=http://tracker.example` and
+`to=https://tracker.example`. The list is saved once. The answer counts the changed torrents and URLs and lists
+the torrents that kept their trackers, with the reason.
+
 `torrents/info` and `sync/maindata` include `tracker_status` (`working`, `updating`, `not_working`, `not_contacted` or
 `disabled`), `trackers_working` and `tracker_msg`. One working tracker is enough for `working`. The message
 shows a warning from a working tracker or, if all failed, the first error.

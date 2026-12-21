@@ -52,8 +52,8 @@ pub use status::{
     AirReach, CheckPhase, CheckRow, CheckingFile, ConnStat, DhtStats, Event, EventKind, FileCheck,
     FileRow, FolderLook, FoundFiles, History, IntakeLink, Link, PeerDetail, PeerRow,
     RemovedTracker, Sample, SeedState, SessionStats, Snapshot, Startup, StartupStep, TorrentInfo,
-    TorrentRow, TrackerListRow, TrackerRow, TrackerState, TrackerSummary, WindowShare, host_of,
-    tracker_summary,
+    TorrentRow, TrackerListRow, TrackerReplace, TrackerReplaceFailure, TrackerRow, TrackerState,
+    TrackerSummary, WindowShare, host_of, tracker_summary,
 };
 pub use store::{
     AirHour, Category, DailyArchive, DayHours, DayPeak, DayTotals, EncryptionMode, EngineSettings,

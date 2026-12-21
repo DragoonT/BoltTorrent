@@ -63,7 +63,7 @@ mod flow25;
 mod settings;
 /// Round 25: Statistics of one direction alone.
 mod stats;
-/// Issue #36: the tracker column in both looks.
+/// Issues #36 and #28: the tracker column in both looks, «Заменить адрес трекера».
 mod trackers;
 
 /// The text boxes made so far, in the order they were made.

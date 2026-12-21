@@ -246,7 +246,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                 )
             }
             "--open" => {
-                const OPEN: [&str; 29] = [
+                const OPEN: [&str; 30] = [
                     // The question of "Use existing folder…" (issue #14), as for the torrent
                     // picked and a folder under D:\Video.
                     "usefolder",
@@ -267,6 +267,8 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                     "create",
                     "player",
                     "addpeers",
+                    // «Заменить адрес трекера» for the torrent picked (issue #28).
+                    "replacetrackers",
                     "remove",
                     "palette",
                     "mini",

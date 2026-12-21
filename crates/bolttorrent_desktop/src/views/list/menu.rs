@@ -71,6 +71,8 @@ pub enum RowAct {
     CheckFirst,
     /// "Mark as complete…": its files are taken as they are, without a check (issue #29).
     MarkComplete,
+    /// The start of the tracker addresses of all the targets changes, keys kept (issue #28).
+    ReplaceTrackers,
 }
 
 /// "Copy ›" (qBittorrent 5.3): name, info hashes v1 and v2, magnet link, comment, content
@@ -268,6 +270,11 @@ fn more_menu(t: &Torrent) -> Vec<Entry> {
             L("Add peers…", "Добавить пиров…"),
             glyph::ADD_PEER,
             RowAct::AddPeers,
+        )),
+        Entry::Item(row(
+            crate::views::dialogs::replace_trackers::label(),
+            glyph::ANNOUNCE,
+            RowAct::ReplaceTrackers,
         )),
         hinted(
             L("Save .torrent…", "Сохранить .torrent…"),
@@ -833,6 +840,7 @@ mod tests {
             [
                 "Announce now",
                 "Add peers…",
+                "Replace tracker address…",
                 "Save .torrent…",
                 "Start super seeding"
             ]
@@ -923,7 +931,7 @@ mod tests {
         t.sequential = true;
         let more = submenu(&t, RowAct::MoreMenu).unwrap();
         assert_eq!(
-            labels(&more)[5..],
+            labels(&more)[6..],
             [
                 "—",
                 "Download in sequential order",

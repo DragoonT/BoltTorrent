@@ -473,6 +473,10 @@ impl Backend for LiveBackend {
         self.call(async move |s| s.restore_tracker(&hash, tracker).await)
     }
 
+    fn replace_trackers(&self, hashes: Vec<String>, from: String, to: String) -> Call<TrackerReplace> {
+        self.call(async move |s| s.replace_tracker_prefix(Some(hashes), &from, &to).await)
+    }
+
     fn reannounce(&self, hash: &str) -> Call<()> {
         let hash = hash.to_owned();
         self.call(async move |s| s.reannounce(&hash))
