@@ -156,6 +156,8 @@ items into the signed update file. -->
   back to `editTracker` and `removeTrackers`. The window, the logs and the built-in web page still hide the keys.
 - In Classic, “Add an HTTP source…” under a torrent's trackers now opens the HTTP sources tab.
 - With less motion on, the arrow keys work in the list again after you close a question or another dialog.
+- On a narrow screen the Web UI keeps each number in the status bar beside its unit, and a wide table of files
+  scrolls by itself instead of stretching the page.
 
 ## 2.5.0 — 2026-12-21
 
