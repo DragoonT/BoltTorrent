@@ -132,7 +132,9 @@ pub fn state_name(t: &TorrentRow) -> &'static str {
         SeedState::CheckWaiting => "checkingResumeData",
         SeedState::Moving { .. } => "moving",
         SeedState::Paused | SeedState::Done => {
-            if done || t.pause_reason == Some(PauseReason::Ratio) {
+            // Paused midway in its check (issue #9), it is not known to be whole.
+            let whole = done && !paused_in_check(t);
+            if whole || t.pause_reason == Some(PauseReason::Ratio) {
                 "stoppedUP"
             } else {
                 "stoppedDL"
@@ -280,6 +282,9 @@ pub fn progress(t: &TorrentRow) -> f64 {
         // check (all of a finished one, none of the rest).
         SeedState::Checking { fraction } => return f64::from(fraction).clamp(0.0, 1.0),
         SeedState::CheckWaiting => return 0.0,
+        // Paused midway in its check: the check reads every file again when it is resumed, and
+        // till then nothing is known, as for one waiting for its turn (the window has a dash).
+        _ if paused_in_check(t) => return 0.0,
         _ => {}
     }
     if t.kind == Kind::Air || (t.finished && t.selected_bytes == t.progress_bytes) {
@@ -298,8 +303,15 @@ fn done_bytes(t: &TorrentRow) -> u64 {
         SeedState::Checking { .. } | SeedState::CheckWaiting => {
             (t.selected_bytes as f64 * progress(t)) as u64
         }
+        _ if paused_in_check(t) => 0,
         _ => t.progress_bytes,
     }
+}
+
+/// A torrent paused midway in the check of its files: the engine keeps its check's row (issue
+/// #9), and its own figure of what is here is the guess from before the check.
+fn paused_in_check(t: &TorrentRow) -> bool {
+    t.state == SeedState::Paused && t.check.is_some()
 }
 
 /// The folder of a multi-file torrent's own name its files are in, when there is one: its
@@ -513,6 +525,8 @@ pub fn torrent_json(
         "bolttorrent_kind",
         json!(if t.kind == Kind::Air { "air" } else { "intake" }),
     );
+    // Its check was paused midway (issue #9): what is here is known only once it runs again.
+    put("bolttorrent_check_paused", json!(paused_in_check(t)));
     m
 }
 
@@ -739,6 +753,22 @@ mod tests {
         assert_eq!(state_name(&t), "checkingResumeData");
         assert_eq!(field(&t, "progress"), json!(0.0));
         assert_eq!(field(&t, "amount_left"), json!(10_000));
+        // Paused midway: nothing is known till its check reads every file again.
+        t.state = SeedState::Paused;
+        t.check = Some(bolttorrent_core::CheckRow {
+            phase: bolttorrent_core::CheckPhase::Waiting,
+            file: None,
+        });
+        assert_eq!(state_name(&t), "stoppedDL");
+        assert_eq!(field(&t, "progress"), json!(0.0));
+        assert_eq!(field(&t, "completed"), json!(0));
+        assert_eq!(field(&t, "amount_left"), json!(10_000));
+        assert_eq!(field(&t, "bolttorrent_check_paused"), json!(true));
+        // Paused before its check read anything: no check row, what was known before.
+        t.check = None;
+        assert_eq!(state_name(&t), "stoppedUP");
+        assert_eq!(field(&t, "progress"), json!(1.0));
+        assert_eq!(field(&t, "bolttorrent_check_paused"), json!(false));
         // Checked: what it found.
         t.state = SeedState::Seeding;
         assert_eq!(field(&t, "progress"), json!(1.0));

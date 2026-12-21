@@ -13,6 +13,7 @@ const T = {
     downloading: "Downloading", seeding: "Seeding", completed: "Completed", running: "Running",
     stopped: "Stopped", active: "Active", inactive: "Inactive", stalled: "Stalled", errored: "Errors",
     checking: "Checking", fileWaiting: "waiting", fileReading: "checking", fileUnreadable: "unreadable",
+    checkPaused: "Check paused",
     none: "None", name: "Name", size: "Size", progress: "Progress", state: "State", down: "Down",
     up: "Up", eta: "ETA", ratio: "Ratio", category: "Category", added: "Added", general: "General",
     trackers: "Trackers", peers: "Peers", files: "Files", savePath: "Save path", links: "Links (one a line)",
@@ -49,6 +50,7 @@ const T = {
     completed: "Готовые", running: "Запущены", stopped: "Остановлены", active: "Активные",
     inactive: "Неактивные", stalled: "Простаивают", errored: "С ошибками", none: "Без категории",
     checking: "Проверяются", fileWaiting: "ждёт", fileReading: "проверяется", fileUnreadable: "не читается",
+    checkPaused: "Проверка на паузе",
     name: "Название", size: "Размер", progress: "Готово", state: "Состояние", down: "Приём",
     up: "Отдача", eta: "Осталось", ratio: "Рейтинг", category: "Категория", added: "Добавлен",
     general: "Общее", trackers: "Трекеры", peers: "Пиры", files: "Файлы", savePath: "Папка",
@@ -424,11 +426,13 @@ function renderList() {
     onclick: () => { if (S.sort === k) S.reverse = !S.reverse; else { S.sort = k; S.reverse = k !== "name"; } render(); },
   }, t(label) + (S.sort === k ? (S.reverse ? " ↓" : " ↑") : ""))));
   const rows = list.map((x) => {
-    const st = (STATES[lang] || STATES.en)[x.state] || x.state;
+    // A check paused midway starts over when resumed: what is here is not known till then.
+    const cut = x.bolttorrent_check_paused === true;
+    const st = cut ? t("checkPaused") : (STATES[lang] || STATES.en)[x.state] || x.state;
     const p = Math.round((x.progress || 0) * 1000) / 10;
     const checking = CHECKING.includes(x.state);
     // Waiting for a check: nothing is known of its files yet, 0 % would read as lost.
-    const share = x.state === "checkingResumeData"
+    const share = x.state === "checkingResumeData" || cut
       ? "—"
       : [el("span", { class: checking ? "bar check" : "bar", title: `${num(p, 1)} %` }, el("i", { style: `width:${p}%` })), ` ${num(p, 1)} %`];
     return el("tr", { class: S.selected.has(x.hash) ? "sel" : "", onclick: (e) => select(x.hash, e) },
@@ -438,7 +442,7 @@ function renderList() {
       el("td", {}, el("span", { class: x.state === "error" || x.state === "missingFiles" ? "state err" : "state", title: x.error || "" }, st)),
       el("td", { class: "num" }, speed(x.dlspeed)),
       el("td", { class: "num" }, speed(x.upspeed)),
-      el("td", { class: "num" }, x.progress >= 1 || checking ? "" : eta(x.eta)),
+      el("td", { class: "num" }, x.progress >= 1 || checking || cut ? "" : eta(x.eta)),
       el("td", { class: "num" }, num(x.ratio || 0, 2)),
       el("td", {}, x.category || ""),
       el("td", { class: "num muted" }, date(x.added_on)));

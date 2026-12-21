@@ -269,6 +269,7 @@ const checks = {
       h1: torrent("Waits", { state: "checkingResumeData", progress: 0, eta: 8640000 }),
       h2: torrent("Read", { state: "checkingDL", progress: 0.375, eta: 8640000 }),
       h3: torrent("Here", { state: "stalledDL", progress: 0.5, eta: 600 }),
+      h4: torrent("Cut", { state: "stoppedDL", progress: 0, eta: 8640000, bolttorrent_check_paused: true }),
     }, { prefs: { locale: "ru" } });
     await p.settle();
     const row = (name) => p.app.find("tr").find((r) => r.kids[0] && r.kids[0].textContent === name);
@@ -279,6 +280,9 @@ const checks = {
     assert.ok(row("Read").find("span.bar")[0].className.includes("check"));
     assert.equal(cells("Read")[6], "");
     assert.deepEqual([cells("Here")[2], cells("Here")[6]], [" 50,0 %", "10 мин"]);
+    // its check paused midway: no 0 %, it says so
+    assert.deepEqual(cells("Cut").slice(2, 4), ["—", "Проверка на паузе"]);
+    assert.equal(cells("Cut")[6], "");
     // the side's «Checking» holds both
     const side = p.app.find("div.item").map((i) => i.textContent);
     assert.ok(side.includes("Проверяются2"), side.join("|"));

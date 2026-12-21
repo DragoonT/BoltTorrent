@@ -63,10 +63,12 @@ items into the signed update file. -->
   `amount_left` of `torrents/info` no longer show a downloaded torrent as complete (or the others as empty) before
   the check has read it, and one waiting for its check has 0 there. In `torrents/files` a file's `progress` is what
   the check has found whole of it so far, and `bolttorrent_check` says where the check is with it: `waiting`,
-  `checking`, `checked` or `unreadable`.
+  `checking`, `checked` or `unreadable`. A download whose check was paused midway has 0 there too and is
+  `stoppedDL` (its check reads every file again when it is resumed), with `bolttorrent_check_paused` set.
 - The built-in Web UI says "Waiting for check" with a dash instead of a percent for a download waiting for its
-  check, draws the bar of a check in amber, shows no time left while the files are checked, has a **Checking**
-  filter, and in a download's files shows where the check is with each: **waiting**, **checking**, **unreadable**.
+  check, and "Check paused" with a dash for one whose check was paused midway, draws the bar of a check in amber,
+  shows no time left while the files are checked, has a **Checking** filter, and in a download's files shows where
+  the check is with each: **waiting**, **checking**, **unreadable**.
 - A link from an RSS feed or a search result that hides letters which show nothing or turn the text round, or
   that is longer than 2,048 characters, is no longer opened in the browser: it could look like another address.
 
