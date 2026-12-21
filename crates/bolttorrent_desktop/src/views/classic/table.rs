@@ -1359,6 +1359,7 @@ impl ClassicView {
                         let cut = name_cut(lk.word, w - 16. - 6., window);
                         div()
                             .id(id("state"))
+                            .debug_selector(|| format!("cl-state-{h}"))
                             .min_w_0()
                             .truncate()
                             .child(lk.word)

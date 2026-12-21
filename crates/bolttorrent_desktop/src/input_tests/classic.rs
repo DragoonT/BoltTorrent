@@ -179,3 +179,37 @@ fn a_double_click_does_what_was_chosen_for_it(cx: &mut TestAppContext) {
     let h = hash.clone();
     w.wait(move |m| m.torrent(&h).unwrap().state == StateName::Paused);
 }
+
+/// A download waiting to be loaded or for its check, and one whose check was paused, say so in
+/// full in the Status column as it comes: in Russian, the longer words of the two.
+#[gpui_kit::test]
+fn the_waiting_words_read_whole_in_the_status_column(cx: &mut TestAppContext) {
+    use crate::{api::Torrent, i18n::Lang};
+    let _lang = crate::i18n::TEST_LOCK.lock();
+    crate::i18n::set_lang(Lang::Ru);
+    let loads = |t: &Torrent| t.state == StateName::Loading;
+    let waits = |t: &Torrent| t.check_waits();
+    for (scenario, like, word) in [
+        (Scenario::Loading, loads as fn(&Torrent) -> bool, "Ждёт загрузки"),
+        (Scenario::Checks, waits, "Ждёт проверки"),
+        (Scenario::Checks, crate::present::check_paused, "Пауза проверки"),
+    ] {
+        let mut w = open_with(cx, Look::Classic, scenario, Prefs::default(), StartOptions::default());
+        w.cx.simulate_resize(gpui_kit::size(px(1480.), px(1000.)));
+        w.frames(2);
+        let hash = w.read(|m| {
+            let t = m.list_torrents().into_iter().find(|t| like(t));
+            t.map(|t| t.info_hash.clone())
+        });
+        let sel: &'static str = format!("cl-state-{}", hash.expect(word)).leak();
+        w.tick_until(&format!("«{word}» is drawn"), |w| w.drawn(sel));
+        let drawn = w.cx.debug_bounds(sel).unwrap().size.width;
+        let whole = w.cx.update(|window, _| {
+            let size = crate::theme::fs(12.5);
+            crate::views::tablo::text_width(window, word, size, gpui_kit::FontWeight::NORMAL)
+        });
+        // As wide as the whole word: neither cut nor another word.
+        assert!((drawn - px(whole)).abs() <= px(1.), "«{word}» is cut: {drawn:?} of {whole}");
+    }
+    crate::i18n::set_lang(Lang::En);
+}

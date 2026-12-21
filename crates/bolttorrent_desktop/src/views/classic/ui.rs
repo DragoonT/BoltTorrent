@@ -252,9 +252,10 @@ pub fn look_of(t: &Torrent, p: &Palette) -> Look {
             dim: true,
             ..l(p.green, "circle-check", L("Completed", "Завершён"))
         },
-        // Issue #9: its check stands where it was paused, and starts over when resumed.
+        // Issue #9: its check stands where it was paused, and starts over when resumed. The
+        // short Russian word fits the Status column as «Пауза» does.
         StateName::Paused if crate::present::check_paused(t) => {
-            l(p.gray, "circle-pause", L("Check paused", "Проверка на паузе"))
+            l(p.gray, "circle-pause", L("Check paused", "Пауза проверки"))
         }
         StateName::Paused if t.finished => Look {
             dim: true,
