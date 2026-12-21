@@ -1367,6 +1367,11 @@ mod tests {
         assert_eq!(check_now(&t), None);
         assert_eq!(check_aside(&t), Some(("Waiting for check", "in the line of checks")));
         assert_eq!(line(&t, None), "waiting for check · in the line of checks");
+        // Air's torrents wait in the same line and say the same (issue #17).
+        let mut air = t.clone();
+        air.kind = Kind::Air;
+        assert!(air.check_waits() && share_unknown(&air));
+        assert_eq!(line(&air, None), "waiting for check · in the line of checks");
         // Its check runs: the fraction is how far it read.
         t.check_fraction = Some(0.3);
         assert!(!share_unknown(&t) && check_aside(&t).is_none());
