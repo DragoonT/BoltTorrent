@@ -23,6 +23,8 @@ items into the signed update file. -->
 
 ### Fixed
 
+- Classic and the Web API leave torrents that are still opening or checking out of Completed.
+  Unknown progress at startup appears as a dash. The Russian labels distinguish opening the list from downloading.
 - Number fields in Settings now grow to fit longer units, leaving room for the value and the cursor.
 - You can drag the scrollbar in Classic and Tablo, even in lists with thousands of torrents.
   Click above or below the thumb to move one page.

@@ -331,6 +331,36 @@ const checks = {
     assert.equal(p.app.querySelector("span.startup"), null);
     assert.doesNotMatch(p.js("V.status.textContent"), /null/);
   },
+
+  // Issue #24: «Ждёт загрузки» and «Загружаем торренты» read as downloading; a torrent not opened
+  // or checked in this run is not «Готовые»; an unfinished one not opened yet has no 0 %.
+  async "a start opens torrents, and those not looked at yet are not completed"() {
+    const p = page({
+      h1: torrent("Opened", { state: "stalledUP", progress: 1 }),
+      h2: torrent("Done, not open", { state: "checkingResumeData", progress: 1, bolttorrent_waits: "load" }),
+      h3: torrent("Half, not open", { state: "checkingResumeData", progress: 0, bolttorrent_waits: "load" }),
+      h4: torrent("Checked now", { state: "checkingUP", progress: 0.4 }),
+    }, { prefs: { locale: "ru" } });
+    await p.settle();
+    const row = (name) => p.app.find("tr").find((r) => r.kids[0] && r.kids[0].textContent === name);
+    const cells = (name) => row(name).kids.map((c) => c.textContent);
+    assert.deepEqual(cells("Done, not open").slice(2, 4), [" 100,0 %", "Ещё не открыт"]);
+    assert.deepEqual(cells("Half, not open").slice(2, 4), ["—", "Ещё не открыт"]);
+    const state = cells("Half, not open")[3];
+    const side = p.app.find("div.item").map((i) => i.textContent);
+    assert.ok(side.includes("Готовые1"), side.join("|"));
+    assert.ok(side.includes("Проверяются3"), side.join("|"));
+    p.js("S.filter = 'completed'; render()");
+    assert.deepEqual(p.js("visible().map((x) => x.name)"), ["Opened"]);
+    p.js(`S.server.bolt_startup = { step: "loading", done: 65, total: 3164, progress: 0.02, waiting_to_load: 3099 };
+      render()`);
+    const part = p.app.querySelector("span.startup");
+    assert.equal(part.textContent, "Открываем торренты 65 / 3164 · 2%");
+    assert.equal(part.attrs.title, "ещё не открыты 3099");
+    for (const words of [part.textContent, part.attrs.title, state]) {
+      assert.doesNotMatch(words, /загру/i);
+    }
+  },
 };
 
 (async () => {

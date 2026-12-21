@@ -43,7 +43,8 @@ pub fn state_word(t: &Torrent) -> &'static str {
         StateName::Error => L("error", "ошибка"),
         StateName::WaitingAdapter => L("waiting for adapter", "ждёт адаптер"),
         StateName::WaitingNetwork => L("waiting for network", "ждёт сеть"),
-        StateName::Loading => L("waiting to load", "ждёт загрузки"),
+        // Issue #24: «загрузка» reads as downloading in Russian; BoltTorrent opens its own list.
+        StateName::Loading => L("waiting to load", "ещё не открыт"),
     }
 }
 
@@ -112,11 +113,13 @@ pub fn check_paused(t: &Torrent) -> bool {
     t.state == StateName::Paused && t.check.is_some()
 }
 
-/// What is on disk waits for a check: its turn has not come, or the check was paused midway. No
-/// share of it is shown then, neither the last one nor 0 %: a dash, and the words of
-/// [`check_aside`].
+/// What is on disk waits for a check: its turn has not come, or the check was paused midway; or
+/// a download unfinished last time is not opened yet at a start (issue #24: the list keeps
+/// whether it was finished, not how much of it is here, and the engine sends 0). No share of it
+/// is shown then, neither the last one nor 0 %: a dash, and the words of [`check_aside`] or
+/// [`line`].
 pub fn share_unknown(t: &Torrent) -> bool {
-    t.check_waits() || check_paused(t)
+    t.check_waits() || check_paused(t) || (t.state == StateName::Loading && !t.finished)
 }
 
 /// A time left would mean nothing now: a dash for it, not the ∞ of a download that stands for
@@ -321,6 +324,11 @@ pub fn line(t: &Torrent, queue_no: Option<u32>) -> String {
                     format!("downloaded · shared {c}"),
                     format!("скачано · роздано {c}"),
                 )
+            } else if share_unknown(t) {
+                // Issue #24: what comes once it is open (it downloads on), not a «0 B of» that
+                // reads as lost.
+                let size = bytes(t.selected_bytes);
+                l2(format!("not finished · {size}"), format!("не докачан · {size}"))
             } else {
                 of(t.progress_bytes, t.selected_bytes)
             })
@@ -426,7 +434,7 @@ pub fn startup_text(s: &Startup) -> String {
         (StartupStep::Opening, Lang::En) => "Opening the network…".to_owned(),
         (StartupStep::Opening, Lang::Ru) => "Открываем сеть…".to_owned(),
         (StartupStep::Loading, Lang::En) => format!("Loading torrents {done} / {total} · {part}"),
-        (StartupStep::Loading, Lang::Ru) => format!("Загружаем торренты: {done} из {total} · {part}"),
+        (StartupStep::Loading, Lang::Ru) => format!("Открываем торренты: {done} из {total} · {part}"),
         (StartupStep::Checking, Lang::En) => format!("Checking torrents {done} / {total} · {part}"),
         (StartupStep::Checking, Lang::Ru) => format!("Проверяем торренты: {done} из {total} · {part}"),
     }
@@ -463,7 +471,7 @@ pub fn startup_details(s: &Startup) -> String {
         now.push(format!("{} {name}", L("now:", "сейчас:")));
     }
     let where_ = [
-        (s.load_waiting, L("waiting to load", "ждут загрузки")),
+        (s.load_waiting, L("waiting to load", "ещё не открыты")),
         (s.check_waiting, L("waiting for check", "ждут проверки")),
         (s.checking, L("checking", "проверяются")),
         (s.ready, L("ready", "готовы")),
@@ -745,7 +753,7 @@ fn ru_part(s: &str) -> Option<String> {
         ),
         (
             "The download waits for its turn to load. Try again in a moment",
-            "Загрузка ждёт своей очереди при запуске. Попробуйте чуть позже",
+            "Торрент ещё не открыт после запуска. Попробуйте чуть позже",
         ),
         ("Torrent is not running", "Раздача не запущена"),
         ("Torrent is still being checked", "Раздача ещё проверяется"),
@@ -1335,17 +1343,47 @@ mod tests {
     }
 
     /// A download not loaded yet at a start says so in its row, as one waiting for its check does,
-    /// and keeps what it had: its share is known, unlike that of a check that has not run.
+    /// and what comes once it is open. A finished one keeps what it had; of an unfinished one the
+    /// list kept no share (the engine sends 0): a dash, not «0 B of 922 MB» (issue #24). In
+    /// Russian it is «ещё не открыт», not «ждёт загрузки», which reads as waiting to download.
     #[test]
-    fn a_download_waiting_to_load_says_so_and_keeps_its_numbers() {
+    fn a_download_waiting_to_load_says_so_and_what_comes_next() {
         let _g = TEST_LOCK.lock();
         set_lang(Lang::En);
         let mut t = crate::views::list::sort::tests::torrent("a", Kind::Intake, StateName::Loading);
-        (t.selected_bytes, t.progress_bytes) = (922 << 20, 378 << 20);
-        assert_eq!(line(&t, None), "waiting to load · 378\u{a0}MB of 922\u{a0}MB");
+        (t.selected_bytes, t.progress_bytes, t.finished) = (922 << 20, 0, false);
+        assert!(share_unknown(&t) && no_time_left(&t));
+        assert_eq!(line(&t, None), "waiting to load · not finished · 922\u{a0}MB");
         set_lang(Lang::Ru);
-        assert_eq!(line(&t, None), "ждёт загрузки · 378\u{a0}МБ из 922\u{a0}МБ");
+        assert_eq!(line(&t, None), "ещё не открыт · не докачан · 922\u{a0}МБ");
+        (t.progress_bytes, t.finished, t.uploaded_bytes) = (922 << 20, true, 0);
+        assert!(!share_unknown(&t));
+        assert!(line(&t, None).starts_with("ещё не открыт · скачано · роздано "), "{}", line(&t, None));
         set_lang(Lang::En);
+        assert!(line(&t, None).starts_with("waiting to load · downloaded · shared "));
+    }
+
+    /// Issue #24: the start says it opens its own list, in words no Russian reader takes for
+    /// downloading («Загружаем торренты» did).
+    #[test]
+    fn the_start_opens_torrents_and_never_says_it_downloads_them() {
+        let _g = TEST_LOCK.lock();
+        let s = Startup {
+            step: StartupStep::Loading,
+            done: 65,
+            total: 3164,
+            load_waiting: 3099,
+            ..Startup::default()
+        };
+        set_lang(Lang::Ru);
+        let (text, details) = (startup_text(&s), startup_details(&s));
+        set_lang(Lang::En);
+        assert!(text.starts_with("Открываем торренты: 65 из 3164 · "), "{text}");
+        assert_eq!(details, "Ещё не открыты 3099");
+        for words in [text, details] {
+            assert!(!words.to_lowercase().contains("загруз"), "{words}");
+        }
+        assert!(startup_text(&s).starts_with("Loading torrents 65 / 3164 · "));
     }
 
     /// A check that waits for its turn, or was paused midway, shows no share of the files: not

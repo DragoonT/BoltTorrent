@@ -296,7 +296,9 @@ impl Status {
             }
             Status::Downloading => t.state == S::Downloading || (t.state == S::Moving && !t.finished),
             Status::Seeding => t.state == S::Seeding,
-            Status::Completed => complete(t),
+            // Issue #24: not one still to be opened or checked in this run, whatever the list
+            // said of it last time: «Проверка, перенос» holds those.
+            Status::Completed => complete(t) && !unverified(t),
             Status::Paused => matches!(t.state, S::Paused | S::Done),
             Status::Queued => matches!(t.state, S::Queued | S::WaitingAdapter | S::WaitingNetwork),
             // Not loaded yet at a start: qBittorrent shows that under "Checking" too.
@@ -313,6 +315,12 @@ pub fn complete(t: &Torrent) -> bool {
             && t.progress_bytes >= t.selected_bytes
             && !t.state.on_files()
             && t.state != StateName::Error)
+}
+
+/// What is on disk is not confirmed in this run yet: the torrent is not opened at a start, its
+/// check waits or runs, or was paused midway. Its files may be whole by the list, not by a look.
+pub fn unverified(t: &Torrent) -> bool {
+    matches!(t.state, StateName::Loading | StateName::Checking) || crate::present::check_paused(t)
 }
 
 /// The site of a tracker host, the way a sidebar groups them: "bt4.example.net" → "example.net".
@@ -1629,5 +1637,39 @@ mod tests {
         assert!(!Status::Completed.passes(&broken) && Status::Errors.passes(&broken));
         let wait = torrent("w", Kind::Air, StateName::WaitingAdapter);
         assert!(Status::Queued.passes(&wait) && Status::All.passes(&wait));
+    }
+
+    /// Issue #24: a finished torrent not opened yet at a start, or whose check waits, runs or was
+    /// paused midway, is not «Завершены» (482 of them were, each with a dash for its share): it
+    /// is under «Проверка, перенос» until its check passes.
+    #[test]
+    fn completed_holds_only_what_this_run_has_looked_at() {
+        use crate::api::{CheckPhase, CheckRow};
+        let mut seeding = torrent("s", Kind::Intake, StateName::Seeding);
+        (seeding.finished, seeding.progress_bytes) = (true, seeding.selected_bytes);
+        assert!(Status::Completed.passes(&seeding));
+        let waiting = CheckRow {
+            phase: CheckPhase::Waiting,
+            file: None,
+        };
+        let not_yet = |state: StateName, check: Option<CheckRow>, fraction: Option<f32>| {
+            let mut t = seeding.clone();
+            (t.state, t.check, t.check_fraction) = (state, check, fraction);
+            t
+        };
+        for (what, t) in [
+            ("not opened", not_yet(StateName::Loading, None, None)),
+            ("waiting for check", not_yet(StateName::Checking, Some(waiting.clone()), None)),
+            ("being checked", not_yet(StateName::Checking, Some(waiting.clone()), Some(0.4))),
+            ("check paused", not_yet(StateName::Paused, Some(waiting.clone()), None)),
+        ] {
+            assert!(complete(&t), "{what}: the list says it is whole");
+            assert!(!Status::Completed.passes(&t), "{what}: not completed yet");
+            let checking = Status::Checking.passes(&t) || Status::Paused.passes(&t);
+            assert!(checking, "{what}: shown elsewhere");
+        }
+        // Paused after its check passed: completed, as before.
+        let paused = not_yet(StateName::Paused, None, None);
+        assert!(Status::Completed.passes(&paused));
     }
 }

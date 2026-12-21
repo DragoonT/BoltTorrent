@@ -76,7 +76,7 @@ pub fn group_of(by: GroupBy, t: &Torrent, now: u64) -> (u8, String) {
                 S::Checking | S::Moving => (2, L("Checking and moving", "Проверка и перенос")),
                 S::Queued => (3, L("Queued", "В очереди")),
                 S::WaitingAdapter | S::WaitingNetwork => (4, L("Waiting", "Ждут сеть")),
-                S::Loading => (4, L("Waiting to load", "Ждут загрузки")),
+                S::Loading => (4, L("Waiting to load", "Ещё не открыты")),
                 S::Paused => (5, L("Paused", "На паузе")),
                 S::Done => (6, L("Completed", "Завершены")),
                 S::Error => (7, L("Errors", "Ошибки")),

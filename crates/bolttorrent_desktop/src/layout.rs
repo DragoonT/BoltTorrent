@@ -288,7 +288,7 @@ impl Column {
             Column::Name => 0.,
             Column::Size => 66.,
             Column::Progress => 128.,
-            // «Ждёт проверки», «Ждёт загрузки», "Waiting for check" read whole beside their
+            // «Ждёт проверки», «Ещё не открыт», "Waiting for check" read whole beside their
             // icon; no wider, or a 1200 px window loses Seeds.
             Column::Status => 128.,
             Column::Seeds => 62.,

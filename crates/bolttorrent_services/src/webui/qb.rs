@@ -597,11 +597,12 @@ pub fn filter_matches(filter: &str, obj: &Map<String, Value>) -> bool {
         state,
         "uploading" | "stalledUP" | "checkingUP" | "queuedUP" | "forcedUP"
     );
+    // Issue #24: not while its files are checked (checkingUP) or wait to be opened or checked
+    // (checkingResumeData): whole by the list, not yet by a look in this run.
     let completed = matches!(
         state,
         "uploading"
             | "stalledUP"
-            | "checkingUP"
             | "stoppedUP"
             | "pausedUP"
             | "queuedUP"
@@ -805,6 +806,31 @@ mod tests {
         assert!(filter_matches("active", &o("stalledUP", 3)));
         assert!(filter_matches("inactive", &o("stalledUP", 0)));
         assert!(filter_matches("errored", &o("missingFiles", 0)));
+    }
+
+    /// Issue #24: `filter=completed` leaves out a finished torrent whose files are not looked at
+    /// in this run yet: not opened at a start, waiting for its check or being checked. «Checking»
+    /// holds those.
+    #[test]
+    fn completed_leaves_out_what_is_not_checked_yet() {
+        let info = StaticInfo::default();
+        let finished = |state: SeedState| {
+            let mut t = row(state);
+            (t.finished, t.progress_bytes) = (true, t.selected_bytes);
+            t
+        };
+        let json_of = |t: &TorrentRow| torrent_json(t, &info, 0, 0, 0);
+        assert!(filter_matches("completed", &json_of(&finished(SeedState::Seeding))));
+        assert!(filter_matches("completed", &json_of(&finished(SeedState::Paused))));
+        for state in [
+            SeedState::LoadWaiting,
+            SeedState::CheckWaiting,
+            SeedState::Checking { fraction: 0.4 },
+        ] {
+            let m = json_of(&finished(state.clone()));
+            assert!(!filter_matches("completed", &m), "{state:?}: {}", m["state"]);
+            assert!(filter_matches("checking", &m), "{state:?}");
+        }
     }
 
     #[test]
