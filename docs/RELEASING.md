@@ -34,7 +34,7 @@ For maintainers. A release is a tag; GitHub Actions builds it, signs it and leav
    changelogs agree, runs the tests on Windows and on a Mac, builds and packs both, signs, checks the signature with the keys
    built into the app, and makes a **draft** release. If a job fails for a reason outside the code,
    press **Re-run failed jobs**: what is built already stays.
-6. Open the draft, try `bolttorrent-setup.exe` from it (and the `.dmg` on a Mac), press **Publish release**. Keep **Set as the latest
+6. Open the draft, try `bolttorrent-setup.exe` from it (and each `.dmg` on a matching Mac), press **Publish release**. Keep **Set as the latest
    release** on: installed copies look only at the latest one.
 7. `py -3.12 -I -X utf8 tools/github_tasks.py released 2.2.0 --notes notes.json`: every issue done in the version
    gets the status Done and its own note from `notes.json` (`{"12": "…"}`, where `{url}` becomes the release link), every
@@ -95,10 +95,12 @@ the tag, give `-Ref` the commit that has them.
 
 ## The Mac app
 
-The job `mac` runs `tools/mac/build.sh --universal --dmg --sign -`: one app for Apple silicon and Intel in
-`bolttorrent-macos-universal.dmg` (one name for every version, like the installer: the README's button links
-`releases/latest/download/` with it). It does not update itself: like a portable copy it reads the same
-signed file and says that a version is out.
+The `mac` job runs `tools/mac/build.sh --arch <arch> --dmg --sign -` for each processor. It publishes
+`bolttorrent-macos-arm64.dmg` for Apple silicon and `bolttorrent-macos-x86_64.dmg` for Intel. Both names stay
+the same across releases so the README can link to them under `releases/latest/download/`. Both apps read
+the same signed update file and tell you when a new version is available. You replace the app yourself.
+
+For a local build that runs on both processors, use `tools/mac/build.sh --universal --dmg`.
 
 The window of the disk image is drawn by `tools/mac/dmg/draw.py` (run it after a change; the pictures are in the
 repository) and laid out by `tools/mac/dmg/make.py`; both take the places from `layout.py`. A release has the English
