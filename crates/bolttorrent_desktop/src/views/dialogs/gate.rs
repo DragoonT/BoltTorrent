@@ -410,7 +410,7 @@ impl GateView {
         self.menus = Menus::default();
         self.opts_open = None;
         self.root_said = None;
-        self.names.reset(None);
+        self.names.reset(None, "");
         if let Some(i) = &self.inputs {
             i.link.update(cx, |s, cx| s.set_value("", window, cx));
             i.mask.update(cx, |s, cx| s.set_value("", window, cx));
@@ -462,7 +462,8 @@ impl GateView {
                         if !same {
                             // Another torrent: «Имя папки» takes its name, the files theirs.
                             this.root_said = None;
-                            this.names.reset(Some(&p));
+                            let ending = this.ending(cx);
+                            this.names.reset(Some(&p), &ending);
                         } else {
                             this.names.look_again();
                         }
@@ -567,11 +568,17 @@ impl GateView {
         true
     }
 
+    /// What unfinished files end in (Settings → Downloads): no file can be named so.
+    fn ending(&self, cx: &App) -> String {
+        let snap = self.model.read(cx).snap.as_ref();
+        snap.map(|s| s.settings.incomplete_suffix.clone()).unwrap_or_default()
+    }
+
     fn set_source(&mut self, s: Source, cx: &mut Context<Self>) {
         self.source = Some(s);
         self.sel.clear();
         self.last_hash = None;
-        self.names.reset(None);
+        self.names.reset(None, "");
         self.toggled.clear();
         self.load(cx);
         cx.notify();

@@ -11,18 +11,22 @@ use std::{
 
 use anyhow::{Context, ensure};
 
-use crate::{disk::validate_file_name, preflight::Metainfo};
+use crate::{
+    disk::{Endings, checked_suffix, names_of, validate_file_name_with},
+    preflight::Metainfo,
+};
 
 /// What renaming `from` (a file's path, or a folder: the path shared by the files under it) to
 /// `new_name` changes among `files` (index, path): the new path of every file it moves. Refused
 /// when the name is not valid or when two files would end up with the same path (Windows ignores
-/// case), or a file where a folder is.
+/// case), or a file where a folder is. `ending` marks the unfinished files: no name ends in it.
 pub(crate) fn plan(
     files: &[(usize, &[String])],
     from: &[String],
     new_name: &str,
+    ending: &str,
 ) -> anyhow::Result<Vec<(usize, Vec<String>)>> {
-    validate_file_name(new_name)?;
+    validate_file_name_with(new_name, ending)?;
     let moved = moved(files, from, |_| new_name.to_owned())?;
     if from.last().is_some_and(|name| name == new_name) {
         return Ok(Vec::new());
@@ -93,6 +97,7 @@ fn no_clash(files: &[(usize, &[String])], moved: &[(usize, Vec<String>)]) -> any
 pub(crate) fn for_add(
     meta: &Metainfo,
     asked: BTreeMap<usize, Vec<String>>,
+    ending: &str,
 ) -> anyhow::Result<BTreeMap<usize, Vec<String>>> {
     let mut chosen = BTreeMap::new();
     for (index, path) in asked {
@@ -106,7 +111,7 @@ pub(crate) fn for_add(
             .context("No such file or folder in the torrent")?;
         for (name, own) in path.iter().zip(own) {
             if name != own {
-                validate_file_name(name)?;
+                validate_file_name_with(name, ending)?;
             }
         }
         if path != *own {
@@ -130,6 +135,8 @@ pub struct FileNames {
     own: BTreeMap<usize, Vec<String>>,
     /// Only those that differ from the torrent's own (`AddOptions::renames`).
     chosen: BTreeMap<usize, Vec<String>>,
+    /// What marks the unfinished files, when it is not the usual one.
+    ending: Option<String>,
 }
 
 impl FileNames {
@@ -137,7 +144,14 @@ impl FileNames {
         Self {
             own: files.into_iter().collect(),
             chosen: BTreeMap::new(),
+            ending: None,
         }
+    }
+
+    /// The ending unfinished files get (`Settings::incomplete_suffix`): no name can end in it.
+    pub fn with_ending(mut self, ending: &str) -> Self {
+        self.ending = Some(ending.to_owned());
+        self
     }
 
     /// The files that have another path than the torrent's own, with it.
@@ -170,7 +184,7 @@ impl FileNames {
             no_clash(&files, &back)?;
             back
         } else {
-            plan(&files, at, new_name)?
+            plan(&files, at, new_name, checked_suffix(self.ending.as_deref()))?
         };
         self.take(moved);
         Ok(())
@@ -249,10 +263,15 @@ pub fn stem_len(name: &str) -> usize {
 const ASK_UP_TO: usize = 4;
 
 /// Which of `files` (index, path) lie in `folder` already under the names they are to get, or
-/// under the ones of their unfinished parts, with the size they have there. A download put there
+/// under the ones of their unfinished parts (`ending`), with the size they have there. A download put there
 /// checks them, keeps what is its own and writes over the rest. Waits for the disk; what it cannot
 /// see counts as not there.
-pub fn already_there(folder: &Path, files: &[(usize, Vec<String>)]) -> Vec<(usize, u64)> {
+pub fn already_there(
+    folder: &Path,
+    files: &[(usize, Vec<String>)],
+    ending: &str,
+) -> Vec<(usize, u64)> {
+    let endings = Endings::only(checked_suffix(Some(ending)));
     if !std::fs::metadata(folder).is_ok_and(|m| m.is_dir()) {
         return Vec::new();
     }
@@ -270,7 +289,7 @@ pub fn already_there(folder: &Path, files: &[(usize, Vec<String>)]) -> Vec<(usiz
         };
         if names.len() <= ASK_UP_TO {
             there.extend(names.into_iter().filter_map(|(index, name)| {
-                let both = crate::disk::names_of(&dir.join(name), &Default::default());
+                let both = names_of(&dir.join(name), &endings);
                 Some((index, both.into_iter().find_map(is_there)?))
             }));
             continue;
@@ -283,7 +302,7 @@ pub fn already_there(folder: &Path, files: &[(usize, Vec<String>)]) -> Vec<(usiz
             .filter_map(|e| Some(as_compared(e.file_name().to_str()?)))
             .collect();
         for (index, name) in names {
-            let both = crate::disk::names_of(Path::new(name), &Default::default());
+            let both = names_of(Path::new(name), &endings);
             let found = both
                 .iter()
                 .filter(|n| on_disk.contains(&as_compared(&n.to_string_lossy())))
@@ -447,6 +466,18 @@ mod tests {
     }
 
     #[test]
+    fn the_chosen_ending_of_unfinished_files_is_kept_free_and_looked_for() {
+        let mut names = FileNames::new([(0, path("one.bin"))]).with_ending(".part");
+        assert!(names.rename(&path("one.bin"), "two.part").is_err());
+        names.rename(&path("one.bin"), "two.bin").unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("two.bin.part"), b"abc").unwrap();
+        let files = [(0, path("two.bin"))];
+        assert_eq!(already_there(dir.path(), &files, ".part"), [(0, 3)]);
+        assert!(already_there(dir.path(), &files, ".!qB").is_empty());
+    }
+
+    #[test]
     fn files_already_in_the_folder_are_found_by_their_new_names() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
@@ -457,7 +488,7 @@ mod tests {
         }
         let look = |files: &[&str]| {
             let files: Vec<_> = files.iter().enumerate().map(|(i, f)| (i, path(f))).collect();
-            already_there(root, &files)
+            already_there(root, &files, ".!qB")
         };
         assert_eq!(look(&["one.bin", "sub/two.bin", "gone/x"]), [(0, 3), (1, 5)]);
         // Enough of them in one folder: it is read once, and says the same.
@@ -467,6 +498,6 @@ mod tests {
             assert_eq!(look(&["ONE.bin"]), [(0, 3)]);
             assert_eq!(look(&["x1", "ONE.bin", "x2", "x3", "x5"]), [(1, 3)]);
         }
-        assert!(already_there(&root.join("nowhere"), &[(0, path("one.bin"))]).is_empty());
+        assert!(already_there(&root.join("nowhere"), &[(0, path("one.bin"))], ".!qB").is_empty());
     }
 }

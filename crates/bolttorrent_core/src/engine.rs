@@ -3757,7 +3757,12 @@ impl Shared {
             .flatten();
         // Names chosen before the add (issue #40), checked before anything is made. The masks of
         // the excluded names and of the categories go by the torrent's own.
-        let renames = crate::names::for_add(&meta, std::mem::take(&mut req.opts.renames))?;
+        let ending = self.store.lock().settings.incomplete_suffix.clone();
+        let renames = crate::names::for_add(
+            &meta,
+            std::mem::take(&mut req.opts.renames),
+            crate::disk::checked_suffix(Some(&ending)),
+        )?;
         ensure!(
             req.kind == Kind::Intake || renames.is_empty(),
             "Files seeded in Air are never renamed. Air seeds your originals as they are"

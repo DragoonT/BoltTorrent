@@ -92,10 +92,11 @@ impl Names {
         }
     }
 
-    /// Another torrent, or none: `preview`'s own names.
-    pub(super) fn reset(&mut self, preview: Option<&Preview>) {
+    /// Another torrent, or none: `preview`'s own names. `ending` marks unfinished files.
+    pub(super) fn reset(&mut self, preview: Option<&Preview>, ending: &str) {
         let files = preview.into_iter().flat_map(|p| &p.files);
-        self.files = FileNames::new(files.map(|f| (f.index as usize, f.path.clone())));
+        self.files = FileNames::new(files.map(|f| (f.index as usize, f.path.clone())))
+            .with_ending(ending);
         self.folders.clear();
         self.last = None;
         self.look_again();
@@ -640,7 +641,8 @@ impl GateView {
             let call = this.update(cx, |this, cx| {
                 (this.names.question == question).then(|| {
                     let files = this.listed.files.iter().map(|f| (f.index, f.path.clone()));
-                    this.model.read(cx).backend().already_there(folder, files.collect())
+                    let ending = this.ending(cx);
+                    this.model.read(cx).backend().already_there(folder, files.collect(), ending)
                 })
             });
             let Ok(Some(call)) = call else { return };

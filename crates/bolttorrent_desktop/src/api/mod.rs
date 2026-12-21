@@ -58,10 +58,10 @@ pub enum BackendEvent {
 }
 
 /// `Backend::already_there`: what is on the disk. Waits for the drive.
-fn already_there(folder: &str, files: Vec<(u32, Vec<String>)>) -> Vec<(u32, u64)> {
+fn already_there(folder: &str, files: Vec<(u32, Vec<String>)>, ending: &str) -> Vec<(u32, u64)> {
     let files: Vec<(usize, Vec<String>)> =
         files.into_iter().map(|(index, path)| (index as usize, path)).collect();
-    let there = bolttorrent_core::names::already_there(folder.as_ref(), &files);
+    let there = bolttorrent_core::names::already_there(folder.as_ref(), &files, ending);
     there.into_iter().map(|(index, size)| (index as u32, size)).collect()
 }
 
@@ -160,7 +160,12 @@ pub trait Backend: Send + Sync + 'static {
     fn free_space(&self, path: &str) -> Call<Option<u64>>;
     /// Which of `files` (index, path) lie in `folder` already, by these names or by the ones of
     /// unfinished files, with their size there (`bolttorrent_core::names::already_there`).
-    fn already_there(&self, folder: String, files: Vec<(u32, Vec<String>)>) -> Call<Vec<(u32, u64)>>;
+    fn already_there(
+        &self,
+        folder: String,
+        files: Vec<(u32, Vec<String>)>,
+        ending: String,
+    ) -> Call<Vec<(u32, u64)>>;
     /// Opens the folder (or selects the file) in Explorer.
     fn reveal(&self, path: &str) -> Call<()>;
     fn cancel_after_done(&self) -> Call<()>;

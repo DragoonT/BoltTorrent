@@ -377,7 +377,7 @@ pub(crate) fn plan_rename(
 ) -> anyhow::Result<Vec<(usize, Vec<String>)>> {
     let files: Vec<(usize, &[String])> =
         meta.files.iter().map(|f| (f.index, f.path.as_slice())).collect();
-    crate::names::plan(&files, from, new_name)
+    crate::names::plan(&files, from, new_name, &meta.endings.now)
 }
 
 /// A file of the torrent: where it belongs and where it is now.
