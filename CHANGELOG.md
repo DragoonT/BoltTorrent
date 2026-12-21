@@ -131,6 +131,7 @@ items into the signed update file. -->
 - The Web API's `torrents/trackers` gives full tracker addresses, as qBittorrent does, so a script can send them
   back to `editTracker` and `removeTrackers`. The window, the logs and the built-in web page still hide the keys.
 - In Classic, “Add an HTTP source…” under a torrent's trackers now opens the HTTP sources tab.
+- With less motion on, the arrow keys work in the list again after you close a question or another dialog.
 
 ## 2.5.0 — 2026-12-21
 

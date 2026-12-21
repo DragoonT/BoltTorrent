@@ -174,10 +174,13 @@ impl DialogFocus {
             window.defer(cx, move |window, cx| window.focus(&h, cx));
         } else if let Some(back) = self.restore.take() {
             // Unless another dialog opened in the same frame took the focus (the add dialog
-            // handing several links to «Add links»): the focus stays where it went.
+            // handing several links to «Add links»): the focus stays where it went. With less
+            // motion the card is gone at once and the window itself has taken the focus from it
+            // (`AppView`): it goes back from there too, or the arrows would not reach the list.
             let was = window.focused(cx);
             window.defer(cx, move |window, cx| {
-                if window.focused(cx) == was {
+                let now = window.focused(cx);
+                if now == was || now.is_some_and(|f| f.contains(&back, window)) {
                     window.focus(&back, cx);
                 }
             });
