@@ -19,6 +19,7 @@ const T = {
     stopped: "Stopped", active: "Active", inactive: "Inactive", stalled: "Stalled", errored: "Errors",
     checking: "Checking", fileWaiting: "waiting", fileReading: "checking", fileUnreadable: "unreadable",
     checkPaused: "Check paused",
+    restWaits: "waiting for check", restStands: "not checked yet", restChecked: "checking files",
     none: "None", name: "Name", size: "Size", progress: "Progress", state: "State", down: "Down",
     up: "Up", eta: "ETA", ratio: "Ratio", category: "Category", added: "Added", general: "General",
     trackers: "Trackers", peers: "Peers", files: "Files", savePath: "Save path", links: "Links (one a line)",
@@ -62,6 +63,7 @@ const T = {
     inactive: "Неактивные", stalled: "Простаивают", errored: "С ошибками", none: "Без категории",
     checking: "Проверяются", fileWaiting: "ждёт", fileReading: "проверяется", fileUnreadable: "не читается",
     checkPaused: "Проверка на паузе",
+    restWaits: "ждут проверки", restStands: "ещё не проверено", restChecked: "проверка файлов",
     name: "Название", size: "Размер", progress: "Готово", state: "Состояние", down: "Приём",
     up: "Отдача", eta: "Осталось", ratio: "Рейтинг", category: "Категория", added: "Добавлен",
     general: "Общее", trackers: "Трекеры", peers: "Пиры", files: "Файлы", savePath: "Папка",
@@ -147,7 +149,20 @@ function stateLabel(x) {
   if (x.bolttorrent_check_paused === true) return t("checkPaused");
   const waits = (WAITS[lang] || WAITS.en)[x.bolttorrent_waits];
   if (x.state === "checkingResumeData" && waits) return waits;
-  return (STATES[lang] || STATES.en)[x.state] || x.state;
+  return ((STATES[lang] || STATES.en)[x.state] || x.state) + restLabel(x);
+}
+
+// Issue #32: it downloads what is missing while its files on the disk wait for their check, or
+// while they are read: how much of them, or how far the check is.
+function restLabel(x) {
+  if (!(x.bolttorrent_unchecked > 0)) return "";
+  const read = x.bolttorrent_unchecked_progress;
+  if (typeof read === "number") {
+    const far = `${num(read * 100, 0)} %`;
+    return x.state === "checkingDL" ? ` ${far}` : `, ${t("restChecked")} ${far}`;
+  }
+  const word = x.state === "stoppedDL" || x.state === "queuedDL" ? "restStands" : "restWaits";
+  return `, ${size(x.bolttorrent_unchecked)} ${t(word)}`;
 }
 
 // The files are checked (`progress` is how far the check read) or wait for a check (nothing is
@@ -475,12 +490,14 @@ function renderList() {
     // (a finished one keeps its 100 %; of the rest the list kept no share, issue #24): nothing is
     // known of its files yet, 0 % would read as lost.
     const cut = x.bolttorrent_check_paused === true;
-    const unknown = cut || (x.state === "checkingResumeData" && (x.bolttorrent_waits !== "load" || !(x.progress >= 1)));
+    // What came from the peers is here for sure, whatever the check of the rest finds.
+    const rest = x.bolttorrent_unchecked > 0;
+    const unknown = !rest && (cut || (x.state === "checkingResumeData" && (x.bolttorrent_waits !== "load" || !(x.progress >= 1))));
     const p = Math.round((x.progress || 0) * 1000) / 10;
     const checking = CHECKING.includes(x.state);
     const share = unknown
       ? "—"
-      : [el("span", { class: checking ? "bar check" : "bar", title: `${num(p, 1)} %` }, el("i", { style: `width:${p}%` })), ` ${num(p, 1)} %`];
+      : [el("span", { class: checking && !rest ? "bar check" : "bar", title: `${num(p, 1)} %` }, el("i", { style: `width:${p}%` })), ` ${num(p, 1)} %`];
     return el("tr", { class: S.selected.has(x.hash) ? "sel" : "", onclick: (e) => select(x.hash, e) },
       el("td", { class: "name" }, x.name, x.bolttorrent_kind === "air" ? el("span", { class: "badge" }, t("air")) : null),
       el("td", { class: "num" }, size(x.size)),

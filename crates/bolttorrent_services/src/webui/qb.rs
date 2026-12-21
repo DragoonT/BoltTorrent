@@ -277,6 +277,8 @@ pub fn seen_complete(t: &TorrentRow, last_activity: u64, now: u64) -> u64 {
 
 pub fn progress(t: &TorrentRow) -> f64 {
     match t.state {
+        // Issue #32: what came from the peers is here, whatever the check of the rest finds.
+        _ if t.rest.is_some() => {}
         // As qBittorrent: how far the check is while the files are checked; nothing read yet
         // while it waits for its turn. The engine's own figure then is a guess from before the
         // check (all of a finished one, none of the rest).
@@ -300,6 +302,7 @@ pub fn progress(t: &TorrentRow) -> f64 {
 /// checked, as much as the check has read of them ([`progress`]).
 fn done_bytes(t: &TorrentRow) -> u64 {
     match t.state {
+        _ if t.rest.is_some() => t.progress_bytes,
         SeedState::Checking { .. } | SeedState::CheckWaiting => {
             (t.selected_bytes as f64 * progress(t)) as u64
         }
@@ -539,6 +542,13 @@ pub fn torrent_json(
             _ => Value::Null,
         },
     );
+    // Issue #32: a download that gets what is missing while its files on the disk are not checked
+    // yet: how much of them is not read, and how far their check is (null while it waits).
+    put("bolttorrent_unchecked", json!(t.rest.map_or(0, |r| r.bytes)));
+    put(
+        "bolttorrent_unchecked_progress",
+        json!(t.rest.and_then(|r| r.fraction)),
+    );
     m
 }
 
@@ -769,6 +779,47 @@ mod tests {
         );
         let loading = torrent_json(&row(SeedState::LoadWaiting), &info, 0, 0, 0);
         assert!(filter_matches("checking", &loading));
+    }
+
+    /// Issue #32: what is missing downloads while the files on the disk wait for their check or
+    /// are read. The state is a download's, and `progress` what is here for sure; with only the
+    /// check left it is a check's, and the progress does not fall back to how far that is.
+    #[test]
+    fn a_download_with_files_not_checked_yet_tells_both() {
+        use bolttorrent_core::RestRow;
+        let info = StaticInfo::default();
+        let mut t = row(SeedState::Downloading);
+        t.selected_bytes = 10_000;
+        t.progress_bytes = 2_000;
+        let told = |t: &TorrentRow| {
+            let m = torrent_json(t, &info, 0, 0, 0);
+            [
+                "state",
+                "progress",
+                "completed",
+                "amount_left",
+                "bolttorrent_unchecked",
+                "bolttorrent_unchecked_progress",
+            ]
+            .map(|k| m[k].clone())
+        };
+        let here = |state: &str, unchecked: u64, far: Value| {
+            [json!(state), json!(0.2), json!(2_000), json!(8_000), json!(unchecked), far]
+        };
+        assert_eq!(told(&t), here("stalledDL", 0, Value::Null));
+        t.rest = Some(RestRow { bytes: 5_000, fraction: None });
+        t.down_speed_bps = 10;
+        assert_eq!(told(&t), here("downloading", 5_000, Value::Null));
+        t.rest = Some(RestRow { bytes: 2_500, fraction: Some(0.5) });
+        assert_eq!(told(&t), here("downloading", 2_500, json!(0.5)));
+        t.state = SeedState::Checking { fraction: 0.5 };
+        assert_eq!(told(&t), here("checkingDL", 2_500, json!(0.5)));
+        t.rest = Some(RestRow { bytes: 5_000, fraction: None });
+        t.state = SeedState::CheckWaiting;
+        assert_eq!(told(&t), here("checkingResumeData", 5_000, Value::Null));
+        t.state = SeedState::Paused;
+        assert_eq!(told(&t), here("stoppedDL", 5_000, Value::Null));
+        assert!(!filter_matches("completed", &torrent_json(&t, &info, 0, 0, 0)));
     }
 
     #[test]

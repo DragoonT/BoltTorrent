@@ -283,6 +283,24 @@ const checks = {
     // its check paused midway: no 0 %, it says so
     assert.deepEqual(cells("Cut").slice(2, 4), ["—", "Проверка на паузе"]);
     assert.equal(cells("Cut")[6], "");
+    // one that downloads what is missing while the rest waits for its check says both, and what
+    // is here for sure (issue #32)
+    const part = { progress: 0.2, eta: 600, bolttorrent_unchecked: 5 * 1024 * 1024 };
+    const q = page({
+      h1: torrent("Waits", { state: "downloading", ...part }),
+      h2: torrent("Read", { state: "stalledDL", ...part, bolttorrent_unchecked_progress: 0.341 }),
+      h3: torrent("Only", { state: "checkingDL", ...part, bolttorrent_unchecked_progress: 0.341 }),
+      h4: torrent("Last", { state: "checkingResumeData", ...part, bolttorrent_waits: "check" }),
+      h5: torrent("Stands", { state: "stoppedDL", ...part }),
+    }, { prefs: { locale: "ru" } });
+    await q.settle();
+    const told = (name) => q.app.find("tr").find((r) => r.kids[0] && r.kids[0].textContent === name)
+      .kids.slice(2, 4).map((c) => c.textContent);
+    assert.deepEqual(told("Waits"), [" 20,0 %", "Загружается, 5,0 МБ ждут проверки"]);
+    assert.deepEqual(told("Read"), [" 20,0 %", "Ждёт пиров, проверка файлов 34 %"]);
+    assert.deepEqual(told("Only"), [" 20,0 %", "Проверка 34 %"]);
+    assert.deepEqual(told("Last"), [" 20,0 %", "Ждёт проверки"]);
+    assert.deepEqual(told("Stands"), [" 20,0 %", "Остановлен, 5,0 МБ ещё не проверено"]);
     // the side's «Checking» holds both
     const side = p.app.find("div.item").map((i) => i.textContent);
     assert.ok(side.includes("Проверяются2"), side.join("|"));

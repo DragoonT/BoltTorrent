@@ -67,6 +67,8 @@ pub struct TorrentDto {
     kind: KindDto,
     state: &'static str,
     check_fraction: Option<f32>,
+    /// Issue #32: bytes of a running download that are on the disk but not checked yet.
+    unchecked_bytes: u64,
     total_bytes: u64,
     selected_bytes: u64,
     progress_bytes: u64,
@@ -244,6 +246,7 @@ pub fn torrent(t: &TorrentRow, content: &'static str) -> TorrentDto {
         kind: t.kind.into(),
         state,
         check_fraction,
+        unchecked_bytes: t.rest.map_or(0, |r| r.bytes),
         total_bytes: t.total_bytes,
         selected_bytes: t.selected_bytes,
         progress_bytes: t.progress_bytes,

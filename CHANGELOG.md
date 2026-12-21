@@ -93,6 +93,9 @@ items into the signed update file. -->
   Its files on the disk are checked in their turn while it goes on. Until then nothing is written over them, no peer
   is offered them, and the download does not count as finished. At a start, unfinished downloads go on the same way,
   without waiting for a check.
+- The Web API's torrent list says how many bytes of a running download are on the disk and not checked yet
+  (`bolttorrent_unchecked`) and how far their check is (`bolttorrent_unchecked_progress`, from 0 to 1, or null while
+  it waits). The built-in web page shows both beside the state.
 
 ### Fixed
 
