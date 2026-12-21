@@ -6,85 +6,140 @@ from acting import *  # noqa: F403
 
 @trophy("up_100t")
 def galaxy(t):
-    """Beyond the balloon, the rocket and the planet: a whole galaxy, turning."""
-    c = (256, 256)
-    far = t.layer("halo", pivot=c, s=B(lambda f: (100 + sway(4, 2)(f),) * 2, 6))
-    glow(far, c, 254, "#8a5bff", 0.5)
-    tilt = t.null("tilt", pivot=c, r=B(lambda f: -22 + 3 * math.sin(TAU * f / END), 6), d=B(lambda f: (0, -6 * math.sin(TAU * f / END)), 6))
-    # Two distant shooting stars cross the space above and below the rotating disc.
-    for start, x, y in ((4, 366, 37), (78, 427, 328)):
-        tail = t.layer("comet", ip=start, op=start + 50, pivot=(0, 0),
-                       d=K((start, (x, y), "soft"), (start + 50, (x - 254, y + 128))),
-                       s=K((start, (0, 0), "out"), (start + 14, (100, 100)), (start + 50, (0, 0))))
+    """Beyond the balloon, the rocket and the planet: a whole galaxy. It winds itself up, falls into its own core, and the
+    core flashes and throws it open again in one wide turn, stars and worlds and all."""
+    c, R, sunk, flash = (256, 256), 234, 58, 67
+    turns = keyed((0, 0.84), (8, 0.84), (sunk, 2.0), (flash, 2.0, "out"), (flash + 32, 0.60), (flash + 58, 0.92), (flash + 82, 0.83), (170, 0.84), (END, 0.84))
+    grow = keyed((0, 1), (8, 1), (20, 1.03, "in"), (sunk, 0.05), (flash - 1, 0.05, "out"), (flash + 22, 1.05), (flash + 42, 0.97), (flash + 62, 1.01), (flash + 82, 1), (END, 1))
+    lay = keyed((0, 0.53), (12, 0.53), (44, 0.60), (flash, 0.50, "out"), (flash + 18, 0.70), (flash + 42, 0.46), (flash + 66, 0.55), (flash + 88, 0.53), (END, 0.53))
+    roll = keyed((0, 0), (12, 0), (42, 7), (flash, -4, "out"), (flash + 20, -15), (flash + 46, 7), (flash + 70, -2), (flash + 92, 0), (END, 0))
+    # Everything goes round the same way: slowly, then with a rush. Two turns in all.
+    rush, drift, total, gone = keyed((0, 0), (6, 0), (sunk, 1), (flash + 6, 0.95, "go"), (146, 0), (END, 0)), -0.5, 0.0, []
+    for f in range(END + 1):
+        gone.append(total)
+        total += rush(f + 0.5)
+    fast = (-720 - drift * END) / gone[-1]
+
+    def going(f):
+        i = min(int(f), END - 1)
+        return drift * f + fast * lerp(gone[i], gone[i + 1], f - i)
+    hold = 0.75        # the arms wind round this part of their length
+
+    def spin_(f):
+        return going(f) + 360 * hold * (turns(f) - 0.84)
+
+    def spiral(k, tw, side=0.0, w=0.0, r0=26, r1=R, a0=0.0):
+        """A point of an arm: k along it (0 in the middle), `side` across it (-1 to 1)."""
+        h = w * (0.35 + 0.65 * smooth(k / 0.45)) * max(1 - smooth((k - 0.5) / 0.5), 0) ** 0.7
+        r, a = max(r0 + (r1 - r0) * max(k, 0) ** 0.9 + side * h, 3), a0 + TAU * tw * (k - hold)
+        return c[0] + r * math.cos(a), c[1] + r * math.sin(a)
+
+    def run(ks, tw, **kw):
+        """The curve through those points with its true handles, so that few points are enough."""
+        out = []
+        for i, k in enumerate(ks):
+            p, a, b = spiral(k, tw, **kw), spiral(k - 0.002, tw, **kw), spiral(k + 0.002, tw, **kw)
+            if k < 0.002:
+                a, b = p, tuple(2 * v - u for u, v in zip(p, b))
+                a = tuple(2 * u - v for u, v in zip(p, b))
+            if k > 0.998:
+                b = tuple(2 * u - v for u, v in zip(p, a))
+            dx, dy = (b[0] - a[0]) / 0.004, (b[1] - a[1]) / 0.004
+            u, v = (ks[i - 1] - k) / 3 if i else 0, (ks[i + 1] - k) / 3 if i < len(ks) - 1 else 0
+            out.append((*p, p[0] + dx * u, p[1] + dy * u, p[0] + dx * v, p[1] + dy * v))
+        return Path(out, False)
+
+    def arm(w, n=6, **kw):
+        ks = [i / n for i in range(n + 1)]
+        return Morph(lambda f: join(run(ks, turns(f), side=1, w=w, **kw), run(ks[::-1], turns(f), side=-1, w=w, **kw)), 4)
+    wide, thin = arm(36), arm(12, 5, r0=40, r1=204, a0=1.55)
+    ridge = Morph(lambda f: run([0.16 + 0.70 * i / 4 for i in range(5)], turns(f), side=0.28, w=36), 4)
+
+    # ---- the sky behind
+    far = t.layer("halo", pivot=c, s=B(lambda f: (100 * (0.72 + 0.28 * grow(f)) + 3 * math.sin(TAU * 2 * f / END),) * 2, 4))
+    glow(far, c, 250, "#8a5bff", 0.5)
+    for start, x, y in ((122, 430, 40),):
+        tail = t.layer("comet", ip=start, op=start + 46, pivot=(0, 0), d=K((start, (x, y), "soft"), (start + 46, (x - 250, y + 122))),
+                       s=K((start, (0, 0), "out"), (start + 14, (100, 100)), (start + 46, (0, 0))))
         tail.fill(poly((0, -6), (86, -43), (2, 6)), lin((0, 0), (86, -43), (0, "#d2faff", 1), (1, "#64abff", 0)))
         tail.fill(spark_path(21), "#ffffff")
         glow(tail, (0, 0), 30, "#8acfff")
-    flat = t.null("flat", tilt, pivot=c, s=(100, 53))
-    night = Mat(["#160f45", "#2d2180", "#160f45"], ["#fff0ff", "#b98cff", "#4a5be8"], "#ffffff", "#1c1560")
+    tilt = t.null("tilt", pivot=c, r=B(lambda f: -22 + 2.5 * math.sin(TAU * f / END) + roll(f), 3), d=B(lambda f: (0, -5 * math.sin(TAU * f / END)), 6))
 
-    def arm(a0, turns, r0, r1, w, n=15):
-        """A band wound out of the middle, thickest half way."""
-        left, right = [], []
-        for i in range(n + 1):
-            k = i / n
-            a = a0 + TAU * turns * k
-            r = r0 + (r1 - r0) * k ** 0.9
-            h = w * (0.30 + 0.70 * math.sin(math.pi * min(k * 0.9 + 0.08, 1.0))) * (1 - 0.75 * max(0, k - 0.75) * 4)
-            left.append((c[0] + (r + h) * math.cos(a), c[1] + (r + h) * math.sin(a)))
-            right.append((c[0] + max(r - h, 4) * math.cos(a), c[1] + max(r - h, 4) * math.sin(a)))
-        # The tips are corners. A smooth tangent across the two edges of the
-        # spiral flips back over the last segment when it is seen foreshortened.
-        return spline((*left[0], 0), *left[1:-1], (*left[-1], 0), (*right[-1], 0),
-                      *reversed(right[1:-1]), (*right[0], 0), k=0.43)
-    spin_ = K((0, 0, "lin"), (END, 180))
-    wide, thin = [arm(math.pi * j, 0.92, 30, 224, 31) for j in (0, 1)], [arm(math.pi * j + 1.45, 0.72, 40, 196, 13) for j in (0, 1)]
-    for k in (12, 6):
-        d_ = t.layer("thick", flat, pivot=c, r=spin_, d=(0, k * 2))
-        d_.stroke(wide, night.dark, 12)
-        d_.fill(wide, "#2d2180")
-    dk = t.layer("arms", flat, pivot=c, r=spin_)
-    dk.stroke(thin, night.dark, 10)
-    dk.fill(thin, rad(c, 220, (0, "#ffe9ff"), (0.4, "#ff8fd0"), (1, "#7a3fe0")))
-    dk.stroke(wide, night.dark, 12)
-    dk.fill(wide, rad(c, 236, (0, "#fffbe0"), (0.22, "#ffd0f0"), (0.45, "#c58bff"), (0.72, "#6a6bff"), (1, "#35c4ff")))
-    for j in (0, 1):
-        ridge = arm(math.pi * j + 0.06, 0.84, 44, 210, 7)
-        dk.fill(ridge, "#ffffff", o=55)
-    for i in range(34):
-        # Stars sown along the arms, the same on both.
-        k = 0.12 + 0.86 * ((i * 0.618) % 1)
-        a = TAU * 0.92 * k + 0.16 * math.sin(i * 3.1)
-        r = 30 + 194 * k ** 0.9 + 13 * math.cos(i * 2.3)
-        q = 2.6 + (i * 7) % 4
-        for j in (0, 1):
-            dk.fill(ell(c[0] + r * math.cos(a + math.pi * j), c[1] + r * math.sin(a + math.pi * j), q, q * 1.5), ("#ffffff", "#fff3a0", "#bff3ff")[i % 3], o=95)
-    core = t.layer("core", tilt, pivot=c, s=B(lambda f: (100 + sway(4, 3)(f),) * 2, 5))
-    glow(core, c, 122, "#ffe08a", 0.95)
-    ball = ell(*c, 56, 45)
-    core.stroke(ball, "#8a4a08", 14)
-    core.fill(ball, rad((240, 240), 74, (0, "#ffffff"), (0.35, "#fff6b8"), (0.7, "#ffcf52"), (1, "#f0971c")))
-    core.fill(ell(236, 236, 18, 10, -20), "#ffffff", o=90)
+    # ---- three worlds, drawn in with the rest and thrown wide again
+    orbit = keyed((0, 1), (10, 1), (24, 1.02, "in"), (sunk, 0.08), (flash, 0.08, "out"), (flash + 20, 1.05), (flash + 40, 0.97), (flash + 60, 1), (END, 1))
 
     def worlds(name, front):
-        """Three small worlds keep their own orbit."""
-        for i, (r, q, m, n) in enumerate(((214, 17, GOLD, 1), (236, 13, enamel("#34c77b"), 1), (168, 10, enamel("#ff5a6b"), 2))):
+        for i, (r, q, m, n) in enumerate(((206, 21, GOLD, 1), (226, 16, enamel("#34c77b"), 1), (158, 12, enamel("#ff5a6b"), 2))):
             def ang(f, i=i, n=n):
-                return math.radians((130 * i + 20 + 360 * n * f / END) % 360)
-            l = t.layer(name, tilt, pivot=(0, 0), d=B(lambda f, ang=ang, r=r: (c[0] + r * math.cos(ang(f)), c[1] + r * 0.46 * math.sin(ang(f))), 3),
-                        o=B(lambda f, ang=ang: 100 if (math.sin(ang(f)) > 0) == front else 0, 1), s=B(lambda f, ang=ang: (100 + 22 * math.sin(ang(f)),) * 2, 4))
+                return math.radians((22 - 137 * i + going(f) * n / 2) % 360)
+            l = t.layer(name, tilt, pivot=(0, 0), d=B(lambda f, ang=ang, r=r: (c[0] + r * orbit(f) * math.cos(ang(f)), c[1] + r * orbit(f) * 0.50 * math.sin(ang(f))), 3),
+                        o=B(lambda f, ang=ang: 100 if (math.sin(ang(f)) > 0 and orbit(f) > 0.45) == front else 0, 1), s=B(lambda f, ang=ang: (100 * (0.40 + 0.60 * min(1, orbit(f))) + 20 * math.sin(ang(f)),) * 2, 5))
             p = ell(0, 0, q)
-            l.stroke(p, m.dark, 12)
+            l.stroke(p, m.dark, 13)
             l.fill(p, rad((-q * 0.35, -q * 0.4), q * 1.7, (0, "#ffffff"), (0.35, m.fill[0]), (1, m.lo)))
             if i == 0:
-                l.stroke(ell(0, 0, q * 1.7, q * 0.5, -18), GOLD.dark, 8)
-                l.stroke(ell(0, 0, q * 1.7, q * 0.5, -18), "#ffe68c", 3.4)
-    worlds("world front", True)
+                l.stroke(ell(0, 0, q * 1.7, q * 0.5, -18), GOLD.dark, 9)
+                l.stroke(ell(0, 0, q * 1.7, q * 0.5, -18), "#ffe68c", 4)
+                l.fill(join(arc(0, 0, q - 2, q - 2, 162, 342, 4)), rad((-q * 0.35, -q * 0.4), q * 1.7, (0, "#ffffff"), (0.35, m.fill[0]), (1, m.lo)))
     worlds("world back", False)
-    # Keep the far halves behind the spiral regardless of the scenery layers.
-    for _ in range(3):
-        t.layers.insert(t.layers.index(flat), t.layers.pop())
-    for x, y, t0, s in ((96, 118, 4, 40), (410, 108, 40, 34), (430, 372, 84, 42), (126, 402, 112, 34), (250, 238, 134, 50), (330, 60, 70, 26)):
-        spark(t, x, y, t0, s, tint="#c9b4ff")
+
+    # ---- the disc
+    flat = t.null("flat", tilt, pivot=c, s=B(lambda f: (100, 100 * lay(f)), 3))
+    size, turn = B(lambda f: (100 * grow(f),) * 2, 2), B(spin_, 2)
+    mist = t.layer("mist", flat, pivot=c, s=size)
+    mist.fill(ell(*c, 226), rad(c, 226, (0, "#ff9ee6", 0.85), (0.35, "#a05cff", 0.62), (0.7, "#4b3fd0", 0.40), (1, "#2d2a9c", 0)))
+    # One arm is the other turned by half a circle: the same numbers, so the file holds them once.
+    small, under, top, light_ = (t.layer(n, flat, pivot=c, r=turn, s=size, **kw) for n, kw in
+                                 (("thin", {}), ("thick", {"d": B(lambda f: (0, 20 * grow(f)), 4)}), ("arms", {}), ("ridge", {})))
+    for j in (0, 1):
+        g = small.group(pivot=c, r=180 * j)
+        g.stroke(thin, "#3d1470", 12)
+        g.fill(thin, rad(c, 210, (0, "#ffe9ff"), (0.45, "#ff8fd0"), (1, "#a04cf0")))
+        g = under.group(pivot=c, r=180 * j)
+        g.stroke(wide, "#160f45", 14)
+        g.fill(wide, "#33259a")
+        g = top.group(pivot=c, r=180 * j)
+        g.stroke(wide, "#1d1457", 14)
+        g.fill(wide, rad(c, R, (0, "#fffbe0"), (0.20, "#ffd6ee"), (0.42, "#cf8bff"), (0.70, "#6f6bff"), (1, "#3fd0ff")))
+        light_.group(pivot=c, r=180 * j).stroke(ridge, "#ffffff", 8, o=50)
+
+    # ---- stars that ride on the arms, always round
+    other = t.null("other half", tilt, pivot=c, r=180)
+    for i in range(16):
+        k, off, q = 0.20 + 0.76 * ((i * 0.618) % 1), 0.75 * math.cos(i * 2.3), 3.0 + (i * 7) % 4 * 0.9
+
+        def at(f, k=k, off=off):
+            x, y = spiral(k, turns(f), off, 36)
+            x, y, a = (x - c[0]) * grow(f), (y - c[1]) * grow(f), math.radians(spin_(f))
+            return round(c[0] + x * math.cos(a) - y * math.sin(a), 1), round(c[1] + (x * math.sin(a) + y * math.cos(a)) * lay(f), 1)
+        for half in (tilt, other):
+            s = t.layer("star", half, pivot=(0, 0), d=B(at, 4))
+            s.fill(ell(0, 0, q) if i % 4 else spark_path(q * 2.9, 0.26), ("#ffffff", "#fff3a0", "#c9f5ff")[i % 3])
+
+    # ---- the core
+    beat = keyed((0, 1), (10, 1), (38, 0.88), (sunk, 1.22), (flash - 1, 1.75, "out"), (flash + 8, 0.78), (flash + 20, 1.18), (flash + 34, 0.94), (flash + 48, 1), (END, 1))
+    shake = (lambda f: 0.05 * during(f, 40, flash, 14) * math.sin(f * 1.6) * (f < flash))
+    core = t.layer("core", tilt, pivot=c, s=B(lambda f: (100 * (beat(f) + shake(f)) + 2.5 * math.sin(TAU * 3 * f / END),) * 2, 2))
+    glow(core, c, 132, "#ff9ad0", 0.75)
+    glow(core, c, 100, "#ffe08a", 1.0)
+    ball = ell(*c, 50, 42)
+    core.stroke(ball, "#d25a26", 13)
+    core.fill(ball, rad(c, 52, (0, "#ffffff"), (0.38, "#fffbe2"), (0.66, "#ffe58a"), (0.86, "#ffc04a"), (1, "#ff9140")))
+    core.stroke(ell(*c, 45, 37), lin((222, 222), (284, 286), (0, "#ffffff", 0.95), (0.45, "#ffffff", 0.1), (1, "#ffffff", 0)), 5)
+    light = t.layer("flash", tilt, pivot=c, s=B(lambda f: (100 * lerp(0.5, 1.0, smooth((f - sunk) / (flash - sunk))),) * 2, 3),
+                    o=B(lambda f: 100 * smooth((f - sunk + 6) / (flash - sunk + 6)) * (1 - smooth((f - flash) / 12)), 2))
+    glow(light, c, 225, "#fff1c9", 0.95)
+
+    def bit(g, i):
+        if i % 3 == 0:
+            stars(19)(g, i)
+        else:
+            g.fill(spark_path((26, 20)[i % 2], 0.24), ("#ffffff", "#ffd9f2", "#bff3ff", "#fff3a0")[i % 4])
+    burst(t, tilt, c, 16, flash, bit, power=232, up=0.62, spread_=360, dur=48, fall=0.0, seed=5, stagger=0.2)
+    worlds("world front", True)
+    for x, y, t0, s in ((104, 122, 4, 40), (424, 372, 134, 42), (128, 398, 116, 34), (396, 112, 150, 30)):
+        spark(t, x, y, t0, s, tint="#c9b4ff", dur=30)
 
 
 @trophy("downloads_1000", fit=(0.96, (256, 486)))
