@@ -420,8 +420,10 @@ fn power_message(action: AfterDone, seconds: u64) -> String {
         (Lang::En, AfterDone::Shutdown) => {
             format!("All downloaded. The computer shuts down in {d}.")
         }
+        (Lang::En, AfterDone::Quit) => format!("All downloaded. BoltTorrent quits in {d}."),
         (Lang::En, _) => format!("All downloaded. The computer goes to sleep in {d}."),
         (Lang::Ru, AfterDone::Shutdown) => format!("Всё скачано. Через {d} компьютер выключится."),
+        (Lang::Ru, AfterDone::Quit) => format!("Всё скачано. Через {d} BoltTorrent закроется."),
         (Lang::Ru, _) => format!("Всё скачано. Через {d} компьютер уснёт."),
     }
 }
@@ -1251,14 +1253,23 @@ impl AppModel {
                 cx.notify();
             }
             BackendEvent::AfterDoneCancelled => {
+                let mut was = None;
                 if let Some(id) = self.countdown.take() {
+                    was = self.toasts.iter().find(|t| t.id == id).and_then(|t| t.power);
                     self.dismiss(id, cx);
                 }
                 self.toast(
-                    L(
-                        "Countdown cancelled. The computer will stay on.",
-                        "Отсчёт отменён. Компьютер останется включённым.",
-                    ),
+                    if was == Some(AfterDone::Quit) {
+                        L(
+                            "Countdown cancelled. BoltTorrent stays open.",
+                            "Отсчёт отменён. BoltTorrent останется открытым.",
+                        )
+                    } else {
+                        L(
+                            "Countdown cancelled. The computer will stay on.",
+                            "Отсчёт отменён. Компьютер останется включённым.",
+                        )
+                    },
                     ToastTone::Info,
                     None,
                     None,
@@ -3212,9 +3223,9 @@ impl AppModel {
     }
 
     /// What the computer does once every download is done, from any of the places that choose
-    /// it (the queue tile's menu, the side panel, Classic's menu, the palette). Sleep and shut
-    /// down are said in a toast with «Отменить», which puts back the choice before: a stray
-    /// click must not leave the computer to switch itself off unnoticed.
+    /// it (the queue tile's menu, the side panel, Classic's menu, the palette). Sleep, shut
+    /// down and quit are said in a toast with «Отменить», which puts back the choice before: a
+    /// stray click must not leave the computer to switch itself off unnoticed.
     pub fn set_after_done(&mut self, v: AfterDone, cx: &mut Context<Self>) {
         let before = self.app.as_ref().map_or(AfterDone::Nothing, |a| a.after_done);
         if before == v {
@@ -3233,6 +3244,10 @@ impl AppModel {
             AfterDone::Shutdown => L(
                 "When everything is downloaded, the computer will shut down",
                 "Когда всё скачается, компьютер выключится",
+            ),
+            AfterDone::Quit => L(
+                "When everything is downloaded, BoltTorrent will quit",
+                "Когда всё скачается, BoltTorrent закроется",
             ),
         };
         let undo = ToastAction {

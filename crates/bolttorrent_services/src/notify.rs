@@ -373,9 +373,9 @@ fn adapter_lost_text(adapter: &str, l: Translate) -> String {
     .replace("{}", adapter)
 }
 
-/// The countdown to sleep or shutdown has started: said by Windows too, as the window with its own
-/// countdown may be in the tray. "Cancel" stops this countdown and no later one. With
-/// notifications off the window itself comes up.
+/// The countdown to sleep, shutdown or quitting has started: said by Windows too, as the window
+/// with its own countdown may be in the tray. "Cancel" stops this countdown and no later one.
+/// With notifications off the window itself comes up.
 pub fn on_after_done(state: &Arc<AppState>, action: AfterDone, countdown: Arc<()>) {
     if state.background {
         return;
@@ -389,16 +389,8 @@ pub fn on_after_done(state: &Arc<AppState>, action: AfterDone, countdown: Arc<()
     }
     #[cfg(any(windows, target_os = "macos"))]
     {
-        let text = match action {
-            AfterDone::Nothing => return,
-            AfterDone::Sleep => localize(
-                "The computer goes to sleep in a minute.",
-                "Через минуту компьютер уснёт.",
-            ),
-            AfterDone::Shutdown => localize(
-                "The computer shuts down in a minute.",
-                "Через минуту компьютер выключится.",
-            ),
+        let Some(text) = after_done_text(action, localize) else {
+            return;
         };
         let icon = icon_file(state.engine.data_dir());
         let weak = Arc::downgrade(state);
@@ -422,6 +414,26 @@ pub fn on_after_done(state: &Arc<AppState>, action: AfterDone, countdown: Arc<()
     }
     #[cfg(not(any(windows, target_os = "macos")))]
     let _ = (action, countdown);
+}
+
+/// What the notification of the countdown says is coming.
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+fn after_done_text(action: AfterDone, l: Translate) -> Option<&'static str> {
+    Some(match action {
+        AfterDone::Nothing => return None,
+        AfterDone::Sleep => l(
+            "The computer goes to sleep in a minute.",
+            "Через минуту компьютер уснёт.",
+        ),
+        AfterDone::Shutdown => l(
+            "The computer shuts down in a minute.",
+            "Через минуту компьютер выключится.",
+        ),
+        AfterDone::Quit => l(
+            "BoltTorrent quits in a minute. The computer stays on.",
+            "Через минуту BoltTorrent закроется. Компьютер останется включённым.",
+        ),
+    })
 }
 
 /// .torrent files of a watch folder that could not be added, said once for a round.
@@ -599,6 +611,24 @@ mod tests {
         state.alerts.set(show, None).unwrap();
         on_after_done(&state, AfterDone::Sleep, Arc::new(()));
         assert!(events.try_recv().is_err(), "Windows says it");
+    }
+
+    /// Issue #20: quitting is told as BoltTorrent closing, never as the computer going off.
+    #[test]
+    fn after_done_quit_is_told_as_quitting() {
+        let (en, ru): (Translate, Translate) = (|en, _| en, |_, ru| ru);
+        assert_eq!(after_done_text(AfterDone::Nothing, en), None);
+        let quit = after_done_text(AfterDone::Quit, en).unwrap();
+        assert!(quit.starts_with("BoltTorrent quits") && quit.contains("stays on"));
+        let quit = after_done_text(AfterDone::Quit, ru).unwrap();
+        assert!(quit.contains("BoltTorrent закроется") && !quit.contains("выключится"));
+        let mut s: AppSettings = serde_json::from_value(serde_json::json!({
+            "theme": "dark", "after_done": "quit", "download_dir": "", "interface": "",
+            "config_path": "", "data_dir": "", "notify_adapter": false, "disk_guard": false
+        }))
+        .unwrap();
+        s.behaviour.updates = UpdateMode::Off;
+        assert!(wants_sender(&s, &Alerts::default()), "its countdown is said by Windows");
     }
 
     #[test]

@@ -732,6 +732,8 @@ pub enum AfterDone {
     Nothing,
     Sleep,
     Shutdown,
+    /// BoltTorrent quits; the computer stays on (issue #20).
+    Quit,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]

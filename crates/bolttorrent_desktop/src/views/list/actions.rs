@@ -78,6 +78,7 @@ actions!(
         AfterDoneNothing,
         AfterDoneSleep,
         AfterDoneShutdown,
+        AfterDoneQuit,
         /// Settings → Speed, Settings → Connections (queue and seeding)
         OpenSpeedSettings,
         OpenQueueSettings,
@@ -209,6 +210,7 @@ pub fn wire<E: InteractiveElement, V: 'static>(
         AfterDoneNothing => |m: &Entity<AppModel>, cx: &mut Context<V>| set_after_done(m, AfterDone::Nothing, cx),
         AfterDoneSleep => |m: &Entity<AppModel>, cx: &mut Context<V>| set_after_done(m, AfterDone::Sleep, cx),
         AfterDoneShutdown => |m: &Entity<AppModel>, cx: &mut Context<V>| set_after_done(m, AfterDone::Shutdown, cx),
+        AfterDoneQuit => |m: &Entity<AppModel>, cx: &mut Context<V>| set_after_done(m, AfterDone::Quit, cx),
         OpenSpeedSettings => |m: &Entity<AppModel>, cx: &mut Context<V>| {
             m.update(cx, |m, cx| m.open_settings(true, Some(SettingsSection::Speed), cx))
         },

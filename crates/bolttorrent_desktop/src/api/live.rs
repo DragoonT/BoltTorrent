@@ -1251,6 +1251,7 @@ impl From<service::AfterDone> for AfterDone {
             service::AfterDone::Nothing => Self::Nothing,
             service::AfterDone::Sleep => Self::Sleep,
             service::AfterDone::Shutdown => Self::Shutdown,
+            service::AfterDone::Quit => Self::Quit,
         }
     }
 }
@@ -1261,6 +1262,7 @@ impl From<AfterDone> for service::AfterDone {
             AfterDone::Nothing => Self::Nothing,
             AfterDone::Sleep => Self::Sleep,
             AfterDone::Shutdown => Self::Shutdown,
+            AfterDone::Quit => Self::Quit,
         }
     }
 }

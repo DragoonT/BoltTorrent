@@ -591,11 +591,16 @@ impl SideView {
                 "When the whole queue is downloaded, the computer shuts down. You get a minute's notice to cancel.",
                 "Когда всё в очереди скачается, компьютер выключится. За минуту до этого покажем, чтобы можно было отменить.",
             ),
+            Some(AfterDone::Quit) => L(
+                "When the whole queue is downloaded, BoltTorrent quits and the computer stays on. You get a minute's notice to cancel.",
+                "Когда всё в очереди скачается, BoltTorrent закроется, а компьютер останется включённым. За минуту до этого покажем, чтобы можно было отменить.",
+            ),
             _ => L(
                 "When everything is downloaded, BoltTorrent keeps seeding up to the ratio limit.",
                 "Когда всё скачается, BoltTorrent продолжит раздавать до предела.",
             ),
         };
+        // Four words without icons: with them the row would not fit the panel's 300 px.
         let after_seg = segmented(
             "after",
             Some(after.unwrap_or(AfterDone::Nothing)),
@@ -611,15 +616,24 @@ impl SideView {
                 },
                 Seg {
                     value: AfterDone::Sleep,
-                    glyph: Some(glyph::BED),
+                    glyph: None,
                     label: L("Sleep", "Сон"),
                     hint: Some(L("Put the computer to sleep", "Перевести компьютер в сон")),
                 },
                 Seg {
                     value: AfterDone::Shutdown,
-                    glyph: Some(glyph::POWER),
+                    glyph: None,
                     label: L("Shut down", "Выключить"),
                     hint: Some(L("Shut the computer down", "Выключить компьютер")),
+                },
+                Seg {
+                    value: AfterDone::Quit,
+                    glyph: None,
+                    label: L("Quit", "Выйти"),
+                    hint: Some(L(
+                        "Quit BoltTorrent and leave the computer on",
+                        "Выйти из BoltTorrent, компьютер останется включённым",
+                    )),
                 },
             ],
             p,

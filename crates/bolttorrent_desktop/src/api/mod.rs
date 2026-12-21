@@ -38,8 +38,8 @@ pub enum BackendEvent {
     /// Paths and magnet links passed on the command line of a second launch (`onOpen`).
     Opened(Vec<String>),
     DiskGuardPaused(String),
-    /// All downloads are done and the computer will sleep or shut down in `seconds`
-    /// (`onAfterDone`).
+    /// All downloads are done and the computer will sleep or shut down, or BoltTorrent quit, in
+    /// `seconds` (`onAfterDone`).
     AfterDone {
         action: AfterDone,
         seconds: u64,

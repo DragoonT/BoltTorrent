@@ -22,6 +22,8 @@ pub enum AfterDone {
     Nothing,
     Sleep,
     Shutdown,
+    /// BoltTorrent quits as by the tray's Quit; the computer stays on (issue #20).
+    Quit,
 }
 
 /// The settings the window sends and receives; the last three are shown, not changed here.
@@ -682,25 +684,35 @@ pub fn watch_after_done(state: &Arc<AppState>, snap: &Snapshot) {
         {
             return;
         }
-        state.after_done_used();
-        match action {
-            AfterDone::Sleep => {
-                if !sys::sleep() {
-                    tracing::warn!("sleep was refused by Windows");
-                }
-            }
-            AfterDone::Shutdown => {
-                // save the list and stop announcing before Windows closes us
-                state.updates.hold();
-                state.engine.shutdown().await;
-                if let Err(e) = sys::shutdown() {
-                    tracing::warn!("shutdown failed: {e}");
-                }
-                let _ = state.events.send(ServiceEvent::ExitRequested);
-            }
-            AfterDone::Nothing => {}
-        }
+        carry_out(&state, action).await;
     });
+}
+
+/// What the countdown ends with, once: the choice is "nothing" again first.
+async fn carry_out(state: &Arc<AppState>, action: AfterDone) {
+    state.after_done_used();
+    match action {
+        AfterDone::Sleep => {
+            if !sys::sleep() {
+                tracing::warn!("sleep was refused by Windows");
+            }
+        }
+        AfterDone::Shutdown => {
+            // save the list and stop announcing before Windows closes us
+            state.updates.hold();
+            state.engine.shutdown().await;
+            if let Err(e) = sys::shutdown() {
+                tracing::warn!("shutdown failed: {e}");
+            }
+            let _ = state.events.send(ServiceEvent::ExitRequested);
+        }
+        // The window leaves as by the tray's Quit (after any files being moved), and `main`
+        // saves the list and stops announcing. No power call: the computer stays as it is.
+        AfterDone::Quit => {
+            let _ = state.events.send(ServiceEvent::ExitRequested);
+        }
+        AfterDone::Nothing => {}
+    }
 }
 
 #[cfg(test)]
@@ -775,6 +787,57 @@ mod tests {
         set(AfterDone::Sleep);
         state.after_done_used();
         assert_eq!((chosen(), over()), (AfterDone::Nothing, 1));
+    }
+
+    /// Issue #20: «Выйти из BoltTorrent» counts down like sleep, can be cancelled, and is saved by
+    /// the window under its own word.
+    #[tokio::test]
+    async fn after_done_quit_counts_down_and_can_be_cancelled() {
+        assert_eq!(serde_json::to_value(AfterDone::Quit).unwrap(), "quit");
+        let back: AfterDone = serde_json::from_value(serde_json::json!("quit")).unwrap();
+        assert_eq!(back, AfterDone::Quit);
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::testserver::offline_state(dir.path());
+        let mut events = state.events.subscribe();
+        state.settings.lock().after_done = AfterDone::Quit;
+        let up = |rows| Snapshot {
+            intake_link: bolttorrent_core::IntakeLink::Up { listen_port: None },
+            ..snap(rows)
+        };
+        watch_after_done(&state, &up(vec![row("a", SeedState::Downloading, false)]));
+        assert!(events.try_recv().is_err(), "still downloading");
+        watch_after_done(&state, &up(vec![row("a", SeedState::Seeding, true)]));
+        assert!(matches!(
+            events.try_recv(),
+            Ok(ServiceEvent::AfterDone { action: AfterDone::Quit, seconds: COUNTDOWN })
+        ));
+        // "Cancel" in the window: no quitting, and the choice is "nothing" again.
+        state.cancel_after_done(None);
+        assert!(matches!(events.try_recv(), Ok(ServiceEvent::AfterDoneOver)));
+        assert!(events.try_recv().is_err());
+        assert_eq!(state.settings.lock().after_done, AfterDone::Nothing);
+        assert!(!state.cancel_countdown(), "no countdown is left to run out");
+    }
+
+    /// At the end of the countdown the window is asked to quit, once, by the ordinary way out;
+    /// the engine is left running for `main` to close, and nothing is asked of the computer.
+    #[tokio::test]
+    async fn after_done_quit_asks_the_window_to_leave_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::testserver::offline_state(dir.path());
+        let mut events = state.events.subscribe();
+        state.settings.lock().after_done = AfterDone::Quit;
+        carry_out(&state, AfterDone::Quit).await;
+        assert!(matches!(events.try_recv(), Ok(ServiceEvent::AfterDoneOver)));
+        assert!(matches!(events.try_recv(), Ok(ServiceEvent::ExitRequested)));
+        assert!(events.try_recv().is_err(), "said once");
+        assert_eq!(state.settings.lock().after_done, AfterDone::Nothing, "for one time");
+        // The engine was not shut down here: it still answers, and `main` saves the list.
+        assert!(state.engine.snapshot().torrents.is_empty());
+        // A countdown that ran out with nothing chosen does nothing at all.
+        carry_out(&state, AfterDone::Nothing).await;
+        assert!(matches!(events.try_recv(), Ok(ServiceEvent::AfterDoneOver)));
+        assert!(events.try_recv().is_err());
     }
 
     #[test]
