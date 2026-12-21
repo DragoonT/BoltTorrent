@@ -76,12 +76,12 @@ pub const SUPPORTED_SCHEMES: [&str; 3] = ["http:", "https:", "magnet:"];
 
 pub type TorrentId = usize;
 
-struct ParsedTorrentFile {
-    meta: TorrentMetaV1Owned,
-    torrent_bytes: Bytes,
+pub(crate) struct ParsedTorrentFile {
+    pub(crate) meta: TorrentMetaV1Owned,
+    pub(crate) torrent_bytes: Bytes,
 }
 
-fn torrent_from_bytes(bytes: Bytes) -> anyhow::Result<ParsedTorrentFile> {
+pub(crate) fn torrent_from_bytes(bytes: Bytes) -> anyhow::Result<ParsedTorrentFile> {
     trace!(
         "all fields in torrent: {:#?}",
         bencode::dyn_from_bytes::<ByteBuf>(&bytes)
@@ -2511,6 +2511,18 @@ impl Session {
 
     pub async fn clear_fastresume(&self, hash: Id20) -> anyhow::Result<()> {
         self.bitv_factory.clear(TorrentIdOrHash::Hash(hash)).await
+    }
+
+    /// BoltTorrent (issue #14): saves `have` (as `CheckedPieces::have` gives it) as a torrent's
+    /// piece data before it is added: the pieces a check that only read its files found whole.
+    pub async fn store_fastresume(&self, hash: Id20, have: Box<[u8]>) -> anyhow::Result<()> {
+        self.bitv_factory
+            .store_initial_check(
+                TorrentIdOrHash::Hash(hash),
+                crate::type_aliases::BF::from_boxed_slice(have),
+            )
+            .await?;
+        Ok(())
     }
 
     /// Saves "every piece verified" as a torrent's piece data before it is added (BoltTorrent's
