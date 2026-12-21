@@ -5910,6 +5910,9 @@ fn own_files(source: Source, kind: Kind, path: PathBuf, is_dir: bool) -> AddRequ
             let opts = crate::adding::AddOptions {
                 layout: Some(crate::adding::ContentLayout::NoSubfolder),
                 auto_tmm: Some(false),
+                // Not filed by a category's name rules either (issue #19): its tags, speed
+                // limits and folders are for new downloads.
+                category: Some(String::new()),
                 stop_condition: Some(crate::adding::StopCondition::None),
                 files_chosen: true,
                 carried: Some(Box::new(crate::adding::Carried {

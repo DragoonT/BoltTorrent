@@ -2081,3 +2081,12 @@ async fn a_category_never_removes_a_download_at_once_by_surprise() {
     assert_eq!(r.seed_time_limit_mins, Some(60));
     assert_eq!(fs::read(root.join("in/file")).unwrap(), b"keep");
 }
+
+/// A torrent made from the owner's own files is never filed by a category's name rules: its
+/// tags, speed limits and folders are for new downloads.
+#[test]
+fn own_files_take_no_category_by_their_names() {
+    let file = std::env::temp_dir().join("film.mkv");
+    let req = crate::engine::own_files(Source::File("x.torrent".into()), Kind::Intake, file, false);
+    assert_eq!(req.opts.category.as_deref(), Some(""));
+}
