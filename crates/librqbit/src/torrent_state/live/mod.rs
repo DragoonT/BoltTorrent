@@ -1011,9 +1011,13 @@ impl TorrentStateLive {
         self.finished_notify.notified().await;
     }
 
-    /// BoltTorrent (issue #37): the peers connected now.
+    /// BoltTorrent (issue #37): the peers connected now, and the addresses the torrent knows.
     pub(crate) fn connected_peers(&self) -> u32 {
         self.peers.stats.live.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn known_peers(&self) -> HashSet<SocketAddr> {
+        self.peers.states.iter().map(|p| *p.key()).collect()
     }
 
     pub fn pause(&self) -> anyhow::Result<TorrentStatePaused> {

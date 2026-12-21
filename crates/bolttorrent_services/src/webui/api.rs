@@ -170,6 +170,7 @@ const POST_ONLY: &[&str] = &[
     "torrents/checkFirst",
     "torrents/setComplete",
     "torrents/reannounce",
+    "torrents/searchDht",
     "torrents/add",
     "torrents/addTrackers",
     "torrents/editTracker",
@@ -545,6 +546,8 @@ pub fn server_state(state: &AppState) -> Map<String, Value> {
         // take minutes), or null. qBittorrent clients skip keys they do not know.
         "bolt_startup": snap.startup.as_ref().map(startup_json),
         "bolt_read_cache": read_cache_json(cache),
+        // BoltTorrent's own (issue #37): the DHT of each session, or null while it is off.
+        "bolt_dht": stats.dht.as_ref().map(dht_json),
     });
     match v {
         Value::Object(m) => m,
@@ -604,6 +607,39 @@ fn startup_json(s: &bolttorrent_core::Startup) -> Value {
         "checking": s.checking,
         "ready": s.ready,
         "seeding": s.seeding,
+    })
+}
+
+/// `bolt_dht` (issue #37): the nodes and the port as in `dht_nodes`, then Intake's and Air's DHT
+/// apart (null for a session without one): its state, nodes and buckets of each address family, the
+/// torrents searched for, the lookups asking now (a lookup is one info hash in one address
+/// family), the rounds since the start and of them those started by hand, and the UDP datagrams
+/// with their bytes.
+fn dht_json(d: &bolttorrent_core::DhtStats) -> Value {
+    let part = |p: &bolttorrent_core::DhtPart| {
+        json!({
+            // "no_nodes": it looks for its first nodes and can find no peers yet
+            "state": if p.nodes_v4 + p.nodes_v6 > 0 { "working" } else { "no_nodes" },
+            "nodes_v4": p.nodes_v4,
+            "nodes_v6": p.nodes_v6,
+            "buckets_v4": p.buckets_v4,
+            "buckets_v6": p.buckets_v6,
+            "searched_hashes": p.searched,
+            "lookups_running": p.lookups_running,
+            "lookup_rounds": p.rounds,
+            "manual_rounds": p.manual_rounds,
+            "sent_bytes": p.sent_bytes,
+            "sent_packets": p.sent_packets,
+            "received_bytes": p.received_bytes,
+            "received_packets": p.received_packets,
+        })
+    };
+    json!({
+        "port": d.port,
+        "nodes": d.nodes,
+        "outstanding_requests": d.outstanding_requests,
+        "intake": d.intake.as_ref().map(part),
+        "air": d.air.as_ref().map(part),
     })
 }
 
@@ -984,6 +1020,7 @@ async fn transfer_call(ctx: &Ctx<'_>, name: &str) -> ApiResult {
                 "last_external_address_v6",
                 "bolt_startup",
                 "bolt_read_cache",
+                "bolt_dht",
             ];
             let out: Map<String, Value> = all
                 .into_iter()
@@ -1151,9 +1188,11 @@ fn log_call(ctx: &Ctx, name: &str) -> ApiResult {
 /// `info` the detail, `warning`, `critical` the errors. A peer is `ip:port`, `[v6]:port`, an
 /// address alone for all its connections, or an I2P address. Besides qBittorrent's fields each
 /// entry has `bolt_topic` (tracker, dht, peer, ban, piece, torrent), `bolt_peer` and `bolt_hash`
-/// (null for what happened to the whole tab, or before a torrent was known).
+/// (null for what happened to the whole tab, or before a torrent was known); the end of a DHT
+/// search started by hand has `bolt_found` and `bolt_new`, the peers it found and those of them
+/// the torrent did not know.
 fn torrent_log(ctx: &Ctx, last: i64) -> ApiResult {
-    use bolttorrent_core::{JournalFilter, JournalLevel};
+    use bolttorrent_core::{JournalEvent, JournalFilter, JournalLevel, LogEvent};
     let info_hash = match ctx.p.text("hash") {
         Some(_) => Some(ctx.torrent()?.info_hash),
         None => None,
@@ -1173,7 +1212,7 @@ fn torrent_log(ctx: &Ctx, last: i64) -> ApiResult {
         .map_err(|e| bad(format!("{e:#}")))?
         .into_iter()
         .map(|l| {
-            json!({
+            let mut line = json!({
                 "id": l.id,
                 "message": l.text(),
                 "timestamp": l.at_ms / 1000,
@@ -1186,7 +1225,12 @@ fn torrent_log(ctx: &Ctx, last: i64) -> ApiResult {
                 "bolt_topic": l.topic.name(),
                 "bolt_peer": l.peer,
                 "bolt_hash": l.info_hash,
-            })
+            });
+            if let LogEvent::Session(JournalEvent::DhtSearchEnded { found, new }) = l.event {
+                line["bolt_found"] = json!(found);
+                line["bolt_new"] = json!(new);
+            }
+            line
         })
         .collect();
     Ok(Reply::json(&out))

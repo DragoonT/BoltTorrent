@@ -1,4 +1,5 @@
-//! Issue #37: the journal of a torrent and of one of its peers.
+//! Issue #37: the journal of a torrent and of one of its peers, what the DHT tells about itself,
+//! and its search for a torrent's peers started by hand.
 //!
 //! Both sessions write into the one journal the engine owns (`Shared::journal`), so what Air or
 //! Intake wrote stays over their restarts. Every event of the engine (`Telemetry`) goes into it
@@ -7,15 +8,16 @@
 
 use std::{net::SocketAddr, path::Path, sync::Arc};
 
-use anyhow::Context as _;
+use anyhow::{Context as _, ensure};
 use librqbit::{
-    Id20, Journal, JournalEvent, JournalLevel, JournalQuery, JournalScope, JournalTopic,
+    DhtSearch, Id20, Journal, JournalEvent, JournalLevel, JournalQuery, JournalScope, JournalTopic,
     TorrentStats,
+    dht::Dht,
 };
 
-use super::{Engine, Shared};
+use super::{Engine, Shared, torrent_handle};
 use crate::{
-    status::{Event, EventKind, sanitize},
+    status::{DhtPart, Event, EventKind, sanitize},
     store::{Kind, Seed},
     telemetry::Telemetry,
 };
@@ -176,6 +178,28 @@ impl Engine {
         }
         Ok(lines)
     }
+
+    /// Asks the DHT for the peers of a running public download now (issue #37). Trackers are not
+    /// asked; no other torrent is woken. What it found is the journal's entry after
+    /// `DhtSearch::line`. Refused for a torrent of Air, a private one, one through I2P only, one
+    /// not running and a session without DHT; the result says when the click joined a search
+    /// already on its way or came too soon after one.
+    pub fn search_dht(&self, hash: &str) -> anyhow::Result<DhtSearch> {
+        let seed = self.shared.seed(hash)?;
+        ensure!(
+            seed.kind == Kind::Intake,
+            "A torrent in Air is never searched for in the DHT by hand"
+        );
+        let session = self.shared.require_session(seed.kind)?;
+        let handle = torrent_handle(Some(&session), hash).with_context(|| {
+            if self.shared.waits_to_load(hash) {
+                self.shared.not_open(hash)
+            } else {
+                "The torrent is not open in the session yet. Try again in a moment"
+            }
+        })?;
+        session.search_dht_now(&handle)
+    }
 }
 
 /// The journal at the start: what the last run left of the torrents still in the list.
@@ -315,9 +339,32 @@ impl Shared {
     }
 }
 
+/// One session's DHT for the statistics.
+pub(super) fn dht_part(dht: &Dht) -> DhtPart {
+    let s = dht.stats();
+    let n = |v: usize| u32::try_from(v).unwrap_or(u32::MAX);
+    DhtPart {
+        nodes_v4: n(s.routing_table_size),
+        nodes_v6: n(s.routing_table_size_v6),
+        buckets_v4: n(s.buckets),
+        buckets_v6: n(s.buckets_v6),
+        searched: n(s.searched_hashes),
+        lookups_running: n(s.lookups_running),
+        rounds: s.lookup_rounds,
+        manual_rounds: s.manual_rounds,
+        sent_bytes: s.sent_bytes,
+        sent_packets: s.sent_packets,
+        received_bytes: s.received_bytes,
+        received_packets: s.received_packets,
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use librqbit::PeerEnd;
+    use librqbit::{
+        AddTorrent, AddTorrentOptions, DhtSessionConfig, PeerEnd, Session, SessionOptions,
+        dht::SearchNow,
+    };
 
     use super::*;
     use crate::Config;
@@ -331,14 +378,17 @@ mod tests {
         Engine::start_offline(config, probe, tokio::runtime::Handle::current()).unwrap()
     }
 
-    /// A one-file torrent of 4 bytes in the engine's list (Intake).
-    fn listed(engine: &Engine, root: &Path, name: &str) -> Seed {
+    /// A one-file torrent of 4 bytes, `private` or not, in the engine's list (Intake).
+    fn listed(engine: &Engine, root: &Path, name: &str, private: bool) -> (Seed, Vec<u8>) {
         let mut bytes = format!(
             "d4:infod6:lengthi4e4:name{}:{name}12:piece lengthi16384e6:pieces20:",
             name.len()
         )
         .into_bytes();
         bytes.extend([name.len() as u8; 20]);
+        if private {
+            bytes.extend(b"7:privatei1e");
+        }
         bytes.extend(b"ee");
         let meta = crate::preflight::Metainfo::parse(&bytes).unwrap();
         let folder = root.join("in");
@@ -353,7 +403,110 @@ mod tests {
             ..Default::default()
         };
         engine.shared.store.lock().seeds.push(seed.clone());
-        seed
+        (seed, bytes)
+    }
+
+    /// A session with a DHT that knows nobody and asks nobody: no bootstrap, no saved table.
+    async fn session(root: &Path, journal: Arc<librqbit::Journal>, dht: bool) -> Arc<Session> {
+        Session::new_with_opts(
+            root.join("out"),
+            SessionOptions {
+                dht: dht.then(|| DhtSessionConfig {
+                    bootstrap_addrs: Some(Vec::new()),
+                    port: None,
+                    persistence: None,
+                }),
+                disable_trackers: true,
+                disable_local_service_discovery: true,
+                listen: None,
+                journal: Some(journal),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap()
+    }
+
+    async fn add(session: &Arc<Session>, seed: &Seed, bytes: Vec<u8>, paused: bool) {
+        session
+            .add_torrent(
+                AddTorrent::from_bytes(bytes),
+                Some(AddTorrentOptions {
+                    output_folder: Some(seed.folder.to_string_lossy().into_owned()),
+                    paused,
+                    overwrite: true,
+                    ..Default::default()
+                }),
+            )
+            .await
+            .unwrap();
+    }
+
+    /// A search by hand reaches the DHT for a running public torrent only; a private one, a
+    /// paused one, a session without DHT and an unknown hash are refused and send nothing.
+    #[tokio::test]
+    async fn the_dht_is_searched_by_hand_only_where_it_may_be() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let engine = offline(root);
+        let sh = engine.shared.clone();
+        let (public, public_bytes) = listed(&engine, root, "public", false);
+        let (private, private_bytes) = listed(&engine, root, "private!", true);
+        let (paused, paused_bytes) = listed(&engine, root, "paused..", false);
+
+        let error = |r: anyhow::Result<DhtSearch>| format!("{:#}", r.unwrap_err());
+        assert!(error(engine.search_dht(&public.info_hash)).contains("unavailable"));
+
+        let session = session(root, sh.journal.clone(), true).await;
+        add(&session, &public, public_bytes, false).await;
+        add(&session, &private, private_bytes.clone(), false).await;
+        add(&session, &paused, paused_bytes, true).await;
+        sh.view.lock().sessions.intake = Some(session.clone());
+
+        let live = |s: &Seed| {
+            let h = torrent_handle(Some(&session), &s.info_hash).unwrap();
+            async move {
+                for _ in 0..200 {
+                    if h.live().is_some() {
+                        return;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                }
+                panic!("never went live");
+            }
+        };
+        live(&public).await;
+        live(&private).await;
+
+        // An empty routing table: nobody to ask, but the search is there.
+        assert_eq!(
+            engine.search_dht(&public.info_hash).unwrap(),
+            DhtSearch {
+                result: SearchNow::NoNodes,
+                line: None
+            }
+        );
+        assert!(error(engine.search_dht(&private.info_hash)).contains("private"));
+        assert!(error(engine.search_dht(&paused.info_hash)).contains("not running"));
+        assert!(engine.search_dht("00").is_err());
+        // The same torrent in Air, even with a DHT in Air's session.
+        let to = |kind| {
+            let mut store = sh.store.lock();
+            store.find_mut(&public.info_hash).unwrap().kind = kind;
+        };
+        to(Kind::Air);
+        sh.view.lock().sessions.air = Some(session.clone());
+        assert!(error(engine.search_dht(&public.info_hash)).contains("in Air"));
+        to(Kind::Intake);
+        let rounds = session.get_dht().unwrap().stats().manual_rounds;
+        assert_eq!(rounds, 0, "nothing was sent");
+
+        // Without DHT in the session.
+        let bare = self::session(&root.join("bare"), sh.journal.clone(), false).await;
+        let (other, other_bytes) = listed(&engine, root, "other", false);
+        add(&bare, &other, other_bytes, false).await;
+        sh.view.lock().sessions.intake = Some(bare);
+        assert!(error(engine.search_dht(&other.info_hash)).contains("DHT is off"));
     }
 
     fn texts(engine: &Engine, filter: JournalFilter) -> Vec<(JournalLevel, String)> {
@@ -377,8 +530,8 @@ mod tests {
         let root = dir.path();
         let engine = offline(root);
         let sh = engine.shared.clone();
-        let a = listed(&engine, root, "a");
-        let b = listed(&engine, root, "bb");
+        let (a, _) = listed(&engine, root, "a", false);
+        let (b, _) = listed(&engine, root, "bb", false);
         sh.event(EventKind::Added, Some(&a), "Torrent added");
         sh.event(EventKind::TorrentError, Some(&b), "Disk full");
         sh.event(EventKind::Copies, Some(&a), "5");
@@ -427,7 +580,7 @@ mod tests {
         let root = dir.path();
         let engine = offline(root);
         let sh = engine.shared.clone();
-        let a = listed(&engine, root, "a");
+        let (a, _) = listed(&engine, root, "a", false);
         let hash: Id20 = a.info_hash.parse().unwrap();
         let left = |peer: SocketAddr| {
             let event = JournalEvent::PeerLeft { why: PeerEnd::Closed };

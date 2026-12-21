@@ -8,6 +8,11 @@ const T = {
     signIn: "Sign in", user: "User name", pass: "Password", wrong: "Wrong user name or password",
     banned: "Too many failed attempts: this address is banned for a while", add: "Add",
     start: "Start", stop: "Stop", remove: "Remove", recheck: "Check files", reannounce: "Announce",
+    searchDht: "Search DHT", dhtSearching: "Searching the DHT for peers…", dhtWait: "Searched a moment ago. Try again in a few seconds",
+    dhtRunning: "The DHT is being searched already", dhtMany: "Many torrents are being searched for already. Try again in a minute",
+    dhtNoNodes: "The DHT has not found its first nodes yet. Try again in a minute",
+    dhtNotSearching: "The torrent is not searching the DHT yet. Try again in a moment",
+    dhtFound: (n, fresh) => (n ? `The DHT found ${n} ${n === 1 ? "peer" : "peers"}, ${fresh} new` : "The DHT found no peers"),
     search: "Filter by name", logout: "Sign out", settings: "Settings", limits: "Speed limits",
     quiet: "Quiet mode", status: "Status", categories: "Categories", tags: "Tags", all: "All",
     downloading: "Downloading", seeding: "Seeding", completed: "Completed", running: "Running",
@@ -44,7 +49,13 @@ const T = {
     signIn: "Войти", user: "Имя пользователя", pass: "Пароль", wrong: "Неверное имя или пароль",
     banned: "Слишком много неудачных попыток: этот адрес временно заблокирован", add: "Добавить",
     start: "Запустить", stop: "Остановить", remove: "Убрать", recheck: "Проверить файлы",
-    reannounce: "Обновить трекеры", search: "Фильтр по названию", logout: "Выйти",
+    reannounce: "Обновить трекеры", searchDht: "Искать в DHT", dhtSearching: "Ищем пиров в DHT…",
+    dhtWait: "Искали только что. Попробуйте через несколько секунд", dhtRunning: "В DHT уже ищут",
+    dhtMany: "Уже ищут много раздач сразу. Попробуйте через минуту",
+    dhtNoNodes: "DHT ещё не нашёл первые узлы. Попробуйте через минуту",
+    dhtNotSearching: "Раздача ещё не начала искать в DHT. Попробуйте чуть позже",
+    dhtFound: (n, fresh) => (n ? `DHT: ${plural(n, "найден", "найдено", "найдено")} ${n} ${plural(n, "пир", "пира", "пиров")}, ${plural(fresh, "новый", "новых", "новых")}: ${fresh}` : "DHT никого не нашёл"),
+    search: "Фильтр по названию", logout: "Выйти",
     settings: "Настройки", limits: "Ограничения скорости", quiet: "Тихий режим", status: "Состояние",
     categories: "Категории", tags: "Метки", all: "Все", downloading: "Загружаются", seeding: "Раздаются",
     completed: "Готовые", running: "Запущены", stopped: "Остановлены", active: "Активные",
@@ -342,6 +353,7 @@ function layout() {
     el("button", { class: "danger", onclick: removeDialog }, t("remove")),
     el("button", { onclick: () => bulk("torrents/recheck") }, t("recheck")),
     el("button", { onclick: () => bulk("torrents/reannounce") }, t("reannounce")),
+    el("button", { onclick: searchDht }, t("searchDht")),
     el("button", { onclick: categoryDialog }, t("setCategory")),
     el("button", { onclick: tagsDialog }, t("setTags")),
     el("span", { class: "grow" }),
@@ -667,6 +679,37 @@ function bulk(path) {
   const list = chosen();
   if (!list.length) return;
   act(async () => { await api(path, { hashes: hashesOf(list) }); });
+}
+
+// Asks the DHT for the peers of the chosen torrents, then tells how many it found: the entry of
+// each torrent's log after the one its search began with.
+function searchDht() {
+  const list = chosen();
+  if (!list.length) return;
+  const other = { running: "dhtRunning", too_soon: "dhtWait", too_many: "dhtMany", no_nodes: "dhtNoNodes", not_searching: "dhtNotSearching" };
+  act(async () => {
+    const answers = Object.entries(await api("torrents/searchDht", { hashes: hashesOf(list) }));
+    const asked = answers.filter(([, a]) => a.result === "started");
+    if (!asked.length) {
+      const [, a] = answers[0];
+      toast(a.reason || t(other[a.result]));
+      return;
+    }
+    toast(t("dhtSearching"));
+    const ends = await Promise.all(asked.map(([hash, a]) => dhtEnd(hash, a.line)));
+    const sum = (key) => ends.reduce((n, e) => n + (e ? e[key] : 0), 0);
+    if (ends.some(Boolean)) toast(t("dhtFound")(sum("bolt_found"), sum("bolt_new")));
+  });
+}
+
+async function dhtEnd(hash, line) {
+  for (let i = 0; i < 90; i++) {
+    await new Promise((r) => setTimeout(r, 1000));
+    const log = await get(`log/main?hash=${hash}&last_known_id=${line}&info=false&warning=false`);
+    const end = log.find((l) => l.bolt_found !== undefined);
+    if (end) return end;
+  }
+  return null;
 }
 
 function addDialog() {

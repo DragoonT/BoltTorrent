@@ -75,6 +75,10 @@ items into the signed update file. -->
 - In the Web API, `log/main` takes `hash` and `peer` and answers with the log of that torrent, or of that peer:
   trackers, the DHT, connections and why they ended, bans, damaged pieces, checks and moved files. The log keeps
   tracker names only, never their keys. Without the two parameters the call answers as before.
+- The Web API has `torrents/searchDht`: it asks the DHT for the peers of public downloads at once, without announcing
+  to their trackers, and the torrent's log then says how many peers it found. Private torrents and those in Air are
+  refused with the reason. The web page has a “Search DHT” button, and `transfer/info` and `sync/maindata` describe the
+  DHT in `bolt_dht`.
 
 ### Fixed
 

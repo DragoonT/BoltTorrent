@@ -203,6 +203,34 @@ fn first_in_an_hour<K: std::hash::Hash + Eq>(
     true
 }
 
+/// What `Session::search_dht_now` did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DhtSearch {
+    pub result: dht::SearchNow,
+    /// Of a search that started: the journal's entry about it. The entry with what it found comes
+    /// after this one.
+    pub line: Option<u64>,
+}
+
+/// What the searches of a hybrid torrent's two hashes did, told as one: started if either
+/// started.
+fn join_searches(a: dht::SearchNow, b: dht::SearchNow) -> dht::SearchNow {
+    use dht::SearchNow::*;
+    let rank = |s: &dht::SearchNow| match s {
+        Started { .. } => 5,
+        Running => 4,
+        TooSoon { .. } => 3,
+        TooMany => 2,
+        NoNodes => 1,
+        NotSearching => 0,
+    };
+    match (a, b) {
+        (Started { lookups: x }, Started { lookups: y }) => Started { lookups: x + y },
+        (a, b) if rank(&a) >= rank(&b) => a,
+        (_, b) => b,
+    }
+}
+
 /// A 40 character hex string is a v1 info hash. Checking the length alone
 /// also matches URLs that happen to be 40 characters long, such as
 /// https://nyaa.si/download/1234567.torrent.
@@ -1515,6 +1543,69 @@ impl Session {
     /// BoltTorrent (issue #37): the journal of this session's torrents and peers.
     pub fn journal(&self) -> &Arc<crate::journal::Journal> {
         &self.journal
+    }
+
+    /// BoltTorrent (issue #37): asks the DHT for the peers of a running public torrent now, in
+    /// the lookups it already runs (for a hybrid torrent its v2 hash too), without announcing to
+    /// any tracker and without waking another torrent. What it found goes into the journal
+    /// (`JournalEvent::DhtSearchEnded`). Refused for a private torrent, a magnet whose metadata
+    /// is not known yet, an I2P-only torrent, a session without DHT and a torrent that is not
+    /// running: none of them has a lookup to wake.
+    pub fn search_dht_now(&self, t: &ManagedTorrent) -> anyhow::Result<DhtSearch> {
+        let private = t
+            .with_metadata(|m| m.info.info().private)
+            .map_err(|_| anyhow::anyhow!("The torrent's metadata is not known yet"))?;
+        anyhow::ensure!(
+            !private,
+            "A private torrent never asks the DHT: its trackers alone give its peers"
+        );
+        let dht = self.dht.as_ref().context("The DHT is off")?;
+        let live = t
+            .live()
+            .context("The torrent is not running. Start it, then search again")?;
+        anyhow::ensure!(
+            self.peer_net_for(t.shared().trackers.read().iter()).ip(),
+            "This torrent goes through I2P only: it never asks the DHT"
+        );
+        // Before the first answer: those found later and not here are new.
+        let known = live.known_peers();
+        let (mut result, found) = dht.search_now(t.info_hash());
+        let mut searches = Vec::from_iter(found);
+        if let Some(alt) = t.alt_info_hash() {
+            let (other, found) = dht.search_now(alt);
+            result = join_searches(result, other);
+            searches.extend(found);
+        }
+        let mut line = None;
+        if !searches.is_empty() {
+            let scope = crate::JournalScope::Torrent(t.info_hash());
+            let journal = self.journal.clone();
+            line = Some(journal.push(scope, None, crate::JournalEvent::DhtSearchStarted));
+            self.spawn(
+                debug_span!(parent: self.rs(), "dht_search_by_hand"),
+                "dht_search_by_hand",
+                async move {
+                    let mut found = HashSet::new();
+                    for mut search in searches {
+                        while let Some(peer) = search.next().await {
+                            found.insert(peer);
+                        }
+                    }
+                    let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+                    let new = found.difference(&known).count();
+                    journal.push(
+                        scope,
+                        None,
+                        crate::JournalEvent::DhtSearchEnded {
+                            found: count(found.len()),
+                            new: count(new),
+                        },
+                    );
+                    Ok(())
+                },
+            );
+        }
+        Ok(DhtSearch { result, line })
     }
 
     fn merge_peer_opts(&self, other: Option<PeerConnectionOptions>) -> PeerConnectionOptions {

@@ -223,6 +223,31 @@ pub struct DhtStats {
     pub outstanding_requests: u32,
     /// UDP port of Intake's DHT, or Air's if only Air has DHT.
     pub port: u16,
+    /// Issue #37: Intake's and Air's DHT apart; None for a session without DHT.
+    pub intake: Option<DhtPart>,
+    pub air: Option<DhtPart>,
+}
+
+/// One session's DHT (issue #37). A lookup is one info hash in one address family: a torrent on
+/// a dual-stack session is two, a hybrid torrent four.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct DhtPart {
+    pub nodes_v4: u32,
+    pub nodes_v6: u32,
+    pub buckets_v4: u32,
+    pub buckets_v6: u32,
+    /// Info hashes whose peers are searched for.
+    pub searched: u32,
+    /// Lookups asking nodes now.
+    pub lookups_running: u32,
+    /// Rounds of lookups since the session started, and of them those started by hand.
+    pub rounds: u64,
+    pub manual_rounds: u64,
+    /// UDP datagrams of the DHT and their bytes.
+    pub sent_bytes: u64,
+    pub sent_packets: u64,
+    pub received_bytes: u64,
+    pub received_packets: u64,
 }
 
 /// Totals across the running sessions (`Engine::session_stats`).

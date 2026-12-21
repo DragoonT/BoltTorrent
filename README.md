@@ -583,6 +583,13 @@ returns that torrent's or peer's log instead of the application log. The entries
 `bolt_topic` (`tracker`, `dht`, `peer`, `ban`, `piece` or `torrent`), `bolt_peer` and `bolt_hash`. They hold tracker
 names only, never keys. The log is kept in memory: up to 900 entries per torrent and 50,000 in all.
 
+`POST torrents/searchDht` with `hashes` (or `all`) looks for peers in the DHT at once, without announcing to
+trackers. For each torrent the `result` is `started`, `running`, `too_soon` (with `wait_secs`; one search every
+20 seconds), `too_many`, `no_nodes`, `not_searching` or `refused` with a `reason`. Private torrents and those in Air
+are always refused. When a search ends, its entry in `log/main?hash=` has `bolt_found` and `bolt_new`: how many peers
+it found and how many of them the torrent did not know. `bolt_dht` in `transfer/info` and in the `server_state` of
+`sync/maindata` holds the DHT's nodes, buckets, searches and traffic, for downloads and Air apart.
+
 The **local HTTP API** (also Settings → Access, off by default) listens on `127.0.0.1:3030` and keeps
 rqbit's paths:
 

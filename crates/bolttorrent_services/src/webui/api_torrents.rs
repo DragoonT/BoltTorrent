@@ -150,6 +150,33 @@ pub async fn call(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
             })
             .await
         }
+        // BoltTorrent's own (issue #37): asks the DHT for the peers of these torrents now, without
+        // announcing to their trackers. The answer: by hash, the `result` (`started` with its
+        // `lookups`, `running`, `too_soon` with `wait_secs`, `too_many`: as many are asking as
+        // may at once, `no_nodes`, `not_searching`), or `refused` with the `reason` (a private
+        // torrent, one in Air, one not running, DHT off). One named torrent refused is 409 with
+        // the engine's words. A search that started has the `line` of its entry in
+        // `log/main?hash=…`: what it found is the entry after it (`last_known_id`).
+        "searchDht" => {
+            let (hashes, all) = ctx.hashes()?;
+            let alone = !all && hashes.len() == 1;
+            let mut out = Map::new();
+            for h in hashes {
+                let v = match engine.search_dht(&h) {
+                    Ok(r) => {
+                        let mut v = serde_json::to_value(r.result).unwrap_or(Value::Null);
+                        if let Some(line) = r.line {
+                            v["line"] = json!(line);
+                        }
+                        v
+                    }
+                    Err(e) if alone => return Err(e.into()),
+                    Err(e) => json!({ "result": "refused", "reason": format!("{e:#}") }),
+                };
+                out.insert(h, v);
+            }
+            Ok(Reply::json(&out))
+        }
         "add" => add(ctx).await,
         "addTrackers" => {
             let urls: Vec<String> = ctx

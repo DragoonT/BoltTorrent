@@ -117,7 +117,7 @@ pub use peer_connection::PeerConnectionOptions;
 pub use peer_rules::PeerRulesConfig;
 pub use scrape::{MAX_SCRAPE, ScrapeReads, SwarmReport};
 pub use session::{
-    AddTorrent, AddTorrentOptions, AddTorrentResponse, DhtSessionConfig, ListOnlyResponse,
+    AddTorrent, AddTorrentOptions, AddTorrentResponse, DhtSearch, DhtSessionConfig, ListOnlyResponse,
     SUPPORTED_SCHEMES, Session, SessionOptions, SessionPersistenceConfig,
 };
 pub use stream_connect::{ConnectionKind, ConnectionOptions};

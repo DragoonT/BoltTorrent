@@ -40,8 +40,11 @@ pub use engine::{
     EngineOptions, FileDeletion, FileStream, JournalFilter, JournalLine, LogEvent, Preview,
     PreviewFile, RestartHold, Source, TorrentMeta, validate_proxy,
 };
-/// Issue #37: what the journal tells.
-pub use librqbit::{JournalEvent, JournalLevel, JournalTopic, JournalWire, PeerEnd};
+/// Issue #37: what the journal tells, and what a DHT search by hand did.
+pub use librqbit::{
+    DhtSearch, JournalEvent, JournalLevel, JournalTopic, JournalWire, PeerEnd,
+    dht::SearchNow as DhtSearchResult,
+};
 pub use i2p::{I2pSettings, I2pState, I2pView};
 pub use miles::copy_milestones;
 pub use librqbit::{EnvProxy, HttpRoute, ReadCacheStats, ReadMode, read_cache::TTL as READ_CACHE_TTL};
@@ -53,7 +56,8 @@ pub use share::{
 };
 pub use speed_rules::{AltSpeed, PeerRules};
 pub use status::{
-    AirReach, CheckPhase, CheckRow, CheckingFile, ConnStat, DhtStats, Event, EventKind, FileCheck,
+    AirReach, CheckPhase, CheckRow, CheckingFile, ConnStat, DhtPart, DhtStats, Event, EventKind,
+    FileCheck,
     FileRow, FolderLook, FoundFiles, History, IntakeLink, Link, PeerDetail, PeerRow,
     RemovedTracker, Sample, SeedState, SessionStats, Snapshot, Startup, StartupStep, TorrentInfo,
     TorrentRow, TrackerListRow, TrackerReplace, TrackerReplaceFailure, TrackerRow, TrackerState,

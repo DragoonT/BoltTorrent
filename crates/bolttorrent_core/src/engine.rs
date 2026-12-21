@@ -487,7 +487,7 @@ struct Shared {
 }
 
 mod limits_api;
-/// Issue #37: the torrent and peer journal.
+/// Issue #37: the torrent and peer journal, the DHT's statistics and its search by hand.
 mod journal_api;
 pub(crate) use journal_api::tell_event;
 pub use journal_api::{JournalFilter, JournalLine, LogEvent};
@@ -1137,7 +1137,8 @@ impl Engine {
         let sessions = self.shared.view.lock().sessions.clone();
         let mut totals = SessionStats::default();
         let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
-        for session in [sessions.intake, sessions.air].into_iter().flatten() {
+        let both = [(true, sessions.intake), (false, sessions.air)];
+        for (is_intake, session) in both.into_iter().filter_map(|(i, s)| Some((i, s?))) {
             let snap = session.stats_snapshot();
             let c = &snap.connections;
             totals.uptime_secs = totals.uptime_secs.max(snap.uptime_seconds);
@@ -1178,6 +1179,13 @@ impl Engine {
                 total_dht.outstanding_requests = total_dht
                     .outstanding_requests
                     .saturating_add(count(s.outstanding_requests));
+                // Issue #37: each session's DHT apart.
+                let part = Some(journal_api::dht_part(dht));
+                if is_intake {
+                    total_dht.intake = part;
+                } else {
+                    total_dht.air = part;
+                }
             }
         }
         totals.announces_in_flight = librqbit::announces_in_flight();

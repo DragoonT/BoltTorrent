@@ -2850,8 +2850,9 @@ async fn a_category_keeps_the_options_qbittorrent_gives_it() {
 
 /// Issue #37: `log/main` with `hash` gives that torrent's journal with its own ids, levels and
 /// fields, and nothing of another torrent; without it the program's log comes as before.
+/// `torrents/searchDht` refuses as `reannounce` does while the torrent is not in a session.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_torrents_journal() {
+async fn a_torrents_journal_and_its_dht_search() {
     let mut t = start(|_| {}).await;
     t.login().await;
     let save = t.dir.path().join("downloads").display().to_string();
@@ -2887,4 +2888,24 @@ async fn a_torrents_journal() {
     // the program's log as before: no journal fields
     let main = t.json("log/main").await;
     assert!(main.as_array().unwrap().iter().all(|l| l.get("bolt_topic").is_none()));
+
+    // No session here: one named torrent is refused with the engine's words; several, and `all`,
+    // answer for each of them.
+    let (status, body) = t.post("torrents/searchDht", &[("hashes", &hash_a)]).await;
+    assert_eq!(status, 409, "{body}");
+    assert!(body.contains("unavailable"), "{body}");
+    let both = format!("{hash_a}|{hash_b}");
+    for hashes in [both.as_str(), "all"] {
+        let (status, body) = t.post("torrents/searchDht", &[("hashes", hashes)]).await;
+        assert_eq!(status, 200, "{body}");
+        let all: Value = serde_json::from_str(&body).unwrap();
+        for hash in [&hash_a, &hash_b] {
+            assert_eq!(all[hash]["result"], "refused", "{body}");
+            assert!(all[hash]["reason"].as_str().unwrap().contains("unavailable"), "{body}");
+        }
+    }
+    assert_eq!(t.get(&format!("torrents/searchDht?hashes={hash_a}")).await.0, 405);
+    // DHT off here: its object is null in the status, as `dht_nodes` is 0
+    let info = t.json("transfer/info").await;
+    assert!(info["bolt_dht"].is_null(), "{info}");
 }
