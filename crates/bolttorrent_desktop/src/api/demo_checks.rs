@@ -130,8 +130,9 @@ pub(super) fn set(st: &mut State) {
                 t.t.check_fraction = None;
             }
         }
-        if let Some(f) = t.t.check_fraction {
-            t.t.progress_bytes = (t.t.total_bytes as f64 * f64::from(f)) as u64;
+        // The pieces the check has found (or had, when paused) are in its map of pieces.
+        if let Some(f) = t.t.check_fraction.map(f64::from).or(t.cut) {
+            t.t.progress_bytes = (t.t.total_bytes as f64 * f) as u64;
         }
         t.sync_check();
     }

@@ -40,7 +40,6 @@ use crate::{
 use super::{
     DetailsView, l2,
     long_chart::{bar_start, long_bars, long_caption, long_label},
-    pieces::piece_map,
     trackers::tracker_sub,
     ui,
     ui::text_width,
@@ -806,8 +805,10 @@ impl DetailsView {
             .take(keep)
             .map(|(v, label)| side(v, label))
             .collect();
+        // The dash is dim: there is no figure to read, and in white it looked like an empty bar.
+        let ink = if share_view && unknown { p.text_3 } else { p.text };
         let fig = with_unit(
-            figure("panel-fig", &digits, BIG, p.text, window, cx),
+            figure("panel-fig", &digits, BIG, ink, window, cx),
             BIG,
             unit,
             UNIT,
@@ -1658,7 +1659,7 @@ impl DetailsView {
                     top(),
                     p,
                 )
-                    .child(piece_map(self.haves.as_ref(), self.haves_failed, p.k, p))
+                    .child(self.piece_map_of(t, p))
                     .children(self.availability_block(t, p)),
             );
         }

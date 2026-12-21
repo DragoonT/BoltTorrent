@@ -213,7 +213,7 @@ fn check_line(t: &Torrent, p: &Palette) -> Option<gpui_kit::Stateful<Div>> {
         None => {
             let (word, what) = crate::present::check_aside(t)?;
             let icon = if t.check_waits() { "clock" } else { "circle-pause" };
-            (icon, p.text_3, format!("{word}: {what}"))
+            (icon, p.text_3, format!("{word} · {what}"))
         }
     };
     Some(
@@ -558,7 +558,12 @@ impl DetailsView {
         };
         let pieces = match &self.info {
             Some(i) => {
-                let have = self.haves.as_ref().map(super::pieces::present);
+                // How many are here is not known while the files wait for a check.
+                let have = self
+                    .haves
+                    .as_ref()
+                    .filter(|_| !crate::present::share_unknown(t))
+                    .map(super::pieces::present);
                 let mut s = format!(
                     "{} × {}",
                     crate::views::classic::grouped(i.pieces as u64),

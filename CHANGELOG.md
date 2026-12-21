@@ -36,15 +36,18 @@ items into the signed update file. -->
 - "Check every download again when it completes" no longer skips a download whose files are being moved at that
   moment: the check runs once they are in their folder.
 - While a torrent's files are checked, its file list shows where the check is, in both looks: the file being read
-  has a **checking** mark and a bar of how much of it was read, the files the check has not come to say
-  **waiting**, and those it went past show what it found (all here, a part with its percent, or **unreadable**).
+  has a **checking** mark and how much of it was read (in Tablo in place of its size and bar, so a long name keeps
+  its room in a narrow panel), the files the check has not come to say **waiting**, and those it went past show
+  what it found (all here, a part with its percent, or **unreadable**).
   A folder says **checking** while the check reads one of its files and **waiting** till it comes to them, and
   shows its percent once the check went past them all.
   The details name the file being read and how far into it, "Checking · Episode 3.mkv, 1.2 GB of 4.0 GB"; a quick
-  check of the progress saved last time counts the pieces it reads. A download waiting for its turn has a clock and
-  a dash instead of a percent in the list and the details, and every file **waiting** (its check reads them all).
-  One whose check you paused says "check paused · it starts over when resumed", with a dash too, and its files keep
-  what the check had found.
+  check of the progress saved last time says "quick check" and counts the pieces it reads. A download waiting for
+  its turn says "waiting for check · in the line of checks", with a clock and a dash instead of a percent, of what
+  it has and of the time left, in the list and the details; every file says **waiting** (its check reads them all)
+  and the piece map waits for the check instead of showing none. One whose check you paused says "check paused ·
+  starts over when resumed" (in Classic's Status column too), with dashes as well, and its files keep what the
+  check had found. A state cut short in Classic's narrow Status column shows in full under the pointer.
 
 ### Fixed
 

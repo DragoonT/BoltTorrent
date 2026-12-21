@@ -152,6 +152,15 @@ fn bar(text: AnyElement, action: AnyElement, p: &Palette) -> gpui_kit::Div {
 }
 
 impl DetailsView {
+    /// The map of the pieces here; while the files wait for a check, the note that it comes
+    /// after one (a count of the pieces found so far would read as all there is).
+    pub(super) fn piece_map_of(&self, t: &Torrent, p: &Palette) -> AnyElement {
+        if crate::present::share_unknown(t) {
+            return piece_map(None, true, p.k, p);
+        }
+        piece_map(self.haves.as_ref(), self.haves_failed, p.k, p)
+    }
+
     pub(super) fn render_overview(
         &mut self,
         t: &Torrent,
@@ -188,7 +197,7 @@ impl DetailsView {
                     .items_center()
                     .gap(px(4.))
                     .child(Explain::new("ov-pieces", &[Term::Piece], p)),
-            )            .child(piece_map(self.haves.as_ref(), self.haves_failed, p.k, p))
+            )            .child(self.piece_map_of(t, p))
             .children(self.availability_block(t, p));
 
         let size_val = if t.selected_bytes != t.total_bytes {

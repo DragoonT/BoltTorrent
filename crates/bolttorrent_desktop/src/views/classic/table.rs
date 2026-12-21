@@ -1353,7 +1353,17 @@ impl ClassicView {
                         None => theme::svg_icon_as(lk.icon, 16., lk.color, ui::solid(t))
                             .into_any_element(),
                     })
-                    .child(div().min_w_0().truncate().child(lk.word))
+                    .child({
+                        // A word cut short ("Waiting for check" in a narrow column) shows in
+                        // full under the pointer, like the name.
+                        let cut = name_cut(lk.word, w - 16. - 6., window);
+                        div()
+                            .id(id("state"))
+                            .min_w_0()
+                            .truncate()
+                            .child(lk.word)
+                            .when(cut, |d| d.tooltip(ui::tip(lk.word)))
+                    })
                     .into_any_element(),
                 Col::Seeds | Col::Peers => {
                     let v = if c == Col::Seeds {

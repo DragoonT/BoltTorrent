@@ -1471,10 +1471,6 @@ impl DetailsView {
             } else {
                 Vec::new()
             };
-            // Issue #9: the file the check of the files reads now.
-            let reading = tc
-                .row(idx)
-                .is_some_and(|r| matches!(r.check, Some(FileCheck::Reading { .. })));
             let words = div()
                 .min_w_0()
                 .flex()
@@ -1483,13 +1479,13 @@ impl DetailsView {
                 .child(
                     div()
                         .id(SharedString::from(format!("ft-n-{idx}")))
+                        .debug_selector(move || format!("ft-name-{idx}"))
                         .min_w_0()
                         .truncate()
                         .text_color(if on || !tc.editable { p.text } else { p.text_3 })
                         .child(name.clone())
                         .tooltip(ui::tip(format!("{name} · {}", bytes(f.length)))),
                 )
-                .children(reading.then(|| checking_tag(idx, p)))
                 .when(!at_end, |d| d.children(std::mem::take(&mut tools)));
             if tc.editable {
                 div()
@@ -1560,13 +1556,19 @@ impl DetailsView {
                         .tooltip(ui::tip(L("High priority", "Высокий приоритет"))),
                 )
             })
-            .child(size)
-            .child(progress_cell(
-                format!("ft-p-{idx}"),
-                file_progress(tc.row(idx), on || !tc.editable),
-                tc.row(idx).and_then(|r| r.check.map(|c| check_words(c, r))),
-                p,
-            ))
+            .map(|d| {
+                let progress = file_progress(tc.row(idx), on || !tc.editable);
+                let tip = tc.row(idx).and_then(|r| r.check.map(|c| check_words(c, r)));
+                if let Progress::Checking(read) = progress {
+                    // Issue #9: the file the check reads now. Its mark and how much of it was
+                    // read take the place of its size (in the name's tooltip) and bar, so its
+                    // name keeps as much room as its neighbours' even in a narrow column.
+                    d.child(reading_cell(idx, read, tip, p))
+                } else {
+                    d.child(size)
+                        .child(progress_cell(format!("ft-p-{idx}"), progress, tip, p))
+                }
+            })
         };
         row.into_any_element()
     }
@@ -1829,7 +1831,8 @@ fn check_words(c: FileCheck, f: &FileRow) -> String {
     }
 }
 
-/// Issue #9: the mark beside the name of the file the check of the files reads now.
+/// Issue #9: the mark of the file the check of the files reads now, beside its name in Classic and
+/// at the end of its line in Tablo (`reading_cell`).
 fn checking_tag(idx: u32, p: &Palette) -> gpui_kit::Stateful<Div> {
     div()
         .id(SharedString::from(format!("ft-now-{idx}")))
@@ -1944,6 +1947,45 @@ fn progress_cell(
         ),
     };
     match tip.or(said) {
+        Some(t) => cell.tooltip(ui::tip(t)),
+        None => cell,
+    }
+}
+
+/// Issue #9, the end of Tablo's line of the file the check reads now: the «checking» mark and the
+/// share of it read (a quick check says none), right-aligned in the room of the size and the bar,
+/// so the percents and the sizes of the other lines stay in their columns.
+fn reading_cell(
+    idx: u32,
+    read: Option<f64>,
+    tip: Option<String>,
+    p: &Palette,
+) -> gpui_kit::Stateful<Div> {
+    let pct_w = 38. * scale();
+    let cell = div()
+        .id(SharedString::from(format!("ft-p-{idx}")))
+        .debug_selector(move || format!("ft-reading-{idx}"))
+        .flex_shrink_0()
+        .min_w(px(56. * scale() + 8. + 34. + 8. + pct_w))
+        .flex()
+        .items_center()
+        .justify_end()
+        .gap(px(8.))
+        .whitespace_nowrap()
+        .text_size(crate::theme::fs(12.))
+        .font_weight(FontWeight::NORMAL)
+        .font_features(crate::theme::tnum())
+        .text_color(p.amber)
+        .child(checking_tag(idx, p))
+        .children(read.map(|s| {
+            div()
+                .w(px(pct_w))
+                .flex_shrink_0()
+                .flex()
+                .justify_end()
+                .child(percent(s))
+        }));
+    match tip {
         Some(t) => cell.tooltip(ui::tip(t)),
         None => cell,
     }

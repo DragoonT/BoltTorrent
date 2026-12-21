@@ -119,15 +119,16 @@ pub fn share_unknown(t: &Torrent) -> bool {
 /// A check that reads nothing now, as the details say it: the word, then what follows. The same
 /// words in Tablo's status line and under Classic's bars.
 pub fn check_aside(t: &Torrent) -> Option<(&'static str, &'static str)> {
+    // Short: a narrow column cuts what follows the word.
     if t.check_waits() {
         Some((
-            L("Waiting for its check", "Ждёт проверки файлов"),
-            L("a few at a time", "по нескольку"),
+            L("Waiting for check", "Ждёт проверки"),
+            L("in the line of checks", "в очереди проверок"),
         ))
     } else if check_paused(t) {
         Some((
             L("Check paused", "Проверка на паузе"),
-            L("it starts over when resumed", "после запуска начнётся заново"),
+            L("starts over when resumed", "начнётся заново"),
         ))
     } else {
         None
@@ -172,14 +173,22 @@ pub fn line(t: &Torrent, queue_no: Option<u32>) -> String {
             );
         }
         StateName::Checking if t.check_waits() => {
+            // The words of `check_aside`: the row, the details and Classic's pane say the same.
             return L(
-                "waiting for its check · a few at a time",
-                "ждёт проверки файлов · проверяются по нескольку",
+                "waiting for check · in the line of checks",
+                "ждёт проверки · в очереди проверок",
             )
             .to_owned();
         }
         StateName::Checking => {
             let p = percent(t.check_fraction.unwrap_or(0.0) as f64);
+            // A quick check reads a few pieces against the progress saved last time.
+            if t.check.as_ref().is_some_and(|c| matches!(c.phase, CheckPhase::Quick { .. })) {
+                return l2(
+                    format!("quick check · {p}"),
+                    format!("быстрая проверка · {p}"),
+                );
+            }
             return l2(
                 format!("checking files · {p}"),
                 format!("проверка файлов · {p}"),
@@ -188,7 +197,7 @@ pub fn line(t: &Torrent, queue_no: Option<u32>) -> String {
         // What it had is not known until the check runs again: no «0 B of 4 GB».
         StateName::Paused if check_paused(t) => {
             return L(
-                "check paused · it starts over when resumed",
+                "check paused · starts over when resumed",
                 "проверка на паузе · начнётся заново",
             )
             .to_owned();
@@ -1203,18 +1212,25 @@ mod tests {
         t.check = Some(waiting.clone());
         assert!(t.check_waits() && share_unknown(&t) && !check_paused(&t));
         assert_eq!(check_now(&t), None);
-        assert_eq!(check_aside(&t), Some(("Waiting for its check", "a few at a time")));
-        assert_eq!(line(&t, None), "waiting for its check · a few at a time");
+        assert_eq!(check_aside(&t), Some(("Waiting for check", "in the line of checks")));
+        assert_eq!(line(&t, None), "waiting for check · in the line of checks");
         // Its check runs: the fraction is how far it read.
         t.check_fraction = Some(0.3);
         assert!(!share_unknown(&t) && check_aside(&t).is_none());
         assert_eq!(line(&t, None), "checking files · 30%");
+        t.check = Some(CheckRow {
+            phase: CheckPhase::Quick { done: 3, total: 9 },
+            file: None,
+        });
+        assert_eq!(line(&t, None), "quick check · 30%");
+        t.check = Some(waiting);
         // Paused midway: the engine keeps the check's row.
         (t.state, t.check_fraction) = (StateName::Paused, None);
         assert!(check_paused(&t) && share_unknown(&t));
-        assert_eq!(line(&t, None), "check paused · it starts over when resumed");
+        assert_eq!(line(&t, None), "check paused · starts over when resumed");
         set_lang(Lang::Ru);
-        assert_eq!(check_aside(&t), Some(("Проверка на паузе", "после запуска начнётся заново")));
+        assert_eq!(check_aside(&t), Some(("Проверка на паузе", "начнётся заново")));
+        assert_eq!(line(&t, None), "проверка на паузе · начнётся заново");
         set_lang(Lang::En);
         // Paused before the check read anything (every paused one after a start): no row, the
         // line it always had.
