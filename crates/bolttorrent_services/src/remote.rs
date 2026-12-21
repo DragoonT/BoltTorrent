@@ -279,7 +279,15 @@ impl Remote {
         tracing::info!("Connected to the remote server {} ({})", c.url, s.about());
         view.server = server.clone();
         *s.server.lock() = server;
-        let old = self.session.lock().replace(Arc::new(s));
+        let mut open = self.session.lock();
+        if self.tries.load(Ordering::SeqCst) != this {
+            // Left while the list was being written.
+            drop(open);
+            s.sign_out().await;
+            return Err(RemoteFault::NotConnected);
+        }
+        let old = open.replace(Arc::new(s));
+        drop(open);
         end(old);
         Ok(RemoteConnected { view, unsaved })
     }
