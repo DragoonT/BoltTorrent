@@ -47,7 +47,8 @@ items into the signed update file. -->
   it has and of the time left, in the list and the details; every file says **waiting** (its check reads them all)
   and the piece map waits for the check instead of showing none. One whose check you paused says "check paused ·
   starts over when resumed" (in Classic's Status column too), with dashes as well, and its files keep what the
-  check had found. A state cut short in Classic's narrow Status column shows in full under the pointer.
+  check had found; the progress on the taskbar button (on the Dock icon on a Mac) leaves it out. A state cut
+  short in Classic's narrow Status column shows in full under the pointer.
 
 ### Fixed
 
