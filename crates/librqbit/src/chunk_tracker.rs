@@ -312,6 +312,37 @@ impl ChunkTracker {
         }
     }
 
+    /// BoltTorrent (issue #21): a piece we had turns out damaged or unreadable. Unlike
+    /// [`Self::mark_piece_broken_if_not_have`] it takes back the `have` bit and everything
+    /// counted from it: its blocks, the bytes of each file it touches, the totals, and a selected
+    /// piece goes back into the queue. Returns false when we did not have it.
+    pub(crate) fn revoke_piece(&mut self, index: ValidPieceIndex, file_infos: &FileInfos) -> bool {
+        let id = index.get_usize();
+        if !self.have.as_slice().get(id).is_some_and(|b| *b) {
+            return false;
+        }
+        debug!("revoking piece={}", index);
+        self.have.as_slice_mut().set(id, false);
+        let len = self.lengths.piece_length(index) as u64;
+        self.hns.have_bytes = self.hns.have_bytes.saturating_sub(len);
+        if let Some(s) = self.chunk_status.get_mut(self.lengths.chunk_range(index)) {
+            s.fill(false);
+        }
+        if self.selected[id] {
+            self.hns.needed_bytes += len;
+            self.queue_pieces.set(id, true);
+        }
+        for (slot, fi) in self.per_file_bytes.iter_mut().zip(file_infos.iter()) {
+            if fi.piece_range.contains(&index.get()) {
+                let part = self
+                    .lengths
+                    .size_of_piece_in_file(index.get(), fi.offset_in_torrent, fi.len);
+                *slot = slot.saturating_sub(part);
+            }
+        }
+        true
+    }
+
     /// BoltTorrent: queues every selected piece we neither have nor have queued. Right when no
     /// piece is in flight or being checked any more (a pause): a piece caught between its last
     /// block and its hash is in no list.

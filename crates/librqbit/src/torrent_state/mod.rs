@@ -5,6 +5,7 @@ pub(crate) mod on_disk;
 pub mod paused;
 pub mod stats;
 mod streaming;
+pub(crate) mod upload_gate;
 pub mod utils;
 
 use std::collections::{HashSet, VecDeque};
@@ -58,6 +59,7 @@ pub use self::stats::{
     CheckFiles, CheckPhase, CheckStats, CheckedFile, TorrentStats, TorrentStatsState,
 };
 pub use self::streaming::FileStream;
+pub use self::upload_gate::UploadCheckFailure;
 
 // State machine transitions.
 //
@@ -245,6 +247,9 @@ pub struct ManagedTorrentShared {
     pub(crate) tracker_tiers: RwLock<std::collections::HashMap<url::Url, usize>>,
     /// `PieceOrder` bits: sequential, first and last pieces first. Kept across pause.
     pub(crate) piece_order: std::sync::atomic::AtomicU8,
+    /// BoltTorrent (issue #21): the pieces taken on trust, hashed before their first upload.
+    /// Kept across pause; every check arms it anew.
+    pub(crate) upload_gate: upload_gate::UploadGate,
 }
 
 impl ManagedTorrentShared {
@@ -398,6 +403,75 @@ impl ManagedTorrent {
     /// Drain tracker transitions from a healthy state to an error since the last call.
     pub fn take_tracker_failures(&self) -> Vec<(String, String)> {
         self.shared.tracker_failures.lock().drain(..).collect()
+    }
+
+    /// BoltTorrent (issue #21): pieces taken on trust that failed their hash, or could not be
+    /// read, when they were first to be uploaded, since the last call. None of their bytes were
+    /// sent; their `have` bits are gone. The torrent wants a full check.
+    pub fn take_upload_check_failures(&self) -> Vec<UploadCheckFailure> {
+        self.shared.upload_gate.take_failures()
+    }
+
+    /// BoltTorrent (issue #21): how many pieces taken on trust have not been hashed in this run
+    /// yet. Zero for a torrent whose check read its pieces.
+    pub fn unverified_pieces(&self) -> u32 {
+        self.shared.upload_gate.remaining()
+    }
+
+    /// BoltTorrent (issue #29): the bitfield "marked complete by hand" for this torrent: the
+    /// pieces of the chosen files (`only_files`, or every file), each of whose files is whole on
+    /// disk as `whole(file index)` says. A piece that also lies in a file that is not whole is
+    /// left out, and so is every piece of a file not chosen: equal sizes prove nothing of them.
+    /// In the order the saved bitfield has (`store_fastresume`).
+    pub fn claimable_pieces(
+        &self,
+        only_files: Option<&[usize]>,
+        whole: impl Fn(usize) -> bool,
+    ) -> anyhow::Result<Box<[u8]>> {
+        let meta = self
+            .metadata
+            .load_full()
+            .context("the torrent has no metadata yet")?;
+        let mut bits = crate::chunk_tracker::compute_selected_pieces(
+            meta.lengths(),
+            |i| only_files.is_none_or(|chosen| chosen.contains(&i)),
+            &meta.file_infos,
+        );
+        for (index, file) in meta.file_infos.iter().enumerate() {
+            if file.attrs.padding || file.len == 0 || whole(index) {
+                continue;
+            }
+            if let Some(range) = bits.get_mut(file.piece_range_usize()) {
+                range.fill(false);
+            }
+        }
+        Ok(bits.into_boxed_slice())
+    }
+
+    /// BoltTorrent (issue #21): a local stream is about to read `piece`. When it is one taken on
+    /// trust and not hashed yet, it is hashed first (`TorrentStateLive::verify_before_upload`);
+    /// one that fails is not read. Blocks.
+    pub(crate) fn verify_before_reading(
+        &self,
+        piece: librqbit_core::lengths::ValidPieceIndex,
+    ) -> anyhow::Result<()> {
+        if self.shared.upload_gate.remaining() == 0 {
+            return Ok(());
+        }
+        let live = self
+            .live()
+            .context("the torrent is not running: its piece cannot be checked before it is read")?;
+        live.verify_before_upload(piece, None)?;
+        Ok(())
+    }
+
+    /// BoltTorrent (issue #21): its next check takes the saved bitfield without reading the
+    /// files first (plainly or with the pieces hashed before upload), so it needs no check slot.
+    pub fn trusts_saved_pieces(&self) -> bool {
+        self.with_state(|s| match s {
+            ManagedTorrentState::Initializing(init) => init.trusts_fastresume(),
+            _ => false,
+        })
     }
 
     /// The trackers this torrent announces to, sorted.

@@ -156,6 +156,14 @@ impl TorrentStorage for ReadOnlyStorage {
         Ok(())
     }
 
+    fn length_on_disk(&self, file_id: usize) -> anyhow::Result<Option<u64>> {
+        let entry = self.files.get(file_id).context("no such file")?;
+        match &entry.file {
+            Some(file) => Ok(Some(file.metadata()?.len())),
+            None => Ok(None),
+        }
+    }
+
     fn take(&self) -> anyhow::Result<Box<dyn TorrentStorage>> {
         Ok(Box::new(Self {
             output_folder: self.output_folder.clone(),

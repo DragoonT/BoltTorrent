@@ -194,8 +194,23 @@ pub trait TorrentStorage: Send + Sync {
     /// storage gives it; Ok(None) only when it is surely not there. An error (the drive is not
     /// connected, it could not be asked, the storage does not know) makes the check read the
     /// file as before: it is never taken for a missing one. Asks the disk, reads nothing.
+    ///
+    /// Issue #21 asks it too: a saved bitfield is taken on trust (each piece hashed before its
+    /// first upload) only when every file it claims has exactly its length here; an error then
+    /// means it is not.
     fn length_on_disk(&self, _file_id: usize) -> anyhow::Result<Option<u64>> {
         anyhow::bail!("this storage does not say what is on the disk")
+    }
+}
+
+/// `std::fs::metadata` as [`TorrentStorage::length_on_disk`] answers it for one path: a regular
+/// file's length, None when nothing is there. A folder or anything else in its place is an error.
+pub fn regular_file_length(path: &Path) -> anyhow::Result<Option<u64>> {
+    match std::fs::metadata(path) {
+        Ok(m) if m.is_file() => Ok(Some(m.len())),
+        Ok(_) => anyhow::bail!("{path:?} is not a regular file"),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(anyhow::Error::from(e).context(format!("error reading the length of {path:?}"))),
     }
 }
 

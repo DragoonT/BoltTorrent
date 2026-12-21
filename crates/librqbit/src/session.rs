@@ -306,6 +306,19 @@ pub struct AddTorrentOptions {
     /// without reading; if one turned up, it waits for a slot and reads as ever.
     #[serde(default)]
     pub absent_files: Option<Vec<usize>>,
+    /// BoltTorrent (issue #21): take the saved bitfield without reading the files first, and
+    /// hash each claimed piece the first time anything of it is to be uploaded (to a peer or a
+    /// local stream); a piece that fails is never sent, loses its `have` bit and is reported
+    /// (`ManagedTorrent::take_upload_check_failures`). Only a bitfield of the right length,
+    /// without bits past the last piece, whose claimed files all have their exact length on disk
+    /// is taken so; another one gets the usual check. Used once, like `trust_fastresume`.
+    #[serde(default)]
+    pub verify_on_upload: bool,
+    /// BoltTorrent (issue #29): the saved bitfield was made by hand (marked complete without a
+    /// check): when it cannot be taken under `verify_on_upload`, it is thrown away and every
+    /// piece is checked, never just a sample of it.
+    #[serde(default)]
+    pub saved_bitfield_unchecked: bool,
     /// How the names of a .torrent file are read: the rules a torrent was first added with, so
     /// that its files are found under the names they were given. Ignored for a magnet link,
     /// whose files are new.
@@ -1993,6 +2006,7 @@ impl Session {
                 client_name_and_version: self.client_name_and_version.clone(),
                 http_seeds: parking_lot::RwLock::new(http_seeds),
                 tracker_tiers: RwLock::new(tracker_tiers),
+                upload_gate: Default::default(),
             });
 
             let initializing = Arc::new(TorrentStateInitializing::new(
@@ -2008,6 +2022,12 @@ impl Session {
             }
             if let Some(absent) = &opts.absent_files {
                 initializing.expect_absent(absent);
+            }
+            if opts.verify_on_upload {
+                initializing.verify_on_upload();
+            }
+            if opts.saved_bitfield_unchecked {
+                initializing.saved_bitfield_unchecked();
             }
             let handle = Arc::new(ManagedTorrent {
                 locked: RwLock::new(ManagedTorrentLocked {
@@ -2555,6 +2575,16 @@ impl Session {
             )
             .await?;
         Ok(())
+    }
+
+    /// BoltTorrent (issue #29): the saved piece data of a torrent as it is on disk now, None when
+    /// there is none. For putting it back when a change of it fails.
+    pub async fn load_fastresume(&self, hash: Id20) -> anyhow::Result<Option<Box<[u8]>>> {
+        Ok(self
+            .bitv_factory
+            .load(TorrentIdOrHash::Hash(hash))
+            .await?
+            .map(|bits| bits.as_bytes().to_vec().into_boxed_slice()))
     }
 
     /// Saves "every piece verified" as a torrent's piece data before it is added (BoltTorrent's

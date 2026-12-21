@@ -116,7 +116,7 @@ pub use torrent_state::live::peer::stats::snapshot::{
 pub use torrent_state::{
     CheckFiles, CheckPhase, CheckStats, CheckedFile, FileStream, ManagedTorrent,
     ManagedTorrentShared, ManagedTorrentState, TorrentMetadata, TorrentStateLive, TorrentStats,
-    TorrentStatsState, TrackerStatus,
+    TorrentStatsState, TrackerStatus, UploadCheckFailure,
 };
 pub use type_aliases::FileInfos;
 pub use torrent_state::live::peer::{

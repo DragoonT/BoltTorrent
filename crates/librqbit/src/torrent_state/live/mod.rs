@@ -64,7 +64,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use anyhow::{Context, bail};
+use anyhow::{Context, bail, ensure};
 use buffers::{ByteBuf, ByteBufOwned};
 use clone_to_owned::CloneToOwned;
 use librqbit_core::{
@@ -1229,6 +1229,99 @@ impl TorrentStateLive {
         Err(e)
     }
 
+    /// BoltTorrent (issue #21): before anything of `piece` is uploaded, hashes it when it is one
+    /// taken on trust and not hashed in this run (`upload_gate`). With `block`, the bytes of that
+    /// block as the hash read them are put into its buffer, and true is returned: the caller
+    /// sends them as they are. False: the piece needs no hash (any more), read it as usual. An
+    /// error: nothing may be sent; a piece that failed has lost its `have` bit and is reported.
+    /// Blocks (call it where disk reads may block); no lock of the torrent is held meanwhile.
+    pub(crate) fn verify_before_upload(
+        &self,
+        piece: ValidPieceIndex,
+        block: Option<(&ChunkInfo, &mut [u8])>,
+    ) -> anyhow::Result<bool> {
+        use super::upload_gate::{Claim, files_of_piece, verified_block};
+        let gate = &self.shared.upload_gate;
+        let ticket = match gate.claim(piece.get()) {
+            Claim::Ready => return Ok(false),
+            Claim::Refused => bail!("piece {piece} failed its check before upload: not sent"),
+            Claim::Verify(ticket) => ticket,
+        };
+        let chunk = block.as_ref().map(|(chunk, _)| **chunk);
+        let result = verified_block(&self.metadata, &*self.files, piece, chunk.as_ref());
+        let matched = result.is_ok();
+        let current = gate.settle(ticket, matched);
+        let bytes = match result {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                if current {
+                    let unreadable = error
+                        .downcast_ref::<super::upload_gate::HashMismatch>()
+                        .is_none()
+                        .then(|| format!("{error:#}"));
+                    self.revoke_damaged_piece(piece);
+                    gate.report(super::UploadCheckFailure {
+                        piece: piece.get(),
+                        files: files_of_piece(&self.metadata, piece),
+                        unreadable,
+                    });
+                }
+                return Err(error.context(format!("piece {piece} not sent")));
+            }
+        };
+        // A new check began while it was hashed, or the torrent paused, or the piece went:
+        // what was read belongs to a run that is over.
+        ensure!(current, "piece {piece} was hashed for an earlier run, not sent");
+        ensure!(
+            self.lock_read("verified_before_upload")
+                .get_chunks()?
+                .is_piece_have(piece),
+            "piece {piece} is not ours any more, not sent"
+        );
+        match (bytes, block) {
+            (Some(bytes), Some((_, buf))) if bytes.len() == buf.len() => {
+                buf.copy_from_slice(&bytes);
+                Ok(true)
+            }
+            _ => Ok(false),
+        }
+    }
+
+    /// BoltTorrent (issue #21): a piece we had is damaged or unreadable. Its `have` bit goes, and
+    /// all that was counted from it (`ChunkTracker::revoke_piece`), and the saved bitfield is
+    /// written without it. Peers connected later get a bitfield without it; the program checks
+    /// the whole torrent again on the report.
+    fn revoke_damaged_piece(&self, piece: ValidPieceIndex) {
+        let piece_len = self.lengths.piece_length(piece) as u64;
+        let revoked = {
+            let mut g = self.lock_write("revoke_damaged_piece");
+            let locked = &mut **g;
+            let revoked = locked
+                .pieces
+                .as_mut()
+                .is_some_and(|p| p.revoke_piece(piece, &self.metadata.file_infos));
+            if revoked {
+                locked.unflushed_bitv_bytes += piece_len;
+                locked.try_flush_bitv(&self.shared, false);
+            }
+            revoked
+        };
+        if revoked {
+            // Never below zero.
+            let have = self.stats.have_bytes.load(Ordering::Relaxed);
+            self.stats
+                .have_bytes
+                .fetch_sub(piece_len.min(have), Ordering::Relaxed);
+            warn!(
+                id = self.shared.id,
+                info_hash = ?self.shared.info_hash,
+                %piece,
+                "a piece taken on trust failed its check before upload; it was not sent"
+            );
+            self.new_pieces_notify.notify_waiters();
+        }
+    }
+
     /// Records a downloaded piece whose hash matched and tells the peers about it.
     fn on_piece_verified(
         &self,
@@ -1238,6 +1331,8 @@ impl TorrentStateLive {
         self.lock_write("mark_piece_downloaded")
             .get_pieces_mut()?
             .mark_piece_hash_ok(index);
+        // Hashed now, whatever a saved bitfield said of it (issue #21).
+        self.shared.upload_gate.forget(index.get());
 
         let piece_len = self.lengths.piece_length(index) as u64;
         self.stats
@@ -1640,6 +1735,11 @@ impl PeerConnectionHandler for &'_ PeerHandler {
         // The request may have waited in either upload queue. Check our current bitfield
         // again, releasing the state lock before the disk read.
         self.ensure_upload_ready(chunk)?;
+        // Issue #21: a piece taken on trust is hashed first; its first block is the one read
+        // for the hash.
+        if self.state.verify_before_upload(chunk.piece_index, Some((chunk, &mut *buf)))? {
+            return Ok(());
+        }
         self.state.file_ops().read_chunk(self.addr, chunk, buf)
     }
 

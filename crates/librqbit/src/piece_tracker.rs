@@ -345,6 +345,12 @@ impl PieceTracker {
         self.chunks.mark_piece_broken_if_not_have(piece);
     }
 
+    /// BoltTorrent (issue #21): a piece we had is damaged on disk. See
+    /// [`ChunkTracker::revoke_piece`].
+    pub(crate) fn revoke_piece(&mut self, piece: ValidPieceIndex, file_infos: &FileInfos) -> bool {
+        self.chunks.revoke_piece(piece, file_infos)
+    }
+
     /// Release all pieces owned by a peer (on peer death).
     ///
     /// Moves all pieces owned by the peer from IN_FLIGHT back to QUEUED.

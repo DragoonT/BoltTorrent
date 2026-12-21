@@ -54,6 +54,10 @@ pub struct TorrentStateInitializing {
     /// `AddTorrentOptions::absent_files` named every file: the first check expects to read
     /// nothing (it looks again before it relies on it).
     nothing_expected: AtomicBool,
+    /// `AddTorrentOptions::verify_on_upload` (issue #21), until the first check takes it.
+    verify_on_upload: AtomicBool,
+    /// `AddTorrentOptions::saved_bitfield_unchecked` (issue #29).
+    unchecked: AtomicBool,
 }
 
 impl TorrentStateInitializing {
@@ -75,6 +79,8 @@ impl TorrentStateInitializing {
             previously_errored,
             trusted: AtomicBool::new(false),
             nothing_expected: AtomicBool::new(false),
+            verify_on_upload: AtomicBool::new(false),
+            unchecked: AtomicBool::new(false),
         }
     }
 
@@ -88,11 +94,22 @@ impl TorrentStateInitializing {
         self.nothing_expected.store(none, Ordering::Release);
     }
 
-    /// Whether the next check expects to read nothing: it takes the saved bitfield as it is, or
-    /// none of the files are on the disk. It then starts without a check slot, and takes one
-    /// itself if it has to read after all.
+    pub(crate) fn verify_on_upload(&self) {
+        self.verify_on_upload.store(true, Ordering::Release);
+    }
+
+    pub(crate) fn saved_bitfield_unchecked(&self) {
+        self.unchecked.store(true, Ordering::Release);
+    }
+
+    /// Whether the next check expects to read nothing: it takes the saved bitfield as it is
+    /// (plainly, or with its pieces hashed before upload, issue #21), or none of the files are
+    /// on the disk. It then starts without a check slot, and takes one itself if it has to read
+    /// after all.
     pub(crate) fn trusts_fastresume(&self) -> bool {
-        self.trusted.load(Ordering::Acquire) || self.nothing_expected.load(Ordering::Acquire)
+        self.trusted.load(Ordering::Acquire)
+            || self.nothing_expected.load(Ordering::Acquire)
+            || self.verify_on_upload.load(Ordering::Acquire)
     }
 
     /// BoltTorrent (issue #32): the pieces with a byte on no disk now, looked at file by file
@@ -105,6 +122,39 @@ impl TorrentStateInitializing {
             .block_in_place(|| on_disk::lengths_now(&*self.files, files));
         let missing = on_disk::missing_pieces(self.metadata.lengths(), files, &on_disk);
         (missing, on_disk)
+    }
+
+    /// Issue #21: whether `have` can be taken for this run with its pieces hashed before upload
+    /// (`upload_gate::trustworthy_bitfield`). Asks the disk for file lengths only.
+    async fn trustworthy(&self, have: &dyn BitV) -> anyhow::Result<()> {
+        let bytes = have.as_bytes().to_vec();
+        self.shared
+            .spawner
+            .block_in_place_with_semaphore(|| {
+                super::upload_gate::trustworthy_bitfield(&self.metadata, &*self.files, &bytes)
+            })
+            .await
+    }
+
+    /// The usual way for a saved bitfield that is not taken as it is: a sample of its pieces, or
+    /// none of it when it was made by hand (issue #29), then the full check.
+    async fn not_trusted(
+        &self,
+        bitv_factory: &dyn BitVFactory,
+        have_pieces: Option<Box<dyn BitV>>,
+    ) -> Option<Box<dyn BitV>> {
+        if have_pieces.is_some() && self.unchecked.load(Ordering::Acquire) {
+            warn!(
+                id = ?self.shared.id,
+                info_hash = ?self.shared.info_hash,
+                "the saved bitfield was marked complete by hand and cannot be taken on trust: checking every piece"
+            );
+            if let Err(e) = bitv_factory.clear(self.shared.id.into()).await {
+                warn!(id=?self.shared.id, info_hash = ?self.shared.info_hash, "error clearing bitfield: {e:#}");
+            }
+            return None;
+        }
+        self.validate_fastresume(bitv_factory, have_pieces).await
     }
 
     pub fn get_checked_bytes(&self) -> u64 {
@@ -292,6 +342,8 @@ impl TorrentStateInitializing {
         // Trusted once, expected empty once: a later check of this torrent (a recheck) reads
         // the files again.
         let trusted = self.trusted.swap(false, Ordering::AcqRel) && !self.previously_errored;
+        let verify_on_upload =
+            self.verify_on_upload.swap(false, Ordering::AcqRel) && !self.previously_errored;
         self.nothing_expected.store(false, Ordering::Release);
         let lengths = self.metadata.lengths();
         let expected = lengths.piece_bitfield_bytes();
@@ -322,6 +374,8 @@ impl TorrentStateInitializing {
             have_pieces => have_pieces,
         };
 
+        // Issue #21: the pieces this run takes on trust, hashed before their first upload.
+        let mut unverified = None;
         let mut _slot = None;
         let mut have_pieces = if on_disk::all_missing(lengths, &missing) {
             info!(
@@ -336,11 +390,42 @@ impl TorrentStateInitializing {
                 .context("error storing initial check bitfield")?
         } else {
             let have_pieces = match have_pieces {
-                Some(hp) if trusted && hp.as_bytes().len() == expected => {
+                // A bitfield made by hand is never taken plainly, only with its pieces hashed.
+                Some(hp)
+                    if trusted
+                        && !self.unchecked.load(Ordering::Acquire)
+                        && hp.as_bytes().len() == expected =>
+                {
                     self.progress.set_bytes(lengths.total_length());
-                    Some(hp)
+                    Ok(hp)
                 }
-                have_pieces => {
+                // Only one whose files fit: a bitfield with pieces of absent files is gone
+                // already (issue #32).
+                Some(hp) if verify_on_upload => match self.trustworthy(&*hp).await {
+                    Ok(()) => {
+                        info!(
+                            id = ?self.shared.id,
+                            info_hash = ?self.shared.info_hash,
+                            "saved bitfield taken on trust; each piece is hashed before its first upload"
+                        );
+                        unverified = Some(hp.as_slice().to_bitvec().into_boxed_bitslice());
+                        self.progress.set_bytes(lengths.total_length());
+                        Ok(hp)
+                    }
+                    Err(why) => {
+                        info!(
+                            id = ?self.shared.id,
+                            info_hash = ?self.shared.info_hash,
+                            "saved bitfield not taken on trust ({why:#}), checking as usual"
+                        );
+                        Err(Some(hp))
+                    }
+                },
+                have_pieces => Err(have_pieces),
+            };
+            let have_pieces = match have_pieces {
+                Ok(hp) => Some(hp),
+                Err(have_pieces) => {
                     if without_slot {
                         _slot = Some(
                             session
@@ -351,7 +436,7 @@ impl TorrentStateInitializing {
                                 .context("bug: concurrent init semaphore was closed")?,
                         );
                     }
-                    self.validate_fastresume(&*bitv_factory, have_pieces).await
+                    self.not_trusted(&*bitv_factory, have_pieces).await
                 }
             };
             match have_pieces {
@@ -427,6 +512,8 @@ impl TorrentStateInitializing {
             })
             .await;
 
+        // Whatever an earlier run of this torrent took on trust is over now.
+        self.shared.upload_gate.arm(unverified);
         let paused = TorrentStatePaused {
             shared: self.shared.clone(),
             metadata: self.metadata.clone(),
