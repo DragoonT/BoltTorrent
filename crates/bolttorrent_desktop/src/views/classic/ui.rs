@@ -263,9 +263,11 @@ pub fn look_of(t: &Torrent, p: &Palette) -> Look {
         },
         StateName::Paused => l(p.gray, "circle-pause", L("Paused", "Пауза")),
         StateName::Queued => l(p.gray, "clock", L("Queued", "В очереди")),
-        StateName::Checking if t.check_waits() => {
-            l(p.gray, "clock", L("Waiting for check", "Ждёт проверки"))
-        }
+        StateName::Checking if t.check_waits() => l(
+            p.gray,
+            crate::views::tablo::CHECK_WAITS_SVG,
+            L("Waiting for check", "Ждёт проверки"),
+        ),
         StateName::Checking => l(p.amber, "scan-search", L("Checking", "Проверка")),
         StateName::Moving => l(p.amber, "folder-input", L("Moving", "Перенос")),
         StateName::WaitingAdapter => l(p.gray, "unplug", L("No adapter", "Ждёт адаптер")),
@@ -499,6 +501,29 @@ mod tests {
         );
         // The paused grey of the dark theme: white on it was faint.
         assert_eq!(ink_on(Hsla::from(gpui_kit::rgb(0x8b8b94))), dark);
+    }
+
+    /// «Ждёт проверки» in the Status column is told from «В очереди», «Ждёт загрузки» and
+    /// «Проверка» by its icon alone, and the icon is in the set.
+    #[test]
+    fn waiting_for_a_check_has_an_icon_of_its_own() {
+        use crate::{api::Kind, views::list::sort::tests::torrent};
+        let preset = theme::PRESETS
+            .iter()
+            .find(|p| p.look == crate::prefs::Look::Classic)
+            .unwrap();
+        let p = Palette::of(&preset.tokens, preset.dark, Kind::Intake, false, preset.look, None);
+        let icon = |state, fraction| {
+            let mut t = torrent("Nature", Kind::Intake, state);
+            t.check_fraction = fraction;
+            look_of(&t, &p).icon
+        };
+        let waits = icon(StateName::Checking, None);
+        assert_ne!(waits, icon(StateName::Queued, None));
+        assert_ne!(waits, icon(StateName::Loading, None));
+        assert_ne!(waits, icon(StateName::Checking, Some(0.37)));
+        let path = format!("icons/{waits}.svg");
+        assert!(crate::icons::find(&path).is_some(), "the icon set has no {path}");
     }
 
     /// The figure is one colour and reads on what is under it, in every preset: on the fill,

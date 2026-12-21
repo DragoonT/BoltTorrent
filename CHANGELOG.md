@@ -46,7 +46,8 @@ items into the signed update file. -->
   shows its percent once the check went past them all.
   The details name the file being read and how far into it, "Checking · Episode 3.mkv, 1.2 GB of 4.0 GB"; a quick
   check of the progress saved last time says "quick check" and counts the pieces it reads. A download waiting for
-  its turn says "waiting for check · in the line of checks", with a clock and a dash instead of a percent, of what
+  its turn says "waiting for check · in the line of checks", with an icon of its own (a magnifier over a list, not the
+  clock of a queued download) and a dash instead of a percent, of what
   it has and of the time left, in the list and the details; every file says **waiting** (its check reads them all)
   and the piece map waits for the check instead of showing none. One whose check you paused says "check paused ·
   starts over when resumed" (in Classic's Status column too), with dashes as well, and its files keep what the
