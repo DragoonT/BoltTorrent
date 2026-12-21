@@ -157,11 +157,18 @@ impl SettingsView {
                 L("Check the files of", "Проверять файлы"),
                 behaviour::value(Key::MaxChecking, s, app),
             )
-            .hint(L(
-                "The others wait their turn; the ones you add, recheck or start go first. More at once read the disks harder, and above 4 seeding would stop while they run.",
-                "Остальные ждут своей очереди; те, что вы добавили, перепроверяете или запустили, идут первыми. Больше сразу\u{a0}— сильнее нагрузка на диски, а больше 4 остановили бы раздачу на время проверки",
+            .hint(ui::and_air(
+                air,
+                L(
+                    "The others wait their turn; the ones you add, recheck or start go first. With 1 they are checked one by one, the kindest to hard disks. More at once read the disks harder, and above 4 seeding would stop while they run.",
+                    "Остальные ждут своей очереди; те, что вы добавили, перепроверяете или запустили, идут первыми. При 1 торренты проверяются по одному, так бережнее для жёстких дисков. Больше сразу\u{a0}— сильнее нагрузка на диски, а больше 4 остановили бы раздачу на время проверки",
+                ),
+                L(
+                    "Seeding through the VPN counts in the same number: its torrents are checked right after the ones you asked for.",
+                    "Раздача через VPN входит в то же число: её торренты проверяются сразу после тех, о которых вы попросили.",
+                ),
             ))
-            .unit(L("downloads at once", "загрузок сразу"))
+            .unit(L("torrents at once", "торрентов сразу"))
             .empty("3")
             .default(Some(de.max_checking)),
             p,
@@ -171,8 +178,8 @@ impl SettingsView {
         let checks = ui::Group::new(L("Checking files", "Проверка файлов"))
             .icon("scan-search")
             .about(L(
-                "How many downloads read their files at once to check them",
-                "Сколько загрузок одновременно читают свои файлы при проверке",
+                "How many torrents read their files at once to check them",
+                "Сколько торрентов одновременно читают свои файлы при проверке",
             ))
             .row(at_once);
 

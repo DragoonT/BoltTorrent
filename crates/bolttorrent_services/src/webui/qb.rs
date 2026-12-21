@@ -703,6 +703,14 @@ mod tests {
             (json!("checkingResumeData"), json!("check"))
         );
         assert_eq!(waits(SeedState::Downloading).1, Value::Null);
+        // Air's torrents wait in the same line of checks and read the same (issue #17).
+        let mut air = row(SeedState::CheckWaiting);
+        air.kind = Kind::Air;
+        let m = torrent_json(&air, &info, 0, 0, 0);
+        assert_eq!(
+            (&m["state"], &m["bolttorrent_waits"], &m["progress"]),
+            (&json!("checkingResumeData"), &json!("check"), &json!(0.0))
+        );
         let loading = torrent_json(&row(SeedState::LoadWaiting), &info, 0, 0, 0);
         assert!(filter_matches("checking", &loading));
     }

@@ -26,8 +26,9 @@ pub struct Behaviour {
     /// DHT entry points (`host:port`), for both sessions; empty: the built-in ones. Air
     /// resolves them through the adapter's DNS, as before.
     pub dht_bootstrap: Vec<String>,
-    /// Downloads whose files are checked at once (qBittorrent's "Max active checking
-    /// torrents"), 1 to `MAX_CHECKING`. The others wait their turn, the user's own first.
+    /// Torrents whose files are checked at once, downloads and Air together (qBittorrent's
+    /// "Max active checking torrents"), 1 to `MAX_CHECKING`. The others wait their turn, the
+    /// user's own first, then Air's (issue #17).
     pub max_checking: u32,
 }
 
@@ -87,7 +88,7 @@ impl Behaviour {
         self.dht_bootstrap = nodes;
         anyhow::ensure!(
             (1..=MAX_CHECKING).contains(&self.max_checking),
-            "Downloads checked at once must be from 1 to {MAX_CHECKING}"
+            "Torrents checked at once must be from 1 to {MAX_CHECKING}"
         );
         Ok(self)
     }

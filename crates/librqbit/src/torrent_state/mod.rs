@@ -808,6 +808,13 @@ impl ManagedTorrent {
         self.locked.read().paused
     }
 
+    /// BoltTorrent (issue #17): the check of its files was started and has not ended: it reads
+    /// them, or waits for one of the session's check slots. One added paused with its check
+    /// deferred has none until it is started, and a check paused midway has ended.
+    pub fn is_checking(&self) -> bool {
+        matches!(&self.locked.read().state, ManagedTorrentState::Initializing(init) if init.check_started())
+    }
+
     /// Uploaded, fetched and downloaded-and-checked bytes since this handle was added.
     /// These counters survive transitions between live and paused.
     pub fn traffic_totals(&self) -> (u64, u64, u64) {
