@@ -5905,12 +5905,16 @@ fn write_torrent_output(output: &Path, bytes: &[u8]) -> anyhow::Result<()> {
         .context("Choose an output folder for the .torrent file")?;
     std::fs::create_dir_all(dir).with_context(|| format!("Could not create {}", dir.display()))?;
     let write = || -> std::io::Result<()> {
+        // Not `tempfile_in` and `persist`, for the reasons `store::write_atomic` gives: the empty
+        // file the Web UI makes to hold the name may be open in the virus scan of a file just
+        // made, or in a client that waits for the .torrent.
         let mut tmp = tempfile::Builder::new()
             .prefix(".bolttorrent-")
-            .tempfile_in(dir)?;
+            .make_in(dir, |p| std::fs::File::create_new(p))?;
         tmp.write_all(bytes)?;
         tmp.as_file().sync_all()?;
-        tmp.persist(output).map_err(|e| e.error)?;
+        std::fs::rename(tmp.path(), output)?;
+        tmp.disable_cleanup(true);
         Ok(())
     };
     write().with_context(|| format!("Could not write {}", output.display()))
@@ -6074,6 +6078,30 @@ mod tests {
         assert_eq!(magnet_select_only(&link("1-4"), &files), Some(vec![2, 4]));
         assert_eq!(magnet_select_only(&link("3"), &files), None, "padding only");
         assert_eq!(magnet_select_only(&link("5,9"), &files), None);
+    }
+
+    /// The name the Web UI holds with an empty file is filled even while something reads that
+    /// file (the virus scan of a file just made, a client waiting for it), and the .torrent is
+    /// not marked temporary.
+    #[test]
+    fn a_new_torrent_replaces_its_placeholder_while_it_is_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let output = dir.path().join("out").join("made.torrent");
+        std::fs::create_dir_all(output.parent().unwrap()).unwrap();
+        std::fs::File::create_new(&output).unwrap();
+        // Opened as Rust and most programs open a file to read it: they let it be deleted.
+        let reader = std::fs::File::open(&output).unwrap();
+        write_torrent_output(&output, b"d4:infode").unwrap();
+        drop(reader);
+        assert_eq!(std::fs::read(&output).unwrap(), b"d4:infode");
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt as _;
+            const TEMPORARY: u32 = 0x100;
+            assert_eq!(std::fs::metadata(&output).unwrap().file_attributes() & TEMPORARY, 0);
+        }
+        let left: Vec<_> = std::fs::read_dir(output.parent().unwrap()).unwrap().collect();
+        assert_eq!(left.len(), 1, "no temporary file is left: {left:?}");
     }
 
     #[test]

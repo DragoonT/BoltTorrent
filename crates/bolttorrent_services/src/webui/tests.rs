@@ -1420,12 +1420,19 @@ async fn creator_makes_hybrid_and_v2_and_the_session_pauses() {
         )
         .await;
     assert_eq!(status, 200, "{body}");
+    let id = serde_json::from_str::<Value>(&body).unwrap()["taskID"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let mut st = Value::Null;
     for _ in 0..200 {
-        if std::fs::metadata(&fresh).is_ok_and(|m| m.len() > 0) {
+        st = t.json(&format!("torrentcreator/status?taskID={id}")).await;
+        if st[0]["status"] == "Finished" || st[0]["status"] == "Failed" {
             break;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
+    assert_eq!(st[0]["status"], "Finished", "{st}");
     assert!(super::bencode::parse(&std::fs::read(&fresh).unwrap()).is_some());
     // the whole session, as qBittorrent 5.3
     let (status, _) = t.post("transfer/pauseSession", &[]).await;

@@ -60,6 +60,8 @@ items into the signed update file. -->
 - A .torrent link of an indexer on this computer (Jackett, Prowlarr) is fetched directly also when a proxy for all
   programs is set in the HTTP_PROXY variable: through that proxy the download could break off or never reach the
   indexer.
+- Creating a torrent no longer fails now and then with "Access is denied" while another program looks at the new
+  .torrent file, such as the antivirus or a Web API client waiting for it.
 
 ### Licence
 
