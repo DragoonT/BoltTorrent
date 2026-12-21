@@ -295,6 +295,11 @@ pub struct TorrentRow {
     /// (issue #9). Paused midway it keeps the row (`CheckPhase::Waiting`, no file); paused before
     /// the check read anything it has none.
     pub check: Option<CheckRow>,
+    /// Intake: its folder was pointed at by hand (`Seed::folder_by_hand`): it stays there.
+    pub folder_by_hand: bool,
+    /// Intake: only a part of its files was found in the folder pointed at by hand; it waits
+    /// for "Download the rest here" (`Seed::found_part`).
+    pub found_part: Option<FoundFiles>,
 }
 
 #[derive(Debug, Clone)]
@@ -509,6 +514,96 @@ pub enum CheckPhase {
     Quick { done: u32, total: u32 },
     /// Every piece is read, in order.
     Full,
+}
+
+/// A first look at a folder a torrent is to be pointed at ("Use existing folder…", issue #14):
+/// which of its files are there by their path and size, before anything is read
+/// (`Engine::look_at_folder`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FolderLook {
+    /// Where its files would be read from: the folder chosen, or the torrent's folder in it.
+    pub folder: PathBuf,
+    /// Its files that count: chosen and not empty.
+    pub total: u32,
+    /// There with the size the torrent gives (under either name: `.!qB` too).
+    pub sized: u32,
+    /// There with another size.
+    pub other_size: u32,
+}
+
+impl FolderLook {
+    pub fn missing(&self) -> u32 {
+        self.total.saturating_sub(self.sized + self.other_size)
+    }
+}
+
+/// What a check that only read the files of a folder pointed at by hand found
+/// (`Engine::use_folder`, issue #14). Counts of the files that count: chosen and not empty.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FoundFiles {
+    /// The folder the files were read from.
+    pub folder: PathBuf,
+    pub total: u32,
+    /// There on the disk (under either name).
+    pub found: u32,
+    /// Found, and every piece of it whole: checked against the torrent's hashes.
+    pub verified: u32,
+    /// Found, and some of its pieces whole: it is not all there, or broken in places. A piece
+    /// shared with a file that is missing cannot be checked, so a whole file next to a missing
+    /// one is counted here too.
+    pub partly: u32,
+    /// Found, but every piece of it is shared with a file that is missing or cannot be read: not
+    /// one could be checked.
+    pub unchecked: u32,
+    /// Found, but not a piece of it is what the torrent says (its size may differ too).
+    pub mismatched: u32,
+    /// Found, but it could not be read.
+    pub unreadable: u32,
+    /// Bytes in pieces found whole, of `selected_bytes`.
+    pub verified_bytes: u64,
+    pub selected_bytes: u64,
+}
+
+impl FoundFiles {
+    pub fn missing(&self) -> u32 {
+        self.total.saturating_sub(self.found)
+    }
+
+    /// Every chosen piece was found whole.
+    pub fn is_complete(&self) -> bool {
+        self.verified_bytes >= self.selected_bytes
+    }
+
+    /// In plain words, for the journal and the Web API: "Found 9 of 13 files: 8 checked by
+    /// their hashes, 1 only in part; 4 missing".
+    pub fn summary(&self) -> String {
+        let mut parts = Vec::new();
+        if self.verified > 0 {
+            parts.push(format!("{} checked by their hashes", self.verified));
+        }
+        if self.partly > 0 {
+            parts.push(format!("{} only in part", self.partly));
+        }
+        if self.unchecked > 0 {
+            parts.push(format!("{} could not be checked", self.unchecked));
+        }
+        if self.mismatched > 0 {
+            let verb = if self.mismatched == 1 { "does" } else { "do" };
+            parts.push(format!("{} {verb} not match", self.mismatched));
+        }
+        if self.unreadable > 0 {
+            parts.push(format!("{} cannot be read", self.unreadable));
+        }
+        let mut text = format!("Found {} of {} files", self.found, self.total);
+        if !parts.is_empty() {
+            text.push_str(": ");
+            text.push_str(&parts.join(", "));
+        }
+        if self.missing() > 0 {
+            text.push_str(&format!("; {} missing", self.missing()));
+        }
+        text
+    }
 }
 
 /// The check of a torrent's files, while it is on (issue #9).

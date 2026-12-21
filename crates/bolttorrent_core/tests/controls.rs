@@ -583,8 +583,9 @@ async fn move_storage_moves_a_download_and_refuses_air() {
     third_source.stop().await;
 }
 
-/// The owner moved Air's files himself: `relocate` seeds them from the new folder, keeps the
-/// upload counter, and refuses a folder without the files, the same folder and a download.
+/// The owner moved Air's files himself: "Use existing folder" seeds them from the new folder,
+/// keeps the upload counter, and refuses a folder without the files and the same folder. A
+/// download is pointed at its files the same way and seeds from there.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn relocate_points_air_at_files_moved_by_hand() {
     init_logs();
@@ -610,8 +611,8 @@ async fn relocate_points_air_at_files_moved_by_hand() {
     // A folder without the file is refused and nothing changes.
     let empty = tmp.path().join("empty");
     std::fs::create_dir_all(&empty).unwrap();
-    let err = engine.relocate(&air.hash, empty).await.unwrap_err();
-    assert!(format!("{err:#}").contains("missing files"), "{err:#}");
+    let err = engine.use_folder(&air.hash, empty).await.unwrap_err();
+    assert!(format!("{err:#}").contains("found 0 of 1 files"), "{err:#}");
     assert_eq!(row(&engine, &air.hash).folder, air_root);
 
     // The file goes to another folder by hand; Air follows it there.
@@ -619,7 +620,8 @@ async fn relocate_points_air_at_files_moved_by_hand() {
     std::fs::create_dir_all(&moved).unwrap();
     let name = air.source_file.file_name().unwrap();
     std::fs::rename(&air.source_file, moved.join(name)).unwrap();
-    engine.relocate(&air.hash, moved.clone()).await.unwrap();
+    let found = engine.use_folder(&air.hash, moved.clone()).await.unwrap();
+    assert!(found.is_complete() && found.verified == 1, "{found:?}");
     let r = row(&engine, &air.hash);
     assert_eq!(r.folder, moved);
     assert_eq!(r.added_unix, added);
@@ -635,10 +637,10 @@ async fn relocate_points_air_at_files_moved_by_hand() {
         std::fs::read(moved.join(name)).unwrap()
     );
 
-    let err = engine.relocate(&air.hash, moved.clone()).await.unwrap_err();
-    assert!(format!("{err:#}").contains("already seeds"), "{err:#}");
+    let err = engine.use_folder(&air.hash, moved.clone()).await.unwrap_err();
+    assert!(format!("{err:#}").contains("are read from"), "{err:#}");
 
-    // A download's files are carried over by move_storage instead.
+    // A download pointed at where its file is: checked there, it seeds from there.
     let dl = make_single(tmp.path(), 10, &tracker).await;
     let hash = engine
         .add_request(paused(
@@ -647,11 +649,19 @@ async fn relocate_points_air_at_files_moved_by_hand() {
         ))
         .await
         .unwrap();
-    let err = engine
-        .relocate(&hash, tmp.path().to_owned())
-        .await
-        .unwrap_err();
-    assert!(format!("{err:#}").contains("Move files"), "{err:#}");
+    let found = engine.use_folder(&hash, tmp.path().to_owned()).await.unwrap();
+    assert!(found.is_complete(), "{found:?}");
+    wait_until("the download seeds from its files", 30, || {
+        let r = row(&engine, &hash);
+        r.folder == tmp.path() && r.state == SeedState::Seeding && r.folder_by_hand
+    })
+    .await;
+    assert_eq!(
+        std::fs::read(&dl.source_file).unwrap().len() as u64,
+        dl.len,
+        "its file is as it was"
+    );
+    assert!(!tmp.path().join("dl").exists(), "nothing was downloaded");
     engine.shutdown().await;
 }
 

@@ -82,7 +82,7 @@ impl Shared {
                     return Ok(());
                 }
                 let global = self.store.lock().settings.move_completed_to.clone();
-                let current = global.as_ref().or(seed.final_folder.as_ref());
+                let current = seed.done_folder(global.as_ref());
                 if current.map(std::path::absolute).transpose()? != target
                     || self.moving.lock().contains_key(hash)
                 {
@@ -229,6 +229,11 @@ impl Shared {
             (seed, meta, (new_folder, stays))
         };
         let (new_folder, stays) = new_folder;
+        // A root folder it was found in (`Root::Found`) is made anew there by the move: that one
+        // is the download's own (`Root::Own`), and goes with its files once empty.
+        let made_root = target.is_some()
+            && seed.root(meta.multi_file) == crate::adding::Root::Found
+            && std::fs::symlink_metadata(&new_folder).is_err();
 
         // What goes, by the folder it is in now: the download's own, and the one of the files
         // it keeps apart (`Seed::split`).
@@ -295,6 +300,9 @@ impl Shared {
                                 s.folder = destination.clone();
                                 // Every file is in it now.
                                 s.split = None;
+                                if made_root {
+                                    s.root = Some(crate::adding::Root::Own);
+                                }
                             }
                         }
                         s.final_folder = None;
@@ -523,7 +531,7 @@ impl Shared {
             // Look up the current setting for each item. A copy ahead of it may have
             // taken minutes, during which the user chose a different destination.
             let global = self.store.lock().settings.move_completed_to.clone();
-            let target = global.as_ref().or(seed.final_folder.as_ref()).cloned();
+            let target = seed.done_folder(global.as_ref()).cloned();
             if target.is_none() && seed.split.is_none() {
                 // The user does not want it moved any more.
                 self.forget_move_due(hash);

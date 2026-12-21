@@ -627,6 +627,16 @@ pub struct Seed {
     /// `Seed::root` says it by the layout then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub root: Option<crate::adding::Root>,
+    /// Intake: its folder was pointed at by hand ("Use existing folder…", issue #14). It stays
+    /// there: no move to the folder for completed downloads, no category folder. A move asked
+    /// for ("Move files…") still takes it elsewhere.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub folder_by_hand: bool,
+    /// Intake: the folder pointed at by hand holds only a part of its files, found so. It stays
+    /// paused until the user lets the rest download there (`Engine::download_rest`); a plain
+    /// start is refused meanwhile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub found_part: Option<crate::status::FoundFiles>,
 }
 
 /// Files of a download kept apart from its folder: the new files of a finished download in the
@@ -690,6 +700,14 @@ impl Seed {
             Some(name) => base.join(name),
             None => base.to_owned(),
         }
+    }
+
+    /// Where it goes once finished, if anywhere: `global`, the folder for completed downloads,
+    /// or the folder it was added for while it downloads in the one for incomplete downloads.
+    /// A folder pointed at by hand stays where it is.
+    pub fn done_folder<'a>(&'a self, global: Option<&'a PathBuf>) -> Option<&'a PathBuf> {
+        let global = global.filter(|_| !self.folder_by_hand);
+        global.or(self.final_folder.as_ref())
     }
 
     /// Its folder was made for it (`Root::Own`): it goes with its files once empty. A folder
