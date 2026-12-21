@@ -1467,6 +1467,72 @@ async fn an_original_that_stays_is_told_and_holds_up_no_other_move() {
     crate::disk::OTHER_DRIVE.lock().retain(|d| d != &home);
 }
 
+/// A file whose original another program still holds after its move is not renamed while that
+/// move waits to be ended: its manifest names the file, and after a restart it would be an
+/// "Unknown file in move manifest" and the download an interrupted move. Once the manifest is set
+/// aside the rename goes, the original is named in the events and stays, and a restart finds
+/// nothing wrong.
+#[cfg(windows)]
+#[tokio::test]
+async fn a_file_is_not_renamed_while_its_original_waits_to_go() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (engine, hash, _layout) = still_downloading(root).await;
+    let (inc, home) = (root.join("inc/m"), root.join("dl/m"));
+    crate::disk::OTHER_DRIVE.lock().push(home.clone());
+    let original = inc.join("a");
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(1) // FILE_SHARE_READ only
+        .open(&original)
+        .unwrap();
+    let sh = &engine.shared;
+    let job = files::FileMove {
+        hash: hash.clone(),
+        files: [0].into(),
+        from: inc.clone(),
+        to: home.clone(),
+    };
+    sh.try_move_files(&job).await.unwrap();
+    let error = engine
+        .rename_path(&hash, vec!["a".into()], "z".into())
+        .await
+        .unwrap_err();
+    assert!(format!("{error:#}").contains("another program"), "{error:#}");
+    assert!(home.join("a").exists() && !home.join("z").exists());
+    for _ in 0..files::LEFTOVER_TRIES {
+        let _ = sh.settle_leftover(&hash, true).await;
+    }
+    engine
+        .rename_path(&hash, vec!["a".into()], "z".into())
+        .await
+        .unwrap();
+    assert_eq!(fs::read(home.join("z")).unwrap(), b"a");
+    sh.settle_left_now(&hash).await;
+    assert!(original.exists(), "not known for the moved file any more: it stays");
+    let named = original.display().to_string();
+    let told = engine.events().iter().any(|e| {
+        e.kind == EventKind::TorrentError && e.text.contains(&named) && e.text.contains("another name")
+    });
+    assert!(told, "named in the events");
+    sh.publish();
+    assert_eq!(engine.snapshot().torrents[0].note, None);
+    drop(held);
+    drop(engine);
+    let engine = offline(root);
+    let sh = &engine.shared;
+    assert!(sh.held_moves.lock().is_empty() && sh.seed_errors.lock().is_empty());
+    let left: Vec<_> = fs::read_dir(engine.data_dir().join("moves"))
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    assert!(left.is_empty(), "nothing left to settle: {left:?}");
+    assert!(original.exists());
+    crate::disk::OTHER_DRIVE.lock().retain(|d| d != &home);
+}
+
 /// The manifest of a saved move that cannot be deleted, nor put aside (another program has it
 /// open): after a few tries the row and the events say so, and checking the download again ends
 /// it at once once it is free. Before, the download's moves waited without a word.

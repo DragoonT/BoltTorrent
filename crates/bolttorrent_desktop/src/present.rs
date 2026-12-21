@@ -466,6 +466,12 @@ fn ru_part(s: &str) -> Option<String> {
         // What a move of single files left (bolttorrent_core's engine/moves).
         ("A move of its files cannot be ended", "Перенос файлов не удаётся закончить"),
         (
+            "The original of a moved file is still open in another program. Try again in a few \
+             minutes",
+            "Оригинал перенесённого файла ещё открыт в другой программе. Попробуйте через \
+             несколько минут",
+        ),
+        (
             "its copy was renamed or moved since, so it is not deleted",
             "его копию с тех пор переименовали или перенесли, поэтому он не удалён",
         ),
@@ -1141,6 +1147,14 @@ mod tests {
             ),
             "Не удалён оригинал перенесённого файла D:\\inc\\a.mkv: его копию с тех пор \
              переименовали или перенесли, поэтому он не удалён. Удалите его, если он не нужен"
+        );
+        assert_eq!(
+            engine_text(
+                "The original of a moved file is still open in another program. Try again in a \
+                 few minutes"
+            ),
+            "Оригинал перенесённого файла ещё открыт в другой программе. Попробуйте через \
+             несколько минут"
         );
         set_lang(Lang::En);
     }

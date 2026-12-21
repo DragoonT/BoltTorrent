@@ -504,6 +504,23 @@ impl Shared {
         }
     }
 
+    /// Refuses a rename while a saved move of the download's files waits to be ended
+    /// (`leftovers`): its manifest names the files by the names they had, and one renamed
+    /// meanwhile would make it an unknown file at the next start, the download an interrupted
+    /// move. Set aside after a few tries (`settle_leftover`), the manifest no longer stands in
+    /// the way: its original stays then, named in the events.
+    pub(in crate::engine) fn ensure_no_leftover(&self, hash: &str) -> anyhow::Result<()> {
+        if self.placing.files.leftovers.lock().contains_key(hash) {
+            return Err(MoveBusy(
+                "The original of a moved file is still open in another program. Try again in a \
+                 few minutes"
+                    .into(),
+            )
+            .into());
+        }
+        Ok(())
+    }
+
     /// A download whose last move of single files left its manifest: settled when there is one.
     pub(in crate::engine) fn note_leftover(&self, hash: &str) {
         if journal::path_of(&self.data_dir, hash)

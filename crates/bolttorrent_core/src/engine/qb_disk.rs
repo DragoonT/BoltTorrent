@@ -345,6 +345,7 @@ impl Shared {
             "Files seeded in Air are never renamed. Air seeds your originals as they are"
         );
         self.ensure_not_moving(hash)?;
+        self.ensure_no_leftover(hash)?;
         let meta = match self.metainfo(hash) {
             Ok(meta) => meta,
             Err(_) => Arc::new(read_seed_metainfo(&seed)?.1),
