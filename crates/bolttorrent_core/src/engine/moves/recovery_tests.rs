@@ -231,6 +231,123 @@ async fn a_manifest_of_a_file_renamed_since_holds_nothing_up() {
     assert_eq!(sh.seed(&hash).unwrap().file_folder(1), home);
 }
 
+/// `kept_apart` after a saved move of `b` from `inc/m` to `in/m` by a copy to another drive,
+/// whose original stayed (another program held it then): the list has the copy, the manifest the
+/// original, which waits to go.
+async fn a_left_original(root: &Path) -> (Engine, String) {
+    let (engine, hash) = super::storage_tests::kept_apart(root).await;
+    let (home, apart) = (root.join("in/m"), root.join("inc/m"));
+    let planned = [journal::Planned {
+        rel: "b".into(),
+        from: None,
+        file: Some(1),
+    }];
+    let journal =
+        Journal::begin_with(engine.data_dir(), &hash, &apart, &home, &planned, Some([1].into()))
+            .unwrap();
+    fs::copy(apart.join("b"), home.join("b")).unwrap();
+    let copy = Stamp::at(&home.join("b")).unwrap().unwrap();
+    crate::store::save_json(&journal.receipt(0, true), &copy).unwrap();
+    engine
+        .shared
+        .edit_seed(&hash, |s| s.put_files(&[1].into(), &home))
+        .unwrap();
+    engine.shared.note_leftover(&hash);
+    (engine, hash)
+}
+
+/// A `three_files` of another torrent into `root/inc`: its `m/b` is where the original of
+/// `a_left_original` is.
+async fn another_download_over_the_original(engine: &Engine, root: &Path) {
+    let mut bytes = b"d4:infod5:filesl".to_vec();
+    for name in ["a", "b", "c"] {
+        bytes.extend(format!("d6:lengthi4e4:pathl1:{name}ee").into_bytes());
+    }
+    bytes.extend(b"e4:name1:m12:piece lengthi16384e6:pieces20:");
+    bytes.extend([8; 20]);
+    bytes.extend(b"ee");
+    let torrent = root.join("other.torrent");
+    fs::write(&torrent, bytes).unwrap();
+    engine
+        .add_request(AddRequest {
+            source: Source::File(torrent),
+            kind: Kind::Intake,
+            folder: root.join("inc"),
+            only_files: None,
+            start_paused: true,
+            ratio_limit: None,
+            opts: Default::default(),
+        })
+        .await
+        .unwrap();
+}
+
+/// A download taken off the list while the original of a moved file waits to go: the original
+/// goes when its copy is where the move put it, or was deleted with the download's files, also
+/// when that is settled after a restart. One whose copy is not there stays, named in the events
+/// with its path; one another download has now stays without a word. Nothing of the move is left.
+/// Before, the original stayed for good, and its manifest was put aside unread.
+#[tokio::test]
+async fn a_download_taken_off_the_list_leaves_no_original_behind() {
+    #[derive(Debug, PartialEq)]
+    enum Then {
+        Settled,
+        Restarted,
+        CopyReplaced,
+        AnotherDownloadHasIt,
+    }
+    for (files, then) in [
+        (false, Then::Settled),
+        (true, Then::Settled),
+        (false, Then::Restarted),
+        (true, Then::Restarted),
+        (false, Then::CopyReplaced),
+        (false, Then::AnotherDownloadHasIt),
+    ] {
+        let case = format!("with files {files}, {then:?}");
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let (mut engine, hash) = a_left_original(root).await;
+        let (copy, original) = (root.join("in/m").join("b"), root.join("inc/m").join("b"));
+        if then == Then::CopyReplaced {
+            fs::remove_file(&copy).unwrap();
+            fs::write(&copy, b"new").unwrap();
+        }
+        engine.remove(&hash, files).await.unwrap();
+        match then {
+            Then::Restarted => {
+                drop(engine);
+                engine = super::storage_tests::offline(root);
+            }
+            Then::AnotherDownloadHasIt => another_download_over_the_original(&engine, root).await,
+            _ => {}
+        }
+        engine.shared.settle_left_now(&hash).await;
+        let stays = matches!(then, Then::CopyReplaced | Then::AnotherDownloadHasIt);
+        assert_eq!(original.exists(), stays, "{case}");
+        assert_eq!(copy.exists(), !files, "{case}");
+        let named = original.display().to_string();
+        let told: Vec<String> = engine
+            .events()
+            .into_iter()
+            .filter(|e| e.kind == EventKind::TorrentError && e.text.contains(&named))
+            .map(|e| format!("{:?}: {}", e.name, e.text))
+            .collect();
+        if then == Then::CopyReplaced {
+            assert_eq!(told.len(), 1, "{case}: {told:?}");
+            assert!(told[0].starts_with("Some(\"m\")") && told[0].contains("renamed or moved"), "{case}: {told:?}");
+        } else {
+            assert!(told.is_empty(), "{case}: {told:?}");
+        }
+        let left: Vec<_> = fs::read_dir(engine.data_dir().join("moves"))
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert!(left.is_empty(), "{case}: nothing of the move is left: {left:?}");
+    }
+}
+
 #[tokio::test]
 async fn recovery_rejects_replaced_destination_and_unrelated_manifest_entries() {
     let (dir, engine, hash) = setup().await;

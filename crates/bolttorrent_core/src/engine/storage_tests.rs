@@ -1654,6 +1654,78 @@ async fn a_manifest_that_cannot_go_is_told() {
     crate::disk::OTHER_DRIVE.lock().retain(|d| d != &home);
 }
 
+/// A download taken off the list, with its files or without, while another program holds the
+/// original of a file it moved to another drive: the events name the original with its path and
+/// what to do (there is no download to check again), it is tried again later and after a
+/// restart, and it goes once it is free. Before, it was forgotten: it stayed for good, unnamed.
+#[cfg(windows)]
+#[tokio::test]
+async fn an_original_held_when_its_download_is_taken_off_goes_once_free() {
+    use std::os::windows::fs::OpenOptionsExt;
+    for files in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let (engine, hash, _layout) = still_downloading(root).await;
+        let (inc, home) = (root.join("inc/m"), root.join("dl/m"));
+        crate::disk::OTHER_DRIVE.lock().push(home.clone());
+        let original = inc.join("a");
+        let held = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1) // FILE_SHARE_READ only
+            .open(&original)
+            .unwrap();
+        let job = files::FileMove {
+            hash: hash.clone(),
+            files: [0].into(),
+            from: inc.clone(),
+            to: home.clone(),
+        };
+        engine.shared.try_move_files(&job).await.unwrap();
+        engine.remove(&hash, files).await.unwrap();
+        let named = original.display().to_string();
+        let told = |engine: &Engine| -> Vec<Event> {
+            let of = |e: &Event| e.kind == EventKind::TorrentError && e.text.contains(&named);
+            engine.events().into_iter().filter(of).collect()
+        };
+        let moves = engine.data_dir().join("moves");
+        let records = || -> Vec<String> {
+            fs::read_dir(&moves)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .filter(|n| n.ends_with(".json") || n.ends_with(".left"))
+                .collect()
+        };
+        engine.shared.settle_left_now(&hash).await;
+        assert!(original.exists(), "held");
+        let events = told(&engine);
+        assert_eq!(events.len(), 1, "with files {files}: {events:?}");
+        assert_eq!(events[0].name.as_deref(), Some("m"));
+        let text = &events[0].text;
+        assert!(text.ends_with(". Close the program that holds it, or delete it yourself"), "{text}");
+        assert_eq!(records().len(), 1, "{:?}", records());
+        assert!(records()[0].ends_with(".left"), "{:?}", records());
+        // Tried again while it is held: told once.
+        engine.shared.settle_left_now(&hash).await;
+        assert!(original.exists());
+        assert_eq!(told(&engine).len(), 1);
+
+        drop(engine);
+        let engine = offline(root);
+        engine.shared.settle_left_now(&hash).await;
+        assert!(original.exists(), "held");
+        assert_eq!(records().len(), 1, "{:?}", records());
+        drop(held);
+        engine.shared.settle_left_now(&hash).await;
+        assert!(!original.exists(), "with files {files}");
+        assert_eq!(home.join("a").exists(), !files);
+        let left: Vec<_> = fs::read_dir(&moves).unwrap().flatten().map(|e| e.file_name()).collect();
+        assert!(left.is_empty(), "no record nor receipt is left: {left:?}");
+        crate::disk::OTHER_DRIVE.lock().retain(|d| d != &home);
+    }
+}
+
 /// A single file kept apart that cannot follow a new folder of its download (a file of that
 /// name is there) waits like any failed move: the worker does not try it again at once, over
 /// and over.

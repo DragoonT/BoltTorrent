@@ -118,6 +118,53 @@ impl Shared {
         Forget(self)
     }
 
+    /// Whose file `path` is now, by either of its names: Air's, or a download's in the list (the
+    /// same torrent added again too), as `files_for_kind` counts them, but only the downloads
+    /// whose folders hold it are looked at.
+    pub(super) fn owner_of_file(&self, path: &Path) -> anyhow::Result<Option<String>> {
+        let key = path_key(path)?;
+        if let Some(name) = self.air_files().owner(&key) {
+            return Ok(Some(name.to_owned()));
+        }
+        let moving = self.moving.lock().clone();
+        let seeds: Vec<Seed> = self
+            .store
+            .lock()
+            .seeds
+            .iter()
+            .filter(|s| s.kind == Kind::Intake)
+            .cloned()
+            .collect();
+        for seed in &seeds {
+            let split = seed.split.as_ref().map(|s| (&s.folder, Some(&s.files)));
+            let folders = std::iter::once((&seed.folder, None))
+                .chain(split)
+                .chain(moving.get(&seed.info_hash).map(|f| (f, None)));
+            for (folder, only) in folders {
+                let root = path_key(folder)?;
+                if !key.starts_with(&root) {
+                    continue;
+                }
+                let meta = match self
+                    .metainfo(&seed.info_hash)
+                    .or_else(|_| read_seed_metainfo(seed).map(|(_, meta)| Arc::new(meta)))
+                {
+                    Ok(meta) => meta,
+                    // Its files are not known: everything in its folders counts as its.
+                    Err(_) => return Ok(Some(seed.name.clone())),
+                };
+                let found = match only {
+                    Some(files) => split_names(&root, &meta, files).any(|p| p == key),
+                    None => download_names(&root, &meta).any(|p| p == key),
+                };
+                if found {
+                    return Ok(Some(seed.shown_name().to_owned()));
+                }
+            }
+        }
+        Ok(None)
+    }
+
     pub(super) fn air_files(&self) -> Arc<Owned> {
         let remembered = self.air_files.lock().clone();
         remembered.unwrap_or_else(|| Arc::new(self.files_for_kind(Kind::Air)))

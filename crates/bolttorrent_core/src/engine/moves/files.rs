@@ -13,9 +13,10 @@
 //! before anything else moves that download's files. An original that still cannot go after a
 //! few tries is told to the user, on the row and in the events, and its manifest is set aside:
 //! the download's other moves go on, and the original goes when it can (`settle_left`), at once
-//! when the user checks the download again.
+//! when the user checks the download again. A download taken off the list meanwhile hands what
+//! is left over (`hand_over_left`): its originals go by what is on the disk.
 use super::*;
-use journal::{Journal, Kept, Planned, Settled};
+use journal::{Journal, Kept, Planned, Removed, Settled};
 
 /// How long a left original waits before it is tried again.
 const LEFTOVER_RETRY: Duration = Duration::from_secs(30);
@@ -457,7 +458,7 @@ impl Shared {
         let _guard = self.op_lock.lock().await;
         self.moving.lock().remove(hash);
         match cleared {
-            Ok(kept) => self.tell_kept(hash, &kept),
+            Ok(kept) => self.tell_kept(hash, None, &kept),
             Err(e) => {
                 // Saved: the files are in their place. The rest is done later, before anything
                 // else moves this download's files.
@@ -535,22 +536,51 @@ impl Shared {
         }
     }
 
-    /// The manifests set aside in an earlier run (`journal::left_records`): tried again at once.
-    /// One of a download that is not in the list any more is kept aside for who looks for its
-    /// files. Call at the start.
+    /// The manifests set aside in an earlier run (`journal::left_records`): tried again at once,
+    /// those of a download not in the list any more too (`journal::settle_left`). Call at the
+    /// start.
     pub(in crate::engine) fn note_left_records(&self) {
         for (hash, path) in journal::left_records(&self.data_dir) {
-            if self.seed(&hash).is_err() {
-                tracing::warn!("{} is about a torrent that is not in the list", path.display());
-                let _ = std::fs::rename(&path, path.with_extension("left.old"));
-                continue;
-            }
             self.placing
                 .files
                 .left
                 .lock()
                 .insert(path, (hash, Instant::now()));
         }
+        journal::tidy_removed(&self.data_dir);
+    }
+
+    /// A download taken off the list (the list without it is saved) while what a move of its
+    /// files left waits to go: what is known of it is kept on record (`journal::hand_over`) and
+    /// it is tried at once, its originals going by what is on the disk. What its row said goes
+    /// with the row: the events say it again, with what is to be done now. Call with `op_lock`
+    /// held.
+    pub(in crate::engine) fn hand_over_left(&self, seed: &Seed, with_files: bool) {
+        let hash = seed.info_hash.as_str();
+        let removed = Removed {
+            name: seed.shown_name().to_owned(),
+            files: with_files,
+        };
+        match journal::hand_over(&self.data_dir, hash, &removed) {
+            Ok(true) => {}
+            Ok(false) => return,
+            // Gone with it is only what makes an original go once its copy is deleted.
+            Err(e) => tracing::warn!("\"{}\": {e:#}", seed.shown_name()),
+        }
+        let moves = &self.placing.files;
+        let now = Instant::now();
+        if journal::path_of(&self.data_dir, hash)
+            .try_exists()
+            .unwrap_or(true)
+        {
+            moves.leftovers.lock().entry(hash.to_owned()).or_insert((now, 0)).0 = now;
+        }
+        for (of, at) in moves.left.lock().values_mut() {
+            if of == hash {
+                *at = now;
+            }
+        }
+        moves.notes.lock().retain(|_, (of, _)| of != hash);
     }
 
     /// Ends what a saved move of this download's files left (`journal::settle_saved`): at once
@@ -591,15 +621,20 @@ impl Shared {
         let manifest = journal::path_of(&self.data_dir, hash);
         let retry = (Instant::now() + LEFTOVER_RETRY, tries + 1);
         match settled {
-            Ok(Settled { kept, record: None }) => {
+            Ok(Settled {
+                kept,
+                record: None,
+                removed,
+            }) => {
                 self.placing.files.leftovers.lock().remove(hash);
                 self.unnote(&manifest);
-                self.tell_kept(hash, &kept);
+                self.tell_kept(hash, removed.as_ref(), &kept);
                 Ok(())
             }
             Ok(Settled {
                 kept,
                 record: Some(record),
+                removed,
             }) if record != manifest => {
                 // Out of the way of the download's other moves: the originals go when they can.
                 self.placing.files.leftovers.lock().remove(hash);
@@ -610,10 +645,11 @@ impl Shared {
                     .lock()
                     .insert(record.clone(), (hash.to_owned(), Instant::now() + LEFT_RETRY));
                 if kept.iter().any(|k| k.again) {
-                    self.note_left(hash, &record, left_text(&kept));
+                    let text = left_text(&kept, removed.is_some());
+                    self.note_left(hash, removed.as_ref(), &record, text);
                 } else {
                     // Only the manifest could not go: nothing for the user to do.
-                    self.tell_kept(hash, &kept);
+                    self.tell_kept(hash, removed.as_ref(), &kept);
                 }
                 Ok(())
             }
@@ -621,20 +657,22 @@ impl Shared {
                 self.placing.files.leftovers.lock().insert(hash.to_owned(), retry);
                 Err(busy())
             }
-            Err(e) if self.seed(hash).is_err() => {
-                // Removed meanwhile: its manifest stays for who looks for its files.
-                self.placing.files.leftovers.lock().remove(hash);
-                self.unnote(&manifest);
-                Err(e)
-            }
             Err(e) => {
                 self.placing.files.leftovers.lock().insert(hash.to_owned(), retry);
                 if let_go {
-                    let text = format!(
-                        "A move of its files cannot be ended: {e:#}. Its other files move once \
-                         that is done; Check again tries at once"
-                    );
-                    self.note_left(hash, &manifest, text);
+                    let removed = self
+                        .seed(hash)
+                        .is_err()
+                        .then(|| journal::removed_of(&self.data_dir, hash));
+                    let text = match removed {
+                        None => format!(
+                            "A move of its files cannot be ended: {e:#}. Its other files move \
+                             once that is done; Check again tries at once"
+                        ),
+                        // Taken off the list: nothing else waits for it.
+                        Some(_) => format!("A move of its files cannot be ended: {e:#}"),
+                    };
+                    self.note_left(hash, removed.as_ref(), &manifest, text);
                 }
                 Err(e)
             }
@@ -660,21 +698,20 @@ impl Shared {
             .and_then(|r| r);
         let retry = (hash.clone(), Instant::now() + LEFT_RETRY);
         match settled {
-            Ok(Settled { kept, record: None }) => {
+            Ok(Settled {
+                kept,
+                record: None,
+                removed,
+            }) => {
                 self.placing.files.left.lock().remove(path);
                 self.unnote(path);
-                self.tell_kept(&hash, &kept);
+                self.tell_kept(&hash, removed.as_ref(), &kept);
                 tracing::info!("{}: the originals it named are gone", path.display());
             }
-            Ok(Settled { kept, .. }) => {
+            Ok(Settled { kept, removed, .. }) => {
                 self.placing.files.left.lock().insert(path.to_owned(), retry);
-                self.note_left(&hash, path, left_text(&kept));
-            }
-            Err(e) if self.seed(&hash).is_err() => {
-                // Removed: the manifest stays for who looks for its files.
-                tracing::debug!("{}: {e:#}", path.display());
-                self.placing.files.left.lock().remove(path);
-                self.unnote(path);
+                let text = left_text(&kept, removed.is_some());
+                self.note_left(&hash, removed.as_ref(), path, text);
             }
             Err(e) => {
                 tracing::debug!("{}: {e:#}", path.display());
@@ -703,9 +740,22 @@ impl Shared {
         }
     }
 
+    /// The download for the events: in the list, or as it was when it was taken off it.
+    fn whose(&self, hash: &str, removed: Option<&Removed>) -> Option<Seed> {
+        self.seed(hash).ok().or_else(|| {
+            let name = &removed?.name;
+            (!name.is_empty()).then(|| Seed {
+                info_hash: hash.to_owned(),
+                name: name.clone(),
+                kind: Kind::Intake,
+                ..Seed::default()
+            })
+        })
+    }
+
     /// Tells the user of originals that stay for good (not `Kept::again`), in the events.
-    fn tell_kept(&self, hash: &str, kept: &[Kept]) {
-        let seed = self.seed(hash).ok();
+    fn tell_kept(&self, hash: &str, removed: Option<&Removed>, kept: &[Kept]) {
+        let seed = self.whose(hash, removed);
         for k in kept.iter().filter(|k| !k.again) {
             let text = format!(
                 "The original of a moved file stays at {}: {}. Delete it if you do not need it",
@@ -719,7 +769,7 @@ impl Shared {
 
     /// Puts what a manifest left on its download's row (`file_move_note`); in the events too
     /// the first time.
-    fn note_left(&self, hash: &str, record: &Path, text: String) {
+    fn note_left(&self, hash: &str, removed: Option<&Removed>, record: &Path, text: String) {
         let first = self
             .placing
             .files
@@ -728,7 +778,7 @@ impl Shared {
             .insert(record.to_owned(), (hash.to_owned(), text.clone()))
             .is_none();
         if first {
-            let seed = self.seed(hash).ok();
+            let seed = self.whose(hash, removed);
             tracing::warn!("\"{}\": {text}", seed.as_ref().map_or("", |s| s.shown_name()));
             self.event(EventKind::TorrentError, seed.as_ref(), &text);
         }
@@ -867,10 +917,12 @@ fn originals_text(kept: &[Kept]) -> String {
     each.join(". ")
 }
 
-/// What the row says of originals that stay after a few tries, and the way out.
-fn left_text(kept: &[Kept]) -> String {
+/// What the row says of originals that stay after a few tries, and the way out; of a download
+/// taken off the list (`removed`), in the events only, with no download to check again.
+fn left_text(kept: &[Kept], removed: bool) -> String {
+    let again = if removed { "" } else { "; Check again tries at once" };
     format!(
-        "{}. Close the program that holds it, or delete it yourself; Check again tries at once",
+        "{}. Close the program that holds it, or delete it yourself{again}",
         originals_text(kept)
     )
 }

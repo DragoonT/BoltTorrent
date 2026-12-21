@@ -609,6 +609,11 @@ fn ru_part(s: &str) -> Option<String> {
             ". Закройте программу, которая его держит, или удалите его сами; «Проверить снова» \
              попробует сразу",
         ),
+        // Of a download taken off the list: nothing to check again.
+        (
+            ". Close the program that holds it, or delete it yourself",
+            ". Закройте программу, которая его держит, или удалите его сами",
+        ),
         (". Delete it if you do not need it", ". Удалите его, если он не нужен"),
         (
             ". Its other files move once that is done; Check again tries at once",
@@ -1404,6 +1409,13 @@ mod tests {
             "Не удалён оригинал перенесённого файла D:\\inc\\a.mkv: файл занят другой программой. \
              Закройте программу, которая его держит, или удалите его сами; «Проверить снова» \
              попробует сразу"
+        );
+        // Of a download taken off the list, in the events.
+        let gone = t.note.as_deref().unwrap().replace("; Check again tries at once", "");
+        assert_eq!(
+            engine_text(&gone),
+            "Не удалён оригинал перенесённого файла D:\\inc\\a.mkv: файл занят другой программой. \
+             Закройте программу, которая его держит, или удалите его сами"
         );
         assert_eq!(
             engine_text(

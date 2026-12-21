@@ -29,7 +29,9 @@ items into the signed update file. -->
   downloading. With a folder for completed downloads set, the files go straight there. Off by default. When the
   download's folder or category changes, the moved files go along. If another program keeps a file's old copy open,
   BoltTorrent says so in the download's details and in the events, with the path, and deletes it once it can
-  ("Check again" tries at once); the other files keep moving meanwhile.
+  ("Check again" tries at once); the other files keep moving meanwhile. If you remove the download from the list
+  meanwhile, the old copy still goes once it can, also after a restart, when the moved file is in its place or was
+  deleted with the download; if it has to stay, the events say where it is.
 - Files you pick later in a download that is already in its folder download in the folder for unfinished downloads,
   when one is set, and join the others once the download is complete. The files it already has stay where they
   are: nothing is copied back.

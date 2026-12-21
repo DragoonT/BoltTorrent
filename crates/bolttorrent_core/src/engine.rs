@@ -4037,6 +4037,8 @@ impl Shared {
         if let Some(deletion) = deletion {
             self.reserve_deletion(seed, &deletion.meta);
         }
+        // An original a move of its files left goes by what is on the disk now.
+        self.hand_over_left(seed, deletion.is_some());
     }
 
     async fn set_disk_guard_paused(
