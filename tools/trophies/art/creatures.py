@@ -1,97 +1,217 @@
 """More beasts of the secret awards: a pelican, a snail, a faithful dog, a wolf under the moon."""
+from acting import *  # noqa: F403
 from art import trophy
-from art.beasts import blinks, eye, part, sway
-from art.intake import cube
-from parts import *  # noqa: F403
+from art.beasts import Pace, bend_leg, blinks, eye, gaze, lid, once, part, posed, sea, sway, tube, whole  # noqa: F401
+from art.intake import cube  # noqa: F401
 
 
-@trophy("big_catch", fit=(0.96, (230, 490)))
+def fishy(g, colour, k=1.0):
+    """A small round fish about (0, 0), looking to the right."""
+    m = enamel(colour)
+    tail = spline((-14, 0), (-33, -16, 0), (-27, 0), (-33, 16, 0)).scale(k, c=(0, 0))
+    trunk = spline((26, 1), (10, -16), (-10, -12), (-20, 0), (-10, 12), (10, 16)).scale(k, c=(0, 0))
+    g.stroke([tail, trunk], m.dark, 9 * k)
+    g.fill(tail, m.fill[2])
+    g.fill(trunk, lin((0, -16 * k), (0, 16 * k), *m.fill))
+    g.fill(spline((-6, -9), (4, -11), (12, -9), (3, -7)).scale(k, c=(0, 0)), "#ffffff", o=70)
+    g.fill(ell(13 * k, -3 * k, 6.4 * k), "#ffffff")
+    g.fill(ell(14.6 * k, -2.6 * k, 3.4 * k), "#14101c")
+
+
+@trophy("big_catch", fit=(0.97, (252, 492)))
 def pelican(t):
-    """Ten in one day: the pouch is full, and another one is on its way."""
-    ground(t, y=484, r=120, o=40)
+    """It throws its head back and swallows the whole catch, and the whole catch comes back up."""
     white = Mat(["#4a5a80", "#7486b0", "#4a5a80"], ["#ffffff", "#eef3fb", "#b9c8e2"], "#ffffff", "#7488b4")
-    beak = enamel("#ffa21f")
-    wood = enamel("#9a6238")
-    land = 104                        # a fish lands in the pouch
-    gulp = (lambda f: ring(f, land, 1, 34, 0.05) * clamp((END - f) / 24))
+    beak, wood = enamel("#ffa21f"), enamel("#9a6238")
+    raised, gulp, down, burp, caught = 32, 62, 92, 117, 151
+    sea(t, "water behind", 450, 4, 3, 0.8, enamel("#2378c9"), deep=20, x0=66, x1=366, foam=False, step=9, m=8)
     post = t.layer("post")
-    for x, y0 in ((168, 446), (262, 450)):
-        p = rrect(x - 26, y0 - 30, 52, 74, 8)
+    for x, y0 in ((178, 446), (254, 448)):
+        p = rrect(x - 27, y0 - 30, 54, 64, 8)
         part(post, p, wood, w=6, edge=5, ang=10)
-        part(post, ell(x, y0 - 30, 30, 10), wood, w=5, edge=0.1, hi=0, lo=0)
+        part(post, ell(x, y0 - 30, 31, 10), wood, w=5, edge=0.1, hi=0, lo=0)
         for j in range(2):
-            wrap = arc(x, y0-3+j*12, 28, 8, 0, 180)
-            post.stroke(wrap, "#693211", 15)
-            post.stroke(wrap, "#ecbd67", 8)
-    root = t.null("bird", pivot=(206, 412), r=B(lambda f: 1.6 * math.sin(TAU * f / END) + 3.4 * gulp(f), 3), s=B(lambda f: (100 + 1.2 * sway(1, 2)(f), 100 - 1.2 * sway(1, 2)(f)), 5))
+            wrap = arc(x, y0 - 6 + j * 11, 29, 8, 0, 180)
+            post.stroke(wrap, "#693211", 14)
+            post.stroke(wrap, "#ecbd67", 7)
+    sea(t, "water", 459, 4, 3, 0.0, enamel("#2f9be8"), deep=13, x0=58, x1=374, step=9, m=8)
+
+    # ---- how it moves
+    rumble = (lambda f: math.sin(f * 1.25) * during(f, down + 10, burp, 8))
+    squat = keyed((0, 0), (8, 0), (19, 14), (raised, 24), (gulp - 4, 25), (gulp + 5, 6), (down - 8, 0), (down + 2, 14, "out"), (down + 12, 6), (burp - 3, 20), (burp + 4, 0, "out"), (burp + 12, 16), (caught - 6, 8), (caught + 3, 15), (caught + 14, -1), (170, 0), (END, 0))
+    squash = keyed((0, 0), (8, 0), (20, 0.07), (raised, -0.03), (gulp, 0.0), (gulp + 6, -0.07), (down - 4, -0.03), (down + 3, 0.09), (down + 12, 0.02), (burp - 3, 0.12), (burp + 3, -0.09), (burp + 11, 0.05), (burp + 20, 0), (caught, -0.02), (caught + 5, 0.08), (caught + 14, -0.03), (171, 0), (END, 0))
+    lean = keyed((0, 0), (8, 0), (20, 0.03), (raised, -0.10), (gulp - 2, -0.12), (gulp + 10, -0.02), (down, 0), (burp - 3, 0.02), (burp + 4, -0.12), (burp + 16, -0.03), (caught - 2, 0.10), (caught + 10, 0.05), (170, 0), (END, 0))
+    turn = keyed((0, 0), (8, 0), (20, 13), (raised - 2, -44), (raised + 5, -51), (gulp - 4, -50), (gulp + 5, -36), (down - 10, -14), (down + 2, 3), (burp - 4, 9), (burp + 3, -22, "out"), (burp + 13, 2), (caught - 6, -14), (caught + 3, 9), (caught + 12, -4), (170, 0), (END, 0))
+    head_x = keyed((0, 0), (8, 0), (20, -6), (raised, -10), (gulp, -12), (gulp + 14, 0), (burp - 4, -14), (burp + 3, -12), (caught - 10, -4), (caught, 8), (caught + 12, 3), (170, 0), (END, 0))
+    head_y = keyed((0, 0), (8, 0), (20, 26), (raised, 42), (gulp - 3, 44), (gulp + 8, 14), (down - 10, 2), (down + 3, 14), (down + 12, 6), (burp - 4, 26), (burp + 3, 38, "out"), (burp + 14, 28), (caught - 8, 12), (caught + 3, 26), (caught + 13, -2), (170, 0), (END, 0))
+    open_ = keyed((0, 0), (12, 2), (raised - 6, 12), (raised + 2, 5), (gulp - 8, 9), (gulp, 0), (burp - 2, 0, "out"), (burp + 2, 17), (burp + 8, 12), (caught - 14, 12), (caught - 4, 30), (caught, 26, "in"), (caught + 3, 0), (END, 0))
+    load = keyed((0, 90), (10, 90), (20, 104), (raised, 112), (gulp - 18, 134), (gulp - 6, 142), (gulp + 6, 40), (gulp + 11, 9), (burp - 1, 8, "out"), (burp + 5, 122), (burp + 11, 78), (burp + 18, 100), (burp + 26, 88), (caught, 90, "out"), (caught + 4, 118), (caught + 10, 80), (caught + 17, 95), (172, 90), (END, 90))
+    fuss = (lambda f: during(f, raised - 6, gulp + 4, 8) + 0.6 * during(f, burp, burp + 22, 5) + 0.18)
+    # Where the lump is on its way down the neck (1: the throat, 0: the belly), and back up.
+    lump = keyed((0, 1.4), (gulp - 1, 1.4, "out"), (gulp + 9, 0.86, "lin"), (gulp + 19, 0.52, "in"), (down, -0.3, "lin"), (burp - 9, -0.3, "in"), (burp + 1, 1.4), (END, 1.4))
+    fed = (lambda f: smooth((f - down + 8) / 9) * (1 - smooth((f - burp + 9) / 7)))
+
+    root = pose(t, "bird", None, (212, 420), lean=lean, squash=squash, step=2)
     lg = t.layer("legs", root)
-    for x in (178, 238):
-        lg.stroke(poly((x, 352), (x + 2, 412), closed=False), beak.dark, 25)
-        lg.stroke(poly((x, 352), (x + 2, 412), closed=False), beak.fill[1], 11)
-        part(lg, spline((x - 26, 418, 0), (x + 2, 402), (x + 34, 412), (x + 40, 420, 0)), beak, w=5, edge=3)
-    b = t.layer("body", root)
-    tail = spline((96, 300), (40, 292, 0), (58, 320), (36, 336, 0), (66, 350), (112, 352))
-    part(b, tail, white, w=6, edge=5)
-    bd = spline((96, 286), (150, 238), (214, 224), (262, 214), (262, 246), (290, 292), (270, 350), (206, 380), (130, 368), (88, 330))
-    part(b, bd, white, w=7, edge=8)
-    nk = t.null("neck", root, pivot=(246, 270), r=B(lambda f: 2.4 * math.sin(TAU * 2 * f / END + 0.4) - 5 * gulp(f) - 5 * smooth((f - 70) / 16) * (1 - smooth((f - land) / 8)), 3))
-    n = t.layer("neck", nk)
-    neck = spline((234, 300), (286, 268), (252, 214), (208, 172), (206, 118), (240, 84), (284, 92), (296, 130), (270, 158), (290, 204), (312, 262), (276, 318))
-    part(n, neck, white, w=7, edge=7)
-    n.stroke(spline((240, 300), (284, 296), (300, 262), closed=False), white.fill[1], 16)
-    # The pouch, with what is in it.
-    pouch_l = t.layer("pouch", nk)
-    hang = (lambda f: 16 * gulp(f) + 5 * math.sin(TAU * 2 * f / END))
+    for x in (172, 246):
+        leg = Morph(lambda f, x=x: spline(*[(x - 2, 366 + squat(f)), bend_leg((x - 2, 366 + squat(f)), (x + 2, 414), 27, 27, -1), (x + 2, 414)], closed=False, k=0.2), 3)
+        lg.stroke(leg, beak.dark, 25)
+        lg.stroke(leg, beak.fill[1], 11)
+        part(lg, spline((x - 26, 419, 0), (x + 2, 403), (x + 34, 413), (x + 40, 421, 0)), beak, w=5, edge=3)
+    H0 = (258, 122)
+
+    @once
+    def head_at(f):
+        return H0[0] + head_x(f), H0[1] + head_y(f) + 0.4 * squat(f) + 1.5 * rumble(f)
+
+    def on_head(f, x, y):
+        a = math.radians(turn(f))
+        h = head_at(f)
+        return h[0] + x * math.cos(a) - y * math.sin(a), h[1] + x * math.sin(a) + y * math.cos(a)
+
+    # ---- body, neck
+    b = t.layer("body", root, d=B(lambda f: (1.5 * rumble(f), squat(f)), 2))
+    wag = b.group(pivot=(112, 326), r=B(lambda f: 5 * math.sin(TAU * 3 * f / END) * calm(f) - 22 * during(f, burp, burp + 14, 5), 3))
+    part(wag, spline((112, 300), (50, 290, 0), (66, 319), (44, 336, 0), (74, 350), (118, 354)), white, w=6, edge=5)
+
+    def trunk(f):
+        m = fed(f) + 0.12 * rumble(f) * fed(f)
+        return whole(spline((92, 292), (150, 242), (214, 230), (268 + 6 * m, 242), (298 + 26 * m, 294), (278 + 46 * m, 352 + 8 * m), (208 + 16 * m, 384 + 12 * m), (130 - 4 * m, 371 + 7 * m), (86 - 4 * m, 334)))
+    slow = Pace((0, 30), (down - 10, 2), (burp + 2, 30))
+    bd = Morph(once(trunk), slow)
+    b.stroke(bd, white.dark, 15)
+    b.fill(bd, lin((130, 240), (260, 390), *white.fill))
+    b.stroke(bd.inset(8), lin((130, 240), (260, 390), (0, "#ffffff", 0.95), (0.6, "#ffffff", 0)), 6)
+    b.stroke(bd, white.line[1], 6)
+
+    def spine(f):
+        h, q = on_head(f, -12, 14), squat(f)
+        low, mid = (240, 312 + q), (292 - 0.2 * head_x(f), 254 + 0.8 * q)
+        return low, mid, (lerp(mid[0], h[0], 0.55) - 14, lerp(mid[1], h[1], 0.55)), h
+
+    def neck(f):
+        at, big = lump(f), 36 + 4 * math.sin(f * 0.9)
+        return whole(tube(spine(f), lambda u: lerp(31, 22, u) + big * math.exp(-((u - at) / 0.19) ** 2), 6, ends=(0.4, 0.4)))
+    n = t.layer("neck", root)
+    nk = Morph(once(neck), Pace((0, 9), (8, 4), (gulp - 4, 2), (down + 4, 4), (burp - 10, 2), (burp + 14, 4), (168, 6)))
+    n.stroke(nk, white.dark, 15)
+    n.fill(nk, lin((130, 240), (260, 390), *white.fill))
+    n.stroke(nk, white.line[1], 6)
+
+    def seam(f):
+        """The neck runs into the breast without a line."""
+        q, m = squat(f), fed(f)
+        return whole(ell(247 + 6 * m, 316 + q, 41 + 5 * m, 46))
+    n.fill(Morph(seam, 4), lin((130, 240), (260, 390), *white.fill))
+
+    # ---- the pouch hangs from the jaw as its weight wants, whichever way the beak points
+    us = (0.07, 0.24, 0.42, 0.60, 0.78, 0.92)
+    hang = (0.42, 0.86, 1.0, 0.92, 0.62, 0.26)
+
+    @once
+    def sack(f):
+        """(J, T, dir): the two ends of the jaw and the way the pouch hangs."""
+        a = math.radians(turn(f))
+        j, e = on_head(f, 14, 22), on_head(f, 184, 24)
+        dx, dy = -math.sin(a) * 0.70, math.cos(a) * 0.70 + 0.30
+        l = math.hypot(dx, dy)
+        return j, e, (dx / l, dy / l), -math.sin(a)
+
+    def under(f, u, v):
+        j, e, d, up = sack(f)
+        i = next((i for i in range(1, len(us)) if us[i] >= u), len(us) - 1)
+        p = lerp(hang[i - 1], hang[i], clamp((u - us[i - 1]) / (us[i] - us[i - 1])))
+        far = load(f) * p * (1 + 0.8 * up * (0.45 - u)) * v
+        return lerp(j[0], e[0], u) + d[0] * far, lerp(j[1], e[1], u) + d[1] * far
 
     def pouch(f):
-        h = hang(f)
-        return spline((268, 138, 0), (268, 190 + h * 0.3), (300, 246 + h), (356, 256 + h), (410, 214 + h * 0.6), (466, 152, 0), closed=True)
-    m = Morph(pouch, 3)
-    pouch_l.stroke(m, beak.dark, 16)
-    pouch_l.fill(m, lin((290, 140), (350, 262), "#ffce6a", "#ff9d2e", "#e2671c"))
-    inside = t.layer("catch", nk)
-    inside.clip(m)
-    for i, (x, y, r_, c_) in enumerate(((310, 206, -14, "#2f8cff"), (352, 222, 12, "#ff4d63"), (394, 196, 24, "#34c77b"), (336, 176, 8, "#9a6bff"), (378, 166, -10, "#ffd23f"))):
-        g = inside.group(pivot=(x, y), r=r_, d=B(lambda f, i=i: (0, hang(f) * 0.9 + 1.5 * math.sin(TAU * 2 * f / END + i)), 3))
-        cube(g, x, y, 24, enamel(c_))
-    over = t.layer("pouch skin", nk)
-    over.fill(m, lin((290, 140), (350, 262), "#ffc65a", "#ff9d2e", "#e2671c"), o=42)
-    over.stroke(m.inset(8), lin((270, 150), (430, 250), (0, "#fff2c8", 0.9), (0.6, "#fff2c8", 0.1), (1, "#fff2c8", 0)), 5)
+        j, e, d, _ = sack(f)
+        out = [(*j, 0)]
+        for i, u in enumerate(us):
+            p = under(f, u, 1)
+            kick = 14 * fuss(f) * max(0.0, math.sin(TAU * (12 + i % 3) * f / END + i * 2.3)) * clamp(load(f) / 70)
+            out.append((p[0] + d[0] * kick, p[1] + d[1] * kick))
+        return whole(spline(*out, (*e, 0)))
+    m = Morph(once(pouch), Pace((0, 4), (raised - 8, 2), (gulp + 12, 6), (burp - 2, 2), (burp + 20, 4), (caught - 1, 2), (caught + 16, 4)))
+    sk = t.layer("pouch", root)
+    sk.stroke(m, beak.dark, 16)
+    sk.fill(m, lin((290, 140), (360, 270), "#ffd98a", "#ffb347", "#e8741f"))
+    inside = t.layer("catch", root).clip(m)
+    for i, (u, v, r, c) in enumerate(((0.20, 0.38, 24, "#9a6bff"), (0.62, 0.30, -10, "#34c77b"), (0.80, 0.62, -30, "#ffd23f"), (0.27, 0.76, -16, "#ff4d63"), (0.55, 0.72, 14, "#2f8cff"))):
+        g = inside.group(d=B(lambda f, u=u, v=v: under(f, u, v), 2),
+                         r=B(lambda f, r=r, i=i: 0.8 * turn(f) + r + 24 * fuss(f) * math.sin(TAU * (9 + i % 4) * f / END + i * 1.9), 3))
+        fishy(g, c, 1.12)
+    over = t.layer("pouch skin", root)
+    over.fill(m, lin((290, 140), (360, 270), "#ffd27a", "#ff9d2e", "#e2671c"), o=22)
     over.stroke(m, beak.dark, 7)
-    up = t.layer("beak", nk, pivot=(276, 132), r=B(lambda f: -4 * abs(gulp(f)) - 24 * smooth((f - 74) / 12) * (1 - smooth((f - land) / 5)), 3))
-    bk = spline((262, 108, 0), (330, 116), (420, 132), (482, 140), (490, 154), (474, 172), (462, 154), (380, 152), (266, 152, 0))
+    over.stroke(Morph(lambda f: spline(under(f, 0.13, 0.62), under(f, 0.26, 0.84), under(f, 0.42, 0.88), closed=False), 3), "#fff6d8", 7, o=80)
+
+    route = ((336, 108), (372, 40), (404, 134))
+
+    def flying(f):
+        q = clamp((f - burp - 2) / (caught - burp - 2))
+        a, b, c = route
+        k = 2 * q - 1
+        return lerp(a[0], c[0], q) + 14 * math.sin(math.pi * q), b[1] + (a[1] - b[1]) * k * k if k < 0 else b[1] + (c[1] - b[1]) * k * k
+
+    # ---- the one that got out
+    pop = t.layer("fish", pivot=(0, 0), ip=burp + 2, op=caught + 1, d=B(flying, 2, burp + 2, caught + 1),
+                  r=B(lambda f: -70 + 430 * smooth((f - burp - 2) / (caught - burp)), 2, burp + 2, caught + 1),
+                  s=B(lambda f: (100 * min(1, 0.4 + (f - burp - 2) / 7),) * 2, 2, burp + 2, burp + 12))
+    fishy(pop, "#35c9e0", 1.05)
+
+    # ---- the head
+    hd = t.null("head", root, pivot=(0, 0), d=B(head_at, 2), r=B(turn, 2))
+    crest = t.layer("crest", hd, pivot=(-26, -24), r=B(lambda f: 1.1 * (turn(max(0, f - 4)) - turn(f)) + 6 * math.sin(TAU * 2 * f / END) * calm(f), 2))
+    for a, l_ in ((-96, 40), (-122, 58), (-150, 52)):
+        part(crest, leaf(-22, -24, a, l_, 15), white, w=4, edge=3, skirt=12)
+    over2 = t.layer("jaw", hd)
+    over2.stroke(spline((12, 24), (100, 27), (184, 26), closed=False), beak.dark, 17)
+    over2.stroke(spline((12, 24), (100, 27), (184, 26), closed=False), beak.fill[1], 7)
+    h = t.layer("face", hd)
+    part(h, spline((-42, -4), (-24, -38), (14, -42), (42, -20), (40, 16), (6, 34), (-30, 26)), white, w=6, edge=6)
+    up = h.group(pivot=(26, 14), r=B(lambda f: -open_(f), 2))
+    bk = spline((22, -16, 0), (84, -9), (168, 3), (206, 9), (215, 22), (202, 42), (190, 25), (110, 21), (20, 22, 0))
     part(up, bk, beak, w=6, edge=5, ang=80)
-    up.stroke(spline((284, 124), (360, 134), (440, 144), closed=False), "#fff0b8", 5, o=75)
-    up.fill(ell(320, 128, 7, 3), beak.dark)
-    h = t.layer("head", nk)
-    h.fill(ell(258, 118, 26, 24), lin((240, 96), (276, 140), "#ffe6a8", "#ffc24a"))
-    eye(h, 254, 114, 14, blinks(34, 152), look=B(lambda f: (2 * smooth((f - 60) / 10) * (1 - smooth((f - 112) / 10)), -2 * smooth((f - 60) / 10) * (1 - smooth((f - 112) / 10))), 4))
-    tuft = t.layer("crest", nk, pivot=(222, 92), r=B(lambda f: 7 * math.sin(TAU * 2 * f / END) - 14 * gulp(f), 3))
-    for a, l_ in ((-62, 44), (-38, 52), (-84, 34)):
-        part(tuft, leaf(226, 96, a, l_, 13), white, w=4, edge=3, skirt=12)
-    wg = t.layer("wing", root, pivot=(220, 268), r=B(lambda f: 2 * math.sin(TAU * 2 * f / END) + 16 * abs(gulp(f)), 3))
-    wing = spline((232, 258), (238, 300), (204, 340), (140, 352), (64, 330, 0), (100, 318), (58, 300, 0), (104, 290), (70, 268, 0), (140, 262))
-    part(wg, wing, white, w=6, edge=6)
-    for y in (286, 310):
-        wg.stroke(spline((128, y + 4), (166, y + 10), (200, y - 2), closed=False), "#7486b0", 5, o=70)
-    # The sailor's scarf trails a beat behind the swallow.
-    scarf = t.layer("scarf", nk, pivot=(208, 227), r=B(lambda f: 5*sway(1, 2)(f)-11*gulp(f), 3))
+    up.stroke(spline((44, -4), (104, 2), (174, 13), closed=False), "#fff0b8", 5, o=75)
+    up.fill(ell(62, 4, 7, 3), beak.dark)
+    h.fill(ell(10, -6, 27, 25), lin((-8, -28), (28, 18), "#ffe6a8", "#ffc24a"))
+    h.fill(ell(-14, 18, 13, 8), "#ff9d9d", o=75)
+
+    def look(f):
+        x, y = 5 * during(f, 10, raised, 6), 4 * during(f, 10, raised, 6)
+        y += 6 * during(f, gulp + 10, down + 2, 6) + 5 * during(f, down + 9, burp, 6)
+        w = during(f, burp + 4, caught + 4, 4)
+        p, e = flying(f), on_head(f, 10, -8)
+        a = math.radians(-turn(f))
+        dx, dy = p[0] - e[0], p[1] - e[1]
+        l = math.hypot(dx, dy) or 1
+        dx, dy = (dx * math.cos(a) - dy * math.sin(a)) / l * 6, (dx * math.sin(a) + dy * math.cos(a)) / l * 6
+        return lerp(x, dx, w), lerp(y, dy, w)
+    wide = (lambda f: 1 + 0.18 * during(f, raised - 6, gulp, 8) + 0.30 * during(f, gulp + 9, down + 2, 6) + 0.34 * during(f, down + 10, burp, 5) + 0.24 * during(f, burp + 5, caught + 3, 5)
+            - 0.96 * during(f, 3, 11, 4))
+    gaze(h, 10, -7, 17, "#4a2a10", wide, B(look, 2), glad=lambda f: down + 1 <= f < down + 10 or caught + 4 <= f < 170, squeeze=lambda f: gulp - 5 <= f < gulp + 9 or burp - 3 <= f < burp + 5, side=-1)
+
+    # ---- the scarf, the wing
+    tie = t.null("tie", root, pivot=(0, 0), d=B(lambda f: tuple(lerp(spine(f)[2][i], spine(f)[1][i], 0.62) for i in (0, 1)), 2))
     silk = enamel("#f33250")
-    part(scarf, spline((224, 214), (169, 202), (116, 188, 0), (140, 216), (110, 233, 0), (164, 236), (209, 226)), silk, w=5)
-    part(scarf, spline((210, 216), (280, 207), (278, 228), (215, 240)), silk, w=5)
-    part(scarf, ell(210, 222, 18), silk, w=4, edge=3)
-    # One more comes flying, out of the water far below.
-    n_ = 10
-    path = [(lerp(486, 360, k), 360 - 210 * (4 * k * (1 - k)) - 190 * k) for k in [i / n_ for i in range(n_ + 1)]]
-    fly = t.layer("fish", pivot=(0, 0), ip=54, op=land, d=K(*[(54 + round((land - 54) * i / n_), p, "lin") for i, p in enumerate(path)]), r=K((54, -60, "lin"), (land, -260)),
-                  s=K((54, (0, 0), "out"), (64, (100, 100), "hold"), (land - 6, (100, 100), "in"), (land, (0, 0))))
-    cube(fly, 0, 0, 25, enamel("#35c9e0"))
-    for i in range(7):
-        q = math.radians(-160 + 140 * i / 6)
-        mote(t, [(356 + 88 * k * math.cos(q), 146 + 88 * k * math.sin(q) + 40 * k * k) for k in (0, 0.5, 1)], land, land + 26 + i % 3 * 4, 5 + i % 2 * 2, ("#ffffff", "#8fe0ff")[i % 2])
-    spark(t, 150, 258, 6, 40, parent=root)
-    spark(t, 416, 136, 128, 40, parent=nk)
-    spark(t, 110, 330, 78, 32, parent=root)
+    tails = t.layer("scarf", tie, pivot=(-22, 4), r=B(lambda f: 7 * math.sin(TAU * 3 * f / END) * calm(f) - 70 * (head_y(f) - head_y(max(0, f - 6))) / 40 - 90 * (squash(f) - squash(max(0, f - 5))), 2))
+    part(tails, spline((-14, -6), (-66, -14), (-116, -26, 0), (-94, 2), (-122, 20, 0), (-68, 18), (-20, 10)), silk, w=5)
+    knot = t.layer("knot", tie, s=B(lambda f: (100 + 62 * math.exp(-((0.42 - lump(f)) / 0.15) ** 2), 100), 2), pivot=(0, 0))
+    part(knot, spline((-30, -8), (4, 2), (36, -8), (38, 12), (4, 22), (-30, 12)), silk, w=5)
+    part(t.layer("bow", tie), ell(-27, 4, 16), silk, w=4, edge=3)
+    beat = (lambda f: 64 * abs(math.sin((f - burp) * 0.21)) * during(f, burp, burp + 30, 6))
+    wg = t.layer("wing", root, pivot=(222, 278), d=B(lambda f: (1.5 * rumble(f), squat(f)), 2),
+                 r=B(lambda f: 2 * math.sin(TAU * 2 * f / END) * calm(f) + 16 * during(f, raised - 6, gulp + 8, 10) + 7 * math.sin(f * 0.5) * during(f, down, down + 12, 4) + beat(f) + 14 * settle(f, caught + 2, 1, 18, 0.1) * calm(f), 2))
+    wing = spline((234, 262), (240, 302), (206, 342), (142, 354), (66, 334, 0), (102, 321), (60, 303, 0), (106, 293), (72, 271, 0), (142, 264))
+    part(wg, wing, white, w=6, edge=6)
+    for y in (288, 312):
+        wg.stroke(spline((130, y + 4), (168, y + 10), (202, y - 2), closed=False), "#7486b0", 5, o=70)
+
+    burst(t, None, (344, 96), 9, burp + 1, drops(10), power=112, up=0.6, spread_=120, dur=26, fall=1.5, seed=4, stagger=0.3, turn=0, lead=-50)
+    burst(t, None, (404, 128), 8, caught + 1, drops(9), power=84, up=0.6, spread_=170, dur=20, fall=1.7, seed=8, stagger=0.3, turn=0)
+    spark(t, 150, 262, 2, 38, parent=root, dur=30)
+    spark(t, 420, 150, 158, 0.1 + 34, dur=22)
 
 
 @trophy("patience")
