@@ -475,6 +475,7 @@ impl Shared {
                     .insert(hash.to_owned(), (Instant::now() + LEFTOVER_RETRY, 0));
             }
         }
+        self.journal_moved(hash, Some(job.files.len()), &job.to);
         tracing::info!(
             "Moved {} finished file(s) of \"{}\" to {}",
             job.files.len(),

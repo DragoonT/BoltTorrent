@@ -59,6 +59,7 @@ mod file_ops;
 /// BoltTorrent: the way of each HTTP client, never reqwest's own look at the environment.
 mod http_proxy;
 mod ip_ranges;
+pub mod journal;
 pub mod limits;
 mod listen;
 mod merge_streams;
@@ -99,6 +100,10 @@ pub use create_torrent_file::{
 pub use dht;
 pub use http_proxy::{EnvProxy, HttpRoute};
 pub use ip_ranges::IpRanges;
+pub use journal::{
+    Journal, JournalEntry, JournalEvent, JournalLevel, JournalQuery, JournalScope, JournalTopic,
+    JournalWire, PeerEnd,
+};
 pub use tracker_comms::TrackerOptions;
 pub use librqbit_core::Id20;
 pub use librqbit_dualstack_sockets as dualstack;

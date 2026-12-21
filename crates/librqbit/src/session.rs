@@ -174,12 +174,33 @@ pub struct Session {
     /// When each banned address was last written to the log, so a peer that keeps knocking
     /// is logged once an hour.
     ban_log: parking_lot::Mutex<HashMap<IpAddr, std::time::Instant>>,
+    /// The same for the journal, where each torrent tells it.
+    ban_journal: parking_lot::Mutex<HashMap<(Option<Id20>, IpAddr), std::time::Instant>>,
     /// BoltTorrent: rate-limit exemptions, upload slots and request caps, changed at run time.
     pub(crate) peer_rules: Arc<crate::peer_rules::PeerRules>,
     /// BoltTorrent: the SAM session, when I2P is on.
     pub(crate) i2p: Option<Arc<crate::i2p::I2pRuntime>>,
     /// BoltTorrent (issue #37): blocks read for peers (`read_cache`).
     pub(crate) read_cache: Arc<crate::read_cache::ReadCache>,
+    /// BoltTorrent (issue #37): what happened to the torrents and their peers.
+    pub(crate) journal: Arc<crate::journal::Journal>,
+}
+
+/// Whether `key` was not in `log` for an hour; it is there from `now` on then.
+fn first_in_an_hour<K: std::hash::Hash + Eq>(
+    log: &mut HashMap<K, std::time::Instant>,
+    key: K,
+    now: std::time::Instant,
+) -> bool {
+    let fresh = |at: &std::time::Instant| now.duration_since(*at) < Duration::from_secs(3600);
+    if log.get(&key).is_some_and(fresh) {
+        return false;
+    }
+    if log.len() > 4096 {
+        log.retain(|_, at| fresh(at));
+    }
+    log.insert(key, now);
+    true
 }
 
 /// A 40 character hex string is a v1 info hash. Checking the length alone
@@ -622,6 +643,9 @@ pub struct SessionOptions {
     /// one to keep them under one budget. None: a cache of the session's own, off until
     /// `ReadCache::configure` turns it on.
     pub read_cache: Option<Arc<crate::read_cache::ReadCache>>,
+    /// BoltTorrent: the journal of torrents and peers. Given by the caller, it outlives the
+    /// session (a restart keeps what was written); None: the session keeps its own.
+    pub journal: Option<Arc<crate::journal::Journal>>,
 }
 
 impl Default for SessionOptions {
@@ -663,6 +687,7 @@ impl Default for SessionOptions {
             i2p: None,
             env_proxy: None,
             read_cache: None,
+            journal: None,
         }
     }
 }
@@ -1146,9 +1171,11 @@ impl Session {
                 tracker_options: opts.tracker_options,
                 banned_ranges: ArcSwap::from_pointee(IpRanges::default()),
                 ban_log: Default::default(),
+                ban_journal: Default::default(),
                 peer_rules: Arc::new(crate::peer_rules::PeerRules::new(opts.peer_rules)),
                 i2p,
                 read_cache: opts.read_cache.unwrap_or_default(),
+                journal: opts.journal.unwrap_or_default(),
             });
 
             if let Some(rt) = session.i2p.clone() {
@@ -1301,7 +1328,7 @@ impl Session {
 
         let incoming_ip = addr.ip();
         if self.is_blocked(incoming_ip) {
-            self.log_ban(incoming_ip, "incoming connection refused");
+            self.log_ban(incoming_ip, true, None);
             self.stats
                 .counters
                 .blocked_incoming
@@ -1483,6 +1510,11 @@ impl Session {
 
     pub fn get_dht(&self) -> Option<&Dht> {
         self.dht.as_ref()
+    }
+
+    /// BoltTorrent (issue #37): the journal of this session's torrents and peers.
+    pub fn journal(&self) -> &Arc<crate::journal::Journal> {
+        &self.journal
     }
 
     fn merge_peer_opts(&self, other: Option<PeerConnectionOptions>) -> PeerConnectionOptions {
@@ -2030,6 +2062,7 @@ impl Session {
                 client_name_and_version: self.client_name_and_version.clone(),
                 http_seeds: parking_lot::RwLock::new(http_seeds),
                 tracker_tiers: RwLock::new(tracker_tiers),
+                journal: self.journal.clone(),
                 upload_gate: Default::default(),
             });
 
@@ -2269,9 +2302,26 @@ impl Session {
             }
         });
         let public = discovery == PeerDiscovery::Public && net.ip();
+        // BoltTorrent (issue #37): what each round of the DHT search found, in the journal.
+        let told: dht::RoundTold = {
+            let journal = self.journal.clone();
+            Arc::new(move |found| {
+                journal.push(
+                    crate::JournalScope::Torrent(info_hash),
+                    None,
+                    crate::JournalEvent::DhtAsked {
+                        found: u32::try_from(found).unwrap_or(u32::MAX),
+                    },
+                );
+            })
+        };
         let dht_rx = if public {
             self.dht.as_ref().map(|dht| {
-                dht.get_peers(info_hash, if announce { self.announce_port } else { None })
+                dht.get_peers_told(
+                    info_hash,
+                    if announce { self.announce_port } else { None },
+                    told.clone(),
+                )
             })
         } else {
             None
@@ -2281,7 +2331,11 @@ impl Session {
         let dht_rx = match (public, alt_info_hash, self.dht.as_ref()) {
             (true, Some(alt), Some(dht)) => merge_two_optional_streams(
                 dht_rx,
-                Some(dht.get_peers(alt, if announce { self.announce_port } else { None })),
+                Some(dht.get_peers_told(
+                    alt,
+                    if announce { self.announce_port } else { None },
+                    told,
+                )),
             ),
             _ => dht_rx.map(|s| s.boxed()),
         };
@@ -2494,28 +2548,30 @@ impl Session {
         self.disconnect_blocked_peers();
     }
 
-    /// Writes a refused banned peer to the log (qBittorrent 5.3 logs every ban alert), each
-    /// address at most once an hour. Peers refused by the blocklist are not logged: a big list
-    /// would fill the log.
-    pub(crate) fn log_ban(&self, ip: IpAddr, what: &str) {
+    /// Writes a refused banned peer to the log (qBittorrent 5.3 logs every ban alert) and to the
+    /// torrent's journal, each address at most once an hour in either. Peers refused by the
+    /// blocklist are not logged: a big list would fill the log. `incoming`: it came to us, for a
+    /// torrent not known yet.
+    pub(crate) fn log_ban(&self, ip: IpAddr, incoming: bool, info_hash: Option<Id20>) {
         if !self.is_banned(ip) {
             return;
         }
         let now = std::time::Instant::now();
-        {
-            let mut log = self.ban_log.lock();
-            if log
-                .get(&ip)
-                .is_some_and(|at| now.duration_since(*at) < Duration::from_secs(3600))
-            {
-                return;
-            }
-            if log.len() > 4096 {
-                log.retain(|_, at| now.duration_since(*at) < Duration::from_secs(3600));
-            }
-            log.insert(ip, now);
+        if first_in_an_hour(&mut self.ban_journal.lock(), (info_hash, ip), now) {
+            self.journal.push(
+                info_hash.map_or(crate::JournalScope::Nobody, crate::JournalScope::Torrent),
+                Some(SocketAddr::new(ip, 0)),
+                crate::JournalEvent::PeerBanned { incoming },
+            );
         }
-        info!("Banned peer {ip}: {what}");
+        if first_in_an_hour(&mut self.ban_log.lock(), ip, now) {
+            let what = if incoming {
+                "incoming connection refused"
+            } else {
+                "not connecting to it"
+            };
+            info!("Banned peer {ip}: {what}");
+        }
     }
 
     /// Ranges in the blocklist.
@@ -2961,6 +3017,13 @@ impl tracker_comms::TorrentStatsProvider for PeerRxTorrentInfo {
                 ..Default::default()
             });
         state.request = Arc::downgrade(&token);
+        drop(map);
+        shared.journal(
+            None,
+            crate::JournalEvent::TrackerAsked {
+                host: crate::torrent_state::tracker_host(tracker),
+            },
+        );
         Some(token)
     }
 

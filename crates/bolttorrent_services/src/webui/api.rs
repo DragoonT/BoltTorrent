@@ -1099,6 +1099,11 @@ async fn transfer_call(ctx: &Ctx<'_>, name: &str) -> ApiResult {
 fn log_call(ctx: &Ctx, name: &str) -> ApiResult {
     let last = ctx.p.i64("last_known_id").unwrap_or(-1);
     match name {
+        // BoltTorrent's own (issue #37): with `hash` and/or `peer`, the journal of that torrent
+        // and that peer instead of the program's log; ids are the journal's own.
+        "main" if ctx.p.text("hash").is_some() || ctx.p.text("peer").is_some() => {
+            torrent_log(ctx, last)
+        }
         "main" => {
             let on = |k: &str| ctx.p.bool(k).unwrap_or(true);
             let (normal, info, warning, critical) =
@@ -1139,6 +1144,52 @@ fn log_call(ctx: &Ctx, name: &str) -> ApiResult {
         "peers" => Ok(Reply::json(&json!([]))),
         _ => Err(not_found("Endpoint does not exist")),
     }
+}
+
+/// `log/main?hash=…&peer=…` (issue #37): the entries of one torrent, of one of its peers, or of
+/// one peer in every torrent, with the level switches of `log/main`: `normal` is information,
+/// `info` the detail, `warning`, `critical` the errors. A peer is `ip:port`, `[v6]:port`, an
+/// address alone for all its connections, or an I2P address. Besides qBittorrent's fields each
+/// entry has `bolt_topic` (tracker, dht, peer, ban, piece, torrent), `bolt_peer` and `bolt_hash`
+/// (null for what happened to the whole tab, or before a torrent was known).
+fn torrent_log(ctx: &Ctx, last: i64) -> ApiResult {
+    use bolttorrent_core::{JournalFilter, JournalLevel};
+    let info_hash = match ctx.p.text("hash") {
+        Some(_) => Some(ctx.torrent()?.info_hash),
+        None => None,
+    };
+    let on = |k: &str| ctx.p.bool(k).unwrap_or(true);
+    let filter = JournalFilter {
+        info_hash,
+        peer: ctx.p.text("peer").map(str::to_owned),
+        after: u64::try_from(last).ok(),
+        levels: [on("critical"), on("warning"), on("normal"), on("info")],
+        ..Default::default()
+    };
+    let out: Vec<Value> = ctx
+        .state
+        .engine
+        .torrent_log(&filter)
+        .map_err(|e| bad(format!("{e:#}")))?
+        .into_iter()
+        .map(|l| {
+            json!({
+                "id": l.id,
+                "message": l.text(),
+                "timestamp": l.at_ms / 1000,
+                "type": match l.level {
+                    JournalLevel::Error => 8,
+                    JournalLevel::Warning => 4,
+                    JournalLevel::Info => 1,
+                    JournalLevel::Debug => 2,
+                },
+                "bolt_topic": l.topic.name(),
+                "bolt_peer": l.peer,
+                "bolt_hash": l.info_hash,
+            })
+        })
+        .collect();
+    Ok(Reply::json(&out))
 }
 
 #[cfg(test)]

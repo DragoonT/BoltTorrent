@@ -72,6 +72,9 @@ items into the signed update file. -->
   limits, categories and tags. Open it from File → Remote qBittorrent…, Settings → Access or the command palette.
   Your own torrents stay on their page, and no action there touches them. Saved passwords are encrypted, and a
   self-signed certificate is accepted only after you have seen it and agreed.
+- In the Web API, `log/main` takes `hash` and `peer` and answers with the log of that torrent, or of that peer:
+  trackers, the DHT, connections and why they ended, bans, damaged pieces, checks and moved files. The log keeps
+  tracker names only, never their keys. Without the two parameters the call answers as before.
 
 ### Fixed
 

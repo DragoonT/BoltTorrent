@@ -99,6 +99,7 @@ use crate::{
     Error,
     chunk_tracker::{ChunkMarkingResult, ChunkTracker, HaveNeededSelected},
     file_ops::FileOps,
+    journal::{JournalEvent, JournalWire, PeerEnd},
     peer_connection::{
         PeerConnection, PeerConnectionHandler, PeerConnectionOptions, WriterRequest,
     },
@@ -799,7 +800,7 @@ impl TorrentStateLive {
                     .blocked_outgoing
                     .fetch_add(1, Ordering::Relaxed);
                 debug!(?addr, "blocked outgoing connection (by the blacklist)");
-                session.log_ban(addr.ip(), "not connecting to it");
+                session.log_ban(addr.ip(), false, Some(state.shared.info_hash));
                 // Looked at again if it is named after the ban is lifted.
                 state.peers.mark_peer_not_needed(addr);
                 continue;
@@ -1008,6 +1009,11 @@ impl TorrentStateLive {
             return;
         }
         self.finished_notify.notified().await;
+    }
+
+    /// BoltTorrent (issue #37): the peers connected now.
+    pub(crate) fn connected_peers(&self) -> u32 {
+        self.peers.stats.live.load(Ordering::Relaxed)
     }
 
     pub fn pause(&self) -> anyhow::Result<TorrentStatePaused> {
@@ -1432,6 +1438,13 @@ impl TorrentStateLive {
             if let PeerState::Live(l) = pe.value().get_state()
                 && l.has_full_torrent(self.lengths.total_pieces() as usize)
             {
+                // `on_peer_died` finds it not needed and says nothing.
+                self.shared.journal(
+                    Some(*pe.key()),
+                    JournalEvent::PeerLeft {
+                        why: PeerEnd::NothingToShare,
+                    },
+                );
                 let prev = pe.value_mut().set_not_needed(&self.peers);
                 let _ = prev
                     .take_live_no_counters()
@@ -1733,6 +1746,18 @@ impl PeerConnectionHandler for &'_ PeerHandler {
         encrypted: bool,
     ) -> anyhow::Result<()> {
         self.state.set_peer_live(self.addr, handshake, ckind);
+        self.state.shared.journal(
+            Some(self.addr),
+            JournalEvent::PeerConnected {
+                incoming: self.incoming,
+                over: match ckind {
+                    ConnectionKind::Utp => JournalWire::Utp,
+                    ConnectionKind::I2p => JournalWire::I2p,
+                    _ => JournalWire::Tcp,
+                },
+                encrypted,
+            },
+        );
         self.utp
             .store(matches!(ckind, ConnectionKind::Utp), Ordering::Relaxed);
         // With upload slots a new peer starts choked; the choker lets it in.
@@ -1817,6 +1842,12 @@ impl PeerConnectionHandler for &'_ PeerHandler {
         self.on_first_message(false);
 
         if let Some(client_name) = hs.v.as_ref().and_then(format_peer_client_name) {
+            self.state.shared.journal(
+                Some(self.addr),
+                JournalEvent::PeerClient {
+                    name: client_name.as_str().into(),
+                },
+            );
             self.state
                 .peers
                 .with_live_mut(self.addr, "update peer client name", |live| {
@@ -2017,6 +2048,19 @@ impl PeerHandler {
             }
         };
         let prev = pe.value_mut().take_state(peers);
+        // BoltTorrent (issue #37): the connection's end in the journal.
+        if matches!(prev, PeerState::Live(_) | PeerState::Connecting(_)) {
+            let refused = || {
+                let session = self.state.shared.session.upgrade();
+                session.is_some_and(|s| s.is_blocked(handle.ip()))
+            };
+            let why = PeerEnd::of(error.as_ref(), &refused);
+            let event = match &prev {
+                PeerState::Live(_) => JournalEvent::PeerLeft { why },
+                _ => JournalEvent::PeerNotReached { why },
+            };
+            self.state.shared.journal(Some(handle), event);
+        }
 
         match prev {
             PeerState::Connecting(_) => {}
@@ -2852,6 +2896,13 @@ impl PeerHandler {
                         mixed,
                         "checksum for piece={} did not validate", index
                     );
+                    state.shared.journal(
+                        Some(addr),
+                        JournalEvent::PieceBad {
+                            piece: index,
+                            mixed,
+                        },
+                    );
                     let piece_len = state.lengths.piece_length(chunk_info.piece_index) as u64;
                     state.on_session_counters(|c| c.wasted_bytes(piece_len));
                     state
@@ -2871,9 +2922,13 @@ impl PeerHandler {
                     if state.bad_senders.bad_piece(addr.ip(), verified)
                         && let Some(session) = state.shared.session.upgrade()
                     {
+                        state.shared.journal(
+                            Some(SocketAddr::new(addr.ip(), 0)),
+                            JournalEvent::PeerDistrusted,
+                        );
                         session.refuse_bad_sender(addr.ip());
                     }
-                    anyhow::bail!("i am probably a bogus peer. dying.")
+                    return Err(crate::Error::BadData.into());
                 }
             };
             Ok(())

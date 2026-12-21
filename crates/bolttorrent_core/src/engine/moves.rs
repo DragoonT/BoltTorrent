@@ -361,6 +361,9 @@ impl Shared {
             result => result,
         };
         self.moving.lock().remove(hash);
+        if result.is_ok() {
+            self.journal_moved(hash, None, &destination);
+        }
         let session = self.session(Kind::Intake);
         if let (Some(session), Ok(seed)) = (&session, self.seed(hash)) {
             self.attach(session, &seed, Vec::new(), false).await;

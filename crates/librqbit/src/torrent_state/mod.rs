@@ -250,6 +250,8 @@ pub struct ManagedTorrentShared {
     /// BoltTorrent (issue #21): the pieces taken on trust, hashed before their first upload.
     /// Kept across pause; every check arms it anew.
     pub(crate) upload_gate: upload_gate::UploadGate,
+    /// BoltTorrent (issue #37): the session's journal.
+    pub(crate) journal: Arc<crate::Journal>,
 }
 
 impl ManagedTorrentShared {
@@ -287,6 +289,11 @@ pub struct TrackerStatus {
     pub swarm: Option<crate::SwarmReport>,
 }
 
+/// BoltTorrent (issue #37): what the journal calls a tracker.
+pub(crate) fn tracker_host(tracker: &url::Url) -> Box<str> {
+    tracker.host_str().unwrap_or("tracker").into()
+}
+
 impl ManagedTorrentShared {
     pub(crate) fn record_tracker_event(
         &self,
@@ -302,6 +309,7 @@ impl ManagedTorrentShared {
                 ..Default::default()
             });
         st.last_attempt = Some(now);
+        self.journal_tracker(tracker, &event, st.error.is_some());
         match event {
             tracker_comms::TrackerEvent::Announced {
                 seeders,
@@ -341,6 +349,58 @@ impl ManagedTorrentShared {
 }
 
 impl ManagedTorrentShared {
+    /// BoltTorrent (issue #37): writes to the session's journal about this torrent, and about
+    /// `peer` when it is about one.
+    pub(crate) fn journal(&self, peer: Option<std::net::SocketAddr>, event: crate::JournalEvent) {
+        self.journal
+            .push(crate::JournalScope::Torrent(self.info_hash), peer, event);
+    }
+
+    /// A tracker by its host only: its path and query may hold a key.
+    pub(crate) fn journal_tracker(
+        &self,
+        tracker: &url::Url,
+        event: &tracker_comms::TrackerEvent,
+        was_failing: bool,
+    ) {
+        let host = || tracker_host(tracker);
+        match event {
+            tracker_comms::TrackerEvent::Announced {
+                seeders,
+                leechers,
+                peers,
+                warning,
+                ..
+            } => {
+                self.journal(
+                    None,
+                    crate::JournalEvent::TrackerAnswered {
+                        host: host(),
+                        peers: u32::try_from(*peers).unwrap_or(u32::MAX),
+                        swarm: seeders.zip(*leechers),
+                    },
+                );
+                if let Some(text) = warning {
+                    self.journal(
+                        None,
+                        crate::JournalEvent::TrackerWarned {
+                            host: host(),
+                            text: text.as_str().into(),
+                        },
+                    );
+                }
+            }
+            tracker_comms::TrackerEvent::Failed(e) => self.journal(
+                None,
+                crate::JournalEvent::TrackerFailed {
+                    host: host(),
+                    error: e.as_str().into(),
+                    again: was_failing,
+                },
+            ),
+        }
+    }
+
     pub(crate) fn client_name_and_version(&self) -> &str {
         &self.client_name_and_version
     }
@@ -861,6 +921,7 @@ impl ManagedTorrent {
                     let live = TorrentStateLive::new(paused, tx, token.clone())?;
                     g.state = ManagedTorrentState::Live(live.clone());
                     t.state_change_notify.notify_waiters();
+                    t.shared.journal(None, crate::JournalEvent::Started);
 
                     spawn_fatal_errors_receiver(t, rx, token);
                     if let Some(peer_rx) = peer_rx {
@@ -978,7 +1039,10 @@ impl ManagedTorrent {
         let mut g = self.locked.write();
         match &g.state {
             ManagedTorrentState::Live(live) => {
+                let peers = live.connected_peers();
                 let paused = live.pause()?;
+                self.shared
+                    .journal(None, crate::JournalEvent::Stopped { peers });
                 g.state = ManagedTorrentState::Paused(paused);
                 g.paused = true;
                 self.state_change_notify.notify_waiters();

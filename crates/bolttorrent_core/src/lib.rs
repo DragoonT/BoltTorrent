@@ -37,9 +37,11 @@ pub use config::{Config, DnsServer, EXAMPLE_DIR};
 pub use librqbit::TorrentFormat;
 pub use engine::{
     AddRequest, Batch, CompleteFile, CompleteReport, CreateRequest, Created, DeletedFiles, Engine,
-    EngineOptions, FileDeletion, FileStream, Preview, PreviewFile, RestartHold, Source, TorrentMeta,
-    validate_proxy,
+    EngineOptions, FileDeletion, FileStream, JournalFilter, JournalLine, LogEvent, Preview,
+    PreviewFile, RestartHold, Source, TorrentMeta, validate_proxy,
 };
+/// Issue #37: what the journal tells.
+pub use librqbit::{JournalEvent, JournalLevel, JournalTopic, JournalWire, PeerEnd};
 pub use i2p::{I2pSettings, I2pState, I2pView};
 pub use miles::copy_milestones;
 pub use librqbit::{EnvProxy, HttpRoute, ReadCacheStats, ReadMode, read_cache::TTL as READ_CACHE_TTL};

@@ -412,6 +412,9 @@ struct Shared {
     /// its add, so a one-time link is asked once.
     urls: Mutex<VecDeque<FetchedUrl>>,
     telemetry: Mutex<Telemetry>,
+    /// Issue #37: what happened to the torrents and their peers, in both sessions; it outlives
+    /// their restarts (`journal_api`).
+    journal: Arc<librqbit::Journal>,
     /// Held while the chart's history is written: the last copy taken is the last one written.
     trend_file: Mutex<()>,
     adapter_was_down: Mutex<bool>,
@@ -484,6 +487,10 @@ struct Shared {
 }
 
 mod limits_api;
+/// Issue #37: the torrent and peer journal.
+mod journal_api;
+pub(crate) use journal_api::tell_event;
+pub use journal_api::{JournalFilter, JournalLine, LogEvent};
 /// The session's pause, starting paused, Mark-of-the-Web and the Advanced options.
 mod session_ctl;
 
@@ -560,6 +567,7 @@ impl Engine {
             }
         }
         telemetry.settle(&store.daily, &store.seeds, at_unix);
+        let journal = journal_api::start(&mut telemetry, &store.seeds);
         let link = Link::Starting {
             reason: "Starting…".to_owned(),
         };
@@ -605,6 +613,7 @@ impl Engine {
             magnets: Mutex::new(VecDeque::new()),
             urls: Mutex::new(VecDeque::new()),
             telemetry: Mutex::new(telemetry),
+            journal,
             trend_file: Mutex::new(()),
             adapter_was_down: Mutex::new(false),
             peer_upload_samples: Mutex::new(HashMap::new()),
@@ -2966,6 +2975,7 @@ impl Shared {
         // Peer timeouts and DHT entry points of the Advanced page (`session_ctl.rs`).
         let settings = self.store.lock().settings.clone();
         self.apply_behaviour(Kind::Air, &mut opts, &settings);
+        opts.journal = Some(self.journal.clone());
         opts
     }
 
@@ -3160,6 +3170,7 @@ impl Shared {
         // I2P (`i2p_api.rs`): Intake only.
         opts.i2p = settings.i2p.session_options(&self.data_dir);
         self.apply_behaviour(Kind::Intake, &mut opts, &settings);
+        opts.journal = Some(self.journal.clone());
         opts
     }
 
@@ -4372,6 +4383,7 @@ impl Shared {
         self.layouts.lock().remove(hash);
         self.seed_errors.lock().remove(hash);
         self.event(EventKind::Removed, Some(seed), "Torrent removed");
+        self.forget_journal(hash);
         if let Some(deletion) = deletion {
             self.reserve_deletion(seed, &deletion.meta);
         }
@@ -5311,6 +5323,7 @@ impl Shared {
             obs.count_stall(seed, fetching, seed.downloaded_total > down_before, now);
             if check_done {
                 telemetry.record_event(EventKind::CheckDone, Some(seed), "File check complete");
+                self.journal_checked(&seed.info_hash, &stats);
             }
             if new_error {
                 telemetry.record_event(

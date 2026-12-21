@@ -2847,3 +2847,44 @@ async fn a_category_keeps_the_options_qbittorrent_gives_it() {
     assert_eq!(category_of(&film_hash), "Films");
     assert_eq!(category_of(&other_hash), "Music");
 }
+
+/// Issue #37: `log/main` with `hash` gives that torrent's journal with its own ids, levels and
+/// fields, and nothing of another torrent; without it the program's log comes as before.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_torrents_journal() {
+    let mut t = start(|_| {}).await;
+    t.login().await;
+    let save = t.dir.path().join("downloads").display().to_string();
+    let (a, hash_a) = make_torrent("alpha.bin", &[1u8; 20_000], "http://tracker.example/announce");
+    let (b, hash_b) = make_torrent("beta.bin", &[2u8; 20_000], "http://tracker.example/announce");
+    for (name, bytes) in [("a.torrent", a), ("b.torrent", b)] {
+        let (status, body) = t
+            .add_files(&[(name, bytes)], &[("savepath", &save), ("stopped", "true")])
+            .await;
+        assert_eq!(status, 200, "{body}");
+    }
+
+    let journal = t.json(&format!("log/main?hash={hash_a}")).await;
+    let lines = journal.as_array().unwrap();
+    assert!(!lines.is_empty(), "{journal}");
+    for l in lines {
+        assert_eq!(l["bolt_hash"], hash_a.as_str(), "{l}");
+        assert!(l["bolt_topic"].is_string() && l["id"].is_u64() && l["type"].is_u64());
+    }
+    let added = lines.iter().find(|l| l["message"] == "Torrent added").unwrap();
+    assert_eq!(added["type"], 1);
+    // read on from the last id: nothing new; without "normal" the information goes
+    let last = lines.last().unwrap()["id"].as_u64().unwrap();
+    let after = t.json(&format!("log/main?hash={hash_a}&last_known_id={last}")).await;
+    assert_eq!(after, serde_json::json!([]));
+    let quiet = t.json(&format!("log/main?hash={hash_a}&normal=false")).await;
+    assert!(quiet.as_array().unwrap().iter().all(|l| l["type"] != 1), "{quiet}");
+    let other = t.json(&format!("log/main?hash={hash_b}")).await;
+    assert!(other.as_array().unwrap().iter().all(|l| l["bolt_hash"] == hash_b.as_str()));
+    assert_eq!(t.get(&format!("log/main?hash={}", "0".repeat(40))).await.0, 404);
+    assert_eq!(t.get(&format!("log/main?hash={hash_a}&peer=nowhere")).await.0, 400);
+    assert_eq!(t.json("log/main?peer=192.0.2.7").await, serde_json::json!([]));
+    // the program's log as before: no journal fields
+    let main = t.json("log/main").await;
+    assert!(main.as_array().unwrap().iter().all(|l| l.get("bolt_topic").is_none()));
+}

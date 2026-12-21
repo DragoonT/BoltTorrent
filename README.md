@@ -578,6 +578,11 @@ priority above 0 downloads it again.
 `disabled`), `trackers_working` and `tracker_msg`. One working tracker is enough for `working`. The message
 shows a warning from a working tracker or, if all failed, the first error.
 
+`log/main` with `hash` (a torrent's info hash), `peer` (`ip:port`, or an address alone for all its ports), or both
+returns that torrent's or peer's log instead of the application log. The entries keep qBittorrent's fields and add
+`bolt_topic` (`tracker`, `dht`, `peer`, `ban`, `piece` or `torrent`), `bolt_peer` and `bolt_hash`. They hold tracker
+names only, never keys. The log is kept in memory: up to 900 entries per torrent and 50,000 in all.
+
 The **local HTTP API** (also Settings → Access, off by default) listens on `127.0.0.1:3030` and keeps
 rqbit's paths:
 
