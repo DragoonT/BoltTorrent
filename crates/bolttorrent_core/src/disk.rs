@@ -284,7 +284,6 @@ impl DiskLayout {
     }
 
     /// Where file `index` is on disk now, if it was opened.
-    #[cfg(test)]
     pub(crate) fn on_disk(&self, index: usize) -> Option<PathBuf> {
         self.places
             .lock()
@@ -658,13 +657,18 @@ impl DiskLayout {
             .get_mut(index)
             .and_then(Option::as_mut)
             .context("No such file in the torrent")?;
+        // By its own name, or by the name of a file not complete when nothing writes it.
+        let full = place.full();
+        let unfinished = src != full;
         ensure!(
-            place.on_disk.as_deref().is_none_or(|p| p == src) && place.full() == src,
+            place.on_disk.as_deref().is_none_or(|p| p == src)
+                && (!unfinished || src == with_incomplete_ext(&full)),
             "{} is not where the download has it",
             src.display()
         );
+        let place_there = folder.join(&place.rel);
         ensure!(
-            dst == folder.join(&place.rel),
+            dst == if unfinished { with_incomplete_ext(&place_there) } else { place_there },
             "bug: {} is not the place of {}",
             dst.display(),
             src.display()

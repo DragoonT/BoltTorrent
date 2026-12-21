@@ -14,7 +14,7 @@ use crate::adding::{self, AddingSettings, ContentLayout, Filed, RemoveMode, Stop
 #[derive(Default)]
 pub(super) struct Pending {
     /// Downloads to check again ("Recheck torrents on completion").
-    rechecks: Mutex<Vec<String>>,
+    pub(super) rechecks: Mutex<Vec<String>>,
     /// The torrent's own name and its saved .torrent file, to copy to `copy_finished_to`.
     copies: Mutex<Vec<(String, PathBuf)>>,
     /// Finished files of downloads still downloading, moved to their folder one by one.
@@ -436,14 +436,25 @@ impl Shared {
             });
         }
         let rechecks = std::mem::take(&mut *self.placing.rechecks.lock());
-        for hash in &rechecks {
-            if let Err(e) = self.recheck_locked(hash).await {
+        let mut later = Vec::new();
+        let mut checked = false;
+        for hash in rechecks {
+            if self.moving.lock().contains_key(&hash) && !self.held_moves.lock().contains_key(&hash)
+            {
+                // Its files are moving (to the folder for completed downloads, or one by one):
+                // checked once they are in their place, on a later tick.
+                later.push(hash);
+                continue;
+            }
+            checked = true;
+            if let Err(e) = self.recheck_locked(&hash).await {
                 tracing::warn!("Could not check the completed download again: {e:#}");
             } else {
                 tracing::info!("Checking the completed download {hash} again");
             }
         }
-        !rechecks.is_empty()
+        self.placing.rechecks.lock().extend(later);
+        checked
     }
 
     /// The names of the files of a download just taken off the list stay taken until

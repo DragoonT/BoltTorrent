@@ -464,6 +464,10 @@ impl Journal {
                 "File changed: {}",
                 src.display()
             );
+            if let Some(dir) = dst.parent() {
+                fs::create_dir_all(dir)
+                    .with_context(|| format!("Could not create {}", dir.display()))?;
+            }
             let renamed = match layout {
                 Some(layout) => layout.rename_to(index, &src, &dst, &self.to)?,
                 None => match crate::disk::rename_noreplace(&src, &dst) {
@@ -485,8 +489,11 @@ impl Journal {
     }
 
     /// After the list was saved with the files in their new folder: the originals of the copies
-    /// go, while each copy is there and the original is the file that was copied.
-    pub(in crate::engine) fn drop_originals(&self) {
+    /// go, while each copy is there and the original is the file that was copied. False when
+    /// one of them could not be deleted (another program has it open): the manifest stays, so
+    /// that it is deleted later (`settle_saved`) and never left behind unaccounted for.
+    pub(in crate::engine) fn drop_originals(&self) -> bool {
+        let mut all = true;
         for (i, entry) in self.entries.iter().enumerate() {
             let src = self.source(entry).join(&entry.rel);
             // A file renamed into place is not there any more.
@@ -497,9 +504,64 @@ impl Journal {
                 && now.same_file(&entry.original)
                 && let Err(e) = fs::remove_file(&src)
             {
-                tracing::warn!("The original of a moved file stays at {}: {e}", src.display());
+                tracing::debug!("The original of a moved file stays at {} for now: {e}", src.display());
+                all = false;
             }
         }
+        all
+    }
+
+    /// `undo` of a move of single files while the download goes on: a file renamed into the new
+    /// folder is renamed back by the layout that reads it, and one read from its copy is read
+    /// from its original again before the copy goes. The download keeps running.
+    pub(in crate::engine) fn undo_live(
+        &self,
+        layout: Option<&crate::disk::DiskLayout>,
+        name: &str,
+    ) -> anyhow::Result<()> {
+        let Some(layout) = layout else {
+            return self.undo(name);
+        };
+        for entry in &self.entries {
+            let (Some(index), src) = (entry.file, self.source(entry).join(&entry.rel)) else {
+                continue;
+            };
+            if layout.on_disk(index) == Some(self.to.join(&entry.rel))
+                && Stamp::at(&src)?.is_some_and(|now| now.same_file(&entry.original))
+            {
+                layout.moved_to(index, &src, self.source(entry));
+            }
+        }
+        let steps = self.plan(false)?;
+        let mut rest = Vec::new();
+        for step in steps {
+            match step {
+                Step::Move {
+                    entry,
+                    src,
+                    dst,
+                    stamp,
+                } if self.entries[entry]
+                    .file
+                    .is_some_and(|index| layout.on_disk(index).as_ref() == Some(&src)) =>
+                {
+                    let index = self.entries[entry].file.unwrap_or_default();
+                    ensure!(
+                        Stamp::at(&src)?.is_some_and(|now| now.same_file(&stamp)),
+                        "File changed: {}",
+                        src.display()
+                    );
+                    let folder = self.source(&self.entries[entry]);
+                    ensure!(
+                        layout.rename_to(index, &src, &dst, folder)?,
+                        "Could not move {} back",
+                        src.display()
+                    );
+                }
+                step => rest.push(step),
+            }
+        }
+        self.run(rest, false, name)
     }
 
     /// Puts every file back where it was.
@@ -737,6 +799,11 @@ impl Journal {
         for folder in [&self.from, &self.to].into_iter().chain(origins) {
             self.remove_half_copies(folder);
         }
+        if saved && self.files.is_some() && !self.drop_originals() {
+            // An original another program holds stays on the record, deleted later
+            // (`settle_saved`).
+            return Ok(());
+        }
         self.clear()
     }
 
@@ -818,7 +885,30 @@ pub(super) fn recover(shared: &Shared, path: &Path) -> anyhow::Result<Option<Unf
         }));
     }
     journal.finish(steps, saved, &seed)?;
+    shared.note_leftover(&seed.info_hash);
     Ok(None)
+}
+
+/// Ends a saved move of single files whose manifest was left: the originals that could not be
+/// deleted (`drop_originals`), or the manifest itself. True when nothing of it is left. Waits
+/// for the disk: not on an async thread.
+pub(in crate::engine) fn settle_saved(shared: &Shared, hash: &str) -> anyhow::Result<bool> {
+    let path = path_of(&shared.data_dir, hash);
+    if !path.try_exists()? {
+        return Ok(true);
+    }
+    let journal = read(&path)?;
+    let seed = shared.seed(hash)?;
+    ensure!(
+        journal.files.is_some() && journal.saved(&seed)?,
+        "The move of {} was not saved",
+        seed.shown_name()
+    );
+    if !journal.drop_originals() {
+        return Ok(false);
+    }
+    journal.clear()?;
+    Ok(true)
 }
 
 /// The folders of a move that could not be recovered: the old one, the new one.

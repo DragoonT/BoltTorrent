@@ -1017,6 +1017,230 @@ async fn files_moved_already_follow_a_new_folder() {
     assert!(inc.join("b").exists());
 }
 
+/// Review of #1: every file went one by one (the worker moved the last one before `collect` saw
+/// the download finished), then the queued move of the finished download runs. The list names
+/// the folder the files are in, and nothing is left to move.
+#[tokio::test]
+async fn the_last_file_moved_by_itself_leaves_the_list_right() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (engine, hash, _layout) = still_downloading(root).await;
+    let sh = &engine.shared;
+    let (inc, home) = (root.join("inc/m"), root.join("dl/m"));
+    fs::write(inc.join("c"), b"c").unwrap();
+    for i in 0..3usize {
+        let job = files::FileMove {
+            hash: hash.clone(),
+            files: [i].into(),
+            from: inc.clone(),
+            to: home.clone(),
+        };
+        sh.try_move_files(&job).await.unwrap();
+    }
+    {
+        let mut store = sh.store.lock();
+        let seed = store.find_mut(&hash).unwrap();
+        (seed.finished_unix, seed.move_due, seed.done_due) = (Some(3), true, true);
+    }
+    sh.pending_moves.lock().push_back(PendingMove {
+        hash: hash.clone(),
+        from: inc.clone(),
+        finished_unix: 3,
+        done_event: true,
+    });
+    sh.run_pending_moves().await;
+    let seed = sh.seed(&hash).unwrap();
+    assert_eq!(seed.final_folder, None, "final_folder must be cleared once every file is home");
+    assert_eq!(seed.folder, home, "the record must name the folder the files are in");
+    assert_eq!((seed.split, seed.move_due), (None, false));
+    assert!(!inc.exists(), "the folder it downloaded in goes");
+    drop(engine);
+    // Nothing to do at the next start either.
+    let engine = offline(root);
+    assert!(engine.shared.next_file_move().is_none());
+    let error = engine.move_storage(&hash, root.join("dl")).await.unwrap_err();
+    assert!(format!("{error:#}").contains("already in"), "{error:#}");
+}
+
+/// Review of #1: a file kept apart that is not on disk by its own name (`.!qB` after a check
+/// found it damaged) and the folder changes. Out of its session it goes by the name it has, and
+/// the list says where it is.
+#[tokio::test]
+async fn a_file_written_again_follows_a_new_folder_by_its_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (engine, hash, _layout) = still_downloading(root).await;
+    let sh = &engine.shared;
+    let (inc, home) = (root.join("inc/m"), root.join("dl/m"));
+    let job = files::FileMove {
+        hash: hash.clone(),
+        files: [0].into(),
+        from: inc.clone(),
+        to: home.clone(),
+    };
+    sh.try_move_files(&job).await.unwrap();
+    // Downloading there again after a check: the unfinished name. Out of its session now: no
+    // layout has it open.
+    fs::rename(home.join("a"), home.join("a.!qB")).unwrap();
+    sh.layouts.lock().remove(&hash);
+    sh.edit_seed(&hash, |s| {
+        s.final_folder = Some(root.join("films"));
+        Ok(())
+    })
+    .unwrap();
+    if let Some(job) = sh.next_file_move() {
+        sh.try_move_files(&job).await.unwrap();
+    }
+    let seed = sh.seed(&hash).unwrap();
+    assert!(
+        seed.file_folder(0).join("a.!qB").exists() || seed.file_folder(0).join("a").exists(),
+        "the record points at a folder without the file"
+    );
+}
+
+/// Review of #1: "check again when finished" while the files of the download move: it waits
+/// for the move instead of being dropped.
+#[tokio::test]
+async fn a_check_on_completion_waits_for_a_move() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (engine, hash, _layout) = still_downloading(root).await;
+    let sh = &engine.shared;
+    sh.moving.lock().insert(hash.clone(), root.join("dl/m"));
+    sh.placing.rechecks.lock().push(hash.clone());
+    let _guard = sh.op_lock.lock().await;
+    assert!(!sh.run_placing().await, "not checked while it moves");
+    assert_eq!(*sh.placing.rechecks.lock(), vec![hash.clone()]);
+    sh.moving.lock().remove(&hash);
+    assert!(sh.run_placing().await, "checked once the move is over");
+    assert!(sh.placing.rechecks.lock().is_empty());
+}
+
+/// Review of #2: the choice of new files is taken back after the session made one of them in
+/// the folder for incomplete downloads. That one stays there on the list too; the others come
+/// home, in the list and in the layout alike.
+#[tokio::test]
+async fn a_choice_taken_back_keeps_list_and_layout_together() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let engine = offline(root);
+    let sh = &engine.shared;
+    let hash = three_files(&engine, root, "in").await;
+    let (home, apart) = (root.join("in/m"), root.join("inc/m"));
+    sh.edit_seed(&hash, |s| {
+        s.only_files = Some(vec![0]);
+        s.finished_unix = Some(2);
+        Ok(())
+    })
+    .unwrap();
+    fs::create_dir_all(&home).unwrap();
+    fs::write(home.join("a"), b"a").unwrap();
+    engine
+        .set_disk_options(false, Some(root.join("inc")), true, false)
+        .await
+        .unwrap();
+    let layout = sh.disk_layout(&sh.seed(&hash).unwrap(), &sh.metainfo(&hash).unwrap());
+    let new = {
+        let _guard = sh.op_lock.lock().await;
+        let seed = sh.seed(&hash).unwrap();
+        sh.keep_new_files_apart(&seed, &[0, 1, 2]).unwrap().unwrap()
+    };
+    assert_eq!(new, [1, 2].into());
+    // The session made `b` meanwhile.
+    fs::create_dir_all(&apart).unwrap();
+    fs::write(apart.join("b.!qB"), b"").unwrap();
+    sh.forget_new_files_apart(&hash, &new);
+    let seed = sh.seed(&hash).unwrap();
+    assert_eq!(seed.file_folder(1), apart);
+    assert_eq!(seed.file_folder(2), home);
+    assert_eq!(layout.folder_of(1), Some(apart.clone()));
+    assert_eq!(layout.folder_of(2), Some(home.clone()));
+}
+
+/// Review of #1: a file another program holds (no sharing of deletion) is not moved, nothing
+/// changes for it, and the other files still move.
+#[cfg(windows)]
+#[tokio::test]
+async fn a_file_another_program_holds_stays_and_the_others_move() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (engine, hash, layout) = still_downloading(root).await;
+    let sh = &engine.shared;
+    let (inc, home) = (root.join("inc/m"), root.join("dl/m"));
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(1) // FILE_SHARE_READ only
+        .open(inc.join("a"))
+        .unwrap();
+    let job = |i: usize| files::FileMove {
+        hash: hash.clone(),
+        files: [i].into(),
+        from: inc.clone(),
+        to: home.clone(),
+    };
+    assert!(sh.try_move_files(&job(0)).await.is_err());
+    assert_eq!(fs::read(inc.join("a")).unwrap(), b"a");
+    assert!(!home.join("a").exists());
+    assert_eq!(sh.seed(&hash).unwrap().file_folder(0), inc);
+    assert_eq!(layout.folder_of(0), Some(inc.clone()));
+    assert!(!journal::path_of(engine.data_dir(), &hash).exists());
+    assert!(sh.moving.lock().is_empty() && sh.held_moves.lock().is_empty());
+    sh.try_move_files(&job(1)).await.unwrap();
+    assert_eq!(sh.seed(&hash).unwrap().file_folder(1), home);
+    drop(held);
+    sh.try_move_files(&job(0)).await.unwrap();
+    assert_eq!(sh.seed(&hash).unwrap().file_folder(0), home);
+}
+
+/// Review of #1: copied to another drive while another program holds the original: the list
+/// has the copy, the original stays on record and goes once it is free; no other move of the
+/// download starts before.
+#[cfg(windows)]
+#[tokio::test]
+async fn an_original_another_program_holds_goes_later() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (engine, hash, layout) = still_downloading(root).await;
+    let sh = &engine.shared;
+    let (inc, home) = (root.join("inc/m"), root.join("dl/m"));
+    crate::disk::OTHER_DRIVE.lock().push(home.clone());
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(1) // FILE_SHARE_READ only
+        .open(inc.join("a"))
+        .unwrap();
+    let job = files::FileMove {
+        hash: hash.clone(),
+        files: [0].into(),
+        from: inc.clone(),
+        to: home.clone(),
+    };
+    sh.try_move_files(&job).await.unwrap();
+    assert_eq!(sh.seed(&hash).unwrap().file_folder(0), home);
+    assert_eq!(layout.on_disk(0), Some(home.join("a")));
+    assert!(inc.join("a").exists(), "held open");
+    assert!(journal::path_of(engine.data_dir(), &hash).exists(), "kept on record");
+    assert!(sh.moving.lock().is_empty() && sh.held_moves.lock().is_empty());
+    let error = engine.move_storage(&hash, root.join("films")).await.unwrap_err();
+    assert!(format!("{error:#}").contains("another program"), "{error:#}");
+    let job = files::FileMove {
+        hash: hash.clone(),
+        files: [1].into(),
+        from: inc.clone(),
+        to: home.clone(),
+    };
+    assert!(sh.try_move_files(&job).await.is_err(), "not before the original is gone");
+    drop(held);
+    sh.try_move_files(&job).await.unwrap();
+    assert!(!inc.join("a").exists());
+    assert_eq!(fs::read(home.join("a")).unwrap(), b"a");
+    assert_eq!(sh.seed(&hash).unwrap().file_folder(1), home);
+    assert!(!journal::path_of(engine.data_dir(), &hash).exists());
+    crate::disk::OTHER_DRIVE.lock().retain(|d| d != &home);
+}
+
 /// Removing with its files takes each from where it is, and nothing of that name elsewhere.
 #[tokio::test]
 async fn removing_takes_files_kept_apart_from_their_folder() {

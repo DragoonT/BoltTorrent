@@ -49,6 +49,8 @@ impl Shared {
         target: Option<PathBuf>,
         pending: Option<&PendingMove>,
     ) -> anyhow::Result<()> {
+        // What a move of single files left is done first (`files.rs`).
+        self.settle_leftover(hash, pending.is_none()).await?;
         let _in_flight = self.moves_in_flight.read().await;
         let target = match target {
             Some(target) => {
@@ -128,6 +130,44 @@ impl Shared {
                 }
             }
             if stays.len() == meta.files.len() {
+                if seed.split.is_some() || (pending.is_some() && seed.final_folder.is_some()) {
+                    // Each file went there by itself already (`files.rs`): the list says so now,
+                    // and the folder it downloaded in goes once empty.
+                    let folder = match &seed.split {
+                        Some(split) if !home_there => split.folder.clone(),
+                        _ => seed.folder.clone(),
+                    };
+                    self.edit_seed(hash, |s| {
+                        s.folder = folder.clone();
+                        s.split = None;
+                        s.final_folder = None;
+                        s.move_due = false;
+                        Ok(())
+                    })?;
+                    if folder != seed.folder {
+                        let multi_file = crate::adding::own_folder(seed.layout, &meta);
+                        let rels: Vec<(PathBuf, u64)> = meta
+                            .files
+                            .iter()
+                            .flat_map(|f| {
+                                let rel: PathBuf = f.path.iter().collect();
+                                crate::disk::both_names(&rel).map(move |name| (name, f.length))
+                            })
+                            .collect();
+                        let old = seed.folder.clone();
+                        let _ = tokio::task::spawn_blocking(move || {
+                            remove_empty_dirs(&old, &rels, multi_file)
+                        })
+                        .await;
+                    }
+                    tracing::info!(
+                        "\"{}\": every file is in {} already",
+                        seed.shown_name(),
+                        folder.display()
+                    );
+                    self.publish();
+                    return Ok(());
+                }
                 if pending.is_some() {
                     return Ok(());
                 }
@@ -424,6 +464,7 @@ impl Shared {
         match result {
             Ok(()) => {
                 self.moving.lock().remove(&hash);
+                self.note_leftover(&hash);
                 let session = self.session(Kind::Intake);
                 if let (Some(session), Ok(seed)) = (&session, self.seed(&hash)) {
                     self.attach(session, &seed, Vec::new(), false).await;

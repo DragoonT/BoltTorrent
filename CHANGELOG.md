@@ -28,12 +28,15 @@ items into the signed update file. -->
 - Clear one entry or the whole journal in Events or on a torrent’s Journal tab. When searching Events, you can clear just the matches. Cleared entries only leave the list: the charts, Health, What to fix and Awards still count them, and Undo in the note brings them back. The bin of an entry shows when the pointer is over it.
 - New in Settings → Downloads: "Move finished files to their folder one by one". With a folder for unfinished
   downloads set, each file goes to the download's folder as soon as it is complete and checked, and the rest keeps
-  downloading. Off by default. When the download's folder or category changes, the moved files go along.
+  downloading. With a folder for completed downloads set, the files go straight there. Off by default. When the
+  download's folder or category changes, the moved files go along.
 - Files you pick later in a download that is already in its folder download in the folder for unfinished downloads,
   when one is set, and join the others once the download is complete. The files it already has stay where they
   are: nothing is copied back.
 - A long start says how far it got: while a big list of downloads loads, the title bar, the status bar, the tray icon and the Web API (`bolt_loading` in `transfer/info`) show "Loading torrents 1250 / 3163" instead of a bare "Starting".
 - Checks wait their turn in a line you can see: a download waiting for its check says "Waiting for check" (`checkingResumeData` in the Web API), the ones you add, recheck or start are checked first, then the ones with saved check data, and "Check first" in a download's menu, in the command palette or `torrents/checkFirst` in the Web API moves one up. How many are checked at once is a setting (Settings → Advanced → Checking files, 1 to 4, and `max_active_checking_torrents` in the Web API, which now says the real number).
+- "Check every download again when it completes" no longer skips a download whose files are being moved at that
+  moment: the check runs once they are in their folder.
 
 ### Fixed
 

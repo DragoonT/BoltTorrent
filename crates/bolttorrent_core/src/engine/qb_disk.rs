@@ -217,18 +217,42 @@ impl Shared {
         Ok(Some(new))
     }
 
-    /// Takes back `keep_new_files_apart` when the files are not chosen after all: nothing of
-    /// them is on the disk.
+    /// Takes back `keep_new_files_apart` when the files are not chosen after all. The list and
+    /// the layout always agree: a file the session made meanwhile stays where it was made, and
+    /// is kept there on the list; only the others come home, and only once the list says so.
     pub(super) fn forget_new_files_apart(&self, hash: &str, new: &BTreeSet<usize>) {
         let Ok(seed) = self.seed(hash) else { return };
+        let Some(split) = seed.split.clone() else { return };
+        let Ok(meta) = self.metainfo(hash) else { return };
         let home = seed.folder.clone();
-        if let Err(e) = self.edit_seed(hash, |s| s.put_files(new, &home)) {
+        let back: BTreeSet<usize> = meta
+            .files
+            .iter()
+            .filter(|f| new.contains(&f.index) && split.files.contains(&f.index))
+            .filter(|f| {
+                let rel: PathBuf = f.path.iter().collect();
+                !disk::both_names(&split.folder.join(rel))
+                    .into_iter()
+                    .any(|p| std::fs::symlink_metadata(p).is_ok())
+            })
+            .map(|f| f.index)
+            .collect();
+        if back.is_empty() {
+            return;
+        }
+        if let Err(e) = self.edit_seed(hash, |s| s.put_files(&back, &home)) {
+            // The list keeps them apart, and so does the layout.
             tracing::warn!("{e:#}");
+            return;
         }
         if let Some(layout) = self.layouts.lock().get(hash).cloned() {
-            let list: Vec<usize> = new.iter().copied().collect();
+            let list: Vec<usize> = back.iter().copied().collect();
             if let Err(e) = layout.place_new(&list, &home) {
+                // Made just now: kept apart on the list again, where the layout has them.
                 tracing::warn!("{e:#}");
+                if let Err(e) = self.edit_seed(hash, |s| s.put_files(&back, &split.folder)) {
+                    tracing::warn!("{e:#}");
+                }
             }
         }
     }

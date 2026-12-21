@@ -12,7 +12,7 @@ use std::{
     time::Duration,
 };
 
-use bolttorrent_core::{AddRequest, Config, Engine, SeedState, Source};
+use bolttorrent_core::{AddRequest, Config, Engine, EngineOptions, SeedState, Source};
 use common::*;
 use librqbit::{
     AddTorrent, AddTorrentOptions, CreateTorrentOptions, Session, create_torrent,
@@ -294,6 +294,70 @@ async fn files_chosen_later_download_apart_and_come_home() {
         row(&engine, &hash).state == SeedState::Seeding
     })
     .await;
+    engine.shutdown().await;
+    source.stop().await;
+}
+
+/// Review of #1: with a folder for completed downloads set for every download, each finished
+/// file goes straight there, never through the download's own folder first.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn finished_files_go_straight_to_the_folder_for_completed_downloads() {
+    init_logs();
+    let tmp = tempfile::tempdir().unwrap();
+    let tracker = FakeTracker::start().await;
+    let release = make_shows(tmp.path(), &tracker.url()).await;
+    let torrent = tmp.path().join("Shows.torrent");
+    std::fs::write(&torrent, &release.torrent).unwrap();
+    let source = serve_shows(&release, &tracker).await;
+    let cfg = test_config(tmp.path());
+    let engine = start(&cfg).await;
+    let finished = tmp.path().join("finished");
+    engine
+        .set_engine_options(EngineOptions {
+            move_completed_to: Some(finished.clone()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let incomplete = tmp.path().join("incomplete");
+    engine
+        .set_disk_options(false, Some(incomplete.clone()), true, true)
+        .await
+        .unwrap();
+    let done = tmp.path().join("done");
+    let hash = engine
+        .add_request(AddRequest {
+            start_paused: true,
+            ..intake(Source::File(torrent.clone()), done.clone())
+        })
+        .await
+        .unwrap();
+    engine.set_sequential(&hash, true).await.unwrap();
+    engine
+        .set_torrent_limits(&hash, None, Some(128), None)
+        .await
+        .unwrap();
+    engine.set_paused(&hash, false).await.unwrap();
+    let (home, apart, last) = (done.join("Shows"), incomplete.join("Shows"), finished.join("Shows"));
+    wait_until("a.bin moved straight to the folder for completed downloads", 40, || {
+        !row(&engine, &hash).finished && last.join("a.bin").exists()
+    })
+    .await;
+    assert!(!home.exists(), "never through its own folder");
+    assert_eq!(row(&engine, &hash).apart_folder.as_deref(), Some(last.as_path()));
+    engine
+        .set_torrent_limits(&hash, None, None, None)
+        .await
+        .unwrap();
+    wait_until("finished, every file in the folder for completed downloads", 40, || {
+        let r = row(&engine, &hash);
+        r.finished && r.folder == last && r.apart_folder.is_none() && r.final_folder.is_none()
+    })
+    .await;
+    for name in ["a.bin", "b.bin", "c.bin"] {
+        assert_eq!(std::fs::read(last.join(name)).unwrap(), data(&release, name), "{name}");
+    }
+    assert!(!home.exists() && !apart.exists());
     engine.shutdown().await;
     source.stop().await;
 }
