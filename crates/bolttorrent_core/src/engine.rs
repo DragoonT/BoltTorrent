@@ -1477,17 +1477,6 @@ impl Engine {
         self.on_rt(async move { sh.move_storage(&hash, folder).await })
     }
 
-    /// `use_folder` without what it found: the torrent goes on from another folder that already
-    /// holds its files (the owner moved them himself), counters kept.
-    pub fn relocate(
-        &self,
-        hash: &str,
-        folder: PathBuf,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let found = self.use_folder(hash, folder);
-        async move { found.await.map(drop) }
-    }
-
     /// Seeding stops at whichever comes first: the ratio or the seeding time.
     pub fn set_seed_limits(
         &self,

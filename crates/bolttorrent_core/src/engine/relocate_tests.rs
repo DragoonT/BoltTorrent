@@ -173,7 +173,8 @@ async fn all_found_goes_on_from_there() {
     let before = picture(&root.join("elsewhere"));
 
     let look = engine.look_at_folder(&hash, there.clone()).await.unwrap();
-    assert_eq!((look.folder.clone(), look.total, look.sized, look.missing()), (there.clone(), 3, 3, 0));
+    let seen = (look.folder.clone(), look.total, look.sized, look.missing());
+    assert_eq!(seen, (there.clone(), 3, 3, 0));
     let found = engine.use_folder(&hash, there.clone()).await.unwrap();
     assert_eq!((found.total, found.found, found.verified), (3, 3, 3));
     assert!(found.is_complete(), "{found:?}");
@@ -275,8 +276,8 @@ async fn nothing_found_changes_nothing() {
     let before = picture(&other);
     let err = engine.use_folder(&hash, other.clone()).await.unwrap_err();
     let text = format!("{err:#}");
-    assert!(text.contains("Found 3 of 3 files: 3 do not match"), "{text}");
-    assert!(text.contains("nothing was changed"), "{text}");
+    assert!(text.contains("Not a piece of its files in"), "{text}");
+    assert!(text.contains("Nothing was changed"), "{text}");
     assert_eq!(picture(&other), before);
 
     let err = engine.use_folder(&hash, root.join("in/Set")).await.unwrap_err();

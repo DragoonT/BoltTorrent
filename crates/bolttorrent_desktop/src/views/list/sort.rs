@@ -549,6 +549,8 @@ pub(crate) mod tests {
             lone_pieces: None,
             share_action: crate::api::ShareAction::Stop,
             auto_tmm: false,
+            folder_by_hand: false,
+            found_part: None,
             info_hash_v2: None,
             check: None,
         }

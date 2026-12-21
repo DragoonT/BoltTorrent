@@ -19,6 +19,7 @@ pub mod logs_peers;
 pub mod quick;
 pub mod remove;
 pub mod session_stats;
+pub mod use_folder;
 
 use crate::theme::KeyStop as _;
 use std::{collections::HashSet, path::PathBuf, rc::Rc};
@@ -1576,19 +1577,17 @@ pub fn save_torrents_dialog<V: 'static>(
     .detach();
 }
 
-/// Asks for a folder, then, one torrent after another, moves the downloads' files there
-/// (`air == false`) or has Air seed from it the files the owner already put there.
+/// Asks for a folder, then moves the downloads' files there, one after another. (Pointing a
+/// torrent at a folder that holds its files already is `use_folder`.)
 pub fn to_folder_dialog<V: 'static>(
     model: Entity<AppModel>,
     hashes: Vec<String>,
-    air: bool,
     cx: &mut Context<V>,
 ) {
     if hashes.is_empty() {
         return;
     }
-    let button = air.then(|| L("Seed from this folder", "Раздавать из этой папки"));
-    let rx = cx.prompt_for_paths(folder_prompt(button));
+    let rx = cx.prompt_for_paths(folder_prompt(None));
     let b = model.read(cx).backend();
     cx.spawn(async move |_: WeakEntity<V>, cx: &mut AsyncApp| {
         let Some(dir) = picked_folder(rx, &model, cx).await else {
@@ -1596,37 +1595,15 @@ pub fn to_folder_dialog<V: 'static>(
         };
         let mut errors = Vec::new();
         for h in &hashes {
-            let call = if air {
-                b.relocate(h, dir.clone())
-            } else {
-                b.move_storage(h, dir.clone())
-            };
-            if let Err(e) = call.await {
+            if let Err(e) = b.move_storage(h, dir.clone()).await {
                 errors.push(e);
             }
         }
         let n = hashes.len() - errors.len();
-        let (what, ok) = if air {
-            (
-                L(
-                    "Couldn't seed from the new folder",
-                    "Не удалось раздавать из новой папки",
-                ),
-                match lang() {
-                    Lang::En if n == 1 => format!("It seeds from {dir} once the check is done"),
-                    Lang::En => format!("{n} seed from {dir} once they are checked"),
-                    Lang::Ru if n == 1 => format!("Проверим файлы и раздадим из {dir}"),
-                    Lang::Ru => format!("Проверим файлы и раздадим из {dir}: {n}"),
-                },
-            )
-        } else {
-            (
-                L("Couldn't move the files", "Не удалось перенести файлы"),
-                match lang() {
-                    Lang::En => format!("Moved {n} to {dir}"),
-                    Lang::Ru => format!("Перенесено в {dir}: {n}"),
-                },
-            )
+        let what = L("Couldn't move the files", "Не удалось перенести файлы");
+        let ok = match lang() {
+            Lang::En => format!("Moved {n} to {dir}"),
+            Lang::Ru => format!("Перенесено в {dir}: {n}"),
         };
         model.update(cx, |m, cx| {
             crate::views::list::actions::report(m, what, hashes.len(), &errors, Some(ok), cx)

@@ -185,6 +185,12 @@ pub struct Torrent {
     pub share_action: ShareAction,
     /// Automatic torrent management (Intake): the folder follows the category.
     pub auto_tmm: bool,
+    /// Intake: its folder was pointed at by hand ("Use existing folder…"): it is not moved when
+    /// finished nor into its category's folder.
+    pub folder_by_hand: bool,
+    /// Intake: only a part of its files was found in the folder it was pointed at; it waits for
+    /// "Download the rest here".
+    pub found_part: Option<FoundFiles>,
     /// BEP 52: the v2 info hash (64 hex digits) of a v2 or hybrid torrent.
     pub info_hash_v2: Option<String>,
     /// While its files are checked: the file read now and how far (issue #9).
@@ -193,6 +199,9 @@ pub struct Torrent {
 
 /// A check of the files, whole and file by file: the engine's own types (issue #9).
 pub use bolttorrent_core::{CheckPhase, CheckRow, CheckingFile, FileCheck};
+
+/// "Use existing folder…" (issue #14): a first look at a folder, and what its check found.
+pub use bolttorrent_core::{FolderLook, FoundFiles};
 
 /// Share limits, queue extras and rate-limit rules: the engine's own types.
 pub use bolttorrent_core::{

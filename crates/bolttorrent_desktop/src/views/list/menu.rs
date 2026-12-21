@@ -47,8 +47,10 @@ pub enum RowAct {
     /// The whole torrent as a playlist in the owner's player.
     Play,
     SuperSeed,
-    /// Air: seed from the folder the files were moved to by hand.
-    Relocate,
+    /// "Use existing folder…": go on from a folder that holds its files already (issue #14).
+    UseFolder,
+    /// A download that found only a part of its files there downloads the rest there.
+    DownloadRest,
     QueueBottom,
     /// qBittorrent's "Download in sequential order".
     Sequential,
@@ -225,9 +227,22 @@ fn queue_menu(t: &Torrent) -> Vec<Entry> {
     items
 }
 
+/// "Use existing folder…" (issue #14).
+fn use_folder_entry() -> Entry {
+    Entry::Item(row(
+        crate::views::dialogs::use_folder::label(),
+        glyph::PLACE,
+        RowAct::UseFolder,
+    ))
+}
+
 /// "More ›": what is wanted once in a while.
 fn more_menu(t: &Torrent) -> Vec<Entry> {
-    let mut items = vec![
+    let mut items = vec![];
+    if t.kind == Kind::Intake {
+        items.push(use_folder_entry());
+    }
+    items.extend([
         hinted(
             L("Announce now", "Обновить трекеры"),
             glyph::ANNOUNCE,
@@ -245,7 +260,7 @@ fn more_menu(t: &Torrent) -> Vec<Entry> {
             RowAct::SaveTorrent,
             "Ctrl+S",
         ),
-    ];
+    ]);
     if can_super_seed(t) {
         items.push(Entry::Item(row(
             super_seed_label(t),
@@ -462,12 +477,22 @@ pub fn with_details_shown(mut menu: Vec<Entry>) -> Vec<Entry> {
 /// to all of them.
 pub fn row_menu(t: &Torrent, kind: Kind) -> Vec<Entry> {
     let start = starts(t);
-    let mut items = vec![hinted(
-        pause_label(t),
-        if start { glyph::PLAY } else { glyph::PAUSE },
-        if start { RowAct::Resume } else { RowAct::Pause },
-        L("Space", "Пробел"),
-    )];
+    let mut items = vec![if t.found_part.is_some() {
+        // A download pointed at a folder that holds a part of its files goes on only when it is
+        // told to download the rest there (issue #14): that stands where Resume would.
+        Entry::Item(row(
+            crate::views::dialogs::use_folder::rest_label(),
+            glyph::DOWNLOAD,
+            RowAct::DownloadRest,
+        ))
+    } else {
+        hinted(
+            pause_label(t),
+            if start { glyph::PLAY } else { glyph::PAUSE },
+            if start { RowAct::Resume } else { RowAct::Pause },
+            L("Space", "Пробел"),
+        )
+    }];
     if waits(t) {
         items.push(force_entry(t));
     }
@@ -504,19 +529,19 @@ pub fn row_menu(t: &Torrent, kind: Kind) -> Vec<Entry> {
             RowAct::Rename,
             "F2",
         ),
-        Entry::Item(if kind == Kind::Intake {
-            row(
-                L("Move files…", "Перенести файлы…"),
-                glyph::MOVE,
-                RowAct::MoveFiles,
-            )
-        } else {
-            row(
-                L("Set location…", "Указать новое место…"),
-                glyph::PLACE,
-                RowAct::Relocate,
-            )
-        }),
+    ]);
+    // A download's files are moved; Air's are seeded where they are, so its menu points it at
+    // another folder in that place. A download has that once in a while, under "More".
+    items.push(if kind == Kind::Intake {
+        Entry::Item(row(
+            L("Move files…", "Перенести файлы…"),
+            glyph::MOVE,
+            RowAct::MoveFiles,
+        ))
+    } else {
+        use_folder_entry()
+    });
+    items.extend([
         hinted(
             L("Check files", "Проверить файлы"),
             glyph::RECHECK,
@@ -779,7 +804,7 @@ mod tests {
                 "—",
                 "Category, tags, limits…",
                 "Rename…",
-                "Set location…",
+                "Use existing folder…",
                 "Check files",
                 "—",
                 "Copy",
@@ -809,7 +834,17 @@ mod tests {
         let got = labels(&menu);
         assert_eq!(got[..3], ["Pause", "Force start", "Open folder"]);
         assert!(got.contains(&"Move files…".to_owned()));
-        assert!(!got.contains(&"Set location…".to_owned()));
+        assert!(
+            !got.contains(&"Use existing folder…".to_owned()),
+            "a download has it under More: its menu stays short"
+        );
+        assert_eq!(labels(&submenu(&t, RowAct::MoreMenu).unwrap())[0], "Use existing folder…");
+        // One that found a part of its files in a folder goes on by downloading the rest there.
+        let mut part = torrent("p", Kind::Intake, StateName::Paused);
+        part.found_part = Some(Default::default());
+        let got = labels(&row_menu(&part, Kind::Intake));
+        assert_eq!(got[0], "Download the rest here");
+        assert!(!got.contains(&"Resume".to_owned()));
         assert!(
             !got.contains(&"Play in your player".to_owned()),
             "nothing to play before a byte came in"
@@ -873,7 +908,7 @@ mod tests {
         t.sequential = true;
         let more = submenu(&t, RowAct::MoreMenu).unwrap();
         assert_eq!(
-            labels(&more)[3..],
+            labels(&more)[4..],
             [
                 "—",
                 "Download in sequential order",

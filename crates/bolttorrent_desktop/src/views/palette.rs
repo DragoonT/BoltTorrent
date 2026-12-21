@@ -310,21 +310,11 @@ fn selection_commands(t: &Torrent, many: bool) -> Vec<Command<RowAct>> {
             RowAct::SaveTorrent,
         ),
         (
-            "folder-input",
-            if intake {
-                L("Move files…", "Перенести файлы…")
-            } else {
-                L("Set location…", "Указать новое место…")
-            }
-            .to_owned(),
-            "move location folder relocate перенести место папка",
-            // No key of its own (Ctrl+Alt+R resumes every torrent of the tab).
+            "folder-search",
+            crate::views::dialogs::use_folder::label().to_owned(),
+            "use existing folder files found location relocate point указать папку с файлами место найти",
             None,
-            if intake {
-                RowAct::MoveFiles
-            } else {
-                RowAct::Relocate
-            },
+            RowAct::UseFolder,
         ),
         (
             "user-plus",
@@ -334,6 +324,25 @@ fn selection_commands(t: &Torrent, many: bool) -> Vec<Command<RowAct>> {
             RowAct::AddPeers,
         ),
     ];
+    if intake {
+        out.push((
+            "folder-input",
+            L("Move files…", "Перенести файлы…").to_owned(),
+            "move location folder relocate перенести место папка",
+            // No key of its own (Ctrl+Alt+R resumes every torrent of the tab).
+            None,
+            RowAct::MoveFiles,
+        ));
+    }
+    if intake && t.found_part.is_some() {
+        out.push((
+            "download",
+            crate::views::dialogs::use_folder::rest_label().to_owned(),
+            "download rest missing found part докачать недостающее часть",
+            None,
+            RowAct::DownloadRest,
+        ));
+    }
     // Only while it waits for its check, as in the row menu (issue #10).
     if t.check_waits() {
         out.push((

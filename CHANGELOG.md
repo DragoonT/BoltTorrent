@@ -64,6 +64,16 @@ items into the signed update file. -->
   the box red with the reason, and **Download** waits; the same rules hold on a Mac, so the folder can go to a
   Windows drive later. For a magnet link the box shows once its file list has arrived. Where the files go straight
   into the chosen folder (a single file with the layout **Original**, or **Don't create subfolder**), there is no box.
+- **Use existing folder…** points a torrent at a folder that already holds its files, maybe under another name, for
+  instance after you moved them by hand. It is in a torrent's menu (under **More** for a download), in Classic's
+  **Torrent** menu, in the command palette, in the details under **Options → Where the files are** and on the "files
+  are missing" card. The files stay where they are: BoltTorrent reads them there and checks every piece against the
+  torrent, writes nothing in that folder and leaves the old one alone. Before it asks, it tells how many files are
+  there with their names and sizes; after the check, how many were checked by their hashes, only in part, could not
+  be read or are missing. All of them found, the torrent goes on from there (a complete download seeds). A part
+  found, a download waits on pause with **Download the rest here**. Nothing found, nothing changes. A folder chosen
+  this way is not moved by the folder for completed downloads, by a category or by automatic management;
+  **Move files…** still moves the files.
 - Web API: `torrents/setContentPath` (`hash`, `path`) points a torrent at a folder that already holds its files,
   maybe under another name. Nothing is moved: the files there are checked against the torrent by reading only, and
   the answer says what was found (`files`, `found`, `verified`, `missing` and so on, with a `summary`). Nothing of
@@ -84,9 +94,9 @@ items into the signed update file. -->
 - A download brought over from qBittorrent whose folder was renamed there keeps that folder as its own: moved by
   hand, by its category or when it completes, its files stay together in a folder of that name instead of landing
   loose in the new place, and removed with its files, the folder goes too once it is empty.
-- Air's "Set location…" names the new folder only once every piece of the files there has been read and checked,
-  and nothing in that folder is written; with a file broken or missing there, Air keeps seeding from the old folder.
-  Before, the new folder was written first and checked after.
+- Air's "Set location…" (now **Use existing folder…**) names the new folder only once every piece of the files there
+  has been read and checked, and nothing in that folder is written; with a file broken or missing there, Air keeps
+  seeding from the old folder. Before, the new folder was written first and checked after.
 - A big list of downloads loads faster at a start, several times faster for downloads of many files: each folder of a download is read once, instead of asking the disk about every file three or four times.
 - While a big list of downloads loads, the window and the Web API no longer freeze on the first second of the start, and seeding through the VPN starts first instead of waiting for every download.
 - With a big list of downloads, the downloads' network, the Web UI and seeding start within seconds of a start, not after the whole list is loaded: the list goes in a few dozen at a time, the ones that can seed at once first, and the window and every command answer in between. Starting, force starting, rechecking or "Check first" on a download not loaded yet loads it at once; a pause or a removal is kept and the load follows it.

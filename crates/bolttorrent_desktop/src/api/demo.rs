@@ -4,7 +4,7 @@
 //! the Statistics page has its own year of daily traffic.
 //!
 //! Scenario (`--scenario`): normal | lost | empty | starting | firstday | young | noadapter | troubles |
-//! unwell | plain | few | miles | loading | checks.
+//! unwell | plain | few | miles | loading | checks | found.
 //! `--reach none`: nobody reached Air.
 
 use std::{
@@ -95,6 +95,9 @@ pub enum Scenario {
     /// Downloads waiting for their check, checked in full and quickly, and paused midway in it,
     /// with long names (issues #9 and #10, `demo_checks.rs`).
     Checks,
+    /// The torrents of Normal, one download of many files pointed by hand at a folder that holds
+    /// a part of them: paused, with "Download the rest here" (issue #14).
+    Found,
 }
 
 impl Scenario {
@@ -114,6 +117,7 @@ impl Scenario {
             "miles" => Some(Scenario::Miles),
             "loading" => Some(Scenario::Loading),
             "checks" => Some(Scenario::Checks),
+            "found" => Some(Scenario::Found),
             _ => None,
         }
     }
@@ -757,6 +761,8 @@ fn make_torrent(r: &mut Rng, hash_n: &mut u32, s: &Seed, now: u64) -> MockTorren
         lone_pieces: None,
         share_action: ShareAction::Stop,
         auto_tmm: false,
+        folder_by_hand: false,
+        found_part: None,
         info_hash_v2,
         check: None,
     };
@@ -1431,6 +1437,16 @@ impl State {
         }
         if scenario == Scenario::Checks {
             checks::set(&mut st);
+        }
+        if scenario == Scenario::Found {
+            let many = |t: &MockTorrent| {
+                t.t.kind == Kind::Intake && t.files.iter().filter(|f| f.length > 0).count() > 2
+            };
+            if let Some(t) = st.torrents.iter_mut().find(|t| many(t)) {
+                let look = found_look(t, &format!("D:\\Video\\{}", t.t.name));
+                found_in(t, &look);
+                (t.t.up_bps, t.t.down_bps, t.up_base, t.down_base) = (0, 0, 0.0, 0.0);
+            }
         }
 
         // 30 minutes of history, with the adapter gone for 40 seconds 14 minutes ago. The
@@ -2513,6 +2529,12 @@ impl State {
 
     fn set_paused(&mut self, h: &str, paused: bool) -> anyhow::Result<()> {
         let t = self.find(h)?;
+        if !paused && t.t.found_part.is_some() {
+            bail!(
+                "Only a part of its files was found in the folder it was pointed at. To let \
+                 BoltTorrent download the rest there, choose \"Download the rest here\""
+            );
+        }
         if !paused {
             t.t.error = None;
         }
@@ -4114,30 +4136,70 @@ impl Backend for DemoBackend {
         })
     }
 
-    fn relocate(&self, hash: &str, folder: String) -> Call<()> {
+    fn look_at_folder(&self, hash: &str, folder: String) -> Call<FolderLook> {
         self.now(|s| {
-            let t = s.find(hash)?;
-            if t.t.kind != Kind::Air {
-                bail!("A download's files are moved with \"Move files\", which carries them over");
-            }
             let folder = folder.trim_end_matches(['\\', '/']).to_owned();
             if folder.is_empty() {
                 bail!("Choose the folder that holds the files");
             }
-            if folder.eq_ignore_ascii_case(t.t.folder.trim_end_matches(['\\', '/'])) {
-                bail!("Air already seeds it from {folder}");
-            }
-            // As after an add: the pieces are verified again from the new place.
-            t.t.folder = folder.clone();
-            t.t.state = StateName::Checking;
-            t.t.check_fraction = Some(0.0);
-            t.t.progress_bytes = 0;
+            Ok(found_look(s.find(hash)?, &folder))
+        })
+    }
+
+    fn use_folder(&self, hash: &str, folder: String) -> Call<FoundFiles> {
+        let look = self
+            .now(|s| {
+                let t = s.find(hash)?;
+                let folder = folder.trim_end_matches(['\\', '/']).to_owned();
+                if folder.is_empty() {
+                    bail!("Choose the folder that holds the files");
+                }
+                if folder.eq_ignore_ascii_case(t.t.folder.trim_end_matches(['\\', '/'])) {
+                    bail!("Its files are read from {folder} already. \"Check files\" checks them again");
+                }
+                let look = found_look(t, &folder);
+                if look.sized == 0 {
+                    bail!("None of the files of \"{}\" are in {folder}. Nothing was changed", t.t.name);
+                }
+                // Every piece there is read; the list names the folder only after.
+                t.t.state = StateName::Checking;
+                t.t.check_fraction = Some(0.0);
+                t.t.error = None;
+                t.cut = None;
+                t.sync_check();
+                s.emit();
+                Ok(look)
+            })
+            .now_or_never_result();
+        let look = match look {
+            Ok(look) => look,
+            Err(e) => return ready(Err(e)),
+        };
+        let hash = hash.to_owned();
+        self.later(2400, move |s| {
+            let t = s.find(&hash)?;
+            let found = found_in(t, &look);
             let name = t.t.name.clone();
+            let folder = look.folder.display().to_string();
             s.add_log(
                 LogLevel::Info,
                 "bolttorrent_core::engine",
-                format!("{name}: seeding from {folder}"),
+                format!("{name}: goes on from {folder}"),
             );
+            s.emit();
+            Ok(found)
+        })
+    }
+
+    fn download_rest(&self, hash: &str) -> Call<()> {
+        self.now(|s| {
+            let t = s.find(hash)?;
+            if t.t.kind != Kind::Intake {
+                bail!("Air only seeds and downloads nothing");
+            }
+            t.t.found_part = None;
+            t.t.state = StateName::Downloading;
+            t.t.pause_reason = None;
             s.emit();
             Ok(())
         })
@@ -5005,6 +5067,56 @@ impl Backend for DemoBackend {
 /// The result of a `Call` that is already decided (`ready`), without an executor.
 trait NowOrNever<T> {
     fn now_or_never_result(self) -> anyhow::Result<T>;
+}
+
+/// What the demo finds of a torrent's files in a folder pointed at by hand: Air all of them, a
+/// download of several files about two in three (a part found, as the window shows it).
+/// What the pretend check found in the folder `look` saw, and the torrent pointed there: a part
+/// waits on pause for "Download the rest here", all of it seeds.
+fn found_in(t: &mut MockTorrent, look: &FolderLook) -> FoundFiles {
+    let intake = t.t.kind == Kind::Intake;
+    let selected = t.t.selected_bytes.max(1);
+    let part = look.sized < look.total;
+    let found = FoundFiles {
+        folder: look.folder.clone(),
+        total: look.total,
+        found: look.sized,
+        verified: if part { look.sized.saturating_sub(1) } else { look.sized },
+        partly: u32::from(part && look.sized > 1),
+        verified_bytes: selected * u64::from(look.sized) / u64::from(look.total.max(1)),
+        selected_bytes: selected,
+        ..FoundFiles::default()
+    };
+    t.t.folder = look.folder.display().to_string();
+    t.t.folder_by_hand = intake;
+    t.t.check_fraction = None;
+    if part {
+        t.t.found_part = Some(found.clone());
+        t.t.state = StateName::Paused;
+        t.t.pause_reason = Some(PauseReason::Manual);
+        t.t.progress_bytes = found.verified_bytes;
+        t.t.finished = false;
+    } else {
+        t.t.found_part = None;
+        t.t.state = StateName::Seeding;
+        t.t.pause_reason = None;
+        t.t.progress_bytes = t.t.selected_bytes;
+        t.t.finished = true;
+    }
+    t.sync_check();
+    found
+}
+
+/// What a first look sees in `folder`: a download misses a third of its files there.
+fn found_look(t: &MockTorrent, folder: &str) -> FolderLook {
+    let total = t.files.iter().filter(|f| f.length > 0).count().max(1) as u32;
+    let missing = if t.t.kind == Kind::Intake { total / 3 } else { 0 };
+    FolderLook {
+        folder: std::path::PathBuf::from(folder),
+        total,
+        sized: total - missing,
+        other_size: 0,
+    }
 }
 
 impl<T> NowOrNever<T> for Call<T> {

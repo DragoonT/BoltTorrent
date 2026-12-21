@@ -475,9 +475,19 @@ impl Backend for LiveBackend {
         self.call(async move |s| s.move_storage(&hash, folder.into()).await)
     }
 
-    fn relocate(&self, hash: &str, folder: String) -> Call<()> {
+    fn look_at_folder(&self, hash: &str, folder: String) -> Call<FolderLook> {
         let hash = hash.to_owned();
-        self.call(async move |s| s.relocate(&hash, folder.into()).await)
+        self.call(async move |s| s.look_at_folder(&hash, folder.into()).await)
+    }
+
+    fn use_folder(&self, hash: &str, folder: String) -> Call<FoundFiles> {
+        let hash = hash.to_owned();
+        self.call(async move |s| s.use_folder(&hash, folder.into()).await)
+    }
+
+    fn download_rest(&self, hash: &str) -> Call<()> {
+        let hash = hash.to_owned();
+        self.call(async move |s| s.download_rest(&hash).await)
     }
 
     fn set_forced(&self, hash: &str, forced: bool) -> Call<()> {
@@ -1077,6 +1087,8 @@ fn torrent(t: &core::TorrentRow, content: &str) -> Torrent {
         super_seeding: t.super_seeding,
         web_seeds: t.web_seeds,
         auto_tmm: t.auto_tmm,
+        folder_by_hand: t.folder_by_hand,
+        found_part: t.found_part.clone(),
         info_hash_v2: t.info_hash_v2.clone(),
         check: t.check.clone(),
         copy_marks: t

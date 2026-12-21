@@ -1701,6 +1701,9 @@ impl DetailsView {
                     .child(mend),
             );
         }
+        if let Some(plate) = self.found_plate(t, p, cx) {
+            body = body.child(div().mb(px(14.)).child(plate));
+        }
         let mut first = true;
         let mut top = || {
             let v = if first { 0. } else { 22. };

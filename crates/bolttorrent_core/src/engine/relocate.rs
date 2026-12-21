@@ -23,8 +23,8 @@ use crate::{
 };
 
 /// Why a download that found only a part of its files does not start by itself.
-pub(super) const REST_FIRST: &str = "Only a part of its files was found in the folder it was pointed at. \
-     To let BoltTorrent download the rest there, choose \"Download the rest here\"";
+pub(super) const REST_FIRST: &str = "Only a part of its files was found in the folder it was \
+     pointed at. To let BoltTorrent download the rest there, choose \"Download the rest here\"";
 
 /// A check under way of a folder pointed at by hand.
 pub(super) struct Verifying {
@@ -476,21 +476,21 @@ impl Shared {
             "The torrent changed while its files were checked. Nothing was changed"
         );
         self.check_place(&seed, folder, meta)?;
-        let old = seed.folder.display();
+        // The counts go to the journal; the reason is said in words the window can translate.
+        tracing::info!("\"{}\" in {}: {}", seed.shown_name(), folder.display(), found.summary());
         ensure!(
             found.verified_bytes > 0,
-            "{}. Not a piece of them is what the torrent says, so nothing was changed: \"{}\" \
-             stays with {old}",
-            found.summary(),
-            seed.shown_name()
+            "Not a piece of its files in {} is what the torrent says. Nothing was changed",
+            folder.display()
         );
         let complete = found.is_complete();
         // Paused while it was read: that stays.
         let paused_meanwhile = seed.pause_reason != before.pause_reason;
         ensure!(
             complete || seed.kind == Kind::Intake,
-            "{}. Air seeds only complete originals, so nothing was changed: it stays with {old}",
-            found.summary()
+            "Some of its files in {} are not what the torrent says. Air seeds only complete \
+             originals, so nothing was changed",
+            folder.display()
         );
         // The saved piece data was the old folder's: gone before the list names the new one, so a
         // crash between the two leaves a full check, never the old folder's pieces vouched for.
@@ -580,7 +580,7 @@ impl Shared {
             let seed = self.seed(hash)?;
             ensure!(
                 seed.kind == Kind::Intake,
-                "Air only seeds: it downloads nothing"
+                "Air only seeds and downloads nothing"
             );
             if seed.found_part.is_some() {
                 self.edit_seed(hash, |s| {
