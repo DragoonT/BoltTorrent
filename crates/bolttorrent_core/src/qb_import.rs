@@ -179,7 +179,7 @@ fn agrees(map: &mut [u8], spans: &[Span], piece_length: u64, pieces: u32) -> boo
         };
         // How far into the file the pieces of the map go.
         let needed = ((furthest + 1) * piece_length).min(end) - span.offset;
-        let len = crate::disk::both_names(&span.path).iter().find_map(|p| {
+        let len = crate::disk::names_of(&span.path, &Default::default()).iter().find_map(|p| {
             let m = std::fs::symlink_metadata(p).ok()?;
             m.is_file().then_some(m.len())
         });
@@ -489,6 +489,10 @@ fn take(resume: &[u8], torrent: &[u8], global: GlobalLimits) -> anyhow::Result<F
         final_folder,
         // A v2-only torrent has pieces of every file apart: not this map.
         have: map.filter(|_| !meta.v2_only),
+        // qBittorrent names unfinished files `.!qB`: they are found by that name here, and take
+        // the chosen ending once the download is in its session (`engine/endings.rs`).
+        incomplete_suffix: None,
+        suffixes_before: Vec::new(),
     };
     let on_disk = |f: &crate::engine::PreviewFile| {
         let path = carried.renames.get(&f.index).unwrap_or(&f.path);

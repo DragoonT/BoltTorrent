@@ -112,6 +112,9 @@ items into the signed update file. -->
 - On the page of a qBittorrent on another computer, a torrent that reached its share limit says Limit reached, and the
   hint shows the numbers. qBittorrent does not say what stopped the others, and the hint tells you so. If BoltTorrent
   runs there, you see the exact cause.
+- You can choose the ending of unfinished files: `.!qB` as before, or your own, such as `.part` or `.!bt`
+  (Settings → Downloads, under “An ending on unfinished files”). The files you are downloading now are renamed too.
+  The Web API has the ending as `bolttorrent_incomplete_files_ext`; `incomplete_files_ext` still turns it on and off.
 
 ### Fixed
 

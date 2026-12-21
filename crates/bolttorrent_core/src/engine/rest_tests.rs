@@ -233,7 +233,8 @@ impl Bench {
 /// The file under the name it has now: a finished one keeps the ending of an unfinished one until
 /// the next look at the names.
 fn read(folder: &Path, rel: &str) -> Vec<u8> {
-    let names = crate::disk::both_names(&folder.join(rel));
+    let endings = crate::disk::Endings::default().then(".part");
+    let names = crate::disk::names_of(&folder.join(rel), &endings);
     let path = names.iter().find(|p| p.is_file()).unwrap_or_else(|| panic!("no {rel}"));
     std::fs::read(path).unwrap()
 }

@@ -139,9 +139,10 @@ fn some_of(mut items: Vec<String>) -> String {
 fn file_problem(f: &CompleteFile) -> String {
     let path = &f.path;
     if f.both_names {
+        let ending = f.ending().unwrap_or(bolttorrent_core::disk::INCOMPLETE_EXT);
         return match lang() {
-            Lang::En => format!("{path} is there twice, with .!qB and without"),
-            Lang::Ru => format!("{path} лежит дважды: с .!qB и без"),
+            Lang::En => format!("{path} is there twice, with {ending} and without"),
+            Lang::Ru => format!("{path} лежит дважды: с {ending} и без"),
         };
     }
     if f.unreadable.is_some() {

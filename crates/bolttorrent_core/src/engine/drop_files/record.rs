@@ -21,7 +21,10 @@ use super::{
     },
     clear, has,
 };
-use crate::{disk, store::Seed};
+use crate::{
+    disk::{self, Endings},
+    store::Seed,
+};
 
 /// The ending of a small file while it is written.
 pub(super) const UNFINISHED: &str = ".new";
@@ -63,9 +66,9 @@ pub(in crate::engine) fn side_of(home: &Path, hash: &str, index: usize) -> PathB
     home.join(disk::kept_path(hash, index).iter().collect::<PathBuf>())
 }
 
-/// Whether the file is there under either of its names. An error when that cannot be told.
-fn is_there(folder: &Path, rel: &Path) -> anyhow::Result<bool> {
-    for path in disk::both_names(&folder.join(rel)) {
+/// Whether the file is there under any of its names. An error when that cannot be told.
+fn is_there(folder: &Path, rel: &Path, endings: &Endings) -> anyhow::Result<bool> {
+    for path in disk::names_of(&folder.join(rel), endings) {
         match std::fs::symlink_metadata(&path) {
             Ok(_) => return Ok(true),
             Err(e) if paths::is_absent(&e) => {}
@@ -155,6 +158,7 @@ impl Record {
     /// had before. Changes nothing, and may be asked again and again.
     pub fn outcome(&self, seed: &Seed, have: Option<Vec<u8>>) -> anyhow::Result<Outcome> {
         let mut out = Outcome::default();
+        let endings = seed.endings();
         for file in &self.files {
             if volume(&file.folder).ok() != Some(file.volume) {
                 return Err(DriveAway::new(format!(
@@ -163,7 +167,7 @@ impl Record {
                 ))
                 .into());
             }
-            if !is_there(&file.folder, &file.rel)? {
+            if !is_there(&file.folder, &file.rel, &endings)? {
                 out.gone.insert(file.index, file.kept);
             }
         }

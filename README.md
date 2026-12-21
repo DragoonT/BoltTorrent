@@ -150,8 +150,8 @@ rearranged.
   completion, copies of `.torrent` files on add and on completion
 - Add options as in qBittorrent: add stopped, a stop condition, top of the queue, skip the hash check,
   merge trackers of a torrent already in the list, add without the dialog
-- Reserve disk space for whole files, keep unfinished downloads in a folder of their own, `.!qB` on files
-  still downloading; "Remove with files" can send them to the Recycle Bin (the Trash)
+- Reserve disk space for whole files, keep unfinished downloads in a folder of their own, `.!qB` or your own
+  ending on files still downloading; "Remove with files" can send them to the Recycle Bin (the Trash)
 - BitTorrent v2 and hybrid torrents (BEP 52): `.torrent` files and `btmh` magnet links, merkle piece
   checks, piece layers fetched from peers, both swarms of a hybrid torrent
 - Rate limits for uTP, LAN peers and protocol overhead; upload slots; a cap on requests per peer

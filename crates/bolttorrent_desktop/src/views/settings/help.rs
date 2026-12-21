@@ -559,10 +559,10 @@ pub fn help(t: Term) -> Help {
             )),
         ),
         QbExt => h(
-            L("The .!qB ending", "Окончание .!qB"),
+            L("The ending of unfinished files", "Окончание недокачанных файлов"),
             L(
-                "An ending added to a file until it is complete, as qBittorrent does, so a player or an archiver doesn't open it by mistake.",
-                "Временное окончание недокачанного файла, как в qBittorrent: плеер или архиватор не откроет такой файл по ошибке.",
+                "A file has it until it is complete, so a player or an archiver doesn't open it by mistake. qBittorrent uses .!qB; you can type another one.",
+                "Файл носит его, пока не докачан: плеер или архиватор не откроет его по ошибке. В qBittorrent это .!qB, а здесь можно вписать своё.",
             ),
             None,
             None,

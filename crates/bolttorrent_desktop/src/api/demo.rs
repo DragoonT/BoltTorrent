@@ -1252,6 +1252,7 @@ impl State {
                 preallocate: true,
                 incomplete_folder: Some("D:\\Downloads\\Incomplete".into()),
                 incomplete_ext: true,
+                incomplete_suffix: ".!qB".into(),
                 move_completed_files: false,
                 share: ShareSettings::default(),
                 rules: PeerRules::default(),
@@ -5325,6 +5326,16 @@ impl Backend for DemoBackend {
                 .filter(|f| !f.is_empty());
             s.settings.incomplete_ext = incomplete_ext;
             s.settings.move_completed_files = move_completed_files;
+            s.emit();
+            Ok(())
+        })
+    }
+
+    fn set_incomplete_suffix(&self, suffix: String) -> Call<()> {
+        self.now(|s| {
+            let suffix = suffix.trim().to_owned();
+            bolttorrent_core::disk::validate_incomplete_suffix(&suffix)?;
+            s.settings.incomplete_suffix = suffix;
             s.emit();
             Ok(())
         })

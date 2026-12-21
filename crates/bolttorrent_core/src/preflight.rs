@@ -104,6 +104,9 @@ pub(crate) struct Metainfo {
     /// A name in the .torrent that Windows does not allow, the first one. `name` and `files`
     /// have it as it can be on disk (`names_on_disk`).
     pub unfit_name: Option<String>,
+    /// The endings of its unfinished files on disk (Intake): qBittorrent's as read, the
+    /// download's own (`Seed::endings`) once it is in the list.
+    pub endings: crate::disk::Endings,
     /// Files of a torrent in the list deleted from the disk (issue #34, `disk::apply_deleted`),
     /// by file index. Their path in `files` is the one of the small file with what is kept of
     /// them, so whatever looks for, moves or removes the torrent's files does that with it.
@@ -259,6 +262,7 @@ impl Metainfo {
             http_seed_urls,
             unfit_name,
             deleted: BTreeMap::new(),
+            endings: Default::default(),
         })
     }
 

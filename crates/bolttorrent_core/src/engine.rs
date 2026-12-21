@@ -68,6 +68,8 @@ use crate::{
 
 mod batch;
 pub use batch::{Batch, TorrentMeta};
+/// The ending of unfinished files, chosen in the settings (issue #37).
+mod endings;
 mod blocklist;
 mod checking;
 mod drop_files;
@@ -3797,6 +3799,8 @@ impl Shared {
             }
             _ => meta,
         };
+        // The endings its unfinished files get and may have there already (issue #37).
+        let meta = self.with_endings_of_new(meta, req.kind, carried.as_deref());
         // The folder of its own it gets in the chosen one, by the name asked for or the
         // torrent's; none when its files go straight in there.
         let own_root = crate::adding::root_folder_name(
@@ -3820,6 +3824,7 @@ impl Shared {
             let root = if own_root.is_some() { Root::Own } else { Root::None };
             (content_in(&req.folder), root)
         };
+        let meta = endings::without_absent(meta, &folder);
         // Removed with its files a moment ago and added again: they are gone in a moment.
         for _ in 0..40 {
             if self.ensure_not_deleting(&folder, &meta).is_ok() {
@@ -3897,6 +3902,7 @@ impl Shared {
             root: Some(root),
             ..Seed::default()
         };
+        seed.set_endings(&meta.endings);
         if let Some(carried) = carried {
             carried.apply(&mut seed);
             // The copies it gave away before are marks without a date, not events.
@@ -5183,7 +5189,7 @@ impl Shared {
             changed |= session.is_some_and(|s| self.collect(kind, s));
             changed |= self.reconcile(kind, session).await;
         }
-        self.sync_disk_names(sessions.get(Kind::Intake));
+        changed |= self.sync_disk_names(sessions.get(Kind::Intake));
         changed |= self.run_upload_rechecks().await;
         changed |= self.run_placing().await;
         self.run_motw();
@@ -6085,6 +6091,7 @@ fn read_seed_metainfo(seed: &Seed) -> anyhow::Result<(Bytes, Metainfo)> {
     );
     crate::disk::apply_renames(&mut meta, &seed.renames);
     crate::disk::apply_deleted(&mut meta, &seed.deleted_files);
+    meta.endings = seed.endings();
     Ok((bytes.into(), meta))
 }
 

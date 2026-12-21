@@ -302,6 +302,7 @@ pub fn preferences(state: &AppState) -> Map<String, Value> {
         },
         "preallocate_all": s.preallocate,
         "incomplete_files_ext": s.incomplete_ext,
+        "bolttorrent_incomplete_files_ext": s.incomplete_suffix,
         "move_completed_files_early": s.move_completed_files,
         "use_unwanted_folder": false,
         "auto_tmm_enabled": ad.auto_tmm,
@@ -1055,6 +1056,15 @@ async fn set_preferences_now(ctx: &mut Ctx<'_>) -> ApiResult {
                 j.bool("move_completed_files_early")
                     .unwrap_or(s.move_completed_files),
             )
+            .await
+            .map_err(err)?;
+    }
+    // BoltTorrent's own: the ending itself, a string beside qBittorrent's boolean (issue #37).
+    if let Some(suffix) = j.str("bolttorrent_incomplete_files_ext")
+        && suffix.trim() != s.incomplete_suffix
+    {
+        engine
+            .set_incomplete_suffix(suffix.to_owned())
             .await
             .map_err(err)?;
     }

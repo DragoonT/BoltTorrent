@@ -1108,6 +1108,22 @@ async fn add_list_filter_sync_and_change_torrents() {
     assert!(b.verify_on_upload && b.max_checking == 2);
     assert_eq!(t.json("app/preferences").await["bolttorrent_verify_on_upload"], true);
 
+    // Issue #37: qBittorrent's switch for the ending of unfinished files stays a boolean, the
+    // ending itself is a text of its own beside it; one that cannot be is refused.
+    assert_eq!(prefs["incomplete_files_ext"], false);
+    assert_eq!(prefs["bolttorrent_incomplete_files_ext"], ".!qB");
+    let json = r#"{"incomplete_files_ext": true, "bolttorrent_incomplete_files_ext": ".part"}"#;
+    assert_eq!(t.post("app/setPreferences", &[("json", json)]).await.0, 200);
+    let now = t.json("app/preferences").await;
+    assert_eq!(now["incomplete_files_ext"], true);
+    assert_eq!(now["bolttorrent_incomplete_files_ext"], ".part");
+    let json = r#"{"bolttorrent_incomplete_files_ext": ".exe"}"#;
+    assert_ne!(t.post("app/setPreferences", &[("json", json)]).await.0, 200);
+    let json = r#"{"incomplete_files_ext": false}"#;
+    assert_eq!(t.post("app/setPreferences", &[("json", json)]).await.0, 200);
+    let s = t.state.engine.snapshot().settings.clone();
+    assert!(!s.incomplete_ext && s.incomplete_suffix == ".part");
+
     // Issue #29: "Mark as complete" says first what it would claim and asks for confirm=true;
     // here the downloads have no session, so it is refused with the engine's words.
     let report = t.json(&format!("torrents/completionReport?hashes={hash_a}")).await;

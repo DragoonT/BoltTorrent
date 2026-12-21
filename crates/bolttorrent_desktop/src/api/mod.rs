@@ -293,6 +293,8 @@ pub trait Backend: Send + Sync + 'static {
         incomplete_ext: bool,
         move_completed_files: bool,
     ) -> Call<()>;
+    /// The ending of unfinished files (`.!qB` by default); the ones there are now are renamed.
+    fn set_incomplete_suffix(&self, suffix: String) -> Call<()>;
     // ---- share limits, queue extras, rate-limit rules ----------------------------------------
     /// The share limit action, inactive seeding time, match all, the overall queue cap and the
     /// slow-torrent exemption.

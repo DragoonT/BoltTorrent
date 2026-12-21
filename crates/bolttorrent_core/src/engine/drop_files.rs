@@ -26,7 +26,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use librqbit::{KeptEnds, ReadOnlyCheck, TorrentLayout};
 
-use crate::adding::{self, RemoveMode};
+use crate::{
+    adding::{self, RemoveMode},
+    disk::Endings,
+};
 use moves::journal::{self, Stamp};
 use record::{Entry, Record};
 
@@ -133,12 +136,17 @@ struct Plan {
     mode: RemoveMode,
 }
 
-/// Where a file is on the disk: under its own name or with `.!qB`, None when under neither.
-/// Refused when both are there, when it is no plain file (a link, a folder), or when it is
-/// larger than the torrent says: then it is not the torrent's file.
-fn on_disk(folder: &Path, rel: &Path, length: u64) -> anyhow::Result<Option<PathBuf>> {
+/// Where a file is on the disk: under its own name or with an ending of unfinished files, None
+/// when under none of them. Refused when two are there, when it is no plain file (a link, a
+/// folder), or when it is larger than the torrent says: then it is not the torrent's file.
+fn on_disk(
+    folder: &Path,
+    rel: &Path,
+    endings: &Endings,
+    length: u64,
+) -> anyhow::Result<Option<PathBuf>> {
     let mut found: Option<PathBuf> = None;
-    for path in crate::disk::both_names(&folder.join(rel)) {
+    for path in crate::disk::names_of(&folder.join(rel), endings) {
         let meta = match std::fs::symlink_metadata(&path) {
             Ok(meta) => meta,
             Err(e) if paths::is_absent(&e) => continue,
@@ -209,7 +217,7 @@ impl Plan {
             ..Default::default()
         };
         for file in &self.files {
-            if let Some(path) = on_disk(&file.folder, &file.rel, file.length)? {
+            if let Some(path) = on_disk(&file.folder, &file.rel, &self.meta.endings, file.length)? {
                 ensure_not_in_use(&path)?;
                 let length = std::fs::metadata(&path).map_or(0, |m| m.len());
                 out.freed_bytes += crate::disk::room_taken(&path, length);
@@ -343,7 +351,7 @@ impl Plan {
                 }
                 let file = self.meta.files.iter().find(|f| f.index == index)?;
                 let path = self.seed.file_folder(index).join(file.path.iter().collect::<PathBuf>());
-                crate::disk::both_names(&path).into_iter().find(|p| p.is_file())
+                crate::disk::names_of(&path, &self.meta.endings).into_iter().find(|p| p.is_file())
             },
         )?
         .kept(kept.clone());

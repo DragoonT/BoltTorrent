@@ -451,6 +451,8 @@ pub struct EngineSettings {
     pub preallocate: bool,
     pub incomplete_folder: Option<String>,
     pub incomplete_ext: bool,
+    /// The ending of unfinished files (`.!qB` by default).
+    pub incomplete_suffix: String,
     /// Each finished file leaves the folder for incomplete downloads at once.
     pub move_completed_files: bool,
     /// Share limit action, inactive seeding time, match all, overall queue cap, slow torrents.

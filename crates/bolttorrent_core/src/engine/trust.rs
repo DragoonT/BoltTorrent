@@ -49,18 +49,26 @@ pub struct CompleteFile {
     pub expected: u64,
     /// One of the files the download fetches.
     pub chosen: bool,
-    /// Where it is on disk (its `.!qB` name first); None when it is not there.
+    /// Where it is on disk (the name with the ending of unfinished files first); None when it is
+    /// not there.
     pub on_disk: Option<PathBuf>,
     /// Its length there.
     pub found: Option<u64>,
-    /// Both its own name and the one with `.!qB` are there: which one holds its data is not
-    /// known, so the download cannot be marked complete.
+    /// Both its own name and the one of an unfinished file (`on_disk`) are there: which one holds
+    /// its data is not known, so the download cannot be marked complete.
     pub both_names: bool,
     /// Why its length could not be read.
     pub unreadable: Option<String>,
 }
 
 impl CompleteFile {
+    /// The ending of unfinished files it has on disk (`.!qB` or another chosen one), if any.
+    pub fn ending(&self) -> Option<&str> {
+        let own = self.path.rsplit('/').next()?;
+        let there = self.on_disk.as_ref()?.file_name()?.to_str()?;
+        there.strip_prefix(own).filter(|e| !e.is_empty())
+    }
+
     /// Its length on disk is the one in the torrent (an empty file may be missing).
     pub fn fits(&self) -> bool {
         !self.both_names
@@ -163,7 +171,7 @@ fn report_of(seed: &Seed) -> anyhow::Result<CompleteReport> {
                 .is_none_or(|chosen| chosen.contains(&file.index)),
             on_disk,
             found,
-            both_names: placed.is_some_and(|p| p.there[0] && p.there[1]),
+            both_names: placed.is_some_and(|p| p.twice()),
             unreadable,
         };
         if entry.chosen {
@@ -178,7 +186,7 @@ fn report_of(seed: &Seed) -> anyhow::Result<CompleteReport> {
         report.refused.push(format!(
             "{} is there under its own name and with {} too",
             file.path,
-            crate::disk::INCOMPLETE_EXT
+            file.ending().unwrap_or(crate::disk::INCOMPLETE_EXT)
         ));
     }
     // Every chosen file whole, as the reporter of #29 asked: one that is not stops it, named.
@@ -378,7 +386,7 @@ impl Shared {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     //! On files of a temporary folder, in a session of its own without network.
     use super::*;
     use crate::adding::AddOptions;
@@ -386,7 +394,7 @@ mod tests {
     use std::{fs, time::Duration};
     use tokio::io::AsyncReadExt;
 
-    const PIECE: usize = 16384;
+    pub(in crate::engine) const PIECE: usize = 16384;
 
     fn noise(seed: u64, len: usize) -> Vec<u8> {
         let mut x = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
@@ -401,7 +409,7 @@ mod tests {
     }
 
     /// a.bin in pieces 0-1, b/b.bin in 2-4, c.bin in 5-6.
-    fn set_files() -> Vec<(&'static str, Vec<u8>)> {
+    pub(in crate::engine) fn set_files() -> Vec<(&'static str, Vec<u8>)> {
         files_of(0)
     }
 
@@ -414,7 +422,7 @@ mod tests {
         ]
     }
 
-    fn put(folder: &Path, files: &[(&str, Vec<u8>)]) {
+    pub(in crate::engine) fn put(folder: &Path, files: &[(&str, Vec<u8>)]) {
         for (name, data) in files {
             let path = folder.join(name);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -423,7 +431,7 @@ mod tests {
     }
 
     /// The torrent "Set" in the list, not in a session yet; its info hash.
-    async fn listed(engine: &Engine, root: &Path) -> String {
+    pub(in crate::engine) async fn listed(engine: &Engine, root: &Path) -> String {
         listed_as(engine, root, "Set", 0).await
     }
 
@@ -460,7 +468,7 @@ mod tests {
             .unwrap()
     }
 
-    fn offline(root: &Path) -> Engine {
+    pub(in crate::engine) fn offline(root: &Path) -> Engine {
         let config = Config {
             data_dir: Some(root.join("state")),
             ..Config::default()
@@ -470,7 +478,7 @@ mod tests {
     }
 
     /// Intake's session: no ports, no DHT, no trackers.
-    async fn session(engine: &Engine, root: &Path) -> Arc<Session> {
+    pub(in crate::engine) async fn session(engine: &Engine, root: &Path) -> Arc<Session> {
         let session = Session::new_with_opts(
             root.join("unused"),
             SessionOptions {

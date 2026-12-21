@@ -48,7 +48,7 @@ impl Verifying {
 struct Spot {
     index: usize,
     length: u64,
-    /// Where it is, under the name it has there (a download's unfinished one ends in `.!qB`).
+    /// Where it is, under the name it has there (a download's unfinished one has its ending).
     path: Option<PathBuf>,
     /// Its size is the torrent's.
     sized: bool,
@@ -72,18 +72,28 @@ fn candidate_meta(seed: &Seed) -> anyhow::Result<(Bytes, Metainfo)> {
         "Saved .torrent file does not match the record"
     );
     crate::disk::apply_renames(&mut meta, &seed.renames);
+    meta.endings = seed.endings();
+    // Another client's unfinished files may be there: qBittorrent's are known by its ending,
+    // whatever ending is chosen here.
+    let qb = crate::disk::INCOMPLETE_EXT;
+    if seed.kind == Kind::Intake
+        && !meta.endings.all().any(|e| e == qb)
+        && crate::disk::suffix_fits(&meta, qb)
+    {
+        meta.endings.before.push(qb.to_owned());
+    }
     Ok((bytes.into(), meta))
 }
 
-/// Each file of `meta` in `folder`: under its name, or for a download (`marked`) the one ending
-/// in `.!qB` too.
+/// Each file of `meta` in `folder`: under its name, or for a download (`marked`) the one with an
+/// ending of unfinished files too (`disk::Endings`).
 fn spots_in(meta: &Metainfo, folder: &Path, marked: bool) -> Vec<Spot> {
     meta.files
         .iter()
         .map(|f| {
             let full = folder.join(f.path.iter().collect::<PathBuf>());
             let names = if marked {
-                crate::disk::both_names(&full).to_vec()
+                crate::disk::names_of(&full, &meta.endings)
             } else {
                 vec![full]
             };
@@ -555,6 +565,18 @@ impl Shared {
         // crash between the two leaves a full check, never the old folder's pieces vouched for.
         self.forget_pieces(seed.kind, hash).await?;
         let intake = seed.kind == Kind::Intake;
+        // Of the endings from before, the ones its files have here.
+        let mut named = (**meta).clone();
+        named.endings.before.retain(|e| {
+            read.spots.iter().any(|s| {
+                let own = meta.files.iter().find(|f| f.index == s.index);
+                own.is_some_and(|f| {
+                    let full = folder.join(f.path.iter().collect::<PathBuf>());
+                    s.path.as_ref() == Some(&crate::disk::with_incomplete_ext(&full, e))
+                })
+            })
+        });
+        let meta = &Arc::new(named);
         let part = (!complete).then(|| found.clone());
         let saved = self.edit_seed(hash, |s| {
             s.folder = folder.to_owned();
@@ -562,6 +584,7 @@ impl Shared {
             s.names = crate::store::NAMES_NOW;
             s.split = None;
             s.deleted_files = meta.deleted.iter().map(|(i, d)| (*i, d.kept)).collect();
+            s.suffixes_before.clone_from(&meta.endings.before);
             s.final_folder = None;
             s.move_due = false;
             s.done_due = false;

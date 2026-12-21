@@ -143,8 +143,13 @@ pub struct EngineSettings {
     pub preallocate: bool,
     /// Intake: new downloads go here until finished, then move to their own folder.
     pub incomplete_folder: Option<PathBuf>,
-    /// Intake: a file still downloading is named `<name>.!qB` (`disk::INCOMPLETE_EXT`).
+    /// Intake: a file still downloading is named `<name>` plus an ending (`incomplete_suffix`).
     pub incomplete_ext: bool,
+    /// The ending of unfinished files. Each download has the one its files have in its record
+    /// (`Seed::incomplete_suffix`) and takes this one when it can (`engine/endings.rs`). `.!qB`
+    /// (`disk::INCOMPLETE_EXT`) in a list from before it could be chosen.
+    #[serde(default = "qb_suffix", skip_serializing_if = "is_qb_suffix")]
+    pub incomplete_suffix: String,
     /// Intake: each finished file goes from the folder for incomplete downloads to the
     /// download's own folder at once, the rest downloads on (`engine/moves/files.rs`).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -200,6 +205,7 @@ impl Default for EngineSettings {
             preallocate: false,
             incomplete_folder: None,
             incomplete_ext: false,
+            incomplete_suffix: qb_suffix(),
             move_completed_files: false,
             share: Default::default(),
             rules: Default::default(),
@@ -209,6 +215,14 @@ impl Default for EngineSettings {
             behaviour: crate::behaviour::Behaviour::default(),
         }
     }
+}
+
+fn qb_suffix() -> String {
+    crate::disk::INCOMPLETE_EXT.to_owned()
+}
+
+fn is_qb_suffix(s: &str) -> bool {
+    s == crate::disk::INCOMPLETE_EXT
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -668,6 +682,16 @@ pub struct Seed {
     /// piece), and when it cannot be taken so, every piece is checked.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub marked_complete: bool,
+    /// Intake: the ending its unfinished files get, so its files are always found under the name
+    /// they were given, whatever the settings say now. None: `.!qB`, as in every record from
+    /// before the ending could be chosen and every download brought over from qBittorrent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub incomplete_suffix: Option<String>,
+    /// Intake: the endings some of its files may still have, from before `incomplete_suffix`
+    /// (issue #37). Saved before the first file is renamed and emptied when none has them any
+    /// more, so a crash in between, or a file another program holds, loses no file.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub suffixes_before: Vec<String>,
 }
 
 /// Files of a download kept apart from its folder: the new files of a finished download in the
@@ -694,6 +718,26 @@ fn pause_reason_compat<S: serde::Serializer>(
 }
 
 impl Seed {
+    /// The endings its unfinished files get and may have; one that is not valid counts as
+    /// `.!qB` (`disk::checked_suffix`).
+    pub(crate) fn endings(&self) -> crate::disk::Endings {
+        let mut endings =
+            crate::disk::Endings::only(crate::disk::checked_suffix(self.incomplete_suffix.as_deref()));
+        for s in &self.suffixes_before {
+            let s = crate::disk::checked_suffix(Some(s));
+            if !endings.all().any(|e| e == s) {
+                endings.before.push(s.to_owned());
+            }
+        }
+        endings
+    }
+
+    pub(crate) fn set_endings(&mut self, endings: &crate::disk::Endings) {
+        self.incomplete_suffix =
+            (endings.now != crate::disk::INCOMPLETE_EXT).then(|| endings.now.clone());
+        self.suffixes_before.clone_from(&endings.before);
+    }
+
     /// How its .torrent's names are read (`names`): every time the torrent is read again, at a
     /// start, by Air, for a rename, the Web API.
     pub fn name_rules(&self) -> librqbit::NameRules {

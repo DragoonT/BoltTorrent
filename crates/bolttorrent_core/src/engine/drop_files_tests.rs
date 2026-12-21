@@ -326,7 +326,7 @@ impl World {
         let check = ReadOnlyCheck::new(torrent, seed.name_rules(), |index, _| {
             let file = meta.files.iter().find(|f| f.index == index)?;
             let path = seed.file_folder(index).join(file.path.iter().collect::<PathBuf>());
-            disk::both_names(&path).into_iter().find(|p| p.is_file())
+            disk::names_of(&path, &meta.endings).into_iter().find(|p| p.is_file())
         })
         .unwrap()
         .kept(seed.deleted_files.clone());

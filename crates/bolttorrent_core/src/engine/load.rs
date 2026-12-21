@@ -405,7 +405,7 @@ impl Shared {
     }
 
     /// A print of what says whose files are where in one network's list: each torrent, its
-    /// folders and its renamed files.
+    /// folders, its renamed files and the endings of its unfinished ones.
     fn list_print(&self, kind: Kind) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut print = std::collections::hash_map::DefaultHasher::new();
@@ -418,6 +418,8 @@ impl Shared {
             }
             seed.renames.hash(&mut print);
             seed.deleted_files.keys().for_each(|index| index.hash(&mut print));
+            seed.incomplete_suffix.hash(&mut print);
+            seed.suffixes_before.hash(&mut print);
         }
         print.finish()
     }

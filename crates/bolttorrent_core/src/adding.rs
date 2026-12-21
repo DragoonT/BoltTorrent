@@ -219,6 +219,11 @@ pub struct Carried {
     /// already. Saved as its piece data before it is first checked; that check still reads a
     /// sample of them and reads everything when one does not match (issue #30).
     pub have: Option<Box<[u8]>>,
+    /// The ending its unfinished files have on disk (`Seed::incomplete_suffix`); None:
+    /// qBittorrent's `.!qB`.
+    pub incomplete_suffix: Option<String>,
+    /// `Seed::suffixes_before`.
+    pub suffixes_before: Vec<String>,
 }
 
 impl Carried {
@@ -630,7 +635,7 @@ pub fn copy_torrent(dir: &Path, name: &str, bytes: &[u8]) -> anyhow::Result<Path
 // ---- removing content --------------------------------------------------------------------------
 
 /// The files and folders "remove with files" takes away: the files of the torrent that exist
-/// (under either name: an unfinished one may still end in `.!qB`), then its folders deepest
+/// (under every name: an unfinished one may still have its ending), then its folders deepest
 /// first (they go only when empty), then its own folder.
 pub(crate) fn removal_paths(
     folder: &Path,
@@ -640,7 +645,7 @@ pub(crate) fn removal_paths(
     let mut files = Vec::new();
     let mut dirs = std::collections::HashSet::new();
     for (rel, _) in meta.paths() {
-        for path in crate::disk::both_names(&folder.join(&rel)) {
+        for path in crate::disk::names_of(&folder.join(&rel), &meta.endings) {
             if std::fs::symlink_metadata(&path).is_ok() {
                 files.push(path);
             }
@@ -1242,6 +1247,7 @@ mod tests {
             http_seed_urls: Vec::new(),
             unfit_name: None,
             deleted: BTreeMap::new(),
+            endings: Default::default(),
         }
     }
 

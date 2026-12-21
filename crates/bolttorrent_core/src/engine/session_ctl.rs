@@ -178,7 +178,7 @@ impl Shared {
                 .iter()
                 .flat_map(|f| {
                     let rel: std::path::PathBuf = f.path.iter().collect();
-                    crate::disk::both_names(&seed.file_folder(f.index).join(rel))
+                    crate::disk::names_of(&seed.file_folder(f.index).join(rel), &meta.endings)
                 })
                 .collect();
             tokio::task::spawn_blocking(move || {

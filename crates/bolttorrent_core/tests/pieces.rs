@@ -402,6 +402,91 @@ async fn incomplete_folder_and_qb_ending_across_restarts() {
     source.stop().await;
 }
 
+/// Issue #37: an ending of the user's choice for unfinished files. The file of a running download
+/// is renamed when another is chosen, also when another program holds it for a while; it is found
+/// after a restart, and gets its real name when finished.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_running_download_takes_a_chosen_ending() {
+    init_logs();
+    let tmp = tempfile::tempdir().unwrap();
+    let tracker = FakeTracker::start().await;
+    let torrent = make_many_pieces(tmp.path(), &tracker).await;
+    let source = serve(&torrent, &tracker).await;
+    let cfg = test_config(tmp.path());
+    let engine = start(&cfg).await;
+    engine.set_disk_options(false, None, true, false).await.unwrap();
+    engine.set_incomplete_suffix(".part".into()).await.unwrap();
+    let done = tmp.path().join("done");
+    let hash = engine
+        .add_request(bolttorrent_core::AddRequest {
+            start_paused: true,
+            ..intake(Source::File(torrent.torrent_file.clone()), done.clone())
+        })
+        .await
+        .unwrap();
+    engine
+        .set_torrent_limits(&hash, None, Some(64), None)
+        .await
+        .unwrap();
+    engine.set_paused(&hash, false).await.unwrap();
+    let part = done.join("pieces.bin.part");
+    wait_until("some pieces", 20, || row(&engine, &hash).progress_bytes > 0).await;
+    assert!(part.exists(), "an unfinished file has the chosen ending");
+    assert!(!done.join("pieces.bin.!qB").exists());
+
+    // While a program that does not let it be renamed has it open, the file keeps its name, and
+    // the download goes on.
+    let bt = done.join("pieces.bin.!bt");
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // FILE_SHARE_READ | FILE_SHARE_WRITE, without FILE_SHARE_DELETE
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(3)
+            .open(&part)
+            .unwrap();
+        engine.set_incomplete_suffix(".!bt".into()).await.unwrap();
+        let had = row(&engine, &hash).progress_bytes;
+        wait_until("more pieces while it is held", 20, || {
+            row(&engine, &hash).progress_bytes > had
+        })
+        .await;
+        assert!(part.exists() && !bt.exists());
+        drop(held);
+    }
+    #[cfg(not(windows))]
+    engine.set_incomplete_suffix(".!bt".into()).await.unwrap();
+    wait_until("renamed as it downloads", 20, || bt.exists() && !part.exists()).await;
+    assert!(!row(&engine, &hash).finished);
+
+    engine.shutdown().await;
+    let engine = start(&cfg).await;
+    engine.set_paused(&hash, false).await.ok();
+    wait_until("resumed with its pieces", 20, || {
+        let r = row(&engine, &hash);
+        r.state == SeedState::Downloading && r.progress_bytes > 0
+    })
+    .await;
+    assert!(bt.exists(), "found again under its ending");
+    engine
+        .set_torrent_limits(&hash, None, None, None)
+        .await
+        .unwrap();
+    let real = done.join("pieces.bin");
+    wait_until("finished under its real name", 40, || {
+        row(&engine, &hash).finished && real.exists()
+    })
+    .await;
+    assert!(!bt.exists() && !part.exists());
+    assert_eq!(
+        std::fs::read(&real).unwrap(),
+        std::fs::read(&torrent.source_file).unwrap()
+    );
+    engine.shutdown().await;
+    source.stop().await;
+}
+
 fn file_path(engine: &Engine, hash: &str, index: usize) -> Vec<String> {
     engine
         .files(hash)

@@ -902,6 +902,33 @@ fn ru_part(s: &str) -> Option<String> {
             "Имя не может кончаться на .!qB: так помечаются недокачанные файлы",
         ),
         ("The name is too long", "Слишком длинное имя"),
+        // The ending of unfinished files (bolttorrent_core::disk::validate_incomplete_suffix).
+        (
+            "The ending of unfinished files must start with a dot",
+            "Окончание недокачанных файлов начинается с точки",
+        ),
+        ("Type the ending after the dot", "Допишите окончание после точки"),
+        (
+            "The ending of unfinished files can be 24 characters at most",
+            "Окончание недокачанных файлов может быть не длиннее 24 знаков",
+        ),
+        (
+            "The ending cannot contain any of \\/:*?\"<>|",
+            "В окончании не может быть знаков \\/:*?\"<>|",
+        ),
+        (
+            "The ending cannot contain spaces or control characters",
+            "В окончании не может быть пробелов и управляющих символов",
+        ),
+        ("The ending cannot end with a dot", "Окончание не может кончаться точкой"),
+        (
+            "This ending would let an unfinished file run or open on a double click",
+            "С таким окончанием недокачанный файл запустится или откроется двойным щелчком",
+        ),
+        (
+            "Finished files have this ending. Choose one that no file has, such as .part",
+            "Такое окончание бывает у готовых файлов. Выберите другое, например .part",
+        ),
         (
             "Choose a file or a folder to rename",
             "Выберите файл или папку",
@@ -1595,6 +1622,19 @@ mod tests {
     }
 
     /// Issue #9: the details name the file the check reads and how far into it it is.
+    /// Issue #37: why an ending of unfinished files is refused is said in Russian too.
+    #[test]
+    fn every_refused_ending_is_explained_in_russian() {
+        let _g = TEST_LOCK.lock();
+        set_lang(Lang::Ru);
+        for bad in ["part", ".", ".a/b", ".a b", ".part.", ".exe", ".mkv", &format!(".{}", "x".repeat(40))] {
+            let e = bolttorrent_core::disk::validate_incomplete_suffix(bad).unwrap_err();
+            let shown = engine_text(&format!("{e:#}"));
+            assert!(shown.chars().any(|c| ('а'..='я').contains(&c)), "{bad}: {shown}");
+        }
+        set_lang(Lang::En);
+    }
+
     #[test]
     fn the_check_names_the_file_it_reads() {
         use crate::api::{CheckRow, CheckingFile};

@@ -727,7 +727,8 @@ impl Journal {
         for (i, entry) in self.entries.iter().enumerate() {
             let Some(file) = entry.file else { continue };
             let named = meta.files.iter().find(|f| f.index == file).is_some_and(|f| {
-                crate::disk::both_names(&f.path.iter().collect::<PathBuf>()).contains(&entry.rel)
+                crate::disk::names_of(&f.path.iter().collect::<PathBuf>(), &meta.endings)
+                    .contains(&entry.rel)
             });
             let source = self.source(entry);
             let (why, again) = if !named {
@@ -1053,7 +1054,8 @@ impl Journal {
         files.contains(&index)
             && meta.files.iter().any(|f| {
                 f.index == index
-                    && !crate::disk::both_names(&f.path.iter().collect::<PathBuf>()).contains(&entry.rel)
+                    && !crate::disk::names_of(&f.path.iter().collect::<PathBuf>(), &meta.endings)
+                        .contains(&entry.rel)
             })
     }
 
@@ -1083,7 +1085,7 @@ impl Journal {
             .iter()
             .flat_map(|f| {
                 let rel: PathBuf = f.path.iter().collect();
-                crate::disk::both_names(&rel).map(|p| (p, f.index))
+                crate::disk::names_of(&rel, &meta.endings).into_iter().map(|p| (p, f.index))
             })
             .collect();
         let mut renamed = BTreeSet::new();

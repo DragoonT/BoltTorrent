@@ -19,7 +19,7 @@ use super::{
     record::{self, Entry, Record},
 };
 use crate::{
-    disk,
+    disk::{self, Endings},
     store::{Kind, Seed},
 };
 
@@ -61,8 +61,8 @@ fn same_ends(path: &Path, side: &Path, kept: &KeptEnds, length: u64) -> anyhow::
 
 /// Whether the file is there under its own name, and is the one that was deleted: as long as it
 /// was, with the ends that were kept. Another one is refused: a download would write over it.
-fn is_back(file: &Entry, side: &Path, length: u64) -> anyhow::Result<bool> {
-    let Some(path) = on_disk(&file.folder, &file.rel, length)? else {
+fn is_back(file: &Entry, endings: &Endings, side: &Path, length: u64) -> anyhow::Result<bool> {
+    let Some(path) = on_disk(&file.folder, &file.rel, endings, length)? else {
         return Ok(false);
     };
     let same = std::fs::metadata(&path)?.len() == length
@@ -111,10 +111,12 @@ fn rebuild(side: &Path, to: &Path, kept: &KeptEnds, length: u64) -> anyhow::Resu
 }
 
 /// Brings the files of `record` back on the disk. An error: the disk is as it was. `ext`: a file
-/// not complete is named with `.!qB`. Returns the files made here, too. Blocks.
+/// not complete gets the ending of the download's unfinished files. Returns the files made here,
+/// too. Blocks.
 fn build(
     record: &Record,
     lengths: &BTreeMap<usize, u64>,
+    endings: &Endings,
     ext: bool,
     data: &Path,
 ) -> anyhow::Result<(Came, Vec<Made>)> {
@@ -125,12 +127,12 @@ fn build(
         for file in &record.files {
             let length = *lengths.get(&file.index).context("bug: no length")?;
             let side = record::side_of(&record.home, &record.hash, file.index);
-            if is_back(file, &side, length)? {
+            if is_back(file, endings, &side, length)? {
                 came.check = true;
             } else if record::is_whole(&side, &file.kept) {
                 let own = file.folder.join(&file.rel);
                 let to = if ext && file.kept.stored() < length {
-                    disk::with_incomplete_ext(&own)
+                    disk::with_incomplete_ext(&own, &endings.now)
                 } else {
                     own
                 };
@@ -180,7 +182,7 @@ pub(super) fn outcome(record: &Record, seed: &Seed) -> anyhow::Result<Came> {
         };
         let side = record::side_of(&record.home, &record.hash, file.index);
         // One that is somebody else's stays where it is, and the torrent's stays deleted.
-        if is_back(file, &side, length).unwrap_or(false) {
+        if is_back(file, &meta.endings, &side, length).unwrap_or(false) {
             came.files.insert(file.index);
             came.check = true;
         }
@@ -248,8 +250,8 @@ impl Shared {
         }
         let ext = self.store.lock().settings.incomplete_ext;
         let lengths = own.files.iter().map(|f| (f.index, f.length)).collect();
-        let (data, work) = (self.data_dir.clone(), record.clone());
-        let built = tokio::task::spawn_blocking(move || build(&work, &lengths, ext, &data))
+        let (data, work, endings) = (self.data_dir.clone(), record.clone(), seed.endings());
+        let built = tokio::task::spawn_blocking(move || build(&work, &lengths, &endings, ext, &data))
             .await
             .map_err(|e| anyhow!("Internal error: {e}"))
             .and_then(|built| built);

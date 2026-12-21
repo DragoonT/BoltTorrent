@@ -793,6 +793,10 @@ impl Backend for LiveBackend {
         })
     }
 
+    fn set_incomplete_suffix(&self, suffix: String) -> Call<()> {
+        self.call(async move |s| s.set_incomplete_suffix(suffix).await)
+    }
+
     fn would_remove(&self, limits: ShareTry) -> Call<Vec<(String, bool)>> {
         self.call(async move |s| Ok(s.would_remove(&limits)))
     }
@@ -1074,6 +1078,7 @@ fn convert_snapshot(
                 .as_ref()
                 .map(|p| p.display().to_string()),
             incomplete_ext: settings.incomplete_ext,
+            incomplete_suffix: settings.incomplete_suffix.clone(),
             move_completed_files: settings.move_completed_files,
             share: settings.share.clone(),
             rules: settings.rules.clone(),

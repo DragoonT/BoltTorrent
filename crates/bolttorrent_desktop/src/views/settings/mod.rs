@@ -155,6 +155,8 @@ pub(super) enum Key {
     LockPw,
     /// A box of the category whose options are open (`category_rules`).
     Cat(category_rules::CatBox),
+    /// The ending of unfinished files (disk.rs).
+    IncompleteSuffix,
 }
 
 /// A text box and what it last showed of the saved value (React's `useEffect(…, [value])`: a
@@ -1382,6 +1384,7 @@ impl SettingsView {
             Key::LockPw => raw.chars().count() < 4,
             Key::DhtNodes => dht_nodes(t).is_err(),
             Key::RunOnDone => bolttorrent_services::check_program(t).is_err(),
+            Key::IncompleteSuffix => bolttorrent_core::disk::validate_incomplete_suffix(t).is_err(),
             Key::CatName | Key::CatRename | Key::TabName(_) => false,
             Key::Cat(b) => category_rules::check(b, t).is_err(),
             _ => number_check(key, t).is_err(),
@@ -1462,6 +1465,7 @@ impl SettingsView {
             Key::TabName(t) => self.commit_tab_name(t, cx),
             Key::DhtNodes => self.commit_dht_nodes(cx),
             Key::Cat(b) => self.commit_cat_box(b, cx),
+            Key::IncompleteSuffix => self.commit_suffix(cx),
             Key::LockPw => {
                 if enter {
                     self.commit_lock_password(window, cx);
