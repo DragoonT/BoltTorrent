@@ -1,186 +1,373 @@
-"""Skills: a feed, a search indexer, a torrent of one's own, the schedule, categories and tags."""
+"""Skills: a feed, a search indexer, a torrent of one's own, the schedule, categories and tags.
+
+The letter box eats post until it burps, the magnifying glass finds what it looked for and loses its hat,
+the scroll slams shut to be written anew, the alarm clock hops mad, the tags ride a merry-go-round."""
+from functools import cache
+
+from acting import *  # noqa: F403
 from art import trophy
-from parts import *  # noqa: F403
 
 
-@trophy("feeds")
-def mailbox(t):
-    t.poster = 160
-    ground(t, y=486, r=96)
-    gulp = 84
-    orange, wood = enamel("#ff8a1e"), enamel("#9a6236")
-    post = t.layer("post")
-    p = poly((232, 330), (288, 330), (288, 480), (232, 480), r=6)
+# ---- soft things ---------------------------------------------------------------------------------------
+
+def cut(p, n=2):
+    """The same path with each of its curves cut into n, so that a warp can bend its straight sides."""
+    pts, out, m = p.pts, [], len(p.pts)
+    segs = m if p.closed else m - 1
+    coming = {}
+    for i in range(segs):
+        a, b = pts[i], pts[(i + 1) % m]
+        p0, p1, p2, p3 = a[:2], a[4:6], b[2:4], b[:2]
+        if math.dist(p0, p1) < 0.01 and math.dist(p2, p3) < 0.01:
+            p1, p2 = (lerp(p0[0], p3[0], 1 / 3), lerp(p0[1], p3[1], 1 / 3)), (lerp(p0[0], p3[0], 2 / 3), lerp(p0[1], p3[1], 2 / 3))
+        for j in range(n + 1):
+            k, u = j / n, 1 - j / n
+            at = tuple(u ** 3 * p0[d] + 3 * u * u * k * p1[d] + 3 * u * k * k * p2[d] + k ** 3 * p3[d] for d in (0, 1))
+            go = tuple((u * u * (p1[d] - p0[d]) + 2 * u * k * (p2[d] - p1[d]) + k * k * (p3[d] - p2[d])) / n for d in (0, 1))
+            if j:
+                coming[(i * n + j) % (segs * n) if p.closed else i * n + j] = (at[0] - go[0], at[1] - go[1])
+            if j < n or (not p.closed and i == segs - 1):
+                out.append([*at, *at, at[0] + go[0], at[1] + go[1]] if j < n else [*at, *at, *at])
+    for i, h in coming.items():
+        out[i][2:4] = h
+    return Path([tuple(v) for v in out], p.closed)
+
+
+def soft(p, warp, step=3, n=2):
+    """A path of a body that swells and bends: warp(f, x, y) says where each of its points has gone."""
+    q = cut(p, n) if n > 1 else p
+    return Morph(lambda f: q.map(lambda x, y: warp(f, x, y)), step)
+
+
+INK = "#43557e"
+
+
+def envelope(g, w, h, paper="#ffffff", seal="#ff4a55"):
+    """A letter round (0, 0), its flap to the eye."""
+    b = rrect(-w / 2, -h / 2, w, h, 6)
+    g.stroke(b, INK, 13)
+    g.fill(b, lin((-w / 2, -h / 2), (w / 2, h / 2), paper, tone(paper, -0.05), tone(paper, -0.16)))
+    for s in (-1, 1):
+        g.stroke(poly((s * (w / 2 - 5), h / 2 - 5), (s * w * 0.1, 0), closed=False), INK, 3.6, o=45)
+    flap = poly((-w / 2 + 4, -h / 2 + 3), (w / 2 - 4, -h / 2 + 3), (0, h * 0.16, 6))
+    g.fill(flap, lin((0, -h / 2), (0, h * 0.16), "#ffffff", tone(paper, -0.03)))
+    g.stroke(poly((-w / 2 + 4, -h / 2 + 4), (0, h * 0.14), (w / 2 - 4, -h / 2 + 4), closed=False, r=4), INK, 5)
+    g.fill(ell(0, h * 0.09, h * 0.19), mix(seal, "#400010", 0.45))
+    g.fill(ell(0, h * 0.08, h * 0.135), rad((-h * 0.04, h * 0.03), h * 0.2, (0, "#ffd0cc"), (0.45, seal), (1, tone(seal, -0.12))))
+
+
+@trophy("feeds", fit=(1.0, (262, 490)))
+def feeds(t):
+    """The post keeps coming and the box eats it all, until it burps a letter out as a paper bird."""
+    eats, shut, burp = (36, 46, 56, 66), 76, 103
+    orange, wood, green = enamel("#ff8a1e"), enamel("#9a6236"), enamel("#4cae44")
+
+    @cache
+    def fat(f):
+        full = sum(0.33 * smooth((f - a) / 6) for a in eats) * (1 - smooth((f - burp) / 4))
+        gulp = sum(settle(f, a + 3, 0.12, 14, 0.16) for a in eats) + 0.05 * math.sin(f * 0.72) * during(f, shut + 6, burp, 8)
+        return -0.30 * during(f, 10, 38, 13) + full + gulp - 0.34 * during(f, burp, burp + 13, 5) + settle(f, burp + 14, 0.18, 20, 0.07) * (1 - smooth((f - 134) / 14))
+
+    def warp(f, x, y):
+        """The tin is round and full: its middle swells, and each letter runs through it as a lump."""
+        u, v, k = (x - 292) / 172, (y - 244) / 94, fat(f)
+        lump = 0.0
+        for a in eats:
+            if a < f < a + 26:
+                q = (f - a) / 26
+                lump += 14 * math.sin(math.pi * q) * math.exp(-((x - lerp(120, 440, q)) / 78) ** 2)
+        return x + u * 21 * k * (1 - 0.55 * v * v), y + v * ((25 if v > 0 else 34) * k * (1 - 0.5 * u * u) + lump)
+
+    lean = cache(lambda f: 0.09 * during(f, 9, 33, 12) + sum(settle(f, a, 0.05, 20, 0.12) * smooth((f - a) / 3) for a in eats)
+            - 0.07 * during(f, burp - 11, burp + 1, 7) + 0.17 * settle(f, burp + 4, 1, 30, 0.052) * smooth((f - burp) / 5) * calm(f, 16))
+    squash = cache(lambda f: -0.03 * during(f, 10, 34, 12) + 0.03 * fat(f) + settle(f, shut, 0.05, 16, 0.12))
+    ground(t, 262, 488, 118)
+    root = pose(t, "body", None, (262, 486), lean=lean, squash=squash)
+
+    # The post stands in grass; the blades behind it first.
+    def blades(name, rows):
+        for i, (x, a, l_) in enumerate(rows):
+            g = t.layer(name, None, pivot=(x, 488), r=B(lambda f, a=a, i=i: a + 60 * lean(max(0, f - 2 - i % 3)) + 3 * math.sin(TAU * f / END + i), 3))
+            p = leaf(x, 488, 0, l_, 13 + l_ * 0.1)
+            g.stroke(p, green.dark, 12)
+            g.fill(p, lin((x, 488 - l_), (x, 488), "#a5e85c", "#4cae44", "#247a34"))
+    blades("grass", ((206, -30, 44), (238, -10, 60), (296, 14, 58), (326, 34, 42)))
+    post = t.layer("post", root)
+    p = poly((232, 322), (290, 322), (290, 486), (232, 486), r=6)
     post.stroke(p, wood.dark, 15)
-    body(post, p, wood, ang=12, w=6, edge=5)
-    for x in (250, 268):
-        post.stroke(spline((x, 350), (x + 3, 400), (x - 2, 470), closed=False), wood.dark, 4, o=60)
-    root = t.null("box", pivot=(260, 338), s=B(lambda f: (100 + ring(f, gulp, 7, 28, 0.06), 100 - ring(f, gulp, 8, 28, 0.06)), 3),
-                  r=B(lambda f: 1.6 * math.sin(TAU * f / END) + ring(f, gulp, 3.4, 34, 0.05) * clamp((END - f) / 24), 3))
-    # A round-topped tin: the mouth on the left, the long side going off to the right.
-    def arch(x, w, y0, y1, squeeze=1.0):
+    body(post, p, wood, ang=8, w=6, edge=5)
+    for x, dx in ((248, 3), (270, -3)):
+        post.stroke(spline((x, 372), (x + dx, 415), (x - dx, 474), closed=False), wood.dark, 4, o=55)
+    post.fill(poly((232, 340), (290, 340), (290, 366), (232, 358)), wood.dark, o=45)
+    blades("grass front", ((222, -20, 34), (256, 3, 32), (302, 24, 36)))
+
+    box = t.null("box", root, pivot=(260, 338), d=(0, 22), r=B(lambda f: 26 * (lean(max(0, f - 3)) - lean(f)) + 1.2 * math.sin(TAU * f / END), 3))
+    l = t.layer("tin", box)
+    q = Path([(146, 150, 146, 150, 260, 150), (382, 150, 300, 150, 424, 150), (454, 222, 454, 182, 454, 222), (454, 338) * 3, (146, 338) * 3])
+    side_ = soft(q, warp)
+    l.stroke(side_, orange.dark, 16)
+    l.fill(side_, lin((300, 150), (300, 338), "#ffd08a", "#ffa23c", "#ff8a1e", "#ec690e", "#bd4a06"))
+    l.stroke(soft(Path([(226, 336) * 3, (440, 336) * 3], False), lambda f, x, y: (warp(f, x, y)[0], warp(f, x, y)[1] - 14), 4), "#8f3404", 6, o=42)
+    l.stroke(soft(Path([(168, 170, 168, 170, 260, 170), (376, 170, 320, 170, 412, 170), (436, 214, 434, 186, 436, 214)], False), warp, 4), "#fff0d2", 8, o=88)
+    # Air mail stripe on the rolled edge.
+    l.fill(soft(rrect(163, 182, 238, 22, 6), warp, 4, n=1), "#fff3dc")
+    for i in range(8):
+        x = 168 + 28 * i
+        l.fill(soft(poly((x, 201), (x + 10, 185), (x + 24, 185), (x + 14, 201)), warp, 4, n=1), "#e83246" if i % 2 else "#2265c1")
+    l.stroke(side_, orange.dark, 7)
+    # The sign of a feed: with every letter its waves light up one after another.
+    sx, sy = 282, 312
+    sign = l.group(pivot=(sx + 30, sy - 30), s=B(lambda f: (100 * (1 + 0.13 * fat(f)),) * 2, 3))
+    for i, r in enumerate((0, 34, 63)):
+        def beat(f, i=i):
+            return max(during(f, a + 3 + 4 * i, a + 13 + 4 * i, 4) for a in (*eats, burp + 6, burp + 26))
+        part = sign.group(pivot=(sx, sy), s=B(lambda f, beat=beat: (100 + 9 * beat(f),) * 2, 3))
+        tint = B(lambda f, beat=beat: mix("#fff6e2", "#ffe95c", beat(f)), 3)
+        if not r:
+            part.fill(ell(sx, sy, 17), orange.dark)
+            part.fill(ell(sx, sy, 11.5), tint)
+        else:
+            a = arc(sx - 4, sy + 4, r, r, 270, 360, 4)
+            part.stroke(a, orange.dark, 25)
+            part.stroke(a, tint, 14.5)
+
+    # The flag lies down while the box is hungry and jumps up when it is full.
+    flag_r = keyed((0, 0), (9, 0), (24, -86, "out"), (32, -79), (40, -82), (shut + 2, -82, "out"), (shut + 9, 9), (shut + 18, -9), (shut + 27, 5),
+                   (shut + 36, -2), (burp, 0), (burp + 8, -13), (burp + 18, 8), (burp + 30, -4), (burp + 44, 0), (END, 0))
+    fl = t.layer("flag", box, pivot=(388, 246), d=B(lambda f: (6 * max(0, fat(f)), 0), 3), r=B(flag_r, 2))
+    red = enamel("#f2323f")
+    pole = poly((388, 246), (388, 80), closed=False)
+    fl.stroke(pole, red.dark, 24)
+    fl.stroke(pole, "#f2323f", 11)
+    fl.stroke(pole.move(-2.5, 0), "#ff9a92", 4)
+    q = rrect(386, 50, 66, 52, 6)
+    fl.stroke(q, red.dark, 15)
+    body(fl, q, red, w=5, edge=5, inset=6)
+    fl.fill(ell(388, 246, 17), red.dark)
+    fl.fill(ell(387, 245, 10), rad((384, 241), 14, "#ffffff", "#ffb0a8", "#f2323f"))
+
+    front = t.layer("mouth", box)
+
+    def arch(x, w, y0, y1):
         k = w / 2
         return Path([(x - k, y1) * 3, (x - k, y0 + k, x - k, y0 + k, x - k, y0 + k * 0.45), (x, y0, x - k * 0.55, y0, x + k * 0.55, y0),
                      (x + k, y0 + k, x + k, y0 + k * 0.45, x + k, y0 + k), (x + k, y1) * 3])
-    l = t.layer("tin", root)
-    side_ = Path([(146, 150, 146, 150, 260, 150), (382, 150, 300, 150, 424, 150), (454, 222, 454, 182, 454, 222), (454, 338) * 3, (146, 338) * 3])
-    l.stroke(side_, orange.dark, 16)
-    l.fill(side_, lin((300, 150), (300, 338), "#ffd08a", "#ffa23c", "#ff8a1e", "#e8650c", "#b84606"))
-    l.stroke(Path([(168, 170, 168, 170, 260, 170), (376, 170, 320, 170, 412, 170), (436, 214, 434, 186, 436, 214)], False), "#fff0d2", 8, o=85)
-    l.stroke(poly((230, 324), (446, 324), closed=False), orange.dark, 5, o=45)
-    # Air mail stripe on the rolled edge.
-    l.fill(rrect(165, 181, 244, 22, 8), "#ffefd2")
-    for i in range(8):
-        x = 172 + 29*i
-        l.fill(poly((x, 201), (x+10, 183), (x+25, 183), (x+15, 201)), "#e83246" if i%2 else "#2265c1")
-    # The sign of a feed. Its waves light one after another.
-    sx, sy = 284, 306
-    for part, w in (("dot", 0), (34, 15), (64, 15)):
-        i = {"dot": 0, 34: 1, 64: 2}[part]
-        on_ = B(lambda f, i=i: mix("#ffe1b8", "#ffffff", smooth(math.sin(TAU * (3 * f / END - i * 0.14)) + 0.4)), 5)
-        oo = B(lambda f, i=i: 62 + 38 * smooth(math.sin(TAU * (3 * f / END - i * 0.14)) + 0.5), 5)
-        if part == "dot":
-            l.fill(ell(sx, sy, 15), orange.dark)
-            l.fill(ell(sx, sy, 10.5), on_, o=oo)
-        else:
-            a = arc(sx - 4, sy + 4, part, part, 270, 360, 4)
-            l.stroke(a, orange.dark, w + 9)
-            l.stroke(a, on_, w, o=oo)
-    front = t.layer("mouth", root)
-    rim = arch(146, 132, 150, 338)
+    rim = soft(arch(146, 134, 150, 338), warp, n=1)
     front.stroke(rim, orange.dark, 16)
-    front.fill(rim, lin((80, 150), (212, 338), "#ffc67a", "#ff9a30", "#e26a10"))
-    hole = arch(146, 100, 168, 326)
-    front.fill(hole, lin((146, 168), (146, 326), "#3a1404", "#6a2a0a"))
+    front.fill(rim, lin((80, 150), (212, 338), "#ffd9a0", "#ffa23c", "#e8700f"))
+    hole = soft(arch(146, 100, 168, 326), warp, n=1)
+    front.fill(hole, lin((146, 168), (146, 326), "#2c0d02", "#5e2407"))
     front.stroke(hole, orange.dark, 6)
-    inside = t.layer("letters", root)
-    inside.clip(arch(146, 94, 171, 323))
+    front.stroke(rim, orange.dark, 7)
 
-    def envelope(g, x, y, w, h, paper="#ffffff", seal="#ff5a5f"):
-        b = rrect(x - w / 2, y - h / 2, w, h, 6)
-        g.stroke(b, "#4c5f86", 13)
-        g.fill(b, lin((x - w / 2, y - h / 2), (x + w / 2, y + h / 2), paper, tone(paper, -0.05), tone(paper, -0.14)))
-        g.stroke(poly((x - w / 2 + 5, y + h / 2 - 5), (x - w * 0.1, y), closed=False), "#4c5f86", 3.6, o=45)
-        g.stroke(poly((x + w / 2 - 5, y + h / 2 - 5), (x + w * 0.1, y), closed=False), "#4c5f86", 3.6, o=45)
-        g.stroke(poly((x - w / 2 + 4, y - h / 2 + 4), (x, y + h * 0.12), (x + w / 2 - 4, y - h / 2 + 4), closed=False, r=4), "#4c5f86", 5)
-        g.fill(ell(x, y + h * 0.08, h * 0.17), mix(seal, "#400010", 0.4))
-        g.fill(ell(x, y + h * 0.07, h * 0.12), seal)
-    for i, (x, y, r, c) in enumerate(((150, 286, -10, "#bfe3ff"), (138, 304, 8, "#ffffff"))):
-        g = inside.group(pivot=(x, y), r=B(lambda f, r=r: r + ring(f, gulp, 9, 30, 0.06), 3), d=B(lambda f: (0, -10 * abs(ring(f, gulp, 1, 34, 0.06))), 3))
-        envelope(g, x, y, 96, 62, c)
-    door = t.layer("door", root, pivot=(146, 338), r=B(lambda f: ring(f, gulp, 5, 26, 0.06), 3))
-    d = Path([(86, 334) * 3, (78, 388, 80, 360, 76, 416), (146, 418, 104, 420, 188, 420), (214, 388, 216, 416, 212, 360), (206, 334) * 3])
-    door.stroke(d, orange.dark, 15)
-    body(door, d, orange, w=6, edge=5, ang=80)
-    door.fill(ell(146, 398, 8), orange.dark)
-    # Letters that fly in, one a beat.
-    for i, (t0, sx0, sy0, c) in enumerate(((gulp - 66, 89, 92, "#ffffff"), (gulp + 28, 97, 60, "#bfe3ff"))):
-        dur = 66
-        n = 8
-        pts = [(lerp(sx0, 146, k), lerp(sy0, 303, k) - 34 * math.sin(math.pi * k) * (1 - 0.3 * i)) for k in [j / n for j in range(n + 1)]]
-        g = t.layer("letter", root, pivot=(0, 0), ip=t0, op=min(END, t0 + dur), d=K(*[(t0 + round(dur * (j / n) ** 0.85), q, "lin") for j, q in enumerate(pts)]),
-                    r=K((t0, -38, "soft"), (t0 + dur, 8)), s=K((t0, (0, 0), "out"), (t0 + 20, (100, 100), "hold"), (t0 + 44, (100, 100), "in"), (t0 + dur - 9, (66, 66), "soft"), (t0 + dur, (0, 0))))
-        envelope(g, 0, 0, 104, 68, c)
-        for dy in (-18, 4, 26):
-            g.stroke(poly((-79 - abs(dy)*0.46, dy), (-66, dy), closed=False), "#cfe0f5", 6, o=70)
-    # The flag goes up when the post has come.
-    flag_r = keyed((0, 0), (25, 0, "soft"), (52, -84, "hold"), (gulp + 2, -84, "soft"), (gulp + 24, 10), (gulp + 36, -5), (gulp + 50, 0), (END, 0))
-    fl = t.layer("flag", root, pivot=(398, 246), r=B(flag_r, 2))
-    red = enamel("#f2323f")
-    fl.stroke(poly((398, 246), (398, 118), closed=False), red.dark, 23)
-    fl.stroke(poly((398, 246), (398, 118), closed=False), "#ff6a68", 9)
-    q = poly((398, 78), (462, 78), (462, 128), (398, 128), r=6)
-    fl.stroke(q, red.dark, 15)
-    body(fl, q, red, w=5, edge=5)
-    fl.fill(ell(398, 246, 16), red.dark)
-    fl.fill(ell(396, 244, 9), "#ffd9d6")
-    for a, b in ((8, 44), (120, 160)):
-        shine(l, side_, side_.bbox(), a, b, 0.6)
-    spark(t, 226, 176, 100, 40, parent=root)
-    spark(t, 440, 92, gulp + 22, 38, parent=root)
-    spark(t, 96, 190, 140, 32, parent=root)
+    inside = t.layer("letters", box).clip(soft(arch(146, 95, 171, 323), warp, n=1))
+    papers = ("#ffffff", "#bfe3ff", "#ffe7b8", "#ffffff")
+
+    def way(i):
+        """Where the i-th letter is, q from 0 to 1: over the box and round into the mouth from the left."""
+        a, b, c, d = ((316, 74), (250, 70), (330, 88), (232, 66))[i], ((180, 26), (110, 30), (170, 26), (120, 26))[i], ((42, 66), (22, 100), (30, 74), (26, 90))[i], (134, 226)
+
+        def at(q):
+            u = 1 - q
+            return tuple(u ** 3 * a[k] + 3 * u * u * q * b[k] + 3 * u * q * q * c[k] + q ** 3 * d[k] for k in (0, 1))
+        return at
+    # Behind the pile the swallowed ones slide on into the dark.
+    for i, a in enumerate(eats):
+        g = inside.group(d=B(lambda f, a=a: (134 + 74 * smooth((f - a) / 9), 226 + 40 * smooth((f - a) / 9)), 2), r=B(lambda f, a=a: 8 + 30 * smooth((f - a) / 9), 2),
+                         s=B(lambda f, a=a: (70 - 14 * smooth((f - a) / 9),) * 2, 2), o=B(lambda f, a=a: 100 if a <= f < a + 10 else 0, 1))
+        envelope(g, 88, 58, papers[i])
+    for i, (x, y, r, c, up) in enumerate(((150, 292, 12, "#ffe7b8", 74), (140, 296, -14, "#ffffff", 46), (152, 292, -9, "#bfe3ff", 22), (139, 306, 8, "#ffffff", 8))):
+        level = (lambda f, up=up, i=i: -up * smooth((f - eats[i] - 2) / 7) * (1 - smooth((f - burp) / 7))
+                 - 7 * sum(max(0.0, settle(f, a + 2, 1, 16, 0.14)) for a in eats) - 12 * max(0.0, settle(f, burp + 9, 1, 22, 0.1)))
+        g = inside.group(d=B(lambda f, x=x, y=y, level=level: (x, y + 9 * during(f, 12, 34, 10) + level(f)), 2),
+                         r=B(lambda f, r=r, i=i: r + (6 if i % 2 else -6) * settle(f, burp + 8, 1, 22, 0.08) * calm(f), 3))
+        envelope(g, 98, 63, c)
+
+    # The door hangs open (1), and shuts over the mouth (-1).
+    h = keyed((0, 1), (9, 1), (22, 1.24), (30, 1.12), (shut - 9, 1.18, "in"), (shut, -1, "hold"), (burp, -1, "out"), (burp + 5, 1.42), (burp + 14, 0.72),
+              (burp + 23, 1.2), (burp + 32, 0.9), (burp + 42, 1.05), (burp + 52, 1), (END, 1))
+    knock = cache(lambda f: h(f) + (sum(0.13 * settle(f, a, 1, 13, 0.16) for a in eats) if f < shut - 9 else 0.0))
+    hung = Path([(85, 336) * 3, (77, 388, 78, 360, 77, 416), (146, 420, 104, 422, 188, 422), (215, 388, 215, 416, 214, 360), (207, 336) * 3])
+    shutp = arch(146, 116, 160, 336)
+
+    def door(f):
+        k = knock(f)
+        base = 338 + warp(f, 146, 338)[1] - 338
+        if k >= 0:
+            return hung.map(lambda x, y: (warp(f, x, 338)[0], base + (y - 338) * k))
+        puff = 1 + 0.04 * max(0.0, fat(f))
+        return shutp.map(lambda x, y: warp(f, 146 + (x - 146) * puff, 338 + (y - 338) * -k))
+    for name, seen, mat, box_ in (("door in", lambda f: knock(f) >= 0, Mat(orange.line, ["#e8700f", "#ff9a30", "#ffbe6a"], "#ffe2b4", "#a23c04"), (78, 336, 214, 420)),
+                                  ("door", lambda f: knock(f) < 0, orange, (80, 150, 212, 340))):
+        d = t.layer(name, box, o=B(lambda f, seen=seen: 100 if seen(f) else 0, 1))
+        # While its other side shows, this one lies flat on the hinge.
+        flat = [q.map(lambda x, y: (x, 338 + (y - 338) * 0.02)) for q in (hung, shutp)][mat is orange]
+        dm = Morph(lambda f, seen=seen, flat=flat: door(f) if seen(f) else flat, 2)
+        d.stroke(dm, orange.dark, 15)
+        body(d, dm, mat, w=6, edge=5, ang=76, box=box_, lo=0)
+        if mat is orange:
+            d.stroke(Morph(lambda f: arc(146 + 0, warp(f, 146, 214)[1], 42, 42, 196, 262, 3), 3), "#fff0d2", 8, o=80)
+            k = d.group(pivot=(146, 250), s=B(lambda f: (100 * (1 + 0.1 * fat(f)),) * 2, 3))
+            k.fill(ell(146, 254, 17), orange.dark)
+            k.fill(ell(146, 252, 11), rad((142, 247), 15, *GOLD.fill[3:6]))
+        else:
+            d.group(d=B(lambda f: (0, 60 * knock(f) - 60 + warp(f, 146, 338)[1] - 338), 2)).fill(ell(146, 398, 8), orange.dark)
+
+    # They come in over the box one after another.
+    for i, a in enumerate(eats):
+        at, t0 = way(i), a - 25
+
+        def q(f, t0=t0):
+            return ((f - t0) / 25) ** 1.25
+        g = t.layer("letter", box, pivot=(0, 0), ip=t0, op=a, d=B(lambda f, at=at, q=q: at(q(f)), 2, t0, a),
+                    r=B(lambda f, q=q, i=i: lerp((-44, -30, -40, -34)[i], 8, smooth(q(f))) + 9 * math.sin(f * 0.5 + i) * (1 - q(f)), 2, t0, a),
+                    s=B(lambda f, q=q: (70 * smooth(q(f) / 0.16) + 30 * math.sin(math.pi * clamp(q(f))),) * 2, 2, t0, a))
+        envelope(g, 88, 58, papers[i])
+
+    burst(t, box, (112, 226), 9, burp + 1, confetti(("#e83246", "#ffffff", "#2f7be0"), 19, 11), power=118, up=0.6, spread_=150, dur=40, seed=2, stagger=0.3, lead=-150, flip=True, fall=0.8)
+    bird(t, box, burp, 62)
+    shine(l, side_, (146, 150, 454, 338), 128, 164, 0.6)
+    spark(t, 226, 176, 0, 38, parent=box, dur=26)
+    spark(t, 432, 292, 118, 34, parent=box)
+    spark(t, 100, 190, 142, 34, parent=box, dur=36)
 
 
-@trophy("seeker", fit=(0.96, (256, 400)))
-def lens(t):
-    c, R = (226, 250), 132
-    move = (lambda f: (16 * math.sin(TAU * f / END), 11 * math.sin(TAU * 2 * f / END)))
-    root = t.null("root", pivot=(256, 256), d=B(move, 4), r=B(lambda f: 5 * math.sin(TAU * f / END + 0.8), 4), s=(96, 96))
+def bird(t, parent, t0, life):
+    """The letter that came out with wings on: out to the left, round, and away over the box."""
+    t1 = t0 + life
+    pts = [(132, 232), (114, 172), (130, 104), (184, 74), (244, 84), (304, 78), (346, 46), (366, 24)]
+
+    def at(f):
+        q = clamp((f - t0) / life) ** 0.84 * (len(pts) - 1)
+        i = min(int(q), len(pts) - 2)
+        a, b, c, d = pts[max(i - 1, 0)], pts[i], pts[i + 1], pts[min(i + 2, len(pts) - 1)]
+        k = q - i
+        return tuple(0.5 * (2 * b[j] + (c[j] - a[j]) * k + (2 * a[j] - 5 * b[j] + 4 * c[j] - d[j]) * k * k + (3 * b[j] - a[j] - 3 * c[j] + d[j]) * k ** 3) for j in (0, 1))
+    beat = (lambda f: math.cos((f - t0) * 0.5))
+    l = t.layer("winged letter", parent, pivot=(0, 0), ip=t0, op=t1, d=B(lambda f: (at(f)[0], at(f)[1] + 5 * beat(f - 3)), 2, t0, t1),
+                r=B(lambda f: keyed((t0, -46), (t0 + 14, -20), (t0 + 28, 14), (t0 + 44, 8), (t1, -10))(f), 3, t0, t1),
+                s=B(lambda f: (92 * smooth((f - t0) / 8 + 0.3) * (1 - 0.88 * smooth((f - t1 + 22) / 22)),) * 2, 2, t0, t1))
+    for s in (-1, 1):
+        w = l.group(pivot=(s * 34, 2), r=B(lambda f, s=s: s * (-12 + 38 * beat(f)), 2, t0, t1))
+        p = spline((s * 26, 8, 0), (s * 40, -26), (s * 66, -48), (s * 94, -52, 0), (s * 90, -30), (s * 80, -24, 0), (s * 80, -10), (s * 66, -4, 0), (s * 62, 8), (s * 44, 15))
+        w.stroke(p, INK, 12)
+        w.fill(p, lin((s * 30, 14), (s * 90, -50), "#a9c3e6", "#eaf3ff", "#ffffff"))
+        w.stroke(spline((s * 42, -4), (s * 56, -20), (s * 74, -26), closed=False), INK, 3.4, o=50)
+    envelope(l, 78, 54)
+
+
+@trophy("seeker", fit=(0.96, (262, 474)))
+def seeker(t):
+    """It creeps along with a narrowed eye, left, right, and there it is: the eye goes wide, the hat goes off."""
+    c, R = (226, 258), 132
+    found, lands, shakes = 66, 97, 113
+    look = keyed((0, 0), (9, 0), (17, -27), (38, -29), (47, 29), (62, 30), (found, 22), (found + 8, 0), (lands, 0), (lands + 9, 7), (shakes, 7), (shakes + 10, 0),
+                 (152, 0), (160, -9), (170, -9), (178, 0), (END, 0))
+    lookv = keyed((0, 0), (9, 0), (20, 9), (38, 7), (47, 9), (found, 6), (found + 6, -3), (lands, -6), (lands + 8, -19), (shakes, -19), (shakes + 10, 0), (END, 0))
+    lids = keyed((0, 0.86), (8, 0.86), (15, 0.40), (24, 0.46), (40, 0.36), (48, 0.46), (found - 3, 0.36, "out"), (found + 5, 1.2), (lands - 1, 1.08, "in"), (lands + 3, 0.12),
+                 (lands + 10, 0.60), (shakes + 1, 0.55), (shakes + 5, 0.015), (shakes + 22, 0.015), (shakes + 28, 0.95), (148, 0.86), (156, 0.86), (160, 0.06), (166, 0.92), (174, 0.86), (END, 0.86))
+    big = keyed((0, 1), (10, 1), (18, 0.94), (found - 2, 0.94, "out"), (found + 8, 1.27), (found + 17, 1.13), (found + 26, 1.2), (lands, 1.15), (lands + 8, 1.0), (END, 1))
+    wag = cache(lambda f: math.sin((f - shakes) * 0.54) * during(f, shakes, shakes + 27, 9))
+    lean = cache(lambda f: keyed((0, 0), (9, 0), (15, 0.05), (32, -0.20), (43, -0.18), (59, 0.21), (found - 1, 0.19, "out"), (found + 9, -0.07), (found + 20, 0.03),
+                                 (lands, 0), (END, 0))(f) + 0.105 * wag(f))
+    jolt = keyed((0, 0), (9, 0), (20, 0.07), (32, 0.05), (45, 0.08), (found - 4, 0.06), (found + 7, 0.21), (found + 17, 0.135), (lands - 3, 0.165), (lands + 7, -0.05), (lands + 16, 0.03), (lands + 23, 0),
+                 (shakes + 26, 0.03), (shakes + 36, 0), (END, 0))
+    slide = keyed((0, 0), (12, 0), (34, -4), (43, -3), (60, 12), (found, 12), (found + 14, 0), (END, 0))
+    root = pose(t, "body", None, (330, 474), d=lambda f: (slide(f), 0), lean=lean, squash=cache(jolt))
+    # The lens is a head on the neck of its handle: it comes a little late and nods further.
+    neck = (c[0] + R * 0.72, c[1] + R * 0.72)
+    nod = (lambda f: 34 * (lean(f) - lean(max(0, f - 4))) + 13 * lean(max(0, f - 2)) + 1.4 * math.sin(TAU * f / END))
+    head = t.null("head", root, pivot=neck, r=B(nod, 2))
+    halo(t, c, 190, "#8fd4ff", 0.5, lambda f: 0.75 + 0.35 * during(f, found, found + 38, 9), head)
+    burst(t, head, c, 13, found, stars(19, GOLD), power=214, up=0.85, spread_=250, dur=46, seed=11, stagger=0.25, fall=0.3)
+
     wood = enamel("#b5452c")
     h = t.layer("handle", root, pivot=c, r=-45)
     hx, hy = c[0], c[1] + R
-    grip = poly((hx - 25, hy + 52), (hx + 25, hy + 52), (hx + 31, hy + 168, 24), (hx - 31, hy + 168, 24), r=8)
-    neck_ = rrect(hx - 17, hy - 4, 34, 62, 5)
+    grip = poly((hx - 26, hy + 52), (hx + 26, hy + 52), (hx + 32, hy + 160, 24), (hx - 32, hy + 160, 24), r=8)
+    neck_ = rrect(hx - 18, hy - 4, 36, 62, 5)
     for q, m in ((neck_, GOLD), (grip, wood)):
         h.stroke(q, m.dark, 16)
         body(h, q, m, ang=12, w=6, edge=6)
-    for yy in (hy + 64, hy + 146):
-        b = rrect(hx - 30, yy, 60, 13, 6)
+    for yy in (hy + 62, hy + 138):
+        b = rrect(hx - 31, yy, 62, 14, 6)
         h.stroke(b, GOLD.dark, 12)
-        body(h, b, GOLD, ang=10, w=4, edge=0.1, hi=0, lo=0)
-    h.stroke(poly((hx - 13, hy + 90), (hx - 14, hy + 136), closed=False), "#ffd9c8", 7, o=80)
-    g = t.layer("glass", root)
+        h.fill(b, lin((hx - 31, 0), (hx + 31, 0), *round_bands(GOLD)))
+    h.stroke(poly((hx - 13, hy + 92), (hx - 14, hy + 128), closed=False), "#ffd9c8", 7, o=80)
+
+    g = t.layer("glass", head)
     e = ell(*c, R - 16)
     g.fill(e, rad((c[0] - 30, c[1] - 40), R * 1.5, (0, "#f4fdff"), (0.5, "#bfe9ff"), (1, "#5cb2ee")))
-    # An eye behind the glass: it searches, then blinks.
-    eye = t.layer("eye", root, pivot=c)
-    eye.clip(e)
-    lid = (lambda f: 1 - smooth((f - 96) / 5) * (1 - smooth((f - 104) / 8)) - 0.35 * smooth((f - 30) / 10) * (1 - smooth((f - 70) / 12)))
-    look = keyed((0, (0.0)), (24, -27), (56, -27), (84, 26), (126, 26), (156, 0), (END, 0))
-    lookv = keyed((0, 0.0), (24, 8), (56, 8), (84, -5), (126, -5), (156, 0), (END, 0))
 
-    def almond(f, k=1.0):
-        u = 66 * lid(f) * k
-        return Path([(c[0] - 98, c[1] + 2, c[0] - 88, c[1] + 22 * k, c[0] - 74, c[1] - u * 0.85), (c[0] + 98, c[1] + 2, c[0] + 74, c[1] - u * 0.85, c[0] + 88, c[1] + 22 * k),
-                     (c[0], c[1] + 58 * (0.35 + 0.65 * lid(f)), c[0] + 46, c[1] + 58 * (0.35 + 0.65 * lid(f)), c[0] - 46, c[1] + 58 * (0.35 + 0.65 * lid(f)))])
-    m = Morph(almond, 3)
-    eye.stroke(m, "#17304f", 18)
-    eye.fill(m, lin((c[0], c[1] - 60), (c[0], c[1] + 60), "#cfdcec", "#ffffff", "#ffffff"))
-    iris = t.layer("iris", root, pivot=c)
-    iris.clip(m)
-    ig = iris.group(pivot=c, d=B(lambda f: (look(f), lookv(f)), 3))
-    ig.fill(ell(*c, 46), "#0f3b2a")
-    ig.fill(ell(*c, 41), rad((c[0], c[1] + 12), 48, (0, "#c8ff9e"), (0.5, "#4fc45c"), (1, "#16703f")))
-    for i in range(12):
-        a = TAU * i / 12
-        ig.stroke(poly((c[0] + 24 * math.cos(a), c[1] + 24 * math.sin(a)), (c[0] + 36 * math.cos(a), c[1] + 36 * math.sin(a)), closed=False), "#0f5a34", 3.6, o=55)
-    ig.fill(ell(*c, 22), "#0a1a18")
+    # The eye behind the glass. The nearer it looks, the larger the lens makes it.
+    def almond(f, up, low, wide=98):
+        k = big(f)
+
+        def at(x, y):
+            return c[0] + x * k, c[1] + y * k
+        return Path([(*at(-wide, 4), *at(-wide + 10, 4 + 20 * low), *at(-wide + 26, 4 - 60 * up)), (*at(wide, 4), *at(wide - 26, 4 - 60 * up), *at(wide - 10, 4 + 20 * low)),
+                     (*at(0, 4 + 56 * low), *at(48, 4 + 56 * low), *at(-48, 4 + 56 * low))])
+    low = (lambda f: 0.03 + 0.97 * lids(f))
+    m = Morph(lambda f: almond(f, lids(f) * 1.02, low(f)), 2)
+    skin = Morph(lambda f: almond(f, max(1.0, lids(f)) * 1.24, max(1.0, low(f)) * 1.16, 104), 3)
+    eye_ = t.layer("eye", head).clip(e)
+    eye_.fill(skin, lin((c[0], c[1] - 70), (c[0], c[1] + 70), "#5aa9e2", "#8ccdf4", "#74bdec"))
+    eye_.stroke(skin, "#2f74b4", 5, o=75)
+    eye_.stroke(m, "#17304f", 17)
+    eye_.fill(m, lin((c[0], c[1] - 60), (c[0], c[1] + 60), "#cbd9ea", "#ffffff", "#ffffff"))
+    iris = t.layer("iris", head).clip(m)
+    ig = iris.group(pivot=c, d=B(lambda f: (look(f) * big(f), lookv(f) * big(f)), 2), s=B(lambda f: (100 * big(f) ** 1.25,) * 2, 2))
+    ig.fill(ell(*c, 47), "#0f3b2a")
+    ig.fill(ell(*c, 42), rad((c[0], c[1] + 12), 49, (0, "#c8ff9e"), (0.5, "#4fc45c"), (1, "#16703f")))
+    ig.stroke([poly((c[0] + 25 * math.cos(a), c[1] + 25 * math.sin(a)), (c[0] + 36 * math.cos(a), c[1] + 36 * math.sin(a)), closed=False)
+               for a in (TAU * i / 12 for i in range(12))], "#0f5a34", 3.6, o=55)
+    pup = ig.group(pivot=c, s=B(lambda f: (100 * (1 - 0.2 * during(f, 14, found, 8) + 0.24 * during(f, found, lands + 4, 8)),) * 2, 3))
+    pup.fill(ell(*c, 22), "#0a1a18")
+    # What it found shines in the pupil.
+    pup.group(pivot=c, r=B(lambda f: 3 * (f - found), 3, 0, END), s=B(lambda f: (100 * during(f, found, lands + 2, 9),) * 2, 3)).fill(spark_path(23, 0.26).move(*c), "#ffe36b")
     ig.fill(ell(c[0] - 14, c[1] - 16, 12), "#ffffff")
     ig.fill(ell(c[0] + 14, c[1] + 14, 5.5), "#ffffff", o=80)
-    top = t.layer("rim", root)
-    top.fill(ell(c[0], c[1], R - 16), rad(c, R - 16, (0.72, "#0e4a86", 0), (1, "#0e4a86", 0.6)))
+
+    top = t.layer("rim", head)
+    top.fill(ell(*c, R - 16), rad(c, R - 16, (0.72, "#0e4a86", 0), (1, "#0e4a86", 0.6)))
     top.stroke(arc(*c, R - 34, R - 34, 196, 250, 5), "#ffffff", 13, o=90)
     top.stroke(arc(*c, R - 34, R - 34, 262, 272, 3), "#ffffff", 13, o=90)
     top.stroke(arc(*c, R - 32, R - 32, 24, 66, 4), "#ffffff", 7, o=55)
-    for a, b in ((16, 56), (116, 158)):
-        shine(top, e, e.bbox(), a, b, 0.5)
+    for a, b in ((found, found + 32), (140, 174)):
+        shine(top, e, e.bbox(), a, b, 0.6)
     r_ = ell(*c, R)
     top.stroke(r_, GOLD.dark, 42)
     top.stroke(r_, lin((c[0] - R, c[1] - R), (c[0] + R, c[1] + R), *GOLD.fill, "#b5640f"), 26)
     top.stroke(ell(*c, R + 8), lin((c[0] - R, c[1] - R), (c[0] + R, c[1] + R), (0, GOLD.hi, 1), (0.5, GOLD.hi, 0.1)), 4.5)
     top.stroke(ell(*c, R - 9), lin((c[0] + R, c[1] + R), (c[0] - R, c[1] - R), (0, GOLD.hi, 0.9), (0.5, GOLD.hi, 0)), 4)
-    # A detective needs a hat.
-    hat = t.layer("hat", root, pivot=(c[0] - 8, 128), r=B(lambda f: -13 + 3 * math.sin(TAU * f / END + 2) - ring(f, 96, 5, 34, 0.05) * clamp((END - f) / 24), 4),
-                  d=B(lambda f: (0, -7 * abs(ring(f, 96, 1, 40, 0.05))), 4))
+
+    # The hat: thrown off, down again the wrong way, shaken straight.
+    fly = (lambda f: 4 * clamp((f - found - 1) / (lands - found - 1)) * (1 - clamp((f - found - 1) / (lands - found - 1))))
+    askew = keyed((0, -13), (9, -13), (14, -9), (32, -17), (44, -16), (59, -8), (found + 1, -8, "out"), (found + 16, -40), (lands, 19), (lands + 6, 26), (shakes, 24), (shakes + 7, 15),
+                  (shakes + 12, 17), (shakes + 17, 2), (shakes + 23, 3), (shakes + 29, -15), (shakes + 38, -12), (shakes + 46, -13), (END, -13))
+    over = keyed((0, 0), (found + 8, 0), (lands, 20), (shakes + 6, 20), (shakes + 28, 0), (END, 0))
+    sit = keyed((0, 0), (lands, 0, "out"), (lands + 4, 15), (lands + 11, 9), (shakes, 12), (shakes + 28, 0), (END, 0))
+    hc, hy = c[0] - 4, 136
+    hat = t.layer("hat", head, pivot=(hc, hy), d=B(lambda f: (over(f), sit(f) - 74 * fly(f) - 3 * abs(wag(f))), 2), r=B(lambda f: askew(f) - 7 * wag(f), 2),
+                  s=B(lambda f: (100 - 7 * fly(f), 100 + 3 * fly(f) - 9 * settle(f, lands, 1, 14, 0.15)), 2))
     felt = enamel("#8a6238")
-    hc = c[0] - 4
-    crown_ = spline((hc - 78, 128, 0), (hc - 74, 78), (hc - 52, 34), (hc - 22, 28), (hc, 42), (hc + 24, 28), (hc + 54, 36), (hc + 74, 80), (hc + 78, 128, 0))
-    brim = spline((hc - 140, 124), (hc - 100, 112), (hc, 122), (hc + 100, 112), (hc + 140, 124), (hc + 96, 148), (hc, 158), (hc - 96, 148))
+    crown_ = spline((hc - 78, hy, 0), (hc - 74, hy - 50), (hc - 52, hy - 94), (hc - 22, hy - 100), (hc, hy - 86), (hc + 24, hy - 100), (hc + 54, hy - 92), (hc + 74, hy - 48), (hc + 78, hy, 0))
+    brim = spline((hc - 140, hy - 4), (hc - 100, hy - 16), (hc, hy - 6), (hc + 100, hy - 16), (hc + 140, hy - 4), (hc + 96, hy + 20), (hc, hy + 30), (hc - 96, hy + 20))
     for q in (crown_, brim):
         hat.stroke(q, felt.dark, 16)
     body(hat, crown_, felt, w=7, edge=6)
-    bandp = spline((hc - 79, 98, 0), (hc, 110), (hc + 79, 98, 0), (hc + 80, 128, 0), (hc, 136), (hc - 80, 128, 0))
-    hat.fill(bandp, lin((hc - 80, 100), (hc + 80, 130), "#5a1420", "#c22a3c", "#8a1a2a", "#5a1420"))
+    bandp = spline((hc - 79, hy - 30, 0), (hc, hy - 18), (hc + 79, hy - 30, 0), (hc + 80, hy, 0), (hc, hy + 8), (hc - 80, hy, 0))
+    hat.fill(bandp, lin((hc - 80, hy - 28), (hc + 80, hy + 2), "#5a1420", "#c22a3c", "#8a1a2a", "#5a1420"))
     hat.stroke(bandp, felt.dark, 5)
-    plume = hat.group(pivot=(hc+38, 112), r=B(wave(5, 2), 5))
-    p = leaf(hc+38, 112, 42, 113, 37)
+    plume = hat.group(pivot=(hc + 38, hy - 16), r=B(lambda f: 4 * math.sin(TAU * 2 * f / END) + 0.8 * (askew(max(0, f - 5)) - askew(f)) + 16 * wag(f - 3) + 9 * math.sin(f * 0.6) * fly(f), 3))
+    p = leaf(hc + 38, hy - 16, 42, 99, 36)
     body(plume, p, enamel("#23c5bc"), w=7, edge=3)
-    plume.stroke(poly((hc+38, 112), (hc+97, 47), closed=False), "#187788", 4)
-    jewel(hat, hc+38, 109, 11, "#ee3450")
+    plume.stroke(poly((hc + 38, hy - 16), (hc + 92, hy - 76), closed=False), "#187788", 4)
+    jewel(hat, hc + 38, hy - 19, 11, "#ee3450")
     body(hat, brim, felt, w=7, edge=6, ang=80)
-    spark(t, 130, 178, 4, 44, parent=root)
-    spark(t, 330, 320, 60, 40, parent=root)
-    spark(t, 342, 160, 132, 38, parent=root)
+    spark(t, 130, 186, 0, 42, parent=head, dur=26)
+    spark(t, 332, 332, found + 16, 44, parent=head)
+    spark(t, 342, 168, 142, 38, parent=head, dur=36)
 
 
 @trophy("author", fit=(0.95, (256, 490)))
