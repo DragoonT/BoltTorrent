@@ -3591,7 +3591,7 @@ impl AppModel {
                 if let Some(h) = pick.clone() {
                     let name = self.torrent(&h).map(|t| t.name.clone()).unwrap_or_default();
                     let dir = format!("D:\\Video\\{name}");
-                    crate::views::dialogs::use_folder::ask_for_shot(cx.entity(), h, dir, cx);
+                    crate::views::dialogs::use_folder::ask_about(cx.entity(), h, dir, cx);
                 }
             }
             Some("achievements") => self.achievements_open = true,

@@ -74,6 +74,10 @@ items into the signed update file. -->
   found, a download waits on pause with **Download the rest here**. Nothing found, nothing changes. A folder chosen
   this way is not moved by the folder for completed downloads, by a category or by automatic management;
   **Move files…** still moves the files.
+- Torrents brought over from qBittorrent without their files are listed under **Moving from qBittorrent**, each
+  with **Use existing folder…**. When exactly one folder beside theirs holds all their files under the same names
+  and sizes (renamed by hand, say), it is offered as **Use "…"…**: it is taken only once you agree and every piece
+  there has been read and checked. Such a torrent is no longer taken as checked on qBittorrent's word.
 - Web API: `torrents/setContentPath` (`hash`, `path`) points a torrent at a folder that already holds its files,
   maybe under another name. Nothing is moved: the files there are checked against the torrent by reading only, and
   the answer says what was found (`files`, `found`, `verified`, `missing` and so on, with a `summary`). Nothing of

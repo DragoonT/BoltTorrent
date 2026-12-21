@@ -4487,9 +4487,22 @@ impl Backend for DemoBackend {
         self.later(900, |s| {
             s.qb_at = None;
             s.qb_imported = true;
+            // Two downloads of the list stand for the ones that came without their files: one
+            // has a folder beside that holds them all (renamed by hand), one has none.
+            let lost = ["Kdenlive", "Freesound"]
+                .iter()
+                .filter_map(|name| s.torrents.iter().find(|t| t.t.name.starts_with(name)))
+                .enumerate()
+                .map(|(i, t)| QbLost {
+                    info_hash: t.t.info_hash.clone(),
+                    name: t.t.name.clone(),
+                    folder: t.t.folder.clone().into(),
+                    beside: (i == 0).then(|| format!("{}{DEMO_RENAMED}", t.t.folder).into()),
+                })
+                .collect();
             Ok(QbImported {
                 added: DEMO_QB - 1,
-                without_files: 2,
+                lost,
                 already: 0,
                 failed: vec![("Old show".into(), "No file of it is chosen in qBittorrent".into())],
             })
@@ -5109,10 +5122,16 @@ fn found_in(t: &mut MockTorrent, look: &FolderLook) -> FoundFiles {
     found
 }
 
-/// What a first look sees in `folder`: a download misses a third of its files there.
+/// The end of the name of a folder renamed by hand that holds all the files of a download the
+/// pretend import brought over without them.
+const DEMO_RENAMED: &str = " (renamed)";
+
+/// What a first look sees in `folder`: a download misses a third of its files there (none in a
+/// folder renamed by hand).
 fn found_look(t: &MockTorrent, folder: &str) -> FolderLook {
     let total = t.files.iter().filter(|f| f.length > 0).count().max(1) as u32;
-    let missing = if t.t.kind == Kind::Intake { total / 3 } else { 0 };
+    let part = t.t.kind == Kind::Intake && !folder.ends_with(DEMO_RENAMED);
+    let missing = if part { total / 3 } else { 0 };
     FolderLook {
         folder: std::path::PathBuf::from(folder),
         total,

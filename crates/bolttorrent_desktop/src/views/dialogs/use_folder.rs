@@ -327,10 +327,15 @@ pub fn download_rest(m: &mut AppModel, hash: String, cx: &mut Context<AppModel>)
     .detach();
 }
 
-/// `--open usefolder` (the demo's pictures): the question for the torrent picked, as if its
-/// folder had just been chosen.
-pub fn ask_for_shot(model: Entity<AppModel>, hash: String, dir: String, cx: &mut Context<AppModel>) {
-    cx.spawn(async move |_, cx: &mut AsyncApp| ask(model, vec![hash], dir, cx).await)
+/// `ask` for a folder known already: the one beside a torrent's lost folder that the import
+/// from qBittorrent found, or `--open usefolder` (the demo's pictures).
+pub fn ask_about<V: 'static>(
+    model: Entity<AppModel>,
+    hash: String,
+    dir: String,
+    cx: &mut Context<V>,
+) {
+    cx.spawn(async move |_: WeakEntity<V>, cx: &mut AsyncApp| ask(model, vec![hash], dir, cx).await)
         .detach();
 }
 
