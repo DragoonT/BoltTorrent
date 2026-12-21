@@ -389,6 +389,10 @@ pub struct Event {
     pub info_hash: Option<String>,
     pub name: Option<String>,
     pub text: String,
+    /// Cleared by the user from the journal's lists (`Telemetry::hide_events`). It stays in the
+    /// journal: the charts, Health, «Что починить», the awards and the programs read it as before.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

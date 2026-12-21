@@ -26,7 +26,7 @@ use crate::{
     i18n::{L, Lang, lang},
     layout::{Column, Layout, Panel},
     miles::{Grown, Rank},
-    prefs::{LastOpen, Look, Prefs},
+    prefs::{JournalCleared, JournalKey, LastOpen, Look, Prefs},
     tabs::{TabId, Tabs},
 };
 
@@ -494,10 +494,10 @@ pub struct AppModel {
     pub(crate) chart_turn: u32,
     /// What each download received minute by minute, counted by the window (`Received`).
     pub received: HashMap<String, Received>,
-    /// The engine's journal, newest first.
+    /// The engine's journal, newest first, the rows the user cleared too (`EngineEvent::hidden`):
+    /// the charts, Health, «Что починить» and the awards count them, only the lists skip them.
     pub events: Vec<EngineEvent>,
-    /// The engine's session-local IDs in the same order as events.
-    pub event_ids: Vec<u64>,
+    /// The revision of `events`: a read that started before a newer one ended is dropped.
     journal_rev: u64,
     events_rev: Option<u64>,
     pub daily: Vec<DayTotal>,
@@ -693,7 +693,6 @@ impl AppModel {
             history: None,
             received: HashMap::new(),
             events: Vec::new(),
-            event_ids: Vec::new(),
             journal_rev: 0,
             events_rev: None,
             daily: Vec::new(),
@@ -1305,9 +1304,7 @@ impl AppModel {
             let _ = this.update(cx, |m, cx| match result {
                 Ok((revision, rows)) if revision >= m.journal_rev => {
                     m.journal_rev = revision;
-                    let (ids, events) = rows.into_iter().unzip();
-                    m.event_ids = ids;
-                    m.take_journal(events);
+                    m.take_journal(rows);
                     cx.notify();
                 }
                 Ok(_) => {}                    // An older read finished after a clear.
@@ -1317,91 +1314,128 @@ impl AppModel {
         .detach();
     }
 
-    /// Clear exactly the rows the user saw, even if a newer snapshot has arrived since.
-    pub fn clear_journal(
-        &mut self,
-        mut ids: Vec<u64>,
-        mut marks: Vec<crate::prefs::JournalMark>,
-        cx: &mut Context<Self>,
-    ) {
-        // Clear a milestone in both views, without removing the torrent's underlying stats.
-        // Adapter events belong to all Air torrents, so a local clear only hides their rows.
-        let selected: HashSet<_> = ids.iter().copied().collect();
-        let local: std::collections::BTreeSet<_> = marks.iter().cloned().collect();
-        for (&id, event) in self.event_ids.iter().zip(&self.events) {
-            if !matches!(
-                event.kind,
-                EventKind::Added
-                    | EventKind::FirstCopy
-                    | EventKind::Copies
-                    | EventKind::DownloadDone
-            ) {
-                continue;
-            }
-            let Some(t) = event.info_hash.as_deref().and_then(|h| self.torrent(h)) else {
-                continue;
-            };
-            let Some(mark) = crate::prefs::JournalMark::for_event(t, event) else {
-                continue;
-            };
-            if selected.contains(&id) {
-                marks.push(mark);
-            } else if event.kind != EventKind::DownloadDone && local.contains(&mark) {
-                ids.push(id);
-            }
-        }
+    /// Clears rows of the engine's journal (`EngineEvent::id`, the ones shown when the user
+    /// asked) from the lists: the window's Events, the side's journal, the torrents' «Журнал».
+    /// Nothing is deleted: the charts, Health, «Что починить» and the awards go on counting
+    /// them.
+    pub fn hide_events(&mut self, ids: Vec<u64>, cx: &mut Context<Self>) {
+        self.set_events_hidden(ids, true, cx);
+    }
+
+    fn set_events_hidden(&mut self, ids: Vec<u64>, hidden: bool, cx: &mut Context<Self>) {
         if ids.is_empty() {
-            self.clear_marks(marks, cx);
             return;
         }
-        let call = self.backend.clear_events(ids);
+        let call = self.backend.hide_events(ids.clone(), hidden);
         let task = self.act(
             L("Couldn't clear the journal", "Не удалось очистить журнал"),
             call,
             cx,
         );
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            if task.await.is_some() {
-                let _ = this.update(cx, |m, cx| {
-                    m.clear_marks(marks, cx);
-                    m.refresh_events(m.events_rev.unwrap_or_default(), cx);
-                });
-            }
+            let Some(rev) = task.await else { return };
+            let _ = this.update(cx, |m, cx| {
+                // At once, as the engine wrote it; a read that started before is dropped.
+                let ids: HashSet<u64> = ids.into_iter().collect();
+                for e in m.events.iter_mut().filter(|e| ids.contains(&e.id)) {
+                    e.hidden = hidden;
+                }
+                m.journal_rev = m.journal_rev.max(rev);
+                m.refresh_events(rev, cx);
+                cx.notify();
+            });
         })
         .detach();
     }
 
-    fn clear_marks(&mut self, marks: Vec<crate::prefs::JournalMark>, cx: &mut Context<Self>) {
-        if marks.is_empty() {
+    /// Clears one entry of a torrent's «Журнал» from that tab (`prefs::JournalCleared`).
+    pub fn clear_journal_entry(&mut self, hash: &str, key: JournalKey, cx: &mut Context<Self>) {
+        self.change_journal_cleared(hash, |c| c.rows.push(key), cx);
+    }
+
+    /// «Очистить всё» of a torrent's «Журнал»: every entry up to `upto` (the newest one shown)
+    /// leaves that tab; the ones that come later show.
+    pub fn clear_journal_upto(&mut self, hash: &str, upto: u64, cx: &mut Context<Self>) {
+        self.change_journal_cleared(
+            hash,
+            |c| c.upto = Some(c.upto.map_or(upto, |u| u.max(upto))),
+            cx,
+        );
+    }
+
+    fn change_journal_cleared(
+        &mut self,
+        hash: &str,
+        change: impl FnOnce(&mut JournalCleared),
+        cx: &mut Context<Self>,
+    ) {
+        let Some(added) = self.torrent(hash).map(|t| t.added_unix) else {
             return;
-        }
-        let mut cleared = self.prefs.cleared_marks.clone();
-        cleared.extend(marks);
-        // Forget torrents that have been removed or added again.
-        if let Some(snap) = &self.snap {
-            let current: HashMap<_, _> = snap
-                .torrents
-                .iter()
-                .map(|t| (t.info_hash.as_str(), t.added_unix))
-                .collect();
-            cleared.retain(|mark| current.get(mark.hash.as_str()) == Some(&mark.added));
+        };
+        let mut now = self
+            .prefs
+            .journal_cleared
+            .get(hash)
+            .filter(|c| c.added == added)
+            .cloned()
+            .unwrap_or(JournalCleared {
+                added,
+                ..Default::default()
+            });
+        change(&mut now);
+        self.keep_journal_cleared(hash, Some(now), cx);
+    }
+
+    /// Writes what is cleared from the torrents' «Журнал», `hash`'s set to `cleared`. What no
+    /// longer hides anything goes: torrents removed or added again, single entries under
+    /// «Очистить всё» or let go of by the engine's journal (it keeps the last thousand).
+    fn keep_journal_cleared(
+        &mut self,
+        hash: &str,
+        cleared: Option<JournalCleared>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let mut all = self.prefs.journal_cleared.clone();
+        match cleared {
+            Some(c) => all.insert(hash.to_owned(), c),
+            None => all.remove(hash),
+        };
+        if let Some(snap) = self.snap.as_deref() {
+            all.retain(|h, c| {
+                let Some(t) = snap
+                    .torrents
+                    .iter()
+                    .find(|t| t.info_hash == *h && t.added_unix == c.added)
+                else {
+                    return false;
+                };
+                // The whole journal of the torrent, what is cleared included; until the
+                // engine's journal came, its rows are not known.
+                if self.journal_read {
+                    let keys: Vec<JournalKey> =
+                        crate::views::details::journal::entries(t, &self.events)
+                            .iter()
+                            .map(|e| e.key)
+                            .collect();
+                    c.settle(|k| keys.contains(k));
+                }
+                !c.is_empty()
+            });
         }
         if !self.is_demo()
             && let Some(path) = &self.prefs_path
-            && let Err(e) = crate::prefs::save_cleared_marks(path, &cleared)
+            && let Err(e) = crate::prefs::save_journal_cleared(path, &all)
         {
             self.failed(
-                L(
-                    "Couldn't clear journal milestones",
-                    "Не удалось очистить вехи журнала",
-                ),
+                L("Couldn't clear the journal", "Не удалось очистить журнал"),
                 &e,
                 cx,
             );
-            return;
+            return false;
         }
-        self.prefs.cleared_marks = cleared;
+        self.prefs.journal_cleared = all;
         cx.notify();
+        true
     }
 
     /// The engine's journal, newest first.

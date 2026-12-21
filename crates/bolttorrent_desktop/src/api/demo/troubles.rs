@@ -45,16 +45,17 @@ pub(super) fn set(st: &mut State) {
             t.t.down_bps = 0;
             t.t.peers_connected = 0;
             t.t.peers.clear();
-            let event = EngineEvent {
+            st.events_rev += 1;
+            st.log.push(EngineEvent {
+                id: st.events_rev,
                 at_unix: st.now - 660,
                 kind: EventKind::TorrentError,
                 info_hash: Some(t.t.info_hash.clone()),
                 name: Some(t.t.name.clone()),
                 text: DISK_FULL.into(),
                 scope: Some(t.t.kind),
-            };
-            st.events_rev += 1;
-            st.log.push((st.events_rev, event));
+                hidden: false,
+            });
         }
     }
 }

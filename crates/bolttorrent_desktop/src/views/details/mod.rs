@@ -8,7 +8,7 @@
 
 mod copy_path;
 mod files;
-mod journal;
+pub(crate) mod journal;
 mod long_chart;
 mod options;
 mod overview;

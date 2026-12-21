@@ -67,8 +67,8 @@ impl Services {
         self.state.engine.journal()
     }
 
-    pub fn clear_events(&self, ids: &[u64]) -> Result<()> {
-        self.state.engine.clear_events(ids)
+    pub fn hide_events(&self, ids: &[u64], hidden: bool) -> Result<u64> {
+        self.state.engine.hide_events(ids, hidden)
     }
 
     pub fn daily(&self) -> (Vec<(String, DayTotals)>, DailyArchive) {

@@ -2735,12 +2735,14 @@ mod tests {
 
     fn ev(at: u64, kind: EventKind) -> EngineEvent {
         EngineEvent {
+            id: 0,
             at_unix: at,
             kind,
             info_hash: None,
             name: None,
             text: String::new(),
             scope: None,
+            hidden: false,
         }
     }
 

@@ -287,64 +287,59 @@ pub fn scroll_thumb(handle: &gpui_kit::ScrollHandle, color: Hsla) -> Option<Div>
     })
 }
 
-/// Rows selected when the button was drawn. New arrivals survive a pending confirmation.
-#[derive(Clone, Default)]
-pub struct ClearJournal {
-    pub ids: Vec<u64>,
-    pub marks: Vec<crate::prefs::JournalMark>,
+/// The bin at the end of a row of a journal (`id`, also its debug selector): `run` clears the
+/// row, which only leaves the list (`AppModel::hide_events`, `AppModel::clear_journal_entry`).
+pub fn clear_row(
+    id: String,
+    model: Entity<AppModel>,
+    run: impl Fn(&mut AppModel, &mut Context<AppModel>) + 'static,
+    p: &Palette,
+) -> Stateful<Div> {
+    icon_button(
+        id.clone(),
+        glyph_el(glyph::DELETE, 16.),
+        20.,
+        24.,
+        5.,
+        p.text_3,
+        p.red,
+        p,
+    )
+    .debug_selector(move || id)
+    .tooltip(tip(L("Clear entry", "Убрать запись")))
+    .on_click(move |_, _, cx| model.update(cx, |m, cx| run(m, cx)))
 }
 
-impl ClearJournal {
-    pub fn one(self, model: Entity<AppModel>, id: String, p: &Palette) -> Stateful<Div> {
-        icon_button(
-            id.clone(),
-            glyph_el(glyph::DELETE, 14.),
-            20.,
-            24.,
-            5.,
-            p.text_3,
-            p.red,
-            p,
-        )
-        .debug_selector(move || id)
-        .tooltip(tip(L("Clear entry", "Удалить запись")))
-        .on_click(move |_, _, cx| {
+/// «Очистить всё» of a journal: asks `question` first, with what clearing does and does not do
+/// (`text`), then `run` clears the rows that were shown when the button was drawn (new ones
+/// that come while the question is open stay).
+pub fn clear_all(
+    id: &'static str,
+    label: &'static str,
+    question: &'static str,
+    text: &'static str,
+    model: Entity<AppModel>,
+    run: crate::model::ToastRun,
+    p: &Palette,
+) -> Stateful<Div> {
+    use crate::views::session_ctl::{Confirm, ask};
+
+    btn(id, Btn::Caution, Size::Sm, Some(glyph::DELETE), label, false, p).on_click(
+        move |_, _, cx| {
+            let run = run.clone();
             model.update(cx, |m, cx| {
-                m.clear_journal(self.ids.clone(), self.marks.clone(), cx)
+                let question = Confirm {
+                    title: question.into(),
+                    text: text.into(),
+                    ok: L("Clear", "Очистить").into(),
+                    danger: true,
+                    other: None,
+                    run,
+                };
+                ask(m, question, cx);
             });
-        })
-    }
-
-    pub fn all(
-        self,
-        model: Entity<AppModel>,
-        id: &'static str,
-        label: &'static str,
-        question: &'static str,
-        p: &Palette,
-    ) -> Stateful<Div> {
-        use crate::views::session_ctl::{Confirm, ask};
-
-        btn(id, Btn::Caution, Size::Sm, Some(glyph::DELETE), label, false, p)
-            .on_click(move |_, _, cx| {
-                let selection = self.clone();
-                model.update(cx, |m, cx| {
-                    ask(m, Confirm {
-                        title: question.into(),
-                        text: L(
-                            "This cannot be undone. Your torrents, files and statistics will stay intact.",
-                            "Это действие нельзя отменить. Раздачи, файлы и статистика сохранятся.",
-                        ).into(),
-                        ok: L("Clear", "Очистить").into(),
-                        danger: true,
-                        other: None,
-                        run: Rc::new(move |m, cx| {
-                            m.clear_journal(selection.ids.clone(), selection.marks.clone(), cx);
-                        }),
-                    }, cx);
-                });
-            })
-    }
+        },
+    )
 }
 
 /// An icon button `visual` px to the eye on a `hit` px target: the target grows into the free

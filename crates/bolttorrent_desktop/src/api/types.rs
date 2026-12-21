@@ -483,7 +483,7 @@ pub struct Snapshot {
 /// What the speed charts show, as the engine keeps it.
 pub use bolttorrent_core::{ChartSpan, History, UploadDays, WindowShare};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum EventKind {
     AdapterLost,
     AdapterBack,
@@ -550,6 +550,8 @@ impl EventKind {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct EngineEvent {
+    /// The engine's handle on the row while it runs (its revision), for clearing it.
+    pub id: u64,
     pub at_unix: u64,
     pub kind: EventKind,
     pub info_hash: Option<String>,
@@ -557,6 +559,9 @@ pub struct EngineEvent {
     pub text: String,
     /// The tab an event belongs to; None for old entries and for events about the whole app.
     pub scope: Option<Kind>,
+    /// Cleared by the user from the journal's lists (Events, the side's journal, «Журнал» of
+    /// the torrents). The charts, Health, «Что починить» and the awards still count it.
+    pub hidden: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

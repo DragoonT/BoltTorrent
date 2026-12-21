@@ -6,12 +6,12 @@
 //! written here; every other key is kept as it is. The engine's own files next to it
 //! (config.toml, seeds.json) are never touched.
 
-use std::{collections::BTreeSet, path::PathBuf};
+use std::{collections::BTreeMap, path::PathBuf};
 
 use serde_json::{Map, Value};
 
 use crate::{
-    api::{ChartSpan, Kind, ThemePref},
+    api::{ChartSpan, EventKind, Kind, ThemePref},
     appearance::Appearance,
     i18n::Lang,
     layout::Layout,
@@ -44,60 +44,56 @@ pub struct Prefs {
     pub air: Option<bool>,
     /// The troubles the user hid in «Что починить» (`views::fixes::Fix::mute`).
     pub hidden_fixes: Vec<String>,
-    pub cleared_marks: BTreeSet<JournalMark>,
+    /// What the user cleared from the torrents' «Журнал», by info hash.
+    pub journal_cleared: BTreeMap<String, JournalCleared>,
     pub stats: StatsPrefs,
     /// How much time the speed charts show.
     pub charts: ChartPrefs,
 }
 
-/// Some journal rows come from torrent metadata, or are shared by every Air torrent.
-/// Keep just their keys so clearing one torrent never changes its stats or another journal.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
-pub struct JournalMark {
-    pub hash: String,
+/// What the user cleared from one torrent's «Журнал» (`views::details::journal`): every entry
+/// up to `upto` («Очистить всё») and single entries after it. It holds for this life of the
+/// torrent (`added`) and in its tab only: the window's Events, the charts, Health and the
+/// statistics keep everything. What no longer hides anything goes at each change
+/// (`AppModel::keep_journal_cleared`), so it stays a few lines per torrent.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct JournalCleared {
     pub added: u64,
-    pub row: JournalRow,
+    #[serde(default)]
+    pub upto: Option<u64>,
+    #[serde(default)]
+    pub rows: Vec<JournalKey>,
 }
 
-#[derive(
-    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
-)]
-pub enum JournalRow {
-    Added,
-    Copies(u32),
-    Downloaded(u64),
-    AdapterLost(u64, usize),
-    AdapterBack(u64, usize),
-}
+/// An entry of a torrent's journal over restarts: its kind, its second, and how many older
+/// entries of that kind share the second (two alike in one second stay two).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct JournalKey(pub EventKind, pub u64, pub u32);
 
-impl JournalMark {
-    /// The same milestone can appear as an engine event and as a row built from the torrent.
-    pub fn for_event(t: &crate::api::Torrent, e: &crate::api::EngineEvent) -> Option<Self> {
-        use crate::api::EventKind;
-        if e.at_unix < t.added_unix || e.info_hash.as_ref() != Some(&t.info_hash) {
-            return None;
-        }
-        let row = match e.kind {
-            EventKind::Added => JournalRow::Added,
-            EventKind::FirstCopy => JournalRow::Copies(1),
-            EventKind::Copies => JournalRow::Copies(e.text.parse().ok()?),
-            EventKind::DownloadDone => JournalRow::Downloaded(t.finished_unix?),
-            _ => return None,
-        };
-        Some(Self {
-            hash: t.info_hash.clone(),
-            added: t.added_unix,
-            row,
-        })
+impl JournalCleared {
+    pub fn hides(&self, key: &JournalKey) -> bool {
+        self.upto.is_some_and(|upto| key.1 <= upto) || self.rows.contains(key)
+    }
+
+    /// Without the single entries that `upto` covers or the journal has no more (`there`).
+    pub fn settle(&mut self, there: impl Fn(&JournalKey) -> bool) {
+        let upto = self.upto;
+        self.rows
+            .retain(|k| upto.is_none_or(|upto| k.1 > upto) && there(k));
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.upto.is_none() && self.rows.is_empty()
     }
 }
 
-pub fn save_cleared_marks(
+/// Keeps in window.json what was cleared from the torrents' journals (`Prefs::journal_cleared`).
+pub fn save_journal_cleared(
     path: &std::path::Path,
-    marks: &BTreeSet<JournalMark>,
+    cleared: &BTreeMap<String, JournalCleared>,
 ) -> anyhow::Result<()> {
     bolttorrent_services::update_window_json(path, |m| {
-        m.insert("cleared_journal_marks".into(), serde_json::json!(marks));
+        m.insert("journal_cleared".into(), serde_json::json!(cleared));
     })
 }
 
@@ -396,7 +392,7 @@ impl Prefs {
             locked: m.get("locked").and_then(Value::as_bool).unwrap_or_default(),
             air: m.get("vpn_seeding").and_then(Value::as_bool),
             hidden_fixes: object_key(&m, "hidden_troubles"),
-            cleared_marks: object_key(&m, "cleared_journal_marks"),
+            journal_cleared: object_key(&m, "journal_cleared"),
             stats: StatsPrefs {
                 flow: key("stats_flow").and_then(Flow::parse).unwrap_or_default(),
                 period: key("stats_period").map(str::to_owned),
@@ -437,7 +433,7 @@ impl Prefs {
         self.locked = false;
         self.air = None;
         self.hidden_fixes.clear();
-        self.cleared_marks.clear();
+        self.journal_cleared.clear();
         self.stats = StatsPrefs::default();
         self.charts = ChartPrefs::default();
     }
@@ -535,23 +531,32 @@ mod tests {
         assert_eq!(v["lang"], "ru");
     }
 
+    /// What was cleared from a torrent's journal comes back from window.json, hides what it
+    /// says, keeps only single entries past «Очистить всё» that are still there, and is not the
+    /// demo's.
     #[test]
-    fn cleared_journal_marks_are_scoped_to_one_lifetime_and_reset_for_demo() {
-        let mark = JournalMark {
-            hash: "aa".into(),
+    fn a_cleared_journal_is_kept_small_and_reset_for_the_demo() {
+        let up = JournalKey(EventKind::Upload, 50, 0);
+        let lost = JournalKey(EventKind::AdapterLost, 40, 1);
+        let cleared = JournalCleared {
             added: 10,
-            row: JournalRow::Copies(5),
+            upto: Some(30),
+            rows: vec![JournalKey(EventKind::Copies, 20, 0), up, lost],
         };
-        let saved = serde_json::json!({ "cleared_journal_marks": [&mark] });
+        let saved = serde_json::json!({ "journal_cleared": { "aa": &cleared } });
         let mut prefs = Prefs::from_json(&saved.to_string());
-        assert!(prefs.cleared_marks.contains(&mark));
-        assert!(
-            !prefs
-                .cleared_marks
-                .contains(&JournalMark { added: 11, ..mark })
-        );
+        let mut back = prefs.journal_cleared["aa"].clone();
+        assert_eq!(back, cleared);
+        assert!(back.hides(&JournalKey(EventKind::Added, 10, 0)));
+        assert!(back.hides(&lost));
+        assert!(!back.hides(&JournalKey(EventKind::AdapterLost, 40, 0)));
+        assert!(!back.hides(&JournalKey(EventKind::Upload, 60, 0)));
+        // The milestone is under «Очистить всё», the drop of the adapter has left the journal.
+        back.settle(|k| *k != lost);
+        assert_eq!(back.rows, [up]);
+        assert!(!back.is_empty());
         prefs.forget_use();
-        assert!(prefs.cleared_marks.is_empty());
+        assert!(prefs.journal_cleared.is_empty());
     }
 
     #[test]

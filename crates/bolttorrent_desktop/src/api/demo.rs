@@ -967,7 +967,7 @@ struct State {
     hist: HistF,
     /// The longer spans of the chart (`demo_trend.rs`).
     trend: bolttorrent_core::trend::Trend,
-    log: Vec<(u64, EngineEvent)>,
+    log: Vec<EngineEvent>,
     events_rev: u64,
     days: Vec<DayTotal>,
     settings: EngineSettings,
@@ -1410,17 +1410,16 @@ impl State {
                     None => (None, None),
                 };
                 st.events_rev += 1;
-                st.log.push((
-                    st.events_rev,
-                    EngineEvent {
-                        at_unix: now - ago,
-                        kind,
-                        info_hash,
-                        name,
-                        text: text.to_owned(),
-                        scope: Some(scope),
-                    },
-                ));
+                st.log.push(EngineEvent {
+                    id: st.events_rev,
+                    at_unix: now - ago,
+                    kind,
+                    info_hash,
+                    name,
+                    text: text.to_owned(),
+                    scope: Some(scope),
+                    hidden: false,
+                });
             };
             let t = find(&st, "Debian");
             ev(
@@ -1537,12 +1536,12 @@ impl State {
                 ev(&mut st, 95, EventKind::AdapterLost, NO_ADAPTER, None);
             }
             if scenario == Scenario::Plain {
-                st.log.retain(|(_, e)| e.scope != Some(Kind::Air));
+                st.log.retain(|e| e.scope != Some(Kind::Air));
             }
             if scenario == Scenario::Miles {
                 miles::set(&mut st);
             }
-            st.log.sort_by_key(|(_, e)| std::cmp::Reverse(e.at_unix));
+            st.log.sort_by_key(|e| std::cmp::Reverse(e.at_unix));
         }
 
         // The last 365 days, with exactly 23 consecutive upload days in the demo. The details
@@ -1905,15 +1904,19 @@ impl State {
             None => (None, None),
         };
         self.events_rev += 1;
-        let event = EngineEvent {
-            at_unix: self.now,
-            kind,
-            info_hash,
-            name,
-            text: text.to_owned(),
-            scope: Some(scope.unwrap_or(Kind::Air)),
-        };
-        self.log.insert(0, (self.events_rev, event));
+        self.log.insert(
+            0,
+            EngineEvent {
+                id: self.events_rev,
+                at_unix: self.now,
+                kind,
+                info_hash,
+                name,
+                text: text.to_owned(),
+                scope: Some(scope.unwrap_or(Kind::Air)),
+                hidden: false,
+            },
+        );
     }
 
     fn event(&mut self, kind: EventKind, text: &str, hash: &str) {
@@ -3131,7 +3134,6 @@ impl State {
         let back = self
             .log
             .iter()
-            .map(|(_, e)| e)
             .filter(|e| e.kind == EventKind::AdapterBack)
             .map(|e| e.at_unix)
             .min();
@@ -3517,15 +3519,18 @@ impl Backend for DemoBackend {
         self.now(|s| Ok((s.events_rev, s.log.clone())))
     }
 
-    fn clear_events(&self, ids: Vec<u64>) -> Call<()> {
+    fn hide_events(&self, ids: Vec<u64>, hidden: bool) -> Call<u64> {
         self.now(|s| {
             let ids: HashSet<_> = ids.into_iter().collect();
-            let before = s.log.len();
-            s.log.retain(|(id, _)| !ids.contains(id));
-            if s.log.len() != before {
+            let mut changed = false;
+            for e in s.log.iter_mut().filter(|e| ids.contains(&e.id)) {
+                changed |= e.hidden != hidden;
+                e.hidden = hidden;
+            }
+            if changed {
                 s.events_rev += 1;
             }
-            Ok(())
+            Ok(s.events_rev)
         })
     }
 
