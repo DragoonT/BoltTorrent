@@ -104,7 +104,13 @@ impl Engine {
         hashes: Vec<String>,
     ) -> impl Future<Output = anyhow::Result<Batch>> + Send + 'static + use<> {
         let sh = self.shared.clone();
-        self.on_rt(async move { sh.recheck_many(hashes).await })
+        self.on_rt(async move {
+            // An original a move of their files left goes now if it can.
+            for hash in &hashes {
+                sh.settle_left_now(hash).await;
+            }
+            sh.recheck_many(hashes).await
+        })
     }
 
     /// `remove` for many. With `delete_files`, a torrent of Air is refused and stays.

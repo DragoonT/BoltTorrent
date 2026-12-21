@@ -731,6 +731,7 @@ fn make_torrent(r: &mut Rng, hash_n: &mut u32, s: &Seed, now: u64) -> MockTorren
         sequential: s.name.starts_with("Kdenlive"),
         first_last_pieces: s.name.starts_with("Kdenlive"),
         final_folder: None,
+        note: None,
         share: limits::demo_share(intake, s.ratio),
         inactive_limit_mins: None,
         idle_secs: 0,

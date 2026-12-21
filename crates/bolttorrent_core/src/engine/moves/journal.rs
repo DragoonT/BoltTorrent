@@ -214,6 +214,29 @@ pub(super) fn path_of(data: &Path, hash: &str) -> PathBuf {
     data.join("moves").join(format!("{hash}.json"))
 }
 
+/// The extension of a manifest set aside (`Journal::set_aside`): `<hash>.<operation>.left`.
+const LEFT: &str = "left";
+
+/// An original of a moved file that is still in its old folder after the move was saved.
+pub(in crate::engine) struct Kept {
+    pub(in crate::engine) path: PathBuf,
+    /// Why it is there.
+    pub(in crate::engine) why: String,
+    /// Whether deleting it later may work (another program has it open, its drive is away);
+    /// else it is not known for the moved original any more, and is not deleted.
+    pub(in crate::engine) again: bool,
+}
+
+impl Kept {
+    fn again(path: PathBuf, why: String) -> Self {
+        Self {
+            path,
+            why,
+            again: true,
+        }
+    }
+}
+
 impl Journal {
     /// A move of all these files from `from`, as the moves before `begin_with` were written.
     #[cfg(test)]
@@ -343,10 +366,12 @@ impl Journal {
         Ok(())
     }
 
-    // A rename keeps its file ID. A copy gets a new ID, recorded before publication.
+    // A rename keeps its file ID. A copy gets a new ID, recorded before publication. Named by
+    // the move, not by the manifest's file: a manifest set aside keeps them (`set_aside`).
     pub(super) fn receipt(&self, n: usize, forward: bool) -> PathBuf {
-        self.path.with_extension(format!(
-            "{}.{n}.{}",
+        self.path.with_file_name(format!(
+            "{}.{}.{n}.{}",
+            self.hash,
             self.operation,
             if forward { "out" } else { "back" }
         ))
@@ -489,26 +514,119 @@ impl Journal {
     }
 
     /// After the list was saved with the files in their new folder: the originals of the copies
-    /// go, while each copy is there and the original is the file that was copied. False when
-    /// one of them could not be deleted (another program has it open): the manifest stays, so
-    /// that it is deleted later (`settle_saved`) and never left behind unaccounted for.
-    pub(in crate::engine) fn drop_originals(&self) -> bool {
-        let mut all = true;
+    /// go, while each copy is there and the original is the file that was copied. Returns the
+    /// originals that stay. One that could not be deleted (another program has it open) keeps
+    /// the manifest, so that it is deleted later (`settle_saved`) and never left behind
+    /// unaccounted for.
+    pub(in crate::engine) fn drop_originals(&self) -> Vec<Kept> {
+        self.drop_originals_but(&HashMap::new())
+    }
+
+    /// `drop_originals` but for the entries in `spared`: they stay, for the reason given
+    /// (`spared`).
+    fn drop_originals_but(&self, spared: &HashMap<usize, (String, bool)>) -> Vec<Kept> {
+        let mut kept = Vec::new();
         for (i, entry) in self.entries.iter().enumerate() {
             let src = self.source(entry).join(&entry.rel);
-            // A file renamed into place is not there any more.
-            let Ok(Some(now)) = Stamp::at(&src) else { continue };
-            let copy = Stamp::at(&self.to.join(&entry.rel)).ok().flatten();
-            let copied = copy.is_some_and(|c| self.our_copy(i, true, &c).unwrap_or(false));
-            if copied
-                && now.same_file(&entry.original)
-                && let Err(e) = fs::remove_file(&src)
-            {
-                tracing::debug!("The original of a moved file stays at {} for now: {e}", src.display());
-                all = false;
+            let now = match Stamp::at(&src) {
+                Ok(Some(now)) => now,
+                // A file renamed into place is not there any more.
+                Ok(None) => continue,
+                Err(e) => {
+                    kept.push(Kept::again(src, format!("{e:#}")));
+                    continue;
+                }
+            };
+            if !now.same_file(&entry.original) {
+                // Another file by that name: not this move's.
+                continue;
+            }
+            if let Some((why, again)) = spared.get(&i) {
+                kept.push(Kept {
+                    path: src,
+                    why: why.clone(),
+                    again: *again,
+                });
+                continue;
+            }
+            let copy = Stamp::at(&self.to.join(&entry.rel))
+                .and_then(|copy| match copy {
+                    Some(copy) => self.our_copy(i, true, &copy),
+                    None => Ok(false),
+                });
+            match copy {
+                Ok(true) => match fs::remove_file(&src) {
+                    Ok(()) => {}
+                    Err(e) => {
+                        tracing::debug!(
+                            "The original of a moved file stays at {} for now: {e}",
+                            src.display()
+                        );
+                        kept.push(Kept::again(src, e.to_string()));
+                    }
+                },
+                Ok(false) => kept.push(match self.drive_is_back(true) {
+                    // The copy's drive is away: it may be there again later.
+                    Err(away) => Kept::again(src, away.to_string()),
+                    Ok(()) => Kept {
+                        path: src,
+                        why: "its copy was renamed or moved since, so it is not deleted".into(),
+                        again: false,
+                    },
+                }),
+                Err(e) => kept.push(Kept::again(src, format!("{e:#}"))),
             }
         }
-        all
+        kept
+    }
+
+    /// The entries whose original is not to be deleted now, with the reason and whether that may
+    /// change (`Kept::again`): for good when the file has another name in the torrent now or
+    /// the download has it in that folder again; for now while the path is Air's or another
+    /// download's, or the torrent is not known.
+    fn spared(&self, shared: &Shared, seed: &Seed) -> HashMap<usize, (String, bool)> {
+        let mut spared = HashMap::new();
+        let meta = match shared.metainfo(&self.hash) {
+            Ok(meta) => meta,
+            Err(e) => {
+                for i in 0..self.entries.len() {
+                    spared.insert(i, (format!("{e:#}"), true));
+                }
+                return spared;
+            }
+        };
+        for (i, entry) in self.entries.iter().enumerate() {
+            let Some(file) = entry.file else { continue };
+            let named = meta.files.iter().find(|f| f.index == file).is_some_and(|f| {
+                crate::disk::both_names(&f.path.iter().collect::<PathBuf>()).contains(&entry.rel)
+            });
+            let source = self.source(entry);
+            let why = if !named {
+                ("the file has another name in the torrent now, so it is not deleted".to_owned(), false)
+            } else if seed.file_folder(file) == source {
+                ("the download has its file there again, so it is not deleted".to_owned(), false)
+            } else {
+                let only = crate::engine::paths::only_files(&meta, &[file].into());
+                match shared.check_download_paths(source, &only) {
+                    Ok(()) => continue,
+                    Err(e) => (format!("{e:#}"), true),
+                }
+            };
+            spared.insert(i, why);
+        }
+        spared
+    }
+
+    /// Takes the manifest of a saved move of single files out of the way of the next move of
+    /// the download, with its receipts, while originals of it stay that another program holds:
+    /// they are deleted later from there (`settle_left`).
+    pub(in crate::engine) fn set_aside(&mut self) -> anyhow::Result<()> {
+        ensure!(self.files.is_some(), "bug: only a move of single files is set aside");
+        let left = self.path.with_file_name(format!("{}.{}.{LEFT}", self.hash, self.operation));
+        fs::rename(&self.path, &left)
+            .with_context(|| format!("Could not rename {}", self.path.display()))?;
+        self.path = left;
+        Ok(())
     }
 
     /// `undo` of a move of single files while the download goes on: a file renamed into the new
@@ -799,7 +917,7 @@ impl Journal {
         for folder in [&self.from, &self.to].into_iter().chain(origins) {
             self.remove_half_copies(folder);
         }
-        if saved && self.files.is_some() && !self.drop_originals() {
+        if saved && self.files.is_some() && !self.drop_originals().is_empty() {
             // An original another program holds stays on the record, deleted later
             // (`settle_saved`).
             return Ok(());
@@ -889,26 +1007,99 @@ pub(super) fn recover(shared: &Shared, path: &Path) -> anyhow::Result<Option<Unf
     Ok(None)
 }
 
+/// What is left of a saved move of single files (`settle_saved`, `settle_left`).
+pub(in crate::engine) struct Settled {
+    /// The originals that stay in their old folder.
+    pub(in crate::engine) kept: Vec<Kept>,
+    /// Where its manifest is now, while one of them may still go (`Kept::again`).
+    pub(in crate::engine) record: Option<PathBuf>,
+}
+
 /// Ends a saved move of single files whose manifest was left: the originals that could not be
-/// deleted (`drop_originals`), or the manifest itself. True when nothing of it is left. Waits
-/// for the disk: not on an async thread.
-pub(in crate::engine) fn settle_saved(shared: &Shared, hash: &str) -> anyhow::Result<bool> {
+/// deleted (`drop_originals`), or the manifest itself. While an original may still go the
+/// manifest stays; with `let_go` it is set aside (`Journal::set_aside`), out of the way of the
+/// download's next move. Waits for the disk: not on an async thread.
+pub(in crate::engine) fn settle_saved(
+    shared: &Shared,
+    hash: &str,
+    let_go: bool,
+) -> anyhow::Result<Settled> {
     let path = path_of(&shared.data_dir, hash);
     if !path.try_exists()? {
-        return Ok(true);
+        return Ok(Settled {
+            kept: Vec::new(),
+            record: None,
+        });
     }
-    let journal = read(&path)?;
+    let mut journal = read(&path)?;
     let seed = shared.seed(hash)?;
     ensure!(
         journal.files.is_some() && journal.saved(&seed)?,
         "The move of {} was not saved",
         seed.shown_name()
     );
-    if !journal.drop_originals() {
-        return Ok(false);
+    let kept = journal.drop_originals_but(&journal.spared(shared, &seed));
+    if !kept.iter().any(|k| k.again) {
+        match journal.clear() {
+            Ok(()) => return Ok(Settled { kept, record: None }),
+            // Nothing is left to do but the manifest cannot go: out of the way at least.
+            Err(e) if let_go => {
+                if journal.set_aside().is_err() {
+                    return Err(e);
+                }
+            }
+            Err(e) => return Err(e),
+        }
+    } else if let_go {
+        journal.set_aside()?;
+    }
+    Ok(Settled {
+        kept,
+        record: Some(journal.path),
+    })
+}
+
+/// The manifests set aside (`Journal::set_aside`), with their downloads.
+pub(in crate::engine) fn left_records(data: &Path) -> Vec<(String, PathBuf)> {
+    let dir = data.join("moves");
+    let mut found = Vec::new();
+    for path in fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.path()) {
+        if path.extension().is_none_or(|x| x != LEFT) {
+            continue;
+        }
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        if let Some((hash, _)) = name.split_once('.') {
+            found.push((hash.to_owned(), path.clone()));
+        }
+    }
+    found
+}
+
+/// Deletes the originals a manifest set aside still names, now that another program may have
+/// let them go: the manifest goes once none of them may. Waits for the disk: not on an async
+/// thread.
+pub(in crate::engine) fn settle_left(shared: &Shared, path: &Path) -> anyhow::Result<Settled> {
+    let mut journal: Journal = serde_json::from_slice(&fs::read(path)?)
+        .with_context(|| format!("Unreadable move manifest: {}", path.display()))?;
+    ensure!(
+        journal.files.is_some()
+            && Id20::from_str(&journal.hash).is_ok()
+            && path.file_name().and_then(|n| n.to_str())
+                == Some(&format!("{}.{}.{LEFT}", journal.hash, journal.operation)),
+        "Invalid move manifest: {}",
+        path.display()
+    );
+    path.clone_into(&mut journal.path);
+    let seed = shared.seed(&journal.hash)?;
+    let kept = journal.drop_originals_but(&journal.spared(shared, &seed));
+    if kept.iter().any(|k| k.again) {
+        return Ok(Settled {
+            kept,
+            record: Some(journal.path),
+        });
     }
     journal.clear()?;
-    Ok(true)
+    Ok(Settled { kept, record: None })
 }
 
 /// The folders of a move that could not be recovered: the old one, the new one.

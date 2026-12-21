@@ -256,6 +256,9 @@ pub struct TorrentRow {
     pub final_folder: Option<PathBuf>,
     /// Intake: the folder some of its files are in for a while, not `folder` (`Seed::split`).
     pub apart_folder: Option<PathBuf>,
+    /// Something the user has to see to that does not stop the download: an original of a
+    /// moved file that could not be deleted, where it is and why. In the events as well.
+    pub note: Option<String>,
     /// The torrent's own choice for each share limit (global, none or its own value).
     /// `ratio_limit` and `seed_time_limit_mins` are the limits in effect.
     pub share: crate::share::SeedLimits,

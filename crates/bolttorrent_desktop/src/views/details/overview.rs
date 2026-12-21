@@ -167,6 +167,20 @@ impl DetailsView {
                     .child(crate::present::engine_text(e)),
             );
         }
+        if let Some(note) = &t.note {
+            // It does not stop the download: said like a warning, not an error.
+            body = body.child(
+                div()
+                    .mb(px(10.))
+                    .py(px(10.))
+                    .px(px(12.))
+                    .rounded(crate::theme::r(8.))
+                    .bg(ui::mix_over(p.amber, gpui_kit::transparent_black(), 0.12))
+                    .text_color(p.text)
+                    .text_size(crate::theme::fs(13.))
+                    .child(crate::present::engine_text(note)),
+            );
+        }
         body = body
             .child(
                 div()

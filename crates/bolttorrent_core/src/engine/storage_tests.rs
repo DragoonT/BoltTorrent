@@ -1326,6 +1326,150 @@ async fn a_left_original_is_settled_by_one_at_a_time() {
     }
 }
 
+/// An original another program keeps open after its file was copied to another drive is tried
+/// a few times. Then the row and the events name it, the download's other files move again, it
+/// is tried later and after a restart, and checking the download again deletes it at once when
+/// it is free. The list and the copy agree all along. Before, every later move of the download
+/// waited without a word for as long as the program held the file.
+#[cfg(windows)]
+#[tokio::test]
+async fn an_original_that_stays_is_told_and_holds_up_no_other_move() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (engine, hash, _layout) = still_downloading(root).await;
+    let (inc, home) = (root.join("inc/m"), root.join("dl/m"));
+    crate::disk::OTHER_DRIVE.lock().push(home.clone());
+    let original = inc.join("a");
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(1) // FILE_SHARE_READ only
+        .open(&original)
+        .unwrap();
+    let job = |i: usize| files::FileMove {
+        hash: hash.clone(),
+        files: [i].into(),
+        from: inc.clone(),
+        to: home.clone(),
+    };
+    let named = original.display().to_string();
+    let told = |engine: &Engine| {
+        let events = engine.events();
+        let of = |e: &&Event| e.kind == EventKind::TorrentError && e.text.contains(&named);
+        events.iter().filter(of).count()
+    };
+    let note = |engine: &Engine| {
+        engine.shared.publish();
+        engine.snapshot().torrents[0].note.clone()
+    };
+    let moves = engine.data_dir().join("moves");
+    let manifests = || -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(&moves)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.ends_with(".json") || n.ends_with(".left"))
+            .collect();
+        names.sort();
+        names
+    };
+    let sh = &engine.shared;
+    sh.try_move_files(&job(0)).await.unwrap();
+    for _ in 1..files::LEFTOVER_TRIES {
+        assert!(sh.settle_leftover(&hash, true).await.is_err(), "the others wait a while");
+    }
+    assert_eq!((note(&engine), told(&engine)), (None, 0));
+    sh.settle_leftover(&hash, true).await.unwrap();
+    let text = note(&engine).expect("on the row");
+    assert!(text.contains(&named) && text.contains("Check again"), "{text}");
+    assert_eq!(told(&engine), 1);
+    assert!(!journal::path_of(engine.data_dir(), &hash).exists());
+    assert_eq!(manifests().len(), 1, "set aside: {:?}", manifests());
+    assert!(manifests()[0].ends_with(".left"));
+    // The other files move, and the list has the copy.
+    sh.try_move_files(&job(1)).await.unwrap();
+    let seed = sh.seed(&hash).unwrap();
+    assert_eq!((seed.file_folder(0), seed.file_folder(1)), (home.as_path(), home.as_path()));
+    assert_eq!(fs::read(home.join("a")).unwrap(), b"a");
+    assert!(original.exists());
+    // Tried again while it is held: told once.
+    sh.settle_left_now(&hash).await;
+    assert!(original.exists() && note(&engine).is_some());
+    assert_eq!(told(&engine), 1);
+
+    // After a restart it is tried again and told again.
+    drop(engine);
+    let engine = offline(root);
+    engine.shared.settle_left_now(&hash).await;
+    assert!(original.exists() && note(&engine).is_some());
+    assert_eq!(manifests().len(), 1);
+    // Free now: checking the download again deletes it (the check itself needs a session).
+    drop(held);
+    let _ = engine.recheck(&hash).await;
+    assert!(!original.exists());
+    assert_eq!(note(&engine), None);
+    assert!(manifests().is_empty(), "{:?}", manifests());
+    assert_eq!(fs::read_dir(&moves).unwrap().count(), 0, "no receipt is left");
+    assert_eq!(fs::read(home.join("a")).unwrap(), b"a");
+    assert_eq!(engine.shared.seed(&hash).unwrap().file_folder(0), home);
+    crate::disk::OTHER_DRIVE.lock().retain(|d| d != &home);
+}
+
+/// The manifest of a saved move that cannot be deleted, nor put aside (another program has it
+/// open): after a few tries the row and the events say so, and checking the download again ends
+/// it at once once it is free. Before, the download's moves waited without a word.
+#[cfg(windows)]
+#[tokio::test]
+async fn a_manifest_that_cannot_go_is_told() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (engine, hash, _layout) = still_downloading(root).await;
+    let sh = &engine.shared;
+    let (inc, home) = (root.join("inc/m"), root.join("dl/m"));
+    crate::disk::OTHER_DRIVE.lock().push(home.clone());
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(1) // FILE_SHARE_READ only
+        .open(inc.join("a"))
+        .unwrap();
+    let job = |i: usize| files::FileMove {
+        hash: hash.clone(),
+        files: [i].into(),
+        from: inc.clone(),
+        to: home.clone(),
+    };
+    sh.try_move_files(&job(0)).await.unwrap();
+    let manifest = journal::path_of(engine.data_dir(), &hash);
+    let open = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(1) // FILE_SHARE_READ only
+        .open(&manifest)
+        .unwrap();
+    drop(held);
+    let note = || {
+        sh.publish();
+        engine.snapshot().torrents[0].note.clone()
+    };
+    for _ in 0..files::LEFTOVER_TRIES {
+        assert!(sh.settle_leftover(&hash, true).await.is_err());
+    }
+    assert!(!inc.join("a").exists(), "the original went");
+    let text = note().expect("on the row");
+    assert!(text.starts_with("A move of its files cannot be ended") && text.contains("Check again"), "{text}");
+    let told = engine.events().iter().filter(|e| e.text == text).count();
+    assert_eq!(told, 1);
+    assert!(sh.try_move_files(&job(1)).await.is_err(), "its slot is taken");
+    drop(open);
+    sh.settle_left_now(&hash).await;
+    assert_eq!(note(), None);
+    assert!(!manifest.exists());
+    sh.try_move_files(&job(1)).await.unwrap();
+    assert_eq!(sh.seed(&hash).unwrap().file_folder(1), home);
+    crate::disk::OTHER_DRIVE.lock().retain(|d| d != &home);
+}
+
 /// A single file kept apart that cannot follow a new folder of its download (a file of that
 /// name is there) waits like any failed move: the worker does not try it again at once, over
 /// and over.

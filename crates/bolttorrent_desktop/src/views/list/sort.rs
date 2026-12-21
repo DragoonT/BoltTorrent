@@ -538,6 +538,7 @@ pub(crate) mod tests {
             sequential: false,
             first_last_pieces: false,
             final_folder: None,
+            note: None,
             share: crate::api::SeedLimits::default(),
             inactive_limit_mins: None,
             idle_secs: 0,
