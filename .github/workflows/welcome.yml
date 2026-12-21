@@ -1,0 +1,41 @@
+name: Welcome
+
+# Someone's first issue or first pull request here gets one note saying what happens next.
+# pull_request_target runs this file as it is in the repository and never checks out the pull request's code;
+# the script reads only numbers and logins from the event.
+on:
+  issues:
+    types: [opened]
+  pull_request_target:
+    types: [opened]
+
+permissions:
+  issues: write
+  pull-requests: write
+
+jobs:
+  welcome:
+    if: github.actor != github.repository_owner
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const isPr = Boolean(context.payload.pull_request);
+            const item = isPr ? context.payload.pull_request : context.payload.issue;
+            const author = item.user.login;
+            const earlier = await github.rest.search.issuesAndPullRequests({
+              q: `repo:${owner}/${repo} author:${author} ${isPr ? "is:pr" : "is:issue"}`,
+            });
+            if (earlier.data.items.some((i) => i.number !== item.number)) return;
+            const body = isPr
+              ? "Thanks for your first pull request to BoltTorrent! What happens next: the maintainer reviews it, " +
+                "usually within a week. The history on GitHub is one commit per release, so when your change ships " +
+                "this pull request is closed rather than merged. Your commits keep your name, and the release " +
+                "commit lists you as a co-author."
+              : "Thanks for opening this issue! BoltTorrent is made by one person, who reads new issues once or " +
+                "twice a week. The status at the top of the issue shows where it stands: Backlog until someone " +
+                "picks it up, In progress while it is being worked on, In review when it is done in the code, and " +
+                "Done once a version with it is out.";
+            await github.rest.issues.createComment({ owner, repo, issue_number: item.number, body });
