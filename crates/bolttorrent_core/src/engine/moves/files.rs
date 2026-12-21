@@ -17,6 +17,9 @@ use journal::{Journal, Planned};
 /// How long a left original waits before it is tried again.
 const LEFTOVER_RETRY: Duration = Duration::from_secs(30);
 
+/// A download and its file moved by itself, or None for the files that follow its folder.
+type FailureKey = (String, Option<usize>);
+
 /// The files of one download to move now, all from one folder to another.
 pub(in crate::engine) struct FileMove {
     pub(super) hash: String,
@@ -28,7 +31,7 @@ pub(in crate::engine) struct FileMove {
 impl FileMove {
     /// What its failures are counted for: the file moved by itself, or (None) the files that
     /// follow a new folder of the download.
-    fn key(&self) -> (String, Option<usize>) {
+    fn key(&self) -> FailureKey {
         let file = match self.files.len() {
             1 => self.files.first().copied(),
             _ => None,
@@ -43,7 +46,7 @@ pub(in crate::engine) struct FileMoves {
     worker: AtomicBool,
     /// Failed moves by download and file (`FileMove::key`): when it is tried again, failures so
     /// far. A file another program holds does not hold up the other files.
-    failures: Mutex<HashMap<(String, Option<usize>), (Instant, u32)>>,
+    failures: Mutex<HashMap<FailureKey, (Instant, u32)>>,
     /// Downloads whose last move of single files left its manifest: when that is tried again.
     leftovers: Mutex<HashMap<String, Instant>>,
     /// `path_key` of the folders compared, so that a tick does not ask the disk (a sleeping
