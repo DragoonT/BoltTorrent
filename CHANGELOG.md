@@ -9,6 +9,16 @@ commit that makes the change; tools/release.ps1 gives it the version and the dat
 its cover and a link to its story (docs/releases), then the items under "###" headings. bolttorrent-sign puts the
 items into the signed update file. -->
 
+## Next
+
+### New
+
+- A long start says how far it got: while a big list of downloads loads, the title bar, the status bar, the tray icon and the Web API (`bolt_loading` in `transfer/info`) show "Loading torrents 1250 / 3163" instead of a bare "Starting".
+
+### Fixed
+
+- While a big list of downloads loads, the window and the Web API no longer freeze on the first second of the start, and seeding through the VPN starts first instead of waiting for every download.
+
 ## 2.4.1 — 2026-12-19
 
 ![BoltTorrent 2.4.1: fresh parts](docs/media/releases/2.4.1/cover.png)

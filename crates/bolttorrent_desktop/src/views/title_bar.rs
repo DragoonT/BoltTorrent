@@ -24,7 +24,7 @@ use crate::{
     i18n::{L, Lang, lang},
     model::{AppModel, SettingsSection},
     motion,
-    present::engine_text,
+    present::{engine_text, loading_short, loading_text},
     tabs::TabId,
     theme::{self, Palette, glyph, size},
     views::{
@@ -360,11 +360,15 @@ fn pill(p: &Palette, m: &AppModel) -> Pill {
                     Some(IntakeLink::Starting { reason }) => engine_text(reason),
                     _ => String::new(),
                 };
-                wait(
-                    L("Starting downloads…", "Запускаем загрузки…"),
-                    L("Starting…", "Запуск…"),
-                    reason,
-                )
+                // A long list takes minutes to attach: how far it got, in the pill itself.
+                match snap.and_then(|s| s.loading).filter(|l| l.kind == Kind::Intake) {
+                    Some(l) => wait(&loading_text(&l), &loading_short(&l), reason),
+                    None => wait(
+                        L("Starting downloads…", "Запускаем загрузки…"),
+                        L("Starting…", "Запуск…"),
+                        reason,
+                    ),
+                }
             }
             Some(IntakeLink::Error { reason }) => tinted(
                 p.red,

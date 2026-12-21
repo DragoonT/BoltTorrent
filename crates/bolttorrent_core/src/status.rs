@@ -294,6 +294,19 @@ pub struct Snapshot {
     pub notice: Option<String>,
     /// IP ranges of the loaded blocklist (`settings.blocklist`); 0 when none is loaded.
     pub blocklist_count: usize,
+    /// A session that is starting attaches its list one torrent after another: how far it got.
+    /// None once the list is attached.
+    pub loading: Option<Loading>,
+}
+
+/// The list of one network being attached to its starting session. On a list of thousands of
+/// torrents on hard disks this takes minutes, and without it the window only says "starting".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Loading {
+    pub kind: Kind,
+    /// Torrents attached (or found unusable) so far.
+    pub done: usize,
+    pub total: usize,
 }
 
 impl Snapshot {
@@ -315,6 +328,7 @@ impl Snapshot {
             updated: SystemTime::now(),
             notice: None,
             blocklist_count: 0,
+            loading: None,
         }
     }
 }

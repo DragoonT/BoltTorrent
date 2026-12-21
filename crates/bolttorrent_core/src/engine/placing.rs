@@ -537,6 +537,11 @@ impl Shared {
 
     async fn set_save_path(self: &Arc<Self>, path: Option<PathBuf>) -> anyhow::Result<()> {
         let path = path.filter(|p| !p.as_os_str().is_empty() && p.is_absolute());
+        // Asked again on every start with the same folder: answered without waiting for the
+        // lock, which a starting session holds for minutes (the Web UI waited for it).
+        if self.store.lock().settings.adding.save_path == path {
+            return Ok(());
+        }
         let before = self.auto_folders();
         let had = {
             let _guard = self.op_lock.lock().await;

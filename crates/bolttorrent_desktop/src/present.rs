@@ -1,7 +1,7 @@
 //! How a torrent reads in the list: its colour and its one-line story (ui/src/app/present.ts).
 
 use crate::{
-    api::{ContentHint, EngineEvent, EventKind, Kind, StateName, Torrent},
+    api::{ContentHint, EngineEvent, EventKind, Kind, Loading, StateName, Torrent},
     format::{bytes, count, duration, percent, ratio},
     i18n::{L, Lang, lang},
     theme::glyph,
@@ -300,6 +300,21 @@ pub fn human_error(text: &str) -> String {
         ));
     }
     say(&engine_text(rest))
+}
+
+/// A starting session attaching its list (issue #12): the title bar, the status bar, the big
+/// card and the tray say it so a long start does not look like a hang.
+pub fn loading_text(l: &Loading) -> String {
+    let (done, total) = (l.done.min(l.total), l.total);
+    match lang() {
+        Lang::En => format!("Loading torrents {done} / {total}"),
+        Lang::Ru => format!("Загружаем торренты: {done} из {total}"),
+    }
+}
+
+/// Its short form, for a narrow title bar: «1250 / 3163».
+pub fn loading_short(l: &Loading) -> String {
+    format!("{} / {}", l.done.min(l.total), l.total)
 }
 
 /// What the engine said (an error, a notice), in the reader's words. The engine writes

@@ -1938,6 +1938,25 @@ fn an_adapter_counts_as_chosen_once_it_was_set_up(cx: &mut TestAppContext) {
     assert!(w.cx.debug_bounds("air-need-pick").is_none());
 }
 
+/// While the download session attaches a long list, the title bar says how far it got instead
+/// of a bare «Starting» (issue #12).
+#[gpui_kit::test]
+fn a_long_start_says_how_many_torrents_are_loaded(cx: &mut TestAppContext) {
+    let mut w = open_with(
+        cx,
+        Look::Tablo,
+        Scenario::Loading,
+        Prefs::default(),
+        StartOptions::default(),
+    );
+    w.update_model(|m, cx| m.set_mode(Kind::Intake, cx));
+    w.settle();
+    let loading = w.read(|m| m.snap.as_ref().and_then(|s| s.loading));
+    assert_eq!(loading.map(|l| (l.done, l.total)), Some((1250, 3163)));
+    let [label, _] = w.read(crate::views::title_bar::pill_words);
+    assert!(label.contains("1250") && label.contains("3163"), "{label}");
+}
+
 /// The empty Intake says where downloads go and how much room is left; «Изменить» asks for a
 /// folder and saves it with «Отменить» in the toast. Both looks.
 #[gpui_kit::test]

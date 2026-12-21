@@ -478,6 +478,17 @@ pub struct Snapshot {
     pub settings: EngineSettings,
     pub sample: Option<Sample>,
     pub events_rev: u64,
+    /// A session that is starting attaches its list: how far it got. None once it is attached.
+    pub loading: Option<Loading>,
+}
+
+/// The list of one network being attached to its starting session (thousands of torrents take
+/// minutes).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Loading {
+    pub kind: Kind,
+    pub done: u64,
+    pub total: u64,
 }
 
 /// What the speed charts show, as the engine keeps it.

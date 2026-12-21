@@ -52,9 +52,9 @@ use crate::{
     config::{Config, EXAMPLE_DIR},
     preflight::{Analysis, Metainfo, analyze_metainfo, validate_component},
     status::{
-        AirReach, DhtStats, Event, EventKind, FileRow, History, IntakeLink, Link, PeerDetail,
-        PeerRow, RemovedTracker, SeedState, SessionStats, Snapshot, TorrentInfo, TorrentRow,
-        TrackerListRow, TrackerRow, WindowShare, host_of, sanitize,
+        AirReach, DhtStats, Event, EventKind, FileRow, History, IntakeLink, Link, Loading,
+        PeerDetail, PeerRow, RemovedTracker, SeedState, SessionStats, Snapshot, TorrentInfo,
+        TorrentRow, TrackerListRow, TrackerRow, WindowShare, host_of, sanitize,
     },
     store::{
         Category, DailyArchive, DayPeak, DayTotals, EncryptionMode, EngineSettings, FilePriority,
@@ -222,6 +222,8 @@ struct View {
     air_up_since_unix: Option<u64>,
     intake_binding: Option<IntakeBinding>,
     sessions: Sessions,
+    /// `restore` attaching a list: shown while the session is not up yet.
+    loading: Option<Loading>,
 }
 
 #[derive(Clone, Default)]
@@ -508,6 +510,7 @@ impl Engine {
                 air_up_since_unix: None,
                 intake_binding: None,
                 sessions: Sessions::default(),
+                loading: None,
             }),
             op_lock: tokio::sync::Mutex::new(()),
             snap_tx,
@@ -1632,6 +1635,9 @@ async fn supervise(sh: Arc<Shared>) {
         let sh = sh.clone();
         async move { sh.keep_blocklist().await }
     });
+    // Air first: its list is the user's own releases and short, while Intake may attach
+    // thousands of torrents, and Air's seeding waited for all of them.
+    sh.check_link().await;
     sh.check_intake().await;
     let period = Duration::from_millis(sh.cfg.check_interval_ms.max(100));
     let mut check = tokio::time::interval(period);
@@ -1663,6 +1669,10 @@ async fn supervise(sh: Arc<Shared>) {
 /// How often the chart's long history is written: losing the last minutes of it to a power cut
 /// costs little.
 const TREND_EVERY: Duration = Duration::from_secs(600);
+
+/// How long the once-a-second look waits for a command or a starting session to let go of
+/// `op_lock` before it gives up this second and only publishes.
+const TICK_LOCK_WAIT: Duration = Duration::from_millis(400);
 
 /// Whether the computer slept during a wait of `period` (a clock set forward looks the same and
 /// does no harm).
@@ -2841,7 +2851,14 @@ impl Shared {
         // Only the queue is allowed to start it.
         let conflicts = self.saved_download_conflicts(&seeds);
         let _air_files = (kind == Kind::Intake).then(|| self.remember_air_files());
-        for seed in &seeds {
+        let total = seeds.len();
+        // Published by the background loop twice a second, which needs no lock held here.
+        self.view.lock().loading = Some(Loading {
+            kind,
+            done: 0,
+            total,
+        });
+        for (i, seed) in seeds.iter().enumerate() {
             if let Some(path) = conflicts.get(&seed.info_hash) {
                 self.record_fault(
                     seed,
@@ -2850,12 +2867,16 @@ impl Shared {
                         path.display()
                     ),
                 );
-                continue;
+            } else {
+                self.attach(session, seed, Vec::new(), false).await;
             }
-            self.attach(session, seed, Vec::new(), false).await;
+            if let Some(loading) = &mut self.view.lock().loading {
+                loading.done = i + 1;
+            }
         }
         self.collect(kind, session);
         self.reconcile(kind, Some(session)).await;
+        self.view.lock().loading = None;
     }
 
     fn reset_observations(&self, kind: Kind) {
@@ -4473,7 +4494,15 @@ impl Shared {
     }
 
     async fn tick(self: &Arc<Self>) {
-        let _guard = self.op_lock.lock().await;
+        // A session that starts holds the lock while it attaches its whole list: minutes on
+        // thousands of torrents. Waiting for it here stopped the loop that publishes, and the
+        // window and the Web API showed the first second of the start all that time. A short
+        // command is waited for; a long one costs this second's look, and the window still
+        // gets the snapshot.
+        let Ok(_guard) = tokio::time::timeout(TICK_LOCK_WAIT, self.op_lock.lock()).await else {
+            self.publish();
+            return;
+        };
         let sessions = self.view.lock().sessions.clone();
         let mut changed = false;
         for kind in [Kind::Air, Kind::Intake] {
@@ -4906,13 +4935,14 @@ impl Shared {
         previous: &PeerUploadSamples,
         samples: &mut PeerUploadSamples,
     ) -> Snapshot {
-        let (link, intake_link, sessions, up_since_unix) = {
+        let (link, intake_link, sessions, up_since_unix, loading) = {
             let v = self.view.lock();
             (
                 v.link.clone(),
                 v.intake_link.clone(),
                 v.sessions.clone(),
                 v.air_up_since_unix,
+                v.loading,
             )
         };
         let now = SystemTime::now();
@@ -5162,6 +5192,7 @@ impl Shared {
                 .lock()
                 .as_ref()
                 .map_or(0, |(_, list)| list.len()),
+            loading,
         }
     }
 }
@@ -5771,6 +5802,33 @@ mod tests {
         let store = Store::load(path).unwrap();
         assert_eq!(store.seeds[0].copy_marks, expected);
         assert!(store.seeds[0].copy_marks_since.is_some());
+    }
+
+    /// A starting session holds `op_lock` while it attaches its list, minutes on thousands of
+    /// torrents. The once-a-second look must not wait for it: it stood in the loop that
+    /// publishes, and the window and the Web API saw nothing new all that time (issue #11).
+    #[tokio::test]
+    async fn the_look_does_not_wait_for_a_long_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = Config {
+            data_dir: Some(dir.path().into()),
+            ..Config::default()
+        };
+        let probe = Arc::new(crate::SystemProbe::new(config.interface.clone()));
+        let engine =
+            Engine::start_offline(config, probe, tokio::runtime::Handle::current()).unwrap();
+        let sh = engine.shared.clone();
+        let _start = sh.op_lock.lock().await;
+        sh.view.lock().loading = Some(Loading {
+            kind: Kind::Intake,
+            done: 7,
+            total: 3163,
+        });
+        tokio::time::timeout(Duration::from_secs(5), sh.tick())
+            .await
+            .expect("the look waited for the start");
+        let loading = engine.snapshot().loading;
+        assert_eq!(loading.map(|l| (l.done, l.total)), Some((7, 3163)));
     }
 
     /// Versions up to 2.3 marked no milestone past a thousand: the first start of a newer one

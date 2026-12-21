@@ -341,15 +341,19 @@ pub async fn wait_until<F: FnMut() -> bool>(what: &str, secs: u64, mut cond: F) 
     panic!("timed out waiting for: {what}");
 }
 
+/// Air is up, and Intake has had its start (up or failed). Air starts first since the long
+/// Intake list no longer holds it up, so Intake may still be starting when Air is up.
 pub async fn wait_link(engine: &Engine) {
     let end = Instant::now() + Duration::from_secs(15);
     while Instant::now() < end {
-        if engine.snapshot().link.is_up() {
+        let snap = engine.snapshot();
+        if snap.link.is_up() && !matches!(snap.intake_link, IntakeLink::Starting { .. }) {
             return;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    panic!("the link did not come up: {:?}", engine.snapshot().link);
+    let snap = engine.snapshot();
+    assert!(snap.link.is_up(), "the link did not come up: {:?}", snap.link);
 }
 
 pub fn intake_port(engine: &Engine) -> u16 {

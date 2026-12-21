@@ -207,9 +207,15 @@ impl ClassicView {
                     L("Connected", "Подключено").to_owned(),
                     *listen_port,
                 ),
-                IntakeLink::Starting { .. } => {
-                    (false, true, L("Starting…", "Запуск…").to_owned(), None)
-                }
+                IntakeLink::Starting { .. } => (
+                    false,
+                    true,
+                    match s.loading.filter(|l| l.kind == Kind::Intake) {
+                        Some(l) => crate::present::loading_text(&l),
+                        None => L("Starting…", "Запуск…").to_owned(),
+                    },
+                    None,
+                ),
                 IntakeLink::Error { .. } => (
                     false,
                     false,

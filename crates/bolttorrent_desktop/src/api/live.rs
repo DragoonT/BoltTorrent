@@ -1007,6 +1007,11 @@ fn convert_snapshot(
             disk: p.disk,
         }),
         events_rev: s.events_rev,
+        loading: s.loading.map(|l| Loading {
+            kind: l.kind.into(),
+            done: l.done as u64,
+            total: l.total as u64,
+        }),
     }
 }
 
