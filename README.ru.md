@@ -11,7 +11,7 @@
 **Быстрый торрент-клиент для Windows и macOS со всем, к чему привыкли в qBittorrent,<br>
 и с его веб-интерфейсом. А свои торренты он умеет раздавать только через VPN.**
 
-<a href="https://github.com/Piwqust/BoltTorrent/releases/latest/download/bolttorrent-setup.exe"><img src="docs/media/ru/download-windows.svg" alt="Скачать для Windows" height="72"></a>&nbsp;&nbsp;<a href="https://github.com/Piwqust/BoltTorrent/releases/latest/download/bolttorrent-macos-universal.dmg"><img src="docs/media/ru/download-macos.svg" alt="Скачать для macOS" height="72"></a>
+<a href="https://github.com/Piwqust/BoltTorrent/releases/latest/download/bolttorrent-setup.exe"><img src="docs/media/ru/download-windows.svg" alt="Скачать для Windows" height="72"></a>&nbsp;&nbsp;<a href="#на-маке"><img src="docs/media/ru/download-macos.svg" alt="Скачать для macOS" height="72"></a>
 
 [Скачать](../../releases/latest) · [Возможности](#возможности) · [Раздача через VPN](#раздача-через-vpn) · [Снимки](#поближе) · [Обновления](#обновления) · [Вопросы](#вопросы-и-ответы) · [Что нового](CHANGELOG.ru.md) · [English](README.md)
 
@@ -381,8 +381,10 @@ UDP-трекеров через I2P; статистики кеша чтения 
 
 ### На Маке
 
-1. Скачайте [`bolttorrent-macos-universal.dmg`](../../releases/latest/download/bolttorrent-macos-universal.dmg) (Apple silicon и
-   Intel в одном файле), откройте его и перетащите BoltTorrent в **Программы**.
+1. В меню Apple откройте **Об этом Mac**. Для чипа Apple серии M скачайте
+   [Apple silicon (arm64)](../../releases/latest/download/bolttorrent-macos-arm64.dmg), для процессора Intel —
+   [Intel (x86_64)](../../releases/latest/download/bolttorrent-macos-x86_64.dmg).
+   Откройте образ диска и перетащите BoltTorrent в **Программы**.
 2. Откройте программу. Apple её пока не заверила, поэтому macOS остановит первый запуск: откройте
    **Системные настройки → Конфиденциальность и безопасность** и нажмите **Всё равно открыть**.
 3. Если macOS спросит, разрешите входящие подключения и поиск устройств в локальной сети: второе нужно,
@@ -584,7 +586,7 @@ powershell -ExecutionPolicy Bypass -File tools\make-setup.ps1
 
 ```sh
 tools/mac/build.sh            # dist/mac/BoltTorrent.app для этого Мака
-tools/mac/build.sh --universal --dmg    # образ диска, как в выпуске
+tools/mac/build.sh --dmg      # образ для этого Мака (можно указать --arch arm64 или --arch x86_64)
 tools/mac/install.sh          # ставит программу в «Программы» и запускает
 ```
 

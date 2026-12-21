@@ -11,7 +11,7 @@
 **A fast BitTorrent client for Windows and macOS with what qBittorrent users are used to,<br>
 its Web UI included. Publish torrents of your own? It can seed those only through your VPN.**
 
-<a href="https://github.com/Piwqust/BoltTorrent/releases/latest/download/bolttorrent-setup.exe"><img src="docs/media/download-windows.svg" alt="Download for Windows" height="72"></a>&nbsp;&nbsp;<a href="https://github.com/Piwqust/BoltTorrent/releases/latest/download/bolttorrent-macos-universal.dmg"><img src="docs/media/download-macos.svg" alt="Download for macOS" height="72"></a>
+<a href="https://github.com/Piwqust/BoltTorrent/releases/latest/download/bolttorrent-setup.exe"><img src="docs/media/download-windows.svg" alt="Download for Windows" height="72"></a>&nbsp;&nbsp;<a href="#on-a-mac"><img src="docs/media/download-macos.svg" alt="Download for macOS" height="72"></a>
 
 [Download](../../releases/latest) · [Features](#features) · [Seeding through a VPN](#seeding-through-a-vpn) · [Screens](#a-closer-look) · [Updates](#updates) · [FAQ](#faq) · [What's new](CHANGELOG.md) · [Русский](README.ru.md)
 
@@ -379,8 +379,9 @@ Seeds and settings live in `%APPDATA%\bolttorrent` and survive updates and unins
 
 ### On a Mac
 
-1. Download [`bolttorrent-macos-universal.dmg`](../../releases/latest/download/bolttorrent-macos-universal.dmg)
-   (Apple silicon and Intel in one), open it and drag BoltTorrent into **Applications**.
+1. Check **Apple menu → About This Mac**. Download [Apple silicon (arm64)](../../releases/latest/download/bolttorrent-macos-arm64.dmg)
+   for an Apple M-series chip or [Intel (x86_64)](../../releases/latest/download/bolttorrent-macos-x86_64.dmg)
+   for an Intel processor. Open the disk image and drag BoltTorrent into **Applications**.
 2. Open it. The app is not notarized by Apple yet, so macOS stops the first start: open **System Settings →
    Privacy & Security** and press **Open Anyway**.
 3. If macOS asks, let BoltTorrent accept incoming connections and find devices on the local network: the
@@ -583,7 +584,7 @@ On a Mac you need Xcode 26 or later and Rust:
 
 ```sh
 tools/mac/build.sh            # dist/mac/BoltTorrent.app for this Mac
-tools/mac/build.sh --universal --dmg    # the disk image of a release
+tools/mac/build.sh --dmg      # a disk image for this Mac (add --arch arm64 or --arch x86_64 to choose)
 tools/mac/install.sh          # puts the app into /Applications and starts it
 ```
 

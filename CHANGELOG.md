@@ -13,6 +13,8 @@ items into the signed update file. -->
 
 ### New
 
+- Mac downloads are smaller. Choose Apple silicon or Intel to get just the version for your Mac.
+
 - “Remember last download folder” is on by default. You can turn it off beside the folder in Add Torrent or Add Links,
   or in Settings → Downloads.
 
