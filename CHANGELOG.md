@@ -53,6 +53,14 @@ items into the signed update file. -->
   check had found; the progress on the taskbar button (on the Dock icon on a Mac) leaves it out. A state cut
   short in Classic's narrow Status column shows in full under the pointer. That column is a little wider by default,
   so "Waiting for check" and "Waiting to load" read whole in it.
+- The add dialog asks for the name of the download's folder, in both looks: **Folder name** under the folder, filled
+  in with the torrent's name, and under it the path the files will go to. Give it another name and the download gets
+  its folder under that name and keeps it when it is moved by hand, by its category or into the folder for completed
+  downloads; removed with its files, that folder goes too once it is empty. Files already there under that name are
+  not downloaded again. A name Windows would not take (a dot at the end, `\ / : * ? " < > |`, CON, NUL, COM1…) turns
+  the box red with the reason, and **Download** waits; the same rules hold on a Mac, so the folder can go to a
+  Windows drive later. For a magnet link the box shows once its file list has arrived. Where the files go straight
+  into the chosen folder (a single file with the layout **Original**, or **Don't create subfolder**), there is no box.
 
 ### Fixed
 

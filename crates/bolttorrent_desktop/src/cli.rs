@@ -118,7 +118,8 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
   --q <text>                 the search window's query
   --indexers none            the search window starts without indexers
   --rss rules|test           the RSS window opens on its rules (test: and tests the first)
-  --src none                 the add dialog starts without a file
+  --src none|<file.torrent>  the add dialog starts without a file, or on this one
+  --folder-name <text>       the add dialog's folder name, typed in (for pictures)
   --bulk <n>                 pick n rows
   --toast countdown|error|info|achievement|all   show these toasts at start (for pictures)
   --stats-period 1d|7d|30d|12m|all   the period Statistics opens on
@@ -320,12 +321,14 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
             }
             "--q" => out.start.q = Some(value("a query")?),
             "--src" => {
-                let v = value("none")?;
-                if v != "none" {
-                    return Err(bad(&key, "none"));
+                let v = value("none or a .torrent file")?;
+                if v == "none" {
+                    out.start.src_none = true;
+                } else {
+                    out.start.src = Some(v);
                 }
-                out.start.src_none = true;
             }
+            "--folder-name" => out.start.folder_name = Some(value("a folder name")?),
             "--bulk" => {
                 out.start.bulk = value("a number")?
                     .parse()

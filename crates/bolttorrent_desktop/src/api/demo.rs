@@ -706,6 +706,7 @@ fn make_torrent(r: &mut Rng, hash_n: &mut u32, s: &Seed, now: u64) -> MockTorren
         } else {
             s.folder.clone()
         },
+        root: intake.then(|| s.name.to_owned()),
         error: s.error.map(str::to_owned),
         trackers,
         added_unix: now.saturating_sub(s.ago_days * 86400 + 3600),
@@ -2257,8 +2258,17 @@ impl State {
     fn preview(&mut self, source: &Source, air_folder: Option<String>) -> Preview {
         let link = !matches!(source, Source::File(_));
         let key = source.key().to_owned();
+        // A real .torrent on the disk shows its own name and files (pictures of a given one).
+        let real = match source {
+            Source::File(path) if !self.previews.contains_key(&key) => std::fs::read(path)
+                .ok()
+                .and_then(|b| bolttorrent_core::preflight::listing(&b).ok()),
+            _ => None,
+        };
         if !self.previews.contains_key(&key) {
-            let base = if link {
+            let base = if let Some((name, ..)) = &real {
+                name.clone()
+            } else if link {
                 "Wikipedia — article dump, December 2026".to_owned()
             } else {
                 let leaf = key.rsplit(['\\', '/']).next().unwrap_or("torrent");
@@ -2283,7 +2293,18 @@ impl State {
             } * GB;
             let name: &'static str = Box::leak(base.into_boxed_str());
             let seed = Seed::new(name, Kind::Intake, size, content, 0.0);
-            let t = make_torrent(&mut self.r, &mut self.hash_n, &seed, self.now);
+            let mut t = make_torrent(&mut self.r, &mut self.hash_n, &seed, self.now);
+            if let Some((_, _, files)) = real {
+                let total = files.iter().map(|f| f.length).sum();
+                t.files = files
+                    .into_iter()
+                    .map(|f| MockFile {
+                        path: f.path,
+                        length: f.length,
+                    })
+                    .collect();
+                (t.t.total_bytes, t.t.selected_bytes) = (total, total);
+            }
             self.previews.insert(key.clone(), t);
         }
         let t = &self.previews[&key];
@@ -2317,6 +2338,8 @@ impl State {
             total_bytes: t.t.total_bytes,
             private: false,
             tracker_hosts: t.t.trackers.iter().map(|x| x.host.clone()).collect(),
+            // One file alone has no folder of its own; the demo makes no others like that.
+            multi_file: files.len() != 1 || files[0].path.len() > 1,
             files,
             already: None,
             air,
@@ -2369,9 +2392,18 @@ impl State {
                     .unwrap_or_else(|| req.folder.clone()),
                 _ => req.folder.clone(),
             };
-            t.t.folder = match req.opts.layout.unwrap_or(a.content_layout) {
-                ContentLayout::NoSubfolder => base,
-                _ => format!("{base}\\{}", t.t.name),
+            // Its own folder by the name asked for in the dialog, or its own.
+            let own = req
+                .opts
+                .folder_name
+                .as_deref()
+                .map(str::trim)
+                .filter(|n| !n.is_empty())
+                .unwrap_or(&t.t.name)
+                .to_owned();
+            (t.t.folder, t.t.root) = match req.opts.layout.unwrap_or(a.content_layout) {
+                ContentLayout::NoSubfolder => (base, None),
+                _ => (format!("{base}\\{own}"), Some(own)),
             };
             t.t.state = if req.start_paused {
                 StateName::Paused
@@ -4062,7 +4094,9 @@ impl Backend for DemoBackend {
         let hash = hash.to_owned();
         self.later(900, move |s| {
             let t = s.find(&hash)?;
-            t.t.folder = format!("{folder}\\{}", t.t.original_name);
+            // Its own folder goes along by its name.
+            let own = t.t.root.clone().unwrap_or_else(|| t.t.original_name.clone());
+            t.t.folder = format!("{folder}\\{own}");
             (t.t.state, t.t.check_fraction) = (before, None);
             // It stood on a full disk: from the new place it goes on.
             if t.t.state == StateName::Error {
@@ -4677,7 +4711,8 @@ impl Backend for DemoBackend {
                         .and_then(|c| cats.iter().find(|x| &x.name == c))
                         .and_then(|c| c.folder.clone())
             {
-                t.t.folder = format!("{folder}\\{}", t.t.original_name);
+                let own = t.t.root.clone().unwrap_or_else(|| t.t.original_name.clone());
+                t.t.folder = format!("{folder}\\{own}");
             }
             s.emit();
             Ok(())

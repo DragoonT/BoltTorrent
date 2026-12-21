@@ -309,6 +309,7 @@ mod tests {
                 file(1, "S/readme.txt"),
                 file(2, "S/LICENSE"),
             ],
+            multi_file: true,
             already: None,
             air: None,
             select_only: None,

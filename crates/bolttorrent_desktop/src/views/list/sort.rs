@@ -511,6 +511,7 @@ pub(crate) mod tests {
             peers_connected: 0,
             peers: Vec::new(),
             folder: String::new(),
+            root: None,
             error: None,
             trackers: Vec::new(),
             added_unix: 0,
