@@ -112,7 +112,7 @@ pub(super) fn set(st: &mut State) {
 #[cfg(test)]
 mod tests {
     use super::super::{DemoBackend, DemoOptions, Scenario};
-    use crate::{api::types::StateName, stops::{Stop, limit_facts}};
+    use crate::{api::types::StateName, stops::{Stop, asks, limit_facts}};
 
     /// Every cause is in the list, and stays as the demo runs.
     #[test]
@@ -132,7 +132,7 @@ mod tests {
             let one = |name: &str| snap.torrents.iter().find(|t| t.name.starts_with(name)).unwrap();
             assert_eq!(limit_facts(one("Big")).as_deref(), Some("ratio 3.00 of 3.00 (category “Video”)"));
             assert_eq!(limit_facts(one("Elephants")), None, "raised since");
-            assert!(one("Tears").limits_hit.ratio, "paused by hand past its limit");
+            assert!(asks(one("Tears")) && !asks(one("Elephants")));
         }
     }
 }

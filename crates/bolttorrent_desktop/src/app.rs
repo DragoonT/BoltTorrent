@@ -1607,7 +1607,10 @@ fn paused_from_the_tray(
     let what = pause_what(pause);
     if !m.shown {
         let trouble = match &result {
-            Ok(batch) => batch_trouble(m, what, batch),
+            Ok(batch) => batch_trouble(m, what, batch).or_else(|| {
+                let left = batch.past_limit.len();
+                (left > 0).then(|| crate::stops::left_text(left))
+            }),
             Err(e) => Some(format!("{what}: {}", crate::present::engine_text(&format!("{e:#}")))),
         };
         if let Some(text) = trouble {

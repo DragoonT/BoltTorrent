@@ -248,7 +248,17 @@ impl Backend for LiveBackend {
     }
 
     fn set_paused(&self, hashes: Vec<String>, paused: bool) -> Call<Batch> {
-        self.call(async move |s| s.set_paused_many(hashes, paused).await)
+        self.call(async move |s| {
+            if paused {
+                s.set_paused_many(hashes, true).await
+            } else {
+                s.resume(hashes).await
+            }
+        })
+    }
+
+    fn seed_past_limits(&self, hashes: Vec<String>) -> Call<Batch> {
+        self.call(async move |s| s.seed_past_limits(hashes).await)
     }
 
     fn pause_all(&self, kind: Option<Kind>, paused: bool) -> Call<Batch> {

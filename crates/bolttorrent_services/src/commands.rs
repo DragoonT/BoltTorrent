@@ -122,6 +122,17 @@ impl Services {
         self.state.engine.set_paused_many(hashes, paused).await
     }
 
+    /// Resumes the torrents named for the window, telling those past their share limits
+    /// (`Engine::resume`).
+    pub async fn resume(&self, hashes: Vec<String>) -> Result<Batch> {
+        self.state.engine.resume(hashes).await
+    }
+
+    /// Seeds them on without any share limit (`Engine::seed_past_limits`).
+    pub async fn seed_past_limits(&self, hashes: Vec<String>) -> Result<Batch> {
+        self.state.engine.seed_past_limits(hashes).await
+    }
+
     /// "Pause all" and "Resume all" of one network, or of both (`Engine::pause_all`).
     pub async fn pause_all(&self, kind: Option<Kind>, paused: bool) -> Result<Batch> {
         let batch = self.state.engine.pause_all(kind, paused).await?;

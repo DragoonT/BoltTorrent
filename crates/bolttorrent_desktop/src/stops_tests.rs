@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, rc::Rc};
 
 use super::*;
 use crate::{
@@ -189,7 +189,7 @@ fn a_limit_is_told_with_its_numbers_and_its_category() {
     set_lang(Lang::En);
     // Raised since: the row still says that a limit stopped it, the hint that it changed.
     t.limits_hit = Hits::default();
-    assert_eq!(limit_facts(&t), None);
+    assert_eq!((limit_facts(&t), asks(&t)), (None, false));
     assert!(hint(&t).unwrap().contains("changed since"));
     assert_eq!(crate::present::line(&t, None), "limit reached · shared 3.0×");
     // Air that its own limit stopped says so too, not only what it sent.
@@ -219,5 +219,58 @@ fn a_row_begins_with_the_cause() {
             }
         }
     }
+    set_lang(Lang::En);
+}
+
+#[test]
+fn only_one_past_its_limit_is_asked_about() {
+    let mut t = at_limits();
+    assert!(asks(&t));
+    // Paused by hand while past it: it would stop just the same.
+    (t.state, t.pause_reason) = (StateName::Paused, Some(PauseReason::Manual));
+    assert!(asks(&t));
+    // Its action is super seeding: it would seed on.
+    t.share_action = ShareAction::SuperSeed;
+    assert!(!asks(&t));
+    t.share_action = ShareAction::Stop;
+    t.state = StateName::Seeding;
+    assert!(!asks(&t), "it runs");
+}
+
+#[test]
+fn the_question_says_what_would_happen() {
+    let _g = TEST_LOCK.lock();
+    let nothing: ToastRun = Rc::new(|_, _| {});
+    let say = |list: &[&Torrent], started| {
+        let c = question(list, started, nothing.clone(), nothing.clone());
+        (c.title, c.text, c.ok, c.other.unwrap().0)
+    };
+    set_lang(Lang::En);
+    let mut t = at_limits();
+    let (title, text, ok, other) = say(&[&t], 0);
+    assert_eq!(title, "Seed without a limit?");
+    assert_eq!(
+        text,
+        "“a” has reached its limit: ratio 3.00 of 3.00. Resumed with that limit, it stops again at once. Without a limit it seeds until you stop it."
+    );
+    assert_eq!((ok.as_str(), other.as_str()), ("Seed", "Change the limit…"));
+    // With an action that removes, a plain start would take it off the list: said.
+    t.share_action = ShareAction::RemoveWithFiles;
+    assert!(say(&[&t], 0).1.contains("leaves the list at once, together with its files"));
+    t.share_action = ShareAction::Remove;
+    assert!(say(&[&t], 0).1.contains("its files stay"));
+    let plain = at_limits();
+    let (title, text, ..) = say(&[&plain, &plain, &plain], 7);
+    assert!(text.starts_with("Torrents past their limits: 3. "), "{text}");
+    assert!(text.ends_with(" The other 7 have been resumed."), "{text}");
+    assert_eq!(title, "Seed without limits?");
+    assert!(say(&[&plain, &t], 0).1.contains("leave the list"));
+    set_lang(Lang::Ru);
+    let (title, text, ..) = say(&[&plain], 0);
+    assert_eq!(title, "Раздавать без лимита?");
+    assert_eq!(
+        text,
+        "«a»: лимит достигнут, рейтинг 3,00 из 3,00. С этим лимитом раздача сразу снова остановится. Без лимита она идёт, пока вы её не остановите."
+    );
     set_lang(Lang::En);
 }

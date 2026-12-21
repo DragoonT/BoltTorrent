@@ -106,6 +106,9 @@ items into the signed update file. -->
 - “Completed” now means one thing: the download is complete. Only the filters use the word, also in Tablo, where the
   filter was called “Done”. Classic's “Paused” filter is now “Stopped”, because it also holds torrents that reached
   their limit.
+- Resuming a torrent that is past its share limit asks first, because it would stop again at once. You can seed it
+  without a limit, change the limit or leave it stopped. Several selected torrents get one question, and the ones below
+  their limits start without waiting for the answer. Force start asks the same way.
 
 ### Fixed
 

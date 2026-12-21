@@ -460,9 +460,10 @@ pub fn pause_label(t: &Torrent) -> &'static str {
     if starts(t) {
         if t.state == StateName::Error {
             L("Try again", "Попробовать ещё раз")
-        } else if t.state == StateName::Done {
-            L("Keep seeding, no limit", "Раздавать дальше, без предела")
-        } else if t.kind == Kind::Intake && t.finished {
+        } else if crate::stops::asks(t) {
+            // Past its limit it would stop again at once: the click asks first (issue #39).
+            L("Resume seeding…", "Продолжить раздачу…")
+        } else if t.state == StateName::Done || (t.kind == Kind::Intake && t.finished) {
             // Tablo's panel opens the folder of a finished download with its wide button and
             // leaves seeding again to this line (round 13).
             L("Resume seeding", "Продолжить раздачу")
@@ -920,7 +921,10 @@ mod tests {
         assert!(item(&menu, RowAct::QueueMenu).is_none(), "no place in it");
         let got = whole(&done);
         assert!(got.contains(&"Force start".to_owned()));
-        assert_eq!(got[0], "Keep seeding, no limit");
+        // Its limit raised since: it goes on. Past it, the line asks first (issue #39).
+        assert_eq!(got[0], "Resume seeding");
+        done.limits_hit.ratio = true;
+        assert_eq!(labels(&row_menu(&done, Kind::Intake))[0], "Resume seeding…");
         // A finished download paused by hand: «⋯» is where seeding starts again, as Tablo's
         // panel opens the folder with its wide button.
         let mut stood = torrent("s", Kind::Intake, StateName::Paused);

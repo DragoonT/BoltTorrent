@@ -112,6 +112,11 @@ pub(super) fn hits(t: &Torrent, match_all: bool) -> Hits {
     given.hits(&limits)
 }
 
+/// Whether, started, it would stop at its limits at once.
+pub(super) fn past(t: &Torrent, match_all: bool) -> bool {
+    hits(t, match_all).any() && t.share_action != ShareAction::SuperSeed
+}
+
 impl State {
     /// Works the limits in effect out again after the global ones changed.
     pub(super) fn resolve_shares(&mut self) {

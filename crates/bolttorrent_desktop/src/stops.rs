@@ -1,13 +1,23 @@
-//! Why a torrent stands (issue #39): the word of each cause and the whole of it for a hint. The two
-//! looks, the details and the palette take their words here, so that one cause reads the same
-//! everywhere and no two causes read alike. «Завершены» / "Completed" is no word of a state: only the filters have it,
+//! Why a torrent stands (issue #39): the word of each cause, the whole of it for a hint, and the
+//! question before one past its share limit is resumed. The two looks, the details, the palette
+//! and the menus take their words here, so that one cause reads the same everywhere and no two
+//! causes read alike. «Завершены» / "Completed" is no word of a state: only the filters have it,
 //! for what is downloaded.
 
+use std::rc::Rc;
+
+use gpui_kit::Context;
+
 use crate::{
-    api::{Origin, PauseReason, StateName, Torrent},
+    api::{Origin, PauseReason, ShareAction, StateName, Torrent},
     format::duration,
     i18n::{L, Lang, lang},
-    views::classic::two,
+    model::{AppModel, ToastRun, ToastTone},
+    views::{
+        classic::two,
+        list::actions::{batch_in, bulk_in, force_what, pause_what},
+        session_ctl::{self, Confirm},
+    },
 };
 
 /// What a torrent whose state is `Paused` or `Done` stands for.
@@ -195,6 +205,137 @@ pub fn hint(t: &Torrent) -> Option<String> {
         }
     };
     Some(text.to_owned())
+}
+
+/// Whether resuming it asks first: it is past its limits, and started as it is it would stop
+/// again at once, or leave the list.
+pub fn asks(t: &Torrent) -> bool {
+    Stop::of(t).is_some() && t.limits_hit.any() && t.share_action != ShareAction::SuperSeed
+}
+
+/// What the answer to the question does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Go {
+    /// Seeds them on without a limit.
+    Resume,
+    /// The same, past the queues ("Force start").
+    Force,
+}
+
+/// One question about all of `hashes`, which were asked to run and are past their limits;
+/// `started` others run already. Where nobody can answer (the window is hidden, as with the
+/// tray's "Resume all", or locked) it is said and nothing is asked.
+pub fn ask(
+    m: &mut AppModel,
+    hashes: Vec<String>,
+    started: usize,
+    go: Go,
+    cx: &mut Context<AppModel>,
+) {
+    if hashes.is_empty() {
+        return;
+    }
+    if !m.shown || m.win.locked {
+        m.toast(left_text(hashes.len()), ToastTone::Info, None, None, cx);
+        return;
+    }
+    let list: Vec<Torrent> = hashes.iter().filter_map(|h| m.torrent(h).cloned()).collect();
+    let limits: ToastRun = {
+        let hashes = hashes.clone();
+        Rc::new(move |m, cx| match &hashes[..] {
+            [one] => m.open_options(one.clone(), cx),
+            _ => m.ask_edit(Some(hashes.clone()), cx),
+        })
+    };
+    let run: ToastRun = Rc::new(move |m, cx| {
+        let list = hashes.clone();
+        match go {
+            Go::Resume => batch_in(m, pause_what(false), |b| b.seed_past_limits(list), None, cx),
+            Go::Force => bulk_in(m, force_what(), list, |b, h| b.set_forced(h, true), None, cx),
+        }
+    });
+    let refs: Vec<&Torrent> = list.iter().collect();
+    session_ctl::ask(m, question(&refs, started, run, limits), cx);
+}
+
+/// What is said instead of the question where nobody can answer it.
+pub fn left_text(n: usize) -> String {
+    l2(
+        format!("Past their share limit and left stopped: {n}. Resume them in the window to seed without a limit"),
+        format!("Достигли лимита и остались остановленными: {n}. Чтобы раздавать их без лимита, продолжите их в окне"),
+    )
+}
+
+/// The question: what has been reached, what a plain start would do, what the answer does.
+fn question(list: &[&Torrent], started: usize, run: ToastRun, limits: ToastRun) -> Confirm {
+    let action = |a: ShareAction| list.iter().any(|t| t.share_action == a);
+    let (files, leaves) = (action(ShareAction::RemoveWithFiles), action(ShareAction::Remove));
+    let text = match list {
+        [t] => {
+            let facts = limit_facts(t).unwrap_or_else(changed_since);
+            let then = if files {
+                L("leaves the list at once, together with its files", "сразу уйдёт из списка вместе с файлами")
+            } else if leaves {
+                L("leaves the list at once; its files stay", "сразу уйдёт из списка, файлы останутся")
+            } else {
+                L("stops again at once", "сразу снова остановится")
+            };
+            l2(
+                format!(
+                    "“{}” has reached its limit: {facts}. Resumed with that limit, it {then}. Without a limit it seeds until you stop it.",
+                    t.name
+                ),
+                format!(
+                    "«{}»: лимит достигнут, {facts}. С этим лимитом раздача {then}. Без лимита она идёт, пока вы её не остановите.",
+                    t.name
+                ),
+            )
+        }
+        _ => {
+            let n = list.len();
+            let then = if files {
+                L("stop again at once or leave the list, some with their files", "сразу снова остановятся или уйдут из списка, часть вместе с файлами")
+            } else if leaves {
+                L("stop again at once or leave the list", "сразу снова остановятся или уйдут из списка")
+            } else {
+                L("stop again at once", "сразу снова остановятся")
+            };
+            let mut text = l2(
+                format!("Torrents past their limits: {n}. Resumed with those limits, they {then}. Without limits they seed until you stop them."),
+                format!("Раздач, достигших лимита: {n}. С этими лимитами они {then}. Без лимитов они идут, пока вы их не остановите."),
+            );
+            if started > 0 {
+                text += &l2(
+                    format!(" The other {started} have been resumed."),
+                    format!(" Остальные ({started}) уже продолжены."),
+                );
+            }
+            text
+        }
+    };
+    let many = list.len() != 1;
+    Confirm {
+        title: if many {
+            L("Seed without limits?", "Раздавать без лимитов?")
+        } else {
+            L("Seed without a limit?", "Раздавать без лимита?")
+        }
+        .to_owned(),
+        text,
+        // The title says without what: longer, the three buttons do not fit in Russian.
+        ok: L("Seed", "Раздавать").to_owned(),
+        danger: false,
+        run,
+        other: Some((
+            if many {
+                L("Change limits…", "Изменить лимиты…")
+            } else {
+                L("Change the limit…", "Изменить лимит…")
+            }
+            .to_owned(),
+            limits,
+        )),
+    }
 }
 
 #[cfg(test)]

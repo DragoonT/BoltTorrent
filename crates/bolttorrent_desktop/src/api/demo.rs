@@ -1970,6 +1970,7 @@ impl State {
         );
         let up_scale = (quiet_cap / up_wanted).min(1.0);
         let (air_on, intake_on) = (self.up(), self.intake_link.is_up());
+        let match_all = self.settings.share.match_all;
         let mut pending: Vec<Pending> = Vec::new();
 
         for t in &mut self.torrents {
@@ -2037,8 +2038,7 @@ impl State {
             if t.t.kind == Kind::Intake
                 && t.t.finished
                 && t.t.state == StateName::Seeding
-                && let Some(limit) = t.t.ratio_limit
-                && t.t.uploaded_bytes as f64 >= limit as f64 * t.t.selected_bytes as f64
+                && limits::past(&t.t, match_all)
             {
                 t.t.state = StateName::Done;
                 t.t.pause_reason = Some(PauseReason::Ratio);
@@ -2581,27 +2581,39 @@ impl State {
         Ok(hash)
     }
 
-    /// `Engine::set_paused_many` on the made-up list.
+    /// `Engine::set_paused_many` (a pause) and `Engine::resume` on the made-up list: those past
+    /// their limits are told, not started.
     fn set_paused_many(&mut self, hashes: &[String], paused: bool) -> Batch {
         let several = hashes.len() > 1;
-        let some_held = self
-            .torrents
-            .iter()
-            .any(|t| t.t.state == StateName::Paused && hashes.contains(&t.t.info_hash));
+        let match_all = self.settings.share.match_all;
         let mut batch = Batch::default();
         for h in hashes {
-            let done = self.find(h).is_ok_and(|t| t.t.state == StateName::Done);
-            if several && done && (paused || some_held) {
+            let is = |s: &mut Self, f: &dyn Fn(&Torrent) -> bool| s.find(h).is_ok_and(|t| f(&t.t));
+            if paused && several && is(self, &|t| t.state == StateName::Done) {
                 continue;
             }
-            if done && !paused {
-                batch.unlimited.push(h.clone());
+            if !paused && is(self, &|t| t.state != StateName::Error && limits::past(t, match_all)) {
+                batch.past_limit.push(h.clone());
+                continue;
             }
             match self.set_paused(h, paused) {
                 Ok(()) => batch.done.push(h.clone()),
                 Err(e) => batch.failed.push((h.clone(), format!("{e:#}"))),
             }
         }
+        batch
+    }
+
+    /// `Engine::seed_past_limits` on the made-up list.
+    fn seed_past_limits(&mut self, hashes: &[String]) -> Batch {
+        let settings = self.settings.clone();
+        for t in self.torrents.iter_mut().filter(|t| hashes.contains(&t.t.info_hash)) {
+            let action = t.t.share.action;
+            t.t.share = SeedLimits { action, ..limits::demo_share(false, None) };
+            limits::resolve(&mut t.t, &settings);
+        }
+        let mut batch = self.set_paused_many(hashes, false);
+        batch.unlimited = batch.done.clone();
         batch
     }
 
@@ -2686,9 +2698,6 @@ impl State {
             t.t.state = StateName::Queued;
             t.t.pause_reason = Some(PauseReason::Queue);
         } else {
-            if t.t.state == StateName::Done {
-                t.t.ratio_limit = None;
-            }
             t.t.state = StateName::Seeding;
             t.t.pause_reason = None;
             if t.up_base == 0.0 {
@@ -4054,6 +4063,10 @@ impl Backend for DemoBackend {
         self.now(|s| Ok(s.set_paused_many(&hashes, paused)))
     }
 
+    fn seed_past_limits(&self, hashes: Vec<String>) -> Call<Batch> {
+        self.now(|s| Ok(s.seed_past_limits(&hashes)))
+    }
+
     fn pause_all(&self, kind: Option<Kind>, paused: bool) -> Call<Batch> {
         self.now(|s| Ok(s.pause_all(kind, paused)))
     }
@@ -4487,6 +4500,10 @@ impl Backend for DemoBackend {
 
     fn set_forced(&self, hash: &str, forced: bool) -> Call<()> {
         self.now(|s| {
+            let match_all = s.settings.share.match_all;
+            if forced && limits::past(&s.find(hash)?.t, match_all) {
+                s.seed_past_limits(&[hash.to_owned()]);
+            }
             let t = s.find(hash)?;
             t.t.forced = forced;
             if forced && matches!(t.t.state, StateName::Queued | StateName::Paused) {

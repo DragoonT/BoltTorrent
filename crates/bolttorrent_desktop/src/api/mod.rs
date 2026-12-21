@@ -89,9 +89,11 @@ pub trait Backend: Send + Sync + 'static {
     fn preview(&self, source: Source, air_folder: Option<String>, kind: Kind) -> Call<Preview>;
     /// Returns the info hash of the added torrent.
     fn add(&self, req: AddRequest) -> Call<String>;
-    /// Pauses or resumes one torrent, or several at once (`Engine::set_paused_many`: several
-    /// leave the finished ones at their limits alone when a paused one is among them).
+    /// Pauses or resumes one torrent, or several at once. Those past their share limits are not
+    /// resumed but told (`Batch::past_limit`, `Engine::resume`): the window asks about them.
     fn set_paused(&self, hashes: Vec<String>, paused: bool) -> Call<Batch>;
+    /// The answer to that question: they seed on without any share limit.
+    fn seed_past_limits(&self, hashes: Vec<String>) -> Call<Batch>;
     /// "Pause all" and "Resume all" of one network, or of both.
     fn pause_all(&self, kind: Option<Kind>, paused: bool) -> Call<Batch>;
     fn recheck(&self, hash: &str) -> Call<()>;

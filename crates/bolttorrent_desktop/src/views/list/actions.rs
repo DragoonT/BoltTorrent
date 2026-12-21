@@ -359,6 +359,8 @@ pub(crate) fn report_batch(
     if let Some(text) = &left {
         m.toast(text.clone(), ToastTone::Error, None, None, cx);
     }
+    // Past their limits, they were not started: one question about all of them (issue #39).
+    crate::stops::ask(m, batch.past_limit.clone(), batch.done.len(), crate::stops::Go::Resume, cx);
     match batch_trouble(m, what, &batch) {
         Some(text) => m.toast(text, ToastTone::Error, None, None, cx),
         None if left.is_some() => return,
@@ -417,11 +419,11 @@ fn unlimited_text(m: &AppModel, hashes: &[String]) -> Option<String> {
     Some(match (m.torrent(first), hashes.len()) {
         (Some(t), 1) => l2(
             format!("“{}” seeds on with no limit. You can set a new one in its options", t.name),
-            format!("«{}» раздаётся дальше, без предела. Новый можно задать в её настройках", t.name),
+            format!("«{}» раздаётся дальше, без лимита. Новый можно задать в её настройках", t.name),
         ),
         (_, n) => l2(
             format!("Seeding on with no limit: {n}"),
-            format!("Раздаются дальше, без предела: {n}"),
+            format!("Раздаются дальше, без лимита: {n}"),
         ),
     })
 }
@@ -550,6 +552,26 @@ pub(crate) fn set_paused<V: 'static>(
         let what = pause_what(paused);
         batch(model, what, |b| b.set_paused(hashes, paused), None, cx);
     }
+}
+
+/// Starts `hashes` past the queues, or puts them back in line; of those `past` their share limits
+/// it asks first, as a plain resume does.
+pub(crate) fn force<V: 'static>(
+    model: &Entity<AppModel>,
+    hashes: Vec<String>,
+    past: Vec<String>,
+    on: bool,
+    cx: &mut Context<V>,
+) {
+    let started = hashes.len();
+    bulk(model, force_what(), hashes, move |b, h| b.set_forced(h, on), None, cx);
+    model.update(cx, |m, cx| {
+        crate::stops::ask(m, past, started, crate::stops::Go::Force, cx);
+    });
+}
+
+pub(crate) fn force_what() -> &'static str {
+    L("Couldn't change forced start", "Не удалось изменить запуск вне очереди")
 }
 
 pub(crate) fn pause_what(paused: bool) -> &'static str {
@@ -768,17 +790,10 @@ pub(crate) fn run<V: 'static>(
             } else {
                 all.iter().any(|x| can_force(x) && !x.forced)
             };
-            bulk(
-                model,
-                L(
-                    "Couldn't change forced start",
-                    "Не удалось изменить запуск вне очереди",
-                ),
-                hashes(&|x| can_force(x) && x.forced != on),
-                move |b, h| b.set_forced(h, on),
-                None,
-                cx,
-            );
+            let of = |past: bool| {
+                hashes(&|x| can_force(x) && x.forced != on && (on && crate::stops::asks(x)) == past)
+            };
+            force(model, of(false), of(true), on, cx);
         }
         RowAct::SuperSeed => {
             let on = !t.super_seeding;
