@@ -155,8 +155,19 @@ impl Backend for LiveBackend {
         self.call(async move |s| Ok(s.window_shares(span, from_unix, to_unix)))
     }
 
-    fn engine_events(&self) -> Call<Vec<EngineEvent>> {
-        self.call(async move |s| Ok(s.events().into_iter().map(Into::into).collect()))
+    fn engine_events(&self) -> Call<Journal> {
+        self.call(async move |s| {
+            let (rev, rows) = s.journal();
+            let rows = rows
+                .into_iter()
+                .map(|(id, e)| EngineEvent { id, ..e.into() })
+                .collect();
+            Ok((rev, rows))
+        })
+    }
+
+    fn hide_events(&self, ids: Vec<u64>, hidden: bool) -> Call<u64> {
+        self.call(async move |s| s.hide_events(&ids, hidden))
     }
 
     fn daily(&self) -> Call<DailyHistory> {
@@ -1260,15 +1271,18 @@ impl From<Source> for core::Source {
     }
 }
 
+/// Without its row's revision (`id` 0): the journal's reading puts it in.
 impl From<core::Event> for EngineEvent {
     fn from(v: core::Event) -> Self {
         Self {
+            id: 0,
             at_unix: v.at_unix,
             info_hash: v.info_hash,
             name: v.name,
             text: v.text,
             kind: v.kind.into(),
             scope: v.scope.map(Into::into),
+            hidden: v.hidden,
         }
     }
 }

@@ -24,6 +24,8 @@ items into the signed update file. -->
   **Show all**.
 - A link from an RSS feed or a search result that hides letters which show nothing or turn the text round, or
   that is longer than 2,048 characters, is no longer opened in the browser: it could look like another address.
+- Add Torrent and Add Links remember the last download folder you chose, even after a restart. Category folders and automatic management still take priority.
+- Clear one entry or the whole journal in Events or on a torrent’s Journal tab. When searching Events, you can clear just the matches. Cleared entries only leave the list: the charts, Health, What to fix and Awards still count them, and Undo in the note brings them back. The bin of an entry shows when the pointer is over it.
 
 ### Licence
 

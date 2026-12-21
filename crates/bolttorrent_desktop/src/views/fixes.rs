@@ -1682,12 +1682,14 @@ mod tests {
 
     fn event(ago: u64, kind: EventKind, text: &str, hash: Option<&str>) -> EngineEvent {
         EngineEvent {
+            id: 0,
             at_unix: NOW - ago,
             kind,
             info_hash: hash.map(str::to_owned),
             name: None,
             text: text.into(),
             scope: None,
+            hidden: false,
         }
     }
 

@@ -18,7 +18,7 @@ use chrono::{Datelike as _, TimeZone as _};
 use futures_timer::Delay;
 use parking_lot::Mutex;
 
-use super::{Backend, BackendEvent, Batch, Call, TorrentMeta, ready, types::*};
+use super::{Backend, BackendEvent, Batch, Call, Journal, TorrentMeta, ready, types::*};
 
 mod qb;
 use qb::{demo_peer_extra, demo_piece_availability};
@@ -1409,13 +1409,16 @@ impl State {
                     Some((h, n, _)) => (Some(h), Some(n)),
                     None => (None, None),
                 };
+                st.events_rev += 1;
                 st.log.push(EngineEvent {
+                    id: st.events_rev,
                     at_unix: now - ago,
                     kind,
                     info_hash,
                     name,
                     text: text.to_owned(),
                     scope: Some(scope),
+                    hidden: false,
                 });
             };
             let t = find(&st, "Debian");
@@ -1900,18 +1903,20 @@ impl State {
             Some((h, n)) => (Some(h), Some(n)),
             None => (None, None),
         };
+        self.events_rev += 1;
         self.log.insert(
             0,
             EngineEvent {
+                id: self.events_rev,
                 at_unix: self.now,
                 kind,
                 info_hash,
                 name,
                 text: text.to_owned(),
                 scope: Some(scope.unwrap_or(Kind::Air)),
+                hidden: false,
             },
         );
-        self.events_rev += 1;
     }
 
     fn event(&mut self, kind: EventKind, text: &str, hash: &str) {
@@ -3510,8 +3515,23 @@ impl Backend for DemoBackend {
         self.now(|s| Ok(s.upload_days(hash)))
     }
 
-    fn engine_events(&self) -> Call<Vec<EngineEvent>> {
-        self.now(|s| Ok(s.log.clone()))
+    fn engine_events(&self) -> Call<Journal> {
+        self.now(|s| Ok((s.events_rev, s.log.clone())))
+    }
+
+    fn hide_events(&self, ids: Vec<u64>, hidden: bool) -> Call<u64> {
+        self.now(|s| {
+            let ids: HashSet<_> = ids.into_iter().collect();
+            let mut changed = false;
+            for e in s.log.iter_mut().filter(|e| ids.contains(&e.id)) {
+                changed |= e.hidden != hidden;
+                e.hidden = hidden;
+            }
+            if changed {
+                s.events_rev += 1;
+            }
+            Ok(s.events_rev)
+        })
     }
 
     fn daily(&self) -> Call<DailyHistory> {

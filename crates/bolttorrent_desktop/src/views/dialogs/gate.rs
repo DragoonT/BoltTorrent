@@ -116,6 +116,10 @@ struct Inputs {
     _subs: Vec<Subscription>,
 }
 
+/// An add waiting for the files of its link (`GateView::early`): what to add, the toast that
+/// says the search goes on, and the folder to remember once the torrent is in.
+type Early = (AddRequest, u64, Option<String>);
+
 pub struct GateView {
     model: Entity<AppModel>,
     focus: DialogFocus,
@@ -130,9 +134,9 @@ pub struct GateView {
     listed: Rc<Listed>,
     loading: bool,
     /// What to add once the files the dialog looks for now are found: «Скачать» was pressed
-    /// before that (`start_early`), and the toast that said so. The search takes it along, so a
-    /// new one has its own.
-    early: Rc<RefCell<Option<(AddRequest, u64)>>>,
+    /// before that (`start_early`), the toast that said so, and the folder to remember if it was
+    /// chosen by hand. The search takes it along, so a new one has its own.
+    early: Rc<RefCell<Option<Early>>>,
     error: Option<String>,
     /// The link box's complaint.
     src_error: Option<String>,
@@ -350,26 +354,11 @@ impl GateView {
 
     /// A new gate: everything from what it was opened with.
     fn reset(&mut self, g: Gate, window: &mut Window, cx: &mut Context<Self>) {
-        let (dir, ratio) = {
-            let m = self.model.read(cx);
-            (
-                m.app
-                    .as_ref()
-                    .map(|a| a.download_dir.clone())
-                    .unwrap_or_default(),
-                m.snap
-                    .as_deref()
-                    .map(|s| s.settings.default_ratio_limit)
-                    .unwrap_or(Some(2.0)),
-            )
-        };
-        let adding = self
-            .model
-            .read(cx)
-            .snap
-            .as_deref()
-            .map(|s| s.settings.adding.clone())
-            .unwrap_or_default();
+        let m = self.model.read(cx);
+        let settings = m.snap.as_deref().map(|s| &s.settings);
+        let ratio = settings.map(|s| s.default_ratio_limit).unwrap_or(Some(2.0));
+        let adding = settings.map(|s| s.adding.clone()).unwrap_or_default();
+        let dir = m.add_folder(adding.auto_tmm);
         self.kind = g.kind;
         self.source = g.source;
         self.preview = None;
@@ -420,8 +409,14 @@ impl GateView {
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let r = call.await;
             let order = early.borrow_mut().take();
-            if let Some(order) = order {
-                return super::links::add_found(&model, order, r, cx).await;
+            if let Some((req, said, keep)) = order {
+                // The folder chosen by hand is kept once the torrent is in.
+                if super::links::add_found(&model, (req, said), r, cx).await
+                    && let Some(folder) = keep
+                {
+                    model.update(cx, |m, cx| m.remember_add_folder(&folder, cx));
+                }
+                return;
             }
             let _ = this.update(cx, |this, cx| {
                 if this.req != req {
@@ -692,7 +687,8 @@ impl GateView {
             m.open_gate(None, cx);
             m.toast(text, ToastTone::Info, Some(6), None, cx)
         });
-        *self.early.borrow_mut() = Some((req, said));
+        let keep = self.by_hand.then(|| req.folder.clone());
+        *self.early.borrow_mut() = Some((req, said, keep));
     }
 
     fn add_options(&self) -> crate::api::AddOptions {
@@ -734,6 +730,8 @@ impl GateView {
         };
         // Already here, with "merge trackers" on: the add only merges the trackers.
         let merging = p.already.is_some();
+        // A folder chosen by hand is kept for the next time once the torrent is in.
+        let keep = (!air && !merging && self.by_hand).then(|| req.folder.clone());
         self.busy = true;
         cx.notify();
         let model = self.model.clone();
@@ -772,6 +770,9 @@ impl GateView {
                 .update(cx, |this, _| this.gate_gen == gate_gen)
                 .unwrap_or(false);
             model.update(cx, |m, cx| {
+                if let Some(folder) = &keep {
+                    m.remember_add_folder(folder, cx);
+                }
                 if same_gate {
                     m.open_gate(None, cx);
                     m.set_mode(kind, cx);
@@ -2318,15 +2319,8 @@ impl GateView {
                         this.category = c.name.clone();
                     }
                     if !this.by_hand {
-                        // The category's folder, the download folder without one.
-                        let dir = this
-                            .model
-                            .read(cx)
-                            .app
-                            .as_ref()
-                            .map(|a| a.download_dir.clone())
-                            .unwrap_or_default();
                         let auto = this.adding.auto_tmm;
+                        let dir = this.model.read(cx).add_folder(auto);
                         this.folder = opts::folder_of(auto, &cats, &this.category, &dir);
                         this.load_free(cx);
                     }

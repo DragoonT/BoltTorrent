@@ -287,6 +287,74 @@ pub fn scroll_thumb(handle: &gpui_kit::ScrollHandle, color: Hsla) -> Option<Div>
     })
 }
 
+/// The bin at the end of a row of a journal (`id`, also its debug selector): `run` clears the
+/// row, which only leaves the list (`AppModel::hide_events`, `AppModel::clear_journal_entry`),
+/// with «Отменить» in the toast. It shows under the pointer over its row (the group `row`) or
+/// with the keys on it: a bin on every line crowded the words and invited a stray click.
+pub fn clear_row(
+    id: String,
+    row: SharedString,
+    model: Entity<AppModel>,
+    run: impl Fn(&mut AppModel, &mut Context<AppModel>) + 'static,
+    p: &Palette,
+) -> Stateful<Div> {
+    icon_button(
+        id.clone(),
+        glyph_el(glyph::DELETE, 16.),
+        20.,
+        24.,
+        5.,
+        p.text_3,
+        p.red,
+        p,
+    )
+    .debug_selector(move || id)
+    // No taller than a line of text: the rows of Events keep their height.
+    .my(px(-4.))
+    .opacity(0.)
+    .group_hover(row, |s| s.opacity(1.))
+    .focus(|s| s.opacity(1.))
+    .tooltip(tip(L("Clear entry", "Убрать запись")))
+    .on_click(move |ev: &gpui_kit::ClickEvent, _, cx| {
+        // The second click of a double one lands on the row that moved up into this place.
+        if ev.click_count() < 2 {
+            model.update(cx, |m, cx| run(m, cx));
+        }
+    })
+}
+
+/// «Очистить всё» of a journal: asks `question` first, with what clearing does and does not do
+/// (`text`), then `run` clears the rows that were shown when the button was drawn (new ones
+/// that come while the question is open stay).
+pub fn clear_all(
+    id: &'static str,
+    label: &'static str,
+    question: &'static str,
+    text: &'static str,
+    model: Entity<AppModel>,
+    run: crate::model::ToastRun,
+    p: &Palette,
+) -> Stateful<Div> {
+    use crate::views::session_ctl::{Confirm, ask};
+
+    btn(id, Btn::Caution, Size::Sm, Some(glyph::DELETE), label, false, p).on_click(
+        move |_, _, cx| {
+            let run = run.clone();
+            model.update(cx, |m, cx| {
+                let question = Confirm {
+                    title: question.into(),
+                    text: text.into(),
+                    ok: L("Clear", "Очистить").into(),
+                    danger: true,
+                    other: None,
+                    run,
+                };
+                ask(m, question, cx);
+            });
+        },
+    )
+}
+
 /// An icon button `visual` px to the eye on a `hit` px target: the target grows into the free
 /// space around it (negative margins keep the layout), the shades show on the visible square.
 #[allow(clippy::too_many_arguments)]

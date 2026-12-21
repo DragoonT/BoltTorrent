@@ -10,7 +10,7 @@ mod comment;
 mod copy_path;
 mod file_sort;
 mod files;
-mod journal;
+pub(crate) mod journal;
 mod long_chart;
 mod options;
 mod overview;

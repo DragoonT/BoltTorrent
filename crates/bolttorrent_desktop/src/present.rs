@@ -1077,12 +1077,14 @@ mod tests {
         set_lang(Lang::En);
         let text = r#"error writing to "D:\Kessler\tls.mkv": Access is denied. (os error 5)"#;
         let e = EngineEvent {
+            id: 0,
             at_unix: 0,
             kind: EventKind::TorrentError,
             info_hash: None,
             name: None,
             text: text.to_owned(),
             scope: None,
+            hidden: false,
         };
         assert_eq!(event_text(&e), text);
     }
@@ -1108,12 +1110,14 @@ mod tests {
         let _g = TEST_LOCK.lock();
         set_lang(Lang::Ru);
         let ev = |kind, text: &str| EngineEvent {
+            id: 0,
             at_unix: 0,
             kind,
             info_hash: None,
             name: None,
             text: text.to_owned(),
             scope: Some(Kind::Air),
+            hidden: false,
         };
         assert_eq!(
             event_text(&ev(
