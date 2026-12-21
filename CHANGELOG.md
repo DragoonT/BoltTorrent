@@ -13,12 +13,13 @@ items into the signed update file. -->
 
 - New in Settings → Downloads: "Move finished files to their folder one by one". With a folder for unfinished
   downloads set, each file goes to the download's folder as soon as it is complete and checked, and the rest keeps
-  downloading. Off by default. When the download's folder or category changes, the moved files go along.
+  downloading. With a folder for completed downloads set, the files go straight there. Off by default. When the
+  download's folder or category changes, the moved files go along.
 - Files you pick later in a download that is already in its folder download in the folder for unfinished downloads,
   when one is set, and join the others once the download is complete. The files it already has stay where they
   are: nothing is copied back.
-- "Check every download again when it completes" no longer skips a download whose files are being moved at that moment: the check
-  runs once they are in their folder.
+- "Check every download again when it completes" no longer skips a download whose files are being moved at that
+  moment: the check runs once they are in their folder.
 
 ## 2.4.1 — 2026-12-19
 
