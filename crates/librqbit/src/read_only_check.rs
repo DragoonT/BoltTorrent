@@ -185,7 +185,7 @@ mod tests {
         crate::create_torrent(
             &show,
             CreateTorrentOptions {
-                piece_length: Some(PIECE as u32),
+                piece_length: Some(u32::try_from(PIECE).unwrap()),
                 ..Default::default()
             },
             &crate::spawn_utils::BlockingSpawner::new(1),

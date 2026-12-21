@@ -52,6 +52,13 @@ struct Spot {
     sized: bool,
 }
 
+/// What the check read in the folder, with what it takes to say it file by file.
+struct Read<'a> {
+    checked: &'a CheckedPieces,
+    spots: &'a [Spot],
+    infos: &'a [librqbit::file_info::FileInfo],
+}
+
 /// The torrent as its files are looked for in a folder pointed at by hand: its .torrent read by
 /// today's rules (`NAMES_NOW`, what the record gets), with the names given in the window.
 fn candidate_meta(seed: &Seed) -> anyhow::Result<(Bytes, Metainfo)> {
@@ -428,8 +435,12 @@ impl Shared {
         let committed = match checked {
             Ok(checked) => {
                 let infos = job.check.file_infos();
-                self.commit_folder(hash, &seed, &folder, &meta, &spots, &checked, infos)
-                    .await
+                let read = Read {
+                    checked: &checked,
+                    spots: &spots,
+                    infos,
+                };
+                self.commit_folder(hash, &seed, &folder, &meta, &read).await
             }
             Err(e) => Err(e),
         };
@@ -464,12 +475,11 @@ impl Shared {
         before: &Seed,
         folder: &Path,
         meta: &Arc<Metainfo>,
-        spots: &[Spot],
-        checked: &CheckedPieces,
-        infos: &[librqbit::file_info::FileInfo],
+        read: &Read<'_>,
     ) -> anyhow::Result<FoundFiles> {
         let seed = self.seed(hash)?;
-        let found = found_files(folder, spots, seed.only_files.as_deref(), checked, infos);
+        let only = seed.only_files.as_deref();
+        let found = found_files(folder, read.spots, only, read.checked, read.infos);
         // What may have changed while it read: the torrent, Air's files, the other downloads.
         ensure!(
             seed.folder == before.folder && seed.renames == before.renames,
@@ -537,7 +547,7 @@ impl Shared {
         let session = self.session(seed.kind);
         if let Some(session) = &session {
             let id = Id20::from_str(hash).map_err(|e| anyhow!("{e}"))?;
-            match session.store_fastresume(id, checked.have.clone()).await {
+            match session.store_fastresume(id, read.checked.have.clone()).await {
                 // Checked in this run in this very folder: taken as it is (`trust_fastresume`).
                 Ok(()) => {
                     self.verified
