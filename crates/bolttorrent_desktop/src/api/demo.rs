@@ -4,7 +4,7 @@
 //! the Statistics page has its own year of daily traffic.
 //!
 //! Scenario (`--scenario`): normal | lost | empty | starting | firstday | young | noadapter | troubles |
-//! unwell | plain | few | miles | loading | checks | found.
+//! unwell | plain | few | miles | loading | checks | found | waking.
 //! `--reach none`: nobody reached Air.
 
 use std::{
@@ -98,6 +98,9 @@ pub enum Scenario {
     /// The torrents of Normal, one download of many files pointed by hand at a folder that holds
     /// a part of them: paused, with "Download the rest here" (issue #14).
     Found,
+    /// The downloads of Plain while a long list starts (2.5.0's story): one comes into the session
+    /// each second, those that can seed first, while the start counts the list in, then its checks.
+    Waking,
 }
 
 impl Scenario {
@@ -118,6 +121,7 @@ impl Scenario {
             "loading" => Some(Scenario::Loading),
             "checks" => Some(Scenario::Checks),
             "found" => Some(Scenario::Found),
+            "waking" => Some(Scenario::Waking),
             _ => None,
         }
     }
@@ -1392,7 +1396,9 @@ impl State {
             };
             for s in list {
                 let t = make_torrent(&mut st.r, &mut st.hash_n, &s, now);
-                if scenario != Scenario::Plain || t.t.kind == Kind::Intake {
+                if !matches!(scenario, Scenario::Plain | Scenario::Waking)
+                    || t.t.kind == Kind::Intake
+                {
                     st.torrents.push(t);
                 }
             }
@@ -1423,13 +1429,20 @@ impl State {
                 }
             }
             // Never there: no loss to tell of.
-            Scenario::NoAdapter | Scenario::Plain => {
+            Scenario::NoAdapter | Scenario::Plain | Scenario::Waking => {
                 st.link = Link::Waiting {
                     reason: NO_ADAPTER.into(),
                     adapter: DEMO_ADAPTER.into(),
                 };
             }
             _ => {}
+        }
+        // None of the downloads is in the session yet; `tick` brings them in.
+        if scenario == Scenario::Waking {
+            for t in &mut st.torrents {
+                t.t.state = StateName::Loading;
+                (t.t.up_bps, t.t.down_bps) = (0, 0);
+            }
         }
 
         if scenario == Scenario::Troubles {
@@ -1675,7 +1688,7 @@ impl State {
             if scenario == Scenario::Lost {
                 ev(&mut st, 95, EventKind::AdapterLost, NO_ADAPTER, None);
             }
-            if scenario == Scenario::Plain {
+            if matches!(scenario, Scenario::Plain | Scenario::Waking) {
                 st.log.retain(|e| e.scope != Some(Kind::Air));
             }
             if scenario == Scenario::Miles {
@@ -1848,6 +1861,21 @@ impl State {
     fn tick(&mut self) {
         self.now += 1;
         let now = self.now;
+        // `--scenario waking`: one more download comes in, those that can seed first.
+        if self.opts.scenario == Scenario::Waking
+            && let Some(t) = self
+                .torrents
+                .iter_mut()
+                .filter(|t| t.t.state == StateName::Loading)
+                .min_by_key(|t| !t.t.finished)
+        {
+            t.t.state = match (t.t.finished, t.t.pause_reason) {
+                (true, Some(PauseReason::Ratio)) => StateName::Done,
+                (true, _) => StateName::Seeding,
+                (false, Some(PauseReason::Manual)) => StateName::Paused,
+                (false, _) => StateName::Queued,
+            };
+        }
         let mut up_all = 0.0;
         let mut air_up = 0.0;
         let mut down_all = 0.0;
@@ -2128,8 +2156,44 @@ impl State {
                     ready: 1100,
                     seeding: 136,
                 },
-            ),
+            )
+            .or_else(|| self.waking()),
         }
+    }
+
+    /// What the start of `--scenario waking` says: the list counted in, 240 downloads a second
+    /// from 1250 of 3163, then the checks of the 40 it found unchecked, three a second from 12.
+    fn waking(&self) -> Option<Startup> {
+        if self.opts.scenario != Scenario::Waking {
+            return None;
+        }
+        let secs = (self.now - self.started) as usize;
+        let loaded = (1250 + secs * 240).min(3163);
+        let checked = 12 + secs.saturating_sub(8) * 3;
+        if checked >= 40 {
+            return None;
+        }
+        let (step, done, total, left) = if loaded < 3163 {
+            (StartupStep::Loading, loaded, 3163, (3163 - loaded) / 240)
+        } else {
+            (StartupStep::Checking, checked, 40, (40 - checked) / 3)
+        };
+        Some(Startup {
+            step,
+            done,
+            total,
+            eta_secs: Some(left as u64 + 1),
+            current: self
+                .torrents
+                .iter()
+                .find(|t| t.t.state == StateName::Loading)
+                .map(|t| t.t.name.clone()),
+            load_waiting: 3163 - loaded,
+            check_waiting: 40 - checked,
+            checking: 2,
+            ready: loaded - 40,
+            seeding: loaded / 9,
+        })
     }
 
     fn emit(&self) {
@@ -5390,6 +5454,33 @@ mod tests {
                 .iter()
                 .any(|t| t.kind == Kind::Intake && t.state == StateName::Downloading)
         );
+    }
+
+    #[test]
+    fn a_waking_list_comes_in_one_a_second_seeds_first_then_checks() {
+        let d = demo(Scenario::Waking);
+        let s = snap(&d);
+        assert_eq!(s.torrents.len(), 8);
+        assert!(s.torrents.iter().all(|t| t.state == StateName::Loading));
+        let start = s.startup.expect("the start says what it does");
+        assert_eq!((start.step, start.done, start.total), (StartupStep::Loading, 1250, 3163));
+        d.tick();
+        let s = snap(&d);
+        let woke: Vec<_> = s.torrents.iter().filter(|t| t.state != StateName::Loading).collect();
+        assert_eq!(woke.len(), 1);
+        assert!(woke[0].finished, "one that can seed comes first");
+        for _ in 0..8 {
+            d.tick();
+        }
+        let s = snap(&d);
+        assert!(s.torrents.iter().all(|t| t.state != StateName::Loading));
+        assert!(s.torrents.iter().any(|t| t.state == StateName::Downloading));
+        let start = s.startup.expect("its checks go on");
+        assert_eq!((start.step, start.total), (StartupStep::Checking, 40));
+        for _ in 0..10 {
+            d.tick();
+        }
+        assert!(snap(&d).startup.is_none(), "the start is over");
     }
 
     /// The values mock.ts makes up (read with node from ui/src/app/api/mock.ts): the port draws
