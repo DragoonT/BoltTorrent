@@ -116,6 +116,10 @@ struct Inputs {
     _subs: Vec<Subscription>,
 }
 
+/// An add waiting for the files of its link (`GateView::early`): what to add, the toast that
+/// says the search goes on, and the folder to remember once the torrent is in.
+type Early = (AddRequest, u64, Option<String>);
+
 pub struct GateView {
     model: Entity<AppModel>,
     focus: DialogFocus,
@@ -132,7 +136,7 @@ pub struct GateView {
     /// What to add once the files the dialog looks for now are found: «Скачать» was pressed
     /// before that (`start_early`), the toast that said so, and the folder to remember if it was
     /// chosen by hand. The search takes it along, so a new one has its own.
-    early: Rc<RefCell<Option<(AddRequest, u64, Option<String>)>>>,
+    early: Rc<RefCell<Option<Early>>>,
     error: Option<String>,
     /// The link box's complaint.
     src_error: Option<String>,
