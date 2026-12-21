@@ -7,7 +7,10 @@ pub mod meters;
 
 use gpui_kit::{FontWeight, Hsla, Pixels, SharedString, TextRun, Window, font};
 
-use crate::{api::StateName, theme};
+use crate::{
+    api::{StateName, Torrent},
+    theme,
+};
 
 /// How wide `text` is drawn in the text font at `size` and `weight`: to tell whether a name is
 /// cut short, and which parts of a row of controls still fit before it is laid out.
@@ -61,6 +64,15 @@ pub fn state_solid(state: StateName) -> bool {
 /// A torrent's state icon, `size` px, in `color`.
 pub fn state_icon(state: StateName, size: f32, color: Hsla) -> gpui_kit::Div {
     theme::svg_icon_as(state_svg(state), size, color, state_solid(state))
+}
+
+/// The icon of a torrent in the list: its state's, but a clock while it waits its turn for a
+/// check (it stands, as Classic draws it), not the check's own.
+pub fn torrent_icon(t: &Torrent, size: f32, color: Hsla) -> gpui_kit::Div {
+    if t.check_waits() {
+        return theme::svg_icon_as("clock", size, color, false);
+    }
+    state_icon(t.state, size, color)
 }
 
 #[cfg(test)]

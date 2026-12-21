@@ -103,6 +103,37 @@ fn l2(en: String, ru: String) -> String {
     }
 }
 
+/// Issue #9: the check of its files was paused midway (the engine keeps where it stood). It reads
+/// every file again once started: what is whole on disk is not known till then.
+pub fn check_paused(t: &Torrent) -> bool {
+    t.state == StateName::Paused && t.check.is_some()
+}
+
+/// What is on disk waits for a check: its turn has not come, or the check was paused midway. No
+/// share of it is shown then, neither the last one nor 0 %: a dash, and the words of
+/// [`check_aside`].
+pub fn share_unknown(t: &Torrent) -> bool {
+    t.check_waits() || check_paused(t)
+}
+
+/// A check that reads nothing now, as the details say it: the word, then what follows. The same
+/// words in Tablo's status line and under Classic's bars.
+pub fn check_aside(t: &Torrent) -> Option<(&'static str, &'static str)> {
+    if t.check_waits() {
+        Some((
+            L("Waiting for its check", "Ждёт проверки файлов"),
+            L("a few at a time", "по нескольку"),
+        ))
+    } else if check_paused(t) {
+        Some((
+            L("Check paused", "Проверка на паузе"),
+            L("it starts over when resumed", "после запуска начнётся заново"),
+        ))
+    } else {
+        None
+    }
+}
+
 /// Issue #9: what the check of the files reads now, as the details say it: the word, then the
 /// file and how far into it («Checking» · «Episode 3.mkv, 1.2 GB of 4.0 GB»). A quick check of
 /// the saved progress reads a few pieces of each file: it counts them. None while nothing is read.
@@ -153,6 +184,14 @@ pub fn line(t: &Torrent, queue_no: Option<u32>) -> String {
                 format!("checking files · {p}"),
                 format!("проверка файлов · {p}"),
             );
+        }
+        // What it had is not known until the check runs again: no «0 B of 4 GB».
+        StateName::Paused if check_paused(t) => {
+            return L(
+                "check paused · it starts over when resumed",
+                "проверка на паузе · начнётся заново",
+            )
+            .to_owned();
         }
         StateName::Moving => {
             let p = percent(t.check_fraction.unwrap_or(0.0) as f64);
@@ -1145,6 +1184,43 @@ mod tests {
         // Paused, the torrent is not being checked: the details say so instead.
         t.state = StateName::Paused;
         assert_eq!(check_now(&t), None);
+    }
+
+    /// A check that waits for its turn, or was paused midway, shows no share of the files: not
+    /// the one the torrent had, nor 0 %. The words say why.
+    #[test]
+    fn a_check_that_reads_nothing_promises_no_share() {
+        use crate::api::CheckRow;
+        let _g = TEST_LOCK.lock();
+        set_lang(Lang::En);
+        let mut t = crate::views::list::sort::tests::torrent("a", Kind::Intake, StateName::Checking);
+        (t.selected_bytes, t.progress_bytes) = (100, 0);
+        let waiting = CheckRow {
+            phase: CheckPhase::Waiting,
+            file: None,
+        };
+        // In the line of checks: no fraction yet.
+        t.check = Some(waiting.clone());
+        assert!(t.check_waits() && share_unknown(&t) && !check_paused(&t));
+        assert_eq!(check_now(&t), None);
+        assert_eq!(check_aside(&t), Some(("Waiting for its check", "a few at a time")));
+        assert_eq!(line(&t, None), "waiting for its check · a few at a time");
+        // Its check runs: the fraction is how far it read.
+        t.check_fraction = Some(0.3);
+        assert!(!share_unknown(&t) && check_aside(&t).is_none());
+        assert_eq!(line(&t, None), "checking files · 30%");
+        // Paused midway: the engine keeps the check's row.
+        (t.state, t.check_fraction) = (StateName::Paused, None);
+        assert!(check_paused(&t) && share_unknown(&t));
+        assert_eq!(line(&t, None), "check paused · it starts over when resumed");
+        set_lang(Lang::Ru);
+        assert_eq!(check_aside(&t), Some(("Проверка на паузе", "после запуска начнётся заново")));
+        set_lang(Lang::En);
+        // Paused before the check read anything (every paused one after a start): no row, the
+        // line it always had.
+        t.check = None;
+        assert!(!share_unknown(&t));
+        assert_eq!(line(&t, None), "0\u{a0}B of 100\u{a0}B");
     }
 
     #[test]

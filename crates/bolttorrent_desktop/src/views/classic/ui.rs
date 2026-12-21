@@ -283,6 +283,12 @@ pub fn look_of(t: &Torrent, p: &Palette) -> Look {
     }
 }
 
+/// Whether a torrent's icon is the solid one ([`crate::views::tablo::state_solid`]): one waiting
+/// its turn for a check stands, as a queued one does.
+pub fn solid(t: &Torrent) -> bool {
+    crate::views::tablo::state_solid(t.state) && !t.check_waits()
+}
+
 /// The near-black ink of a light fill.
 const DARK_INK: u32 = 0x111113;
 

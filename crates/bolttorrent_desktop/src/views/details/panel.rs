@@ -84,6 +84,10 @@ fn status(t: &Torrent, place: Option<u32>, p: &Palette) -> (Hsla, bool, String, 
         };
         return (p.red, false, word.into(), crate::present::engine_text(e));
     }
+    // Issue #9: a check that reads nothing now, waiting its turn or paused midway.
+    if let Some((word, rest)) = crate::present::check_aside(t) {
+        return (p.text_3, false, word.into(), rest.into());
+    }
     match t.state {
         // Its share is the big figure right under the line.
         StateName::Paused => (
@@ -101,12 +105,6 @@ fn status(t: &Torrent, place: Option<u32>, p: &Palette) -> (Hsla, bool, String, 
             false,
             L("Done", "Готово").into(),
             L("seeded to its limit", "роздано до предела").into(),
-        ),
-        StateName::Checking if t.check_waits() => (
-            p.text_2,
-            false,
-            L("Waiting for its check", "Ждёт проверки файлов").into(),
-            L("a few at a time", "по нескольку").into(),
         ),
         // Issue #9: the file it reads now and how far into it (the big figure is the percent).
         StateName::Checking => match crate::present::check_now(t) {
@@ -726,10 +724,14 @@ impl DetailsView {
         let red = t.error.is_some();
 
         // The big figure: the copies given away, or the share while it downloads, or while its
-        // files are checked or moved.
-        let checking = t.state.on_files();
+        // files are checked or moved. A dash for a share that waits for a check: the one it had
+        // would read as found, 0 % as lost.
+        let unknown = crate::present::share_unknown(t);
+        let checking = t.state.on_files() && !unknown;
         let share_view = checking || (!air && !t.finished);
-        let (digits, unit) = if share_view {
+        let (digits, unit) = if share_view && unknown {
+            ("—".to_owned(), String::new())
+        } else if share_view {
             let f = if checking {
                 f64::from(t.check_fraction.unwrap_or(0.))
             } else {
@@ -771,7 +773,7 @@ impl DetailsView {
             ["пир", "пира", "пиров"],
         );
         let facts: Vec<(String, &str)> = vec![
-            if share_view && !checking {
+            if share_view && !checking && !unknown {
                 (bytes(t.progress_bytes), L("downloaded", "скачано"))
             } else {
                 (bytes(t.uploaded_bytes), L("sent", "отдано"))
