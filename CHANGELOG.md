@@ -86,6 +86,10 @@ items into the signed update file. -->
   indexer.
 - Creating a torrent no longer fails now and then with "Access is denied" while another program looks at the new
   .torrent file, such as the antivirus or a Web API client waiting for it.
+- The percent on a progress bar in Classic's list reads at every share, in the light and the dark theme: where the
+  end of the bar's colour runs under the digits, the digits on the colour turn dark or white to suit it (dark on the
+  yellow of a check) and those on the empty part keep the colour of the text. It was white with a thin rim and hard
+  to read.
 
 ### Licence
 

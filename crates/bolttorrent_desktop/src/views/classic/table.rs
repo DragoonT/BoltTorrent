@@ -1313,14 +1313,7 @@ impl ClassicView {
                     } else {
                         lk.color
                     };
-                    let text = progress_text(t);
-                    let label_w = ui::text_w_in(
-                        window,
-                        &text,
-                        theme::fs(10.5).as_f32(),
-                        FontWeight::SEMIBOLD,
-                    );
-                    ui::progress(shown, text, fill, w, label_w, p).into_any_element()
+                    ui::progress(shown, progress_text(t), fill, w, p).into_any_element()
                 }
                 Col::Status => div()
                     .flex()
