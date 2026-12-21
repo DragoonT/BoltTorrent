@@ -9,6 +9,12 @@ commit that makes the change; tools/release.ps1 gives it the version and the dat
 its cover and a link to its story (docs/releases), then the items under "###" headings. bolttorrent-sign puts the
 items into the signed update file. -->
 
+## Next
+
+- Files you pick later in a download that is already in its folder download in the folder for unfinished downloads,
+  when one is set, and join the others once the download is complete. The files it already has stay where they
+  are: nothing is copied back.
+
 ## 2.4.1 — 2026-12-19
 
 ![BoltTorrent 2.4.1: fresh parts](docs/media/releases/2.4.1/cover.png)

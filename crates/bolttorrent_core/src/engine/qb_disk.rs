@@ -4,6 +4,7 @@
 //! folders inside a torrent. The file side lives in `crate::disk`.
 
 use std::{
+    collections::BTreeSet,
     future::Future,
     path::{Path, PathBuf},
     sync::Arc,
@@ -12,7 +13,7 @@ use std::{
 use anyhow::{Context, ensure};
 use librqbit::{Session, TorrentStatsState, file_info::PieceOrder};
 
-use super::{Engine, Shared, path_key, read_seed_metainfo, torrent_handle};
+use super::{Engine, Shared, path_key, paths, read_seed_metainfo, torrent_handle};
 use crate::{
     disk::{self, DiskLayout},
     preflight::Metainfo,
@@ -130,6 +131,102 @@ impl Shared {
             return None;
         }
         Some(std::mem::replace(folder, incomplete))
+    }
+
+    /// Files newly chosen in a download that is in its own folder download in the folder for
+    /// incomplete downloads, when one is set, and come into the download's folder when they
+    /// are finished (`Seed::split`). Only those not on the disk in either folder: a file that is
+    /// there stays where it is, and the finished ones never move back. Written to the list
+    /// before the session can make the files. Returns the files put there. Call with `op_lock`
+    /// held.
+    pub(super) fn keep_new_files_apart(
+        &self,
+        seed: &Seed,
+        files: &[usize],
+    ) -> anyhow::Result<Option<BTreeSet<usize>>> {
+        let Some(incomplete) = self.store.lock().settings.incomplete_folder.clone() else {
+            return Ok(None);
+        };
+        // Still in the folder for incomplete downloads: new files are made there anyway.
+        if seed.final_folder.is_some() {
+            return Ok(None);
+        }
+        // Everything was chosen: nothing is new.
+        let Some(before) = &seed.only_files else {
+            return Ok(None);
+        };
+        let meta = self.metainfo(&seed.info_hash)?;
+        let mut folder =
+            crate::adding::content_folder(seed.layout.unwrap_or_default(), &meta, &incomplete);
+        if path_key(&folder)? == path_key(&seed.folder)? {
+            return Ok(None);
+        }
+        match &seed.split {
+            // More of them: in the same folder, by the name the list has for it.
+            Some(split) if path_key(&split.folder)? == path_key(&folder)? => {
+                folder = split.folder.clone();
+            }
+            // Kept apart in another folder (the setting changed): the new ones stay home.
+            Some(_) => return Ok(None),
+            None => {}
+        }
+        let mut new = BTreeSet::new();
+        for file in meta.files.iter().filter(|f| files.contains(&f.index)) {
+            if before.contains(&file.index) || seed.file_folder(file.index) != seed.folder {
+                continue;
+            }
+            let rel: PathBuf = file.path.iter().collect();
+            let mut names = disk::both_names(&seed.folder.join(&rel))
+                .into_iter()
+                .chain(disk::both_names(&folder.join(&rel)));
+            if !names.any(|p| std::fs::symlink_metadata(p).is_ok()) {
+                new.insert(file.index);
+            }
+        }
+        if new.is_empty() {
+            return Ok(None);
+        }
+        // Never where Air or another download has its files, nor through a link.
+        if let Err(e) = self.check_download_paths(&folder, &paths::only_files(&meta, &new)) {
+            tracing::info!(
+                "\"{}\": the new files download in its folder, not in {}: {e:#}",
+                seed.shown_name(),
+                folder.display()
+            );
+            return Ok(None);
+        }
+        self.edit_seed(&seed.info_hash, |s| s.put_files(&new, &folder))?;
+        if let Some(layout) = self.layouts.lock().get(&seed.info_hash).cloned() {
+            let list: Vec<usize> = new.iter().copied().collect();
+            if let Err(e) = layout.place_new(&list, &folder) {
+                // One appeared meanwhile: everything stays as it was.
+                self.forget_new_files_apart(&seed.info_hash, &new);
+                return Err(e);
+            }
+        }
+        tracing::info!(
+            "\"{}\": {} new file(s) download in {}",
+            seed.shown_name(),
+            new.len(),
+            folder.display()
+        );
+        Ok(Some(new))
+    }
+
+    /// Takes back `keep_new_files_apart` when the files are not chosen after all: nothing of
+    /// them is on the disk.
+    pub(super) fn forget_new_files_apart(&self, hash: &str, new: &BTreeSet<usize>) {
+        let Ok(seed) = self.seed(hash) else { return };
+        let home = seed.folder.clone();
+        if let Err(e) = self.edit_seed(hash, |s| s.put_files(new, &home)) {
+            tracing::warn!("{e:#}");
+        }
+        if let Some(layout) = self.layouts.lock().get(hash).cloned() {
+            let list: Vec<usize> = new.iter().copied().collect();
+            if let Err(e) = layout.place_new(&list, &home) {
+                tracing::warn!("{e:#}");
+            }
+        }
     }
 
     /// The layout a download's storage opens its files with, kept for renames and `.!qB`.

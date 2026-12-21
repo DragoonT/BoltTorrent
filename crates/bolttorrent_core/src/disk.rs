@@ -305,6 +305,12 @@ impl DiskLayout {
         folders
     }
 
+    /// The folder file `index` is in now.
+    #[cfg(test)]
+    pub(crate) fn folder_of(&self, index: usize) -> Option<PathBuf> {
+        Some(self.places.lock().get(index)?.as_ref()?.folder.clone())
+    }
+
     fn new_slots(&self, count: usize) -> Arc<Slots> {
         let slots = Arc::new((0..count).map(|_| RwLock::new(Slot::Shut)).collect());
         *self.open.lock() = Arc::downgrade(&slots);
@@ -627,6 +633,40 @@ impl DiskLayout {
         };
         place.rel = rel.to_owned();
         Ok(moved)
+    }
+}
+
+/// Files in another folder than the torrent's (`Seed::split`).
+impl DiskLayout {
+    /// Files not on disk yet are to be made in `folder`. Refused when one is on the disk in
+    /// either place: then nothing changes.
+    pub(crate) fn place_new(&self, files: &[usize], folder: &Path) -> anyhow::Result<()> {
+        let mut places = self.places.lock();
+        for &index in files {
+            let Some(place) = places.get(index).and_then(Option::as_ref) else {
+                continue;
+            };
+            let there = Place {
+                folder: folder.to_owned(),
+                rel: place.rel.clone(),
+                length: place.length,
+                on_disk: None,
+                preallocated: false,
+            };
+            for at in [place, &there] {
+                ensure!(
+                    place.on_disk.is_none() && self.find(at)?.is_none(),
+                    "{} is on the disk already",
+                    at.full().display()
+                );
+            }
+        }
+        for &index in files {
+            if let Some(place) = places.get_mut(index).and_then(Option::as_mut) {
+                place.folder = folder.to_owned();
+            }
+        }
+        Ok(())
     }
 }
 

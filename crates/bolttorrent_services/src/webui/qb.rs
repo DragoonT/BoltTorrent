@@ -303,25 +303,35 @@ pub fn infohash_v1(t: &TorrentRow) -> String {
 }
 
 pub fn paths(t: &TorrentRow, info: &StaticInfo) -> (String, String, String) {
-    let folder = &t.folder;
-    let (base, content) = match &info.single_file {
-        Some(file) => (folder.clone(), folder.join(file)),
-        None if root_name(t, info).is_some() => (
-            folder
-                .parent()
-                .map_or_else(|| folder.clone(), Path::to_path_buf),
-            folder.clone(),
-        ),
-        None => (folder.clone(), folder.clone()),
+    let root_named = root_name(t, info).is_some();
+    // The chosen folder of a content folder: a torrent's own folder is inside it.
+    let base_of = |folder: &std::path::PathBuf| match &info.single_file {
+        Some(_) => folder.clone(),
+        None if root_named => folder
+            .parent()
+            .map_or_else(|| folder.clone(), Path::to_path_buf),
+        None => folder.clone(),
     };
-    match &t.final_folder {
+    let folder = &t.folder;
+    let base = base_of(folder);
+    let content = match &info.single_file {
+        Some(file) => folder.join(file),
+        None => folder.clone(),
+    };
+    match (&t.final_folder, &t.apart_folder) {
         // still in the folder for incomplete downloads: it moves to `final_folder` when done
-        Some(target) => (
+        (Some(target), _) => (
             target.display().to_string(),
             content.display().to_string(),
             base.display().to_string(),
         ),
-        None => (
+        // newly chosen files download in the folder for incomplete downloads
+        (None, Some(apart)) => (
+            base.display().to_string(),
+            content.display().to_string(),
+            base_of(apart).display().to_string(),
+        ),
+        (None, None) => (
             base.display().to_string(),
             content.display().to_string(),
             String::new(),
@@ -727,5 +737,23 @@ mod tests {
         assert_eq!(at(&t, 5000), at(&t, 9000));
         t.state = SeedState::Seeding;
         assert_eq!(at(&t, 9000)["seen_complete"], 9000);
+    }
+
+    /// Files chosen later download in the folder for incomplete downloads: that is the download
+    /// path meanwhile, and the save path stays the torrent's.
+    #[test]
+    fn files_kept_apart_name_the_download_path() {
+        let mut t = row(SeedState::Downloading);
+        t.original_name = "Shows".into();
+        t.folder = std::path::Path::new("films").join("Shows");
+        let info = StaticInfo::default();
+        let shown = |t: &TorrentRow| paths(t, &info);
+        let films = std::path::Path::new("films").display().to_string();
+        assert_eq!(shown(&t).2, "");
+        t.apart_folder = Some(std::path::Path::new("incomplete").join("Shows"));
+        let (save, content, download) = shown(&t);
+        assert_eq!(save, films);
+        assert_eq!(content, t.folder.display().to_string());
+        assert_eq!(download, "incomplete");
     }
 }

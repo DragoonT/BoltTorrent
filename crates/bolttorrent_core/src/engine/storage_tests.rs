@@ -812,6 +812,79 @@ async fn files_kept_apart_are_found_and_moved_from_both_folders() {
     assert!(format!("{again:#}").contains("already in"), "{again:#}");
 }
 
+/// Files chosen later in a download that is in its own folder download in the folder for
+/// incomplete downloads, while one is set: only those on the disk nowhere yet. When the download
+/// is finished they come into its folder, and only then is it done.
+#[tokio::test]
+async fn files_chosen_later_download_in_the_folder_for_incomplete_ones() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let engine = offline(root);
+    let sh = &engine.shared;
+    let hash = three_files(&engine, root, "in").await;
+    let (home, apart) = (root.join("in/m"), root.join("inc/m"));
+    sh.edit_seed(&hash, |s| {
+        s.only_files = Some(vec![0]);
+        s.finished_unix = Some(2);
+        Ok(())
+    })
+    .unwrap();
+    fs::create_dir_all(&home).unwrap();
+    fs::write(home.join("a"), b"a").unwrap();
+    // No folder for incomplete downloads: at home, as before.
+    engine.set_only_files(&hash, vec![0, 1]).await.unwrap();
+    assert_eq!(sh.seed(&hash).unwrap().split, None);
+    engine.set_only_files(&hash, vec![0]).await.unwrap();
+
+    engine
+        .set_disk_options(false, Some(root.join("inc")), true)
+        .await
+        .unwrap();
+    let layout = sh.disk_layout(&sh.seed(&hash).unwrap(), &sh.metainfo(&hash).unwrap());
+    // On the disk at home already (a piece it shares with a chosen file): it stays there.
+    fs::write(home.join("c.!qB"), b"").unwrap();
+    engine.set_only_files(&hash, vec![0, 1, 2]).await.unwrap();
+    let seed = sh.seed(&hash).unwrap();
+    assert_eq!(
+        seed.split,
+        Some(crate::store::Split {
+            folder: apart.clone(),
+            files: [1].into()
+        })
+    );
+    assert_eq!(seed.file_folder(2), home);
+    assert_eq!(seed.finished_unix, None);
+    assert_eq!(layout.folder_of(1), Some(apart.clone()), "the open layout makes it there");
+    assert_eq!(layout.folder_of(2), Some(home.clone()));
+    let row = &engine.files(&hash).unwrap()[1];
+    assert_eq!(row.folder.as_deref(), Some(apart.as_path()));
+    // Not chosen any more and chosen again: where it was put.
+    engine.set_only_files(&hash, vec![0, 2]).await.unwrap();
+    engine.set_only_files(&hash, vec![0, 1, 2]).await.unwrap();
+    assert_eq!(sh.seed(&hash).unwrap().file_folder(1), apart);
+
+    // Finished: it comes home, then the download is done.
+    fs::create_dir_all(&apart).unwrap();
+    fs::write(apart.join("b"), b"b").unwrap();
+    {
+        let mut store = sh.store.lock();
+        let seed = store.find_mut(&hash).unwrap();
+        (seed.finished_unix, seed.move_due, seed.done_due) = (Some(3), true, true);
+    }
+    sh.pending_moves.lock().push_back(PendingMove {
+        hash: hash.clone(),
+        from: home.clone(),
+        finished_unix: 3,
+        done_event: true,
+    });
+    sh.run_pending_moves().await;
+    let seed = sh.seed(&hash).unwrap();
+    assert_eq!((seed.split.clone(), seed.move_due), (None, false));
+    assert_eq!(fs::read(home.join("b")).unwrap(), b"b");
+    assert!(!apart.exists());
+    assert!(engine.events().iter().any(|e| e.kind == EventKind::DownloadDone));
+}
+
 /// Removing with its files takes each from where it is, and nothing of that name elsewhere.
 #[tokio::test]
 async fn removing_takes_files_kept_apart_from_their_folder() {

@@ -3851,13 +3851,24 @@ impl Shared {
             self.collect(seed.kind, session);
         }
         let handle = torrent_handle(session.as_ref(), hash);
+        // Before the session can make them (`qb_disk.rs`).
+        let apart = self.keep_new_files_apart(&seed, &files)?;
         if let (Some(session), Some(handle)) = (&session, &handle) {
-            if !handle.is_paused() && !matches!(handle.stats().state, TorrentStatsState::Error) {
-                session.pause(handle).await?;
+            let chosen = async {
+                if !handle.is_paused() && !matches!(handle.stats().state, TorrentStatsState::Error)
+                {
+                    session.pause(handle).await?;
+                }
+                session
+                    .update_only_files(handle, &files.iter().copied().collect())
+                    .await
+            };
+            if let Err(e) = chosen.await {
+                if let Some(new) = &apart {
+                    self.forget_new_files_apart(hash, new);
+                }
+                return Err(e);
             }
-            session
-                .update_only_files(handle, &files.iter().copied().collect())
-                .await?;
         }
         let verified_complete = handle.as_ref().is_some_and(|h| h.stats().finished);
         let result = self.edit_seed(hash, |seed| {
@@ -3881,6 +3892,11 @@ impl Shared {
             if let Err(rollback) = session.update_only_files(handle, &old).await {
                 tracing::warn!("failed to roll back file selection after {error:#}: {rollback:#}");
             }
+        }
+        if result.is_err()
+            && let Some(new) = &apart
+        {
+            self.forget_new_files_apart(hash, new);
         }
         if let Some(obs) = self.telemetry.lock().observed.get_mut(hash) {
             obs.finished = None;
@@ -5032,6 +5048,7 @@ impl Shared {
                 sequential: seed.sequential,
                 first_last_pieces: seed.first_last_pieces,
                 final_folder: seed.final_folder.clone(),
+                apart_folder: seed.split.as_ref().map(|s| s.folder.clone()),
                 share: seed.share_limits(),
                 inactive_limit_mins: limits.inactive_mins,
                 idle_secs: seed.share.idle_secs,
