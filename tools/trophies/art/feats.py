@@ -515,15 +515,39 @@ def slot_machine(t):
     spark(t, 330, 60, 146, 36, parent=root, dur=32)
 
 
-@trophy("balance", fit=(0.87, (256, 490)))
+@trophy("balance", fit=(0.93, (256, 490)))
 def scales(t):
-    """One pan dips, the other answers, and they meet."""
-    ground(t, y=486, r=130)
-    tip = (lambda f: 15 * math.exp(-0.022 * max(f - 22, 0)) * math.sin(TAU * max(f - 14, 0) / 44) * smooth((f - 12) / 10) * clamp((END - f) / 26))
+    """A blue cube leaps over to the green pan: down goes one, up flies the other, and it is thrown back where it belongs."""
     c, L = (256, 118), 158
-    st = t.layer("stand")
-    plinth(st, 256, 448, 190, 26, enamel("#3a2c4a"), r=8)
-    plinth(st, 256, 432, 150, 18, GOLD, r=6)
+    hit, back, home = 40, 66, 96                                       # it lands on the green ones, is thrown off, is on its own pan again
+    swing_ = keyed((0, 0), (8, 0), (14, 4.5), (18, 5, "in"), (28, -6), (hit - 2, -8, "in"), (hit + 6, -25, "out"), (hit + 12, -22), (back, 11, "in"),
+                   (back + 8, 13, "out"), (home - 14, 3), (home - 2, -3), (home, -2, "in"), (home + 6, 15, "out"), (home + 7, 15.2, "lin"), (END, 0))
+
+    def tip(f):
+        """The angle of the beam; the blue pan is down when it is above nought."""
+        if f <= home + 6:
+            return swing_(f)
+        u = f - home - 6
+        return 15 * math.exp(-0.040 * u) * math.cos(TAU * u / 32) * calm(f, 22)
+
+    def end(s, f):
+        a = math.radians(tip(f))
+        return c[0] + s * L * math.cos(a) - 14 * math.sin(a), c[1] + s * L * math.sin(a) + 14 * math.cos(a)
+
+    def hang(s, f):
+        """The pans hang plumb and only trail behind a little."""
+        return -s * 0.24 * (tip(max(f - 2, 0)) - tip(max(f - 8, 0))) + 1.0 * math.sin(TAU * f / END * 2 + s)
+
+    def at(s, f, x, y):
+        p, a = end(s, f), math.radians(hang(s, f))
+        return p[0] + x * math.cos(a) - y * math.sin(a), p[1] + x * math.sin(a) + y * math.cos(a)
+    level = (lambda f: during(f, 142, 172, 9))
+    shadow_of(t, 484, 118)
+    halo(t, (256, 118), 150, "#ffd23f", 0.6, lambda f: 0.02 + 0.98 * level(f))
+    root = pose(t, "scales", pivot=(256, 474), lean=lambda f: math.radians(0.14 * tip(f)) * 1.0, squash=lambda f: (ring(f, hit, 0.08, 12, 0.14) + ring(f, home, 0.06, 12, 0.14)) * calm(f, 16))
+    st = t.layer("stand", root)
+    plinth(st, 256, 448, 200, 26, enamel("#3a2c4a"), r=8)
+    plinth(st, 256, 432, 158, 18, GOLD, r=6)
     col = lathe(256, [(16, 128, 0), (13, 190), (19, 250), (13, 300), (17, 372), (34, 416), (46, 430, 0)], 0.16)
     st.stroke(col, GOLD.dark, 15)
     st.fill(col, lin((210, 0), (302, 0), *round_bands(GOLD)))
@@ -532,7 +556,6 @@ def scales(t):
         q = rrect(256 - r, y - 7, 2 * r, 14, 7)
         st.stroke(q, GOLD.dark, 11)
         st.fill(q, lin((256 - r, 0), (256 + r, 0), *round_bands(GOLD)))
-
     # Two tendrils grow from the stem and curl back towards the pan chains.
     for side in (-1, 1):
         curl = svg("M251 227 C200 205 171 239 186 267 C204 292 228 253 205 253")[0]
@@ -540,144 +563,244 @@ def scales(t):
             curl = curl.mirror()
         st.stroke(curl, GOLD.dark, 21)
         st.stroke(curl, lin((0, 210), (0, 279), *GOLD.fill), 11)
-    def end(s, f):
-        a = math.radians(tip(f))
-        return c[0] + s * L * math.cos(a) - 0 * s, c[1] + s * L * math.sin(a) + 14 * math.cos(a)
+
     green, blue = enamel("#34c77b"), enamel("#2f8cff")
-    for s, m in ((-1, green), (1, blue)):
-        pan = t.null("pan", pivot=(0, 0), d=B(lambda f, s=s: end(s, f), 2), r=B(lambda f, s=s: -0.35 * (tip(f) - tip(max(f - 5, 0))) * 3 + 1.2 * math.sin(TAU * f / END + s), 3))
-        back = t.layer("chains back", pan)
+    pans = {}
+    for s in (-1, 1):
+        pan = pans[s] = t.null("pan", root, pivot=(0, 0), d=B(lambda f, s=s: end(s, f), 2), r=B(lambda f, s=s: hang(s, f), 2))
+        chains = t.layer("chains", pan)
         for x in (-74, 74, 0):
             p = poly((0, 4), (x, 196 if x else 206), closed=False)
-            back.stroke(p, GOLD.dark, 11)
-            back.stroke(p, lin((0, 0), (x or 10, 200), "#fff3a0", "#e3a03a", "#f9d672"), 4.5)
-        back.stroke(ell(0, -2, 10), GOLD.dark, 13)
-        back.stroke(ell(0, -2, 10), GOLD.fill[1], 6)
-        load = t.layer("load", pan)
+            chains.stroke(p, GOLD.dark, 11)
+            chains.stroke(p, lin((0, 0), (x or 10, 200), "#fff3a0", "#e3a03a", "#f9d672"), 4.5)
+        chains.stroke(ell(0, -2, 10), GOLD.dark, 13)
+        chains.stroke(ell(0, -2, 10), GOLD.fill[1], 6)
         dish = ell(0, 200, 86, 18)
-        load.stroke(dish, GOLD.dark, 15)
-        load.fill(dish, lin((-86, 190), (86, 212), "#8a4606", "#c27618", "#e3a03a"))
-        for x, y, k in ((-30, 168, 30), (32, 168, 30), (0, 126, 30)):
-            cube(load, x, y, k, m, w=7)
-        # What is on it: given on one side, taken on the other.
-        arrow_ = poly((-13, 17), (-13, -3), (-26, -3), (0, -30), (26, -3), (13, -3), (13, 17), r=3)
-        arrow_ = arrow_ if s < 0 else arrow_.map(lambda x, y: (x, -y - 12)).reverse()
-        tag = load.group(d=(0, 152))
-        tag.stroke(arrow_, m.dark, 14)
-        tag.fill(arrow_, "#ffffff")
-        bowl = join(arc(0, 200, 86, 18, 0, 180, 6), spline((-86, 200, 0), (-58, 232), (0, 244), (58, 232), (86, 200, 0), closed=False))
-        load.stroke(bowl, GOLD.dark, 15)
-        load.fill(bowl, lin((-86, 200), (86, 214), *round_bands(GOLD)))
-        load.stroke(arc(0, 200, 80, 15, 14, 166, 6), GOLD.hi, 4, o=95)
-        spark(t, 46 * s, 214, 30 if s < 0 else 100, 34, parent=pan)
-    beam = t.layer("beam", pivot=c, r=B(tip, 2))
+        chains.stroke(dish, GOLD.dark, 15)
+        chains.fill(dish, lin((-86, 190), (86, 212), "#8a4606", "#c27618", "#e3a03a"))
+    beam = t.layer("beam", root, pivot=c, r=B(tip, 2))
     for s in (-1, 1):
         bm = spline((256, 98, 0), (256 + s * 70, 92), (256 + s * 126, 112), (256 + s * 158, 124, 0), (256 + s * 150, 138, 0), (256 + s * 112, 134), (256 + s * 66, 122), (256, 136, 0))
         part(beam, bm, GOLD, w=6, edge=5, ang=80)
         part(beam, ell(256 + s * 158, 128, 13), GOLD, w=5, edge=3)
-    hub = t.layer("hub")
-    part(hub, ell(256, 116, 33), GOLD, w=6, edge=5)
-    part(hub, ell(256, 116, 17), enamel("#e0222f"), w=4, edge=3, skirt=10)
-    hub.fill(ell(250, 109, 5), "#ffffff", o=95)
+    hub = t.layer("hub", root)
     crest = spline((256, 26, 0), (272, 52), (268, 80, 0), (244, 80, 0), (240, 52))
     part(hub, crest, GOLD, w=5, edge=4)
-    ptr = t.layer("pointer", pivot=c, r=B(lambda f: -tip(f) * 1.0, 2))
-    ptr.stroke(poly((256, 146), (256, 196), closed=False), "#7a0f1c", 14)
-    ptr.stroke(poly((256, 146), (256, 196), closed=False), "#ff5a5f", 5)
-    for a, e in ((24, 60), (118, 156)):
-        shine(st, col, (200, 120, 312, 430), a, e, 0.8)
-    spark(t, 246, 100, 4, 42)
-    spark(t, 256, 60, 132, 46)
+    ptr = t.layer("pointer", root, pivot=c, r=B(tip, 2))
+    ptr.stroke(poly((256, 146), (256, 200), closed=False), "#7a0f1c", 16)
+    ptr.stroke(poly((256, 146), (256, 200), closed=False), "#ff5a5f", 7)
+    boss = t.layer("boss", root)
+    part(boss, ell(256, 116, 33), GOLD, w=6, edge=5)
+    part(boss, ell(256, 116, 17), enamel("#e0222f"), w=4, edge=3, skirt=10)
+    boss.fill(ell(256, 116, 15), "#fff6c4", o=B(lambda f: 100 * level(f), 3))
+    boss.fill(ell(250, 109, 5), "#ffffff", o=95)
+
+    def chip(g, i):
+        m, k = (blue, green)[i % 2], 7 + i % 3
+        g.stroke(rrect(-k, -k, 2 * k, 2 * k, 3), m.dark, 7)
+        g.fill(rrect(-k, -k, 2 * k, 2 * k, 3), m.fill[0])
+    burst(t, root, at(-1, hit, 0, 80), 8, hit, chip, power=170, spread_=230, dur=36, seed=4, stagger=0.4)
+    burst(t, root, at(1, home, 0, 118), 7, home, chip, power=118, spread_=170, lead=-108, dur=36, seed=9, stagger=0.4)
+
+    # Each cube knows where it lies and when it flies: from, till, the place it comes down on, how high, how many turns.
+    low, top, stack = ((-33, 163), (33, 163)), (0, 109), (3, 50)
+    cubes = [(-1, low[0], green, [(back, back + 14, (-1, *low[0]), 22, 0)]), (-1, low[1], green, [(back, back + 16, (-1, *low[1]), 26, 0)]),
+             (1, low[0], blue, [(hit + 6, back + 2, (1, *low[0]), 150, -1)]), (1, low[1], blue, [(hit + 6, back + 6, (1, *low[1]), 196, 1)]),
+             (-1, top, green, [(back, back + 20, (-1, *top), 46, 0)]), (1, top, blue, [(16, hit, (-1, *stack), 190, -1), (back, home, (1, *top), 180, 1)])]
+    for i, (side, spot, m, flights) in enumerate(cubes):
+        def where(f, side=side, spot=spot, flights=flights):
+            place, turn = (side, *spot), 0
+            for a, b_, then, high, turns in flights:
+                if f < a:
+                    break
+                if f < b_:
+                    k = (f - a) / (b_ - a)
+                    p, q = at(place[0], a, *place[1:]), at(then[0], b_, *then[1:])
+                    spin_ = turn + lerp(hang(place[0], a), 360 * turns + hang(then[0], b_), k)
+                    return lerp(p[0], q[0], k) - (56 * k * (1 - k) if place[0] == then[0] == 1 else 0), lerp(p[1], q[1], k) - 4 * high * k * (1 - k), spin_
+                place, turn = then, turn + 360 * turns
+            x, y = at(place[0], f, *place[1:])
+            return x, y, turn + hang(place[0], f)
+
+        def press(f, flights=flights, i=i):
+            # It ducks before it leaps and is squashed as it lands, or as something lands on it.
+            v = 0.20 * during(f, 9, 16, 5) if i == 5 else 0
+            for a, b_, *_ in flights:
+                v += 0.26 * settle(f, b_, 1, 11, 0.2) * smooth((f - b_) / 3) * (f >= b_) - 0.10 * during(f, a, a + 8, 4)
+            for k in ((hit, home - 200)[i > 3], ) if i in (0, 1, 4) else (home,) if i in (2, 3) else ():
+                v += 0.17 * settle(f, k, 1, 11, 0.2) * smooth((f - k) / 3) * (f >= k)
+            return v * calm(f, 14)
+
+        def near(f, flights=flights, i=i):
+            return 1 + (0.26 * sum(math.sin(math.pi * clamp((f - a) / (b_ - a))) for a, b_, *_ in flights) if i == 5 else 0)
+        g = t.layer("cube", root, pivot=(0, 34), d=B(lambda f, w=where: w(f)[:2], 2), r=B(lambda f, w=where: w(f)[2], 2),
+                    s=B(lambda f, p=press, n=near: (100 * n(f) * (1 + 0.7 * p(f)), 100 * n(f) * (1 - p(f))), 2))
+        cube(g, 0, 0, 34, m, w=7)
+        if i > 3:
+            # What it stands for: given on one side, taken on the other.
+            a_ = poly((-10, 18), (-10, 0), (-21, 0), (0, -23), (21, 0), (10, 0), (10, 18), r=3)
+            a_ = a_ if side < 0 else a_.map(lambda x, y: (x, -y)).reverse()
+            g.stroke(a_, m.dark, 12)
+            g.fill(a_, "#ffffff")
+
+    for s in (-1, 1):
+        l = t.layer("bowl", pans[s])
+        bowl = join(arc(0, 200, 86, 18, 0, 180, 6), spline((-86, 200, 0), (-58, 232), (0, 244), (58, 232), (86, 200, 0), closed=False))
+        l.stroke(bowl, GOLD.dark, 15)
+        l.fill(bowl, lin((-86, 200), (86, 214), *round_bands(GOLD)))
+        l.stroke(arc(0, 200, 80, 15, 14, 166, 6), GOLD.hi, 4, o=95)
+        spark(t, 54 * s, 212, 146 if s < 0 else 152, 40, parent=pans[s])
+    shine(st, col, (200, 120, 312, 430), 140, 172, 0.8)
+    spark(t, 256, 60, 144, 50, parent=root)
 
 
-@trophy("anniversary", fit=(0.95, (256, 488)))
+@trophy("anniversary", fit=(1.0, (256, 488)))
 def cake(t):
-    """It is glad you came on this day."""
-    ground(t, y=482, r=180)
-    d, s = hop(22, 16, 34, 6)
+    """A year old: the tiers jump for joy one after another, the thump puts the candles out, and they light again by turns."""
     pink, cream_, choco = enamel("#ff7fae"), Mat(["#a8744a", "#c99867", "#a8744a"], ["#fffdf6", "#ffeed2", "#f0cfa0"], "#ffffff", "#d9a96a"), enamel("#8a4a2c")
-    plate = t.layer("plate")
-    plinth(plate, 256, 452, 400, 16, SILVER, k=0.14, r=-10)
-    root = t.null("cake", pivot=(256, 452), d=d, s=s)
+    # Each tier: top, foot, radius, sponge, icing; when it leaves the one below, when it is back, how high it goes.
+    tiers = [(352, 434, 178, cream_, pink, 0.4), (268, 344, 130, choco, cream_, 2.9), (196, 260, 86, cream_, pink, 1.7)]
+    fly = [(27, 49, 46), (24, 59, 116), (21, 68, 190)]
+    thump = fly[2][1]
 
-    def tier(y0, y1, r, mat, k, drip_mat, phase):
+    def press(j, f):
+        """How flat a tier is pressed: before the leap, as it lands and as the next one comes down on it."""
+        a, b_, _ = fly[j]
+        v = 0.21 * during(f, 9, a, 5) - 0.10 * during(f, a, a + 14, 5)
+        v += 0.24 * settle(f, b_, 1, 15, 0.13) * smooth((f - b_) / 3) * (f >= b_)
+        for k in range(j + 1, 3):
+            v += 0.13 * settle(f, fly[k][1], 1, 14, 0.14) * smooth((f - fly[k][1]) / 3) * (f >= fly[k][1])
+        return v * calm(f, 20) + 0.012 * math.sin(TAU * f / END * 3 - 0.5 * j)
+
+    def foot(j, f):
+        """How far above its place the foot of a tier is."""
+        a, b_, high = fly[j]
+        if a <= f < b_:
+            k = (f - a) / (b_ - a)
+            return lerp(crown(j - 1, a), crown(j - 1, b_), k) + 4 * high * k * (1 - k)
+        return crown(j - 1, f)
+
+    def crown(j, f):
+        return 0.0 if j < 0 else foot(j, f) + (tiers[j][1] - tiers[j][0]) * (1 / (1 + press(j, f)) - 1)
+
+    def sway(j, f):
+        return (-1) ** j * (10 + 3 * j) * math.sin(TAU * (f - fly[j][0]) / 64) * during(f, fly[j][0], fly[j][1], 8) \
+            + (4 + 7 * j) * settle(f, thump, 1, 30, 0.05) * math.sin(0.9 * smooth((f - thump) / 6)) * (f >= thump) * calm(f, 24)
+    small = (lambda f: 1 - 0.17 * during(f, 20, 74, 16))
+    shadow_of(t, 484, 190)
+    root = pose(t, "party", pivot=(256, 484), k=small)
+    plate = t.layer("plate", root, pivot=(256, 470), s=B(lambda f: (100 + 3 * ring(f, 49, 1, 12, 0.12) + 4 * ring(f, thump, 1, 12, 0.12) * calm(f, 16), 100 - 12 * ring(f, 49, 1, 12, 0.12) - 14 * ring(f, thump, 1, 12, 0.12) * calm(f, 16)), 2))
+    plinth(plate, 256, 454, 404, 16, SILVER, k=0.14, r=-10)
+
+    burst(t, root, (256, 210), 18, thump, confetti(w=24, h=15), power=235, spread_=250, dur=64, seed=7, stagger=0.5, flip=True)
+
+    def tier(j):
         """A round of cake with icing that runs down its side."""
-        l = t.layer("tier", root)
-        ry = r * k
+        y0, y1, r, mat, ice_m, phase = tiers[j]
+        null = pose(t, "tier", root, pivot=(256, y1), d=lambda f: (sway(j, f), -foot(j, f)), r=lambda f: 0.35 * sway(j, f), squash=lambda f: press(j, f))
+        l = t.layer("cake", null)
+        ry = r * 0.17
         side = join(arc(256, y0, r, ry, 180, 0, 6), arc(256, y1, r, ry, 0, 180, 6))
         l.stroke(side, mat.dark, 16)
         l.fill(side, lin((256 - r, 0), (256 + r, 0), mix(mat.fill[0], mat.lo, 0.35), mat.fill[0], mat.hi, mat.fill[0], mat.fill[1], mat.fill[2], mix(mat.fill[2], mat.lo, 0.4)))
-        l.stroke(arc(256, (y0 + y1) / 2 + 8, r, ry, 4, 176, 8), choco.dark, 15, o=70)
-        l.stroke(arc(256, (y0 + y1) / 2 + 8, r, ry, 4, 176, 8), choco.fill[0], 8)
-        n = 9
+        band = arc(256, (y0 + y1) / 2 + 12, r, ry, 4, 176, 8)
+        l.stroke(band, (choco if mat is cream_ else cream_).dark, 15, o=70)
+        l.stroke(band, choco.fill[0] if mat is cream_ else "#ffd9a8", 8)
+        n = (9, 7, 5)[j]
         pts = []
         for i in range(n * 2 + 1):
             a = math.pi * i / (n * 2)
-            low = (34 + 13 * math.sin(i * 2.1 + phase)) if i % 2 else 10
-            pts.append((256 + r * 1.01 * math.cos(a), y0 + ry * math.sin(a) + low * (0.55 + 0.45 * math.sin(a))))
+            deep = (32 + 12 * math.sin(i * 2.1 + phase)) if i % 2 else 10
+            pts.append((256 + r * 1.01 * math.cos(a), y0 + ry * math.sin(a) + deep * (0.55 + 0.45 * math.sin(a)) * (1, 0.95, 0.85)[j]))
         ice = join(arc(256, y0, r * 1.01, ry, 180, 360, 6), spline(*pts, closed=False, k=0.62))
-        l.stroke(ice, drip_mat.dark, 13)
-        l.fill(ice, lin((256 - r, y0 - ry), (256 + r, y0 + 40), *drip_mat.fill))
-        l.fill(ell(256, y0, r * 0.93, ry * 0.86), lin((256 - r, y0 - ry), (256 + r, y0 + ry), drip_mat.hi, drip_mat.fill[0], drip_mat.fill[1]), o=70)
+        l.stroke(ice, ice_m.dark, 13)
+        l.fill(ice, lin((256 - r, y0 - ry), (256 + r, y0 + 40), *ice_m.fill))
+        l.fill(ell(256, y0, r * 0.93, ry * 0.86), lin((256 - r, y0 - ry), (256 + r, y0 + ry), ice_m.hi, ice_m.fill[0], ice_m.fill[1]), o=70)
         l.stroke(arc(256, y0, r * 0.94, ry * 0.9, 150, 250, 4), "#ffffff", 5, o=85)
-        l.stroke(side, mat.dark, 5, o=60)
-        return l
-    tier(336, 430, 166, cream_, 0.17, pink, 0.4)
-    dots = t.layer("dots", root)
-    for i in range(8):
-        a = math.radians(18 + 144 * i / 7)
-        x, y = 256 + 166 * math.cos(a), 430 + 166 * 0.17 * math.sin(a) - 4
-        q = ell(x, y, 13, 12)
-        dots.stroke(q, pink.dark, 11)
-        dots.fill(q, rad((x - 4, y - 4), 18, (0, "#ffffff"), (0.4, "#ffc1da"), (1, "#f2689c")))
-    top = tier(236, 322, 106, cream_, 0.18, pink, 1.7)
-    sprinkles = t.layer("sprinkles", root)
-    for i in range(18):
-        a = i * 2.4
-        big = i % 3 != 0
-        r, y0 = (150, 336) if big else (84, 236)
-        x, y = 256 + r * math.cos(a) * 0.95, y0 + r * 0.16 * math.sin(a)
-        if big and abs(x - 256) < 112 and y < 352:
-            y = 356 + (i % 3) * 5
-            x = 256 + (x - 256) * 1.2
-        q = poly((-5, -2), (5, 2), closed=False).rot(i * 50, (0, 0)).move(x, y)
-        sprinkles.stroke(q, ("#2f8cff", "#ffd23f", "#34c77b", "#ffffff")[i % 4], 6)
-    # Cherries on the lower tier recoil with a delay as the cake lands.
-    for s in (-1, 1):
-        x = 256 + s*137
-        berry = t.layer("cherry", root, pivot=(x, 344), r=B(lambda f, s=s: s*ring(f, 45, 28, 36, 0.055), 3))
-        berry.stroke(spline((x, 316), (x + 5*s, 292), (x + 18*s, 276), closed=False), "#4e8527", 6)
-        body(berry, leaf(x + s*7, 292, s*79, 40, 18), enamel("#6dbf32"), w=4, edge=2)
-        part(berry, ell(x, 322, 22, 21), enamel("#ec1949"), w=5, edge=4, skirt=12)
-        berry.fill(ell(x-7, 314, 7, 4, -26), "#fff0cf")
-    # Three candles, each with its own flame.
-    for i, (x, h, c0, c1) in enumerate(((196, 74, "#49b4ff", "#1f6fd8"), (316, 74, "#7ddb5a", "#2f9e3f"), (256, 92, "#ffd23f", "#f0971c"))):
-        l = t.layer("candle", root)
-        y1 = 236 if x == 256 else 232
-        p = rrect(x - 11, y1 - h, 22, h, 6)
-        l.stroke(p, tone(c1, -0.2), 14)
-        l.fill(p, lin((x - 11, 0), (x + 11, 0), c0, "#ffffff", c0, c1))
-        for j in range(4):
-            y = y1 - h + 8 + j * 19
-            if y < y1 - 8:
-                l.stroke(poly((x - 10, y + 9), (x + 10, y), closed=False), "#ffffff", 5, o=90)
-        l.stroke(poly((x, y1 - h), (x, y1 - h - 10), closed=False), "#3a1d10", 6)
-        fl = t.layer("flame", root, pivot=(x, y1 - h - 6))
-        flame(fl, x, y1 - h - 5, 32, 58, seed=0.2 + i * 0.31, line=6, cycles=4)
-    for i in range(22):
-        # Confetti, let off as it lands.
-        a = math.radians(-165 + 150 * ((i * 7) % 22) / 21)
-        far = 150 + 22 * (i % 5)
-        t0 = 46 + i % 8
-        pts = [(256 + far * 1.25 * math.cos(a) * k, 250 + far * 1.5 * math.sin(a) * k * (1.25 - 0.55 * k) + 150 * k * k) for k in (0, 0.2, 0.4, 0.6, 0.8, 1)]
+        for i in range((9, 8, 0)[j]):
+            # Hundreds and thousands on the ledge that is seen.
+            a = math.radians(20 + 140 * i / (8, 7)[j])
+            q = poly((-5, -2), (5, 2), closed=False).rot(i * 50, (0, 0)).move(256 + r * 0.86 * math.cos(a), y0 + ry * 0.84 * math.sin(a) + 2)
+            l.stroke(q, ("#2f8cff", "#ffb000", "#34c77b", "#ff4d63")[i % 4], 6)
+        return null, l, side
+    first, bottom, _ = tier(0)
+    for i in range(9):
+        a = math.radians(14 + 152 * i / 8)
+        x, y = 256 + 178 * math.cos(a), 434 + 178 * 0.17 * math.sin(a) - 4
+        q = ell(x, y, 14, 13)
+        bottom.stroke(q, pink.dark, 11)
+        bottom.fill(q, rad((x - 4, y - 4), 19, (0, "#ffffff"), (0.4, "#ffc1da"), (1, "#f2689c")))
+    tier(1)
+    last, top, side = tier(2)
 
-        def bit(g, i=i):
-            c_ = ("#ff4d63", "#49b4ff", "#ffd23f", "#7ddb5a", "#b184ff", "#ffffff")[i % 6]
-            q = g.group(r=B(lambda f, i=i: i * 67 + (1, -1)[i % 2] * 3.4 * f, 6), s=B(lambda f, i=i: (100, 30 + 70 * abs(math.sin(f * 0.17 + i))), 4))
-            q.fill(rrect(-12, -8, 24, 16, 3), c_)
-        mote(t, pts, t0, t0 + 96 + i % 4 * 8, shape=bit)
-    for a, e in ((6, 40), (134, 172)):
-        shine(top, join(arc(256, 236, 106, 19, 180, 0, 6), arc(256, 322, 106, 19, 0, 180, 6)), (150, 220, 362, 340), a, e, 0.5)
-    spark(t, 190, 290, 4, 40, parent=root)
-    spark(t, 356, 372, 96, 38, parent=root)
-    spark(t, 122, 356, 132, 40, parent=root)
+    # The candles stand on the top tier and go wherever it goes.
+    relight = (124, 112, 118)
+
+    def alight(i, f):
+        if f < thump:
+            fall = 1.1 * during(f, 58, thump, 6) - 2.4 * during(f, 23, 58, 8)                                  # blown down going up, drawn out coming down
+            return 1 + 0.32 * fall
+        if f < thump + 6:
+            return 1.3 * (1 - smooth((f - thump) / 5))
+        a = relight[i]
+        return 0.0 if f < a else keyed((0, 0), (7, 1.42, "out"), (15, 0.86), (23, 1.08), (31, 1))(f - a)
+    for i, (x, h, y1) in enumerate(((204, 50, 202), (308, 50, 202), (256, 0, 208))):
+        l = t.layer("candle", last)
+        if i < 2:
+            c0, c1 = (("#49b4ff", "#1f6fd8"), ("#7ddb5a", "#2f9e3f"))[i]
+            p = rrect(x - 11, y1 - h, 22, h, 6)
+            wick = y1 - h
+            l.stroke(poly((x, wick), (x, wick - 10), closed=False), "#3a1d10", 6)
+            l.stroke(p, tone(c1, -0.2), 14)
+            l.fill(p, lin((x - 11, 0), (x + 11, 0), c0, "#ffffff", c0, c1))
+            l.stroke(join(poly((x - 9, y1 - h + 17), (x + 9, y1 - h + 8), closed=False)), "#ffffff", 5, o=90)
+            l.stroke(join(poly((x - 9, y1 - h + 36), (x + 9, y1 - h + 27), closed=False)), "#ffffff", 5, o=90)
+            size = (30, 52)
+        else:
+            one = text("1", FONT, 100, x, y1 - 38, 0, 1.0)
+            wick = y1 - 74
+            l.stroke(poly((x + 2, wick), (x + 2, wick - 12), closed=False), "#3a1d10", 7)
+            l.stroke(one, "#a8560a", 17)
+            l.fill(one, lin((x - 24, wick), (x + 24, y1), "#fff7c2", "#ffd23f", "#ffa91f", "#f08a1c"))
+            size = (36, 62)
+        fx, fy = x + (2 if i == 2 else 0), wick - 6
+        fl = t.layer("flame", last, pivot=(fx, fy), s=B(lambda f, i=i: (lambda v: (100 * min(v, 1 + (1 - v) * 0.5) if v > 1 else 100 * v ** 0.6, 100 * v))(max(alight(i, f), 0)), 2))
+        flame(fl, fx, fy + 1, *size, seed=0.2 + i * 0.31, line=6, cycles=4)
+        # A curl of smoke goes up from the wick.
+        t0 = thump + 5 + 3 * i
+        rise = (72, 78, 84)[i]
+        s = (-1, 1, 1)[i]
+        curl = spline((fx, fy), (fx + 12 * s, fy - rise * 0.28), (fx - 11 * s, fy - rise * 0.58), (fx + 13 * s, fy - rise * 0.86), (fx + 28 * s, fy - rise * 0.72), (fx + 15 * s, fy - rise * 0.62), closed=False)
+        sm = t.layer("smoke", last, ip=t0, op=t0 + 44, d=B(lambda f, t0=t0: (0, -0.45 * max(f - t0 - 12, 0)), 3, t0, t0 + 44))
+        run = (B(lambda f, t0=t0: 100 * smooth((f - t0 - 16) / 26), 2, t0, t0 + 44), B(lambda f, t0=t0: 100 * smooth((f - t0) / 24), 2, t0, t0 + 44))
+        fade = B(lambda f, t0=t0: 78 * (1 - smooth((f - t0 - 22) / 18)), 2, t0, t0 + 44)
+        sm.stroke(curl, "#a3adcb", 11, trim=run, o=fade)
+        sm.stroke(curl, "#f3f5ff", 4.5, trim=run, o=fade)
+        spark(t, fx, fy - 18, relight[i] - 2, 44, 26, parent=last)
+
+    # The two cherries change places over the cake.
+    for s, high, a, b_ in ((-1, 226, 25, 74), (1, 96, 29, 62)):
+        def spot(f, s=s, high=high, a=a, b_=b_):
+            y = 340
+            if f < a:
+                return 256 + s * 154 + sway(0, f), y - crown(0, f)
+            if f < b_:
+                k = (f - a) / (b_ - a)
+                return 256 + s * 154 * (1 - 2 * k), y - lerp(crown(0, a), crown(0, b_), k) - 4 * high * k * (1 - k)
+            u = clamp((f - b_) / 14)
+            return 256 - s * 154 + sway(0, f), y - crown(0, f) - 4 * 20 * u * (1 - u)
+
+        def flat(f, a=a, b_=b_):
+            return (0.18 * during(f, 11, a, 5) - 0.12 * during(f, a, a + 12, 4) + sum(q * settle(f, b_ + u, 1, 10, 0.2) * smooth((f - b_ - u) / 2) * (f >= b_ + u) for u, q in ((0, 0.22), (14, 0.14)))) * calm(f, 16)
+        berry = t.layer("cherry", root, pivot=(0, 20), d=B(spot, 2), r=B(lambda f, s=s, a=a, b_=b_: 360 * s * -clamp((f - a) / (b_ - a)), 2), s=B(lambda f, q=flat: (100 * (1 + q(f)), 100 / (1 + q(f))), 2))
+        stem = t.layer("stem", berry, pivot=(0, -16), r=B(lambda f, b_=b_: (26 * settle(f, b_, 1, 26, 0.06) * smooth((f - b_) / 3) * (f >= b_) + 13 * ring(f, 10, 1, 20, 0.08) * (f < b_)) * calm(f, 18) + 3 * math.sin(TAU * f / END * 2), 2))
+        stem.stroke(spline((0, -12), (4, -36), (15, -52), closed=False), "#2f5a1c", 11)
+        stem.stroke(spline((0, -12), (4, -36), (15, -52), closed=False), "#6cab35", 5)
+        body(stem, leaf(6, -38, 62, 42, 19), enamel("#6dbf32"), w=4, edge=2)
+        ball = t.layer("ball", berry)
+        part(ball, ell(0, 0, 24, 23), enamel("#ec1949"), w=5, edge=4, skirt=12)
+        ball.fill(ell(-8, -9, 7, 4, -26), "#fff0cf")
+    for a, e in ((4, 22), (142, 174)):
+        shine(top, side, side.bbox(), a, e, 0.5)
+    spark(t, 118, 392, 136, 40, parent=first)
+    spark(t, 356, 380, 148, 38, parent=first)
