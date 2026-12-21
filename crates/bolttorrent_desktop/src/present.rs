@@ -57,6 +57,94 @@ pub fn copies(t: &Torrent) -> f64 {
     }
 }
 
+// ---- the trackers at a glance (issue #36) ------------------------------------------------------
+
+pub use bolttorrent_core::status::{TrackerState, tracker_summary};
+
+/// The word of a torrent's tracker state, as the column, its hint and the row say it.
+pub fn tracker_state_word(s: TrackerState) -> &'static str {
+    match s {
+        TrackerState::Working => L("Working", "Работает"),
+        TrackerState::Updating => L("Updating…", "Обновляется…"),
+        TrackerState::NotWorking => L("Not working", "Не работает"),
+        TrackerState::NotContacted => L("Not contacted yet", "Ещё не опрошен"),
+        TrackerState::Disabled => L("No trackers", "Без трекеров"),
+    }
+}
+
+/// The tracker cell: the best state of its trackers and, with more than one, how many work
+/// («Работает 1/3»). Whether one that works sent a warning.
+pub fn tracker_status(t: &Torrent) -> (TrackerState, String, bool) {
+    let s = tracker_summary(&t.trackers);
+    let word = tracker_state_word(s.state);
+    let text = if s.total > 1 {
+        format!("{word} {}/{}", s.working, s.total)
+    } else {
+        word.to_owned()
+    };
+    (s.state, text, s.state == TrackerState::Working && s.message.is_some())
+}
+
+/// Each tracker on a line of its own: its host (never the address, it may hold a key), what it
+/// said, the swarm it counted and when it is asked next.
+pub fn tracker_status_tip(t: &Torrent) -> Option<String> {
+    if t.trackers.is_empty() {
+        return None;
+    }
+    let lines: Vec<String> = t
+        .trackers
+        .iter()
+        .map(|x| {
+            let mut parts = vec![x.host.clone(), crate::views::details::tracker_sub(x)];
+            if let Some(w) = x.warning.as_ref().filter(|_| x.error.is_none()) {
+                parts.push(w.clone());
+            }
+            match (x.seeders, x.leechers) {
+                (Some(s), Some(l)) => {
+                    parts.push(l2(format!("{s} seeds, {l} peers"), format!("сидов {s}, пиров {l}")))
+                }
+                (Some(s), None) => parts.push(l2(format!("{s} seeds"), format!("сидов {s}"))),
+                (None, Some(l)) => parts.push(l2(format!("{l} peers"), format!("пиров {l}"))),
+                (None, None) => {}
+            }
+            if let Some(n) = x.next_announce_secs.filter(|_| !x.updating) {
+                let d = if n < 60 { L("a minute", "минуту").to_owned() } else { duration(n) };
+                parts.push(l2(format!("next in {d}"), format!("снова через {d}")));
+            }
+            parts.join(" · ")
+        })
+        .collect();
+    Some(lines.join("\n"))
+}
+
+/// The row's fact about its trackers, while it runs and none of them answers.
+pub fn tracker_fact(t: &Torrent) -> Option<String> {
+    if !matches!(t.state, StateName::Downloading | StateName::Seeding) {
+        return None;
+    }
+    let s = tracker_summary(&t.trackers);
+    (s.state == TrackerState::NotWorking).then(|| {
+        let n = s.total;
+        if n > 1 {
+            l2(format!("no tracker works, 0/{n}"), format!("трекеры не работают, 0/{n}"))
+        } else {
+            L("tracker not working", "трекер не работает").to_owned()
+        }
+    })
+}
+
+/// `story` with the tracker fact after its first part, where a narrow row keeps it longest.
+pub fn with_tracker_fact(story: String, t: &Torrent) -> String {
+    let Some(fact) = tracker_fact(t) else {
+        return story;
+    };
+    match story.split_once(" · ") {
+        Some((first, rest)) => format!("{first} · {fact} · {rest}"),
+        None if story.is_empty() => fact,
+        None => format!("{story} · {fact}"),
+    }
+}
+
 fn tracker_host(t: &Torrent) -> Option<&str> {
     t.trackers
         .iter()

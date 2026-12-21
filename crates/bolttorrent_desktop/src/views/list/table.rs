@@ -39,7 +39,10 @@ use crate::{
             cat_color,
             groups::{Group, Line},
             site,
-            table::{cell_text_of, cell_tip, day_chart, day_sent, head_height, row_height},
+            table::{
+                TRACKER_DOT, cell_text_of, cell_tip, day_chart, day_sent, head_height, row_height,
+                tracker_cell,
+            },
         },
         drag,
         health_mark::sign,
@@ -524,6 +527,14 @@ impl ListView {
             Column::Limits => grown(120.),
             Column::Category => (tw(&has.category) + 15.).min(grown(WORDS_MOST)),
             Column::Tracker => tw(&site(&has.host)).min(grown(WORDS_MOST)),
+            Column::TrackerStatus => {
+                use crate::present::{TrackerState as S, tracker_state_word};
+                let widest = [S::Working, S::Updating, S::NotWorking, S::NotContacted, S::Disabled]
+                    .map(|s| tw(&format!("{} 00/00", tracker_state_word(s))))
+                    .into_iter()
+                    .fold(0., f32::max);
+                (widest + TRACKER_DOT + 7.).min(grown(WORDS_MOST))
+            }
             Column::Tags => (has.tags as f32 * tw("0")).min(grown(WORDS_MOST)),
             Column::Folder => tw(&has.folder).min(grown(220.)),
             Column::Name | Column::Num => 0.,
@@ -951,6 +962,7 @@ impl ListView {
             }
             Column::Tags if t.tags.is_empty() => None,
             Column::Tags => text(t.tags.join(", "), p.text_2),
+            Column::TrackerStatus => Some(tracker_cell(t, p).into_any_element()),
             c => {
                 if let Some(v) = amount(c, t) {
                     // The speeds are what one looks at; the sizes stand behind them.

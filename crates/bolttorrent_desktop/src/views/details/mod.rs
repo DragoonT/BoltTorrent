@@ -24,6 +24,7 @@ mod pieces;
 mod rename;
 mod share;
 mod trackers;
+pub(crate) use trackers::tracker_sub;
 mod ui;
 mod v2;
 

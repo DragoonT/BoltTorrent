@@ -193,7 +193,8 @@ impl ListView {
         let tn = tone(t);
         let downloading = t.kind == Kind::Intake && t.state == StateName::Downloading;
         let sp = if downloading { t.down_bps } else { t.up_bps };
-        let story = line(t, queue_no);
+        // Issue #36: a running torrent no tracker answers says so in its line.
+        let story = crate::present::with_tracker_fact(line(t, queue_no), t);
         let h = t.info_hash.clone();
         let key = |what: &str| SharedString::from(format!("row-{what}-{h}"));
         // The health mark stands before the strip and takes its room from it, so the names and

@@ -277,6 +277,7 @@ pub(crate) fn cell_tip(c: Col, t: &Torrent, now: u64) -> Option<String> {
                 .collect::<Vec<_>>()
                 .join("\n"),
         ),
+        Col::TrackerStatus => crate::present::tracker_status_tip(t),
         Col::Tags if !t.tags.is_empty() => Some(t.tags.join(", ")),
         Col::Category => t.category.clone(),
         Col::Added => Some(crate::format::ago(t.added_unix, now)),
@@ -309,6 +310,47 @@ pub(crate) fn day_chart(t: &Torrent, h: f32, p: &Palette) -> Option<gpui_kit::Ca
     let most = t.up_hours.iter().copied().max().filter(|m| *m > 0)? as f32;
     let heights = t.up_hours.iter().map(|v| *v as f32 / most).collect();
     Some(crate::views::tablo::meters::spark(heights, p.text_2, p.piece_miss).h(px(h)))
+}
+
+/// Where a torrent stands when sorted by its trackers: none working first (issue #36: a click
+/// finds them), then by the share of its trackers that work, the fewest first.
+fn tracker_rank(t: &Torrent) -> (crate::present::TrackerState, f64) {
+    let s = crate::present::tracker_summary(&t.trackers);
+    (s.state, if s.total > 0 { s.working as f64 / s.total as f64 } else { 0. })
+}
+
+/// The tracker cell's dot and words: red where none works, amber for a warning, green where one
+/// works; quiet while it waits or has no tracker.
+pub(crate) fn tracker_inks(
+    state: crate::present::TrackerState,
+    warned: bool,
+    p: &Palette,
+) -> (gpui_kit::Hsla, gpui_kit::Hsla) {
+    use crate::present::TrackerState as S;
+    match state {
+        S::NotWorking => (p.red, p.red),
+        S::Working if warned => (p.amber, p.text),
+        S::Working => (p.green, p.text),
+        S::Updating => (p.blue_text, p.text_2),
+        S::NotContacted | S::Disabled => (p.text_3, p.text_3),
+    }
+}
+
+/// The tracker cell's dot.
+pub(crate) const TRACKER_DOT: f32 = 7.;
+
+/// The tracker cell of both tables: a dot of its state's colour, then its words.
+pub(crate) fn tracker_cell(t: &Torrent, p: &Palette) -> Div {
+    let (state, text, warned) = crate::present::tracker_status(t);
+    let (dot, ink) = tracker_inks(state, warned, p);
+    div()
+        .min_w_0()
+        .flex()
+        .items_center()
+        .gap(px(7.))
+        .debug_selector(|| format!("tracker-status-{}", t.info_hash))
+        .child(div().flex_shrink_0().size(px(TRACKER_DOT)).rounded_full().bg(dot))
+        .child(div().min_w_0().truncate().text_color(ink).child(text))
 }
 
 /// Where a state stands when the table is sorted by status: busy first, trouble last.
@@ -349,6 +391,10 @@ pub(crate) fn cmp(col: Col, a: &Torrent, b: &Torrent) -> Ordering {
             b.tags.first().map(String::as_str),
         ),
         Col::Tracker => cmp_labels(tracker_of(a).as_deref(), tracker_of(b).as_deref()),
+        Col::TrackerStatus => {
+            let (x, y) = (tracker_rank(a), tracker_rank(b));
+            x.0.cmp(&y.0).then_with(|| f(x.1, y.1))
+        }
         Col::Folder => cmp_names(&a.folder, &b.folder, true),
         Col::Added => a.added_unix.cmp(&b.added_unix),
         Col::Finished => a
@@ -453,6 +499,8 @@ pub(crate) fn cell_text_of(
         // The chips' paddings and gaps.
         Col::Tags if !t.tags.is_empty() => (t.tags.join(""), t.tags.len() as f32 * 16.),
         Col::Tracker => (tracker_of(t).unwrap_or_else(|| "—".to_owned()), 0.),
+        // The dot and its gap.
+        Col::TrackerStatus => (crate::present::tracker_status(t).1, TRACKER_DOT + 7.),
         Col::Folder if !t.folder.is_empty() => (t.folder.clone(), 0.),
         Col::Added => (when(t.added_unix, super::unix_now()), 0.),
         Col::Finished => (
@@ -1443,6 +1491,7 @@ impl ClassicView {
                         .child(text)
                         .into_any_element()
                 }
+                Col::TrackerStatus => tracker_cell(t, p).into_any_element(),
                 Col::Day => match day_chart(t, 16., p) {
                     Some(chart) => chart.w_full().into_any_element(),
                     None => muted("—".into()).into_any_element(),
@@ -2208,6 +2257,117 @@ mod tests {
         // Queued, paused, or nobody to download from: never at this rate.
         for state in [StateName::Queued, StateName::Paused, StateName::Downloading] {
             assert_eq!(eta(state, |_| ()), "∞", "{state:?}");
+        }
+    }
+
+    fn tr(host: &str, error: Option<&str>, contacted: bool, updating: bool) -> crate::api::Tracker {
+        crate::api::Tracker {
+            host: host.into(),
+            error: error.map(Into::into),
+            contacted,
+            updating,
+            ..Default::default()
+        }
+    }
+
+    /// Issue #36: the column says the best state with a count, and a click puts the torrents
+    /// without a working tracker first.
+    #[test]
+    fn the_tracker_column_counts_and_sorts_errors_first() {
+        let _g = crate::i18n::TEST_LOCK.lock();
+        crate::i18n::set_lang(Lang::En);
+        let mut ok = torrent("ok", Kind::Intake, StateName::Seeding);
+        ok.trackers = vec![tr("a.example", Some("timed out"), true, false), tr("b.example", None, true, false)];
+        let mut half = torrent("half", Kind::Intake, StateName::Seeding);
+        half.trackers = vec![
+            tr("a.example", None, true, false),
+            tr("b.example", None, true, false),
+            tr("c.example", Some("refused"), true, false),
+        ];
+        let mut broken = torrent("broken", Kind::Intake, StateName::Seeding);
+        broken.trackers = vec![
+            tr("plab.site", Some("connection closed before message completed"), true, false),
+            tr("x.example", Some("timed out"), true, false),
+        ];
+        let mut asking = torrent("asking", Kind::Intake, StateName::Seeding);
+        asking.trackers = vec![tr("plab.site", Some("timed out"), true, true)];
+        let mut fresh = torrent("fresh", Kind::Intake, StateName::Queued);
+        fresh.trackers = vec![tr("plab.site", None, false, false)];
+        let none = torrent("none", Kind::Intake, StateName::Seeding);
+        let numbers = HashMap::new();
+        let text = |t: &Torrent| cell_text_of(&numbers, Col::TrackerStatus, t, "").0;
+        assert_eq!(text(&ok), "Working 1/2");
+        assert_eq!(text(&half), "Working 2/3");
+        assert_eq!(text(&broken), "Not working 0/2");
+        assert_eq!(text(&asking), "Updating…");
+        assert_eq!(text(&fresh), "Not contacted yet");
+        assert_eq!(text(&none), "No trackers");
+        let base = [&none, &half, &fresh, &ok, &asking, &broken];
+        let names = |v: Vec<&Torrent>| v.iter().map(|t| t.name.clone()).collect::<Vec<_>>();
+        let up = Sort { col: Col::TrackerStatus, desc: false, then: None };
+        assert_eq!(
+            names(order(&base, up)),
+            ["broken", "asking", "fresh", "ok", "half", "none"],
+            "none working first; among the working, the smaller share first"
+        );
+        assert!(!Col::TrackerStatus.first_desc());
+        // The words a hint shows: every tracker on its line, its host and what it said.
+        let tip = cell_tip(Col::TrackerStatus, &broken, 0).unwrap();
+        assert_eq!(tip.lines().count(), 2, "{tip}");
+        assert!(tip.starts_with("plab.site · "), "{tip}");
+        assert!(cell_tip(Col::TrackerStatus, &none, 0).is_none());
+    }
+
+    /// The hint names hosts only: the key in an address never reaches it, nor the row.
+    #[test]
+    fn the_tracker_hint_keeps_keys_out() {
+        let _g = crate::i18n::TEST_LOCK.lock();
+        crate::i18n::set_lang(Lang::En);
+        let mut t = torrent("t", Kind::Intake, StateName::Seeding);
+        let host = bolttorrent_core::host_of("http://plab.site/ann?uk=SECRET_KEY");
+        let error = bolttorrent_core::status::sanitize(
+            "error sending request for url (http://plab.site/ann?uk=SECRET_KEY&info_hash=x): timed out",
+        );
+        t.trackers = vec![crate::api::Tracker {
+            host,
+            error: Some(error),
+            contacted: true,
+            seeders: Some(12),
+            leechers: Some(3),
+            next_announce_secs: Some(1500),
+            ..Default::default()
+        }];
+        let tip = cell_tip(Col::TrackerStatus, &t, 0).unwrap();
+        assert!(!tip.contains("SECRET_KEY"), "{tip}");
+        assert!(tip.contains("plab.site") && tip.contains("12 seeds, 3 peers"), "{tip}");
+        assert!(tip.contains("next in 25"), "{tip}");
+        let line = crate::present::with_tracker_fact(crate::present::line(&t, None), &t);
+        assert!(line.contains("tracker not working") && !line.contains("SECRET_KEY"), "{line}");
+        // A paused torrent's old answers are not news.
+        t.state = StateName::Paused;
+        assert!(crate::present::tracker_fact(&t).is_none());
+    }
+
+    /// The dot reads on the table in both looks, light and dark, and the states differ.
+    #[test]
+    fn the_tracker_dot_reads_in_both_themes() {
+        use crate::present::TrackerState as S;
+        for look in [crate::prefs::Look::Classic, crate::prefs::Look::Tablo] {
+            for dark in [false, true] {
+                let p = Palette::new(dark, Kind::Intake, false, look);
+                let (bad, bad_ink) = tracker_inks(S::NotWorking, false, &p);
+                let (good, _) = tracker_inks(S::Working, false, &p);
+                let (warned, _) = tracker_inks(S::Working, true, &p);
+                let (asking, _) = tracker_inks(S::Updating, false, &p);
+                for (what, c) in [("bad", bad), ("good", good), ("warned", warned), ("asking", asking)] {
+                    assert!(
+                        theme::contrast(c, p.bg) >= 2.,
+                        "{look:?} dark={dark}: the {what} dot fades into the ground"
+                    );
+                }
+                assert!(theme::contrast(bad_ink, p.bg) >= 4.5, "{look:?} dark={dark}");
+                assert!(bad != good && good != warned && asking != good);
+            }
         }
     }
 

@@ -63,6 +63,8 @@ mod flow25;
 mod settings;
 /// Round 25: Statistics of one direction alone.
 mod stats;
+/// Issue #36: the tracker column in both looks.
+mod trackers;
 
 /// The text boxes made so far, in the order they were made.
 #[derive(Clone, Default)]

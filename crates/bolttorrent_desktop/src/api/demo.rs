@@ -4,7 +4,7 @@
 //! the Statistics page has its own year of daily traffic.
 //!
 //! Scenario (`--scenario`): normal | lost | empty | starting | firstday | young | noadapter | troubles |
-//! unwell | plain | few | miles | loading | checks | found | waking.
+//! unwell | plain | few | miles | loading | checks | found | waking | trackers.
 //! `--reach none`: nobody reached Air.
 
 use std::{
@@ -24,6 +24,7 @@ mod qb;
 use qb::{demo_peer_extra, demo_piece_availability};
 mod i2p;
 mod troubles;
+mod tracker_states;
 #[path = "demo_limits.rs"]
 mod limits;
 #[path = "demo_update.rs"]
@@ -103,6 +104,9 @@ pub enum Scenario {
     /// The downloads of Plain while a long list starts (2.5.0's story): one comes into the session
     /// each second, those that can seed first, while the start counts the list in, then its checks.
     Waking,
+    /// The torrents of Normal with every state of the tracker column (issue #36,
+    /// `demo/tracker_states.rs`).
+    Trackers,
 }
 
 impl Scenario {
@@ -124,6 +128,7 @@ impl Scenario {
             "checks" => Some(Scenario::Checks),
             "found" => Some(Scenario::Found),
             "waking" => Some(Scenario::Waking),
+            "trackers" => Some(Scenario::Trackers),
             _ => None,
         }
     }
@@ -1452,6 +1457,9 @@ impl State {
         }
         if scenario == Scenario::Checks {
             checks::set(&mut st);
+        }
+        if scenario == Scenario::Trackers {
+            tracker_states::set(&mut st);
         }
         if scenario == Scenario::Found {
             let many = |t: &MockTorrent| {

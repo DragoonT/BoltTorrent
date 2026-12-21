@@ -42,6 +42,10 @@ items into the signed update file. -->
   checked before it is first sent. The Web API has it as `torrents/setComplete`.
 - The Trackers tab says “updating…” while BoltTorrent is waiting for a tracker's answer, and the Web API reports
   the torrent's tracker status as `updating` then.
+- Classic and Tablo's table can show a Tracker status column: Working, Updating…, Not working, Not contacted yet or
+  No trackers, with how many trackers work, such as “Working 1/3”. Sort by it to bring the torrents no tracker answers
+  to the top. Its hint shows what each tracker said, the seeds and peers it counted and when it is asked next.
+  In Tablo's rows, a running torrent says when no tracker works, and the tracker filter has “No tracker works”.
 
 ### Fixed
 

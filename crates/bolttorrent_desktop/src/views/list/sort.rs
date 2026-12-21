@@ -294,6 +294,7 @@ pub fn sort_label(k: SortKey) -> &'static str {
             Column::Category => L("By category", "по категории"),
             Column::Tags => L("By tags", "по меткам"),
             Column::Tracker => L("By tracker", "по трекеру"),
+            Column::TrackerStatus => L("By tracker status", "по статусу трекера"),
             Column::Folder => L("By folder", "по папке"),
             Column::Finished => L("By date completed", "по дате скачивания"),
             Column::Seeding => L("By time seeding", "по времени раздачи"),

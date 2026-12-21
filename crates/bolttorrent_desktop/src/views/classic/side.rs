@@ -710,7 +710,13 @@ impl ClassicView {
         .filter(|(tf, n)| !hide_empty || *n > 0 || self.tracker.as_ref() == Some(tf))
         .map(|(tf, count)| {
             let color = match &tf {
-                TrackerFilter::TrackerError | TrackerFilter::OtherError if count > 0 => p.red,
+                TrackerFilter::NotWorking
+                | TrackerFilter::TrackerError
+                | TrackerFilter::OtherError
+                    if count > 0 =>
+                {
+                    p.red
+                }
                 TrackerFilter::Warning if count > 0 => p.amber,
                 _ => p.text_3,
             };
