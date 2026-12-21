@@ -43,6 +43,7 @@ mod preview;
 mod privacy;
 mod qb_import;
 mod read_cache;
+mod rotation;
 mod search;
 mod search_plugins;
 mod speed;
@@ -132,6 +133,10 @@ pub(super) enum Key {
     Slots,
     SlotsTorrent,
     PeerRequests,
+    /// Issue #37: minutes between two looks at which seeds are needed most, and the least one
+    /// seeds for.
+    RotationInterval,
+    RotationMinActive,
     // Behaviour and Advanced (behaviour.rs): timeouts, refresh, quitting, the log file.
     ConnTimeout,
     RwTimeout,

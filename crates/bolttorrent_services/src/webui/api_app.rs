@@ -8,7 +8,7 @@ use serde_json::{Map, Value, json};
 
 use bolttorrent_core::{
     ContentLayout, EncryptionMode, EngineOptions, Kind, ReadMode, ShareAction, StopCondition,
-    TmmChange, TorrentFileAfter, behaviour::Behaviour,
+    TmmChange, TorrentFileAfter, behaviour::Behaviour, rotation::RotationSettings,
 };
 
 use super::{
@@ -430,6 +430,10 @@ pub fn preferences(state: &AppState) -> Map<String, Value> {
         "slow_torrent_dl_rate_threshold": s.share.slow_down_kib,
         "slow_torrent_ul_rate_threshold": s.share.slow_up_kib,
         "slow_torrent_inactive_timer": s.share.slow_secs,
+        // Issue #37: of the finished torrents the rarest seed first; minutes.
+        "bolttorrent_seed_rotation": s.share.rotation.enabled,
+        "bolttorrent_seed_rotation_interval": s.share.rotation.interval_mins,
+        "bolttorrent_seed_rotation_min_active": s.share.rotation.min_active_mins,
     })));
     m.extend(obj(json!({
         "max_ratio_enabled": s.default_ratio_limit.is_some(),
@@ -1285,6 +1289,9 @@ async fn set_preferences_now(ctx: &mut Ctx<'_>) -> ApiResult {
         "slow_torrent_dl_rate_threshold",
         "slow_torrent_ul_rate_threshold",
         "slow_torrent_inactive_timer",
+        "bolttorrent_seed_rotation",
+        "bolttorrent_seed_rotation_interval",
+        "bolttorrent_seed_rotation_min_active",
     ];
     if j.any(&share_keys) {
         let mut sh = s.share.clone();
@@ -1325,6 +1332,12 @@ async fn set_preferences_now(ctx: &mut Ctx<'_>) -> ApiResult {
         sh.slow_down_kib = u("slow_torrent_dl_rate_threshold", sh.slow_down_kib);
         sh.slow_up_kib = u("slow_torrent_ul_rate_threshold", sh.slow_up_kib);
         sh.slow_secs = u("slow_torrent_inactive_timer", sh.slow_secs);
+        let r = sh.rotation;
+        sh.rotation = RotationSettings {
+            enabled: j.bool("bolttorrent_seed_rotation").unwrap_or(r.enabled),
+            interval_mins: u("bolttorrent_seed_rotation_interval", r.interval_mins),
+            min_active_mins: u("bolttorrent_seed_rotation_min_active", r.min_active_mins),
+        };
         engine.set_share_settings(sh).await.map_err(err)?;
     }
     let rule_keys = [

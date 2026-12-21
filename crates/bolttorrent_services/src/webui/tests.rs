@@ -797,6 +797,44 @@ async fn the_read_cache_over_the_api() {
     assert_eq!(t.json("transfer/info").await["bolt_read_cache"]["capacity"], 32u64 << 20);
 }
 
+/// Issue #37: the seed rotation is off until set, its three fields go one by one or together, and
+/// minutes out of range are refused with the rest left alone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_seed_rotation_over_the_api() {
+    let mut t = start(|_| {}).await;
+    t.login().await;
+    let now = || {
+        let r = t.state.engine.snapshot().settings.share.rotation;
+        (r.enabled, r.interval_mins, r.min_active_mins)
+    };
+    let prefs = t.json("app/preferences").await;
+    assert_eq!(prefs["bolttorrent_seed_rotation"], false);
+    assert_eq!(prefs["bolttorrent_seed_rotation_interval"], 15);
+    assert_eq!(prefs["bolttorrent_seed_rotation_min_active"], 30);
+    for (sent, want) in [
+        (r#"{"bolttorrent_seed_rotation": true}"#, (true, 15, 30)),
+        (r#"{"bolttorrent_seed_rotation_interval": 10}"#, (true, 10, 30)),
+        (
+            r#"{"bolttorrent_seed_rotation_min_active": 45, "max_active_uploads": 5,
+                "dont_count_slow_torrents": true}"#,
+            (true, 10, 45),
+        ),
+        // qBittorrent's own fields alone leave it as it is.
+        (r#"{"dont_count_slow_torrents": false}"#, (true, 10, 45)),
+    ] {
+        assert_eq!(t.post("app/setPreferences", &[("json", sent)]).await.0, 200, "{sent}");
+        assert_eq!(now(), want, "{sent}");
+    }
+    assert_eq!(t.state.engine.snapshot().settings.max_active_seeds, Some(5));
+    for bad in [
+        r#"{"bolttorrent_seed_rotation_interval": 0}"#,
+        r#"{"bolttorrent_seed_rotation_min_active": 10081, "bolttorrent_seed_rotation": false}"#,
+    ] {
+        assert_ne!(t.post("app/setPreferences", &[("json", bad)]).await.0, 200, "{bad}");
+    }
+    assert_eq!(now(), (true, 10, 45));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn add_list_filter_sync_and_change_torrents() {
     let mut t = start(|_| {}).await;

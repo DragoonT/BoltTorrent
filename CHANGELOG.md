@@ -60,6 +60,12 @@ items into the signed update file. -->
   what it read in memory (64 MB unless you change it). In our test with 32 peers a hard disk read the same data in 3 to
   6 seconds instead of 18; an SSD gained nothing you would notice, so it is off by default. Statistics shows how much
   was answered from memory. In the Web API, qBittorrent's `disk_cache` turns it on and sets the memory.
+- “Rarest downloads first” in Settings → Connections decides who seeds when you keep more finished downloads than
+  “Seed at once” allows. The places go to the downloads with the fewest seeds per downloading peer. BoltTorrent compares
+  them again every 15 minutes, lets each one seed for at least 30, and gives away the place of one that uploaded nothing
+  for half an hour. It asks the trackers for the numbers, so waiting downloads show their seeds and peers in the list
+  too. Forced torrents keep running, and seeding through the VPN is not affected. Off by default. In the Web API:
+  `bolttorrent_seed_rotation`, `bolttorrent_seed_rotation_interval` and `bolttorrent_seed_rotation_min_active`.
 
 ### Fixed
 
