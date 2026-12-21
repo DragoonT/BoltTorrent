@@ -667,7 +667,16 @@ fn lines(text: &str, cur: &[String]) -> Vec<String> {
 
 /// `app/setPreferences`: each group of keys with something new in it goes to the setting it
 /// belongs to through the same call the window uses. Unknown keys are accepted and ignored.
+/// A session that several of them restart (port, DHT, encryption, proxy…) restarts once, at
+/// the end: each restart attaches the whole list again.
 async fn set_preferences(ctx: &mut Ctx<'_>) -> ApiResult {
+    let hold = ctx.state.engine.hold_restarts();
+    let result = set_preferences_now(ctx).await;
+    hold.finish().await;
+    result
+}
+
+async fn set_preferences_now(ctx: &mut Ctx<'_>) -> ApiResult {
     let raw = ctx.need("json")?;
     let obj: Map<String, Value> = match serde_json::from_str(raw) {
         Ok(Value::Object(m)) => m,

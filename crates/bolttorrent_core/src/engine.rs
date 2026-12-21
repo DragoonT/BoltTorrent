@@ -337,6 +337,8 @@ struct Shared {
     view: Mutex<View>,
     /// Serialises session lifecycle, queue decisions, and commands.
     op_lock: tokio::sync::Mutex<()>,
+    /// Restarts asked for while settings change together (`Engine::hold_restarts`).
+    held_restarts: Mutex<HeldRestarts>,
     snap_tx: watch::Sender<Arc<Snapshot>>,
     shutdown: CancellationToken,
     notice: Mutex<Option<String>>,
@@ -513,6 +515,7 @@ impl Engine {
                 loading: None,
             }),
             op_lock: tokio::sync::Mutex::new(()),
+            held_restarts: Mutex::new(HeldRestarts::default()),
             snap_tx,
             shutdown: CancellationToken::new(),
             notice: Mutex::new(None),
@@ -591,6 +594,15 @@ impl Engine {
 
     pub fn subscribe(&self) -> watch::Receiver<Arc<Snapshot>> {
         self.shared.snap_tx.subscribe()
+    }
+
+    /// Settings changed together restart each session once, when the hold ends.
+    pub fn hold_restarts(&self) -> RestartHold {
+        self.shared.held_restarts.lock().depth += 1;
+        RestartHold {
+            shared: Some(self.shared.clone()),
+            handle: self.handle.clone(),
+        }
     }
 
     fn on_rt<T, F>(
@@ -1674,6 +1686,40 @@ const TREND_EVERY: Duration = Duration::from_secs(600);
 /// `op_lock` before it gives up this second and only publishes.
 const TICK_LOCK_WAIT: Duration = Duration::from_millis(400);
 
+/// Restarts of the sessions put off while settings change together.
+#[derive(Default)]
+struct HeldRestarts {
+    depth: u32,
+    /// One per session, with the first reason given.
+    pending: Vec<(Kind, String)>,
+}
+
+/// While it lives, a setting that needs a session restarted is saved at once and the restart
+/// waits: `finish` (or the drop) restarts each session once. One `app/setPreferences` with the
+/// port, DHT and encryption restarted Intake three times, and each restart attaches the whole
+/// list again (issue #6).
+pub struct RestartHold {
+    shared: Option<Arc<Shared>>,
+    handle: tokio::runtime::Handle,
+}
+
+impl RestartHold {
+    pub async fn finish(mut self) {
+        if let Some(sh) = self.shared.take() {
+            let _ = self.handle.spawn(async move { sh.release_restarts().await }).await;
+        }
+    }
+}
+
+impl Drop for RestartHold {
+    fn drop(&mut self) {
+        // A request dropped half-way (the client went away) must not leave restarts held.
+        if let Some(sh) = self.shared.take() {
+            self.handle.spawn(async move { sh.release_restarts().await });
+        }
+    }
+}
+
 /// Whether the computer slept during a wait of `period` (a clock set forward looks the same and
 /// does no harm).
 fn slept(before: SystemTime, now: SystemTime, period: Duration) -> bool {
@@ -2137,11 +2183,20 @@ impl Shared {
     /// only while it runs (otherwise the supervisor starts it when the adapter is up).
     /// Call with `op_lock` held.
     async fn restart_session(self: &Arc<Self>, kind: Kind, reason: &str) {
+        if kind == Kind::Air && self.session(Kind::Air).is_none() {
+            return;
+        }
+        {
+            let mut held = self.held_restarts.lock();
+            if held.depth > 0 {
+                if !held.pending.iter().any(|(k, _)| *k == kind) {
+                    held.pending.push((kind, reason.to_owned()));
+                }
+                return;
+            }
+        }
         match kind {
             Kind::Air => {
-                if self.session(Kind::Air).is_none() {
-                    return;
-                }
                 self.stop_session(Kind::Air, reason).await;
                 self.resume_air().await;
             }
@@ -2150,6 +2205,29 @@ impl Shared {
                 self.start_intake().await;
             }
         }
+    }
+
+    /// The last hold of `Engine::hold_restarts` let go: each session asked for restarts once.
+    async fn release_restarts(self: &Arc<Self>) {
+        let pending = {
+            let mut held = self.held_restarts.lock();
+            held.depth = held.depth.saturating_sub(1);
+            if held.depth > 0 {
+                return;
+            }
+            std::mem::take(&mut held.pending)
+        };
+        if pending.is_empty() {
+            return;
+        }
+        let _guard = self.op_lock.lock().await;
+        if self.shutdown.is_cancelled() {
+            return;
+        }
+        for (kind, reason) in pending {
+            self.restart_session(kind, &reason).await;
+        }
+        self.publish();
     }
 
     async fn resume_air(self: &Arc<Self>) {
@@ -5829,6 +5907,42 @@ mod tests {
             .expect("the look waited for the start");
         let loading = engine.snapshot().loading;
         assert_eq!(loading.map(|l| (l.done, l.total)), Some((7, 3163)));
+    }
+
+    /// Settings changed together put their restarts off and restart each session once; a hold
+    /// that is dropped (a request the client left) lets go too (issue #6).
+    #[tokio::test]
+    async fn settings_changed_together_restart_a_session_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = Config {
+            data_dir: Some(dir.path().into()),
+            ..Config::default()
+        };
+        let probe = Arc::new(crate::SystemProbe::new(config.interface.clone()));
+        let engine =
+            Engine::start_offline(config, probe, tokio::runtime::Handle::current()).unwrap();
+        let sh = engine.shared.clone();
+        let outer = engine.hold_restarts();
+        let inner = engine.hold_restarts();
+        for reason in ["Changing the port", "Changing the network settings", "Changing the proxy"] {
+            sh.restart_session(Kind::Intake, reason).await;
+        }
+        // Air has no session here: nothing to restart.
+        sh.restart_session(Kind::Air, "Changing the peer limit").await;
+        let pending = sh.held_restarts.lock().pending.clone();
+        assert_eq!(pending, [(Kind::Intake, "Changing the port".to_owned())]);
+        inner.finish().await;
+        assert_eq!(sh.held_restarts.lock().pending.len(), 1, "the outer hold still holds");
+        // Not started for real in a test: the restart would open a session on the network.
+        sh.held_restarts.lock().pending.clear();
+        drop(outer);
+        for _ in 0..50 {
+            if sh.held_restarts.lock().depth == 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert_eq!(sh.held_restarts.lock().depth, 0);
     }
 
     /// Versions up to 2.3 marked no milestone past a thousand: the first start of a newer one

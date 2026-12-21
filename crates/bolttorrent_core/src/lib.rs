@@ -35,7 +35,7 @@ pub use config::{Config, DnsServer, EXAMPLE_DIR};
 pub use librqbit::TorrentFormat;
 pub use engine::{
     AddRequest, Batch, CreateRequest, Created, Engine, EngineOptions, FileStream, Preview,
-    PreviewFile, Source, TorrentMeta, validate_proxy,
+    PreviewFile, RestartHold, Source, TorrentMeta, validate_proxy,
 };
 pub use i2p::{I2pSettings, I2pState, I2pView};
 pub use miles::copy_milestones;
