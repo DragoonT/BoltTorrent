@@ -41,6 +41,7 @@ pub fn state_word(t: &Torrent) -> &'static str {
         StateName::Error => L("error", "ошибка"),
         StateName::WaitingAdapter => L("waiting for adapter", "ждёт адаптер"),
         StateName::WaitingNetwork => L("waiting for network", "ждёт сеть"),
+        StateName::Loading => L("waiting to load", "ждёт загрузки"),
     }
 }
 
@@ -214,15 +215,18 @@ pub fn line(t: &Torrent, queue_no: Option<u32>) -> String {
             format!("done · shared {c}, seeding stopped"),
             format!("готово · роздано {c}, раздача остановлена"),
         )),
-        // The chip says what is going on; the line keeps the numbers.
-        StateName::WaitingAdapter | StateName::WaitingNetwork => parts.push(if t.finished {
-            l2(
-                format!("downloaded · shared {c}"),
-                format!("скачано · роздано {c}"),
-            )
-        } else {
-            of(t.progress_bytes, t.selected_bytes)
-        }),
+        // The chip says what is going on; the line keeps the numbers: nothing is lost while it
+        // waits to be loaded.
+        StateName::WaitingAdapter | StateName::WaitingNetwork | StateName::Loading => {
+            parts.push(if t.finished {
+                l2(
+                    format!("downloaded · shared {c}"),
+                    format!("скачано · роздано {c}"),
+                )
+            } else {
+                of(t.progress_bytes, t.selected_bytes)
+            })
+        }
         StateName::Error | StateName::Checking | StateName::Moving => {}
     }
     parts.join(" · ")

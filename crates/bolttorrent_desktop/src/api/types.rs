@@ -42,6 +42,9 @@ pub enum StateName {
     WaitingAdapter,
     /// Intake only: its session on the regular network is not running yet.
     WaitingNetwork,
+    /// Intake only: the session runs and takes its list in steps; this one waits for its turn
+    /// to be loaded (issue #12).
+    Loading,
     Checking,
     /// Its files are on their way to another folder, or wait for their turn.
     Moving,

@@ -1037,6 +1037,7 @@ fn torrent(t: &core::TorrentRow, content: &str) -> Torrent {
     let (state, check_fraction) = match t.state {
         SeedState::WaitingAdapter => (StateName::WaitingAdapter, None),
         SeedState::WaitingNetwork => (StateName::WaitingNetwork, None),
+        SeedState::LoadWaiting => (StateName::Loading, None),
         SeedState::Checking { fraction } => (StateName::Checking, Some(fraction)),
         // Under "Checking", with no fraction yet: `Torrent::check_waits`.
         SeedState::CheckWaiting => (StateName::Checking, None),

@@ -92,7 +92,7 @@ const STATES = {
     forcedDL: "Downloading (forced)", queuedDL: "Queued", stoppedDL: "Stopped", checkingDL: "Checking",
     uploading: "Seeding", stalledUP: "Seeding", forcedUP: "Seeding (forced)", queuedUP: "Queued",
     stoppedUP: "Completed", checkingUP: "Checking", error: "Error", missingFiles: "Files missing",
-    moving: "Moving",
+    moving: "Moving", checkingResumeData: "Waiting",
   },
   ru: {
     downloading: "Загружается", stalledDL: "Ждёт пиров", metaDL: "Получает список файлов",
@@ -100,8 +100,23 @@ const STATES = {
     checkingDL: "Проверка", uploading: "Раздаётся", stalledUP: "Раздаётся",
     forcedUP: "Раздаётся вне очереди", queuedUP: "В очереди", stoppedUP: "Готов",
     checkingUP: "Проверка", error: "Ошибка", missingFiles: "Нет файлов", moving: "Перенос",
+    checkingResumeData: "Ждёт",
   },
 };
+
+// What a checkingResumeData one waits for (bolttorrent_waits): to be loaded at a start, or its check.
+const WAITS = {
+  en: { load: "Waiting to load", check: "Waiting for check" },
+  ru: { load: "Ждёт загрузки", check: "Ждёт проверки" },
+};
+
+// A torrent's state in words. checkingResumeData is qBittorrent's word for both a torrent not
+// loaded yet at a start and one waiting for its check: bolttorrent_waits says which.
+function stateLabel(x) {
+  const waits = (WAITS[lang] || WAITS.en)[x.bolttorrent_waits];
+  if (x.state === "checkingResumeData" && waits) return waits;
+  return (STATES[lang] || STATES.en)[x.state] || x.state;
+}
 
 // ---- helpers --------------------------------------------------------------------------------
 
@@ -416,7 +431,7 @@ function renderList() {
     onclick: () => { if (S.sort === k) S.reverse = !S.reverse; else { S.sort = k; S.reverse = k !== "name"; } render(); },
   }, t(label) + (S.sort === k ? (S.reverse ? " ↓" : " ↑") : ""))));
   const rows = list.map((x) => {
-    const st = (STATES[lang] || STATES.en)[x.state] || x.state;
+    const st = stateLabel(x);
     const p = Math.round((x.progress || 0) * 1000) / 10;
     return el("tr", { class: S.selected.has(x.hash) ? "sel" : "", onclick: (e) => select(x.hash, e) },
       el("td", { class: "name" }, x.name, x.bolttorrent_kind === "air" ? el("span", { class: "badge" }, t("air")) : null),

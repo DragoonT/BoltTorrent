@@ -53,6 +53,9 @@ pub enum SeedState {
     WaitingAdapter,
     /// The Intake session is starting or could not start.
     WaitingNetwork,
+    /// Intake: the session is up and takes its list in steps; this one is not in it yet
+    /// (issues #11, #12). Nothing of it is lost: it only waits for its turn.
+    LoadWaiting,
     /// Checking the files against the torrent (recheck). `fraction` is 0.0..=1.0.
     Checking {
         fraction: f32,

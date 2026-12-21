@@ -113,7 +113,10 @@ fn unloaded(engine: &Engine) -> usize {
     let snap = engine.snapshot();
     snap.torrents
         .iter()
-        .filter(|r| r.kind == Kind::Intake && r.state == SeedState::WaitingNetwork)
+        .filter(|r| {
+            r.kind == Kind::Intake
+                && matches!(r.state, SeedState::WaitingNetwork | SeedState::LoadWaiting)
+        })
         .count()
 }
 
