@@ -21,7 +21,7 @@ use crate::{
     views::dialogs::{
         Btn, DialogFocus, Frame, Menus, Shown, Size, btn, check, dialog, field, field_err,
         folder_box,
-        gate::{link_source, opts},
+        gate::{link_source, opts, remember_folder_check},
         hint, input_frame, note, select, wait,
     },
 };
@@ -312,7 +312,7 @@ impl LinksView {
         let auto_tmm = self.by_hand.then_some(false);
         let merge = merges(m);
         // A folder chosen by hand is kept for the next time once a link went in there.
-        let keep = self.by_hand;
+        let keep = self.by_hand && m.prefs.remembers_download_folder();
         let total = links.len();
         let opening = self.opening;
         self.busy = Some((0, total, String::new()));
@@ -573,6 +573,13 @@ impl Render for LinksView {
                 &p,
             ),
             &p,
+        ));
+
+        body = body.child(remember_folder_check(
+            "ln-remember-folder",
+            &self.model,
+            &p,
+            cx,
         ));
 
         let mut opts = div()

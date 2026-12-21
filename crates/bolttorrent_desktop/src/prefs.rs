@@ -35,6 +35,8 @@ pub struct Prefs {
     pub air_worked: bool,
     /// The tab and the torrent open when the window was last used.
     pub last: LastOpen,
+    /// Unset in older installations, which already remember the last folder.
+    pub remember_download_folder: Option<bool>,
     /// Last manual destination shared by the two download dialogs.
     pub last_download: Option<LastDownload>,
     /// The window was locked when BoltTorrent closed: it opens locked.
@@ -348,6 +350,7 @@ impl Prefs {
     pub(crate) fn from_json(text: &str) -> Prefs {
         let m = object(Some(text));
         let key = |k: &str| m.get(k).and_then(Value::as_str);
+        let remember_download_folder = m.get("remember_download_folder").and_then(Value::as_bool);
         let one_list = m
             .get("layout")
             .and_then(|l| l.get("tabs")?.get("one_list"))
@@ -378,7 +381,12 @@ impl Prefs {
                 .get("air_worked")
                 .and_then(Value::as_bool)
                 .unwrap_or_default(),
-            last_download: object_key(&m, "last_download"),
+            remember_download_folder,
+            last_download: if remember_download_folder == Some(false) {
+                None
+            } else {
+                object_key(&m, "last_download")
+            },
             last: LastOpen {
                 // A file from before the one list kept the tab of the two: the one list opens
                 // on the tiles of everything.
@@ -406,6 +414,33 @@ impl Prefs {
         }
     }
 
+    pub fn remembers_download_folder(&self) -> bool {
+        self.remember_download_folder.unwrap_or(true)
+    }
+
+    /// Save both keys together. Only Undo supplies a folder when turning this back on.
+    pub fn set_remember_download_folder(
+        &mut self,
+        enabled: bool,
+        restore: Option<LastDownload>,
+        path: Option<&std::path::Path>,
+    ) -> anyhow::Result<()> {
+        let last = restore.filter(|_| enabled);
+        if let Some(path) = path {
+            bolttorrent_services::update_window_json(path, |m| {
+                m.insert("remember_download_folder".into(), enabled.into());
+                if let Some(folder) = &last {
+                    m.insert("last_download".into(), serde_json::json!(folder));
+                } else {
+                    m.remove("last_download");
+                }
+            })?;
+        }
+        self.remember_download_folder = Some(enabled);
+        self.last_download = last;
+        Ok(())
+    }
+
     /// Only manual additions can use a remembered folder. A removable drive may be gone:
     /// `there` says whether the folder was found (`AppModel::check_add_folder` looks off the
     /// window's thread).
@@ -416,6 +451,7 @@ impl Prefs {
         there: impl Fn(&str) -> bool,
     ) -> String {
         if !auto
+            && self.remembers_download_folder()
             && let Some(last) = &self.last_download
             && last.default_dir == default_dir
             && there(&last.folder)
@@ -620,6 +656,61 @@ mod tests {
         assert_eq!(prefs.add_folder("default", false, there), "default");
         prefs.forget_use();
         assert!(prefs.last_download.is_none());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn disabling_folder_memory_forgets_the_path_and_survives_restart() {
+        let dir = std::env::temp_dir().join(format!("sb-remember-folder-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("window.json");
+        let old =
+            r#"{"download_dir":"base","last_download":{"folder":"other","default_dir":"base"}}"#;
+        std::fs::write(&file, old).unwrap();
+        let mut prefs = Prefs::from_json(old);
+        assert!(Prefs::default().remembers_download_folder());
+        assert!(prefs.remembers_download_folder());
+        assert_eq!(prefs.add_folder("base", false, |_| true), "other");
+        prefs
+            .set_remember_download_folder(false, None, Some(&file))
+            .unwrap();
+
+        let text = std::fs::read_to_string(&file).unwrap();
+        let saved: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(saved["download_dir"], "base");
+        assert!(saved.get("last_download").is_none());
+        let mut reloaded = Prefs::from_json(&text);
+        assert!(!reloaded.remembers_download_folder());
+        assert_eq!(
+            reloaded.add_folder("base", false, |_| panic!("must not probe a path")),
+            "base"
+        );
+
+        reloaded
+            .set_remember_download_folder(true, None, Some(&file))
+            .unwrap();
+        let back = Prefs::load_from(Some(&file));
+        assert!(back.remembers_download_folder());
+        assert!(back.last_download.is_none());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_failed_folder_setting_write_keeps_the_previous_choice() {
+        let dir = std::env::temp_dir().join(format!("sb-remember-fail-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("window.json");
+        std::fs::write(&file, "broken").unwrap();
+        let mut prefs =
+            Prefs::from_json(r#"{"last_download":{"folder":"other","default_dir":"base"}}"#);
+        assert!(
+            prefs
+                .set_remember_download_folder(false, None, Some(&file))
+                .is_err()
+        );
+        assert!(prefs.remembers_download_folder());
+        assert_eq!(prefs.add_folder("base", false, |_| true), "other");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "broken");
         std::fs::remove_dir_all(dir).unwrap();
     }
 

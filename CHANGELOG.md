@@ -11,6 +11,11 @@ items into the signed update file. -->
 
 ## Next
 
+### New
+
+- “Remember last download folder” is on by default. You can turn it off below the folder in Add Torrent or Add Links,
+  or in Settings → Downloads.
+
 ### Fixed
 
 - On a Mac, a torrent of a few hundred files, or a long list of them, no longer fails with "Too many open files":

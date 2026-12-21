@@ -3093,6 +3093,30 @@ impl AppModel {
         self.prefs.add_folder(default_dir, auto, there)
     }
 
+    pub fn set_remember_download_folder(
+        &mut self,
+        enabled: bool,
+        restore: Option<crate::prefs::LastDownload>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let path = if self.is_demo() {
+            None
+        } else {
+            self.prefs_path.as_deref()
+        };
+        let saved = self
+            .prefs
+            .set_remember_download_folder(enabled, restore, path);
+        let ok = saved.is_ok();
+        self.prefs_saved(saved, cx);
+        if ok {
+            self.add_folder_there = None;
+            self.check_add_folder(cx);
+            cx.notify();
+        }
+        ok
+    }
+
     /// Looks whether the remembered folder of the add dialogs is there, off the window's thread:
     /// a network drive that went away can keep `is_dir` waiting for seconds. The answer serves
     /// the next opening.
@@ -3106,13 +3130,25 @@ impl AppModel {
             .spawn(async move { path.is_dir() });
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let there = look.await;
-            let _ = this.update(cx, |m, _| m.add_folder_there = Some((folder, there)));
+            let _ = this.update(cx, |m, _| {
+                // A folder check can finish after the user has forgotten or replaced it.
+                if m.prefs
+                    .last_download
+                    .as_ref()
+                    .is_some_and(|last| last.folder == folder)
+                {
+                    m.add_folder_there = Some((folder, there));
+                }
+            });
         })
         .detach();
     }
 
     /// A folder chosen by hand in Add Torrent or Add Links, once something was added to it.
     pub fn remember_add_folder(&mut self, folder: &str, cx: &mut Context<Self>) {
+        if !self.prefs.remembers_download_folder() {
+            return;
+        }
         let Some(app) = &self.app else { return };
         let last = crate::prefs::LastDownload {
             folder: folder.to_owned(),
