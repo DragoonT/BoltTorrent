@@ -699,60 +699,223 @@ def timetable(t):
     spark(t, 366, 372, slap + 24, 38, parent=root, dur=27)
 
 
-@trophy("order", fit=(0.895, (256, 270)))
-def tags(t):
-    """Three labels on one ring: they scatter, then hang in order again."""
-    hook = (256, 92)
-    root = t.null("root", pivot=(256, 40), s=(88, 88), d=(0, 14))
-    mess = keyed((0, 0), (16, -6, "in"), (40, 15), (62, -13), (84, 9), (106, -5), (128, 4), (150, 0), (END, 0))
-    data = ((-31, "#ff4d5e", "heart", 0), (31, "#2f8cff", "star", 4), (0, "#ffb52e", "check", 8))
-    for a0, col, sign, lag in data:
+def affine(t, name, parent, pivot, m, step=2):
+    """A null under any 2 x 2 matrix, m(f) = (a, b, c, d): x' = ax + by, y' = cx + dy, about the pivot. The player
+    knows turns and stretches only, so it is taken apart into turn, stretch, turn."""
+    turns, last = {}, None
+    for f in range(END + 1):
+        a, b, c, d = m(f)
+        e, g, h, i = (a + d) / 2, (a - d) / 2, (c + b) / 2, (c - b) / 2
+        q, r = math.hypot(e, i), math.hypot(g, h)
+        one, two = math.degrees(math.atan2(h, g)) if r > 1e-6 else 0.0, math.degrees(math.atan2(i, e)) if q > 1e-6 else 0.0
+        if last:
+            one, two = (last[k] + (v - last[k] + 180) % 360 - 180 for k, v in enumerate((one, two)))
+        last = one, two
+        turns[f] = ((two + one) / 2, q + r, q - r, (two - one) / 2)
+    outer = t.null(name + " 1", parent, pivot=pivot, r=B(lambda f: turns[f][0], step), s=B(lambda f: (100 * turns[f][1], 100 * turns[f][2]), step))
+    return t.null(name, outer, pivot=pivot, r=B(lambda f: turns[f][3], step))
+
+
+def affine(t, name, parent, pivot, m, step=2):
+    """A null under any 2 x 2 matrix, m(f) = (a, b, c, d): x' = ax + by, y' = cx + dy, about the pivot. The player
+    knows turns and stretches only, so it is taken apart into turn, stretch, turn."""
+    turns, last = {}, None
+    for f in range(END + 1):
+        a, b, c, d = m(f)
+        e, g, h, i = (a + d) / 2, (a - d) / 2, (c + b) / 2, (c - b) / 2
+        q, r = math.hypot(e, i), math.hypot(g, h)
+        one, two = math.degrees(math.atan2(h, g)) if r > 1e-6 else 0.0, math.degrees(math.atan2(i, e)) if q > 1e-6 else 0.0
+        if last:
+            one, two = (last[k] + (v - last[k] + 180) % 360 - 180 for k, v in enumerate((one, two)))
+        last = one, two
+        turns[f] = ((two + one) / 2, q + r, q - r, (two - one) / 2)
+    outer = t.null(name + " 1", parent, pivot=pivot, r=B(lambda f: turns[f][0], step), s=B(lambda f: (100 * turns[f][1], 100 * turns[f][2]), step))
+    return t.null(name, outer, pivot=pivot, r=B(lambda f: turns[f][3], step))
+
+
+def affine(t, name, parent, pivot, m, step=2):
+    """A null under any 2 x 2 matrix, m(f) = (a, b, c, d): x' = ax + by, y' = cx + dy, about the pivot. The player
+    knows turns and stretches only, so it is taken apart into turn, stretch, turn."""
+    turns, last = {}, None
+    for f in range(END + 1):
+        a, b, c, d = m(f)
+        e, g, h, i = (a + d) / 2, (a - d) / 2, (c + b) / 2, (c - b) / 2
+        q, r = math.hypot(e, i), math.hypot(g, h)
+        one, two = math.degrees(math.atan2(h, g)) if r > 1e-6 else 0.0, math.degrees(math.atan2(i, e)) if q > 1e-6 else 0.0
+        if last:
+            one, two = (last[k] + (v - last[k] + 180) % 360 - 180 for k, v in enumerate((one, two)))
+        last = one, two
+        turns[f] = ((two + one) / 2, q + r, q - r, (two - one) / 2)
+    outer = t.null(name + " 1", parent, pivot=pivot, r=B(lambda f: turns[f][0], step), s=B(lambda f: (100 * turns[f][1], 100 * turns[f][2]), step))
+    return t.null(name, outer, pivot=pivot, r=B(lambda f: turns[f][3], step))
+
+
+def affine(t, name, parent, pivot, m, step=2):
+    """A null under any 2 x 2 matrix, m(f) = (a, b, c, d): x' = ax + by, y' = cx + dy, about the pivot. The player
+    knows turns and stretches only, so it is taken apart into turn, stretch, turn."""
+    turns, last = {}, None
+    for f in range(END + 1):
+        a, b, c, d = m(f)
+        e, g, h, i = (a + d) / 2, (a - d) / 2, (c + b) / 2, (c - b) / 2
+        q, r = math.hypot(e, i), math.hypot(g, h)
+        one, two = math.degrees(math.atan2(h, g)) if r > 1e-6 else 0.0, math.degrees(math.atan2(i, e)) if q > 1e-6 else 0.0
+        if last:
+            one, two = (last[k] + (v - last[k] + 180) % 360 - 180 for k, v in enumerate((one, two)))
+        last = one, two
+        turns[f] = ((two + one) / 2, q + r, q - r, (two - one) / 2)
+    outer = t.null(name + " 1", parent, pivot=pivot, r=B(lambda f: turns[f][0], step), s=B(lambda f: (100 * turns[f][1], 100 * turns[f][2]), step))
+    return t.null(name, outer, pivot=pivot, r=B(lambda f: turns[f][3], step))
+
+
+def affine(t, name, parent, pivot, m, step=2):
+    """A null under any 2 x 2 matrix, m(f) = (a, b, c, d): x' = ax + by, y' = cx + dy, about the pivot. The player
+    knows turns and stretches only, so it is taken apart into turn, stretch, turn."""
+    turns, last = {}, None
+    for f in range(END + 1):
+        a, b, c, d = m(f)
+        e, g, h, i = (a + d) / 2, (a - d) / 2, (c + b) / 2, (c - b) / 2
+        q, r = math.hypot(e, i), math.hypot(g, h)
+        one, two = math.degrees(math.atan2(h, g)) if r > 1e-6 else 0.0, math.degrees(math.atan2(i, e)) if q > 1e-6 else 0.0
+        if last:
+            one, two = (last[k] + (v - last[k] + 180) % 360 - 180 for k, v in enumerate((one, two)))
+        last = one, two
+        turns[f] = ((two + one) / 2, q + r, q - r, (two - one) / 2)
+    outer = t.null(name + " 1", parent, pivot=pivot, r=B(lambda f: turns[f][0], step), s=B(lambda f: (100 * turns[f][1], 100 * turns[f][2]), step))
+    return t.null(name, outer, pivot=pivot, r=B(lambda f: turns[f][3], step))
+
+
+@trophy("order", fit=(0.93, (256, 250)))
+def order(t):
+    """Three labels on one ring: flicked, they fly round it like a merry-go-round, and hang in order again, one, two, three."""
+    HOOK = (256, 96)
+    START, LAP, NEXT = 14, 82, 9
+    # From the back: the red one to the left, the blue one to the right, the gold one before them.
+    data = ((-31, "#ff4d5e", "heart"), (31, "#2f8cff", "star"), (0, "#ffb52e", "check"))
+    lands = [START + LAP + NEXT * i for i in range(3)]
+    way = keyed((0, 0), (8, 0), (START + 6, -26, "in"), (START + 26, 170, "lin"), (START + 52, 510, "out"), (START + LAP, 727), (START + LAP + 9, 717), (START + LAP + 18, 720), (END, 720))
+    rise = keyed((0, 0), (START + 6, 0), (START + 30, 52), (START + 56, 49), (START + LAP - 2, 3), (START + LAP + 6, 0), (END, 0))
+    crowd = keyed((0, 1), (START + 4, 1), (START + 16, 0), (START + LAP - 14, 0), (START + LAP + 2, 1), (END, 1))
+    clash = lands[2] + 2
+
+    @cache
+    def seen(i, f):
+        """Yaw round the ring, lift, tilt of the eye: the matrix of the i-th tag."""
+        g = max(0.0, f - NEXT * i)
+        yaw, up = math.radians(way(g)), math.radians(rise(g))
+        eye = math.radians(13) * clamp(rise(g) / 30)
+        a, b = math.cos(yaw), math.sin(up) * math.sin(yaw)
+        c, d = -math.sin(yaw) * math.sin(eye), math.cos(up) * math.cos(eye) + math.sin(up) * math.cos(yaw) * math.sin(eye)
+        side = data[i][0]
+        # In the plane of the picture: its place in the fan, a swing when it lands, a kick when the gold one comes between.
+        way_ = 1 if side > 0 else -1 if side < 0 else 0
+        plane = (side * crowd(g) + (9 if way_ else 7) * (way_ or 1) * settle(f, lands[i] - 2, 1, 26, 0.062) * smooth((f - lands[i] + 5) / 5) * calm(f, 16)
+                 + way_ * 5 * settle(f, clash + 3, 1, 22, 0.08) * smooth((f - clash) / 4) * calm(f, 16)
+                 + way_ * 2.5 * during(f, 3, START + 8, 8))
+        q = math.radians(plane)
+        k, s = math.cos(q), math.sin(q)
+        return a * k - c * s, b * k - d * s, a * s + c * k, b * s + d * k
+    near = (lambda i, f: math.cos(math.radians(way(max(0.0, f - NEXT * i)))) >= 0)
+    outer = (lambda i, f: seen(i, f)[0] * seen(i, f)[3] - seen(i, f)[1] * seen(i, f)[2] >= 0)
+
+    whirl = (lambda f: rise(max(0, f - NEXT)) / 52)
+    swing = (lambda f: -5 * during(f, 4, START + 10, 9) + 7 * math.sin(TAU * (f - START - 8) / 36) * during(f, START + 8, lands[0] + 8, 14) + 3.4 * settle(f, clash, 1, 30, 0.05) * smooth((f - clash) / 6) * calm(f, 16))
+    root = pose(t, "root", None, (256, 60), d=lambda f: (2 * swing(f), 16 + 62 * whirl(f) - 16 * during(f, 5, START + 10, 8) + 7 * settle(f, clash, 1, 20, 0.09) * smooth((f - clash) / 3) * calm(f)),
+                r=swing, k=lambda f: 1 - 0.13 * smooth(whirl(f)))
+    burst(t, root, (256, 250), 14, clash, stars(18, GOLD), power=250, up=0.8, spread_=350, dur=42, seed=6, stagger=0.2, fall=0.2)
+
+    x, y = HOOK
+    p = poly((x - 34, y + 62, 10), (x + 34, y + 62, 10), (x + 72, y + 116, 14), (x + 72, y + 346, 22), (x - 72, y + 346, 22), (x - 72, y + 116, 14))
+    cy = y + 234
+    ring_o = ell(256, 62, 40)
+
+    @cache
+    def slab(i, f):
+        """The longest line across the tag as it is seen, and how much of its edge shows there."""
+        a, b, c, d = seen(i, f)
+        pts = [(x + a * u + b * v, y + c * u + d * v) for u, v in ((-30, 66), (30, 66), (66, 120), (66, 338), (-66, 338), (-66, 120))]
+        ends = max(((p, q) for p in pts for q in pts if p[1] <= q[1]), key=lambda e: math.dist(*e))
+        return ends, 1 - smooth(abs(a * d - b * c) / max(0.3, math.hypot(a, b, c, d)) / 0.2)
+
+    def tag(i, name, show, front):
+        _, col, sign = data[i]
         mat = enamel(col)
-        g = t.layer("tag", root, pivot=hook, r=B(lambda f, a0=a0, lag=lag: a0 + mess(max(0, f - lag)) * (1.0 if a0 > 0 else 1.25 if a0 < 0 else 0.8) * smooth((END - f) / 12), 2))
-        x, y = hook
-        p = poly((x - 34, y + 62, 10), (x + 34, y + 62, 10), (x + 72, y + 116, 14), (x + 72, y + 350, 22), (x - 72, y + 350, 22), (x - 72, y + 116, 14))
+        shown = B(lambda f: 100 if show(f) else 0, 1)
+        # Edge on, a tag is still a slab: a bar behind its face.
+        rim = t.layer(name + " edge", root, o=shown)
+        line = Morph(lambda f: poly(*slab(i, f)[0], closed=False), 2)
+        thick = (lambda w: B(lambda f: w * slab(i, f)[1], 2))
+        rim.stroke(line, mat.dark, thick(23))
+        rim.stroke(line, mix(mat.lo, mat.dark, 0.3), thick(9))
+        g = t.layer(name, nulls[i], pivot=HOOK, o=shown)
         for k in (1, 0.5):
-            g.stroke(p.move(5 * k, 8 * k), mat.dark, 16)
-        g.fill(p.move(5, 8), mix(mat.lo, mat.dark, 0.5))
+            g.stroke(p.move(4 * k, 8 * k), mat.dark, 16)
+        g.fill(p.move(4, 8), mix(mat.lo, mat.dark, 0.5))
         g.stroke(p, mat.dark, 16)
+        cord = spline((x, y - 8), (x - 9, y + 44), (x, y + 104), closed=False)
+        if not front:
+            # Its back is plain: the same card, unprinted.
+            body(g, p, Mat(mat.line, [mix(c, "#ffffff", 0.18) for c in mat.fill], mat.hi, mat.lo), w=7, edge=7)
+            g.stroke(p.inset(19), mat.dark, 3.6, o=40)
+            for j in range(3):
+                g.stroke(poly((x - 34, y + 200 + 34 * j), (x + (34, 34, 4)[j], y + 200 + 34 * j), closed=False), mat.dark, 9, o=38)
+            g.fill(ell(x, y + 104, 25), mat.dark)
+            g.fill(ell(x, y + 104, 14), "#1b1b22")
+            g.stroke(cord, "#6d4a24", 15)
+            g.stroke(cord, "#f1dcae", 7)
+            return
         body(g, p, mat, w=7, edge=7)
-        # Recessed borders, with different cuts on the three tags.
         notch = {"heart": "#ad1247", "star": "#14379f", "check": "#b0450c"}[sign]
-        for j in range(3):
-            mark = spark_path(12 if j == 1 else 8, 0.48).move(x + 24*(j-1), y+305)
-            g.fill(mark, notch)
-        seam = p.inset(19)
-        g.stroke(seam, mat.hi, 3.6, o=55)
+        g.fill([spark_path(12 if j == 1 else 8, 0.48).move(x + 24 * (j - 1), y + 304) for j in range(3)], notch)
+        g.stroke(p.inset(19), mat.hi, 3.6, o=55)
         g.fill(ell(x, y + 104, 25), mat.dark)
         g.stroke(ell(x, y + 104, 20), lin((x - 20, y + 84), (x + 20, y + 124), *GOLD.fill[:6]), 8)
         g.fill(ell(x, y + 104, 14), "#1b1b22")
-        cord = spline((x, y - 6), (x - 9, y + 44), (x, y + 104), closed=False)
         g.stroke(cord, "#6d4a24", 15)
         g.stroke(cord, "#f1dcae", 7)
-        cy = y + 236
+        # What it is filed under jumps when the tag clicks home.
+        a = lands[i] if i < 2 else clash
+        h = g.group(pivot=(x, cy), s=K((0, (100, 100), "hold"), (a - 2, (100, 100), "out"), (a + 5, (128, 128)), (a + 15, (93, 93)), (a + 24, (103, 103)), (a + 32, (100, 100)), (END, (100, 100))))
         if sign == "star":
-            s = star(x, cy + 4, 50, 25, 5, round_out=9, round_in=4)
+            s = star(x, cy + 4, 52, 26, 5, round_out=9, round_in=4)
         elif sign == "heart":
-            s = Path([(x, cy + 46, x - 12, cy + 34, x + 12, cy + 34), (x + 50, cy - 12, x + 50, cy + 12, x + 50, cy - 46), (x, cy - 22, x + 10, cy - 44, x - 10, cy - 44), (x - 50, cy - 12, x - 50, cy - 46, x - 50, cy + 12)])
+            s = Path([(x, cy + 47, x - 12, cy + 35, x + 12, cy + 35), (x + 51, cy - 12, x + 51, cy + 12, x + 51, cy - 47), (x, cy - 22, x + 10, cy - 45, x - 10, cy - 45), (x - 51, cy - 12, x - 51, cy - 47, x - 51, cy + 12)])
         else:
             s = None
         if s:
-            g.stroke(s.move(0, 6), notch, 14)
-            g.stroke(s, mat.dark, 13)
-            g.fill(s, lin((x - 50, cy - 50), (x + 50, cy + 50), "#ffffff", "#f6f8ff", mix(col, "#ffffff", 0.72)))
+            h.stroke(s.move(0, 6), notch, 14)
+            h.stroke(s, mat.dark, 13)
+            h.fill(s, lin((x - 50, cy - 50), (x + 50, cy + 50), "#ffffff", "#f6f8ff", mix(col, "#ffffff", 0.72)))
         else:
-            ck = poly((x - 38, cy + 4), (x - 10, cy + 32), (x + 42, cy - 30), closed=False)
-            tr = (0, K((0, 100, "hold"), (72, 100), (94, 0, "hold"), (104, 0, "soft"), (134, 100, "hold"), (END, 100)))
-            g.stroke(ck, mat.dark, 33, o=35)
-            g.stroke(ck, mat.dark, 33, trim=tr)
-            g.stroke(ck, "#ffffff", 19, trim=tr)
-        for a, b in ((10 + lag, 46 + lag), (126 + lag, 164 + lag)):
-            shine(g, p, p.bbox(), a, b, 0.6)
-    r_ = t.layer("ring", root, pivot=(256, 60), r=B(lambda f: mess(f) * 0.25 * smooth((END - f) / 12), 3))
-    e = ell(256, 64, 38)
-    r_.stroke(e, SILVER.dark, 27)
-    r_.stroke(e, lin((218, 26), (294, 102), *SILVER.fill), 13)
-    r_.stroke(arc(255, 62, 41, 41, 190, 290, 5), "#ffffff", 3.6, o=90)
-    spark(t, 190, 250, 140, 42)
-    spark(t, 330, 330, 14, 40)
-    spark(t, 292, 54, 80, 34)
+            ck = poly((x - 40, cy + 4), (x - 11, cy + 33), (x + 44, cy - 31), closed=False)
+            tr = (0, K((0, 100, "hold"), (START + 48, 0, "hold"), (clash, 0, "soft"), (clash + 11, 100, "hold"), (END, 100)))
+            h.stroke(ck, mat.dark, 34, o=30)
+            h.stroke(ck, mat.dark, 34, trim=tr)
+            h.stroke(ck, "#ffffff", 20, trim=tr)
+        if a + 44 < END:
+            shine(g, p, p.bbox(), a + 8, a + 44, 0.6)
+    nulls = [affine(t, f"tag {i}", root, HOOK, lambda f, i=i: seen(i, f)) for i in range(3)]
+    for i in range(3):
+        tag(i, "back", lambda f, i=i: not near(i, f) and not outer(i, f), False)
+    for i in range(3):
+        tag(i, "far", lambda f, i=i: not near(i, f) and outer(i, f), True)
+    turn = keyed((0, 0), (8, 0), (START + 4, -30, "go"), (lands[2], 1100), (lands[2] + 14, 1072), (lands[2] + 28, 1080), (END, 1080))
+    wide = B(lambda f: (100 * max(0.16, abs(math.cos(math.radians(turn(f))))), 100), 2)
+
+    def loop(name, part):
+        r_ = t.layer(name, root, pivot=(256, 62), s=wide)
+        r_.stroke(part, SILVER.dark, 28)
+        r_.stroke(part, lin((216, 22), (296, 102), *SILVER.fill), 14)
+        return r_
+    for i in range(3):
+        tag(i, "near", lambda f, i=i: near(i, f), True)
+    r_ = loop("ring", ring_o)
+    r_.stroke(arc(255, 60, 43, 43, 190, 290, 5), "#ffffff", 3.6, o=90)
+    # The three cords are tied round it.
+    knot = t.layer("knot", root)
+    for k in (-9, 9, 0):
+        w = poly((256 + k, 86), (256 + k * 0.7, 117), closed=False)
+        knot.stroke(w, "#6d4a24", 14)
+        knot.stroke(w, "#f1dcae", 6.5)
+    spark(t, 186, 262, 0, 40, parent=root, dur=24)
+    spark(t, 292, 50, 64, 34, parent=root)
+    spark(t, 306, 180, clash + 16, 44, parent=root)
