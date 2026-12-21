@@ -779,7 +779,8 @@ async fn add_list_filter_sync_and_change_torrents() {
         ("torrents/start", "all".to_owned(), 2),
         ("torrents/stop", hash_b.clone(), 1),
     ] {
-        assert_eq!(t.post(call, &[("hashes", &hashes)]).await.0, 200);
+        let (status, body) = t.post(call, &[("hashes", &hashes)]).await;
+        assert_eq!(status, 200, "{call} {hashes}: {body}");
         let now = t.json("torrents/info?filter=running").await;
         assert_eq!(now.as_array().unwrap().len(), running, "{call} {hashes}");
     }

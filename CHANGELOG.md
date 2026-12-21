@@ -54,6 +54,9 @@ items into the signed update file. -->
   check has read.
 - A link from an RSS feed or a search result that hides letters which show nothing or turn the text round, or
   that is longer than 2,048 characters, is no longer opened in the browser: it could look like another address.
+- Saving the list of downloads, the settings or BoltTorrent's other files no longer fails now and then with "Access is
+  denied" while another program reads the file, such as the antivirus checking the copy saved a moment before. A
+  command given right after another one (stop, start, from the window or the Web API) could fail with it.
 
 ### Licence
 

@@ -870,11 +870,17 @@ fn write_generation<T: serde::de::DeserializeOwned>(path: &std::path::Path, byte
 pub fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> anyhow::Result<()> {
     use std::io::Write as _;
     let dir = path.parent().context("missing JSON file name")?;
-    let mut file = tempfile::NamedTempFile::new_in(dir)?;
+    // Not `NamedTempFile::new_in`: it marks its files temporary, and the list would keep the mark.
+    let mut file = tempfile::Builder::new().make_in(dir, |p| std::fs::File::create_new(p))?;
     file.write_all(bytes)?;
     // After a power cut a renamed file whose data was never flushed can read back as zeros.
     file.as_file().sync_all()?;
-    file.persist(path).map_err(|e| e.error)?;
+    // Not `persist`: its MoveFileEx says "Access is denied" while anything has the old file open,
+    // even a reader that lets it be replaced (another thread, the installer counting the torrents,
+    // the virus scan of the version written a moment before). `rename` then replaces it the way
+    // Unix does, where the drive allows.
+    std::fs::rename(file.path(), path)?;
+    file.disable_cleanup(true);
     Ok(())
 }
 
@@ -947,6 +953,39 @@ mod tests {
         assert!(Store::load(path.clone()).is_err());
         assert!(!path.exists());
         assert_eq!(Store::load(backup).unwrap().seeds[0].name, "original");
+    }
+
+    /// Something reading the list at that moment (another thread, the installer, the virus scan
+    /// of the version just written) does not make a save fail with "Access is denied", and the
+    /// saved list is an ordinary file, not one marked temporary.
+    #[test]
+    fn a_save_replaces_a_list_that_is_open_for_reading() {
+        use std::io::Read as _;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("seeds.json");
+        let mut store = Store::load(path.clone()).unwrap();
+        store.save().unwrap();
+        // Opened as Rust and most programs open a file to read it: they let it be deleted.
+        let mut reader = std::fs::File::open(&path).unwrap();
+        store.seeds.push(Seed {
+            name: "new".into(),
+            ..Seed::default()
+        });
+        store.save().unwrap();
+        let mut old = String::new();
+        reader.read_to_string(&mut old).unwrap();
+        assert!(!old.contains("\"new\""), "the reader keeps the version it opened: {old}");
+        drop(reader);
+        assert_eq!(Store::load(path.clone()).unwrap().seeds[0].name, "new");
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt as _;
+            const TEMPORARY: u32 = 0x100;
+            for file in [&path, &path.with_extension("json.bak")] {
+                let attributes = std::fs::metadata(file).unwrap().file_attributes();
+                assert_eq!(attributes & TEMPORARY, 0, "{}", file.display());
+            }
+        }
     }
 
     #[test]
