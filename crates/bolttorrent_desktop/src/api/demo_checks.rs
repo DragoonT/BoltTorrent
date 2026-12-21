@@ -71,7 +71,6 @@ pub(super) fn seeds() -> Vec<Seed> {
         Seed {
             up: Some(0.6 * MB),
             peers: Some(3),
-            folder: "E:\\Video\\Blender Open Movies 4K".to_owned(),
             ago_days: 210,
             ..Seed::new("Blender Open Movies 4K", Kind::Air, 64.0 * GB, Video, 3.6)
         },
