@@ -46,6 +46,27 @@ impl Page {
 type Flag = fn(&mut AddingSettings) -> &mut bool;
 
 impl SettingsView {
+    fn remember_download_folder(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        let prefs = &self.model.read(cx).prefs;
+        let before = prefs.remembers_download_folder();
+        if before == enabled {
+            return;
+        }
+        let last = prefs.last_download.clone();
+        if self.model.update(cx, |m, cx| {
+            m.set_remember_download_folder(enabled, None, cx)
+        }) {
+            self.saved(
+                move |this, cx| {
+                    this.model.update(cx, |m, cx| {
+                        m.set_remember_download_folder(before, last, cx);
+                    });
+                },
+                cx,
+            );
+        }
+    }
+
     /// Changes the adding options and sends them all («Отменить» puts the fields that changed
     /// back).
     pub(super) fn save_adding(
@@ -225,6 +246,23 @@ impl SettingsView {
             p,
             cx,
         );
+        let remember = self.model.read(cx).prefs.remembers_download_folder();
+        let remember_folder = ui::check_row(
+            "set-dl-remember-folder",
+            remember,
+            L("Remember last download folder", "Запоминать последнюю папку загрузки"),
+            p,
+        )
+        .hint(L(
+            "Reuse the last folder you chose in Add Torrent and Add Links. Turning this off forgets the saved folder.",
+            "Использовать последнюю выбранную папку при добавлении торрентов и ссылок. При отключении выбор сбрасывается.",
+        ))
+        .keywords("save path destination путь сохранения")
+        .on_click(cx.listener(move |this, _, _, cx| this.remember_download_folder(!remember, cx)))
+        .changed(
+            !remember,
+            cx.listener(|this, _, _, cx| this.remember_download_folder(true, cx)),
+        );
         let move_what = L(
             "Couldn't change where finished downloads go",
             "Не удалось сменить папку готовых загрузок",
@@ -291,6 +329,7 @@ impl SettingsView {
                 "Где лежат загрузки и что делать, когда кончается место",
             ))
             .row(dl_dir)
+            .row(remember_folder)
             .row(move_to)
             .row(guard)
             .row(min_free);

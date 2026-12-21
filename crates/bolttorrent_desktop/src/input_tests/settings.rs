@@ -73,6 +73,35 @@ fn the_folder_controls_end_on_the_line_of_the_others(cx: &mut TestAppContext) {
     }
 }
 
+#[gpui_kit::test]
+fn remembering_download_folders_can_be_disabled_undone_and_reset(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    let enabled = |m: &AppModel| m.prefs.remembers_download_folder();
+    let default = w.read(|m| m.add_folder(true));
+    w.update_model(|m, cx| m.remember_add_folder("chosen", cx));
+    w.section(SettingsSection::Downloads);
+    assert!(w.read(enabled));
+    w.click_at("set-dl-remember-folder");
+    assert!(!w.read(enabled));
+    w.update_model(|m, cx| m.remember_add_folder("another", cx));
+    assert!(w.read(|m| m.prefs.last_download.is_none()));
+    assert_eq!(w.read(|m| m.add_folder(false)), default);
+
+    w.undo_until("restore the setting", |w| w.read(enabled));
+    assert_eq!(
+        w.read(|m| m.prefs.last_download.as_ref().unwrap().folder.clone()),
+        "chosen"
+    );
+    w.click_at("set-dl-remember-folder");
+    w.click_at("set-nav-changed");
+    w.scroll_to("set-dl-remember-folder-reset");
+    w.click_at("set-dl-remember-folder-reset");
+    assert!(w.read(enabled));
+    assert!(w.read(|m| m.prefs.last_download.is_none()));
+    w.update_model(|m, cx| m.remember_add_folder("next", cx));
+    assert_eq!(w.read(|m| m.add_folder(false)), "next");
+}
+
 /// Nothing is folded away (the owner, round 26): the rare rows of a group, and the rows of a
 /// switch that is off, stand on their page at once.
 #[gpui_kit::test]
