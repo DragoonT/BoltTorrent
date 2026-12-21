@@ -167,7 +167,9 @@ jobs:
         run: |
           tools/mac/build.sh --universal --dmg --sign -
           mkdir out
-          mv dist/mac/bolttorrent-*.dmg out/
+          # One name for every version, like bolttorrent-setup.exe: the README's button links
+          # releases/latest/download/bolttorrent-macos-universal.dmg.
+          mv dist/mac/bolttorrent-*-macos-universal.dmg out/bolttorrent-macos-universal.dmg
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -280,7 +282,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $dmg = Get-Item "out\bolttorrent-$env:VERSION-macos-universal.dmg"
+          $dmg = Get-Item "out\bolttorrent-macos-universal.dmg"
           "{0}  {1}" -f (Get-FileHash $dmg -Algorithm SHA256).Hash.ToLower(), $dmg.Name |
             Add-Content -Encoding ascii out\SHA256SUMS.txt
           Get-Content out\SHA256SUMS.txt
@@ -294,7 +296,7 @@ jobs:
           subject-path: |
             out/bolttorrent-setup.exe
             out/bolttorrent-${{ env.VERSION }}-windows-x64.zip
-            out/bolttorrent-${{ env.VERSION }}-macos-universal.dmg
+            out/bolttorrent-macos-universal.dmg
 
       - name: Draft the release
         shell: pwsh

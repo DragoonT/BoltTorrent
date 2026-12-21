@@ -381,7 +381,7 @@ UDP-трекеров через I2P; статистики кеша чтения 
 
 ### На Маке
 
-1. Скачайте `bolttorrent-…-macos-universal.dmg` со страницы [Releases](../../releases) (Apple silicon и
+1. Скачайте [`bolttorrent-macos-universal.dmg`](../../releases/latest/download/bolttorrent-macos-universal.dmg) (Apple silicon и
    Intel в одном файле), откройте его и перетащите BoltTorrent в **Программы**.
 2. Откройте программу. Apple её пока не заверила, поэтому macOS остановит первый запуск: откройте
    **Системные настройки → Конфиденциальность и безопасность** и нажмите **Всё равно открыть**.

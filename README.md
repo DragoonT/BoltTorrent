@@ -379,8 +379,8 @@ Seeds and settings live in `%APPDATA%\bolttorrent` and survive updates and unins
 
 ### On a Mac
 
-1. Download `bolttorrent-…-macos-universal.dmg` from the [Releases](../../releases) page (Apple silicon and
-   Intel in one), open it and drag BoltTorrent into **Applications**.
+1. Download [`bolttorrent-macos-universal.dmg`](../../releases/latest/download/bolttorrent-macos-universal.dmg)
+   (Apple silicon and Intel in one), open it and drag BoltTorrent into **Applications**.
 2. Open it. The app is not notarized by Apple yet, so macOS stops the first start: open **System Settings →
    Privacy & Security** and press **Open Anyway**.
 3. If macOS asks, let BoltTorrent accept incoming connections and find devices on the local network: the

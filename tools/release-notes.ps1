@@ -57,7 +57,7 @@ $install = @'
 | --- | --- |
 | **bolttorrent-setup.exe** | The installer: for your user only, no administrator rights, with a Start menu shortcut and an entry in Settings → Apps. It updates itself from here |
 | **bolttorrent-{VERSION}-windows-x64.zip** | The portable copy: unpack it anywhere and run `bolttorrent.exe`. It tells you about new versions, you replace the files |
-| **bolttorrent-{VERSION}-macos-universal.dmg** | For a Mac, Apple silicon or Intel: open it and drag BoltTorrent into Applications. It tells you about new versions, you replace the app |
+| **bolttorrent-macos-universal.dmg** | For a Mac, Apple silicon or Intel: open it and drag BoltTorrent into Applications. It tells you about new versions, you replace the app |
 
 Already have BoltTorrent 2.1 or later? It finds this version by itself: **Settings → General → Updates**.
 

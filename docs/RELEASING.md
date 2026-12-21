@@ -96,7 +96,8 @@ the tag, give `-Ref` the commit that has them.
 ## The Mac app
 
 The job `mac` runs `tools/mac/build.sh --universal --dmg --sign -`: one app for Apple silicon and Intel in
-`bolttorrent-<version>-macos-universal.dmg`. It does not update itself: like a portable copy it reads the same
+`bolttorrent-macos-universal.dmg` (one name for every version, like the installer: the README's button links
+`releases/latest/download/` with it). It does not update itself: like a portable copy it reads the same
 signed file and says that a version is out.
 
 The window of the disk image is drawn by `tools/mac/dmg/draw.py` (run it after a change; the pictures are in the
