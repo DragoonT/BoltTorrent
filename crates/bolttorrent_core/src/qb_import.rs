@@ -149,7 +149,8 @@ fn take(resume: &[u8], torrent: &[u8], global: GlobalLimits) -> anyhow::Result<F
         .map(|n| n.as_text().filter(|t| !t.is_empty()).map(|t| now_named(&t)))
         .collect();
     let (layout, root, renames) = place(&meta, &mapped)?;
-    let content = match &root {
+    // Its own folder by the torrent's name too, when qBittorrent kept that name.
+    let content = match crate::adding::root_folder_name(layout, &meta, root.as_deref()) {
         Some(root) => base.join(root),
         None => base.clone(),
     };
@@ -655,6 +656,11 @@ mod tests {
         assert_eq!(f.category.as_deref(), Some("Films"));
         let r = &f.request;
         assert_eq!(r.folder, Path::new("D:\\Torrents"));
+        assert_eq!(
+            f.files[0],
+            (PathBuf::from("D:\\Torrents\\Show\\a.mkv"), 30_000),
+            "its files are looked for in its own folder"
+        );
         assert_eq!(r.opts.layout, Some(ContentLayout::Original));
         assert!(r.opts.skip_check && !r.start_paused && r.only_files.is_none());
         let c = carried(&f);
