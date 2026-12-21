@@ -256,6 +256,10 @@ pub fn line(t: &Torrent, queue_no: Option<u32>) -> String {
         }
         StateName::Error | StateName::Checking | StateName::Moving => {}
     }
+    if t.note.is_some() {
+        // The details say which file and why.
+        parts.push(L("a moved file's original stays", "оригинал перенесённого файла остался").to_owned());
+    }
     parts.join(" · ")
 }
 
@@ -544,8 +548,48 @@ fn upper_first(s: &str) -> String {
 /// One link of the engine's chain of reasons, in Russian; None for one not known here.
 fn ru_part(s: &str) -> Option<String> {
     let s = s.trim().trim_end_matches('.');
+    // What a move of single files left (bolttorrent_core's engine/moves/files.rs): the reason
+    // first, then the way out.
+    const LEFT: &[(&str, &str)] = &[
+        (
+            ". Close the program that holds it, or delete it yourself; Check again tries at once",
+            ". Закройте программу, которая его держит, или удалите его сами; «Проверить снова» \
+             попробует сразу",
+        ),
+        (". Delete it if you do not need it", ". Удалите его, если он не нужен"),
+        (
+            ". Its other files move once that is done; Check again tries at once",
+            ". Остальные файлы перенесутся после этого; «Проверить снова» попробует сразу",
+        ),
+    ];
+    for (en, ru) in LEFT {
+        if let Some(why) = s.strip_suffix(en) {
+            let why = ru_part(why).unwrap_or_else(|| why.to_owned());
+            return Some(format!("{why}{ru}"));
+        }
+    }
     const FIXED: &[(&str, &str)] = &[
         ("Engine stopped", "Движок остановлен"),
+        // What a move of single files left (bolttorrent_core's engine/moves).
+        ("A move of its files cannot be ended", "Перенос файлов не удаётся закончить"),
+        (
+            "The original of a moved file is still open in another program. Try again in a few \
+             minutes",
+            "Оригинал перенесённого файла ещё открыт в другой программе. Попробуйте через \
+             несколько минут",
+        ),
+        (
+            "its copy was renamed or moved since, so it is not deleted",
+            "его копию с тех пор переименовали или перенесли, поэтому он не удалён",
+        ),
+        (
+            "the file has another name in the torrent now, so it is not deleted",
+            "у файла теперь другое имя в торренте, поэтому он не удалён",
+        ),
+        (
+            "the download has its file there again, so it is not deleted",
+            "загрузка снова держит там свой файл, поэтому он не удалён",
+        ),
         // The import from qBittorrent (bolttorrent_services::qb_import).
         (
             "qBittorrent is open. Close it first",
@@ -753,6 +797,10 @@ fn ru_part(s: &str) -> Option<String> {
             "Не нашлось свободного порта TCP и UDP",
         ),
         ("Could not open ", "Не удалось открыть "),
+        (
+            "The original of a moved file stays at ",
+            "Не удалён оригинал перенесённого файла ",
+        ),
     ];
     for (en, ru) in LEAD {
         if let Some(rest) = s.strip_prefix(en) {
@@ -1222,6 +1270,47 @@ mod tests {
         assert!(line(&t, None).contains("until idle for 1\u{a0}h"), "{}", line(&t, None));
         t.seed_time_limit_mins = Some(120);
         assert!(line(&t, None).contains("for 2\u{a0}h at most"), "{}", line(&t, None));
+    }
+
+    /// An original of a moved file that stays is said on the row, and in full in Russian too.
+    #[test]
+    fn an_original_left_behind_is_on_the_row_and_reads_in_russian() {
+        let _g = TEST_LOCK.lock();
+        set_lang(Lang::En);
+        let mut t =
+            crate::views::list::sort::tests::torrent("a", Kind::Intake, StateName::Downloading);
+        assert!(!line(&t, None).contains("original"));
+        t.note = Some(
+            "The original of a moved file stays at D:\\inc\\a.mkv: The process cannot access the \
+             file because it is being used by another process. (os error 32). Close the program \
+             that holds it, or delete it yourself; Check again tries at once"
+                .into(),
+        );
+        assert!(line(&t, None).ends_with(" · a moved file's original stays"), "{}", line(&t, None));
+        set_lang(Lang::Ru);
+        assert_eq!(
+            engine_text(t.note.as_deref().unwrap()),
+            "Не удалён оригинал перенесённого файла D:\\inc\\a.mkv: файл занят другой программой. \
+             Закройте программу, которая его держит, или удалите его сами; «Проверить снова» \
+             попробует сразу"
+        );
+        assert_eq!(
+            engine_text(
+                "The original of a moved file stays at D:\\inc\\a.mkv: its copy was renamed or moved \
+                 since, so it is not deleted. Delete it if you do not need it"
+            ),
+            "Не удалён оригинал перенесённого файла D:\\inc\\a.mkv: его копию с тех пор \
+             переименовали или перенесли, поэтому он не удалён. Удалите его, если он не нужен"
+        );
+        assert_eq!(
+            engine_text(
+                "The original of a moved file is still open in another program. Try again in a \
+                 few minutes"
+            ),
+            "Оригинал перенесённого файла ещё открыт в другой программе. Попробуйте через \
+             несколько минут"
+        );
+        set_lang(Lang::En);
     }
 
     /// A path that holds a network word is a path, not a tracker's trouble.

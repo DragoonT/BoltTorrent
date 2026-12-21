@@ -1092,6 +1092,7 @@ fn torrent(t: &core::TorrentRow, content: &str) -> Torrent {
         sequential: t.sequential,
         first_last_pieces: t.first_last_pieces,
         final_folder: t.final_folder.as_ref().map(|p| p.display().to_string()),
+        note: t.note.clone(),
         share: t.share,
         inactive_limit_mins: t.inactive_limit_mins,
         idle_secs: t.idle_secs,

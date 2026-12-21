@@ -162,6 +162,9 @@ pub struct Torrent {
     pub first_last_pieces: bool,
     /// Intake: downloading in the folder for incomplete downloads; moves here when finished.
     pub final_folder: Option<String>,
+    /// Something to see to that does not stop it: an original of a moved file that could not
+    /// be deleted, where it is and why.
+    pub note: Option<String>,
     /// Its own choice for each share limit (global, none, own); `ratio_limit` and
     /// `seed_time_limit_mins` are the limits in effect.
     pub share: SeedLimits,

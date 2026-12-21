@@ -27,7 +27,9 @@ items into the signed update file. -->
 - New in Settings → Downloads: "Move finished files to their folder one by one". With a folder for unfinished
   downloads set, each file goes to the download's folder as soon as it is complete and checked, and the rest keeps
   downloading. With a folder for completed downloads set, the files go straight there. Off by default. When the
-  download's folder or category changes, the moved files go along.
+  download's folder or category changes, the moved files go along. If another program keeps a file's old copy open,
+  BoltTorrent says so in the download's details and in the events, with the path, and deletes it once it can
+  ("Check again" tries at once); the other files keep moving meanwhile.
 - Files you pick later in a download that is already in its folder download in the folder for unfinished downloads,
   when one is set, and join the others once the download is complete. The files it already has stay where they
   are: nothing is copied back.

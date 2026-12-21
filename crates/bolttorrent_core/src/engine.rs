@@ -595,6 +595,7 @@ impl Engine {
                 Err(e) => shared.hold_move(&hash, e),
             }
         }
+        shared.note_left_records();
         // The list is known right away, so the window never flashes an empty list at startup.
         shared.publish();
         if start_network {
@@ -769,7 +770,11 @@ impl Engine {
     ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
         let sh = self.shared.clone();
         let hash = hash.to_owned();
-        self.on_rt(async move { sh.recheck(&hash).await })
+        self.on_rt(async move {
+            // An original a move of its files left goes now if it can.
+            sh.settle_left_now(&hash).await;
+            sh.recheck(&hash).await
+        })
     }
 
     pub fn set_only_files(
@@ -5439,6 +5444,7 @@ impl Shared {
                 first_last_pieces: seed.first_last_pieces,
                 final_folder: seed.final_folder.clone(),
                 apart_folder: seed.split.as_ref().map(|s| s.folder.clone()),
+                note: self.file_move_note(&seed.info_hash).map(|note| sanitize(&note)),
                 share: seed.share_limits(),
                 inactive_limit_mins: limits.inactive_mins,
                 idle_secs: seed.share.idle_secs,

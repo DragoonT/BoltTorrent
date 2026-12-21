@@ -155,9 +155,13 @@ async fn finished_files_go_to_their_folder_one_by_one() {
         .unwrap();
     engine.set_paused(&hash, false).await.unwrap();
     let (home, apart) = (done.join("Shows"), incomplete.join("Shows"));
+    // The files are there before the list is saved and shown: both are waited for.
     wait_until("a.bin and b.bin moved while c.bin downloads", 40, || {
         let r = row(&engine, &hash);
-        !r.finished && home.join("a.bin").exists() && home.join("b.bin").exists()
+        !r.finished
+            && home.join("a.bin").exists()
+            && home.join("b.bin").exists()
+            && r.apart_folder.as_deref() == Some(home.as_path())
     })
     .await;
     // Nearly stopped: another peer reads what it has.
@@ -195,15 +199,16 @@ async fn finished_files_go_to_their_folder_one_by_one() {
         .set_torrent_limits(&hash, None, None, None)
         .await
         .unwrap();
+    // The folder the rest left goes after the list is saved and shown: waited for too.
     wait_until("finished, and the rest moved", 40, || {
         let r = row(&engine, &hash);
-        r.finished && r.folder == home && r.apart_folder.is_none() && r.final_folder.is_none()
+        r.finished && r.folder == home && r.apart_folder.is_none() && r.final_folder.is_none() && !apart.exists()
     })
     .await;
     for name in ["a.bin", "b.bin", "c.bin"] {
         assert_eq!(std::fs::read(home.join(name)).unwrap(), data(&release, name), "{name}");
     }
-    assert!(!apart.exists() && incomplete.exists());
+    assert!(incomplete.exists());
 
     engine.shutdown().await;
     let engine = start(&cfg).await;
@@ -277,14 +282,14 @@ async fn files_chosen_later_download_apart_and_come_home() {
         .set_torrent_limits(&hash, None, None, None)
         .await
         .unwrap();
-    wait_until("finished, and every file in its folder", 40, || {
+    // The list is saved and shown before the folder it emptied goes: both are waited for.
+    wait_until("finished, every file in its folder, nothing left in the folder for incomplete downloads", 40, || {
         let r = row(&engine, &hash);
-        r.finished && r.apart_folder.is_none() && home.join("b.bin").exists()
+        r.finished && r.apart_folder.is_none() && home.join("b.bin").exists() && !apart.exists()
     })
     .await;
     assert_eq!(std::fs::read(home.join("b.bin")).unwrap(), data(&release, "b.bin"));
     assert_eq!(std::fs::read(home.join("a.bin")).unwrap(), data(&release, "a.bin"));
-    assert!(!apart.exists(), "nothing is left in the folder for incomplete downloads");
     assert!(incomplete.exists());
     assert!(!absent(&home, "c.bin"), "the file nobody chose got the shared piece at home");
 
@@ -339,25 +344,27 @@ async fn finished_files_go_straight_to_the_folder_for_completed_downloads() {
         .unwrap();
     engine.set_paused(&hash, false).await.unwrap();
     let (home, apart, last) = (done.join("Shows"), incomplete.join("Shows"), finished.join("Shows"));
+    // The file is there before the list is saved and shown: both are waited for.
     wait_until("a.bin moved straight to the folder for completed downloads", 40, || {
-        !row(&engine, &hash).finished && last.join("a.bin").exists()
+        let r = row(&engine, &hash);
+        !r.finished && last.join("a.bin").exists() && r.apart_folder.as_deref() == Some(last.as_path())
     })
     .await;
     assert!(!home.exists(), "never through its own folder");
-    assert_eq!(row(&engine, &hash).apart_folder.as_deref(), Some(last.as_path()));
     engine
         .set_torrent_limits(&hash, None, None, None)
         .await
         .unwrap();
+    // The folder the rest left goes after the list is saved and shown: waited for too.
     wait_until("finished, every file in the folder for completed downloads", 40, || {
         let r = row(&engine, &hash);
-        r.finished && r.folder == last && r.apart_folder.is_none() && r.final_folder.is_none()
+        r.finished && r.folder == last && r.apart_folder.is_none() && r.final_folder.is_none() && !apart.exists()
     })
     .await;
     for name in ["a.bin", "b.bin", "c.bin"] {
         assert_eq!(std::fs::read(last.join(name)).unwrap(), data(&release, name), "{name}");
     }
-    assert!(!home.exists() && !apart.exists());
+    assert!(!home.exists());
     engine.shutdown().await;
     source.stop().await;
 }

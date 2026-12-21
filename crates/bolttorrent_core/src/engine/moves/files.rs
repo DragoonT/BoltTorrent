@@ -10,12 +10,20 @@
 //! with a manifest of a move of single files (`journal.rs`), saved when the list has the files in
 //! the new folder. A copy keeps its original until then. An original another program holds, or
 //! a manifest that could not be deleted, is kept on record and done later (`settle_leftover`),
-//! before anything else moves that download's files.
+//! before anything else moves that download's files. An original that still cannot go after a
+//! few tries is told to the user, on the row and in the events, and its manifest is set aside:
+//! the download's other moves go on, and the original goes when it can (`settle_left`), at once
+//! when the user checks the download again.
 use super::*;
-use journal::{Journal, Planned};
+use journal::{Journal, Kept, Planned, Settled};
 
 /// How long a left original waits before it is tried again.
 const LEFTOVER_RETRY: Duration = Duration::from_secs(30);
+/// Tries of a left original before the user is told and the download's other moves go on
+/// without it: about two minutes.
+pub(super) const LEFTOVER_TRIES: u32 = 4;
+/// How long an original told to the user waits before it is tried again by itself.
+const LEFT_RETRY: Duration = Duration::from_secs(5 * 60);
 
 /// A download and its file moved by itself, or None for the files that follow its folder.
 type FailureKey = (String, Option<usize>);
@@ -47,8 +55,16 @@ pub(in crate::engine) struct FileMoves {
     /// Failed moves by download and file (`FileMove::key`): when it is tried again, failures so
     /// far. A file another program holds does not hold up the other files.
     failures: Mutex<HashMap<FailureKey, (Instant, u32)>>,
-    /// Downloads whose last move of single files left its manifest: when that is tried again.
-    leftovers: Mutex<HashMap<String, Instant>>,
+    /// Downloads whose last move of single files left its manifest: when that is tried again,
+    /// failures so far.
+    leftovers: Mutex<HashMap<String, (Instant, u32)>>,
+    /// Manifests set aside (`journal::settle_left`): their download, when they are tried again.
+    left: Mutex<HashMap<PathBuf, (String, Instant)>>,
+    /// Those of `leftovers` (by download) and `left` (by manifest) being ended now, by one
+    /// caller at a time.
+    settling: Mutex<HashSet<String>>,
+    /// What the rows say of a manifest left (`Shared::file_move_note`): its download, the text.
+    notes: Mutex<HashMap<PathBuf, (String, String)>>,
     /// `path_key` of the folders compared, so that a tick does not ask the disk (a sleeping
     /// network drive) again and again.
     keys: Mutex<HashMap<PathBuf, PathBuf>>,
@@ -70,11 +86,18 @@ impl Shared {
             .leftovers
             .lock()
             .iter()
-            .filter(|(_, at)| now >= **at)
+            .filter(|(_, (at, _))| now >= *at)
             .map(|(hash, _)| hash.clone())
             .collect();
+        let left: Vec<PathBuf> = moves
+            .left
+            .lock()
+            .iter()
+            .filter(|(_, (_, at))| now >= *at)
+            .map(|(path, _)| path.clone())
+            .collect();
         let first = self.next_file_move();
-        if first.is_none() && leftovers.is_empty() {
+        if first.is_none() && leftovers.is_empty() && left.is_empty() {
             return;
         }
         if moves.worker.swap(true, Ordering::SeqCst) {
@@ -90,6 +113,12 @@ impl Shared {
                 if let Err(e) = sh.settle_leftover(&hash, false).await {
                     tracing::debug!("{hash}: {e:#}");
                 }
+            }
+            for path in left {
+                if sh.shutdown.is_cancelled() {
+                    return;
+                }
+                sh.settle_left(&path).await;
             }
             let mut next = first;
             while let Some(job) = next.take() {
@@ -190,11 +219,11 @@ impl Shared {
         let mut to = home.clone();
         if let (Some(split), Some(_)) = (&seed.split, base) {
             if !self.same_folder(&split.folder, &home)? {
-                // Its folder changed: the files there already follow it, all together.
-                if waits(None) {
-                    return Ok(None);
-                }
-                return Ok(follow(seed, split, home, stats.as_ref(), layout.as_deref()));
+                // Its folder changed: the files there already follow it, all together. Not
+                // while a failure of that move waits, counted as `move_files` counts it (a
+                // single file by itself).
+                let job = follow(seed, split, home, stats.as_ref(), layout.as_deref());
+                return Ok(job.filter(|job| !waits(job.key().1)));
             }
             // By the name the list has for it.
             to = split.folder.clone();
@@ -407,10 +436,11 @@ impl Shared {
             && after.split.as_ref().is_none_or(|s| s.folder != job.from);
         let from = job.from.clone();
         let cleared = tokio::task::spawn_blocking(move || {
-            let cleared = if journal.drop_originals() {
-                journal.clear()
+            let kept = journal.drop_originals();
+            let cleared = if kept.iter().any(|k| k.again) {
+                Err(anyhow!("{}", originals_text(&kept)))
             } else {
-                Err(anyhow!("another program has an original open"))
+                journal.clear().map(|()| kept)
             };
             let listed: Vec<(PathBuf, u64)> = rels.into_iter().map(|rel| (rel, 0)).collect();
             if root_too {
@@ -426,18 +456,21 @@ impl Shared {
         .and_then(|r| r);
         let _guard = self.op_lock.lock().await;
         self.moving.lock().remove(hash);
-        if let Err(e) = cleared {
-            // Saved: the files are in their place. The rest is done later, before anything else
-            // moves this download's files.
-            tracing::warn!(
-                "\"{}\": the end of a move of its files is done later: {e:#}",
-                after.shown_name()
-            );
-            self.placing
-                .files
-                .leftovers
-                .lock()
-                .insert(hash.to_owned(), Instant::now() + LEFTOVER_RETRY);
+        match cleared {
+            Ok(kept) => self.tell_kept(hash, &kept),
+            Err(e) => {
+                // Saved: the files are in their place. The rest is done later, before anything
+                // else moves this download's files.
+                tracing::warn!(
+                    "\"{}\": the end of a move of its files is done later: {e:#}",
+                    after.shown_name()
+                );
+                self.placing
+                    .files
+                    .leftovers
+                    .lock()
+                    .insert(hash.to_owned(), (Instant::now() + LEFTOVER_RETRY, 0));
+            }
         }
         tracing::info!(
             "Moved {} finished file(s) of \"{}\" to {}",
@@ -445,17 +478,22 @@ impl Shared {
             after.shown_name(),
             job.to.display()
         );
-        self.back_in_session(hash, &after, layout.is_some()).await;
+        self.back_in_session(hash, &after).await;
         Ok(())
     }
 
-    /// A download that was in its session before its files moved is put back when its session
-    /// started again meanwhile without it (nothing is attached while files move).
-    async fn back_in_session(self: &Arc<Self>, hash: &str, seed: &Seed, was_in: bool) {
+    /// A download out of its session after its files moved is put in it, when there is one:
+    /// nothing is attached while files move, so a session that started meanwhile passed it by,
+    /// whether it was in the one before or the network was down until then. Not one with an
+    /// error or a move to settle: those wait for the user.
+    async fn back_in_session(self: &Arc<Self>, hash: &str, seed: &Seed) {
         let session = self.session(Kind::Intake);
-        if was_in
-            && let Some(session) = &session
+        // Asked before: `attach` takes these locks again.
+        let waits =
+            self.seed_errors.lock().contains_key(hash) || self.held_moves.lock().contains_key(hash);
+        if let Some(session) = &session
             && torrent_handle(Some(session), hash).is_none()
+            && !waits
         {
             self.attach(session, seed, Vec::new(), false).await;
             if let Err(e) = self.finish_action(Kind::Intake, Some(session)).await {
@@ -464,6 +502,23 @@ impl Shared {
         } else {
             self.publish();
         }
+    }
+
+    /// Refuses a rename while a saved move of the download's files waits to be ended
+    /// (`leftovers`): its manifest names the files by the names they had, and one renamed
+    /// meanwhile would make it an unknown file at the next start, the download an interrupted
+    /// move. Set aside after a few tries (`settle_leftover`), the manifest no longer stands in
+    /// the way: its original stays then, named in the events.
+    pub(in crate::engine) fn ensure_no_leftover(&self, hash: &str) -> anyhow::Result<()> {
+        if self.placing.files.leftovers.lock().contains_key(hash) {
+            return Err(MoveBusy(
+                "The original of a moved file is still open in another program. Try again in a \
+                 few minutes"
+                    .into(),
+            )
+            .into());
+        }
+        Ok(())
     }
 
     /// A download whose last move of single files left its manifest: settled when there is one.
@@ -476,21 +531,40 @@ impl Shared {
                 .files
                 .leftovers
                 .lock()
-                .insert(hash.to_owned(), Instant::now());
+                .insert(hash.to_owned(), (Instant::now(), 0));
+        }
+    }
+
+    /// The manifests set aside in an earlier run (`journal::left_records`): tried again at once.
+    /// One of a download that is not in the list any more is kept aside for who looks for its
+    /// files. Call at the start.
+    pub(in crate::engine) fn note_left_records(&self) {
+        for (hash, path) in journal::left_records(&self.data_dir) {
+            if self.seed(&hash).is_err() {
+                tracing::warn!("{} is about a torrent that is not in the list", path.display());
+                let _ = std::fs::rename(&path, path.with_extension("left.old"));
+                continue;
+            }
+            self.placing
+                .files
+                .left
+                .lock()
+                .insert(path, (hash, Instant::now()));
         }
     }
 
     /// Ends what a saved move of this download's files left (`journal::settle_saved`): at once
     /// with `now`, else when it is due. Err while something of it is left: no other move of the
-    /// download's files may start meanwhile.
+    /// download's files may start meanwhile. An original that still cannot go after
+    /// `LEFTOVER_TRIES` is told to the user and set aside: the other moves go on.
     pub(in crate::engine) async fn settle_leftover(
         self: &Arc<Self>,
         hash: &str,
         now: bool,
     ) -> anyhow::Result<()> {
-        let due = match self.placing.files.leftovers.lock().get(hash) {
+        let (due, tries) = match self.placing.files.leftovers.lock().get(hash) {
             None => return Ok(()),
-            Some(at) => now || Instant::now() >= *at,
+            Some((at, tries)) => (now || Instant::now() >= *at, *tries),
         };
         let busy = || {
             anyhow::Error::new(MoveBusy(
@@ -501,26 +575,182 @@ impl Shared {
         if !due {
             return Err(busy());
         }
+        // One at a time: the worker and the move of the finished download come in the same tick,
+        // and a second would find the manifest half gone, or delete the next move's.
+        let settling = &self.placing.files.settling;
+        if !settling.lock().insert(hash.to_owned()) {
+            return Err(busy());
+        }
+        let _turn = Turn(settling, hash.to_owned());
+        let let_go = tries + 1 >= LEFTOVER_TRIES;
         let (sh, id) = (self.clone(), hash.to_owned());
-        let settled = tokio::task::spawn_blocking(move || journal::settle_saved(&sh, &id))
+        let settled = tokio::task::spawn_blocking(move || journal::settle_saved(&sh, &id, let_go))
             .await
             .context("File move worker stopped")
             .and_then(|r| r);
-        let mut all = self.placing.files.leftovers.lock();
+        let manifest = journal::path_of(&self.data_dir, hash);
+        let retry = (Instant::now() + LEFTOVER_RETRY, tries + 1);
         match settled {
-            Ok(true) => {
-                all.remove(hash);
+            Ok(Settled { kept, record: None }) => {
+                self.placing.files.leftovers.lock().remove(hash);
+                self.unnote(&manifest);
+                self.tell_kept(hash, &kept);
                 Ok(())
             }
-            Ok(false) => {
-                all.insert(hash.to_owned(), Instant::now() + LEFTOVER_RETRY);
+            Ok(Settled {
+                kept,
+                record: Some(record),
+            }) if record != manifest => {
+                // Out of the way of the download's other moves: the originals go when they can.
+                self.placing.files.leftovers.lock().remove(hash);
+                self.unnote(&manifest);
+                self.placing
+                    .files
+                    .left
+                    .lock()
+                    .insert(record.clone(), (hash.to_owned(), Instant::now() + LEFT_RETRY));
+                if kept.iter().any(|k| k.again) {
+                    self.note_left(hash, &record, left_text(&kept));
+                } else {
+                    // Only the manifest could not go: nothing for the user to do.
+                    self.tell_kept(hash, &kept);
+                }
+                Ok(())
+            }
+            Ok(Settled { .. }) => {
+                self.placing.files.leftovers.lock().insert(hash.to_owned(), retry);
                 Err(busy())
             }
+            Err(e) if self.seed(hash).is_err() => {
+                // Removed meanwhile: its manifest stays for who looks for its files.
+                self.placing.files.leftovers.lock().remove(hash);
+                self.unnote(&manifest);
+                Err(e)
+            }
             Err(e) => {
-                all.insert(hash.to_owned(), Instant::now() + LEFTOVER_RETRY);
+                self.placing.files.leftovers.lock().insert(hash.to_owned(), retry);
+                if let_go {
+                    let text = format!(
+                        "A move of its files cannot be ended: {e:#}. Its other files move once \
+                         that is done; Check again tries at once"
+                    );
+                    self.note_left(hash, &manifest, text);
+                }
                 Err(e)
             }
         }
+    }
+
+    /// Deletes the originals a manifest set aside names, when they can go now
+    /// (`journal::settle_left`). What still stays is on the row (`file_move_note`).
+    pub(in crate::engine) async fn settle_left(self: &Arc<Self>, path: &Path) {
+        let Some((hash, _)) = self.placing.files.left.lock().get(path).cloned() else {
+            return;
+        };
+        let settling = &self.placing.files.settling;
+        let key = path.display().to_string();
+        if !settling.lock().insert(key.clone()) {
+            return;
+        }
+        let _turn = Turn(settling, key);
+        let (sh, record) = (self.clone(), path.to_owned());
+        let settled = tokio::task::spawn_blocking(move || journal::settle_left(&sh, &record))
+            .await
+            .context("File move worker stopped")
+            .and_then(|r| r);
+        let retry = (hash.clone(), Instant::now() + LEFT_RETRY);
+        match settled {
+            Ok(Settled { kept, record: None }) => {
+                self.placing.files.left.lock().remove(path);
+                self.unnote(path);
+                self.tell_kept(&hash, &kept);
+                tracing::info!("{}: the originals it named are gone", path.display());
+            }
+            Ok(Settled { kept, .. }) => {
+                self.placing.files.left.lock().insert(path.to_owned(), retry);
+                self.note_left(&hash, path, left_text(&kept));
+            }
+            Err(e) if self.seed(&hash).is_err() => {
+                // Removed: the manifest stays for who looks for its files.
+                tracing::debug!("{}: {e:#}", path.display());
+                self.placing.files.left.lock().remove(path);
+                self.unnote(path);
+            }
+            Err(e) => {
+                tracing::debug!("{}: {e:#}", path.display());
+                self.placing.files.left.lock().insert(path.to_owned(), retry);
+            }
+        }
+    }
+
+    /// Checking a download again tries what its moves left at once (`settle_leftover`,
+    /// `settle_left`).
+    pub(in crate::engine) async fn settle_left_now(self: &Arc<Self>, hash: &str) {
+        if let Err(e) = self.settle_leftover(hash, true).await {
+            tracing::debug!("{hash}: {e:#}");
+        }
+        let records: Vec<PathBuf> = self
+            .placing
+            .files
+            .left
+            .lock()
+            .iter()
+            .filter(|(_, (of, _))| of == hash)
+            .map(|(path, _)| path.clone())
+            .collect();
+        for path in records {
+            self.settle_left(&path).await;
+        }
+    }
+
+    /// Tells the user of originals that stay for good (not `Kept::again`), in the events.
+    fn tell_kept(&self, hash: &str, kept: &[Kept]) {
+        let seed = self.seed(hash).ok();
+        for k in kept.iter().filter(|k| !k.again) {
+            let text = format!(
+                "The original of a moved file stays at {}: {}. Delete it if you do not need it",
+                k.path.display(),
+                k.why
+            );
+            tracing::warn!("\"{}\": {text}", seed.as_ref().map_or("", |s| s.shown_name()));
+            self.event(EventKind::TorrentError, seed.as_ref(), &text);
+        }
+    }
+
+    /// Puts what a manifest left on its download's row (`file_move_note`); in the events too
+    /// the first time.
+    fn note_left(&self, hash: &str, record: &Path, text: String) {
+        let first = self
+            .placing
+            .files
+            .notes
+            .lock()
+            .insert(record.to_owned(), (hash.to_owned(), text.clone()))
+            .is_none();
+        if first {
+            let seed = self.seed(hash).ok();
+            tracing::warn!("\"{}\": {text}", seed.as_ref().map_or("", |s| s.shown_name()));
+            self.event(EventKind::TorrentError, seed.as_ref(), &text);
+        }
+        self.publish();
+    }
+
+    fn unnote(&self, record: &Path) {
+        if self.placing.files.notes.lock().remove(record).is_some() {
+            self.publish();
+        }
+    }
+
+    /// What the row of the download says of what its moves left (`TorrentRow::note`).
+    pub(in crate::engine) fn file_move_note(&self, hash: &str) -> Option<String> {
+        let notes = self.placing.files.notes.lock();
+        let mut texts: Vec<&str> = notes
+            .values()
+            .filter(|(of, _)| of == hash)
+            .map(|(_, text)| text.as_str())
+            .collect();
+        texts.sort_unstable();
+        (!texts.is_empty()).then(|| texts.join(". "))
     }
 
     /// Takes a download whose move cannot be settled out of its session, its saved pieces
@@ -584,7 +814,7 @@ impl Shared {
         };
         self.moving.lock().remove(hash);
         if let Ok(seed) = self.seed(hash) {
-            self.back_in_session(hash, &seed, layout.is_some()).await;
+            self.back_in_session(hash, &seed).await;
         }
         Err(error)
     }
@@ -620,4 +850,27 @@ fn follow(
         from: split.folder.clone(),
         to: home,
     })
+}
+
+/// The originals that stay, with why.
+fn originals_text(kept: &[Kept]) -> String {
+    let each: Vec<String> = kept
+        .iter()
+        .map(|k| {
+            format!(
+                "The original of a moved file stays at {}: {}",
+                k.path.display(),
+                k.why
+            )
+        })
+        .collect();
+    each.join(". ")
+}
+
+/// What the row says of originals that stay after a few tries, and the way out.
+fn left_text(kept: &[Kept]) -> String {
+    format!(
+        "{}. Close the program that holds it, or delete it yourself; Check again tries at once",
+        originals_text(kept)
+    )
 }

@@ -751,13 +751,16 @@ impl DiskLayout {
     }
 
     /// Files not on disk yet are to be made in `folder`. Refused when one is on the disk in
-    /// either place: then nothing changes.
+    /// either place: then nothing changes. One whose place is `folder` already stays as it is.
     pub(crate) fn place_new(&self, files: &[usize], folder: &Path) -> anyhow::Result<()> {
         let mut places = self.places.lock();
         for &index in files {
             let Some(place) = places.get(index).and_then(Option::as_ref) else {
                 continue;
             };
+            if place.folder == folder {
+                continue;
+            }
             let there = Place {
                 folder: folder.to_owned(),
                 rel: place.rel.clone(),
