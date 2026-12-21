@@ -1287,6 +1287,45 @@ async fn an_original_another_program_holds_goes_later() {
     crate::disk::OTHER_DRIVE.lock().retain(|d| d != &home);
 }
 
+/// The worker and the move of the finished download end a left move at the same moment (both
+/// run in the same tick): one does it, the other waits for it, and neither fails. Before, the
+/// second found the manifest half gone in about one try out of ten.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_left_original_is_settled_by_one_at_a_time() {
+    use std::os::windows::fs::OpenOptionsExt;
+    for _ in 0..60 {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let (engine, hash, _layout) = still_downloading(root).await;
+        let sh = &engine.shared;
+        let (inc, home) = (root.join("inc/m"), root.join("dl/m"));
+        crate::disk::OTHER_DRIVE.lock().push(home.clone());
+        let held = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1) // FILE_SHARE_READ only
+            .open(inc.join("a"))
+            .unwrap();
+        let job = files::FileMove {
+            hash: hash.clone(),
+            files: [0].into(),
+            from: inc.clone(),
+            to: home.clone(),
+        };
+        sh.try_move_files(&job).await.unwrap();
+        drop(held);
+        let (a, b) = tokio::join!(sh.settle_leftover(&hash, true), sh.settle_leftover(&hash, true));
+        for result in [a, b] {
+            if let Err(e) = result {
+                assert!(e.downcast_ref::<MoveBusy>().is_some(), "{e:#}");
+            }
+        }
+        assert!(!inc.join("a").exists());
+        assert!(!journal::path_of(engine.data_dir(), &hash).exists());
+        crate::disk::OTHER_DRIVE.lock().retain(|d| d != &home);
+    }
+}
+
 /// A single file kept apart that cannot follow a new folder of its download (a file of that
 /// name is there) waits like any failed move: the worker does not try it again at once, over
 /// and over.

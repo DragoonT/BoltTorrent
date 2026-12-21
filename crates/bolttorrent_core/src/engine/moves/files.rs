@@ -49,6 +49,8 @@ pub(in crate::engine) struct FileMoves {
     failures: Mutex<HashMap<FailureKey, (Instant, u32)>>,
     /// Downloads whose last move of single files left its manifest: when that is tried again.
     leftovers: Mutex<HashMap<String, Instant>>,
+    /// Those of `leftovers` being ended now, by one caller at a time.
+    settling: Mutex<HashSet<String>>,
     /// `path_key` of the folders compared, so that a tick does not ask the disk (a sleeping
     /// network drive) again and again.
     keys: Mutex<HashMap<PathBuf, PathBuf>>,
@@ -501,6 +503,13 @@ impl Shared {
         if !due {
             return Err(busy());
         }
+        // One at a time: the worker and the move of the finished download come in the same tick,
+        // and a second would find the manifest half gone, or delete the next move's.
+        let settling = &self.placing.files.settling;
+        if !settling.lock().insert(hash.to_owned()) {
+            return Err(busy());
+        }
+        let _turn = Turn(settling, hash.to_owned());
         let (sh, id) = (self.clone(), hash.to_owned());
         let settled = tokio::task::spawn_blocking(move || journal::settle_saved(&sh, &id))
             .await
