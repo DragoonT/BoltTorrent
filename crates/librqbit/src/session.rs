@@ -311,7 +311,8 @@ pub struct AddTorrentOptions {
     /// local stream); a piece that fails is never sent, loses its `have` bit and is reported
     /// (`ManagedTorrent::take_upload_check_failures`). Only a bitfield of the right length,
     /// without bits past the last piece, whose claimed files all have their exact length on disk
-    /// is taken so; another one gets the usual check. Used once, like `trust_fastresume`.
+    /// is taken so; another one gets a full check (a sample could miss the pieces of a file cut
+    /// short). Used once, like `trust_fastresume`.
     #[serde(default)]
     pub verify_on_upload: bool,
     /// BoltTorrent (issue #29): the saved bitfield was made by hand (marked complete without a

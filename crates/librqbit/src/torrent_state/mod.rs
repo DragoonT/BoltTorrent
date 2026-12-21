@@ -455,7 +455,7 @@ impl ManagedTorrent {
         &self,
         piece: librqbit_core::lengths::ValidPieceIndex,
     ) -> anyhow::Result<()> {
-        if self.shared.upload_gate.remaining() == 0 {
+        if !self.shared.upload_gate.watching() {
             return Ok(());
         }
         let live = self

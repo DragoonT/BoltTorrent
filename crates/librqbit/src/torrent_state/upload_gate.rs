@@ -11,13 +11,20 @@
 //! torrent reports it ([`UploadCheckFailure`]) so that the program checks all of it again.
 //!
 //! Several first requests of one piece wait for the one hash; no lock of the torrent is held
-//! while the piece is read. The gate belongs to the torrent's shared part, so a pause and a
-//! resume keep what is still unverified; every check arms it anew ([`UploadGate::arm`]).
+//! while the piece is read. The gate belongs to the torrent's shared part; every check arms it
+//! anew ([`UploadGate::arm`]).
+//!
+//! A hash holds for the bytes it read, so trust is withdrawn ([`UploadGate::withdraw`]) whenever
+//! the files may hold other bytes: a pause (the user may copy files in meanwhile), an error, and
+//! every change the storage counts ([`TorrentStorage::files_changed`]: a rename, a move or copy
+//! to another folder, a change of size, a removal). Every piece taken on trust in this run is then
+//! hashed again before its next upload. A piece downloaded and hashed since is an ordinary one.
+//! What no event tells of (another program writing into a file) is found by the next check.
 
 use std::{
     collections::HashSet,
     path::Path,
-    sync::atomic::{AtomicU32, Ordering},
+    sync::atomic::{AtomicBool, AtomicU32, Ordering},
 };
 
 use anyhow::{Context, ensure};
@@ -70,8 +77,13 @@ impl std::error::Error for HashMismatch {}
 
 #[derive(Default)]
 struct GateState {
+    /// The pieces taken on trust in this run, less those downloaded and hashed since: what a
+    /// withdrawal makes unverified again. None: nothing was taken on trust.
+    trusted: Option<BF>,
     /// The pieces taken on trust in this run and not hashed yet. None: nothing to verify.
     unverified: Option<BF>,
+    /// The storage's `files_changed` when the gate last looked.
+    files_seen: u64,
     /// Pieces being hashed now; the others who want them wait.
     busy: HashSet<u32>,
     /// Pieces that failed: refused until the next check arms the gate again.
@@ -87,6 +99,8 @@ pub(crate) struct UploadGate {
     settled: Condvar,
     /// How many pieces are still unverified: read without the lock on every upload.
     remaining: AtomicU32,
+    /// Something was taken on trust in this run: changes of the files matter.
+    watching: AtomicBool,
     failures: Mutex<Vec<UploadCheckFailure>>,
 }
 
@@ -108,20 +122,68 @@ pub(crate) struct Ticket {
 
 impl UploadGate {
     /// A check ended: `unverified` are the pieces it took on trust, or None when it read them
-    /// all. Whatever was being hashed for the run before counts for nothing.
-    pub(crate) fn arm(&self, unverified: Option<BF>) {
+    /// all; `files_changed` is the storage's count of changes now. Whatever was being hashed for
+    /// the run before counts for nothing.
+    pub(crate) fn arm(&self, unverified: Option<BF>, files_changed: u64) {
         let unverified = unverified.filter(|bits| bits.any());
-        let count = unverified.as_ref().map_or(0, |bits| bits.count_ones());
         let mut state = self.state.lock();
+        state.trusted = unverified.clone();
+        state.files_seen = files_changed;
+        state.refused.clear();
+        self.watching
+            .store(state.trusted.is_some(), Ordering::Release);
+        self.restart(&mut state, unverified);
+        drop(state);
+        self.settled.notify_all();
+    }
+
+    /// A new run of hashes: one still running for the old run settles as stale and leaves
+    /// these alone.
+    fn restart(&self, state: &mut GateState, unverified: Option<BF>) {
+        let count = unverified.as_ref().map_or(0, |bits| bits.count_ones());
         state.generation += 1;
         state.unverified = unverified;
-        state.refused.clear();
-        // A hash still running for the old run settles as stale and leaves these alone.
         state.busy.clear();
         self.remaining
             .store(u32::try_from(count).unwrap_or(u32::MAX), Ordering::Release);
+    }
+
+    /// The files may hold other bytes than the ones hashed (see the module's documentation):
+    /// every piece taken on trust in this run is hashed again before its next upload, and a hash
+    /// under way counts for nothing. A piece that failed stays refused.
+    pub(crate) fn withdraw(&self) {
+        if !self.watching.load(Ordering::Acquire) {
+            return;
+        }
+        let mut state = self.state.lock();
+        let trusted = state.trusted.clone();
+        self.restart(&mut state, trusted);
         drop(state);
         self.settled.notify_all();
+    }
+
+    /// Before and after an upload reads a piece: `files_changed` is the storage's count of
+    /// changes of its files now. When it moved since the gate last looked, trust is withdrawn
+    /// and false returned: a block read meanwhile may not be sent.
+    pub(crate) fn files_unchanged(&self, files_changed: u64) -> bool {
+        if !self.watching.load(Ordering::Acquire) {
+            return true;
+        }
+        let mut state = self.state.lock();
+        if state.files_seen == files_changed {
+            return true;
+        }
+        state.files_seen = files_changed;
+        let trusted = state.trusted.clone();
+        self.restart(&mut state, trusted);
+        drop(state);
+        self.settled.notify_all();
+        false
+    }
+
+    /// Something was taken on trust in this run.
+    pub(crate) fn watching(&self) -> bool {
+        self.watching.load(Ordering::Acquire)
     }
 
     /// How many pieces taken on trust are still waiting for their first upload.
@@ -191,12 +253,17 @@ impl UploadGate {
 
     /// The piece is no longer one taken on trust: it was downloaded and checked again.
     pub(crate) fn forget(&self, piece: u32) {
-        if self.remaining() == 0 {
+        if !self.watching.load(Ordering::Acquire) {
             return;
         }
         let mut state = self.state.lock();
         self.clear(&mut state, piece);
         state.refused.remove(&piece);
+        if let Some(bits) = state.trusted.as_mut()
+            && let Some(mut bit) = bits.get_mut(piece as usize)
+        {
+            *bit = false;
+        }
     }
 
     fn clear(&self, state: &mut GateState, piece: u32) {

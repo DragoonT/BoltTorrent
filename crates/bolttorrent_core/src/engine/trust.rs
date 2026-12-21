@@ -620,6 +620,48 @@ mod tests {
         session.stop().await;
     }
 
+    /// Issue #21: trust is withdrawn when a file of a running download changes. A piece hashed
+    /// before is hashed again before its next upload, so bytes another program wrote into it
+    /// meanwhile are found then. No event tells of such a write by itself: until something does
+    /// (a rename here, a move, a pause), the piece hashed in this run is read as it is.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_rename_makes_the_pieces_taken_on_trust_wait_for_a_new_hash() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let engine = offline(root);
+        let sh = engine.shared.clone();
+        let hash = listed(&engine, root).await;
+        let content = sh.seed(&hash).unwrap().folder;
+        let files = set_files();
+        put(&content, &files);
+        let session = session(&engine, root).await;
+        sh.store.lock().settings.behaviour.verify_on_upload = true;
+        let id = Id20::from_str(&hash).unwrap();
+        session.store_fastresume(id, Box::new([0xFE])).await.unwrap();
+        {
+            let _guard = sh.op_lock.lock().await;
+            let seed = sh.seed(&hash).unwrap();
+            sh.attach(&session, &seed, Vec::new(), false).await;
+        }
+        let handle = until(&engine, &session, &hash, |h| h.unverified_pieces() > 0).await;
+        assert_eq!(read_file(&handle, 0).await.unwrap(), files[0].1);
+        assert_eq!(handle.unverified_pieces(), 5);
+
+        let mut changed = files[0].1.clone();
+        changed[10] ^= 0xFF;
+        fs::write(content.join("a.bin"), &changed).unwrap();
+        assert_eq!(read_file(&handle, 0).await.unwrap(), changed, "no event yet");
+
+        engine
+            .rename_path(&hash, vec!["c.bin".to_owned()], "d.bin".to_owned())
+            .await
+            .unwrap();
+        let handle = torrent_handle(Some(&session), &hash).unwrap();
+        assert!(read_file(&handle, 0).await.is_err(), "hashed again, and withheld");
+        assert_eq!(handle.take_upload_check_failures()[0].piece, 0);
+        session.stop().await;
+    }
+
     /// Issue #21: a saved bitfield of a download (pieces 0-4, files a and b) as after a restart.
     /// Off (the default), it is checked as before and nothing waits to be hashed. On, it is taken
     /// without reading the files and every piece waits to be hashed before upload; a file of

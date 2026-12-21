@@ -209,7 +209,7 @@ fn bits(len_bytes: usize, ones: &[usize]) -> BF {
 fn the_gate_hashes_a_piece_once_and_refuses_one_that_failed() {
     let gate = Arc::new(UploadGate::default());
     assert!(matches!(gate.claim(0), Claim::Ready), "nothing taken on trust");
-    gate.arm(Some(bits(1, &[0, 1])));
+    gate.arm(Some(bits(1, &[0, 1])), 0);
     assert_eq!(gate.remaining(), 2);
     let Claim::Verify(first) = gate.claim(0) else {
         panic!("the first reader hashes the piece")
@@ -235,15 +235,137 @@ fn the_gate_hashes_a_piece_once_and_refuses_one_that_failed() {
     assert!(matches!(gate.claim(1), Claim::Ready));
     assert_eq!(gate.remaining(), 0);
 
-    gate.arm(Some(bits(1, &[0])));
+    gate.arm(Some(bits(1, &[0])), 0);
     let Claim::Verify(stale) = gate.claim(0) else {
         panic!("armed again")
     };
-    gate.arm(Some(bits(1, &[0])));
+    gate.arm(Some(bits(1, &[0])), 0);
     assert!(!gate.settle(stale, true), "a hash of the run before counts for nothing");
     assert!(gate.is_unverified(0));
-    gate.arm(None);
+    gate.arm(None, 0);
     assert_eq!(gate.remaining(), 0);
+}
+
+/// Trust is withdrawn on every event that may change the bytes (a pause, an error, a file
+/// renamed, moved, resized or removed): each piece taken on trust waits for a new hash, one
+/// downloaded and hashed since does not, a failed one stays refused, and a hash under way counts
+/// for nothing.
+#[test]
+fn withdrawing_trust_makes_the_pieces_taken_on_trust_wait_for_a_new_hash() {
+    let gate = UploadGate::default();
+    // Nothing taken on trust: nothing to withdraw, and changes of the files do not matter.
+    gate.arm(None, 0);
+    gate.withdraw();
+    assert!(gate.files_unchanged(5));
+    assert_eq!(gate.remaining(), 0);
+
+    gate.arm(Some(bits(1, &[0, 1, 2])), 3);
+    for piece in [0, 1] {
+        let Claim::Verify(ticket) = gate.claim(piece) else {
+            panic!("piece {piece} is unverified")
+        };
+        assert!(gate.settle(ticket, true));
+    }
+    let Claim::Verify(ticket) = gate.claim(2) else {
+        panic!("piece 2 is unverified")
+    };
+    assert!(gate.settle(ticket, false));
+    // Piece 1 lost and downloaded again: hashed as every downloaded piece is.
+    gate.forget(1);
+    assert_eq!(gate.remaining(), 1, "only the refused one");
+
+    // A pause or an error.
+    gate.withdraw();
+    assert!(gate.is_unverified(0), "hashed before, hashed again");
+    assert!(!gate.is_unverified(1), "downloaded since: an ordinary piece");
+    assert!(matches!(gate.claim(2), Claim::Refused));
+    assert_eq!(gate.remaining(), 2);
+
+    // A file changes while piece 0 is hashed: that hash counts for nothing.
+    let Claim::Verify(ticket) = gate.claim(0) else {
+        panic!("piece 0 waits for a new hash")
+    };
+    assert!(gate.files_unchanged(3));
+    assert!(!gate.files_unchanged(4), "renamed, moved, resized or removed");
+    assert!(!gate.settle(ticket, true));
+    assert!(gate.is_unverified(0));
+    assert!(gate.files_unchanged(4));
+    let Claim::Verify(ticket) = gate.claim(0) else {
+        panic!("piece 0 still waits for a hash")
+    };
+    assert!(gate.settle(ticket, true));
+    assert_eq!(gate.remaining(), 1);
+}
+
+/// Sixteen first requests of one piece at once, on real files: one of them hashes it and sends
+/// the block it read; the others wait and then read it as usual. Every one gets the right bytes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn parallel_first_requests_of_a_piece_hash_it_once() {
+    let (_src, session, state, handler, _rx) = serving(TorrentFormat::V1).await;
+    let lengths = state.lengths;
+    let total = lengths.total_pieces() as usize;
+    let all: Vec<usize> = (0..total).collect();
+    state
+        .shared
+        .upload_gate
+        .arm(Some(bits(lengths.piece_bitfield_bytes(), &all)), 0);
+    let piece = lengths.validate_piece_index(3).unwrap();
+    let chunk = lengths.iter_chunk_infos(piece).next().unwrap();
+    let start = std::sync::Barrier::new(16);
+    let hashed: usize = std::thread::scope(|s| {
+        let readers: Vec<_> = (0..16)
+            .map(|_| {
+                s.spawn(|| {
+                    let mut buf = vec![0; chunk.size as usize];
+                    start.wait();
+                    let hashed = state
+                        .verify_before_upload(piece, Some((&chunk, &mut buf)))
+                        .unwrap();
+                    if !hashed {
+                        (&handler).read_chunk(&chunk, &mut buf).unwrap();
+                    }
+                    assert!(buf.iter().all(|&b| b == 3));
+                    usize::from(hashed)
+                })
+            })
+            .collect();
+        readers.into_iter().map(|r| r.join().unwrap()).sum()
+    });
+    assert_eq!(hashed, 1);
+    assert_eq!(state.shared.upload_gate.remaining() as usize, total - 1);
+    session.stop().await;
+}
+
+/// A pause withdraws trust: a piece hashed before it is hashed again before its next upload, so
+/// bytes changed while it was paused (copied in by hand) are never sent.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_pause_makes_a_hashed_piece_wait_for_a_new_hash() {
+    let (src, session, state, _handler, _rx) = serving(TorrentFormat::V1).await;
+    let lengths = state.lengths;
+    state
+        .shared
+        .upload_gate
+        .arm(Some(bits(lengths.piece_bitfield_bytes(), &[0, 1])), 0);
+    let handle = session.get(state.shared.id.into()).unwrap();
+    let p0 = lengths.validate_piece_index(0).unwrap();
+    assert!(!state.verify_before_upload(p0, None).unwrap());
+    assert_eq!(handle.unverified_pieces(), 1);
+    drop(state);
+
+    session.pause(&handle).await.unwrap();
+    assert_eq!(handle.unverified_pieces(), 2, "piece 0 waits for a new hash");
+    let path = src.path().join("data.bin");
+    let mut data = std::fs::read(&path).unwrap();
+    data[5] ^= 0xff;
+    std::fs::write(&path, &data).unwrap();
+    session.unpause(&handle).await.unwrap();
+    let live = handle
+        .live_wait_initializing(Duration::from_secs(5))
+        .await
+        .unwrap();
+    assert!(live.verify_before_upload(p0, None).is_err(), "damaged while paused");
+    assert_eq!(handle.take_upload_check_failures()[0].piece, 0);
+    session.stop().await;
 }
 
 /// Taken on trust: the right length, nothing past the last piece, and every file holding a
@@ -284,7 +406,7 @@ async fn a_piece_taken_on_trust_is_hashed_before_upload_and_withheld_when_damage
     state
         .shared
         .upload_gate
-        .arm(Some(bits(lengths.piece_bitfield_bytes(), &all)));
+        .arm(Some(bits(lengths.piece_bitfield_bytes(), &all)), 0);
     let piece = |i| lengths.validate_piece_index(i).unwrap();
     let first_block = |i| lengths.iter_chunk_infos(piece(i)).next().unwrap();
     let have = |i| {
@@ -365,7 +487,7 @@ async fn a_stream_reads_no_unhashed_piece() {
     state
         .shared
         .upload_gate
-        .arm(Some(bits(lengths.piece_bitfield_bytes(), &[0, 1])));
+        .arm(Some(bits(lengths.piece_bitfield_bytes(), &[0, 1])), 0);
     let path = src.path().join("data.bin");
     let mut data = std::fs::read(&path).unwrap();
     data[16384 + 1] ^= 0xff;

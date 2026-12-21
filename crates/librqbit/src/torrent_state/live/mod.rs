@@ -1000,6 +1000,8 @@ impl TorrentStateLive {
 
     pub fn pause(&self) -> anyhow::Result<TorrentStatePaused> {
         self.cancellation_token.cancel();
+        // Issue #21: the files may change while it is paused (copied in by hand, moved).
+        self.shared.upload_gate.withdraw();
 
         let mut g = self.lock_write("pause");
 
@@ -1025,6 +1027,8 @@ impl TorrentStateLive {
     }
 
     fn on_fatal_error(&self, e: anyhow::Error) -> anyhow::Result<()> {
+        // Issue #21: an error of the disk says nothing good of what was hashed before it.
+        self.shared.upload_gate.withdraw();
         let mut g = self.lock_write("fatal_error");
         let tx = g
             .fatal_errors_tx
@@ -1242,6 +1246,8 @@ impl TorrentStateLive {
     ) -> anyhow::Result<bool> {
         use super::upload_gate::{Claim, files_of_piece, verified_block};
         let gate = &self.shared.upload_gate;
+        // A file renamed, moved, resized or removed since the last look: hashed again.
+        gate.files_unchanged(self.files.files_changed());
         let ticket = match gate.claim(piece.get()) {
             Claim::Ready => return Ok(false),
             Claim::Refused => bail!("piece {piece} failed its check before upload: not sent"),
@@ -1285,6 +1291,19 @@ impl TorrentStateLive {
             }
             _ => Ok(false),
         }
+    }
+
+    /// BoltTorrent (issue #21): after a block that needed no hash was read for upload. When a
+    /// file changed meanwhile (`TorrentStorage::files_changed`), the bytes may not be the hashed
+    /// ones: trust is withdrawn and the block is not sent.
+    pub(crate) fn ensure_files_unchanged_since_upload_check(&self) -> anyhow::Result<()> {
+        ensure!(
+            self.shared
+                .upload_gate
+                .files_unchanged(self.files.files_changed()),
+            "the files changed while a block was read for upload: not sent"
+        );
+        Ok(())
     }
 
     /// BoltTorrent (issue #21): a piece we had is damaged or unreadable. Its `have` bit goes, and
@@ -1740,7 +1759,8 @@ impl PeerConnectionHandler for &'_ PeerHandler {
         if self.state.verify_before_upload(chunk.piece_index, Some((chunk, &mut *buf)))? {
             return Ok(());
         }
-        self.state.file_ops().read_chunk(self.addr, chunk, buf)
+        self.state.file_ops().read_chunk(self.addr, chunk, buf)?;
+        self.state.ensure_files_unchanged_since_upload_check()
     }
 
     fn on_extended_handshake(&self, hs: &ExtendedHandshake<ByteBuf>) -> anyhow::Result<()> {

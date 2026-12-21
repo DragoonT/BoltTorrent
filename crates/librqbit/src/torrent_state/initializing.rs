@@ -137,17 +137,19 @@ impl TorrentStateInitializing {
     }
 
     /// The usual way for a saved bitfield that is not taken as it is: a sample of its pieces, or
-    /// none of it when it was made by hand (issue #29), then the full check.
+    /// none of it when it was made by hand (issue #29) or does not fit the files on disk
+    /// (`misfit`: a sample could miss the pieces of a file cut short), then the full check.
     async fn not_trusted(
         &self,
         bitv_factory: &dyn BitVFactory,
         have_pieces: Option<Box<dyn BitV>>,
+        misfit: bool,
     ) -> Option<Box<dyn BitV>> {
-        if have_pieces.is_some() && self.unchecked.load(Ordering::Acquire) {
+        if have_pieces.is_some() && (misfit || self.unchecked.load(Ordering::Acquire)) {
             warn!(
                 id = ?self.shared.id,
                 info_hash = ?self.shared.info_hash,
-                "the saved bitfield was marked complete by hand and cannot be taken on trust: checking every piece"
+                "the saved bitfield was marked complete by hand or does not fit the files: checking every piece"
             );
             if let Err(e) = bitv_factory.clear(self.shared.id.into()).await {
                 warn!(id=?self.shared.id, info_hash = ?self.shared.info_hash, "error clearing bitfield: {e:#}");
@@ -416,16 +418,16 @@ impl TorrentStateInitializing {
                         info!(
                             id = ?self.shared.id,
                             info_hash = ?self.shared.info_hash,
-                            "saved bitfield not taken on trust ({why:#}), checking as usual"
+                            "saved bitfield not taken on trust ({why:#}), checking every piece"
                         );
-                        Err(Some(hp))
+                        Err((Some(hp), true))
                     }
                 },
-                have_pieces => Err(have_pieces),
+                have_pieces => Err((have_pieces, false)),
             };
             let have_pieces = match have_pieces {
                 Ok(hp) => Some(hp),
-                Err(have_pieces) => {
+                Err((have_pieces, misfit)) => {
                     if without_slot {
                         _slot = Some(
                             session
@@ -436,7 +438,7 @@ impl TorrentStateInitializing {
                                 .context("bug: concurrent init semaphore was closed")?,
                         );
                     }
-                    self.not_trusted(&*bitv_factory, have_pieces).await
+                    self.not_trusted(&*bitv_factory, have_pieces, misfit).await
                 }
             };
             match have_pieces {
@@ -513,7 +515,9 @@ impl TorrentStateInitializing {
             .await;
 
         // Whatever an earlier run of this torrent took on trust is over now.
-        self.shared.upload_gate.arm(unverified);
+        self.shared
+            .upload_gate
+            .arm(unverified, self.files.files_changed());
         let paused = TorrentStatePaused {
             shared: self.shared.clone(),
             metadata: self.metadata.clone(),

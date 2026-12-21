@@ -77,6 +77,10 @@ impl TorrentStorage for Probe {
     fn length_on_disk(&self, _file_id: usize) -> anyhow::Result<Option<u64>> {
         Ok(Some(7))
     }
+
+    fn files_changed(&self) -> u64 {
+        41
+    }
 }
 
 // Everything a wrapper has to pass through to the storage it wraps and can't decide on
@@ -99,5 +103,11 @@ pub(crate) fn assert_forwards_defaults<S: TorrentStorage>(storage: &S, probe: &P
         Some(Some(7)),
         "length_on_disk() didn't reach the storage: every check would read files it could \
          have known were not there"
+    );
+    assert_eq!(
+        storage.files_changed(),
+        41,
+        "files_changed() didn't reach the storage: a moved file would be uploaded without a \
+         new hash (issue #21)"
     );
 }

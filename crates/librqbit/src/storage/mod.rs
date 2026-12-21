@@ -201,6 +201,14 @@ pub trait TorrentStorage: Send + Sync {
     fn length_on_disk(&self, _file_id: usize) -> anyhow::Result<Option<u64>> {
         anyhow::bail!("this storage does not say what is on the disk")
     }
+
+    /// BoltTorrent (issue #21): a count that moves whenever a file may hold other bytes than
+    /// before: renamed, moved or copied to another place, resized, removed. Pieces hashed before
+    /// such a change are hashed again before their next upload. Shared by the storages `take`
+    /// makes of this one. A storage whose files never change under it keeps 0.
+    fn files_changed(&self) -> u64 {
+        0
+    }
 }
 
 /// `std::fs::metadata` as [`TorrentStorage::length_on_disk`] answers it for one path: a regular
@@ -266,6 +274,10 @@ impl<U: TorrentStorage + ?Sized> TorrentStorage for Box<U> {
 
     fn length_on_disk(&self, file_id: usize) -> anyhow::Result<Option<u64>> {
         (**self).length_on_disk(file_id)
+    }
+
+    fn files_changed(&self) -> u64 {
+        (**self).files_changed()
     }
 }
 

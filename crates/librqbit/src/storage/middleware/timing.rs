@@ -130,6 +130,10 @@ impl<U: TorrentStorage> TorrentStorage for TimingStorage<U> {
     fn length_on_disk(&self, file_id: usize) -> anyhow::Result<Option<u64>> {
         self.underlying.length_on_disk(file_id)
     }
+
+    fn files_changed(&self) -> u64 {
+        self.underlying.files_changed()
+    }
 }
 
 #[cfg(test)]

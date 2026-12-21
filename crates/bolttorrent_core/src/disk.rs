@@ -26,7 +26,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc, Weak,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
 };
 
@@ -279,6 +279,10 @@ pub(crate) struct DiskLayout {
     /// The engine has just found where the files are (`found_already`): the storage's `init`
     /// takes that instead of asking the disk again, once.
     found: AtomicBool,
+    /// Moves on every rename, move, copy, change of size or removal of a file: pieces taken on
+    /// trust are hashed again before their next upload (issue #21,
+    /// `TorrentStorage::files_changed`).
+    changed: AtomicU64,
 }
 
 impl DiskLayout {
@@ -309,7 +313,13 @@ impl DiskLayout {
             preallocate,
             incomplete_ext: AtomicBool::new(incomplete_ext),
             found: AtomicBool::new(false),
+            changed: AtomicU64::new(0),
         })
+    }
+
+    /// A file may hold other bytes now (see `changed`).
+    fn mark_changed(&self) {
+        self.changed.fetch_add(1, Ordering::AcqRel);
     }
 
     /// Where each file is on disk now, as the engine found it a moment ago with one look at each
@@ -667,7 +677,10 @@ impl DiskLayout {
                 continue;
             }
             match rename_noreplace(current, &wanted) {
-                Ok(()) => place.on_disk = Some(wanted),
+                Ok(()) => {
+                    place.on_disk = Some(wanted);
+                    self.mark_changed();
+                }
                 Err(e) => problems.push(format!(
                     "Could not rename {} to {}: {e}",
                     current.display(),
@@ -725,6 +738,7 @@ impl DiskLayout {
             }
         };
         place.rel = rel.to_owned();
+        self.mark_changed();
         Ok(moved)
     }
 }
@@ -779,6 +793,7 @@ impl DiskLayout {
             Ok(()) => {
                 place.folder = folder.to_owned();
                 place.on_disk = Some(dst.to_owned());
+                self.mark_changed();
                 Ok(true)
             }
             Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => Ok(false),
@@ -792,6 +807,9 @@ impl DiskLayout {
     /// File `index` is read from `dst` in `folder` from now on: a copy of the one it was. The
     /// handle of the old one is closed; the next read opens the copy.
     pub(crate) fn moved_to(&self, index: usize, dst: &Path, folder: &Path) {
+        // A copy: its bytes were never hashed (issue #21). Counted before the switch, and again
+        // with the old handle shut, so no read of the copy passes for one of the original.
+        self.mark_changed();
         {
             let mut places = self.places.lock();
             if let Some(place) = places.get_mut(index).and_then(Option::as_mut) {
@@ -806,6 +824,9 @@ impl DiskLayout {
             if matches!(*slot, Slot::Open { .. }) {
                 *slot = Slot::Shut;
             }
+            self.mark_changed();
+        } else {
+            self.mark_changed();
         }
     }
 
@@ -858,6 +879,7 @@ impl DiskLayout {
                 place.folder = folder.to_owned();
             }
         }
+        self.mark_changed();
         Ok(())
     }
 }
@@ -1315,6 +1337,7 @@ impl TorrentStorage for DiskStorage {
             .and_then(Option::as_ref)
             .and_then(|p| p.on_disk.clone())
             .context("no such file")?;
+        self.layout.mark_changed();
         Ok(std::fs::remove_file(path)?)
     }
 
@@ -1347,14 +1370,19 @@ impl TorrentStorage for DiskStorage {
             }
         }
         let reserve = self.layout.preallocate;
-        self.write(file_id, |file| {
+        // Another size, other bytes (issue #21): counted before and after, so a hash that read
+        // the file meanwhile counts for nothing.
+        self.layout.mark_changed();
+        let sized = self.write(file_id, |file| {
             if reserve {
                 set_len_with_room(file, length)?;
             } else {
                 file.set_len(length)?;
             }
             Ok(())
-        })
+        });
+        self.layout.mark_changed();
+        sized
     }
 
     fn data_flusher(&self) -> Option<librqbit::storage::DataFlusher> {
@@ -1364,6 +1392,11 @@ impl TorrentStorage for DiskStorage {
 
     fn length_on_disk(&self, file_id: usize) -> anyhow::Result<Option<u64>> {
         self.layout.length_on_disk(file_id)
+    }
+
+    /// Issue #21: the layout's count of renames, moves, copies, changes of size and removals.
+    fn files_changed(&self) -> u64 {
+        self.layout.changed.load(Ordering::Acquire)
     }
 
     fn take(&self) -> anyhow::Result<Box<dyn TorrentStorage>> {
@@ -1684,6 +1717,44 @@ mod tests {
         let err = next.pwrite_all(1, 6, b"6789").unwrap_err();
         assert!(format!("{err:#}").contains("gone from the disk"), "{err:#}");
         assert!(!dir.path().join("sub/b.bin.!qB").exists());
+    }
+
+    /// Issue #21: every rename, move, copy, change of size and removal moves the count that
+    /// makes pieces taken on trust wait for a new hash; reads and writes of pieces do not, nor a
+    /// size that is right already. A storage `take` makes shares it.
+    #[test]
+    fn changes_of_the_files_are_counted_for_the_upload_check() {
+        let dir = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let m = meta(&["a.bin", "b.bin"]);
+        let layout = DiskLayout::new(dir.path(), &m, false, true);
+        let disk = storage(&layout, 2);
+        let seen = std::cell::Cell::new(disk.files_changed());
+        let moved = |what: &str| {
+            let now = disk.files_changed();
+            assert!(now > seen.get(), "{what} was not counted");
+            seen.set(now);
+        };
+        disk.pwrite_all(0, 0, b"0123456789").unwrap();
+        disk.pwrite_all(1, 0, b"0123456789").unwrap();
+        let mut buf = [0u8; 10];
+        disk.pread_exact(0, 0, &mut buf).unwrap();
+        disk.ensure_file_length(0, 10).unwrap();
+        assert_eq!(disk.files_changed(), seen.get(), "writes, reads and a right size");
+
+        layout.sync_names(&[10, 10]);
+        moved("the .!qB ending dropped");
+        layout.rename(0, Path::new("A.bin")).unwrap();
+        moved("a rename");
+        disk.ensure_file_length(1, 12).unwrap();
+        moved("a change of size");
+        std::fs::copy(dir.path().join("b.bin"), other.path().join("b.bin")).unwrap();
+        layout.moved_to(1, &other.path().join("b.bin"), other.path());
+        moved("a copy to another folder");
+        disk.remove_file(0, Path::new("A.bin")).unwrap();
+        moved("a removal");
+        let next = disk.take().unwrap();
+        assert_eq!(next.files_changed(), seen.get(), "shared by the storage after a pause");
     }
 
     /// Files kept in another folder for a while (`Seed::split`): found, made, named and renamed
