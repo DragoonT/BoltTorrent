@@ -202,8 +202,8 @@ mod tests {
             .iter()
             .enumerate()
             .map(|(i, &(len, pad))| {
-                let first = (offset / u64::from(piece)) as u32;
-                let end = (offset + len).div_ceil(u64::from(piece)) as u32;
+                let first = u32::try_from(offset / u64::from(piece)).unwrap();
+                let end = u32::try_from((offset + len).div_ceil(u64::from(piece))).unwrap();
                 let f = FileInfo {
                     relative_filename: format!("f{i}").into(),
                     offset_in_torrent: offset,
