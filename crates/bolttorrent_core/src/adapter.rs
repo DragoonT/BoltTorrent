@@ -220,6 +220,9 @@ pub trait AdapterProbe: Send + Sync + 'static {
     fn look_at(&self, name: &str);
 }
 
+/// Why Air waits while `interface` of config.toml is empty and none was chosen in the window.
+pub(crate) const NO_ADAPTER: &str = "No adapter is chosen for Air";
+
 /// The real thing: asks the system.
 pub struct SystemProbe {
     name: parking_lot::RwLock<String>,
@@ -237,6 +240,9 @@ impl AdapterProbe for SystemProbe {
     fn probe(&self) -> Result<AdapterInfo, String> {
         use librqbit::dualstack::{BindDevice, Error};
         let name = self.name.read().clone();
+        if name.trim().is_empty() {
+            return Err(NO_ADAPTER.to_owned());
+        }
         match BindDevice::new_from_name(&name) {
             Ok(bd) => Ok(AdapterInfo {
                 name: bd.name().to_owned(),

@@ -1186,6 +1186,7 @@ fn part_text(s: &str) -> Option<String> {
             "Не нашлось свободного порта TCP и UDP",
         ),
         ("Adapter address changed", "Сменился адрес адаптера"),
+        ("No adapter is chosen for Air", "Для Эфира не выбран адаптер"),
         (
             "Choose an adapter or use system routing",
             "Выберите адаптер или обычную маршрутизацию",

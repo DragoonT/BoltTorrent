@@ -52,6 +52,7 @@ pub struct Config {
     /// Name of Air's network adapter, as shown in "Network Connections" (for example `TorrentVPN`).
     /// On macOS: the network service's name, `utun4`, or the tunnel's own IPv4 address. On Linux: the
     /// interface's name (`wg0`), letter case included.
+    /// Empty: none is chosen and Air is off, whatever adapters there are (how the server begins).
     pub interface: String,
     /// TCP port for incoming peer connections, on the adapter's address. 0 = pick any free port
     /// (default). Set a number only if the bridge forwards that port to this computer.
@@ -77,6 +78,7 @@ pub struct Config {
     /// Where the settings, the list of torrents and the resume data live.
     /// Default: `%APPDATA%\bolttorrent`; macOS: `~/Library/Application Support/BoltTorrent`; Linux:
     /// `~/.local/share/bolttorrent`.
+    /// A relative one starts at the config file's folder: "." is that folder itself.
     pub data_dir: Option<PathBuf>,
     /// DHT for public torrents, on the adapter's address. Bootstrap names are resolved with
     /// `dns` through the adapter. Never used for private torrents. The window can switch it;
@@ -116,7 +118,7 @@ impl Default for Config {
 const TEMPLATE: &str = r#"# bolttorrent settings. Restart the program after editing.
 
 # Air uses this adapter for trackers, DNS and peers. Use the name from "Network Connections".
-# When the adapter disappears, Air waits for it and Intake stays online.
+# When the adapter disappears, Air waits for it and Intake stays online. "" switches Air off.
 # This value applies until you pick an adapter in the window (Settings, Network).
 interface = "TorrentVPN"
 
@@ -229,6 +231,33 @@ impl Config {
         self.data_dir.clone().unwrap_or_else(Self::default_dir)
     }
 
+    /// The first `config.toml` of a server (`bolttorrent-server`): Air is off until an adapter is
+    /// written into it, and the data folder is named, so the window can open the same folder.
+    pub fn create_for_server(path: &Path, data_dir: &Path) -> anyhow::Result<()> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)
+                .with_context(|| format!("cannot create {}", dir.display()))?;
+        }
+        // "." and not the path: the folder may be moved, or be a container's volume.
+        let own = std::path::absolute(path).ok().is_some_and(|p| {
+            p.parent().map(Path::to_path_buf) == std::path::absolute(data_dir).ok()
+        });
+        let dir = toml::Value::String(if own {
+            ".".to_owned()
+        } else {
+            data_dir.display().to_string()
+        });
+        let text: String = template()
+            .lines()
+            .map(|line| match line {
+                "interface = \"TorrentVPN\"" => "interface = \"\"\n".to_owned(),
+                l if l.starts_with("# data_dir = ") => format!("data_dir = {dir}\n"),
+                l => format!("{l}\n"),
+            })
+            .collect();
+        std::fs::write(path, text).with_context(|| format!("cannot write {}", path.display()))
+    }
+
     /// Reads the file; writes the commented default one first when it does not exist.
     pub fn load_or_create(path: &Path) -> anyhow::Result<Self> {
         if !path.exists() {
@@ -241,16 +270,19 @@ impl Config {
         }
         let text = std::fs::read_to_string(path)
             .with_context(|| format!("cannot read {}", path.display()))?;
-        let cfg: Self =
+        let mut cfg: Self =
             toml::from_str(&text).with_context(|| format!("error in {}", path.display()))?;
         cfg.validate()?;
+        // From the file's own folder, not from wherever the program was started.
+        if let Some(dir) = cfg.data_dir.as_mut().filter(|d| d.is_relative())
+            && let Some(own) = std::path::absolute(path)?.parent()
+        {
+            *dir = std::path::absolute(own.join(&*dir))?;
+        }
         Ok(cfg)
     }
 
     pub fn validate(&self) -> anyhow::Result<()> {
-        if self.interface.trim().is_empty() {
-            anyhow::bail!("`interface` is empty: set the network adapter name");
-        }
         anyhow::ensure!(
             self.quiet_upload_kib > 0,
             "`quiet_upload_kib` must be positive"
@@ -332,12 +364,38 @@ mod tests {
         );
     }
 
+    /// Whatever adapters this computer has, none of them is Air's then.
     #[test]
-    fn empty_interface_is_rejected() {
-        let cfg = Config {
-            interface: " ".into(),
-            ..Default::default()
-        };
-        assert!(cfg.validate().is_err());
+    fn an_empty_interface_switches_air_off() {
+        use crate::AdapterProbe as _;
+        for name in ["", " "] {
+            let cfg = Config {
+                interface: name.into(),
+                ..Default::default()
+            };
+            cfg.validate().unwrap();
+            let why = crate::SystemProbe::new(cfg.interface).probe().unwrap_err();
+            assert_eq!(why, crate::adapter::NO_ADAPTER);
+        }
+    }
+
+    #[test]
+    fn a_server_begins_with_air_off_and_its_own_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("a server's \"data\"");
+        let file = dir.path().join("new").join("config.toml");
+        Config::create_for_server(&file, &data).unwrap();
+        let cfg = Config::load_or_create(&file).unwrap();
+        assert_eq!((cfg.interface.as_str(), cfg.data_dir()), ("", data));
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(text.contains("# Air uses this adapter"), "the comments are there: {text}");
+        assert_eq!(cfg.dns, Config::default().dns);
+
+        // in the data folder itself the two move together
+        let (old, new) = (dir.path().join("old"), dir.path().join("moved"));
+        Config::create_for_server(&old.join("config.toml"), &old).unwrap();
+        std::fs::rename(&old, &new).unwrap();
+        let cfg = Config::load_or_create(&new.join("config.toml")).unwrap();
+        assert_eq!(cfg.data_dir(), new);
     }
 }
