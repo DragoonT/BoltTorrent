@@ -92,6 +92,9 @@ items into the signed update file. -->
   to read.
 - In Tablo's narrow details panel the words "After download, seed up to" no longer break in the middle of a word or
   stand one word to a line: where they do not fit beside the 1× 2× 3× ∞ buttons, they stand on a line above them.
+- The state under a torrent's name in Tablo's details panel is no longer cut short in a narrow panel ("Waiting for
+  check · in the line of ch…"): where one line is too short, what follows the state's word goes to a second line
+  under it.
 
 ### Licence
 

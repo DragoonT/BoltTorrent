@@ -54,6 +54,10 @@ const LABEL_W: f32 = 96.;
 /// The chart's height.
 const CHART_H: f32 = 84.;
 
+/// The status line under the name: its dot, and the gap after the dot and after the word.
+const STATUS_DOT: f32 = 8.;
+const STATUS_GAP: f32 = 7.;
+
 fn content_word(c: ContentHint) -> &'static str {
     match c {
         ContentHint::Video => L("video", "видео"),
@@ -69,6 +73,14 @@ fn content_word(c: ContentHint) -> &'static str {
 
 fn peers_n(n: u32) -> String {
     count(u64::from(n), ["peer", "peers"], ["пир", "пира", "пиров"])
+}
+
+/// The panel's status line of `t` (no place in the line of the queued): its word, and what goes
+/// after it.
+#[cfg(test)]
+pub(crate) fn status_words(t: &Torrent, p: &Palette) -> (String, String) {
+    let (_, _, word, rest) = status(t, None, p);
+    (word, rest)
 }
 
 /// The state in a line: the dot's colour (and whether it glows), the word, and what goes after.
@@ -700,7 +712,7 @@ impl DetailsView {
     }
 
     fn panel_top(
-        &self,
+        &mut self,
         t: &Torrent,
         p: &Palette,
         window: &mut Window,
@@ -728,6 +740,23 @@ impl DetailsView {
         };
         let (dot, glow, word, rest) = status(t, place, p);
         let red = t.error.is_some();
+        // What follows the state's word goes to a line of its own where the whole status would be
+        // cut on one ("· в очереди пров…"); once it did for this torrent in this room, it stays.
+        let split = self.room.is_some_and(|room| {
+            let key = (t.info_hash.clone(), room.to_bits());
+            if self.status_split.as_ref() == Some(&key) {
+                return true;
+            }
+            let size = theme::fs(12.5);
+            let one_line = STATUS_DOT + 2. * STATUS_GAP
+                + text_width(window, &word, size, FontWeight::SEMIBOLD)
+                + text_width(window, &format!("· {rest}"), size, FontWeight::NORMAL);
+            let split = !rest.is_empty() && one_line > room;
+            if split {
+                self.status_split = Some(key);
+            }
+            split
+        });
 
         // The big figure: the copies given away, or the share while it downloads, or while its
         // files are checked or moved. A dash for a share that waits for a check: the one it had
@@ -881,17 +910,13 @@ impl DetailsView {
                     .child(t.name.clone())
                     .tooltip(ui::tip(t.name.clone())),
             )
-            .child(
-                div()
-                    .id("panel-status")
+            .child({
+                let first = div()
                     .flex()
                     .items_center()
-                    .gap(px(7.))
+                    .gap(px(STATUS_GAP))
                     .min_w_0()
-                    .text_size(theme::fs(12.5))
-                    .line_height(theme::fs(16.))
-                    .text_color(p.text_2)
-                    .child(crate::motion::status_dot(8., dot, glow))
+                    .child(crate::motion::status_dot(STATUS_DOT, dot, glow))
                     .child(
                         div()
                             .flex_shrink_0()
@@ -899,18 +924,44 @@ impl DetailsView {
                             .text_color(if red { p.red } else { p.text })
                             .whitespace_nowrap()
                             .child(word),
-                    )
-                    .when(!rest.is_empty(), |d| {
-                        d.child(
-                            div()
-                                .min_w_0()
-                                .truncate()
-                                .font_features(theme::tnum())
-                                .child(format!("· {rest}")),
-                        )
+                    );
+                let rest_el = (!rest.is_empty()).then(|| {
+                    div()
+                        .debug_selector(|| "panel-status-rest".to_owned())
+                        .min_w_0()
+                        .truncate()
+                        .font_features(theme::tnum())
+                        .child(rest.clone())
+                });
+                div()
+                    .id("panel-status")
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .min_w_0()
+                    .text_size(theme::fs(12.5))
+                    .line_height(theme::fs(16.))
+                    .text_color(p.text_2)
+                    .map(|d| {
+                        if split {
+                            // Under the word, past the dot.
+                            d.child(first).children(
+                                rest_el.map(|r| r.pl(px(STATUS_DOT + STATUS_GAP))),
+                            )
+                        } else {
+                            d.child(first.when_some(rest_el, |f, r| {
+                                f.child(
+                                    div()
+                                        .flex()
+                                        .min_w_0()
+                                        .child(div().flex_shrink_0().child("·\u{a0}"))
+                                        .child(r),
+                                )
+                            }))
+                        }
                     })
-                    .tooltip(ui::tip(rest.clone())),
-            )
+                    .tooltip(ui::tip(rest.clone()))
+            })
             .child(
                 div()
                     .mt(px(4.))

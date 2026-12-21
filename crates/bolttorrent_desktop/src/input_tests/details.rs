@@ -807,3 +807,46 @@ fn the_share_limits_words_keep_whole(cx: &mut TestAppContext) {
     }
     crate::i18n::set_lang(Lang::En);
 }
+
+/// Tablo's panel in a 960 px window, both languages: what follows the state's word under the name
+/// is not cut for a download waiting for its check, one whose check was paused, one waiting to be
+/// loaded and one downloading. Where one line is too short for the whole status it takes a line of
+/// its own under the word.
+#[gpui_kit::test]
+fn the_panels_status_line_is_not_cut(cx: &mut TestAppContext) {
+    use crate::api::StateName;
+    let _lang = crate::i18n::TEST_LOCK.lock();
+    let loading = |t: &Torrent| t.state == StateName::Loading;
+    let downloading = |t: &Torrent| t.state == StateName::Downloading && t.down_bps > 0;
+    for lang in [Lang::Ru, Lang::En] {
+        let at = format!("{lang:?}");
+        let mut w = checks(cx, Look::Tablo, lang, 960.);
+        let mut cases: Vec<(&mut Win, fn(&Torrent) -> bool)> = Vec::new();
+        cases.push((&mut w, waits_for_check));
+        let mut w2 = checks(cx, Look::Tablo, lang, 960.);
+        cases.push((&mut w2, check_paused));
+        crate::i18n::set_lang(lang);
+        let mut w3 = open_with(cx, Look::Tablo, Scenario::Loading, Prefs::default(), StartOptions::default());
+        w3.cx.simulate_resize(gpui_kit::size(px(960.), px(1000.)));
+        w3.frames(2);
+        cases.push((&mut w3, loading));
+        let mut w4 = open_with(cx, Look::Tablo, Scenario::Loading, Prefs::default(), StartOptions::default());
+        w4.cx.simulate_resize(gpui_kit::size(px(960.), px(1000.)));
+        w4.frames(2);
+        cases.push((&mut w4, downloading));
+        for (w, like) in cases {
+            let t = column(w, DetailsTab::Overview, like);
+            w.tick_until("the status line is drawn", |w| w.drawn("panel-status-rest"));
+            let p = w.cx.update(|_, cx| crate::theme::colors(cx));
+            let (word, rest) = crate::views::details::status_words(&t, &p);
+            let drawn = w.cx.debug_bounds("panel-status-rest").unwrap();
+            let need = text_w(w, &rest, 12.5, gpui_kit::FontWeight::NORMAL);
+            assert!(
+                drawn.size.width + px(0.5) >= need,
+                "{at}, {word}: «{rest}» has {:?} of {need:?}",
+                drawn.size.width
+            );
+        }
+    }
+    crate::i18n::set_lang(Lang::En);
+}
