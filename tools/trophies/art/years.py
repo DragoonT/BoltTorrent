@@ -1,7 +1,7 @@
 """Two years, three years, ten torrents saved, a hundred nights."""
 from art import trophy
 from art.beasts import drop, part, sea, sway
-from art.nature import Few, Sparse, buoy, clump, cloud, limb, okmix, tuft, tween, wood
+from art.nature import Few, Sparse, buoy, clump, cloud, limb, okmix, tween, wood
 from acting import *  # noqa: F403
 
 
@@ -142,7 +142,7 @@ def tree_house(t):
     door = join(arc(290, 226, 27, 29, 180, 360, 5), poly((317, 279), (263, 279), closed=False))
     inside = t.layer("inside", house)
     inside.stroke(door, plank.dark, 14)
-    inside.fill(door, Few(lambda f: mix("#3a1a10", "#ffcf4d", lit[2](f)), 6))
+    inside.fill(door, Few(lambda f: mix("#3a1a10", "#ffcf4d", lit[2](f)), 0.03))
     inside.fill(door, rad((290, 262), 70, (0, "#ffffff", 0.75), (0.5, "#fff0a0", 0.3), (1, "#ff9a1f", 0)), o=Few(lambda f: 100 * lit[2](f), 4))
 
     # The tenant: a squirrel in a nightcap. It comes up in the doorway, leans out, looks both ways and is gone.
@@ -194,7 +194,7 @@ def tree_house(t):
     leaf_.fill(ell(273, 246, 5), GOLD.fill[1])
     pane = rrect(192, 206, 48, 46, 8)
     fr.stroke(pane, plank.dark, 16)
-    fr.fill(pane, Few(lambda f: mix("#31508c", "#ffd451", lit[0](f)), 6))
+    fr.fill(pane, Few(lambda f: mix("#31508c", "#ffd451", lit[0](f)), 0.03))
     fr.fill(pane, rad((214, 232), 36, (0, "#ffffff", 0.9), (1, "#ffe27a", 0)), o=Few(lambda f: 100 * lit[0](f), 4))
     fr.fill(poly((196, 226), (214, 208), (226, 208), (196, 240)), "#ffffff", o=26)
     fr.stroke([poly((216, 208), (216, 250), closed=False), poly((194, 229), (238, 229), closed=False)], plank.dark, 6)
@@ -205,7 +205,7 @@ def tree_house(t):
     fr.fill(gable, lin((170, 100), (340, 170), *plank.fill))
     fr.fill(gable, lin((256, 92), (256, 150), (0, "#4a1430", 0.5), (1, "#4a1430", 0)))
     fr.stroke(ell(256, 144, 14), plank.dark, 11)
-    fr.fill(ell(256, 144, 14), Few(lambda f: mix("#31508c", "#fff0a0", lit[1](f)), 6))
+    fr.fill(ell(256, 144, 14), Few(lambda f: mix("#31508c", "#fff0a0", lit[1](f)), 0.03))
     fr.stroke([poly((256, 131), (256, 157), closed=False), poly((243, 144), (269, 144), closed=False)], plank.dark, 4)
     # The roof lifts at its edges in the wind and claps down again.
     top = t.layer("roof", house, pivot=(256, 120), d=B(lambda f: (0, -5 * during(f, gust + 6, free, 8) * (0.6 + 0.4 * math.sin(f * 1.3)) - 9 * during(f, free + 4, land + 2, 6)), 2),
@@ -255,79 +255,194 @@ def tree_house(t):
     spark(t, 256, 60, slam - 2, 36, dur=30, parent=house)
 
 
-@trophy("veteran_3", fit=(0.95, (256, 250)))
-def golden_tree(t):
-    """In its third year it does not need the ground any more."""
-    back = t.layer("halo", pivot=(256, 190), s=B(lambda f: (100 + sway(5, 2)(f),) * 2, 6))
-    glow(back, (256, 190), 250, "#ffc93a", 0.45)
-    isle = t.null("isle", pivot=(256, 300), d=B(lambda f: (0, 10 * math.sin(TAU * f / END)), 5), r=B(lambda f: 1.2 * math.sin(TAU * f / END + 1.2), 6))
-    rock, grass, bark = enamel("#7d7396"), enamel("#58b947"), enamel("#9a5f30")
-    for x, y, r, ph in ((96, 424, 15, 0.1), (424, 424, 18, 0.5), (150, 470, 10, 0.75)):
-        # Crumbs of the rock that hang beside it.
-        g = t.layer("crumb", pivot=(x, y), d=B(lambda f, ph=ph: (0, 13 * math.sin(TAU * (f / END + ph))), 5), r=B(lambda f, ph=ph: 12 * math.sin(TAU * (f / END + ph + 0.2)), 6))
-        part(g, poly((x - r, y - r * 0.5), (x - r * 0.2, y - r), (x + r, y - r * 0.4), (x + r * 0.5, y + r * 0.8), (x - r * 0.5, y + r * 0.7), r=3), rock, w=4, edge=3, skirt=12)
-    rk = t.layer("rock", isle)
-    cone = poly((78, 356), (434, 356), (404, 398, 10), (352, 412, 8), (330, 452, 10), (284, 462, 8), (256, 500, 8), (232, 462, 8), (186, 446, 10), (160, 406, 8), (106, 396, 10))
-    part(rk, cone, rock, w=7, edge=7)
-    for q, o in ((poly((150, 372), (196, 372), (184, 430)), 27), (poly((300, 372), (356, 372), (322, 438)), 21), (poly((226, 380), (270, 380), (252, 470)), 18)):
-        rk.fill(q, "#ffffff", o=o)
-    for q in (poly((204, 372), (192, 410), (206, 438), closed=False), poly((292, 376), (300, 420), (282, 452), closed=False)):
-        rk.stroke(q, rock.dark, 6, o=70)
-    gr = t.layer("grass", isle)
-    top = spline((62, 350, 0), (100, 322), (180, 308), (256, 304), (332, 308), (412, 322), (450, 350, 0), (420, 372), (392, 358), (360, 378), (322, 362), (284, 382), (246, 364),
-                 (206, 380), (168, 362), (130, 376), (96, 362))
-    part(gr, top, grass, w=7, edge=7, ang=80, skirt=16)
-    # A pool at the lip of the waterfall.
-    gr.fill(ell(341, 343, 49, 11), "#2ec7ff")
-    gr.stroke(arc(341, 343, 36, 7, 180, 328), "#b2ffff", 5)
-    # A spring that runs over the edge.
-    w = t.layer("water", isle)
-    fall = spline((352, 336), (388, 334), (408, 352), (412, 404), (414, 470, 0), (370, 470, 0), (372, 404), (368, 356))
-    down = ((0, 336), (0, 468))
-    w.stroke(fall, lin(*down, (0, "#1c6fc4", 1), (0.55, "#1c6fc4", 1), (0.9, "#1c6fc4", 0.0), (1, "#1c6fc4", 0.0)), 13)
-    w.fill(fall, lin(*down, (0, "#e9fbff", 1), (0.35, "#6cc6ff", 1), (0.6, "#8fdcff", 0.9), (0.92, "#d8f6ff", 0.0), (1, "#d8f6ff", 0.0)))
-    for dx in (-9, 3, 14):
-        w.stroke(spline((372 + dx * 0.6, 346), (388 + dx, 372), (391 + dx, 430), closed=False), lin(*down, (0, "#ffffff", 0.9), (0.5, "#ffffff", 0.7), (0.8, "#ffffff", 0.0), (1, "#ffffff", 0.0)), 4)
-    for i in range(6):
-        # Where it ends in the air it is only spray.
-        t0 = (i * 29) % 138
-        mote(t, [(386 + 5 * (i % 4), 420), (378 + 9 * (i % 4), 446), (372 + 13 * (i % 4), 466)], t0, t0 + 38, 5 + i % 3, ("#e9fbff", "#8fdcff")[i % 2], parent=isle)
-    for i in range(4):
-        t0 = i * 45
-        g = t.layer("stream", isle, pivot=(0, 0), ip=t0, op=min(END, t0 + 45), d=K((t0, (378 + 6 * (i % 3), 350), "in"), (t0 + 45, (384 + 5 * (i % 3), 436))),
-                    o=K((t0, 0, "out"), (t0 + 10, 95, "in"), (t0 + 45, 0)))
-        g.stroke(poly((0, 0), (1, 22), closed=False), "#ffffff", 5)
-    tree = t.null("tree", isle, pivot=(256, 340), r=B(sway(1.3, 1, 0.1), 6))
-    tuft(t, tree, "gold back l", 130, 176, 74, "#e08a1c", 0.5)
-    tuft(t, tree, "gold back r", 384, 178, 76, "#d97f14", 1.6)
-    tuft(t, tree, "gold back m", 256, 84, 78, "#e8981f", 2.8)
-    tr = t.layer("trunk", tree)
-    trunk = spline((166, 356, 0), (206, 330), (214, 280), (190, 222), (150, 186, 0), (172, 172, 0), (224, 206), (250, 216), (262, 168, 0), (284, 168, 0), (288, 216), (322, 198),
-                   (350, 172, 0), (370, 188, 0), (318, 246), (302, 286), (308, 330), (350, 356, 0), (300, 346), (256, 364), (212, 346))
-    part(tr, trunk, bark, w=7, edge=6, ang=15, skirt=16)
-    three = text("3", FONT, 58, 257, 290, 0)
-    tr.stroke(three, bark.dark, 13)
-    tr.fill(three, lin((240, 270), (276, 312), *GOLD.fill[1:6]))
-    tuft(t, tree, "gold l", 160, 122, 78, "#ffb52e", 3.7, 1.2)
-    tuft(t, tree, "gold r", 356, 124, 80, "#f9a825", 4.9, 1.2)
-    tuft(t, tree, "gold m", 256, 148, 74, "#ffcf45", 6.1, 1.3)
-    for x, y, k, ph in ((118, 206, 0.9, 0.0), (206, 196, 0.8, 0.35), (312, 200, 0.85, 0.6), (404, 208, 0.9, 0.85)):
-        lantern(t, tree, x, y, k, ph, 20)
-    for i in range(10):
-        t0 = (i * 37) % 112
-        x = 110 + (i * 83) % 292
-        pts = [(x + 22 * math.sin(k * 5 + i), 170 + (i * 29) % 60 + 170 * k) for k in (0, 0.25, 0.5, 0.75, 1)]
+HONEY = ("#8f3c08", "#e07d18", "#ffb52c", "#fff08a")
 
-        def gold_leaf(g, i=i):
-            q = g.group(r=B(lambda f, i=i: 70 * math.sin(f * 0.09 + i), 6))
-            p = leaf(0, 11, 0, 24, 14)
-            q.stroke(p, "#8a4405", 8)
-            q.fill(p, ("#ffd84f", "#ff9d2e", "#fff0a0")[i % 3])
-        mote(t, pts, t0, t0 + 66, parent=isle, shape=gold_leaf)
-    spark(t, 170, 92, 4, 44, parent=tree, tint="#fff0a0")
-    spark(t, 340, 96, 60, 40, parent=tree, tint="#fff0a0")
-    spark(t, 256, 150, 112, 46, parent=tree, tint="#fff0a0")
-    spark(t, 100, 336, 138, 34, parent=isle)
+
+@trophy("veteran_3", fit=(0.95, (256, 236)))
+def golden_tree(t):
+    """In its third year it does not need the ground any more. The crystal that holds the island up flickers and
+    goes out: everything drops, everything loose flies up, until the light catches it again."""
+    out, caught, home = 23, 45, 104
+    c0 = (256, 256)
+    idle = (lambda f: 5 * math.sin(TAU * f / END))
+    fall = keyed((0, 0), (8, 3), (out - 4, -12), (out, -11, "in"), (caught, 44, "out"), (caught + 12, -15), (caught + 26, 15), (caught + 40, -11), (caught + 54, 6), (caught + 68, -3), (caught + 82, 0), (END, 0))
+    size = keyed((0, 1), (out - 4, 1.015), (out, 1.015, "io"), (caught - 3, 0.80), (caught, 0.79, "out"), (caught + 13, 1.03), (caught + 27, 0.985), (caught + 41, 1.008), (caught + 55, 1), (END, 1))
+    tilt = keyed((0, 0), (out - 4, -3), (out + 3, -2, "in"), (caught - 1, 13, "out"), (caught + 14, -11), (caught + 30, 7.5), (caught + 46, -5), (caught + 62, 2.5), (caught + 80, 0), (END, 0))
+    press = keyed((0, 0), (out - 4, 0.02), (out + 3, 0, "in"), (caught - 4, -0.08, "in"), (caught + 4, 0.09), (caught + 14, -0.05), (caught + 26, 0.03), (caught + 40, 0), (END, 0))
+    power = keyed((0, 0.85), (6, 0.85), (9, 0.35), (12, 0.8), (15, 0.25), (19, 0.6), (out, 0.0), (caught - 2, 0, "out"), (caught + 3, 1.6), (caught + 16, 1.0), (caught + 28, 1.25), (caught + 46, 0.85), (END, 0.85))
+    down = (lambda f: fall(f) + idle(f))
+
+    def late(f, n):
+        """How far below (above 0) its place a thing is that follows the island n frames later."""
+        g = max(0, f - n)
+        return down(g) - down(f)
+
+    rich = keyed((0, 0.8), (out, 0.7), (caught - 4, 0.25), (caught + 6, 0.9), (home + 6, 0.7), (home + 20, 1.25), (home + 40, 0.8), (END, 0.8))
+    back = t.layer("halo", pivot=(256, 160), d=B(lambda f: (0, down(f)), 3), s=B(lambda f: (72 + 30 * rich(f),) * 2, 3), o=Few(lambda f: min(100, 80 * rich(f)), 2))
+    glow(back, (256, 160), 235, "#ffc93a", 0.5)
+
+    rock, grass, bark = enamel("#7f74a0"), enamel("#5fbf45"), enamel("#9a5f30")
+
+    # Crumbs of the rock: they lag behind the fall, and are swept round the island when it is caught.
+    round_ = keyed((0, 0), (caught, 0, "in"), (caught + 22, 120, "lin"), (caught + 44, 270, "out"), (caught + 78, 360), (END, 360))
+
+    def crumbs(front):
+        for i, (a0, rx, r) in enumerate(((24, 186, 19), (158, 182, 16), (207, 170, 11), (322, 176, 13))):
+            ang = (lambda f, a0=a0, i=i: math.radians(a0 + round_(max(0, f - 2 * i))))
+            near = [math.sin(ang(f)) > 0 for f in range(END)]
+            cuts = [0, *[f for f in range(1, END) if near[f] != near[f - 1]], END]
+            for a, b in zip(cuts, cuts[1:]):
+                if near[a] != front or b - a < 2:
+                    continue
+
+                def at(f, ang=ang, rx=rx, i=i):
+                    g = max(0, f - 5 - 2 * i)
+                    k = size(g)
+                    return 256 + rx * k * math.cos(ang(f)), 256 + k * (170 + 36 * math.sin(ang(f)) - (14 if i > 1 else 0)) + 1.25 * down(g) + 4 * math.sin(TAU * f / END + i)
+                g = t.layer("crumb", pivot=(0, 0), ip=a, op=b, d=B(at, 3, a, b), r=B(lambda f, i=i: (14 * math.sin(TAU * f / END + i) + (round_(max(0, f - 2 * i)) if i % 2 else -round_(max(0, f - 2 * i)))), 5, a, b),
+                            s=B(lambda f, ang=ang: (100 * size(f) * (1 + 0.16 * math.sin(ang(f))),) * 2, 4, a, b))
+                p = poly((-r, -r * 0.5), (-r * 0.2, -r), (r, -r * 0.4), (r * 0.6, r * 0.8), (-r * 0.5, r * 0.75), r=3)
+                g.stroke(p, rock.dark, 13)
+                g.fill(p, lin((-r, -r), (r, r), *rock.fill))
+                g.fill(poly((-r * 0.8, -r * 0.42), (-r * 0.15, -r * 0.85), (r * 0.8, -r * 0.35), (r * 0.05, -r * 0.02)), "#ffffff", o=34)
+    crumbs(False)
+
+    isle = pose(t, "isle", None, c0, d=lambda f: (0, down(f)), r=tilt, k=size, squash=press)
+
+    # The crystals under the island.
+    aura = t.layer("aura", isle, pivot=(256, 428), s=Few(lambda f: (62 + 42 * power(f),) * 2, 1), o=Few(lambda f: min(100, 90 * power(f)), 2))
+    glow(aura, (256, 428), 96, "#38dcff", 0.95)
+    gem = t.layer("crystals", isle)
+    live = (lambda dead, lit_: Few(lambda f: mix(dead, lit_, clamp(power(f))), 0.03))
+    for x, y, w, h, a in ((206, 424, 17, 52, 24), (308, 422, 18, 50, -26), (174, 412, 12, 34, 38), (342, 410, 12, 34, -40), (256, 430, 24, 74, 0)):
+        q = [poly(*pts, r=1.5).rot(a, (x, y)) for pts in (((x - w, y), (x + w, y), (x + w * 1.05, y + h * 0.55), (x, y + h), (x - w * 1.05, y + h * 0.55)),
+                                                         ((x - w, y), (x - w * 0.3, y), (x - w * 0.25, y + h * 0.62), (x, y + h), (x - w * 1.05, y + h * 0.55)),
+                                                         ((x + w * 0.45, y), (x + w, y), (x + w * 1.05, y + h * 0.55), (x, y + h), (x + w * 0.4, y + h * 0.62)))]
+        gem.stroke(q[0], live("#2b3350", "#0d5f9e"), 14)
+        gem.fill(q[0], live("#66718f", "#36cdfb"))
+        gem.fill(q[1], live("#8f9ab5", "#d4fbff"))
+        gem.fill(q[2], live("#4a5473", "#1591dd"))
+
+    rk = t.layer("rock", isle)
+    cone = poly((74, 350), (438, 350), (420, 388), (374, 398), (352, 428), (312, 432), (292, 458), (256, 444), (224, 460), (202, 434), (164, 430), (138, 400), (96, 390), r=5)
+    part(rk, cone, rock, w=7, edge=6)
+    rk.fill([poly((96, 356), (176, 356), (150, 396), (112, 386)), poly((196, 356), (264, 356), (236, 410), (206, 424)), poly((300, 356), (352, 356), (330, 420), (316, 398))], "#ffffff", o=22)
+    rk.fill([poly((176, 356), (196, 356), (206, 424), (166, 424), (150, 396)), poly((264, 356), (300, 356), (316, 398), (290, 444), (258, 438), (236, 410)), poly((352, 356), (430, 356), (414, 382), (370, 392), (346, 422), (330, 420))], "#2a1a5a", o=26)
+    rk.fill(cone, lin((256, 398), (256, 462), (0, "#38dcff", 0), (1, "#38dcff", 0.75)), o=Few(lambda f: min(100, 70 * power(f)), 3))
+
+    # The spring runs over the edge. In the fall the water stays where it was and stands over the island.
+    whip = keyed((0, 0), (out - 2, 0), (out + 4, -10, "in"), (caught - 5, -166), (caught + 1, -150, "in"), (caught + 13, 44), (caught + 26, -34), (caught + 39, 20), (caught + 53, -11), (caught + 68, 4), (caught + 82, 0), (END, 0))
+    root, links = (384, 344), 6
+
+    def flow(f):
+        """The middle line of the water: each part does what the one above it did some frames ago."""
+        x, y, pts = *root, [root]
+        for i in range(1, links + 1):
+            a = math.radians(whip(clamp(f - 2.2 * i, 0, END)) + (-14 if i == 1 else 0))
+            step = 21 * (1 + 0.25 * during(f, out + 6, caught + 2, 8))
+            x, y = x - step * math.sin(a), y + step * math.cos(a)
+            pts.append((x, y))
+        return pts
+
+    mid = Sparse(lambda f: spline(*flow(f), closed=False), 1.4, most=40)
+    tip = Few(lambda f: flow(f)[-1], 4)
+    w = t.layer("water", isle)
+    w.stroke(mid, Grad(1, root, tip, [(0, "#1766bd", 1), (0.5, "#1766bd", 0.95), (0.86, "#1766bd", 0.0), (1, "#1766bd", 0.0)]), 47, cap=1)
+    w.stroke(mid, Grad(1, root, tip, [(0, "#c9f4ff", 1), (0.3, "#4fb6fb", 1), (0.62, "#7fd4ff", 0.95), (0.94, "#d8f6ff", 0.0), (1, "#d8f6ff", 0.0)]), 34, cap=1)
+    for off, ww in ((-10, 4), (0, 6), (9, 3)):
+        w.group(d=(off, 0)).stroke(mid, Grad(1, root, tip, [(0, "#ffffff", 0.95), (0.55, "#ffffff", 0.8), (0.85, "#ffffff", 0.0), (1, "#ffffff", 0.0)]), ww)
+    for i, (t0, x) in enumerate(((0, 378), (6, 391), (132, 384), (139, 377), (146, 392), (153, 383))):
+        # Streaks that run down it while it hangs quietly.
+        g = t.layer("stream", isle, pivot=(0, 0), ip=t0, op=t0 + 26, d=K((t0, (x, 356), "in"), (t0 + 26, (x + 2, 446))), o=K((t0, 0, "out"), (t0 + 6, 100, "in"), (t0 + 26, 0)))
+        g.stroke(poly((0, 0), (0, 18), closed=False), "#2f9df0" if i % 2 else "#ffffff", 5)
+    for i in range(12):
+        # What is left of it is spray.
+        t0 = (i * 15) % 158
+        x, y = flow(t0)[-1]
+        s = -1 if out < t0 < caught else 1
+        mote(t, [(x - 7 + 5 * (i % 4), y - 26 * s), (x - 9 + 6 * (i % 4), y + 4 * s), (x - 12 + 8 * (i % 4), y + 30 * s)], t0, t0 + 22, 5 + i % 3, ("#e9fbff", "#8fdcff")[i % 2], parent=isle)
+
+    gr = t.layer("grass", isle)
+    turf = spline((58, 348, 0), (96, 322), (176, 310), (256, 306), (336, 310), (416, 322), (454, 348, 0), (424, 372), (396, 356), (364, 378), (326, 360), (288, 384), (248, 362),
+                  (208, 382), (170, 360), (132, 376), (98, 358))
+    part(gr, turf, grass, w=7, edge=7, ang=80, skirt=16)
+    gr.stroke(spline((84, 338), (130, 322), (190, 316), closed=False), "#e9ffb0", 5, o=75)
+    gr.stroke(ell(362, 334, 42, 10), "#1766bd", 7)
+    gr.fill(ell(362, 334, 42, 10), lin((330, 326), (400, 344), "#8fe6ff", "#2ea8f5"))
+    gr.stroke(arc(362, 334, 31, 5.5, 190, 300), "#ffffff", 3.6, o=90)
+    for i, (x, y, r) in enumerate(((108, 340, 9), (138, 334, 7), (424, 342, 8), (300, 334, 7))):
+        d = gr.group(pivot=(x, y + 6), r=B(lambda f, i=i: 1.8 * tilt(max(0, f - 4 - i)), 4))
+        d.fill(star(x, y, r, r * 0.5, 5, round_out=4), ("#ffffff", "#ffd1ea")[i % 2])
+        d.fill(ell(x, y, r * 0.34), "#ffb400")
+
+    tree = pose(t, "tree", isle, (256, 336), lean=lambda f: 0.0075 * (tilt(f) - tilt(max(0, f - 6))) + 0.012 * math.sin(TAU * f / END), squash=lambda f: 0.04 * settle(f, caught + 2, 1, 16, 0.09) * calm(f) - 0.05 * during(f, out + 4, caught, 9))
+    # The crown gives its leaves away in the fall, and swells when they are back.
+    full = keyed((0, 1), (out + 4, 1), (caught + 4, 0.84), (caught + 16, 0.80), (home, 0.80), (home + 14, 1.09, "out"), (home + 26, 0.97), (home + 36, 1), (END, 1))
+
+    def heap(name, cx, cy, rx, ry, seed, dl=0.0, n=9, lag=3):
+        l = t.layer(name, tree, pivot=(cx, cy), d=B(lambda f: (3 * math.sin(TAU * f / END + seed) * calm(f) - 0.9 * (tilt(f) - tilt(max(0, f - lag))), clamp(0.95 * late(f, lag), -30, 16)), 2),
+                    r=B(lambda f: 1.6 * math.sin(TAU * f / END + seed * 2) * calm(f) - 0.5 * (tilt(f) - tilt(max(0, f - lag))), 3),
+                    s=B(lambda f: (100 * full(max(0, f - lag)) * (1 + 0.004 * clamp(late(f, lag), -30, 7)), 100 * full(max(0, f - lag)) * (1 - 0.004 * clamp(late(f, lag), -30, 7))), 2))
+        clump(l, cx, cy, rx, ry, seed, n, [tone(c, dl) for c in HONEY])
+    heap("gold back l", 138, 196, 74, 58, 3, -0.05, lag=5)
+    heap("gold back r", 376, 194, 76, 58, 7, -0.05, lag=5)
+    tr = t.layer("trunk", tree)
+    trunk = spline((168, 350, 0), (208, 328), (218, 288), (216, 246), (232, 210), (256, 200), (280, 210), (296, 246), (294, 288), (304, 328), (346, 350, 0), (300, 344), (256, 356), (212, 344))
+    boughs = [limb((230, 262, 17), (198, 220, 12), (156, 190, 8), (112, 178, 3.5)), limb((282, 262, 17), (316, 218, 12), (358, 188, 8), (402, 176, 3.5)),
+              limb((240, 226, 17), (214, 166, 11), (180, 112, 7), (166, 76, 3)), limb((272, 226, 17), (300, 166, 11), (332, 112, 7), (344, 74, 3)), limb((256, 220, 16), (252, 150, 10), (258, 96, 6), (256, 56, 3))]
+    wood(tr, [*boughs, trunk], bark, (180, 200), (344, 352))
+    tr.stroke(spline((228, 336), (232, 300), closed=False), bark.dark, 5.5, o=60)
+    tr.stroke(spline((288, 340), (284, 316), closed=False), bark.dark, 5.5, o=60)
+    three = text("3", FONT, 60, 256, 288, 0)
+    tr.stroke(three, bark.dark, 14)
+    tr.fill(three, lin((238, 266), (276, 312), *GOLD.fill[1:6]))
+
+    def lantern(x, y, late_, length):
+        """A small lamp on a string: it flies up in the fall and swings itself to rest."""
+        s = 1 if x < 256 else -1
+        swing = keyed((0, 0), (out, -s * 4, "in"), (caught - 7 + late_, s * 138), (caught + late_, s * 112, "in"), (caught + 11 + late_, -s * 52), (caught + 23 + late_, s * 36), (caught + 36 + late_, -s * 22), (caught + 50 + late_, s * 12),
+                      (caught + 64 + late_, -s * 5), (caught + 80, 0), (END, 0))
+        l = t.layer("lantern", tree, pivot=(x, y), r=B(lambda f: swing(f) + 4 * math.sin(TAU * 2 * f / END + x) * calm(f) * (1 - during(f, out - 8, caught + 80, 12)), 2))
+        l.stroke(poly((x, y), (x, y + length), closed=False), "#3a1d10", 5)
+        glow(l, (x, y + length + 20), 56, "#ffe27a", 0.85, opacity=B(lambda f: 78 + 22 * math.sin(TAU * 3 * f / END + x), 6))
+        b = rrect(x - 14, y + length + 4, 28, 34, 10)
+        l.stroke(b, GOLD.dark, 12)
+        l.fill(b, rad((x - 3, y + length + 18), 26, (0, "#ffffff"), (0.4, "#fff3b0"), (1, "#ffb52e")))
+        for yy in (y + length + 2, y + length + 40):
+            l.stroke(poly((x - 9, yy), (x + 9, yy), closed=False), GOLD.dark, 11)
+            l.stroke(poly((x - 9, yy), (x + 9, yy), closed=False), GOLD.fill[1], 4)
+    for a in ((116, 214, 0, 18), (188, 206, 2, 14), (326, 204, 3, 15), (398, 212, 1, 19)):
+        lantern(*a)
+    heap("gold top", 256, 96, 88, 62, 12, 0.0, lag=2)
+    heap("gold l", 168, 138, 84, 62, 21, -0.012, lag=3)
+    heap("gold r", 346, 134, 86, 64, 25, -0.02, lag=4)
+    heap("gold m", 256, 166, 74, 50, 31, 0.012, lag=3)
+    crumbs(True)
+
+    rnd = random.Random(12)
+    for i in range(26):
+        # The leaves: up out of the crown, thrown wide by the jerk, round it in the air, and home.
+        a0, wide, t0 = TAU * i / 26 + rnd.uniform(-0.1, 0.1), rnd.uniform(0.74, 1.08), out + 3 + round(12 * rnd.random())
+        t1 = home + round(16 * rnd.random())
+        high, near_ = rnd.uniform(0.6, 2.0), rnd.uniform(0.25, 0.75)
+        far = keyed((0, near_ * 0.8), (t0, near_ * 0.8), (caught - 2, near_, "out"), (caught + 16, wide), (t1 - 26, wide * 0.97, "in"), (t1, 0.22), (END, 0.22))
+        turn = keyed((0, 0), (caught, 0, "lin"), (t1 - 26, 0.7, "in"), (t1, 2.5), (END, 2.5))
+        lift = keyed((0, 0), (t0, 0, "in"), (caught - 1, -46 * high, "out"), (caught + 18, 12), (t1 - 20, 4), (t1, 0), (END, 0))
+
+        def at(f, a0=a0, far=far, turn=turn, lift=lift, i=i):
+            a = a0 + turn(f)
+            return 256 + 208 * far(f) * math.cos(a) + 5 * math.sin(f * 0.16 + i), 158 + 126 * far(f) * math.sin(a) + lift(f) + 0.35 * down(f) + 5 * math.sin(f * 0.13 + 2 * i)
+        l = t.layer("leaf", pivot=(0, 0), ip=t0, op=t1, d=B(at, 4, t0, t1), r=B(lambda f, i=i, turn=turn: 47 * i + (1 if i % 2 else -1) * 3.1 * (f - t0) + 60 * turn(f), 6, t0, t1),
+                    s=B(lambda f, t0=t0, t1=t1: (100 * smooth((f - t0) / 6) * (1 - smooth((f - t1 + 8) / 8)),) * 2, 3, t0, t1))
+        q = leaf(0, 13, 0, 28, 17)
+        l.stroke(q, HONEY[0], 7.5)
+        l.fill(q, ("#ffd84f", "#ff9d2e", "#fff3a6")[i % 3])
+    burst(t, None, (256, 462), 10, caught - 1, lambda g, i: g.fill(ell(0, 0, 5 + i % 3 * 1.5), ("#e8ffff", "#6fe6ff")[i % 2]), power=135, up=0.5, spread_=230, dur=34, fall=0.1, lead=-90, seed=9, stagger=0.3, turn=0)
+    spark(t, 168, 92, 0, 40, parent=tree, tint="#fff0a0", dur=24)
+    spark(t, 256, 452, caught + 4, 50, parent=isle, dur=30)
+    spark(t, 176, 96, home + 16, 46, parent=tree, tint="#fff0a0", dur=34)
+    spark(t, 338, 92, home + 24, 42, parent=tree, tint="#fff0a0", dur=34)
+    spark(t, 256, 60, home + 32, 38, parent=tree, tint="#fff0a0", dur=34)
 
 
 @trophy("rescuer_10", fit=(0.88, (252, 256)))
