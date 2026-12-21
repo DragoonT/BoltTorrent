@@ -181,6 +181,7 @@ pub struct AppView {
     remove: Entity<RemoveView>,
     add_peers: Entity<AddPeersView>,
     replace_trackers: Entity<crate::views::dialogs::replace_trackers::ReplaceTrackersView>,
+    settings_file: Entity<crate::views::dialogs::settings_file::SettingsFileView>,
     session_stats: Entity<crate::views::dialogs::session_stats::SessionStatsView>,
     health: Entity<crate::views::dialogs::health::HealthView>,
     links: Entity<LinksView>,
@@ -283,6 +284,9 @@ impl AppView {
             add_peers: cx.new(|cx| AddPeersView::new(m.clone(), cx)),
             replace_trackers: cx.new(|cx| {
                 crate::views::dialogs::replace_trackers::ReplaceTrackersView::new(m.clone(), cx)
+            }),
+            settings_file: cx.new(|cx| {
+                crate::views::dialogs::settings_file::SettingsFileView::new(m.clone(), cx)
             }),
             session_stats: cx.new(|cx| {
                 crate::views::dialogs::session_stats::SessionStatsView::new(m.clone(), cx)
@@ -954,6 +958,8 @@ impl Render for AppView {
             .child(self.links.clone())
             .child(self.edit.clone())
             .child(self.settings.clone())
+            // Over the settings, where its buttons are.
+            .child(self.settings_file.clone())
             .child(self.create.clone())
             .child(self.logs.clone())
             .child(self.rss.clone())
@@ -1377,6 +1383,10 @@ pub fn run(backend: Arc<dyn Backend>, mut o: RunOptions) -> i32 {
                                 WindowAction::SettingsChanged => {
                                     cx.update(|cx| live.sync_tray(offscreen, cx));
                                     model.update(cx, |m, cx| m.refresh_app_settings(cx));
+                                }
+                                WindowAction::SettingsImported => {
+                                    model.update(cx, |m, cx| m.settings_imported(cx));
+                                    cx.update(|cx| live.sync_tray(offscreen, cx));
                                 }
                                 WindowAction::Quit => {
                                     // "Confirm on exit" (Behaviour): the window comes up and asks.

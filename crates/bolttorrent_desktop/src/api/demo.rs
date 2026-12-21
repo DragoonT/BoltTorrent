@@ -9,6 +9,7 @@
 
 use std::{
     collections::{HashMap, HashSet},
+    path::PathBuf,
     sync::{Arc, Weak},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -48,6 +49,8 @@ mod checks;
 mod complete;
 #[path = "demo_remote.rs"]
 pub mod remote;
+#[path = "demo_settings_file.rs"]
+mod settings_file;
 
 const GB: f64 = 1024.0 * 1024.0 * 1024.0;
 const MB: f64 = 1024.0 * 1024.0;
@@ -1097,6 +1100,9 @@ struct State {
     /// Tests: the next call fails with this.
     #[cfg(test)]
     refuse: Option<String>,
+    /// Tests: what was asked of the settings file, a line each.
+    #[cfg(test)]
+    settings_file: Vec<String>,
     opts: DemoOptions,
     /// The import from qBittorrent: how far it is, and whether it is over.
     qb_at: Option<usize>,
@@ -1183,6 +1189,8 @@ impl State {
             quiet: false,
             #[cfg(test)]
             refuse: None,
+            #[cfg(test)]
+            settings_file: Vec::new(),
             qb_at: None,
             qb_imported: false,
             r: Rng::new(20261207),
@@ -3906,6 +3914,12 @@ impl DemoBackend {
         self.state.lock().refuse = Some(why.to_owned());
     }
 
+    /// What was asked of the settings file so far.
+    #[cfg(test)]
+    pub fn settings_file(&self) -> Vec<String> {
+        self.state.lock().settings_file.clone()
+    }
+
     /// Answers after `ms`, like the mock's `await sleep(ms)` before its work.
     fn later<T: Send + 'static>(
         &self,
@@ -4808,6 +4822,32 @@ impl Backend for DemoBackend {
                 ..QbImported::default()
             })
         })
+    }
+
+    fn backup_export(&self, to: PathBuf, parts: BackupParts, secrets: bool) -> Call<BackupMade> {
+        #[cfg(test)]
+        self.state.lock().settings_file.push(format!(
+            "export {parts:?} secrets={secrets} to {}",
+            to.file_name().unwrap_or_default().display()
+        ));
+        self.later(400, move |s| Ok(settings_file::made(s.torrents.len(), to, &parts, secrets)))
+    }
+
+    fn backup_look(&self, file: PathBuf, folders: Vec<(String, PathBuf)>) -> Call<BackupLook> {
+        #[cfg(test)]
+        self.state.lock().settings_file.push(format!("look {folders:?}"));
+        self.later(150, move |_| settings_file::look(file, &folders))
+    }
+
+    fn backup_import(&self, _: PathBuf, _: String, take: BackupTake) -> Call<BackupDone> {
+        #[cfg(test)]
+        self.state.lock().settings_file.push(format!(
+            "import {:?} secrets={} folders={}",
+            take.parts,
+            take.secrets,
+            take.folders.len()
+        ));
+        self.later(700, move |_| Ok(settings_file::done(&take)))
     }
 
     fn set_intake_adapter(&self, name: Option<String>) -> Call<()> {

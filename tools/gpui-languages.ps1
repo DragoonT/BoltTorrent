@@ -21,7 +21,8 @@ if (-not $Quick) {
         $cases["settings-$s"] = "open=settings&section=$s"
     }
     foreach ($d in "logs", "logpeers", "events", "lock", "confirm", "fixes", "updates", "rss",
-        "search", "plugins", "create", "palette", "stats", "sessionstats", "achievements", "look") {
+        "search", "plugins", "create", "palette", "stats", "sessionstats", "achievements", "look",
+        "exportsettings", "importsettings") {
         $cases["dialog-$d"] = "open=$d"
     }
     foreach ($d in "usefolder", "remove", "details", "health", "addpeers") {

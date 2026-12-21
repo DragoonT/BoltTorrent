@@ -13,7 +13,7 @@ pub mod live;
 pub mod remote;
 pub mod types;
 
-use std::sync::Arc;
+use std::{path::PathBuf, sync::Arc};
 
 use futures::future::BoxFuture;
 
@@ -235,6 +235,13 @@ pub trait Backend: Send + Sync + 'static {
     fn qb_progress(&self) -> Option<(usize, usize)>;
     /// Adds qBittorrent's torrents to Intake where their files are; `stopped`: all stopped.
     fn qb_import(&self, stopped: bool) -> Call<QbImported>;
+    /// Writes a copy of the settings to a file; `secrets`: with the passwords, as plain text.
+    fn backup_export(&self, to: PathBuf, parts: BackupParts, secrets: bool) -> Call<BackupMade>;
+    /// What such a file holds and what bringing it in would change; `folders`: the ones here in the
+    /// place of the file's.
+    fn backup_look(&self, file: PathBuf, folders: Vec<(String, PathBuf)>) -> Call<BackupLook>;
+    /// Brings it in, if it is still the file that was looked at.
+    fn backup_import(&self, file: PathBuf, fingerprint: String, take: BackupTake) -> Call<BackupDone>;
 
     // ---- automation --------------------------------------------------------------------------
     fn rss_feeds(&self) -> Call<Vec<RssFeed>>;

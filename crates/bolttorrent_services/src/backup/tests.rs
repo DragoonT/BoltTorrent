@@ -450,6 +450,27 @@ async fn an_import_can_be_undone() {
     assert_eq!(std::fs::read_dir(dir).unwrap().count(), KEEP_BEFORE);
 }
 
+/// The panels and columns travel; the places of the panels' own windows are each computer's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn windows_stay_where_they_are() {
+    let (there, here) = (Profile::new(), Profile::new());
+    let set = |p: &Profile, pane: &str, at: i32| {
+        let layout = serde_json::json!({ "pane": pane, "windows": { "stats": at } });
+        p.state().edit_window_json(|m| drop(m.insert("layout".into(), layout))).unwrap();
+    };
+    set(&there, "right", -1900);
+    set(&here, "right", 40);
+    let file = there.export(settings_parts(), false).await;
+    assert!(!std::fs::read_to_string(&file).unwrap().contains("-1900"));
+    let layout = |look: &BackupLook| look.changes.iter().any(|c| c.key == "window.layout");
+    assert!(!layout(&here.look(&file, Vec::new()).await.unwrap()));
+    set(&here, "below", 40);
+    assert!(layout(&here.look(&file, Vec::new()).await.unwrap()));
+    here.import(&file, all_parts()).await.unwrap();
+    let now = here.state().window_json()["layout"].clone();
+    assert_eq!(now, serde_json::json!({ "pane": "right", "windows": { "stats": 40 } }));
+}
+
 /// What would listen, reach out or run a program does not start because of a file.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn nothing_is_switched_on_by_a_copy() {

@@ -203,6 +203,8 @@ rearranged.
 - A "Copy" submenu (name, info hash v1 and v2, magnet link, comment, content path), invert selection, a
   second sort column, "Open destination folder"
 - Pause the whole session and resume exactly what ran; start paused; a time limit on waiting at exit
+- Settings, categories, tags, RSS feeds and rules and the speed schedule in one file, with the torrent list and its
+  `.torrent` files if you want a full backup; an import shows what will change first and keeps the settings from before
 - Lock the window with a password (kept as a PBKDF2 hash); ask before removing, exiting and rechecking;
   speed in the window title; keep the PC awake while seeding
 - Mark-of-the-Web on downloaded files, the quarantine mark on a Mac (on by default)

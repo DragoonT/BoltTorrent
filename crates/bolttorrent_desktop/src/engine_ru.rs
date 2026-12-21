@@ -729,6 +729,66 @@ const SAYS: &[(&str, &str)] = &[
         "the plugin didn't finish in {} s",
         "плагин не ответил за {} с",
     ),
+    // ---- the settings in a file
+    (
+        "This is not a file of BoltTorrent's settings, or it is damaged",
+        "Это не файл настроек BoltTorrent, или он повреждён",
+    ),
+    (
+        "The file is damaged or was changed after it was saved",
+        "Файл повреждён или его изменили после сохранения",
+    ),
+    (
+        "The file was made by a newer BoltTorrent. Update BoltTorrent, then import it",
+        "Файл сделан в более новой версии BoltTorrent. Обновите программу и повторите импорт",
+    ),
+    (
+        "The part \"{}\" cannot be read. The file was made by BoltTorrent {}",
+        "Раздел «{}» не читается. Файл сделан в BoltTorrent {}",
+    ),
+    (
+        "The part \"{}\" of the file cannot be read",
+        "Раздел «{}» в файле не читается",
+    ),
+    (
+        "A setting in the file cannot be read",
+        "Одна из настроек в файле не читается",
+    ),
+    (
+        "The file changed after it was opened. Open it again",
+        "Файл изменился после того, как его открыли. Откройте его снова",
+    ),
+    (
+        "Settings are being imported already",
+        "Импорт настроек уже идёт",
+    ),
+    (
+        "The settings as they are now could not be kept, so nothing was changed",
+        "Не удалось сохранить нынешние настройки, поэтому ничего не изменилось",
+    ),
+    (
+        "Choose another folder. BoltTorrent keeps its own files in {}",
+        "Выберите другую папку. В {} BoltTorrent держит свои файлы",
+    ),
+    (
+        "The copy would be larger than 2 GB. Export the settings without the torrents",
+        "Файл получился бы больше 2 ГБ. Сохраните настройки без списка раздач",
+    ),
+    ("The blocklist was not loaded", "Чёрный список не загрузился"),
+    (
+        "Its .torrent file is another torrent's",
+        "Её файл .torrent от другой раздачи",
+    ),
+    (
+        "A file of it was renamed to a name that cannot be used",
+        "Один из её файлов переименован в недопустимое имя",
+    ),
+    ("\"{}\" is not a full folder path", "«{}» — это не полный путь к папке"),
+    ("{} is a file Air seeds ({})", "Файл {} уже раздаёт Эфир ({})"),
+    (
+        "{} is a file of the download \"{}\"",
+        "Файл {} принадлежит загрузке «{}»",
+    ),
     // ---- "Delete from disk…" of single files (issue #34). At the end: a few
     // start with what they carry, and would take the messages above
     ("Nothing was deleted", "Ничего не удалено"),

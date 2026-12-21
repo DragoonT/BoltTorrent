@@ -20,6 +20,7 @@ pub mod quick;
 pub mod remove;
 pub mod replace_trackers;
 pub mod session_stats;
+pub mod settings_file;
 pub mod thumb;
 pub mod use_folder;
 

@@ -385,6 +385,14 @@ pub struct ToastAction {
     pub run: ToastRun,
 }
 
+/// The dialog of the settings file (`dialogs::settings_file`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SettingsFile {
+    Export,
+    /// The file chosen.
+    Import(PathBuf),
+}
+
 #[derive(Clone)]
 pub struct Toast {
     pub id: u64,
@@ -623,6 +631,12 @@ pub struct AppModel {
     pub editing: Option<Vec<String>>,
     /// «Заменить адрес трекера» for these torrents (issue #28).
     pub replacing_trackers: Option<Vec<String>>,
+    /// The settings go into a file, or come from one (issue #37).
+    pub settings_file: Option<SettingsFile>,
+    /// Which opening of it this is: the same file chosen again is read again.
+    pub settings_file_turn: u64,
+    /// Grows when settings came from a file: the settings page reads everything again.
+    pub imported: u64,
     /// The log window opens on the engine's event journal (taken by it once).
     pub logs_events: bool,
     /// An event picked over the Air or Intake chart (`show_event`): this torrent's journal
@@ -785,6 +799,9 @@ impl AppModel {
             links: None,
             editing: None,
             replacing_trackers: None,
+            settings_file: None,
+            settings_file_turn: 0,
+            imported: 0,
             logs_events: false,
             journal_focus: None,
             events_focus: None,
@@ -2334,6 +2351,13 @@ impl AppModel {
         cx.notify();
     }
 
+    /// Opens "Export settings" or the import of a file over what is open, or closes it (None).
+    pub fn open_settings_file(&mut self, what: Option<SettingsFile>, cx: &mut Context<Self>) {
+        self.settings_file_turn += u64::from(what.is_some());
+        self.settings_file = what;
+        cx.notify();
+    }
+
     /// The log window on its Events page.
     pub fn open_events(&mut self, cx: &mut Context<Self>) {
         self.logs_events = true;
@@ -2416,6 +2440,7 @@ impl AppModel {
             || self.create_open
             || self.add_peers_for.is_some()
             || self.replacing_trackers.is_some()
+            || self.settings_file.is_some()
             || self.session_stats_open
             || self.health_open
             || self.links.is_some()
@@ -2440,6 +2465,7 @@ impl AppModel {
         self.create_open = false;
         self.add_peers_for = None;
         self.replacing_trackers = None;
+        self.settings_file = None;
         self.session_stats_open = false;
         self.health_open = false;
         self.links = None;
@@ -2469,6 +2495,7 @@ impl AppModel {
             || std::mem::take(&mut self.rss_open)
             || std::mem::take(&mut self.logs_open)
             || std::mem::take(&mut self.create_open)
+            || self.settings_file.take().is_some()
             || std::mem::take(&mut self.settings_open)
             || std::mem::take(&mut self.achievements_open)
             || std::mem::take(&mut self.health_open)
@@ -2591,6 +2618,14 @@ impl AppModel {
             ));
         }
         cx.notify();
+    }
+
+    /// A change of the layout still waiting for its save is saved now: window.json is about to be
+    /// copied.
+    pub fn save_layout_now(&mut self, cx: &mut Context<Self>) {
+        if self.layout_save.take().is_some() {
+            self.save_prefs(cx);
+        }
     }
 
     /// `set_layout` with a change made to a copy of the current one.
@@ -2921,6 +2956,54 @@ impl AppModel {
             });
         })
         .detach();
+    }
+
+    /// The settings of a file were brought in: the window's own part of them is read from
+    /// window.json again. What is of this window alone (its place, the open torrent, the lock, what
+    /// was cleared or hidden) stays.
+    pub fn settings_imported(&mut self, cx: &mut Context<Self>) {
+        self.imported += 1;
+        if !self.is_demo() {
+            // A change of the layout still waiting for its save is older than what came.
+            self.layout_save = None;
+            match Prefs::read(self.prefs_path.as_deref()) {
+                Ok(came) => self.take_prefs(came, cx),
+                Err(e) => eprintln!("Could not read the window's settings again: {e:#}"),
+            }
+        }
+        self.refresh_app_settings(cx);
+        cx.notify();
+    }
+
+    pub(crate) fn take_prefs(&mut self, came: Prefs, cx: &mut Context<Self>) {
+        let was = self.merged();
+        let now = std::mem::take(&mut self.prefs);
+        let mut layout = came.layout;
+        // Which panels stand in windows of their own, and where.
+        layout.windows = now.layout.windows;
+        let (lang, look) = (came.lang, came.look.or(now.look));
+        self.prefs = Prefs {
+            layout,
+            look,
+            mini: now.mini,
+            main: now.main,
+            air_worked: now.air_worked,
+            last: now.last,
+            last_download: now.last_download.filter(|_| came.remember_download_folder != Some(false)),
+            locked: now.locked,
+            hidden_fixes: now.hidden_fixes,
+            journal_cleared: now.journal_cleared,
+            ..came
+        };
+        self.view = self.prefs.layout.tablo.view;
+        self.pane_tab = self.prefs.layout.classic.pane_tab;
+        self.settle_mode();
+        self.relist(was);
+        self.load_trends(cx);
+        self.set_lang(lang, cx);
+        if let Some(look) = look {
+            self.set_look(look, cx);
+        }
     }
 
     /// Counts what each unfinished download received since the last snapshot (`Received`);
@@ -3646,6 +3729,13 @@ impl AppModel {
             Some("fixes") => self.open_fixes(true, cx),
             Some("addpeers") => self.add_peers_for = pick.clone(),
             Some("replacetrackers") => self.replacing_trackers = pick.clone().map(|h| vec![h]),
+            Some("exportsettings") => self.settings_file = Some(SettingsFile::Export),
+            Some("importsettings") => {
+                let file = o.src.clone().unwrap_or_else(|| {
+                    "C:\\Users\\you\\Documents\\BoltTorrent-settings-2026-12-18.json".into()
+                });
+                self.settings_file = Some(SettingsFile::Import(file.into()));
+            }
             Some("sessionstats") => self.session_stats_open = true,
             Some("health") => self.health_open = true,
             Some("remove") => self.removing = pick.clone().map(|h| vec![h]),

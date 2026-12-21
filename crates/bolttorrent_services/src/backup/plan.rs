@@ -16,8 +16,8 @@ use serde_json::{Map, Value, value::RawValue};
 
 use super::{
     BackupChange, BackupLook, BackupNote as Note, BackupPart as Part, BackupService as Service,
-    BackupTake, Copy, EnginePart, FolderOf, OWN_WINDOW, Secrets, places, places::Places,
-    without_login,
+    BackupTake, Copy, EnginePart, FolderOf, LAYOUT_WINDOWS, OWN_WINDOW, Secrets, places,
+    places::Places, without_login,
 };
 use crate::{
     Alerts, AppSettings, Indexer,
@@ -398,6 +398,12 @@ impl Planner<'_, '_> {
             self.p.window = Some(Box::new(move |now| laid_over(now, &part)));
         }
         let now = self.state.window_json();
+        if let Some(layout) = own.get_mut("layout").and_then(Value::as_object_mut) {
+            layout.remove(LAYOUT_WINDOWS);
+            if let Some(here) = now.get("layout").and_then(|l| l.get(LAYOUT_WINDOWS)) {
+                layout.insert(LAYOUT_WINDOWS.to_owned(), here.clone());
+            }
+        }
         own.retain(|k, v| now.get(k) != Some(v));
         for (key, new) in &own {
             let old = now.get(key).cloned().unwrap_or(Value::Null);

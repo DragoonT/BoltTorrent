@@ -65,6 +65,8 @@ mod review25;
 mod flow25;
 /// Rounds 25 and 26: the size of Settings, its table of contents and Appearance's preview.
 mod settings;
+/// Issue #37: «Экспорт настроек», «Импорт настроек» and what an import changes in the window.
+mod settings_file;
 /// Round 25: Statistics of one direction alone.
 mod stats;
 /// Issues #36 and #28: the tracker column in both looks, «Заменить адрес трекера».

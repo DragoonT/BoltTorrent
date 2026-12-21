@@ -368,6 +368,9 @@ $views = [ordered]@{
     "intake-peers-panel"  = "mode=intake&pick=arch&open=details&tab=3&theme=dark"
     "intake-sources"      = "mode=intake&open=details&pick=arch&tab=7&theme=dark"
     "air-sources"         = "look=classic&mode=air&open=details&pick=blender&tab=7&theme=dark"
+    # The settings into a file, and what a file would change here (issue #37).
+    "export-settings"     = "open=exportsettings&theme=dark"
+    "import-settings"     = "look=classic&open=importsettings&theme=light"
     "session-stats"       = "mode=intake&open=sessionstats&theme=dark"
     "classic-session-stats" = "look=classic&mode=intake&open=sessionstats&theme=light"
     # qBittorrent's Behaviour and Advanced, the log file, the lock, the question before

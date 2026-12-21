@@ -903,6 +903,11 @@ pub struct RssItem {
 /// RSS settings besides the interval, feed list changes, and the notification and e-mail
 /// settings, as the services keep them.
 pub use bolttorrent_services::{QbImported, QbLook, QbLost};
+/// The settings in a file (`bolttorrent_services::backup`).
+pub use bolttorrent_services::{
+    BackupChange, BackupDone, BackupLook, BackupMade, BackupNote, BackupPart, BackupParts,
+    BackupService, BackupSource, BackupTake, FolderGap, FolderOf, RssCarried,
+};
 pub use bolttorrent_services::{Alerts, FeedOp, Mail, MailSecurity, RssOptions};
 
 pub use bolttorrent_services::{

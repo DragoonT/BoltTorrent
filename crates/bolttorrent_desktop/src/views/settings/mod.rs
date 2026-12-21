@@ -599,7 +599,7 @@ fn section_desc(s: SettingsSection) -> &'static str {
 fn section_keywords(s: SettingsSection) -> &'static str {
     match s {
         SettingsSection::General => {
-            "update version release обновление версия language eta seconds time left tray startup launch notifications magnet associations window confirm exit remove lock password recheck speed title paused motw wake sleep защита экран сон язык папка секунды осталось трей автозапуск уведомления ссылки подтверждение выход удаление блокировка пароль заголовок"
+            "update version release export import backup обновление версия экспорт импорт копия language eta seconds time left tray startup launch notifications magnet associations window confirm exit remove lock password recheck speed title paused motw wake sleep защита экран сон язык папка секунды осталось трей автозапуск уведомления ссылки подтверждение выход удаление блокировка пароль заголовок"
         }
         SettingsSection::Appearance => {
             "theme dark light look tablo classic colors accent font size density corners motion mica тема тёмная светлая вид окна табло классика цвет акцент шрифт размер плотность углы анимация оформление"
@@ -844,6 +844,8 @@ pub struct SettingsView {
     part_held: Option<(usize, Pixels)>,
     /// `--settings-show tall`: the card as high as the window, for a picture of a whole page.
     tall: bool,
+    /// `AppModel::imported` as this page last saw it.
+    imported: u64,
 }
 
 impl SettingsView {
@@ -911,6 +913,7 @@ impl SettingsView {
             part_held: None,
             aside: None,
             tall: false,
+            imported: 0,
         }
     }
 
@@ -3342,6 +3345,17 @@ impl Render for SettingsView {
             return div().into_any_element();
         };
         self.window_handle = Some(window.window_handle());
+        // Settings came from a file: every page reads its own again, as on opening, and a change
+        // made before is not offered to be taken back.
+        let imported = self.model.read(cx).imported;
+        if ready && std::mem::replace(&mut self.imported, imported) != imported {
+            self.shown = None;
+            self.saved = None;
+            self.changed_count = None;
+            self.load_net_extras(cx);
+            self.load_i2p(cx);
+            self.load_webui(cx);
+        }
         if !ready {
             self.menus.close();
         } else if self.shown != Some(section) {

@@ -49,7 +49,7 @@ const MAX_FILE: u64 = 2 << 30;
 const KEEP_BEFORE: usize = 10;
 
 /// The window's own keys (`window.json`) that belong to this computer or to the moment.
-const OWN_WINDOW: [&str; 17] = [
+pub const OWN_WINDOW: [&str; 17] = [
     "after_done",
     "interface",
     "config_path",
@@ -70,6 +70,10 @@ const OWN_WINDOW: [&str; 17] = [
     "journal_cleared",
     "hidden_troubles",
 ];
+
+/// The part of the window's `layout` that is this computer's: which panels stand in windows of their
+/// own, and where.
+const LAYOUT_WINDOWS: &str = "windows";
 
 /// What of a copy is brought in or not, by the user's choice.
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -416,6 +420,9 @@ fn make(state: &AppState, take: &BackupParts, with: With) -> anyhow::Result<(Str
             look.extend(now);
         }
         look.retain(|k, _| !OWN_WINDOW.contains(&k.as_str()));
+        if let Some(layout) = look.get_mut("layout").and_then(Value::as_object_mut) {
+            layout.remove(LAYOUT_WINDOWS);
+        }
         parts.insert("window", Value::Object(look));
         parts.insert("alerts", serde_json::to_value(state.alerts.get())?);
         parts.insert("indexers", serde_json::to_value(state.indexers.list())?);
@@ -503,6 +510,13 @@ fn part_text(text: &str) -> anyhow::Result<PartText<'_>> {
 
 const TOO_LARGE: &str = "The copy would be larger than 2 GB. Export the settings without the torrents";
 const NOT_OURS: &str = "This is not a file of BoltTorrent's settings, or it is damaged";
+const DAMAGED: &str = "The file is damaged or was changed after it was saved";
+
+/// What the user is told; the reason goes to the log.
+fn told(what: &'static str, why: &dyn std::fmt::Display) -> anyhow::Error {
+    tracing::warn!("Settings copy: {what}: {why}");
+    anyhow::anyhow!(what)
+}
 
 /// A copy read and checked: nothing of it is taken before every part of it is whole.
 struct Copy<'a> {
@@ -520,19 +534,18 @@ impl<'a> Copy<'a> {
             version: u64,
         }
         // Read first and by itself: the rest of a newer file may look otherwise.
-        let head: Head = serde_json::from_slice(bytes).context(NOT_OURS)?;
+        let head: Head = serde_json::from_slice(bytes).map_err(|e| told(NOT_OURS, &e))?;
         ensure!(head.format == FORMAT, NOT_OURS);
         ensure!(
             head.version <= VERSION,
             "The file was made by a newer BoltTorrent. Update BoltTorrent, then import it"
         );
         ensure!(head.version > 0, NOT_OURS);
-        let doc: Doc = serde_json::from_slice(bytes).context("The file is damaged")?;
+        let doc: Doc = serde_json::from_slice(bytes).map_err(|e| told(DAMAGED, &e))?;
         for (name, part) in &doc.parts {
-            ensure!(
-                sha(part.data.get().as_bytes()).eq_ignore_ascii_case(&part.sha256),
-                "The file is damaged or was changed (\"{name}\")"
-            );
+            if !sha(part.data.get().as_bytes()).eq_ignore_ascii_case(&part.sha256) {
+                return Err(told(DAMAGED, &format!("the part \"{name}\" is not as it was written")));
+            }
         }
         let mut out = Self { fingerprint: sha(bytes), doc, secrets: None, own: false };
         match out.part::<Kept>("secrets")? {
@@ -695,8 +708,11 @@ async fn apply(services: &Services, p: Plan, done: &mut BackupDone) {
         let part = if p.window_settings { BackupPart::Settings } else { BackupPart::Schedule };
         told.of(part, services.edit_app_settings(edit).await);
     }
-    if !p.look.is_empty() {
-        told.of(BackupPart::Settings, state.edit_window_json(|m| m.extend(p.look)));
+    if !p.look.is_empty()
+        && told.of(BackupPart::Settings, state.edit_window_json(|m| m.extend(p.look))).is_some()
+    {
+        // At once: an open window would put what it has back over it with its next change.
+        let _ = state.events.send(ServiceEvent::SettingsImported);
     }
     if let Some((alerts, password)) = p.alerts {
         told.of(BackupPart::Settings, state.alerts.set(alerts, password));
@@ -769,7 +785,7 @@ impl Services {
         tokio::task::spawn_blocking(move || {
             let data = state.engine.data_dir();
             if to.parent().is_some_and(|p| bolttorrent_core::adding::same_folder(p, data)) {
-                bail!("Choose another folder: BoltTorrent keeps its own files in {}", data.display());
+                bail!("Choose another folder. BoltTorrent keeps its own files in {}", data.display());
             }
             let with = if secrets { With::Plain } else { With::None };
             let (text, mut made) = make(&state, &parts, with)?;

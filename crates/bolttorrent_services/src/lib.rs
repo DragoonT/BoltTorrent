@@ -59,7 +59,7 @@ pub use achievements::{
 pub use alerts::{Alerts, Mail, MailSecurity};
 pub use backup::{
     BackupChange, BackupDone, BackupLook, BackupMade, BackupNote, BackupPart, BackupParts,
-    BackupService, BackupSource, BackupTake, FolderGap, FolderOf,
+    BackupService, BackupSource, BackupTake, FolderGap, FolderOf, OWN_WINDOW,
 };
 pub use commands::TorrentExport;
 pub use logs::{LogLine, Logging};

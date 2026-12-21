@@ -87,6 +87,10 @@ async fn relay(
                 let _ = window.try_send(WindowAction::SettingsChanged);
                 continue;
             }
+            Ok(ServiceEvent::SettingsImported) => {
+                let _ = window.try_send(WindowAction::SettingsImported);
+                continue;
+            }
             Ok(ServiceEvent::ExitRequested) => {
                 let _ = window.try_send(WindowAction::Exit);
                 continue;
@@ -649,6 +653,25 @@ impl Backend for LiveBackend {
 
     fn qb_import(&self, stopped: bool) -> Call<QbImported> {
         self.call(async move |s| s.qb_import(stopped).await)
+    }
+
+    fn backup_export(&self, to: PathBuf, parts: BackupParts, secrets: bool) -> Call<BackupMade> {
+        self.call(async move |s| s.backup_export(to, parts, secrets).await)
+    }
+
+    fn backup_look(&self, file: PathBuf, folders: Vec<(String, PathBuf)>) -> Call<BackupLook> {
+        self.call(async move |s| s.backup_look(BackupSource::File(file), folders).await)
+    }
+
+    fn backup_import(
+        &self,
+        file: PathBuf,
+        fingerprint: String,
+        take: BackupTake,
+    ) -> Call<BackupDone> {
+        self.call(async move |s| {
+            s.backup_import(BackupSource::File(file), Some(fingerprint), take).await
+        })
     }
 
     fn unban_peer(&self, ip: &str) -> Call<()> {
@@ -1785,6 +1808,23 @@ mod tests {
             relay(source, tx, window, |_| unreachable!()).await;
             assert_eq!(actions.recv().await.unwrap(), WindowAction::Exit);
             assert!(matches!(events.recv().await, Ok(BackendEvent::RssChanged)));
+        });
+    }
+
+    /// Issue #37: settings brought in from a file reach the open window, also from the Web UI.
+    #[test]
+    fn imported_settings_are_told_to_the_window() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        rt.block_on(async {
+            let (services, source) = tokio::sync::broadcast::channel(8);
+            let (tx, _events) = async_channel::unbounded();
+            let (window, actions) = async_channel::unbounded();
+            assert!(services.send(ServiceEvent::SettingsImported).is_ok());
+            drop(services);
+            relay(source, tx, window, |_| unreachable!()).await;
+            assert_eq!(actions.recv().await.unwrap(), WindowAction::SettingsImported);
         });
     }
 }
