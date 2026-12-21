@@ -2194,33 +2194,32 @@ pub(super) fn remember_folder_check(
     model: &Entity<AppModel>,
     p: &Palette,
     cx: &App,
-) -> Div {
+) -> AnyElement {
     let enabled = model.read(cx).prefs.remembers_download_folder();
     let model = model.clone();
-    div()
-        .flex()
-        .mb(px(8.))
+    // Keep this on the folder line: a separate row can put the first file behind
+    // the footer in a short window, leaving no part of the list to scroll.
+    check(
+        id,
+        enabled,
+        false,
+        L("Remember folder", "Запоминать папку"),
+        p,
+    )
+        .flex_shrink_0()
         .text_size(theme::fs(13.))
         .text_color(p.text)
-        .child(
-            check(
-                id,
-                enabled,
-                false,
-                L("Remember last download folder", "Запоминать последнюю папку загрузки"),
-                p,
-            )
-            .debug_selector(move || id.into())
-            .tooltip(tip(L(
-                "Turning this off clears the saved folder and keeps the current selection.",
-                "Если снять флажок, сохранённый путь будет сброшен. Выбранная сейчас папка не изменится.",
-            )))
-            .on_click(move |_, _, cx| {
-                model.update(cx, |m, cx| {
-                    m.set_remember_download_folder(!enabled, None, cx);
-                });
-            }),
-        )
+        .debug_selector(move || id.into())
+        .tooltip(tip(L(
+            "Turning this off clears the saved folder and keeps the current selection.",
+            "Если снять флажок, сохранённый путь будет сброшен. Выбранная сейчас папка не изменится.",
+        )))
+        .on_click(move |_, _, cx| {
+            model.update(cx, |m, cx| {
+                m.set_remember_download_folder(!enabled, None, cx);
+            });
+        })
+        .into_any_element()
 }
 
 impl GateView {
@@ -2255,7 +2254,7 @@ impl GateView {
             .into(),
             (None, None) => opts::layout_hint(self.adding.layout).into(),
         };
-        let folder = folder_box(
+        folder_box(
             short.map(|_| false),
             if self.folder.is_empty() {
                 L("No folder chosen", "Папка не выбрана").to_owned()
@@ -2264,6 +2263,7 @@ impl GateView {
             },
             Some(small),
             vec![
+                remember_folder_check("g-remember-folder", &self.model, p, cx),
                 btn(
                     "g-folder",
                     Btn::Ghost,
@@ -2286,17 +2286,7 @@ impl GateView {
                 .into_any_element(),
             ],
             p,
-        );
-        div()
-            .flex()
-            .flex_col()
-            .child(folder)
-            .child(remember_folder_check(
-                "g-remember-folder",
-                &self.model,
-                p,
-                cx,
-            ))
+        )
     }
 
     /// The line that opens and closes the options (`dialogs::more_line`).

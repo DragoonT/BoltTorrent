@@ -13,7 +13,7 @@ items into the signed update file. -->
 
 ### New
 
-- “Remember last download folder” is on by default. You can turn it off below the folder in Add Torrent or Add Links,
+- “Remember last download folder” is on by default. You can turn it off beside the folder in Add Torrent or Add Links,
   or in Settings → Downloads.
 
 ### Fixed

@@ -569,17 +569,10 @@ impl Render for LinksView {
                     }
                     .into(),
                 ),
-                vec![change],
+                vec![remember_folder_check("ln-remember-folder", &self.model, &p, cx), change],
                 &p,
             ),
             &p,
-        ));
-
-        body = body.child(remember_folder_check(
-            "ln-remember-folder",
-            &self.model,
-            &p,
-            cx,
         ));
 
         let mut opts = div()
