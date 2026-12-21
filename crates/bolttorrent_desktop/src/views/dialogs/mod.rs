@@ -489,7 +489,7 @@ fn dialog_with<V: 'static>(
     let id = f.id;
     let At { v, leaving } = f.at;
     let (c1, c2, c3, c4) = (close.clone(), close.clone(), close.clone(), close);
-    let caps = crate::chrome::CAPTIONS;
+    let caps = crate::chrome::captions();
     let max_h = (window.viewport_size().height - px(dialog_top() + DIALOG_EDGE)).max(px(200.));
     let body_scrolls = f.body_scrolls;
     // The scroll of a body the dialog scrolls itself: kept while the dialog is drawn, so its
@@ -533,16 +533,10 @@ fn dialog_with<V: 'static>(
                     this.child(
                         div()
                             .mt(px(2.))
-                            // `.fx-dlg .dlg-sub` (RSS and search, 1060 px wide): the whole
-                            // width, wrapped; the others keep one line as wide as the header
-                            // allows, cut with an ellipsis only when that is not enough.
-                            .map(|this| {
-                                if f.width >= 1000. {
-                                    this
-                                } else {
-                                    this.truncate()
-                                }
-                            })
+                            // `.fx-dlg .dlg-sub` (RSS and search, 1060 px wide): wrapped, however
+                            // long; the others take one line, two with big text, and only a
+                            // torrent's name longer than that is cut with an ellipsis.
+                            .when(f.width < 1000., |this| this.line_clamp(2).text_ellipsis())
                             .text_size(theme::fs(13.))
                             .line_height(theme::fs(18.))
                             .text_color(p.text_2)

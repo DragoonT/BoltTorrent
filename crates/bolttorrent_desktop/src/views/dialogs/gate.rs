@@ -339,14 +339,14 @@ impl GateView {
         }
         let link = cx.new(|cx| {
             InputState::new(window, cx).placeholder(L(
-                "magnet:?xt=urn:btih:… or https://…/file.torrent",
-                "magnet:?xt=urn:btih:… или https://…/file.torrent",
+                "magnet:?… or https://….torrent",
+                "magnet:?… или https://….torrent",
             ))
         });
         let mask = cx.new(|cx| {
             InputState::new(window, cx).placeholder(L(
                 "mask: *.mkv, episode 0?, or /regex/",
-                "маска: *.mkv, серия 0?, или /регулярное/",
+                "маска: *.mkv, серия 0? или /regex/",
             ))
         });
         let root = cx.new(|cx| InputState::new(window, cx));

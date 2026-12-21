@@ -254,13 +254,19 @@ impl Win {
         let lines = self.boxes.lines.borrow().clone();
         let areas = self.boxes.areas.borrow().clone();
         let shown = |b: gpui_kit::Bounds<Pixels>| b.size.width > Pixels::ZERO;
+        // The list's search says one word where it has no room for three.
+        let called = |p: &str| {
+            let whole = match p {
+                "Find" => "Find in the list",
+                "Найти" => "Найти в списке",
+                p => p,
+            };
+            names.contains(&p) || names.contains(&whole)
+        };
         let hit = self.cx.update(|_, cx| {
             let line = lines.iter().rev().find(|s| {
                 let s = s.read(cx);
-                shown(s.input_bounds())
-                    && names
-                        .iter()
-                        .any(|n| s.presentation().placeholder().as_ref() == *n)
+                shown(s.input_bounds()) && called(s.presentation().placeholder().as_ref())
             });
             if let Some(s) = line {
                 return Some(TextBox::Line(s.clone()));
@@ -270,10 +276,7 @@ impl Win {
                 .rev()
                 .find(|s| {
                     let s = s.read(cx);
-                    shown(s.input_bounds())
-                        && names
-                            .iter()
-                            .any(|n| s.presentation().placeholder().as_ref() == *n)
+                    shown(s.input_bounds()) && called(s.presentation().placeholder().as_ref())
                 })
                 .map(|s| TextBox::Area(s.clone()))
         });

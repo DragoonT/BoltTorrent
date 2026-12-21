@@ -67,10 +67,19 @@ fn resort_due(
 
 /// The width of a file's priority select.
 fn prio_width() -> f32 {
-    match lang() {
-        Lang::En => 70.,
-        Lang::Ru => 86.,
-    }
+    scale()
+        * match lang() {
+            Lang::En => 70.,
+            Lang::Ru => 86.,
+        }
+}
+
+/// Classic's columns of how far a file is, and of its size and what is left of it.
+fn done_w() -> f32 {
+    70. * scale()
+}
+fn size_w() -> f32 {
+    64. * scale()
 }
 
 /// The width of what [`DetailsView::file_actions`] puts at the end of Tablo's line: the
@@ -87,7 +96,7 @@ fn actions_width(prio: bool, media: bool, play_slot: bool) -> f32 {
 /// The width of the actions' place at the end of a Classic line ([`TreeCtx::act_w`]).
 fn act_width(editable: bool, media: bool) -> f32 {
     match (editable, media) {
-        (true, _) => 128.,
+        (true, _) => 42. + 86. * scale(),
         (false, true) => 26.,
         (false, false) => 0.,
     }
@@ -649,7 +658,7 @@ impl DetailsView {
         // (key, width (None: what is left), right-aligned), as `file_row` lays its cells out.
         let mut cols: Vec<(Option<FileKey>, Option<f32>, bool)> = vec![
             (Some(FileKey::Name), None, false),
-            (Some(FileKey::Progress), Some(70.), false),
+            (Some(FileKey::Progress), Some(done_w()), false),
         ];
         if act_w > 0. {
             // Air's place for ▶ has no name: its files have no priority.
@@ -657,9 +666,9 @@ impl DetailsView {
         }
         // «Priority» over the select, which stands at the end of its place, before ▶'s.
         let prio_at = act_w - prio_width() - if media { 32. } else { 0. };
-        cols.push((Some(FileKey::Size), Some(64.), true));
+        cols.push((Some(FileKey::Size), Some(size_w()), true));
         if editable {
-            cols.push((Some(FileKey::Left), Some(64.), true));
+            cols.push((Some(FileKey::Left), Some(size_w()), true));
         }
         let mut head = div()
             .flex_shrink_0()
@@ -1327,7 +1336,7 @@ impl DetailsView {
                     div()
                         .id(SharedString::from(id))
                         .flex_shrink_0()
-                        .w(px(70.))
+                        .w(px(done_w()))
                         .py(px(4.))
                         .child(
                             crate::views::tablo::meters::meter(
@@ -1343,14 +1352,14 @@ impl DetailsView {
             };
             row.children(bar)
                 .when(tc.act_w > 0., |d| d.child(div().flex_shrink_0().w(px(tc.act_w))))
-                .child(size_cell(bytes(size), p).w(px(64.)))
+                .child(size_cell(bytes(size), p).w(px(size_w())))
                 .when(tc.editable, |d| {
                     let left = if some_on && !sums.unknown_yet() {
                         bytes(left)
                     } else {
                         "—".to_owned()
                     };
-                    d.child(size_cell(left, p).w(px(64.)))
+                    d.child(size_cell(left, p).w(px(size_w())))
                 })
                 .into_any_element()
         }
@@ -1463,7 +1472,7 @@ impl DetailsView {
                 div()
                     .id(SharedString::from(format!("ft-p-{idx}")))
                     .flex_shrink_0()
-                    .w(px(70.))
+                    .w(px(done_w()))
                     .py(px(4.))
                     .child(
                         crate::views::tablo::meters::meter(
@@ -1511,8 +1520,8 @@ impl DetailsView {
                         .children(act),
                 )
             })
-            .child(size_cell(bytes(f.length), p).w(px(64.)))
-            .when(tc.editable, |d| d.child(size_cell(left, p).w(px(64.))))
+            .child(size_cell(bytes(f.length), p).w(px(size_w())))
+            .when(tc.editable, |d| d.child(size_cell(left, p).w(px(size_w()))))
             .into_any_element()
     }
 
@@ -2067,7 +2076,7 @@ fn classic_cell(id: String, progress: Progress, p: &Palette) -> gpui_kit::Statef
     let cell = div()
         .id(SharedString::from(id))
         .flex_shrink_0()
-        .w(px(70.))
+        .w(px(done_w()))
         .py(px(4.))
         .whitespace_nowrap()
         .overflow_hidden()

@@ -57,7 +57,7 @@ use super::{
 /// Windows' minimize, maximize and close, through GPUI's window control areas (snap layouts
 /// included), as Tablo's title bar draws them. A Mac draws its own (`crate::chrome`).
 pub fn caption_buttons(p: &Palette, maximized: bool) -> Div {
-    if crate::chrome::CAPTIONS == 0. {
+    if crate::chrome::captions() == 0. {
         return div();
     }
     let cap = |id: &'static str, g: char, area: WindowControlArea, close: bool| {

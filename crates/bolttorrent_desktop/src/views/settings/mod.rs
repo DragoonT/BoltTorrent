@@ -539,8 +539,8 @@ fn section_desc(s: SettingsSection) -> &'static str {
             "Language, startup, tray, sleep, confirmations, .torrent files",
             "Язык, запуск, трей, сон компьютера, подтверждения, .torrent",
         ),
-        // One line in the header even at 960 px and 125 % text (about 60 letters): longer ones
-        // are cut with an ellipsis.
+        // One line in the header at 960 px and 125 % text (about 60 letters); a Mac's smaller
+        // window gives them two.
         SettingsSection::Appearance => L(
             "Window look, themes, accent, fonts, text size and density",
             "Вид окна, темы, акцент, шрифты, размер текста и плотность",
@@ -2441,7 +2441,7 @@ impl SettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let caps = crate::chrome::CAPTIONS;
+        let caps = crate::chrome::captions();
         let vp = window.viewport_size();
         let (card_w, card_h) = card_size(vp.width.as_f32(), vp.height.as_f32(), self.tall);
         let leaving = at.leaving;
@@ -2490,7 +2490,8 @@ impl SettingsView {
                     )
                     .child(
                         div()
-                            .truncate()
+                            .line_clamp(2)
+                            .text_ellipsis()
                             .mt(px(1.))
                             .text_size(theme::fs(12.5))
                             .line_height(theme::fs(17.))
@@ -2760,7 +2761,8 @@ impl SettingsView {
             .id("set-saved")
             .relative()
             .block_mouse_except_scroll()
-            .h(px(40.))
+            .min_h(px(40.))
+            .py(px(4.))
             .pl(px(14.))
             .pr(px(5.))
             .flex()
@@ -2774,7 +2776,10 @@ impl SettingsView {
             .line_height(theme::fs(16.))
             .text_color(p.text)
             .child(theme::svg_icon("circle-check", 16., p.text_2))
-            .child(div().max_w(px(420.)).truncate().child(text))
+            // The name of a long row takes a second line.
+            .child(
+                div().min_w_0().max_w(px(420.)).whitespace_normal().line_clamp(2).text_ellipsis().child(text),
+            )
             .child(
                 div()
                     .id("set-saved-undo")

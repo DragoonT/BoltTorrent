@@ -82,6 +82,15 @@ pub fn mend_label(t: &Torrent) -> &'static str {
     }
 }
 
+/// The same in fewer words, for the column at its narrowest.
+fn mend_short(t: &Torrent) -> &'static str {
+    if files_astray(t) {
+        crate::views::dialogs::use_folder::short_label()
+    } else {
+        L("Move…", "Перенести…")
+    }
+}
+
 /// Asks for the folder and does what `mend_label` says.
 pub fn mend<V: 'static>(model: &Entity<AppModel>, t: &Torrent, cx: &mut Context<V>) {
     let (model, h) = (model.clone(), t.info_hash.clone());
@@ -556,6 +565,8 @@ impl DetailsView {
     /// again (after they were put back by hand).
     fn mend_buttons(&self, t: &Torrent, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let (t1, h) = (t.clone(), t.info_hash.clone());
+        let tight = self.tight();
+        let label = Self::mend_label(t);
         div()
             .flex()
             .flex_wrap()
@@ -566,10 +577,11 @@ impl DetailsView {
                     Variant::Ghost,
                     true,
                     Some(glyph::FOLDER_OPEN),
-                    Self::mend_label(t),
+                    if tight { mend_short(t) } else { label },
                     false,
                     p,
                 )
+                .when(tight, |d| d.tooltip(ui::tip(label)))
                 .debug_selector(|| "mend-folder".into())
                 .on_click(cx.listener(move |this, _, _, cx| this.mend(&t1, cx))),
             )
@@ -608,6 +620,7 @@ impl DetailsView {
     ) -> Option<AnyElement> {
         use crate::views::dialogs::use_folder;
         let found = t.found_part.as_ref()?;
+        let tight = self.tight();
         let (h1, h2) = (t.info_hash.clone(), t.info_hash.clone());
         let words = format!(
             "{}. {}",
@@ -627,10 +640,11 @@ impl DetailsView {
                     Variant::Primary,
                     true,
                     Some(glyph::DOWNLOAD),
-                    use_folder::rest_label(),
+                    if tight { use_folder::short_rest_label() } else { use_folder::rest_label() },
                     false,
                     p,
                 )
+                .when(tight, |d| d.tooltip(ui::tip(use_folder::rest_label())))
                 .debug_selector(|| "found-rest".into())
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let h = h1.clone();
@@ -643,10 +657,11 @@ impl DetailsView {
                     Variant::Ghost,
                     true,
                     Some(glyph::FOLDER_OPEN),
-                    use_folder::label(),
+                    if tight { use_folder::short_label() } else { use_folder::label() },
                     false,
                     p,
                 )
+                .when(tight, |d| d.tooltip(ui::tip(use_folder::label())))
                 .debug_selector(|| "found-other".into())
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let model = this.model.clone();

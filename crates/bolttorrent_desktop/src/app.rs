@@ -425,6 +425,14 @@ impl AppView {
                 });
             }
             theme::apply(cx, dark, want.1, mica, want.2, &want.3);
+            // Bigger text in the smallest window of a Mac: the window takes the room for it.
+            let (now, min) = (window.viewport_size(), sz::window_min(want.3.text_scale()));
+            if self.applied.as_ref().is_some_and(|a| a.3.text_size < want.3.text_size)
+                && (now.width < px(min.0) || now.height < px(min.1))
+                && theme::on_mac()
+            {
+                window.resize(size(now.width.max(px(min.0)), now.height.max(px(min.1))));
+            }
             self.applied = Some(want);
             // Fonts and sizes reach every view, not only those that watch the model.
             cx.refresh_windows();
@@ -1130,7 +1138,7 @@ pub fn run(backend: Arc<dyn Backend>, mut o: RunOptions) -> i32 {
             // Size and display are chosen together: with several monitors of different scale
             // GPUI throws a size away that does not belong to the display the window opens on.
             let (w, h) = o.size;
-            let (min_w, min_h) = sz::window_min();
+            let (min_w, min_h) = sz::window_min(o.prefs.appearance.text_scale());
             // The real window opens where it was last time, as big, maximised if it was, on
             // the display it was on (`AppView::placement_changed`). A display that is gone, or
             // a place off it (GPUI checks), opens it in the middle of the main one. Pictures,

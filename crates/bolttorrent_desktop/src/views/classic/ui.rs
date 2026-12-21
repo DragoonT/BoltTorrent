@@ -435,7 +435,8 @@ pub fn two(v: f64) -> String {
     if !v.is_finite() {
         return "∞".to_owned();
     }
-    let s = format!("{v:.2}");
+    // Hundredths of a thousand say nothing, and the column has no room for them.
+    let s = format!("{v:.*}", if v < 1000. { 2 } else { 0 });
     match lang() {
         Lang::Ru => s.replace('.', ","),
         Lang::En => s,

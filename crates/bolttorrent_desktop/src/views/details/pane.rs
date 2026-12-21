@@ -26,7 +26,7 @@ use crate::{
     theme::{self, Palette, glyph},
     views::explain::{Explain, Term},
     views::list::sort,
-    views::tablo::meters,
+    views::tablo::{figures_width, meters, text_width},
 };
 
 use super::{
@@ -94,12 +94,13 @@ fn poll_tab(t: PaneTab) -> DetailsTab {
 
 /// Two decimals with the reader's mark.
 /// Columns of facts for a pane `w` px wide: each wants about 230 px with its 26 px gap.
-fn fact_cols_for(w: f32) -> usize {
-    (((w - 32. + 26.) / (230. + 26.)).floor() as usize).clamp(1, 3)
+fn fact_cols_for(w: f32, scale: f32) -> usize {
+    (((w - 32. + 26.) / (230. * scale + 26.)).floor() as usize).clamp(1, 3)
 }
 
 fn two(v: f64) -> String {
-    let s = format!("{v:.2}");
+    // Hundredths of a thousand say nothing, and the column has no room for them.
+    let s = format!("{v:.*}", if v < 1000. { 2 } else { 0 });
     match lang() {
         Lang::Ru => s.replace('.', ","),
         Lang::En => s,
@@ -417,12 +418,12 @@ impl DetailsView {
     /// How many columns of facts fit: three in the bottom dock, fewer in a narrow right dock
     /// or a small window of their own.
     fn fact_cols(&self, window: &Window, cx: &Context<Self>) -> usize {
-        fact_cols_for(self.pane_width(window, cx))
+        fact_cols_for(self.pane_width(window, cx), text_scale())
     }
 
     /// How wide the pane is: the window of its own, the right dock's width, or the window less
     /// the sidebar under the table.
-    fn pane_width(&self, window: &Window, cx: &Context<Self>) -> f32 {
+    pub(super) fn pane_width(&self, window: &Window, cx: &Context<Self>) -> f32 {
         let vw = window.viewport_size().width.as_f32();
         if self.always_docked {
             return vw;
@@ -544,6 +545,7 @@ impl DetailsView {
             format!("{} (of {limit})", t.peers_connected),
             format!("{} (из {limit})", t.peers_connected),
         );
+        let ncols = self.fact_cols(window, cx);
         let ratio = match t.ratio_limit {
             Some(r) => l2(
                 format!("{} → goal {}", two(copies(t)), two(r as f64)),
@@ -553,12 +555,24 @@ impl DetailsView {
             None if t.finished || t.kind == Kind::Air => {
                 let at = crate::miles::Place::of(copies(t));
                 let rank = at.rank().map(|r| format!(" · {}", r.name())).unwrap_or_default();
+                let said = |rank: &str, left: &str| format!("{}{rank}{left}", two(copies(t)));
                 let left = at.next.map(|m| {
                     let left = bytes(crate::miles::left_to(m, t.selected_bytes, t.uploaded_bytes));
                     let m = crate::miles::mile(m);
                     l2(format!(" · {left} to {m}"), format!(" · до {m} ещё {left}"))
                 });
-                format!("{}{rank}{}", two(copies(t)), left.unwrap_or_default())
+                let left = left.unwrap_or_default();
+                // The rank gives way first (the tooltip has it), then the way to the milestone.
+                let label = text_width(window, L("Ratio", "Рейтинг"), theme::fs(12.5), FontWeight::NORMAL);
+                let room = (self.pane_width(window, cx) - 32. - 26. * (ncols - 1) as f32) / ncols as f32
+                    - label - 2. - 16. - 20.;
+                let fits = |s: &String| {
+                    figures_width(window, s, theme::fs(12.5), FontWeight::MEDIUM) <= room
+                };
+                [said(&rank, &left), said("", &left)]
+                    .into_iter()
+                    .find(fits)
+                    .unwrap_or_else(|| two(copies(t)))
             }
             None => two(copies(t)),
         };
@@ -658,7 +672,6 @@ impl DetailsView {
             (L("Tracker", "Трекер"), tracker_text),
             (L("Next announce", "Повтор анонса"), next),
         ];
-        let ncols = self.fact_cols(window, cx);
         let mut grid = div().flex().gap(px(26.));
         for col in 0..ncols {
             let mut c = div().flex_1().min_w_0().flex().flex_col();
@@ -943,7 +956,9 @@ impl DetailsView {
         let copied = self.magnet_copied;
         let edit_hash = t.info_hash.clone();
         let buttons = div()
+            .max_w_full()
             .flex()
+            .flex_wrap()
             .items_center()
             .gap(px(6.))
             .child(
@@ -986,7 +1001,8 @@ impl DetailsView {
             .gap(px(12.))
             .child(buttons);
         if t.kind == Kind::Intake {
-            bar = bar.child(div().child(self.render_ratio(t, p, window, cx)).mt(px(-14.)));
+            let ratio = div().max_w_full().child(self.render_ratio(t, p, window, cx));
+            bar = bar.child(ratio.mt(px(-14.)));
         }
         out.child(bar).into_any_element()
     }
@@ -1014,11 +1030,13 @@ impl DetailsView {
         let h = t.info_hash.clone();
         let k = p.k;
         let head = div()
-            .h(px(34.))
+            .min_h(px(34.))
             .px(px(16.))
             .flex()
+            // The two links go under the count in a narrow right pane.
+            .flex_wrap()
             .items_center()
-            .gap(px(14.))
+            .gap_x(px(14.))
             .text_size(theme::fs(11.5))
             .text_color(p.text_3)
             .child(l2(
@@ -1587,11 +1605,15 @@ mod tests {
 
     #[test]
     fn facts_take_as_many_columns_as_fit() {
-        assert_eq!(fact_cols_for(1200. - 214.), 3);
-        assert_eq!(fact_cols_for(480.), 1);
-        assert_eq!(fact_cols_for(560.), 2);
-        assert_eq!(fact_cols_for(760.), 2);
-        assert_eq!(fact_cols_for(200.), 1);
+        assert_eq!(fact_cols_for(1200. - 214., 1.), 3);
+        assert_eq!(fact_cols_for(480., 1.), 1);
+        assert_eq!(fact_cols_for(560., 1.), 2);
+        assert_eq!(fact_cols_for(760., 1.), 2);
+        assert_eq!(fact_cols_for(200., 1.), 1);
+        // Bigger text needs a wider column.
+        assert_eq!(fact_cols_for(1200. - 214., 1.25), 3);
+        assert_eq!(fact_cols_for(1120. - 214., 1.25), 2);
+        assert_eq!(fact_cols_for(560., 1.25), 1);
     }
 
     #[test]

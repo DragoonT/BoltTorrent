@@ -6,19 +6,19 @@
 use gpui_kit::{App, Div, Pixels, Stateful, Window, px};
 
 /// The room the caption buttons take at the right end of a title bar: none on a Mac.
-pub const CAPTIONS: f32 = if cfg!(target_os = "macos") {
-    0.
-} else {
-    3. * crate::theme::size::CAPTION_BUTTON
-};
+pub fn captions() -> f32 {
+    if crate::theme::on_mac() { 0. } else { 3. * crate::theme::size::CAPTION_BUTTON }
+}
 
 /// The free room at the right end of a bar that has no caption buttons there.
-pub const TAIL: f32 = if cfg!(target_os = "macos") { 10. } else { 0. };
+pub fn tail() -> f32 {
+    if crate::theme::on_mac() { 10. } else { 0. }
+}
 
 /// The left padding of a title bar: `own`, or the room of a Mac's buttons, which a window that
 /// fills the screen does not have.
 pub fn lead(own: f32, window: &Window) -> f32 {
-    if cfg!(target_os = "macos") && !window.is_fullscreen() {
+    if crate::theme::on_mac() && !window.is_fullscreen() {
         own.max(LIGHTS)
     } else {
         own

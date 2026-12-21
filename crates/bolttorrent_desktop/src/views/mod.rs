@@ -71,7 +71,7 @@ use crate::theme::{self, Palette};
 /// Windows' own caption buttons, and a dialog should not make the window impossible to close).
 /// Put the dialog over it, in a full-size box that centres it.
 pub fn smoke(id: &'static str, p: &Palette) -> Div {
-    let caps = crate::chrome::CAPTIONS;
+    let caps = crate::chrome::captions();
     let top = theme::size::title_bar();
     div()
         .absolute()

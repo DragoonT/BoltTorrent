@@ -119,7 +119,7 @@ impl RemoteScreen {
             .items_center()
             .gap(px(8.))
             .pl(px(chrome::lead(6., window)))
-            .pr(px(chrome::TAIL))
+            .pr(px(chrome::tail()))
             .bg(ground)
             .border_b_1()
             .border_color(p.k.opacity(if p.dark { 0.45 } else { 0.4 }))

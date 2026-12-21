@@ -232,6 +232,9 @@ impl DetailsView {
         // under it repeated them all. Only an address with no line of its own is listed there.
         let own: Vec<Option<(usize, TrackerRow)>> = own_rows(t, self.tracker_rows.as_deref());
         let shown: Vec<u64> = own.iter().flatten().map(|(_, r)| r.id).collect();
+        // In the narrowest column the swarm has a line of its own: beside it nothing was left of
+        // the tracker's name.
+        let tight = self.tight();
         let mut list = div()
             .flex()
             .flex_col()
@@ -272,14 +275,23 @@ impl DetailsView {
             };
             let mut sub = div()
                 .id(SharedString::from(format!("dt-tr-sub-{i}")))
-                .flex_1()
+                .flex_auto()
                 .min_w_0()
-                .truncate()
+                .line_clamp(2)
+                .text_ellipsis()
                 .child(tracker_sub(x));
             sub = match &x.error {
                 Some(e) => sub.tooltip(ui::tip(e.clone())),
                 None => sub.tooltip(ui::tip(tracker_sub(x))),
             };
+            let swarm = div()
+                .id(SharedString::from(format!("dt-tr-swarm-{i}")))
+                .flex_shrink_0()
+                .whitespace_nowrap()
+                .font_features(theme::tnum())
+                .text_color(p.text_2)
+                .child(swarm);
+            let (beside, under) = if tight { (None, Some(swarm)) } else { (Some(swarm), None) };
             list = list.child(
                 div()
                     .py(px(7.))
@@ -303,24 +315,18 @@ impl DetailsView {
                                     .child(x.host.clone())
                                     .tooltip(ui::tip(address)),
                             )
-                            .child(
-                                div()
-                                    .id(SharedString::from(format!("dt-tr-swarm-{i}")))
-                                    .flex_shrink_0()
-                                    .whitespace_nowrap()
-                                    .font_features(theme::tnum())
-                                    .text_color(p.text_2)
-                                    .child(swarm),
-                            )
+                            .children(beside)
                             .children(own.map(|(index, row)| {
                                 self.remove_tracker_button(h, index, row, p, cx).my(px(-4.))
                             })),
                     )
+                    .children(under)
                     .child(
                         div()
                             .flex()
+                            .flex_wrap()
                             .items_center()
-                            .gap(px(10.))
+                            .gap_x(px(10.))
                             .text_size(theme::fs(12.))
                             .line_height(theme::fs(17.))
                             .text_color(p.text_3)

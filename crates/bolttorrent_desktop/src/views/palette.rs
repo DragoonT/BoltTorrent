@@ -1655,7 +1655,7 @@ impl gpui_kit::Render for PaletteView {
             .child(list)
             .child(footer);
 
-        let caps = crate::chrome::CAPTIONS;
+        let caps = crate::chrome::captions();
         // A command menu is opened many times a day: it opens and closes at once, with no
         // motion to wait for (the `emil-animations` rule for things used a hundred times a day).
         div()
