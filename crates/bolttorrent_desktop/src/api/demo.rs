@@ -3932,11 +3932,21 @@ impl DemoBackend {
         f: impl FnOnce(&mut State) -> anyhow::Result<T> + Send + 'static,
     ) -> Call<T> {
         let state = self.state.clone();
+        #[cfg(test)]
+        if AT_ONCE.get() {
+            return Box::pin(async move { f(&mut state.lock()) });
+        }
         Box::pin(async move {
             Delay::new(Duration::from_millis(ms)).await;
             f(&mut state.lock())
         })
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The demo engine answers without its pauses (a test that goes through every view).
+    pub static AT_ONCE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 impl Backend for DemoBackend {

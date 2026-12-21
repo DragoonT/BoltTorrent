@@ -3674,7 +3674,7 @@ impl AppModel {
     // ---- the demo address -------------------------------------------------------------------
 
     /// What `--mode/--open/--pick/...` asked for, once the first snapshot is here.
-    fn apply_start(&mut self, o: StartOptions, cx: &mut Context<Self>) {
+    pub fn apply_start(&mut self, o: StartOptions, cx: &mut Context<Self>) {
         if let Some(m) = o.mode {
             self.mode = m;
             self.settle_mode();

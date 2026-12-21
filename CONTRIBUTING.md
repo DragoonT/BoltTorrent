@@ -55,6 +55,12 @@ tools\gpui-shots.ps1 -Exe target\release\bolttorrent.exe -Only air,intake,settin
 tools\gpui-film.ps1 -Exe target\release\bolttorrent.exe -Name menu -Act "800 menu 400,420; 1600 key escape"
 ```
 
+Every text of the window has to fit its place in each language, at the smallest and the default size, with 100%
+and 125% text. The tests of `crates/bolttorrent_desktop/src/input_tests/fit.rs` lay out every page, dialog, tab and menu
+and name each text that is cut off, leaves its box or lies over another. The top of that file says how a new view
+or language gets in, and what to do about a failure. `node tools/webui-shots.mjs` does the same for the Web UI in a
+headless Chrome or Edge and saves the pictures.
+
 For layout changes, run `tools\gpui-languages.ps1 -Exe target\release\bolttorrent.exe` on Windows.
 It captures the settings pages and common dialogs in English and Russian, in both looks, at 960 × 640
 with 125% text. Use `-Quick` for the file check setting, download prompts and startup list.

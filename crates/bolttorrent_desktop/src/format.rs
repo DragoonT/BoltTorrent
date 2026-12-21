@@ -35,6 +35,16 @@ fn weekdays() -> &'static [&'static str; 7] {
     }
 }
 
+/// The words of this file: units, months and weekdays, which `L` does not see.
+#[cfg(test)]
+pub fn words() -> Vec<&'static str> {
+    let units = match lang() {
+        Lang::En => ["B", "KB", "MB", "GB", "TB", "PB", "/s", "s", "min", "h", "d", "at"],
+        Lang::Ru => ["Б", "КБ", "МБ", "ГБ", "ТБ", "ПБ", "/с", "с", "мин", "ч", "дн", "в"],
+    };
+    [&units[..], months(), weekdays()].concat()
+}
+
 /// `Number.prototype.toFixed`: an exact tie rounds up there, to even in Rust's formatter.
 fn to_fixed(v: f64, digits: usize) -> String {
     const MORE: usize = 25;

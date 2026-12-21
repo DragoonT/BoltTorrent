@@ -35,9 +35,13 @@ if (-not $Quick) {
 Add-Type -AssemblyName System.Drawing
 $profileDir = Join-Path ([IO.Path]::GetTempPath()) ("bolt-shots-" + [guid]::NewGuid())
 $savedAppData = $env:APPDATA
+# The window's languages by their names in window.json: a new one is captured by itself.
+$source = Get-Content -Raw -Encoding UTF8 (Join-Path $PSScriptRoot "..\crates\bolttorrent_desktop\src\i18n.rs")
+$langs = @([regex]::Matches($source, 'Lang::\w+ => "([\w-]+)"') | ForEach-Object { $_.Groups[1].Value })
+if ($langs.Count -lt 2) { throw "The languages of the window are not found in i18n.rs" }
 try {
     $env:APPDATA = (New-Item -ItemType Directory -Path $profileDir).FullName
-    foreach ($lang in "en", "ru") {
+    foreach ($lang in $langs) {
         $views = [ordered]@{}
         foreach ($look in "tablo", "classic") {
             foreach ($case in $cases.Keys) {

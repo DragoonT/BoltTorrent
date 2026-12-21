@@ -13,7 +13,8 @@ param(
     [string[]]$Only = @(),
     [int]$Width = 1200,
     [int]$Height = 820,
-    [ValidateSet("en", "ru")][string]$Lang = "en",
+    # One of the window's languages (`Lang` in i18n.rs); it says itself when it has no such one.
+    [string]$Lang = "en",
     [int]$DelayMs = 1500,
     [int]$TimeoutSec = 40,
     # Views of the caller's own, added to the table below: name -> "a=b&c=d", as there
