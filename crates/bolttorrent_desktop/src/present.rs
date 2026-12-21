@@ -293,6 +293,11 @@ pub fn line(t: &Torrent, queue_no: Option<u32>) -> String {
         // The chip says what is going on; the line keeps the numbers: nothing is lost while it
         // waits to be loaded.
         StateName::WaitingAdapter | StateName::WaitingNetwork | StateName::Loading => {
+            // Nothing else in the row says it waits to be loaded: its word first, as a check
+            // waiting its turn has («ждёт проверки · …»).
+            if t.state == StateName::Loading {
+                parts.push(state_word(t).to_owned());
+            }
             parts.push(if t.finished {
                 l2(
                     format!("downloaded · shared {c}"),
@@ -1256,6 +1261,20 @@ mod tests {
         // Paused, the torrent is not being checked: the details say so instead.
         t.state = StateName::Paused;
         assert_eq!(check_now(&t), None);
+    }
+
+    /// A download not loaded yet at a start says so in its row, as one waiting for its check does,
+    /// and keeps what it had: its share is known, unlike that of a check that has not run.
+    #[test]
+    fn a_download_waiting_to_load_says_so_and_keeps_its_numbers() {
+        let _g = TEST_LOCK.lock();
+        set_lang(Lang::En);
+        let mut t = crate::views::list::sort::tests::torrent("a", Kind::Intake, StateName::Loading);
+        (t.selected_bytes, t.progress_bytes) = (922 << 20, 378 << 20);
+        assert_eq!(line(&t, None), "waiting to load · 378\u{a0}MB of 922\u{a0}MB");
+        set_lang(Lang::Ru);
+        assert_eq!(line(&t, None), "ждёт загрузки · 378\u{a0}МБ из 922\u{a0}МБ");
+        set_lang(Lang::En);
     }
 
     /// A check that waits for its turn, or was paused midway, shows no share of the files: not
