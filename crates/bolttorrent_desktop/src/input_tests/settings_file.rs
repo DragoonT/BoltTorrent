@@ -137,6 +137,8 @@ fn an_import_goes_on_without_its_dialog(cx: &mut TestAppContext) {
     w.tick_until("the toast", |w| {
         w.read(|m| m.toasts.iter().any(|t| t.text.contains("45")))
     });
+    let said = w.read(|m| m.toasts.last().unwrap().text.clone());
+    assert!(!said.contains("..") && said.matches(". ").count() >= 3, "{said}");
 }
 
 /// What came in window.json shows at once; what is of this window alone stays.

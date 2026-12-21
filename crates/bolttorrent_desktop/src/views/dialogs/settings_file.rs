@@ -328,9 +328,10 @@ impl SettingsFileView {
                     let lines = words::outcome(&done);
                     let bad = lines.iter().any(|(bad, _)| *bad);
                     let tone = if bad { ToastTone::Error } else { ToastTone::Ok };
-                    let text = lines.into_iter().map(|(_, l)| l).collect::<Vec<_>>().join(" ");
+                    let said = std::iter::once(L("Settings imported", "Настройки импортированы"))
+                        .chain(lines.iter().map(|(_, l)| l.trim_end_matches('.')));
                     m.toast(
-                        format!("{}. {text}", L("Settings imported", "Настройки импортированы")),
+                        said.collect::<Vec<_>>().join(". "),
                         tone,
                         (!bad).then_some(10),
                         None,
