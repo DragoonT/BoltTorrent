@@ -9,6 +9,10 @@ commit that makes the change; tools/release.ps1 gives it the version and the dat
 its cover and a link to its story (docs/releases), then the items under "###" headings. bolttorrent-sign puts the
 items into the signed update file. -->
 
+## Next
+
+- On macOS, the Dock icon now shows a bright yellow bolt against the dark background in Dark Mode.
+
 ## 2.5.0 — 2026-12-21
 
 ### New
