@@ -1,4 +1,6 @@
-"""Night: one night shift (a mug that keeps you up), thirty nights (an owl)."""
+"""Night: one night shift (a mug that keeps you up), thirty nights (an owl).
+
+The sleepy moon falls into the coffee and comes up wide awake; the owl turns its head right round."""
 from functools import cache
 
 from acting import *  # noqa: F403
@@ -19,15 +21,6 @@ def crescent(cx, cy, R, bite=0.62, rot=0.0):
 
 
 LEAFY = enamel("#4cae44")
-
-
-COFFEE = "#4a210b"
-
-
-COFFEE = "#4a210b"
-
-
-COFFEE = "#4a210b"
 
 
 COFFEE = "#4a210b"
@@ -261,105 +254,221 @@ def night_shift(t):
     spark(t, 132, 92, 146, 34, dur=32)
 
 
+PLUME = Mat(["#34458f", "#5568b8", "#34458f"], ["#ffffff", "#dfe8ff", "#a9bcf2"], "#ffffff", "#5f78c8")
+WING = Mat(["#27357c", "#3f55b4", "#27357c"], ["#93aefc", "#5b79e6", "#3a50b8"], "#dbe5ff", "#2c3c94")
+
+
 @trophy("night_owl", fit=(0.97, (256, 490)))
-def owl(t):
-    ground(t, y=484, r=120, o=24)
-    moon = t.layer("moon", pivot=(256, 190))
-    glow(moon, (256, 200), 240, "#b9ccff", 0.4)
-    moon.fill(ell(256, 200, 196), rad((220, 150), 290, (0, "#4a5fa8"), (0.6, "#2f3f7d"), (1, "#222e60")), o=85)
-    moon.stroke(ell(256, 200, 192), "#8aa0e0", 5, o=50)
-    for i, (x, y, r) in enumerate(((104, 130, 5), (410, 110, 6), (140, 290, 4), (398, 270, 4), (330, 40, 5), (184, 46, 4))):
-        g = moon.group(pivot=(x, y), s=B(lambda f, i=i: (70 + 50 * math.sin(TAU * (2 * f / END + i * 0.3)),) * 2, 6))
-        g.fill(spark_path(r * 3).move(x, y), "#e9f0ff")
+def night_owl(t):
+    """The owl's head goes right round on a body that does not stir; then it ruffles up into a ball, shakes and smooths down."""
+    HX, HY, HW, HH = 256, 160, 121, 93
+    puffed, smooth_ = 104, 134
+    yaw = cache(keyed((0, 0), (10, 0), (23, -27, "go"), (43, 172), (52, 187, "go"), (74, 380), (83, 355), (92, 360), (END, 360)))
+    puff = cache(keyed((0, 0), (91, 0), (101, -0.10, "out"), (108, 1.12), (114, 0.94), (120, 1), (smooth_, 0.97, "io"), (150, -0.07), (158, 0.02), (165, 0), (END, 0)))
+    shake = (lambda f: math.sin((f - 108) * 0.72) * during(f, 107, smooth_ + 8, 7))
+    breath = (lambda f: math.sin(TAU * 2 * f / END) * (1 - during(f, 90, 160, 10)))
+    down = cache(keyed((0, 0), (90, 0), (101, 0.17, "out"), (108, -0.07), (115, 0.015), (122, 0), (smooth_ + 2, 0), (148, 0.05), (158, -0.015), (166, 0), (END, 0)))
+
+    halo(t, (256, 232), 236, "#8fa6ff", 0.30, beat=lambda f: 1 + 0.06 * math.sin(TAU * f / END) + 0.10 * during(f, 104, 140, 10))
+    for i, (x, y, r) in enumerate(((66, 126, 15), (448, 96, 18), (462, 236, 11), (48, 262, 10))):
+        g = t.layer("star", pivot=(x, y), s=B(lambda f, i=i: (82 + 24 * math.sin(TAU * (2 * f / END + i * 0.27)) - 80 * during(f, 103, 146, 7) * (i > 1),) * 2, 4), r=B(lambda f, i=i: 12 * math.sin(TAU * (f / END + i * 0.3)), 6))
+        g.fill(spark_path(r * 1.5, 0.3).move(x, y), "#e4ebff")
+    ground(t, y=486, r=120, o=22)
+
+    root = pose(t, "owl", None, (256, 436), r=lambda f: 1.9 * shake(f), squash=lambda f: down(f) + 0.012 * breath(f), lean=lambda f: 0.02 * shake(f + 1))
+    tail = t.layer("tail", root, pivot=(256, 420), r=B(lambda f: -7 * shake(f - 2), 2), s=B(lambda f: (100 + 45 * max(0, puff(f)), 100), 3))
+    for dx in (-24, 24, 0):
+        p = poly((256 + dx - 17, 410), (256 + dx + 17, 410), (256 + dx * 1.2 + 16, 488, 15), (256 + dx * 1.2 - 16, 488, 15), r=3)
+        tail.stroke(p, WING.dark, 14)
+        body(tail, p, WING, w=6, edge=4)
+
     wood = enamel("#8a5a34")
-    aurora(t, 200, 190, "#8faeff")
-    br = t.layer("branch")
+    dip = (lambda f: 1.6 * during(f, 97, 104, 4) - 1.2 * settle(f, 106, 1, 16, 0.09) * smooth((f - 105) / 3) * calm(f))
+    br = t.layer("branch", pivot=(48, 446), r=B(dip, 2))
     b = spline((48, 440), (150, 428), (256, 436), (372, 426), (468, 438), (470, 458), (372, 452), (256, 464), (150, 456), (50, 464))
-    tw = spline((390, 432), (424, 396), (440, 388), (444, 402), (420, 436))
+    tw = spline((390, 432), (430, 402), (448, 394), (452, 408), (424, 438))
     for p in (tw, b):
         br.stroke(p, wood.dark, 16)
         body(br, p, wood, ang=84, w=6, edge=5)
-    for x, y, a in ((446, 376, 38), (84, 424, -30)):
-        q = leaf(x, y + 10, a, 44, 26)
-        br.stroke(q, LEAFY.dark, 13)
-        body(br, q, LEAFY, w=5, edge=3)
-    breath = (lambda f: math.sin(TAU * 2 * f / END))
-    ruff = (lambda f: smooth((f - 100) / 8) * (1 - smooth((f - 136) / 14)))
-    root = t.null("owl", pivot=(256, 436), s=B(lambda f: (100 + 1.4 * breath(f) + 4 * ruff(f), 100 - 1.2 * breath(f) - 2 * ruff(f)), 4))
-    sil = SILVER
-    tail = t.layer("tail", root)
-    for dx in (-22, 0, 22):
-        p = poly((256 + dx - 15, 424), (256 + dx + 15, 424), (256 + dx * 1.2 + 14, 488, 13), (256 + dx * 1.2 - 14, 488, 13), r=3)
-        tail.stroke(p, sil.dark, 13)
-        body(tail, p, sil, w=5, edge=4)
+    for i, (x, y, a) in enumerate(((452, 396, 34), (84, 434, -30))):
+        g = br.group(pivot=(x, y), r=B(lambda f, i=i: 3 * math.sin(TAU * (f / END + 0.3 * i)) + 13 * settle(f, 106 + 2 * i, 1, 18, 0.07) * smooth((f - 104) / 4) * calm(f), 3))
+        q = leaf(x, y, a, 46, 27)
+        g.stroke(q, LEAFY.dark, 13)
+        body(g, q, LEAFY, w=5, edge=3)
+
+    # The body: smooth, or a ball of feathers. The ball waits, small, behind the belly.
+    def ball_of(n, rx, ry, deep=0.80):
+        pts = []
+        for i in range(2 * n):
+            a = TAU * i / (2 * n) - math.pi / 2
+            a += 0.10 * math.cos(a)
+            q = (1.0 + 0.04 * math.sin(2.4 * i)) if i % 2 else deep
+            pts.append((256 + rx * q * math.cos(a), 300 + ry * q * math.sin(a)))
+        return spline(*pts, k=0.42)
+
+    def big(f, least=0.30):
+        p = max(0.0, puff(f))
+        return 100 * lerp(least, 1, p), 100 * lerp(least, 1, p)
     bd = t.layer("body", root)
-    shape = spline((256, 120), (342, 152), (376, 262), (362, 372), (304, 432), (208, 432), (150, 372), (136, 262), (170, 152))
-    bd.stroke(shape, sil.dark, 16)
-    bd.fill(shape, lin((136, 160), (376, 200), *round_bands(sil)))
-    bd.fill(shape, lin((256, 200), (256, 440), (0, "#1d2740", 0), (1, "#1d2740", 0.5)))
-    bd.stroke(shape, sil.dark, 8)
-    belly = t.layer("belly", root)
-    bel = spline((256, 244), (318, 262), (330, 336), (300, 408), (256, 424), (212, 408), (182, 336), (194, 262))
-    belly.clip(bel)
-    belly.fill(bel, lin((256, 240), (256, 424), "#f7faff", "#dfe7f2", "#aab7cc"))
-    for r in range(5):
-        for c_ in range(-3, 4):
-            x = 256 + c_ * 34 + (17 if r % 2 else 0)
-            y = 282 + r * 30
-            p = Path([(x - 17, y - 8) * 3, (x, y + 19, x - 16, y + 14, x + 16, y + 14), (x + 17, y - 8) * 3], False)
-            belly.stroke(p, "#7685a3", 5.5)
-            belly.stroke(p.move(0, -5), "#ffffff", 3, o=85)
-    bel2 = t.layer("belly edge", root)
-    bel2.stroke(bel, "#5c6a86", 5, o=70)
+    m = spline(*[(256 + 98 * math.copysign(abs(math.cos(a)) ** 0.86, math.cos(a)) * (1 - 0.10 * math.sin(a)), 298 + 138 * math.copysign(abs(math.sin(a)) ** 0.9, math.sin(a)))
+                 for a in (TAU * i / 12 for i in range(12))])
+    bd.stroke(m, PLUME.dark, 17)
+    bd.fill(m, lin((256, 130), (256, 450), "#c9d6fb", "#9fb3ee", "#7088d6"))
+    back = t.layer("ruff back", root, pivot=(256, 340), s=B(big, 2, 90, 166), r=B(lambda f: 2.5 * shake(f - 1), 2, 104, 146), ip=100, op=152)
+    m = ball_of(15, 212, 166, 0.84).move(0, 4)
+    back.stroke(m, PLUME.dark, 17)
+    back.fill(m, lin((256, 140), (256, 450), "#9fb3ee", "#7088d6", "#4d66bf"))
+    bel = spline((256, 236), (312, 256), (326, 336), (298, 408), (256, 424), (214, 408), (186, 336), (200, 256))
+    bits = [Path([(x - 13, y - 7) * 3, (x, y + 11, x - 11, y + 9, x + 11, y + 9), (x + 13, y - 7) * 3], False)
+            for r, n in enumerate((2, 3, 4, 3, 2)) for x, y in ((256 + 32 * (c - (n - 1) / 2), 284 + 27 * r) for c in range(n))]
+
+    def draw_belly(t0, t1):
+        g = t.layer("belly", root, pivot=(256, 330), s=B(lambda f: (100 + 38 * puff(f), 100 + 7 * puff(f)), 2, 90, 166), ip=t0, op=t1)
+        if t0:
+            # The one before the wings comes out from between them, and goes back there.
+            def gap(f):
+                w = 45 + 120 * max(0, puff(f))
+                return poly((256 - w, 200), (256 + w, 200), (256 + w, 460), (256 - w, 460))
+            g.clip(Morph(gap, 1, t0, t1))
+        g.stroke(bel, "#7f95dc", 9)
+        g.fill(bel, lin((256, 236), (256, 424), "#fffdf6", "#fbeed6", "#e6c79c"))
+        g.stroke(bits, "#b98a5a", 6.5)
+    draw_belly(0, END)
+
+    # Wings: three long feathers under a short cover, opening like a fan.
     for s in (-1, 1):
-        w = t.layer("wing", root, pivot=(256 + s * 106, 236), r=B(lambda f, s=s: s * (-3 * breath(f) - 34 * ruff(f) * (0.75 + 0.25 * math.sin(TAU * f / 12))), 2))
-        base = [(256 + s * 92, 214), (256 + s * 132, 240), (256 + s * 146, 312), (256 + s * 122, 392), (256 + s * 96, 420, 0), (256 + s * 92, 350), (256 + s * 80, 280)]
-        p = spline(*base)
-        w.stroke(p, sil.dark, 16)
-        body(w, p, sil, w=6, edge=6, ang=40)
-        for k in range(3):
-            q = spline((256 + s * 86, 296 + k * 36), (256 + s * 110, 314 + k * 34), (256 + s * (136 - k * 8), 300 + k * 34), closed=False)
-            w.stroke(q, sil.dark, 6, o=75)
-            w.stroke(q.move(0, -5), "#ffffff", 3, o=70)
+        px, py = 256 + s * 83, 222
+        for k, (long, rest, fan) in enumerate(((178, -4, 37), (190, 0, 26), (188, 5, 14), (118, 0, 24))):
+            def way(f, s=s, rest=rest, fan=fan, k=k):
+                p = puff(max(0, f - (1 if k < 3 else 0)))
+                return s * (rest - fan * p - (4 - 0.5 * k) * during(f, 106, smooth_ + 6, 6) * math.sin(f * 0.72 + 0.7 * k))
+            w = t.layer("wing", root, pivot=(px, py), r=B(way, 2, 90, 168), d=B(lambda f, s=s: (s * 34 * max(0, puff(f)), -4 * max(0, puff(f))), 2, 90, 168))
+            fe = spline(*[(px + s * x, py + y) for x, y in ((-20, 2), (8, -16), (34, 14), (40, long * 0.5), (26, long * 0.86), (6, long), (-12, long * 0.84), (-24, long * 0.45))])
+            w.stroke(fe, WING.dark, 15)
+            body(w, fe, WING, w=6, edge=5, ang=66)
+            if k == 3:
+                rows = [spline(*[(px + s * x, py + y) for x, y in ((-14, y0), (-2, y0 + 14), (10, y0 + 2), (20, y0 + 13), (32, y0 - 4))], closed=False) for y0 in (30, 60)]
+                w.stroke(rows, WING.dark, 5.5, o=75)
+                w.stroke([q.move(0, -5) for q in rows], "#c3d2ff", 3, o=80)
+            else:
+                w.stroke(spline((px + s * 10, py + 40), (px + s * 12, py + long * 0.6), (px + s * 6, py + long - 18), closed=False), WING.dark, 4.5, o=55)
+    # In front of the wings it is all chest.
+    ruff = (lambda f: 2.2 * shake(f + 1))
+    chest = t.layer("ruff", root, pivot=(256, 340), s=B(lambda f: big(f, 0.16), 2, 90, 166), r=B(ruff, 2, 104, 146), ip=102, op=147)
+    m = ball_of(11, 158, 140)
+    chest.stroke(m, PLUME.dark, 17)
+    chest.fill(m, lin((190, 170), (300, 440), "#ffffff", "#e6edff", "#a9bcf2"))
+    draw_belly(102, 147)
     for s in (-1, 1):
-        for k in (-1, 0, 1):
-            f_ = t.layer("claw", root) if k == -1 else f_
-            q = ell(256 + s * 40 + k * 15, 438, 9.5, 14)
-            f_.stroke(q, GOLD.dark, 12)
+        f_ = t.layer("claw", root)
+        for k in (-1, 1, 0):
+            q = ell(256 + s * 42 + k * 16, 440, 10.5, 15)
+            f_.stroke(q, GOLD.dark, 13)
             body(f_, q, GOLD, w=4, edge=0.1, hi=0, lo=0)
-    # The head turns on one side to hear better.
-    tilt = keyed((0, 0), (18, 0), (42, -21), (84, -21), (104, 8), (124, 0), (END, 0))
-    head = t.null("head", root, pivot=(256, 190), r=B(lambda f: tilt(f), 3), d=B(lambda f: (tilt(f) * 0.5, abs(tilt(f)) * 0.2 - 6 * ruff(f)), 3))
+
+    def fluff(g, i):
+        k = 0.85 + 0.25 * (i % 3) / 2
+        q = spline((0, 21, 0), (10, 5), (11, -13), (1, -24), (-9, -14), (-10, 4)).scale(k, c=(0, 0))
+        quill = spline((-4 * k, 33 * k), (0, 20 * k), (1, -10 * k), closed=False)
+        g.stroke(quill, PLUME.dark, 9)
+        g.stroke(q, PLUME.dark, 10)
+        g.fill(q, lin((0, -22), (0, 20), "#ffffff", "#e6edff", "#b4c5f5"))
+        g.stroke(quill, "#7f95dc", 3.4)
+    burst(t, None, (256, 230), 8, 103, fluff, power=218, up=0.86, spread_=236, dur=56, seed=4, stagger=0.6, fall=0.35, turn=170)
+
+    # ---- the head: a ball that turns ---------------------------------------------------------------
+    head = pose(t, "head", root, (256, 236), d=lambda f: (0, -9 * during(f, 12, 92, 12) + 90 * down(f) + 30 * max(0, puff(f)) - 2 * breath(f)),
+                r=lambda f: -10 * shake(f - 1.5) + 4 * during(f, 12, 26, 8) - 5 * during(f, 70, 88, 9), k=lambda f: 1 + 0.09 * max(0, puff(f)), squash=lambda f: 0.5 * down(f))
+
+    def half(y):
+        """How wide the head is, y above or below its middle."""
+        return HW * max(0.0, 1 - abs(y / HH) ** 2.5) ** (1 / 2.5)
+
+    def on(f, x, y, back=0):
+        """A point of the face, or of the nape, where the turn has taken it; past the edge it waits there."""
+        a0 = math.degrees(math.asin(clamp(x / max(1, half(y)), -1, 1)))
+        a = (a0 + yaw(f) + back + 180) % 360 - 180
+        a = math.radians(clamp(a, -90, 90))
+        return HX + half(y) * math.sin(a), HY + y + 9 * (math.cos(a) - math.cos(math.radians(a0)))
+    cos = (lambda f, a=0: math.cos(math.radians(yaw(f) + a)))
+    sin = (lambda f, a=0: math.sin(math.radians(yaw(f) + a)))
+    T0, T1 = 8, 94
+
+    # An ear tuft: one shape, carried round and leaning out from the middle.
+    ear, inner = (spline((HX - 25 * k, HY - 54), (HX - 15 * k, HY - 92), (HX, HY - 130 + 26 * (1 - k), 0), (HX + 15 * k, HY - 92), (HX + 25 * k, HY - 54), (HX, HY - 54 + 16 * k)) for k in (1, 0.5))
+    front = {s: B(lambda f, s=s: 100 if cos(f, 52 * s) >= 0 else 0, 1) for s in (-1, 1)}
+    behind = {s: B(lambda f, s=s: 0 if cos(f, 52 * s) >= 0 else 100, 1) for s in (-1, 1)}
+
+    def tuft(g, s, o):
+        return g.group(pivot=(HX, HY - 54), d=B(lambda f: (82 * sin(f, 52 * s), 7 * cos(f, 52 * s)), 2, T0, T1), r=B(lambda f: 17 * sin(f, 52 * s), 2, T0, T1),
+                       s=B(lambda f: (100 * (0.62 + 0.38 * abs(cos(f, 52 * s))), 100), 2, T0, T1), o=o)
+    h = t.layer("head back", head)
+    for s in (-1, 1):
+        g = tuft(h, s, behind[s])
+        g.stroke(ear, PLUME.dark, 25)
+        g.fill(ear, lin((HX, HY - 128), (HX, HY - 34), "#465fc4", "#6680dc", "#7f98ee"))
+
+    def beak(f):
+        c, n = cos(f), sin(f)
+        x, w_, tip_ = HX + 112 * n, 18 * max(abs(c), 0.62), HX + 141 * n
+        y = HY + 6 * (c - 1)
+        return Path([(x, y - 2, x - w_ * 0.6, y, x + w_ * 0.6, y), (lerp(x, tip_, 0.5) + w_, y + 23, lerp(x, tip_, 0.3) + w_ * 1.1, y + 10, lerp(x, tip_, 0.7) + w_ * 0.8, y + 38),
+                     (tip_, y + 58, tip_ + 4, y + 52, tip_ - 4, y + 52), (lerp(x, tip_, 0.5) - w_, y + 23, lerp(x, tip_, 0.7) - w_ * 0.8, y + 38, lerp(x, tip_, 0.3) - w_ * 1.1, y + 10)])
+    bill = Morph(beak, 2, T0, T1)
+
+    def draw_beak(g):
+        g.stroke(bill, GOLD.dark, 15)
+        g.fill(bill, lin((HX, HY), (HX, HY + 58), "#ffe564", "#ffb010", "#e06d08"))
+        g.stroke(bill.inset(5), lin((HX, HY), (HX, HY + 44), (0, "#fffbd0", 0.95), (1, "#fffbd0", 0)), 4)
+    draw_beak(h.group(o=B(lambda f: 0 if cos(f) >= 0 else 100, 1)))
+
+    ball = spline(*[(HX + HW * math.copysign(abs(math.cos(a)) ** 0.8, math.cos(a)), HY + HH * math.copysign(abs(math.sin(a)) ** 0.8, math.sin(a))) for a in (TAU * i / 16 for i in range(16))])
     h = t.layer("head", head)
-    hs = spline((132, 64, 0), (190, 92), (256, 100), (322, 92), (380, 64, 0), (376, 132), (374, 196), (330, 254), (256, 270), (182, 254), (138, 196), (136, 132))
-    h.stroke(hs, sil.dark, 16)
-    h.fill(hs, lin((136, 80), (376, 120), *round_bands(sil)))
-    h.stroke(hs.inset(7), lin((136, 70), (330, 250), (0, "#ffffff", 1), (0.6, "#ffffff", 0)), 5)
     for s in (-1, 1):
-        ear = spline((256 + s * 112, 82, 0), (256 + s * 76, 98), (256 + s * 58, 108), (256 + s * 94, 118))
-        h.fill(ear, "#5c6a86", o=80)
-    h.stroke(hs, sil.dark, 8)
-    disc = spline((256, 140), (300, 116), (350, 140), (360, 194), (316, 240), (256, 232), (196, 240), (152, 194), (162, 140), (212, 116))
-    h.stroke(disc, "#5c6a86", 7)
-    h.fill(disc, lin((160, 110), (350, 240), "#ffffff", "#eef3f9", "#c6d1e0"))
-    blink = (lambda f: 1 - smooth((f - 60) / 4) * (1 - smooth((f - 66) / 5)) - smooth((f - 150) / 4) * (1 - smooth((f - 156) / 5)))
+        tuft(h, s, front[s]).stroke(ear, PLUME.dark, 25)
+    h.stroke(ball, PLUME.dark, 25)
+    h.fill(ball, lin((HX, HY - HH), (HX, HY + HH), (0, "#a9bdf8"), (0.3, "#dbe5ff"), (0.62, "#f4f7ff"), (1, "#9db2ee")))
     for s in (-1, 1):
-        x, y = 256 + s * 53, 178
-        wide = (lambda f: 1 + 0.10 * ruff(f))
-        e = t.layer("eye", head, pivot=(x, y), s=B(lambda f: (100 * wide(f), 100 * wide(f) * max(blink(f), 0.05)), 2))
-        e.fill(ell(x, y, 47), "#27314a")
-        e.fill(ell(x, y, 40), rad((x - 8, y - 12), 56, (0, "#fff8b0"), (0.45, "#ffd02e"), (1, "#f08a0c")))
-        e.stroke(ell(x, y, 33), "#d8700a", 3, o=55)
-        e = e.group(d=K((0, (0, 0)), (21, (-6, 2)), (40, (-6, 2)), (54, (5, -4)), (107, (5, -4)), (132, (0, 0))))
-        e.fill(ell(x + s * -3, y, 22), "#14121f")
-        e.fill(ell(x - 13, y - 14, 10.5), "#ffffff")
-        e.fill(ell(x + 9, y + 12, 5), "#ffffff", o=85)
-    bk = t.layer("beak", head)
-    p = Path([(256, 182, 244, 184, 268, 184), (274, 206, 276, 194, 270, 220), (256, 240, 260, 234, 252, 234), (238, 206, 242, 220, 236, 194)])
-    bk.stroke(p, GOLD.dark, 14)
-    body(bk, p, GOLD, w=5, edge=4)
-    for a, b in ((14, 48), (124, 162)):
-        shine(h, hs, hs.bbox(), a, b, 0.6)
-    spark(t, 172, 104, 4, 42, parent=head)
-    spark(t, 352, 330, 74, 38, parent=root)
-    spark(t, 338, 108, 132, 38, parent=head)
+        g = tuft(h, s, front[s])
+        g.fill(ear, lin((HX, HY - 128), (HX, HY - 34), "#5b79e6", "#7f98ee", "#a9bdf8"))
+        g.group(o=B(lambda f, s=s: 100 * clamp(3 * cos(f, 52 * s) - 0.6), 3)).fill(inner, "#3c52b2")
+    # The nape: rows of feathers, no face.
+    nape = h.group(o=B(lambda f: 100 if cos(f, 180) > -0.62 else 0, 1))
+    nape.fill(Morph(lambda f: spline(*[on(f, x, y, 180) for x, y in ((0, -70), (54, -62), (92, -22), (90, 24), (52, 66), (0, 80), (-52, 66), (-90, 24), (-92, -22), (-54, -62))]), 2, 24, 72),
+              lin((HX, HY - 70), (HX, HY + 80), "#8fa8f2", "#7690e6", "#5b75d2"))
+    rows = [Morph(lambda f, y=y, e=e, n=n: spline(*[(*on(f, e * (2 * j / (2 * n) - 1), y + (15 if j % 2 else 0), 180), *(() if j % 2 else (0,))) for j in range(2 * n + 1)], closed=False), 2, 24, 72)
+            for y, e, n in ((-44, 54, 3), (-16, 80, 4), (12, 80, 4), (40, 58, 3))]
+    nape.stroke(rows, "#34458f", 6, o=B(lambda f: 100 * clamp(3 * cos(f, 180) - 0.2), 2, 24, 72))
+
+    face = t.layer("face", head, o=B(lambda f: 100 if cos(f) > -0.72 else 0, 1)).clip(ball)
+    disc = Morph(lambda f: spline(*[on(f, x, y) for x, y in ((0, -38), (46, -60), (92, -40), (104, 12), (64, 62), (0, 66), (-64, 62), (-104, 12), (-92, -40), (-46, -60))]), 2, T0, T1)
+    face.stroke(disc, "#6a80cc", 9)
+    face.fill(disc, lin((HX - 90, HY - 60), (HX + 90, HY + 66), "#ffffff", "#f3f6ff", "#cdd9f8"))
+    h = t.layer("head light", head)
+    h.stroke(ball.inset(8), lin((HX - 110, HY - 90), (HX + 90, HY + 80), (0, "#ffffff", 0.95), (0.5, "#ffffff", 0)), 5)
+
+    # Eyes lead: they look where the head will go.
+    look = K((0, (0, 0)), (6, (0, 0), "out"), (12, (-10, 1)), (24, (-10, 1), "go"), (32, (10, 0)), (74, (10, 0)), (84, (-7, 0)), (94, (0, 0)), (100, (0, 5)), (138, (0, 0)), (END, (0, 0)))
+    squeezed = (lambda f: 103 <= f < 137)
+    for i, s in enumerate((-1, 1)):
+        blink = 153 + 11 * i
+        lid = keyed((0, 1), (11, 1), (15, 0.08), (20, 1.08), (28, 1), (93, 1), (103, 0.3), (136, 0.2, "out"), (142, 1.12), (148, 1), (blink, 1), (blink + 3, 0), (blink + 6, 0), (blink + 11, 1.04), (END, 1))
+        a0 = math.degrees(math.asin(52 / half(0))) * s
+
+        def place(f, a0=a0):
+            return HX + half(0) * sin(f, a0), HY - 1 + 9 * (cos(f, a0) - cos(0, a0))
+        e = t.layer("eye", head, pivot=(0, 0), d=B(place, 2), s=B(lambda f, a0=a0: (100 * max(0.02, cos(f, a0)) / math.cos(math.radians(a0)), 100), 2), o=B(lambda f, a0=a0: 100 if cos(f, a0) > 0.04 else 0, 1))
+        open_ = e.group(s=B(lambda f, lid=lid: (100 * min(1.08, 0.94 + 0.06 * lid(f)), 100 * max(0.08, lid(f))), 1), o=B(lambda f, lid=lid: 0 if squeezed(f) or lid(f) < 0.14 else 100, 1))
+        open_.fill(ell(0, 0, 47), "#232c5c")
+        open_.fill(ell(0, 0, 39.5), rad((-8, -12), 56, (0, "#fff8b0"), (0.45, "#ffd02e"), (1, "#f08a0c")))
+        open_.stroke(ell(0, 0, 32), "#d8700a", 3, o=55)
+        pu = open_.group(d=look, s=K((0, (100, 100)), (10, (100, 100)), (22, (82, 82)), (74, (82, 82)), (90, (108, 108)), (137, (70, 70)), (150, (112, 112)), (168, (100, 100)), (END, (100, 100))))
+        pu.fill(ell(-2 * s, 0, 22.5), "#14121f")
+        pu.fill(ell(-12, -12, 10.5), "#ffffff")
+        pu.fill(ell(9, 12, 5), "#ffffff", o=85)
+        e.group(o=B(lambda f, lid=lid: 100 if lid(f) < 0.14 and not squeezed(f) else 0, 1)).stroke(arc(0, -4, 32, 17, 12, 168, 4), "#232c5c", 11)
+        e.group(o=B(lambda f: 100 if squeezed(f) else 0, 1)).stroke(poly((s * 24, -23), (-s * 20, 0), (s * 24, 23), closed=False, r=3), "#232c5c", 12)
+    draw_beak(t.layer("beak", head, o=B(lambda f: 100 if cos(f) >= 0 else 0, 1)))
+
+    spark(t, 172, 98, 0, 40, parent=head, dur=26)
+    spark(t, 350, 320, 160, 34, parent=root, dur=19)
