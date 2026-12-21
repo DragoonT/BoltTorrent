@@ -1,7 +1,7 @@
 """Two years, three years, ten torrents saved, a hundred nights."""
 from art import trophy
 from art.beasts import drop, part, sea, sway
-from art.nature import Few, Sparse, buoy, clump, cloud, limb, okmix, tween, wood
+from art.nature import BUOY_RED, BUOY_WHITE, Few, Sparse, buoy, clump, cloud, limb, okmix, tween, wood
 from acting import *  # noqa: F403
 
 
@@ -445,96 +445,203 @@ def golden_tree(t):
     spark(t, 256, 60, home + 32, 38, parent=tree, tint="#fff0a0", dur=34)
 
 
-@trophy("rescuer_10", fit=(0.88, (252, 256)))
+@trophy("rescuer_10", fit=(0.9, (252, 250)))
 def helicopter(t):
-    """The life-ring had to learn to fly."""
+    """The life-ring had to learn to fly. A hard turn, and the smallest passenger is out of the door; the ring
+    swings round under it, catches it, and it is wound up and home."""
     red, steel = enamel("#ee3340"), SILVER
     white = Mat(red.line, ["#ffffff", "#f2f5fb", "#cfd8e8"], "#ffffff", "#8592b3")
-    for x, y, w_, t0 in ((40, 120, 90, 10), (400, 330, 80, 60), (60, 300, 70, 110)):
-        g = t.layer("wind", pivot=(0, 0), ip=t0, op=t0 + 50, d=K((t0, (60, 0), "soft"), (t0 + 50, (-60, 0))), o=K((t0, 0, "out"), (t0 + 14, 75, "in"), (t0 + 50, 0)))
-        g.stroke(poly((x, y), (x + w_, y), closed=False), "#cfe0f5", 7)
-    fly = t.null("fly", pivot=(256, 200), d=B(lambda f: (8 * math.sin(TAU * f / END), 9 * math.sin(TAU * 2 * f / END + 0.8)), 4), r=B(lambda f: -4 + 3.2 * math.sin(TAU * f / END + 0.9), 5))
-    # The rope, and the ring on it, a little behind in every swing.
-    rp = t.null("rope", fly, pivot=(236, 268), r=B(lambda f: 9 * math.sin(TAU * f / END - 0.6), 4))
-    r_ = t.layer("rope", rp)
-    r_.stroke(poly((236, 262), (236, 372), closed=False), "#5a3a18", 14)
-    r_.stroke(poly((236, 262), (236, 372), closed=False), "#f3d9a4", 5.5)
-    c = (236, 424)
-    ring_ = [ell(*c, 58), ell(*c, 28).reverse()]
-    r_.stroke(ring_, "#7a0f1c", 15)
-    r_.fill(ring_, lin((190, 380), (280, 470), "#ffffff", "#f2f5fb", "#cfd8e8"))
-    for i in range(4):
-        a0, a1 = 45 + 90 * i - 24, 45 + 90 * i + 24
-        r_.fill(join(arc(*c, 58, 58, a0, a1, 3), arc(*c, 28, 28, a1, a0, 3)), lin((190, 380), (280, 470), *red.fill))
-    r_.fill(ring_, rad(c, 58, (0.48, "#3a0a18", 0.5), (0.62, "#3a0a18", 0.05), (0.76, "#ffffff", 0.3), (0.88, "#3a0a18", 0.0), (1, "#3a0a18", 0.45)))
-    r_.stroke(arc(*c, 47, 47, 190, 286, 5), "#ffffff", 6, o=85)
-    r_.stroke(ring_, "#7a0f1c", 6)
-    part(r_, ell(236, 366, 12), GOLD, w=4, edge=0.1, hi=0, lo=0, skirt=12)
+    turn, drop_, catch, wind, hop, sit = 22, 35, 71, 102, 130, 143
+    piv = (250, 200)
+    idle = (lambda f: calm(f, 14) * (1 - during(f, turn - 10, sit + 14, 14)))
+    dx = keyed((0, 0), (turn - 10, 0), (turn, 14, "in"), (turn + 15, -20, "out"), (turn + 25, -18, "in"), (turn + 41, 19, "out"), (turn + 54, 15), (turn + 74, -10), (turn + 94, 6), (sit, 0), (END, 0))
+    dy = keyed((0, 0), (turn - 10, 0), (turn, -9, "in"), (turn + 15, 14, "out"), (turn + 27, 2), (turn + 41, -10), (catch - 2, -10, "out"), (catch + 7, 14), (catch + 20, -8), (catch + 36, 3), (hop, -4), (sit, 0, "out"), (sit + 5, 7), (sit + 14, -3), (sit + 24, 0), (END, 0))
+    bank = keyed((0, -3), (turn - 10, -3), (turn, 8, "in"), (turn + 14, -23, "out"), (turn + 24, -18, "in"), (turn + 40, 20, "out"), (turn + 54, 11), (turn + 72, -9), (turn + 90, 3), (sit, -4), (sit + 16, -2), (END - 4, -3), (END, -3))
+    near = keyed((0, 1), (turn, 1.01), (turn + 16, 0.94), (turn + 40, 0.97), (turn + 60, 1), (END, 1))
+
+    def fly_(f):
+        return dx(f) + 5 * math.sin(TAU * f / END) * idle(f), dy(f) + 7 * math.sin(TAU * 2 * f / END) * idle(f)
+
+    def world(f, x, y):
+        """Where a point of the helicopter is on the canvas."""
+        a, k, (mx, my) = math.radians(bank(f)), near(f), fly_(f)
+        u, v = (x - piv[0]) * k, (y - piv[1]) * k
+        return piv[0] + mx + u * math.cos(a) - v * math.sin(a), piv[1] + my + u * math.sin(a) + v * math.cos(a)
+
+    # The ring swings wide after every turn, a beat late, and dips when it is given something to carry.
+    swing = keyed((0, 0), (turn - 8, 0), (turn + 3, 12, "in"), (turn + 19, -62, "out"), (turn + 24, -58, "in"), (catch - 9, 56, "out"), (catch - 6, 54, "in"), (catch + 12, -50), (catch + 29, 34), (catch + 44, -15), (hop, 3), (sit, 0), (sit + 12, 9), (sit + 24, -5), (END - 2, 0), (END, 0))
+    length = keyed((0, 160), (turn + 6, 160), (turn + 20, 166), (catch, 158, "out"), (catch + 6, 180), (catch + 14, 154), (catch + 23, 164), (wind, 160), (hop - 2, 60), (sit - 2, 60, "in"), (sit + 11, 170, "out"), (sit + 18, 152), (sit + 26, 162), (END - 4, 160), (END, 160))
+    sway_ = (lambda f: swing(f) + 5 * math.sin(TAU * 2 * f / END - 0.5) * idle(f))
+    hook = (232, 270)
+
+    def ring_at(f):
+        (x, y), a, q = world(f, *hook), math.radians(sway_(f)), length(f)
+        return x - q * math.sin(a), y + q * math.cos(a)
+
+    def line(f):
+        (x, y), a, q = world(f, *hook), math.radians(sway_(f)), length(f)
+        b = a + 0.45 * math.radians(sway_(f) - sway_(max(0, f - 4)))
+        z = (x - (q - 58) * math.sin(a), y + (q - 58) * math.cos(a))
+        return spline((x, y), ((x + z[0]) / 2 - 10 * math.sin(b - a) * 2, (y + z[1]) / 2 + 4 * math.sin(a)), z, closed=False)
+    rope = t.layer("rope")
+    m = Sparse(line, 0.8)
+    rope.stroke(m, "#5a3a18", 14)
+    rope.stroke(m, "#f3d9a4", 6)
+    ring_ = t.null("ring", pivot=(0, 0), d=Few(ring_at, 0.7), r=Few(sway_, 0.5))
+    R, r = 46, 15.5
+    buoy(t, "buoy", ring_, (0, 0), R, r)
+    eye_ = t.layer("hook", ring_)
+    eye_.stroke(ell(0, -66, 9), GOLD.dark, 15)
+    eye_.stroke(ell(0, -66, 9), GOLD.fill[1], 6)
+
+    fly = t.null("fly", pivot=piv, d=B(fly_, 2), r=B(bank, 2), s=B(lambda f: (100 * near(f),) * 2, 3))
     tl = t.layer("boom", fly)
-    part(tl, poly((436, 152), (452, 84, 10), (486, 78, 10), (478, 156), r=4), red, w=6, edge=5)
-    part(tl, spline((296, 168, 0), (380, 160), (462, 138, 0), (470, 160, 0), (388, 204), (300, 246, 0), k=0.4), red, w=7, edge=6)
-    tl.fill(text("10", FONT, 26, 388, 180, -1), "#ffffff")
-    rot2 = t.layer("tail rotor", fly, pivot=(464, 112), r=K((0, 0, "lin"), (END, 360 * 9)))
-    rot2.fill(ell(464, 112, 36), "#dfe8f7", o=26)
+    part(tl, poly((432, 156), (450, 84, 10), (486, 78, 10), (478, 160), r=4), red, w=6, edge=5)
+    part(tl, spline((290, 164, 0), (380, 158), (462, 136, 0), (472, 162, 0), (388, 210), (296, 252, 0), k=0.4), red, w=7, edge=6)
+    ten = text("10", FONT, 34, 374, 186, 0)
+    tl.fill([p.rot(-7, (374, 186)) for p in ten], "#ffffff")
+    part(tl, spline((410, 158, 0), (446, 150), (470, 152, 0), (466, 168), (420, 172, 0), k=0.3), white, w=4, edge=3, skirt=11)
+    rot2 = t.layer("tail rotor", fly, pivot=(464, 108), r=K((0, 0, "lin"), (END, 360 * 9)))
+    rot2.fill(ell(464, 108, 38), "#dfe8f7", o=24)
+    rot2.stroke(ell(464, 108, 38), "#e4faff", 3, o=45)
     for a in (0, 90):
-        p = rrect(430, 106, 68, 12, 6).rot(a, (464, 112))
+        p = rrect(428, 102, 72, 12, 6).rot(a, (464, 108))
         rot2.stroke(p, steel.dark, 8)
         rot2.fill(p, "#e6edf5")
-    part(tl, ell(464, 112, 9), GOLD, w=4, edge=0.1, hi=0, lo=0, skirt=10)
+    hub2 = t.layer("tail hub", fly)
+    part(hub2, ell(464, 108, 9), GOLD, w=4, edge=0.1, hi=0, lo=0, skirt=10)
     sk = t.layer("skids", fly)
-    for x0, x1 in ((176, 160), (272, 284)):
-        sk.stroke(poly((x0, 262), (x1, 300), closed=False), steel.dark, 19)
-        sk.stroke(poly((x0, 262), (x1, 300), closed=False), steel.fill[1], 7)
-    skid = spline((86, 284), (106, 302), (150, 304), (324, 304), closed=False)
+    for x0, x1 in ((166, 150), (270, 284)):
+        sk.stroke(poly((x0, 258), (x1, 302), closed=False), steel.dark, 19)
+        sk.stroke(poly((x0, 258), (x1, 302), closed=False), steel.fill[1], 7)
+    skid = spline((78, 284), (98, 303), (146, 306), (328, 306), closed=False)
     sk.stroke(skid, steel.dark, 25)
-    sk.stroke(skid, lin((0, 294), (0, 312), *steel.fill[:6]), 11)
+    sk.stroke(skid, lin((0, 296), (0, 314), *steel.fill[:6]), 11)
+
     b = t.layer("body", fly)
-    hull = spline((206, 124), (282, 132), (326, 170), (326, 222), (280, 266), (200, 276), (124, 264), (84, 222), (98, 166), (144, 132))
+    hull = spline((206, 116), (288, 126), (334, 170), (332, 226), (282, 268), (200, 278), (120, 268), (76, 224), (92, 164), (142, 126))
     part(b, hull, red, w=8, edge=9)
     low = t.layer("belly", fly)
     low.clip(hull.inset(4))
-    low.fill(poly((60, 226), (350, 214), (350, 300), (60, 300)), lin((0, 214), (0, 280), *white.fill))
-    low.stroke(poly((60, 226), (350, 214), closed=False), GOLD.fill[1], 8)
+    low.fill(spline((40, 236), (150, 240), (260, 236), (360, 214), (360, 310, 0), (40, 310, 0)), lin((0, 220), (0, 282), *white.fill))
+    low.stroke(spline((40, 236), (150, 240), (260, 236), (360, 214), closed=False), GOLD.fill[1], 8)
     b2 = t.layer("windows", fly)
-    win = spline((92, 206), (106, 164), (150, 140), (196, 136), (200, 210), (150, 222), (100, 222))
-    side = rrect(220, 146, 56, 58, 14)
-    for q in (win, side):
-        b2.stroke(q, red.dark, 14)
-        b2.fill(q, lin((q.bbox()[0], 140), (q.bbox()[2], 220), "#d8f6ff", "#6cc6ff", "#1f6fd8"))
-    b2.stroke(spline((116, 198), (126, 168), (156, 152), closed=False), "#ffffff", 9, o=85)
-    b2.stroke(poly((234, 190), (258, 158), closed=False), "#ffffff", 7, o=75)
-    cross = poly((272, 220), (284, 220), (284, 232), (296, 232), (296, 244), (284, 244), (284, 256), (272, 256), (272, 244), (260, 244), (260, 232), (272, 232), r=2)
-    b2.fill(cross, "#e0222f")
+    win = spline((86, 208), (100, 164), (146, 136), (192, 130), (196, 206), (150, 222), (96, 222))
+    b2.stroke(win, red.dark, 14)
+    b2.fill(win, lin((90, 134), (196, 224), "#e4fbff", "#7fd0ff", "#1f6fd8"))
+    b2.fill(spline((104, 206), (114, 172), (146, 150), (164, 146), (136, 172), (124, 212)), "#ffffff", o=72)
+    b2.fill(spline((150, 214), (158, 176), (178, 144), (186, 142), (172, 180), (166, 214)), "#ffffff", o=30)
+    door = rrect(214, 136, 74, 86, 18)
+    b2.stroke(door, red.dark, 15)
+    b2.fill(door, lin((214, 136), (288, 222), "#4a2140", "#2a1230"))
+    b2.fill(door, rad((251, 214), 70, (0, "#ffcf6b", 0.75), (1, "#ff9a3c", 0)))
     b2.stroke(hull, lin((90, 130), (326, 270), *red.line), 8)
-    lamp = t.layer("lamp", fly)
-    beam = lamp.group(pivot=(206, 280), r=B(wave(19, 1, 0.08, 26), 4))
-    beam.fill(poly((196, 279), (216, 279), (283, 456), (129, 456)),
-              lin((206, 280), (206, 455), (0, "#fff8b5", 0.76), (1, "#ffe586", 0)))
-    glow(lamp, (206, 284), 40, "#ffd23f", 0.9, opacity=B(lambda f: 100 * smooth(math.sin(TAU * 5 * f / END) * 2), 3))
-    part(lamp, ell(206, 280, 11, 9), enamel("#ffb52e"), w=4, edge=0.1, hi=0, lo=0, skirt=11)
+
+    # The passenger: a seed with a sprout on its head.
+    seat, ride = (251, 186), 1.06
+    scared = keyed((0, 0), (turn + 2, 0), (drop_ - 2, 1), (catch - 2, 1), (catch + 6, 0), (END, 0))
+    joy = keyed((0, 0), (catch + 2, 0), (catch + 10, 1), (hop - 6, 1), (sit + 8, 0.6), (sit + 24, 0), (END, 0))
+    lids = keyed((0, 1), (8, 1), (11, 0.08), (15, 1), (sit + 18, 1), (sit + 21, 0.08), (sit + 25, 1), (END, 1))
+
+    def seedling(l, ip, op):
+        skin, green = enamel("#ffbf2e"), enamel("#5cd048")
+        l.stroke(poly((0, -22), (0, -40), closed=False), green.dark, 11)
+        for s in (-1, 1):
+            lf = l.group(pivot=(0, -38), r=B(lambda f, s=s: s * (10 * math.sin(f * 0.5) * (scared(f) + 0.35 * joy(f)) - 34 * scared(f)), 3, ip, op))
+            p = leaf(0, -38, s * 62, 26, 13)
+            lf.stroke(p, green.dark, 9)
+            lf.fill(p, green.fill[1 if s > 0 else 0])
+        l.stroke(poly((0, -22), (0, -40), closed=False), green.fill[1], 4)
+        for s in (-1, 1):
+            arm = l.group(pivot=(s * 18, 2), r=B(lambda f, s=s: -s * (118 * max(scared(f), joy(f)) + 24 * math.sin(f * 0.62 + s) * (scared(f) + 0.7 * joy(f))), 2, ip, op))
+            q = spline((s * 18, 2), (s * 28, 12), (s * 31, 21), closed=False)
+            arm.stroke(q, skin.dark, 14)
+            arm.stroke(q, skin.fill[1], 6)
+        shape = Path([(0, -30, -9, -28, 9, -28), (24, 6, 24, -16, 24, 22), (0, 27, 13, 27, -13, 27), (-24, 6, -24, 22, -24, -16)])
+        l.stroke(shape, skin.dark, 13)
+        body(l, shape, skin, w=4, edge=4)
+        for s in (-1, 1):
+            e = l.group(pivot=(s * 9, 0), s=B(lambda f: (100 + 22 * scared(f), (100 + 34 * scared(f)) * lids(f)), 2, ip, op))
+            e.fill(ell(s * 9, 0, 5.6, 6.6), "#3a1420")
+            e.fill(ell(s * 9 - 1.8, -2.6, 2.3), "#ffffff")
+        l.fill([ell(-16, 9, 4.2, 2.8), ell(16, 9, 4.2, 2.8)], "#ff7a4a", o=75)
+        mouth = l.group(pivot=(0, 9), s=B(lambda f: (100 - 8 * scared(f), 60 + 75 * scared(f) + 40 * joy(f)), 3, ip, op))
+        mouth.fill(Path([(-6, 9, -6, 9, -4, 8), (6, 9, 4, 8, 6, 9), (0, 17, 5, 17, -5, 17)]), "#8a1f2a")
+
+    def seated(f):
+        """In the doorway: it sways against the turns, and is up on its toes just before it goes."""
+        out = keyed((0, 0), (turn, 0, "in"), (drop_, -20), (sit - 1, -20, "out"), (sit + 6, 5), (sit + 13, 0), (END, 0))
+        return seat[0] - 0.35 * (bank(f) + 3) + 2 * math.sin(TAU * f / END), seat[1] + 12 + out(f)
+    for ip, op in ((0, drop_), (sit, END)):
+        l = t.layer("passenger", fly, ip=ip, op=op).clip(door)
+        g = l.group(d=B(seated, 2, ip, op), r=B(lambda f: -0.9 * (bank(f) + 3) + 4 * math.sin(TAU * f / END), 2, ip, op), s=(ride * 100,) * 2)
+        seedling(g, ip, op)
+    sill = t.layer("sill", fly)
+    part(sill, rrect(208, 214, 86, 13, 6), GOLD, w=4, edge=3, ang=80, skirt=12)
+    cross = poly((178, 238), (190, 238), (190, 248), (200, 248), (200, 260), (190, 260), (190, 270), (178, 270), (178, 260), (168, 260), (168, 248), (178, 248), r=2)
+    sill.fill(cross, "#e0222f")
+    winch = t.layer("winch", fly)
+    part(winch, ell(232, 280, 14, 11), enamel("#ffb52e"), w=4, edge=0.1, hi=0, lo=0, skirt=12)
+
     mast = t.layer("mast", fly)
-    part(mast, poly((180, 108), (238, 108), (256, 136), (162, 136), r=8), steel, w=6, edge=4)
-    mast.stroke(poly((209, 66), (209, 108), closed=False), steel.dark, 26)
-    mast.stroke(poly((209, 66), (209, 108), closed=False), lin((200, 0), (218, 0), *steel.fill[:6]), 12)
-    # Project four tapered blades in the tilted rotor plane. Rotating a group
-    # inside that plane preserves their width even when looking down a blade.
-    bl = t.layer("rotor", fly)
-    plane = bl.group(pivot=(209, 66), s=(100, 13))
-    plane.fill(ell(209, 66, 204), "#d2edff", o=20)
-    plane.stroke(ell(209, 66, 204), "#e4faff", 4, o=46)
-    hub = plane.group(pivot=(209, 66), r=K((0, 0, "lin"), (END, 360 * 7)))
+    part(mast, poly((176, 102), (240, 102), (260, 132), (156, 132), r=8), steel, w=6, edge=4)
+    mast.stroke(poly((209, 62), (209, 102), closed=False), steel.dark, 26)
+    mast.stroke(poly((209, 62), (209, 102), closed=False), lin((200, 0), (218, 0), *steel.fill[:6]), 12)
+    # Four tapered blades in the tilted plane of the rotor: turned inside that plane they keep their width even
+    # when we look along one. The plane leans into the turn ahead of the body.
+    bl = t.layer("rotor", fly, pivot=(209, 62), r=B(lambda f: 0.35 * (bank(min(END, f + 3)) - bank(f)) * calm(f), 3))
+    plane = bl.group(pivot=(209, 62), s=(100, 13))
+    disc = ell(209, 62, 186)
+    plane.fill(disc, rad((209, 62), 186, (0, "#d2edff", 0.05), (0.7, "#d2edff", 0.20), (1, "#e9f8ff", 0.34)))
+    plane.stroke(disc, "#e4faff", 5, o=55)
+    hub = plane.group(pivot=(209, 62), r=K((0, 0, "lin"), (END, 360 * 7)))
     for i in range(4):
-        blade = hub.group(pivot=(209, 66), r=i*90)
-        blade.fill(join(arc(209, 66, 192, 192, -49, -3), arc(209, 66, 50, 50, -3, -49)),
-                   "#cae7ff", o=35)
-        blade.fill(poly((207, 52), (399, 40), (407, 88), (207, 77), r=7), "#eaf6ff")
-        blade.fill(poly((362, 42), (389, 41), (394, 87), (366, 85)), "#ff9536")
-    part(bl, ell(209, 64, 18, 13), GOLD, w=5, edge=3, skirt=13)
-    for a, e in ((20, 60), (116, 154)):
-        shine(b2, hull, hull.bbox(), a, e, 0.45)
-    spark(t, 134, 160, 6, 42, parent=fly)
-    spark(t, 300, 156, 76, 36, parent=fly)
-    spark(t, 204, 388, 128, 40, parent=rp)
+        blade = hub.group(pivot=(209, 62), r=i * 90)
+        for a0, o in ((-26, 30), (-48, 17)):
+            blade.fill(join(arc(209, 62, 178, 178, a0, -2), arc(209, 62, 46, 46, -2, a0)), "#d8efff", o=o)
+        blade.fill(poly((207, 47), (380, 37), (388, 85), (207, 74), r=7), "#eef8ff")
+        blade.fill(poly((346, 38), (372, 37), (378, 85), (350, 83)), "#ff9536")
+    part(bl, ell(209, 60, 18, 13), GOLD, w=5, edge=3, skirt=13)
+    beacon = t.layer("beacon", fly)
+    glow(beacon, (468, 72), 34, "#ff5a4a", 1.0, opacity=B(lambda f: 100 * smooth(math.sin(TAU * 4 * f / END) * 2.4), 3))
+    part(beacon, ell(468, 74, 8), enamel("#ff5a4a"), w=3, edge=0.1, hi=0, lo=0, skirt=10)
+    for a, e in ((2, 32), (sit + 6, sit + 34)):
+        shine(b2, hull, hull.bbox(), a, e, 0.4)
+
+    # Out of the door, down past the skids, into the ring, and up again.
+    x0, y0 = world(drop_, seated(drop_)[0], seated(drop_)[1])
+    x1, y1 = ring_at(catch)
+    x2, y2 = ring_at(hop)
+    x3, y3 = world(sit, *seated(sit))
+
+    def path(f):
+        if f < catch:
+            q = (f - drop_) / (catch - drop_)
+            return lerp(x0, x1, q) + 50 * math.sin(math.pi * q) ** 1.2, y0 + (y1 - 14 - y0 + 74) * q * q - 74 * q
+        if f < hop:
+            x, y = ring_at(f)
+            a, k = math.radians(sway_(f)), 14 - 9 * settle(f, catch + 3, 1, 15, 0.12) * smooth((f - catch) / 5)
+            return x + k * math.sin(a), y - k * math.cos(a)
+        q = (f - hop) / (sit - hop)
+        return lerp(x2, x3, q) + 16 * math.sin(math.pi * q), lerp(y2 - 14, y3, q) - 34 * math.sin(math.pi * q)
+    roll = keyed((0, 0), (drop_, 14, "lin"), (catch - 14, 250, "lin"), (catch, 360), (hop, 360), (sit, 360), (END, 360))
+    free = t.layer("passenger", pivot=(0, 0), ip=drop_, op=sit, d=B(path, 2, drop_, sit),
+                   r=B(lambda f: roll(f) + (sway_(f) if catch <= f < hop else 0) + (0 if f < hop else 14 * math.sin(math.pi * (f - hop) / (sit - hop))), 2, drop_, sit),
+                   s=B(lambda f: (100 * ride * (1 + 0.14 * settle(f, catch, 1, 13, 0.11) - 0.10 * during(f, drop_ + 3, catch, 8)), 100 * ride * (1 - 0.16 * settle(f, catch, 1, 13, 0.11) + 0.10 * during(f, drop_ + 3, catch, 8))), 2, drop_, sit))
+    seedling(free, drop_, sit)
+    lap = t.layer("buoy front", ring_, ip=catch - 1, op=hop + 1)
+    lap.stroke(arc(0, 0, R, R, 18, 162, 3), "#7a0f1c", 2 * r + 15, cap=1)
+    for a0, a1, (low_, mid_) in ((18, 68, BUOY_RED), (112, 162, BUOY_RED), (68, 112, BUOY_WHITE)):
+        lap.stroke(arc(0, 0, R, R, a0, a1, 1), low_, 2 * r, cap=1)
+        lap.stroke(arc(0, 0, R, R, a0, a1, 1), mid_, 1.66 * r, cap=1)
+    lap.stroke(arc(0, 0, R, R, 81, 99, 1), "#0e3f91", 2 * r + 4, cap=1)
+    lap.stroke(arc(0, 0, R, R, 84, 96, 1), "#3c97f7", 2 * r + 4, cap=1)
+    lap.stroke(arc(0, 0, R, R, 18, 162, 3), lin((-40, -40), (46, 46), (0.4, "#2a1048", 0), (1, "#2a1048", 0.42)), 2 * r, cap=1)
+
+    burst(t, None, ring_at(catch), 8, catch, stars(12), power=125, up=0.6, spread_=300, dur=36, fall=0.5, seed=14, stagger=0.4)
+    spark(t, 126, 160, 0, 40, parent=fly, dur=28)
+    spark(t, 306, 150, sit + 4, 40, parent=fly, dur=30)
+    spark(t, 0, -44, sit + 14, 34, parent=ring_, dur=22)
 
 
 @trophy("night_100", fit=(0.97, (256, 490)))
