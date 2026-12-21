@@ -213,3 +213,31 @@ fn the_waiting_words_read_whole_in_the_status_column(cx: &mut TestAppContext) {
     }
     crate::i18n::set_lang(Lang::En);
 }
+
+/// Issue #12: a long start's words and bar in the status bar make the other parts step aside,
+/// not the free space at its right edge, in both languages and from the narrowest window up.
+#[gpui_kit::test]
+fn a_start_keeps_the_free_space_in_the_status_bar(cx: &mut TestAppContext) {
+    use crate::i18n::Lang;
+    let _lang = crate::i18n::TEST_LOCK.lock();
+    for lang in [Lang::Ru, Lang::En] {
+        crate::i18n::set_lang(lang);
+        let start = StartOptions::default();
+        let mut w = open_with(cx, Look::Classic, Scenario::Loading, Prefs::default(), start);
+        w.tick_until("the start is under way", |w| {
+            w.read(|m| m.snap.as_ref().is_some_and(|s| s.startup.is_some()))
+        });
+        for width in [960., 1060., 1200., 1480.] {
+            let at = format!("{lang:?}, {width} wide");
+            w.cx.simulate_resize(gpui_kit::size(px(width), px(1000.)));
+            w.frames(2);
+            w.tick_until("the free space is drawn", |w| w.drawn("cl-sb-free"));
+            let bar = w.cx.debug_bounds("cl-sb").unwrap();
+            let free = w.cx.debug_bounds("cl-sb-free").unwrap();
+            let conn = w.cx.debug_bounds("cl-sb-conn").unwrap();
+            assert!(free.right() <= bar.right() - px(11.), "{at}: {free:?} in {bar:?}");
+            assert!(conn.right() < free.left(), "{at}: {conn:?} before {free:?}");
+        }
+    }
+    crate::i18n::set_lang(Lang::En);
+}

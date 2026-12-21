@@ -37,6 +37,10 @@ const NO_PICKED: f32 = 800.;
 const NO_DHT: f32 = 700.;
 /// What «5 ошибок» takes besides its words: its padding, icon, the rule after it and the gaps.
 const BADGE_ROOM: f32 = 16. + 12. + 5. + 1. + 2. * 14. - 4.;
+/// What the words of «Подключено · порт 6881» take, which the widths above were set for.
+const CONN_ROOM: f32 = 140.;
+/// A start's bar and the gap before it.
+const START_BAR: f32 = 6. + 64.;
 
 fn classic(model: &Entity<AppModel>, cx: &gpui_kit::App) -> bool {
     model.read(cx).look() == Look::Classic
@@ -200,12 +204,31 @@ impl ClassicView {
         // A start of the download session with its list: its step and how far it got, also once
         // the session is up and the list still goes in (issue #12).
         let startup = snap.filter(|_| mode == Kind::Intake).and_then(|s| s.startup.as_ref());
+        // Its words and bar are longer than «Подключено · порт 6881»: the parts after them step
+        // aside that much sooner, and where even that leaves too little room only its numbers
+        // stay («1250 / 3163», the words go to the tooltip). The free space keeps its place at
+        // the right edge.
+        let (w, tight) = match startup {
+            Some(st) => {
+                let words = theme::fs(11.5).as_f32();
+                let words = super::ui::text_w(window, &crate::present::startup_text(st), words);
+                let bar = if st.step == StartupStep::Opening { 0. } else { START_BAR };
+                let w = w - (words + bar - CONN_ROOM).max(0.) / super::ui::text_scale();
+                (w, w < NO_DHT)
+            }
+            None => (w, false),
+        };
 
         // The open network's connection.
         let (ok, wait, text, port) = match (mode, snap, startup) {
             (_, None, _) => (false, true, L("Starting…", "Запуск…").to_owned(), None),
             (Kind::Intake, Some(_), Some(st)) => {
-                (false, true, crate::present::startup_text(st), None)
+                let text = if tight {
+                    crate::present::startup_short(st)
+                } else {
+                    crate::present::startup_text(st)
+                };
+                (false, true, text, None)
             }
             (Kind::Intake, Some(s), None) => match &s.intake_link {
                 IntakeLink::Up { listen_port } => (
@@ -272,6 +295,7 @@ impl ClassicView {
         };
         let (hover_bg, press_bg) = (p.raise_2, p.raise_3);
         let conn = part("cl-sb-conn")
+            .debug_selector(|| "cl-sb-conn".into())
             .px(px(6.))
             .h(px(22.))
             .ml(px(-6.))
@@ -282,10 +306,14 @@ impl ClassicView {
             .hover(move |s| s.bg(hover_bg))
             .active(move |s| s.bg(press_bg))
             .when(!ok && !wait, |d| d.text_color(p.red))
+            // A start's words are the last to give way, cut short.
+            .when(startup.is_some(), |d| d.flex_shrink_1().min_w_0())
             .child(dot)
             // The words and the number one gap apart, as in the other parts ("DHT: 312 узлов"):
             // the "·" sits evenly between them.
-            .child(
+            .child(if startup.is_some() {
+                div().min_w_0().truncate().child(text)
+            } else {
                 div()
                     .flex()
                     .gap(px(4.))
@@ -294,8 +322,8 @@ impl ClassicView {
                         d.child("·")
                             .child(L("port", "порт"))
                             .child(strong(port.to_string(), p.text))
-                    }),
-            )
+                    })
+            })
             .when_some(startup.filter(|st| st.step != StartupStep::Opening), |d, st| {
                 let part = crate::present::startup_part(st);
                 d.child(
@@ -308,12 +336,18 @@ impl ClassicView {
                         .child(div().h_full().w(relative(part)).rounded(theme::r(2.)).bg(p.blue)),
                 )
             })
-            .tooltip(tip(match startup.map(crate::present::startup_details) {
-                Some(details) if !details.is_empty() => format!(
-                    "{details}\n{}",
-                    L("Network settings (click)", "Настройки сети (нажмите)")
-                ),
-                _ => L("Network settings (click)", "Настройки сети (нажмите)").to_owned(),
+            .tooltip(tip({
+                let mut lines = Vec::new();
+                if let Some(st) = startup {
+                    // Its numbers alone in the bar: its words here.
+                    if tight {
+                        lines.push(crate::present::startup_text(st));
+                    }
+                    lines.push(crate::present::startup_details(st));
+                }
+                lines.push(L("Network settings (click)", "Настройки сети (нажмите)").to_owned());
+                lines.retain(|l| !l.is_empty());
+                lines.join("\n")
             }))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.model.update(cx, |m, cx| m.open_connection(cx));
@@ -509,6 +543,7 @@ impl ClassicView {
 
         let mut bar = div()
             .id("cl-sb")
+            .debug_selector(|| "cl-sb".into())
             .h(px(status_h()))
             .flex_shrink_0()
             .flex()
@@ -575,6 +610,7 @@ impl ClassicView {
             };
             bar = bar.child(
                 part("cl-sb-free")
+                    .debug_selector(|| "cl-sb-free".into())
                     .child(label)
                     .child(strong(bytes(*free), p.text))
                     .tooltip(tip(L(
