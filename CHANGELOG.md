@@ -31,6 +31,7 @@ items into the signed update file. -->
   or with “Options…” in Classic's sidebar. A torrent's own setting still wins over its category's.
 - A category can take new torrents by their name or their files, such as “podcast” or *.mkv. When several categories
   match, the one higher in the list wins; the arrow beside a category moves it up.
+- A torrent's Options say when a share limit or the action at it comes from its category.
 
 ### Fixed
 
