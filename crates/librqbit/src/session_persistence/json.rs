@@ -298,6 +298,13 @@ impl BitVFactory for JsonSessionPersistenceStore {
         tokio::io::copy(&mut b.as_raw_slice(), &mut dst)
             .await
             .context("error writing bitslice to {filename:?}")?;
+        // BoltTorrent (issue #30): on the disk before it takes the name. After a power cut a
+        // renamed file whose data was never flushed can read back as zeros, and a map brought
+        // over from another client is in no other place.
+        dst.sync_all()
+            .await
+            .with_context(|| format!("error flushing {tmp_filename:?}"))?;
+        drop(dst);
         tokio::fs::rename(&tmp_filename, &filename)
             .await
             .with_context(|| format!("error renaming {tmp_filename:?} to {filename:?}"))?;
