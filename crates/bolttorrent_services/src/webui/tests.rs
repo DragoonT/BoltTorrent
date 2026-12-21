@@ -275,13 +275,14 @@ pub(crate) fn make_torrent(name: &str, content: &[u8], tracker: &str) -> (Vec<u8
     make_torrent_with_privacy(name, content, tracker, false)
 }
 
-/// A .torrent without trackers of the folder `name` with `files`, and its info hash.
+/// A .torrent without trackers of the folder `name` with `files` ("sub/b.bin" in a folder), and
+/// its info hash.
 fn make_folder_torrent(name: &str, files: &[(&str, Vec<u8>)]) -> (Vec<u8>, String) {
     let content: Vec<u8> = files.iter().flat_map(|(_, data)| data.clone()).collect();
     let list = files.iter().map(|(name, data)| {
         B::Dict(vec![
             (b"length".to_vec(), B::Int(data.len() as i64)),
-            (b"path".to_vec(), B::List(vec![B::Bytes(name.as_bytes().to_vec())])),
+            (b"path".to_vec(), B::List(name.split('/').map(|p| B::Bytes(p.into())).collect())),
         ])
     });
     finish_torrent(name, &content, vec![(b"files".to_vec(), B::List(list.collect()))], Vec::new())
@@ -2992,4 +2993,52 @@ async fn a_torrents_journal_and_its_dht_search() {
     // DHT off here: its object is null in the status, as `dht_nodes` is 0
     let info = t.json("transfer/info").await;
     assert!(info["bolt_dht"].is_null(), "{info}");
+}
+
+/// Issue #40: a torrent added stopped can have its files and folders renamed before it starts, as
+/// qBittorrent's API does it. With every layout the paths are those `torrents/files` shows, and
+/// `rename` of the add is the name in the list only.
+#[tokio::test(flavor = "multi_thread")]
+async fn files_and_folders_are_renamed_before_the_start() {
+    let mut t = start(|_| {}).await;
+    t.login().await;
+    let save = t.dir.path().join("downloads");
+    let save_text = save.display().to_string();
+    let content = [("Sample/s.mkv", vec![1u8; 10]), ("a.mkv", vec![2u8; 20])];
+    for (n, layout) in ["Original", "Subfolder", "NoSubfolder"].into_iter().enumerate() {
+        let own = format!("Show {n}");
+        let (torrent, hash) = make_folder_torrent(&own, &content);
+        let fields = [
+            ("savepath", save_text.as_str()),
+            ("stopped", "true"),
+            ("contentLayout", layout),
+            ("rename", "In the list"),
+        ];
+        let (status, body) = t.add_files(&[("a.torrent", torrent)], &fields).await;
+        assert_eq!(status, 200, "{layout}: {body}");
+        let root = if layout == "NoSubfolder" { String::new() } else { format!("{own}/") };
+        let names = async |t: &T| -> Vec<String> {
+            let files = t.json(&format!("torrents/files?hash={hash}")).await;
+            let files = files.as_array().unwrap();
+            files.iter().map(|f| f["name"].as_str().unwrap().to_owned()).collect()
+        };
+        assert_eq!(names(&t).await, [format!("{root}Sample/s.mkv"), format!("{root}a.mkv")]);
+        let rename = async |t: &T, call: &str, from: &str, to: &str| {
+            let (from, to) = (format!("{root}{from}"), format!("{root}{to}"));
+            let pairs = [("hash", hash.as_str()), ("oldPath", &from), ("newPath", &to)];
+            t.post(&format!("torrents/{call}"), &pairs).await
+        };
+        assert_eq!(rename(&t, "renameFile", "a.mkv", "Серия 1.mkv").await.0, 200);
+        assert_eq!(rename(&t, "renameFolder", "Sample", "Extras").await.0, 200);
+        assert_eq!(rename(&t, "renameFile", "Extras/s.mkv", "Extras/s2.mkv").await.0, 200);
+        // A name that is taken, or that no drive has, is refused and changes nothing.
+        assert_eq!(rename(&t, "renameFile", "Серия 1.mkv", "EXTRAS").await.0, 409);
+        assert_eq!(rename(&t, "renameFolder", "Extras", "NUL").await.0, 409);
+        assert_eq!(names(&t).await, [format!("{root}Extras/s2.mkv"), format!("{root}Серия 1.mkv")]);
+        let seed = t.json(&format!("torrents/info?hashes={hash}")).await[0].clone();
+        assert_eq!(seed["name"], "In the list");
+        assert_eq!(std::fs::read_dir(&save).unwrap().count(), 0, "{layout}: nothing is there yet");
+        let (status, _) = t.post("torrents/delete", &[("hashes", &hash)]).await;
+        assert_eq!(status, 200);
+    }
 }
