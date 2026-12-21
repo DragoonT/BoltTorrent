@@ -59,6 +59,7 @@ $install = @'
 | **bolttorrent-{VERSION}-windows-x64.zip** | The portable copy: unpack it anywhere and run `bolttorrent.exe`. It tells you about new versions, you replace the files |
 | **bolttorrent-macos-arm64.dmg** | Mac with Apple silicon (M-series chip) |
 | **bolttorrent-macos-x86_64.dmg** | Mac with an Intel processor |
+| **bolttorrent-macos-universal.dmg** | Either Mac: both in one app, twice the size |
 
 Already have BoltTorrent 2.1 or later? It finds this version by itself: **Settings → General → Updates**.
 

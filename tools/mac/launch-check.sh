@@ -6,7 +6,9 @@
 #   tools/mac/launch-check.sh --dmg <file.dmg> [--sha256 <hex>]   # the app inside a disk image
 #   tools/mac/launch-check.sh --app <BoltTorrent.app>             # an app that is unpacked already
 #   tools/mac/launch-check.sh --release v2.4.1                    # downloads that release's disk image
-#                                                                 # and checks GitHub's digest of it
+#                                                                 # and checks GitHub's digest of it: the
+#                                                                 # one for this processor (or for --arch),
+#                                                                 # the universal one where there is none
 #   --timeout <s>   how long the window may take, per processor (default 60)
 #   --arch <a>      arm64, x86_64 or all (default): every slice this Mac can run (x86_64 needs Rosetta)
 #   --out <dir>     where the report goes (default: a new /tmp/bolttorrent-launch-check.XXXXXX)
@@ -101,18 +103,22 @@ if [ -n "$release" ]; then
     api=https://api.github.com/repos/Piwqust/BoltTorrent/releases/tags/$release
     curl -fsSL --retry 2 -H 'Accept: application/vnd.github+json' -o "$work/release.json" "$api" \
         || fail_early "could not read $api"
-    name=bolttorrent-${release#v}-macos-universal.dmg
-    url= digest= i=0
-    while asset=$(plutil -extract "assets.$i.name" raw -o - "$work/release.json" 2>/dev/null); do
-        if [ "$asset" = "$name" ] || [ "$asset" = bolttorrent-macos-universal.dmg ]; then
-            name=$asset
-            url=$(plutil -extract "assets.$i.browser_download_url" raw -o - "$work/release.json")
-            digest=$(plutil -extract "assets.$i.digest" raw -o - "$work/release.json" 2>/dev/null)
-            break
-        fi
-        i=$((i + 1))
+    # Since #38 a release has one image per processor; up to 2.5 it had only the universal one.
+    case $want in arm64 | x86_64) mine=$want ;; *) mine=$(uname -m) ;; esac
+    url= digest= name=
+    for wanted in "bolttorrent-macos-$mine.dmg" "bolttorrent-${release#v}-macos-universal.dmg" bolttorrent-macos-universal.dmg; do
+        i=0
+        while asset=$(plutil -extract "assets.$i.name" raw -o - "$work/release.json" 2>/dev/null); do
+            if [ "$asset" = "$wanted" ]; then
+                name=$asset
+                url=$(plutil -extract "assets.$i.browser_download_url" raw -o - "$work/release.json")
+                digest=$(plutil -extract "assets.$i.digest" raw -o - "$work/release.json" 2>/dev/null)
+                break 2
+            fi
+            i=$((i + 1))
+        done
     done
-    [ -n "$url" ] || fail_early "$release has no $name"
+    [ -n "$url" ] || fail_early "$release has no disk image for $mine"
     case $url in https://github.com/Piwqust/BoltTorrent/releases/download/*) ;; *) fail_early "unexpected address $url" ;; esac
     case $digest in sha256:*) ;; *) fail_early "GitHub gives no sha256 digest for $name" ;; esac
     [ -z "$sha" ] || [ "$sha" = "${digest#sha256:}" ] || fail_early "--sha256 is not GitHub's digest ${digest#sha256:}"

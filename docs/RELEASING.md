@@ -99,6 +99,10 @@ The `mac` job runs `tools/mac/build.sh --arch <arch> --dmg --sign -` for each pr
 `bolttorrent-macos-arm64.dmg` for Apple silicon and `bolttorrent-macos-x86_64.dmg` for Intel. Both names stay
 the same across releases so the README can link to them under `releases/latest/download/`. Both apps read
 the same signed update file and tell you when a new version is available. You replace the app yourself.
+The job also joins the two programs into `bolttorrent-macos-universal.dmg` (`--universal --no-build`, no
+third build): up to 2.5 that was the only Mac download, and links to it under `releases/latest/download/`
+keep working. Before anything is uploaded, `tools/mac/launch-check.sh` starts the app of each processor's
+image (the Intel one under Rosetta).
 
 For a local build that runs on both processors, use `tools/mac/build.sh --universal --dmg`.
 
