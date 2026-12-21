@@ -262,6 +262,14 @@ impl Backend for LiveBackend {
         self.call(async move |s| s.check_first(hashes).await)
     }
 
+    fn completion_report(&self, hashes: Vec<String>) -> Call<Vec<CompleteReport>> {
+        self.call(async move |s| s.completion_report(hashes).await)
+    }
+
+    fn mark_complete(&self, hashes: Vec<String>) -> Call<Batch> {
+        self.call(async move |s| s.mark_complete(hashes).await)
+    }
+
     fn remove_many(&self, hashes: Vec<String>, delete_files: bool) -> Call<Batch> {
         self.call(async move |s| s.remove_many(hashes, delete_files).await)
     }

@@ -40,6 +40,8 @@ mod trend;
 mod search_plugins;
 #[path = "demo_checks.rs"]
 mod checks;
+#[path = "demo_complete.rs"]
+mod complete;
 
 const GB: f64 = 1024.0 * 1024.0 * 1024.0;
 const MB: f64 = 1024.0 * 1024.0;
@@ -3932,6 +3934,14 @@ impl Backend for DemoBackend {
             s.emit();
             Ok(())
         })
+    }
+
+    fn completion_report(&self, hashes: Vec<String>) -> Call<Vec<super::CompleteReport>> {
+        self.now(|s| s.completion_report(&hashes))
+    }
+
+    fn mark_complete(&self, hashes: Vec<String>) -> Call<Batch> {
+        self.now(|s| Ok(s.mark_complete(hashes)))
     }
 
     fn remove_many(&self, hashes: Vec<String>, delete_files: bool) -> Call<Batch> {

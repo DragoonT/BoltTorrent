@@ -482,6 +482,30 @@ fn resume_all_keeps_the_limits_of_finished_downloads(cx: &mut TestAppContext) {
     }
 }
 
+/// Issue #29: "Mark as complete…" looks at the files and asks first, in both looks; nothing
+/// changes until «Mark complete», which takes the download as complete.
+#[gpui_kit::test]
+fn mark_as_complete_asks_first_and_then_seeds(cx: &mut TestAppContext) {
+    for look in [Look::Tablo, Look::Classic] {
+        let mut w = open(cx, look);
+        let dl = downloads_in(&mut w, &[StateName::Downloading]).remove(0);
+        command(&mut w, RowAct::MarkComplete, Some(&dl));
+        let asked = w.read(|m| m.win.confirm.as_ref().map(|c| c.title.clone()));
+        assert_eq!(
+            asked.as_deref(),
+            Some("Mark as complete without a check?"),
+            "{look:?}"
+        );
+        assert_eq!(states(&mut w, std::slice::from_ref(&dl)), [StateName::Downloading]);
+        w.update_model(|m, cx| {
+            let asked = m.win.confirm.take().unwrap();
+            (asked.run)(m, cx);
+        });
+        w.settle();
+        assert_eq!(states(&mut w, &[dl]), [StateName::Seeding], "{look:?}");
+    }
+}
+
 /// The menu's line does what it says, also when the torrent changed while the menu was open.
 #[gpui_kit::test]
 fn a_menu_line_goes_the_way_it_was_drawn(cx: &mut TestAppContext) {

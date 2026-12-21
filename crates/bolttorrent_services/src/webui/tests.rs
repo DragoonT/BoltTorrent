@@ -957,6 +957,22 @@ async fn add_list_filter_sync_and_change_torrents() {
     assert!(b.verify_on_upload && b.max_checking == 2);
     assert_eq!(t.json("app/preferences").await["bolttorrent_verify_on_upload"], true);
 
+    // Issue #29: "Mark as complete" says first what it would claim and asks for confirm=true;
+    // here the downloads have no session, so it is refused with the engine's words.
+    let report = t.json(&format!("torrents/completionReport?hashes={hash_a}")).await;
+    assert_eq!(report[0]["hash"], hash_a);
+    assert_eq!(report[0]["can_mark"], false);
+    assert!(!report[0]["refused"][0].as_str().unwrap().is_empty());
+    let (code, body) = t.post("torrents/setComplete", &[("hashes", &hash_a)]).await;
+    assert_eq!(code, 400, "{body}");
+    assert!(body.contains("confirm=true"), "{body}");
+    let all = [("hashes", "all"), ("confirm", "true")];
+    assert_eq!(t.post("torrents/setComplete", &all).await.0, 400);
+    let named = [("hashes", hash_a.as_str()), ("confirm", "true")];
+    assert_eq!(t.post("torrents/setComplete", &named).await.0, 409);
+    let get = format!("torrents/setComplete?hashes={hash_a}&confirm=true");
+    assert_eq!(t.get(&get).await.0, 405);
+
     // removed torrents show up as removed in the next delta
     let before = t.json("sync/maindata?rid=0").await["rid"].as_u64().unwrap();
     assert_eq!(

@@ -729,6 +729,10 @@ pub(crate) fn run<V: 'static>(
                 batch(model, what, |b| b.recheck_many(list), None, cx)
             }
         }
+        RowAct::MarkComplete => {
+            let list = hashes(&super::menu::can_mark_complete);
+            crate::views::mark_complete::ask(model, list, cx);
+        }
         RowAct::Announce => bulk(
             model,
             L("Couldn't announce", "Не удалось обратиться к трекерам"),

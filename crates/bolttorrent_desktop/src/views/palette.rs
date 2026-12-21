@@ -350,6 +350,16 @@ fn selection_commands(t: &Torrent, many: bool) -> Vec<Command<RowAct>> {
             RowAct::DownloadRest,
         ));
     }
+    // As under "More" in the row menu (issue #29).
+    if crate::views::list::menu::can_mark_complete(t) {
+        out.push((
+            "file-check",
+            crate::views::mark_complete::label().to_owned(),
+            "mark complete skip check hash done finished seed отметить завершённой без проверки готово раздавать",
+            None,
+            RowAct::MarkComplete,
+        ));
+    }
     // Only while it waits for its check, as in the row menu (issue #10).
     if t.check_waits() {
         out.push((

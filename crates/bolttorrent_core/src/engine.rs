@@ -4976,7 +4976,7 @@ impl Shared {
             match self.check_again(&hash).await {
                 Ok(()) => changed = true,
                 Err(e) => {
-                    let text = format!("Could not check the files again ({e:#})");
+                    let text = format!("Could not check the files again: {e:#}");
                     self.event(EventKind::TorrentError, Some(&seed), &text);
                 }
             }

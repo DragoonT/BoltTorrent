@@ -554,6 +554,34 @@ fn whole_text(text: &str) -> Option<String> {
             ),
         ));
     }
+    // bolttorrent_core's engine/trust.rs: a piece taken on trust that failed before its upload
+    // (issue #21). The names of the files stay as they are.
+    if lang() == Lang::Ru
+        && let Some(rest) = text.strip_prefix("Piece ")
+        && let Some((piece, rest)) = rest.split_once(" in ")
+    {
+        const TAIL: &str = ". Nothing of it was sent. All files are checked again";
+        const TAIL_RU: &str = ". Из него ничего не отправлено. Все файлы проверяются заново";
+        let rest = rest.strip_suffix(TAIL)?;
+        let more = |files: &str| match files.rsplit_once(" and ") {
+            Some((head, n)) => match n.strip_suffix(" more") {
+                Some(n) => format!("{head} и ещё {n}"),
+                None => files.to_owned(),
+            },
+            None => files.to_owned(),
+        };
+        if let Some(files) = rest.strip_suffix(" did not match its hash before upload") {
+            let files = more(files);
+            return Some(format!(
+                "Кусок {piece} в {files} не совпал с хешем перед отдачей{TAIL_RU}"
+            ));
+        }
+        let (files, why) = rest.split_once(" could not be read before upload (")?;
+        let (files, why) = (more(files), why.strip_suffix(')').unwrap_or(why));
+        return Some(format!(
+            "Кусок {piece} в {files} не прочитался перед отдачей ({why}){TAIL_RU}"
+        ));
+    }
     if lang() == Lang::Ru && text.trim_end_matches('.') == "Expected a magnet: link" {
         return Some("Нужна magnet-ссылка".to_owned());
     }
@@ -833,6 +861,37 @@ fn ru_part(s: &str) -> Option<String> {
         (
             "Torrent created but could not be added to the list",
             "Торрент создан, но в список не добавился",
+        ),
+        // "Mark as complete" and the check of pieces before upload (bolttorrent_core's
+        // engine/trust.rs, issues #21 and #29).
+        (
+            "Marked complete by hand. Each piece is checked before it is uploaded",
+            "Отмечено завершённой без проверки. Каждый кусок проверяется перед первой отдачей",
+        ),
+        (
+            "Not changed, another of the torrents cannot be marked complete",
+            "Не изменено: другую раздачу нельзя отметить завершённой",
+        ),
+        (
+            "Only downloads can be marked complete",
+            "Завершёнными можно отмечать только загрузки",
+        ),
+        ("Its files are being moved", "Её файлы сейчас переносятся"),
+        (
+            "None of the chosen files has data to seed",
+            "Ни у одного выбранного файла нет данных для раздачи",
+        ),
+        (
+            "None of its pieces lies wholly in files of their full size",
+            "Ни один кусок не лежит целиком в файлах полного размера",
+        ),
+        (
+            "The torrent is not in its session yet. Try again in a moment",
+            "Раздача ещё не открыта. Попробуйте чуть позже",
+        ),
+        (
+            "Could not check the files again",
+            "Не удалось заново проверить файлы",
         ),
     ];
     if let Some((_, ru)) = FIXED.iter().find(|(en, _)| *en == s) {
@@ -1164,6 +1223,10 @@ pub fn event_text(e: &EngineEvent) -> String {
     if lang() == Lang::Ru {
         if e.kind == EventKind::RatioReached {
             return share_limit_ru(&e.text);
+        }
+        // Marked complete without a check (issue #29): no check was done.
+        if e.kind == EventKind::CheckDone && e.text.starts_with("Marked complete by hand") {
+            return engine_text(&e.text);
         }
         let plain = match e.kind {
             EventKind::AdapterBack => Some("Адаптер снова на месте"),
@@ -1641,5 +1704,52 @@ mod tests {
         assert_eq!(after_colon("HTTP 404"), "HTTP 404");
         assert_eq!(engine_text("Something new"), "Something new");
         set_lang(Lang::En);
+    }
+
+    /// Issues #21 and #29: the journal's lines of a piece withheld before upload and of a
+    /// download marked complete read in Russian; the latter never as «Файлы проверены».
+    #[test]
+    fn the_check_before_upload_reads_in_russian() {
+        let _g = TEST_LOCK.lock();
+        set_lang(Lang::Ru);
+        let ev = |kind, text: &str| EngineEvent {
+            id: 0,
+            at_unix: 0,
+            kind,
+            info_hash: None,
+            name: None,
+            text: text.to_owned(),
+            scope: Some(Kind::Intake),
+            hidden: false,
+        };
+        let mismatch = event_text(&ev(
+            EventKind::TorrentError,
+            "Piece 3 in a.bin, b.bin, c.bin and 2 more did not match its hash before upload. \
+             Nothing of it was sent. All files are checked again",
+        ));
+        let unread = event_text(&ev(
+            EventKind::TorrentError,
+            "Piece 5 in data.bin could not be read before upload (reading 16384 bytes of \
+             \"data.bin\" at 0 - failed to fill whole buffer). Nothing of it was sent. All files \
+             are checked again",
+        ));
+        let marked = event_text(&ev(
+            EventKind::CheckDone,
+            "Marked complete by hand. Each piece is checked before it is uploaded",
+        ));
+        let failed = engine_text("Could not check the files again: Engine stopped");
+        set_lang(Lang::En);
+        assert_eq!(
+            mismatch,
+            "Кусок 3 в a.bin, b.bin, c.bin и ещё 2 не совпал с хешем перед отдачей. Из него \
+             ничего не отправлено. Все файлы проверяются заново"
+        );
+        assert!(unread.starts_with("Кусок 5 в data.bin не прочитался перед отдачей (reading"));
+        assert!(unread.ends_with("Все файлы проверяются заново"), "{unread}");
+        assert_eq!(
+            marked,
+            "Отмечено завершённой без проверки. Каждый кусок проверяется перед первой отдачей"
+        );
+        assert_eq!(failed, "Не удалось заново проверить файлы: движок остановлен");
     }
 }

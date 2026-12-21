@@ -22,6 +22,7 @@ mod api_extra;
 mod api_torrents;
 pub(crate) mod auth;
 mod bencode;
+mod complete;
 mod dyndns;
 mod form;
 mod http;

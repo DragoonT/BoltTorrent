@@ -69,6 +69,8 @@ pub enum RowAct {
     CopyHashV2,
     /// A download waiting for its check gets the next free one (issue #10).
     CheckFirst,
+    /// "Mark as complete…": its files are taken as they are, without a check (issue #29).
+    MarkComplete,
 }
 
 /// "Copy ›" (qBittorrent 5.3): name, info hashes v1 and v2, magnet link, comment, content
@@ -153,6 +155,12 @@ pub fn playable(t: &Torrent) -> bool {
 /// Super seeding is for torrents that are complete: Air's, and downloads once finished.
 pub fn can_super_seed(t: &Torrent) -> bool {
     t.kind == Kind::Air || t.finished
+}
+
+/// "Mark as complete…" (issue #29): a download that is not complete yet, and not being checked
+/// or moved now.
+pub fn can_mark_complete(t: &Torrent) -> bool {
+    t.kind == Kind::Intake && !t.finished && !t.state.on_files()
 }
 
 /// Force start jumps the queue, and Air never waits in one.
@@ -241,6 +249,13 @@ fn more_menu(t: &Torrent) -> Vec<Entry> {
     let mut items = vec![];
     if t.kind == Kind::Intake {
         items.push(use_folder_entry());
+    }
+    if can_mark_complete(t) {
+        items.push(Entry::Item(row(
+            crate::views::mark_complete::label(),
+            glyph::RECHECK,
+            RowAct::MarkComplete,
+        )));
     }
     items.extend([
         hinted(
@@ -908,7 +923,7 @@ mod tests {
         t.sequential = true;
         let more = submenu(&t, RowAct::MoreMenu).unwrap();
         assert_eq!(
-            labels(&more)[4..],
+            labels(&more)[5..],
             [
                 "—",
                 "Download in sequential order",
@@ -924,6 +939,30 @@ mod tests {
         let air = torrent("a", Kind::Air, StateName::Seeding);
         let more = submenu(&air, RowAct::MoreMenu).unwrap();
         assert!(item(&more, RowAct::Sequential).is_none());
+    }
+
+    /// Issue #29: "Mark as complete…" stands under "More" for a download that is not complete,
+    /// beside "Use existing folder…"; never for Air, a finished download or one being checked.
+    #[test]
+    fn an_unfinished_download_can_be_marked_complete_from_more() {
+        let _g = TEST_LOCK.lock();
+        set_lang(Lang::En);
+        let t = torrent("x", Kind::Intake, StateName::Paused);
+        let more = submenu(&t, RowAct::MoreMenu).unwrap();
+        assert_eq!(labels(&more)[1], "Mark as complete…");
+        assert!(item(&more, RowAct::MarkComplete).is_some());
+        let air = torrent("a", Kind::Air, StateName::Seeding);
+        let mut seeding = torrent("s", Kind::Intake, StateName::Seeding);
+        seeding.finished = true;
+        let checking = torrent("c", Kind::Intake, StateName::Checking);
+        for t in [air, seeding, checking] {
+            let more = submenu(&t, RowAct::MoreMenu).unwrap();
+            assert!(item(&more, RowAct::MarkComplete).is_none(), "{}", t.name);
+        }
+        set_lang(Lang::Ru);
+        let more = submenu(&t, RowAct::MoreMenu).unwrap();
+        set_lang(Lang::En);
+        assert_eq!(labels(&more)[1], "Отметить завершённой…");
     }
 
     /// A download waiting for its check offers to go first, beside "Check files"; one being

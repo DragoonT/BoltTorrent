@@ -146,6 +146,19 @@ impl Services {
         self.state.engine.check_first(hashes).await
     }
 
+    /// Issue #29: what "Mark as complete" would claim, from the names and sizes of the files.
+    pub async fn completion_report(
+        &self,
+        hashes: Vec<String>,
+    ) -> Result<Vec<bolttorrent_core::CompleteReport>> {
+        self.state.engine.completion_report(hashes).await
+    }
+
+    /// Issue #29: marks the downloads complete without a check, once the user confirmed it.
+    pub async fn mark_complete(&self, hashes: Vec<String>) -> Result<Batch> {
+        self.state.engine.mark_complete(hashes, true).await
+    }
+
     pub async fn remove_many(&self, hashes: Vec<String>, delete_files: bool) -> Result<Batch> {
         self.state.engine.remove_many(hashes, delete_files, true).await
     }

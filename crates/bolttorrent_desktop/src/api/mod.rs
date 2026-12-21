@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use futures::future::BoxFuture;
 
-pub use bolttorrent_core::{Batch, TorrentMeta};
+pub use bolttorrent_core::{Batch, CompleteFile, CompleteReport, TorrentMeta};
 pub use types::*;
 
 /// What every engine call returns.
@@ -96,6 +96,11 @@ pub trait Backend: Send + Sync + 'static {
     fn recheck_many(&self, hashes: Vec<String>) -> Call<Batch>;
     /// "Check first": downloads waiting for their check get the next free ones.
     fn check_first(&self, hashes: Vec<String>) -> Call<()>;
+    /// Issue #29: what "Mark as complete" would claim for these downloads, from the names and
+    /// sizes of their files only.
+    fn completion_report(&self, hashes: Vec<String>) -> Call<Vec<CompleteReport>>;
+    /// Issue #29: takes them as complete without a check, once the user has confirmed it.
+    fn mark_complete(&self, hashes: Vec<String>) -> Call<Batch>;
     fn remove_many(&self, hashes: Vec<String>, delete_files: bool) -> Call<Batch>;
     fn set_files(&self, hash: &str, files: Vec<u32>) -> Call<()>;
     fn move_in_queue(&self, hash: &str, pos: u32) -> Call<()>;

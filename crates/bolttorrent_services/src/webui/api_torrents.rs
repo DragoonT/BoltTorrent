@@ -139,6 +139,10 @@ pub async fn call(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
             engine.check_first(known).await?;
             Ok(Reply::ok())
         }
+        // BoltTorrent's own (issue #29): qBittorrent has no way to take a download as complete
+        // without a check. See `complete.rs`.
+        "completionReport" => super::complete::report(ctx).await,
+        "setComplete" => super::complete::set(ctx).await,
         "reannounce" => {
             ctx.each(|h| {
                 let e = engine.clone();

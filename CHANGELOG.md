@@ -36,6 +36,10 @@ items into the signed update file. -->
 - New option in Settings → Advanced → Checking files: “Seed at once, check each piece on its first upload”. Downloads
   with saved check data start seeding without reading their files, and each piece is checked before it is first sent.
   A damaged piece is never sent, and its torrent is checked again in full. Off by default; also in the Web API.
+- “Mark as complete…” under More in the torrent menu, in Tablo and Classic, and in the command palette: a download
+  whose files you copied in yourself starts seeding without a full check, keeping its category, tags and statistics.
+  It asks first, and refuses when a chosen file is missing or has another size, naming the file. Each piece is then
+  checked before it is first sent. The Web API has it as `torrents/setComplete`.
 
 ### Fixed
 

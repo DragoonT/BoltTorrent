@@ -39,6 +39,7 @@ pub mod heatmap;
 pub mod hero;
 pub mod hints;
 pub mod list;
+pub mod mark_complete;
 pub mod mini;
 pub mod palette;
 pub mod popout;
