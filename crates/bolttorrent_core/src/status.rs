@@ -395,6 +395,8 @@ pub struct TorrentRow {
     /// (issue #9). Paused midway it keeps the row (`CheckPhase::Waiting`, no file); paused before
     /// the check read anything it has none.
     pub check: Option<CheckRow>,
+    /// Intake: it downloads what it knows to be missing, the rest is not checked yet.
+    pub rest: Option<RestRow>,
     /// Intake: its folder was pointed at by hand (`Seed::folder_by_hand`): it stays there.
     pub folder_by_hand: bool,
     /// Intake: only a part of its files was found in the folder pointed at by hand; it waits
@@ -604,6 +606,17 @@ pub enum FileCheck {
     /// The check went past it: `have_bytes` is what is whole of it. `unreadable`: it could not
     /// be read, and what is missing comes again from the peers.
     Checked { unreadable: bool },
+}
+
+/// Issue #32: a download that started with the pieces known to be missing, while the files that
+/// were on the disk wait for their check or are read. Until that is over none of them counts as
+/// here, and the download is not finished.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RestRow {
+    /// Bytes not read yet.
+    pub bytes: u64,
+    /// How far their check is, 0.0..=1.0; None while it waits for its turn.
+    pub fraction: Option<f32>,
 }
 
 /// What the check of a torrent's files is doing (issue #9).

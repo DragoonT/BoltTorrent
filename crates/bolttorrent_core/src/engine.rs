@@ -96,6 +96,10 @@ mod program_values;
 mod relocate;
 /// Seeding places by what the swarm needs (issue #37).
 mod rotation;
+/// A download that starts before all of its files are checked (issue #32).
+mod rest;
+#[cfg(test)]
+mod rest_tests;
 pub use program_values::ProgramValues;
 /// Pieces taken on trust, hashed before upload, and "Mark as complete" (issues #21, #29).
 mod trust;
@@ -1297,6 +1301,10 @@ impl Engine {
         let handle =
             torrent_handle(Some(&session), hash).with_context(|| self.shared.not_open(hash))?;
         let stats = handle.stats();
+        if handle.unread_files().get(file_index).is_some_and(|unread| *unread > 0) {
+            // A read of it waits for the check of the file (issue #32): that comes first now.
+            self.shared.check_soon(hash);
+        }
         match stats.state {
             TorrentStatsState::Initializing { .. } => bail!("Torrent is still being checked"),
             TorrentStatsState::Error => bail!("Torrent is in an error state"),
@@ -1379,6 +1387,8 @@ impl Engine {
         let handle = torrent_handle(self.shared.session(seed.kind).as_ref(), hash);
         // Checked in a folder pointed at by hand: what that check found of each file.
         let verifying = self.shared.verifying.lock().get(hash).cloned();
+        // Issue #32: of a download that runs already, the files that wait for their check.
+        let mut rest = None;
         let (progress, check) = match (verifying, handle) {
             (Some(job), _) => (Vec::new(), Some((job.check.files(), false))),
             (None, Some(handle)) => {
@@ -1390,6 +1400,7 @@ impl Engine {
                     .check_files()
                     .filter(|c| checking::shows_check(&c.stats, paused))
                     .map(|c| (c, paused));
+                rest = stats.rest.map(|rest| (rest, handle.unread_files()));
                 (stats.file_progress, check)
             }
             (None, None) => (Vec::new(), None),
@@ -1410,7 +1421,10 @@ impl Engine {
                     // Deleted: the bytes kept of it are its neighbours', not a part of it.
                     None if metadata.deleted.contains_key(&file.index) => (None, 0),
                     None => (
-                        None,
+                        rest.as_ref().and_then(|(rest, unread)| {
+                            let unread = unread.get(file.index).copied().unwrap_or(0);
+                            rest::file(rest, unread, file.index)
+                        }),
                         progress.get(file.index).copied().unwrap_or_else(|| {
                             if included && seed.finished_unix.is_some() {
                                 file.length
@@ -4204,6 +4218,10 @@ impl Shared {
             .await
             .context("Could not add torrent to the session")?
             .into_handle();
+        if recheck && let Some(handle) = &handle {
+            // The user wants all of it read, not a download over what is not (issue #32).
+            handle.check_all_first();
+        }
         if intake
             && !seed.high_files.is_empty()
             && let Some(handle) = handle
@@ -5275,8 +5293,11 @@ impl Shared {
                 stats.state,
                 TorrentStatsState::Live | TorrentStatsState::Paused
             );
-            let check_done = obs.checking && has_pieces;
-            obs.checking = (obs.checking && checking)
+            // Issue #32: it downloads, and some of its files still wait for their check.
+            let unread = stats.rest.is_some();
+            let checked = has_pieces && !unread;
+            let check_done = obs.checking && checked;
+            obs.checking = (obs.checking && (checking || unread))
                 || matches!(
                     stats.state,
                     TorrentStatsState::Initializing { paused: false }
@@ -5291,7 +5312,7 @@ impl Shared {
             // Issue #21: pieces taken on trust and not hashed yet are no confirmation: a session
             // restarted for a setting would take them plainly.
             let unverified = handle.unverified_pieces();
-            if has_pieces && unverified == 0 {
+            if checked && unverified == 0 {
                 self.verified
                     .lock()
                     .insert(seed.info_hash.clone(), seed.folder.clone());
@@ -5300,13 +5321,16 @@ impl Shared {
                     seed.marked_complete = false;
                     changed = true;
                 }
-            } else if errored || unverified > 0 {
+            } else if errored || unverified > 0 || unread {
                 self.verified.lock().remove(&seed.info_hash);
             }
-            if has_pieces || errored {
-                // Its check is over: no longer first in line for one. What was found of its
-                // files is used up: a later check (after an error) reads as ever.
+            if checked || errored {
+                // Its check is over: no longer first in line for one.
                 self.check_first.lock().remove(&seed.info_hash);
+            }
+            if has_pieces || errored {
+                // What was found of its files is used up: a later check (after an error) reads
+                // as ever.
                 self.paused_checks.lock().remove(&seed.info_hash);
                 self.absent_files.lock().remove(&seed.info_hash);
             }
@@ -5321,9 +5345,10 @@ impl Shared {
             );
             let live = matches!(stats.state, TorrentStatsState::Live) && !handle.is_paused();
             obs.note_running(live, now);
+            let nothing_to_fetch = stats.rest.is_some_and(|rest| rest.missing_bytes == 0);
             let fetching = if seed.paused || errored || (has_pieces && stats.finished) {
                 Fetching::Over
-            } else if live {
+            } else if live && !nothing_to_fetch {
                 Fetching::Going
             } else {
                 Fetching::Held
@@ -5365,7 +5390,7 @@ impl Shared {
                 && seed.finished_unix.is_none();
             changed |= self.placing_collected(
                 seed,
-                matches!(stats.state, TorrentStatsState::Live),
+                matches!(stats.state, TorrentStatsState::Live) && !unread,
                 completed,
                 &adding,
             );
@@ -5842,6 +5867,8 @@ impl Shared {
             if let Some(handle) = torrent_handle(session, &seed.info_hash) {
                 let stats = handle.stats();
                 row.running_secs = running.get(&seed.info_hash).copied().unwrap_or(0);
+                let rest = rest::row(&stats);
+                row.rest = rest.as_ref().map(|(row, _)| *row);
                 row.state = match stats.state {
                     TorrentStatsState::Error => SeedState::Error,
                     state => pause_state.unwrap_or_else(|| match state {
@@ -5856,7 +5883,9 @@ impl Shared {
                             },
                         },
                         TorrentStatsState::Live if stats.finished => SeedState::Seeding,
-                        TorrentStatsState::Live => SeedState::Downloading,
+                        TorrentStatsState::Live => {
+                            rest.map_or(SeedState::Downloading, |(_, state)| state)
+                        }
                         TorrentStatsState::Error => SeedState::Error,
                     }),
                 };
@@ -5877,22 +5906,20 @@ impl Shared {
                 // Issue #9: the file the check reads now. One paused midway keeps its row (the
                 // window says the check stopped); one paused before it read anything has none.
                 let paused = checking::held(stats.state, seed.pause_reason.is_some());
+                let meta = metadata.get(&seed.info_hash);
+                let files = meta.map(|m| &m.files[..]).unwrap_or_default();
                 row.check = stats
                     .check
                     .as_ref()
                     .filter(|c| checking::shows_check(c, paused))
-                    .map(|c| {
-                        let meta = metadata.get(&seed.info_hash);
-                        let files = meta.map(|m| &m.files[..]);
-                        let mut row = checking::check_row(c, files.unwrap_or_default());
-                        // By its own name, not the one of what is kept of it (issue #34).
-                        if let Some(file) = &mut row.file
-                            && let Some(gone) = meta.and_then(|m| m.deleted.get(&file.index))
-                        {
-                            file.path.clone_from(&gone.path);
-                        }
-                        row
-                    });
+                    .map(|c| checking::check_row(c, files))
+                    .or_else(|| rest::check_row(&stats, files));
+                // By its own name, not the one of what is kept of it (issue #34).
+                if let Some(file) = row.check.as_mut().and_then(|c| c.file.as_mut())
+                    && let Some(gone) = meta.and_then(|m| m.deleted.get(&file.index))
+                {
+                    file.path.clone_from(&gone.path);
+                }
                 if let Some(live) = &stats.live {
                     row.up_speed_bps = live.upload_speed.as_bytes();
                     row.down_speed_bps = live.download_speed.as_bytes();

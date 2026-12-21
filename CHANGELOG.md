@@ -89,6 +89,10 @@ items into the signed update file. -->
 - “Search DHT now” under More in the torrent menu, and in the command palette, asks the DHT for a download's peers
   without waiting for the next search, then says how many it found and how many are new. A torrent can be searched
   for again after 20 seconds. The command is not offered for private torrents and those in Air.
+- A download with some of its files on the disk, and others missing or cut short, gets the missing pieces at once.
+  Its files on the disk are checked in their turn while it goes on. Until then nothing is written over them, no peer
+  is offered them, and the download does not count as finished. At a start, unfinished downloads go on the same way,
+  without waiting for a check.
 
 ### Fixed
 

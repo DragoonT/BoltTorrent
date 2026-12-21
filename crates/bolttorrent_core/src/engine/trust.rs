@@ -739,7 +739,9 @@ mod tests {
                 let seed = sh.seed(&hash).unwrap();
                 sh.attach(&session, &seed, Vec::new(), false).await;
             }
-            let handle = until(&engine, &session, &hash, |_| true).await;
+            // The end of a short file is known to be missing: it comes before the check of the rest
+            // (issue #32).
+            let handle = until(&engine, &session, &hash, |h| h.rest_of_check().is_none()).await;
             let case = format!("on {on}, b short {b_short}");
             if on && !b_short {
                 assert_eq!(handle.unverified_pieces(), 5, "{case}");

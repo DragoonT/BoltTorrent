@@ -728,7 +728,17 @@ impl DiskLayout {
     /// Gives every file the name it should have now: `<name>.!qB` while it is incomplete and
     /// the option is on, its own name otherwise. `progress` is the bytes each file has.
     /// Returns what could not be renamed.
+    #[cfg(test)]
     pub(crate) fn sync_names(&self, progress: &[u64]) -> Vec<String> {
+        self.sync_names_but(progress, |_| false)
+    }
+
+    /// `sync_names`, the files `keep` names left with the name they have.
+    pub(crate) fn sync_names_but(
+        &self,
+        progress: &[u64],
+        keep: impl Fn(usize) -> bool,
+    ) -> Vec<String> {
         let ext = self.incomplete_ext.load(Ordering::SeqCst);
         let mut problems = Vec::new();
         let mut places = self.places.lock();
@@ -739,7 +749,7 @@ impl DiskLayout {
             let Some(current) = &place.on_disk else {
                 continue;
             };
-            let Some(&have) = progress.get(index) else {
+            let Some(&have) = progress.get(index).filter(|_| !keep(index)) else {
                 continue;
             };
             // In its own folder: a file kept elsewhere for now is never pulled back by a rename.
@@ -1498,7 +1508,16 @@ impl TorrentStorage for DiskStorage {
     }
 
     fn length_on_disk(&self, file_id: usize) -> anyhow::Result<Option<u64>> {
-        self.layout.length_on_disk(file_id)
+        let there = self.layout.length_on_disk(file_id)?;
+        if there.is_none() {
+            // Deleted by hand and still open here, it would take what is written next, and
+            // vanish with it (issue #32): the next write makes it anew.
+            let mut slot = self.slot(file_id)?.write();
+            if matches!(*slot, Slot::Open { .. }) {
+                *slot = Slot::Shut;
+            }
+        }
+        Ok(there)
     }
 
     fn gone_from_disk(&self, file_id: usize) -> Option<std::ops::Range<u64>> {

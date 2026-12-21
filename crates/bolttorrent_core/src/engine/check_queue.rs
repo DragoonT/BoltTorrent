@@ -27,6 +27,9 @@ pub(super) struct CheckWait {
     pub(super) trusted: bool,
     /// None of its files are on the disk (issue #32): it reads nothing and takes no check.
     pub(super) nothing_to_read: bool,
+    /// Some of its pieces may be known to be missing (issue #32): it need not wait for its check
+    /// with those (`rest.rs`).
+    pub(super) may_start_first: bool,
     /// Estimated bytes to read, used only to order background checks.
     pub(super) bytes: u64,
 }
@@ -136,14 +139,46 @@ struct Waiting {
     /// Paused by someone, its files to be checked all the same (`Shared::paused_checks`): it
     /// stays paused after its check. Otherwise the queue lets it run and the check comes first.
     paused: bool,
+    /// It runs already, with the pieces known to be missing: the rest waits (issue #32).
+    runs: bool,
+    /// It is on its way to run so: it only keeps its place, for the rest of it.
+    starts: bool,
     wait: CheckWait,
+}
+
+impl Waiting {
+    /// What it does now, with a place in the line (`place`) or without one. Whether its check is
+    /// to be started by the caller.
+    fn start(&self, place: bool) -> bool {
+        if self.starts {
+            return false;
+        }
+        if self.runs {
+            // It goes on downloading meanwhile.
+            if place {
+                self.handle.check_rest();
+            }
+            return false;
+        }
+        if place {
+            if self.wait.may_start_first {
+                self.handle.download_before_check(true);
+            }
+            return true;
+        }
+        self.wait.may_start_first
+            && self.handle.may_know_missing()
+            && self.handle.download_before_check(false)
+    }
 }
 
 impl Shared {
     /// Of the torrents of `kind` the queue lets run (`resume`), the ones that still have to check
     /// their files start as checks become free; the others go as they are. Paused ones whose
     /// check is wanted all the same start theirs here too. A place the line gives to the other
-    /// session is left free for it: its own `reconcile` takes it, in the same tick.
+    /// session is left free for it: its own `reconcile` takes it, in the same tick. A download
+    /// without a place starts too when pieces of it are known to be missing (issue #32), and the
+    /// rest of it takes a place later.
     pub(super) fn queue_checks(
         &self,
         kind: Kind,
@@ -158,10 +193,13 @@ impl Shared {
             return go;
         }
         let waits: Vec<CheckWait> = line.iter().map(|w| w.wait).collect();
-        let chosen: Vec<&Waiting> = checks_to_start(&waits, running, max)
-            .into_iter()
-            .map(|i| &line[i])
-            .filter(|w| w.kind == kind)
+        let places: HashSet<usize> =
+            checks_to_start(&waits, running, max).into_iter().collect();
+        let chosen: Vec<&Waiting> = line
+            .iter()
+            .enumerate()
+            .filter(|(i, w)| w.kind == kind && w.start(places.contains(i)))
+            .map(|(_, w)| w)
             .collect();
         if chosen.is_empty() {
             return go;
@@ -216,7 +254,9 @@ impl Shared {
             .filter_map(|h| Id20::from_str(h).ok())
             .collect();
         let mut running = 0;
-        let mut waiting: [HashMap<Id20, Arc<ManagedTorrent>>; 2] = Default::default();
+        // With what waits of one that runs already (issue #32).
+        type Waits = HashMap<Id20, (Arc<ManagedTorrent>, Option<librqbit::RestOfCheck>)>;
+        let mut waiting: [Waits; 2] = Default::default();
         // Issue #21: the ones whose saved bitfield is taken without reading (each piece hashed
         // before its first upload). Their check takes no slot; one whose bitfield turns out not to
         // fit waits for a slot inside its check.
@@ -228,7 +268,9 @@ impl Shared {
                 let mut waits = HashMap::new();
                 let mut on_trust = Vec::new();
                 for (_, t) in all {
-                    if t.is_checking() {
+                    if t.looks_for_missing() {
+                        waits.insert(t.info_hash(), (t.clone(), None));
+                    } else if t.is_checking() {
                         under_way += usize::from(
                             !trusted_ids.contains(&t.info_hash()) || reads_after_all(t),
                         );
@@ -236,7 +278,15 @@ impl Shared {
                         if t.trusts_saved_pieces() {
                             on_trust.push(t.info_hash());
                         }
-                        waits.insert(t.info_hash(), t.clone());
+                        waits.insert(t.info_hash(), (t.clone(), None));
+                    } else if k == Kind::Intake
+                        && let Some(rest) = t.rest_of_check()
+                    {
+                        if rest.checking {
+                            under_way += 1;
+                        } else {
+                            waits.insert(t.info_hash(), (t.clone(), Some(rest)));
+                        }
                     }
                 }
                 (under_way, waits, on_trust)
@@ -278,20 +328,24 @@ impl Shared {
             }
             for seed in seeds {
                 let hash = &seed.info_hash;
-                let Some(handle) = Id20::from_str(hash).ok().and_then(|id| waiting[at].get(&id))
+                let Some((handle, rest)) =
+                    Id20::from_str(hash).ok().and_then(|id| waiting[at].get(&id))
                 else {
                     continue;
                 };
                 let errored = errors.contains_key(hash)
                     || telemetry.observed.get(hash).is_some_and(|o| o.errored);
+                let starts = handle.looks_for_missing();
                 // As `reconcile` decides: let run, or paused with its check wanted.
                 let paused = match (seed.paused, handle.is_paused()) {
                     _ if errored => continue,
+                    (false, false) if rest.is_some() || starts => false,
+                    _ if rest.is_some() => continue,
                     (false, true) => false,
                     (true, true) if paused_checks.contains(hash) => true,
                     _ => continue,
                 };
-                let sample = fastresume.contains(hash);
+                let sample = rest.map_or_else(|| fastresume.contains(hash), |rest| rest.sample);
                 let absent = absent.get(hash);
                 let bytes = metadata.as_ref().and_then(|m| m.get(hash)).map_or(
                     seed.total_bytes,
@@ -300,18 +354,29 @@ impl Shared {
                         estimated_bytes(meta, seed.only_files.as_deref(), sample, absent)
                     },
                 );
+                let bytes = match rest {
+                    // Read piece by piece, only these.
+                    Some(rest) if !rest.sample => rest.unread_bytes,
+                    _ => bytes,
+                };
                 line.push(Waiting {
                     kind: k,
                     hash: hash.clone(),
                     handle: handle.clone(),
                     paused,
+                    runs: rest.is_some(),
+                    starts,
                     wait: CheckWait {
                         asked: first.contains(hash),
                         air: k == Kind::Air,
                         sample,
-                        trusted: verified.get(hash).is_some_and(|f| *f == seed.folder)
-                            || Id20::from_str(hash).is_ok_and(|id| taken_on_trust.contains(&id)),
+                        // What waits of one that runs is read, whatever was known before.
+                        trusted: rest.is_none()
+                            && (verified.get(hash).is_some_and(|f| *f == seed.folder)
+                                || Id20::from_str(hash)
+                                    .is_ok_and(|id| taken_on_trust.contains(&id))),
                         nothing_to_read: absent.is_some_and(|a| a.all),
+                        may_start_first: rest::may_start_first(seed),
                         bytes,
                     },
                 });
@@ -322,7 +387,7 @@ impl Shared {
 }
 
 #[cfg(test)]
-mod tests {
+pub(in crate::engine) mod tests {
     use librqbit::SessionPersistenceConfig;
 
     use super::*;
@@ -338,6 +403,7 @@ mod tests {
             sample,
             trusted,
             nothing_to_read: false,
+            may_start_first: false,
             bytes: 0,
         };
         let full = w(false, false, false);
@@ -456,7 +522,7 @@ mod tests {
         assert_eq!(estimated_bytes(&meta, None, true, &[]), meta.total_bytes);
     }
 
-    fn offline(root: &Path) -> Engine {
+    pub(in crate::engine) fn offline(root: &Path) -> Engine {
         let config = Config {
             data_dir: Some(root.join("state")),
             ..Config::default()
@@ -473,7 +539,7 @@ mod tests {
     }
 
     /// A session that reads `slots` torrents' files at once.
-    async fn session_with_slots(root: &Path, name: &str, slots: usize) -> Arc<Session> {
+    pub(in crate::engine) async fn session_with_slots(root: &Path, name: &str, slots: usize) -> Arc<Session> {
         Session::new_with_opts(
             root.join(name),
             SessionOptions {
@@ -568,7 +634,7 @@ mod tests {
     }
 
     /// The queue decides for both sessions, Air first, as a tick does.
-    async fn tick(engine: &Engine, sessions: &Sessions) {
+    pub(in crate::engine) async fn tick(engine: &Engine, sessions: &Sessions) {
         let sh = &engine.shared;
         for kind in [Kind::Air, Kind::Intake] {
             let session = sessions.get(kind);
@@ -576,6 +642,15 @@ mod tests {
                 sh.collect(kind, s);
             }
             sh.reconcile(kind, session).await;
+            // The looks for missing pieces the queue asked for (issue #32) are taken.
+            let looks = || {
+                session.is_some_and(|s| {
+                    s.with_torrents(|all| all.filter(|(_, t)| t.looks_for_missing()).count() > 0)
+                })
+            };
+            while looks() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
         }
     }
 
@@ -586,7 +661,7 @@ mod tests {
         session.delete(TorrentIdOrHash::Hash(id), false).await.unwrap();
     }
 
-    fn state(engine: &Engine, seed: &Seed) -> SeedState {
+    pub(in crate::engine) fn state(engine: &Engine, seed: &Seed) -> SeedState {
         engine.shared.publish();
         let snap = engine.snapshot();
         let row = snap.torrents.iter().find(|r| r.info_hash == seed.info_hash);
@@ -799,9 +874,9 @@ mod tests {
         }
     }
 
-    const PIECE: usize = 16_384;
+    pub(in crate::engine) const PIECE: usize = 16_384;
 
-    fn noise(seed: u64, len: usize) -> Vec<u8> {
+    pub(in crate::engine) fn noise(seed: u64, len: usize) -> Vec<u8> {
         let mut x = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
         (0..len)
             .map(|_| {
@@ -815,7 +890,7 @@ mod tests {
 
     /// A download of `files`, with the real hashes of pieces of 16 KiB, put into the list with
     /// a folder of its own, `root/in/<name>`. None of its files is put there.
-    async fn listed_real(
+    pub(in crate::engine) async fn listed_real(
         engine: &Engine,
         root: &Path,
         name: &str,
@@ -861,12 +936,12 @@ mod tests {
     }
 
     /// Puts `data` where the download keeps its file whose path ends with `rel`.
-    fn put_file(engine: &Engine, seed: &Seed, rel: &str, data: &[u8]) {
+    pub(in crate::engine) fn put_file(engine: &Engine, seed: &Seed, rel: &str, data: &[u8]) {
         put_file_as(engine, seed, rel, "", data);
     }
 
     /// `put_file` with `ending` after its name (qBittorrent's `.!qB`).
-    fn put_file_as(engine: &Engine, seed: &Seed, rel: &str, ending: &str, data: &[u8]) {
+    pub(in crate::engine) fn put_file_as(engine: &Engine, seed: &Seed, rel: &str, ending: &str, data: &[u8]) {
         let meta = engine.shared.metadata.lock().get(&seed.info_hash).cloned().unwrap();
         let file = meta.files.iter().find(|f| f.path.join("/").ends_with(rel)).unwrap();
         let mut path = seed.folder.join(file.path.iter().collect::<PathBuf>()).into_os_string();
@@ -891,7 +966,7 @@ mod tests {
         (0..count as usize).map(|i| bits[i / 8] & (0x80 >> (i % 8)) != 0).collect()
     }
 
-    async fn stop(sessions: &Sessions) {
+    pub(in crate::engine) async fn stop(sessions: &Sessions) {
         for s in [&sessions.air, &sessions.intake].into_iter().flatten() {
             s.stop().await;
         }
@@ -1030,7 +1105,15 @@ mod tests {
                 .await;
             let absent = sh.absent_files.lock()[&part.info_hash].clone();
             assert_eq!((absent.files.len(), absent.all), (1, false));
+        }
+        // It starts with what it lacks, and the next look gives the rest of it its place.
+        let handle = torrent_handle(sessions.get(Kind::Intake), &part.info_hash).unwrap();
+        for _ in 0..1000 {
             tick(&engine, &sessions).await;
+            if handle.live().is_some() && handle.stats().rest.is_none() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
         }
         assert_eq!(
             pieces_after_check(&sessions, &part).await,

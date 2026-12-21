@@ -332,8 +332,14 @@ impl Shared {
                     Kind::Intake => "session-intake",
                     Kind::Air => "session",
                 };
-                std::fs::remove_file(self.data_dir.join(folder).join(format!("{id:?}.bitv")))
-                    .map_err(anyhow::Error::from)
+                let saved = self.data_dir.join(folder).join(format!("{id:?}.bitv"));
+                // Of one whose files were not all checked (issue #32).
+                let part = std::fs::remove_file(saved.with_extension("part"));
+                match std::fs::remove_file(saved) {
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => part,
+                    r => r,
+                }
+                .map_err(anyhow::Error::from)
             }
         };
         match result {

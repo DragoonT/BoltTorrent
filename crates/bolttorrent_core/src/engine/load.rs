@@ -276,8 +276,10 @@ impl Shared {
             .iter()
             .filter(|s| pending.contains(&s.info_hash))
             .map(|s| {
-                let sample = Id20::from_str(&s.info_hash)
-                    .is_ok_and(|id| saved.contains(&format!("{id:?}.bitv")));
+                // `.part`: it downloads at once what it lacks (issue #32).
+                let sample = Id20::from_str(&s.info_hash).is_ok_and(|id| {
+                    ["bitv", "part"].iter().any(|end| saved.contains(&format!("{id:?}.{end}")))
+                });
                 (load_class(s, sample), s.queue_pos, s.info_hash.clone())
             })
             .collect();

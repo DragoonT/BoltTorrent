@@ -298,6 +298,8 @@ impl World {
                     handle.stats().state,
                     TorrentStatsState::Live | TorrentStatsState::Paused
                 )
+                // Issue #32: it runs before all of its files are checked.
+                && handle.rest_of_check().is_none()
             {
                 return handle;
             }

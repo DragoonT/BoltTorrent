@@ -298,6 +298,9 @@ impl Shared {
             let Some(handle) = torrent_handle(Some(session), &hash) else {
                 continue;
             };
+            // Before the progress: a file with a piece not read yet may be whole, and keeps the
+            // name it has until its check has said so (issue #32).
+            let unread = handle.unread_files();
             let stats = handle.stats();
             if !matches!(
                 stats.state,
@@ -305,7 +308,8 @@ impl Shared {
             ) {
                 continue;
             }
-            for problem in layout.sync_names(&stats.file_progress) {
+            let unread = |index: usize| unread.get(index).is_some_and(|bytes| *bytes > 0);
+            for problem in layout.sync_names_but(&stats.file_progress, unread) {
                 tracing::debug!("{problem}");
             }
             let complete = layout.to_settle(&stats.file_progress);
