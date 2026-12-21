@@ -757,13 +757,17 @@ def cake(t):
             l.stroke(join(poly((x - 9, y1 - h + 36), (x + 9, y1 - h + 27), closed=False)), "#ffffff", 5, o=90)
             size = (30, 52)
         else:
-            one = text("1", FONT, 100, x, y1 - 38, 0, 1.0)
-            wick = y1 - 74
-            l.stroke(poly((x + 2, wick), (x + 2, wick - 12), closed=False), "#3a1d10", 7)
-            l.stroke(one, "#a8560a", 17)
-            l.fill(one, lin((x - 24, wick), (x + 24, y1), "#fff7c2", "#ffd23f", "#ffa91f", "#f08a1c"))
+            # A star, not the number one: the day comes round every year.
+            one, stick = star(x, y1 - 48, 35, 18.5, 5, round_out=7, round_in=3), rrect(x - 7, y1 - 34, 14, 34, 4)
+            wick = y1 - 80
+            l.stroke(stick, "#a8560a", 14)
+            l.fill(stick, lin((x - 7, 0), (x + 7, 0), "#ffe27a", "#ffffff", "#ffb52e"))
+            l.stroke(poly((x, wick + 6), (x, wick - 10), closed=False), "#3a1d10", 7)
+            l.stroke(one, "#a8560a", 16)
+            l.fill(one, lin((x - 24, y1 - 80), (x + 24, y1 - 20), "#fff7c2", "#ffd23f", "#ffa91f", "#f08a1c"))
+            l.stroke(poly((x - 21, y1 - 53), (x - 7, y1 - 56), (x - 2, y1 - 68), closed=False), "#ffffff", 5, o=90)
             size = (36, 62)
-        fx, fy = x + (2 if i == 2 else 0), wick - 6
+        fx, fy = x, wick - 4
         fl = t.layer("flame", last, pivot=(fx, fy), s=B(lambda f, i=i: (lambda v: (100 * min(v, 1 + (1 - v) * 0.5) if v > 1 else 100 * v ** 0.6, 100 * v))(max(alight(i, f), 0)), 2))
         flame(fl, fx, fy + 1, *size, seed=0.2 + i * 0.31, line=6, cycles=4)
         # A curl of smoke goes up from the wick.
