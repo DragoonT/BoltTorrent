@@ -21,12 +21,30 @@ struct T {
     dir: tempfile::TempDir,
 }
 
+/// A port nothing listens on, for the Web UI to take a moment later. Not one the system picks:
+/// those come from the range it gives outgoing connections (49152 and up on Windows and macOS),
+/// and a connection of another test, or of another test program, could get it in between
+/// ("Port 62951 is not available"). Each test program takes 200 ports of 20000-39999 for
+/// itself, held by a listener on the first of them while it runs, and gives each test its own.
 fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
+    use std::{net::TcpListener, sync::OnceLock};
+    static BLOCK: OnceLock<(TcpListener, std::sync::Mutex<u16>)> = OnceLock::new();
+    let (held, next) = BLOCK.get_or_init(|| {
+        let first = std::process::id() as usize;
+        (0..100)
+            .map(|i| 20_000 + ((first + i) % 100) as u16 * 200)
+            .find_map(|base| Some((TcpListener::bind(("127.0.0.1", base)).ok()?, base.into())))
+            .expect("every block of ports is taken")
+    });
+    let end = held.local_addr().unwrap().port() + 200;
+    let mut next = next.lock().unwrap();
+    loop {
+        *next += 1;
+        assert!(*next < end, "this test program has used its 200 ports");
+        if TcpListener::bind(("127.0.0.1", *next)).is_ok() {
+            return *next;
+        }
+    }
 }
 
 async fn start(edit: impl FnOnce(&mut WebUiSettings)) -> T {
@@ -779,7 +797,8 @@ async fn add_list_filter_sync_and_change_torrents() {
         ("torrents/start", "all".to_owned(), 2),
         ("torrents/stop", hash_b.clone(), 1),
     ] {
-        assert_eq!(t.post(call, &[("hashes", &hashes)]).await.0, 200);
+        let (status, body) = t.post(call, &[("hashes", &hashes)]).await;
+        assert_eq!(status, 200, "{call} {hashes}: {body}");
         let now = t.json("torrents/info?filter=running").await;
         assert_eq!(now.as_array().unwrap().len(), running, "{call} {hashes}");
     }
@@ -1401,12 +1420,19 @@ async fn creator_makes_hybrid_and_v2_and_the_session_pauses() {
         )
         .await;
     assert_eq!(status, 200, "{body}");
+    let id = serde_json::from_str::<Value>(&body).unwrap()["taskID"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let mut st = Value::Null;
     for _ in 0..200 {
-        if std::fs::metadata(&fresh).is_ok_and(|m| m.len() > 0) {
+        st = t.json(&format!("torrentcreator/status?taskID={id}")).await;
+        if st[0]["status"] == "Finished" || st[0]["status"] == "Failed" {
             break;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
+    assert_eq!(st[0]["status"], "Finished", "{st}");
     assert!(super::bencode::parse(&std::fs::read(&fresh).unwrap()).is_some());
     // the whole session, as qBittorrent 5.3
     let (status, _) = t.post("transfer/pauseSession", &[]).await;
