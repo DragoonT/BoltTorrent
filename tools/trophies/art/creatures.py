@@ -393,87 +393,189 @@ def snail(t):
     spark(t, 456, 66, 146, 40, dur=32)
 
 
-@trophy("faithful", fit=(0.95, (256, 492)))
+@trophy("faithful", fit=(0.97, (256, 490)))
 def dog(t):
-    """A year on the same spot, and glad to see you every day."""
-    ground(t, y=486, r=170)
-    rug = enamel("#3b6fd8")
-    r_ = t.layer("rug")
-    part(r_, ell(256, 462, 178, 26), rug, w=6, edge=0.1, hi=0, lo=0)
-    r_.stroke(ell(256, 460, 152, 18), "#bcd4ff", 5, o=80)
+    """So glad that all of it wags: it leaps for the heart that comes down, snaps it, and sits down with a bump."""
     fur = enamel("#e58a35")
     cream = Mat(["#8a4a1c", "#b3702f", "#8a4a1c"], ["#fffaf0", "#ffeccd", "#eec795"], "#ffffff", "#c98f52")
-    pant = (lambda f: math.sin(TAU * 10 * f / END))
-    root = t.null("dog", pivot=(256, 456), s=B(lambda f: (100 - 0.9 * pant(f), 100 + 0.9 * pant(f)), 2))
-    tl = t.layer("tail", root, pivot=(344, 404), r=B(lambda f: 19 * math.sin(TAU * 7 * f / END), 2))
-    tail = spline((322, 412), (372, 396), (404, 350), (396, 296), (360, 284), (342, 312), (358, 336), (350, 366), (318, 386))
-    part(tl, tail, fur, w=6, edge=7)
-    tl.fill(spline((396, 320), (392, 296), (362, 290), (348, 312), (366, 318)), cream.fill[1], o=90)
+    crouch, up, snap, land, gulp = 36, 46, 58, 72, 96
+    squash = keyed((0, 0), (crouch - 4, 0), (up - 3, 0.20), (up, 0.16, "out"), (up + 4, -0.13), (snap, 0.0), (land - 4, -0.10), (land, 0.04, "out"), (land + 4, 0.30), (land + 11, -0.10), (land + 18, 0.06), (land + 25, -0.02), (gulp, 0), (END, 0))
+    fly = (lambda f: clamp((f - up) / (land - up)))
+    high = (lambda f: 4 * fly(f) * (1 - fly(f)))
+    air = keyed((0, 0), (up - 1, 0, "out"), (up + 6, 1), (land - 5, 1, "in"), (land + 1, 0), (END, 0))
+    plop = keyed((0, 0), (land - 1, 0, "out"), (land + 4, 1), (128, 1), (146, 0), (END, 0))
+
+    # ---- the wag: the tail, then all that hangs on it
+    glad = (lambda f: 0.32 + 0.68 * during(f, 8, crouch + 2, 14))
+    mad = (lambda f: during(f, gulp - 2, 168, 14))
+    beat = (lambda f, ph=0.0: math.sin(TAU * (12 * f / END + ph)) * glad(f) * (1 - mad(f)) * (1 - 0.7 * during(f, up, gulp, 5)) + 1.15 * math.sin(TAU * (18 * f / END + ph)) * mad(f))
+    much = (lambda f: during(f, 10, crouch + 4, 14) + 0.95 * mad(f) + 0.10)
+    lean = (lambda f: 0.085 * beat(f, -0.08) * much(f))
+    pant = (lambda f: math.sin(TAU * 15 * f / END))
+
+    rug = enamel("#3b6fd8")
+    ground(t, y=488, r=170)
+    r_ = t.layer("rug", pivot=(256, 470), s=B(lambda f: (100 + 4 * settle(f, land + 1, 1, 14, 0.13) * calm(f), 100 - 12 * settle(f, land + 1, 1, 14, 0.13) * calm(f)), 2))
+    for s in (-1, 1):
+        for j in range(5):
+            y = 448 + j * 8
+            x = 256 + s * (182 - 1.0 * abs(j - 2) ** 2 * 3)
+            r_.stroke(poly((x - s * 10, y), (x + s * 9, y + 1), closed=False), "#bcd4ff", 6)
+    part(r_, ell(256, 462, 180, 26), rug, w=6, edge=0.1, hi=0, lo=0)
+    r_.stroke(ell(256, 460, 152, 18), "#bcd4ff", 5, o=80)
+
+    burst(t, None, (256, 190), 10, snap, hearts(20), power=232, up=0.8, spread_=300, dur=46, fall=0.3, seed=12, stagger=0.3, turn=40)
+    root = pose(t, "dog", None, (256, 462), d=lambda f: (5 * beat(f, 0.17) * much(f), -84 * high(f)), lean=lean, squash=squash, k=lambda f: 1 - 0.15 * smooth(high(f) * 1.3), step=2)
+    tl = t.layer("tail", root, pivot=(338, 408), r=B(lambda f: 30 * beat(f) * (0.7 + 0.5 * much(f)) - 34 * air(f) + 6, 2))
+
+    def tail_at(f):
+        w = 26 * beat(f, -0.12) * (0.6 + 0.5 * much(f))
+        return whole(spline((318, 414), (372, 396), (404 + 0.4 * w, 350), (396 + w, 296), (360 + w, 282), (342 + 0.8 * w, 312), (358 + 0.4 * w, 336), (350, 366), (318, 388)))
+    part_tail = Morph(once(tail_at), 3)
+    tl.stroke(part_tail, fur.dark, 15)
+    tl.fill(part_tail, lin((350, 280), (390, 410), "#fff0d2", "#ffd9a0", fur.fill[1], fur.fill[2]))
+    tl.stroke(part_tail, fur.dark, 6)
+
     b = t.layer("body", root)
+    for s in (-1, 1):
+        # The hind paws: under it at rest, hanging in the air, out to the sides when it plumps down.
+        g = b.group(d=B(lambda f, s=s: (256 + s * (96 + 22 * plop(f) - 26 * air(f)), 450 + 34 * air(f) - 2 * plop(f)), 2), r=B(lambda f, s=s: s * (-16 * plop(f) + 24 * air(f)), 2))
+        part(g, spline((-30, 8), (-24, -14), (0, -20), (24, -14), (30, 8), (0, 13)), cream, w=5, edge=4)
+        for dx in (-9, 9):
+            g.stroke(poly((dx, -4), (dx, 7), closed=False), cream.dark, 4.5)
     bd = spline((256, 226), (318, 254), (344, 330), (356, 410), (330, 452), (182, 452), (156, 410), (168, 330), (194, 254))
     part(b, bd, fur, w=7, edge=8)
     for s in (-1, 1):
-        part(b, spline((256 + s * 62, 358), (256 + s * 104, 380), (256 + s * 108, 436), (256 + s * 84, 456), (256 + s * 44, 452), (256 + s * 44, 396)), fur, w=6, edge=6)
+        g = b.group(pivot=(256 + s * 70, 390), r=B(lambda f, s=s: s * (-13 * plop(f) + 14 * air(f)), 3))
+        part(g, spline((256 + s * 62, 362), (256 + s * 104, 382), (256 + s * 108, 432), (256 + s * 84, 452), (256 + s * 44, 448), (256 + s * 44, 398)), fur, w=6, edge=6)
     chest = spline((256, 240), (304, 270), (306, 336), (284, 396), (256, 412), (228, 396), (206, 336), (208, 270))
     b.fill(chest, lin((256, 240), (256, 410), *cream.fill))
-    for y in (322, 350):
+    for y in (326, 352):
         b.stroke(spline((234, y), (244, y + 14), (256, y + 4), (268, y + 14), (278, y), closed=False), "#d9a366", 5, o=70)
     for s in (-1, 1):
-        x = 256 + s * 34
-        part(b, rrect(x - 25, 332, 50, 124, 25), fur, w=6, edge=5)
-        part(b, spline((x - 30, 452), (x - 28, 428), (x, 420), (x + 28, 428), (x + 30, 452), (x, 460)), cream, w=6, edge=4)
+        # The front legs patter while it waits, fold up in the leap, and prop it when it sits down.
+        def foot(f, s=s):
+            tap = 13 * max(0.0, s * math.sin(TAU * 12 * f / END)) * during(f, 12, crouch, 8)
+            rest, tuck = (256 + s * (35 + 26 * plop(f)), 442 - tap), (256 + s * 50, 376)
+            return tuple(lerp(u, v, air(f)) for u, v in zip(rest, tuck))
+
+        def limb(f, s=s, foot=foot):
+            p = foot(f)
+            return whole(spline((256 + s * 35, 344), (256 + s * (35 + 20 * air(f) + 12 * plop(f)), lerp(396, 392, air(f))), p, closed=False))
+        m = Morph(once(limb), 2)
+        b.stroke(m, fur.dark, 62)
+        b.stroke(m, lin((220, 330), (300, 450), *fur.fill), 46)
+        g = b.group(d=B(foot, 2), r=B(lambda f, s=s: s * (-18 * plop(f) + 30 * air(f)), 2))
+        part(g, spline((-31, 10), (-28, -12), (0, -22), (28, -12), (31, 10), (0, 17)), cream, w=6, edge=4)
         for dx in (-9, 9):
-            b.stroke(poly((x + dx, 440), (x + dx, 454), closed=False), cream.dark, 5)
-    tilt = keyed((0, 0), (34, 0), (54, 15), (104, 15), (124, -6), (146, 0), (END, 0))
-    hd = t.null("head", root, pivot=(256, 246), r=B(tilt, 3), d=B(lambda f: (0, -1.6 * pant(f)), 2))
-    ears = t.layer("ears", hd)
-    for s in (-1, 1):
-        g = ears.group(pivot=(256 + s * 74, 110), r=B(lambda f, s=s: s * 9 * ring(f, 52 if s < 0 else 122, 1, 14, 0.09) * clamp((END - f) / 12), 2))
-        e = Path([(256 + s * 104, 138) * 3, (256 + s * 104, 34, 256 + s * 116, 78, 256 + s * 82, 40), (256 + s * 28, 88) * 3])
-        part(g, e, fur, w=6, edge=6)
-        g.fill(Path([(256 + s * 90, 116) * 3, (256 + s * 92, 58, 256 + s * 98, 82, 256 + s * 76, 64), (256 + s * 50, 92) * 3]), "#ffd9c0")
-    h = t.layer("head", hd)
-    face = spline((256, 70), (324, 84), (366, 138), (364, 198), (320, 246), (256, 262), (192, 246), (148, 198), (146, 138), (188, 84))
-    part(h, face, fur, w=7, edge=8)
-    mask = t.layer("mask", hd)
-    mask.clip(face.inset(4))
-    mask.fill(spline((256, 168), (296, 154), (340, 176), (376, 190), (360, 250), (256, 276), (152, 250), (136, 190), (172, 176), (216, 154)), lin((256, 150), (256, 260), *cream.fill))
-    for s in (-1, 1):
-        mask.fill(ell(256 + s * 44, 112, 17, 11, s * -14), cream.fill[0])
-    f2 = t.layer("face", hd)
-    look = B(lambda f: (tilt(f) * 0.22, 0), 4)
-    for s in (-1, 1):
-        eye(f2, 256 + s * 48, 152, 20, blinks(22, 116), look)
-        f2.fill(ell(256 + s * 88, 200, 18, 11), "#ff9d78", o=70)
-    tongue = t.layer("tongue", hd, pivot=(256, 222), s=B(lambda f: (100, 92 + 12 * pant(f)), 2))
-    tg = spline((234, 214, 0), (278, 214, 0), (280, 246), (256, 268), (232, 246))
-    part(tongue, tg, enamel("#ff6f8f"), w=5, edge=4, skirt=13)
-    tongue.stroke(poly((256, 222), (256, 248), closed=False), "#b0345a", 4, o=75)
-    mz = t.layer("muzzle", hd)
-    mz.stroke(Path([(212, 206, 212, 206, 216, 222), (256, 210, 244, 226, 268, 226), (300, 206, 296, 222, 300, 206)], False), cream.dark, 8)
-    nose = spline((256, 172), (284, 178), (278, 196), (256, 206), (234, 196), (228, 178))
-    mz.fill(nose, "#2a1512")
-    mz.fill(ell(247, 182, 9, 4.6), "#ffffff", o=75)
-    mz.stroke(poly((256, 204), (256, 214), closed=False), cream.dark, 7)
+            g.stroke(poly((dx, -2), (dx, 11), closed=False), cream.dark, 5)
     col = t.layer("collar", root)
     band = join(arc(256, 250, 84, 24, 162, 18, 6), arc(256, 270, 84, 24, 18, 162, 6))
     part(col, band, enamel("#e0222f"), w=5, edge=3, ang=20)
-    tag = t.layer("tag", root, pivot=(256, 288), r=B(lambda f: 11 * math.sin(TAU * 5 * f / END), 2))
+    tag = t.layer("tag", root, pivot=(256, 288), r=B(lambda f: 20 * beat(max(0, f - 3) if f > 3 else f, -0.2) * (0.5 + much(f)) + 40 * settle(f, land + 2, 1, 13, 0.1) * calm(f), 2),
+                  d=B(lambda f: (0, -16 * during(f, land - 12, land + 3, 5)), 2))
     heart = Path([(256, 350, 240, 336, 272, 336), (290, 306, 290, 322, 290, 290), (256, 304, 262, 288, 250, 288), (222, 306, 222, 290, 222, 322)])
     part(tag, heart, GOLD, w=5, edge=4)
     tag.fill(heart.scale(0.65, c=(256, 319)), lin((242, 306), (254, 332), "#ff799a", "#e41636"))
     tag.fill(ell(245, 308, 6, 4, -26), "#ffffff", o=82)
     tag.stroke(ell(256, 290, 7), GOLD.dark, 8)
     tag.stroke(ell(256, 290, 7), GOLD.fill[1], 3)
-    for i, (x, t0) in enumerate(((392, 10), (120, 66), (410, 112))):
-        def love(g):
-            p = Path([(0, 14, -8, 6, 8, 6), (17, -8, 17, 0, 17, -16), (0, -9, 3, -17, -3, -17), (-17, -8, -17, -16, -17, 0)])
-            g.stroke(p, "#8a1230", 10)
-            g.fill(p, lin((-14, -14), (14, 12), "#ff9ab0", "#ff4d6d", "#d81f4a"))
-        mote(t, [(x, 210), (x + 10, 170), (x - 8, 130), (x + 6, 88)], t0, t0 + 62, shape=love)
-    spark(t, 196, 106, 8, 38, parent=hd)
-    spark(t, 290, 322, 84, 34, parent=root)
-    spark(t, 330, 220, 130, 36, parent=hd)
+
+    # ---- the heart it wants: it swings down like a leaf, then over its head
+    drift_x = keyed((0, 444), (4, 444), (14, 412), (24, 438), (33, 396), (42, 284), (47, 266), (END, 266))
+    drift_y = keyed((0, 76), (4, 76), (14, 118), (24, 140), (33, 92), (42, 58), (47, 62), (END, 62))
+
+    def gift(f):
+        k = clamp((f - up) / (snap - up)) ** 1.6
+        return lerp(drift_x(f), 256, k), lerp(drift_y(f), 196, k)
+
+    # ---- the head, against the sway of the body
+    turn = keyed((0, 0), (8, 0), (16, 9), (26, -6), (crouch, 2), (up, 0), (land, 0), (118, 0), (132, 9), (150, 9), (164, 0), (END, 0))
+    chew = (lambda f: during(f, land + 5, gulp, 4) * math.sin((f - land) * 0.62))
+    hd = t.null("head", root, pivot=(256, 250), r=B(lambda f: turn(f) - 9 * beat(f, -0.16) * much(f), 2),
+                d=B(lambda f: (0, -1.8 * pant(f) * (1 - during(f, 8, gulp, 5)) - 9 * during(f, 12, crouch, 10) + 10 * during(f, crouch + 2, up + 2, 5) - 12 * during(f, up + 2, snap + 3, 4)
+                              + 16 * settle(f, land + 3, 1, 15, 0.12) * calm(f) + 4 * chew(f) + 9 * during(f, gulp - 5, gulp + 5, 4)), 2))
+    ears = t.layer("ears", hd)
+    fold = keyed((0, 0), (8, 0), (15, -10), (crouch - 2, -8), (up - 2, 46), (up + 5, 74), (snap, 24), (land - 6, -16), (land + 2, -20, "in"), (land + 8, 104), (land + 16, 62), (land + 24, 84), (land + 34, 40), (gulp + 22, 12), (150, 0), (END, 0))
+    for s in (-1, 1):
+        def ear(f, s=s, k=1.0, grow=1.0):
+            f = max(0.0, f - (1.5 if s < 0 else 0)) if f > 4 else f
+            a = math.radians(-65 + fold(f) + 12 * s * beat(f, -0.2) * much(f))
+            bx, by, l = 256 + s * 66, 112, 82 * grow
+            tx, ty = bx + s * math.cos(a) * l, by + math.sin(a) * l
+            px, py = -math.sin(a) * s * 15 * k, math.cos(a) * 15 * k
+            mx, my = bx + s * math.cos(a) * l * 0.62, by + math.sin(a) * l * 0.62
+            return whole(Path([(bx + s * 38 * k, by + 28 * k) * 3, (tx, ty, mx + px * 1.9, my + py * 1.9, tx - px * 0.5, ty - py * 0.5), (bx - s * 38 * k, by - 22 * k) * 3]))
+        m = Morph(once(ear), 2)
+        ears.stroke(m, fur.dark, 15)
+        ears.fill(m, lin((256 + s * 40, 60), (256 + s * 110, 140), *fur.fill))
+        ears.stroke(m, fur.dark, 6)
+        ears.fill(Morph(lambda f, ear=ear: ear(f, k=0.52, grow=0.74), 2), "#ffd9c0")
+    h = t.layer("head", hd)
+    face = spline((256, 70), (324, 84), (366, 138), (364, 198), (320, 246), (256, 262), (192, 246), (148, 198), (146, 138), (188, 84))
+    gape = keyed((0, 8), (7, 8), (12, 4), (crouch, 6), (up + 2, 12), (snap - 4, 50), (snap - 1, 46, "in"), (snap + 1, 0), (gulp + 1, 0), (gulp + 8, 34), (140, 30), (164, 8), (END, 8))
+
+    def chin(f):
+        g = gape(f)
+        return whole(spline((222, 210, 0), (290, 210, 0), (298, 226 + 0.45 * g), (256, 236 + 1.05 * g), (214, 226 + 0.45 * g)))
+    jaw = h.group(o=B(lambda f: 100 if gape(f) > 6 else 0, 1))
+    m = Morph(once(chin), 2)
+    jaw.stroke(m, cream.dark, 24)
+    jaw.stroke(m, cream.fill[1], 10)
+    part(h, face, fur, w=7, edge=8)
+    mask = t.layer("mask", hd)
+    mask.clip(face.inset(4))
+    mask.fill(spline((256, 168), (296, 154), (340, 176), (376, 190), (360, 250), (256, 276), (152, 250), (136, 190), (172, 176), (216, 154)), lin((256, 150), (256, 260), *cream.fill))
+    for s in (-1, 1):
+        mask.fill(ell(256 + s * 44, 110, 17, 11, s * -14), cream.fill[0])
+    f2 = t.layer("face", hd)
+
+    def look(f, x):
+        g = gift(f)
+        px, py = 256, 462 - (462 - 152) * (1 - 0.15 * high(f)) / (1 + squash(f)) - 84 * high(f)
+        dx, dy = g[0] - px, g[1] - py
+        l = math.hypot(dx, dy) or 1
+        w = during(f, 6, snap + 1, 4)
+        return 7 * dx / l * w, (7.5 * dy / l - 1) * w
+    wide = (lambda f: 1 + 0.20 * during(f, 7, snap, 5) + 0.14 * during(f, crouch, snap, 5) - 0.95 * during(f, 166, 174, 4))
+    for s in (-1, 1):
+        x = 256 + s * 48
+        gaze(f2, x, 152, 21, "#4a2208", wide, B(lambda f, x=x: look(f, x), 2), glad=lambda f: land + 9 <= f < 156, squeeze=lambda f: snap <= f < snap + 5 or land <= f < land + 9, side=-s)
+        f2.fill(ell(256 + s * 88, 200, 18, 11), "#ff9d78", o=70)
+        # The brows lift while it hopes.
+        f2.group(d=B(lambda f: (0, -9 * during(f, 8, up, 6) + 5 * during(f, crouch, snap, 5)), 3)).stroke(arc(256 + s * 46, 122, 16, 9, 205 + s * 12, 335 + s * 12, 3), fur.dark, 6)
+    # The mouth under the nose, the tongue out of it.
+    cheeks = f2.group(pivot=(256, 214), s=B(lambda f: (100 * (0.7 + 0.3 * during(f, snap, gulp, 4)) + 7 * chew(f), 100 * (0.7 + 0.3 * during(f, snap, gulp, 4)) - 7 * chew(f)), 2), o=B(lambda f: 100 if snap <= f < gulp else 0, 1))
+    for s in (-1, 1):
+        q = ell(256 + s * 44, 218, 38, 30)
+        cheeks.stroke(q, cream.dark, 8)
+        cheeks.fill(q, rad((256 + s * 38, 208), 44, *cream.fill))
+    cheeks.fill(ell(256, 216, 44, 24), cream.fill[1])
+    inside = f2.group(o=B(lambda f: 100 if gape(f) > 6 else 0, 1))
+    mouth_ = Morph(once(lambda f: whole(spline((224, 211, 0), (256, 219), (288, 211, 0), (286, 222 + 0.5 * gape(f)), (256, 228 + 0.95 * gape(f)), (226, 222 + 0.5 * gape(f))))), 2)
+    inside.fill(mouth_, lin((256, 210), (256, 270), "#5a1626", "#9c2f47"))
+    lick = keyed((0, 1), (7, 1), (11, 0), (gulp + 3, 0, "out"), (gulp + 11, 1.32), (140, 1.2), (164, 1), (END, 1))
+    tongue = f2.group(pivot=(256, 218), s=B(lambda f: (100 * min(1, 0.4 + lick(f)), 100 * lick(f) * (0.93 + 0.10 * pant(f))), 2), r=B(lambda f: -16 * beat(max(0, f - 3) if f > 3 else f, -0.25) * much(f), 2), o=B(lambda f: 100 if lick(f) > 0.08 else 0, 1))
+    tg = spline((236, 216, 0), (276, 216, 0), (279, 248), (256, 268), (233, 248))
+    part(tongue, tg, enamel("#ff6f8f"), w=5, edge=4, skirt=13)
+    tongue.stroke(poly((256, 224), (256, 248), closed=False), "#b0345a", 4, o=75)
+    lip = f2.group(d=B(lambda f: (2.5 * chew(f), 3 * chew(f)), 2))
+    lip.stroke(Path([(212, 206, 212, 206, 216, 222), (256, 210, 244, 226, 268, 226), (300, 206, 296, 222, 300, 206)], False), cream.dark, 8)
+    f2.fill(spline((256, 170), (286, 177), (280, 196), (256, 207), (232, 196), (226, 177)), "#2a1512")
+    f2.fill(ell(246, 181, 10, 5), "#ffffff", o=75)
+
+    treat = t.layer("gift", pivot=(0, 0), ip=4, op=snap + 1, d=B(gift, 2, 4, snap + 1), r=B(lambda f: 20 * math.sin((f - 4) * 0.21) * (1 - smooth((f - up) / 8)), 3, 4, snap + 1),
+                    s=B(lambda f: (100 * smooth((f - 3) / 9) * (1 + 0.06 * math.sin(f * 0.5)) * (1 - 0.55 * smooth((f - snap + 4) / 5)),) * 2, 2, 4, snap + 1))
+    glow(treat, (0, 0), 70, "#ff6f8f", 0.55)
+    big = Path([(0, 32, -14, 18, 14, 18), (36, -10, 36, 8, 36, -30), (0, -14, 6, -34, -6, -34), (-36, -10, -36, -30, -36, 8)])
+    part(treat, big, enamel("#ff3d63"), w=5, edge=5, skirt=14)
+    treat.fill(ell(-16, -14, 9, 6, -34), "#ffffff", o=90)
+
+    for s in (-1, 1):
+        dust(t, None, 256 + s * 128, 478, land + 1, 1.15, s)
+    for i, (x, t0) in enumerate(((396, 100), (112, 108), (414, 122), (92, 130))):
+        mote(t, [(x, 214), (x + 12, 172), (x - 8, 130), (x + 6, 86)], t0, t0 + 46, shape=lambda g: hearts(19)(g, 1))
+    spark(t, 290, 322, 2, 34, parent=root, dur=28)
 
 
 @trophy("full_moon", fit=(0.96, (256, 490)))
