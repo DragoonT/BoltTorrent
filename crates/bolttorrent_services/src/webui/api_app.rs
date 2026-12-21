@@ -409,7 +409,7 @@ pub fn preferences(state: &AppState) -> Map<String, Value> {
         "lsd": s.intake_lsd,
         "encryption": encryption_number(s.intake_encryption),
         "anonymous_mode": net.anonymous,
-        "max_active_checking_torrents": 1,
+        "max_active_checking_torrents": s.behaviour.max_checking,
         "queueing_enabled": true,
         "max_active_downloads": if s.max_active_downloads >= ANY_DOWNLOADS {
             -1
@@ -668,7 +668,16 @@ fn lines(text: &str, cur: &[String]) -> Vec<String> {
 
 /// `app/setPreferences`: each group of keys with something new in it goes to the setting it
 /// belongs to through the same call the window uses. Unknown keys are accepted and ignored.
+/// A session that several of them restart (port, DHT, encryption, proxy…) restarts once, at
+/// the end: each restart attaches the whole list again.
 async fn set_preferences(ctx: &mut Ctx<'_>) -> ApiResult {
+    let hold = ctx.state.engine.hold_restarts();
+    let result = set_preferences_now(ctx).await;
+    hold.finish().await;
+    result
+}
+
+async fn set_preferences_now(ctx: &mut Ctx<'_>) -> ApiResult {
     let raw = ctx.need("json")?;
     let obj: Map<String, Value> = match serde_json::from_str(raw) {
         Ok(Value::Object(m)) => m,
@@ -1116,6 +1125,15 @@ async fn set_preferences(ctx: &mut Ctx<'_>) -> ApiResult {
     }
 
     // ---- queue and share limits
+    if let Some(n) = j.i64("max_active_checking_torrents")
+        && j.changed("max_active_checking_torrents")
+    {
+        // -1 (qBittorrent's "no limit") and anything above are the most BoltTorrent runs.
+        let most = bolttorrent_core::behaviour::MAX_CHECKING;
+        let mut b = s.behaviour.clone();
+        b.max_checking = u32::try_from(n).map_or(most, |n| n.clamp(1, most));
+        engine.set_behaviour(b).await.map_err(err)?;
+    }
     if let Some(n) = j.i64("max_active_downloads")
         && j.changed("max_active_downloads")
     {

@@ -102,6 +102,12 @@ fn status(t: &Torrent, place: Option<u32>, p: &Palette) -> (Hsla, bool, String, 
             L("Done", "Готово").into(),
             L("seeded to its limit", "роздано до предела").into(),
         ),
+        StateName::Checking if t.check_waits() => (
+            p.text_2,
+            false,
+            L("Waiting for its check", "Ждёт проверки файлов").into(),
+            L("a few at a time", "по нескольку").into(),
+        ),
         StateName::Checking => (
             p.text_2,
             false,

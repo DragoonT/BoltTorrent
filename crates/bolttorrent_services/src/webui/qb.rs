@@ -127,6 +127,9 @@ pub fn state_name(t: &TorrentRow) -> &'static str {
                 "checkingDL"
             }
         }
+        // Waits its turn for a check: qBittorrent's word for a torrent not looked at yet, and
+        // still under the "Checking" filter, apart from the ones being read now.
+        SeedState::CheckWaiting => "checkingResumeData",
         SeedState::Moving { .. } => "moving",
         SeedState::Paused | SeedState::Done => {
             if done || t.pause_reason == Some(PauseReason::Ratio) {

@@ -488,6 +488,16 @@ pub fn server_state(state: &AppState) -> Map<String, Value> {
         // qBittorrent 5.3: true while the session is paused
         "session_state": state.engine.session_paused(None),
         "write_cache_overload": "0",
+        // BoltTorrent's own: a starting session attaching its list (thousands of torrents take
+        // minutes), or null. qBittorrent clients skip keys they do not know.
+        "bolt_loading": snap.loading.map(|l| json!({
+            "network": match l.kind {
+                bolttorrent_core::Kind::Air => "air",
+                bolttorrent_core::Kind::Intake => "intake",
+            },
+            "done": l.done,
+            "total": l.total,
+        })),
     });
     match v {
         Value::Object(m) => m,
@@ -870,6 +880,7 @@ async fn transfer_call(ctx: &Ctx<'_>, name: &str) -> ApiResult {
                 "connection_status",
                 "last_external_address_v4",
                 "last_external_address_v6",
+                "bolt_loading",
             ];
             let out: Map<String, Value> = all
                 .into_iter()

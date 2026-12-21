@@ -480,6 +480,17 @@ pub struct Snapshot {
     pub settings: EngineSettings,
     pub sample: Option<Sample>,
     pub events_rev: u64,
+    /// A session that is starting attaches its list: how far it got. None once it is attached.
+    pub loading: Option<Loading>,
+}
+
+/// The list of one network being attached to its starting session (thousands of torrents take
+/// minutes).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Loading {
+    pub kind: Kind,
+    pub done: u64,
+    pub total: u64,
 }
 
 /// What the speed charts show, as the engine keeps it.
@@ -1008,6 +1019,12 @@ pub struct LogLine {
 }
 
 impl Torrent {
+    /// Its files wait for their check: only a few downloads are checked at once (the engine's
+    /// `CheckWaiting`). Shown under "Checking", without a percent.
+    pub fn check_waits(&self) -> bool {
+        self.state == StateName::Checking && self.check_fraction.is_none()
+    }
+
     /// Match an already validated prefix of the v1 or v2 info hash (BEP 52).
     pub(crate) fn hash_prefix(&self, q: &str) -> bool {
         let prefix = |h: &str| h.get(..q.len()).is_some_and(|p| p.eq_ignore_ascii_case(q));

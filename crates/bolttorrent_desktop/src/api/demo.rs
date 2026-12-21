@@ -87,6 +87,8 @@ pub enum Scenario {
     Few,
     /// Torrents all along the road of copies, 0× to 34 000× (`demo_miles.rs`).
     Miles,
+    /// The torrents of Normal while the download session attaches a long list (issue #12).
+    Loading,
 }
 
 impl Scenario {
@@ -104,6 +106,7 @@ impl Scenario {
             "plain" => Some(Scenario::Plain),
             "few" => Some(Scenario::Few),
             "miles" => Some(Scenario::Miles),
+            "loading" => Some(Scenario::Loading),
             _ => None,
         }
     }
@@ -1296,6 +1299,11 @@ impl State {
                     adapter: DEMO_ADAPTER.into(),
                 };
             }
+            Scenario::Loading => {
+                st.intake_link = IntakeLink::Starting {
+                    reason: "Starting the download session".into(),
+                };
+            }
             // Never there: no loss to tell of.
             Scenario::NoAdapter | Scenario::Plain => {
                 st.link = Link::Waiting {
@@ -1970,6 +1978,13 @@ impl State {
                 disk: last(&self.hist.disk),
             }),
             events_rev: self.events_rev,
+            loading: (self.opts.scenario == Scenario::Loading && !self.intake_link.is_up()).then_some(
+                Loading {
+                    kind: Kind::Intake,
+                    done: 1250,
+                    total: 3163,
+                },
+            ),
         }
     }
 
@@ -3612,6 +3627,20 @@ impl Backend for DemoBackend {
 
     fn recheck_many(&self, hashes: Vec<String>) -> Call<Batch> {
         self.now(|s| Ok(s.each(hashes, |s, h| s.recheck(h))))
+    }
+
+    fn check_first(&self, hashes: Vec<String>) -> Call<()> {
+        // The demo has no line of checks: one waiting starts its check at once.
+        self.now(|s| {
+            for h in &hashes {
+                let t = s.find(h)?;
+                if t.t.check_waits() {
+                    t.t.check_fraction = Some(0.0);
+                }
+            }
+            s.emit();
+            Ok(())
+        })
     }
 
     fn remove_many(&self, hashes: Vec<String>, delete_files: bool) -> Call<Batch> {

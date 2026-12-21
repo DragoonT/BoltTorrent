@@ -32,6 +32,14 @@ items into the signed update file. -->
 - Files you pick later in a download that is already in its folder download in the folder for unfinished downloads,
   when one is set, and join the others once the download is complete. The files it already has stay where they
   are: nothing is copied back.
+- A long start says how far it got: while a big list of downloads loads, the title bar, the status bar, the tray icon and the Web API (`bolt_loading` in `transfer/info`) show "Loading torrents 1250 / 3163" instead of a bare "Starting".
+- Checks wait their turn in a line you can see: a download waiting for its check says "Waiting for check" (`checkingResumeData` in the Web API), the ones you add, recheck or start are checked first, then the ones with saved check data, and "Check first" in a download's menu moves one up. How many are checked at once is a setting (Settings → Advanced → Checking files, 1 to 4, and `max_active_checking_torrents` in the Web API, which now says the real number).
+
+### Fixed
+
+- While a big list of downloads loads, the window and the Web API no longer freeze on the first second of the start, and seeding through the VPN starts first instead of waiting for every download.
+- After a network setting changes (port, adapter, proxy, encryption, DHT and so on), or seeding through the VPN reconnects, torrents already checked since BoltTorrent started seed again at once: they are no longer read from the disk again or put behind the downloads that need a full check. A recheck still reads every piece.
+- A Web API client that changes several network settings at once (port, DHT, encryption, proxy and so on) restarts the download session once, not once for each of them: every restart loads the whole list again.
 
 ### Licence
 

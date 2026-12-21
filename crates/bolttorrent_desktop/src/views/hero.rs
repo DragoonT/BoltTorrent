@@ -1298,11 +1298,11 @@ impl Render for HeroView {
                         )
                     }
                 },
-                _ => L(
-                    "Starting the download session…",
-                    "Запускаем сессию загрузок…",
-                )
-                .to_owned(),
+                _ => match snap.and_then(|s| s.loading).filter(|l| l.kind == Kind::Intake) {
+                    Some(l) => format!("{}…", crate::present::loading_text(&l)),
+                    None => L("Starting the download session…", "Запускаем сессию загрузок…")
+                        .to_owned(),
+                },
             });
 
         let smalls = match mode {

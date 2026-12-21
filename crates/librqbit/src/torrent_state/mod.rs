@@ -654,12 +654,21 @@ impl ManagedTorrent {
                         "initialize_and_start",
                         token.clone(),
                         async move {
+                            // A torrent whose bitfield is vouched for reads nothing: it does not
+                            // wait behind the checks that read whole disks (`check` takes a slot
+                            // itself if the bitfield turns out unusable).
                             let concurrent_init_semaphore =
                                 session.concurrent_initialize_semaphore.clone();
-                            let _permit = concurrent_init_semaphore
-                                .acquire()
-                                .await
-                                .context("bug: concurrent init semaphore was closed")?;
+                            let _permit = if init.trusts_fastresume() {
+                                None
+                            } else {
+                                Some(
+                                    concurrent_init_semaphore
+                                        .acquire()
+                                        .await
+                                        .context("bug: concurrent init semaphore was closed")?,
+                                )
+                            };
 
                             let check_result = init.check().await;
                             let mut g = t.locked.write();

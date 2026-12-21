@@ -1,7 +1,7 @@
 //! How a torrent reads in the list: its colour and its one-line story (ui/src/app/present.ts).
 
 use crate::{
-    api::{ContentHint, EngineEvent, EventKind, Kind, StateName, Torrent},
+    api::{ContentHint, EngineEvent, EventKind, Kind, Loading, StateName, Torrent},
     format::{bytes, count, duration, percent, ratio},
     i18n::{L, Lang, lang},
     theme::glyph,
@@ -31,6 +31,7 @@ pub fn state_word(t: &Torrent) -> &'static str {
     match t.state {
         StateName::Seeding if t.kind == Kind::Intake => L("seeding", "раздаётся"),
         StateName::Seeding => L("sharing", "отдаёт"),
+        StateName::Checking if t.check_waits() => L("waiting for check", "ждёт проверки"),
         StateName::Checking => L("checking", "проверка"),
         StateName::Moving => L("moving files", "перенос файлов"),
         StateName::Downloading => L("downloading", "качается"),
@@ -113,6 +114,13 @@ pub fn line(t: &Torrent, queue_no: Option<u32>) -> String {
                 || L("error", "ошибка").to_owned(),
                 |e| after_colon(&engine_text(e)),
             );
+        }
+        StateName::Checking if t.check_waits() => {
+            return L(
+                "waiting for its check · a few at a time",
+                "ждёт проверки файлов · проверяются по нескольку",
+            )
+            .to_owned();
         }
         StateName::Checking => {
             let p = percent(t.check_fraction.unwrap_or(0.0) as f64);
@@ -300,6 +308,21 @@ pub fn human_error(text: &str) -> String {
         ));
     }
     say(&engine_text(rest))
+}
+
+/// A starting session attaching its list (issue #12): the title bar, the status bar, the big
+/// card and the tray say it so a long start does not look like a hang.
+pub fn loading_text(l: &Loading) -> String {
+    let (done, total) = (l.done.min(l.total), l.total);
+    match lang() {
+        Lang::En => format!("Loading torrents {done} / {total}"),
+        Lang::Ru => format!("Загружаем торренты: {done} из {total}"),
+    }
+}
+
+/// Its short form, for a narrow title bar: «1250 / 3163».
+pub fn loading_short(l: &Loading) -> String {
+    format!("{} / {}", l.done.min(l.total), l.total)
 }
 
 /// What the engine said (an error, a notice), in the reader's words. The engine writes

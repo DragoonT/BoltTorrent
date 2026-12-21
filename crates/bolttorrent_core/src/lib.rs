@@ -35,7 +35,7 @@ pub use config::{Config, DnsServer, EXAMPLE_DIR};
 pub use librqbit::TorrentFormat;
 pub use engine::{
     AddRequest, Batch, CreateRequest, Created, Engine, EngineOptions, FileStream, Preview,
-    PreviewFile, Source, TorrentMeta, validate_proxy,
+    PreviewFile, RestartHold, Source, TorrentMeta, validate_proxy,
 };
 pub use i2p::{I2pSettings, I2pState, I2pView};
 pub use miles::copy_milestones;
@@ -44,9 +44,9 @@ pub use preflight::{Analysis, analyze};
 pub use share::{LimitChoice, SeedLimits, ShareAction, ShareSettings, ShareTry};
 pub use speed_rules::{AltSpeed, PeerRules};
 pub use status::{
-    AirReach, ConnStat, DhtStats, Event, EventKind, FileRow, History, IntakeLink, Link, PeerDetail,
-    PeerRow, RemovedTracker, Sample, SeedState, SessionStats, Snapshot, TorrentInfo, TorrentRow,
-    TrackerListRow, TrackerRow, WindowShare, host_of,
+    AirReach, ConnStat, DhtStats, Event, EventKind, FileRow, History, IntakeLink, Link, Loading,
+    PeerDetail, PeerRow, RemovedTracker, Sample, SeedState, SessionStats, Snapshot, TorrentInfo,
+    TorrentRow, TrackerListRow, TrackerRow, WindowShare, host_of,
 };
 pub use store::{
     AirHour, Category, DailyArchive, DayHours, DayPeak, DayTotals, EncryptionMode, EngineSettings,

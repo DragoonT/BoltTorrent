@@ -352,7 +352,9 @@ impl Group {
         match t.state {
             SeedState::Error => Group::Attention,
             SeedState::Seeding if trackers_broken(t) => Group::Attention,
-            SeedState::Checking { .. } | SeedState::Moving { .. } => Group::Checking,
+            SeedState::Checking { .. } | SeedState::CheckWaiting | SeedState::Moving { .. } => {
+                Group::Checking
+            }
             SeedState::Seeding | SeedState::Downloading => Group::Seeding,
             SeedState::WaitingAdapter | SeedState::WaitingNetwork | SeedState::Queued => {
                 Group::Waiting
@@ -430,6 +432,7 @@ fn status_of(f: &Fluent, t: &TorrentRow) -> Status {
             f.attention,
             format!("Checking files · {}", fmt::percent(*fraction)),
         ),
+        SeedState::CheckWaiting => (glyph::CLOCK, f.neutral, "Waiting for check".to_owned()),
         SeedState::Moving { fraction } => (
             glyph::REFRESH,
             f.attention,
@@ -481,6 +484,7 @@ fn row_line(t: &TorrentRow) -> String {
             "Verifying file hashes · {} · read-only",
             fmt::bytes(t.total_bytes)
         ),
+        SeedState::CheckWaiting => "Waiting for its check · a few at a time".to_owned(),
         SeedState::Moving { .. } => {
             format!("Moving to another folder · {}", fmt::bytes(t.selected_bytes))
         }
@@ -1411,6 +1415,7 @@ impl AppView {
             SeedState::WaitingAdapter
             | SeedState::WaitingNetwork
             | SeedState::Downloading
+            | SeedState::CheckWaiting
             | SeedState::Queued => div().into_any_element(),
         };
 

@@ -142,6 +142,10 @@ impl Services {
         self.state.engine.recheck_many(hashes).await
     }
 
+    pub async fn check_first(&self, hashes: Vec<String>) -> Result<()> {
+        self.state.engine.check_first(hashes).await
+    }
+
     pub async fn remove_many(&self, hashes: Vec<String>, delete_files: bool) -> Result<Batch> {
         self.state.engine.remove_many(hashes, delete_files, true).await
     }
