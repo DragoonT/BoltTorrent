@@ -11,6 +11,10 @@ items into the signed update file. -->
 
 ## Next
 
+- A torrent's comment in its details can be selected and copied, and its web links open in the browser with a
+  click. Its right-click menu copies the whole comment, or opens or copies the link under the pointer. Classic
+  shows the comment in full under the facts instead of one cut line, and a very long comment shows its start with
+  **Show all**.
 - A link from an RSS feed or a search result that hides letters which show nothing or turn the text round, or
   that is longer than 2,048 characters, is no longer opened in the browser: it could look like another address.
 

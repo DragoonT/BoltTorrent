@@ -6,6 +6,7 @@
 //! and refreshes it on the React window's timers while the tab stays open. It takes the focus
 //! when it opens and gives it back when it closes; Esc closes it (an open select first).
 
+mod comment;
 mod copy_path;
 mod files;
 mod journal;
@@ -145,6 +146,8 @@ pub struct DetailsView {
     /// The torrent the user is about to give its first HTTP source: it has the tab meanwhile.
     first_source: Option<String>,
     info: Option<TorrentInfo>,
+    /// The .torrent's comment, ready to draw, and its menu (`comment.rs`).
+    comment: comment::Comment,
     hash_copied: bool,
     magnet_copied: bool,
     path_copied: bool,
@@ -384,6 +387,7 @@ impl DetailsView {
             haves_failed: false,
             first_source: None,
             info: None,
+            comment: Default::default(),
             hash_copied: false,
             magnet_copied: false,
             path_copied: false,
@@ -573,6 +577,7 @@ impl DetailsView {
         self.haves = None;
         self.haves_failed = false;
         self.info = None;
+        self.comment = Default::default();
         self.hash_copied = false;
         self.magnet_copied = false;
         self.path_copied = false;
@@ -839,6 +844,7 @@ impl DetailsView {
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 if let Ok(info) = call.await {
                     let _ = this.update(cx, |this, cx| {
+                        this.comment = comment::Comment::of(info.comment.as_deref());
                         this.info = Some(info);
                         cx.notify();
                     });
@@ -1594,7 +1600,7 @@ impl Render for DetailsView {
         };
 
         let body = match self.tab {
-            DetailsTab::Overview => self.render_overview(&t, &p, cx),
+            DetailsTab::Overview => self.render_overview(&t, &p, window, cx),
             DetailsTab::Files => self.render_files(&t, window, &p, cx),
             DetailsTab::Peers => self.render_peers(&t, window, &p, cx),
             DetailsTab::Trackers => self.render_trackers(&t, window, &p, cx),
@@ -1623,12 +1629,15 @@ impl Render for DetailsView {
             .shadow(vec![shadow])
             .text_size(theme::fs(14.))
             .on_action(cx.listener(|this, _: &crate::app::CloseTop, window, cx| {
-                // Esc closes an open select or the peer menu first, then leaves a text box
-                // (what was typed stays); after that the window closes the drawer.
+                // Esc closes an open select or a menu first, then leaves a text box (what was
+                // typed stays); after that the window closes the drawer.
                 if this.popup.is_some() {
                     this.close_select();
                     cx.notify();
-                } else if !this.close_peer_menu(cx) && !this.esc_in_field(window, cx) {
+                } else if !this.close_peer_menu(cx)
+                    && !this.close_comment_menu(cx)
+                    && !this.esc_in_field(window, cx)
+                {
                     cx.propagate();
                 }
             }))

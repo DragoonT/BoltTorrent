@@ -760,6 +760,7 @@ impl DetailsView {
         )
         .child(grid)
         .child(self.render_about(t, p, window, cx))
+        .children(self.comment_menu_layer(window, p, cx))
         .into_any_element()
     }
 
@@ -794,7 +795,7 @@ impl DetailsView {
                 }
                 .to_owned(),
             ));
-            comment = i.comment.clone().filter(|c| !c.trim().is_empty());
+            comment = self.comment_text("pane-comment", p, cx);
             about.extend(super::v2::v2_facts(&t.info_hash, i));
         }
         if t.web_seeds > 0 {
@@ -849,8 +850,19 @@ impl DetailsView {
             grid = grid.child(c);
         }
         let mut out = div().flex().flex_col().gap(px(8.)).child(grid);
+        // The comment, the pane's whole width under the facts: a fact's line would cut it.
         if let Some(c) = comment {
-            out = out.child(fact(99, L("Comment", "Комментарий"), c));
+            out = out.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(3.))
+                    .pb(px(4.))
+                    .border_b_1()
+                    .border_color(p.line)
+                    .child(div().text_color(p.text_3).child(L("Comment", "Комментарий")))
+                    .child(div().text_color(p.text).child(c)),
+            );
         }
 
         let h = t.info_hash.clone();

@@ -76,7 +76,7 @@ const WEB_MAX: usize = 2048;
 /// Letters that show nothing or turn the text round (bidi marks and isolates, zero width ones,
 /// the BOM). `char::is_control` lets them through, and with them the address that is read is
 /// not the one that is opened.
-fn is_hidden(c: char) -> bool {
+pub(crate) fn is_hidden(c: char) -> bool {
     matches!(
         c,
         '\u{ad}'
