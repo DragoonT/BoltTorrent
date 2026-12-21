@@ -20,6 +20,9 @@ struct Spot {
     like: (String, usize),
 }
 
+/// The scenes of a window, by their numbers, and what to press in each.
+type Presses = Vec<(usize, Vec<Spot>)>;
+
 fn spots(f: &Frame, words: &Words, scene: &Scene) -> Vec<Spot> {
     let mut out = Vec::new();
     let mut spot = |name: String, at: Rect, button| {
@@ -206,7 +209,7 @@ fn the_menus_fit() {
     }
     let (found, menus) = (Mutex::new(BTreeMap::new()), Mutex::new(BTreeSet::new()));
     // Some forty presses for a window: one scene may have three hundred.
-    let mut jobs: Vec<(Lang, Vec<(usize, Vec<Spot>)>)> = Vec::new();
+    let mut jobs: Vec<(Lang, Presses)> = Vec::new();
     for (lang, some) in shared(&scenes, usize::MAX) {
         let mut left = 0;
         for n in some {

@@ -334,6 +334,7 @@ impl Glass {
         let (cut, mut out): (Vec<Fault>, Vec<Fault>) = out.into_iter().partition(|x| x.cut.is_some());
         let cut = self.not_scrolled_away(&f, cut);
         out.extend(self.cut_without_the_rest_too(cut));
+        out.extend(self.narrow_boxes(&words));
         if self.size == Pane::of(&self.scene).sizes()[1] {
             out.extend(self.out_of_reach(&f, &words));
         }
@@ -348,6 +349,36 @@ impl Glass {
             let line = lines.iter().map(|s| (s.read(cx).input_bounds(), s.focus_handle(cx)));
             let area = areas.iter().map(|s| (s.read(cx).input_bounds(), s.focus_handle(cx)));
             line.chain(area).filter(|b| b.1.is_rendered(window)).map(|b| b.0.into()).collect()
+        })
+    }
+
+    /// The boxes too narrow for the number in them or for what an empty one says. One with no room
+    /// at all paints nothing, so the frame does not tell of it (the first bug of the issue: a long
+    /// unit left the number no place).
+    fn narrow_boxes(&mut self, words: &Words) -> Vec<Fault> {
+        let lines = self.w.boxes.lines.borrow().clone();
+        let letters = self.letters.clone();
+        self.cx().update(|window, cx| {
+            let shown = lines.iter().filter(|s| s.focus_handle(cx).is_rendered(window));
+            shown
+                .filter_map(|s| {
+                    let s = s.read(cx);
+                    let value = s.value().to_string();
+                    let text = if value.is_empty() { s.presentation().placeholder().to_string() } else { value };
+                    let at: Rect = s.input_bounds().into();
+                    let need = letters.narrowest(&text)?;
+                    (words.own(&text) && need > at.w() + scene::SLACK).then(|| Fault {
+                        place: words.place(&text),
+                        what: format!("needs {need:.0} px at the least and its box leaves it {:.0}, {at:?}", at.w()),
+                        text,
+                        at,
+                        clip: at,
+                        cut: None,
+                        own: true,
+                        order: 0,
+                    })
+                })
+                .collect()
         })
     }
 

@@ -108,6 +108,12 @@ impl Letters {
             .collect()
     }
 
+    /// How wide `text` was at the smallest size it was shaped in.
+    pub fn narrowest(&self, text: &str) -> Option<f32> {
+        let s = self.shaped.lock().unwrap();
+        s.texts.iter().filter(|t| t.text.as_ref() == text).map(|t| t.width).reduce(f32::min)
+    }
+
     /// Every text shaped so far that starts with `start` and goes on, at this size.
     pub fn longer(&self, start: &str, size: f32) -> Vec<SharedString> {
         let s = self.shaped.lock().unwrap();
