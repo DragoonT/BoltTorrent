@@ -57,6 +57,9 @@ items into the signed update file. -->
 - Saving the list of downloads, the settings or BoltTorrent's other files no longer fails now and then with "Access is
   denied" while another program reads the file, such as the antivirus checking the copy saved a moment before. A
   command given right after another one (stop, start, from the window or the Web API) could fail with it.
+- A .torrent link of an indexer on this computer (Jackett, Prowlarr) is fetched directly also when a proxy for all
+  programs is set in the HTTP_PROXY variable: through that proxy the download could break off or never reach the
+  indexer.
 
 ### Licence
 

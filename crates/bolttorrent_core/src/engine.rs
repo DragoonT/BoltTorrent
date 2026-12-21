@@ -3240,15 +3240,16 @@ impl Shared {
             });
         }
         let token = session.cancellation_token().clone();
-        let local = kind == Kind::Intake && is_loopback_url(url) && {
-            let store = self.store.lock();
-            store.settings.intake_proxy.is_some() && store.settings.intake_adapter.is_none()
-        };
+        // Neither the proxy of the settings nor one the system gives every program (HTTP_PROXY,
+        // which the session's client follows) stands between two programs of this computer.
+        let local = kind == Kind::Intake
+            && is_loopback_url(url)
+            && self.store.lock().settings.intake_adapter.is_none();
         let fetch = async {
             if local {
-                // A local indexer (Jackett, Prowlarr) is on this computer, not behind the
-                // proxy: it is asked directly, and only a redirect away from this computer
-                // goes through the proxy.
+                // A local indexer (Jackett, Prowlarr) is on this computer, not behind a proxy:
+                // it is asked directly, and only a redirect away from this computer goes the
+                // session's way.
                 match fetch_local_torrent(url).await? {
                     LocalFetch::Body(bytes) => return Ok(bytes),
                     LocalFetch::Elsewhere(next) => {
