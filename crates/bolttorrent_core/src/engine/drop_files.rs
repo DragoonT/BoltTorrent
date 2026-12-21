@@ -40,6 +40,10 @@ pub(super) const FILES_DELETED: &str = "Files deleted from the disk";
 /// Said before the reason a deletion was refused for.
 const NOTHING: &str = "Nothing was deleted";
 
+/// The download runs with what it lacks, and some of its files wait for their check (issue #32).
+const NOT_ALL_CHECKED: &str =
+    "Some of its files are not checked yet. Try again when their check is over";
+
 /// What "Delete from disk" would do with chosen files of a download, told before it is done.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FileDeletion {
@@ -455,7 +459,9 @@ impl Shared {
 
     /// The pieces the download has now. While it runs or is paused its session knows; one that
     /// is paused since the start has not been looked at, and its saved pieces are taken (each
-    /// shared one is hashed anyway). Refused while it is checked.
+    /// shared one is hashed anyway). Refused while it is checked, and while some of its pieces
+    /// were not read yet (issue #32): what is saved after a deletion is a plain map, in which
+    /// those would be missing, and be downloaded over what may be there.
     async fn pieces_now(
         &self,
         hash: &str,
@@ -463,12 +469,20 @@ impl Shared {
         let session = self.require_session(Kind::Intake)?;
         let handle = torrent_handle(Some(&session), hash).with_context(|| self.not_open(hash))?;
         let have = match handle.stats().state {
-            TorrentStatsState::Live | TorrentStatsState::Paused => handle.have_pieces()?.0,
-            TorrentStatsState::Initializing { .. } if !handle.is_checking() => session
-                .load_fastresume(handle.info_hash())
-                .await?
-                .context("Its files were never checked. Check them first")?
-                .into_vec(),
+            TorrentStatsState::Live | TorrentStatsState::Paused => {
+                // An empty answer: every piece is known.
+                ensure!(handle.unread_files().is_empty(), NOT_ALL_CHECKED);
+                handle.have_pieces()?.0
+            }
+            TorrentStatsState::Initializing { .. } if !handle.is_checking() => {
+                match session.load_fastresume(handle.info_hash()).await? {
+                    Some(have) => have.into_vec(),
+                    None if record::has_unread(&self.data_dir, handle.info_hash()) => {
+                        bail!(NOT_ALL_CHECKED)
+                    }
+                    None => bail!("Its files were never checked. Check them first"),
+                }
+            }
             TorrentStatsState::Error => {
                 bail!("The torrent stopped with an error. Check its files first")
             }

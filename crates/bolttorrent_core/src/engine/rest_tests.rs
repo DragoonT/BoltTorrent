@@ -12,6 +12,8 @@ use super::{
 };
 use crate::status::{FileCheck, RestRow};
 
+mod dropped;
+
 type Files = Vec<(&'static str, Vec<u8>)>;
 
 const P: u64 = PIECE as u64;

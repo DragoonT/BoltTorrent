@@ -253,6 +253,20 @@ impl Shared {
             .await
             .map_err(|e| anyhow!("Internal error: {e}"))
             .and_then(|built| built);
+        let built = match built {
+            // A save of its pieces may be under way, and would bring them back under the other
+            // name (issue #32): its session waits for that first.
+            Ok((came, made)) if came.check => {
+                match self.forget_pieces(Kind::Intake, hash).await {
+                    Ok(()) => Ok((came, made)),
+                    Err(e) => {
+                        undo(&made);
+                        Err(e)
+                    }
+                }
+            }
+            built => built,
+        };
         #[cfg(test)]
         super::tests::reached(hash, super::tests::At::BackOnDisk);
         let done = built.and_then(|(came, made)| {
@@ -279,12 +293,8 @@ impl Shared {
             // list changes: with the old pieces it would download the file over itself.
             self.verified.lock().remove(hash);
             let id = hash.parse().map_err(|e| anyhow!("{e}"))?;
-            match std::fs::remove_file(record::pieces_path(data, id)) {
-                Err(e) if !paths::is_absent(&e) => {
-                    return Err(e).context("Could not clear the saved piece data of its folder");
-                }
-                _ => {}
-            }
+            record::forget_pieces(data, id)
+                .context("Could not clear the saved piece data of its folder")?;
         }
         let seed = self.edit_seed(hash, |seed| {
             seed.deleted_files.retain(|index, _| !came.files.contains(index));

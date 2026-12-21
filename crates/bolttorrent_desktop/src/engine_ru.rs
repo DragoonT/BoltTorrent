@@ -795,6 +795,10 @@ const SAYS: &[(&str, &str)] = &[
         "Её файлы проверяются. Повторите, когда проверка закончится",
     ),
     (
+        "Some of its files are not checked yet. Try again when their check is over",
+        "Часть её файлов ещё не проверена. Повторите, когда проверка закончится",
+    ),
+    (
         "The torrent stopped with an error. Check its files first",
         "Раздача остановилась с ошибкой. Сначала проверьте её файлы",
     ),
