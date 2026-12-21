@@ -35,6 +35,8 @@ items into the signed update file. -->
   and stands at 100 % long before the check ends.
 - While the files are checked, a torrent's file list no longer shows every file as complete (or as empty) before
   the check has read it: a file shows what the check has found of it so far.
+- While the files are checked, the Web API's `torrents/files` gives as each file's `progress` the share of it the
+  check has read.
 
 ## 2.4.1 — 2026-12-19
 
