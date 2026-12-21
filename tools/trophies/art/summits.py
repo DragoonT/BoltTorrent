@@ -275,11 +275,11 @@ def dragon(t):
 
         def skin(f):
             W, F = rig(f)
-            ends = [*F, A]
+            ends, dip = [*F, A], lerp(0.06, 0.20, clamp(fan(max(0, f - late))))
             out = [(*S, 0), (*W, 0), (*F[0], 0)]
             for a, b in zip(ends, ends[1:]):
                 m = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
-                out += [(lerp(m[0], W[0], 0.20), lerp(m[1], W[1], 0.20)), (*b, 0)]
+                out += [(lerp(m[0], W[0], dip), lerp(m[1], W[1], dip)), (*b, 0)]
             return spline(*out)
         l = t.layer(name, back)
         m = Morph(skin, 4)
@@ -335,7 +335,7 @@ def dragon(t):
         g.stroke(spline((-42, -5), (-22, 3), (6, 2), closed=False), belly.dark, 5, o=75)
     n.stroke(m.move(19, 2), green.dark, 74)
     n.stroke(m.move(21, 2), lin((250, 240), (370, 330), *green.fill), 62)
-    wing("near wing", (326, 276), (398, 326), 1.0, ((-58, 58), (-74, 90)), (((5, 128), (-54, 138)), ((21, 120), (-22, 138)), ((40, 94), (12, 116))), 0, web, green.fill[0])
+    wing("near wing", (326, 276), (398, 326), 1.0, ((-58, 58), (-74, 90)), (((1, 124), (-54, 138)), ((26, 120), (-22, 138)), ((52, 98), (12, 116))), 0, web, green.fill[0])
 
     # ---- the hoard, and what the sneeze does to it
     def hops(f, i):
