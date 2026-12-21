@@ -4136,6 +4136,11 @@ impl Shared {
             } else if let Ok(hash) = hash.parse() {
                 let _ = session.clear_fastresume(hash).await;
             }
+        } else if seed.kind == Kind::Intake
+            && let Err(e) = self.forget_pieces(Kind::Intake, hash).await
+        {
+            // Removed while Intake is not running: its piece data goes too (issue #30).
+            tracing::warn!("\"{}\": {e:#}", seed.shown_name());
         }
         let _ = tokio::fs::remove_file(&seed.torrent_file).await;
         self.metadata.lock().remove(hash);

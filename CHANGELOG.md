@@ -38,6 +38,9 @@ items into the signed update file. -->
 - On a Mac, a torrent of a few hundred files, or a long list of them, no longer fails with "Too many open files":
   BoltTorrent now asks macOS for room for as many open files as it allows, instead of the 256 an app starts with.
 - On macOS, the Dock icon now shows a bright yellow bolt against the dark background in Dark Mode.
+- Importing from qBittorrent keeps the pieces qBittorrent already had of an unfinished torrent, so they are not
+  downloaded again. They are saved at once, even before downloading starts, and a restart does not lose them. A
+  sample of them is checked first, and the whole torrent if one does not match or a file is missing.
 
 ## 2.5.0 — 2026-12-21
 

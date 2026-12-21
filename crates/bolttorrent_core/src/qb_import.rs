@@ -74,8 +74,23 @@ pub struct Found {
     pub request: AddRequest,
     /// The files qBittorrent has in full, where they must be now. Empty for an unfinished one.
     files: Vec<(PathBuf, u64)>,
+    /// Every file of it with its place among the pieces, for `Carried::have`. Empty when the
+    /// places are not known.
+    spans: Vec<Span>,
+    piece_length: u64,
+    pieces: u32,
     /// The folder they are in: the torrent's own folder, else the save path.
     content: PathBuf,
+}
+
+/// A file of the torrent: where it must be now and where its bytes are in the torrent.
+#[derive(Debug)]
+struct Span {
+    path: PathBuf,
+    offset: u64,
+    length: u64,
+    /// Chosen in qBittorrent.
+    wanted: bool,
 }
 
 impl Found {
@@ -99,6 +114,74 @@ impl Found {
     pub fn beside(&self) -> Option<PathBuf> {
         beside(&self.content, &self.files)
     }
+
+    /// qBittorrent's map of the pieces it has, kept only as far as the disk agrees: every file
+    /// a piece of the map lies in must be there (by its name or with `.!qB`) and long enough
+    /// for it. A file it does not download that is not there takes its pieces out of the map;
+    /// one it downloads, the whole map: a drive not connected, a folder moved by hand. Then the
+    /// first check reads everything, as before. Nothing is written.
+    fn look_at_pieces(&mut self) {
+        let Some(carried) = self.request.opts.carried.as_deref_mut() else {
+            return;
+        };
+        let Some(map) = carried.have.as_deref_mut() else {
+            return;
+        };
+        if self.spans.is_empty() || !agrees(map, &self.spans, self.piece_length, self.pieces) {
+            carried.have = None;
+        }
+    }
+}
+
+/// `Found::look_at_pieces` for one map. False: the map is not to be taken.
+fn agrees(map: &mut [u8], spans: &[Span], piece_length: u64, pieces: u32) -> bool {
+    if piece_length == 0 || map.len() != (pieces as usize).div_ceil(8) {
+        return false;
+    }
+    for span in spans.iter().filter(|s| s.length > 0) {
+        let end = span.offset.saturating_add(span.length);
+        let (first, last) = (span.offset / piece_length, (end - 1) / piece_length);
+        if last >= u64::from(pieces) {
+            return false;
+        }
+        let Some(furthest) = (first..=last).rev().find(|&p| has_piece(map, p)) else {
+            continue;
+        };
+        // How far into the file the pieces of the map go.
+        let needed = ((furthest + 1) * piece_length).min(end) - span.offset;
+        let len = crate::disk::both_names(&span.path).iter().find_map(|p| {
+            let m = std::fs::symlink_metadata(p).ok()?;
+            m.is_file().then_some(m.len())
+        });
+        if len.is_some_and(|len| len >= needed && len <= span.length) {
+            continue;
+        }
+        if span.wanted {
+            return false;
+        }
+        for p in first..=last {
+            map[(p / 8) as usize] &= !(0x80 >> (p % 8));
+        }
+    }
+    map.iter().any(|&b| b != 0)
+}
+
+/// Where each file of a .torrent begins among its bytes, by index, padding files counted.
+fn file_offsets(torrent: &[u8]) -> Option<Vec<u64>> {
+    let root = parse(torrent)?;
+    let info = root.get("info")?;
+    let Some(Node::List(files)) = info.get("files") else {
+        return Some(vec![0]);
+    };
+    let mut at = 0u64;
+    files
+        .iter()
+        .map(|f| {
+            let here = at;
+            at = at.checked_add(u64::try_from(f.number("length")?).ok()?)?;
+            Some(here)
+        })
+        .collect()
 }
 
 /// `Found::beside`: the folders next to `content` (links are not followed), each looked at for
@@ -173,7 +256,9 @@ pub fn read(backup: &Path, hash: &str, global: GlobalLimits) -> anyhow::Result<F
         "qBittorrent has only its magnet link yet, not its list of files"
     );
     let torrent = file("torrent")?;
-    take(&resume, &torrent, global)
+    let mut found = take(&resume, &torrent, global)?;
+    found.look_at_pieces();
+    Ok(found)
 }
 
 /// The same from the bytes of the two files.
@@ -214,7 +299,7 @@ fn take(resume: &[u8], torrent: &[u8], global: GlobalLimits) -> anyhow::Result<F
     let high_files = wanted.iter().copied().filter(|&i| priority(i) >= 6).collect();
     let all = wanted.len() == meta.files.len();
 
-    let complete = has_all_pieces(&r, meta.pieces);
+    let (map, complete) = pieces_had(&r, meta.pieces);
 
     let flag = |key: &str| r.number(key) == Some(1);
     let (paused, managed) = (flag("paused"), flag("auto_managed"));
@@ -279,19 +364,39 @@ fn take(resume: &[u8], torrent: &[u8], global: GlobalLimits) -> anyhow::Result<F
         super_seeding: flag("super_seeding"),
         forced: !paused && !managed,
         final_folder,
+        // A v2-only torrent has pieces of every file apart: not this map.
+        have: map.filter(|_| !meta.v2_only),
+    };
+    let on_disk = |f: &crate::engine::PreviewFile| {
+        let path = carried.renames.get(&f.index).unwrap_or(&f.path);
+        path.iter().fold(content.clone(), |p, c| p.join(c))
     };
     let files = meta
         .files
         .iter()
         .filter(|f| complete && priority(f.index) > 0)
-        .map(|f| {
-            let path = carried.renames.get(&f.index).unwrap_or(&f.path);
-            (path.iter().fold(content.clone(), |p, c| p.join(c)), f.length)
-        })
+        .map(|f| (on_disk(f), f.length))
         .collect();
+    let offsets = file_offsets(&torrent);
+    let spans = meta
+        .files
+        .iter()
+        .map(|f| {
+            Some(Span {
+                path: on_disk(f),
+                offset: *offsets.as_ref()?.get(f.index)?,
+                length: f.length,
+                wanted: priority(f.index) > 0,
+            })
+        })
+        .collect::<Option<_>>()
+        .unwrap_or_default();
     Ok(Found {
         info_hash: meta.info_hash.clone(),
         files,
+        spans,
+        piece_length: u64::from(meta.piece_length),
+        pieces: meta.pieces,
         content,
         name: own_name.unwrap_or_else(|| meta.name.clone()),
         torrent,
@@ -318,35 +423,52 @@ fn take(resume: &[u8], torrent: &[u8], global: GlobalLimits) -> anyhow::Result<F
     })
 }
 
-/// Libtorrent resume data v1 has a byte of flags per piece (bit 0 = have), v2 a packed
-/// MSB-first map. Without a version the lengths distinguish them, except for one piece.
-fn has_all_pieces(resume: &Node<'_>, count: u32) -> bool {
+/// The pieces qBittorrent has, as a map packed the way a `.bitv` keeps it, and whether it has
+/// all of them. Libtorrent resume data v1 has a byte of flags per piece (bit 0 = have), v2 a
+/// packed MSB-first map (libtorrent 2.x). Without a version the lengths distinguish them,
+/// except for one piece. A map of another length or kind is none: the files are checked.
+fn pieces_had(resume: &Node<'_>, count: u32) -> (Option<Box<[u8]>>, bool) {
     let count = count as usize;
     if count == 0 {
-        return false;
+        return (None, false);
     }
     let pieces = match resume.get("pieces") {
         // Only fall back to the old flag if there is no map at all. A damaged or partial
         // map must trigger a check even if qBittorrent once called the torrent finished.
-        None => return resume.number("qBt-seedStatus") == Some(1),
+        None => return (None, resume.number("qBt-seedStatus") == Some(1)),
         Some(Node::Bytes(bytes)) => *bytes,
-        _ => return false,
+        _ => return (None, false),
     };
-    let flags = || pieces.len() == count && pieces.iter().all(|p| p & 1 != 0);
-    let packed = || {
-        if pieces.len() != count.div_ceil(8) {
-            return false;
-        }
-        let (whole, tail) = (count / 8, count % 8);
-        pieces[..whole].iter().all(|&b| b == 0xff)
-            && (tail == 0 || pieces[whole].leading_ones() >= tail as u32)
-    };
+    let (flags, packed) = (pieces.len() == count, pieces.len() == count.div_ceil(8));
+    let mut map = vec![0u8; count.div_ceil(8)];
     match resume.get("file-version") {
-        Some(Node::Int(1)) => flags(),
-        Some(Node::Int(2)) => packed(),
-        None => flags() || packed(),
-        _ => false,
+        // One piece, no version: bit 0 in the one layout, bit 7 in the other.
+        None if flags && packed => {
+            if pieces[0] & 0x81 != 0 {
+                map[0] = 0x80;
+            }
+        }
+        Some(Node::Int(1)) | None if flags => {
+            for (piece, _) in pieces.iter().enumerate().filter(|(_, p)| *p & 1 != 0) {
+                map[piece / 8] |= 0x80 >> (piece % 8);
+            }
+        }
+        Some(Node::Int(2)) | None if packed => {
+            map.copy_from_slice(pieces);
+            // The bits past the last piece mean nothing.
+            if !count.is_multiple_of(8) {
+                map[count / 8] &= 0xff << (8 - count % 8);
+            }
+        }
+        _ => return (None, false),
     }
+    let complete = (0..count as u64).all(|p| has_piece(&map, p));
+    (Some(map.into_boxed_slice()), complete)
+}
+
+/// Whether a packed map has `piece`.
+fn has_piece(map: &[u8], piece: u64) -> bool {
+    map[(piece / 8) as usize] & (0x80 >> (piece % 8)) != 0
 }
 
 fn own_or_none<T>(v: Option<T>) -> LimitChoice<T> {
@@ -697,6 +819,140 @@ mod tests {
         check(13, &[0xff], false);
         check(13, &[0xff; 3], false);
         check(13, &[1; 14], false);
+    }
+
+    #[test]
+    fn both_layouts_give_the_map_of_a_bitv() {
+        let map = |version: Option<i64>, count, pieces: &[u8]| {
+            let mut keys = vec![("pieces", string(pieces))];
+            keys.extend(version.map(|v| ("file-version", num(v))));
+            let r = resume(&keys);
+            pieces_had(&parse(&r).unwrap(), count).0.map(Vec::from)
+        };
+        // One byte a piece: bit 0 is "have", bit 1 "verified" alone is not.
+        assert_eq!(map(Some(1), 3, &[1, 2, 3]), Some(vec![0xa0]));
+        assert_eq!(map(None, 10, &[1; 10]), Some(vec![0xff, 0xc0]));
+        // Packed: as it is, without the bits past the last piece.
+        assert_eq!(map(Some(2), 13, &[0xf7, 0xb7]), Some(vec![0xf7, 0xb0]));
+        assert_eq!(map(None, 16, &[0x0f, 0x01]), Some(vec![0x0f, 0x01]));
+        assert_eq!(map(None, 1, &[0x80]), Some(vec![0x80]));
+        assert_eq!(map(None, 1, &[0x40]), Some(vec![0]));
+        // Of another length or version: none, and the files are checked.
+        assert_eq!(map(Some(2), 13, &[0xff; 13]), None);
+        assert_eq!(map(Some(1), 13, &[0xff; 2]), None);
+        assert_eq!(map(Some(3), 13, &[0xff; 2]), None);
+        assert_eq!(map(None, 13, &[0xff; 3]), None);
+        assert_eq!(map(None, 0, &[]), None);
+    }
+
+    const SHOW: &[u8] = include_bytes!("../tests/data/qb_import/show.torrent");
+    const COMPLETE: &[u8] = include_bytes!("../tests/data/qb_import/complete.fastresume");
+    const PARTIAL: &[u8] = include_bytes!("../tests/data/qb_import/partial.fastresume");
+
+    /// Resume data libtorrent wrote, with `keys` put in place of its own.
+    fn changed(raw: &[u8], keys: &[(&str, Vec<u8>)]) -> Vec<u8> {
+        let Some(Node::Dict(entries)) = parse(raw) else {
+            panic!("not a dictionary");
+        };
+        let mut all: BTreeMap<Vec<u8>, Vec<u8>> = entries
+            .iter()
+            .map(|(k, _, r)| (k.to_vec(), raw[r.clone()].to_vec()))
+            .collect();
+        for (k, v) in keys {
+            all.insert(k.as_bytes().to_vec(), v.clone());
+        }
+        let mut out = vec![b'd'];
+        for (k, v) in all {
+            out.extend(string(&k));
+            out.extend(v);
+        }
+        out.push(b'e');
+        out
+    }
+
+    /// Real resume data of libtorrent 2 (`tests/data/qb_import`): 13 pieces, the map packed.
+    #[test]
+    fn resume_data_of_libtorrent_2_brings_its_map() {
+        let take_real = |raw: &[u8]| {
+            let r = changed(raw, &[("save_path", text(FOLDER))]);
+            take(&r, SHOW, GlobalLimits::default()).unwrap()
+        };
+        let complete = take_real(COMPLETE);
+        assert!(complete.request.opts.skip_check);
+        assert_eq!(carried(&complete).have.as_deref(), Some(&[0xff, 0xf8][..]));
+        assert!(carried(&complete).finished_unix.is_some());
+        assert_eq!(complete.files.len(), 2);
+        let partial = take_real(PARTIAL);
+        assert!(!partial.request.opts.skip_check);
+        assert_eq!(carried(&partial).have.as_deref(), Some(&[0xf7, 0xb0][..]));
+        assert_eq!(carried(&partial).finished_unix, None);
+        assert!(partial.files.is_empty());
+        assert!(partial.request.start_paused, "stopped there, stopped here");
+        // The places of the files among the pieces.
+        let spans: Vec<(u64, u64)> = partial.spans.iter().map(|s| (s.offset, s.length)).collect();
+        assert_eq!(spans, [(0, 200_000), (200_000, 10_000)]);
+    }
+
+    /// The map comes over only as far as the files on the disk can hold it: a file it downloads
+    /// that is not there, or too short or too long for the pieces the map has of it, leaves the
+    /// whole map behind; one it does not download takes only its own pieces out.
+    #[test]
+    fn the_map_comes_over_only_where_the_files_are() {
+        let case = |raw: &[u8], keys: &[(&str, Vec<u8>)], files: &[(&str, u64)]| {
+            let tmp = tempfile::tempdir().unwrap();
+            let backup = tmp.path().join("BT_backup");
+            let show = tmp.path().join("Show");
+            std::fs::create_dir_all(&backup).unwrap();
+            std::fs::create_dir_all(&show).unwrap();
+            for (name, len) in files {
+                let file = std::fs::File::create(show.join(name)).unwrap();
+                file.set_len(*len).unwrap();
+            }
+            let folder = tmp.path().to_string_lossy().replace('\\', "/");
+            let mut keys = keys.to_vec();
+            keys.push(("save_path", text(&folder)));
+            let hash = info_hash(SHOW).unwrap();
+            std::fs::write(backup.join(format!("{hash}.torrent")), SHOW).unwrap();
+            std::fs::write(backup.join(format!("{hash}.fastresume")), changed(raw, &keys)).unwrap();
+            let found = read(&backup, &hash, GlobalLimits::default()).unwrap();
+            let have = carried(&found).have.as_deref().map(<[u8]>::to_vec);
+            // Looked at while the files are there.
+            let lost = found.files_lost();
+            (have, Seen { found, lost })
+        };
+        struct Seen {
+            found: Found,
+            lost: bool,
+        }
+        let partial = Some(vec![0xf7, 0xb0]);
+        // Partial: b.txt holds none of its pieces, so it need not be there.
+        assert_eq!(case(PARTIAL, &[], &[("a.bin", 200_000)]).0, partial);
+        assert_eq!(case(PARTIAL, &[], &[("a.bin.!qB", 200_000)]).0, partial, "unfinished");
+        assert_eq!(case(PARTIAL, &[], &[]).0, None, "a.bin is not there");
+        assert_eq!(case(PARTIAL, &[], &[("a.bin", 11 * 16_384)]).0, None, "too short");
+        assert_eq!(case(PARTIAL, &[], &[("a.bin", 200_001)]).0, None, "too long");
+        // Complete.
+        let both = [("a.bin", 200_000), ("b.txt", 10_000)];
+        let (have, seen) = case(COMPLETE, &[], &both);
+        assert_eq!(have, Some(vec![0xff, 0xf8]));
+        assert!(seen.found.request.opts.skip_check && !seen.lost);
+        let (have, seen) = case(COMPLETE, &[], &both[..1]);
+        assert_eq!(have, None, "b.txt is chosen and not there");
+        assert!(seen.lost);
+        // b.txt not chosen there and not here: its piece, shared with a.bin, is fetched again.
+        let priorities = ("file_priority", listed([num(4), num(0)].into_iter()));
+        let (have, seen) = case(COMPLETE, &[priorities], &both[..1]);
+        assert_eq!(have, Some(vec![0xff, 0xf0]));
+        assert_eq!(seen.found.request.only_files.as_deref(), Some(&[0][..]));
+        assert!(!seen.lost);
+        // A damaged map is no map.
+        let short = ("pieces", string(&[0xff]));
+        let (have, seen) = case(COMPLETE, &[short], &both);
+        assert_eq!(have, None);
+        assert!(!seen.found.request.opts.skip_check);
+        // One without a piece saves no reading.
+        let none = ("pieces", string(&[0, 0]));
+        assert_eq!(case(PARTIAL, &[none], &both).0, None);
     }
 
     #[test]

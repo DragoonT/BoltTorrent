@@ -331,6 +331,9 @@ async fn add(
     if let Some(lost) = &lost {
         // What qBittorrent had is not there: nothing of it is taken as checked.
         request.opts.skip_check = false;
+        if let Some(carried) = request.opts.carried.as_deref_mut() {
+            carried.have = None;
+        }
         let beside = match &lost.beside {
             Some(dir) => format!("; {} holds files of the same names and sizes", dir.display()),
             None => String::new(),
@@ -587,6 +590,12 @@ mod tests {
         assert_eq!(film.share.action, Some(bolttorrent_core::ShareAction::Stop));
         assert_eq!(snap.settings.categories[0].folder.as_deref(), Some(films.as_path()));
         assert_eq!(std::fs::read(films.join("film.mkv")).unwrap(), b"12345");
+        // Its map of pieces is saved without Intake's session (issue #30); none for the lost one.
+        let map = |hash: &str| {
+            std::fs::read(at("data").join("session-intake").join(format!("{hash}.bitv")))
+        };
+        assert_eq!(map(&there).unwrap(), [0x80]);
+        assert!(map(&lost).is_err());
 
         // A second time only the damaged one is left to try, and qBittorrent's files are as
         // they were.

@@ -212,6 +212,11 @@ pub struct Carried {
     pub forced: bool,
     /// Where an unfinished download moves when it is done; None: it stays in its folder.
     pub final_folder: Option<PathBuf>,
+    /// The pieces it has there, packed as a `.bitv` keeps them (a bit a piece, the most
+    /// significant first, the bits past the last piece clear), its files looked at on disk
+    /// already. Saved as its piece data before it is first checked; that check still reads a
+    /// sample of them and reads everything when one does not match (issue #30).
+    pub have: Option<Box<[u8]>>,
 }
 
 impl Carried {

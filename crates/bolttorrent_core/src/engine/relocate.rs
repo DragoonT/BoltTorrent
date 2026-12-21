@@ -294,7 +294,7 @@ impl Shared {
 
     /// The saved piece data of a torrent (of its folder until now) goes: the next check reads
     /// every piece.
-    async fn forget_pieces(&self, kind: Kind, hash: &str) -> anyhow::Result<()> {
+    pub(super) async fn forget_pieces(&self, kind: Kind, hash: &str) -> anyhow::Result<()> {
         let id = Id20::from_str(hash).map_err(|e| anyhow!("{e}"))?;
         let result = match self.session(kind) {
             Some(session) => session.clear_fastresume(id).await,
