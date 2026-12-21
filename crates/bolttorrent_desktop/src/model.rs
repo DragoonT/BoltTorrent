@@ -655,6 +655,9 @@ pub struct AppModel {
     /// The free space of the download folder's disk, for the line over the empty Intake
     /// (`free_space_of`): the folder asked about, the answer once it came, when it was asked.
     free: Option<(String, Option<u64>, std::time::Instant)>,
+    /// The remembered folder of the add dialogs and whether it was there at the last look
+    /// (`check_add_folder`).
+    add_folder_there: Option<(String, bool)>,
     /// Torrents of qBittorrent on this computer that are not here yet, for the line over the
     /// empty Intake (`qb_waiting`), and when it was asked.
     qb_fresh: Option<(usize, std::time::Instant)>,
@@ -779,9 +782,11 @@ impl AppModel {
             last_save: None,
             remembered: None,
             free: None,
+            add_folder_there: None,
             qb_fresh: None,
         };
         m.win.locked = m.prefs.locked;
+        m.check_add_folder(cx);
         // A change still waiting for its save is written before the app goes.
         cx.on_app_quit(|m: &mut AppModel, cx| {
             if m.layout_save.take().is_some() {
@@ -1847,6 +1852,9 @@ impl AppModel {
                 })
             }
         };
+        if self.gate.is_some() {
+            self.check_add_folder(cx);
+        }
         cx.notify();
     }
 
@@ -2082,6 +2090,8 @@ impl AppModel {
         self.links = text;
         if self.links.is_none() {
             self.after_links(cx);
+        } else {
+            self.check_add_folder(cx);
         }
         cx.notify();
     }
@@ -2883,12 +2893,37 @@ impl AppModel {
         known
     }
 
-    /// The initial destination for interactive downloads only.
+    /// The initial destination for interactive downloads only. The remembered folder is taken
+    /// only while the last look found it there (`check_add_folder`).
     pub fn add_folder(&self, auto: bool) -> String {
         let default_dir = self.app.as_ref().map_or("", |a| a.download_dir.as_str());
-        self.prefs.add_folder(default_dir, auto)
+        let there = |f: &str| {
+            self.add_folder_there
+                .as_ref()
+                .is_some_and(|(seen, there)| seen == f && *there)
+        };
+        self.prefs.add_folder(default_dir, auto, there)
     }
 
+    /// Looks whether the remembered folder of the add dialogs is there, off the window's thread:
+    /// a network drive that went away can keep `is_dir` waiting for seconds. The answer serves
+    /// the next opening.
+    pub fn check_add_folder(&mut self, cx: &mut Context<Self>) {
+        let Some(folder) = self.prefs.last_download.as_ref().map(|l| l.folder.clone()) else {
+            return;
+        };
+        let path = std::path::PathBuf::from(&folder);
+        let look = cx
+            .background_executor()
+            .spawn(async move { path.is_dir() });
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let there = look.await;
+            let _ = this.update(cx, |m, _| m.add_folder_there = Some((folder, there)));
+        })
+        .detach();
+    }
+
+    /// A folder chosen by hand in Add Torrent or Add Links, once something was added to it.
     pub fn remember_add_folder(&mut self, folder: &str, cx: &mut Context<Self>) {
         let Some(app) = &self.app else { return };
         let last = crate::prefs::LastDownload {
@@ -2901,6 +2936,8 @@ impl AppModel {
             let saved = last.save_to(path);
             self.prefs_saved(saved, cx);
         }
+        // A torrent was just added there: it is there.
+        self.add_folder_there = Some((last.folder.clone(), true));
         self.prefs.last_download = Some(last);
         cx.notify();
     }

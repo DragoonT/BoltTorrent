@@ -357,12 +357,19 @@ impl Prefs {
         }
     }
 
-    /// Only manual additions can use a remembered folder. A removable drive may be gone.
-    pub fn add_folder(&self, default_dir: &str, auto: bool) -> String {
+    /// Only manual additions can use a remembered folder. A removable drive may be gone:
+    /// `there` says whether the folder was found (`AppModel::check_add_folder` looks off the
+    /// window's thread).
+    pub fn add_folder(
+        &self,
+        default_dir: &str,
+        auto: bool,
+        there: impl Fn(&str) -> bool,
+    ) -> String {
         if !auto
             && let Some(last) = &self.last_download
             && last.default_dir == default_dir
-            && std::path::Path::new(&last.folder).is_dir()
+            && there(&last.folder)
         {
             return last.folder.clone();
         }
@@ -527,11 +534,12 @@ mod tests {
         assert_eq!(saved["download_dir"], "default");
         assert_eq!(saved["other"], 42);
         let mut prefs = Prefs::from_json(&text);
-        assert_eq!(prefs.add_folder("default", false), last.folder);
-        assert_eq!(prefs.add_folder("default", true), "default");
-        assert_eq!(prefs.add_folder("new default", false), "new default");
+        let there = |f: &str| std::path::Path::new(f).is_dir();
+        assert_eq!(prefs.add_folder("default", false, there), last.folder);
+        assert_eq!(prefs.add_folder("default", true, there), "default");
+        assert_eq!(prefs.add_folder("new default", false, there), "new default");
         std::fs::remove_dir(&picked).unwrap();
-        assert_eq!(prefs.add_folder("default", false), "default");
+        assert_eq!(prefs.add_folder("default", false, there), "default");
         prefs.forget_use();
         assert!(prefs.last_download.is_none());
         std::fs::remove_dir_all(dir).unwrap();
@@ -545,7 +553,7 @@ mod tests {
             r#"{"last_download":{"folder":""}}"#,
         ] {
             let prefs = Prefs::from_json(text);
-            assert_eq!(prefs.add_folder("default", false), "default");
+            assert_eq!(prefs.add_folder("default", false, |_| true), "default");
         }
     }
 

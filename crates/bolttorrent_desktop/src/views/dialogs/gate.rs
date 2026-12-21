@@ -130,9 +130,9 @@ pub struct GateView {
     listed: Rc<Listed>,
     loading: bool,
     /// What to add once the files the dialog looks for now are found: «Скачать» was pressed
-    /// before that (`start_early`), and the toast that said so. The search takes it along, so a
-    /// new one has its own.
-    early: Rc<RefCell<Option<(AddRequest, u64)>>>,
+    /// before that (`start_early`), the toast that said so, and the folder to remember if it was
+    /// chosen by hand. The search takes it along, so a new one has its own.
+    early: Rc<RefCell<Option<(AddRequest, u64, Option<String>)>>>,
     error: Option<String>,
     /// The link box's complaint.
     src_error: Option<String>,
@@ -405,8 +405,14 @@ impl GateView {
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let r = call.await;
             let order = early.borrow_mut().take();
-            if let Some(order) = order {
-                return super::links::add_found(&model, order, r, cx).await;
+            if let Some((req, said, keep)) = order {
+                // The folder chosen by hand is kept once the torrent is in.
+                if super::links::add_found(&model, (req, said), r, cx).await
+                    && let Some(folder) = keep
+                {
+                    model.update(cx, |m, cx| m.remember_add_folder(&folder, cx));
+                }
+                return;
             }
             let _ = this.update(cx, |this, cx| {
                 if this.req != req {
@@ -674,13 +680,11 @@ impl GateView {
             opts,
         };
         let said = self.model.update(cx, |m, cx| {
-            if self.by_hand {
-                m.remember_add_folder(&req.folder, cx);
-            }
             m.open_gate(None, cx);
             m.toast(text, ToastTone::Info, Some(6), None, cx)
         });
-        *self.early.borrow_mut() = Some((req, said));
+        let keep = self.by_hand.then(|| req.folder.clone());
+        *self.early.borrow_mut() = Some((req, said, keep));
     }
 
     fn add_options(&self) -> crate::api::AddOptions {
@@ -722,13 +726,12 @@ impl GateView {
         };
         // Already here, with "merge trackers" on: the add only merges the trackers.
         let merging = p.already.is_some();
+        // A folder chosen by hand is kept for the next time once the torrent is in.
+        let keep = (!air && !merging && self.by_hand).then(|| req.folder.clone());
         self.busy = true;
         cx.notify();
         let model = self.model.clone();
         let task = model.update(cx, |m, cx| {
-            if !air && !merging && self.by_hand {
-                m.remember_add_folder(&req.folder, cx);
-            }
             let call = m.backend().add(req);
             m.act(
                 L("Couldn't add the torrent", "Не удалось добавить"),
@@ -763,6 +766,9 @@ impl GateView {
                 .update(cx, |this, _| this.gate_gen == gate_gen)
                 .unwrap_or(false);
             model.update(cx, |m, cx| {
+                if let Some(folder) = &keep {
+                    m.remember_add_folder(folder, cx);
+                }
                 if same_gate {
                     m.open_gate(None, cx);
                     m.set_mode(kind, cx);
