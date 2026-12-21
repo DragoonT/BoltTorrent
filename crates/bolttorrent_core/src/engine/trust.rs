@@ -595,7 +595,7 @@ mod tests {
         assert!(!sh.seed(&hash).unwrap().marked_complete);
 
         let batch = engine.mark_complete(vec![hash.clone()], true).await.unwrap();
-        assert_eq!(batch.done, [hash.clone()], "{batch:?}");
+        assert_eq!(batch.done, std::slice::from_ref(&hash), "{batch:?}");
         let handle = until(&engine, &session, &hash, |h| h.unverified_pieces() > 0).await;
         assert_eq!(handle.unverified_pieces(), 7, "every piece taken, none hashed");
         assert!(handle.stats().finished);

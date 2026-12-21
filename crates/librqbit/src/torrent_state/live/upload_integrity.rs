@@ -517,7 +517,7 @@ async fn verify_on_upload_takes_a_fitting_bitfield_and_a_hand_made_one_gets_a_fu
     let created = crate::create_torrent(
         &data,
         crate::CreateTorrentOptions {
-            piece_length: Some(piece as u32),
+            piece_length: Some(16384),
             ..Default::default()
         },
         &crate::spawn_utils::BlockingSpawner::new(1),
