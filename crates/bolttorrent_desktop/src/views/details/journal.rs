@@ -393,8 +393,8 @@ impl DetailsView {
             body = body.child(ui::note(
                 if list.is_empty() {
                     L(
-                        "The journal is empty. New events will appear here.",
-                        "Журнал пуст. Здесь появятся новые события.",
+                        "Nothing has happened yet: milestones, spells of uploading and problems will show up here.",
+                        "Пока ничего не случилось: здесь появятся вехи, сеансы отдачи и неполадки.",
                     )
                 } else {
                     L(
