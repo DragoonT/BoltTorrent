@@ -1,5 +1,5 @@
 # BoltTorrent's helpers for search plugins written for qBittorrent's search engine.
-# Copyright BoltTorrent authors. Licensed under the Apache License, Version 2.0.
+# Copyright BoltTorrent authors. Licensed under the GNU General Public License, version 3 or later.
 #
 # Written for BoltTorrent: it gives plugins the functions they import from `helpers`
 # (retrieve_url, download_file, htmlentitydecode, headers) without qBittorrent's own files.

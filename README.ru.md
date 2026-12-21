@@ -16,7 +16,7 @@
 ![Windows 10 и 11](https://img.shields.io/badge/Windows-10%20%C2%B7%2011-0078D4?logo=windows&logoColor=white)
 ![macOS 13 и новее](https://img.shields.io/badge/macOS-13%2B-000000?logo=apple&logoColor=white)
 ![Rust](https://img.shields.io/badge/Rust-%D0%B4%D0%B2%D0%B8%D0%B6%D0%BE%D0%BA%20%2B%20%D0%BE%D0%BA%D0%BD%D0%BE-B7410E?logo=rust&logoColor=white)
-![Лицензия Apache-2.0](https://img.shields.io/badge/%D0%BB%D0%B8%D1%86%D0%B5%D0%BD%D0%B7%D0%B8%D1%8F-Apache--2.0-3DA639)
+![Лицензия GPL-3.0-or-later](https://img.shields.io/badge/%D0%BB%D0%B8%D1%86%D0%B5%D0%BD%D0%B7%D0%B8%D1%8F-GPL--3.0--or--later-3DA639)
 [![CI](https://github.com/Piwqust/BoltTorrent/actions/workflows/ci.yml/badge.svg)](https://github.com/Piwqust/BoltTorrent/actions/workflows/ci.yml)
 [![Последний выпуск](https://img.shields.io/github/v/release/Piwqust/BoltTorrent?label=%D0%B2%D1%8B%D0%BF%D1%83%D1%81%D0%BA&labelColor=0A0A0B&color=E4F21A)](https://github.com/Piwqust/BoltTorrent/releases/latest)
 [![Скачивания](https://img.shields.io/github/downloads/Piwqust/BoltTorrent/total?label=%D1%81%D0%BA%D0%B0%D1%87%D0%B8%D0%B2%D0%B0%D0%BD%D0%B8%D1%8F&labelColor=0A0A0B&color=E4F21A)](https://github.com/Piwqust/BoltTorrent/releases)
@@ -657,4 +657,7 @@ macOS — да: [та же программа, сделанная для Мак�
 
 ## Лицензия
 
-Apache-2.0, как у rqbit. См. [LICENSE](LICENSE) и [NOTICE](NOTICE).
+GPL-3.0-or-later. BoltTorrent можно использовать, менять и распространять, а изменённая версия, которую
+распространяют, остаётся под той же лицензией вместе с исходным кодом. Версии до 2.4.1 вышли под Apache-2.0, и
+крейты движка из rqbit остаются под ней ([LICENSE-APACHE](LICENSE-APACHE)). Название и логотип в лицензию не
+входят: изменённой версии нужны свои. См. [LICENSE](LICENSE) и [NOTICE](NOTICE).

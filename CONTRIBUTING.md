@@ -89,7 +89,9 @@ than editing the pictures by hand.
 
 ## Licence
 
-BoltTorrent is Apache-2.0. By contributing you agree that your contribution is licensed under the
-same terms (Apache-2.0, section 5). If you add a dependency, run `tools/third_party.py` (see its
-header) to update [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md); copyleft licences (GPL, AGPL,
-LGPL) cannot be accepted.
+BoltTorrent is GPL-3.0-or-later. By contributing you agree that your contribution is licensed under
+the same terms. The engine crates that come from rqbit (listed in [NOTICE](NOTICE)), `crates/i2p_sam` and
+`vendor/librqbit-utp` stay Apache-2.0, and a contribution to them is Apache-2.0 too (its section 5). If
+you add a dependency, run `tools/third_party.py` (see its header) to update
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md); its licence must be compatible with GPL-3.0, so
+GPL-2.0-only and proprietary licences cannot be accepted.

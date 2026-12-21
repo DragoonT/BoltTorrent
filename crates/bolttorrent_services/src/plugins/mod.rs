@@ -2,7 +2,7 @@
 //!
 //! A plugin is a Python file of someone else's: it runs on this computer with the user's rights,
 //! under the Python the user installed (`python.rs`; BoltTorrent never installs Python). BoltTorrent
-//! runs it through its own small runner (`py/`, Apache-2.0, not qBittorrent's GPL scripts) that
+//! runs it through its own small runner (`py/`, BoltTorrent's own, not qBittorrent's scripts) that
 //! gives plugins the modules they import (`helpers`, `novaprinter`). Searches run every enabled
 //! plugin at once as hidden processes; results stream in through `poll`.
 //!

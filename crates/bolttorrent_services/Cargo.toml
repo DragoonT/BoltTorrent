@@ -2,7 +2,7 @@
 name = "bolttorrent-services"
 version = "2.4.1"
 edition = "2024"
-license = "Apache-2.0"
+license = "GPL-3.0-or-later"
 publish = false
 description = "BoltTorrent's app services without a window toolkit: settings, local server, watch folders, RSS, search, schedule, notifications, Windows integration"
 

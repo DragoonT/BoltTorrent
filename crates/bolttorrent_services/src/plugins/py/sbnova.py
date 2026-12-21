@@ -1,5 +1,5 @@
 # BoltTorrent's runner for search plugins written for qBittorrent's search engine.
-# Copyright BoltTorrent authors. Licensed under the Apache License, Version 2.0.
+# Copyright BoltTorrent authors. Licensed under the GNU General Public License, version 3 or later.
 #
 #   sbnova.py info <engines> <id>...             one JSON line per plugin
 #   sbnova.py search <engines> <id> <category> <words>...

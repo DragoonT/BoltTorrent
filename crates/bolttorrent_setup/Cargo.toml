@@ -2,7 +2,7 @@
 name = "bolttorrent-setup"
 version = "2.4.1"
 edition = "2024"
-license = "Apache-2.0"
+license = "GPL-3.0-or-later"
 publish = false
 description = "BoltTorrent's installer: one exe, per user, no administrator rights; install, update, repair, change and uninstall"
 
