@@ -9,6 +9,13 @@ commit that makes the change; tools/release.ps1 gives it the version and the dat
 its cover and a link to its story (docs/releases), then the items under "###" headings. bolttorrent-sign puts the
 items into the signed update file. -->
 
+## Next
+
+### Fixed
+
+- On a Mac, a torrent of a few hundred files, or a long list of them, no longer fails with "Too many open files":
+  BoltTorrent now asks macOS for room for as many open files as it allows, instead of the 256 an app starts with.
+
 ## 2.5.0 — 2026-12-21
 
 ### New

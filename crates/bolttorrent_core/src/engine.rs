@@ -299,6 +299,18 @@ struct PendingMove {
     done_event: bool,
 }
 
+/// macOS starts an app with room for 256 open files, and the sessions keep the files of their
+/// torrents open: a long list, or a torrent of a few hundred files, ran out of them ("Too many
+/// open files"). Raised once, as far as the system lets this process go.
+#[cfg(unix)]
+fn raise_open_files() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| match librqbit::try_increase_nofile_limit() {
+        Ok(limit) => tracing::info!("open files: up to {limit}"),
+        Err(e) => tracing::warn!("could not raise the limit of open files: {e:#}"),
+    });
+}
+
 /// How long a finished download waits before its failed move to its own folder is tried
 /// again: 5 minutes after the first failure, twice as long after each next one, at most 6
 /// hours. A restart or a move by hand tries at once.
@@ -478,6 +490,8 @@ impl Engine {
         start_network: bool,
     ) -> anyhow::Result<Self> {
         cfg.validate()?;
+        #[cfg(unix)]
+        raise_open_files();
         let data_dir = cfg.data_dir();
         std::fs::create_dir_all(data_dir.join("torrents"))
             .with_context(|| format!("cannot create {}", data_dir.display()))?;
