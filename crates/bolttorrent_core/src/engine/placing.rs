@@ -48,7 +48,7 @@ impl Deletion {
     /// straight into (no folder of their own) stays. Returns the files that stay, and how many
     /// there were. Waits for the disk, and for the user when Windows asks him.
     fn run(self) -> (Vec<adding::Kept>, usize) {
-        let own = adding::own_folder(self.seed.layout, &self.meta);
+        let own = self.seed.owns_folder(self.meta.multi_file);
         let (mut files, mut dirs) = (Vec::new(), Vec::new());
         for (folder, meta) in places(&self.seed, &self.meta) {
             let (f, d) = adding::removal_paths(&folder, &meta, own);
@@ -733,7 +733,7 @@ impl Shared {
             Ok(meta) => meta,
             Err(_) => Arc::new(read_seed_metainfo(&seed)?.1),
         };
-        let target = adding::content_folder(seed.layout.unwrap_or_default(), &meta, &base);
+        let target = seed.content_in(meta.multi_file, &base);
         if path_key(&target)? == path_key(&seed.folder)? {
             return Ok(());
         }

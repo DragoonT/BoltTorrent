@@ -200,7 +200,7 @@ impl Shared {
         };
         let meta = self.metainfo(&seed.info_hash)?;
         let home = match base {
-            Some(base) => crate::adding::content_folder(seed.layout.unwrap_or_default(), &meta, base),
+            Some(base) => seed.content_in(meta.multi_file, base),
             None => seed.folder.clone(),
         };
         let stats = torrent_handle(session, &seed.info_hash).map(|handle| handle.stats());
@@ -430,7 +430,7 @@ impl Shared {
             Err(e) => return self.undo_file_move(job, journal, layout, e).await,
         };
         // The folder it came from goes once empty, when nothing of the download is to be in it.
-        let multi_file = crate::adding::own_folder(seed.layout, &meta);
+        let multi_file = seed.owns_folder(meta.multi_file);
         let root_too = multi_file
             && after.folder != job.from
             && after.split.as_ref().is_none_or(|s| s.folder != job.from);

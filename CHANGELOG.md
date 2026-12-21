@@ -60,6 +60,11 @@ items into the signed update file. -->
   which uTorrent, Tixati and libtorrent write) shows its real names and downloads into a folder of its real name:
   "… - ТВ3", not "… - าย3". Its comment and the program that made it come from their UTF-8 copies too. Torrents
   already in the list keep the names their files have on disk: nothing is renamed.
+- The path a program run when a download is added or finished gets (`%F`, `%R`) names a download's own folder once:
+  it was "…\Name\Name" before.
+- The Web API gives a download's save path, content path, root path and file names by the folder it is really in,
+  as qBittorrent does: one put straight into a folder that happens to have the torrent's name has no folder of its
+  own there, and a single file in a subfolder is "Subfolder/File".
 - A big list of downloads loads faster at a start, several times faster for downloads of many files: each folder of a download is read once, instead of asking the disk about every file three or four times.
 - While a big list of downloads loads, the window and the Web API no longer freeze on the first second of the start, and seeding through the VPN starts first instead of waiting for every download.
 - With a big list of downloads, the downloads' network, the Web UI and seeding start within seconds of a start, not after the whole list is loaded: the list goes in a few dozen at a time, the ones that can seed at once first, and the window and every command answer in between. Starting, force starting, rechecking or "Check first" on a download not loaded yet loads it at once; a pause or a removal is kept and the load follows it.

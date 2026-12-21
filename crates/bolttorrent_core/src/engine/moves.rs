@@ -108,9 +108,8 @@ impl Shared {
                 Err(_) => Arc::new(read_seed_metainfo(&seed)?.1),
             };
             let new_folder = match &target {
-                Some(target) => {
-                    crate::adding::content_folder(seed.layout.unwrap_or_default(), &meta, target)
-                }
+                // Its root folder goes along by its name.
+                Some(target) => seed.content_in(meta.multi_file, target),
                 // Its own folder, as the list names it: the files kept apart are saved there by
                 // that very name (`Seed::file_folder`).
                 None => seed.folder.clone(),
@@ -145,7 +144,7 @@ impl Shared {
                         Ok(())
                     })?;
                     if folder != seed.folder {
-                        let multi_file = crate::adding::own_folder(seed.layout, &meta);
+                        let multi_file = seed.owns_folder(meta.multi_file);
                         let rels: Vec<(PathBuf, u64)> = meta
                             .files
                             .iter()
@@ -268,7 +267,7 @@ impl Shared {
         // Gathered into its folder by the name the list has for it.
         let destination = if gather { seed.folder.clone() } else { new_folder.clone() };
         // Its own folder goes with it once empty; a folder it was put straight into stays.
-        let multi_file = crate::adding::own_folder(seed.layout, &meta);
+        let multi_file = seed.owns_folder(meta.multi_file);
         let name = seed.shown_name().to_owned();
         let data = self.data_dir.clone();
         let id = hash.to_owned();
@@ -801,6 +800,10 @@ fn remove_empty_dirs(root: &Path, files: &[(PathBuf, u64)], multi_file: bool) {
 #[cfg(test)]
 #[path = "storage_tests.rs"]
 mod storage_tests;
+
+#[cfg(test)]
+#[path = "root_tests.rs"]
+mod root_tests;
 
 #[cfg(test)]
 mod recovery_tests;

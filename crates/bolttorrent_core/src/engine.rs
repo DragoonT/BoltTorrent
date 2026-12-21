@@ -48,7 +48,7 @@ use tokio::{sync::watch, task::JoinHandle};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    adding::Filed,
+    adding::{Filed, Root},
     adapter::{self, AdapterInfo, AdapterProbe, AdapterRow, IntakeBinding},
     config::{Config, EXAMPLE_DIR},
     preflight::{Analysis, Metainfo, analyze_metainfo, validate_component},
@@ -3524,20 +3524,25 @@ impl Shared {
             }
             _ => meta,
         };
+        // The folder of its own it gets in the chosen one, by the torrent's name; none when its
+        // files go straight in there.
+        let own_root =
+            crate::adding::root_folder_name(plan.layout.unwrap_or_default(), &meta, None);
+        let content_in = |base: &Path| match &own_root {
+            Some(name) => base.join(name),
+            None => base.to_owned(),
+        };
         let final_folder = (req.kind == Kind::Intake
             && carried.is_none()
-            && qb_disk::starts_incomplete(
-                plan.skip_check,
-                plan.layout.unwrap_or_default(),
-                &meta,
-                &req.folder,
-            ))
+            && qb_disk::starts_incomplete(plan.skip_check, &meta, &content_in(&req.folder)))
         .then(|| self.incomplete_target(&mut req.folder))
         .flatten();
-        let folder = if let Some(analysis) = &air {
-            analysis.folder.clone()
+        let (folder, root) = if let Some(analysis) = &air {
+            let root = if meta.multi_file { Root::Found } else { Root::None };
+            (analysis.folder.clone(), root)
         } else {
-            crate::adding::content_folder(plan.layout.unwrap_or_default(), &meta, &req.folder)
+            let root = if own_root.is_some() { Root::Own } else { Root::None };
+            (content_in(&req.folder), root)
         };
         // Removed with its files a moment ago and added again: they are gone in a moment.
         for _ in 0..40 {
@@ -3552,8 +3557,7 @@ impl Shared {
             self.check_download_paths(&folder, &meta)?;
             if let Some(target) = &final_folder {
                 // Where it moves when finished must not be Air's either.
-                let moved_to =
-                    crate::adding::content_folder(plan.layout.unwrap_or_default(), &meta, target);
+                let moved_to = content_in(target);
                 self.ensure_apart_from_air(&moved_to, &meta)?;
             }
         } else {
@@ -3614,6 +3618,7 @@ impl Shared {
             category: plan.category.clone(),
             stop_when_checked: plan.stop_when_checked,
             names: crate::store::NAMES_NOW,
+            root: Some(root),
             ..Seed::default()
         };
         if let Some(carried) = carried {
@@ -5429,6 +5434,17 @@ impl Shared {
                 downloaded_bytes: seed.downloaded_total,
                 added_unix: seed.added_unix,
                 folder: seed.folder.clone(),
+                root: match metadata.get(&seed.info_hash) {
+                    Some(meta) => seed.root_name(meta.multi_file),
+                    // Its files are not read yet: a record that keeps its root says it, and an
+                    // older one has its own folder when that is named like the torrent.
+                    None if seed.root.is_some() => seed.root_name(true),
+                    None => seed
+                        .folder
+                        .file_name()
+                        .filter(|n| n.to_string_lossy().eq_ignore_ascii_case(&seed.name)),
+                }
+                .map(|n| n.to_string_lossy().into_owned()),
                 finished: seed.finished_unix.is_some(),
                 finished_unix: seed.finished_unix,
                 first_copy_unix: seed.first_copy_unix,

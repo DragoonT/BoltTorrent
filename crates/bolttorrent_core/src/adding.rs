@@ -246,28 +246,59 @@ pub fn same_folder(a: &Path, b: &Path) -> bool {
 
 // ---- content layout ------------------------------------------------------------------------
 
-/// The folder a torrent's files are rooted in when it is put into `base` with `layout`.
-pub(crate) fn content_folder(layout: ContentLayout, meta: &Metainfo, base: &Path) -> PathBuf {
+/// What the last part of a download's folder (`Seed::folder`) is: a folder of the download's
+/// own, or the folder its files lie straight in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Root {
+    /// None: its files lie straight in the folder that was chosen, which stays when they go.
+    None,
+    /// Its own folder, made for it under the name it has there (the torrent's name, or the
+    /// one given when it was added): a move takes it along by that name, and it goes with the
+    /// files once empty.
+    Own,
+    /// A folder that held its files before (Air's): it keeps its name and is never removed.
+    Found,
+}
+
+/// The root of a download put into a folder with `layout`, as it was before roots were kept:
+/// its own folder when the files are put in one.
+pub(crate) fn root_of(layout: Option<ContentLayout>, multi_file: bool) -> Root {
+    match layout.unwrap_or_default() {
+        ContentLayout::Original if multi_file => Root::Own,
+        ContentLayout::Original | ContentLayout::NoSubfolder => Root::None,
+        ContentLayout::Subfolder => Root::Own,
+    }
+}
+
+/// The name of the folder of its own a torrent gets in the chosen folder with `layout`:
+/// `asked` (the add dialog's "Folder name") when given, else the torrent's name. None when its
+/// files go straight into the chosen folder.
+pub(crate) fn root_folder_name(
+    layout: ContentLayout,
+    meta: &Metainfo,
+    asked: Option<&str>,
+) -> Option<String> {
     let name = if meta.name.is_empty() {
         meta.info_hash.as_str()
     } else {
         meta.name.as_str()
     };
-    match layout {
-        ContentLayout::Original if meta.multi_file => base.join(name),
-        ContentLayout::Original | ContentLayout::NoSubfolder => base.to_owned(),
-        ContentLayout::Subfolder if meta.multi_file => base.join(name),
-        ContentLayout::Subfolder => base.join(stem(name)),
-    }
+    let own = match layout {
+        ContentLayout::Original | ContentLayout::Subfolder if meta.multi_file => name,
+        ContentLayout::Original | ContentLayout::NoSubfolder => return None,
+        ContentLayout::Subfolder => stem(name),
+    };
+    let asked = asked.map(str::trim).filter(|a| !a.is_empty());
+    Some(asked.unwrap_or(own).to_owned())
 }
 
-/// Whether the folder a torrent's files are rooted in is its own (made for it, removed with
-/// it once empty) or the chosen folder itself, which is never removed.
-pub(crate) fn own_folder(layout: Option<ContentLayout>, meta: &Metainfo) -> bool {
-    match layout.unwrap_or_default() {
-        ContentLayout::Original => meta.multi_file,
-        ContentLayout::Subfolder => true,
-        ContentLayout::NoSubfolder => false,
+/// The folder a torrent's files are rooted in when it is put into `base` with `layout`, in a
+/// folder of its own name when it gets one.
+pub(crate) fn content_folder(layout: ContentLayout, meta: &Metainfo, base: &Path) -> PathBuf {
+    match root_folder_name(layout, meta, None) {
+        Some(name) => base.join(name),
+        None => base.to_owned(),
     }
 }
 
@@ -1108,9 +1139,17 @@ mod tests {
         );
         assert_eq!(content_folder(NoSubfolder, &multi, base), base);
         assert_eq!(content_folder(NoSubfolder, &single, base), base);
-        assert!(own_folder(None, &multi) && !own_folder(None, &single));
-        assert!(own_folder(Some(Subfolder), &single));
-        assert!(!own_folder(Some(NoSubfolder), &multi));
+        assert_eq!(root_of(None, true), Root::Own);
+        assert_eq!(root_of(None, false), Root::None);
+        assert_eq!(root_of(Some(Subfolder), false), Root::Own);
+        assert_eq!(root_of(Some(NoSubfolder), true), Root::None);
+        // A name asked for takes the place of the torrent's, only where it gets a folder.
+        let named = |layout, meta: &Metainfo| root_folder_name(layout, meta, Some(" Mine "));
+        assert_eq!(named(Original, &multi).as_deref(), Some("Mine"));
+        assert_eq!(named(Subfolder, &single).as_deref(), Some("Mine"));
+        assert_eq!(named(Original, &single), None);
+        assert_eq!(named(NoSubfolder, &multi), None);
+        assert_eq!(root_folder_name(Original, &multi, Some("  ")).as_deref(), Some("Show"));
         assert_eq!(stem(".hidden"), ".hidden");
         assert_eq!(stem("noext"), "noext");
         assert_eq!(stem("a. .mkv"), "a");

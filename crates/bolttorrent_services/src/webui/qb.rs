@@ -314,16 +314,11 @@ fn paused_in_check(t: &TorrentRow) -> bool {
     t.state == SeedState::Paused && t.check.is_some()
 }
 
-/// The folder of a multi-file torrent's own name its files are in, when there is one: its
-/// name is the first part of every file name the WebAPI shows.
-pub fn root_name(t: &TorrentRow, info: &StaticInfo) -> Option<String> {
-    if info.single_file.is_some() || t.original_name.is_empty() {
-        return None;
-    }
-    t.folder
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .filter(|n| n.eq_ignore_ascii_case(&t.original_name))
+/// The folder of the torrent's own its files are in, when there is one (qBittorrent's root
+/// folder): its name is the first part of every file name the WebAPI shows. The list keeps it,
+/// whatever its name.
+pub fn root_name(t: &TorrentRow) -> Option<String> {
+    t.root.clone()
 }
 
 /// (save path, content path, download path) as qBittorrent names them.
@@ -337,11 +332,9 @@ pub fn infohash_v1(t: &TorrentRow) -> String {
 }
 
 pub fn paths(t: &TorrentRow, info: &StaticInfo) -> (String, String, String) {
-    let root_named = root_name(t, info).is_some();
     // The chosen folder of a content folder: a torrent's own folder is inside it.
-    let base_of = |folder: &std::path::PathBuf| match &info.single_file {
-        Some(_) => folder.clone(),
-        None if root_named => folder
+    let base_of = |folder: &std::path::PathBuf| match &t.root {
+        Some(_) => folder
             .parent()
             .map_or_else(|| folder.clone(), Path::to_path_buf),
         None => folder.clone(),
@@ -484,10 +477,9 @@ pub fn torrent_json(
     put("reannounce", json!(next_announce));
     put(
         "root_path",
-        json!(if info.single_file.is_some() {
-            String::new()
-        } else {
-            content_path.clone()
+        json!(match &t.root {
+            Some(_) => t.folder.display().to_string(),
+            None => String::new(),
         }),
     );
     put("save_path", json!(save_path));
@@ -855,6 +847,7 @@ mod tests {
         let mut t = row(SeedState::Downloading);
         t.original_name = "Shows".into();
         t.folder = std::path::Path::new("films").join("Shows");
+        t.root = Some("Shows".into());
         let info = StaticInfo::default();
         let shown = |t: &TorrentRow| paths(t, &info);
         let films = std::path::Path::new("films").display().to_string();
@@ -864,5 +857,28 @@ mod tests {
         assert_eq!(save, films);
         assert_eq!(content, t.folder.display().to_string());
         assert_eq!(download, "incomplete");
+    }
+
+    /// The root folder is the one the list keeps, whatever its name: a folder named otherwise
+    /// than the torrent is still its own, and a chosen folder named like it is not.
+    #[test]
+    fn the_root_folder_is_the_one_the_list_keeps() {
+        let info = StaticInfo::default();
+        let mut t = row(SeedState::Seeding);
+        t.original_name = "Dollhouse.S01 - ТВ3".into();
+        t.folder = Path::new("films").join("Куклы");
+        t.root = Some("Куклы".into());
+        let films = Path::new("films").display().to_string();
+        let (save, content, _) = paths(&t, &info);
+        assert_eq!((save.as_str(), content), (films.as_str(), t.folder.display().to_string()));
+        assert_eq!(root_name(&t).as_deref(), Some("Куклы"));
+        let json = torrent_json(&t, &info, 0, 0, 0);
+        assert_eq!(json["root_path"], t.folder.display().to_string());
+        // Straight into a folder that happens to have the torrent's name.
+        t.folder = Path::new("films").join("Dollhouse.S01 - ТВ3");
+        t.root = None;
+        assert_eq!(paths(&t, &info).0, t.folder.display().to_string());
+        assert_eq!(root_name(&t), None);
+        assert_eq!(torrent_json(&t, &info, 0, 0, 0)["root_path"], "");
     }
 }

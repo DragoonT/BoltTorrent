@@ -765,7 +765,7 @@ fn trackers(ctx: &Ctx) -> ApiResult {
 fn files(ctx: &Ctx) -> ApiResult {
     let t = ctx.torrent()?;
     let info = qb::static_info(ctx.state, &t.info_hash);
-    let root = qb::root_name(&t, &info);
+    let root = qb::root_name(&t);
     let wanted: Option<Vec<usize>> = ctx
         .p
         .text("indexes")
@@ -1296,8 +1296,7 @@ async fn rename_path(ctx: &Ctx<'_>) -> ApiResult {
         .ok_or_else(|| bad("Missing required parameter: 'newPath'"))?
         .trim()
         .replace('\\', "/");
-    let info = qb::static_info(ctx.state, &t.info_hash);
-    let root = qb::root_name(&t, &info);
+    let root = qb::root_name(&t);
     let inside = |p: &str| -> Result<Vec<String>, ApiError> {
         let mut parts: Vec<String> = p
             .split('/')
