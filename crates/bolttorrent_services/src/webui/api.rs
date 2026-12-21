@@ -497,10 +497,23 @@ pub fn server_state(state: &AppState) -> Map<String, Value> {
         .status
         .natpmp_external_ip
         .unwrap_or_default();
+    let cache = &stats.read_cache;
+    // qBittorrent's way: a percentage as a string, "0" when there is nothing to tell.
+    let percent = |v: f64| {
+        if v > 0.0 {
+            format!("{v:.2}")
+        } else {
+            "0".to_owned()
+        }
+    };
+    let average_queue_ms = stats
+        .io_wait_us_total
+        .checked_div(stats.io_started_jobs)
+        .map_or(0, |us| us / 1000);
     let v = json!({
         "alltime_dl": all_down,
         "alltime_ul": all_up,
-        "average_time_queue": 0,
+        "average_time_queue": average_queue_ms,
         "connection_status": connection,
         "dht_nodes": stats.dht.map_or(0, |d| d.nodes),
         "dl_info_data": stats.downloaded_bytes,
@@ -510,14 +523,16 @@ pub fn server_state(state: &AppState) -> Map<String, Value> {
         "global_ratio": format!("{ratio:.2}"),
         "last_external_address_v4": external,
         "last_external_address_v6": "",
-        "queued_io_jobs": 0,
+        "queued_io_jobs": stats.io_queued_jobs,
         "queueing": true,
-        "read_cache_hits": "0",
-        "read_cache_overload": "0",
+        // Requests for blocks answered from memory, and read past the cache because its RAM
+        // was taken, of all requests (issue #37). A miss is neither.
+        "read_cache_hits": percent(cache.hit_percent()),
+        "read_cache_overload": percent(cache.overload_percent()),
         "refresh_interval": 1500,
         "total_buffers_size": 0,
         "total_peer_connections": stats.peers_live,
-        "total_queued_size": 0,
+        "total_queued_size": stats.io_queued_bytes,
         "total_wasted_session": 0,
         "up_info_data": stats.uploaded_bytes,
         "up_info_speed": snap.total_up_speed_bps,
@@ -529,11 +544,39 @@ pub fn server_state(state: &AppState) -> Map<String, Value> {
         // BoltTorrent's own: the download session's start with its list (thousands of torrents
         // take minutes), or null. qBittorrent clients skip keys they do not know.
         "bolt_startup": snap.startup.as_ref().map(startup_json),
+        "bolt_read_cache": read_cache_json(cache),
     });
     match v {
         Value::Object(m) => m,
         _ => Map::new(),
     }
+}
+
+/// `bolt_read_cache` (issue #37): the cache of blocks read for peers, both sessions together.
+/// `mode`: how much is read at once (`bolttorrent_read_mode`). Requests are counted once each,
+/// as a hit (`coalesced`: those that waited for another peer's read), a miss or a bypass (the
+/// cache's RAM was taken); `reads` are the disk reads made for them and `read` their bytes;
+/// `wasted`: bytes read that no request used; `resident` and `reserved`: bytes held now and
+/// taken by running reads, together never more than `capacity` (0: the cache is off).
+fn read_cache_json(c: &bolttorrent_core::ReadCacheStats) -> Value {
+    json!({
+        "enabled": c.capacity_bytes > 0,
+        "mode": c.mode,
+        "capacity": c.capacity_bytes,
+        "window": c.window_bytes,
+        "hits": c.hits,
+        "coalesced": c.coalesced,
+        "misses": c.misses,
+        "bypassed": c.bypassed,
+        "evictions": c.evictions,
+        "invalidations": c.invalidations,
+        "resident": c.resident_bytes,
+        "reserved": c.reserved_bytes,
+        "requested": c.requested_bytes,
+        "read": c.read_bytes,
+        "reads": c.reads,
+        "wasted": c.wasted_bytes,
+    })
 }
 
 /// `bolt_startup` (issue #12): the step ("opening", "loading", "checking"), how far it got
@@ -940,6 +983,7 @@ async fn transfer_call(ctx: &Ctx<'_>, name: &str) -> ApiResult {
                 "last_external_address_v4",
                 "last_external_address_v6",
                 "bolt_startup",
+                "bolt_read_cache",
             ];
             let out: Map<String, Value> = all
                 .into_iter()

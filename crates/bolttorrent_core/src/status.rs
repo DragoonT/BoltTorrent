@@ -261,6 +261,8 @@ pub struct SessionStats {
     pub io_wait_us_total: u64,
     /// Tracker announces sent and not answered yet.
     pub announces_in_flight: u32,
+    /// Issue #37: the read cache of both sessions together.
+    pub read_cache: librqbit::ReadCacheStats,
     /// Everything sent and received since BoltTorrent kept its days (the daily totals).
     pub all_time_up: u64,
     pub all_time_down: u64,

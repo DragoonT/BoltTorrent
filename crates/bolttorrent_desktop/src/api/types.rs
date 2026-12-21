@@ -991,6 +991,8 @@ pub struct SessionStats {
     pub io_started_jobs: u64,
     pub io_wait_us_total: u64,
     pub announces_in_flight: u32,
+    /// Issue #37: the read cache for uploading.
+    pub read_cache: bolttorrent_core::ReadCacheStats,
     pub all_time_up: u64,
     pub all_time_down: u64,
 }

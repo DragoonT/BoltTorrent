@@ -1424,6 +1424,7 @@ impl From<core::SessionStats> for SessionStats {
             io_started_jobs: v.io_started_jobs,
             io_wait_us_total: v.io_wait_us_total,
             announces_in_flight: v.announces_in_flight,
+            read_cache: v.read_cache,
             all_time_up: v.all_time_up,
             all_time_down: v.all_time_down,
         }

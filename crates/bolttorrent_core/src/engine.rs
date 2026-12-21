@@ -474,6 +474,8 @@ struct Shared {
     move_failures: Mutex<HashMap<String, (Instant, u32)>>,
     /// Finished downloads whose files get their Mark-of-the-Web (`session_ctl.rs`).
     motw: Mutex<Vec<String>>,
+    /// Issue #37: blocks read for peers, one budget for Air and Intake (`Behaviour`).
+    read_cache: Arc<librqbit::ReadCache>,
 }
 
 mod limits_api;
@@ -564,6 +566,7 @@ impl Engine {
             upload_bps: upload_limit(&cfg, &store.settings),
             download_bps: None,
         }));
+        let read_cache = Arc::new(librqbit::ReadCache::new(store.settings.behaviour.read_cache()));
         let shared = Arc::new(Shared {
             cfg,
             data_dir,
@@ -631,6 +634,7 @@ impl Engine {
             placing: Default::default(),
             move_failures: Mutex::new(HashMap::new()),
             motw: Mutex::new(Vec::new()),
+            read_cache,
         });
         shared.recover_drops();
         for recovery in moves::journal::recover_all(&shared) {
@@ -929,6 +933,9 @@ impl Engine {
             if before.rules != after.rules {
                 sh.apply_peer_rules(&after);
             }
+            if before.behaviour.read_cache() != after.behaviour.read_cache() {
+                sh.read_cache.configure(after.behaviour.read_cache());
+            }
             sh.finish_action(Kind::Intake, session.as_ref()).await
         })
     }
@@ -1156,6 +1163,7 @@ impl Engine {
             }
         }
         totals.announces_in_flight = librqbit::announces_in_flight();
+        totals.read_cache = self.shared.read_cache.stats();
         {
             let store = self.shared.store.lock();
             let (up, down) = crate::peer_facts::all_time(&store.daily, &store.daily_archive);

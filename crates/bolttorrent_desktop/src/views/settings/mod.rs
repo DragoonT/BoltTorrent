@@ -42,6 +42,7 @@ mod peerlist;
 mod preview;
 mod privacy;
 mod qb_import;
+mod read_cache;
 mod search;
 mod search_plugins;
 mod speed;
@@ -140,6 +141,9 @@ pub(super) enum Key {
     LogKeep,
     /// Downloads whose files are checked at once.
     MaxChecking,
+    /// The read cache for uploading (issue #37): its RAM in MiB, and the longest read.
+    ReadCacheMib,
+    LongestReadKib,
     /// The first DHT nodes (text).
     DhtNodes,
     /// The lock's new password (Enter saves its hash).

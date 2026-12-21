@@ -1,8 +1,8 @@
 //! qBittorrent's Statistics (5.3.1) for both sessions together: all-time traffic and share
-//! ratio, the session's waste and peers, the disk queue, the request latency and the tracker
-//! announces waiting for an answer. Only numbers the engine really counts: there is no read
-//! cache in the engine, so qBittorrent's cache lines are not here. Opened from the status
-//! bar's session totals (Tablo and Classic).
+//! ratio, the session's waste and peers, the disk queue, the request latency, the tracker
+//! announces waiting for an answer, and the read cache while there is one (issue #37). Only
+//! numbers the engine really counts. Opened from the status bar's session totals (Tablo and
+//! Classic).
 
 use std::{rc::Rc, time::Duration};
 
@@ -13,12 +13,16 @@ use gpui_kit::{
 
 use crate::{
     api::SessionStats,
-    format::bytes,
+    format::{bytes, percent},
     i18n::{L, Lang, lang},
     model::AppModel,
     theme::{self, Palette},
-    views::dialogs::{Btn, DialogFocus, Frame, Shown, Size, btn, dialog},
+    views::{
+        classic::grouped,
+        dialogs::{Btn, DialogFocus, Frame, Shown, Size, btn, dialog},
+    },
 };
+use bolttorrent_core::ReadCacheStats;
 
 pub struct SessionStatsView {
     model: Entity<AppModel>,
@@ -68,7 +72,7 @@ pub fn lines(s: &SessionStats) -> Vec<(&'static str, Vec<(&'static str, String)>
     } else {
         ms(s.request_latency_ms_total as f64 / s.requests_answered as f64)
     };
-    vec![
+    let mut groups = vec![
         (
             L("Traffic", "Трафик"),
             vec![
@@ -113,7 +117,46 @@ pub fn lines(s: &SessionStats) -> Vec<(&'static str, Vec<(&'static str, String)>
                 ),
             ],
         ),
-    ]
+    ];
+    groups.extend(read_cache(&s.read_cache));
+    groups
+}
+
+/// The read cache for uploading (issue #37), while it is on or did something this run.
+fn read_cache(c: &ReadCacheStats) -> Option<(&'static str, Vec<(&'static str, String)>)> {
+    if c.capacity_bytes == 0 && c.reads == 0 {
+        return None;
+    }
+    let requests = c.hits + c.misses + c.bypassed;
+    Some((
+        L("Read cache", "Кэш чтения"),
+        vec![
+            (
+                L("Answered from memory", "Отдано из памяти"),
+                if requests == 0 {
+                    "—".to_owned()
+                } else {
+                    percent(c.hits as f64 / requests as f64)
+                },
+            ),
+            (
+                L("Disk reads", "Чтений с\u{a0}диска"),
+                format!("{} ({})", grouped(c.reads), bytes(c.read_bytes)),
+            ),
+            (L("Read in vain", "Прочитано зря"), bytes(c.wasted_bytes)),
+            (
+                L("Memory in use", "Занято памяти"),
+                match lang() {
+                    Lang::Ru => {
+                        format!("{} из {}", bytes(c.resident_bytes), bytes(c.capacity_bytes))
+                    }
+                    Lang::En => {
+                        format!("{} of {}", bytes(c.resident_bytes), bytes(c.capacity_bytes))
+                    }
+                },
+            ),
+        ],
+    ))
 }
 
 impl SessionStatsView {
@@ -299,6 +342,7 @@ mod tests {
             io_started_jobs: 0,
             io_wait_us_total: 0,
             announces_in_flight: 3,
+            read_cache: Default::default(),
             all_time_up: 300,
             all_time_down: 200,
         };
@@ -316,5 +360,28 @@ mod tests {
         assert_eq!(find("Queued tracker announces"), "3");
         assert_eq!(find("Connected peers"), "7");
         assert_eq!(ms(0.31), "0.3\u{a0}ms");
+
+        // Issue #37: no lines for a cache that is off; its numbers once it is on.
+        assert_eq!(l.len(), 2);
+        let on = SessionStats {
+            read_cache: ReadCacheStats {
+                capacity_bytes: 64 << 20,
+                ..Default::default()
+            },
+            ..s
+        };
+        assert_eq!(lines(&on)[2].1[0].1, "—");
+        let used = SessionStats {
+            read_cache: ReadCacheStats {
+                hits: 75,
+                misses: 20,
+                bypassed: 5,
+                reads: 1_025,
+                ..on.read_cache
+            },
+            ..on
+        };
+        assert_eq!(lines(&used)[2].1[0].1, "75%");
+        assert!(lines(&used)[2].1[1].1.starts_with("1,025 ("), "{:?}", lines(&used)[2]);
     }
 }

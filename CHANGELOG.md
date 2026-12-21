@@ -55,6 +55,11 @@ items into the signed update file. -->
   Mac) if Settings send removed files there. Pieces that a deleted file shares with the files you keep stay in a small
   hidden folder, so the rest of the torrent remains complete. Tick a deleted file to download it again.
   The Web API has it as `torrents/deleteFiles`.
+- “Read cache” in Settings → Advanced → Reading for upload is for seeding from a hard disk to many peers. BoltTorrent
+  can read together the blocks a peer has already asked for, read ahead, or read the rest of a piece at once, and keeps
+  what it read in memory (64 MB unless you change it). In our test with 32 peers a hard disk read the same data in 3 to
+  6 seconds instead of 18; an SSD gained nothing you would notice, so it is off by default. Statistics shows how much
+  was answered from memory. In the Web API, qBittorrent's `disk_cache` turns it on and sets the memory.
 
 ### Fixed
 

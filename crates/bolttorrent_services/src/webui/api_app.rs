@@ -7,8 +7,8 @@ use hyper::StatusCode;
 use serde_json::{Map, Value, json};
 
 use bolttorrent_core::{
-    ContentLayout, EncryptionMode, EngineOptions, Kind, ShareAction, StopCondition, TmmChange,
-    TorrentFileAfter,
+    ContentLayout, EncryptionMode, EngineOptions, Kind, ReadMode, ShareAction, StopCondition,
+    TmmChange, TorrentFileAfter, behaviour::Behaviour,
 };
 
 use super::{
@@ -414,6 +414,10 @@ pub fn preferences(state: &AppState) -> Map<String, Value> {
         "max_active_checking_torrents": s.behaviour.max_checking,
         // Issue #21: seed at once, each piece hashed before its first upload.
         "bolttorrent_verify_on_upload": s.behaviour.verify_on_upload,
+        // Issue #37: "off", "asked", "ahead" or "whole", MiB of RAM and KiB of one read.
+        "bolttorrent_read_mode": s.behaviour.read_mode,
+        "bolttorrent_read_cache_mib": s.behaviour.read_cache_mib,
+        "bolttorrent_longest_read_kib": s.behaviour.longest_read_kib,
         "queueing_enabled": true,
         "max_active_downloads": if s.max_active_downloads >= ANY_DOWNLOADS {
             -1
@@ -521,8 +525,9 @@ pub fn preferences(state: &AppState) -> Map<String, Value> {
         "hashing_threads": 1,
         "file_pool_size": 100,
         "checking_memory_use": 32,
-        "disk_cache": -1,
-        "disk_cache_ttl": 60,
+        // MiB; 0: no cache. What is read for peers is kept for a minute at most.
+        "disk_cache": if s.behaviour.read_mode == ReadMode::Off { 0 } else { s.behaviour.read_cache_mib },
+        "disk_cache_ttl": bolttorrent_core::READ_CACHE_TTL.as_secs(),
         "disk_queue_size": 1048576,
         "disk_io_type": 0,
         "disk_io_read_mode": 1,
@@ -1133,8 +1138,9 @@ async fn set_preferences_now(ctx: &mut Ctx<'_>) -> ApiResult {
         .i64("max_active_checking_torrents")
         .filter(|_| j.changed("max_active_checking_torrents"));
     let on_upload = j.bool("bolttorrent_verify_on_upload");
-    if checking.is_some() || on_upload.is_some() {
-        let mut b = s.behaviour.clone();
+    let mut b = s.behaviour.clone();
+    read_cache_preferences(&j, &mut b)?;
+    if checking.is_some() || on_upload.is_some() || b != s.behaviour {
         if let Some(n) = checking {
             // -1 (qBittorrent's "no limit") and anything above are the most BoltTorrent runs.
             let most = bolttorrent_core::behaviour::MAX_CHECKING;
@@ -1515,6 +1521,39 @@ async fn new_web_settings(
 
 fn err(e: anyhow::Error) -> super::api::ApiError {
     bad(bolttorrent_core::status::sanitize(&format!("{e:#}")))
+}
+
+/// Issue #37: `disk_cache` is qBittorrent's own size in MiB (0: none, -1: as the program thinks
+/// best), taken only when it changed; BoltTorrent's keys say more. A number out of range is
+/// refused by the engine, which says which it takes.
+fn read_cache_preferences(j: &Json, b: &mut Behaviour) -> Result<(), super::api::ApiError> {
+    if let Some(mib) = j.i64("disk_cache")
+        && j.changed("disk_cache")
+    {
+        if mib == 0 {
+            b.read_mode = ReadMode::Off;
+        } else {
+            if b.read_mode == ReadMode::Off {
+                b.read_mode = ReadMode::Ahead;
+            }
+            b.read_cache_mib = u32::try_from(mib).map_or(
+                bolttorrent_core::behaviour::DEFAULT_READ_CACHE_MIB,
+                |mib| mib.min(bolttorrent_core::behaviour::MAX_READ_CACHE_MIB),
+            );
+        }
+    }
+    if let Some(mode) = j.str("bolttorrent_read_mode") {
+        b.read_mode = serde_json::from_value(mode.into())
+            .map_err(|_| bad("bolttorrent_read_mode must be off, asked, ahead or whole"))?;
+    }
+    let whole = |v: i64| u32::try_from(v.max(0)).unwrap_or(u32::MAX);
+    if let Some(v) = j.i64("bolttorrent_read_cache_mib") {
+        b.read_cache_mib = whole(v);
+    }
+    if let Some(v) = j.i64("bolttorrent_longest_read_kib") {
+        b.longest_read_kib = whole(v);
+    }
+    Ok(())
 }
 
 fn apply_web(j: &Json, w: &mut WebUiSettings) -> Result<(), super::api::ApiError> {

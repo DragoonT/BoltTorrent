@@ -738,6 +738,65 @@ async fn no_body_is_read_before_signing_in() {
     assert_eq!((status, body.as_str()), (200, "Ok."));
 }
 
+/// Issue #37: off until a mode or qBittorrent's `disk_cache` turns it on, one save with the other
+/// options, refused out of range, and its counters where qBittorrent's clients look for them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_read_cache_over_the_api() {
+    use bolttorrent_core::ReadMode;
+    use serde_json::json;
+    let mut t = start(|_| {}).await;
+    t.login().await;
+    let prefs = t.json("app/preferences").await;
+    assert_eq!(prefs["bolttorrent_read_mode"], "off");
+    assert_eq!(prefs["bolttorrent_read_cache_mib"], 64);
+    assert_eq!(prefs["bolttorrent_longest_read_kib"], 1024);
+    assert_eq!((&prefs["disk_cache"], &prefs["disk_cache_ttl"]), (&json!(0), &json!(60)));
+    let state = t.json("sync/maindata?rid=0").await["server_state"].clone();
+    assert_eq!(state["bolt_read_cache"]["enabled"], false);
+    let now = || {
+        let b = t.state.engine.snapshot().settings.behaviour.clone();
+        (b.read_mode, b.read_cache_mib, b.longest_read_kib)
+    };
+    for (sent, want) in [
+        // A client that sends back everything it read changes nothing.
+        (r#"{"disk_cache": 0, "disk_cache_ttl": 60}"#, (ReadMode::Off, 64, 1024)),
+        (r#"{"disk_cache": 128}"#, (ReadMode::Ahead, 128, 1024)),
+        (r#"{"bolttorrent_read_mode": "whole", "disk_cache": 128}"#, (ReadMode::Whole, 128, 1024)),
+        (r#"{"disk_cache": -1}"#, (ReadMode::Whole, 64, 1024)),
+        (r#"{"disk_cache": 999999}"#, (ReadMode::Whole, 4096, 1024)),
+        (r#"{"disk_cache": 0}"#, (ReadMode::Off, 4096, 1024)),
+        (
+            r#"{"bolttorrent_read_mode": "asked", "bolttorrent_read_cache_mib": 32,
+                "bolttorrent_longest_read_kib": 256, "max_active_checking_torrents": 3}"#,
+            (ReadMode::Asked, 32, 256),
+        ),
+    ] {
+        assert_eq!(t.post("app/setPreferences", &[("json", sent)]).await.0, 200, "{sent}");
+        assert_eq!(now(), want, "{sent}");
+    }
+    assert_eq!(t.state.engine.snapshot().settings.behaviour.max_checking, 3, "one save keeps both");
+    for bad in [
+        r#"{"bolttorrent_read_mode": "everything"}"#,
+        r#"{"bolttorrent_read_cache_mib": 0}"#,
+        r#"{"bolttorrent_read_cache_mib": 5000}"#,
+        r#"{"bolttorrent_longest_read_kib": 16}"#,
+    ] {
+        assert_ne!(t.post("app/setPreferences", &[("json", bad)]).await.0, 200, "{bad}");
+    }
+    assert_eq!(now(), (ReadMode::Asked, 32, 256));
+    let prefs = t.json("app/preferences").await;
+    assert_eq!((&prefs["disk_cache"], &prefs["bolttorrent_read_mode"]), (&json!(32), &json!("asked")));
+
+    let state = t.json("sync/maindata?rid=0").await["server_state"].clone();
+    assert_eq!(state["read_cache_hits"], "0", "still qBittorrent's string");
+    assert_eq!(state["read_cache_overload"], "0");
+    let cache = &state["bolt_read_cache"];
+    assert_eq!((&cache["enabled"], &cache["mode"]), (&json!(true), &json!("asked")));
+    assert_eq!(cache["capacity"], 32u64 << 20);
+    assert_eq!((&cache["window"], &cache["hits"]), (&json!(256 * 1024), &json!(0)));
+    assert_eq!(t.json("transfer/info").await["bolt_read_cache"]["capacity"], 32u64 << 20);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn add_list_filter_sync_and_change_torrents() {
     let mut t = start(|_| {}).await;

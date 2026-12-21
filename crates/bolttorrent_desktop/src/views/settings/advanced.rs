@@ -14,7 +14,7 @@ use crate::{
 };
 
 /// The keywords of Advanced & Logs, for the settings search.
-pub const ADVANCED_KEYWORDS: &str = "advanced log debug trace level file backup rotate delete old timeout connect read write dht bootstrap nodes router refresh interval update shutdown quit exit wait same ip outgoing check checking hash verify at once trust saved upload first seed start дополнительно журнал отладка файл копия тайм-аут таймаут соединение чтение запись dht узлы обновление интервал выход ожидание проверка проверять хеш одновременно доверять сохранённые раздавать сразу отдача";
+pub const ADVANCED_KEYWORDS: &str = "advanced log debug trace level file backup rotate delete old timeout connect read write dht bootstrap nodes router refresh interval update shutdown quit exit wait same ip outgoing check checking hash verify at once trust saved upload first seed start read cache ahead memory ram hdd дополнительно журнал отладка файл копия тайм-аут таймаут соединение чтение запись dht узлы обновление интервал выход ожидание проверка проверять хеш одновременно доверять сохранённые раздавать сразу отдача кэш чтение наперёд память жёсткий диск";
 
 impl SettingsView {
     pub(super) fn advanced(
@@ -184,6 +184,8 @@ impl SettingsView {
             .row(at_once)
             .row(on_upload);
 
+        let cache = self.read_cache_group(app, s, p, window, cx);
+
         // By how often people need them: the log first, the timeouts and DHT last.
         div()
             .flex()
@@ -192,6 +194,7 @@ impl SettingsView {
             .child(file.build(p))
             .child(quitting.build(p))
             .child(checks.build(p))
+            .child(cache.build(p))
             .child(peers.build(p))
             .child(dht.build(p))
     }

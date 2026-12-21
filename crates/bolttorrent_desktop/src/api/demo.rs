@@ -1140,6 +1140,26 @@ struct Pending {
     scope: Kind,
 }
 
+/// Issue #37: the read cache's numbers, once a mode is chosen.
+fn demo_read_cache(b: &bolttorrent_core::behaviour::Behaviour) -> bolttorrent_core::ReadCacheStats {
+    if b.read_mode == bolttorrent_core::ReadMode::Off {
+        return Default::default();
+    }
+    let capacity = b.read_cache().capacity;
+    bolttorrent_core::ReadCacheStats {
+        mode: b.read_mode,
+        capacity_bytes: capacity,
+        hits: 41_870,
+        misses: 3_930,
+        reads: 3_930,
+        requested_bytes: 45_800 * 16 * 1024,
+        read_bytes: 46_350 * 16 * 1024,
+        wasted_bytes: 550 * 16 * 1024,
+        resident_bytes: capacity / 2,
+        ..Default::default()
+    }
+}
+
 impl State {
     fn new(opts: DemoOptions, tx: async_channel::Sender<BackendEvent>) -> Self {
         let now = unix_now();
@@ -2875,6 +2895,7 @@ impl State {
             io_started_jobs: 96_402,
             io_wait_us_total: 96_402 * 310,
             announces_in_flight: 2,
+            read_cache: demo_read_cache(&s.behaviour),
             all_time_up: (self.sess_up + 1873.4 * GB) as u64,
             all_time_down: (self.sess_down + 642.9 * GB) as u64,
         }

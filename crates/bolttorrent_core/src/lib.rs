@@ -41,7 +41,7 @@ pub use engine::{
 };
 pub use i2p::{I2pSettings, I2pState, I2pView};
 pub use miles::copy_milestones;
-pub use librqbit::{EnvProxy, HttpRoute};
+pub use librqbit::{EnvProxy, HttpRoute, ReadCacheStats, ReadMode, read_cache::TTL as READ_CACHE_TTL};
 pub use netx::{BanRule, HttpUser, NetExtras, NetExtrasStatus, NetExtrasView, http_route};
 pub use preflight::{Analysis, analyze};
 pub use category::{AutoAssign, CategoryRules, DownloadPath};

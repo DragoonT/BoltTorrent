@@ -266,3 +266,19 @@ fn number_boxes_keep_room_for_the_number_beside_any_unit(cx: &mut TestAppContext
     crate::i18n::set_lang(Lang::En);
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// Issue #37: a press on a mode of the read cache sets it, «Отменить» takes it back, and the
+/// memory and the longest read are lit only while there is a cache.
+#[gpui_kit::test]
+fn the_read_cache_is_chosen_and_taken_back(cx: &mut TestAppContext) {
+    use bolttorrent_core::ReadMode;
+    let mode = |m: &AppModel| m.engine_now().map(|s| s.behaviour.read_mode);
+    let mut w = open(cx, Look::Tablo);
+    w.section(SettingsSection::Advanced);
+    assert_eq!(w.read(mode), Some(ReadMode::Off), "off until someone turns it on");
+    w.scroll_to("set-read-mode-2");
+    w.click_at("set-read-mode-2");
+    w.tick_until("the mode is saved", |w| w.read(mode) == Some(ReadMode::Ahead));
+    assert!(w.drawn("set-num-ReadCacheMib") && w.drawn("set-num-LongestReadKib"));
+    w.undo_until("off again", |w| w.read(mode) == Some(ReadMode::Off));
+}
