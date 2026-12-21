@@ -560,7 +560,10 @@ impl Engine {
             }
             let hash = recovery.hash().to_owned();
             match recovery.finish() {
-                Ok(()) => drop(shared.moving.lock().remove(&hash)),
+                Ok(()) => {
+                    shared.moving.lock().remove(&hash);
+                    shared.note_leftover(&hash);
+                }
                 Err(e) => shared.hold_move(&hash, e),
             }
         }
