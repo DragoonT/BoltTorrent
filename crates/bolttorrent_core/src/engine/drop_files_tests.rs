@@ -3,6 +3,8 @@ use super::*;
 
 #[path = "drop_files_tests/carried.rs"]
 mod carried;
+#[path = "drop_files_tests/endings.rs"]
+mod endings;
 
 /// The steps of a deletion a test can look at, or cut it off at as a power cut would.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

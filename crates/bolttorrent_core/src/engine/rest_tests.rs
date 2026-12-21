@@ -13,6 +13,7 @@ use super::{
 use crate::status::{FileCheck, RestRow};
 
 mod dropped;
+mod endings;
 
 type Files = Vec<(&'static str, Vec<u8>)>;
 
@@ -231,12 +232,19 @@ impl Bench {
 }
 
 /// The file under the name it has now: a finished one keeps the ending of an unfinished one until
-/// the next look at the names.
+/// the next look at the names. That look may rename it between the two steps here, so they are
+/// taken again for a while.
 fn read(folder: &Path, rel: &str) -> Vec<u8> {
     let endings = crate::disk::Endings::default().then(".part");
     let names = crate::disk::names_of(&folder.join(rel), &endings);
-    let path = names.iter().find(|p| p.is_file()).unwrap_or_else(|| panic!("no {rel}"));
-    std::fs::read(path).unwrap()
+    let until = Instant::now() + Duration::from_secs(2);
+    loop {
+        if let Some(data) = names.iter().find_map(|p| std::fs::read(p).ok()) {
+            return data;
+        }
+        assert!(Instant::now() < until, "no {rel}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 /// The issue's own case: with every place in the line taken, a download that lacks a file and a
