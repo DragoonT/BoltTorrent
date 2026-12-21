@@ -134,6 +134,8 @@ async fn air_fetches_urls_through_the_adapter_and_intake_fetches_without_it() {
         matches!(offline.snapshot().link, Link::Waiting { .. })
     })
     .await;
+    // Air is looked at first: Intake may still be starting, and its links need it.
+    wait_until("Intake is up", 15, || offline.snapshot().intake_link.is_up()).await;
     for result in [
         offline
             .preview_for(Kind::Air, Source::Url(url.clone()), None)
