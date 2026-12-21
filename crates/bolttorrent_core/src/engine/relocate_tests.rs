@@ -7,7 +7,9 @@ use librqbit::{CreateTorrentOptions, create_torrent, spawn_utils::BlockingSpawne
 use std::{fs, sync::LazyLock};
 use tokio::sync::Semaphore;
 
-/// Checks held before they read, by info hash, until a test lets them go on.
+/// Checks held before they read, by info hash, until a test lets them go on. Tests run side by side, so
+/// a test that holds one makes a torrent of a name no other test uses: with the same files and name
+/// two tests share the info hash, and one would take or lift the other's gate.
 static GATES: LazyLock<Mutex<HashMap<String, Arc<Semaphore>>>> = LazyLock::new(Default::default);
 
 pub(super) async fn wait_at_gate(hash: &str, shutdown: &CancellationToken) {
@@ -300,7 +302,7 @@ async fn a_crash_during_the_check_leaves_the_list_as_it_was() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let files = set_files();
-    let (torrent, hash) = make(root, "Set", &files).await;
+    let (torrent, hash) = make(root, "Crash", &files).await;
     let engine = offline(root);
     add(&engine, &torrent, Kind::Intake, root.join("in")).await;
     let pieces = plant_pieces(root, Kind::Intake, &hash);
@@ -315,17 +317,17 @@ async fn a_crash_during_the_check_leaves_the_list_as_it_was() {
     assert!(format!("{err:#}").contains("are being checked"), "{err:#}");
     let err = engine.use_folder(&hash, there.clone()).await.unwrap_err();
     assert!(format!("{err:#}").contains("are being checked"), "{err:#}");
-    assert_eq!(saved(root, &hash).folder, root.join("in/Set"));
+    assert_eq!(saved(root, &hash).folder, root.join("in/Crash"));
     assert!(pieces.exists());
 
     // The program's data as a crash now would leave it.
     let crashed = root.join("crashed");
     fs::create_dir_all(crashed.join("state")).unwrap();
     fs::copy(root.join("state/seeds.json"), crashed.join("state/seeds.json")).unwrap();
-    fs::copy(&torrent, crashed.join("Set.torrent")).unwrap();
+    fs::copy(&torrent, crashed.join("Crash.torrent")).unwrap();
     let again = offline(&crashed);
     let seed = again.shared.seed(&hash).unwrap();
-    assert_eq!(seed.folder, root.join("in/Set"));
+    assert_eq!(seed.folder, root.join("in/Crash"));
     assert!(!seed.folder_by_hand && seed.found_part.is_none());
     again.shutdown().await;
 
@@ -342,7 +344,7 @@ async fn a_pause_stops_the_check() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let files = set_files();
-    let (torrent, hash) = make(root, "Set", &files).await;
+    let (torrent, hash) = make(root, "Pause", &files).await;
     let engine = offline(root);
     add(&engine, &torrent, Kind::Intake, root.join("in")).await;
     engine.pause_one(&hash, false).await.unwrap();
@@ -357,7 +359,7 @@ async fn a_pause_stops_the_check() {
     let err = task.await.unwrap().unwrap_err();
     assert!(format!("{err:#}").contains("The check was stopped"), "{err:#}");
     let seed = saved(root, &hash);
-    assert_eq!(seed.folder, root.join("in/Set"));
+    assert_eq!(seed.folder, root.join("in/Pause"));
     assert_eq!(seed.pause_reason, Some(PauseReason::Manual));
     assert!(!seed.folder_by_hand);
     assert!(engine.shared.moving.lock().is_empty());
@@ -372,27 +374,27 @@ async fn air_is_pointed_at_a_folder_only_after_its_check() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let files = set_files();
-    let (torrent, hash) = make(root, "Set", &files).await;
+    let (torrent, hash) = make(root, "Held", &files).await;
     let engine = offline(root);
-    put(&root.join("air/Set"), &files);
+    put(&root.join("air/Held"), &files);
     add(&engine, &torrent, Kind::Air, root.join("air")).await;
     let first = engine.shared.seed(&hash).unwrap().folder;
-    assert_eq!(first, root.join("air/Set"));
+    assert_eq!(first, root.join("air/Held"));
 
     // Moved by hand, one piece broken on the way: refused, it stays.
     let mut broken = files.clone();
     broken[0].1[3] ^= 1;
-    put(&root.join("moved/Set"), &broken);
+    put(&root.join("moved/Held"), &broken);
     let err = engine.use_folder(&hash, root.join("moved")).await.unwrap_err();
     assert!(format!("{err:#}").contains("Air seeds only complete originals"), "{err:#}");
     assert_eq!(saved(root, &hash).folder, first);
 
     // A file missing: refused before anything is read.
-    fs::remove_file(root.join("moved/Set/c.bin")).unwrap();
+    fs::remove_file(root.join("moved/Held/c.bin")).unwrap();
     let err = engine.use_folder(&hash, root.join("moved")).await.unwrap_err();
     assert!(format!("{err:#}").contains("found 2 of 3 files"), "{err:#}");
 
-    put(&root.join("moved/Set"), &files);
+    put(&root.join("moved/Held"), &files);
     let gate = hold(&hash);
     let task = tokio::spawn(engine.use_folder(&hash, root.join("moved")));
     wait_checking(&engine, &hash).await;
@@ -400,7 +402,7 @@ async fn air_is_pointed_at_a_folder_only_after_its_check() {
     gate.add_permits(1);
     task.await.unwrap().unwrap();
     let seed = saved(root, &hash);
-    assert_eq!(seed.folder, root.join("moved/Set"));
+    assert_eq!(seed.folder, root.join("moved/Held"));
     assert_eq!(seed.root, Some(Root::Found));
     assert!(!seed.folder_by_hand, "Air's folders are never moved anyway");
     GATES.lock().remove(&hash);
