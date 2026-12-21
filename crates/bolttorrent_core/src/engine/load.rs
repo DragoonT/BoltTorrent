@@ -368,7 +368,7 @@ impl Shared {
     }
 
     /// Air's files for the list as it is now: looked up again only when Air's list changed.
-    fn air_files_now(&self) -> Arc<paths::Owned> {
+    pub(super) fn air_files_now(&self) -> Arc<paths::Owned> {
         let print = self.list_print(Kind::Air);
         let known = self.intake_load.lock().air.clone();
         if let Some((was, files)) = known

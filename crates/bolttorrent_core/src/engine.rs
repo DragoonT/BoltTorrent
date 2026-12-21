@@ -71,6 +71,11 @@ pub use batch::{Batch, TorrentMeta};
 /// The ending of unfinished files, chosen in the settings (issue #37).
 mod endings;
 mod blocklist;
+/// Settings and torrents of a copy of another profile (issue #37).
+mod carry;
+pub use carry::{
+    OWN_SETTINGS, Restored, Returning, checked_categories, overlay, settings_in, settings_out,
+};
 mod checking;
 mod drop_files;
 pub use drop_files::{DeletedFiles, FileDeletion};

@@ -158,7 +158,7 @@ impl Engine {
 }
 
 /// The options as typed, tidied and checked: folders must be full paths.
-fn clean_adding(mut a: AddingSettings) -> anyhow::Result<AddingSettings> {
+pub(super) fn clean_adding(mut a: AddingSettings) -> anyhow::Result<AddingSettings> {
     let folder = |p: Option<PathBuf>, what: &str| -> anyhow::Result<Option<PathBuf>> {
         let p = p.filter(|p| !p.as_os_str().is_empty());
         if let Some(p) = &p {

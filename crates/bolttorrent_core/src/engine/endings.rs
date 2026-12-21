@@ -196,7 +196,7 @@ impl Shared {
 
     /// Every name of every file of the downloads in the list, as `path_key` spells it, with the
     /// download's hash.
-    fn names_of_downloads(&self) -> HashMap<PathBuf, String> {
+    pub(super) fn names_of_downloads(&self) -> HashMap<PathBuf, String> {
         let seeds: Vec<Seed> = self
             .store
             .lock()
@@ -228,15 +228,19 @@ fn new_names(seed: &Seed, meta: &Metainfo, ending: &str) -> anyhow::Result<Vec<P
     if let Some(split) = &seed.split {
         folders.push(path_key(&split.folder)?);
     }
-    Ok(folders
-        .iter()
-        .flat_map(|root| {
-            meta.files.iter().map(move |f| {
-                let own = root.join(f.path.iter().collect::<PathBuf>());
-                normalize_path_case(disk::with_incomplete_ext(&own, ending).as_os_str())
-            })
-        })
-        .collect())
+    Ok(folders.iter().flat_map(|root| names_in(root, meta, ending)).collect())
+}
+
+/// The names of the files of `meta` with `ending` in `root`, a folder as `path_key` spells it.
+pub(super) fn names_in<'a>(
+    root: &'a Path,
+    meta: &'a Metainfo,
+    ending: &'a str,
+) -> impl Iterator<Item = PathBuf> + 'a {
+    meta.files.iter().map(move |f| {
+        let own = root.join(f.path.iter().collect::<PathBuf>());
+        normalize_path_case(disk::with_incomplete_ext(&own, ending).as_os_str())
+    })
 }
 
 /// `meta` with these endings.

@@ -436,7 +436,7 @@ pub(super) mod tests {
     }
 
     /// The torrent `name` of `files_of(other)` in the list, not in a session yet.
-    async fn listed_as(engine: &Engine, root: &Path, name: &str, other: u64) -> String {
+    pub(in crate::engine) async fn listed_as(engine: &Engine, root: &Path, name: &str, other: u64) -> String {
         let source = root.join("made").join(name);
         put(&source, &files_of(other));
         let created = create_torrent(
