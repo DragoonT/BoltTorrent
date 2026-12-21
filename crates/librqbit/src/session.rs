@@ -293,6 +293,12 @@ pub struct AddTorrentOptions {
     /// Delay disk verification until unpause when adding in the paused state.
     #[serde(default)]
     pub defer_initial_check: bool,
+    /// The caller vouches that the saved bitfield was confirmed by a check in this process and
+    /// the files have not been touched since (the session was only restarted for a setting):
+    /// the bitfield is taken without reading samples, and without waiting for a check slot.
+    /// Used once; a bitfield of the wrong length is still checked.
+    #[serde(default)]
+    pub trust_fastresume: bool,
     /// A regex to only download files matching it.
     pub only_files_regex: Option<String>,
     /// An explicit list of file IDs to download.
@@ -1974,6 +1980,9 @@ impl Session {
                     .block_in_place(|| minfo.storage_factory.create_and_init(&minfo, &metadata))?,
                 false,
             ));
+            if opts.trust_fastresume {
+                initializing.trust_fastresume();
+            }
             let handle = Arc::new(ManagedTorrent {
                 locked: RwLock::new(ManagedTorrentLocked {
                     paused: opts.paused,

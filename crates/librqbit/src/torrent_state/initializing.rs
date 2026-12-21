@@ -36,6 +36,8 @@ pub struct TorrentStateInitializing {
     pause_requested: AtomicBool,
     check_running: AtomicBool,
     previously_errored: bool,
+    /// `AddTorrentOptions::trust_fastresume`, until the first check takes it.
+    trusted: AtomicBool,
 }
 
 impl TorrentStateInitializing {
@@ -55,7 +57,17 @@ impl TorrentStateInitializing {
             pause_requested: AtomicBool::new(false),
             check_running: AtomicBool::new(false),
             previously_errored,
+            trusted: AtomicBool::new(false),
         }
+    }
+
+    pub(crate) fn trust_fastresume(&self) {
+        self.trusted.store(true, Ordering::Release);
+    }
+
+    /// Whether the next check takes the saved bitfield as it is (it then needs no check slot).
+    pub(crate) fn trusts_fastresume(&self) -> bool {
+        self.trusted.load(Ordering::Acquire)
     }
 
     pub fn get_checked_bytes(&self) -> u64 {
@@ -192,13 +204,8 @@ impl TorrentStateInitializing {
 
     pub async fn check(&self) -> anyhow::Result<TorrentStatePaused> {
         let id: TorrentIdOrHash = self.shared.info_hash.into();
-        let bitv_factory = self
-            .shared
-            .session
-            .upgrade()
-            .context("session is dead")?
-            .bitv_factory
-            .clone();
+        let session = self.shared.session.upgrade().context("session is dead")?;
+        let bitv_factory = session.bitv_factory.clone();
         let have_pieces = if self.previously_errored {
             if let Err(e) = bitv_factory.clear(id).await {
                 warn!(id=?self.shared.id, info_hash = ?self.shared.info_hash, error=?e, "error clearing bitfield");
@@ -211,7 +218,32 @@ impl TorrentStateInitializing {
                 .context("error loading have_pieces")?
         };
 
-        let have_pieces = self.validate_fastresume(&*bitv_factory, have_pieces).await;
+        // Trusted once: a later check of this torrent (a recheck) reads the files again.
+        let trusted = self.trusted.swap(false, Ordering::AcqRel) && !self.previously_errored;
+        let expected = self.metadata.lengths().piece_bitfield_bytes();
+        // Started without a check slot (`trusts_fastresume`): a bitfield that cannot be taken
+        // as it is goes through the ordinary check, so it waits for a slot here.
+        let mut _slot = None;
+        let have_pieces = match have_pieces {
+            Some(hp) if trusted && hp.as_bytes().len() == expected => {
+                self.checked_bytes
+                    .store(self.metadata.lengths().total_length(), Ordering::Relaxed);
+                Some(hp)
+            }
+            have_pieces => {
+                if trusted {
+                    _slot = Some(
+                        session
+                            .concurrent_initialize_semaphore
+                            .clone()
+                            .acquire_owned()
+                            .await
+                            .context("bug: concurrent init semaphore was closed")?,
+                    );
+                }
+                self.validate_fastresume(&*bitv_factory, have_pieces).await
+            }
+        };
 
         let mut have_pieces = match have_pieces {
             Some(h) => h,

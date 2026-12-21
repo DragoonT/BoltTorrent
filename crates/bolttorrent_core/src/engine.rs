@@ -339,6 +339,11 @@ struct Shared {
     op_lock: tokio::sync::Mutex<()>,
     /// Restarts asked for while settings change together (`Engine::hold_restarts`).
     held_restarts: Mutex<HeldRestarts>,
+    /// Torrents whose pieces a check (or the download itself) confirmed in this run, with the
+    /// folder they were in then. A session restarted for a setting takes their saved bitfield
+    /// as it is instead of reading samples of every file again (issue #6); a recheck, an error
+    /// or another folder ends it.
+    verified: Mutex<HashMap<String, PathBuf>>,
     snap_tx: watch::Sender<Arc<Snapshot>>,
     shutdown: CancellationToken,
     notice: Mutex<Option<String>>,
@@ -516,6 +521,7 @@ impl Engine {
             }),
             op_lock: tokio::sync::Mutex::new(()),
             held_restarts: Mutex::new(HeldRestarts::default()),
+            verified: Mutex::new(HashMap::new()),
             snap_tx,
             shutdown: CancellationToken::new(),
             notice: Mutex::new(None),
@@ -3662,6 +3668,14 @@ impl Shared {
                 None
             },
             piece_order: piece_order(seed),
+            // Confirmed in this run in this very folder: a session restarted for a setting
+            // reads nothing of it again and does not queue it behind the full checks.
+            trust_fastresume: !recheck
+                && self
+                    .verified
+                    .lock()
+                    .get(&seed.info_hash)
+                    .is_some_and(|folder| *folder == seed.folder),
             ..Default::default()
         };
         let checking = !options.paused || !options.defer_initial_check;
@@ -3727,6 +3741,8 @@ impl Shared {
             if let Some(session) = self.session(kind) {
                 self.collect(kind, &session);
             }
+            // The same torrent added again later is checked as any new one.
+            self.verified.lock().remove(hash);
             self.remove_locked(hash, delete_files, attended).await?
         };
         self.delete_content(deletion).await
@@ -3898,6 +3914,8 @@ impl Shared {
     async fn check_again(&self, hash: &str) -> anyhow::Result<()> {
         let seed = self.seed(hash)?;
         let session = self.require_session(seed.kind)?;
+        // A recheck reads every piece: nothing is taken on trust.
+        self.verified.lock().remove(hash);
         self.settle_held_move(hash, true)?;
         self.ensure_not_moving(hash)?;
         let id = Id20::from_str(hash).map_err(|e| anyhow!("{e}"))?;
@@ -4696,6 +4714,13 @@ impl Shared {
             let errored = matches!(stats.state, TorrentStatsState::Error);
             let new_error = errored && !obs.errored;
             obs.errored = errored;
+            if has_pieces {
+                self.verified
+                    .lock()
+                    .insert(seed.info_hash.clone(), seed.folder.clone());
+            } else if errored {
+                self.verified.lock().remove(&seed.info_hash);
+            }
             let seeding = matches!(stats.state, TorrentStatsState::Live)
                 && stats.finished
                 && !handle.is_paused();

@@ -1306,3 +1306,54 @@ async fn a_crafted_torrent_in_the_saved_list_is_a_fault_of_its_own() {
     assert_eq!(row(&engine, &good.hash).state, SeedState::Seeding);
     engine.shutdown().await;
 }
+/// A session restarted for a setting takes the pieces a check of this run confirmed as they are:
+/// nothing of them is read again, so a change made to the file behind the program
+/// is not seen then (it was seen before: the sample read the first piece of every file). A
+/// recheck still reads every piece (issue #6).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_restart_for_a_setting_trusts_what_this_run_checked() {
+    let tmp = tempfile::tempdir().unwrap();
+    let tracker = FakeTracker::start().await;
+    let torrent = make_single(tmp.path(), 5, &tracker).await;
+    let engine = start(&test_config(tmp.path())).await;
+    // Its file is there already: the check finds every piece and it seeds.
+    let hash = engine
+        .add_request(intake(Source::File(torrent.torrent_file.clone()), tmp.path().into()))
+        .await
+        .unwrap();
+    wait_until("the check finds the file complete", 20, || {
+        row(&engine, &hash).state == SeedState::Seeding
+    })
+    .await;
+
+    // Changed behind the program, in the first piece: the sample always reads that one.
+    {
+        use std::io::{Seek, SeekFrom, Write};
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&torrent.source_file)
+            .unwrap();
+        file.seek(SeekFrom::Start(10)).unwrap();
+        file.write_all(b"changed behind the program").unwrap();
+    }
+    let s = engine.snapshot().settings.clone();
+    engine
+        .set_network(Kind::Intake, s.intake_dht, s.intake_utp, !s.intake_lsd, s.intake_upnp)
+        .await
+        .unwrap();
+    wait_until("Intake is up again", 15, || engine.snapshot().intake_link.is_up()).await;
+    wait_until("it seeds again at once", 10, || {
+        row(&engine, &hash).state == SeedState::Seeding
+    })
+    .await;
+    assert_eq!(row(&engine, &hash).progress_bytes, torrent.len);
+
+    // A recheck reads every piece and finds the change.
+    engine.recheck(&hash).await.unwrap();
+    wait_until("the recheck finds the changed piece", 20, || {
+        let r = row(&engine, &hash);
+        !matches!(r.state, SeedState::Checking { .. }) && r.progress_bytes < torrent.len
+    })
+    .await;
+    engine.shutdown().await;
+}
