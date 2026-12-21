@@ -43,6 +43,7 @@ mod bad_senders;
 pub mod peer;
 pub mod peers;
 pub mod stats;
+mod rest_check;
 mod superseed;
 mod v2_hashes;
 mod webseed;
@@ -244,6 +245,8 @@ pub struct TorrentStateLive {
 
     /// BoltTorrent (issue #37): this run's blocks in the session's read cache.
     cached: cached_reads::CachedReads,
+    /// BoltTorrent (issue #32): the check of the pieces that were not read yet.
+    rest: rest_check::RestCheck,
 }
 
 /// BoltTorrent: pieces that cannot be read back are fetched again for at least this long and at
@@ -325,7 +328,9 @@ impl TorrentStateLive {
             upload_queue::QueuedUpload,
         )>();
 
+        let rest = rest_check::RestCheck::new(paused.metadata.file_infos.len());
         let state = Arc::new(TorrentStateLive {
+            rest,
             shared: paused.shared.clone(),
             metadata: paused.metadata.clone(),
             peers: PeerStates {

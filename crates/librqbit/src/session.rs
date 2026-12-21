@@ -371,6 +371,13 @@ pub struct AddTorrentOptions {
     /// piece is checked, never just a sample of it.
     #[serde(default)]
     pub saved_bitfield_unchecked: bool,
+    /// BoltTorrent (issue #32): when some of the wanted pieces are known to be missing (a file is
+    /// not there or too short, or the saved bitfield says so), the torrent starts with those at
+    /// once, without a check slot. The others are neither offered nor asked for until
+    /// `ManagedTorrent::check_rest` has read them. Used once, at the first check; when nothing is
+    /// known to be missing the usual check runs (it waits for a slot).
+    #[serde(default)]
+    pub download_before_check: bool,
     /// How the names of a .torrent file are read: the rules a torrent was first added with, so
     /// that its files are found under the names they were given. Ignored for a magnet link,
     /// whose files are new.
@@ -2176,6 +2183,9 @@ impl Session {
             }
             if opts.saved_bitfield_unchecked {
                 initializing.saved_bitfield_unchecked();
+            }
+            if opts.download_before_check {
+                initializing.download_before_check();
             }
             let handle = Arc::new(ManagedTorrent {
                 locked: RwLock::new(ManagedTorrentLocked {

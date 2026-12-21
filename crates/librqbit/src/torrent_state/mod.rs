@@ -1,5 +1,6 @@
 pub(crate) mod check_progress;
 pub mod initializing;
+mod known_first;
 pub mod live;
 pub(crate) mod on_disk;
 pub mod paused;
@@ -56,7 +57,7 @@ use initializing::TorrentStateInitializing;
 
 use self::paused::TorrentStatePaused;
 pub use self::stats::{
-    CheckFiles, CheckPhase, CheckStats, CheckedFile, TorrentStats, TorrentStatsState,
+    CheckFiles, CheckPhase, CheckStats, CheckedFile, RestOfCheck, TorrentStats, TorrentStatsState,
 };
 pub use self::streaming::FileStream;
 pub use self::upload_gate::UploadCheckFailure;
@@ -980,6 +981,27 @@ impl ManagedTorrent {
         matches!(&self.locked.read().state, ManagedTorrentState::Initializing(init) if init.check_started())
     }
 
+    /// BoltTorrent (issue #32): starts the check of the pieces a live torrent has not read yet
+    /// (`TorrentStats::rest`); it waits for one of the session's check slots. False when there
+    /// are none, it runs already, or the torrent is not live. A pause ends it.
+    pub fn check_rest(self: &Arc<Self>) -> bool {
+        let Some(live) = self.live() else {
+            return false;
+        };
+        let this = Arc::downgrade(self);
+        live.check_rest(move || this.upgrade().and_then(|t| t.only_files()))
+    }
+
+    /// BoltTorrent (issue #32): of each file, the bytes in pieces not read yet. Empty when there
+    /// are none, or the torrent is neither live nor paused.
+    pub fn unread_files(&self) -> Vec<u64> {
+        let Some(metadata) = self.metadata.load_full() else {
+            return Vec::new();
+        };
+        self.with_chunk_tracker(|tracker| tracker.unread_per_file(&metadata.file_infos))
+            .unwrap_or_default()
+    }
+
     /// Uploaded, fetched and downloaded-and-checked bytes since this handle was added.
     /// These counters survive transitions between live and paused.
     pub fn traffic_totals(&self) -> (u64, u64, u64) {
@@ -1083,6 +1105,7 @@ impl ManagedTorrent {
             finished: false,
             live: None,
             check: None,
+            rest: None,
         };
 
         {
@@ -1100,6 +1123,7 @@ impl ManagedTorrent {
                     resp.progress_bytes = hns.progress();
                     resp.finished = hns.finished();
                     resp.file_progress = p.chunk_tracker.per_file_have_bytes().to_owned();
+                    resp.rest = p.chunk_tracker.rest_of_check();
                 }
                 ManagedTorrentState::Live(l) => {
                     resp.state = S::Live;
@@ -1116,6 +1140,7 @@ impl ManagedTorrent {
                         .map(|c| c.per_file_have_bytes().to_owned())
                         .unwrap_or_default();
                     resp.live = Some(live_stats);
+                    resp.rest = l.rest_of_check();
                 }
                 ManagedTorrentState::Error(e) => {
                     resp.state = S::Error;

@@ -7,6 +7,7 @@ use std::{
 
 use anyhow::Context;
 
+use bitvec::{order::Msb0, slice::BitSlice, vec::BitVec};
 use rand::{RngExt, seq::IteratorRandom};
 use size_format::SizeFormatterBinary as SF;
 use tracing::{info, warn};
@@ -16,6 +17,7 @@ use crate::{
     bitv::BitV,
     bitv_factory::BitVFactory,
     chunk_tracker::{ChunkTracker, compute_selected_pieces},
+    file_info::FileInfo,
     file_ops::FileOps,
     type_aliases::{BF, FileStorage},
 };
@@ -58,6 +60,43 @@ pub struct TorrentStateInitializing {
     verify_on_upload: AtomicBool,
     /// `AddTorrentOptions::saved_bitfield_unchecked` (issue #29).
     unchecked: AtomicBool,
+    /// `AddTorrentOptions::download_before_check` (issue #32), until the first check takes it.
+    known_first: AtomicBool,
+}
+
+/// The pieces of `have` a sample reads: at least one in each file, and some more.
+pub(super) fn pieces_to_sample(have: &BitSlice<u8, Msb0>, files: &[FileInfo]) -> BF {
+    let mut to_validate: BF = BitVec::repeat(false, have.len()).into_boxed_bitslice();
+    let mut queue = have.to_owned();
+
+    // Validate at least one piece from each file, if we claim we have it.
+    for fi in files {
+        let prange = fi.piece_range_usize();
+        let offset = prange.start;
+        for piece_id in have
+            .get(prange)
+            .into_iter()
+            .flat_map(|s| s.iter_ones())
+            .map(|pid| pid + offset)
+            .take(1)
+        {
+            to_validate.set(piece_id, true);
+            queue.set(piece_id, false);
+        }
+    }
+
+    // For all the remaining pieces we claim we have, validate them with decreasing probability.
+    let queue = queue
+        .iter_ones()
+        .sample(&mut rand::rng(), MAX_FASTRESUME_CHECKS);
+
+    for (tmp_id, piece_id) in queue.into_iter().enumerate() {
+        let denom: u32 = (tmp_id + 1).min(50).try_into().unwrap();
+        if rand::rng().random_ratio(1, denom) {
+            to_validate.set(piece_id, true);
+        }
+    }
+    to_validate
 }
 
 impl TorrentStateInitializing {
@@ -81,6 +120,7 @@ impl TorrentStateInitializing {
             nothing_expected: AtomicBool::new(false),
             verify_on_upload: AtomicBool::new(false),
             unchecked: AtomicBool::new(false),
+            known_first: AtomicBool::new(false),
         }
     }
 
@@ -102,27 +142,34 @@ impl TorrentStateInitializing {
         self.unchecked.store(true, Ordering::Release);
     }
 
+    /// `AddTorrentOptions::download_before_check` (issue #32).
+    pub(crate) fn download_before_check(&self) {
+        self.known_first.store(true, Ordering::Release);
+    }
+
     /// Whether the next check expects to read nothing: it takes the saved bitfield as it is
     /// (plainly, or with its pieces hashed before upload, issue #21), or none of the files are
-    /// on the disk. It then starts without a check slot, and takes one itself if it has to read
-    /// after all.
+    /// on the disk, or it starts with the pieces known to be missing (issue #32). It then starts
+    /// without a check slot, and takes one itself if it has to read after all.
     pub(crate) fn trusts_fastresume(&self) -> bool {
         self.trusted.load(Ordering::Acquire)
             || self.nothing_expected.load(Ordering::Acquire)
             || self.verify_on_upload.load(Ordering::Acquire)
+            || self.known_first.load(Ordering::Acquire)
     }
 
     /// BoltTorrent (issue #32): the pieces with a byte on no disk now, looked at file by file
-    /// (`TorrentStorage::length_on_disk`), and the length of each file there. Nothing is read.
-    fn missing_on_disk(&self) -> (BF, Vec<Option<u64>>) {
+    /// (`TorrentStorage::length_on_disk`), and the length of each file there. The last answer is
+    /// false when the disk did not say about each. Nothing is read.
+    fn missing_on_disk(&self) -> (BF, Vec<Option<u64>>, bool) {
         let files = &self.metadata.file_infos;
-        let on_disk = self
+        let (on_disk, all_asked) = self
             .shared
             .spawner
             .block_in_place(|| on_disk::lengths_now(&*self.files, files));
         let mut missing = on_disk::missing_pieces(self.metadata.lengths(), files, &on_disk);
         on_disk::mark_gone(&mut missing, self.metadata.lengths(), files, &*self.files);
-        (missing, on_disk)
+        (missing, on_disk, all_asked)
     }
 
     /// Issue #21: whether `have` can be taken for this run with its pieces hashed before upload
@@ -233,40 +280,7 @@ impl TorrentStateInitializing {
                     &self.metadata.file_infos,
                 );
 
-                let mut to_validate = BF::from_boxed_slice(
-                    vec![0u8; self.metadata.lengths().piece_bitfield_bytes()].into_boxed_slice(),
-                );
-                let mut queue = hp.as_slice().to_owned();
-
-                // Validate at least one piece from each file, if we claim we have it.
-                for fi in self.metadata.file_infos.iter() {
-                    let prange = fi.piece_range_usize();
-                    let offset = prange.start;
-                    for piece_id in hp
-                        .as_slice()
-                        .get(fi.piece_range_usize())
-                        .into_iter()
-                        .flat_map(|s| s.iter_ones())
-                        .map(|pid| pid + offset)
-                        .take(1)
-                    {
-                        to_validate.set(piece_id, true);
-                        queue.set(piece_id, false);
-                    }
-                }
-
-                // For all the remaining pieces we claim we have, validate them with decreasing probability.
-                let queue = queue
-                    .iter_ones()
-                    .sample(&mut rand::rng(), MAX_FASTRESUME_CHECKS);
-
-                for (tmp_id, piece_id) in queue.into_iter().enumerate() {
-                    let denom: u32 = (tmp_id + 1).min(50).try_into().unwrap();
-                    if rand::rng().random_ratio(1, denom) {
-                        to_validate.set(piece_id, true);
-                    }
-                }
-
+                let to_validate = pieces_to_sample(hp.as_slice(), &self.metadata.file_infos);
                 let to_validate_count = to_validate.count_ones();
                 let count = u32::try_from(to_validate_count).unwrap_or(u32::MAX);
                 for (id, piece_id) in to_validate
@@ -348,13 +362,15 @@ impl TorrentStateInitializing {
         let verify_on_upload =
             self.verify_on_upload.swap(false, Ordering::AcqRel) && !self.previously_errored;
         self.nothing_expected.store(false, Ordering::Release);
+        let known_first = self.known_first.swap(false, Ordering::AcqRel)
+            && !(session.seed_only || self.shared.options.seed_only);
         let lengths = self.metadata.lengths();
         let expected = lengths.piece_bitfield_bytes();
 
         // Issue #32: what is on no disk now is missing without a read, whatever a saved
         // bitfield or the caller's look said of it. Asked again here, just before the pieces
         // are counted and the files made: a file that turned up since is read.
-        let (missing, on_disk) = self.missing_on_disk();
+        let (missing, on_disk, all_asked) = self.missing_on_disk();
         // As a read of them would have found (again after a sample that failed starts over).
         let mark_short = || {
             for file in on_disk::short_files(&self.metadata.file_infos, &on_disk) {
@@ -377,6 +393,19 @@ impl TorrentStateInitializing {
             have_pieces => have_pieces,
         };
 
+        let selected_pieces = compute_selected_pieces(
+            self.metadata.lengths(),
+            |idx| {
+                self.only_files
+                    .as_ref()
+                    .map(|o| o.contains(&idx))
+                    .unwrap_or(true)
+            },
+            &self.metadata.file_infos,
+        );
+
+        // Issue #32: the pieces that wait for their check while the others are downloaded.
+        let mut unread = None;
         // Issue #21: the pieces this run takes on trust, hashed before their first upload.
         let mut unverified = None;
         let mut _slot = None;
@@ -428,7 +457,24 @@ impl TorrentStateInitializing {
             };
             let have_pieces = match have_pieces {
                 Ok(hp) => Some(hp),
-                Err((have_pieces, misfit)) => {
+                Err((mut have_pieces, misfit)) => 'read: {
+                    // A disk that did not say what is on it: nothing is known to be missing.
+                    if known_first
+                        && all_asked
+                        && let Some(known) = self
+                            .known_first(
+                                &*bitv_factory,
+                                &mut have_pieces,
+                                misfit || self.unchecked.load(Ordering::Acquire),
+                                &missing,
+                                &selected_pieces,
+                            )
+                            .await
+                            .context("error saving what is known of the files")?
+                    {
+                        unread = Some(known.unread);
+                        break 'read Some(known.have);
+                    }
                     if without_slot {
                         _slot = Some(
                             session
@@ -476,24 +522,20 @@ impl TorrentStateInitializing {
             have_pieces.flush_data_first(flusher);
         }
 
-        let selected_pieces = compute_selected_pieces(
-            self.metadata.lengths(),
-            |idx| {
-                self.only_files
-                    .as_ref()
-                    .map(|o| o.contains(&idx))
-                    .unwrap_or(true)
-            },
-            &self.metadata.file_infos,
-        );
-
-        let chunk_tracker = ChunkTracker::new(
+        if let Some(unread) = &unread {
+            have_pieces.set_unread(Some(unread));
+        }
+        let mut chunk_tracker = ChunkTracker::new(
             have_pieces.into_dyn(),
             selected_pieces,
             *self.metadata.lengths(),
             &self.metadata.file_infos,
         )
         .context("error creating chunk tracker")?;
+        if let Some(unread) = unread {
+            chunk_tracker.hold_unread(unread);
+        }
+        let waits = chunk_tracker.unread().is_some();
 
         let hns = chunk_tracker.get_hns();
 
@@ -505,12 +547,15 @@ impl TorrentStateInitializing {
             SF::new(hns.selected_bytes)
         );
 
-        // Ensure file lengths are correct.
+        // Ensure file lengths are correct. While pieces wait for their check only the files with
+        // bytes known to be missing get their length: the others stay as they are until then.
+        let short: Vec<usize> = on_disk::short_files(&self.metadata.file_infos, &on_disk).collect();
         self.shared
             .spawner
             .block_in_place_with_semaphore(|| {
                 let chosen = (0..self.metadata.file_infos.len())
-                    .filter(|idx| self.only_files.as_ref().is_none_or(|v| v.contains(idx)));
+                    .filter(|idx| self.only_files.as_ref().is_none_or(|v| v.contains(idx)))
+                    .filter(|idx| !waits || short.contains(idx));
                 size_chosen_files(&self.shared, &self.metadata, &*self.files, chosen);
             })
             .await;

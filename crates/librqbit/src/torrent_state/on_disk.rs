@@ -10,9 +10,14 @@ use crate::{file_info::FileInfo, storage::TorrentStorage, type_aliases::BF};
 
 /// The length of each file on the disk now, as the storage says: None for a file that is under
 /// none of its names. A file the storage cannot say about (an error, a storage that does not
-/// know) counts as there and whole: its pieces are read, never taken for missing.
-pub(crate) fn lengths_now(storage: &dyn TorrentStorage, files: &[FileInfo]) -> Vec<Option<u64>> {
-    files
+/// know) counts as there and whole: its pieces are read, never taken for missing. The second
+/// answer is false when there was one.
+pub(crate) fn lengths_now(
+    storage: &dyn TorrentStorage,
+    files: &[FileInfo],
+) -> (Vec<Option<u64>>, bool) {
+    let mut all_asked = true;
+    let lengths = files
         .iter()
         .enumerate()
         .map(|(index, f)| {
@@ -23,11 +28,13 @@ pub(crate) fn lengths_now(storage: &dyn TorrentStorage, files: &[FileInfo]) -> V
                 Ok(len) => len,
                 Err(e) => {
                     tracing::debug!(index, "could not look at the file, it will be read: {e:#}");
+                    all_asked = false;
                     Some(f.len)
                 }
             }
         })
-        .collect()
+        .collect();
+    (lengths, all_asked)
 }
 
 /// The pieces with a byte that is on no disk, by `on_disk` (`lengths_now`).
