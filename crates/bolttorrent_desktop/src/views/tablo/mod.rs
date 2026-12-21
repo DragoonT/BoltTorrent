@@ -42,6 +42,7 @@ pub fn state_svg(state: StateName) -> &'static str {
         StateName::Queued => "clock",
         StateName::WaitingAdapter => "unplug",
         StateName::WaitingNetwork => "wifi-off",
+        StateName::Loading => "hourglass",
         StateName::Downloading => "circle-arrow-down",
         StateName::Seeding => "circle-arrow-up",
         StateName::Done => "circle-check",

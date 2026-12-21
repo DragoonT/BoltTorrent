@@ -55,8 +55,8 @@ mod imp {
         locked: Cell<bool>,
         /// Down and up, bytes a second, from the last snapshot.
         speeds: Cell<(u64, u64)>,
-        /// A starting session attaching its list, from the last snapshot.
-        loading: Cell<Option<crate::api::Loading>>,
+        /// The download session's start with its list, from the last snapshot.
+        startup: RefCell<Option<crate::api::Startup>>,
         /// The tooltip last set, so an unchanged one is not set again every second.
         tip: RefCell<String>,
         /// «Speeds in the menu bar» of a Mac: they stand beside the icon, and are as last set.
@@ -94,7 +94,8 @@ mod imp {
                 ..MenuState::of(s)
             };
             self.sync_menu();
-            if self.loading.replace(s.loading) != s.loading {
+            if *self.startup.borrow() != s.startup {
+                *self.startup.borrow_mut() = s.startup.clone();
                 self.sync_tip();
             }
         }
@@ -158,7 +159,7 @@ mod imp {
                     *self.title.borrow_mut() = title;
                 }
             }
-            let tip = super::tip(self.locked.get(), down, up, self.loading.get());
+            let tip = super::tip(self.locked.get(), down, up, self.startup.borrow().as_ref());
             if *self.tip.borrow() != tip {
                 let _ = icon.set_tooltip(Some(&tip));
                 *self.tip.borrow_mut() = tip;
@@ -608,16 +609,25 @@ fn menu_name(name: &str) -> String {
 
 /// The tray icon's tooltip: «BoltTorrent», the speeds when something moves, and the lock.
 #[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
-fn tip(locked: bool, down: u64, up: u64, loading: Option<crate::api::Loading>) -> String {
-    use crate::i18n::L;
+fn tip(locked: bool, down: u64, up: u64, startup: Option<&crate::api::Startup>) -> String {
+    use crate::i18n::{L, Lang, lang};
     if locked {
         return L("BoltTorrent — locked", "BoltTorrent — заблокирован").to_owned();
     }
-    // A long start says how far it got, so the icon does not look hung (issue #12).
-    let mut tip = match loading {
-        Some(l) => format!("BoltTorrent\n{}", crate::present::loading_text(&l)),
-        None => "BoltTorrent".to_owned(),
-    };
+    // A long start says how far it got, so the icon does not look hung (issue #12). Windows
+    // cuts a tooltip at 127 characters: the step and the time left, without the counts.
+    let mut tip = "BoltTorrent".to_owned();
+    if let Some(s) = startup {
+        tip.push('\n');
+        tip.push_str(&crate::present::startup_text(s));
+        if let Some(secs) = s.eta_secs {
+            let left = crate::format::duration(secs.max(1));
+            tip.push_str(&match lang() {
+                Lang::En => format!("\nAbout {left} left"),
+                Lang::Ru => format!("\nОсталось около {left}"),
+            });
+        }
+    }
     if down != 0 || up != 0 {
         let (d, u) = (crate::format::speed(down), crate::format::speed(up));
         tip.push_str(&format!(
@@ -841,18 +851,27 @@ mod tests {
     fn the_tooltip_tells_how_far_a_long_start_got() {
         let _lang = crate::i18n::TEST_LOCK.lock();
         crate::i18n::set_lang(crate::i18n::Lang::Ru);
-        let loading = crate::api::Loading {
-            kind: crate::api::Kind::Intake,
+        let mut start = crate::api::Startup {
+            step: crate::api::StartupStep::Loading,
             done: 1250,
             total: 3163,
+            ..Default::default()
         };
         assert_eq!(
-            super::tip(false, 0, 0, Some(loading)),
-            "BoltTorrent\nЗагружаем торренты: 1250 из 3163"
+            super::tip(false, 0, 0, Some(&start)),
+            "BoltTorrent\nЗагружаем торренты: 1250 из 3163 · 39\u{a0}%"
         );
-        let t = super::tip(false, 0, 1 << 20, Some(loading));
-        assert!(t.contains("1250 из 3163\nПриём"), "{t}");
-        assert!(super::tip(true, 0, 0, Some(loading)).ends_with("заблокирован"));
+        let t = super::tip(false, 0, 1 << 20, Some(&start));
+        assert!(t.contains("39\u{a0}%\nПриём"), "{t}");
+        assert!(super::tip(true, 0, 0, Some(&start)).ends_with("заблокирован"));
+        start.eta_secs = Some(130);
+        start.current = Some("A very long name of the download it is at now".repeat(3));
+        let t = super::tip(false, 5 << 20, 1 << 20, Some(&start));
+        assert!(t.contains("39\u{a0}%\nОсталось около 2\u{a0}мин\nПриём"), "{t}");
+        assert!(t.encode_utf16().count() < 128, "Windows keeps 127: {t}");
+        crate::i18n::set_lang(crate::i18n::Lang::En);
+        let t = super::tip(false, 5 << 20, 1 << 20, Some(&start));
+        assert!(t.encode_utf16().count() < 128, "Windows keeps 127: {t}");
         crate::i18n::set_lang(crate::i18n::Lang::En);
     }
 }

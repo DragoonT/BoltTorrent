@@ -131,6 +131,8 @@ tbody tr { cursor: default; }
 .kv dt { color: var(--text-2); }
 .kv dd { margin: 0; overflow-wrap: anywhere; }
 .status { padding: 4px 12px; font-size: 12px; color: var(--text-2); background: var(--panel); border-top: 1px solid var(--line); display: flex; gap: 18px; }
+.status .startup { display: inline-flex; align-items: center; gap: 8px; color: var(--text); }
+.status .startup progress { width: 80px; height: 6px; }
 
 /* dialogs */
 .veil { position: fixed; inset: 0; background: rgba(0, 0, 0, .35); display: flex; align-items: center; justify-content: center; z-index: 10; }

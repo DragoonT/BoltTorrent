@@ -1,5 +1,6 @@
 //! Engine commands with an isolated store, no sessions, network or real downloads.
 use super::*;
+use crate::engine::paths::check_output_paths;
 use crate::share::{LimitChoice, SeedLimits, ShareAction};
 use std::fs;
 

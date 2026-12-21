@@ -127,9 +127,9 @@ pub fn state_name(t: &TorrentRow) -> &'static str {
                 "checkingDL"
             }
         }
-        // Waits its turn for a check: qBittorrent's word for a torrent not looked at yet, and
-        // still under the "Checking" filter, apart from the ones being read now.
-        SeedState::CheckWaiting => "checkingResumeData",
+        // Waits its turn for a check, or to be loaded at a start: qBittorrent's word for a
+        // torrent not looked at yet, under the "Checking" filter. `bolttorrent_waits` tells which.
+        SeedState::CheckWaiting | SeedState::LoadWaiting => "checkingResumeData",
         SeedState::Moving { .. } => "moving",
         SeedState::Paused | SeedState::Done => {
             // Paused midway in its check (issue #9), it is not known to be whole.
@@ -527,6 +527,15 @@ pub fn torrent_json(
     );
     // Its check was paused midway (issue #9): what is here is known only once it runs again.
     put("bolttorrent_check_paused", json!(paused_in_check(t)));
+    // What a `checkingResumeData` one waits for: to be loaded at a start, or for its check.
+    put(
+        "bolttorrent_waits",
+        match t.state {
+            SeedState::LoadWaiting => json!("load"),
+            SeedState::CheckWaiting => json!("check"),
+            _ => Value::Null,
+        },
+    );
     m
 }
 
@@ -681,6 +690,29 @@ mod tests {
         assert_eq!(state_name(&e), "missingFiles");
         e.error = Some("hash mismatch".into());
         assert_eq!(state_name(&e), "error");
+    }
+
+    /// Waiting to be loaded at a start and waiting for a check are both qBittorrent's
+    /// `checkingResumeData`; `bolttorrent_waits` tells them apart (issue #12).
+    #[test]
+    fn what_a_waiting_torrent_waits_for_is_told() {
+        let info = StaticInfo::default();
+        let waits = |state| {
+            let t = row(state);
+            let m = torrent_json(&t, &info, 0, 0, 0);
+            (m["state"].clone(), m["bolttorrent_waits"].clone())
+        };
+        assert_eq!(
+            waits(SeedState::LoadWaiting),
+            (json!("checkingResumeData"), json!("load"))
+        );
+        assert_eq!(
+            waits(SeedState::CheckWaiting),
+            (json!("checkingResumeData"), json!("check"))
+        );
+        assert_eq!(waits(SeedState::Downloading).1, Value::Null);
+        let loading = torrent_json(&row(SeedState::LoadWaiting), &info, 0, 0, 0);
+        assert!(filter_matches("checking", &loading));
     }
 
     #[test]

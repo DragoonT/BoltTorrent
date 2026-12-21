@@ -266,7 +266,7 @@ const checks = {
 
   async "a check says how far it read, one waiting for it says no percent"() {
     const p = page({
-      h1: torrent("Waits", { state: "checkingResumeData", progress: 0, eta: 8640000 }),
+      h1: torrent("Waits", { state: "checkingResumeData", progress: 0, eta: 8640000, bolttorrent_waits: "check" }),
       h2: torrent("Read", { state: "checkingDL", progress: 0.375, eta: 8640000 }),
       h3: torrent("Here", { state: "stalledDL", progress: 0.5, eta: 600 }),
       h4: torrent("Cut", { state: "stoppedDL", progress: 0, eta: 8640000, bolttorrent_check_paused: true }),
@@ -314,6 +314,22 @@ const checks = {
     await p.tick();
     assert.equal(p.app.querySelector("form.login"), form);
     assert.equal(form.find("input")[1].value, "half a passw");
+  },
+  async "a long start shows its step and how far it got, then goes"() {
+    const p = page(three());
+    await p.settle();
+    p.js(`S.server.bolt_startup = { step: "loading", done: 1250, total: 5000, progress: 0.25, eta: 900,
+      current: "Ubuntu", waiting_to_load: 3750, waiting_for_check: 0, checking: 0, ready: 1100, seeding: 136 };
+      render()`);
+    const part = p.app.querySelector("span.startup");
+    assert.equal(part.textContent, "Loading torrents 1250 / 5000 · 25%");
+    assert.equal(part.attrs.title, "15m left\nnow: Ubuntu\nwaiting to load 3750 · ready 1100 · seeding 136");
+    assert.equal(part.querySelector("progress").value, "0.25");
+    p.js(`S.server.bolt_startup = { step: "opening", done: 0, total: 5000, progress: 0 }; render()`);
+    assert.equal(p.app.querySelector("span.startup").textContent, "Opening the network…");
+    p.js("S.server.bolt_startup = null; render()");
+    assert.equal(p.app.querySelector("span.startup"), null);
+    assert.doesNotMatch(p.js("V.status.textContent"), /null/);
   },
 };
 

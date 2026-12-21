@@ -53,6 +53,9 @@ pub enum SeedState {
     WaitingAdapter,
     /// The Intake session is starting or could not start.
     WaitingNetwork,
+    /// Intake: the session is up and takes its list in steps; this one is not in it yet
+    /// (issues #11, #12). Nothing of it is lost: it only waits for its turn.
+    LoadWaiting,
     /// Checking the files against the torrent (recheck). `fraction` is 0.0..=1.0.
     Checking {
         fraction: f32,
@@ -303,19 +306,41 @@ pub struct Snapshot {
     pub notice: Option<String>,
     /// IP ranges of the loaded blocklist (`settings.blocklist`); 0 when none is loaded.
     pub blocklist_count: usize,
-    /// A session that is starting attaches its list one torrent after another: how far it got.
-    /// None once the list is attached.
-    pub loading: Option<Loading>,
+    /// The download session's start with its list: its step and how far it got. None once the
+    /// list is in and the checks the start found are over.
+    pub startup: Option<Startup>,
 }
 
-/// The list of one network being attached to its starting session. On a list of thousands of
-/// torrents on hard disks this takes minutes, and without it the window only says "starting".
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Loading {
-    pub kind: Kind,
-    /// Torrents attached (or found unusable) so far.
+/// A start of the download session with its list (issue #12). On thousands of torrents on hard
+/// disks it takes minutes, and without it the window only says "starting".
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Startup {
+    pub step: StartupStep,
+    /// Of the step: downloads in the session (loading) or checked (checking), of how many.
     pub done: usize,
     pub total: usize,
+    /// Seconds the step has left at its pace so far, once that can be told.
+    pub eta_secs: Option<u64>,
+    /// The download it is at now.
+    pub current: Option<String>,
+    /// Where the downloads are: not in the session yet, waiting for their check, being
+    /// checked, ready (in and checked), seeding.
+    pub load_waiting: usize,
+    pub check_waiting: usize,
+    pub checking: usize,
+    pub ready: usize,
+    pub seeding: usize,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum StartupStep {
+    /// The session opens its port and its network.
+    #[default]
+    Opening,
+    /// The list goes into the session.
+    Loading,
+    /// The list is in; the downloads it found unchecked are checked.
+    Checking,
 }
 
 impl Snapshot {
@@ -337,7 +362,7 @@ impl Snapshot {
             updated: SystemTime::now(),
             notice: None,
             blocklist_count: 0,
-            loading: None,
+            startup: None,
         }
     }
 }

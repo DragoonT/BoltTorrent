@@ -226,6 +226,9 @@ pub(crate) struct DiskLayout {
     settling: AtomicBool,
     preallocate: bool,
     incomplete_ext: AtomicBool,
+    /// The engine has just found where the files are (`found_already`): the storage's `init`
+    /// takes that instead of asking the disk again, once.
+    found: AtomicBool,
 }
 
 impl DiskLayout {
@@ -255,7 +258,21 @@ impl DiskLayout {
             settling: AtomicBool::new(false),
             preallocate,
             incomplete_ext: AtomicBool::new(incomplete_ext),
+            found: AtomicBool::new(false),
         })
+    }
+
+    /// Where each file is on disk now, as the engine found it a moment ago with one look at each
+    /// folder (`engine/look.rs`): the storage the session opens next does not look again, file
+    /// by file, while the list waits for it (issue #11).
+    pub(crate) fn found_already(&self, found: &[(usize, Option<PathBuf>)]) {
+        let mut places = self.places.lock();
+        for (index, on_disk) in found {
+            if let Some(Some(place)) = places.get_mut(*index) {
+                place.on_disk = on_disk.clone();
+            }
+        }
+        self.found.store(true, Ordering::SeqCst);
     }
 
     /// The layout of a download as its record has it: the files of `Seed::split` in their own
@@ -1143,6 +1160,8 @@ impl TorrentStorage for DiskStorage {
             );
         }
         {
+            // Found a moment ago by the engine: once, for the storage of the check.
+            let found = self.layout.found.swap(false, Ordering::SeqCst);
             let mut places = self.layout.places.lock();
             for (index, info) in metadata.file_infos.iter().enumerate() {
                 if info.attrs.padding {
@@ -1152,7 +1171,9 @@ impl TorrentStorage for DiskStorage {
                     .get_mut(index)
                     .and_then(Option::as_mut)
                     .with_context(|| format!("bug: no place for file {index}"))?;
-                place.on_disk = self.layout.find(place)?;
+                if !found {
+                    place.on_disk = self.layout.find(place)?;
+                }
             }
         }
         self.slots = self.layout.new_slots(metadata.file_infos.len());

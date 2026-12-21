@@ -1,7 +1,9 @@
 //! How a torrent reads in the list: its colour and its one-line story (ui/src/app/present.ts).
 
 use crate::{
-    api::{CheckPhase, ContentHint, EngineEvent, EventKind, Kind, Loading, StateName, Torrent},
+    api::{
+        CheckPhase, ContentHint, EngineEvent, EventKind, Kind, StateName, Startup, StartupStep, Torrent,
+    },
     format::{bytes, count, duration, percent, ratio},
     i18n::{L, Lang, lang},
     theme::glyph,
@@ -41,6 +43,7 @@ pub fn state_word(t: &Torrent) -> &'static str {
         StateName::Error => L("error", "ошибка"),
         StateName::WaitingAdapter => L("waiting for adapter", "ждёт адаптер"),
         StateName::WaitingNetwork => L("waiting for network", "ждёт сеть"),
+        StateName::Loading => L("waiting to load", "ждёт загрузки"),
     }
 }
 
@@ -287,15 +290,18 @@ pub fn line(t: &Torrent, queue_no: Option<u32>) -> String {
             format!("done · shared {c}, seeding stopped"),
             format!("готово · роздано {c}, раздача остановлена"),
         )),
-        // The chip says what is going on; the line keeps the numbers.
-        StateName::WaitingAdapter | StateName::WaitingNetwork => parts.push(if t.finished {
-            l2(
-                format!("downloaded · shared {c}"),
-                format!("скачано · роздано {c}"),
-            )
-        } else {
-            of(t.progress_bytes, t.selected_bytes)
-        }),
+        // The chip says what is going on; the line keeps the numbers: nothing is lost while it
+        // waits to be loaded.
+        StateName::WaitingAdapter | StateName::WaitingNetwork | StateName::Loading => {
+            parts.push(if t.finished {
+                l2(
+                    format!("downloaded · shared {c}"),
+                    format!("скачано · роздано {c}"),
+                )
+            } else {
+                of(t.progress_bytes, t.selected_bytes)
+            })
+        }
         StateName::Error | StateName::Checking | StateName::Moving => {}
     }
     parts.join(" · ")
@@ -383,19 +389,72 @@ pub fn human_error(text: &str) -> String {
     say(&engine_text(rest))
 }
 
-/// A starting session attaching its list (issue #12): the title bar, the status bar, the big
-/// card and the tray say it so a long start does not look like a hang.
-pub fn loading_text(l: &Loading) -> String {
-    let (done, total) = (l.done.min(l.total), l.total);
-    match lang() {
-        Lang::En => format!("Loading torrents {done} / {total}"),
-        Lang::Ru => format!("Загружаем торренты: {done} из {total}"),
+/// The download session's start with its list (issue #12): the title bar, the status bar, the
+/// big card and the tray say its step and how far it got, so a long start does not look like a
+/// hang. «Loading torrents 1250 / 3163 · 40%».
+pub fn startup_text(s: &Startup) -> String {
+    let (done, total) = (s.done.min(s.total), s.total);
+    let part = percent(startup_part(s).into());
+    match (s.step, lang()) {
+        (StartupStep::Opening, Lang::En) => "Opening the network…".to_owned(),
+        (StartupStep::Opening, Lang::Ru) => "Открываем сеть…".to_owned(),
+        (StartupStep::Loading, Lang::En) => format!("Loading torrents {done} / {total} · {part}"),
+        (StartupStep::Loading, Lang::Ru) => format!("Загружаем торренты: {done} из {total} · {part}"),
+        (StartupStep::Checking, Lang::En) => format!("Checking torrents {done} / {total} · {part}"),
+        (StartupStep::Checking, Lang::Ru) => format!("Проверяем торренты: {done} из {total} · {part}"),
     }
 }
 
 /// Its short form, for a narrow title bar: «1250 / 3163».
-pub fn loading_short(l: &Loading) -> String {
-    format!("{} / {}", l.done.min(l.total), l.total)
+pub fn startup_short(s: &Startup) -> String {
+    match s.step {
+        StartupStep::Opening => L("Opening…", "Открываем…").to_owned(),
+        _ => format!("{} / {}", s.done.min(s.total), s.total),
+    }
+}
+
+/// How far its step got, 0..=1, for a bar: none while the session opens.
+pub fn startup_part(s: &Startup) -> f32 {
+    match s.step {
+        StartupStep::Opening => 0.0,
+        _ => s.done.min(s.total) as f32 / s.total.max(1) as f32,
+    }
+}
+
+/// The rest of it, for a tooltip: the time left, the download it is at, and where the downloads
+/// are. «About 2 min left · now: Ubuntu 24.04» and «Waiting to load 1913 · waiting for check
+/// 12 · checking 2 · ready 1100 · seeding 136».
+pub fn startup_details(s: &Startup) -> String {
+    let mut now = Vec::new();
+    if let Some(secs) = s.eta_secs {
+        now.push(match lang() {
+            Lang::En => format!("About {} left", duration(secs.max(1))),
+            Lang::Ru => format!("Осталось около {}", duration(secs.max(1))),
+        });
+    }
+    if let Some(name) = &s.current {
+        now.push(format!("{} {name}", L("now:", "сейчас:")));
+    }
+    let where_ = [
+        (s.load_waiting, L("waiting to load", "ждут загрузки")),
+        (s.check_waiting, L("waiting for check", "ждут проверки")),
+        (s.checking, L("checking", "проверяются")),
+        (s.ready, L("ready", "готовы")),
+        (s.seeding, L("seeding", "раздаются")),
+    ]
+    .into_iter()
+    .filter(|(n, _)| *n > 0)
+    .map(|(n, what)| format!("{what} {n}"))
+    .collect::<Vec<_>>()
+    .join(" · ");
+    let mut lines: Vec<String> = Vec::new();
+    if !now.is_empty() {
+        lines.push(upper_first(&now.join(" · ")));
+    }
+    if !where_.is_empty() {
+        lines.push(upper_first(&where_));
+    }
+    lines.join("\n")
 }
 
 /// What the engine said (an error, a notice), in the reader's words. The engine writes
@@ -611,6 +670,10 @@ fn ru_part(s: &str) -> Option<String> {
         (
             "The torrent is not open in the session yet. Try again in a moment",
             "Раздача ещё не открыта в сессии. Попробуйте чуть позже",
+        ),
+        (
+            "The download waits for its turn to load. Try again in a moment",
+            "Загрузка ждёт своей очереди при запуске. Попробуйте чуть позже",
         ),
         ("Torrent is not running", "Раздача не запущена"),
         ("Torrent is still being checked", "Раздача ещё проверяется"),

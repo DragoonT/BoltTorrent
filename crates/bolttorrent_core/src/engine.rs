@@ -53,9 +53,9 @@ use crate::{
     config::{Config, EXAMPLE_DIR},
     preflight::{Analysis, Metainfo, analyze_metainfo, validate_component},
     status::{
-        AirReach, DhtStats, Event, EventKind, FileRow, History, IntakeLink, Link, Loading,
-        PeerDetail, PeerRow, RemovedTracker, SeedState, SessionStats, Snapshot, TorrentInfo,
-        TorrentRow, TrackerListRow, TrackerRow, WindowShare, host_of, sanitize,
+        AirReach, DhtStats, Event, EventKind, FileRow, History, IntakeLink, Link, PeerDetail,
+        PeerRow, RemovedTracker, SeedState, SessionStats, Snapshot, Startup, StartupStep,
+        TorrentInfo, TorrentRow, TrackerListRow, TrackerRow, WindowShare, host_of, sanitize,
     },
     store::{
         Category, DailyArchive, DayPeak, DayTotals, EncryptionMode, EngineSettings, FilePriority,
@@ -73,8 +73,14 @@ mod extras;
 mod i2p_api;
 mod qb_disk;
 mod paths;
+/// A torrent on its way into its session: its look at the disk, then its place in the session.
+mod attach;
+/// One look at each folder instead of several at each file.
+mod look;
+/// A starting Intake session and the downloads not in it yet.
+mod load;
 mod moves;
-use paths::{check_output_paths, normalize_path_case, path_key};
+use paths::{normalize_path_case, path_key};
 use qb_disk::piece_order;
 /// Content layout, excluded names, stop conditions, automatic management and the rest of
 /// qBittorrent's adding options, as the engine applies them.
@@ -224,8 +230,6 @@ struct View {
     air_up_since_unix: Option<u64>,
     intake_binding: Option<IntakeBinding>,
     sessions: Sessions,
-    /// `restore` attaching a list: shown while the session is not up yet.
-    loading: Option<Loading>,
 }
 
 #[derive(Clone, Default)]
@@ -330,7 +334,7 @@ type MagnetLock = Arc<tokio::sync::Mutex<()>>;
 /// `peer_upload_samples`, `view`, `store`, `share_watch`, `metadata`, `seed_errors`,
 /// `telemetry`, `peer_detail_samples`, then `notice` and `blocklist`, or the queues of finished
 /// downloads (`placing`, `motw`, `move_failures`, `pending_moves`, `moving_soon`, `moving`,
-/// `move_shares`). `magnets` goes before `urls`; the others are held alone.
+/// `move_shares`). `magnets` goes before `urls`; the others (`intake_load` too) are held alone.
 struct Shared {
     cfg: Config,
     data_dir: PathBuf,
@@ -352,6 +356,8 @@ struct Shared {
     /// Downloads attached with a saved bitfield: their check reads a sample, not every piece,
     /// so they go before the full checks and seed again within minutes (issue #6).
     has_fastresume: Mutex<HashSet<String>>,
+    /// The downloads a starting Intake session has not taken yet (`load.rs`).
+    intake_load: Mutex<load::IntakeLoad>,
     snap_tx: watch::Sender<Arc<Snapshot>>,
     shutdown: CancellationToken,
     notice: Mutex<Option<String>>,
@@ -525,13 +531,13 @@ impl Engine {
                 air_up_since_unix: None,
                 intake_binding: None,
                 sessions: Sessions::default(),
-                loading: None,
             }),
             op_lock: tokio::sync::Mutex::new(()),
             held_restarts: Mutex::new(HeldRestarts::default()),
             verified: Mutex::new(HashMap::new()),
             check_first: Mutex::new(HashSet::new()),
             has_fastresume: Mutex::new(HashSet::new()),
+            intake_load: Mutex::new(Default::default()),
             snap_tx,
             shutdown: CancellationToken::new(),
             notice: Mutex::new(None),
@@ -633,6 +639,8 @@ impl Engine {
             for hash in &hashes {
                 sh.check_soon(hash);
             }
+            // One the start has not loaded yet goes in now, to wait for its check first.
+            sh.load_now(&hashes).await;
             let session = sh.session(Kind::Intake);
             sh.finish_action(Kind::Intake, session.as_ref()).await
         })
@@ -1108,7 +1116,7 @@ impl Engine {
             let kind = sh.seed(&hash)?.kind;
             let session = sh.require_session(kind)?;
             let live = torrent_handle(Some(&session), &hash)
-                .context("Torrent is not open in the session")?
+                .with_context(|| sh.not_open(&hash))?
                 .live()
                 .context("Torrent is not running")?;
             let mut added = 0;
@@ -1191,7 +1199,7 @@ impl Engine {
             .context("File not found in torrent")?;
         let session = self.shared.require_session(seed.kind)?;
         let handle =
-            torrent_handle(Some(&session), hash).context("Torrent is not open in the session")?;
+            torrent_handle(Some(&session), hash).with_context(|| self.shared.not_open(hash))?;
         let stats = handle.stats();
         match stats.state {
             TorrentStatsState::Initializing { .. } => bail!("Torrent is still being checked"),
@@ -1335,7 +1343,7 @@ impl Engine {
     pub fn haves(&self, hash: &str) -> anyhow::Result<(Vec<u8>, u32)> {
         let session = self.shared.require_session(self.shared.seed(hash)?.kind)?;
         torrent_handle(Some(&session), hash)
-            .context("Torrent is not open in the session")?
+            .with_context(|| self.shared.not_open(hash))?
             .have_pieces()
     }
 
@@ -1424,8 +1432,13 @@ impl Engine {
     pub fn reannounce(&self, hash: &str) -> anyhow::Result<()> {
         let kind = self.shared.seed(hash)?.kind;
         let session = self.shared.require_session(kind)?;
-        let handle = torrent_handle(Some(&session), hash)
-            .context("The torrent is not open in the session yet. Try again in a moment")?;
+        let handle = torrent_handle(Some(&session), hash).with_context(|| {
+            if self.shared.waits_to_load(hash) {
+                self.shared.not_open(hash)
+            } else {
+                "The torrent is not open in the session yet. Try again in a moment"
+            }
+        })?;
         ensure!(
             handle.live().is_some(),
             "The torrent is not running. Start it, then announce again"
@@ -1948,6 +1961,10 @@ impl Shared {
                 }
             }
         };
+        if kind == Kind::Intake {
+            // What was still to go into it waits for the next session.
+            self.end_load();
+        }
         if let Some(session) = session {
             tracing::info!(?kind, "stopping session: {reason}");
             // Cancel first: everything stops now. `stop` then pauses torrents and waits a bit.
@@ -2605,7 +2622,7 @@ impl Shared {
         {
             Ok((session, notice)) => {
                 let up_since = unix_now();
-                self.restore(Kind::Air, &session).await;
+                self.restore_air(&session).await;
                 let listen = session.listen_addr();
                 {
                     let mut v = self.view.lock();
@@ -2791,10 +2808,11 @@ impl Shared {
         self.view.lock().intake_link = IntakeLink::Starting {
             reason: "Starting the download session".to_owned(),
         };
+        self.open_load();
         self.publish();
         match self.build_intake().await {
             Ok((session, binding, notice)) => {
-                self.restore(Kind::Intake, &session).await;
+                let generation = self.begin_load();
                 {
                     let mut v = self.view.lock();
                     v.intake_link = IntakeLink::Up {
@@ -2809,6 +2827,10 @@ impl Shared {
                 if let Some(text) = &notice {
                     self.link_event(EventKind::PortFallback, Kind::Intake, text);
                 }
+                // Up and published now: the list follows a batch at a time, and each download
+                // seeds or checks as soon as it is in, not after the last one (issue #11). Every
+                // one is registered with its storage, its check deferred: only the queue starts it.
+                self.load_in_background(generation, &session);
             }
             Err(e) => {
                 let reason = format!(
@@ -2819,6 +2841,7 @@ impl Shared {
                 if !failing {
                     self.link_event(EventKind::SessionError, Kind::Intake, &reason);
                 }
+                self.end_load();
                 self.view.lock().intake_link = IntakeLink::Error { reason };
                 *self.next_intake_start_after.lock() =
                     Some(Instant::now() + Duration::from_secs(5));
@@ -3018,45 +3041,26 @@ impl Shared {
         Ok(())
     }
 
-    async fn restore(&self, kind: Kind, session: &Arc<Session>) {
+    /// Air's list into its starting session, all of it before the session is published: it is
+    /// the user's own releases and short. Intake's goes in batches (`load.rs`).
+    async fn restore_air(&self, session: &Arc<Session>) {
         let seeds: Vec<_> = self
             .store
             .lock()
             .seeds
             .iter()
-            .filter(|seed| seed.kind == kind)
+            .filter(|seed| seed.kind == Kind::Air)
             .cloned()
             .collect();
-        // Every Intake is registered with the right storage but with verification deferred.
-        // Only the queue is allowed to start it.
-        let conflicts = self.saved_download_conflicts(&seeds);
-        let _air_files = (kind == Kind::Intake).then(|| self.remember_air_files());
-        let total = seeds.len();
-        // Published by the background loop twice a second, which needs no lock held here.
-        self.view.lock().loading = Some(Loading {
-            kind,
-            done: 0,
-            total,
-        });
-        for (i, seed) in seeds.iter().enumerate() {
-            if let Some(path) = conflicts.get(&seed.info_hash) {
-                self.record_fault(
-                    seed,
-                    anyhow!(
-                        "Two downloads use {}. Remove one from the list and keep its files",
-                        path.display()
-                    ),
-                );
-            } else {
-                self.attach(session, seed, Vec::new(), false).await;
-            }
-            if let Some(loading) = &mut self.view.lock().loading {
-                loading.done = i + 1;
+        for chunk in seeds.chunks(64) {
+            let prepared = self.prepare_many(chunk).await;
+            for (seed, prepared) in chunk.iter().zip(prepared) {
+                self.attach_ready(session, seed, Some(prepared), Vec::new(), false)
+                    .await;
             }
         }
-        self.collect(kind, session);
-        self.reconcile(kind, Some(session)).await;
-        self.view.lock().loading = None;
+        self.collect(Kind::Air, session);
+        self.reconcile(Kind::Air, Some(session)).await;
     }
 
     fn reset_observations(&self, kind: Kind) {
@@ -3669,21 +3673,42 @@ impl Shared {
         peers: Vec<SocketAddr>,
         recheck: bool,
     ) {
+        self.attach_ready(session, seed, None, peers, recheck)
+            .await;
+    }
+
+    /// `attach`, with the look at the disk taken already (`prepare_many`) or not (None).
+    async fn attach_ready(
+        &self,
+        session: &Arc<Session>,
+        seed: &Seed,
+        prepared: Option<anyhow::Result<attach::Prepared>>,
+        peers: Vec<SocketAddr>,
+        recheck: bool,
+    ) {
         let held = self.held_moves.lock().get(&seed.info_hash).cloned();
         if let Some(reason) = held {
             self.record_fault(seed, anyhow!(reason));
-            return;
-        }
-        if self.moving.lock().contains_key(&seed.info_hash) {
+        } else if self.moving.lock().contains_key(&seed.info_hash) {
             // Its files are on their way; the move attaches it when done.
-            return;
+        } else {
+            let attached = match prepared {
+                Some(Ok(prepared)) => {
+                    self.attach_prepared(session, seed, prepared, peers, recheck)
+                        .await
+                }
+                Some(Err(e)) => Err(e),
+                None => {
+                    self.add_seed_to_session(session, seed, peers, recheck)
+                        .await
+                }
+            };
+            if let Err(e) = attached {
+                self.record_fault(seed, e);
+            }
         }
-        if let Err(e) = self
-            .add_seed_to_session(session, seed, peers, recheck)
-            .await
-        {
-            self.record_fault(seed, e);
-        }
+        // In its session now, or kept out with a reason it shows: it waits to be loaded no more.
+        self.loaded(&seed.info_hash);
     }
 
     async fn add_seed_to_session(
@@ -3693,7 +3718,43 @@ impl Shared {
         peers: Vec<SocketAddr>,
         recheck: bool,
     ) -> anyhow::Result<()> {
-        let (bytes, meta) = read_seed_metainfo(seed)?;
+        let prepared = if recheck && seed.kind == Kind::Intake {
+            // A recheck can retry a blocked entry: every rule of a new download, against the
+            // list as it is now.
+            let (bytes, meta) = read_seed_metainfo(seed)?;
+            self.check_seed_paths(seed, &meta)?;
+            attach::Prepared {
+                bytes,
+                meta,
+                keys: Ok(Vec::new()),
+                found: Vec::new(),
+                saved_bitfield: false,
+            }
+        } else {
+            self.prepare_off_thread(seed).await?
+        };
+        self.attach_prepared(session, seed, prepared, peers, recheck)
+            .await
+    }
+
+    /// Gives the session a torrent whose look at the disk `attach::prepare` took for this very
+    /// record. Call with `op_lock` held.
+    async fn attach_prepared(
+        &self,
+        session: &Arc<Session>,
+        seed: &Seed,
+        prepared: attach::Prepared,
+        peers: Vec<SocketAddr>,
+        recheck: bool,
+    ) -> anyhow::Result<()> {
+        let attach::Prepared {
+            bytes,
+            meta,
+            keys,
+            found,
+            saved_bitfield,
+            ..
+        } = prepared;
         let intake = seed.kind == Kind::Intake;
         let mut only_files = if intake {
             seed.only_files.clone()
@@ -3701,24 +3762,14 @@ impl Shared {
             None
         };
         if intake {
-            // Restore checks ownership once for the whole list. New and moved downloads
-            // reserve their paths before attaching. A recheck can retry a blocked entry.
-            if recheck {
-                self.check_seed_paths(seed, &meta)?;
-            } else {
-                check_output_paths(&seed.folder, &meta)?;
-                self.ensure_apart_from_air(&seed.folder, &meta)?;
-                if let Some(split) = &seed.split {
-                    let apart = paths::only_files(&meta, &split.files);
-                    check_output_paths(&split.folder, &apart)?;
-                    self.ensure_apart_from_air(&split.folder, &apart)?;
-                }
+            // Air's list as it is now (a batch of a starting list keeps it for the batch,
+            // `remember_these_air_files`).
+            // New and moved downloads reserve their paths before attaching.
+            if !recheck {
+                self.keys_apart_from_air(keys)?;
             }
             if let Some(selection) = &mut only_files {
                 meta.validate_selection(selection)?;
-            }
-            if !recheck && seed.finished_unix.is_some() {
-                paths::ensure_files_in_place(seed, &meta)?;
             }
         }
         let initial_peers = (!meta.private && !peers.is_empty()).then_some(peers);
@@ -3737,6 +3788,12 @@ impl Shared {
             .as_ref()
             .map(|urls| Shared::tracker_tiers_of(seed, &meta, urls));
         let layout = intake.then(|| self.disk_layout(seed, &meta));
+        if let Some(layout) = &layout
+            && !found.is_empty()
+        {
+            // Where `prepare` found the files: the session's storage asks the disk nothing more.
+            layout.found_already(&found);
+        }
         self.metadata
             .lock()
             .insert(seed.info_hash.clone(), Arc::new(meta));
@@ -3784,15 +3841,9 @@ impl Shared {
         };
         let checking = !options.paused || !options.defer_initial_check;
         if intake {
-            // One look at the disk: a saved bitfield makes a short check, which the queue of
-            // checks lets go before the full ones.
-            let saved = !recheck
-                && Id20::from_str(&seed.info_hash).is_ok_and(|id| {
-                    self.data_dir
-                        .join("session-intake")
-                        .join(format!("{id:?}.bitv"))
-                        .exists()
-                });
+            // A saved bitfield makes a short check, which the queue of checks lets go before the
+            // full ones.
+            let saved = !recheck && saved_bitfield;
             let mut known = self.has_fastresume.lock();
             if saved {
                 known.insert(seed.info_hash.clone());
@@ -3955,6 +4006,8 @@ impl Shared {
         deletion: Option<&placing::Deletion>,
     ) {
         let hash = seed.info_hash.as_str();
+        // Not to be loaded any more, if it was still waiting for that.
+        self.loaded(hash);
         self.telemetry.lock().remove_seed(hash);
         self.pending_moves.lock().retain(|p| p.hash != hash);
         self.move_shares.lock().remove(hash);
@@ -4262,6 +4315,10 @@ impl Shared {
             }
             Ok(())
         })?;
+        if forced {
+            // Started now, also when the start has not loaded it yet.
+            self.load_now(&[hash.to_owned()]).await;
+        }
         self.finish_action(Kind::Intake, session.as_ref()).await
     }
 
@@ -4733,11 +4790,10 @@ impl Shared {
     }
 
     async fn tick(self: &Arc<Self>) {
-        // A session that starts holds the lock while it attaches its whole list: minutes on
-        // thousands of torrents. Waiting for it here stopped the loop that publishes, and the
-        // window and the Web API showed the first second of the start all that time. A short
-        // command is waited for; a long one costs this second's look, and the window still
-        // gets the snapshot.
+        // A long command, or a session that starts, may hold the lock for a while. Waiting for
+        // it here stopped the loop that publishes, and the window and the Web API showed an old
+        // second all that time. A short one is waited for; a long one costs this second's look,
+        // and the window still gets the snapshot.
         let Ok(_guard) = tokio::time::timeout(TICK_LOCK_WAIT, self.op_lock.lock()).await else {
             self.publish();
             return;
@@ -4994,6 +5050,12 @@ impl Shared {
             let max = self.store.lock().settings.behaviour.max_checking;
             max.clamp(1, crate::behaviour::MAX_CHECKING) as usize
         };
+        // Not in the session yet: they take no place in the queue and are not started, and their
+        // saved state stands until they are in (issue #11).
+        let unloaded = match kind {
+            Kind::Intake => self.unloaded(),
+            Kind::Air => HashSet::new(),
+        };
         let (pause, resume, superseed) = {
             // Taken before the store: downloads whose files are being moved right now.
             let moving: HashSet<String> = self.moving.lock().keys().cloned().collect();
@@ -5013,7 +5075,7 @@ impl Shared {
             let mut seeds: Vec<_> = store
                 .seeds
                 .iter_mut()
-                .filter(|seed| seed.kind == kind)
+                .filter(|seed| seed.kind == kind && !unloaded.contains(&seed.info_hash))
                 .collect();
             // Downloads first: with a cap on all active torrents they get the places first.
             seeds.sort_by_key(|s| (s.finished_unix.is_some(), s.queue_pos));
@@ -5254,14 +5316,13 @@ impl Shared {
         previous: &PeerUploadSamples,
         samples: &mut PeerUploadSamples,
     ) -> Snapshot {
-        let (link, intake_link, sessions, up_since_unix, loading) = {
+        let (link, intake_link, sessions, up_since_unix) = {
             let v = self.view.lock();
             (
                 v.link.clone(),
                 v.intake_link.clone(),
                 v.sessions.clone(),
                 v.air_up_since_unix,
-                v.loading,
             )
         };
         let now = SystemTime::now();
@@ -5307,6 +5368,7 @@ impl Shared {
         };
         let metadata = self.metadata.lock().clone();
         let errors = self.seed_errors.lock().clone();
+        let unloaded = self.unloaded();
         let mut rows = Vec::with_capacity(seeds.len());
         let mut total_up_speed_bps = 0u64;
         let mut total_down_speed_bps = 0u64;
@@ -5339,6 +5401,10 @@ impl Shared {
                 kind: seed.kind,
                 state: match seed.kind {
                     Kind::Air => pause_state.clone().unwrap_or(SeedState::WaitingAdapter),
+                    // Its session runs and takes the list in steps: this one's turn comes.
+                    Kind::Intake if unloaded.contains(&seed.info_hash) => {
+                        load::unloaded_state(seed)
+                    }
                     Kind::Intake => pause_state.clone().unwrap_or(SeedState::WaitingNetwork),
                 },
                 total_bytes: seed.total_bytes,
@@ -5506,6 +5572,7 @@ impl Shared {
             }
             store.trim_daily();
         }
+        let startup = self.startup(&intake_link, &rows);
         let telemetry = self.telemetry.lock();
         Snapshot {
             link,
@@ -5524,7 +5591,7 @@ impl Shared {
                 .lock()
                 .as_ref()
                 .map_or(0, |(_, list)| list.len()),
-            loading,
+            startup,
         }
     }
 }
@@ -6151,16 +6218,95 @@ mod tests {
             Engine::start_offline(config, probe, tokio::runtime::Handle::current()).unwrap();
         let sh = engine.shared.clone();
         let _start = sh.op_lock.lock().await;
-        sh.view.lock().loading = Some(Loading {
-            kind: Kind::Intake,
-            done: 7,
-            total: 3163,
-        });
+        sh.wait_for_load((0..3163).map(|i| i.to_string()).collect());
+        for i in 0..7 {
+            sh.loaded(&i.to_string());
+        }
         tokio::time::timeout(Duration::from_secs(5), sh.tick())
             .await
             .expect("the look waited for the start");
-        let loading = engine.snapshot().loading;
-        assert_eq!(loading.map(|l| (l.done, l.total)), Some((7, 3163)));
+        let startup = engine.snapshot().startup.clone().unwrap();
+        assert_eq!((startup.step, startup.done, startup.total), (StartupStep::Loading, 7, 3163));
+    }
+
+    /// A download its session has not taken yet says so ("Waiting to load"), unless the user
+    /// stopped it or it reached its limits; it takes no place in the queue, and the queue does
+    /// not touch its saved state (issues #11, #12).
+    #[tokio::test]
+    async fn a_download_not_loaded_yet_waits_apart_from_the_queue() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = Config {
+            data_dir: Some(dir.path().into()),
+            ..Config::default()
+        };
+        {
+            let mut store = Store::load(config.data_dir().join("seeds.json")).unwrap();
+            for (i, reason) in [
+                None,
+                Some(PauseReason::Queue),
+                Some(PauseReason::Manual),
+                Some(PauseReason::Ratio),
+                None,
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let mut seed = Seed {
+                    info_hash: format!("{i:040}"),
+                    name: format!("Pack {i}"),
+                    folder: dir.path().join("downloads"),
+                    torrent_file: dir.path().join("missing.torrent"),
+                    kind: Kind::Intake,
+                    queue_pos: i as u32,
+                    finished_unix: (reason == Some(PauseReason::Ratio)).then_some(5),
+                    ..Default::default()
+                };
+                seed.set_pause_reason(reason);
+                store.seeds.push(seed);
+            }
+            store.settings.max_active_downloads = 1;
+            store.save().unwrap();
+        }
+        let probe = Arc::new(crate::SystemProbe::new(config.interface.clone()));
+        let engine =
+            Engine::start_offline(config, probe, tokio::runtime::Handle::current()).unwrap();
+        let sh = engine.shared.clone();
+        let hash = |i: usize| format!("{i:040}");
+        sh.wait_for_load((0..4).map(hash).collect());
+        sh.publish();
+        let states = |engine: &Engine| -> Vec<SeedState> {
+            engine.snapshot().torrents.iter().map(|r| r.state.clone()).collect()
+        };
+        use SeedState as S;
+        assert_eq!(
+            states(&engine),
+            [S::LoadWaiting, S::LoadWaiting, S::Paused, S::Done, S::WaitingNetwork]
+        );
+        // The one place of the queue goes to the only download loaded, the last one.
+        sh.reconcile(Kind::Intake, None).await;
+        let reasons = |sh: &Shared| -> Vec<Option<PauseReason>> {
+            sh.store.lock().seeds.iter().map(|s| s.pause_reason).collect()
+        };
+        assert_eq!(
+            reasons(&sh),
+            [
+                None,
+                Some(PauseReason::Queue),
+                Some(PauseReason::Manual),
+                Some(PauseReason::Ratio),
+                None
+            ]
+        );
+        sh.publish();
+        assert_eq!(states(&engine)[..2], [S::LoadWaiting, S::LoadWaiting]);
+        // Loaded (or gone), it waits no more; a stop of the session ends the wait of the rest.
+        sh.loaded(&hash(0));
+        sh.reconcile(Kind::Intake, None).await;
+        assert_eq!(reasons(&sh)[0], None, "first in the queue, it takes the place");
+        assert_eq!(reasons(&sh)[4], Some(PauseReason::Queue));
+        sh.end_load();
+        sh.publish();
+        assert_eq!(states(&engine)[1], S::Queued);
     }
 
     /// The free checks go to what the user asked for, then to the short checks of torrents with a

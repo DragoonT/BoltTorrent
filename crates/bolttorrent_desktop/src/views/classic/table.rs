@@ -323,7 +323,7 @@ fn rank(t: &Torrent) -> u8 {
         StateName::Seeding => 1,
         StateName::Checking | StateName::Moving => 2,
         StateName::Queued => 3,
-        StateName::WaitingAdapter | StateName::WaitingNetwork => 4,
+        StateName::WaitingAdapter | StateName::WaitingNetwork | StateName::Loading => 4,
         StateName::Paused => 5,
         StateName::Done => 6,
         StateName::Error => 7,
