@@ -11,6 +11,8 @@
 **Быстрый торрент-клиент для Windows и macOS со всем, к чему привыкли в qBittorrent,<br>
 и с его веб-интерфейсом. А свои торренты он умеет раздавать только через VPN.**
 
+<a href="https://github.com/Piwqust/BoltTorrent/releases/latest/download/bolttorrent-setup.exe"><img src="docs/media/ru/download-windows.svg" alt="Скачать для Windows" height="72"></a>&nbsp;&nbsp;<a href="https://github.com/Piwqust/BoltTorrent/releases/latest/download/bolttorrent-macos-universal.dmg"><img src="docs/media/ru/download-macos.svg" alt="Скачать для macOS" height="72"></a>
+
 [Скачать](../../releases/latest) · [Возможности](#возможности) · [Раздача через VPN](#раздача-через-vpn) · [Снимки](#поближе) · [Обновления](#обновления) · [Вопросы](#вопросы-и-ответы) · [Что нового](CHANGELOG.ru.md) · [English](README.md)
 
 ![Windows 10 и 11](https://img.shields.io/badge/Windows-10%20%C2%B7%2011-0078D4?logo=windows&logoColor=white)

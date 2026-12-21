@@ -11,6 +11,8 @@
 **A fast BitTorrent client for Windows and macOS with what qBittorrent users are used to,<br>
 its Web UI included. Publish torrents of your own? It can seed those only through your VPN.**
 
+<a href="https://github.com/Piwqust/BoltTorrent/releases/latest/download/bolttorrent-setup.exe"><img src="docs/media/download-windows.svg" alt="Download for Windows" height="72"></a>&nbsp;&nbsp;<a href="https://github.com/Piwqust/BoltTorrent/releases/latest/download/bolttorrent-macos-universal.dmg"><img src="docs/media/download-macos.svg" alt="Download for macOS" height="72"></a>
+
 [Download](../../releases/latest) · [Features](#features) · [Seeding through a VPN](#seeding-through-a-vpn) · [Screens](#a-closer-look) · [Updates](#updates) · [FAQ](#faq) · [What's new](CHANGELOG.md) · [Русский](README.ru.md)
 
 ![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%C2%B7%2011-0078D4?logo=windows&logoColor=white)
