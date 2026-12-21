@@ -737,72 +737,189 @@ def lifebuoy(t):
     spark(t, 366, 180, 134, 34, parent=ring_)
 
 
-@trophy("last_seed")
+# ---- the last seed ---------------------------------------------------------------------------------------
+
+# ---- the last seed ---------------------------------------------------------------------------------------
+
+@trophy("last_seed", fit=(0.9, (250, 498)))
 def cloche(t):
-    ground(t, y=482, r=160)
-    back = t.layer("glow", pivot=(256, 270), s=B(lambda f: (100 + 7 * math.sin(TAU * 2 * f / END),) * 2, 6))
-    glow(back, (256, 270), 222, "#7dffb0", 0.42)
-    base = t.layer("base")
-    plinth(base, 256, 436, 336, 30, enamel("#6a3f7a"), k=0.17, r=10)
-    plinth(base, 256, 420, 304, 18, GOLD, k=0.17, r=4)
-    g = t.layer("glass back")
-    dome = join(Path([(116, 412, 116, 412, 116, 300)], False), Path([(116, 190, 116, 250, 116, 92), (256, 62, 180, 62, 332, 62), (396, 190, 396, 92, 396, 250), (396, 412, 396, 300, 396, 412)], False),
+    """The bud lifts its glass, leans out, opens into a flower of light and gives its pollen away; then the glass
+    comes down and rings."""
+    lift, out, open_, throw, close, back, land = 24, 44, 50, 63, 104, 116, 134
+    shadow_of(t, 484, 172)
+    base = t.layer("base", pivot=(256, 484), s=B(lambda f: (100 + 2.5 * settle(f, land, 1, 16, 0.10) * calm(f), 100 - 5 * settle(f, land, 1, 16, 0.10) * calm(f)), 2))
+    plinth(base, 256, 438, 344, 30, enamel("#6f3f8c"), k=0.17, r=10)
+    plinth(base, 256, 420, 306, 18, GOLD, k=0.17, r=4)
+    base.fill(ell(256, 420, 132, 21), lin((124, 404), (388, 436), "#7a3f0a", "#b8701a", "#8a4a0e"))
+
+    # The glass hinges on the right edge of its foot. It trembles, flies open, hovers, and drops.
+    turn = keyed((0, 0), (lift, 0, "out"), (lift + 14, 32.5), (lift + 28, 27.5), (lift + 42, 31), (close - 4, 29.5), (close + 7, 33, "in"), (land, 0, "out"), (land + 7, 4.5, "in"), (land + 14, 0, "out"),
+                 (land + 19, 1.5, "in"), (land + 24, 0), (END, 0))
+    rise = keyed((0, 0), (lift, 0, "out"), (lift + 15, 32), (lift + 28, 23), (lift + 42, 28), (close - 4, 24), (close + 7, 30, "in"), (land, 0), (END, 0))
+    press = (lambda f: 0.03 * during(f, 8, lift + 4, 10) - 0.04 * during(f, lift + 1, lift + 14, 6) + 0.045 * settle(f, land, 1, 15, 0.10) * calm(f))
+    shake = (lambda f: math.sin(f * 0.72) * during(f, 10, lift + 3, 10))
+    glass = pose(t, "glass", None, (400, 424), d=lambda f: (-0.55 * rise(f), -rise(f)), r=lambda f: turn(f) + 0.9 * shake(f), squash=press)
+
+    dome = join(Path([(116, 412, 116, 412, 116, 300)], False), Path([(116, 196, 116, 250, 116, 104), (256, 70, 184, 70, 328, 70), (396, 196, 396, 104, 396, 250), (396, 412, 396, 300, 396, 412)], False),
                 arc(256, 412, 140, 24, 0, 180, 6))
-    g.fill(dome, lin((116, 60), (396, 430), (0, "#c8fff0", 0.34), (0.5, "#4ad6b0", 0.10), (1, "#c8fff0", 0.26)))
-    g.stroke(arc(256, 412, 140, 24, 180, 360, 6), "#a6f3e0", 5, o=60)
-    soil = enamel("#7a4a2c")
+    far = t.layer("glass back", glass)
+    far.fill(dome, lin((116, 80), (396, 430), (0, "#d6fbff", 0.26), (0.45, "#4fa9cf", 0.08), (1, "#bff3ff", 0.22)))
+    far.stroke(arc(256, 416, 143, 25, 180, 360, 6), GOLD.dark, 14)
+    far.stroke(arc(256, 416, 143, 25, 180, 360, 6), lin((112, 0), (400, 0), *[mix(c, GOLD.lo, 0.4) for c in GOLD.fill[:6]]), 6)
+
+    # Light gathers in the bud, beats twice, and floods out as it opens.
+    blaze = keyed((0, 0.55), (8, 0.5), (14, 0.85), (19, 0.6), (26, 1.0), (33, 0.8), (open_, 0.9, "out"), (throw, 1.75), (throw + 22, 1.35), (close, 1.2), (close + 16, 0.6), (land, 0.5, "out"), (land + 7, 1.0), (land + 24, 0.55), (END, 0.55))
     m = t.layer("mound")
-    p = spline((170, 420, 0), (196, 396), (256, 380), (316, 396), (342, 420, 0), (256, 434))
+    soil = enamel("#7a4a2c")
+    p = spline((160, 424, 0), (190, 398), (256, 380), (322, 398), (352, 424, 0), (256, 438))
     m.stroke(p, soil.dark, 14)
     body(m, p, soil, ang=80, w=5, edge=5)
-    for x, y in ((214, 408), (250, 400), (292, 410), (270, 418)):
-        m.fill(ell(x, y, 6, 3.6), "#b07c52", o=85)
-    breath = (lambda f: math.sin(TAU * 2 * f / END))
-    plant = t.null("plant", pivot=(256, 404), r=B(lambda f: 3.2 * math.sin(TAU * f / END), 6), s=B(lambda f: (100 - 1.2 * breath(f), 100 + 1.6 * breath(f)), 6))
-    st = t.layer("stem", plant)
-    s = spline((256, 404), (264, 350), (248, 296), (256, 246), closed=False)
-    st.stroke(s, LEAF.dark, 26)
-    st.stroke(s, lin((246, 246), (268, 400), "#b6ff8a", "#57c84a", "#2f8f3a"), 13)
-    for side, y, l_, w, a, ph in ((1, 340, 96, 58, 62, 0.1), (-1, 316, 104, 62, -60, 0.3)):
-        lf = t.layer("leaf", plant, pivot=(256, y), r=B(lambda f, side=side, ph=ph: side * 4 * math.sin(TAU * (2 * f / END + ph)), 5))
-        big_leaf(lf, 256 + side * 2, y, l_, w, a, curl=side * 0.1)
-    # The last seed itself, a drop of light at the tip.
-    halo = t.layer("seed light", plant, pivot=(256, 210), s=B(lambda f: (100 + 14 * breath(f),) * 2, 5))
-    glow(halo, (256, 206), 108, "#fff3a0", 0.95)
-    for side in (-1, 1):
-        petals = t.layer("golden husk", plant, pivot=(256, 248), r=B(wave(side * 9, 2, 0.2), 3))
-        for j in range(2):
-            p = leaf(256, 248, side * (38 + j * 26), 95 - 22 * j, 32 - 6 * j)
-            body(petals, p, GOLD, w=6, edge=4)
-    sd = t.layer("seed", plant, pivot=(256, 236), r=B(lambda f: 5 * math.sin(TAU * f / END + 1), 6))
-    seed = Path([(256, 152, 250, 164, 262, 164), (294, 214, 294, 186, 294, 240), (256, 254, 280, 254, 232, 254), (218, 214, 218, 240, 218, 186)])
-    gold = enamel("#ffc531")
-    sd.stroke(seed, "#9a5a08", 15)
-    body(sd, seed, gold, w=5, edge=6)
-    sd.fill(seed, rad((246, 206), 56, (0, "#ffffff", 0.95), (0.5, "#fff6b8", 0.4), (1, "#fff6b8", 0)), o=B(lambda f: 75 + 25 * breath(f), 5))
-    sd.stroke(spline((256, 166), (262, 206), (256, 244), closed=False), "#b8720e", 5, o=70)
-    for i in range(9):
-        t0 = (i * 37) % 112
-        x = 180 + (i * 59) % 152
-        y = 372 - (i * 31) % 90
-        mote(t, [(x, y), (x + 12 * math.sin(i), y - 44), (x - 10 * math.cos(i), y - 90), (x + 8, y - 132)], t0, t0 + 66, 4.5 + i % 3, ("#fff3a0", "#b8ffcf", "#ffffff")[i % 3])
-    f = t.layer("glass")
-    f.stroke(dome, "#1f7f74", 15, o=70)
-    f.stroke(dome, lin((116, 60), (396, 430), "#eafffa", "#8fe9d8", "#5fcdbb", "#d8fff6"), 8)
-    f.stroke(Path([(142, 372, 142, 372, 142, 290), (142, 200, 142, 240, 142, 152), (186, 106, 158, 120, 186, 106)], False), "#ffffff", 13, o=75)
-    f.stroke(Path([(206, 96, 206, 96, 214, 92), (232, 88, 224, 89, 232, 88)], False), "#ffffff", 12, o=75)
-    f.stroke(Path([(372, 390, 372, 390, 372, 320), (372, 250, 372, 280, 372, 250)], False), "#ffffff", 7, o=45)
-    for a, b in ((26, 72), (118, 162)):
-        shine(f, dome, dome.bbox(), a, b, 0.42)
-    knob = ell(256, 46, 19)
-    neck = rrect(244, 54, 24, 16, 5)
+    for x, y in ((206, 412), (246, 402), (300, 412), (274, 420)):
+        m.fill(ell(x, y, 6, 3.6), "#b98658", o=85)
+    # The stem goes through a handful of poses: up; ducked; out under the rim of the glass; up again in front of it,
+    # in flower; and home. Each is (x, y of the two bends, x, y of the head, its turn).
+    rest, duck, tall = (268, 354, 244, 304, 256, 250, 0), (276, 366, 264, 318, 266, 272, 9), (262, 350, 250, 296, 254, 238, -4)
+    peek, bloomed = (246, 330, 184, 322, 126, 305, -76), (206, 384, 150, 316, 170, 246, -17)
+
+    def moves(*keys):
+        parts_ = [keyed(*((k[0], k[1][i], *k[2:]) for k in keys)) for i in range(7)]
+        return lambda f: tuple(p(f) for p in parts_)
+    stand = moves((0, rest), (7, rest), (lift - 6, duck), (lift + 4, tall, "in"), (out + 2, peek, "io"), (throw - 5, (222, 392, 160, 334, 158, 272, -36), "in"), (throw + 3, (200, 378, 146, 306, 176, 230, -8), "out"),
+                  (throw + 15, bloomed), (throw + 27, (204, 382, 148, 312, 168, 240, -21)), (close - 4, bloomed), (back - 1, peek), (back + 12, (274, 356, 262, 304, 268, 246, 14)), (land, tall, "out"), (land + 7, duck), (land + 18, tall), (land + 30, rest), (END, rest))
+
+    def stalk(f, k0=0.0):
+        """The stem at frame f, from k0 of its length to the head."""
+        x1, y1, x2, y2, x3, y3, _ = stand(f)
+        p = [(256, 410), (x1, y1), (x2, y2), (x3, y3)]
+        if k0:
+            q = [[a[i] + (b[i] - a[i]) * k0 for i in (0, 1)] for a, b in zip(p, p[1:])]
+            r = [[a[i] + (b[i] - a[i]) * k0 for i in (0, 1)] for a, b in zip(q, q[1:])]
+            u = [r[0][i] + (r[1][i] - r[0][i]) * k0 for i in (0, 1)]
+            p = [u, r[1], q[2], p[3]]
+        return Path([(*p[0], *p[0], *p[1]), (*p[3], *p[2], *p[3])], False)
+
+    def stem(ip, op, k0=0.0):
+        st = t.layer("stem", ip=ip, op=op)
+        m = Sparse(lambda f: stalk(f, k0), 0.8, ip, op)
+        st.stroke(m, LEAF.dark, 27, cap=2 if not k0 else 1)
+        st.stroke(m, "#46b944", 14, cap=2 if not k0 else 1)
+        st.stroke(Sparse(lambda f: stalk(f, k0).move(-3, -1), 0.8, ip, op), LEAF.hi, 4, o=75, cap=2 if not k0 else 1)
+
+    stem(0, END)
+    for side, k, l_, w, a, late in ((1, 0.36, 98, 58, 60, 4), (-1, 0.50, 106, 62, -58, 0)):
+        def foot(f, k=k):
+            return stalk(f, k).pts[0][:2]
+
+        def swing(f, side=side, late=late):
+            # Leaves are heavy: they come after the stem and swing on when it stops.
+            g = f - 3 - late
+            tilt = 0.55 * stand(max(0, g))[6]
+            return (side * 3 * math.sin(TAU * (2 * f / END + late * 0.05)) + clamp(tilt, -30, 30) + side * (12 * during(f, 8, lift + 8, 14) - 20 * during(g, out, close + 8, 14)
+                    - 10 * settle(g, throw, 1, 22, 0.07) * calm(f) + 11 * settle(g, land, 1, 18, 0.08) * calm(f)))
+        x, y = foot(0)
+        lf = t.layer("leaf", pivot=(x, y), d=B(lambda f, foot=foot, x=x, y=y: (foot(f)[0] - x, foot(f)[1] - y), 2), r=B(swing, 2))
+        big_leaf(lf, x + side * 2, y, l_, w, a, curl=side * 0.1)
+
+    # The flower: rows of petals that stand shut round the seed and fall open one row after another.
+    bloom = keyed((0, 0), (8, 0), (lift - 4, -0.10), (open_, 0.02), (throw - 5, 0.34, "in"), (throw + 3, 1.12, "out"), (throw + 14, 0.93), (throw + 26, 1.02), (close - 3, 1), (back - 2, 0.0), (back + 6, 0.05), (land + 8, -0.05), (land + 20, 0), (END, 0))
+    pale, deep = ("#ff9d1c", "#ffd23f", "#fff3a6", "#fffce0"), ("#f07d0c", "#ffb51f", "#ffdc5c", "#fff2b0")
+
+    def flower(ip, op):
+        whip = (lambda f: 8 * settle(f, throw, 1, 24, 0.07) * smooth((f - throw) / 4) * (1 - smooth((f - close) / 10)) + 3 * math.sin(TAU * f / END + 1))
+        head = t.null("head", pivot=(0, 0), d=Few(lambda f: stand(f)[4:6], 0.5, ip, op), r=Few(lambda f: stand(f)[6] + whip(f), 0.4, ip, op))
+        warm = t.layer("light", head, pivot=(0, -34), ip=ip, op=op, s=Few(lambda f: (100 * (0.5 + 0.5 * blaze(f)),) * 2, 1, ip, op), o=Few(lambda f: min(100, 72 * blaze(f)), 1, ip, op))
+        glow(warm, (0, -34), 160, "#ffe066", 0.95)
+
+        def petal(shut, wide, l_, w_, small, paint, late=0, big_=1.0):
+            """One petal: `shut` and `wide` are its angles, `small` and `big_` its size shut and open."""
+            def q(f):
+                return bloom(max(0.0, f - late))
+            g = t.layer("petal", head, pivot=(0, 0), ip=ip, op=op, r=Few(lambda f: lerp(shut, wide, q(f)), 0.5, ip, op),
+                        s=Few(lambda f: (100 * lerp(small, big_, clamp(q(f), -0.2, 1.15)),) * 2, 0.6, ip, op))
+            shape = Path([(0, 4, -w_ * 0.5, -l_ * 0.10, w_ * 0.5, -l_ * 0.10), (w_ * 0.56, -l_ * 0.56, w_ * 0.60, -l_ * 0.30, w_ * 0.50, -l_ * 0.80), (0, -l_, w_ * 0.16, -l_ * 0.95, -w_ * 0.16, -l_ * 0.95),
+                          (-w_ * 0.56, -l_ * 0.56, -w_ * 0.50, -l_ * 0.80, -w_ * 0.60, -l_ * 0.30)])
+            g.stroke(shape, "#b0560a", 14)
+            g.fill(shape, lin((0, 0), (0, -l_), *paint))
+            g.fill(Path(shape.pts[:3], True), "#c96a08", o=18)
+            g.stroke(shape.inset(5), lin((-w_ * 0.5, -l_), (w_ * 0.3, 0), (0, "#ffffff", 0.95), (0.55, "#fff6c0", 0.35), (1, "#fff6c0", 0)), 4)
+            g.stroke(spline((0, -l_ * 0.12), (0, -l_ * 0.5), (0, -l_ * 0.82), closed=False), "#d9820f", 3.5, o=60)
+        for a, b, late in ((-16, -38, 2), (16, 38, 3)):
+            petal(a, b, 132, 72, 0.62, deep, late)
+        petal(0, 0, 138, 70, 0.62, deep, 1)
+        for a, b, late in ((-34, -76, 1), (34, 76, 2)):
+            petal(a, b, 122, 66, 0.70, deep, late)
+        # The seed itself: it sinks into the open flower and blazes there.
+        sd = t.layer("seed", head, pivot=(0, 0), ip=ip, op=op, s=Few(lambda f: (100 - 22 * clamp(bloom(f), -0.3, 1.1), 100 - 42 * clamp(bloom(f), -0.3, 1.1)), 0.5, ip, op))
+        seed = Path([(0, -102, -7, -88, 7, -88), (41, -38, 41, -66, 41, -10), (0, 6, 25, 6, -25, 6), (-41, -38, -41, -10, -41, -66)])
+        sd.stroke(seed, "#9a5a08", 15)
+        body(sd, seed, enamel("#ffc531"), w=5, edge=6)
+        sd.fill(seed, rad((-10, -42), 62, (0, "#ffffff", 0.95), (0.5, "#fff6b8", 0.45), (1, "#fff6b8", 0)), o=Few(lambda f: min(100, 85 * blaze(f)), 2, ip, op))
+        sd.stroke(spline((0, -86), (6, -44), (0, -4), closed=False), "#b8720e", 5, o=70)
+        sd.stroke(spline((-22, -60), (-28, -42), (-24, -22), closed=False), "#ffffff", 7, o=90)
+        for a, b, late in ((-52, -114, 0), (52, 114, 1)):
+            petal(a, b, 96, 54, 0.78, pale, late, 1.12)
+        for a, b, late in ((-26, -152, 0), (26, 152, 1)):
+            petal(a, b, 74, 46, 0.72, pale, late, 1.2)
+        # The light in its heart, and the threads that carry the pollen.
+        heart = t.layer("heart", head, pivot=(0, -8), ip=ip, op=op, s=Few(lambda f: (100 * max(0.0, bloom(f)),) * 2, 1, ip, op))
+        glow(heart, (0, -26), 66, "#fff9d8", 0.95)
+        for i in range(9):
+            a = math.radians(-90 + 25 * (i - 4))
+            tip = ((56 + 9 * (i % 2)) * math.cos(a), -14 + (56 + 9 * (i % 2)) * math.sin(a))
+            heart.stroke(poly((0, -10), tip, closed=False), "#ffffff", 3.5, o=90)
+            heart.fill(ell(*tip, 7.5), "#e0820c")
+            heart.fill(ell(*tip, 5.2), "#fffbe0")
+
+    flower(0, out + 2)
+    flower(back, END)
+
+    # The glass in front. Thick at its edges, thin in the middle, with the window of the room in it.
+    g = t.layer("glass", glass)
+    g.stroke(dome.inset(13), lin((116, 80), (396, 420), (0, "#e6fdff", 0.30), (0.5, "#7fd4ee", 0.14), (1, "#e6fdff", 0.26)), 20)
+    g.stroke(dome, "#27738c", 13, o=88)
+    g.stroke(dome, lin((116, 60), (396, 430), "#ffffff", "#a5eaf7", "#62bfdb", "#dcfbff"), 6)
+    pane = Path([(136, 328, 136, 338, 135, 262), (136, 196, 134, 236, 138, 158), (190, 112, 158, 126, 190, 112), (212, 122, 212, 122, 182, 142), (166, 206, 167, 168, 164, 244), (163, 322, 164, 290, 162, 336), (148, 344, 156, 344, 138, 344)])
+    g.fill(pane, lin((150, 112), (150, 334), (0, "#ffffff", 0.82), (0.5, "#ffffff", 0.42), (1, "#ffffff", 0.06)))
+    g.fill(Path([(206, 104, 206, 104, 222, 98), (246, 93, 234, 94, 246, 93), (256, 106, 256, 106, 244, 107), (226, 114, 236, 109, 226, 114)]), "#ffffff", o=80)
+    g.stroke(Path([(136, 350, 136, 350, 136, 366), (138, 384, 137, 376, 138, 384)], False), "#ffffff", 9, o=45)
+    g.fill(Path([(380, 380, 380, 380, 381, 310), (380, 214, 383, 250, 376, 190), (366, 176, 372, 182, 366, 176), (366, 226, 367, 200, 370, 300), (368, 380, 370, 330, 368, 380)]), lin((372, 180), (372, 384), (0, "#ffffff", 0.05), (0.5, "#ffffff", 0.34), (1, "#ffffff", 0.52)))
+    g.fill(poly((250, 420), (330, 84), (362, 104), (296, 424)), lin((310, 90), (270, 424), (0, "#ffffff", 0.14), (0.7, "#ffffff", 0.05), (1, "#ffffff", 0)))
+    for a, b in ((land - 1, land + 28),):
+        # The ring runs up the glass.
+        g.fill(dome, Grad(1, K((a, (256, 440), "out"), (b, (256, 40))), K((a, (256, 330), "out"), (b, (256, -90))), [(0, "#ffffff", 0), (0.4, "#e6fdff", 0.55), (0.6, "#ffffff", 0.75), (0.8, "#e6fdff", 0.2), (1, "#ffffff", 0)]),
+               o=K((a - 1, 0, "hold"), (a, 100), (b, 0)))
+    shine(g, dome, dome.bbox(), 2, 34, 0.4)
+    neck, knob = rrect(243, 60, 26, 18, 5), ell(256, 50, 20)
     for q in (neck, knob):
-        f.stroke(q, GOLD.dark, 14)
-    body(f, neck, GOLD, w=4, edge=0.1, hi=0, lo=0)
-    body(f, knob, GOLD, w=5, edge=4)
-    hoop = join(arc(256, 412, 145, 26, 0, 180, 8), arc(256, 424, 145, 26, 180, 0, 8))
-    f.stroke(hoop, GOLD.dark, 11)
-    f.fill(hoop, lin((112, 412), (400, 440), *round_bands(GOLD)))
-    spark(t, 160, 140, 2, 42)
-    spark(t, 366, 120, 60, 34)
-    spark(t, 352, 426, 122, 40)
+        g.stroke(q, GOLD.dark, 15)
+    body(g, neck, GOLD, w=4, edge=0.1, hi=0, lo=0)
+    body(g, knob, GOLD, w=5, edge=4)
+    hoop = join(arc(256, 412, 146, 26, 0, 180, 8), arc(256, 426, 146, 26, 180, 0, 8))
+    g.stroke(hoop, GOLD.dark, 12)
+    g.fill(hoop, lin((110, 412), (402, 440), *round_bands(GOLD)))
+    g.stroke(arc(256, 414, 144, 25, 20, 160, 6), GOLD.hi, 3, o=90)
+    wink(g, hoop, land, 24, 90, "#fffbe0")
+    # While it is out it stands in front of the glass.
+    stem(out + 2, back, 0.55)
+    flower(out + 2, back)
+
+    # Its pollen: a puff of light, and grains that go up and out on their own.
+    x, y = 168, 214
+
+    def grain(g, i):
+        k = 5 + 2.4 * (i % 3)
+        glow(g, (0, 0), k * 3.1, ("#ffd84a", "#b8ffcf", "#fff0a0")[i % 3], 0.75)
+        g.fill(ell(0, 0, k), "#fffbe0")
+    burst(t, None, (x, y), 22, throw + 1, grain, power=205, up=0.34, spread_=310, dur=66, fall=0.10, seed=21, stagger=0.45, turn=0)
+    for i in range(6):
+        a = math.radians(-150 + 24 * i)
+        far_ = 90 + 26 * (i % 3)
+        t0 = throw + 10 + 5 * i
+        mote(t, [(x + 30 * math.cos(a), y + 30 * math.sin(a)), (x + far_ * 0.6 * math.cos(a) + 14, y + far_ * 0.7 * math.sin(a)), (x + far_ * math.cos(a) - 6, y + far_ * math.sin(a)), (x + far_ * 1.2 * math.cos(a) + 8, y + far_ * 1.15 * math.sin(a) - 14)],
+             t0, t0 + 52, 4.5 + i % 3, ("#fff3a0", "#b8ffcf", "#ffffff")[i % 3])
+    for i, (mx, my, t0) in enumerate(((176, 330, 0), (330, 300, 0), (210, 214, 134), (322, 250, 140), (168, 300, 146))):
+        mote(t, [(mx, my), (mx + 9, my - 28), (mx - 6, my - 58)], t0, t0 + 34, 4.5 + i % 3, ("#fff3a0", "#b8ffcf", "#ffffff")[i % 3])
+    spark(t, 152, 150, 2, 38, dur=26, parent=glass)
+    spark(t, 122, 432, land, 44, dur=38)
+    spark(t, 392, 430, land + 3, 40, dur=38)
+    spark(t, 318, 98, land + 20, 34, dur=30, parent=glass)
