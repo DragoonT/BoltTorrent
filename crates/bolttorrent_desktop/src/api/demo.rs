@@ -3962,8 +3962,12 @@ impl Backend for DemoBackend {
             let t = s.find(hash)?;
             let private = t.t.trackers.iter().any(|x| x.host.ends_with("example.org"));
             Ok(TorrentInfo {
-                comment: private
-                    .then(|| "https://bt.example.org/forum/viewtopic.php?t=6512340".to_owned()),
+                // A private tracker's comment: the page of the release in its forum.
+                comment: private.then(|| {
+                    "https://bt.example.org/forum/viewtopic.php?t=6512340\n\
+                     The description, screenshots and talk are there."
+                        .to_owned()
+                }),
                 created_by: Some(
                     if private {
                         "uTorrent/3.6"

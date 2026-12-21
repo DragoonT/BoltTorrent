@@ -332,6 +332,10 @@ impl DetailsView {
         let footer = (tab == PaneTab::Files)
             .then(|| self.render_files_apply(&t, &p, cx))
             .flatten();
+        // The files' header stays at the top while their lines scroll under it.
+        let pinned = (tab == PaneTab::Files)
+            .then(|| self.files_pinned_head(&t, &p, cx))
+            .flatten();
         // Tabs are switched often: the new one is simply there (the owner's rule: no motion
         // on tab switches).
         let body = div().child(body).into_any_element();
@@ -359,6 +363,7 @@ impl DetailsView {
                             .pb(px(16.))
                             .child(body),
                     )
+                    .children(pinned)
                     .children(crate::views::dialogs::scroll_thumb(&self.scroll, p.line_2)),
             )
             .children(footer)
@@ -760,6 +765,7 @@ impl DetailsView {
         )
         .child(grid)
         .child(self.render_about(t, p, window, cx))
+        .children(self.comment_menu_layer(window, p, cx))
         .into_any_element()
     }
 
@@ -794,7 +800,7 @@ impl DetailsView {
                 }
                 .to_owned(),
             ));
-            comment = i.comment.clone().filter(|c| !c.trim().is_empty());
+            comment = self.comment_text("pane-comment", p, cx);
             about.extend(super::v2::v2_facts(&t.info_hash, i));
         }
         if t.web_seeds > 0 {
@@ -849,8 +855,19 @@ impl DetailsView {
             grid = grid.child(c);
         }
         let mut out = div().flex().flex_col().gap(px(8.)).child(grid);
+        // The comment, the pane's whole width under the facts: a fact's line would cut it.
         if let Some(c) = comment {
-            out = out.child(fact(99, L("Comment", "Комментарий"), c));
+            out = out.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(3.))
+                    .pb(px(4.))
+                    .border_b_1()
+                    .border_color(p.line)
+                    .child(div().text_color(p.text_3).child(L("Comment", "Комментарий")))
+                    .child(div().text_color(p.text).child(c)),
+            );
         }
 
         let h = t.info_hash.clone();
