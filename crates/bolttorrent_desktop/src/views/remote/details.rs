@@ -542,7 +542,7 @@ impl RemoteScreen {
                             .text_size(theme::fs(12.))
                             .text_color(color)
                             .child(div().min_w_0().truncate().child(words::priority(now)))
-                            .child(theme::icon(theme::glyph::CHEVRON_DOWN, 10., p.text_3))
+                            .child(theme::icon(theme::glyph::CHEVRON_DOWN, 12., p.text_3))
                             .child(self.spot(format!("rq-prio-{index}")))
                             .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
                                 let at = this.under(&format!("rq-prio-{index}"), false, ev.position());
@@ -636,7 +636,7 @@ impl RemoteScreen {
                 .text_color(if v > 0 { c } else { p.faint })
                 .map(|d| {
                     if v > 0 {
-                        d.child(theme::svg_icon(icon, 10., c)).child(speed(v))
+                        d.child(theme::svg_icon(icon, 12., c)).child(speed(v))
                     } else {
                         d.child("—")
                     }

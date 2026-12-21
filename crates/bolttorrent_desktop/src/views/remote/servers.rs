@@ -356,7 +356,7 @@ impl RemoteScreen {
                     .gap(px(10.))
                     .text_size(theme::fs(14.))
                     .text_color(p.text)
-                    .child(motion::spinner_in("rq-spin", 18., p.k, cx.reduce_motion()))
+                    .child(motion::spinner_in("rq-spin", 20., p.k, cx.reduce_motion()))
                     .child(match lang() {
                         Lang::En => format!("Connecting to {}…", quoted(name)),
                         Lang::Ru => format!("Подключаемся к {}…", quoted(name)),
@@ -571,7 +571,7 @@ impl RemoteScreen {
                     .child(
                         theme::svg_icon(
                             if loud { "triangle-alert" } else { "info" },
-                            14.,
+                            16.,
                             if loud { p.amber } else { p.text_3 },
                         )
                         .mt(px(1.5)),
@@ -818,7 +818,7 @@ impl RemoteScreen {
                     .flex()
                     .items_center()
                     .gap(px(10.))
-                    .child(theme::svg_icon("lock-keyhole", 18., if c.changed { p.red } else { p.amber }))
+                    .child(theme::svg_icon("lock-keyhole", 20., if c.changed { p.red } else { p.amber }))
                     .child(
                         div()
                             .flex_1()

@@ -192,7 +192,7 @@ impl RemoteScreen {
                     .gap(px(10.))
                     .text_size(theme::fs(14.))
                     .text_color(p.text_2)
-                    .child(motion::spinner_in("rq-list-spin", 18., p.k, cx.reduce_motion()))
+                    .child(motion::spinner_in("rq-list-spin", 20., p.k, cx.reduce_motion()))
                     .child(L("Asking the server for its list…", "Запрашиваем список у сервера…")),
             );
         }

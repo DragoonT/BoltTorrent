@@ -176,7 +176,7 @@ impl RemoteScreen {
             let on = self.sort.by == c;
             let arrow = on.then(|| {
                 let g = if self.sort.desc { glyph::CHEVRON_DOWN } else { glyph::CHEVRON_UP };
-                theme::icon(g, 10., p.text).flex_shrink_0()
+                theme::icon(g, 12., p.text).flex_shrink_0()
             });
             // The arrow stands on the free side: heading and figures keep one edge.
             let (before, after) = if c.right() { (arrow, None) } else { (None, arrow) };
@@ -435,7 +435,7 @@ impl RemoteScreen {
             .justify_center()
             .gap(px(6.))
             .px(px(24.))
-            .child(theme::svg_icon(icon, 28., p.text_3))
+            .child(theme::svg_icon(icon, 24., p.text_3))
             .child(
                 div()
                     .mt(px(6.))

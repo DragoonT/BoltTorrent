@@ -296,7 +296,7 @@ impl RemoteScreen {
                     .rounded(theme::r(8.))
                     .bg(p.raise_2)
                     .text_size(theme::fs(12.5))
-                    .child(theme::svg_icon("file", 14., p.text_3))
+                    .child(theme::svg_icon("file", 16., p.text_3))
                     .child(div().flex_1().min_w_0().truncate().child(name))
                     .child(
                         quiet_icon(SharedString::from(format!("rq-file-out-{i}")), theme::glyph::CLOSE, p)
