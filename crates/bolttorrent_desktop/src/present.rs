@@ -119,6 +119,24 @@ pub fn share_unknown(t: &Torrent) -> bool {
     t.check_waits() || check_paused(t)
 }
 
+/// A time left would mean nothing now: a dash for it, not the ∞ of a download that stands for
+/// want of speed (queued, paused, nobody to download from). Nothing is left (finished, or seeded
+/// through the VPN as it is), its files are checked or moved, it is in error, what it has waits
+/// for a check, or it waits for its session or its turn to be loaded.
+pub fn no_time_left(t: &Torrent) -> bool {
+    t.finished
+        || t.kind == Kind::Air
+        || t.state.on_files()
+        || share_unknown(t)
+        || matches!(
+            t.state,
+            StateName::Error
+                | StateName::Loading
+                | StateName::WaitingNetwork
+                | StateName::WaitingAdapter
+        )
+}
+
 /// A check that reads nothing now, as the details say it: the word, then what follows. The same
 /// words in Tablo's status line and under Classic's bars.
 pub fn check_aside(t: &Torrent) -> Option<(&'static str, &'static str)> {

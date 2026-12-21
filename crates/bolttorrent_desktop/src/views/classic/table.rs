@@ -214,16 +214,11 @@ fn eta(t: &Torrent) -> Option<u64> {
         .filter(|_| t.state == StateName::Downloading && t.down_bps > 0)
 }
 
-/// The time-left cell without an estimate, as the details pane says it: nothing left for a
-/// finished torrent or an Air one, no estimate while it is checked or broken, never at this
-/// rate for a download standing still.
+/// The time-left cell without an estimate, as the details pane says it: a dash where a time
+/// means nothing now ([`crate::present::no_time_left`]), never at this rate for a download
+/// standing still.
 fn no_eta(t: &Torrent) -> &'static str {
-    if t.finished
-        || t.kind == Kind::Air
-        || t.state.on_files()
-        || t.state == StateName::Error
-        || crate::present::share_unknown(t)
-    {
+    if crate::present::no_time_left(t) {
         "—"
     } else {
         "∞"
@@ -2192,6 +2187,35 @@ mod tests {
             cell_text_of(&numbers, Col::Status, &t, "Downloading"),
             ("Downloading".to_owned(), 19.)
         );
+    }
+
+    /// A download that waits for its turn to be loaded, for its session or for its check has no
+    /// time left to tell, as in the details: a dash, not the ∞ of one standing for want of speed.
+    #[test]
+    fn a_download_waiting_for_its_turn_has_no_time_left() {
+        let numbers = HashMap::new();
+        let eta = |state, f: fn(&mut Torrent)| {
+            let mut t = torrent("Freesound", Kind::Intake, state);
+            t.progress_bytes = 41;
+            f(&mut t);
+            cell_text_of(&numbers, Col::Eta, &t, "").0
+        };
+        for state in [StateName::Loading, StateName::WaitingNetwork, StateName::WaitingAdapter] {
+            assert_eq!(eta(state, |_| ()), "—", "{state:?}");
+        }
+        // Waiting for its check, and its check paused midway.
+        assert_eq!(eta(StateName::Checking, |_| ()), "—");
+        let paused_check = |t: &mut Torrent| {
+            t.check = Some(crate::api::CheckRow {
+                phase: crate::api::CheckPhase::Full,
+                file: None,
+            })
+        };
+        assert_eq!(eta(StateName::Paused, paused_check), "—");
+        // Queued, paused, or nobody to download from: never at this rate.
+        for state in [StateName::Queued, StateName::Paused, StateName::Downloading] {
+            assert_eq!(eta(state, |_| ()), "∞", "{state:?}");
+        }
     }
 
     #[test]

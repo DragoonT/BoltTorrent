@@ -506,14 +506,9 @@ impl DetailsView {
         let of = |a: String, b: String| l2(format!("{a} of {b}"), format!("{a} из {b}"));
         let left = match t.eta_secs.filter(|_| t.down_bps > 0) {
             Some(s) => crate::format::eta(s),
-            // Nothing is downloaded while the files are checked or wait for it.
-            None if t.finished
-                || t.kind == Kind::Air
-                || t.state.on_files()
-                || crate::present::share_unknown(t) =>
-            {
-                "—".to_owned()
-            }
+            // Nothing is downloaded while the files are checked or wait for it, nor while it
+            // waits for its turn to be loaded.
+            None if crate::present::no_time_left(t) => "—".to_owned(),
             None => "∞".to_owned(),
         };
         let limit = t
