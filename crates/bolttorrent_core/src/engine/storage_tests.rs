@@ -1196,6 +1196,11 @@ async fn a_choice_the_layout_refuses_is_taken_back() {
             .expect("the engine stopped: a lock it holds was taken again");
         assert!(refused);
     }
+    // The layout never took them apart: the list keeps them at home too.
+    let seed = sh.seed(&hash).unwrap();
+    for i in [1, 2] {
+        assert_eq!(layout.folder_of(i).as_deref(), Some(seed.file_folder(i)), "file {i}");
+    }
 }
 
 /// Review of #1: a file another program holds (no sharing of deletion) is not moved, nothing
