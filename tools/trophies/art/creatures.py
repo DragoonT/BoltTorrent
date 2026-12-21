@@ -460,7 +460,7 @@ def dog(t):
 
         def limb(f, s=s, foot=foot):
             p = foot(f)
-            return whole(spline((256 + s * 35, 344), (256 + s * (35 + 20 * air(f) + 12 * plop(f)), lerp(396, 392, air(f))), p, closed=False))
+            return whole(spline((256 + s * 35, 344), (256 + s * (35 + 20 * air(f) + 12 * plop(f)), lerp(392, 388, air(f))), (p[0], p[1] - 17 * (1 - 0.6 * air(f))), closed=False))
         m = Morph(once(limb), 2)
         b.stroke(m, fur.dark, 62)
         b.stroke(m, lin((220, 330), (300, 450), *fur.fill), 46)
@@ -486,7 +486,7 @@ def dog(t):
 
     def gift(f):
         k = clamp((f - up) / (snap - up)) ** 1.6
-        return lerp(drift_x(f), 256, k), lerp(drift_y(f), 196, k)
+        return lerp(drift_x(f), 256, k), lerp(drift_y(f), 180, k)
 
     # ---- the head, against the sway of the body
     turn = keyed((0, 0), (8, 0), (16, 9), (26, -6), (crouch, 2), (up, 0), (land, 0), (118, 0), (132, 9), (150, 9), (164, 0), (END, 0))
@@ -495,7 +495,7 @@ def dog(t):
                 d=B(lambda f: (0, -1.8 * pant(f) * (1 - during(f, 8, gulp, 5)) - 9 * during(f, 12, crouch, 10) + 10 * during(f, crouch + 2, up + 2, 5) - 12 * during(f, up + 2, snap + 3, 4)
                               + 16 * settle(f, land + 3, 1, 15, 0.12) * calm(f) + 4 * chew(f) + 9 * during(f, gulp - 5, gulp + 5, 4)), 2))
     ears = t.layer("ears", hd)
-    fold = keyed((0, 0), (8, 0), (15, -10), (crouch - 2, -8), (up - 2, 46), (up + 5, 74), (snap, 24), (land - 6, -16), (land + 2, -20, "in"), (land + 8, 104), (land + 16, 62), (land + 24, 84), (land + 34, 40), (gulp + 22, 12), (150, 0), (END, 0))
+    fold = keyed((0, 0), (8, 0), (15, -10), (crouch - 2, -8), (up - 2, 40), (up + 5, 62), (snap, 24), (land - 6, -16), (land + 2, -20, "in"), (land + 8, 70), (land + 16, 34), (land + 24, 54), (land + 34, 28), (gulp + 22, 12), (150, 0), (END, 0))
     for s in (-1, 1):
         def ear(f, s=s, k=1.0, grow=1.0):
             f = max(0.0, f - (1.5 if s < 0 else 0)) if f > 4 else f
@@ -547,7 +547,7 @@ def dog(t):
     cheeks = f2.group(pivot=(256, 214), s=B(lambda f: (100 * (0.7 + 0.3 * during(f, snap, gulp, 4)) + 7 * chew(f), 100 * (0.7 + 0.3 * during(f, snap, gulp, 4)) - 7 * chew(f)), 2), o=B(lambda f: 100 if snap <= f < gulp else 0, 1))
     for s in (-1, 1):
         q = ell(256 + s * 44, 218, 38, 30)
-        cheeks.stroke(q, cream.dark, 8)
+        cheeks.stroke(q, "#d39a5e", 6)
         cheeks.fill(q, rad((256 + s * 38, 208), 44, *cream.fill))
     cheeks.fill(ell(256, 216, 44, 24), cream.fill[1])
     inside = f2.group(o=B(lambda f: 100 if gape(f) > 6 else 0, 1))
@@ -563,8 +563,8 @@ def dog(t):
     f2.fill(spline((256, 170), (286, 177), (280, 196), (256, 207), (232, 196), (226, 177)), "#2a1512")
     f2.fill(ell(246, 181, 10, 5), "#ffffff", o=75)
 
-    treat = t.layer("gift", pivot=(0, 0), ip=4, op=snap + 1, d=B(gift, 2, 4, snap + 1), r=B(lambda f: 20 * math.sin((f - 4) * 0.21) * (1 - smooth((f - up) / 8)), 3, 4, snap + 1),
-                    s=B(lambda f: (100 * smooth((f - 3) / 9) * (1 + 0.06 * math.sin(f * 0.5)) * (1 - 0.55 * smooth((f - snap + 4) / 5)),) * 2, 2, 4, snap + 1))
+    treat = t.layer("gift", pivot=(0, 0), ip=4, op=snap, d=B(gift, 2, 4, snap + 1), r=B(lambda f: 20 * math.sin((f - 4) * 0.21) * (1 - smooth((f - up) / 8)), 3, 4, snap + 1),
+                    s=B(lambda f: (100 * smooth((f - 3) / 9) * (1 + 0.06 * math.sin(f * 0.5)) * (1 - 0.75 * smooth((f - snap + 4) / 5)),) * 2, 2, 4, snap + 1))
     glow(treat, (0, 0), 70, "#ff6f8f", 0.55)
     big = Path([(0, 32, -14, 18, 14, 18), (36, -10, 36, 8, 36, -30), (0, -14, 6, -34, -6, -34), (-36, -10, -36, -30, -36, 8)])
     part(treat, big, enamel("#ff3d63"), w=5, edge=5, skirt=14)
