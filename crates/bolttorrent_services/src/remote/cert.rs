@@ -100,11 +100,24 @@ fn trouble_of(e: &rustls::Error) -> CertTrouble {
             CertTrouble::WrongName
         }
         CertificateError::Revoked => CertTrouble::Revoked,
-        // Windows, for a certificate whose maker the server does not send (CERT_E_CHAINING):
-        // the verifier only passes the system's words on, and its number.
-        other if format!("{other} {other:?}").contains("-2146762486") => CertTrouble::Unknown,
-        other => CertTrouble::Other(other.to_string()),
+        other => trouble_of_number(&format!("{other} {other:?}"))
+            .unwrap_or_else(|| CertTrouble::Other(other.to_string())),
     }
+}
+
+/// Most of what the system says the verifier only passes on, with the system's number.
+fn trouble_of_number(said: &str) -> Option<CertTrouble> {
+    [
+        // Windows: the server does not send the certificate's maker (CERT_E_CHAINING).
+        ("-2146762486", CertTrouble::Unknown),
+        // A Mac, for a certificate the server made itself (errSecNotTrusted).
+        ("-67843", CertTrouble::Unknown),
+        // errSecCertificateExpired, errSecCertificateNotValidYet.
+        ("-67818", CertTrouble::Expired),
+        ("-67819", CertTrouble::NotYetValid),
+    ]
+    .into_iter()
+    .find_map(|(number, trouble)| said.contains(number).then_some(trouble))
 }
 
 impl ServerCertVerifier for Check {
@@ -446,5 +459,10 @@ mod tests {
         assert_eq!(of(CertificateError::NotValidForName), CertTrouble::WrongName);
         assert_eq!(of(CertificateError::Revoked), CertTrouble::Revoked);
         assert!(matches!(of(CertificateError::BadEncoding), CertTrouble::Other(_)));
+        // the system's own words, as the verifier passes them on
+        let mac = "“nas.local” certificate is not trusted: -67843";
+        assert_eq!(trouble_of_number(mac), Some(CertTrouble::Unknown));
+        assert_eq!(trouble_of_number("“nas.local” certificate is expired: -67818"), Some(CertTrouble::Expired));
+        assert_eq!(trouble_of_number("something else: -67800"), None);
     }
 }
