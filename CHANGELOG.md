@@ -15,6 +15,8 @@ items into the signed update file. -->
 
 - A long start says how far it got: while a big list of downloads loads, the title bar, the status bar, the tray icon and the Web API (`bolt_loading` in `transfer/info`) show "Loading torrents 1250 / 3163" instead of a bare "Starting".
 
+- Checks wait their turn in a line you can see: a download waiting for its check says "Waiting for check" (`checkingResumeData` in the Web API), the ones you add, recheck or start are checked first, then the ones with saved check data, and "Check first" in a download's menu moves one up. How many are checked at once is a setting (Settings → Advanced → Checking files, 1 to 4, and `max_active_checking_torrents` in the Web API, which now says the real number).
+
 ### Fixed
 
 - While a big list of downloads loads, the window and the Web API no longer freeze on the first second of the start, and seeding through the VPN starts first instead of waiting for every download.

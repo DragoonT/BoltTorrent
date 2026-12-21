@@ -177,6 +177,14 @@ enum Step {
 impl Shared {
     async fn pause_many(&self, which: Which, paused: bool) -> anyhow::Result<Batch> {
         let _guard = self.op_lock.lock().await;
+        // Started by name: if it still has to check its files, that check comes next.
+        if !paused {
+            match &which {
+                Which::One(hash) => self.check_soon(hash),
+                Which::Picked(hashes) => hashes.iter().for_each(|h| self.check_soon(h)),
+                Which::All(_) => {}
+            }
+        }
         let sessions = self.view.lock().sessions.clone();
         for kind in [Kind::Air, Kind::Intake] {
             if let Some(session) = sessions.get(kind) {

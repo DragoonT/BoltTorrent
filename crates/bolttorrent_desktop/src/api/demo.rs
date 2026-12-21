@@ -3607,6 +3607,20 @@ impl Backend for DemoBackend {
         self.now(|s| Ok(s.each(hashes, |s, h| s.recheck(h))))
     }
 
+    fn check_first(&self, hashes: Vec<String>) -> Call<()> {
+        // The demo has no line of checks: one waiting starts its check at once.
+        self.now(|s| {
+            for h in &hashes {
+                let t = s.find(h)?;
+                if t.t.check_waits() {
+                    t.t.check_fraction = Some(0.0);
+                }
+            }
+            s.emit();
+            Ok(())
+        })
+    }
+
     fn remove_many(&self, hashes: Vec<String>, delete_files: bool) -> Call<Batch> {
         self.now(|s| Ok(s.each(hashes, |s, h| s.remove(h, delete_files))))
     }

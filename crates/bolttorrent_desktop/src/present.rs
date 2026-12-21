@@ -31,6 +31,7 @@ pub fn state_word(t: &Torrent) -> &'static str {
     match t.state {
         StateName::Seeding if t.kind == Kind::Intake => L("seeding", "раздаётся"),
         StateName::Seeding => L("sharing", "отдаёт"),
+        StateName::Checking if t.check_waits() => L("waiting for check", "ждёт проверки"),
         StateName::Checking => L("checking", "проверка"),
         StateName::Moving => L("moving files", "перенос файлов"),
         StateName::Downloading => L("downloading", "качается"),
@@ -113,6 +114,13 @@ pub fn line(t: &Torrent, queue_no: Option<u32>) -> String {
                 || L("error", "ошибка").to_owned(),
                 |e| after_colon(&engine_text(e)),
             );
+        }
+        StateName::Checking if t.check_waits() => {
+            return L(
+                "waiting for its check · a few at a time",
+                "ждёт проверки файлов · проверяются по нескольку",
+            )
+            .to_owned();
         }
         StateName::Checking => {
             let p = percent(t.check_fraction.unwrap_or(0.0) as f64);

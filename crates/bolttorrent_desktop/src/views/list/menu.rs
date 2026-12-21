@@ -65,6 +65,8 @@ pub enum RowAct {
     CopyPath,
     /// The BEP 52 info hash of a v2 or hybrid torrent.
     CopyHashV2,
+    /// A download waiting for its check gets the next free one (issue #10).
+    CheckFirst,
 }
 
 /// "Copy ›" (qBittorrent 5.3): name, info hashes v1 and v2, magnet link, comment, content
@@ -523,6 +525,17 @@ pub fn row_menu(t: &Torrent, kind: Kind) -> Vec<Entry> {
         ),
         Entry::Sep,
     ]);
+    if t.check_waits() {
+        // Before the separator: beside "Check files", where one looks for it.
+        items.insert(
+            items.len() - 1,
+            Entry::Item(row(
+                L("Check first", "Проверить первым"),
+                glyph::RECHECK,
+                RowAct::CheckFirst,
+            )),
+        );
+    }
     let list = |g: char, act: RowAct| hinted(submenu_title(act), g, act, "›");
     if in_queue(t) {
         items.push(list(glyph::QUEUE, RowAct::QueueMenu));
@@ -876,6 +889,29 @@ mod tests {
         let air = torrent("a", Kind::Air, StateName::Seeding);
         let more = submenu(&air, RowAct::MoreMenu).unwrap();
         assert!(item(&more, RowAct::Sequential).is_none());
+    }
+
+    /// A download waiting for its check offers to go first, beside "Check files"; one being
+    /// checked or not checked at all does not (issue #10).
+    #[test]
+    fn a_download_waiting_for_its_check_can_go_first() {
+        let _g = TEST_LOCK.lock();
+        set_lang(Lang::En);
+        let mut t = torrent("x", Kind::Intake, StateName::Checking);
+        assert!(t.check_waits());
+        let menu = row_menu(&t, Kind::Intake);
+        let first = item(&menu, RowAct::CheckFirst).expect("waiting: it can go first");
+        assert_eq!(first.label, "Check first");
+        let at = |act| {
+            menu.iter()
+                .position(|e| matches!(e, Entry::Item(i) if i.pick == Pick::Row(act)))
+                .unwrap()
+        };
+        assert_eq!(at(RowAct::CheckFirst), at(RowAct::Check) + 1);
+        t.check_fraction = Some(0.3);
+        assert!(item(&row_menu(&t, Kind::Intake), RowAct::CheckFirst).is_none());
+        let seeding = torrent("s", Kind::Intake, StateName::Seeding);
+        assert!(item(&row_menu(&seeding, Kind::Intake), RowAct::CheckFirst).is_none());
     }
 
     #[test]

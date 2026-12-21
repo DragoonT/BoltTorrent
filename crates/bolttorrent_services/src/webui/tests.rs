@@ -896,6 +896,17 @@ async fn add_list_filter_sync_and_change_torrents() {
     assert_eq!(s.download_limit_kib, Some(2000));
     assert_eq!(t.get("transfer/downloadLimit").await.1, "2048000");
 
+    // The checks at once: the real number, set through the same key; qBittorrent's -1 ("no
+    // limit") is the most BoltTorrent runs.
+    assert_eq!(prefs["max_active_checking_torrents"], 3);
+    for (sent, kept) in [(2, 2), (-1, 4), (0, 1)] {
+        let json = format!(r#"{{"max_active_checking_torrents": {sent}}}"#);
+        assert_eq!(t.post("app/setPreferences", &[("json", &json)]).await.0, 200);
+        let s = t.state.engine.snapshot().settings.clone();
+        assert_eq!(s.behaviour.max_checking, kept, "{sent}");
+        assert_eq!(t.json("app/preferences").await["max_active_checking_torrents"], kept);
+    }
+
     // removed torrents show up as removed in the next delta
     let before = t.json("sync/maindata?rid=0").await["rid"].as_u64().unwrap();
     assert_eq!(

@@ -88,6 +88,8 @@ pub trait Backend: Send + Sync + 'static {
     fn pause_all(&self, kind: Option<Kind>, paused: bool) -> Call<Batch>;
     fn recheck(&self, hash: &str) -> Call<()>;
     fn recheck_many(&self, hashes: Vec<String>) -> Call<Batch>;
+    /// "Check first": downloads waiting for their check get the next free ones.
+    fn check_first(&self, hashes: Vec<String>) -> Call<()>;
     fn remove_many(&self, hashes: Vec<String>, delete_files: bool) -> Call<Batch>;
     fn set_files(&self, hash: &str, files: Vec<u32>) -> Call<()>;
     fn move_in_queue(&self, hash: &str, pos: u32) -> Call<()>;

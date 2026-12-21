@@ -247,6 +247,10 @@ impl Backend for LiveBackend {
         self.call(async move |s| s.recheck_many(hashes).await)
     }
 
+    fn check_first(&self, hashes: Vec<String>) -> Call<()> {
+        self.call(async move |s| s.check_first(hashes).await)
+    }
+
     fn remove_many(&self, hashes: Vec<String>, delete_files: bool) -> Call<Batch> {
         self.call(async move |s| s.remove_many(hashes, delete_files).await)
     }
@@ -1021,6 +1025,8 @@ fn torrent(t: &core::TorrentRow, content: &str) -> Torrent {
         SeedState::WaitingAdapter => (StateName::WaitingAdapter, None),
         SeedState::WaitingNetwork => (StateName::WaitingNetwork, None),
         SeedState::Checking { fraction } => (StateName::Checking, Some(fraction)),
+        // Under "Checking", with no fraction yet: `Torrent::check_waits`.
+        SeedState::CheckWaiting => (StateName::Checking, None),
         SeedState::Moving { fraction } => (StateName::Moving, Some(fraction)),
         SeedState::Seeding => (StateName::Seeding, None),
         SeedState::Downloading => (StateName::Downloading, None),

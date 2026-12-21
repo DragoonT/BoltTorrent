@@ -691,6 +691,13 @@ pub(crate) fn run<V: 'static>(
         RowAct::Options => model.update(cx, |m, cx| m.open_options(h, cx)),
         RowAct::Rename => model.update(cx, |m, cx| m.rename_torrent(h, cx)),
         RowAct::OpenFolder => reveal(model, &t, cx),
+        RowAct::CheckFirst => {
+            let list = hashes(&|x| x.check_waits());
+            if !list.is_empty() {
+                let what = L("Couldn't move the check up", "Не удалось поднять проверку");
+                call(model, what, |b| b.check_first(list), cx).detach();
+            }
+        }
         RowAct::Check => {
             let list = hashes(&|_| true);
             let what = L("Couldn't start the check", "Не удалось начать проверку");

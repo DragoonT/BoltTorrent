@@ -1009,6 +1009,12 @@ pub struct LogLine {
 }
 
 impl Torrent {
+    /// Its files wait for their check: only a few downloads are checked at once (the engine's
+    /// `CheckWaiting`). Shown under "Checking", without a percent.
+    pub fn check_waits(&self) -> bool {
+        self.state == StateName::Checking && self.check_fraction.is_none()
+    }
+
     /// Match an already validated prefix of the v1 or v2 info hash (BEP 52).
     pub(crate) fn hash_prefix(&self, q: &str) -> bool {
         let prefix = |h: &str| h.get(..q.len()).is_some_and(|p| p.eq_ignore_ascii_case(q));
