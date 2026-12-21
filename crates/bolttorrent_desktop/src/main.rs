@@ -53,6 +53,7 @@ mod input_tests;
 
 use std::{ffi::OsString, path::Path, sync::Arc, time::Duration};
 
+use anyhow::Context as _;
 use bolttorrent_core::{Config, SystemProbe};
 use bolttorrent_services::{Logging, Services, update::Relaunch};
 
@@ -119,10 +120,11 @@ fn main() {
         match run_live(args) {
             Ok(code) => code,
             Err(e) => {
+                let text = keys::shown(&format!("{e:#}"));
                 if silent {
-                    eprintln!("{e:#}");
+                    eprintln!("{text}");
                 } else {
-                    sys::fatal(&format!("{e:#}"));
+                    sys::fatal(&text);
                 }
                 1
             }
@@ -253,24 +255,19 @@ fn run_live(mut args: cli::Args) -> anyhow::Result<i32> {
     {
         return Ok(0);
     }
-    // The classic/Tauri windows use this lock for the same seed list. One that has just closed lets
-    // go of it a moment after it has given its place away.
-    let key = data_dir.to_string_lossy().into_owned();
-    let alone = (0..50).any(|i| {
-        if i > 0 {
-            std::thread::sleep(Duration::from_millis(100));
-        }
-        bolttorrent_services::sys::single_instance(&key)
-    });
-    anyhow::ensure!(
-        alone,
-        "{}: {}",
-        i18n::L(
-            "Another BoltTorrent window already uses this data folder",
-            "Эту папку данных уже использует другое окно BoltTorrent",
-        ),
-        data_dir.display()
-    );
+    // The classic/Tauri windows take this lock for the same seed list. One that has
+    // just closed lets go of it a moment after it has given its place away.
+    let _folder = bolttorrent_services::sys::take_folder(&data_dir, Duration::from_secs(5))
+        .with_context(|| {
+            format!(
+                "{}: {}",
+                i18n::L(
+                    "Another BoltTorrent already uses this data folder",
+                    "Эту папку данных уже использует другой BoltTorrent",
+                ),
+                data_dir.display()
+            )
+        })?;
 
     let logging = Logging::install(&bolttorrent_services::saved_log_level(&data_dir));
     if !args.offscreen {

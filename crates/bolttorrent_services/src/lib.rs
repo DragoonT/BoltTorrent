@@ -21,6 +21,7 @@ pub mod linux;
 mod mailer;
 mod netx;
 mod i2p;
+pub mod launch;
 mod notify;
 mod peerinfo;
 mod pieces;
