@@ -761,7 +761,22 @@ impl DetailsView {
                     Some(Explain::new("pane-avail", &[Term::Availability], p)),
                     avail_bar,
                     two(avail),
-                )),
+                ))
+                .children(crate::present::check_now(t).map(|(word, what)| {
+                    // Issue #9: the file the check reads now, under the bar of how far it is.
+                    let line = format!("{word}: {what}");
+                    div()
+                        .id("pane-check-file")
+                        .debug_selector(|| "pane-check-file".to_owned())
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .min_w_0()
+                        .text_color(p.text_2)
+                        .child(theme::svg_icon("scan-search", 16., p.amber).flex_shrink_0())
+                        .child(div().min_w_0().truncate().child(line.clone()))
+                        .tooltip(ui::tip(line))
+                })),
         )
         .child(grid)
         .child(self.render_about(t, p, window, cx))

@@ -547,6 +547,7 @@ pub(crate) mod tests {
             share_action: crate::api::ShareAction::Stop,
             auto_tmm: false,
             info_hash_v2: None,
+            check: None,
         }
     }
 

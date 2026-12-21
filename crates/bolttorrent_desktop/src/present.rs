@@ -1,7 +1,7 @@
 //! How a torrent reads in the list: its colour and its one-line story (ui/src/app/present.ts).
 
 use crate::{
-    api::{ContentHint, EngineEvent, EventKind, Kind, Loading, StateName, Torrent},
+    api::{CheckPhase, ContentHint, EngineEvent, EventKind, Kind, Loading, StateName, Torrent},
     format::{bytes, count, duration, percent, ratio},
     i18n::{L, Lang, lang},
     theme::glyph,
@@ -100,6 +100,31 @@ fn l2(en: String, ru: String) -> String {
         Lang::En => en,
         Lang::Ru => ru,
     }
+}
+
+/// Issue #9: what the check of the files reads now, as the details say it: the word, then the
+/// file and how far into it («Checking» · «Episode 3.mkv, 1.2 GB of 4.0 GB»). A quick check of
+/// the saved progress reads a few pieces of each file: it counts them. None while nothing is read.
+pub fn check_now(t: &Torrent) -> Option<(&'static str, String)> {
+    let c = t.check.as_ref().filter(|_| t.state == StateName::Checking)?;
+    let f = c.file.as_ref()?;
+    let name = f.path.last().cloned().unwrap_or_default();
+    Some(match c.phase {
+        CheckPhase::Quick { done, total } => (
+            L("Quick check", "Быстрая проверка"),
+            l2(
+                format!("{name}, piece {done} of {total}"),
+                format!("{name}, кусок {done} из {total}"),
+            ),
+        ),
+        CheckPhase::Full | CheckPhase::Waiting => {
+            let (a, b) = (bytes(f.checked), bytes(f.length));
+            (
+                L("Checking", "Проверяется"),
+                l2(format!("{name}, {a} of {b}"), format!("{name}, {a} из {b}")),
+            )
+        }
+    })
 }
 
 /// The second line of a list row. `queue_no` is the place in line among queued torrents.
@@ -1069,6 +1094,49 @@ mod tests {
         assert!(line(by("Fedora"), Some(2)).starts_with("queued, 2nd in line · "));
         assert_eq!(ordinal(11), "11th");
         assert_eq!(ordinal(22), "22nd");
+    }
+
+    /// Issue #9: the details name the file the check reads and how far into it it is.
+    #[test]
+    fn the_check_names_the_file_it_reads() {
+        use crate::api::{CheckRow, CheckingFile};
+        let _g = TEST_LOCK.lock();
+        let mut t = crate::views::list::sort::tests::torrent("a", Kind::Air, StateName::Checking);
+        assert_eq!(check_now(&t), None, "the engine said nothing");
+        let file = CheckingFile {
+            index: 3,
+            path: vec!["Live".to_owned(), "03 — Encore.flac".to_owned()],
+            checked: 512 * 1024 * 1024,
+            length: 2048 * 1024 * 1024,
+        };
+        t.check = Some(CheckRow {
+            phase: CheckPhase::Full,
+            file: Some(file.clone()),
+        });
+        set_lang(Lang::En);
+        assert_eq!(
+            check_now(&t),
+            Some((
+                "Checking",
+                "03 — Encore.flac, 512\u{a0}MB of 2.0\u{a0}GB".to_owned()
+            ))
+        );
+        set_lang(Lang::Ru);
+        t.check = Some(CheckRow {
+            phase: CheckPhase::Quick { done: 12, total: 70 },
+            file: Some(file),
+        });
+        assert_eq!(
+            check_now(&t),
+            Some((
+                "Быстрая проверка",
+                "03 — Encore.flac, кусок 12 из 70".to_owned()
+            ))
+        );
+        set_lang(Lang::En);
+        // Paused, the torrent is not being checked: the details say so instead.
+        t.state = StateName::Paused;
+        assert_eq!(check_now(&t), None);
     }
 
     #[test]
