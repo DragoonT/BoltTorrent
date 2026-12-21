@@ -478,17 +478,22 @@ impl Shared {
             after.shown_name(),
             job.to.display()
         );
-        self.back_in_session(hash, &after, layout.is_some()).await;
+        self.back_in_session(hash, &after).await;
         Ok(())
     }
 
-    /// A download that was in its session before its files moved is put back when its session
-    /// started again meanwhile without it (nothing is attached while files move).
-    async fn back_in_session(self: &Arc<Self>, hash: &str, seed: &Seed, was_in: bool) {
+    /// A download out of its session after its files moved is put in it, when there is one:
+    /// nothing is attached while files move, so a session that started meanwhile passed it by,
+    /// whether it was in the one before or the network was down until then. Not one with an
+    /// error or a move to settle: those wait for the user.
+    async fn back_in_session(self: &Arc<Self>, hash: &str, seed: &Seed) {
         let session = self.session(Kind::Intake);
-        if was_in
-            && let Some(session) = &session
+        // Asked before: `attach` takes these locks again.
+        let waits =
+            self.seed_errors.lock().contains_key(hash) || self.held_moves.lock().contains_key(hash);
+        if let Some(session) = &session
             && torrent_handle(Some(session), hash).is_none()
+            && !waits
         {
             self.attach(session, seed, Vec::new(), false).await;
             if let Err(e) = self.finish_action(Kind::Intake, Some(session)).await {
@@ -792,7 +797,7 @@ impl Shared {
         };
         self.moving.lock().remove(hash);
         if let Ok(seed) = self.seed(hash) {
-            self.back_in_session(hash, &seed, layout.is_some()).await;
+            self.back_in_session(hash, &seed).await;
         }
         Err(error)
     }

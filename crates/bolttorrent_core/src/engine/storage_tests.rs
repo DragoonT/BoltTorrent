@@ -1017,6 +1017,57 @@ async fn files_moved_already_follow_a_new_folder() {
     assert!(inc.join("b").exists());
 }
 
+/// The files kept apart follow a new folder of a download that was not in its session: the
+/// network was down when the program started and came up while they moved, so the session's
+/// start passed the download by. It joins its session after the move; one with an error stays
+/// out. Before, it stayed out without a word, waiting for the network, until a restart.
+#[tokio::test]
+async fn a_download_moved_out_of_its_session_joins_it_after_the_move() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (engine, hash, _layout) = still_downloading(root).await;
+    let sh = &engine.shared;
+    let (inc, home) = (root.join("inc/m"), root.join("dl/m"));
+    let job = files::FileMove {
+        hash: hash.clone(),
+        files: [0].into(),
+        from: inc.clone(),
+        to: home.clone(),
+    };
+    sh.try_move_files(&job).await.unwrap();
+    let options = || SessionOptions {
+        dht: None,
+        disable_trackers: true,
+        disable_local_service_discovery: true,
+        listen: None,
+        ..Default::default()
+    };
+    let session = Session::new_with_opts(root.join("unused"), options()).await.unwrap();
+    let follow = |to: &str| {
+        sh.edit_seed(&hash, |s| {
+            s.final_folder = Some(root.join(to));
+            Ok(())
+        })
+        .unwrap();
+        // Never in the session: no layout.
+        sh.layouts.lock().remove(&hash);
+        sh.view.lock().sessions.intake = Some(session.clone());
+        sh.next_file_move().expect("its files follow")
+    };
+    // One with an error stays out.
+    sh.seed_errors.lock().insert(hash.clone(), "Its files are elsewhere".into());
+    sh.try_move_files(&follow("films")).await.unwrap();
+    assert_eq!(sh.seed(&hash).unwrap().file_folder(0), root.join("films/m"));
+    assert!(torrent_handle(Some(&session), &hash).is_none(), "an error keeps it out");
+    sh.seed_errors.lock().remove(&hash);
+    sh.try_move_files(&follow("shows")).await.unwrap();
+    assert_eq!(sh.seed(&hash).unwrap().file_folder(0), root.join("shows/m"));
+    assert!(torrent_handle(Some(&session), &hash).is_some(), "in its session after the move");
+    assert!(sh.seed_errors.lock().is_empty(), "{:?}", sh.seed_errors.lock());
+    sh.view.lock().sessions.intake = None;
+    session.stop().await;
+}
+
 /// Review of #1: every file went one by one (the worker moved the last one before `collect` saw
 /// the download finished), then the queued move of the finished download runs. The list names
 /// the folder the files are in, and nothing is left to move.
