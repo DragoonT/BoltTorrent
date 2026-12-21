@@ -72,8 +72,12 @@ mod extras;
 mod i2p_api;
 mod qb_disk;
 mod paths;
+/// A torrent on its way into its session: its look at the disk, then its place in the session.
+mod attach;
+/// One look at each folder instead of several at each file.
+mod look;
 mod moves;
-use paths::{check_output_paths, normalize_path_case, path_key};
+use paths::{normalize_path_case, path_key};
 use qb_disk::piece_order;
 /// Content layout, excluded names, stop conditions, automatic management and the rest of
 /// qBittorrent's adding options, as the engine applies them.
@@ -3011,20 +3015,27 @@ impl Shared {
             done: 0,
             total,
         });
-        for (i, seed) in seeds.iter().enumerate() {
-            if let Some(path) = conflicts.get(&seed.info_hash) {
-                self.record_fault(
-                    seed,
-                    anyhow!(
-                        "Two downloads use {}. Remove one from the list and keep its files",
-                        path.display()
-                    ),
-                );
-            } else {
-                self.attach(session, seed, Vec::new(), false).await;
-            }
-            if let Some(loading) = &mut self.view.lock().loading {
-                loading.done = i + 1;
+        let mut done = 0;
+        // A few at a time: the folders they share are read once, the drives at the same time.
+        for chunk in seeds.chunks(64) {
+            let prepared = self.prepare_many(chunk).await;
+            for (seed, prepared) in chunk.iter().zip(prepared) {
+                if let Some(path) = conflicts.get(&seed.info_hash) {
+                    self.record_fault(
+                        seed,
+                        anyhow!(
+                            "Two downloads use {}. Remove one from the list and keep its files",
+                            path.display()
+                        ),
+                    );
+                } else {
+                    self.attach_ready(session, seed, Some(prepared), Vec::new(), false)
+                        .await;
+                }
+                done += 1;
+                if let Some(loading) = &mut self.view.lock().loading {
+                    loading.done = done;
+                }
             }
         }
         self.collect(kind, session);
@@ -3642,6 +3653,19 @@ impl Shared {
         peers: Vec<SocketAddr>,
         recheck: bool,
     ) {
+        self.attach_ready(session, seed, None, peers, recheck)
+            .await;
+    }
+
+    /// `attach`, with the look at the disk taken already (`prepare_many`) or not (None).
+    async fn attach_ready(
+        &self,
+        session: &Arc<Session>,
+        seed: &Seed,
+        prepared: Option<anyhow::Result<attach::Prepared>>,
+        peers: Vec<SocketAddr>,
+        recheck: bool,
+    ) {
         let held = self.held_moves.lock().get(&seed.info_hash).cloned();
         if let Some(reason) = held {
             self.record_fault(seed, anyhow!(reason));
@@ -3651,10 +3675,18 @@ impl Shared {
             // Its files are on their way; the move attaches it when done.
             return;
         }
-        if let Err(e) = self
-            .add_seed_to_session(session, seed, peers, recheck)
-            .await
-        {
+        let attached = match prepared {
+            Some(Ok(prepared)) => {
+                self.attach_prepared(session, seed, prepared, peers, recheck)
+                    .await
+            }
+            Some(Err(e)) => Err(e),
+            None => {
+                self.add_seed_to_session(session, seed, peers, recheck)
+                    .await
+            }
+        };
+        if let Err(e) = attached {
             self.record_fault(seed, e);
         }
     }
@@ -3666,7 +3698,43 @@ impl Shared {
         peers: Vec<SocketAddr>,
         recheck: bool,
     ) -> anyhow::Result<()> {
-        let (bytes, meta) = read_seed_metainfo(seed)?;
+        let prepared = if recheck && seed.kind == Kind::Intake {
+            // A recheck can retry a blocked entry: every rule of a new download, against the
+            // list as it is now.
+            let (bytes, meta) = read_seed_metainfo(seed)?;
+            self.check_seed_paths(seed, &meta)?;
+            attach::Prepared {
+                bytes,
+                meta,
+                keys: Ok(Vec::new()),
+                found: Vec::new(),
+                saved_bitfield: false,
+            }
+        } else {
+            self.prepare_off_thread(seed).await?
+        };
+        self.attach_prepared(session, seed, prepared, peers, recheck)
+            .await
+    }
+
+    /// Gives the session a torrent whose look at the disk `attach::prepare` took for this very
+    /// record. Call with `op_lock` held.
+    async fn attach_prepared(
+        &self,
+        session: &Arc<Session>,
+        seed: &Seed,
+        prepared: attach::Prepared,
+        peers: Vec<SocketAddr>,
+        recheck: bool,
+    ) -> anyhow::Result<()> {
+        let attach::Prepared {
+            bytes,
+            meta,
+            keys,
+            found,
+            saved_bitfield,
+            ..
+        } = prepared;
         let intake = seed.kind == Kind::Intake;
         let mut only_files = if intake {
             seed.only_files.clone()
@@ -3674,24 +3742,13 @@ impl Shared {
             None
         };
         if intake {
-            // Restore checks ownership once for the whole list. New and moved downloads
-            // reserve their paths before attaching. A recheck can retry a blocked entry.
-            if recheck {
-                self.check_seed_paths(seed, &meta)?;
-            } else {
-                check_output_paths(&seed.folder, &meta)?;
-                self.ensure_apart_from_air(&seed.folder, &meta)?;
-                if let Some(split) = &seed.split {
-                    let apart = paths::only_files(&meta, &split.files);
-                    check_output_paths(&split.folder, &apart)?;
-                    self.ensure_apart_from_air(&split.folder, &apart)?;
-                }
+            // Air's list as it is now (a start keeps it for the whole list, `remember_air_files`).
+            // New and moved downloads reserve their paths before attaching.
+            if !recheck {
+                self.keys_apart_from_air(keys)?;
             }
             if let Some(selection) = &mut only_files {
                 meta.validate_selection(selection)?;
-            }
-            if !recheck && seed.finished_unix.is_some() {
-                paths::ensure_files_in_place(seed, &meta)?;
             }
         }
         let initial_peers = (!meta.private && !peers.is_empty()).then_some(peers);
@@ -3710,6 +3767,12 @@ impl Shared {
             .as_ref()
             .map(|urls| Shared::tracker_tiers_of(seed, &meta, urls));
         let layout = intake.then(|| self.disk_layout(seed, &meta));
+        if let Some(layout) = &layout
+            && !found.is_empty()
+        {
+            // Where `prepare` found the files: the session's storage asks the disk nothing more.
+            layout.found_already(&found);
+        }
         self.metadata
             .lock()
             .insert(seed.info_hash.clone(), Arc::new(meta));
@@ -3757,15 +3820,9 @@ impl Shared {
         };
         let checking = !options.paused || !options.defer_initial_check;
         if intake {
-            // One look at the disk: a saved bitfield makes a short check, which the queue of
-            // checks lets go before the full ones.
-            let saved = !recheck
-                && Id20::from_str(&seed.info_hash).is_ok_and(|id| {
-                    self.data_dir
-                        .join("session-intake")
-                        .join(format!("{id:?}.bitv"))
-                        .exists()
-                });
+            // A saved bitfield makes a short check, which the queue of checks lets go before the
+            // full ones.
+            let saved = !recheck && saved_bitfield;
             let mut known = self.has_fastresume.lock();
             if saved {
                 known.insert(seed.info_hash.clone());

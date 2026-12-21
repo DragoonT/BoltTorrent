@@ -12,7 +12,7 @@ pub(super) struct Owned {
 }
 
 impl Owned {
-    fn is_empty(&self) -> bool {
+    pub(super) fn is_empty(&self) -> bool {
         self.files.is_empty() && self.folders.is_empty()
     }
 
@@ -112,7 +112,7 @@ impl Shared {
         Forget(self)
     }
 
-    fn air_files(&self) -> Arc<Owned> {
+    pub(super) fn air_files(&self) -> Arc<Owned> {
         let remembered = self.air_files.lock().clone();
         remembered.unwrap_or_else(|| Arc::new(self.files_for_kind(Kind::Air)))
     }
