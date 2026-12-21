@@ -37,19 +37,19 @@ items into the signed update file. -->
   when one is set, and join the others once the download is complete. The files it already has stay where they
   are: nothing is copied back.
 - A long start says what it is doing and how far it got: the title bar (with a bar), Classic's status bar and the tray icon say "Opening the network", then "Loading torrents 1250 / 3163 · 39%", then "Checking torrents 12 / 40", also once downloads already seed. Their tooltip tells the time left, the torrent it is at, and how many torrents wait to load, wait for their check, are being checked, are ready and are seeding. Where Classic's status bar is short of room, its other parts step aside first, then the words of the start (the numbers "1250 / 3163" stay, the words go to the tooltip), and the free space stays in view at its right edge. The Web API gives the same as `bolt_startup` in `transfer/info` and `sync/maindata`, and the built-in Web UI shows it in its status bar.
-- While a big list loads at a start, a download not loaded yet says "Waiting to load" instead of "Waiting for network" with nothing done: its progress and its pause stay as they were, and its row in Tablo reads "waiting to load · 378 MB of 922 MB". The Web API shows it as `checkingResumeData`, like qBittorrent, and `bolttorrent_waits` tells it (`"load"`) from one waiting for its check (`"check"`).
+- While a big list loads at a start, a download not loaded yet says "Waiting to load" instead of "Waiting for network" with nothing done: its progress and its pause stay as they were, and its row in Tablo reads "waiting to load · 378 MB of 922 MB", and Classic's Time left column and its details show a dash, not the ∞ of a download that stands for want of speed (so does one waiting for the network). The Web API shows it as `checkingResumeData`, like qBittorrent, and `bolttorrent_waits` tells it (`"load"`) from one waiting for its check (`"check"`).
 - Checks wait their turn in a line you can see: a download waiting for its check says "Waiting for check" (`checkingResumeData` in the Web API), the ones you add, recheck or start are checked first, then the ones with saved check data, and "Check first" in a download's menu, in the command palette or `torrents/checkFirst` in the Web API moves one up. How many are checked at once is a setting (Settings → Advanced → Checking files, 1 to 4, and `max_active_checking_torrents` in the Web API, which now says the real number).
 - "Check every download again when it completes" no longer skips a download whose files are being moved at that
   moment: the check runs once they are in their folder.
 - While a torrent's files are checked, its file list shows where the check is, in both looks: the file being read
-  has a **checking** mark and how much of it was read (in Tablo in place of its size and bar, so a long name keeps
-  its room in a narrow panel), the files the check has not come to say **waiting**, and those it went past show
-  what it found (all here, a part with its percent, or **unreadable**).
+  has a **checking** mark and how much of it was read, the files the check has not come to say **waiting**, and
+  those it went past show what it found (all here, a part with its percent, or **unreadable**).
   A folder says **checking** while the check reads one of its files and **waiting** till it comes to them, and
   shows its percent once the check went past them all.
   The details name the file being read and how far into it, "Checking · Episode 3.mkv, 1.2 GB of 4.0 GB"; a quick
   check of the progress saved last time says "quick check" and counts the pieces it reads. A download waiting for
-  its turn says "waiting for check · in the line of checks", with a clock and a dash instead of a percent, of what
+  its turn says "waiting for check · in the line of checks", with an icon of its own (a magnifier over a list, not the
+  clock of a queued download) and a dash instead of a percent, of what
   it has and of the time left, in the list and the details; every file says **waiting** (its check reads them all)
   and the piece map waits for the check instead of showing none. One whose check you paused says "check paused ·
   starts over when resumed" (in Classic's Status column too), with dashes as well, and its files keep what the
@@ -88,6 +88,19 @@ items into the signed update file. -->
   indexer.
 - Creating a torrent no longer fails now and then with "Access is denied" while another program looks at the new
   .torrent file, such as the antivirus or a Web API client waiting for it.
+- The percent on a progress bar in Classic's list reads at every share, in the light and the dark theme: where the
+  end of the bar's colour runs under the digits, the digits on the colour turn dark or white to suit it (dark on the
+  yellow of a check) and those on the empty part keep the colour of the text. It was white with a thin rim and hard
+  to read.
+- In Tablo's narrow details panel the words "After download, seed up to" no longer break in the middle of a word or
+  stand one word to a line: where they do not fit beside the 1× 2× 3× ∞ buttons, they stand on a line above them.
+- The state under a torrent's name in Tablo's details panel is no longer cut short in a narrow panel ("Waiting for
+  check · in the line of ch…"): where one line is too short, what follows the state's word goes to a second line
+  under it.
+- In Tablo's narrow details panel the names in a torrent's file list are no longer cut to a letter or two ("01.
+  S…"): a file's or a folder's name has the whole width of its line, and its size and how far it is (under the
+  pointer, its priority and Play) stand on a line under it. The file the check reads keeps its **checking** mark
+  and percent there, the files it has not come to say **waiting**.
 
 ### Licence
 

@@ -626,7 +626,11 @@ fn tablo_keeps_the_name_of_the_file_being_read(cx: &mut TestAppContext) {
         let name = bounds(&mut w, format!("ft-name-{i}")).unwrap();
         let cell = bounds(&mut w, format!("ft-reading-{i}")).unwrap();
         let mark = bounds(&mut w, format!("ft-checking-{i}")).unwrap();
-        assert!(name.right() <= cell.left(), "{at}: the name ends before the mark: {name:?} {cell:?}");
+        // Beside the mark, or in a narrow panel on a line of its own above it.
+        assert!(
+            name.right() <= cell.left() || name.bottom() <= cell.top(),
+            "{at}: the name ends before the mark: {name:?} {cell:?}"
+        );
         assert!(
             cell.left() <= mark.left() && mark.right() <= line.right(),
             "{at}: the mark is at the end of the line: {mark:?} in {line:?}"
@@ -647,6 +651,83 @@ fn tablo_keeps_the_name_of_the_file_being_read(cx: &mut TestAppContext) {
             name.size.width + px(0.5) >= next.size.width,
             "{at}: the name of the file being read is cut no shorter: {name:?} {next:?}"
         );
+    }
+    crate::i18n::set_lang(Lang::En);
+}
+
+/// Tablo's narrow panel, in both languages: a file's name has its line's whole width and its
+/// size and how far it is a line under it, so «01. Симфония № 1 ре минор…» reads where beside
+/// them it was cut to «01. С…». The file the check reads keeps its mark and percent and its
+/// size, nothing reaches past the end of a line.
+#[gpui_kit::test]
+fn a_narrow_panel_gives_a_files_name_a_line_of_its_own(cx: &mut TestAppContext) {
+    use crate::api::FileCheck;
+    let _lang = crate::i18n::TEST_LOCK.lock();
+    for lang in [Lang::Ru, Lang::En] {
+        let at = format!("{lang:?}");
+        let mut w = checks(cx, Look::Tablo, lang, 960.);
+        let t = column(&mut w, DetailsTab::Files, full_check);
+        let rows = block_on(w.read(|m| m.backend()).files(&t.info_hash)).unwrap();
+        let read = rows
+            .iter()
+            .find(|r| matches!(r.check, Some(FileCheck::Reading { .. })))
+            .expect("the check reads a file")
+            .index;
+        w.tick_until("the file being read is drawn", |w| {
+            bounds(w, format!("ft-reading-{read}")).is_some()
+        });
+        let mut seen = 0;
+        for r in &rows {
+            let i = r.index;
+            let Some(line) = bounds(&mut w, format!("ft-line-{i}")) else {
+                continue;
+            };
+            let name = bounds(&mut w, format!("ft-name-{i}")).unwrap();
+            let words = r.path.last().unwrap();
+            let whole = text_w(&mut w, words, 13., gpui_kit::FontWeight::NORMAL);
+            // What the line leaves the name: from where it starts to the line's end padding.
+            let room = line.right() - px(16.) - name.left();
+            assert!(
+                name.size.width + px(1.) >= whole.min(room),
+                "{at}: «{words}» has {:?} of {whole:?}, the line leaves it {room:?}",
+                name.size.width
+            );
+            let end = if i == read {
+                bounds(&mut w, format!("ft-reading-{i}"))
+            } else {
+                bounds(&mut w, format!("ft-p-{i}"))
+            }
+            .unwrap_or_else(|| panic!("{at}: file {i} says how far it is"));
+            let size = bounds(&mut w, format!("ft-size-{i}"))
+                .unwrap_or_else(|| panic!("{at}: file {i} shows its size"));
+            for (what, b) in [("its size", size), ("how far it is", end)] {
+                assert!(name.bottom() <= b.top(), "{at}: {what} is under «{words}»: {name:?} {b:?}");
+                assert!(b.right() <= line.right(), "{at}: {what} of «{words}» is in its line: {b:?} {line:?}");
+            }
+            assert!(size.right() <= end.left(), "{at}: «{words}»: {size:?} {end:?}");
+            seen += 1;
+        }
+        assert!(seen >= 5, "{at}: {seen} lines drawn");
+        let mark = bounds(&mut w, format!("ft-checking-{read}")).expect("the mark");
+        assert!(mark.size.width > px(0.), "{at}");
+        // Under the pointer the end of a line turns into the priority and Play, under the name
+        // and inside the line, which keeps its height.
+        let i = rows
+            .iter()
+            .map(|r| r.index)
+            .find(|&i| i != read && bounds(&mut w, format!("ft-line-{i}")).is_some())
+            .unwrap();
+        let line = bounds(&mut w, format!("ft-line-{i}")).unwrap();
+        w.cx.simulate_mouse_move(line.center(), None, gpui_kit::Modifiers::none());
+        w.tick_until("the line's controls come", |w| bounds(w, format!("ft-act-{i}")).is_some());
+        let act = bounds(&mut w, format!("ft-act-{i}")).unwrap();
+        let name = bounds(&mut w, format!("ft-name-{i}")).unwrap();
+        let now = bounds(&mut w, format!("ft-line-{i}")).unwrap();
+        assert!(name.bottom() <= act.top() + px(4.), "{at}: {name:?} {act:?}");
+        assert!(act.right() <= now.right(), "{at}: {act:?} {now:?}");
+        assert_eq!(now.size.height, line.size.height, "{at}: the line keeps its height");
+        assert!(bounds(&mut w, format!("ft-size-{i}")).is_some(), "{at}: the size stays");
+        w.cx.simulate_mouse_move(gpui_kit::point(px(5.), px(5.)), None, gpui_kit::Modifiers::none());
     }
     crate::i18n::set_lang(Lang::En);
 }
@@ -761,4 +842,93 @@ fn tablos_files_follow_their_order_and_turn_round(cx: &mut TestAppContext) {
     w.frames(2);
     let small_first = sizes(&mut w);
     assert!(small_first.is_sorted(), "{small_first:?}");
+}
+
+/// How wide `text` is drawn at `size` in the window's text font.
+fn text_w(w: &mut Win, text: &str, size: f32, weight: gpui_kit::FontWeight) -> gpui_kit::Pixels {
+    w.cx.update(|window, _| {
+        px(crate::views::tablo::text_width(window, text, crate::theme::fs(size), weight))
+    })
+}
+
+/// Tablo's panel in both languages, in a narrow, a middle and a wide window: the words of a
+/// download's share limit stand on one line, beside its buttons or above them, never a word to
+/// a line nor a word broken in two.
+#[gpui_kit::test]
+fn the_share_limits_words_keep_whole(cx: &mut TestAppContext) {
+    use crate::i18n::L;
+    let _lang = crate::i18n::TEST_LOCK.lock();
+    for (lang, width) in [
+        (Lang::Ru, 960.),
+        (Lang::En, 960.),
+        (Lang::Ru, 1100.),
+        (Lang::En, 1100.),
+        (Lang::Ru, 1480.),
+        (Lang::En, 1480.),
+    ] {
+        let at = format!("{lang:?}, {width} wide");
+        crate::i18n::set_lang(lang);
+        let mut w = open(cx, Look::Tablo);
+        w.cx.simulate_resize(gpui_kit::size(px(width), px(1000.)));
+        column(&mut w, DetailsTab::Overview, |t| t.kind == Kind::Intake && !t.finished);
+        w.tick_until("the share limit is drawn", |w| w.drawn("dt-ratio-label"));
+        let words = w.cx.debug_bounds("dt-ratio-label").unwrap();
+        let seg = w.cx.debug_bounds("dt-ratio-seg").unwrap();
+        let label = L("After download, seed up to", "Раздавать после загрузки до");
+        let need = text_w(&mut w, label, 13., gpui_kit::FontWeight::NORMAL);
+        assert!(
+            words.size.width + px(0.5) >= need,
+            "{at}: the words have {:?} of the {need:?} they take on one line",
+            words.size.width
+        );
+        assert!(
+            words.bottom() <= seg.top() || words.right() <= seg.left(),
+            "{at}: the words and the buttons overlap: {words:?} {seg:?}"
+        );
+    }
+    crate::i18n::set_lang(Lang::En);
+}
+
+/// Tablo's panel in a 960 px window, both languages: what follows the state's word under the name
+/// is not cut for a download waiting for its check, one whose check was paused, one waiting to be
+/// loaded and one downloading. Where one line is too short for the whole status it takes a line of
+/// its own under the word.
+#[gpui_kit::test]
+fn the_panels_status_line_is_not_cut(cx: &mut TestAppContext) {
+    use crate::api::StateName;
+    type Like = fn(&Torrent) -> bool;
+    let _lang = crate::i18n::TEST_LOCK.lock();
+    let loading = |t: &Torrent| t.state == StateName::Loading;
+    let downloading = |t: &Torrent| t.state == StateName::Downloading && t.down_bps > 0;
+    for lang in [Lang::Ru, Lang::En] {
+        let at = format!("{lang:?}");
+        let mut w = checks(cx, Look::Tablo, lang, 960.);
+        let mut cases: Vec<(&mut Win, Like)> = Vec::new();
+        cases.push((&mut w, waits_for_check));
+        let mut w2 = checks(cx, Look::Tablo, lang, 960.);
+        cases.push((&mut w2, check_paused));
+        crate::i18n::set_lang(lang);
+        let mut w3 = open_with(cx, Look::Tablo, Scenario::Loading, Prefs::default(), StartOptions::default());
+        w3.cx.simulate_resize(gpui_kit::size(px(960.), px(1000.)));
+        w3.frames(2);
+        cases.push((&mut w3, loading));
+        let mut w4 = open_with(cx, Look::Tablo, Scenario::Loading, Prefs::default(), StartOptions::default());
+        w4.cx.simulate_resize(gpui_kit::size(px(960.), px(1000.)));
+        w4.frames(2);
+        cases.push((&mut w4, downloading));
+        for (w, like) in cases {
+            let t = column(w, DetailsTab::Overview, like);
+            w.tick_until("the status line is drawn", |w| w.drawn("panel-status-rest"));
+            let p = w.cx.update(|_, cx| crate::theme::colors(cx));
+            let (word, rest) = crate::views::details::status_words(&t, &p);
+            let drawn = w.cx.debug_bounds("panel-status-rest").unwrap();
+            let need = text_w(w, &rest, 12.5, gpui_kit::FontWeight::NORMAL);
+            assert!(
+                drawn.size.width + px(0.5) >= need,
+                "{at}, {word}: «{rest}» has {:?} of {need:?}",
+                drawn.size.width
+            );
+        }
+    }
+    crate::i18n::set_lang(Lang::En);
 }

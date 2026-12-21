@@ -212,7 +212,11 @@ fn check_line(t: &Torrent, p: &Palette) -> Option<gpui_kit::Stateful<Div>> {
         Some((word, what)) => ("scan-search", p.amber, format!("{word}: {what}")),
         None => {
             let (word, what) = crate::present::check_aside(t)?;
-            let icon = if t.check_waits() { "clock" } else { "circle-pause" };
+            let icon = if t.check_waits() {
+                crate::views::tablo::CHECK_WAITS_SVG
+            } else {
+                "circle-pause"
+            };
             (icon, p.text_3, format!("{word} · {what}"))
         }
     };
@@ -506,14 +510,9 @@ impl DetailsView {
         let of = |a: String, b: String| l2(format!("{a} of {b}"), format!("{a} из {b}"));
         let left = match t.eta_secs.filter(|_| t.down_bps > 0) {
             Some(s) => crate::format::eta(s),
-            // Nothing is downloaded while the files are checked or wait for it.
-            None if t.finished
-                || t.kind == Kind::Air
-                || t.state.on_files()
-                || crate::present::share_unknown(t) =>
-            {
-                "—".to_owned()
-            }
+            // Nothing is downloaded while the files are checked or wait for it, nor while it
+            // waits for its turn to be loaded.
+            None if crate::present::no_time_left(t) => "—".to_owned(),
             None => "∞".to_owned(),
         };
         let limit = t
@@ -970,7 +969,7 @@ impl DetailsView {
             .gap(px(12.))
             .child(buttons);
         if t.kind == Kind::Intake {
-            bar = bar.child(div().child(self.render_ratio(t, p, cx)).mt(px(-14.)));
+            bar = bar.child(div().child(self.render_ratio(t, p, window, cx)).mt(px(-14.)));
         }
         out.child(bar).into_any_element()
     }

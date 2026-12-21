@@ -14,7 +14,7 @@ use crate::{
 
 /// How wide `text` is drawn in the text font at `size` and `weight`: to tell whether a name is
 /// cut short, and which parts of a row of controls still fit before it is laid out.
-pub fn text_width(window: &mut Window, text: &str, size: Pixels, weight: FontWeight) -> f32 {
+pub fn text_width(window: &Window, text: &str, size: Pixels, weight: FontWeight) -> f32 {
     let mut f = font(theme::font_text());
     f.weight = weight;
     let run = TextRun {
@@ -62,18 +62,24 @@ pub fn state_solid(state: StateName) -> bool {
     )
 }
 
-/// A torrent's state icon, `size` px, in `color`.
-pub fn state_icon(state: StateName, size: f32, color: Hsla) -> gpui_kit::Div {
-    theme::svg_icon_as(state_svg(state), size, color, state_solid(state))
+/// The icon of a download waiting its turn for a check, in both looks: the check's magnifier
+/// over the lines of a list, «в очереди проверок». It stands (the outline), where the check's own
+/// (`scan-search`) works, and it is not the clock of one queued to download.
+pub const CHECK_WAITS_SVG: &str = "text-search";
+
+/// The icon of a torrent in the list and whether it is the solid one: its state's, but
+/// [`CHECK_WAITS_SVG`] while it waits its turn for a check (it stands, as Classic draws it).
+pub fn torrent_svg(t: &Torrent) -> (&'static str, bool) {
+    if t.check_waits() {
+        return (CHECK_WAITS_SVG, false);
+    }
+    (state_svg(t.state), state_solid(t.state))
 }
 
-/// The icon of a torrent in the list: its state's, but a clock while it waits its turn for a
-/// check (it stands, as Classic draws it), not the check's own.
+/// The icon of a torrent in the list ([`torrent_svg`]).
 pub fn torrent_icon(t: &Torrent, size: f32, color: Hsla) -> gpui_kit::Div {
-    if t.check_waits() {
-        return theme::svg_icon_as("clock", size, color, false);
-    }
-    state_icon(t.state, size, color)
+    let (svg, solid) = torrent_svg(t);
+    theme::svg_icon_as(svg, size, color, solid)
 }
 
 #[cfg(test)]
@@ -98,5 +104,24 @@ mod tests {
             let path = format!("icons/{}.svg", state_svg(s));
             assert!(crate::icons::find(&path).is_some(), "the icon set has no {path}");
         }
+    }
+
+    /// A download waiting its turn for a check is told from one queued to download, from one
+    /// waiting to be loaded and from one being checked by its icon alone.
+    #[test]
+    fn waiting_for_a_check_has_an_icon_of_its_own() {
+        use crate::{api::Kind, views::list::sort::tests::torrent};
+        let waits = torrent("Nature", Kind::Intake, StateName::Checking);
+        assert!(waits.check_waits());
+        let (svg, solid) = torrent_svg(&waits);
+        assert!(!solid, "it stands");
+        for other in [StateName::Queued, StateName::Loading, StateName::Checking] {
+            assert_ne!(svg, state_svg(other), "{other:?}");
+        }
+        let path = format!("icons/{svg}.svg");
+        assert!(crate::icons::find(&path).is_some(), "the icon set has no {path}");
+        let mut checked = waits.clone();
+        checked.check_fraction = Some(0.37);
+        assert_eq!(torrent_svg(&checked), ("scan-search", true));
     }
 }

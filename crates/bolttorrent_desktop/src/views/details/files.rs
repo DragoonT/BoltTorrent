@@ -40,6 +40,13 @@ const RESORT: Duration = Duration::from_secs(5);
 /// The height of Classic's header over the file list.
 const HEAD_H: f32 = 26.;
 
+/// The panel's room (at 100 % text) below which Tablo's file lines take two lines.
+const TWO_LINES_BELOW: f32 = 420.;
+
+/// How far a control in a line of two reaches into the air above and below it: the 26 px
+/// buttons and the 24 px select come on hover without making the line taller.
+const LINE_OVERHANG: f32 = 4.;
+
 /// Whether the file list is put in `order` now. It was in `sorted` since then (None: never);
 /// `stale`, what the order reads changed since; `hold`, the lines are pointed at, chosen from or
 /// renamed. Another order is taken at once, new values at most every [`RESORT`] and not while
@@ -63,6 +70,17 @@ fn prio_width() -> f32 {
     match lang() {
         Lang::En => 70.,
         Lang::Ru => 86.,
+    }
+}
+
+/// The width of what [`DetailsView::file_actions`] puts at the end of Tablo's line: the
+/// priority, then Play or its empty place (`play_slot`), or Play alone.
+fn actions_width(prio: bool, media: bool, play_slot: bool) -> f32 {
+    match (prio, media || play_slot) {
+        (true, true) => prio_width() + 6. + 26.,
+        (true, false) => prio_width(),
+        (false, _) if media => 26.,
+        (false, _) => 0.,
     }
 }
 
@@ -290,6 +308,12 @@ struct TreeCtx<'a> {
     compact: bool,
     /// A column too narrow for a name beside all the controls of its line.
     narrow: bool,
+    /// Tablo's narrow panel: a line's name (with its pencil and copy) has the whole width, its
+    /// size and how far it is (or its priority and Play) a line under it.
+    two_lines: bool,
+    /// With `two_lines`: the room of a line inside its paddings, at the top of the tree (the
+    /// list has the panel's whole width, its lines the panel's paddings).
+    line_w: f32,
     /// The width of the actions' place at the end of a row, the same in every row so the
     /// progress bars stand in one column: the priority and Play (Intake), Play alone (a
     /// torrent with media), or none.
@@ -435,6 +459,12 @@ impl DetailsView {
             .room
             .is_some_and(|r| r < 540. * super::panel::text_scale());
         let compact = p.look == crate::prefs::Look::Tablo;
+        // Tablo's panel below ~420 px (at 100 %): beside its size and how far it is, a name got
+        // 40 to 150 px ("01. С…"). The name takes its line's whole width, the rest a line under it.
+        let two_lines = compact
+            && self
+                .room
+                .is_some_and(|r| r < TWO_LINES_BELOW * super::panel::text_scale());
 
         let mut head = div()
             .flex()
@@ -528,6 +558,8 @@ impl DetailsView {
             p,
             compact,
             narrow,
+            two_lines,
+            line_w: self.room.unwrap_or(0.),
             act_w,
             play_slot: any_media,
         };
@@ -1078,17 +1110,18 @@ impl DetailsView {
         let hot = !tc.compact || self.line_hot(&key, window, cx);
         let own_path = folder_path.clone();
         let folder_path = folder_path.filter(|_| hot);
+        let in_two = |b: AnyElement| if tc.two_lines { overhang(b) } else { b };
         let copy = folder_path.as_ref().filter(|_| renaming.is_none()).map(|path| {
-            self.copy_path_button(
+            in_two(self.copy_path_button(
                 format!("ft-cp-{}", node.id),
                 super::copy_path::disk_path(&tc.folder, path),
                 p,
                 cx,
-            )
+            ))
         });
         let pencil = folder_path
             .filter(|_| tc.editable && renaming.is_none())
-            .map(|path| self.rename_button(format!("ft-ren-{}", node.id), path, true, p, cx));
+            .map(|path| in_two(self.rename_button(format!("ft-ren-{}", node.id), path, true, p, cx)));
         let twisty = div()
             .id(SharedString::from(format!("ft-tw-{}", node.id)))
             .size(px(if tc.compact { 20. } else { 24. }))
@@ -1133,7 +1166,16 @@ impl DetailsView {
                 crate::theme::svg_icon(if open { "folder-open" } else { "folder" }, 16., p.text_3)
                     .mr(px(2.)),
             )
-            .child(div().min_w_0().truncate().child(node.name.clone()))
+            .child(
+                div()
+                    .debug_selector({
+                        let id = node.id.clone();
+                        move || format!("ft-dname-{id}")
+                    })
+                    .min_w_0()
+                    .truncate()
+                    .child(node.name.clone()),
+            )
             .children(pencil)
             .children(copy);
         let tick_gap = if tc.compact { 8. } else { 10. };
@@ -1186,6 +1228,48 @@ impl DetailsView {
             )),
             _ => None,
         };
+        if tc.compact && tc.two_lines {
+            // As a file's line of two: the name's line, then under the name its size and how
+            // far it is. The twisty is in the name's line, before the folder's icon.
+            let id = node.id.clone();
+            return div()
+                .id(SharedString::from(format!("ft-d-{}", node.id)))
+                .debug_selector(move || format!("ft-dline-{id}"))
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .py(px(6.))
+                .pr(px(16.))
+                .pl(px(16. + depth as f32 * 18.))
+                .border_b_1()
+                .border_color(p.line)
+                .font_weight(FontWeight::SEMIBOLD)
+                .hover(move |s| s.bg(hover))
+                .on_hover(self.hover_listener(key.clone(), cx))
+                .on_key_up(self.tab_listener(key.clone(), cx))
+                .child(div().flex().items_center().min_h(px(20.)).child(label))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .min_h(px(18.))
+                        // Under the name: past the tick, the twisty and the folder's icon.
+                        .pl(px(
+                            if tc.editable { crate::theme::CHECK_BOX + 8. } else { 0. }
+                                + 20. + 4. + 16. + 2. + 4.,
+                        ))
+                        .child(size_cell(bytes(size), p).ml(px(0.)))
+                        .child(div().flex_1())
+                        .child(progress_cell(
+                            format!("ft-dp-{}", node.id),
+                            progress,
+                            check_tip.map(str::to_owned),
+                            p,
+                        )),
+                )
+                .into_any_element();
+        }
         let row = div()
             .id(SharedString::from(format!("ft-d-{}", node.id)))
             .flex()
@@ -1440,10 +1524,10 @@ impl DetailsView {
             .editable
             .then(|| self.rename_field(&real, window, p, cx))
             .flatten();
-        // The pencil and copy follow the name; in a narrow download's line, where the priority
-        // stands too, they take the size's place, so the name is not cut under the pointer (the
-        // size is in its tooltip).
-        let at_end = tc.narrow && tc.editable;
+        // The pencil and copy follow the name; in a narrow download's line of one, where the
+        // priority stands too, they take the size's place, so the name is not cut under the
+        // pointer (the size is in its tooltip).
+        let at_end = tc.narrow && tc.editable && !tc.two_lines;
         let mut tools: Vec<AnyElement> = Vec::new();
         let label: AnyElement = if let Some(field) = renaming {
             div()
@@ -1467,6 +1551,9 @@ impl DetailsView {
                     p,
                     cx,
                 ));
+                if tc.two_lines {
+                    v = v.into_iter().map(overhang).collect();
+                }
                 v
             } else {
                 Vec::new()
@@ -1516,11 +1603,6 @@ impl DetailsView {
         let size = size_cell(bytes(f.length), p).min_w(px(56. * scale()));
         let row = div()
             .id(SharedString::from(format!("ft-f-{idx}")))
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .min_h(px(32.))
-            .py(px(2.))
             .pr(px(16.))
             .pl(px(16. + depth as f32 * 18.))
             .border_b_1()
@@ -1528,7 +1610,100 @@ impl DetailsView {
             .debug_selector(move || format!("ft-line-{idx}"))
             .hover(move |s| s.bg(hover))
             .on_hover(self.hover_listener(key.clone(), cx))
-            .on_key_up(self.tab_listener(key, cx))
+            .on_key_up(self.tab_listener(key, cx));
+        let progress = file_progress(tc.row(idx), on || !tc.editable);
+        let tip = tc.row(idx).and_then(|r| r.check.map(|c| check_words(c, r)));
+        if tc.two_lines {
+            // The name's line, then its size under the name and at the end how far it is (the
+            // file the check reads: its mark and percent), or under the pointer its priority
+            // and Play.
+            let text_w = |s: &str, size: f32, weight| {
+                crate::views::tablo::text_width(window, s, crate::theme::fs(size), weight)
+            };
+            let reading = match progress {
+                Progress::Checking(read) if !hot => Some(read),
+                _ => None,
+            };
+            // How wide the end is where it may not leave the size its room.
+            let end_w = if hot {
+                let has_prio = tc.editable && on && tc.row(idx).is_some();
+                let media = on && bolttorrent_services::is_media(&name);
+                Some(actions_width(has_prio, media, tc.play_slot))
+            } else {
+                reading.map(|read| {
+                    let tag = text_w(L("checking", "проверяется"), 11., FontWeight::MEDIUM) + 10.;
+                    let pct = read.map_or(0., |_| 8. + 38. * scale());
+                    let mark = if high { 12. + 8. } else { 0. };
+                    mark + tag + pct
+                })
+            };
+            let free = tc.line_w
+                - depth as f32 * 18.
+                - if tc.editable { crate::theme::CHECK_BOX + 8. } else { 0. };
+            // A large text in the narrowest panel: the size gives way (it is in the name's
+            // tooltip, as in the reading file's line of one).
+            let sized = end_w.is_none_or(|end| {
+                text_w(&bytes(f.length), 12., FontWeight::NORMAL) + 4. + 8. + end <= free
+            });
+            let end: Vec<AnyElement> = if hot {
+                let act = self.file_actions(f, &name, on, tc, window, cx);
+                act.map(|a| {
+                    overhang(
+                        div()
+                            .debug_selector(move || format!("ft-act-{idx}"))
+                            .flex_shrink_0()
+                            .child(a)
+                            .into_any_element(),
+                    )
+                })
+                .into_iter()
+                .collect()
+            } else {
+                let mark = high.then(|| high_mark(idx, p).into_any_element());
+                let cell = if let Some(read) = reading {
+                    reading_cell(idx, read, tip, p).min_w(px(0.)).into_any_element()
+                } else {
+                    progress_cell(format!("ft-p-{idx}"), progress, tip, p).into_any_element()
+                };
+                mark.into_iter().chain([cell]).collect()
+            };
+            return row
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .py(px(6.))
+                .child(div().flex().items_center().min_h(px(20.)).child(label))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .min_h(px(18.))
+                        .when(tc.editable, |d| d.pl(px(crate::theme::CHECK_BOX + 8.)))
+                        .when(sized, |d| {
+                            d.child(
+                                size.ml(px(0.))
+                                    .min_w(px(0.))
+                                    .debug_selector(move || format!("ft-size-{idx}")),
+                            )
+                        })
+                        .child(
+                            div()
+                                .ml_auto()
+                                .flex()
+                                .items_center()
+                                .gap(px(8.))
+                                .children(end),
+                        ),
+                )
+                .into_any_element();
+        }
+        let row = row
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .min_h(px(32.))
+            .py(px(2.))
             .child(label);
         let row = if hot {
             let act = self.file_actions(f, &name, on, tc, window, cx);
@@ -1546,19 +1721,8 @@ impl DetailsView {
                 }
             })
         } else {
-            row.when(high, |d| {
-                d.child(
-                    div()
-                        .id(SharedString::from(format!("ft-hi-{idx}")))
-                        .flex_shrink_0()
-                        .text_color(p.text_2)
-                        .child(icon(glyph::UP, 12.))
-                        .tooltip(ui::tip(L("High priority", "Высокий приоритет"))),
-                )
-            })
+            row.when(high, |d| d.child(high_mark(idx, p)))
             .map(|d| {
-                let progress = file_progress(tc.row(idx), on || !tc.editable);
-                let tip = tc.row(idx).and_then(|r| r.check.map(|c| check_words(c, r)));
                 if let Progress::Checking(read) = progress {
                     // Issue #9: the file the check reads now. Its mark and how much of it was
                     // read take the place of its size (in the name's tooltip) and bar, so its
@@ -1897,7 +2061,8 @@ fn progress_cell(
 ) -> gpui_kit::Stateful<Div> {
     let pct_w = 38. * scale();
     let cell = div()
-        .id(SharedString::from(id))
+        .id(SharedString::from(id.clone()))
+        .debug_selector(move || id)
         .flex_shrink_0()
         .w(px(34. + 8. + pct_w))
         .flex()
@@ -1989,6 +2154,25 @@ fn reading_cell(
         Some(t) => cell.tooltip(ui::tip(t)),
         None => cell,
     }
+}
+
+/// The mark of a file of high priority, before how far it is.
+fn high_mark(idx: u32, p: &Palette) -> gpui_kit::Stateful<Div> {
+    div()
+        .id(SharedString::from(format!("ft-hi-{idx}")))
+        .flex_shrink_0()
+        .text_color(p.text_2)
+        .child(icon(glyph::UP, 12.))
+        .tooltip(ui::tip(L("High priority", "Высокий приоритет")))
+}
+
+/// A control in a line of two ([`LINE_OVERHANG`]).
+fn overhang(control: AnyElement) -> AnyElement {
+    div()
+        .flex_shrink_0()
+        .my(px(-LINE_OVERHANG))
+        .child(control)
+        .into_any_element()
 }
 
 /// `.ft-sz`: a size at the end of a row.

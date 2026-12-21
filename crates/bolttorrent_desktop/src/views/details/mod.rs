@@ -16,6 +16,8 @@ mod options;
 mod overview;
 mod pane;
 mod panel;
+#[cfg(test)]
+pub(crate) use panel::status_words;
 mod peer_extra;
 mod peers;
 mod pieces;
@@ -215,6 +217,11 @@ pub struct DetailsView {
     /// for it. None where they have their full width (the drawer, Classic's pane, the details'
     /// own window).
     room: Option<f32>,
+    /// The panel's status line under the name was too long for one line for this torrent in this
+    /// room: what follows the state's word has a line of its own (`panel_top`). Kept while the
+    /// same torrent shows in the same room, so a line whose figures change does not jump between
+    /// one line and two.
+    status_split: Option<(String, u32)>,
     /// The torrent's upload in each of the last 30 minutes (the panel's chart).
     minutes: Option<Vec<u64>>,
     /// The copy milestones of the tenfolds before this one are unfolded.
@@ -425,6 +432,7 @@ impl DetailsView {
             docked: false,
             panel: false,
             room: None,
+            status_split: None,
             minutes: None,
             miles_open: false,
             days: None,

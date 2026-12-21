@@ -22,6 +22,10 @@ use super::{
     DetailsView, l2, pieces::piece_map, ui, ui::Variant, ui::button, ui::icon_button, unix_now,
 };
 
+/// The width of the share limit's buttons (1× 2× 3× ∞) beside their words, and the gap between.
+const RATIO_SEG_W: f32 = 180.;
+const RATIO_GAP: f32 = 12.;
+
 /// `ratioLabel` of Side.tsx.
 fn ratio_label(r: Option<f32>) -> String {
     match r {
@@ -349,7 +353,7 @@ impl DetailsView {
         );
 
         if t.kind == Kind::Intake {
-            body = body.child(self.render_ratio(t, p, cx));
+            body = body.child(self.render_ratio(t, p, window, cx));
         }
 
         let folder = t.folder.clone();
@@ -425,6 +429,7 @@ impl DetailsView {
         &self,
         t: &Torrent,
         p: &Palette,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let choices: [(Option<f32>, &str); 4] = [
@@ -438,7 +443,21 @@ impl DetailsView {
             (Some(a), Some(b)) => (a - b).abs() < 1e-3,
             _ => false,
         };
-        let mut seg = ui::seg(p).w(px(180.)).flex_shrink_0();
+        let label = L("After download, seed up to", "Раздавать после загрузки до");
+        // Beside the buttons while the words fit there on one line; else on a line of their own
+        // above them, rather than a word to a line or a word broken in two in a narrow panel.
+        let above = self.room.is_some_and(|room| {
+            let words = crate::views::tablo::text_width(
+                window,
+                label,
+                crate::theme::fs(13.),
+                FontWeight::NORMAL,
+            );
+            words + RATIO_GAP + RATIO_SEG_W > room
+        });
+        let mut seg = ui::seg(p)
+            .map(|d| if above { d.w_full() } else { d.w(px(RATIO_SEG_W)) })
+            .flex_shrink_0();
         for (i, (v, label)) in choices.into_iter().enumerate() {
             let h = t.info_hash.clone();
             let mut b = ui::seg_button(
@@ -463,20 +482,27 @@ impl DetailsView {
             }
             seg = seg.child(b);
         }
+        let words = div()
+            .debug_selector(|| "dt-ratio-label".to_owned())
+            .min_w_0()
+            .child(label);
         div()
             .mt(px(14.))
             .flex()
-            .items_center()
-            .justify_between()
-            .gap(px(12.))
+            .map(|d| {
+                if above {
+                    d.flex_col().gap(px(8.)).child(words)
+                } else {
+                    // The words wrap rather than push the buttons past the column's edge.
+                    d.items_center()
+                        .justify_between()
+                        .gap(px(RATIO_GAP))
+                        .child(words.flex_1())
+                }
+            })
             .text_size(crate::theme::fs(13.))
             .text_color(p.text_2)
-            // The words wrap rather than push the buttons past the column's edge.
-            .child(div().flex_1().min_w_0().child(L(
-                "After download, seed up to",
-                "Раздавать после загрузки до",
-            )))
-            .child(seg)
+            .child(seg.debug_selector(|| "dt-ratio-seg".to_owned()))
             .into_any_element()
     }
 

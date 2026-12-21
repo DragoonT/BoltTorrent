@@ -160,7 +160,8 @@ fn files_of_a_big_torrent_are_drawn_where_they_are_seen(cx: &mut TestAppContext)
     // A hundred files in each folder, whose own lines stand between them.
     let rows = drawn(&mut w, "ft-line-", N);
     assert!(rows[0].0 == 0 && rows.len() < 60, "{} rows", rows.len());
-    wheel(&mut w, at, -20_000.);
+    // Six hundred lines down (a line of one or, in a narrow panel, of two).
+    wheel(&mut w, at, -600. * first.size.height.as_f32());
     let rows = drawn(&mut w, "ft-line-", N);
     assert!(rows[0].0 > 500 && rows.len() < 60, "{:?}", rows[0]);
     assert!(rows.iter().any(|r| r.1 < 600.) && rows.iter().any(|r| r.2 > 600.));
