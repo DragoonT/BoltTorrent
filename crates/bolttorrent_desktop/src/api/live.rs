@@ -1106,6 +1106,7 @@ fn torrent(t: &core::TorrentRow, content: &str) -> Torrent {
         up_bps: t.up_speed_bps,
         down_bps: t.down_speed_bps,
         folder: t.folder.display().to_string(),
+        root: t.root.clone(),
         peers: t
             .peers
             .iter()
@@ -1332,6 +1333,7 @@ impl From<core::Preview> for Preview {
                     length: f.length,
                 })
                 .collect(),
+            multi_file: v.multi_file,
             already: v.already.map(Into::into),
             air: v.air.map(|a| AirCheck {
                 folder: a.folder.display().to_string(),

@@ -228,6 +228,10 @@ pub struct TorrentRow {
     pub peers: Vec<PeerRow>,
     /// The folder the files are read from.
     pub folder: PathBuf,
+    /// The name of its root folder, the last part of `folder` (`Seed::root_name`): the
+    /// download's own folder or the one its files were found in. None when its files lie
+    /// straight in `folder`.
+    pub root: Option<String>,
     pub error: Option<String>,
     pub trackers: Vec<TrackerRow>,
     pub kind: Kind,

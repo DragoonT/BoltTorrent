@@ -48,7 +48,7 @@ use tokio::{sync::watch, task::JoinHandle};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    adding::Filed,
+    adding::{Filed, Root},
     adapter::{self, AdapterInfo, AdapterProbe, AdapterRow, IntakeBinding},
     config::{Config, EXAMPLE_DIR},
     preflight::{Analysis, Metainfo, analyze_metainfo, validate_component},
@@ -88,6 +88,8 @@ mod placing;
 /// qBittorrent's content and root paths and current tracker, for external programs.
 mod program_values;
 pub use program_values::ProgramValues;
+#[cfg(test)]
+mod names_tests;
 
 /// The engine-wide options the window sets in one go (`Engine::set_engine_options`).
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -190,6 +192,8 @@ pub struct Preview {
     pub private: bool,
     pub tracker_hosts: Vec<String>,
     pub files: Vec<PreviewFile>,
+    /// Its files are in a folder of its name (a multi-file torrent), not one file alone.
+    pub multi_file: bool,
     pub already: Option<Kind>,
     pub air: Option<Analysis>,
     /// The files a magnet link's `so=` chooses; None: all.
@@ -3453,6 +3457,7 @@ impl Shared {
                 .filter(|host| kind != Kind::Air || !is_retracker_host(host))
                 .collect(),
             files: meta.files,
+            multi_file: meta.multi_file,
             already,
             air,
         })
@@ -3522,20 +3527,28 @@ impl Shared {
             }
             _ => meta,
         };
+        // The folder of its own it gets in the chosen one, by the name asked for or the
+        // torrent's; none when its files go straight in there.
+        let own_root = crate::adding::root_folder_name(
+            plan.layout.unwrap_or_default(),
+            &meta,
+            plan.folder_name.as_deref(),
+        );
+        let content_in = |base: &Path| match &own_root {
+            Some(name) => base.join(name),
+            None => base.to_owned(),
+        };
         let final_folder = (req.kind == Kind::Intake
             && carried.is_none()
-            && qb_disk::starts_incomplete(
-                plan.skip_check,
-                plan.layout.unwrap_or_default(),
-                &meta,
-                &req.folder,
-            ))
+            && qb_disk::starts_incomplete(plan.skip_check, &meta, &content_in(&req.folder)))
         .then(|| self.incomplete_target(&mut req.folder))
         .flatten();
-        let folder = if let Some(analysis) = &air {
-            analysis.folder.clone()
+        let (folder, root) = if let Some(analysis) = &air {
+            let root = if meta.multi_file { Root::Found } else { Root::None };
+            (analysis.folder.clone(), root)
         } else {
-            crate::adding::content_folder(plan.layout.unwrap_or_default(), &meta, &req.folder)
+            let root = if own_root.is_some() { Root::Own } else { Root::None };
+            (content_in(&req.folder), root)
         };
         // Removed with its files a moment ago and added again: they are gone in a moment.
         for _ in 0..40 {
@@ -3550,8 +3563,7 @@ impl Shared {
             self.check_download_paths(&folder, &meta)?;
             if let Some(target) = &final_folder {
                 // Where it moves when finished must not be Air's either.
-                let moved_to =
-                    crate::adding::content_folder(plan.layout.unwrap_or_default(), &meta, target);
+                let moved_to = content_in(target);
                 self.ensure_apart_from_air(&moved_to, &meta)?;
             }
         } else {
@@ -3611,6 +3623,8 @@ impl Shared {
             auto_tmm: plan.auto_tmm,
             category: plan.category.clone(),
             stop_when_checked: plan.stop_when_checked,
+            names: crate::store::NAMES_NOW,
+            root: Some(root),
             ..Seed::default()
         };
         if let Some(carried) = carried {
@@ -3835,6 +3849,8 @@ impl Shared {
                 None
             },
             piece_order: piece_order(seed),
+            // Air opens the files by the names the session reads.
+            name_rules: seed.name_rules(),
             // Confirmed in this run in this very folder: a session restarted for a setting
             // reads nothing of it again and does not queue it behind the full checks.
             trust_fastresume: !recheck
@@ -5431,6 +5447,17 @@ impl Shared {
                 downloaded_bytes: seed.downloaded_total,
                 added_unix: seed.added_unix,
                 folder: seed.folder.clone(),
+                root: match metadata.get(&seed.info_hash) {
+                    Some(meta) => seed.root_name(meta.multi_file),
+                    // Its files are not read yet: a record that keeps its root says it, and an
+                    // older one has its own folder when that is named like the torrent.
+                    None if seed.root.is_some() => seed.root_name(true),
+                    None => seed
+                        .folder
+                        .file_name()
+                        .filter(|n| n.to_string_lossy().eq_ignore_ascii_case(&seed.name)),
+                }
+                .map(|n| n.to_string_lossy().into_owned()),
                 finished: seed.finished_unix.is_some(),
                 finished_unix: seed.finished_unix,
                 first_copy_unix: seed.first_copy_unix,
@@ -5645,7 +5672,7 @@ fn live_rates(session: Option<&Arc<Session>>, hash: &str) -> Option<(u64, u64)> 
 fn read_seed_metainfo(seed: &Seed) -> anyhow::Result<(Bytes, Metainfo)> {
     let bytes = std::fs::read(&seed.torrent_file)
         .with_context(|| format!("File not found: {}", seed.torrent_file.display()))?;
-    let mut meta = Metainfo::parse(&bytes)?;
+    let mut meta = Metainfo::parse_with(&bytes, seed.name_rules())?;
     ensure!(
         meta.info_hash == seed.info_hash,
         "Saved .torrent file does not match the record"

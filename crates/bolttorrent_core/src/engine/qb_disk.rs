@@ -109,16 +109,11 @@ impl Engine {
 /// check is skipped (qBittorrent: a torrent added as finished uses its save path), nor when
 /// the chosen folder already holds some of its files (adding existing data): those are
 /// checked and seeded where they are, and no move on completion would meet them there.
-pub(super) fn starts_incomplete(
-    skip_check: bool,
-    layout: crate::adding::ContentLayout,
-    meta: &Metainfo,
-    folder: &Path,
-) -> bool {
+/// `content`: where its files would be in the chosen folder, its own folder included.
+pub(super) fn starts_incomplete(skip_check: bool, meta: &Metainfo, content: &Path) -> bool {
     if skip_check {
         return false;
     }
-    let content = crate::adding::content_folder(layout, meta, folder);
     !meta.paths().any(|(rel, _)| {
         disk::both_names(&content.join(rel))
             .iter()
@@ -160,8 +155,7 @@ impl Shared {
             return Ok(None);
         };
         let meta = self.metainfo(&seed.info_hash)?;
-        let mut folder =
-            crate::adding::content_folder(seed.layout.unwrap_or_default(), &meta, &incomplete);
+        let mut folder = seed.content_in(meta.multi_file, &incomplete);
         if path_key(&folder)? == path_key(&seed.folder)? {
             return Ok(None);
         }
@@ -443,7 +437,7 @@ impl Shared {
         // Kept in seeds.json against the .torrent's own names.
         let original = std::fs::read(&seed.torrent_file)
             .ok()
-            .and_then(|bytes| Metainfo::parse(&bytes).ok());
+            .and_then(|bytes| Metainfo::parse_with(&bytes, seed.name_rules()).ok());
         let saved = self.edit_seed(hash, |s| {
             for (index, path) in &moved {
                 let own = original.as_ref().and_then(|m| {

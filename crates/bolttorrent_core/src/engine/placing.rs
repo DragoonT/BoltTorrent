@@ -31,6 +31,8 @@ pub(super) struct Plan {
     pub stop_when_checked: bool,
     pub add_to_top: bool,
     pub skip_check: bool,
+    /// The name its own folder gets in place of the torrent's (`AddOptions::folder_name`).
+    pub folder_name: Option<String>,
 }
 
 /// The files of a removed download, deleted once the engine's lock is free.
@@ -52,7 +54,7 @@ impl Deletion {
     /// straight into (no folder of their own) stays. Returns the files that stay, and how many
     /// there were. Waits for the disk, and for the user when Windows asks him.
     fn run(self) -> (Vec<adding::Kept>, usize) {
-        let own = adding::own_folder(self.seed.layout, &self.meta);
+        let own = self.seed.owns_folder(self.meta.multi_file);
         let (mut files, mut dirs) = (Vec::new(), Vec::new());
         for (folder, meta) in places(&self.seed, &self.meta) {
             let (f, d) = adding::removal_paths(&folder, &meta, own);
@@ -239,6 +241,15 @@ impl Shared {
             req.folder = folder;
         }
         let layout = o.layout.unwrap_or(a.content_layout);
+        let folder_name = o.folder_name.as_deref().map(str::trim).filter(|n| !n.is_empty());
+        // One from another client is the folder its files are in already, checked as theirs.
+        if let Some(name) = folder_name
+            && o.carried.is_none()
+            && let Some(problem) = adding::folder_name_problem(name)
+        {
+            bail!("{}: \"{name}\"", problem.words());
+        }
+        let folder_name = folder_name.map(str::to_owned);
         if req.only_files.is_none() && !o.files_chosen {
             let excluded = adding::excluded_indices(
                 meta.files.iter().map(|f| (f.index, f.path.as_slice())),
@@ -277,6 +288,7 @@ impl Shared {
             stop_when_checked: stop == StopCondition::FilesChecked && !req.start_paused,
             add_to_top: o.add_to_top.unwrap_or(a.add_to_top),
             skip_check: o.skip_check,
+            folder_name,
         })
     }
 
@@ -737,7 +749,7 @@ impl Shared {
             Ok(meta) => meta,
             Err(_) => Arc::new(read_seed_metainfo(&seed)?.1),
         };
-        let target = adding::content_folder(seed.layout.unwrap_or_default(), &meta, &base);
+        let target = seed.content_in(meta.multi_file, &base);
         if path_key(&target)? == path_key(&seed.folder)? {
             return Ok(());
         }

@@ -119,6 +119,9 @@ pub struct Torrent {
     pub peers_connected: u32,
     pub peers: Vec<Peer>,
     pub folder: String,
+    /// The name of its own folder, the last part of `folder` (or the one it was found in);
+    /// None when its files lie straight in `folder`, or the engine did not say.
+    pub root: Option<String>,
     pub error: Option<String>,
     pub trackers: Vec<Tracker>,
     pub added_unix: u64,
@@ -692,6 +695,8 @@ pub struct Preview {
     pub private: bool,
     pub tracker_hosts: Vec<String>,
     pub files: Vec<PreviewFile>,
+    /// A multi-file torrent: in its original layout it gets a folder of its own.
+    pub multi_file: bool,
     /// Set when this torrent is already in one of the lists.
     pub already: Option<Kind>,
     pub air: Option<AirCheck>,

@@ -571,6 +571,7 @@ async fn a_torrent_of_qbittorrent_goes_on_from_its_files() {
     let r = row(&engine, &hash);
     assert!(r.finished);
     assert_eq!(r.folder, show);
+    assert_eq!(r.root.as_deref(), Some("My show"), "the folder renamed there is its own");
     assert_eq!(r.uploaded_bytes, 4_008_000);
     assert_eq!((r.added_unix, r.finished_unix), (1_700_000_000, Some(1_700_000_100)));
     assert_eq!(r.ratio_limit, None, "it followed qBittorrent's global limits: none");
@@ -623,5 +624,11 @@ async fn a_torrent_of_qbittorrent_goes_on_from_its_files() {
     })
     .await;
     assert_eq!(row(&engine, &hash).downloaded_bytes, 0);
+
+    // Moved, it takes its folder along under the name it has.
+    let moved = release.parent.join("Moved");
+    engine.move_storage(&hash, moved.clone()).await.unwrap();
+    assert_eq!(row(&engine, &hash).folder, moved.join("My show"));
+    assert!(moved.join("My show/First.bin").is_file() && !show.exists());
     engine.shutdown().await;
 }

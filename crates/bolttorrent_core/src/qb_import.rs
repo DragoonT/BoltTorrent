@@ -148,8 +148,11 @@ fn take(resume: &[u8], torrent: &[u8], global: GlobalLimits) -> anyhow::Result<F
         .iter()
         .map(|n| n.as_text().filter(|t| !t.is_empty()).map(|t| now_named(&t)))
         .collect();
-    let (folder, layout, renames) = place(&meta, &mapped, &base)?;
-    let content = crate::adding::content_folder(layout, &meta, &folder);
+    let (layout, root, renames) = place(&meta, &mapped)?;
+    let content = match &root {
+        Some(root) => base.join(root),
+        None => base.clone(),
+    };
 
     let priorities: Vec<i64> = r.list("file_priority").iter().filter_map(Node::int).collect();
     let priority = |index: usize| priorities.get(index).copied().unwrap_or(4);
@@ -253,7 +256,7 @@ fn take(resume: &[u8], torrent: &[u8], global: GlobalLimits) -> anyhow::Result<F
         request: AddRequest {
             source: Source::File(PathBuf::new()),
             kind: Kind::Intake,
-            folder,
+            folder: base,
             only_files: (!all).then_some(wanted),
             start_paused: stopped,
             ratio_limit: None,
@@ -266,6 +269,7 @@ fn take(resume: &[u8], torrent: &[u8], global: GlobalLimits) -> anyhow::Result<F
                 skip_check: complete,
                 files_chosen: true,
                 carried: Some(Box::new(carried)),
+                folder_name: root,
             },
         },
     })
@@ -294,11 +298,12 @@ fn now_named(path: &str) -> Vec<String> {
         .collect()
 }
 
-type Placed = (PathBuf, ContentLayout, BTreeMap<usize, Vec<String>>);
+type Placed = (ContentLayout, Option<String>, BTreeMap<usize, Vec<String>>);
 
-/// Where the files are, said BoltTorrent's way: the folder, the layout in it, and the files
-/// whose path there is not the torrent's own.
-fn place(meta: &Metainfo, mapped: &[Option<Vec<String>>], base: &Path) -> anyhow::Result<Placed> {
+/// Where the files are in the save path, said BoltTorrent's way: the layout, the name of the
+/// torrent's own folder when it has one under another name (qBittorrent renamed it), and the
+/// files whose path there is not the torrent's own.
+fn place(meta: &Metainfo, mapped: &[Option<Vec<String>>]) -> anyhow::Result<Placed> {
     let root = meta.multi_file.then_some(meta.name.as_str());
     let now: Vec<(usize, &[String], Vec<String>)> = meta
         .files
@@ -333,16 +338,14 @@ fn place(meta: &Metainfo, mapped: &[Option<Vec<String>>], base: &Path) -> anyhow
         .map(|(_, _, p)| p[0].clone())
         .filter(|top| now.iter().all(|(_, _, p)| p.len() > 1 && p[0] == *top));
     Ok(match (root, shared) {
-        (Some(root), Some(top)) if top == root => (
-            base.to_owned(),
-            ContentLayout::Original,
-            differing(1),
-        ),
+        (Some(root), Some(top)) if top == root => (ContentLayout::Original, None, differing(1)),
         (None, None) if now.iter().all(|(_, _, p)| p.len() == 1) => {
-            (base.to_owned(), ContentLayout::Original, differing(0))
+            (ContentLayout::Original, None, differing(0))
         }
-        (_, Some(top)) => (base.join(top), ContentLayout::NoSubfolder, differing(1)),
-        (_, None) => (base.to_owned(), ContentLayout::NoSubfolder, differing(0)),
+        // Its own folder under another name: it keeps that name, and goes with it once empty.
+        (Some(_), Some(top)) => (ContentLayout::Original, Some(top), differing(1)),
+        (None, Some(top)) => (ContentLayout::Subfolder, Some(top), differing(1)),
+        (_, None) => (ContentLayout::NoSubfolder, None, differing(0)),
     })
 }
 
@@ -707,8 +710,10 @@ mod tests {
         assert!(carried(&f).renames.is_empty());
         // The folder renamed, and one file in it.
         let f = found(&[mapped(&["Serial/S01E01.mkv", "Serial/subs/a.srt", "Serial/readme.txt"])]);
-        assert_eq!(f.request.folder, Path::new("D:\\Torrents\\Serial"));
-        assert_eq!(f.request.opts.layout, Some(ContentLayout::NoSubfolder));
+        assert_eq!(f.request.folder, Path::new("D:\\Torrents"));
+        assert_eq!(f.request.opts.layout, Some(ContentLayout::Original));
+        assert_eq!(f.request.opts.folder_name.as_deref(), Some("Serial"));
+        assert_eq!(f.files[0].0, Path::new("D:\\Torrents\\Serial\\S01E01.mkv"));
         assert_eq!(
             carried(&f).renames,
             BTreeMap::from([(0, vec!["S01E01.mkv".to_owned()])])

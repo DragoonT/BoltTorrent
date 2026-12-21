@@ -458,6 +458,10 @@ pub struct StartOptions {
     pub q: Option<String>,
     /// `src=none`: the add dialog opens on its first step.
     pub src_none: bool,
+    /// `src=<file.torrent>`: the add dialog opens on this file (the demo reads a real one).
+    pub src: Option<String>,
+    /// `folder-name=<text>`: the add dialog's «Имя папки» has this typed in (for pictures).
+    pub folder_name: Option<String>,
     /// Pick this many rows.
     pub bulk: usize,
     /// Toasts to show at start, for pictures: countdown | error | info | achievement | all.
@@ -534,6 +538,9 @@ pub struct AppModel {
     pub rss_start: Option<String>,
     /// `--stats-hover`: where Statistics is pointed at when it first shows.
     pub stats_hover: Option<String>,
+    /// `--folder-name`: what the add dialog's «Имя папки» says once its torrent is known, taken
+    /// by it once.
+    pub gate_folder_name: Option<String>,
     /// `--settings-show`: what Settings shows when it first opens, taken by it once.
     pub settings_start: Option<String>,
 
@@ -721,6 +728,7 @@ impl AppModel {
             rss_rev: 0,
             rss_start: None,
             stats_hover: None,
+            gate_folder_name: None,
             settings_start: None,
             mode: start.mode.or(prefs.last.tab).unwrap_or(Kind::Intake),
             stats_open: false,
@@ -3518,12 +3526,13 @@ impl AppModel {
             Some("stats") => self.open_stats(cx),
             Some("details") if pick.is_some() => self.open_details(pick.clone(), tab, cx),
             Some("gate") => {
+                self.gate_folder_name = o.folder_name.clone();
                 self.gate = Some(Gate {
                     kind: self.mode,
                     source: (!o.src_none).then(|| {
-                        Source::File(
-                            "C:\\Users\\you\\Downloads\\Fedora-Workstation-Live-43.torrent".into(),
-                        )
+                        Source::File(o.src.clone().unwrap_or_else(|| {
+                            "C:\\Users\\you\\Downloads\\Fedora-Workstation-Live-43.torrent".into()
+                        }))
                     }),
                 })
             }
