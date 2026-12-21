@@ -109,12 +109,15 @@ pub(super) fn add_peer(handle: &ManagedTorrentHandle, addr: SocketAddr) {
     handle.live().unwrap().add_peer_if_not_seen(addr).unwrap();
 }
 
-/// Waits until `what` holds.
+/// Waits until `what` holds. A computer that stands still for a while (a full disk queue held
+/// every program for 21 s once) does not use the time up: one look counts for 100 ms at most.
 pub(super) async fn wait_for(name: &str, within: Duration, mut what: impl FnMut() -> bool) {
-    let end = Instant::now() + within;
+    let mut left = within;
     while !what() {
-        assert!(Instant::now() < end, "waited {within:?} for: {name}");
+        assert!(!left.is_zero(), "waited {within:?} for: {name}");
+        let from = Instant::now();
         tokio::time::sleep(Duration::from_millis(20)).await;
+        left = left.saturating_sub(from.elapsed().min(Duration::from_millis(100)));
     }
 }
 
@@ -261,8 +264,11 @@ impl TorrentStorage for Faulty {
         }
         if self.faults.hold_reads.load(Ordering::SeqCst) {
             self.faults.held.fetch_add(1, Ordering::SeqCst);
-            while self.faults.hold_reads.load(Ordering::SeqCst) {
+            // Not for ever: a test that failed meanwhile never lets go, and its end waits for this.
+            let mut looks = 0;
+            while self.faults.hold_reads.load(Ordering::SeqCst) && looks < 10_000 {
                 std::thread::sleep(Duration::from_millis(5));
+                looks += 1;
             }
         }
         if self.faults.fail_reads.load(Ordering::SeqCst) > 0 {
