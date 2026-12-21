@@ -875,6 +875,23 @@ async fn giving_up_while_connecting_leaves_nothing_open() {
     assert!(r.connected().is_none() && r.servers().is_empty());
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn giving_up_a_second_server_keeps_the_first() {
+    let (first, second) = (Fake::start(Kind::V5).await, Fake::start(Kind::V5).await);
+    let dir = tempfile::tempdir().unwrap();
+    let r = Arc::new(remote(dir.path()));
+    let id = r.connect(login(&first.base, Some("right")), None).await.unwrap().view.server.id;
+    second.state.lock().unwrap().slow = Some(Duration::from_millis(800));
+    let (r2, e) = (r.clone(), login(&second.base, Some("right")));
+    let connecting = tokio::spawn(async move { r2.connect(e, None).await });
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    r.give_up();
+    assert_eq!(connecting.await.unwrap().unwrap_err(), RemoteFault::NotConnected);
+    assert_eq!(r.connected().map(|s| s.id), Some(id.clone()));
+    assert_eq!(r.servers().len(), 1, "the one given up is not saved");
+    assert!(r.refresh(&id).await.is_ok());
+}
+
 #[test]
 fn a_fault_goes_through_anyhow_as_it_is() {
     let e: anyhow::Error = RemoteFault::Banned.into();

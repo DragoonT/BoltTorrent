@@ -524,3 +524,27 @@ fn leaving_a_server_is_remembered_and_forgetting_one_asks(cx: &mut TestAppContex
     w.frames(3);
     assert!(w.drawn("rq-row-0"));
 }
+
+#[gpui_kit::test]
+fn giving_up_another_server_keeps_the_open_one(cx: &mut TestAppContext) {
+    let (mut w, demo) = inside(cx, Look::Classic);
+    // Seedbox, NAS, Servers and sign-in….
+    w.click_at("rq-server");
+    w.keys("down down down enter");
+    w.frames(3);
+    w.click_at("rq-new");
+    w.frames(2);
+    w.fill(&[ADDRESS], "https://slow.example");
+    w.type_secret(DEMO_PASSWORD);
+    w.click_at("rq-connect");
+    w.frames(2);
+    assert!(w.drawn("rq-connect-cancel") && !w.drawn("rq-connect"));
+    w.click_at("rq-connect-cancel");
+    w.frames(2);
+    assert!(w.drawn("rq-connect") && w.drawn("rq-server"), "the form as it was typed, still in the first one");
+    let before = asked(&demo);
+    w.keys("escape");
+    w.frames(3);
+    assert!(w.drawn("rq-row-0") && asked(&demo) > before);
+    assert_eq!(demo.saved().len(), 2);
+}

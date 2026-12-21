@@ -19,7 +19,9 @@ pub trait RemoteApi: Send + Sync + 'static {
     /// Signs in and saves the server. `accept`: the fingerprint of the certificate the person
     /// just agreed to.
     fn connect(&self, edit: RemoteEdit, accept: Option<String>) -> RemoteCall<RemoteConnected>;
-    /// Signs out, or gives up a sign-in that is under way.
+    /// Gives up a sign-in that is under way; the open session stays.
+    fn give_up(&self);
+    /// Signs out, and gives up a sign-in that is under way.
     fn disconnect(&self) -> RemoteCall<()>;
     /// Saves a server without connecting.
     fn save(&self, edit: RemoteEdit) -> RemoteCall<RemoteServer>;
@@ -65,6 +67,10 @@ impl RemoteApi for LiveRemote {
 
     fn connect(&self, edit: RemoteEdit, accept: Option<String>) -> RemoteCall<RemoteConnected> {
         self.call(async move |s| s.remote().connect(edit, accept).await)
+    }
+
+    fn give_up(&self) {
+        self.services.remote().give_up();
     }
 
     fn disconnect(&self) -> RemoteCall<()> {

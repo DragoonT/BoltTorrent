@@ -356,7 +356,7 @@ impl RemoteScreen {
         self.deriving = None;
         self.details.stop();
         if self.connecting.take().is_some() {
-            self.drop_session(cx);
+            self.give_up(cx);
         }
         self.ask = None;
         (self.menu, self.menu_gone) = (None, None);
@@ -503,10 +503,20 @@ impl RemoteScreen {
         {
             self.held.insert(id);
         }
-        self.drop_session(cx);
-        self.reset_list();
+        self.give_up(cx);
         self.place = Place::Servers;
         cx.notify();
+    }
+
+    /// The sign-in under way comes to nothing; the server that was open before stays so.
+    fn give_up(&mut self, cx: &mut Context<Self>) {
+        self.api.give_up();
+        let open = self.api.connected().map(|s| s.id);
+        if open.is_none() || open != self.server().map(|s| s.id.clone()) {
+            // None was, or the new one let us in a moment ago.
+            self.drop_session(cx);
+            self.reset_list();
+        }
     }
 
     fn drop_session(&mut self, cx: &mut Context<Self>) {

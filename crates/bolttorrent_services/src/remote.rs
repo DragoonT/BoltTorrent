@@ -292,10 +292,15 @@ impl Remote {
         Ok(RemoteConnected { view, unsaved })
     }
 
-    /// Signs out and forgets the session and its password; a try to connect that is under way
-    /// ends without a session.
-    pub fn disconnect(&self) {
+    /// A try to connect that is under way ends without a session; the open one stays.
+    pub fn give_up(&self) {
         self.tries.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// Signs out and forgets the session and its password; a try to connect that is under way
+    /// ends without a session too.
+    pub fn disconnect(&self) {
+        self.give_up();
         let old = self.session.lock().take();
         end(old);
     }

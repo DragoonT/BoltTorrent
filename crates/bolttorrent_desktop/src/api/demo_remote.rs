@@ -3,7 +3,8 @@
 //! `admin` / `demo` or the key `qbt_demo`. A few addresses stand for the ways a real one fails, so
 //! that the page's questions and errors can be seen: `https://untrusted.example` has a certificate
 //! of its own, `offline.example` does not answer, `other.example` is no qBittorrent, `old.example`
-//! is one too old, `moved.example` sends elsewhere, `asleep.example` lets in and then falls silent.
+//! is one too old, `moved.example` sends elsewhere, `asleep.example` lets in and then falls silent,
+//! `slow.example` never says a word.
 
 use std::{
     sync::{
@@ -593,8 +594,13 @@ impl RemoteApi for DemoRemote {
     }
 
     fn connect(&self, edit: RemoteEdit, accept: Option<String>) -> RemoteCall<RemoteConnected> {
+        if edit.url.contains("slow.example") {
+            return Box::pin(std::future::pending());
+        }
         self.answer(|s| s.connect(edit, accept))
     }
+
+    fn give_up(&self) {}
 
     fn disconnect(&self) -> RemoteCall<()> {
         self.state.lock().open = None;
