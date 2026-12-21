@@ -650,7 +650,7 @@ impl Journal {
                 layout.moved_to(index, &src, self.source(entry));
             }
         }
-        let steps = self.plan(false)?;
+        let steps = self.plan(false, &BTreeSet::new())?;
         let mut rest = Vec::new();
         for step in steps {
             match step {
@@ -684,17 +684,21 @@ impl Journal {
 
     /// Puts every file back where it was.
     pub(super) fn undo(&self, name: &str) -> anyhow::Result<()> {
-        self.run(self.plan(false)?, false, name)
+        self.run(self.plan(false, &BTreeSet::new())?, false, name)
     }
 
     /// What brings the files into the folder seeds.json names: the new one when the move was
     /// `saved`, else the old one. Looks at every file before anything is changed: a detached
-    /// drive must not be mistaken for an empty folder or for a successful rollback.
-    fn plan(&self, saved: bool) -> anyhow::Result<Vec<Step>> {
+    /// drive must not be mistaken for an empty folder or for a successful rollback. The entries
+    /// in `skip` are left as they are (`recovery`: renamed in the torrent since).
+    fn plan(&self, saved: bool, skip: &BTreeSet<usize>) -> anyhow::Result<Vec<Step>> {
         self.drive_is_back(saved)?;
         let other_away = self.drive_is_back(!saved).err();
         let mut steps = Vec::new();
         for (i, entry) in self.entries.iter().enumerate() {
+            if skip.contains(&i) {
+                continue;
+            }
             let (home, other) = if saved {
                 (self.to.as_path(), self.source(entry))
             } else {
@@ -861,8 +865,25 @@ impl Journal {
         Ok(false)
     }
 
+    /// Whether `entry` of a move of single files is a file of the move that has another name in
+    /// the torrent now: an older build let a file be renamed while the original of its saved move
+    /// waited to go. The file itself is where the list has it, by its new name; nothing of the
+    /// move is left to do for it but its original, which a copy no longer vouches for: it stays,
+    /// and is named in the events when the manifest is ended (`spared`).
+    fn renamed_since(&self, meta: &Metainfo, entry: &Entry) -> bool {
+        let (Some(files), Some(index)) = (&self.files, entry.file) else {
+            return false;
+        };
+        files.contains(&index)
+            && meta.files.iter().any(|f| {
+                f.index == index
+                    && !crate::disk::both_names(&f.path.iter().collect::<PathBuf>()).contains(&entry.rel)
+            })
+    }
+
     /// Checks that the manifest is about this download, and says what is left to do and
-    /// whether the move was saved.
+    /// whether the move was saved. A file renamed since a saved move of single files is left
+    /// out (`renamed_since`).
     fn recovery(&self, shared: &Shared, seed: &Seed) -> anyhow::Result<(Vec<Step>, bool)> {
         let saved = self.saved(seed)?;
         let meta = shared.metainfo(&self.hash)?;
@@ -889,7 +910,8 @@ impl Journal {
                 crate::disk::both_names(&rel).map(|p| (p, f.index))
             })
             .collect();
-        for entry in &self.entries {
+        let mut renamed = BTreeSet::new();
+        for (i, entry) in self.entries.iter().enumerate() {
             let known = match entry.file {
                 Some(file) => allowed.remove(&(entry.rel.clone(), file)),
                 None => {
@@ -897,9 +919,13 @@ impl Journal {
                     found.is_some_and(|key| allowed.remove(&key))
                 }
             };
+            if !known && saved && self.renamed_since(&meta, entry) {
+                renamed.insert(i);
+                continue;
+            }
             ensure!(known, "Unknown file in move manifest");
         }
-        let steps = self.plan(saved)?;
+        let steps = self.plan(saved, &renamed)?;
         if !steps.is_empty() {
             // Something is to be changed: not through a link, nor in another torrent's files.
             shared.check_download_paths(&self.from, &meta)?;

@@ -175,6 +175,62 @@ async fn a_move_of_some_files_follows_the_list() {
     assert_eq!(reopened.shared.seed(&hash).unwrap().file_folder(1), apart);
 }
 
+/// The manifest of a saved move of single files, left by an older build whose file was renamed in
+/// the torrent since (that build let a rename go while the original waited to go). The download
+/// starts as it is, without an interrupted move: nothing goes back, the copy is the file, and the
+/// original stays, named in the events with its path. Before, the download held an "Unknown file
+/// in move manifest".
+#[tokio::test]
+async fn a_manifest_of_a_file_renamed_since_holds_nothing_up() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (engine, hash) = super::storage_tests::kept_apart(root).await;
+    let (home, apart) = (root.join("in/m"), root.join("inc/m"));
+    let planned = [journal::Planned {
+        rel: "b".into(),
+        from: None,
+        file: Some(1),
+    }];
+    let journal =
+        Journal::begin_with(engine.data_dir(), &hash, &apart, &home, &planned, Some([1].into()))
+            .unwrap();
+    // Copied to another drive and saved; the original stayed (another program held it).
+    fs::copy(apart.join("b"), home.join("b")).unwrap();
+    let copy = Stamp::at(&home.join("b")).unwrap().unwrap();
+    crate::store::save_json(&journal.receipt(0, true), &copy).unwrap();
+    engine
+        .shared
+        .edit_seed(&hash, |s| s.put_files(&[1].into(), &home))
+        .unwrap();
+    // Renamed since, copy and all.
+    fs::rename(home.join("b"), home.join("z")).unwrap();
+    engine
+        .shared
+        .edit_seed(&hash, |s| {
+            s.renames.insert(1, vec!["z".into()]);
+            Ok(())
+        })
+        .unwrap();
+    drop(engine);
+
+    let engine = super::storage_tests::offline(root);
+    let sh = &engine.shared;
+    assert!(sh.held_moves.lock().is_empty(), "{:?}", sh.held_moves.lock());
+    assert!(sh.seed_errors.lock().is_empty() && sh.moving.lock().is_empty());
+    assert_eq!(fs::read(home.join("z")).unwrap(), b"b");
+    assert!(!home.join("b").exists(), "nothing goes back by the old name");
+    assert_eq!(fs::read(apart.join("b")).unwrap(), b"b");
+    sh.settle_leftover(&hash, true).await.unwrap();
+    let named = apart.join("b").display().to_string();
+    let told = engine.events().iter().any(|e| {
+        e.kind == EventKind::TorrentError && e.text.contains(&named) && e.text.contains("another name")
+    });
+    assert!(told, "named in the events");
+    assert!(apart.join("b").exists(), "not known for the moved file any more: it stays");
+    assert_eq!(fs::read_dir(engine.data_dir().join("moves")).unwrap().count(), 0);
+    assert_eq!(sh.seed(&hash).unwrap().file_folder(1), home);
+}
+
 #[tokio::test]
 async fn recovery_rejects_replaced_destination_and_unrelated_manifest_entries() {
     let (dir, engine, hash) = setup().await;
