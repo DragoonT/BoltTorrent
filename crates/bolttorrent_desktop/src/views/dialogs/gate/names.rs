@@ -6,14 +6,14 @@
 //! The torrent's own folder is not in the tree: its name is the box «Имя папки» over it
 //! (`root.rs`), the only place for it.
 
-use std::{cell::Cell, collections::HashMap, rc::Rc};
+use std::{cell::Cell, collections::HashMap, rc::Rc, time::Duration};
 
 use bolttorrent_core::names::{FileNames, stem_len};
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Div, Entity, FocusHandle, Focusable as _,
+    AnyElement, App, AppContext as _, AsyncApp, Context, Div, Entity, FocusHandle, Focusable as _,
     FontWeight, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
     ParentElement as _, Pixels, Point, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Subscription, Window, anchored, canvas,
+    Subscription, WeakEntity, Window, anchored, canvas,
     component::input::{InputEvent, InputState},
     deferred, div, point, px,
 };
@@ -21,7 +21,8 @@ use gpui_kit::{
 use super::{GateView, Listed};
 use crate::{
     api::{Kind, Preview},
-    i18n::{L, Lang, lang},
+    format::count,
+    i18n::{L, Lang, lang, plural},
     present::engine_text,
     theme::{self, Palette, glyph},
     views::{
@@ -65,6 +66,12 @@ pub(super) struct Names {
     show: Rc<Cell<bool>>,
     /// The list scrolls in a box of its own (`ROWS_GROW`).
     pub(super) in_a_box: bool,
+    /// Files that lie in the folder already, by the names they are to get, with their size there.
+    there: HashMap<u32, u64>,
+    /// The folder and the names (`rev`) `there` was asked for, and the number of that question.
+    asked: Option<(String, u64)>,
+    question: u64,
+    rev: u64,
 }
 
 impl Names {
@@ -78,6 +85,10 @@ impl Names {
             focus: cx.focus_handle().tab_index(0).tab_stop(true),
             show: Rc::default(),
             in_a_box: false,
+            there: HashMap::new(),
+            asked: None,
+            question: 0,
+            rev: 0,
         }
     }
 
@@ -87,13 +98,17 @@ impl Names {
         self.files = FileNames::new(files.map(|f| (f.index as usize, f.path.clone())));
         self.folders.clear();
         self.last = None;
-        self.leave();
+        self.look_again();
     }
 
-    /// The same torrent, read once more: its names stay as they were given.
-    pub(super) fn leave(&mut self) {
+    /// The same torrent, read once more: its names stay as they were given, its folder is looked
+    /// at afresh.
+    pub(super) fn look_again(&mut self) {
         self.editing = None;
         self.menu = None;
+        self.there.clear();
+        self.asked = None;
+        self.question += 1;
     }
 
     pub(super) fn path(&self, index: u32) -> Option<&[String]> {
@@ -144,6 +159,7 @@ impl GateView {
     /// hand stay so.
     fn names_changed(&mut self, cx: &mut Context<Self>) {
         self.names.folders = self.names.files.folders();
+        self.names.rev += 1;
         let Some(preview) = self.preview.clone() else {
             return;
         };
@@ -597,16 +613,125 @@ impl GateView {
         )
     }
 
-    /// Beside «Скачать», in sight whatever the list shows: that a name has to be put right first.
-    pub(super) fn names_line(&self, p: &Palette) -> Option<Div> {
-        let text = L("Fix the name marked in red first", "Сначала исправьте имя, отмеченное красным");
-        self.names.refused().then(|| {
-            div()
-                .text_size(theme::fs(12.))
-                .line_height(theme::fs(16.))
-                .text_color(p.red)
-                .child(text)
+    // ---- files that are there already ---------------------------------------------------------
+
+    /// Asks which of the files lie in the folder they go to already, when that folder or a name
+    /// is another one than before. A folder's name being typed is waited for.
+    pub(super) fn look_there(&mut self, cx: &mut Context<Self>) {
+        // On its way out the dialog stays as it was.
+        if self.model.read(cx).gate.is_none() {
+            return;
+        }
+        let wanted = self.can_rename() && !self.loading && !self.folder.is_empty();
+        let want = (wanted && self.root_problem(cx).is_none())
+            .then(|| (self.goes_to(cx).display().to_string(), self.names.rev));
+        if want == self.names.asked {
+            return;
+        }
+        self.names.asked = want.clone();
+        self.names.question += 1;
+        let Some((folder, _)) = want else {
+            self.names.there.clear();
+            return;
+        };
+        let question = self.names.question;
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            cx.background_executor().timer(Duration::from_millis(150)).await;
+            let call = this.update(cx, |this, cx| {
+                (this.names.question == question).then(|| {
+                    let files = this.listed.files.iter().map(|f| (f.index, f.path.clone()));
+                    this.model.read(cx).backend().already_there(folder, files.collect())
+                })
+            });
+            let Ok(Some(call)) = call else { return };
+            let there = call.await.unwrap_or_default();
+            let _ = this.update(cx, |this, cx| {
+                if this.names.question == question {
+                    this.names.there = there.into_iter().collect();
+                    cx.notify();
+                }
+            });
         })
+        .detach();
+    }
+
+    /// The size of file `index` in the folder it goes to, when it is there already and ticked.
+    fn size_there(&self, index: u32) -> Option<u64> {
+        self.names.there.get(&index).copied().filter(|_| self.sel.contains(&index))
+    }
+
+    /// At the end of a file's line: a file of its name is there already.
+    pub(super) fn there_tag(&self, index: u32, length: u64, p: &Palette) -> Option<AnyElement> {
+        let same = self.size_there(index)? == length;
+        let (text, why) = if same {
+            (
+                L("already there", "уже на месте"),
+                L(
+                    "The folder has a file with this name and size. It is checked first: matching parts are kept, the rest is downloaded over it.",
+                    "В папке уже есть файл с таким именем и размером. Сначала он проверяется: совпавшие части остаются, остальное скачивается поверх.",
+                ),
+            )
+        } else {
+            (
+                L("there, size differs", "есть, другой размер"),
+                L(
+                    "The folder has a file with this name but another size. The download will overwrite it. To keep it, rename the file here or choose another folder.",
+                    "В папке есть файл с таким именем, но другого размера. Загрузка его перезапишет. Чтобы сохранить его, переименуйте файл здесь или выберите другую папку.",
+                ),
+            )
+        };
+        Some(
+            div()
+                .id(SharedString::from(format!("g-there-{index}")))
+                .debug_selector(move || format!("g-there-{index}"))
+                .flex_shrink_0()
+                .text_size(theme::fs(11.))
+                .whitespace_nowrap()
+                .text_color(if same { p.text_3 } else { p.amber })
+                .child(text)
+                .tooltip(tip(why))
+                .into_any_element(),
+        )
+    }
+
+    /// Beside «Скачать», in sight whatever the list shows: that a name has to be put right first,
+    /// or how many of the ticked files are there already.
+    pub(super) fn names_line(&self, p: &Palette) -> Option<Div> {
+        let line = |text: String| {
+            div().text_size(theme::fs(12.)).line_height(theme::fs(16.)).child(text)
+        };
+        if self.names.refused() {
+            let text = L("Fix the name marked in red first", "Сначала исправьте имя, отмеченное красным");
+            return Some(line(text.to_owned()).text_color(p.red));
+        }
+        let (mut there, mut other) = (0u64, 0u64);
+        for f in self.listed.files.iter().filter(|_| !self.names.there.is_empty()) {
+            if let Some(size) = self.size_there(f.index) {
+                there += 1;
+                other += u64::from(size != f.length);
+            }
+        }
+        if there == 0 {
+            return None;
+        }
+        let files = count(there, ["file is", "files are"], ["файл", "файла", "файлов"]);
+        let text = match (lang(), other) {
+            (Lang::En, 0) => format!("{files} already there and will be checked"),
+            (Lang::Ru, 0) => {
+                let them = plural(there, ["", ""], ["его", "их", "их"]);
+                format!("{files} уже на\u{a0}месте, проверим {them}")
+            }
+            (Lang::En, n) => format!("{files} already there, {n} will be overwritten"),
+            (Lang::Ru, n) => {
+                let will = plural(n, ["", ""], ["будет перезаписан", "будут перезаписаны", "будут перезаписаны"]);
+                format!("{files} уже на\u{a0}месте, {n} {will}")
+            }
+        };
+        Some(
+            line(text)
+                .debug_selector(|| "g-there".into())
+                .text_color(if other > 0 { p.amber } else { p.text_3 }),
+        )
     }
 
     /// The folder the files go to: the one chosen, or the torrent's own in it.

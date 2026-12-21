@@ -472,6 +472,8 @@ pub struct StartOptions {
     pub src: Option<String>,
     /// `folder-name=<text>`: the add dialog's «Имя папки» has this typed in (for pictures).
     pub folder_name: Option<String>,
+    /// `--folder`: the folder the add dialog starts with, for pictures.
+    pub folder: Option<String>,
     /// `--rename`: names given in the add dialog's tree (`gate::names`), for pictures.
     pub rename: Option<String>,
     /// Pick this many rows.
@@ -553,6 +555,8 @@ pub struct AppModel {
     /// `--folder-name`: what the add dialog's «Имя папки» says once its torrent is known, taken
     /// by it once.
     pub gate_folder_name: Option<String>,
+    /// `--folder`: the folder the add dialog starts with, taken by it once.
+    pub gate_folder: Option<String>,
     /// `--rename`: the names given in the add dialog's tree once its files are known, taken by it
     /// once.
     pub gate_names: Option<String>,
@@ -757,6 +761,7 @@ impl AppModel {
             rss_start: None,
             stats_hover: None,
             gate_folder_name: None,
+            gate_folder: None,
             gate_names: None,
             settings_start: None,
             mode: start.mode.or(prefs.last.tab).unwrap_or(Kind::Intake),
@@ -3709,6 +3714,7 @@ impl AppModel {
             Some("details") if pick.is_some() => self.open_details(pick.clone(), tab, cx),
             Some("gate") => {
                 self.gate_folder_name = o.folder_name.clone();
+                self.gate_folder = o.folder.clone();
                 self.gate_names = o.rename.clone();
                 self.gate = Some(Gate {
                     kind: self.mode,

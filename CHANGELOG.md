@@ -126,6 +126,8 @@ items into the signed update file. -->
 - Rename files and folders in the add dialog before the download starts: use the pencil beside a name, “Rename…” in
   its right-click menu, or F2. The files are saved under the new names from the start, and the arrow beside a changed
   name puts the torrent's own name back.
+- The add dialog shows which files are already in the chosen folder. Those of another size are marked, because the
+  download will overwrite them.
 
 ### Fixed
 

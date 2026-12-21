@@ -1,7 +1,7 @@
 //! Issue #40: files and folders renamed in the add dialog's tree before the download starts, by
 //! the pencil, the menu of a right click and F2, in both looks.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use futures::executor::block_on;
 use gpui_kit::{Modifiers, MouseButton, TestAppContext, px};
@@ -394,13 +394,53 @@ fn air_offers_no_rename(cx: &mut TestAppContext) {
     w.keys("enter");
     w.click_on("gc-air");
     w.tick_until("the files for Air", |w| w.drawn("g-file-1") && !w.drawn("g-folder"));
-    assert!(!w.here("g-ren-1") && !w.here("g-back-1"));
+    assert!(!w.here("g-ren-1") && !w.here("g-back-1") && !w.here("g-there-1"));
     w.right_click_on("g-file-1");
     assert!(!w.drawn("g-menu-rename"));
     w.click_on("gc-intake");
     w.tick_until("the download again", |w| w.drawn("g-folder") && w.drawn("g-file-1"));
     assert!(w.here("g-back-1"));
     assert_eq!(w.added("Film.2026"), ["Sample/film-sample.mkv", "mine.mkv", "film.nfo"]);
+}
+
+/// A file of the same name in the folder is told before the start, in its line and under the
+/// folder, and no more once the name is another one.
+#[gpui_kit::test]
+fn files_that_are_there_already_are_told(cx: &mut TestAppContext) {
+    let dir = Temp::new("there");
+    let picked = dir.0.join("dl");
+    let put = |path: &str, size: usize| {
+        let path = picked.join("Film.2026").join(path);
+        std::fs::create_dir_all(path.parent().unwrap_or(Path::new(""))).unwrap();
+        std::fs::write(path, vec![0u8; size]).unwrap();
+    };
+    put("film.mkv", 900);
+    put("film.nfo", 6);
+    let mut w = open(cx, Look::Tablo);
+    w.add_dialog(Kind::Intake, dir.film(), "g-file-1");
+    assert!(!w.drawn("g-there"));
+    w.click_at("g-folder");
+    let to = picked.clone();
+    w.cx.simulate_path_prompt_response(move |_| Some(vec![to]));
+    w.tick_until("two are there", |w| w.here("g-there-1") && w.here("g-there-2"));
+    assert!(w.drawn("g-there") && !w.here("g-there-0"));
+    // Not ticked, it is not downloaded: nothing to tell.
+    w.click_on("g-file-2");
+    assert!(!w.here("g-there-2"));
+    w.click_on("g-ren-1");
+    w.type_text("other");
+    w.keys("enter");
+    w.tick_until("the other name is free", |w| !w.here("g-there-1"));
+    assert!(!w.drawn("g-there"));
+    // A name of a file the person has: it is the one to be checked.
+    put("Mine/my-sample.mkv", 7);
+    w.click_on("g-ren-Sample");
+    w.type_text("Mine");
+    w.keys("enter");
+    w.click_on("g-ren-0");
+    w.type_text("my-sample");
+    w.keys("enter");
+    w.tick_until("the sample is found", |w| w.here("g-there-0"));
 }
 
 /// Thousands of files: only the lines in sight are drawn while one of them is renamed, and its box

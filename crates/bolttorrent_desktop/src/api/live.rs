@@ -439,6 +439,13 @@ impl Backend for LiveBackend {
         self.call(async move |s| Ok(s.free_space(path).await))
     }
 
+    fn already_there(&self, folder: String, files: Vec<(u32, Vec<String>)>) -> Call<Vec<(u32, u64)>> {
+        // The drive may take its time.
+        self.call(async move |_| {
+            Ok(tokio::task::spawn_blocking(move || super::already_there(&folder, files)).await?)
+        })
+    }
+
     fn reveal(&self, path: &str) -> Call<()> {
         let path = PathBuf::from(path);
         self.call(async move |s| s.reveal(path).await)

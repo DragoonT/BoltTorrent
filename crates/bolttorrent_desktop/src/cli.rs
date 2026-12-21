@@ -120,6 +120,7 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
   --rss rules|test           the RSS window opens on its rules (test: and tests the first)
   --src none|<file.torrent>  the add dialog starts without a file, or on this one
   --folder-name <text>       the add dialog's folder name, typed in (for pictures)
+  --folder <path>            the folder the add dialog starts with (for pictures)
   --rename <path>=<name>[|…] names given in the add dialog's file list; =?<name> leaves it in
                              its box, =!<name> as after Enter there (for pictures)
   --bulk <n>                 pick n rows
@@ -343,6 +344,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                 }
             }
             "--folder-name" => out.start.folder_name = Some(value("a folder name")?),
+            "--folder" => out.start.folder = Some(value("a folder")?),
             "--rename" => out.start.rename = Some(value("path=name|path=name")?),
             "--bulk" => {
                 out.start.bulk = value("a number")?

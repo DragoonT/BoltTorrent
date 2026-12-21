@@ -393,8 +393,10 @@ impl GateView {
         self.error = None;
         self.src_error = None;
         self.air_folder = None;
-        self.folder = dir;
-        self.by_hand = false;
+        // `--folder`: chosen already, for pictures.
+        let given = self.model.update(cx, |m, _| m.gate_folder.take());
+        self.by_hand = given.is_some();
+        self.folder = given.unwrap_or(dir);
         self.category.clear();
         self.cat_by_hand = false;
         self.start_now = !adding.start_paused;
@@ -462,7 +464,7 @@ impl GateView {
                             this.root_said = None;
                             this.names.reset(Some(&p));
                         } else {
-                            this.names.leave();
+                            this.names.look_again();
                         }
                         // The excluded names of Settings → Downloads leave files unticked.
                         this.excluded = match this.model.read(cx).snap.as_deref() {
@@ -1550,6 +1552,7 @@ impl GateView {
                             )
                         },
                     )
+                    .children(self.there_tag(index, f.length, p))
                     .child(size_cell(bytes(f.length), p));
                 self.name_line(row, f.path.clone(), cx)
                     .debug_selector(move || format!("g-file-{index}"))
@@ -1594,6 +1597,7 @@ impl Render for GateView {
         self.ensure_inputs(window, cx);
         self.sync_root(window, cx);
         self.names_for_pictures(window, cx);
+        self.look_there(cx);
         let mut fresh = opened;
         if gate != self.seen {
             self.seen = gate.clone();

@@ -57,6 +57,14 @@ pub enum BackendEvent {
     Update(Box<UpdateView>),
 }
 
+/// `Backend::already_there`: what is on the disk. Waits for the drive.
+fn already_there(folder: &str, files: Vec<(u32, Vec<String>)>) -> Vec<(u32, u64)> {
+    let files: Vec<(usize, Vec<String>)> =
+        files.into_iter().map(|(index, path)| (index as usize, path)).collect();
+    let there = bolttorrent_core::names::already_there(folder.as_ref(), &files);
+    there.into_iter().map(|(index, size)| (index as u32, size)).collect()
+}
+
 /// api.ts method by method, in its order. Names are snake_case; two differ: `events()` of api.ts
 /// (the event journal) is `engine_events()` here, because `events()` is the news stream.
 pub trait Backend: Send + Sync + 'static {
@@ -150,6 +158,9 @@ pub trait Backend: Send + Sync + 'static {
         self.set_app_settings(next)
     }
     fn free_space(&self, path: &str) -> Call<Option<u64>>;
+    /// Which of `files` (index, path) lie in `folder` already, by these names or by the ones of
+    /// unfinished files, with their size there (`bolttorrent_core::names::already_there`).
+    fn already_there(&self, folder: String, files: Vec<(u32, Vec<String>)>) -> Call<Vec<(u32, u64)>>;
     /// Opens the folder (or selects the file) in Explorer.
     fn reveal(&self, path: &str) -> Call<()>;
     fn cancel_after_done(&self) -> Call<()>;

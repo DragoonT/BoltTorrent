@@ -4280,6 +4280,11 @@ impl Backend for DemoBackend {
         })))
     }
 
+    /// The real disk is looked at, not made up: tests and pictures put files into a folder.
+    fn already_there(&self, folder: String, files: Vec<(u32, Vec<String>)>) -> Call<Vec<(u32, u64)>> {
+        ready(Ok(super::already_there(&folder, files)))
+    }
+
     fn reveal(&self, _path: &str) -> Call<()> {
         ready(Ok(()))
     }
