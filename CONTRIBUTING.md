@@ -67,7 +67,7 @@ The maintainer marks it within a few days and reviews it, sometimes with a few c
 BoltTorrent's history on GitHub is made from the maintainer's working repository: the same commits, with a few
 private files left out. Your commits go into it with your name, your dates and your messages. They get there
 through that repository, not through a merge on GitHub, so a pull request is closed rather than merged when its
-version ships. It gets a note with the version.
+version ships.
 
 Issues go the same way. The status at the top of an issue shows where it stands: Backlog until someone picks it
 up, In progress while it is being worked on, In review when it is done in the code, Done once the version with it

@@ -15,7 +15,8 @@ before; each step posts at most one note per task.
 
 Statuses as BoltTorrent uses them: Backlog (nobody has started), In progress (someone works on it),
 In review (done in the code, waits for a release), Done (the release with it is out).
-`--note TEXT` instead of a file; `--quiet` marks without a note; `--dry-run` changes nothing and still checks notes.
+`--note TEXT` instead of a file; `--quiet` (take, ready, released) marks without a note, which is the owner's rule since
+2026-12-22; `--dry-run` changes nothing and still checks notes.
 """
 import argparse
 import difflib
@@ -276,11 +277,14 @@ def cmd_released(a):
     left = [i["number"] for i in items if i not in shipped]
     notes = json.loads(Path(a.notes).read_text(encoding="utf-8")) if a.notes else {}
     missing = [i["number"] for i in shipped if not (notes.get(str(i["number"])) or "").strip()]
-    if missing:
+    if missing and not a.quiet:
         sys.exit(f"write a note for each of {', '.join(f'#{n}' for n in missing)} in --notes ({{\"N\": \"text\"}}; "
-                 "{url} becomes the release link)")
+                 "{url} becomes the release link), or pass --quiet to close them without one")
     texts = {}
     for i in shipped:
+        if i["number"] in missing:
+            texts[i["number"]] = ""
+            continue
         text = notes[str(i["number"])].replace("{url}", url).replace("{version}", a.version).strip()
         print(f"#{i['number']} {i['title'][:60]}")
         check_note(text, a.no_lint)
@@ -325,6 +329,7 @@ def main():
     s = sub.add_parser("released")
     s.add_argument("version")
     s.add_argument("--notes", help='JSON {"12": "note for #12", ...} for every issue and pull request that shipped')
+    s.add_argument("--quiet", action="store_true", help="no note where --notes has none")
     s.add_argument("--no-lint", action="store_true")
     s.add_argument("--dry-run", action="store_true")
     a = p.parse_args()

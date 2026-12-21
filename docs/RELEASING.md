@@ -36,15 +36,15 @@ For maintainers. A release is a tag; GitHub Actions builds it, signs it and leav
    press **Re-run failed jobs**: what is built already stays.
 6. Open the draft, try `bolttorrent-setup.exe` from it (and each `.dmg` on a matching Mac), press **Publish release**. Keep **Set as the latest
    release** on: installed copies look only at the latest one.
-7. `py -3.12 -I -X utf8 tools/github_tasks.py released 2.2.0 --notes notes.json`: every issue done in the version
-   gets the status Done and its own note from `notes.json` (`{"12": "…"}`, where `{url}` becomes the release link), every
-   pull request it carries is closed with its own thank-you, the milestone "Next release" becomes "2.2.0", and a new
+7. `py -3.12 -I -X utf8 tools/github_tasks.py released 2.2.0 --quiet`: every issue done in the version gets the status
+   Done, every pull request it carries is closed, the milestone "Next release" becomes "2.2.0", and a new
    "Next release" takes what is still in work.
 
 Between releases, issues and pull requests move with the same script: `take N` when work on them starts (In progress),
-`ready N` when the change is in the code (In review). `list` shows where everything stands. Each note is written for
-that one issue or pull request: the script refuses a very short note, one that repeats an earlier note, and one
-that fails the unslop lint (its path in `UNSLOP_LINT`; `--no-lint` for a note written without it).
+`ready N` when the change is in the code (In review). `list` shows where everything stands. With `--quiet` they only mark
+the task, and that is how they are used since 2026-12-22. When a note is wanted (`--note-file`, or `released … --notes
+notes.json` with `{"12": "…"}`, where `{url}` becomes the release link), it is written for that one issue or pull request:
+the script refuses a very short note, one that repeats an earlier note, and one that fails the unslop lint (its path in `UNSLOP_LINT`; `--no-lint` for a note written without it).
 
 Published files never change. If something is wrong with a version, release the next one: an app
 never goes back to a lower version by itself.
