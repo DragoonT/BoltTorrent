@@ -785,6 +785,16 @@ async fn add_list_filter_sync_and_change_torrents() {
     }
     let by_hash = t.json(&format!("torrents/info?hashes={hash_b}")).await;
     assert_eq!(by_hash.as_array().unwrap().len(), 1);
+    // "Check first" is BoltTorrent's own and takes a POST only; nothing waits for a check
+    // here, so it only answers.
+    assert_eq!(
+        t.post("torrents/checkFirst", &[("hashes", &format!("{hash_a}|{hash_b}"))])
+            .await
+            .0,
+        200
+    );
+    assert_eq!(t.post("torrents/checkFirst", &[("hashes", "all")]).await.0, 200);
+    assert_eq!(t.get(&format!("torrents/checkFirst?hashes={hash_a}")).await.0, 405);
 
     // setters, each through the engine
     assert_eq!(

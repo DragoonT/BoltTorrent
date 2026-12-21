@@ -126,6 +126,22 @@ pub async fn call(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
             let (hashes, all) = ctx.hashes()?;
             Ctx::answer(all, engine.recheck_many(hashes).await?)
         }
+        // BoltTorrent's own (issue #10): qBittorrent has no line of checks to skip. Air checks
+        // as soon as it starts, so its torrents are left out rather than refused.
+        "checkFirst" => {
+            let (hashes, _) = ctx.hashes()?;
+            let snap = engine.snapshot();
+            let intake: Vec<String> = hashes
+                .into_iter()
+                .filter(|h| {
+                    snap.torrents.iter().any(|t| {
+                        &t.info_hash == h && t.kind == bolttorrent_core::Kind::Intake
+                    })
+                })
+                .collect();
+            engine.check_first(intake).await?;
+            Ok(Reply::ok())
+        }
         "reannounce" => {
             ctx.each(|h| {
                 let e = engine.clone();
