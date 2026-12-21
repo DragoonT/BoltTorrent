@@ -171,6 +171,27 @@ jobs:
           # releases/latest/download/bolttorrent-macos-universal.dmg.
           mv dist/mac/bolttorrent-*-macos-universal.dmg out/bolttorrent-macos-universal.dmg
 
+      # Exercise the signed package before publishing it (#18). Some hosted VMs lack Metal.
+      # On those machines still check dyld and the entry point, and report the missing UI test.
+      - name: Start the app in the disk image
+        timeout-minutes: 8
+        run: |
+          options=()
+          metal=$(xcrun swift -e 'import Metal; print(MTLCreateSystemDefaultDevice() == nil ? "absent" : "available")')
+          if [[ "$metal" == absent ]]; then
+            echo "::warning::No Metal device. Testing the signed executable up to main only."
+            options+=(--entry-only)
+          fi
+          bash tools/mac/launch-check.sh --dmg out/bolttorrent-macos-universal.dmg --timeout 120 --out launch-check "${options[@]}"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: mac-launch-check
+          path: launch-check
+          if-no-files-found: ignore
+          retention-days: 7
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mac
