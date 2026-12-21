@@ -9,6 +9,7 @@ has to change for a new language.
 | --- | --- | --- |
 | English | in the code | 100 % |
 | Русский | in the code | 100 % |
+| Português (Brasil) | [pt-BR.po](pt-BR.po) | 61 % |
 <!-- /the table -->
 
 A text without a translation is shown in English, so an unfinished file is fine too. From 80 % on, BoltTorrent
