@@ -337,8 +337,8 @@ impl RemoteScreen {
             .when(bad, |d| {
                 d.child(field_err(
                     L(
-                        "A name can't contain \\, or begin or end with a slash.",
-                        "В названии не может быть \\, а косая черта не может стоять в начале или в конце.",
+                        "A name can't contain \\ or //, or begin or end with a slash.",
+                        "В названии не может быть \\ и //, а косая черта не может стоять в начале или в конце.",
                     ),
                     p,
                 ))
