@@ -29,6 +29,7 @@ mod present;
 mod prof;
 mod shell;
 mod smooth;
+mod stops;
 mod sys;
 mod tabs;
 mod theme;

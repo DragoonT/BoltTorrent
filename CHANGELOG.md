@@ -100,6 +100,12 @@ items into the signed update file. -->
   “1.9 GB waiting for check”, or how far that check is. “Check first” works for it too.
 - The Web API's torrent list has `stop_reason` beside qBittorrent's `state`: one word for why a torrent is stopped, such
   as `limit`, `user` or `low_disk`.
+- The list says why a torrent is stopped, in the same words in Tablo, Classic, the details and the web page: Paused,
+  All paused, Session paused, Low disk space, Not all files or Limit reached. Point at it to read more. For a limit,
+  the hint gives its numbers and the category it comes from, such as “ratio 3.00 of 3.00 (category “Series”)”.
+- “Completed” now means one thing: the download is complete. Only the filters use the word, also in Tablo, where the
+  filter was called “Done”. Classic's “Paused” filter is now “Stopped”, because it also holds torrents that reached
+  their limit.
 
 ### Fixed
 

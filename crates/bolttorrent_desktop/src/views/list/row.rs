@@ -313,7 +313,13 @@ impl ListView {
         };
         let story_shown = fit_story(window, &story, room);
         // A tooltip says what the row could not: never the words that stand under the pointer.
+        // Why one stands, the hint says in full (issue #39).
         let story_cut = story_shown != story;
+        let story_tip = match (story_cut, crate::stops::hint(t)) {
+            (true, Some(why)) => Some(format!("{story}\n{why}")),
+            (true, None) => Some(story),
+            (false, why) => why,
+        };
         let name_line = div()
             .flex()
             .items_center()
@@ -350,7 +356,7 @@ impl ListView {
                     // grey (the third is for captions).
                     .text_color(if tn == Tone::Red { p.red } else { p.text_2 })
                     .child(story_shown)
-                    .when(tips && story_cut, |d| d.tooltip(tip(story))),
+                    .when_some(story_tip.filter(|_| tips), |d, s| d.tooltip(tip(s))),
             );
 
         // The strip: pieces while it downloads, copies given away in Air.

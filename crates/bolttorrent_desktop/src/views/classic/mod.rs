@@ -68,7 +68,9 @@ pub use strip::tab_look;
 pub use ui::{cat_color, text_w_in};
 pub use table::{Sort, leeches, seeds};
 pub use title::caption_buttons;
-pub use ui::grouped;
+pub use ui::{grouped, two};
+#[cfg(test)]
+pub(crate) use ui::look_of;
 
 actions!(
     bolttorrent_classic,
@@ -279,7 +281,8 @@ impl Status {
             Status::Downloading => L("Downloading", "Качаются"),
             Status::Seeding => L("Seeding", "Раздаются"),
             Status::Completed => L("Completed", "Завершены"),
-            Status::Paused => L("Paused", "На паузе"),
+            // One stopped at its share limit is here too, and it is not paused.
+            Status::Paused => L("Stopped", "Остановлены"),
             Status::Queued => L("Queued", "В очереди"),
             Status::Checking => L("Checking, moving", "Проверка, перенос"),
             Status::Errors => L("Errors", "Ошибки"),

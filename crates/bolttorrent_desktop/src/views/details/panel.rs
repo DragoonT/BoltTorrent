@@ -28,6 +28,7 @@ use crate::{
     miles::{self, Place, Rank, left_to, mile},
     model::{DetailsTab, UiEvent},
     present::copies,
+    stops::Stop,
     theme::{self, Palette, glyph},
     views::explain::{Explain, Term},
     views::tablo::{
@@ -100,23 +101,12 @@ fn status(t: &Torrent, place: Option<u32>, p: &Palette) -> (Hsla, bool, String, 
         return (p.text_3, false, word.into(), rest.into());
     }
     match t.state {
-        // Its share is the big figure right under the line.
-        StateName::Paused => (
-            p.text_3,
-            false,
-            L("Paused", "На паузе").into(),
-            if air || t.finished {
-                L("not announced to the trackers", "трекерам не сообщает").into()
-            } else {
-                String::new()
-            },
-        ),
-        StateName::Done => (
-            p.text_3,
-            false,
-            L("Done", "Готово").into(),
-            L("seeded to its limit", "роздано до предела").into(),
-        ),
+        // The cause and what goes with it (issue #39). Its share is the big figure right under
+        // the line.
+        StateName::Paused | StateName::Done => {
+            let stop = Stop::of(t).unwrap_or(Stop::ByHand);
+            (p.text_3, false, stop.word().into(), stop.aside(t))
+        }
         // Issue #9: the file it reads now and how far into it (the big figure is the percent).
         StateName::Checking => match crate::present::check_now(t) {
             Some((word, what)) => (p.text_2, false, word.into(), what),
@@ -948,10 +938,19 @@ impl DetailsView {
                     div()
                         .debug_selector(|| "panel-status-rest".to_owned())
                         .min_w_0()
-                        .truncate()
+                        // The numbers of a limit and its category (issue #39) are read whole: on
+                        // a line of their own they go on to a second one.
+                        .map(|d| {
+                            if split && t.state == StateName::Done {
+                                d.line_clamp(2).text_ellipsis()
+                            } else {
+                                d.truncate()
+                            }
+                        })
                         .font_features(theme::tnum())
                         .child(rest.clone())
                 });
+                let tip = crate::stops::hint(t).unwrap_or_else(|| rest.clone());
                 div()
                     .id("panel-status")
                     .flex()
@@ -979,7 +978,7 @@ impl DetailsView {
                             }))
                         }
                     })
-                    .tooltip(ui::tip(rest.clone()))
+                    .when(!tip.is_empty(), |d| d.tooltip(ui::tip(tip)))
             })
             .child(
                 div()

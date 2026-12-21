@@ -22,6 +22,7 @@ use crate::{
     model::{DetailsTab, PaneTab},
     model_chart::{ChartAt, span_short},
     present::copies,
+    stops::Stop,
     theme::{self, Palette, glyph},
     views::explain::{Explain, Term},
     views::list::sort,
@@ -213,12 +214,13 @@ fn check_line(t: &Torrent, p: &Palette) -> Option<gpui_kit::Stateful<Div>> {
         None => {
             let (word, what) = match crate::present::check_aside(t) {
                 Some((word, what)) => (word, what.to_owned()),
-                None => crate::present::rest_aside(t)?,
+                // Why it stands (issue #39), or what of a download waits for its check.
+                None => stop_aside(t).or_else(|| crate::present::rest_aside(t))?,
             };
             let icon = if t.check_waits() || t.rest.is_some() {
                 crate::views::tablo::CHECK_WAITS_SVG
             } else {
-                "circle-pause"
+                crate::views::tablo::state_svg(t.state)
             };
             (icon, p.text_3, format!("{word} · {what}"))
         }
@@ -236,6 +238,15 @@ fn check_line(t: &Torrent, p: &Palette) -> Option<gpui_kit::Stateful<Div>> {
             .child(div().min_w_0().truncate().child(line.clone()))
             .tooltip(ui::tip(line)),
     )
+}
+
+/// The cause of a torrent that stands, with the numbers of its limit or how it goes on, then what
+/// of it is not checked yet. None for a pause of its person's own: the word says it all.
+fn stop_aside(t: &Torrent) -> Option<(&'static str, String)> {
+    let stop = Stop::of(t).filter(|s| *s != Stop::ByHand)?;
+    let mut parts = vec![stop.aside(t)];
+    parts.extend(crate::present::rest_words(t));
+    Some((stop.word(), parts.join(" · ")))
 }
 
 impl DetailsView {

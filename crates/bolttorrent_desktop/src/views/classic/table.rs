@@ -25,6 +25,7 @@ use crate::{
     layout::{self, COL_GAP as GAP, COL_PAD as PAD, ClassicLayout, GroupBy, NAME_MIN, PaneDock, RowOpen},
     model::{Gate, SettingsSection, SortKey},
     motion,
+    stops::Stop,
     theme::{self, Palette, mix},
     views::{
         drag, hints,
@@ -288,6 +289,20 @@ pub(crate) fn cell_tip(c: Col, t: &Torrent, now: u64) -> Option<String> {
     }
 }
 
+/// The hint of the Status cell: the word when the column cuts it, and under it the whole cause of
+/// a torrent that stands (issue #39) or the text of an error.
+fn state_tip(t: &Torrent, word: String, cut: bool) -> Option<String> {
+    let why = match t.state {
+        StateName::Error => t.error.as_deref().map(crate::present::engine_text),
+        _ => crate::stops::hint(t),
+    };
+    match (cut, why) {
+        (true, Some(why)) => Some(format!("{word}\n{why}")),
+        (true, None) => Some(word),
+        (false, why) => why,
+    }
+}
+
 /// What the day's chart says in words: how much went out and in which hour the most did.
 fn day_title(t: &Torrent, now: u64) -> Option<String> {
     let sum = day_sent(t);
@@ -353,9 +368,10 @@ pub(crate) fn tracker_cell(t: &Torrent, p: &Palette) -> Div {
         .child(div().min_w_0().truncate().text_color(ink).child(text))
 }
 
-/// Where a state stands when the table is sorted by status: busy first, trouble last.
-fn rank(t: &Torrent) -> u8 {
-    match t.state {
+/// Where a state stands when the table is sorted by status: busy first, trouble last; of those
+/// that stand, the ones with one cause together.
+fn rank(t: &Torrent) -> (u8, Option<Stop>) {
+    let place = match t.state {
         StateName::Downloading => 0,
         StateName::Seeding => 1,
         StateName::Checking | StateName::Moving => 2,
@@ -364,7 +380,8 @@ fn rank(t: &Torrent) -> u8 {
         StateName::Paused => 5,
         StateName::Done => 6,
         StateName::Error => 7,
-    }
+    };
+    (place, Stop::of(t))
 }
 
 pub(crate) fn cmp(col: Col, a: &Torrent, b: &Torrent) -> Ordering {
@@ -1408,7 +1425,10 @@ impl ClassicView {
                             .min_w_0()
                             .truncate()
                             .child(shown)
-                            .when(cut, |d| d.tooltip(ui::tip(text)))
+                            .map(|d| match state_tip(t, text, cut) {
+                                Some(tip) => d.tooltip(ui::tip(tip)),
+                                None => d,
+                            })
                     })
                     .into_any_element(),
                 Col::Seeds | Col::Peers => {

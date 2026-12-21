@@ -318,6 +318,44 @@ const checks = {
     assert.deepEqual(shares, ["93,0 %", "проверяется", "ждёт", "не читается", "100,0 %"]);
   },
 
+  // Issue #39: a stopped torrent says why it is (`stop_reason`), and its hint the whole of it; a
+  // limit's hint has the numbers. «Завершены» is the filter's word for what is downloaded.
+  async "a stopped torrent says why"() {
+    const stopped = (reason, more) => torrent(reason, { state: "stoppedUP", stop_reason: reason, ...more });
+    const limits = { max_ratio: -1, max_seeding_time: -1, max_inactive_seeding_time: -1, ratio: 0.5, seeding_time: 10 };
+    const list = (locale) => page({
+      h1: stopped("limit", { ...limits, ratio: 3, max_ratio: 3, ratio_limit: -2, category: "films", seeding_time: 604800, max_seeding_time: 10080 }),
+      h2: stopped("user"), h3: stopped("pause_all"), h4: stopped("session"),
+      h5: stopped("low_disk", { state: "stoppedDL", progress: 0.5 }),
+      h6: stopped("partial_files", { state: "stoppedDL", progress: 0.5 }),
+      h7: torrent("idle", { ...limits, state: "stoppedUP", stop_reason: "limit", max_inactive_seeding_time: 120 }),
+      h8: torrent("raised", { ...limits, state: "stoppedUP", stop_reason: "limit", max_ratio: 9 }),
+      h9: torrent("older", { state: "stoppedUP" }),
+    }, { prefs: { locale } });
+    const read = async (locale) => {
+      const p = list(locale);
+      await p.settle();
+      p.js("S.categories.films = { ratio_limit: 3, seeding_time_limit: -2 }; render()");
+      const rows = p.app.find("tr").slice(1);
+      const states = rows.map((r) => [r.kids[0].textContent, r.kids[3].kids[0]]);
+      return { p, said: Object.fromEntries(states.map(([name, e]) => [name, [e.textContent, e.attrs.title]])) };
+    };
+    const { said: en } = await read("en");
+    assert.deepEqual(en.limit, ["Limit reached", "Ratio 3.00 of 3.00 (from the category “films”), seeded 7d 0h of 7d 0h"]);
+    assert.deepEqual(en.idle, ["Limit reached", "Nothing sent for 2h 0m"]);
+    assert.deepEqual(en.raised, ["Limit reached", "The limit it stopped at has changed since"]);
+    assert.deepEqual(en.older, ["Stopped", ""]);
+    const { p, said: ru } = await read("ru");
+    assert.deepEqual(ru.limit, ["Лимит достигнут", "Рейтинг 3,00 из 3,00 (из категории «films»), раздавался 7 д 0 ч из 7 д 0 ч"]);
+    for (const said of [en, ru]) {
+      const words = ["limit", "user", "pause_all", "session", "low_disk", "partial_files", "older"].map((k) => said[k][0]);
+      assert.equal(new Set(words).size, words.length, words.join("|"));
+      assert.ok(!words.some((w) => /Completed|Завершён|Готов/.test(w)));
+    }
+    const side = p.app.find("div.item").map((i) => i.textContent);
+    assert.ok(side.includes("Завершены7") && side.includes("Остановлены9"), side.join("|"));
+  },
+
   async "a late answer does not wipe the sign-in form"() {
     const p = page(three());
     await p.settle();
@@ -351,7 +389,7 @@ const checks = {
   },
 
   // Issue #24: «Ждёт загрузки» and «Загружаем торренты» read as downloading; a torrent not opened
-  // or checked in this run is not «Готовые»; an unfinished one not opened yet has no 0 %.
+  // or checked in this run is not «Завершены»; an unfinished one not opened yet has no 0 %.
   async "a start opens torrents, and those not looked at yet are not completed"() {
     const p = page({
       h1: torrent("Opened", { state: "stalledUP", progress: 1 }),
@@ -366,7 +404,7 @@ const checks = {
     assert.deepEqual(cells("Half, not open").slice(2, 4), ["—", "Ещё не открыт"]);
     const state = cells("Half, not open")[3];
     const side = p.app.find("div.item").map((i) => i.textContent);
-    assert.ok(side.includes("Готовые1"), side.join("|"));
+    assert.ok(side.includes("Завершены1"), side.join("|"));
     assert.ok(side.includes("Проверяются3"), side.join("|"));
     p.js("S.filter = 'completed'; render()");
     assert.deepEqual(p.js("visible().map((x) => x.name)"), ["Opened"]);

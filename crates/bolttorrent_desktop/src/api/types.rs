@@ -119,6 +119,8 @@ pub struct Torrent {
     pub queue_pos: Option<u32>,
     pub ratio_limit: Option<f32>,
     pub pause_reason: Option<PauseReason>,
+    /// Paused by hand with "Pause all", not alone.
+    pub paused_with_all: bool,
     pub first_copy_unix: Option<u64>,
     pub content: ContentHint,
     /// Per-torrent caps, KiB/s and peers; None = only the global ones.
@@ -173,6 +175,8 @@ pub struct Torrent {
     pub share_action: ShareAction,
     /// Where each limit in effect comes from: the download's own, its category's or the global.
     pub share_from: Origins,
+    /// The share limits it has reached; none while it is not due for its action.
+    pub limits_hit: Hits,
     /// Automatic torrent management (Intake): the folder follows the category.
     pub auto_tmm: bool,
     /// Intake: its folder was pointed at by hand ("Use existing folder…"): it is not moved when
@@ -282,7 +286,7 @@ impl Category {
 }
 
 /// A category's options and where a download's share limits come from: the engine's own types.
-pub use bolttorrent_core::{AutoAssign, CategoryRules, DownloadPath, Origin, Origins};
+pub use bolttorrent_core::{AutoAssign, CategoryRules, DownloadPath, Hits, Origin, Origins};
 
 /// Air's adapter. `adapter` is its name: the one config.toml names while it is looked for or
 /// gone, the one found once it is up.

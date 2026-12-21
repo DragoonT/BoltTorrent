@@ -59,7 +59,7 @@ const T = {
     search: "Фильтр по названию", logout: "Выйти",
     settings: "Настройки", limits: "Ограничения скорости", quiet: "Тихий режим", status: "Состояние",
     categories: "Категории", tags: "Метки", all: "Все", downloading: "Загружаются", seeding: "Раздаются",
-    completed: "Готовые", running: "Запущены", stopped: "Остановлены", active: "Активные",
+    completed: "Завершены", running: "Запущены", stopped: "Остановлены", active: "Активные",
     inactive: "Неактивные", stalled: "Простаивают", errored: "С ошибками", none: "Без категории",
     checking: "Проверяются", fileWaiting: "ждёт", fileReading: "проверяется", fileUnreadable: "не читается",
     checkPaused: "Проверка на паузе",
@@ -108,14 +108,14 @@ const STATES = {
     downloading: "Downloading", stalledDL: "Waiting for peers", metaDL: "Getting file list",
     forcedDL: "Downloading (forced)", queuedDL: "Queued", stoppedDL: "Stopped", checkingDL: "Checking",
     uploading: "Seeding", stalledUP: "Seeding", forcedUP: "Seeding (forced)", queuedUP: "Queued",
-    stoppedUP: "Completed", checkingUP: "Checking", error: "Error", missingFiles: "Files missing",
+    stoppedUP: "Stopped", checkingUP: "Checking", error: "Error", missingFiles: "Files missing",
     moving: "Moving", checkingResumeData: "Waiting",
   },
   ru: {
     downloading: "Загружается", stalledDL: "Ждёт пиров", metaDL: "Получает список файлов",
     forcedDL: "Загружается вне очереди", queuedDL: "В очереди", stoppedDL: "Остановлен",
     checkingDL: "Проверка", uploading: "Раздаётся", stalledUP: "Раздаётся",
-    forcedUP: "Раздаётся вне очереди", queuedUP: "В очереди", stoppedUP: "Готов",
+    forcedUP: "Раздаётся вне очереди", queuedUP: "В очереди", stoppedUP: "Остановлен",
     checkingUP: "Проверка", error: "Ошибка", missingFiles: "Нет файлов", moving: "Перенос",
     checkingResumeData: "Ждёт",
   },
@@ -126,6 +126,39 @@ const WAITS = {
   en: { load: "Waiting to load", check: "Waiting for check" },
   // Issue #24: «загрузка» is downloading in Russian; the app opens its own list.
   ru: { load: "Ещё не открыт", check: "Ждёт проверки" },
+};
+
+// Why a stopped one is (stop_reason, issue #39): the words of the app's list, and the whole of it
+// for the hint. A limit's hint has the numbers (limitHint).
+const STOPS = {
+  en: {
+    limit: ["Limit reached"],
+    user: ["Paused", "Paused by hand, or added paused"],
+    pause_all: ["All paused", "Paused together with all the others"],
+    session: ["Session paused", "The whole session is paused. It goes on when the session is resumed"],
+    low_disk: ["Low disk space", "Too little space left on the disk. It goes on by itself once there is room"],
+    partial_files: ["Not all files", "Only part of its files is in its folder. Choose in BoltTorrent whether to download the rest there"],
+  },
+  ru: {
+    limit: ["Лимит достигнут"],
+    user: ["Пауза", "Поставлен на паузу вручную или добавлен на паузе"],
+    pause_all: ["Всё на паузе", "На паузе вместе с остальными"],
+    session: ["Сессия на паузе", "На паузе вся сессия. Продолжится вместе с ней"],
+    low_disk: ["Мало места", "На диске мало места. Продолжится сам, когда место появится"],
+    partial_files: ["Не все файлы", "В папке только часть его файлов. В BoltTorrent выберите, докачать ли туда остальное"],
+  },
+};
+const LIMITS = {
+  en: {
+    ratio: (a, b) => `ratio ${a} of ${b}`, time: (a, b) => `seeded ${a} of ${b}`,
+    idle: (d) => `nothing sent for ${d}`, from: (c) => `from the category “${c}”`,
+    changed: "The limit it stopped at has changed since",
+  },
+  ru: {
+    ratio: (a, b) => `рейтинг ${a} из ${b}`, time: (a, b) => `раздавался ${a} из ${b}`,
+    idle: (d) => `ничего не отдавал ${d}`, from: (c) => `из категории «${c}»`,
+    changed: "Лимит, на котором он остановился, с тех пор изменился",
+  },
 };
 
 // A long start of the download session (bolt_startup): its steps, and where the torrents are.
@@ -149,7 +182,39 @@ function stateLabel(x) {
   if (x.bolttorrent_check_paused === true) return t("checkPaused");
   const waits = (WAITS[lang] || WAITS.en)[x.bolttorrent_waits];
   if (x.state === "checkingResumeData" && waits) return waits;
+  const stop = isStopped(x) && (STOPS[lang] || STOPS.en)[x.stop_reason];
+  if (stop) return stop[0] + restLabel(x);
   return ((STATES[lang] || STATES.en)[x.state] || x.state) + restLabel(x);
+}
+
+const isStopped = (x) => x.state === "stoppedDL" || x.state === "stoppedUP";
+
+// The whole reason of a state for the pointer: an error's text, why it is stopped.
+function stateHint(x) {
+  if (x.error) return x.error;
+  if (!isStopped(x)) return "";
+  if (x.stop_reason === "limit") return limitHint(x);
+  return ((STOPS[lang] || STOPS.en)[x.stop_reason] || [])[1] || "";
+}
+
+// Which share limit it reached, with the numbers, and whether it is its category's.
+function limitHint(x) {
+  const w = LIMITS[lang] || LIMITS.en;
+  const cat = S.categories[x.category] || {};
+  const facts = [];
+  const add = (text, own) => {
+    const follows = (v) => v === undefined || v === -2;
+    facts.push(follows(x[own]) && !follows(cat[own]) ? `${text} (${w.from(x.category)})` : text);
+  };
+  if (x.max_ratio >= 0 && x.ratio >= x.max_ratio) add(w.ratio(num(x.ratio, 2), num(x.max_ratio, 2)), "ratio_limit");
+  const most = x.max_seeding_time * 60;
+  if (most >= 0 && x.seeding_time >= most) add(w.time(span(x.seeding_time), span(most)), "seeding_time_limit");
+  // The server does not say how long it has been idle: only that the limit is there.
+  if (!facts.length && x.max_inactive_seeding_time >= 0) {
+    add(w.idle(span(x.max_inactive_seeding_time * 60)), "inactive_seeding_time_limit");
+  }
+  const text = facts.join(", ");
+  return text ? text[0].toUpperCase() + text.slice(1) : w.changed;
 }
 
 // Issue #32: it downloads what is missing while its files on the disk wait for their check, or
@@ -209,7 +274,10 @@ function speed(b) {
 }
 
 function eta(s) {
-  if (!s || s >= 8640000) return "∞";
+  return !s || s >= 8640000 ? "∞" : span(s);
+}
+
+function span(s) {
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
   if (h >= 24) return lang === "ru" ? `${Math.floor(h / 24)} д ${h % 24} ч` : `${Math.floor(h / 24)}d ${h % 24}h`;
@@ -394,7 +462,7 @@ function stateMatches(f, x) {
   const s = x.state;
   const dl = ["downloading", "metaDL", "stalledDL", "checkingDL", "stoppedDL", "queuedDL", "forcedDL"].includes(s);
   const ul = ["uploading", "stalledUP", "checkingUP", "queuedUP", "forcedUP"].includes(s);
-  const stopped = s === "stoppedDL" || s === "stoppedUP";
+  const stopped = isStopped(x);
   const active = x.dlspeed > 0 || x.upspeed > 0;
   switch (f) {
     case "downloading": return dl;
@@ -502,7 +570,7 @@ function renderList() {
       el("td", { class: "name" }, x.name, x.bolttorrent_kind === "air" ? el("span", { class: "badge" }, t("air")) : null),
       el("td", { class: "num" }, size(x.size)),
       el("td", { class: "num" }, share),
-      el("td", {}, el("span", { class: x.state === "error" || x.state === "missingFiles" ? "state err" : "state", title: x.error || "" }, st)),
+      el("td", {}, el("span", { class: x.state === "error" || x.state === "missingFiles" ? "state err" : "state", title: stateHint(x) }, st)),
       el("td", { class: "num" }, speed(x.dlspeed)),
       el("td", { class: "num" }, speed(x.upspeed)),
       el("td", { class: "num" }, x.progress >= 1 || checking || cut ? "" : eta(x.eta)),

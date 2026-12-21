@@ -5,8 +5,8 @@ use anyhow::bail;
 
 use super::{Call, DemoBackend, State};
 use crate::api::{
-    AutoAssign, CategoryRules, EngineSettings, Kind, LimitChoice, Origin, Origins,
-    PeerRules, SeedLimits, ShareAction, ShareSettings, ShareTry, Torrent,
+    AutoAssign, CategoryRules, EngineSettings, Hits, Kind, LimitChoice, Origin, Origins,
+    PauseReason, PeerRules, SeedLimits, ShareAction, ShareSettings, ShareTry, StateName, Torrent,
 };
 
 /// The demo's video category: it takes new films by their files, so the editor has something to
@@ -88,6 +88,28 @@ pub(super) fn resolve(t: &mut Torrent, s: &EngineSettings) {
         ShareAction::Remove | ShareAction::RemoveWithFiles if air => ShareAction::Stop,
         a => a,
     };
+}
+
+/// The limits in effect a finished torrent has reached, worked out by the engine itself.
+pub(super) fn hits(t: &Torrent, match_all: bool) -> Hits {
+    if !t.finished && t.kind == Kind::Intake {
+        return Hits::default();
+    }
+    let limits = bolttorrent_core::Resolved {
+        ratio: t.ratio_limit,
+        seed_time_mins: t.seed_time_limit_mins,
+        inactive_mins: t.inactive_limit_mins,
+        action: t.share_action,
+        match_all,
+        from: t.share_from,
+    };
+    let given = bolttorrent_core::Given {
+        uploaded: t.uploaded_bytes,
+        selected: t.selected_bytes,
+        seeding_secs: t.seeding_secs,
+        idle_secs: t.idle_secs,
+    };
+    given.hits(&limits)
 }
 
 impl State {
@@ -175,6 +197,10 @@ impl DemoBackend {
             }
             t.t.share = limits;
             resolve(&mut t.t, &settings);
+            // Stopped at a limit that was raised or taken off, it seeds on.
+            if t.t.state == StateName::Done && !hits(&t.t, settings.share.match_all).any() {
+                (t.t.state, t.t.pause_reason) = (StateName::Seeding, None::<PauseReason>);
+            }
             s.emit();
             Ok(())
         })

@@ -6,6 +6,7 @@ use crate::{
     },
     format::{bytes, count, duration, percent, ratio},
     i18n::{L, Lang, lang},
+    stops::{self, Stop},
     theme::glyph,
 };
 
@@ -38,8 +39,9 @@ pub fn state_word(t: &Torrent) -> &'static str {
         StateName::Moving => L("moving files", "перенос файлов"),
         StateName::Downloading => L("downloading", "качается"),
         StateName::Queued => L("queued", "в очереди"),
-        StateName::Paused => L("paused", "пауза"),
-        StateName::Done => L("done", "готово"),
+        StateName::Paused if check_paused(t) => L("check paused", "проверка на паузе"),
+        // Why it stands (issue #39): the cause, never "completed", the word of the filters.
+        StateName::Paused | StateName::Done => Stop::of(t).map_or("", Stop::low),
         StateName::Error => L("error", "ошибка"),
         StateName::WaitingAdapter => L("waiting for adapter", "ждёт адаптер"),
         StateName::WaitingNetwork => L("waiting for network", "ждёт сеть"),
@@ -369,8 +371,11 @@ pub fn line(t: &Torrent, queue_no: Option<u32>) -> String {
     if t.kind == Kind::Air {
         let sent = bytes(t.uploaded_bytes);
         parts.push(l2(format!("{sent} sent"), format!("отдано {sent}")));
-        if t.state == StateName::Paused {
-            parts.insert(0, L("paused", "пауза").to_owned());
+        if let Some(stop) = Stop::of(t) {
+            parts.insert(0, stop.low().to_owned());
+            if stop == Stop::Limit {
+                parts.splice(1..1, stops::limit_facts_short(t));
+            }
         } else if t.state != StateName::WaitingAdapter {
             parts.push(peers(t));
         }
@@ -399,8 +404,12 @@ pub fn line(t: &Torrent, queue_no: Option<u32>) -> String {
             parts.push(bytes(t.selected_bytes));
             parts.extend(rest_words(t));
         }
-        // Its sign and the right column say that it stands.
+        // Its sign and the right column say that it stands; what stopped it but its person, the
+        // line says first (issue #39).
         StateName::Paused => {
+            if let Some(stop) = Stop::of(t).filter(|s| *s != Stop::ByHand) {
+                parts.push(stop.low().to_owned());
+            }
             parts.push(if t.finished {
                 l2(
                     format!("downloaded, shared {c}"),
@@ -445,10 +454,13 @@ pub fn line(t: &Torrent, queue_no: Option<u32>) -> String {
                 parts.push(peers(t));
             }
         }
-        StateName::Done => parts.push(l2(
-            format!("done · shared {c}, seeding stopped"),
-            format!("готово · роздано {c}, раздача остановлена"),
-        )),
+        // Which limit, with its numbers: "limit reached · ratio 3.00 of 3.00".
+        StateName::Done => {
+            parts.push(Stop::Limit.low().to_owned());
+            parts.push(stops::limit_facts_short(t).unwrap_or_else(|| {
+                l2(format!("shared {c}"), format!("роздано {c}"))
+            }));
+        }
         // The chip says what is going on; the line keeps the numbers: nothing is lost while it
         // waits to be loaded.
         StateName::WaitingAdapter | StateName::WaitingNetwork | StateName::Loading => {

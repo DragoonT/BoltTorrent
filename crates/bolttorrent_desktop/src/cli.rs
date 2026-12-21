@@ -132,6 +132,7 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
              plain           no VPN and no Air: what most people see
              few             four seeds whose long names differ only at the end
              found           a download pointed at a folder with a part of its files
+             stops           one torrent stopped by each cause (issue #39)
   --reach none               nobody has reached Air yet
   --help                     show this help
 ";

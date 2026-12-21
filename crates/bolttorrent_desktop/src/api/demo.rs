@@ -25,6 +25,7 @@ use qb::{demo_peer_extra, demo_piece_availability};
 mod i2p;
 mod journal;
 mod troubles;
+mod stop_states;
 mod tracker_states;
 mod drop_files;
 #[path = "demo_limits.rs"]
@@ -111,6 +112,9 @@ pub enum Scenario {
     /// The torrents of Normal with every state of the tracker column (issue #36,
     /// `demo/tracker_states.rs`).
     Trackers,
+    /// The torrents of Normal, one stopped by each cause there is (issue #39,
+    /// `demo/stop_states.rs`).
+    Stops,
 }
 
 impl Scenario {
@@ -133,6 +137,7 @@ impl Scenario {
             "found" => Some(Scenario::Found),
             "waking" => Some(Scenario::Waking),
             "trackers" => Some(Scenario::Trackers),
+            "stops" => Some(Scenario::Stops),
             _ => None,
         }
     }
@@ -739,6 +744,7 @@ fn make_torrent(r: &mut Rng, hash_n: &mut u32, s: &Seed, now: u64) -> MockTorren
         queue_pos: (intake && s.amount < 1.0).then(|| s.queue.unwrap_or(0)),
         ratio_limit: intake.then(|| s.ratio.unwrap_or(2.0)),
         pause_reason: s.pause,
+        paused_with_all: false,
         first_copy_unix: (!intake && s.amount >= 1.0).then(|| now.saturating_sub(86400 * 2)),
         content: s.content,
         up_limit_kib: None,
@@ -781,6 +787,7 @@ fn make_torrent(r: &mut Rng, hash_n: &mut u32, s: &Seed, now: u64) -> MockTorren
         lone_pieces: None,
         share_action: ShareAction::Stop,
         share_from: Default::default(),
+        limits_hit: Default::default(),
         auto_tmm: false,
         folder_by_hand: false,
         found_part: None,
@@ -1432,6 +1439,7 @@ impl State {
                 Scenario::Few => few(),
                 Scenario::Miles => miles::seeds(),
                 Scenario::Checks => checks::seeds(),
+                Scenario::Stops => stop_states::seeds(),
                 _ => seeds(),
             };
             for s in list {
@@ -1493,6 +1501,9 @@ impl State {
         }
         if scenario == Scenario::Trackers {
             tracker_states::set(&mut st);
+        }
+        if scenario == Scenario::Stops {
+            stop_states::set(&mut st);
         }
         if scenario == Scenario::Found {
             let many = |t: &MockTorrent| {
@@ -1929,7 +1940,7 @@ impl State {
         queue.sort_by_key(|&i| self.torrents[i].t.queue_pos.unwrap_or(0));
         for i in queue {
             let t = &mut self.torrents[i];
-            if t.t.pause_reason == Some(PauseReason::Manual) {
+            if t.t.state == StateName::Paused || t.t.pause_reason == Some(PauseReason::Manual) {
                 continue;
             }
             if active < self.settings.max_active_downloads {
@@ -2155,6 +2166,7 @@ impl State {
                 .iter()
                 .map(|t| {
                     let mut s = t.t.clone();
+                    s.limits_hit = limits::hits(&s, self.settings.share.match_all);
                     if !self.live(s.kind)
                         && matches!(
                             s.state,
@@ -2606,7 +2618,12 @@ impl State {
             })
             .map(|t| t.t.info_hash.clone());
         let hashes: Vec<String> = hashes.collect();
-        self.set_paused_many(&hashes, paused)
+        let batch = self.set_paused_many(&hashes, paused);
+        for t in self.torrents.iter_mut().filter(|t| batch.done.contains(&t.t.info_hash)) {
+            t.t.paused_with_all = paused;
+        }
+        self.emit();
+        batch
     }
 
     /// One call after another on the made-up list, with the answer of a batch.
@@ -2650,6 +2667,7 @@ impl State {
         if !paused {
             t.t.error = None;
         }
+        t.t.paused_with_all = false;
         if paused {
             // Issue #9: a check paused midway keeps where it stood; one that waited for its turn
             // had read nothing.

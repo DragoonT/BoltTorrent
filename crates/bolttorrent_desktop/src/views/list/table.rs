@@ -33,6 +33,7 @@ use crate::{
     i18n::{L, Lang, lang},
     layout::{self, Column, GroupBy, ListTable},
     present::{after_colon, check_paused, copies, engine_text, rest_words, share_unknown, state_word},
+    stops::{self, Stop},
     theme::{self, KeyStop as _, Palette, glyph},
     views::{
         classic::{
@@ -275,7 +276,6 @@ fn words(t: &Torrent, queue: Option<u32>) -> Option<(String, Ink)> {
         },
         StateName::Seeding if t.forced => quiet(L("forced", "вне очереди")),
         StateName::Seeding => None,
-        StateName::Paused if check_paused(t) => quiet(L("check paused", "проверка на паузе")),
         _ => quiet(state_word(t)),
     }
 }
@@ -326,8 +326,9 @@ impl Has {
         let year = u64::from(crate::format::local(f.now).ordinal()) * 86_400;
         let year = f.now.saturating_sub(year);
         let longer = |a: &str, b: &str| b.len() > a.len();
-        // The words of a state are the same for all in it, but for the place in the queue.
-        let mut seen: HashSet<(u8, bool)> = HashSet::new();
+        // The words of a state are the same for all in it, but for the place in the queue and what
+        // stopped one that stands.
+        let mut seen: HashSet<(u8, bool, Option<Stop>, bool)> = HashSet::new();
         let mut last = None;
         for &t in &f.all {
             let part = t.kind == Kind::Intake && !t.finished;
@@ -345,7 +346,8 @@ impl Has {
                 }
                 StateName::Downloading => h.loads = true,
                 s => {
-                    if seen.insert((s as u8, t.forced || t.peers_connected == 0))
+                    let quiet = t.forced || t.peers_connected == 0;
+                    if seen.insert((s as u8, quiet, Stop::of(t), check_paused(t)))
                         && let Some((w, _)) = words(t, None)
                     {
                         h.words.push(w);
@@ -1435,7 +1437,12 @@ fn cell_box(c: Column, w: f32) -> Div {
 fn cell_hint(c: Column, t: &Torrent, now: u64) -> Option<String> {
     match c {
         Column::Status if t.state != StateName::Error => {
-            rest_words(t).map(|_| crate::present::line(t, None))
+            // What of its files is not checked yet stands in its line (issue #32).
+            let line = rest_words(t).map(|_| crate::present::line(t, None));
+            match (line, stops::hint(t)) {
+                (Some(line), Some(why)) => Some(format!("{line}\n{why}")),
+                (line, why) => line.or(why),
+            }
         }
         Column::Status => {
             let e = t.error.as_deref().filter(|_| t.state == StateName::Error)?;
