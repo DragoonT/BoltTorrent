@@ -1,11 +1,12 @@
 //! One line of checks for the whole program (issues #6, #10, #17). The files of at most
 //! `Behaviour::max_checking` torrents are read at once, downloads and Air together: a hard disk
-//! read by several checks at once seeks between them, and every check takes hours. The free
-//! places go first to what the user asked for, then to Air (seeding through the VPN starts first,
-//! as at a start, #11), then to the downloads with a saved bitfield (a short sample: they seed again
-//! within minutes), then to the full checks in the order of the list. Each network's turn comes:
-//! Air's list is the user's own releases, and asked checks are the ones the user just asked for.
-//! A check under way is never paused for another: it would start again from the first piece.
+//! read by several checks at once seeks between them, and a check of a big torrent takes hours.
+//! The free places go first to what the user asked for, then to Air (seeding through the VPN
+//! starts first, as at a start, #11), then to the downloads with a saved bitfield (a short
+//! sample: they seed again within minutes), then to the full checks in the order of the list.
+//! Each network's turn comes: Air's list is the user's own releases, and asked checks are the
+//! ones the user just asked for. A check under way is never paused for another: it would start
+//! again from the first piece.
 //!
 //! Only the count and the order are shared: each session starts its own torrents, in its own
 //! network, when the queue decides for that session (`Shared::reconcile`).
@@ -40,7 +41,8 @@ pub(super) fn checks_to_start(waiting: &[CheckWait], running: usize, max: usize)
 /// Whether a torrent waits for its check to be started: added with the check deferred, or paused
 /// before its check began (a check paused midway has ended and waits again).
 fn waits_for_check(handle: &ManagedTorrent) -> bool {
-    !handle.is_checking() && handle.with_state(|s| matches!(s, ManagedTorrentState::Initializing(_)))
+    !handle.is_checking()
+        && handle.with_state(|s| matches!(s, ManagedTorrentState::Initializing(_)))
 }
 
 /// A torrent in the line of checks.
