@@ -1,8 +1,7 @@
 """More beasts of the secret awards: a pelican, a snail, a faithful dog, a wolf under the moon."""
 from acting import *  # noqa: F403
 from art import trophy
-from art.beasts import Pace, bend_leg, blinks, eye, gaze, lid, once, part, posed, sea, sway, tube, whole  # noqa: F401
-from art.intake import cube  # noqa: F401
+from art.beasts import Pace, bend_leg, gaze, lid, once, part, sea, sway, tube, whole
 
 
 def fishy(g, colour, k=1.0):
@@ -211,7 +210,7 @@ def pelican(t):
     burst(t, None, (344, 96), 9, burp + 1, drops(10), power=112, up=0.6, spread_=120, dur=26, fall=1.5, seed=4, stagger=0.3, turn=0, lead=-50)
     burst(t, None, (404, 128), 8, caught + 1, drops(9), power=84, up=0.6, spread_=170, dur=20, fall=1.7, seed=8, stagger=0.3, turn=0)
     spark(t, 150, 262, 2, 38, parent=root, dur=30)
-    spark(t, 420, 150, 158, 0.1 + 34, dur=22)
+    spark(t, 420, 150, 158, 34, dur=22)
 
 
 @trophy("patience", fit=(1.0, (256, 478)))

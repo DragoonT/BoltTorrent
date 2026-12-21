@@ -2,7 +2,6 @@
 from acting import *  # noqa: F403
 from acting import _shear
 from art import trophy
-from art.intake import cube  # noqa: F401
 
 
 def part(g, path, mat, w=6, edge=5, skirt=15, **kw):
