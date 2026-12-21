@@ -1,5 +1,6 @@
 //! Download relocation and the completion queue. The network lock is never held across a copy.
 use super::*;
+pub(super) mod files;
 pub(super) mod journal;
 use std::{collections::BTreeSet, sync::atomic::AtomicU64};
 
@@ -441,6 +442,8 @@ impl Shared {
     /// Moves downloads that just finished to `move_completed_to`: one worker, one download
     /// after another. Called every tick, which also retries the moves put back.
     pub(super) fn start_pending_moves(self: &Arc<Self>) {
+        // The finished files of downloads still downloading, one by one (`files.rs`).
+        self.start_file_moves();
         if self.moves_held.load(Ordering::SeqCst)
             || self.pending_moves.lock().is_empty()
             || self.move_worker.swap(true, Ordering::SeqCst)

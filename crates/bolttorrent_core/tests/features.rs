@@ -717,7 +717,7 @@ async fn a_torrent_just_made_seeds_the_originals_over_the_regular_network() {
     // All of it would move, rename or leave out something of a download.
     let incomplete = tmp.path().join("incomplete");
     engine
-        .set_disk_options(true, Some(incomplete.clone()), true)
+        .set_disk_options(true, Some(incomplete.clone()), true, false)
         .await
         .unwrap();
     engine

@@ -636,8 +636,99 @@ impl DiskLayout {
     }
 }
 
+/// Folders a rename into acts as if they were on another drive: the copy is tested so.
+#[cfg(test)]
+pub(crate) static OTHER_DRIVE: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
 /// Files in another folder than the torrent's (`Seed::split`).
 impl DiskLayout {
+    /// Moves file `index` from `src` to `dst`, which is in `folder`, while nothing can open it
+    /// by its old name: a complete file going to its place while the download goes on. Its
+    /// handle stays good (the same file). False, and nothing done, when the two are on
+    /// different drives: then it is copied, and `moved_to` points here at the copy.
+    pub(crate) fn rename_to(
+        &self,
+        index: usize,
+        src: &Path,
+        dst: &Path,
+        folder: &Path,
+    ) -> anyhow::Result<bool> {
+        let mut places = self.places.lock();
+        let place = places
+            .get_mut(index)
+            .and_then(Option::as_mut)
+            .context("No such file in the torrent")?;
+        ensure!(
+            place.on_disk.as_deref().is_none_or(|p| p == src) && place.full() == src,
+            "{} is not where the download has it",
+            src.display()
+        );
+        ensure!(
+            dst == folder.join(&place.rel),
+            "bug: {} is not the place of {}",
+            dst.display(),
+            src.display()
+        );
+        if let Some(dir) = dst.parent() {
+            std::fs::create_dir_all(dir)
+                .with_context(|| format!("Could not create {}", dir.display()))?;
+        }
+        #[cfg(test)]
+        if OTHER_DRIVE.lock().iter().any(|d| dst.starts_with(d)) {
+            return Ok(false);
+        }
+        match rename_noreplace(src, dst) {
+            Ok(()) => {
+                place.folder = folder.to_owned();
+                place.on_disk = Some(dst.to_owned());
+                Ok(true)
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => Ok(false),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                bail!("{} already exists", dst.display())
+            }
+            Err(e) => Err(e).with_context(|| format!("Could not move {}", src.display())),
+        }
+    }
+
+    /// File `index` is read from `dst` in `folder` from now on: a copy of the one it was. The
+    /// handle of the old one is closed; the next read opens the copy.
+    pub(crate) fn moved_to(&self, index: usize, dst: &Path, folder: &Path) {
+        {
+            let mut places = self.places.lock();
+            if let Some(place) = places.get_mut(index).and_then(Option::as_mut) {
+                place.folder = folder.to_owned();
+                place.on_disk = Some(dst.to_owned());
+            }
+        }
+        if let Some(slots) = self.open.lock().upgrade()
+            && let Some(slot) = slots.get(index)
+        {
+            let mut slot = slot.write();
+            if matches!(*slot, Slot::Open { .. }) {
+                *slot = Slot::Shut;
+            }
+        }
+    }
+
+    /// The complete files with their final name in a folder other than `home`, with that
+    /// folder. `progress` is the bytes each file has.
+    pub(crate) fn complete_elsewhere(&self, progress: &[u64], home: &Path) -> Vec<(usize, PathBuf)> {
+        self.places
+            .lock()
+            .iter()
+            .enumerate()
+            .filter_map(|(index, place)| {
+                let place = place.as_ref()?;
+                let have = *progress.get(index)?;
+                (have >= place.length
+                    && place.folder != home
+                    && place.on_disk.as_ref() == Some(&place.full()))
+                .then(|| (index, place.folder.clone()))
+            })
+            .collect()
+    }
+
     /// Files not on disk yet are to be made in `folder`. Refused when one is on the disk in
     /// either place: then nothing changes.
     pub(crate) fn place_new(&self, files: &[usize], folder: &Path) -> anyhow::Result<()> {

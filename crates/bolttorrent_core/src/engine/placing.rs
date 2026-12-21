@@ -17,6 +17,8 @@ pub(super) struct Pending {
     rechecks: Mutex<Vec<String>>,
     /// The torrent's own name and its saved .torrent file, to copy to `copy_finished_to`.
     copies: Mutex<Vec<(String, PathBuf)>>,
+    /// Finished files of downloads still downloading, moved to their folder one by one.
+    pub(super) files: super::moves::files::FileMoves,
 }
 
 /// What `plan_add` decided for one add.

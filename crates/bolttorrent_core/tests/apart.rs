@@ -109,6 +109,112 @@ fn absent(dir: &Path, name: &str) -> bool {
     !dir.join(name).exists() && !dir.join(format!("{name}.!qB")).exists()
 }
 
+fn index(engine: &Engine, hash: &str, name: &str) -> usize {
+    engine
+        .files(hash)
+        .unwrap()
+        .iter()
+        .find(|f| f.path.last().map(String::as_str) == Some(name))
+        .unwrap()
+        .index
+}
+
+/// Issue #1: each finished file goes from the folder for incomplete downloads to the download's
+/// own folder while the rest downloads. A piece shared by a file moved already and one still
+/// downloading is read from both folders for another peer. At the end only the rest moves, and
+/// the download seeds from its folder after a restart.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn finished_files_go_to_their_folder_one_by_one() {
+    init_logs();
+    let tmp = tempfile::tempdir().unwrap();
+    let tracker = FakeTracker::start().await;
+    let release = make_shows(tmp.path(), &tracker.url()).await;
+    let torrent = tmp.path().join("Shows.torrent");
+    std::fs::write(&torrent, &release.torrent).unwrap();
+    let source = serve_shows(&release, &tracker).await;
+    let cfg = test_config(tmp.path());
+    let engine = start(&cfg).await;
+    let incomplete = tmp.path().join("incomplete");
+    engine
+        .set_disk_options(false, Some(incomplete.clone()), true, true)
+        .await
+        .unwrap();
+    assert!(engine.snapshot().settings.move_completed_files);
+    let done = tmp.path().join("done");
+    let hash = engine
+        .add_request(AddRequest {
+            start_paused: true,
+            ..intake(Source::File(torrent.clone()), done.clone())
+        })
+        .await
+        .unwrap();
+    engine.set_sequential(&hash, true).await.unwrap();
+    engine
+        .set_torrent_limits(&hash, None, Some(128), None)
+        .await
+        .unwrap();
+    engine.set_paused(&hash, false).await.unwrap();
+    let (home, apart) = (done.join("Shows"), incomplete.join("Shows"));
+    wait_until("a.bin and b.bin moved while c.bin downloads", 40, || {
+        let r = row(&engine, &hash);
+        !r.finished && home.join("a.bin").exists() && home.join("b.bin").exists()
+    })
+    .await;
+    // Nearly stopped: another peer reads what it has.
+    engine
+        .set_torrent_limits(&hash, None, Some(1), None)
+        .await
+        .unwrap();
+    let r = row(&engine, &hash);
+    assert!(!r.finished);
+    assert_eq!(r.folder, apart);
+    assert_eq!(r.apart_folder.as_deref(), Some(home.as_path()));
+    assert!(absent(&apart, "a.bin") && absent(&apart, "b.bin"));
+    assert!(apart.join("c.bin.!qB").exists());
+    assert!(absent(&home, "c.bin"));
+    for name in ["a.bin", "b.bin"] {
+        assert_eq!(std::fs::read(home.join(name)).unwrap(), data(&release, name), "{name}");
+    }
+
+    // b.bin's last piece is c.bin's first: sent from both folders, checked by the other peer.
+    let b = index(&engine, &hash, "b.bin");
+    let shows = SingleTorrent {
+        source_file: PathBuf::new(),
+        torrent_file: torrent.clone(),
+        hash: hash.clone(),
+        len: 0,
+    };
+    let (fetcher, handle) = start_fetch(&engine, &shows, tmp.path().join("fetch")).await;
+    wait_until("the other peer has b.bin", 30, || {
+        handle.stats().file_progress.get(b) == Some(&400_000)
+    })
+    .await;
+    fetcher.stop().await;
+
+    engine
+        .set_torrent_limits(&hash, None, None, None)
+        .await
+        .unwrap();
+    wait_until("finished, and the rest moved", 40, || {
+        let r = row(&engine, &hash);
+        r.finished && r.folder == home && r.apart_folder.is_none() && r.final_folder.is_none()
+    })
+    .await;
+    for name in ["a.bin", "b.bin", "c.bin"] {
+        assert_eq!(std::fs::read(home.join(name)).unwrap(), data(&release, name), "{name}");
+    }
+    assert!(!apart.exists() && incomplete.exists());
+
+    engine.shutdown().await;
+    let engine = start(&cfg).await;
+    wait_until("seeding from its folder after a restart", 20, || {
+        row(&engine, &hash).state == SeedState::Seeding
+    })
+    .await;
+    engine.shutdown().await;
+    source.stop().await;
+}
+
 /// Issue #2: files chosen later in a finished download in its own folder download in the folder
 /// for incomplete downloads, survive a restart there and come into the download's folder when
 /// it is finished. The file it had never leaves its place. A piece the new file shares with one
@@ -147,7 +253,7 @@ async fn files_chosen_later_download_apart_and_come_home() {
 
     let incomplete = tmp.path().join("incomplete");
     engine
-        .set_disk_options(false, Some(incomplete.clone()), true)
+        .set_disk_options(false, Some(incomplete.clone()), true, false)
         .await
         .unwrap();
     engine

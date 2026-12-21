@@ -242,12 +242,14 @@ pub trait Backend: Send + Sync + 'static {
     fn set_first_last_pieces(&self, hash: &str, on: bool) -> Call<()>;
     /// Renames a file, or a folder (every file under it): `from` is its path as `files` gives it.
     fn rename_path(&self, hash: &str, from: Vec<String>, new_name: String) -> Call<()>;
-    /// Preallocation, the folder for incomplete downloads (None = off) and the `.!qB` ending.
+    /// Preallocation, the folder for incomplete downloads (None = off), the `.!qB` ending and
+    /// moving each finished file out of that folder at once.
     fn set_disk_options(
         &self,
         preallocate: bool,
         incomplete_folder: Option<String>,
         incomplete_ext: bool,
+        move_completed_files: bool,
     ) -> Call<()>;
     // ---- share limits, queue extras, rate-limit rules ----------------------------------------
     /// The share limit action, inactive seeding time, match all, the overall queue cap and the

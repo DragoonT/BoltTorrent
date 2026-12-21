@@ -68,12 +68,15 @@ impl Engine {
 
     /// Intake's disk options (qBittorrent: Options → Downloads): preallocate wanted files,
     /// keep new downloads in `incomplete_folder` until finished, name unfinished files
-    /// `<name>.!qB`. The folder applies to downloads added from now on; the ending at once.
+    /// `<name>.!qB`, and with `move_completed_files` move each finished file of such a download
+    /// to its own folder at once. The folder applies to downloads added from now on; the rest
+    /// at once. Files moved already stay where they are when that is turned off.
     pub fn set_disk_options(
         &self,
         preallocate: bool,
         incomplete_folder: Option<PathBuf>,
         incomplete_ext: bool,
+        move_completed_files: bool,
     ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
         let incomplete_folder = incomplete_folder.filter(|p| !p.as_os_str().is_empty());
         let checked = match &incomplete_folder {
@@ -88,6 +91,7 @@ impl Engine {
                 s.preallocate = preallocate;
                 s.incomplete_folder = folder;
                 s.incomplete_ext = incomplete_ext;
+                s.move_completed_files = move_completed_files;
                 Ok(())
             })
         });

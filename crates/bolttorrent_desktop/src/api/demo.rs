@@ -1088,6 +1088,7 @@ impl State {
                 preallocate: true,
                 incomplete_folder: Some("D:\\Downloads\\Incomplete".into()),
                 incomplete_ext: true,
+                move_completed_files: false,
                 share: ShareSettings::default(),
                 rules: PeerRules::default(),
                 alt: AltSpeed::default(),
@@ -4702,6 +4703,7 @@ impl Backend for DemoBackend {
         preallocate: bool,
         incomplete_folder: Option<String>,
         incomplete_ext: bool,
+        move_completed_files: bool,
     ) -> Call<()> {
         self.now(|s| {
             s.settings.preallocate = preallocate;
@@ -4709,6 +4711,7 @@ impl Backend for DemoBackend {
                 .map(|f| f.trim().to_owned())
                 .filter(|f| !f.is_empty());
             s.settings.incomplete_ext = incomplete_ext;
+            s.settings.move_completed_files = move_completed_files;
             s.emit();
             Ok(())
         })

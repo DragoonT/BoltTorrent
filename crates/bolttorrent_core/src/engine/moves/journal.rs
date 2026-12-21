@@ -425,6 +425,83 @@ impl Journal {
         Ok(steps)
     }
 
+    /// `transfer` of a move of single files while the download goes on (`moves/files.rs`): a
+    /// file is renamed by the layout that reads it, which knows its new place at once; one that
+    /// goes to another drive is copied and keeps its original until the list is saved
+    /// (`drop_originals`). Returns the copies, which the layout is to read from now.
+    pub(in crate::engine) fn transfer_live(
+        &self,
+        layout: Option<&crate::disk::DiskLayout>,
+        name: &str,
+    ) -> anyhow::Result<Vec<(usize, PathBuf)>> {
+        let steps = self.preflight()?;
+        let mut progress = MoveProgress {
+            name,
+            total: steps.iter().fold(0u64, |n, step| match step {
+                Step::Move { stamp, .. } => n.saturating_add(stamp.bytes),
+                Step::DropCopy { .. } => n,
+            }),
+            done: 0,
+            logged: Instant::now(),
+            share: &self.share,
+        };
+        let mut copies = Vec::new();
+        for step in steps {
+            let Step::Move {
+                entry,
+                src,
+                dst,
+                stamp,
+            } = step
+            else {
+                continue;
+            };
+            let index = self.entries[entry]
+                .file
+                .context("bug: a file move without its file")?;
+            ensure!(
+                Stamp::at(&src)?.is_some_and(|now| now.same_file(&stamp)),
+                "File changed: {}",
+                src.display()
+            );
+            let renamed = match layout {
+                Some(layout) => layout.rename_to(index, &src, &dst, &self.to)?,
+                None => match crate::disk::rename_noreplace(&src, &dst) {
+                    Ok(()) => true,
+                    Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => false,
+                    Err(e) => {
+                        return Err(e).with_context(|| format!("Could not move {}", src.display()));
+                    }
+                },
+            };
+            if !renamed {
+                copy_across(&src, &dst, &mut progress, Some(&self.receipt(entry, true)))?;
+                copies.push((index, dst));
+            }
+            progress.done = progress.done.saturating_add(stamp.bytes);
+            progress.report(0);
+        }
+        Ok(copies)
+    }
+
+    /// After the list was saved with the files in their new folder: the originals of the copies
+    /// go, while each copy is there and the original is the file that was copied.
+    pub(in crate::engine) fn drop_originals(&self) {
+        for (i, entry) in self.entries.iter().enumerate() {
+            let src = self.source(entry).join(&entry.rel);
+            // A file renamed into place is not there any more.
+            let Ok(Some(now)) = Stamp::at(&src) else { continue };
+            let copy = Stamp::at(&self.to.join(&entry.rel)).ok().flatten();
+            let copied = copy.is_some_and(|c| self.our_copy(i, true, &c).unwrap_or(false));
+            if copied
+                && now.same_file(&entry.original)
+                && let Err(e) = fs::remove_file(&src)
+            {
+                tracing::warn!("The original of a moved file stays at {}: {e}", src.display());
+            }
+        }
+    }
+
     /// Puts every file back where it was.
     pub(super) fn undo(&self, name: &str) -> anyhow::Result<()> {
         self.run(self.plan(false)?, false, name)

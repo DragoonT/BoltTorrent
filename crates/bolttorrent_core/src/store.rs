@@ -128,6 +128,10 @@ pub struct EngineSettings {
     pub incomplete_folder: Option<PathBuf>,
     /// Intake: a file still downloading is named `<name>.!qB` (`disk::INCOMPLETE_EXT`).
     pub incomplete_ext: bool,
+    /// Intake: each finished file goes from the folder for incomplete downloads to the
+    /// download's own folder at once, the rest downloads on (`engine/moves/files.rs`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub move_completed_files: bool,
     /// Share limit action, inactive seeding time, "match all", the overall queue cap and the
     /// slow-torrent exemption (`share`).
     pub share: crate::share::ShareSettings,
@@ -179,6 +183,7 @@ impl Default for EngineSettings {
             preallocate: false,
             incomplete_folder: None,
             incomplete_ext: false,
+            move_completed_files: false,
             share: Default::default(),
             rules: Default::default(),
             alt: Default::default(),
