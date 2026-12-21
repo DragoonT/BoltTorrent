@@ -131,6 +131,10 @@ impl<U: TorrentStorage> TorrentStorage for TimingStorage<U> {
         self.underlying.length_on_disk(file_id)
     }
 
+    fn gone_from_disk(&self, file_id: usize) -> Option<std::ops::Range<u64>> {
+        self.underlying.gone_from_disk(file_id)
+    }
+
     fn files_changed(&self) -> u64 {
         self.underlying.files_changed()
     }

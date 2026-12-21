@@ -120,7 +120,8 @@ impl TorrentStateInitializing {
             .shared
             .spawner
             .block_in_place(|| on_disk::lengths_now(&*self.files, files));
-        let missing = on_disk::missing_pieces(self.metadata.lengths(), files, &on_disk);
+        let mut missing = on_disk::missing_pieces(self.metadata.lengths(), files, &on_disk);
+        on_disk::mark_gone(&mut missing, self.metadata.lengths(), files, &*self.files);
         (missing, on_disk)
     }
 

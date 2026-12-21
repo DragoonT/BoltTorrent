@@ -102,7 +102,8 @@ pub use librqbit_dualstack_sockets as dualstack;
 pub use librqbit_core::spawn_utils::spawn as librqbit_spawn;
 pub use listen::{ListenerMode, ListenerOptions};
 pub use mse::EncryptionMode;
-pub use read_only_check::{CheckedPieces, ReadOnlyCheck};
+pub use read_only_check::{CheckedPieces, ReadOnlyCheck, TorrentLayout};
+pub use storage::kept::{KEPT_FOLDER, KeptEnds};
 pub use peer_connection::PeerConnectionOptions;
 pub use peer_rules::PeerRulesConfig;
 pub use session::{

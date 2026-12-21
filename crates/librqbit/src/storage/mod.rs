@@ -23,6 +23,7 @@
 //! Vectored so that we issue 1 write call for a potentially non-contiguous chunk.
 
 pub mod filesystem;
+pub mod kept;
 pub mod readonly;
 
 #[cfg(feature = "storage_examples")]
@@ -37,6 +38,7 @@ pub(crate) mod test_util;
 use std::{
     any::{Any, TypeId},
     io::IoSlice,
+    ops::Range,
     path::Path,
 };
 
@@ -202,6 +204,14 @@ pub trait TorrentStorage: Send + Sync {
         anyhow::bail!("this storage does not say what is on the disk")
     }
 
+    /// BoltTorrent (issue #34): the bytes of a file deleted from the disk that are on no disk,
+    /// while the ends its neighbours need are kept (`kept`): `length_on_disk` then says the
+    /// length of the whole file. Its pieces with such a byte are missing, whatever a saved
+    /// bitfield says of them. None for any other file.
+    fn gone_from_disk(&self, _file_id: usize) -> Option<Range<u64>> {
+        None
+    }
+
     /// BoltTorrent (issue #21): a count that moves whenever a file may hold other bytes than
     /// before: renamed, moved or copied to another place, resized, removed. Pieces hashed before
     /// such a change are hashed again before their next upload. Shared by the storages `take`
@@ -274,6 +284,10 @@ impl<U: TorrentStorage + ?Sized> TorrentStorage for Box<U> {
 
     fn length_on_disk(&self, file_id: usize) -> anyhow::Result<Option<u64>> {
         (**self).length_on_disk(file_id)
+    }
+
+    fn gone_from_disk(&self, file_id: usize) -> Option<Range<u64>> {
+        (**self).gone_from_disk(file_id)
     }
 
     fn files_changed(&self) -> u64 {

@@ -78,6 +78,10 @@ impl TorrentStorage for Probe {
         Ok(Some(7))
     }
 
+    fn gone_from_disk(&self, _file_id: usize) -> Option<std::ops::Range<u64>> {
+        Some(3..5)
+    }
+
     fn files_changed(&self) -> u64 {
         41
     }
@@ -103,6 +107,12 @@ pub(crate) fn assert_forwards_defaults<S: TorrentStorage>(storage: &S, probe: &P
         Some(Some(7)),
         "length_on_disk() didn't reach the storage: every check would read files it could \
          have known were not there"
+    );
+    assert_eq!(
+        storage.gone_from_disk(0),
+        Some(3..5),
+        "gone_from_disk() didn't reach the storage: pieces of deleted files would pass for \
+         downloaded (issue #34)"
     );
     assert_eq!(
         storage.files_changed(),

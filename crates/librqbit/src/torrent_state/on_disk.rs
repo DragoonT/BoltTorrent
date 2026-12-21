@@ -50,6 +50,30 @@ pub(crate) fn missing_pieces(lengths: &Lengths, files: &[FileInfo], on_disk: &[O
     missing
 }
 
+/// Issue #34: the pieces of files deleted from the disk that no other file needs are missing too,
+/// although what is kept of those files is there (`TorrentStorage::gone_from_disk`).
+pub(crate) fn mark_gone(
+    missing: &mut BF,
+    lengths: &Lengths,
+    files: &[FileInfo],
+    storage: &dyn TorrentStorage,
+) {
+    for (index, f) in files.iter().enumerate() {
+        if f.attrs.padding || f.len == 0 {
+            continue;
+        }
+        let Some(gone) = storage.gone_from_disk(index).filter(|g| !g.is_empty()) else {
+            continue;
+        };
+        let from = f.offset_in_torrent + gone.start;
+        for piece in lengths.iter_pieces_within_offset(from, gone.end - gone.start) {
+            if let Some(mut bit) = missing.get_mut(piece as usize) {
+                *bit = true;
+            }
+        }
+    }
+}
+
 /// Every piece of the torrent is missing: there is nothing to read.
 pub(crate) fn all_missing(lengths: &Lengths, missing: &BF) -> bool {
     missing.count_ones() >= lengths.total_pieces() as usize
