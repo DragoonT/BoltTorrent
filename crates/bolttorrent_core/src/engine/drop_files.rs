@@ -34,6 +34,9 @@ mod back;
 mod record;
 pub(super) use record::side_of as kept_file;
 
+/// The event of files deleted while their torrent stays begins with this; their number follows.
+pub(super) const FILES_DELETED: &str = "Files deleted from the disk";
+
 /// Said before the reason a deletion was refused for.
 const NOTHING: &str = "Nothing was deleted";
 
@@ -657,7 +660,7 @@ impl Shared {
         })?;
         self.refresh_metainfo(&seed);
         let gone = u32::try_from(outcome.gone.len()).unwrap_or(u32::MAX);
-        let text = format!("Files deleted from the disk: {gone}");
+        let text = format!("{FILES_DELETED}: {gone}");
         tracing::info!("\"{}\": {text}", seed.shown_name());
         self.event(EventKind::Removed, Some(&seed), &text);
         Ok(gone)

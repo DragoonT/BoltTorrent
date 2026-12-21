@@ -234,8 +234,8 @@ pub(crate) fn tell_event(journal: &Journal, event: &Event, kept: bool) {
         EventKind::TrackerError => (JournalLevel::Warning, JournalTopic::Tracker),
         // Written with what the check found (`journal_checked`).
         EventKind::CheckDone if !kept && event.text == "File check complete" => return,
-        // The torrent's journal goes with it.
-        EventKind::Removed => return,
+        // The torrent's journal goes with it, unless only files of it went (issue #34).
+        EventKind::Removed if !event.text.starts_with(super::drop_files::FILES_DELETED) => return,
         EventKind::TorrentError | EventKind::SessionError => {
             (JournalLevel::Error, JournalTopic::Torrent)
         }
@@ -249,6 +249,7 @@ pub(crate) fn tell_event(journal: &Journal, event: &Event, kept: bool) {
         | EventKind::Copies
         | EventKind::Upload
         | EventKind::RatioReached
+        | EventKind::Removed
         | EventKind::Added => (JournalLevel::Info, JournalTopic::Torrent),
     };
     let code = KINDS.iter().position(|k| *k == event.kind).unwrap_or(KINDS.len());
@@ -519,6 +520,20 @@ mod tests {
             info_hash: Some(seed.info_hash.clone()),
             ..Default::default()
         }
+    }
+
+    /// Files of a torrent deleted from the disk are news of it; the torrent's removal is not, its
+    /// journal goes.
+    #[tokio::test]
+    async fn deleted_files_are_told_and_a_removal_is_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = offline(dir.path());
+        let sh = engine.shared.clone();
+        let (a, _) = listed(&engine, dir.path(), "a", false);
+        let deleted = format!("{}: 2", crate::engine::drop_files::FILES_DELETED);
+        sh.event(EventKind::Removed, Some(&a), &deleted);
+        sh.event(EventKind::Removed, Some(&a), "Removed from the list");
+        assert_eq!(texts(&engine, of(&a)), [(JournalLevel::Info, deleted)]);
     }
 
     /// The engine's own events reach the torrent's journal, with what happened to its whole tab;
