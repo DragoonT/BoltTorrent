@@ -4,7 +4,7 @@
 use std::{sync::Arc, time::Duration};
 
 use reqwest::header::{HeaderMap, HeaderValue};
-use bolttorrent_core::{Config, Engine, SystemProbe};
+use bolttorrent_core::{Config, Engine, SystemProbe, store::Store};
 use serde_json::Value;
 
 use super::{bencode::Value as B, password, search::SearchProvider as _, settings::WebUiSettings};
@@ -48,14 +48,41 @@ fn free_port() -> u16 {
 }
 
 async fn start(edit: impl FnOnce(&mut WebUiSettings)) -> T {
+    start_engine(edit, false).await
+}
+
+/// With `on_loopback` downloads have their session, on the loopback adapter and without DHT and
+/// the like: a torrent without trackers finds nobody.
+async fn start_engine(edit: impl FnOnce(&mut WebUiSettings), on_loopback: bool) -> T {
     let dir = tempfile::tempdir().unwrap();
-    let config = Config {
+    let mut config = Config {
         data_dir: Some(dir.path().join("data")),
         ..Config::default()
     };
     let rt = tokio::runtime::Handle::current();
     let probe = Arc::new(SystemProbe::new(config.interface.clone()));
-    let engine = Arc::new(Engine::start_offline(config, probe, rt.clone()).unwrap());
+    let engine = if on_loopback {
+        config.interface = "No adapter for Air".into();
+        let looking = Config { data_dir: Some(dir.path().join("look")), ..config.clone() };
+        let looking = Engine::start_offline(looking, probe, rt.clone()).unwrap();
+        let loopback = looking
+            .adapters()
+            .unwrap()
+            .into_iter()
+            .find(|a| a.up && a.ipv4.is_some_and(|ip| ip.is_loopback()))
+            .unwrap();
+        let mut store = Store::load(config.data_dir().join("seeds.json")).unwrap();
+        let settings = &mut store.settings;
+        (settings.intake_dht, settings.intake_lsd, settings.intake_upnp) = (false, false, false);
+        settings.intake_adapter = Some(loopback.name);
+        store.save().unwrap();
+        drop(store);
+        let probe = Arc::new(SystemProbe::new(config.interface.clone()));
+        Engine::start(config, probe, rt.clone())
+    } else {
+        Engine::start_offline(config, probe, rt.clone())
+    };
+    let engine = Arc::new(engine.unwrap());
     let state = Arc::new(AppState::new(
         engine,
         rt,
@@ -239,11 +266,38 @@ fn make_torrent(name: &str, content: &[u8], tracker: &str) -> (Vec<u8>, String) 
     make_torrent_with_privacy(name, content, tracker, false)
 }
 
+/// A .torrent without trackers of the folder `name` with `files`, and its info hash.
+fn make_folder_torrent(name: &str, files: &[(&str, Vec<u8>)]) -> (Vec<u8>, String) {
+    let content: Vec<u8> = files.iter().flat_map(|(_, data)| data.clone()).collect();
+    let list = files.iter().map(|(name, data)| {
+        B::Dict(vec![
+            (b"length".to_vec(), B::Int(data.len() as i64)),
+            (b"path".to_vec(), B::List(vec![B::Bytes(name.as_bytes().to_vec())])),
+        ])
+    });
+    finish_torrent(name, &content, vec![(b"files".to_vec(), B::List(list.collect()))], Vec::new())
+}
+
 fn make_torrent_with_privacy(
     name: &str,
     content: &[u8],
     tracker: &str,
     private: bool,
+) -> (Vec<u8>, String) {
+    let mut fields = vec![(b"length".to_vec(), B::Int(content.len() as i64))];
+    if private {
+        fields.push((b"private".to_vec(), B::Int(1)));
+    }
+    let tracker = (b"announce".to_vec(), B::Bytes(tracker.as_bytes().to_vec()));
+    finish_torrent(name, content, fields, vec![tracker])
+}
+
+/// Adds the name and the pieces of `content` to `fields` of the info dict, and it to `root`.
+fn finish_torrent(
+    name: &str,
+    content: &[u8],
+    mut fields: Vec<(Vec<u8>, B)>,
+    mut root: Vec<(Vec<u8>, B)>,
 ) -> (Vec<u8>, String) {
     let piece_len = 16 * 1024;
     let mut pieces = Vec::new();
@@ -252,15 +306,12 @@ fn make_torrent_with_privacy(
             aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA1_FOR_LEGACY_USE_ONLY, chunk).as_ref(),
         );
     }
-    let mut fields = vec![
-        (b"length".to_vec(), B::Int(content.len() as i64)),
+    fields.extend([
         (b"name".to_vec(), B::Bytes(name.as_bytes().to_vec())),
         (b"piece length".to_vec(), B::Int(piece_len as i64)),
         (b"pieces".to_vec(), B::Bytes(pieces)),
-    ];
-    if private {
-        fields.push((b"private".to_vec(), B::Int(1)));
-    }
+    ]);
+    fields.sort_by(|a, b| a.0.cmp(&b.0));
     let info = B::Dict(fields);
     let mut info_bytes = Vec::new();
     info.encode(&mut info_bytes);
@@ -270,12 +321,9 @@ fn make_torrent_with_privacy(
             .iter()
             .map(|b| format!("{b:02x}"))
             .collect();
-    let root = B::Dict(vec![
-        (b"announce".to_vec(), B::Bytes(tracker.as_bytes().to_vec())),
-        (b"info".to_vec(), info),
-    ]);
+    root.push((b"info".to_vec(), info));
     let mut bytes = Vec::new();
-    root.encode(&mut bytes);
+    B::Dict(root).encode(&mut bytes);
     (bytes, hash)
 }
 
@@ -1024,6 +1072,12 @@ async fn air_refusals_keep_their_status_and_words() {
         .await;
     assert_eq!(status, 409);
     assert!(body.contains("Air"), "{body}");
+    // nor deletes some of its files (issue #34)
+    let some = [("hash", hash.as_str()), ("id", "0")];
+    let (status, body) = t.post("torrents/deleteFiles", &some).await;
+    assert_eq!(status, 409, "{body}");
+    assert!(body.contains("Air seeds your own files"), "{body}");
+    assert_eq!(std::fs::read(folder.join("own.bin")).unwrap(), content);
     assert!(folder.join("own.bin").exists());
 }
 
@@ -2025,6 +2079,73 @@ async fn set_content_path_checks_the_files_where_they_are() {
     assert!(body.contains("Download the rest here"), "{body}");
     assert_eq!(t.post("torrents/downloadRest", &[("hash", &hash)]).await.0, 200);
     assert_eq!(folder(&t), (mine, false));
+}
+
+/// "Delete from disk" over the Web API (issue #34): `deleteFiles` takes the files of a torrent
+/// that seeds, says what it did, and `files` shows it.
+#[tokio::test(flavor = "multi_thread")]
+async fn delete_files_of_a_torrent_that_seeds() {
+    let mut t = start_engine(|_| {}, true).await;
+    t.login().await;
+    let files: Vec<(&str, Vec<u8>)> = [("a.bin", 5000u32), ("b.bin", 40_000), ("c.bin", 9000)]
+        .into_iter()
+        .map(|(name, len)| (name, (0..len).map(|i| (i * 7 % 251) as u8).collect()))
+        .collect();
+    let (torrent, hash) = make_folder_torrent("Pack", &files);
+    let folder = t.dir.path().join("downloads").join("Pack");
+    std::fs::create_dir_all(&folder).unwrap();
+    for (name, data) in &files {
+        std::fs::write(folder.join(name), data).unwrap();
+    }
+    let (status, body) = t.add_files(&[("a.torrent", torrent)], &[]).await;
+    assert_eq!(status, 200, "{body}");
+    until("it seeds", || {
+        t.state.engine.snapshot().torrents.iter().any(|r| {
+            r.info_hash == hash && r.finished && r.state == bolttorrent_core::SeedState::Seeding
+        })
+    })
+    .await;
+
+    let (web, hash) = (&t, hash.as_str());
+    let ask = |id: &'static str| async move {
+        web.post("torrents/deleteFiles", &[("hash", hash), ("id", id)]).await
+    };
+    assert_eq!(ask("x").await.0, 400);
+    assert_eq!(ask("0|7").await.0, 409);
+    assert_eq!(t.post("torrents/deleteFiles", &[("hash", hash)]).await.0, 400);
+    assert_eq!(t.get(&format!("torrents/deleteFiles?hash={hash}&id=1")).await.0, 405);
+    let (status, body) = ask("0|1|2").await;
+    assert_eq!(status, 409, "{body}");
+    assert!(body.contains("At least one file must stay"), "{body}");
+    assert!(folder.join("b.bin").exists());
+
+    let (status, body) = ask("1").await;
+    assert_eq!((status, body.as_str()), (200, r#"{"deleted":1,"kept":[]}"#));
+    assert!(!folder.join("b.bin").exists());
+    let listed = t.json(&format!("torrents/files?hash={hash}")).await;
+    let of = |i: usize, key: &str| listed[i][key].clone();
+    assert_eq!(of(1, "name"), "Pack/b.bin");
+    assert_eq!((of(1, "priority"), of(1, "progress")), (0.into(), 0.0.into()));
+    assert_eq!(of(1, "bolttorrent_deleted"), true);
+    assert!(of(0, "bolttorrent_deleted").is_null());
+    let (status, body) = ask("1").await;
+    assert_eq!(status, 409);
+    assert!(body.contains("deleted already"), "{body}");
+    until("it seeds the others", || {
+        t.state.engine.snapshot().torrents.iter().any(|r| {
+            r.info_hash == hash && r.finished && r.state == bolttorrent_core::SeedState::Seeding
+        })
+    })
+    .await;
+    assert_eq!(std::fs::read(folder.join("a.bin")).unwrap(), files[0].1);
+
+    // A priority downloads it again.
+    let again = [("hash", hash), ("id", "1"), ("priority", "1")];
+    assert_eq!(t.post("torrents/filePrio", &again).await.0, 200);
+    let listed = t.json(&format!("torrents/files?hash={hash}")).await;
+    assert_eq!(listed[1]["priority"], 1);
+    assert!(listed[1]["bolttorrent_deleted"].is_null());
+    t.state.engine.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

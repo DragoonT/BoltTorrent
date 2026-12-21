@@ -54,6 +54,7 @@ items into the signed update file. -->
   Apply. BoltTorrent asks first and says how much space this frees. The files go to the Recycle Bin (the Trash on a
   Mac) if Settings send removed files there. Pieces that a deleted file shares with the files you keep stay in a small
   hidden folder, so the rest of the torrent remains complete. Tick a deleted file to download it again.
+  The Web API has it as `torrents/deleteFiles`.
 
 ### Fixed
 

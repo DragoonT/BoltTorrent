@@ -564,6 +564,13 @@ many torrents at once and keeps the rest of each URL with its key, e.g. `from=ht
 `to=https://tracker.example`. The list is saved once. The answer counts the changed torrents and URLs and lists
 the torrents that kept their trackers, with the reason.
 
+`POST torrents/deleteFiles` with `hash` and `id` (file ids joined with `|`, as in `torrents/filePrio`) deletes these
+files from the disk and keeps seeding the rest. They go to the Recycle Bin or are deleted for good, as the setting for
+removed files says. The answer has the number of `deleted` files and lists those `kept` on the disk, with the reason.
+A request for every file of a torrent, a file another torrent uses or a file seeded through the VPN returns HTTP 409
+and deletes nothing. In `torrents/files` a deleted file has `bolttorrent_deleted: true`; `torrents/filePrio` with a
+priority above 0 downloads it again.
+
 `torrents/info` and `sync/maindata` include `tracker_status` (`working`, `updating`, `not_working`, `not_contacted` or
 `disabled`), `trackers_working` and `tracker_msg`. One working tracker is enough for `working`. The message
 shows a warning from a working tracker or, if all failed, the first error.
