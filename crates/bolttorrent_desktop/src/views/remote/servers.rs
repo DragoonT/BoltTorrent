@@ -104,6 +104,13 @@ pub fn complete(typed: &str) -> String {
     }
 }
 
+/// The name the person gave a server; empty for one called after its address, so that it goes on
+/// being called so when the address is changed.
+fn given_name(s: &RemoteServer) -> String {
+    let host = remote_url(&s.url).ok().and_then(|u| u.host_str().map(str::to_owned));
+    if host.as_ref() == Some(&s.name) { String::new() } else { s.name.clone() }
+}
+
 impl RemoteScreen {
     /// What the form could not do without a window.
     pub(super) fn form_wishes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -151,8 +158,7 @@ impl RemoteScreen {
     /// Fills the form with a saved server, or empties it for a new one.
     pub(super) fn load_form(&mut self, s: Option<&RemoteServer>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(b) = &self.boxes else { return };
-        // A server named after its host has no name of its own to show.
-        let name = s.map(|s| s.name.clone()).unwrap_or_default();
+        let name = s.map(given_name).unwrap_or_default();
         let set = |state: &Entity<InputState>, text: String, window: &mut Window, cx: &mut Context<Self>| {
             state.update(cx, |st, cx| st.set_value(text, window, cx));
         };
@@ -180,8 +186,15 @@ impl RemoteScreen {
             return focus_later(self.focus.handle.clone(), window, cx);
         }
         let empty = |s: &Entity<InputState>| s.read(cx).value().is_empty();
+        // The password that is saved is the one that did not fit.
+        let wrong = matches!(
+            self.form.fault,
+            Some(RemoteFault::WrongLogin | RemoteFault::WrongKey | RemoteFault::SavedSecret)
+        );
         let to = if empty(&b.url) {
             &b.url
+        } else if wrong {
+            &b.secret
         } else if self.form.auth == RemoteAuth::Password && empty(&b.user) && !self.secret_saved(cx) {
             &b.user
         } else if !self.secret_saved(cx) {
@@ -213,7 +226,7 @@ impl RemoteScreen {
             && self.form.auth == s.auth
             && self.form.remember == s.has_secret
             && b.url.read(cx).value().trim() == s.url
-            && b.name.read(cx).value().trim() == s.name
+            && b.name.read(cx).value().trim() == given_name(s)
             && b.user.read(cx).value().trim() == s.username
             && b.secret.read(cx).value().is_empty()
     }
