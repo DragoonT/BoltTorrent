@@ -235,6 +235,8 @@ pub struct Plugins {
     next_job: Mutex<u64>,
     /// Serialises installing and removing.
     edit: tokio::sync::Mutex<()>,
+    /// The way of BoltTorrent's own requests: whether plugins get the environment's proxies.
+    route: crate::route::Route,
 }
 
 impl Plugins {
@@ -251,7 +253,13 @@ impl Plugins {
             jobs: Mutex::new(HashMap::new()),
             next_job: Mutex::new(0),
             edit: tokio::sync::Mutex::new(()),
+            route: crate::route::Route::default(),
         }
+    }
+
+    /// Plugins go `route`'s way (straight out until then).
+    pub fn with_route(self, route: crate::route::Route) -> Self {
+        Self { route, ..self }
     }
 
     fn engines(&self) -> PathBuf {
@@ -362,6 +370,7 @@ impl Plugins {
             engines: self.engines(),
             tmp: self.root.join("downloads"),
             info_limit: INFO_LIMIT,
+            system_proxy: matches!(self.route.now(), bolttorrent_core::HttpRoute::Env(_)),
         })
     }
 
@@ -973,7 +982,7 @@ impl crate::Services {
     }
 
     pub async fn install_plugin(&self, source: &str) -> anyhow::Result<SearchPlugin> {
-        self.state.plugins.install(&self.state.http, source).await
+        self.state.plugins.install(&self.state.http(), source).await
     }
 
     pub async fn uninstall_plugin(&self, id: &str) -> anyhow::Result<()> {
@@ -981,7 +990,7 @@ impl crate::Services {
     }
 
     pub async fn update_plugins(&self) -> anyhow::Result<Vec<PluginUpdated>> {
-        self.state.plugins.update_all(&self.state.http).await
+        self.state.plugins.update_all(&self.state.http()).await
     }
 
     pub async fn plugin_search_start(

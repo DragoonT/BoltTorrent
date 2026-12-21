@@ -64,6 +64,11 @@ items into the signed update file. -->
   the box red with the reason, and **Download** waits; the same rules hold on a Mac, so the folder can go to a
   Windows drive later. For a magnet link the box shows once its file list has arrived. Where the files go straight
   into the chosen folder (a single file with the layout **Original**, or **Don't create subfolder**), there is no box.
+- New in Settings → Privacy: **Use the system proxy (HTTP_PROXY, HTTPS_PROXY)**, off by default. Turned on, trackers,
+  .torrent links, RSS, search, search plugins and updates go through the proxy those variables set for all
+  programs; links to this computer still go straight. A SOCKS5 proxy in the settings comes first for trackers and
+  links, and seeding through the VPN never uses it. In the Web API it is `bolttorrent_use_system_proxy` of
+  `app/preferences`.
 
 ### Fixed
 
@@ -106,6 +111,11 @@ items into the signed update file. -->
 - A .torrent link of an indexer on this computer (Jackett, Prowlarr) is fetched directly also when a proxy for all
   programs is set in the HTTP_PROXY variable: through that proxy the download could break off or never reach the
   indexer.
+- BoltTorrent no longer goes through a proxy that the HTTP_PROXY or HTTPS_PROXY variable sets for all programs:
+  trackers, .torrent links, RSS, search, search plugins and updates go straight out, the same way as the peers of
+  the download, as in qBittorrent. Before, they went through that proxy while the peers went around it. A SOCKS5
+  proxy in BoltTorrent's settings works as before, and **Use the system proxy** in Settings → Privacy brings the old
+  way back.
 - Creating a torrent no longer fails now and then with "Access is denied" while another program looks at the new
   .torrent file, such as the antivirus or a Web API client waiting for it.
 - The percent on a progress bar in Classic's list reads at every share, in the light and the dark theme: where the

@@ -382,6 +382,8 @@ pub fn preferences(state: &AppState) -> Map<String, Value> {
         "proxy_torrents_only": true,
         "proxy_rss": false,
         "proxy_misc": false,
+        // BoltTorrent's own: "Use the system proxy (HTTP_PROXY, HTTPS_PROXY)".
+        "bolttorrent_use_system_proxy": net.system_proxy,
         "ip_filter_enabled": s.blocklist.is_some(),
         "ip_filter_path": s.blocklist.clone().unwrap_or_default(),
         "ip_filter_trackers": false,
@@ -1359,6 +1361,7 @@ async fn set_preferences_now(ctx: &mut Ctx<'_>) -> ApiResult {
         "stop_tracker_timeout",
         "reannounce_when_address_changed",
         "validate_https_tracker_certificate",
+        "bolttorrent_use_system_proxy",
     ];
     if j.any(&net_keys) {
         let mut n = s.net.clone();
@@ -1402,6 +1405,7 @@ async fn set_preferences_now(ctx: &mut Ctx<'_>) -> ApiResult {
             "validate_https_tracker_certificate",
             n.validate_https_trackers,
         );
+        n.system_proxy = b("bolttorrent_use_system_proxy", n.system_proxy);
         engine.set_net_extras(n).await.map_err(err)?;
     }
     if let Some(list) = j.str("banned_IPs")

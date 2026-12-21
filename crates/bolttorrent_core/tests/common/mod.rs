@@ -625,13 +625,20 @@ pub struct FakeHttp {
 
 impl FakeHttp {
     pub async fn start(routes: Vec<(&str, HttpReply)>) -> Self {
+        Self::start_on(std::net::TcpListener::bind("127.0.0.1:0").unwrap(), routes).await
+    }
+
+    /// The same on a listener bound beforehand, for a test that names the address first. A
+    /// proxy's request ("GET http://host/path") is served by its whole address.
+    pub async fn start_on(listener: std::net::TcpListener, routes: Vec<(&str, HttpReply)>) -> Self {
+        listener.set_nonblocking(true).unwrap();
         let routes: Arc<HashMap<String, HttpReply>> = Arc::new(
             routes
                 .into_iter()
                 .map(|(path, reply)| (path.to_owned(), reply))
                 .collect(),
         );
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let listener = TcpListener::from_std(listener).unwrap();
         let addr = listener.local_addr().unwrap();
         let hits = Arc::new(Mutex::new(Vec::new()));
         let h2 = hits.clone();

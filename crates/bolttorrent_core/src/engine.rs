@@ -3254,7 +3254,8 @@ impl Shared {
         }
         let token = session.cancellation_token().clone();
         // Neither the proxy of the settings nor one the system gives every program (HTTP_PROXY,
-        // which the session's client follows) stands between two programs of this computer.
+        // which the session's client follows with "Use the system proxy") stands between two
+        // programs of this computer.
         let local = kind == Kind::Intake
             && is_loopback_url(url)
             && self.store.lock().settings.intake_adapter.is_none();
@@ -4664,7 +4665,7 @@ impl Shared {
             // A new address is loaded before it is kept: one that does not work is refused.
             // The saved one is not loaded again, so a dead saved address never blocks saving
             // the other options.
-            new_list = Some(blocklist::fetch_blocklist(source).await?);
+            new_list = Some(blocklist::fetch_blocklist(source, &self.app_http_route()).await?);
         }
 
         let _guard = self.op_lock.lock().await;

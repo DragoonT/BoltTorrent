@@ -22,6 +22,8 @@ mod peerinfo;
 mod pieces;
 pub mod plugins;
 mod qb_import;
+/// The way of BoltTorrent's own web requests: straight, or the system proxy when asked.
+mod route;
 #[cfg(any(windows, target_os = "macos"))]
 mod power;
 mod programs;
