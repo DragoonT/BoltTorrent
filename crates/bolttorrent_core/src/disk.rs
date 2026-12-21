@@ -177,14 +177,25 @@ pub(crate) fn plan_rename(
     Ok(moved)
 }
 
-/// A file of the torrent: where it belongs (inside the torrent's folder) and where it is now.
+/// A file of the torrent: where it belongs and where it is now.
 struct Place {
+    /// The folder its path starts from: the torrent's, or for a while another one
+    /// (`Seed::split`). Every name of the file is looked for, made and changed only there.
+    folder: PathBuf,
+    /// Its path inside that folder.
     rel: PathBuf,
     length: u64,
     /// Where the storage found or created it; None until then.
     on_disk: Option<PathBuf>,
     /// It got its full size on disk, so it must not become sparse.
     preallocated: bool,
+}
+
+impl Place {
+    /// Its own name in its folder, without the `.!qB` ending.
+    fn full(&self) -> PathBuf {
+        self.folder.join(&self.rel)
+    }
 }
 
 /// The handle of one file.
@@ -200,6 +211,7 @@ type Slots = Vec<RwLock<Slot>>;
 
 /// Where each file of one download is, shared by the engine and the download's storage.
 pub(crate) struct DiskLayout {
+    /// The torrent's folder, where its files are unless a `Place` names another one.
     folder: PathBuf,
     /// By torrent file index; None for padding files.
     places: Mutex<Vec<Option<Place>>>,
@@ -227,6 +239,7 @@ impl DiskLayout {
         let mut places: Vec<Option<Place>> = (0..count).map(|_| None).collect();
         for file in &meta.files {
             places[file.index] = Some(Place {
+                folder: folder.to_owned(),
                 rel: file.path.iter().collect(),
                 length: file.length,
                 on_disk: None,
@@ -260,6 +273,17 @@ impl DiskLayout {
             .clone()
     }
 
+    /// The torrent's folder, then every other folder one of its files is in.
+    fn folders(&self) -> Vec<PathBuf> {
+        let mut folders = vec![self.folder.clone()];
+        for place in self.places.lock().iter().flatten() {
+            if !folders.contains(&place.folder) {
+                folders.push(place.folder.clone());
+            }
+        }
+        folders
+    }
+
     fn new_slots(&self, count: usize) -> Arc<Slots> {
         let slots = Arc::new((0..count).map(|_| RwLock::new(Slot::Shut)).collect());
         *self.open.lock() = Arc::downgrade(&slots);
@@ -268,7 +292,7 @@ impl DiskLayout {
 
     /// Whichever of its two names the file has on disk, if any.
     fn find(&self, place: &Place) -> anyhow::Result<Option<PathBuf>> {
-        let full = self.folder.join(&place.rel);
+        let full = place.full();
         let marked = with_incomplete_ext(&full);
         let has_full = full.try_exists()?;
         let has_marked = marked.try_exists()?;
@@ -316,7 +340,7 @@ impl DiskLayout {
             Some(path) => path.clone(),
             None => {
                 // A new file gets the ending while the option is on.
-                let full = self.folder.join(&place.rel);
+                let full = place.full();
                 if self.incomplete_ext.load(Ordering::SeqCst) {
                     with_incomplete_ext(&full)
                 } else {
@@ -504,7 +528,8 @@ impl DiskLayout {
             let Some(&have) = progress.get(index) else {
                 continue;
             };
-            let full = self.folder.join(&place.rel);
+            // In its own folder: a file kept elsewhere for now is never pulled back by a rename.
+            let full = place.full();
             let wanted = if ext && have < place.length {
                 with_incomplete_ext(&full)
             } else {
@@ -533,10 +558,10 @@ impl DiskLayout {
         problems
     }
 
-    /// Moves file `index` to `rel` inside the torrent's folder, on disk too (keeping its `.!qB`
-    /// ending, if it has one). The storage may not have opened it yet (a paused or queued
-    /// download after a restart): then whichever of its names is on disk moves. Returns the
-    /// old and the new place on disk when a file was moved.
+    /// Moves file `index` to `rel` inside its folder, on disk too (keeping its `.!qB` ending,
+    /// if it has one). The storage may not have opened it yet (a paused or queued download
+    /// after a restart): then whichever of its names is on disk moves. Returns the old and the
+    /// new place on disk when a file was moved.
     pub(crate) fn rename(
         &self,
         index: usize,
@@ -549,8 +574,8 @@ impl DiskLayout {
             .context("No such file in the torrent")?;
         let moved = match place.on_disk.clone() {
             Some(current) => {
-                let full = self.folder.join(rel);
-                let target = if current == with_incomplete_ext(&self.folder.join(&place.rel)) {
+                let full = place.folder.join(rel);
+                let target = if current == with_incomplete_ext(&place.full()) {
                     with_incomplete_ext(&full)
                 } else {
                     full
@@ -561,9 +586,9 @@ impl DiskLayout {
             }
             None => {
                 let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
-                for (from, to) in both_names(&self.folder.join(&place.rel))
+                for (from, to) in both_names(&place.full())
                     .into_iter()
-                    .zip(both_names(&self.folder.join(rel)))
+                    .zip(both_names(&place.folder.join(rel)))
                 {
                     if std::fs::symlink_metadata(&from).is_err() {
                         continue;
@@ -953,12 +978,14 @@ impl TorrentStorage for DiskStorage {
         metadata: &TorrentMetadata,
     ) -> anyhow::Result<()> {
         // An unplugged drive must not pass for a download that has nothing yet: the check
-        // would forget its pieces.
-        ensure!(
-            self.layout.folder.ancestors().any(Path::is_dir),
-            "Could not open {}. Is its drive connected?",
-            self.layout.folder.display()
-        );
+        // would forget its pieces. Each folder its files are in.
+        for folder in self.layout.folders() {
+            ensure!(
+                folder.ancestors().any(Path::is_dir),
+                "Could not open {}. Is its drive connected?",
+                folder.display()
+            );
+        }
         {
             let mut places = self.layout.places.lock();
             for (index, info) in metadata.file_infos.iter().enumerate() {
@@ -1035,9 +1062,11 @@ impl TorrentStorage for DiskStorage {
     }
 
     fn remove_directory_if_empty(&self, path: &Path) -> anyhow::Result<()> {
-        let path = self.layout.folder.join(path);
-        if path.is_dir() && std::fs::read_dir(&path)?.next().is_none() {
-            std::fs::remove_dir(&path)?;
+        for folder in self.layout.folders() {
+            let path = folder.join(path);
+            if path.is_dir() && std::fs::read_dir(&path)?.next().is_none() {
+                std::fs::remove_dir(&path)?;
+            }
         }
         Ok(())
     }
@@ -1287,6 +1316,53 @@ mod tests {
         let err = next.pwrite_all(1, 6, b"6789").unwrap_err();
         assert!(format!("{err:#}").contains("gone from the disk"), "{err:#}");
         assert!(!dir.path().join("sub/b.bin.!qB").exists());
+    }
+
+    /// Files kept in another folder for a while (`Seed::split`): found, made, named and renamed
+    /// there; never pulled into the torrent's folder, not even over a file of that name there.
+    #[test]
+    fn a_file_in_another_folder_stays_in_it() {
+        let home = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let m = meta(&["a.bin", "sub/b.bin", "c.bin"]);
+        let layout = DiskLayout::new(home.path(), &m, false, true);
+        for i in [1, 2] {
+            layout.places.lock()[i].as_mut().unwrap().folder = other.path().to_owned();
+        }
+        assert_eq!(layout.folders(), [home.path(), other.path()]);
+        std::fs::write(other.path().join("c.bin"), b"0123456789").unwrap();
+        std::fs::write(home.path().join("c.bin"), b"not ours").unwrap();
+        let disk = storage(&layout, 3);
+
+        let mut buf = [0u8; 10];
+        disk.pread_exact(2, 0, &mut buf).unwrap();
+        assert_eq!(&buf, b"0123456789", "found in its own folder");
+        assert_eq!(layout.on_disk(2).unwrap(), other.path().join("c.bin"));
+
+        disk.pwrite_all(1, 0, b"012").unwrap();
+        let marked = other.path().join("sub/b.bin.!qB");
+        assert!(marked.exists(), "made there, with the ending");
+        assert!(!home.path().join("sub").exists());
+        assert!(layout.sync_names(&[0, 3, 10]).is_empty());
+        assert_eq!(layout.on_disk(1).unwrap(), marked);
+        disk.pwrite_all(1, 3, b"3456789").unwrap();
+        assert!(layout.sync_names(&[0, 10, 10]).is_empty());
+        assert_eq!(layout.on_disk(1).unwrap(), other.path().join("sub/b.bin"));
+        assert!(other.path().join("sub/b.bin").exists() && !marked.exists());
+        assert_eq!(layout.on_disk(2).unwrap(), other.path().join("c.bin"));
+        assert_eq!(std::fs::read(home.path().join("c.bin")).unwrap(), b"not ours");
+
+        layout.rename(1, Path::new("Extras/b2.bin")).unwrap().unwrap();
+        assert!(other.path().join("Extras/b2.bin").exists());
+        assert!(!home.path().join("Extras").exists());
+
+        // Not opened yet (a paused download after a restart): renamed where it is.
+        let fresh = DiskLayout::new(home.path(), &m, false, true);
+        fresh.places.lock()[2].as_mut().unwrap().folder = other.path().to_owned();
+        fresh.rename(2, Path::new("d.bin")).unwrap().unwrap();
+        assert!(other.path().join("d.bin").exists() && !other.path().join("c.bin").exists());
+        assert_eq!(std::fs::read(home.path().join("c.bin")).unwrap(), b"not ours");
+        assert!(!home.path().join("d.bin").exists());
     }
 
     #[test]
