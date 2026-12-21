@@ -35,6 +35,8 @@ const NO_VPN: f32 = 1010.;
 /// Then what the table holds, then the DHT; all are for the design's text size.
 const NO_PICKED: f32 = 800.;
 const NO_DHT: f32 = 700.;
+/// Then the words of a start: its numbers stay.
+const NO_WORDS: f32 = 600.;
 /// What «5 ошибок» takes besides its words: its padding, icon, the rule after it and the gaps.
 const BADGE_ROOM: f32 = 16. + 12. + 5. + 1. + 2. * 14. - 4.;
 /// What the words of «Подключено · порт 6881» take, which the widths above were set for.
@@ -214,7 +216,7 @@ impl ClassicView {
                 let words = super::ui::text_w(window, &crate::present::startup_text(st), words);
                 let bar = if st.step == StartupStep::Opening { 0. } else { START_BAR };
                 let w = w - (words + bar - CONN_ROOM).max(0.) / super::ui::text_scale();
-                (w, w < NO_DHT)
+                (w, w < NO_WORDS)
             }
             None => (w, false),
         };

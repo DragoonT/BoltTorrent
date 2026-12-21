@@ -215,7 +215,8 @@ fn the_waiting_words_read_whole_in_the_status_column(cx: &mut TestAppContext) {
 }
 
 /// Issue #12: a long start's words and bar in the status bar make the other parts step aside,
-/// not the free space at its right edge, in both languages and from the narrowest window up.
+/// not the free space at its right edge, in both languages and from the narrowest window up;
+/// the words themselves stay.
 #[gpui_kit::test]
 fn a_start_keeps_the_free_space_in_the_status_bar(cx: &mut TestAppContext) {
     use crate::i18n::Lang;
@@ -237,6 +238,13 @@ fn a_start_keeps_the_free_space_in_the_status_bar(cx: &mut TestAppContext) {
             let conn = w.cx.debug_bounds("cl-sb-conn").unwrap();
             assert!(free.right() <= bar.right() - px(11.), "{at}: {free:?} in {bar:?}");
             assert!(conn.right() < free.left(), "{at}: {conn:?} before {free:?}");
+            let st = w.read(|m| m.snap.as_ref().and_then(|s| s.startup.clone())).unwrap();
+            let words = crate::present::startup_text(&st);
+            let words = w.cx.update(|window, _| {
+                let size = crate::theme::fs(11.5);
+                crate::views::tablo::text_width(window, &words, size, gpui_kit::FontWeight::NORMAL)
+            });
+            assert!(conn.size.width > px(words), "{at}: the words are whole in {conn:?}");
         }
     }
     crate::i18n::set_lang(Lang::En);
