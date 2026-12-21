@@ -258,6 +258,27 @@ impl DiskLayout {
         })
     }
 
+    /// The layout of a download as its record has it: the files of `Seed::split` in their own
+    /// folder.
+    pub(crate) fn of_seed(
+        seed: &crate::store::Seed,
+        meta: &Metainfo,
+        preallocate: bool,
+        incomplete_ext: bool,
+    ) -> Arc<Self> {
+        let layout = Self::new(&seed.folder, meta, preallocate, incomplete_ext);
+        if let Some(split) = &seed.split {
+            for (index, place) in layout.places.lock().iter_mut().enumerate() {
+                if let Some(place) = place
+                    && split.files.contains(&index)
+                {
+                    place.folder = split.folder.clone();
+                }
+            }
+        }
+        layout
+    }
+
     pub(crate) fn set_incomplete_ext(&self, on: bool) {
         self.incomplete_ext.store(on, Ordering::SeqCst);
     }
@@ -1363,6 +1384,24 @@ mod tests {
         assert!(other.path().join("d.bin").exists() && !other.path().join("c.bin").exists());
         assert_eq!(std::fs::read(home.path().join("c.bin")).unwrap(), b"not ours");
         assert!(!home.path().join("d.bin").exists());
+    }
+
+    #[test]
+    fn a_layout_puts_the_files_kept_apart_in_their_folder() {
+        let m = meta(&["a.bin", "b.bin"]);
+        let seed = crate::store::Seed {
+            folder: "/h".into(),
+            split: Some(crate::store::Split {
+                folder: "/i".into(),
+                files: [1].into(),
+            }),
+            ..Default::default()
+        };
+        let layout = DiskLayout::of_seed(&seed, &m, false, true);
+        assert_eq!(layout.folders(), [Path::new("/h"), Path::new("/i")]);
+        let places = layout.places.lock();
+        assert_eq!(places[0].as_ref().unwrap().full(), Path::new("/h/a.bin"));
+        assert_eq!(places[1].as_ref().unwrap().full(), Path::new("/i/b.bin"));
     }
 
     #[test]

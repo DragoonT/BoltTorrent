@@ -1282,6 +1282,7 @@ impl From<core::FileRow> for FileRow {
             included: v.included,
             index: v.index as u32,
             priority: v.priority.into(),
+            folder: v.folder.map(|p| p.display().to_string()),
         }
     }
 }

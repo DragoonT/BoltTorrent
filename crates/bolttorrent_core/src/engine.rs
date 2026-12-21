@@ -1236,6 +1236,8 @@ impl Engine {
                     } else {
                         FilePriority::Normal
                     },
+                    folder: (seed.file_folder(file.index) != seed.folder)
+                        .then(|| seed.file_folder(file.index).to_owned()),
                 }
             })
             .collect())
@@ -3500,10 +3502,15 @@ impl Shared {
             // Restore checks ownership once for the whole list. New and moved downloads
             // reserve their paths before attaching. A recheck can retry a blocked entry.
             if recheck {
-                self.check_download_paths(&seed.folder, &meta)?;
+                self.check_seed_paths(seed, &meta)?;
             } else {
                 check_output_paths(&seed.folder, &meta)?;
                 self.ensure_apart_from_air(&seed.folder, &meta)?;
+                if let Some(split) = &seed.split {
+                    let apart = paths::only_files(&meta, &split.files);
+                    check_output_paths(&split.folder, &apart)?;
+                    self.ensure_apart_from_air(&split.folder, &apart)?;
+                }
             }
             if let Some(selection) = &mut only_files {
                 meta.validate_selection(selection)?;
@@ -3654,11 +3661,14 @@ impl Shared {
                 Ok(meta) => meta,
                 Err(_) => Arc::new(read_seed_metainfo(&seed)?.1),
             };
-            self.check_download_paths(&seed.folder, &meta)?;
+            self.check_seed_paths(&seed, &meta)?;
             let mode = self.store.lock().settings.adding.remove_mode;
             if mode == crate::adding::RemoveMode::RecycleBin {
                 // Before the list changes, so the torrent stays there with its files.
                 crate::adding::ensure_recycle_bin(&seed.folder)?;
+                if let Some(split) = &seed.split {
+                    crate::adding::ensure_recycle_bin(&split.folder)?;
+                }
             }
             Some(placing::Deletion {
                 seed: seed.clone(),
@@ -3736,9 +3746,7 @@ impl Shared {
         self.seed_errors.lock().remove(hash);
         self.event(EventKind::Removed, Some(seed), "Torrent removed");
         if let Some(deletion) = deletion {
-            self.deleting
-                .lock()
-                .insert(hash.to_owned(), (seed.folder.clone(), deletion.meta.clone()));
+            self.reserve_deletion(seed, &deletion.meta);
         }
     }
 
@@ -4648,7 +4656,9 @@ impl Shared {
                 if seed.finished_unix.is_none() {
                     seed.finished_unix = Some(at_unix);
                     changed = true;
-                    if seed.kind == Kind::Intake && (move_done_to || seed.final_folder.is_some()) {
+                    // Files kept apart (`Seed::split`) come into its folder then too.
+                    let moves = move_done_to || seed.final_folder.is_some() || seed.split.is_some();
+                    if seed.kind == Kind::Intake && moves {
                         seed.move_due = true;
                         seed.done_due = just_done;
                         // Reported done after the move (`report_done`), so what runs on
@@ -4663,7 +4673,7 @@ impl Shared {
                         queued = true;
                     }
                 } else if let Some(finished_unix) = seed.finished_unix
-                    && (seed.final_folder.is_some() || seed.move_due)
+                    && (seed.final_folder.is_some() || seed.move_due || seed.split.is_some())
                     && self.final_move_due(&seed.info_hash, previous_finished.is_none())
                 {
                     // Finished before the program stopped, and not moved yet; or its move

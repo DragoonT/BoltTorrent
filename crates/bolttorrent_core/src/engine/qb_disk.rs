@@ -138,7 +138,7 @@ impl Shared {
             let store = self.store.lock();
             (store.settings.preallocate, store.settings.incomplete_ext)
         };
-        let layout = DiskLayout::new(&seed.folder, meta, preallocate, ext);
+        let layout = DiskLayout::of_seed(seed, meta, preallocate, ext);
         self.layouts
             .lock()
             .insert(seed.info_hash.clone(), layout.clone());
@@ -239,12 +239,14 @@ impl Shared {
         }
 
         // The new names must not be Air's files, nor any file already there.
-        self.check_download_paths(&seed.folder, &meta)?;
-        self.check_download_paths(&seed.folder, &renamed)?;
-        for (_, old, new) in &changes {
-            for (from, to) in disk::both_names(&seed.folder.join(old))
+        self.check_seed_paths(&seed, &meta)?;
+        self.check_seed_paths(&seed, &renamed)?;
+        for (index, old, new) in &changes {
+            // In the folder the file is in now (`Seed::split`).
+            let folder = seed.file_folder(*index);
+            for (from, to) in disk::both_names(&folder.join(old))
                 .into_iter()
-                .zip(disk::both_names(&seed.folder.join(new)))
+                .zip(disk::both_names(&folder.join(new)))
             {
                 let to_key = path_key(&to)?;
                 ensure!(
@@ -256,12 +258,12 @@ impl Shared {
         }
 
         let layout = self.layouts.lock().get(hash).cloned();
-        let folder = seed.folder.clone();
         let rename_one = |index: usize, from: &Path, to: &Path| -> anyhow::Result<()> {
             match &layout {
                 Some(layout) => layout.rename(index, to).map(|_| ()),
                 None => {
                     // Not open in the session: whichever name it has on disk.
+                    let folder = seed.file_folder(index);
                     for (from, to) in disk::both_names(&folder.join(from))
                         .into_iter()
                         .zip(disk::both_names(&folder.join(to)))
@@ -274,15 +276,20 @@ impl Shared {
                 }
             }
         };
-        let news: Vec<PathBuf> = changes.iter().map(|c| c.2.clone()).collect();
-        let olds: Vec<PathBuf> = changes.iter().map(|c| c.1.clone()).collect();
+        // The folders a rename left empty, each in the folder of its file.
+        let clean = |which: fn(&(usize, PathBuf, PathBuf)) -> &PathBuf| {
+            for change in &changes {
+                let rel = which(change);
+                disk::remove_empty_parents(seed.file_folder(change.0), std::slice::from_ref(rel));
+            }
+        };
         let undo = |done: &[&(usize, PathBuf, PathBuf)]| {
             for (index, old, new) in done.iter().rev() {
                 if let Err(back) = rename_one(*index, new, old) {
                     tracing::warn!("Could not rename {} back: {back:#}", new.display());
                 }
             }
-            disk::remove_empty_parents(&folder, &news);
+            clean(|c| &c.2);
         };
         let mut done: Vec<&(usize, PathBuf, PathBuf)> = Vec::new();
         for change in &changes {
@@ -293,7 +300,7 @@ impl Shared {
             }
             done.push(change);
         }
-        disk::remove_empty_parents(&folder, &olds);
+        clean(|c| &c.1);
 
         // Kept in seeds.json against the .torrent's own names.
         let original = std::fs::read(&seed.torrent_file)

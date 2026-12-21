@@ -603,6 +603,9 @@ pub struct FileRow {
     pub have_bytes: u64,
     pub included: bool,
     pub priority: Priority,
+    /// The folder `path` starts from when it is not the torrent's: a file kept apart for a
+    /// while, in the folder for incomplete downloads or already in the download's own.
+    pub folder: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

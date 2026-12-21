@@ -2074,6 +2074,7 @@ impl State {
                     } else {
                         Priority::Skip
                     },
+                    folder: None,
                 }
             })
             .collect())
