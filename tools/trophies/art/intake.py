@@ -201,138 +201,292 @@ def first_download(t):
     spark(t, 398, 268, 146, 32, dur=34)
 
 
+def _rail(a, b):
+    """A straight side with handles of its own, so that it can bend."""
+    return Path([(*a, *a, lerp(a[0], b[0], 1 / 3), lerp(a[1], b[1], 1 / 3)), (*b, lerp(a[0], b[0], 2 / 3), lerp(a[1], b[1], 2 / 3), *b)], False)
+
+
 def horseshoe(cx, cy, r, w, leg):
     """The outline of a U of width w open at the top: its arms, then the bend."""
-    o, i = r + w / 2, r - w / 2
-    return join(Path([(cx - o, cy - leg) * 3, (cx - i, cy - leg) * 3], False),
-                arc(cx, cy, i, i, 180, 0, 6), Path([(cx + i, cy - leg) * 3, (cx + o, cy - leg) * 3], False), arc(cx, cy, o, o, 0, 180, 6))
+    o, i, y = r + w / 2, r - w / 2, cy - leg
+    return join(_rail((cx - i, y), (cx - i, cy)), arc(cx, cy, i, i, 180, 0, 3), _rail((cx + i, cy), (cx + i, y)),
+                _rail((cx + o, y), (cx + o, cy)), arc(cx, cy, o, o, 0, 180, 3), _rail((cx - o, cy), (cx - o, y)))
 
 
-def magnet(t, mat, tip, root, r=104, w=76, leg=118, cy=318, coil=None):
-    cx = 256
-    l = t.layer("magnet", root)
-    u = horseshoe(cx, cy, r, w, leg)
-    # Its thickness shows below and to the right.
-    for k in (1, 0.5):
-        l.stroke(u.move(9 * k, 13 * k), mat.dark, 15)
-    l.fill(u.move(9, 13), mix(mat.lo, mat.dark, 0.5))
-    l.stroke(u, mat.dark, 15)
-    body(l, u, mat, w=5, edge=7, ang=62)
-    l.stroke(arc(cx, cy, r, r, 24, 150, 6), mat.hi, 7, o=32)
-    if coil:
-        coil(l)
-    for side in (-1, 1):
-        x = cx + side * r
-        p = poly((x - w / 2, cy - leg - 44), (x + w / 2, cy - leg - 44), (x + w / 2, cy - leg + 22), (x - w / 2, cy - leg + 22), r=7)
-        l.stroke(p, tip.dark, 15)
-        body(l, p, tip, ang=20, w=5, edge=5)
-        y = cy - leg - 12
-        l.stroke(poly((x - 22, y), (x + 22, y), closed=False), tip.dark, 10)
-        if side < 0:
-            l.stroke(poly((x, y - 18), (x, y + 18), closed=False), tip.dark, 10)
-        glow(l, (x, y - 28), 56, "#94f7ff" if tip is not SILVER else "#fff9cc", 0.72,
-             opacity=B(wave(44, 4, side * 0.12, 55), 4))
-    if mat is BRONZE:
-        # Two painted bands and an inset horseshoe inside the copper casting.
-        for side in (-1, 1):
-            x = cx + side * r
-            body(l, rrect(x - 41, 231, 82, 32, 7), enamel("#17c5c6"), ang=0, w=6, edge=4)
-        l.stroke(arc(cx, cy, r, r, 5, 175), mat.dark, 14)
-        l.stroke(arc(cx, cy, r, r, 5, 175), "#ffedb9", 7)
+class Magnet:
+    """A horseshoe magnet whose arms give: `bend(f)` is how far each pole is pulled aside, px (below 0: together).
+    It hangs on `parent`; `at` says where a point of it is at a frame, `pole` where the end of an arm is and how it leans."""
+
+    def __init__(self, t, mat, tip, parent, label, bend=None, pull=None, r=112, w=84, leg=190, cy=312, step=3, dress=None, light=((2, 34), (134, 172)), plaque="#096069", size=46):
+        self.r, self.w, self.leg, self.cy, self.bend, self.step = r, w, leg, cy, bend or (lambda f: 0.0), step
+        self.top = cy - leg - 46
+        l = self.layer = t.layer("magnet", parent)
+        u0 = horseshoe(CX, cy, r, w, leg)
+        u = Morph(lambda f: u0.map(lambda x, y: self.at(f, x, y)), step)
+        # Its thickness shows below and to the right.
+        side = u.move(9, 13)
+        l.stroke(side, mat.dark, 15)
+        l.stroke(u.move(4.5, 6.5), mat.dark, 15)
+        l.fill(side, mix(mat.lo, mat.dark, 0.5))
+        l.stroke(u, mat.dark, 15)
+        body(l, u, mat, w=5, edge=7, ang=62)
+        l.stroke(arc(CX, cy, r + 8, r + 8, 24, 80, 3), mat.hi, 8, o=38)
+        l.stroke(arc(CX, cy, r - 6, r - 6, 112, 176, 3), mat.hi, 8, o=55)
+        if dress:
+            dress(self, l)
         for s in (-1, 1):
-            x = cx + s*r
-            for i in range(2):
-                jewel(l, x, 286 + 26*i, 8, "#0eeeeb", BRONZE)
-    elif mat is SILVER:
-        # A charge in the gap between the coils.
-        charge = l.group(pivot=(256, 418), d=(0, -126), r=B(wave(8, 3), 5))
-        glow(charge, (256, 418), 72, "#39c1ff", 0.65)
-        bolt = poly((265, 374), (227, 426), (249, 426), (245, 456), (286, 405), (263, 405), r=3)
-        charge.stroke(bolt, "#182f80", 12)
-        charge.fill(bolt, lin((245, 396), (262, 440), "#8dfdff", "#2666ff"))
-        charge.fill(bolt, "#ffffff", o=B(lambda f: 94 * abs(recoil(f, (50, 74, 96, 122, 146, 168))), 2))
-    for a, b in ((34, 76), (122, 162)):
-        shine(l, u, u.bbox(), a, b, 0.58)
-    if mat is not GOLD:
-        label = "10" if mat is BRONZE else "100"
-        y = 418
-        badge = rrect(cx-62, y-31, 124, 62, 26)
-        body(l, badge, mat, w=7, edge=4)
-        l.fill(badge.inset(6), "#096069" if mat is BRONZE else "#263d96")
-        l.fill(text(label, FONT, 46, cx, y, -1), "#fffaf3")
+            x, y = CX + s * r, cy - leg
+            g = l.group(pivot=(x, y), d=B(lambda f, s=s: tuple(a - b for a, b in zip(self.pole(f, s)[:2], (CX + s * r, cy - leg))), step), r=B(lambda f, s=s: self.pole(f, s)[2], step))
+            p = poly((x - w / 2, y - 46), (x + w / 2, y - 46), (x + w / 2, y + 22), (x - w / 2, y + 22), r=9)
+            g.stroke(p.move(9, 11), tip.dark, 13)
+            g.fill(p.move(6, 8), tip.dark)
+            g.stroke(p, tip.dark, 15)
+            body(g, p, tip, ang=52, w=5, edge=5)
+            sign = [poly((x - 17, y - 12), (x + 17, y - 12), closed=False)] + ([poly((x, y - 29), (x, y + 5), closed=False)] if s < 0 else [])
+            g.stroke(sign, tip.dark, 17)
+            g.stroke(sign, "#ffffff", 9)
+            if pull:
+                g.fill(p, tone(tip.fill[0], 0.08), o=B(lambda f: 42 * pull(f), 3))
+                g.stroke(poly((x - w / 2 + 12, y - 40), (x + w / 2 - 12, y - 40), closed=False), "#ffffff", 7, o=B(lambda f: 100 * pull(f), 3))
+                glow(g, (x, y - 40), 70, tone(tip.fill[0], 0.12), 0.8, opacity=B(lambda f: 100 * pull(f), 3))
+        for a, b in light:
+            shine(l, u, u.bbox(), a, b, 0.58)
+        # The number sits on the bend, which never gives.
+        y, half = cy + r - 2, 38 + 14 * len(label)
+        badge = rrect(CX - half, y - 33, 2 * half, 66, 28)
+        l.stroke(badge.move(2, 5), mat.dark, 14, o=60)
+        l.stroke(badge, mat.dark, 15)
+        body(l, badge, mat, w=5, edge=4)
+        l.fill(badge.inset(8), lin((CX, y - 26), (CX, y + 26), tone(plaque, -0.06), plaque, tone(plaque, 0.09)))
+        relief(l, text(label, FONT, size, CX, y, -1), mat, w=3, lift=False)
+
+    def at(self, f, x, y):
+        """Where a point of the resting magnet is now: the higher, the further it gives."""
+        k = clamp((self.cy + self.r * 0.4 - y) / (self.leg + self.r * 0.4), 0, 1.4) ** 1.7
+        b = self.bend(f) * k
+        return x + (b if x > CX else -b), y + abs(b) * 0.24 * k
+
+    def pole(self, f, s):
+        """(x, y, degrees) of the arm's end, where its cap sits."""
+        x, y = CX + s * self.r, self.cy - self.leg
+        a, b = self.at(f, x, y + 30), self.at(f, x, y - 30)
+        return *self.at(f, x, y), math.degrees(math.atan2(b[0] - a[0], a[1] - b[1]))
+
+    def band(self, g, s, y):
+        """A group that rides on an arm: draw in it round (CX + s * r, y)."""
+        x = CX + s * self.r
+
+        def turn(f):
+            a, b = self.at(f, x, y + 20), self.at(f, x, y - 20)
+            return math.degrees(math.atan2(b[0] - a[0], a[1] - b[1]))
+        return x, g.group(pivot=(x, y), d=B(lambda f: tuple(a - b for a, b in zip(self.at(f, x, y), (x, y))), self.step), r=B(turn, self.step))
+
+    def on_pole(self, f, s, up, aside=0.0):
+        """A point `up` px over the end of an arm."""
+        x, y, a = self.pole(f, s)
+        a = math.radians(a)
+        return x + (46 + up) * math.sin(a) + aside * math.cos(a), y - (46 + up) * math.cos(a) + aside * math.sin(a)
+
+
+class Stand:
+    """What a magnet stands on: it rocks on its round foot, gives under a blow and slides. `world` tells where one of its
+    points is on the canvas, for the things that come to it and leave it."""
+
+    def __init__(self, t, tilt, squash, slide=None, up=None, cy=312, floor=482, lean=None):
+        self.tilt, self.squash, self.slide, self.up, self.cy, self.floor = tilt, squash, slide or (lambda f: 0.0), up or (lambda f: 0.0), cy, floor
+        self.foot = pose(t, "foot", None, (CX, floor), d=lambda f: (0, self.up(f)), squash=squash)
+        self.root = t.null("root", self.foot, pivot=(CX, cy), d=B(lambda f: (self.slide(f), 0), 2), r=B(tilt, 2))
+
+    def world(self, f, p):
+        a, q = math.radians(self.tilt(f)), self.squash(f)
+        x, y = p[0] - CX, p[1] - self.cy
+        x, y = CX + self.slide(f) + x * math.cos(a) - y * math.sin(a), self.cy + x * math.sin(a) + y * math.cos(a)
+        return CX + (x - CX) * (1 + q), self.floor + (y - self.floor) / (1 + q) + self.up(f)
+
+
+def flying(t, name, parent, mat, s, ip, op, path, turn, size=None, step=2, w=8):
+    """A cube on its way from frame ip to op: where it is, how it is turned, how large."""
+    l = t.layer(name, parent, pivot=(0, 0), ip=ip, op=op, d=B(path, step, ip, op), r=B(turn, step, ip, op), s=B(lambda f: (100 * size(f),) * 2, step, ip, op) if size else (100, 100))
+    cube(l, 0, 0, s, mat, w=w)
     return l
 
 
-def fall(t, root, items, mats, aim, size=19, dur=58):
-    """Blocks that fly into the magnet and vanish in its jaws."""
-    for i, (x, y, t0) in enumerate(items):
-        m = mats[i % len(mats)]
-        n = 6
-        pts = [(lerp(x, aim[0] + (x - aim[0]) * 0.12, k ** 1.6), lerp(y, aim[1], k ** 2.1)) for k in [j / n for j in range(n + 1)]]
-        l = t.layer("block", root, pivot=(0, 0), ip=t0, op=min(END, t0 + dur),
-                    d=K(*[(round(t0 + dur * j / n), p, "lin") for j, p in enumerate(pts)]),
-                    r=K((t0, -30 + 25 * (i % 3), "in"), (t0 + dur, 60 - 45 * (i % 3))),
-                    s=K((t0, (0, 0), "pop"), (t0 + 14, (100, 100), "hold"), (t0 + dur - 14, (100, 100), "in"), (t0 + dur, (0, 0))))
-        cube(l, 0, 0, size, m)
+def sparks_at(t, parent, p, t0, colour, n=7, power=70, seed=1):
+    """Small lights knocked out where two hard things meet."""
+    burst(t, parent, p, n, t0, lambda g, i: g.fill(spark_path(17 if i % 2 else 12, 0.2), ("#ffffff", colour)[i % 2]), power=power, up=0.6, spread_=340, dur=22, fall=0.1, seed=seed, stagger=0.1)
 
 
-def pull_waves(t, root, cx, y, colour, n=3):
-    for i in range(n):
-        for rep in (0, 90):
-            t0 = rep + i * 14
-            l = t.layer("pull", root, pivot=(cx, y), ip=t0, op=min(END, t0 + 62),
-                        s=K((t0, (150, 150), "soft"), (t0 + 60, (46, 46))), o=K((t0, 0, "out"), (t0 + 20, 85, "in"), (t0 + 60, 0)))
-            l.stroke(arc(cx, y, 108, 108, 222, 318, 4), colour, 9)
-
-
-def recoil(f, beats=(58, 100, 148)):
-    """The magnet jerks as each block lands."""
-    return sum(ring(f, b, 1, 24, 0.09) for b in beats) * clamp((END - f) / 18)
-
-
-@trophy("downloads_10")
+@trophy("downloads_10", fit=(0.96, (256, 486)))
 def downloads_10(t):
-    t.poster = 22
-    ground(t, y=486, r=128)
-    root = t.null("root", pivot=(256, 440), d=B(lambda f: (0, 9 * recoil(f)), 3), r=B(lambda f: -14 + 2.5 * math.sin(TAU * f / END) + 5 * recoil(f), 3), s=(100, 100))
-    pull_waves(t, root, 256, 250, "#ffb27a", 2)
-    fall(t, root, ((168, 55, 0), (330, 64, 42), (244, 34, 90), (366, 69, 118)), (BLUE, enamel("#34c77b"), enamel("#ffb52e")), (256, 300), 25)
-    magnet(t, BRONZE, SILVER, root)
-    spark(t, 130, 178, 8, 36, parent=root)
-    spark(t, 398, 372, 112, 36, parent=root)
+    """It shakes off its load, opens its arms for more, and staggers as three new cubes slam onto it."""
+    slams = (67, 78, 89)
+    tilt = keyed((0, 6), (7, 6), (17, -13), (25, 19), (33, -19), (42, 8), (51, -4), (slams[0], -2, "out"), (slams[0] + 6, 15), (slams[1], 12, "out"), (slams[1] + 7, -17), (slams[2], -13, "out"),
+                 (slams[2] + 9, 16), (112, -13), (125, 13), (138, 0), (150, 9), (162, 4.5), (172, 6), (END, 6))
+    squash = keyed((0, 0), (7, 0), (15, 0.05), (24, -0.04), (34, 0.03), (44, 0), (56, 0.07), (slams[0] - 2, -0.02, "out"), (slams[0] + 4, 0.09), (slams[1] - 1, 0.01, "out"), (slams[1] + 4, 0.11),
+                   (slams[2] - 1, 0.02, "out"), (slams[2] + 4, 0.15), (slams[2] + 15, -0.03), (slams[2] + 27, 0.02), (slams[2] + 38, 0), (END, 0))
+    bend = keyed((0, 0), (8, 0), (20, 7), (30, -7), (40, 3), (56, 26), (slams[0], 6, "out"), (slams[0] + 4, 18), (slams[1], 0, "out"), (slams[1] + 4, 20), (slams[2], 0, "out"), (slams[2] + 5, 14), (slams[2] + 15, -8),
+                 (slams[2] + 25, 6), (slams[2] + 36, 0), (END, 0))
+    pull = (lambda f: during(f, 44, 98, 14) * (0.75 + 0.25 * math.sin(f * 0.45)))
+    g = ground(t, y=484, r=128)
+    g.tr["d"] = B(lambda f: (-1.5 * tilt(f) + 9, 0), 4)
+    st = Stand(t, tilt, squash, slide=lambda f: -1.5 * (tilt(f) - 6), cy=322)
+
+    def dress(m, l):
+        for s in (-1, 1):
+            for y in (m.cy - 40, m.cy - 8):
+                x, g = m.band(l, s, y)
+                jewel(g, x, y, 9, "#0eeeeb", BRONZE)
+    m = Magnet(t, BRONZE, enamel("#12b8bd"), st.root, "10", bend, pull, r=106, w=80, leg=98, cy=322, dress=dress)
+    # The cubes: which arm, which floor of the pile, colour; when each is lost and when its follower lands.
+    S = 37
+    late = (lambda f, k: k * 1.5 * (tilt(max(0, f - 5)) - tilt(f)))
+
+    def seat(f, s, level):
+        return m.on_pole(f, s, 1.05 * S + 4 + level * 1.98 * S, late(f, 0.5 + level))
+
+    def rest_turn(f, s, level):
+        return m.pole(f, s)[2] + (0, -5)[level] + late(f, 0.25 * level)
+    for i, (s, level, colour, lost, way, start) in enumerate(((1, 0, "#ff4f66", 26, (5.0, -3.4), (262, 58)), (-1, 0, "#2f8cff", 33, (-5.2, -3.6), (62, 88)), (1, 1, "#ffb52e", 24, (4.2, -3.0), (440, 60)))):
+        mat, land = enamel(colour), slams[i]
+        p0, r0 = st.world(lost, seat(lost, s, level)), rest_turn(lost, s, level) + tilt(lost)
+        p1, r1 = st.world(land, seat(land, s, level)), rest_turn(land, s, level) + tilt(land)
+        gone, comes = lost + 21, land - 23
+
+        def off(f, p0=p0, way=way, lost=lost):
+            q = f - lost
+            return p0[0] + way[0] * q, p0[1] + way[1] * q + 0.30 * q * q
+
+        def on(f, p1=p1, start=start, comes=comes, land=land):
+            q = (f - comes) / (land - comes)
+            e = q ** 2.6
+            return lerp(start[0], p1[0], e) - 16 * math.sin(math.pi * q) * s, lerp(start[1], p1[1], e ** 1.15) - 12 * math.sin(math.pi * q)
+        flying(t, "cube", st.root, mat, S, 0, lost, lambda f, s=s, k=level: seat(f, s, k), lambda f, s=s, k=level: rest_turn(f, s, k), step=3)
+        flying(t, "cube lost", None, mat, S, lost, gone, off, lambda f, r0=r0, w=way, lost=lost: r0 + 9 * (f - lost) * (1 if w[0] > 0 else -1), lambda f, gone=gone: smooth((gone - f) / 12), 3)
+        flying(t, "cube new", None, mat, S, comes, land, on, lambda f, r1=r1, land=land, s=s: r1 + s * 11 * (land - f), lambda f, comes=comes: smooth((f - comes) / 9))
+        flying(t, "cube", st.root, mat, S, land, END, lambda f, s=s, k=level: seat(f, s, k), lambda f, s=s, k=level: rest_turn(f, s, k), step=3)
+        hit = m.on_pole(land, s, level * 2 * S)
+        sparks_at(t, st.root, hit, land, "#8ffcff", seed=i + 2)
+    spark(t, 206, 336, 0, 34, dur=24, parent=st.root)
+    spark(t, 372, 62, 136, 38, parent=None, dur=38)
+    spark(t, 146, 250, 150, 34, parent=st.root, dur=30)
 
 
-@trophy("downloads_100")
+@trophy("downloads_100", fit=(0.96, (256, 486)))
 def downloads_100(t):
-    t.poster = 100
-    ground(t, y=486, r=128)
-    root = t.null("root", pivot=(256, 440), d=B(lambda f: (0, 8 * recoil(f, (44, 74, 104, 134, 158))), 3),
-                  r=B(lambda f: 12 + 2.5 * math.sin(TAU * f / END) - 4 * recoil(f, (44, 74, 104, 134, 158)), 3), s=(100, 100))
+    """Three cubes hover over it. Current climbs its coils till they glow, an arc leaps between the poles, the cubes are
+    whirled round in the field and flung out; it kicks back, and catches them again one by one."""
+    go, out, backs = 42, 92, (116, 127, 138)
+    steel, copper = enamel("#2f62f0"), ("#7a2f0a", "#f7a160", "#ffd9b0", "#e07b34", "#a04a14")
+    live = (lambda f: smooth((f - go) / 10) * (1 - smooth((f - out) / 6)))
+    hum = (lambda f: live(f) * math.sin(f * 1.05))
+    tilt = keyed((0, -6), (8, -6), (24, -1), (go, 0, "out"), (go + 6, 5), (go + 14, -3), (66, 2), (80, -3), (out, 1, "out"), (out + 8, -13), (out + 19, 9), (backs[0], -2, "out"), (backs[0] + 6, -10),
+                 (backs[1], -5, "out"), (backs[1] + 6, 3), (backs[2], -3, "out"), (backs[2] + 6, -10), (154, -3), (166, -7), (175, -6), (END, -6))
+    squash = keyed((0, 0), (8, 0), (go - 6, 0.06), (go, -0.05), (go + 9, 0.02), (out - 12, -0.04), (out, -0.06, "out"), (out + 6, 0.17), (out + 17, -0.05), (backs[0], 0.01, "out"), (backs[0] + 4, 0.06),
+                   (backs[1], -0.01, "out"), (backs[1] + 4, 0.06), (backs[2], -0.01, "out"), (backs[2] + 4, 0.07), (152, -0.02), (162, 0), (END, 0))
+    give = keyed((0, 0), (8, 0), (go - 8, -9), (go, -12, "out"), (go + 6, 9), (go + 16, -4), (out - 10, -10), (out, -13, "out"), (out + 7, 30), (out + 18, -9), (backs[0], 3, "out"), (backs[0] + 5, 11),
+                 (backs[1], 0, "out"), (backs[1] + 5, 11), (backs[2], 0, "out"), (backs[2] + 5, 12), (152, -4), (163, 0), (END, 0))
+    shadow_of(t, 484, 128)
+    st = Stand(t, lambda f: tilt(f) + 0.7 * hum(f), squash, slide=lambda f: -1.2 * (tilt(f) + 6), cy=318)
 
-    def coil(g):
-        for side in (-1, 1):
-            x = 256 + side * 104
-            for j in range(5):
-                y = 246 + j * 19
-                p = rrect(x - 47, y, 94, 20, 10).rot(side * -4, (x, y))
-                g.stroke(p, "#6a2c08", 8)
-                g.fill(p, lin((x - 47, y), (x + 47, y + 20), "#f7a160", "#ffd9b0", "#e07b34", "#a04a14"))
-                g.stroke(poly((x - 34, y + 6), (x + 6, y + 6), closed=False), "#fff1de", 3.4, o=90)
-    fall(t, root, ((120, 74, 0), (300, 50, 24), (354, 53, 46), (210, 63, 72), (330, 46, 96), (140, 74, 118)),
-         (BLUE, enamel("#b65cff"), enamel("#34c77b"), enamel("#ff5a6b")), (256, 300), 22, 50)
-    # Sparks of current jump between the poles.
-    for j, (a, b) in enumerate(((3, 20), (30, 50), (64, 84), (96, 116), (126, 146), (154, 178))):
-        l = t.layer("arc", root, pivot=(256, 178), ip=a, op=b, o=K((a, 0, "out"), (a + 5, 86), (a + 8, 59), (a + 12, 100, "soft"), (b, 0)))
-        pts = [(192 + 128 * i / 7, 178 + (0 if i in (0, 7) else (17 if (i + j) % 2 else -17) * (0.6 + 0.4 * math.sin(i * 3 + j * 2)))) for i in range(8)]
+    def dress(m, l):
+        """Copper wound round the arms; the current lights the turns from the bend up, faster and faster."""
+        for s in (-1, 1):
+            for i in range(5):
+                y = m.cy + 26 - 24 * i
+                x, g = m.band(l, s, y)
+                p = rrect(x - 49, y - 10.5, 98, 21, 10).rot(-4 * s, (x, y))
+                g.stroke(p, copper[0], 9)
+                g.fill(p, lin((x - 49, y), (x + 49, y), *copper[1:]))
+                g.stroke(poly((x - 34, y - 3 + 2 * s), (x + 8, y - 3 - s), closed=False), "#fff1de", 3.6, o=90)
+
+                def lights(f, i=i):
+                    runs = sum(math.sin(math.pi * clamp((f - a - i * q) / (3 * q + 5))) for a, q in ((9, 4.5), (22, 3), (32, 2)))
+                    return 100 * min(1.0, runs + live(f) * (0.62 + 0.38 * math.sin(f * 0.8 - i * 1.2)))
+                g.fill(p, lin((x - 49, y), (x + 49, y), "#ffe27a", "#ffffff", "#fff3b8", "#ffc23d"), o=B(lights, 2))
+
+    # ---- the wheel of cubes over the poles: it drifts, winds up, and lets go
+    hub, drift, power = (CX, 98), 0.7, 0.0205
+
+    def turn(f):
+        return drift * f + power / 2.5 * max(0, f - 14) ** 2.5
+    wide = keyed((0, 47), (20, 47), (go, 43), (60, 48), (out, 52), (out + 10, 52), (END, 52))
+    bob = (lambda f: 4 * math.sin(TAU * 2 * f / END))
+    items = (("#ff9d2e", (74, 214), 1.12), ("#2fc98a", (440, 176), 1.12), ("#ff5a8a", (250, 262), 1.75))
+    S = 29
+    first = 210
+    plan = []
+
+    def slot(f, i, home=False):
+        a = math.radians(first + 120 * i + (drift * (f - END) if home else turn(f)))
+        r = 47 if home else wide(f)
+        return hub[0] + r * math.cos(a), hub[1] + r * math.sin(a) + bob(f)
+    for i, (_, aim, _k) in enumerate(items):
+        # It lets each cube go when that one flies toward its own side.
+        def miss(f):
+            (x0, y0), (x1, y1) = slot(f, i), slot(f + 0.5, i)
+            return abs((math.atan2(y1 - y0, x1 - x0) - math.atan2(aim[1] - y0, aim[0] - x0) + math.pi) % TAU - math.pi)
+        plan.append(min(range(out - 7, out + 8), key=miss))
+
+    # Light in the middle of the field.
+    field = t.layer("field", st.root, pivot=hub, s=B(lambda f: (100 * (0.35 + 0.65 * live(f)) + 4 * hum(f),) * 2, 2), o=B(lambda f: 100 * smooth((f - 26) / 18) * (1 - smooth((f - out) / 12)), 3))
+    glow(field, hub, 130, "#59b4ff", 0.8)
+    m = Magnet(t, SILVER, steel, st.root, "100", give, lambda f: max(live(f), 0.8 * during(f, 20, go + 4, 14)), r=108, w=82, leg=122, cy=318, dress=dress, plaque="#263d96", light=((112, 140), (146, 176)))
+
+    # ---- the cubes
+    for i, (colour, aim, k) in enumerate(items):
+        off, on = plan[i], backs[i]
+
+        def path(f, i=i, aim=aim, off=off, on=on):
+            if f <= off:
+                return slot(f, i)
+            if f >= on:
+                return slot(f, i, True)
+            p0, p1 = slot(off, i), slot(on, i, True)
+            q = 1 - (1 - clamp((f - off) / 17)) ** 2.6
+            e = clamp((f - on + 15) / 15) ** 2.4
+            x, y = lerp(p0[0], aim[0], q), lerp(p0[1], aim[1], q) + 0.5 * max(0, f - off - 12)
+            return lerp(x, p1[0], e), lerp(y, p1[1], e)
+
+        def own(f, i=i, off=off, on=on):
+            """Its own turning: with the wheel, then tumbling, then it comes round to where it began."""
+            w0 = turn(off) - turn(0)
+            if f <= off:
+                return turn(f) - turn(0)
+            full = 360 * (math.floor(w0 / 360) + 1)
+            return lerp(w0, full, 1 - (1 - clamp((f - off) / (on + 8 - off))) ** 1.8)
+
+        def size(f, k=k, off=off, on=on):
+            z = smooth((f - off) / 15) * (1 - clamp((f - on + 15) / 15) ** 2)
+            return lerp(1, k, z) + 0.16 * settle(f, on, 1, 12, 0.16) * calm(f)
+        l = t.layer("cube", st.root, pivot=(0, 0), d=B(path, 2), r=B(own, 2), s=B(lambda f, size=size: (100 * size(f),) * 2, 2))
+        cube(l, 0, 0, S, enamel(colour), w=8)
+        sparks_at(t, st.root, slot(on, i, True), on, "#8be9ff", n=6, power=66, seed=i + 5)
+
+    # ---- the arc: it leaps, writhes and dies when the cubes are gone
+    rnd = random.Random(7)
+    a = go
+    while a < out:
+        b = min(a + rnd.choice((4, 5, 6)), out)
+        l = t.layer("arc", st.root, ip=a, op=b)
+        (x0, y0), (x1, y1) = m.on_pole(a, -1, -4, 22), m.on_pole(a, 1, -4, -22)
+        n = 7
+        high = rnd.uniform(-20, 16)
+        pts = [(lerp(x0, x1, j / n) + (0 if j in (0, n) else rnd.uniform(-8, 8)), lerp(y0, y1, j / n) - high * math.sin(math.pi * j / n) + (0 if j in (0, n) else rnd.uniform(9, 26) * (1 if j % 2 else -1))) for j in range(n + 1)]
         z = poly(*pts, closed=False)
-        glow(l, (256, 178), 92, "#58b8ff", 0.75)
-        l.stroke(z, "#2f7dff", 13, o=80)
-        l.stroke(z, "#a9ecff", 8)
-        l.stroke(z, "#ffffff", 4)
-    magnet(t, SILVER, enamel("#3b63d8"), root, coil=coil)
-    spark(t, 356, 196, 22, 38, parent=root)
-    spark(t, 138, 360, 84, 34, parent=root)
-    spark(t, 330, 420, 136, 38, parent=root)
+        k = rnd.choice((2, 3, 4, 5))
+        way = 1 if k % 2 else -1
+        fork = poly(pts[k], (pts[k][0] + rnd.uniform(-14, 14), pts[k][1] + 24 * way), (pts[k][0] + rnd.uniform(-30, 30), pts[k][1] + 44 * way), closed=False)
+        l.stroke(fork, "#1f4fe0", 15)
+        l.stroke(z, "#1f4fe0", 21)
+        l.stroke(fork, "#a8e8ff", 7)
+        l.stroke(z, "#7fdcff", 13)
+        l.stroke(z, "#ffffff", 7)
+        for x, y in (pts[0], pts[-1]):
+            glow(l, (x, y), 34, "#c9f4ff", 0.9)
+        a = b
+    burst(t, st.root, hub, 8, out, lambda g, i: g.fill(spark_path(26 if i % 2 else 17, 0.2), ("#ffffff", "#8be9ff")[i % 2]), power=92, up=0.7, spread_=350, dur=24, fall=0.3, seed=4, stagger=0.15)
+    spark(t, 152, 372, 2, 38, dur=30, parent=st.root)
+    spark(t, 366, 332, 150, 34, dur=30, parent=st.root)
 
 
 @trophy("down_100g")
