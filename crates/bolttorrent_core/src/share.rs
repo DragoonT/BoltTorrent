@@ -212,6 +212,9 @@ pub struct ShareSettings {
     pub slow_down_kib: u32,
     pub slow_up_kib: u32,
     pub slow_secs: u32,
+    /// Issue #37: the seeding places go to the finished downloads the swarm needs most
+    /// (`rotation`). Off by default: they go by the queue's order.
+    pub rotation: crate::rotation::RotationSettings,
 }
 
 impl Default for ShareSettings {
@@ -226,6 +229,7 @@ impl Default for ShareSettings {
             slow_down_kib: 2,
             slow_up_kib: 2,
             slow_secs: 60,
+            rotation: Default::default(),
         }
     }
 }
@@ -238,6 +242,7 @@ impl ShareSettings {
         );
         self.inactive_mins = self.inactive_mins.filter(|&m| m > 0);
         self.slow_secs = self.slow_secs.max(1);
+        self.rotation = self.rotation.validated()?;
         Ok(self)
     }
 }

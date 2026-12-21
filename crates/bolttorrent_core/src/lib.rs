@@ -17,6 +17,7 @@ pub mod netx;
 pub mod peer_facts;
 pub mod preflight;
 pub mod qb_import;
+pub mod rotation;
 pub mod share;
 pub mod speed_rules;
 pub mod status;

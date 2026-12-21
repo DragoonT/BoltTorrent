@@ -94,6 +94,8 @@ mod placing;
 mod program_values;
 /// "Use existing folder…" (issue #14).
 mod relocate;
+/// Seeding places by what the swarm needs (issue #37).
+mod rotation;
 pub use program_values::ProgramValues;
 /// Pieces taken on trust, hashed before upload, and "Mark as complete" (issues #21, #29).
 mod trust;
@@ -359,9 +361,10 @@ type MagnetLock = Arc<tokio::sync::Mutex<()>>;
 /// Where several of these locks are held at once, they are taken in this order, or two threads
 /// wait for each other for good: `options_lock`, `moves_in_flight`, `op_lock`,
 /// `peer_upload_samples`, `view`, `store`, `share_watch`, `metadata`, `seed_errors`,
-/// `telemetry`, `peer_detail_samples`, then `notice` and `blocklist`, or the queues of finished
-/// downloads (`placing`, `motw`, `move_failures`, `pending_moves`, `moving_soon`, `moving`,
-/// `move_shares`). `magnets` goes before `urls`; the others (`intake_load` too) are held alone.
+/// `telemetry`, `peer_detail_samples` or `rotation`, then `notice` and `blocklist`, or the
+/// queues of finished downloads (`placing`, `motw`, `move_failures`, `pending_moves`,
+/// `moving_soon`, `moving`, `move_shares`). `magnets` goes before `urls`; the others
+/// (`intake_load` too) are held alone.
 struct Shared {
     cfg: Config,
     data_dir: PathBuf,
@@ -476,6 +479,8 @@ struct Shared {
     motw: Mutex<Vec<String>>,
     /// Issue #37: blocks read for peers, one budget for Air and Intake (`Behaviour`).
     read_cache: Arc<librqbit::ReadCache>,
+    /// Issue #37: which finished downloads the swarm needs most, between ticks (`rotation.rs`).
+    rotation: Mutex<rotation::SeedRotation>,
 }
 
 mod limits_api;
@@ -635,6 +640,7 @@ impl Engine {
             move_failures: Mutex::new(HashMap::new()),
             motw: Mutex::new(Vec::new()),
             read_cache,
+            rotation: Mutex::new(Default::default()),
         });
         shared.recover_drops();
         for recovery in moves::journal::recover_all(&shared) {
@@ -935,6 +941,9 @@ impl Engine {
             }
             if before.behaviour.read_cache() != after.behaviour.read_cache() {
                 sh.read_cache.configure(after.behaviour.read_cache());
+            }
+            if before.share.rotation != after.share.rotation {
+                sh.rotation_changed();
             }
             sh.finish_action(Kind::Intake, session.as_ref()).await
         })
@@ -5144,6 +5153,7 @@ impl Shared {
         self.start_recoveries();
         self.start_pending_moves();
         self.start_share_removals();
+        self.start_scrapes();
     }
 
     /// Issue #21: the downloads whose pieces taken on trust failed before upload (`collect`) are
@@ -5443,6 +5453,13 @@ impl Shared {
             let metadata = self.metadata.lock();
             let errors = self.seed_errors.lock();
             let mut telemetry = self.telemetry.lock();
+            // Issue #37: the seeding places by what the swarm needs, when that is on.
+            let rotates = kind == Kind::Intake && rotation::is_on(&settings);
+            let kept = if rotates {
+                rotation::kept_places(&store.seeds, &unloaded)
+            } else {
+                0
+            };
             let mut seeds: Vec<_> = store
                 .seeds
                 .iter_mut()
@@ -5450,6 +5467,18 @@ impl Shared {
                 .collect();
             // Downloads first: with a cap on all active torrents they get the places first.
             seeds.sort_by_key(|s| (s.finished_unix.is_some(), s.queue_pos));
+            if kind == Kind::Intake {
+                let tick = rotation::Tick {
+                    settings: &settings,
+                    session,
+                    errors: &errors,
+                    telemetry: &telemetry,
+                    loaded: unloaded.is_empty(),
+                    now,
+                };
+                seeds = self.rotate(seeds, &tick);
+            }
+            let mut holders = Vec::new();
             let mut occupied = 0;
             let mut seeding = 0;
             let mut total = 0u32;
@@ -5551,10 +5580,15 @@ impl Shared {
                         } else {
                             seed.set_pause_reason(Some(PauseReason::Queue));
                         }
-                    } else if max_seeds.is_none_or(|max| seeding < max) && total_ok(total) {
+                    } else if max_seeds.is_none_or(|max| seeding + kept < max)
+                        && total_ok(total + kept)
+                    {
                         // Finished and under its limits: seeds while there is a place.
                         seeding += 1;
                         total += 1;
+                        if rotates {
+                            holders.push(seed.info_hash.clone());
+                        }
                         seed.set_pause_reason(None);
                     } else {
                         seed.set_pause_reason(Some(PauseReason::Queue));
@@ -5570,6 +5604,10 @@ impl Shared {
                         resume.push((seed.clone(), handle));
                     }
                 }
+            }
+            if rotates {
+                let holders = holders.iter().map(String::as_str);
+                self.rotation.lock().ranks.settle(holders, now);
             }
             (pause, resume, superseed)
         };
