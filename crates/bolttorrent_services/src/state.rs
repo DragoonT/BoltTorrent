@@ -15,6 +15,19 @@ use tokio::sync::{OnceCell, broadcast};
 
 use crate::{ServiceEvent, content::ContentCache, schedule::Schedule, sys};
 
+/// What the services run for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RunMode {
+    /// The window: notifications, the user's programs, Windows integration, updates.
+    Window,
+    /// `--server`: nobody is at the screen. Nothing is shown, the computer is not put to sleep or
+    /// switched off after the downloads, Windows integration and the app's own updates are left
+    /// alone. The user's programs, e-mail, keep awake and the disk guard work as in the window.
+    Server,
+    /// Checks off screen (`--offscreen`, tests): nothing is shown, sent or started.
+    Check,
+}
+
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum AfterDone {
@@ -248,12 +261,21 @@ pub fn saved_update_mode(data_dir: &Path) -> crate::update::UpdateMode {
     peek(data_dir).behaviour.unwrap_or_default().updates
 }
 
+/// The language chosen in the window (`lang` in window.json); None while nobody chose one.
+pub fn saved_lang(data_dir: &Path) -> Option<String> {
+    let text = std::fs::read(data_dir.join("window.json")).ok()?;
+    let json: serde_json::Value = serde_json::from_slice(&text).ok()?;
+    Some(json.get("lang")?.as_str()?.to_owned())
+}
+
 pub struct AppState {
     pub engine: Arc<Engine>,
     pub rt: tokio::runtime::Handle,
     pub settings: Mutex<AppSettings>,
     pub content: ContentCache,
     pub quiet_upload_bps: u64,
+    pub mode: RunMode,
+    /// No window: `mode` is `Server` or `Check`. Nothing is shown.
     pub background: bool,
     pub events: broadcast::Sender<ServiceEvent>,
     pub started: OnceCell<()>,
@@ -305,7 +327,7 @@ impl AppState {
         engine: Arc<Engine>,
         rt: tokio::runtime::Handle,
         config_path: &Path,
-        background: bool,
+        mode: RunMode,
         logging: crate::logs::Logging,
     ) -> Self {
         let data_dir = engine.data_dir().to_path_buf();
@@ -390,7 +412,8 @@ impl AppState {
             settings: Mutex::new(settings),
             content: ContentCache::default(),
             quiet_upload_bps,
-            background,
+            mode,
+            background: mode != RunMode::Window,
             events,
             started: OnceCell::new(),
             settings_lock: tokio::sync::Mutex::new(()),
@@ -713,6 +736,10 @@ pub fn watch_after_done(state: &Arc<AppState>, snap: &Snapshot) {
 async fn carry_out(state: &Arc<AppState>, action: AfterDone) {
     state.after_done_used();
     match action {
+        // A server is not switched off or put to sleep from afar.
+        AfterDone::Sleep | AfterDone::Shutdown if state.mode == RunMode::Server => {
+            tracing::info!("Server mode leaves the computer as it is after the downloads");
+        }
         AfterDone::Sleep => {
             if !sys::sleep() {
                 tracing::warn!("sleep was refused by Windows");

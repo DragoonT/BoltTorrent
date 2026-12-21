@@ -631,7 +631,7 @@ mod tests {
         let probe = Arc::new(SystemProbe::new(config.interface.clone()));
         let engine = Arc::new(Engine::start_offline(config, probe, rt.clone()).unwrap());
         let logging = crate::Logging::install("info");
-        let services = Services::new(engine, rt, &at("config.toml"), logging, true);
+        let services = Services::new(engine, rt, &at("config.toml"), logging, crate::RunMode::Check);
         let look = || places.look(&listed(&services.state), false);
         assert_eq!((look().total, look().fresh, look().database), (3, 3, false));
 
@@ -776,7 +776,7 @@ mod tests {
         let probe = Arc::new(SystemProbe::new(config.interface.clone()));
         let engine = Arc::new(Engine::start_offline(config, probe, rt.clone()).unwrap());
         let logging = crate::Logging::install("info");
-        let services = Services::new(engine, rt, &at("config.toml"), logging, true);
+        let services = Services::new(engine, rt, &at("config.toml"), logging, crate::RunMode::Check);
 
         let done = import(&services.state, places.clone(), false).await.unwrap();
         assert_eq!((done.added, done.lost.len()), (2, 2), "{done:?}");

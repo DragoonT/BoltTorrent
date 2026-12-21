@@ -41,6 +41,8 @@ mod rss_qb;
 mod schedule;
 mod search;
 mod server;
+/// BoltTorrent without a window: `bolttorrent-server` and `bolttorrent --server` (issue #35).
+pub mod server_mode;
 mod state;
 pub mod sys;
 pub mod update;
@@ -96,7 +98,9 @@ pub use schedule::{Schedule, ScheduleNow};
 pub use search::{Found, Hit, Indexer, IndexerError};
 pub use server::is_media;
 pub use state::DEFAULT_DISK_GUARD_MIN_GB;
-pub use state::{AfterDone, AppSettings, merge_settings, saved_log_level, update_window_json};
+pub use state::{
+    AfterDone, AppSettings, RunMode, merge_settings, saved_log_level, update_window_json,
+};
 pub use webui::{
     AddressChoice, DynDnsService, Engines, SearchCategory, SearchFuture, SearchProvider, SearchRun,
     WebSearchPlugin, WebSearchResult, WebUiSettings,
@@ -147,18 +151,23 @@ pub struct Services {
 }
 
 impl Services {
-    /// Settings are loaded from the engine's data directory. Background mode suppresses
-    /// desktop notifications, completion programs and changes to Windows integration.
+    /// Settings are loaded from the engine's data directory. Without a window (`RunMode::Server`,
+    /// `RunMode::Check`) there are no desktop notifications and no changes to Windows
+    /// integration; a check starts no programs either.
     pub fn new(
         engine: Arc<Engine>,
         rt: Handle,
         config_path: &Path,
         logging: Logging,
-        background: bool,
+        mode: RunMode,
     ) -> Self {
         Self {
-            state: Arc::new(AppState::new(engine, rt, config_path, background, logging)),
+            state: Arc::new(AppState::new(engine, rt, config_path, mode, logging)),
         }
+    }
+
+    pub fn mode(&self) -> RunMode {
+        self.state.mode
     }
 
     /// Starts the loopback listeners and background jobs. Call subscribe first to receive the
@@ -267,7 +276,8 @@ async fn start_tasks(state: &Arc<AppState>) -> anyhow::Result<()> {
     automation::start(state);
     webui::sync(state).await;
     webui::start_jobs(state);
-    if !state.background && !cfg!(test) {
+    // A server keeps the computer awake and minds the free space as the window does.
+    if state.mode != RunMode::Check && !cfg!(test) {
         *state.power.lock() = Some(power::Monitor::start(state));
     }
 
@@ -347,7 +357,7 @@ mod tests {
             rt,
             &data.join("config.toml"),
             Logging::install("info"),
-            true,
+            RunMode::Check,
         )
     }
 
@@ -521,7 +531,7 @@ mod tests {
             rt,
             &data.path().join("config.toml"),
             Logging::install("info"),
-            true,
+            RunMode::Check,
         );
         let mut events = services.subscribe();
         services.start().await.unwrap();

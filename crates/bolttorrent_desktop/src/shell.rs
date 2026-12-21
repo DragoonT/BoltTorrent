@@ -737,6 +737,8 @@ mod tests {
     #[test]
     fn quit_is_a_task_but_not_a_jump_list_entry() {
         assert_eq!(Task::from_launch_item("bolttorrent:do/quit"), Some(Task::Quit));
+        // a server without a window knows this one by its words
+        assert_eq!(Task::Quit.launch_item(), bolttorrent_services::launch::QUIT_ITEM);
         assert!(!Task::JUMP_LIST.contains(&Task::Quit));
         assert!(!Task::Quit.opens_window());
     }

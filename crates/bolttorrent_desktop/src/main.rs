@@ -76,7 +76,13 @@ fn main() {
         }
         sys::path_of_a_shell();
     }
-    let args = match cli::parse(std::env::args_os()) {
+    // `--server`: the engine and the Web UI without a window; GPUI is never started.
+    let argv: Vec<OsString> = std::env::args_os().collect();
+    if argv.iter().skip(1).take_while(|a| *a != "--").any(|a| a == "--server") {
+        sys::attach_console();
+        std::process::exit(bolttorrent_services::server_mode::main(argv));
+    }
+    let args = match cli::parse(argv) {
         Ok(a) => a,
         Err(e) => {
             sys::attach_console();
@@ -255,7 +261,7 @@ fn run_live(mut args: cli::Args) -> anyhow::Result<i32> {
     {
         return Ok(0);
     }
-    // The classic/Tauri windows take this lock for the same seed list. One that has
+    // The classic/Tauri windows and the server take this lock for the same seed list. One that has
     // just closed lets go of it a moment after it has given its place away.
     let _folder = bolttorrent_services::sys::take_folder(&data_dir, Duration::from_secs(5))
         .with_context(|| {
@@ -284,7 +290,12 @@ fn run_live(mut args: cli::Args) -> anyhow::Result<i32> {
         Some(i18n::lang()))? else { return Ok(0) };
     let engine = Arc::new(engine);
     let offscreen = args.offscreen;
-    let services = Services::new(engine, handle.clone(), &config_path, logging, offscreen);
+    let mode = if offscreen {
+        bolttorrent_services::RunMode::Check
+    } else {
+        bolttorrent_services::RunMode::Window
+    };
+    let services = Services::new(engine, handle.clone(), &config_path, logging, mode);
     let (win_tx, win_rx) = async_channel::unbounded::<WindowAction>();
     let backend = LiveBackend::new(services.clone(), handle.clone(), win_tx.clone());
     let starts_minimized =

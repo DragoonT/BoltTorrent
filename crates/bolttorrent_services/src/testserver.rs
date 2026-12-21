@@ -39,7 +39,7 @@ pub fn offline_state(dir: &std::path::Path) -> Arc<crate::state::AppState> {
     let engine = Arc::new(Engine::start_offline(config, probe, rt.clone()).unwrap());
     let logging = crate::logs::Logging::install("info");
     let config_path = dir.join("config.toml");
-    Arc::new(crate::state::AppState::new(engine, rt, &config_path, true, logging))
+    Arc::new(crate::state::AppState::new(engine, rt, &config_path, crate::RunMode::Check, logging))
 }
 
 /// Serves until the test ends; `handler` gets the path with its query. Returns the base address.

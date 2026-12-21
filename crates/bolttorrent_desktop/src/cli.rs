@@ -81,6 +81,8 @@ pub struct Args {
 pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
 
   bolttorrent [file.torrent | magnet-link]...
+  --server [options]         no window: the engine and the Web UI only, until Ctrl+C or
+                             --do quit (bolttorrent --server --help lists its options)
   --demo                     open the window on made-up data (the engine is not touched)
   --offscreen                keep the window off screen, without focus or taskbar button
   --minimized                start minimized, or in the tray when enabled

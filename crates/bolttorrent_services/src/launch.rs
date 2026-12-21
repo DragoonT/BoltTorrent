@@ -219,7 +219,7 @@ const TASK: &str = "bolttorrent:do/";
 
 /// The open BoltTorrent's end of a connection, whose first read may tell of the time before
 /// anybody came.
-pub trait Waits {
+trait Waits {
     /// That error: nobody has opened the other end yet.
     fn nobody_yet(e: &io::Error) -> bool;
     /// Until somebody has.

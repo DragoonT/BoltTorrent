@@ -10,7 +10,8 @@ description = "BoltTorrent's app services without a window toolkit: settings, lo
 bolttorrent-core = { path = "../bolttorrent_core" }
 bolttorrent-lang = { path = "../bolttorrent_lang" }
 bolttorrent-winint = { path = "../bolttorrent_winint" }
-tokio = { workspace = true, features = ["rt-multi-thread", "time", "sync", "macros", "net", "io-util", "process"] }
+# `signal`: the server (`server_mode`) ends on Ctrl+C, the console's close and SIGTERM.
+tokio = { workspace = true, features = ["rt-multi-thread", "time", "sync", "macros", "net", "io-util", "process", "signal"] }
 anyhow.workspace = true
 serde = { workspace = true, features = ["derive"] }
 # `raw_value`: the parts of a copy of the settings are checked as they are written (`backup`).
@@ -99,13 +100,17 @@ features = [
     "Win32_Storage_FileSystem",
     "Win32_System_Diagnostics_ToolHelp",
     "Win32_System_JobObjects",
+    "Win32_System_LibraryLoader",
     "Win32_System_Power",
+    "Win32_System_RemoteDesktop",
     "Win32_System_SystemInformation",
     "Win32_System_Registry",
     "Win32_Security",
     "Win32_Security_Cryptography",
     "Win32_System_Threading",
     "Win32_System_Console",
+    # `WNDCLASSW` of the window that hears of the end of the session (`server_mode`).
+    "Win32_Graphics_Gdi",
     "Win32_UI_WindowsAndMessaging",
     "Win32_UI_Shell",
 ]

@@ -97,6 +97,10 @@ pub struct WebUi {
     air_cache: Mutex<Option<(std::time::Instant, Vec<IpAddr>)>>,
     /// Air's adapter as last listed for `arrived_on_air`.
     air_link: Mutex<Option<AirLinkCache>>,
+    /// Stopped for good (`stop_listening`): nothing starts it again.
+    closed: std::sync::atomic::AtomicBool,
+    /// The hash of a password made for this run only (`keep_for_this_run`), else empty.
+    one_time: Mutex<String>,
 }
 
 impl WebUi {
@@ -131,6 +135,8 @@ impl WebUi {
             creator: Arc::new(Mutex::new(Default::default())),
             air_cache: Mutex::new(None),
             air_link: Mutex::new(None),
+            closed: std::sync::atomic::AtomicBool::new(false),
+            one_time: Mutex::default(),
         };
         if plain_on_disk && let Err(e) = web.save() {
             tracing::warn!("Web UI: could not rewrite webui.json: {e:#}");
@@ -157,6 +163,9 @@ impl WebUi {
             // DPAPI could not encrypt an old file's plain password: it is written back as it
             // was rather than lost
             json["settings"]["dyndns_password"] = serde_json::Value::String(plain.to_owned());
+        }
+        if self.is_one_time(&saved.settings.password_hash) {
+            json["settings"]["password_hash"] = serde_json::Value::String(String::new());
         }
         crate::files::save(&self.file, &json)?;
         // The version before is kept beside it. An old one with the DynDNS password in plain text
@@ -213,6 +222,30 @@ impl WebUi {
             self.auth.clear_clients();
         }
         Ok(restart)
+    }
+
+    /// The password with this hash is good for this run only (a server's first start): it never
+    /// gets into `webui.json`, and the next start makes another one.
+    pub(crate) fn keep_for_this_run(&self, hash: &str) {
+        hash.clone_into(&mut self.one_time.lock());
+    }
+
+    /// Whether `hash` is of the password made for this run.
+    pub(crate) fn is_one_time(&self, hash: &str) -> bool {
+        !hash.is_empty() && *self.one_time.lock() == hash
+    }
+
+    /// Stops the listener and every connection (the server on its way out). A change of the
+    /// settings that is under way finishes first.
+    pub(crate) async fn stop_listening(&self) {
+        let _turn = self.turn.lock().await;
+        self.closed.store(true, std::sync::atomic::Ordering::SeqCst);
+        let running = self.running.lock().take();
+        if let Some(running) = running {
+            self.status.lock().listening.clear();
+            running.stop().await;
+            tracing::info!("Web UI: stopped");
+        }
     }
 
     pub(crate) fn save_tags(&self) {
@@ -537,6 +570,9 @@ pub(crate) async fn replace(state: &Arc<AppState>, next: WebUiSettings) -> anyho
 pub(crate) async fn sync(state: &Arc<AppState>) {
     let web = &state.webui;
     let turn = web.turn.clone().lock_owned().await;
+    if web.closed.load(std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
     let next = web.settings.lock().clone();
     let ready = get_ready(web, &next).await;
     Change {

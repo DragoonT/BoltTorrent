@@ -1250,6 +1250,34 @@ pub(crate) fn start(state: &Arc<AppState>) {
     });
 }
 
+/// The same for a server, which only looks and says so in its log: the person who put it there
+/// replaces it (a container's image, a file started by a task).
+pub(crate) fn watch_as_a_server(state: &Arc<AppState>) {
+    let state = state.clone();
+    state.rt.clone().spawn(async move {
+        let u = &state.updates;
+        tokio::time::sleep(FIRST).await;
+        let mut failed: Option<Instant> = None;
+        loop {
+            let rested = failed.is_none_or(|t| t.elapsed() >= RETRY);
+            if mode(&state) != UpdateMode::Off && rested && u.due() {
+                failed = (!u.check().await).then(Instant::now);
+                if u.phase() == UpdatePhase::Found
+                    && let Some(new) = u.view().found
+                {
+                    tracing::info!(
+                        "BoltTorrent {} is out, this is {}. The server does not update itself: \
+                         https://github.com/Piwqust/BoltTorrent/releases/latest",
+                        new.version,
+                        u.src.current
+                    );
+                }
+            }
+            tokio::time::sleep(TICK).await;
+        }
+    });
+}
+
 impl crate::Services {
     pub fn update_view(&self) -> UpdateView {
         self.state.updates.view()

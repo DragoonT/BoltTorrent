@@ -518,7 +518,7 @@ fn services(data: &Path) -> crate::Services {
         rt,
         &data.join("config.toml"),
         crate::Logging::install("info"),
-        true,
+        crate::RunMode::Check,
     )
 }
 

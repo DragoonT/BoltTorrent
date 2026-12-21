@@ -31,7 +31,7 @@ impl Profile {
             Handle::current(),
             &dir.path().join("config.toml"),
             Logging::install("info"),
-            true,
+            crate::RunMode::Check,
         );
         // The folder of the computer the tests run on is the same for both profiles.
         services.state.settings.lock().download_dir = dir.path().display().to_string();
