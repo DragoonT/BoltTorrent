@@ -11,6 +11,9 @@ pub struct Batch {
     pub done: Vec<String>,
     /// Of these, the finished ones that had reached a share limit and now seed without any.
     pub unlimited: Vec<String>,
+    /// Finished ones left as they were: past their share limits, they would stop again at once
+    /// (issue #39). The window asks about them (`Engine::resume`, `Engine::pause_all`).
+    pub past_limit: Vec<String>,
     /// The torrents it could not be done to, each with the reason.
     pub failed: Vec<(String, String)>,
     /// Of `done`, the removed ones some of whose files could not be deleted, each with what
@@ -45,6 +48,18 @@ pub struct TorrentMeta {
     pub tags: Vec<String>,
 }
 
+/// What a resume does with a finished torrent that is past its share limits: started as it is,
+/// it would stop again at once, or leave the list with an action that removes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum PastLimit {
+    /// One stopped at them seeds on without any, with no question: the Web API's `start`.
+    SeedOn,
+    /// It stays as it is and comes back in `Batch::past_limit`: the window asks.
+    Tell,
+    /// The answer to that question: it seeds on without any, whatever stopped it.
+    Lift,
+}
+
 /// Which torrents a pause or a resume is for.
 #[derive(Debug, Clone)]
 pub(super) enum Which {
@@ -53,6 +68,15 @@ pub(super) enum Which {
     Picked(Vec<String>),
     /// "Pause all" and "Resume all" of one network, or of both.
     All(Option<Kind>),
+}
+
+impl Which {
+    fn named(mut hashes: Vec<String>) -> Self {
+        match hashes.len() {
+            1 => Which::One(hashes.remove(0)),
+            _ => Which::Picked(hashes),
+        }
+    }
 }
 
 impl Engine {
@@ -66,7 +90,7 @@ impl Engine {
     ) -> impl Future<Output = anyhow::Result<Batch>> + Send + 'static + use<> {
         let sh = self.shared.clone();
         let which = Which::One(hash.to_owned());
-        self.on_rt(async move { sh.pause_many(which, paused).await?.one() })
+        self.on_rt(async move { sh.pause_many(which, paused, PastLimit::SeedOn).await?.one() })
     }
 
     /// Pauses or resumes the torrents named. Several at once: the ones done at their share limit
@@ -74,28 +98,50 @@ impl Engine {
     /// so "start these" over a mixed list does not take the limits off the finished ones.
     pub fn set_paused_many(
         &self,
-        mut hashes: Vec<String>,
+        hashes: Vec<String>,
         paused: bool,
     ) -> impl Future<Output = anyhow::Result<Batch>> + Send + 'static + use<> {
         let sh = self.shared.clone();
         self.on_rt(async move {
-            let which = match hashes.len() {
-                1 => Which::One(hashes.remove(0)),
-                _ => Which::Picked(hashes),
-            };
-            sh.pause_many(which, paused).await
+            sh.pause_many(Which::named(hashes), paused, PastLimit::SeedOn).await
+        })
+    }
+
+    /// Resumes the torrents named for somebody at the window: every one of them but those past
+    /// their share limits, which stay as they are and are told (`Batch::past_limit`), so one
+    /// question can ask about them all. `seed_past_limits` is its answer.
+    pub fn resume(
+        &self,
+        hashes: Vec<String>,
+    ) -> impl Future<Output = anyhow::Result<Batch>> + Send + 'static + use<> {
+        let sh = self.shared.clone();
+        self.on_rt(async move {
+            sh.pause_many(Which::named(hashes), false, PastLimit::Tell).await
+        })
+    }
+
+    /// Seeds the torrents named on without any share limit (said in `Batch::unlimited`),
+    /// whatever had stopped them.
+    pub fn seed_past_limits(
+        &self,
+        hashes: Vec<String>,
+    ) -> impl Future<Output = anyhow::Result<Batch>> + Send + 'static + use<> {
+        let sh = self.shared.clone();
+        self.on_rt(async move {
+            sh.pause_many(Which::named(hashes), false, PastLimit::Lift).await
         })
     }
 
     /// Pauses every torrent that runs or waits (of `kind`, or of both networks), or resumes
-    /// every one paused by hand. Those done at their limits or in error stay as they are.
+    /// every one paused by hand. Those done at their limits or in error stay as they are, and so
+    /// does one paused by hand that is past its limits (`Batch::past_limit`).
     pub fn pause_all(
         &self,
         kind: Option<Kind>,
         paused: bool,
     ) -> impl Future<Output = anyhow::Result<Batch>> + Send + 'static + use<> {
         let sh = self.shared.clone();
-        self.on_rt(async move { sh.pause_many(Which::All(kind), paused).await })
+        self.on_rt(async move { sh.pause_many(Which::All(kind), paused, PastLimit::Tell).await })
     }
 
     /// `recheck` for many.
@@ -181,7 +227,12 @@ enum Step {
 }
 
 impl Shared {
-    pub(super) async fn pause_many(&self, which: Which, paused: bool) -> anyhow::Result<Batch> {
+    pub(super) async fn pause_many(
+        &self,
+        which: Which,
+        paused: bool,
+        past_limit: PastLimit,
+    ) -> anyhow::Result<Batch> {
         if paused {
             // A check of a folder pointed at by hand stops: the torrent stays where it was.
             match &which {
@@ -236,7 +287,8 @@ impl Shared {
                     batch.fail(hash, &anyhow!("Torrent not found in the list"));
                 }
             }
-            let some_held = store.seeds.iter().any(|s| {
+            // Told or lifted, the ones at their limits are not left out without a word.
+            let some_held = past_limit == PastLimit::SeedOn && store.seeds.iter().any(|s| {
                 is_wanted(s)
                     && matches!(
                         s.pause_reason,
@@ -260,16 +312,36 @@ impl Shared {
                 let Some(step) = pause_step(seed, &which, paused, failed, some_held) else {
                     continue;
                 };
+                let past = past_limit != PastLimit::SeedOn
+                    && step != Step::Pause
+                    && crate::share::stops_at_once(
+                        seed,
+                        selected_seed_bytes(seed, &metadata),
+                        &settings,
+                    );
+                if past && past_limit == PastLimit::Tell && step == Step::Resume {
+                    batch.past_limit.push(seed.info_hash.clone());
+                    continue;
+                }
                 before.push((at, seed.clone()));
                 if step == Step::Pause {
                     seed.forced = false;
                     seed.set_pause_reason(Some(PauseReason::Manual));
-                } else {
-                    if resume_past_limits(seed, &metadata, &settings) {
+                    seed.paused_with_all = matches!(which, Which::All(_));
+                } else if !past {
+                    if past_limit == PastLimit::SeedOn
+                        && resume_past_limits(seed, &metadata, &settings)
+                    {
                         batch.unlimited.push(seed.info_hash.clone());
                     }
                     seed.set_pause_reason(None);
+                } else if past_limit == PastLimit::Lift {
+                    seed.clear_share_limits();
+                    batch.unlimited.push(seed.info_hash.clone());
+                    seed.set_pause_reason(None);
                 }
+                // Past its limits and in error, it is tried again with what held it: without
+                // that it would stop once more the moment the error is gone.
                 if step == Step::TryAgain {
                     again.push(seed.clone());
                 }

@@ -91,7 +91,8 @@ impl Shared {
             {
                 // A failed resume must not silently start torrents at the next tick.
                 store.paused_sessions = before;
-                for (seed, reason) in store.seeds.iter_mut().zip(reasons) {
+                let changed = store.seeds.iter_mut().zip(reasons);
+                for (seed, reason) in changed.filter(|(s, was)| s.pause_reason != *was) {
                     seed.set_pause_reason(reason);
                 }
                 return Err(e);

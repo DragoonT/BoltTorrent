@@ -654,7 +654,7 @@ impl Shared {
                 );
             }
         }
-        self.pause_many(Which::One(hash.to_owned()), false)
+        self.pause_many(Which::One(hash.to_owned()), false, batch::PastLimit::SeedOn)
             .await?
             .one()
             .map(drop)

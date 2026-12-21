@@ -630,6 +630,10 @@ pub struct Seed {
     /// Paused by the session's pause (`pause_reason` is then saved as `manual`, see there).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub session_paused: bool,
+    /// Paused by hand together with all the others ("Pause all"), not alone: the list says so
+    /// (issue #39). `pause_reason` is `Manual` then, as for one paused by itself.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub paused_with_all: bool,
     /// Seconds an unfinished, running download has received nothing (`Telemetry`), since its
     /// last byte.
     #[serde(default, skip_serializing_if = "is_zero_secs")]
@@ -747,6 +751,7 @@ impl Seed {
         self.pause_reason = reason;
         self.paused = reason.is_some();
         self.session_paused = reason == Some(PauseReason::Session);
+        self.paused_with_all = false;
     }
 
     /// The name shown in the list and the journal.
@@ -879,7 +884,9 @@ impl Store {
                 Some(PauseReason::Manual) if seed.session_paused => Some(PauseReason::Session),
                 reason => reason.or(seed.paused.then_some(PauseReason::Manual)),
             };
+            let with_all = seed.paused_with_all && reason == Some(PauseReason::Manual);
             seed.set_pause_reason(reason);
+            seed.paused_with_all = with_all;
         }
         store.trim_daily();
         Ok(store)

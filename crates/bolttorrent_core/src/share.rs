@@ -398,30 +398,81 @@ impl Hit {
     }
 }
 
-/// The limit reached, if the torrent is due for its action. `selected_bytes` = the size of its
-/// chosen files (the ratio counts against them).
-pub fn reached(seed: &Seed, selected_bytes: u64, r: &Resolved) -> Option<Hit> {
-    let ratio = r.ratio.map(|limit| {
-        selected_bytes > 0 && seed.uploaded_total as f64 >= selected_bytes as f64 * f64::from(limit)
-    });
-    let time = r
-        .seed_time_mins
-        .map(|m| seed.seeding_secs >= u64::from(m) * 60);
-    let idle = r
-        .inactive_mins
-        .map(|m| seed.share.idle_secs >= u64::from(m) * 60);
-    let set = [
-        (Hit::Ratio, ratio),
-        (Hit::SeedTime, time),
-        (Hit::Inactive, idle),
-    ];
-    let mut set = set.into_iter().filter_map(|(hit, on)| Some((hit, on?)));
-    if r.match_all {
-        let all: Vec<_> = set.collect();
-        (!all.is_empty() && all.iter().all(|(_, on)| *on)).then(|| all[0].0)
-    } else {
-        set.find(|(_, on)| *on).map(|(hit, _)| hit)
+/// The share limits a torrent has reached (issue #39: the list names them with their numbers).
+/// None of them while the torrent is not due for its action: with "match all", until every
+/// limit that is set is reached.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Hits {
+    pub ratio: bool,
+    pub seed_time: bool,
+    pub inactive: bool,
+}
+
+impl Hits {
+    pub fn any(self) -> bool {
+        self.ratio || self.seed_time || self.inactive
     }
+}
+
+/// What a torrent gave so far: the share limits are held against it.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Given {
+    pub uploaded: u64,
+    /// The size of its chosen files (the ratio counts against them).
+    pub selected: u64,
+    pub seeding_secs: u64,
+    pub idle_secs: u64,
+}
+
+impl Given {
+    pub fn of(seed: &Seed, selected: u64) -> Self {
+        Self {
+            uploaded: seed.uploaded_total,
+            selected,
+            seeding_secs: seed.seeding_secs,
+            idle_secs: seed.share.idle_secs,
+        }
+    }
+
+    /// Which of the limits `r` it has reached.
+    pub fn hits(self, r: &Resolved) -> Hits {
+        let ratio = r.ratio.map(|limit| {
+            self.selected > 0 && self.uploaded as f64 >= self.selected as f64 * f64::from(limit)
+        });
+        let long = |secs: u64, mins: Option<u32>| mins.map(|m| secs >= u64::from(m) * 60);
+        let time = long(self.seeding_secs, r.seed_time_mins);
+        let idle = long(self.idle_secs, r.inactive_mins);
+        if r.match_all && [ratio, time, idle].contains(&Some(false)) {
+            return Hits::default();
+        }
+        Hits {
+            ratio: ratio == Some(true),
+            seed_time: time == Some(true),
+            inactive: idle == Some(true),
+        }
+    }
+}
+
+/// The limit reached, if the torrent is due for its action. `selected_bytes` = the size of its
+/// chosen files.
+pub fn reached(seed: &Seed, selected_bytes: u64, r: &Resolved) -> Option<Hit> {
+    let hits = Given::of(seed, selected_bytes).hits(r);
+    [
+        (Hit::Ratio, hits.ratio),
+        (Hit::SeedTime, hits.seed_time),
+        (Hit::Inactive, hits.inactive),
+    ]
+    .into_iter()
+    .find_map(|(hit, on)| on.then_some(hit))
+}
+
+/// Whether a finished torrent that is started would stop (or leave the list) at its limits at
+/// once. Not where the action is super seeding: that one seeds on.
+pub(crate) fn stops_at_once(seed: &Seed, selected_bytes: u64, settings: &EngineSettings) -> bool {
+    let limits = resolve(seed, settings);
+    seed.finished_unix.is_some()
+        && limits.action != ShareAction::SuperSeed
+        && reached(seed, selected_bytes, &limits).is_some()
 }
 
 /// The global limits as they would be, for `Engine::would_remove`; with `categories`, the
@@ -755,12 +806,20 @@ mod tests {
             match_all: false,
             from: Origins::default(),
         };
+        // Which of the ratio, the seeding time and the inactive time the list names (issue #39).
+        let hits = |s: &Seed, r: &Resolved| {
+            let h = Given::of(s, 100).hits(r);
+            (h.ratio, h.seed_time, h.inactive)
+        };
         // Ratio 3.0 of 100 bytes and 10 minutes seeding; never idle.
         assert_eq!(reached(&s, 100, &r), Some(Hit::Ratio));
+        assert_eq!(hits(&s, &r), (true, true, false));
         r.match_all = true;
         assert_eq!(reached(&s, 100, &r), None, "not inactive yet");
+        assert_eq!(hits(&s, &r), (false, false, false), "none while one is missing");
         s.share.idle_secs = 60;
         assert_eq!(reached(&s, 100, &r), Some(Hit::Ratio));
+        assert_eq!(hits(&s, &r), (true, true, true));
         // Unset limits do not count; none set: never.
         r.inactive_mins = None;
         s.share.idle_secs = 0;

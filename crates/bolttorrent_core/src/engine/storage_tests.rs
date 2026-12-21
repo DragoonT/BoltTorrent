@@ -1950,6 +1950,98 @@ async fn resume_all_leaves_the_finished_ones_and_their_limits_alone() {
     assert!(!follows(&done));
 }
 
+/// Issue #39: for somebody at the window a finished download past its limits is not started to
+/// stop again at once: it stays as it is, whatever had stopped it, and is told, so that one
+/// question asks about all of them. The answer seeds them on without limits. "Resume all" leaves
+/// such ones paused too, and tells them.
+#[tokio::test]
+async fn the_window_hears_of_the_ones_past_their_limits() {
+    let (dir, engine, at_limit) = setup().await;
+    let by_hand = download(&engine, dir.path(), "by-hand", 2).await.unwrap();
+    let other = download(&engine, dir.path(), "other", 3).await.unwrap();
+    let limit = |v: Option<f32>| engine.shared.store.lock().settings.default_ratio_limit = v;
+    let edit = |hash: &str, f: &dyn Fn(&mut crate::store::Seed)| {
+        f(engine.shared.store.lock().find_mut(hash).unwrap())
+    };
+    limit(Some(2.0));
+    for (hash, reason) in [(&at_limit, PauseReason::Ratio), (&by_hand, PauseReason::Manual)] {
+        edit(hash, &|seed| {
+            seed.finished_unix = Some(5);
+            seed.uploaded_total = 1_000;
+            seed.share.ratio_global = true;
+            if reason == PauseReason::Manual {
+                // Started as it is, it would leave the list together with its files.
+                seed.share.action = Some(crate::ShareAction::RemoveWithFiles);
+            }
+            seed.set_pause_reason(Some(reason));
+        });
+    }
+    let reason = |hash: &str| engine.shared.seed(hash).unwrap().pause_reason;
+    let follows = |hash: &str| engine.shared.seed(hash).unwrap().share.ratio_global;
+    let hits = |hash: &str| {
+        engine.shared.publish();
+        let snap = engine.snapshot();
+        snap.torrents.iter().find(|t| t.info_hash == hash).unwrap().limits_hit
+    };
+    assert!(hits(&at_limit).ratio && hits(&by_hand).ratio && !hits(&other).any());
+
+    engine.set_paused(&other, true).await.unwrap();
+    let all = vec![at_limit.clone(), by_hand.clone(), other.clone()];
+    let batch = engine.resume(all).await.unwrap();
+    assert_eq!(batch.done, std::slice::from_ref(&other));
+    assert_eq!(batch.past_limit, [at_limit.clone(), by_hand.clone()]);
+    assert_eq!(reason(&at_limit), Some(PauseReason::Ratio));
+    assert_eq!(reason(&by_hand), Some(PauseReason::Manual));
+    assert_ne!(reason(&other), Some(PauseReason::Manual), "the others go on");
+
+    let batch = engine.pause_all(None, false).await.unwrap();
+    assert_eq!((batch.done.len(), batch.past_limit), (0, vec![by_hand.clone()]));
+    assert_eq!(reason(&by_hand), Some(PauseReason::Manual));
+
+    // The limit raised since: there is seeding to do, so nothing to ask.
+    limit(Some(1_000.0));
+    let batch = engine.resume(vec![by_hand.clone()]).await.unwrap();
+    assert_eq!((batch.done, batch.past_limit.len()), (vec![by_hand.clone()], 0));
+    assert!(follows(&by_hand) && batch.unlimited.is_empty());
+
+    // The answer to the question: both seed on, without any limit.
+    limit(Some(2.0));
+    edit(&by_hand, &|seed| seed.set_pause_reason(Some(PauseReason::Manual)));
+    let both = vec![at_limit.clone(), by_hand.clone()];
+    let batch = engine.seed_past_limits(both.clone()).await.unwrap();
+    assert_eq!((batch.done, batch.unlimited), (both.clone(), both));
+    for hash in [&at_limit, &by_hand] {
+        assert_eq!(reason(hash), None);
+        assert!(!follows(hash) && !hits(hash).any());
+    }
+}
+
+/// Issue #39: the list says that a torrent was paused together with all the others; paused by
+/// itself, or once resumed, it is not said.
+#[tokio::test]
+async fn pause_all_is_told_from_one_paused_alone() {
+    let (dir, engine, one) = setup().await;
+    let two = download(&engine, dir.path(), "two", 2).await.unwrap();
+    let with_all = |hash: &str| {
+        let snap = engine.snapshot();
+        let row = snap.torrents.iter().find(|t| t.info_hash == hash).unwrap();
+        (row.pause_reason, row.paused_with_all)
+    };
+    let manual = Some(PauseReason::Manual);
+    engine.set_paused(&one, true).await.unwrap();
+    engine.pause_all(None, true).await.unwrap();
+    assert_eq!((with_all(&one), with_all(&two)), ((manual, false), (manual, true)));
+    // Kept in the file, and read back.
+    let path = dir.path().join("state").join("seeds.json");
+    let back = crate::store::Store::load(path).unwrap();
+    let saved: Vec<bool> = back.seeds.iter().map(|s| s.paused_with_all).collect();
+    assert_eq!(saved, [false, true]);
+    engine.set_paused(&two, false).await.unwrap();
+    assert!(!with_all(&two).1);
+    engine.set_paused(&two, true).await.unwrap();
+    assert_eq!(with_all(&two), (manual, false));
+}
+
 /// A one-file download named `name`, added with `opts`.
 async fn add_with(engine: &Engine, root: &Path, name: &str, id: u8, opts: AddOptions) -> String {
     let mut bytes = format!(

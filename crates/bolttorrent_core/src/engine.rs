@@ -4717,8 +4717,14 @@ impl Shared {
             );
             seed.forced = forced;
             if forced && seed.paused {
-                // Force start starts it, like resuming.
-                batch::resume_past_limits(seed, &metadata, &settings);
+                // Force start starts it, like resuming, whatever had stopped it: past its limits
+                // it would stop again at once.
+                let bytes = selected_seed_bytes(seed, &metadata);
+                if !batch::resume_past_limits(seed, &metadata, &settings)
+                    && crate::share::stops_at_once(seed, bytes, &settings)
+                {
+                    seed.clear_share_limits();
+                }
                 seed.set_pause_reason(None);
             }
             Ok(())
@@ -5835,6 +5841,7 @@ impl Shared {
                 up_hours: seed.up_hours.aligned(at_unix).to_vec(),
                 ratio_limit: limits.ratio,
                 pause_reason: seed.pause_reason,
+                paused_with_all: seed.paused_with_all,
                 super_seeding: seed.super_seeding,
                 web_seeds: match (&seed.web_seeds, &seed.http_seeds) {
                     (Some(web), Some(http)) => {
@@ -5855,6 +5862,11 @@ impl Shared {
                 stalled_secs: seed.stalled_secs,
                 share_action: limits.action,
                 share_from: limits.from,
+                limits_hit: if seed.finished_unix.is_some() {
+                    crate::share::Given::of(seed, selected_bytes).hits(&limits)
+                } else {
+                    Default::default()
+                },
                 auto_tmm: seed.auto_tmm,
                 folder_by_hand: seed.folder_by_hand,
                 found_part: seed.found_part.clone(),

@@ -344,6 +344,8 @@ pub struct TorrentRow {
     pub finished_unix: Option<u64>,
     pub ratio_limit: Option<f32>,
     pub pause_reason: Option<PauseReason>,
+    /// Paused by hand with "Pause all", not alone (`pause_reason` is `Manual`).
+    pub paused_with_all: bool,
     pub first_copy_unix: Option<u64>,
     pub copy_marks: Vec<CopyMark>,
     pub up_hours: Vec<u64>,
@@ -385,6 +387,8 @@ pub struct TorrentRow {
     pub share_action: crate::share::ShareAction,
     /// Where each limit in effect comes from: the torrent, its category, the global settings.
     pub share_from: crate::share::Origins,
+    /// The share limits a finished torrent has reached; none while it is not due for its action.
+    pub limits_hit: crate::share::Hits,
     /// Automatic torrent management: the folder follows the category.
     pub auto_tmm: bool,
     /// BEP 52: the v2 info hash (64 hex digits) of a v2 or hybrid torrent.
