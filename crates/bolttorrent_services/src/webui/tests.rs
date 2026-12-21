@@ -1755,6 +1755,64 @@ async fn set_location_answers_at_once_and_moves_them_all() {
     .await;
 }
 
+/// "Use existing folder…" over the Web API (issue #14): `setContentPath` checks the files where
+/// they are, by reading only, and answers what it found; a folder without them is refused and
+/// nothing changes. A part found waits for `downloadRest`.
+#[tokio::test(flavor = "multi_thread")]
+async fn set_content_path_checks_the_files_where_they_are() {
+    let mut t = start(|_| {}).await;
+    t.login().await;
+    let save = t.dir.path().join("downloads").display().to_string();
+    let data: Vec<u8> = (0..40_000u32).map(|i| (i * 7 % 251) as u8).collect();
+    let (torrent, hash) = make_torrent("film.bin", &data, "http://tracker.example/announce");
+    let (status, body) = t
+        .add_files(&[("a.torrent", torrent)], &[("savepath", &save), ("stopped", "true")])
+        .await;
+    assert_eq!(status, 200, "{body}");
+    let folder = |t: &T| {
+        let snap = t.state.engine.snapshot();
+        let row = snap.torrents.iter().find(|x| x.info_hash == hash).unwrap();
+        (row.folder.clone(), row.found_part.is_some())
+    };
+    let first = folder(&t).0;
+
+    let empty = t.dir.path().join("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    let place = |path: &str| [("hash", hash.clone()), ("path", path.to_owned())];
+    let web = &t;
+    let ask = |pairs: [(&'static str, String); 2]| async move {
+        let pairs: Vec<(&str, &str)> = pairs.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        web.post("torrents/setContentPath", &pairs).await
+    };
+    let (status, body) = ask(place(&empty.display().to_string())).await;
+    assert_eq!(status, 409, "{body}");
+    assert!(body.contains("None of the files"), "{body}");
+    assert_eq!(ask(place("relative")).await.0, 400);
+    let url = format!("torrents/setContentPath?hash={hash}&path=x");
+    assert_eq!(t.get(&url).await.0, 405);
+    assert_eq!(folder(&t), (first, false));
+
+    // The owner's copy, its second piece broken: a part found.
+    let mine = t.dir.path().join("my films");
+    std::fs::create_dir_all(&mine).unwrap();
+    let mut broken = data.clone();
+    broken[20_000] ^= 1;
+    std::fs::write(mine.join("film.bin"), &broken).unwrap();
+    let (status, body) = ask(place(&mine.display().to_string())).await;
+    assert_eq!(status, 200, "{body}");
+    let found: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(found["complete"], false);
+    assert_eq!((found["files"].as_u64(), found["partly"].as_u64()), (Some(1), Some(1)));
+    assert_eq!(found["content_path"], mine.display().to_string());
+    assert_eq!(std::fs::read(mine.join("film.bin")).unwrap(), broken, "only read");
+    assert_eq!(folder(&t), (mine.clone(), true));
+    let (status, body) = t.post("torrents/start", &[("hashes", &hash)]).await;
+    assert_eq!(status, 409);
+    assert!(body.contains("Download the rest here"), "{body}");
+    assert_eq!(t.post("torrents/downloadRest", &[("hash", &hash)]).await.0, 200);
+    assert_eq!(folder(&t), (mine, false));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_port_or_certificate_that_does_not_work_is_refused() {
     let mut t = start(|_| {}).await;

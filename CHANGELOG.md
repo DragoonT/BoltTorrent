@@ -64,6 +64,11 @@ items into the signed update file. -->
   the box red with the reason, and **Download** waits; the same rules hold on a Mac, so the folder can go to a
   Windows drive later. For a magnet link the box shows once its file list has arrived. Where the files go straight
   into the chosen folder (a single file with the layout **Original**, or **Don't create subfolder**), there is no box.
+- Web API: `torrents/setContentPath` (`hash`, `path`) points a torrent at a folder that already holds its files,
+  maybe under another name. Nothing is moved: the files there are checked against the torrent by reading only, and
+  the answer says what was found (`files`, `found`, `verified`, `missing` and so on, with a `summary`). Nothing of
+  it found, it is refused and stays where it was. A download that found only a part of its files waits for
+  `torrents/downloadRest` to download the rest there. `torrents/setLocation` still moves the files.
 
 ### Fixed
 

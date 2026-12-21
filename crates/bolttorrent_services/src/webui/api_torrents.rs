@@ -13,8 +13,8 @@ use serde_json::{Map, Value, json};
 
 use bolttorrent_core::{
     web_seeds::HttpSource,
-    AddOptions, AddRequest, Category, ContentLayout, FileCheck, FileRow, Kind, LimitChoice,
-    SeedLimits, Source, StopCondition, TorrentMeta, TorrentRow,
+    AddOptions, AddRequest, Category, ContentLayout, FileCheck, FileRow, FoundFiles, Kind,
+    LimitChoice, SeedLimits, Source, StopCondition, TorrentMeta, TorrentRow,
 };
 
 use super::{
@@ -260,6 +260,30 @@ pub async fn call(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
                 .map_err(|e| conflict(format!("Cannot create save path: {e}")))?;
             set_location(ctx, folder).await
         }
+        // BoltTorrent's own (issue #14): "Use existing folder…". The torrent goes on from `path`,
+        // the folder of its files or the one that holds it, once they are checked there by
+        // reading only; nothing is moved (`setLocation` moves). Answers what was found, after the
+        // check; refused (409), it stays where it was.
+        "setContentPath" => {
+            let t = ctx.torrent()?;
+            let path = ctx
+                .p
+                .text("path")
+                .ok_or_else(|| bad("Missing required parameter: 'path'"))?;
+            let folder = PathBuf::from(path);
+            if !folder.is_absolute() {
+                return Err(bad(FULL_PATH));
+            }
+            let found = engine.use_folder(&t.info_hash, folder).await?;
+            Ok(Reply::json(&found_json(&found)))
+        }
+        // BoltTorrent's own: a download that found only a part of its files where it was pointed
+        // at downloads the rest there.
+        "downloadRest" => {
+            let t = ctx.torrent()?;
+            engine.download_rest(&t.info_hash).await?;
+            Ok(Reply::ok())
+        }
         "setDownloadPath" => Err(conflict(
             "BoltTorrent keeps unfinished downloads in one folder for all of them (Settings → Downloads)",
         )),
@@ -495,6 +519,25 @@ fn same_folder(a: &str, b: &str) -> bool {
 
 /// Moves the torrents' files to `folder`. The answer comes at once, as in qBittorrent: copying
 /// to another disk can take hours. What goes wrong then is written into the journal.
+/// What `setContentPath` found: counts of the files that count (chosen, not empty).
+fn found_json(found: &FoundFiles) -> Value {
+    json!({
+        "content_path": found.folder.display().to_string(),
+        "complete": found.is_complete(),
+        "files": found.total,
+        "found": found.found,
+        "verified": found.verified,
+        "partly": found.partly,
+        "unchecked": found.unchecked,
+        "mismatched": found.mismatched,
+        "unreadable": found.unreadable,
+        "missing": found.missing(),
+        "verified_bytes": found.verified_bytes,
+        "selected_bytes": found.selected_bytes,
+        "summary": found.summary(),
+    })
+}
+
 async fn set_location(ctx: &Ctx<'_>, folder: PathBuf) -> ApiResult {
     let engine = ctx.state.engine.clone();
     let (hashes, all) = ctx.hashes()?;
