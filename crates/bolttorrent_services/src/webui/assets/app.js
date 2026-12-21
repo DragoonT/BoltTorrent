@@ -92,7 +92,7 @@ const STATES = {
     forcedDL: "Downloading (forced)", queuedDL: "Queued", stoppedDL: "Stopped", checkingDL: "Checking",
     uploading: "Seeding", stalledUP: "Seeding", forcedUP: "Seeding (forced)", queuedUP: "Queued",
     stoppedUP: "Completed", checkingUP: "Checking", error: "Error", missingFiles: "Files missing",
-    moving: "Moving",
+    moving: "Moving", checkingResumeData: "Waiting",
   },
   ru: {
     downloading: "Загружается", stalledDL: "Ждёт пиров", metaDL: "Получает список файлов",
@@ -100,8 +100,37 @@ const STATES = {
     checkingDL: "Проверка", uploading: "Раздаётся", stalledUP: "Раздаётся",
     forcedUP: "Раздаётся вне очереди", queuedUP: "В очереди", stoppedUP: "Готов",
     checkingUP: "Проверка", error: "Ошибка", missingFiles: "Нет файлов", moving: "Перенос",
+    checkingResumeData: "Ждёт",
   },
 };
+
+// What a checkingResumeData one waits for (bolttorrent_waits): to be loaded at a start, or its check.
+const WAITS = {
+  en: { load: "Waiting to load", check: "Waiting for check" },
+  ru: { load: "Ждёт загрузки", check: "Ждёт проверки" },
+};
+
+// A long start of the download session (bolt_startup): its steps, and where the torrents are.
+const STARTUP = {
+  en: {
+    opening: "Opening the network…", loading: "Loading torrents", checking: "Checking torrents",
+    left: "left", now: "now", load: "waiting to load", check: "waiting for check",
+    checkingN: "checking", ready: "ready", seeding: "seeding",
+  },
+  ru: {
+    opening: "Открываем сеть…", loading: "Загружаем торренты", checking: "Проверяем торренты",
+    left: "осталось", now: "сейчас", load: "ждут загрузки", check: "ждут проверки",
+    checkingN: "проверяются", ready: "готовы", seeding: "раздаются",
+  },
+};
+
+// A torrent's state in words. checkingResumeData is qBittorrent's word for both a torrent not
+// loaded yet at a start and one waiting for its check: bolttorrent_waits says which.
+function stateLabel(x) {
+  const waits = (WAITS[lang] || WAITS.en)[x.bolttorrent_waits];
+  if (x.state === "checkingResumeData" && waits) return waits;
+  return (STATES[lang] || STATES.en)[x.state] || x.state;
+}
 
 // ---- helpers --------------------------------------------------------------------------------
 
@@ -416,7 +445,7 @@ function renderList() {
     onclick: () => { if (S.sort === k) S.reverse = !S.reverse; else { S.sort = k; S.reverse = k !== "name"; } render(); },
   }, t(label) + (S.sort === k ? (S.reverse ? " ↓" : " ↑") : ""))));
   const rows = list.map((x) => {
-    const st = (STATES[lang] || STATES.en)[x.state] || x.state;
+    const st = stateLabel(x);
     const p = Math.round((x.progress || 0) * 1000) / 10;
     return el("tr", { class: S.selected.has(x.hash) ? "sel" : "", onclick: (e) => select(x.hash, e) },
       el("td", { class: "name" }, x.name, x.bolttorrent_kind === "air" ? el("span", { class: "badge" }, t("air")) : null),
@@ -445,13 +474,34 @@ function renderStatus() {
     V.status.replaceChildren(el("span", { class: "state err", role: "alert" }, S.trouble));
     return;
   }
-  V.status.replaceChildren(
+  // a long start's part only while there is one: the DOM would write a null as "null"
+  V.status.replaceChildren(...[
     el("span", {}, `↓ ${speed(s.dl_info_speed) || "0"} (${size(s.dl_info_data)})`),
     el("span", {}, `↑ ${speed(s.up_info_speed) || "0"} (${size(s.up_info_data)})`),
     el("span", {}, t(s.connection_status || "disconnected")),
+    startupPart(s.bolt_startup),
     el("span", {}, `${t("dhtNodes")}: ${s.dht_nodes || 0}`),
     el("span", {}, `${t("free")}: ${size(s.free_space_on_disk)}`),
-    el("span", {}, `${visible().length} ${t("shown")}`));
+    el("span", {}, `${visible().length} ${t("shown")}`)].filter(Boolean));
+}
+
+// The start in the status bar: its step and how far it got, with a bar; the time left, the
+// torrent it is at and where the torrents are in its tooltip. Null when there is none.
+function startupPart(b) {
+  if (!b || typeof b !== "object") return null;
+  const w = STARTUP[lang] || STARTUP.en;
+  if (b.step === "opening") return el("span", { class: "startup" }, w.opening);
+  const pct = Math.floor((b.progress || 0) * 100);
+  const tip = [];
+  if (b.eta != null) tip.push(`${eta(b.eta)} ${w.left}`);
+  if (b.current) tip.push(`${w.now}: ${b.current}`);
+  const counts = [["waiting_to_load", "load"], ["waiting_for_check", "check"], ["checking", "checkingN"],
+    ["ready", "ready"], ["seeding", "seeding"]]
+    .filter(([k]) => b[k] > 0).map(([k, word]) => `${w[word]} ${b[k]}`);
+  if (counts.length) tip.push(counts.join(" · "));
+  return el("span", { class: "startup", title: tip.join("\n") },
+    `${w[b.step === "checking" ? "checking" : "loading"]} ${b.done} / ${b.total} · ${pct}%`,
+    el("progress", { max: "1", value: String(b.progress || 0) }));
 }
 
 function render() {

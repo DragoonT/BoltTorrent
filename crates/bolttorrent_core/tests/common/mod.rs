@@ -21,7 +21,7 @@ use librqbit::{
 use parking_lot::Mutex;
 use bolttorrent_core::{
     AdapterInfo, AdapterProbe, AddRequest, Config, Engine, IntakeLink, Kind, Link, Source,
-    SystemProbe, TorrentRow, store::Store,
+    StartupStep, SystemProbe, TorrentRow, store::Store,
 };
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -341,13 +341,17 @@ pub async fn wait_until<F: FnMut() -> bool>(what: &str, secs: u64, mut cond: F) 
     panic!("timed out waiting for: {what}");
 }
 
-/// Air is up, and Intake has had its start (up or failed). Air starts first since the long
-/// Intake list no longer holds it up, so Intake may still be starting when Air is up.
+/// Air is up, and Intake has had its start (up or failed) and has taken its list. Air starts
+/// first since the long Intake list no longer holds it up, so Intake may still be starting when
+/// Air is up; and Intake is up before its list is in (issue #11).
 pub async fn wait_link(engine: &Engine) {
     let end = Instant::now() + Duration::from_secs(15);
     while Instant::now() < end {
         let snap = engine.snapshot();
-        if snap.link.is_up() && !matches!(snap.intake_link, IntakeLink::Starting { .. }) {
+        if snap.link.is_up()
+            && !matches!(snap.intake_link, IntakeLink::Starting { .. })
+            && snap.startup.as_ref().is_none_or(|s| s.step == StartupStep::Checking)
+        {
             return;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;

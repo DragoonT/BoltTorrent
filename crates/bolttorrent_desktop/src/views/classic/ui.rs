@@ -265,6 +265,7 @@ pub fn look_of(t: &Torrent, p: &Palette) -> Look {
         StateName::Moving => l(p.amber, "folder-input", L("Moving", "Перенос")),
         StateName::WaitingAdapter => l(p.gray, "unplug", L("No adapter", "Ждёт адаптер")),
         StateName::WaitingNetwork => l(p.gray, "wifi-off", L("No network", "Ждёт сеть")),
+        StateName::Loading => l(p.gray, "hourglass", L("Waiting to load", "Ждёт загрузки")),
         StateName::Error => {
             let missing = t
                 .error

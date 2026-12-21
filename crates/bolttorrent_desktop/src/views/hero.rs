@@ -1298,8 +1298,8 @@ impl Render for HeroView {
                         )
                     }
                 },
-                _ => match snap.and_then(|s| s.loading).filter(|l| l.kind == Kind::Intake) {
-                    Some(l) => format!("{}…", crate::present::loading_text(&l)),
+                _ => match snap.and_then(|s| s.startup.as_ref()) {
+                    Some(st) => crate::present::startup_text(st),
                     None => L("Starting the download session…", "Запускаем сессию загрузок…")
                         .to_owned(),
                 },

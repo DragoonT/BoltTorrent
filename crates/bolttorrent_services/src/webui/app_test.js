@@ -278,6 +278,22 @@ const checks = {
     assert.equal(p.app.querySelector("form.login"), form);
     assert.equal(form.find("input")[1].value, "half a passw");
   },
+  async "a long start shows its step and how far it got, then goes"() {
+    const p = page(three());
+    await p.settle();
+    p.js(`S.server.bolt_startup = { step: "loading", done: 1250, total: 5000, progress: 0.25, eta: 900,
+      current: "Ubuntu", waiting_to_load: 3750, waiting_for_check: 0, checking: 0, ready: 1100, seeding: 136 };
+      render()`);
+    const part = p.app.querySelector("span.startup");
+    assert.equal(part.textContent, "Loading torrents 1250 / 5000 · 25%");
+    assert.equal(part.attrs.title, "15m left\nnow: Ubuntu\nwaiting to load 3750 · ready 1100 · seeding 136");
+    assert.equal(part.querySelector("progress").value, "0.25");
+    p.js(`S.server.bolt_startup = { step: "opening", done: 0, total: 5000, progress: 0 }; render()`);
+    assert.equal(p.app.querySelector("span.startup").textContent, "Opening the network…");
+    p.js("S.server.bolt_startup = null; render()");
+    assert.equal(p.app.querySelector("span.startup"), null);
+    assert.doesNotMatch(p.js("V.status.textContent"), /null/);
+  },
 };
 
 (async () => {

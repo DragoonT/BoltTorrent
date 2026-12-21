@@ -136,6 +136,13 @@ fn status(t: &Torrent, place: Option<u32>, p: &Palette) -> (Hsla, bool, String, 
             L("Waiting for the network", "Ждёт сеть").into(),
             String::new(),
         ),
+        // A big list loads in steps at a start: nothing of it is lost meanwhile.
+        StateName::Loading => (
+            p.text_2,
+            false,
+            L("Waiting to load", "Ждёт загрузки").into(),
+            L("the list loads in steps", "список загружается по частям").into(),
+        ),
         StateName::Queued => (
             p.text_3,
             false,

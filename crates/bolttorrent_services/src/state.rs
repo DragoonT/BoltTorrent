@@ -563,6 +563,8 @@ fn busy(t: &TorrentRow) -> bool {
                     | SeedState::Queued
                     | SeedState::Checking { .. }
                     | SeedState::CheckWaiting
+                    // Not loaded yet: whether it is done is not known.
+                    | SeedState::LoadWaiting
                     | SeedState::Moving { .. }
             ))
 }

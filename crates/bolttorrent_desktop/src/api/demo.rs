@@ -87,7 +87,8 @@ pub enum Scenario {
     Few,
     /// Torrents all along the road of copies, 0× to 34 000× (`demo_miles.rs`).
     Miles,
-    /// The torrents of Normal while the download session attaches a long list (issue #12).
+    /// The torrents of Normal while the download session takes a long list (issue #12): it is
+    /// up, the first downloads seed, the rest wait for their turn to load.
     Loading,
 }
 
@@ -1351,9 +1352,15 @@ impl State {
                 };
             }
             Scenario::Loading => {
-                st.intake_link = IntakeLink::Starting {
-                    reason: "Starting the download session".into(),
-                };
+                // The later half of the downloads is not in the session yet.
+                let intake: Vec<usize> = (0..st.torrents.len())
+                    .filter(|&i| st.torrents[i].t.kind == Kind::Intake)
+                    .collect();
+                for &i in &intake[intake.len() / 2..] {
+                    let t = &mut st.torrents[i];
+                    t.t.state = StateName::Loading;
+                    (t.t.up_bps, t.t.down_bps, t.up_base, t.down_base) = (0, 0, 0.0, 0.0);
+                }
             }
             // Never there: no loss to tell of.
             Scenario::NoAdapter | Scenario::Plain => {
@@ -2030,11 +2037,22 @@ impl State {
                 disk: last(&self.hist.disk),
             }),
             events_rev: self.events_rev,
-            loading: (self.opts.scenario == Scenario::Loading && !self.intake_link.is_up()).then_some(
-                Loading {
-                    kind: Kind::Intake,
+            startup: (self.opts.scenario == Scenario::Loading && self.intake_link.is_up()).then(
+                || Startup {
+                    step: StartupStep::Loading,
                     done: 1250,
                     total: 3163,
+                    eta_secs: Some(1140),
+                    current: self
+                        .torrents
+                        .iter()
+                        .find(|t| t.t.state == StateName::Loading)
+                        .map(|t| t.t.name.clone()),
+                    load_waiting: 1913,
+                    check_waiting: 12,
+                    checking: 2,
+                    ready: 1100,
+                    seeding: 136,
                 },
             ),
         }

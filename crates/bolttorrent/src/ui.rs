@@ -356,9 +356,10 @@ impl Group {
                 Group::Checking
             }
             SeedState::Seeding | SeedState::Downloading => Group::Seeding,
-            SeedState::WaitingAdapter | SeedState::WaitingNetwork | SeedState::Queued => {
-                Group::Waiting
-            }
+            SeedState::WaitingAdapter
+            | SeedState::WaitingNetwork
+            | SeedState::LoadWaiting
+            | SeedState::Queued => Group::Waiting,
             SeedState::Paused | SeedState::Done => Group::Paused,
         }
     }
@@ -442,6 +443,7 @@ fn status_of(f: &Fluent, t: &TorrentRow) -> Status {
         SeedState::Paused => (glyph::PAUSE, f.neutral, "Paused".to_owned()),
         SeedState::WaitingAdapter => (glyph::CLOCK, f.caution, "Waiting for adapter".to_owned()),
         SeedState::WaitingNetwork => (glyph::CLOCK, f.caution, "Waiting for Intake".to_owned()),
+        SeedState::LoadWaiting => (glyph::CLOCK, f.neutral, "Waiting to load".to_owned()),
     };
     Status {
         glyph,
@@ -492,6 +494,7 @@ fn row_line(t: &TorrentRow) -> String {
         SeedState::Paused => format!("Paused · {}", uploaded_text(t)),
         SeedState::WaitingAdapter => format!("Waiting for adapter · {}", uploaded_text(t)),
         SeedState::WaitingNetwork => "Waiting for the Intake session".to_owned(),
+        SeedState::LoadWaiting => "Waiting to load · the list loads in steps".to_owned(),
         SeedState::Downloading => format!(
             "{} of {}",
             fmt::bytes(t.progress_bytes),
@@ -1416,6 +1419,7 @@ impl AppView {
             | SeedState::WaitingNetwork
             | SeedState::Downloading
             | SeedState::CheckWaiting
+            | SeedState::LoadWaiting
             | SeedState::Queued => div().into_any_element(),
         };
 

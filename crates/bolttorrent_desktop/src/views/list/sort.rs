@@ -23,7 +23,8 @@ fn order_of(s: StateName) -> u8 {
         StateName::WaitingAdapter | StateName::WaitingNetwork => 1,
         StateName::Checking | StateName::Moving => 2,
         StateName::Downloading => 3,
-        StateName::Seeding => 4,
+        // Not loaded yet: with the others that run, not with what is wrong.
+        StateName::Loading | StateName::Seeding => 4,
         StateName::Queued => 5,
         StateName::Paused => 6,
         StateName::Done => 7,
@@ -248,7 +249,7 @@ pub fn passes(kind: Kind, f: Filter, t: &Torrent) -> bool {
             !t.finished && matches!(t.state, S::Downloading | S::Checking | S::Moving)
         }
         (Kind::Intake, Filter::Waiting) => {
-            !t.finished && matches!(t.state, S::Queued | S::Paused | S::WaitingNetwork)
+            !t.finished && matches!(t.state, S::Queued | S::Paused | S::WaitingNetwork | S::Loading)
         }
         (Kind::Intake, Filter::Done) => t.finished,
         (_, Filter::Attention) => t.state == S::Error,
