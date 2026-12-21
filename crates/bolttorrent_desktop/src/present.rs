@@ -1412,12 +1412,13 @@ pub fn event_words(kind: EventKind, text: &str) -> String {
 /// A share limit event in Russian: which limit, and what was done ("Ratio limit reached ·
 /// removing" and the like, see `bolttorrent_core::share`).
 fn share_limit_ru(text: &str) -> String {
+    // In the words of the state it leaves the torrent in (issue #39).
     let limit = if text.starts_with("Seeding time") {
-        "Раздача шла отведённое время"
+        "Лимит достигнут: время раздачи"
     } else if text.starts_with("Inactive") {
-        "Раздача простаивала отведённое время"
+        "Лимит достигнут: время без отдачи"
     } else {
-        "Роздано до предела"
+        "Лимит достигнут: рейтинг"
     };
     let done = if text.ends_with("removing with files") {
         " · убрано вместе с файлами"

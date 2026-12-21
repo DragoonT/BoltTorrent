@@ -216,13 +216,19 @@ pub fn limit_hint(facts: &str) -> String {
 /// the pointer say all there is.
 pub fn hint(t: &Torrent) -> Option<String> {
     if t.state == StateName::Queued {
-        return Some(
+        // A place goes to the first in line, or with the rotation (issue #37) to the rarest.
+        let text = if t.finished {
             L(
-                "Waiting its turn: only so many run at once (Settings → Connections). Force start skips the queue.",
-                "Ждёт своей очереди: одновременно работают не все (Настройки → Соединения). «Запустить вне очереди» начнёт сразу.",
+                "Waiting for a place: only so many finished downloads seed at once (Settings → Connections). Force start skips the queue.",
+                "Ждёт места: одновременно раздаются не все готовые загрузки (Настройки → Соединения). «Запустить вне очереди» начнёт сразу.",
             )
-            .to_owned(),
-        );
+        } else {
+            L(
+                "Waiting its turn: only so many download at once (Settings → Connections). Force start skips the queue.",
+                "Ждёт своей очереди: одновременно качаются не все (Настройки → Соединения). «Запустить вне очереди» начнёт сразу.",
+            )
+        };
+        return Some(text.to_owned());
     }
     if crate::present::check_paused(t) {
         return None;
