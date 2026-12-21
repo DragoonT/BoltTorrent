@@ -190,11 +190,11 @@ impl Shared {
         let mut to = home.clone();
         if let (Some(split), Some(_)) = (&seed.split, base) {
             if !self.same_folder(&split.folder, &home)? {
-                // Its folder changed: the files there already follow it, all together.
-                if waits(None) {
-                    return Ok(None);
-                }
-                return Ok(follow(seed, split, home, stats.as_ref(), layout.as_deref()));
+                // Its folder changed: the files there already follow it, all together. Not
+                // while a failure of that move waits, counted as `move_files` counts it (a
+                // single file by itself).
+                let job = follow(seed, split, home, stats.as_ref(), layout.as_deref());
+                return Ok(job.filter(|job| !waits(job.key().1)));
             }
             // By the name the list has for it.
             to = split.folder.clone();

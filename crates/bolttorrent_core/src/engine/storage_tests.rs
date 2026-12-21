@@ -1241,6 +1241,42 @@ async fn an_original_another_program_holds_goes_later() {
     crate::disk::OTHER_DRIVE.lock().retain(|d| d != &home);
 }
 
+/// A single file kept apart that cannot follow a new folder of its download (a file of that
+/// name is there) waits like any failed move: the worker does not try it again at once, over
+/// and over.
+#[tokio::test]
+async fn a_single_file_that_cannot_follow_waits() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (engine, hash, _layout) = still_downloading(root).await;
+    let sh = &engine.shared;
+    let (inc, home, films) = (root.join("inc/m"), root.join("dl/m"), root.join("films/m"));
+    let job = files::FileMove {
+        hash: hash.clone(),
+        files: [0].into(),
+        from: inc.clone(),
+        to: home.clone(),
+    };
+    sh.try_move_files(&job).await.unwrap();
+    sh.edit_seed(&hash, |s| {
+        s.final_folder = Some(root.join("films"));
+        Ok(())
+    })
+    .unwrap();
+    fs::create_dir_all(&films).unwrap();
+    fs::write(films.join("a"), b"theirs").unwrap();
+    assert!(sh.next_file_move().is_some(), "it is to follow");
+    sh.start_file_moves();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while sh.next_file_move().is_some() {
+        assert!(Instant::now() < deadline, "the failed move is tried again at once");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(fs::read(films.join("a")).unwrap(), b"theirs");
+    assert_eq!(fs::read(home.join("a")).unwrap(), b"a");
+    assert_eq!(sh.seed(&hash).unwrap().file_folder(0), home);
+}
+
 /// Removing with its files takes each from where it is, and nothing of that name elsewhere.
 #[tokio::test]
 async fn removing_takes_files_kept_apart_from_their_folder() {
