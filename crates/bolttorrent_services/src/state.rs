@@ -286,6 +286,8 @@ pub struct AppState {
     pub alerts: crate::alerts::AlertStore,
     /// Search plugins in qBittorrent's format (`plugins`).
     pub plugins: crate::plugins::Plugins,
+    /// The remote qBittorrent of the window's «Remote server» screen (`remote`).
+    pub remote: crate::remote::Remote,
     /// New versions of BoltTorrent itself (`update`).
     pub updates: crate::update::Updates,
 }
@@ -408,6 +410,7 @@ impl AppState {
             damaged,
             webui: crate::webui::WebUi::load(&data_dir),
             alerts: crate::alerts::AlertStore::load(&data_dir),
+            remote: crate::remote::Remote::new(&data_dir, route.clone()),
             plugins: crate::plugins::Plugins::load(&data_dir).with_route(route),
         }
     }

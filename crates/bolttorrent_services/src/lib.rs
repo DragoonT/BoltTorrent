@@ -22,6 +22,8 @@ mod peerinfo;
 mod pieces;
 pub mod plugins;
 mod qb_import;
+/// A qBittorrent on another computer, driven through its WebAPI (issue #16).
+mod remote;
 /// The way of BoltTorrent's own web requests: straight, or the system proxy when asked.
 mod route;
 #[cfg(any(windows, target_os = "macos"))]
@@ -62,6 +64,13 @@ pub use plugins::{
     SavedFilter, SavedTab, SearchPlugin, SearchSession,
 };
 pub use qb_import::{QbImported, QbLook, QbLost};
+pub use remote::{
+    CertTrouble, Remote, RemoteAct, RemoteAdd, RemoteAdded, RemoteAuth, RemoteCan, RemoteCategory,
+    RemoteCert, RemoteConnected, RemoteDetails, RemoteEdit, RemoteFault, RemoteFile, RemotePeer,
+    RemotePriority, RemoteProps, RemoteQueue, RemoteServer, RemoteServerAct, RemoteStatus,
+    RemoteTab, RemoteTorrent, RemoteTracker, RemoteTrackerState, RemoteTransfer, RemoteView,
+    RemoteWay, normalize_url as remote_url, remote_way,
+};
 pub use rss::{
     FOLDER_SEP, FeedOp, MAX_MAX_ARTICLES, PreviewItem, RssOptions, clean_folder, rule_preview,
     validate_expr,

@@ -10,12 +10,12 @@ use serde_json::Value;
 use super::{bencode::Value as B, password, search::SearchProvider as _, settings::WebUiSettings};
 use crate::{logs::Logging, state::AppState};
 
-const PASS: &str = "testpass1";
+pub(crate) const PASS: &str = "testpass1";
 
-struct T {
-    state: Arc<AppState>,
+pub(crate) struct T {
+    pub(crate) state: Arc<AppState>,
     base: String,
-    port: u16,
+    pub(crate) port: u16,
     http: reqwest::Client,
     sid: Option<String>,
     dir: tempfile::TempDir,
@@ -47,7 +47,7 @@ fn free_port() -> u16 {
     }
 }
 
-async fn start(edit: impl FnOnce(&mut WebUiSettings)) -> T {
+pub(crate) async fn start(edit: impl FnOnce(&mut WebUiSettings)) -> T {
     start_engine(edit, false).await
 }
 
@@ -262,7 +262,7 @@ impl T {
 }
 
 /// A single-file .torrent for `content` (right piece hashes) and its info hash.
-fn make_torrent(name: &str, content: &[u8], tracker: &str) -> (Vec<u8>, String) {
+pub(crate) fn make_torrent(name: &str, content: &[u8], tracker: &str) -> (Vec<u8>, String) {
     make_torrent_with_privacy(name, content, tracker, false)
 }
 
