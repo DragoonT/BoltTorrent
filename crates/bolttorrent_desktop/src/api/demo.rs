@@ -4,7 +4,7 @@
 //! the Statistics page has its own year of daily traffic.
 //!
 //! Scenario (`--scenario`): normal | lost | empty | starting | firstday | young | noadapter | troubles |
-//! unwell | plain | few | miles.
+//! unwell | plain | few | miles | loading | checks.
 //! `--reach none`: nobody reached Air.
 
 use std::{
@@ -38,6 +38,8 @@ mod miles;
 mod trend;
 #[path = "demo_search.rs"]
 mod search_plugins;
+#[path = "demo_checks.rs"]
+mod checks;
 
 const GB: f64 = 1024.0 * 1024.0 * 1024.0;
 const MB: f64 = 1024.0 * 1024.0;
@@ -89,6 +91,9 @@ pub enum Scenario {
     Miles,
     /// The torrents of Normal while the download session attaches a long list (issue #12).
     Loading,
+    /// Downloads waiting for their check, checked in full and quickly, and paused midway in it,
+    /// with long names (issues #9 and #10, `demo_checks.rs`).
+    Checks,
 }
 
 impl Scenario {
@@ -107,6 +112,7 @@ impl Scenario {
             "few" => Some(Scenario::Few),
             "miles" => Some(Scenario::Miles),
             "loading" => Some(Scenario::Loading),
+            "checks" => Some(Scenario::Checks),
             _ => None,
         }
     }
@@ -195,6 +201,10 @@ struct MockTorrent {
     down_base: f64,
     pieces: u32,
     hist: Hist,
+    /// Issue #9: its check of the files is a quick one (a few pieces against the saved progress).
+    quick: bool,
+    /// Its check was paused when it had read this share of the files.
+    cut: Option<f64>,
 }
 
 impl Clone for MockTorrent {
@@ -218,6 +228,8 @@ impl Clone for MockTorrent {
                 down: self.hist.down.clone(),
                 peers: self.hist.peers.clone(),
             },
+            quick: self.quick,
+            cut: self.cut,
         }
     }
 }
@@ -809,6 +821,8 @@ fn make_torrent(r: &mut Rng, hash_n: &mut u32, s: &Seed, now: u64) -> MockTorren
         down_base: s.down.unwrap_or(0.0),
         pieces: (total_f / (4.0 * MB)).round().clamp(64.0, 4000.0) as u32,
         hist: Hist::default(),
+        quick: false,
+        cut: None,
     };
     m.sync_check();
     m
@@ -817,14 +831,51 @@ fn make_torrent(r: &mut Rng, hash_n: &mut u32, s: &Seed, now: u64) -> MockTorren
 impl MockTorrent {
     /// Issue #9: while it is checked, the file the check reads now.
     fn sync_check(&mut self) {
-        self.t.check = (self.t.state == StateName::Checking).then(|| CheckRow {
-            phase: CheckPhase::Full,
-            file: check_files(&self.files, self.check_share()).0,
-        });
+        self.t.check = self.file_checks().map(|c| c.0);
     }
 
-    fn check_share(&self) -> f64 {
-        f64::from(self.t.check_fraction.unwrap_or(0.))
+    /// Issue #9, as the engine has it: where the check of its files is, and each file's place in
+    /// it with what it found whole (None: no check is on). One waiting in the line of checks reads
+    /// every file again; a quick one does not say how much of a file it read; one paused midway
+    /// keeps what it found before it stopped.
+    fn file_checks(&self) -> Option<(CheckRow, Vec<(FileCheck, u64)>)> {
+        let idle = CheckRow {
+            phase: CheckPhase::Waiting,
+            file: None,
+        };
+        match (self.t.state, self.t.check_fraction, self.cut) {
+            (StateName::Checking, None, _) => {
+                Some((idle, vec![(FileCheck::Waiting, 0); self.files.len()]))
+            }
+            (StateName::Checking, Some(f), _) => {
+                let (file, mut rows) = check_files(&self.files, f64::from(f));
+                let phase = if self.quick {
+                    for r in &mut rows {
+                        if let FileCheck::Reading { checked } = &mut r.0 {
+                            *checked = None;
+                        }
+                    }
+                    let total = self.pieces.min(96);
+                    CheckPhase::Quick {
+                        done: (f64::from(total) * f64::from(f)).floor() as u32,
+                        total,
+                    }
+                } else {
+                    CheckPhase::Full
+                };
+                Some((CheckRow { phase, file }, rows))
+            }
+            (StateName::Paused, _, Some(cut)) => {
+                let (_, mut rows) = check_files(&self.files, cut);
+                for r in &mut rows {
+                    if matches!(r.0, FileCheck::Reading { .. }) {
+                        *r = (FileCheck::Waiting, 0);
+                    }
+                }
+                Some((idle, rows))
+            }
+            _ => None,
+        }
     }
 }
 
@@ -1327,6 +1378,7 @@ impl State {
             let list = match scenario {
                 Scenario::Few => few(),
                 Scenario::Miles => miles::seeds(),
+                Scenario::Checks => checks::seeds(),
                 _ => seeds(),
             };
             for s in list {
@@ -1367,6 +1419,9 @@ impl State {
 
         if scenario == Scenario::Troubles {
             troubles::set(&mut st);
+        }
+        if scenario == Scenario::Checks {
+            checks::set(&mut st);
         }
 
         // 30 minutes of history, with the adapter gone for 40 seconds 14 minutes ago. The
@@ -1836,7 +1891,8 @@ impl State {
                     scope: t.kind,
                 })
             };
-            if t.t.state == StateName::Checking && on {
+            // One waiting in the line of checks (no fraction) waits for "Check first".
+            if t.t.state == StateName::Checking && t.t.check_fraction.is_some() && on {
                 let f = (t.t.check_fraction.unwrap_or(0.0) as f64 + 0.004).min(1.0);
                 t.t.check_fraction = Some(f as f32);
                 t.t.progress_bytes = (t.t.total_bytes as f64 * f).floor() as u64;
@@ -2123,8 +2179,7 @@ impl State {
             0.0
         };
         // Issue #9: while it is checked, each file says where the check is with it.
-        let checks = (t.t.state == StateName::Checking)
-            .then(|| check_files(&t.files, t.check_share()).1);
+        let checks = t.file_checks().map(|c| c.1);
         Ok(t.files
             .iter()
             .enumerate()
@@ -2411,8 +2466,19 @@ impl State {
             t.t.error = None;
         }
         if paused {
+            // Issue #9: a check paused midway keeps where it stood; one that waited for its turn
+            // had read nothing.
+            if t.t.state == StateName::Checking {
+                t.cut = t.t.check_fraction.map(f64::from);
+                t.t.check_fraction = None;
+            }
             t.t.state = StateName::Paused;
             t.t.pause_reason = Some(PauseReason::Manual);
+        } else if t.cut.take().is_some() {
+            // Started again, the check reads every file from the first.
+            t.t.state = StateName::Checking;
+            t.t.check_fraction = Some(0.0);
+            t.t.pause_reason = None;
         } else if t.t.kind == Kind::Intake && !t.t.finished {
             t.t.state = StateName::Queued;
             t.t.pause_reason = Some(PauseReason::Queue);
@@ -2426,6 +2492,7 @@ impl State {
                 t.up_base = 0.2 * MB;
             }
         }
+        t.sync_check();
         self.emit();
         Ok(())
     }
@@ -2435,6 +2502,7 @@ impl State {
         t.t.state = StateName::Checking;
         t.t.check_fraction = Some(0.0);
         t.t.error = None;
+        t.cut = None;
         t.sync_check();
         self.emit();
         Ok(())
@@ -3696,6 +3764,7 @@ impl Backend for DemoBackend {
                 let t = s.find(h)?;
                 if t.t.check_waits() {
                     t.t.check_fraction = Some(0.0);
+                    t.sync_check();
                 }
             }
             s.emit();
