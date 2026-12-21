@@ -214,13 +214,7 @@ fn take(resume: &[u8], torrent: &[u8], global: GlobalLimits) -> anyhow::Result<F
     let high_files = wanted.iter().copied().filter(|&i| priority(i) >= 6).collect();
     let all = wanted.len() == meta.files.len();
 
-    // One byte per piece, the lowest bit: qBittorrent has it.
-    let pieces = r.bytes("pieces").unwrap_or_default();
-    let complete = if pieces.is_empty() {
-        r.number("qBt-seedStatus") == Some(1)
-    } else {
-        pieces.iter().all(|p| p & 1 == 1)
-    };
+    let complete = has_all_pieces(&r, meta.pieces);
 
     let flag = |key: &str| r.number(key) == Some(1);
     let (paused, managed) = (flag("paused"), flag("auto_managed"));
@@ -322,6 +316,37 @@ fn take(resume: &[u8], torrent: &[u8], global: GlobalLimits) -> anyhow::Result<F
             },
         },
     })
+}
+
+/// Libtorrent resume data v1 has a byte of flags per piece (bit 0 = have), v2 a packed
+/// MSB-first map. Without a version the lengths distinguish them, except for one piece.
+fn has_all_pieces(resume: &Node<'_>, count: u32) -> bool {
+    let count = count as usize;
+    if count == 0 {
+        return false;
+    }
+    let pieces = match resume.get("pieces") {
+        // Only fall back to the old flag if there is no map at all. A damaged or partial
+        // map must trigger a check even if qBittorrent once called the torrent finished.
+        None => return resume.number("qBt-seedStatus") == Some(1),
+        Some(Node::Bytes(bytes)) => *bytes,
+        _ => return false,
+    };
+    let flags = || pieces.len() == count && pieces.iter().all(|p| p & 1 != 0);
+    let packed = || {
+        if pieces.len() != count.div_ceil(8) {
+            return false;
+        }
+        let (whole, tail) = (count / 8, count % 8);
+        pieces[..whole].iter().all(|&b| b == 0xff)
+            && (tail == 0 || pieces[whole].leading_ones() >= tail as u32)
+    };
+    match resume.get("file-version") {
+        Some(Node::Int(1)) => flags(),
+        Some(Node::Int(2)) => packed(),
+        None => flags() || packed(),
+        _ => false,
+    }
 }
 
 fn own_or_none<T>(v: Option<T>) -> LimitChoice<T> {
@@ -499,9 +524,6 @@ impl<'a> Node<'a> {
     fn text(&self, key: &str) -> Option<String> {
         self.get(key)?.as_text()
     }
-    fn bytes(&self, key: &str) -> Option<&'a [u8]> {
-        self.get(key)?.raw()
-    }
     fn number(&self, key: &str) -> Option<i64> {
         self.get(key)?.int()
     }
@@ -587,7 +609,7 @@ mod tests {
         format!("i{n}e").into_bytes()
     }
 
-    /// A folder "Show" with `a.mkv`, `subs\a.srt` and `readme.txt`, three pieces.
+    /// A folder "Show" with `a.mkv`, `subs\a.srt` and `readme.txt`, two pieces.
     fn folder_torrent() -> Vec<u8> {
         let file = |path: &[&str], len: i64| {
             dict(&[
@@ -615,9 +637,10 @@ mod tests {
     }
 
     fn resume(extra: &[(&str, Vec<u8>)]) -> Vec<u8> {
+        let folder = if cfg!(windows) { "D:/Torrents" } else { "/Volumes/Data/Torrents" };
         let mut all = vec![
-            ("save_path", text("D:/Torrents")),
-            ("qBt-savePath", text("D:/Torrents")),
+            ("save_path", text(folder)),
+            ("qBt-savePath", text(folder)),
             ("paused", num(0)),
             ("auto_managed", num(1)),
             ("pieces", string(&[1, 1])),
@@ -640,6 +663,93 @@ mod tests {
         f.request.opts.carried.as_deref().unwrap()
     }
 
+    fn one_file(count: usize) -> Vec<u8> {
+        let info = dict(&[
+            ("length", num((count * 16_384 - 7) as i64)),
+            ("name", text("film.mkv")),
+            ("piece length", num(16_384)),
+            ("pieces", string(&vec![7; count * HASH_LEN])),
+        ]);
+        dict(&[("info", info)])
+    }
+
+    #[test]
+    fn both_piece_maps_use_the_piece_count_of_the_torrent() {
+        let check = |count, pieces: &[u8], complete| {
+            let r = resume(&[("pieces", string(pieces)), ("qBt-seedStatus", num(1))]);
+            let f = take(&r, &one_file(count), GlobalLimits::default()).unwrap();
+            assert_eq!(f.request.opts.skip_check, complete, "{count} pieces: {pieces:x?}");
+            assert_eq!(carried(&f).finished_unix.is_some(), complete);
+            assert_eq!(f.files.len(), usize::from(complete));
+        };
+        check(1, &[1], true);
+        check(1, &[0x80], true);
+        check(1, &[2], false); // verified flag alone is not "have"
+        check(1, &[0], false);
+        check(3, &[1, 3, 1], true);
+        check(3, &[1, 2, 1], false);
+        check(8, &[0xff], true);
+        check(8, &[0x7f], false);
+        check(13, &[0xff, 0xf8], true);
+        check(13, &[0xff, 0xfb], true); // ignore unused low bits
+        check(13, &[0xfd, 0xff], false);
+        check(13, &[0xff, 0xf7], false);
+        check(13, &[0xff], false);
+        check(13, &[0xff; 3], false);
+        check(13, &[1; 14], false);
+    }
+
+    #[test]
+    fn a_bad_map_cannot_fall_back_to_seed_status() {
+        for pieces in [string(&[]), num(1), listed([num(1)].into_iter())] {
+            let f = found(&[("pieces", pieces), ("qBt-seedStatus", num(1))]);
+            assert!(!f.request.opts.skip_check);
+        }
+        let folder = if cfg!(windows) { "D:/Torrents" } else { "/Volumes/Data/Torrents" };
+        for status in [0, 1] {
+            let r = dict(&[("save_path", text(folder)), ("qBt-seedStatus", num(status))]);
+            let f = take(&r, &folder_torrent(), GlobalLimits::default()).unwrap();
+            assert_eq!(f.request.opts.skip_check, status == 1);
+        }
+    }
+
+    #[test]
+    fn an_explicit_resume_version_disambiguates_a_single_piece() {
+        for (version, byte, complete) in [(1, 1, true), (2, 0x80, true), (1, 0x80, false), (2, 1, false)] {
+            let r = resume(&[("file-version", num(version)), ("pieces", string(&[byte]))]);
+            let f = take(&r, &one_file(1), GlobalLimits::default()).unwrap();
+            assert_eq!(f.request.opts.skip_check, complete);
+        }
+    }
+
+    #[test]
+    fn a_packed_resume_checks_the_files_before_skipping_the_full_check() {
+        let tmp = tempfile::tempdir().unwrap();
+        let backup = tmp.path().join("BT_backup");
+        std::fs::create_dir(&backup).unwrap();
+        let folder = tmp.path().to_string_lossy().replace('\\', "/");
+        let torrent = one_file(13);
+        let hash = info_hash(&torrent).unwrap();
+        let resume = resume(&[
+            ("file-format", text("libtorrent resume file")),
+            ("file-version", num(2)),
+            ("pieces", string(&[0xff, 0xf8])),
+            ("save_path", text(&folder)),
+            ("qBt-savePath", text(&folder)),
+        ]);
+        std::fs::write(backup.join(format!("{hash}.torrent")), torrent).unwrap();
+        std::fs::write(backup.join(format!("{hash}.fastresume")), resume).unwrap();
+        let f = read(&backup, &hash, GlobalLimits::default()).unwrap();
+        assert!(f.request.opts.skip_check && f.files_lost());
+        let file = std::fs::File::create(tmp.path().join("film.mkv")).unwrap();
+        file.set_len(13 * 16_384).unwrap();
+        assert!(f.files_lost());
+        file.set_len(13 * 16_384 - 7).unwrap();
+        assert!(!f.files_lost());
+        assert_eq!(carried(&f).finished_unix, Some(1_700_100_000));
+        assert!(carried(&f).final_folder.is_none());
+    }
+
     #[cfg(not(windows))]
     #[test]
     fn a_folder_of_a_mac_is_taken_as_it_is() {
@@ -658,7 +768,6 @@ mod tests {
         assert!(portable.is_err(), "a folder relative to qBittorrent");
     }
 
-    #[cfg(windows)]
     #[test]
     fn trackers_go_back_into_the_torrent_and_the_hash_stays() {
         let before = Metainfo::parse(&folder_torrent()).unwrap();
@@ -780,7 +889,6 @@ mod tests {
         }
     }
 
-    #[cfg(windows)]
     #[test]
     fn limits_keep_their_meaning() {
         let ini = "[BitTorrent]\r\nSession\\GlobalMaxRatio=1.5\r\nSession\\GlobalMaxSeedingMinutes=-1\r\n";

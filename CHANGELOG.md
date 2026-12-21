@@ -21,6 +21,8 @@ items into the signed update file. -->
 
 ### Fixed
 
+- Importing from qBittorrent now recognises complete torrents with a packed piece map, including the last partial byte.
+  Those torrents can use the shorter sample check when their files are in place.
 - The Web API accepts full tracker addresses for edits and removals. When two trackers share a masked address,
   it asks for the full address before making a change.
 - On a Mac, a torrent of a few hundred files, or a long list of them, no longer fails with "Too many open files":
