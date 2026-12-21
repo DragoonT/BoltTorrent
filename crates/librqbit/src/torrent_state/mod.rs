@@ -73,7 +73,7 @@ pub use self::upload_gate::UploadCheckFailure;
 // - live -> error
 pub enum ManagedTorrentState {
     Initializing(Arc<TorrentStateInitializing>),
-    Paused(TorrentStatePaused),
+    Paused(Box<TorrentStatePaused>),
     Live(Arc<TorrentStateLive>),
     Error(anyhow::Error),
 
@@ -94,7 +94,7 @@ impl ManagedTorrentState {
 
     fn assert_paused(self) -> TorrentStatePaused {
         match self {
-            Self::Paused(paused) => paused,
+            Self::Paused(paused) => *paused,
             _ => panic!("Expected paused state"),
         }
     }
@@ -867,7 +867,7 @@ impl ManagedTorrent {
                                         t.state_change_notify.notify_waiters();
                                         return Ok(());
                                     }
-                                    g.state = ManagedTorrentState::Paused(paused);
+                                    g.state = ManagedTorrentState::Paused(Box::new(paused));
                                     t.state_change_notify.notify_waiters();
                                     _start(&t, peer_rx, paused_now, session, Some(g), token)
                                 }
@@ -1121,7 +1121,7 @@ impl ManagedTorrent {
                 let paused = live.pause()?;
                 self.shared
                     .journal(None, crate::JournalEvent::Stopped { peers });
-                g.state = ManagedTorrentState::Paused(paused);
+                g.state = ManagedTorrentState::Paused(Box::new(paused));
                 g.paused = true;
                 self.state_change_notify.notify_waiters();
                 Ok(())

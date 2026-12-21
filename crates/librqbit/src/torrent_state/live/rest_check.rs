@@ -150,7 +150,7 @@ impl TorrentStateLive {
         };
         self.rest
             .total
-            .store(unread(&*self.lock_read("unread_bytes"))?, Ordering::Relaxed);
+            .store(unread(&self.lock_read("unread_bytes"))?, Ordering::Relaxed);
         loop {
             let next = self
                 .lock_read("next_unknown_piece")
