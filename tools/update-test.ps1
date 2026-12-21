@@ -67,7 +67,7 @@ if (-not $Reuse) {
         Invoke-Pack $To $newSetup
     } finally {
         Remove-Item Env:BOLTTORRENT_BUILD_VERSION -ErrorAction SilentlyContinue
-        # an exe that calls itself $To must not be taken for a release build (deploy.ps1 -NoBuild)
+        # an exe that calls itself $To must not be taken for a release build (make-setup.ps1 -NoBuild)
         Remove-Item (Join-Path $rel "bolttorrent.exe") -ErrorAction SilentlyContinue
     }
     [IO.File]::WriteAllText((Join-Path $Work "changes.md"), "## $To — test`n- The first change`n- The second change, a little longer than the first one`n", $utf8)

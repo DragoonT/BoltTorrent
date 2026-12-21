@@ -7,6 +7,8 @@
 #   tools/mac/build.sh --dmg --lang ru # with Russian words in its window (tools/mac/dmg)
 #   tools/mac/build.sh --no-build      # packs the program that is already built
 #   tools/mac/build.sh --sign <name>   # a certificate of the keychain; "-" signs ad hoc
+#   tools/mac/build.sh --local         # the profile local of Cargo.toml (tools\mac-deploy.ps1): faster to
+#                                      # build again after a change; releases are built with release
 #
 # Needs Xcode 26 or later (the icon) and Rust. Without --sign it takes this Mac's own certificate
 # if there is one (tools/mac/identity.sh makes it), else it signs ad hoc: macOS then asks again for
@@ -16,10 +18,11 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 here=$root/tools/mac
 out=$root/dist/mac
-universal= dmg= build=1 sign= lang=en
+universal= dmg= build=1 sign= lang=en profile=release
 while [ $# -gt 0 ]; do
     case $1 in
         --universal) universal=1 ;;
+        --local) profile=local ;;
         --dmg) dmg=1 ;;
         --no-build) build= ;;
         --sign) sign=$2; shift ;;
@@ -50,15 +53,15 @@ else
     triples=
 fi
 if [ -n "$build" ]; then
-    say "bolttorrent $version ($arch)"
+    say "bolttorrent $version ($arch, $profile)"
     cd "$root"
     if [ -n "$universal" ]; then
         for t in $triples; do
             if command -v rustup >/dev/null; then rustup target add "$t" >/dev/null 2>&1 || true; fi
-            cargo build --locked --release --target "$t" -p bolttorrent-desktop
+            cargo build --locked --profile "$profile" --target "$t" -p bolttorrent-desktop
         done
     else
-        cargo build --locked --release -p bolttorrent-desktop
+        cargo build --locked --profile "$profile" -p bolttorrent-desktop
     fi
 fi
 
@@ -68,10 +71,10 @@ app=$work/BoltTorrent.app
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 if [ -n "$universal" ]; then
     set --
-    for t in $triples; do set -- "$@" "$target/$t/release/bolttorrent"; done
+    for t in $triples; do set -- "$@" "$target/$t/$profile/bolttorrent"; done
     lipo -create "$@" -output "$app/Contents/MacOS/bolttorrent"
 else
-    cp "$target/release/bolttorrent" "$app/Contents/MacOS/bolttorrent"
+    cp "$target/$profile/bolttorrent" "$app/Contents/MacOS/bolttorrent"
 fi
 
 # ---- the bundle ----------------------------------------------------------------------------------

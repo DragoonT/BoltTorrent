@@ -35,6 +35,15 @@ codegen-units = 4
 strip = true
 opt-level = 3
 
+# What tools\deploy.ps1 and tools\mac-deploy.ps1 build for the owner's own copies: release without LTO
+# across crates, in more parts and incremental, so that a change builds again in a fraction of the time.
+# What people download is still built with release (.github\workflows\release.yml).
+[profile.local]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
+
 # The patched socket layer (Windows adapter binding) must also be used by
 # librqbit-utp, which depends on the crates.io release of this crate.
 [patch.crates-io]
