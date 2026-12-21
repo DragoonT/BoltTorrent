@@ -80,6 +80,12 @@ items into the signed update file. -->
   refused with the reason. The web page has a “Search DHT” button, and `transfer/info` and `sync/maindata` describe the
   DHT in `bolt_dht`.
 - Statistics shows how the DHT is doing: its state, nodes, buckets, searches and traffic, for downloads and Air apart.
+- The Journal tab of a torrent is now called Log and has two views. Highlights is what the tab showed before.
+  Full log lists everything since BoltTorrent started: what the trackers and the DHT answered, which peers connected
+  and why they left, refused bans, damaged pieces, checks and moved files. You can show only problems or errors,
+  and copy the lines you pick or all of them. The list stays where you scrolled it while new lines arrive.
+- A peer has a log of its own: choose “Log of this peer” in its menu on the Peers tab, or click its address in the
+  full log. “Any port” adds its other connections, and the “Full log” button leads back.
 
 ### Fixed
 

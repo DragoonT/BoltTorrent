@@ -176,6 +176,14 @@ pub trait Backend: Send + Sync + 'static {
     /// address (its path, its key) stays. One save for all of them (issue #28).
     fn replace_trackers(&self, hashes: Vec<String>, from: String, to: String) -> Call<TrackerReplace>;
     fn reannounce(&self, hash: &str) -> Call<()>;
+    /// The journal of this torrent, or of one `peer` of it (`JournalLine::peer`; an address
+    /// without a port is all its connections): the entries after `after`, oldest first.
+    fn torrent_log(
+        &self,
+        hash: &str,
+        peer: Option<String>,
+        after: Option<u64>,
+    ) -> Call<Vec<JournalLine>>;
     /// Intake only: moves the files and carries on from the new folder.
     fn move_storage(&self, hash: &str, folder: String) -> Call<()>;
     /// "Use existing folder…": which of its files are in `folder` by their paths and sizes.

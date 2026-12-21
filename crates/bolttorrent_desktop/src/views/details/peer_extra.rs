@@ -342,6 +342,21 @@ impl DetailsView {
                 })),
             );
         }
+        card = card.child({
+            let addr = addr.clone();
+            ui::popup_item(
+                "peer-menu-log",
+                L("Log of this peer", "Журнал этого пира"),
+                false,
+                true,
+                p,
+            )
+            .debug_selector(|| "peer-menu-log".into())
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.extra.menu = None;
+                this.open_peer_log(addr.clone(), cx);
+            }))
+        });
         card = card.when(!i2p, |card| {
             card.child(
                 ui::popup_item(

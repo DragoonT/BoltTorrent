@@ -350,10 +350,7 @@ impl DetailsView {
                 .max_w(px(760.))
                 .child(self.render_options(&t, window, &p, cx))
                 .into_any_element(),
-            PaneTab::Journal => div()
-                .max_w(px(640.))
-                .child(self.render_journal(&t, &p, cx))
-                .into_any_element(),
+            PaneTab::Journal => self.render_log(&t, &p, window, cx),
             PaneTab::Sources => div()
                 .max_w(px(760.))
                 .child(self.render_sources(&t, window, &p, cx))
@@ -362,6 +359,7 @@ impl DetailsView {
         let footer = (tab == PaneTab::Files)
             .then(|| self.render_files_apply(&t, &p, cx))
             .flatten();
+        let head = self.log_head(&p, window, cx);
         // The files' header stays at the top while their lines scroll under it.
         let pinned = (tab == PaneTab::Files)
             .then(|| self.files_pinned_head(&t, &p, cx))
@@ -375,6 +373,7 @@ impl DetailsView {
             .flex()
             .flex_col()
             .text_size(theme::fs(12.5))
+            .children(head)
             .child(
                 div()
                     .relative()
@@ -394,7 +393,8 @@ impl DetailsView {
                             .child(body),
                     )
                     .children(pinned)
-                    .children(crate::views::dialogs::scroll_thumb(&self.scroll, p.line_2)),
+                    .children(crate::views::dialogs::scroll_thumb(&self.scroll, p.line_2))
+                    .children(self.log_newest(&p, cx)),
             )
             .children(footer)
             .into_any_element()

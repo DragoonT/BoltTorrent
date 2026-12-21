@@ -23,6 +23,7 @@ use super::{Backend, BackendEvent, Batch, Call, Journal, RemoteApi, TorrentMeta,
 mod qb;
 use qb::{demo_peer_extra, demo_piece_availability};
 mod i2p;
+mod journal;
 mod troubles;
 mod tracker_states;
 mod drop_files;
@@ -1119,6 +1120,8 @@ struct State {
     extra_trackers: HashMap<String, Vec<String>>,
     /// Trackers taken off with their state, by their address: "Undo" puts them back.
     gone_trackers: HashMap<String, Tracker>,
+    /// The torrents' journals (`demo/journal.rs`).
+    journal: journal::DemoJournal,
     assoc: Associations,
     feeds: Vec<RssFeed>,
     rss_list: Vec<RssItem>,
@@ -1306,6 +1309,7 @@ impl State {
             prio: HashMap::new(),
             extra_trackers: HashMap::new(),
             gone_trackers: HashMap::new(),
+            journal: journal::DemoJournal::default(),
             assoc: Associations {
                 torrent: false,
                 magnet: false,
@@ -4324,6 +4328,15 @@ impl Backend for DemoBackend {
             s.emit();
             Ok(())
         })
+    }
+
+    fn torrent_log(
+        &self,
+        hash: &str,
+        peer: Option<String>,
+        after: Option<u64>,
+    ) -> Call<Vec<JournalLine>> {
+        self.now(|s| s.torrent_log(hash, peer.as_deref(), after))
     }
 
     fn move_storage(&self, hash: &str, folder: String) -> Call<()> {

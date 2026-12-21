@@ -977,8 +977,11 @@ pub struct DhtStats {
     pub air: Option<DhtPart>,
 }
 
-/// One session's DHT (issue #37): the engine's own type.
-pub use bolttorrent_core::DhtPart;
+/// The journal of a torrent and of one peer, and one session's DHT (issue #37): the engine's own
+/// types.
+pub use bolttorrent_core::{
+    DhtPart, JournalEvent, JournalLevel, JournalLine, JournalTopic, JournalWire, LogEvent, PeerEnd,
+};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct SessionStats {

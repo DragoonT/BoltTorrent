@@ -12,6 +12,7 @@ mod delete_files;
 mod file_sort;
 mod files;
 pub(crate) mod journal;
+mod log;
 mod long_chart;
 mod options;
 mod overview;
@@ -110,6 +111,8 @@ enum Popup {
     ShareAction,
     /// What the file list is ordered by (Tablo's Files tab).
     FileOrder,
+    /// Which lines of the log are shown.
+    LogShow,
 }
 
 /// The text boxes of Options and the tracker editor; made on the first draw, which has the
@@ -150,6 +153,8 @@ pub struct DetailsView {
     scroll: ScrollHandle,
     /// The Journal's entry picked over the chart (`journal::Lit`).
     journal: journal::Lit,
+    /// The Log tab's whole log, or one peer's (`log`).
+    log: log::Log,
     /// The loads of the open tab; dropping the task stops them.
     poll: Option<Task<()>>,
     info_task: Option<Task<()>>,
@@ -266,7 +271,7 @@ fn tab_name(t: DetailsTab) -> &'static str {
         DetailsTab::Peers => L("Peers", "Пиры"),
         DetailsTab::Trackers => L("Trackers", "Трекеры"),
         DetailsTab::Options => L("Options", "Настройки"),
-        DetailsTab::Journal => L("Journal", "Журнал"),
+        DetailsTab::Journal => L("Log", "Журнал"),
         DetailsTab::Sources => L("HTTP sources", "HTTP-источники"),
     }
 }
@@ -401,6 +406,7 @@ impl DetailsView {
             popup_gone: Cell::new(None),
             scroll: ScrollHandle::new(),
             journal: journal::Lit::default(),
+            log: log::Log::new(cx.focus_handle()),
             poll: None,
             info_task: None,
             haves: None,
@@ -704,6 +710,7 @@ impl DetailsView {
         self.popup_gone.set(None);
         self.extra = Default::default();
         self.renaming = None;
+        self.log.forget();
     }
 
     /// The open select's choices go: they leave the way they came.
@@ -875,7 +882,7 @@ impl DetailsView {
                 self.reload_files(cx);
                 None
             }
-            DetailsTab::Journal => None,
+            DetailsTab::Journal => self.poll_log(hash, b, cx),
         };
     }
 
@@ -992,6 +999,10 @@ impl DetailsView {
     fn set_tab(&mut self, tab: DetailsTab, cx: &mut Context<Self>) {
         if self.tab == tab {
             return;
+        }
+        if self.tab == DetailsTab::Journal {
+            // Asked for again by its tab, it is the torrent's and not the peer's of last time.
+            self.log.forget();
         }
         self.tab = tab;
         self.popup = None;
@@ -1281,6 +1292,7 @@ impl DetailsView {
         let h = if small { 24. } else { 30. };
         let mut wrap = div().relative().flex_shrink_0().w(px(width)).child(
             ui::select_box(SharedString::from(id.to_owned()), label, small, hi, open, p)
+                .debug_selector(|| id.to_owned())
                 .w(px(width))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if this.popup == Some(which) {
@@ -1333,6 +1345,7 @@ impl DetailsView {
                     open,
                     p,
                 )
+                .debug_selector(|| format!("{id}-pop-{i}"))
                 .text_size(theme::fs(if small { 12. } else { 13. }));
                 card = card.child(if open {
                     item.on_click(cx.listener(move |this, _, _, cx| {
@@ -1723,12 +1736,13 @@ impl Render for DetailsView {
             DetailsTab::Peers => self.render_peers(&t, window, &p, cx),
             DetailsTab::Trackers => self.render_trackers(&t, window, &p, cx),
             DetailsTab::Options => self.render_options(&t, window, &p, cx),
-            DetailsTab::Journal => self.render_journal(&t, &p, cx),
+            DetailsTab::Journal => self.render_log(&t, &p, window, cx),
             DetailsTab::Sources => self.render_sources(&t, window, &p, cx),
         };
         let footer = (self.tab == DetailsTab::Files)
             .then(|| self.render_files_apply(&t, &p, cx))
             .flatten();
+        let head = self.log_head(&p, window, cx);
 
         let drawer = div()
             .id("drawer")
@@ -1763,6 +1777,7 @@ impl Render for DetailsView {
             .child(self.render_header(&t, &p, cx))
             .child(self.render_tools(&t, &p, cx))
             .child(self.render_tabs(&t, window, &p, cx))
+            .children(head)
             .child(
                 div()
                     .relative()
@@ -1781,7 +1796,8 @@ impl Render for DetailsView {
                             .pb(px(16.))
                             .child(body),
                     )
-                    .children(crate::views::dialogs::scroll_thumb(&self.scroll, p.line_2)),
+                    .children(crate::views::dialogs::scroll_thumb(&self.scroll, p.line_2))
+                    .children(self.log_newest(&p, cx)),
             )
             .children(footer)
             // On its way out it is only a picture: a clear sheet over it takes the clicks.

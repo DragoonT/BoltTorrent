@@ -593,7 +593,7 @@ impl DetailsView {
 
         let body = match self.tab {
             DetailsTab::Overview => self.panel_overview(&t, &p, window, cx),
-            DetailsTab::Journal => self.render_journal(&t, &p, cx),
+            DetailsTab::Journal => self.render_log(&t, &p, window, cx),
             DetailsTab::Files => self.render_files(&t, window, &p, cx),
             DetailsTab::Peers => self.panel_peers(&t, window, &p, cx),
             DetailsTab::Trackers => self.render_trackers(&t, window, &p, cx),
@@ -603,6 +603,7 @@ impl DetailsView {
         let files_apply = (self.tab == DetailsTab::Files)
             .then(|| self.render_files_apply(&t, &p, cx))
             .flatten();
+        let head = self.log_head(&p, window, cx);
         let turn = window.use_keyed_state("panel-tab-turn", cx, |_, _| {
             (t.info_hash.clone(), self.tab, 0usize, false)
         });
@@ -696,6 +697,7 @@ impl DetailsView {
             }))
             .child(self.panel_top(&t, &p, window, cx))
             .child(self.panel_tabs(&t, &tabs, files_n, window, &p, cx))
+            .children(head)
             .child(
                 div()
                     .relative()
@@ -714,7 +716,8 @@ impl DetailsView {
                             .pb(px(22.))
                             .child(body),
                     )
-                    .children(crate::views::dialogs::scroll_thumb(&self.scroll, p.line_2)),
+                    .children(crate::views::dialogs::scroll_thumb(&self.scroll, p.line_2))
+                    .children(self.log_newest(&p, cx)),
             )
             .children(files_apply)
             .child(self.panel_foot(&t, &p, window, cx))

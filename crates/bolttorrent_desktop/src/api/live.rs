@@ -498,6 +498,21 @@ impl Backend for LiveBackend {
         self.call(async move |s| s.reannounce(&hash))
     }
 
+    fn torrent_log(
+        &self,
+        hash: &str,
+        peer: Option<String>,
+        after: Option<u64>,
+    ) -> Call<Vec<JournalLine>> {
+        let filter = core::JournalFilter {
+            info_hash: Some(hash.to_owned()),
+            peer,
+            after,
+            ..Default::default()
+        };
+        self.call(async move |s| s.torrent_log(&filter))
+    }
+
     fn move_storage(&self, hash: &str, folder: String) -> Call<()> {
         let hash = hash.to_owned();
         self.call(async move |s| s.move_storage(&hash, folder.into()).await)

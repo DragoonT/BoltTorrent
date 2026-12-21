@@ -115,7 +115,7 @@ rearranged.
 - Drag across the graph to see how much moved in that span and which torrents moved it
 - **What to fix**: everything that went wrong, in one list with a button for each; what you know about can
   be hidden
-- A live engine log with level filter and search; an event journal per torrent
+- A live engine log with level filter and search; a log of each torrent and of each peer
 
 **Window and keyboard**
 

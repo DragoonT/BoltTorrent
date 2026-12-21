@@ -41,6 +41,8 @@ mod vpn;
 mod keyboard;
 /// Selection, filtering and row commands on the demo engine.
 mod list;
+/// Issue #37: a torrent's log and a peer's.
+mod log;
 /// Round 25: the road of copies.
 mod miles;
 /// Issue #16: the page of a qBittorrent on another computer.

@@ -1296,31 +1296,36 @@ pub fn spell_text(s: &crate::api::UploadSpell) -> String {
 /// own words, and the ones that carry a detail (a tracker's error, a port, the adapter's
 /// reason) say it in Russian too where it is known.
 pub fn event_text(e: &EngineEvent) -> String {
-    match e.kind {
+    event_words(e.kind, &e.text)
+}
+
+/// [`event_text`] of an event known by its kind and its text alone.
+pub fn event_words(kind: EventKind, text: &str) -> String {
+    match kind {
         EventKind::Copies => {
-            return copies_given(e.text.trim().parse().unwrap_or(2));
+            return copies_given(text.trim().parse().unwrap_or(2));
         }
         EventKind::FirstCopy => return copies_given(1),
         EventKind::Upload => {
-            if let Some(s) = crate::api::UploadSpell::parse(&e.text) {
+            if let Some(s) = crate::api::UploadSpell::parse(text) {
                 return spell_text(&s);
             }
         }
         _ => {}
     }
     if lang() == Lang::Ru {
-        if e.kind == EventKind::RatioReached {
-            return share_limit_ru(&e.text);
+        if kind == EventKind::RatioReached {
+            return share_limit_ru(text);
         }
         // Marked complete without a check (issue #29): no check was done.
-        if e.kind == EventKind::CheckDone && e.text.starts_with("Marked complete by hand") {
-            return engine_text(&e.text);
+        if kind == EventKind::CheckDone && text.starts_with("Marked complete by hand") {
+            return engine_text(text);
         }
         // Files deleted from the disk, the torrent stays (issue #34).
-        if e.kind == EventKind::Removed && e.text.starts_with("Files deleted from the disk") {
-            return engine_text(&e.text);
+        if kind == EventKind::Removed && text.starts_with("Files deleted from the disk") {
+            return engine_text(text);
         }
-        let plain = match e.kind {
+        let plain = match kind {
             EventKind::AdapterBack => Some("Адаптер снова на месте"),
             EventKind::CheckDone => Some("Файлы проверены"),
             EventKind::DownloadDone => Some("Скачано"),
@@ -1332,13 +1337,13 @@ pub fn event_text(e: &EngineEvent) -> String {
             return p.to_owned();
         }
     }
-    match e.kind {
-        EventKind::AdapterLost => adapter_lost(e.text.trim()),
+    match kind {
+        EventKind::AdapterLost => adapter_lost(text.trim()),
         // A torrent's error is its own (files, storage), not a tracker's: see `line`.
         EventKind::PortFallback | EventKind::SessionError | EventKind::TorrentError => {
-            engine_text(&e.text)
+            engine_text(text)
         }
-        _ => human_error(&e.text),
+        _ => human_error(text),
     }
 }
 

@@ -378,6 +378,14 @@ impl Services {
         self.state.engine.reannounce(hash)
     }
 
+    /// The engine's journal for one torrent (and one peer of it, when given).
+    pub fn torrent_log(
+        &self,
+        filter: &bolttorrent_core::JournalFilter,
+    ) -> Result<Vec<bolttorrent_core::JournalLine>> {
+        self.state.engine.torrent_log(filter)
+    }
+
     pub async fn move_storage(&self, hash: &str, folder: PathBuf) -> Result<()> {
         self.state.engine.move_storage(hash, folder).await
     }
