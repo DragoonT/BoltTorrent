@@ -785,6 +785,7 @@ fn make_torrent(r: &mut Rng, hash_n: &mut u32, s: &Seed, now: u64) -> MockTorren
         folder_by_hand: false,
         found_part: None,
         info_hash_v2,
+        private: s.private,
         check: None,
     };
     let mut t = t;
@@ -1120,7 +1121,7 @@ struct State {
     extra_trackers: HashMap<String, Vec<String>>,
     /// Trackers taken off with their state, by their address: "Undo" puts them back.
     gone_trackers: HashMap<String, Tracker>,
-    /// The torrents' journals (`demo/journal.rs`).
+    /// The torrents' journals and the DHT searches by hand (`demo/journal.rs`).
     journal: journal::DemoJournal,
     assoc: Associations,
     feeds: Vec<RssFeed>,
@@ -2900,7 +2901,7 @@ impl State {
                     searched: 7,
                     lookups_running: 2,
                     rounds: 184,
-                    manual_rounds: 3,
+                    manual_rounds: self.journal.searches,
                     sent_bytes: 1_920_441,
                     sent_packets: 21_870,
                     received_bytes: 4_811_205,
@@ -4327,6 +4328,17 @@ impl Backend for DemoBackend {
             );
             s.emit();
             Ok(())
+        })
+    }
+
+    fn search_dht(&self, hash: &str) -> Call<DhtSearch> {
+        self.now(|s| {
+            let r = s.search_dht(hash)?;
+            if r.line.is_some() {
+                let name = s.find(hash)?.t.name.clone();
+                s.add_log(LogLevel::Info, "dht", format!("{name}: searching the DHT now"));
+            }
+            Ok(r)
         })
     }
 

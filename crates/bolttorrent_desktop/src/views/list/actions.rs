@@ -23,6 +23,7 @@ use crate::{
 };
 
 use super::{
+    dht_search::can_search_dht,
     menu::{RowAct, can_force, can_order, can_super_seed, playable},
     sort::starts,
 };
@@ -368,7 +369,7 @@ pub(crate) fn report_batch(
     };
 }
 
-fn l2(en: String, ru: String) -> String {
+pub(super) fn l2(en: String, ru: String) -> String {
     match lang() {
         Lang::En => en,
         Lang::Ru => ru,
@@ -746,6 +747,7 @@ pub(crate) fn run<V: 'static>(
             Some(L("Asking the trackers now", "Спрашиваем трекеры сейчас").to_owned()),
             cx,
         ),
+        RowAct::SearchDht => super::dht_search::run(model, hashes(&can_search_dht), cx),
         // The shortcut on Air's torrents alone: say why nothing happens.
         RowAct::Force if !all.iter().any(can_force) => model.update(cx, |m, cx| {
             m.toast(

@@ -389,6 +389,8 @@ pub struct TorrentRow {
     pub auto_tmm: bool,
     /// BEP 52: the v2 info hash (64 hex digits) of a v2 or hybrid torrent.
     pub info_hash_v2: Option<String>,
+    /// BEP 27: the .torrent says private; its peers come from its trackers alone.
+    pub private: bool,
     /// While its files are checked (or wait for it): how far the check is and the file it reads
     /// (issue #9). Paused midway it keeps the row (`CheckPhase::Waiting`, no file); paused before
     /// the check read anything it has none.

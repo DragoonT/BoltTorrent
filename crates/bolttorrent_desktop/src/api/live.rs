@@ -498,6 +498,11 @@ impl Backend for LiveBackend {
         self.call(async move |s| s.reannounce(&hash))
     }
 
+    fn search_dht(&self, hash: &str) -> Call<DhtSearch> {
+        let hash = hash.to_owned();
+        self.call(async move |s| s.search_dht(&hash))
+    }
+
     fn torrent_log(
         &self,
         hash: &str,
@@ -1130,6 +1135,7 @@ fn torrent(t: &core::TorrentRow, content: &str) -> Torrent {
         folder_by_hand: t.folder_by_hand,
         found_part: t.found_part.clone(),
         info_hash_v2: t.info_hash_v2.clone(),
+        private: t.private,
         check: t.check.clone(),
         copy_marks: t
             .copy_marks

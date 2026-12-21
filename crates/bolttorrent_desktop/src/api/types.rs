@@ -183,6 +183,8 @@ pub struct Torrent {
     pub found_part: Option<FoundFiles>,
     /// BEP 52: the v2 info hash (64 hex digits) of a v2 or hybrid torrent.
     pub info_hash_v2: Option<String>,
+    /// BEP 27: a private torrent, whose peers come from its trackers alone.
+    pub private: bool,
     /// While its files are checked: the file read now and how far (issue #9).
     pub check: Option<CheckRow>,
 }
@@ -977,10 +979,11 @@ pub struct DhtStats {
     pub air: Option<DhtPart>,
 }
 
-/// The journal of a torrent and of one peer, and one session's DHT (issue #37): the engine's own
-/// types.
+/// The journal of a torrent and of one peer, and what a DHT search by hand did (issue #37): the
+/// engine's own types.
 pub use bolttorrent_core::{
-    DhtPart, JournalEvent, JournalLevel, JournalLine, JournalTopic, JournalWire, LogEvent, PeerEnd,
+    DhtPart, DhtSearch, DhtSearchResult, JournalEvent, JournalLevel, JournalLine, JournalTopic,
+    JournalWire, LogEvent, PeerEnd,
 };
 
 #[derive(Clone, Debug, PartialEq)]

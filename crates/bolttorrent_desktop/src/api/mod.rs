@@ -176,6 +176,8 @@ pub trait Backend: Send + Sync + 'static {
     /// address (its path, its key) stays. One save for all of them (issue #28).
     fn replace_trackers(&self, hashes: Vec<String>, from: String, to: String) -> Call<TrackerReplace>;
     fn reannounce(&self, hash: &str) -> Call<()>;
+    /// "Search DHT now": a round of DHT lookups for this public torrent, out of turn.
+    fn search_dht(&self, hash: &str) -> Call<DhtSearch>;
     /// The journal of this torrent, or of one `peer` of it (`JournalLine::peer`; an address
     /// without a port is all its connections): the entries after `after`, oldest first.
     fn torrent_log(

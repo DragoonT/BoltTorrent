@@ -41,7 +41,7 @@ mod vpn;
 mod keyboard;
 /// Selection, filtering and row commands on the demo engine.
 mod list;
-/// Issue #37: a torrent's log and a peer's.
+/// Issue #37: a torrent's log and a peer's, "Search DHT now".
 mod log;
 /// Round 25: the road of copies.
 mod miles;

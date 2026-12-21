@@ -554,6 +554,7 @@ pub(crate) mod tests {
             folder_by_hand: false,
             found_part: None,
             info_hash_v2: None,
+            private: false,
             check: None,
         }
     }

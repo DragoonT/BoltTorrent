@@ -1,5 +1,6 @@
 //! Issue #37 in the real window: the Log tab in both looks (its newest line in sight, the place
-//! kept while the reader is up in it, copying, the filter), the log of one peer and the way back.
+//! kept while the reader is up in it, copying, the filter), the log of one peer and the way back,
+//! and «Search DHT now» with what it found.
 
 use std::sync::Arc;
 
@@ -10,10 +11,12 @@ use super::{Win, open_on};
 use crate::{
     api::{
         Backend as _, EngineEvent, EventKind, JournalEvent, JournalLevel, JournalLine, Kind,
+        StateName,
         demo::{DemoBackend, DemoOptions},
     },
     model::{AppModel, DetailsTab, PaneTab, StartOptions},
     prefs::{Look, Prefs},
+    views::list::dht_search::can_search_dht,
 };
 
 /// The window on a download with `peers` peers, its details on `tab`.
@@ -304,4 +307,37 @@ fn the_filter_and_the_way_back_to_the_highlights(cx: &mut TestAppContext) {
     w.update_model(|m, cx| m.show_event(&event, cx));
     w.frames(3);
     assert!(!w.drawn("log-list") && w.drawn("log-highlights"));
+}
+
+/// «Search DHT now» says that it searches and then what it found; at once again it says to wait.
+/// The torrent's log tells both.
+#[gpui_kit::test]
+fn a_dht_search_tells_what_it_found(cx: &mut TestAppContext) {
+    let (mut w, b, _) = on_tab(cx, Look::Tablo, 12, DetailsTab::Journal);
+    let public = w.read(|m| {
+        m.torrents_of(Kind::Intake)
+            .into_iter()
+            .find(|t| can_search_dht(t) && t.state == StateName::Downloading)
+            .map(|t| t.info_hash.clone())
+            .expect("a public download runs")
+    });
+    // From the torrent's menu, as a person does it.
+    let row: &'static str = format!("torrent-row-{public}").leak();
+    let search = |w: &mut Win| {
+        right_click(w, row);
+        w.click_at("menu-MoreMenu");
+        w.frames(1);
+        w.click_at("menu-SearchDht");
+    };
+    let says = |w: &mut Win, text: &str| w.read(|m| m.toasts.iter().any(|t| t.text.contains(text)));
+    search(&mut w);
+    assert!(says(&mut w, "Searching the DHT for peers"));
+    w.tick_until("the search ends", |w| says(w, "DHT search finished: "));
+    search(&mut w);
+    assert!(says(&mut w, "Try again in"));
+    let ended = lines(&b, &public)
+        .iter()
+        .filter(|l| matches!(l.event, crate::api::LogEvent::Session(JournalEvent::DhtSearchEnded { .. })))
+        .count();
+    assert_eq!(ended, 1, "the second click started nothing");
 }

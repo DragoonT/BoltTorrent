@@ -1,5 +1,6 @@
 //! The journal of the demo's torrents (issue #37). A torrent's lines are made up when somebody
-//! first looks at them, from its own trackers, peers and state, and stay as they are.
+//! first looks at them, from its own trackers, peers and state, and stay as they are; "Search DHT
+//! now" adds to them.
 
 use std::collections::HashMap;
 
@@ -7,14 +8,22 @@ use bolttorrent_core::EventKind as CoreKind;
 
 use super::{Kind, PeerDetail, State, StateName, Torrent, unix_ms};
 use crate::api::types::{
-    JournalEvent, JournalLevel, JournalLine, JournalTopic, JournalWire, LogEvent, PeerEnd,
+    DhtSearch, DhtSearchResult, JournalEvent, JournalLevel, JournalLine, JournalTopic, JournalWire,
+    LogEvent, PeerEnd,
 };
 
 #[derive(Default)]
 pub(super) struct DemoJournal {
     lines: HashMap<String, Vec<JournalLine>>,
     last_id: u64,
+    /// "Search DHT now": when each torrent last asked, and how many times in all.
+    searched_at: HashMap<String, u64>,
+    pub searches: u64,
 }
+
+/// How long the made-up search by hand looks, and how soon the next one may start.
+const SEARCH_MS: u64 = if cfg!(test) { 50 } else { 4_000 };
+const GAP_MS: u64 = 20_000;
 
 /// A line of the made-up past: how many seconds ago, whose, what.
 type Past = (u64, Option<String>, LogEvent);
@@ -91,6 +100,48 @@ impl State {
             .cloned()
             .collect())
     }
+
+    /// As the engine does it: refused for Air, a private torrent, one not running and with the
+    /// DHT off; not twice within 20 s.
+    pub(super) fn search_dht(&mut self, hash: &str) -> anyhow::Result<DhtSearch> {
+        let t = self.find(hash)?.t.clone();
+        if t.kind == Kind::Air {
+            anyhow::bail!("A torrent in Air is never searched for in the DHT by hand");
+        }
+        if t.private {
+            anyhow::bail!("A private torrent never asks the DHT: its trackers alone give its peers");
+        }
+        if !self.settings.intake_dht {
+            anyhow::bail!("The DHT is off");
+        }
+        if !matches!(t.state, StateName::Seeding | StateName::Downloading) {
+            anyhow::bail!("The torrent is not running. Start it, then search again");
+        }
+        // Its past first: what the search tells comes after it.
+        self.torrent_log(hash, None, None)?;
+        let now = unix_ms();
+        let done = |result, line| Ok(DhtSearch { result, line });
+        if let Some(at) = self.journal.searched_at.get(hash) {
+            let next = at + GAP_MS;
+            if now < at + SEARCH_MS {
+                return done(DhtSearchResult::Running, None);
+            } else if now < next {
+                let wait_secs = (next - now).div_ceil(1000);
+                return done(DhtSearchResult::TooSoon { wait_secs }, None);
+            }
+        }
+        self.journal.searched_at.insert(hash.to_owned(), now);
+        self.journal.searches += 1;
+        let line = self.journal.push(hash, now, None, told(JournalEvent::DhtSearchStarted));
+        let found = 9 + t.peers_connected;
+        self.journal.push(
+            hash,
+            now + SEARCH_MS,
+            None,
+            told(JournalEvent::DhtSearchEnded { found, new: found / 4 }),
+        );
+        done(DhtSearchResult::Started { lookups: 2 }, Some(line))
+    }
 }
 
 /// What happened to `t` since yesterday, as its trackers, its peers and its state tell it now.
@@ -139,7 +190,7 @@ fn past(t: &Torrent, peers: &[PeerDetail]) -> Vec<Past> {
             say(ago - 1, None, told(event));
         }
     }
-    if intake {
+    if intake && !t.private {
         for (ago, found) in [(start - 14, 31), (5_440, 0), (3_620, 12), (1_790, 27)] {
             say(ago, None, told(JournalEvent::DhtAsked { found }));
         }

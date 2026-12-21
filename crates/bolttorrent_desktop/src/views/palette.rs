@@ -24,6 +24,7 @@ use crate::{
     theme::{self, Palette, glyph, size as sz},
     views::{
         list::{
+            dht_search::can_search_dht,
             actions as row_actions,
             menu::{RowAct, can_force, can_super_seed, force_label, playable, super_seed_label},
         },
@@ -340,6 +341,15 @@ fn selection_commands(t: &Torrent, many: bool) -> Vec<Command<RowAct>> {
             RowAct::ReplaceTrackers,
         ),
     ];
+    if can_search_dht(t) {
+        out.push((
+            "atom",
+            L("Search DHT now", "Искать в DHT").to_owned(),
+            "search dht find peers nodes поиск пиры искать узлы",
+            None,
+            RowAct::SearchDht,
+        ));
+    }
     if intake {
         out.push((
             "folder-input",

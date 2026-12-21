@@ -11,7 +11,10 @@ use crate::{
     theme::glyph,
 };
 
-use super::sort::{filter_label_in, sort_label, sorts, starts};
+use super::{
+    dht_search::can_search_dht,
+    sort::{filter_label_in, sort_label, sorts, starts},
+};
 
 /// What a torrent command does. The row menu offers most of them; the rest (`CopyHash`,
 /// `QueueBottom`) come from Classic's menu bar, the palette and the keyboard.
@@ -40,6 +43,8 @@ pub enum RowAct {
     Remove,
     /// Ask every tracker now.
     Announce,
+    /// Ask the DHT for its peers now: a public torrent only (issue #37).
+    SearchDht,
     CopyName,
     CopyHash,
     /// Category, tags and limits of all the targets in one dialog.
@@ -266,6 +271,15 @@ fn more_menu(t: &Torrent) -> Vec<Entry> {
             RowAct::Announce,
             "Ctrl+Shift+U",
         ),
+    ]);
+    if can_search_dht(t) {
+        items.push(Entry::Item(row(
+            L("Search DHT now", "Искать в DHT"),
+            glyph::DHT,
+            RowAct::SearchDht,
+        )));
+    }
+    items.extend([
         Entry::Item(row(
             L("Add peers…", "Добавить пиров…"),
             glyph::ADD_PEER,
@@ -931,7 +945,7 @@ mod tests {
         t.sequential = true;
         let more = submenu(&t, RowAct::MoreMenu).unwrap();
         assert_eq!(
-            labels(&more)[6..],
+            labels(&more)[7..],
             [
                 "—",
                 "Download in sequential order",
@@ -1081,6 +1095,16 @@ mod tests {
         let menu = row_menu(&t, Kind::Air);
         assert!(menu.iter().filter(|e| matches!(e, Entry::Item(_))).count() <= 11);
         set_lang(Lang::En);
+    }
+
+    #[test]
+    fn only_a_public_download_offers_a_dht_search() {
+        let offered = |t: &Torrent| item(&submenu(t, RowAct::MoreMenu).unwrap(), RowAct::SearchDht).is_some();
+        let mut t = torrent("x", Kind::Intake, StateName::Downloading);
+        assert!(offered(&t));
+        t.private = true;
+        assert!(!offered(&t));
+        assert!(!offered(&torrent("y", Kind::Air, StateName::Seeding)));
     }
 
     #[test]

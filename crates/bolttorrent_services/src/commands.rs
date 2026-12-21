@@ -378,6 +378,11 @@ impl Services {
         self.state.engine.reannounce(hash)
     }
 
+    /// Asks the DHT for this torrent's peers now, where it may ask (not for a private torrent).
+    pub fn search_dht(&self, hash: &str) -> Result<bolttorrent_core::DhtSearch> {
+        self.state.engine.search_dht(hash)
+    }
+
     /// The engine's journal for one torrent (and one peer of it, when given).
     pub fn torrent_log(
         &self,

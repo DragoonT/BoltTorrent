@@ -9,6 +9,30 @@ const SAYS: &[(&str, &str)] = &[
         "The torrent is not running. Start it, then announce again",
         "Раздача стоит. Запустите её и обновите трекеры снова",
     ),
+    // "Search DHT now" (issue #37).
+    (
+        "The torrent is not running. Start it, then search again",
+        "Раздача стоит. Запустите её и ищите снова",
+    ),
+    ("A private torrent never asks the DHT", "Приватная раздача не спрашивает DHT"),
+    (
+        "its trackers alone give its peers",
+        "пиров ей дают только её трекеры",
+    ),
+    ("The DHT is off", "DHT выключен"),
+    (
+        "A torrent in Air is never searched for in the DHT by hand",
+        "Для раздачи в Эфире поиск в DHT вручную не запускается",
+    ),
+    (
+        "This torrent goes through I2P only",
+        "Эта раздача идёт только через I2P",
+    ),
+    ("it never asks the DHT", "она не спрашивает DHT"),
+    (
+        "The torrent's metadata is not known yet",
+        "Метаданные раздачи ещё не получены",
+    ),
     (
         "The files of this download are being moved. Wait until the move finishes",
         "Файлы этой загрузки переносятся. Дождитесь конца переноса",
@@ -895,6 +919,14 @@ mod tests {
                 "LSD и UPnP в Эфире не работают: они пошли бы мимо адаптера",
             ),
             ("Expected a magnet: link", "Нужна magnet-ссылка"),
+            (
+                "A private torrent never asks the DHT: its trackers alone give its peers",
+                "Приватная раздача не спрашивает DHT: пиров ей дают только её трекеры",
+            ),
+            (
+                "A torrent in Air is never searched for in the DHT by hand",
+                "Для раздачи в Эфире поиск в DHT вручную не запускается",
+            ),
             // Nobody told the table about it: the engine's own words.
             ("The moon is full", "The moon is full"),
         ] {

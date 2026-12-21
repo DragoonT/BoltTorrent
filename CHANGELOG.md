@@ -86,6 +86,9 @@ items into the signed update file. -->
   and copy the lines you pick or all of them. The list stays where you scrolled it while new lines arrive.
 - A peer has a log of its own: choose “Log of this peer” in its menu on the Peers tab, or click its address in the
   full log. “Any port” adds its other connections, and the “Full log” button leads back.
+- “Search DHT now” under More in the torrent menu, and in the command palette, asks the DHT for a download's peers
+  without waiting for the next search, then says how many it found and how many are new. A torrent can be searched
+  for again after 20 seconds. The command is not offered for private torrents and those in Air.
 
 ### Fixed
 

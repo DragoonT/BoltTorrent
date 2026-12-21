@@ -5836,6 +5836,7 @@ impl Shared {
                 info_hash_v2: metadata
                     .get(&seed.info_hash)
                     .and_then(|meta| meta.info_hash_v2.clone()),
+                private: metadata.get(&seed.info_hash).is_some_and(|meta| meta.private),
                 ..TorrentRow::default()
             };
             if let Some(handle) = torrent_handle(session, &seed.info_hash) {
