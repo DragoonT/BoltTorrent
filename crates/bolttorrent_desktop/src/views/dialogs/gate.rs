@@ -152,6 +152,9 @@ pub struct GateView {
     start_now: bool,
     ratio: Option<f32>,
     category: String,
+    /// The category was chosen in the dialog ("None" included): the names and files the
+    /// categories take (issue #19) do not change it any more.
+    cat_by_hand: bool,
     free: Option<u64>,
     busy: bool,
     /// The torrent whose files are on screen: switching Air/Intake keeps the choice.
@@ -302,6 +305,7 @@ impl GateView {
             start_now: true,
             ratio: Some(2.0),
             category: String::new(),
+            cat_by_hand: false,
             free: None,
             busy: false,
             last_hash: None,
@@ -383,6 +387,7 @@ impl GateView {
         self.folder = dir;
         self.by_hand = false;
         self.category.clear();
+        self.cat_by_hand = false;
         self.start_now = !adding.start_paused;
         self.adding = opts::Choice::from_settings(&adding);
         self.excluded.clear();
@@ -469,6 +474,7 @@ impl GateView {
                         }
                         this.listed = Rc::new(Listed::of(&p));
                         this.preview = Some(Rc::new(p));
+                        this.file_by_masks(cx);
                     }
                     Err(e) => this.error = Some(format!("{e:#}")),
                 }
@@ -478,6 +484,29 @@ impl GateView {
         })
         .detach();
         cx.notify();
+    }
+
+    /// A torrent whose files are known takes the category whose names or files it matches
+    /// (issue #19), unless one was chosen here; its folder follows, unless that was chosen too.
+    fn file_by_masks(&mut self, cx: &mut Context<Self>) {
+        if self.cat_by_hand || self.kind != Kind::Intake {
+            return;
+        }
+        let (Some(p), Some(snap)) = (self.preview.clone(), self.model.read(cx).snap.clone()) else {
+            return;
+        };
+        let cats = &snap.settings.categories;
+        let picked = opts::auto_category(cats, &p, &self.sel).unwrap_or_default();
+        if picked == self.category {
+            return;
+        }
+        self.category = picked;
+        if !self.by_hand {
+            let auto = self.adding.auto_tmm;
+            let dir = self.model.read(cx).add_folder(auto);
+            self.folder = opts::folder_of(auto, cats, &self.category, &dir);
+            self.load_free(cx);
+        }
     }
 
     /// Free space in Intake's folder.
@@ -714,9 +743,13 @@ impl GateView {
     }
 
     fn add_options(&self, cx: &App) -> crate::api::AddOptions {
-        let mut opts = self
-            .adding
-            .options((!self.category.is_empty()).then(|| self.category.clone()));
+        // Chosen here, or by the files the dialog showed: that holds ("" is none). Before the
+        // files are known, and for Air, whose dialog offers none, the engine files it by them
+        // (issue #19).
+        let chosen = self.cat_by_hand || (self.preview.is_some() && self.kind == Kind::Intake);
+        let mut opts = self.adding.options(
+            (chosen || !self.category.is_empty()).then(|| self.category.clone()),
+        );
         opts.folder_name = self.folder_name(cx);
         opts
     }
@@ -2380,6 +2413,7 @@ impl GateView {
                 cx,
                 |this: &mut Self| &mut this.menus,
                 Rc::new(move |this: &mut Self, i, _, cx| {
+                    this.cat_by_hand = true;
                     if i == 0 {
                         this.category.clear();
                     } else if let Some(c) = cats.get(i - 1) {

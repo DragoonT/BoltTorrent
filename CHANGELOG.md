@@ -32,6 +32,7 @@ items into the signed update file. -->
 - A category can take new torrents by their name or their files, such as “podcast” or *.mkv. When several categories
   match, the one higher in the list wins; the arrow beside a category moves it up.
 - A torrent's Options say when a share limit or the action at it comes from its category.
+- The add dialog picks the category whose name rules the torrent matches. You can still choose another one or none.
 
 ### Fixed
 

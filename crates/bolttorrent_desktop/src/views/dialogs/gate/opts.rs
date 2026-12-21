@@ -64,6 +64,19 @@ pub fn excluded(p: &Preview, a: &AddingSettings) -> BTreeSet<u32> {
         .collect()
 }
 
+/// The category a new torrent is filed under by the names and files its categories take
+/// (issue #19): the first in the list whose masks its name or one of the ticked files match.
+/// The engine files it the same way when the dialog leaves it to it.
+pub fn auto_category(categories: &[Category], p: &Preview, ticked: &BTreeSet<u32>) -> Option<String> {
+    let core: Vec<bolttorrent_core::Category> = categories.iter().map(Category::to_core).collect();
+    let files = p
+        .files
+        .iter()
+        .filter(|f| ticked.contains(&f.index))
+        .map(|f| f.path.as_slice());
+    bolttorrent_core::category::auto_category(&core, &p.name, files)
+}
+
 /// The folder of automatic mode: the category's own (a subcategory takes its parent's with
 /// its name added), else the download folder.
 pub fn auto_folder(categories: &[Category], category: &str, download_dir: &str) -> String {
@@ -320,5 +333,21 @@ mod tests {
         assert_eq!(auto_folder(&cats, "", "D:\\dl"), "D:\\dl");
         let o = Choice::default().options(Some("Films".into()));
         assert!(o.files_chosen && o.category.as_deref() == Some("Films"));
+
+        // Issue #19: the first category whose names or files match, by the ticked files.
+        let mut video = Category::new("Video", None);
+        video.rules.auto.files = vec!["*.mkv".into()];
+        let mut texts = Category::new("Texts", None);
+        texts.rules.auto.files = vec!["txt".into()];
+        let mut pods = Category::new("Pods", None);
+        pods.rules.auto.names = vec!["podcast".into()];
+        let cats = [Category::new("Films", None), video, texts, pods];
+        let all: BTreeSet<u32> = [0, 1, 2].into();
+        assert_eq!(auto_category(&cats, &p, &all).as_deref(), Some("Video"));
+        let no_video: BTreeSet<u32> = [1, 2].into();
+        assert_eq!(auto_category(&cats, &p, &no_video).as_deref(), Some("Texts"));
+        assert_eq!(auto_category(&cats, &p, &BTreeSet::new()), None);
+        let named = Preview { name: "My Podcast 12".into(), ..p };
+        assert_eq!(auto_category(&cats, &named, &BTreeSet::new()).as_deref(), Some("Pods"));
     }
 }
