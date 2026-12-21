@@ -244,6 +244,17 @@ impl Place {
         .await;
         // Somebody else's check has the only slot.
         let slot = session.concurrent_initialize_semaphore.clone().acquire_owned().await.unwrap();
+        let (handle, disk) = self.add(&session, r).await;
+        start(&session, &handle).await;
+        (session, handle, disk, slot)
+    }
+
+    /// The torrent in the session, to wait for its check.
+    async fn add(
+        &self,
+        session: &Arc<Session>,
+        r: &Release,
+    ) -> (ManagedTorrentHandle, Arc<Disk>) {
         let disk = Arc::new(Disk::default());
         let handle = session
             .add_torrent(
@@ -251,7 +262,8 @@ impl Place {
                 Some(AddTorrentOptions {
                     output_folder: Some(self.files().to_str().unwrap().to_owned()),
                     overwrite: true,
-                    download_before_check: true,
+                    paused: true,
+                    defer_initial_check: true,
                     storage_factory: Some(DiskFactory(disk.clone()).boxed()),
                     ..Default::default()
                 }),
@@ -260,7 +272,7 @@ impl Place {
             .unwrap()
             .into_handle()
             .unwrap();
-        (session, handle, disk, slot)
+        (handle, disk)
     }
 
     fn assert_whole(&self, r: &Release) {
@@ -275,6 +287,12 @@ impl Place {
 }
 
 type Slot = tokio::sync::OwnedSemaphorePermit;
+
+/// Starts it with what is known to be missing.
+async fn start(session: &Arc<Session>, handle: &ManagedTorrentHandle) {
+    assert!(handle.may_know_missing() && handle.download_before_check(false));
+    session.unpause(handle).await.unwrap();
+}
 
 async fn is_live(handle: &ManagedTorrentHandle) {
     wait_for("the download has started", SOON, || handle.live().is_some()).await;
@@ -504,6 +522,64 @@ async fn saved_progress_says_what_is_missing() {
     }
 }
 
+/// With a check slot to have, the usual check begins: a sample when there is saved progress. Only
+/// when all of it would be read do the pieces known to be missing go first.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn with_a_slot_only_a_full_check_is_put_off() {
+    let r = release().await;
+    let place = Place::new();
+    place.put(&r, "a.bin", None);
+    let (session, handle, _, slot) = place.open(&r).await;
+    is_live(&handle).await;
+    assert!(handle.check_rest());
+    drop(slot);
+    wait_for("the rest is read", SOON, || unread(&handle) == 0).await;
+    session.delete(handle.info_hash().into(), false).await.unwrap();
+    // As the session saves it, and one with a wrong file since.
+    let saved = place.saved().join(format!("{:?}.bitv", handle.info_hash()));
+    std::fs::write(&saved, [0b1111_0000, 0]).unwrap();
+    let damaged = place.after_a_crash();
+    std::fs::write(damaged.files().join("a.bin"), vec![1; 65636]).unwrap();
+    std::fs::remove_file(damaged.files().join("c.bin")).unwrap();
+
+    let (handle, disk) = place.add(&session, &r).await;
+    assert!(handle.download_before_check(true));
+    session.unpause(&handle).await.unwrap();
+    is_live(&handle).await;
+    assert!(handle.stats().rest.is_none(), "the sample was read");
+    assert_eq!(handle.stats().progress_bytes, 4 * P);
+    assert!(disk.read.lock().is_subset(&set(0..4)));
+    session.stop().await;
+
+    let (session, handle, _, slot) = damaged.open(&r).await;
+    is_live(&handle).await;
+    session.pause(&handle).await.unwrap();
+    session.delete(handle.info_hash().into(), false).await.unwrap();
+    drop(slot);
+    let saved = damaged.saved().join(format!("{:?}.bitv", handle.info_hash()));
+    std::fs::write(&saved, [0b1111_0000, 0]).unwrap();
+    std::fs::remove_file(damaged.files().join("c.bin")).unwrap();
+    let (handle, _) = damaged.add(&session, &r).await;
+    assert!(handle.download_before_check(true));
+    session.unpause(&handle).await.unwrap();
+    is_live(&handle).await;
+    let rest = handle.stats().rest.unwrap();
+    assert!(!rest.sample, "the saved progress is wrong");
+    // The files that are there are to be read, the third is known not to be.
+    assert_eq!((rest.unread_bytes, rest.missing_bytes), (7 * P, r.data.len() as u64 - 7 * P));
+    assert!(damaged.has_saved("part") && !damaged.has_saved("bitv"));
+    session.stop().await;
+
+    // Every piece is to be read when somebody wants that.
+    let (session, handle, _, _slot) = damaged.open(&r).await;
+    is_live(&handle).await;
+    session.delete(handle.info_hash().into(), false).await.unwrap();
+    let (handle, _) = damaged.add(&session, &r).await;
+    handle.check_all_first();
+    assert!(!handle.may_know_missing() && !handle.download_before_check(true));
+    session.stop().await;
+}
+
 /// A file of the right length proves nothing: preallocated and sparse ones are full of zeros.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_file_of_full_length_is_read_whatever_is_in_it() {
@@ -575,7 +651,8 @@ async fn a_drive_that_is_gone_makes_nothing_missing() {
     session.stop().await;
     assert!(place.has_saved("part"), "not read is still not read");
 
-    // Gone at the start: nothing can be said to be missing, so it waits for the usual check.
+    // Gone at the start: nothing can be said to be missing, so it waits for the usual check. So
+    // does one whose files are all there, until other files are chosen.
     let place = Place::new();
     place.put(&r, "a.bin", None);
     let session = session_with(&place.files(), |o| o.concurrent_init_limit = Some(1)).await;
@@ -585,15 +662,30 @@ async fn a_drive_that_is_gone_makes_nothing_missing() {
     let options = AddTorrentOptions {
         output_folder: Some(place.files().to_str().unwrap().to_owned()),
         overwrite: true,
-        download_before_check: true,
-        storage_factory: Some(DiskFactory(disk).boxed()),
+        paused: true,
+        defer_initial_check: true,
+        only_files: Some(vec![0]),
+        storage_factory: Some(DiskFactory(disk.clone()).boxed()),
         ..Default::default()
     };
     let added = session.add_torrent(AddTorrent::from_bytes(r.torrent.clone()), Some(options)).await;
     let handle = added.unwrap().into_handle().unwrap();
-    tokio::time::sleep(Duration::from_millis(400)).await;
+    place.put(&r, "b.bin", None);
+    let nothing_known = || {
+        let checking = handle.is_checking() || handle.looks_for_missing();
+        !checking && handle.is_paused() && !handle.may_know_missing()
+    };
+    start(&session, &handle).await;
+    wait_for("it waits for its check again", SOON, nothing_known).await;
     assert_eq!(handle.stats().check.map(|c| c.phase), Some(CheckPhase::Waiting));
-    assert!(handle.live().is_none());
+    assert!(!handle.download_before_check(false) && !handle.trusts_saved_pieces());
+    disk.gone.store(false, Ordering::SeqCst);
+    session.update_only_files(&handle, &[0, 1].into()).await.unwrap();
+    // The last piece of the second file lies in the third one, which is not there.
+    start(&session, &handle).await;
+    is_live(&handle).await;
+    assert!(disk.read.lock().is_empty());
+    assert_eq!(unread(&handle), 7 * P);
     session.stop().await;
 }
 
@@ -614,13 +706,15 @@ async fn every_format_downloads_before_its_check() {
             output_folder: Some(place.files().to_str().unwrap().to_owned()),
             initial_peers: Some(vec![seeding.listen_addr().unwrap()]),
             overwrite: true,
-            download_before_check: true,
+            paused: true,
+            defer_initial_check: true,
             ..Default::default()
         };
         let added = session
             .add_torrent(AddTorrent::from_bytes(torrent.as_bytes().unwrap()), Some(options))
             .await;
         let handle = added.unwrap().into_handle().unwrap();
+        start(&session, &handle).await;
         wait_for(&format!("{format:?}: the missing pieces are here"), SOON, || {
             handle.stats().rest.is_some_and(|r| r.missing_bytes == 0 && r.unread_bytes > 0)
         })

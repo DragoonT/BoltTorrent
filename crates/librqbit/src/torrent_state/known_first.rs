@@ -4,6 +4,7 @@
 //! (`chunk_tracker::Unread`), and the torrent goes live. The rest is read later, when its check
 //! gets its turn (`live/rest_check.rs`).
 
+use anyhow::Context;
 use tracing::info;
 
 use crate::{
@@ -14,6 +15,29 @@ use crate::{
 };
 
 use super::{initializing::TorrentStateInitializing, on_disk};
+
+/// Whether a check begins with a look for pieces known to be missing
+/// (`ManagedTorrent::download_before_check`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Look {
+    #[default]
+    NotTaken,
+    /// The next check, or the one under way, is this look only and takes no check slot.
+    Only,
+    /// It is taken when the next check, or the one under way, would read every piece: that
+    /// check has a slot.
+    BeforeFull,
+    /// It was taken, and nothing is known to be missing: only the usual check can say.
+    NothingKnown,
+    /// Every piece is to be read first, whatever is known (`ManagedTorrent::check_all_first`).
+    NotWanted,
+}
+
+/// How a check that was only a look for missing pieces ends when nothing is known to be missing:
+/// the torrent waits for its check again, paused.
+#[derive(Debug, thiserror::Error)]
+#[error("no piece is known to be missing before the files are read")]
+pub(super) struct NothingKnown;
 
 /// Which pieces are known, with nothing read.
 struct Known {
@@ -33,26 +57,32 @@ pub(super) struct KnownFirst {
 impl TorrentStateInitializing {
     /// None: no wanted piece is known to be missing, the usual check has to say. `saved` is the
     /// saved bitfield, taken when it is not; it says nothing when it is `doubtful`. `absent` are
-    /// the pieces with a byte on no disk.
+    /// the pieces with a byte on no disk, None when the disk did not say.
     pub(super) async fn known_first(
         &self,
         factory: &dyn BitVFactory,
         saved: &mut Option<Box<dyn BitV>>,
         doubtful: bool,
-        absent: &BF,
+        absent: Option<&BF>,
         wanted: &BF,
     ) -> anyhow::Result<Option<KnownFirst>> {
-        let known = self.known_pieces(factory, saved.as_deref(), doubtful, absent).await?;
-        let missing = wanted.iter_ones().filter(|p| known.missing[*p]).count();
-        if missing == 0 && !known.begun {
+        let known = match absent {
+            Some(absent) => {
+                Some((self.known_pieces(factory, saved.as_deref(), doubtful, absent).await?, absent))
+            }
+            None => None,
+        };
+        let missing = |known: &Known| wanted.iter_ones().filter(|p| known.missing[*p]).count();
+        let Some((known, absent)) = known.filter(|(k, _)| k.begun || missing(k) > 0) else {
+            *self.look.lock() = Look::NothingKnown;
             return Ok(None);
-        }
+        };
         let mut unknown = no_pieces(self.metadata.lengths());
         for piece in 0..self.metadata.lengths().total_pieces() as usize {
             unknown.set(piece, !known.claimed[piece] && !known.missing[piece]);
         }
         let unread = Unread {
-            claimed: known.claimed,
+            claimed: known.claimed.clone(),
             unknown,
             absent: absent.clone(),
         };
@@ -61,11 +91,14 @@ impl TorrentStateInitializing {
             Some(have) if !unread.unknown.any() => have,
             // Before a file is made or written: pieces that were not read must never pass for
             // missing ones, nor new empty files for old ones.
-            _ => factory.store_unread(self.shared.info_hash.into(), &unread).await?,
+            _ => factory
+                .store_unread(self.shared.info_hash.into(), &unread)
+                .await
+                .context("error saving what is known of the files")?,
         };
         info!(
             id = ?self.shared.id,
-            missing,
+            missing = missing(&known),
             to_sample = unread.claimed.count_ones(),
             to_read = unread.unknown.count_ones(),
             "the missing pieces are known: downloading them, the others wait for their check"

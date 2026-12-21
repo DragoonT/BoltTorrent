@@ -206,16 +206,31 @@ impl TorrentStateLive {
     /// Whether the piece is on the disk and whole. An error: nothing can be said of it, and it
     /// must not be downloaded over what may be there.
     fn read_unread(&self, piece: ValidPieceIndex) -> anyhow::Result<bool> {
-        let e = match self.file_ops().check_piece(piece) {
-            Ok(whole) => return Ok(whole),
-            Err(e) => e,
-        };
+        // Before it is read: a file deleted meanwhile may still be open here, and read well. An
+        // error: a drive that went away is not a file without its pieces.
+        if !self.files_there(piece)? {
+            return Ok(false);
+        }
+        match self.file_ops().check_piece(piece) {
+            Ok(whole) => Ok(whole),
+            Err(e) => {
+                self.files_there(piece)?;
+                // As the full check: what cannot be read is downloaded again.
+                debug!(%piece, "could not be read: {e:#}");
+                Ok(false)
+            }
+        }
+    }
+
+    /// Whether every file of the piece is on the disk now.
+    fn files_there(&self, piece: ValidPieceIndex) -> anyhow::Result<bool> {
         let start = self.lengths.piece_offset(piece);
         let end = start + u64::from(self.lengths.piece_length(piece));
         let files = files_in(&self.metadata.file_infos, start, end).filter(|(_, f)| !f.attrs.padding);
+        let mut there = true;
         for (index, file) in files {
-            // A drive that went away is not a file without its pieces.
             if self.files.length_on_disk(index)?.is_none() {
+                there = false;
                 let have = self
                     .lock_read("file_gone")
                     .get_chunks()?
@@ -227,9 +242,7 @@ impl TorrentStateLive {
                 );
             }
         }
-        // As the full check: what cannot be read is downloaded again.
-        debug!(%piece, "could not be read: {e:#}");
-        Ok(false)
+        Ok(there)
     }
 
     /// The pieces were read. Refused once the torrent is paused.

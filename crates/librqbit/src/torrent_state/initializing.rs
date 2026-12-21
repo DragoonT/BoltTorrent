@@ -8,6 +8,7 @@ use std::{
 use anyhow::Context;
 
 use bitvec::{order::Msb0, slice::BitSlice, vec::BitVec};
+use parking_lot::{Mutex, RwLock};
 use rand::{RngExt, seq::IteratorRandom};
 use size_format::SizeFormatterBinary as SF;
 use tracing::{info, warn};
@@ -27,6 +28,7 @@ const MAX_FASTRESUME_CHECKS: usize = 64;
 use super::{
     ManagedTorrentShared, TorrentMetadata,
     check_progress::CheckProgress,
+    known_first::{Look, NothingKnown},
     on_disk,
     paused::{TorrentStatePaused, size_chosen_files},
     stats::{CheckFiles, CheckPhase, CheckStats},
@@ -45,7 +47,8 @@ pub struct TorrentStateInitializing {
     pub(crate) files: FileStorage,
     pub(crate) shared: Arc<ManagedTorrentShared>,
     pub(crate) metadata: Arc<TorrentMetadata>,
-    pub(crate) only_files: Option<Vec<usize>>,
+    /// As chosen when its check began, or as chosen now while it waits for it.
+    only_files: RwLock<Option<Vec<usize>>>,
     /// BoltTorrent (issue #9): how far the check is, in all and file by file.
     pub(crate) progress: CheckProgress,
     pause_requested: AtomicBool,
@@ -60,8 +63,8 @@ pub struct TorrentStateInitializing {
     verify_on_upload: AtomicBool,
     /// `AddTorrentOptions::saved_bitfield_unchecked` (issue #29).
     unchecked: AtomicBool,
-    /// `AddTorrentOptions::download_before_check` (issue #32), until the first check takes it.
-    known_first: AtomicBool,
+    /// `ManagedTorrent::download_before_check` (issue #32).
+    pub(super) look: Mutex<Look>,
 }
 
 /// The pieces of `have` a sample reads: at least one in each file, and some more.
@@ -111,7 +114,7 @@ impl TorrentStateInitializing {
             progress: CheckProgress::new(metadata.file_infos.len()),
             shared,
             metadata,
-            only_files,
+            only_files: RwLock::new(only_files),
             files,
             pause_requested: AtomicBool::new(false),
             check_running: AtomicBool::new(false),
@@ -120,7 +123,7 @@ impl TorrentStateInitializing {
             nothing_expected: AtomicBool::new(false),
             verify_on_upload: AtomicBool::new(false),
             unchecked: AtomicBool::new(false),
-            known_first: AtomicBool::new(false),
+            look: Mutex::default(),
         }
     }
 
@@ -142,9 +145,52 @@ impl TorrentStateInitializing {
         self.unchecked.store(true, Ordering::Release);
     }
 
-    /// `AddTorrentOptions::download_before_check` (issue #32).
-    pub(crate) fn download_before_check(&self) {
-        self.known_first.store(true, Ordering::Release);
+    /// The files chosen: with these the check runs.
+    pub(crate) fn only_files(&self) -> Option<Vec<usize>> {
+        self.only_files.read().clone()
+    }
+
+    /// Other files are chosen. A check under way goes on with those it began with, and the
+    /// change is made when it ends.
+    pub(crate) fn choose_files(&self, only_files: Vec<usize>) {
+        if self.check_started() {
+            return;
+        }
+        *self.only_files.write() = Some(only_files);
+        let mut look = self.look.lock();
+        if *look == Look::NothingKnown {
+            // Something may be known of these.
+            *look = Look::NotTaken;
+        }
+    }
+
+    /// `ManagedTorrent::download_before_check` (issue #32).
+    pub(crate) fn download_before_check(&self, has_slot: bool) -> bool {
+        let can = if has_slot {
+            !self.check_started() && *self.look.lock() != Look::NotWanted
+        } else {
+            self.may_know_missing()
+        };
+        if can {
+            *self.look.lock() = if has_slot { Look::BeforeFull } else { Look::Only };
+        }
+        can
+    }
+
+    /// `ManagedTorrent::check_all_first`.
+    pub(crate) fn check_all_first(&self) {
+        *self.look.lock() = Look::NotWanted;
+    }
+
+    /// `ManagedTorrent::may_know_missing`.
+    pub(crate) fn may_know_missing(&self) -> bool {
+        !self.check_started()
+            && !matches!(*self.look.lock(), Look::NothingKnown | Look::NotWanted)
+    }
+
+    /// `ManagedTorrent::looks_for_missing`.
+    pub(crate) fn looks_for_missing(&self) -> bool {
+        self.check_started() && *self.look.lock() == Look::Only
     }
 
     /// Whether the next check expects to read nothing: it takes the saved bitfield as it is
@@ -155,7 +201,7 @@ impl TorrentStateInitializing {
         self.trusted.load(Ordering::Acquire)
             || self.nothing_expected.load(Ordering::Acquire)
             || self.verify_on_upload.load(Ordering::Acquire)
-            || self.known_first.load(Ordering::Acquire)
+            || *self.look.lock() == Look::Only
     }
 
     /// BoltTorrent (issue #32): the pieces with a byte on no disk now, looked at file by file
@@ -362,8 +408,12 @@ impl TorrentStateInitializing {
         let verify_on_upload =
             self.verify_on_upload.swap(false, Ordering::AcqRel) && !self.previously_errored;
         self.nothing_expected.store(false, Ordering::Release);
-        let known_first = self.known_first.swap(false, Ordering::AcqRel)
-            && !(session.seed_only || self.shared.options.seed_only);
+        let look = if session.seed_only || self.shared.options.seed_only {
+            Look::NotWanted
+        } else {
+            *self.look.lock()
+        };
+        let only_files = self.only_files();
         let lengths = self.metadata.lengths();
         let expected = lengths.piece_bitfield_bytes();
 
@@ -396,7 +446,7 @@ impl TorrentStateInitializing {
         let selected_pieces = compute_selected_pieces(
             self.metadata.lengths(),
             |idx| {
-                self.only_files
+                only_files
                     .as_ref()
                     .map(|o| o.contains(&idx))
                     .unwrap_or(true)
@@ -459,21 +509,27 @@ impl TorrentStateInitializing {
                 Ok(hp) => Some(hp),
                 Err((mut have_pieces, misfit)) => 'read: {
                     // A disk that did not say what is on it: nothing is known to be missing.
-                    if known_first
-                        && all_asked
-                        && let Some(known) = self
+                    let missing_now = all_asked.then_some(&missing);
+                    if look == Look::Only {
+                        let doubtful = misfit || self.unchecked.load(Ordering::Acquire);
+                        let known = self
                             .known_first(
                                 &*bitv_factory,
                                 &mut have_pieces,
-                                misfit || self.unchecked.load(Ordering::Acquire),
-                                &missing,
+                                doubtful,
+                                missing_now,
                                 &selected_pieces,
                             )
-                            .await
-                            .context("error saving what is known of the files")?
-                    {
-                        unread = Some(known.unread);
-                        break 'read Some(known.have);
+                            .await?;
+                        if let Some(known) = known {
+                            unread = Some(known.unread);
+                            break 'read Some(known.have);
+                        }
+                        // One that does not fit the files is not to be taken for a sound one at
+                        // the next check: this one goes on.
+                        if !misfit {
+                            return Err(NothingKnown.into());
+                        }
                     }
                     if without_slot {
                         _slot = Some(
@@ -485,7 +541,24 @@ impl TorrentStateInitializing {
                                 .context("bug: concurrent init semaphore was closed")?,
                         );
                     }
-                    self.not_trusted(&*bitv_factory, have_pieces, misfit).await
+                    let have_pieces = self.not_trusted(&*bitv_factory, have_pieces, misfit).await;
+                    if have_pieces.is_none() && look == Look::BeforeFull {
+                        // Every piece would be read now, for hours maybe.
+                        let known = self
+                            .known_first(
+                                &*bitv_factory,
+                                &mut None,
+                                true,
+                                missing_now,
+                                &selected_pieces,
+                            )
+                            .await?;
+                        if let Some(known) = known {
+                            unread = Some(known.unread);
+                            break 'read Some(known.have);
+                        }
+                    }
+                    have_pieces
                 }
             };
             match have_pieces {
@@ -554,7 +627,7 @@ impl TorrentStateInitializing {
             .spawner
             .block_in_place_with_semaphore(|| {
                 let chosen = (0..self.metadata.file_infos.len())
-                    .filter(|idx| self.only_files.as_ref().is_none_or(|v| v.contains(idx)))
+                    .filter(|idx| only_files.as_ref().is_none_or(|v| v.contains(idx)))
                     .filter(|idx| !waits || short.contains(idx));
                 size_chosen_files(&self.shared, &self.metadata, &*self.files, chosen);
             })

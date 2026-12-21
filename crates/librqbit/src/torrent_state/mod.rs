@@ -854,12 +854,13 @@ impl ManagedTorrent {
 
                             match check_result {
                                 Ok(mut paused) => {
-                                    if g.only_files != init.only_files
+                                    let began_with = init.only_files();
+                                    if g.only_files != began_with
                                         && let Some(indices) = &g.only_files
                                         && let chosen = indices.iter().copied().collect()
                                         && let Err(error) = paused.update_only_files(
                                             &chosen,
-                                            &newly_chosen(init.only_files.as_deref(), &chosen),
+                                            &newly_chosen(began_with.as_deref(), &chosen),
                                         )
                                     {
                                         g.state = ManagedTorrentState::Error(error);
@@ -869,6 +870,12 @@ impl ManagedTorrent {
                                     g.state = ManagedTorrentState::Paused(paused);
                                     t.state_change_notify.notify_waiters();
                                     _start(&t, peer_rx, paused_now, session, Some(g), token)
+                                }
+                                Err(err) if err.is::<known_first::NothingKnown>() => {
+                                    // Issue #32: it waits for the usual check, as before.
+                                    g.paused = true;
+                                    t.state_change_notify.notify_waiters();
+                                    Ok(())
                                 }
                                 Err(err) => {
                                     if init.is_pause_requested() {
@@ -981,6 +988,50 @@ impl ManagedTorrent {
         matches!(&self.locked.read().state, ManagedTorrentState::Initializing(init) if init.check_started())
     }
 
+    /// BoltTorrent (issue #32): a torrent that waits for its check does not wait for it with the
+    /// pieces known to be missing (a file is not there or too short, or the saved bitfield says
+    /// so). Started next, it goes live with those; the others are neither offered nor asked for
+    /// until `check_rest` has read them.
+    ///
+    /// Without a check slot to have (`has_slot` false) it goes live at once. When no piece is
+    /// known to be missing nothing is read: the torrent waits for its check again, paused
+    /// (`may_know_missing` is false from then on). With one, the usual check begins, and goes over
+    /// to this when it would have to read every piece.
+    ///
+    /// False when the torrent does not wait for a check, or no slot is to be had and it has been
+    /// asked before.
+    pub fn download_before_check(&self, has_slot: bool) -> bool {
+        self.with_state(|s| {
+            matches!(s, ManagedTorrentState::Initializing(i) if i.download_before_check(has_slot))
+        })
+    }
+
+    /// Its files are read, all of them, before anything is downloaded: `download_before_check`
+    /// does nothing from now on.
+    pub fn check_all_first(&self) {
+        self.with_state(|s| {
+            if let ManagedTorrentState::Initializing(i) = s {
+                i.check_all_first();
+            }
+        });
+    }
+
+    /// Whether `download_before_check` without a slot has an answer to find out: the torrent waits
+    /// for its check, and was not looked at before with the files chosen now.
+    pub fn may_know_missing(&self) -> bool {
+        self.with_state(
+            |s| matches!(s, ManagedTorrentState::Initializing(i) if i.may_know_missing()),
+        )
+    }
+
+    /// The start without a check slot `download_before_check` asked for is under way: nothing of
+    /// the files is read.
+    pub fn looks_for_missing(&self) -> bool {
+        self.with_state(
+            |s| matches!(s, ManagedTorrentState::Initializing(i) if i.looks_for_missing()),
+        )
+    }
+
     /// BoltTorrent (issue #32): starts the check of the pieces a live torrent has not read yet
     /// (`TorrentStats::rest`); it waits for one of the session's check slots. False when there
     /// are none, it runs already, or the torrent is not live. A pause ends it.
@@ -990,6 +1041,11 @@ impl ManagedTorrent {
         };
         let this = Arc::downgrade(self);
         live.check_rest(move || this.upgrade().and_then(|t| t.only_files()))
+    }
+
+    /// BoltTorrent (issue #32): what of a live torrent waits for its check (`TorrentStats::rest`).
+    pub fn rest_of_check(&self) -> Option<RestOfCheck> {
+        self.live()?.rest_of_check()
     }
 
     /// BoltTorrent (issue #32): of each file, the bytes in pieces not read yet. Empty when there
@@ -1227,7 +1283,9 @@ impl ManagedTorrent {
         let added = newly_chosen(g.only_files.as_deref(), only_files);
         match &mut g.state {
             // The initializer applies the current selection before entering Paused or Live.
-            ManagedTorrentState::Initializing(_) => {}
+            ManagedTorrentState::Initializing(init) => {
+                init.choose_files(only_files.iter().copied().collect());
+            }
             ManagedTorrentState::Error(_) => {}
             ManagedTorrentState::None => {}
             ManagedTorrentState::Paused(p) => {
