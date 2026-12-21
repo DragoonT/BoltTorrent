@@ -148,6 +148,9 @@ impl Shared {
             running += under_way;
             waiting[at] = waits;
         }
+        // A folder pointed at by hand is read outside the sessions (`relocate.rs`): it starts at
+        // once, as the user asked, and takes a place in the line while it reads.
+        running += self.verifying.lock().len();
         if waiting.iter().all(HashMap::is_empty) {
             return (Vec::new(), running);
         }
@@ -460,6 +463,43 @@ mod tests {
         check_done(&sessions, &seeds[0]).await;
         tick(&engine, &sessions).await;
         assert_eq!(checking(&engine, &sessions), ["d2"]);
+        for s in [&sessions.air, &sessions.intake].into_iter().flatten() {
+            s.stop().await;
+        }
+    }
+
+    /// Issues #14 and #17: a folder pointed at by hand is read at once, outside the sessions, and
+    /// takes a place in the line meanwhile: with one check at a time, the others wait for it.
+    #[tokio::test]
+    async fn a_folder_check_takes_a_place_in_the_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let engine = offline(root);
+        let sh = engine.shared.clone();
+        let sessions = two_sessions(&engine, root, 1).await;
+        let d1 = listed(&engine, root, Kind::Intake, "d1", 1);
+        let pointed = listed(&engine, root, Kind::Intake, "pointed", 2);
+        let bytes = Bytes::from(std::fs::read(&pointed.torrent_file).unwrap());
+        let job = Arc::new(relocate::Verifying {
+            check: librqbit::ReadOnlyCheck::new(bytes, librqbit::NameRules::Utf8, |_, _| None)
+                .unwrap(),
+            files: Vec::new(),
+        });
+        // As `use_folder` holds it: out of its session, its folder being read.
+        sh.moving.lock().insert(pointed.info_hash.clone(), root.join("found"));
+        sh.verifying.lock().insert(pointed.info_hash.clone(), job);
+        {
+            let _guard = sh.op_lock.lock().await;
+            sh.attach(sessions.get(Kind::Intake).unwrap(), &d1, Vec::new(), false)
+                .await;
+        }
+        tick(&engine, &sessions).await;
+        assert_eq!(checking(&engine, &sessions), [] as [&str; 0], "the folder's check first");
+        assert_eq!(state(&engine, &d1), SeedState::CheckWaiting);
+        sh.verifying.lock().remove(&pointed.info_hash);
+        sh.moving.lock().remove(&pointed.info_hash);
+        tick(&engine, &sessions).await;
+        assert_eq!(checking(&engine, &sessions), ["d1"]);
         for s in [&sessions.air, &sessions.intake].into_iter().flatten() {
             s.stop().await;
         }
