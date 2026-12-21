@@ -412,6 +412,8 @@ pub fn preferences(state: &AppState) -> Map<String, Value> {
         "encryption": encryption_number(s.intake_encryption),
         "anonymous_mode": net.anonymous,
         "max_active_checking_torrents": s.behaviour.max_checking,
+        // Issue #21: seed at once, each piece hashed before its first upload.
+        "bolttorrent_verify_on_upload": s.behaviour.verify_on_upload,
         "queueing_enabled": true,
         "max_active_downloads": if s.max_active_downloads >= ANY_DOWNLOADS {
             -1
@@ -1127,14 +1129,23 @@ async fn set_preferences_now(ctx: &mut Ctx<'_>) -> ApiResult {
     }
 
     // ---- queue and share limits
-    if let Some(n) = j.i64("max_active_checking_torrents")
-        && j.changed("max_active_checking_torrents")
-    {
-        // -1 (qBittorrent's "no limit") and anything above are the most BoltTorrent runs.
-        let most = bolttorrent_core::behaviour::MAX_CHECKING;
+    let checking = j
+        .i64("max_active_checking_torrents")
+        .filter(|_| j.changed("max_active_checking_torrents"));
+    let on_upload = j.bool("bolttorrent_verify_on_upload");
+    if checking.is_some() || on_upload.is_some() {
         let mut b = s.behaviour.clone();
-        b.max_checking = u32::try_from(n).map_or(most, |n| n.clamp(1, most));
-        engine.set_behaviour(b).await.map_err(err)?;
+        if let Some(n) = checking {
+            // -1 (qBittorrent's "no limit") and anything above are the most BoltTorrent runs.
+            let most = bolttorrent_core::behaviour::MAX_CHECKING;
+            b.max_checking = u32::try_from(n).map_or(most, |n| n.clamp(1, most));
+        }
+        if let Some(on) = on_upload {
+            b.verify_on_upload = on;
+        }
+        if b != s.behaviour {
+            engine.set_behaviour(b).await.map_err(err)?;
+        }
     }
     if let Some(n) = j.i64("max_active_downloads")
         && j.changed("max_active_downloads")

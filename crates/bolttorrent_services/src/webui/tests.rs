@@ -948,6 +948,14 @@ async fn add_list_filter_sync_and_change_torrents() {
         assert_eq!(s.behaviour.max_checking, kept, "{sent}");
         assert_eq!(t.json("app/preferences").await["max_active_checking_torrents"], kept);
     }
+    // Issue #21: seeding at once with each piece checked on its first upload, off by default;
+    // sent with the checks at once, both are kept.
+    assert_eq!(prefs["bolttorrent_verify_on_upload"], false);
+    let json = r#"{"bolttorrent_verify_on_upload": true, "max_active_checking_torrents": 2}"#;
+    assert_eq!(t.post("app/setPreferences", &[("json", json)]).await.0, 200);
+    let b = t.state.engine.snapshot().settings.behaviour.clone();
+    assert!(b.verify_on_upload && b.max_checking == 2);
+    assert_eq!(t.json("app/preferences").await["bolttorrent_verify_on_upload"], true);
 
     // removed torrents show up as removed in the next delta
     let before = t.json("sync/maindata?rid=0").await["rid"].as_u64().unwrap();

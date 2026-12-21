@@ -33,6 +33,9 @@ items into the signed update file. -->
   match, the one higher in the list wins; the arrow beside a category moves it up.
 - A torrent's Options say when a share limit or the action at it comes from its category.
 - The add dialog picks the category whose name rules the torrent matches. You can still choose another one or none.
+- New option in Settings → Advanced → Checking files: “Seed at once, check each piece on its first upload”. Downloads
+  with saved check data start seeding without reading their files, and each piece is checked before it is first sent.
+  A damaged piece is never sent, and its torrent is checked again in full. Off by default; also in the Web API.
 
 ### Fixed
 
