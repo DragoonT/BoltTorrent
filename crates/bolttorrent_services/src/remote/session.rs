@@ -399,7 +399,7 @@ impl Session {
             return Err(RemoteFault::ProxyLogin);
         }
         if self.auth == RemoteAuth::Key {
-            return Err(RemoteFault::WrongKey);
+            return Err(self.host_refused().await.unwrap_or(RemoteFault::WrongKey));
         }
         if self.secret.is_none() {
             return Err(self.host_refused().await.unwrap_or(RemoteFault::NoSecret));
