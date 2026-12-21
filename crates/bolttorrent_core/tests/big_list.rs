@@ -8,7 +8,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use bolttorrent_core::{Config, Engine, IntakeLink, Kind, SeedState, store::Seed, store::Store};
+use bolttorrent_core::{
+    Config, EncryptionMode, Engine, IntakeLink, Kind, SeedState, StartupStep, store::Seed,
+    store::Store,
+};
 use common::*;
 use librqbit::{CreateTorrentOptions, create_torrent, spawn_utils::BlockingSpawner};
 use tokio::runtime::Handle;
@@ -120,6 +123,55 @@ fn unloaded(engine: &Engine) -> usize {
         .count()
 }
 
+/// How many downloads a big test makes: `n`, or `BOLT_BIG_LIST` for a measurement.
+fn list_size(n: usize) -> usize {
+    std::env::var("BOLT_BIG_LIST")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(n)
+}
+
+/// Waits for the download session to come up, and says whether its list was still going in
+/// then (on a fast disk a small list may be in before it is seen).
+async fn up_while_loading(engine: &Engine) -> bool {
+    let end = Instant::now() + Duration::from_secs(60);
+    while Instant::now() < end {
+        let snap = engine.snapshot();
+        if snap.intake_link.is_up() {
+            return snap.startup.as_ref().is_some_and(|s| s.step == StartupStep::Loading);
+        }
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    panic!("the download session did not come up");
+}
+
+/// Waits until the whole list is in, looking all the while that the queue gives its places (3)
+/// to no more downloads, and that no download has an error (one attached twice would have one).
+/// Returns how many places were taken at most.
+async fn loaded_with_the_queue_kept(engine: &Engine, but: &[&str]) -> usize {
+    let mut most = 0;
+    let end = Instant::now() + Duration::from_secs(120);
+    loop {
+        let snap = engine.snapshot();
+        let intake = snap.torrents.iter().filter(|r| r.kind == Kind::Intake);
+        let places = intake
+            .clone()
+            .filter(|r| !r.finished && !r.forced && r.state == SeedState::Downloading)
+            .count();
+        most = most.max(places);
+        assert!(places <= 3, "{places} downloads have a place of 3");
+        for r in intake.clone().filter(|r| !but.contains(&r.info_hash.as_str())) {
+            assert_eq!(r.error, None, "{}", r.name);
+        }
+        let loading = snap.startup.as_ref().is_some_and(|s| s.step != StartupStep::Checking);
+        if snap.intake_link.is_up() && !loading && unloaded(engine) == 0 {
+            return most;
+        }
+        assert!(Instant::now() < end, "the list did not load");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
 /// How long a start of a list of 400 takes to come alive: the session up, a command answered,
 /// the first seed, the whole list loaded. Printed for the record; the asserts are loose.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -127,14 +179,14 @@ async fn a_long_list_comes_alive_before_it_is_loaded() {
     init_logs();
     let tmp = tempfile::tempdir().unwrap();
     let downloads = tmp.path().join("downloads");
-    const N: usize = 400;
-    let made = make_many(&downloads, N, 3, |i| i % 5 != 0).await;
+    let n = list_size(400);
+    let made = make_many(&downloads, n, 3, |i| i % 5 != 0).await;
     let cfg = test_config(tmp.path());
     write_list(&cfg, &made, |i| i % 5 != 0);
 
     let began = Instant::now();
     let engine = start(&cfg);
-    let probe = made[N - 1].hash.clone();
+    let probe = made[n - 1].hash.clone();
     let command = {
         let engine = engine.clone();
         tokio::spawn(async move {
@@ -168,7 +220,7 @@ async fn a_long_list_comes_alive_before_it_is_loaded() {
     }
     let command = command.await.unwrap();
     eprintln!(
-        "list of {N}: session up {up:?}, a command answered {command:?}, first seed {first_seed:?}, all loaded {loaded:?}"
+        "list of {n}: session up {up:?}, a command answered {command:?}, first seed {first_seed:?}, all loaded {loaded:?}"
     );
     assert!(loaded.is_some() && first_seed.is_some());
     engine.shutdown().await;
@@ -215,5 +267,161 @@ async fn downloads_of_many_files_load_with_few_looks_at_the_disk() {
     for m in &made {
         assert_ne!(row(&engine, &m.hash).state, SeedState::Error, "{}", m.name);
     }
+    engine.shutdown().await;
+}
+
+/// Commands on downloads the start has not loaded yet (issue #11): a pause, a recheck, a
+/// removal and a force start all do what they say, a command that needs the torrent itself says
+/// it waits, the queue keeps its places, and nothing is attached twice.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn commands_work_while_a_long_list_loads() {
+    init_logs();
+    let tmp = tempfile::tempdir().unwrap();
+    let downloads = tmp.path().join("downloads");
+    let n = list_size(300);
+    let made = make_many(&downloads, n, 3, |i| i % 5 != 0).await;
+    let cfg = test_config(tmp.path());
+    write_list(&cfg, &made, |i| i % 5 != 0);
+    // Unfinished, at the end of the queue: these load last.
+    let [paused, rechecked, removed, forced, asked] =
+        [5, 10, 15, 20, 25].map(|k| &made[n - k].hash);
+
+    let began = Instant::now();
+    let engine = start(&cfg);
+    let mid_load = up_while_loading(&engine).await;
+    let waiting: Vec<bool> = [paused, rechecked, removed, forced, asked]
+        .iter()
+        .map(|h| row(&engine, h).state == SeedState::LoadWaiting)
+        .collect();
+    engine.set_paused(paused, true).await.unwrap();
+    engine.recheck(rechecked).await.unwrap();
+    engine.remove(removed, false).await.unwrap();
+    engine.set_forced(forced, true).await.unwrap();
+    if let Err(e) = engine.add_peers(asked, vec!["127.0.0.1:9".parse().unwrap()]).await {
+        assert!(format!("{e:#}").contains("waits for its turn to load"), "{e:#}");
+    }
+    let answered = began.elapsed();
+    let most = loaded_with_the_queue_kept(&engine, &[]).await;
+    eprintln!(
+        "list of {n}: up while loading {mid_load}, not loaded at the commands {waiting:?}, all answered {answered:?}, all loaded {:?}, queue places taken {most}",
+        began.elapsed()
+    );
+
+    let snap = engine.snapshot();
+    assert_eq!(snap.torrents.len(), n - 1);
+    assert!(snap.torrents.iter().all(|r| r.info_hash != *removed));
+    assert_eq!(row(&engine, paused).state, SeedState::Paused);
+    assert!(row(&engine, forced).forced);
+    wait_until("the recheck is over", 30, || {
+        let state = row(&engine, rechecked).state;
+        !matches!(state, SeedState::Checking { .. } | SeedState::CheckWaiting)
+    })
+    .await;
+    assert_eq!(row(&engine, rechecked).error, None);
+    engine.shutdown().await;
+}
+
+/// The download session restarted while its list loads (a network setting changed): the load
+/// for the old session stops, the new one takes the whole list, and every download goes in once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_restart_while_a_long_list_loads_loads_each_once() {
+    init_logs();
+    let tmp = tempfile::tempdir().unwrap();
+    let downloads = tmp.path().join("downloads");
+    let n = list_size(300);
+    let made = make_many(&downloads, n, 3, |i| i % 5 != 0).await;
+    let cfg = test_config(tmp.path());
+    write_list(&cfg, &made, |i| i % 5 != 0);
+
+    let engine = start(&cfg);
+    let mid_load = up_while_loading(&engine).await;
+    let restarted = Instant::now();
+    engine
+        .set_encryption(Kind::Intake, EncryptionMode::Require)
+        .await
+        .unwrap();
+    let most = loaded_with_the_queue_kept(&engine, &[]).await;
+    eprintln!(
+        "list of {n}: restarted while loading {mid_load}, loaded again in {:?}, queue places taken {most}",
+        restarted.elapsed()
+    );
+    let snap = engine.snapshot();
+    assert_eq!(snap.settings.intake_encryption, EncryptionMode::Require);
+    assert_eq!(snap.torrents.len(), n);
+    assert!(snap.torrents.iter().all(|r| r.error.is_none()));
+    engine.shutdown().await;
+}
+
+/// Air and the downloads keep apart while a long list loads (issue #11): Air may not take the
+/// files of a download that is not loaded yet, a download whose files Air seeds is kept out, and
+/// a release of Air's own goes on as usual.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn air_and_a_loading_list_keep_apart() {
+    init_logs();
+    let tmp = tempfile::tempdir().unwrap();
+    let downloads = tmp.path().join("downloads");
+    let n = list_size(300);
+    let made = make_many(&downloads, n, 3, |_| true).await;
+    let cfg = test_config(tmp.path());
+    write_list(&cfg, &made, |_| true);
+    // Another torrent of the same files: Air seeds the files of one download already, and
+    // tries to take those of another while the list loads.
+    let spawner = BlockingSpawner::new(2);
+    let other = |m: &Made| {
+        let folder = m.folder.clone();
+        let spawner = &spawner;
+        async move {
+            let created = create_torrent(
+                &folder,
+                CreateTorrentOptions {
+                    piece_length: Some(32 * 1024),
+                    ..Default::default()
+                },
+                spawner,
+            )
+            .await
+            .unwrap();
+            (created.as_info().info_hash.as_string(), created.as_bytes().unwrap().to_vec())
+        }
+    };
+    let (seeded, seeded_bytes) = other(&made[n - 2]).await;
+    let (taken, taken_bytes) = other(&made[n - 1]).await;
+    {
+        let data = cfg.data_dir();
+        let file = data.join("torrents").join(format!("{seeded}.torrent"));
+        std::fs::write(&file, &seeded_bytes).unwrap();
+        let mut store = Store::load(data.join("seeds.json")).unwrap();
+        store.seeds.push(Seed {
+            info_hash: seeded.clone(),
+            name: made[n - 2].name.clone(),
+            folder: made[n - 2].folder.clone(),
+            torrent_file: file,
+            kind: Kind::Air,
+            ..Default::default()
+        });
+        store.save().unwrap();
+    }
+    let taken_file = tmp.path().join("taken.torrent");
+    std::fs::write(&taken_file, &taken_bytes).unwrap();
+    let tracker = FakeTracker::start().await;
+    let release = make_release(&tmp.path().join("air"), &tracker.url()).await;
+    let release_file = write_torrent(tmp.path(), &release);
+
+    let engine = start(&cfg);
+    let mid_load = up_while_loading(&engine).await;
+    let waited = row(&engine, &made[n - 1].hash).state == SeedState::LoadWaiting;
+    let error = engine.add(&taken_file, &downloads).await.unwrap_err();
+    assert!(format!("{error:#}").contains("belongs to the download"), "{error:#}");
+    engine.add(&release_file, &release.parent).await.unwrap();
+    let kept_out = made[n - 2].hash.as_str();
+    loaded_with_the_queue_kept(&engine, &[kept_out]).await;
+    eprintln!("list of {n}: Air tried while loading {mid_load}, its download waited then {waited}");
+
+    let error = row(&engine, kept_out).error.unwrap_or_default();
+    assert!(error.contains("being seeded in Air"), "{error}");
+    assert_eq!(row(&engine, &made[n - 1].hash).error, None);
+    assert!(engine.snapshot().torrents.iter().all(|r| r.info_hash != taken));
+    assert_eq!(row(&engine, &seeded).error, None);
+    assert_eq!(row(&engine, &release.info_hash).error, None);
     engine.shutdown().await;
 }
