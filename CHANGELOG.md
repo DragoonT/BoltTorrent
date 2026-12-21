@@ -71,6 +71,8 @@ items into the signed update file. -->
 - Importing from qBittorrent keeps the pieces qBittorrent already had of an unfinished torrent, so they are not
   downloaded again. They are saved at once, even before downloading starts, and a restart does not lose them. A
   sample of them is checked first, and the whole torrent if one does not match or a file is missing.
+- The Web API's `torrents/trackers` gives full tracker addresses, as qBittorrent does, so a script can send them
+  back to `editTracker` and `removeTrackers`. The window, the logs and the built-in web page still hide the keys.
 
 ## 2.5.0 — 2026-12-21
 

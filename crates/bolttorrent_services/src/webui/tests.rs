@@ -1504,10 +1504,12 @@ async fn tracker_edits_use_full_urls_and_only_unambiguous_masks() {
     let original = engine.trackers(&hash).unwrap();
     assert_eq!(original.len(), 2);
     assert_ne!(original[0].id, original[1].id);
-    let shown = t.json(&format!("torrents/trackers?hash={hash}")).await;
-    assert_eq!(shown[3]["url"], mask);
-    assert_eq!(shown[4]["url"], mask);
-    assert!(!shown.to_string().contains("PRIVATE_"));
+    // Issue #28: the API gives the whole address, as qBittorrent does, so a client can send it
+    // back; the masked form comes along for a page that shows it.
+    let listed = t.json(&format!("torrents/trackers?hash={hash}")).await;
+    assert_eq!((listed[3]["url"].as_str(), listed[4]["url"].as_str()), (Some(a), Some(b)));
+    assert_eq!(listed[3]["bolttorrent_masked_url"], mask);
+    assert_eq!(listed[4]["bolttorrent_masked_url"], mask);
 
     // Neither guessing a passkey nor passing the shared mask can change either entry.
     // A duplicate destination or a masked replacement must leave the original intact too.

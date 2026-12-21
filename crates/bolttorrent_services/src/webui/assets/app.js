@@ -585,7 +585,8 @@ async function trackers(hash, pane) {
   pane.append(el("table", {},
     el("thead", {}, el("tr", {}, [t("url"), t("tier"), t("status"), t("seeds"), t("leechers"), t("msg")].map((h) => el("th", {}, h)))),
     el("tbody", {}, list.map((r) => el("tr", {},
-      el("td", {}, r.url), el("td", { class: "num" }, r.tier < 0 ? "" : r.tier),
+      // The page shows the masked address: a personal key stays off the screen.
+      el("td", {}, r.bolttorrent_masked_url || r.url), el("td", { class: "num" }, r.tier < 0 ? "" : r.tier),
       el("td", {}, ["—", "…", "✓", "…", "✗", "✗", "✗"][r.status] || ""),
       el("td", { class: "num" }, r.num_seeds < 0 ? "" : r.num_seeds),
       el("td", { class: "num" }, r.num_leeches < 0 ? "" : r.num_leeches),

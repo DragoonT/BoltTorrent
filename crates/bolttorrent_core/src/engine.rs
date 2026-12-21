@@ -1451,6 +1451,15 @@ impl Engine {
             .collect())
     }
 
+    /// The same list with the addresses whole, personal keys and all (issue #28): only for the
+    /// Web API's `torrents/trackers`, behind its login, where a client must be able to send an
+    /// address back. Never for the window, a log or an event.
+    pub fn tracker_urls(&self, hash: &str) -> anyhow::Result<Vec<TrackerEntry>> {
+        let seed = self.shared.seed(hash)?;
+        let meta = self.shared.metainfo(hash)?;
+        Ok(effective_trackers(&seed, &meta))
+    }
+
     /// Adds announce URLs (http, https, udp) to the torrent, each in a tier of its own.
     pub fn add_trackers(
         &self,

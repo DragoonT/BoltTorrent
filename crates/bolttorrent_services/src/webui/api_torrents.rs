@@ -779,7 +779,11 @@ fn trackers(ctx: &Ctx) -> ApiResult {
         pseudo("** [PeX] **", true),
         pseudo("** [LSD] **", lsd),
     ];
-    for row in ctx.state.engine.trackers(&t.info_hash).unwrap_or_default() {
+    // Issue #28: the whole address, as qBittorrent gives it: a client sends it back to
+    // `editTracker` and `removeTrackers`. The API needs a login; the window, the logs and the
+    // events keep showing the masked form, and so does the built-in page
+    // (`bolttorrent_masked_url`).
+    for row in ctx.state.engine.tracker_urls(&t.info_hash).unwrap_or_default() {
         let host = bolttorrent_core::status::host_of(&row.url);
         let live = t.trackers.iter().find(|x| x.host == host);
         let status = match live {
@@ -792,10 +796,14 @@ fn trackers(ctx: &Ctx) -> ApiResult {
         let leeches = live.and_then(|l| l.leechers).map_or(-1, i64::from);
         let next = live.and_then(|l| l.next_announce_secs).unwrap_or(0);
         out.push(json!({
+            "bolttorrent_masked_url": bolttorrent_core::status::sanitize(&row.url),
             "url": row.url,
             "status": status,
             "tier": row.tier,
-            "msg": live.and_then(|l| l.error.clone()).unwrap_or_default(),
+            // qBittorrent's message: the error, else the warning of a tracker that answered.
+            "msg": live
+                .and_then(|l| l.error.clone().or_else(|| l.warning.clone()))
+                .unwrap_or_default(),
             "num_peers": if seeds < 0 { -1 } else { seeds + leeches.max(0) },
             "num_seeds": seeds,
             "num_leeches": leeches,

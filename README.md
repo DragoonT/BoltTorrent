@@ -552,9 +552,11 @@ On a Mac it is ⌘ instead of Ctrl, ⌥ instead of Alt and ⌫ instead of Del. Q
 The **Web UI** (Settings → Access) speaks qBittorrent's WebAPI v2, so qBittorrent clients and tools
 connect to it as they would to qBittorrent 5.3.1; it also has a built-in page of its own.
 
-`torrents/trackers` masks personal keys in tracker URLs. Send the full address in `origUrl` (or `url`) for
-`torrents/editTracker` and in `urls` for `torrents/removeTrackers`. A masked address works only if it identifies
-one tracker on each matching torrent. An ambiguous address returns HTTP 409. Use a full URL for `newUrl`.
+`torrents/trackers` returns full tracker URLs with personal keys, as qBittorrent does, so a client can send
+them back. The window, the logs and the built-in page show them masked (`bolttorrent_masked_url`). Send the full
+address in `origUrl` (or `url`) for `torrents/editTracker` and in `urls` for `torrents/removeTrackers`. A masked
+address works only if it identifies one tracker on each matching torrent. An ambiguous address returns HTTP 409.
+Use a full URL for `newUrl`.
 
 `POST torrents/replaceTrackers` with `hashes` (or `all`), `from` and `to` replaces the start of tracker URLs in
 many torrents at once and keeps the rest of each URL with its key, e.g. `from=http://tracker.example` and
