@@ -49,6 +49,8 @@ mod webseed;
 mod i2p_pex;
 pub(crate) mod choke;
 mod upload_queue;
+#[cfg(test)]
+mod upload_integrity;
 
 use std::{
     borrow::Cow,
@@ -1635,6 +1637,9 @@ impl PeerConnectionHandler for &'_ PeerHandler {
     }
 
     fn read_chunk(&self, chunk: &ChunkInfo, buf: &mut [u8]) -> anyhow::Result<()> {
+        // The request may have waited in either upload queue. Check our current bitfield
+        // again, releasing the state lock before the disk read.
+        self.ensure_upload_ready(chunk)?;
         self.state.file_ops().read_chunk(self.addr, chunk, buf)
     }
 
@@ -2056,6 +2061,18 @@ impl PeerHandler {
         result
     }
 
+    fn ensure_upload_ready(&self, chunk: &ChunkInfo) -> anyhow::Result<()> {
+        if !self
+            .state
+            .lock_read("is_chunk_ready_to_upload")
+            .get_chunks()?
+            .is_chunk_ready_to_upload(chunk)
+        {
+            bail!("got request for a chunk that is not ready to upload. chunk {chunk:?}");
+        }
+        Ok(())
+    }
+
     fn on_download_request(&self, request: Request) -> anyhow::Result<()> {
         if self.state.torrent().options.disable_upload() {
             anyhow::bail!("upload disabled, but peer requested a piece")
@@ -2085,17 +2102,7 @@ impl PeerHandler {
             }
         };
 
-        if !self
-            .state
-            .lock_read("is_chunk_ready_to_upload")
-            .get_chunks()?
-            .is_chunk_ready_to_upload(&chunk_info)
-        {
-            anyhow::bail!(
-                "got request for a chunk that is not ready to upload. chunk {:?}",
-                chunk_info
-            );
-        }
+        self.ensure_upload_ready(&chunk_info)?;
 
         // BoltTorrent upload slots: a choked peer's requests are dropped (BEP 3). Without the
         // fast extension (BEP 6, not negotiated by this client) there is no reject message.
