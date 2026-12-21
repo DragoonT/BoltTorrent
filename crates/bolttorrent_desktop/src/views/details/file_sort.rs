@@ -132,6 +132,7 @@ mod tests {
             have_bytes: have,
             included: true,
             priority: if high { Priority::High } else { Priority::Normal },
+            folder: None,
         }
     }
 
