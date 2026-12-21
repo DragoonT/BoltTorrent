@@ -705,6 +705,104 @@ const SAYS: &[(&str, &str)] = &[
         "the plugin didn't finish in {} s",
         "плагин не ответил за {} с",
     ),
+    // ---- "Delete from disk…" of single files (issue #34). At the end: a few
+    // start with what they carry, and would take the messages above
+    ("Nothing was deleted", "Ничего не удалено"),
+    (
+        "Air seeds your own files and never deletes one",
+        "Эфир раздаёт ваши собственные файлы и никогда их не удаляет",
+    ),
+    ("Choose the files to delete", "Выберите файлы, которые нужно удалить"),
+    ("There is no file {} in this torrent", "Файла {} в этой раздаче нет"),
+    ("These files are deleted already", "Эти файлы уже удалены"),
+    (
+        "At least one file must stay. To delete all of them, remove the torrent with its files",
+        "Хотя бы один файл должен остаться. Чтобы удалить все, уберите раздачу вместе с файлами",
+    ),
+    ("None of these files is on the disk", "Этих файлов нет на диске"),
+    ("{} is a file of \"{}\" too", "{} нужен ещё и раздаче «{}»"),
+    ("{} is a file of \"{}\" now", "{} теперь принадлежит раздаче «{}»"),
+    ("{} is not a plain file", "{} — не обычный файл"),
+    ("{} is larger than the torrent says", "{} больше, чем указано в торренте"),
+    (
+        "Both {} and {} exist. Move one of them away first",
+        "На диске есть и {}, и {}. Сначала уберите один из них",
+    ),
+    (
+        "{} cannot be deleted now. Close the program that has it open and try again",
+        "{} сейчас не удалить. Закройте программу, в которой он открыт, и повторите",
+    ),
+    ("{} is gone", "{} пропал"),
+    ("{} changed meanwhile. Try again", "{} за это время изменился. Попробуйте снова"),
+    (
+        "The files that stay need {} of these, and the drive has no room for a copy of that",
+        "Остающимся файлам нужны {} из удаляемых, а для копии на диске нет места",
+    ),
+    (
+        "{} is not on the disk, although the list has parts of it. Check the files first",
+        "{} нет на диске, хотя в списке он отмечен как скачанный. Сначала проверьте файлы",
+    ),
+    (
+        "A part these files share with one that stays is damaged on the disk. Check the files first",
+        "Кусок, общий с остающимся файлом, повреждён на диске. Сначала проверьте файлы",
+    ),
+    (
+        "Files of this download are being deleted. Wait until that is done",
+        "Файлы этой загрузки сейчас удаляются. Дождитесь конца",
+    ),
+    (
+        "A deletion of its files is not finished. Connect their drive and check the files",
+        "Удаление её файлов не закончено. Подключите их диск и проверьте файлы",
+    ),
+    (
+        "The deletion of its files is not finished. Is the drive of {} connected?",
+        "Удаление её файлов не закончено. Подключён ли диск с {}?",
+    ),
+    (
+        "A move of its files is not finished yet. Try again when it is done",
+        "Перенос её файлов ещё не закончен. Повторите, когда закончится",
+    ),
+    (
+        "Its files were never checked. Check them first",
+        "Её файлы ещё ни разу не проверялись. Сначала проверьте их",
+    ),
+    (
+        "Its files are being checked. Try again when that is done",
+        "Её файлы проверяются. Повторите, когда проверка закончится",
+    ),
+    (
+        "The torrent stopped with an error. Check its files first",
+        "Раздача остановилась с ошибкой. Сначала проверьте её файлы",
+    ),
+    ("Could not look at the files of the torrent", "Не удалось посмотреть файлы раздачи"),
+    (
+        "Could not stop the torrent to change its files. Try again",
+        "Не удалось остановить раздачу, чтобы изменить её файлы. Попробуйте снова",
+    ),
+    (
+        "Could not note what is being deleted, so nothing was",
+        "Не удалось записать, что удаляется, поэтому ничего не удалено",
+    ),
+    (
+        "Could not keep the part of {} the other files need",
+        "Не удалось сохранить часть {}, нужную остальным файлам",
+    ),
+    ("Could not check {}", "Не удалось проверить {}"),
+    ("Files deleted from the disk", "Удалено файлов с\u{a0}диска"),
+    ("the file was deleted from the disk", "файл удалён с\u{a0}диска"),
+    ("{} was deleted from the disk", "{} удалён с\u{a0}диска"),
+    ("the file got shorter meanwhile", "файл за это время стал короче"),
+    ("what was kept of it is not all there", "сохранённая часть файла неполная"),
+    (
+        "{} is on the disk already and is not the file that was deleted. Move it away first",
+        "{} уже есть на диске, и это не тот файл, что был удалён. Сначала уберите его",
+    ),
+    ("Could not bring {} back", "Не удалось вернуть {}"),
+    (
+        "A deleted file was on its way back. Is the drive of {} connected?",
+        "Удалённый файл возвращался в раздачу. Подключён ли диск с {}?",
+    ),
+    ("The files of \"{}\" are not known", "Файлы раздачи «{}» неизвестны"),
 ];
 
 /// `s` by a pattern of `SAYS`: what it has in place of the `{}`s, if it is that message.

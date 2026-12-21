@@ -191,7 +191,7 @@ pub struct Torrent {
 pub use bolttorrent_core::{CheckPhase, CheckRow, CheckingFile, FileCheck};
 
 /// "Use existing folder…" (issue #14): a first look at a folder, and what its check found.
-pub use bolttorrent_core::{FolderLook, FoundFiles};
+pub use bolttorrent_core::{DeletedFiles, FileDeletion, FolderLook, FoundFiles};
 
 /// Share limits, queue extras and rate-limit rules: the engine's own types.
 pub use bolttorrent_core::{
@@ -672,6 +672,8 @@ pub struct FileRow {
     pub folder: Option<String>,
     /// Where the check of the files is with it; None when no check is on (issue #9).
     pub check: Option<FileCheck>,
+    /// "Delete from disk…" took it: it comes back when it is ticked (issue #34).
+    pub deleted: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]

@@ -65,6 +65,8 @@ mod settings;
 mod stats;
 /// Issues #36 and #28: the tracker column in both looks, «Заменить адрес трекера».
 mod trackers;
+/// Issue #34: files deleted from the disk, the torrent seeding the rest.
+mod delete_files;
 
 /// The text boxes made so far, in the order they were made.
 #[derive(Clone, Default)]

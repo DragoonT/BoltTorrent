@@ -8,9 +8,9 @@ use std::{
 use anyhow::{Context, Result, anyhow};
 use bolttorrent_core::{
     AdapterRow, AddRequest, Batch, Category, ChartSpan, CreateRequest, Created, DailyArchive,
-    DayTotals, EncryptionMode, EngineOptions, Event, FilePriority, FileRow, History, Kind,
-    PeerDetail, Preview, SessionStats, Snapshot, Source, SpeedMode, TorrentInfo, TorrentMeta,
-    TrackerListRow, UploadDays, WindowShare,
+    DayTotals, DeletedFiles, EncryptionMode, EngineOptions, Event, FileDeletion, FilePriority,
+    FileRow, History, Kind, PeerDetail, Preview, SessionStats, Snapshot, Source, SpeedMode,
+    TorrentInfo, TorrentMeta, TrackerListRow, UploadDays, WindowShare,
 };
 
 use crate::{AppSettings, LogLine, Services, automation, sys};
@@ -327,6 +327,17 @@ impl Services {
             .engine
             .set_file_priority(hash, indices, priority)
             .await
+    }
+
+    /// "Delete from disk" of files of a download as it would be done now (issue #34): nothing
+    /// is changed.
+    pub async fn file_deletion(&self, hash: &str, indices: Vec<usize>) -> Result<FileDeletion> {
+        self.state.engine.file_deletion(hash, indices).await
+    }
+
+    /// Deletes files of a download from the disk and downloads them no more; the rest is seeded.
+    pub async fn delete_files(&self, hash: &str, indices: Vec<usize>) -> Result<DeletedFiles> {
+        self.state.engine.delete_files(hash, indices, true).await
     }
 
     pub fn trackers(&self, hash: &str) -> Result<Vec<TrackerListRow>> {

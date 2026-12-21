@@ -38,7 +38,7 @@ fn engine(w: &mut Win, hash: &str) -> Torrent {
 }
 
 /// Opens Classic's pane on `tab` for the first torrent that is `like` this.
-fn pane(w: &mut Win, tab: PaneTab, like: impl Fn(&Torrent) -> bool) -> Torrent {
+pub(super) fn pane(w: &mut Win, tab: PaneTab, like: impl Fn(&Torrent) -> bool) -> Torrent {
     let t = w.read(|m| {
         let s = m.snap.as_ref().unwrap();
         s.torrents.iter().find(|t| like(t)).unwrap().clone()
@@ -55,7 +55,7 @@ fn pane(w: &mut Win, tab: PaneTab, like: impl Fn(&Torrent) -> bool) -> Torrent {
 }
 
 /// Opens Tablo's details (the column on the right, as high as the window) on `tab`.
-fn column(w: &mut Win, tab: DetailsTab, like: impl Fn(&Torrent) -> bool) -> Torrent {
+pub(super) fn column(w: &mut Win, tab: DetailsTab, like: impl Fn(&Torrent) -> bool) -> Torrent {
     let t = w.read(|m| {
         let s = m.snap.as_ref().unwrap();
         s.torrents.iter().find(|t| like(t)).unwrap().clone()
@@ -596,7 +596,7 @@ fn checks(cx: &mut TestAppContext, look: Look, lang: Lang, width: f32) -> Win {
     w
 }
 
-fn bounds(w: &mut Win, selector: String) -> Option<gpui_kit::Bounds<gpui_kit::Pixels>> {
+pub(super) fn bounds(w: &mut Win, selector: String) -> Option<gpui_kit::Bounds<gpui_kit::Pixels>> {
     let selector: &'static str = Box::leak(selector.into_boxed_str());
     w.settle();
     w.cx.debug_bounds(selector)

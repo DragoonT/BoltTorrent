@@ -684,6 +684,7 @@ impl DetailsView {
                     cx.notify();
                 } else if !this.close_peer_menu(cx)
                     && !this.close_comment_menu(cx)
+                    && !this.close_file_menu(cx)
                     && !this.esc_in_field(window, cx)
                 {
                     cx.propagate();

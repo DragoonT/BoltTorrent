@@ -8,6 +8,7 @@
 
 mod comment;
 mod copy_path;
+mod delete_files;
 mod file_sort;
 mod files;
 pub(crate) mod journal;
@@ -1753,6 +1754,7 @@ impl Render for DetailsView {
                     cx.notify();
                 } else if !this.close_peer_menu(cx)
                     && !this.close_comment_menu(cx)
+                    && !this.close_file_menu(cx)
                     && !this.esc_in_field(window, cx)
                 {
                     cx.propagate();

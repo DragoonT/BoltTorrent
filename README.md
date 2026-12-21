@@ -132,7 +132,8 @@ rearranged.
 
 **Downloading and seeding**
 
-- Per file: skip, normal or high priority; pick files by mask (`*.mkv`, `episode 0?` or `/regex/`)
+- Per file: skip, normal or high priority; pick files by mask (`*.mkv`, `episode 0?` or `/regex/`); delete
+  single files from the disk and keep seeding the rest
 - Per torrent: upload, download and peer limits, force start past the queue, its own name in the list, a
   category and tags, its trackers (add, remove, announce now), moving its files, the magnet link, and
   super seeding (BEP 16)

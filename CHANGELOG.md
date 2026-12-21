@@ -49,6 +49,11 @@ items into the signed update file. -->
 - “Replace tracker address…” in the torrent menu changes the start of the tracker addresses of all selected
   torrents at once, for example from `http://` to `https://`, and keeps each torrent's own key. The list is saved once.
   The Web API has the same call, `torrents/replaceTrackers`.
+- You can delete some files of a torrent from the disk and keep seeding the rest. Right-click a file or a folder in
+  the torrent's file list and choose “Delete from disk…”, or untick files and press the button that appears beside
+  Apply. BoltTorrent asks first and says how much space this frees. The files go to the Recycle Bin (the Trash on a
+  Mac) if Settings send removed files there. Pieces that a deleted file shares with the files you keep stay in a small
+  hidden folder, so the rest of the torrent remains complete. Tick a deleted file to download it again.
 
 ### Fixed
 

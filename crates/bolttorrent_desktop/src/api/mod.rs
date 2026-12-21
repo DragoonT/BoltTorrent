@@ -160,6 +160,11 @@ pub trait Backend: Send + Sync + 'static {
         peer_limit: Option<u32>,
     ) -> Call<()>;
     fn set_file_priority(&self, hash: &str, indices: Vec<u32>, priority: Priority) -> Call<()>;
+    /// "Delete from disk…" of these files of a download as it would be done now (issue #34):
+    /// what the question before it says. Nothing is changed.
+    fn file_deletion(&self, hash: &str, indices: Vec<u32>) -> Call<FileDeletion>;
+    /// Deletes the files from the disk and unticks them; the torrent keeps the rest.
+    fn delete_files(&self, hash: &str, indices: Vec<u32>) -> Call<DeletedFiles>;
     fn trackers(&self, hash: &str) -> Call<Vec<TrackerRow>>;
     fn add_trackers(&self, hash: &str, urls: Vec<String>) -> Call<()>;
     /// By its address (`TrackerRow::id`); gives back what `restore_tracker` puts in its place.

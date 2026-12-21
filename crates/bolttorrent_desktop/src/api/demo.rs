@@ -25,6 +25,7 @@ use qb::{demo_peer_extra, demo_piece_availability};
 mod i2p;
 mod troubles;
 mod tracker_states;
+mod drop_files;
 #[path = "demo_limits.rs"]
 mod limits;
 #[path = "demo_update.rs"]
@@ -221,6 +222,8 @@ struct MockTorrent {
     quick: bool,
     /// Its check was paused when it had read this share of the files.
     cut: Option<f64>,
+    /// Issue #34: its files that are not chosen, on the disk or deleted.
+    dropped: drop_files::Dropped,
 }
 
 impl Clone for MockTorrent {
@@ -246,6 +249,7 @@ impl Clone for MockTorrent {
             },
             quick: self.quick,
             cut: self.cut,
+            dropped: self.dropped.clone(),
         }
     }
 }
@@ -846,6 +850,7 @@ fn make_torrent(r: &mut Rng, hash_n: &mut u32, s: &Seed, now: u64) -> MockTorren
         hist: Hist::default(),
         quick: false,
         cut: None,
+        dropped: Default::default(),
     };
     m.sync_check();
     m
@@ -2300,7 +2305,7 @@ impl State {
                 let have = if let Some((_, have)) = check {
                     have
                 } else if !included {
-                    0
+                    t.left_of(index)
                 } else if t.t.finished || t.t.kind == Kind::Air {
                     f.length
                 } else {
@@ -2320,6 +2325,7 @@ impl State {
                     },
                     folder: None,
                     check: check.map(|(state, _)| state),
+                    deleted: t.deleted(index),
                 }
             })
             .collect())
@@ -2676,8 +2682,12 @@ impl State {
     }
 
     fn set_files(&mut self, h: &str, files: Vec<u32>) -> anyhow::Result<()> {
-        let t = self.find(h)?;
         let only: HashSet<u32> = files.into_iter().collect();
+        if let Some(m) = self.prio.get_mut(h) {
+            m.retain(|i, p| *p != Priority::Skip || !only.contains(i));
+        }
+        let t = self.find(h)?;
+        t.choosing(&only);
         t.t.selected_bytes = t
             .files
             .iter()
@@ -4192,6 +4202,14 @@ impl Backend for DemoBackend {
                 .collect();
             s.set_files(hash, keep)
         })
+    }
+
+    fn file_deletion(&self, hash: &str, indices: Vec<u32>) -> Call<FileDeletion> {
+        self.now(|s| s.file_deletion(hash, indices))
+    }
+
+    fn delete_files(&self, hash: &str, indices: Vec<u32>) -> Call<DeletedFiles> {
+        self.now(|s| s.delete_files(hash, indices))
     }
 
     fn trackers(&self, hash: &str) -> Call<Vec<TrackerRow>> {

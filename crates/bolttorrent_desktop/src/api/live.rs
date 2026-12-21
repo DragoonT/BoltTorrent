@@ -453,6 +453,16 @@ impl Backend for LiveBackend {
         })
     }
 
+    fn file_deletion(&self, hash: &str, files: Vec<u32>) -> Call<FileDeletion> {
+        let hash = hash.to_owned();
+        self.call(async move |s| s.file_deletion(&hash, indices(files)).await)
+    }
+
+    fn delete_files(&self, hash: &str, files: Vec<u32>) -> Call<DeletedFiles> {
+        let hash = hash.to_owned();
+        self.call(async move |s| s.delete_files(&hash, indices(files)).await)
+    }
+
     fn trackers(&self, hash: &str) -> Call<Vec<TrackerRow>> {
         let hash = hash.to_owned();
         self.call(async move |s| Ok(s.trackers(&hash)?.into_iter().map(Into::into).collect()))
@@ -1322,6 +1332,7 @@ impl From<core::FileRow> for FileRow {
             priority: v.priority.into(),
             folder: v.folder.map(|p| p.display().to_string()),
             check: v.check,
+            deleted: v.deleted,
         }
     }
 }

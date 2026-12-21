@@ -1316,6 +1316,10 @@ pub fn event_text(e: &EngineEvent) -> String {
         if e.kind == EventKind::CheckDone && e.text.starts_with("Marked complete by hand") {
             return engine_text(&e.text);
         }
+        // Files deleted from the disk, the torrent stays (issue #34).
+        if e.kind == EventKind::Removed && e.text.starts_with("Files deleted from the disk") {
+            return engine_text(&e.text);
+        }
         let plain = match e.kind {
             EventKind::AdapterBack => Some("Адаптер снова на месте"),
             EventKind::CheckDone => Some("Файлы проверены"),
@@ -1826,7 +1830,11 @@ mod tests {
             "Marked complete by hand. Each piece is checked before it is uploaded",
         ));
         let failed = engine_text("Could not check the files again: Engine stopped");
+        let deleted = event_text(&ev(EventKind::Removed, "Files deleted from the disk: 2"));
+        let removed = event_text(&ev(EventKind::Removed, "Removed"));
         set_lang(Lang::En);
+        assert_eq!(deleted, "Удалено файлов с\u{a0}диска: 2");
+        assert_eq!(removed, "Убрано");
         assert_eq!(
             mismatch,
             "Кусок 3 в a.bin, b.bin, c.bin и ещё 2 не совпал с хешем перед отдачей. Из него \
