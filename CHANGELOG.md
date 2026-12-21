@@ -13,6 +13,7 @@ items into the signed update file. -->
 
 ### New
 
+- The Web API now reports the status, working count and message for each torrent's trackers in the torrent list.
 - Shorter background checks go first within each priority group, so more torrents can start seeding sooner.
   Checks you request still take priority.
 - “Remember last download folder” is on by default. You can turn it off beside the folder in Add Torrent or Add Links,

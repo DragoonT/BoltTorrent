@@ -366,6 +366,35 @@ pub fn paths(t: &TorrentRow, info: &StaticInfo) -> (String, String, String) {
     }
 }
 
+/// Use the announce results already in the snapshot. A working tracker takes precedence
+/// over failures. A torrent still waiting for its first announce is not a failure.
+fn tracker_summary(t: &TorrentRow, configured: usize) -> (&'static str, usize, &str, bool) {
+    let mut working = 0;
+    let mut warning = None;
+    let mut error = None;
+    let mut waiting = t.trackers.is_empty();
+    for tr in &t.trackers {
+        if let Some(msg) = tr.error.as_deref() {
+            error.get_or_insert(msg);
+        } else if tr.contacted {
+            working += 1;
+            warning = warning.or(tr.warning.as_deref());
+        } else {
+            waiting = true;
+        }
+    }
+    // Both messages are already masked when the engine builds its TrackerRows.
+    if working > 0 {
+        ("working", working, warning.unwrap_or_default(), warning.is_some())
+    } else if configured == 0 && t.trackers.is_empty() {
+        ("disabled", 0, "", false)
+    } else if waiting {
+        ("not_contacted", 0, "", false)
+    } else {
+        ("not_working", 0, error.unwrap_or_default(), false)
+    }
+}
+
 /// One torrent of `torrents/info` and `sync/maindata`.
 pub fn torrent_json(
     t: &TorrentRow,
@@ -399,8 +428,7 @@ pub fn torrent_json(
         })
         .cloned()
         .unwrap_or_default();
-    let has_tracker_error =
-        !t.trackers.is_empty() && t.trackers.iter().all(|tr| tr.error.is_some());
+    let (tracker_status, working, tracker_msg, warning) = tracker_summary(t, info.trackers.len());
     let amount_left = t.selected_bytes.saturating_sub(done_bytes(t));
     let time_active = if t.finished || t.kind == Kind::Air {
         t.seeding_secs
@@ -439,8 +467,8 @@ pub fn torrent_json(
     put("force_start", json!(t.forced));
     put("has_metadata", json!(true));
     put("has_other_announce_error", json!(false));
-    put("has_tracker_error", json!(has_tracker_error));
-    put("has_tracker_warning", json!(false));
+    put("has_tracker_error", json!(tracker_status == "not_working"));
+    put("has_tracker_warning", json!(warning));
     put("hash", json!(t.info_hash));
     put(
         "inactive_seeding_time_limit",
@@ -506,6 +534,9 @@ pub fn torrent_json(
     put("time_active", json!(time_active));
     put("total_size", json!(t.total_bytes));
     put("tracker", json!(tracker));
+    put("tracker_status", json!(tracker_status));
+    put("tracker_msg", json!(tracker_msg));
+    put("trackers_working", json!(working));
     put("trackers_count", json!(info.trackers.len()));
     put("up_limit", json!(kib(t.up_limit_kib)));
     put("uploaded", json!(t.uploaded_bytes));
@@ -644,6 +675,47 @@ mod tests {
             state,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn tracker_status_uses_the_best_announce_and_counts_working_trackers() {
+        use bolttorrent_core::status::TrackerRow;
+
+        let mut t = row(SeedState::Seeding);
+        let mut info = StaticInfo::default();
+        let json = |t: &TorrentRow, info: &StaticInfo| torrent_json(t, info, 0, 0, 0);
+        assert_eq!(json(&t, &info)["tracker_status"], "disabled");
+        info.trackers = vec!["http://a.example/ann?…".into(), "http://b.example/ann".into()];
+        assert_eq!(json(&t, &info)["tracker_status"], "not_contacted");
+        let pending = TrackerRow {
+            host: "a.example".into(),
+            seeders: None, leechers: None, last_ok_secs: None, next_announce_secs: None,
+            error: None, contacted: false, warning: None,
+        };
+        let mut failed = pending.clone();
+        failed.contacted = true;
+        failed.error = Some("Tracker timed out".into());
+        failed.warning = Some("Old warning".into());
+        t.trackers = vec![failed.clone(), pending];
+        assert_eq!(json(&t, &info)["has_tracker_error"], false);
+        t.trackers[1] = failed;
+        let all_failed = json(&t, &info);
+        assert_eq!(all_failed["tracker_status"], "not_working");
+        assert_eq!(all_failed["tracker_msg"], "Tracker timed out");
+        assert_eq!(all_failed["has_tracker_error"], true);
+        assert_eq!(all_failed["has_tracker_warning"], false);
+        assert_eq!(all_failed["trackers_working"], 0);
+        t.trackers[1].error = None;
+        t.trackers[1].warning = Some("Low ratio".into());
+        let one_ok = json(&t, &info);
+        assert_eq!(one_ok["tracker_status"], "working");
+        assert_eq!(one_ok["trackers_working"], 1);
+        assert_eq!(one_ok["trackers_count"], 2);
+        assert_eq!(one_ok["tracker_msg"], "Low ratio");
+        assert_eq!(one_ok["has_tracker_warning"], true);
+        assert_eq!(one_ok["has_tracker_error"], false);
+        t.trackers[0].error = None;
+        assert_eq!(json(&t, &info)["trackers_working"], 2);
     }
 
     #[test]
