@@ -14,10 +14,13 @@ For maintainers. A release is a tag; GitHub Actions builds it, signs it and leav
    third-party notices, runs the tests and commits. Without the story it stops.
 4. Send the version with its tag. `release.ps1` says which of the two ways is yours:
 
-   - a checkout with `tools\publish.ps1` (the maintainer's working repository, whose own history stays
-     private): `tools\publish.ps1`, look at the commit it made, then `tools\publish.ps1 -Push`. The commit
-     carries `Fixes #N` for every issue done in this version and `Co-authored-by:` for everyone outside whose
-     commits it holds (`tools/github_tasks.py trailers`), so GitHub closes those issues and credits those people;
+   - a checkout with `tools\publish.ps1` (the maintainer's working repository, which also holds files and
+     words that stay private): `tools\publish.ps1` writes every commit of `main` again without them, with the
+     same messages and dates, as the branch `public`, and tags the version's commit `BoltTorrent X.Y.Z`. Look at
+     what it added, then `tools\publish.ps1 -Push`. The same `main` always gives the same commits, so GitHub
+     only gets new ones on top. The version's commit ends with `Fixes #N` for every issue done in it
+     (`tools/github_tasks.py trailers`), so GitHub closes those issues; people from outside need no
+     `Co-authored-by:`, their own commits are in the history under their names.
      **Never tag or push the working branch itself**: a tag takes its whole history along, and that
      cannot be taken back;
    - any other checkout, such as a fork:
