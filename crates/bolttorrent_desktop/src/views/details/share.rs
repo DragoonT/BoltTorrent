@@ -171,7 +171,7 @@ fn general_label_of(
     globals: (Option<f32>, Option<u32>, Option<u32>),
 ) -> String {
     let category = (t.kind != Kind::Air)
-        .then(|| t.category.as_ref())
+        .then_some(t.category.as_ref())
         .flatten()
         .and_then(|n| categories.iter().find(|c| &c.name == n));
     let mins = |m: Option<u32>| m.map_or_else(|| "∞".to_owned(), mins_text);

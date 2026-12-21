@@ -340,15 +340,17 @@ mod tests {
 
     #[test]
     fn a_download_without_speed_limits_takes_its_categorys() {
-        let mut s = EngineSettings::default();
-        s.categories = vec![cat(
-            "Slow",
-            CategoryRules {
-                up_limit_kib: Some(100),
-                down_limit_kib: Some(200),
-                ..CategoryRules::default()
-            },
-        )];
+        let s = EngineSettings {
+            categories: vec![cat(
+                "Slow",
+                CategoryRules {
+                    up_limit_kib: Some(100),
+                    down_limit_kib: Some(200),
+                    ..CategoryRules::default()
+                },
+            )],
+            ..EngineSettings::default()
+        };
         let mut seed = Seed {
             kind: Kind::Intake,
             category: Some("Slow".into()),

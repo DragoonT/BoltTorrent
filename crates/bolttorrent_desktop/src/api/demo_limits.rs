@@ -53,7 +53,7 @@ pub(super) fn resolve(t: &mut Torrent, s: &EngineSettings) {
     let category = (!air)
         .then(|| s.categories.iter().find(|c| Some(&c.name) == t.category.as_ref()))
         .flatten()
-        .map(|c| c.rules.share.clone())
+        .map(|c| c.rules.share)
         .unwrap_or_default();
     fn pick<T: Copy>(
         air: bool,

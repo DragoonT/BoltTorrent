@@ -54,18 +54,13 @@ impl ShareAction {
 
 /// One share limit of a torrent or a category: the global value, none, or its own. For a
 /// torrent, "global" means its category's value first when its category has one (`resolve`).
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LimitChoice<T> {
+    #[default]
     Global,
     Unlimited,
     Own(T),
-}
-
-impl<T> Default for LimitChoice<T> {
-    fn default() -> Self {
-        LimitChoice::Global
-    }
 }
 
 impl<T> LimitChoice<T> {
