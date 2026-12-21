@@ -972,7 +972,13 @@ pub struct ConnStat {
 pub struct DhtStats {
     pub nodes: u32,
     pub outstanding_requests: u32,
+    /// Issue #37: Intake's and Air's DHT apart; None for a session without DHT.
+    pub intake: Option<DhtPart>,
+    pub air: Option<DhtPart>,
 }
+
+/// One session's DHT (issue #37): the engine's own type.
+pub use bolttorrent_core::DhtPart;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct SessionStats {

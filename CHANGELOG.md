@@ -79,6 +79,7 @@ items into the signed update file. -->
   to their trackers, and the torrent's log then says how many peers it found. Private torrents and those in Air are
   refused with the reason. The web page has a “Search DHT” button, and `transfer/info` and `sync/maindata` describe the
   DHT in `bolt_dht`.
+- Statistics shows how the DHT is doing: its state, nodes, buckets, searches and traffic, for downloads and Air apart.
 
 ### Fixed
 

@@ -1421,6 +1421,8 @@ impl From<core::SessionStats> for SessionStats {
             dht: v.dht.map(|d| DhtStats {
                 nodes: d.nodes,
                 outstanding_requests: d.outstanding_requests,
+                intake: d.intake,
+                air: d.air,
             }),
             wasted_bytes: v.wasted_bytes,
             requests_answered: v.requests_answered,
