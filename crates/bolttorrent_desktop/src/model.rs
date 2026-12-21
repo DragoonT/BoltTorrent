@@ -472,6 +472,8 @@ pub struct StartOptions {
     pub src: Option<String>,
     /// `folder-name=<text>`: the add dialog's «Имя папки» has this typed in (for pictures).
     pub folder_name: Option<String>,
+    /// `--rename`: names given in the add dialog's tree (`gate::names`), for pictures.
+    pub rename: Option<String>,
     /// Pick this many rows.
     pub bulk: usize,
     /// Toasts to show at start, for pictures: countdown | error | info | achievement | all.
@@ -551,6 +553,9 @@ pub struct AppModel {
     /// `--folder-name`: what the add dialog's «Имя папки» says once its torrent is known, taken
     /// by it once.
     pub gate_folder_name: Option<String>,
+    /// `--rename`: the names given in the add dialog's tree once its files are known, taken by it
+    /// once.
+    pub gate_names: Option<String>,
     /// `--settings-show`: what Settings shows when it first opens, taken by it once.
     pub settings_start: Option<String>,
 
@@ -752,6 +757,7 @@ impl AppModel {
             rss_start: None,
             stats_hover: None,
             gate_folder_name: None,
+            gate_names: None,
             settings_start: None,
             mode: start.mode.or(prefs.last.tab).unwrap_or(Kind::Intake),
             stats_open: false,
@@ -3703,6 +3709,7 @@ impl AppModel {
             Some("details") if pick.is_some() => self.open_details(pick.clone(), tab, cx),
             Some("gate") => {
                 self.gate_folder_name = o.folder_name.clone();
+                self.gate_names = o.rename.clone();
                 self.gate = Some(Gate {
                     kind: self.mode,
                     source: (!o.src_none).then(|| {

@@ -2525,6 +2525,11 @@ impl State {
             t.t.ratio_limit = None;
             t.t.queue_pos = None;
         } else {
+            for (index, path) in &req.opts.renames {
+                if let Some(file) = t.files.get_mut(*index) {
+                    file.path.clone_from(path);
+                }
+            }
             let a = &self.settings.adding;
             t.t.auto_tmm = req.opts.auto_tmm.unwrap_or(a.auto_tmm);
             t.t.category = req.opts.category.clone();

@@ -1193,7 +1193,7 @@ impl KeyStop for gpui_kit::Div {}
 
 /// The offset that shows `at` in `view` (top and bottom, in the window) with a little air, from
 /// the offset `now` (0 at the top, down to `-max`); None when it is in sight already.
-fn scroll_to_show(view: (f32, f32), at: (f32, f32), now: f32, max: f32) -> Option<f32> {
+pub(crate) fn scroll_to_show(view: (f32, f32), at: (f32, f32), now: f32, max: f32) -> Option<f32> {
     const AIR: f32 = 12.;
     if view.1 <= view.0 {
         return None;

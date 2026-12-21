@@ -267,15 +267,6 @@ impl Line<'_> {
     }
 }
 
-/// The folder's path in the torrent: its id counts the folders down to it.
-fn folder_path(node: &Node) -> Option<Vec<String>> {
-    let depth = node.id.matches('.').count();
-    node.first()
-        .and_then(|f| f.path.get(..depth))
-        .filter(|p| p.last() == Some(&node.name))
-        .map(<[String]>::to_vec)
-}
-
 /// The files whose path holds every word of the filter (any case, in any order).
 pub fn matching(rows: &[FileRow], q: &str) -> Vec<u32> {
     let words: Vec<String> = q.split_whitespace().map(str::to_lowercase).collect();
@@ -580,7 +571,7 @@ impl DetailsView {
             // the focus and what was typed.
             let renamed = self.renaming.as_ref().and_then(|r| {
                 lines.iter().position(|l| match l {
-                    Line::Dir(d, _) => r.is_of(&folder_path(d).unwrap_or_default()),
+                    Line::Dir(d, _) => r.is_of(&d.path().unwrap_or_default()),
                     Line::File(f, _) => r.is_of(&f.path),
                     Line::Found(f) => r.is_of(&f.path),
                 })
@@ -1122,7 +1113,7 @@ impl DetailsView {
         let hover = p.raise;
         let tw_hover = p.raise_2;
 
-        let folder_path = folder_path(node);
+        let folder_path = node.path();
         let menu =
             self.folder_menu_listener(node.id.clone(), folder_path.clone(), &tc.folder, cx);
         let renaming = folder_path
@@ -2318,8 +2309,8 @@ mod tests {
             ..Ticked::default()
         };
         assert_eq!((none.facts().priority, none.facts().done), (0, None));
-        assert_eq!(folder_path(extras), Some(vec!["Show".into(), "Extras".into()]));
-        assert_eq!(folder_path(&extras.dirs[0]).unwrap().last().unwrap(), "Deep");
+        assert_eq!(extras.path(), Some(vec!["Show".into(), "Extras".into()]));
+        assert_eq!(extras.dirs[0].path().unwrap().last().unwrap(), "Deep");
     }
 
     /// Issue #9: till the check has told of every ticked file of a folder, its line says where

@@ -23,6 +23,8 @@ use crate::{
     prefs::{Look, Prefs},
 };
 
+/// Issue #40: names given to files in the add dialog.
+mod add_names;
 /// Round 21: big lists draw only what is in sight.
 mod awards;
 mod big;

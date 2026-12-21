@@ -123,6 +123,9 @@ items into the signed update file. -->
   where folders of the other computer are on this one. Your present settings are saved to a file first. New torrents come
   in stopped, and those you have are not touched.
 - The Web API has both as `app/exportSettings` and `app/importSettings`, with a preview too.
+- Rename files and folders in the add dialog before the download starts: use the pencil beside a name, “Rename…” in
+  its right-click menu, or F2. The files are saved under the new names from the start, and the arrow beside a changed
+  name puts the torrent's own name back.
 
 ### Fixed
 

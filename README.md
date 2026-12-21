@@ -142,7 +142,8 @@ rearranged.
   super seeding (BEP 16)
 - Per torrent: a seeding limit by ratio, by time or by time without upload — each the general one, none
   or its own — and what happens then: stop, remove, remove with files or super seeding
-- Per download: sequential order or first and last pieces first; rename its files and folders
+- Per download: sequential order or first and last pieces first; rename its files and folders,
+  even before it starts
 - Queues for downloads and for seeding, a cap on all active torrents together, slow torrents left out of
   the queue, a global peer cap, a folder that finished downloads move to, categories with their own
   folders; automatic torrent management
