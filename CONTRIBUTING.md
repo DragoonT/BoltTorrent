@@ -58,9 +58,10 @@ tools\gpui-film.ps1 -Exe target\release\bolttorrent.exe -Name menu -Act "800 men
 ## What happens to your pull request
 
 The maintainer marks it within a few days and reviews it, sometimes with a few commits on top of yours.
-BoltTorrent's history on GitHub is one commit per release, made from the maintainer's working repository, so a
-pull request is closed rather than merged when its version ships. Your commits keep your name there, the
-release commit lists you as `Co-authored-by`, and the pull request gets a note with the version.
+BoltTorrent's history on GitHub is made from the maintainer's working repository: the same commits, with a few
+private files left out. Your commits go into it with your name, your dates and your messages, but by that way
+and not by a merge on GitHub, so a pull request is closed rather than merged when its version ships. It gets a
+note with the version.
 
 Issues go the same way. The status at the top of an issue shows where it stands: Backlog until someone picks it
 up, In progress while it is being worked on, In review when it is done in the code, Done once the version with it

@@ -25,6 +25,6 @@ Fixes #
 
 - [ ] My contribution is licensed under GPL-3.0-or-later, or Apache-2.0 in the engine crates that come from rqbit ([CONTRIBUTING.md](../blob/main/CONTRIBUTING.md#licence))
 
-<!-- What happens next: the maintainer marks this pull request and reviews it, usually within a week. BoltTorrent's
-history on GitHub is one commit per release, so when your change ships this pull request is closed rather than
-merged. Your commits keep your name, and the release commit lists you as a co-author. -->
+<!-- What happens next: the maintainer marks this pull request and reviews it, usually within a week. Your commits
+go into BoltTorrent's history with your name, dates and messages, by way of the maintainer's working repository,
+so when your change ships this pull request is closed rather than merged. -->
