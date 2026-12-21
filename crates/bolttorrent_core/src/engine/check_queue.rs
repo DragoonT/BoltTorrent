@@ -217,24 +217,33 @@ impl Shared {
             .collect();
         let mut running = 0;
         let mut waiting: [HashMap<Id20, Arc<ManagedTorrent>>; 2] = Default::default();
+        // Issue #21: the ones whose saved bitfield is taken without reading (each piece hashed
+        // before its first upload). Their check takes no slot; one whose bitfield turns out not to
+        // fit waits for a slot inside its check.
+        let mut taken_on_trust = HashSet::new();
         for (at, k) in [Kind::Air, Kind::Intake].into_iter().enumerate() {
             let Some(s) = session_of(k) else { continue };
-            let (under_way, waits) = s.with_torrents(|all| {
+            let (under_way, waits, on_trust) = s.with_torrents(|all| {
                 let mut under_way = 0;
                 let mut waits = HashMap::new();
+                let mut on_trust = Vec::new();
                 for (_, t) in all {
                     if t.is_checking() {
                         under_way += usize::from(
                             !trusted_ids.contains(&t.info_hash()) || reads_after_all(t),
                         );
                     } else if waits_for_check(t) {
+                        if t.trusts_saved_pieces() {
+                            on_trust.push(t.info_hash());
+                        }
                         waits.insert(t.info_hash(), t.clone());
                     }
                 }
-                (under_way, waits)
+                (under_way, waits, on_trust)
             });
             running += under_way;
             waiting[at] = waits;
+            taken_on_trust.extend(on_trust);
         }
         // A folder pointed at by hand is read outside the sessions (`relocate.rs`): it starts at
         // once, as the user asked, and takes a place in the line while it reads.
@@ -300,7 +309,8 @@ impl Shared {
                         asked: first.contains(hash),
                         air: k == Kind::Air,
                         sample,
-                        trusted: verified.get(hash).is_some_and(|f| *f == seed.folder),
+                        trusted: verified.get(hash).is_some_and(|f| *f == seed.folder)
+                            || Id20::from_str(hash).is_ok_and(|id| taken_on_trust.contains(&id)),
                         nothing_to_read: absent.is_some_and(|a| a.all),
                         bytes,
                     },

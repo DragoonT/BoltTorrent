@@ -30,6 +30,12 @@ pub struct Behaviour {
     /// "Max active checking torrents"), 1 to `MAX_CHECKING`. The others wait their turn, the
     /// user's own first, then Air's (issue #17).
     pub max_checking: u32,
+    /// Issue #21, downloads only: "Trust saved check data, verify pieces when they are first
+    /// uploaded". At a start a download whose saved bitfield fits (its length, and every file it
+    /// claims there with exactly its size) seeds at once without a check; each piece is hashed
+    /// the first time a peer or a stream wants it, and a piece that fails is never sent: the
+    /// download is checked again in full. Off by default.
+    pub verify_on_upload: bool,
 }
 
 impl Default for Behaviour {
@@ -42,6 +48,7 @@ impl Default for Behaviour {
             dht_bootstrap: Vec::new(),
             // The library's own number before it became a setting.
             max_checking: 3,
+            verify_on_upload: false,
         }
     }
 }
@@ -257,6 +264,8 @@ mod tests {
         let b: Behaviour = serde_json::from_str("{}").unwrap();
         assert_eq!(b, Behaviour::default());
         assert!(b.mark_of_the_web && !b.start_paused);
+        // Issue #21: never on unless asked for.
+        assert!(!b.verify_on_upload);
     }
 
     #[test]

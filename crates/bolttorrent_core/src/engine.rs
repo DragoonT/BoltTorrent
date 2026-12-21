@@ -92,6 +92,10 @@ mod program_values;
 /// "Use existing folder…" (issue #14).
 mod relocate;
 pub use program_values::ProgramValues;
+/// Pieces taken on trust, hashed before upload, and "Mark as complete" (issues #21, #29).
+mod trust;
+pub use trust::{CompleteFile, CompleteReport};
+use trust::upload_failure_text;
 #[cfg(test)]
 mod names_tests;
 
@@ -384,6 +388,9 @@ struct Shared {
     /// not read them, so it is shorter, and with none of them there it reads nothing and takes
     /// no place in the line of checks.
     absent_files: Mutex<HashMap<String, check_queue::Absent>>,
+    /// Downloads whose pieces taken on trust failed their hash before upload (issue #21): the
+    /// next tick checks each of them again in full, once (`Shared::run_upload_rechecks`).
+    rechecks_due: Mutex<HashSet<String>>,
     /// The downloads a starting Intake session has not taken yet (`load.rs`).
     intake_load: Mutex<load::IntakeLoad>,
     snap_tx: watch::Sender<Arc<Snapshot>>,
@@ -572,6 +579,7 @@ impl Engine {
             paused_checks: Mutex::new(HashSet::new()),
             has_fastresume: Mutex::new(HashSet::new()),
             absent_files: Mutex::new(HashMap::new()),
+            rechecks_due: Mutex::new(HashSet::new()),
             intake_load: Mutex::new(Default::default()),
             snap_tx,
             shutdown: CancellationToken::new(),
@@ -3914,6 +3922,14 @@ impl Shared {
             .lock()
             .insert(seed.info_hash.clone(), Arc::new(meta));
         let ratelimits = torrent_limits(seed, &self.store.lock().settings);
+        // Issue #21: a download with a saved bitfield may seed at once, each piece hashed before
+        // its first upload: when the owner asked for it, or always for one marked complete by
+        // hand (#29), whose bitfield nothing else may take.
+        let hand_made = intake && seed.marked_complete && !recheck;
+        let verify_on_upload = intake
+            && !recheck
+            && saved_bitfield
+            && (hand_made || self.store.lock().settings.behaviour.verify_on_upload);
         let options = AddTorrentOptions {
             ratelimits,
             peer_limit: seed.peer_limit.map(|n| n as usize),
@@ -3947,13 +3963,18 @@ impl Shared {
             name_rules: seed.name_rules(),
             // Confirmed in this run in this very folder: a session restarted for a setting
             // reads nothing of it again and does not queue it behind the full checks.
+            // `verified` holds a download only once every piece it took on trust was hashed
+            // (`collect`), and a bitfield made by hand is never taken plainly.
             trust_fastresume: !recheck
+                && !hand_made
                 && self
                     .verified
                     .lock()
                     .get(&seed.info_hash)
                     .is_some_and(|folder| *folder == seed.folder),
             absent_files: absent.as_ref().map(|a| a.files.clone()),
+            verify_on_upload,
+            saved_bitfield_unchecked: hand_made,
             ..Default::default()
         };
         // Paused, its files are checked all the same, as before the line: Air's paused ones at
@@ -4266,6 +4287,8 @@ impl Shared {
         self.telemetry.lock().observed.remove(hash);
         if let Some(seed) = self.store.lock().find_mut(hash) {
             seed.stalled_secs = 0;
+            // A full check replaces a bitfield marked by hand (issue #29).
+            seed.marked_complete = false;
         }
         // Keep a ratio stop until the recheck can verify the selected files again.
         self.attach(&session, &seed, Vec::new(), true).await;
@@ -4927,6 +4950,7 @@ impl Shared {
             changed |= self.reconcile(kind, session).await;
         }
         self.sync_disk_names(sessions.get(Kind::Intake));
+        changed |= self.run_upload_rechecks().await;
         changed |= self.run_placing().await;
         self.run_motw();
         self.flush_sample();
@@ -4939,6 +4963,25 @@ impl Shared {
         self.start_recoveries();
         self.start_pending_moves();
         self.start_share_removals();
+    }
+
+    /// Issue #21: the downloads whose pieces taken on trust failed before upload (`collect`) are
+    /// checked again in full, each once, first in the line of checks: their session lets them
+    /// go, so no peer keeps an old bitfield of them. Call with `op_lock` held.
+    async fn run_upload_rechecks(&self) -> bool {
+        let due: Vec<String> = self.rechecks_due.lock().drain().collect();
+        let mut changed = false;
+        for hash in due {
+            let Ok(seed) = self.seed(&hash) else { continue };
+            match self.check_again(&hash).await {
+                Ok(()) => changed = true,
+                Err(e) => {
+                    let text = format!("Could not check the files again ({e:#})");
+                    self.event(EventKind::TorrentError, Some(&seed), &text);
+                }
+            }
+        }
+        changed
     }
 
     fn flush_sample(&self) {
@@ -5034,11 +5077,19 @@ impl Shared {
             let errored = matches!(stats.state, TorrentStatsState::Error);
             let new_error = errored && !obs.errored;
             obs.errored = errored;
-            if has_pieces {
+            // Issue #21: pieces taken on trust and not hashed yet are no confirmation: a session
+            // restarted for a setting would take them plainly.
+            let unverified = handle.unverified_pieces();
+            if has_pieces && unverified == 0 {
                 self.verified
                     .lock()
                     .insert(seed.info_hash.clone(), seed.folder.clone());
-            } else if errored {
+                if seed.marked_complete {
+                    // Every piece it has was hashed in this run: its bitfield is a checked one now.
+                    seed.marked_complete = false;
+                    changed = true;
+                }
+            } else if errored || unverified > 0 {
                 self.verified.lock().remove(&seed.info_hash);
             }
             if has_pieces || errored {
@@ -5080,6 +5131,18 @@ impl Shared {
             for (tracker, error) in handle.take_tracker_failures() {
                 let text = format!("{} · {}", host_of(&tracker), sanitize(&error));
                 telemetry.record_event(EventKind::TrackerError, Some(seed), &text);
+            }
+            // Issue #21: a piece taken on trust failed before upload. Nothing of it was sent; the
+            // download is checked again in full, once, at the end of this tick.
+            let failures = handle.take_upload_check_failures();
+            if !failures.is_empty() {
+                for failure in failures.iter().take(3) {
+                    let text = upload_failure_text(failure);
+                    telemetry.record_event(EventKind::TorrentError, Some(seed), &text);
+                }
+                if seed.kind == Kind::Intake {
+                    self.rechecks_due.lock().insert(seed.info_hash.clone());
+                }
             }
             // Completed now: the first time this download has every chosen piece (a fast
             // download can finish between two looks, so not only after a look that saw it

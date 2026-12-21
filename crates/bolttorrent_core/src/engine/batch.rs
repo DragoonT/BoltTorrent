@@ -19,7 +19,7 @@ pub struct Batch {
 }
 
 impl Batch {
-    fn fail(&mut self, hash: &str, error: &anyhow::Error) {
+    pub(super) fn fail(&mut self, hash: &str, error: &anyhow::Error) {
         self.failed.push((hash.to_owned(), format!("{error:#}")));
     }
 
@@ -337,7 +337,7 @@ impl Shared {
     }
 
     /// After a command that has saved its change: the queue decides, the window hears of it.
-    async fn settle(&self, sessions: &Sessions) {
+    pub(super) async fn settle(&self, sessions: &Sessions) {
         for kind in [Kind::Air, Kind::Intake] {
             let session = sessions.get(kind);
             if let Some(session) = session {

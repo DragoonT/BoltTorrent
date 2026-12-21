@@ -653,6 +653,12 @@ pub struct Seed {
     /// start is refused meanwhile.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub found_part: Option<crate::status::FoundFiles>,
+    /// Intake (issue #29): its saved bitfield was marked complete by hand ("Mark as complete"),
+    /// never checked. Until a full check reads its pieces, each one is hashed before its first
+    /// upload; the bitfield is never taken plainly or by a sample (a sample could miss a damaged
+    /// piece), and when it cannot be taken so, every piece is checked.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub marked_complete: bool,
 }
 
 /// Files of a download kept apart from its folder: the new files of a finished download in the
