@@ -73,6 +73,10 @@ impl TorrentStorage for Probe {
     fn data_flusher(&self) -> Option<crate::storage::DataFlusher> {
         Some(std::sync::Arc::new(|| Ok(())))
     }
+
+    fn length_on_disk(&self, _file_id: usize) -> anyhow::Result<Option<u64>> {
+        Ok(Some(7))
+    }
 }
 
 // Everything a wrapper has to pass through to the storage it wraps and can't decide on
@@ -89,5 +93,11 @@ pub(crate) fn assert_forwards_defaults<S: TorrentStorage>(storage: &S, probe: &P
         storage.data_flusher().is_some(),
         "data_flusher() didn't reach the storage: the list of checked pieces would be saved \
          before their data"
+    );
+    assert_eq!(
+        storage.length_on_disk(0).ok(),
+        Some(Some(7)),
+        "length_on_disk() didn't reach the storage: every check would read files it could \
+         have known were not there"
     );
 }

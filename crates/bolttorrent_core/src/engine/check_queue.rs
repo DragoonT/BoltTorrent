@@ -25,31 +25,93 @@ pub(super) struct CheckWait {
     pub(super) sample: bool,
     /// Its bitfield was confirmed in this run: it reads nothing and takes no check.
     pub(super) trusted: bool,
+    /// None of its files are on the disk (issue #32): it reads nothing and takes no check.
+    pub(super) nothing_to_read: bool,
     /// Estimated bytes to read, used only to order background checks.
     pub(super) bytes: u64,
+}
+
+impl CheckWait {
+    /// It starts at once, whatever the line: it reads nothing.
+    fn reads_nothing(&self) -> bool {
+        self.trusted || self.nothing_to_read
+    }
+}
+
+/// Issue #32: the files of a download that `prepare` found on the disk under none of their
+/// names when it was attached.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Absent {
+    /// By index.
+    pub(super) files: Vec<usize>,
+    /// Every file with bytes of its own: the check reads nothing.
+    pub(super) all: bool,
+}
+
+impl Absent {
+    /// From where `prepare` found each file (`Prepared::found`). None when it did not look, or
+    /// found every file with bytes there.
+    pub(super) fn of(meta: &Metainfo, found: &[(usize, Option<PathBuf>)]) -> Option<Self> {
+        let files: Vec<usize> = found
+            .iter()
+            .filter(|(_, on_disk)| on_disk.is_none())
+            .map(|(index, _)| *index)
+            .collect();
+        let with_bytes = |f: &&crate::engine::PreviewFile| f.length > 0;
+        if !meta.files.iter().filter(with_bytes).any(|f| files.contains(&f.index)) {
+            return None;
+        }
+        let all = meta.files.iter().filter(with_bytes).all(|f| files.contains(&f.index));
+        Some(Self { files, all })
+    }
+}
+
+/// A check started as one that reads nothing (trusted, or none of its files there) that found
+/// otherwise (a file turned up since the look) and reads after all: it takes a place in the line
+/// like any other.
+fn reads_after_all(t: &ManagedTorrent) -> bool {
+    t.stats()
+        .check
+        .is_some_and(|c| c.phase != librqbit::CheckPhase::Waiting)
 }
 
 /// Use the metadata already in memory. Loading each .bitv to count the pieces would itself
 /// make the queue seek all over the disk. `validate_fastresume` takes one claimed piece per
 /// file and samples up to 64 remaining candidates with probability 1/min(i, 50), about five
 /// extra reads in all. Files may share a piece, or have no pieces yet, so this is an estimate.
-fn estimated_bytes(meta: &Metainfo, selection: Option<&[usize]>, sample: bool) -> u64 {
+/// A full check does not read the files on no disk (issue #32).
+fn estimated_bytes(
+    meta: &Metainfo,
+    selection: Option<&[usize]>,
+    sample: bool,
+    absent: &[usize],
+) -> u64 {
     if !sample {
-        return meta.selected_bytes(selection);
+        let absent_bytes: u64 = meta
+            .files
+            .iter()
+            .filter(|f| absent.contains(&f.index))
+            .filter(|f| selection.is_none_or(|s| s.contains(&f.index)))
+            .map(|f| f.length)
+            .sum();
+        return meta.selected_bytes(selection).saturating_sub(absent_bytes);
     }
     let pieces = (meta.files.len() + 5).min(meta.pieces as usize);
     (pieces as u64 * u64::from(meta.piece_length)).min(meta.total_bytes)
 }
 
 /// Which of the waiting torrents (indices, in the order of the line) start their check now, with
-/// `running` checks under way and at most `max` at once: every trusted one, then the free places to
-/// the ones the user asked for, then to Air's, then to the short checks, then to the full ones.
+/// `running` checks under way and at most `max` at once: every one that reads nothing (trusted,
+/// or none of its files on the disk), then the free places to the ones the user asked for, then
+/// to Air's, then to the short checks, then to the full ones.
 pub(super) fn checks_to_start(waiting: &[CheckWait], running: usize, max: usize) -> Vec<usize> {
-    let mut start: Vec<usize> = (0..waiting.len()).filter(|&i| waiting[i].trusted).collect();
+    let mut start: Vec<usize> =
+        (0..waiting.len()).filter(|&i| waiting[i].reads_nothing()).collect();
     if running >= max {
         return start;
     }
-    let mut rest: Vec<usize> = (0..waiting.len()).filter(|&i| !waiting[i].trusted).collect();
+    let mut rest: Vec<usize> =
+        (0..waiting.len()).filter(|&i| !waiting[i].reads_nothing()).collect();
     // Stable: ties and checks the user requested keep their previous order.
     rest.sort_by_key(|&i| {
         let w = waiting[i];
@@ -146,8 +208,11 @@ impl Shared {
             }
         };
         let verified = self.verified.lock().clone();
+        let absent = self.absent_files.lock().clone();
+        // The checks under way that read nothing: trusted, or none of their files there.
         let trusted_ids: HashSet<Id20> = verified
             .keys()
+            .chain(absent.iter().filter(|(_, a)| a.all).map(|(h, _)| h))
             .filter_map(|h| Id20::from_str(h).ok())
             .collect();
         let mut running = 0;
@@ -159,7 +224,9 @@ impl Shared {
                 let mut waits = HashMap::new();
                 for (_, t) in all {
                     if t.is_checking() {
-                        under_way += usize::from(!trusted_ids.contains(&t.info_hash()));
+                        under_way += usize::from(
+                            !trusted_ids.contains(&t.info_hash()) || reads_after_all(t),
+                        );
                     } else if waits_for_check(t) {
                         waits.insert(t.info_hash(), t.clone());
                     }
@@ -216,9 +283,13 @@ impl Shared {
                     _ => continue,
                 };
                 let sample = fastresume.contains(hash);
+                let absent = absent.get(hash);
                 let bytes = metadata.as_ref().and_then(|m| m.get(hash)).map_or(
                     seed.total_bytes,
-                    |meta| estimated_bytes(meta, seed.only_files.as_deref(), sample),
+                    |meta| {
+                        let absent = absent.map_or(&[][..], |a| &a.files);
+                        estimated_bytes(meta, seed.only_files.as_deref(), sample, absent)
+                    },
                 );
                 line.push(Waiting {
                     kind: k,
@@ -230,6 +301,7 @@ impl Shared {
                         air: k == Kind::Air,
                         sample,
                         trusted: verified.get(hash).is_some_and(|f| *f == seed.folder),
+                        nothing_to_read: absent.is_some_and(|a| a.all),
                         bytes,
                     },
                 });
@@ -255,6 +327,7 @@ mod tests {
             air: false,
             sample,
             trusted,
+            nothing_to_read: false,
             bytes: 0,
         };
         let full = w(false, false, false);
@@ -301,6 +374,56 @@ mod tests {
         assert_eq!(checks_to_start(&waiting, 2, 2), [8]);
     }
 
+    /// Issue #32: a download none of whose files are on the disk reads nothing: it starts at
+    /// once wherever it stands in the line, like a trusted one, and takes no place in it.
+    #[test]
+    fn a_download_with_nothing_on_the_disk_never_waits() {
+        let full = |bytes| CheckWait { bytes, ..Default::default() };
+        let empty = CheckWait { nothing_to_read: true, ..full(5000) };
+        let waiting = [full(10), full(20), empty, CheckWait { asked: true, ..full(1) }];
+        assert_eq!(checks_to_start(&waiting, 2, 2), [2]);
+        assert_eq!(checks_to_start(&waiting, 0, 1), [2, 3]);
+        assert_eq!(checks_to_start(&waiting, 0, 9), [2, 3, 0, 1]);
+    }
+
+    /// Issue #32: `prepare` said which files are on no disk; none of those, or none with bytes,
+    /// is nothing to say.
+    #[test]
+    fn what_prepare_found_says_which_files_are_absent() {
+        let meta = meta_of(&[("a.mkv", 100), ("empty.txt", 0), ("b.srt", 10)]);
+        let there = |i| (i, Some(PathBuf::from(format!("{i}"))));
+        assert_eq!(Absent::of(&meta, &[]), None, "not looked at");
+        assert_eq!(Absent::of(&meta, &[there(0), there(1), there(2)]), None);
+        assert_eq!(Absent::of(&meta, &[there(0), (1, None), there(2)]), None, "only the empty one");
+        assert_eq!(
+            Absent::of(&meta, &[there(0), (1, None), (2, None)]),
+            Some(Absent { files: vec![1, 2], all: false })
+        );
+        assert_eq!(
+            Absent::of(&meta, &[(0, None), there(1), (2, None)]),
+            Some(Absent { files: vec![0, 2], all: true }),
+            "an empty file there is no byte to read"
+        );
+    }
+
+    /// A torrent of files with these names and lengths, pieces of 16 KiB.
+    fn meta_of(files: &[(&str, u64)]) -> Metainfo {
+        let list: String = files
+            .iter()
+            .map(|(name, len)| format!("d6:lengthi{len}e4:pathl{}:{name}ee", name.len()))
+            .collect();
+        let total: u64 = files.iter().map(|(_, len)| len).sum();
+        let pieces = total.div_ceil(16_384).max(1) as usize;
+        let mut bytes = format!(
+            "d4:infod5:filesl{list}e4:name1:n12:piece lengthi16384e6:pieces{}:",
+            pieces * 20
+        )
+        .into_bytes();
+        bytes.extend(vec![0; pieces * 20]);
+        bytes.extend(b"ee");
+        Metainfo::parse(&bytes).unwrap()
+    }
+
     #[test]
     fn a_full_check_counts_selected_bytes_and_a_sample_counts_pieces_per_file() {
         // 64 full pieces in a.mkv and the last half-piece in b.srt.
@@ -311,12 +434,16 @@ mod tests {
         bytes.extend([0; 1300]);
         bytes.extend(b"ee");
         let mut meta = Metainfo::parse(&bytes).unwrap();
-        assert_eq!(estimated_bytes(&meta, None, false), 1_048_576 + 8192);
-        assert_eq!(estimated_bytes(&meta, Some(&[1]), false), 8192);
-        assert_eq!(estimated_bytes(&meta, None, true), 7 * 16_384);
+        assert_eq!(estimated_bytes(&meta, None, false, &[]), 1_048_576 + 8192);
+        assert_eq!(estimated_bytes(&meta, Some(&[1]), false, &[]), 8192);
+        assert_eq!(estimated_bytes(&meta, None, true, &[]), 7 * 16_384);
+        // Issue #32: a full check does not read the files on no disk.
+        assert_eq!(estimated_bytes(&meta, None, false, &[0]), 8192);
+        assert_eq!(estimated_bytes(&meta, Some(&[1]), false, &[0]), 8192);
+        assert_eq!(estimated_bytes(&meta, Some(&[1]), false, &[1]), 0);
         // Many small files may share a piece. Never charge for more than the whole torrent.
         meta.files.resize(1000, meta.files[0].clone());
-        assert_eq!(estimated_bytes(&meta, None, true), meta.total_bytes);
+        assert_eq!(estimated_bytes(&meta, None, true, &[]), meta.total_bytes);
     }
 
     fn offline(root: &Path) -> Engine {
@@ -332,6 +459,11 @@ mod tests {
     /// (`is_checking`) until its torrent is taken out, so a test sees which ones the engine
     /// started and how many. No ports, no DHT.
     async fn stuck_session(root: &Path, name: &str) -> Arc<Session> {
+        session_with_slots(root, name, 0).await
+    }
+
+    /// A session that reads `slots` torrents' files at once.
+    async fn session_with_slots(root: &Path, name: &str, slots: usize) -> Arc<Session> {
         Session::new_with_opts(
             root.join(name),
             SessionOptions {
@@ -341,7 +473,7 @@ mod tests {
                     folder: Some(root.join("state").join(name)),
                 }),
                 listen: None,
-                concurrent_init_limit: Some(0),
+                concurrent_init_limit: Some(slots),
                 ..Default::default()
             },
         )
@@ -350,6 +482,7 @@ mod tests {
     }
 
     /// A torrent of one 4-byte file `<name>` in `root/<folder>`, put into the list as `kind`.
+    /// The file is on the disk (not what the torrent has): its check has something to read.
     fn listed(engine: &Engine, root: &Path, kind: Kind, name: &str, id: u8) -> Seed {
         listed_with_size(engine, root, kind, name, id, 4)
     }
@@ -377,6 +510,7 @@ mod tests {
             Kind::Intake => "in",
         });
         std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join(name), vec![0xAB; size as usize]).unwrap();
         let seed = Seed {
             info_hash: meta.info_hash.clone(),
             name: name.to_owned(),
@@ -653,5 +787,272 @@ mod tests {
         for s in [&sessions.air, &sessions.intake].into_iter().flatten() {
             s.stop().await;
         }
+    }
+
+    const PIECE: usize = 16_384;
+
+    fn noise(seed: u64, len: usize) -> Vec<u8> {
+        let mut x = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+        (0..len)
+            .map(|_| {
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                (x >> 24) as u8
+            })
+            .collect()
+    }
+
+    /// A download of `files`, with the real hashes of pieces of 16 KiB, put into the list with
+    /// a folder of its own, `root/in/<name>`. None of its files is put there.
+    async fn listed_real(
+        engine: &Engine,
+        root: &Path,
+        name: &str,
+        files: &[(&str, Vec<u8>)],
+        pos: u32,
+    ) -> Seed {
+        let source = root.join("made").join(name);
+        for (rel, data) in files {
+            let path = source.join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, data).unwrap();
+        }
+        let created = librqbit::create_torrent(
+            &source,
+            librqbit::CreateTorrentOptions {
+                piece_length: Some(PIECE as u32),
+                ..Default::default()
+            },
+            &librqbit::spawn_utils::BlockingSpawner::new(2),
+        )
+        .await
+        .unwrap();
+        std::fs::remove_dir_all(root.join("made")).unwrap();
+        let bytes = created.as_bytes().unwrap();
+        let torrent = root.join(format!("{name}.torrent"));
+        std::fs::write(&torrent, &bytes).unwrap();
+        let meta = Metainfo::parse(&bytes).unwrap();
+        let folder = root.join("in").join(name);
+        std::fs::create_dir_all(&folder).unwrap();
+        let seed = Seed {
+            info_hash: meta.info_hash.clone(),
+            name: name.to_owned(),
+            folder,
+            torrent_file: torrent,
+            kind: Kind::Intake,
+            queue_pos: pos,
+            ..Default::default()
+        };
+        let sh = &engine.shared;
+        sh.metadata.lock().insert(seed.info_hash.clone(), Arc::new(meta));
+        sh.store.lock().seeds.push(seed.clone());
+        seed
+    }
+
+    /// Puts `data` where the download keeps its file whose path ends with `rel`.
+    fn put_file(engine: &Engine, seed: &Seed, rel: &str, data: &[u8]) {
+        put_file_as(engine, seed, rel, "", data);
+    }
+
+    /// `put_file` with `ending` after its name (qBittorrent's `.!qB`).
+    fn put_file_as(engine: &Engine, seed: &Seed, rel: &str, ending: &str, data: &[u8]) {
+        let meta = engine.shared.metadata.lock().get(&seed.info_hash).cloned().unwrap();
+        let file = meta.files.iter().find(|f| f.path.join("/").ends_with(rel)).unwrap();
+        let mut path = seed.folder.join(file.path.iter().collect::<PathBuf>()).into_os_string();
+        path.push(ending);
+        let path = PathBuf::from(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, data).unwrap();
+    }
+
+    /// Waits for the download's check to be over: the pieces it found whole.
+    async fn pieces_after_check(sessions: &Sessions, seed: &Seed) -> Vec<bool> {
+        let handle = torrent_handle(sessions.get(seed.kind), &seed.info_hash).unwrap();
+        for _ in 0..2000 {
+            if handle.with_state(|s| !matches!(s, ManagedTorrentState::Initializing(_))) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let (bits, count) = handle
+            .have_pieces()
+            .unwrap_or_else(|e| panic!("{} is not checked: {e:#}", seed.name));
+        (0..count as usize).map(|i| bits[i / 8] & (0x80 >> (i % 8)) != 0).collect()
+    }
+
+    async fn stop(sessions: &Sessions) {
+        for s in [&sessions.air, &sessions.intake].into_iter().flatten() {
+            s.stop().await;
+        }
+    }
+
+    /// Issue #32: a download none of whose files are on the disk does not wait for the checks
+    /// that read. Every piece of it is missing at once, without a check slot (this session gives
+    /// none), and it goes on to download: a new one, and one whose folder is not there at all
+    /// (moved away). One whose files are there waits for its turn, under qBittorrent's `.!qB`
+    /// names too. One whose file was put there after the look reads after all.
+    #[tokio::test]
+    async fn a_download_with_nothing_on_the_disk_starts_without_a_check() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let engine = offline(root);
+        let sh = &engine.shared;
+        let sessions = two_sessions(&engine, root, 1).await;
+        let full = listed(&engine, root, Kind::Intake, "full", 1);
+        let two = |a, b| [("a.bin", noise(a, 40_000)), ("b.bin", noise(b, 9_000))];
+        let fresh = listed_real(&engine, root, "fresh", &two(1, 2), 2).await;
+        let later_files = two(3, 4);
+        let later = listed_real(&engine, root, "later", &later_files, 3).await;
+        let marked_files = two(5, 6);
+        let marked = listed_real(&engine, root, "marked", &marked_files, 4).await;
+        for (rel, data) in &marked_files {
+            put_file_as(&engine, &marked, rel, crate::disk::INCOMPLETE_EXT, data);
+        }
+        let moved = listed_real(&engine, root, "moved", &two(7, 8), 5).await;
+        std::fs::remove_dir(&moved.folder).unwrap();
+        let all_five = [&full, &fresh, &later, &marked, &moved];
+        {
+            let _guard = sh.op_lock.lock().await;
+            for seed in all_five {
+                sh.attach(sessions.get(Kind::Intake).unwrap(), seed, Vec::new(), false)
+                    .await;
+            }
+            let all = |s: &Seed| sh.absent_files.lock().get(&s.info_hash).map(|a| a.all);
+            assert_eq!(
+                all_five.map(all),
+                [None, Some(true), Some(true), None, Some(true)],
+                "full, fresh, later, marked, moved"
+            );
+            // Before the queue's first look: in the line, like any other.
+            assert_eq!(state(&engine, &fresh), SeedState::CheckWaiting);
+            for (rel, data) in &later_files {
+                put_file(&engine, &later, rel, data);
+            }
+            tick(&engine, &sessions).await;
+        }
+        assert_eq!(pieces_after_check(&sessions, &fresh).await, [false; 3]);
+        assert_eq!(pieces_after_check(&sessions, &moved).await, [false; 3]);
+        tick(&engine, &sessions).await;
+        assert!(
+            !sh.absent_files.lock().contains_key(&fresh.info_hash),
+            "used up once its check is over: a later check reads as ever"
+        );
+        // The list says what it does now: it downloads.
+        assert_eq!(state(&engine, &fresh), SeedState::Downloading);
+        assert_eq!(state(&engine, &moved), SeedState::Downloading);
+        assert_eq!(checking(&engine, &sessions), ["full", "later"]);
+        assert_eq!(state(&engine, &marked), SeedState::CheckWaiting, "its .!qB files are read");
+        let later_handle = torrent_handle(sessions.get(Kind::Intake), &later.info_hash).unwrap();
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(
+            later_handle.with_state(|s| matches!(s, ManagedTorrentState::Initializing(_))),
+            "its file turned up: it waits for a slot to read it"
+        );
+        stop(&sessions).await;
+    }
+
+    /// Issue #32: the look at the disk is taken again just before the check relies on it. A
+    /// download whose files were put there after it was attached is read and found whole.
+    #[tokio::test]
+    async fn files_put_there_after_the_look_are_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let engine = offline(root);
+        let sh = &engine.shared;
+        let sessions = Sessions {
+            air: None,
+            intake: Some(session_with_slots(root, "session-intake", 1).await),
+        };
+        sh.view.lock().sessions = sessions.clone();
+        {
+            let mut store = sh.store.lock();
+            store.settings.behaviour.max_checking = 1;
+            store.settings.max_active_downloads = 10;
+        }
+        let files = [("a.bin", noise(5, 2 * PIECE)), ("b.bin", noise(6, 100))];
+        let late = listed_real(&engine, root, "late", &files, 1).await;
+        {
+            let _guard = sh.op_lock.lock().await;
+            sh.attach(sessions.get(Kind::Intake).unwrap(), &late, Vec::new(), false)
+                .await;
+            assert!(sh.absent_files.lock()[&late.info_hash].all);
+            for (rel, data) in &files {
+                put_file(&engine, &late, rel, data);
+            }
+            tick(&engine, &sessions).await;
+        }
+        assert_eq!(pieces_after_check(&sessions, &late).await, [true; 3]);
+        stop(&sessions).await;
+    }
+
+    /// Issue #32: of a download whose files are partly there, a file on no disk and the part
+    /// past the end of one cut short are missing without a read; the rest is read and found
+    /// whole.
+    #[tokio::test]
+    async fn a_download_partly_on_the_disk_is_checked_where_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let engine = offline(root);
+        let sh = &engine.shared;
+        let sessions = Sessions {
+            air: None,
+            intake: Some(session_with_slots(root, "session-intake", 1).await),
+        };
+        sh.view.lock().sessions = sessions.clone();
+        {
+            let mut store = sh.store.lock();
+            store.settings.behaviour.max_checking = 1;
+            store.settings.max_active_downloads = 10;
+        }
+        // a.bin in pieces 0-1, b/b.bin in 2-4, c.bin in 5-6.
+        let files = [
+            ("a.bin", noise(7, 2 * PIECE)),
+            ("b/b.bin", noise(8, 3 * PIECE)),
+            ("c.bin", noise(9, PIECE + 100)),
+        ];
+        let part = listed_real(&engine, root, "part", &files, 1).await;
+        put_file(&engine, &part, "a.bin", &files[0].1);
+        put_file(&engine, &part, "c.bin", &files[2].1[..100]);
+        {
+            let _guard = sh.op_lock.lock().await;
+            sh.attach(sessions.get(Kind::Intake).unwrap(), &part, Vec::new(), false)
+                .await;
+            let absent = sh.absent_files.lock()[&part.info_hash].clone();
+            assert_eq!((absent.files.len(), absent.all), (1, false));
+            tick(&engine, &sessions).await;
+        }
+        assert_eq!(
+            pieces_after_check(&sessions, &part).await,
+            [true, true, false, false, false, false, false]
+        );
+        stop(&sessions).await;
+    }
+
+    /// Issue #32: a saved bitfield, even one this run confirmed (`trust_fastresume`), does not
+    /// bring back files that are gone: with none of them on the disk every piece is missing, at
+    /// once and without a slot.
+    #[tokio::test]
+    async fn a_saved_bitfield_does_not_bring_back_files_that_are_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let engine = offline(root);
+        let sh = &engine.shared;
+        let sessions = two_sessions(&engine, root, 1).await;
+        let files = [("a.bin", noise(10, 2 * PIECE)), ("b.bin", noise(11, 10))];
+        let gone = listed_real(&engine, root, "gone", &files, 1).await;
+        let id = Id20::from_str(&gone.info_hash).unwrap();
+        let bitv = root.join("state/session-intake").join(format!("{id:?}.bitv"));
+        std::fs::create_dir_all(bitv.parent().unwrap()).unwrap();
+        std::fs::write(&bitv, [0xFF; 1]).unwrap();
+        sh.verified.lock().insert(gone.info_hash.clone(), gone.folder.clone());
+        {
+            let _guard = sh.op_lock.lock().await;
+            sh.attach(sessions.get(Kind::Intake).unwrap(), &gone, Vec::new(), false)
+                .await;
+            tick(&engine, &sessions).await;
+        }
+        assert_eq!(pieces_after_check(&sessions, &gone).await, [false; 3]);
+        stop(&sessions).await;
     }
 }

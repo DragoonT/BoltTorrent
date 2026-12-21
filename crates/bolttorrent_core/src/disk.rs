@@ -52,6 +52,56 @@ pub(crate) fn with_incomplete_ext(path: &Path) -> PathBuf {
     PathBuf::from(name)
 }
 
+/// The root of the drive `folder` is on, as far as its path tells: `D:\`, `\\server\share\`, a
+/// Mac's `/Volumes/<name>`, else `/`. While it is not there, nothing under it can be said to be
+/// missing.
+pub(crate) fn volume_root(folder: &Path) -> PathBuf {
+    use std::path::Component;
+    let mut parts = folder.components();
+    match parts.next() {
+        Some(Component::Prefix(prefix)) => {
+            let mut root = PathBuf::from(prefix.as_os_str());
+            root.push(std::path::MAIN_SEPARATOR_STR);
+            root
+        }
+        Some(Component::RootDir) => match (parts.next(), parts.next()) {
+            (Some(Component::Normal(top)), Some(Component::Normal(name))) if top == "Volumes" => {
+                Path::new("/Volumes").join(name)
+            }
+            _ => PathBuf::from("/"),
+        },
+        _ => PathBuf::from("."),
+    }
+}
+
+/// Issue #32: a file under neither of its names is missing only if the folders above it answer.
+/// The nearest one that is there must be a folder, or a link (a junction, a folder a drive is
+/// mounted on) that leads to one. A link to a drive that is gone, or a folder that cannot be
+/// asked ("access denied"), is an error: the file may well be behind it.
+fn ensure_reachable(path: &Path) -> anyhow::Result<()> {
+    for dir in path.ancestors().skip(1) {
+        match std::fs::symlink_metadata(dir) {
+            Ok(m) if m.file_type().is_symlink() => {
+                ensure!(
+                    std::fs::metadata(dir).is_ok_and(|m| m.is_dir()),
+                    "Could not open {}. Is its drive connected?",
+                    dir.display()
+                );
+                return Ok(());
+            }
+            Ok(m) => {
+                ensure!(m.is_dir(), "{} is not a folder", dir.display());
+                return Ok(());
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                return Err(e).with_context(|| format!("Could not check {}", dir.display()));
+            }
+        }
+    }
+    bail!("Could not open {}. Is its drive connected?", path.display())
+}
+
 /// Both names a download's file may have on disk: its own and the one with `.!qB`.
 pub(crate) fn both_names(path: &Path) -> [PathBuf; 2] {
     [path.to_owned(), with_incomplete_ext(path)]
@@ -350,6 +400,33 @@ impl DiskLayout {
         } else {
             has_full.then_some(full)
         })
+    }
+
+    /// Issue #32: the length of file `index` on the disk now, under either of its names; None
+    /// when it is under neither. Where it is is noted, as `find` notes it for a read. A drive
+    /// that is not connected (or a share that does not answer) is an error, never a file that
+    /// is not there: its pieces would be forgotten.
+    fn length_on_disk(&self, index: usize) -> anyhow::Result<Option<u64>> {
+        let mut places = self.places.lock();
+        let place = places
+            .get_mut(index)
+            .and_then(Option::as_mut)
+            .context("no such file")?;
+        let volume = volume_root(&place.folder);
+        ensure!(
+            volume.is_dir(),
+            "Could not open {}. Is its drive connected?",
+            place.folder.display()
+        );
+        place.on_disk = self.find(place)?;
+        let Some(path) = &place.on_disk else {
+            ensure_reachable(&place.full())?;
+            return Ok(None);
+        };
+        let meta = std::fs::metadata(path)
+            .with_context(|| format!("Could not check {}", path.display()))?;
+        ensure!(meta.is_file(), "{} is not a file", path.display());
+        Ok(Some(meta.len()))
     }
 
     fn open_for_reading(&self, index: usize) -> anyhow::Result<File> {
@@ -1285,6 +1362,10 @@ impl TorrentStorage for DiskStorage {
         Some(Arc::new(move || layout.flush_data()))
     }
 
+    fn length_on_disk(&self, file_id: usize) -> anyhow::Result<Option<u64>> {
+        self.layout.length_on_disk(file_id)
+    }
+
     fn take(&self) -> anyhow::Result<Box<dyn TorrentStorage>> {
         for slot in self.slots.iter() {
             // Waits for a read or a write under way; later ones are refused.
@@ -1439,6 +1520,113 @@ mod tests {
         assert!(!dir.path().join("sub/b.bin.!qB").exists());
         layout.rename(0, Path::new("A.bin")).unwrap();
         assert_eq!(layout.on_disk(0).unwrap(), dir.path().join("A.bin"));
+    }
+
+    /// Issue #32: what the check asks of the disk before it reads: the length of each file under
+    /// either of its names, None only when it is under neither, in its own folder. A drive that
+    /// is not there is an error, never a missing file.
+    #[test]
+    fn the_length_on_the_disk_is_asked_under_both_names() {
+        let home = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let m = meta(&["a.bin", "sub/b.bin", "c.bin", "d.bin"]);
+        let layout = DiskLayout::new(home.path(), &m, false, true);
+        layout.places.lock()[3].as_mut().unwrap().folder = other.path().to_owned();
+        std::fs::write(home.path().join("a.bin"), b"0123456789").unwrap();
+        std::fs::create_dir_all(home.path().join("sub")).unwrap();
+        std::fs::write(home.path().join("sub/b.bin.!qB"), b"012").unwrap();
+        std::fs::write(other.path().join("d.bin.!qB"), b"0").unwrap();
+        // The engine's look a moment ago said a.bin is not there: the check looks again.
+        layout.found_already(&[(0, None)]);
+        let disk = storage(&layout, 4);
+        assert_eq!(disk.length_on_disk(0).unwrap(), Some(10));
+        assert_eq!(layout.on_disk(0).unwrap(), home.path().join("a.bin"), "noted for the read");
+        assert_eq!(disk.length_on_disk(1).unwrap(), Some(3));
+        assert_eq!(disk.length_on_disk(2).unwrap(), None);
+        assert_eq!(disk.length_on_disk(3).unwrap(), Some(1), "in its own folder");
+        // Gone since it was found: not there any more, not an error.
+        std::fs::remove_file(home.path().join("a.bin")).unwrap();
+        assert_eq!(disk.length_on_disk(0).unwrap(), None);
+        assert_eq!(layout.on_disk(0), None);
+        // Both names at once: the files cannot be told apart.
+        std::fs::write(home.path().join("sub/b.bin"), b"x").unwrap();
+        assert!(disk.length_on_disk(1).is_err());
+
+        assert_eq!(volume_root(home.path()).parent(), None, "a drive's root");
+        assert!(volume_root(home.path()).is_dir());
+        if cfg!(windows) {
+            assert_eq!(volume_root(Path::new(r"D:\a\b")), Path::new(r"D:\"));
+            assert_eq!(volume_root(Path::new(r"\\srv\share\a")), Path::new(r"\\srv\share\"));
+            // A drive letter that is not there: its files are not said to be missing.
+            let free = ('E'..='Z')
+                .map(|l| format!("{l}:\\"))
+                .find(|root| !Path::new(root).exists());
+            if let Some(free) = free {
+                let gone = DiskLayout::new(&Path::new(&free).join("Downloads"), &m, false, true);
+                let err = storage(&gone, 4).length_on_disk(0).unwrap_err();
+                assert!(format!("{err:#}").contains("Is its drive connected"), "{err:#}");
+            }
+        } else {
+            assert_eq!(volume_root(Path::new("/Volumes/Ext/a")), Path::new("/Volumes/Ext"));
+            assert_eq!(volume_root(Path::new("/Users/me/a")), Path::new("/"));
+            let gone = DiskLayout::new(Path::new("/Volumes/no-such-drive-32/in"), &m, false, true);
+            let err = storage(&gone, 4).length_on_disk(0).unwrap_err();
+            assert!(format!("{err:#}").contains("Is its drive connected"), "{err:#}");
+        }
+    }
+
+    /// Issue #32: a folder that is not there at all (a download moved away, or not begun) holds
+    /// no file; a link to a folder that is gone (a junction, a drive mounted on a folder, then
+    /// unplugged) or a folder that cannot be asked is an error, never an empty folder.
+    #[test]
+    fn a_folder_that_cannot_be_asked_is_not_an_empty_one() {
+        let root = tempfile::tempdir().unwrap();
+        let m = meta(&["a.bin", "sub/b.bin"]);
+        let length = |folder: &Path, index| {
+            let layout = DiskLayout::new(folder, &m, false, true);
+            storage(&layout, 2).length_on_disk(index)
+        };
+        // Not there, nor any folder of it: nothing to read.
+        let moved = root.path().join("moved/away");
+        assert_eq!(length(&moved, 0).unwrap(), None);
+        assert_eq!(length(&moved, 1).unwrap(), None);
+        // A link whose folder is gone.
+        let target = root.path().join("target");
+        std::fs::create_dir(&target).unwrap();
+        let link = root.path().join("link");
+        #[cfg(windows)]
+        {
+            // A junction needs no rights of an administrator, unlike a symbolic link.
+            let made = std::process::Command::new("cmd")
+                .args(["/C", "mklink", "/J"])
+                .arg(&link)
+                .arg(&target)
+                .output()
+                .unwrap();
+            assert!(made.status.success(), "{made:?}");
+        }
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        assert_eq!(length(&link, 1).unwrap(), None, "the link leads to a folder");
+        std::fs::remove_dir(&target).unwrap();
+        let err = length(&link, 0).unwrap_err();
+        assert!(format!("{err:#}").contains("Is its drive connected"), "{err:#}");
+        let err = length(&link.join("deeper"), 1).unwrap_err();
+        assert!(format!("{err:#}").contains("Is its drive connected"), "{err:#}");
+        // A folder that cannot be looked into: what is in it is not known.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let locked = root.path().join("locked");
+            std::fs::create_dir(&locked).unwrap();
+            std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+            // Root reads every folder: nothing to try then.
+            if std::fs::read_dir(&locked).is_err() {
+                assert!(length(&locked, 0).is_err());
+                assert!(length(&locked.join("in"), 0).is_err());
+            }
+            std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
     }
 
     /// A storage over `layout`, as the session has it after the check.

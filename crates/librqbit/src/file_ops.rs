@@ -74,13 +74,19 @@ impl<'a> FileOps<'a> {
     // Returns the bitvector with pieces we have.
     // BoltTorrent: `progress` counts a piece once it is read (not before), and says what was found
     // of each file (issue #9).
+    /// Reads every piece and says which are whole. BoltTorrent (issue #32): the pieces of
+    /// `known_missing` (a byte of them is on no disk) are gone past without a read.
     pub(crate) fn initial_check(
         &self,
         progress: &CheckProgress,
         pause_requested: &AtomicBool,
+        known_missing: Option<&BF>,
     ) -> anyhow::Result<BF> {
+        let known = |piece: ValidPieceIndex| {
+            known_missing.is_some_and(|m| m.get(piece.get() as usize).is_some_and(|b| *b))
+        };
         if !self.torrent.has_v1_hashes() {
-            return self.initial_check_v2(progress, pause_requested);
+            return self.initial_check_v2(progress, pause_requested, known);
         }
         let mut have_pieces =
             BF::from_boxed_slice(vec![0u8; self.torrent.lengths().piece_bitfield_bytes()].into());
@@ -124,7 +130,9 @@ impl<'a> FileOps<'a> {
             piece_files.clear();
             let mut computed_hash = Sha1::new();
             let mut piece_remaining = piece_info.len as usize;
-            let mut some_files_broken = false;
+            // Missing for sure: its files are only gone past, to keep the place in them.
+            let skipped = known(piece_info.piece_index);
+            let mut some_files_broken = skipped;
 
             while piece_remaining > 0 {
                 let mut to_read_in_file: usize =
@@ -145,7 +153,7 @@ impl<'a> FileOps<'a> {
                 piece_remaining -= to_read_in_file;
                 current_file.mark_processed_bytes(to_read_in_file as u64);
 
-                if current_file.is_broken {
+                if current_file.is_broken || skipped {
                     // no need to read.
                     continue;
                 }
@@ -304,6 +312,7 @@ impl<'a> FileOps<'a> {
         &self,
         progress: &CheckProgress,
         pause_requested: &AtomicBool,
+        known_missing: impl Fn(ValidPieceIndex) -> bool,
     ) -> anyhow::Result<BF> {
         let lengths = self.torrent.lengths();
         let mut have_pieces =
@@ -313,6 +322,10 @@ impl<'a> FileOps<'a> {
                 bail!("initial check paused");
             }
             let index = piece_info.piece_index;
+            if known_missing(index) {
+                progress.advance(u64::from(piece_info.len));
+                continue;
+            }
             let checked = self.check_piece_v2(index);
             progress.advance(u64::from(piece_info.len));
             match checked {
@@ -703,7 +716,7 @@ mod tests {
         let progress = crate::torrent_state::check_progress::CheckProgress::new(3);
         progress.set_phase(crate::CheckPhase::Full);
         let have = FileOps::new(&info, &files, &file_infos)
-            .initial_check(&progress, &std::sync::atomic::AtomicBool::new(false))
+            .initial_check(&progress, &std::sync::atomic::AtomicBool::new(false), None)
             .unwrap();
         // Pieces: 0 (a), 1 (a, changed), 2 (a and b), 3 (b and c), 4 (c).
         assert_eq!(
@@ -717,5 +730,30 @@ mod tests {
         assert_eq!(got.unreadable, vec![false, false, true]);
         assert_eq!((progress.bytes(), got.stats.position), (70_000, 70_000));
         assert_eq!(got.stats.file, None, "past the end: no file is read");
+
+        // Issue #32: c.bin is on no disk and b.bin is cut short at 5000 bytes. The pieces with a
+        // byte past what is there (1 of b's end, from piece 2 on) are not read at all, and the
+        // check finds the same.
+        let files = MemFiles {
+            files: RwLock::new(vec![a.clone(), files.files.read()[1][..5000].to_vec(), Vec::new()]),
+            read: AtomicU64::new(0),
+        };
+        let lengths = *info.lengths();
+        let on_disk = [Some(40_000), Some(5000), None];
+        let missing =
+            crate::torrent_state::on_disk::missing_pieces(&lengths, &file_infos, &on_disk);
+        assert_eq!(missing.iter_ones().collect::<Vec<_>>(), [2, 3, 4]);
+        let progress = crate::torrent_state::check_progress::CheckProgress::new(3);
+        let have = FileOps::new(&info, &files, &file_infos)
+            .initial_check(&progress, &std::sync::atomic::AtomicBool::new(false), Some(&missing))
+            .unwrap();
+        assert_eq!(
+            have[..5].iter().by_vals().collect::<Vec<_>>(),
+            [true, true, false, false, false]
+        );
+        assert_eq!(files.read.load(Ordering::Relaxed), 2 * 16384, "pieces 0 and 1 only");
+        // It went past every byte all the same: the count ends at the whole torrent.
+        assert_eq!(progress.bytes(), 70_000);
+        assert_eq!(progress.files(&file_infos).good, vec![2 * 16384, 0, 0]);
     }
 }

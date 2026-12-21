@@ -96,7 +96,7 @@ impl ReadOnlyCheck {
             &self.storage,
             &self.metadata.file_infos,
         )
-        .initial_check(&self.progress, &self.stop);
+        .initial_check(&self.progress, &self.stop, None);
         self.progress.set_phase(CheckPhase::Waiting);
         if self.stop.load(Ordering::Relaxed) {
             anyhow::bail!("The check was stopped");

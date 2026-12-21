@@ -21,6 +21,9 @@ items into the signed update file. -->
 - Mac downloads are smaller. Choose Apple silicon or Intel to get just the version for your Mac.
 - “Remember last download folder” is on by default. You can turn it off beside the folder in Add Torrent or Add Links,
   or in Settings → Downloads.
+- A download with none of its files on the disk yet starts at once instead of waiting for a check.
+  When only some files are there, the check reads only those. Files on a drive that is not connected,
+  or in a folder BoltTorrent cannot open, are never taken as missing.
 
 ### Fixed
 

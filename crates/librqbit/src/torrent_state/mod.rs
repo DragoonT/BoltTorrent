@@ -1,6 +1,7 @@
 pub(crate) mod check_progress;
 pub mod initializing;
 pub mod live;
+pub(crate) mod on_disk;
 pub mod paused;
 pub mod stats;
 mod streaming;
@@ -657,9 +658,10 @@ impl ManagedTorrent {
                         "initialize_and_start",
                         token.clone(),
                         async move {
-                            // A torrent whose bitfield is vouched for reads nothing: it does not
-                            // wait behind the checks that read whole disks (`check` takes a slot
-                            // itself if the bitfield turns out unusable).
+                            // A torrent whose bitfield is vouched for, or whose files are on no
+                            // disk (issue #32), reads nothing: it does not wait behind the checks
+                            // that read whole disks (`check` takes a slot itself if it has to
+                            // read after all).
                             let concurrent_init_semaphore =
                                 session.concurrent_initialize_semaphore.clone();
                             let _permit = if init.trusts_fastresume() {

@@ -189,6 +189,14 @@ pub trait TorrentStorage: Send + Sync {
     fn data_flusher(&self) -> Option<DataFlusher> {
         None
     }
+
+    /// BoltTorrent (issue #32): the length of the file on the disk now, under any name the
+    /// storage gives it; Ok(None) only when it is surely not there. An error (the drive is not
+    /// connected, it could not be asked, the storage does not know) makes the check read the
+    /// file as before: it is never taken for a missing one. Asks the disk, reads nothing.
+    fn length_on_disk(&self, _file_id: usize) -> anyhow::Result<Option<u64>> {
+        anyhow::bail!("this storage does not say what is on the disk")
+    }
 }
 
 impl<U: TorrentStorage + ?Sized> TorrentStorage for Box<U> {
@@ -239,6 +247,10 @@ impl<U: TorrentStorage + ?Sized> TorrentStorage for Box<U> {
 
     fn data_flusher(&self) -> Option<DataFlusher> {
         (**self).data_flusher()
+    }
+
+    fn length_on_disk(&self, file_id: usize) -> anyhow::Result<Option<u64>> {
+        (**self).length_on_disk(file_id)
     }
 }
 

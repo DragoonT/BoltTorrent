@@ -299,6 +299,13 @@ pub struct AddTorrentOptions {
     /// Used once; a bitfield of the wrong length is still checked.
     #[serde(default)]
     pub trust_fastresume: bool,
+    /// BoltTorrent (issue #32): the files (by index) the caller found a moment ago on the disk
+    /// under none of their names. When they are every file with bytes of its own, the first
+    /// check does not wait for a check slot: it looks at the files again itself (the storage's
+    /// `length_on_disk`), and if they are still not there it takes every piece as missing
+    /// without reading; if one turned up, it waits for a slot and reads as ever.
+    #[serde(default)]
+    pub absent_files: Option<Vec<usize>>,
     /// How the names of a .torrent file are read: the rules a torrent was first added with, so
     /// that its files are found under the names they were given. Ignored for a magnet link,
     /// whose files are new.
@@ -1998,6 +2005,9 @@ impl Session {
             ));
             if opts.trust_fastresume {
                 initializing.trust_fastresume();
+            }
+            if let Some(absent) = &opts.absent_files {
+                initializing.expect_absent(absent);
             }
             let handle = Arc::new(ManagedTorrent {
                 locked: RwLock::new(ManagedTorrentLocked {

@@ -137,6 +137,10 @@ impl<U: TorrentStorage> TorrentStorage for SlowStorage<U> {
     fn data_flusher(&self) -> Option<crate::storage::DataFlusher> {
         self.underlying.data_flusher()
     }
+
+    fn length_on_disk(&self, file_id: usize) -> anyhow::Result<Option<u64>> {
+        self.underlying.length_on_disk(file_id)
+    }
 }
 
 #[cfg(test)]

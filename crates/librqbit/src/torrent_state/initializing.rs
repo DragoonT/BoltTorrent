@@ -25,6 +25,7 @@ const MAX_FASTRESUME_CHECKS: usize = 64;
 use super::{
     ManagedTorrentShared, TorrentMetadata,
     check_progress::CheckProgress,
+    on_disk,
     paused::{TorrentStatePaused, size_chosen_files},
     stats::{CheckFiles, CheckPhase, CheckStats},
 };
@@ -50,6 +51,9 @@ pub struct TorrentStateInitializing {
     previously_errored: bool,
     /// `AddTorrentOptions::trust_fastresume`, until the first check takes it.
     trusted: AtomicBool,
+    /// `AddTorrentOptions::absent_files` named every file: the first check expects to read
+    /// nothing (it looks again before it relies on it).
+    nothing_expected: AtomicBool,
 }
 
 impl TorrentStateInitializing {
@@ -70,6 +74,7 @@ impl TorrentStateInitializing {
             check_running: AtomicBool::new(false),
             previously_errored,
             trusted: AtomicBool::new(false),
+            nothing_expected: AtomicBool::new(false),
         }
     }
 
@@ -77,9 +82,29 @@ impl TorrentStateInitializing {
         self.trusted.store(true, Ordering::Release);
     }
 
-    /// Whether the next check takes the saved bitfield as it is (it then needs no check slot).
+    /// `AddTorrentOptions::absent_files`: what the caller found on no disk a moment ago.
+    pub(crate) fn expect_absent(&self, absent: &[usize]) {
+        let none = super::on_disk::nothing_expected(&self.metadata.file_infos, absent);
+        self.nothing_expected.store(none, Ordering::Release);
+    }
+
+    /// Whether the next check expects to read nothing: it takes the saved bitfield as it is, or
+    /// none of the files are on the disk. It then starts without a check slot, and takes one
+    /// itself if it has to read after all.
     pub(crate) fn trusts_fastresume(&self) -> bool {
-        self.trusted.load(Ordering::Acquire)
+        self.trusted.load(Ordering::Acquire) || self.nothing_expected.load(Ordering::Acquire)
+    }
+
+    /// BoltTorrent (issue #32): the pieces with a byte on no disk now, looked at file by file
+    /// (`TorrentStorage::length_on_disk`), and the length of each file there. Nothing is read.
+    fn missing_on_disk(&self) -> (BF, Vec<Option<u64>>) {
+        let files = &self.metadata.file_infos;
+        let on_disk = self
+            .shared
+            .spawner
+            .block_in_place(|| on_disk::lengths_now(&*self.files, files));
+        let missing = on_disk::missing_pieces(self.metadata.lengths(), files, &on_disk);
+        (missing, on_disk)
     }
 
     pub fn get_checked_bytes(&self) -> u64 {
@@ -261,50 +286,101 @@ impl TorrentStateInitializing {
                 .context("error loading have_pieces")?
         };
 
-        // Trusted once: a later check of this torrent (a recheck) reads the files again.
+        // Started without a check slot (`trusts_fastresume`): a check that has to read after all
+        // waits for a slot here.
+        let without_slot = self.trusts_fastresume();
+        // Trusted once, expected empty once: a later check of this torrent (a recheck) reads
+        // the files again.
         let trusted = self.trusted.swap(false, Ordering::AcqRel) && !self.previously_errored;
-        let expected = self.metadata.lengths().piece_bitfield_bytes();
-        // Started without a check slot (`trusts_fastresume`): a bitfield that cannot be taken
-        // as it is goes through the ordinary check, so it waits for a slot here.
-        let mut _slot = None;
-        let have_pieces = match have_pieces {
-            Some(hp) if trusted && hp.as_bytes().len() == expected => {
-                self.progress
-                    .set_bytes(self.metadata.lengths().total_length());
-                Some(hp)
-            }
-            have_pieces => {
-                if trusted {
-                    _slot = Some(
-                        session
-                            .concurrent_initialize_semaphore
-                            .clone()
-                            .acquire_owned()
-                            .await
-                            .context("bug: concurrent init semaphore was closed")?,
-                    );
-                }
-                self.validate_fastresume(&*bitv_factory, have_pieces).await
+        self.nothing_expected.store(false, Ordering::Release);
+        let lengths = self.metadata.lengths();
+        let expected = lengths.piece_bitfield_bytes();
+
+        // Issue #32: what is on no disk now is missing without a read, whatever a saved
+        // bitfield or the caller's look said of it. Asked again here, just before the pieces
+        // are counted and the files made: a file that turned up since is read.
+        let (missing, on_disk) = self.missing_on_disk();
+        // As a read of them would have found (again after a sample that failed starts over).
+        let mark_short = || {
+            for file in on_disk::short_files(&self.metadata.file_infos, &on_disk) {
+                self.progress.mark_unreadable(file);
             }
         };
+        mark_short();
+        let have_pieces = match have_pieces {
+            Some(hp) if on_disk::claims_missing(hp.as_slice(), &missing) => {
+                // Saved for files that are not there now: it says nothing true of the others.
+                info!(
+                    id = ?self.shared.id,
+                    "the saved bitfield has pieces of files that are not on the disk, ignoring it"
+                );
+                if let Err(e) = bitv_factory.clear(id).await {
+                    warn!(id=?self.shared.id, info_hash = ?self.shared.info_hash, "error clearing bitfield: {e:#}");
+                }
+                None
+            }
+            have_pieces => have_pieces,
+        };
 
-        let mut have_pieces = match have_pieces {
-            Some(h) => h,
-            None => {
-                info!("Doing initial checksum validation, this might take a while...");
-                self.progress.set_phase(CheckPhase::Full);
-                let have_pieces = self
-                    .shared
-                    .spawner
-                    .block_in_place_with_semaphore(|| {
-                        FileOps::new(&self.metadata.info, &self.files, &self.metadata.file_infos)
-                            .initial_check(&self.progress, &self.pause_requested)
-                    })
-                    .await?;
-                bitv_factory
-                    .store_initial_check(id, have_pieces)
-                    .await
-                    .context("error storing initial check bitfield")?
+        let mut _slot = None;
+        let mut have_pieces = if on_disk::all_missing(lengths, &missing) {
+            info!(
+                id = ?self.shared.id,
+                "none of the files are on the disk: every piece is missing, nothing to read"
+            );
+            self.progress.set_bytes(lengths.total_length());
+            let none = BF::from_boxed_slice(vec![0u8; expected].into_boxed_slice());
+            bitv_factory
+                .store_initial_check(id, none)
+                .await
+                .context("error storing initial check bitfield")?
+        } else {
+            let have_pieces = match have_pieces {
+                Some(hp) if trusted && hp.as_bytes().len() == expected => {
+                    self.progress.set_bytes(lengths.total_length());
+                    Some(hp)
+                }
+                have_pieces => {
+                    if without_slot {
+                        _slot = Some(
+                            session
+                                .concurrent_initialize_semaphore
+                                .clone()
+                                .acquire_owned()
+                                .await
+                                .context("bug: concurrent init semaphore was closed")?,
+                        );
+                    }
+                    self.validate_fastresume(&*bitv_factory, have_pieces).await
+                }
+            };
+            match have_pieces {
+                Some(h) => h,
+                None => {
+                    info!("Doing initial checksum validation, this might take a while...");
+                    self.progress.set_phase(CheckPhase::Full);
+                    mark_short();
+                    let have_pieces = self
+                        .shared
+                        .spawner
+                        .block_in_place_with_semaphore(|| {
+                            FileOps::new(
+                                &self.metadata.info,
+                                &self.files,
+                                &self.metadata.file_infos,
+                            )
+                            .initial_check(
+                                &self.progress,
+                                &self.pause_requested,
+                                Some(&missing),
+                            )
+                        })
+                        .await?;
+                    bitv_factory
+                        .store_initial_check(id, have_pieces)
+                        .await
+                        .context("error storing initial check bitfield")?
+                }
             }
         };
 

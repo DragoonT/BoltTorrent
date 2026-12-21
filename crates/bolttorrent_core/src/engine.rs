@@ -380,6 +380,10 @@ struct Shared {
     /// Downloads attached with a saved bitfield: their check reads a sample, not every piece,
     /// so they go before the full checks and seed again within minutes (issue #6).
     has_fastresume: Mutex<HashSet<String>>,
+    /// Downloads attached with files `prepare` found on no disk (issue #32): their check does
+    /// not read them, so it is shorter, and with none of them there it reads nothing and takes
+    /// no place in the line of checks.
+    absent_files: Mutex<HashMap<String, check_queue::Absent>>,
     /// The downloads a starting Intake session has not taken yet (`load.rs`).
     intake_load: Mutex<load::IntakeLoad>,
     snap_tx: watch::Sender<Arc<Snapshot>>,
@@ -567,6 +571,7 @@ impl Engine {
             check_first: Mutex::new(HashSet::new()),
             paused_checks: Mutex::new(HashSet::new()),
             has_fastresume: Mutex::new(HashSet::new()),
+            absent_files: Mutex::new(HashMap::new()),
             intake_load: Mutex::new(Default::default()),
             snap_tx,
             shutdown: CancellationToken::new(),
@@ -3885,6 +3890,12 @@ impl Shared {
             // Where `prepare` found the files: the session's storage asks the disk nothing more.
             layout.found_already(&found);
         }
+        // Issue #32: the files on no disk are missing without a read (the check asks again).
+        let absent = if intake {
+            check_queue::Absent::of(&meta, &found)
+        } else {
+            None
+        };
         self.metadata
             .lock()
             .insert(seed.info_hash.clone(), Arc::new(meta));
@@ -3927,6 +3938,7 @@ impl Shared {
                     .lock()
                     .get(&seed.info_hash)
                     .is_some_and(|folder| *folder == seed.folder),
+            absent_files: absent.as_ref().map(|a| a.files.clone()),
             ..Default::default()
         };
         // Paused, its files are checked all the same, as before the line: Air's paused ones at
@@ -3958,6 +3970,13 @@ impl Shared {
             } else {
                 known.remove(&seed.info_hash);
             }
+        }
+        {
+            let mut known = self.absent_files.lock();
+            match absent {
+                Some(absent) => known.insert(seed.info_hash.clone(), absent),
+                None => known.remove(&seed.info_hash),
+            };
         }
         let handle = session
             .add_torrent(AddTorrent::from_bytes(bytes), Some(options))
@@ -4025,6 +4044,7 @@ impl Shared {
             self.verified.lock().remove(hash);
             self.check_first.lock().remove(hash);
             self.paused_checks.lock().remove(hash);
+            self.absent_files.lock().remove(hash);
             self.remove_locked(hash, delete_files, attended).await?
         };
         self.delete_content(deletion).await
@@ -4213,6 +4233,7 @@ impl Shared {
         let session = self.require_session(seed.kind)?;
         // A recheck reads every piece: nothing is taken on trust. Asked for, so it goes first.
         self.verified.lock().remove(hash);
+        self.absent_files.lock().remove(hash);
         self.check_soon(hash);
         self.settle_held_move(hash, true)?;
         self.ensure_not_moving(hash)?;
@@ -4979,9 +5000,11 @@ impl Shared {
                 self.verified.lock().remove(&seed.info_hash);
             }
             if has_pieces || errored {
-                // Its check is over: no longer first in line for one.
+                // Its check is over: no longer first in line for one. What was found of its
+                // files is used up: a later check (after an error) reads as ever.
                 self.check_first.lock().remove(&seed.info_hash);
                 self.paused_checks.lock().remove(&seed.info_hash);
+                self.absent_files.lock().remove(&seed.info_hash);
             }
             let seeding = matches!(stats.state, TorrentStatsState::Live)
                 && stats.finished
