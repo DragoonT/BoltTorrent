@@ -538,6 +538,10 @@ impl DetailsView {
     pub(super) fn turn_to(&mut self, tab: DetailsTab, cx: &mut Context<Self>) {
         if self.panel {
             self.panel_to(tab, cx);
+        } else if self.docked {
+            // Classic's pane and the details' own window show the model's tab.
+            let tab = crate::model::PaneTab::of(tab);
+            self.model.update(cx, |m, cx| m.set_pane_tab(tab, cx));
         } else {
             self.set_tab(tab, cx);
         }

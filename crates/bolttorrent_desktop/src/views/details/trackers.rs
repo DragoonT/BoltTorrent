@@ -516,6 +516,7 @@ impl DetailsView {
                         p,
                     )
                     .ml(px(-12.))
+                    .debug_selector(|| "dt-first-source".into())
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.first_source = Some(h.clone());
                         this.turn_to(super::DetailsTab::Sources, cx);

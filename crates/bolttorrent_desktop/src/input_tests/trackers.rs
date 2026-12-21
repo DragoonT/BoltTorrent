@@ -107,3 +107,43 @@ fn replacing_the_start_of_tracker_addresses_counts_what_changed(cx: &mut TestApp
     w.keys("escape");
     assert!(w.read(|m| m.replacing_trackers.is_none()));
 }
+
+/// «Add an HTTP source…» under the trackers opens the HTTP sources in both looks.
+#[gpui_kit::test]
+fn the_first_http_source_is_a_click_from_the_trackers(cx: &mut TestAppContext) {
+    use crate::model::{DetailsTab, PaneTab};
+    for look in [Look::Classic, Look::Tablo] {
+        let mut w = open_with(cx, look, Scenario::Normal, Prefs::default(), StartOptions::default());
+        let bare = w.read(|m| {
+            let s = m.snap.as_ref().unwrap();
+            let t = s.torrents.iter().find(|t| t.kind == Kind::Intake && t.web_seeds == 0);
+            t.map(|t| t.info_hash.clone()).unwrap()
+        });
+        w.update_model(|m, cx| {
+            m.set_mode(Kind::Intake, cx);
+            m.open_details(Some(bare), Some(DetailsTab::Trackers), cx);
+        });
+        w.tick_until("the way to the sources", |w| w.drawn("dt-first-source"));
+        // It stands under the list: the details are rolled to their end.
+        let vh = w.cx.update(|window, _| window.viewport_size().height);
+        let x = w.cx.debug_bounds("dt-first-source").unwrap().center().x;
+        for _ in 0..3 {
+            w.cx.simulate_event(gpui_kit::ScrollEvent {
+                position: gpui_kit::point(x, vh - px(140.)),
+                delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(-2000.))),
+                modifiers: Modifiers::none(),
+                touch_phase: gpui_kit::TouchPhase::Moved,
+                source: gpui_kit::ScrollSource::Pointer,
+            });
+            w.frames(2);
+        }
+        w.click_at("dt-first-source");
+        assert!(
+            w.read(|m| match look {
+                Look::Classic => m.pane_tab == PaneTab::Sources,
+                Look::Tablo => m.panel_tab == DetailsTab::Sources,
+            }),
+            "{look:?}"
+        );
+    }
+}
