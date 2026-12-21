@@ -23,6 +23,7 @@ enum As {
     Secs,
     Millis,
     Kb,
+    Mb,
     Gb,
     /// A password: only whether there is one.
     Secret,
@@ -35,7 +36,7 @@ enum As {
     Days,
 }
 
-use As::{Days, Gb, Kb, Kib, Limit, Lines, Link, Millis, Mins, Plain, Secret, Secs, Whole};
+use As::{Days, Gb, Kb, Kib, Limit, Lines, Link, Mb, Millis, Mins, Plain, Secret, Secs, Whole};
 
 const NAMES: &[(&str, &str, &str, As)] = &[
     // ---- the engine's
@@ -57,6 +58,9 @@ const NAMES: &[(&str, &str, &str, As)] = &[
     ("share.slow_down_kib", "Download slower than", "Загрузка медленнее", Kib),
     ("share.slow_up_kib", "Upload slower than", "Отдача медленнее", Kib),
     ("share.slow_secs", "Slow for longer than", "Медленная дольше, чем", Secs),
+    ("share.rotation.enabled", "Rarest downloads first", "Сначала самые редкие", Plain),
+    ("share.rotation.interval_mins", "Rarest first: compare again every", "Сначала редкие: сравнивать заново каждые", Mins),
+    ("share.rotation.min_active_mins", "Rarest first: each one seeds for at least", "Сначала редкие: каждая раздаётся не\u{a0}меньше", Mins),
     ("rules.limit_utp", "Limits count UDP connections (uTP)", "Пределы считают соединения по UDP (uTP)", Plain),
     ("rules.limit_lan", "Limits count peers on your home network", "Пределы считают пиров в\u{a0}домашней сети", Plain),
     ("rules.limit_overhead", "Limits count protocol overhead", "Пределы считают служебные данные протокола", Plain),
@@ -118,6 +122,9 @@ const NAMES: &[(&str, &str, &str, As)] = &[
     ("behaviour.mark_of_the_web", "Mark downloads as from the internet", "Помечать скачанное как полученное из интернета", Plain),
     ("behaviour.max_checking", "Torrents checked at once", "Проверять раздач одновременно", Plain),
     ("behaviour.verify_on_upload", "Seed at once, check each piece on its first upload", "Раздавать сразу, проверяя кусок при первой отдаче", Plain),
+    ("behaviour.read_mode", "Read cache", "Кэш чтения", Plain),
+    ("behaviour.read_cache_mib", "Read cache: memory for it", "Кэш чтения: памяти под него", Mb),
+    ("behaviour.longest_read_kib", "Read cache: longest read", "Кэш чтения: за раз не\u{a0}больше", Kb),
     ("behaviour.dht_bootstrap", "Where the DHT starts", "С\u{a0}каких адресов начинает DHT", Plain),
     ("behaviour.peer_connect_timeout_secs", "Wait for a peer to connect", "Ждать соединения с\u{a0}пиром", Secs),
     ("behaviour.peer_read_write_timeout_secs", "Drop a silent peer after", "Отключать молчащего пира через", Secs),
@@ -266,6 +273,10 @@ const WORDS: &[(&str, &str, &str, &str)] = &[
     ("_encryption", "require", "Encrypted only", "Только с\u{a0}шифрованием"),
     ("_encryption", "allow", "Plain unless the peer asks", "Без шифрования, если пир не просит"),
     ("_encryption", "off", "Never encrypt", "Не шифровать"),
+    ("read_mode", "off", "Off", "Выключен"),
+    ("read_mode", "asked", "Asked blocks", "Запрошенное"),
+    ("read_mode", "ahead", "Read ahead", "Наперёд"),
+    ("read_mode", "whole", "Whole pieces", "Кусок целиком"),
     ("window.lang", "en", "English", "English"),
     ("window.lang", "ru", "Русский", "Русский"),
     ("window.look", "tablo", "Tablo", "Табло"),
@@ -356,6 +367,7 @@ fn value(key: &str, how: As, v: &Value) -> String {
         // As it is typed on the page: rounded to MB/s, two limits could read the same.
         (Kib, Value::Number(n)) => unit(n, "KB/s", "КБ/с"),
         (Kb, Value::Number(n)) => unit(n, "KB", "КБ"),
+        (Mb, Value::Number(n)) => unit(n, "MB", "МБ"),
         (Gb, Value::Number(n)) => unit(n, "GB", "ГБ"),
         (Mins, Value::Number(n)) => format::duration(n.as_u64().unwrap_or(0).saturating_mul(60)),
         (Secs, Value::Number(n)) => format::duration(n.as_u64().unwrap_or(0)),
@@ -484,6 +496,11 @@ mod tests {
         assert_eq!(of("default_ratio_limit", json!(2.0), json!(null)).unwrap().1, "no limit");
         assert_eq!(of("schedule.days", json!([0, 1, 2, 3, 4, 5, 6]), json!([0, 6])), is("every day", "Sun, Sat"));
         assert_eq!(of("window.watch_dirs", json!([]), json!(["D:\\In"])), is("none", "D:\\In"));
+        assert_eq!(of("behaviour.read_mode", json!("off"), json!("ahead")), is("Off", "Read ahead"));
+        assert_eq!(
+            of("behaviour.read_cache_mib", json!(64), json!(256)),
+            is("64\u{a0}MB", "256\u{a0}MB")
+        );
         set_lang(Lang::Ru);
         assert_eq!(of("window.theme", json!("light"), json!("dark")), is("Светлая", "Тёмная"));
         assert_eq!(of("behaviour.max_checking", json!(3), json!(1)), is("3", "1"));
