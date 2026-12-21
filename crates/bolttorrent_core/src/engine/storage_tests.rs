@@ -1210,6 +1210,71 @@ async fn a_choice_taken_back_keeps_list_and_layout_together() {
     assert_eq!(layout.folder_of(2), Some(home.clone()));
 }
 
+/// Review of #2: the choice of new files is taken back while seeds.json cannot be saved, the save
+/// failing right after one that worked: once when the layout refused the new files (it has opened
+/// `b` at home once), once when the session opened `c` in the folder for incomplete downloads in
+/// the moment before they came home. The list and the layout agree all the same, and the next save
+/// that works writes the list as they have it. Before, the list said one folder and the layout
+/// wrote in the other.
+#[tokio::test]
+async fn a_choice_taken_back_while_saves_fail_keeps_list_and_layout_together() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let engine = offline(root);
+    let sh = &engine.shared;
+    let hash = three_files(&engine, root, "in").await;
+    let (home, apart) = (root.join("in/m"), root.join("inc/m"));
+    sh.edit_seed(&hash, |s| {
+        s.only_files = Some(vec![0]);
+        s.finished_unix = Some(2);
+        Ok(())
+    })
+    .unwrap();
+    fs::create_dir_all(&home).unwrap();
+    fs::write(home.join("a"), b"a").unwrap();
+    engine
+        .set_disk_options(false, Some(root.join("inc")), true, false)
+        .await
+        .unwrap();
+    let list = engine.data_dir().join("seeds.json");
+    let agree = |layout: &crate::disk::DiskLayout| {
+        let seed = sh.seed(&hash).unwrap();
+        for i in [1, 2] {
+            assert_eq!(layout.folder_of(i).as_deref(), Some(seed.file_folder(i)), "file {i}");
+        }
+    };
+
+    // The layout refuses them; the save that takes the choice back fails.
+    let layout = sh.disk_layout(&sh.seed(&hash).unwrap(), &sh.metainfo(&hash).unwrap());
+    layout.moved_to(1, &home.join("b"), &home);
+    crate::store::saves_fail_after(&list, 1);
+    assert!(engine.set_only_files(&hash, vec![0, 1, 2]).await.is_err());
+    agree(&layout);
+    assert_eq!(layout.folder_of(2), Some(home.clone()));
+    crate::store::saves_work_again(&list);
+    engine.save_now();
+    let seed = saved(&dir, "seeds.json").find(&hash).cloned().unwrap();
+    assert_eq!((seed.file_folder(1), seed.file_folder(2)), (home.as_path(), home.as_path()));
+
+    // Apart, and `c` opened there just before they come home; the save after that fails.
+    let layout = sh.disk_layout(&sh.seed(&hash).unwrap(), &sh.metainfo(&hash).unwrap());
+    let new = {
+        let _guard = sh.op_lock.lock().await;
+        let seed = sh.seed(&hash).unwrap();
+        sh.keep_new_files_apart(&seed, &[0, 1, 2]).unwrap().unwrap()
+    };
+    assert_eq!(new, [1, 2].into());
+    layout.moved_to(2, &apart.join("c"), &apart);
+    crate::store::saves_fail_after(&list, 1);
+    sh.forget_new_files_apart(&hash, &new);
+    agree(&layout);
+    assert_eq!(layout.folder_of(1), Some(home.clone()), "the other one comes home");
+    crate::store::saves_work_again(&list);
+    engine.save_now();
+    let seed = saved(&dir, "seeds.json").find(&hash).cloned().unwrap();
+    assert_eq!((seed.file_folder(1), seed.file_folder(2)), (home.as_path(), apart.as_path()));
+}
+
 /// A choice of new files that the layout refuses (it has opened `b` at home once, deleted by
 /// hand since; or a file appeared there meanwhile) is refused and taken back, and the engine
 /// goes on: nothing waits for a lock it holds itself.

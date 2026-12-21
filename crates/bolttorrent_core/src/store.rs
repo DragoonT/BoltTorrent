@@ -783,6 +783,11 @@ impl Store {
 
     /// Writes through a temporary file so a crash cannot leave half a file.
     fn write_direct(&self) -> anyhow::Result<()> {
+        #[cfg(test)]
+        if let Some((_, left)) = FAILING_SAVES.lock().iter_mut().find(|(p, _)| *p == self.path) {
+            anyhow::ensure!(*left > 0, "Could not save {}: a test said so", self.path.display());
+            *left -= 1;
+        }
         if let Some(dir) = self.path.parent() {
             std::fs::create_dir_all(dir)?;
         }
@@ -822,6 +827,25 @@ impl Store {
             }
         }
     }
+}
+
+/// Lists whose saves fail from some save on, by their path: how many saves still go well. A save
+/// that fails after one that worked is what moving a seeds.json out of the way cannot make.
+#[cfg(test)]
+static FAILING_SAVES: parking_lot::Mutex<Vec<(PathBuf, usize)>> = parking_lot::Mutex::new(Vec::new());
+
+/// Tests: the saves of the list at `list` fail once `good` more have gone well, until
+/// `saves_work_again`.
+#[cfg(test)]
+pub(crate) fn saves_fail_after(list: &Path, good: usize) {
+    let mut failing = FAILING_SAVES.lock();
+    failing.retain(|(p, _)| p != list);
+    failing.push((list.to_owned(), good));
+}
+
+#[cfg(test)]
+pub(crate) fn saves_work_again(list: &Path) {
+    FAILING_SAVES.lock().retain(|(p, _)| p != list);
 }
 
 /// Flush a complete JSON document before replacing the destination in the same folder.

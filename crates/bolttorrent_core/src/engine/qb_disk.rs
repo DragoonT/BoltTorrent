@@ -220,14 +220,16 @@ impl Shared {
     }
 
     /// Takes back `keep_new_files_apart` when the files are not chosen after all. The list and
-    /// the layout always agree: a file the session made meanwhile stays where it was made, and
-    /// is kept there on the list; only the others come home, and only once the list says so.
+    /// the layout always agree, whatever fails: a file the session made or opened meanwhile stays
+    /// where it is, and is kept there on the list; only the others come home. The layout says
+    /// which, and the list in memory follows it at once; it is saved now, or by the next save that
+    /// works (`supervise` saves every half minute) when seeds.json cannot be written now.
     pub(super) fn forget_new_files_apart(&self, hash: &str, new: &BTreeSet<usize>) {
         let Ok(seed) = self.seed(hash) else { return };
         let Some(split) = seed.split.clone() else { return };
         let Ok(meta) = self.metainfo(hash) else { return };
         let home = seed.folder.clone();
-        let back: BTreeSet<usize> = meta
+        let mut back: BTreeSet<usize> = meta
             .files
             .iter()
             .filter(|f| new.contains(&f.index) && split.files.contains(&f.index))
@@ -239,24 +241,31 @@ impl Shared {
             })
             .map(|f| f.index)
             .collect();
+        let layout = self.layouts.lock().get(hash).cloned();
+        if let Some(layout) = layout {
+            // One by one: one the layout has opened, or that is on the disk now, stays apart.
+            // One it never took apart (it refused them all) is at home already.
+            back.retain(|&index| match layout.place_new(&[index], &home) {
+                Ok(()) => true,
+                Err(e) => {
+                    tracing::info!("{e:#}: it stays in {}", split.folder.display());
+                    false
+                }
+            });
+        }
         if back.is_empty() {
             return;
         }
-        if let Err(e) = self.edit_seed(hash, |s| s.put_files(&back, &home)) {
-            // The list keeps them apart, and so does the layout.
+        let mut store = self.store.lock();
+        let Some(seed) = store.find_mut(hash) else { return };
+        if let Err(e) = seed.put_files(&back, &home) {
+            // Never: they come into the download's own folder.
             tracing::warn!("{e:#}");
             return;
         }
-        let layout = self.layouts.lock().get(hash).cloned();
-        if let Some(layout) = layout {
-            let list: Vec<usize> = back.iter().copied().collect();
-            if let Err(e) = layout.place_new(&list, &home) {
-                // Made just now: kept apart on the list again, where the layout has them.
-                tracing::warn!("{e:#}");
-                if let Err(e) = self.edit_seed(hash, |s| s.put_files(&back, &split.folder)) {
-                    tracing::warn!("{e:#}");
-                }
-            }
+        if let Err(e) = store.save() {
+            // Not taken back in memory: the layout has them at home.
+            tracing::warn!("{e:#}. The list is saved again later");
         }
     }
 
