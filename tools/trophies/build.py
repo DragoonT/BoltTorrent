@@ -1,7 +1,8 @@
 """Writes every trophy into the window's assets as `<key>.tgs` (Lottie JSON, gzip: Telegram's own
 format), and checks what the window's small player and Telegram expect of them.
 
-    py -3.12 tools\\trophies\\build.py
+    py -3.12 tools\\trophies\\build.py              all of them
+    py -3.12 tools\\trophies\\build.py whale ant    only these
 """
 import os
 import sys
@@ -39,11 +40,14 @@ def check(key, doc, size):
 
 
 def main():
-    missing = [k for k in art.ORDER if k not in art.ALL]
+    only = sys.argv[1:]
+    missing = [k for k in [*art.ORDER, *only] if k not in art.ALL]
     problems = [f"{k}: not drawn" for k in missing]
     os.makedirs(OUT, exist_ok=True)
     output = {}
-    for key in art.ALL:
+    for key in only or art.ALL:
+        if key not in art.ALL:
+            continue
         t = art.build(key)
         data = t.tgs()
         problems += check(key, t.lottie(), len(data))

@@ -78,6 +78,7 @@ EASE = {
     "out": (0.16, 0.84, 0.36, 1.0),     # arrives
     "in": (0.64, 0.0, 0.86, 0.36),      # leaves, falls
     "pop": (0.3, 1.5, 0.6, 1.0),        # arrives a little past the mark
+    "go": (0.3, 0.34, 0.36, 1.0),       # already under way, runs down slowly: a spin, a slide
     "hold": None,
 }
 
@@ -783,7 +784,9 @@ def shine(g, path, box, t0, t1, power=0.85, ang=32.0, width=0.5):
 
 
 def glow(g, c, r, colour, o=0.6, opacity=100):
-    g.fill(ell(*c, r), rad(c, r, (0, colour, o), (0.45, colour, o * 0.45), (1, colour, 0)), o=opacity)
+    """Light that dies away like light: no disc with an edge round the thing, on dark or on white."""
+    g.fill(ell(*c, r), rad(c, r, *[(q, colour, o * k) for q, k in
+                                   ((0, 1), (0.18, 0.80), (0.36, 0.47), (0.54, 0.21), (0.74, 0.06), (1, 0))]), o=opacity)
 
 
 def gloss(g, path, o=0.75, colour="#ffffff"):
