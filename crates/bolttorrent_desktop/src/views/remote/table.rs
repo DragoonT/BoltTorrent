@@ -297,7 +297,7 @@ impl RemoteScreen {
         let none = || div().text_color(p.faint).child("—").into_any_element();
         let text = |s: String| div().child(s).into_any_element();
         let soft = |s: String| div().text_color(p.text_2).child(s).into_any_element();
-        let lk = words::look(t.status, p);
+        let lk = words::look(t, p);
         match c {
             Col::Queue => if t.queue > 0 { soft(t.queue.to_string()) } else { none() },
             Col::Name => {
@@ -349,8 +349,10 @@ impl RemoteScreen {
                 let forced = t.forced && !t.status.stopped();
                 let hint = if !t.error.is_empty() {
                     Some(t.error.clone())
+                } else if forced {
+                    Some(L("Started past the queue", "Запущен вне очереди").to_owned())
                 } else {
-                    forced.then(|| L("Started past the queue", "Запущен вне очереди").to_owned())
+                    words::stop_hint(t)
                 };
                 div()
                     .id(SharedString::from(format!("rq-status-{}", t.hash)))

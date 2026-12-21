@@ -330,7 +330,7 @@ fn what_the_filters_hide_is_not_acted_on(cx: &mut TestAppContext) {
     let (mut w, demo) = inside(cx, Look::Tablo);
     w.click_at("rq-row-0");
     w.keys("ctrl-a");
-    // «Paused» shows two of them.
+    // «Stopped» shows two of them.
     w.click_at("rq-state-4");
     w.frames(3);
     assert_eq!(rows(&mut w), 2);

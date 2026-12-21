@@ -309,7 +309,7 @@ impl RemoteScreen {
 
     fn render_general(&self, t: &RemoteTorrent, g: Option<&RemoteProps>, p: &Palette, window: &Window, cx: &mut Context<Self>) -> Div {
         let now = unix_now();
-        let lk = words::look(t.status, p);
+        let lk = words::look(t, p);
         let moment = |at: Option<i64>| at.and_then(|t| u64::try_from(t).ok()).filter(|t| *t > 0).map(|t| when(t, now));
         let limit = |v: u64| if v > 0 { speed(v) } else { L("no limit", "без предела").to_owned() };
         let of = |a: u64, b: u64| match lang() {

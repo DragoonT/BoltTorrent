@@ -841,6 +841,13 @@ struct TorrentDelta {
     tracker: Option<String>,
     magnet_uri: Option<String>,
     error: Option<String>,
+    stop_reason: Option<String>,
+    #[serde(deserialize_with = "real")]
+    max_ratio: Option<f64>,
+    #[serde(deserialize_with = "whole")]
+    max_seeding_time: Option<i64>,
+    #[serde(deserialize_with = "whole")]
+    seeding_time: Option<i64>,
 }
 
 #[derive(Default, Deserialize)]
@@ -937,6 +944,11 @@ impl TorrentDelta {
         put(&mut t.tracker, self.tracker);
         put(&mut t.magnet, self.magnet_uri);
         put(&mut t.error, self.error);
+        put(&mut t.stop_reason, self.stop_reason);
+        // -1: no limit
+        put(&mut t.max_ratio, self.max_ratio.map(|r| (r >= 0.).then_some(r)));
+        put_known(&mut t.max_seeding_mins, self.max_seeding_time);
+        put_size(&mut t.seeding_secs, self.seeding_time);
     }
 }
 
@@ -1219,7 +1231,8 @@ mod tests {
                            "dlspeed": 10, "eta": 8640000, "added_on": 2, "num_seeds": 3, "tags": "one, two",
                            "ratio": -1, "completion_on": -1, "force_start": true, "priority": 4},
                     "bb": {"name": "Beta", "state": "stoppedUP", "progress": 1, "added_on": 1,
-                           "completion_on": 77}
+                           "completion_on": 77, "ratio": 2, "max_ratio": 2, "seeding_time": 90,
+                           "max_seeding_time": -1, "stop_reason": "limit"}
                 },
                 "categories": {"films": {"name": "films", "savePath": "/data/films"}, "old": {}},
                 "tags": ["Two", "one"],
@@ -1231,8 +1244,12 @@ mod tests {
         );
         let b = s.torrents["bb"].clone();
         assert_eq!((b.finished_on, b.status), (Some(77), RemoteStatus::Completed));
+        // which limit it reached, and BoltTorrent's word when the server is one (issue #39)
+        assert_eq!((b.max_ratio, b.max_seeding_mins, b.seeding_secs), (Some(2.), None, 90));
+        assert_eq!((b.limits_hit(), b.stop_reason.as_str()), ((true, false), "limit"));
         let a = &s.torrents["aa"];
         assert_eq!((a.eta, a.ratio, a.finished_on, a.queue), (None, f64::INFINITY, None, 4));
+        assert_eq!((a.max_ratio, a.limits_hit(), a.stop_reason.as_str()), (None, (false, false), ""));
         assert_eq!((a.tags.as_slice(), a.forced), (["one".to_owned(), "two".to_owned()].as_slice(), true));
         lay(
             &mut s,

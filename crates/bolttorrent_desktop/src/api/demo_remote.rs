@@ -180,6 +180,11 @@ fn rows(list: Vec<Row>, now: i64, seed: u64, folder: &str) -> Vec<Arc<RemoteTorr
                     RemoteStatus::Error => "No space left on device".into(),
                     _ => String::new(),
                 },
+                stop_reason: String::new(),
+                // What qBittorrent tells of a limit: one seedbox film stands at it.
+                max_ratio: (cat == "films").then_some(2.).filter(|_| ratio <= 2.),
+                max_seeding_mins: None,
+                seeding_secs: 0,
             })
         })
         .collect()

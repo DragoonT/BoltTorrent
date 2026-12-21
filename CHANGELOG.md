@@ -109,6 +109,9 @@ items into the signed update file. -->
 - Resuming a torrent that is past its share limit asks first, because it would stop again at once. You can seed it
   without a limit, change the limit or leave it stopped. Several selected torrents get one question, and the ones below
   their limits start without waiting for the answer. Force start asks the same way.
+- On the page of a qBittorrent on another computer, a torrent that reached its share limit says Limit reached, and the
+  hint shows the numbers. qBittorrent does not say what stopped the others, and the hint tells you so. If BoltTorrent
+  runs there, you see the exact cause.
 
 ### Fixed
 

@@ -201,9 +201,12 @@ async fn against_bolttorrents_own_web_api() {
     // start, then stop again
     let all = || vec![hash.clone()];
     r.act(&id, all(), RemoteAct::Start).await.unwrap();
-    assert!(!find(&r.refresh(&id).await.unwrap()).unwrap().status.stopped());
+    let runs = find(&r.refresh(&id).await.unwrap()).unwrap();
+    assert!(!runs.status.stopped() && runs.stop_reason != "user", "{runs:?}");
     r.act(&id, all(), RemoteAct::Stop).await.unwrap();
-    assert!(find(&r.refresh(&id).await.unwrap()).unwrap().status.stopped());
+    let stands = find(&r.refresh(&id).await.unwrap()).unwrap();
+    assert!(stands.status.stopped());
+    assert_eq!(stands.stop_reason, "user", "BoltTorrent says what qBittorrent cannot (issue #39)");
 
     // limits, tags, category
     r.act(&id, all(), RemoteAct::Limits { down: 512_000, up: 102_400 }).await.unwrap();

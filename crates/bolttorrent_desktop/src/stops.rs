@@ -100,6 +100,51 @@ impl Stop {
     }
 }
 
+impl Stop {
+    /// The cause that a server running BoltTorrent names in its Web API (`stop_reason`).
+    pub fn from_word(word: &str) -> Option<Self> {
+        Some(match word {
+            "user" => Stop::ByHand,
+            "pause_all" => Stop::All,
+            "session" => Stop::Session,
+            "low_disk" => Stop::LowDisk,
+            "partial_files" => Stop::PartFound,
+            "limit" => Stop::Limit,
+            _ => return None,
+        })
+    }
+
+    /// The whole cause, without the numbers and places of one torrent.
+    pub fn why(self) -> &'static str {
+        match self {
+            Stop::ByHand => L(
+                "Paused by hand, or added paused.",
+                "Поставлена на паузу вручную или добавлена на паузе.",
+            ),
+            Stop::All => L(
+                "Paused together with all the others. Resume it alone, or all of them at once.",
+                "На паузе вместе с остальными. Продолжить можно её одну или сразу все.",
+            ),
+            Stop::Session => L(
+                "The whole session is paused. This one goes on when the session is resumed.",
+                "На паузе вся сессия. Раздача продолжится вместе с ней.",
+            ),
+            Stop::LowDisk => L(
+                "Too little space left on the disk. The download goes on by itself once there is room.",
+                "На диске мало места. Загрузка продолжится сама, когда место освободится.",
+            ),
+            Stop::PartFound => L(
+                "Only a part of its files is in the folder you chose. Download the rest there, or choose another folder.",
+                "В выбранной папке только часть её файлов. Докачайте остальное туда или выберите другую папку.",
+            ),
+            Stop::Limit => L(
+                "Seeding stopped at its share limit.",
+                "Раздача остановлена на своём лимите.",
+            ),
+        }
+    }
+}
+
 fn l2(en: String, ru: String) -> String {
     match lang() {
         Lang::En => en,
@@ -132,22 +177,38 @@ fn facts(t: &Torrent, origin: bool) -> Option<String> {
             None => fact,
         });
     };
-    let mins = |m: u32| duration(u64::from(m) * 60);
     if let Some(limit) = t.ratio_limit.filter(|_| t.limits_hit.ratio) {
-        let (a, b) = (two(crate::present::copies(t)), two(f64::from(limit)));
-        add(l2(format!("ratio {a} of {b}"), format!("рейтинг {a} из {b}")), t.share_from.ratio);
+        add(ratio_fact(crate::present::copies(t), f64::from(limit)), t.share_from.ratio);
     }
     if let Some(limit) = t.seed_time_limit_mins.filter(|_| t.limits_hit.seed_time) {
-        let (a, b) = (duration(t.seeding_secs), mins(limit));
-        let fact = l2(format!("seeded {a} of {b}"), format!("раздача шла {a} из {b}"));
-        add(fact, t.share_from.seed_time);
+        add(seeded_fact(t.seeding_secs, u64::from(limit)), t.share_from.seed_time);
     }
     if let Some(limit) = t.inactive_limit_mins.filter(|_| t.limits_hit.inactive) {
-        let (a, b) = (duration(t.idle_secs), mins(limit));
+        let (a, b) = (duration(t.idle_secs), duration(u64::from(limit) * 60));
         let fact = l2(format!("nothing sent for {a} of {b}"), format!("без отдачи {a} из {b}"));
         add(fact, t.share_from.inactive);
     }
     (!facts.is_empty()).then(|| facts.join(", "))
+}
+
+/// "ratio 3.00 of 3.00".
+pub fn ratio_fact(ratio: f64, limit: f64) -> String {
+    let (a, b) = (two(ratio), two(limit));
+    l2(format!("ratio {a} of {b}"), format!("рейтинг {a} из {b}"))
+}
+
+/// "seeded 7 d of 7 d".
+pub fn seeded_fact(secs: u64, limit_mins: u64) -> String {
+    let (a, b) = (duration(secs), duration(limit_mins * 60));
+    l2(format!("seeded {a} of {b}"), format!("раздача шла {a} из {b}"))
+}
+
+/// "Seeding stopped at its limit: ratio 3.00 of 3.00."
+pub fn limit_hint(facts: &str) -> String {
+    l2(
+        format!("Seeding stopped at its limit: {facts}."),
+        format!("Раздача остановлена на своём лимите: {facts}."),
+    )
 }
 
 /// The whole reason of a state for the pointer: which limit with its numbers, what paused it and
@@ -166,45 +227,25 @@ pub fn hint(t: &Torrent) -> Option<String> {
     if crate::present::check_paused(t) {
         return None;
     }
-    let text = match Stop::of(t)? {
-        Stop::ByHand => L(
-            "Paused by hand, or added paused.",
-            "Поставлена на паузу вручную или добавлена на паузе.",
-        ),
-        Stop::All => L(
-            "Paused together with all the others. Resume it alone, or all of them at once.",
-            "На паузе вместе с остальными. Продолжить можно её одну или сразу все.",
-        ),
-        Stop::Session => L(
-            "The whole session is paused. This one goes on when the session is resumed.",
-            "На паузе вся сессия. Раздача продолжится вместе с ней.",
-        ),
+    let stop = Stop::of(t)?;
+    Some(match stop {
         Stop::LowDisk => {
             let disk = crate::views::fixes::disk_of(&t.folder);
-            return Some(l2(
+            l2(
                 format!("Too little space left on disk {disk}. The download goes on by itself once there is room."),
                 format!("На диске {disk} мало места. Загрузка продолжится сама, когда место освободится."),
-            ));
+            )
         }
-        Stop::PartFound => L(
-            "Only a part of its files is in the folder you chose. Download the rest there, or choose another folder.",
-            "В выбранной папке только часть её файлов. Докачайте остальное туда или выберите другую папку.",
-        ),
-        Stop::Limit => {
-            return Some(match limit_facts(t) {
-                Some(facts) => l2(
-                    format!("Seeding stopped at its limit: {facts}."),
-                    format!("Раздача остановлена на своём лимите: {facts}."),
-                ),
-                None => L(
-                    "Seeding stopped at a limit that has changed since. You can resume it.",
-                    "Раздача остановилась на лимите, который с тех пор изменился. Её можно продолжить.",
-                )
-                .to_owned(),
-            });
-        }
-    };
-    Some(text.to_owned())
+        Stop::Limit => match limit_facts(t) {
+            Some(facts) => limit_hint(&facts),
+            None => L(
+                "Seeding stopped at a limit that has changed since. You can resume it.",
+                "Раздача остановилась на лимите, который с тех пор изменился. Её можно продолжить.",
+            )
+            .to_owned(),
+        },
+        _ => stop.why().to_owned(),
+    })
 }
 
 /// Whether resuming it asks first: it is past its limits, and started as it is it would stop

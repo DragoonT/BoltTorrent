@@ -5,10 +5,18 @@ use gpui_kit::Hsla;
 
 use crate::{
     api::{CertTrouble, RemoteAuth, RemoteCert, RemoteFault, RemotePriority, RemoteStatus,
-        RemoteTrackerState, RemoteWay},
+        RemoteTorrent, RemoteTrackerState, RemoteWay},
     i18n::{L, Lang, lang},
+    stops::{self, Stop},
     theme::Palette,
 };
+
+fn l2(en: String, ru: String) -> String {
+    match lang() {
+        Lang::En => en,
+        Lang::Ru => ru,
+    }
+}
 
 /// A fault in plain words: what happened, what to do, and the system's own words if there are any.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -308,20 +316,72 @@ pub struct Look {
     pub dim: bool,
 }
 
-pub fn look(s: RemoteStatus, p: &Palette) -> Look {
+/// Why a stopped one is (issue #39). A server running BoltTorrent says it. qBittorrent does not:
+/// of a whole one that reached its share limit the numbers tell; None where nothing does.
+fn stop_of(t: &RemoteTorrent) -> Option<Stop> {
+    if !t.status.stopped() {
+        return None;
+    }
+    let (ratio, time) = t.limits_hit();
+    Stop::from_word(&t.stop_reason).or((ratio || time).then_some(Stop::Limit))
+}
+
+/// The hint of a stopped one: the cause as far as the server tells it.
+pub fn stop_hint(t: &RemoteTorrent) -> Option<String> {
+    match stop_of(t) {
+        Some(Stop::Limit) => {
+            let (ratio, time) = t.limits_hit();
+            let facts: Vec<String> = [
+                t.max_ratio.filter(|_| ratio).map(|m| stops::ratio_fact(t.ratio, m)),
+                t.max_seeding_mins.filter(|_| time).map(|m| stops::seeded_fact(t.seeding_secs, m)),
+            ]
+            .into_iter()
+            .flatten()
+            .collect();
+            Some(if facts.is_empty() {
+                Stop::Limit.why().to_owned()
+            } else if t.stop_reason.is_empty() {
+                l2(
+                    format!("It has reached its share limit: {}.", facts.join(", ")),
+                    format!("Лимит раздачи достигнут: {}.", facts.join(", ")),
+                )
+            } else {
+                stops::limit_hint(&facts.join(", "))
+            })
+        }
+        Some(stop) => Some(stop.why().to_owned()),
+        None if t.status == RemoteStatus::Completed => Some(
+            L(
+                "Downloaded and stopped. The server does not say what stopped it.",
+                "Скачан и остановлен. Что его остановило, сервер не сообщает.",
+            )
+            .to_owned(),
+        ),
+        None => None,
+    }
+}
+
+pub fn look(t: &RemoteTorrent, p: &Palette) -> Look {
     let l = |color, icon, word| Look { color, icon, word, solid: true, dim: false };
     let still = |color, icon, word| Look { solid: false, ..l(color, icon, word) };
-    match s {
+    match t.status {
         RemoteStatus::Downloading => l(p.blue, "circle-arrow-down", L("Downloading", "Качается")),
         RemoteStatus::Stalled => {
             still(p.blue, "circle-arrow-down", L("No peers yet", "Ждёт пиров"))
         }
         RemoteStatus::Seeding => l(p.green, "circle-arrow-up", L("Seeding", "Раздаётся")),
-        RemoteStatus::Stopped => still(p.gray, "circle-pause", L("Paused", "Пауза")),
-        RemoteStatus::Completed => Look {
-            dim: true,
-            ..still(p.green, "circle-check", L("Completed", "Завершён"))
-        },
+        // As in the list of this computer; "Completed" is no state (issue #39).
+        RemoteStatus::Stopped | RemoteStatus::Completed => {
+            let stop = stop_of(t).unwrap_or(Stop::ByHand);
+            let (color, icon) = match stop {
+                Stop::Limit => (p.green, "circle-check"),
+                _ => (p.gray, "circle-pause"),
+            };
+            Look {
+                dim: t.status == RemoteStatus::Completed,
+                ..still(color, icon, stop.word())
+            }
+        }
         RemoteStatus::Queued => still(p.gray, "clock", L("Queued", "В очереди")),
         RemoteStatus::Checking => still(p.amber, "scan-search", L("Checking", "Проверка")),
         RemoteStatus::Metadata => still(p.blue, "hourglass", L("Reading link", "Читает ссылку")),
@@ -417,6 +477,44 @@ mod tests {
                 assert_eq!(en.todo.is_empty(), ru.todo.is_empty(), "{f:?}");
             }
         }
+    }
+
+    /// Issue #39: a stopped one is never "Completed". The word is the one a server running
+    /// BoltTorrent sends; from qBittorrent, the limit where its numbers show it was reached.
+    #[test]
+    fn remote_words_say_why_one_is_stopped() {
+        let _g = crate::i18n::TEST_LOCK.lock();
+        let p = Palette::new(true, crate::api::Kind::Intake, false, crate::prefs::Look::Classic);
+        let of = |status, reason: &str, max: Option<f64>| RemoteTorrent {
+            status,
+            stop_reason: reason.into(),
+            progress: if status == RemoteStatus::Completed { 1. } else { 0.4 },
+            ratio: 2.,
+            max_ratio: max,
+            ..Default::default()
+        };
+        let say = |t: &RemoteTorrent| (look(t, &p).word, stop_hint(t).unwrap_or_default());
+        let whole = RemoteStatus::Completed;
+        let limit = "It has reached its share limit: ratio 2.00 of 2.00.";
+        assert_eq!(say(&of(whole, "", Some(2.))), ("Limit reached", limit.into()));
+        let unknown = "Downloaded and stopped. The server does not say what stopped it.";
+        assert_eq!(say(&of(whole, "", Some(3.))), ("Paused", unknown.into()));
+        assert_eq!(say(&of(RemoteStatus::Stopped, "", Some(2.))), ("Paused", String::new()));
+        let by_bolt = "Seeding stopped at its limit: ratio 2.00 of 2.00.";
+        assert_eq!(say(&of(whole, "limit", Some(2.))), ("Limit reached", by_bolt.into()));
+        assert_eq!(say(&of(whole, "user", Some(2.))).0, "Paused", "the server knows better");
+        assert_eq!(say(&of(RemoteStatus::Stopped, "low_disk", None)).0, "Low disk space");
+        // Every word our own Web API sends is known here.
+        for word in ["limit", "user", "pause_all", "session", "low_disk", "partial_files"] {
+            assert!(Stop::from_word(word).is_some(), "{word}");
+        }
+        for status in [whole, RemoteStatus::Stopped] {
+            for (l, never) in [(Lang::En, "omplete"), (Lang::Ru, "аверш")] {
+                crate::i18n::set_lang(l);
+                assert!(!look(&of(status, "", None), &p).word.contains(never));
+            }
+        }
+        crate::i18n::set_lang(Lang::En);
     }
 
     #[test]

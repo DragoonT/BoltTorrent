@@ -236,9 +236,9 @@ pub enum RemoteStatus {
     /// Waiting for peers, nothing moves.
     Stalled,
     Seeding,
-    /// Stopped (paused) by hand.
+    /// Stopped (paused) before it was whole.
     Stopped,
-    /// Done and stopped.
+    /// Whole and stopped: by hand, or at a share limit. qBittorrent does not say which.
     Completed,
     Queued,
     Checking,
@@ -272,7 +272,7 @@ impl RemoteStatus {
         }
     }
 
-    /// Stopped by hand, so «Start» starts it.
+    /// It stands, so «Start» starts it.
     pub fn stopped(self) -> bool {
         matches!(self, Self::Stopped | Self::Completed)
     }
@@ -322,6 +322,25 @@ pub struct RemoteTorrent {
     pub magnet: String,
     /// Why it stands in error, when the server says (WebAPI 2.17).
     pub error: String,
+    /// Why it is stopped, in BoltTorrent's word (`stop_reason`, issue #39); empty from
+    /// qBittorrent, which has none.
+    pub stop_reason: String,
+    /// The share limits in effect; None: none, or not told.
+    pub max_ratio: Option<f64>,
+    pub max_seeding_mins: Option<u64>,
+    /// How long it has been seeded, seconds.
+    pub seeding_secs: u64,
+}
+
+impl RemoteTorrent {
+    /// The share limits it has reached: its ratio, its seeding time. (How long it sends nothing
+    /// the server does not tell.)
+    pub fn limits_hit(&self) -> (bool, bool) {
+        (
+            self.progress >= 1. && self.max_ratio.is_some_and(|m| self.ratio >= m),
+            self.progress >= 1. && self.max_seeding_mins.is_some_and(|m| self.seeding_secs >= m * 60),
+        )
+    }
 }
 
 /// A category of the server and its folder there (empty: the default one).

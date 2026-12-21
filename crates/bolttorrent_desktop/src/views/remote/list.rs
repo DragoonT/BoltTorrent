@@ -39,7 +39,8 @@ impl State {
             State::Downloading => L("Downloading", "Качаются"),
             State::Seeding => L("Seeding", "Раздаются"),
             State::Active => L("Active", "Активные"),
-            State::Paused => L("Paused", "На паузе"),
+            // One that reached its share limit is here too, and it is not paused.
+            State::Paused => L("Stopped", "Остановлены"),
             State::Failed => L("With errors", "С ошибкой"),
         }
     }
@@ -164,7 +165,7 @@ impl Col {
             Col::Queue => 26.,
             Col::Size => 68.,
             Col::Progress => 112.,
-            Col::Status => 112.,
+            Col::Status => 128.,
             Col::Seeds | Col::Peers => 62.,
             Col::Down | Col::Up => 82.,
             Col::Eta => 72.,
