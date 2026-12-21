@@ -5,7 +5,7 @@
 * `crates/bolttorrent_desktop/icons/icon.ico`: the program's and the installer's icon, 16 to 256 px, the small ones fitted to pixels
 * `crates/bolttorrent_desktop/icons/tray-*.png`: the tray, 16 to 32 px
 * `crates/bolttorrent_desktop/icons/menubar.png`: the menu bar of a Mac, the sign alone (macOS gives it the colour)
-* `tools/mac/AppIcon.icon/`: the Mac's app icon in layers, for `actool` (light, dark and tinted are macOS' own)
+* `tools/mac/AppIcon.icon/`: the Mac's app icon in layers, for `actool` (a lemon bolt in Dark Mode)
 * `crates/bolttorrent_services/icons/icon.png`: the pictures of notifications
 * `crates/bolttorrent_services/src/webui/assets/icon.svg`: the Web UI
 * `crates/bolttorrent_desktop/assets/brand/`: the sign and the name for the title bar (one colour each, the window tints them)
@@ -60,6 +60,7 @@ def mac_icon():
     r, g, b = (int(bolt.LEMON[i:i + 2], 16) / 255 for i in (1, 3, 5))
     ground = f"srgb:{r:.5f},{g:.5f},{b:.5f},1.00000"
     layer = {"image-name": "sign.svg", "name": "sign", "glass": False}
+    layer["fill-specializations"] = [{"appearance": "dark", "value": {"solid": ground}}]
     icon = {
         "fill": {"solid": ground},
         "groups": [{"layers": [layer], "shadow": {"kind": "none", "opacity": 0}, "translucency": {"enabled": False, "value": 0}}],
