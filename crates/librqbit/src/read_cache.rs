@@ -114,7 +114,7 @@ pub struct ReadCacheStats {
     pub mode: ReadMode,
     /// The budget, bytes. 0: the cache is off.
     pub capacity_bytes: u64,
-    /// The longest read, bytes.
+    /// The longest read, bytes. 0 with the cache off: each block is read by itself.
     pub window_bytes: u32,
     /// Requests answered from memory.
     pub hits: u64,
@@ -805,7 +805,7 @@ impl ReadCache {
         ReadCacheStats {
             mode: self.mode(),
             capacity_bytes: load(&self.capacity),
-            window_bytes: self.max_window(),
+            window_bytes: if self.enabled() { self.max_window() } else { 0 },
             hits: load(&s.hits),
             coalesced: load(&s.coalesced),
             misses: load(&s.misses),
@@ -1166,7 +1166,8 @@ mod tests {
         cache.configure(config(ReadMode::Off, 8));
         assert!(!cache.enabled());
         assert!(matches!(cache.find(0, at(1, 0, 0), OLD, B, &mut out), Found::Alone));
-        assert_eq!(cache.stats().capacity_bytes, 0);
+        let s = cache.stats();
+        assert_eq!((s.capacity_bytes, s.window_bytes), (0, 0));
         cache.configure(config(ReadMode::Asked, 0));
         assert!(!cache.enabled());
     }

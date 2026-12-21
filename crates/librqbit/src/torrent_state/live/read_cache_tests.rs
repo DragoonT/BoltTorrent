@@ -386,7 +386,6 @@ async fn without_a_budget_every_request_reads_the_disk_as_before() {
     assert_eq!(f.probe.reads(), 16);
     assert_eq!(f.stats(), ReadCacheStats {
         mode: ReadMode::Ahead,
-        window_bytes: 128 * 1024,
         ..Default::default()
     });
     f.session.stop().await;
