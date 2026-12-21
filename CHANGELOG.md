@@ -17,6 +17,8 @@ items into the signed update file. -->
 - Files you pick later in a download that is already in its folder download in the folder for unfinished downloads,
   when one is set, and join the others once the download is complete. The files it already has stay where they
   are: nothing is copied back.
+- "Check every download again when it completes" no longer skips a download whose files are being moved at that moment: the check
+  runs once they are in their folder.
 
 ## 2.4.1 — 2026-12-19
 

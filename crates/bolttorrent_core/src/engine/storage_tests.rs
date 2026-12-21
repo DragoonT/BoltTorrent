@@ -1098,6 +1098,24 @@ async fn a_file_written_again_follows_a_new_folder_by_its_name() {
     );
 }
 
+/// Review of #1: "check again when finished" while the files of the download move: it waits
+/// for the move instead of being dropped.
+#[tokio::test]
+async fn a_check_on_completion_waits_for_a_move() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (engine, hash, _layout) = still_downloading(root).await;
+    let sh = &engine.shared;
+    sh.moving.lock().insert(hash.clone(), root.join("dl/m"));
+    sh.placing.rechecks.lock().push(hash.clone());
+    let _guard = sh.op_lock.lock().await;
+    assert!(!sh.run_placing().await, "not checked while it moves");
+    assert_eq!(*sh.placing.rechecks.lock(), vec![hash.clone()]);
+    sh.moving.lock().remove(&hash);
+    assert!(sh.run_placing().await, "checked once the move is over");
+    assert!(sh.placing.rechecks.lock().is_empty());
+}
+
 /// Review of #2: the choice of new files is taken back after the session made one of them in
 /// the folder for incomplete downloads. That one stays there on the list too; the others come
 /// home, in the list and in the layout alike.
