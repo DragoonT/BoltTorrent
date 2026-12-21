@@ -896,13 +896,14 @@ fn the_share_limits_words_keep_whole(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_panels_status_line_is_not_cut(cx: &mut TestAppContext) {
     use crate::api::StateName;
+    type Like = fn(&Torrent) -> bool;
     let _lang = crate::i18n::TEST_LOCK.lock();
     let loading = |t: &Torrent| t.state == StateName::Loading;
     let downloading = |t: &Torrent| t.state == StateName::Downloading && t.down_bps > 0;
     for lang in [Lang::Ru, Lang::En] {
         let at = format!("{lang:?}");
         let mut w = checks(cx, Look::Tablo, lang, 960.);
-        let mut cases: Vec<(&mut Win, fn(&Torrent) -> bool)> = Vec::new();
+        let mut cases: Vec<(&mut Win, Like)> = Vec::new();
         cases.push((&mut w, waits_for_check));
         let mut w2 = checks(cx, Look::Tablo, lang, 960.);
         cases.push((&mut w2, check_paused));
