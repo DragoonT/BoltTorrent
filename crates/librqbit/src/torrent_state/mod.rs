@@ -1,3 +1,4 @@
+pub(crate) mod check_progress;
 pub mod initializing;
 pub mod live;
 pub mod paused;
@@ -52,7 +53,9 @@ use crate::type_aliases::PeerStream;
 use initializing::TorrentStateInitializing;
 
 use self::paused::TorrentStatePaused;
-pub use self::stats::{TorrentStats, TorrentStatsState};
+pub use self::stats::{
+    CheckFiles, CheckPhase, CheckStats, CheckedFile, TorrentStats, TorrentStatsState,
+};
 pub use self::streaming::FileStream;
 
 // State machine transitions.
@@ -827,6 +830,15 @@ impl ManagedTorrent {
         }
     }
 
+    /// BoltTorrent (issue #9): while the files are checked (or wait for it), what the check found
+    /// of each of them so far. None once the torrent is past its check.
+    pub fn check_files(&self) -> Option<stats::CheckFiles> {
+        match &self.locked.read().state {
+            ManagedTorrentState::Initializing(i) => Some(i.check_files()),
+            _ => None,
+        }
+    }
+
     /// The checked pieces in wire order (MSB first) and the number of pieces.
     pub fn have_pieces(&self) -> anyhow::Result<(Vec<u8>, u32)> {
         self.with_chunk_tracker(|tracker| {
@@ -895,6 +907,7 @@ impl ManagedTorrent {
             uploaded_bytes: 0,
             finished: false,
             live: None,
+            check: None,
         };
 
         {
@@ -902,7 +915,8 @@ impl ManagedTorrent {
             match &g.state {
                 ManagedTorrentState::Initializing(i) => {
                     resp.state = S::Initializing { paused: g.paused };
-                    resp.progress_bytes = i.checked_bytes.load(Ordering::Relaxed);
+                    resp.progress_bytes = i.get_checked_bytes();
+                    resp.check = Some(i.check_stats());
                 }
                 ManagedTorrentState::Paused(p) => {
                     resp.state = S::Paused;

@@ -31,6 +31,8 @@ items into the signed update file. -->
 - A Web API client that changes several network settings at once (port, DHT, encryption, proxy and so on) restarts the download session once, not once for each of them: every restart loads the whole list again.
 - A link from an RSS feed or a search result that hides letters which show nothing or turn the text round, or
   that is longer than 2,048 characters, is no longer opened in the browser: it could look like another address.
+- A check of the files that is paused and started again counts from the start: its percent no longer jumps ahead
+  and stands at 100 % long before the check ends.
 
 ## 2.4.1 — 2026-12-19
 
