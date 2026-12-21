@@ -624,5 +624,23 @@ async fn verify_on_upload_takes_a_fitting_bitfield_and_a_hand_made_one_gets_a_fu
     assert_eq!(have(&live), [0, 1, 3, 4, 5, 6, 7]);
     assert_eq!(handle.unverified_pieces(), 0, "a full check leaves nothing to verify");
     drop(live);
+    session.forget_keep_fastresume(id.into()).await.unwrap();
+
+    // With issue #32: b.bin gone from the disk, and a saved bitfield that still claims it. It
+    // says nothing true of the other file either, so it is dropped, never taken on trust: a.bin
+    // is read, b.bin's pieces are missing without a read.
+    session
+        .store_fastresume(id, vec![0xff; 1].into_boxed_slice())
+        .await
+        .unwrap();
+    std::fs::remove_file(data.join("b.bin")).unwrap();
+    let (handle, live) = add(AddTorrentOptions {
+        verify_on_upload: true,
+        ..Default::default()
+    })
+    .await;
+    assert_eq!(have(&live), [0, 1, 3]);
+    assert_eq!(handle.unverified_pieces(), 0, "nothing taken on trust");
+    drop(live);
     session.stop().await;
 }
