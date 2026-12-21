@@ -207,7 +207,49 @@ pub fn check_paused(t: &Torrent) -> bool {
 /// is shown then, neither the last one nor 0 %: a dash, and the words of [`check_aside`] or
 /// [`line`].
 pub fn share_unknown(t: &Torrent) -> bool {
-    t.check_waits() || check_paused(t) || (t.state == StateName::Loading && !t.finished)
+    // Issue #32: of one that downloads before its check is over, what is here for sure is known.
+    t.rest.is_none()
+        && (t.check_waits() || check_paused(t) || (t.state == StateName::Loading && !t.finished))
+}
+
+/// Issue #32: a download gets what is missing at once, and its files on the disk wait for their
+/// check or are read meanwhile: how much of them is not read yet, or how far their check is. A
+/// part of a line («800 MB waiting for check», «checking files, 34%»); None where the state
+/// itself is the check's.
+pub fn rest_words(t: &Torrent) -> Option<String> {
+    let rest = t.rest.filter(|_| !t.state.on_files() && t.state != StateName::Error)?;
+    let left = bytes(rest.bytes);
+    Some(match rest.fraction {
+        Some(f) => {
+            let p = percent(f64::from(f));
+            l2(format!("checking files, {p}"), format!("проверка файлов, {p}"))
+        }
+        None if t.state == StateName::Downloading => {
+            l2(format!("{left} waiting for check"), format!("{left} ждут проверки"))
+        }
+        // It stands: nothing is read till it goes on.
+        None => l2(format!("{left} not checked yet"), format!("{left} ещё не проверено")),
+    })
+}
+
+/// The same under Classic's bars, as [`check_aside`]: the word, then what follows it.
+pub fn rest_aside(t: &Torrent) -> Option<(&'static str, String)> {
+    let rest = t.rest.filter(|r| r.fraction.is_none())?;
+    let left = bytes(rest.bytes);
+    match t.state {
+        StateName::Downloading => Some((
+            L("Waiting for check", "Ждёт проверки"),
+            l2(
+                format!("{left} on the disk; what is missing downloads meanwhile"),
+                format!("{left} на диске; недостающее пока качается"),
+            ),
+        )),
+        StateName::Paused | StateName::Queued => Some((
+            L("Not checked yet", "Ещё не проверено"),
+            l2(format!("{left} on the disk"), format!("{left} на диске")),
+        )),
+        _ => None,
+    }
 }
 
 /// A time left would mean nothing now: a dash for it, not the ∞ of a download that stands for
@@ -251,7 +293,10 @@ pub fn check_aside(t: &Torrent) -> Option<(&'static str, &'static str)> {
 /// file and how far into it («Checking» · «Episode 3.mkv, 1.2 GB of 4.0 GB»). A quick check of
 /// the saved progress reads a few pieces of each file: it counts them. None while nothing is read.
 pub fn check_now(t: &Torrent) -> Option<(&'static str, String)> {
-    let c = t.check.as_ref().filter(|_| t.state == StateName::Checking)?;
+    // Issue #32: a download's files are read while it goes on.
+    let reads = t.state == StateName::Checking
+        || (t.state == StateName::Downloading && t.rest.is_some_and(|r| r.fraction.is_some()));
+    let c = t.check.as_ref().filter(|_| reads)?;
     let f = c.file.as_ref()?;
     let name = f.path.last().cloned().unwrap_or_default();
     Some(match c.phase {
@@ -342,6 +387,7 @@ pub fn line(t: &Torrent, queue_no: Option<u32>) -> String {
     match t.state {
         StateName::Downloading => {
             parts.push(of(t.progress_bytes, t.selected_bytes));
+            parts.extend(rest_words(t));
             if let Some(eta) = t.eta_secs.filter(|_| t.down_bps > 0) {
                 let d = crate::format::eta(eta);
                 parts.push(l2(format!("{d} left"), format!("ещё {d}")));
@@ -351,16 +397,20 @@ pub fn line(t: &Torrent, queue_no: Option<u32>) -> String {
         StateName::Queued => {
             parts.push(queued_text(queue_no));
             parts.push(bytes(t.selected_bytes));
+            parts.extend(rest_words(t));
         }
         // Its sign and the right column say that it stands.
-        StateName::Paused => parts.push(if t.finished {
-            l2(
-                format!("downloaded, shared {c}"),
-                format!("скачано, роздано {c}"),
-            )
-        } else {
-            of(t.progress_bytes, t.selected_bytes)
-        }),
+        StateName::Paused => {
+            parts.push(if t.finished {
+                l2(
+                    format!("downloaded, shared {c}"),
+                    format!("скачано, роздано {c}"),
+                )
+            } else {
+                of(t.progress_bytes, t.selected_bytes)
+            });
+            parts.extend(rest_words(t));
+        }
         StateName::Seeding => {
             parts.push(match t.ratio_limit {
                 Some(limit) => {
@@ -1457,6 +1507,78 @@ mod tests {
         assert!(line(by("Fedora"), Some(2)).starts_with("queued, 2nd in line · "));
         assert_eq!(ordinal(11), "11th");
         assert_eq!(ordinal(22), "22nd");
+    }
+
+    /// Issue #32: a download that started before its check says both: what is here for sure and
+    /// how much waits for the check, then how far the check is; standing, that it is not checked.
+    /// No percent of the check stands where the percent of the download did.
+    #[test]
+    fn a_download_says_what_waits_for_its_check() {
+        use crate::{
+            api::{CheckRow, CheckingFile, RestRow},
+            views::list::sort::{share_of, tests::torrent},
+        };
+        let _g = TEST_LOCK.lock();
+        let mb = 1024 * 1024;
+        let mut t = torrent("a", Kind::Intake, StateName::Downloading);
+        (t.selected_bytes, t.progress_bytes) = (800 * mb, 200 * mb);
+        t.rest = Some(RestRow { bytes: 500 * mb, fraction: None });
+        assert!(!share_unknown(&t) && t.in_check_line());
+        for (l, story, aside) in [
+            (
+                Lang::En,
+                "200\u{a0}MB of 800\u{a0}MB · 500\u{a0}MB waiting for check · no peers yet",
+                (
+                    "Waiting for check",
+                    "500\u{a0}MB on the disk; what is missing downloads meanwhile",
+                ),
+            ),
+            (
+                Lang::Ru,
+                "200\u{a0}МБ из 800\u{a0}МБ · 500\u{a0}МБ ждут проверки · пиров пока нет",
+                ("Ждёт проверки", "500\u{a0}МБ на диске; недостающее пока качается"),
+            ),
+        ] {
+            set_lang(l);
+            assert_eq!(line(&t, None), story);
+            assert_eq!(rest_aside(&t), Some((aside.0, aside.1.to_owned())));
+        }
+        set_lang(Lang::En);
+        t.rest = Some(RestRow { bytes: 330 * mb, fraction: Some(0.34) });
+        t.check = Some(CheckRow {
+            phase: CheckPhase::Full,
+            file: Some(CheckingFile {
+                index: 0,
+                path: vec!["a.mkv".to_owned()],
+                checked: 170 * mb,
+                length: 500 * mb,
+            }),
+        });
+        assert!(!t.in_check_line());
+        assert!(line(&t, None).contains(" · checking files, 34% · "), "{}", line(&t, None));
+        assert_eq!(
+            check_now(&t),
+            Some(("Checking", "a.mkv, 170\u{a0}MB of 500\u{a0}MB".to_owned()))
+        );
+        assert_eq!(rest_aside(&t), None);
+        // All that was missing is here: only the check is left, and the share stays what it was.
+        (t.state, t.check_fraction) = (StateName::Checking, Some(0.34));
+        assert_eq!(line(&t, None), "checking files · 34%");
+        assert_eq!(rest_words(&t), None);
+        assert!((share_of(&t).0 - 0.25).abs() < 1e-6);
+        t.check_fraction = None;
+        assert!(!share_unknown(&t));
+        assert!((share_of(&t).0 - 0.25).abs() < 1e-6);
+        // Paused, nothing is read, and nothing waits in the line.
+        (t.state, t.check) = (StateName::Paused, None);
+        t.rest = Some(RestRow { bytes: 330 * mb, fraction: None });
+        assert_eq!(
+            line(&t, None),
+            "200\u{a0}MB of 800\u{a0}MB · 330\u{a0}MB not checked yet"
+        );
+        assert!(!t.in_check_line());
+        t.rest = None;
+        assert_eq!((rest_words(&t), rest_aside(&t)), (None, None));
     }
 
     /// Issue #9: the details name the file the check reads and how far into it it is.

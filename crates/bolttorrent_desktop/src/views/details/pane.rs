@@ -211,8 +211,11 @@ fn check_line(t: &Torrent, p: &Palette) -> Option<gpui_kit::Stateful<Div>> {
     let (icon, ink, line) = match crate::present::check_now(t) {
         Some((word, what)) => ("scan-search", p.amber, format!("{word}: {what}")),
         None => {
-            let (word, what) = crate::present::check_aside(t)?;
-            let icon = if t.check_waits() {
+            let (word, what) = match crate::present::check_aside(t) {
+                Some((word, what)) => (word, what.to_owned()),
+                None => crate::present::rest_aside(t)?,
+            };
+            let icon = if t.check_waits() || t.rest.is_some() {
                 crate::views::tablo::CHECK_WAITS_SVG
             } else {
                 "circle-pause"

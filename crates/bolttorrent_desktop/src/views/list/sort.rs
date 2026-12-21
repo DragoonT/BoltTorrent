@@ -35,7 +35,7 @@ fn order_of(s: StateName) -> u8 {
 /// while its files are moved, else the chosen bytes on disk; and, once finished with a ratio
 /// limit, how far it is to that limit.
 pub fn share_of(t: &Torrent) -> (f64, Option<f64>) {
-    let share = if t.state.on_files() {
+    let share = if t.share_is_of_files() {
         t.check_fraction.unwrap_or(0.0) as f64
     } else {
         have_of(t)
@@ -556,6 +556,7 @@ pub(crate) mod tests {
             info_hash_v2: None,
             private: false,
             check: None,
+            rest: None,
         }
     }
 

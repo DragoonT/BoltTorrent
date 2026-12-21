@@ -495,11 +495,21 @@ fn row_line(t: &TorrentRow) -> String {
         SeedState::WaitingAdapter => format!("Waiting for adapter · {}", uploaded_text(t)),
         SeedState::WaitingNetwork => "Waiting for the Intake session".to_owned(),
         SeedState::LoadWaiting => "Waiting to load · the list loads in steps".to_owned(),
-        SeedState::Downloading => format!(
-            "{} of {}",
-            fmt::bytes(t.progress_bytes),
-            fmt::bytes(t.selected_bytes)
-        ),
+        SeedState::Downloading => {
+            let here = format!(
+                "{} of {}",
+                fmt::bytes(t.progress_bytes),
+                fmt::bytes(t.selected_bytes)
+            );
+            // Issue #32: its files on the disk are not checked yet.
+            match t.rest {
+                Some(rest) => match rest.fraction {
+                    Some(f) => format!("{here} · checking files, {}", fmt::percent(f)),
+                    None => format!("{here} · {} waiting for check", fmt::bytes(rest.bytes)),
+                },
+                None => here,
+            }
+        }
         SeedState::Queued => "Queued".to_owned(),
         SeedState::Done => format!("Ratio limit reached · {}", uploaded_text(t)),
     }

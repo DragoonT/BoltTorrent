@@ -32,7 +32,7 @@ use crate::{
     format::{NB, bytes, duration, percent, ratio, speed_parts, when},
     i18n::{L, Lang, lang},
     layout::{self, Column, GroupBy, ListTable},
-    present::{after_colon, check_paused, copies, engine_text, share_unknown, state_word},
+    present::{after_colon, check_paused, copies, engine_text, rest_words, share_unknown, state_word},
     theme::{self, KeyStop as _, Palette, glyph},
     views::{
         classic::{
@@ -256,7 +256,9 @@ fn words(t: &Torrent, queue: Option<u32>) -> Option<(String, Ink)> {
             Ink::Red,
         )),
         StateName::Downloading => match t.eta_secs.filter(|_| t.down_bps > 0) {
+            // Issue #32: with files on the disk not checked yet, its hint says so (`cell_hint`).
             Some(s) => Some((time_left(&crate::format::eta(s)), Ink::Time)),
+            None if t.rest.is_some() => quiet(&rest_words(t).unwrap_or_default()),
             None if t.peers_connected == 0 => quiet(no_peers()),
             None if t.down_bps == 0 => quiet(no_data()),
             None => None,
@@ -1432,6 +1434,9 @@ fn cell_box(c: Column, w: f32) -> Div {
 /// What a cell says in full under the pointer.
 fn cell_hint(c: Column, t: &Torrent, now: u64) -> Option<String> {
     match c {
+        Column::Status if t.state != StateName::Error => {
+            rest_words(t).map(|_| crate::present::line(t, None))
+        }
         Column::Status => {
             let e = t.error.as_deref().filter(|_| t.state == StateName::Error)?;
             Some(engine_text(e))
@@ -1484,6 +1489,11 @@ mod tests {
         assert_eq!(words(&t, None), Some((format!("1{NB}min left"), Ink::Time)));
         (t.down_bps, t.peers_connected) = (0, 0);
         assert_eq!(words(&t, None).unwrap().0, "waiting for peers");
+        assert_eq!(cell_hint(Column::Status, &t, 0), None);
+        t.rest = Some(crate::api::RestRow { bytes: 5 << 20, fraction: None });
+        assert_eq!(words(&t, None).unwrap().0, format!("5.0{NB}MB waiting for check"));
+        let hint = cell_hint(Column::Status, &t, 0).unwrap();
+        assert!(hint.contains("waiting for check · no peers yet"), "{hint}");
         assert_eq!(words(&of(StateName::Paused), None).unwrap().0, "paused");
         assert_eq!(words(&of(StateName::Queued), Some(2)).unwrap().0, "queued #2");
         let mut e = of(StateName::Error);

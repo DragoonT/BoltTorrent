@@ -96,6 +96,8 @@ items into the signed update file. -->
 - The Web API's torrent list says how many bytes of a running download are on the disk and not checked yet
   (`bolttorrent_unchecked`) and how far their check is (`bolttorrent_unchecked_progress`, from 0 to 1, or null while
   it waits). The built-in web page shows both beside the state.
+- Tablo and Classic say in the list and the details how much of a download still waits for its check, such as
+  “1.9 GB waiting for check”, or how far that check is. “Check first” works for it too.
 
 ### Fixed
 

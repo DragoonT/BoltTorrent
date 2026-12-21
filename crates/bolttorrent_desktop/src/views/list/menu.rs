@@ -586,7 +586,7 @@ pub fn row_menu(t: &Torrent, kind: Kind) -> Vec<Entry> {
         ),
         Entry::Sep,
     ]);
-    if t.check_waits() {
+    if t.in_check_line() {
         // Before the separator: beside "Check files", where one looks for it.
         items.insert(
             items.len() - 1,
@@ -1008,6 +1008,13 @@ mod tests {
         assert!(item(&row_menu(&t, Kind::Intake), RowAct::CheckFirst).is_none());
         let seeding = torrent("s", Kind::Intake, StateName::Seeding);
         assert!(item(&row_menu(&seeding, Kind::Intake), RowAct::CheckFirst).is_none());
+        // Issue #32: it downloads what is missing, and its files on the disk wait in the line.
+        let mut part = torrent("p", Kind::Intake, StateName::Downloading);
+        assert!(item(&row_menu(&part, Kind::Intake), RowAct::CheckFirst).is_none());
+        part.rest = Some(crate::api::RestRow { bytes: 5, fraction: None });
+        assert!(item(&row_menu(&part, Kind::Intake), RowAct::CheckFirst).is_some());
+        part.rest = Some(crate::api::RestRow { bytes: 5, fraction: Some(0.1) });
+        assert!(item(&row_menu(&part, Kind::Intake), RowAct::CheckFirst).is_none());
     }
 
     #[test]

@@ -57,7 +57,7 @@ pub enum StateName {
 }
 
 impl StateName {
-    /// Its files are checked or moved: its bar and its percent are of that (`check_fraction`).
+    /// Its files are checked or moved ([`Torrent::share_is_of_files`]: what its percent is of).
     pub fn on_files(self) -> bool {
         matches!(self, StateName::Checking | StateName::Moving)
     }
@@ -187,10 +187,12 @@ pub struct Torrent {
     pub private: bool,
     /// While its files are checked: the file read now and how far (issue #9).
     pub check: Option<CheckRow>,
+    /// Intake: it gets what is missing, and its files on the disk are not checked yet (issue #32).
+    pub rest: Option<RestRow>,
 }
 
 /// A check of the files, whole and file by file: the engine's own types (issue #9).
-pub use bolttorrent_core::{CheckPhase, CheckRow, CheckingFile, FileCheck};
+pub use bolttorrent_core::{CheckPhase, CheckRow, CheckingFile, FileCheck, RestRow};
 
 /// "Use existing folder…" (issue #14): a first look at a folder, and what its check found.
 pub use bolttorrent_core::{DeletedFiles, FileDeletion, FolderLook, FoundFiles};
@@ -1099,6 +1101,22 @@ impl Torrent {
     /// `CheckWaiting`). Shown under "Checking", without a percent.
     pub fn check_waits(&self) -> bool {
         self.state == StateName::Checking && self.check_fraction.is_none()
+    }
+
+    /// It has a place in the line of checks: its files wait for their check, all of them or, while
+    /// it downloads what is missing, those on the disk (issue #32). "Check first" is for these.
+    pub fn in_check_line(&self) -> bool {
+        self.check_waits()
+            || (self.state == StateName::Downloading
+                && self.rest.is_some_and(|r| r.fraction.is_none()))
+    }
+
+    /// Its bar and its percent are of the check or the move of its files (`check_fraction`), not
+    /// of what is here. A download that started before its check is over knows what is here for
+    /// sure, and keeps that figure to the end of the check (issue #32).
+    pub fn share_is_of_files(&self) -> bool {
+        self.state == StateName::Moving
+            || (self.state == StateName::Checking && self.rest.is_none())
     }
 
     /// Match an already validated prefix of the v1 or v2 info hash (BEP 52).

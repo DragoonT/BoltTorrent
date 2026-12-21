@@ -291,6 +291,15 @@ pub fn look_of(t: &Torrent, p: &Palette) -> Look {
     }
 }
 
+/// The words of the Status column: the state's, and after them what a download says of its files
+/// on the disk that are not checked yet (issue #32).
+pub fn state_text(t: &Torrent, look: &Look) -> String {
+    match crate::present::rest_words(t) {
+        Some(unread) if t.state == StateName::Downloading => format!("{} · {unread}", look.word),
+        _ => look.word.to_owned(),
+    }
+}
+
 /// Whether a torrent's icon is the solid one ([`crate::views::tablo::state_solid`]): one waiting
 /// its turn for a check stands, as a queued one does.
 pub fn solid(t: &Torrent) -> bool {

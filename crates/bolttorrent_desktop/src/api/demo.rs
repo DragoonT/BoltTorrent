@@ -787,6 +787,7 @@ fn make_torrent(r: &mut Rng, hash_n: &mut u32, s: &Seed, now: u64) -> MockTorren
         info_hash_v2,
         private: s.private,
         check: None,
+        rest: None,
     };
     let mut t = t;
     // The milestones passed, spread over the days since it was added (the oldest before the
@@ -1987,6 +1988,7 @@ impl State {
                 })
             };
             // One waiting in the line of checks (no fraction) waits for "Check first".
+            checks::read_rest(t);
             if t.t.state == StateName::Checking && t.t.check_fraction.is_some() && on {
                 let f = (t.t.check_fraction.unwrap_or(0.0) as f64 + 0.004).min(1.0);
                 t.t.check_fraction = Some(f as f32);
@@ -2001,14 +2003,13 @@ impl State {
             }
             t.t.uploaded_bytes += t.t.up_bps;
             if t.t.down_bps > 0 {
-                let need = t.t.selected_bytes.saturating_sub(t.t.progress_bytes);
+                // What waits for its check is not asked for.
+                let unread = t.t.rest.map_or(0, |r| r.bytes);
+                let need = t.t.selected_bytes.saturating_sub(t.t.progress_bytes + unread);
                 let got = need.min(t.t.down_bps);
                 t.t.progress_bytes += got;
                 t.t.downloaded_bytes += got;
-                t.t.eta_secs = Some(
-                    (t.t.selected_bytes.saturating_sub(t.t.progress_bytes))
-                        .div_ceil(t.t.down_bps.max(1)),
-                );
+                t.t.eta_secs = Some((need - got).div_ceil(t.t.down_bps.max(1)));
                 if t.t.progress_bytes >= t.t.selected_bytes {
                     t.t.finished = true;
                     t.t.finished_unix = Some(now);
@@ -2321,6 +2322,7 @@ impl State {
             0.0
         };
         // Issue #9: while it is checked, each file says where the check is with it.
+        let unread = checks::rest_files(t);
         let checks = t.file_checks().map(|c| c.1);
         Ok(t.files
             .iter()
@@ -2328,7 +2330,7 @@ impl State {
             .map(|(i, f)| {
                 let index = i as u32;
                 let included = t.only.as_ref().is_none_or(|o| o.contains(&index));
-                let check = checks.as_ref().map(|c| c[i]);
+                let check = checks.as_ref().map(|c| c[i]).or(unread[i]);
                 let have = if let Some((_, have)) = check {
                     have
                 } else if !included {
@@ -4054,6 +4056,8 @@ impl Backend for DemoBackend {
                 if t.t.check_waits() {
                     t.t.check_fraction = Some(0.0);
                     t.sync_check();
+                } else if t.t.in_check_line() {
+                    checks::start_rest(t);
                 }
             }
             s.emit();

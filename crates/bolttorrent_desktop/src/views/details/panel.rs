@@ -162,6 +162,11 @@ fn status(t: &Torrent, place: Option<u32>, p: &Palette) -> (Hsla, bool, String, 
         ),
         StateName::Downloading => {
             let mut rest = format!("↓ {}", speed(t.down_bps));
+            // Issue #32: its files on the disk are not checked yet. Before the time left, which a
+            // narrow panel cuts.
+            if let Some(unread) = crate::present::rest_words(t) {
+                rest += &format!(" · {unread}");
+            }
             if let Some(eta) = t.eta_secs.filter(|_| t.down_bps > 0) {
                 rest += &l2(
                     format!(" · {} left", crate::format::eta(eta)),
@@ -776,7 +781,7 @@ impl DetailsView {
         // files are checked or moved. A dash for a share that waits for a check: the one it had
         // would read as found, 0 % as lost.
         let unknown = crate::present::share_unknown(t);
-        let checking = t.state.on_files() && !unknown;
+        let checking = t.share_is_of_files() && !unknown;
         let share_view = checking || (!air && !t.finished);
         let (digits, unit) = if share_view && unknown {
             ("—".to_owned(), String::new())

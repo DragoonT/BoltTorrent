@@ -887,7 +887,7 @@ impl ClassicView {
         let rows: Vec<Torrent> = m.torrents_of(m.mode).into_iter().cloned().collect();
         let mut w = head;
         for t in &rows {
-            let (text, extra) = cell_text_of(&self.numbers, c, t, look_of(t, &p).word);
+            let (text, extra) = cell_text_of(&self.numbers, c, t, &ui::state_text(t, &look_of(t, &p)));
             w = w.max(measure(&text, 12.5, window) + extra);
         }
         // Measured at the design's text size: the layout's widths are, and grow with the
@@ -1392,14 +1392,23 @@ impl ClassicView {
                     .child({
                         // A word cut short ("Waiting for check" in a narrow column) shows in
                         // full under the pointer, like the name.
-                        let cut = name_cut(lk.word, w - 16. - 6., window);
+                        // What follows the word ("Downloading · 1.9 GB waiting for check") shows
+                        // where it fits whole.
+                        let text = ui::state_text(t, &lk);
+                        let room = w - 16. - 6.;
+                        let cut = if text == lk.word {
+                            name_cut(&text, room, window)
+                        } else {
+                            ui::text_w(window, &text, theme::fs(12.5).as_f32()) > room
+                        };
+                        let shown = if cut { lk.word.to_owned() } else { text.clone() };
                         div()
                             .id(id("state"))
                             .debug_selector(|| format!("cl-state-{h}"))
                             .min_w_0()
                             .truncate()
-                            .child(lk.word)
-                            .when(cut, |d| d.tooltip(ui::tip(lk.word)))
+                            .child(shown)
+                            .when(cut, |d| d.tooltip(ui::tip(text)))
                     })
                     .into_any_element(),
                 Col::Seeds | Col::Peers => {

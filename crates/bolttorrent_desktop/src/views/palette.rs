@@ -380,7 +380,7 @@ fn selection_commands(t: &Torrent, many: bool) -> Vec<Command<RowAct>> {
         ));
     }
     // Only while it waits for its check, as in the row menu (issue #10).
-    if t.check_waits() {
+    if t.in_check_line() {
         out.push((
             "scan-search",
             L("Check first", "Проверить первым").to_owned(),

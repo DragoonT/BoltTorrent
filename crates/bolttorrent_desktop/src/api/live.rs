@@ -1137,6 +1137,7 @@ fn torrent(t: &core::TorrentRow, content: &str) -> Torrent {
         info_hash_v2: t.info_hash_v2.clone(),
         private: t.private,
         check: t.check.clone(),
+        rest: t.rest,
         copy_marks: t
             .copy_marks
             .iter()
