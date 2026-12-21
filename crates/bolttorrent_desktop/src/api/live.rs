@@ -1000,10 +1000,7 @@ fn convert_snapshot(
             categories: settings
                 .categories
                 .iter()
-                .map(|c| Category {
-                    name: c.name.clone(),
-                    folder: c.folder.as_ref().map(|p| p.display().to_string()),
-                })
+                .map(Category::from_core)
                 .collect(),
             blocklist: settings.blocklist.clone(),
             blocklist_count: s.blocklist_count as u64,
@@ -1112,6 +1109,7 @@ fn torrent(t: &core::TorrentRow, content: &str) -> Torrent {
         running_secs: t.running_secs,
         lone_pieces: t.lone_pieces,
         share_action: t.share_action,
+        share_from: t.share_from,
         kind: t.kind.into(),
         state,
         check_fraction,
@@ -1556,16 +1554,7 @@ impl From<Schedule> for service::Schedule {
 }
 
 fn core_categories(list: Vec<Category>) -> Vec<core::Category> {
-    list.into_iter()
-        .map(|c| core::Category {
-            name: c.name,
-            folder: c
-                .folder
-                .map(|f| f.trim().to_owned())
-                .filter(|f| !f.is_empty())
-                .map(PathBuf::from),
-        })
-        .collect()
+    list.iter().map(Category::to_core).collect()
 }
 
 impl From<service::AppSettings> for AppSettings {

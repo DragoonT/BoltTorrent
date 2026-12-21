@@ -7,6 +7,7 @@
 pub mod adapter;
 pub mod adding;
 pub mod behaviour;
+pub mod category;
 pub mod config;
 pub mod disk;
 pub mod engine;
@@ -42,7 +43,10 @@ pub use miles::copy_milestones;
 pub use librqbit::{EnvProxy, HttpRoute};
 pub use netx::{BanRule, HttpUser, NetExtras, NetExtrasStatus, NetExtrasView, http_route};
 pub use preflight::{Analysis, analyze};
-pub use share::{LimitChoice, SeedLimits, ShareAction, ShareSettings, ShareTry};
+pub use category::{AutoAssign, CategoryRules, DownloadPath};
+pub use share::{
+    CategoryShare, LimitChoice, Origin, Origins, SeedLimits, ShareAction, ShareSettings, ShareTry,
+};
 pub use speed_rules::{AltSpeed, PeerRules};
 pub use status::{
     AirReach, CheckPhase, CheckRow, CheckingFile, ConnStat, DhtStats, Event, EventKind, FileCheck,

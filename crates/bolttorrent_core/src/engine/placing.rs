@@ -210,6 +210,34 @@ fn is_magnet(source: &Source) -> bool {
         .starts_with("magnet:")
 }
 
+/// The category whose masks a new torrent matches (issue #19), by its name and the files it
+/// downloads: those chosen, else all but the excluded names (Intake). Its metadata is known
+/// here, a magnet link's too: it is fetched before the add is planned.
+fn auto_category(req: &AddRequest, meta: &Metainfo, settings: &EngineSettings) -> Option<String> {
+    let a = &settings.adding;
+    let wanted = |index: usize, path: &[String]| match (&req.only_files, req.kind) {
+        (_, Kind::Air) => true,
+        (Some(only), _) => only.contains(&index),
+        (None, _) => {
+            req.opts.files_chosen
+                || !adding::is_excluded(path, &a.excluded_names, a.exclude_no_extension)
+        }
+    };
+    let files: Vec<&[String]> = meta
+        .files
+        .iter()
+        .filter(|f| wanted(f.index, &f.path))
+        .map(|f| f.path.as_slice())
+        .collect();
+    let picked =
+        crate::category::auto_category(&settings.categories, &meta.name, files.iter().copied())?;
+    tracing::info!(
+        "\"{}\" is filed under category \"{picked}\" by its masks",
+        meta.name
+    );
+    Some(picked)
+}
+
 /// The folder a download in automatic mode belongs in: its category's, else the download
 /// folder. None while neither is known.
 fn auto_folder(settings: &EngineSettings, category: Option<&str>) -> Option<PathBuf> {
@@ -240,13 +268,12 @@ impl Shared {
             });
         let settings = self.store.lock().settings.clone();
         let a = &settings.adding;
+        let category = match req.opts.category.as_deref().map(str::trim) {
+            // Chosen by whoever adds it ("" = none): that wins over the masks.
+            Some(c) => (!c.is_empty()).then(|| c.to_owned()),
+            None => auto_category(req, meta, &settings),
+        };
         let o = &req.opts;
-        let category = o
-            .category
-            .as_deref()
-            .map(str::trim)
-            .filter(|c| !c.is_empty())
-            .map(str::to_owned);
         if let Some(c) = &category {
             ensure!(
                 settings.categories.iter().any(|x| &x.name == c),

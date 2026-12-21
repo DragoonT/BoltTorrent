@@ -143,10 +143,14 @@ pub struct SettingsDto {
     intake_encryption: &'static str,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct CategoryDto {
     pub name: String,
     pub folder: Option<String>,
+    /// Its options; a page of an older build sends none, and the category keeps following the
+    /// global ones.
+    #[serde(flatten, default)]
+    pub rules: bolttorrent_core::CategoryRules,
 }
 
 impl From<&Category> for CategoryDto {
@@ -154,6 +158,7 @@ impl From<&Category> for CategoryDto {
         Self {
             name: c.name.clone(),
             folder: c.folder.as_ref().map(|f| f.display().to_string()),
+            rules: c.rules.clone(),
         }
     }
 }
@@ -166,6 +171,7 @@ impl From<CategoryDto> for Category {
                 .folder
                 .filter(|f| !f.trim().is_empty())
                 .map(std::path::PathBuf::from),
+            rules: c.rules,
         }
     }
 }

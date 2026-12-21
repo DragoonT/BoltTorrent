@@ -448,6 +448,8 @@ impl Shared {
         let mut moved = Vec::new();
         {
             let mut store = self.store.lock();
+            // The store first, as everywhere.
+            let metadata = self.metadata.lock();
             let categories: HashSet<String> = {
                 let list = &store.settings.categories;
                 list.iter().map(|c| c.name.clone()).collect()
@@ -477,9 +479,11 @@ impl Shared {
                         tags.push(tag.to_owned());
                     }
                 }
-                let seed = &mut store.seeds[at];
-                before.push((at, seed.clone()));
-                if seed.category != category {
+                let st = &mut *store;
+                let seed = &mut st.seeds[at];
+                let old = seed.clone();
+                let recategorized = seed.category != category;
+                if recategorized {
                     moved.push((edit.hash.clone(), seed.category.clone()));
                 }
                 seed.display_name = edit
@@ -490,8 +494,13 @@ impl Shared {
                     .map(str::to_owned);
                 seed.category = category;
                 seed.tags = tags;
+                if recategorized {
+                    keep_from_category_removal(&old, seed, &metadata, &st.settings);
+                }
+                before.push((at, old));
                 batch.done.push(edit.hash);
             }
+            drop(metadata);
             if !before.is_empty()
                 && let Err(e) = store.save()
             {
@@ -501,8 +510,36 @@ impl Shared {
                 return Err(e);
             }
         }
+        if !moved.is_empty() {
+            // A download without speed limits of its own takes its new category's.
+            let hashes: HashSet<String> = moved.iter().map(|(h, _)| h.clone()).collect();
+            self.apply_speed_limits(Some(&hashes));
+        }
         self.publish();
         Ok((batch, moved))
+    }
+}
+
+/// A download moved to another category is never removed at once by the new category's
+/// action: one already past the new category's limits, which its old category did not remove,
+/// keeps seeding with "stop" as its own action (as "Only from now on" keeps them when the
+/// global action changes). Moving a torrent is quick to do by mistake (a drag, a menu), and its
+/// files must not go with it.
+fn keep_from_category_removal(
+    old: &Seed,
+    seed: &mut Seed,
+    metadata: &HashMap<String, Arc<Metainfo>>,
+    settings: &EngineSettings,
+) {
+    let bytes = selected_seed_bytes(seed, metadata);
+    let now = crate::share::due_removal(seed, bytes, settings);
+    if now.is_some() && crate::share::due_removal(old, bytes, settings).is_none() {
+        seed.share.action = Some(crate::share::ShareAction::Stop);
+        tracing::info!(
+            "\"{}\" is past the limits of its new category, whose action would remove it: it \
+             stops seeding instead",
+            seed.shown_name()
+        );
     }
 }
 

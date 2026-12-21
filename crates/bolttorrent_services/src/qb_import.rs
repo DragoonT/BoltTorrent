@@ -377,10 +377,7 @@ async fn category(state: &Arc<AppState>, name: &str, folder: Option<PathBuf>) ->
     if let Some(here) = all.iter().find(|c| c.name.eq_ignore_ascii_case(name)) {
         return Ok(here.name.clone());
     }
-    all.push(Category {
-        name: name.to_owned(),
-        folder,
-    });
+    all.push(Category::new(name, folder));
     state.engine.set_categories(all).await?;
     Ok(name.to_owned())
 }

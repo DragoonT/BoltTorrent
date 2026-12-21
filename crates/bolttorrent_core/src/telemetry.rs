@@ -1085,6 +1085,7 @@ mod tests {
             inactive_mins: Some(60),
             action: crate::share::ShareAction::RemoveWithFiles,
             match_all: false,
+            from: Default::default(),
         };
         assert_eq!(crate::share::reached(&seed, 1, &limits), None);
         obs.count_seeding(&mut seed, true, at(36_015));

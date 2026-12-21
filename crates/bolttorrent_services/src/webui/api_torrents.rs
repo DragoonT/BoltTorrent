@@ -971,10 +971,7 @@ async fn ensure_category(state: &AppState, name: &str) -> anyhow::Result<String>
     }
     let snap = state.engine.snapshot();
     let mut list = snap.settings.categories.clone();
-    list.push(Category {
-        name: name.to_owned(),
-        folder: None,
-    });
+    list.push(Category::new(name, None));
     state.engine.set_categories(list).await?;
     Ok(name.to_owned())
 }
@@ -1374,7 +1371,7 @@ async fn edit_category(ctx: &Ctx<'_>, create: bool) -> ApiResult {
                 c.folder = folder;
             }
         }
-        None if create => list.push(Category { name, folder }),
+        None if create => list.push(Category::new(name, folder)),
         None => return Err(not_found("Category does not exist")),
     }
     engine.set_categories(list).await?;

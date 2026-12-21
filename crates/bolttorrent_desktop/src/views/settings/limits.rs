@@ -176,6 +176,7 @@ impl SettingsView {
             share: s.share,
             ratio: s.default_ratio_limit,
             seed_time_mins: s.default_seed_time_mins,
+            categories: None,
         };
         edit(&mut t);
         Some(t)

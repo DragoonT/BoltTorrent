@@ -2,6 +2,7 @@
 use super::*;
 #[cfg(windows)]
 use crate::engine::paths::check_output_paths;
+use crate::adding::AddOptions;
 use crate::share::{LimitChoice, SeedLimits, ShareAction};
 use std::fs;
 
@@ -437,6 +438,7 @@ async fn downloads_already_at_their_limit_are_counted_and_can_be_kept() {
         share: crate::share::ShareSettings { action, ..Default::default() },
         ratio: None,
         seed_time_mins: mins,
+        categories: None,
     };
     let with = ShareAction::RemoveWithFiles;
     assert_eq!(engine.would_remove(&try_(with, Some(60))), [(hash.clone(), true)]);
@@ -1946,4 +1948,136 @@ async fn resume_all_leaves_the_finished_ones_and_their_limits_alone() {
     assert_eq!(batch.unlimited, only(&done));
     assert_eq!(reason(&done), None);
     assert!(!follows(&done));
+}
+
+/// A one-file download named `name`, added with `opts`.
+async fn add_with(engine: &Engine, root: &Path, name: &str, id: u8, opts: AddOptions) -> String {
+    let mut bytes = format!(
+        "d4:infod6:lengthi4e4:name{}:{}12:piece lengthi16384e6:pieces20:",
+        name.len(),
+        name
+    )
+    .into_bytes();
+    bytes.extend([id; 20]);
+    bytes.extend(b"ee");
+    let torrent = root.join(format!("{id}.torrent"));
+    fs::write(&torrent, bytes).unwrap();
+    let folder = root.join("in");
+    fs::create_dir_all(&folder).unwrap();
+    engine
+        .add_request(AddRequest {
+            source: Source::File(torrent),
+            kind: Kind::Intake,
+            folder,
+            only_files: None,
+            start_paused: true,
+            ratio_limit: None,
+            opts,
+        })
+        .await
+        .unwrap()
+}
+
+/// Issues #19 and #33: a new torrent is filed under the first category whose masks match it,
+/// unless a category (or none) was chosen for it; its category gives it its tags and its folder
+/// for incomplete downloads.
+#[tokio::test]
+async fn a_new_download_takes_the_category_its_masks_match() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let engine = offline(root);
+    let mut pods = Category::new("Podcasts", None);
+    pods.rules.auto.names = vec!["podcast".into()];
+    let mut videos = Category::new("Videos", None);
+    videos.rules.auto.files = vec!["*.mkv".into(), "*.mp4".into()];
+    videos.rules.tags = vec!["film".into()];
+    videos.rules.download_path = crate::category::DownloadPath::Folder(root.join("tmp"));
+    engine.set_categories(vec![pods, videos]).await.unwrap();
+
+    let film = add_with(&engine, root, "film.mkv", 1, AddOptions::default()).await;
+    let seed = engine.shared.seed(&film).unwrap();
+    assert_eq!(seed.category.as_deref(), Some("Videos"));
+    assert_eq!(seed.tags, ["film"]);
+    assert_eq!(seed.folder, root.join("tmp"), "downloads in its category's folder for that");
+    assert_eq!(seed.final_folder.as_deref(), Some(root.join("in").as_path()));
+
+    let pod = add_with(&engine, root, "My Podcast 7.mp3", 2, AddOptions::default()).await;
+    let seed = engine.shared.seed(&pod).unwrap();
+    assert_eq!(seed.category.as_deref(), Some("Podcasts"));
+    assert!(seed.tags.is_empty());
+    assert_eq!((seed.folder.clone(), seed.final_folder), (root.join("in"), None));
+
+    // Chosen by hand: none, or another one.
+    let none = AddOptions {
+        category: Some(String::new()),
+        ..AddOptions::default()
+    };
+    let clip = add_with(&engine, root, "clip.mp4", 3, none).await;
+    assert_eq!(engine.shared.seed(&clip).unwrap().category, None);
+    let other = AddOptions {
+        category: Some("Podcasts".into()),
+        ..AddOptions::default()
+    };
+    let show = add_with(&engine, root, "show.mkv", 4, other).await;
+    assert_eq!(engine.shared.seed(&show).unwrap().category.as_deref(), Some("Podcasts"));
+    let plain = add_with(&engine, root, "linux.iso", 5, AddOptions::default()).await;
+    assert_eq!(engine.shared.seed(&plain).unwrap().category, None);
+}
+
+/// Moving a download that is past its limits into a category whose action removes it keeps it
+/// and its files; the window asks first when a category's own action would do so
+/// (`would_remove` with the categories as they would be).
+#[tokio::test]
+async fn a_category_never_removes_a_download_at_once_by_surprise() {
+    let (dir, engine, hash) = setup().await;
+    let root = dir.path();
+    fs::write(root.join("in/file"), b"keep").unwrap();
+    engine
+        .shared
+        .edit_seed(&hash, |s| {
+            s.finished_unix = Some(1);
+            s.seeding_secs = 3600;
+            s.set_share_limits(SeedLimits::default());
+            Ok(())
+        })
+        .unwrap();
+    let mut purge = Category::new("Purge", None);
+    purge.rules.share.seed_time_mins = LimitChoice::Own(60);
+    purge.rules.share.action = Some(ShareAction::RemoveWithFiles);
+    engine
+        .set_categories(vec![Category::new("Keep", None), purge.clone()])
+        .await
+        .unwrap();
+    engine
+        .set_torrent_meta(&hash, None, Some("Keep".into()), Vec::new())
+        .await
+        .unwrap();
+    let mut keep = Category::new("Keep", None);
+    keep.rules.share = purge.rules.share;
+    let settings = engine.snapshot().settings.clone();
+    let try_ = crate::share::ShareTry {
+        share: settings.share.clone(),
+        ratio: settings.default_ratio_limit,
+        seed_time_mins: settings.default_seed_time_mins,
+        categories: Some(vec![keep, purge]),
+    };
+    assert_eq!(engine.would_remove(&try_), [(hash.clone(), true)]);
+    let row = |engine: &Engine| {
+        let snap = engine.snapshot();
+        snap.torrents.iter().find(|t| t.info_hash == hash).unwrap().clone()
+    };
+    assert_eq!(row(&engine).share_from.action, crate::share::Origin::Global);
+
+    engine
+        .set_torrent_meta(&hash, None, Some("Purge".into()), Vec::new())
+        .await
+        .unwrap();
+    let seed = engine.shared.seed(&hash).unwrap();
+    assert_eq!(seed.category.as_deref(), Some("Purge"));
+    assert_eq!(seed.share.action, Some(ShareAction::Stop), "kept, stopping");
+    let r = row(&engine);
+    assert_eq!(r.share_action, ShareAction::Stop);
+    assert_eq!(r.share_from.seed_time, crate::share::Origin::Category);
+    assert_eq!(r.seed_time_limit_mins, Some(60));
+    assert_eq!(fs::read(root.join("in/file")).unwrap(), b"keep");
 }

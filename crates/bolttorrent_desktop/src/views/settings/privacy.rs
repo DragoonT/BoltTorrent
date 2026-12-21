@@ -710,10 +710,7 @@ impl SettingsView {
             return;
         }
         self.cat_error = None;
-        let category = Category {
-            name: n,
-            folder: self.cat_folder.clone(),
-        };
+        let category = Category::new(n, self.cat_folder.clone());
         let mut next = s.categories.clone();
         next.push(category.clone());
         ui::touch(L("New category", "Новая категория").into());

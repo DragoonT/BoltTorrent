@@ -137,14 +137,8 @@ async fn automatic_mode_follows_the_category_and_its_folder() {
     let (cat_a, cat_b) = (tmp.path().join("A"), tmp.path().join("B"));
     let cats = |b: &PathBuf| {
         vec![
-            Category {
-                name: "A".into(),
-                folder: Some(cat_a.clone()),
-            },
-            Category {
-                name: "B".into(),
-                folder: Some(b.clone()),
-            },
+            Category::new("A", Some(cat_a.clone())),
+            Category::new("B", Some(b.clone())),
         ]
     };
     engine.set_categories(cats(&cat_b)).await.unwrap();
@@ -473,8 +467,8 @@ async fn a_category_comes_back_with_its_torrents_and_takes_a_new_name() {
     engine.set_save_path(Some(tmp.path().join("downloads"))).await.unwrap();
     let films = tmp.path().join("Films");
     let list = vec![
-        Category { name: "Films".into(), folder: Some(films.clone()) },
-        Category { name: "Films/Old".into(), folder: None },
+        Category::new("Films", Some(films.clone())),
+        Category::new("Films/Old", None),
     ];
     engine.set_categories(list.clone()).await.unwrap();
     engine

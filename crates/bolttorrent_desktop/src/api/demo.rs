@@ -764,6 +764,7 @@ fn make_torrent(r: &mut Rng, hash_n: &mut u32, s: &Seed, now: u64) -> MockTorren
         running_secs: 0,
         lone_pieces: None,
         share_action: ShareAction::Stop,
+        share_from: Default::default(),
         auto_tmm: false,
         folder_by_hand: false,
         found_part: None,
@@ -1182,13 +1183,10 @@ impl State {
                 default_seed_time_mins: None,
                 move_completed_to: None,
                 categories: vec![
+                    Category::new("Linux", Some("D:\\Downloads\\Linux".into())),
                     Category {
-                        name: "Linux".into(),
-                        folder: Some("D:\\Downloads\\Linux".into()),
-                    },
-                    Category {
-                        name: crate::i18n::L("Video", "Видео").into(),
-                        folder: Some("E:\\Video".into()),
+                        rules: limits::demo_video_rules(),
+                        ..Category::new(crate::i18n::L("Video", "Видео"), Some("E:\\Video".into()))
                     },
                 ],
                 blocklist: None,

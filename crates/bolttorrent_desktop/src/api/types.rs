@@ -183,6 +183,8 @@ pub struct Torrent {
     pub lone_pieces: Option<u32>,
     /// What happens at the limits (in effect).
     pub share_action: ShareAction,
+    /// Where each limit in effect comes from: the download's own, its category's or the global.
+    pub share_from: Origins,
     /// Automatic torrent management (Intake): the folder follows the category.
     pub auto_tmm: bool,
     /// Intake: its folder was pointed at by hand ("Use existing folder…"): it is not moved when
@@ -247,11 +249,48 @@ pub struct TrackerRow {
     pub tier: u32,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Category {
     pub name: String,
     pub folder: Option<String>,
+    /// Its options (issues #33, #19): the engine's own type.
+    pub rules: CategoryRules,
 }
+
+impl Category {
+    /// A category with only a name and a folder: it follows every global setting.
+    pub fn new(name: impl Into<String>, folder: Option<String>) -> Self {
+        Self {
+            name: name.into(),
+            folder,
+            rules: CategoryRules::default(),
+        }
+    }
+
+    /// As the engine has it.
+    pub fn from_core(c: &bolttorrent_core::Category) -> Self {
+        Self {
+            name: c.name.clone(),
+            folder: c.folder.as_ref().map(|p| p.display().to_string()),
+            rules: c.rules.clone(),
+        }
+    }
+
+    /// As the engine keeps it (an empty folder is none).
+    pub fn to_core(&self) -> bolttorrent_core::Category {
+        let folder = (self.folder.as_deref())
+            .map(str::trim)
+            .filter(|f| !f.is_empty())
+            .map(std::path::PathBuf::from);
+        bolttorrent_core::Category {
+            rules: self.rules.clone(),
+            ..bolttorrent_core::Category::new(self.name.clone(), folder)
+        }
+    }
+}
+
+/// A category's options and where a download's share limits come from: the engine's own types.
+pub use bolttorrent_core::{AutoAssign, CategoryRules, DownloadPath, Origin, Origins};
 
 /// Air's adapter. `adapter` is its name: the one config.toml names while it is looked for or
 /// gone, the one found once it is up.

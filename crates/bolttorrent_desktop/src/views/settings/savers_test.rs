@@ -124,8 +124,8 @@ fn two_quick_changes_keep_each_other_in_every_saver(cx: &mut TestAppContext) {
         v.edit_net(Kind::Air, cx, |n| n.utp = !n.utp);
         v.set_air(Some(51001), None, cx);
         v.set_intake(Some(51002), None, cx);
-        v.edit_categories(cx, |l| l.push(crate::api::Category { name: "One".into(), folder: None }));
-        v.edit_categories(cx, |l| l.push(crate::api::Category { name: "Two".into(), folder: None }));
+        v.edit_categories(cx, |l| l.push(crate::api::Category::new("One", None)));
+        v.edit_categories(cx, |l| l.push(crate::api::Category::new("Two", None)));
     });
     let before = c.cx.update(|cx| c.model.read(cx).snap.clone().unwrap().settings.clone());
     let check = |s: &EngineSettings, who: &str| {
@@ -352,6 +352,7 @@ fn a_removing_action_asks_about_the_downloads_it_would_take_now(cx: &mut TestApp
                 share: crate::api::ShareSettings { action: RemoveWithFiles, ..s.share },
                 ratio: s.default_ratio_limit,
                 seed_time_mins: s.default_seed_time_mins,
+                categories: None,
             }
         });
         futures::executor::block_on(c.demo.would_remove(t)).unwrap()

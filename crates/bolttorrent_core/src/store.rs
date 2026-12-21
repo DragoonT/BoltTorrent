@@ -42,12 +42,28 @@ pub enum SpeedMode {
 }
 
 /// A category a download can be filed under. With a folder, new downloads in it go there by
-/// default (the window passes that folder when adding).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// default (the window passes that folder when adding). Its other options (`rules`: the folder
+/// for incomplete downloads, share limits, speed limits, tags, masks that file new torrents
+/// under it) are kept beside the name and the folder; a category that keeps their defaults is
+/// written as before.
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Category {
     pub name: String,
     #[serde(default)]
     pub folder: Option<PathBuf>,
+    #[serde(flatten)]
+    pub rules: crate::category::CategoryRules,
+}
+
+impl Category {
+    /// A category with only a name and maybe a folder; its other options follow the global ones.
+    pub fn new(name: impl Into<String>, folder: Option<PathBuf>) -> Self {
+        Self {
+            name: name.into(),
+            folder,
+            rules: Default::default(),
+        }
+    }
 }
 
 /// A tracker of a torrent whose list was changed from the window. Trackers of one tier are
@@ -1244,10 +1260,7 @@ mod tests {
         };
         s.seeds.push(seed);
         s.settings.intake_encryption = EncryptionMode::Require;
-        s.settings.categories.push(Category {
-            name: "Films".into(),
-            folder: Some("D:\\Films".into()),
-        });
+        s.settings.categories.push(Category::new("Films", Some("D:\\Films".into())));
         s.settings.banned.push("10.0.0.1".into());
         s.save().unwrap();
         let s2 = Store::load(path).unwrap();

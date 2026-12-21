@@ -287,6 +287,8 @@ pub struct TorrentRow {
     pub lone_pieces: Option<u32>,
     /// What happens at the limits (in effect).
     pub share_action: crate::share::ShareAction,
+    /// Where each limit in effect comes from: the torrent, its category, the global settings.
+    pub share_from: crate::share::Origins,
     /// Automatic torrent management: the folder follows the category.
     pub auto_tmm: bool,
     /// BEP 52: the v2 info hash (64 hex digits) of a v2 or hybrid torrent.

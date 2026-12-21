@@ -169,6 +169,8 @@ impl AddingSettings {
 pub struct AddOptions {
     pub layout: Option<ContentLayout>,
     pub auto_tmm: Option<bool>,
+    /// The category chosen for it; `Some("")`: none was chosen on purpose. None: the first
+    /// category whose masks its name or files match (`category::AutoAssign`, issue #19), if any.
     pub category: Option<String>,
     pub stop_condition: Option<StopCondition>,
     pub add_to_top: Option<bool>,
@@ -1342,18 +1344,9 @@ mod tests {
     fn categories_give_their_folder_and_subcategories_inherit() {
         use crate::store::Category;
         let cats = vec![
-            Category {
-                name: "Films".into(),
-                folder: Some("D:\\Films".into()),
-            },
-            Category {
-                name: "Films/Old".into(),
-                folder: None,
-            },
-            Category {
-                name: "Music".into(),
-                folder: None,
-            },
+            Category::new("Films", Some("D:\\Films".into())),
+            Category::new("Films/Old", None),
+            Category::new("Music", None),
         ];
         let save = Path::new("D:\\dl");
         assert_eq!(

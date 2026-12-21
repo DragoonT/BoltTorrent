@@ -70,13 +70,7 @@ pub fn auto_folder(categories: &[Category], category: &str, download_dir: &str) 
     if category.is_empty() {
         return download_dir.to_owned();
     }
-    let core: Vec<bolttorrent_core::Category> = categories
-        .iter()
-        .map(|c| bolttorrent_core::Category {
-            name: c.name.clone(),
-            folder: c.folder.clone().filter(|f| !f.is_empty()).map(Into::into),
-        })
-        .collect();
+    let core: Vec<bolttorrent_core::Category> = categories.iter().map(Category::to_core).collect();
     bolttorrent_core::adding::category_folder(&core, category, Some(download_dir.as_ref()))
         .map(|p| p.display().to_string())
         .unwrap_or_else(|| download_dir.to_owned())
@@ -275,10 +269,7 @@ mod tests {
     /// The folder goes back to the download folder with the category, not only to another's.
     #[test]
     fn the_folder_follows_the_category_both_ways() {
-        let cat = |name: &str, folder: Option<&str>| Category {
-            name: name.into(),
-            folder: folder.map(Into::into),
-        };
+        let cat = |name: &str, folder: Option<&str>| Category::new(name, folder.map(Into::into));
         let cats = [cat("Films", Some("D:\\Films")), cat("Films/Old", None), cat("Other", None)];
         for auto in [false, true] {
             assert_eq!(folder_of(auto, &cats, "Films", "D:\\dl"), "D:\\Films");
@@ -322,10 +313,7 @@ mod tests {
         };
         assert_eq!(excluded(&p, &a).into_iter().collect::<Vec<_>>(), [1, 2]);
         assert!(excluded(&p, &AddingSettings::default()).is_empty());
-        let cats = vec![Category {
-            name: "Films".into(),
-            folder: Some("E:\\Films".into()),
-        }];
+        let cats = vec![Category::new("Films", Some("E:\\Films".into()))];
         assert_eq!(auto_folder(&cats, "Films", "D:\\dl"), "E:\\Films");
         let old = format!("E:\\Films{}Old", std::path::MAIN_SEPARATOR);
         assert_eq!(auto_folder(&cats, "Films/Old", "D:\\dl"), old);

@@ -122,10 +122,16 @@ pub(super) fn starts_incomplete(skip_check: bool, meta: &Metainfo, content: &Pat
 }
 
 impl Shared {
-    /// For a new download while a folder for incomplete downloads is set: puts that folder in
-    /// `folder` and returns the chosen one, where it moves when finished.
-    pub(super) fn incomplete_target(&self, folder: &mut PathBuf) -> Option<PathBuf> {
-        let incomplete = self.store.lock().settings.incomplete_folder.clone()?;
+    /// For a new download while a folder for incomplete downloads is set (its category's, else
+    /// the global one): puts that folder in `folder` and returns the chosen one, where it moves
+    /// when finished.
+    pub(super) fn incomplete_target(
+        &self,
+        folder: &mut PathBuf,
+        category: Option<&str>,
+    ) -> Option<PathBuf> {
+        let incomplete =
+            crate::category::incomplete_folder(&self.store.lock().settings, category)?;
         if path_key(&incomplete).ok()? == path_key(folder).ok()? {
             return None;
         }
@@ -143,7 +149,9 @@ impl Shared {
         seed: &Seed,
         files: &[usize],
     ) -> anyhow::Result<Option<BTreeSet<usize>>> {
-        let Some(incomplete) = self.store.lock().settings.incomplete_folder.clone() else {
+        let incomplete =
+            crate::category::incomplete_folder(&self.store.lock().settings, seed.category.as_deref());
+        let Some(incomplete) = incomplete else {
             return Ok(None);
         };
         // Still in the folder for incomplete downloads: new files are made there anyway.

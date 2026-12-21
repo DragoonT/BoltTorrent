@@ -777,6 +777,7 @@ impl SideView {
                 share: s.share,
                 ratio: r,
                 seed_time_mins: s.default_seed_time_mins,
+                categories: None,
             };
             if !removals::possible(m, &next) {
                 return save(m, cx);

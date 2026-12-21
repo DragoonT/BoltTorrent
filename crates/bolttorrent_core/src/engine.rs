@@ -3617,7 +3617,7 @@ impl Shared {
         let final_folder = (req.kind == Kind::Intake
             && carried.is_none()
             && qb_disk::starts_incomplete(plan.skip_check, &meta, &content_in(&req.folder)))
-        .then(|| self.incomplete_target(&mut req.folder))
+        .then(|| self.incomplete_target(&mut req.folder, plan.category.as_deref()))
         .flatten();
         let (folder, root) = if let Some(analysis) = &air {
             let root = if meta.multi_file { Root::Found } else { Root::None };
@@ -3716,6 +3716,20 @@ impl Shared {
             self.add_auto_trackers(&mut seed, &meta);
             // A download added with the default limits follows the global ones (qBittorrent).
             crate::share::follow_defaults(&mut seed, default_ratio);
+            // The tags its category gives its new downloads (Intake: of a category, Air takes
+            // only the name).
+            let tags = {
+                let store = self.store.lock();
+                crate::category::find(&store.settings.categories, seed.category.as_deref())
+                    .filter(|_| seed.kind == Kind::Intake)
+                    .map(|c| c.rules.tags.clone())
+                    .unwrap_or_default()
+            };
+            for tag in tags {
+                if !seed.tags.contains(&tag) {
+                    seed.tags.push(tag);
+                }
+            }
         }
         {
             let mut store = self.store.lock();
@@ -3899,8 +3913,9 @@ impl Shared {
         self.metadata
             .lock()
             .insert(seed.info_hash.clone(), Arc::new(meta));
+        let ratelimits = torrent_limits(seed, &self.store.lock().settings);
         let options = AddTorrentOptions {
-            ratelimits: torrent_limits(seed),
+            ratelimits,
             peer_limit: seed.peer_limit.map(|n| n as usize),
             replace_trackers: trackers.is_some(),
             trackers,
@@ -4486,12 +4501,36 @@ impl Shared {
             seed.peer_limit = peer_limit;
             Ok(())
         })?;
+        let ratelimits = torrent_limits(&seed, &self.store.lock().settings);
         if let Some(handle) = torrent_handle(self.session(seed.kind).as_ref(), hash) {
-            handle.set_ratelimits(torrent_limits(&seed));
+            handle.set_ratelimits(ratelimits);
             handle.set_peer_limit(seed.peer_limit.map(|n| n as usize));
         }
         self.publish();
         Ok(())
+    }
+
+    /// Gives the running downloads (those of `only`, or all) their speed limits again: their
+    /// category, or its limits, changed.
+    pub(super) fn apply_speed_limits(&self, only: Option<&HashSet<String>>) {
+        let Some(session) = self.session(Kind::Intake) else {
+            return;
+        };
+        let limits: Vec<(String, LimitsConfig)> = {
+            let store = self.store.lock();
+            store
+                .seeds
+                .iter()
+                .filter(|s| s.kind == Kind::Intake)
+                .filter(|s| only.is_none_or(|o| o.contains(&s.info_hash)))
+                .map(|s| (s.info_hash.clone(), torrent_limits(s, &store.settings)))
+                .collect()
+        };
+        for (hash, limits) in limits {
+            if let Some(handle) = torrent_handle(Some(&session), &hash) {
+                handle.set_ratelimits(limits);
+            }
+        }
     }
 
     async fn set_file_priority(
@@ -4695,7 +4734,8 @@ impl Shared {
                     "The folder of category \"{name}\" must be a full path, such as {EXAMPLE_DIR}Downloads{MAIN_SEPARATOR}{name}"
                 );
             }
-            clean.push(Category { name, folder });
+            let rules = category.rules.cleaned(&name)?;
+            clean.push(Category { name, folder, rules });
         }
         Ok(clean)
     }
@@ -4739,6 +4779,8 @@ impl Shared {
                 return Err(e);
             }
         }
+        // Downloads without speed limits of their own take their category's as they are now.
+        self.apply_speed_limits(None);
         self.publish();
         Ok(())
     }
@@ -5484,6 +5526,7 @@ impl Shared {
                 idle_secs: seed.share.idle_secs,
                 stalled_secs: seed.stalled_secs,
                 share_action: limits.action,
+                share_from: limits.from,
                 auto_tmm: seed.auto_tmm,
                 folder_by_hand: seed.folder_by_hand,
                 found_part: seed.found_part.clone(),
@@ -5766,11 +5809,12 @@ fn seed_limit_reached(seed: &Seed, selected_bytes: u64, settings: &EngineSetting
     crate::share::reached(seed, selected_bytes, &crate::share::resolve(seed, settings)).is_some()
 }
 
-/// The torrent's own speed limits for the library.
-fn torrent_limits(seed: &Seed) -> LimitsConfig {
+/// The torrent's speed limits for the library: its own, else its category's.
+fn torrent_limits(seed: &Seed, settings: &EngineSettings) -> LimitsConfig {
+    let (up, down) = crate::category::speed_limits(seed, settings);
     LimitsConfig {
-        upload_bps: kib_to_bps(seed.up_limit_kib),
-        download_bps: kib_to_bps(seed.down_limit_kib),
+        upload_bps: kib_to_bps(up),
+        download_bps: kib_to_bps(down),
     }
 }
 

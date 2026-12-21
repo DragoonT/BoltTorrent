@@ -2702,10 +2702,7 @@ mod tests {
         use bolttorrent_core::Category;
         let mut s = EngineSettings::default();
         s.adding.auto_tmm = true;
-        s.categories = vec![Category {
-            name: "TV".into(),
-            folder: Some("D:\\TV".into()),
-        }];
+        s.categories = vec![Category::new("TV", Some("D:\\TV".into()))];
         let p = Planned {
             item_id: String::new(),
             title: String::new(),
