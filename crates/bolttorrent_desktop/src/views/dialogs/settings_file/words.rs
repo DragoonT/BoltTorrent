@@ -161,7 +161,7 @@ fn service(of: Service) -> &'static str {
 pub(super) fn notes(look: &BackupLook, parts: &BackupParts, secrets: bool) -> Vec<(bool, String)> {
     let mut out: Vec<(bool, String)> = Vec::new();
     let (mut off, mut passwords, mut kept) = (Vec::new(), Vec::new(), Vec::new());
-    let mut in_file = false;
+    let (mut in_file, mut ordinary) = (false, false);
     for (_, note) in look.notes.iter().filter(|(part, _)| parts.contains(part)) {
         let line = match note {
             Note::StaysOff(of) => {
@@ -173,6 +173,15 @@ pub(super) fn notes(look: &BackupLook, parts: &BackupParts, secrets: bool) -> Ve
                 passwords.push(service(*of));
                 in_file |= *there;
                 continue;
+            }
+            // Of the torrents and of the RSS rules: said once.
+            Note::OrdinaryNetwork if ordinary => continue,
+            Note::OrdinaryNetwork => {
+                ordinary = true;
+                (true, L(
+                    "On the other computer downloads went through one chosen adapter, a VPN for example. Here they use the ordinary network. Choose the adapter in Settings → Network first.",
+                    "На том компьютере загрузки шли только через выбранный адаптер, например через VPN. Здесь они пойдут через обычную сеть. Сначала выберите адаптер: «Настройки → Сеть»",
+                ).to_owned())
             }
             Note::CategoryFolderKept(name) => {
                 kept.push(name.clone());
@@ -259,6 +268,16 @@ pub(super) fn notes(look: &BackupLook, parts: &BackupParts, secrets: bool) -> Ve
                 format!("После импорта введите пароль заново: {names}"),
             ),
         }));
+    }
+    if parts.contains(&Part::Torrents)
+        && !parts.contains(&Part::Categories)
+        && look.torrents_new > 0
+        && !look.categories_new.is_empty()
+    {
+        out.push((false, L(
+            "Without Categories, new torrents whose category is not here come in without one.",
+            "Если не\u{a0}брать категории, новые раздачи, чьей категории здесь нет, появятся без неё",
+        ).to_owned()));
     }
     // What can cost something is read first.
     out.sort_by_key(|(warn, _)| !warn);
@@ -398,4 +417,85 @@ pub(super) fn outcome(d: &BackupDone) -> Vec<(bool, String)> {
         ).to_owned()));
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::i18n::set_lang;
+
+    fn look() -> BackupLook {
+        let password = |in_file| Note::PasswordNeeded { of: Service::Mail, in_file };
+        BackupLook {
+            has: BackupParts::from(Part::ALL),
+            categories_new: vec!["Films".into()],
+            torrents_new: 3,
+            notes: vec![
+                (Part::Settings, Note::StaysOff(Service::I2p)),
+                (Part::Settings, password(true)),
+                (Part::Settings, Note::LimitsRemove(true)),
+                (Part::Categories, Note::CategoryFolderKept("Linux".into())),
+                (Part::WebUi, Note::StaysOff(Service::WebUi)),
+                (Part::Rss, Note::OrdinaryNetwork),
+                (Part::Torrents, Note::OrdinaryNetwork),
+            ],
+            gaps: vec![FolderGap {
+                folder: "F:\\Films".into(),
+                there: false,
+                torrents: 31,
+                of: vec![FolderOf::Category("Films".into()), FolderOf::Watch],
+            }],
+            ..BackupLook::default()
+        }
+    }
+
+    /// The notes are those of the parts taken, a kind in a line, what may cost files first.
+    #[test]
+    fn notes_follow_what_is_ticked() {
+        let _g = crate::i18n::TEST_LOCK.lock();
+        set_lang(Lang::En);
+        let look = look();
+        let all = notes(&look, &look.has, false);
+        assert!(all[0].0 && all[0].1.contains("deleted with its files"), "{all:?}");
+        assert_eq!(all.iter().filter(|(warn, _)| *warn).count(), 2, "the network is told once");
+        let off: Vec<_> = all.iter().filter(|(_, l)| l.contains("not switched on")).collect();
+        assert_eq!(off.len(), 1);
+        assert!(off[0].1.contains("I2P, Web UI"));
+        let password = |l: &[(bool, String)]| l.iter().any(|(_, l)| l.contains("e-mail"));
+        assert!(password(&all) && !password(&notes(&look, &look.has, true)), "it is in the file");
+        let torrents = BackupParts::from([Part::Torrents]);
+        let some = notes(&look, &torrents, false);
+        assert_eq!(some.len(), 2, "{some:?}");
+        assert!(some[1].1.starts_with("Without Categories"));
+    }
+
+    #[test]
+    fn a_missing_folder_names_what_waits_for_it() {
+        let _g = crate::i18n::TEST_LOCK.lock();
+        let gap = &look().gaps[0];
+        set_lang(Lang::En);
+        let of = |parts: &[Part]| gap_line(gap, &parts.iter().copied().collect());
+        assert_eq!(of(&Part::ALL).unwrap(), "31 torrents, category “Films”, watched folder");
+        assert_eq!(of(&[Part::Settings]).unwrap(), "Watched folder");
+        assert_eq!(of(&[Part::Rss]), None);
+        set_lang(Lang::Ru);
+        assert_eq!(of(&[Part::Torrents]).unwrap(), "31 раздача");
+        set_lang(Lang::En);
+    }
+
+    #[test]
+    fn the_outcome_names_what_was_left_out() {
+        let _g = crate::i18n::TEST_LOCK.lock();
+        set_lang(Lang::En);
+        let mut d = BackupDone::default();
+        assert_eq!(outcome(&d).len(), 1);
+        d.torrents_added = 2;
+        d.torrents_failed = (0..8).map(|i| (format!("T{i}"), "why".to_owned())).collect();
+        d.problems = vec![(Part::Rss, "disk full".into())];
+        let lines = outcome(&d);
+        assert_eq!(lines.iter().filter(|(bad, _)| *bad).count(), 1 + 5 + 1);
+        assert!(lines[0].1.contains("2 torrents, all stopped"), "{}", lines[0].1);
+        assert!(lines[1].1.starts_with("RSS: disk full"));
+        assert!(lines.last().unwrap().1.contains('3'));
+    }
 }

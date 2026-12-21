@@ -149,6 +149,9 @@ pub enum BackupNote {
     TorrentsBad(Vec<String>),
     /// Torrents for Air: they seed only through the adapter chosen here, once started.
     AirTorrents { torrents: usize, adapter: String },
+    /// Downloads there went through one adapter alone, a VPN perhaps, and here through the
+    /// ordinary network.
+    OrdinaryNetwork,
 }
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -313,6 +316,9 @@ struct Doc<'a> {
     app_version: String,
     #[serde(default)]
     system: String,
+    /// Downloads there go through a chosen adapter alone (its name stays there).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    bound: bool,
     #[serde(borrow)]
     parts: BTreeMap<String, PartText<'a>>,
 }
@@ -496,6 +502,7 @@ fn make(state: &AppState, take: &BackupParts, with: With) -> anyhow::Result<(Str
         made_unix: now_unix(),
         app_version: env!("CARGO_PKG_VERSION").to_owned(),
         system: std::env::consts::OS.to_owned(),
+        bound: engine.intake_adapter.is_some(),
         parts,
     })?;
     ensure!((text.len() as u64) < MAX_FILE, TOO_LARGE);

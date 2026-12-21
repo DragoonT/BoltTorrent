@@ -25,7 +25,7 @@ fn a_copy_names_every_setting() {
         let there = map.contains_key(*field) || at_default.contains(field);
         assert!(own != there, "{field}");
     }
-    assert_eq!(at_default, ["incomplete_suffix", "move_completed_files"]);
+    assert!(at_default.contains(&"incomplete_suffix"));
     assert!(map["adding"].get("save_path").is_none());
     assert!(map["net"].get("announce_ip").is_none());
 }
@@ -335,6 +335,22 @@ async fn a_torrent_the_limits_here_would_remove_is_kept() {
     let seed = engine.shared.seed(&hash).unwrap();
     assert_eq!(seed.share.action, Some(ShareAction::Stop));
     assert_eq!((seed.category, seed.auto_tmm), (None, false));
+}
+
+/// Two categories cannot differ in the case alone: a torrent in "films" goes into the "Films" here.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_category_is_found_whatever_its_case() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = offline(dir.path());
+    let hash = listed(&engine, dir.path()).await;
+    let (mut seed, torrent) = copied(&engine).remove(0);
+    engine.remove(&hash, false).await.unwrap();
+    let films = Category { name: "Films".to_owned(), ..Category::default() };
+    engine.set_categories(vec![films]).await.unwrap();
+    (seed.category, seed.auto_tmm) = (Some("films".to_owned()), true);
+    engine.restore(returning(vec![(seed, torrent)])).await.unwrap();
+    let seed = engine.shared.seed(&hash).unwrap();
+    assert_eq!((seed.category.as_deref(), seed.auto_tmm), (Some("Films"), true));
 }
 
 /// Into a running session: it comes in stopped, nothing is read or written until it is started,

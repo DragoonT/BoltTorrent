@@ -648,11 +648,13 @@ impl Shared {
                     seed.queue_pos = next;
                     last = Some(next);
                 }
-                let known = |c: &String| settings.categories.iter().any(|k| k.name == *c);
-                if seed.category.as_ref().is_some_and(|c| !known(c)) {
-                    // As when a category is removed.
-                    seed.category = None;
-                    seed.auto_tmm = false;
+                if let Some(name) = &seed.category {
+                    // "films" of the copy is "Films" here (`clean_categories`).
+                    let known =
+                        settings.categories.iter().find(|k| k.name.eq_ignore_ascii_case(name));
+                    // Without it, as when a category is removed.
+                    seed.auto_tmm &= known.is_some();
+                    seed.category = known.map(|k| k.name.clone());
                 }
                 let bytes = meta.selected_bytes(seed.only_files.as_deref());
                 let started = Seed { pause_reason: None, ..seed.clone() };

@@ -109,6 +109,15 @@ pub(super) fn plan(state: &AppState, copy: &Copy, take: &BackupTake) -> anyhow::
         planner.torrents()?;
     }
     let mut p = planner.p;
+    if copy.doc.bound && !copy.own && state.engine.snapshot().settings.intake_adapter.is_none() {
+        for (part, comes) in
+            [(Part::Rss, p.rss.is_some()), (Part::Torrents, !p.torrents.is_empty())]
+        {
+            if comes {
+                p.told.notes.push((part, Note::OrdinaryNetwork));
+            }
+        }
+    }
     p.told.gaps = planner.places.gaps();
     Ok(p)
 }
@@ -608,7 +617,15 @@ impl Planner<'_, '_> {
         let Some(mut rss) = self.copy.part::<RssCarry>("rss")? else {
             return Ok(());
         };
+        // The category of a rule by the name it has here: "films" of the copy is "Films" then.
+        let here = self.state.engine.snapshot().settings.categories.clone();
+        let categories = self.p.categories.as_ref().unwrap_or(&here).clone();
         for rule in &mut rss.rules {
+            if let Some(name) = &mut rule.category
+                && let Some(known) = categories.iter().find(|c| c.name.eq_ignore_ascii_case(name))
+            {
+                name.clone_from(&known.name);
+            }
             if let Some(folder) = rule.folder.take().filter(|f| !f.trim().is_empty()) {
                 let of = FolderOf::Rule(rule.name.clone());
                 rule.folder = self.places.folder(&folder, of).map(|p| p.display().to_string());

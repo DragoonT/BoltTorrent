@@ -66,6 +66,29 @@ fn same_rule(rules: &[Rule], r: &Rule) -> Option<usize> {
     by_id.or_else(|| rules.iter().position(|o| o.name.trim() == r.name.trim()))
 }
 
+/// A rule of the copy as it would stand among `rules`: its feeds by their ids here (`ids`), switched
+/// off when its words cannot be read (true then). And where the one it replaces is.
+fn as_here(
+    mut r: Rule,
+    ids: &HashMap<String, String>,
+    rules: &[Rule],
+) -> (Rule, Option<usize>, bool) {
+    for f in &mut r.feeds {
+        if f != NO_FEEDS
+            && let Some(id) = ids.get(f.as_str())
+        {
+            f.clone_from(id);
+        }
+    }
+    let off = r.enabled && Matcher::new(&r).is_err();
+    r.enabled &= !off;
+    let at = same_rule(rules, &r);
+    if let Some(at) = at {
+        r.id.clone_from(&rules[at].id);
+    }
+    (r, at, off)
+}
+
 impl Rss {
     pub fn carry_out(&self) -> RssCarry {
         let d = self.data.lock();
@@ -93,20 +116,24 @@ impl Rss {
         let d = self.data.lock();
         let mut out = RssCarried::default();
         let mut urls: HashSet<&str> = d.feeds.iter().map(|f| f.url.as_str()).collect();
+        let mut ids: HashMap<String, String> = HashMap::new();
         for f in &c.feeds {
             match feed_address(&f.url) {
                 Ok(url) if urls.insert(url) => out.feeds_new += 1,
-                Ok(_) => {}
+                Ok(url) => {
+                    let here = d.feeds.iter().find(|x| x.url == url);
+                    ids.extend(here.map(|x| (f.id.clone(), x.id.clone())));
+                }
                 Err(_) => out.feeds_bad += 1,
             }
         }
         for r in &c.rules {
-            if same_rule(&d.rules, r).is_some() {
-                out.rules_replaced += 1;
-            } else {
-                out.rules_new += 1;
+            let (next, at, off) = as_here(r.clone(), &ids, &d.rules);
+            match at {
+                Some(at) => out.rules_replaced += usize::from(d.rules[at] != next),
+                None => out.rules_new += 1,
             }
-            out.rules_off += usize::from(r.enabled && Matcher::new(r).is_err());
+            out.rules_off += usize::from(off);
         }
         out
     }
@@ -188,27 +215,19 @@ impl Rss {
                 return Err(e);
             }
             let mut rules = d.rules.clone();
-            for mut r in c.rules {
-                for f in &mut r.feeds {
-                    if f != NO_FEEDS
-                        && let Some(id) = ids.get(f.as_str())
-                    {
-                        f.clone_from(id);
-                    }
-                }
-                if r.enabled && Matcher::new(&r).is_err() {
-                    r.enabled = false;
-                    out.rules_off += 1;
-                }
-                // its episodes and last match come with it
-                r.take_state = true;
-                match same_rule(&rules, &r) {
+            for r in c.rules {
+                let (mut r, at, off) = as_here(r, &ids, &rules);
+                out.rules_off += usize::from(off);
+                match at {
+                    Some(at) if rules[at] == r => {}
                     Some(at) => {
-                        r.id.clone_from(&rules[at].id);
+                        // its episodes and last match come with it
+                        r.take_state = true;
                         rules[at] = r;
                         out.rules_replaced += 1;
                     }
                     None => {
+                        r.take_state = true;
                         rules.push(r);
                         out.rules_new += 1;
                     }

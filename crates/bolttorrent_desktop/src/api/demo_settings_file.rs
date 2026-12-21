@@ -100,6 +100,7 @@ pub(super) fn look(file: PathBuf, folders: &[(String, PathBuf)]) -> anyhow::Resu
             (Settings, BackupNote::FilesMove(3)),
             (Categories, BackupNote::CategoryFolderKept("Linux".into())),
             (WebUi, BackupNote::StaysOff(BackupService::WebUi)),
+            (Torrents, BackupNote::OrdinaryNetwork),
         ],
         gaps,
     })

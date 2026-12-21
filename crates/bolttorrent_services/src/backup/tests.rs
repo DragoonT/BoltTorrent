@@ -263,7 +263,28 @@ async fn settings_come_over_whole_and_without_passwords() {
     let look = here.look(&file, Vec::new()).await.unwrap();
     assert_eq!(look.changes, []);
     assert!(look.categories_new.is_empty() && look.categories_changed.is_empty());
-    assert_eq!((look.tags_new.len(), look.rss.feeds_new, look.rss.rules_new), (0, 0, 0));
+    assert_eq!((look.tags_new.len(), look.rss), (0, RssCarried::default()));
+}
+
+/// Where downloads went through a chosen adapter alone, a computer without one is told before
+/// torrents or RSS rules could go through its ordinary network.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn downloads_bound_to_an_adapter_there_are_told_here() {
+    let (there, here) = (filled().await, Profile::new());
+    let told = |look: BackupLook| {
+        let of = |(part, note): &(BackupPart, BackupNote)| {
+            (*note == BackupNote::OrdinaryNetwork).then_some(*part)
+        };
+        look.notes.iter().filter_map(of).collect::<Vec<_>>()
+    };
+    let file = there.export(settings_parts(), false).await;
+    assert_eq!(told(here.look(&file, Vec::new()).await.unwrap()), []);
+    there.engine().set_intake_adapter(Some("Their VPN".to_owned())).await.unwrap();
+    let file = there.export(settings_parts(), false).await;
+    assert!(!std::fs::read_to_string(&file).unwrap().contains("Their VPN"));
+    assert_eq!(told(here.look(&file, Vec::new()).await.unwrap()), [BackupPart::Rss]);
+    here.engine().set_intake_adapter(Some("My VPN".to_owned())).await.unwrap();
+    assert_eq!(told(here.look(&file, Vec::new()).await.unwrap()), []);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
