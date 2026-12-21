@@ -149,8 +149,8 @@ fn status(t: &Torrent, place: Option<u32>, p: &Palette) -> (Hsla, bool, String, 
         StateName::Loading => (
             p.text_2,
             false,
-            L("Waiting to load", "Ждёт загрузки").into(),
-            L("the list loads in steps", "список загружается по частям").into(),
+            L("Waiting to load", "Ещё не открыт").into(),
+            L("the list loads in steps", "список открывается по частям").into(),
         ),
         StateName::Queued => (
             p.text_3,

@@ -1213,28 +1213,13 @@ async fn edit_tracker(ctx: &Ctx<'_>) -> ApiResult {
         .text("url")
         .or_else(|| ctx.p.text("origUrl"))
         .ok_or_else(|| bad("Missing required parameter: 'url'"))?;
-    let new = ctx.p.text("newUrl");
-    let engine = &ctx.state.engine;
-    let list = engine.trackers(&t.info_hash)?;
-    let id = list
-        .iter()
-        .find(|r| r.url == old)
-        .map(|r| r.id)
-        .ok_or_else(|| conflict("Tracker not found"))?;
-    if let Some(new) = new {
-        let ok = url::Url::parse(new)
-            .is_ok_and(|u| matches!(u.scheme(), "http" | "https" | "udp" | "ws" | "wss"));
-        if !ok {
-            return Err(bad("New tracker URL is invalid"));
-        }
-        if list.iter().any(|r| r.url == new) {
-            return Err(conflict("New tracker URL already exists"));
-        }
-        engine
-            .add_trackers(&t.info_hash, vec![new.to_owned()])
-            .await?;
-        engine.remove_tracker(&t.info_hash, id).await?;
+    let new = ctx.p.text("newUrl").ok_or_else(|| bad("Missing required parameter: 'newUrl'"))?;
+    if new.contains('…') || !url::Url::parse(new)
+        .is_ok_and(|u| matches!(u.scheme(), "http" | "https" | "udp") && u.has_host())
+    {
+        return Err(bad("New tracker URL is invalid"));
     }
+    ctx.state.engine.edit_tracker_url(&t.info_hash, old, new).await?;
     Ok(Reply::new(StatusCode::NO_CONTENT, "text/plain", ""))
 }
 
@@ -1244,25 +1229,7 @@ async fn remove_trackers(ctx: &Ctx<'_>) -> ApiResult {
     if hashes.is_empty() {
         return Err(not_found("Torrent hash was not found"));
     }
-    let engine = &ctx.state.engine;
-    let mut removed = 0;
-    for h in hashes {
-        let list = engine.trackers(&h).unwrap_or_default();
-        let mut ids: Vec<u64> = list
-            .iter()
-            .filter(|r| urls.contains(&r.url))
-            .map(|r| r.id)
-            .collect();
-        ids.sort_unstable();
-        ids.dedup();
-        for id in ids {
-            engine.remove_tracker(&h, id).await?;
-            removed += 1;
-        }
-    }
-    if removed == 0 {
-        return Err(conflict("All urls were not found"));
-    }
+    ctx.state.engine.remove_tracker_urls(hashes, urls).await?;
     Ok(Reply::ok())
 }
 

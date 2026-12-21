@@ -2822,12 +2822,13 @@ impl SettingsView {
         let error = self.fields.get(&key).and_then(|f| f.error.clone());
         self.titles.insert(key, title.clone());
         let inert = parent == Some(false);
-        let boxed = ui::num_box(
+        let boxed = ui::num_box_saying(
             &state,
             focus.clone(),
             focused,
             error.is_some(),
             &unit,
+            &empty,
             inert,
             p,
         );

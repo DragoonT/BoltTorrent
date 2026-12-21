@@ -55,6 +55,12 @@ tools\gpui-shots.ps1 -Exe target\release\bolttorrent.exe -Only air,intake,settin
 tools\gpui-film.ps1 -Exe target\release\bolttorrent.exe -Name menu -Act "800 menu 400,420; 1600 key escape"
 ```
 
+For layout changes, run `tools\gpui-languages.ps1 -Exe target\release\bolttorrent.exe` on Windows.
+It captures the settings pages and common dialogs in English and Russian, in both looks, at 960 × 640
+with 125% text. Use `-Quick` for the file check setting, download prompts and startup list.
+Choose **Run workflow → Capture the settings and dialogs** in CI to keep the PNGs as a review artifact.
+The script rejects missing or blank pictures. Inspect the text and spacing in the captures as well.
+
 ## What happens to your pull request
 
 The maintainer marks it within a few days and reviews it, sometimes with a few commits on top of yours.

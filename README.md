@@ -552,6 +552,14 @@ On a Mac it is ⌘ instead of Ctrl, ⌥ instead of Alt and ⌫ instead of Del. Q
 The **Web UI** (Settings → Access) speaks qBittorrent's WebAPI v2, so qBittorrent clients and tools
 connect to it as they would to qBittorrent 5.3.1; it also has a built-in page of its own.
 
+`torrents/trackers` masks personal keys in tracker URLs. Send the full address in `origUrl` (or `url`) for
+`torrents/editTracker` and in `urls` for `torrents/removeTrackers`. A masked address works only if it identifies
+one tracker on each matching torrent. An ambiguous address returns HTTP 409. Use a full URL for `newUrl`.
+
+`torrents/info` and `sync/maindata` include `tracker_status` (`working`, `not_working`, `not_contacted` or
+`disabled`), `trackers_working` and `tracker_msg`. One working tracker is enough for `working`. The message
+shows a warning from a working tracker or, if all failed, the first error.
+
 The **local HTTP API** (also Settings → Access, off by default) listens on `127.0.0.1:3030` and keeps
 rqbit's paths:
 

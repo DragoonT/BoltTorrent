@@ -111,7 +111,8 @@ const STATES = {
 // What a checkingResumeData one waits for (bolttorrent_waits): to be loaded at a start, or its check.
 const WAITS = {
   en: { load: "Waiting to load", check: "Waiting for check" },
-  ru: { load: "Ждёт загрузки", check: "Ждёт проверки" },
+  // Issue #24: «загрузка» is downloading in Russian; the app opens its own list.
+  ru: { load: "Ещё не открыт", check: "Ждёт проверки" },
 };
 
 // A long start of the download session (bolt_startup): its steps, and where the torrents are.
@@ -122,8 +123,8 @@ const STARTUP = {
     checkingN: "checking", ready: "ready", seeding: "seeding",
   },
   ru: {
-    opening: "Открываем сеть…", loading: "Загружаем торренты", checking: "Проверяем торренты",
-    left: "осталось", now: "сейчас", load: "ждут загрузки", check: "ждут проверки",
+    opening: "Открываем сеть…", loading: "Открываем торренты", checking: "Проверяем торренты",
+    left: "осталось", now: "сейчас", load: "ещё не открыты", check: "ждут проверки",
     checkingN: "проверяются", ready: "готовы", seeding: "раздаются",
   },
 };
@@ -371,7 +372,8 @@ function stateMatches(f, x) {
   switch (f) {
     case "downloading": return dl;
     case "seeding": return ul;
-    case "completed": return ul || s === "stoppedUP" || (s === "moving" && x.progress === 1);
+    // Issue #24: not while its files are checked (checkingUP), as the server's filter=completed.
+    case "completed": return (ul && s !== "checkingUP") || s === "stoppedUP" || (s === "moving" && x.progress === 1);
     case "running": return !stopped;
     case "stopped": return stopped;
     case "active": return active;
@@ -457,10 +459,11 @@ function renderList() {
   }, t(label) + (S.sort === k ? (S.reverse ? " ↓" : " ↑") : ""))));
   const rows = list.map((x) => {
     const st = stateLabel(x);
-    // Its check paused midway, or waiting for its check (not one waiting to be loaded, which
-    // keeps what it had): nothing is known of its files yet, 0 % would read as lost.
+    // Its check paused midway, waiting for its check, or not opened yet and unfinished last time
+    // (a finished one keeps its 100 %; of the rest the list kept no share, issue #24): nothing is
+    // known of its files yet, 0 % would read as lost.
     const cut = x.bolttorrent_check_paused === true;
-    const unknown = cut || (x.state === "checkingResumeData" && x.bolttorrent_waits !== "load");
+    const unknown = cut || (x.state === "checkingResumeData" && (x.bolttorrent_waits !== "load" || !(x.progress >= 1)));
     const p = Math.round((x.progress || 0) * 1000) / 10;
     const checking = CHECKING.includes(x.state);
     const share = unknown

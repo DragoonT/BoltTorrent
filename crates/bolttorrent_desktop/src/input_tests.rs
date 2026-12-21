@@ -41,6 +41,8 @@ mod keyboard;
 mod list;
 /// Round 25: the road of copies.
 mod miles;
+/// Issue #31: the thumb of every list taken with the mouse.
+mod scrollbar;
 /// Round 25: Tablo's table.
 mod table;
 /// Round 14: «Что починить» and the two halves for dropped files.
@@ -1469,6 +1471,41 @@ fn a_used_or_cancelled_power_action_goes_back_to_nothing(cx: &mut TestAppContext
     w.update_model(|m, cx| m.on_event(BackendEvent::AfterDoneOver, cx));
     assert_eq!(w.read(after_done), AfterDone::Nothing);
     assert!(w.read(|m| !m.toasts.iter().any(|t| t.power.is_some())));
+}
+
+/// Issue #20: «Выйти из BoltTorrent» is the fourth choice of «когда всё ▾». It comes with
+/// «Отменить» like the others; its countdown and its cancel speak of BoltTorrent, not of the
+/// computer; once used it is "nothing" again.
+#[gpui_kit::test]
+fn when_done_quit_closes_the_app_and_leaves_the_computer(cx: &mut TestAppContext) {
+    use crate::api::{AfterDone, BackendEvent};
+    let mut w = open(cx, Look::Tablo);
+    w.update_model(|m, cx| m.set_mode(Kind::Intake, cx));
+    w.click_at("hero-after");
+    w.keys("down down down down enter");
+    assert_eq!(w.read(after_done), AfterDone::Quit, "the fourth item");
+    let said = w.read(|m| m.after_toast().map(|t| (t.message(), t.action.is_some())));
+    let (text, undo) = said.expect("quitting is said in a toast");
+    assert!(undo && text.contains("BoltTorrent"), "{text}");
+    let computer = |t: &str| t.contains("computer") || t.contains("компьютер");
+    assert!(!computer(&text), "{text}");
+    // the countdown, then «Отменить» in the notification or the window
+    let count = BackendEvent::AfterDone {
+        action: AfterDone::Quit,
+        seconds: 60,
+    };
+    w.update_model(|m, cx| m.on_event(count.clone(), cx));
+    let timer = w.read(|m| m.toasts.iter().find(|t| t.power.is_some()).map(|t| t.message()));
+    let timer = timer.expect("the countdown is on screen");
+    assert!(timer.contains("BoltTorrent") && !computer(&timer), "{timer}");
+    w.update_model(|m, cx| m.on_event(BackendEvent::AfterDoneCancelled, cx));
+    let open_still = |t: &str| t.contains("stays open") || t.contains("останется открытым");
+    assert!(w.read(|m| m.toasts.iter().any(|t| open_still(&t.text))));
+    assert!(w.read(|m| !m.toasts.iter().any(|t| t.power.is_some())));
+    // the countdown ran out: the service asks the window to leave and the choice is spent
+    w.update_model(|m, cx| m.on_event(count, cx));
+    w.update_model(|m, cx| m.on_event(BackendEvent::AfterDoneOver, cx));
+    assert_eq!(w.read(after_done), AfterDone::Nothing);
 }
 
 fn after_done(m: &AppModel) -> crate::api::AfterDone {

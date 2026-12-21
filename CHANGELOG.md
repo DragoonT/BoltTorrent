@@ -13,13 +13,28 @@ items into the signed update file. -->
 
 ### New
 
-- Mac downloads are smaller. Choose Apple silicon or Intel to get just the version for your Mac.
-
+- “Quit BoltTorrent” closes the app when downloads finish and leaves the computer on. You have a minute to cancel.
+  It applies once, in both Tablo and Classic.
+- The Web API now reports the status, working count and message for each torrent's trackers in the torrent list.
+- Shorter background checks go first within each priority group, so more torrents can start seeding sooner.
+  Checks you request still take priority.
 - “Remember last download folder” is on by default. You can turn it off beside the folder in Add Torrent or Add Links,
   or in Settings → Downloads.
+- Mac downloads are smaller. Choose Apple silicon or Intel to get just the version for your Mac.
 
 ### Fixed
 
+- Classic and the Web API leave torrents that are still opening or checking out of Completed.
+  Unknown progress at startup appears as a dash. The Russian labels distinguish opening the list from downloading.
+- Number fields in Settings now grow to fit longer units, leaving room for the value and the cursor.
+- You can drag the scrollbar in Classic and Tablo, even in lists with thousands of torrents.
+  Click above or below the thumb to move one page.
+- Before reading a block queued for upload, BoltTorrent checks that the piece is still marked as available.
+- The qBittorrent import now lists categories whose share limits or separate folders for unfinished files could not be carried over.
+- Importing from qBittorrent now recognises complete torrents with a packed piece map, including the last partial byte.
+  Those torrents can use the shorter sample check when their files are in place.
+- The Web API accepts full tracker addresses for edits and removals. When two trackers share a masked address,
+  it asks for the full address before making a change.
 - On a Mac, a torrent of a few hundred files, or a long list of them, no longer fails with "Too many open files":
   BoltTorrent now asks macOS for room for as many open files as it allows, instead of the 256 an app starts with.
 - On macOS, the Dock icon now shows a bright yellow bolt against the dark background in Dark Mode.

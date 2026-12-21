@@ -3,7 +3,8 @@
 //! read by several checks at once seeks between them, and a check of a big torrent takes hours.
 //! The free places go first to what the user asked for, then to Air (seeding through the VPN
 //! starts first, as at a start, #11), then to the downloads with a saved bitfield (a short
-//! sample: they seed again within minutes), then to the full checks in the order of the list.
+//! sample), then to the full checks. Within each background group the checks expected to read
+//! the fewest bytes go first, so many small torrents can seed while a big one checks (#26).
 //! Each network's turn comes: Air's list is the user's own releases, and asked checks are the
 //! ones the user just asked for. A check under way is never paused for another: it would start
 //! again from the first piece.
@@ -24,6 +25,20 @@ pub(super) struct CheckWait {
     pub(super) sample: bool,
     /// Its bitfield was confirmed in this run: it reads nothing and takes no check.
     pub(super) trusted: bool,
+    /// Estimated bytes to read, used only to order background checks.
+    pub(super) bytes: u64,
+}
+
+/// Use the metadata already in memory. Loading each .bitv to count the pieces would itself
+/// make the queue seek all over the disk. `validate_fastresume` takes one claimed piece per
+/// file and samples up to 64 remaining candidates with probability 1/min(i, 50), about five
+/// extra reads in all. Files may share a piece, or have no pieces yet, so this is an estimate.
+fn estimated_bytes(meta: &Metainfo, selection: Option<&[usize]>, sample: bool) -> u64 {
+    if !sample {
+        return meta.selected_bytes(selection);
+    }
+    let pieces = (meta.files.len() + 5).min(meta.pieces as usize);
+    (pieces as u64 * u64::from(meta.piece_length)).min(meta.total_bytes)
 }
 
 /// Which of the waiting torrents (indices, in the order of the line) start their check now, with
@@ -31,10 +46,16 @@ pub(super) struct CheckWait {
 /// the ones the user asked for, then to Air's, then to the short checks, then to the full ones.
 pub(super) fn checks_to_start(waiting: &[CheckWait], running: usize, max: usize) -> Vec<usize> {
     let mut start: Vec<usize> = (0..waiting.len()).filter(|&i| waiting[i].trusted).collect();
+    if running >= max {
+        return start;
+    }
     let mut rest: Vec<usize> = (0..waiting.len()).filter(|&i| !waiting[i].trusted).collect();
-    // Stable: within a class the order of the line stays.
-    rest.sort_by_key(|&i| (!waiting[i].asked, !waiting[i].air, !waiting[i].sample));
-    start.extend(rest.into_iter().take(max.saturating_sub(running)));
+    // Stable: ties and checks the user requested keep their previous order.
+    rest.sort_by_key(|&i| {
+        let w = waiting[i];
+        (!w.asked, !w.air, !w.sample, if w.asked { 0 } else { w.bytes })
+    });
+    start.extend(rest.into_iter().take(max - running));
     start
 }
 
@@ -70,7 +91,7 @@ impl Shared {
     ) -> Vec<(Seed, Arc<ManagedTorrent>)> {
         let (checks, mut go): (Vec<_>, Vec<_>) =
             resume.into_iter().partition(|(_, h)| waits_for_check(h));
-        let (line, running) = self.check_line(kind, session);
+        let (line, running) = self.check_line(kind, session, max);
         if line.is_empty() {
             return go;
         }
@@ -115,7 +136,7 @@ impl Shared {
     /// Every torrent of both sessions that waits for its check, in the order of the line, and
     /// how many checks are under way in both (the trusted ones read nothing and are not counted).
     /// `kind`'s session is `session`: a starting one is not published yet.
-    fn check_line(&self, kind: Kind, session: &Arc<Session>) -> (Vec<Waiting>, usize) {
+    fn check_line(&self, kind: Kind, session: &Arc<Session>, max: usize) -> (Vec<Waiting>, usize) {
         let sessions = self.view.lock().sessions.clone();
         let session_of = |k: Kind| {
             if k == kind {
@@ -160,6 +181,8 @@ impl Shared {
         let paused_checks = self.paused_checks.lock().clone();
         let mut line = Vec::new();
         let store = self.store.lock();
+        // Most ticks find every place taken. Don't walk file selections on those ticks.
+        let metadata = (running < max).then(|| self.metadata.lock());
         let errors = self.seed_errors.lock();
         let telemetry = self.telemetry.lock();
         for (at, k) in [Kind::Air, Kind::Intake].into_iter().enumerate() {
@@ -192,6 +215,11 @@ impl Shared {
                     (true, true) if paused_checks.contains(hash) => true,
                     _ => continue,
                 };
+                let sample = fastresume.contains(hash);
+                let bytes = metadata.as_ref().and_then(|m| m.get(hash)).map_or(
+                    seed.total_bytes,
+                    |meta| estimated_bytes(meta, seed.only_files.as_deref(), sample),
+                );
                 line.push(Waiting {
                     kind: k,
                     hash: hash.clone(),
@@ -200,8 +228,9 @@ impl Shared {
                     wait: CheckWait {
                         asked: first.contains(hash),
                         air: k == Kind::Air,
-                        sample: fastresume.contains(hash),
+                        sample,
                         trusted: verified.get(hash).is_some_and(|f| *f == seed.folder),
+                        bytes,
                     },
                 });
             }
@@ -217,8 +246,8 @@ mod tests {
     use super::*;
 
     /// The free checks go to what the user asked for, then to Air, then to the short checks of
-    /// downloads with a saved bitfield, then to the full ones in the list's order; trusted ones
-    /// take none, and a running check is never made room for (issues #6, #10, #17).
+    /// downloads with a saved bitfield, then to the full ones. Trusted ones take none, and a
+    /// running check is never made room for (issues #6, #10, #17).
     #[test]
     fn checks_start_in_the_users_order_and_never_more_than_the_limit() {
         let w = |asked, sample, trusted| CheckWait {
@@ -226,6 +255,7 @@ mod tests {
             air: false,
             sample,
             trusted,
+            bytes: 0,
         };
         let full = w(false, false, false);
         let short = w(false, true, false);
@@ -249,6 +279,44 @@ mod tests {
         assert_eq!(checks_to_start(&waiting, 0, 1), [3]);
         assert_eq!(checks_to_start(&waiting, 0, 3), [3, 2, 4]);
         assert_eq!(checks_to_start(&waiting, 0, 5), [3, 2, 4, 0, 1]);
+    }
+
+    #[test]
+    fn only_background_checks_of_the_same_priority_go_smallest_first() {
+        let full = |bytes| CheckWait { bytes, ..Default::default() };
+        let waiting = [
+            full(10),
+            full(1),
+            CheckWait { sample: true, ..full(100) },
+            CheckWait { sample: true, ..full(2) },
+            CheckWait { air: true, ..full(900) },
+            CheckWait { air: true, ..full(8) },
+            CheckWait { asked: true, ..full(500) },
+            CheckWait { asked: true, ..full(1) },
+            CheckWait { trusted: true, ..full(2000) },
+            full(1),
+        ];
+        assert_eq!(checks_to_start(&waiting, 0, 10), [8, 6, 7, 5, 4, 3, 2, 1, 9, 0]);
+        assert_eq!(checks_to_start(&waiting, 1, 2), [8, 6]);
+        assert_eq!(checks_to_start(&waiting, 2, 2), [8]);
+    }
+
+    #[test]
+    fn a_full_check_counts_selected_bytes_and_a_sample_counts_pieces_per_file() {
+        // 64 full pieces in a.mkv and the last half-piece in b.srt.
+        let mut bytes = b"d4:infod5:filesl\
+                          d6:lengthi1048576e4:pathl5:a.mkvee\
+                          d6:lengthi8192e4:pathl5:b.srteee\
+                          4:name1:n12:piece lengthi16384e6:pieces1300:".to_vec();
+        bytes.extend([0; 1300]);
+        bytes.extend(b"ee");
+        let mut meta = Metainfo::parse(&bytes).unwrap();
+        assert_eq!(estimated_bytes(&meta, None, false), 1_048_576 + 8192);
+        assert_eq!(estimated_bytes(&meta, Some(&[1]), false), 8192);
+        assert_eq!(estimated_bytes(&meta, None, true), 7 * 16_384);
+        // Many small files may share a piece. Never charge for more than the whole torrent.
+        meta.files.resize(1000, meta.files[0].clone());
+        assert_eq!(estimated_bytes(&meta, None, true), meta.total_bytes);
     }
 
     fn offline(root: &Path) -> Engine {
@@ -283,8 +351,19 @@ mod tests {
 
     /// A torrent of one 4-byte file `<name>` in `root/<folder>`, put into the list as `kind`.
     fn listed(engine: &Engine, root: &Path, kind: Kind, name: &str, id: u8) -> Seed {
+        listed_with_size(engine, root, kind, name, id, 4)
+    }
+
+    fn listed_with_size(
+        engine: &Engine,
+        root: &Path,
+        kind: Kind,
+        name: &str,
+        id: u8,
+        size: u32,
+    ) -> Seed {
         let mut bytes = format!(
-            "d4:infod6:lengthi4e4:name{}:{name}12:piece lengthi16384e6:pieces20:",
+            "d4:infod6:lengthi{size}e4:name{}:{name}12:piece lengthi16384e6:pieces20:",
             name.len()
         )
         .into_bytes();
@@ -368,6 +447,33 @@ mod tests {
         let snap = engine.snapshot();
         let row = snap.torrents.iter().find(|r| r.info_hash == seed.info_hash);
         row.unwrap().state.clone()
+    }
+
+    #[tokio::test]
+    async fn a_small_download_can_check_before_an_earlier_large_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let engine = offline(root);
+        let sh = &engine.shared;
+        let sessions = two_sessions(&engine, root, 1).await;
+        let large = listed_with_size(&engine, root, Kind::Intake, "large", 1, 16_384);
+        let small = listed(&engine, root, Kind::Intake, "small", 2);
+        {
+            let _guard = sh.op_lock.lock().await;
+            for seed in [&large, &small] {
+                sh.attach(sessions.get(Kind::Intake).unwrap(), seed, Vec::new(), false)
+                    .await;
+            }
+            tick(&engine, &sessions).await;
+        }
+        assert_eq!(checking(&engine, &sessions), ["small"]);
+        assert_eq!(state(&engine, &large), SeedState::CheckWaiting);
+        check_done(&sessions, &small).await;
+        tick(&engine, &sessions).await;
+        assert_eq!(checking(&engine, &sessions), ["large"]);
+        for s in [&sessions.air, &sessions.intake].into_iter().flatten() {
+            s.stop().await;
+        }
     }
 
     /// Issue #17: with one check at a time, one is under way in both sessions together, never

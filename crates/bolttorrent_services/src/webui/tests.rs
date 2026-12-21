@@ -236,6 +236,15 @@ impl T {
 
 /// A single-file .torrent for `content` (right piece hashes) and its info hash.
 fn make_torrent(name: &str, content: &[u8], tracker: &str) -> (Vec<u8>, String) {
+    make_torrent_with_privacy(name, content, tracker, false)
+}
+
+fn make_torrent_with_privacy(
+    name: &str,
+    content: &[u8],
+    tracker: &str,
+    private: bool,
+) -> (Vec<u8>, String) {
     let piece_len = 16 * 1024;
     let mut pieces = Vec::new();
     for chunk in content.chunks(piece_len) {
@@ -243,12 +252,16 @@ fn make_torrent(name: &str, content: &[u8], tracker: &str) -> (Vec<u8>, String) 
             aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA1_FOR_LEGACY_USE_ONLY, chunk).as_ref(),
         );
     }
-    let info = B::Dict(vec![
+    let mut fields = vec![
         (b"length".to_vec(), B::Int(content.len() as i64)),
         (b"name".to_vec(), B::Bytes(name.as_bytes().to_vec())),
         (b"piece length".to_vec(), B::Int(piece_len as i64)),
         (b"pieces".to_vec(), B::Bytes(pieces)),
-    ]);
+    ];
+    if private {
+        fields.push((b"private".to_vec(), B::Int(1)));
+    }
+    let info = B::Dict(fields);
     let mut info_bytes = Vec::new();
     info.encode(&mut info_bytes);
     let hash: String =
@@ -1443,6 +1456,100 @@ async fn creator_makes_hybrid_and_v2_and_the_session_pauses() {
     assert_eq!(status, 204);
     let (status, _) = t.get("transfer/pauseSession").await;
     assert_eq!(status, 405);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn tracker_edits_use_full_urls_and_only_unambiguous_masks() {
+    let mut t = start(|_| {}).await;
+    t.login().await;
+    let a = "http://tracker.example/announce?uk=PRIVATE_A";
+    let b = "http://tracker.example/announce?uk=PRIVATE_B";
+    let wrong = "http://tracker.example/announce?uk=PRIVATE_C";
+    let new = "https://tracker.example/announce?uk=PRIVATE_A";
+    let mask = "http://tracker.example/announce?…";
+    let (torrent, hash) = make_torrent("one.bin", &[3; 40_000], a);
+    let (other, second) = make_torrent("two.bin", &[4; 40_000], a);
+    let save = t.dir.path().join("downloads").display().to_string();
+    let (status, body) = t.add_files(
+        &[("two.torrent", other), ("one.torrent", torrent)],
+        &[("savepath", &save), ("stopped", "true")],
+    ).await;
+    assert_eq!(status, 200, "{body}");
+    let engine = &t.state.engine;
+    engine.add_trackers(&hash, vec![b.into()]).await.unwrap();
+    let original = engine.trackers(&hash).unwrap();
+    assert_eq!(original.len(), 2);
+    assert_ne!(original[0].id, original[1].id);
+    let shown = t.json(&format!("torrents/trackers?hash={hash}")).await;
+    assert_eq!(shown[3]["url"], mask);
+    assert_eq!(shown[4]["url"], mask);
+    assert!(!shown.to_string().contains("PRIVATE_"));
+
+    // Neither guessing a passkey nor passing the shared mask can change either entry.
+    // A duplicate destination or a masked replacement must leave the original intact too.
+    for (old, next, expected) in [(wrong, new, 409), (mask, new, 409), (a, b, 409),
+        (a, a, 409), (a, "https://tracker.example/announce?…", 400)] {
+        let (status, body) = t.post("torrents/editTracker",
+            &[("hash", &hash), ("origUrl", old), ("newUrl", next)]).await;
+        assert_eq!(status, expected, "{body}");
+        assert!(!body.contains("PRIVATE_"));
+        assert_eq!(engine.trackers(&hash).unwrap(), original);
+    }
+    let hashes = format!("{second}|{hash}");
+    for urls in [mask.to_owned(), format!("{a}|{mask}"), wrong.to_owned()] {
+        let (status, body) = t.post("torrents/removeTrackers",
+            &[("hashes", &hashes), ("urls", &urls)]).await;
+        assert_eq!(status, 409, "{body}");
+        assert!(!body.contains("PRIVATE_"));
+        assert_eq!(engine.trackers(&hash).unwrap(), original);
+        assert_eq!(engine.trackers(&second).unwrap().len(), 1);
+    }
+
+    let (status, body) = t.post("torrents/editTracker",
+        &[("hash", &hash), ("origUrl", a), ("newUrl", new)]).await;
+    assert_eq!(status, 204, "{body}");
+    let edited = engine.trackers(&hash).unwrap();
+    assert_eq!(edited[0].url, "https://tracker.example/announce?…");
+    assert_eq!(edited[0].tier, original[0].tier);
+    assert_eq!(edited[1], original[1]);
+    // Full URL, including its key, survived the edit. The old alias still works too.
+    assert_eq!(t.post("torrents/removeTrackers", &[("hash", &hash), ("urls", new)]).await.0, 200);
+    assert_eq!(engine.trackers(&hash).unwrap()[0].id, original[1].id);
+    assert_eq!(t.post("torrents/editTracker",
+        &[("hash", &hash), ("url", mask), ("newUrl", a)]).await.0, 204);
+    assert_eq!(engine.trackers(&hash).unwrap()[0].id, original[0].id);
+    assert_eq!(t.post("torrents/removeTrackers",
+        &[("hashes", &hashes), ("urls", mask)]).await.0, 200);
+    assert!(engine.trackers(&hash).unwrap().is_empty());
+    assert!(engine.trackers(&second).unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn tracker_edits_keep_a_private_air_torrent_reachable() {
+    let mut t = start(|_| {}).await;
+    t.login().await;
+    let folder = t.dir.path().join("mine");
+    let content = [7; 30_000];
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("mine.bin"), content).unwrap();
+    let a = "https://tracker.example/announce?uk=PRIVATE_A";
+    let b = "https://tracker.example/announce?uk=PRIVATE_B";
+    let local = "http://retracker.local/announce";
+    let (torrent, hash) = make_torrent_with_privacy("mine.bin", &content, a, true);
+    let file = t.dir.path().join("mine.torrent");
+    std::fs::write(&file, torrent).unwrap();
+    let engine = &t.state.engine;
+    engine.add(&file, &folder).await.unwrap();
+    engine.add_trackers(&hash, vec![b.into(), local.into()]).await.unwrap();
+    let before = engine.trackers(&hash).unwrap();
+    assert_eq!(before.len(), 2);
+    let (status, _) = t.post("torrents/removeTrackers",
+        &[("hash", &hash), ("urls", &format!("{a}|{b}"))]).await;
+    assert_eq!(status, 409);
+    let (status, _) = t.post("torrents/editTracker",
+        &[("hash", &hash), ("origUrl", a), ("newUrl", local)]).await;
+    assert_eq!(status, 409);
+    assert_eq!(engine.trackers(&hash).unwrap(), before);
 }
 
 #[tokio::test(flavor = "multi_thread")]

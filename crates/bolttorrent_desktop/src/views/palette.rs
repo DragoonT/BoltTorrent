@@ -213,12 +213,19 @@ fn more_actions(after: AfterDone, air: bool) -> Vec<Command<PaletteAction>> {
                 "Когда всё скачается: выключить компьютер",
             ),
         ),
+        (
+            AfterDone::Quit,
+            L(
+                "When downloads finish: quit BoltTorrent",
+                "Когда всё скачается: выйти из BoltTorrent",
+            ),
+        ),
     ] {
         if v != after {
             out.push((
                 "power",
                 title.to_owned(),
-                "after done finish sleep shutdown power сон выключить после",
+                "after done finish sleep shutdown power quit exit сон выключить после выйти выход",
                 None,
                 PaletteAction::AfterDone(v),
             ));

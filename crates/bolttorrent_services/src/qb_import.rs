@@ -6,7 +6,7 @@
 //! the same list later.
 
 use std::{
-    collections::HashSet,
+    collections::{BTreeSet, HashSet},
     path::{Path, PathBuf},
     sync::{Arc, OnceLock},
 };
@@ -17,6 +17,7 @@ use bolttorrent_core::{
     qb_import::{self, Found, GlobalLimits},
 };
 use parking_lot::Mutex;
+use serde_json::{Map, Value};
 
 use crate::{Services, state::AppState};
 
@@ -46,6 +47,9 @@ pub struct QbImported {
     pub already: usize,
     /// Name and reason of the ones left out.
     pub failed: Vec<(String, String)>,
+    /// Only categories used by torrents actually brought over, once per category.
+    pub skipped_category_limits: BTreeSet<String>,
+    pub skipped_category_download_paths: BTreeSet<String>,
 }
 
 /// A torrent brought over stopped because its files are not where qBittorrent had them: the
@@ -111,19 +115,56 @@ impl Places {
             .unwrap_or_default()
     }
 
-    /// The folder of one of its categories, when it has one of its own.
-    fn category_folder(&self, name: &str) -> Option<PathBuf> {
-        let text = std::fs::read(self.config.join("categories.json")).ok()?;
-        let all: serde_json::Value = serde_json::from_slice(&text).ok()?;
-        let same = |(n, v): (&String, _)| n.eq_ignore_ascii_case(name).then_some(v);
-        let one: &serde_json::Value = all.get(name).or_else(|| all.as_object()?.iter().find_map(same))?;
-        let folder = one.get("save_path")?.as_str()?;
-        let folder = PathBuf::from(if cfg!(windows) {
-            folder.trim().replace('/', "\\")
-        } else {
-            folder.trim().to_owned()
-        });
-        folder.is_absolute().then_some(folder)
+    /// Read once for the whole queue, including categories shared by thousands of torrents.
+    fn categories(&self) -> Map<String, Value> {
+        std::fs::read(self.config.join("categories.json"))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
+    }
+}
+
+fn category_options<'a>(all: &'a Map<String, Value>, name: &str) -> Option<(&'a String, &'a Value)> {
+    all.get_key_value(name)
+        .or_else(|| all.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)))
+}
+
+fn category_folder(one: &Value) -> Option<PathBuf> {
+    let folder = one.get("save_path")?.as_str()?;
+    let folder = PathBuf::from(if cfg!(windows) {
+        folder.trim().replace('/', "\\")
+    } else {
+        folder.trim().to_owned()
+    });
+    folder.is_absolute().then_some(folder)
+}
+
+impl QbImported {
+    /// qBittorrent's CategoryOptions: -2 and Default inherit, -1 explicitly disables a limit.
+    /// An action or match mode can override the default even when every number inherits.
+    fn note_category(&mut self, name: &str, one: &Value) {
+        let minutes = |key: &str| one[key].as_i64().is_some_and(|n| n >= -1);
+        let limits = one["ratio_limit"].as_f64().is_some_and(|r| r == -1. || r >= 0.)
+            || minutes("seeding_time_limit")
+            || minutes("inactive_seeding_time_limit")
+            || matches!(
+                one["share_limit_action"].as_str(),
+                Some("Stop" | "Remove" | "RemoveWithContent" | "EnableSuperSeeding")
+            )
+            || matches!(one["share_limits_mode"].as_str(), Some("MatchAll" | "MatchAny"));
+        if limits && self.skipped_category_limits.insert(name.to_owned()) {
+            tracing::warn!(
+                "Import from qBittorrent: share rules of category {name:?} were not imported"
+            );
+        }
+        // null inherits. A boolean explicitly switches the incomplete folder on or off.
+        if matches!(one.get("download_path"), Some(Value::Bool(_) | Value::String(_)))
+            && self.skipped_category_download_paths.insert(name.to_owned())
+        {
+            tracing::warn!(
+                "Import from qBittorrent: download path setting of category {name:?} was not imported"
+            );
+        }
     }
 }
 
@@ -200,6 +241,7 @@ async fn import(state: &Arc<AppState>, places: Places, stopped: bool) -> Result<
         .with_context(|| format!("Could not read {}", backup.display()))?;
     ensure!(!hashes.is_empty(), "qBittorrent's list is empty");
     let limits = GlobalLimits::from_ini(&places.ini());
+    let categories = places.categories();
     let have = listed(state);
     let mut out = QbImported::default();
     let todo: Vec<String> = hashes.into_iter().filter(|h| !have.contains(h)).collect();
@@ -218,7 +260,18 @@ async fn import(state: &Arc<AppState>, places: Places, stopped: bool) -> Result<
         let (name, result) = match found {
             Ok((found, lost)) => {
                 let name = found.name.clone();
-                (name, add(state, &places, found, lost, stopped).await)
+                let options = found
+                    .category
+                    .as_deref()
+                    .and_then(|n| category_options(&categories, n));
+                let folder = options.and_then(|(_, one)| category_folder(one));
+                let result = add(state, folder, found, lost, stopped).await;
+                if matches!(result, Ok(Added::New | Added::WithoutFiles(_)))
+                    && let Some((name, one)) = options
+                {
+                    out.note_category(name, one);
+                }
+                (name, result)
             }
             Err(e) => (hash.clone(), Err(e)),
         };
@@ -254,7 +307,7 @@ enum Added {
 /// them when there is one.
 async fn add(
     state: &Arc<AppState>,
-    places: &Places,
+    category_folder: Option<PathBuf>,
     found: Found,
     lost: Option<Option<PathBuf>>,
     stopped: bool,
@@ -271,7 +324,7 @@ async fn add(
     });
     let mut request = found.request;
     if let Some(name) = &found.category {
-        let name = category(state, name, places.category_folder(name)).await?;
+        let name = category(state, name, category_folder).await?;
         request.opts.category = Some(name);
     }
     request.start_paused |= stopped || lost.is_some();
@@ -387,8 +440,7 @@ mod tests {
         format!("{}:{s}", s.len())
     }
 
-    /// A finished one-file torrent of qBittorrent's: the two files of `BT_backup`. Returns its
-    /// hash.
+    /// A finished one-file torrent of qBittorrent's with its single piece packed MSB first.
     fn put(places: &Places, name: &str, save_path: &Path, category: &str) -> String {
         let info = format!(
             "d6:lengthi5e4:name{}12:piece lengthi16384e6:pieces20:{}e",
@@ -397,18 +449,61 @@ mod tests {
         );
         let torrent = format!("d4:info{info}e");
         let hash = bolttorrent_core::qb_import::info_hash(torrent.as_bytes()).unwrap();
-        let resume = format!(
-            "d10:added_timei1700000000e12:auto_managedi1e14:completed_timei1700000100e6:pausedi0e\
-             6:pieces1:\u{1}12:qBt-category{}9:save_path{}14:total_uploadedi9e8:trackersll{}eee",
+        let mut resume = b"d10:added_timei1700000000e12:auto_managedi1e14:completed_timei1700000100e\
+            12:file-versioni2e6:pausedi0e6:pieces1:\x80".to_vec();
+        let rest = format!(
+            "12:qBt-category{}9:save_path{}14:total_uploadedi9e8:trackersll{}eee",
             text(category),
             text(&save_path.display().to_string().replace('\\', "/")),
             text("http://tracker.test/announce"),
         );
+        resume.extend(rest.as_bytes());
         let backup = places.backup();
         std::fs::create_dir_all(&backup).unwrap();
         std::fs::write(backup.join(format!("{hash}.torrent")), torrent).unwrap();
         std::fs::write(backup.join(format!("{hash}.fastresume")), resume).unwrap();
         hash
+    }
+
+    #[test]
+    fn only_explicit_category_rules_are_reported() {
+        let mut done = QbImported::default();
+        done.note_category("Old", &serde_json::json!({"save_path": "Films"}));
+        done.note_category("Other", &serde_json::json!({
+            "ratio_limit": -2.0,
+            "seeding_time_limit": -2,
+            "inactive_seeding_time_limit": -2,
+            "share_limit_action": "Default",
+            "share_limits_mode": "Default",
+            "download_path": null
+        }));
+        done.note_category("Broken", &serde_json::json!({
+            "ratio_limit": "three",
+            "seeding_time_limit": -5,
+            "share_limit_action": "Unknown",
+            "download_path": {}
+        }));
+        assert!(done.skipped_category_limits.is_empty());
+        assert!(done.skipped_category_download_paths.is_empty());
+        for rule in [
+            serde_json::json!({"ratio_limit": 3.0}),
+            serde_json::json!({"ratio_limit": -1}),
+            serde_json::json!({"seeding_time_limit": 0}),
+            serde_json::json!({"inactive_seeding_time_limit": 60}),
+            serde_json::json!({"share_limit_action": "EnableSuperSeeding"}),
+            serde_json::json!({"share_limit_action": "RemoveWithContent"}),
+            serde_json::json!({"share_limits_mode": "MatchAll"}),
+            serde_json::json!({"share_limits_mode": "MatchAny"}),
+        ] {
+            done.note_category("Films", &rule);
+            assert!(done.skipped_category_limits.remove("Films"), "{rule}");
+            assert!(done.skipped_category_download_paths.is_empty());
+        }
+        for path in [Value::Bool(false), Value::Bool(true), Value::String("Temp".into())] {
+            done.note_category("Shows", &serde_json::json!({"download_path": path}));
+            assert!(done.skipped_category_download_paths.remove("Shows"));
+            assert!(done.skipped_category_limits.is_empty());
+        }
     }
 
     #[tokio::test]
@@ -439,7 +534,15 @@ mod tests {
         let folder = films.display().to_string().replace('\\', "/");
         std::fs::write(
             places.config.join("categories.json"),
-            serde_json::json!({"Movies": {"save_path": folder}}).to_string(),
+            serde_json::json!({
+                "Movies": {
+                    "save_path": folder,
+                    "ratio_limit": 3,
+                    "share_limit_action": "RemoveWithContent",
+                    "download_path": "Temp"
+                },
+                "Unused": {"share_limit_action": "EnableSuperSeeding"}
+            }).to_string(),
         )
         .unwrap();
 
@@ -457,6 +560,8 @@ mod tests {
 
         let done = import(&services.state, places.clone(), false).await.unwrap();
         assert_eq!((done.added, done.lost.len(), done.already), (2, 1, 0));
+        assert_eq!(done.skipped_category_limits, BTreeSet::from(["Movies".to_owned()]));
+        assert_eq!(done.skipped_category_download_paths, done.skipped_category_limits);
         let without = &done.lost[0];
         assert_eq!((&without.info_hash, &without.folder), (&lost, &films));
         assert_eq!(without.beside, None, "no folder beside holds gone.mkv");
@@ -479,14 +584,33 @@ mod tests {
         assert_eq!((&film.category, &row(&lost).category), (&category, &category));
         assert_eq!(film.uploaded_bytes, 9);
         assert_eq!(film.share.ratio, LimitChoice::Own(2.));
+        assert_eq!(film.share.action, Some(bolttorrent_core::ShareAction::Stop));
         assert_eq!(snap.settings.categories[0].folder.as_deref(), Some(films.as_path()));
+        assert_eq!(std::fs::read(films.join("film.mkv")).unwrap(), b"12345");
 
         // A second time only the damaged one is left to try, and qBittorrent's files are as
         // they were.
         assert_eq!(look().fresh, 1);
         let again = import(&services.state, places.clone(), false).await.unwrap();
         assert_eq!((again.added, again.failed.len()), (0, 1));
+        assert!(again.skipped_category_limits.is_empty());
+        assert!(again.skipped_category_download_paths.is_empty());
         assert_eq!(std::fs::read_dir(places.backup()).unwrap().count(), 5);
+        // A category from before share rules existed still brings its folder over quietly.
+        std::fs::write(
+            places.config.join("categories.json"),
+            serde_json::json!({"Old": {"save_path": folder}}).to_string(),
+        )
+        .unwrap();
+        std::fs::write(films.join("old.mkv"), b"12345").unwrap();
+        put(&places, "old.mkv", &films, "Old");
+        let old = import(&services.state, places, true).await.unwrap();
+        assert_eq!(old.added, 1);
+        assert!(old.skipped_category_limits.is_empty());
+        assert!(old.skipped_category_download_paths.is_empty());
+        assert!(services.snapshot().settings.categories.iter().any(|c| {
+            c.name == "Old" && c.folder.as_deref() == Some(films.as_path())
+        }));
         assert!(services.qb_progress().is_none());
         let leftovers = std::fs::read_dir(at("data")).unwrap().flatten();
         assert!(

@@ -2347,9 +2347,14 @@ fn path_control(
         )
 }
 
-/// `.c-num`: a number box 140 px wide (more at a larger text size) with its unit inside on the
-/// right; what empty means («без предела») is the box's placeholder. A press anywhere in it puts
-/// the caret in it. Use it through `SettingsView::num_row`.
+/// The room a [`num_box`] keeps for the number, whatever its unit: seven digits.
+pub const NUM_ROOM: f32 = 64.;
+
+/// `.c-num`: a number box at least 140 px wide (more at a larger text size) with its unit inside
+/// on the right; what empty means («без предела») is the box's placeholder. A long unit makes the
+/// box wider, never the number narrower (issue #23: «торрентов сразу» left room for less than
+/// one digit). A press anywhere in it puts the caret in it. Use it through
+/// `SettingsView::num_row`.
 pub fn num_box(
     state: &Entity<InputState>,
     focus: FocusHandle,
@@ -2359,7 +2364,25 @@ pub fn num_box(
     disabled: bool,
     p: &Palette,
 ) -> Div {
+    num_box_saying(state, focus, focused, bad, unit, "", disabled, p)
+}
+
+/// [`num_box`] that also makes room for `empty`, its placeholder («без предела», "as long as it
+/// takes"), so it reads whole beside the unit.
+#[allow(clippy::too_many_arguments)]
+pub fn num_box_saying(
+    state: &Entity<InputState>,
+    focus: FocusHandle,
+    focused: bool,
+    bad: bool,
+    unit: &str,
+    empty: &str,
+    disabled: bool,
+    p: &Palette,
+) -> Div {
     let h = (f32::from(theme::fs(13.)) + 17.).max(30.);
+    let scale = text_scale();
+    let id = state.entity_id();
     let input = Input::new(state)
         .appearance(false)
         .bordered(false)
@@ -2368,8 +2391,9 @@ pub fn num_box(
         .px_0()
         .text_size(theme::fs(13.));
     div()
+        .debug_selector(move || format!("set-num-box-{id}"))
         .flex_shrink_0()
-        .w(px(140. * text_scale()))
+        .min_w(px(140. * scale))
         .h(px(h))
         .px(px(10.))
         .flex()
@@ -2394,11 +2418,32 @@ pub fn num_box(
                 window.focus(&focus, cx);
             }
         })
-        .child(div().flex_1().min_w_0().child(input))
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(NUM_ROOM * scale))
+                .flex()
+                .flex_col()
+                .child(input)
+                // The placeholder again, unseen and no higher than nothing: the box takes its
+                // width.
+                .when(!empty.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .h_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_size(theme::fs(13.))
+                            .child(empty.to_owned()),
+                    )
+                }),
+        )
         .when(!unit.is_empty(), |d| {
             d.child(
                 div()
+                    .debug_selector(move || format!("set-num-unit-{id}"))
                     .flex_shrink_0()
+                    .whitespace_nowrap()
                     .text_size(theme::fs(12.))
                     .text_color(p.text_3)
                     .child(unit.to_owned()),

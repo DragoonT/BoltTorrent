@@ -151,24 +151,23 @@ impl SettingsView {
             .row(refresh)
             .row(shutdown);
 
+        let checking = behaviour::value(Key::MaxChecking, s, app);
         let at_once = self.num_row(
             Num::new(
                 Key::MaxChecking,
                 L("Check the files of", "Проверять файлы"),
-                behaviour::value(Key::MaxChecking, s, app),
+                checking,
             )
             .hint(ui::and_air(
                 air,
-                L(
-                    "The others wait their turn; the ones you add, recheck or start go first. With 1 they are checked one by one, the kindest to hard disks. More at once read the disks harder, and above 4 seeding would stop while they run.",
-                    "Остальные ждут своей очереди; те, что вы добавили, перепроверяете или запустили, идут первыми. При 1 торренты проверяются по одному, так бережнее для жёстких дисков. Больше сразу\u{a0}— сильнее нагрузка на диски, а больше 4 остановили бы раздачу на время проверки",
-                ),
+                L(AT_ONCE_HINT[0], AT_ONCE_HINT[1]),
                 L(
                     "Seeding through the VPN counts in the same number: its torrents are checked right after the ones you asked for.",
                     "Раздача через VPN входит в то же число: её торренты проверяются сразу после тех, о которых вы попросили.",
                 ),
             ))
-            .unit(L("torrents at once", "торрентов сразу"))
+            // As many as the box says: «2 торрента сразу», not «2 торрентов».
+            .unit(at_once_unit(checking.unwrap_or(de.max_checking)))
             .empty("3")
             .default(Some(de.max_checking)),
             p,
@@ -233,5 +232,65 @@ impl SettingsView {
                     this.edit_engine_behaviour(cx, |b| b.dht_bootstrap.clear())
                 }),
             )
+    }
+}
+
+/// The hint of «Проверять файлы», in English and Russian. Three sentences: the Russian one keeps
+/// its full stop too (only a hint of one or two drops it).
+const AT_ONCE_HINT: [&str; 2] = [
+    "The others wait their turn; the ones you add, recheck or start go first. With 1 they are checked one by one, the kindest to hard disks. More at once read the disks harder, and above 4 seeding would stop while they run.",
+    "Остальные ждут своей очереди; те, что вы добавили, перепроверяете или запустили, идут первыми. При 1 торренты проверяются по одному, так бережнее для жёстких дисков. Больше сразу\u{a0}— сильнее нагрузка на диски, а больше 4 остановили бы раздачу на время проверки.",
+];
+
+/// The unit of «Проверять файлы» for `n` torrents: «1 торрент сразу», «2 торрента сразу»,
+/// «5 торрентов сразу».
+fn at_once_unit(n: u32) -> String {
+    format!(
+        "{} {}",
+        crate::i18n::plural(
+            n.into(),
+            ["torrent", "torrents"],
+            ["торрент", "торрента", "торрентов"]
+        ),
+        L("at once", "сразу")
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AT_ONCE_HINT, at_once_unit};
+    use crate::i18n::{Lang, TEST_LOCK, set_lang};
+
+    /// Issue #23: the unit agrees with the number in the box.
+    #[test]
+    fn the_unit_of_checks_at_once_agrees_with_the_number() {
+        let _g = TEST_LOCK.lock();
+        set_lang(Lang::Ru);
+        let ru: Vec<String> = [1, 2, 4, 5, 11, 21].into_iter().map(at_once_unit).collect();
+        set_lang(Lang::En);
+        assert_eq!(
+            ru,
+            [
+                "торрент сразу",
+                "торрента сразу",
+                "торрента сразу",
+                "торрентов сразу",
+                "торрентов сразу",
+                "торрент сразу",
+            ]
+        );
+        assert_eq!(at_once_unit(1), "torrent at once");
+        assert_eq!(at_once_unit(3), "torrents at once");
+    }
+
+    /// Issue #23: the hint of three sentences ends with a full stop in both languages, and so
+    /// does the hint with Air's sentence after it.
+    #[test]
+    fn the_hint_of_checks_at_once_ends_with_a_full_stop() {
+        for hint in AT_ONCE_HINT {
+            assert!(hint.ends_with('.'), "{hint}");
+            let with_air = super::ui::and_air(true, hint, "Эфир тоже.");
+            assert!(with_air.ends_with(". Эфир тоже."), "{with_air}");
+        }
     }
 }

@@ -5,7 +5,7 @@
 //! qBittorrent's was. Torrents that came over without their files are listed under the row,
 //! each with the way to the folder they are in now (issue #14).
 
-use std::time::Duration;
+use std::{collections::BTreeSet, time::Duration};
 
 use gpui_kit::{
     AnyElement, AsyncApp, Context, IntoElement as _, ParentElement as _,
@@ -46,6 +46,26 @@ fn torrents(n: usize) -> String {
     )
 }
 
+/// Keep the toast short. The log names every affected category.
+fn category_names(names: &BTreeSet<String>) -> String {
+    let noun = if names.len() == 1 {
+        L("category", "категории")
+    } else {
+        L("categories", "категорий")
+    };
+    let mut list = names
+        .iter()
+        .take(3)
+        .map(|name| tr(format!("“{name}”"), format!("«{name}»")))
+        .collect::<Vec<_>>()
+        .join(", ");
+    if names.len() > 3 {
+        let more = names.len() - 3;
+        list.push_str(&tr(format!(" and {more} more"), format!(" и ещё {more}")));
+    }
+    format!("{noun} {list}")
+}
+
 /// How the import went, in one line.
 fn outcome(r: &QbImported) -> String {
     let mut parts = vec![tr(
@@ -69,6 +89,20 @@ fn outcome(r: &QbImported) -> String {
         parts.push(tr(
             format!("{} left out, the reasons are in the log", r.failed.len()),
             format!("не\u{a0}перенесено: {}, причины в\u{a0}журнале", r.failed.len()),
+        ));
+    }
+    if !r.skipped_category_limits.is_empty() {
+        let names = category_names(&r.skipped_category_limits);
+        parts.push(tr(
+            format!("share limit settings were not imported for {names}"),
+            format!("для {names} не перенесены настройки лимитов отдачи"),
+        ));
+    }
+    if !r.skipped_category_download_paths.is_empty() {
+        let names = category_names(&r.skipped_category_download_paths);
+        parts.push(tr(
+            format!("incomplete download folder settings were not imported for {names}"),
+            format!("для {names} не перенесены настройки папки незавершённых загрузок"),
         ));
     }
     parts.join("; ")
@@ -196,11 +230,11 @@ impl SettingsView {
                 ),
                 None => tr(
                     format!(
-                        "Found {} that are not here. They go on here from the same folders, with their trackers, categories, limits and counters. Nothing changes in qBittorrent; don't run the same torrents in both programs.",
+                        "Found {} that are not here. They go on here from the same folders, with their trackers, category names, torrent limits and counters. Nothing changes in qBittorrent. Don't run the same torrents in both programs.",
                         torrents(look.fresh)
                     ),
                     format!(
-                        "Нашлось: {}. Они продолжатся здесь из\u{a0}тех\u{a0}же папок, со\u{a0}своими трекерами, категориями, лимитами и\u{a0}счётчиками. В\u{a0}qBittorrent ничего не\u{a0}изменится; не\u{a0}держите одни и\u{a0}те\u{a0}же раздачи запущенными в\u{a0}обеих программах",
+                        "Нашлось: {}. Раздачи продолжатся из\u{a0}тех\u{a0}же папок. Сохранятся трекеры, названия категорий, лимиты отдельных раздач и\u{a0}счётчики. В\u{a0}qBittorrent ничего не\u{a0}изменится. Не\u{a0}запускайте одни и\u{a0}те\u{a0}же раздачи в\u{a0}обеих программах",
                         torrents(look.fresh)
                     ),
                 ),
@@ -360,5 +394,31 @@ impl SettingsView {
             );
         }
         list.into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::i18n::{Lang, set_lang};
+
+    #[test]
+    fn the_summary_names_only_the_rules_left_behind_in_both_languages() {
+        let mut done = QbImported {
+            added: 2,
+            ..QbImported::default()
+        };
+        let en = outcome(&done);
+        assert!(!en.contains("not imported"));
+        done.skipped_category_limits.insert("TV".into());
+        assert!(outcome(&done).contains("share limit settings were not imported for category “TV”"));
+        assert!(!outcome(&done).contains("folder"));
+        set_lang(Lang::Ru);
+        assert!(outcome(&done).contains("для категории «TV» не перенесены настройки лимитов отдачи"));
+        done.skipped_category_limits.clear();
+        done.skipped_category_download_paths = ["A", "B", "C", "D"].map(String::from).into();
+        let ru = outcome(&done);
+        assert!(ru.contains("для категорий «A», «B», «C» и ещё 1"));
+        assert!(ru.contains("папки незавершённых загрузок") && !ru.contains("лимитов"));
     }
 }

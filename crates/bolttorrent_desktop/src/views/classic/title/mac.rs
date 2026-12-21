@@ -124,7 +124,8 @@ macro_rules! for_the_main_window {
             AirSettings,
             ToggleHero, ShowStats, ShowEvents, OpenLog, CycleTheme, LookTablo, LookClassic,
             OpenPalette, ToggleQuiet, LockWindow, ShowHealth, AfterDoneNothing, AfterDoneSleep,
-            AfterDoneShutdown, OpenSpeedSettings, OpenQueueSettings, OpenSettings, ShowKeys,
+            AfterDoneShutdown, AfterDoneQuit, OpenSpeedSettings, OpenQueueSettings, OpenSettings,
+            ShowKeys,
             LookForUpdates, About
         )
     };

@@ -219,3 +219,50 @@ fn the_preview_stands_beside_the_page_when_there_is_room(cx: &mut TestAppContext
     let (foot, motion) = (w.spot_of("set-look-export"), w.spot_of("set-motion-row"));
     assert!(foot.top() > motion.bottom(), "the buttons end the page");
 }
+
+/// Issue #23: on every page, in both languages and in the narrowest window, a number box keeps
+/// room for seven digits and for what empty means, whatever its unit; the unit stands whole after
+/// the number, inside the box. «торрентов сразу» left less than one digit.
+#[gpui_kit::test]
+fn number_boxes_keep_room_for_the_number_beside_any_unit(cx: &mut TestAppContext) {
+    use crate::i18n::Lang;
+    let _lang = crate::i18n::TEST_LOCK.lock();
+    let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
+    let mut bad = Vec::new();
+    for lang in [Lang::Ru, Lang::En] {
+        crate::i18n::set_lang(lang);
+        let mut w = open(cx, Look::Tablo);
+        w.cx.simulate_resize(gpui_kit::size(px(960.), px(640.)));
+        let mut units = 0;
+        for s in SettingsSection::ALL {
+            w.section(s);
+            for (b, empty) in w.boxes_on_screen() {
+                let TextBox::Line(state) = b else { continue };
+                let id = state.entity_id();
+                let Some(unit) = w.cx.debug_bounds(leak(format!("set-num-unit-{id}"))) else {
+                    continue;
+                };
+                units += 1;
+                let boxed = w.cx.debug_bounds(leak(format!("set-num-box-{id}"))).unwrap();
+                let number = w.cx.update(|_, cx| state.read(cx).input_bounds());
+                let need = w.cx.update(|window, _| {
+                    let width = |t: &str| {
+                        let size = crate::theme::fs(13.);
+                        crate::views::tablo::text_width(window, t, size, gpui_kit::FontWeight::NORMAL)
+                    };
+                    width("0000000").max(width(&empty))
+                });
+                let at = format!("{lang:?} {s:?} «{empty}»");
+                if number.size.width < px(need) {
+                    bad.push(format!("{at}: {:?} for the number, {need} needed", number.size.width));
+                }
+                if number.right() > unit.left() + px(0.5) || unit.right() > boxed.right() {
+                    bad.push(format!("{at}: the unit {unit:?} over the number {number:?} or out of {boxed:?}"));
+                }
+            }
+        }
+        assert!(units >= 10, "{lang:?}: only {units} boxes with a unit");
+    }
+    crate::i18n::set_lang(Lang::En);
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}

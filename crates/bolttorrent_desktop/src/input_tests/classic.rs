@@ -190,7 +190,7 @@ fn the_waiting_words_read_whole_in_the_status_column(cx: &mut TestAppContext) {
     let loads = |t: &Torrent| t.state == StateName::Loading;
     let waits = |t: &Torrent| t.check_waits();
     for (scenario, like, word) in [
-        (Scenario::Loading, loads as fn(&Torrent) -> bool, "Ждёт загрузки"),
+        (Scenario::Loading, loads as fn(&Torrent) -> bool, "Ещё не открыт"),
         (Scenario::Checks, waits, "Ждёт проверки"),
         (Scenario::Checks, crate::present::check_paused, "Пауза проверки"),
     ] {

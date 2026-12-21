@@ -33,8 +33,8 @@ use crate::{
     views::list::{
         actions::{
             self as row_actions, AddFromClipboard, AddLinks, AddPeersTo, AfterDoneNothing,
-            AfterDoneShutdown, AfterDoneSleep, CopyComment, CopyContentPath, CopyHash, CopyHashV2,
-            CopyMagnet,
+            AfterDoneQuit, AfterDoneShutdown, AfterDoneSleep, CopyComment, CopyContentPath,
+            CopyHash, CopyHashV2, CopyMagnet,
             CopyName, EditTorrents, ForceStart, LockWindow, OpenFolder, OpenQueueSettings,
             OpenSpeedSettings, PauseAll, PlayTorrent, QueueBottom, QueueTop, Reannounce, Recheck,
             ResumeAll, SaveTorrentFile, LookForUpdates, SetLocation, ShowEvents, ShowHealth, SuperSeed, ToggleSession,
@@ -531,6 +531,11 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
                         n.after == AfterDone::Shutdown,
                         AfterDoneShutdown,
                     ),
+                    check(
+                        L("Quit BoltTorrent", "Выйти из BoltTorrent"),
+                        n.after == AfterDone::Quit,
+                        AfterDoneQuit,
+                    ),
                 ],
             },
             item(
@@ -988,6 +993,7 @@ mod tests {
             AfterDoneNothing.name(),
             AfterDoneSleep.name(),
             AfterDoneShutdown.name(),
+            AfterDoneQuit.name(),
             OpenSpeedSettings.name(),
             OpenQueueSettings.name(),
             OpenSettings.name(),
@@ -1102,6 +1108,26 @@ mod tests {
             .collect();
         assert!(checked.contains(&AfterDoneSleep.name()));
         assert!(!checked.contains(&AfterDoneShutdown.name()));
+        set_lang(Lang::En);
+    }
+
+    /// Issue #20: Tools → When downloads finish has «Выйти из BoltTorrent», ticked when chosen.
+    #[test]
+    fn when_done_quit_is_in_classic_tools_menu() {
+        let _g = TEST_LOCK.lock();
+        set_lang(Lang::Ru);
+        let mut n = now_with(None, Kind::Intake);
+        n.after = AfterDone::Quit;
+        let tools = items(&lines(Menu::Tools, &n));
+        let quit = tools.iter().find(|i| i.1 == AfterDoneQuit.name());
+        let quit = quit.expect("the quit choice is in the menu");
+        assert_eq!(quit.0, "Выйти из BoltTorrent");
+        assert_eq!(quit.3, Some(true));
+        // one choice at a time
+        let choices = [AfterDoneNothing.name(), AfterDoneSleep.name(), AfterDoneShutdown.name()];
+        let others: Vec<_> = tools.iter().filter(|i| choices.contains(&i.1)).collect();
+        assert_eq!(others.len(), 3);
+        assert!(others.iter().all(|i| i.3 == Some(false)));
         set_lang(Lang::En);
     }
 }

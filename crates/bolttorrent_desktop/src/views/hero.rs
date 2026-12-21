@@ -98,6 +98,15 @@ pub fn after_label(v: AfterDone) -> &'static str {
         AfterDone::Nothing => L("Nothing", "Ничего"),
         AfterDone::Sleep => L("Sleep", "Сон"),
         AfterDone::Shutdown => L("Shut down", "Выключить"),
+        AfterDone::Quit => L("Quit", "Выйти"),
+    }
+}
+
+/// The same in the tile's menu, which has room to say whom quitting closes.
+fn after_menu_label(v: AfterDone) -> &'static str {
+    match v {
+        AfterDone::Quit => L("Quit BoltTorrent", "Выйти из BoltTorrent"),
+        _ => after_label(v),
     }
 }
 
@@ -651,10 +660,10 @@ impl HeroView {
         self.show_menu(menu, at, window, cx);
     }
 
-    /// «когда всё ▾» of the queue tile: what the computer does once the queue is done, as a
-    /// menu of the three choices with the current one ticked (a click used to step through
-    /// them, and two stray clicks left the computer to shut itself down). Sleep and shut down
-    /// say so in a toast with «Отменить» (`AppModel::set_after_done`).
+    /// «когда всё ▾» of the queue tile: what happens once the queue is done, as a menu of the
+    /// four choices with the current one ticked (a click used to step through them, and two
+    /// stray clicks left the computer to shut itself down). Sleep, shut down and quit say so in
+    /// a toast with «Отменить» (`AppModel::set_after_done`).
     fn after_menu(
         &mut self,
         at: Point<Pixels>,
@@ -665,10 +674,10 @@ impl HeroView {
         let model = self.model.clone();
         let menu = PopupMenu::build(window, cx, move |mut menu, _, _| {
             menu = menu.label(L("When the queue is done", "Когда очередь скачается"));
-            for v in [AfterDone::Nothing, AfterDone::Sleep, AfterDone::Shutdown] {
+            for v in [AfterDone::Nothing, AfterDone::Sleep, AfterDone::Shutdown, AfterDone::Quit] {
                 let m = model.clone();
                 menu = menu.item(
-                    PopupMenuItem::new(after_label(v))
+                    PopupMenuItem::new(after_menu_label(v))
                         .checked(v == now)
                         .on_click(move |_, _, cx| m.update(cx, |m, cx| m.set_after_done(v, cx))),
                 );
@@ -1825,8 +1834,8 @@ impl Render for HeroView {
                         // The hint would cover the menu it opens.
                         .when(self.menu.is_none(), |d| {
                             d.tooltip(tip(L(
-                                "What the computer does when the queue is done",
-                                "Что сделать с компьютером, когда очередь скачается",
+                                "What happens when the queue is done",
+                                "Что сделать, когда очередь скачается",
                             )))
                         })
                         .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
