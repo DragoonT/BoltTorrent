@@ -178,7 +178,12 @@ pub struct Torrent {
     pub auto_tmm: bool,
     /// BEP 52: the v2 info hash (64 hex digits) of a v2 or hybrid torrent.
     pub info_hash_v2: Option<String>,
+    /// While its files are checked: the file read now and how far (issue #9).
+    pub check: Option<CheckRow>,
 }
+
+/// A check of the files, whole and file by file: the engine's own types (issue #9).
+pub use bolttorrent_core::{CheckPhase, CheckRow, CheckingFile, FileCheck};
 
 /// Share limits, queue extras and rate-limit rules: the engine's own types.
 pub use bolttorrent_core::{
@@ -618,12 +623,15 @@ pub struct FileRow {
     pub index: u32,
     pub path: Vec<String>,
     pub length: u64,
+    /// While the files are checked: what the check found whole of it so far.
     pub have_bytes: u64,
     pub included: bool,
     pub priority: Priority,
     /// The folder `path` starts from when it is not the torrent's: a file kept apart for a
     /// while, in the folder for incomplete downloads or already in the download's own.
     pub folder: Option<String>,
+    /// Where the check of the files is with it; None when no check is on (issue #9).
+    pub check: Option<FileCheck>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

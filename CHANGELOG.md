@@ -22,8 +22,6 @@ items into the signed update file. -->
   click. Its right-click menu copies the whole comment, or opens or copies the link under the pointer. Classic
   shows the comment in full under the facts instead of one cut line, and a very long comment shows its start with
   **Show all**.
-- A link from an RSS feed or a search result that hides letters which show nothing or turn the text round, or
-  that is longer than 2,048 characters, is no longer opened in the browser: it could look like another address.
 - Add Torrent and Add Links remember the last download folder you chose, even after a restart. Category folders and automatic management still take priority.
 - Clear one entry or the whole journal in Events or on a torrent’s Journal tab. When searching Events, you can clear just the matches. Cleared entries only leave the list: the charts, Health, What to fix and Awards still count them, and Undo in the note brings them back. The bin of an entry shows when the pointer is over it.
 - New in Settings → Downloads: "Move finished files to their folder one by one". With a folder for unfinished
@@ -37,12 +35,25 @@ items into the signed update file. -->
 - Checks wait their turn in a line you can see: a download waiting for its check says "Waiting for check" (`checkingResumeData` in the Web API), the ones you add, recheck or start are checked first, then the ones with saved check data, and "Check first" in a download's menu, in the command palette or `torrents/checkFirst` in the Web API moves one up. How many are checked at once is a setting (Settings → Advanced → Checking files, 1 to 4, and `max_active_checking_torrents` in the Web API, which now says the real number).
 - "Check every download again when it completes" no longer skips a download whose files are being moved at that
   moment: the check runs once they are in their folder.
+- While a torrent's files are checked, its file list shows where the check is, in both looks: the file being read
+  has a **checking** mark and a bar of how much of it was read, the files the check has not come to say
+  **waiting**, and those it went past show what it found (all here, a part with its percent, or **unreadable**).
+  The details name the file being read and how far into it, "Checking · Episode 3.mkv, 1.2 GB of 4.0 GB"; a quick
+  check of the progress saved last time counts the pieces it reads.
 
 ### Fixed
 
 - While a big list of downloads loads, the window and the Web API no longer freeze on the first second of the start, and seeding through the VPN starts first instead of waiting for every download.
 - After a network setting changes (port, adapter, proxy, encryption, DHT and so on), or seeding through the VPN reconnects, torrents already checked since BoltTorrent started seed again at once: they are no longer read from the disk again or put behind the downloads that need a full check. A recheck still reads every piece.
 - A Web API client that changes several network settings at once (port, DHT, encryption, proxy and so on) restarts the download session once, not once for each of them: every restart loads the whole list again.
+- A check of the files that is paused and started again counts from the start: its percent no longer jumps ahead
+  and stands at 100 % long before the check ends.
+- While the files are checked, a torrent's file list no longer shows every file as complete (or as empty) before
+  the check has read it: a file shows what the check has found of it so far.
+- While the files are checked, the Web API's `torrents/files` gives as each file's `progress` the share of it the
+  check has read.
+- A link from an RSS feed or a search result that hides letters which show nothing or turn the text round, or
+  that is longer than 2,048 characters, is no longer opened in the browser: it could look like another address.
 
 ### Licence
 

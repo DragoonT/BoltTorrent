@@ -44,9 +44,10 @@ pub use preflight::{Analysis, analyze};
 pub use share::{LimitChoice, SeedLimits, ShareAction, ShareSettings, ShareTry};
 pub use speed_rules::{AltSpeed, PeerRules};
 pub use status::{
-    AirReach, ConnStat, DhtStats, Event, EventKind, FileRow, History, IntakeLink, Link, Loading,
-    PeerDetail, PeerRow, RemovedTracker, Sample, SeedState, SessionStats, Snapshot, TorrentInfo,
-    TorrentRow, TrackerListRow, TrackerRow, WindowShare, host_of,
+    AirReach, CheckPhase, CheckRow, CheckingFile, ConnStat, DhtStats, Event, EventKind, FileCheck,
+    FileRow, History, IntakeLink, Link, Loading, PeerDetail, PeerRow, RemovedTracker, Sample,
+    SeedState, SessionStats, Snapshot, TorrentInfo, TorrentRow, TrackerListRow, TrackerRow,
+    WindowShare, host_of,
 };
 pub use store::{
     AirHour, Category, DailyArchive, DayHours, DayPeak, DayTotals, EncryptionMode, EngineSettings,

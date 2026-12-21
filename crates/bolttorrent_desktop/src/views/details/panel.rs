@@ -108,12 +108,16 @@ fn status(t: &Torrent, place: Option<u32>, p: &Palette) -> (Hsla, bool, String, 
             L("Waiting for its check", "Ждёт проверки файлов").into(),
             L("a few at a time", "по нескольку").into(),
         ),
-        StateName::Checking => (
-            p.text_2,
-            false,
-            L("Checking the files", "Проверка файлов").into(),
-            percent(f64::from(t.check_fraction.unwrap_or(0.))),
-        ),
+        // Issue #9: the file it reads now and how far into it (the big figure is the percent).
+        StateName::Checking => match crate::present::check_now(t) {
+            Some((word, what)) => (p.text_2, false, word.into(), what),
+            None => (
+                p.text_2,
+                false,
+                L("Checking the files", "Проверка файлов").into(),
+                percent(f64::from(t.check_fraction.unwrap_or(0.))),
+            ),
+        },
         StateName::Moving => (
             p.text_2,
             false,

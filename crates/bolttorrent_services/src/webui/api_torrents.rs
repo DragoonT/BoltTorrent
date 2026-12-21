@@ -13,8 +13,8 @@ use serde_json::{Map, Value, json};
 
 use bolttorrent_core::{
     web_seeds::HttpSource,
-    AddOptions, AddRequest, Category, ContentLayout, Kind, LimitChoice, SeedLimits, Source,
-    StopCondition, TorrentMeta, TorrentRow,
+    AddOptions, AddRequest, Category, ContentLayout, FileCheck, FileRow, Kind, LimitChoice,
+    SeedLimits, Source, StopCondition, TorrentMeta, TorrentRow,
 };
 
 use super::{
@@ -791,11 +791,7 @@ fn files(ctx: &Ctx) -> ApiResult {
         if let Some(r) = &root {
             name = format!("{r}/{name}");
         }
-        let progress = if f.length == 0 {
-            1.0
-        } else {
-            f.have_bytes as f64 / f.length as f64
-        };
+        let progress = file_progress(f);
         out.push(json!({
             "index": f.index,
             "name": name,
@@ -808,6 +804,26 @@ fn files(ctx: &Ctx) -> ApiResult {
         }));
     }
     Ok(Reply::json(&out))
+}
+
+/// A file's `progress`: how much of it is here; while the files are checked (issue #9), how much
+/// of it the check has read (a quick check of the saved progress says it only file by file).
+fn file_progress(f: &FileRow) -> f64 {
+    let share = |part: u64| {
+        if f.length == 0 {
+            1.0
+        } else {
+            (part as f64 / f.length as f64).min(1.0)
+        }
+    };
+    match f.check {
+        None => share(f.have_bytes),
+        Some(FileCheck::Waiting | FileCheck::Reading { checked: None }) => 0.0,
+        Some(FileCheck::Reading {
+            checked: Some(checked),
+        }) => share(checked),
+        Some(FileCheck::Checked { .. }) => 1.0,
+    }
 }
 
 /// qBittorrent's file availability: the share of the file's pieces some connected peer has;
@@ -1431,5 +1447,30 @@ mod tests {
              filename*=UTF-8''%D0%A4%D0%B8%D0%BB%D1%8C%D0%BC_%20_1__.torrent"
         );
         assert!(hyper::header::HeaderValue::from_str(&h).is_ok());
+    }
+
+    /// Issue #9: while the files are checked, a file's progress is the share of it checked.
+    #[test]
+    fn a_file_in_a_check_shows_how_much_of_it_was_read() {
+        let file = |have, check| FileRow {
+            index: 0,
+            path: vec!["a.mkv".to_owned()],
+            length: 200,
+            have_bytes: have,
+            included: true,
+            priority: bolttorrent_core::FilePriority::Normal,
+            folder: None,
+            check,
+        };
+        assert_eq!(file_progress(&file(200, None)), 1.0);
+        assert_eq!(file_progress(&file(50, None)), 0.25);
+        // All of it was here before the check: that says nothing until the check reads it.
+        assert_eq!(file_progress(&file(0, Some(FileCheck::Waiting))), 0.0);
+        let reading = FileCheck::Reading { checked: Some(150) };
+        assert_eq!(file_progress(&file(100, Some(reading))), 0.75);
+        let quick = FileCheck::Reading { checked: None };
+        assert_eq!(file_progress(&file(200, Some(quick))), 0.0);
+        let read = FileCheck::Checked { unreadable: true };
+        assert_eq!(file_progress(&file(0, Some(read))), 1.0);
     }
 }

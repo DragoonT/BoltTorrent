@@ -743,6 +743,7 @@ fn make_torrent(r: &mut Rng, hash_n: &mut u32, s: &Seed, now: u64) -> MockTorren
         share_action: ShareAction::Stop,
         auto_tmm: false,
         info_hash_v2,
+        check: None,
     };
     let mut t = t;
     // The milestones passed, spread over the days since it was added (the oldest before the
@@ -800,7 +801,7 @@ fn make_torrent(r: &mut Rng, hash_n: &mut u32, s: &Seed, now: u64) -> MockTorren
             })
             .collect();
     }
-    MockTorrent {
+    let mut m = MockTorrent {
         t,
         files,
         only: None,
@@ -808,7 +809,57 @@ fn make_torrent(r: &mut Rng, hash_n: &mut u32, s: &Seed, now: u64) -> MockTorren
         down_base: s.down.unwrap_or(0.0),
         pieces: (total_f / (4.0 * MB)).round().clamp(64.0, 4000.0) as u32,
         hist: Hist::default(),
+    };
+    m.sync_check();
+    m
+}
+
+impl MockTorrent {
+    /// Issue #9: while it is checked, the file the check reads now.
+    fn sync_check(&mut self) {
+        self.t.check = (self.t.state == StateName::Checking).then(|| CheckRow {
+            phase: CheckPhase::Full,
+            file: check_files(&self.files, self.check_share()).0,
+        });
     }
+
+    fn check_share(&self) -> f64 {
+        f64::from(self.t.check_fraction.unwrap_or(0.))
+    }
+}
+
+/// Issue #9: a check that read `share` of the files, in their order: the file it reads now, and
+/// each file's place in it with what it found whole. The demo finds the second file a little
+/// short, so a part shows.
+fn check_files(files: &[MockFile], share: f64) -> (Option<CheckingFile>, Vec<(FileCheck, u64)>) {
+    let total: u64 = files.iter().map(|f| f.length).sum();
+    let at = (total as f64 * share.clamp(0., 1.)) as u64;
+    let mut start = 0;
+    let mut reading = None;
+    let rows = files
+        .iter()
+        .enumerate()
+        .map(|(i, f)| {
+            let from = start;
+            start += f.length;
+            if start <= at {
+                let have = if i == 1 { f.length / 100 * 93 } else { f.length };
+                (FileCheck::Checked { unreadable: false }, have)
+            } else if reading.is_none() {
+                let checked = at - from;
+                reading = Some(CheckingFile {
+                    index: i,
+                    path: f.path.clone(),
+                    checked,
+                    length: f.length,
+                });
+                (FileCheck::Reading { checked: Some(checked) }, checked)
+            } else {
+                (FileCheck::Waiting, 0)
+            }
+        })
+        .collect();
+    (reading, rows)
 }
 
 /// A slow random walk with a couple of waves: looks like a real day of seeding.
@@ -1795,6 +1846,7 @@ impl State {
                     t.up_base = 0.4 * MB;
                     note(&t.t, EventKind::CheckDone, "File check complete");
                 }
+                t.sync_check();
             }
             t.t.uploaded_bytes += t.t.up_bps;
             if t.t.down_bps > 0 {
@@ -2070,13 +2122,19 @@ impl State {
         } else {
             0.0
         };
+        // Issue #9: while it is checked, each file says where the check is with it.
+        let checks = (t.t.state == StateName::Checking)
+            .then(|| check_files(&t.files, t.check_share()).1);
         Ok(t.files
             .iter()
             .enumerate()
-            .map(|(index, f)| {
-                let index = index as u32;
+            .map(|(i, f)| {
+                let index = i as u32;
                 let included = t.only.as_ref().is_none_or(|o| o.contains(&index));
-                let have = if !included {
+                let check = checks.as_ref().map(|c| c[i]);
+                let have = if let Some((_, have)) = check {
+                    have
+                } else if !included {
                     0
                 } else if t.t.finished || t.t.kind == Kind::Air {
                     f.length
@@ -2096,6 +2154,7 @@ impl State {
                         Priority::Skip
                     },
                     folder: None,
+                    check: check.map(|(state, _)| state),
                 }
             })
             .collect())
@@ -2376,6 +2435,7 @@ impl State {
         t.t.state = StateName::Checking;
         t.t.check_fraction = Some(0.0);
         t.t.error = None;
+        t.sync_check();
         self.emit();
         Ok(())
     }

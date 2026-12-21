@@ -133,6 +133,7 @@ mod tests {
             included: true,
             priority: if high { Priority::High } else { Priority::Normal },
             folder: None,
+            check: None,
         }
     }
 

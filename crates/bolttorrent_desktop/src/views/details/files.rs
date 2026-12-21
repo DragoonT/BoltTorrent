@@ -20,7 +20,7 @@ use gpui_kit::{
 };
 
 use crate::{
-    api::{FileRow, Kind, Priority, Torrent},
+    api::{FileCheck, FileRow, Kind, Priority, Torrent},
     format::{bytes, count, percent},
     i18n::{L, Lang, lang},
     layout::{FileKey, FileOrder},
@@ -1168,8 +1168,8 @@ impl DetailsView {
             row.child(size_cell(bytes(size), p).min_w(px(56. * scale())))
                 .child(progress_cell(
                     format!("ft-dp-{}", node.id),
-                    share,
-                    some_on || !tc.editable,
+                    progress_of(share, some_on || !tc.editable),
+                    None,
                     p,
                 ))
                 .into_any_element()
@@ -1221,6 +1221,9 @@ impl DetailsView {
         let share = file_share(tc.row(f.index));
         let hover = p.raise;
         let idx = f.index;
+        // Issue #9: where the check of the files is with this one.
+        let check = tc.row(idx).and_then(|r| r.check.map(|c| (r, c)));
+        let reading = matches!(check, Some((_, FileCheck::Reading { .. })));
         // The file's own path (a filtered list shows it flattened).
         let real = tc
             .row(idx)
@@ -1273,6 +1276,7 @@ impl DetailsView {
                                 .text_color(if on { p.text } else { p.text_3 })
                                 .child(name.clone()),
                         )
+                        .children(reading.then(|| checking_tag(idx, p)))
                         .child(pencil)
                         .child(copy),
                 )
@@ -1287,6 +1291,7 @@ impl DetailsView {
                 .gap(px(6.))
                 .child(crate::theme::svg_icon(file_svg(&name), 12., p.text_3))
                 .child(div().min_w_0().truncate().child(name.clone()))
+                .children(reading.then(|| checking_tag(idx, p)))
                 .child(self.copy_path_button(
                     format!("ft-cp-f{idx}"),
                     tc.disk_path(idx, &real),
@@ -1295,27 +1300,31 @@ impl DetailsView {
                 ))
                 .into_any_element()
         };
-        let bar = share.filter(|_| on).map(|s| {
-            div()
-                .id(SharedString::from(format!("ft-p-{idx}")))
-                .flex_shrink_0()
-                .w(px(70.))
-                .py(px(4.))
-                .child(
-                    crate::views::tablo::meters::meter(
-                        s as f32,
-                        4.,
-                        if s >= 1. { p.k } else { p.text },
-                        p.piece_miss,
+        let bar = match check.filter(|_| on || !tc.editable) {
+            Some((r, c)) => Some(check_cell(idx, c, r, p)),
+            None => share.filter(|_| on).map(|s| {
+                div()
+                    .id(SharedString::from(format!("ft-p-{idx}")))
+                    .flex_shrink_0()
+                    .w(px(70.))
+                    .py(px(4.))
+                    .child(
+                        crate::views::tablo::meters::meter(
+                            s as f32,
+                            4.,
+                            if s >= 1. { p.k } else { p.text },
+                            p.piece_miss,
+                        )
+                        .w_full(),
                     )
-                    .w_full(),
-                )
-                .tooltip(ui::tip(percent(s)))
-        });
+                    .tooltip(ui::tip(percent(s)))
+            }),
+        };
         let act = self.file_actions(f, &name, on, tc, window, cx);
-        // What is left to download of it (the header's «Left»); nothing for what is unticked.
+        // What is left to download of it (the header's «Left»); nothing for what is unticked,
+        // nor for what the check has not read yet.
         let left = match tc.row(idx) {
-            Some(r) if on => bytes(r.length.saturating_sub(r.have_bytes)),
+            Some(r) if on && !unknown_yet(r.check) => bytes(r.length.saturating_sub(r.have_bytes)),
             _ => "—".to_owned(),
         };
         let row = div()
@@ -1407,6 +1416,10 @@ impl DetailsView {
             } else {
                 Vec::new()
             };
+            // Issue #9: the file the check of the files reads now.
+            let reading = tc
+                .row(idx)
+                .is_some_and(|r| matches!(r.check, Some(FileCheck::Reading { .. })));
             let words = div()
                 .min_w_0()
                 .flex()
@@ -1421,6 +1434,7 @@ impl DetailsView {
                         .child(name.clone())
                         .tooltip(ui::tip(format!("{name} · {}", bytes(f.length)))),
                 )
+                .children(reading.then(|| checking_tag(idx, p)))
                 .when(!at_end, |d| d.children(std::mem::take(&mut tools)));
             if tc.editable {
                 div()
@@ -1494,8 +1508,8 @@ impl DetailsView {
             .child(size)
             .child(progress_cell(
                 format!("ft-p-{idx}"),
-                file_share(tc.row(idx)),
-                on || !tc.editable,
+                file_progress(tc.row(idx), on || !tc.editable),
+                tc.row(idx).and_then(|r| r.check.map(|c| check_words(c, r))),
                 p,
             ))
         };
@@ -1685,6 +1699,12 @@ enum Progress {
     Done,
     /// Something is left: a short bar and the percent.
     Part(f64),
+    /// The check of the files has not come to it yet (issue #9).
+    Waiting,
+    /// The check reads it: how much of it so far (a quick check reads a few pieces: None).
+    Checking(Option<f64>),
+    /// The check could not read it.
+    Unreadable,
 }
 
 fn progress_of(share: Option<f64>, on: bool) -> Progress {
@@ -1696,10 +1716,122 @@ fn progress_of(share: Option<f64>, on: bool) -> Progress {
     }
 }
 
+/// What a file's line ends with: while the files are checked, where the check is with it (once
+/// past it, what it found, as any time); else how far it is.
+fn file_progress(f: Option<&FileRow>, on: bool) -> Progress {
+    let check = f.and_then(|f| f.check);
+    match check {
+        Some(_) if !on => Progress::Skipped,
+        Some(FileCheck::Waiting) => Progress::Waiting,
+        Some(FileCheck::Reading { checked }) => Progress::Checking(
+            checked.and_then(|n| f.filter(|f| f.length > 0).map(|f| n as f64 / f.length as f64)),
+        ),
+        Some(FileCheck::Checked { unreadable: true }) => Progress::Unreadable,
+        Some(FileCheck::Checked { .. }) | None => progress_of(file_share(f), on),
+    }
+}
+
+/// The check has not told yet how much of the file is here: nothing is said of what is left.
+fn unknown_yet(check: Option<FileCheck>) -> bool {
+    matches!(check, Some(FileCheck::Waiting | FileCheck::Reading { .. }))
+}
+
+/// A file's place in the check in words, for its tooltip.
+fn check_words(c: FileCheck, f: &FileRow) -> String {
+    match c {
+        FileCheck::Waiting => L(
+            "Waiting: the check of the files has not come to it yet",
+            "Ждёт: проверка файлов до него ещё не дошла",
+        )
+        .to_owned(),
+        FileCheck::Reading { checked: Some(n) } => {
+            let (a, b) = (bytes(n), bytes(f.length));
+            l2(
+                format!("Being checked: {a} of {b} read"),
+                format!("Проверяется: прочитано {a} из {b}"),
+            )
+        }
+        FileCheck::Reading { checked: None } => L(
+            "Quick check: a few of its pieces are read against the progress saved last time",
+            "Быстрая проверка: несколько его кусков сверяются с сохранённым прогрессом",
+        )
+        .to_owned(),
+        FileCheck::Checked { unreadable: true } => L(
+            "Checked: it could not be read",
+            "Проверен: прочитать не удалось",
+        )
+        .to_owned(),
+        FileCheck::Checked { .. } => match file_share(Some(f)) {
+            Some(s) if s >= 1. => {
+                L("Checked: all of it is here", "Проверен: есть целиком").to_owned()
+            }
+            Some(s) if s > 0. => {
+                let s = percent(s);
+                l2(format!("Checked: {s} of it is whole"), format!("Проверен: цел на {s}"))
+            }
+            _ => L("Checked: none of it is here", "Проверен: его нет").to_owned(),
+        },
+    }
+}
+
+/// Issue #9: the mark beside the name of the file the check of the files reads now.
+fn checking_tag(idx: u32, p: &Palette) -> gpui_kit::Stateful<Div> {
+    div()
+        .id(SharedString::from(format!("ft-now-{idx}")))
+        .debug_selector(move || format!("ft-checking-{idx}"))
+        .flex_shrink_0()
+        .px(px(5.))
+        .rounded(crate::theme::r(3.))
+        .bg(p.amber.opacity(0.14))
+        .text_color(p.amber)
+        .text_size(crate::theme::fs(11.))
+        .line_height(crate::theme::fs(16.))
+        .font_weight(FontWeight::MEDIUM)
+        .whitespace_nowrap()
+        .child(L("checking", "проверяется"))
+        .tooltip(ui::tip(L(
+            "The check of the files reads it now",
+            "Проверка файлов читает его сейчас",
+        )))
+}
+
+/// Classic's cell of how far a file is, while the files are checked: «waiting», an amber bar of
+/// what the check read of it, or once past it what it found (a red word if it could not read it).
+fn check_cell(idx: u32, c: FileCheck, f: &FileRow, p: &Palette) -> gpui_kit::Stateful<Div> {
+    let cell = div()
+        .id(SharedString::from(format!("ft-p-{idx}")))
+        .flex_shrink_0()
+        .w(px(70.))
+        .py(px(4.))
+        .whitespace_nowrap()
+        .overflow_hidden()
+        .text_size(crate::theme::fs(11.5))
+        .font_weight(FontWeight::NORMAL);
+    let bar = |s: f64, fill| {
+        crate::views::tablo::meters::meter(s as f32, 4., fill, p.piece_miss).w_full()
+    };
+    let cell = match file_progress(Some(f), true) {
+        Progress::Waiting => cell.text_color(p.text_3).child(L("waiting", "ждёт")),
+        Progress::Checking(Some(s)) => cell.child(bar(s, p.amber)),
+        Progress::Checking(None) => cell.text_color(p.amber).child(L("checking", "проверка")),
+        Progress::Unreadable => cell.text_color(p.red).child(L("unreadable", "не читается")),
+        Progress::Done => cell.child(bar(1., p.k)),
+        Progress::Part(s) => cell.child(bar(s, p.text)),
+        Progress::Skipped | Progress::Unknown => cell,
+    };
+    cell.tooltip(ui::tip(check_words(c, f)))
+}
+
 /// The end of a compact line, one width in every line so the sizes stand in one column: a
 /// 34 px bar and the percent only where something is left to download, a faint tick once all
-/// is here, «не качаем» for what is unticked.
-fn progress_cell(id: String, share: Option<f64>, on: bool, p: &Palette) -> gpui_kit::Stateful<Div> {
+/// is here, «не качаем» for what is unticked. While the files are checked: «ждёт», an amber bar
+/// and percent of what the check read, «не читается». `tip` says it in words.
+fn progress_cell(
+    id: String,
+    progress: Progress,
+    tip: Option<String>,
+    p: &Palette,
+) -> gpui_kit::Stateful<Div> {
     let pct_w = 38. * scale();
     let cell = div()
         .id(SharedString::from(id))
@@ -1714,29 +1846,46 @@ fn progress_cell(id: String, share: Option<f64>, on: bool, p: &Palette) -> gpui_
         .font_weight(FontWeight::NORMAL)
         .font_features(crate::theme::tnum())
         .text_color(p.text_2);
-    match progress_of(share, on) {
-        Progress::Skipped => cell.text_color(p.text_3).child(L("skipped", "не качаем")),
-        Progress::Unknown => cell,
-        Progress::Done => cell
-            .text_color(p.text_3)
-            .child(icon(glyph::CHECK, 12.))
-            .tooltip(ui::tip(L("All here", "Есть целиком"))),
-        Progress::Part(s) => cell
-            .child(
-                div().w(px(34.)).flex_shrink_0().child(
-                    crate::views::tablo::meters::meter(s as f32, 3., p.text, p.piece_miss)
-                        .w_full(),
-                ),
-            )
-            .child(
-                div()
-                    .w(px(pct_w))
-                    .flex_shrink_0()
-                    .flex()
-                    .justify_end()
-                    .child(percent(s)),
-            )
-            .tooltip(ui::tip(percent(s))),
+    let bar_and_pct = |cell: gpui_kit::Stateful<Div>, s: f64, fill| {
+        cell.child(
+            div().w(px(34.)).flex_shrink_0().child(
+                crate::views::tablo::meters::meter(s as f32, 3., fill, p.piece_miss).w_full(),
+            ),
+        )
+        .child(
+            div()
+                .w(px(pct_w))
+                .flex_shrink_0()
+                .flex()
+                .justify_end()
+                .child(percent(s)),
+        )
+    };
+    let (cell, said) = match progress {
+        Progress::Skipped => (cell.text_color(p.text_3).child(L("skipped", "не качаем")), None),
+        Progress::Unknown => (cell, None),
+        Progress::Done => (
+            cell.text_color(p.text_3).child(icon(glyph::CHECK, 12.)),
+            Some(L("All here", "Есть целиком").to_owned()),
+        ),
+        Progress::Part(s) => (bar_and_pct(cell, s, p.text), Some(percent(s))),
+        Progress::Waiting => (cell.text_color(p.text_3).child(L("waiting", "ждёт")), None),
+        Progress::Checking(Some(s)) => (
+            bar_and_pct(cell.text_color(p.amber), s, p.amber),
+            Some(percent(s)),
+        ),
+        Progress::Checking(None) => (
+            cell.text_color(p.amber).child(L("checking", "проверка")),
+            None,
+        ),
+        Progress::Unreadable => (
+            cell.text_color(p.red).child(L("unreadable", "не читается")),
+            None,
+        ),
+    };
+    match tip.or(said) {
+        Some(t) => cell.tooltip(ui::tip(t)),
+        None => cell,
     }
 }
 
@@ -1769,6 +1918,7 @@ mod tests {
             included: true,
             priority: Priority::Normal,
             folder: None,
+            check: None,
         };
         let rows = [
             row(0, &["Season 1", "E01.mkv"]),
@@ -1792,6 +1942,7 @@ mod tests {
             included: true,
             priority: Priority::Normal,
             folder: None,
+            check: None,
         };
         let rows = [
             row(1, &["Show", "a.mkv"]),
@@ -1844,6 +1995,37 @@ mod tests {
         assert!(file_line_hot(false, Some(Popup::Priority(3)), None, 3));
         assert!(file_line_hot(false, None, Some(Popup::Priority(3)), 3));
         assert!(!file_line_hot(false, Some(Popup::Priority(4)), None, 3));
+    }
+
+    /// Issue #9: while the files are checked, a line says where the check is with its file.
+    #[test]
+    fn a_line_in_a_check_says_where_the_check_is_with_its_file() {
+        let row = |have, check| FileRow {
+            index: 0,
+            path: vec!["a.flac".to_owned()],
+            length: 200,
+            have_bytes: have,
+            included: true,
+            priority: Priority::Normal,
+            folder: None,
+            check,
+        };
+        let of = |have, check, on| file_progress(Some(&row(have, check)), on);
+        assert_eq!(of(50, None, true), Progress::Part(0.25), "no check: as always");
+        assert_eq!(of(0, Some(FileCheck::Waiting), true), Progress::Waiting);
+        let reading = FileCheck::Reading { checked: Some(150) };
+        assert_eq!(of(100, Some(reading), true), Progress::Checking(Some(0.75)));
+        let quick = FileCheck::Reading { checked: None };
+        assert_eq!(of(200, Some(quick), true), Progress::Checking(None));
+        let read = FileCheck::Checked { unreadable: false };
+        assert_eq!(of(200, Some(read), true), Progress::Done);
+        assert_eq!(of(186, Some(read), true), Progress::Part(0.93));
+        let bad = FileCheck::Checked { unreadable: true };
+        assert_eq!(of(0, Some(bad), true), Progress::Unreadable);
+        assert_eq!(of(0, Some(FileCheck::Waiting), false), Progress::Skipped);
+        // What is left is not said before the check has read the file.
+        assert!(unknown_yet(Some(FileCheck::Waiting)) && unknown_yet(Some(reading)));
+        assert!(!unknown_yet(Some(read)) && !unknown_yet(None));
     }
 
     /// Issue #8: another order is taken at once; new progress moves the lines at most every five

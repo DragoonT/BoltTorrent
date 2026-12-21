@@ -108,8 +108,9 @@ pub use torrent_state::live::peer::stats::snapshot::{
     PeerStats, PeerStatsFilter, PeerStatsFilterState, PeerStatsSnapshot,
 };
 pub use torrent_state::{
-    FileStream, ManagedTorrent, ManagedTorrentShared, ManagedTorrentState, TorrentMetadata,
-    TorrentStateLive, TorrentStats, TorrentStatsState, TrackerStatus,
+    CheckFiles, CheckPhase, CheckStats, CheckedFile, FileStream, ManagedTorrent,
+    ManagedTorrentShared, ManagedTorrentState, TorrentMetadata, TorrentStateLive, TorrentStats,
+    TorrentStatsState, TrackerStatus,
 };
 pub use type_aliases::FileInfos;
 pub use torrent_state::live::peer::{

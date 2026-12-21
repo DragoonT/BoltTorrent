@@ -510,6 +510,69 @@ fn classics_header_orders_the_files(cx: &mut TestAppContext) {
     assert!(!w.drawn("ft-th-Priority") && !w.drawn("ft-th-Left"));
 }
 
+fn checking(t: &Torrent) -> bool {
+    t.state == crate::api::StateName::Checking
+}
+
+/// Issue #9: the check of the files starts again at the first file (in sight at the top of the
+/// list); the files the engine says are being read, and the ones drawn with the «checking» mark.
+fn checked_from_the_start(w: &mut Win) -> String {
+    let hash = w.read(|m| {
+        let s = m.snap.as_ref().unwrap();
+        s.torrents.iter().find(|t| checking(t)).unwrap().info_hash.clone()
+    });
+    block_on(w.read(|m| m.backend()).recheck(&hash)).unwrap();
+    w.settle();
+    hash
+}
+
+fn check_marks(w: &mut Win, hash: &str) -> (Vec<u32>, Vec<u32>) {
+    use crate::api::FileCheck;
+    let rows = block_on(w.read(|m| m.backend()).files(hash)).unwrap();
+    let reading: Vec<u32> = rows
+        .iter()
+        .filter(|r| matches!(r.check, Some(FileCheck::Reading { .. })))
+        .map(|r| r.index)
+        .collect();
+    let drawn: Vec<u32> = rows
+        .iter()
+        .map(|r| r.index)
+        .filter(|i| {
+            let sel: &'static str = Box::leak(format!("ft-checking-{i}").into_boxed_str());
+            w.cx.debug_bounds(sel).is_some()
+        })
+        .collect();
+    (reading, drawn)
+}
+
+/// Issue #9 in Tablo: while a torrent's files are checked, the file being read carries the
+/// «checking» mark, and no other file does.
+#[gpui_kit::test]
+fn tablo_marks_the_file_being_checked(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    let hash = checked_from_the_start(&mut w);
+    column(&mut w, DetailsTab::Files, checking);
+    w.tick_until("the file being checked is marked", |w| {
+        let (reading, drawn) = check_marks(w, &hash);
+        reading == [0] && drawn == reading
+    });
+}
+
+/// Issue #9 in Classic: the same mark in the Files tab, and General names the file being read
+/// under the bars.
+#[gpui_kit::test]
+fn classic_marks_the_file_being_checked(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Classic);
+    let hash = checked_from_the_start(&mut w);
+    pane(&mut w, PaneTab::Files, checking);
+    w.tick_until("the file being checked is marked", |w| {
+        let (reading, drawn) = check_marks(w, &hash);
+        reading == [0] && drawn == reading
+    });
+    pane(&mut w, PaneTab::General, checking);
+    w.tick_until("General names the file", |w| w.drawn("pane-check-file"));
+}
+
 /// Issue #8 in Tablo: the files' lines follow the order chosen, and ↑↓ turns it round.
 #[gpui_kit::test]
 fn tablos_files_follow_their_order_and_turn_round(cx: &mut TestAppContext) {

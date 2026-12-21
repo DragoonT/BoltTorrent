@@ -1081,6 +1081,7 @@ fn torrent(t: &core::TorrentRow, content: &str) -> Torrent {
         web_seeds: t.web_seeds,
         auto_tmm: t.auto_tmm,
         info_hash_v2: t.info_hash_v2.clone(),
+        check: t.check.clone(),
         copy_marks: t
             .copy_marks
             .iter()
@@ -1310,6 +1311,7 @@ impl From<core::FileRow> for FileRow {
             index: v.index as u32,
             priority: v.priority.into(),
             folder: v.folder.map(|p| p.display().to_string()),
+            check: v.check,
         }
     }
 }
