@@ -3950,11 +3950,15 @@ impl Shared {
             };
             self.check_seed_paths(&seed, &meta)?;
             let mode = self.store.lock().settings.adding.remove_mode;
+            let originals = moves::journal::originals_without_copies(&self.data_dir, hash);
             if mode == crate::adding::RemoveMode::RecycleBin {
                 // Before the list changes, so the torrent stays there with its files.
                 crate::adding::ensure_recycle_bin(&seed.folder)?;
                 if let Some(split) = &seed.split {
                     crate::adding::ensure_recycle_bin(&split.folder)?;
+                }
+                for original in &originals {
+                    crate::adding::ensure_recycle_bin(original.parent().unwrap_or(original))?;
                 }
             }
             Some(placing::Deletion {
@@ -3962,6 +3966,7 @@ impl Shared {
                 meta,
                 mode,
                 attended,
+                originals,
             })
         } else {
             None
@@ -4038,7 +4043,7 @@ impl Shared {
             self.reserve_deletion(seed, &deletion.meta);
         }
         // An original a move of its files left goes by what is on the disk now.
-        self.hand_over_left(seed, deletion.is_some());
+        self.hand_over_left(seed, deletion);
     }
 
     async fn set_disk_guard_paused(

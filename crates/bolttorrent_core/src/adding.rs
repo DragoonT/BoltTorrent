@@ -628,6 +628,15 @@ pub(crate) fn delete(paths: &[PathBuf]) -> Vec<Kept> {
 /// Refuses the Recycle Bin for a folder on a drive without one, where Windows would delete the
 /// files for good without asking.
 pub(crate) fn ensure_recycle_bin(folder: &Path) -> anyhow::Result<()> {
+    #[cfg(test)]
+    if let Some(bin) = test_bin(folder) {
+        anyhow::ensure!(
+            bin.is_some(),
+            "{} is on a drive without a Recycle Bin (a test said so)",
+            folder.display()
+        );
+        return Ok(());
+    }
     #[cfg(windows)]
     anyhow::ensure!(
         has_recycle_bin(folder),
@@ -639,12 +648,55 @@ pub(crate) fn ensure_recycle_bin(folder: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Puts files into the Recycle Bin and returns the ones that stay. Where Windows cannot recycle
-/// a file (larger than the bin, or the bin set to delete at once), it asks before deleting it for
-/// good when somebody is there to answer (`ask`); else the file stays. Waits for Windows, and
-/// for the answer.
-#[cfg(windows)]
+/// Why a file stays that the Recycle Bin cannot take, now or later (`recycle`).
+pub(crate) const UNFIT: &str = "it does not fit into the Recycle Bin";
+
+/// Recycle Bins of folders in tests: what `recycle` takes from such a folder goes into the bin
+/// folder, at its path inside the folder; None: a drive without one (`ensure_recycle_bin`).
+#[cfg(test)]
+pub(crate) static TEST_BINS: parking_lot::Mutex<Vec<(PathBuf, Option<PathBuf>)>> =
+    parking_lot::Mutex::new(Vec::new());
+
+/// Where the Recycle Bin of a test puts `path` (`TEST_BINS`): None when no test set one for it,
+/// Some(None) on a drive without one.
+#[cfg(test)]
+fn test_bin(path: &Path) -> Option<Option<PathBuf>> {
+    let bins = TEST_BINS.lock();
+    let (root, bin) = bins
+        .iter()
+        .filter(|(root, _)| path.starts_with(root))
+        .max_by_key(|(root, _)| root.as_os_str().len())?;
+    let inside = path.strip_prefix(root).ok()?;
+    Some(bin.as_ref().map(|bin| bin.join(inside)))
+}
+
+/// Puts files into the Recycle Bin (the Trash on a Mac) and returns the ones that stay
+/// (`recycle_by_system`).
 pub(crate) fn recycle(paths: &[PathBuf], ask: bool) -> Vec<Kept> {
+    #[cfg(test)]
+    if paths.first().is_some_and(|p| test_bin(p).is_some()) {
+        use anyhow::Context as _;
+        let into = |path: &PathBuf| -> anyhow::Result<()> {
+            let to = test_bin(path).flatten().context("no Recycle Bin")?;
+            std::fs::create_dir_all(to.parent().context("no folder")?)?;
+            Ok(std::fs::rename(path, to)?)
+        };
+        let kept = paths.iter().filter(|p| std::fs::symlink_metadata(p).is_ok());
+        return kept
+            .filter_map(|path| into(path).err().map(|e| Kept {
+                path: path.clone(),
+                why: format!("{e:#}"),
+            }))
+            .collect();
+    }
+    recycle_by_system(paths, ask)
+}
+
+/// `recycle` by Windows. Where Windows cannot recycle a file (larger than the bin, or the bin
+/// set to delete at once), it asks before deleting it for good when somebody is there to answer
+/// (`ask`); else the file stays. Waits for Windows, and for the answer.
+#[cfg(windows)]
+fn recycle_by_system(paths: &[PathBuf], ask: bool) -> Vec<Kept> {
     if paths.is_empty() {
         return Vec::new();
     }
@@ -806,7 +858,7 @@ fn recycle_quietly(paths: &[PathBuf]) -> anyhow::Result<Vec<Kept>> {
         if capacity.is_none_or(|most| size >= most) {
             kept.push(Kept {
                 path: path.clone(),
-                why: "it does not fit into the Recycle Bin".to_owned(),
+                why: UNFIT.to_owned(),
             });
             continue;
         }
@@ -830,7 +882,7 @@ fn recycle_quietly(paths: &[PathBuf]) -> anyhow::Result<Vec<Kept>> {
                 path: path.clone(),
                 why: match recycled {
                     Err(e) if e.code() != windows::Win32::Foundation::E_ABORT => e.message(),
-                    _ => "it does not fit into the Recycle Bin".to_owned(),
+                    _ => UNFIT.to_owned(),
                 },
             });
         }
@@ -959,10 +1011,10 @@ mod keep_unrecyclable {
     }
 }
 
-/// Puts files into the Trash and returns the ones that stay: on a drive without one (a network
-/// share) macOS refuses, and nothing is deleted for good.
+/// `recycle` into the Trash: on a drive without one (a network share) macOS refuses, and
+/// nothing is deleted for good.
 #[cfg(target_os = "macos")]
-pub(crate) fn recycle(paths: &[PathBuf], _ask: bool) -> Vec<Kept> {
+fn recycle_by_system(paths: &[PathBuf], _ask: bool) -> Vec<Kept> {
     use objc2_foundation::{NSFileManager, NSString, NSURL};
     paths
         .iter()
@@ -985,7 +1037,7 @@ pub(crate) fn recycle(paths: &[PathBuf], _ask: bool) -> Vec<Kept> {
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
-pub(crate) fn recycle(paths: &[PathBuf], _ask: bool) -> Vec<Kept> {
+fn recycle_by_system(paths: &[PathBuf], _ask: bool) -> Vec<Kept> {
     let why = "The Recycle Bin is not available on this system";
     let kept = |p: &PathBuf| Kept {
         path: p.clone(),

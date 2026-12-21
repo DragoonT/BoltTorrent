@@ -348,6 +348,119 @@ async fn a_download_taken_off_the_list_leaves_no_original_behind() {
     }
 }
 
+/// A download taken off the list with its files into the Recycle Bin (a test's), the copy of a
+/// moved file deleted by hand before: its original is its data, and goes into the Recycle Bin as
+/// its files go, also when that is settled after a restart. One whose copy was there went with
+/// its files: it is a second copy, and goes for good. With the original on a drive without a
+/// Recycle Bin nothing is deleted and the download stays in the list, as with its own files.
+/// Before, such an original was deleted for good.
+#[tokio::test]
+async fn an_original_that_is_the_data_goes_into_the_recycle_bin() {
+    for (bin_for_it, copy_deleted, restart) in [
+        (true, true, false),
+        (true, true, true),
+        (true, false, false),
+        (false, true, false),
+        (false, false, false),
+    ] {
+        let case = format!("bin {bin_for_it}, copy deleted {copy_deleted}, restart {restart}");
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let bin = root.join("bin");
+        {
+            let mut bins = crate::adding::TEST_BINS.lock();
+            bins.push((root.to_owned(), Some(bin.clone())));
+            if !bin_for_it {
+                bins.push((root.join("inc"), None));
+            }
+        }
+        let (mut engine, hash) = a_left_original(root).await;
+        let mode = crate::adding::RemoveMode::RecycleBin;
+        engine.shared.store.lock().settings.adding.remove_mode = mode;
+        let (copy, original) = (root.join("in/m").join("b"), root.join("inc/m").join("b"));
+        if copy_deleted {
+            fs::remove_file(&copy).unwrap();
+        }
+        let removed = engine.remove(&hash, true).await;
+        if !bin_for_it && copy_deleted {
+            let error = format!("{:#}", removed.unwrap_err());
+            assert!(error.contains("without a Recycle Bin"), "{case}: {error}");
+            assert!(engine.shared.seed(&hash).is_ok(), "{case}: still in the list");
+            assert!(original.exists() && root.join("in/m").join("a").exists(), "{case}");
+            assert!(!bin.exists(), "{case}: nothing was deleted");
+            crate::adding::TEST_BINS.lock().retain(|(r, _)| !r.starts_with(root));
+            continue;
+        }
+        removed.unwrap();
+        if restart {
+            drop(engine);
+            engine = super::storage_tests::offline(root);
+        }
+        engine.shared.settle_left_now(&hash).await;
+        assert!(!original.exists(), "{case}");
+        let in_bin = |path: &str| bin.join(path).exists();
+        assert_eq!(in_bin("inc/m/b"), copy_deleted, "{case}: the data goes into the bin");
+        assert_eq!(in_bin("in/m/b"), !copy_deleted, "{case}: the copy went with its files");
+        assert!(in_bin("in/m/a") && in_bin("in/m/c"), "{case}");
+        let left: Vec<_> = fs::read_dir(engine.data_dir().join("moves"))
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert!(left.is_empty(), "{case}: nothing of the move is left: {left:?}");
+        crate::adding::TEST_BINS.lock().retain(|(r, _)| !r.starts_with(root));
+    }
+}
+
+/// The real Recycle Bin, with nobody there to answer: an original that is the download's data
+/// and does not fit into the bin is not deleted for good. It stays, named in the events. A
+/// sparse file of 8 TB takes no room and fits into no bin; nothing else of the download is on
+/// the disk, so nothing goes into the bin of who runs the test.
+#[cfg(windows)]
+#[tokio::test]
+async fn an_original_the_recycle_bin_cannot_take_stays() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (engine, hash) = super::storage_tests::kept_apart(root).await;
+    let (home, apart) = (root.join("in/m"), root.join("inc/m"));
+    let original = apart.join("b");
+    fs::remove_file(&original).unwrap();
+    let file = File::create_new(&original).unwrap();
+    librqbit::storage::filesystem::mark_file_sparse(&file);
+    file.set_len(8 << 40).unwrap();
+    drop(file);
+    let planned = [journal::Planned {
+        rel: "b".into(),
+        from: None,
+        file: Some(1),
+    }];
+    Journal::begin_with(engine.data_dir(), &hash, &apart, &home, &planned, Some([1].into()))
+        .unwrap();
+    // Copied to another drive and saved, the original held then; the copy and the download's
+    // other files were deleted by hand since.
+    engine
+        .shared
+        .edit_seed(&hash, |s| s.put_files(&[1].into(), &home))
+        .unwrap();
+    engine.shared.note_leftover(&hash);
+    for name in ["a", "c"] {
+        fs::remove_file(home.join(name)).unwrap();
+    }
+    let mode = crate::adding::RemoveMode::RecycleBin;
+    engine.shared.store.lock().settings.adding.remove_mode = mode;
+    engine.remove(&hash, true).await.unwrap();
+    engine.shared.settle_left_now(&hash).await;
+    assert!(original.exists(), "not deleted for good");
+    let named = original.display().to_string();
+    let told = engine.events().iter().any(|e| {
+        e.kind == EventKind::TorrentError
+            && e.text.contains(&named)
+            && e.text.contains(crate::adding::UNFIT)
+    });
+    assert!(told, "named in the events");
+    assert_eq!(fs::read_dir(engine.data_dir().join("moves")).unwrap().count(), 0);
+}
+
 #[tokio::test]
 async fn recovery_rejects_replaced_destination_and_unrelated_manifest_entries() {
     let (dir, engine, hash) = setup().await;

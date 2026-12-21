@@ -31,7 +31,8 @@ items into the signed update file. -->
   BoltTorrent says so in the download's details and in the events, with the path, and deletes it once it can
   ("Check again" tries at once); the other files keep moving meanwhile. If you remove the download from the list
   meanwhile, the old copy still goes once it can, also after a restart, when the moved file is in its place or was
-  deleted with the download; if it has to stay, the events say where it is.
+  deleted with the download; when the old copy is all that is left of the file, it goes the way the download's
+  files go (into the Recycle Bin if that is your choice). If it has to stay, the events say where it is.
 - Files you pick later in a download that is already in its folder download in the folder for unfinished downloads,
   when one is set, and join the others once the download is complete. The files it already has stay where they
   are: nothing is copied back.

@@ -252,6 +252,11 @@ enum Spare {
 pub(in crate::engine) struct Removed {
     pub(in crate::engine) name: String,
     pub(in crate::engine) files: bool,
+    /// The originals that were its data then (`originals_without_copies`), its files put into
+    /// the Recycle Bin: they go there too. Any other original deleted with its files is a
+    /// second copy of one that went, and goes for good.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(in crate::engine) recycle: Vec<PathBuf>,
 }
 
 /// The extension of the file `Removed` is kept in.
@@ -285,6 +290,36 @@ pub(in crate::engine) fn removed_of(data: &Path, hash: &str) -> Removed {
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .unwrap_or_default()
+}
+
+/// The originals the moves of single files of a download left (its manifest and those set
+/// aside) that are its data: their copies are not where the moves put them (deleted or moved by
+/// hand, or on a drive that is away). One that cannot be looked at counts as such.
+pub(in crate::engine) fn originals_without_copies(data: &Path, hash: &str) -> Vec<PathBuf> {
+    let own = read(&path_of(data, hash)).ok().filter(|j| j.files.is_some());
+    let left = left_records(data)
+        .into_iter()
+        .filter(|(of, _)| of == hash)
+        .filter_map(|(_, path)| read_left(&path).ok());
+    let mut found = Vec::new();
+    for journal in own.into_iter().chain(left) {
+        for (i, entry) in journal.entries.iter().enumerate() {
+            let src = journal.source(entry).join(&entry.rel);
+            let original = match Stamp::at(&src) {
+                Ok(Some(now)) => now.same_file(&entry.original),
+                Ok(None) => false,
+                Err(_) => true,
+            };
+            let copied = match Stamp::at(&journal.to.join(&entry.rel)) {
+                Ok(Some(copy)) => journal.our_copy(i, true, &copy).unwrap_or(false),
+                _ => false,
+            };
+            if original && !copied {
+                found.push(src);
+            }
+        }
+    }
+    found
 }
 
 /// `Removed` of a download goes with its last manifest.
@@ -576,13 +611,19 @@ impl Journal {
     /// the manifest, so that it is deleted later (`settle_saved`) and never left behind
     /// unaccounted for.
     pub(in crate::engine) fn drop_originals(&self) -> Vec<Kept> {
-        self.drop_originals_but(&HashMap::new(), false)
+        self.drop_originals_but(&HashMap::new(), None)
     }
 
-    /// `drop_originals` but for the entries in `spared` (`spared`, `spared_removed`). With
-    /// `deleted` (the download's files were deleted at the user's word) an original goes also
-    /// when its copy is not there any more, its drive there.
-    fn drop_originals_but(&self, spared: &HashMap<usize, Spare>, deleted: bool) -> Vec<Kept> {
+    /// `drop_originals` but for the entries in `spared` (`spared`, `spared_removed`). Of a
+    /// download taken off the list with its files (`removed`) an original goes also when its copy
+    /// is not there any more, its drive there; into the Recycle Bin when it was the download's
+    /// data and its files went there (`Removed::recycle`).
+    fn drop_originals_but(
+        &self,
+        spared: &HashMap<usize, Spare>,
+        removed: Option<&Removed>,
+    ) -> Vec<Kept> {
+        let deleted = removed.is_some_and(|r| r.files);
         let mut kept = Vec::new();
         for (i, entry) in self.entries.iter().enumerate() {
             let src = self.source(entry).join(&entry.rel);
@@ -625,6 +666,18 @@ impl Journal {
                     None => Ok(deleted && self.drive_is_back(true).is_ok()),
                 });
             match copy {
+                Ok(true) if removed.is_some_and(|r| r.recycle.contains(&src)) => {
+                    // Nobody may be there to answer: what the bin cannot take stays.
+                    let stays = crate::adding::recycle(std::slice::from_ref(&src), false).pop();
+                    if let Some(stays) = stays {
+                        let again = stays.why != crate::adding::UNFIT;
+                        kept.push(Kept {
+                            path: src,
+                            why: stays.why,
+                            again,
+                        });
+                    }
+                }
                 Ok(true) => match fs::remove_file(&src) {
                     Ok(()) => {}
                     Err(e) => {
@@ -714,7 +767,7 @@ impl Journal {
     /// set aside, out of the way of the same torrent added again.
     fn settle_removed(mut self, shared: &Shared) -> anyhow::Result<Settled> {
         let removed = removed_of(&shared.data_dir, &self.hash);
-        let kept = self.drop_originals_but(&self.spared_removed(shared), removed.files);
+        let kept = self.drop_originals_but(&self.spared_removed(shared), Some(&removed));
         if kept.iter().any(|k| k.again) {
             if self.path.extension().is_some_and(|x| x == "json") {
                 self.set_aside()?;
@@ -1188,7 +1241,7 @@ pub(in crate::engine) fn settle_saved(
         "The move of {} was not saved",
         seed.shown_name()
     );
-    let kept = journal.drop_originals_but(&journal.spared(shared, &seed), false);
+    let kept = journal.drop_originals_but(&journal.spared(shared, &seed), None);
     if !kept.iter().any(|k| k.again) {
         match journal.clear() {
             Ok(()) => return Ok(Settled { kept, ..Settled::default() }),
@@ -1247,6 +1300,24 @@ pub(in crate::engine) fn settle_left(shared: &Shared, path: &Path) -> anyhow::Re
         // Deleted by hand: nothing to do.
         return Ok(Settled::default());
     }
+    let journal = read_left(path)?;
+    let Ok(seed) = shared.seed(&journal.hash) else {
+        return journal.settle_removed(shared);
+    };
+    let kept = journal.drop_originals_but(&journal.spared(shared, &seed), None);
+    if kept.iter().any(|k| k.again) {
+        return Ok(Settled {
+            kept,
+            record: Some(journal.path),
+            removed: None,
+        });
+    }
+    journal.clear()?;
+    Ok(Settled { kept, ..Settled::default() })
+}
+
+/// A manifest set aside (`Journal::set_aside`).
+fn read_left(path: &Path) -> anyhow::Result<Journal> {
     let mut journal: Journal = serde_json::from_slice(&fs::read(path)?)
         .with_context(|| format!("Unreadable move manifest: {}", path.display()))?;
     ensure!(
@@ -1258,19 +1329,7 @@ pub(in crate::engine) fn settle_left(shared: &Shared, path: &Path) -> anyhow::Re
         path.display()
     );
     path.clone_into(&mut journal.path);
-    let Ok(seed) = shared.seed(&journal.hash) else {
-        return journal.settle_removed(shared);
-    };
-    let kept = journal.drop_originals_but(&journal.spared(shared, &seed), false);
-    if kept.iter().any(|k| k.again) {
-        return Ok(Settled {
-            kept,
-            record: Some(journal.path),
-            removed: None,
-        });
-    }
-    journal.clear()?;
-    Ok(Settled { kept, ..Settled::default() })
+    Ok(journal)
 }
 
 /// The folders of a move that could not be recovered: the old one, the new one.

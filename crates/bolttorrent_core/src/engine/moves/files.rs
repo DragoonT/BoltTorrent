@@ -552,14 +552,22 @@ impl Shared {
 
     /// A download taken off the list (the list without it is saved) while what a move of its
     /// files left waits to go: what is known of it is kept on record (`journal::hand_over`) and
-    /// it is tried at once, its originals going by what is on the disk. What its row said goes
-    /// with the row: the events say it again, with what is to be done now. Call with `op_lock`
-    /// held.
-    pub(in crate::engine) fn hand_over_left(&self, seed: &Seed, with_files: bool) {
+    /// it is tried at once, its originals going by what is on the disk; with its files
+    /// (`deletion`), those that are its data the way its files go. What its row said goes with
+    /// the row: the events say it again, with what is to be done now. Call with `op_lock` held.
+    pub(in crate::engine) fn hand_over_left(
+        &self,
+        seed: &Seed,
+        deletion: Option<&placing::Deletion>,
+    ) {
         let hash = seed.info_hash.as_str();
         let removed = Removed {
             name: seed.shown_name().to_owned(),
-            files: with_files,
+            files: deletion.is_some(),
+            recycle: deletion
+                .filter(|d| d.mode == crate::adding::RemoveMode::RecycleBin)
+                .map(|d| d.originals.clone())
+                .unwrap_or_default(),
         };
         match journal::hand_over(&self.data_dir, hash, &removed) {
             Ok(true) => {}

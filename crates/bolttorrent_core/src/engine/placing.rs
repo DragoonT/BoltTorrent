@@ -40,6 +40,10 @@ pub(super) struct Deletion {
     pub mode: RemoveMode,
     /// Somebody is there to answer a question of Windows.
     pub attended: bool,
+    /// The originals moves of its files left that are its data
+    /// (`journal::originals_without_copies`): they go as its files go, once they can
+    /// (`Shared::hand_over_left`).
+    pub originals: Vec<PathBuf>,
 }
 
 impl Deletion {
