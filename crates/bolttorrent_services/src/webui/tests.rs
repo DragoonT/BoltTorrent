@@ -948,17 +948,23 @@ async fn add_list_filter_sync_and_change_torrents() {
     let page = t.json("torrents/info?sort=name&limit=1&offset=1").await;
     assert_eq!(page.as_array().unwrap().len(), 1);
     assert_eq!(page[0]["name"], "beta.bin");
-    // stopping and starting them all, or the ones named; a hash nobody has is left out
-    for (call, hashes, running) in [
-        ("torrents/stop", "all".to_owned(), 0),
-        ("torrents/start", format!("{hash_b}|{}", "0".repeat(40)), 1),
-        ("torrents/start", "all".to_owned(), 2),
-        ("torrents/stop", hash_b.clone(), 1),
+    // stopping and starting them all, or the ones named; a hash nobody has is left out; each says
+    // why it is stopped (issue #39), in both answers (beta was added stopped)
+    for (call, hashes, running, reasons) in [
+        ("torrents/stop", "all".to_owned(), 0, ["pause_all", "user"]),
+        ("torrents/start", format!("{hash_b}|{}", "0".repeat(40)), 1, ["pause_all", ""]),
+        ("torrents/start", "all".to_owned(), 2, ["", ""]),
+        ("torrents/stop", hash_b.clone(), 1, ["", "user"]),
     ] {
         let (status, body) = t.post(call, &[("hashes", &hashes)]).await;
         assert_eq!(status, 200, "{call} {hashes}: {body}");
         let now = t.json("torrents/info?filter=running").await;
         assert_eq!(now.as_array().unwrap().len(), running, "{call} {hashes}");
+        let (list, main) = (t.json("torrents/info?sort=name").await, t.json("sync/maindata").await);
+        for (i, hash) in [&hash_a, &hash_b].into_iter().enumerate() {
+            assert_eq!(list[i]["stop_reason"], reasons[i], "{call} {hashes}: {hash}");
+            assert_eq!(main["torrents"][hash]["stop_reason"], reasons[i], "{call} {hashes}");
+        }
     }
     let by_hash = t.json(&format!("torrents/info?hashes={hash_b}")).await;
     assert_eq!(by_hash.as_array().unwrap().len(), 1);

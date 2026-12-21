@@ -98,6 +98,8 @@ items into the signed update file. -->
   it waits). The built-in web page shows both beside the state.
 - Tablo and Classic say in the list and the details how much of a download still waits for its check, such as
   “1.9 GB waiting for check”, or how far that check is. “Check first” works for it too.
+- The Web API's torrent list has `stop_reason` beside qBittorrent's `state`: one word for why a torrent is stopped, such
+  as `limit`, `user` or `low_disk`.
 
 ### Fixed
 

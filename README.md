@@ -578,6 +578,22 @@ priority above 0 downloads it again.
 `disabled`), `trackers_working` and `tracker_msg`. One working tracker is enough for `working`. The message
 shows a warning from a working tracker or, if all failed, the first error.
 
+The same two answers have `stop_reason` beside qBittorrent's `state`, one word for why a torrent is stopped:
+
+| `stop_reason` | The torrent |
+| --- | --- |
+| `limit` | reached its share limit (`max_ratio`, `max_seeding_time` or `max_inactive_seeding_time`) |
+| `user` | was paused by hand |
+| `pause_all` | was paused together with all the others |
+| `session` | waits for the paused session |
+| `low_disk` | has too little free space on its disk |
+| `partial_files` | has only part of its files in the folder chosen for it |
+| `queue` | waits its turn in the queue |
+
+It is empty for any other torrent. `torrents/start` never asks a question. A torrent named in `hashes` that stopped
+at its limit seeds on without limits, unless the same call also starts a paused one. `hashes=all` leaves torrents at
+their limits stopped.
+
 `log/main` with `hash` (a torrent's info hash), `peer` (`ip:port`, or an address alone for all its ports), or both
 returns that torrent's or peer's log instead of the application log. The entries keep qBittorrent's fields and add
 `bolt_topic` (`tracker`, `dht`, `peer`, `ban`, `piece` or `torrent`), `bolt_peer` and `bolt_hash`. They hold tracker

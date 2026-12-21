@@ -176,6 +176,25 @@ pub fn state_name(t: &TorrentRow) -> &'static str {
     }
 }
 
+/// BoltTorrent's own `stop_reason` (issue #39): why a torrent that stands does. qBittorrent's
+/// `stoppedUP` is both one its person stopped and one that reached its share limit. Empty while
+/// it runs, waits for its network or a check, or is in error (`state` and `error` say those).
+pub fn stop_reason(t: &TorrentRow) -> &'static str {
+    if !matches!(t.state, SeedState::Paused | SeedState::Done | SeedState::Queued) {
+        return "";
+    }
+    match t.pause_reason {
+        Some(PauseReason::Ratio) => "limit",
+        Some(PauseReason::Queue) => "queue",
+        Some(PauseReason::DiskGuard) => "low_disk",
+        Some(PauseReason::Session) => "session",
+        Some(PauseReason::Manual) if t.found_part.is_some() => "partial_files",
+        Some(PauseReason::Manual) if t.paused_with_all => "pause_all",
+        Some(PauseReason::Manual) => "user",
+        None => "",
+    }
+}
+
 fn limit_choice_f(c: LimitChoice<f32>) -> f64 {
     match c {
         LimitChoice::Global => -2.0,
@@ -512,6 +531,7 @@ pub fn torrent_json(
         })),
     );
     put("state", json!(state));
+    put("stop_reason", json!(stop_reason(t)));
     put("super_seeding", json!(t.super_seeding));
     put("tags", json!(t.tags.join(", ")));
     put("time_active", json!(time_active));
@@ -748,6 +768,37 @@ mod tests {
         assert_eq!(state_name(&e), "missingFiles");
         e.error = Some("hash mismatch".into());
         assert_eq!(state_name(&e), "error");
+    }
+
+    /// Issue #39: `stop_reason` says why a torrent stands, a word of its own for each cause;
+    /// qBittorrent's `state` stays what it was (`stoppedUP` for all of these).
+    #[test]
+    fn a_stopped_torrent_says_why_beside_its_state() {
+        let info = StaticInfo::default();
+        let said = |t: &TorrentRow| {
+            let m = torrent_json(t, &info, 0, 0, 0);
+            (m["state"].as_str().unwrap().to_owned(), m["stop_reason"].as_str().unwrap().to_owned())
+        };
+        let stopped = |state, reason| {
+            let mut t = row(state);
+            (t.finished, t.pause_reason) = (true, Some(reason));
+            t
+        };
+        let up = |word: &str| ("stoppedUP".to_owned(), word.to_owned());
+        assert_eq!(said(&stopped(SeedState::Done, PauseReason::Ratio)), up("limit"));
+        assert_eq!(said(&stopped(SeedState::Paused, PauseReason::DiskGuard)), up("low_disk"));
+        assert_eq!(said(&stopped(SeedState::Paused, PauseReason::Session)), up("session"));
+        let mut t = stopped(SeedState::Paused, PauseReason::Manual);
+        assert_eq!(said(&t), up("user"));
+        t.paused_with_all = true;
+        assert_eq!(said(&t), up("pause_all"));
+        t.found_part = Some(Default::default());
+        assert_eq!(said(&t), up("partial_files"));
+        let queued = stopped(SeedState::Queued, PauseReason::Queue);
+        assert_eq!(said(&queued), ("queuedUP".to_owned(), "queue".to_owned()));
+        // Running, or in error with the reason that had held it: `state` says what it is.
+        assert_eq!(said(&row(SeedState::Seeding)).1, "");
+        assert_eq!(said(&stopped(SeedState::Error, PauseReason::Manual)).1, "");
     }
 
     /// Waiting to be loaded at a start and waiting for a check are both qBittorrent's
