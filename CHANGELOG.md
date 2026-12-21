@@ -128,6 +128,8 @@ items into the signed update file. -->
   name puts the torrent's own name back.
 - The add dialog shows which files are already in the chosen folder. Those of another size are marked, because the
   download will overwrite them.
+- When you rename a file in a torrent's Files tab, only the name before the extension is selected, so typing keeps
+  the extension.
 
 ### Fixed
 
