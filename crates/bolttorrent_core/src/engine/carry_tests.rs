@@ -27,6 +27,7 @@ fn a_copy_names_every_setting() {
     }
     assert_eq!(at_default, ["incomplete_suffix", "move_completed_files"]);
     assert!(map["adding"].get("save_path").is_none());
+    assert!(map["net"].get("announce_ip").is_none());
 }
 
 #[test]
@@ -55,9 +56,10 @@ fn settings_come_over_and_the_computers_own_stay() {
     };
     here.adding.save_path = Some(std::env::temp_dir());
     here.net.add_trackers = "udp://tracker.example:80/announce".to_owned();
+    here.net.announce_ip = "203.0.113.5".to_owned();
     let (map, at_default) = parse(&there);
     let next = settings_in(map.clone(), &at_default, &here).unwrap();
-    let want = EngineSettings {
+    let mut want = EngineSettings {
         air_adapter: here.air_adapter.clone(),
         intake_adapter: None,
         air_port: Some(4444),
@@ -67,6 +69,7 @@ fn settings_come_over_and_the_computers_own_stay() {
         adding: here.adding.clone(),
         ..there.clone()
     };
+    want.net.announce_ip.clone_from(&here.net.announce_ip);
     assert_eq!(next, want);
 
     // What the copy does not know at all stays as it is here: it was made before it existed.
@@ -103,6 +106,9 @@ fn a_group_of_another_shape_is_taken_whole() {
     let mut now = serde_json::json!({"a": {"x": 1, "y": 2}, "mode": {"fixed": 5}});
     overlay(&mut now, serde_json::json!({"a": {"y": 3}, "mode": {"percent": 10}}));
     assert_eq!(now, serde_json::json!({"a": {"x": 1, "y": 3}, "mode": {"percent": 10}}));
+    // One made by a newer version has settings unknown here: the ones it lacks still stay.
+    overlay(&mut now, serde_json::json!({"a": {"x": 7, "new": true}}));
+    assert_eq!(now["a"], serde_json::json!({"x": 7, "y": 3, "new": true}));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

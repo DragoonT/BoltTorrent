@@ -3,6 +3,7 @@
 mod achievements;
 mod alerts;
 mod automation;
+mod backup;
 pub mod behaviour;
 pub mod log_file;
 mod commands;
@@ -56,6 +57,10 @@ pub use achievements::{
     Award, AwardGroup, AwardRule, AwardState, Book, Facts, Metric, Observed, RULES, Tier, Unit,
 };
 pub use alerts::{Alerts, Mail, MailSecurity};
+pub use backup::{
+    BackupChange, BackupDone, BackupLook, BackupMade, BackupNote, BackupPart, BackupParts,
+    BackupService, BackupSource, BackupTake, FolderGap, FolderOf,
+};
 pub use commands::TorrentExport;
 pub use logs::{LogLine, Logging};
 pub use notify::{APP_ID, ICON_PNG, check_program, program_warning, set_notification_localizer};
@@ -75,7 +80,7 @@ pub use rss::{
     FOLDER_SEP, FeedOp, MAX_MAX_ARTICLES, PreviewItem, RssOptions, clean_folder, rule_preview,
     validate_expr,
 };
-pub use rss::{NO_FEEDS, RssFeed, RssItem, Rule, validate_pattern};
+pub use rss::{NO_FEEDS, RssCarried, RssFeed, RssItem, Rule, validate_pattern};
 pub use rss_match::{
     DEFAULT_SMART_FILTERS, matches_episode_filter, valid_episode_filter, validate_smart_filters,
 };
@@ -114,6 +119,8 @@ pub enum ServiceEvent {
     },
     ShowRequested,
     AppSettingsChanged,
+    /// A copy of the settings was brought in: the window's own keys of `window.json` changed too.
+    SettingsImported,
     ExitRequested,
     /// Every achievement, when an unlock or a progress changed.
     Achievements(Vec<AwardState>),

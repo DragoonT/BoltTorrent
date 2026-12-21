@@ -45,6 +45,9 @@ use std::{
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
+pub(crate) use api::all_tags;
+pub(crate) use settings::address_choices;
+
 use crate::state::AppState;
 
 pub use search::{
@@ -513,6 +516,19 @@ impl Change {
             });
         rt.spawn(fut);
     }
+}
+
+/// Puts `next` in place of the settings (a copy brought in, `backup`): refused like an edit when
+/// the listener would not work with them. It switches a moment later, as after a WebAPI call.
+pub(crate) async fn replace(state: &Arc<AppState>, next: WebUiSettings) -> anyhow::Result<()> {
+    let change = prepare(state, Origin::Api, |cur| {
+        *cur = next;
+        Ok(())
+    })
+    .await?;
+    change.save()?;
+    change.switch_later(Duration::from_millis(300));
+    Ok(())
 }
 
 /// Turns the Web UI on or off to match its settings. Errors are kept in the status for Settings.

@@ -12,7 +12,8 @@ bolttorrent-winint = { path = "../bolttorrent_winint" }
 tokio = { workspace = true, features = ["rt-multi-thread", "time", "sync", "macros", "net", "io-util", "process"] }
 anyhow.workspace = true
 serde = { workspace = true, features = ["derive"] }
-serde_json.workspace = true
+# `raw_value`: the parts of a copy of the settings are checked as they are written (`backup`).
+serde_json = { workspace = true, features = ["raw_value"] }
 parking_lot.workspace = true
 tracing.workspace = true
 tracing-subscriber = { workspace = true, features = ["std", "registry", "env-filter"] }

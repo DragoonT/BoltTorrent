@@ -18,6 +18,9 @@ use bolttorrent_core::{AddRequest, ContentLayout, EngineSettings, Kind, Source};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{Notify, watch};
 
+mod carry;
+pub use carry::{RssCarried, RssCarry};
+
 use crate::{
     feed::{self, ParsedFeed},
     files::{self, now_unix},

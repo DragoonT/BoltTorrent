@@ -35,6 +35,11 @@ pub const OWN_SETTINGS: [&str; 8] = [
     "categories",
 ];
 
+/// The same inside a group: the window's download folder, which travels with the window's
+/// settings, and the address of this computer told to trackers.
+const OWN_IN_GROUPS: [(&str, &[&str]); 2] =
+    [("adding", &["save_path"]), ("net", &["announce_ip", "announce_port"])];
+
 /// How many torrents of a copy go into the list between two looks at the lock.
 const BATCH: usize = 64;
 
@@ -79,21 +84,26 @@ pub fn settings_out(s: &EngineSettings) -> anyhow::Result<(Map<String, Value>, V
         .filter(|f| !out.contains_key(*f) && !OWN_SETTINGS.contains(f))
         .collect();
     out.retain(|k, _| !OWN_SETTINGS.contains(&k.as_str()));
-    if let Some(adding) = out.get_mut("adding").and_then(Value::as_object_mut) {
-        // The window's download folder, which travels with the window's settings.
-        adding.remove("save_path");
+    for (group, names) in OWN_IN_GROUPS {
+        if let Some(group) = out.get_mut(group).and_then(Value::as_object_mut) {
+            group.retain(|k, _| !names.contains(&k.as_str()));
+        }
     }
     Ok((out, at_default))
 }
 
 /// `next` laid over `now`: groups key by key, so a setting the copy does not know keeps its value
-/// here; anything else, and a group of another shape, as it is in `next`.
+/// here; anything else, and a group with nothing in common (another choice of an enum), as it is
+/// in `next`.
 pub fn overlay(now: &mut Value, next: Value) {
     match (now, next) {
-        (Value::Object(n), Value::Object(x)) if x.keys().all(|k| n.contains_key(k)) => {
+        (Value::Object(n), Value::Object(x)) if x.keys().any(|k| n.contains_key(k)) => {
             for (k, v) in x {
-                if let Some(slot) = n.get_mut(&k) {
-                    overlay(slot, v);
+                match n.get_mut(&k) {
+                    Some(slot) => overlay(slot, v),
+                    None => {
+                        n.insert(k, v);
+                    }
                 }
             }
         }
@@ -141,6 +151,8 @@ fn keep_own(mut next: EngineSettings, here: &EngineSettings) -> EngineSettings {
     next.speed_mode = here.speed_mode;
     next.categories.clone_from(&here.categories);
     next.adding.save_path.clone_from(&here.adding.save_path);
+    next.net.announce_ip.clone_from(&here.net.announce_ip);
+    next.net.announce_port = here.net.announce_port;
     next
 }
 
@@ -301,6 +313,35 @@ impl Returning {
         match self.seed.root(self.meta.multi_file) {
             Root::None => &self.seed.folder,
             _ => self.seed.folder.parent().unwrap_or(&self.seed.folder),
+        }
+    }
+
+    /// Its files are in a folder of its own, the last part of its place.
+    pub fn has_own_folder(&self) -> bool {
+        self.seed.root(self.meta.multi_file) != Root::None
+    }
+
+    /// Puts it into its own folder `name` inside the folder it is in now.
+    pub fn put_into_own(&mut self, name: &str) -> anyhow::Result<()> {
+        crate::preflight::validate_component(name)?;
+        self.seed.folder.push(name);
+        Ok(())
+    }
+
+    /// Its folders as `place` names them. One that is not a full path leaves them as they are.
+    pub fn place(&mut self, place: impl Fn(&Path) -> PathBuf) {
+        let folder = |p: &mut PathBuf| {
+            let next = place(p);
+            if next.is_absolute() {
+                *p = next;
+            }
+        };
+        folder(&mut self.seed.folder);
+        if let Some(split) = &mut self.seed.split {
+            folder(&mut split.folder);
+        }
+        if let Some(target) = &mut self.seed.final_folder {
+            folder(target);
         }
     }
 
