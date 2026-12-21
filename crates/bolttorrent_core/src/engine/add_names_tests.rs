@@ -53,6 +53,8 @@ async fn names_that_cannot_be_are_refused_and_nothing_is_added() {
     let root = dir.path();
     let engine = offline(root);
     for bad in [
+        // Reserved by Windows; a name like any other on a Mac.
+        #[cfg(windows)]
         renamed([(0, "CON")]),
         renamed([(0, "end.")]),
         renamed([(0, "x.!qB")]),

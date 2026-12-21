@@ -380,9 +380,12 @@ mod tests {
     #[test]
     fn a_name_that_cannot_be_leaves_everything_as_it_was() {
         let mut n = sample();
-        for bad in ["", " ", ".", "..", "x/y", "x\\y", "a:b", "end.", "end ", "NUL.txt", "x.!qB"] {
+        for bad in ["", " ", ".", "..", "x/y", "x\\y", "a:b", "end.", "end ", "x.!qB"] {
             assert!(n.rename(&path("a.mkv"), bad).is_err(), "{bad:?}");
         }
+        // Reserved by Windows; a name like any other on a Mac.
+        #[cfg(windows)]
+        assert!(n.rename(&path("a.mkv"), "NUL.txt").is_err());
         let taken = n.rename(&path("a.mkv"), "A.NFO").unwrap_err().to_string();
         assert_eq!(taken, "The torrent already has a file named \"a.nfo\"");
         let folder = n.rename(&path("a.mkv"), "sample").unwrap_err().to_string();
