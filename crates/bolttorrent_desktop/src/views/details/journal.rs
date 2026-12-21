@@ -11,7 +11,8 @@ use std::{cell::Cell, rc::Rc};
 use chrono::{Datelike as _, NaiveDate};
 use gpui_kit::{
     AnyElement, Context, FontWeight, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, Styled as _, canvas, div, point, prelude::FluentBuilder as _, px,
+    ParentElement as _, SharedString, Styled as _, canvas, div, point, prelude::FluentBuilder as _,
+    px,
 };
 
 use crate::{
@@ -279,7 +280,7 @@ impl DetailsView {
         let today = local(unix_now()).date_naive();
         let mut body = div().flex().flex_col().px(px(16.)).pt(px(12.)).pb(px(16.));
         if let Some(upto) = list.iter().map(|e| e.at).max() {
-            let hash = t.info_hash.clone();
+            let (hash, n) = (t.info_hash.clone(), list.len());
             body = body.child(div().flex().justify_end().child(clear_all(
                 "journal-clear-all",
                 L("Clear all", "Очистить всё"),
@@ -293,7 +294,7 @@ impl DetailsView {
                 ),
                 self.model.clone(),
                 Rc::new(move |m: &mut AppModel, cx: &mut Context<AppModel>| {
-                    m.clear_journal_upto(&hash, upto, cx)
+                    m.clear_journal_upto(&hash, upto, n, cx)
                 }),
                 p,
             )));
@@ -317,8 +318,11 @@ impl DetailsView {
             for (k, e) in list[i..j].iter().enumerate() {
                 let last = i + k + 1 == j;
                 let here = lit == Some(i + k);
+                // Its bin shows under the pointer over the entry.
+                let row = SharedString::from(format!("journal-row-{}", i + k));
                 body = body.child(
                     div()
+                        .group(row.clone())
                         .relative()
                         .flex()
                         .items_start()
@@ -361,6 +365,7 @@ impl DetailsView {
                             let (hash, key) = (t.info_hash.clone(), e.key);
                             clear_row(
                                 format!("journal-clear-{}", i + k),
+                                row,
                                 self.model.clone(),
                                 move |m, cx| m.clear_journal_entry(&hash, key, cx),
                                 p,

@@ -426,6 +426,16 @@ fn power_message(action: AfterDone, seconds: u64) -> String {
     }
 }
 
+/// The toast of a clear of a journal: how many entries left the list.
+fn cleared_text(n: usize) -> String {
+    match (lang(), n) {
+        (Lang::En, 1) => "Entry cleared".to_owned(),
+        (Lang::Ru, 1) => "Запись убрана".to_owned(),
+        (Lang::En, n) => format!("Entries cleared: {n}"),
+        (Lang::Ru, n) => format!("Убрано записей: {n}"),
+    }
+}
+
 /// What the window can be asked to show at start: the demo address options of the React window
 /// (`#mode=intake&open=details&pick=arch&tab=5`) as command-line flags.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1317,7 +1327,7 @@ impl AppModel {
     /// Clears rows of the engine's journal (`EngineEvent::id`, the ones shown when the user
     /// asked) from the lists: the window's Events, the side's journal, the torrents' «Журнал».
     /// Nothing is deleted: the charts, Health, «Что починить» and the awards go on counting
-    /// them.
+    /// them, and «Отменить» in the toast brings the rows back.
     pub fn hide_events(&mut self, ids: Vec<u64>, cx: &mut Context<Self>) {
         self.set_events_hidden(ids, true, cx);
     }
@@ -1327,21 +1337,32 @@ impl AppModel {
             return;
         }
         let call = self.backend.hide_events(ids.clone(), hidden);
-        let task = self.act(
-            L("Couldn't clear the journal", "Не удалось очистить журнал"),
-            call,
-            cx,
-        );
+        let what = if hidden {
+            L("Couldn't clear the journal", "Не удалось очистить журнал")
+        } else {
+            L("Couldn't bring the entries back", "Не удалось вернуть записи")
+        };
+        let task = self.act(what, call, cx);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let Some(rev) = task.await else { return };
             let _ = this.update(cx, |m, cx| {
                 // At once, as the engine wrote it; a read that started before is dropped.
-                let ids: HashSet<u64> = ids.into_iter().collect();
-                for e in m.events.iter_mut().filter(|e| ids.contains(&e.id)) {
+                let set: HashSet<u64> = ids.iter().copied().collect();
+                for e in m.events.iter_mut().filter(|e| set.contains(&e.id)) {
                     e.hidden = hidden;
                 }
                 m.journal_rev = m.journal_rev.max(rev);
                 m.refresh_events(rev, cx);
+                if hidden {
+                    let n = ids.len();
+                    let undo = ToastAction {
+                        label: L("Undo", "Отменить").to_owned(),
+                        run: Rc::new(move |m: &mut AppModel, cx: &mut Context<AppModel>| {
+                            m.set_events_hidden(ids.clone(), false, cx)
+                        }),
+                    };
+                    m.toast(cleared_text(n), ToastTone::Info, Some(8), Some(undo), cx);
+                }
                 cx.notify();
             });
         })
@@ -1350,40 +1371,59 @@ impl AppModel {
 
     /// Clears one entry of a torrent's «Журнал» from that tab (`prefs::JournalCleared`).
     pub fn clear_journal_entry(&mut self, hash: &str, key: JournalKey, cx: &mut Context<Self>) {
-        self.change_journal_cleared(hash, |c| c.rows.push(key), cx);
+        self.change_journal_cleared(hash, |c| c.rows.push(key), 1, cx);
     }
 
-    /// «Очистить всё» of a torrent's «Журнал»: every entry up to `upto` (the newest one shown)
-    /// leaves that tab; the ones that come later show.
-    pub fn clear_journal_upto(&mut self, hash: &str, upto: u64, cx: &mut Context<Self>) {
+    /// «Очистить всё» of a torrent's «Журнал»: every entry up to `upto` (the newest one shown,
+    /// `n` of them) leaves that tab; the ones that come later show.
+    pub fn clear_journal_upto(
+        &mut self,
+        hash: &str,
+        upto: u64,
+        n: usize,
+        cx: &mut Context<Self>,
+    ) {
         self.change_journal_cleared(
             hash,
             |c| c.upto = Some(c.upto.map_or(upto, |u| u.max(upto))),
+            n,
             cx,
         );
     }
 
+    /// `change` to what is cleared from `hash`'s «Журнал», `n` entries, with «Отменить» in the
+    /// toast: it puts back what was cleared before.
     fn change_journal_cleared(
         &mut self,
         hash: &str,
         change: impl FnOnce(&mut JournalCleared),
+        n: usize,
         cx: &mut Context<Self>,
     ) {
         let Some(added) = self.torrent(hash).map(|t| t.added_unix) else {
             return;
         };
-        let mut now = self
+        let was = self
             .prefs
             .journal_cleared
             .get(hash)
             .filter(|c| c.added == added)
-            .cloned()
-            .unwrap_or(JournalCleared {
-                added,
-                ..Default::default()
-            });
+            .cloned();
+        let mut now = was.clone().unwrap_or(JournalCleared {
+            added,
+            ..Default::default()
+        });
         change(&mut now);
-        self.keep_journal_cleared(hash, Some(now), cx);
+        if self.keep_journal_cleared(hash, Some(now), cx) {
+            let hash = hash.to_owned();
+            let undo = ToastAction {
+                label: L("Undo", "Отменить").to_owned(),
+                run: Rc::new(move |m: &mut AppModel, cx: &mut Context<AppModel>| {
+                    m.keep_journal_cleared(&hash, was.clone(), cx);
+                }),
+            };
+            self.toast(cleared_text(n), ToastTone::Info, Some(8), Some(undo), cx);
+        }
     }
 
     /// Writes what is cleared from the torrents' «Журнал», `hash`'s set to `cleared`. What no

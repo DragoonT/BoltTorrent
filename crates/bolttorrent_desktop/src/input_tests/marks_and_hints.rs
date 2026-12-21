@@ -97,6 +97,16 @@ fn events_shown(m: &AppModel) -> Vec<u64> {
     m.events.iter().filter(|e| !e.hidden).map(|e| e.id).collect()
 }
 
+/// The newest toast that offers to undo something.
+fn last_undo(m: &AppModel) -> u64 {
+    m.toasts
+        .iter()
+        .rev()
+        .find(|t| t.action.is_some())
+        .map(|t| t.id)
+        .expect("a toast offers «Отменить»")
+}
+
 /// What a torrent's «Журнал» shows now.
 fn journal_shown(m: &AppModel, hash: &str) -> Vec<JournalKey> {
     let t = m.torrent(hash).expect("the torrent is there");
@@ -130,6 +140,10 @@ fn clear_one_event_then_cancel_and_confirm_clear_all(cx: &mut TestAppContext) {
     w.click_at("events-clear-0");
     w.wait(|m| shown(m, &[first]) == 0);
     assert_eq!(w.read(|m| shown(m, rest)), rest.len());
+    // «Отменить» in the toast brings it back.
+    let undo = w.read(last_undo);
+    w.update_model(|m, cx| m.run_toast_action(undo, cx));
+    w.wait(|m| shown(m, &[first]) == 1);
     w.click_at("events-clear-all");
     w.click_at("confirm-cancel");
     assert_eq!(w.read(|m| shown(m, rest)), rest.len());
@@ -172,6 +186,9 @@ fn clearing_a_torrent_journal_keeps_events_and_other_journals(cx: &mut TestAppCo
     w.click_at("journal-clear-0");
     w.wait(|m| still(m, &a, &mine[..1]) == 0);
     assert_eq!(w.read(|m| still(m, &a, &mine[1..])), mine.len() - 1);
+    let undo = w.read(last_undo);
+    w.update_model(|m, cx| m.run_toast_action(undo, cx));
+    w.wait(|m| still(m, &a, &mine[..1]) == 1);
     w.click_at("journal-clear-all");
     w.click_at("confirm-ok");
     w.wait(|m| still(m, &a, &mine) == 0);

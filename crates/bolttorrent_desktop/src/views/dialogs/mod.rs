@@ -288,9 +288,12 @@ pub fn scroll_thumb(handle: &gpui_kit::ScrollHandle, color: Hsla) -> Option<Div>
 }
 
 /// The bin at the end of a row of a journal (`id`, also its debug selector): `run` clears the
-/// row, which only leaves the list (`AppModel::hide_events`, `AppModel::clear_journal_entry`).
+/// row, which only leaves the list (`AppModel::hide_events`, `AppModel::clear_journal_entry`),
+/// with «Отменить» in the toast. It shows under the pointer over its row (the group `row`) or
+/// with the keys on it: a bin on every line crowded the words and invited a stray click.
 pub fn clear_row(
     id: String,
+    row: SharedString,
     model: Entity<AppModel>,
     run: impl Fn(&mut AppModel, &mut Context<AppModel>) + 'static,
     p: &Palette,
@@ -306,8 +309,16 @@ pub fn clear_row(
         p,
     )
     .debug_selector(move || id)
+    .opacity(0.)
+    .group_hover(row, |s| s.opacity(1.))
+    .focus(|s| s.opacity(1.))
     .tooltip(tip(L("Clear entry", "Убрать запись")))
-    .on_click(move |_, _, cx| model.update(cx, |m, cx| run(m, cx)))
+    .on_click(move |ev: &gpui_kit::ClickEvent, _, cx| {
+        // The second click of a double one lands on the row that moved up into this place.
+        if ev.click_count() < 2 {
+            model.update(cx, |m, cx| run(m, cx));
+        }
+    })
 }
 
 /// «Очистить всё» of a journal: asks `question` first, with what clearing does and does not do

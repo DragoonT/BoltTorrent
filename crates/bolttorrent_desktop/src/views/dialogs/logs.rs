@@ -334,9 +334,12 @@ impl LogsView {
                 Some(Kind::Intake) => L("Downloads", "Загрузки"),
                 None => "",
             };
+            // Its bin shows under the pointer over the row.
+            let row = SharedString::from(format!("ev-row-{i}"));
             rows = rows.child(
                 div()
                     .id(("ev", i))
+                    .group(row.clone())
                     .flex()
                     .items_start()
                     .gap(px(10.))
@@ -407,6 +410,7 @@ impl LogsView {
                         let id = e.id;
                         super::clear_row(
                             format!("events-clear-{i}"),
+                            row,
                             self.model.clone(),
                             move |m, cx| m.hide_events(vec![id], cx),
                             p,
