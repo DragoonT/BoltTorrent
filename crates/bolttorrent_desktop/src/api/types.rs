@@ -76,19 +76,7 @@ pub enum ContentHint {
     Other,
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct Tracker {
-    /// Host only: the full URL carries a personal key.
-    pub host: String,
-    pub seeders: Option<u32>,
-    pub leechers: Option<u32>,
-    pub last_ok_secs: Option<u64>,
-    pub next_announce_secs: Option<u64>,
-    pub error: Option<String>,
-    pub contacted: bool,
-    /// The tracker's warning message on its last successful answer.
-    pub warning: Option<String>,
-}
+pub use bolttorrent_core::status::TrackerRow as Tracker;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Peer {

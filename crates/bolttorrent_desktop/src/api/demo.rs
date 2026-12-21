@@ -275,6 +275,7 @@ fn trackers_for(r: &mut Rng, private: bool, n: usize, broken: bool) -> Vec<Track
                         "tracker timed out after 20 s".to_owned()
                     }),
                     contacted: true,
+                    updating: false,
                     warning: None,
                 }
             } else {
@@ -290,6 +291,7 @@ fn trackers_for(r: &mut Rng, private: bool, n: usize, broken: bool) -> Vec<Track
                     next_announce_secs: Some(next as u64),
                     error: None,
                     contacted: true,
+                    updating: false,
                     // A tracker that answers with a warning (the tracker filter's "Warning").
                     warning: (host == "bt2.example.org")
                         .then(|| "Please update your client to the latest version".to_owned()),

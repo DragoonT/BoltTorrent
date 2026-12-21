@@ -782,6 +782,7 @@ fn trackers(ctx: &Ctx) -> ApiResult {
         let host = bolttorrent_core::status::host_of(&row.url);
         let live = t.trackers.iter().find(|x| x.host == host);
         let status = match live {
+            Some(l) if l.updating => 3,
             Some(l) if l.error.is_some() => 4,
             Some(l) if l.contacted => 2,
             _ => 1,

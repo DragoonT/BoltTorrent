@@ -40,6 +40,7 @@ pub struct TrackerDto {
     next_announce_secs: Option<u64>,
     error: Option<String>,
     contacted: bool,
+    updating: bool,
 }
 
 #[derive(Serialize, Clone)]
@@ -275,6 +276,7 @@ pub fn torrent(t: &TorrentRow, content: &'static str) -> TorrentDto {
                 next_announce_secs: x.next_announce_secs,
                 error: x.error.clone(),
                 contacted: x.contacted,
+                updating: x.updating,
             })
             .collect(),
         added_unix: t.added_unix,

@@ -1203,6 +1203,7 @@ mod tests {
                                     next_announce_secs: Some(1700 - secs),
                                     error: None,
                                     contacted: true,
+                                    updating: false,
                                     warning: None,
                                 }];
                             }

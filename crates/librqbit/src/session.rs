@@ -2920,6 +2920,22 @@ impl PeerRxTorrentInfo {
 }
 
 impl tracker_comms::TorrentStatsProvider for PeerRxTorrentInfo {
+    fn tracker_request(&self, tracker: &url::Url) -> Option<Arc<()>> {
+        // BoltTorrent (issue #36): the window's "Updating…". get() just established which
+        // torrent owns this announce; a magnet without its metadata has none to tell.
+        let shared = self.torrent.lock().clone()?;
+        let token = Arc::new(());
+        let mut map = shared.tracker_status.lock();
+        let state = map
+            .entry(tracker.to_string())
+            .or_insert_with(|| crate::torrent_state::TrackerStatus {
+                url: tracker.to_string(),
+                ..Default::default()
+            });
+        state.request = Arc::downgrade(&token);
+        Some(token)
+    }
+
     fn on_tracker_event(&self, tracker: &url::Url, event: tracker_comms::TrackerEvent) {
         if let Some(mt) = self.find() {
             mt.shared.record_tracker_event(tracker, event);

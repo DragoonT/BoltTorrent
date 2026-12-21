@@ -202,6 +202,7 @@ mod tests {
             next_announce_secs: None,
             error: error.map(Into::into),
             contacted: true,
+            updating: false,
             warning: warning.map(Into::into),
         }
     }

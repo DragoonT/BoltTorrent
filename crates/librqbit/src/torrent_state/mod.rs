@@ -274,6 +274,8 @@ pub struct TrackerStatus {
     pub leechers: Option<u32>,
     pub last_ok: Option<std::time::SystemTime>,
     pub last_attempt: Option<std::time::SystemTime>,
+    /// Only the future performing the announce owns the strong reference.
+    pub request: Weak<()>,
     /// The last error, cleared by the next successful announce.
     pub error: Option<String>,
     pub interval: Option<Duration>,

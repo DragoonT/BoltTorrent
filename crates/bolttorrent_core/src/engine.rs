@@ -5670,6 +5670,7 @@ impl Shared {
                         next_announce_secs: next_announce_secs(&t, now),
                         error: t.error.as_deref().map(sanitize),
                         contacted: t.last_attempt.is_some(),
+                        updating: t.request.strong_count() > 0,
                         warning: t.warning.as_deref().map(sanitize),
                     });
                 }

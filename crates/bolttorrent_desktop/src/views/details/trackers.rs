@@ -27,6 +27,9 @@ const W_NEXT: f32 = 130.;
 
 /// The second line of a tracker: its error in plain words, or when it last answered.
 pub fn tracker_sub(x: &Tracker) -> String {
+    if x.updating {
+        return L("updating…", "обновляется…").to_owned();
+    }
     if let Some(e) = &x.error {
         return human_error(e);
     }
@@ -556,6 +559,7 @@ mod tests {
             next_announce_secs: None,
             error: None,
             contacted: false,
+            updating: false,
             warning: None,
         }
     }

@@ -559,7 +559,7 @@ qBittorrent подключаются к нему как к qBittorrent 5.3.1; е
 у каждого подходящего торрента ему соответствует один трекер. При неоднозначности API вернёт HTTP 409.
 В `newUrl` нужен полный адрес.
 
-В `torrents/info` и `sync/maindata` есть состояние трекеров `tracker_status` (`working`, `not_working`,
+В `torrents/info` и `sync/maindata` есть состояние трекеров `tracker_status` (`working`, `updating`, `not_working`,
 `not_contacted` или `disabled`), число работающих `trackers_working` и сообщение `tracker_msg`. Для `working`
 достаточно одного работающего трекера. В сообщении будет предупреждение работающего трекера или первая
 ошибка, если не работает ни один.

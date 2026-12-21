@@ -78,7 +78,7 @@ pub enum SeedState {
     Error,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct TrackerRow {
     /// Host only: tracker URLs carry a personal key which must not be shown.
     pub host: String,
@@ -91,8 +91,77 @@ pub struct TrackerRow {
     pub error: Option<String>,
     /// False until the first announce was tried.
     pub contacted: bool,
+    /// An announce is in flight, including a retry of an earlier failure.
+    pub updating: bool,
     /// The tracker's warning message on its last successful answer.
     pub warning: Option<String>,
+}
+
+/// Shared by the two desktop lists and the Web API. Sort errors first, so a click
+/// on the column finds the torrents for which no tracker works.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum TrackerState {
+    NotWorking,
+    Updating,
+    NotContacted,
+    Working,
+    Disabled,
+}
+
+impl TrackerRow {
+    pub fn state(&self) -> TrackerState {
+        if self.updating {
+            TrackerState::Updating
+        } else if self.error.is_some() {
+            TrackerState::NotWorking
+        } else if self.contacted {
+            TrackerState::Working
+        } else {
+            TrackerState::NotContacted
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct TrackerSummary<'a> {
+    pub state: TrackerState,
+    pub working: usize,
+    pub total: usize,
+    pub message: Option<&'a str>,
+}
+
+/// One pass over in-memory rows. No address lookup, disk access or formatting.
+pub fn tracker_summary(rows: &[TrackerRow]) -> TrackerSummary<'_> {
+    use TrackerState::*;
+    let mut working = 0;
+    let mut warning = None;
+    let mut error = None;
+    let mut updating = false;
+    let mut waiting = false;
+    for row in rows {
+        match row.state() {
+            Working => {
+                working += 1;
+                warning = warning.or(row.warning.as_deref());
+            }
+            Updating => updating = true,
+            NotContacted => waiting = true,
+            NotWorking => error = error.or(row.error.as_deref()),
+            Disabled => {}
+        }
+    }
+    let (state, message) = if working > 0 {
+        (Working, warning)
+    } else if updating {
+        (Updating, None)
+    } else if waiting {
+        (NotContacted, None)
+    } else if rows.is_empty() {
+        (Disabled, None)
+    } else {
+        (NotWorking, error)
+    };
+    TrackerSummary { state, working, total: rows.len(), message }
 }
 
 #[derive(Debug, Clone, PartialEq)]

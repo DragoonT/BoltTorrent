@@ -40,6 +40,8 @@ items into the signed update file. -->
   whose files you copied in yourself starts seeding without a full check, keeping its category, tags and statistics.
   It asks first, and refuses when a chosen file is missing or has another size, naming the file. Each piece is then
   checked before it is first sent. The Web API has it as `torrents/setComplete`.
+- The Trackers tab says “updating…” while BoltTorrent is waiting for a tracker's answer, and the Web API reports
+  the torrent's tracker status as `updating` then.
 
 ### Fixed
 

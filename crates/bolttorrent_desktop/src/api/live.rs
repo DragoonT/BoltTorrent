@@ -1133,20 +1133,7 @@ fn torrent(t: &core::TorrentRow, content: &str) -> Torrent {
                 up_bps: p.up_bps,
             })
             .collect(),
-        trackers: t
-            .trackers
-            .iter()
-            .map(|x| Tracker {
-                host: x.host.clone(),
-                seeders: x.seeders,
-                leechers: x.leechers,
-                last_ok_secs: x.last_ok_secs,
-                next_announce_secs: x.next_announce_secs,
-                error: x.error.clone(),
-                contacted: x.contacted,
-                warning: x.warning.clone(),
-            })
-            .collect(),
+        trackers: t.trackers.clone(),
         pause_reason: t.pause_reason.map(Into::into),
         content: match content {
             "video" => ContentHint::Video,
