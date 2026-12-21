@@ -88,6 +88,8 @@ mod placing;
 /// qBittorrent's content and root paths and current tracker, for external programs.
 mod program_values;
 pub use program_values::ProgramValues;
+#[cfg(test)]
+mod names_tests;
 
 /// The engine-wide options the window sets in one go (`Engine::set_engine_options`).
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -3611,6 +3613,7 @@ impl Shared {
             auto_tmm: plan.auto_tmm,
             category: plan.category.clone(),
             stop_when_checked: plan.stop_when_checked,
+            names: crate::store::NAMES_NOW,
             ..Seed::default()
         };
         if let Some(carried) = carried {
@@ -3835,6 +3838,8 @@ impl Shared {
                 None
             },
             piece_order: piece_order(seed),
+            // Air opens the files by the names the session reads.
+            name_rules: seed.name_rules(),
             // Confirmed in this run in this very folder: a session restarted for a setting
             // reads nothing of it again and does not queue it behind the full checks.
             trust_fastresume: !recheck
@@ -5638,7 +5643,7 @@ fn live_rates(session: Option<&Arc<Session>>, hash: &str) -> Option<(u64, u64)> 
 fn read_seed_metainfo(seed: &Seed) -> anyhow::Result<(Bytes, Metainfo)> {
     let bytes = std::fs::read(&seed.torrent_file)
         .with_context(|| format!("File not found: {}", seed.torrent_file.display()))?;
-    let mut meta = Metainfo::parse(&bytes)?;
+    let mut meta = Metainfo::parse_with(&bytes, seed.name_rules())?;
     ensure!(
         meta.info_hash == seed.info_hash,
         "Saved .torrent file does not match the record"

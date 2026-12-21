@@ -434,7 +434,7 @@ impl Shared {
         // Kept in seeds.json against the .torrent's own names.
         let original = std::fs::read(&seed.torrent_file)
             .ok()
-            .and_then(|bytes| Metainfo::parse(&bytes).ok());
+            .and_then(|bytes| Metainfo::parse_with(&bytes, seed.name_rules()).ok());
         let saved = self.edit_seed(hash, |s| {
             for (index, path) in &moved {
                 let own = original.as_ref().and_then(|m| {

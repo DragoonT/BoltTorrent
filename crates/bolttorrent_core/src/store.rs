@@ -221,6 +221,10 @@ fn is_zero_secs(n: &u64) -> bool {
     *n == 0
 }
 
+/// The rules a torrent added now has its names read by (`Seed::names`): `name.utf-8` and
+/// `path.utf-8` where it has them.
+pub const NAMES_NOW: u32 = 1;
+
 impl DayTotals {
     /// Adds a second of traffic: `air` is Air's part of it, `hour` the local hour it came in
     /// and `peers` how many peers exchanged data in it.
@@ -613,6 +617,11 @@ pub struct Seed {
     /// incomplete downloads or the download's own one (`Seed::file_folder`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub split: Option<Split>,
+    /// The rules its .torrent's names are read by (`Seed::name_rules`), as when it was added:
+    /// 0 in a record from before `name.utf-8` was read, whose files keep the names they got
+    /// then; `NAMES_NOW` in a new one. Nothing on the disk is renamed when the rules change.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub names: u32,
 }
 
 /// Files of a download kept apart from its folder: the new files of a finished download in the
@@ -639,6 +648,15 @@ fn pause_reason_compat<S: serde::Serializer>(
 }
 
 impl Seed {
+    /// How its .torrent's names are read (`names`): every time the torrent is read again, at a
+    /// start, by Air, for a rename, the Web API.
+    pub fn name_rules(&self) -> librqbit::NameRules {
+        match self.names {
+            0 => librqbit::NameRules::Legacy,
+            _ => librqbit::NameRules::Utf8,
+        }
+    }
+
     pub(crate) fn set_pause_reason(&mut self, reason: Option<PauseReason>) {
         self.pause_reason = reason;
         self.paused = reason.is_some();
