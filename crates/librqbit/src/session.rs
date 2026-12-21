@@ -2325,6 +2325,17 @@ impl Session {
         Ok(())
     }
 
+    /// BoltTorrent (issue #17): starts the check that `defer_initial_check` put off of a paused
+    /// torrent, which stays paused when the check is over (as one added paused without deferring
+    /// it). Nothing is done to one that is not paused or whose check has begun or is over.
+    pub fn check_paused(&self, handle: &ManagedTorrentHandle) -> anyhow::Result<()> {
+        let waits = handle.with_state(|s| matches!(s, ManagedTorrentState::Initializing(_)));
+        if !handle.is_paused() || !waits || handle.is_checking() {
+            return Ok(());
+        }
+        handle.start(None, true)
+    }
+
     pub async fn update_only_files(
         self: &Arc<Self>,
         handle: &ManagedTorrentHandle,

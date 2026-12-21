@@ -118,6 +118,12 @@ impl TorrentStateInitializing {
         self.check_running.store(false, Ordering::Release);
     }
 
+    /// BoltTorrent (issue #17): a check was started and has not ended (it may still wait for a
+    /// check slot of the session).
+    pub(crate) fn check_started(&self) -> bool {
+        self.check_running.load(Ordering::Acquire)
+    }
+
     async fn validate_fastresume(
         &self,
         bitv_factory: &dyn BitVFactory,
