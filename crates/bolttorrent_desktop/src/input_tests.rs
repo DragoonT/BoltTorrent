@@ -28,6 +28,8 @@ mod awards;
 mod big;
 /// Round 25: how much time the speed charts show.
 mod chart;
+/// Issues #33 and #19: a category's options in Settings.
+mod category_rules;
 /// Round 21: the details, their share limits, boxes, trackers and HTTP sources.
 mod classic;
 mod details;

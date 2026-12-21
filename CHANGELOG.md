@@ -26,6 +26,11 @@ items into the signed update file. -->
   or in a folder BoltTorrent cannot open, are never taken as missing.
 - The Web API's createCategory and editCategory take qBittorrent's fields for a category's share limits, the action
   at them and its folder for unfinished files. torrents/categories and sync/maindata return them.
+- A category can have its own share limits (ratio, seeding time, inactive seeding time), the action at them, a folder
+  for unfinished files, speed limits and tags. Open them with the gear beside the category in Settings → Downloads,
+  or with “Options…” in Classic's sidebar. A torrent's own setting still wins over its category's.
+- A category can take new torrents by their name or their files, such as “podcast” or *.mkv. When several categories
+  match, the one higher in the list wins; the arrow beside a category moves it up.
 
 ### Fixed
 

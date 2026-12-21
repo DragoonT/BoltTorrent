@@ -2585,6 +2585,9 @@ impl State {
         t.t.name = t.t.display_name.clone().unwrap_or_else(|| t.t.original_name.clone());
         t.t.category = edit.category;
         t.t.tags = edit.tags;
+        // Its limits may come from its new category.
+        let settings = self.settings.clone();
+        limits::resolve(&mut self.find(&edit.hash)?.t, &settings);
         self.emit();
         Ok(())
     }
@@ -4432,6 +4435,11 @@ impl Backend for DemoBackend {
                 }
             }
             s.settings.categories = categories;
+            // Their limits may come from a category that changed.
+            let settings = s.settings.clone();
+            for t in &mut s.torrents {
+                limits::resolve(&mut t.t, &settings);
+            }
             s.emit();
             Ok(())
         })

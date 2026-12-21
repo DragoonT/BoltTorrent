@@ -25,6 +25,7 @@ mod advanced;
 mod alerts;
 mod appearance;
 mod behaviour;
+mod category_rules;
 mod connections;
 mod defaults;
 mod disk;
@@ -143,6 +144,8 @@ pub(super) enum Key {
     DhtNodes,
     /// The lock's new password (Enter saves its hash).
     LockPw,
+    /// A box of the category whose options are open (`category_rules`).
+    Cat(category_rules::CatBox),
 }
 
 /// A text box and what it last showed of the saved value (React's `useEffect(…, [value])`: a
@@ -766,6 +769,8 @@ pub struct SettingsView {
     web: webui::WebPage,
     /// «Загрузки»: the box of excluded file names.
     dl_page: downloads::Page,
+    /// «Загрузки»: the category whose options are open.
+    cat_page: category_rules::Page,
     /// «Загрузки»: what qBittorrent on this computer has to bring over.
     qb: qb_import::Page,
     /// «Уведомления» and «RSS».
@@ -863,6 +868,7 @@ impl SettingsView {
             net: netx::NetPage::default(),
             web: webui::WebPage::default(),
             dl_page: downloads::Page::default(),
+            cat_page: category_rules::Page::default(),
             qb: qb_import::Page::default(),
             alerts: alerts::AlertsPage::default(),
             plug: search_plugins::Page::default(),
@@ -1368,6 +1374,7 @@ impl SettingsView {
             Key::DhtNodes => dht_nodes(t).is_err(),
             Key::RunOnDone => bolttorrent_services::check_program(t).is_err(),
             Key::CatName | Key::CatRename | Key::TabName(_) => false,
+            Key::Cat(b) => category_rules::check(b, t).is_err(),
             _ => number_check(key, t).is_err(),
         };
         if !still {
@@ -1445,6 +1452,7 @@ impl SettingsView {
             Key::Blocklist | Key::Proxy | Key::RunOnDone => self.commit_text(key, cx),
             Key::TabName(t) => self.commit_tab_name(t, cx),
             Key::DhtNodes => self.commit_dht_nodes(cx),
+            Key::Cat(b) => self.commit_cat_box(b, cx),
             Key::LockPw => {
                 if enter {
                     self.commit_lock_password(window, cx);
@@ -3373,6 +3381,12 @@ impl Render for SettingsView {
                 self.help_open = Some(id);
             } else if let Some(id) = show.strip_prefix("jump:") {
                 self.jump = Some((SharedString::from(id.to_owned()), 0));
+            } else if let Some(name) = show.strip_prefix("cat:") {
+                // A category's options, open under its row (Classic's sidebar, pictures), from
+                // their first row or, after "@", the one named (`cat:Video@set-catrule-files-row`).
+                let (name, row) = name.split_once('@').unwrap_or((name, "set-catrule-part-row"));
+                self.cat_page.open = Some(name.to_owned());
+                self.jump = Some((SharedString::from(row.to_owned()), 0));
             } else {
                 self.tall = true;
             }
