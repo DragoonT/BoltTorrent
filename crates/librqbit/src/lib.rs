@@ -73,6 +73,7 @@ mod read_buf;
 pub mod read_cache;
 /// BoltTorrent (issue #14): a full check that only reads the files.
 pub mod read_only_check;
+mod scrape;
 mod session;
 mod session_persistence;
 pub mod session_stats;
@@ -109,6 +110,7 @@ pub use read_only_check::{CheckedPieces, ReadOnlyCheck, TorrentLayout};
 pub use storage::kept::{KEPT_FOLDER, KeptEnds};
 pub use peer_connection::PeerConnectionOptions;
 pub use peer_rules::PeerRulesConfig;
+pub use scrape::{MAX_SCRAPE, ScrapeReads, SwarmReport};
 pub use session::{
     AddTorrent, AddTorrentOptions, AddTorrentResponse, DhtSessionConfig, ListOnlyResponse,
     SUPPORTED_SCHEMES, Session, SessionOptions, SessionPersistenceConfig,

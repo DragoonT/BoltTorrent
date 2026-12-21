@@ -243,12 +243,12 @@ impl std::fmt::Debug for SupportedTracker {
 }
 
 #[derive(Clone, Copy, Debug)]
-enum UdpTrackerResolveResult {
+pub(crate) enum UdpTrackerResolveResult {
     One(SocketAddr),
     Two(SocketAddrV4, SocketAddrV6),
 }
 
-async fn udp_tracker_to_socket_addrs(
+pub(crate) async fn udp_tracker_to_socket_addrs(
     host: url::Host<&str>,
     port: u16,
     net: &dyn TrackerNet,

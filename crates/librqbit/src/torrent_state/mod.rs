@@ -282,6 +282,9 @@ pub struct TrackerStatus {
     pub ok_count: u32,
     /// The "warning message" of the last successful announce, if it had one.
     pub warning: Option<String>,
+    /// BoltTorrent (issue #37): the seeds and peers of one answer, and when it came: the last
+    /// announce or scrape that told both.
+    pub swarm: Option<crate::SwarmReport>,
 }
 
 impl ManagedTorrentShared {
@@ -312,6 +315,14 @@ impl ManagedTorrentShared {
                 st.warning = warning;
                 st.seeders = seeders.or(st.seeders);
                 st.leechers = leechers.or(st.leechers);
+                if let (Some(seeders), Some(leechers)) = (seeders, leechers) {
+                    st.swarm = Some(crate::SwarmReport {
+                        seeders,
+                        leechers,
+                        at: now,
+                        announced: true,
+                    });
+                }
                 st.interval = Some(interval);
                 st.ok_count = st.ok_count.saturating_add(1);
             }

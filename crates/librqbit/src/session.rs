@@ -118,11 +118,11 @@ pub struct Session {
     dht: Option<Dht>,
     pub(crate) connector: Arc<StreamConnector>,
     reqwest_client: reqwest::Client,
-    tracker_net: Arc<dyn tracker_comms::TrackerNet>,
+    pub(crate) tracker_net: Arc<dyn tracker_comms::TrackerNet>,
     #[cfg(any(windows, target_os = "macos"))]
     bound_net: Option<Arc<crate::bound_net::BoundTrackerNet>>,
-    udp_tracker_client: UdpTrackerClient,
-    disable_trackers: bool,
+    pub(crate) udp_tracker_client: UdpTrackerClient,
+    pub(crate) disable_trackers: bool,
     /// Seed-only mode: a torrent whose files are not complete never goes live.
     pub(crate) seed_only: bool,
     /// Every socket is bound to a network device: no HTTP that the binding does not cover.
