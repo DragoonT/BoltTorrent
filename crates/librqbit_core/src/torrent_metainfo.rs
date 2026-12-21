@@ -1495,9 +1495,11 @@ mod tests {
         o
     }
 
-    /// A multi-file info dict: each file its `path` and, if given, its `path.utf-8` (a list, or
-    /// any bencoded value as it is).
-    fn info_named(name: &[u8], name_utf8: Option<&[u8]>, files: &[(&[&[u8]], Option<Vec<u8>>)]) -> Vec<u8> {
+    /// A file's `path` and, if given, its `path.utf-8` (a list, or any bencoded value as it is).
+    type NamedFile<'a> = (&'a [&'a [u8]], Option<Vec<u8>>);
+
+    /// A multi-file info dict of these files.
+    fn info_named(name: &[u8], name_utf8: Option<&[u8]>, files: &[NamedFile]) -> Vec<u8> {
         let mut flist = vec![b'l'];
         for (path, utf8) in files {
             let mut entries: Vec<(&[u8], Vec<u8>)> =
