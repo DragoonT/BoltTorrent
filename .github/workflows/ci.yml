@@ -7,6 +7,11 @@ on:
   pull_request:
     paths-ignore: ["**.md", "docs/**"]
   workflow_dispatch:
+    inputs:
+      language_screenshots:
+        description: "Capture both looks in English and Russian at 960 x 640"
+        type: boolean
+        default: false
   # the Release workflow runs the same checks on its tag
   workflow_call:
     inputs:
@@ -59,6 +64,23 @@ jobs:
 
       - name: Clippy
         run: cargo clippy --locked --release --all-targets -- -D warnings
+
+      - name: Capture the settings and dialogs in each language
+        if: github.event_name == 'workflow_dispatch' && inputs.language_screenshots
+        shell: powershell
+        run: |
+          cargo build --locked --profile local -p bolttorrent-desktop
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\tools\gpui-languages.ps1 -Exe target\local\bolttorrent.exe -Out "$env:RUNNER_TEMP\languages"
+
+      - name: Keep the captures for review
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.language_screenshots
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bolttorrent-languages
+          path: ${{ runner.temp }}/languages
+          if-no-files-found: error
+          retention-days: 7
 
   mac:
     name: Tests and clippy (macOS)
