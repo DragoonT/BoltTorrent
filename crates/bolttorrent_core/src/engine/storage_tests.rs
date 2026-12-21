@@ -1098,6 +1098,47 @@ async fn a_file_written_again_follows_a_new_folder_by_its_name() {
     );
 }
 
+/// Review of #2: the choice of new files is taken back after the session made one of them in
+/// the folder for incomplete downloads. That one stays there on the list too; the others come
+/// home, in the list and in the layout alike.
+#[tokio::test]
+async fn a_choice_taken_back_keeps_list_and_layout_together() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let engine = offline(root);
+    let sh = &engine.shared;
+    let hash = three_files(&engine, root, "in").await;
+    let (home, apart) = (root.join("in/m"), root.join("inc/m"));
+    sh.edit_seed(&hash, |s| {
+        s.only_files = Some(vec![0]);
+        s.finished_unix = Some(2);
+        Ok(())
+    })
+    .unwrap();
+    fs::create_dir_all(&home).unwrap();
+    fs::write(home.join("a"), b"a").unwrap();
+    engine
+        .set_disk_options(false, Some(root.join("inc")), true, false)
+        .await
+        .unwrap();
+    let layout = sh.disk_layout(&sh.seed(&hash).unwrap(), &sh.metainfo(&hash).unwrap());
+    let new = {
+        let _guard = sh.op_lock.lock().await;
+        let seed = sh.seed(&hash).unwrap();
+        sh.keep_new_files_apart(&seed, &[0, 1, 2]).unwrap().unwrap()
+    };
+    assert_eq!(new, [1, 2].into());
+    // The session made `b` meanwhile.
+    fs::create_dir_all(&apart).unwrap();
+    fs::write(apart.join("b.!qB"), b"").unwrap();
+    sh.forget_new_files_apart(&hash, &new);
+    let seed = sh.seed(&hash).unwrap();
+    assert_eq!(seed.file_folder(1), apart);
+    assert_eq!(seed.file_folder(2), home);
+    assert_eq!(layout.folder_of(1), Some(apart.clone()));
+    assert_eq!(layout.folder_of(2), Some(home.clone()));
+}
+
 /// Review of #1: a file another program holds (no sharing of deletion) is not moved, nothing
 /// changes for it, and the other files still move.
 #[cfg(windows)]
