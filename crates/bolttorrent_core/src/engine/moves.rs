@@ -823,4 +823,8 @@ mod storage_tests;
 mod root_tests;
 
 #[cfg(test)]
+#[path = "add_names_tests.rs"]
+mod add_names_tests;
+
+#[cfg(test)]
 mod recovery_tests;

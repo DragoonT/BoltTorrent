@@ -13,6 +13,7 @@ pub mod disk;
 pub mod engine;
 pub mod i2p;
 pub mod miles;
+pub mod names;
 pub mod netx;
 pub mod peer_facts;
 pub mod preflight;

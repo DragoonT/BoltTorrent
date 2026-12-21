@@ -188,6 +188,11 @@ pub struct AddOptions {
     /// name"). Only where the layout gives it a folder; None or blank: the torrent's name.
     /// Checked with `folder_name_problem`. Intake only.
     pub folder_name: Option<String>,
+    /// Files that get other names than the torrent's (issue #40), by index: the whole path inside
+    /// its folder, as `names::FileNames::chosen` gives them. Kept as `Seed::renames`, so the files
+    /// are looked for and made under these names from the start. Intake only; one with `carried`
+    /// has its names there.
+    pub renames: BTreeMap<usize, Vec<String>>,
 }
 
 /// A torrent's past in another client: its dates and counters, its renamed files and its own

@@ -548,6 +548,7 @@ fn take(resume: &[u8], torrent: &[u8], global: GlobalLimits) -> anyhow::Result<F
                 files_chosen: true,
                 carried: Some(Box::new(carried)),
                 folder_name: root,
+                ..AddOptions::default()
             },
         },
     })

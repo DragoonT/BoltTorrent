@@ -3755,6 +3755,13 @@ impl Shared {
         let so = (req.kind == Kind::Intake && req.only_files.is_none() && !req.opts.files_chosen)
             .then(|| magnet_select_only(&req.source, &meta.files))
             .flatten();
+        // Names chosen before the add (issue #40), checked before anything is made. The masks of
+        // the excluded names and of the categories go by the torrent's own.
+        let renames = crate::names::for_add(&meta, std::mem::take(&mut req.opts.renames))?;
+        ensure!(
+            req.kind == Kind::Intake || renames.is_empty(),
+            "Files seeded in Air are never renamed. Air seeds your originals as they are"
+        );
         let plan = self.plan_add(&mut req, &meta)?;
         if req.kind == Kind::Intake {
             validate_ratio(req.ratio_limit)?;
@@ -3796,13 +3803,13 @@ impl Shared {
         let carried = (req.kind == Kind::Intake)
             .then(|| req.opts.carried.take())
             .flatten();
-        let meta = match &carried {
-            Some(c) if !c.renames.is_empty() => {
+        let meta = match carried.as_ref().map_or(&renames, |c| &c.renames) {
+            names if names.is_empty() => meta,
+            names => {
                 let mut named = (*meta).clone();
-                crate::disk::apply_renames(&mut named, &c.renames);
+                crate::disk::apply_renames(&mut named, names);
                 Arc::new(named)
             }
-            _ => meta,
         };
         // The endings its unfinished files get and may have there already (issue #37).
         let meta = self.with_endings_of_new(meta, req.kind, carried.as_deref());
@@ -3917,6 +3924,7 @@ impl Shared {
                 .lock()
                 .update_copy_marks(&mut seed, selected, added_unix);
         } else {
+            seed.renames = renames;
             // "Automatically add these trackers to new downloads" (`extras.rs`).
             self.add_auto_trackers(&mut seed, &meta);
             // A download added with the default limits follows the global ones (qBittorrent).

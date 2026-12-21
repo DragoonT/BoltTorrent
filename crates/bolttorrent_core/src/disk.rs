@@ -368,74 +368,16 @@ pub(crate) fn hide_kept_folder(folder: &Path) {
     let _ = folder;
 }
 
-fn key(path: &[String]) -> Vec<String> {
-    path.iter().map(|c| c.to_lowercase()).collect()
-}
-
 /// What renaming `from` (a file's path, or a folder: the path shared by the files under it)
-/// to `new_name` changes: the new path of every file it moves. Refused when the name is not
-/// valid or when two files would end up with the same path (Windows ignores case), or a file
-/// where a folder is.
+/// to `new_name` changes: the new path of every file it moves (`names::plan`).
 pub(crate) fn plan_rename(
     meta: &Metainfo,
     from: &[String],
     new_name: &str,
 ) -> anyhow::Result<Vec<(usize, Vec<String>)>> {
-    validate_file_name_with(new_name, &meta.endings.now)?;
-    ensure!(!from.is_empty(), "Choose a file or a folder to rename");
-    let depth = from.len();
-    let is_file = meta.files.iter().any(|f| f.path == from);
-    let moved: Vec<(usize, Vec<String>)> = meta
-        .files
-        .iter()
-        .filter(|f| {
-            if is_file {
-                f.path == from
-            } else {
-                f.path.len() > depth && f.path[..depth] == *from
-            }
-        })
-        .map(|f| {
-            let mut path = f.path.clone();
-            path[depth - 1] = new_name.to_owned();
-            (f.index, path)
-        })
-        .collect();
-    ensure!(!moved.is_empty(), "No such file or folder in the torrent");
-    if from[depth - 1] == new_name {
-        return Ok(Vec::new());
-    }
-    // The new set of paths: one name per file, no file where a folder is.
-    let mut paths: Vec<Vec<String>> = meta
-        .files
-        .iter()
-        .map(|f| {
-            moved
-                .iter()
-                .find(|(i, _)| *i == f.index)
-                .map_or_else(|| f.path.clone(), |(_, p)| p.clone())
-        })
-        .collect();
-    paths.sort_by_key(|p| key(p));
-    let mut seen = HashSet::new();
-    for path in &paths {
-        ensure!(
-            seen.insert(key(path)),
-            "The torrent already has a file named \"{}\"",
-            path.join("\\")
-        );
-    }
-    let files: HashSet<Vec<String>> = paths.iter().map(|p| key(p)).collect();
-    for path in &paths {
-        for depth in 1..path.len() {
-            ensure!(
-                !files.contains(&key(&path[..depth])),
-                "\"{}\" would be both a file and a folder",
-                path[..depth].join("\\")
-            );
-        }
-    }
-    Ok(moved)
+    let files: Vec<(usize, &[String])> =
+        meta.files.iter().map(|f| (f.index, f.path.as_slice())).collect();
+    crate::names::plan(&files, from, new_name)
 }
 
 /// A file of the torrent: where it belongs and where it is now.
