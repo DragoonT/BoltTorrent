@@ -272,40 +272,6 @@ def sprout(t):
     spark(t, 340, 380, 146, 32, dur=32)
 
 
-def tuft(t, tree, name, cx, cy, r, col, ph, k=1.0, n=9):
-    """A round of leaves with a scalloped edge that breathes."""
-    # The tree house grows in blue-green foliage. The high island catches the sunset.
-    if t.key == "veteran_2":
-        col = tone(col, -0.035, 1, 34)
-    elif t.key == "veteran_3":
-        col = tone(col, 0, 1.08, -14 if ph < 5 else 0)
-    mat = enamel(col)
-    sw = (lambda f, k=1.0, p=0.0: k * math.sin(TAU * (f / END + p)))
-
-    def at(f):
-        pts = []
-        for i in range(n * 2):
-            a = TAU * i / (n * 2) + 0.2
-            q = r * (1.0 if i % 2 else 0.86) * (1 + 0.02 * math.sin(TAU * 2 * f / END + i * 1.9 + ph))
-            pts.append((cx + q * 1.12 * math.cos(a), cy + q * 0.94 * math.sin(a)))
-        return spline(*pts, k=0.66)
-    l = t.layer(name, tree, pivot=(cx, cy), d=B(lambda f: (sw(f, 5 * k, ph / 9), sw(f, 3 * k, ph / 9 + 0.3)), 6), r=B(lambda f: sw(f, 2.4, ph / 7), 6))
-    m = Morph(at, 9)
-    l.stroke(m, mat.dark, 16)
-    l.fill(m, rad((cx - r * 0.4, cy - r * 0.5), r * 1.9, (0, mat.fill[0]), (0.4, col), (1, mat.lo)))
-    # Clusters of new leaves catch the light above the dark canopy.
-    for j in range(3):
-        x = cx + (j-1)*r*0.48
-        y = cy - (0.22 if j != 1 else 0.46)*r
-        sprig = l.group(pivot=(x, y), r=B(wave(10, 2, ph + j*0.17), 6))
-        for side in (-1, 1):
-            sprig.fill(leaf(x, y, side * 50, 0.31*r, 0.16*r), mix(col, mat.hi, 0.78), o=91)
-    for dx, dy in ((-0.15, 0.05), (-0.55, 0.2), (0.3, 0.35)):
-        x, y, q = cx + dx * r, cy + dy * r, r * 0.17
-        l.stroke(arc(x, y, q, q * 0.8, 195, 330, 3), mat.dark, 5, o=42)
-    return l
-
-
 # ---- trees ---------------------------------------------------------------------------------------------
 
 def cloud(cx, cy, rx, ry, n=9, seed=0, puff=0.56, a0=0.0):
