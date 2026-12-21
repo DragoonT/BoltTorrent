@@ -3022,7 +3022,7 @@ impl AppModel {
     /// Counts what each unfinished download received since the last snapshot (`Received`);
     /// one that finished or left is forgotten.
     pub(crate) fn note_received(&mut self, s: &Snapshot) {
-        let now = std::time::SystemTime::now()
+        let now = crate::clock::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());
         let fetching = |t: &&Torrent| t.kind == Kind::Intake && !t.finished;
@@ -3902,7 +3902,7 @@ pub fn engine_options_of(s: &EngineSettings) -> EngineOptions {
 
 /// Now, in unix seconds.
 pub fn unix_now() -> u64 {
-    std::time::SystemTime::now()
+    crate::clock::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
 }

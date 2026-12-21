@@ -32,7 +32,7 @@ use std::{
     cell::RefCell,
     collections::HashMap,
     rc::Rc,
-    time::{SystemTime, UNIX_EPOCH},
+    time::UNIX_EPOCH,
 };
 
 use gpui_kit::component::input::InputState;
@@ -591,7 +591,7 @@ pub struct ClassicView {
 }
 
 fn unix_now() -> u64 {
-    SystemTime::now()
+    crate::clock::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0)

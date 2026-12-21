@@ -41,7 +41,7 @@ fn head_h() -> f32 {
 }
 
 pub(super) fn unix_now() -> u64 {
-    u64::try_from(chrono::Utc::now().timestamp()).unwrap_or_default()
+    u64::try_from(crate::clock::local().timestamp()).unwrap_or_default()
 }
 
 /// «12 (340)»: connected, and in the whole swarm.

@@ -8,7 +8,7 @@ use crate::theme::KeyStop as _;
 use std::{
     collections::HashMap,
     rc::Rc,
-    time::{SystemTime, UNIX_EPOCH},
+    time::UNIX_EPOCH,
 };
 
 use chrono::{Datelike as _, Timelike as _};
@@ -38,7 +38,7 @@ use crate::views::list::viewport::{Lines, line_key};
 // ---- shared with Search ---------------------------------------------------------------------
 
 pub(crate) fn unix_now() -> u64 {
-    SystemTime::now()
+    crate::clock::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0)
@@ -577,7 +577,7 @@ fn base36(mut n: u128) -> String {
 }
 
 fn new_rule(feed: Option<&str>) -> RssRule {
-    let ms = SystemTime::now()
+    let ms = crate::clock::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis())
         .unwrap_or(0);

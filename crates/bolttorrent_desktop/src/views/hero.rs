@@ -17,7 +17,7 @@ use crate::theme::KeyStop as _;
 use std::{
     cell::Cell,
     rc::Rc,
-    time::{SystemTime, UNIX_EPOCH},
+    time::UNIX_EPOCH,
 };
 
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
@@ -248,13 +248,13 @@ fn tone_color(t: EventTone, p: &Palette) -> Hsla {
 }
 
 fn now_unix() -> u64 {
-    SystemTime::now()
+    crate::clock::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
 }
 
 fn today_key() -> String {
-    chrono::Local::now().format("%Y-%m-%d").to_string()
+    crate::clock::local().format("%Y-%m-%d").to_string()
 }
 
 /// "18.7 GB" as ("18.7", "GB").
@@ -276,7 +276,7 @@ fn air_speed(s: &Snapshot) -> u64 {
 
 /// The last `n` days of `daily`, oldest first, as shares of the busiest one.
 fn days(daily: &[crate::api::DayTotal], n: usize, up: bool) -> Vec<f32> {
-    let today = chrono::Local::now().date_naive();
+    let today = crate::clock::local().date_naive();
     let vals: Vec<u64> = (0..n)
         .rev()
         .map(|back| {

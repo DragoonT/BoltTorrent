@@ -211,7 +211,7 @@ pub fn local(unix: u64) -> DateTime<Local> {
     Local
         .timestamp_opt(unix as i64, 0)
         .single()
-        .unwrap_or_else(Local::now)
+        .unwrap_or_else(crate::clock::local)
 }
 
 /// "14:02", or "14:02:37" with seconds.

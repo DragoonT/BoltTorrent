@@ -22,7 +22,7 @@ use std::{
     collections::{HashMap, HashSet},
     rc::Rc,
     sync::Arc,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, UNIX_EPOCH},
 };
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -334,7 +334,7 @@ const HAVES_EVERY: Duration = Duration::from_millis(1500);
 const HAVES_MAX: usize = 16;
 
 fn unix_now() -> u64 {
-    SystemTime::now()
+    crate::clock::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0)

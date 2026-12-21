@@ -189,7 +189,7 @@ impl SettingsFileView {
         if self.busy || self.parts.is_empty() {
             return;
         }
-        let today = chrono::Local::now().format("%Y-%m-%d");
+        let today = crate::clock::local().format("%Y-%m-%d");
         let name = say(
             format!("BoltTorrent settings {today}.json"),
             format!("Настройки BoltTorrent {today}.json"),

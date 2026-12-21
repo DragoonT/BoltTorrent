@@ -7,6 +7,7 @@ mod appearance;
 mod brand;
 mod chrome;
 mod cli;
+mod clock;
 mod engine_ru;
 mod film;
 mod format;

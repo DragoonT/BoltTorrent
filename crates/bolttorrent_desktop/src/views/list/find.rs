@@ -24,7 +24,7 @@ impl<'a> Query<'a> {
         let hash = text.rsplit_once("btmh:1220").or_else(|| text.rsplit_once("btih:"))
             .map_or(text, |(_, h)| h).split(['&', ' ']).next().unwrap_or_default();
         let prefix = (hash.len() >= 6 && hash.bytes().all(|b| b.is_ascii_hexdigit())).then_some(hash);
-        let now = std::time::SystemTime::now()
+        let now = crate::clock::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());
         Self { text, prefix, partial_hash: hash == text, parsed: query::parse(text), now }

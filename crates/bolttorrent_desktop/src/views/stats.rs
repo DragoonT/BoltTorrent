@@ -19,7 +19,7 @@ mod ui;
 use crate::theme::KeyStop as _;
 use std::{cell::Cell, rc::Rc};
 
-use chrono::{Datelike as _, Days, Local, NaiveDate, Timelike as _};
+use chrono::{Datelike as _, Days, NaiveDate, Timelike as _};
 use gpui_kit::{
     AsyncApp, Bounds, Context, Div, Entity, FocusHandle, FontWeight, InteractiveElement as _,
     IntoElement, ParentElement as _, Pixels, Render, ScrollHandle, SharedString,
@@ -277,7 +277,7 @@ impl StatsView {
             Flow::Up => "daily-sent",
             Flow::Down => "daily-received",
         };
-        let name = format!("bolttorrent-{what}-{}.csv", Local::now().format("%Y-%m-%d"));
+        let name = format!("bolttorrent-{what}-{}.csv", crate::clock::local().format("%Y-%m-%d"));
         let rx = cx.prompt_for_new_path(&downloads_dir(), Some(&name));
         let model = self.model.clone();
         cx.spawn(async move |_, cx: &mut AsyncApp| {
@@ -728,7 +728,7 @@ impl Render for StatsView {
         let _prof = crate::prof::probe("stats");
         let p = theme::colors(cx);
         let skin = Skin::new(&p, self.model.read(cx).air_on());
-        let now = Local::now();
+        let now = crate::clock::local();
         let today = now.date_naive();
         let clock = f64::from(now.num_seconds_from_midnight()) / 3600.;
         self.guard_focus(window, cx);

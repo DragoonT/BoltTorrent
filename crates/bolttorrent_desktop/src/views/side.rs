@@ -11,7 +11,7 @@
 //! for now; other regions have their own until they move into a shared module.
 
 use crate::theme::KeyStop as _;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::UNIX_EPOCH;
 
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
@@ -278,7 +278,7 @@ fn same_ratio(a: Option<f32>, b: Option<f32>) -> bool {
 }
 
 fn now_unix() -> u64 {
-    SystemTime::now()
+    crate::clock::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
 }

@@ -11,7 +11,7 @@ use std::{
     collections::{HashMap, HashSet},
     path::PathBuf,
     sync::{Arc, Weak},
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, UNIX_EPOCH},
 };
 
 use anyhow::{anyhow, bail};
@@ -193,14 +193,14 @@ impl Rng {
 }
 
 fn unix_now() -> u64 {
-    SystemTime::now()
+    crate::clock::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0)
 }
 
 fn unix_ms() -> u64 {
-    SystemTime::now()
+    crate::clock::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0)
@@ -1763,7 +1763,7 @@ impl State {
         // The last 365 days, with exactly 23 consecutive upload days in the demo. The details
         // (Air's part, the hours, the peers) have a generator of their own, so the totals stay
         // what they were before the details came.
-        let local_now = chrono::Local::now();
+        let local_now = crate::clock::local();
         let today = local_now.date_naive();
         let mut daily_rng = Rng::new(17);
         let mut detail_rng = Rng::new(29);
@@ -3506,7 +3506,7 @@ impl State {
                 0,
             );
         }
-        let today = chrono::Local::now().date_naive();
+        let today = crate::clock::local().date_naive();
         if !self.opts.scenario.empty() {
             // Three nights with upload, some weeks ago (the demo's days have no hours).
             for back in [44, 43, 12] {
@@ -3737,7 +3737,7 @@ fn demo_net_status(s: &NetExtras, mut status: NetExtrasStatus) -> NetExtrasStatu
     if s.add_trackers_url_enabled && !s.add_trackers_url.is_empty() {
         status.url_trackers = 42;
         status.url_fetched_unix = Some(
-            SystemTime::now()
+            crate::clock::now()
                 .duration_since(UNIX_EPOCH)
                 .map_or(0, |d| d.as_secs()),
         );

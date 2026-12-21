@@ -64,7 +64,7 @@ pub struct DemoRemote {
 
 impl Default for DemoRemote {
     fn default() -> Self {
-        let now = chrono::Utc::now().timestamp();
+        let now = crate::clock::local().timestamp();
         let server = |id: &str, name: &str, url: &str| RemoteServer {
             id: id.into(),
             name: name.into(),
@@ -230,7 +230,7 @@ fn nas(now: i64) -> Vec<Arc<RemoteTorrent>> {
 
 /// The certificate `untrusted.example` shows.
 pub fn demo_cert(changed: bool) -> RemoteCert {
-    let now = chrono::Utc::now().timestamp();
+    let now = crate::clock::local().timestamp();
     RemoteCert {
         fingerprint: DEMO_PRINT.into(),
         trouble: CertTrouble::Unknown,
