@@ -80,13 +80,15 @@ impl Tongue {
         if let Some(c) = unsafe { known.as_ref() } {
             return c;
         }
-        self.load().unwrap_or_default();
-        // SAFETY: as above; `load` leaves a catalog behind whatever happens.
-        unsafe { &*self.catalog.load(Ordering::Acquire) }
+        let first = Box::into_raw(Box::new(self.read().unwrap_or_default()));
+        // Somebody else may have read a newer file meanwhile: theirs stays.
+        let other = self.catalog.compare_exchange(null_mut(), first, Ordering::AcqRel, Ordering::Acquire);
+        // SAFETY: as above; `first` is stored and never freed, or given up unused.
+        unsafe { &*other.err().unwrap_or(first) }
     }
 
-    /// Reads the language's file, the user's own one first. A broken one leaves what was there.
-    fn load(&self) -> Result<(), String> {
+    /// What the language's file says, the user's own one first.
+    fn read(&self) -> Result<Catalog, String> {
         let own = self.file.read().unwrap().as_ref().map(|(path, _)| path.clone());
         let text = match (own, self.packed) {
             (Some(path), _) => std::fs::read_to_string(&path).map_err(|e| e.to_string()),
@@ -97,8 +99,12 @@ impl Tongue {
             }
             (None, None) => Err("the file is gone".to_owned()),
         };
-        let read = text.and_then(|t| po::Po::parse(&t)).and_then(Catalog::of);
-        let (catalog, said) = match read {
+        text.and_then(|t| po::Po::parse(&t)).and_then(Catalog::of)
+    }
+
+    /// Reads the language's file again. A broken one leaves what was there.
+    fn load(&self) -> Result<(), String> {
+        let (catalog, said) = match self.read() {
             Ok(c) => (c, Ok(())),
             Err(e) if self.catalog.load(Ordering::Acquire).is_null() => (Catalog::default(), Err(e)),
             Err(e) => return Err(e),
