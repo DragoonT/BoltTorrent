@@ -77,7 +77,11 @@ motion, and these keep the two in step, so that the end of one is the start of t
   `meridians` (grooves), `handles` (tubes that pass behind and in front), `at`/`xyz` (where a point is).
 * `solid3(g, faces, view, mat)`: a convex solid with flat faces, lit as it turns: `box`, `prism`, `crystal`, `gem`, or
   your own list of faces (`outward` winds them). `on=` draws on a face with `lay`. `slab3`: a flat shape with thickness.
-* `disc`: a coin that lies at any angle.
+* `disc`: a coin that lies at any angle. `Egg`: heads and bodies that turn, with eyes, spots and belts laid on them
+  (`lay`, `belt`, `at`). `tube`: a round bar along a curve in space.
+* `Glide(frames, drive, fast)` picks the keys of a turning thing by how fast its `drive` moves. All that moves must be in
+  the drive (wings that open while the bird turns), and the turning points of the drive must be frames of the list:
+  otherwise a path shoots past them, and a roof grows a spike for two frames.
 * Seen from a little above: `PITCH` 11.5 degrees. Things further back are higher on the canvas.
 * Behind and in front must be true: what goes behind the body is drawn in a group under it, and an opacity with
   `B(..., 1)` moves it from one to the other at the exact frame.
@@ -104,6 +108,9 @@ Worth knowing before you lose an hour:
   that leave an opening, and then draw the near lip again over them (`lip` in cups.py).
 * Things that appear, vanish or change places do it at an exact frame: `ip`/`op`, or an opacity with
   `B(..., 1)`. With a coarser step they ghost for a frame or two. Hide the change in a fast move.
+* The things of a ring that alternate in colour need two places a loop to close, and that is too lively for the calm act:
+  let the ring drift to and fro.
+* What is drawn far away must still read as itself. A trail or a rope thinner than its outline there is a grey stick.
 * A tremble faster than `math.sin(f * 0.72)` flickers. Slower than `f * 0.3` it is a sway.
 * `Morph` needs the same number of vertices on every frame.
 * `step` costs bytes. 2 for fast turns and squashes, 3 or 4 for most; for slow life `swing()`, or 6 to 15. It may be a
@@ -122,4 +129,4 @@ Worth knowing before you lose an hour:
 Gates of `check.py`: nothing cut off by the canvas, no holes, jumps or flashes, 64 KB, `fill` 0.82; the entrance begins
 empty and runs into the calm act; the calm act closes and moves by 0.25 to 1.5. They catch the breakage; whether it is
 beautiful is seen only in the pictures, so look at every one: both films first, then the arrival frame by frame, then
-two or three frames large. `build.py key ...` writes the files for the window.
+two or three frames large. The gates do not see a part that is lost inside the thing: look at every blink. `build.py key ...` writes the files for the window.
