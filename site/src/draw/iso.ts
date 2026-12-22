@@ -62,11 +62,20 @@ export function body(v: P3[], faces: number[][], cam: Cam = ISO, smooth = 0.93):
 }
 type Turn = (p: P3) => P3;
 const same: Turn = (p) => p;
-const BOX = [[0, 1, 2, 3], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]];
-/** A box from corner to corner. turn moves each corner, so a box can be part of a lever. */
-export function box(a0: number, b0: number, z0: number, a1: number, b1: number, z1: number, turn: Turn = same, cam: Cam = ISO): Shape {
-  const v: P3[] = [[a0, b0, z0], [a1, b0, z0], [a1, b1, z0], [a0, b1, z0], [a0, b0, z1], [a1, b0, z1], [a1, b1, z1], [a0, b1, z1]];
-  return body(v.map(turn), BOX, cam);
+/** Things here have soft corners, as the program's window has: a fifth of the narrower side, and never more than this */
+const soft = (w: number, d: number) => Math.min(12, Math.min(Math.abs(w), Math.abs(d)) * 0.2);
+/** A rectangle lying at the height z, with its corners rounded. */
+export function tile(a0: number, b0: number, a1: number, b1: number, z = 0, r = soft(a1 - a0, b1 - b0)): P3[] {
+  if (r < 0.4) return [[a0, b0, z], [a1, b0, z], [a1, b1, z], [a0, b1, z]];
+  const n = r > 7 ? 5 : r > 3 ? 3 : 2, out: P3[] = [], at: [number, number, number][] = [[a0 + r, b0 + r, 2], [a1 - r, b0 + r, 3], [a1 - r, b1 - r, 0], [a0 + r, b1 - r, 1]];
+  for (const [a, b, q] of at) for (let i = 0; i <= n; i++) { const t = (q + i / n) * (Math.PI / 2); out.push([a + r * Math.cos(t), b + r * Math.sin(t), z]); }
+  return out;
+}
+/** A box from corner to corner. turn moves each corner, so a box can be part of a lever. r rounds its upright edges. */
+export function box(a0: number, b0: number, z0: number, a1: number, b1: number, z1: number, turn: Turn = same, cam: Cam = ISO, r?: number): Shape {
+  const low = tile(a0, b0, a1, b1, z0, r), n = low.length, f = [low.map((_, i) => i), low.map((_, i) => n + i)];
+  for (let i = 0; i < n; i++) f.push([i, (i + 1) % n, n + ((i + 1) % n), n + i]);
+  return body([...low, ...low.map(([a, b]): P3 => [a, b, z1])].map(turn), f, cam, n > 4 ? 0.6 : 0.93);
 }
 /** A round bar along z: centre a, b, radius r below and r1 above (0 makes a cone). */
 export function bar(a: number, b: number, r: number, z0: number, z1: number, turn: Turn = same, sides = 20, r1 = r): Shape {

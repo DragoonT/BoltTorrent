@@ -8,8 +8,8 @@
 .c-add { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border-radius: 8px; background: var(--text); color: var(--bg); font-weight: 600; }
 .c-sep { width: 1px; height: 16px; margin: 0 6px; background: var(--line-2); }
 .c-tool, .app button.c-tool { display: flex; align-items: center; justify-content: center; gap: 8px; height: 32px; min-width: 32px; border-radius: 8px; font-size: 14px; font-weight: 500; }
-.c-tool:not(.word) { color: var(--text-2); }
-.c-tool.word { padding: 0 11px; }
+.c-tool:not(.c-word) { color: var(--text-2); }
+.c-tool.c-word { padding: 0 11px; }
 .app .c-tool.box { padding: 0 10px; border: 1px solid var(--line-2); background: var(--card-2); }
 .app .c-tool.off, .app button.c-tool:disabled { color: var(--faint); }
 .app button.c-tool:hover:not(:disabled) { background: var(--raise-2); }
@@ -26,10 +26,10 @@
 
 .c-body { flex: 1; min-height: 0; display: flex; }
 .c-side { flex: none; width: 234.4px; display: flex; flex-direction: column; border-right: 1px solid var(--line); background: var(--bg-2); overflow: hidden; white-space: nowrap; }
-.c-side .cap { flex: none; display: flex; align-items: center; gap: 4px; margin: 0 8px; padding: 12px 10px 5px; font-size: 11.5px; line-height: 18.5px; font-weight: 500; color: var(--text-3); }
-.c-side .cap .i { margin-right: 2px; }
-.c-side .cap span { flex: 1; }
-.c-side .cap i .i { margin: 0; }
+.c-side .c-cap { flex: none; display: flex; align-items: center; gap: 4px; margin: 0 8px; padding: 12px 10px 5px; font-size: 11.5px; line-height: 18.5px; font-weight: 500; color: var(--text-3); }
+.c-side .c-cap .i { margin-right: 2px; }
+.c-side .c-cap span { flex: 1; }
+.c-side .c-cap i .i { margin: 0; }
 .c-side .it, .app button.it { flex: none; display: flex; align-items: center; gap: 9px; height: 29px; margin: 0 8px .4px; padding: 0 10px; border-radius: 7px; font-size: 14px; color: var(--text-2); }
 .c-side .it > span { flex: 1; }
 .c-side .it small { font-size: 12.5px; color: var(--text-3); }
@@ -42,8 +42,8 @@
 .app .grey { color: var(--text-3); }
 .c-pace { flex: none; display: flex; flex-direction: column; height: 78px; border-top: 1px solid var(--line); }
 .c-pace > span { display: flex; align-items: center; gap: 4px; padding: 7px 18px 0; font-size: 13px; font-weight: 500; }
-.c-pace .d { color: var(--blue-text); }
-.c-pace .u { color: var(--green); }
+.c-pace .c-d { color: var(--blue-text); }
+.c-pace .c-u { color: var(--green); }
 .c-pace > svg { width: 100%; height: 48px; margin-top: auto; }
 .c-pace .fd { fill: var(--blue); opacity: .14; }
 .c-pace .fu { fill: var(--green); opacity: .14; }
@@ -63,8 +63,8 @@
 .c-row .nm > span:last-child { overflow: hidden; text-overflow: ellipsis; }
 .c-table .sz { width: 64px; text-align: right; }
 .c-table .pr { width: 140px; }
-.c-table .st { width: 142px; }
-.c-table .se { width: 64px; text-align: right; }
+.c-table .c-st { width: 142px; }
+.c-table .c-se { width: 64px; text-align: right; }
 .c-table .pe { width: 62px; text-align: right; }
 .c-table .dn { width: 82px; text-align: right; }
 .c-table .up { width: 74px; text-align: right; }
@@ -78,9 +78,9 @@
 .c-row .pr.green i { background: var(--green); }
 .c-row .pr.s-done i { opacity: .58; }
 .c-row .pr b { position: absolute; inset: 0; font-size: 11.5px; line-height: 16px; text-align: center; color: var(--text); }
-.c-row .pr b.over { color: var(--blue-ink); }
-[data-theme="night"] .app:not([data-side="light"]) .c-row .green b.over, .app[data-side="dark"] .c-row .green b.over { color: #04140c; }
-.c-row .st { display: flex; align-items: center; gap: 6px; }
+.c-row .pr b.c-over { color: var(--blue-ink); }
+[data-theme="night"] .app:not([data-side="light"]) .c-row .green b.c-over, .app[data-side="dark"] .c-row .green b.c-over { color: #04140c; }
+.c-row .c-st { display: flex; align-items: center; gap: 6px; }
 .app .c-row.on { background: var(--sel); }
 .c-row.on::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--select); }
 .app button.c-row:hover:not(.on) { background: var(--hov); }

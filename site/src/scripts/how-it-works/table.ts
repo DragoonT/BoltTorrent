@@ -1,6 +1,6 @@
 // The swarm as a rack: a rail for each computer, a place on it for each piece. A piece keeps its column on every rail,
 // so whatever travels goes straight along that column, and a column without blocks is a piece that nobody has.
-import { ISO, box, draw, el, line, poly, proj, type Cam, type Drawn, type P3 } from '../../draw/iso';
+import { ISO, box, draw, el, line, poly, tile, proj, type Cam, type Drawn, type P3 } from '../../draw/iso';
 import { Glide, clamp, still } from '../util';
 import { NAMES, PIECES, type Peer, type Swarm, type Trip } from './sim';
 
@@ -20,7 +20,7 @@ export function table(root: HTMLElement, first: Swarm, tall: boolean, on: { name
   root.replaceChildren();
   const svg = el('svg', { class: 'd', viewBox: tall ? '-44 -66 390 530' : '-148 -218 1246 712', role: 'group', 'aria-label': 'A rack with a rail for each computer of the swarm and a place on it for each of the 80 pieces' }, root);
   const hatch = el('pattern', { id: 'sw-hatch', width: 6, height: 6, patternUnits: 'userSpaceOnUse' }, el('defs', {}, svg)); el('rect', { width: 6, height: 6 }, hatch); el('path', { d: 'M3 -1V7' }, hatch);
-  const flat = (a0: number, a1: number, b0: number, b1: number, z = 0): P3[] => [[a0, b0, z], [a1, b0, z], [a1, b1, z], [a0, b1, z]];
+  const flat = (a0: number, a1: number, b0: number, b1: number, z = 0): P3[] => tile(a0, b0, a1, b1, z);
   const blocks = Array.from({ length: PIECES }, (_, i) => box(i * c + 1.1, d0, 0, i * c + 1.1 + w, d1, h, undefined, cam));
 
   // two rods that carry the rails; the seed slides out along them

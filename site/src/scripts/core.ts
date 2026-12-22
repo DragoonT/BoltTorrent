@@ -14,7 +14,7 @@ bar(); addEventListener('resize', bar);
 /* The negative */
 function night(on = root.dataset.theme !== 'night') {
   if (on) root.dataset.theme = 'night'; else delete root.dataset.theme;
-  $<HTMLMetaElement>('meta[name=theme-color]').content = on ? '#111113' : '#eeece8';
+  $<HTMLMetaElement>('meta[name=theme-color]').content = on ? '#0b0b0c' : '#eeede8';
   tool('night').setAttribute('aria-pressed', String(on));
   try { localStorage.setItem('side', on ? 'night' : 'paper'); } catch { /* a private window keeps nothing */ }
   dispatchEvent(new CustomEvent('side'));

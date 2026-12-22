@@ -51,21 +51,24 @@ export const columns = (v: readonly number[], w: number, h: number, { gap = 1.6,
 const caption = () => `<span class="a-caption"><i><svg viewBox="0 0 10 10"><path d="M0 5h10"/></svg></i><i><svg viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9" rx="1.2"/></svg></i><i><svg viewBox="0 0 10 10"><path d="M.3.3l9.4 9.4M9.7.3L.3 9.7"/></svg></i></span>`;
 export { caption };
 
-/** Tablo's title bar. `tab`: the open one; `gear`: Settings is open. */
-export const titleBar = ({ tab = 'torrents', gear = false, count = 3, live = false }: { tab?: 'torrents' | 'stats' | ''; gear?: boolean; count?: number; live?: boolean } = {}) => `<div class="a-title">${name()}
+/** Tablo's title bar. `tab`: the open one; `gear`: Settings is open; `net`: what the network is called; `wrong`: how many things ask to be put right. */
+export const titleBar = ({ tab = 'torrents', gear = false, count = 3, net = 'Connected', wrong = 0, live = false }: { tab?: 'torrents' | 'stats' | ''; gear?: boolean; count?: number; net?: string; wrong?: number; live?: boolean } = {}) => `<div class="a-title">${name()}
 <span class="a-tabs"><span ${cx('a-tab', tab === 'torrents' && 'on')} data-tab="torrents">${ic('arrow-up-down', 16, tab === 'torrents')}Torrents <small data-sum="active">${count}</small></span><span ${cx('a-tab', tab === 'stats' && 'on')} data-tab="stats">${ic('chart-column', 16, tab === 'stats')}Stats</span></span>
 <span class="a-commands">${ic('command')}Commands ${key('Ctrl+P')}</span><span class="a-space"></span>
-<span class="a-net">${dot()}Connected</span><span class="a-tool">${ic('satellite-dish')}</span><span class="a-tool">${ic('rocket')}</span><${live ? 'button type="button" aria-label="Light or dark window"' : 'span'} class="a-tool" data-act="side"><span class="by-light">${ic('sun')}</span><span class="by-dark">${ic('moon')}</span></${live ? 'button' : 'span'}><span ${cx('a-tool', gear && 'on')}>${ic('settings', 16, gear)}</span>${caption()}</div>`;
+${when(wrong, `<span class="a-wrong">${ic('triangle-alert', 12, true)}${wrong}</span>`)}<span class="a-net">${dot()}${net}</span><span class="a-tool">${ic('satellite-dish')}</span><span class="a-tool">${ic('rocket')}</span><${live ? 'button type="button" aria-label="Light or dark window"' : 'span'} class="a-tool" data-act="side"><span class="by-light">${ic('sun')}</span><span class="by-dark">${ic('moon')}</span></${live ? 'button' : 'span'}><span ${cx('a-tool', gear && 'on')}>${ic('settings', 16, gear)}</span>${caption()}</div>`;
 /** Tablo's status bar */
 export const statusBar = (down = '7.5 MB/s', up = '1.3 MB/s') => `<div class="a-status"><span class="lit">${ic('arrow-down', 12)}<span data-sum="down">${down}</span></span><span class="lit">${ic('arrow-up', 12)}<span data-sum="up">${up}</span></span><span class="gap">${ic('users', 12)}<span>peers <span data-sum="peers">42</span> · connecting 4</span></span><span class="gap">session ↓ 9.8 GB ↑ 6.2 GB</span><span class="a-space"></span><span>412 GB free on D:</span><span class="log">${ic('scroll-text', 12)}Log</span></div>`;
 
-/** A button of a dialog. `kind`: the main one in the accent, a quiet one, or the plain one */
-export const btn = (label: string, { icon = '', kind = '', small = false }: { icon?: string; kind?: '' | 'main' | 'ghost' | 'off'; small?: boolean } = {}) => `<span ${cx('a-dbtn', kind, small && 'sm')}>${when(icon, ic(icon))}${label}</span>`;
-/** A field to write in; `ph` is the grey text of an empty one, `mono` for addresses and masks */
-export const field = (text = '', { ph = '', mono = false, icon = '', w = 0, tall = 0, cls = '' } = {}) => `<span ${cx('a-field', mono && 'mono', !text && 'empty', tall && 'tall', cls)}${w || tall ? ` style="${when(w, `width:${w}px;`)}${when(tall, `height:${tall}px`)}"` : ''}>${when(icon, ic(icon))}<span>${text || ph}</span></span>`;
+/** A button of a dialog, 32 high; `small` 28, `big` 36 (the main one of a foot in 2.6). `kind`: the main one in the accent, `tint` in its tint, a quiet one (`ghost`),
+ *  the main one that waits (`off`), the plain one that waits (`dim`), or the plain one */
+export const btn = (label: string, { icon = '', kind = '', small = false, big = false }: { icon?: string; kind?: '' | 'main' | 'tint' | 'ghost' | 'off' | 'dim'; small?: boolean; big?: boolean } = {}) => `<span ${cx('a-dbtn', kind, small && 'sm', big && 'lg')}>${when(icon, ic(icon))}${label}</span>`;
+/** A field to write in, 32 high unless `h` says; `ph` is the grey text of an empty one, `mono` for addresses and masks, `tall` the height of one with many lines */
+export const field = (text = '', { ph = '', mono = false, icon = '', w = 0, h = 0, tall = 0, cls = '' } = {}) => `<span ${cx('a-field', mono && 'mono', !text && 'empty', tall > 0 && 'tall', cls)}${w || h || tall ? ` style="${when(w, `width:${w}px;`)}${when(h || tall, `height:${h || tall}px`)}"` : ''}>${when(icon, ic(icon))}<span>${text || ph}</span></span>`;
+/** A list of choices in a dialog: at least `w` wide (its longest choice), `h` high */
+export const pick = (label: string, w = 0, h = 28) => `<span class="a-pick" style="min-width:${w}px;height:${h}px"><span>${label}</span>${ic('chevron-down', 12)}</span>`;
 export const check = (on: boolean, label: string) => `<span class="a-check">${tick(on)}${label}</span>`;
-export interface Dialog { t: string; sub?: string; body: string; foot?: string; w: number; h?: number; cls?: string; close?: boolean }
-/** A dialog (views/dialogs/mod.rs): 14 px corners, a head, a body and a foot with buttons */
-export const dialog = (d: Dialog) => `<div ${cx('a-dialog', d.cls)} style="width:${d.w}px${when(d.h, `;height:${d.h}px`)}"><div class="dh"><span><span class="t">${d.t}</span>${when(d.sub, `<span class="s">${d.sub}</span>`)}</span><i>${ic('close')}</i></div><div class="db">${d.body}</div>${when(d.foot, `<div class="df">${d.foot}</div>`)}</div>`;
+export interface Dialog { t: string; sub?: string; body: string; foot?: string; w: number; h?: number; cls?: string }
+/** A dialog (views/dialogs/mod.rs): 14 px corners, a head, a body and a foot with buttons (a `<span class="sum">` first in it takes the free room) */
+export const dialog = (d: Dialog) => `<div ${cx('a-dialog', d.cls)} style="width:${d.w}px${when(d.h, `;height:${d.h}px`)}"><div class="dh"><span><span class="t">${d.t}</span>${when(d.sub, `<span class="s">${d.sub}</span>`)}</span><i>${ic('x')}</i></div><div class="db">${d.body}</div>${when(d.foot, `<div class="df">${d.foot}</div>`)}</div>`;
 /** Something that stands over the window: the window behind it goes under a smoke */
 export const over = (under: string, box: string, cls = '') => `${under}<div ${cx('a-over', cls)}>${box}</div>`;

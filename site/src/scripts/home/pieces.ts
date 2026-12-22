@@ -1,5 +1,5 @@
 // A file of 333 pieces is put together from nine peers while the page scrolls.
-import { COLS, PIECES, ROWS, at, box, cells, dice, draw, el, line, poly, proj, some, type P3, type V2 } from '../../draw/iso';
+import { COLS, PIECES, ROWS, at, box, cells, dice, draw, el, line, poly, tile, proj, some, type P3, type V2 } from '../../draw/iso';
 import { $, $$, clamp, onScreen, still } from '../util';
 
 const s = 22, W = COLS * s, D = ROWS * s, q = 2, h = 9; // a cell, the tray, the gap round a piece, its height
@@ -46,7 +46,7 @@ export function pieces(section: HTMLElement) {
   // the tray: empty places first, then the pieces, the far ones first
   draw(svg, box(-10, -10, -16, W + 10, D + 10, 0));
   const place = ([x, y]: V2): V2 => [x * s + q, D - (y + 1) * s + q], w = s - 2 * q, shape = box(0, 0, 0, w, w, h);
-  const flat = (a: number, b: number): P3[] => [[a, b, 0], [a + w, b, 0], [a + w, b + w, 0], [a, b + w, 0]];
+  const flat = (a: number, b: number): P3[] => tile(a, b, a + w, b + w);
   el('path', { class: 'sock', d: cells.map((c) => poly(flat(...place(c)))).join('') }, svg);
   const piece = (parent: Element, cls: string) => { const g = el('g', { class: cls }, parent); for (const k of ['right', 'left', 'top'] as const) el('path', { class: 'p-' + k, d: shape[k] }, g); return g; };
   const bed = el('g', {}, svg);

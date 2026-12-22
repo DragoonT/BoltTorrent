@@ -6,24 +6,24 @@ import { D, SLOT, T, W, plates } from '../../draw/plates';
 import { $, $$, Glide, clamp, ease, mover, narrow, run, still, unit, wake } from '../util';
 
 const PW = 1682, PH = 1054, K = W / PW;
-type Step = { shot: string; mark: [number, number, number, number]; pos: (w: number, h: number) => [number, number, number] };
+type Step = { view: string; mark: [number, number, number, number]; pos: (w: number, h: number) => [number, number, number] };
 /* pos: where the window stands (left, top, scale) in units of the sheet, in the space w by h that the text leaves free.
    mark: left, top, width and height in the picture's own pixels. */
 const steps: Step[] = [
-  { shot: 'tablo', mark: [27, 120, 162, 66], pos: () => [48, 60, 1] },
-  { shot: 'tablo', mark: [737, 146, 134, 44], pos: (w) => [w / 2 - 835, 60, 1] },
-  { shot: 'tablo', mark: [1202, 356, 450, 90], pos: (w) => [w - 1722, 60, 1] },
-  { shot: 'files', mark: [1209, 367, 224, 34], pos: (w) => [w - 1722, 60, 1] },
-  { shot: 'rss', mark: [604, 309, 282, 30], pos: (w) => [w / 2 - 810, 0, 1] },
+  { view: 'tablo', mark: [27, 120, 162, 66], pos: () => [48, 60, 1] },
+  { view: 'tablo', mark: [737, 146, 134, 44], pos: (w) => [w / 2 - 835, 60, 1] },
+  { view: 'tablo', mark: [1202, 356, 450, 90], pos: (w) => [w - 1722, 60, 1] },
+  { view: 'files', mark: [1209, 367, 224, 34], pos: (w) => [w - 1722, 60, 1] },
+  { view: 'rss', mark: [604, 309, 282, 30], pos: (w) => [w / 2 - 810, 0, 1] },
 ];
 const first = steps[0].mark, HEADBOX = { a: (first[0] + first[2] / 2) * K, b0: D - (first[1] + first[3]) * K, b1: D - first[1] * K, k: (first[2] * K) / WIDE };
 const FAR = 116, HOVER = (TIP - HEAD) * SLOT.k + 16; // between two plates, and the bolt above the first
 const mix = (p: number, q: number, t: number) => p + (q - p) * t;
 
 export function tour(root: HTMLElement) {
-  const stage = $('.stage', root), view = $('.view', root), win = $('.win', root), glass = $('.glass', root), col = $('.col', root), cut = $('.cut', root), hero = $('.hero', root), labels = $$<HTMLAnchorElement>('.part', root);
+  const stage = $('.stage', root), view = $('.view', root), win = $('.tour-win', root), glass = $('.glass', root), col = $('.col', root), cut = $('.cut', root), hero = $('.hero', root), labels = $$<HTMLAnchorElement>('.part', root);
   const links = $$('.say a', root), notes = $$('.notes p', root), stops = $$('.stop', root);
-  const pics = $$<HTMLImageElement>('img:not(.small)', glass);
+  const pics = $$('.win', glass);
   const under = el('svg', { class: 'd', 'aria-hidden': 'true' }), over = el('svg', { class: 'd', 'aria-hidden': 'true' });
   $('.under', root).append(under); $('.over', root).append(over);
   const world = el('g', {}, under), top = el('g', {}, over);
@@ -79,7 +79,7 @@ export function tour(root: HTMLElement) {
     } else { const [x, y, z] = st.pos((vw - from) / u, vh / u); gx.to = Math.round(from + x * u); gy.to = Math.round(y * u); gz.to = z * u; }
     if (i !== now) {
       now = i;
-      pics.forEach((m) => m.classList.toggle('on', m.dataset.shot === st.shot));
+      pics.forEach((m) => m.classList.toggle('on', m.dataset.view === st.view));
       links.forEach((a, n) => { a.classList.toggle('lit', n === i); if (n === i) a.setAttribute('aria-current', 'step'); else a.removeAttribute('aria-current'); });
       notes.forEach((n, k) => n.classList.toggle('on', k === i));
     }
@@ -124,7 +124,6 @@ export function tour(root: HTMLElement) {
     stage.style.setProperty('--labels', String(clamp((t - 0.8) / 0.17)));
     stage.classList.toggle('apart', q < 0.03 && open === 1);
     stage.classList.toggle('flat', flat);
-    win.classList.toggle('far', !flat && Math.hypot(cam.a[0], cam.a[1]) * s * K < 0.42);
     const h = 1 - clamp((q - (tight ? 0.04 : 0.5)) / (tight ? 0.14 : 0.1)); hero.style.opacity = String(h); hero.style.visibility = h ? 'visible' : 'hidden';
     const o = clamp((q - (tight ? 0.88 : 0.72)) / (tight ? 0.12 : 0.2));
     col.style.opacity = String(o); col.style.visibility = o ? 'visible' : 'hidden';

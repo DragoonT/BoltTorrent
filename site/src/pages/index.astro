@@ -1,6 +1,6 @@
 ---
 import Sheet from '../layouts/Sheet.astro';
-import Shot from '../components/Shot.astro';
+import Window from '../app/Window.astro';
 import Get from '../components/Get.astro';
 import Files from '../components/Files.astro';
 import { site } from '../data/site';
@@ -23,11 +23,10 @@ const parts = [
     <div class="stage">
       <div class="view">
         <div class="under"></div>
-        <div class="win"><div class="glass">
-          <img class="small day" src="/shots/tablo-light-480.webp" alt="" width="1682" height="1054" /><img class="small night" src="/shots/tablo-dark-480.webp" alt="" width="1682" height="1054" />
-          <Shot name="tablo" eager alt="BoltTorrent in the Tablo look: download speed with its graph, the queue, eight torrents in rows, and the details of one with its map of pieces" />
-          <Shot name="files" alt="The files of a video torrent at 7 percent, with a button that opens the playlist in a player" />
-          <Shot name="rss" alt="RSS feeds with new episodes, each with a Download button" />
+        <div class="tour-win"><div class="glass">
+          <Window view="tablo" class="on" alt="BoltTorrent in the Tablo look: download speed with its graph, the queue, eight torrents in rows, and the details of one with its map of pieces" />
+          <Window view="files" lazy alt="The files of a video torrent at 7 percent, with a button that opens the playlist in a player" />
+          <Window view="rss" lazy alt="RSS feeds with new episodes, each with a Download button" />
         </div></div>
         <div class="over"></div>
       </div>
@@ -57,7 +56,7 @@ const parts = [
     {['speed', 'queue', 'pieces', 'play', 'rss'].map((id) => <span class="stop" id={id}></span>)}
   </section>
 
-  <section class="looks sheet next" id="looks" aria-labelledby="h-looks">
+  <section class="looks sheet" id="looks" aria-labelledby="h-looks">
     <div class="cols">
       <h2 class="ink" id="h-looks">One list, four ways to look at it.</h2>
       <p class="ink lead">Tablo has big figures, a live graph and a panel of details. Classic has the menus, the sidebar and the dense table you know from qBittorrent. Both come light and dark. Move the point where they meet.</p>
@@ -66,10 +65,10 @@ const parts = [
       <button type="button" data-to="1,1">Tablo, light</button><button type="button" data-to="0,1">Classic, light</button>
       <div class="pane">
         <div class="panes">
-          <img src="/shots/tablo-light.webp" srcset="/shots/tablo-light-1000.webp 1000w, /shots/tablo-light.webp 1682w" sizes="94vw" alt="BoltTorrent in the Tablo look, light" width="1682" height="1054" loading="lazy" draggable="false" />
-          <img src="/shots/classic-light.webp" srcset="/shots/classic-light-1000.webp 1000w, /shots/classic-light.webp 1682w" sizes="94vw" alt="The same window in the Classic look, light: menus, a toolbar, a sidebar of filters, a dense table and a details pane below" width="1682" height="1054" loading="lazy" draggable="false" />
-          <img src="/shots/tablo-dark.webp" srcset="/shots/tablo-dark-1000.webp 1000w, /shots/tablo-dark.webp 1682w" sizes="94vw" alt="The same window in the Tablo look, dark" width="1682" height="1054" loading="lazy" draggable="false" />
-          <img src="/shots/classic-dark.webp" srcset="/shots/classic-dark-1000.webp 1000w, /shots/classic-dark.webp 1682w" sizes="94vw" alt="The same window in the Classic look, dark" width="1682" height="1054" loading="lazy" draggable="false" />
+          <Window view="tablo" side="light" lazy alt="BoltTorrent in the Tablo look, light" />
+          <Window view="classic" side="light" lazy alt="The same window in the Classic look, light: menus, a toolbar, a sidebar of filters, a dense table and a details pane below" />
+          <Window view="tablo" side="dark" lazy alt="The same window in the Tablo look, dark" />
+          <Window view="classic" side="dark" lazy alt="The same window in the Classic look, dark" />
         </div>
         <button type="button" class="grip" aria-label="The point where the four looks meet. Move it with the arrow keys."><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 8v24M8 20h24M16 12l4-4 4 4M16 28l4 4 4-4M12 16l-4 4 4 4M28 16l4 4-4 4" /></svg></button>
       </div>
@@ -77,10 +76,10 @@ const parts = [
     </div>
   </section>
 
-  <section class="use sheet next" id="use" aria-labelledby="h-use">
+  <section class="use sheet" id="use" aria-labelledby="h-use">
     <div class="cols">
       <h2 class="ink" id="h-use">Press a key.</h2>
-      <p class="ink lead">Seven everyday jobs, each shown in the real window. <span class="by-key">The keys 1 to 7 on your own keyboard work too.</span></p>
+      <p class="ink lead">Seven everyday jobs, each shown in the window you will use. <span class="by-key">The keys 1 to 7 on your own keyboard work too.</span></p>
       <div class="keys" role="tablist" aria-label="Everyday jobs">
         {jobs.map((j, i) => (
           <button class="key" type="button" role="tab" id={`key-${i}`} aria-controls={`job-${i}`} aria-selected={i === 0 ? 'true' : 'false'} tabindex={i === 0 ? 0 : -1}>
@@ -97,7 +96,7 @@ const parts = [
           const [x, y, w] = j.crop, [mx, my, mw, mh] = j.mark, h = w / 1.6, pc = (v: number, of: number) => `${((v / of) * 100).toFixed(3)}%`;
           return <div class:list={['job-pic', i === 0 && 'on']}>
             <div class="job-in" style={`width:${pc(1682, w)};left:${pc(-x, w)};top:${pc(-y, h)};transform-origin:${pc(mx + mw / 2, 1682)} ${pc(my + mh / 2, 1054)}`}>
-              <Shot name={j.shot} alt={j.alt} sizes="90vw" />
+              <Window view={j.view} alt={j.alt} lazy="wait" />
               <i class="mark" style={`left:${pc(mx, 1682)};top:${pc(my, 1054)};width:${pc(mw, 1682)};height:${pc(mh, 1054)}`}></i>
             </div>
           </div>;
@@ -106,7 +105,7 @@ const parts = [
     </div>
   </section>
 
-  <section class="pieces next" id="swarm" aria-labelledby="h-pieces">
+  <section class="pieces" id="swarm" aria-labelledby="h-pieces">
     <div class="pin">
       <div class="pieces-fig"></div>
       <div class="pieces-text">
@@ -127,7 +126,7 @@ const parts = [
     </div>
   </section>
 
-  <section class="ways next" id="ways" aria-labelledby="h-ways">
+  <section class="ways" id="ways" aria-labelledby="h-ways">
     <h2 id="h-ways">Seed <span class="hl via lit">through your VPN</span> <br />or <span class="hl none">not at all</span>.</h2>
     <div class="cols">
       <div class="ways-do ink">
@@ -139,7 +138,7 @@ const parts = [
     </div>
   </section>
 
-  <section class="grow next" id="grow" aria-labelledby="h-grow">
+  <section class="grow" id="grow" aria-labelledby="h-grow">
     <canvas aria-hidden="true"></canvas>
     <div class="cols">
       <div class="grow-text">
@@ -151,7 +150,7 @@ const parts = [
     <div class="grow-rule"><div class="ranks"></div><div class="rule"></div></div>
   </section>
 
-  <section class="cups sheet next" id="cups" aria-labelledby="h-cups">
+  <section class="cups sheet" id="cups" aria-labelledby="h-cups">
     <div class="cols">
       <h2 class="ink" id="h-cups">64 awards, 19&nbsp;of them secret.</h2>
       <p class="ink lead">Counted from what the client really did. Point at one to see it move, or <a href="/awards/">open the whole cabinet</a>.</p>
@@ -161,7 +160,7 @@ const parts = [
     </div>
   </section>
 
-  <section class="plain sheet next" id="facts" aria-labelledby="h-facts">
+  <section class="plain sheet" id="facts" aria-labelledby="h-facts">
     <div class="cols">
       <h2 class="ink" id="h-facts">No telemetry. <br />No ads. <br />No account.</h2>
       <dl class="facts">
@@ -177,7 +176,7 @@ const parts = [
     </div>
   </section>
 
-  <section class="last next" aria-labelledby="h-get">
+  <section class="last" aria-labelledby="h-get">
     <h2 class="huge" id="h-get">Download</h2>
     <Files />
   </section>

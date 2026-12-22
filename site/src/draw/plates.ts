@@ -1,12 +1,12 @@
 // The parts of the program as plates of one size, each drawn with its upper side at the level 0. The bolt goes through all of them.
-import { box, bar, body, cells, COLS, ROWS, dice, draw, el, line, poly, some, type P3 } from './iso';
+import { box, bar, body, cells, COLS, ROWS, dice, draw, el, line, poly, some, tile, type P3 } from './iso';
 
 /** The proportions of the window's picture, 1682 by 1054, so that the picture can lie on the first plate. */
 export const W = 360, D = (360 * 1054) / 1682, T = 8;
 /** Where the bolt goes in: the place of the download speed in the window. */
 export const SLOT = { a: 62, b0: 174, b1: 202, k: 1.42 };
 
-const slot = (g: Element) => el('path', { d: poly([[SLOT.a - 26 * SLOT.k, SLOT.b0, 0], [SLOT.a + 26 * SLOT.k, SLOT.b0, 0], [SLOT.a + 26 * SLOT.k, SLOT.b1, 0], [SLOT.a - 26 * SLOT.k, SLOT.b1, 0]]), fill: 'var(--f-slot)' }, g);
+const slot = (g: Element) => el('path', { d: poly(tile(SLOT.a - 26 * SLOT.k, SLOT.b0, SLOT.a + 26 * SLOT.k, SLOT.b1)), fill: 'var(--f-slot)' }, g);
 export const plate = (g: Element, cls = '') => draw(g, box(0, 0, -T, W, D, 0), cls);
 
 export function keysPlate(g: Element) {
@@ -21,7 +21,7 @@ export function piecesPlate(g: Element, share = 219 / 333, seed = 7) {
   plate(g); slot(g);
   const s = 14.2, a0 = (W - s * COLS) / 2, b1 = D - (D - s * ROWS) / 2, q = 1.2, h = 8, have = some(share, seed);
   const spot = (i: number) => { const [x, y] = cells[i]; return [a0 + x * s + q, b1 - (y + 1) * s + q, a0 + (x + 1) * s - q, b1 - y * s - q]; };
-  el('path', { class: 'sock', d: cells.map((_, i) => i).filter((i) => !have.has(i)).map((i) => { const [a, b, a1, bb] = spot(i); return poly([[a, b, 0], [a1, b, 0], [a1, bb, 0], [a, bb, 0]]); }).join('') }, g);
+  el('path', { class: 'sock', d: cells.map((_, i) => i).filter((i) => !have.has(i)).map((i) => { const [a, b, a1, bb] = spot(i); return poly(tile(a, b, a1, bb)); }).join('') }, g);
   for (const i of [...have].sort((p, r) => cells[p][1] - cells[r][1] || cells[p][0] - cells[r][0])) {
     const s3 = box(...([spot(i)[0], spot(i)[1], 0, spot(i)[2], spot(i)[3], h] as [number, number, number, number, number, number]));
     el('path', { class: 'p-right', d: s3.right }, g); el('path', { class: 'p-left', d: s3.left }, g); el('path', { class: 'p-top', d: s3.top }, g);

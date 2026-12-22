@@ -6,7 +6,8 @@
    never a thin line and never text on paper: it cannot be read there. */
 :root {
   color-scheme: light;
-  --paper: #eeece8; --card: #faf9f5; --ink: #131215; --grey: #5c5a55; --line: #d5d2ca; --tint: #dedbd3; --lemon: #e4f21a;
+  /* the program's own: theme.rs, Paper */
+  --paper: #eeede8; --card: #f7f6f2; --lift: #fff; --ink: #131215; --grey: #5a5955; --line: #dbd9d2; --line-2: #c9c6bd; --tint: #e3e1da; --lemon: #e4f21a;
   --on-lemon: #131215;
   --solid: #131215; --on-solid: #e4f21a; --on-solid-2: #c9c7c0;
   /* faces of a drawing: lit from above */
@@ -15,14 +16,19 @@
   --p-top: #e4f21a; --p-left: #131215; --p-right: #4a4f0a;
   --i-top: #2c2b30; --i-left: #131215; --i-right: #3b3a40; --i-line: #77747c;
 
-  --m: 2.5rem; --pad: .75rem; --head: 3.5rem;
+  /* Corners, as the program has them: a key or a tag, a field, a tile, a large panel, and what is round altogether */
+  --r1: .4375rem; --r2: .6875rem; --r3: 1rem; --r4: 1.75rem; --rr: 99rem;
+  --low: 0 1px 2px #0000001c, 0 0 0 1px #1a170f0f; --high: 0 1.5rem 4rem #1a170f2e, 0 0 0 1px #1a170f1c;
+
+  --m: 2.5rem; --pad: .75rem; --head: 4rem;
   --col: calc((100vw - var(--bar, 0px) - 2 * var(--m)) / 8);
   --snap: cubic-bezier(.3, 0, .1, 1);
 }
 /* The negative of the sheet */
 [data-theme="night"] {
   color-scheme: dark;
-  --paper: #111113; --card: #1a1a1d; --ink: #f1efea; --grey: #a5a29b; --line: #29282c; --tint: #2b2a2f;
+  --paper: #0b0b0c; --card: #141416; --lift: #26262a; --ink: #f2f2f0; --grey: #a19f9a; --line: #242427; --line-2: #36363a; --tint: #222225;
+  --low: 0 1px 2px #0006, 0 0 0 1px #ffffff12; --high: 0 1.875rem 5rem #000000a6, 0 0 0 1px #ffffff1f;
   --solid: #e4f21a; --on-solid: #131215; --on-solid-2: #4b4f16;
   --f-top: #26262a; --f-left: #1c1c1f; --f-right: #121214; --f-line: #d9d6cf; --f-slot: #000;
   --l-top: #e4f21a; --l-left: #d3e015; --l-right: #8d960d;
