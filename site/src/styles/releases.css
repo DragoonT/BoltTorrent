@@ -38,7 +38,7 @@ html:not(.js) .rel-top { height: auto; min-height: 0; padding-bottom: 5rem; }
 .pile .f-thick { stroke-width: .9; } .pile .f-thin { stroke-width: .6; }
 .pile .shade { opacity: .1; }
 .pile .top { font-weight: 600; letter-spacing: -.04em; fill: var(--ink); pointer-events: none; }
-.pile.on .f-top { fill: var(--l-top); } .pile.on .f-left { fill: var(--l-left); } .pile.on .f-right { fill: var(--l-right); }
+.pile.runs path:not(.hit) { transition: fill .12s calc(var(--k, 0) * 7ms); } .pile.on .f-top { fill: var(--l-top); } .pile.on .f-left { fill: var(--l-left); } .pile.on .f-right { fill: var(--l-right); }
 .pile.on .top { fill: var(--on-lemon); } .pile.on .f-thick, .pile.on .f-thin { stroke: #131215; }
 .pile .fix .f-top { fill: var(--i-top); } .pile .fix .f-left { fill: var(--i-left); } .pile .fix .f-right { fill: var(--i-right); } .pile .fix .f-thin, .pile .fix .f-thick { stroke: var(--i-line); }
 .pile .leaf.out .f-top, .pile .leaf.out .f-left { fill: var(--lemon); } .pile .leaf.out .f-right { fill: var(--l-right); } .pile .leaf.out .f-thin, .pile .leaf.out .f-thick { stroke: #131215; }
@@ -111,7 +111,7 @@ html:not(.js) .rel-at { display: none; } html:not(.js) .rel-strip { position: st
 .rel-groups details + details { border-top: 1px solid var(--line); }
 .rel-groups summary { display: flex; justify-content: space-between; gap: 1rem; padding: .75rem 1.25rem .85rem; font-size: 1.25rem; letter-spacing: -.014em; list-style: none; transition: background-color .14s, color .14s; }
 .rel-groups summary::-webkit-details-marker { display: none; }
-.rel-groups summary b { font-weight: 500; } .rel-groups summary::after { content: "+"; font-weight: 400; width: 1rem; text-align: center; order: 3; } .rel-groups [open] > summary::after { content: "−"; }
+.rel-groups summary b { font-weight: 500; } .rel-groups summary::after { order: 3; }
 .rel-groups summary span { margin-left: auto; font-variant-numeric: tabular-nums; }
 .rel-groups summary:hover { background: var(--lift); } .rel-groups summary:focus-visible { outline-offset: -3px; border-radius: 1.5rem; }
 .rel-groups ul { columns: 2; column-gap: 2rem; padding: 0 1.25rem 1.25rem; }

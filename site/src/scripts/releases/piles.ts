@@ -1,7 +1,7 @@
 // Seven piles of paper on one line: a sheet for every change of a version. The sheet under the pointer slides out of its pile and is read.
 import { ISO, box, dice, draw, el, poly, proj, type Drawn } from '../../draw/iso';
 import { t } from '../../i18n/t';
-import { $$, Glide, clamp, mover, unit, wake } from '../util';
+import { $$, Glide, clamp, mover, still, unit, wake } from '../util';
 
 export type Change = { li: HTMLElement; group: string; title: string; text: string };
 export type Pile = { v: string; sheets: Change[] };
@@ -22,13 +22,13 @@ export function piles(root: HTMLElement, cells: HTMLElement[], data: Pile[], on:
     for (const o of sheets) o.d = draw(o.g, box(0, 0, 0, A, B, 1));
     const name = el('text', { class: 'top', 'text-anchor': 'middle' }, sheets[0].g); name.textContent = d.v.replace(/\.0$/, '');
     const hit = el('path', { class: 'hit', fill: 'transparent' }, g);
-    return { g, foot, sheets, hit, n, name, x: 0, y: 0, now: 0 };
+    return { g, foot, sheets, hit, n, name, x: 0, y: 0, now: 0, up: new Glide(still.matches ? 1 : 0, 7), wait: 0 };
   });
   const under = el('path', { class: 'rel-lead-line under' }, svg), line = el('path', { class: 'rel-lead-line' }, svg);
   const rule = (d: string) => { under.setAttribute('d', d); line.setAttribute('d', d); };
   type P = (typeof all)[number];
 
-  const put = (p: P) => { for (const o of p.sheets) { const [x, y] = proj([o.da, o.db - o.out.v * OUT, 0]), z = (p.n - 1 - o.k) * T; o.g.setAttribute('transform', `translate(${(x * s).toFixed(2)} ${(y * s - z).toFixed(2)})`); } };
+  const put = (p: P) => { for (const o of p.sheets) { const [x, y] = proj([o.da, o.db - o.out.v * OUT, 0]), z = (p.n - 1 - o.k) * T * p.up.v; o.g.setAttribute('transform', `translate(${(x * s).toFixed(2)} ${(y * s - z).toFixed(2)})`); } };
   function lay() {
     const b = root.getBoundingClientRect(), W = b.width, H = b.height, u = unit(), cols = cells.map((c) => c.getBoundingClientRect()), tall = Math.max(...data.map((d) => d.sheets.length));
     s = Math.min(1.02 * u, (cols[0].width - 6) / ((A + B) * ISO.a[0]));
@@ -63,7 +63,7 @@ export function piles(root: HTMLElement, cells: HTMLElement[], data: Pile[], on:
 
   const busy = new Set<P>();
   mover((dt) => {
-    for (const p of busy) { let go = false; for (const o of p.sheets) go = o.out.step(dt) || go; put(p); if (!go) busy.delete(p); }
+    for (const p of busy) { if (p.wait > 0) { p.wait -= dt; continue; } let go = p.up.step(dt); for (const o of p.sheets) go = o.out.step(dt) || go; put(p); if (!go) busy.delete(p); }
     pointer(); return busy.size > 0;
   });
   function pull(p: number, k: number) {
@@ -100,5 +100,11 @@ export function piles(root: HTMLElement, cells: HTMLElement[], data: Pile[], on:
   document.addEventListener('pointerdown', (e) => { if (touching && !(e.target as Element).closest('.rel-svg, .rel-read')) drop(); });
   new ResizeObserver(lay).observe(root);
   lay(); document.fonts.ready.then(lay);
-  return { light: (lit: (i: number) => boolean) => all.forEach((p, i) => p.g.classList.toggle('on', lit(i))), drop, sheets: $$('.leaf', svg).length };
+  all.forEach((p, i) => { p.sheets.forEach((o) => o.g.style.setProperty('--k', String(p.n - 1 - o.k))); p.up.to = 1; p.wait = 0.08 + i * 0.05; busy.add(p); }); wake();
+  /** The lemon goes up through a pile sheet by sheet, and only then: a sheet that is pulled out has its colour at once. */
+  const light = (lit: (i: number) => boolean) => all.forEach((p, i) => {
+    if (p.g.classList.contains('on') === lit(i)) return;
+    p.g.classList.add('runs'); p.g.classList.toggle('on', lit(i)); setTimeout(() => p.g.classList.remove('runs'), 200 + p.n * 7);
+  });
+  return { light, drop, sheets: $$('.leaf', svg).length };
 }
