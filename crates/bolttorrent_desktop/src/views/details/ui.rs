@@ -264,7 +264,7 @@ pub fn select_box(
     } else if hi {
         (
             super::ui::mix_over(p.k, gpui_kit::transparent_black(), 0.4),
-            p.k,
+            p.k_text(),
         )
     } else if small {
         (p.line_2, p.text_2)

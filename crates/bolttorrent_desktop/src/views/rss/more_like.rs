@@ -210,7 +210,7 @@ impl RssView {
                 (_, true) => L("Only with this: press to take any", "Только с этим. Нажмите, чтобы брать любые"),
                 (_, false) => L("Any: press to take only these", "Любые. Нажмите, чтобы брать только такие"),
             };
-            let (bg, hover) = if on { (p.k.opacity(0.15), p.k.opacity(0.24)) } else { (gpui_kit::transparent_black(), p.raise) };
+            let (bg, hover) = if on { (p.k.opacity(theme::TINT), p.k.opacity(theme::TINT_HOVER)) } else { (gpui_kit::transparent_black(), p.raise) };
             chips = chips.child(
                 div()
                     .id(("rl-chip", n))

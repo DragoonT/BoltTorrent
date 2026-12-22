@@ -43,7 +43,10 @@ pub fn button(
             mix(p.k, if p.dark { white } else { black }, 0.88),
             p.k_ink,
         ),
-        Variant::Tint if p.dark => (p.k.opacity(0.15), p.k, p.k.opacity(0.24), p.k),
+        Variant::Tint if p.dark => {
+            let fg = p.k_text();
+            (p.k.opacity(theme::TINT), fg, p.k.opacity(theme::TINT_HOVER), fg)
+        }
         Variant::Tint => {
             let fg = mix(p.k, black, 0.75);
             (mix(p.k, white, 0.13), fg, mix(p.k, white, 0.22), fg)

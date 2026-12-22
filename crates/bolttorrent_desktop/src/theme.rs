@@ -1008,6 +1008,29 @@ impl Palette {
         }
     }
 
+    /// The tab's colour for words («Скачать» in a row, a link, «скачается»): `k` itself where it
+    /// reads at 4.5:1 on every ground, else moved toward the text until it does. The grounds are
+    /// those of a picked row too and, in the dark, of a button tinted with `k` under the pointer
+    /// (none stands in a menu). `k` alone is a fill: dark Classic's blue was made for white words
+    /// on it.
+    pub fn k_text(&self) -> Hsla {
+        let tinted = [self.bg, self.bg_2, self.surface, self.card].map(|g| {
+            let g = picked_over(self, g);
+            luminance(if self.dark { over(self.k.opacity(TINT_HOVER), g) } else { g })
+        });
+        let grounds = tinted.into_iter().chain([luminance(picked_over(self, self.menu))]);
+        // The one nearest to the words decides.
+        let near = grounds.reduce(if self.dark { f32::max } else { f32::min });
+        let near = near.unwrap_or_default();
+        std::iter::once(self.k)
+            .chain((1..=20).map(|i| mix(self.text, self.k, i as f32 / 20.)))
+            .find(|m| {
+                let l = luminance(*m);
+                (l.max(near) + 0.05) / (l.min(near) + 0.05) >= 4.5
+            })
+            .unwrap_or(self.text)
+    }
+
     /// The window background: `--bg`, see-through on Mica.
     pub fn window_bg(&self) -> Hsla {
         if self.mica {
@@ -1027,6 +1050,10 @@ impl Palette {
         vec![shadow_of((tight, 1., 3.)), shadow_of(self.shadow_sm)]
     }
 }
+
+/// How much of the tab's colour a tinted button has in a dark theme: at rest, under the pointer.
+pub const TINT: f32 = 0.15;
+pub const TINT_HOVER: f32 = 0.24;
 
 fn shadow_of((color, y, blur): (u32, f32, f32)) -> BoxShadow {
     BoxShadow {
@@ -2393,7 +2420,24 @@ mod tests {
                 let r = contrast(pal.blue_text, hsla(under));
                 assert!(r >= 4.5, "{k}: blue text on {g}: {r:.2}");
             }
+            // Words in the tab's colour: on the grounds, on a picked row, and in a dark theme on
+            // a tinted button in it.
+            for (g, under) in grounds {
+                let picked = picked_over(&pal, hsla(under));
+                let mut on = vec![("", hsla(under)), (", picked", picked)];
+                if p.dark && g != "menu" {
+                    on.push((", a tinted button", over(pal.k.opacity(TINT), picked)));
+                    on.push((", the pointer on it", over(pal.k.opacity(TINT_HOVER), picked)));
+                }
+                for (what, under) in on {
+                    let r = contrast(pal.k_text(), under);
+                    assert!(r >= 4.5, "{k}: the tab's colour as words on {g}{what}: {r:.2}");
+                }
+            }
         }
+        // Where the colour reads as it is, it stays as it is.
+        let tablo = Palette::new(true, Kind::Intake, false, Look::Tablo);
+        assert_eq!(tablo.k_text(), tablo.k);
     }
 
     /// Words on a filled blue read at 4.5:1 in every preset (round 13): a blue button (Classic's

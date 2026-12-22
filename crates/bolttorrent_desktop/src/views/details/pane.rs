@@ -966,7 +966,7 @@ impl DetailsView {
         let live = rows.iter().filter(|x| x.state == "live").count();
         let all = self.peers_all;
         let h = t.info_hash.clone();
-        let k = p.k;
+        let k = p.k_text();
         let head = div()
             .min_h(px(34.))
             .px(px(16.))

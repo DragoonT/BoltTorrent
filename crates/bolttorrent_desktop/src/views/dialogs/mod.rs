@@ -1248,7 +1248,7 @@ pub fn select<V: 'static>(
                     .items_center()
                     .gap(px(8.))
                     .whitespace_nowrap()
-                    .text_color(if on { p.k } else { p.text })
+                    .text_color(if on { p.k_text() } else { p.text })
                     .child(
                         div()
                             .w(px(12.))

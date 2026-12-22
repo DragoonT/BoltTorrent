@@ -575,7 +575,7 @@ impl DetailsView {
                             .truncate()
                             .font_family(theme::font_mono())
                             .text_size(theme::fs(12.))
-                            .text_color(if editing { p.k } else { p.text })
+                            .text_color(if editing { p.k_text() } else { p.text })
                             .child(url.clone())
                             .tooltip(ui::tip(if src.bep17 {
                                 l2(
