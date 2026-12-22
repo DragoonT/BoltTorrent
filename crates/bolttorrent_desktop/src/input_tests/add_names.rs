@@ -221,7 +221,9 @@ fn a_name_that_cannot_be_holds_the_start_back(cx: &mut TestAppContext) {
         let mut w = open(cx, Look::Tablo);
         w.add_dialog(Kind::Intake, dir.film(), "g-file-1");
         w.click_on("g-ren-1");
-        for bad in ["FILM.nfo", "sample", "a/b", "CON.mkv", "film.", ""] {
+        // Reserved by Windows; a name like any other on a Mac.
+        let reserved = if cfg!(windows) { "CON.mkv" } else { "a:b" };
+        for bad in ["FILM.nfo", "sample", "a/b", reserved, "film.", ""] {
             w.keys("ctrl-a backspace");
             w.type_text(bad);
             w.keys("enter");
