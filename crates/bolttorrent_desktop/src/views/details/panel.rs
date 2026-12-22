@@ -206,7 +206,7 @@ fn status(t: &Torrent, place: Option<u32>, p: &Palette) -> (Hsla, bool, String, 
 }
 
 /// A section: its heading (and what goes at its right), then its body.
-fn sec(title: &str, right: Option<AnyElement>, top: f32, p: &Palette) -> Div {
+pub(super) fn sec(title: &str, right: Option<AnyElement>, top: f32, p: &Palette) -> Div {
     sec_with(title, None, right, top, p)
 }
 
@@ -243,7 +243,7 @@ fn sec_with(
 }
 
 /// The rows of a section of facts: label and value, hairlines between them.
-fn rows(items: Vec<AnyElement>, p: &Palette) -> Div {
+pub(super) fn rows(items: Vec<AnyElement>, p: &Palette) -> Div {
     div()
         .flex()
         .flex_col()
@@ -252,7 +252,7 @@ fn rows(items: Vec<AnyElement>, p: &Palette) -> Div {
         .children(items)
 }
 
-fn row(label: &str, value: impl IntoElement, p: &Palette) -> Div {
+pub(super) fn row(label: &str, value: impl IntoElement, p: &Palette) -> Div {
     row_with(label, None, value, p)
 }
 
@@ -311,7 +311,7 @@ fn val(main: String, tail: Option<String>, p: &Palette) -> Div {
 }
 
 /// A 28 px icon button with an icon of the set.
-fn ib(id: String, icon: &str, tip: &str, p: &Palette) -> Stateful<Div> {
+pub(super) fn ib(id: String, icon: &str, tip: &str, p: &Palette) -> Stateful<Div> {
     let (hover_bg, hover_fg) = (p.raise_2, p.text);
     let press = p.raise_3;
     div()
@@ -332,7 +332,7 @@ fn ib(id: String, icon: &str, tip: &str, p: &Palette) -> Stateful<Div> {
 }
 
 /// A round 40 px button; a play triangle sits a pixel toward its point.
-fn round(id: String, g: char, p: &Palette) -> Stateful<Div> {
+pub(super) fn round(id: String, g: char, p: &Palette) -> Stateful<Div> {
     let (hover_bg, hover_fg) = (p.raise_3, p.text);
     let press = anim::pressed(hover_bg, hover_fg);
     div()
@@ -357,11 +357,14 @@ fn round(id: String, g: char, p: &Palette) -> Stateful<Div> {
 const DISC: f32 = 30.;
 const DISC_PAD: f32 = 5.;
 
+/// What stands round the words of Pause and Resume: the disc, its gap and the button's padding.
+pub(super) const PLAYER_FACE: f32 = DISC_PAD + DISC + 10. + 16.;
+
 /// The wide 40 px button of the foot. Loud ([`MainAct::loud`]): the accent with its ink. Pause
 /// and Resume are a key of a player: a filled pill with the sign on a disc of its own, light for
 /// Pause, the accent for Resume, and at its end what the press would stop or start (`tail`).
 /// No outline: the fill says it is a button.
-fn main_button(
+pub(super) fn main_button(
     id: String,
     act: MainAct,
     label: &str,
@@ -435,6 +438,69 @@ fn main_button(
                     .child(tail),
             )
         })
+}
+
+/// The big figure of the panel's head with its unit, and the facts beside it: value over label.
+/// They go from the right when the column has no room for them (125 % text in a 300 px column ran
+/// them together).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn head_figures(
+    digits: String,
+    unit: String,
+    ink: Hsla,
+    facts: Vec<(String, String)>,
+    room: Option<f32>,
+    p: &Palette,
+    window: &mut Window,
+    cx: &mut gpui_kit::App,
+) -> Div {
+    let side = |v: String, label: String| {
+        div()
+            .flex()
+            .flex_col()
+            .pb(px(1.))
+            .min_w_0()
+            .child(
+                div()
+                    .text_size(theme::fs(14.))
+                    .line_height(theme::fs(18.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text)
+                    .font_features(theme::tnum())
+                    .whitespace_nowrap()
+                    .child(v),
+            )
+            .child(
+                div()
+                    .text_size(theme::fs(11.5))
+                    .line_height(theme::fs(14.))
+                    .text_color(p.text_3)
+                    .whitespace_nowrap()
+                    .child(label),
+            )
+    };
+    let mut used = figures_width(window, &digits, theme::fs(BIG), FontWeight::SEMIBOLD)
+        + 4.
+        + text_width(window, &unit, theme::fs(UNIT), FontWeight::MEDIUM)
+        + 6.;
+    let mut sides = Vec::new();
+    for (v, label) in facts {
+        let w = figures_width(window, &v, theme::fs(14.), FontWeight::SEMIBOLD)
+            .max(figures_width(window, &label, theme::fs(11.5), FontWeight::NORMAL));
+        if used + 18. + w > room.unwrap_or(f32::MAX) {
+            break;
+        }
+        used += 18. + w;
+        sides.push(side(v, label));
+    }
+    let fig = with_unit(
+        figure("panel-fig", &digits, BIG, ink, window, cx),
+        BIG,
+        unit,
+        UNIT,
+        p.text_2,
+    );
+    div().flex().items_end().gap(px(18.)).child(fig).children(sides)
 }
 
 /// What the wide button at the foot of the panel does: it follows the torrent's state.
@@ -554,6 +620,9 @@ impl DetailsView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         self.docked = true;
+        if super::many::panel_speaks_of_many(self.model.read(cx)) {
+            return self.render_many(window, cx);
+        }
         let (t, tab) = {
             let m = self.model.read(cx);
             (m.selected_torrent().cloned(), m.panel_tab)
@@ -573,12 +642,7 @@ impl DetailsView {
         };
         let mut p = theme::colors(cx);
         (p.k, p.k_ink) = p.accent(t.kind);
-        // The column's width less the panel's hairlines and padding.
-        let column = self.model.read(cx).prefs.layout.tablo.inspector_width(
-            window.viewport_size().width.as_f32(),
-            crate::layout::LIST_MIN,
-        );
-        self.room = Some(column - 2. - 32.);
+        self.measure_room(window, cx);
         if self.tab == DetailsTab::Options {
             self.fill_inputs(&t, window, cx);
             self.take_rename(&t, window, cx);
@@ -651,6 +715,28 @@ impl DetailsView {
                 )
         });
 
+        self.panel_frame(&p, cx)
+            .child(self.panel_top(&t, &p, window, cx))
+            .child(self.panel_tabs(&t, &tabs, files_n, window, &p, cx))
+            .children(head)
+            .child(self.panel_scroll(body, &p, cx))
+            .children(files_apply)
+            .child(self.panel_foot(&t, &p, window, cx))
+            .children(called)
+            .into_any_element()
+    }
+
+    /// How much room the column has: its width less the panel's hairlines and padding.
+    pub(super) fn measure_room(&mut self, window: &Window, cx: &Context<Self>) {
+        let column = self.model.read(cx).prefs.layout.tablo.inspector_width(
+            window.viewport_size().width.as_f32(),
+            crate::layout::LIST_MIN,
+        );
+        self.room = Some(column - 2. - 32.);
+    }
+
+    /// The card everything of the panel stands in.
+    pub(super) fn panel_frame(&self, p: &Palette, cx: &mut Context<Self>) -> Stateful<Div> {
         div()
             .id("panel")
             .relative()
@@ -696,34 +782,34 @@ impl DetailsView {
                     cx.propagate();
                 }
             }))
-            .child(self.panel_top(&t, &p, window, cx))
-            .child(self.panel_tabs(&t, &tabs, files_n, window, &p, cx))
-            .children(head)
+    }
+
+    /// What scrolls between the panel's head and its foot.
+    pub(super) fn panel_scroll(
+        &self,
+        body: impl IntoElement,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
             .child(
                 div()
-                    .relative()
+                    .id("panel-body")
                     .flex_1()
                     .min_h_0()
-                    .flex()
-                    .flex_col()
-                    .child(
-                        div()
-                            .id("panel-body")
-                            .flex_1()
-                            .min_h_0()
-                            .overflow_y_scroll()
-                            .track_scroll(&self.scroll)
-                            .key_scroll(&self.scroll)
-                            .pb(px(22.))
-                            .child(body),
-                    )
-                    .children(crate::views::dialogs::scroll_thumb(&self.scroll, p.line_2))
-                    .children(self.log_newest(&p, cx)),
+                    .overflow_y_scroll()
+                    .track_scroll(&self.scroll)
+                    .key_scroll(&self.scroll)
+                    .pb(px(22.))
+                    .child(body),
             )
-            .children(files_apply)
-            .child(self.panel_foot(&t, &p, window, cx))
-            .children(called)
-            .into_any_element()
+            .children(crate::views::dialogs::scroll_thumb(&self.scroll, p.line_2))
+            .children(self.log_newest(p, cx))
     }
 
     fn panel_top(
@@ -792,31 +878,6 @@ impl DetailsView {
         } else {
             split_sign(&ratio(copies(t)))
         };
-        let side = |v: String, label: &str| {
-            div()
-                .flex()
-                .flex_col()
-                .pb(px(1.))
-                .min_w_0()
-                .child(
-                    div()
-                        .text_size(theme::fs(14.))
-                        .line_height(theme::fs(18.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(p.text)
-                        .font_features(theme::tnum())
-                        .whitespace_nowrap()
-                        .child(v),
-                )
-                .child(
-                    div()
-                        .text_size(theme::fs(11.5))
-                        .line_height(theme::fs(14.))
-                        .text_color(p.text_3)
-                        .whitespace_nowrap()
-                        .child(label.to_owned()),
-                )
-        };
         let peers_word = crate::i18n::plural(
             u64::from(t.peers_connected),
             ["peer", "peers"],
@@ -831,40 +892,10 @@ impl DetailsView {
             (bytes(t.selected_bytes), L("size", "размер")),
             (t.peers_connected.to_string(), peers_word),
         ];
-        // The figures beside the big one go from the right when the column has no room for
-        // them (125 % text in a 300 px column ran them together): the peers first, then the size.
-        let fig_w = figures_width(window, &digits, theme::fs(BIG), FontWeight::SEMIBOLD)
-            + 4.
-            + text_width(window, &unit, theme::fs(UNIT), FontWeight::MEDIUM);
-        let mut used = fig_w + 6.;
-        let mut keep = 0;
-        for (v, label) in &facts {
-            let w = figures_width(window, v, theme::fs(14.), FontWeight::SEMIBOLD).max(figures_width(
-                window,
-                label,
-                theme::fs(11.5),
-                FontWeight::NORMAL,
-            ));
-            if used + 18. + w > self.room.unwrap_or(f32::MAX) {
-                break;
-            }
-            used += 18. + w;
-            keep += 1;
-        }
-        let sides: Vec<_> = facts
-            .into_iter()
-            .take(keep)
-            .map(|(v, label)| side(v, label))
-            .collect();
         // The dash is dim: there is no figure to read, and in white it looked like an empty bar.
         let ink = if share_view && unknown { p.text_3 } else { p.text };
-        let fig = with_unit(
-            figure("panel-fig", &digits, BIG, ink, window, cx),
-            BIG,
-            unit,
-            UNIT,
-            p.text_2,
-        );
+        let facts = facts.into_iter().map(|(v, l)| (v, l.to_owned())).collect();
+        let figures = head_figures(digits, unit, ink, facts, self.room, p, window, cx);
 
         div()
             .flex_shrink_0()
@@ -979,15 +1010,7 @@ impl DetailsView {
                     })
                     .when(!tip.is_empty(), |d| d.tooltip(ui::tip(tip)))
             })
-            .child(
-                div()
-                    .mt(px(4.))
-                    .flex()
-                    .items_end()
-                    .gap(px(18.))
-                    .child(fig)
-                    .children(sides),
-            )
+            .child(figures.mt(px(4.)))
             .into_any_element()
     }
 
@@ -1252,7 +1275,7 @@ impl DetailsView {
         };
         // Its sign, gap and padding beside the words; 46 px a round button.
         let face = if matches!(act, MainAct::Pause | MainAct::Resume) {
-            DISC_PAD + DISC + 10. + 16.
+            PLAYER_FACE
         } else {
             16. + 7. + 24.
         };

@@ -13,6 +13,9 @@ items into the signed update file. -->
 
 ### New
 
+- Pick several torrents in Tablo, and the panel on the right speaks of all of them: how much is left, the speeds,
+  what they have in common, and buttons that act on every one.
+
 ### Easier
 
 ### Fixed

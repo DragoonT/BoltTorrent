@@ -14,6 +14,7 @@ mod files;
 pub(crate) mod journal;
 mod log;
 mod long_chart;
+pub(crate) mod many;
 mod options;
 mod overview;
 mod pane;

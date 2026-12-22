@@ -75,6 +75,8 @@ mod stats;
 mod trackers;
 /// Issue #34: files deleted from the disk, the torrent seeding the rest.
 mod delete_files;
+/// The details polished: several picked, why a download is slow, Options that save by themselves.
+mod polish_details;
 /// Issue #23: every text of the window seen whole, in every language.
 mod fit;
 
