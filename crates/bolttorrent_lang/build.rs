@@ -51,7 +51,10 @@ fn main() {
         pack.write_all(own.write().as_bytes()).unwrap();
         let packed = Path::new(&out).join(format!("{code}.z"));
         fs::write(&packed, pack.finish().unwrap()).unwrap();
-        writeln!(list, "    ({code:?}, {name:?}, {}, include_bytes!({:?})),", own.entries.len(), packed).unwrap();
+        // By its place in the folder of this build: mbx gives what this script wrote in one worktree
+        // to the others, and a whole path would lead back to that one, or nowhere once it is gone.
+        let bytes = format!("include_bytes!(concat!(env!(\"OUT_DIR\"), \"/{code}.z\"))");
+        writeln!(list, "    ({code:?}, {name:?}, {}, {bytes}),", own.entries.len()).unwrap();
     }
     list.push_str("];\n");
     fs::write(Path::new(&out).join("packed.rs"), list).unwrap();
