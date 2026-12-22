@@ -35,6 +35,7 @@ mod smooth;
 mod stops;
 mod sys;
 mod tabs;
+mod text_match;
 mod theme;
 mod tray;
 mod trouble;
