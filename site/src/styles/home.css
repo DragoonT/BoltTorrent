@@ -18,7 +18,7 @@
 
 .hero { position: absolute; inset: 0; padding: 3rem calc(var(--m) + var(--pad)) 2.75rem; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; pointer-events: none; }
 .hero > * { pointer-events: auto; }
-.hero h1 { font-size: 5.625rem; margin-left: -.05em; }
+.hero h1 { font-size: min(5.625rem, 6.25vw); margin-left: -.05em; }
 .hero-get { width: calc(3 * var(--col) - 2 * var(--pad)); max-width: 30rem; }
 .hero-get .lead { margin-bottom: 1.75rem; }
 .hero-get .get2 { width: 22rem; max-width: 100%; }
@@ -51,10 +51,10 @@
 .four > button:nth-of-type(even) { justify-self: end; }
 .four > button:hover { background: var(--tint); }
 .four > button[aria-pressed="true"] { background: var(--lemon); color: var(--on-lemon); }
-.pane { --x: 100%; --y: 100%; grid-column: 1 / -1; position: relative; margin: -1px 0; border: 1px solid var(--ink); aspect-ratio: 1682 / 1054; cursor: grab; user-select: none; }
+.pane { --x: 100%; --y: 100%; grid-column: 1 / -1; position: relative; margin: -1px 0; border: 1px solid var(--ink); aspect-ratio: 1682 / 910; cursor: grab; user-select: none; }
 .pane.held { cursor: grabbing; }
 .panes { position: absolute; inset: 0; overflow: hidden; }
-.panes img { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; }
+.panes img { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; object-fit: cover; object-position: 0 0; }
 .panes img:nth-child(2) { clip-path: inset(0 0 0 var(--x)); }
 .panes img:nth-child(3) { clip-path: inset(var(--y) 0 0 0); }
 .panes img:nth-child(4) { clip-path: inset(var(--y) 0 0 var(--x)); }
@@ -178,7 +178,7 @@
   .looks .lead, .use .lead, .cups .lead, .plain .facts { margin-top: 1.25rem; }
   .four { margin-top: 2rem; }
   .four > button { font-size: .9375rem; min-height: 2.5rem; }
-  .pane { aspect-ratio: 1 / 1.1; } .panes img { object-fit: cover; object-position: 0 0; }
+  .pane { aspect-ratio: 1 / 1.1; }
   .keys { grid-template-columns: repeat(4, 1fr); margin-top: 2rem; }
   .keys .name { display: none; } .slot { height: 4.75rem; } .cap svg { width: 2rem; } .cap small { font-size: .875rem; top: .2rem; }
   .key:nth-child(5) { border-left: 0; }

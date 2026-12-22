@@ -1,6 +1,6 @@
 // The window in four looks that meet in one point. The visitor holds the point.
 import { $, $$, Glide, clamp, mover, wake } from '../util';
-const HOME: [number, number] = [0.5642, 0.4853]; // between two tiles of Tablo, and between two rows
+const HOME: [number, number] = [0.5642, 0.5621]; // between two tiles of Tablo, and between two rows
 
 export function looks(root: HTMLElement) {
   const pane = $('.pane', root), grip = $('.grip', root), tabs = $$<HTMLButtonElement>('[data-to]', root);
