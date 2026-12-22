@@ -22,13 +22,13 @@ class Medal:
 
     roll    how far the whole thing swings aside, degrees      pull    how far the plate is under its place, px
     yaw     its turn about the upright axis                    size    of the plate about the loop it hangs by, 1 as drawn
-    shift   where it is besides that (dx, dy), while it is not on its ribbon yet"""
+    shift   where it is besides that (dx, dy), while it is not on its ribbon yet; `tilt` how far it leans there"""
 
-    def __init__(self, t, mat, cy, R, roll, yaw, pull=None, size=None, shift=None, depth=34, busy=60, step=None):
+    def __init__(self, t, mat, cy, R, roll, yaw, pull=None, size=None, shift=None, tilt=None, depth=34, busy=60, step=None):
         zero = (lambda f: 0.0)
         self.t, self.mat, self.c, self.R, self.half = t, mat, (256, cy), R, depth / 2
         self.roll, self.yaw, self.pull, self.size = roll, yaw, pull or zero, size or (lambda f: 1.0)
-        shift = shift or (lambda f: (0.0, 0.0))
+        shift, tilt = shift or (lambda f: (0.0, 0.0)), tilt or zero
         self.step = step or (Glide([*range(0, busy, 3), busy, busy + 8, busy + 18, busy + 30, busy + 46, busy + 64, 163], yaw, busy) if t.enters else swing())
         self.slow = [*range(0, busy + 30, 3), *range(busy + 34, END, 9), END] if t.enters else 9
 
@@ -38,7 +38,7 @@ class Medal:
             x, y = held((256, loop[1] + self.pull(f)), roll(f))
             return x - 256 + shift(f)[0], y - loop[1] + shift(f)[1]
         # The plate hangs on the ribbon: it swings a little further and a little later.
-        self.hang = t.null("hang", None, pivot=loop, d=B(at, self.slow), r=B(lambda f: 1.3 * roll(max(0, f - 3) if t.enters else f - 3), self.slow),
+        self.hang = t.null("hang", None, pivot=loop, d=B(at, self.slow), r=B(lambda f: 1.3 * roll(max(0, f - 3) if t.enters else f - 3) + tilt(f), self.slow),
                            s=B(lambda f: (100 * self.size(f),) * 2, self.slow))
 
     # -- the plate in depth
@@ -142,8 +142,9 @@ class Medal:
             shine(f, path, path.bbox(), a, b, 0.55)
         return f
 
-    def enamel(self, r, turn=45, studs=None, seal=True):
-        """The sunk field in the middle, with rays that go slowly round in it."""
+    def enamel(self, r, turn=45, studs=(), seal=True, pops=None):
+        """The sunk field in the middle, with rays that go slowly round in it. `studs` are the small signs on it, `pops`
+        the frames they jump out at."""
         t, mat, c, tint = self.t, self.mat, self.c, TINT[self.mat]
         f = self.face
         inner = ell(*c, r)
@@ -160,10 +161,13 @@ class Medal:
         for side in (-1, 1):
             d.stroke(arc(*c, rr - 17, rr - 17, 90 + side * 13, 90 + side * 44), mat.hi, 4, o=75)
         u = self.at(self.g, self.half - 6)
-        if studs:
-            y0, y1 = studs[len(studs) // 2].bbox()[1::2]
-            u.stroke(studs, mix(tint, "#000000", 0.45), 6, o=60)
-            u.fill(studs, lin((256, y0), (256, y1), mat.hi, mat.fill[1], mat.fill[0]))
+        for i, p in enumerate(studs):
+            x0, y0, x1, y1 = p.bbox()
+            q = u
+            if pops:
+                q = u.group(pivot=((x0 + x1) / 2, (y0 + y1) / 2), s=K((0, (0, 0)), (pops[i], (0, 0), "out"), (pops[i] + 8, (170, 170)), (pops[i] + 18, (92, 92)), (pops[i] + 28, (100, 100)), (END, (100, 100))))
+            q.stroke(p, mix(tint, "#000000", 0.45), 6, o=60)
+            q.fill(p, lin((256, y0), (256, y1), mat.hi, mat.fill[1], mat.fill[0]))
         if seal:
             jewel(u, 256, c[1] + rr - 17, 7, tint, mat)
         return u
@@ -332,28 +336,60 @@ def copies_10(t):
         spark(t, 356, 404, 126, 34, parent=m.hang, dur=42)
 
 
-@trophy("copies_100", fit=(0.99, (256, 10)))
+@trophy("copies_100", fit=(0.99, (256, 10)), acts=True)
 def copies_100(t):
-    """Tossed up like a coin, twice round; it drops into its ribbon and the laurels light up leaf by leaf."""
-    c = (256, 322)
-    land = 74
-    bounce = keyed((0, 0), (20, 15), (46, -62, "in"), (land, 17, "out"), (land + 15, -15), (land + 30, 8), (land + 45, -3), (land + 58, 0), (END, 0))
-    turn = keyed((0, 0), (20, -20, "go"), (land + 6, 734), (land + 26, 714), (land + 46, 722), (land + 62, 720), (END, 720))
-    sway = (lambda f: 3.2 * settle(f, land, 1, 34, 0.045) * smooth((f - land) / 6) * (1 - smooth((f - 150) / 26)))
-    spread_ = keyed((0, 1), (20, 0.95), (46, 0.84, "in"), (land, 0.86, "out"), (land + 9, 1.09), (land + 24, 0.98), (land + 38, 1), (END, 1))
+    """A coin is tossed up out of the depth, its ribbon drops and catches it, and a laurel grows round it, leaf by
+    leaf from the foot up; last the three stars."""
+    catch, grow = 40, 56
+    c, R = (256, 322), 128
+    yaw = add(come(t, (0, -760, "out"), (catch, -40, "soft"), (catch + 16, 17), (catch + 34, -8), (catch + 52, 3), (catch + 66, 0), (END, 0)), t.live(sway(15)))
+    pull = come(t, (0, -84), (catch - 13, -84, "in"), (catch, -6, "lin"), (catch + 5, 21, "out"), (catch + 18, -17), (catch + 32, 8), (catch + 46, -3), (catch + 58, 0), (END, 0))
+    # Where its loop flies until the clasp has it.
+    fly = come(t, (0, 250, "out"), (22, -84, "in"), (catch, -6), (END, 0))
+    aside = come(t, (0, -120, "lin"), (catch, 0), (END, 0))
+    size = come(t, (0, 0.0, "out"), (5, 0.2, "lin"), (22, 0.62), (catch + 2, 1), (END, 1))
+    roll = add(come(t, (0, 0), (catch, 0, "out"), (catch + 13, -7), (catch + 34, 4.6), (catch + 56, -2.2), (catch + 76, 0), (END, 0)), rolls(t, 2.2))
+    m = Medal(t, SILVER, c[1], R, roll, yaw, pull, size, shift=(lambda f: (aside(f), fly(f) - pull(f)) if t.enters and f < catch else (0.0, 0.0)),
+              tilt=come(t, (0, -34, "lin"), (catch, 0), (END, 0)), busy=catch + 8)
+    m.ribbon(enamel("#7a52e8"), [(0.16, 0.30, "#e9e2ff"), (0.70, 0.84, "#e9e2ff")],
+             bar=come(t, (0, 0.0), (15, 0.0, "out"), (26, 1.05), (34, 1), (END, 1)) if t.enters else None)
+    m.eye()
 
-    def wreath(l, yaw):
-        branches = l.group(pivot=c, s=B(lambda f: (100 * spread_(f) * max(0.06, abs(math.cos(math.radians(yaw(f))))), 100 * spread_(f)), 2))
-        leaves = laurel(branches, c, 140, SILVER, n=9, l=56, wd=27)
-        half = len(leaves) // 2
-        for side in (leaves[:half], leaves[half:]):
-            wink(branches, side, land + 4, 26, 92, every=2.4)
-    burst(t, None, (256, 300), 12, land - 2, stars(14, SILVER), power=200, up=0.8, spread_=350, dur=44, seed=3, stagger=0.2, fall=0.25)
-    hang = medal(t, SILVER, ell(*c, 124), text("100", FONT, 92, 254, 322, -5), enamel("#7a52e8"),
-                 [(0.16, 0.30, "#e9e2ff"), (0.70, 0.84, "#e9e2ff")], sway, bounce, turn, ring_r=96, under=wreath, cy=322, R=128, light=((land + 24, land + 72),))
-    spark(t, 120, 300, 128, 36, parent=hang)
-    spark(t, 340, 232, 0, 42, parent=hang, dur=24)
-    spark(t, 340, 232, 112, 44, parent=hang)
+    wreath = m.at(t.layer("laurel", m.hang, ip=grow - 2 if t.enters else 0), -14)
+    n = 9
+    for side in (-1, 1):
+        # The tip of a leaf lies over the foot of the next one, so they are drawn from the top down.
+        for i in reversed(range(n + 1)):
+            k = i / (n - 1)
+            a = lerp(96, 222, min(k, 1)) + (4 if i == n else 0)
+            s = lerp(1.0, 0.78, min(k, 1))
+            foot = (c[0] + 140 * cos(a), c[1] + 140 * sin(a))
+            pair = [leaf(*foot, a + 190, 45, 20)] if i == n else [leaf(*foot, a + 180 + q, 56 * s, 27 * s) for q in (-28, 34)]
+            if side > 0:
+                pair, foot = [p.mirror(c[0]).reverse() for p in pair], (2 * c[0] - foot[0], foot[1])
+            at, stir = grow + 4 * i, (lambda f, i=i, side=side: side * 1.5 * math.sin(TAU * (2 * f / END - 0.07 * i)))
+            g = wreath.group(pivot=foot, s=K((0, (0, 0)), (at, (0, 0), "out"), (at + 9, (116, 116)), (at + 20, (96, 96)), (at + 30, (100, 100)), (END, (100, 100))) if t.enters else (100, 100),
+                             r=K((0, side * 46), (at, side * 46, "out"), (at + 11, side * -7), (at + 24, 0), (END, stir(END))) if t.enters else B(stir, 9))
+            g.stroke(pair, SILVER.dark, 12)
+            for p in pair:
+                g.paint(p, (SILVER.dark, 100, 4), lin(*diag(p.bbox(), 50), *SILVER.fill[:6]))
+                g.stroke(p.inset(3.2), lin(*diag(p.bbox(), 50), (0, SILVER.hi, 0.9), (0.6, SILVER.hi, 0)), 2.4)
+            # New leaves are bright; later the light climbs the branches once in a round.
+            if t.enters:
+                g.fill(pair, "#ffffff", o=K((0, 100), (at + 6, 100), (at + 22, 0), (END, 0)))
+            else:
+                on_ = 20 + 5 * i
+                g.fill(pair, "#ffffff", o=K((0, 0), (on_, 0), (on_ + 12, 62), (on_ + 30, 0), (END, 0)))
+
+    m.plate(ell(*c, R))
+    y = c[1] - 58
+    m.enamel(96, studs=[star(c[0] + dx, y + abs(dx) * 0.26, r, r * 0.46, 5, round_out=1.5) for dx, r in ((-30, 8), (0, 14), (30, 8))],
+             pops=[grow + 44, grow + 54, grow + 49] if t.enters else None)
+    m.sign(text("100", FONT, 92, 254, 322, -5))
+    if t.enters:
+        spark(t, 166, 232, 126, 42, parent=m.hang, dur=44)
+    else:
+        spark(t, 166, 232, 104, 42, parent=m.hang, dur=44)
 
 
 @trophy("copies_1000", fit=(0.95, (256, 0)))
