@@ -2151,7 +2151,13 @@ impl AppModel {
         }
         if hidden || before != self.picked.len() {
             self.range_anchor = None;
-            cx.notify();
+            // A list asks for this while it is drawn, and GPUI drops what is told then: the
+            // column of the torrent that has just left the list stood empty until the engine's
+            // next second. Told after the frame, the window is drawn again at once.
+            let me = cx.weak_entity();
+            cx.defer(move |cx| {
+                let _ = me.update(cx, |_, cx| cx.notify());
+            });
         }
     }
 

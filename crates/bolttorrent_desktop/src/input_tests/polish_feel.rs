@@ -2,6 +2,26 @@
 //! torrents back, the questions, the palette, the keys at hand.
 
 use super::*;
+use crate::model::Filter;
+
+/// A filter that hides the selected torrent leaves the side column in its place at once: the
+/// list lets go of the torrent while it is drawn, and what is told then is lost.
+#[gpui_kit::test]
+fn a_filter_that_hides_the_torrent_leaves_no_empty_column(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    let hash = w.read(|m| {
+        let list = &m.snap.as_ref().unwrap().torrents;
+        list.iter()
+            .find(|t| t.state == crate::api::StateName::Downloading)
+            .map(|t| t.info_hash.clone())
+            .unwrap()
+    });
+    w.update_model(|m, cx| m.open_details(Some(hash), None, cx));
+    assert!(w.drawn("panel-tab-Overview") && !w.drawn("side-column"));
+    w.update_model(|m, cx| m.set_filter(Filter::Done, cx));
+    assert!(w.read(|m| m.selected_torrent().is_none()));
+    assert!(w.drawn("side-column"), "without a word from the engine");
+}
 
 /// The first tooltip waits, the next one answers at once, and a pressed button says nothing
 /// until the pointer has left it.

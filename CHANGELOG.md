@@ -21,6 +21,8 @@ items into the signed update file. -->
 
 ### Fixed
 
+- A filter or a search that hides the selected torrent no longer leaves the right column empty for a second.
+
 ## 2.6.0
 
 ### New

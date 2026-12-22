@@ -1059,6 +1059,7 @@ impl Render for SideView {
         };
         let body = div().flex_1().min_h_0().flex().flex_col().child(body);
         div()
+            .debug_selector(|| "side-column".into())
             .w(px(width))
             .flex_shrink_0()
             .h_full()
