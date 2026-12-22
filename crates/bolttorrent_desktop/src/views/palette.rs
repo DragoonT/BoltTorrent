@@ -1397,7 +1397,8 @@ impl gpui_kit::Render for PaletteView {
         let mut list = div()
             .id("palette-list")
             .track_scroll(&self.scroll)
-            .max_h(px(390.))
+            // The box stands 80 px from the top; its head and foot take some 100 more.
+            .max_h((window.viewport_size().height - px(80. + 100. + 16.)).min(px(390.)))
             .overflow_y_scroll()
             .p(px(8.))
             .flex()

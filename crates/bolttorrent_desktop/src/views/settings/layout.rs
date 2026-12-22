@@ -146,7 +146,8 @@ fn line_text(name: &'static str, line: Option<SharedString>, p: &Palette) -> Div
         .gap(px(12.))
         .child(
             div()
-                .when(line.is_some(), |d| d.w(px(200. * ui::text_scale())))
+                // In a Mac's smallest window the name gives room to the line.
+                .when(line.is_some(), |d| d.w(px(200. * ui::text_scale())).flex_shrink(1.))
                 .min_w_0()
                 .truncate()
                 .text_size(theme::fs(13.))
@@ -159,8 +160,9 @@ fn line_text(name: &'static str, line: Option<SharedString>, p: &Palette) -> Div
             d.child(
                 div()
                     .flex_1()
-                    .min_w_0()
-                    .truncate()
+                    .min_w(px(100. * ui::text_scale()))
+                    .line_clamp(2)
+                    .text_ellipsis()
                     .text_size(theme::fs(12.5))
                     .line_height(theme::fs(18.))
                     .text_color(p.text_2)

@@ -543,6 +543,7 @@ fn pill(p: &Palette, m: &AppModel) -> Pill {
 
 /// The air between the parts of the bar, and the room the empty stretch keeps at the least.
 const GAP: f32 = 12.;
+const GAP_LEAST: f32 = 8.;
 const SPACER: f32 = 8.;
 /// The network pill at its narrowest with some of a name left in it; below this it keeps its dot.
 const NET_MIN: f32 = 96.;
@@ -598,6 +599,8 @@ struct Fit {
     limits: bool,
     name: bool,
     counts: bool,
+    /// Between the parts of the bar.
+    gap: f32,
     /// The widest a tab's name may be.
     tab_max: f32,
 }
@@ -606,8 +609,8 @@ struct Fit {
 /// shortens (an adapter's name is cut with "…" at the last; for words of ours the command box
 /// gives its shortcut first), then keeps only its dot; the command box drops
 /// its shortcut, then its word; the speed button its limits (it stays amber); the name beside the
-/// mark goes; the tabs drop their counts, and
-/// at last their names are cut short. The tabs, the badge «Что починить» and the window buttons
+/// mark goes; the tabs drop their counts, the parts stand closer, and
+/// at last the tabs' names are cut short. The tabs, the badge «Что починить» and the window buttons
 /// always stay.
 fn fit(w: &Widths) -> Fit {
     let mut f = Fit {
@@ -617,6 +620,7 @@ fn fit(w: &Widths) -> Fit {
         limits: true,
         name: true,
         counts: true,
+        gap: GAP,
         tab_max: TAB_MAX,
     };
     let tabs = |f: &Fit| -> f32 {
@@ -637,7 +641,7 @@ fn fit(w: &Widths) -> Fit {
             + if f.limits { w.limits } else { 0. }
             + w.fixes
             + SPACER
-            + GAP * 7.
+            + f.gap * 7.
     };
     if w.room <= 0. {
         return f;
@@ -656,12 +660,13 @@ fn fit(w: &Widths) -> Fit {
     }
     f.net = Net::Dot;
     let fits = |f: &Fit| rest(f) + w.net_dot <= w.room;
-    let steps: [fn(&mut Fit); 5] = [
+    let steps: [fn(&mut Fit); 6] = [
         |f| f.kbd = false,
         |f| f.word = false,
         |f| f.limits = false,
         |f| f.name = false,
         |f| f.counts = false,
+        |f| f.gap = GAP_LEAST,
     ];
     for drop in steps {
         if fits(&f) {
@@ -754,7 +759,7 @@ impl Render for TitleBarView {
                 tabs: tab_widths,
                 palette: 34.,
                 word: 8. + tw(window, L("Commands", "Команды"), 12., FontWeight::NORMAL),
-                kbd: 8. + 12. + tw(window, &crate::keys::shown("Ctrl+P"), 10.5, FontWeight::MEDIUM),
+                kbd: 8. + 12. + 7. + tw(window, &crate::keys::shown("Ctrl+P"), 10.5, FontWeight::MEDIUM),
                 net_full: 16. + dot + 8. + tw(window, &pill.label, 11.5, FontWeight::MEDIUM),
                 net_short: 16. + dot + 8. + tw(window, &pill.short, 11.5, FontWeight::MEDIUM),
                 net_dot: 16. + dot,
@@ -1476,7 +1481,7 @@ impl Render for TitleBarView {
                     .h_full()
                     .flex()
                     .items_center()
-                    .gap(px(GAP))
+                    .gap(px(fit.gap))
                     .pl(px(chrome::lead(16., window)))
                     .pr(px(chrome::tail()))
                     .map(|d| chrome::drag(d, window, cx))
@@ -1578,8 +1583,11 @@ mod tests {
         assert_eq!((f.name, f.counts), (false, true));
         let f = fit(&widths(REST + 22. - 212.));
         assert_eq!((f.counts, f.tab_max), (false, TAB_MAX));
-        // At the last the names are cut, never below their least.
+        // The parts stand closer before a name is cut.
         let f = fit(&widths(REST + 22. - 232.));
+        assert_eq!((f.gap, f.tab_max), (GAP_LEAST, TAB_MAX));
+        // At the last the names are cut, never below their least.
+        let f = fit(&widths(REST + 22. - 260.));
         assert!(f.tab_max < 80. && f.tab_max >= TAB_MIN, "{}", f.tab_max);
         assert_eq!(fit(&widths(100.)).tab_max, TAB_MIN);
     }

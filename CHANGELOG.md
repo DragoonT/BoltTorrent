@@ -157,7 +157,7 @@ items into the signed update file. -->
 - In Classic, “Add an HTTP source…” under a torrent's trackers now opens the HTTP sources tab.
 - With less motion on, the arrow keys work in the list again after you close a question or another dialog.
 - Labels, numbers and buttons no longer lose their ends or lie over each other in a small window with large text.
-  This was wrong in the tiles, a torrent's details, its peers, Statistics, Classic's file list and the add dialogs.
+  This was wrong in the tiles, a torrent's details, its peers, Statistics, awards, Classic's file list and the add dialogs.
   A line that has no room now wraps or gives way to a shorter one. On a Mac the smallest window grows with the text size.
 - On a narrow screen the Web UI keeps each number in the status bar beside its unit, and a wide table of files
   scrolls by itself instead of stretching the page.

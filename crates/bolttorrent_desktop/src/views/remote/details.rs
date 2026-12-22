@@ -527,7 +527,7 @@ impl RemoteScreen {
                         div()
                             .id(SharedString::from(format!("rq-prio-{index}")))
                             .debug_selector(move || format!("rq-prio-{index}"))
-                            .w(px(118. * scale))
+                            .w(px(130. * scale))
                             .flex_shrink_0()
                             .h(px(22.))
                             .px(px(8.))
