@@ -156,10 +156,15 @@ impl GateView {
     // ---- finding ------------------------------------------------------------------------------
 
     pub(super) fn find_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.preview.is_none() || self.listed.files.len() < FIND_FROM {
+        if self.one.preview.is_none() || self.one.listed.files.len() < FIND_FROM {
             return;
         }
-        self.finder.open = true;
+        if !std::mem::replace(&mut self.one.finder.open, true)
+            && let Some(i) = &self.inputs
+        {
+            // What another torrent of the list was searched for.
+            i.mask.update(cx, |s, cx| s.set_value("", window, cx));
+        }
         if let Some(i) = &self.inputs {
             dialogs::focus_later(i.mask.focus_handle(cx), window, cx);
         }
@@ -168,10 +173,10 @@ impl GateView {
 
     /// Esc: the box goes and all the files show again. True when it was open.
     pub(super) fn close_finder(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if !self.finder.open {
+        if !self.one.finder.open {
             return false;
         }
-        self.finder = Finder::default();
+        self.one.finder = Finder::default();
         if let Some(i) = &self.inputs {
             i.mask.update(cx, |s, cx| s.set_value("", window, cx));
         }
@@ -182,16 +187,16 @@ impl GateView {
 
     /// The box says something else, or the files have other names.
     pub(super) fn find_again(&mut self, cx: &App) {
-        let Some(i) = self.inputs.as_ref().filter(|_| self.finder.open) else {
+        let Some(i) = self.inputs.as_ref().filter(|_| self.one.finder.open) else {
             return;
         };
         let typed = i.mask.read(cx).value().trim().to_owned();
-        self.finder.found = match mask_matcher(&typed) {
+        self.one.finder.found = match mask_matcher(&typed) {
             _ if typed.is_empty() => None,
             Err(_) => Some(Found::Unreadable),
             Ok(re) => {
                 // By the names in the tree, those given here too.
-                let hit = self.listed.files.iter().filter(|f| re.is_match(&f.path.join("/")));
+                let hit = self.one.listed.files.iter().filter(|f| re.is_match(&f.path.join("/")));
                 let hit: Vec<TreeFile> = hit.cloned().collect();
                 Some(Found::Files {
                     set: hit.iter().map(|f| f.index).collect(),
@@ -203,7 +208,7 @@ impl GateView {
     }
 
     fn found(&self) -> Option<&BTreeSet<u32>> {
-        match &self.finder.found {
+        match &self.one.finder.found {
             Some(Found::Files { set, .. }) => Some(set),
             _ => None,
         }
@@ -212,7 +217,7 @@ impl GateView {
     /// Only what the box found is downloaded.
     pub(super) fn tick_found(&mut self, cx: &mut Context<Self>) {
         if let Some(set) = self.found().filter(|s| !s.is_empty()) {
-            self.sel = set.clone();
+            self.one.sel = set.clone();
             cx.notify();
         }
     }
@@ -221,13 +226,13 @@ impl GateView {
     fn tick_all(&mut self, on: bool, cx: &mut Context<Self>) {
         let of: Vec<u32> = match self.found() {
             Some(set) => set.iter().copied().collect(),
-            None => self.listed.files.iter().map(|f| f.index).collect(),
+            None => self.one.listed.files.iter().map(|f| f.index).collect(),
         };
         if on {
-            self.sel.extend(of);
+            self.one.sel.extend(of);
         } else {
             of.iter().for_each(|i| {
-                self.sel.remove(i);
+                self.one.sel.remove(i);
             });
         }
         cx.notify();
@@ -237,7 +242,7 @@ impl GateView {
 
     pub(super) fn is_open(&self, id: &str, depth: usize) -> bool {
         // What is found shows wherever it lies.
-        self.found().is_some() || (depth < self.listed.open_to) != self.toggled.contains(id)
+        self.found().is_some() || (depth < self.one.listed.open_to) != self.one.toggled.contains(id)
     }
 
     /// The rows of the file tree (FileTree.tsx), flattened.
@@ -273,7 +278,7 @@ impl GateView {
 
     /// One file and no folder of its own: the head of the dialog has said its name and size.
     pub(super) fn file_alone(&self) -> Option<u32> {
-        match self.listed.files.as_slice() {
+        match self.one.listed.files.as_slice() {
             [one] if self.own_default().is_none() && self.kind == Kind::Intake => Some(one.index),
             _ => None,
         }
@@ -295,7 +300,7 @@ impl GateView {
             Line::Dir(d, depth) => {
                 let all = d.all();
                 let files: Vec<u32> = all.iter().map(|f| f.index).collect();
-                let on = |f: &&&TreeFile| !editable || self.sel.contains(&f.index);
+                let on = |f: &&&TreeFile| !editable || self.one.sel.contains(&f.index);
                 let ticked = all.iter().filter(on).count();
                 let size: u64 = all.iter().filter(on).map(|f| f.length).sum();
                 let open = self.is_open(&d.id, depth);
@@ -335,8 +340,8 @@ impl GateView {
                             ))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.leave_names(&under);
-                                if !this.toggled.remove(&id) {
-                                    this.toggled.insert(id.clone());
+                                if !this.one.toggled.remove(&id) {
+                                    this.one.toggled.insert(id.clone());
                                 }
                                 cx.notify();
                             }))
@@ -359,9 +364,9 @@ impl GateView {
                                 move |this, _, _, cx| {
                                     for f in &files {
                                         if all_on {
-                                            this.sel.remove(f);
+                                            this.one.sel.remove(f);
                                         } else {
-                                            this.sel.insert(*f);
+                                            this.one.sel.insert(*f);
                                         }
                                     }
                                     cx.notify();
@@ -379,7 +384,7 @@ impl GateView {
             }
             Line::File(f, depth) => {
                 let name = f.path.last().cloned().unwrap_or_default();
-                let on = !editable || self.sel.contains(&f.index);
+                let on = !editable || self.one.sel.contains(&f.index);
                 let index = f.index;
                 let group = SharedString::from(format!("g-row-{index}"));
                 let naming = self.name_field(&f.path, window, p, cx);
@@ -404,8 +409,8 @@ impl GateView {
                         );
                         this.child(self.name_focus(tick, &f.path).flex_1().on_click(cx.listener(
                             move |this, _, _, cx| {
-                                if !this.sel.remove(&index) {
-                                    this.sel.insert(index);
+                                if !this.one.sel.remove(&index) {
+                                    this.one.sel.insert(index);
                                 }
                                 cx.notify();
                             },
@@ -424,7 +429,7 @@ impl GateView {
                         },
                     )
                     // Left out by the excluded names of Settings → Downloads.
-                    .when(editable && !on && self.excluded.contains(&f.index), |this| {
+                    .when(editable && !on && self.one.excluded.contains(&f.index), |this| {
                         let text = L("excluded by name", "исключён по имени");
                         this.child(tag(text).text_color(p.text_3))
                     })
@@ -448,7 +453,7 @@ impl GateView {
         cx: &mut Context<Self>,
     ) -> Option<Div> {
         // Of one file only a new name can be asked for (`name_act`): then its line is here.
-        if self.file_alone().is_some() && !self.names.shows_alone() {
+        if self.file_alone().is_some() && !self.one.names.shows_alone() {
             return None;
         }
         let alone = self.file_alone().is_some();
@@ -460,14 +465,14 @@ impl GateView {
                 .flex_col()
                 .when(!alone, |d| d.child(self.files_head(editable, p, cx)))
                 .when(alone, |d| d.pt(px(12.)))
-                .when(self.finder.open, |d| d.children(self.find_box(p, window, cx)))
+                .when(self.one.finder.open, |d| d.children(self.find_box(p, window, cx)))
                 .child(list),
         )
     }
 
     /// «Файлы», and what is done to all of them.
     fn files_head(&self, editable: bool, p: &Palette, cx: &mut Context<Self>) -> Div {
-        let n = self.listed.files.len();
+        let n = self.one.listed.files.len();
         let quiet = |id: &'static str, label: &'static str| {
             btn(id, Btn::Quiet, Size::Sm, None, label, false, p)
         };
@@ -500,7 +505,7 @@ impl GateView {
     fn find_box(&self, p: &Palette, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
         let mask = self.inputs.as_ref()?.mask.clone();
         let focused = mask.focus_handle(cx).contains_focused(window, cx);
-        let bad = matches!(self.finder.found, Some(Found::Unreadable));
+        let bad = matches!(self.one.finder.found, Some(Found::Unreadable));
         let n = self.found().map_or(0, BTreeSet::len);
         let only = match lang() {
             Lang::En if n > 0 => format!("Only these {n}"),
@@ -543,10 +548,10 @@ impl GateView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let listed = self.listed.clone();
+        let listed = self.one.listed.clone();
         let this = &*self;
-        let lines = this.lines(&listed, this.finder.found.as_ref());
-        let nothing = match &this.finder.found {
+        let lines = this.lines(&listed, this.one.finder.found.as_ref());
+        let nothing = match &this.one.finder.found {
             Some(Found::Unreadable) => Some(L(
                 "Check the brackets of the expression",
                 "Проверьте скобки в выражении",
@@ -568,7 +573,7 @@ impl GateView {
             div().children(rows)
         } else {
             // The name being changed is drawn wherever its line is.
-            let held = this.names.held(window).and_then(|path| {
+            let held = this.one.names.held(window).and_then(|path| {
                 lines.iter().position(|l| match l {
                     Line::Dir(d, depth) => {
                         (*depth == 0 || path.last() == Some(&d.name)) && names::folder_path(d) == path
@@ -593,7 +598,7 @@ impl GateView {
                 .collect();
             this.file_lines.list(part, drawn, &scroll, cx.entity_id())
         };
-        self.names.in_a_box = !grows;
+        self.one.names.in_a_box = !grows;
         // The wheel over a list in its box moves the list, and the body only when the list stands
         // at its edge. It used to move both at once.
         let place = |s: &ScrollHandle| {
@@ -612,7 +617,7 @@ impl GateView {
                     }
                 })
             })
-            .when(self.held_h > 0., |d| d.min_h(px(self.held_h)))
+            .when(self.one.held_h > 0., |d| d.min_h(px(self.one.held_h)))
             .rounded(theme::r(8.))
             .border_1()
             .border_color(p.line)

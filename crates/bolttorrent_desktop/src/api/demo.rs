@@ -2541,6 +2541,13 @@ impl State {
             t.t.info_hash.clone_from(hash);
         }
         let already = twin.map(|(_, kind)| kind);
+        // A file and the magnet of the same torrent.
+        let other = self.previews.iter().find(|(k, x)| **k != key && x.t.name == name);
+        if let (None, Some(hash)) = (already, other.map(|(_, x)| x.t.info_hash.clone()))
+            && let Some(t) = self.previews.get_mut(&key)
+        {
+            t.t.info_hash = hash;
+        }
         let t = &self.previews[&key];
         let files: Vec<PreviewFile> = t
             .files

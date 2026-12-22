@@ -49,6 +49,10 @@ $views = [ordered]@{
     "intake-files"   = "mode=intake&open=details&pick=kdenlive&tab=2"
     "intake-gate"    = "mode=intake&open=gate"
     "intake-source"  = "mode=intake&open=gate&src=none"
+    # Several torrents in the add dialog, one that is in the list already, a disk too small.
+    "intake-several" = "mode=intake&open=several"
+    "intake-twin"    = "mode=intake&open=gate&src=C:\Users\you\Downloads\Arch Linux 2026.12.01.torrent"
+    "intake-full"    = "mode=intake&scenario=troubles&open=gate"
     "intake-remove"  = "mode=intake&open=remove&pick=sintel"
     # The dialogs, Statistics and Awards at the biggest text; meant for -Width 960 -Height 640.
     "gate-large"          = "mode=intake&open=gate&appearance={'text_size':125}"

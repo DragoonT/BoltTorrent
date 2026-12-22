@@ -107,7 +107,8 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
                              addpeers | remove | palette | keys | mini | stats | look |
                              stats-window | details-window | links | edit | limits | events |
                              achievements | sessionstats | plugins | fixes | health | space |
-                             updates | remote | exportsettings | importsettings
+                             updates | remote | exportsettings | importsettings |
+                             several
   --pick <text>              the torrent whose name contains this text
   --tab <1-7>                the details tab: overview, files, peers, trackers, options, journal,
                              http sources
@@ -255,7 +256,9 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                 )
             }
             "--open" => {
-                const OPEN: [&str; 36] = [
+                const OPEN: [&str; 37] = [
+                    // The add dialog with several torrents at once.
+                    "several",
                     // «Освободить место».
                     "space",
                     // The question of "Use existing folder…" (issue #14), as for the torrent

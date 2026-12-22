@@ -294,8 +294,8 @@ fn the_halves_go_when_the_files_leave(cx: &mut TestAppContext) {
     assert!(w.read(|m| m.gate.is_none()));
 }
 
-/// The add dialog that waits for a .torrent takes the one dropped on it; with one in it already,
-/// the next waits its turn. The halves do not come over a dialog.
+/// The add dialog that waits for a .torrent takes the one dropped on it, and the next one joins it.
+/// The halves do not come over a dialog.
 #[gpui_kit::test]
 fn an_open_dialog_keeps_its_own_drop(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Tablo);
@@ -318,5 +318,5 @@ fn an_open_dialog_keeps_its_own_drop(cx: &mut TestAppContext) {
     assert!(w.read(|m| m.inbox.is_empty()), "the dialog took it");
     w.drag_in("D:\\second.torrent", right());
     w.let_go(right());
-    assert_eq!(w.read(|m| m.inbox.len()), 1, "the second waits");
+    assert_eq!(w.read(|m| m.inbox.len()), 1, "the second joins it");
 }

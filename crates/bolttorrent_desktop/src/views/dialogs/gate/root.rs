@@ -3,7 +3,7 @@
 
 use bolttorrent_core::{FolderNameProblem, folder_name_problem};
 
-use super::GateView;
+use super::{GateView, one::One};
 use crate::{api::Kind, i18n::L};
 
 /// What is wrong with a folder name, said in the window.
@@ -40,7 +40,11 @@ impl GateView {
     /// The name its own folder gets when none is typed; None when it gets no folder of its own
     /// (no subfolder, a single file as it is, Air, the files not known yet).
     pub(super) fn own_default(&self) -> Option<String> {
-        let p = self.preview.as_ref()?;
+        self.own_default_of(&self.one)
+    }
+
+    fn own_default_of(&self, one: &One) -> Option<String> {
+        let p = one.preview.as_ref()?;
         if self.kind == Kind::Air {
             return None;
         }
@@ -55,8 +59,13 @@ impl GateView {
 
     /// The name given here, where it counts: None for the torrent's own.
     pub(super) fn folder_name(&self) -> Option<String> {
-        self.own_default()?;
-        self.root_name.clone()
+        self.root_of(&self.one)
+    }
+
+    /// The same of any torrent of the dialog.
+    pub(super) fn root_of(&self, one: &One) -> Option<String> {
+        self.own_default_of(one)?;
+        one.root_name.clone()
     }
 
     /// The torrent's own name for the folder, when it was given another one.
@@ -72,7 +81,7 @@ impl GateView {
             return Err(problem_text(problem));
         }
         let other = !name.is_empty() && self.own_default().as_deref() != Some(name);
-        self.root_name = other.then(|| name.to_owned());
+        self.one.root_name = other.then(|| name.to_owned());
         Ok(())
     }
 }

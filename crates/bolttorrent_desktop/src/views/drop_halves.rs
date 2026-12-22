@@ -82,7 +82,7 @@ impl FileDrag {
         match self {
             FileDrag::Torrents(list) => {
                 let kind = if left { Kind::Intake } else { Kind::Air };
-                m.take_sources(kind, list, cx);
+                m.receive_as(kind, list, cx);
             }
             own if left => {
                 let text = format!("{}. {}", own.refusal(), can_download());

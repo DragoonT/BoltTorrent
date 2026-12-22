@@ -51,6 +51,9 @@ items into the signed update file. -->
 - The folder in the add dialog opens a menu of the last folders you used and the folders of your categories, with the
   free space on each drive. Choosing a category's folder files the download there too. The list keeps ten folders and
   can be cleared.
+- Several torrents are added in one window. Files dropped or picked together, links pasted together and anything that
+  comes while it is open stand in one list with their names and sizes. The folder and the “Download” button are for
+  all of them; open a line to pick its files.
 
 ### Easier
 
@@ -179,6 +182,8 @@ items into the signed update file. -->
   found.
 - A torrent that is already in the list opens a dialog that says how far along it is and leads to it. When it brings
   trackers the one in the list does not have, you can add them there with one button.
+- Links are looked up at the same time instead of one after another, and “Download” does not wait for them: each is
+  added once its files are found. “Add links” opens the same window, and a link pasted into it opens at once.
 
 ### Fixed
 

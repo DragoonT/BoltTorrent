@@ -15,24 +15,19 @@ impl Win {
         self.read(|m| m.toasts.iter().map(|t| t.text.clone()).collect())
     }
 
-    fn links_box(&mut self) -> String {
-        let area = self.find(&[LINKS_PLACEHOLDER]);
-        area.value(&mut self.cx)
-    }
 }
 
-/// The same file opened twice comes into the add dialog once: the second, equal to the first,
-/// used to leave the dialog stuck with "Starting…". Several say which one this is, and all can
-/// be cancelled at once.
+/// The same file opened twice comes into the add dialog once. What goes into Air is asked about one
+/// by one: each says which this is, and all can be cancelled at once.
 #[gpui_kit::test]
 fn a_queue_of_torrents_counts_skips_twins_and_is_cancelled_at_once(cx: &mut TestAppContext) {
-    let mut w = open(cx, Look::Tablo);
+    let mut w = open_with(cx, Look::Tablo, Scenario::Normal, air_on(), StartOptions::default());
     let batch = vec![magnet(1), magnet(1), magnet(2), magnet(3)];
-    w.update_model(|m, cx| m.take_sources(Kind::Intake, batch, cx));
+    w.update_model(|m, cx| m.receive_as(Kind::Air, batch, cx));
     let gate = |w: &mut Win| w.read(|m| m.gate.clone().and_then(|g| g.source));
     assert_eq!(gate(&mut w), Some(magnet(1)));
     assert_eq!(w.read(|m| (m.gate_at, m.inbox.len())), (1, 2));
-    w.update_model(|m, cx| m.receive_as(Kind::Intake, vec![magnet(1), magnet(3)], cx));
+    w.update_model(|m, cx| m.receive_as(Kind::Air, vec![magnet(1), magnet(3)], cx));
     assert_eq!(w.read(|m| m.inbox.len()), 2, "both are here already");
     // «Отмена» goes to the next one.
     assert!(w.drawn("g-cancel-all"));
@@ -42,7 +37,7 @@ fn a_queue_of_torrents_counts_skips_twins_and_is_cancelled_at_once(cx: &mut Test
     w.click_at("g-cancel-all");
     assert_eq!(w.read(|m| (m.gate.is_none(), m.inbox.len())), (true, 0));
     // Alone, it has nobody to wait for it.
-    w.update_model(|m, cx| m.receive_as(Kind::Intake, vec![magnet(1)], cx));
+    w.update_model(|m, cx| m.receive_as(Kind::Air, vec![magnet(1)], cx));
     assert!(w.drawn("g-cancel") && !w.drawn("g-cancel-all"));
     assert_eq!(w.read(|m| m.gate_at), 1);
 }
@@ -70,9 +65,10 @@ fn a_magnet_can_use_a_folder_once_without_remembering_it(cx: &mut TestAppContext
 
     // Re-enabling the shared setting must not let the earlier add record its folder.
     w.update_model(|m, cx| m.open_links(Some(magnet(8).key().to_owned()), cx));
-    w.click_at("ln-remember-folder");
+    w.click_at("g-folder");
+    w.click_at("fm-remember");
     assert!(w.read(|m| m.prefs.remembers_download_folder()));
-    w.click_at("ln-cancel");
+    w.click_at("g-cancel");
     w.wait(|m| {
         m.snap.as_ref().is_some_and(|s| {
             s.torrents
@@ -84,8 +80,8 @@ fn a_magnet_can_use_a_folder_once_without_remembering_it(cx: &mut TestAppContext
     assert_eq!(w.read(|m| m.add_folder(false)), default);
 }
 
-/// An explicit destination in Add Torrent carries over to Add Links. Cancelling a new
-/// choice leaves the previous one alone, and the configured download folder never changes.
+/// An explicit destination carries over to the next torrents, links too. Cancelling a new choice
+/// leaves the previous one alone, and the configured download folder never changes.
 #[gpui_kit::test]
 fn the_add_dialogs_share_the_last_manual_destination(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Tablo);
@@ -109,52 +105,25 @@ fn the_add_dialogs_share_the_last_manual_destination(cx: &mut TestAppContext) {
     assert_eq!(w.read(|m| m.add_folder(true)), default);
 
     w.update_model(|m, cx| m.open_links(Some(magnet(8).key().to_owned()), cx));
-    w.click_at("ln-folder");
+    w.click_at("g-folder");
+    w.click_at("fm-pick");
     w.cx.simulate_path_prompt_response(|_| Some(vec![picked.join("cancelled")]));
-    w.click_at("ln-cancel");
+    w.click_at("g-cancel");
     assert_eq!(
         w.read(|m| m.prefs.last_download.as_ref().unwrap().folder.clone()),
         folder
     );
 
     w.update_model(|m, cx| m.open_links(Some(magnet(9).key().to_owned()), cx));
-    w.click_at("ln-go");
+    w.click_at("g-start");
     w.wait(|m| {
-        m.links.is_none()
+        m.gate.is_none()
             && m.snap.as_ref().is_some_and(|s| {
                 s.torrents
                     .iter()
                     .any(|t| t.name == "Torrent 9" && t.folder.starts_with(&folder))
             })
     });
-}
-
-/// "Add links" closed while it adds and opened again for other links: the old run neither
-/// closes the new dialog nor writes over its box, and what it did not add can be had back.
-#[gpui_kit::test]
-fn add_links_closed_in_the_middle_leaves_the_next_one_alone(cx: &mut TestAppContext) {
-    let mut w = open(cx, Look::Tablo);
-    let text = |a: u8, b: u8| {
-        let key = |n| magnet(n).key().to_owned();
-        format!("{}\n{}", key(a), key(b))
-    };
-    w.update_model(|m, cx| m.open_links(Some(text(1, 2)), cx));
-    assert_eq!(w.links_box(), text(1, 2));
-    w.click_at("ln-go");
-    w.update_model(|m, cx| m.open_links(None, cx));
-    w.frames(1);
-    w.update_model(|m, cx| m.open_links(Some(text(3, 4)), cx));
-    w.frames(1);
-    let en = crate::i18n::lang() == crate::i18n::Lang::En;
-    let said = if en { "Not added" } else { "Не добавлено" };
-    w.tick_until("the first run ends", |w| w.texts().iter().any(|t| t.starts_with(said)));
-    assert!(w.read(|m| m.links.is_some()), "the dialog open now stays open");
-    assert_eq!(w.links_box(), text(3, 4));
-    // The toast brings the link left back.
-    w.update_model(|m, cx| m.open_links(None, cx));
-    let run = w.read(|m| m.toasts.iter().find_map(|t| t.action.clone())).expect("a button");
-    w.update_model(|m, cx| (run.run)(m, cx));
-    assert!(text(1, 2).ends_with(&w.links_box()));
 }
 
 /// The window's own settings could not be written: said once, and again only after a good save.

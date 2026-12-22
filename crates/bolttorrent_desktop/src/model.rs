@@ -626,8 +626,6 @@ pub struct AppModel {
     pub low: bool,
     /// «Здоровье Эфира» (`dialogs::health`).
     pub health_open: bool,
-    /// "Add links": several magnet or http(s) links at once; the text it opens with.
-    pub links: Option<String>,
     /// "Category, tags, limits" of these torrents.
     pub editing: Option<Vec<String>>,
     /// It opens for the limits: they are unfolded.
@@ -816,7 +814,6 @@ impl AppModel {
             space_disk: None,
             low: false,
             health_open: false,
-            links: None,
             editing: None,
             edit_limits: false,
             replacing_trackers: None,
@@ -1611,29 +1608,12 @@ impl AppModel {
             }
             return;
         }
-        self.take_sources(self.mode, sources, cx);
-    }
-
-    /// Things to add to a network: several, or one while the add dialog is open, are announced
-    /// (they wait their turn).
-    pub fn take_sources(&mut self, kind: Kind, sources: Vec<Source>, cx: &mut Context<Self>) {
-        // Without the dialog they are all added now, and that says so itself.
-        let asks = !crate::views::dialogs::quick::skips_dialog(self, kind);
-        if asks && (sources.len() > 1 || self.gate.is_some()) {
-            let n = sources.len();
-            let text = match (lang(), self.gate.is_some()) {
-                (Lang::En, true) => format!("Adding {n} one by one, after the current window"),
-                (Lang::Ru, true) => format!("Добавим по очереди: {n} — после текущего окна"),
-                (Lang::En, false) => format!("Adding {n} one by one"),
-                (Lang::Ru, false) => format!("Добавим по очереди: {n}"),
-            };
-            self.toast(text, ToastTone::Info, None, None, cx);
-        }
+        // What comes while the dialog is open joins what is in it.
+        let kind = self.gate.as_ref().map_or(self.mode, |g| g.kind);
         self.receive_as(kind, sources, cx);
     }
 
-    /// Files or links to add to the open tab's network: the first opens the dialog, the rest
-    /// wait their turn.
+    /// Files or links to add to the open tab's network.
     pub fn receive(&mut self, sources: Vec<Source>, cx: &mut Context<Self>) {
         self.receive_as(self.mode, sources, cx);
     }
@@ -1641,10 +1621,23 @@ impl AppModel {
     /// `receive` for a network chosen otherwise (the half of the window they were dropped on).
     pub fn receive_as(&mut self, kind: Kind, sources: Vec<Source>, cx: &mut Context<Self>) {
         let kind = self.open_kind(kind);
-        if crate::views::dialogs::quick::skips_dialog(self, kind) {
+        // The dialog opened by hand asks for a torrent: this is it.
+        let asked = self.gate.as_ref().is_some_and(|g| g.source.is_none());
+        if !asked && crate::views::dialogs::quick::skips_dialog(self, kind) {
             // "Show the add dialog" is off: straight to the list with the defaults.
             crate::views::dialogs::quick::add_now(self, sources, cx);
             return;
+        }
+        self.ask_about(kind, sources, cx);
+    }
+
+    /// The add dialog about these, whatever the settings say of showing it. Downloads are a list
+    /// in one dialog; what goes into Air is asked about one after another, for each has a folder
+    /// of its own to show.
+    pub fn ask_about(&mut self, kind: Kind, sources: Vec<Source>, cx: &mut Context<Self>) {
+        let kind = self.open_kind(kind);
+        if self.gate.is_none() {
+            self.check_add_folder(cx);
         }
         for source in sources {
             // Opened twice (a double click on the same file): once in the dialog is enough.
@@ -1656,14 +1649,50 @@ impl AppModel {
             if self.gate.as_ref() == Some(&next) || self.inbox.contains(&(kind, source.clone())) {
                 continue;
             }
-            if self.gate.is_some() {
-                self.inbox.push((kind, source));
-            } else {
-                self.gate_at = 1;
-                self.gate = Some(next);
+            match &mut self.gate {
+                Some(g) if g.source.is_none() => *g = next,
+                Some(_) => self.inbox.push((kind, source)),
+                None => {
+                    self.gate_at = 1;
+                    self.gate = Some(next);
+                }
             }
         }
         cx.notify();
+    }
+
+    /// The torrents the add dialog is about: a download and the ones that came with it or after
+    /// it, or one for Air.
+    pub fn gate_sources(&self) -> impl Iterator<Item = &Source> {
+        let downloads = self.gate.as_ref().is_some_and(|g| g.kind == Kind::Intake);
+        let first = self.gate.as_ref().and_then(|g| g.source.as_ref());
+        let rest = self.inbox.iter().filter(move |(k, _)| downloads && *k == Kind::Intake);
+        first.into_iter().chain(rest.map(|(_, s)| s))
+    }
+
+    /// These downloads of the add dialog are dealt with: the rest stays in it, and with none left
+    /// it goes.
+    pub fn leave_gate(&mut self, done: &[Source], cx: &mut Context<Self>) {
+        self.inbox.retain(|(k, s)| *k != Kind::Intake || !done.contains(s));
+        let Some(gate) = self.gate.as_mut().filter(|g| g.kind == Kind::Intake) else {
+            return;
+        };
+        if gate.source.as_ref().is_some_and(|s| done.contains(s)) {
+            let next = self.inbox.iter().position(|(k, _)| *k == Kind::Intake);
+            match next {
+                Some(i) => gate.source = Some(self.inbox.remove(i).1),
+                None => return self.open_gate(None, cx),
+            }
+        }
+        cx.notify();
+    }
+
+    /// The dialog goes back to its first page: the link in it was wrong.
+    pub fn ask_again(&mut self, cx: &mut Context<Self>) {
+        if let Some(gate) = &mut self.gate {
+            gate.source = None;
+            cx.notify();
+        }
     }
 
     /// Closes the add dialog and forgets what waits behind it.
@@ -2096,8 +2125,12 @@ impl AppModel {
         .detach();
     }
 
-    /// Opens or closes the add dialog; closing it opens the next waiting file, if any.
+    /// Opens or closes the add dialog. The downloads in it go with it; what waits for its turn
+    /// behind it (Air's come one by one) opens then.
     pub fn open_gate(&mut self, gate: Option<Gate>, cx: &mut Context<Self>) {
+        if self.gate.as_ref().is_some_and(|g| g.kind == Kind::Intake) {
+            self.inbox.retain(|(k, _)| *k != Kind::Intake);
+        }
         self.gate = match gate {
             None if !self.inbox.is_empty() => {
                 let (kind, source) = self.inbox.remove(0);
@@ -2401,22 +2434,19 @@ impl AppModel {
         }
     }
 
-    /// Opens "Add links" with this text in it, or closes it (None).
+    /// «Добавить ссылки»: the add dialog with these links in it, or, with none in the text, the
+    /// page that asks for them. Links are downloaded, whatever tab is open: what Air seeds lies on
+    /// this disk. None: the dialog goes.
     pub fn open_links(&mut self, text: Option<String>, cx: &mut Context<Self>) {
-        self.links = text;
-        if self.links.is_none() {
-            self.after_links(cx);
-        } else {
-            self.check_add_folder(cx);
+        let Some(text) = text else {
+            return self.open_gate(None, cx);
+        };
+        let (links, _) = crate::views::dialogs::links::parse_links(&text);
+        if links.is_empty() {
+            let gate = Gate { kind: Kind::Intake, source: None };
+            return self.open_gate(Some(gate), cx);
         }
-        cx.notify();
-    }
-
-    /// «Add links» is gone: what waited for the add dialog before it comes up now.
-    fn after_links(&mut self, cx: &mut Context<Self>) {
-        if self.gate.is_none() && !self.inbox.is_empty() && !self.win.locked {
-            self.open_gate(None, cx);
-        }
+        self.ask_about(Kind::Intake, links, cx);
     }
 
     /// Opens "Category, tags, limits" for these torrents, or closes it (None).
@@ -2586,7 +2616,6 @@ impl AppModel {
             || self.session_stats_open
             || self.space_open
             || self.health_open
-            || self.links.is_some()
             || self.editing.is_some()
             || self.achievements_open
             || self.plugins_open
@@ -2613,7 +2642,6 @@ impl AppModel {
         self.session_stats_open = false;
         self.space_open = false;
         self.health_open = false;
-        self.links = None;
         self.editing = None;
         self.achievements_open = false;
         self.plugins_open = false;
@@ -2624,10 +2652,13 @@ impl AppModel {
     /// Closes the dialog on top, if one is open (in the order they are drawn, top first).
     /// Ported dialogs that handle Esc themselves never get here.
     pub fn close_top_dialog(&mut self, cx: &mut Context<Self>) -> bool {
-        let links = self.links.is_some();
         // A question lies over every dialog: it goes first, unanswered. The add dialog lies over
-        // the ones it can open from.
-        if self.gate.is_some() && self.win.confirm.is_none() && !self.palette_open && !self.achievements_open {
+        // the ones it can open from, and «Освободить место» over it.
+        let over = self.win.confirm.is_some()
+            || self.palette_open
+            || self.achievements_open
+            || self.space_open;
+        if self.gate.is_some() && !over {
             self.open_gate(None, cx);
             return true;
         }
@@ -2639,7 +2670,6 @@ impl AppModel {
             || self.replacing_trackers.take().is_some()
             || std::mem::take(&mut self.session_stats_open)
             || self.editing.take().is_some()
-            || self.links.take().is_some()
             || std::mem::take(&mut self.plugins_open)
             || std::mem::take(&mut self.search_open)
             || std::mem::take(&mut self.remote_open)
@@ -2651,9 +2681,6 @@ impl AppModel {
             || std::mem::take(&mut self.achievements_open)
             || std::mem::take(&mut self.health_open)
         {
-            if links && self.links.is_none() {
-                self.after_links(cx);
-            }
             cx.notify();
             return true;
         }
@@ -3835,12 +3862,29 @@ impl AppModel {
             Some("health") => self.health_open = true,
             Some("remove") if !bulk.is_empty() => self.removing = Some(bulk.clone()),
             Some("remove") => self.removing = pick.clone().map(|h| vec![h]),
-            Some("links") => self.links = Some(
-                "magnet:?xt=urn:btih:5a8062c076fa85e8056451c0d9aa04349ae27909&dn=Big+Buck+Bunny\n\
+            Some("links") => self.open_links(
+                Some(
+                    "magnet:?xt=urn:btih:5a8062c076fa85e8056451c0d9aa04349ae27909&dn=Big+Buck+Bunny\n\
                      magnet:?xt=urn:btih:2c6b6858d61da9543d4231a71db4b1c9264b0685&dn=Sintel\n\
                      https://releases.example.org/arch-2026.12.01.torrent"
-                    .to_owned(),
+                        .to_owned(),
+                ),
+                cx,
             ),
+            // Several of every kind: files, a link nobody answers, one that is in the list.
+            Some("several") => {
+                let file = |name: &str| Source::File(format!("C:\\Users\\you\\Downloads\\{name}.torrent"));
+                let link = |dn: &str| Source::Magnet(format!("magnet:?xt=urn:btih:{:040x}&dn={dn}", dn.len()));
+                let all = vec![
+                    file("Fedora-Workstation-Live-43"),
+                    file("Tears of Steel 2160p"),
+                    link("Kaminandes.+Complete+collection"),
+                    file("Arch Linux 2026.12.01"),
+                    link("nobody"),
+                    link("Cosmos+Laundromat"),
+                ];
+                self.ask_about(self.mode, all, cx);
+            }
             Some(what @ ("edit" | "limits")) => {
                 self.edit_limits = what == "limits";
                 self.editing = if bulk.is_empty() {

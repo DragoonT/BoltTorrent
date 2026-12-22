@@ -100,16 +100,19 @@ impl GateView {
     }
 
     /// What the ticked files still take on the disk: files that lie there already take no more.
-    pub(super) fn still_needed(&self) -> Option<u64> {
-        self.preview.as_ref()?;
-        let ticked = self.listed.files.iter().filter(|f| self.sel.contains(&f.index));
+    pub(super) fn still_needed(&self, cx: &Context<Self>) -> Option<u64> {
+        if self.is_list() {
+            return Some(self.weight_of_list(cx)).filter(|b| *b > 0);
+        }
+        self.one.preview.as_ref()?;
+        let ticked = self.one.listed.files.iter().filter(|f| self.one.sel.contains(&f.index));
         Some(ticked.map(|f| f.length.saturating_sub(self.size_there(f.index).unwrap_or(0))).sum())
     }
 
     /// How much too little is free for them.
-    pub(super) fn missing_room(&self) -> Option<u64> {
+    pub(super) fn missing_room(&self, cx: &Context<Self>) -> Option<u64> {
         let free = self.place.look?.free?;
-        self.still_needed()?.checked_sub(free).filter(|m| *m > 0)
+        self.still_needed(cx)?.checked_sub(free).filter(|m| *m > 0)
     }
 
     /// The line under the folder.
@@ -120,7 +123,7 @@ impl GateView {
         };
         let app = self.model.read(cx).app.as_ref();
         let keep = app.filter(|a| a.disk_guard).map(|a| u64::from(a.disk_guard_min_gb) * GB);
-        let (tone, mut text) = says(&look, &self.folder, self.still_needed(), keep);
+        let (tone, mut text) = says(&look, &self.folder, self.still_needed(cx), keep);
         // Why it is another folder than the usual one.
         if tone != Tone::Bad && self.folder_of_category(cx) {
             let of = match lang() {

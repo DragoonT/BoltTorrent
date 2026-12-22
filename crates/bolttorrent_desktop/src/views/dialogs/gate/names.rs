@@ -161,13 +161,13 @@ impl Names {
 impl GateView {
     /// Names can be changed: a download that is not in the list yet.
     pub(super) fn can_rename(&self) -> bool {
-        self.kind == Kind::Intake && self.preview.as_ref().is_some_and(|p| p.already.is_none())
+        self.kind == Kind::Intake && self.one.preview.as_ref().is_some_and(|p| p.already.is_none())
     }
 
     /// The files of `preview` under the names they have now. For Air they are the torrent's own.
     pub(super) fn list_files(&mut self, preview: &Preview) {
-        let names = (self.kind == Kind::Intake).then_some(&self.names);
-        self.listed = Rc::new(Listed::of(preview, names));
+        let names = (self.kind == Kind::Intake).then_some(&self.one.names);
+        self.one.listed = Rc::new(Listed::of(preview, names));
     }
 
     /// The torrent's own name for a line that has another one: of a file, or of a folder (`file`
@@ -176,21 +176,22 @@ impl GateView {
         if path.is_empty() {
             return self.own_changed();
         }
-        self.names.own_name(path, file).map(str::to_owned)
+        self.one.names.own_name(path, file).map(str::to_owned)
     }
 
     /// After a change of names: the tree is put together anew, the folders opened or closed by
     /// hand stay so.
     fn names_changed(&mut self, cx: &mut Context<Self>) {
-        self.names.folders = self.names.files.folders();
-        self.names.rev += 1;
-        let Some(preview) = self.preview.clone() else {
+        self.one.names.folders = self.one.names.files.folders();
+        self.one.names.rev += 1;
+        let Some(preview) = self.one.preview.clone() else {
             return;
         };
         // A folder is known by its place among the others, which a name changes: by a file in it
         // and how deep it is, it is found again.
-        let before = self.listed.clone();
+        let before = self.one.listed.clone();
         let toggled: Vec<(u32, usize)> = self
+            .one
             .toggled
             .iter()
             .filter_map(|id| {
@@ -199,15 +200,15 @@ impl GateView {
             })
             .collect();
         self.list_files(&preview);
-        if let Some(listed) = Rc::get_mut(&mut self.listed) {
+        if let Some(listed) = Rc::get_mut(&mut self.one.listed) {
             listed.opened_as(&before);
         }
         self.find_again(cx);
-        self.toggled = toggled
+        self.one.toggled = toggled
             .into_iter()
             .filter_map(|(file, depth)| {
-                let path = self.names.path(file)?.get(..depth)?;
-                Some(self.listed.top.as_ref()?.at(path)?.id.clone())
+                let path = self.one.names.path(file)?.get(..depth)?;
+                Some(self.one.listed.top.as_ref()?.at(path)?.id.clone())
             })
             .collect();
         cx.notify();
@@ -222,7 +223,7 @@ impl GateView {
     /// F2 with no line under the keys: the name of a torrent of one file.
     pub(super) fn rename_alone(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.file_alone().is_some() {
-            let path = self.listed.files[0].path.clone();
+            let path = self.one.listed.files[0].path.clone();
             self.start_name(path, window, cx);
         }
     }
@@ -230,7 +231,7 @@ impl GateView {
     /// The layout gives the download no folder of its own any more: nor a name to be put right.
     pub(super) fn forget_root_box(&mut self) {
         if self.own_default().is_none() {
-            self.names.editing.take_if(|e| e.path.is_empty());
+            self.one.names.editing.take_if(|e| e.path.is_empty());
         }
     }
 
@@ -242,14 +243,14 @@ impl GateView {
         cx: &mut Context<Self>,
     ) {
         // One at a time: a name typed before is taken first, or stays to be put right.
-        let open = self.names.editing.as_ref().is_some_and(|e| e.path == path);
+        let open = self.one.names.editing.as_ref().is_some_and(|e| e.path == path);
         if open || self.busy || !self.can_rename() || !self.take_name(cx) {
             return;
         }
-        let there = |p: &[String]| (self.listed.top.as_ref()).is_some_and(|top| top.at(p).is_some());
+        let there = |p: &[String]| (self.one.listed.top.as_ref()).is_some_and(|top| top.at(p).is_some());
         let folder = path.is_empty() || there(&path);
         if path.is_empty() && self.own_default().is_none()
-            || !folder && !self.listed.files.iter().any(|f| f.path == path)
+            || !folder && !self.one.listed.files.iter().any(|f| f.path == path)
         {
             // The name just taken was of a folder over it: the line has another path now.
             return;
@@ -269,7 +270,7 @@ impl GateView {
                 this.take_name(cx);
             }
             InputEvent::Change => {
-                if let Some(e) = &mut this.names.editing
+                if let Some(e) = &mut this.one.names.editing
                     && e.error.is_some()
                     && e.input.read(cx).value() != e.refused.as_str()
                 {
@@ -283,34 +284,34 @@ impl GateView {
             s.focus(window, cx);
             s.set_selected_range(0..stem, cx);
         });
-        self.names.editing = Some(Editing {
+        self.one.names.editing = Some(Editing {
             path,
             input,
             error: None,
             refused: String::new(),
             _sub: sub,
         });
-        self.names.show.set(true);
+        self.one.names.show.set(true);
         cx.notify();
     }
 
     /// Opens the folders over the line at `path`.
     fn unfold_to(&mut self, path: &[String]) {
-        let listed = self.listed.clone();
+        let listed = self.one.listed.clone();
         let Some(top) = &listed.top else { return };
         for depth in 0..path.len() {
             let Some(dir) = (if depth == 0 { Some(top) } else { top.at(&path[..depth]) }) else {
                 return;
             };
-            if !self.is_open(&dir.id, depth) && !self.toggled.remove(&dir.id) {
-                self.toggled.insert(dir.id.clone());
+            if !self.is_open(&dir.id, depth) && !self.one.toggled.remove(&dir.id) {
+                self.one.toggled.insert(dir.id.clone());
             }
         }
     }
 
     /// Takes the name in the box, if one is open. False: it cannot be, the box stays and says why.
     pub(super) fn take_name(&mut self, cx: &mut Context<Self>) -> bool {
-        let Some(e) = &self.names.editing else {
+        let Some(e) = &self.one.names.editing else {
             return true;
         };
         let name = e.input.read(cx).value().to_string();
@@ -321,23 +322,23 @@ impl GateView {
         } else if path.last() == Some(&name) {
             None
         } else {
-            let renamed = self.names.files.rename(&path, &name);
+            let renamed = self.one.names.files.rename(&path, &name);
             renamed.err().map(|why| engine_text(&format!("{why:#}")))
         };
         if let Some(why) = refused {
-            if let Some(e) = &mut self.names.editing {
+            if let Some(e) = &mut self.one.names.editing {
                 (e.error, e.refused) = (Some(why), name);
             }
-            self.names.show.set(true);
+            self.one.names.show.set(true);
             cx.notify();
             return false;
         }
-        self.names.editing = None;
+        self.one.names.editing = None;
         let same = root || path.last() == Some(&name);
         if let Some(last) = path.last_mut() {
             *last = name;
         }
-        self.names.last = Some(path);
+        self.one.names.last = Some(path);
         if !same {
             self.names_changed(cx);
         }
@@ -347,34 +348,34 @@ impl GateView {
 
     /// Esc: the name stays as it was before the box.
     fn drop_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(e) = self.names.editing.take() {
-            self.names.last = Some(e.path);
+        if let Some(e) = self.one.names.editing.take() {
+            self.one.names.last = Some(e.path);
             self.back_to_line(window, cx);
         }
     }
 
     /// The keys go on from the line whose name was changed last.
     fn back_to_line(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.names.show.set(true);
-        dialogs::focus_later(self.names.focus.clone(), window, cx);
+        self.one.names.show.set(true);
+        dialogs::focus_later(self.one.names.focus.clone(), window, cx);
         cx.notify();
     }
 
     /// The folder at `path` opens or closes: a refused name in it would hold the start back out of
     /// sight, so it goes.
     pub(super) fn leave_names(&mut self, path: &[String]) {
-        if self.names.refused() {
-            self.names.editing.take_if(|e| e.path != path && e.path.starts_with(path));
+        if self.one.names.refused() {
+            self.one.names.editing.take_if(|e| e.path != path && e.path.starts_with(path));
         }
     }
 
     /// Esc in the dialog closes a line's menu first, or a refused name's box the caret has left.
     pub(super) fn close_names(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.names.menu.is_some() {
+        if self.one.names.menu.is_some() {
             self.close_menu(window, cx);
             return true;
         }
-        let refused = self.names.refused() && window.last_input_was_keyboard();
+        let refused = self.one.names.refused() && window.last_input_was_keyboard();
         if refused {
             self.drop_name(window, cx);
         }
@@ -388,15 +389,15 @@ impl GateView {
             return;
         }
         if path.is_empty() {
-            self.root_name = None;
-            self.names.last = Some(path);
+            self.one.root_name = None;
+            self.one.names.last = Some(path);
             self.back_to_line(window, cx);
             return;
         }
-        let Some(own) = self.names.files.own_name(&path).map(str::to_owned) else {
+        let Some(own) = self.one.names.files.own_name(&path).map(str::to_owned) else {
             return;
         };
-        if self.names.files.put_back(&path).is_err() {
+        if self.one.names.files.put_back(&path).is_err() {
             self.name_box(path, own, window, cx);
             self.take_name(cx);
             return;
@@ -405,7 +406,7 @@ impl GateView {
         if let Some(last) = path.last_mut() {
             *last = own;
         }
-        self.names.last = Some(path);
+        self.one.names.last = Some(path);
         self.back_to_line(window, cx);
         self.names_changed(cx);
     }
@@ -414,7 +415,7 @@ impl GateView {
     /// before the name leaves it in its box, "!" tries to take it from there.
     pub(super) fn names_for_pictures(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let m = self.model.read(cx);
-        if self.preview.is_none() || m.gate_names.is_none() && m.gate_folder_name.is_none() {
+        if self.one.preview.is_none() || m.gate_names.is_none() && m.gate_folder_name.is_none() {
             return;
         }
         let (given, folder) =
@@ -451,7 +452,7 @@ impl GateView {
         row.children(show).on_mouse_down(
             MouseButton::Right,
             cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-                this.names.menu = Some(Menu {
+                this.one.names.menu = Some(Menu {
                     at: e.position,
                     path: of_menu.clone(),
                     focus: cx.focus_handle(),
@@ -467,12 +468,12 @@ impl GateView {
 
     /// Scrolls the line at `path` into sight when it was just changed or its box opened.
     fn show_line(&self, path: &[String], cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
-        let now = self.names.editing.as_ref().map(|e| &e.path).or(self.names.last.as_ref())?;
-        if now != path || !self.names.show.get() {
+        let now = self.one.names.editing.as_ref().map(|e| &e.path).or(self.one.names.last.as_ref())?;
+        if now != path || !self.one.names.show.get() {
             return None;
         }
-        let show = self.names.show.clone();
-        let list = self.names.in_a_box.then(|| self.files_scroll.clone());
+        let show = self.one.names.show.clone();
+        let list = self.one.names.in_a_box.then(|| self.files_scroll.clone());
         let body = self.body_scroll.clone();
         let view = cx.entity_id();
         let scroll = move |line: gpui_kit::Bounds<Pixels>, window: &mut Window, _: &mut App| {
@@ -507,8 +508,8 @@ impl GateView {
         tick: gpui_kit::Stateful<Div>,
         path: &[String],
     ) -> gpui_kit::Stateful<Div> {
-        if self.names.last.as_deref() == Some(path) {
-            tick.track_focus(&self.names.focus)
+        if self.one.names.last.as_deref() == Some(path) {
+            tick.track_focus(&self.one.names.focus)
         } else {
             tick
         }
@@ -592,7 +593,7 @@ impl GateView {
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
-        let e = self.names.editing.as_ref().filter(|e| e.path == path)?;
+        let e = self.one.names.editing.as_ref().filter(|e| e.path == path)?;
         let focused = e.input.focus_handle(cx).is_focused(window);
         let mut input = ui::input(&e.input, focused, p);
         if e.error.is_some() {
@@ -622,7 +623,7 @@ impl GateView {
     }
 
     fn close_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.names.menu.take().is_some() {
+        if self.one.names.menu.take().is_some() {
             window.focus(&self.focus.handle, cx);
             cx.notify();
         }
@@ -635,7 +636,7 @@ impl GateView {
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let menu = self.names.menu.as_ref()?;
+        let menu = self.one.names.menu.as_ref()?;
         let vp = window.viewport_size();
         let item = |id: &'static str, label: &str| {
             ui::popup_item(id, label, false, true, p).debug_selector(move || id.into())
@@ -644,21 +645,21 @@ impl GateView {
         let mut card = ui::popup_card("g-menu", 200., true, p).child(
             item("g-menu-rename", L("Rename…", "Переименовать…")).on_click(cx.listener(
                 move |this, _, window, cx| {
-                    this.names.menu = None;
+                    this.one.names.menu = None;
                     this.start_name(path.clone(), window, cx);
                 },
             )),
         );
         let own = match menu.path.as_slice() {
             [] => self.own_changed(),
-            path => self.names.files.own_name(path).map(str::to_owned),
+            path => self.one.names.files.own_name(path).map(str::to_owned),
         };
         if let Some(own) = own {
             let path = menu.path.clone();
             card = card.child(
                 item("g-menu-back", &back_words(&shortened(&own))).on_click(
                     cx.listener(move |this, _, window, cx| {
-                        this.names.menu = None;
+                        this.one.names.menu = None;
                         this.put_back(path.clone(), window, cx);
                     }),
                 ),
@@ -717,23 +718,23 @@ impl GateView {
         if self.model.read(cx).gate.is_none() {
             return;
         }
-        let wanted = self.can_rename() && !self.loading && !self.folder.is_empty();
-        let want = wanted.then(|| (self.goes_to().display().to_string(), self.names.rev));
-        if want == self.names.asked {
+        let wanted = self.can_rename() && !self.one.loading && !self.folder.is_empty();
+        let want = wanted.then(|| (self.goes_to(cx).display().to_string(), self.one.names.rev));
+        if want == self.one.names.asked {
             return;
         }
-        self.names.asked = want.clone();
-        self.names.question += 1;
+        self.one.names.asked = want.clone();
+        self.one.names.question += 1;
         let Some((folder, _)) = want else {
-            self.names.there.clear();
+            self.one.names.there.clear();
             return;
         };
-        let question = self.names.question;
+        let (id, question) = (self.one.id, self.one.names.question);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             cx.background_executor().timer(Duration::from_millis(150)).await;
             let call = this.update(cx, |this, cx| {
-                (this.names.question == question).then(|| {
-                    let files = this.listed.files.iter().map(|f| (f.index, f.path.clone()));
+                (this.one.id == id && this.one.names.question == question).then(|| {
+                    let files = this.one.listed.files.iter().map(|f| (f.index, f.path.clone()));
                     let ending = this.ending(cx);
                     this.model.read(cx).backend().already_there(folder, files.collect(), ending)
                 })
@@ -741,8 +742,8 @@ impl GateView {
             let Ok(Some(call)) = call else { return };
             let there = call.await.unwrap_or_default();
             let _ = this.update(cx, |this, cx| {
-                if this.names.question == question {
-                    this.names.there = there.into_iter().collect();
+                if this.one.id == id && this.one.names.question == question {
+                    this.one.names.there = there.into_iter().collect();
                     cx.notify();
                 }
             });
@@ -752,7 +753,7 @@ impl GateView {
 
     /// The size of file `index` in the folder it goes to, when it is there already and ticked.
     pub(super) fn size_there(&self, index: u32) -> Option<u64> {
-        self.names.there.get(&index).copied().filter(|_| self.sel.contains(&index))
+        self.one.names.there.get(&index).copied().filter(|_| self.one.sel.contains(&index))
     }
 
     /// At the end of a file's line: a file of its name is there already.
@@ -795,12 +796,12 @@ impl GateView {
         let line = |text: String| {
             div().text_size(theme::fs(12.)).line_height(theme::fs(16.)).child(text)
         };
-        if self.names.refused() {
+        if self.one.names.refused() {
             let text = L("Fix the name marked in red first", "Сначала исправьте имя, отмеченное красным");
             return Some(line(text.to_owned()).text_color(p.red));
         }
         let (mut there, mut other) = (0u64, 0u64);
-        for f in self.listed.files.iter().filter(|_| !self.names.there.is_empty()) {
+        for f in self.one.listed.files.iter().filter(|_| !self.one.names.there.is_empty()) {
             if let Some(size) = self.size_there(f.index) {
                 there += 1;
                 other += u64::from(size != f.length);
@@ -830,8 +831,8 @@ impl GateView {
     }
 
     /// The folder the files go to: the one chosen, or the torrent's own in it.
-    pub(super) fn goes_to(&self) -> std::path::PathBuf {
-        let base = std::path::PathBuf::from(&self.folder);
+    pub(super) fn goes_to(&self, cx: &Context<Self>) -> std::path::PathBuf {
+        let base = std::path::PathBuf::from(self.folder_for(&self.one, cx));
         match self.folder_name().or_else(|| self.own_default()) {
             Some(name) => base.join(name),
             None => base,

@@ -541,7 +541,8 @@ fn assert_clean(out: Vec<String>) {
 
 const MAGNET: &str = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=test";
 /// The placeholder of «Add links» (`views::dialogs::links`).
-const LINKS_PLACEHOLDER: &str = "magnet:?xt=urn:btih:…\nhttps://example.org/release.torrent";
+const PEERS_PLACEHOLDER: &str = "203.0.113.7:51413\n[2001:db8::1]:6881";
+const LINK_PLACEHOLDERS: [&str; 2] = ["magnet:?… or https://….torrent", "magnet:?… или https://….torrent"];
 
 #[gpui_kit::test]
 fn ctrl_v_pastes_into_the_list_search_tablo(cx: &mut TestAppContext) {
@@ -622,8 +623,9 @@ fn ctrl_v_on_the_focused_list_adds_the_link_in_both_looks(cx: &mut TestAppContex
 #[gpui_kit::test]
 fn ctrl_v_pastes_into_a_dialog_text_area(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Tablo);
-    w.update_model(|m, cx| m.open_links(Some(String::new()), cx));
-    let area = w.find(&[LINKS_PLACEHOLDER]);
+    let hash = first_hash(&mut w);
+    w.update_model(|m, cx| m.ask_add_peers(Some(hash), cx));
+    let area = w.find(&[PEERS_PLACEHOLDER]);
     w.click(&area);
     assert!(area.focused(&mut w.cx), "the click focuses the text area");
     w.clip(MAGNET);
@@ -637,7 +639,7 @@ fn ctrl_v_pastes_into_a_dialog_text_area(cx: &mut TestAppContext) {
     assert_eq!(area.value(&mut w.cx), "");
     w.keys("ctrl-z");
     assert_eq!(area.value(&mut w.cx), MAGNET);
-    assert!(w.read(|m| m.links.is_some()), "the dialog stays open");
+    assert!(w.read(|m| m.add_peers_for.is_some()), "the dialog stays open");
 }
 
 #[gpui_kit::test]
@@ -703,11 +705,11 @@ fn escape_closes_only_the_dialog_on_top(cx: &mut TestAppContext) {
 fn shortcuts_work_again_after_a_dialog_with_a_focused_box_closes(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Tablo);
     w.update_model(|m, cx| m.open_links(Some(String::new()), cx));
-    let area = w.find(&[LINKS_PLACEHOLDER]);
-    w.click(&area);
+    let link = w.find(&LINK_PLACEHOLDERS);
+    w.click(&link);
     w.keys("escape");
     assert!(
-        w.read(|m| m.links.is_none()),
+        w.read(|m| m.gate.is_none()),
         "Esc in the box closes the dialog"
     );
     // The dialog has gone with the focused box: the window keeps the keys.
@@ -813,20 +815,21 @@ fn the_palette_runs_what_is_typed_and_pasted(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn enter_starts_a_line_and_ctrl_enter_adds_the_links(cx: &mut TestAppContext) {
+fn enter_starts_a_line_and_ctrl_enter_adds_the_peers(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Tablo);
-    w.update_model(|m, cx| m.open_links(Some(String::new()), cx));
-    let area = w.find(&[LINKS_PLACEHOLDER]);
+    let hash = first_hash(&mut w);
+    w.update_model(|m, cx| m.ask_add_peers(Some(hash), cx));
+    let area = w.find(&[PEERS_PLACEHOLDER]);
     w.click(&area);
-    w.clip(MAGNET);
+    let (first, second) = ("203.0.113.7:1", "203.0.113.8:2");
+    w.clip(first);
     w.keys("ctrl-v enter");
-    let second = MAGNET.replace("0123", "4567");
-    w.clip(&second);
+    w.clip(second);
     w.keys("ctrl-v");
-    assert_eq!(area.value(&mut w.cx), format!("{MAGNET}\n{second}"));
-    assert!(w.read(|m| m.links.is_some()), "Enter only starts a new line");
+    assert_eq!(area.value(&mut w.cx), format!("{first}\n{second}"));
+    assert!(w.read(|m| m.add_peers_for.is_some()), "Enter only starts a new line");
     w.keys("ctrl-enter");
-    w.wait(|m| m.links.is_none());
+    w.wait(|m| m.add_peers_for.is_none());
 }
 
 #[gpui_kit::test]
@@ -917,11 +920,6 @@ fn every_box_of_the_dialogs_takes_text(cx: &mut TestAppContext) {
             "Add (a magnet)",
             gate(crate::model::source_of(MAGNET)),
             Box::new(|m, cx| m.open_gate(None, cx)),
-        ),
-        (
-            "Add links",
-            Box::new(|m, cx| m.open_links(Some(String::new()), cx)),
-            Box::new(|m, cx| m.open_links(None, cx)),
         ),
         (
             "Create",
@@ -2362,7 +2360,7 @@ fn the_lock_keeps_the_torrents_waiting_to_be_added(cx: &mut TestAppContext) {
         .map(|c| crate::api::Source::Magnet(format!("magnet:?xt=urn:btih:{}", c.repeat(40))))
         .to_vec();
     let all = links.clone();
-    w.update_model(|m, cx| m.take_sources(Kind::Intake, all, cx));
+    w.update_model(|m, cx| m.receive_as(Kind::Intake, all, cx));
     lock(&mut w);
     assert!(w.read(|m| m.gate.is_none()));
     w.update_model(|m, cx| crate::views::session_ctl::set_locked(m, false, cx));
@@ -2481,53 +2479,25 @@ fn the_palettes_box_follows_the_language(cx: &mut TestAppContext) {
     w.find(&["A command, a setting or a torrent"]);
 }
 
-/// Two torrents wait for the add dialog; several links pasted into it move to «Add links». The
-/// second torrent comes up when that closes, with its button or with Esc.
+/// The dialog closed takes its list of downloads with it; what waits for Air behind it comes up
+/// then, one after another.
 #[gpui_kit::test]
-fn a_torrent_waiting_behind_the_links_dialog_still_comes(cx: &mut TestAppContext) {
+fn a_torrent_for_air_waits_behind_the_downloads(cx: &mut TestAppContext) {
+    use crate::api::Source;
     for esc in [false, true] {
-        let mut w = open(cx, Look::Tablo);
+        let mut w = open_with(cx, Look::Tablo, Scenario::Normal, air_on(), StartOptions::default());
+        let file = |n: u8| Source::File(format!("D:\\{n}.torrent"));
         w.update_model(|m, cx| {
-            m.gate = None;
-            m.inbox = vec![(Kind::Intake, crate::api::Source::Magnet(MAGNET.to_owned()))];
-            m.open_links(Some(String::new()), cx);
+            m.receive_as(Kind::Intake, vec![file(1), file(2)], cx);
+            m.receive_as(Kind::Air, vec![file(3), file(4)], cx);
         });
-        assert!(w.read(|m| m.gate.is_none()));
         if esc {
-            w.update_model(|m, cx| m.escape(cx));
+            w.keys("escape");
         } else {
-            w.update_model(|m, cx| m.open_links(None, cx));
+            w.click_at("g-cancel");
         }
-        assert!(w.read(|m| m.links.is_none() && m.gate.is_some() && m.inbox.is_empty()));
+        let gate = |w: &mut Win| w.read(|m| m.gate.clone().map(|g| (g.kind, g.source.unwrap())));
+        assert_eq!(gate(&mut w), Some((Kind::Air, file(3))), "{esc}");
+        assert_eq!(w.read(|m| m.inbox.len()), 1);
     }
-}
-
-/// Several files at once: the note says «after the current window» only when there is one, and
-/// nothing at all when they are added without the dialog.
-#[gpui_kit::test]
-fn the_note_about_several_torrents_is_true(cx: &mut TestAppContext) {
-    let _lang = crate::i18n::TEST_LOCK.lock();
-    let links = || {
-        let second = MAGNET.replace("0123", "4567");
-        vec![
-            crate::api::Source::Magnet(MAGNET.to_owned()),
-            crate::api::Source::Magnet(second),
-        ]
-    };
-    let said = |w: &mut Win, part: &str| w.read(|m| m.toasts.iter().any(|t| t.text.contains(part)));
-    let mut w = open(cx, Look::Tablo);
-    w.update_model(|m, cx| m.set_lang(crate::i18n::Lang::En, cx));
-    w.update_model(|m, cx| m.take_sources(Kind::Intake, links(), cx));
-    assert!(said(&mut w, "Adding 2 one by one"));
-    assert!(!said(&mut w, "after the current window"));
-    w.update_model(|m, cx| m.take_sources(Kind::Intake, links(), cx));
-    assert!(said(&mut w, "after the current window"));
-    let mut w = open(cx, Look::Tablo);
-    w.update_model(|m, cx| {
-        let mut s = m.snap.as_deref().unwrap().clone();
-        s.settings.adding.show_dialog = false;
-        m.snap = Some(Arc::new(s));
-        m.take_sources(Kind::Intake, links(), cx);
-    });
-    assert!(!said(&mut w, "one by one"));
 }

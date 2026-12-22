@@ -5,6 +5,7 @@ use gpui_kit::TestAppContext;
 use super::{Win, add_names::Temp, open};
 use crate::{
     api::{Kind, Source},
+    model::{AppModel, ToastTone},
     prefs::Look,
 };
 
@@ -268,4 +269,159 @@ fn a_torrent_of_the_list_is_shown_there(cx: &mut TestAppContext) {
         w.wait(|m| m.gate.is_none());
         assert_eq!(w.read(|m| m.selected.get(Kind::Intake).clone()), Some(hash), "{look:?}");
     }
+}
+
+/// Whatever comes together is one window: files, links, one that is there already, one nobody has,
+/// the same one twice. One press adds what can be added; the link nobody answered stays.
+#[gpui_kit::test]
+fn several_torrents_are_one_list(cx: &mut TestAppContext) {
+    let dir = Temp::new("several");
+    for look in [Look::Tablo, Look::Classic] {
+        let mut w = open(cx, look);
+        let arch = w.download("Arch");
+        let arch = w.read(|m| m.torrent(&arch).unwrap().original_name.clone());
+        let link = |dn: &str, n: u8| Source::Magnet(format!("magnet:?xt=urn:btih:{n:040x}&dn={dn}"));
+        let all = vec![
+            dir.film(),
+            link("Film.2026", 1),
+            link(&arch.replace(' ', "+"), 2),
+            dead_link(),
+        ];
+        let had = w.names().len();
+        w.update_model(|m, cx| m.receive_as(Kind::Intake, all, cx));
+        // One that comes meanwhile joins them, and the same one does not come twice.
+        let more = vec![link("Cosmos", 3), dead_link()];
+        w.update_model(|m, cx| m.receive_as(Kind::Intake, more, cx));
+        w.tick_until("all are looked for", |w| {
+            w.here("g-one-open-0") && w.here("g-one-again-3") && w.here("g-one-open-4")
+        });
+        assert!(!w.here("g-one-5"), "{look:?}");
+        // Files of one of them: opened, unticked, and back with Esc.
+        w.click_on("g-one-open-0");
+        assert!(w.drawn("g-dir-root") && !w.drawn("g-folder"), "{look:?}");
+        w.click_on("g-file-2");
+        w.keys("escape");
+        w.frames(2);
+        assert!(w.read(|m| m.gate.is_some()) && w.here("g-one-0"), "{look:?}");
+        w.keys("enter");
+        w.tick_until("what can go has gone", |w| w.names().len() == had + 2);
+        w.frames(3);
+        assert!(w.has("Cosmos"), "{look:?}");
+        let film = w.read(|m| {
+            let all = &m.snap.as_ref().unwrap().torrents;
+            all.iter().find(|t| t.original_name == "Film.2026").unwrap().info_hash.clone()
+        });
+        let files = futures::executor::block_on(w.read(|m| m.backend()).files(&film)).unwrap();
+        assert_eq!(files.iter().filter(|f| f.included).count(), 2, "{look:?}: as picked in it");
+        // The one nobody has is still here, to be tried again; the double and the one that is in the
+        // list went with the press.
+        assert_eq!(w.read(|m| m.gate_sources().cloned().collect::<Vec<_>>()), [dead_link()], "{look:?}");
+        assert!(w.drawn("g-error"), "{look:?}");
+        w.keys("escape");
+        w.frames(2);
+        assert!(w.read(|m| m.gate.is_none() && m.inbox.is_empty()), "{look:?}");
+    }
+}
+
+/// Links still looked for go on without the window, all at the same time, and one note tells of
+/// them until the last is settled. Called off, none of them is added.
+#[gpui_kit::test]
+fn links_go_on_after_the_window(cx: &mut TestAppContext) {
+    let link = |n: u8| Source::Magnet(format!("magnet:?xt=urn:btih:{n:040x}&dn=Torrent+{n}"));
+    let notes = |m: &AppModel| m.toasts.iter().filter(|t| t.tone == ToastTone::Info).count();
+    for called_off in [false, true] {
+        let mut w = open(cx, Look::Tablo);
+        let had = w.names().len();
+        // More than are looked for at once.
+        w.update_model(|m, cx| m.receive_as(Kind::Intake, (1..10).map(link).collect(), cx));
+        w.frames(1);
+        w.click_at("g-start");
+        assert!(w.read(|m| m.gate.is_none()), "nobody is kept waiting");
+        assert_eq!(w.read(notes), 1);
+        if called_off {
+            w.update_model(|m, cx| {
+                let stop = m.toasts.iter().find_map(|t| t.action.clone()).expect("«Отменить»");
+                (stop.run)(m, cx);
+            });
+        }
+        w.tick_until("the search is over", |w| w.read(notes) == 0);
+        if called_off {
+            w.cx.executor().advance_clock(std::time::Duration::from_secs(5));
+            std::thread::sleep(std::time::Duration::from_millis(600));
+            w.frames(3);
+            assert_eq!(w.names().len(), had);
+        } else {
+            w.tick_until("all are added", |w| w.names().len() == had + 9);
+        }
+    }
+}
+
+/// A link pasted into the box is opened at once, several are a list; one typed waits for Enter.
+/// Ctrl+V outside a box brings more.
+#[gpui_kit::test]
+fn a_pasted_link_opens_by_itself(cx: &mut TestAppContext) {
+    let link = |n: u8| format!("magnet:?xt=urn:btih:{n:040x}&dn=Torrent+{n}");
+    let mut w = open(cx, Look::Tablo);
+    let sources = |w: &mut Win| w.read(|m| m.gate_sources().count());
+    w.update_model(|m, cx| m.open_links(Some(String::new()), cx));
+    w.frames(2);
+    for c in ["magnet:?x", "t=urn", ":btih:"] {
+        w.type_text(c);
+    }
+    assert_eq!(sources(&mut w), 0, "still being typed");
+    w.keys("ctrl-a");
+    w.clip(&link(1));
+    w.keys("ctrl-v");
+    w.frames(2);
+    assert_eq!(sources(&mut w), 1);
+    assert!(w.drawn("g-folder"));
+    w.clip(&format!("{} some words {}", link(2), link(3)));
+    w.keys("ctrl-v");
+    w.frames(2);
+    assert_eq!(sources(&mut w), 3);
+    assert!(w.here("g-one-2"));
+}
+
+/// The lock comes over a list: it is all there again afterwards.
+#[gpui_kit::test]
+fn a_list_outlives_the_lock(cx: &mut TestAppContext) {
+    let link = |n: u8| Source::Magnet(format!("magnet:?xt=urn:btih:{n:040x}&dn=Torrent+{n}"));
+    let mut w = open(cx, Look::Classic);
+    w.update_model(|m, cx| m.receive_as(Kind::Intake, (1..4).map(link).collect(), cx));
+    w.frames(2);
+    w.update_model(|m, cx| crate::views::session_ctl::set_locked(m, true, cx));
+    assert!(w.read(|m| m.gate.is_none()));
+    w.update_model(|m, cx| crate::views::session_ctl::set_locked(m, false, cx));
+    w.frames(2);
+    assert!(w.here("g-one-0") && w.here("g-one-2"));
+}
+
+/// The torrents of a list are filed each by its own category; when one category wants all of them
+/// it is the dialog's, its folder on the card.
+#[gpui_kit::test]
+fn a_list_goes_by_the_categories(cx: &mut TestAppContext) {
+    let dir = Temp::new("filed");
+    let mut w = open(cx, Look::Tablo);
+    let film = |n: &str| dir.torrent(n, &[("a.mkv", 5), ("b.mkv", 5)]);
+    let place = |w: &mut Win, name: &str| {
+        w.read(|m| {
+            let all = &m.snap.as_ref().unwrap().torrents;
+            let t = all.iter().find(|t| t.original_name == name).expect("it was added");
+            (t.folder.clone(), t.category.clone().unwrap_or_default())
+        })
+    };
+    let video = w.read(|m| {
+        let cats = m.snap.as_ref().unwrap().settings.categories.clone();
+        cats.into_iter().find(|c| c.folder.as_deref() == Some("E:\\Video")).expect("the demo's").name
+    });
+    let mixed = vec![film("One"), dir.torrent("Notes", &[("a.txt", 5), ("b.txt", 5)])];
+    for (all, name) in [(mixed, "One"), (vec![film("Two"), film("Three")], "Three")] {
+        w.update_model(|m, cx| m.receive_as(Kind::Intake, all, cx));
+        w.tick_until("both are read", |w| w.here("g-one-open-0") && w.here("g-one-open-1"));
+        w.click_at("g-start");
+        w.wait(|m| m.gate.is_none());
+        assert_eq!(place(&mut w, name), (format!("E:\\Video\\{name}"), video.clone()));
+    }
+    let (folder, category) = place(&mut w, "Notes");
+    assert!(folder.starts_with("D:\\Downloads") && category.is_empty(), "{folder} {category}");
 }

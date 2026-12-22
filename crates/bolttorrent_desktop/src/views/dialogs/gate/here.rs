@@ -7,9 +7,9 @@ use gpui_kit::{
     WeakEntity, div, px,
 };
 
-use super::GateView;
+use super::{GateView, one::One};
 use crate::{
-    api::{AddRequest, Kind, Preview, Torrent},
+    api::{Kind, Preview, Torrent},
     format::percent,
     i18n::{L, Lang, lang},
     model::{AppModel, ToastAction, ToastTone},
@@ -63,8 +63,20 @@ pub fn brings_trackers(offered: &Preview, link: &str, t: &Torrent) -> bool {
 impl GateView {
     /// The torrent of the list that this one is.
     pub(super) fn twin<'m>(&self, m: &'m AppModel) -> Option<&'m Torrent> {
-        let offered = self.preview.as_ref().filter(|p| p.already.is_some())?;
-        have::by_hash(m, &offered.info_hash)
+        self.twin_of(&self.one, m)
+    }
+
+    /// The torrent of the list `one` is already. It is asked for with every frame, so the place it
+    /// was found at is looked at first.
+    pub(super) fn twin_of<'m>(&self, one: &One, m: &'m AppModel) -> Option<&'m Torrent> {
+        let hash = &one.preview.as_ref().filter(|p| p.already.is_some())?.info_hash;
+        let all = &m.snap.as_deref()?.torrents;
+        let there = all.get(one.twin_at.get()).filter(|t| t.info_hash.eq_ignore_ascii_case(hash));
+        there.or_else(|| {
+            let t = have::by_hash(m, hash)?;
+            one.twin_at.set(all.iter().position(|x| std::ptr::eq(x, t))?);
+            Some(t)
+        })
     }
 
     pub(super) fn show_twin(&mut self, cx: &mut Context<Self>) {
@@ -82,25 +94,13 @@ impl GateView {
 
     /// Its trackers go to the torrent of the list, whatever the settings say of such doubles.
     pub(super) fn give_trackers(&mut self, cx: &mut Context<Self>) {
-        let (Some(p), Some(source)) = (self.preview.clone(), self.source.clone()) else {
+        let Some(p) = self.one.preview.clone().filter(|_| !self.busy) else {
             return;
         };
-        if self.busy {
-            return;
-        }
+        let Some(mut req) = self.request(&self.one, cx) else { return };
+        req.opts.merge_trackers = Some(true);
         self.busy = true;
         cx.notify();
-        let mut opts = self.add_options();
-        opts.merge_trackers = Some(true);
-        let req = AddRequest {
-            source,
-            kind: Kind::Intake,
-            folder: self.folder.clone(),
-            only_files: None,
-            start_paused: false,
-            ratio_limit: self.ratio,
-            opts,
-        };
         let model = self.model.clone();
         let task = model.update(cx, |m, cx| {
             let call = m.backend().add(req);

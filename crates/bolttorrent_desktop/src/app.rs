@@ -47,7 +47,7 @@ use crate::{
         details::DetailsView,
         dialogs::{
             add_peers::AddPeersView, create::CreateView, edit::EditView, gate::GateView,
-            links::LinksView, logs::LogsView, remove::RemoveView,
+            logs::LogsView, remove::RemoveView,
         },
         hero::HeroView,
         list::ListView,
@@ -191,7 +191,6 @@ pub struct AppView {
     session_stats: Entity<crate::views::dialogs::session_stats::SessionStatsView>,
     health: Entity<crate::views::dialogs::health::HealthView>,
     space: Entity<crate::views::dialogs::space::SpaceView>,
-    links: Entity<LinksView>,
     edit: Entity<EditView>,
     logs: Entity<LogsView>,
     settings: Entity<SettingsView>,
@@ -321,7 +320,6 @@ impl AppView {
             }),
             health: cx.new(|cx| crate::views::dialogs::health::HealthView::new(m.clone(), cx)),
             space: cx.new(|cx| crate::views::dialogs::space::SpaceView::new(m.clone(), cx)),
-            links: cx.new(|cx| LinksView::new(m.clone(), cx)),
             edit: cx.new(|cx| EditView::new(m.clone(), cx)),
             logs: cx.new(|cx| LogsView::new(m.clone(), cx)),
             settings: settings.clone(),
@@ -475,8 +473,8 @@ impl AppView {
     }
 
     /// Files let go over the window. Without a dialog they land in the half under the pointer;
-    /// an open dialog keeps its own drop: the add dialog takes the .torrent it asks for, any
-    /// other lets the add dialog come over it.
+    /// an open dialog keeps its own drop: the add dialog takes them all, any other lets the add
+    /// dialog come over it.
     fn on_drop(&mut self, paths: &ExternalPaths, window: &mut Window, cx: &mut Context<Self>) {
         self.dropping.clear();
         cx.notify();
@@ -499,20 +497,8 @@ impl AppView {
             self.remote.update(cx, |r, cx| r.take_files(&paths, window, cx));
             return;
         }
-        let mut items: Vec<String> = paths
-            .paths()
-            .iter()
-            .map(|p| p.to_string_lossy().into_owned())
-            .collect();
-        if let Some(i) = items.iter().position(|s| source_of(s).is_some())
-            && let Some(first) = source_of(&items[i])
-            && self.gate.update(cx, |g, cx| g.take_drop(&first, cx))
-        {
-            items.remove(i);
-            if !items.iter().any(|s| source_of(s).is_some()) {
-                return;
-            }
-        }
+        let items: Vec<String> =
+            paths.paths().iter().map(|p| p.to_string_lossy().into_owned()).collect();
         self.model.update(cx, |m, cx| m.take_incoming(&items, cx));
     }
 
@@ -547,12 +533,10 @@ impl AppView {
         let Some(text) = cx.read_from_clipboard().and_then(|c| c.text()) else {
             return;
         };
-        // Several links at once go to "Add links".
+        // Several links at once are a list of downloads.
         let (links, _) = crate::views::dialogs::links::parse_links(&text);
         if links.len() > 1 {
-            let text: Vec<&str> = links.iter().map(|s| s.key()).collect();
-            let text = text.join("\n");
-            self.model.update(cx, |m, cx| m.open_links(Some(text), cx));
+            self.model.update(cx, |m, cx| m.ask_about(Kind::Intake, links, cx));
             return;
         }
         let Some(source) = source_of(&text) else {
@@ -1014,7 +998,6 @@ impl Render for AppView {
             .child(self.session_stats.clone())
             // Under the journal and the settings it opens: closing them comes back to it.
             .child(self.health.clone())
-            .child(self.links.clone())
             .child(self.edit.clone())
             .child(self.settings.clone())
             // Over the settings, where its buttons are.

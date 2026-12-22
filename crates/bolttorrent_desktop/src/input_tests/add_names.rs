@@ -368,29 +368,26 @@ fn one_file_and_one_folder_can_be_renamed_with_every_layout(cx: &mut TestAppCont
     assert_eq!(w.added("Lone"), ["Whole/Z/1.bin", "Whole/C/2.bin", "Whole/C/3.bin"]);
 }
 
-/// Several torrents in a row: each keeps the names given to it.
+/// Several torrents in one list: each keeps the names given to it.
 #[gpui_kit::test]
-fn each_torrent_of_a_queue_keeps_its_own_names(cx: &mut TestAppContext) {
+fn each_torrent_of_a_list_keeps_its_own_names(cx: &mut TestAppContext) {
     let dir = Temp::new("queue");
     let mut w = open(cx, Look::Tablo);
     w.cx.simulate_resize(gpui_kit::size(px(1200.), px(1100.)));
     w.cx.update(|window, _| window.activate_window());
     let two = ["First", "Second"].map(|n| dir.torrent(n, &[("a.bin", 1), ("b.bin", 2)]));
     w.update_model(|m, cx| m.receive_as(Kind::Intake, two.to_vec(), cx));
-    for (torrent, name) in [("First", "one"), ("Second", "two")] {
-        w.tick_until("its files", |w| {
-            w.read(|m| m.gate.as_ref().is_some_and(|g| g.source.as_ref().unwrap().key().contains(torrent)))
-                && w.drawn("g-file-0")
-        });
-        assert!(!w.here("g-back-0"), "{torrent} begins with its own names");
+    w.tick_until("both are read", |w| w.here("g-one-open-0") && w.here("g-one-open-1"));
+    for (i, name) in ["one", "two"].into_iter().enumerate() {
+        w.click_on(&format!("g-one-open-{i}"));
+        assert!(!w.here("g-back-0"), "it begins with its own names");
         w.click_on("g-ren-0");
         w.type_text(name);
-        w.keys("enter");
-        w.click_at("g-start");
-        w.tick_until("it is in the list", |w| {
-            w.read(|m| m.snap.as_ref().unwrap().torrents.iter().any(|t| t.original_name == torrent))
-        });
+        // The way back takes the name with it.
+        w.click_on("g-back");
+        assert!(!w.here("g-file-0") && w.here("g-one-0"));
     }
+    w.click_at("g-start");
     w.wait(|m| m.gate.is_none());
     assert_eq!(w.files_of("First"), ["one.bin", "b.bin"]);
     assert_eq!(w.files_of("Second"), ["two.bin", "b.bin"]);

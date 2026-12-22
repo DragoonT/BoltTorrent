@@ -18,7 +18,7 @@ use gpui_kit::{
     px,
 };
 
-use super::{GateView, opts};
+use super::GateView;
 use crate::{
     api::{Category, DirLook},
     format::bytes,
@@ -330,17 +330,13 @@ impl GateView {
     }
 
     fn take_choice(&mut self, c: Choice, cx: &mut Context<Self>) {
-        let m = self.model.read(cx);
         match &c.group {
             // Its folder is the category's, so it is filed there too.
             Group::Category(name) => {
-                let (auto, usual) = (self.adding.auto_tmm, m.add_folder(self.adding.auto_tmm));
-                let cats = m.snap.as_deref().map(|s| s.settings.categories.clone());
                 self.category.clone_from(name);
                 self.cat_by_hand = true;
                 self.by_hand = false;
-                self.folder = opts::folder_of(auto, &cats.unwrap_or_default(), name, &usual);
-                self.look_at_folder(cx);
+                self.usual_folder(cx);
                 cx.notify();
             }
             _ => self.take_folder(c.folder, cx),

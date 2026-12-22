@@ -102,24 +102,6 @@ pub fn folder_of(auto: bool, categories: &[Category], category: &str, download_d
         .unwrap_or_else(|| download_dir.to_owned())
 }
 
-/// What a layout does with the folder, for the line under it.
-pub fn layout_hint(l: ContentLayout) -> &'static str {
-    match l {
-        ContentLayout::Original => L(
-            "A multi-file torrent goes into its own subfolder",
-            "Многофайловая раздача ляжет в свою подпапку",
-        ),
-        ContentLayout::Subfolder => L(
-            "The torrent goes into a subfolder of its name",
-            "Раздача ляжет в подпапку со своим именем",
-        ),
-        ContentLayout::NoSubfolder => L(
-            "The files go straight into this folder",
-            "Файлы лягут прямо в эту папку",
-        ),
-    }
-}
-
 const LAYOUTS: [ContentLayout; 3] = [
     ContentLayout::Original,
     ContentLayout::Subfolder,
@@ -192,12 +174,7 @@ impl GateView {
                         0 => String::new(),
                         i => cats.get(i - 1).map(|c| c.name.clone()).unwrap_or_default(),
                     };
-                    if !this.by_hand {
-                        let auto = this.adding.auto_tmm;
-                        let dir = this.model.read(cx).add_folder(auto);
-                        this.folder = folder_of(auto, &cats, &this.category, &dir);
-                        this.look_at_folder(cx);
-                    }
+                    this.usual_folder(cx);
                     cx.notify();
                 }),
                 self.menus.open == Some("g-cat"),
@@ -267,7 +244,6 @@ impl GateView {
             }),
             self.menus.open == Some("g-stop"),
         );
-        let cats = categories.to_vec();
         let auto = check(
             "g-auto",
             c.auto_tmm,
@@ -282,10 +258,7 @@ impl GateView {
         .on_click(cx.listener(move |this, _, _, cx| {
             this.adding.auto_tmm = !this.adding.auto_tmm;
             this.by_hand = false;
-            let auto = this.adding.auto_tmm;
-            let dir = this.model.read(cx).add_folder(auto);
-            this.folder = folder_of(auto, &cats, &this.category, &dir);
-            this.look_at_folder(cx);
+            this.usual_folder(cx);
             cx.notify();
         }));
         let top = check(
@@ -350,7 +323,7 @@ impl GateView {
     /// The rarest of all, last: which kind of torrent it is (BEP 52, its hashes under the pointer)
     /// and, for one that came by a link, its .torrent file.
     fn about_torrent(&self, p: &Palette, cx: &mut Context<Self>) -> Option<Div> {
-        let pv = self.preview.as_ref()?;
+        let pv = self.one.preview.as_ref()?;
         let format = pv.info_hash_v2.as_ref().map(|v2| {
             let (words, hashes) = if v2.starts_with(&pv.info_hash) {
                 (L("Format: v2", "Формат: v2"), format!("v2 {v2}"))
@@ -362,7 +335,7 @@ impl GateView {
             };
             div().id("g-bep52").text_color(p.text_3).child(words).tooltip(tip(hashes))
         });
-        let save = (!matches!(self.source, Some(Source::File(_)))).then(|| {
+        let save = (!matches!(self.one.source, Some(Source::File(_)))).then(|| {
             let words = L("Save .torrent…", "Сохранить .torrent…");
             btn("g-save", Btn::Ghost, Size::Sm, Some(glyph::SAVE), words, false, p)
                 .on_click(cx.listener(|this, _, _, cx| this.save_torrent(cx)))
