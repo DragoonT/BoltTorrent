@@ -281,6 +281,46 @@ impl AppModel {
         self.then_quit(what, call, cx);
     }
 
+    /// What the next start would not know: the tab of the network, the torrent and the window's place
+    /// are kept anyway.
+    fn keep_for_the_next(&self) {
+        if let Some(path) = self.prefs_path()
+            && self.stats_open
+            && let Err(e) = crate::prefs::save_reopen_stats(&path, true)
+        {
+            tracing::warn!("Could not keep the open tab: {e:#}");
+        }
+    }
+
+    /// The first start after an update goes on where the last one stopped.
+    pub(crate) fn reopen_after_update(&mut self, cx: &mut Context<Self>) {
+        if !std::mem::take(&mut self.prefs.reopen_stats) {
+            return;
+        }
+        if let Some(path) = self.prefs_path()
+            && let Err(e) = crate::prefs::save_reopen_stats(&path, false)
+        {
+            tracing::warn!("Could not note that the tab is open again: {e:#}");
+        }
+        self.open_stats(cx);
+    }
+
+    /// «Обновить» of the tray. Over something half done the window comes up with the news instead:
+    /// a restart would lose it.
+    pub fn update_from_the_tray(&mut self, cx: &mut Context<Self>) -> bool {
+        let at_once = if self.win.locked {
+            self.win.held.is_empty()
+        } else {
+            !self.half_done()
+        };
+        if at_once {
+            self.install_update(cx);
+        } else if !self.win.locked {
+            self.open_news(cx);
+        }
+        at_once
+    }
+
     /// `call` hands BoltTorrent over to its next copy: after an Ok this one quits.
     fn then_quit(
         &mut self,
@@ -292,7 +332,10 @@ impl AppModel {
         let demo = self.is_demo();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             if task.await.is_some() && !demo {
-                let _ = this.update(cx, |_, cx| cx.quit());
+                let _ = this.update(cx, |m, cx| {
+                    m.keep_for_the_next();
+                    cx.quit();
+                });
             }
         })
         .detach();
@@ -319,27 +362,24 @@ impl AppModel {
         }
     }
 
+    /// Something a restart would lose: any window open over the list (a torrent being added, a page
+    /// of Settings, what a search found, a question), things that wait for the password, words
+    /// typed into the filter.
+    fn half_done(&self) -> bool {
+        self.modal_open() || !self.win.held.is_empty() || !self.search.is_empty()
+    }
+
     /// Whether the window, out of sight for `unseen`, may restart to update: nothing comes in,
-    /// nothing is being checked, moved or watched, and no dialog is left half filled.
+    /// nothing is being checked, moved or watched, and nothing is left half done.
     pub(crate) fn may_update_alone(&self, unseen: Duration) -> bool {
         let v = &self.update;
         let waits = v.phase == UpdatePhase::Ready
             && v.installed()
             && v.alone
             && self.update_mode() == UpdateMode::Auto;
-        let filling = self.gate.is_some()
-            || self.create_open
-            || self.editing.is_some()
-            || self.add_peers_for.is_some()
-            || self.replacing_trackers.is_some()
-            || self.settings_file.is_some()
-            || self.removing.is_some()
-            || self.rss_open
-            || self.picking_look
-            || self.win.confirm.is_some();
         waits
             && unseen >= UNSEEN
-            && !filling
+            && !self.half_done()
             && !self.backend().busy()
             && self.snap.as_deref().is_some_and(|s| {
                 s.down_bps < TRICKLE

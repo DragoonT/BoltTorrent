@@ -1438,7 +1438,11 @@ pub fn run(backend: Arc<dyn Backend>, mut o: RunOptions) -> i32 {
                                     }
                                 },
                                 WindowAction::Update => {
-                                    model.update(cx, |m, cx| m.install_update(cx));
+                                    let at_once =
+                                        model.update(cx, |m, cx| m.update_from_the_tray(cx));
+                                    if !at_once && !offscreen {
+                                        cx.update(mini::show_main);
+                                    }
                                 }
                                 WindowAction::OpenFolder(hash) => {
                                     model.update(cx, |m, cx| {

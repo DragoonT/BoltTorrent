@@ -225,6 +225,8 @@ items into the signed update file. -->
 - Check for updates answers where you pressed it and no longer takes you to Settings. Once there is a new version,
   the menu and the command palette say Update to 2.7.0…, and What's new in BoltTorrent opens the changes of the
   version you have.
+- BoltTorrent does not restart for an update while something is open in its window: a torrent being added, Settings,
+  what a search found, words in the filter. After an update it opens where it was, on Statistics too.
 
 ### Fixed
 

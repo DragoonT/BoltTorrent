@@ -138,6 +138,17 @@ fn the_window_restarts_alone_only_when_nobody_is_looking(cx: &mut TestAppContext
     assert!(!may(&mut w, LONG), "a form is open");
     w.update_model(|m, cx| m.open_create(false, cx));
     assert!(may(&mut w, LONG));
+    // Whatever is open over the list waits for the person: Settings, what a search found, the news.
+    w.update_model(|m, cx| m.open_settings(true, None, cx));
+    assert!(!may(&mut w, LONG), "a page of Settings");
+    w.update_model(|m, cx| m.open_settings(false, None, cx));
+    w.update_model(|m, cx| m.open_search(true, cx));
+    assert!(!may(&mut w, LONG), "a search");
+    w.update_model(|m, cx| m.open_search(false, cx));
+    w.update_model(|m, cx| m.set_search("sintel".into(), cx));
+    assert!(!may(&mut w, LONG), "words in the filter");
+    w.update_model(|m, cx| m.set_search(String::new(), cx));
+    assert!(may(&mut w, LONG));
     w.update_model(|m, _| {
         let mut s = m.snap.as_deref().expect("a snapshot").clone();
         s.down_bps = 3_000_000;

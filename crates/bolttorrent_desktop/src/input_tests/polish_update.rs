@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use gpui_kit::TestAppContext;
 
-use super::{Win, open_on};
+use super::{Win, open, open_on};
 use crate::{
     api::{
         BackendEvent, UpdateFault, UpdateMode, UpdatePhase, UpdatePlace, UpdateView,
@@ -272,6 +272,30 @@ fn what_is_new_opens_at_any_time(cx: &mut TestAppContext) {
         w.update_model(|m, cx| m.close_news(cx));
         assert!(!w.on_screen("news-page-scroll"));
     }
+}
+
+/// The first start after an update opens Statistics again if they were open, and only that once.
+#[gpui_kit::test]
+fn an_update_comes_back_to_the_open_tab(cx: &mut TestAppContext) {
+    let demo = DemoBackend::without_clock(DemoOptions::default());
+    let prefs = Prefs { reopen_stats: true, ..Prefs::default() };
+    let mut w = open_on(cx, Look::Tablo, Arc::new(demo), prefs, StartOptions::default());
+    assert!(w.read(|m| m.stats_open && !m.prefs.reopen_stats));
+    let mut w = open(cx, Look::Tablo);
+    assert!(!w.read(|m| m.stats_open));
+}
+
+/// Over something half done the tray's «Обновить» shows the news instead of restarting.
+#[gpui_kit::test]
+fn the_tray_does_not_restart_over_a_form(cx: &mut TestAppContext) {
+    let mut w = open_at(cx, Look::Tablo, "ready", "");
+    w.update_model(|m, cx| m.open_create(true, cx));
+    let at_once = w.update_model_ret(|m, cx| m.update_from_the_tray(cx));
+    assert!(!at_once);
+    assert_eq!(w.read(|m| (m.create_open, m.news)), (true, Some(NewsOf::Update)));
+    let mut w = open(cx, Look::Tablo);
+    w.update_says(|v| v.phase = UpdatePhase::Ready);
+    assert!(w.update_model_ret(|m, cx| m.update_from_the_tray(cx)));
 }
 
 impl Win {

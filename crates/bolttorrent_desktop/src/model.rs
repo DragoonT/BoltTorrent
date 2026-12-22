@@ -1196,6 +1196,7 @@ impl AppModel {
             }
             if plain {
                 self.restore_selected();
+                self.reopen_after_update(cx);
             }
         }
         cx.notify();
