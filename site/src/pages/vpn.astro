@@ -1,6 +1,6 @@
 ---
 import Sheet from '../layouts/Sheet.astro';
-import Shot from '../components/Shot.astro';
+import Window from '../app/Window.astro';
 import { AGAIN, BACK, GONE, LONG, LOOK, asked, kept, lanes, moments, networks, not, steps } from '../data/vpn';
 import { dice } from '../draw/iso';
 import '../styles/vpn.css';
@@ -31,7 +31,7 @@ const pc = (s: number) => `${(s / LONG) * 100}%`;
       <p class="vh kn-loud" aria-live="polite" data-live></p>
     </section>
 
-    <section class="se next" id="second" aria-labelledby="h-se">
+    <section class="sec" id="second" aria-labelledby="h-se">
       <div class="cols">
         <h2 class="ink" id="h-se">What happens in that second.</h2>
         <p class="ink se-lead">An example, eight seconds long: the adapter goes away and comes back. Drag the cursor, press a moment, or <button type="button" class="more se-play no-print">let it run</button>.</p>
@@ -63,7 +63,7 @@ const pc = (s: number) => `${(s / LONG) * 100}%`;
       </ol>
     </section>
 
-    <section class="ne next" id="networks" aria-labelledby="h-ne">
+    <section class="ne" id="networks" aria-labelledby="h-ne">
       <div class="cols">
         <h2 class="ink" id="h-ne">Two networks in one window.</h2>
         <p class="ink ne-lead">They stand in one list. Each has connections, a port and files of its own.</p>
@@ -74,7 +74,7 @@ const pc = (s: number) => `${(s / LONG) * 100}%`;
       </div>
     </section>
 
-    <section class="ke next" id="kept" aria-labelledby="h-ke">
+    <section class="ke" id="kept" aria-labelledby="h-ke">
       <div class="cols">
         <h2 class="ink" id="h-ke">What it keeps to the adapter.</h2>
         <dl class="facts">{kept.map((k) => <div><dt>{k.t}</dt><dd>{k.d}</dd></div>)}</dl>
@@ -85,7 +85,7 @@ const pc = (s: number) => `${(s / LONG) * 100}%`;
       </div>
     </section>
 
-    <section class="up next" id="set-up" aria-labelledby="h-up">
+    <section class="set" id="set-up" aria-labelledby="h-up">
       <div class="cols">
         <div class="up-text ink">
           <h2 id="h-up">Three steps, once.</h2>
@@ -96,14 +96,14 @@ const pc = (s: number) => `${(s / LONG) * 100}%`;
         <div class="up-fig" data-on="true">
           <fieldset class="pair no-print"><legend>The add dialog</legend><label><input type="radio" name="up" value="off" /><span>With the extra off</span></label><label><input type="radio" name="up" value="on" checked /><span>With the extra on</span></label></fieldset>
           <div class="up-crop">
-            <div class="up-off"><Shot name="gate" sizes="(max-width: 860px) 190vw, 110vw" alt="The add dialog with the extra off. It asks for the folder and the files, and does not mention a VPN" /></div>
-            <div class="up-on"><Shot name="gatevpn" sizes="(max-width: 860px) 190vw, 110vw" alt="The add dialog with the extra on. It asks first what to do: download, or seed your own files through the VPN" /><i class="mark" style="left:50.3%;top:21.2%;width:21.6%;height:18.2%"></i></div>
+            <div class="up-off"><Window view="gate" alt="The add dialog with the extra off. It asks for the folder and the files, and does not mention a VPN" lazy /></div>
+            <div class="up-on"><Window view="gatevpn" alt="The add dialog with the extra on. It asks first what to do: download, or seed your own files through the VPN" lazy /><i class="mark" style="left:50.3%;top:21.2%;width:21.6%;height:18.2%"></i></div>
           </div>
         </div>
       </div>
     </section>
 
-    <section class="qa next" id="questions" aria-labelledby="h-qa">
+    <section class="qa" id="questions" aria-labelledby="h-qa">
       <div class="cols">
         <h2 class="ink" id="h-qa">Asked and answered.</h2>
         <dl>{asked.map((a) => <div><dt>{a.q}</dt><dd set:html={a.a} /></div>)}</dl>

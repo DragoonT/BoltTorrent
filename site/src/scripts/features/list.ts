@@ -1,6 +1,7 @@
 // The list: a finder that paints what it found, and one frame that shows the figure of the line you point at.
 import { leftOut } from '../../data/features';
 import { answers, figNo, figures } from '../../data/features-figs';
+import { fill } from '../../app/lazy';
 import { $, $$, narrow, onScreen, still } from '../util';
 
 const norm = (s: string) => s.toLowerCase().replace(/[’‘]/g, "'").replace(/[“”]/g, '"').replace(/ /g, ' ');
@@ -35,11 +36,10 @@ export function list(root: HTMLElement) {
     const old = now; now = v; v.style.transition = 'none'; lay(v, crop, mark);
     views.forEach((x) => { x.classList.toggle('on', x === v || x === old); x.classList.remove('over'); });
     v.classList.add('over');
-    const img = $$<HTMLImageElement>('img', v).find((i) => getComputedStyle(i).display !== 'none');
-    $$<HTMLImageElement>('img', v).forEach((i) => { i.loading = 'eager'; });
+    const drawn = fill($('.win', v)).catch(() => {});
     const land = () => { v.style.transition = ''; if (me !== turn) return; views.forEach((x) => { x.classList.toggle('on', x === v); x.classList.remove('over'); }); light(); };
     if (still.matches) return land();
-    v.style.visibility = 'hidden'; await img?.decode().catch(() => {}); v.style.visibility = '';
+    v.style.visibility = 'hidden'; await drawn; v.style.visibility = '';
     if (me !== turn) { if (now !== v) v.classList.remove('on', 'over'); return; }
     v.animate({ clipPath: ['inset(0 0 100% 0)', 'inset(0)'] }, { duration: 220, easing: 'cubic-bezier(.3,0,.1,1)' }).finished.then(land, land);
   }
@@ -63,6 +63,7 @@ export function list(root: HTMLElement) {
     });
   }
   const start = $('.ref', root); lay(now, start.dataset.crop!, start.dataset.mark!);
+  const near = onScreen(fig, (on) => { if (on) { near.disconnect(); fill($('.win', now)).catch(() => {}); } }, '100% 0px');
   const seen = onScreen(fig, (on) => { if (on && !narrow.matches) { if (!chosen) show(start, false); setTimeout(() => $('.mark', now).classList.add('lit'), 300); seen.disconnect(); } }, '0px 0px -25% 0px');
 
   /* ---- where you are in the list ---- */

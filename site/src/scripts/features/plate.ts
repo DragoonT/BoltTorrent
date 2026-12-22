@@ -1,6 +1,7 @@
-// The plate: the real window with numbers to its parts. A number, a line of the list and the part itself all light the same place.
-// Three things in the picture work as they do in the program: the sun turns it over, the cross closes it, and DEMO explains itself.
+// The plate: the window with numbers to its parts. A number and a line of the list light the same place. The window itself answers (app/live.ts):
+// while the pointer is in it, the marker steps aside. The cross closes it, as in the program, and leaves a way back.
 import { H, W, looks, type LookId } from '../../data/features-parts';
+import { fill } from '../../app/lazy';
 import { $, $$, narrow, still } from '../util';
 
 type Print = 'light' | 'dark';
@@ -8,28 +9,24 @@ const sheet = (): Print => (document.documentElement.dataset.theme === 'night' ?
 const pc = (v: number, of: number) => `${(v / of) * 100}%`;
 
 export function plate(root: HTMLElement) {
-  const fig = $('.fx-plate', root), win = $('.fx-win', root), mark = $('.fx-mark', root), slip = $('.fx-slip', root), shut = $('.fx-shut', root);
-  const imgs = $$<HTMLImageElement>('.fx-img', root), lists = $$('.fx-parts', root), calls = $$('.fx-calls', root);
+  const fig = $('.fx-plate', root), win = $('.fx-win', root), mark = $('.fx-mark', root), shut = $('.fx-shut', root);
+  const wins = $$('.fx-pics .win', root), lists = $$('.fx-parts', root), calls = $$('.fx-calls', root);
   const of = (set: HTMLElement[], id: string) => set.find((e) => e.dataset.look === id)!;
-  let look: LookId = 'tablo', side: Print = sheet(), turn = 0, slipT = 0;
+  let look: LookId = 'tablo', side: Print = sheet(), turn = 0;
   const at: Record<LookId, number> = { tablo: 0, classic: 0 };
 
-  /* The picture: the new one is laid over the old one from the top */
+  /* The window: the new one is laid over the old one from the top. Light and dark are the same window, so a copy of it stays below for a moment. */
   async function picture() {
-    const me = ++turn, img = imgs.find((i) => i.dataset.look === look && i.dataset.s === side)!;
-    if (img.classList.contains('on') && !imgs.some((i) => i !== img && i.classList.contains('on'))) return;
-    img.loading = 'eager'; img.classList.add('on', 'over');
-    const land = () => { if (me !== turn) return; imgs.forEach((i) => { i.classList.toggle('on', i === img); i.classList.remove('over'); }); fig.dataset.side = side; };
-    if (still.matches) return land();
-    mark.classList.remove('lit');
-    img.style.visibility = 'hidden';
-    await img.decode().catch(() => {});
-    img.style.visibility = '';
-    if (me !== turn) return;
-    imgs.forEach((i) => i.classList.toggle('over', i === img));
-    fig.dataset.side = side;
-    await img.animate({ clipPath: ['inset(0 0 100% 0)', 'inset(0)'] }, { duration: 260, easing: 'cubic-bezier(.3,0,.1,1)' }).finished.catch(() => {});
-    land(); if (me === turn) light();
+    const me = ++turn, next = wins.find((w) => w.dataset.view === look)!, old = wins.find((w) => w.classList.contains('on'))!;
+    await fill(next).catch(() => {}); if (me !== turn) return;
+    const app = $('.app', next), below = next === old ? (old.cloneNode(true) as HTMLElement) : old;
+    const land = () => { if (below !== old) below.remove(); if (me !== turn) return; wins.forEach((w) => { w.classList.toggle('on', w === next); w.classList.remove('over'); w.inert = w !== next; }); };
+    if (next === old && app.dataset.side === side) { below.remove(); return land(); }
+    if (still.matches) { app.dataset.side = side; fig.dataset.side = side; return land(); }
+    mark.classList.remove('lit'); if (below !== old) { below.setAttribute('aria-hidden', 'true'); below.inert = true; next.before(below); }
+    app.dataset.side = side; fig.dataset.side = side; next.classList.add('on', 'over');
+    await next.animate({ clipPath: ['inset(0 0 100% 0)', 'inset(0)'] }, { duration: 260, easing: 'cubic-bezier(.3,0,.1,1)' }).finished.catch(() => {});
+    land(); if (me === turn && !win.matches(':hover')) light();
   }
 
   /* The marker, and on a phone the part of the picture that is shown */
@@ -56,7 +53,7 @@ export function plate(root: HTMLElement) {
   function show(l: LookId) {
     look = l; root.dataset.look = l;
     [lists, calls].forEach((set) => set.forEach((e) => e.classList.toggle('on', e.dataset.look === l)));
-    say(''); part(at[l]); picture();
+    part(at[l]); picture();
   }
   function print(s: Print) { side = s; $<HTMLInputElement>(`#fx-side input[value=${s}]`, root).checked = true; picture(); }
 
@@ -83,19 +80,19 @@ export function plate(root: HTMLElement) {
   $('#fx-look', root).addEventListener('change', (e) => show((e.target as HTMLInputElement).value as LookId));
   $('#fx-side', root).addEventListener('change', (e) => print((e.target as HTMLInputElement).value as Print));
   addEventListener('side', () => print(sheet()));
+  // the window has a button for its own light, and the switch above follows it
+  for (const w of wins) new MutationObserver(() => { const s = $('.app', w)?.dataset.side as Print | undefined; if (s && s !== side && w.classList.contains('on')) { side = s; fig.dataset.side = s; $<HTMLInputElement>(`#fx-side input[value=${s}]`, root).checked = true; } }).observe(w, { subtree: true, attributes: true, attributeFilter: ['data-side'] });
+  win.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') { clearTimeout(wait); mark.classList.remove('lit'); } });
 
-  /* What works in the picture */
-  function say(t: string) { clearTimeout(slipT); slip.textContent = t; slip.classList.toggle('on', !!t); if (t) slipT = window.setTimeout(() => say(''), 9000); }
-  $('.demo', root).addEventListener('click', () => say(slip.textContent ? '' : 'DEMO, because the torrents in it are made up. Start yours with --demo and you get this very list.'));
-  $('.sun', root).addEventListener('click', () => print(side === 'light' ? 'dark' : 'light'));
-  $('.x', root).addEventListener('click', () => { say(''); fig.classList.add('closed'); shut.hidden = false; $('button', shut).focus({ preventScroll: true }); });
+  /* The cross */
+  $('.x', root).addEventListener('click', () => { fig.classList.add('closed'); shut.hidden = false; $('button', shut).focus({ preventScroll: true }); });
   const open = () => { fig.classList.remove('closed'); shut.hidden = true; light(); };
   $('button', shut).addEventListener('click', () => { open(); $('.x', root).focus({ preventScroll: true }); });
   $('.fx-text', root).addEventListener('click', () => { if (!shut.hidden) open(); }); // whoever asks for a part wants to see the window
 
   /* The opening: the numbers come, then the marker takes the first part */
   $<HTMLInputElement>(`#fx-side input[value=${side}]`, root).checked = true;
-  imgs.forEach((i) => i.classList.toggle('on', i.dataset.look === look && i.dataset.s === side)); fig.dataset.side = side;
+  $('.app', wins[0]).dataset.side = side; fig.dataset.side = side;
   $$('.num', of(calls, look))[0].classList.add('on');
   root.classList.add('ready');
   light(false); setTimeout(light, still.matches ? 0 : 900);
