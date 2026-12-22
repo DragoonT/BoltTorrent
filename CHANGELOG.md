@@ -270,6 +270,12 @@ items into the signed update file. -->
   open.
 - macOS no longer asks about your folders and the local network again after each new version. The first start of this one
   asks for the last time.
+- With “Delete with files” chosen for the share limit, a press on 1×, 2× or 3×, or on “General”, no longer deletes a
+  finished download at once. If it is past that limit already, you are asked first: which one or how many, and how
+  much. The same in “Category, tags, limits”.
+- Enter no longer presses “Delete” where the files could not be brought back. Press the button itself.
+- If the VPN drops while BoltTorrent is busy with a long command, seeding through it stops at once, not after that
+  command.
 
 ## 2.6.0 — 2026-12-22
 

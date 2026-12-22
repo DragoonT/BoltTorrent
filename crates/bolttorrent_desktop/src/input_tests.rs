@@ -83,6 +83,8 @@ mod trackers;
 mod delete_files;
 /// The window's frame, 2026-12-22: «Освободить место», the tiles, the mini window, the bars.
 mod polish_frame;
+/// What a review of that polish found where downloads could be lost or come unasked.
+mod polish_data;
 /// Search and RSS (polish of December 2026).
 mod polish_find;
 /// Polishing Tablo's list: its bar and buttons, the queue by hand, the calm order, its header.

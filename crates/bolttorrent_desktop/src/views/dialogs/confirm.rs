@@ -13,7 +13,7 @@ use crate::{
     model::AppModel,
     theme,
     views::{
-        dialogs::{Btn, DialogFocus, Frame, Shown, Size, btn, question},
+        dialogs::{Btn, DialogFocus, Frame, OnClose, Shown, Size, btn, dialog, question},
         session_ctl::Confirm,
     },
 };
@@ -107,27 +107,27 @@ impl Render for ConfirmView {
                 .into_any_element();
             footer.insert(1, second);
         }
-        question(
-            Frame {
-                id: "confirm",
-                width: 440.,
-                title: title.into(),
-                sub: None,
-                body: div()
-                    .pb(gpui_kit::px(8.))
-                    .text_color(p.text_2)
-                    .child(text)
-                    .into_any_element(),
-                footer: Some(footer),
-                at,
-                body_scrolls: false,
-            },
-            &self.focus.handle,
-            &p,
-            window,
-            cx,
-            Rc::new(|this: &mut Self, window, cx| this.close(window, cx)),
-            Rc::new(|this: &mut Self, _, cx| this.answer(cx)),
-        )
+        let frame = Frame {
+            id: "confirm",
+            width: 440.,
+            title: title.into(),
+            sub: None,
+            body: div()
+                .pb(gpui_kit::px(8.))
+                .text_color(p.text_2)
+                .child(text)
+                .into_any_element(),
+            footer: Some(footer),
+            at,
+            body_scrolls: false,
+        };
+        let close: OnClose<Self> = Rc::new(|this, window, cx| this.close(window, cx));
+        if danger {
+            // As in `remove`: what cannot be taken back takes a press of its button, with the
+            // pointer or after Tab went to it, never an Enter that was meant for something else.
+            return dialog(frame, &self.focus.handle, &p, window, cx, close);
+        }
+        let ok: OnClose<Self> = Rc::new(|this, _, cx| this.answer(cx));
+        question(frame, &self.focus.handle, &p, window, cx, close, ok)
     }
 }

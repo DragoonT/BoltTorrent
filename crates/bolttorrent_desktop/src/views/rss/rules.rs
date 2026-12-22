@@ -15,10 +15,10 @@ use super::{
     l2, more_like::{Like, takes}, new_rule, text_scale, unix_now,
 };
 use crate::{
-    api::{RssOptions, RssRule},
+    api::{RssItem, RssOptions, RssRule},
     format::ago,
     i18n::L,
-    model::{AppModel, NewFeed, ToastAction, ToastTone},
+    model::{AppModel, LikeFrom, NewFeed, ToastAction, ToastTone},
     theme::{self, KeyStop as _, Palette, glyph},
     views::{
         dialogs::{Btn, Size, btn, glyph_el, scroll_thumb, wait},
@@ -38,7 +38,35 @@ pub(super) struct Draft {
     /// How its series is chosen, whatever the filter says now.
     pub series: Series,
     /// Its feed is made when it is kept: a search of an indexer.
-    pub search: Option<NewFeed>,
+    pub search: Option<Search>,
+    /// It is being kept.
+    pub busy: bool,
+}
+
+/// A search that becomes the rule's feed, and what that feed has: read before the feed is made, so
+/// that the page counts what the button downloads and not what the search for one episode found.
+pub(super) struct Search {
+    pub feed: NewFeed,
+    pub look: Look,
+}
+
+pub(super) enum Look {
+    /// Not asked yet.
+    Not,
+    Asked,
+    Has(Vec<RssItem>),
+    /// It did not answer, and why.
+    Failed(String),
+}
+
+impl Search {
+    /// What the feed has, once that is known.
+    pub fn items(&self) -> Option<&[RssItem]> {
+        match &self.look {
+            Look::Has(items) => Some(items),
+            _ => None,
+        }
+    }
 }
 
 /// Which episodes a rule takes, as its page asks it.
@@ -69,7 +97,17 @@ pub(super) fn starts_at(filter: &str) -> Option<(u32, u32)> {
 impl Draft {
     pub fn new(rule: RssRule, base: Option<RssRule>) -> Self {
         let series = Series::of(&rule.episode_filter);
-        Self { rule, base, like: None, err: RuleErr::default(), series, search: None }
+        Self { rule, base, like: None, err: RuleErr::default(), series, search: None, busy: false }
+    }
+
+    /// Made of a title, and the box of its name is empty: it would take any series.
+    pub fn nameless(&self) -> bool {
+        self.like.is_some() && self.rule.name.is_empty()
+    }
+
+    /// What it would download is not known: its feed has not said yet what it has.
+    pub fn unread(&self) -> bool {
+        self.search.as_ref().is_some_and(|s| s.items().is_none())
     }
 
     /// Something of the person's own is on the page.
@@ -148,21 +186,26 @@ fn merge_imported(list: &mut Vec<RssRule>, imported: Vec<RssRule>) {
     }
 }
 
-/// What a rule looks for, for people: a name kept in one piece ("Open?Movie?s??e") reads as it is
-/// written, one who wrote his own words sees them.
+/// What a rule looks for, for people: a name kept in one piece (`"Open Movie"`, `Open?Movie?s??e`)
+/// reads as it is written, one who wrote his own words sees them.
 fn words_of(must: &str) -> String {
     static MARK: std::sync::LazyLock<regex::Regex> =
         std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)(?:[?*]+s[?*]+e?|[?*]+x|\[0-9\]|\[!0-9\]|[?*])+$").expect("a fixed pattern"));
     let must = must.trim();
-    if must.contains('|') || !must.contains(['?', '*']) {
+    if must.contains('|') || !must.contains(['?', '*', '"']) {
         return must.to_owned();
     }
     let plain = |w: &str| {
+        if let Some((name, _)) = bolttorrent_services::rule_name_of(w) {
+            return name.to_owned();
+        }
         let w = MARK.replace(w, "");
         let w = w.trim_start_matches("[!0-9]");
         w.split(['?', '*']).filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" ")
     };
-    must.split_whitespace().map(plain).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" \u{b7} ")
+    let words = bolttorrent_services::rule_words(must).into_iter().map(plain);
+    // What is left of a number alone ("S[0-9][0-9]", "-?[0-9][0-9]") says nothing.
+    words.filter(|w| !matches!(w.as_str(), "" | "S" | "s" | "-" | "\u{2013}")).collect::<Vec<_>>().join(" \u{b7} ")
 }
 
 /// The second line of a rule in the list: what it takes, in words.
@@ -207,7 +250,8 @@ impl RssView {
             this.rules = Some(rules);
             this.options = Some(options);
             // The demo opens on the feeds, on the rules (`--rss rules`), on the first of them
-            // (`--rss test`), or on «Качать такие же» for the first episode (`--rss more`).
+            // (`--rss test`), on «Качать такие же» for the first episode (`--rss more`), or on that of
+            // a search result (`--rss found`; `unanswered`: its source is silent).
             if start.is_some() {
                 this.draft = None;
                 this.tab = Tab::Items;
@@ -219,6 +263,16 @@ impl RssView {
                     this.open_draft(Draft::new(r.clone(), Some(r)), None, cx);
                 }
                 (Some("more"), _) => this.like_first = true,
+                (Some(way @ ("found" | "unanswered")), _) => this.model.update(cx, |m, _| {
+                    m.rss_like = Some(LikeFrom {
+                        title: "The Lighthouse S01E04 1080p WEB".into(),
+                        search: Some(NewFeed {
+                            url: format!("http://127.0.0.1:9117/{way}?t=search&q=The+Lighthouse"),
+                            name: L("Search: The Lighthouse", "Поиск: The Lighthouse").into(),
+                        }),
+                        ..Default::default()
+                    });
+                }),
                 _ => {}
             }
         });
@@ -235,6 +289,7 @@ impl RssView {
         let call = self.model.read(cx).backend().rss_set_rules(next.clone());
         self.run(L("Couldn't save the rules", "Не удалось сохранить правила"), call, cx, move |this, ok, cx| {
             if ok.is_none() {
+                this.draft.iter_mut().for_each(|d| d.busy = false);
                 return this.load_rules(cx);
             }
             // The engine took the episodes it was given; later it keeps its own.
@@ -282,7 +337,37 @@ impl RssView {
         self.focus_dialog = focus.is_none();
         self.popup = None;
         self.ed_scroll.set_offset(gpui_kit::point(px(0.), px(0.)));
+        self.look(cx);
         self.ask_matches(true, cx);
+        cx.notify();
+    }
+
+    /// Reads the feed the draft's search will be, unless that is done.
+    pub(super) fn look(&mut self, cx: &mut Context<Self>) {
+        let Some(s) = self.draft.as_mut().and_then(|d| d.search.as_mut()) else { return };
+        if s.items().is_some() {
+            return;
+        }
+        s.look = Look::Asked;
+        let url = s.feed.url.clone();
+        let call = self.model.read(cx).backend().rss_look(url.clone());
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let had = call.await;
+            let _ = this.update(cx, |this, cx| {
+                let search = this.draft.as_mut().and_then(|d| d.search.as_mut());
+                let Some(s) = search.filter(|s| s.feed.url == url && matches!(s.look, Look::Asked)) else {
+                    return;
+                };
+                s.look = match had {
+                    Ok(items) => Look::Has(items),
+                    Err(e) => Look::Failed(crate::present::human_error(&format!("{e:#}"))),
+                };
+                this.like_looked();
+                this.ask_matches(true, cx);
+                cx.notify();
+            });
+        })
+        .detach();
         cx.notify();
     }
 
@@ -352,6 +437,11 @@ impl RssView {
     pub(super) fn save_draft(&mut self, cx: &mut Context<Self>) {
         let Some(d) = self.draft.as_mut() else { return };
         d.err = validate(&d.rule);
+        // Without a name nothing else of the page counts, and its box is on it.
+        if d.err.name.is_some() && d.like.is_some() {
+            self.focus_next = Some(Field::Like);
+            return cx.notify();
+        }
         if d.err.any() {
             self.focus_next = Some(match &d.err {
                 e if e.name.is_some() => Field::Name,
@@ -365,22 +455,30 @@ impl RssView {
             }
             return cx.notify();
         }
-        // The search it was found with becomes its feed first.
-        if let Some(s) = d.search.clone() {
-            let call = self.model.read(cx).backend().rss_add_feed(s.url, Some(s.name));
-            let page = self.page;
-            self.run(L("Couldn't add the feed", "Не удалось добавить ленту"), call, cx, move |this, id, cx| {
-                let (Some(id), Some(d)) = (id, this.draft.as_mut().filter(|_| this.page == page)) else {
-                    return;
-                };
-                d.search = None;
-                d.rule.feeds = vec![id.clone()];
-                this.save_draft(cx);
-                this.refresh(Some(id), cx);
-            });
-            return cx.notify();
+        if d.unread() || d.busy {
+            return;
         }
+        d.busy = true;
         let rule = RssRule { name: d.rule.name.trim().to_owned(), ..d.rule.clone() };
+        let Some(s) = &d.search else {
+            return self.keep_draft(rule, None, cx);
+        };
+        // The search it was found with becomes its feed first, unless it is one already.
+        if let Some(f) = self.feeds.iter().flatten().find(|f| f.url == s.feed.url) {
+            return self.keep_draft(RssRule { feeds: vec![f.id.clone()], ..rule }, None, cx);
+        }
+        let call = self.model.read(cx).backend().rss_add_feed(s.feed.url.clone(), Some(s.feed.name.clone()));
+        self.run(L("Couldn't add the feed", "Не удалось добавить ленту"), call, cx, move |this, id, cx| match id {
+            Some(id) => this.keep_draft(RssRule { feeds: vec![id.clone()], ..rule }, Some(id), cx),
+            None => this.draft.iter_mut().for_each(|d| d.busy = false),
+        });
+        cx.notify();
+    }
+
+    /// The draft's rule goes into the list, and the page is left. `made`: the feed made for it, which
+    /// «Отменить» takes along.
+    fn keep_draft(&mut self, rule: RssRule, made: Option<String>, cx: &mut Context<Self>) {
+        let Some(d) = self.draft.as_ref() else { return };
         let (new, like) = (d.base.is_none(), d.like.is_some());
         let mut next = self.rules.clone().unwrap_or_default();
         match next.iter_mut().find(|r| r.id == rule.id) {
@@ -400,22 +498,30 @@ impl RssView {
                 (true, _) => l2(format!("Rule \u{201c}{name}\u{201d} added"), format!("Правило «{name}» добавлено")),
                 _ => l2(format!("Rule \u{201c}{name}\u{201d} saved"), format!("Правило «{name}» сохранено")),
             };
-            let undo = new.then(|| this.undo(rule.id.clone(), cx));
+            let undo = new.then(|| this.undo(rule.id.clone(), made, cx));
             this.model.update(cx, |m, cx| m.toast(said, ToastTone::Ok, None, undo, cx));
         });
     }
 
-    /// «Отменить» for a rule just made: it goes; what it has added stays in the list.
-    fn undo(&self, id: String, cx: &mut Context<Self>) -> ToastAction {
+    /// «Отменить» for a rule just made: it goes, and the feed made with it; what it has added stays
+    /// in the list.
+    fn undo(&self, id: String, made: Option<String>, cx: &mut Context<Self>) -> ToastAction {
         let weak = cx.entity().downgrade();
         ToastAction {
             label: L("Undo", "Отменить").to_owned(),
             run: Rc::new(move |_, cx| {
-                let id = id.clone();
+                let (id, made) = (id.clone(), made.clone());
                 later(weak.clone(), cx, move |this, cx| {
                     let mut next = this.rules.clone().unwrap_or_default();
                     next.retain(|r| r.id != id);
-                    this.put_rules(next, cx, |_, _| {});
+                    this.put_rules(next, cx, move |this, cx| {
+                        // Another rule may read it by now.
+                        let Some(feed) = made.filter(|f| !this.rules.iter().flatten().any(|r| r.feeds.contains(f))) else {
+                            return;
+                        };
+                        let call = this.model.read(cx).backend().rss_remove_feed(&feed);
+                        this.run(L("Couldn't remove the feed", "Не удалось удалить ленту"), call, cx, |_, _, _| {});
+                    });
                 });
             }),
         }
@@ -962,6 +1068,9 @@ mod tests {
         };
         assert_eq!(line("Open?Movie?S??E 1080p", "", "1x5-;"), "Open Movie · 1080p · from S01E05 · Series");
         assert_eq!(line("Open?Movie??x?? 720p", "", "2x0-;"), "Open Movie · 720p · from season 2 · Series");
+        assert_eq!(line(r#""Open Movie" 1080p"#, "", "1x5-;"), "Open Movie · 1080p · from S01E05 · Series");
+        assert_eq!(line(r#""Mr. Lamp"S[0-9][0-9] WEB?DL"#, "s??e", ""), "Mr. Lamp · WEB DL · Series");
+        assert_eq!(line(r#""Тед" S[0-9][0-9] 720p"#, "s??e", ""), "Тед · 720p · Series");
         assert_eq!(line("fedora workstation", "beta|rc", ""), "fedora workstation · without beta, rc · Series");
         assert_eq!(line("Fedora?Workstation?[0-9] x86_64", "", ""), "Fedora Workstation · x86_64 · Series");
         assert_eq!(line("Открытое?кино Сезон??1[!0-9]", "", ""), "Открытое кино · Сезон 1 · Series");

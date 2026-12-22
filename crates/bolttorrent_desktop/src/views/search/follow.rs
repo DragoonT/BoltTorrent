@@ -8,7 +8,7 @@ use gpui_kit::{AppContext as _, AsyncApp, Context, WeakEntity};
 
 use super::SearchView;
 use crate::{
-    api::{Indexer, RssItem, SearchResult},
+    api::{Indexer, SearchResult},
     model::{LikeFrom, NewFeed},
     views::rss::l2,
 };
@@ -79,17 +79,10 @@ impl SearchView {
             None => return,
             Some(Way::Feeds(f)) => (f, None),
             Some(Way::Search(ix)) => {
-                let rel = release::parse(&r.title);
-                let name = rel.name.clone();
-                let found = self.tabs.get(self.current).map_or(&[][..], |t| t.results.as_slice());
-                let same = found
-                    .iter()
-                    .filter(|x| x.plugin.is_none() && x.indexer.starts_with(&ix.name))
-                    .filter(|x| plain(&release::parse(&x.title).name) == plain(&name));
-                let items = same.enumerate().map(|(n, x)| as_item(n, x)).collect();
+                let name = release::parse(&r.title).name;
                 let Some(url) = ix.search_feed(&name) else { return };
                 let name = l2(format!("Search: {name}"), format!("Поиск: {name}"));
-                (Vec::new(), Some(NewFeed { url, name, items }))
+                (Vec::new(), Some(NewFeed { url, name }))
             }
         };
         self.save_session(cx);
@@ -98,24 +91,6 @@ impl SearchView {
             m.open_search(false, cx);
             m.open_rss(true, cx);
         });
-    }
-}
-
-/// What the search found, as its feed will give it.
-fn as_item(n: usize, x: &SearchResult) -> RssItem {
-    RssItem {
-        id: format!("found-{n}"),
-        feed_id: "new".into(),
-        title: x.title.clone(),
-        link: x.link.clone(),
-        size: x.size,
-        pub_unix: x.pub_unix,
-        downloaded: false,
-        info_url: x.info_url.clone(),
-        content_links: Vec::new(),
-        page_link: false,
-        read: true,
-        info_hash: x.info_hash.clone(),
     }
 }
 

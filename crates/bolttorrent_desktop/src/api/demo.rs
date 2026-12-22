@@ -1178,6 +1178,11 @@ struct State {
     assoc: Associations,
     feeds: Vec<RssFeed>,
     rss_list: Vec<RssItem>,
+    /// How many torrents the add dialog asked the files of.
+    #[cfg(test)]
+    looked_for: usize,
+    /// What a feed that is not in the list was seen to have (`rss_look`), with its address.
+    looked: Option<(String, Vec<RssItem>)>,
     rules: Vec<RssRule>,
     idx: Vec<Indexer>,
     tx: async_channel::Sender<BackendEvent>,
@@ -1425,6 +1430,9 @@ impl State {
                 },
             ],
             rss_list: Vec::new(),
+            #[cfg(test)]
+            looked_for: 0,
+            looked: None,
             rules: vec![
                 RssRule {
                     id: "r1".into(),
@@ -3460,6 +3468,40 @@ impl State {
         }
     }
 
+    /// The search of an indexer as a feed: every release that has the words, more of them than the
+    /// search for one episode shows.
+    fn search_as_feed(&mut self, url: &str) -> Vec<RssItem> {
+        let q = url.split("q=").nth(1).unwrap_or_default().split('&').next().unwrap_or_default();
+        let q: Vec<String> = q.to_lowercase().split('+').map(str::to_owned).collect();
+        let now = self.now;
+        [
+            ("The Lighthouse S01E01 1080p WEB", 1.8, 520),
+            ("The Lighthouse S01E02 1080p WEB", 1.9, 350),
+            ("The Lighthouse S01E03 1080p WEB", 1.9, 180),
+            ("The Lighthouse S01E04 1080p WEB", 1.9, 14),
+            ("The Lighthouse S01E04 720p WEB", 0.9, 13),
+            ("Beyond The Lighthouse S01E05 1080p WEB", 1.4, 6),
+        ]
+        .into_iter()
+        .filter(|(t, ..)| q.iter().all(|w| t.to_lowercase().contains(w.as_str())))
+        .enumerate()
+        .map(|(i, (title, size, h))| RssItem {
+            id: format!("l{i}"),
+            feed_id: String::new(),
+            title: title.into(),
+            link: format!("magnet:?xt=urn:btih:{}&dn={}", make_hash(&mut self.r, &mut self.hash_n), encode_uri_component(title)),
+            size: Some((size * GB) as u64),
+            pub_unix: Some(now - h * 3600),
+            downloaded: false,
+            info_url: None,
+            content_links: Vec::new(),
+            page_link: false,
+            read: false,
+            info_hash: None,
+        })
+        .collect()
+    }
+
     /// Each feed's item and unread counts from the list.
     fn count_rss(&mut self) {
         for feed in &mut self.feeds {
@@ -3969,6 +4011,16 @@ impl DemoBackend {
         self.state.lock().empty_bin();
     }
 
+    /// Every finished download has given twice what it took.
+    #[cfg(test)]
+    pub fn gave_twice(&self) {
+        let mut s = self.state.lock();
+        for t in s.torrents.iter_mut().filter(|t| t.t.kind == Kind::Intake && t.t.finished) {
+            t.t.uploaded_bytes = 2 * t.t.selected_bytes;
+        }
+        s.emit();
+    }
+
     /// Puts `n` finished downloads more on D:, each of its own size.
     #[cfg(test)]
     pub fn many_finished(&self, n: usize) {
@@ -4093,6 +4145,11 @@ impl DemoBackend {
             return ready(Err(anyhow!(why)));
         }
         ready(f(&mut self.state.lock()))
+    }
+
+    #[cfg(test)]
+    pub fn looked_for(&self) -> usize {
+        self.state.lock().looked_for
     }
 
     /// Holds the snapshots back (`true`), or lets them go and sends one.
@@ -4281,6 +4338,10 @@ impl Backend for DemoBackend {
         } else {
             1400
         };
+        #[cfg(test)]
+        {
+            self.state.lock().looked_for += 1;
+        }
         self.later(ms, move |s| {
             // A link nobody has the files of.
             anyhow::ensure!(
@@ -4894,6 +4955,10 @@ impl Backend for DemoBackend {
         })
     }
 
+    fn friend_link(&self, hash: &str) -> Call<String> {
+        self.now(|s| Ok(s.magnet_link(hash)?.split("&tr=").next().unwrap_or_default().to_owned()))
+    }
+
     fn magnet_link(&self, hash: &str) -> Call<String> {
         self.now(|s| s.magnet_link(hash))
     }
@@ -5210,8 +5275,25 @@ impl Backend for DemoBackend {
                 unread: 0,
                 fails: 0,
             });
+            if let Some((_, items)) = s.looked.take_if(|(u, _)| s.feeds.last().is_some_and(|f| f.url == *u)) {
+                s.fill_rss();
+                let own = items.into_iter().map(|x| RssItem { id: format!("{id}-{}", x.id), feed_id: id.clone(), ..x });
+                s.rss_list.extend(own);
+                s.count_rss();
+            }
             s.rss_changed();
             Ok(id)
+        })
+    }
+
+    fn rss_look(&self, url: String) -> Call<Vec<RssItem>> {
+        self.later(900, move |s| {
+            if url.contains("unanswered") {
+                bail!("the indexer did not answer in time");
+            }
+            let items = s.search_as_feed(&url);
+            s.looked = Some((url, items.clone()));
+            Ok(items)
         })
     }
 
@@ -5693,6 +5775,10 @@ impl Backend for DemoBackend {
 
     fn would_remove(&self, limits: ShareTry) -> Call<Vec<(String, bool)>> {
         self.demo_would_remove(limits)
+    }
+
+    fn would_remove_these(&self, limits: Vec<TorrentTry>) -> Call<Vec<(String, bool)>> {
+        self.demo_would_remove_these(limits)
     }
 
     fn keep_at_limit(&self, hashes: Vec<String>) -> Call<()> {

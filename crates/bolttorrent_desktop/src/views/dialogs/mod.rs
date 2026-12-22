@@ -429,10 +429,10 @@ pub fn dialog_acting<V: 'static>(
     dialog_with(f, Some(act), focus, p, window, cx, close, None)
 }
 
-/// `dialog` for a question (remove, quit, check again): Enter answers it with its main button
-/// `ok`, destructive or not, as Windows' own dialogs do; but only while the dialog itself has
-/// the focus (it takes it when it opens), not from a text box or a button Tab moved to (a
-/// focused button presses itself with Enter or Space).
+/// `dialog` for a question (quit, check again): Enter answers it with its main button `ok`, but
+/// only while the dialog itself has the focus (it takes it when it opens), not from a text box or a
+/// button Tab moved to (a focused button presses itself with Enter or Space), and not a key still
+/// held since it opened the question. One about what cannot be taken back is a plain `dialog`.
 pub fn question<V: 'static>(
     f: Frame,
     focus: &FocusHandle,
@@ -532,7 +532,7 @@ fn dialog_with<V: 'static>(
             let card = focus.clone();
             this.on_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
                 let k = &e.keystroke;
-                if k.key == "enter" && !k.modifiers.modified() && card.is_focused(window) {
+                if k.key == "enter" && !k.modifiers.modified() && !e.is_held && card.is_focused(window) {
                     cx.stop_propagation();
                     ok(this, window, cx);
                 }

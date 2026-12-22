@@ -486,6 +486,11 @@ impl Services {
         self.state.engine.torrent_info(hash)
     }
 
+    /// The same without a tracker, for another person.
+    pub fn bare_link(&self, hash: &str) -> Result<String> {
+        self.state.engine.bare_link(hash)
+    }
+
     pub fn magnet_link(&self, hash: &str) -> Result<String> {
         self.state.engine.magnet_link(hash)
     }

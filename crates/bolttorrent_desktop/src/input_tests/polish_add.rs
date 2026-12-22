@@ -457,6 +457,7 @@ fn a_folder_is_shared_by_link(cx: &mut TestAppContext) {
         w.keys("enter");
         let link = w.clipboard().unwrap_or_default();
         assert!(link.starts_with("magnet:?xt=urn:btih:") && link.contains("Summer"), "{look:?}: {link}");
+        assert!(!link.contains("&tr="), "{look:?}: a friend gets no tracker's address: {link}");
         assert!(w.has("Summer"), "{look:?}: it is seeded");
         assert_eq!(w.kind_of("Summer"), Some(Kind::Intake), "{look:?}");
         w.click_at("cr-show-made");

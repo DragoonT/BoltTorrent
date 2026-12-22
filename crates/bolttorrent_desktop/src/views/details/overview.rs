@@ -74,23 +74,16 @@ impl DetailsView {
             .map(|d| if above { d.w_full() } else { d.w(px(RATIO_SEG_W)) })
             .flex_shrink_0();
         for (i, (v, label)) in choices.into_iter().enumerate() {
-            let h = t.info_hash.clone();
+            let of = t.clone();
             let mut b = ui::seg_button(
                 SharedString::from(format!("dt-ratio-{i}")),
                 label,
                 same(t.ratio_limit, v),
                 p,
             )
+            .debug_selector(move || format!("dt-ratio-{i}"))
             .on_click(cx.listener(move |this, _, _, cx| {
-                let h = h.clone();
-                this.fire(
-                    L(
-                        "Couldn't change the ratio limit",
-                        "Не удалось сменить предел раздачи",
-                    ),
-                    move |b| b.set_ratio(&h, v),
-                    cx,
-                );
+                this.set_ratio(&of, v, cx);
             }));
             if v.is_none() {
                 b = b.tooltip(ui::tip(L("no limit", "без предела")));

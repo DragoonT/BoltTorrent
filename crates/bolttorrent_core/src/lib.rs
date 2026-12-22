@@ -55,7 +55,7 @@ pub use preflight::{Analysis, analyze};
 pub use category::{AutoAssign, CategoryRules, DownloadPath};
 pub use share::{
     CategoryShare, Given, Hits, LimitChoice, Origin, Origins, Resolved, SeedLimits, ShareAction,
-    ShareSettings, ShareTry,
+    ShareSettings, ShareTry, TorrentTry,
 };
 pub use speed_rules::{AltSpeed, PeerRules};
 pub use status::{

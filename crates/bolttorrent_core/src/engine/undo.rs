@@ -5,7 +5,7 @@
 //! without it, so a crash, a quit or a restart in between leaves it removed, as it was asked.
 //! Only what would be deleted with it is put aside for `KEPT_FOR`: the record in memory, our copy
 //! of the .torrent and its saved pieces in `removed\` of the data folder. `Engine::bring_back`
-//! puts them where they were. What is left there by the end of the program goes at the next start.
+//! puts them where they were. What it left there by the end of the program goes at the next start.
 //!
 //! Kept is only what the window took off the list without its files (`Engine::remove_many`,
 //! attended): files that went do not come back with the record, and a script or a phone that
@@ -17,12 +17,21 @@ use std::time::SystemTime;
 /// How long a removed torrent can be brought back.
 pub const KEPT_FOR: Duration = Duration::from_secs(600);
 
+/// So many come back between two looks at `op_lock`: whoever waits for it (another command, the look
+/// at the VPN's adapter) goes in between.
+const AT_ONCE: usize = 32;
+
 /// The folder of what is put aside, in the data folder.
 const FOLDER: &str = "removed";
 
 /// The extensions of what is put aside of a torrent, beside `torrent`: its saved pieces
 /// (`librqbit`'s two forms of them).
 const PIECES: [&str; 2] = ["bitv", "part"];
+
+/// The extensions of everything put aside of a torrent.
+fn extensions() -> impl Iterator<Item = &'static str> {
+    ["torrent", "json"].into_iter().chain(PIECES)
+}
 
 /// A torrent taken off the list that can still come back.
 pub(super) struct Kept {
@@ -35,9 +44,21 @@ pub(super) struct Kept {
     verified: Option<PathBuf>,
     /// When it let go of its files: one written to later is not the file that was checked.
     since: SystemTime,
+    /// When it left the list: one moment for all that went together.
     gone: Instant,
     /// Another record reads the same copy of the .torrent: it stays in its place.
     shared: bool,
+}
+
+/// What of a kept torrent is known when it can come back.
+struct Ready {
+    meta: Metainfo,
+    /// `Kept::verified`, when no file was written to since.
+    verified: Option<PathBuf>,
+}
+
+fn gone_for_good() -> anyhow::Error {
+    anyhow!("It is not kept any more. Add it again")
 }
 
 /// What to sweep at the next start when the program ended before `let_go`: what is kept of a
@@ -72,7 +93,7 @@ fn carry(from: &Path, to: &Path) -> std::io::Result<()> {
 }
 
 fn drop_aside(data: &Path, hash: &str) {
-    for extension in ["torrent", "json"].into_iter().chain(PIECES) {
+    for extension in extensions() {
         let path = aside(data, hash, extension);
         match std::fs::remove_file(&path) {
             Err(e) if !paths::is_absent(&e) => tracing::debug!("{}: {e}", path.display()),
@@ -139,14 +160,25 @@ fn untouched_since(seed: &Seed, meta: &Metainfo, at: SystemTime) -> bool {
     })
 }
 
+/// Whether this is a file put aside, by its name (`aside`).
+fn is_aside(path: &Path) -> bool {
+    let part = |p: Option<&std::ffi::OsStr>| p.and_then(|s| s.to_str()).unwrap_or_default().to_owned();
+    let (hash, extension) = (part(path.file_stem()), part(path.extension()));
+    hash.len() == 40
+        && hash.bytes().all(|b| b.is_ascii_hexdigit())
+        && extensions().any(|e| e == extension)
+        && std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file())
+}
+
 /// The start: whatever was removed before the program ended stays removed, and what was put aside
-/// of it goes.
+/// of it goes. Nothing else that is in the folder: the data folder may be one the person chose, with
+/// a `removed` of their own.
 pub(super) fn sweep(data: &Path, listed: impl Fn(&str) -> bool) {
     let folder = data.join(FOLDER);
     let Ok(entries) = std::fs::read_dir(&folder) else {
         return;
     };
-    for path in entries.flatten().map(|e| e.path()) {
+    for path in entries.flatten().map(|e| e.path()).filter(|p| is_aside(p)) {
         if path.extension().is_some_and(|x| x == "json")
             && let Some(sides) = std::fs::read(&path)
                 .ok()
@@ -155,10 +187,12 @@ pub(super) fn sweep(data: &Path, listed: impl Fn(&str) -> bool) {
         {
             drop_files::sweep_kept_ends(&sides.folder, &sides.hash);
         }
+        if let Err(e) = std::fs::remove_file(&path) {
+            tracing::debug!("{}: {e}", path.display());
+        }
     }
-    if let Err(e) = std::fs::remove_dir_all(&folder) {
-        tracing::debug!("{}: {e}", folder.display());
-    }
+    // Empty, it goes too.
+    let _ = std::fs::remove_dir(&folder);
 }
 
 /// Puts a kept record into the list: into its place, with its place in the queue. Whatever has
@@ -184,7 +218,7 @@ impl Shared {
 
     /// Puts aside what `after_removal` would delete. The torrent is out of the saved list and out
     /// of its session already. False: it could not be done, and it is deleted as ever.
-    pub(super) async fn keep(&self, seed: &Seed, at: usize, days: Vec<(u64, u64)>) -> bool {
+    pub(super) async fn keep(&self, seed: &Seed, (at, gone): (usize, Instant), days: Vec<(u64, u64)>) -> bool {
         let verified = self.verified.lock().remove(&seed.info_hash);
         let shared = (self.store.lock().seeds.iter())
             .any(|s| s.torrent_file.as_os_str() == seed.torrent_file.as_os_str());
@@ -209,7 +243,7 @@ impl Shared {
             days,
             verified,
             since: SystemTime::now(),
-            gone: Instant::now(),
+            gone,
             shared,
         });
         true
@@ -251,6 +285,25 @@ impl Shared {
         }
     }
 
+    /// `let_go_of` a torrent that a copy of the settings puts back as `seed`: the ends of the files
+    /// that are deleted there too are its own from now on (`Returning::settle_deleted`) and stay.
+    pub(super) fn let_go_for(&self, seed: &Seed) {
+        let hash = &seed.info_hash;
+        let over: Vec<Kept> = (self.kept.lock())
+            .extract_if(.., |k| k.seed.info_hash == *hash)
+            .collect();
+        for k in over {
+            self.forget_journal(hash);
+            drop_aside(&self.data_dir, hash);
+            let here = path_key(&k.seed.folder).ok() == path_key(&seed.folder).ok();
+            let still: HashSet<usize> = seed.deleted_files.keys().copied().filter(|_| here).collect();
+            if !k.seed.deleted_files.is_empty() {
+                let hash = hash.clone();
+                self.on_blocking(move || drop_files::sweep_ends_but(&k.seed.folder, &hash, &still));
+            }
+        }
+    }
+
     /// Those whose time is over (each second, `tick`).
     pub(super) fn let_go_of_old(&self) {
         if !self.kept.lock().is_empty() {
@@ -258,26 +311,78 @@ impl Shared {
         }
     }
 
-    async fn bring_torrents_back(&self, hashes: Vec<String>) -> anyhow::Result<Batch> {
-        let _guard = self.op_lock.lock().await;
-        ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
+    async fn bring_torrents_back(self: &Arc<Self>, hashes: Vec<String>) -> anyhow::Result<Batch> {
         let mut batch = Batch::default();
-        let mut back = Vec::new();
-        {
-            let mut kept = self.kept.lock();
-            for hash in hashes {
-                match kept.iter().position(|k| k.seed.info_hash == hash) {
-                    Some(i) => back.push(kept.remove(i)),
-                    None => batch.fail(&hash, &anyhow!("It is not kept any more. Add it again")),
+        // The last removal first, each in the order the list had: every one finds its own place, and
+        // of two with one file the later has it.
+        let order: Vec<String> = {
+            let kept = self.kept.lock();
+            let mut back: Vec<&Kept> = kept.iter().filter(|k| hashes.contains(&k.seed.info_hash)).collect();
+            back.sort_by_key(|k| (std::cmp::Reverse(k.gone), k.at));
+            back.into_iter().map(|k| k.seed.info_hash.clone()).collect()
+        };
+        let known: HashSet<&String> = order.iter().collect();
+        for hash in hashes.iter().filter(|h| !known.contains(h)) {
+            batch.fail(hash, &gone_for_good());
+        }
+        let mut taken = None;
+        for part in order.chunks(AT_ONCE) {
+            let _guard = self.op_lock.lock().await;
+            let done = match self.shutdown.is_cancelled() {
+                true => Err(anyhow!("Engine stopped")),
+                false => self.bring_some_back(part, &mut taken, &mut batch).await,
+            };
+            if let Err(e) = done {
+                if batch.done.is_empty() {
+                    return Err(e);
                 }
+                // Those before them are in the list and stay: the rest is told.
+                let told: HashSet<String> =
+                    batch.done.iter().chain(batch.failed.iter().map(|(h, _)| h)).cloned().collect();
+                order.iter().filter(|h| !told.contains(*h)).for_each(|h| batch.fail(h, &e));
+                break;
             }
         }
-        // In the order they stood in, so that each finds its own place.
-        back.sort_by_key(|k| k.at);
-        let mut ready: Vec<(Kept, Metainfo)> = Vec::new();
-        for k in back {
-            match self.ready(&k) {
-                Ok(meta) => ready.push((k, meta)),
+        Ok(batch)
+    }
+
+    /// Brings `hashes` back, in this order, with `op_lock` held.
+    async fn bring_some_back(
+        self: &Arc<Self>,
+        hashes: &[String],
+        taken: &mut Option<carry::Taken>,
+        batch: &mut Batch,
+    ) -> anyhow::Result<()> {
+        let back: Vec<Kept> = {
+            let mut kept = self.kept.lock();
+            let mut find = |hash: &String| {
+                let at = kept.iter().position(|k| k.seed.info_hash == *hash);
+                if at.is_none() {
+                    batch.fail(hash, &gone_for_good());
+                }
+                Some(kept.remove(at?))
+            };
+            hashes.iter().filter_map(&mut find).collect()
+        };
+        // The disk is asked away from the async threads.
+        let (sh, mut names) = (self.clone(), taken.take());
+        let looked = tokio::task::spawn_blocking(move || {
+            let of = sh.taken_now(&mut names);
+            let looked: Vec<_> = back
+                .into_iter()
+                .map(|k| {
+                    let ready = sh.ready(&k, of);
+                    (k, ready)
+                })
+                .collect();
+            (names, looked)
+        });
+        let (names, looked) = looked.await.context("Could not look at the files of the torrents")?;
+        *taken = names;
+        let mut ready: Vec<(Kept, Ready)> = Vec::new();
+        for (k, r) in looked {
+            match r {
+                Ok(r) => ready.push((k, r)),
                 Err(e) => {
                     batch.fail(&k.seed.info_hash, &e);
                     self.kept.lock().push(k);
@@ -285,7 +390,7 @@ impl Shared {
             }
         }
         if ready.is_empty() {
-            return Ok(batch);
+            return Ok(());
         }
         let saved = {
             let mut store = self.store.lock();
@@ -308,6 +413,7 @@ impl Shared {
         };
         if let Err(e) = saved {
             // As it was: removed, and kept.
+            *taken = None;
             for (k, _) in ready {
                 if let Err(e) = put_aside(&self.data_dir, &k.seed, k.shared) {
                     tracing::warn!("\"{}\": {e:#}", k.seed.shown_name());
@@ -317,34 +423,38 @@ impl Shared {
             return Err(e);
         }
         let sessions = self.view.lock().sessions.clone();
-        for (k, meta) in ready {
-            let hash = k.seed.info_hash.clone();
+        let _air = self.remember_these_air_files(self.air_files_now());
+        let seeds: Vec<Seed> = ready.iter().map(|(k, _)| k.seed.clone()).collect();
+        let mut back = Vec::new();
+        for (k, r) in ready {
+            let hash = k.seed.info_hash;
             self.telemetry.lock().put_days(&hash, k.days);
             moves::journal::listed_again(&self.data_dir, &hash);
-            let meta = Arc::new(meta);
-            if let Some(folder) = k.verified {
-                // A look at every file of it: not on an async thread.
-                let (seed, of) = (k.seed.clone(), meta.clone());
-                let look = tokio::task::spawn_blocking(move || untouched_since(&seed, &of, k.since));
-                if look.await.unwrap_or(false) {
-                    self.verified.lock().insert(hash.clone(), folder);
-                }
+            if let Some(folder) = r.verified {
+                self.verified.lock().insert(hash.clone(), folder);
             }
-            self.metadata.lock().insert(hash.clone(), meta);
-            if let Some(session) = sessions.get(k.seed.kind) {
-                self.attach(session, &k.seed, Vec::new(), false).await;
-            }
+            self.metadata.lock().insert(hash.clone(), Arc::new(r.meta));
             drop_aside(&self.data_dir, &hash);
-            batch.done.push(hash);
+            back.push(hash);
+        }
+        for kind in [Kind::Air, Kind::Intake] {
+            let Some(session) = sessions.get(kind) else { continue };
+            let seeds: Vec<Seed> = seeds.iter().filter(|s| s.kind == kind).cloned().collect();
+            let prepared = self.prepare_many(&seeds).await;
+            for (seed, prepared) in seeds.iter().zip(prepared) {
+                self.attach_ready(session, seed, Some(prepared), Vec::new(), false).await;
+            }
         }
         // They never left, as far as the journal is concerned.
-        self.telemetry.lock().hide_removals(&batch.done);
+        self.telemetry.lock().hide_removals(&back);
+        batch.done.extend(back);
         self.settle(&sessions).await;
-        Ok(batch)
+        Ok(())
     }
 
-    /// Whether a kept torrent can come back now; its files of ours are in their places then.
-    fn ready(&self, k: &Kept) -> anyhow::Result<Metainfo> {
+    /// Whether a kept torrent can come back now, its names `taken` then; its files of ours are in
+    /// their places. Asks the disk.
+    fn ready(&self, k: &Kept, taken: &mut carry::Taken) -> anyhow::Result<Ready> {
         let hash = &k.seed.info_hash;
         ensure!(
             self.store.lock().find(hash).is_none(),
@@ -353,18 +463,28 @@ impl Shared {
         );
         take_back(&self.data_dir, &k.seed)?;
         let ready = read_seed_metainfo(&k.seed).and_then(|(_, meta)| {
-            // Another download may have taken its files meanwhile.
+            self.ensure_not_deleting(&k.seed.folder, &meta)?;
             if k.seed.kind == Kind::Intake {
-                self.check_seed_paths(&k.seed, &meta)?;
-            } else {
-                self.ensure_apart_from_intake(&k.seed.folder, &meta)?;
+                paths::check_output_paths(&k.seed.folder, &meta)?;
+                if let Some(split) = &k.seed.split {
+                    let part = paths::only_files(&meta, &split.files);
+                    paths::check_output_paths(&split.folder, &part)?;
+                    self.ensure_not_deleting(&split.folder, &part)?;
+                }
             }
-            Ok(meta)
+            // Another download may have taken its files meanwhile, or one that comes back with it.
+            taken.take(&k.seed, paths::names_of_seed(&k.seed, &meta)?)?;
+            let sure = |_: &PathBuf| untouched_since(&k.seed, &meta, k.since);
+            let verified = k.verified.clone().filter(sure);
+            Ok(Ready { meta, verified })
         });
-        if ready.is_err()
-            && let Err(e) = put_aside(&self.data_dir, &k.seed, k.shared)
-        {
-            tracing::warn!("\"{}\": {e:#}", k.seed.shown_name());
+        match &ready {
+            Ok(_) => drop(taken.known.insert(hash.clone())),
+            Err(_) => {
+                if let Err(e) = put_aside(&self.data_dir, &k.seed, k.shared) {
+                    tracing::warn!("\"{}\": {e:#}", k.seed.shown_name());
+                }
+            }
         }
         ready
     }

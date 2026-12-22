@@ -657,6 +657,11 @@ impl Backend for LiveBackend {
         self.call(async move |s| s.torrent_info(&hash).map(Into::into))
     }
 
+    fn friend_link(&self, hash: &str) -> Call<String> {
+        let hash = hash.to_owned();
+        self.call(async move |s| s.bare_link(&hash))
+    }
+
     fn magnet_link(&self, hash: &str) -> Call<String> {
         let hash = hash.to_owned();
         self.call(async move |s| s.magnet_link(&hash))
@@ -765,6 +770,10 @@ impl Backend for LiveBackend {
 
     fn rss_add_feed(&self, url: String, name: Option<String>) -> Call<String> {
         self.call(async move |s| s.rss_add_feed(&url, name))
+    }
+
+    fn rss_look(&self, url: String) -> Call<Vec<RssItem>> {
+        self.call(async move |s| Ok(s.rss_look(&url).await?.into_iter().map(Into::into).collect()))
     }
 
     fn rss_remove_feed(&self, id: &str) -> Call<()> {
@@ -903,6 +912,10 @@ impl Backend for LiveBackend {
 
     fn would_remove(&self, limits: ShareTry) -> Call<Vec<(String, bool)>> {
         self.call(async move |s| Ok(s.would_remove(&limits)))
+    }
+
+    fn would_remove_these(&self, limits: Vec<TorrentTry>) -> Call<Vec<(String, bool)>> {
+        self.call(async move |s| Ok(s.would_remove_these(&limits)))
     }
 
     fn keep_at_limit(&self, hashes: Vec<String>) -> Call<()> {

@@ -5,22 +5,30 @@
 use bolttorrent_services::release::{self, Kind, MarkKind, Release, Start};
 use gpui_kit::{
     AnyElement, Context, Focusable as _, FontWeight, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 use std::rc::Rc;
 
-use super::{Field, RssView, ed_field, l2, new_rule, rules::Draft, rules::note, text_box};
+use super::{
+    Field, RssView, ed_field, l2, new_rule,
+    rules::{Draft, Look, Search, note},
+    text_box,
+};
 use crate::{
-    api::RssRule,
+    api::{RssItem, RssRule},
     i18n::L,
     model::NewFeed,
     theme::{self, KeyStop as _, Palette, glyph},
-    views::dialogs::{Btn, Size, btn, glyph_el, select, tip},
+    views::dialogs::{Btn, Size, btn, field_err, glyph_el, select, tip},
 };
 
 /// The parts of a title and what is chosen of them.
 pub(super) struct Like {
     pub release: Release,
+    title: String,
+    /// It is in the list, or was.
+    had: bool,
     /// The name as it stands in the box.
     pub name: String,
     pub picked: Vec<bool>,
@@ -57,30 +65,12 @@ impl RssView {
         cx: &mut Context<Self>,
     ) {
         let r = super::rules::release(title);
-        let items = search.as_ref().map_or(&self.items, |s| &s.items);
-        // The feed's other releases of the same name tell which marks matter.
-        let first = r.name.split_whitespace().next().unwrap_or_default().to_lowercase();
-        let near: Vec<&str> = items
-            .iter()
-            .filter(|x| (search.is_some() || feeds.contains(&x.feed_id)) && x.title.to_lowercase().contains(&first))
-            .map(|x| x.title.as_str())
-            .take(200)
-            .collect();
-        let others: Vec<Release> = near.iter().filter(|t| **t != title).map(|t| super::rules::release(t)).collect();
+        // What a search has is read when the page is open (`like_looked`).
+        let (picked, days) = beside(&r, title, had, self.items.iter().filter(|x| feeds.contains(&x.feed_id)));
         let starts = r.starts();
         let from = match had && starts.contains(&Start::Next) {
             true => Start::Next,
             false => starts[0],
-        };
-        // Those of its name in the feed now; this one is still wanted when it is not had yet.
-        let days = match r.kind {
-            Kind::Date => near
-                .iter()
-                .filter(|t| had || **t != title)
-                .filter(|t| super::rules::release(t).name == r.name)
-                .filter_map(|t| release::memory(t))
-                .collect(),
-            _ => Vec::new(),
         };
         let last = self.rules.iter().flatten().rev().find(|k| k.feeds.iter().any(|f| feeds.contains(f)));
         let base = RssRule {
@@ -92,8 +82,10 @@ impl RssView {
         let known = self.rules.iter().flatten().filter(|k| k.enabled).find(|k| takes(k, title, &base.feeds));
         let like = Like {
             name: r.name.clone(),
-            picked: r.usual_marks(&others),
+            picked,
             from,
+            title: title.to_owned(),
+            had,
             only_new: r.kind == Kind::Date,
             days,
             touched: false,
@@ -103,8 +95,23 @@ impl RssView {
         let empty = like.name.is_empty();
         let mut d = Draft::new(like.rule(base), None);
         d.like = Some(like);
-        d.search = search;
+        d.search = search.map(|feed| Search { feed, look: Look::Not });
         self.open_draft(d, empty.then_some(Field::Like), cx);
+    }
+
+    /// What the search of the page has is known now: which marks tell its releases apart, and which
+    /// days of a daily show are there already.
+    pub(super) fn like_looked(&mut self) {
+        let Some(d) = self.draft.as_mut() else { return };
+        let (Some(l), Some(items)) = (d.like.as_mut(), d.search.as_ref().and_then(Search::items)) else {
+            return;
+        };
+        let (picked, days) = beside(&l.release, &l.title, l.had, items.iter());
+        if !l.touched {
+            l.picked = picked;
+        }
+        l.days = days;
+        d.rule = l.rule(d.rule.clone());
     }
 
     /// The box of the name was typed in.
@@ -137,6 +144,7 @@ impl RssView {
             return div().into_any_element();
         };
         let focused = i.like.focus_handle(cx).contains_focused(window, cx);
+        let nameless = d.nameless();
         let known = l.known.clone().map(|(id, name)| {
             note(
                 p.k,
@@ -160,10 +168,16 @@ impl RssView {
         });
         let name = ed_field(
             if l.release.is_series() { L("Series", "Сериал") } else { L("Name", "Название") },
-            text_box(&i.like, focused, false, false, p),
+            text_box(&i.like, focused, nameless, false, p).debug_selector(|| "rl-name".into()),
             p,
         )
-        .mt_0();
+        .mt_0()
+        .when(nameless, |d| {
+            d.child(
+                field_err(L("Write the name. Without it anything would fit.", "Напишите название. Без него подойдёт что угодно.").to_owned(), p)
+                    .mt(px(4.)),
+            )
+        });
 
         // Where it starts.
         let (starts, from) = (l.release.starts(), l.from);
@@ -276,6 +290,18 @@ impl RssView {
             .child(div().mt(px(14.)).flex().child(all))
             .into_any_element()
     }
+}
+
+/// What a feed's other releases of the same name say of `title`: the marks its rule keeps to at
+/// first, and the days of a daily show that are there already (this one is still wanted when it is
+/// not `had` yet).
+fn beside<'a>(r: &Release, title: &str, had: bool, items: impl Iterator<Item = &'a RssItem>) -> (Vec<bool>, Vec<String>) {
+    let first = r.name.split_whitespace().next().unwrap_or_default().to_lowercase();
+    let near = items.map(|x| x.title.as_str()).filter(|t| t.to_lowercase().contains(&first));
+    let near: Vec<(&str, Release)> = near.take(200).map(|t| (t, super::rules::release(t))).collect();
+    let others: Vec<Release> = near.iter().filter(|(t, _)| *t != title).map(|(_, r)| r.clone()).collect();
+    let days = near.iter().filter(|(t, x)| r.kind == Kind::Date && x.name == r.name && (had || *t != title));
+    (r.usual_marks(&others), days.filter_map(|(t, _)| release::memory(t)).collect())
 }
 
 impl Like {

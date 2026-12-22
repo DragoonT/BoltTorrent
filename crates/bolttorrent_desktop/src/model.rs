@@ -349,12 +349,11 @@ pub struct LikeFrom {
     pub search: Option<NewFeed>,
 }
 
-/// A search of an indexer as a feed that is not added yet, with what it finds now.
+/// A search of an indexer as a feed that is not added yet.
 #[derive(Clone, Debug)]
 pub struct NewFeed {
     pub url: String,
     pub name: String,
-    pub items: Vec<crate::api::RssItem>,
 }
 
 /// The dialog of the settings file (`dialogs::settings_file`).
@@ -1681,13 +1680,19 @@ impl AppModel {
         first.into_iter().chain(rest.map(|(_, s)| s))
     }
 
-    /// These downloads of the add dialog are dealt with: the rest stays in it, and with none left
-    /// it goes.
+    /// These torrents of the add dialog are dealt with: the rest stays in it (what came while they
+    /// were being added too), and with none left it goes. For Air the next one's turn comes.
     pub fn leave_gate(&mut self, done: &[Source], cx: &mut Context<Self>) {
         self.inbox.retain(|(k, s)| *k != Kind::Intake || !done.contains(s));
-        let Some(gate) = self.gate.as_mut().filter(|g| g.kind == Kind::Intake) else {
+        let Some(gate) = self.gate.as_mut() else {
             return;
         };
+        if gate.kind != Kind::Intake {
+            if gate.source.as_ref().is_some_and(|s| done.contains(s)) {
+                self.open_gate(None, cx);
+            }
+            return;
+        }
         if gate.source.as_ref().is_some_and(|s| done.contains(s)) {
             let next = self.inbox.iter().position(|(k, _)| *k == Kind::Intake);
             match next {

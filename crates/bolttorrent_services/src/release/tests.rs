@@ -127,6 +127,9 @@ fn a_rule_takes_the_title_it_was_made_of() {
                 if rule.must_contain.is_empty() {
                     continue;
                 }
+                if !rule.must_contain.starts_with('"') {
+                    wrong.push(format!("{title:?}, {from:?}: the name is not held: {:?}", rule.must_contain));
+                }
                 if !takes(&rule, title) {
                     wrong.push(format!("{title:?}, {from:?}, marks {on}: {:?} {:?}", rule.must_contain, rule.episode_filter));
                 }
@@ -196,6 +199,80 @@ fn a_rule_takes_the_next_ones_and_nothing_else() {
     check("[SubGroup] Open Movie - 05 [1080p]", Start::All, &["[SubGroup] Open Movie - 06 [1080p]"], &["[SubGroup] Open Movie Two - 06 [1080p]"]);
 }
 
+/// A short name is a part of many others: whichever title a rule is made of, only what has that
+/// whole name is taken.
+#[test]
+fn a_rule_leaves_what_only_contains_its_name() {
+    // The title, where the rule starts, what it takes, what it leaves.
+    let table: &[(&str, Start, &[&str], &[&str])] = &[
+        (
+            "Ted.S01E04.1080p.WEB-DL",
+            Start::This,
+            &["Ted.S01E05.1080p.WEB-DL", "[Group] Ted - S01E05 [1080p]", "(HBO) Ted S02E01 1080p", "[site.org]Ted.S01E06.1080p", "Тед / Ted / S01E07 1080p"],
+            &["Wanted.S01E05.1080p.WEB-DL", "Haunted.S01E06.1080p.HDTV", "Unexpected.S02E01.1080p", "Ted.Lasso.S01E05.1080p", "Bill and Ted S01E05 1080p", "[Ted] Another S01E05 1080p"],
+        ),
+        (
+            "You S02E03 1080p WEB",
+            Start::This,
+            &["You.S02E04.1080p.WEB", "You (2018) S02E05 1080p"],
+            &["I Love You S02E04 1080p WEB", "Thank You S02E05 1080p WEB", "You.Me.and.Her.S02E04.1080p", "YouTube S02E04 1080p"],
+        ),
+        ("Dark.S01E02.1080p.NF.WEB-DL", Start::This, &["Dark.S01E03.1080p"], &["After.Dark.S01E03.1080p", "Dark.Side.S01E03.1080p", "Dark Side of the Ring S01E03 1080p", "Darker S01E03 1080p"]),
+        ("House.S01E02.720p", Start::This, &["House.S01E03.720p", "HOUSE - S01E03 - Pilot [720p]"], &["Full.House.S01E03.720p", "Brick.House.S01E04.720p", "House.of.Cards.S01E03.720p"]),
+        // A pack of a season, a day, a number alone, a version.
+        ("Dark.S01.1080p", Start::All, &["Dark.S02.1080p.WEB"], &["Dark Shadows 2012 1080p", "After.Dark.S02.1080p", "Dark.S02E01.1080p"]),
+        ("You 2026.12.11 720p", Start::All, &["You 2026.12.12 720p"], &["You Are So Not Invited 2023 720p", "Thank You 2026.12.12 720p"]),
+        ("[Grp] Dark - 05 [1080p]", Start::All, &["[Grp] Dark - 06 [1080p]", "Dark - 107 [1080p]"], &["[Grp] After Dark - 06 [1080p]", "Dark 2012 1080p", "[Grp] Dark Shadows - 06 [1080p]"]),
+        ("Mint 22.1 Cinnamon", Start::All, &["Mint 22.2 Cinnamon", "mint-23-cinnamon"], &["Peppermint 12 Cinnamon", "Mint Condition 3 Cinnamon"]),
+        // Films.
+        ("Her 2013 1080p BluRay", Start::All, &["Her.2013.1080p.WEB-DL", "Her (2013) [1080p]", "[Group] Her 2013 Extended 1080p"], &["Mother 2013 1080p WEB", "Another 2013 1080p", "Tell Her 2013 1080p", "Her Story 2013 1080p"]),
+        ("It 1080p BluRay", Start::All, &["It.2017.1080p.WEB", "It [1080p]"], &["It Follows 2014 1080p", "Italian Job 1080p", "Orbit 1080p", "Let It Be 1080p"]),
+        // Cyrillic, and two names of one show.
+        (
+            "Она / Her / Сезон: 1 / Серии: 1-4 из 8 [2024, WEB-DL 1080p]",
+            Start::Season,
+            &["Она / Her / Сезон: 1 / Серии: 1-5 из 8 [2024, WEB-DL 1080p]", "Her / Она / Сезон: 1 / Серии: 1-5 [1080p]"],
+            &["Она написала убийство / Сезон: 1 / Серии: 1-5 [1080p]", "Весна / Spring / Сезон: 1 [1080p]", "Панорамона / Сезон: 1 [1080p]", "Как она / Сезон: 1 [1080p]"],
+        ),
+        ("Ёлки.S01E04.1080p", Start::This, &["Ёлки.S01E05.1080p", "ёлки S01E05 1080p"], &["Мои.Ёлки.S01E05.1080p", "Ёлки-палки S01E05 1080p"]),
+        ("Тед / Ted S01E04 1080p", Start::This, &["Тед / Ted S01E05 1080p"], &["Тед Лассо / Ted Lasso S01E05 1080p", "Берестед S01E05 1080p"]),
+        // The year is a part of the name, and what a site puts before it is too.
+        ("The Lantern 2014 S01E04 720p", Start::This, &["The.Lantern.2014.S01E05.720p"], &["The Lantern S01E05 720p", "Under The Lantern 2014 S01E05 720p"]),
+        ("www.site.org - Ted.S01E04.1080p", Start::This, &["www.site.org - Ted.S01E05.1080p"], &["www.site.org - Wanted.S01E05.1080p", "Ted Lasso S01E05 1080p"]),
+        // The number first.
+        ("S01E04 Ted 1080p", Start::This, &["S01E05 Ted 1080p", "Ted S01E06 1080p"], &["S01E05 Wanted 1080p", "S01E05 Ted Lasso 1080p"]),
+    ];
+    let mut wrong = Vec::new();
+    for (title, from, yes, no) in table {
+        let r = parse(title);
+        let rule = r.rule(&r.name, &r.usual_marks(&[]), *from);
+        let said = format!("{title:?}: {:?} {:?}", rule.must_contain, rule.episode_filter);
+        wrong.extend(yes.iter().chain([title]).filter(|t| !takes(&rule, t)).map(|t| format!("{said}\n   leaves {t:?}")));
+        wrong.extend(no.iter().filter(|t| takes(&rule, t)).map(|t| format!("{said}\n   takes {t:?}")));
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// Another series before it in the feed does not use up its episode.
+#[test]
+fn an_episode_of_another_series_is_not_remembered() {
+    let r = parse("Ted.S01E04.1080p.WEB-DL");
+    let rule = r.rule(&r.name, &r.usual_marks(&[]), Start::Next);
+    let item = |id, title, when| PreviewItem { id, feed_id: "f", title, when };
+    let feed = [item("1", "Wanted.S01E05.1080p.WEB-DL", 1), item("2", "Ted.S01E05.1080p.WEB-DL", 2)];
+    assert_eq!(rule_preview(&rule, &RssOptions::default(), &feed).unwrap(), ["2"]);
+}
+
+/// Without a name there is no rule: the marks alone are any series.
+#[test]
+fn a_rule_has_a_name() {
+    let r = parse("Ted.S01E04.1080p.WEB-DL");
+    for name in ["", "  ", "...", "\""] {
+        let rule = r.rule(name, &r.usual_marks(&[]), Start::This);
+        assert_eq!((rule.name.as_str(), rule.must_contain.as_str(), rule.enabled), ("", "", false), "{name:?}");
+    }
+}
+
 /// Each day of a daily show once, whatever quality comes later.
 #[test]
 fn an_episode_is_taken_once() {
@@ -239,12 +316,13 @@ fn marks_that_tell_twins_apart_are_on() {
 fn a_name_changed_by_hand_is_looked_for_as_typed() {
     let r = parse("Open Movie S01E04 1080p WEB");
     let rule = r.rule(" Open ", &[true, false], Start::Next);
-    assert_eq!((rule.name.as_str(), rule.must_contain.as_str()), ("Open", "Open?S??E 1080p"));
+    assert_eq!((rule.name.as_str(), rule.must_contain.as_str()), ("Open", "\"Open\" 1080p"));
     assert_eq!(rule.episode_filter, "1x5-;");
-    // Without a name the marks alone are left.
-    let rule = r.rule("", &[true, false], Start::This);
-    assert_eq!(rule.must_contain, "S??E 1080p");
-    assert_eq!(rule.name, "Open Movie");
+    // The end of the title's own name: what the site wrote before it stays with it.
+    let r2 = parse("www.site.org - Ted.S01E04.1080p");
+    let rule = r2.rule("Ted", &[true], Start::This);
+    assert_eq!((rule.name.as_str(), takes(&rule, "www.site.org - Ted.S01E05.1080p")), ("Ted", true));
+    assert!(!takes(&rule, "www.site.org - Wanted.S01E05.1080p"));
     assert_eq!(r.episode(Start::This).as_deref(), Some("S01E04"));
     assert_eq!(r.episode(Start::Next).as_deref(), Some("S01E05"));
     assert_eq!(parse("Open Movie 1x09").episode(Start::Next).as_deref(), Some("1x10"));

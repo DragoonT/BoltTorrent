@@ -1898,10 +1898,21 @@ impl Engine {
     /// A magnet link with the torrent's name and its trackers (personal keys included: the
     /// link is for the user to copy).
     pub fn magnet_link(&self, hash: &str) -> anyhow::Result<String> {
+        let mut link = self.bare_link(hash)?;
+        let (seed, meta) = (self.shared.seed(hash)?, self.shared.metainfo(hash)?);
+        for tracker in effective_trackers(&seed, &meta) {
+            link.push_str("&tr=");
+            link.extend(url::form_urlencoded::byte_serialize(tracker.url.as_bytes()));
+        }
+        Ok(link)
+    }
+
+    /// `magnet_link` without a tracker, for another person: whoever opens it finds this computer
+    /// through the DHT. An announce address may hold the owner's personal key, which no one can tell
+    /// by looking at it, and the torrent may be in the list from the day it was made for a tracker.
+    pub fn bare_link(&self, hash: &str) -> anyhow::Result<String> {
         let seed = self.shared.seed(hash)?;
         let meta = self.shared.metainfo(hash)?;
-        let encode =
-            |s: &str| url::form_urlencoded::byte_serialize(s.as_bytes()).collect::<String>();
         // BEP 52: a hybrid torrent has both hashes in its link; a pure v2 one only `btmh`.
         let mut link = match meta.info_hash_v2.as_deref() {
             Some(v2) if meta.v2_only => format!("magnet:?xt=urn:btmh:1220{v2}"),
@@ -1910,11 +1921,7 @@ impl Engine {
         };
         if !meta.name.is_empty() {
             link.push_str("&dn=");
-            link.push_str(&encode(&meta.name));
-        }
-        for tracker in effective_trackers(&seed, &meta) {
-            link.push_str("&tr=");
-            link.push_str(&encode(&tracker.url));
+            link.extend(url::form_urlencoded::byte_serialize(meta.name.as_bytes()));
         }
         Ok(link)
     }
@@ -2070,6 +2077,11 @@ async fn supervise(sh: Arc<Shared>) {
         let sh = sh.clone();
         async move { sh.keep_blocklist().await }
     });
+    // Beside the loop below, which waits for whatever command is under way.
+    tokio::spawn({
+        let sh = sh.clone();
+        async move { sh.watch_adapters().await }
+    });
     // Air first: its list is the user's own releases and short, while Intake may attach
     // thousands of torrents, and Air's seeding waited for all of them.
     sh.check_link().await;
@@ -2175,6 +2187,56 @@ impl Shared {
         *self.notice.lock() = text;
     }
 
+    /// The checks below change the sessions, so they wait for `op_lock`, and a long command or a
+    /// session that starts with a long list can hold it for many seconds. A session whose adapter is
+    /// gone or changed does not wait: while the lock is held, it is cancelled from here, which closes
+    /// its sockets at once. What goes with a stop, and a new session, comes with the check.
+    async fn watch_adapters(&self) {
+        let mut look = tokio::time::interval(Duration::from_millis(self.cfg.check_interval_ms.max(100)));
+        look.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            tokio::select! {
+                _ = self.shutdown.cancelled() => return,
+                _ = look.tick() => {}
+            }
+            if self.op_lock.try_lock().is_err() {
+                self.cut_off();
+            }
+        }
+    }
+
+    /// Cancels the sessions whose adapter is not what they were bound to. One that a command under
+    /// way is about to stop for another adapter may be hit too: it goes in any case.
+    fn cut_off(&self) {
+        let (air, intake) = {
+            let v = self.view.lock();
+            let air = match &v.link {
+                Link::Up { adapter, .. } => v.sessions.air.clone().map(|s| (adapter.clone(), s)),
+                _ => None,
+            };
+            (air, v.intake_binding.clone().zip(v.sessions.intake.clone()))
+        };
+        if let Some((bound, session)) = air
+            && !session.cancellation_token().is_cancelled()
+            && !self.probe.probe().is_ok_and(|now| bound.same_for_air(&now, self.cfg.ipv6))
+        {
+            tracing::warn!("Air's adapter is gone or changed while a command is under way: stopping Air at once");
+            session.cancellation_token().cancel();
+        }
+        if let Some((bound, session)) = intake
+            && !session.cancellation_token().is_cancelled()
+            && !self.binding_holds(&bound)
+        {
+            tracing::warn!("The downloads' adapter is gone or changed while a command is under way: stopping them at once");
+            session.cancellation_token().cancel();
+        }
+    }
+
+    /// The adapter chosen for downloads is as it was when their session was bound to it.
+    fn binding_holds(&self, bound: &IntakeBinding) -> bool {
+        self.intake_binding().is_ok_and(|now| now.is_some_and(|now| bound.still_holds(&now)))
+    }
+
     async fn check_link(self: &Arc<Self>) {
         let _guard = self.op_lock.lock().await;
         if self.shutdown.is_cancelled() {
@@ -2183,15 +2245,17 @@ impl Shared {
         // Asked with the lock held: what was seen before waiting for it may be the adapter Air
         // was bound to before the user chose another, and Air would start on the old one.
         let probe = self.probe.probe();
-        let current = {
+        let (current, cut) = {
             let v = self.view.lock();
             match (&v.link, &v.sessions.air) {
-                (Link::Up { adapter, .. }, Some(_)) => Some(adapter.clone()),
-                _ => None,
+                (Link::Up { adapter, .. }, Some(s)) => {
+                    (Some(adapter.clone()), s.cancellation_token().is_cancelled())
+                }
+                _ => (None, false),
             }
         };
         match (current, probe) {
-            (Some(cur), Ok(now)) if cur.same_for_air(&now, self.cfg.ipv6) => {
+            (Some(cur), Ok(now)) if !cut && cur.same_for_air(&now, self.cfg.ipv6) => {
                 if cur != now
                     && let Link::Up { adapter, .. } = &mut self.view.lock().link
                 {
@@ -2235,19 +2299,16 @@ impl Shared {
         if self.shutdown.is_cancelled() {
             return;
         }
-        if self.session(Kind::Intake).is_none() {
-            if due {
-                self.start_intake().await;
-            }
-        } else {
-            let current = self.view.lock().intake_binding.clone();
-            if let Some(current) = current
-                && !self
-                    .intake_binding()
-                    .is_ok_and(|now| now.is_some_and(|now| current.still_holds(&now)))
-            {
-                self.restart_session(Kind::Intake, "The adapter changed")
-                    .await;
+        match self.session(Kind::Intake) {
+            None if due => self.start_intake().await,
+            None => {}
+            Some(session) => {
+                let bound = self.view.lock().intake_binding.clone();
+                // `cut_off`: the adapter may be back, its session is not.
+                let cut = session.cancellation_token().is_cancelled();
+                if bound.is_some_and(|b| cut || !self.binding_holds(&b)) {
+                    self.restart_session(Kind::Intake, "The adapter changed").await;
+                }
             }
         }
     }
@@ -4441,13 +4502,13 @@ impl Shared {
 
     /// The torrent is out of the saved list: out of the session too. The names of the files that
     /// are to go stay taken until `delete_content` is done with them. `keep`: it may come back
-    /// (`undo`) to this place in the list.
+    /// (`undo`) to this place in the list, which it left at that moment.
     async fn after_removal(
         &self,
         seed: &Seed,
         session: Option<&Arc<Session>>,
         deletion: Option<&placing::Deletion>,
-        keep: Option<usize>,
+        keep: Option<(usize, Instant)>,
     ) {
         let hash = seed.info_hash.as_str();
         let keep = keep.filter(|_| deletion.is_none() && self.can_keep(hash));
@@ -4472,7 +4533,7 @@ impl Shared {
             }
         }
         let kept = match keep {
-            Some(at) => self.keep(seed, at, days).await,
+            Some(place) => self.keep(seed, place, days).await,
             None => false,
         };
         if !kept {

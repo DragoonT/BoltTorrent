@@ -18,7 +18,7 @@ use gpui_kit::{
 };
 
 use crate::{
-    api::{Kind, LimitChoice, SeedLimits, Torrent, TorrentMeta},
+    api::{Kind, LimitChoice, SeedLimits, Torrent, TorrentMeta, TorrentTry},
     format::{ratio, speed},
     i18n::{L, Lang, count, lang},
     model::AppModel,
@@ -29,6 +29,7 @@ use crate::{
             input_frame, more_line, select,
         },
         list::actions::report,
+        removals,
         tip::tip,
     },
 };
@@ -432,7 +433,7 @@ impl EditView {
             return;
         }
         let Ok(c) = self.read(cx) else { return };
-        let mut plan: Vec<(String, Vec<Step>)> = targets
+        let plan: Vec<(String, Vec<Step>)> = targets
             .iter()
             .map(|t| (t.info_hash.clone(), steps(t, &c)))
             .filter(|(_, s)| !s.is_empty())
@@ -443,6 +444,36 @@ impl EditView {
         }
         self.busy = true;
         cx.notify();
+        // A limit they are past already may take some of them off the list, with their files.
+        let limits = plan.iter().filter_map(|(hash, steps)| {
+            let share = steps.iter().find_map(|s| match s {
+                Step::Share(limits) => Some(*limits),
+                _ => None,
+            })?;
+            let category = steps.iter().find_map(|s| match s {
+                Step::Meta { category, .. } => Some(category.clone()),
+                _ => None,
+            });
+            let t = targets.iter().find(|t| t.info_hash == *hash)?;
+            let next = removals::with_limits(t, share);
+            Some(TorrentTry { category: category.unwrap_or(next.category), ..next })
+        });
+        let limits: Vec<TorrentTry> = limits.collect();
+        let asked = self.model.update(cx, |m, cx| removals::ask_for(m, limits, cx));
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let go = asked.await;
+            let _ = this.update(cx, |this, cx| match go {
+                true => this.send(plan, cx),
+                false => {
+                    this.busy = false;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn send(&mut self, mut plan: Vec<(String, Vec<Step>)>, cx: &mut Context<Self>) {
         let model = self.model.clone();
         let b = model.read(cx).backend();
         let total = plan.len();

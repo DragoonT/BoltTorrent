@@ -307,7 +307,7 @@ fn more_like_this_makes_a_rule_by_one_press(cx: &mut TestAppContext) {
     let r = rules.last().unwrap();
     assert_eq!(rules.len(), before + 1);
     assert_eq!((r.name.as_str(), r.episode_filter.as_str()), ("Paper Boats", "2x6-;"));
-    assert_eq!(r.must_contain, "Paper?Boats?S??E 1080p");
+    assert_eq!(r.must_contain, "\"Paper Boats\" 1080p");
     assert!(r.enabled && r.smart_filter && r.feeds == ["f3"]);
     assert!(w.drawn("rss-it-0"), "the items are back");
     // The same item now says which rule takes it.
@@ -382,10 +382,8 @@ fn a_search_result_is_followed(cx: &mut TestAppContext) {
     right(&mut w, "sx-r-0");
     w.click_at("sx-m-follow");
     w.frames(4);
-    w.cx.executor().advance_clock(std::time::Duration::from_millis(400));
-    w.frames(3);
     assert!(w.read(|m| m.rss_open && !m.search_open));
-    assert!(w.drawn("rr-fit-0"), "what the search found stands for its feed");
+    until_drawn(&mut w, "rr-fit-0");
     // Left: nothing was made, and the results are back.
     w.keys("escape");
     w.frames(3);
@@ -394,6 +392,7 @@ fn a_search_result_is_followed(cx: &mut TestAppContext) {
     right(&mut w, "sx-r-0");
     w.click_at("sx-m-follow");
     w.frames(4);
+    until_drawn(&mut w, "rr-fit-0");
     w.click_at("rr-save");
     w.tick_until("the rule is kept", |w| kept(w).len() == 3);
     let all = feeds(&b);
