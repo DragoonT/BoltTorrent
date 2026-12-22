@@ -273,7 +273,6 @@ pub trait Backend: Send + Sync + 'static {
     fn rss_test_rule(&self, rule: RssRule) -> Call<Vec<String>>;
     fn indexers(&self) -> Call<Vec<Indexer>>;
     fn set_indexers(&self, indexers: Vec<Indexer>) -> Call<()>;
-    fn search(&self, query: String, category: Option<String>) -> Call<SearchResponse>;
     fn associations(&self) -> Call<Associations>;
     fn set_associations(&self, a: Associations) -> Call<()>;
 
@@ -377,8 +376,9 @@ pub trait Backend: Send + Sync + 'static {
     fn uninstall_plugin(&self, id: &str) -> Call<()>;
     /// Installs newer versions from the official index; returns what was updated.
     fn update_plugins(&self) -> Call<Vec<PluginUpdated>>;
-    /// Starts every enabled plugin that knows `category`; returns the search to poll.
-    fn plugin_search_start(&self, query: String, category: String) -> Call<u64>;
+    /// Asks every source that is on and knows `category` (indexers, plugins, the built-in one),
+    /// each on its own; returns the search to poll.
+    fn find_start(&self, query: String, category: String) -> Call<u64>;
     fn plugin_search_poll(&self, job: u64, from: usize) -> Call<PluginSearchPage>;
     fn plugin_search_stop(&self, job: u64) -> Call<()>;
     /// The plugin downloads its result itself; returns the saved .torrent's path.

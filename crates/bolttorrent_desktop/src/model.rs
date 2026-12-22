@@ -3833,7 +3833,12 @@ impl AppModel {
             self.demo_toasts(t, cx);
         }
         if o.indexers_none && self.is_demo() {
-            // The demo engine answers at once: the search window reads the empty list.
+            // Nothing is set up, as for a new person. The demo engine answers at once: the search
+            // window reads the empty lists.
+            for id in crate::api::demo::PLUGINS {
+                drop(self.backend.uninstall_plugin(id));
+            }
+            drop(self.backend.set_search_session(Default::default()));
             let call = self.backend.set_indexers(Vec::new());
             self.act(
                 L(

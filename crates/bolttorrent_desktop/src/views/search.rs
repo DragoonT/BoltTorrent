@@ -21,12 +21,12 @@ use gpui_kit::{
     Subscription, TextRun, UnderlineStyle, WeakEntity, Window, div, prelude::FluentBuilder as _,
     px,
 };
-use bolttorrent_services::plugins::meta;
+use bolttorrent_services::{ARCHIVE, archive_on, plugins::meta};
 
 use crate::{
     api::{
-        Indexer, IndexerError, Kind, PluginsView, PythonState, SavedFilter, SavedTab, SearchResult,
-        SearchSession, Source,
+        Indexer, IndexerError, Kind, PluginSearchPage, PluginsView, PythonState, SavedFilter,
+        SavedTab, SearchResult, SearchSession, Source,
     },
     format::{bytes, when},
     i18n::{L, count},
@@ -106,15 +106,16 @@ struct Tab {
     query: String,
     category: String,
     results: Vec<SearchResult>,
-    torznab_errors: Vec<IndexerError>,
-    plugin_errors: Vec<IndexerError>,
-    /// The Torznab answer awaited (its number).
-    torznab: Option<u64>,
-    /// The plugins' search is being started.
-    plugins_starting: bool,
-    /// The plugins' search under way and where its next poll starts.
+    /// The sources that did not answer.
+    errors: Vec<IndexerError>,
+    /// The search is being started.
+    starting: bool,
+    /// The search under way and where its next poll starts.
     job: Option<u64>,
     next: usize,
+    /// Who has not answered yet, and how many were asked.
+    waiting: Vec<String>,
+    asked: u32,
     filter: SavedFilter,
     min_unit: usize,
     max_unit: usize,
@@ -133,12 +134,12 @@ impl Tab {
             query,
             category,
             results: Vec::new(),
-            torznab_errors: Vec::new(),
-            plugin_errors: Vec::new(),
-            torznab: None,
-            plugins_starting: false,
+            errors: Vec::new(),
+            starting: false,
             job: None,
             next: 0,
+            waiting: Vec::new(),
+            asked: 0,
             filter: SavedFilter::default(),
             min_unit: 1,
             max_unit: 1,
@@ -149,15 +150,19 @@ impl Tab {
     }
 
     fn busy(&self) -> bool {
-        self.torznab.is_some() || self.plugins_starting || self.job.is_some()
+        self.starting || self.job.is_some()
     }
 
-    fn errors(&self) -> Vec<(IndexerError, bool)> {
-        self.torznab_errors
-            .iter()
-            .map(|e| (e.clone(), false))
-            .chain(self.plugin_errors.iter().map(|e| (e.clone(), true)))
-            .collect()
+    fn take(&mut self, page: PluginSearchPage) {
+        self.results.extend(page.hits);
+        self.next = page.next;
+        self.errors = page.errors;
+        self.waiting = page.waiting;
+        self.asked = page.asked;
+        self.unasked = page.asked == 0;
+        if page.running == 0 {
+            self.job = None;
+        }
     }
 }
 
@@ -186,8 +191,6 @@ pub struct SearchView {
     sort: SortKey,
     /// Biggest first; a second click on the column's header turns it round.
     sort_desc: bool,
-    /// Counts Torznab searches: a late answer for a closed or stopped tab is dropped.
-    seq: u64,
     polling: bool,
     menus: Menus,
     history_open: bool,
@@ -206,6 +209,34 @@ pub struct SearchView {
     /// The tab strip: a new or picked tab is scrolled into sight (`reveal_tab`).
     tabs_scroll: ScrollHandle,
     reveal_tab: bool,
+}
+
+/// A source as the window calls it: the built-in one has a name in each language.
+pub(crate) fn source_name(name: &str) -> &str {
+    if name == ARCHIVE { L("Internet Archive", "Архив Интернета") } else { name }
+}
+
+/// Who a running search still waits for.
+fn waiting_text(waiting: &[String], asked: u32) -> String {
+    let left = waiting.len() as u32;
+    let done = asked.saturating_sub(left);
+    let who = match waiting {
+        [] => return L("Searching\u{2026}", "Ищем\u{2026}").to_owned(),
+        [a] => source_name(a).to_owned(),
+        [a, b] => format!("{}, {}", source_name(a), source_name(b)),
+        [a, ..] => l2(
+            format!("{} and {} more", source_name(a), left - 1),
+            format!("{} и ещё {}", source_name(a), left - 1),
+        ),
+    };
+    if done == 0 {
+        l2(format!("Asking {who}"), format!("Спрашиваем: {who}"))
+    } else {
+        l2(
+            format!("{done} of {asked} answered, waiting for {who}"),
+            format!("Ответили {done} из {asked}, ждём: {who}"),
+        )
+    }
 }
 
 fn is_magnet(link: &str) -> bool {
@@ -236,7 +267,6 @@ impl SearchView {
             category: 0,
             sort: SortKey::Seeders,
             sort_desc: true,
-            seq: 0,
             polling: false,
             menus: Menus::default(),
             history_open: false,
@@ -414,23 +444,24 @@ impl SearchView {
             .is_some_and(|v| v.python.state == PythonState::Ok)
     }
 
-    /// Some engine would answer: an indexer that is on, or a plugin that is on with Python to
-    /// run it. Without one a search would open a tab that only says «nothing found».
-    fn can_search(&self) -> bool {
+    /// A source of the owner's own would answer: an indexer that is on, or a plugin that is on
+    /// with Python to run it.
+    fn own_sources(&self) -> bool {
         !self.enabled_indexers().is_empty()
             || (!self.enabled_plugins().is_empty() && self.python_ok())
     }
 
-    /// Whether a plugin that is on would be asked: it knows the category, or doesn't load (the
-    /// search then names it).
-    fn plugins_know(&self, cat: &str) -> bool {
-        self.python_ok()
-            && self
-                .plugins
-                .iter()
-                .flat_map(|v| &v.plugins)
-                .filter(|p| p.enabled)
-                .any(|p| p.error.is_some() || cat == "all" || p.categories.iter().any(|c| c == cat))
+    /// The built-in source is asked (`archive_on`).
+    fn archive(&self) -> bool {
+        self.plugins
+            .as_ref()
+            .is_some_and(|v| archive_on(v.settings.archive, self.own_sources()))
+    }
+
+    /// Someone would answer. Without that a search would open a tab that only says «nothing
+    /// found».
+    fn can_search(&self) -> bool {
+        self.own_sources() || self.archive()
     }
 
     fn tab_index(&self, id: u64) -> Option<usize> {
@@ -464,98 +495,49 @@ impl SearchView {
         if let Some(i) = self.tab_index(id) {
             let t = &mut self.tabs[i];
             t.results.clear();
-            t.torznab_errors.clear();
-            t.plugin_errors.clear();
+            t.errors.clear();
             t.restored = false;
             self.start(id, cx);
         }
     }
 
-    /// Starts the Torznab indexers and the plugins for the tab `id`.
+    /// Asks every source that is on for the tab `id`.
     fn start(&mut self, id: u64, cx: &mut Context<Self>) {
         let Some(i) = self.tab_index(id) else { return };
-        let (query, cat) = (self.tabs[i].query.clone(), self.tabs[i].category.clone());
-        let backend = self.model.read(cx).backend();
-        // Torznab has no pictures: asked without a category, an indexer gives everything.
-        let indexers = !self.enabled_indexers().is_empty()
-            && (cat == "all" || meta::torznab_category(&cat).is_some());
-        let plugins = self.plugins_know(&cat);
-        self.tabs[i].unasked = !indexers && !plugins;
-        self.tabs[i].failed = false;
-        if indexers {
-            self.seq += 1;
-            let seq = self.seq;
-            self.tabs[i].torznab = Some(seq);
-            let call = backend.search(
-                query.clone(),
-                meta::torznab_category(&cat).map(str::to_owned),
-            );
-            let task = self.model.update(cx, |m, cx| {
-                m.act(L("Couldn't search", "Не удалось выполнить поиск"), call, cx)
+        let t = &mut self.tabs[i];
+        let (query, cat) = (t.query.clone(), t.category.clone());
+        t.starting = true;
+        t.unasked = false;
+        t.failed = false;
+        t.next = 0;
+        t.waiting.clear();
+        let call = self.model.read(cx).backend().find_start(query, cat);
+        let task = self.model.update(cx, |m, cx| {
+            m.act(L("Couldn't search", "Не удалось выполнить поиск"), call, cx)
+        });
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let job = task.await;
+            let _ = this.update(cx, |this, cx| {
+                let at = this.tab_index(id).filter(|i| this.tabs[*i].starting);
+                let Some(i) = at else {
+                    // Closed or stopped before it started: the search ends at once.
+                    if let Some(job) = job {
+                        let call = this.model.read(cx).backend().plugin_search_stop(job);
+                        cx.background_spawn(call).detach();
+                    }
+                    return;
+                };
+                let t = &mut this.tabs[i];
+                t.starting = false;
+                t.failed = job.is_none();
+                t.job = job;
+                if job.is_some() {
+                    this.ensure_polling(cx);
+                }
+                this.finished(cx);
             });
-            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-                let r = task.await;
-                let _ = this.update(cx, |this, cx| {
-                    let Some(t) = this.tabs.iter_mut().find(|t| t.torznab == Some(seq)) else {
-                        return;
-                    };
-                    t.torznab = None;
-                    if let Some(r) = r {
-                        t.results.extend(r.results);
-                        t.torznab_errors = r.errors;
-                    } else {
-                        t.failed = true;
-                    }
-                    this.finished(cx);
-                });
-            })
-            .detach();
-        }
-        if plugins {
-            self.tabs[i].plugins_starting = true;
-            let call = backend.plugin_search_start(query, cat);
-            let task = self.model.update(cx, |m, cx| {
-                m.act(
-                    L(
-                        "Couldn't start the search plugins",
-                        "Не удалось запустить поисковые плагины",
-                    ),
-                    call,
-                    cx,
-                )
-            });
-            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-                let job = task.await;
-                let _ = this.update(cx, |this, cx| {
-                    let Some(i) = this.tab_index(id) else {
-                        // Closed meanwhile: the search stops at once.
-                        if let Some(job) = job {
-                            let call = this.model.read(cx).backend().plugin_search_stop(job);
-                            cx.background_spawn(call).detach();
-                        }
-                        return;
-                    };
-                    let t = &mut this.tabs[i];
-                    if !t.plugins_starting {
-                        // Stopped before it started.
-                        if let Some(job) = job {
-                            let call = this.model.read(cx).backend().plugin_search_stop(job);
-                            cx.background_spawn(call).detach();
-                        }
-                        return;
-                    }
-                    t.plugins_starting = false;
-                    t.failed |= job.is_none();
-                    t.job = job;
-                    t.next = 0;
-                    if job.is_some() {
-                        this.ensure_polling(cx);
-                    }
-                    this.finished(cx);
-                });
-            })
-            .detach();
-        }
+        })
+        .detach();
         cx.notify();
     }
 
@@ -567,15 +549,18 @@ impl SearchView {
         cx.notify();
     }
 
-    /// Asks the running plugin searches for news until none runs.
+    /// Asks the running searches for news until none runs.
     fn ensure_polling(&mut self, cx: &mut Context<Self>) {
         if self.polling {
             return;
         }
         self.polling = true;
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            // At once the first time: who is asked is known from the start.
+            let mut wait = Duration::ZERO;
             loop {
-                cx.background_executor().timer(POLL).await;
+                cx.background_executor().timer(wait).await;
+                wait = POLL;
                 let calls = this
                     .update(cx, |this, cx| {
                         let b = this.model.read(cx).backend();
@@ -604,20 +589,10 @@ impl SearchView {
                             return;
                         }
                         match page {
-                            Ok(p) => {
-                                t.results.extend(p.hits);
-                                t.next = p.next;
-                                t.plugin_errors = p.errors;
-                                if p.running == 0 {
-                                    t.job = None;
-                                }
-                            }
-                            Err(e) => {
+                            Ok(p) => t.take(p),
+                            Err(_) => {
                                 t.job = None;
-                                t.plugin_errors.push(IndexerError {
-                                    indexer: L("Search plugins", "Поисковые плагины").into(),
-                                    error: format!("{e:#}"),
-                                });
+                                t.failed = true;
                             }
                         }
                         this.finished(cx);
@@ -633,8 +608,8 @@ impl SearchView {
         let Some(t) = self.tabs.get_mut(self.current) else {
             return;
         };
-        t.torznab = None;
-        t.plugins_starting = false;
+        t.starting = false;
+        t.waiting.clear();
         if let Some(job) = t.job.take() {
             let b = self.model.read(cx).backend();
             // What it found up to now still comes in.
@@ -646,8 +621,7 @@ impl SearchView {
                 let page = poll.await;
                 let _ = this.update(cx, |this, cx| {
                     if let (Some(i), Ok(p)) = (this.tab_index(id), page) {
-                        this.tabs[i].results.extend(p.hits);
-                        this.tabs[i].plugin_errors = p.errors;
+                        this.tabs[i].take(p);
                     }
                     this.finished(cx);
                 });
@@ -854,8 +828,7 @@ impl SearchView {
                     return;
                 };
                 this.indexers = Some(list);
-                let any_on =
-                    !this.enabled_indexers().is_empty() || !this.enabled_plugins().is_empty();
+                let any_on = this.can_search();
                 this.focus_query = any_on;
                 // The demo starts with a query (`--q ubuntu`): type it and search, once.
                 let (demo, q) = {
@@ -960,7 +933,7 @@ impl Render for SearchView {
             })
             .unwrap_or_default();
         let total = tab.map_or(0, |t| t.results.len());
-        let footer_tab = tab.map(|t| (t.query.clone(), t.busy()));
+        let footer_tab = tab.map(|t| (t.query.clone(), t.busy(), t.waiting.clone(), t.asked));
 
         let body: AnyElement = match (&self.indexers, &self.plugins) {
             (None, _) if self.failed => empty_state(
@@ -1000,7 +973,10 @@ impl Render for SearchView {
             )
             .into_any_element(),
             (Some(list), pl)
-                if indexers.is_empty() && plugins.is_empty() && self.tabs.is_empty() =>
+                if indexers.is_empty()
+                    && plugins.is_empty()
+                    && self.tabs.is_empty()
+                    && !self.archive() =>
             {
                 let nothing = list.is_empty() && pl.as_ref().is_none_or(|v| v.plugins.is_empty());
                 empty_state(
@@ -1079,7 +1055,7 @@ impl Render for SearchView {
                 .min_w_0()
                 .text_size(theme::fs(13.))
                 .text_color(p.text_2)
-                .when_some(footer_tab, |d, (q, busy)| {
+                .when_some(footer_tab, |d, (q, busy, waiting, asked)| {
                     let shown = rows.len() as u64;
                     let n = count(
                         total as u64,
@@ -1087,10 +1063,7 @@ impl Render for SearchView {
                         ["результат", "результата", "результатов"],
                     );
                     let text = if busy {
-                        l2(
-                            format!("Searching\u{2026} {n} so far"),
-                            format!("Ищем\u{2026} Пока {n}"),
-                        )
+                        format!("{n}. {}", waiting_text(&waiting, asked))
                     } else if shown as usize != total {
                         l2(
                             format!("Showing {shown} of {n} for \u{201c}{q}\u{201d}"),
@@ -1201,7 +1174,7 @@ impl SearchView {
         out = out.child(self.query_bar(query, window, p, cx));
         // Searches from last time are shown, but nothing would answer a new one: say why
         // «Найти» is grey, and how to get something to search with.
-        if indexers.is_empty() && plugins.is_empty() {
+        if indexers.is_empty() && plugins.is_empty() && !self.archive() {
             out = out.child(self.no_sources_note(p, cx));
         }
         if !self.tabs.is_empty() {
@@ -1212,11 +1185,12 @@ impl SearchView {
                 .child(self.start_hint(indexers, plugins, p, cx))
                 .into_any_element();
         };
-        let errors = tab.errors();
+        let errors = tab.errors.clone();
         if !errors.is_empty() {
             let mut errs = div().flex_shrink_0().flex().flex_col();
-            for (i, (e, plugin)) in errors.iter().enumerate() {
-                errs = errs.child(self.error_line(i, &e.indexer, &e.error, *plugin, p));
+            for (i, e) in errors.iter().enumerate() {
+                let plugin = !self.indexers.iter().flatten().any(|x| x.name == e.indexer);
+                errs = errs.child(self.error_line(i, &e.indexer, &e.error, plugin, p));
             }
             out = out.child(errs);
         }
@@ -1789,10 +1763,27 @@ impl SearchView {
         p: &Palette,
         _cx: &mut Context<Self>,
     ) -> AnyElement {
+        if self.archive() && !self.own_sources() {
+            return empty_state(
+                glyph::FIND,
+                L("What are you looking for?", "Что ищем?"),
+                L(
+                    "Type a name and press Enter. BoltTorrent looks in the Internet Archive: old films, music, books and programs. To search your own sites, add them below.",
+                    "Введите название и нажмите Enter. BoltTorrent поищет в Архиве Интернета: старое кино, музыка, книги и программы. Свои сайты можно добавить кнопками внизу.",
+                ),
+                None,
+                p,
+            )
+            .debug_selector(|| "sx-start-archive".into())
+            .into_any_element();
+        }
         let mut names: Vec<String> = indexers.to_vec();
         let plugins_run = self.python_ok();
         if plugins_run {
             names.extend(plugins.iter().cloned());
+        }
+        if self.archive() {
+            names.push(source_name(ARCHIVE).to_owned());
         }
         let n_ix = indexers.len() as u64;
         let n_pl = if plugins_run { plugins.len() as u64 } else { 0 };
@@ -2218,8 +2209,8 @@ impl SearchView {
                             .text_size(theme::fs(12.))
                             .line_height(theme::fs(16.))
                             .text_color(p.text_3)
-                            .child(r.indexer.clone())
-                            .tooltip(tip(r.indexer.clone())),
+                            .child(source_name(&r.indexer).to_owned())
+                            .tooltip(tip(source_name(&r.indexer).to_owned())),
                     )
                 });
             let engine = (!narrow).then(|| {
@@ -2228,8 +2219,8 @@ impl SearchView {
                         .id(("sx-ix", i))
                         .truncate()
                         .text_color(p.text_2)
-                        .child(r.indexer.clone())
-                        .tooltip(tip(r.indexer.clone())),
+                        .child(source_name(&r.indexer).to_owned())
+                        .tooltip(tip(source_name(&r.indexer).to_owned())),
                 )
             });
             let row = trow(("sx-r", i), p)
@@ -2437,6 +2428,7 @@ mod tests {
                     v.indexers = Some(Vec::new());
                     if let Some(pl) = v.plugins.as_mut() {
                         pl.plugins.clear();
+                        pl.settings.archive = Some(false);
                     }
                     v.tabs.push(Tab::new(9, "q".into(), "all".into()));
                     v.current = v.tabs.len() - 1;
@@ -2445,6 +2437,54 @@ mod tests {
             });
             let mut vcx = gpui_kit::VisualTestContext::from_window(ui.window, cx);
             assert!(vcx.debug_bounds("sx-none").is_some(), "the note says why");
+        }
+
+        /// Nothing set up, nothing chosen: the built-in source is named before the first search,
+        /// and a name and Enter find something. Typing alone asks nobody.
+        #[gpui_kit::test]
+        fn a_new_person_can_search_at_once(cx: &mut TestAppContext) {
+            let ui = open(cx);
+            let model = ui.model(cx);
+            let view = ui.h.read_with(cx, |h, _| h.search.clone());
+            ui.act(cx, |_, cx| {
+                model.update(cx, |m, cx| {
+                    let o = crate::model::StartOptions { indexers_none: true, ..Default::default() };
+                    m.apply_start(o, cx);
+                    m.open_search(true, cx);
+                })
+            });
+            let mut vcx = gpui_kit::VisualTestContext::from_window(ui.window, cx);
+            assert!(vcx.debug_bounds("sx-start-archive").is_some());
+            let q = view.read_with(cx, |v, _| v.query.clone()).expect("the query box");
+            ui.focus(cx, &q);
+            ui.typing(cx, "living dead");
+            assert!(view.read_with(cx, |v, _| v.tabs.is_empty()), "typing asks nobody");
+            ui.press(cx, "enter");
+            ui.wait_engine(cx, 1200);
+            let (names, busy) = view.read_with(cx, |v, _| {
+                let t = &v.tabs[v.current];
+                (t.results.iter().map(|r| r.indexer.clone()).collect::<Vec<_>>(), t.busy())
+            });
+            assert!(!names.is_empty() && names.iter().all(|n| n == ARCHIVE), "{names:?}");
+            assert!(!busy);
+        }
+
+        /// One source hangs: the others' results are there, and the window says whom it waits for.
+        #[gpui_kit::test]
+        fn a_slow_source_is_named_while_the_others_show(cx: &mut TestAppContext) {
+            let (ui, view) = open_search(cx);
+            ui.act(cx, |_, cx| view.update(cx, |v, cx| v.run(Some("ubuntu slow fail".into()), cx)));
+            ui.wait_engine(cx, 2000);
+            let (n, waiting, asked, errors) = view.read_with(cx, |v, _| {
+                let t = &v.tabs[v.current];
+                (t.results.len(), t.waiting.clone(), t.asked, t.errors.len())
+            });
+            assert!(n > 0);
+            assert_eq!((waiting.len(), asked, errors), (1, 3, 1), "{waiting:?}");
+            ui.act(cx, |_, cx| view.update(cx, |v, cx| v.stop(cx)));
+            ui.wait_engine(cx, 100);
+            let (left, busy) = view.read_with(cx, |v, _| (v.tabs[v.current].results.len(), v.tabs[v.current].busy()));
+            assert_eq!((left, busy), (n, false), "what came stays");
         }
 
         /// No engine that is on knows the category: the tab says so instead of "Nothing found",
@@ -2519,22 +2559,25 @@ mod tests {
     }
 
     #[test]
+    fn a_running_search_says_whom_it_waits_for() {
+        let _g = crate::i18n::TEST_LOCK.lock();
+        crate::i18n::set_lang(crate::i18n::Lang::En);
+        let w = |names: &[&str], asked| {
+            waiting_text(&names.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>(), asked)
+        };
+        assert_eq!(w(&[], 0), "Searching…");
+        assert_eq!(w(&["A", "B"], 2), "Asking A, B");
+        assert_eq!(w(&["A"], 3), "2 of 3 answered, waiting for A");
+        assert_eq!(w(&["A", "B", "C"], 5), "2 of 5 answered, waiting for A and 2 more");
+    }
+
+    #[test]
     fn tabs_say_when_they_are_busy() {
         let mut t = Tab::new(1, "q".into(), "all".into());
         assert!(!t.busy());
         t.job = Some(3);
         assert!(t.busy());
         t.job = None;
-        t.torznab_errors.push(IndexerError {
-            indexer: "J".into(),
-            error: "x".into(),
-        });
-        t.plugin_errors.push(IndexerError {
-            indexer: "P".into(),
-            error: "y".into(),
-        });
-        let e = t.errors();
-        assert_eq!((e[0].1, e[1].1), (false, true));
         assert!(is_magnet(" MAGNET:?xt=1") && !is_magnet("https://x/t.torrent"));
     }
 }

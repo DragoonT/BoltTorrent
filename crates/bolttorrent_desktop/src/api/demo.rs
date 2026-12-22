@@ -43,6 +43,7 @@ mod miles;
 mod trend;
 #[path = "demo_search.rs"]
 mod search_plugins;
+pub use search_plugins::PLUGINS;
 #[path = "demo_checks.rs"]
 mod checks;
 #[path = "demo_complete.rs"]
@@ -3344,10 +3345,12 @@ impl State {
         bolttorrent_services::rule_preview(rule, &self.rss_options, &items)
     }
 
-    fn search(&mut self, query: &str) -> SearchResponse {
+    /// What the indexers that are on answer: the first has results, any other is too slow.
+    fn search(&mut self, query: &str) -> Vec<search_plugins::Source> {
         let q: Vec<String> = query
             .to_lowercase()
             .split_whitespace()
+            .filter(|w| !["slow", "fail"].contains(w))
             .map(str::to_owned)
             .collect();
         let all = [
@@ -3365,7 +3368,12 @@ impl State {
             .into_iter()
             .filter(|(t, ..)| q.iter().all(|w| t.to_lowercase().contains(w.as_str())));
         for (i, (title, size, seeders, leechers)) in matching.enumerate() {
-            let hash = make_hash(&mut self.r, &mut self.hash_n);
+            // A torrent of the list is found under its own hash.
+            let own = self.torrents.iter().find(|t| title.starts_with(&t.t.original_name));
+            let hash = match own.map(|t| t.t.info_hash.clone()) {
+                Some(h) => h,
+                None => make_hash(&mut self.r, &mut self.hash_n),
+            };
             results.push(SearchResult {
                 title: title.into(),
                 size: Some((size * GB) as u64),
@@ -3388,16 +3396,20 @@ impl State {
             });
         }
         results.sort_by_key(|r| std::cmp::Reverse(r.seeders));
-        SearchResponse {
-            results,
-            errors: match self.idx.get(1) {
-                Some(second) => vec![IndexerError {
-                    indexer: second.name.clone(),
-                    error: "Timed out after 15 s".into(),
-                }],
-                None => Vec::new(),
-            },
-        }
+        let on = self.idx.iter().filter(|i| i.enabled).enumerate();
+        on.map(|(n, i)| {
+            let at = Duration::from_millis(if n == 0 { 900 } else { 1500 });
+            search_plugins::Source {
+                name: i.name.clone(),
+                hits: match n {
+                    0 => std::mem::take(&mut results).into_iter().map(|r| (at, r)).collect(),
+                    _ => Vec::new(),
+                },
+                done_at: at,
+                error: (n > 0).then(|| "the indexer did not answer in time".into()),
+            }
+        })
+        .collect()
     }
 
     fn toggle_adapter(&mut self) {
@@ -5024,10 +5036,6 @@ impl Backend for DemoBackend {
         })
     }
 
-    fn search(&self, query: String, _category: Option<String>) -> Call<SearchResponse> {
-        self.later(900, move |s| Ok(s.search(&query)))
-    }
-
     fn associations(&self) -> Call<Associations> {
         self.now(|s| Ok(s.assoc))
     }
@@ -5307,8 +5315,11 @@ impl Backend for DemoBackend {
         })
     }
 
-    fn plugin_search_start(&self, query: String, category: String) -> Call<u64> {
-        ready(Ok(self.plugins.lock().start(&query, &category)))
+    fn find_start(&self, query: String, category: String) -> Call<u64> {
+        // Torznab has no pictures: nobody there is asked for them.
+        let known = category == "all" || bolttorrent_services::plugins::meta::torznab_category(&category).is_some();
+        let more = if known { self.state.lock().search(&query) } else { Vec::new() };
+        ready(Ok(self.plugins.lock().start(&query, &category, more)))
     }
 
     fn plugin_search_poll(&self, job: u64, from: usize) -> Call<PluginSearchPage> {

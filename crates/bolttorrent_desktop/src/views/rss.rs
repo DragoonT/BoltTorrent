@@ -4047,6 +4047,8 @@ pub(crate) mod ui {
             // then add it).
             for _ in 0..ms.div_ceil(100) {
                 std::thread::sleep(std::time::Duration::from_millis(100));
+                // A running search is polled on the test's own clock.
+                cx.executor().advance_clock(std::time::Duration::from_millis(400));
                 self.settle(cx);
             }
         }

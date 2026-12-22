@@ -742,10 +742,6 @@ impl Backend for LiveBackend {
         self.call(async move |s| s.set_indexers(indexers))
     }
 
-    fn search(&self, query: String, category: Option<String>) -> Call<SearchResponse> {
-        self.call(async move |s| s.search(&query, category.as_deref()).await)
-    }
-
     fn associations(&self) -> Call<Associations> {
         self.call(async move |s| s.associations().map(Into::into))
     }
@@ -957,8 +953,8 @@ impl Backend for LiveBackend {
         self.call(async move |s| s.update_plugins().await)
     }
 
-    fn plugin_search_start(&self, query: String, category: String) -> Call<u64> {
-        self.call(async move |s| s.plugin_search_start(&query, &category, None).await)
+    fn find_start(&self, query: String, category: String) -> Call<u64> {
+        self.call(async move |s| s.find_start(&query, &category).await)
     }
 
     fn plugin_search_poll(&self, job: u64, from: usize) -> Call<PluginSearchPage> {

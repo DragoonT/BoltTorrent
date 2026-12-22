@@ -13,7 +13,14 @@ items into the signed update file. -->
 
 ### New
 
+- Search works from the first minute. With no source of your own it looks in the Internet Archive for old films,
+  music, books and programs. Python and Jackett are not needed for that. Once you add a source of your own, the
+  Archive steps back.
+
 ### Easier
+
+- A slow search source no longer holds back the others. Results appear as each one answers, and the window names those
+  it still waits for.
 
 ### Fixed
 
