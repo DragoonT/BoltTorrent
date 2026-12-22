@@ -1,7 +1,7 @@
 """Two years, three years, ten torrents saved, a hundred nights."""
 from art import trophy
 from art.beasts import drop, part
-from art.nature import BUOY_RED, BUOY_WHITE, Few, Sparse, buoy, clump, cloud, limb, wood
+from art.nature import BUOY_RED, BUOY_WHITE, Few, Sparse, beside, buoy, clump, cloud, deep, limb, riding, wood
 from space import *  # noqa: F403
 
 
@@ -21,224 +21,255 @@ def blown(t, name, x, y, t0, life, to, colour, dark, k=1.0, seed=0, parent=None)
     return l
 
 
-@trophy("veteran_2", fit=(0.945, (170, 494)))
+@trophy("veteran_2", fit=(0.965, (256, 498)), acts=True)
 def tree_house(t):
-    """In its second year the oak has a tenant. A gust bends the tree to the ground, the house goes along and
-    hops, and somebody opens the door to see what that was."""
-    gust, free, land, look, shut = 25, 61, 86, 92, 137
+    """In its second year the oak gets a tenant. The house is put up before our eyes: floor, walls, the roof dropped on
+    top, the ladder let down, sign and swing; then the light goes on and somebody looks out."""
     grass, bark, plank, roof = enamel("#58b947"), enamel("#8a5a34"), enamel("#d2924e"), enamel("#d8453a")
-    base, tall = 432, 400
+    up, floor, walls, land, lets, light = 8, 27, 35, 55, 60, 82
+    yaw = add(come(t, (0, -34), (up, -34, "out"), (50, 6), (72, 0), (END, 0)), t.live(sway(15)))
+    s = Turned(yaw, cx=256, foot=432, step=grid(t, yaw, 40))
+    far, step = sin(PITCH), s.step
 
-    bend_ = keyed((0, 0), (10, -3), (gust - 2, -14, "in"), (gust + 12, 58, "out"), (gust + 20, 52), (free, 57, "in"), (free + 12, -36, "out"), (land + 2, 16), (land + 15, -9), (land + 27, 4.5), (land + 40, -2), (land + 54, 0), (END, 0))
-
-    def curve(f):
-        """How far the tree is bent, in degrees at its top."""
-        return bend_(f) + 2.4 * math.sin(f * 0.95) * during(f, gust + 6, free, 8) + 1.6 * math.sin(TAU * 2 * f / END) * calm(f, 16) * (1 - during(f, gust - 8, land + 30, 12))
-
-    def bent(f, x, y):
-        """Where a point of the upright tree is while it is bent, and how far it is turned there."""
-        a, s, u = math.radians(curve(f)), base - y, x - 256
-        k = a / tall
-        if s <= 0 or abs(a) < 1e-4:
-            return x, y, 0.0
-        return 256 + (1 - math.cos(k * s)) / k + u * math.cos(k * s), base - math.sin(k * s) / k + u * math.sin(k * s), math.degrees(k * s)
-
-    def on(path, tol=1.0):
-        """A path of the tree that bends with it."""
-        return Sparse(lambda f: path.map(lambda x, y: bent(f, x, y)[:2]), tol)
-
-    shadow_of(t, 486, 184)
-    hill = t.layer("hill")
+    # ---- the hill ----
+    swell_ = come(t, (0, 0.0, "out"), (13, 1.05), (21, 0.98), (31, 1), (END, 1))
+    shadow_of(t, 486, 184).tr["s"] = B(lambda f: (100 * swell_(f), 14 * swell_(f)), 3)
+    hill = t.layer("hill", pivot=(256, 484), s=B(lambda f: (100 * (0.3 + 0.7 * swell_(f)) if swell_(f) > 0.01 else 0, 100 * swell_(f)), 2 if t.enters else 9))
     h = spline((48, 476, 0), (94, 432), (176, 406), (256, 398), (336, 406), (418, 432), (464, 476, 0), (256, 492))
-    part(hill, h, grass, w=7, edge=7, ang=80, skirt=16)
-    for i, (x, y) in enumerate(((98, 456), (156, 432), (196, 450), (372, 434), (412, 456))):
-        g = hill.group(pivot=(x, y), r=Few(lambda f, i=i: 1.1 * curve(max(0, f - i)), 2))
-        g.stroke(svg(f"M{x - 9} {y} L{x - 5} {y - 15} L{x} {y} L{x + 5} {y - 18} L{x + 10} {y}"), grass.dark, 5, o=75)
+    hill.stroke(h, grass.dark, 16)
+    hill.fill(h, lin((160, 400), (330, 490), "#7fdc58", "#58b947", "#2e9a3c"))
+    hill.stroke(spline((84, 450), (118, 428), (182, 413), (256, 406), (330, 413), closed=False), lin((92, 440), (330, 409), (0, "#ffffff", 0.2), (0.3, "#ffffff", 0.75), (1, "#ffffff", 0)), 5)
+    for x, y, z in ((98, 458, 44), (150, 436, 18), (206, 466, 84), (330, 470, 84), (372, 438, 18), (418, 458, 44)):
+        riding(hill, s, x, y, z).stroke(svg(f"M{x - 9} {y} L{x - 5} {y - 15} L{x} {y} L{x + 5} {y - 18} L{x + 10} {y}")[0], grass.dark, 5, o=75)
+    for x, y, r, z in ((128, 462, 9, 60), (394, 464, 9, 62), (296, 476, 7, 100)):
+        d = riding(hill, s, x, y, z)
+        d.fill(star(x, y, r * 1.5, r * 0.75, 6, round_out=5), "#ffffff")
+        d.fill(ell(x, y, r * 0.5), "#ffb400")
 
-    def heap(name, cx, cy, rx, ry, seed, dl=0.0, n=9, lag=3):
-        """A clump of the crown: it comes after the bough, and the wind combs it long."""
-        def late(f):
-            return max(0, f - lag)
-        l = t.layer(name, pivot=(cx, cy), d=B(lambda f: tuple(a - b for a, b in zip(bent(late(f), cx, cy)[:2], (cx, cy))), 2),
-                    r=B(lambda f: 0.85 * bent(late(f), cx, cy)[2] + 1.6 * math.sin(TAU * f / END + seed * 2) * calm(f) + 3.5 * math.sin(f * 1.05 + seed) * during(f, gust + 4, free + 4, 8), 2),
-                    s=B(lambda f: (100 + 0.32 * abs(curve(late(f))) + 5 * settle(f, land + lag, 1, 14, 0.09) * calm(f), 100 - 0.30 * abs(curve(late(f))) - 5 * settle(f, land + lag, 1, 14, 0.09) * calm(f)), 2))
-        clump(l, cx, cy, rx, ry, seed, n, [tone(c, dl) for c in PINE])
-    heap("leaves back l", 146, 214, 78, 66, 3, -0.05, lag=5)
-    heap("leaves back r", 360, 212, 78, 66, 7, -0.05, lag=5)
-    heap("leaves l", 164, 140, 88, 70, 21, -0.012, lag=4)
-    heap("leaves r", 344, 138, 84, 70, 25, -0.02, lag=4)
+    # ---- the tree ----
+    tall = come(t, (0, 0.0), (up, 0.0, "out"), (up + 16, 1.05), (up + 25, 0.98), (up + 34, 1), (END, 1))
+    thin = come(t, (0, -0.3), (up, -0.3, "out"), (up + 18, 0.03), (up + 27, 0), (land, 0, "out"), (land + 4, 0.05), (land + 11, -0.012), (land + 19, 0.008), (land + 28, 0), (END, 0))
+    lean = add(come(t, (0, 0), (up, 0.0), (22, -0.05), (34, 0.03), (48, -0.012), (land, 0), (land + 8, 0.018), (land + 20, -0.012), (land + 33, 0), (END, 0)), t.live(sway(0.012, 1, -0.1)))
+    whole = [0, *range(up, 100, 2), *range(100, END, 9), END] if t.enters else 9
+    tree = pose(t, "tree", None, (256, 432), lean=lean, squash=thin, k=tall, step=whole)
 
-    tr = t.layer("trunk")
+    def heap(name, cx, cy, rx, ry, z, seed, born, dl=0.0, n=9):
+        """A ball of leaves at the depth z. It swells out of its bough, and rustles when the roof comes down."""
+        size = come(t, (0, 0.0), (born, 0.0, "out"), (born + 10, 1.09), (born + 18, 0.97), (born + 26, 1), (land + 2, 1), (land + 8, 1.05), (land + 17, 0.98), (land + 27, 1), (END, 1))
+        at = deep(s, z).at
+        rx_, ry_ = (t.live(sway(a, 1, p), (90, 172)) for a, p in ((2.6, seed * 0.13), (2.2, seed * 0.17 + 0.2)))
+
+        def place(f):
+            p = at(f, cx, cy)
+            return p[0] - cx + rx_(f), p[1] - cy + ry_(f)
+        fr = [born, *range(born + 2, born + 28, 3), *range(land, land + 30, 4), *range(land + 38, END, 9), END] if t.enters else 9
+        l = t.layer(name, tree, pivot=(cx, cy), ip=born if t.enters else 0, d=B(place, fr), s=B(lambda f: (100 * max(size(f), 0),) * 2, fr), r=B(t.live(sway(1.4, 1, seed * 0.21)), 9))
+        clump(l, cx, cy, rx, ry, seed, n, [tone(c, dl) for c in PINE], yaw=yaw, step=step)
+    heap("leaves back l", 146, 210, 80, 68, -44, 3, 10, -0.05)
+    heap("leaves back r", 362, 208, 80, 68, -48, 7, 11, -0.05)
+    heap("leaves l", 162, 136, 90, 72, -10, 21, 12, -0.012)
+    heap("leaves r", 348, 134, 88, 72, -16, 25, 14, -0.02)
+
+    tr = t.layer("trunk", tree)
     trunk = spline((176, 436, 0), (208, 410), (220, 366), (222, 300), (230, 230), (256, 210), (282, 230), (290, 300), (292, 366), (304, 410), (336, 436, 0), (292, 426), (256, 440), (220, 426))
-    boughs = [limb((240, 372, 17), (206, 322, 13), (168, 286, 10), (116, 258, 5)), limb((272, 372, 17), (306, 322, 13), (346, 286, 10), (398, 254, 5))]
-    a, b = (190, 250), (350, 440)
-    paths = [on(p) for p in (*boughs, trunk)]
-    tr.stroke(paths, bark.dark, 16)
+    trunk = deep(s, lambda x, y: 26 * clamp((y - 370) / 60) * clamp(abs(x - 256) / 60))(trunk)
+    boughs = [(limb((240, 372, 17), (206, 322, 13), (168, 286, 10), (116, 258, 5)), (240, 372), 40), (limb((272, 372, 17), (306, 322, 13), (346, 286, 10), (398, 254, 5)), (272, 372), 44)]
+    arms = [deep(s, lambda x, y, r=r, z=z: z * clamp(math.hypot(x - r[0], y - r[1]) / 150))(p) for p, r, z in boughs]
+    tr.stroke([*arms, trunk], bark.dark, 16)
     hi, mid, lo = bark.fill
-    for p in paths:
-        tr.fill(p, lin(a, b, mix(hi, bark.hi, 0.35), hi, mid, lo, mix(lo, bark.dark, 0.3)))
-    tr.stroke([on(q) for q in (spline((208, 416), (226, 372), (230, 318), closed=False), spline((190, 312), (160, 290), (124, 268), closed=False), spline((318, 318), (346, 296), (384, 272), closed=False))], bark.hi, 4, o=70)
-    tr.stroke([on(q) for q in (spline((282, 400), (278, 366), (280, 330), closed=False), spline((236, 412), (244, 386), closed=False))], bark.dark, 5.5, o=65)
+    for p in (*arms, trunk):
+        tr.fill(p, lin((190, 250), (350, 440), mix(hi, bark.hi, 0.35), hi, mid, lo, mix(lo, bark.dark, 0.3)))
+    girth = 36
+    tr.stroke(spline((206, 418), (225, 374), (229, 318), closed=False), bark.hi, 4, o=70)
+    tr.stroke([deep(s, 30)(q) for q in (spline((188, 310), (160, 290), (124, 268), closed=False), spline((320, 316), (346, 296), (384, 272), closed=False))], bark.hi, 4, o=60)
+    tr.stroke([s.wrap(q, girth) for q in (spline((282, 402), (278, 366), (280, 330), closed=False), spline((236, 414), (243, 388), closed=False), spline((262, 424), (266, 410), closed=False))], bark.dark, 5.5, o=65)
 
-    # The floor of the house sits in the fork; everything of the house hangs on it.
-    deck_at = (256, 288)
-    deck = t.null("deck", pivot=deck_at, d=B(lambda f: tuple(p - q for p, q in zip(bent(f, *deck_at)[:2], deck_at)), 1), r=B(lambda f: 1.15 * bent(f, *deck_at)[2], 1))
+    # ---- the house: a true box under a true roof ----
+    front_z, eave_z, back_z, deck_z = 48, 66, -62, 76
 
-    # Under it: a rope ladder, a swing and the sign with the year. They hang from the floor and keep to the vertical.
-    def hang(name, x, y, world, step=2):
-        return t.layer(name, deck, pivot=(x, y), r=B(lambda f: world(f) - 1.15 * bent(f, *deck_at)[2], step))
-    ladder = keyed((0, 0), (12, 2), (gust, 5, "in"), (gust + 12, -46), (gust + 20, -34), (gust + 28, -44), (free - 2, -36, "in"), (free + 13, 34), (land + 6, -20), (land + 21, 11), (land + 36, -5), (land + 52, 0), (END, 0))
-    ld = hang("ladder", 256, 290, lambda f: ladder(f))
-    ropes = [spline((x, 290), (x - 2, 340), (x + 1, 396), closed=False) for x in (238, 274)]
-    ld.stroke(ropes, "#5a3410", 12)
-    for i in range(5):
-        y = 312 + i * 20
-        rung = poly((234, y), (278, y), closed=False)
-        ld.stroke(rung, plank.dark, 16)
-        ld.stroke(rung, plank.fill[0], 6.5)
-    ld.stroke(ropes, "#f0d09a", 4.5)
-    sign = keyed((0, 0), (9, -4), (gust, 8, "in"), (gust + 14, -64), (gust + 22, -46), (gust + 30, -60), (free - 1, -50, "in"), (free + 13, 40), (land + 6, -27), (land + 21, 16), (land + 36, -8), (land + 52, 0), (END, 0))
-    sn = hang("sign", 158, 292, sign)
-    for x in (142, 174):
-        sn.stroke(poly((x, 290), (x, 326), closed=False), "#5a3410", 9)
-        sn.stroke(poly((x, 290), (x, 326), closed=False), "#f0d09a", 3.4)
-    part(sn, rrect(128, 322, 60, 50, 9), plank, w=5, edge=4, ang=60)
-    two = text("2", FONT, 46, 158, 347, 0)
-    sn.stroke(two, plank.dark, 11)
-    sn.fill(two, lin((144, 330), (172, 366), *GOLD.fill[1:6]))
+    def corner(x, y, z, z0):
+        """A corner drawn at (x, y) on the plane z0, moved back to z."""
+        return lambda f: s.xyz(f, x - 256, y - z0 * far, z)
 
-    # The house: it slides up its floor in the gust, is thrown off it when the tree whips back, and drops.
-    hop = keyed((0, 0), (free + 3, 0, "out"), (free + 13, -34), (free + 15, -34, "in"), (land, 0, "out"), (land + 5, -9, "in"), (land + 10, 0), (END, 0))
-    roll = keyed((0, 0), (gust, 0, "in"), (gust + 13, 5), (free, 4), (free + 12, 15), (land, -5), (land + 8, 3), (land + 18, -1), (land + 26, 0), (END, 0))
-    slide = keyed((0, 0), (gust, 0, "in"), (gust + 14, 8), (free, 7), (free + 13, -8), (land, 0), (END, 0))
-    slam = shut + 8
-    house = pose(t, "house", deck, (256, 280), d=lambda f: (slide(f), hop(f)), r=roll,
-                 squash=lambda f: 0.10 * settle(f, land, 1, 15, 0.12) * calm(f) - 0.06 * during(f, free + 2, land, 7) + 0.025 * settle(f, slam, 1, 11, 0.16) * calm(f), step=1)
+    def quad(*corners):
+        return s.morph(lambda f: Path([(*c(f),) * 3 for c in corners]))
 
-    lit = [keyed((0, 0), (at, 0), (at + 4, 1), (at + 7, 0.35), (at + 10, 1), (off, 1), (off + 6, 0), (END, 0)) for at, off in ((gust + 12, 156), (gust + 21, 150), (land - 16, slam + 2))]
-    glows = t.layer("glow", house, o=Few(lambda f: 100 * lit[0](f), 4))
-    glow(glows, (256, 220), 172, "#ffd45c", 0.62)
-    hs = t.layer("house", house)
-    wall = poly((174, 168), (338, 168), (332, 280), (180, 280), r=5)
-    part(hs, wall, plank, w=7, edge=6)
-    for y in (192, 214, 236, 258):
-        hs.stroke(poly((180, y), (333, y), closed=False), plank.dark, 4.5, o=55)
-    hs.fill(wall, lin((256, 160), (256, 216), (0, "#4a1430", 0.55), (1, "#4a1430", 0)))
-    # The doorway, and the light that falls out of it.
-    door = join(arc(290, 226, 27, 29, 180, 360, 5), poly((317, 279), (263, 279), closed=False))
-    inside = t.layer("inside", house)
-    inside.stroke(door, plank.dark, 14)
-    inside.fill(door, Few(lambda f: mix("#3a1a10", "#ffcf4d", lit[2](f)), 0.03))
-    inside.fill(door, rad((290, 262), 70, (0, "#ffffff", 0.75), (0.5, "#fff0a0", 0.3), (1, "#ff9a1f", 0)), o=Few(lambda f: 100 * lit[2](f), 4))
-
-    # The tenant: a squirrel in a nightcap. It comes up in the doorway, leans out, looks both ways and is gone.
-    up = keyed((0, 66), (look, 66, "out"), (look + 9, -6), (look + 15, 0), (shut - 6, 0, "in"), (shut + 1, 66), (END, 66))
-    out_ = keyed((0, 0), (look + 8, 0), (look + 18, 1), (look + 22, 0.92), (shut - 10, 1, "in"), (shut - 4, 0), (END, 0))
-    side = keyed((0, 0), (look + 8, 0), (look + 17, -1), (look + 26, -1), (look + 32, 1), (look + 40, 1), (shut - 4, 0), (END, 0))
-    wide = keyed((0, 1), (look + 27, 1), (look + 29, 0.1), (look + 32, 1), (shut - 9, 1), (shut - 6, 1.2), (END, 1.2))
-    fur, cap_ = enamel("#e07f35"), enamel("#3f7be8")
-
-    def squirrel(l, ip, op):
-        g = l.group(pivot=(290, 262), d=B(lambda f: (-10 * out_(f) + 13 * side(f) * out_(f), up(f) - 3 * out_(f)), 2, ip, op), r=B(lambda f: 11 * side(f) * out_(f), 2, ip, op),
-                    s=B(lambda f: (100 + 26 * out_(f),) * 2, 2, ip, op))
-        for sx in (-1, 1):
-            ear = Path([(290 + sx * 8, 226, 290 + sx * 8, 226, 290 + sx * 10, 214), (290 + sx * 21, 202) * 3, (290 + sx * 24, 232, 290 + sx * 26, 218, 290 + sx * 24, 232)])
-            g.stroke(ear, fur.dark, 11)
-            g.fill(ear, fur.fill[1])
-        head = spline((290, 217), (311, 224), (317, 242), (308, 258), (290, 263), (272, 258), (263, 242), (269, 224))
-        g.stroke(head, fur.dark, 12)
-        g.fill(head, lin((270, 218), (310, 262), *fur.fill))
-        face = g.group(d=B(lambda f: (5 * side(f), 0), 2, ip, op))
-        face.fill([ell(281, 250, 11, 9), ell(299, 250, 11, 9)], "#ffe6c4")
-        for sx in (-1, 1):
-            e = face.group(pivot=(290 + sx * 11, 237), s=B(lambda f: (100, 100 * wide(f)), 2, ip, op))
-            e.fill(ell(290 + sx * 11, 237, 7.6, 8.6), "#2a1420")
-            e.fill(ell(290 + sx * 11 - 2.4, 233.6, 3), "#ffffff")
-        face.fill(ell(290, 245, 4.4, 3.2), "#7a2a24")
-        face.fill(rrect(286, 252, 8, 8, 2), "#ffffff")
-        face.stroke(poly((290, 252), (290, 260), closed=False), "#c98f6a", 1.6)
-        cap = spline((268, 226, 0), (278, 206), (300, 196), (326, 206), (332, 226, 0), (318, 216), (312, 226, 0), (290, 219))
-        tip = g.group(pivot=(300, 206), r=B(lambda f: -14 * settle(f, look + 6, 1, 18, 0.07) - 16 * side(f), 2, ip, op))
-        tip.stroke(cap, cap_.dark, 11)
-        tip.fill(cap, lin((270, 200), (330, 230), *cap_.fill))
-        g.stroke(spline((268, 225), (290, 217), (312, 225), closed=False), cap_.dark, 16)
-        g.stroke(spline((268, 225), (290, 217), (312, 225), closed=False), "#ffffff", 7.5)
-        tip.stroke(ell(332, 228, 6), cap_.dark, 9)
-        tip.fill(ell(332, 228, 6), "#ffffff")
-    for ip, op in ((look, look + 9), (shut - 5, shut + 2)):
-        who = t.layer("who", house, ip=ip, op=op)
-        who.clip(door)
-        squirrel(who, ip, op)
-
-    fr = t.layer("frame", house)
-    # The door leaf turns out on its hinges; it is thrown open by the landing and pulled to at the end.
-    swing_ = keyed((0, 1), (land - 1, 1, "out"), (land + 7, -0.72), (land + 14, -0.46), (land + 22, -0.58), (shut - 1, -0.52, "in"), (slam, 1), (END, 1))
-    leaf_ = fr.group(pivot=(317, 250), s=B(lambda f: (100 * (swing_(f) if abs(swing_(f)) > 0.06 else 0.06), 100), 1))
-    leaf_.stroke(door, plank.dark, 14)
-    leaf_.fill(door, lin((264, 200), (316, 288), "#c8743c", "#9a4d24", "#6e3014"))
-    leaf_.stroke([poly((281, 202), (281, 276), closed=False), poly((299, 202), (299, 276), closed=False)], "#4d1f0c", 4, o=70)
-    leaf_.fill(ell(273, 246, 5), GOLD.fill[1])
-    pane = rrect(192, 206, 48, 46, 8)
-    fr.stroke(pane, plank.dark, 16)
-    fr.fill(pane, Few(lambda f: mix("#31508c", "#ffd451", lit[0](f)), 0.03))
-    fr.fill(pane, rad((214, 232), 36, (0, "#ffffff", 0.9), (1, "#ffe27a", 0)), o=Few(lambda f: 100 * lit[0](f), 4))
-    fr.fill(poly((196, 226), (214, 208), (226, 208), (196, 240)), "#ffffff", o=26)
-    fr.stroke([poly((216, 208), (216, 250), closed=False), poly((194, 229), (238, 229), closed=False)], plank.dark, 6)
-    box = rrect(184, 252, 64, 13, 5)
-    part(fr, box, roof, w=4, edge=3, ang=80, skirt=12)
-    gable = poly((256, 84), (352, 170), (160, 170), r=4)
-    fr.stroke(gable, plank.dark, 13)
-    fr.fill(gable, lin((170, 100), (340, 170), *plank.fill))
-    fr.fill(gable, lin((256, 92), (256, 150), (0, "#4a1430", 0.5), (1, "#4a1430", 0)))
-    fr.stroke(ell(256, 144, 14), plank.dark, 11)
-    fr.fill(ell(256, 144, 14), Few(lambda f: mix("#31508c", "#fff0a0", lit[1](f)), 0.03))
-    fr.stroke([poly((256, 131), (256, 157), closed=False), poly((243, 144), (269, 144), closed=False)], plank.dark, 4)
-    # The roof lifts at its edges in the wind and claps down again.
-    top = t.layer("roof", house, pivot=(256, 120), d=B(lambda f: (0, -5 * during(f, gust + 6, free, 8) * (0.6 + 0.4 * math.sin(f * 1.3)) - 9 * during(f, free + 4, land + 2, 6)), 2),
-                  r=B(lambda f: 2.2 * math.sin(f * 1.1) * during(f, gust + 6, free, 8), 2))
-    slabs = poly((256, 62), (382, 168), (366, 194), (256, 104), (146, 194), (130, 168), r=6)
-    part(top, slabs, roof, w=7, edge=6)
-    for sx in (-1, 1):
-        for k in (0.2, 0.4, 0.6, 0.8):
-            x, y = 256 + sx * lerp(0, 118, k), lerp(83, 181, k)
-            top.stroke(poly((x + sx * 9, y - 12), (x - sx * 6, y + 11), closed=False), roof.dark, 4.5, o=60)
-    part(top, ell(256, 62, 10), GOLD, w=4, edge=0.1, hi=0, lo=0, skirt=12)
-
-    for ip, op in ((look + 9, shut - 5),):
-        squirrel(t.layer("who", house, ip=ip, op=op), ip, op)
+    def seam(a, b):
+        return s.morph(lambda f: Path([(*a(f),) * 3, (*b(f),) * 3], False))
+    wide = come(t, (0, 0.0), (floor, 0.0, "out"), (floor + 9, 1.07), (floor + 16, 0.98), (floor + 23, 1), (END, 1))
+    thud = come(t, (0, 0), (land, 0, "out"), (land + 4, 9), (land + 11, -4), (land + 19, 1.6), (land + 28, 0), (END, 0))
+    deck = t.null("deck", tree, pivot=(256, 290), d=B(lambda f: (0, thud(f)), whole), s=B(lambda f: (100 * wide(f), 100 * smooth((f - floor) / 5) if t.enters else 100), whole))
 
     dk = t.layer("deck", deck)
-    part(dk, rrect(136, 278, 240, 22, 8), bark, w=6, edge=5, ang=80)
-    dk.stroke([poly((x, 283), (x, 296), closed=False) for x in (176, 216, 256, 296, 336)], bark.dark, 4, o=60)
-    for x0, x1 in ((144, 170), (342, 368)):
-        rail = [poly((x0, 250), (x0, 280), closed=False), poly((x1, 250), (x1, 280), closed=False), poly((x0 - 4, 250), (x1 + 4, 250), closed=False)]
-        dk.stroke(rail, plank.dark, 15)
-        dk.stroke(rail, plank.fill[0], 5.5)
-    heap("leaves low l", 110, 258, 50, 42, 31, 0.012, 7, 6)
-    heap("leaves low r", 398, 256, 50, 42, 35, 0.0, 7, 6)
+    x0, x1, y0, y1 = 136, 376, 276, 299
+    face = deep(s, deck_z)(rrect(x0, y0, x1 - x0, y1 - y0, 6))
+    for x, shade in ((x0, bark.fill[1]), (x1, bark.fill[2])):
+        side = quad(corner(x, y0, deck_z, deck_z), corner(x, y0, back_z, deck_z), corner(x, y1, back_z, deck_z), corner(x, y1, deck_z, deck_z))
+        dk.paint(side, (bark.dark, 100, 14), shade)
+    top_ = quad(corner(x0, y0, deck_z, deck_z), corner(x0, y0, back_z, deck_z), corner(x1, y0, back_z, deck_z), corner(x1, y0, deck_z, deck_z))
+    dk.paint(top_, (bark.dark, 100, 14), mix(bark.fill[0], "#e8b06c", 0.5))
+    dk.paint(face, (bark.dark, 100, 14), lin((140, 276), (370, 300), *bark.fill), (bark.hi, 40, 3))
+    dk.stroke([deep(s, deck_z)(poly((x, y0 + 5), (x, y1 - 4), closed=False)) for x in (176, 216, 256, 296, 336)], bark.dark, 4, o=60)
 
-    swing = keyed((0, 0), (9, 5), (gust, 12, "in"), (gust + 13, -99), (gust + 21, -74), (gust + 29, -93), (free - 1, -78, "in"), (free + 14, 52), (land + 8, -40), (land + 24, 25), (land + 40, -13), (land + 55, 6), (END - 2, 0), (END, 0))
-    sg = hang("swing", 354, 292, swing)
+    raised = come(t, (0, 0.0), (walls, 0.0, "out"), (walls + 11, 1.10), (land - 2, 0.97), (land, 1.0, "out"), (land + 4, 0.90), (land + 11, 1.02), (land + 19, 0.99), (land + 28, 1), (END, 1))
+    hs = t.layer("house", deck, pivot=(256, 272), ip=walls if t.enters else 0, s=B(lambda f: (100 * (1 + 0.35 * (1 - raised(f)) * (raised(f) > 0.5)), 100 * raised(f)), [walls, *range(walls + 2, 100, 2), END] if t.enters else 9))
+    F = deep(s, front_z)
+    low = 273
+    if t.enters:
+        # As long as it has no roof we look into it.
+        hs.paint(quad(*[corner(256 + sx * 82, 162, z, front_z) for sx, z in ((-1, front_z), (-1, back_z + 14), (1, back_z + 14), (1, front_z))]), (plank.dark, 100, 14), lin((180, 140), (330, 164), "#7a4526", "#40200f"))
+    for sx, light_ in ((-1, 0.18), (1, -0.42)):
+        x_top, x_low = 256 + sx * 82, 256 + sx * 76
+        side = quad(corner(x_top, 162, front_z, front_z), corner(x_top, 162, back_z + 14, front_z), corner(x_low, low, back_z + 14, front_z), corner(x_low, low, front_z, front_z))
+        c = mix(plank.fill[1], plank.hi, light_) if light_ > 0 else mix(plank.fill[1], plank.dark, -light_)
+        hs.paint(side, (plank.dark, 100, 14), c)
+        hs.stroke([seam(corner(256 + sx * lerp(82, 76, k), lerp(162, low, k), front_z, front_z), corner(256 + sx * lerp(82, 76, k), lerp(162, low, k), back_z + 14, front_z)) for k in (0.25, 0.45, 0.65, 0.85)], plank.dark, 4, o=55)
+    wall = F(poly((174, 162), (338, 162), (332, low), (180, low), r=4))
+    hs.paint(wall, (plank.dark, 100, 14), lin((180, 170), (330, 270), *plank.fill), (plank.hi, 60, 3))
+    hs.stroke([F(poly((179, y), (334, y), closed=False)) for y in (188, 209, 230, 251)], plank.dark, 4.5, o=55)
+    hs.fill(wall, lin((256, 156), (256, 214), (0, "#4a1430", 0.55), (1, "#4a1430", 0)))
+    door = join(arc(290, 220, 27, 29, 180, 360, 5), poly((317, low - 1), (263, low - 1), closed=False))
+    hs.paint(F(door), (plank.dark, 100, 14), lin((264, 194), (316, 282), "#d07c42", "#a45428", "#743416"))
+    hs.stroke([F(poly((281, 196), (281, 270), closed=False)), F(poly((299, 196), (299, 270), closed=False))], "#4d1f0c", 4, o=70)
+    hs.stroke(F(arc(290, 220, 22, 24, 190, 280, 3)), "#f0a868", 3, o=70)
+    hs.fill(F(ell(273, 242, 5)), GOLD.fill[1])
+
+    # The window, and who lives behind it.
+    on = come(t, (0, 0.0), (light, 0.0, "hold"), (light + 2, 1.0), (light + 5, 0.3), (light + 9, 1), (END, 1)) if t.enters else (lambda f: 1.0)
+    warm = add(come(t, (0, 0.0), (light, 0.0, "hold"), (light + 3, 1.0), (light + 6, 0.4), (light + 16, 1), (END, 1)), t.live(sway(0.12, 1, 0.2)))
+    pane = rrect(189, 194, 54, 54, 9)
+    wk = [light - 1, *range(light, light + 18, 2), 110, 128, 146, 163, END] if t.enters else 9
+    hs.fill(F(pane), B(lambda f: mix("#2b437c", "#ffcb4a", on(f)), wk) if t.enters else "#ffcb4a")
+    hs.fill(F(pane), rad((216, 240), 36, (0, "#ffffff", 0.9), (1, "#ffe27a", 0)), o=B(lambda f: 90 * clamp(warm(f)), wk))
+    halo_ = t.layer("glow", deck, pivot=(0, 0), ip=light if t.enters else 0, d=B(lambda f: F.at(f, 216, 224), step), o=B(lambda f: 80 * clamp(warm(f)), wk))
+    glow(halo_, (0, 0), 92, "#ffd45c", 0.55)
+    room = t.layer("tenant", deck, pivot=(256, 272), ip=light + 4 if t.enters else 0).clip(F(pane))
+    look0 = light + 8
+    peeps = come(t, (0, 48), (look0, 48, "out"), (look0 + 10, -5), (look0 + 17, 2), (look0 + 24, 0), (END, 0))
+    side_ = add(come(t, (0, 0), (look0 + 8, 0), (look0 + 15, -1), (look0 + 24, -1), (look0 + 32, 0.7), (look0 + 44, 0), (END, 0)), t.live(sway(1, 1, 0.12), (130, 176)))
+    fur, cap_ = enamel("#e07f35"), enamel("#3f7be8")
+    fr = [light + 4, *range(look0, look0 + 48, 3), *range(look0 + 54, END, 9), END] if t.enters else 9
+    deepin = deep(s, 26)
+    g = room.group(pivot=(290, 240), s=(80, 80), d=B(lambda f: (deepin.at(f, 216, 240)[0] - 290 + 2.5 * side_(f), peeps(f) - 14 + 1.0 * math.sin(TAU * 2 * f / END)), fr), r=B(lambda f: 5 * side_(f), fr))
+    for sx in (-1, 1):
+        ear = Path([(290 + sx * 8, 226, 290 + sx * 8, 226, 290 + sx * 10, 214), (290 + sx * 21, 202) * 3, (290 + sx * 24, 232, 290 + sx * 26, 218, 290 + sx * 24, 232)])
+        g.paint(ear, (fur.dark, 100, 10), fur.fill[1])
+    head = spline((290, 215), (312, 223), (319, 242), (310, 260), (290, 266), (270, 260), (261, 242), (268, 223))
+    g.paint(head, (fur.dark, 100, 11), lin((270, 218), (310, 262), *fur.fill))
+    face = g.group(d=B(lambda f: (6 * side_(f) + 0.12 * yaw(f), 0), fr))
+    face.fill([ell(281, 253, 11, 9), ell(299, 253, 11, 9)], "#ffe6c4")
+    lids_ = (look0 + 28,) if t.enters else (44, 118, 131)
+
+    def shut(f):
+        return max(smooth((f - a) / 3) * (1 - smooth((f - a - 4) / 4)) for a in lids_)
+    winks = sorted({0, END, *[a + k for a in lids_ for k in (0, 2, 3, 5, 7, 8)]})
+    for sx in (-1, 1):
+        e = face.group(pivot=(290 + sx * 12, 240), s=B(lambda f: (100, 100 - 90 * shut(f)), winks))
+        e.fill(ell(290 + sx * 12, 240, 8.2, 9.4), "#2a1420")
+        e.fill(ell(290 + sx * 12 - 2.6, 236, 3.2), "#ffffff")
+    face.fill(ell(290, 249, 4.4, 3.2), "#7a2a24")
+    cap = spline((266, 226, 0), (276, 206), (300, 196), (326, 206), (334, 226, 0), (318, 216), (312, 226, 0), (290, 219))
+    tip = g.group(pivot=(300, 206), r=B(lambda f: -14 * side_(max(0, f - 3)), fr))
+    tip.paint(cap, (cap_.dark, 100, 10), lin((270, 200), (330, 230), *cap_.fill))
+    g.stroke(spline((267, 225), (290, 217), (313, 225), closed=False), cap_.dark, 15)
+    g.stroke(spline((267, 225), (290, 217), (313, 225), closed=False), "#ffffff", 7)
+    tip.paint(ell(333, 228, 6), (cap_.dark, 100, 8), "#ffffff")
+
+    fs = t.layer("window", deck, pivot=(256, 272), ip=walls if t.enters else 0, s=hs.tr["s"])
+    fs.stroke(F(pane), plank.dark, 16)
+    fs.stroke(F(pane), plank.fill[0], 5)
+    sill = F(rrect(180, 249, 72, 13, 5))
+    fs.paint(sill, (roof.dark, 100, 12), lin((184, 246), (248, 260), *roof.fill), (roof.hi, 60, 3))
+    for i, x in enumerate((194, 209, 224, 239)):
+        # Something is in flower on the sill.
+        c = riding(fs, s, x, 246, front_z + 6)
+        c.fill(ell(x, 247, 7.5, 5), "#1c8069")
+        c.fill(ell(x, 245, 4.4), ("#ffffff", "#ffd23f")[i % 2])
+
+    # ---- the roof comes down on it ----
+    ks = come(t, (0, 0.0), (land - 17, 0.0, "lin"), (land - 14, 0.35, "in"), (land, 1), (END, 1))
+    high = come(t, (0, -76), (land - 17, -76, "lin"), (land - 14, -78, "in"), (land, 0, "out"), (land + 4, 10), (land + 11, -4), (land + 19, 1), (land + 28, 0), (END, 0))
+    tip_ = come(t, (0, 14), (land - 14, 14), (land, -3, "out"), (land + 6, 2.5), (land + 14, -1), (land + 22, 0), (END, 0))
+    rf = t.layer("roof", deck, pivot=(256, 130), ip=land - 17 if t.enters else 0, d=B(lambda f: (0, high(f)), whole), r=B(tip_, whole), s=B(lambda f: (100 * ks(f),) * 2, whole))
+    gable = F(poly((256, 80), (350, 166), (162, 166), r=4))
+    rf.paint(gable, (plank.dark, 100, 13), lin((170, 100), (340, 170), *plank.fill))
+    rf.fill(gable, lin((256, 88), (256, 146), (0, "#4a1430", 0.5), (1, "#4a1430", 0)))
+    rf.paint(F(ell(256, 138, 14)), (plank.dark, 100, 11), B(lambda f: mix("#2b437c", "#ffe07a", on(f)), wk) if t.enters else "#ffe07a")
+    rf.stroke([F(poly((256, 125), (256, 151), closed=False)), F(poly((243, 138), (269, 138), closed=False))], plank.dark, 4)
+    ridge, eaves = (256, 60), 168
+    for sx in (-1, 1):
+        # Its two slopes run back from the front edge; courses of tiles on them.
+        ex = 256 + sx * 126
+        slope = quad(corner(*ridge, eave_z, eave_z), corner(*ridge, back_z, eave_z), corner(ex, eaves, back_z, eave_z), corner(ex, eaves, eave_z, eave_z))
+        rf.paint(slope, (roof.dark, 100, 14), roof.fill[0] if sx < 0 else roof.fill[1])
+        for i in range(1, 5):
+            k = i / 5
+            a, b = corner(256 + sx * 126 * k, lerp(60, eaves, k), eave_z, eave_z), corner(256 + sx * 126 * k, lerp(60, eaves, k), back_z, eave_z)
+            rf.stroke(seam(a, b), roof.dark, 4.5, o=55)
+        rf.stroke(seam(corner(256 + sx * 6, 66, 6, eave_z), corner(256 + sx * 120, eaves - 5, 6, eave_z)), roof.dark, 4, o=40)
+    R = deep(s, eave_z)
+    slabs = poly((256, 60), (382, 168), (366, 194), (256, 102), (146, 194), (130, 168), r=6)
+    rf.paint(R(slabs), (roof.dark, 100, 15), lin((150, 90), (370, 190), *roof.fill), (roof.hi, 70, 4))
+    for sx in (-1, 1):
+        for k in (0.2, 0.4, 0.6, 0.8):
+            x, y = 256 + sx * lerp(0, 118, k), lerp(81, 181, k)
+            rf.stroke(R(poly((x + sx * 9, y - 12), (x - sx * 6, y + 11), closed=False)), roof.dark, 4.5, o=60)
+        rf.stroke(R(poly((256 + sx * 16, 78), (256 + sx * 104, 154), closed=False)), "#ffd0c0", 4, o=70) if sx < 0 else None
+    hops = come(t, (0, 0), (land, 0, "out"), (land + 7, -16, "in"), (land + 14, 0, "out"), (land + 18, -5, "in"), (land + 22, 0), (END, 0))
+    ball = riding(rf, s, 256, 38, 6).group(d=B(lambda f: (0, hops(f)), whole))
+    ball.stroke(ell(256, 38, 12), GOLD.dark, 14)
+    body(ball, ell(256, 38, 12), GOLD, w=4, edge=0.1, hi=0, lo=0)
+
+    # ---- what hangs from the floor ----
+    lw = t.layer("rails", deck, ip=floor + 8 if t.enters else 0)
+    stand = come(t, (0, 0.0), (floor + 8, 0.0, "out"), (floor + 17, 112), (floor + 25, 100), (END, 100))
+    for a, b in ((144, 170), (342, 368)):
+        g = lw.group(pivot=(256, 278), s=B(lambda f: (100, stand(f)), whole))
+        P = deep(s, deck_z - 4)
+        rail = [P(poly((a, 246), (a, 277), closed=False)), P(poly((b, 246), (b, 277), closed=False)), P(poly((a - 4, 246), (b + 4, 246), closed=False))]
+        g.stroke(rail, plank.dark, 15)
+        g.stroke(rail, plank.fill[0], 5.5)
+
+    def hang(name, x, y, z, t0, first, late_, amp):
+        """It is let down on its ropes, brakes and swings itself out; afterwards it stirs, each in its own time."""
+        out_ = come(t, (0, 0.0), (t0, 0.0, "in"), (t0 + 9, 1.10, "out"), (t0 + 14, 0.95), (t0 + 19, 1), (END, 1))
+        turn = add(come(t, (0, first), (t0 + 6, first), (t0 + 17, -0.72 * first), (t0 + 29, 0.45 * first), (t0 + 42, -0.22 * first), (t0 + 56, 0.07 * first), (t0 + 70, 0), (END, 0)), t.live(sway(amp, 1, late_), (138, 176)))
+        k = [t0, *range(t0 + 2, t0 + 22, 2), *range(t0 + 25, t0 + 72, 4), *range(t0 + 80, END, 9), END] if t.enters else 9
+        at = deep(s, z).at
+        return t.layer(name, deck, pivot=(x, y), ip=t0 if t.enters else 0, d=B(lambda f: tuple(p - q for p, q in zip(at(f, x, y), (x, y))), k), r=B(turn, k), s=B(lambda f: (100 * cos(yaw(f)), 100 * out_(f)), k))
+    cord, rope = "#5a3410", "#f0d09a"
+    ld = hang("ladder", 256, 292, deck_z, lets, 7, -0.06, 1.5)
+    ropes = [spline((x, 292), (x - 2, 340), (x + 1, 398), closed=False) for x in (238, 274)]
+    ld.stroke(ropes, cord, 12)
+    for i in range(5):
+        rung = poly((234, 314 + i * 20), (278, 314 + i * 20), closed=False)
+        ld.stroke(rung, plank.dark, 16)
+        ld.stroke(rung, plank.fill[0], 6.5)
+    ld.stroke(ropes, rope, 4.5)
+    sn = hang("sign", 158, 292, deck_z - 8, lets + 5, 26, -0.1, 3.5)
+    for x in (142, 174):
+        sn.stroke(poly((x, 290), (x, 326), closed=False), cord, 9)
+        sn.stroke(poly((x, 290), (x, 326), closed=False), rope, 3.4)
+    part(sn, rrect(126, 322, 64, 54, 9), plank, w=5, edge=4, ang=60)
+    two = text("2", FONT, 50, 158, 349, 0)
+    sn.stroke(two, plank.dark, 11)
+    sn.fill(two, lin((142, 330), (174, 370), *GOLD.fill[1:6]))
+    heap("leaves low l", 106, 252, 52, 44, 44, 31, 18, 0.012, 7)
+    heap("leaves low r", 402, 250, 52, 44, 40, 35, 20, 0.0, 7)
+    sg = hang("swing", 354, 292, deck_z - 8, lets + 10, -34, -0.16, 5)
     for x in (338, 370):
-        sg.stroke(poly((x, 290), (x, 378), closed=False), "#5a3410", 11)
-        sg.stroke(poly((x, 290), (x, 378), closed=False), "#f0d09a", 4.5)
+        sg.stroke(poly((x, 290), (x, 378), closed=False), cord, 11)
+        sg.stroke(poly((x, 290), (x, 378), closed=False), rope, 4.5)
     part(sg, rrect(324, 374, 60, 15, 6), roof, w=5, edge=3, ang=80, skirt=14)
 
-    rnd = random.Random(8)
-    greens = ("#5fcf98", "#a4f0ac", "#2fa57c")
-    for i in range(20):
-        # Torn off by the gust; the first go early, from the side the wind comes from.
-        x, y = 80 + 19 * i, 90 + 150 * rnd.random()
-        t0 = round(gust + 3 + 1.1 * i)
-        blown(t, "leaf", x, y, t0, 24 + i % 4 * 3, (min(478, x + 150 + 70 * rnd.random()), min(440, y + 60 + 150 * rnd.random())), greens[i % 3], PINE[0], 1.0, i)
-    for i in range(9):
-        # And shaken out of the crown when it whips back.
-        x, y = 120 + 32 * i, 110 + (i * 53) % 90
-        blown(t, "leaf", x - 30, y, free + 12 + i, 44 + i % 3 * 5, (x - 60 + 30 * rnd.random(), 400 + 50 * rnd.random()), greens[i % 3], PINE[0], 0.95, i + 3)
-    spark(t, 214, 208, gust + 14, 40, parent=house, dur=26)
-    spark(t, 150, 108, 2, 36, dur=26)
-    spark(t, 344, 96, slam + 4, 42, dur=30)
-    spark(t, 256, 60, slam - 2, 36, dur=30, parent=house)
+    if t.enters:
+        # The roof shakes a few leaves out of the crown.
+        for i, (x, y, dx, dy) in enumerate(((112, 150, -40, 150), (150, 90, -76, 120), (390, 130, 52, 150), (356, 84, 84, 130), (420, 220, 26, 190), (88, 230, -30, 190))):
+            blown(t, "leaf", x, y, land + 1 + 2 * (i % 3), 40 + 4 * (i % 3), (x + dx, y + dy), ("#5fcf98", "#a4f0ac", "#2fa57c")[i % 3], PINE[0], 1.0, i)
+        spark(t, 150, 100, 126, 36, dur=44)
+    else:
+        spark(t, 148, 104, 22, 36, dur=44)
+        spark(t, 256, 36, 104, 34, dur=44)
 
 
 HONEY = ("#8f3c08", "#e07d18", "#ffb52c", "#fff08a")
