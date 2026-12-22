@@ -46,7 +46,7 @@ pub fn state_word(t: &Torrent) -> &'static str {
         StateName::WaitingAdapter => L("waiting for adapter", "ждёт адаптер"),
         StateName::WaitingNetwork => L("waiting for network", "ждёт сеть"),
         // Issue #24: «загрузка» reads as downloading in Russian; BoltTorrent opens its own list.
-        StateName::Loading => L("waiting to load", "ещё не открыт"),
+        StateName::Loading => L("waiting to load", "ещё не открыта"),
     }
 }
 
@@ -523,7 +523,7 @@ pub fn line(t: &Torrent, queue_no: Option<u32>) -> String {
                 // Issue #24: what comes once it is open (it downloads on), not a «0 B of» that
                 // reads as lost.
                 let size = bytes(t.selected_bytes);
-                l2(format!("not finished · {size}"), format!("не докачан · {size}"))
+                l2(format!("not finished · {size}"), format!("не докачана · {size}"))
             } else {
                 of(t.progress_bytes, t.selected_bytes)
             })
@@ -1812,7 +1812,7 @@ mod tests {
     /// A download not loaded yet at a start says so in its row, as one waiting for its check does,
     /// and what comes once it is open. A finished one keeps what it had; of an unfinished one the
     /// list kept no share (the engine sends 0): a dash, not «0 B of 922 MB» (issue #24). In
-    /// Russian it is «ещё не открыт», not «ждёт загрузки», which reads as waiting to download.
+    /// Russian it is «ещё не открыта», not «ждёт загрузки», which reads as waiting to download.
     #[test]
     fn a_download_waiting_to_load_says_so_and_what_comes_next() {
         let _g = TEST_LOCK.lock();
@@ -1822,10 +1822,10 @@ mod tests {
         assert!(share_unknown(&t) && no_time_left(&t));
         assert_eq!(line(&t, None), "waiting to load · not finished · 922\u{a0}MB");
         set_lang(Lang::Ru);
-        assert_eq!(line(&t, None), "ещё не открыт · не докачан · 922\u{a0}МБ");
+        assert_eq!(line(&t, None), "ещё не открыта · не докачана · 922\u{a0}МБ");
         (t.progress_bytes, t.finished, t.uploaded_bytes) = (922 << 20, true, 0);
         assert!(!share_unknown(&t));
-        assert_eq!(line(&t, None), "ещё не открыт · скачано · пока ничего не отдано");
+        assert_eq!(line(&t, None), "ещё не открыта · скачано · пока ничего не отдано");
         set_lang(Lang::En);
         assert_eq!(line(&t, None), "waiting to load · downloaded · nothing sent yet");
     }

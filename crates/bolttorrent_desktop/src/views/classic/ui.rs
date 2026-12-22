@@ -275,7 +275,7 @@ pub fn look_of(t: &Torrent, p: &Palette) -> Look {
         StateName::Moving => l(p.amber, "folder-input", L("Moving", "Перенос")),
         StateName::WaitingAdapter => l(p.gray, "unplug", L("No adapter", "Ждёт адаптер")),
         StateName::WaitingNetwork => l(p.gray, "wifi-off", L("No network", "Ждёт сеть")),
-        StateName::Loading => l(p.gray, "hourglass", L("Waiting to load", "Ещё не открыт")),
+        StateName::Loading => l(p.gray, "hourglass", L("Waiting to load", "Ещё не открыта")),
         StateName::Error => {
             let missing = t
                 .error
@@ -467,7 +467,7 @@ mod tests {
         assert_eq!(two(12.044), "12.04");
     }
 
-    /// «Ждёт проверки» in the Status column is told from «В очереди», «Ещё не открыт» and
+    /// «Ждёт проверки» in the Status column is told from «В очереди», «Ещё не открыта» and
     /// «Проверка» by its icon alone, and the icon is in the set.
     #[test]
     fn waiting_for_a_check_has_an_icon_of_its_own() {

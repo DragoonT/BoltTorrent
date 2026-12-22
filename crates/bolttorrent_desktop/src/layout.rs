@@ -303,7 +303,7 @@ impl Column {
             Column::Name => 0.,
             Column::Size => 66.,
             Column::Progress => 128.,
-            // «Ждёт проверки», «Ещё не открыт», "Waiting for check" read whole beside their
+            // «Ждёт проверки», «Ещё не открыта», "Waiting for check" read whole beside their
             // icon; no wider, or a 1200 px window loses Seeds.
             Column::Status => 128.,
             Column::Seeds => 62.,
@@ -792,9 +792,16 @@ impl ClassicLayout {
         match c {
             _ if self.widths.contains_key(&c) => w,
             Column::Progress => w.min(92.),
-            Column::Status => w.min(status),
+            Column::Status => status,
             _ => w,
         }
+    }
+
+    /// The width a column has where there is room: Status grows with a word longer than its own
+    /// («Предел достигнут»), while the table has one.
+    fn roomy_width(&self, c: Column, status: f32) -> f32 {
+        let w = self.width_of(c);
+        if c == Column::Status && !self.widths.contains_key(&c) { w.max(status) } else { w }
     }
 
     /// The columns that fit in a table `width` wide, with their widths (the name's is what is
@@ -818,7 +825,8 @@ impl ClassicLayout {
                 + 2. * COL_PAD
         };
         let fits = |cols: &[Column]| width - sum(cols, &|c| self.soft_width(c, status)) >= NAME_MIN;
-        let whole = |cols: &[Column]| width - sum(cols, &|c| self.width_of(c)) >= NAME_MIN;
+        let roomy = |c: Column| self.roomy_width(c, status);
+        let whole = |cols: &[Column]| width - sum(cols, &roomy) >= NAME_MIN;
         for c in Column::DROP {
             if whole(&cols) || (c.worth_room() && fits(&cols)) {
                 break;
@@ -834,11 +842,11 @@ impl ClassicLayout {
             }
         }
         // What the name lacks comes from the roomy ones, in equal parts of what each can give.
-        let give = |c: Column| self.width_of(c) - self.soft_width(c, status);
+        let give = |c: Column| roomy(c) - self.soft_width(c, status);
         let all: f32 = cols.iter().map(|c| give(*c)).sum();
-        let lacks = NAME_FAIR - (width - sum(&cols, &|c| self.width_of(c)));
+        let lacks = NAME_FAIR - (width - sum(&cols, &roomy));
         let part = if all > 0. { (lacks / all).clamp(0., 1.) } else { 0. };
-        let drawn = |c: Column| self.width_of(c) - (give(c) * part).ceil();
+        let drawn = |c: Column| roomy(c) - (give(c) * part).ceil();
         let name = (width - sum(&cols, &drawn)).max(0.);
         cols.into_iter()
             .map(|c| (c, if c == Column::Name { name } else { drawn(c) }))
@@ -1764,6 +1772,10 @@ mod tests {
         // A long word of a state keeps its room.
         let status = c.fit_words(760., 127.).into_iter().find(|x| x.0 == Column::Status).unwrap().1;
         assert!(status >= 127., "{status}");
+        for w in [760., 1000., 1400.] {
+            let status = c.fit_words(w, 136.).into_iter().find(|x| x.0 == Column::Status).unwrap().1;
+            assert_eq!(status, 136., "a longer one than the column is made for, at {w}");
+        }
         // A width set by hand is the user's word.
         c.set_width(Column::Progress, 128.);
         assert_eq!(of(&c, 745., Column::Progress), Some(128.));

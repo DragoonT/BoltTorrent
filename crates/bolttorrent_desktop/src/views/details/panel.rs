@@ -137,7 +137,7 @@ fn status(t: &Torrent, place: Option<u32>, p: &Palette) -> (Hsla, bool, String, 
         StateName::Loading => (
             p.text_2,
             false,
-            L("Waiting to load", "Ещё не открыт").into(),
+            L("Waiting to load", "Ещё не открыта").into(),
             L("the list loads in steps", "список открывается по частям").into(),
         ),
         StateName::Queued => (
@@ -897,7 +897,8 @@ impl DetailsView {
             let one_line = STATUS_DOT + 2. * STATUS_GAP
                 + text_width(window, &word, size, FontWeight::SEMIBOLD)
                 + figures_width(window, &format!("· {rest}"), size, FontWeight::NORMAL);
-            let split = !rest.is_empty() && one_line > room;
+            // Each of the two is laid out in whole pixels.
+            let split = !rest.is_empty() && one_line + 2. > room;
             if split {
                 self.status_split = Some(key);
             }

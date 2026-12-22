@@ -165,7 +165,7 @@ impl Col {
             Col::Queue => 26.,
             Col::Size => 68.,
             Col::Progress => 112.,
-            Col::Status => 128.,
+            Col::Status => 134.,
             Col::Seeds | Col::Peers => 62.,
             Col::Down | Col::Up => 82.,
             Col::Eta => 72.,
