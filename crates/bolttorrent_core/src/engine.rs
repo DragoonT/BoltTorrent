@@ -63,7 +63,7 @@ use crate::{
         Kind, PauseReason, Seed, SpeedMode, Store, TrackerEntry,
     },
     telemetry::{Fetching, Observation, Telemetry, unix_now},
-    trend::{ChartSpan, LastUploads, Received, UploadDays},
+    trend::{ChartSpan, GivenDays, LastUploads, MonthGiven, Received, UploadDays},
 };
 
 mod batch;
@@ -1367,6 +1367,16 @@ impl Engine {
     /// When each torrent uploaded last, to the quarter of a day.
     pub fn last_uploads(&self) -> LastUploads {
         self.shared.telemetry.lock().last_uploads()
+    }
+
+    /// What the torrents gave by the calendar month, oldest first.
+    pub fn months(&self) -> Vec<MonthGiven> {
+        self.shared.telemetry.lock().months()
+    }
+
+    /// What each torrent gave in the last `days` days, today among them (30 at most).
+    pub fn given(&self, days: u64) -> GivenDays {
+        self.shared.telemetry.lock().given(days)
     }
 
     /// Who moved the most between two moments of the history of `span`.

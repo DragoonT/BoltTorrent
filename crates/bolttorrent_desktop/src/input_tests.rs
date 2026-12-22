@@ -89,6 +89,8 @@ mod polish_list;
 mod polish_details;
 /// The polish of 22 December 2026: what all windows share.
 mod polish_feel;
+/// Statistics, the journal, what to fix, the remote page (polish of December 2026).
+mod polish_rest;
 /// Issue #23: every text of the window seen whole, in every language.
 mod fit;
 /// Polish of 2026-12-22: Settings' search, moves, states with a way out.

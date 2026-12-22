@@ -673,6 +673,17 @@ pub struct DayPeak {
 pub struct DailyHistory {
     pub days: Vec<DayTotal>,
     pub archive: bolttorrent_core::DailyArchive,
+    pub given: GivenBy,
+}
+
+/// What the torrents gave: in the last days, for the list of the best ones, and by the calendar
+/// month, for «Итоги месяца».
+#[derive(Debug, Default)]
+pub struct GivenBy {
+    /// In the last 1, 7 and 30 days, today among them.
+    pub days: [bolttorrent_core::GivenDays; 3],
+    /// Oldest first.
+    pub months: Vec<bolttorrent_core::MonthGiven>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

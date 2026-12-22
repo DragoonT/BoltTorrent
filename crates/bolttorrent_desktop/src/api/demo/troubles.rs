@@ -22,7 +22,12 @@ pub(super) fn set(st: &mut State) {
     st.settings.air_port = Some(50122);
     st.settings.air_port_lost = Some(51413);
     let mut silent = 0;
+    // The engine tells of a tracker once for each torrent that asked it.
+    let mut failed: Vec<(u64, String, String, crate::api::Kind)> = Vec::new();
     for t in &mut st.torrents {
+        let mut tell = |ago: u64, text: String| {
+            failed.push((ago, t.t.info_hash.clone(), text, t.t.kind));
+        };
         for x in &mut t.t.trackers {
             if x.host == "retracker.local" {
                 x.host = DEAD.into();
@@ -30,10 +35,12 @@ pub(super) fn set(st: &mut State) {
                     "error looking up hostname {DEAD}: No such host is known. (os error 11001)"
                 ));
                 x.last_ok_secs = Some(DEAD_SECS);
+                tell(DEAD_SECS - 60, format!("{DEAD} · {}", x.error.clone().unwrap_or_default()));
             } else if x.host == SILENT && silent < 2 {
                 silent += 1;
                 x.error = Some("tracker timed out after 20 s".into());
                 x.last_ok_secs = Some(SILENT_SECS);
+                tell(SILENT_SECS - 60, format!("{SILENT} · {}", x.error.clone().unwrap_or_default()));
                 x.warning = None;
                 x.seeders = None;
                 x.leechers = None;
@@ -57,5 +64,19 @@ pub(super) fn set(st: &mut State) {
                 hidden: false,
             });
         }
+    }
+    for (i, (ago, hash, text, kind)) in failed.into_iter().enumerate() {
+        let name = st.torrents.iter().find(|t| t.t.info_hash == hash).map(|t| t.t.name.clone());
+        st.events_rev += 1;
+        st.log.push(EngineEvent {
+            id: st.events_rev,
+            at_unix: st.now - ago + i as u64,
+            kind: EventKind::TrackerError,
+            info_hash: Some(hash),
+            name,
+            text,
+            scope: Some(kind),
+            hidden: false,
+        });
     }
 }

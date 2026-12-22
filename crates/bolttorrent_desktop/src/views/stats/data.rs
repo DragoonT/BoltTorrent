@@ -3,7 +3,7 @@
 //! breakdowns of the torrents and the CSV export. Everything here is plain data, so it is
 //! tested without a window.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use chrono::{Datelike as _, Days, Months, NaiveDate};
 use bolttorrent_core::{DailyArchive, UpDown};
@@ -232,7 +232,11 @@ pub fn change(now: f64, before: f64) -> Option<f64> {
 /// A change in words: what changed ("на 12 % больше") and against what (", чем за прошлые
 /// 30 дней"). `share` is `change`'s: −1 (all gone) and up; from twice as much on it counts times.
 pub fn change_words(share: f64, period: Period) -> (String, String) {
-    let than = period.before();
+    change_than(share, period.before())
+}
+
+/// The same against anything ("in October").
+pub fn change_than(share: f64, than: &str) -> (String, String) {
     let percent = |p: f64| match lang() {
         Lang::En => format!("{p}%"),
         Lang::Ru => format!("{p}\u{a0}%"),
@@ -392,11 +396,32 @@ pub struct WeekHours {
     pub known: [u32; 7],
 }
 
-impl WeekHours {
-    pub fn max(&self) -> f64 {
-        self.cells.iter().flatten().copied().fold(0., f64::max)
+/// Where the four shades of the week's map begin: the faintest of what counts as traffic, then
+/// the 25th, 50th and 80th percentile of the busy hours, each at least a seventh over the one
+/// before it, so that a week of even hours is one shade and not four. An hour that moved less
+/// than a hundredth of a usual busy one is as good as quiet.
+pub fn hour_steps(week: &WeekHours) -> [f64; 4] {
+    let mut busy: Vec<f64> = week.cells.iter().flatten().copied().filter(|v| *v > 0.).collect();
+    if busy.is_empty() {
+        return [f64::INFINITY; 4];
     }
+    let least = busy.iter().sum::<f64>() / busy.len() as f64 / 100.;
+    busy.retain(|v| *v >= least);
+    busy.sort_unstable_by(f64::total_cmp);
+    let q = |p: f64| busy[((busy.len() - 1) as f64 * p).round() as usize];
+    // A lone hour is the busiest there is.
+    if busy.len() == 1 {
+        return [least, least, least, busy[0]];
+    }
+    let mut out = [least, q(0.25), q(0.5), q(0.8)];
+    for i in 1..4 {
+        let floor = if i == 1 { busy[0] } else { out[i - 1] };
+        out[i] = out[i].max(floor * 1.15);
+    }
+    out
+}
 
+impl WeekHours {
     /// The busiest weekday and hour.
     pub fn busiest(&self) -> Option<(usize, usize)> {
         let mut best = None;
@@ -423,7 +448,7 @@ pub struct History<'a> {
 }
 
 /// `row` up to `clock` hours into the day, the hour it falls in by its part.
-fn by_clock(row: &[u64; 24], clock: f64) -> u64 {
+pub(super) fn by_clock(row: &[u64; 24], clock: f64) -> u64 {
     let whole = (clock.floor() as usize).min(24);
     let part = row
         .get(whole)
@@ -961,82 +986,121 @@ impl Rank {
     }
 }
 
+/// What a torrent is ranked by. `given`: what each gave in the period chosen; without it the
+/// upload is of all time.
+fn worth(t: &Torrent, rank: Rank, given: Option<&HashMap<String, u64>>) -> f64 {
+    match (rank, given) {
+        (Rank::Uploaded, Some(given)) => given.get(&t.info_hash).copied().unwrap_or(0) as f64,
+        (Rank::Uploaded, None) => t.uploaded_bytes as f64,
+        (Rank::Downloaded, _) => t.downloaded_bytes as f64,
+        // The same number the list and the details show.
+        (Rank::Ratio, _) => crate::present::copies(t),
+        (Rank::Seeding, _) => t.seeding_secs as f64,
+    }
+}
+
 /// The first `n` torrents by `rank`, best first, with their value.
-pub fn top(torrents: &[Torrent], rank: Rank, n: usize) -> Vec<(&Torrent, f64)> {
+pub fn top<'a>(
+    torrents: &'a [Torrent],
+    rank: Rank,
+    given: Option<&HashMap<String, u64>>,
+    n: usize,
+) -> Vec<(&'a Torrent, f64)> {
     let mut ranked: Vec<(&Torrent, f64)> = torrents
         .iter()
-        .filter_map(|t| {
-            let v = match rank {
-                Rank::Uploaded => t.uploaded_bytes as f64,
-                Rank::Downloaded => t.downloaded_bytes as f64,
-                // The same number the list and the details show.
-                Rank::Ratio => crate::present::copies(t),
-                Rank::Seeding => t.seeding_secs as f64,
-            };
-            (v > 0.).then_some((t, v))
-        })
+        .map(|t| (t, worth(t, rank, given)))
+        .filter(|(_, v)| *v > 0.)
         .collect();
-    ranked.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.name.cmp(&b.0.name)));
-    ranked.truncate(n);
+    let best = |a: &(&Torrent, f64), b: &(&Torrent, f64)| {
+        b.1.total_cmp(&a.1).then_with(|| a.0.name.cmp(&b.0.name))
+    };
+    if ranked.len() > n {
+        ranked.select_nth_unstable_by(n, best);
+        ranked.truncate(n);
+    }
+    ranked.sort_by(best);
     ranked
 }
 
-/// What the torrents are grouped by.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// What the list of the best tells of: the torrents one by one, or by where they belong.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Group {
+    #[default]
+    Torrent,
     Category,
     Tracker,
 }
 
 impl Group {
-    pub const ALL: [Group; 2] = [Group::Category, Group::Tracker];
+    pub const ALL: [Group; 3] = [Group::Torrent, Group::Category, Group::Tracker];
 
     pub fn label(self) -> &'static str {
         match self {
+            Group::Torrent => L("Torrents", "Торренты"),
             Group::Category => L("Categories", "Категории"),
             Group::Tracker => L("Trackers", "Трекеры"),
         }
     }
+
+    /// Where a torrent belongs; None: to no category, or it has no tracker.
+    fn of(self, t: &Torrent) -> Option<&str> {
+        match self {
+            Group::Torrent => None,
+            Group::Category => t.category.as_deref().filter(|c| !c.is_empty()),
+            Group::Tracker => t.trackers.first().map(|tr| tr.host.as_str()),
+        }
+    }
+
+    /// Whether it tells more than one row would: a list of one category says what the figures
+    /// have said.
+    pub fn telling(self, torrents: &[Torrent]) -> bool {
+        self == Group::Torrent
+            || torrents
+                .first()
+                .is_some_and(|first| torrents.iter().any(|t| self.of(t) != self.of(first)))
+    }
 }
 
-/// A category or a tracker with its torrents' traffic. `name` None: the torrents without one.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// A category or a tracker and what its torrents make together. `name` None: the torrents
+/// without one.
+#[derive(Clone, Debug, PartialEq)]
 pub struct GroupRow {
     pub name: Option<String>,
     pub torrents: u32,
-    pub up: u64,
-    pub down: u64,
+    pub value: f64,
 }
 
-/// The torrents of the snapshot by category or by their first tracker, the ones with the most
-/// of `flow` first; the groups that moved nothing of it are left out.
-pub fn groups(torrents: &[Torrent], by: Group, flow: Flow) -> Vec<GroupRow> {
-    let mut rows: BTreeMap<Option<String>, GroupRow> = BTreeMap::new();
+/// The torrents of the snapshot by category or by their first tracker, best first by `rank`;
+/// the groups that have nothing of it are left out.
+pub fn groups(
+    torrents: &[Torrent],
+    by: Group,
+    rank: Rank,
+    given: Option<&HashMap<String, u64>>,
+) -> Vec<GroupRow> {
+    let mut sums: HashMap<Option<&str>, (u32, f64, f64)> = HashMap::new();
     for t in torrents {
-        let name = match by {
-            Group::Category => t.category.clone().filter(|c| !c.is_empty()),
-            Group::Tracker => t.trackers.first().map(|tr| tr.host.clone()),
-        };
-        let row = rows.entry(name.clone()).or_insert(GroupRow {
-            name,
-            torrents: 0,
-            up: 0,
-            down: 0,
-        });
-        row.torrents += 1;
-        row.up = row.up.saturating_add(t.uploaded_bytes);
-        row.down = row.down.saturating_add(t.downloaded_bytes);
+        let row = sums.entry(by.of(t)).or_default();
+        row.0 += 1;
+        // The ratio of a group is of its bytes, not the mean of its torrents' ratios.
+        if rank == Rank::Ratio {
+            row.1 += t.uploaded_bytes as f64;
+            row.2 += t.selected_bytes as f64;
+        } else {
+            row.1 += worth(t, rank, given);
+            row.2 = 1.;
+        }
     }
-    let value = |r: &GroupRow| flow.of(r.up, r.down);
-    let mut rows: Vec<GroupRow> = rows.into_values().filter(|r| value(r) > 0).collect();
-    // The named ones by what they moved; the torrents without a name last.
-    rows.sort_by(|a, b| {
-        a.name
-            .is_none()
-            .cmp(&b.name.is_none())
-            .then(value(b).cmp(&value(a)))
-            .then_with(|| a.name.cmp(&b.name))
-    });
+    let mut rows: Vec<GroupRow> = sums
+        .into_iter()
+        .filter(|(_, (_, v, of))| *v > 0. && *of > 0.)
+        .map(|(name, (torrents, v, of))| GroupRow {
+            name: name.map(str::to_owned),
+            torrents,
+            value: v / of,
+        })
+        .collect();
+    rows.sort_by(|a, b| b.value.total_cmp(&a.value).then_with(|| a.name.cmp(&b.name)));
     rows
 }
 
@@ -1526,7 +1590,7 @@ mod tests {
     fn the_top_shows_the_lists_ratio() {
         let mut t = torrent("part", 200, 1000, 10);
         t.selected_bytes = 100;
-        assert_eq!(top(std::slice::from_ref(&t), Rank::Ratio, 5)[0].1, 2.);
+        assert_eq!(top(std::slice::from_ref(&t), Rank::Ratio, None, 5)[0].1, 2.);
         assert_eq!(crate::present::copies(&t), 2.);
     }
 
@@ -1555,25 +1619,35 @@ mod tests {
                 .map(|(t, _)| t.name.clone())
                 .collect::<Vec<_>>()
         };
-        assert_eq!(names(top(&list, Rank::Uploaded, 5)), ["b", "a"]);
-        assert_eq!(names(top(&list, Rank::Ratio, 5)), ["a", "b"]);
-        assert_eq!(names(top(&list, Rank::Seeding, 1)), ["b"]);
-        let cats = groups(&list, Group::Category, Flow::Up);
-        let row = |r: &GroupRow| (r.name.clone(), r.torrents, r.up);
+        assert_eq!(names(top(&list, Rank::Uploaded, None, 5)), ["b", "a"]);
+        assert_eq!(names(top(&list, Rank::Ratio, None, 5)), ["a", "b"]);
+        assert_eq!(names(top(&list, Rank::Seeding, None, 1)), ["b"]);
+        // In the last days another one gave the most.
+        let given = HashMap::from([(list[0].info_hash.clone(), 90), (list[1].info_hash.clone(), 20)]);
+        assert_eq!(names(top(&list, Rank::Uploaded, Some(&given), 5)), ["a", "b"]);
+        assert_eq!(names(top(&list, Rank::Ratio, Some(&given), 1)), ["a"], "the ratio is of all time");
+
+        let cats = groups(&list, Group::Category, Rank::Uploaded, None);
+        let row = |r: &GroupRow| (r.name.clone(), r.torrents, r.value);
         assert_eq!(
             cats.iter().map(row).collect::<Vec<_>>(),
-            [(Some("Linux".into()), 1, 300), (None, 1, 500)],
+            [(None, 1, 500.), (Some("Linux".into()), 1, 300.)],
             "a category that sent nothing is no place it went"
         );
-        assert_eq!(groups(&list, Group::Category, Flow::Down), []);
+        assert_eq!(groups(&list, Group::Category, Rank::Downloaded, None), []);
+        assert_eq!(groups(&list, Group::Category, Rank::Uploaded, Some(&given))[0].value, 90.);
         for flow in Flow::ALL {
             assert!(Rank::of(flow).iter().all(|r| {
                 flow == Flow::All || (*r == Rank::Downloaded) == (flow == Flow::Down)
             }));
         }
-        let trackers = groups(&list, Group::Tracker, Flow::Up);
+        let trackers = groups(&list, Group::Tracker, Rank::Ratio, None);
         assert_eq!(trackers.len(), 2);
         assert_eq!(trackers[0].name, Some(tracker[0].host.clone()));
+        assert_eq!((trackers[0].value, trackers[1].value), (3., 500. / 1100.));
+        assert!(Group::ALL.iter().all(|g| g.telling(&list)));
+        assert!(!Group::Tracker.telling(&list[1..]), "none of them has a tracker");
+        assert!(!Group::Category.telling(&[]));
     }
 
     #[test]

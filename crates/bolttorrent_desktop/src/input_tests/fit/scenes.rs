@@ -26,7 +26,11 @@ const OPENS: [&str; 9] = ["open", "section", "tab", "pick", "mode", "rss", "q", 
 /// What no command line opens, only a press in a scene (`Glass::press_all`): a question over the
 /// files of a torrent, a dialog of the remote page. The presses go one after another: a name of
 /// `debug_selector`, or `=` and the English words (or the name) on screen; `^` is the right button.
-const PRESSED: [&str; 37] = [
+const PRESSED: [&str; 41] = [
+    "open=stats&press=stats-by-1",
+    "open=stats&press=stats-by-2",
+    "open=month&press=month-named",
+    "open=events&scenario=troubles&press=es-bad+ev-times-6",
     "open=remote&press=rq-add",
     "open=remote&press=rq-limits",
     "open=remote&press=rq-server",

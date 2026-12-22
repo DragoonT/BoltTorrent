@@ -17,6 +17,11 @@ pub struct Banned {
 
 const MARK: &str = "Banned peer ";
 
+/// Whether anybody was refused.
+pub fn any(lines: &[LogLine]) -> bool {
+    lines.iter().any(|l| l.text.contains(MARK))
+}
+
 /// The refusals in `lines`, oldest first, those matching `q` (address or reason) only.
 pub fn banned(lines: &[LogLine], q: &str) -> Vec<Banned> {
     let needle = q.trim().to_lowercase();

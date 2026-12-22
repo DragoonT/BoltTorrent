@@ -191,6 +191,7 @@ pub struct AppView {
     session_stats: Entity<crate::views::dialogs::session_stats::SessionStatsView>,
     health: Entity<crate::views::dialogs::health::HealthView>,
     space: Entity<crate::views::dialogs::space::SpaceView>,
+    month: Entity<crate::views::stats::month_dialog::MonthPictureView>,
     edit: Entity<EditView>,
     logs: Entity<LogsView>,
     settings: Entity<SettingsView>,
@@ -320,6 +321,9 @@ impl AppView {
             }),
             health: cx.new(|cx| crate::views::dialogs::health::HealthView::new(m.clone(), cx)),
             space: cx.new(|cx| crate::views::dialogs::space::SpaceView::new(m.clone(), cx)),
+            month: cx.new(|cx| {
+                crate::views::stats::month_dialog::MonthPictureView::new(m.clone(), cx)
+            }),
             edit: cx.new(|cx| EditView::new(m.clone(), cx)),
             logs: cx.new(|cx| LogsView::new(m.clone(), cx)),
             settings: settings.clone(),
@@ -1030,6 +1034,7 @@ impl Render for AppView {
             .child(self.gate.clone())
             // Over the add dialog too: that one may lack the room this one makes.
             .child(self.space.clone())
+            .child(self.month.clone())
             .child(self.achievements.clone())
             .child(self.palette.clone())
             .child(self.keys.clone())

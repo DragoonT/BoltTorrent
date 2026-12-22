@@ -1,35 +1,31 @@
-//! The panels under the chart: the records, the line beside them (the ratio over time, or how
-//! one direction's total grew), the hours of the week, the top torrents, the categories and
-//! trackers. Two stand in a row; the one of the two that is a picture takes the height the
-//! other's rows need, so neither has a hole.
+//! The panels under the chart: the records, the line of the ratio over time or of how one
+//! direction's total grew, and the hours of the week. Those that are pictures take the height
+//! their neighbours' rows need, so none has a hole.
 
 use std::{cell::Cell, rc::Rc};
 
 use chrono::{Datelike as _, Days, NaiveDate};
 use gpui_kit::{
-    Bounds, Context, DispatchPhase, Div, FontWeight, Hsla, InteractiveElement as _, MouseMoveEvent,
-    ParentElement as _, PathBuilder, Pixels, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Window, canvas, div, point, prelude::FluentBuilder as _, px, relative,
+    Bounds, Context, DispatchPhase, Div, FontWeight, Hsla, MouseMoveEvent, ParentElement as _,
+    PathBuilder, Pixels, Styled as _, Window, canvas, div, point, prelude::FluentBuilder as _, px,
+    relative,
 };
 
 use crate::{
-    api::{Kind, Torrent},
     format,
     i18n::{L, Lang, lang},
     motion,
     prefs::Flow,
     theme,
-    views::{
-        dialogs::tip,
-        tablo::meters::{self, Snap},
-    },
+    views::tablo::meters::{self, Snap},
 };
 
 use super::{
     StatsView,
+    calendar::{SHADES, shades},
     chart::hour_name,
-    data::{self, Group, GroupRow, Pace, Period, Rank, RatioLine, Records, Span, WeekHours},
-    ui::{Skin, bubble, em, segmented, stat_row},
+    data::{self, Pace, Period, RatioLine, Records, Span, WeekHours},
+    ui::{Skin, bubble, em, stat_row},
 };
 
 pub fn short_date(date: NaiveDate) -> String {
@@ -146,7 +142,7 @@ fn record_rows(
         rows.push((
             match flow {
                 _ if r.streak < r.longest_streak && r.streak > 0 => {
-                    L("Longest streak", "Самая длинная серия")
+                    L("Best streak", "Лучшая серия")
                 }
                 Flow::Down => L("Download streak", "Серия загрузок"),
                 _ => L("Seeding streak", "Серия раздач"),
@@ -157,7 +153,7 @@ fn record_rows(
     }
     if let Some(b) = r.peers.filter(|_| !alone) {
         rows.push((
-            L("Most peers at once", "Больше всего пиров сразу"),
+            L("Peers at once", "Пиров сразу"),
             b.value.to_string(),
             format::day(b.date),
         ));
@@ -376,8 +372,12 @@ fn lines(l: Lines, skin: &Skin) -> Div {
         .w(em(10.5, 4.9))
         .h_full()
         .flex_shrink_0();
-    for (text, at) in [(&l.top, 0.), (&l.bottom, 1.)] {
-        if let Some(text) = text.clone().filter(|_| clear(at)) {
+    let level = l.level.filter(|v| (l.lo..=l.hi).contains(v)).map(|v| format!("{v}×"));
+    let level_at = l.level.map_or(0., |v| l.at(v));
+    for (text, at) in [(&l.top, 0.), (&level, level_at), (&l.bottom, 1.)] {
+        // The rule's own number gives way to the axis's end too.
+        let free = clear(at) && (at == 1. || (1. - at) >= room);
+        if let Some(text) = text.clone().filter(|_| free) {
             gutter = gutter.child(label(text, at, p.text_3));
         }
     }
@@ -503,10 +503,8 @@ pub fn ratio(line: &RatioLine, span: Span, skin: &Skin) -> Div {
         format!("{} {since}", L("steady", "без изменений"))
     };
     let color = if change >= 0.05 { skin.accent } else { p.text_2 };
-    let lo = points.iter().map(|p| p.1).fold(f64::INFINITY, f64::min);
-    let hi = points.iter().map(|p| p.1).fold(0., f64::max);
-    let pad = ((hi - lo) * 0.15).max(hi * 0.04).max(0.02);
-    let (lo, hi) = ((lo - pad).max(0.), hi + pad);
+    // From nothing: a fall of a tenth has to look like a tenth.
+    let hi = points.iter().map(|p| p.1).fold(0., f64::max).max(0.1) * 1.12;
     skin.panel()
         .child(skin.head(title, caption, Some(note(said, color))))
         .child(lines(
@@ -514,15 +512,15 @@ pub fn ratio(line: &RatioLine, span: Span, skin: &Skin) -> Div {
                 curves: vec![Curve {
                     points,
                     color: skin.accent,
-                    fill: Some(skin.accent.opacity(if p.dark { 0.12 } else { 0.08 })),
+                    fill: None,
                     width: 2.,
                     end: format::ratio(now),
                     end_color: p.text,
                 }],
                 level: Some(1.),
-                top: Some(format::ratio(hi)),
-                bottom: Some(format::ratio(lo)),
-                lo,
+                top: None,
+                bottom: Some("0".into()),
+                lo: 0.,
                 hi,
                 from: if today {
                     "00:00".into()
@@ -670,7 +668,7 @@ pub struct HoursArgs {
 
 /// The column of the weekdays' names, and the least height of the week's grid.
 const DAY_COL: f32 = 30.;
-const GRID_H: f32 = 148.;
+const GRID_H: f32 = 104.;
 
 /// Monday first: 0 is Monday.
 fn weekday_name(wd: usize) -> &'static str {
@@ -680,9 +678,9 @@ fn weekday_name(wd: usize) -> &'static str {
 pub fn hours(a: HoursArgs, skin: &Skin, cx: &mut Context<StatsView>) -> Div {
     let p = &skin.p;
     let week = a.week;
-    let max = week.max();
     let ink = skin.ink(a.flow);
     let (off, lit_ink) = (skin.off(), p.text);
+    let steps = data::hour_steps(&week);
     let hover = a.hover.filter(|_| !a.modal);
     let lit = if a.modal { 0. } else { a.lit };
     let last = a.last.filter(|_| lit > 0.);
@@ -701,24 +699,18 @@ pub fn hours(a: HoursArgs, skin: &Skin, cx: &mut Context<StatsView>) -> Div {
     });
     // The busiest hour is worth a word once every weekday has had its turn.
     let busiest = if known > 0 && week.known.contains(&0) {
-        Some(note(
-            L("fills in over a week", "заполнится за неделю").into(),
-            p.text_3,
-        ))
+        L("fills in over a week", "заполнится за неделю").to_owned()
     } else {
-        week.busiest().map(|(wd, hr)| {
-            note(
-                format!(
-                    "{} {}, {}",
-                    L("busiest", "чаще всего"),
-                    weekday_name(wd),
-                    hour_name(hr)
-                ),
-                p.text_2,
+        week.busiest().map_or_else(String::new, |(wd, hr)| {
+            format!(
+                "{} {}, {}",
+                L("busiest", "чаще всего"),
+                weekday_name(wd),
+                hour_name(hr)
             )
         })
     };
-    let head = skin.head(title, caption, busiest);
+    let head = skin.head(title, caption, None);
     if known == 0 {
         return skin.panel().child(head).child(skin.empty(L(
             "The hours are kept from this version on: the map fills in as the days go by.",
@@ -744,25 +736,10 @@ pub fn hours(a: HoursArgs, skin: &Skin, cx: &mut Context<StatsView>) -> Div {
                 };
                 for (hr, &v) in row.iter().enumerate() {
                     let (x0, x1) = meters::span(snap, left, w, hr, 24, 3.);
-                    let mut c = if v <= 0. || max <= 0. {
-                        off
-                    } else {
-                        // Five steps by share of the busiest hour; the faintest still reads
-                        // apart from an hour without traffic.
-                        let f = v / max;
-                        let a = if f <= 0.2 {
-                            0.24
-                        } else if f <= 0.4 {
-                            0.4
-                        } else if f <= 0.6 {
-                            0.57
-                        } else if f <= 0.8 {
-                            0.76
-                        } else {
-                            0.96
-                        };
-                        ink.opacity(ink.a * a)
-                    };
+                    // The calendar's shades, by an hour's place among the busy ones: one night
+                    // of a big download does not bleach the rest of the week.
+                    let step = steps.iter().filter(|s| v >= **s).count();
+                    let mut c = if step == 0 { off } else { ink.opacity(ink.a * SHADES[step - 1]) };
                     // The hour's row and column stay; the rest dims as the highlight fades in.
                     if last.is_some_and(|(hw, hh)| hw != wd && hh != hr) {
                         c = c.opacity(1. - 0.45 * lit);
@@ -883,413 +860,27 @@ pub fn hours(a: HoursArgs, skin: &Skin, cx: &mut Context<StatsView>) -> Div {
                 format!("{} {what}", format::bytes(week.cells[wd][hr] as u64))
             })
     });
-    skin.panel().child(head).child(
-        div()
-            .relative()
-            .mt(px(4.))
-            .flex_1()
-            .flex()
-            .flex_col()
-            .child(
-                div()
-                    .flex_1()
-                    .min_h(px(GRID_H))
-                    .flex()
-                    .child(days)
-                    .child(grid),
-            )
-            .child(hours_row)
-            .children(bubble),
-    )
-}
-
-// ---- the torrents ----------------------------------------------------------------------------
-
-fn rank_value(rank: Rank, v: f64) -> String {
-    match rank {
-        Rank::Uploaded | Rank::Downloaded => format::bytes(v as u64),
-        Rank::Ratio => format::ratio(v),
-        Rank::Seeding => format::duration(v as u64),
-    }
-}
-
-/// A name that may not fit: cut with an ellipsis, whole in a tooltip.
-fn long_name(id: String, name: String, color: Hsla) -> impl gpui_kit::IntoElement {
-    div()
-        .id(SharedString::from(id))
-        .min_w_0()
-        .overflow_hidden()
-        .text_ellipsis()
-        .whitespace_nowrap()
-        .text_color(color)
-        .child(name.clone())
-        .tooltip(tip(name))
-}
-
-/// The rows of the top torrents that stand beside the week's map; up to `FEW` torrents have
-/// the room for a line about themselves each.
-const TOP: usize = 7;
-const FEW: usize = 4;
-
-/// What a torrent of a short list says under its name: what the ranking does not.
-fn about(t: &Torrent, rank: Rank, flow: Flow) -> String {
-    if flow == Flow::Down {
-        return match t.finished_unix.filter(|_| t.finished) {
-            Some(at) => format!(
-                "{} {}",
-                L("finished", "скачан"),
-                short_date(format::local(at).date_naive())
-            ),
-            None if t.finished => L("finished", "скачан").to_owned(),
-            None => format!(
-                "{} {}",
-                format::percent(t.progress_bytes as f64 / t.selected_bytes.max(1) as f64),
-                L("done", "готово")
-            ),
-        };
-    }
-    let mut parts = Vec::new();
-    if rank != Rank::Uploaded {
-        parts.push(format!(
-            "{} {}",
-            L("sent", "отдано"),
-            format::bytes(t.uploaded_bytes)
-        ));
-    }
-    if rank != Rank::Ratio {
-        parts.push(format!(
-            "{} {}",
-            L("ratio", "рейтинг"),
-            format::ratio(crate::present::copies(t))
-        ));
-    }
-    if rank != Rank::Seeding && t.seeding_secs > 0 {
-        parts.push(format!(
-            "{} {}",
-            L("seeding for", "раздаётся"),
-            format::duration(t.seeding_secs)
-        ));
-    }
-    parts.join(" · ")
-}
-
-/// `roomy`: the panel has the width for its switch and a caption.
-pub fn top(
-    torrents: &[Torrent],
-    rank: Rank,
-    flow: Flow,
-    roomy: bool,
-    skin: &Skin,
-    window: &mut Window,
-    cx: &mut Context<StatsView>,
-) -> Div {
-    let p = &skin.p;
-    let ranks = Rank::of(flow);
-    let on = ranks.iter().position(|r| *r == rank).unwrap_or(0);
-    let rank = ranks[on];
-    let ranked = data::top(torrents, rank, TOP);
-    let max = ranked.first().map_or(1., |(_, v)| *v);
-    let tabs = (ranks.len() > 1).then(|| {
-        segmented(
-            "stats-rank",
-            ranks.iter().map(|r| r.label()).collect(),
-            on,
-            true,
-            skin,
-            window,
-            cx,
-            |this, i, cx| this.set_rank(ranks[i], cx),
-        )
-    });
-    let title = match flow {
-        Flow::All => L("Torrents", "Торренты"),
-        Flow::Up => L("Top uploads", "Лучшие раздачи"),
-        Flow::Down => L("Biggest downloads", "Самые большие загрузки"),
-    };
-    let color = skin.ink(if rank == Rank::Downloaded {
-        Flow::Down
-    } else {
-        Flow::Up
-    });
-    let few = ranked.len() <= FEW;
-    let many = ranked.len() >= TOP - 1;
-    let empty = ranked.is_empty().then(|| {
-        skin.empty(match rank {
-            Rank::Seeding => L("Nothing has seeded yet.", "Пока ничего не раздавалось."),
-            Rank::Downloaded => L(
-                "None of the torrents in the list was downloaded here.",
-                "Среди торрентов в списке скачанных здесь нет.",
-            ),
-            _ => L("No uploads yet.", "Пока ничего не отдано."),
-        })
-    });
-    let rows = ranked.into_iter().map(|(t, v)| {
-        let (dot, _) = p.accent(t.kind);
-        let dot = if skin.classic {
-            dot
-        } else if t.kind == Kind::Air {
-            skin.air
-        } else {
-            skin.intake
-        };
-        let name = long_name(
-            format!("stats-top-{}", t.info_hash),
-            t.name.clone(),
-            p.text,
-        );
-        div()
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .min_h(px(if few { 38. } else { 24. }))
-            .text_size(theme::fs(12.))
-            // The dot tells the network: without Air there is one, and downloads have one.
-            .when(skin.split && rank != Rank::Downloaded, |d| {
-                d.child(div().size(px(7.)).rounded_full().flex_shrink_0().bg(dot))
-            })
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .child(div().min_w_0().flex().child(name))
-                    .when(few, |d| {
-                        d.child(
-                            div()
-                                .text_size(theme::fs(11.))
-                                .text_color(p.text_3)
-                                .whitespace_nowrap()
-                                .overflow_hidden()
-                                .text_ellipsis()
-                                .child(about(t, rank, flow)),
-                        )
-                    }),
-            )
-            .child(meters::meter((v / max) as f32, 5., color, p.piece_miss).w(px(96.)))
-            .child(
-                skin.tnum()
-                    .min_w(em(12., 5.3))
-                    .text_right()
-                    .whitespace_nowrap()
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(p.text)
-                    .child(rank_value(rank, v)),
-            )
-    });
     skin.panel()
-        .child(skin.head(
-            title,
-            // Beside the switch the words go when they would be cut.
-            (roomy || tabs.is_none()).then(|| L("all time", "за всё время").into()),
-            tabs,
-        ))
+        .child(head)
         .child(
             div()
+                .relative()
+                .mt(px(4.))
                 .flex_1()
                 .flex()
                 .flex_col()
-                .gap(px(2.))
-                // A full list spreads over the height it shares with the week's map.
-                .when(many, |d| d.justify_between())
-                .children(empty)
-                .children(rows),
-        )
-}
-
-// ---- the categories and trackers ---------------------------------------------------------------
-
-/// The rows a list of categories or trackers shows; the rest are added up in a line.
-const GROUPS: usize = 6;
-
-/// The categories and the trackers side by side, each with what its torrents moved. A list of
-/// one says nothing the totals do not: it is left out, and so is the whole panel without any.
-pub fn places(torrents: &[Torrent], flow: Flow, skin: &Skin) -> Option<Div> {
-    let lists: Vec<(Group, Vec<GroupRow>)> = Group::ALL
-        .into_iter()
-        .map(|by| (by, data::groups(torrents, by, flow)))
-        .filter(|(_, rows)| rows.len() > 1)
-        .collect();
-    let title = match lists.as_slice() {
-        [] => return None,
-        [(Group::Category, _)] => L("By category", "По категориям"),
-        [(Group::Tracker, _)] => L("By tracker", "По трекерам"),
-        _ => L("By category and tracker", "По категориям и трекерам"),
-    };
-    let caption = match flow {
-        Flow::All => L(
-            "sent and received in all by the torrents in the list",
-            "отдано и скачано за всё время торрентами из списка",
-        ),
-        Flow::Up => L(
-            "sent in all by the torrents in the list",
-            "отдано за всё время торрентами из списка",
-        ),
-        Flow::Down => L(
-            "received in all by the torrents in the list",
-            "скачано за всё время торрентами из списка",
-        ),
-    };
-    let both = lists.len() > 1;
-    Some(
-        skin.panel()
-            .flex_1()
-            .min_w_0()
-            .child(skin.head(title, Some(caption.into()), None))
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap_x(px(32.))
-                    .gap_y(px(10.))
-                    .children(
-                        lists
-                            .into_iter()
-                            .map(|(by, rows)| group_list(by, rows, flow, both, skin)),
-                    ),
-            ),
-    )
-}
-
-/// A bar of what was sent and what was received, one after the other.
-fn two_tone(shares: [f32; 2], colors: [Hsla; 2], miss: Hsla) -> impl gpui_kit::IntoElement {
-    canvas(
-        |_, _, _| {},
-        move |b, (), window, _| {
-            let snap = Snap::new(window);
-            let (x, w) = (b.origin.x.as_f32(), b.size.width.as_f32());
-            let (y0, y1) = (
-                b.origin.y.as_f32(),
-                b.origin.y.as_f32() + b.size.height.as_f32(),
-            );
-            let r = (y1 - y0) / 2.;
-            snap.rect(window, [x, y0, x + w, y1], [r; 4], miss);
-            let mid = x + w * shares[0];
-            let end = mid + w * shares[1];
-            let cut = |on: bool| if on { 0. } else { r };
-            let (first, second) = (shares[0] > 0., shares[1] > 0.);
-            if first {
-                let c = cut(second);
-                snap.rect(window, [x, y0, mid, y1], [r, c, c, r], colors[0]);
-            }
-            if second {
-                let c = cut(first);
-                // A hair of the track between the two.
-                let from = if first { mid + snap.one() } else { mid };
-                snap.rect(window, [from, y0, end, y1], [c, r, r, c], colors[1]);
-            }
-        },
-    )
-    .h(px(5.))
-}
-
-fn group_list(by: Group, rows: Vec<GroupRow>, flow: Flow, both: bool, skin: &Skin) -> Div {
-    let p = &skin.p;
-    let value = |r: &GroupRow| flow.of(r.up, r.down);
-    let max = rows.iter().map(value).max().unwrap_or(0).max(1) as f32;
-    let name = |r: &GroupRow| {
-        r.name.clone().unwrap_or_else(|| match by {
-            Group::Category => L("No category", "Без категории").to_owned(),
-            Group::Tracker => L("No tracker (DHT)", "Без трекера (DHT)").to_owned(),
-        })
-    };
-    let colors = [skin.accent, if flow == Flow::All { skin.intake } else { skin.ink(flow) }];
-    let size = |text: String, w: f32| {
-        skin.tnum()
-            .min_w(em(12., w))
-            .flex_shrink_0()
-            .text_right()
-            .whitespace_nowrap()
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(p.text)
-            .child(text)
-    };
-    let rest = rows.get(GROUPS..).unwrap_or_default();
-    let rest = (!rest.is_empty()).then(|| {
-        let sum: u64 = rest.iter().map(value).sum();
-        div()
-            .mt(px(4.))
-            .text_size(theme::fs(11.5))
-            .text_color(p.text_3)
-            .child(format!(
-                "{} {} · {}",
-                L("and", "и ещё"),
-                rest.len(),
-                format::bytes(sum)
-            ))
-    });
-    div()
-        .flex()
-        .flex_col()
-        .flex_1()
-        .flex_basis(px(340.))
-        .min_w(px(300.))
-        .when(both, |d| {
-            d.child(
-                div()
-                    .mt(px(2.))
-                    .text_size(theme::fs(11.))
-                    .text_color(p.text_3)
-                    .child(by.label()),
-            )
-        })
-        .children(rows.iter().take(GROUPS).enumerate().map(|(i, r)| {
-            div()
-                .mt(px(4.))
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .min_h(px(22.))
-                .text_size(theme::fs(12.))
                 .child(
                     div()
-                        .min_w_0()
+                        .flex_1()
+                        .min_h(px(GRID_H))
                         .flex()
-                        .gap(px(6.))
-                        // Alone the list is as wide as the page: the names keep to a column, so
-                        // the bars start near them. Side by side they come before the bars.
-                        .map(|d| {
-                            if both {
-                                d.flex_grow(1.5).flex_shrink(1.).flex_basis(px(0.))
-                            } else {
-                                d.w(px(220.))
-                            }
-                        })
-                        .child(long_name(
-                            format!("stats-group-{by:?}-{i}"),
-                            name(r),
-                            if r.name.is_some() { p.text } else { p.text_2 },
-                        ))
-                        .child(
-                            div()
-                                .flex_shrink_0()
-                                .text_color(p.text_3)
-                                .child(r.torrents.to_string()),
-                        ),
+                        .child(days)
+                        .child(grid),
                 )
-                .child(
-                    div().flex_1().min_w(px(60.)).child(two_tone(
-                        match flow {
-                            Flow::Down => [0., r.down as f32 / max],
-                            Flow::Up => [r.up as f32 / max, 0.],
-                            Flow::All => [r.up as f32 / max, r.down as f32 / max],
-                        },
-                        colors,
-                        p.piece_miss,
-                    )),
-                )
-                .map(|d| match flow {
-                    Flow::All => d.child(
-                        div()
-                            .flex()
-                            .flex_shrink_0()
-                            .child(size(format!("↑ {}", format::bytes(r.up)), 5.7))
-                            .child(size(format!("↓ {}", format::bytes(r.down)), 6.3)),
-                    ),
-                    _ => d.child(size(format::bytes(value(r)), 5.3)),
-                })
-        }))
-        .children(rest)
+                .child(hours_row)
+                .children(bubble),
+        )
+        .child(shades(busiest, ink, skin).mt(px(4.)))
 }
 
 #[cfg(test)]

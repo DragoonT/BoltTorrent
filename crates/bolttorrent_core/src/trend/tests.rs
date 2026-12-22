@@ -387,6 +387,90 @@ fn a_download_left_out_of_a_step_is_not_called_idle() {
     assert_eq!((fast.hours[22], fast.at_least), (16, false), "four others in a step leave it room");
 }
 
+/// The local noon of a day.
+fn noon(y: i32, m: u32, d: u32) -> u64 {
+    Local.with_ymd_and_hms(y, m, d, 12, 0, 0).unwrap().timestamp() as u64
+}
+
+#[test]
+fn a_month_keeps_its_best_after_its_days_are_gone() {
+    let mut t = Trend::default();
+    for i in 0..30u64 {
+        let hash = format!("{i:040x}");
+        t.count_month(&hash, &format!("t{i}"), 7, noon(2026, 9, 3), (i + 1) * 1024);
+        t.count_month(&hash, &format!("t{i}"), 7, noon(2026, 11, 30), (30 - i) * 1024);
+    }
+    t.count_month("late", "late", 9, noon(2026, 12, 1), 5 * 1024);
+    // The torrent is removed: what it gave stays told.
+    t.take(&format!("{:040x}", 29));
+    let t = saved(&saved(&t));
+    let all = t.months();
+    let named = |m: &MonthGiven| m.best.iter().map(|g| g.name.clone()).collect::<Vec<_>>();
+    assert_eq!(all.iter().map(|m| (m.year, m.month)).collect::<Vec<_>>(), [(2026, 9), (2026, 11), (2026, 12)]);
+    assert_eq!(named(&all[0]), ["t29", "t28", "t27", "t26", "t25"]);
+    assert_eq!(named(&all[1]), ["t0", "t1", "t2", "t3", "t4"]);
+    assert_eq!(all[0].up, 465 * 1024, "the sum is of all of them");
+    assert_eq!((all[0].best[0].up, all[0].best[0].size), (30 * 1024, 7));
+    assert_eq!(t.months.clone().doc()[0]["rest"], serde_json::json!({}), "only the best are left");
+
+    // The last of the month before is still counted: a clock that was set back finds it whole,
+    // and one that was not among the best yet can come to be.
+    let mut t = t;
+    let last = format!("{:040x}", 29);
+    t.count_month(&last, "t29", 7, noon(2026, 11, 30), 40 * 1024);
+    assert_eq!(t.months()[1].best[0].name, "t29");
+    assert_eq!(t.months()[1].best[0].up, 41 * 1024);
+}
+
+#[test]
+fn three_years_of_months_are_kept() {
+    let mut t = Trend::default();
+    for i in 0..40u32 {
+        t.count_month("a", "a", 1, noon(2023 + (i / 12) as i32, i % 12 + 1, 1), 1);
+    }
+    let all = saved(&t).months();
+    assert_eq!(all.len(), 36);
+    assert_eq!((all[0].year, all[0].month), (2023, 5));
+}
+
+/// A file of an older build has the days and no months: they are made of the days, once.
+#[test]
+fn the_first_months_are_made_of_the_days() {
+    let seed: Seed = serde_json::from_str(
+        r#"{"info_hash":"abcd","name":"Release","total_bytes":10,"folder":"Rel","torrent_file":"x","added_unix":1,"uploaded_total":5,"paused":false}"#,
+    )
+    .unwrap();
+    let mut t = Trend::default();
+    t.count_day("abcd", noon(2026, 11, 29), 3 * 1024);
+    t.count_day("abcd", noon(2026, 12, 2), 4 * 1024);
+    t.keep_only(std::slice::from_ref(&seed));
+    let months = t.months();
+    assert_eq!(months.iter().map(|m| (m.month, m.up)).collect::<Vec<_>>(), [(11, 3 * 1024), (12, 4 * 1024)]);
+    assert_eq!(months[0].best[0].name, "Release");
+    let mut again = saved(&t);
+    again.keep_only(&[seed]);
+    assert_eq!(again.months(), months, "not a second time");
+}
+
+#[test]
+fn what_was_given_in_the_last_days_counts_from_midnight() {
+    let mut t = Trend::default();
+    let now = noon(2026, 12, 22);
+    t.count_day("a", now, 1);
+    t.count_day("a", noon(2026, 12, 16), 2);
+    t.count_day("a", noon(2026, 12, 15), 4);
+    t.count_day("b", noon(2026, 11, 23), 8);
+    t.count_day("b", noon(2026, 11, 22), 16);
+    let of = |days: u64| {
+        let mut v: Vec<_> = t.given(days, now).by.into_iter().collect();
+        v.sort();
+        v
+    };
+    assert_eq!(of(1), [("a".to_owned(), 1)]);
+    assert_eq!(of(7), [("a".to_owned(), 3)]);
+    assert_eq!(of(30), [("a".to_owned(), 7), ("b".to_owned(), 8)]);
+}
+
 /// The first start with a history: the hours counted before fill the week and the month.
 #[test]
 fn the_hours_of_the_daily_totals_fill_the_first_history() {

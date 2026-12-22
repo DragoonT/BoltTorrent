@@ -195,6 +195,7 @@ impl State {
             }
         }
         self.make_days(&life);
+        self.make_months();
     }
 
     /// The half hour by ten seconds: when each begins, and its speeds up, of Air, and down.
@@ -258,6 +259,62 @@ impl State {
                 self.trend.count_day(&t.info_hash, at, up);
             }
         }
+    }
+
+    /// What each torrent gave by the month and in the last days: the daily totals of the
+    /// statistics, shared out. The months before the last have a torrent that is gone since.
+    fn make_months(&mut self) {
+        let mut who: Vec<(String, String, u64, f64, u64)> = self
+            .torrents
+            .iter()
+            .filter(|t| t.t.uploaded_bytes > 0)
+            .map(|t| {
+                let t = &t.t;
+                let gave = (t.uploaded_bytes as f64).sqrt();
+                (t.info_hash.clone(), t.name.clone(), t.total_bytes, gave, t.added_unix)
+            })
+            .collect();
+        who.push(("0".repeat(40), "Tears of Steel 4K".into(), 6_700_000_000, 60_000., 0));
+        let gone = who.len() - 1;
+        let today = crate::clock::local().date_naive();
+        let mut given: [std::collections::HashMap<String, u64>; 3] = Default::default();
+        for day in &self.days {
+            let Some((date, at)) = crate::format::parse_ymd(&day.date)
+                .and_then(|d| Some((d, d.and_hms_opt(12, 0, 0)?)))
+                .and_then(|(d, t)| {
+                    let at = chrono::TimeZone::from_local_datetime(&chrono::Local, &t).earliest()?;
+                    Some((d, at.timestamp() as u64))
+                })
+            else {
+                continue;
+            };
+            let ago = (today - date).num_days();
+            let turn = u64::from(date.month()) * 31 + u64::from(date.day()) / 8;
+            let parts: Vec<f64> = who
+                .iter()
+                .enumerate()
+                .map(|(i, w)| {
+                    // Most of the demo's torrents came lately: before them it was the others.
+                    let there = if i == gone { ago > 45 } else { w.4 <= at || i % 3 == 0 };
+                    if there { w.3 * (0.4 + 1.6 * chance(turn, 500 + i as u64)) } else { 0. }
+                })
+                .collect();
+            let all: f64 = parts.iter().sum::<f64>().max(1.);
+            for (w, part) in who.iter().zip(parts).filter(|(_, part)| *part > 0.) {
+                let up = (day.up as f64 * part / all) as u64;
+                self.trend.count_month(&w.0, &w.1, w.2, at, up);
+                for (days, by) in [1, 7, 30].into_iter().zip(&mut given) {
+                    if ago < days && up > 0 {
+                        *by.entry(w.0.clone()).or_default() += up;
+                    }
+                }
+            }
+        }
+        self.given = given.map(|by| bolttorrent_core::GivenDays { by, since_unix: Some(0) });
+    }
+
+    pub(super) fn given_by(&self) -> crate::api::GivenBy {
+        crate::api::GivenBy { days: self.given.clone(), months: self.trend.months() }
     }
 
     /// The second that just passed, as the engine counts it.

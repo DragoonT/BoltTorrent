@@ -1149,6 +1149,8 @@ struct State {
     hist: HistF,
     /// The longer spans of the chart (`demo_trend.rs`).
     trend: bolttorrent_core::trend::Trend,
+    /// What each torrent gave in the last 1, 7 and 30 days.
+    given: [bolttorrent_core::GivenDays; 3],
     /// How full the disks are (`demo_full.rs`).
     disks: full::Disks,
     log: Vec<EngineEvent>,
@@ -1248,6 +1250,7 @@ impl State {
                 disk: Vec::new(),
             },
             trend: Default::default(),
+            given: Default::default(),
             disks: Default::default(),
             log: Vec::new(),
             events_rev: 1,
@@ -4227,6 +4230,7 @@ impl Backend for DemoBackend {
             Ok(DailyHistory {
                 days: s.days.clone(),
                 archive: Default::default(),
+                given: s.given_by(),
             })
         })
     }

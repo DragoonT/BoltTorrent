@@ -63,6 +63,12 @@ items into the signed update file. -->
 - Share a folder or a file with a friend by link. Choose it in “Create .torrent” or drop it on the window, press
   Enter, and copy the link: there is nothing else to fill in. The form for a tracker is next to it, and the window
   opens on the one you used last.
+- Month in review, in Statistics: how much you sent and received in the month and how that compares with the month
+  before, the torrent that gave the most and how many full copies that makes, and the busiest day. Earlier months
+  are in the menu beside it. “Picture” draws the month as an image to copy or save. The torrent's name is on it
+  only if you tick it.
+- Report a problem without giving yourself away: the technical page of the log has “Copy for a report”. It copies the
+  version, your system and the last 200 lines ready for GitHub, without names of torrents, addresses and folders.
 
 ### Easier
 
@@ -197,6 +203,16 @@ items into the signed update file. -->
   when the torrent is ready, unless it is private.
 - While you drag files over the window, it says how many torrents you are adding. This works over the open add dialog
   too, and “Create .torrent” takes a folder dropped on it.
+- Statistics starts with what you look for: how much, on which days, and which torrents give the most. That list
+  follows the period you picked (today, 7 or 30 days), can go by category or tracker, and a click opens the torrent.
+- The hours of the week show when you usually exchange: one big night no longer pales all the others, and an hour
+  without traffic is gray. The ratio line starts from zero, so a small dip looks small.
+- The log opens on events by the day. Show only downloading, seeding or problems, or one torrent; click an
+  entry to open its torrent. What happened several times in a day is one line, and so is a tracker that failed
+  for several torrents. “Clear all” is no longer the loudest button there.
+- What to fix: only the first way out is a bright button, and “Hide” shows under the pointer.
+- The list of a qBittorrent on another computer looks like your own: the state's icon stands before the name, and
+  what is not there is empty instead of a dash. A wrong password says where the right one is set.
 
 ### Fixed
 
@@ -223,6 +239,7 @@ items into the signed update file. -->
 - A long file name in the add dialog takes one line and keeps its end, so the episode number stays in sight.
 - When a .torrent can't be created, the reason is said in your language.
 - The list no longer shows through the area for dropped files.
+- The big figures of the Statistics window of its own are set as in the main window.
 
 ## 2.6.0 — 2026-12-22
 

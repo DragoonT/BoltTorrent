@@ -54,6 +54,16 @@ impl Services {
         self.state.engine.received(hash)
     }
 
+    /// What the torrents gave by the calendar month, oldest first.
+    pub fn months(&self) -> Vec<bolttorrent_core::MonthGiven> {
+        self.state.engine.months()
+    }
+
+    /// What each torrent gave in the last `days` days, today among them (30 at most).
+    pub fn given(&self, days: u64) -> bolttorrent_core::GivenDays {
+        self.state.engine.given(days)
+    }
+
     pub fn minutes(&self, hash: &str) -> Vec<u64> {
         self.state.engine.minutes(hash)
     }

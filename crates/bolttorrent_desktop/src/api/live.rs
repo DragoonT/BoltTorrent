@@ -201,6 +201,10 @@ impl Backend for LiveBackend {
                     })
                     .collect(),
                 archive,
+                given: GivenBy {
+                    days: [1, 7, 30].map(|days| s.given(days)),
+                    months: s.months(),
+                },
             })
         })
     }

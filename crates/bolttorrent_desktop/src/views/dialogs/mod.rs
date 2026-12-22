@@ -16,7 +16,9 @@ pub mod health;
 pub mod links;
 pub mod lock;
 pub mod logs;
+pub mod logs_events;
 pub mod logs_peers;
+pub mod logs_report;
 pub mod quick;
 pub mod remove;
 pub mod replace_trackers;
@@ -316,38 +318,6 @@ pub fn clear_row(
             model.update(cx, |m, cx| run(m, cx));
         }
     })
-}
-
-/// «Очистить всё» of a journal: asks `question` first, with what clearing does and does not do
-/// (`text`), then `run` clears the rows that were shown when the button was drawn (new ones
-/// that come while the question is open stay).
-pub fn clear_all(
-    id: &'static str,
-    label: &'static str,
-    question: &'static str,
-    text: &'static str,
-    model: Entity<AppModel>,
-    run: crate::model::ToastRun,
-    p: &Palette,
-) -> Stateful<Div> {
-    use crate::views::session_ctl::{Confirm, ask};
-
-    btn(id, Btn::Caution, Size::Sm, Some(glyph::DELETE), label, false, p).on_click(
-        move |_, _, cx| {
-            let run = run.clone();
-            model.update(cx, |m, cx| {
-                let question = Confirm {
-                    title: question.into(),
-                    text: text.into(),
-                    ok: L("Clear", "Очистить").into(),
-                    danger: true,
-                    other: None,
-                    run,
-                };
-                ask(m, question, cx);
-            });
-        },
-    )
 }
 
 /// An icon button `visual` px to the eye on a `hit` px target: the target grows into the free

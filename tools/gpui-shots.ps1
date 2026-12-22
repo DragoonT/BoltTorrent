@@ -301,6 +301,9 @@ $views = [ordered]@{
     "stats-firstday" = "open=stats&scenario=firstday&theme=light"
     # The pointer on a column of the chart and on an hour of the week's map.
     "stats-hover"    = "open=stats&theme=dark&stats-hover=26,6,21"
+    # «Итоги месяца» as a picture to share.
+    "month-picture"         = "open=month&theme=dark"
+    "classic-month-picture" = "look=classic&theme=light&open=month"
     "classic-stats-hover" = "look=classic&theme=light&open=stats&stats-period=12m&stats-hover=9,3,9"
     "classic-settings" = "mode=intake&look=classic&theme=dark&open=settings"
     # Commands for many torrents at once: "Add links", the bulk edit, the event journal.
