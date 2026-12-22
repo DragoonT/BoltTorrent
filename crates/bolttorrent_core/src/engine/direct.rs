@@ -130,6 +130,15 @@ impl Directs {
     }
 }
 
+impl Shared {
+    /// Writes the list on a thread of its own: a flush waits for the disk, and a slow one must not
+    /// hold the engine up. Whoever writes takes the list as it is then, so the last one is right.
+    fn save_directs(self: &Arc<Self>) -> JoinHandle<()> {
+        let sh = self.clone();
+        tokio::task::spawn_blocking(move || sh.directs.save_logged())
+    }
+}
+
 /// How a try to get the file ended, when it did not get it.
 struct Failed {
     why: String,
@@ -384,7 +393,8 @@ impl Shared {
             if req.opts.add_to_top == Some(true) { list.insert(0, fresh) } else { list.push(fresh) }
             id
         };
-        if let Err(e) = self.directs.save() {
+        let sh = self.clone();
+        if let Err(e) = tokio::task::spawn_blocking(move || sh.directs.save()).await? {
             self.directs.list.lock().retain(|d| d.id != id);
             return Err(e);
         }
@@ -441,7 +451,7 @@ impl Shared {
 
     fn directs_changed(self: &Arc<Self>, changed: bool) {
         if changed {
-            self.directs.save_logged();
+            self.save_directs();
             self.run_directs();
             self.publish();
         }
@@ -763,6 +773,7 @@ impl Shared {
         for l in live {
             let _ = l.task.await;
         }
+        self.directs.save_logged();
     }
 
     /// One download from here to its end, a pause or an error; what fails for a while is asked
@@ -784,7 +795,7 @@ impl Shared {
             if !failed.again || tries >= direct::MOST_TRIES {
                 tracing::warn!("Direct download from {}: {}", self.directs.get(id).map(|d| d.host()).unwrap_or_default(), failed.why);
                 self.directs.edit(id, |d| d.error = Some(failed.why.clone()));
-                self.directs.save_logged();
+                let _ = self.save_directs().await;
                 self.direct_event(EventKind::TorrentError, id, &failed.why);
                 self.publish();
                 return;
@@ -801,7 +812,7 @@ impl Shared {
     }
 
     /// Asks for what is missing and writes it down.
-    async fn try_direct(&self, id: &str, now: &Now, session: &Arc<Session>, stop: &CancellationToken) -> Result<Got, Failed> {
+    async fn try_direct(self: &Arc<Self>, id: &str, now: &Now, session: &Arc<Session>, stop: &CancellationToken) -> Result<Got, Failed> {
         let gone = session.cancellation_token().clone();
         let Some(mut d) = self.directs.get(id) else { return Ok(Got::Stopped) };
         let part = d.part();
@@ -867,7 +878,7 @@ impl Shared {
             (s.etag, s.modified) = (d.etag.clone(), d.modified.clone());
         });
         now.start(have, d.total);
-        self.directs.save_logged();
+        let _ = self.save_directs().await;
 
         let mut open = tokio::fs::OpenOptions::new();
         let mut file = open.create(true).write(true).truncate(false).open(&part).await.map_err(on_disk)?;
@@ -923,11 +934,11 @@ impl Shared {
     }
 
     /// Flushes the file, then saves how much of it is there.
-    async fn keep_direct(&self, id: &str, file: &mut tokio::io::BufWriter<tokio::fs::File>, have: u64) -> std::io::Result<()> {
+    async fn keep_direct(self: &Arc<Self>, id: &str, file: &mut tokio::io::BufWriter<tokio::fs::File>, have: u64) -> std::io::Result<()> {
         file.flush().await?;
         file.get_ref().sync_data().await?;
         self.directs.edit(id, |d| d.have = have);
-        self.directs.save_logged();
+        let _ = self.save_directs().await;
         Ok(())
     }
 
@@ -953,7 +964,7 @@ impl Shared {
             d.total = Some(d.have);
             (d.paused, d.forced) = (None, false);
         });
-        self.directs.save_logged();
+        let _ = self.save_directs().await;
         self.direct_event(EventKind::DownloadDone, id, "Download complete");
         self.run_directs();
         self.publish();
