@@ -1920,8 +1920,8 @@ impl ListView {
                         fit.words,
                     )
                     .tooltip(tip(L(
-                        "Find torrents through search plugins and indexers",
-                        "Найти торренты через плагины поиска и индексаторы",
+                        "Find a torrent on the web",
+                        "Найти торрент в интернете",
                     )))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.model.update(cx, |m, cx| m.open_search(true, cx))

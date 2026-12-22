@@ -15,8 +15,7 @@ use crate::{
     api::{Kind, PythonState},
     app::FindTorrent,
     i18n::{L, count},
-    present::engine_text,
-    theme::{self, Palette, glyph},
+    theme::{self, KeyStop as _, Palette, glyph},
     views::{
         dialogs::{
             Btn, DIALOG_EDGE, Frame, Size, btn, dialog, dialog_top, focus_later, glyph_el, tinted,
@@ -24,7 +23,7 @@ use crate::{
         },
         have::Have,
         popup,
-        rss::{empty_state, l2},
+        rss::{empty_state, l2, source_error},
         search_filter as sf,
     },
 };
@@ -193,12 +192,12 @@ impl SearchView {
         out = out.child(self.query_bar(query, window, p, cx));
         // Searches from last time are shown, but nothing would answer a new one: say why
         // «Найти» is grey, and how to get something to search with.
-        if !self.own_sources() && !self.archive() {
+        if !self.can_search() && !self.tabs.is_empty() {
             out = out.child(self.no_sources_note(p, cx));
         }
         out = out.children(self.tab_strip(p, cx));
         let Some(tab) = self.tabs.get(self.current) else {
-            return out.child(self.start_hint(p)).into_any_element();
+            return out.child(self.start_hint(p, cx)).into_any_element();
         };
         if tab.results.is_empty() {
             return out.child(self.nothing(query, p, cx)).into_any_element();
@@ -295,7 +294,7 @@ impl SearchView {
             let why: Vec<String> = t
                 .errors
                 .iter()
-                .map(|e| format!("{}: {}", source_name(&e.indexer), engine_text(&e.error)))
+                .map(|e| format!("{}: {}", source_name(&e.indexer), source_error(&e.error)))
                 .collect();
             return empty_state(
                 glyph::WARNING,
@@ -359,12 +358,15 @@ impl SearchView {
             let why: Vec<String> = t
                 .errors
                 .iter()
-                .map(|e| format!("{}: {}", source_name(&e.indexer), engine_text(&e.error)))
+                .map(|e| format!("{}: {}", source_name(&e.indexer), source_error(&e.error)))
                 .collect();
             div()
                 .id("sx-failed")
                 .debug_selector(|| "sx-failed".into())
                 .min_w_0()
+                .cursor_pointer()
+                .key_stop()
+                .on_click(cx.listener(|this, _, _, cx| this.open_plugins(cx)))
                 .flex()
                 .items_center()
                 .gap(px(6.))
@@ -389,13 +391,8 @@ impl SearchView {
             .children(failed);
         let mut out = vec![left.into_any_element()];
         out.push(
-            btn("sx-plugins", Btn::Quiet, Size::Md, Some(glyph::PUZZLE), L("Search plugins\u{2026}", "Поисковые плагины\u{2026}"), false, p)
+            btn("sx-where", Btn::Quiet, Size::Md, Some(glyph::GLOBE), L("Where to search\u{2026}", "Где искать\u{2026}"), false, p)
                 .on_click(cx.listener(|this, _, _, cx| this.open_plugins(cx)))
-                .into_any_element(),
-        );
-        out.push(
-            btn("sx-edit", Btn::Quiet, Size::Md, Some(glyph::SETTINGS), L("Indexers\u{2026}", "Индексаторы\u{2026}"), false, p)
-                .on_click(cx.listener(|this, _, _, cx| this.open_search_settings(cx)))
                 .into_any_element(),
         );
         out
@@ -423,12 +420,8 @@ impl SearchView {
                 "Все места поиска выключены, искать негде. Включите что-нибудь или добавьте своё.",
             )))
             .child(
-                btn("sx-none-plugins", Btn::Ghost, Size::Sm, Some(glyph::PUZZLE), L("Install plugins…", "Поставить плагины…"), false, p)
+                btn("sx-none-where", Btn::Ghost, Size::Sm, None, L("Where to search\u{2026}", "Где искать\u{2026}"), false, p)
                     .on_click(cx.listener(|this, _, _, cx| this.open_plugins(cx))),
-            )
-            .child(
-                btn("sx-none-indexer", Btn::Ghost, Size::Sm, Some(glyph::SETTINGS), L("Add an indexer…", "Добавить индексатор…"), false, p)
-                    .on_click(cx.listener(|this, _, _, cx| this.open_search_settings(cx))),
             )
     }
 
@@ -477,8 +470,9 @@ impl SearchView {
         )
     }
 
-    /// Before the first search: who will be asked.
-    fn start_hint(&self, p: &Palette) -> AnyElement {
+    /// Before the first search: who will be asked, a way to more of them, and what was looked for
+    /// before.
+    fn start_hint(&self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let mut names = self.enabled_indexers();
         if self.python_ok() {
             names.extend(self.enabled_plugins());
@@ -487,10 +481,23 @@ impl SearchView {
         if self.archive() {
             names.push(source_name(ARCHIVE).to_owned());
         }
+        if names.is_empty() {
+            let on = btn("sx-start-on", Btn::Primary, Size::Md, Some(glyph::GLOBE), L("Where to search\u{2026}", "Где искать\u{2026}"), false, p)
+                .on_click(cx.listener(|this, _, _, cx| this.open_plugins(cx)));
+            return empty_state(
+                glyph::FIND,
+                L("Nowhere to search", "Искать негде"),
+                L("Every source is off. Switch one on, or add your own.", "Все места поиска выключены. Включите что-нибудь или добавьте своё."),
+                Some(on.into_any_element()),
+                p,
+            )
+            .debug_selector(|| "sx-start-none".into())
+            .into_any_element();
+        }
         let text = if alone {
             L(
-                "Type a name and press Enter. We'll look in the Internet Archive: old films, music, books and programs. You can add your own sites below.",
-                "Введите название и нажмите Enter. Поищем в Архиве Интернета: старое кино, музыка, книги и программы. Свои сайты можно добавить внизу.",
+                "Type a name and press Enter. We'll look in the Internet Archive: old films, music, books and programs.",
+                "Введите название и нажмите Enter. Поищем в Архиве Интернета: старое кино, музыка, книги и программы.",
             )
             .to_owned()
         } else {
@@ -500,7 +507,49 @@ impl SearchView {
                 format!("Введите название и нажмите Enter. Поищем здесь: {names}."),
             )
         };
-        empty_state(glyph::FIND, L("What are you looking for?", "Что ищем?"), text, None, p)
+        let add = btn(
+            "sx-start-add",
+            Btn::Ghost,
+            Size::Md,
+            Some(glyph::ADD),
+            L("Add your own sites\u{2026}", "Добавить свои сайты\u{2026}"),
+            false,
+            p,
+        )
+        .on_click(cx.listener(|this, _, _, cx| this.open_plugins(cx)));
+        let hover = p.raise;
+        let recent = self.history.iter().take(5).enumerate().map(|(i, q)| {
+            let words = q.clone();
+            div()
+                .id(("sx-recent", i))
+                .debug_selector(move || format!("sx-recent-{i}"))
+                .px(px(10.))
+                .py(px(5.))
+                .rounded(theme::r(6.))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .cursor_pointer()
+                .key_stop()
+                .hover(move |s| s.bg(hover))
+                .text_size(theme::fs(13.))
+                .text_color(p.text_2)
+                .child(div().text_color(p.text_3).child(glyph_el(glyph::HISTORY, 14.)))
+                .child(sf::tab_label(q, 40))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.pending_text = Some(words.clone());
+                    this.focus_query = true;
+                    this.run(Some(words.clone()), cx);
+                }))
+        });
+        let under = div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(12.))
+            .when(alone, |d| d.child(add))
+            .when(!self.history.is_empty(), |d| d.child(div().flex().flex_col().children(recent)));
+        empty_state(glyph::FIND, L("What are you looking for?", "Что ищем?"), text, Some(under.into_any_element()), p)
             .debug_selector(move || if alone { "sx-start-archive".into() } else { "sx-start".into() })
             .into_any_element()
     }

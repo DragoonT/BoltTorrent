@@ -403,6 +403,41 @@ fn a_search_result_is_followed(cx: &mut TestAppContext) {
     assert!(w.read(|m| m.search_open), "one stays in the results");
 }
 
+/// «Где искать»: everything that is asked in one list, a press turns it; the Archive steps back for
+/// the others and comes when they are off, unless it was switched by hand.
+#[gpui_kit::test]
+fn every_source_has_a_switch_in_one_window(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    w.update_model(|m, cx| m.open_search(true, cx));
+    until_drawn(&mut w, "sx-where");
+    w.click_at("sx-where");
+    w.frames(3);
+    for id in ["src-archive", "src-p-0", "src-i-0", "src-add", "src-indexers"] {
+        assert!(w.drawn(id), "{id}");
+    }
+    let b = w.read(|m| m.backend());
+    let archive = || futures::executor::block_on(b.search_plugins(false)).unwrap().settings.archive;
+    let indexer = || futures::executor::block_on(b.indexers()).unwrap()[0].enabled;
+    assert_eq!(archive(), None);
+    w.click_at("src-i-0");
+    assert!(!indexer());
+    w.click_at("src-archive");
+    w.frames(2);
+    assert_eq!(archive(), Some(true), "the plugins are on: it was off, and is switched on");
+    w.click_at("src-i-0");
+    assert!(indexer());
+    // Adding a site: its ways are in a menu, the box for a link takes the caret.
+    w.click_at("src-add");
+    w.frames(3);
+    assert!(w.drawn("src-m-file") && w.drawn("src-m-list"));
+    w.click_at("src-m-link");
+    w.frames(3);
+    assert!(w.box_in_focus().is_some());
+    w.keys("escape escape");
+    w.frames(2);
+    assert!(w.read(|m| !m.plugins_open && m.search_open), "back in Search");
+}
+
 /// From the keyboard alone: an item, its menu, the page, Enter. And a rule that would take
 /// everything is not switched on by its switch: it opens and says why.
 #[gpui_kit::test]
@@ -434,4 +469,22 @@ fn a_rule_from_the_keyboard_and_one_too_wide(cx: &mut TestAppContext) {
     w.click_at("rr-on-0");
     w.frames(3);
     assert!(w.drawn("rr-save") && !kept(&mut w)[0].enabled, "it opens with the reason");
+}
+
+/// Every source switched off by hand: the window says so and leads to the switches.
+#[gpui_kit::test]
+fn with_every_source_off_search_leads_to_them(cx: &mut TestAppContext) {
+    let start = crate::model::StartOptions { indexers_none: true, ..Default::default() };
+    let mut w = super::open_with(cx, Look::Tablo, crate::api::demo::Scenario::Normal, Default::default(), start);
+    let b = w.read(|m| m.backend());
+    let s = crate::api::PluginSettings { archive: Some(false), ..Default::default() };
+    futures::executor::block_on(b.set_plugin_settings(s)).unwrap();
+    w.update_model(|m, cx| m.open_search(true, cx));
+    until_drawn(&mut w, "sx-start-none");
+    w.click_at("sx-start-on");
+    w.frames(3);
+    w.click_at("src-archive");
+    w.keys("escape");
+    w.frames(3);
+    assert!(w.drawn("sx-start-archive"), "switched on, it can be searched at once");
 }

@@ -39,6 +39,8 @@ items into the signed update file. -->
 - A feed that moved or got a new key no longer has to be added again: “Change the address…” keeps its items and rules.
 - RSS rules read as words: each says what it takes and when it last did, and has a switch. A rule opens on a page of
   its own, where you see what fits while you write and how many downloads saving will start.
+- “Where to search” is one window for every source: the Internet Archive, the sites you added and your Jackett or
+  Prowlarr, each with a switch and explained in plain words. It replaces the plugins window.
 
 ### Fixed
 

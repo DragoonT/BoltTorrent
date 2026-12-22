@@ -1045,8 +1045,8 @@ impl PaletteView {
             ),
             (
                 "puzzle",
-                L("Search plugins…", "Поисковые плагины…"),
-                "search plugins python nova engines install update поиск плагины питон установить обновить",
+                L("Where to search…", "Где искать…"),
+                "search plugins python nova engines install update sources jackett prowlarr поиск плагины питон установить обновить источники сайты",
                 None,
                 PaletteAction::OpenSearchPlugins,
             ),

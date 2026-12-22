@@ -282,7 +282,7 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
                 OpenSearch,
             ),
             item(
-                L("Search plugins…", "Поисковые плагины…"),
+                L("Where to search…", "Где искать…"),
                 "puzzle",
                 OpenSearchPlugins,
             ),

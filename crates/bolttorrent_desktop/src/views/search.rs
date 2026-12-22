@@ -21,7 +21,7 @@ use crate::{
         SavedTab, SearchResult, SearchSession, Source,
     },
     i18n::L,
-    model::{AppModel, Gate, SettingsSection, ToastTone},
+    model::{AppModel, Gate, ToastTone},
     views::{
         dialogs::{DialogFocus, Menus, Shown},
         have::{self, Have},
@@ -441,14 +441,6 @@ impl SearchView {
         }
         self.save_session(cx);
         self.model.update(cx, |m, cx| m.open_search(false, cx));
-    }
-
-    fn open_search_settings(&mut self, cx: &mut Context<Self>) {
-        self.save_session(cx);
-        self.model.update(cx, |m, cx| {
-            m.open_search(false, cx);
-            m.open_settings(true, Some(SettingsSection::Search), cx);
-        });
     }
 
     fn open_plugins(&mut self, cx: &mut Context<Self>) {
