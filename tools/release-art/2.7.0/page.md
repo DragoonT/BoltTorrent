@@ -21,9 +21,11 @@ and that window is calmer now and speaks five languages.
 </tr>
 </table>
 
-There is more. Each line opens and shows it.
+**Thirteen more**, in three groups. A click opens a group, and each line in it shows its film.
 
-### Adding and sharing
+<details>
+<summary><b>Adding and sharing</b>: several at once, a folder by link</summary>
+<br>
 
 <div align="right">
 
@@ -38,7 +40,11 @@ Drop a folder or a file on the window, press Enter and send the link. Your frien
 
 </div>
 
-### The list
+</details>
+
+<details>
+<summary><b>The list</b>: check chosen files, complete stays complete, answers at once, free up space</summary>
+<br>
 
 <div align="right">
 
@@ -61,7 +67,11 @@ Click the free space at the bottom of the window. What you downloaded stands big
 
 </div>
 
-### The window and Settings
+</details>
+
+<details>
+<summary><b>The window and Settings</b>: a denser Classic, ask in your own words, can others reach you, trophies, the month as a picture, updates, an icon</summary>
+<br>
 
 <div align="right">
 
@@ -95,6 +105,8 @@ When a version is ready, **Update** lights up in the title bar. It opens what's 
 {{shut}}
 
 </div>
+
+</details>
 
 **Also:** opening a `.torrent` or a magnet link while BoltTorrent is open reaches its window again. “Resume all” starts only what “Pause all” stopped. RSS rules read as words and have a switch each. F1 shows the shortcuts that work where you are. The log is copied for a report without names, addresses and folders. On a new install, the files of deleted torrents go to the Recycle Bin.
 

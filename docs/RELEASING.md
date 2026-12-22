@@ -64,7 +64,7 @@ about two screens, and nothing that changed should be missing.
 - **The main things.** A table of two in a row, six in all: a film, the name in bold, one or two sentences on what it is and
   where to find it. Six is also what the window «What's new» shows.
 - **Everything else** that is worth a picture stands under the table as lines that open, drawn like rows of the program's list, each with its
-  film. The small rest goes into one paragraph. What is written must be seen in the window or the code.
+  film. They stand in two or three groups, and the groups are closed at first, so the page stays low. The small rest goes into one paragraph. What is written must be seen in the window or the code.
   `<!-- only here -->` … `<!-- /only here -->` keeps a paragraph off the release page.
 
 ```powershell
