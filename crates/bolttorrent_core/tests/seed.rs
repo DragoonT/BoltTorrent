@@ -1349,8 +1349,13 @@ async fn a_download_never_targets_files_seeded_in_air() {
         format!("{err:#}").contains("being seeded in Air"),
         "{err:#}"
     );
-    // the same path spelled with other letter case and slashes is still the same file
-    let shouted = PathBuf::from(air_dir.to_string_lossy().to_uppercase().replace('\\', "/"));
+    // the same path spelled with other letter case and slashes is still the same file; on Linux
+    // it is another folder
+    let shouted = if cfg!(target_os = "linux") {
+        tmp.path().join("REAL").join("PAYLOAD")
+    } else {
+        PathBuf::from(air_dir.to_string_lossy().to_uppercase().replace('\\', "/"))
+    };
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -1378,12 +1383,15 @@ async fn a_download_never_targets_files_seeded_in_air() {
         "{error:#}"
     );
 
-    assert!(
-        engine
-            .add_request(intake(Source::File(twin_torrent.clone()), shouted))
-            .await
-            .is_err()
-    );
+    let result = engine
+        .add_request(intake(Source::File(twin_torrent.clone()), shouted))
+        .await;
+    if cfg!(target_os = "linux") {
+        engine.remove(&result.unwrap(), true).await.unwrap();
+        assert_eq!(std::fs::read(&air.source_file).unwrap(), original);
+    } else {
+        assert!(result.is_err());
+    }
     // another folder is fine
     let hash = engine
         .add_request(intake(Source::File(twin_torrent), tmp.path().join("dl")))
