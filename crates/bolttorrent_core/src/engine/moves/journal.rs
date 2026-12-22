@@ -328,6 +328,11 @@ pub(in crate::engine) fn originals_without_copies(data: &Path, hash: &str) -> Ve
     found
 }
 
+/// A download taken off the list came back (`undo`): nothing of it is to be settled as removed.
+pub(in crate::engine) fn listed_again(data: &Path, hash: &str) {
+    let _ = fs::remove_file(removed_path(data, hash));
+}
+
 /// `Removed` of a download goes with its last manifest.
 fn forget_removed(data: &Path, hash: &str) {
     if !has_manifests(data, hash) {

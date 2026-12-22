@@ -5,6 +5,8 @@ use super::*;
 mod carried;
 #[path = "drop_files_tests/endings.rs"]
 mod endings;
+#[path = "drop_files_tests/undo.rs"]
+mod undo;
 
 /// The steps of a deletion a test can look at, or cut it off at as a power cut would.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
