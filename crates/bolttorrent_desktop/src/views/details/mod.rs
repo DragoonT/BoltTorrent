@@ -44,9 +44,9 @@ use std::{
 
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::{
-    AnyElement, AppContext as _, AsyncApp, Context, Entity, FocusHandle, Focusable as _,
+    AnyElement, AppContext as _, AsyncApp, Context, Div, Entity, FocusHandle, Focusable as _,
     FontWeight, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, ParentElement as _, Render,
-    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task,
+    ScrollHandle, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Subscription, Task,
     WeakEntity, Window, anchored, deferred, div, point, prelude::FluentBuilder as _, px,
 };
 
@@ -125,6 +125,8 @@ enum Popup {
     FileOrder,
     /// Which lines of the log are shown.
     LogShow,
+    /// The tabs a narrow column has no room for.
+    MoreTabs,
 }
 
 /// The text boxes of Options and the tracker editor; made on the first draw, which has the
@@ -298,19 +300,6 @@ fn panel_tab_name(t: DetailsTab) -> &'static str {
         DetailsTab::Options => L("Options", "Опции"),
         DetailsTab::Sources => L("Sources", "Источники"),
         _ => tab_name(t),
-    }
-}
-
-/// The icon a tab keeps where its name does not fit (the narrow column of the panel).
-fn tab_icon(t: DetailsTab) -> &'static str {
-    match t {
-        DetailsTab::Overview => "info",
-        DetailsTab::Files => "files",
-        DetailsTab::Peers => "users",
-        DetailsTab::Trackers => "server",
-        DetailsTab::Options => "settings-2",
-        DetailsTab::Journal => "notebook",
-        DetailsTab::Sources => "cloud",
     }
 }
 
@@ -1376,6 +1365,29 @@ impl DetailsView {
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let h = if small { 24. } else { 30. };
+        let trigger = ui::select_box(SharedString::from(id.to_owned()), label, small, hi, self.popup == Some(which), p)
+            .debug_selector(|| id.to_owned())
+            .w(px(width));
+        self.with_choices(id, trigger, (width, h + 2., small), which, choices, on_pick, window, p, cx)
+            .w(px(width))
+            .into_any_element()
+    }
+
+    /// `trigger` with the choices of `which` dropping in under it: a card at least `width` wide,
+    /// `top` under the trigger's own top.
+    fn with_choices(
+        &self,
+        id: &str,
+        trigger: Stateful<Div>,
+        (width, top, small): (f32, f32, bool),
+        which: Popup,
+        choices: Vec<(String, bool)>,
+        on_pick: OnPick,
+        window: &mut Window,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let open = self.popup == Some(which);
         let gone = self.popup_gone.get() == Some(which);
         // The choices drop in under the box and leave the same way; only the select that is
@@ -1388,23 +1400,19 @@ impl DetailsView {
         if gone && v.is_none() {
             self.popup_gone.set(None);
         }
-        let h = if small { 24. } else { 30. };
-        let mut wrap = div().relative().flex_shrink_0().w(px(width)).child(
-            ui::select_box(SharedString::from(id.to_owned()), label, small, hi, open, p)
-                .debug_selector(|| id.to_owned())
-                .w(px(width))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    if this.popup == Some(which) {
-                        this.close_select();
-                    } else {
-                        this.close_select();
-                        if this.popup_gone.get() == Some(which) {
-                            this.popup_gone.set(None);
-                        }
-                        this.popup = Some(which);
+        let mut wrap = div().relative().flex_shrink_0().child(
+            trigger.on_click(cx.listener(move |this, _, _, cx| {
+                if this.popup == Some(which) {
+                    this.close_select();
+                } else {
+                    this.close_select();
+                    if this.popup_gone.get() == Some(which) {
+                        this.popup_gone.set(None);
                     }
-                    cx.notify();
-                })),
+                    this.popup = Some(which);
+                }
+                cx.notify();
+            })),
         );
         if open {
             let vp = window.viewport_size();
@@ -1457,7 +1465,7 @@ impl DetailsView {
                 });
             }
             wrap = wrap.child(
-                div().absolute().top(px(h + 2.)).left_0().child(
+                div().absolute().top(px(top)).left_0().child(
                     deferred(
                         anchored()
                             .snap_to_window_with_margin(px(4.))
@@ -1467,7 +1475,7 @@ impl DetailsView {
                 ),
             );
         }
-        wrap.into_any_element()
+        wrap
     }
 
     fn render_header(&self, t: &Torrent, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
@@ -1924,7 +1932,7 @@ mod tests {
         let all = DetailsTab::SHOWN;
         assert_eq!(
             step_tab(&all, DetailsTab::Overview, true),
-            DetailsTab::Journal
+            DetailsTab::Files
         );
         assert_eq!(
             step_tab(&all, DetailsTab::Overview, false),

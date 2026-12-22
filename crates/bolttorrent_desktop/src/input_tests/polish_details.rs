@@ -386,3 +386,32 @@ fn the_trackers_begin_with_a_verdict(cx: &mut TestAppContext) {
         assert_eq!(boxes(&mut w), 1, "{look:?}");
     }
 }
+
+/// In the smallest window the panel's tabs are words, and the ones without room are under «Ещё»:
+/// a click there opens one, the arrows of the keyboard still go through them all.
+#[gpui_kit::test]
+fn a_narrow_panel_keeps_the_words_of_its_tabs(cx: &mut TestAppContext) {
+    let mut w = plain(cx, Look::Tablo);
+    w.cx.simulate_resize(gpui_kit::size(gpui_kit::px(960.), gpui_kit::px(640.)));
+    overview(&mut w, "Kdenlive");
+    w.frames(3);
+    let tab = |w: &mut Win| w.read(|m| m.panel_tab);
+    let name = |k: DetailsTab| -> &'static str { format!("panel-tab-{k:?}").leak() };
+    assert!(w.drawn("panel-tab-more") && w.drawn("panel-tab-Overview") && w.drawn("panel-tab-Files"));
+    let under: Vec<DetailsTab> = [DetailsTab::Peers, DetailsTab::Trackers, DetailsTab::Journal]
+        .into_iter()
+        .filter(|k| !w.drawn(name(*k)))
+        .collect();
+    let last = *under.last().expect("some have no room");
+    assert_eq!(last, DetailsTab::Journal);
+    // The menu has them in the strip's order, where the log comes before the peers.
+    w.click_at("panel-tab-more");
+    w.frames(2);
+    w.click_at("panel-tab-more-pop-0");
+    w.frames(3);
+    assert_eq!(tab(&mut w), DetailsTab::Journal);
+    assert!(w.drawn("panel-tab-Journal"), "the open one stands in the strip");
+    let strip = w.cx.debug_bounds("panel-tab-more").unwrap();
+    let foot = w.cx.debug_bounds("panel-close").unwrap();
+    assert!(strip.right() <= foot.right(), "{strip:?} runs past the column {foot:?}");
+}

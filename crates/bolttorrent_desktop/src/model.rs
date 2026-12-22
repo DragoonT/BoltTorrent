@@ -161,11 +161,11 @@ impl DetailsTab {
     /// The order on screen.
     pub const SHOWN: [DetailsTab; 7] = [
         DetailsTab::Overview,
+        DetailsTab::Files,
         DetailsTab::Journal,
         DetailsTab::Peers,
         DetailsTab::Trackers,
         DetailsTab::Sources,
-        DetailsTab::Files,
         DetailsTab::Options,
     ];
 }

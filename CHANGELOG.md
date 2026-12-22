@@ -35,6 +35,7 @@ items into the signed update file. -->
 - The Trackers page begins with whether they answer, with the button that asks them again beside it. Each tracker has a
   sign of its state and says in plain words what is wrong. The box for new ones opens from “Add trackers…”.
 - The log of a torrent begins right under its switch: clearing it is a small icon at the end of that line.
+- In a narrow window the tabs of Tablo’s details stay words. The ones without room are under “More”, and Files comes second.
 
 ### Fixed
 

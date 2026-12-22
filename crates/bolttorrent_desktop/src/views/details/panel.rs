@@ -11,6 +11,8 @@
 //! ([`MainAct`]); only a finished download's «Открыть папку» and an error's way out are lit
 //! with the accent (round 13, «Ярко только по делу»).
 
+use std::rc::Rc;
+
 use crate::theme::KeyStop as _;
 use gpui_kit::{
     AnimationExt as _, AnyElement, ClickEvent, ClipboardItem, Context, Div, FontWeight, Hsla,
@@ -38,7 +40,7 @@ use crate::{
 };
 
 use super::{
-    DetailsView, l2,
+    DetailsView, OnPick, Popup, l2,
     trackers::tracker_sub,
     ui,
     ui::text_width,
@@ -354,7 +356,8 @@ pub(super) fn ib(id: String, icon: &str, tip: &str, p: &Palette) -> Stateful<Div
     let (hover_bg, hover_fg) = (p.raise_2, p.text);
     let press = p.raise_3;
     div()
-        .id(SharedString::from(id))
+        .id(SharedString::from(id.clone()))
+        .debug_selector(move || id)
         .flex_shrink_0()
         .size(px(28.))
         .rounded(theme::r(8.))
@@ -1053,66 +1056,40 @@ impl DetailsView {
     ) -> AnyElement {
         let focused = self.tabs_focus.is_focused(window);
         let shown = tabs.to_vec();
-        let bad = t.trackers.iter().filter(|x| x.error.is_some()).count();
+        let bad = t.trackers.iter().any(|x| x.error.is_some());
         // The peers are counted at the top already; a tracker in trouble gets a mark.
-        let mark = |k: DetailsTab| -> (Option<String>, bool) {
+        let mark = |k: DetailsTab, counts: bool| -> Option<(String, bool)> {
             match k {
-                DetailsTab::Trackers if bad > 0 => (Some("!".into()), true),
-                DetailsTab::Files => (files_n.map(|n| n.to_string()), false),
-                _ => (None, false),
+                DetailsTab::Trackers if bad => Some(("!".into(), true)),
+                DetailsTab::Files if counts => files_n.map(|n| (n.to_string(), false)),
+                _ => None,
             }
         };
-        // The strip never runs past the column: with less room the gaps close up and the files'
-        // count goes, then the tabs that are not open keep only their icon (the name is in the
-        // tooltip), then the open one too. Six tabs at 125 % in a 300 px column still fit.
-        let (name_size, compact_size, mark_size) =
-            (theme::fs(12.5), theme::fs(11.5), theme::fs(11.));
-        let icon = theme::icon_size(16.);
-        let names: Vec<f32> = tabs
-            .iter()
-            .map(|k| text_width(window, super::panel_tab_name(*k), name_size, FontWeight::MEDIUM))
-            .collect();
-        let compact_names: Vec<f32> = tabs
-            .iter()
-            .map(|k| {
-                figures_width(
-                    window,
-                    super::panel_tab_name(*k),
-                    compact_size,
-                    FontWeight::MEDIUM,
-                )
-            })
-            .collect();
-        let mark_w = |k: DetailsTab, window: &mut Window| -> f32 {
-            mark(k)
-                .0
-                .map(|s| 5. + figures_width(window, &s, mark_size, FontWeight::NORMAL))
-                .unwrap_or(0.)
+        let (name_size, mark_size) = (theme::fs(12.5), theme::fs(11.));
+        let more = L("More", "Ещё");
+        let word = |s: &str, w: &Window| text_width(w, s, name_size, FontWeight::MEDIUM);
+        let widths = |counts: bool| -> Vec<(DetailsTab, f32)> {
+            let of = |k: DetailsTab, w: &Window| {
+                let mark = mark(k, counts)
+                    .map(|(s, _)| 5. + figures_width(w, &s, mark_size, FontWeight::NORMAL));
+                word(super::panel_tab_name(k), w) + mark.unwrap_or(0.)
+            };
+            tabs.iter().map(|k| (*k, of(*k, window))).collect()
         };
-        let marks: Vec<f32> = tabs.iter().map(|k| mark_w(*k, window)).collect();
-        let bang = if bad > 0 {
-            5. + text_width(window, "!", mark_size, FontWeight::NORMAL)
-        } else {
-            0.
-        };
-        let gaps = |g: f32| g * tabs.len().saturating_sub(1) as f32;
-        let full: f32 = names.iter().sum::<f32>() + marks.iter().sum::<f32>() + gaps(13.);
-        let tight: f32 = names.iter().sum::<f32>() + bang + gaps(10.);
-        let compact: f32 = compact_names.iter().sum::<f32>() + bang + gaps(6.);
-        let open_w = tabs
-            .iter()
-            .position(|k| *k == self.tab)
-            .map(|i| names[i])
-            .unwrap_or(0.);
-        // An icon-only tab is its icon with 4 px either side, so it is easy to hit.
-        let icons_open: f32 = (icon + 8.) * (tabs.len().saturating_sub(1)) as f32
-            + icon
-            + 6.
-            + open_w
-            + bang
-            + gaps(8.);
+        // «Ещё», its arrow, and the mark of a tracker that may be under it.
+        let bang = if bad { 5. + text_width(window, "!", mark_size, FontWeight::NORMAL) } else { 0. };
+        let more_w = word(more, window) + 3. + theme::icon_size(12.) + bang;
         let room = self.room.unwrap_or(f32::MAX);
-        let level = panel_tabs_level(full, tight, compact, icons_open, room);
+        // With less room the files' count goes and the gaps close up; then the tabs asked for
+        // least often go under «Ещё». The words stay words, and the open one is always there.
+        let (full, plain) = (widths(true), widths(false));
+        let (counts, gap, kept) = if strip_width(&full, 13.) <= room {
+            (true, 13., tabs.to_vec())
+        } else if strip_width(&plain, 10.) <= room {
+            (false, 10., tabs.to_vec())
+        } else {
+            (false, 12., tabs_beside_more(&plain, self.tab, 12., more_w, room))
+        };
         let mut strip = div()
             .id("panel-tabs")
             .track_focus(&self.tabs_focus)
@@ -1130,80 +1107,104 @@ impl DetailsView {
             // 12 px over the words, 4 of them inside: the keyboard's ring stands there.
             .mt(px(8.))
             .pt(px(4.))
-            .px(px(if level == 2 { 12. } else { 16. }))
+            .px(px(16.))
             .border_b_1()
             .border_color(p.line)
             .flex()
-            .gap(px(match level {
-                0 => 13.,
-                1 => 10.,
-                2 => 6.,
-                _ => 8.,
-            }))
+            .gap(px(gap))
             .overflow_x_scroll();
-        for k in tabs.iter().copied() {
-            let on = self.tab == k;
-            let (mut n, err) = mark(k);
-            if level >= 1 && !err {
-                n = None;
-            }
-            let icon_only = level == 4 || (level == 3 && !on);
-            let with_icon = level >= 3;
-            let name = super::panel_tab_name(k);
+        let item = |id: SharedString, on: bool| {
             let (hover, line) = (p.text, p.line_2);
+            div()
+                .id(id)
+                .flex_shrink_0()
+                .pb(px(8.))
+                .mb(px(-1.))
+                .flex()
+                .items_baseline()
+                .gap(px(5.))
+                .whitespace_nowrap()
+                .text_size(name_size)
+                .line_height(theme::fs(15.))
+                .font_weight(FontWeight::MEDIUM)
+                .cursor_pointer()
+                .border_b_2()
+                .hover(move |s| s.text_color(hover))
+                .map(|this| {
+                    if on {
+                        this.text_color(p.text).border_color(p.k)
+                    } else {
+                        this.text_color(p.text_3)
+                            .border_color(gpui_kit::transparent_black())
+                            .active(move |s| s.text_color(hover).border_color(line))
+                    }
+                })
+        };
+        let note = |(text, err): (String, bool)| {
+            div()
+                .text_size(mark_size)
+                .font_features(theme::tnum())
+                .text_color(if err { p.red } else { p.text_3 })
+                .child(text)
+        };
+        for k in kept.iter().copied() {
+            let on = self.tab == k;
             strip = strip.child(
-                div()
-                    .id(SharedString::from(format!("panel-tab-{k:?}")))
+                item(SharedString::from(format!("panel-tab-{k:?}")), on)
                     .debug_selector(move || format!("panel-tab-{k:?}"))
-                    .flex_shrink_0()
-                    .pb(px(8.))
-                    .mb(px(-1.))
-                    .when(icon_only, |d| d.px(px(4.)).tooltip(ui::tip(name)))
-                    .flex()
-                    .map(|d| {
-                        if with_icon {
-                            d.items_center()
-                        } else {
-                            d.items_baseline()
-                        }
-                    })
-                    .gap(px(5.))
-                    .whitespace_nowrap()
-                    .text_size(theme::fs(if level == 2 { 11.5 } else { 12.5 }))
-                    .line_height(theme::fs(15.))
-                    .font_weight(FontWeight::MEDIUM)
-                    .cursor_pointer()
-                    .border_b_2()
-                    .hover(move |s| s.text_color(hover))
-                    .map(|this| {
-                        if on {
-                            this.text_color(p.text).border_color(p.k)
-                        } else {
-                            this.text_color(p.text_3)
-                                .border_color(gpui_kit::transparent_black())
-                                .active(move |s| s.text_color(hover).border_color(line))
-                        }
-                    })
                     .children(theme::tab_wash(on && focused))
-                    // The open tab's icon is filled.
-                    .when(with_icon, |d| {
-                        d.child(theme::svg_icon_inherit_as(super::tab_icon(k), 16., on))
-                    })
-                    .when(!icon_only, |d| d.child(name))
-                    .when_some(n, |d, n| {
-                        d.child(
-                            div()
-                                .text_size(theme::fs(11.))
-                                .font_features(theme::tnum())
-                                .text_color(if err { p.red } else { p.text_3 })
-                                .child(n),
-                        )
-                    })
+                    .child(super::panel_tab_name(k))
+                    .children(mark(k, counts).map(note))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         window.focus(&this.tabs_focus, cx);
                         this.panel_to(k, cx);
                     })),
             );
+        }
+        let under: Vec<DetailsTab> = tabs.iter().copied().filter(|k| !kept.contains(k)).collect();
+        if !under.is_empty() {
+            let open = self.popup == Some(Popup::MoreTabs);
+            let trigger = item("panel-tab-more".into(), false)
+                .debug_selector(|| "panel-tab-more".into())
+                .when(open, |d| d.text_color(p.text))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(3.))
+                        .child(more)
+                        .child(theme::icon_inherit(glyph::CHEVRON_DOWN, 12.)),
+                )
+                .children((bad && under.contains(&DetailsTab::Trackers)).then(|| note(("!".into(), true))));
+            let choices = under
+                .iter()
+                .map(|k| {
+                    let name = super::panel_tab_name(*k);
+                    let label = match mark(*k, true) {
+                        Some((s, true)) => format!("{name} {s}"),
+                        Some((s, false)) => format!("{name} · {s}"),
+                        None => name.to_owned(),
+                    };
+                    (label, false)
+                })
+                .collect();
+            let pick: OnPick = Rc::new(move |this: &mut Self, i: usize, cx: &mut Context<Self>| {
+                if let Some(k) = under.get(i) {
+                    this.panel_to(*k, cx);
+                }
+            });
+            let top = theme::fs(15.).as_f32() + 12.;
+            strip = strip.child(self.with_choices(
+                "panel-tab-more",
+                trigger,
+                (120., top, false),
+                Popup::MoreTabs,
+                choices,
+                pick,
+                window,
+                p,
+                cx,
+            ));
         }
         strip.into_any_element()
     }
@@ -2548,27 +2549,45 @@ fn peer_tip(x: &crate::api::PeerDetail) -> String {
     lines.join("\n")
 }
 
-/// Chooses the panel tab density level for available horizontal `room`:
-/// 0 full (12.5px + marks), 1 tight (12.5px + bang), 2 compact text (11.5px, 6px gap, 12px pad),
-/// 3 icons + active tab name, 4 all icons.
-fn panel_tabs_level(full: f32, tight: f32, compact: f32, icons_open: f32, room: f32) -> u8 {
-    if full <= room {
-        0
-    } else if tight <= room {
-        1
-    } else if compact <= room + 8. {
-        2
-    } else if icons_open <= room {
-        3
-    } else {
-        4
+/// How wide the strip of these tabs is with `gap` between them.
+fn strip_width(tabs: &[(DetailsTab, f32)], gap: f32) -> f32 {
+    tabs.iter().map(|t| t.1).sum::<f32>() + gap * tabs.len().saturating_sub(1) as f32
+}
+
+/// The tabs that stay in the strip of a column too narrow for all of them, in the strip's order:
+/// the open one and, of the others, the most wanted that fit beside «Ещё».
+fn tabs_beside_more(
+    tabs: &[(DetailsTab, f32)],
+    open: DetailsTab,
+    gap: f32,
+    more: f32,
+    room: f32,
+) -> Vec<DetailsTab> {
+    /// From the most wanted to the least.
+    const WANTED: [DetailsTab; 7] = [
+        DetailsTab::Overview,
+        DetailsTab::Files,
+        DetailsTab::Options,
+        DetailsTab::Peers,
+        DetailsTab::Trackers,
+        DetailsTab::Journal,
+        DetailsTab::Sources,
+    ];
+    let width = |k: DetailsTab| tabs.iter().find(|t| t.0 == k).map(|t| t.1 + gap);
+    let mut left = room - more - width(open).unwrap_or(0.);
+    let mut kept = vec![open];
+    for k in WANTED.into_iter().filter(|k| *k != open) {
+        if let Some(w) = width(k).filter(|w| *w <= left) {
+            left -= w;
+            kept.push(k);
+        }
     }
+    tabs.iter().map(|t| t.0).filter(|k| kept.contains(k)).collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::i18n::Lang;
 
     #[test]
     fn a_peer_goes_by_its_address_without_the_port() {
@@ -2597,27 +2616,27 @@ mod tests {
             shown_tabs(Some(1), false)[..2],
             [DetailsTab::Overview, DetailsTab::Journal]
         );
+        assert_eq!(shown_tabs(Some(3), false)[1], DetailsTab::Files, "wanted most after it");
     }
 
+    /// In a narrow column the words stay words: the open tab always, the others by how often
+    /// they are wanted, in the strip's own order.
     #[test]
-    fn compact_tabs_level_and_sources_label() {
-        let _g = crate::i18n::TEST_LOCK.lock();
-        crate::i18n::set_lang(Lang::En);
-        assert_eq!(super::super::panel_tab_name(DetailsTab::Sources), "Sources");
-        assert_eq!(super::super::panel_tab_name(DetailsTab::Options), "Options");
-        crate::i18n::set_lang(Lang::Ru);
-        assert_eq!(
-            super::super::panel_tab_name(DetailsTab::Sources),
-            "Источники"
-        );
-        assert_eq!(super::super::panel_tab_name(DetailsTab::Options), "Опции");
-        crate::i18n::set_lang(Lang::En);
-
-        assert_eq!(panel_tabs_level(380., 360., 335., 250., 400.), 0);
-        assert_eq!(panel_tabs_level(380., 360., 335., 250., 365.), 1);
-        assert_eq!(panel_tabs_level(380., 360., 335., 250., 330.), 2);
-        assert_eq!(panel_tabs_level(380., 360., 335., 250., 280.), 3);
-        assert_eq!(panel_tabs_level(380., 360., 335., 250., 210.), 4);
+    fn what_does_not_fit_goes_under_more() {
+        use DetailsTab::*;
+        let tabs = DetailsTab::SHOWN.map(|k| (k, 50.));
+        // 40 for «Ещё», then 60 for each with its gap.
+        let of = |open, room| tabs_beside_more(&tabs, open, 10., 40., room);
+        assert_eq!(of(Overview, 220.), [Overview, Files, Options]);
+        assert_eq!(of(Overview, 219.), [Overview, Files]);
+        assert_eq!(of(Journal, 220.), [Overview, Files, Journal]);
+        assert_eq!(of(Sources, 100.), [Sources]);
+        assert_eq!(of(Sources, 10.), [Sources], "whatever the room");
+        assert_eq!(of(Overview, 460.).len(), 7);
+        assert_eq!(strip_width(&tabs, 10.), 410.);
+        // A torrent of one file has no such tab, and none stands in for it.
+        let one: Vec<_> = tabs.into_iter().filter(|t| t.0 != Files).collect();
+        assert_eq!(tabs_beside_more(&one, Overview, 10., 40., 220.), [Overview, Peers, Options]);
     }
 
     /// «Ярко только по делу»: the wide button names what it does now, and only a finished
