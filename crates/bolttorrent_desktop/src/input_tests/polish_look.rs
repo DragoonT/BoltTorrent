@@ -78,6 +78,37 @@ fn nought_and_nothing_are_no_limit(cx: &mut TestAppContext) {
     assert!(hint.top() > time.y && hint.left() < time.x && time.x < hint.right(), "under the time");
 }
 
+/// Several picked in a narrow window: every button of theirs is in one line, over the status bar.
+#[gpui_kit::test]
+fn what_is_done_to_several_is_in_sight(cx: &mut TestAppContext) {
+    const ALL: [&str; 6] = [
+        "cl-many-start", "cl-many-pause", "cl-many-edit", "cl-many-check", "cl-many-magnets", "cl-many-remove",
+    ];
+    let _lang = crate::i18n::TEST_LOCK.lock();
+    for lang in Lang::ALL {
+        crate::i18n::set_lang(lang);
+        let mut w = plain(cx, Look::Classic);
+        let some: Vec<String> =
+            w.read(|m| m.list_torrents().iter().take(3).map(|t| t.info_hash.clone()).collect());
+        w.update_model(|m, cx| {
+            m.select(Some(some[0].clone()), cx);
+            m.set_picked(some, cx);
+        });
+        let mut wide = Vec::new();
+        for width in [1700., 1300., 1100., 960.] {
+            w.cx.simulate_resize(gpui_kit::size(px(width), px(640.)));
+            w.frames(3);
+            let at: Vec<_> = ALL.map(|b| self::at(&mut w, b)).into();
+            assert!(at.iter().all(|b| b.top() == at[0].top()), "{lang:?} {width}: {at:?}");
+            let bar = self::at(&mut w, "cl-sb");
+            assert!(at[5].bottom() <= bar.top(), "{lang:?} {width}: {:?} under {bar:?}", at[5]);
+            wide.push(at[2].size.width);
+        }
+        assert!(wide[0] > wide[3], "{lang:?}: words where there is room");
+    }
+    crate::i18n::set_lang(Lang::En);
+}
+
 /// Every list calls what stands «Стоят»: the group holds the paused with those that wait, while
 /// the queue's tile beside it counts those that wait alone («ждёт 1»).
 #[test]

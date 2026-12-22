@@ -352,7 +352,7 @@ impl DetailsView {
             if picked.len() > 1 {
                 let w = self.pane_width(window, cx);
                 let list: Vec<&Torrent> = picked.iter().collect();
-                return crate::views::classic::many::render(&m, &list, w, &p, cx);
+                return crate::views::classic::many::render(&m, &list, w, &p, window, cx);
             }
         }
         if tab == PaneTab::Options {
