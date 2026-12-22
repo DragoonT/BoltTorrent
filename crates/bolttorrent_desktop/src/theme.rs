@@ -1092,6 +1092,13 @@ pub fn picked_bg(p: &Palette) -> Hsla {
     p.raise_3
 }
 
+/// `picked_bg` as it looks over `under`, opaque: for a picked card that lies over something else
+/// (files dragged over the list), which must not show through it.
+#[allow(dead_code)] // the drop area of the add dialog takes it
+pub fn picked_over(p: &Palette, under: Hsla) -> Hsla {
+    over(picked_bg(p), under)
+}
+
 /// The edge of a text box or a list of choices: a shade stronger while it is open or typed
 /// into. The cursor tells the rest.
 pub fn field_edge(on: bool, p: &Palette) -> Hsla {
