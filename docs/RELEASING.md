@@ -58,66 +58,77 @@ Every version has its own, in English: `docs/releases/<version>.md`. The release
 (`tools\release-notes.ps1`, which the workflow runs), with all the changes folded below and then the files. Keep it short: what
 is new should be seen in about two screens.
 
-- **Cover.** A wide, low drawing for this version alone, with a motif from its main feature; never the last one again. 2.4.0,
-  where torrents got ranks from Sprout to Taiga, has a speed chart that grows into a forest.
-- **Features.** A grid of two in a row, six to eight in all: a picture, the name in bold, one or two sentences on what it is and
-  where to find it. The rest goes into one line under the grid. What is written must be seen in the window or the code.
+- **Cover.** A wide, low picture for this version alone, with a motif from its main feature; never the last one again. 2.4.0,
+  where torrents got ranks from Sprout to Taiga, has a speed chart that grows into a forest; 2.7, which answers questions, the
+  search box with “Ask away” typed in it.
+- **Features.** A grid of two in a row, six to eight in all: a film or a picture, the name in bold, one or two sentences on what it is and
+  where to find it. The rest goes into one paragraph under the grid. What is written must be seen in the window or the code.
   `<!-- only here -->` … `<!-- /only here -->` keeps a paragraph off the release page.
-- **Pictures.** `tools\release-art\<version>\media.psd1` lists what to photograph and film in the demo window;
-  `cards.html` beside it lays the pictures out, one `<section class="card">` each. Start from the last version's two files:
-  keep the way a card is written, make new cards. GitHub shows a card about 400 px wide, so show a small part of the window,
-  close up.
-- **Films.** The version's main feature, and any other one that a film explains better than a picture, is a film made of
-  pieces (below): one to three in a version. The rest are pictures or short films of the window, where people see what to press.
+- **Films.** Since 2.7 each feature of the grid has a short film shot with a camera (below). Where a film would tell less than a
+  picture, `cards.html` and `media.psd1` still make pictures and films of the real window, as up to 2.6.
 
 ```powershell
-tools\release-media.ps1 -Version 2.5.0                        # photographs, films, draws: docs\media\releases\2.5.0
-tools\release-media.ps1 -Version 2.5.0 -Reuse -Only cover     # draws again without photographing
-tools\release-notes.ps1 -Version 2.5.0 -Out notes.md          # the release page as it will be
+tools\release-media.ps1 -Version 2.7.0                        # everything: docs\media\releases\2.7.0
+tools\release-media.ps1 -Version 2.7.0 -Only slow,cover       # some of it
+tools\release-notes.ps1 -Version 2.7.0 -Out notes.md          # the release page as it will be
 ```
 
-Nothing appears on screen. Look at every picture before committing. Films are WebP, a third of a GIF's weight. The pictures
-and films of the window stay under 3 MB together, and a version with its films made of pieces under 6 MB. Pictures of the Mac's window come from a Mac (`tools/mac/shots.sh` with the version's `mac-views`).
+Nothing appears on screen. Look at every picture before committing. A film weighs about 1 MB, a version up to 10 MB.
+Pictures of the Mac's window come from a Mac (`tools/mac/shots.sh` with the version's `mac-views`).
 
-### Films made of pieces
+### Films shot with a camera
 
-A torrent is made of pieces, and so are these films. They have a style in common, not a story. **No two of them may look like
-one film with another feature put in**: each feature gets a scene thought up for it.
+The program's interface, drawn again by hand and filmed like a small scene: close, with real depth of field and motion blur, in
+one take. Every film is a question and an answer. The person asks in white, the program answers in lemon.
 
 What they share:
 
-- **The material.** Everything that happens, happens to tiles. A lemon tile is a piece that is here, an outline is one that is
-  not, a white tile is on its way, a red one is being deleted or is wrong. Ink behind them, chalk words in Inter Display.
-- **Calm.** Slow to start and slow to stop, one thing at a time. No flashes, shaking, explosions or bouncing. A small feature
-  gets a small film.
-- **Truth.** Names, numbers and buttons are the app's own, and what can be counted is right: 32 peers are 32 dots.
-- **Small and round.** It is understood at 400 px from its last picture alone, lasts 5 to 7.5 seconds, and its end runs into its
-  beginning. It weighs up to 2.5 MB; what costs most is a moving camera, because then every tile changes in every frame.
+- **The first frame is the question, and it is sharp.** The window «What's new» shows it as a still picture, and so does a page that
+  has not begun to play. The words and the thing they are about have to be understood from it alone.
+- **A dialogue of two lines, four words each at most.** They lie over the picture; under them the picture falls out of focus and
+  goes dark by itself.
+- **The camera has a reason.** It goes where the answer is, stands still while something is read, and moves in a way that belongs to
+  this feature. Focus is pulled before the move ends.
+- **Large.** What has to be read is at least as big as in the films of 2.7: they are looked at 400 px wide, and 200 on a phone.
+  `camera.py small` shows them like that.
+- **A ring.** The end is the beginning: the interface comes back by itself (the hand slips again, new downloads fill the disk), or
+  it changes while it is out of focus or out of the picture. No dissolves, no cuts.
+- **Truth.** Words, buttons and numbers are the program's own, and sums are right.
 
-What is thought up anew each time: what the tiles build; where it is seen from, and whether the camera moves at all; the one
-event; what else is in the picture (a card of the app, a window, a caption, nothing); the words and their place, if there are any.
+Tried and refused: big 3D letters standing in the scene, black bars above and below, logos floating in the air.
 
-To find the scene, say in one sentence what the pieces do that only this feature makes them do. If the sentence still works with
-another feature's name in it, look for another scene. These are taken; a new film adds its line and repeats none:
+**No two of them may look like one film with another feature put in.** These scenes are taken; a new film adds its line:
 
-| Film | The tiles are | Seen | What happens | Words |
-|---|---|---|---|---|
-| delete | four files on a table | from above at a slant, the camera draws back once | one file turns red and leaves, its place says how much is free | the app's question; two lines at the end |
-| rename | the letters of a file's name | straight on, still | outlines regroup into the new name, then the download fills them | the ending and the per cent |
-| remote | the torrents of another computer, in the dark | straight on, still | a window slides over them, lights what it covers and opens wide | the window's own |
-| cache | a hard disk | from above, the disk turns and stops | one piece is read once and goes out to 32 peers | two lines under the arch of peers |
-| category | piles on shelves | from the side, still | a torrent comes down on the pile whose rule its name fits | names and rules under the piles |
+| Film | Asked and answered | What the camera does |
+|---|---|---|
+| 2.7 slow | Why so slow? Because of this. | goes from the speed in the list over the gap to the reason, along the growing chart, and back |
+| 2.7 undo | Oops. Phew. | looks up from the note at the bottom to the place in the list where the row slides in |
+| 2.7 search | Where do I start? Just type. | rides on the caret, then sinks into the results |
+| 2.7 episodes | And the next ones? By themselves. | lies low along the feed while episodes come in from above |
+| 2.7 several | One by one? All at once. | stands among torrents that hang before the lens, then goes down to the one button |
+| 2.7 space | No space left? Biggest first. Plenty. | along the full bar of the disk, down the list, back to the bar as it empties |
+| 2.7 queue | This one first. First it is. | is tied to the row in the hand: the list runs under it |
+| 2.7 update | What's new? See for yourself. | flies into a picture of the news window, which is the film itself: it has no end |
+| 2.6, a trial that was never published | Why did you stop? | the pointer asks torrents one after another |
 
-A film is a page of its own, `tools/release-art/<version>/<name>.film.html`. `film.css`, `film.js` and `pieces.js` in
-`tools/release-art/films` (from a version's folder: `../films/`) give it the tiles, the words, the camera and the blur. The five
-films there are samples: take code from them, never the scene. `release-media.ps1` draws a version's films with its pictures, and
-`release.ps1` stops when it has none.
+A film is `tools/release-art/<version>/<name>.shot.js`. The kit is in `tools/release-art/camera`: `ui.js` draws the interface, `rig.js`
+has the camera, the time and the words, `lens.js` traces rays through a real aperture on the graphics card. The films of 2.7 are
+samples: take code from them, never the scene. A small light out of focus (`lights`) takes the shape of our bolt; use it for lamps
+that are in the window anyway.
 
 ```powershell
-py -3.12 tools\release-art\film.py 2.7.0\cache.film.html --at 0,1500,2500,4700      # moments on one sheet, and whether the loop closes
-py -3.12 tools\release-art\film.py wall                                          # one picture of every film so far: is the new one its own?
-py -3.12 tools\release-art\film.py 2.7.0 --out docs\media\releases\2.7.0           # the films of a version
+py -3.12 tools\release-art\camera.py sheet 2.7.0/slow --out <dir>             # sixteen moments on one sheet, in 5 seconds
+py -3.12 tools\release-art\camera.py still 2.7.0/slow --at 0,3.5 --out <dir>  # single pictures, large
+py -3.12 tools\release-art\camera.py 2.7.0 --only slow --out docs\media\releases\2.7.0       # the film, in half a minute
+py -3.12 tools\release-art\camera.py small docs\media\releases\2.7.0 --out small.png        # all of them at 400 and 200 px
 ```
+
+### Films made of pieces
+
+An older way, tried on the features of 2.6 and never published: lemon tiles that stand for the pieces of a torrent. It is still there for
+something the window cannot show. A film is `<version>/<name>.film.html`, made with `film.css`, `film.js` and `pieces.js` of
+`tools/release-art/films`, and drawn by `film.py`; the five films in that folder (delete, rename, remote, cache, category) are samples.
+A lemon tile is a piece that is here, an outline one that is not, a white one is on its way, a red one is being deleted.
 
 The text of a published release can still be changed (`gh release edit v2.5.0 --notes-file notes.md`). When the pictures came after
 the tag, give `-Ref` the commit that has them.

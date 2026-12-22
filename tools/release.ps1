@@ -45,8 +45,8 @@ try {
     foreach ($f in "docs\releases\$Version.md", "docs\media\releases\$Version\cover.png") {
         if (-not (Test-Path (Join-Path $root $f))) { throw "$f is missing: every version tells its story with pictures of its own (docs\RELEASING.md)" }
     }
-    if (-not (Test-Path (Join-Path $root "tools\release-art\$Version\*.film.html"))) {
-        throw "tools\release-art\$Version has no <name>.film.html: every version shows its main feature in a film made of pieces (docs\RELEASING.md, `"Films made of pieces`")"
+    if (-not (Test-Path (Join-Path $root "tools\release-art\$Version\*.shot.js")) -and -not (Test-Path (Join-Path $root "tools\release-art\$Version\*.film.html"))) {
+        throw "tools\release-art\$Version has no <name>.shot.js: every version shows its features in short films (docs\RELEASING.md, `"Films shot with a camera`")"
     }
     # The window «What's new» shows the same story: its Russian words, and which three to six things are the main ones.
     if (-not (Test-Path (Join-Path $root "docs\releases\$Version.ru.md"))) {
