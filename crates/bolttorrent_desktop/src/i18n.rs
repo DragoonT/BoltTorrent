@@ -11,7 +11,10 @@ use std::{
     sync::OnceLock,
 };
 
-pub use bolttorrent_lang::{Lang, Lf, lang};
+pub use bolttorrent_lang::{
+    Lang, Lf, lang,
+    numbers::{colon, comma, stop},
+};
 
 /// What a sentence ends with, ours and the Chinese one: taken off where another text goes on.
 pub const STOPS: [char; 2] = ['.', '。'];
@@ -84,7 +87,7 @@ pub fn Lc<'a>(what: &str, en: &'a str, ru: &'a str) -> &'a str {
 }
 
 /// Whether the texts are a Mac's: on one, or in a test that lays its window out on Windows.
-fn on_mac() -> bool {
+pub fn on_mac() -> bool {
     #[cfg(test)]
     if crate::theme::AS_MAC.get() {
         return true;
@@ -103,7 +106,8 @@ fn words_here(text: &str) -> &str {
     if on_mac() { crate::mac_texts::words(text) } else { text }
 }
 
-/// The same for a text put together with `format!`.
+/// The same for a text put together with `format!`: the keys and the word Windows. The Recycle Bin
+/// has a gender and cases in other languages, so a sentence with it is written twice (`on_mac`).
 pub fn here(text: String) -> String {
     if cfg!(target_os = "macos") {
         crate::mac_texts::made(text)
@@ -161,6 +165,8 @@ pub mod said {
     #[derive(Clone, Debug)]
     pub struct Said {
         pub en: String,
+        /// Other English texts this language says the same way.
+        pub also: Vec<String>,
         pub at: &'static Location<'static>,
     }
 
@@ -180,18 +186,24 @@ pub mod said {
             return;
         }
         SAID.with_borrow_mut(|s| {
-            if let Some(s) = s
-                && !s.contains_key(text)
-            {
-                let en = en.to_owned();
-                s.insert(text.to_owned(), Said { en, at });
+            let Some(all) = s else { return };
+            match all.get_mut(text) {
+                None => {
+                    all.insert(text.to_owned(), Said { en: en.to_owned(), also: Vec::new(), at });
+                }
+                Some(s) if s.en != en && !s.also.iter().any(|a| a == en) => s.also.push(en.to_owned()),
+                Some(_) => {}
             }
         });
     }
 
     /// How many texts there are by now.
     pub fn count() -> usize {
-        SAID.with_borrow(|s| s.as_ref().map_or(0, HashMap::len))
+        SAID.with_borrow(|s| s.as_ref().map_or(0, count_of))
+    }
+
+    pub fn count_of(all: &HashMap<String, Said>) -> usize {
+        all.values().map(|s| 1 + s.also.len()).sum()
     }
 
     pub fn so_far() -> HashMap<String, Said> {

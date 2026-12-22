@@ -203,7 +203,7 @@ fn months_body(a: &CalendarArgs, first: NaiveDate, n: usize, skin: &Skin) -> Div
                         .child(format::bytes(v)),
                 )
             })
-            .when(v.is_some(), |d| d.tooltip(tip(format!("{name}: {text}"))))
+            .when(v.is_some(), |d| d.tooltip(tip(format!("{name}{colon}{text}", colon = crate::i18n::colon()))))
     };
     div()
         .flex_1()

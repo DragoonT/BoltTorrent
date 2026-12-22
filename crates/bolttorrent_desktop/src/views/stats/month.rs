@@ -275,6 +275,13 @@ impl Facts {
         self.against(self.down, self.before.map(|b| b.1))
     }
 
+    /// "41 GB" and "3.2 full copies" of it, for where they stand apart.
+    pub fn top_parts(&self) -> Option<(String, String)> {
+        let top = self.top.as_ref().ok()?;
+        // translators: Beside a size, how many full copies of the torrent that is: "that is 3.2 full copies".
+        Some((format::bytes(top.up), Lf!("that is {n}", "это {n}", n = top.copies.and_then(copies)?)))
+    }
+
     /// "41 GB, that is 3.2 full copies".
     pub fn top_words(&self) -> String {
         match &self.top {

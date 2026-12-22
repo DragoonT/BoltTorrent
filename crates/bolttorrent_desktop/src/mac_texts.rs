@@ -95,6 +95,7 @@ const TEXTS: &[(&str, &str)] = &[
     ("Открыть корзину", "Открыть Корзину"),
     ("Couldn't open the Recycle Bin", "Couldn't open the Trash"),
     ("Не удалось открыть корзину", "Не удалось открыть Корзину"),
+    ("Moving frees it at once, the Recycle Bin has to be emptied", "Moving frees it at once, the Trash has to be emptied"),
     ("To the Recycle Bin", "To the Trash"),
     ("The files go to the Recycle Bin.", "The files go to the Trash."),
     ("The files skip the Recycle Bin.", "The files skip the Trash."),

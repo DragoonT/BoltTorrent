@@ -152,7 +152,7 @@ impl Past<'_> {
                     v if by_minute && self.receiving && i + 1 < n => speed(v / 60),
                     v => bytes(v),
                 };
-                format!("{}: {what}", label(i))
+                format!("{}{colon}{what}", label(i), colon = crate::i18n::colon())
             })
             .collect();
         let axis = if long(span) {

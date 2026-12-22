@@ -377,7 +377,7 @@ impl ListView {
         let name = if self.cat == Cat::All { None } else { Some(self.cat.label()) };
         let face = face.when(!open, |d| {
             d.tooltip(tip(match name {
-                Some(name) => format!("{title}: {name}"),
+                Some(name) => format!("{title}{colon}{name}", colon = crate::i18n::colon()),
                 None => title.to_owned(),
             }))
         });

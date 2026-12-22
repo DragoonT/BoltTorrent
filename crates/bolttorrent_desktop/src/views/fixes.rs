@@ -536,7 +536,7 @@ fn torrent(f: &Facts, t: &Torrent) -> Option<Fix> {
         net: t.kind,
         red: true,
         icon,
-        title: format!("{}: {what}", t.name),
+        title: format!("{}{colon}{what}", t.name, colon = crate::i18n::colon()),
         text,
         when: at.map(|e| when(e.at_unix, f.now)),
         hash: Some(hash()),
@@ -740,7 +740,7 @@ fn guarded(f: &Facts, net: Kind, out: &mut Vec<Fix>) {
             red: false,
             icon: "circle-pause",
             title: if one {
-                format!("{}: {what}", first.name)
+                format!("{}{colon}{what}", first.name, colon = crate::i18n::colon())
             } else {
                 let n = list.len() as u64;
                 format!(

@@ -245,7 +245,7 @@ fn waiting_text(waiting: &[String], asked: u32) -> String {
     let who = match waiting {
         [] => return L("Searching\u{2026}", "Ищем\u{2026}").to_owned(),
         [a] => source_name(a).to_owned(),
-        [a, b] => format!("{}, {}", source_name(a), source_name(b)),
+        [a, b] => format!("{}{comma}{}", source_name(a), source_name(b), comma = crate::i18n::comma()),
         [a, ..] => Lf!(
             "{first} and {left} more",
             "{first} и ещё {left}",

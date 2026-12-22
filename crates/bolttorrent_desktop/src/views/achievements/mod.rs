@@ -356,7 +356,7 @@ pub fn toast_line(t: &Toast, narrow: bool, p: &Palette, action: Option<AnyElemen
     } else {
         let names: Vec<&str> = t.awards.iter().take(3).map(|a| copy::text(*a).0).collect();
         let more = t.awards.len().saturating_sub(3);
-        let mut list = names.join(", ");
+        let mut list = names.join(crate::i18n::comma());
         if more > 0 {
             list = Lf!("{list} and {more} more", "{list} и ещё {more}");
         }

@@ -295,12 +295,11 @@ fn busy_line(torrents: &[Torrent], scope: Option<Kind>) -> Option<String> {
         torrents.iter().filter(|t| within(t, scope) && is(t)).count() as u64
     };
     let (down, up) = (of(downloads), of(uploads));
-    let (n, en, ru) = match (down, up) {
+    let (n, word) = match (down, up) {
         (0, 0) => return None,
-        (0, up) => (up, "uploading", ["отдаёт", "отдают", "отдают"]),
-        (down, _) => (down, "downloading", ["качается", "качаются", "качаются"]),
+        (0, up) => (up, plural(up, ["uploading"; 2], ["отдаёт", "отдают", "отдают"])),
+        (down, _) => (down, plural(down, ["downloading"; 2], ["качается", "качаются", "качаются"])),
     };
-    let word = plural(n, [en, en], ru);
     Some(Lf!("{n} {word}", "{word} {n}"))
 }
 

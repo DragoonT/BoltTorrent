@@ -48,22 +48,21 @@ fn torrents(n: usize) -> String {
 
 /// Keep the toast short. The log names every affected category.
 fn category_names(names: &BTreeSet<String>) -> String {
-    let noun = if names.len() == 1 {
-        L("category", "категории")
-    } else {
-        L("categories", "категорий")
-    };
     let mut list = names
         .iter()
         .take(3)
         .map(|name| Lf!("“{name}”", "«{name}»"))
         .collect::<Vec<_>>()
-        .join(", ");
+        .join(crate::i18n::comma());
     if names.len() > 3 {
         let more = names.len() - 3;
         list.push_str(&Lf!(" and {more} more", " и ещё {more}"));
     }
-    format!("{noun} {list}")
+    if names.len() == 1 {
+        Lf!("category {list}", "категории {list}")
+    } else {
+        Lf!("categories {list}", "категорий {list}")
+    }
 }
 
 /// How the import went, in one line.

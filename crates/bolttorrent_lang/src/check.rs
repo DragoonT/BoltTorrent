@@ -58,10 +58,17 @@ fn entry(e: &Entry, forms: usize, say: &mut dyn FnMut(String)) {
             }
         }
         // The text is joined to another one there.
-        if edge(t) != edge(&e.id) {
+        let (has, wants) = (edge(t), edge(&e.id));
+        let whole = |has: bool, wants: bool, at: Option<char>| has == wants || wants && at.is_some_and(wide);
+        if !whole(has.0, wants.0, t.chars().next()) || !whole(has.1, wants.1, t.chars().next_back()) {
             say(format!("«{t}» must begin and end with a space where the English text does, and only there"));
         }
     }
+}
+
+/// Whether a sign needs no space beside it: Chinese and Japanese writing is as wide as it is high.
+fn wide(c: char) -> bool {
+    matches!(c, '\u{3000}'..='\u{30ff}' | '\u{3400}'..='\u{9fff}' | '\u{ff00}'..='\u{ffef}')
 }
 
 /// `pt_BR` is `pt-BR`.

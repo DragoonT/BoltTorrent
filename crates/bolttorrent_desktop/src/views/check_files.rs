@@ -225,7 +225,7 @@ pub(crate) fn sentence(
         {
             tone = ToastTone::Error;
         }
-        let mut counts = counts.join(", ");
+        let mut counts = counts.join(crate::i18n::comma());
         if let Some(first) = counts.chars().next() {
             let upper: String = first.to_uppercase().collect();
             counts.replace_range(..first.len_utf8(), &upper);
@@ -352,7 +352,7 @@ pub(crate) fn cut_words(done: &CutFiles) -> (String, ToastTone) {
     };
     let why = engine_text(why);
     let kept = Lf!("Not cut: {why}", "Не\u{a0}отрезано: {why}", why = after_colon(&why));
-    let text = if done.cut.is_empty() { kept } else { format!("{went}. {kept}") };
+    let text = if done.cut.is_empty() { kept } else { format!("{went}{stop}{kept}", stop = crate::i18n::stop()) };
     (text, ToastTone::Error)
 }
 

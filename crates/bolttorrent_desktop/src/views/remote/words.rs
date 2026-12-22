@@ -331,10 +331,10 @@ pub fn stop_hint(t: &RemoteTorrent) -> Option<String> {
                 Lf!(
                     "It has reached its share limit: {facts}.",
                     "Предел раздачи достигнут: {facts}.",
-                    facts = facts.join(", "),
+                    facts = facts.join(crate::i18n::comma()),
                 )
             } else {
-                stops::limit_hint(&facts.join(", "))
+                stops::limit_hint(&facts.join(crate::i18n::comma()))
             })
         }
         Some(stop) => Some(stop.why().to_owned()),

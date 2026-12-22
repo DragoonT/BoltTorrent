@@ -211,7 +211,7 @@ fn pieces_share(t: &Torrent) -> f64 {
 /// check reads nothing (it waits its turn, or was paused midway), as Tablo's status line says it.
 fn check_line(t: &Torrent, p: &Palette) -> Option<gpui_kit::Stateful<Div>> {
     let (icon, ink, line) = match crate::present::check_now(t) {
-        Some((word, what)) => ("scan-search", p.amber, format!("{word}: {what}")),
+        Some((word, what)) => ("scan-search", p.amber, format!("{word}{colon}{what}", colon = crate::i18n::colon())),
         None => {
             let (word, what) = match crate::present::check_aside(t) {
                 Some((word, what)) => (word, what.to_owned()),

@@ -300,7 +300,7 @@ impl Glass {
                     let is = |t: &&scene::Shown| {
                         t.cut.is_none()
                             && (t.text.as_ref() == words
-                                || said.said.get(t.text.as_ref()).is_some_and(|s| s.en == words))
+                                || said.said.get(t.text.as_ref()).is_some_and(|s| s.en == words || s.also.iter().any(|a| a == words)))
                     };
                     // A menu lies over what has the same words.
                     let found = f.texts.iter().filter(is).max_by_key(|t| t.order).map(|t| t.rows[0].at.middle());
@@ -376,7 +376,7 @@ impl Glass {
 
     /// The words said so far: they are put in order only when there are new ones.
     fn words(&mut self) -> Rc<Words> {
-        if self.words.said.len() != said::count() {
+        if said::count_of(&self.words.said) != said::count() {
             self.words = Rc::new(Words::new(said::so_far()));
         }
         self.words.clone()

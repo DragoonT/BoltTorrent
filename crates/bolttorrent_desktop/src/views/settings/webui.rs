@@ -1141,7 +1141,7 @@ impl SettingsView {
                     "Неактивный сеанс завершится через это время. 0: никогда",
                 );
                 let much = super::comes_to(s.session_timeout_secs, 1);
-                much.map_or(rule.to_owned(), |m| format!("{m}. {rule}"))
+                much.map_or(rule.to_owned(), |m| format!("{m}{stop}{rule}", stop = crate::i18n::stop()))
             },
             "3600",
             Look::Num(L("s", "с")),

@@ -191,7 +191,7 @@ fn facts(t: &Torrent, origin: bool) -> Option<String> {
         let fact = Lf!("nothing sent for {a} of {b}", "без отдачи {a} из {b}");
         add(fact, t.share_from.inactive);
     }
-    (!facts.is_empty()).then(|| facts.join(", "))
+    (!facts.is_empty()).then(|| facts.join(crate::i18n::comma()))
 }
 
 /// "ratio 3.00 of 3.00"; a limit of 0 is no ratio to reach but a wish not to seed.

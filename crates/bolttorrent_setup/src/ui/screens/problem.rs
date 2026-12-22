@@ -331,7 +331,7 @@ pub fn page(s: &State, ui: &mut Ui) -> Page {
     };
     let sp = spec(s, &problem);
     // a new error is said at once (a live region) with its title and text
-    let said = SharedString::from(format!("{}. {}", sp.title, sp.text));
+    let said = SharedString::from(format!("{}{stop}{}", sp.title, sp.text, stop = bolttorrent_lang::numbers::stop()));
     let body = div()
         .id("problem")
         .role(Role::Alert)

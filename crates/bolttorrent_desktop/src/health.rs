@@ -610,7 +610,7 @@ fn protection(f: &Facts) -> Check {
                 "Эфир каждый раз вставал: мимо VPN раздача не шла",
             ),
         };
-        format!("{}. {end}", tell(&day))
+        format!("{}{stop}{end}", tell(&day), stop = crate::i18n::stop())
     };
     Check {
         key: "protection",
@@ -637,7 +637,7 @@ fn tell(day: &[Loss]) -> String {
     let listed = |v: &[String]| match v {
         [] => String::new(),
         [a] => a.clone(),
-        [a @ .., last] => format!("{}{and}{last}", a.join(", ")),
+        [a @ .., last] => format!("{}{and}{last}", a.join(crate::i18n::comma())),
     };
     let mut out = String::new();
     if !drops.is_empty() {
@@ -668,7 +668,7 @@ fn tell(day: &[Loss]) -> String {
         out = if out.is_empty() {
             Lf!("The adapter {changed}", "Адаптер {changed}")
         } else {
-            format!("{out}, {changed}")
+            format!("{out}{comma}{changed}", comma = crate::i18n::comma())
         };
     }
     out
@@ -850,7 +850,7 @@ fn trackers(f: &Facts) -> Check {
             }
             acts.push(Act::AskAgain(b.hashes.clone()));
             Part {
-                text: format!("{}: {}, {whose}", b.host, after_colon(&human_error(&b.error))),
+                text: format!("{}{colon}{}{comma}{whose}", b.host, after_colon(&human_error(&b.error)), comma = crate::i18n::comma(), colon = crate::i18n::colon()),
                 acts,
             }
         })
@@ -928,7 +928,7 @@ fn outgoing(f: &Facts) -> Check {
         parts: plain(Lf!(
             "We connect to peers ourselves, both networks together: {facts}",
             "Сами подключаемся к пирам, обе сети вместе: {facts}",
-            facts = facts.join(", "),
+            facts = facts.join(crate::i18n::comma()),
         )),
     }
 }
@@ -1099,7 +1099,7 @@ fn story(f: &Facts) -> Vec<Line> {
 /// The time of a line: the clock today, yesterday's with its day, else the date.
 pub fn line_time(at: u64, now: u64) -> String {
     let (day, time) = (when(at, now), clock(at, false));
-    if day == time { time } else { format!("{day}, {time}") }
+    if day == time { time } else { format!("{day}{comma}{time}", comma = crate::i18n::comma()) }
 }
 
 /// What an hour's column of «Отдача» and «Входящие», and its stretch of the strip say.

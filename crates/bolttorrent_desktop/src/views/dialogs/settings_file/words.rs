@@ -17,7 +17,7 @@ pub(super) fn torrents(n: usize) -> String {
 /// "A, B, C" and how many more.
 fn few(names: &[String]) -> String {
     const SHOWN: usize = 4;
-    let mut out = names.iter().take(SHOWN).cloned().collect::<Vec<_>>().join(", ");
+    let mut out = names.iter().take(SHOWN).cloned().collect::<Vec<_>>().join(crate::i18n::comma());
     let more = names.len().saturating_sub(SHOWN);
     if more > 0 {
         out.push_str(&Lf!(" and {more} more", " и\u{a0}ещё {more}"));
@@ -116,7 +116,7 @@ pub(super) fn part_brings(part: Part, look: &BackupLook) -> Option<String> {
             ] {
                 if n > 0 {
                     let text = L(en, ru);
-                    out.push(format!("{}: {n}", if out.is_empty() { capital(text) } else { text.to_owned() }));
+                    out.push(format!("{}{colon}{n}", if out.is_empty() { capital(text) } else { text.to_owned() }, colon = crate::i18n::colon()));
                 }
             }
         }
@@ -259,14 +259,14 @@ pub(super) fn notes(look: &BackupLook, parts: &BackupParts, secrets: bool) -> Ve
         )));
     }
     if !off.is_empty() {
-        let names = off.join(", ");
+        let names = off.join(crate::i18n::comma());
         out.push((false, Lf!(
             "On in the file, but not switched on here: {names}. Turn it on in Settings if you need it.",
             "В\u{a0}файле включено, а\u{a0}здесь само не\u{a0}включится: {names}. Если нужно, включите в\u{a0}настройках",
         )));
     }
     if !passwords.is_empty() {
-        let names = passwords.join(", ");
+        let names = passwords.join(crate::i18n::comma());
         out.push((false, match in_file {
             true => Lf!(
                 "Without the passwords from the file you type them again: {names}.",
@@ -398,7 +398,7 @@ pub(super) fn outcome(d: &BackupDone) -> Vec<(bool, String)> {
         )));
     }
     for (part, why) in &d.problems {
-        out.push((true, format!("{}: {}", part_name(*part), engine_text(why))));
+        out.push((true, format!("{}{colon}{}", part_name(*part), engine_text(why), colon = crate::i18n::colon())));
     }
     if !d.torrents_failed.is_empty() {
         const SHOWN: usize = 5;

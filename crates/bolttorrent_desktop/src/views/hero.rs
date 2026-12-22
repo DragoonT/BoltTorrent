@@ -2242,7 +2242,7 @@ fn event_mark(
             moment(e.at_unix, span, false),
             e.name
                 .as_ref()
-                .map(|n| format!("{n}: "))
+                .map(|n| format!("{n}{colon}", colon = crate::i18n::colon()))
                 .unwrap_or_default(),
             event_text(e)
         );

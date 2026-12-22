@@ -234,7 +234,7 @@ impl DetailsView {
                     )
                 }
                 // The error names the tracker, whose name stands right over it.
-                None => when.strip_prefix(&format!("{}: ", x.host)).unwrap_or(&when).to_owned(),
+                None => when.strip_prefix(&format!("{}{}", x.host, crate::i18n::colon())).unwrap_or(&when).to_owned(),
             };
             let (h, own) = (t.info_hash.clone(), own[i].clone());
             let address = own.as_ref().map_or(&x.host, |(_, r)| &r.url).clone();

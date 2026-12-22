@@ -279,7 +279,7 @@ impl SettingsView {
                     None => Lf!("{py_line}, found by itself", "{py_line}, нашёлся сам"),
                 }
             }
-            Some(sm) => format!("{py_line}. {sm}"),
+            Some(sm) => format!("{py_line}{stop}{sm}", stop = crate::i18n::stop()),
             None => py_line,
         };
         let browse: ui::OnClick = Box::new(cx.listener(|this, _, _, cx| {

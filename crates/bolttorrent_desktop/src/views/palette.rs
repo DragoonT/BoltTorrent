@@ -874,8 +874,8 @@ impl PaletteView {
         let (go_air, go_intake) = if tabs.merged {
             let tiles = L("Tiles", "Плитки");
             (
-                format!("{tiles}: {} ({vpn})", tabs.name(TabId::Air)),
-                format!("{tiles}: {}", tabs.name(TabId::Intake)),
+                format!("{tiles}{colon}{} ({vpn})", tabs.name(TabId::Air), colon = crate::i18n::colon()),
+                format!("{tiles}{colon}{}", tabs.name(TabId::Intake), colon = crate::i18n::colon()),
             )
         } else {
             (format!("{} ({vpn})", go(TabId::Air)), go(TabId::Intake))

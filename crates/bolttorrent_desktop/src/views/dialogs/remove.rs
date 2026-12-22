@@ -17,7 +17,7 @@ use gpui_kit::{
 use crate::{
     api::{Kind, RemoveMode, Snapshot, Torrent},
     format::bytes,
-    i18n::{L, Lf, count, here},
+    i18n::{L, Lf, count, here, on_mac},
     model::{AppModel, ToastTone},
     theme::{self, KeyStop as _, Palette},
     views::{
@@ -176,7 +176,9 @@ pub(crate) fn to_bin(m: &AppModel) -> bool {
 
 /// The toast after removing with the files: how many (`bin`: they are in the Recycle Bin).
 pub(crate) fn deleted_text(n: usize, bin: bool) -> String {
-    if bin {
+    if bin && on_mac() {
+        Lf!("Removed, files in the Trash: {n}", "Удалено, файлы в\u{a0}корзине: {n}")
+    } else if bin {
         here(Lf!("Removed, files in the Recycle Bin: {n}", "Удалено, файлы в\u{a0}корзине: {n}"))
     } else {
         Lf!("Deleted with files: {n}", "Удалено с файлами: {n}")

@@ -33,6 +33,24 @@ msgstr "1,000"
 msgid "50%"
 msgstr "50%"
 
+#. How your language parts the things of a list, shown with two numbers: "1, 2". Chinese writes "1，2".
+#. Russian: 1, 2
+#: crates/bolttorrent_lang/src/numbers.rs
+msgid "1, 2"
+msgstr "1，2"
+
+#. How your language ends a sentence before the next one, shown with two numbers: "1. 2". Chinese writes "1。2".
+#. Russian: 1. 2
+#: crates/bolttorrent_lang/src/numbers.rs
+msgid "1. 2"
+msgstr "1。2"
+
+#. How your language writes a colon and what follows, shown with two numbers: "1: 2". Chinese writes "1：2".
+#. Russian: 1: 2
+#: crates/bolttorrent_lang/src/numbers.rs
+msgid "1: 2"
+msgstr "1：2"
+
 #. Russian: Б
 #: crates/bolttorrent_desktop/src/format.rs
 #: crates/bolttorrent_services/src/alerts.rs
@@ -576,7 +594,7 @@ msgstr "订阅 RSS"
 #. Russian: Новые серии и релизы скачаются сами по правилам
 #: crates/bolttorrent_desktop/src/views/classic/empty_pane.rs
 msgid "New episodes and releases download by themselves, by your rules"
-msgstr "新剧集和新发布内容会按你的规则自动下载"
+msgstr "新剧集和新版本会按你的规则自动下载"
 
 #. Russian: Открыть RSS
 #: crates/bolttorrent_desktop/src/views/classic/empty_pane.rs
@@ -586,7 +604,7 @@ msgstr "打开 RSS"
 #. Russian: И укажите папку с его файлами: через VPN раздаётся то, что уже лежит на диске
 #: crates/bolttorrent_desktop/src/views/classic/empty_pane.rs
 msgid "Then point to the folder with its files: Air seeds what is already on the disk"
-msgstr "然后指定存放其文件的文件夹：Air 会直接用磁盘上已有的内容做种"
+msgstr "然后指定文件所在的文件夹：Air 直接用磁盘上已有的内容做种"
 
 #. Russian: Раздайте свои файлы
 #. Russian: Раздать свои файлы
@@ -1175,7 +1193,7 @@ msgstr "Tablo"
 #. Russian: Табло с крупными цифрами: скорость и очередь видны сразу, подробности справа.
 #: crates/bolttorrent_desktop/src/views/classic/picker.rs
 msgid "A dashboard of big figures: speeds and the queue at a glance, details on the right."
-msgstr "大号数字组成的仪表盘：速度和队列一眼可见，详情在右侧。"
+msgstr "大号数字组成的仪表盘：速度和队列一目了然，详情在右侧。"
 
 #. Russian: Классика
 #: crates/bolttorrent_desktop/src/views/classic/picker.rs
@@ -1188,7 +1206,7 @@ msgstr "经典"
 #. Russian: Как привычный торрент-клиент: фильтры, таблица раздач, подробности снизу.
 #: crates/bolttorrent_desktop/src/views/classic/picker.rs
 msgid "Like a familiar torrent client: filters, a table of torrents, details below."
-msgstr "像熟悉的 BT 客户端：筛选器、种子表格，详情在下方。"
+msgstr "和常见的 BT 客户端一样：筛选器、种子表格，详情在下方。"
 
 #. Russian: Как будет выглядеть BoltTorrent?
 #: crates/bolttorrent_desktop/src/views/classic/picker.rs
@@ -1661,12 +1679,12 @@ msgstr "隐藏{column}"
 #: crates/bolttorrent_desktop/src/views/classic/table.rs
 #, python-brace-format
 msgid "Fit {column}"
-msgstr "自适应{column}"
+msgstr "{column}列宽自适应"
 
 #. Russian: Подогнать все колонки
 #: crates/bolttorrent_desktop/src/views/classic/table.rs
 msgid "Fit all the columns"
-msgstr "所有列自适应宽度"
+msgstr "所有列宽自适应"
 
 #. Russian: Сбросить колонки
 #: crates/bolttorrent_desktop/src/views/classic/table.rs
@@ -1746,7 +1764,7 @@ msgstr "还没有下载"
 #. Russian: Перетащите .torrent в окно или вставьте magnet-ссылку (Ctrl+V). Загрузки идут через обычный интернет, а не через VPN.
 #: crates/bolttorrent_desktop/src/views/classic/table.rs
 msgid "Drop a .torrent on the window or paste a magnet link (Ctrl+V). Downloads use your regular connection, not the VPN."
-msgstr "把 .torrent 文件拖到窗口上，或粘贴磁力链接（Ctrl+V）。下载走你平常的网络，不经过 VPN。"
+msgstr "把 .torrent 文件拖到窗口上，或粘贴磁力链接（Ctrl+V）。下载走普通网络，不经过 VPN。"
 
 #. Russian: Добавить торрент
 #: crates/bolttorrent_desktop/src/views/classic/table.rs
@@ -1879,7 +1897,7 @@ msgstr "查找…"
 #: crates/bolttorrent_desktop/src/views/classic/title/mac.rs
 #: crates/bolttorrent_desktop/src/views/settings/access.rs
 msgid "Fold or unfold the tiles"
-msgstr "折叠或展开方块"
+msgstr "折叠或展开磁贴"
 
 #. Russian: Свернуть
 #: crates/bolttorrent_desktop/src/views/classic/title/mac.rs
@@ -2335,7 +2353,7 @@ msgstr "限速…"
 #. Russian: Очередь и раздача…
 #: crates/bolttorrent_desktop/src/views/classic/title.rs
 msgid "Queue and seeding…"
-msgstr "队列和做种…"
+msgstr "队列与做种…"
 
 #. Russian: Горячие клавиши
 #: crates/bolttorrent_desktop/src/views/classic/title.rs
@@ -2395,7 +2413,7 @@ msgstr "演示"
 #: crates/bolttorrent_desktop/src/views/classic/title.rs
 #: crates/bolttorrent_desktop/src/views/title_bar.rs
 msgid "The window runs on demo data"
-msgstr "窗口正在用演示数据运行"
+msgstr "当前显示的是演示数据"
 
 #. Russian: Поиск с условиями
 #: crates/bolttorrent_desktop/src/views/classic/toolbar.rs
@@ -2405,7 +2423,7 @@ msgstr "按条件搜索"
 #. Russian: Условия складываются, минус перед словом исключает
 #: crates/bolttorrent_desktop/src/views/classic/toolbar.rs
 msgid "Together they narrow; a minus before a word excludes it"
-msgstr "多个条件同时生效；词前加减号即可排除"
+msgstr "多个条件叠加筛选；在词前加“-”即可排除"
 
 #. Russian: Панель инструментов
 #: crates/bolttorrent_desktop/src/views/classic/toolbar.rs
@@ -2689,7 +2707,7 @@ msgstr "一并继续"
 #: crates/bolttorrent_desktop/src/views/list/actions.rs
 #, python-brace-format
 msgid "“{name}”: "
-msgstr "“{name}”： "
+msgstr "“{name}”："
 
 #. Russian: {what}: не получилось для {n} из {total}. {first}{why}.
 #: crates/bolttorrent_desktop/src/views/list/actions.rs
@@ -2726,7 +2744,7 @@ msgstr "无法移除"
 #: crates/bolttorrent_desktop/src/views/list/actions.rs
 #, python-brace-format
 msgid "{what}: failed for {n} of {total}. The first: {why}"
-msgstr "{what}：共 {total} 个，{n} 个失败。首个原因：{why}"
+msgstr "{what}：共 {total} 个，{n} 个失败。第一个的原因：{why}"
 
 #. Russian: Не удалось изменить запуск вне очереди
 #. Russian: Не удалось изменить принудительный запуск
@@ -2810,7 +2828,7 @@ msgstr "正在向 Tracker 汇报"
 #. Russian: Эфир не ждёт очереди: запускать вне её нечего.
 #: crates/bolttorrent_desktop/src/views/list/actions.rs
 msgid "Air never waits in a queue, so there is nothing to start ahead of it."
-msgstr "Air 从不排队，所以没有什么要插队开始的。"
+msgstr "Air 从不排队，无需插队开始。"
 
 #. Russian: Не удалось переключить суперсид
 #: crates/bolttorrent_desktop/src/views/list/actions.rs
@@ -3145,7 +3163,7 @@ msgstr "制作 .torrent"
 #. Russian: Раздать файлы
 #: crates/bolttorrent_desktop/src/views/list/header.rs
 msgid "Seed files"
-msgstr "文件做种"
+msgstr "为文件做种"
 
 #. Russian: Пробел
 #: crates/bolttorrent_desktop/src/views/list/menu.rs
@@ -3362,7 +3380,7 @@ msgstr "为自己的文件做种，或制作 .torrent。Air 只通过 VPN 网卡
 #. Russian: Перетащите .torrent в окно или вставьте magnet- или http-ссылку (Ctrl+V). Загрузки идут через обычный интернет, а не через VPN.
 #: crates/bolttorrent_desktop/src/views/list/mod.rs
 msgid "Drop a .torrent on the window or paste a magnet or http link (Ctrl+V). Downloads use your regular internet connection, not the VPN."
-msgstr "把 .torrent 文件拖到窗口上，或粘贴磁力链接、http 链接（Ctrl+V）。下载走你平常的网络连接，不经过 VPN。"
+msgstr "把 .torrent 文件拖到窗口上，或粘贴磁力链接、http 链接（Ctrl+V）。下载走普通网络，不经过 VPN。"
 
 #. Russian: Перетащите .torrent в окно или вставьте magnet- или http-ссылку (Ctrl+V).
 #: crates/bolttorrent_desktop/src/views/list/mod.rs
@@ -3406,7 +3424,7 @@ msgstr "筛选条件隐藏了其他种子。"
 #: crates/bolttorrent_desktop/src/views/list/mod.rs
 #, python-brace-format
 msgid "Among all torrents: {aside}."
-msgstr "在全部种子中：{aside}。"
+msgstr "在全部种子中找到 {aside} 个。"
 
 #. Russian: В списке такого торрента нет. Возможно, он есть в интернете.
 #: crates/bolttorrent_desktop/src/views/list/mod.rs
@@ -3472,7 +3490,7 @@ msgstr "progress:<100"
 #. Russian: Быстрее 1 МБ/с
 #: crates/bolttorrent_desktop/src/views/list/query.rs
 msgid "Faster than 1 MB/s"
-msgstr "快于 1 MB/s"
+msgstr "超过 1 MB/s"
 
 #. Russian: загрузка:>1мб
 #: crates/bolttorrent_desktop/src/views/list/query.rs
@@ -3786,7 +3804,7 @@ msgstr "份数"
 #: crates/bolttorrent_setup/src/ui/screens/done.rs
 #: crates/bolttorrent_setup/src/ui/state.rs
 msgid "Done"
-msgstr "完成"
+msgstr "完成度"
 
 #. Russian: Добавлена
 #. Russian: Добавлен
@@ -4003,7 +4021,7 @@ msgstr "一个种子的分享率达到 100"
 #. Russian: Сто гигабайт
 #: crates/bolttorrent_desktop/src/views/achievements/copy.rs
 msgid "A hundred gigabytes"
-msgstr "一百 GB"
+msgstr "100 GB"
 
 #. Russian: Отдать 100 ГБ за всё время
 #: crates/bolttorrent_desktop/src/views/achievements/copy.rs
@@ -4013,7 +4031,7 @@ msgstr "累计上传 100 GB"
 #. Russian: Терабайт
 #: crates/bolttorrent_desktop/src/views/achievements/copy.rs
 msgid "Terabyte"
-msgstr "一 TB"
+msgstr "1 TB"
 
 #. Russian: Отдать 1 ТБ за всё время
 #: crates/bolttorrent_desktop/src/views/achievements/copy.rs
@@ -4023,7 +4041,7 @@ msgstr "累计上传 1 TB"
 #. Russian: Десять терабайт
 #: crates/bolttorrent_desktop/src/views/achievements/copy.rs
 msgid "Ten terabytes"
-msgstr "十 TB"
+msgstr "10 TB"
 
 #. Russian: Отдать 10 ТБ за всё время
 #: crates/bolttorrent_desktop/src/views/achievements/copy.rs
@@ -4033,7 +4051,7 @@ msgstr "累计上传 10 TB"
 #. Russian: Сто терабайт
 #: crates/bolttorrent_desktop/src/views/achievements/copy.rs
 msgid "A hundred terabytes"
-msgstr "一百 TB"
+msgstr "100 TB"
 
 #. Russian: Отдать 100 ТБ за всё время
 #: crates/bolttorrent_desktop/src/views/achievements/copy.rs
@@ -4386,7 +4404,7 @@ msgstr "开启安静限速模式"
 #. Russian: Сверхсвет
 #: crates/bolttorrent_desktop/src/views/achievements/copy.rs
 msgid "Lightspeed"
-msgstr "超光速"
+msgstr "光速"
 
 #. Russian: Разогнаться до 100 МБ/с
 #: crates/bolttorrent_desktop/src/views/achievements/copy.rs
@@ -4601,7 +4619,7 @@ msgstr "浓缩即精华"
 #. Russian: Три топора
 #: crates/bolttorrent_desktop/src/views/achievements/copy.rs
 msgid "Three of a kind"
-msgstr "三个一样"
+msgstr "豹子号"
 
 #. Russian: Долг платежом красен
 #: crates/bolttorrent_desktop/src/views/achievements/copy.rs
@@ -4913,7 +4931,6 @@ msgstr "正在校验 {n}，{p}"
 #: crates/bolttorrent_desktop/src/views/dialogs/create/share.rs
 #: crates/bolttorrent_desktop/src/views/dialogs/gate/files.rs
 #: crates/bolttorrent_desktop/src/views/dialogs/gate/several.rs
-#: crates/bolttorrent_setup/src/ui/words.rs
 msgid "file"
 msgid_plural "files"
 msgstr[0] "个文件"
@@ -4940,46 +4957,46 @@ msgstr "“{first}”"
 #: crates/bolttorrent_desktop/src/views/check_files.rs
 #, python-brace-format
 msgid "“{first}” and {n} more"
-msgstr "“{first}”等，另有 {n} 个"
+msgstr "“{first}”及另外 {n} 个文件"
 
 #. Russian: Проверен: цело {good} из {all}
 #: crates/bolttorrent_desktop/src/views/check_files.rs
 #, python-brace-format
 msgid "Checked: {good} of {all} is whole"
-msgstr "已校验，{all} 中有 {good} 完整"
+msgstr "已校验：{all} 中有 {good} 完整"
 
 #. Russian: Проверен: цел
 #: crates/bolttorrent_desktop/src/views/check_files.rs
 msgid "Checked: all of it is whole"
-msgstr "已校验，全部完整"
+msgstr "已校验：全部完整"
 
 #. Russian: Проверен: файл цел, но после его конца {extra} лишних
 #: crates/bolttorrent_desktop/src/views/check_files.rs
 #, python-brace-format
 msgid "Checked: the file is whole, and {extra} after its end is extra"
-msgstr "已校验，文件完整，末尾之后多出 {extra}"
+msgstr "已校验：文件完整，末尾之后多出 {extra}"
 
 #. Russian: Проверен: цело {good}. Ещё {unsure} не подтвердить: этот кусок общий с {other}, а там данные повреждены или их нет
 #: crates/bolttorrent_desktop/src/views/check_files.rs
 #, python-brace-format
 msgid "Checked: {good} is whole. The other {unsure} can't be confirmed: they share a piece with {other}, which is missing or damaged"
-msgstr "已校验，{good} 完整。另有 {unsure} 无法确认：这部分和{other}共用区块，而后者缺失或损坏"
+msgstr "已校验：{good} 完整。另有 {unsure} 无法确认：这部分与{other}共用区块，而后者缺失或损坏"
 
 #. Russian: Проверен: повреждено {lost}, цело {good} из {all}
 #: crates/bolttorrent_desktop/src/views/check_files.rs
 #, python-brace-format
 msgid "Checked: {lost} is damaged, {good} of {all} is whole"
-msgstr "已校验，{lost} 已损坏，{all} 中有 {good} 完整"
+msgstr "已校验：{lost} 已损坏，{all} 中有 {good} 完整"
 
 #. Russian: Проверен: целого в нём нет
 #: crates/bolttorrent_desktop/src/views/check_files.rs
 msgid "Checked: nothing of it is whole"
-msgstr "已校验，没有任何完整的部分"
+msgstr "已校验：没有任何完整的部分"
 
 #. Russian: Проверен: на диске его нет
 #: crates/bolttorrent_desktop/src/views/check_files.rs
 msgid "Checked: it is not on the disk"
-msgstr "已校验，磁盘上没有这个文件"
+msgstr "已校验：磁盘上没有这个文件"
 
 #. Russian: Прочитать не удалось: {why}
 #: crates/bolttorrent_desktop/src/views/check_files.rs
@@ -5019,13 +5036,13 @@ msgstr "校验已停止。已校验文件：{n}"
 #: crates/bolttorrent_desktop/src/views/check_files.rs
 #, python-brace-format
 msgid "“{name}” could not be read: {words}"
-msgstr "“{name}”{words}"
+msgstr "无法读取“{name}”：{words}"
 
 #. Russian: «{name}»: {words}
 #: crates/bolttorrent_desktop/src/views/check_files.rs
 #, python-brace-format
 msgid "“{name}”: {words}"
-msgstr "“{name}”{words}"
+msgstr "“{name}”：{words}"
 
 #. Russian: Проверено файлов: {n}
 #: crates/bolttorrent_desktop/src/views/check_files.rs
@@ -5036,37 +5053,37 @@ msgstr "已校验文件：{n}"
 #. Russian: целы:
 #: crates/bolttorrent_desktop/src/views/check_files.rs
 msgid "whole:"
-msgstr "完整："
+msgstr "完整"
 
 #. Russian: с лишним в конце:
 #: crates/bolttorrent_desktop/src/views/check_files.rs
 msgid "with extra bytes at the end:"
-msgstr "末尾有多余数据："
+msgstr "末尾有多余数据"
 
 #. Russian: не подтвердить:
 #: crates/bolttorrent_desktop/src/views/check_files.rs
 msgid "can't be confirmed:"
-msgstr "无法确认："
+msgstr "无法确认"
 
 #. Russian: целы частично:
 #: crates/bolttorrent_desktop/src/views/check_files.rs
 msgid "whole in part:"
-msgstr "部分完整："
+msgstr "部分完整"
 
 #. Russian: повреждены:
 #: crates/bolttorrent_desktop/src/views/check_files.rs
 msgid "damaged:"
-msgstr "损坏："
+msgstr "损坏"
 
 #. Russian: нет на диске:
 #: crates/bolttorrent_desktop/src/views/check_files.rs
 msgid "missing:"
-msgstr "缺失："
+msgstr "缺失"
 
 #. Russian: не читаются:
 #: crates/bolttorrent_desktop/src/views/check_files.rs
 msgid "unreadable:"
-msgstr "无法读取："
+msgstr "无法读取"
 
 #. Russian: Отрезать…
 #: crates/bolttorrent_desktop/src/views/check_files.rs
@@ -5088,7 +5105,7 @@ msgstr "截掉文件末尾的多余部分？"
 #: crates/bolttorrent_desktop/src/views/check_files.rs
 #, python-brace-format
 msgid "“{name}” is longer than the torrent says. All of it that belongs to the torrent was read and is whole, and it stays. The {extra} after that are deleted for good."
-msgstr "“{name}”比种子里记录的要长。属于种子的部分已全部读过，完整无误，会保留下来。之后多出的 {extra} 将永久删除。"
+msgstr "“{name}”比种子里记录的要大。属于种子的部分已全部读过，完整无误，会保留下来。之后多出的 {extra} 将永久删除。"
 
 #. Russian: Отрезать лишнее от файлов?
 #: crates/bolttorrent_desktop/src/views/check_files.rs
@@ -5099,7 +5116,7 @@ msgstr "截掉这些文件末尾的多余部分？"
 #: crates/bolttorrent_desktop/src/views/check_files.rs
 #, python-brace-format
 msgid "{many} files are longer than the torrent says. All of them that belongs to the torrent was read and is whole, and it stays. The {extra} after that are deleted for good."
-msgstr "有 {many} 个文件比种子里记录的要长。属于种子的部分已全部读过，完整无误，会保留下来。之后多出的 {extra} 将永久删除。"
+msgstr "有 {many} 个文件比种子里记录的要大。属于种子的部分已全部读过，完整无误，会保留下来。之后多出的 {extra} 将永久删除。"
 
 #. Russian: Отрезать
 #: crates/bolttorrent_desktop/src/views/check_files.rs
@@ -5282,7 +5299,7 @@ msgstr "收起"
 #. Russian: Остаток комментария слишком длинный, чтобы показать его здесь; «Скопировать комментарий» в его меню копирует его целиком.
 #: crates/bolttorrent_desktop/src/views/details/comment.rs
 msgid "The rest of the comment is too long to show here; «Copy comment» in its menu copies all of it."
-msgstr "注释剩下的部分太长，这里显示不下；它菜单里的“复制注释”可以复制全文。"
+msgstr "注释太长，剩下的部分这里显示不下；在注释的菜单里选“复制注释”可以复制全文。"
 
 #. Russian: Открыть ссылку
 #: crates/bolttorrent_desktop/src/views/details/comment.rs
@@ -5349,6 +5366,18 @@ msgstr "从磁盘删除 {files}？"
 #. Russian: Файл уйдёт в корзину. Когда вы её очистите, освободится {room}.
 #: crates/bolttorrent_desktop/src/views/details/delete_files.rs
 #, python-brace-format
+msgid "The file goes to the Trash. Emptying it frees {room}."
+msgstr "文件会移入废纸篓。清空废纸篓后可腾出 {room}。"
+
+#. Russian: Файлы уйдут в корзину. Когда вы её очистите, освободится {room}.
+#: crates/bolttorrent_desktop/src/views/details/delete_files.rs
+#, python-brace-format
+msgid "The files go to the Trash. Emptying it frees {room}."
+msgstr "这些文件会移入废纸篓。清空废纸篓后可腾出 {room}。"
+
+#. Russian: Файл уйдёт в корзину. Когда вы её очистите, освободится {room}.
+#: crates/bolttorrent_desktop/src/views/details/delete_files.rs
+#, python-brace-format
 msgid "The file goes to the Recycle Bin. Emptying it frees {room}."
 msgstr "文件会移入回收站。清空回收站后可腾出 {room}。"
 
@@ -5387,7 +5416,7 @@ msgstr[0] "个"
 #: crates/bolttorrent_desktop/src/views/details/delete_files.rs
 #, python-brace-format
 msgid "{kept} stays in a hidden folder: pieces shared with the files you keep."
-msgstr "{kept} 会留在一个隐藏文件夹里：这些区块是和保留文件共用的。"
+msgstr "{kept} 会留在一个隐藏文件夹里：这些区块与保留的文件共用。"
 
 #. Russian: Остальные файлы останутся и продолжат раздаваться.
 #: crates/bolttorrent_desktop/src/views/details/delete_files.rs
@@ -5414,6 +5443,12 @@ msgstr "删除"
 #. Russian: Убрано в корзину: {gone}
 #: crates/bolttorrent_desktop/src/views/details/delete_files.rs
 #, python-brace-format
+msgid "Moved to the Trash: {gone}"
+msgstr "已移入废纸篓：{gone}"
+
+#. Russian: Убрано в корзину: {gone}
+#: crates/bolttorrent_desktop/src/views/details/delete_files.rs
+#, python-brace-format
 msgid "Moved to the Recycle Bin: {gone}"
 msgstr "已移入回收站：{gone}"
 
@@ -5433,7 +5468,7 @@ msgstr "无法删除：{why}。"
 #: crates/bolttorrent_desktop/src/views/details/delete_files.rs
 #, python-brace-format
 msgid "{what}: {n} stay on the disk. The first: {why}."
-msgstr "{what}：磁盘上还留着 {n} 个。首个原因：{why}。"
+msgstr "{what}：磁盘上还留着 {n} 个。第一个的原因：{why}。"
 
 #. Russian: Переименовать
 #: crates/bolttorrent_desktop/src/views/details/delete_files.rs
@@ -5653,7 +5688,7 @@ msgstr "展开"
 #. Russian: Ждёт: проверка файлов ещё не дошла до всех его файлов
 #: crates/bolttorrent_desktop/src/views/details/files.rs
 msgid "Waiting: the check of the files has not come to all of them yet"
-msgstr "等待中：文件校验还没轮到其中的全部文件"
+msgstr "等待中：其中有些文件还没轮到校验"
 
 #. Russian: Проверка файлов читает их сейчас
 #: crates/bolttorrent_desktop/src/views/details/files.rs
@@ -5792,7 +5827,7 @@ msgstr "VPN 网卡消失：Air 已停止"
 #: crates/bolttorrent_desktop/src/views/details/journal.rs
 #: crates/bolttorrent_desktop/src/present.rs
 msgid "The adapter is back"
-msgstr "网卡恢复了"
+msgstr "网卡已恢复"
 
 #. Russian: Очистить журнал раздачи…
 #: crates/bolttorrent_desktop/src/views/details/journal.rs
@@ -6115,7 +6150,7 @@ msgstr "{n} 个已完成的文件移到了 {to}"
 #. Russian: пир закрыл соединение
 #: crates/bolttorrent_desktop/src/views/details/log/words.rs
 msgid "the peer closed the connection"
-msgstr "用户关闭了连接"
+msgstr "对方关闭了连接"
 
 #. Russian: соединение оборвалось
 #. Russian: соединение оборвано
@@ -6176,7 +6211,7 @@ msgstr "对方发来了损坏数据"
 #. Russian: пир прислал то, чего клиенты не шлют
 #: crates/bolttorrent_desktop/src/views/details/log/words.rs
 msgid "the peer sent something no client should"
-msgstr "用户发来了客户端不该发的东西"
+msgstr "对方发来了正常客户端不会发的内容"
 
 #. Russian: за неделю
 #: crates/bolttorrent_desktop/src/views/details/long_chart.rs
@@ -6629,7 +6664,7 @@ msgstr "做种者"
 #. Russian: «3 из 12» — вы соединены с тремя, всего трекер насчитал двенадцать.
 #: crates/bolttorrent_desktop/src/views/details/pane.rs
 msgid "“3 of 12”: you are connected to 3, the tracker counts 12 in all."
-msgstr "“3 / 12”：你连着 3 个，Tracker 统计总共有 12 个。"
+msgstr "“3 / 12”：你已连接 3 个，Tracker 统计总共有 12 个。"
 
 #. Russian: Здесь только те, кто ещё качает: сиды посчитаны отдельно, в строке «Сиды».
 #: crates/bolttorrent_desktop/src/views/details/pane.rs
@@ -7089,7 +7124,7 @@ msgstr "无名称"
 #: crates/bolttorrent_desktop/src/views/hero.rs
 #, python-brace-format
 msgid "{left} more"
-msgstr "还有 {left}"
+msgstr "还差 {left}"
 
 #. Russian: На {ratio} раздача остановится: предел задан в «Параметрах»
 #: crates/bolttorrent_desktop/src/views/details/panel.rs
@@ -7138,7 +7173,9 @@ msgid_plural "seeding"
 msgstr[0] "个在做种"
 
 #. Russian: качает, качают, качают
+#. Russian: качается, качаются, качаются
 #: crates/bolttorrent_desktop/src/views/details/panel.rs
+#: crates/bolttorrent_desktop/src/views/mini.rs
 msgid "downloading"
 msgid_plural "downloading"
 msgstr[0] "个在下载"
@@ -7174,7 +7211,7 @@ msgstr "已做种"
 #: crates/bolttorrent_desktop/src/views/details/panel.rs
 #, python-brace-format
 msgid "the peers together have {percent}"
-msgstr "用户们合起来有 {percent}"
+msgstr "所有用户合起来有 {percent}"
 
 #. Russian: у пиров {of} каждого
 #: crates/bolttorrent_desktop/src/views/details/panel.rs
@@ -7331,7 +7368,7 @@ msgstr "已移除 HTTP 源 {host}"
 #. Russian: Не удалось вернуть HTTP-источник
 #: crates/bolttorrent_desktop/src/views/details/peer_extra.rs
 msgid "Couldn't put the HTTP source back"
-msgstr "无法放回 HTTP 源"
+msgstr "无法恢复 HTTP 源"
 
 #. Russian: Скопировать адрес I2P
 #: crates/bolttorrent_desktop/src/views/details/peer_extra.rs
@@ -7506,7 +7543,7 @@ msgstr "种子已超过此限制：会立即从列表移除。文件保留。"
 #. Russian: Раздача уже за этим пределом и сразу уйдёт из списка вместе с файлами.
 #: crates/bolttorrent_desktop/src/views/details/share.rs
 msgid "The torrent is past this limit already: it leaves the list at once, together with its files."
-msgstr "种子已超过此限制：会立即从列表移除，连同文件。"
+msgstr "种子已超过此限制：会立即连文件一起移除。"
 
 #. Russian: Раздача уже за этим пределом: суперсид включится сразу.
 #: crates/bolttorrent_desktop/src/views/details/share.rs
@@ -7570,7 +7607,7 @@ msgstr "超级做种"
 #. Russian: Для нового релиза, где мало раздающих: каждому пиру по редкому куску.
 #: crates/bolttorrent_desktop/src/views/details/share.rs
 msgid "For a new release with few seeds: a rare piece to each peer."
-msgstr "适合做种者少的新发布：给每个用户发一个稀有区块。"
+msgstr "适合做种者少的新资源：给每个用户发一个稀有区块。"
 
 #. Russian: Раздача
 #: crates/bolttorrent_desktop/src/views/details/share.rs
@@ -7610,7 +7647,7 @@ msgstr "请输入大于零的分享率，例如 1.5。"
 #. Russian: Введите целое число минут от 1.
 #: crates/bolttorrent_desktop/src/views/details/share.rs
 msgid "Enter a whole number of minutes from 1 up."
-msgstr "请输入从 1 起的整数分钟数。"
+msgstr "请输入不小于 1 的整数分钟数。"
 
 #. Russian: Как в категории «{name}»: {action_label}
 #: crates/bolttorrent_desktop/src/views/details/share.rs
@@ -7673,7 +7710,7 @@ msgstr "没有 Tracker。通过 DHT 查找用户。"
 #. Russian: Трекеров нет, и DHT выключен: спросить о пирах негде.
 #: crates/bolttorrent_desktop/src/views/details/trackers.rs
 msgid "No trackers, and the DHT is off: there is nowhere to ask for peers."
-msgstr "没有 Tracker，DHT 又关着：没有地方可以问到用户。"
+msgstr "没有 Tracker，DHT 也关着：无处查找用户。"
 
 #. Russian: На паузе трекеры не опрашиваются.
 #: crates/bolttorrent_desktop/src/views/details/trackers.rs
@@ -7739,7 +7776,7 @@ msgstr "已移除 Tracker {host}"
 #. Russian: Не удалось вернуть трекер
 #: crates/bolttorrent_desktop/src/views/details/trackers.rs
 msgid "Couldn't put the tracker back"
-msgstr "无法放回 Tracker"
+msgstr "无法恢复 Tracker"
 
 #. Russian: {s} {ru_word} · {l} {ru_word2}
 #: crates/bolttorrent_desktop/src/views/details/trackers.rs
@@ -7889,7 +7926,7 @@ msgstr "你会得到一个链接。朋友用任何 BT 软件打开它，就能�
 #. Russian:  Через обычный интернет, не через VPN.
 #: crates/bolttorrent_desktop/src/views/dialogs/create/share.rs
 msgid " Over the regular internet, not the VPN."
-msgstr " 走普通网络，不走 VPN。"
+msgstr "走普通网络，不走 VPN。"
 
 #. Russian: DHT выключен, а без него по ссылке вас никто не найдёт.
 #: crates/bolttorrent_desktop/src/views/dialogs/create/share.rs
@@ -8024,7 +8061,7 @@ msgstr "来源 {source}"
 #. Russian: без файлов с точки
 #: crates/bolttorrent_desktop/src/views/dialogs/create.rs
 msgid "without dot files"
-msgstr "不含点开头的文件"
+msgstr "不含以点开头的文件"
 
 #. Russian: Не удалось открыть выбор папки
 #: crates/bolttorrent_desktop/src/views/dialogs/create.rs
@@ -8172,7 +8209,7 @@ msgstr "无法制作 .torrent"
 #. Russian:  Проверьте, что файлы доступны для чтения.
 #: crates/bolttorrent_desktop/src/views/dialogs/create.rs
 msgid " Check that the files can be read."
-msgstr " 请检查文件能否读取。"
+msgstr "请检查文件能否读取。"
 
 #. Russian: В список он не добавился: {why}. Файл .torrent готов: добавьте его вручную.
 #: crates/bolttorrent_desktop/src/views/dialogs/create.rs
@@ -8294,10 +8331,8 @@ msgid "From your own file or folder, for example for a new release on a tracker"
 msgstr "用自己的文件或文件夹制作，比如给 Tracker 发新资源"
 
 #. Russian: категория
-#. Russian: категории
 #: crates/bolttorrent_desktop/src/views/dialogs/edit.rs
 #: crates/bolttorrent_desktop/src/views/settings/alerts.rs
-#: crates/bolttorrent_desktop/src/views/settings/qb_import.rs
 msgid "category"
 msgstr "分类"
 
@@ -8417,7 +8452,7 @@ msgstr "{k} / {n}"
 #. Russian: Добавить всем
 #: crates/bolttorrent_desktop/src/views/dialogs/edit.rs
 msgid "Add to all"
-msgstr "全部添加"
+msgstr "添加到全部"
 
 #. Russian: Оставить
 #: crates/bolttorrent_desktop/src/views/dialogs/edit.rs
@@ -8725,7 +8760,7 @@ msgstr "已经存在"
 #. Russian: В папке уже есть файл с таким именем и размером. Сначала он проверяется: совпавшие части остаются, остальное скачивается поверх.
 #: crates/bolttorrent_desktop/src/views/dialogs/gate/names.rs
 msgid "The folder has a file with this name and size. It is checked first: matching parts are kept, the rest is downloaded over it."
-msgstr "文件夹里已有同名同大小的文件。会先校验：相符的部分保留，其余部分在它上面继续下载。"
+msgstr "文件夹里已有同名同大小的文件。会先校验：相符的部分保留，其余部分重新下载并覆盖。"
 
 #. Russian: есть, другой размер
 #: crates/bolttorrent_desktop/src/views/dialogs/gate/names.rs
@@ -9047,7 +9082,7 @@ msgstr "无法添加种子"
 #: crates/bolttorrent_desktop/src/views/dialogs/gate.rs
 #, python-brace-format
 msgid "“{name}” — checking the files, then seeding through the VPN"
-msgstr "“{name}” — 正在校验文件，之后通过 VPN 做种"
+msgstr "“{name}”：正在校验文件，之后通过 VPN 做种"
 
 #. Russian: Перетащите .torrent в окно
 #: crates/bolttorrent_desktop/src/views/dialogs/gate.rs
@@ -9072,7 +9107,7 @@ msgstr "Air（通过 VPN 做种）的链接经网卡打开：文件列表来自�
 #. Russian: Список файлов приходит от трекеров из ссылки и из DHT, через обычный интернет.
 #: crates/bolttorrent_desktop/src/views/dialogs/gate.rs
 msgid "The file list comes from the link's trackers and DHT, over your regular internet connection."
-msgstr "文件列表来自链接里的 Tracker 和 DHT，走你平常的网络连接。"
+msgstr "文件列表来自链接里的 Tracker 和 DHT，走普通网络。"
 
 #. Russian: или
 #: crates/bolttorrent_desktop/src/views/dialogs/gate.rs
@@ -9124,7 +9159,7 @@ msgstr "正在读取 .torrent…"
 #. Russian: Смотрим, что по этому адресу…
 #: crates/bolttorrent_desktop/src/views/dialogs/gate.rs
 msgid "Looking at what this address gives…"
-msgstr "正在查看这个地址给出什么…"
+msgstr "正在查看这个地址的内容…"
 
 #. Russian: Спрашиваем трекеры из ссылки через адаптер…
 #: crates/bolttorrent_desktop/src/views/dialogs/gate.rs
@@ -9161,7 +9196,7 @@ msgstr "{n} / {files}，{size}"
 #: crates/bolttorrent_desktop/src/views/dialogs/gate.rs
 #, python-brace-format
 msgid "Missing {miss} of {files_total}"
-msgstr "缺 {miss}（共 {files_total}）"
+msgstr "缺 {miss} 个文件（共 {files_total} 个）"
 
 #. Russian: Укажите папку с файлами
 #: crates/bolttorrent_desktop/src/views/dialogs/gate.rs
@@ -9182,19 +9217,19 @@ msgstr "网卡"
 #. Russian: Укажите папку — проверим, что все файлы на месте и размеры совпадают
 #: crates/bolttorrent_desktop/src/views/dialogs/gate.rs
 msgid "Choose the folder — we'll check that every file is there and the sizes match"
-msgstr "选择文件夹 — 我们会检查每个文件是否都在、大小是否一致"
+msgstr "请选择文件夹，我们会检查每个文件是否都在、大小是否一致"
 
 #. Russian: Все {files_total} на месте, размеры совпадают. Содержимое сверим после запуска.
 #: crates/bolttorrent_desktop/src/views/dialogs/gate.rs
 #, python-brace-format
 msgid "All {files_total} are in place and the sizes match. The contents are verified after the start."
-msgstr "全部 {files_total}都在，大小一致。开始后校验内容。"
+msgstr "全部 {files_total} 个文件都在，大小一致。开始后校验内容。"
 
 #. Russian: Найдено {files_found} из {files_total}. Отмеченные красным не найдены или другого размера.
 #: crates/bolttorrent_desktop/src/views/dialogs/gate.rs
 #, python-brace-format
 msgid "Found {files_found} of {files_total}. Files marked red are missing or have a different size."
-msgstr "在 {files_total}中找到 {files_found} 个。标红的文件缺失或大小不同。"
+msgstr "{files_total} 个文件中找到了 {files_found} 个。标红的文件缺失或大小不同。"
 
 #. Russian: Где лежат файлы?
 #: crates/bolttorrent_desktop/src/views/dialogs/gate.rs
@@ -9237,7 +9272,7 @@ msgstr "做种"
 #: crates/bolttorrent_desktop/src/views/settings/downloads.rs
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file/names.rs
 msgid "Add paused"
-msgstr "添加但暂停"
+msgstr "添加后暂停"
 
 #. Russian: Это не .torrent-файл, или он повреждён
 #: crates/bolttorrent_desktop/src/views/dialogs/gate.rs
@@ -9330,7 +9365,7 @@ msgstr "重新询问"
 #. Russian: Где других трекеров нет, он останется
 #: crates/bolttorrent_desktop/src/views/dialogs/health.rs
 msgid "Where it is the only tracker, it stays"
-msgstr "只有这一个 Tracker 的种子上保留它"
+msgstr "只有这一个 Tracker 的种子会保留它"
 
 #. Russian: ещё не считали
 #: crates/bolttorrent_desktop/src/views/dialogs/health.rs
@@ -9354,7 +9389,7 @@ msgstr[0] "次中断"
 #: crates/bolttorrent_desktop/src/health.rs
 #, python-brace-format
 msgid "{n} since {when}"
-msgstr "自 {when} 起 {n}"
+msgstr "{n}（始于 {when}）"
 
 #. Russian: События
 #: crates/bolttorrent_desktop/src/views/dialogs/health.rs
@@ -9399,7 +9434,7 @@ msgstr "没有正在做种的内容：没有可询问的 Tracker"
 #. Russian: Заново спрашивает все трекеры Эфира и обновляет числа
 #: crates/bolttorrent_desktop/src/views/dialogs/health.rs
 msgid "Asks every tracker of Air again and refreshes the numbers"
-msgstr "重新询问 Air 的所有 Tracker 并刷新数字"
+msgstr "重新询问 Air 的所有 Tracker 并刷新数据"
 
 #. Russian: Настройки сети
 #: crates/bolttorrent_desktop/src/views/dialogs/health.rs
@@ -9463,7 +9498,7 @@ msgstr "输入密码打开窗口。"
 #. Russian: То, что вы открыли, ждёт пароля.
 #: crates/bolttorrent_desktop/src/views/dialogs/lock.rs
 msgid "What you opened waits for the password."
-msgstr "你打开的内容在等密码。"
+msgstr "解锁后才会处理你打开的内容。"
 
 #. Russian: Чтобы выйти, сначала введите пароль.
 #: crates/bolttorrent_desktop/src/views/dialogs/lock.rs
@@ -9521,7 +9556,7 @@ msgstr "打开 GitHub"
 #. Russian: Скопировано: вставьте в сообщение об ошибке на GitHub
 #: crates/bolttorrent_desktop/src/views/dialogs/logs.rs
 msgid "Copied: paste it into your report on GitHub"
-msgstr "已复制：粘贴到你的 GitHub 问题报告里"
+msgstr "已复制：请粘贴到 GitHub 的问题报告里"
 
 #. Russian: Показать более ранние
 #: crates/bolttorrent_desktop/src/views/dialogs/logs.rs
@@ -9586,7 +9621,7 @@ msgstr "还没有任何记录"
 #. Russian: Сообщения движка появляются здесь по ходу работы. Сколько писать, задаётся в настройках, раздел «Дополнительно».
 #: crates/bolttorrent_desktop/src/views/dialogs/logs.rs
 msgid "Engine messages show up here as they come. How much is written is set in Settings → Advanced."
-msgstr "引擎消息会随时显示在这里。记录多少在“设置 → 高级”里设定。"
+msgstr "引擎消息会随时显示在这里。记录的详细程度在“设置 → 高级”里设定。"
 
 #. Russian: Настройки журнала
 #: crates/bolttorrent_desktop/src/views/dialogs/logs.rs
@@ -9658,7 +9693,7 @@ msgstr "{n} / {entries}"
 #. Russian: Скопировать для отчёта
 #: crates/bolttorrent_desktop/src/views/dialogs/logs.rs
 msgid "Copy for a report"
-msgstr "复制用于报告"
+msgstr "复制报告信息"
 
 #. Russian: Версия, система и последние 200 строк для GitHub, без названий раздач, адресов и папок
 #: crates/bolttorrent_desktop/src/views/dialogs/logs.rs
@@ -9788,6 +9823,12 @@ msgstr "已把 {n} 项移到 {dir}"
 #, python-brace-format
 msgid "“{name}” is already in the list. Its trackers were added."
 msgstr "“{name}”已在列表中。已添加它的 Tracker。"
+
+#. Russian: Удалено, файлы в корзине: {n}
+#: crates/bolttorrent_desktop/src/views/dialogs/remove.rs
+#, python-brace-format
+msgid "Removed, files in the Trash: {n}"
+msgstr "已移除，文件进了废纸篓：{n}"
 
 #. Russian: Удалено, файлы в корзине: {n}
 #: crates/bolttorrent_desktop/src/views/dialogs/remove.rs
@@ -9944,13 +9985,13 @@ msgstr "已替换 {trackers} 个地址，涉及 {torrents} 个种子。"
 #: crates/bolttorrent_desktop/src/views/dialogs/replace_trackers.rs
 #, python-brace-format
 msgid " And {n} more."
-msgstr " 另有 {n} 个。"
+msgstr "另有 {n} 个。"
 
 #. Russian:  Остались как были: {few}.{tail}
 #: crates/bolttorrent_desktop/src/views/dialogs/replace_trackers.rs
 #, python-brace-format
 msgid " Left as they were: {few}.{tail}"
-msgstr " 保持原样：{few}。{tail}"
+msgstr "保持原样：{few}。{tail}"
 
 #. Russian: Не удалось заменить адреса
 #: crates/bolttorrent_desktop/src/views/dialogs/replace_trackers.rs
@@ -10102,7 +10143,7 @@ msgstr "磁盘读取次数"
 #. Russian: Прочитано зря
 #: crates/bolttorrent_desktop/src/views/dialogs/session_stats.rs
 msgid "Read in vain"
-msgstr "白读"
+msgstr "无效读取"
 
 #. Russian: Занято памяти
 #: crates/bolttorrent_desktop/src/views/dialogs/session_stats.rs
@@ -10173,7 +10214,7 @@ msgstr "“累计”按 BoltTorrent 保存的天数统计；丢弃数据指下�
 #: crates/bolttorrent_desktop/src/views/settings/qb_import.rs
 #, python-brace-format
 msgid " and {more} more"
-msgstr " 等，另有 {more} 个"
+msgstr " 及另外 {more} 个"
 
 #. Russian: Настройки
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file/words.rs
@@ -10228,7 +10269,7 @@ msgstr "订阅源和下载规则"
 #. Russian: Дни, часы и пределы для них
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file/words.rs
 msgid "Days, hours and their limits"
-msgstr "日期、时段及对应限速"
+msgstr "星期、时段和对应的限速"
 
 #. Russian: Порт, вход и параметры безопасности
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file/words.rs
@@ -10277,7 +10318,7 @@ msgstr "新规则"
 #. Russian: заменённых правил
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file/words.rs
 msgid "rules replaced"
-msgstr "被替换的规则"
+msgstr "替换的规则"
 
 #. Russian: изменённых параметров
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file/words.rs
@@ -10417,7 +10458,7 @@ msgstr "这些分类保留它们在本机的文件夹：{names}。"
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file/words.rs
 #, python-brace-format
 msgid "On in the file, but not switched on here: {names}. Turn it on in Settings if you need it."
-msgstr "文件里开着、但不会在这里自动开启：{names}。需要的话在设置里打开。"
+msgstr "以下功能在文件里是开启的，但这里不会自动开启：{names}。需要的话在设置里打开。"
 
 #. Russian: Без паролей из файла их придётся ввести заново: {names}
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file/words.rs
@@ -10434,7 +10475,7 @@ msgstr "导入后请重新输入密码：{names}。"
 #. Russian: Если не брать категории, новые раздачи, чьей категории здесь нет, появятся без неё
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file/words.rs
 msgid "Without Categories, new torrents whose category is not here come in without one."
-msgstr "不导入分类的话，分类在本机不存在的新种子会不带分类导入。"
+msgstr "不导入分类的话，新种子若属于本机没有的分类，导入后将不带分类。"
 
 #. Russian: папка загрузок
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file/words.rs
@@ -10527,7 +10568,7 @@ msgstr "设置已保存到 {file}（{size}）。"
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file/words.rs
 #, python-brace-format
 msgid " Torrents left out, their .torrent files can't be read: {torrents_left}."
-msgstr " 有些种子没写进去，它们的 .torrent 文件无法读取：{torrents_left}。"
+msgstr "有些种子没写进去，它们的 .torrent 文件无法读取：{torrents_left}。"
 
 #. Russian: Добавлено: {torrents}, все остановлены. Проверьте их папки и запускайте
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file/words.rs
@@ -10545,12 +10586,12 @@ msgstr "未添加：{name}。{why}"
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file/words.rs
 #, python-brace-format
 msgid "Torrents left out besides: {more}. The log names them."
-msgstr "另外还有种子未添加：{more}。日志里写着名称。"
+msgstr "另有 {more} 个种子未添加，名称见日志。"
 
 #. Russian: Всё выбранное на месте
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file/words.rs
 msgid "What you chose is in place."
-msgstr "你选的内容都已就位。"
+msgstr "所选内容已生效。"
 
 #. Russian: Экспорт настроек
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file.rs
@@ -10599,7 +10640,7 @@ msgstr "密码以明文写入。打开文件的人都能看到，请放在只有
 #. Russian: Адаптеры, порты для пиров и положение окон относятся к этому компьютеру и в файл не попадают. В ссылках RSS, адресах трекеров и файлах .torrent бывают личные ключи: не выкладывайте файл в открытый доступ
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file.rs
 msgid "Network adapters, the ports for peers and window positions belong to this computer and stay out of the file. RSS links, tracker addresses and .torrent files can hold your personal keys: don't publish it."
-msgstr "网卡、给用户用的端口和窗口位置属于本机，不写入文件。RSS 链接、Tracker 地址和 .torrent 文件可能含有你的个人密钥：不要公开。"
+msgstr "网卡、传入连接端口和窗口位置属于本机，不写入文件。RSS 链接、Tracker 地址和 .torrent 文件可能含有你的个人密钥：不要公开。"
 
 #. Russian: Настройки импортированы
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file.rs
@@ -10639,7 +10680,7 @@ msgstr "现有设置会先保存到一个文件。新种子导入后是停止状
 #. Russian: Нынешние настройки сначала сохранятся в отдельный файл, и к ним можно будет вернуться
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file.rs
 msgid "The settings you have now are saved to a file first, so you can go back to them."
-msgstr "现有设置会先保存到一个文件，方便随时换回。"
+msgstr "现有设置会先保存到一个文件，方便随时恢复。"
 
 #. Russian: Папки, которых здесь нет
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file.rs
@@ -10654,7 +10695,7 @@ msgstr "撤销选择"
 #. Russian: Укажите, где они теперь. Иначе в настройках останутся здешние папки, а раздачи будут стоять, пока вы не покажете им файлы
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file.rs
 msgid "Choose where they are now. Without that the settings keep the folders they have here, and torrents stay stopped until you point them at their files."
-msgstr "指出它们现在在哪里。否则设置沿用本机现有的文件夹，种子保持停止，直到你指给它们文件。"
+msgstr "请指出它们现在的位置。否则设置沿用本机现有的文件夹，种子保持停止，直到你为它们指定文件位置。"
 
 #. Russian: изменится
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file.rs
@@ -10691,7 +10732,7 @@ msgstr "之前的设置"
 #. Russian: Импортируйте этот файл, чтобы к ним вернуться
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file.rs
 msgid "Import this file to go back to them"
-msgstr "导入此文件即可换回"
+msgstr "导入此文件即可恢复"
 
 #. Russian: Сохраняю…
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file.rs
@@ -10824,6 +10865,12 @@ msgstr "未勾选任何项"
 #. Russian: В корзину: {size}
 #: crates/bolttorrent_desktop/src/views/dialogs/space/facts.rs
 #, python-brace-format
+msgid "{size} go to the Trash"
+msgstr "{size} 移入废纸篓"
+
+#. Russian: В корзину: {size}
+#: crates/bolttorrent_desktop/src/views/dialogs/space/facts.rs
+#, python-brace-format
 msgid "{size} go to the Recycle Bin"
 msgstr "{size} 移入回收站"
 
@@ -10870,7 +10917,13 @@ msgstr "已勾选 {size}"
 #. Russian: Перенос освободит место сразу, корзину нужно ещё очистить
 #: crates/bolttorrent_desktop/src/views/dialogs/space/facts.rs
 msgid "Moving frees it at once, the Recycle Bin has to be emptied"
-msgstr "移动会立即腾出空间，回收站要清空才算数"
+msgstr "移动会立即腾出空间，放进回收站则要清空后才释放"
+
+#. What a Mac says instead of the text above.
+#. Russian: Перенос освободит место сразу, корзину нужно ещё очистить
+#: crates/bolttorrent_desktop/src/views/dialogs/space/facts.rs
+msgid "Moving frees it at once, the Trash has to be emptied"
+msgstr "移动会立即腾出空间，放进废纸篓则要清空后才释放"
 
 #. Russian: с закрытого трекера, с закрытых трекеров, с закрытых трекеров
 #: crates/bolttorrent_desktop/src/views/dialogs/space/facts.rs
@@ -10923,6 +10976,12 @@ msgstr "连文件一起删除 {what}？"
 #. Russian: Файлы ({size}) окажутся в корзине. Место освободится, когда вы её очистите.
 #: crates/bolttorrent_desktop/src/views/dialogs/space/facts.rs
 #, python-brace-format
+msgid "The files ({size}) go to the Trash. The space is free once you empty it."
+msgstr "文件（{size}）会移入废纸篓。清空后空间才会释放。"
+
+#. Russian: Файлы ({size}) окажутся в корзине. Место освободится, когда вы её очистите.
+#: crates/bolttorrent_desktop/src/views/dialogs/space/facts.rs
+#, python-brace-format
 msgid "The files ({size}) go to the Recycle Bin. The space is free once you empty it."
 msgstr "文件（{size}）会移入回收站。清空后空间才会释放。"
 
@@ -10942,7 +11001,7 @@ msgstr "移到 {name}…"
 #: crates/bolttorrent_desktop/src/views/dialogs/space/moving.rs
 #, python-brace-format
 msgid "The files go to another disk of yours and seed on from there. It has room for {size}"
-msgstr "文件会移到你的另一块磁盘，并从那里继续做种。那里放得下 {size}"
+msgstr "文件会移到另一块磁盘，并从那里继续做种。那里放得下 {size}"
 
 #. Russian: Столько не поместится: на {name} есть место для {size}
 #: crates/bolttorrent_desktop/src/views/dialogs/space/moving.rs
@@ -11035,7 +11094,7 @@ msgstr "打开文件夹"
 #. Russian: эти файлы раздаёт и Эфир
 #: crates/bolttorrent_desktop/src/views/dialogs/space.rs
 msgid "Air seeds these files too"
-msgstr "Air 也在做种这些文件"
+msgstr "Air 也在为这些文件做种"
 
 #. Russian: эти файлы нужны и раздаче
 #: crates/bolttorrent_desktop/src/views/dialogs/space.rs
@@ -11068,7 +11127,7 @@ msgstr "{name} 上没有已完成的下载"
 #: crates/bolttorrent_desktop/src/views/dialogs/space.rs
 #, python-brace-format
 msgid "Downloads on {name} are {short} short"
-msgstr "{name} 上的下载还差 {short}"
+msgstr "{name} 上的下载还缺 {short} 空间"
 
 #. Russian: Сначала большие
 #: crates/bolttorrent_desktop/src/views/dialogs/space.rs
@@ -11259,13 +11318,13 @@ msgstr "要对 {looks} 个种子使用此文件夹吗？"
 #: crates/bolttorrent_desktop/src/views/dialogs/use_folder.rs
 #, python-brace-format
 msgid "In {place}: "
-msgstr "在 {place} 中： "
+msgstr "在 {place} 中："
 
 #. Russian: «{name}» в {place}: 
 #: crates/bolttorrent_desktop/src/views/dialogs/use_folder.rs
 #, python-brace-format
 msgid "“{name}” in {place}: "
-msgstr "{place} 中的“{name}”： "
+msgstr "{place} 中的“{name}”："
 
 #. Russian: Файлы останутся где лежат, BoltTorrent прочитает и сверит их; старая папка не трогается.
 #: crates/bolttorrent_desktop/src/views/dialogs/use_folder.rs
@@ -11280,7 +11339,7 @@ msgstr "缺少的部分之后可以用“把剩下的下载到这里”下载到
 #. Russian: Эфир раздаёт только полные исходные файлы: если какого-то нет или он другой, всё останется как было.
 #: crates/bolttorrent_desktop/src/views/dialogs/use_folder.rs
 msgid "Air seeds only complete originals: with a file missing or changed, it stays where it was."
-msgstr "Air 只做种完整的原始文件：只要有文件缺失或改动，就保持原状。"
+msgstr "Air 只为完整的原始文件做种：只要有文件缺失或改动，就保持原状。"
 
 #. Russian: Проверить и указать
 #: crates/bolttorrent_desktop/src/views/dialogs/use_folder.rs
@@ -11431,7 +11490,7 @@ msgstr "只经过 VPN 网卡"
 #: crates/bolttorrent_desktop/src/views/fixes.rs
 #, python-brace-format
 msgid "since {short}"
-msgstr "自 {short}"
+msgstr "自 {short} 起"
 
 #. Russian: Эфир стоит {time}.
 #: crates/bolttorrent_desktop/src/views/fixes.rs
@@ -11448,7 +11507,7 @@ msgstr "Air 已停止。"
 #: crates/bolttorrent_desktop/src/views/fixes.rs
 #, python-brace-format
 msgid "{stands} When it is back, seeding goes on by itself"
-msgstr "{stands}网卡回来后，做种自动继续"
+msgstr "{stands}网卡恢复后，做种自动继续"
 
 #. Russian: Выбрать другой адаптер
 #: crates/bolttorrent_desktop/src/views/fixes.rs
@@ -11493,7 +11552,7 @@ msgstr "没有人连接 Air"
 #: crates/bolttorrent_desktop/src/views/fixes.rs
 #, python-brace-format
 msgid "{d} without an incoming connection. Port {wanted} was busy, and Air listens on {now}. If the VPN forwards {wanted}, go back to it"
-msgstr "{d}没有传入连接。端口 {wanted} 被占用，Air 正在监听 {now}。如果 VPN 转发的是 {wanted}，就改回去"
+msgstr "{d}没有传入连接。端口 {wanted} 被占用，Air 正在监听 {now}。如果 VPN 映射的是 {wanted}，就改回去"
 
 #. Russian: Порт для входящих сменился на {now}
 #: crates/bolttorrent_desktop/src/views/fixes.rs
@@ -11505,7 +11564,7 @@ msgstr "传入连接的端口改成了 {now}"
 #: crates/bolttorrent_desktop/src/views/fixes.rs
 #, python-brace-format
 msgid "Port {wanted} was busy. If the router forwards {wanted}, go back to it"
-msgstr "端口 {wanted} 已被占用。如果路由器转发的是 {wanted}，就改回去"
+msgstr "端口 {wanted} 已被占用。如果路由器映射的是 {wanted}，就改回去"
 
 #. Russian: У {whose}. Другие трекеры {ru_its} отвечают
 #: crates/bolttorrent_desktop/src/views/fixes.rs
@@ -11792,7 +11851,7 @@ msgstr "正在检查…"
 #. Russian: Развернуть плитки (Ctrl+H)
 #: crates/bolttorrent_desktop/src/views/hero/folded.rs
 msgid "Unfold the tiles (Ctrl+H)"
-msgstr "展开方块（Ctrl+H）"
+msgstr "展开磁贴（Ctrl+H）"
 
 #. Russian: Что сделать, когда очередь скачается
 #: crates/bolttorrent_desktop/src/views/hero/folded.rs
@@ -11838,12 +11897,12 @@ msgstr "图表范围"
 #. Russian: Скрыть плитку
 #: crates/bolttorrent_desktop/src/views/hero.rs
 msgid "Hide this tile"
-msgstr "隐藏此方块"
+msgstr "隐藏此磁贴"
 
 #. Russian: Скрыть ряд плиток
 #: crates/bolttorrent_desktop/src/views/hero.rs
 msgid "Hide the row of tiles"
-msgstr "隐藏方块行"
+msgstr "隐藏磁贴行"
 
 #. Russian: Когда очередь скачается
 #: crates/bolttorrent_desktop/src/views/hero.rs
@@ -11853,12 +11912,12 @@ msgstr "队列完成后"
 #. Russian: Перетащите, чтобы переставить плитку · правый щелчок — скрыть
 #: crates/bolttorrent_desktop/src/views/hero.rs
 msgid "Drag to move the tile · right click to hide it"
-msgstr "拖动可移动方块 · 右键隐藏"
+msgstr "拖动可移动磁贴 · 右键隐藏"
 
 #. Russian: Загрузки: приём, очередь и отдача всех раздач
 #: crates/bolttorrent_desktop/src/views/hero.rs
 msgid "Downloads: the speed coming in, the queue and what all torrents upload"
-msgstr "下载：传入速度、队列以及所有种子的上传"
+msgstr "下载：下载速度、队列，以及所有种子的上传量"
 
 #. Russian: Эфир · раздача через VPN: что уходит через адаптер
 #: crates/bolttorrent_desktop/src/views/hero.rs
@@ -11908,7 +11967,7 @@ msgstr "{at}中断 {lasted}，已自行恢复"
 #: crates/bolttorrent_desktop/src/views/hero.rs
 #, python-brace-format
 msgid "Steady since {when}"
-msgstr "自 {when} 起稳定"
+msgstr "稳定（始于 {when}）"
 
 #. Russian: Работает · с защитой
 #: crates/bolttorrent_desktop/src/views/hero.rs
@@ -11925,18 +11984,18 @@ msgstr "{name} · 未找到"
 #: crates/bolttorrent_desktop/src/views/hero.rs
 #, python-brace-format
 msgid "Gone for {a}"
-msgstr "已消失 {a}"
+msgstr "已断开 {a}"
 
 #. Russian: Нет уже {a}. Вернётся — продолжим
 #: crates/bolttorrent_desktop/src/views/hero.rs
 #, python-brace-format
 msgid "Gone for {a}; resumes when it is back"
-msgstr "已消失 {a}；回来后继续"
+msgstr "已断开 {a}；恢复后继续"
 
 #. Russian: Вернётся — продолжим
 #: crates/bolttorrent_desktop/src/views/hero.rs
 msgid "Resumes when it is back"
-msgstr "回来后继续"
+msgstr "恢复后继续"
 
 #. Russian: ← → время · Shift — выделить · Esc — снять
 #: crates/bolttorrent_desktop/src/views/hero.rs
@@ -12064,7 +12123,7 @@ msgstr "，最多 {n}"
 #. Russian: больше всех — 
 #: crates/bolttorrent_desktop/src/views/hero.rs
 msgid "most: "
-msgstr "最多： "
+msgstr "最多："
 
 #. Russian: какие это были раздачи, не записано
 #: crates/bolttorrent_desktop/src/views/hero.rs
@@ -12163,7 +12222,7 @@ msgstr "标签页"
 #. Russian: Свернуть плитки
 #: crates/bolttorrent_desktop/src/views/keys_card.rs
 msgid "Fold the tiles"
-msgstr "折叠方块"
+msgstr "折叠磁贴"
 
 #. Russian: Показать подробности
 #: crates/bolttorrent_desktop/src/views/keys_card.rs
@@ -12173,7 +12232,7 @@ msgstr "显示或隐藏详情"
 #. Russian: Подробности сбоку
 #: crates/bolttorrent_desktop/src/views/keys_card.rs
 msgid "Details below or beside"
-msgstr "详情放下方或旁边"
+msgstr "详情放在下方或旁边"
 
 #. Russian: Сменить тему
 #: crates/bolttorrent_desktop/src/views/keys_card.rs
@@ -12281,12 +12340,12 @@ msgstr "所选文件必须全部存在且大小正确：{what}。已有的文件
 #. Russian: Файл длиннее, чем указано в торренте
 #: crates/bolttorrent_desktop/src/views/mark_complete.rs
 msgid "A file is longer than the torrent says"
-msgstr "有个文件比种子里记录的长"
+msgstr "有个文件比种子里记录的大"
 
 #. Russian: Файлы длиннее, чем указано в торренте
 #: crates/bolttorrent_desktop/src/views/mark_complete.rs
 msgid "Files are longer than the torrent says"
-msgstr "有些文件比种子里记录的长"
+msgstr "有些文件比种子里记录的大"
 
 #. Russian: {names}: лишнее в конце, {bytes}. BoltTorrent прочитает только {these}. Если всё, что относится к раздаче, цело, лишнее удалится насовсем, а раздача отметится завершённой. Остальные файлы сейчас не читаются: каждый кусок проверяется перед первой отдачей.
 #: crates/bolttorrent_desktop/src/views/mark_complete.rs
@@ -12377,11 +12436,17 @@ msgstr "{path} 缺失"
 msgid "{path} is {have} instead of {want}"
 msgstr "{path} 的大小是 {have}，应为 {want}"
 
+#. Russian: отдаёт, отдают, отдают
+#: crates/bolttorrent_desktop/src/views/mini.rs
+msgid "uploading"
+msgid_plural "uploading"
+msgstr[0] "上传中"
+
 #. Russian: {word} {n}
 #: crates/bolttorrent_desktop/src/views/mini.rs
 #, python-brace-format
 msgid "{n} {word}"
-msgstr "{n} {word}"
+msgstr "{n} 个{word}"
 
 #. Russian: На паузе: {paused}
 #: crates/bolttorrent_desktop/src/views/mini.rs
@@ -12575,7 +12640,7 @@ msgstr "VPN 做种"
 #: crates/bolttorrent_desktop/src/views/settings/layout.rs
 #: crates/bolttorrent_desktop/src/views/settings/mod.rs
 msgid "Tiles"
-msgstr "方块"
+msgstr "磁贴"
 
 #. Russian: Открыть: {name}
 #: crates/bolttorrent_desktop/src/views/palette.rs
@@ -12687,22 +12752,22 @@ msgstr "Tablo：详情面板在左侧"
 #. Russian: Табло: скрыть ряд плиток
 #: crates/bolttorrent_desktop/src/views/palette.rs
 msgid "Tablo: hide the row of tiles"
-msgstr "Tablo：隐藏方块行"
+msgstr "Tablo：隐藏磁贴行"
 
 #. Russian: Табло: показать ряд плиток
 #: crates/bolttorrent_desktop/src/views/palette.rs
 msgid "Tablo: show the row of tiles"
-msgstr "Tablo：显示方块行"
+msgstr "Tablo：显示磁贴行"
 
 #. Russian: Развернуть плитки
 #: crates/bolttorrent_desktop/src/views/palette.rs
 msgid "Unfold the tiles"
-msgstr "展开方块"
+msgstr "展开磁贴"
 
 #. Russian: Свернуть плитки в одну строку
 #: crates/bolttorrent_desktop/src/views/palette.rs
 msgid "Fold the tiles into one line"
-msgstr "把方块折叠成一行"
+msgstr "把磁贴折叠成一行"
 
 #. Russian: Переключить список в карточки
 #: crates/bolttorrent_desktop/src/views/palette.rs
@@ -12825,7 +12890,7 @@ msgstr "已发送到 {to}：{some}"
 #: crates/bolttorrent_desktop/src/views/remote/add.rs
 #, python-brace-format
 msgid "Sent to {to}: {some}. Not taken: {f}, maybe they are there already"
-msgstr "已发送到 {to}：{some}。未接收：{f}，可能那边已经有了"
+msgstr "已发送到 {to}：{some}。未接收 {f} 个，可能那边已经有了"
 
 #. Russian: Обычная папка сервера
 #: crates/bolttorrent_desktop/src/views/remote/add.rs
@@ -13256,7 +13321,7 @@ msgstr "移除服务器？"
 #. Russian: Он исчезнет из этого списка вместе с сохранённым паролем. На самом сервере ничего не изменится.
 #: crates/bolttorrent_desktop/src/views/remote/servers.rs
 msgid "It goes from this list, and its saved password with it. Nothing changes on the server."
-msgstr "它会从此列表移除，保存的密码一起删掉。服务器上不会有任何变化。"
+msgstr "它会从此列表移除，保存的密码也一并删除。服务器上不会有任何变化。"
 
 #. Russian: Подключаемся к {server}…
 #: crates/bolttorrent_desktop/src/views/remote/servers.rs
@@ -13336,7 +13401,7 @@ msgstr "记住密码"
 #. Russian: Хранится зашифрованным, только для вас на этом компьютере.
 #: crates/bolttorrent_desktop/src/views/remote/servers.rs
 msgid "It is kept encrypted, for you on this computer only."
-msgstr "加密保存，仅限这台电脑上的你使用。"
+msgstr "加密保存，只有这台电脑上你的账户能读取。"
 
 #. Russian: BoltTorrent будет спрашивать его при каждом подключении.
 #: crates/bolttorrent_desktop/src/views/remote/servers.rs
@@ -13401,7 +13466,7 @@ msgstr "服务器的证书变了"
 #. Russian: Раньше вы согласились с другим. Если ни вы, ни хозяин сервера его не меняли, между вами и сервером может стоять кто-то чужой: не продолжайте.
 #: crates/bolttorrent_desktop/src/views/remote/servers.rs
 msgid "You agreed to a different one before. If neither you nor the server's owner replaced it, somebody may be standing between you and the server: do not connect."
-msgstr "你之前同意的是另一张。如果你和服务器主人都没换过，可能有人夹在你和服务器之间：不要连接。"
+msgstr "你之前信任的是另一张证书。如果你和服务器主人都没换过它，可能有人在中间拦截你和服务器的通信：不要连接。"
 
 #. Russian: Это сертификат вашего сервера?
 #: crates/bolttorrent_desktop/src/views/remote/servers.rs
@@ -13679,7 +13744,7 @@ msgstr "服务器拒绝了请求（HTTP {status}）。"
 #. Russian: Ответ сервера не разобрать.
 #: crates/bolttorrent_desktop/src/views/remote/words.rs
 msgid "The server's answer can't be read."
-msgstr "无法读懂服务器的回应。"
+msgstr "无法解读服务器的回应。"
 
 #. Russian: Попробуйте немного позже.
 #: crates/bolttorrent_desktop/src/views/remote/words.rs
@@ -13710,7 +13775,7 @@ msgstr "签发它的机构本机不认识。家用服务器很常见：qBittorre
 #. Russian: Он выдан на другое имя, а не на то, что в адресе.
 #: crates/bolttorrent_desktop/src/views/remote/words.rs
 msgid "It was made for another name than the one in the address."
-msgstr "它签发给的名称和地址里的不一样。"
+msgstr "证书上的名称和地址里的不一致。"
 
 #. Russian: Его срок истёк.
 #: crates/bolttorrent_desktop/src/views/remote/words.rs
@@ -13736,7 +13801,7 @@ msgstr "检查未通过：{why}"
 #. Russian: Без https пароль идёт без защиты. В своей домашней сети это обычное дело.
 #: crates/bolttorrent_desktop/src/views/remote/words.rs
 msgid "Without https the password travels unprotected. In your own network that is common."
-msgstr "不用 https 时，密码传输没有保护。在自己的网络里很常见。"
+msgstr "不用 https 时，密码在传输中不受保护。在自己的网络里这很常见。"
 
 #. Russian: Этот адрес вне вашей сети, а http передаёт пароль без защиты: его может прочитать любой по пути. Возьмите https, если он там есть.
 #: crates/bolttorrent_desktop/src/views/remote/words.rs
@@ -13815,44 +13880,44 @@ msgstr "端口对外关闭"
 #. Russian:  Её файлы останутся на диске.
 #: crates/bolttorrent_desktop/src/views/removals.rs
 msgid " Its files stay on the disk."
-msgstr " 它的文件会留在磁盘上。"
+msgstr "它的文件会留在磁盘上。"
 
 #. Russian:  Их файлы останутся на диске.
 #: crates/bolttorrent_desktop/src/views/removals.rs
 msgid " Their files stay on the disk."
-msgstr " 它们的文件会留在磁盘上。"
+msgstr "它们的文件会留在磁盘上。"
 
 #. Russian:  Её файлы окажутся в корзине, а что туда не поместится, останется на диске.
 #: crates/bolttorrent_desktop/src/views/removals.rs
 msgid " Its files go to the Recycle Bin; what doesn't fit there stays on disk."
-msgstr " 它的文件会进回收站；放不下的留在磁盘上。"
+msgstr "它的文件会进回收站；放不下的留在磁盘上。"
 
 #. What a Mac says instead of the text above.
 #. Russian:  Её файлы окажутся в Корзине, а что туда не попадёт, останется на диске.
 #: crates/bolttorrent_desktop/src/views/removals.rs
 msgid " Its files go to the Trash; what can't go there stays on disk."
-msgstr " 它的文件会进废纸篓；进不去的留在磁盘上。"
+msgstr "它的文件会进废纸篓；进不去的留在磁盘上。"
 
 #. Russian:  Их файлы окажутся в корзине, а что туда не поместится, останется на диске.
 #: crates/bolttorrent_desktop/src/views/removals.rs
 msgid " Their files go to the Recycle Bin; what doesn't fit there stays on disk."
-msgstr " 它们的文件会进回收站；放不下的留在磁盘上。"
+msgstr "它们的文件会进回收站；放不下的留在磁盘上。"
 
 #. What a Mac says instead of the text above.
 #. Russian:  Их файлы окажутся в Корзине, а что туда не попадёт, останется на диске.
 #: crates/bolttorrent_desktop/src/views/removals.rs
 msgid " Their files go to the Trash; what can't go there stays on disk."
-msgstr " 它们的文件会进废纸篓；进不去的留在磁盘上。"
+msgstr "它们的文件会进废纸篓；进不去的留在磁盘上。"
 
 #. Russian:  Вернуть её файлы будет нельзя.
 #: crates/bolttorrent_desktop/src/views/removals.rs
 msgid " Its files can't be restored."
-msgstr " 它的文件将无法恢复。"
+msgstr "它的文件将无法恢复。"
 
 #. Russian:  Вернуть их файлы будет нельзя.
 #: crates/bolttorrent_desktop/src/views/removals.rs
 msgid " Their files can't be restored."
-msgstr " 它们的文件将无法恢复。"
+msgstr "它们的文件将无法恢复。"
 
 #. Russian: загрузку, загрузки, загрузок
 #: crates/bolttorrent_desktop/src/views/removals.rs
@@ -13869,7 +13934,7 @@ msgstr "删除这个下载任务及其文件？"
 #. Russian: Убрать загрузку из списка?
 #: crates/bolttorrent_desktop/src/views/removals.rs
 msgid "Remove the download from the list?"
-msgstr "将这个下载任务从列表中移除？"
+msgstr "从列表移除这个下载任务？"
 
 #. Russian: Удалить {downloads} вместе с файлами?
 #: crates/bolttorrent_desktop/src/views/removals.rs
@@ -13881,7 +13946,7 @@ msgstr "删除 {downloads}及其文件？"
 #: crates/bolttorrent_desktop/src/views/removals.rs
 #, python-brace-format
 msgid "Remove {downloads} from the list?"
-msgstr "将 {downloads}从列表中移除？"
+msgstr "从列表移除 {downloads}？"
 
 #. Russian: {size}. Она уже дошла до этого предела, поэтому уйдёт сразу.
 #: crates/bolttorrent_desktop/src/views/removals.rs
@@ -13905,7 +13970,7 @@ msgstr "现在删除 {list} 及其文件？"
 #: crates/bolttorrent_desktop/src/views/removals.rs
 #, python-brace-format
 msgid "Remove {list} from the list now?"
-msgstr "现在将 {list} 从列表中移除？"
+msgstr "现在从列表移除 {list}？"
 
 #. Russian: Она уже дошла до своего предела, поэтому настройка сработает для неё сразу.
 #: crates/bolttorrent_desktop/src/views/removals.rs
@@ -13920,12 +13985,12 @@ msgstr "它们已达到上限，所以这个设置会立即对它们生效。"
 #. Russian:  «Только с этого момента» оставит её как есть.
 #: crates/bolttorrent_desktop/src/views/removals.rs
 msgid " “Only from now on” leaves it as it is."
-msgstr " 选“仅从现在起”则让它保持原样。"
+msgstr "选“仅从现在起”则让它保持原样。"
 
 #. Russian:  «Только с этого момента» оставит их как есть.
 #: crates/bolttorrent_desktop/src/views/removals.rs
 msgid " “Only from now on” leaves them as they are."
-msgstr " 选“仅从现在起”则让它们保持原样。"
+msgstr "选“仅从现在起”则让它们保持原样。"
 
 #. Russian: Только с этого момента
 #: crates/bolttorrent_desktop/src/views/removals.rs
@@ -14298,12 +14363,12 @@ msgstr "发布组"
 #. Russian: Только с этим. Нажмите, чтобы брать любые
 #: crates/bolttorrent_desktop/src/views/rss/more_like.rs
 msgid "Only with this: press to take any"
-msgstr "只要带它的：点按改为不限"
+msgstr "仅限带有此项：点击改为不限"
 
 #. Russian: Любые. Нажмите, чтобы брать только такие
 #: crates/bolttorrent_desktop/src/views/rss/more_like.rs
 msgid "Any: press to take only these"
-msgstr "不限：点按改为只要带它的"
+msgstr "不限：点击改为仅限带有此项"
 
 #. Russian: Только с пометкой
 #: crates/bolttorrent_desktop/src/views/rss/more_like.rs
@@ -14418,7 +14483,7 @@ msgstr "集数"
 #. Russian: 1x2;8-15;5;30-; значит первый сезон: серии 2, 5, с 8 по 15 и с 30-й дальше вместе со следующими сезонами.
 #: crates/bolttorrent_desktop/src/views/rss/rule_editor.rs
 msgid "1x2;8-15;5;30-; means season 1: episodes 2, 5, 8 to 15, and from 30 on with every later season."
-msgstr "1x2;8-15;5;30-; 表示第 1 季的第 2、5 集和第 8 到 15 集，以及第 30 集起直到之后所有季。"
+msgstr "1x2;8-15;5;30-; 表示第 1 季的第 2、5 集、第 8 到 15 集和第 30 集及以后，再加上之后的所有季。"
 
 #. Russian: Каждую серию один раз
 #: crates/bolttorrent_desktop/src/views/rss/rule_editor.rs
@@ -14538,7 +14603,7 @@ msgstr "给规则起个名字，例如“Fedora 新版本”。"
 #. Russian: Без слов оно скачает всё подряд из всех лент. Напишите слово или выберите ленты.
 #: crates/bolttorrent_desktop/src/views/rss/rules.rs
 msgid "Without words it would download everything from every feed. Write a word or choose the feeds."
-msgstr "不填关键词的话，它会把所有订阅源的内容全下载下来。请填个词，或选择订阅源。"
+msgstr "不填关键词的话，它会把所有订阅源的内容全下载下来。请填写关键词，或选择订阅源。"
 
 #. Russian: ленты не выбраны
 #: crates/bolttorrent_desktop/src/views/rss/rules.rs
@@ -14566,7 +14631,7 @@ msgstr "从 S{s:02}E{e:02} 起"
 #: crates/bolttorrent_desktop/src/views/rss/rules.rs
 #, python-brace-format
 msgid "episodes {episode_filter}"
-msgstr "剧集 {episode_filter}"
+msgstr "集数 {episode_filter}"
 
 #. Russian: кроме {not}
 #: crates/bolttorrent_desktop/src/views/rss/rules.rs
@@ -14730,7 +14795,7 @@ msgstr "停用"
 #. Russian: Сделать копию…
 #: crates/bolttorrent_desktop/src/views/rss/rules.rs
 msgid "Make a copy…"
-msgstr "制作副本…"
+msgstr "创建副本…"
 
 #. Russian: Удалить правило
 #: crates/bolttorrent_desktop/src/views/rss/rules.rs
@@ -14775,7 +14840,7 @@ msgstr "这个正则表达式有错误：{why}。"
 #: crates/bolttorrent_desktop/src/views/rss.rs
 #, python-brace-format
 msgid "This /regex/ has an error: {why}. Fix it or use plain words."
-msgstr "这个 /表达式/ 有错误：{why}。请改正，或直接写普通词语。"
+msgstr "这个 /正则/ 有错误：{why}。请改正，或直接写普通词语。"
 
 #. Russian: Напишите сезон, x и эпизоды, каждый с ; на конце, например 1x2;8-15;5;30-;
 #: crates/bolttorrent_desktop/src/views/rss.rs
@@ -15267,12 +15332,12 @@ msgstr "老电影、音乐、书籍和软件。无需安装任何东西。"
 #. Russian:  Спрашиваем, пока других мест нет.
 #: crates/bolttorrent_desktop/src/views/search_plugins/sources.rs
 msgid " Asked while you have no other source."
-msgstr " 没有其他来源时才查询它。"
+msgstr "没有其他来源时才查询它。"
 
 #. Russian:  Пока есть другие места, его не спрашиваем. Можно включить.
 #: crates/bolttorrent_desktop/src/views/search_plugins/sources.rs
 msgid " Not asked while you have other sources. You can switch it on."
-msgstr " 有其他来源时不查询它。可以手动开启。"
+msgstr "有其他来源时不查询它。可以手动开启。"
 
 #. Russian: версия {version}
 #: crates/bolttorrent_desktop/src/views/search_plugins/sources.rs
@@ -15283,7 +15348,7 @@ msgstr "版本 {version}"
 #. Russian: Его плагин не запускается. Поищите версию новее.
 #: crates/bolttorrent_desktop/src/views/search_plugins/sources.rs
 msgid "Its plugin doesn't start. Look for a newer one."
-msgstr "它的插件无法启动。找找更新的版本吧。"
+msgstr "它的插件无法启动。请换用更新的版本。"
 
 #. Russian: Выполняем…
 #: crates/bolttorrent_desktop/src/views/search_plugins/sources.rs
@@ -15845,7 +15910,7 @@ msgstr "下一个主题：跟随系统、深色、浅色"
 #. Russian: Классика: показать или скрыть подробности
 #: crates/bolttorrent_desktop/src/views/settings/access.rs
 msgid "Classic: show or hide the details pane"
-msgstr "经典：显示或隐藏详情窗格"
+msgstr "经典：显示或隐藏详情面板"
 
 #. Russian: Классика: подробности снизу или справа
 #: crates/bolttorrent_desktop/src/views/settings/access.rs
@@ -15865,7 +15930,7 @@ msgstr "图表：选取一段时间"
 #. Russian: Подробная запись работы программы. Пригодится, если что-то не работает
 #: crates/bolttorrent_desktop/src/views/settings/advanced.rs
 msgid "A detailed record of what BoltTorrent does. Look here when something doesn't work"
-msgstr "BoltTorrent 运行过程的详细记录。哪里不对劲时来这里看看"
+msgstr "BoltTorrent 运行过程的详细记录。出问题时来这里查看"
 
 #. Russian: Для раздачи через VPN пустое поле значит «как в config.toml».
 #: crates/bolttorrent_desktop/src/views/settings/advanced.rs
@@ -15881,13 +15946,13 @@ msgstr "连接用户的等待时间"
 #. Russian: Сколько ждать ответа нового пира
 #: crates/bolttorrent_desktop/src/views/settings/advanced.rs
 msgid "How long to wait for the answer of a new peer."
-msgstr "等待新用户回应多长时间。"
+msgstr "等待新用户回应的时长。"
 
 #. Russian: Отключать молчащего пира через
 #: crates/bolttorrent_desktop/src/views/settings/advanced.rs
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file/names.rs
 msgid "Drop a silent peer after"
-msgstr "无响应用户断开时间"
+msgstr "无响应多久后断开"
 
 #. Russian: Пусто: минута, если он должен нам данные, иначе две с половиной
 #: crates/bolttorrent_desktop/src/views/settings/advanced.rs
@@ -16149,7 +16214,7 @@ msgstr "例如 ~/bin/unpack.sh \"%F\"：%F 是文件或种子的文件夹，%D �
 #. Russian: Значения приходят и в переменных BOLTTORRENT_NAME, BOLTTORRENT_FOLDER, BOLTTORRENT_HASH, BOLTTORRENT_CONTENT, BOLTTORRENT_CATEGORY и BOLTTORRENT_TAGS. cmd.exe, PowerShell и другие оболочки программой не принимаются: укажите свой .exe, .cmd или .bat. Интерпретаторы скриптов (python, wscript, bash, node…) получают названия и пути только в этих переменных, не в аргументах: аргумент они могут выполнить как код
 #: crates/bolttorrent_desktop/src/views/settings/alerts.rs
 msgid "The values also come as BOLTTORRENT_NAME, BOLTTORRENT_FOLDER, BOLTTORRENT_HASH, BOLTTORRENT_CONTENT, BOLTTORRENT_CATEGORY and BOLTTORRENT_TAGS. cmd.exe, PowerShell and other shells are refused as the program: point it at your own .exe, .cmd or .bat. Script hosts (python, wscript, bash, node…) get names and paths only in these variables, never in their arguments, because they can run an argument as code."
-msgstr "这些值也会通过 BOLTTORRENT_NAME、BOLTTORRENT_FOLDER、BOLTTORRENT_HASH、BOLTTORRENT_CONTENT、BOLTTORRENT_CATEGORY 和 BOLTTORRENT_TAGS 变量传入。cmd.exe、PowerShell 和其他命令行外壳不能用作程序：请指向你自己的 .exe、.cmd 或 .bat。脚本解释器（python、wscript、bash、node…）只能从这些变量里取得名称和路径，绝不通过参数传给它们，因为它们可能把参数当代码执行。"
+msgstr "这些值也会通过 BOLTTORRENT_NAME、BOLTTORRENT_FOLDER、BOLTTORRENT_HASH、BOLTTORRENT_CONTENT、BOLTTORRENT_CATEGORY 和 BOLTTORRENT_TAGS 变量传入。cmd.exe、PowerShell 和其他 Shell 不能用作程序：请指向你自己的 .exe、.cmd 或 .bat。脚本解释器（python、wscript、bash、node…）只能从这些变量里取得名称和路径，绝不通过参数传给它们，因为它们可能把参数当代码执行。"
 
 #. What a Mac says instead of the text above.
 #. Russian: Значения приходят и в переменных BOLTTORRENT_NAME, BOLTTORRENT_FOLDER, BOLTTORRENT_HASH, BOLTTORRENT_CONTENT, BOLTTORRENT_CATEGORY и BOLTTORRENT_TAGS. Укажите приложение или файл скрипта, который можно запускать (chmod +x). Интерпретаторы скриптов (python, bash, node…) получают названия и пути только в этих переменных, не в аргументах: аргумент они могут выполнить как код
@@ -16346,7 +16411,7 @@ msgstr "登录服务器"
 #. Russian: С именем и паролем ниже. Пароль хранится зашифрованным для вашей учётной записи Windows (DPAPI), а не открытым текстом
 #: crates/bolttorrent_desktop/src/views/settings/alerts.rs
 msgid "With the name and password below. The password is kept encrypted for your Windows user (DPAPI), never as plain text."
-msgstr "使用下面的用户名和密码。密码为你的 Windows 账户加密保存（DPAPI），绝不明文存储。"
+msgstr "使用下面的用户名和密码。密码使用你的 Windows 账户加密保存（DPAPI），绝不明文存储。"
 
 #. What a Mac says instead of the text above.
 #. Russian: С именем и паролем ниже. Пароль хранится зашифрованным, ключ — в вашей связке ключей «Вход»
@@ -16442,7 +16507,7 @@ msgstr "自动检查订阅源"
 #. Russian: Выключено: ленты проверяются, только когда вы нажмёте «Обновить» в окне RSS
 #: crates/bolttorrent_desktop/src/views/settings/alerts.rs
 msgid "Off: feeds are checked only when you press Refresh in the RSS window."
-msgstr "关闭：只有在 RSS 窗口点“刷新”时才检查订阅源。"
+msgstr "关闭：只有在 RSS 窗口点“立即检查所有订阅源”时才检查订阅源。"
 
 #. Russian: Проверять каждые
 #: crates/bolttorrent_desktop/src/views/settings/alerts.rs
@@ -16490,7 +16555,7 @@ msgstr "下载 REPACK/PROPER 版剧集"
 #. Russian: Умный фильтр возьмёт исправленный выпуск уже скачанного эпизода
 #: crates/bolttorrent_desktop/src/views/settings/alerts.rs
 msgid "The smart filter takes a corrected release of an episode it already took."
-msgstr "智能过滤会下载已下过剧集的修正版。"
+msgstr "智能过滤会下载已下过的那一集的修正版。"
 
 #. Russian: Регулярные выражения по одному в строке: по ним в названии находится эпизод (S01E02, 1x02, дата вроде 2026.12.11). Правило с умным фильтром берёт каждый эпизод один раз. Сохраняется, когда уходите из поля.
 #: crates/bolttorrent_desktop/src/views/settings/alerts.rs
@@ -16565,7 +16630,7 @@ msgstr "Tablo 或经典"
 #. Russian: Крупные цифры и плитки
 #: crates/bolttorrent_desktop/src/views/settings/appearance.rs
 msgid "Big figures and tiles"
-msgstr "大数字和方块"
+msgstr "大数字和磁贴"
 
 #. Russian: Таблица, как в qBittorrent
 #: crates/bolttorrent_desktop/src/views/settings/appearance.rs
@@ -16736,7 +16801,7 @@ msgstr "文字大小"
 #: crates/bolttorrent_desktop/src/views/settings/appearance.rs
 #: crates/bolttorrent_desktop/src/views/settings/mod.rs
 msgid "Density"
-msgstr "疏密"
+msgstr "密度"
 
 #. Russian: Высота строк в списке и таблице
 #: crates/bolttorrent_desktop/src/views/settings/appearance.rs
@@ -16766,7 +16831,7 @@ msgstr "边角"
 #. Russian: Размер и плотность
 #: crates/bolttorrent_desktop/src/views/settings/appearance.rs
 msgid "Size and density"
-msgstr "大小与疏密"
+msgstr "大小与密度"
 
 #. Russian: Как в Windows
 #: crates/bolttorrent_desktop/src/views/settings/appearance.rs
@@ -16799,13 +16864,13 @@ msgstr "动画"
 #. Russian: «Как в Windows»: по настройке «Показывать анимацию». «Меньше»: без движения, только плавная смена
 #: crates/bolttorrent_desktop/src/views/settings/appearance.rs
 msgid "«As Windows» follows «Show animations». «Less» keeps the fades and drops the movement."
-msgstr "“跟随 Windows”依照“动画效果”设置。“减少”保留淡入淡出，去掉移动。"
+msgstr "“跟随 Windows”依照“动画效果”设置。“减少”保留淡入淡出，去掉位移。"
 
 #. What a Mac says instead of the text above.
 #. Russian: «Как в macOS» — по настройке «Уменьшение движения». «Меньше» — без движения, только плавная смена
 #: crates/bolttorrent_desktop/src/views/settings/appearance.rs
 msgid "«As macOS» follows «Reduce motion» in Accessibility. «Less» keeps the fades and drops the movement."
-msgstr "“跟随 macOS”依照“辅助功能”里的“减弱动态效果”。“减少”保留淡入淡出，去掉移动。"
+msgstr "“跟随 macOS”依照“辅助功能”里的“减弱动态效果”。“减少”保留淡入淡出，去掉位移。"
 
 #. Russian: Плавная прокрутка
 #: crates/bolttorrent_desktop/src/views/settings/appearance.rs
@@ -16826,7 +16891,7 @@ msgstr "当前不生效：动画减少时（上面的设置，或 macOS 打开�
 #. Russian: Колесо мыши плавно доводит список до места, а не прыгает на щелчок
 #: crates/bolttorrent_desktop/src/views/settings/appearance.rs
 msgid "The mouse wheel glides to its place instead of jumping a notch at a time."
-msgstr "滚动滚轮时画面平滑滑到位置，而不是一格一格地跳。"
+msgstr "滚动滚轮时画面平滑移动到位，而不是一格一格地跳。"
 
 #. Russian: Фон Mica
 #: crates/bolttorrent_desktop/src/views/settings/appearance.rs
@@ -17021,7 +17086,7 @@ msgstr "新建日志文件时，删除超过下面所设时长的备份。"
 #. Russian: Старше
 #: crates/bolttorrent_desktop/src/views/settings/behaviour.rs
 msgid "Older than"
-msgstr "早于"
+msgstr "超过"
 
 #. Russian: год, года, лет
 #: crates/bolttorrent_desktop/src/views/settings/behaviour.rs
@@ -17099,7 +17164,7 @@ msgstr "做种时间上限"
 #. Russian: Предел раздачи без отдачи
 #: crates/bolttorrent_desktop/src/views/settings/category_rules.rs
 msgid "Inactive seeding time limit"
-msgstr "无上传做种时间上限"
+msgstr "闲置做种时长上限"
 
 #. Russian: Как в настройках: {value}
 #: crates/bolttorrent_desktop/src/views/settings/category_rules.rs
@@ -17765,7 +17830,7 @@ msgstr "重新读取完成的文件，逐个区块比对。大种子会很慢。
 #: crates/bolttorrent_desktop/src/views/settings/downloads.rs
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file/names.rs
 msgid "Copy .torrent files of added torrents to"
-msgstr "将添加种子的 .torrent 复制到"
+msgstr "将已添加种子的 .torrent 复制到"
 
 #. Russian: Копии называются по раздаче и не заменяют файлы
 #: crates/bolttorrent_desktop/src/views/settings/downloads.rs
@@ -17781,7 +17846,7 @@ msgstr "已关闭。副本以种子命名，绝不覆盖已有文件。"
 #: crates/bolttorrent_desktop/src/views/settings/downloads.rs
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file/names.rs
 msgid "Copy .torrent files of finished downloads to"
-msgstr "将完成任务的 .torrent 复制到"
+msgstr "将已完成任务的 .torrent 复制到"
 
 #. Russian: Копия ложится, когда загрузка готова
 #: crates/bolttorrent_desktop/src/views/settings/downloads.rs
@@ -17874,7 +17939,7 @@ msgstr "没有完全匹配。相近结果：{links}"
 #: crates/bolttorrent_desktop/src/views/settings/found.rs
 #, python-brace-format
 msgid "Sections: {links}"
-msgstr "分区：{links}"
+msgstr "栏目：{links}"
 
 #. Russian: Найдено: {total}
 #: crates/bolttorrent_desktop/src/views/settings/found.rs
@@ -18049,7 +18114,7 @@ msgstr "关闭按钮只隐藏窗口，BoltTorrent 继续做种和下载。要退
 #. Russian: Быстрые команды и последние загрузки рядом с часами. С ним и без него красная кнопка только прячет окно: BoltTorrent продолжает работать, щелчок в Dock возвращает окно. Выйти — ⌘Q
 #: crates/bolttorrent_desktop/src/views/settings/general.rs
 msgid "Quick commands and the last downloads next to the clock. With or without it the red button only hides the window: BoltTorrent goes on working, and a click in the Dock brings it back. ⌘Q quits."
-msgstr "时钟旁的快捷命令和最近下载。开不开它，红色按钮都只是隐藏窗口：BoltTorrent 继续工作，点击程序坞即可唤回。按 ⌘Q 退出。"
+msgstr "时钟旁的快捷命令和最近下载。无论是否开启，红色按钮都只是隐藏窗口：BoltTorrent 继续运行，点击程序坞图标即可唤回。按 ⌘Q 退出。"
 
 #. Russian: Запускать вместе с Windows
 #. Russian: Запуск с Windows
@@ -18092,7 +18157,7 @@ msgstr "启动时最小化"
 #: crates/bolttorrent_desktop/src/views/settings/general.rs
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file/names.rs
 msgid "Open without the window"
-msgstr "启动时不开窗口"
+msgstr "启动时不打开窗口"
 
 #. Russian: Запускаться с раздачами на паузе
 #: crates/bolttorrent_desktop/src/views/settings/general.rs
@@ -18349,7 +18414,7 @@ msgstr "什么是用户（Peer）"
 #. Russian: Пир — другой компьютер, который качает или раздаёт ту же раздачу. На каждого пира уходит одно соединение.
 #: crates/bolttorrent_desktop/src/views/settings/help.rs
 msgid "A peer is another computer downloading or seeding the same torrent. Each peer takes one connection."
-msgstr "用户是正在下载或做种同一种子的另一台电脑。每个用户占一个连接。"
+msgstr "用户是另一台正在下载同一种子或为它做种的电脑。每个用户占一个连接。"
 
 #. Russian: Пиров всего — 200: больше двухсот соединений сразу BoltTorrent не держит.
 #: crates/bolttorrent_desktop/src/views/settings/help.rs
@@ -18741,12 +18806,12 @@ msgstr "选择 VPN 创建的网卡：列表中标有“VPN”。找不到？请�
 #. Russian: Обычная сеть и Эфир
 #: crates/bolttorrent_desktop/src/views/settings/help.rs
 msgid "The regular network and Air"
-msgstr "常规网络与 Air"
+msgstr "普通网络与 Air"
 
 #. Russian: BoltTorrent держит две отдельные торрент-сессии. Одна качает и раздаёт через обычную сеть, как любой торрент-клиент. Другая, Эфир, только раздаёт и только через VPN. Поэтому загрузки идут и без VPN.
 #: crates/bolttorrent_desktop/src/views/settings/help.rs
 msgid "BoltTorrent runs two separate torrent sessions. One downloads and seeds through your ordinary network, as any torrent client. The other, Air, only seeds, and only through the VPN. So downloads go on when the VPN is off."
-msgstr "BoltTorrent 运行两个独立的 BT 会话。一个像普通客户端那样走常规网络下载和做种。另一个是 Air，只做种，且只走 VPN。所以关掉 VPN 时下载照常进行。"
+msgstr "BoltTorrent 运行两个独立的 BT 会话。一个和常见客户端一样，走普通网络下载和做种。另一个是 Air，只做种，且只走 VPN。所以关掉 VPN 时下载照常进行。"
 
 #. Russian: Достучатся ли пиры
 #: crates/bolttorrent_desktop/src/views/settings/help.rs
@@ -18756,7 +18821,7 @@ msgstr "用户能否连到你"
 #. Russian: Чтобы хорошо раздавать, пиры должны подключаться к вам сами. Для этого порт должен быть проброшен на этот компьютер; за VPN его пробрасывает VPN.
 #: crates/bolttorrent_desktop/src/views/settings/help.rs
 msgid "To seed well, peers must be able to connect to you. That needs a port forwarded to this computer; behind a VPN, the VPN has to forward it."
-msgstr "要做好种，用户得能连到你。这需要把端口映射到这台电脑；在 VPN 后面时，得由 VPN 来映射。"
+msgstr "要想做种效果好，用户得能主动连到你。这需要把端口映射到这台电脑；在 VPN 后面时，得由 VPN 来映射。"
 
 #. Russian: Анонимный режим
 #: crates/bolttorrent_desktop/src/views/settings/help.rs
@@ -18769,12 +18834,12 @@ msgstr "匿名模式"
 #. Russian: BoltTorrent перестаёт сообщать пирам и трекерам, какой у вас клиент и какой у вас адрес в домашней сети.
 #: crates/bolttorrent_desktop/src/views/settings/help.rs
 msgid "BoltTorrent stops telling peers and trackers which client it is and what your local address is."
-msgstr "BoltTorrent 不再向用户和 Tracker 透露客户端名称和你的本地地址。"
+msgstr "BoltTorrent 不再向其他用户和 Tracker 透露客户端名称和你的本地地址。"
 
 #. Russian: Ваш IP он не прячет: для этого нужен прокси или VPN. Некоторые закрытые трекеры не пускают анонимные клиенты.
 #: crates/bolttorrent_desktop/src/views/settings/help.rs
 msgid "It does not hide your IP: for that you need a proxy or a VPN. Some private trackers refuse anonymous clients."
-msgstr "它不隐藏你的 IP：那需要代理或 VPN。有些私有 Tracker 拒绝匿名客户端。"
+msgstr "它不会隐藏你的 IP，那要靠代理或 VPN。有些私有 Tracker 拒绝匿名客户端。"
 
 #. Russian: Прокси SOCKS5
 #: crates/bolttorrent_desktop/src/views/settings/help.rs
@@ -18785,7 +18850,7 @@ msgstr "SOCKS5 代理"
 #. Russian: Сервер, через который подключается BoltTorrent: пиры видят его адрес вместо вашего. socks5h:// ещё и узнаёт адреса трекеров через прокси, и провайдер не видит, к каким трекерам вы ходите.
 #: crates/bolttorrent_desktop/src/views/settings/help.rs
 msgid "A server BoltTorrent connects through, so peers see its address instead of yours. socks5h:// also looks up names on the proxy, so your provider doesn't see which trackers you use."
-msgstr "BoltTorrent 经由它连接，用户看到的是它的地址而不是你的。socks5h:// 还会让代理解析域名，运营商就看不到你用哪些 Tracker。"
+msgstr "BoltTorrent 经由它连接，其他用户看到的是它的地址而不是你的。socks5h:// 还会让代理解析域名，运营商就看不到你用哪些 Tracker。"
 
 #. Russian: socks5h://127.0.0.1:9050 — для Tor на этом компьютере.
 #: crates/bolttorrent_desktop/src/views/settings/help.rs
@@ -18805,7 +18870,7 @@ msgstr "由 HTTP_PROXY 和 HTTPS_PROXY 变量指定给本机所有程序的代�
 #. Russian: Пиры через него не ходят никогда: с этим включённым трекеры загрузки и её пиры идут разными путями.
 #: crates/bolttorrent_desktop/src/views/settings/help.rs
 msgid "The peers never go through it: turned on, a download's trackers and its peers go different ways."
-msgstr "用户连接从不走它：开启后，任务的 Tracker 和用户走不同的路。"
+msgstr "连接用户时从不经过它：开启后，任务访问 Tracker 和连接用户走的是不同路线。"
 
 #. Russian: Файл с диапазонами адресов, с которыми BoltTorrent не соединяется: известные наблюдатели правообладателей, сломанные клиенты. Бывают в форматах eMule (.dat) и PeerGuardian (.p2p). BoltTorrent перечитывает список раз в день.
 #: crates/bolttorrent_desktop/src/views/settings/help.rs
@@ -18883,7 +18948,7 @@ msgstr "能同时搜索几十个种子网站的免费程序。装一个，在里
 #. Russian: Пароль для программ: Jackett или Prowlarr отвечает только тем, кто его прислал. Скопируйте его с их страницы.
 #: crates/bolttorrent_desktop/src/views/settings/help.rs
 msgid "A password for programs: Jackett or Prowlarr answers only those who send it. Copy it from their page."
-msgstr "给程序用的密码：Jackett 或 Prowlarr 只响应带它的请求。从它们的页面复制。"
+msgstr "给程序用的密码：Jackett 或 Prowlarr 只回应附带它的请求。请从它们的页面复制。"
 
 #. Russian: Поисковые плагины
 #: crates/bolttorrent_desktop/src/views/settings/help.rs
@@ -18908,7 +18973,7 @@ msgstr "订阅源列出网站的新种子。规则决定下载哪些：按名称
 #. Russian: Правило «Expanse 1080p» скачивает каждую новую серию в этом качестве.
 #: crates/bolttorrent_desktop/src/views/settings/help.rs
 msgid "A rule “Expanse 1080p” downloads every new episode of the series in that quality."
-msgstr "规则“Expanse 1080p”会以该画质下载这部剧的每一个新剧集。"
+msgstr "规则“Expanse 1080p”会下载这部剧每一个 1080p 画质的新剧集。"
 
 #. Russian: REPACK и PROPER
 #: crates/bolttorrent_desktop/src/views/settings/help.rs
@@ -18953,7 +19018,7 @@ msgstr "HTTPS 加密到网页界面的连接，途中无人能读到你的密码
 #. Russian: Когда веб-интерфейс открыт за пределами домашней сети.
 #: crates/bolttorrent_desktop/src/views/settings/help.rs
 msgid "When the web UI is reached from outside your home network."
-msgstr "当从家庭网络之外访问网页界面时。"
+msgstr "用于从家庭网络之外访问网页界面。"
 
 #. Russian: Динамический DNS
 #: crates/bolttorrent_desktop/src/views/settings/help.rs
@@ -19319,7 +19384,7 @@ msgstr "I2P 与普通用户并用"
 #. Russian: I2P и обычные пиры для всех загрузок. Если выключить, загрузка только с трекерами .i2p идёт лишь через I2P, остальные его не используют
 #: crates/bolttorrent_desktop/src/views/settings/i2p.rs
 msgid "I2P and ordinary peers for every download. Off: a download whose trackers are all .i2p uses only I2P, the others never use it."
-msgstr "每个下载任务同时使用 I2P 和普通用户。关闭：Tracker 全是 .i2p 的任务只用 I2P，其余任务从不使用。"
+msgstr "每个下载任务同时连接 I2P 用户和普通用户。关闭：Tracker 全是 .i2p 的任务只用 I2P，其余任务从不使用 I2P。"
 
 #. Russian: Обмен пирами в I2P
 #: crates/bolttorrent_desktop/src/views/settings/i2p.rs
@@ -19395,7 +19460,7 @@ msgstr "你下载的内容"
 #. Russian: Дни, рекорды, значки
 #: crates/bolttorrent_desktop/src/views/settings/layout.rs
 msgid "Days, records, badges"
-msgstr "每日、纪录、徽章"
+msgstr "每日数据、纪录、徽章"
 
 #. Russian: Загрузки и раздачи
 #: crates/bolttorrent_desktop/src/views/settings/layout.rs
@@ -19467,12 +19532,12 @@ msgstr "顺序和名称；留空则用默认名称。在窗口里：拖动标签
 #. Russian: Отдельные вкладки: загрузки и раздача через VPN
 #: crates/bolttorrent_desktop/src/views/settings/layout.rs
 msgid "Separate tabs: downloads and seeding through a VPN"
-msgstr "分开的标签页：下载与 VPN 做种"
+msgstr "下载与 VPN 做种分设标签页"
 
 #. Russian: Выключено: один список, сначала ошибки, потом загрузки, потом раздачи. В Табло переключатель в плитке скорости выбирает, о какой из двух сетей говорят плитки
 #: crates/bolttorrent_desktop/src/views/settings/layout.rs
 msgid "Off: one list, with trouble first, then downloads, then what you seed. In Tablo the speed tile's switch picks which of the two networks the tiles show."
-msgstr "关闭：合为一个列表，出问题的排最前，然后是下载，再是做种。在 Tablo 中，速度方块上的开关决定方块显示两个网络中的哪一个。"
+msgstr "关闭：合为一个列表，出问题的排最前，然后是下载，再是做种。在 Tablo 中，速度磁贴上的开关决定磁贴显示两个网络中的哪一个。"
 
 #. Russian: Слева
 #: crates/bolttorrent_desktop/src/views/settings/layout.rs
@@ -19505,17 +19570,17 @@ msgstr "随窗口变化：{wide:.0} 像素，窄窗口中为 {narrow:.0}。拖�
 #. Russian: Ряд плиток
 #: crates/bolttorrent_desktop/src/views/settings/layout.rs
 msgid "Row of tiles"
-msgstr "方块行"
+msgstr "磁贴行"
 
 #. Russian: Скорость, график и малые плитки над списком. Ctrl+H складывает их в одну строку, в низком окне они складываются сами
 #: crates/bolttorrent_desktop/src/views/settings/layout.rs
 msgid "The speed, the chart and the small tiles over the list. Ctrl+H folds them into one line; in a low window they fold by themselves."
-msgstr "列表上方的速度、图表和小方块。Ctrl+H 把它们收成一行；窗口较矮时会自动收起。"
+msgstr "列表上方的速度、图表和小磁贴。Ctrl+H 把它们收成一行；窗口较矮时会自动收起。"
 
 #. Russian: Порядок в ряду. В окне: перетащите плитку за заголовок, правый щелчок скрывает её
 #: crates/bolttorrent_desktop/src/views/settings/layout.rs
 msgid "Their order in the row. In the window: drag a tile by its title, right click it to hide it."
-msgstr "在行中的顺序。在窗口里：拖动方块标题可移动，右键可隐藏。"
+msgstr "在行中的顺序。在窗口里：拖动磁贴标题可移动，右键可隐藏。"
 
 #. Russian: Колонка подробностей
 #: crates/bolttorrent_desktop/src/views/settings/layout.rs
@@ -19542,7 +19607,7 @@ msgstr "在表格下方或旁边；拖动边缘调整大小，Ctrl+J 收起。"
 #: crates/bolttorrent_desktop/src/views/settings/layout.rs
 #, python-brace-format
 msgid "{side_w:.0} px. Drag its right edge to change it; a double click there makes it 214 again."
-msgstr "{side_w:.0} 像素。拖右边缘调整；在那里双击恢复为 214。"
+msgstr "{side_w:.0} 像素。拖动右边缘调整；双击边缘恢复为 214。"
 
 #. Russian: Свёрнут
 #: crates/bolttorrent_desktop/src/views/settings/layout.rs
@@ -19558,12 +19623,12 @@ msgstr "已展开"
 #. Russian: Разделы боковой панели
 #: crates/bolttorrent_desktop/src/views/settings/layout.rs
 msgid "Sidebar sections"
-msgstr "侧栏分区"
+msgstr "侧栏栏目"
 
 #. Russian: В окне: щелчок по названию раздела сворачивает его, перетаскивание переставляет
 #: crates/bolttorrent_desktop/src/views/settings/layout.rs
 msgid "In the window: click a section's name to fold it, drag it to move it."
-msgstr "在窗口里：点击分区名称可收起，拖动可移动。"
+msgstr "在窗口里：点击栏目名称可收起，拖动可移动。"
 
 #. Russian: Занимает остальное
 #: crates/bolttorrent_desktop/src/views/settings/layout.rs
@@ -19616,7 +19681,7 @@ msgstr "关闭：按 Alt 可暂时显示，和其他 Windows 程序一样。"
 #. Russian: Что в ней видно; правый щелчок по строке предлагает то же
 #: crates/bolttorrent_desktop/src/views/settings/layout.rs
 msgid "The parts it shows; a right click on the bar offers the same."
-msgstr "它显示哪些部分；在栏上右键也能设置。"
+msgstr "显示哪些部分；在状态栏上右键也能设置。"
 
 #. Russian: Окна
 #: crates/bolttorrent_desktop/src/views/settings/layout.rs
@@ -19641,7 +19706,7 @@ msgstr "重置布局"
 #. Russian: Вкладки, панели, колонки, разделы и плитки станут как сразу после установки
 #: crates/bolttorrent_desktop/src/views/settings/layout.rs
 msgid "Tabs, panels, docks, columns, sections and tiles as they were out of the box."
-msgstr "标签页、面板、停靠位置、列、分区和方块恢复出厂状态。"
+msgstr "标签页、面板、停靠位置、列、栏目和磁贴恢复默认状态。"
 
 #. Russian: Что открывается в отдельном окне
 #: crates/bolttorrent_desktop/src/views/settings/layout.rs
@@ -19656,7 +19721,7 @@ msgstr "标题栏显示哪些标签页及其名称"
 #. Russian: Плитки и колонка подробностей в виде «Табло»
 #: crates/bolttorrent_desktop/src/views/settings/layout.rs
 msgid "The tiles and the details column of the Tablo look"
-msgstr "Tablo 界面的方块和详情栏"
+msgstr "Tablo 界面的磁贴和详情栏"
 
 #. Russian: Панели, колонки и строки окна в виде «Классика»
 #: crates/bolttorrent_desktop/src/views/settings/layout.rs
@@ -19666,7 +19731,7 @@ msgstr "经典界面的面板、列和工具条"
 #. Russian: Вернуть вкладки, панели и колонки как после установки
 #: crates/bolttorrent_desktop/src/views/settings/layout.rs
 msgid "Tabs, panels and columns back as they were installed"
-msgstr "标签页、面板和列恢复到刚安装时"
+msgstr "标签页、面板和列恢复到刚安装时的样子"
 
 #. Russian: Целое число от 1 до {max}. Пусто: {empty}
 #: crates/bolttorrent_desktop/src/views/settings/limits.rs
@@ -19799,7 +19864,7 @@ msgstr "慢速种子不占队列"
 #. Russian: Раздача медленнее обоих порогов ниже дольше заданного времени уступает место следующей
 #: crates/bolttorrent_desktop/src/views/settings/limits.rs
 msgid "A torrent slower than both rates below for longer than the time below makes room for the next one."
-msgstr "种子速度低于下面两个值超过下面的时长后，让位给下一个。"
+msgstr "种子的速度低于下面两个值、且持续超过下面的时长时，让位给下一个。"
 
 #. Russian: Приём медленнее
 #: crates/bolttorrent_desktop/src/views/settings/limits.rs
@@ -19975,17 +20040,17 @@ msgstr "语言、启动、托盘、睡眠、确认、迁移和备份"
 #. Russian: Язык, вход в систему, строка меню, сон, перенос и копия
 #: crates/bolttorrent_desktop/src/views/settings/mod.rs
 msgid "Language, login, menu bar, sleep, confirmations, moving and backup"
-msgstr "语言、登录、菜单栏、睡眠、确认、迁移和备份"
+msgstr "语言、登录时打开、菜单栏、睡眠、确认、迁移和备份"
 
 #. Russian: Вид окна, темы, акцент, шрифты, размер текста и плотность
 #: crates/bolttorrent_desktop/src/views/settings/mod.rs
 msgid "Window look, themes, accent, fonts, text size and density"
-msgstr "界面样式、主题、强调色、字体、文字大小和疏密"
+msgstr "界面样式、主题、强调色、字体、文字大小和密度"
 
 #. Russian: Вкладки, панели и где они стоят, колонки таблицы и плитки
 #: crates/bolttorrent_desktop/src/views/settings/mod.rs
 msgid "Tabs, panels and where they dock, table columns and tiles"
-msgstr "标签页、面板及停靠位置、表格列和方块"
+msgstr "标签页、面板及停靠位置、表格列和磁贴"
 
 #. Russian: Уведомления, запуск программы и письмо о готовой загрузке
 #: crates/bolttorrent_desktop/src/views/settings/mod.rs
@@ -20015,7 +20080,7 @@ msgstr "端口、网卡、用户、Tracker 和 I2P"
 #. Russian: С кем не соединяться, прокси и анонимный режим
 #: crates/bolttorrent_desktop/src/views/settings/mod.rs
 msgid "Who not to connect to, proxy and anonymous mode"
-msgstr "不连接谁、代理和匿名模式"
+msgstr "屏蔽名单、代理和匿名模式"
 
 #. Russian: Где искать, Python, Jackett и Prowlarr, вкладки поиска
 #: crates/bolttorrent_desktop/src/views/settings/mod.rs
@@ -20375,7 +20440,7 @@ msgstr "通过 VPN 做种的种子：{held} 个。请先移除它们，然后才
 #. Russian: Отдельная сеть для своих раздач, «Эфир»: только через адаптер VPN. Если адаптер пропал, раздача встаёт и мимо VPN ничего не уходит
 #: crates/bolttorrent_desktop/src/views/settings/network.rs
 msgid "A separate network for your own torrents, “Air”. It uses only the VPN's adapter: if the adapter goes, seeding stops and nothing leaves around the VPN."
-msgstr "专给自己种子用的独立网络“Air”：只走 VPN 网卡，网卡一消失就停止做种，任何数据都不会绕过 VPN。"
+msgstr "专给自己发布的种子用的独立网络“Air”：只走 VPN 网卡，网卡一消失就停止做种，任何数据都不会绕过 VPN。"
 
 #. Russian: Раздача через VPN
 #: crates/bolttorrent_desktop/src/views/settings/network.rs
@@ -20527,7 +20592,7 @@ msgstr "流量只经由 {name}。"
 #: crates/bolttorrent_desktop/src/views/settings/network.rs
 #, python-brace-format
 msgid "Windows sends traffic through {name}, a VPN. Pick your Wi-Fi or Ethernet to keep downloads off the VPN."
-msgstr "Windows 正通过 {name}（一个 VPN）发送流量。要让下载不走 VPN，请选择 Wi-Fi 或以太网。"
+msgstr "Windows 正通过 {name}（VPN）发送流量。要让下载不走 VPN，请选择 Wi-Fi 或以太网。"
 
 #. Russian: Windows отправляет трафик через {name}.
 #: crates/bolttorrent_desktop/src/views/settings/network.rs
@@ -20589,7 +20654,7 @@ msgstr "连接"
 #. Russian: Обычная сеть идёт мимо VPN и работает без его адаптера
 #: crates/bolttorrent_desktop/src/views/settings/network.rs
 msgid "The regular network goes around the VPN and works without its adapter"
-msgstr "常规网络不走 VPN，VPN 网卡不在时照常工作"
+msgstr "普通网络不走 VPN，VPN 网卡不在时照常工作"
 
 #. Russian: Как BoltTorrent выходит в интернет. После изменений все соединения устанавливаются заново
 #: crates/bolttorrent_desktop/src/views/settings/network.rs
@@ -20620,7 +20685,7 @@ msgstr "不靠 Tracker 查找用户（DHT、PEX）"
 #. Russian: Больше пиров, magnet-ссылки работают без трекера. Пиры ещё и рассказывают друг другу о других пирах
 #: crates/bolttorrent_desktop/src/views/settings/network.rs
 msgid "More peers, and magnet links work without a tracker. Peers also tell each other about more peers."
-msgstr "能找到更多用户，没有 Tracker 磁力链接也能用。用户之间还会互相介绍更多用户。"
+msgstr "能找到更多用户，磁力链接没有 Tracker 也能用。用户之间还会互相介绍更多用户。"
 
 #. Russian: Открывать порт на роутере (UPnP)
 #: crates/bolttorrent_desktop/src/views/settings/network.rs
@@ -20733,7 +20798,7 @@ msgstr "每行一个地址。空行开始一个备用组，前一组没响应时
 #: crates/bolttorrent_desktop/src/views/settings/netx.rs
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file/names.rs
 msgid "Add trackers from a list on the web"
-msgstr "从网络列表添加 Tracker"
+msgstr "从网上的列表添加 Tracker"
 
 #. Russian: Список скачивается заново раз в 6 часов
 #: crates/bolttorrent_desktop/src/views/settings/netx.rs
@@ -20761,7 +20826,7 @@ msgstr[0] "个 Tracker"
 #: crates/bolttorrent_desktop/src/views/settings/netx.rs
 #, python-brace-format
 msgid "Loaded {n} {word}, {when}."
-msgstr "已载入 {n} {word}，{when}。"
+msgstr "{when}载入了 {n} {word}。"
 
 #. Russian: Загрузится, когда появится сеть.
 #: crates/bolttorrent_desktop/src/views/settings/netx.rs
@@ -20793,7 +20858,7 @@ msgstr "本机 Tracker"
 #. Russian: Трекер на этом компьютере для ваших раздач: укажите в них http://ваш-адрес:порт/announce
 #: crates/bolttorrent_desktop/src/views/settings/netx.rs
 msgid "A tracker on this computer for your own torrents: put http://your-address:port/announce in them."
-msgstr "这台电脑上给你自己种子用的 Tracker：在种子里填入 http://your-address:port/announce。"
+msgstr "这台电脑上给你自己的种子用的 Tracker：在种子里填入 http://your-address:port/announce。"
 
 #. Russian: На адаптере VPN он не отвечает
 #: crates/bolttorrent_desktop/src/views/settings/netx.rs
@@ -21038,7 +21103,7 @@ msgstr "解析用户主机名"
 #. Russian: Только для пиров обычной сети и только пока не задан прокси: имя спрашивается у системного DNS, а такой запрос прошёл бы мимо адаптера VPN и мимо прокси
 #: crates/bolttorrent_desktop/src/views/settings/peerlist.rs
 msgid "Only for peers of the regular network, and not while a proxy is set: the name is asked from the system's DNS, which would go around the VPN's adapter and around the proxy."
-msgstr "仅用于常规网络的用户，设置代理时不解析：主机名是向系统 DNS 查询的，会绕过 VPN 网卡和代理。"
+msgstr "仅用于普通网络的用户，设置代理时不解析：主机名是向系统 DNS 查询的，会绕过 VPN 网卡和代理。"
 
 #. Russian: Только пока не задан прокси: имя спрашивается у системного DNS, а такой запрос прошёл бы мимо прокси
 #: crates/bolttorrent_desktop/src/views/settings/peerlist.rs
@@ -21283,7 +21348,7 @@ msgstr "收起“{name}”的选项"
 #: crates/bolttorrent_desktop/src/views/settings/privacy.rs
 #, python-brace-format
 msgid "Options of {name}: limits, folder for unfinished files, names it takes"
-msgstr "“{name}”的选项：限制、未完成文件夹、归入的名称"
+msgstr "“{name}”的选项：限制、未完成文件夹、自动归入哪些种子"
 
 #. Russian: Поднять «{name}»: она важнее, если новый торрент подходит нескольким категориям
 #: crates/bolttorrent_desktop/src/views/settings/privacy.rs
@@ -21352,10 +21417,17 @@ msgstr "请输入新分类的名称。"
 msgid "There is already a category “{n}”."
 msgstr "已有分类“{n}”。"
 
-#. Russian: категорий
+#. Russian: категории {list}
 #: crates/bolttorrent_desktop/src/views/settings/qb_import.rs
-msgid "categories"
-msgstr "分类"
+#, python-brace-format
+msgid "category {list}"
+msgstr "分类{list}"
+
+#. Russian: категорий {list}
+#: crates/bolttorrent_desktop/src/views/settings/qb_import.rs
+#, python-brace-format
+msgid "categories {list}"
+msgstr "分类{list}"
 
 #. Russian: Перенесено: {torrents}
 #: crates/bolttorrent_desktop/src/views/settings/qb_import.rs
@@ -21391,7 +21463,7 @@ msgstr "{kept_manual} 个保留自己的文件夹，未用分类文件夹"
 #: crates/bolttorrent_desktop/src/views/settings/qb_import.rs
 #, python-brace-format
 msgid "for {names}, downloads stop at the share limit instead of being removed"
-msgstr "{names}：达到分享限制时只停止下载任务，不移除"
+msgstr "{names}：达到分享限制时任务只停止，不会移除"
 
 #. Russian: для {names} не перенесены настройки папки незавершённых загрузок
 #: crates/bolttorrent_desktop/src/views/settings/qb_import.rs
@@ -21452,7 +21524,7 @@ msgstr "请先退出 qBittorrent（⌘Q），它退出时才保存列表。"
 #: crates/bolttorrent_desktop/src/views/settings/qb_import.rs
 #, python-brace-format
 msgid "Found {torrents}. qBittorrent worked only through {name}, and BoltTorrent goes through your ordinary network. Choose the adapter in Network first, or bring them over stopped."
-msgstr "发现 {torrents}。qBittorrent 只通过 {name} 工作，而 BoltTorrent 走常规网络。请先在“网络”中选择该网卡，或以停止状态迁入。"
+msgstr "发现 {torrents}。qBittorrent 只通过 {name} 工作，而 BoltTorrent 走普通网络。请先在“网络”中选择该网卡，或以停止状态迁入。"
 
 #. Russian: Перенести
 #: crates/bolttorrent_desktop/src/views/settings/qb_import.rs
@@ -21518,7 +21590,7 @@ msgstr "{inner}（外部 {outer}）"
 #: crates/bolttorrent_desktop/src/views/settings/reach.rs
 #, python-brace-format
 msgid " Your address on the internet: {ip}."
-msgstr " 你的公网地址：{ip}。"
+msgstr "你的公网地址：{ip}。"
 
 #. Russian: Ведёт порт {list} на этот компьютер{at}
 #: crates/bolttorrent_desktop/src/views/settings/reach.rs
@@ -21578,12 +21650,12 @@ msgstr "请求路由器"
 #: crates/bolttorrent_desktop/src/views/settings/reach.rs
 #, python-brace-format
 msgid "for {ip}"
-msgstr "转发到 {ip}"
+msgstr "映射到 {ip}"
 
 #. Russian: для этого компьютера
 #: crates/bolttorrent_desktop/src/views/settings/reach.rs
 msgid "for this computer"
-msgstr "转发到这台电脑"
+msgstr "映射到这台电脑"
 
 #. Russian: Пока никто. Качать это не мешает, но забирать у вас смогут не все. Откройте в настройках роутера порт {port} (TCP и UDP) {to}
 #: crates/bolttorrent_desktop/src/views/settings/reach.rs
@@ -21667,7 +21739,7 @@ msgstr "上传读取"
 #. Russian: Помогает, если вы раздаёте многим с жёсткого диска. Щёлкните итоги сессии внизу окна, чтобы увидеть пользу
 #: crates/bolttorrent_desktop/src/views/settings/read_cache.rs
 msgid "Helps when you seed to many peers from a hard disk. Click the session totals at the bottom of the window to see what it saves"
-msgstr "用机械硬盘给很多用户做种时有帮助。点窗口底部的会话统计可查看节省了多少"
+msgstr "用机械硬盘给很多用户做种时有帮助。点窗口底部的本次合计可查看节省了多少"
 
 #. Russian: Целое число минут от 1 до {max} (неделя). Пусто: по умолчанию
 #: crates/bolttorrent_desktop/src/views/settings/rotation.rs
@@ -21688,7 +21760,7 @@ msgstr "“同时做种数”填了数字后才生效：不填时，所有下载
 #. Russian: Места получают те готовые загрузки, где меньше всего сидов на каждого, кто качает
 #: crates/bolttorrent_desktop/src/views/settings/rotation.rs
 msgid "Places go to finished downloads with the fewest seeds per downloading peer."
-msgstr "名额优先给平均每个下载者对应做种者最少的已完成任务。"
+msgstr "名额优先给做种者相对下载者最少的已完成任务。"
 
 #. Russian: Сравнивать заново каждые
 #: crates/bolttorrent_desktop/src/views/settings/rotation.rs
@@ -21936,12 +22008,12 @@ msgstr "…以及结果"
 #. Russian: Хранится до 500 результатов на вкладку; иначе вкладка предложит искать снова
 #: crates/bolttorrent_desktop/src/views/settings/search_plugins.rs
 msgid "Up to 500 results a tab are kept; otherwise a tab offers to search again."
-msgstr "每个标签页最多保存 500 条结果；否则标签页会提供重新搜索。"
+msgstr "开启时每个标签页最多保存 500 条结果；关闭时标签页会提供重新搜索。"
 
 #. Russian: Закрывать вкладку поиска средней кнопкой мыши
 #: crates/bolttorrent_desktop/src/views/settings/search_plugins.rs
 msgid "Close a search tab with a middle click"
-msgstr "鼠标中键关闭搜索标签页"
+msgstr "中键点击关闭搜索标签页"
 
 #. Russian: Вкладки поиска
 #: crates/bolttorrent_desktop/src/views/settings/search_plugins.rs
@@ -22005,7 +22077,7 @@ msgstr "备用限速，用于需要种子让路的时候：通话、打游戏、
 #. Russian: Другие пределы в выбранные часы и дни
 #: crates/bolttorrent_desktop/src/views/settings/speed.rs
 msgid "Other limits at the hours and on the days you pick"
-msgstr "在你选定的日期和时段改用另一组限速"
+msgstr "在你选定的星期和时段改用另一组限速"
 
 #. Russian: Что считать в пределах
 #: crates/bolttorrent_desktop/src/views/settings/speed.rs
@@ -22053,7 +22125,7 @@ msgstr "时段"
 #: crates/bolttorrent_desktop/src/views/settings/speed.rs
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file/names.rs
 msgid "Days"
-msgstr "天"
+msgstr "星期"
 
 #. Russian: Отметьте дни по одному или выберите набор справа
 #: crates/bolttorrent_desktop/src/views/settings/speed.rs
@@ -22338,7 +22410,7 @@ msgstr "它的种子下载到下载文件夹（或其分类的文件夹）"
 #. Russian: В папку загрузок
 #: crates/bolttorrent_desktop/src/views/settings/watch_opts.rs
 msgid "Use the download folder"
-msgstr "用下载文件夹"
+msgstr "使用下载文件夹"
 
 #. Russian: На паузе
 #: crates/bolttorrent_desktop/src/views/settings/watch_opts.rs
@@ -22370,7 +22442,7 @@ msgstr "添加后的 .torrent 文件"
 #. Russian: Переименованный берётся только раз. Файл, который не добавился, станет .error, если не выбрано «удалять всегда»
 #: crates/bolttorrent_desktop/src/views/settings/watch_opts.rs
 msgid "Renamed, it is taken only once. A file that could not be added becomes .error unless it is always deleted."
-msgstr "改名后只会处理一次。添加失败的文件会变成 .error，除非选了总是删除。"
+msgstr "改名后只会处理一次。添加失败的文件会变成 .error，除非选了“总是删除”。"
 
 #. Russian: Сначала укажите сертификат и ключ ниже.
 #: crates/bolttorrent_desktop/src/views/settings/webui.rs
@@ -22447,7 +22519,7 @@ msgstr "它正经由 VPN 网卡应答。如非有意，请在下面换一个地�
 #. Russian: Открыть для телефона
 #: crates/bolttorrent_desktop/src/views/settings/webui.rs
 msgid "Open to a phone"
-msgstr "开放给手机"
+msgstr "允许手机访问"
 
 #. Russian: Откуда можно подключиться
 #: crates/bolttorrent_desktop/src/views/settings/webui.rs
@@ -22468,7 +22540,7 @@ msgstr "同一网络里的手机访问：{url}"
 #. Russian: Роутер открыл его в интернет, а пароль идёт без шифрования. Закройте порт или включите HTTPS
 #: crates/bolttorrent_desktop/src/views/settings/webui.rs
 msgid "The router opens it to the internet, and the password goes without encryption. Close the port or turn on HTTPS"
-msgstr "路由器已把它开放到互联网，而密码没有加密传输。请关闭端口或启用 HTTPS"
+msgstr "路由器已把它开放到互联网，而密码是明文传输的。请关闭端口或启用 HTTPS"
 
 #. Russian: Закрыть порт
 #: crates/bolttorrent_desktop/src/views/settings/webui.rs
@@ -22484,7 +22556,7 @@ msgstr "在路由器上映射端口"
 #. Russian: Пароль идёт без шифрования. Дома это не страшно, но не открывайте этот порт в интернет без HTTPS
 #: crates/bolttorrent_desktop/src/views/settings/webui.rs
 msgid "The password goes without encryption. That is fine at home, but don't open this port to the internet without HTTPS"
-msgstr "密码没有加密传输。在家里没问题，但没启用 HTTPS 时不要把这个端口开放到互联网"
+msgstr "密码是明文传输的。在家里没问题，但没启用 HTTPS 时不要把这个端口开放到互联网"
 
 #. Russian: С некоторых адресов пускают без пароля, и любая программа оттуда может управлять всем. Это выключается ниже, в части «Вход»
 #: crates/bolttorrent_desktop/src/views/settings/webui.rs
@@ -22637,7 +22709,7 @@ msgstr "本机免登录"
 #. Russian: Запросы с 127.0.0.1 обходятся без пароля. Полный доступ получит любая программа на этом компьютере
 #: crates/bolttorrent_desktop/src/views/settings/webui.rs
 msgid "Requests from 127.0.0.1 skip the password. Any program on this computer gets full control."
-msgstr "来自 127.0.0.1 的请求无需密码。这台电脑上的任何程序都能完全控制。"
+msgstr "来自 127.0.0.1 的请求无需密码。这台电脑上的任何程序都能完全控制 BoltTorrent。"
 
 #. Russian: Без входа из этих подсетей
 #: crates/bolttorrent_desktop/src/views/settings/webui.rs
@@ -22891,13 +22963,13 @@ msgstr "已设置。用“登录”钥匙串中的密钥加密保存；输入新
 #. Russian: Сервису он нужен как есть, поэтому хранится зашифрованным для вашей учётной записи Windows
 #: crates/bolttorrent_desktop/src/views/settings/webui.rs
 msgid "The service needs it as it is, so it is kept, encrypted for your Windows user."
-msgstr "服务商需要原始密码，所以会保存下来，并用你的 Windows 账户加密"
+msgstr "服务商需要原始密码，所以会保存下来，并用你的 Windows 账户加密。"
 
 #. What a Mac says instead of the text above.
 #. Russian: Сервису он нужен как есть, поэтому он хранится — зашифрованным, с ключом в вашей связке ключей «Вход»
 #: crates/bolttorrent_desktop/src/views/settings/webui.rs
 msgid "The service needs it as it is, so it is kept, encrypted with a key from your login keychain."
-msgstr "服务商需要原始密码，所以会保存下来，并用“登录”钥匙串中的密钥加密"
+msgstr "服务商需要原始密码，所以会保存下来，并用“登录”钥匙串中的密钥加密。"
 
 #. Russian: Постоянное имя для меняющегося домашнего IP
 #: crates/bolttorrent_desktop/src/views/settings/webui.rs
@@ -22985,7 +23057,7 @@ msgstr "{stands} 个已暂停"
 #: crates/bolttorrent_desktop/src/views/side.rs
 #, python-brace-format
 msgid "{waiting} to go"
-msgstr "还差 {waiting} 个"
+msgstr "还剩 {waiting} 个"
 
 #. Russian: всё скачано
 #: crates/bolttorrent_desktop/src/views/side.rs
@@ -22995,7 +23067,7 @@ msgstr "已全部下完"
 #. Russian: Когда всё в очереди скачается, компьютер уснёт. За минуту до этого покажем, чтобы можно было отменить.
 #: crates/bolttorrent_desktop/src/views/side.rs
 msgid "When the whole queue is downloaded, the computer goes to sleep. You get a minute's notice to cancel."
-msgstr "队列全部下完后，电脑会睡眠。提前一分钟通知，可以取消。"
+msgstr "队列全部下完后，电脑会进入睡眠。提前一分钟通知，可以取消。"
 
 #. Russian: Когда всё в очереди скачается, компьютер выключится. За минуту до этого покажем, чтобы можно было отменить.
 #: crates/bolttorrent_desktop/src/views/side.rs
@@ -23189,7 +23261,7 @@ msgstr "上传 {size}"
 #: crates/bolttorrent_desktop/src/views/stats/calendar.rs
 #, python-brace-format
 msgid "{size} received"
-msgstr "已下载 {size}"
+msgstr "下载 {size}"
 
 #. Russian: Каждый день за год
 #: crates/bolttorrent_desktop/src/views/stats/calendar.rs
@@ -23375,7 +23447,7 @@ msgstr "持平"
 #, python-brace-format
 msgctxt "follows “as much”: as much as in March"
 msgid " as {than}"
-msgstr " 较{than}"
+msgstr " · 较{than}"
 
 #. Russian: в {n} {ru_times} больше
 #: crates/bolttorrent_desktop/src/views/stats/data.rs
@@ -23388,7 +23460,7 @@ msgstr "{n} 倍"
 #: crates/bolttorrent_desktop/src/views/stats/data.rs
 #, python-brace-format
 msgid " as {than}"
-msgstr " 于{than}"
+msgstr " · 较{than}"
 
 #. Russian: на {by} больше
 #: crates/bolttorrent_desktop/src/views/stats/data.rs
@@ -23436,7 +23508,7 @@ msgstr "无"
 #: crates/bolttorrent_desktop/src/views/stats/data.rs
 #, python-brace-format
 msgid "{what} {before}"
-msgstr "{before} {what}"
+msgstr "{before}：{what}"
 
 #. Russian: Январь
 #: crates/bolttorrent_desktop/src/views/stats/month.rs
@@ -23669,7 +23741,7 @@ msgstr "份完整副本"
 #. Russian:  к этому числу
 #: crates/bolttorrent_desktop/src/views/stats/month.rs
 msgid " by this day"
-msgstr " 同期"
+msgstr "同期"
 
 #. What the month before had, when nothing was there: "nothing in March".
 #. Russian: {than} ничего
@@ -23684,6 +23756,13 @@ msgstr "{than}为零"
 #, python-brace-format
 msgid "{size} {than}"
 msgstr "{than}为 {size}"
+
+#. Beside a size, how many full copies of the torrent that is: "that is 3.2 full copies".
+#. Russian: это {n}
+#: crates/bolttorrent_desktop/src/views/stats/month.rs
+#, python-brace-format
+msgid "that is {n}"
+msgstr "即 {n}"
 
 #. Russian: {size}, это {n}
 #: crates/bolttorrent_desktop/src/views/stats/month.rs
@@ -23715,7 +23794,7 @@ msgstr "图片"
 #. Russian: Итоги картинкой: скопировать или сохранить
 #: crates/bolttorrent_desktop/src/views/stats/month.rs
 msgid "The month as a picture to copy or save"
-msgstr "把本月总结做成图片，供复制或保存"
+msgstr "把月度回顾做成图片，供复制或保存"
 
 #. Russian: ещё идёт
 #: crates/bolttorrent_desktop/src/views/stats/month.rs
@@ -23773,7 +23852,7 @@ msgstr "显示种子名称"
 #. Russian: В названии раздачи есть буквы, которых нет в шрифте картинки, поэтому его здесь нет.
 #: crates/bolttorrent_desktop/src/views/stats/month_dialog.rs
 msgid "The torrent's name has letters this picture cannot write, so it is left out."
-msgstr "种子名称里有些字符图片写不出来，所以没写上。"
+msgstr "种子名称里有些字符无法画到图片上，所以没写名称。"
 
 #. Russian: Сохранить…
 #: crates/bolttorrent_desktop/src/views/stats/month_dialog.rs
@@ -23788,7 +23867,7 @@ msgstr "按 Ctrl+V 粘贴到消息里"
 #. Russian: Поделиться итогами месяца
 #: crates/bolttorrent_desktop/src/views/stats/month_dialog.rs
 msgid "Share the month"
-msgstr "分享本月回顾"
+msgstr "分享月度回顾"
 
 #. Russian: На картинке нет названий раздач, пока вы их не добавите.
 #: crates/bolttorrent_desktop/src/views/stats/month_dialog.rs
@@ -23804,7 +23883,7 @@ msgstr "月度回顾（进行中）"
 #: crates/bolttorrent_desktop/src/views/stats/picture.rs
 #, python-brace-format
 msgid "Month in review, since {day}"
-msgstr "月度回顾，自 {day} 起"
+msgstr "月度回顾，自 {day}起"
 
 #. Russian: Лучший день
 #: crates/bolttorrent_desktop/src/views/stats/tiles.rs
@@ -23820,7 +23899,7 @@ msgstr "最佳一周"
 #. Russian: Лучший месяц
 #: crates/bolttorrent_desktop/src/views/stats/tiles.rs
 msgid "Best month"
-msgstr "最佳一月"
+msgstr "最佳月份"
 
 #. Russian: Лучший час
 #: crates/bolttorrent_desktop/src/views/stats/tiles.rs
@@ -23877,12 +23956,12 @@ msgstr "全部时间 · 上传 + 下载"
 #. Russian: Лучшие день, неделя и месяц появятся, когда будет с чем сравнивать.
 #: crates/bolttorrent_desktop/src/views/stats/tiles.rs
 msgid "The best day, week and month come once there is something to compare."
-msgstr "有了可比较的数据后，就会出现最佳的一天、一周和一月。"
+msgstr "有了可比较的数据后，就会出现最佳的一天、一周和一个月。"
 
 #. Russian: Лучшие неделя и месяц появятся, когда будет с чем сравнивать.
 #: crates/bolttorrent_desktop/src/views/stats/tiles.rs
 msgid "The best week and month come once there is something to compare."
-msgstr "有了可比较的数据后，就会出现最佳的一周和一月。"
+msgstr "有了可比较的数据后，就会出现最佳的一周和一个月。"
 
 #. Russian: Лучший месяц появится, когда будет с чем сравнивать.
 #: crates/bolttorrent_desktop/src/views/stats/tiles.rs
@@ -24021,7 +24100,7 @@ msgstr "平均下载"
 #. Russian: Этот день недели ещё впереди
 #: crates/bolttorrent_desktop/src/views/stats/tiles.rs
 msgid "This weekday is still to come"
-msgstr "这个星期几还没轮到"
+msgstr "这一天还没到"
 
 #. Russian: Эфир, {rest}
 #: crates/bolttorrent_desktop/src/views/stats/ui.rs
@@ -24085,7 +24164,7 @@ msgstr "，创纪录"
 #: crates/bolttorrent_desktop/src/views/stats.rs
 #, python-brace-format
 msgid "{a_day}, over {days}"
-msgstr "{a_day}，取 {days}平均"
+msgstr "{a_day}（{days}平均）"
 
 #. Russian: В среднем за час
 #: crates/bolttorrent_desktop/src/views/stats.rs
@@ -24096,13 +24175,13 @@ msgstr "平均每小时"
 #: crates/bolttorrent_desktop/src/views/stats.rs
 #, python-brace-format
 msgid "seeding in {hours} of {begun}"
-msgstr "做种：{hours} / {begun}"
+msgstr "{begun} 小时中有 {hours}在做种"
 
 #. Russian: загрузки шли {hours} из {begun}
 #: crates/bolttorrent_desktop/src/views/stats.rs
 #, python-brace-format
 msgid "downloading in {hours} of {begun}"
-msgstr "下载：{hours} / {begun}"
+msgstr "{begun} 小时中有 {hours}在下载"
 
 #. Russian: В среднем за день
 #: crates/bolttorrent_desktop/src/views/stats.rs
@@ -24166,7 +24245,7 @@ msgstr "{dates}，更早没有记录"
 #. Russian: Статистика начнётся с первого байта
 #: crates/bolttorrent_desktop/src/views/stats.rs
 msgid "Statistics start with the first byte"
-msgstr "从传出第一个字节开始统计"
+msgstr "从第一个字节开始统计"
 
 #. Russian: BoltTorrent считает отданное и скачанное по дням и часам. Добавьте торрент: первые цифры появятся через минуту, рекорды и часы недели заполнятся за несколько дней.
 #: crates/bolttorrent_desktop/src/views/stats.rs
@@ -24235,7 +24314,7 @@ msgstr "自 BoltTorrent 启动以来。点击查看统计"
 #. Russian: Что происходило: скачано, отдано, ошибки (Ctrl+Shift+E)
 #: crates/bolttorrent_desktop/src/views/status_bar.rs
 msgid "What happened: downloads, uploads, errors (Ctrl+Shift+E)"
-msgstr "发生过什么：下载、上传、错误（Ctrl+Shift+E）"
+msgstr "发生了什么：下载、上传、错误（Ctrl+Shift+E）"
 
 #. Russian: Разделить на «{air}» и «{intake}»
 #: crates/bolttorrent_desktop/src/views/title_bar.rs
@@ -24291,7 +24370,7 @@ msgstr "下载已停止 · 见日志"
 #: crates/bolttorrent_desktop/src/views/title_bar.rs
 #, python-brace-format
 msgid " Also on: {list}."
-msgstr " 还开着：{list}。"
+msgstr "同时启用：{list}。"
 
 #. Russian: Всё, кроме раздачи через VPN, идёт через обычный интернет{port}. Без адаптера VPN это не останавливается.
 #: crates/bolttorrent_desktop/src/views/title_bar.rs
@@ -24504,12 +24583,12 @@ msgstr "放大显示"
 #. Russian: У этой сборки нет списка изменений. О выпущенных версиях рассказано на GitHub.
 #: crates/bolttorrent_desktop/src/views/update/page.rs
 msgid "This build has no list of changes. The released versions tell of theirs on GitHub."
-msgstr "此构建没有更改列表。各发布版本的更改见 GitHub。"
+msgstr "此构建版本没有更新日志。各发布版本的更新内容见 GitHub。"
 
 #. Russian: Все изменения
 #: crates/bolttorrent_desktop/src/views/update/page.rs
 msgid "All changes"
-msgstr "全部更改"
+msgstr "全部更新内容"
 
 #. Russian: Обновить
 #: crates/bolttorrent_desktop/src/views/update/say.rs
@@ -24623,17 +24702,17 @@ msgstr "Air 正在启动"
 #: crates/bolttorrent_desktop/src/health.rs
 #, python-brace-format
 msgid ", for {d} now"
-msgstr "，已经 {d}"
+msgstr "，已持续 {d}"
 
 #. Russian: Вернётся — Эфир продолжит сам; мимо VPN ничего не уходит.
 #: crates/bolttorrent_desktop/src/health.rs
 msgid "Air goes on by itself once it is back; nothing goes out past the VPN."
-msgstr "网卡回来后 Air 会自己继续；什么都不会绕过 VPN 发出去。"
+msgstr "网卡恢复后 Air 会自己继续；什么都不会绕过 VPN 发出去。"
 
 #. Russian: Эфир стоит: адаптера нет
 #: crates/bolttorrent_desktop/src/health.rs
 msgid "Air is stopped: the adapter is gone"
-msgstr "Air 已停止：网卡不见了"
+msgstr "Air 已停止：网卡断开了"
 
 #. Russian: Раздавать пока нечего
 #: crates/bolttorrent_desktop/src/health.rs
@@ -24670,7 +24749,7 @@ msgstr[0] "个种子有"
 #: crates/bolttorrent_desktop/src/health.rs
 #, python-brace-format
 msgid "The adapter works, but {n} an error. «Errors» over the list shows them."
-msgstr "网卡正常，但 {n}错误。用列表上方的“出错”能看到它们。"
+msgstr "网卡正常，但 {n}错误。点列表上方的“出错”即可查看。"
 
 #. Russian: Адаптер работает, но все раздачи дошли до своих пределов.
 #: crates/bolttorrent_desktop/src/health.rs
@@ -24697,13 +24776,13 @@ msgstr "用户连不上 Air"
 #: crates/bolttorrent_desktop/src/health.rs
 #, python-brace-format
 msgid "{lead} Most likely the VPN still forwards the old port {wanted}, while Air listens on {now}."
-msgstr "{lead}很可能是 VPN 仍在转发旧端口 {wanted}，而 Air 监听的是 {now}。"
+msgstr "{lead}很可能是 VPN 仍在映射旧端口 {wanted}，而 Air 监听的是 {now}。"
 
 #. Russian: Адрес у адаптера частный: нужно, чтобы VPN пробрасывал порт{port} на этот компьютер.
 #: crates/bolttorrent_desktop/src/health.rs
 #, python-brace-format
 msgid "The adapter's address is a private one: the VPN has to forward port{port} to this computer."
-msgstr "网卡地址是私有地址：VPN 必须向这台电脑转发端口{port}。"
+msgstr "网卡地址是私有地址：VPN 必须向这台电脑映射端口{port}。"
 
 #. Russian: Проверьте, открыт ли порт{port} на стороне VPN.
 #: crates/bolttorrent_desktop/src/health.rs
@@ -24730,7 +24809,7 @@ msgstr "很久没人连入了"
 #: crates/bolttorrent_desktop/src/health.rs
 #, python-brace-format
 msgid "Peers used to connect by themselves, but none has for more than {d}. If that goes on, check the port on the VPN's side."
-msgstr "以前用户会自己连进来，但已经超过 {d}没人了。如果一直这样，请检查 VPN 一端的端口。"
+msgstr "以前用户会自己连进来，但已经超过 {d}没人连进来了。如果一直这样，请检查 VPN 一端的端口。"
 
 #. Russian: Порт Эфира сменился
 #: crates/bolttorrent_desktop/src/health.rs
@@ -24741,7 +24820,7 @@ msgstr "Air 的端口变了"
 #: crates/bolttorrent_desktop/src/health.rs
 #, python-brace-format
 msgid "Port {wanted} was busy, so Air listens on {now}. If the VPN forwards the old one, peers won't get in."
-msgstr "端口 {wanted} 被占用，所以 Air 监听 {now}。如果 VPN 转发的是旧端口，用户就连不进来。"
+msgstr "端口 {wanted} 被占用，所以 Air 改为监听 {now}。如果 VPN 映射的是旧端口，用户就连不进来。"
 
 #. Russian: Эфир недавно запущен
 #: crates/bolttorrent_desktop/src/health.rs
@@ -24789,7 +24868,7 @@ msgstr "正常"
 #: crates/bolttorrent_desktop/src/health.rs
 #, python-brace-format
 msgid "works since {when}"
-msgstr "自 {when} 起正常"
+msgstr "正常（始于 {when}）"
 
 #. Russian: ищем
 #: crates/bolttorrent_desktop/src/health.rs
@@ -24800,7 +24879,7 @@ msgstr "查找中"
 #: crates/bolttorrent_desktop/src/health.rs
 #, python-brace-format
 msgid "gone for {d}"
-msgstr "已消失 {d}"
+msgstr "已掉线 {d}"
 
 #. Russian: не выбран
 #: crates/bolttorrent_desktop/src/health.rs
@@ -24853,7 +24932,7 @@ msgstr " 持续 {time}"
 #. Russian:  и ещё не вернулся
 #: crates/bolttorrent_desktop/src/health.rs
 msgid " and is still gone"
-msgstr " 至今未恢复"
+msgstr "至今未恢复"
 
 #. Russian:  и 
 #: crates/bolttorrent_desktop/src/health.rs
@@ -24937,12 +25016,12 @@ msgstr "{now}（原定 {wanted}）"
 #: crates/bolttorrent_desktop/src/health.rs
 #, python-brace-format
 msgid "Port {wanted} was busy at the start, so Air took {now}. If the VPN forwards {wanted}, go back to it"
-msgstr "启动时端口 {wanted} 被占用，Air 改用了 {now}。如果 VPN 转发的是 {wanted}，请换回去"
+msgstr "启动时端口 {wanted} 被占用，Air 改用了 {now}。如果 VPN 映射的是 {wanted}，请改回去"
 
 #. Russian: Эфир слушает его. Этот порт и должен пробрасывать VPN
 #: crates/bolttorrent_desktop/src/health.rs
 msgid "Air listens on it. This is the port the VPN has to forward"
-msgstr "Air 在监听它。VPN 要转发的就是这个端口"
+msgstr "Air 在监听它。VPN 要映射的就是这个端口"
 
 #. Russian: Ни один ещё не спрошен
 #: crates/bolttorrent_desktop/src/health.rs
@@ -24959,7 +25038,7 @@ msgstr "{all} 个中 {ok} 个有回应"
 #: crates/bolttorrent_desktop/src/health.rs
 #, python-brace-format
 msgid "on {torrents}"
-msgstr "用于 {torrents}"
+msgstr "涉及 {torrents}"
 
 #. Russian: И ещё {rest}; свои у каждой раздачи — на вкладке «Трекеры»
 #: crates/bolttorrent_desktop/src/health.rs
@@ -24992,7 +25071,7 @@ msgstr "{name}：{attempts} 次中成功 {successes} 次"
 #: crates/bolttorrent_desktop/src/health.rs
 #, python-brace-format
 msgid "We connect to peers ourselves, both networks together: {facts}"
-msgstr "由我们主动连接用户，两个网络合计：{facts}"
+msgstr "主动连接用户，两个网络合计：{facts}"
 
 #. Russian: Адаптер
 #: crates/bolttorrent_desktop/src/health.rs
@@ -25185,7 +25264,7 @@ msgstr "来源少"
 #: crates/bolttorrent_desktop/src/mark.rs
 #, python-brace-format
 msgid "Receiving nothing for {d}"
-msgstr "{d}没收到任何数据"
+msgstr "已 {d}没收到任何数据"
 
 #. Russian: Трекеры молчат
 #: crates/bolttorrent_desktop/src/mark.rs
@@ -25196,7 +25275,7 @@ msgstr "Tracker 无响应"
 #: crates/bolttorrent_desktop/src/mark.rs
 #, python-brace-format
 msgid "{name} for {d}"
-msgstr "{name} {d}"
+msgstr "{name}已 {d}"
 
 #. Russian: Целиком её нет ни у кого: у пиров вместе {share} кусков. Докачается, если придёт раздающий.
 #: crates/bolttorrent_desktop/src/mark.rs
@@ -25262,9 +25341,7 @@ msgstr "群里没有做种者"
 msgid "The swarm has {seeds}"
 msgstr "群里有 {seeds}"
 
-#. Russian: раздача, раздачи, раздач
 #: crates/bolttorrent_desktop/src/mark.rs
-#: crates/bolttorrent_setup/src/ui/words.rs
 msgid "seed"
 msgid_plural "seeds"
 msgstr[0] "个做种者"
@@ -25393,7 +25470,7 @@ msgstr "{way}，需继续做种"
 #: crates/bolttorrent_desktop/src/miles.rs
 #, python-brace-format
 msgid "{way}, but seeding stops before that, at {ratio}"
-msgstr "{way}，但在那之前做种就会停下（到 {ratio} 时）"
+msgstr "{way}，但做种到 {ratio} 就会先停下"
 
 #. Russian: За сутки никто не качал
 #: crates/bolttorrent_desktop/src/miles.rs
@@ -25427,7 +25504,7 @@ msgstr "距 {ratio} 还差 {left}"
 #: crates/bolttorrent_desktop/src/miles.rs
 #, python-brace-format
 msgid "Sent {sent}, {share} of the size"
-msgstr "已上传 {sent}，为大小的 {share}"
+msgstr "已上传 {sent}，占大小的 {share}"
 
 #. Russian: Отдано {sent}, это {ratio} от размера
 #: crates/bolttorrent_desktop/src/miles.rs
@@ -25445,13 +25522,13 @@ msgstr "{so_far}。做种到 {ratio} 停止，还差 {left}"
 #: crates/bolttorrent_desktop/src/miles.rs
 #, python-brace-format
 msgid "{name}\nNow a {rank}, the first copy"
-msgstr "{name}\n现在是{rank}，第一份"
+msgstr "{name}\n现在是{rank}，第一份副本"
 
 #. Russian: {name}\nТеперь {rank}, {n} копий
 #: crates/bolttorrent_desktop/src/miles.rs
 #, python-brace-format
 msgid "{name}\nNow a {rank}, {n} copies"
-msgstr "{name}\n现在是{rank}，{n} 份"
+msgstr "{name}\n现在是{rank}，{n} 份副本"
 
 #. Russian: и ещё {rest}
 #: crates/bolttorrent_desktop/src/miles.rs
@@ -25506,7 +25583,7 @@ msgstr "全部下载完成。BoltTorrent 将在 {d}后退出。"
 #: crates/bolttorrent_desktop/src/model.rs
 #, python-brace-format
 msgid "All downloaded. The computer goes to sleep in {d}."
-msgstr "全部下载完成。电脑将在 {d}后睡眠。"
+msgstr "全部下载完成。电脑将在 {d}后进入睡眠。"
 
 #. Russian: Запись убрана
 #: crates/bolttorrent_desktop/src/model.rs
@@ -25522,7 +25599,7 @@ msgstr "已清除记录：{n} 条"
 #. Russian:  Дождитесь адаптера и повторите.
 #: crates/bolttorrent_desktop/src/model.rs
 msgid " Wait for the adapter and try again."
-msgstr " 等网卡恢复后再试。"
+msgstr "等网卡恢复后再试。"
 
 #. Russian: Движок не ответил: {why}
 #: crates/bolttorrent_desktop/src/model.rs
@@ -25539,7 +25616,7 @@ msgstr "无法加载每日历史"
 #: crates/bolttorrent_desktop/src/model.rs
 #, python-brace-format
 msgid "Low disk space. Downloads paused on {volume}"
-msgstr "磁盘空间不足。已暂停下载的磁盘：{volume}"
+msgstr "磁盘空间不足。{volume} 上的下载已暂停"
 
 #. Russian: Отсчёт отменён. BoltTorrent останется открытым.
 #: crates/bolttorrent_desktop/src/model.rs
@@ -25587,7 +25664,7 @@ msgstr "无法切换上传速度模式"
 #: crates/bolttorrent_desktop/src/model.rs
 #, python-brace-format
 msgid "Quiet mode on (upload capped at {speed})"
-msgstr "安静模式已开启（上传限制为 {speed}）"
+msgstr "安静模式已开启（上传限速 {speed}）"
 
 #. Russian: Полная скорость отдачи восстановлена
 #: crates/bolttorrent_desktop/src/model.rs
@@ -25624,12 +25701,12 @@ msgstr "部分已保存的设置读不出来，已恢复为默认值。原文件
 #: crates/bolttorrent_desktop/src/model.rs
 #, python-brace-format
 msgid "Adapter {name} is gone: seeding through the VPN stopped. It resumes when the adapter is back."
-msgstr "网卡 {name} 不见了：VPN 做种已停止。网卡回来后会继续。"
+msgstr "网卡 {name} 断开了：VPN 做种已停止。网卡恢复后会继续。"
 
 #. Russian: Адаптер VPN пропал: раздача через него стоит. Вернётся — продолжим.
 #: crates/bolttorrent_desktop/src/model.rs
 msgid "The VPN's adapter is gone: seeding through it stopped. It resumes when the adapter is back."
-msgstr "VPN 网卡不见了：经它的做种已停止。网卡回来后会继续。"
+msgstr "VPN 网卡断开了：经它的做种已停止。网卡恢复后会继续。"
 
 #. Russian: Раздачи можно перенести и позже: Настройки → Общие → Перенос и копия
 #: crates/bolttorrent_desktop/src/model.rs
@@ -25644,7 +25721,7 @@ msgstr "已保存：下载文件夹"
 #. Russian: Когда всё скачается, компьютер уснёт
 #: crates/bolttorrent_desktop/src/model.rs
 msgid "When everything is downloaded, the computer will go to sleep"
-msgstr "全部下载完后，电脑会睡眠"
+msgstr "全部下载完后，电脑会进入睡眠"
 
 #. Russian: Когда всё скачается, компьютер выключится
 #: crates/bolttorrent_desktop/src/model.rs
@@ -25763,7 +25840,7 @@ msgstr "怎么办"
 #: crates/bolttorrent_desktop/src/model_update.rs
 #, python-brace-format
 msgid "You have the latest version, {current}"
-msgstr "你已是最新版本 {current}"
+msgstr "当前已是最新版本 {current}"
 
 #. Russian: Что нового
 #: crates/bolttorrent_desktop/src/model_update.rs
@@ -25832,7 +25909,7 @@ msgstr "种子错误"
 #: crates/bolttorrent_desktop/src/stops.rs
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "All paused"
-msgstr "全部暂停"
+msgstr "已全部暂停"
 
 #. Russian: Сессия на паузе
 #: crates/bolttorrent_desktop/src/stops.rs
@@ -25863,7 +25940,7 @@ msgstr "已达限制"
 #. Russian: всё на паузе
 #: crates/bolttorrent_desktop/src/stops.rs
 msgid "all paused"
-msgstr "全部暂停"
+msgstr "已全部暂停"
 
 #. Russian: сессия на паузе
 #: crates/bolttorrent_desktop/src/stops.rs
@@ -25954,7 +26031,7 @@ msgstr "文件在它的文件夹里。"
 #. Russian: предел с тех пор изменился
 #: crates/bolttorrent_desktop/src/stops.rs
 msgid "the limit has changed since"
-msgstr "限制之后改过了"
+msgstr "限制后来改过了"
 
 #. Russian: {fact} (категория «{c}»)
 #: crates/bolttorrent_desktop/src/stops.rs
@@ -26013,18 +26090,18 @@ msgstr "磁盘 {disk} 剩余空间太少。有空间后会自动继续下载。"
 #. Russian: Предел, на котором раздача остановилась, с тех пор изменился. Её можно продолжить.
 #: crates/bolttorrent_desktop/src/stops.rs
 msgid "Seeding stopped at a limit that has changed since. You can resume it."
-msgstr "做种停下时所用的限制之后改过了。你可以继续它。"
+msgstr "让做种停下的限制后来改过了。可以继续做种。"
 
 #. Russian: Дошли до предела и остались остановленными: {n}. Чтобы раздавать их без предела, продолжите их в окне
 #: crates/bolttorrent_desktop/src/stops.rs
 #, python-brace-format
 msgid "Past their share limit and left stopped: {n}. Resume them in the window to seed without a limit"
-msgstr "超过分享限制、仍停着的：{n} 个。要不限量做种，请在窗口里继续它们"
+msgstr "超过分享限制而保持停止的：{n} 个。要不设限制做种，请在窗口里继续它们"
 
 #. Russian: сразу уйдёт из списка вместе с файлами
 #: crates/bolttorrent_desktop/src/stops.rs
 msgid "leaves the list at once, together with its files"
-msgstr "立即从列表移除，文件一起删除"
+msgstr "立即从列表移除，连文件一起删除"
 
 #. Russian: сразу уйдёт из списка, файлы останутся
 #: crates/bolttorrent_desktop/src/stops.rs
@@ -26045,7 +26122,7 @@ msgstr "已达限制：{facts}。带着这个限制继续，它会{then}。不�
 #. Russian: сразу снова остановятся или уйдут из списка, часть вместе с файлами
 #: crates/bolttorrent_desktop/src/stops.rs
 msgid "stop again at once or leave the list, some with their files"
-msgstr "立即再次停止或从列表移除，部分连文件一起"
+msgstr "立即再次停止或从列表移除，部分会连文件一起删除"
 
 #. Russian: сразу снова остановятся или уйдут из списка
 #: crates/bolttorrent_desktop/src/stops.rs
@@ -26067,7 +26144,7 @@ msgstr "超过限制的种子：{n} 个。带着这些限制继续，它们会{t
 #: crates/bolttorrent_desktop/src/stops.rs
 #, python-brace-format
 msgid " The other {started} have been resumed."
-msgstr " 其余 {started} 个已经继续。"
+msgstr "其余 {started} 个已经继续。"
 
 #. Russian: Раздавать без пределов?
 #: crates/bolttorrent_desktop/src/stops.rs
@@ -26471,7 +26548,7 @@ msgstr "出了点问题"
 #: crates/bolttorrent_setup/src/error.rs
 #, python-brace-format
 msgid "BoltTorrent did not close when asked. It may be finishing a file move: wait a little and try again. Closing it by force cuts the move short. Still open: {names}."
-msgstr "请求关闭时 BoltTorrent 没有关闭。它可能正在完成文件移动：稍等再试。强制关闭会中断移动。仍未关闭：{names}。"
+msgstr "收到关闭请求后 BoltTorrent 没有退出。它可能正在完成文件移动：稍等再试。强制关闭会中断移动。仍未关闭：{names}。"
 
 #. Russian: Подождите, пока она закончит, и повторите.
 #: crates/bolttorrent_setup/src/error.rs
@@ -26666,7 +26743,7 @@ msgstr "正在删除文件"
 #: crates/bolttorrent_setup/src/run.rs
 #, python-brace-format
 msgid "Could not put back {what}: {e}"
-msgstr "无法放回 {what}：{e}"
+msgstr "无法还原 {what}：{e}"
 
 #. Russian: Торрент-клиент: раздаёт через VPN, качает по обычной сети
 #: crates/bolttorrent_setup/src/run.rs
@@ -26890,7 +26967,7 @@ msgstr "目前由 {n} 打开"
 #. Russian: Установлено
 #: crates/bolttorrent_setup/src/ui/screens/maintenance.rs
 msgid "Installed now"
-msgstr "现已安装"
+msgstr "当前已安装"
 
 #. Russian: Не трогаем
 #: crates/bolttorrent_setup/src/ui/screens/maintenance.rs
@@ -27003,7 +27080,7 @@ msgstr "可能是 BoltTorrent 在自动更新。等它完成后点“重试”"
 #: crates/bolttorrent_setup/src/ui/screens/problem.rs
 #, python-brace-format
 msgid "BoltTorrent would replace some of the files in {folder}. Pick another folder"
-msgstr "BoltTorrent 会替换此处的部分文件：{folder}。请另选文件夹"
+msgstr "BoltTorrent 会替换 {folder} 中的部分文件。请另选文件夹"
 
 #. Russian: {file} открыт в другой программе. Закройте то, что может его держать (антивирус, архиватор), и нажмите «Повторить»
 #: crates/bolttorrent_setup/src/ui/screens/problem.rs
@@ -27383,12 +27460,12 @@ msgstr "需要 {size}"
 #. Russian: В меню «Пуск» ярлык будет в любом случае
 #: crates/bolttorrent_setup/src/ui/screens/welcome.rs
 msgid "There is always one in the Start menu"
-msgstr "“开始”菜单里一定会有"
+msgstr "“开始”菜单里总会有快捷方式"
 
 #. Russian: Свёрнутым в трей: раздача идёт, окно не мешает
 #: crates/bolttorrent_setup/src/ui/screens/welcome.rs
 msgid "Minimized to the tray: seeding goes on, the window stays out of the way"
-msgstr "最小化到托盘：做种继续，窗口不碍事"
+msgstr "最小化到托盘：继续做种，窗口不碍事"
 
 #. Russian: Открывать .torrent и magnet-ссылки
 #: crates/bolttorrent_setup/src/ui/screens/welcome.rs
@@ -27480,11 +27557,23 @@ msgstr "问题"
 msgid "{done} of {total}"
 msgstr "{done} / {total}"
 
-#. Russian: {ru_verb} {n} {files}
+#. Russian: раздача, раздачи, раздач
+#: crates/bolttorrent_setup/src/ui/words.rs
+msgctxt "a torrent of yours that is seeded, not a peer: you have 37 seeds"
+msgid "seed"
+msgid_plural "seeds"
+msgstr[0] "个种子"
+
+#. Russian: {ru_verb} {n} {ru_files}
 #: crates/bolttorrent_setup/src/ui/words.rs
 #, python-brace-format
-msgid "{n} {files} replaced"
-msgstr "已替换 {n} {files}"
+msgid "{n} {files}"
+msgstr "{n} {files}"
+
+#: crates/bolttorrent_setup/src/ui/words.rs
+msgid "file replaced"
+msgid_plural "files replaced"
+msgstr[0] "个文件已替换"
 
 #. A date with the whole name of its month: "December 15, 2026".
 #. Russian: {d} {month} {y}
@@ -27540,12 +27629,12 @@ msgstr "这是一封来自 BoltTorrent 的测试邮件。如果你能看到它�
 #. Russian: BoltTorrent не запускает эту программу: она прочла бы название раздачи как команды. Укажите приложение или файл скрипта; он получит значения в аргументах и в переменных BOLTTORRENT_NAME, BOLTTORRENT_FOLDER, BOLTTORRENT_HASH, BOLTTORRENT_CONTENT, BOLTTORRENT_CATEGORY и BOLTTORRENT_TAGS
 #: crates/bolttorrent_services/src/notify.rs
 msgid "BoltTorrent does not start this program for you: it would read the torrent's name as commands. Point it at an app or a script file instead; that file gets the values as arguments and as BOLTTORRENT_NAME, BOLTTORRENT_FOLDER, BOLTTORRENT_HASH, BOLTTORRENT_CONTENT, BOLTTORRENT_CATEGORY and BOLTTORRENT_TAGS"
-msgstr "BoltTorrent 不会替你启动这个程序：它会把种子名称当命令读取。请改为指向应用或脚本文件；该文件会通过参数以及 BOLTTORRENT_NAME、BOLTTORRENT_FOLDER、BOLTTORRENT_HASH、BOLTTORRENT_CONTENT、BOLTTORRENT_CATEGORY 和 BOLTTORRENT_TAGS 收到这些值"
+msgstr "BoltTorrent 不会替你启动这个程序：它会把种子名称当命令执行。请改为指向应用或脚本文件；该文件会通过参数以及 BOLTTORRENT_NAME、BOLTTORRENT_FOLDER、BOLTTORRENT_HASH、BOLTTORRENT_CONTENT、BOLTTORRENT_CATEGORY 和 BOLTTORRENT_TAGS 收到这些值"
 
 #. Russian: BoltTorrent не запускает эту программу: она прочла бы название раздачи как команды. Укажите .exe или файл .cmd/.bat; он получит значения в аргументах и в переменных BOLTTORRENT_NAME, BOLTTORRENT_FOLDER, BOLTTORRENT_HASH, BOLTTORRENT_CONTENT, BOLTTORRENT_CATEGORY и BOLTTORRENT_TAGS
 #: crates/bolttorrent_services/src/notify.rs
 msgid "BoltTorrent does not start this program for you: it would read the torrent's name as commands. Point it at an .exe or a .cmd/.bat file instead; that file gets the values as arguments and as BOLTTORRENT_NAME, BOLTTORRENT_FOLDER, BOLTTORRENT_HASH, BOLTTORRENT_CONTENT, BOLTTORRENT_CATEGORY and BOLTTORRENT_TAGS"
-msgstr "BoltTorrent 不会替你启动这个程序：它会把种子名称当命令读取。请改为指向 .exe 或 .cmd/.bat 文件；该文件会通过参数以及 BOLTTORRENT_NAME、BOLTTORRENT_FOLDER、BOLTTORRENT_HASH、BOLTTORRENT_CONTENT、BOLTTORRENT_CATEGORY 和 BOLTTORRENT_TAGS 收到这些值"
+msgstr "BoltTorrent 不会替你启动这个程序：它会把种子名称当命令执行。请改为指向 .exe 或 .cmd/.bat 文件；该文件会通过参数以及 BOLTTORRENT_NAME、BOLTTORRENT_FOLDER、BOLTTORRENT_HASH、BOLTTORRENT_CONTENT、BOLTTORRENT_CATEGORY 和 BOLTTORRENT_TAGS 收到这些值"
 
 #. Russian: эта программа может выполнить свои аргументы как код, поэтому названия и пути (%N, %F, %D, %R, %L, %G, %T) в них не передаются. Пусть скрипт читает переменные BOLTTORRENT_NAME, BOLTTORRENT_FOLDER, BOLTTORRENT_CONTENT, BOLTTORRENT_CATEGORY и BOLTTORRENT_TAGS; %H, %I, %J, %K, %C и %Z можно оставить
 #: crates/bolttorrent_services/src/notify.rs
@@ -27566,7 +27655,7 @@ msgstr "下载已暂停，直到有足够的可用空间。"
 #: crates/bolttorrent_services/src/notify.rs
 #, python-brace-format
 msgid "Air stopped: {} is gone. Seeding resumes when it is back."
-msgstr "Air 已停止：{} 不见了。它回来后会继续做种。"
+msgstr "Air 已停止：{} 断开了。恢复后会继续做种。"
 
 #. Russian: Всё скачано
 #: crates/bolttorrent_services/src/notify.rs
@@ -27576,7 +27665,7 @@ msgstr "全部下载完成"
 #. Russian: Через минуту компьютер уснёт.
 #: crates/bolttorrent_services/src/notify.rs
 msgid "The computer goes to sleep in a minute."
-msgstr "一分钟后电脑睡眠。"
+msgstr "电脑将在一分钟后进入睡眠。"
 
 #. Russian: Через минуту компьютер выключится.
 #: crates/bolttorrent_services/src/notify.rs
@@ -27757,7 +27846,7 @@ msgstr "私有种子从不查询 DHT"
 #. Russian: пиров ей дают только её трекеры
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 msgid "its trackers alone give its peers"
-msgstr "它的用户只能从它的 Tracker 得到"
+msgstr "只能靠它自己的 Tracker 找到用户"
 
 #. Russian: DHT выключен
 #: crates/bolttorrent_desktop/src/engine_ru.rs
@@ -27793,7 +27882,7 @@ msgstr "这个下载任务的文件正在移动。请等移动完成"
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 #, python-brace-format
 msgid "The files were not deleted, because the torrent \"{}\" uses them too. To take this one off the list, remove it without its files"
-msgstr "文件没有删除，因为种子“{}”也在用。要把这个从列表去掉，请移除时保留文件"
+msgstr "文件没有删除，因为种子“{}”也在用它们。要把它从列表移除，请保留文件"
 
 #. Russian: {} принадлежит загрузке «{}». Выберите другую папку
 #: crates/bolttorrent_desktop/src/engine_ru.rs
@@ -27834,7 +27923,7 @@ msgstr "至少要下载一个文件。要停下整个任务，请暂停它"
 #. Russian: Важность файлов задаётся только у загрузок. Эфир раздаёт все свои файлы
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 msgid "File priority is available only for downloads. Air seeds every file it has"
-msgstr "只有下载任务能设置文件优先级。Air 会做种它的全部文件"
+msgstr "只有下载任务能设置文件优先级。Air 会为它的全部文件做种"
 
 #. Russian: Файла номер {} в раздаче нет. Обновите список файлов и попробуйте снова
 #: crates/bolttorrent_desktop/src/engine_ru.rs
@@ -27870,7 +27959,7 @@ msgstr "分享率限制必须是不小于 0 的有限数"
 #. Russian: Пределы раздачи есть только у загрузок. Эфир раздаёт, пока вы не поставите его на паузу
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 msgid "Seeding limits are available only for downloads. Air seeds your files until you pause it"
-msgstr "做种限制只用于下载任务。Air 会一直做种你的文件，直到你暂停"
+msgstr "做种限制只用于下载任务。Air 会一直为你的文件做种，直到你暂停"
 
 #. Russian: Эфир не убирает ваши релизы. Выберите остановку раздачи или суперсид
 #: crates/bolttorrent_desktop/src/engine_ru.rs
@@ -27911,7 +28000,7 @@ msgstr "没有第 {} 个 Tracker。请刷新 Tracker 列表后再试"
 #. Russian: У этой закрытой раздачи один трекер. Без него её никто не найдёт, поэтому он остаётся
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 msgid "This private torrent has only this tracker. Without it, nobody could find your seed, so it stays"
-msgstr "这个私有种子只有这一个 Tracker。没有它，谁也找不到你的做种，所以保留它"
+msgstr "这个私有种子只有这一个 Tracker。没有它，别人就找不到你这个做种者，所以保留它"
 
 #. Russian: Сохранено, но раздача не перешла на новые трекеры. Поставьте её на паузу и продолжите
 #: crates/bolttorrent_desktop/src/engine_ru.rs
@@ -27951,7 +28040,7 @@ msgstr "列表里没有 Tracker 地址"
 #. Russian: Выберите папку, куда перенести файлы
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 msgid "Choose a folder to move the files to"
-msgstr "请选择要移到的文件夹"
+msgstr "请选择文件要移到的文件夹"
 
 #. Russian: Файлы уже лежат в {}
 #: crates/bolttorrent_desktop/src/engine_ru.rs
@@ -28029,12 +28118,12 @@ msgstr "上一次移动还需要恢复"
 #. Russian: Перенос файлов прервался
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 msgid "File move worker stopped"
-msgstr "文件移动进程已停止"
+msgstr "文件移动任务已停止"
 
 #. Russian: Возврат файлов прервался
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 msgid "File recovery worker stopped"
-msgstr "文件恢复进程已停止"
+msgstr "文件恢复任务已停止"
 
 #. Russian: В записи о переносе есть чужой файл
 #: crates/bolttorrent_desktop/src/engine_ru.rs
@@ -28100,7 +28189,7 @@ msgstr "磁盘不可用"
 #. Russian: Выберите папку, где лежат файлы
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 msgid "Choose the folder that holds the files"
-msgstr "请选择放着文件的文件夹"
+msgstr "请选择存放文件的文件夹"
 
 #. Russian: Ни одного файла «{}» нет в {}. Ничего не изменилось
 #: crates/bolttorrent_desktop/src/engine_ru.rs
@@ -28112,19 +28201,19 @@ msgstr "“{}”的文件一个都不在 {} 中。什么都没改"
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 #, python-brace-format
 msgid "In {}, found {} of {} files with their sizes. Air seeds only complete originals, so nothing was changed"
-msgstr "在 {0} 中，{2} 个文件里找到 {1} 个大小相符的。Air 只做种完整的原始文件，所以什么都没改"
+msgstr "在 {0} 中，{2} 个文件里找到 {1} 个大小相符的。Air 只为完整的原始文件做种，所以什么都没改"
 
 #. Russian: Ни один кусок её файлов в {} не совпадает с торрентом. Ничего не изменилось
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 #, python-brace-format
 msgid "Not a piece of its files in {} is what the torrent says. Nothing was changed"
-msgstr "{} 中它的文件没有一个区块与种子相符。什么都没改"
+msgstr "在 {} 中，它的文件没有一个区块与种子相符。什么都没改"
 
 #. Russian: Часть её файлов в {} не совпадает с торрентом. Эфир раздаёт только полные исходные файлы, поэтому ничего не изменилось
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 #, python-brace-format
 msgid "Some of its files in {} are not what the torrent says. Air seeds only complete originals, so nothing was changed"
-msgstr "{} 中它的部分文件与种子不符。Air 只做种完整的原始文件，所以什么都没改"
+msgstr "在 {} 中，它的部分文件与种子不符。Air 只为完整的原始文件做种，所以什么都没改"
 
 #. Russian: Её файлы и так читаются из {}. «Проверить файлы» проверит их заново
 #: crates/bolttorrent_desktop/src/engine_ru.rs
@@ -28513,13 +28602,13 @@ msgstr "BoltTorrent 启动时读不出 {}。请重启它，以免丢失文件里
 #. Russian: Дайте каждой категории имя
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 msgid "Give every category a name"
-msgstr "给每个分类起个名称"
+msgstr "请为每个分类命名"
 
 #. Russian: Две категории называются «{}». Дайте им разные имена
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 #, python-brace-format
 msgid "There are two categories named \"{}\". Give them different names"
-msgstr "有两个分类都叫“{}”。请起不同的名称"
+msgstr "有两个分类都叫“{}”。请改成不同的名称"
 
 #. Russian: Папка категории «{}» — это полный путь, например D:\Downloads\{}
 #: crates/bolttorrent_desktop/src/engine_ru.rs
@@ -28564,7 +28653,7 @@ msgstr "{}。请检查地址或文件"
 #. Russian: в нём нет диапазонов IP
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 msgid "there are no IP ranges in it"
-msgstr "里面没有 IP 范围"
+msgstr "里面没有 IP 段"
 
 #. Russian: Введите адрес списка трекеров
 #: crates/bolttorrent_desktop/src/engine_ru.rs
@@ -28839,7 +28928,7 @@ msgstr "请写成 1x2;8-15;5;30-; 这样"
 #. Russian: Назовите папку
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 msgid "Name the folder"
-msgstr "给文件夹起名"
+msgstr "请为文件夹命名"
 
 #. Russian: Такой папки нет
 #: crates/bolttorrent_desktop/src/engine_ru.rs
@@ -29132,7 +29221,7 @@ msgstr "{} 现在删不了。请关闭打开它的程序后重试"
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 #, python-brace-format
 msgid "{} is gone"
-msgstr "{} 不见了"
+msgstr "{} 断开了"
 
 #. Russian: {} за это время изменился. Попробуйте снова
 #: crates/bolttorrent_desktop/src/engine_ru.rs
@@ -29613,7 +29702,7 @@ msgstr "第 {n} 位"
 #: crates/bolttorrent_desktop/src/present.rs
 #, python-brace-format
 msgid "{nth}"
-msgstr "第{n}"
+msgstr "第 {n}"
 
 #. Russian: {here} из {size}
 #: crates/bolttorrent_desktop/src/present.rs
@@ -29733,7 +29822,7 @@ msgstr "未下完 · {size}"
 #. Russian: оригинал перенесённого файла остался
 #: crates/bolttorrent_desktop/src/present.rs
 msgid "a moved file's original stays"
-msgstr "移走文件的原件还在"
+msgstr "已移动文件的原件仍在"
 
 #. Russian: ещё {time}
 #: crates/bolttorrent_desktop/src/present.rs
@@ -29844,7 +29933,7 @@ msgstr "正在打开…"
 #: crates/bolttorrent_desktop/src/present.rs
 #, python-brace-format
 msgid "About {time} left"
-msgstr "约剩 {time}"
+msgstr "剩余约 {time}"
 
 #. Russian: сейчас: {name}
 #: crates/bolttorrent_desktop/src/present.rs
@@ -29902,13 +29991,13 @@ msgstr "{head} 及另外 {n} 个"
 #: crates/bolttorrent_desktop/src/present.rs
 #, python-brace-format
 msgid "Piece {piece} in {files} did not match its hash before upload. Nothing of it was sent. All files are checked again"
-msgstr "{files} 中的区块 {piece} 在上传前哈希值不符。它没有发出任何数据。所有文件会重新校验"
+msgstr "{files} 中的区块 {piece} 在上传前哈希值不符。该区块没有发出任何数据。所有文件会重新校验"
 
 #. Russian: Кусок {piece} в {files} не прочитался перед отдачей ({why}). Из него ничего не отправлено. Все файлы проверяются заново
 #: crates/bolttorrent_desktop/src/present.rs
 #, python-brace-format
 msgid "Piece {piece} in {files} could not be read before upload ({why}). Nothing of it was sent. All files are checked again"
-msgstr "{files} 中的区块 {piece} 在上传前读取失败（{why}）。它没有发出任何数据。所有文件会重新校验"
+msgstr "{files} 中的区块 {piece} 在上传前读取失败（{why}）。该区块没有发出任何数据。所有文件会重新校验"
 
 #. Russian: Нужна magnet-ссылка
 #: crates/bolttorrent_desktop/src/present.rs
@@ -29978,7 +30067,7 @@ msgstr "它的文件移动无法结束"
 #. Russian: Оригинал перенесённого файла ещё открыт в другой программе. Попробуйте через несколько минут
 #: crates/bolttorrent_desktop/src/present.rs
 msgid "The original of a moved file is still open in another program. Try again in a few minutes"
-msgstr "移走文件的原件还在别的程序里开着。请过几分钟再试"
+msgstr "已移动文件的原件仍被别的程序打开着。请过几分钟再试"
 
 #. Russian: его копию с тех пор переименовали или перенесли, поэтому он не удалён
 #: crates/bolttorrent_desktop/src/present.rs
@@ -29998,7 +30087,7 @@ msgstr "下载任务在那里又放了文件，所以没删"
 #. Russian: qBittorrent открыт. Сначала закройте его
 #: crates/bolttorrent_desktop/src/present.rs
 msgid "qBittorrent is open. Close it first"
-msgstr "qBittorrent 开着。请先关闭它"
+msgstr "qBittorrent 正在运行。请先关闭它"
 
 #. Russian: он сохраняет список при выходе
 #: crates/bolttorrent_desktop/src/present.rs
@@ -30138,7 +30227,7 @@ msgstr "Air 只做种，没有要下载的区块"
 #. Russian: Файлы Эфира не переименовываются: Эфир раздаёт ваши оригиналы как есть
 #: crates/bolttorrent_desktop/src/present.rs
 msgid "Files seeded in Air are never renamed. Air seeds your originals as they are"
-msgstr "Air 里做种的文件从不改名。Air 按原样做种你的原始文件"
+msgstr "Air 里做种的文件从不改名。Air 按原样为你的原始文件做种"
 
 #. Russian: Внутренняя ошибка
 #: crates/bolttorrent_desktop/src/present.rs
@@ -30429,7 +30518,7 @@ msgstr "无法检查 "
 #. Russian: Она уже раздаётся через VPN из 
 #: crates/bolttorrent_desktop/src/present.rs
 msgid "Air already seeds it from "
-msgstr "Air 已经在做种它，位置是 "
+msgstr "Air 已经在为它做种，位置在 "
 
 #. Russian: Неверный .torrent-файл
 #: crates/bolttorrent_desktop/src/present.rs
@@ -30449,7 +30538,7 @@ msgstr "无法打开 "
 #. Russian: Не удалён оригинал перенесённого файла 
 #: crates/bolttorrent_desktop/src/present.rs
 msgid "The original of a moved file stays at "
-msgstr "移走文件的原件仍留在 "
+msgstr "已移动文件的原件仍留在 "
 
 #. Russian: файл не найден
 #: crates/bolttorrent_desktop/src/present.rs
@@ -30591,7 +30680,7 @@ msgstr "{d}内上传了 {b}{peers}"
 #. Russian: Убрано
 #: crates/bolttorrent_desktop/src/present.rs
 msgid "Removed"
-msgstr "移除"
+msgstr "已移除"
 
 #. Russian: Предел достигнут: время раздачи
 #: crates/bolttorrent_desktop/src/present.rs
@@ -30706,7 +30795,7 @@ msgstr "读缓存：单次最长读取"
 #. Russian: С каких адресов начинает DHT
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file/names.rs
 msgid "Where the DHT starts"
-msgstr "DHT 引导地址"
+msgstr "DHT 起始节点"
 
 #. Russian: Адрес маршрутизатора I2P (SAM)
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file/names.rs
@@ -30943,7 +31032,7 @@ msgstr "天"
 #. Russian: Месяцах
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file/names.rs
 msgid "Months"
-msgstr "月"
+msgstr "个月"
 
 #. Russian: Годах
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file/names.rs
@@ -30999,7 +31088,7 @@ msgstr "恢复"
 #. Russian: Предел, на котором он остановился, с тех пор изменился
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "The limit it stopped at has changed since"
-msgstr "它停下时所用的限制之后改过了"
+msgstr "让它停下的限制后来改过了"
 
 #. Russian: из категории «{c}»
 #: crates/bolttorrent_services/src/webui/assets/words.json
@@ -31011,7 +31100,7 @@ msgstr "来自分类“{c}”"
 #: crates/bolttorrent_services/src/webui/assets/words.json
 #, python-brace-format
 msgid "nothing sent for {d}"
-msgstr "{d}没有上传任何数据"
+msgstr "已 {d}没有上传任何数据"
 
 #. Russian: Проверяем торренты
 #: crates/bolttorrent_services/src/webui/assets/words.json
@@ -31215,7 +31304,7 @@ msgstr "新名称"
 #. Russian: У некоторых есть и другие метки: они останутся
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Some of them have other tags as well: those stay"
-msgstr "其中一些还有别的标签：那些保留"
+msgstr "其中一些还有别的标签：那些标签会保留"
 
 #. Russian: Порт для загрузок
 #: crates/bolttorrent_services/src/webui/assets/words.json
@@ -31225,7 +31314,7 @@ msgstr "下载端口"
 #. Russian: Остановить раздачу при рейтинге (пусто — никогда)
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Stop seeding at ratio (empty = never)"
-msgstr "分享率达到此值停止做种（留空 = 永不）"
+msgstr "分享率达到此值时停止做种（留空 = 永不）"
 
 #. Russian: Обновить трекеры
 #: crates/bolttorrent_services/src/webui/assets/words.json
@@ -31337,6 +31426,12 @@ msgstr "网址"
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Wrong user name or password"
 msgstr "用户名或密码错误"
+
+#~ msgid "categories"
+#~ msgstr "分类"
+
+#~ msgid "{n} {files} replaced"
+#~ msgstr "已替换 {n} {files}"
 
 #~ msgid "downloading on"
 #~ msgstr "下载"

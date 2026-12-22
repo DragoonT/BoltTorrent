@@ -33,6 +33,24 @@ msgstr ""
 msgid "50%"
 msgstr ""
 
+#. How your language parts the things of a list, shown with two numbers: "1, 2". Chinese writes "1，2".
+#. Russian: 1, 2
+#: crates/bolttorrent_lang/src/numbers.rs
+msgid "1, 2"
+msgstr ""
+
+#. How your language ends a sentence before the next one, shown with two numbers: "1. 2". Chinese writes "1。2".
+#. Russian: 1. 2
+#: crates/bolttorrent_lang/src/numbers.rs
+msgid "1. 2"
+msgstr ""
+
+#. How your language writes a colon and what follows, shown with two numbers: "1: 2". Chinese writes "1：2".
+#. Russian: 1: 2
+#: crates/bolttorrent_lang/src/numbers.rs
+msgid "1: 2"
+msgstr ""
+
 #. Russian: Б
 #: crates/bolttorrent_desktop/src/format.rs
 #: crates/bolttorrent_services/src/alerts.rs
@@ -4926,7 +4944,6 @@ msgstr ""
 #: crates/bolttorrent_desktop/src/views/dialogs/create/share.rs
 #: crates/bolttorrent_desktop/src/views/dialogs/gate/files.rs
 #: crates/bolttorrent_desktop/src/views/dialogs/gate/several.rs
-#: crates/bolttorrent_setup/src/ui/words.rs
 msgid "file"
 msgid_plural "files"
 msgstr[0] ""
@@ -5365,6 +5382,18 @@ msgstr ""
 #. Russian: Файл уйдёт в корзину. Когда вы её очистите, освободится {room}.
 #: crates/bolttorrent_desktop/src/views/details/delete_files.rs
 #, python-brace-format
+msgid "The file goes to the Trash. Emptying it frees {room}."
+msgstr ""
+
+#. Russian: Файлы уйдут в корзину. Когда вы её очистите, освободится {room}.
+#: crates/bolttorrent_desktop/src/views/details/delete_files.rs
+#, python-brace-format
+msgid "The files go to the Trash. Emptying it frees {room}."
+msgstr ""
+
+#. Russian: Файл уйдёт в корзину. Когда вы её очистите, освободится {room}.
+#: crates/bolttorrent_desktop/src/views/details/delete_files.rs
+#, python-brace-format
 msgid "The file goes to the Recycle Bin. Emptying it frees {room}."
 msgstr ""
 
@@ -5426,6 +5455,12 @@ msgstr ""
 #: crates/bolttorrent_desktop/src/views/dialogs/space.rs
 #: crates/bolttorrent_desktop/src/views/removals.rs
 msgid "Delete"
+msgstr ""
+
+#. Russian: Убрано в корзину: {gone}
+#: crates/bolttorrent_desktop/src/views/details/delete_files.rs
+#, python-brace-format
+msgid "Moved to the Trash: {gone}"
 msgstr ""
 
 #. Russian: Убрано в корзину: {gone}
@@ -7163,7 +7198,9 @@ msgstr[0] ""
 msgstr[1] ""
 
 #. Russian: качает, качают, качают
+#. Russian: качается, качаются, качаются
 #: crates/bolttorrent_desktop/src/views/details/panel.rs
+#: crates/bolttorrent_desktop/src/views/mini.rs
 msgid "downloading"
 msgid_plural "downloading"
 msgstr[0] ""
@@ -8323,10 +8360,8 @@ msgid "From your own file or folder, for example for a new release on a tracker"
 msgstr ""
 
 #. Russian: категория
-#. Russian: категории
 #: crates/bolttorrent_desktop/src/views/dialogs/edit.rs
 #: crates/bolttorrent_desktop/src/views/settings/alerts.rs
-#: crates/bolttorrent_desktop/src/views/settings/qb_import.rs
 msgid "category"
 msgstr ""
 
@@ -9827,6 +9862,12 @@ msgstr ""
 #. Russian: Удалено, файлы в корзине: {n}
 #: crates/bolttorrent_desktop/src/views/dialogs/remove.rs
 #, python-brace-format
+msgid "Removed, files in the Trash: {n}"
+msgstr ""
+
+#. Russian: Удалено, файлы в корзине: {n}
+#: crates/bolttorrent_desktop/src/views/dialogs/remove.rs
+#, python-brace-format
 msgid "Removed, files in the Recycle Bin: {n}"
 msgstr ""
 
@@ -10861,6 +10902,12 @@ msgstr ""
 #. Russian: В корзину: {size}
 #: crates/bolttorrent_desktop/src/views/dialogs/space/facts.rs
 #, python-brace-format
+msgid "{size} go to the Trash"
+msgstr ""
+
+#. Russian: В корзину: {size}
+#: crates/bolttorrent_desktop/src/views/dialogs/space/facts.rs
+#, python-brace-format
 msgid "{size} go to the Recycle Bin"
 msgstr ""
 
@@ -10907,6 +10954,12 @@ msgstr ""
 #. Russian: Перенос освободит место сразу, корзину нужно ещё очистить
 #: crates/bolttorrent_desktop/src/views/dialogs/space/facts.rs
 msgid "Moving frees it at once, the Recycle Bin has to be emptied"
+msgstr ""
+
+#. What a Mac says instead of the text above.
+#. Russian: Перенос освободит место сразу, корзину нужно ещё очистить
+#: crates/bolttorrent_desktop/src/views/dialogs/space/facts.rs
+msgid "Moving frees it at once, the Trash has to be emptied"
 msgstr ""
 
 #. Russian: с закрытого трекера, с закрытых трекеров, с закрытых трекеров
@@ -10957,6 +11010,12 @@ msgstr ""
 #: crates/bolttorrent_desktop/src/views/dialogs/space/facts.rs
 #, python-brace-format
 msgid "Delete {what} with files?"
+msgstr ""
+
+#. Russian: Файлы ({size}) окажутся в корзине. Место освободится, когда вы её очистите.
+#: crates/bolttorrent_desktop/src/views/dialogs/space/facts.rs
+#, python-brace-format
+msgid "The files ({size}) go to the Trash. The space is free once you empty it."
 msgstr ""
 
 #. Russian: Файлы ({size}) окажутся в корзине. Место освободится, когда вы её очистите.
@@ -12421,6 +12480,13 @@ msgstr ""
 #, python-brace-format
 msgid "{path} is {have} instead of {want}"
 msgstr ""
+
+#. Russian: отдаёт, отдают, отдают
+#: crates/bolttorrent_desktop/src/views/mini.rs
+msgid "uploading"
+msgid_plural "uploading"
+msgstr[0] ""
+msgstr[1] ""
 
 #. Russian: {word} {n}
 #: crates/bolttorrent_desktop/src/views/mini.rs
@@ -21406,9 +21472,16 @@ msgstr ""
 msgid "There is already a category “{n}”."
 msgstr ""
 
-#. Russian: категорий
+#. Russian: категории {list}
 #: crates/bolttorrent_desktop/src/views/settings/qb_import.rs
-msgid "categories"
+#, python-brace-format
+msgid "category {list}"
+msgstr ""
+
+#. Russian: категорий {list}
+#: crates/bolttorrent_desktop/src/views/settings/qb_import.rs
+#, python-brace-format
+msgid "categories {list}"
 msgstr ""
 
 #. Russian: Перенесено: {torrents}
@@ -23741,6 +23814,13 @@ msgstr ""
 msgid "{size} {than}"
 msgstr ""
 
+#. Beside a size, how many full copies of the torrent that is: "that is 3.2 full copies".
+#. Russian: это {n}
+#: crates/bolttorrent_desktop/src/views/stats/month.rs
+#, python-brace-format
+msgid "that is {n}"
+msgstr ""
+
 #. Russian: {size}, это {n}
 #: crates/bolttorrent_desktop/src/views/stats/month.rs
 #, python-brace-format
@@ -25319,9 +25399,7 @@ msgstr ""
 msgid "The swarm has {seeds}"
 msgstr ""
 
-#. Russian: раздача, раздачи, раздач
 #: crates/bolttorrent_desktop/src/mark.rs
-#: crates/bolttorrent_setup/src/ui/words.rs
 msgid "seed"
 msgid_plural "seeds"
 msgstr[0] ""
@@ -27541,11 +27619,25 @@ msgstr ""
 msgid "{done} of {total}"
 msgstr ""
 
-#. Russian: {ru_verb} {n} {files}
+#. Russian: раздача, раздачи, раздач
+#: crates/bolttorrent_setup/src/ui/words.rs
+msgctxt "a torrent of yours that is seeded, not a peer: you have 37 seeds"
+msgid "seed"
+msgid_plural "seeds"
+msgstr[0] ""
+msgstr[1] ""
+
+#. Russian: {ru_verb} {n} {ru_files}
 #: crates/bolttorrent_setup/src/ui/words.rs
 #, python-brace-format
-msgid "{n} {files} replaced"
+msgid "{n} {files}"
 msgstr ""
+
+#: crates/bolttorrent_setup/src/ui/words.rs
+msgid "file replaced"
+msgid_plural "files replaced"
+msgstr[0] ""
+msgstr[1] ""
 
 #. A date with the whole name of its month: "December 15, 2026".
 #. Russian: {d} {month} {y}

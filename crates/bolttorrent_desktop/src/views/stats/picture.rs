@@ -90,8 +90,8 @@ impl Sheet {
             facts.push(match drawable(&top.name).filter(|_| named) {
                 Some(name) => (word, name, f.top_words()),
                 // Without the name the number is the thing.
-                None => match f.top_words().split_once(", ") {
-                    Some((size, copies)) => (word, size.to_owned(), copies.to_owned()),
+                None => match f.top_parts() {
+                    Some((size, copies)) => (word, size, copies),
                     None => (word, f.top_words(), String::new()),
                 },
             });

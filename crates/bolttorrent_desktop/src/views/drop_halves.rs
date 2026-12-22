@@ -123,7 +123,7 @@ impl FileDrag {
                 m.receive_as(kind, list, cx);
             }
             own if left => {
-                let text = format!("{}. {}", own.refusal(), can_download());
+                let text = format!("{}{stop}{}", own.refusal(), can_download(), stop = crate::i18n::stop());
                 m.toast(text, ToastTone::Info, None, None, cx);
             }
             own => own.share(m, cx),
@@ -354,7 +354,7 @@ fn whole(
             "You get a link for a friend, or a .torrent for a tracker",
             "Получится ссылка для друга или .torrent для трекера",
         );
-        half("drop-whole", State::On, "file-plus", title, &format!("{text}. {stays}"), None, p)
+        half("drop-whole", State::On, "file-plus", title, &format!("{text}{stop}{stays}", stop = crate::i18n::stop()), None, p)
     };
     match drag {
         FileDrag::Folder { .. } => own(L("Share this folder", "Поделиться этой папкой")),

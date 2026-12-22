@@ -749,7 +749,7 @@ pub(super) fn size_words(preview: &Preview) -> String {
     let n = preview.files.len() as u64;
     let files = count(n, ["file", "files"], ["файл", "файла", "файлов"]);
     let size = bytes(preview.total_bytes);
-    let mut text = if n == 1 { size } else { format!("{files}, {size}") };
+    let mut text = if n == 1 { size } else { format!("{files}{comma}{size}", comma = crate::i18n::comma()) };
     if preview.private {
         text.push_str(L(" · private tracker", " · закрытый трекер"));
     }

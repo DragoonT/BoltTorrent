@@ -2945,7 +2945,7 @@ impl SettingsView {
             Key::SeedTime | Key::Inactive | Key::RotationInterval | Key::RotationMinActive
         );
         let hint = match value.filter(|_| in_mins).and_then(|v| comes_to(v, 60)) {
-            Some(much) => Some(hint.map_or(much.clone(), |h| format!("{much}. {h}")).into()),
+            Some(much) => Some(hint.map_or(much.clone(), |h| format!("{much}{stop}{h}", stop = crate::i18n::stop())).into()),
             None => hint,
         };
         let inert = parent == Some(false);

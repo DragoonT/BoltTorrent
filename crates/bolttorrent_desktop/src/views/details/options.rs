@@ -726,7 +726,7 @@ impl DetailsView {
                 k.map(|k| format!("{sign}\u{a0}{}", speed_menu::kib(k)))
             };
             let all: Vec<String> = [of("↓", down), of("↑", up)].into_iter().flatten().collect();
-            (!all.is_empty()).then(|| all.join(", "))
+            (!all.is_empty()).then(|| all.join(crate::i18n::comma()))
         };
         let category = t.category.as_ref().and_then(|n| s.categories.iter().find(|c| c.name == *n));
         let of_category = category.and_then(|c| {

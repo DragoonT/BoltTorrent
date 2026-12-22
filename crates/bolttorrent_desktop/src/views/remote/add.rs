@@ -174,7 +174,7 @@ impl RemoteScreen {
         }
         let (links, bad) = links_in(&b.links.read(cx).value());
         if !bad.is_empty() {
-            let few = bad.iter().take(3).cloned().collect::<Vec<_>>().join(", ");
+            let few = bad.iter().take(3).cloned().collect::<Vec<_>>().join(crate::i18n::comma());
             self.add.bad = Some(Lf!(
                 "Not a link: {few}. It has to begin with magnet:? or http(s)://.",
                 "Не ссылка: {few}. Она начинается с magnet:? или http(s)://.",

@@ -397,7 +397,7 @@ pub(crate) fn batch_trouble(m: &AppModel, what: &str, batch: &Batch) -> Option<S
     let why = why.trim_end_matches(crate::i18n::STOPS);
     let (n, total) = (batch.failed.len(), batch.failed.len() + batch.done.len());
     if total == 1 {
-        return Some(format!("{what}: {}.", crate::present::after_colon(why)));
+        return Some(format!("{what}{colon}{}{end}", crate::present::after_colon(why), colon = crate::i18n::colon(), end = crate::i18n::stop().trim_end()));
     }
     let first = match m.torrent(hash) {
         Some(t) => Lf!("“{name}”: ", "«{name}»: ", name = t.name),
@@ -719,7 +719,7 @@ fn copy<V: 'static>(model: &Entity<AppModel>, text: String, said: String, cx: &m
 fn copied(n: usize, one: (&str, &str), many: (&str, &str)) -> String {
     match n {
         1 => L(one.0, one.1).to_owned(),
-        n => format!("{}: {n}", L(many.0, many.1)),
+        n => format!("{}{colon}{n}", L(many.0, many.1), colon = crate::i18n::colon()),
     }
 }
 

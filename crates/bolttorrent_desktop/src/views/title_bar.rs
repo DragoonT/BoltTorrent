@@ -409,7 +409,7 @@ fn pill(p: &Palette, m: &AppModel) -> Pill {
                 };
                 // How peers are found is for the tooltip: nobody acts on «DHT · UPnP · LSD».
                 let on = (!extras.is_empty()).then(|| {
-                    let list = extras.join(", ");
+                    let list = extras.join(crate::i18n::comma());
                     Lf!(" Also on: {list}.", " Включены {list}.")
                 });
                 let label = short.to_owned();
@@ -1081,7 +1081,7 @@ impl Render for TitleBarView {
                 let tip = if pill.tip.is_empty() {
                     pill.label
                 } else {
-                    format!("{}. {}", pill.label, pill.tip)
+                    format!("{}{stop}{}", pill.label, pill.tip, stop = crate::i18n::stop())
                 };
                 ((fit.net == Net::Short).then_some(pill.short), tip)
             }

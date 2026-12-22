@@ -291,7 +291,7 @@ impl SearchView {
             let why: Vec<String> = t
                 .errors
                 .iter()
-                .map(|e| format!("{}: {}", source_name(&e.indexer), source_error(&e.error)))
+                .map(|e| format!("{}{colon}{}", source_name(&e.indexer), source_error(&e.error), colon = crate::i18n::colon()))
                 .collect();
             return empty_state(
                 glyph::WARNING,
@@ -333,7 +333,7 @@ impl SearchView {
             if t.busy() {
                 match total {
                     0 => String::new(),
-                    _ => format!("{n}. {}", waiting_text(&t.waiting, t.asked)),
+                    _ => format!("{n}{stop}{}", waiting_text(&t.waiting, t.asked), stop = crate::i18n::stop()),
                 }
             } else if total == 0 {
                 String::new()
@@ -352,7 +352,7 @@ impl SearchView {
             let why: Vec<String> = t
                 .errors
                 .iter()
-                .map(|e| format!("{}: {}", source_name(&e.indexer), source_error(&e.error)))
+                .map(|e| format!("{}{colon}{}", source_name(&e.indexer), source_error(&e.error), colon = crate::i18n::colon()))
                 .collect();
             div()
                 .id("sx-failed")
@@ -495,7 +495,7 @@ impl SearchView {
             )
             .to_owned()
         } else {
-            let names = names.join(", ");
+            let names = names.join(crate::i18n::comma());
             Lf!(
                 "Type a name and press Enter. We'll look in: {names}.",
                 "Введите название и нажмите Enter. Поищем здесь: {names}.",

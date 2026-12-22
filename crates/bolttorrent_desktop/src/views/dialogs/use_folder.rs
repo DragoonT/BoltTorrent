@@ -101,8 +101,8 @@ pub fn found_words(f: &FoundFiles) -> String {
         of_files = of_files(f.total),
     );
     if !parts.is_empty() {
-        text.push_str(": ");
-        text.push_str(&parts.join(", "));
+        text.push_str(crate::i18n::colon());
+        text.push_str(&parts.join(crate::i18n::comma()));
     }
     if f.missing() > 0 {
         text.push_str(&Lf!("; {missing} missing", "; {missing} нет", missing = f.missing()));

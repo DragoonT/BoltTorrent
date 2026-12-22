@@ -55,13 +55,13 @@ fn update_texts(done: &[PluginUpdated], plugins: &[SearchPlugin]) -> (Option<Str
         (true, true) => Some(L("All plugins are up to date", "Все плагины свежие").to_owned()),
         (true, false) => None,
         _ => {
-            let list = list.join(", ");
+            let list = list.join(crate::i18n::comma());
             Some(Lf!("Updated: {list}", "Обновлено: {list}"))
         }
     };
     let names: Vec<String> = failed.iter().map(|u| name(u)).collect();
     let failed = failed.first().and_then(|u| u.error.as_deref()).map(|e| {
-        let names = names.join(", ");
+        let names = names.join(crate::i18n::comma());
         let why = crate::present::engine_text(e);
         Lf!("Not updated: {names}. {why}", "Не обновлено: {names}. {why}")
     });

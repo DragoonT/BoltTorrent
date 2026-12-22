@@ -393,11 +393,11 @@ fn value(key: &str, how: As, v: &Value) -> String {
                 return L("every day", "каждый день").to_owned();
             }
             let days = list.iter().filter_map(|d| usize::try_from(d.as_u64()?).ok());
-            days.map(format::weekday_short).collect::<Vec<_>>().join(", ")
+            days.map(format::weekday_short).collect::<Vec<_>>().join(crate::i18n::comma())
         }
         (_, Value::Array(list)) => {
             let texts: Option<Vec<&str>> = list.iter().map(Value::as_str).collect();
-            let whole = texts.map(|t| t.join(", ")).filter(|t| t.chars().count() <= LONG);
+            let whole = texts.map(|t| t.join(crate::i18n::comma())).filter(|t| t.chars().count() <= LONG);
             whole.unwrap_or_else(|| {
                 count(list.len() as u64, ["entry", "entries"], ["запись", "записи", "записей"])
             })

@@ -797,7 +797,13 @@ fn not_made(way: Way, why: &str) -> String {
         Way::Tracker => L("Couldn't create the .torrent", "Не получилось создать .torrent"),
     };
     let check = L(" Check that the files can be read.", " Проверьте, что файлы доступны для чтения.");
-    format!("{what}: {}.{}", crate::present::after_colon(why), if read.is_some() { check } else { "" })
+    format!(
+        "{what}{colon}{}{end}{}",
+        crate::present::after_colon(why),
+        if read.is_some() { check } else { "" },
+        colon = crate::i18n::colon(),
+        end = crate::i18n::stop().trim_end(),
+    )
 }
 
 /// Why the torrent just made is not seeded, and what to do.

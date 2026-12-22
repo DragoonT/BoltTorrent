@@ -14,7 +14,7 @@ use gpui_kit::{
 use crate::{
     api::{DeletedFiles, FileDeletion, FileRow, Kind, StateName, Torrent},
     format::{bytes, count},
-    i18n::{L, Lf, here, plural},
+    i18n::{L, Lf, here, on_mac, plural},
     model::{AppModel, ToastRun, ToastTone},
     present::{after_colon, engine_text},
     theme::Palette,
@@ -70,6 +70,14 @@ fn question(d: &FileDeletion, name: Option<&str>, seeding: bool, run: ToastRun) 
     };
     let room = bytes(d.freed_bytes);
     let mut text = match (d.to_bin, d.on_disk) {
+        (true, 1) if on_mac() => Lf!(
+            "The file goes to the Trash. Emptying it frees {room}.",
+            "Файл уйдёт в\u{a0}корзину. Когда вы её очистите, освободится {room}.",
+        ),
+        (true, _) if on_mac() => Lf!(
+            "The files go to the Trash. Emptying it frees {room}.",
+            "Файлы уйдут в\u{a0}корзину. Когда вы её очистите, освободится {room}.",
+        ),
         (true, 1) => here(Lf!(
             "The file goes to the Recycle Bin. Emptying it frees {room}.",
             "Файл уйдёт в\u{a0}корзину. Когда вы её очистите, освободится {room}.",
@@ -127,7 +135,9 @@ fn question(d: &FileDeletion, name: Option<&str>, seeding: bool, run: ToastRun) 
 /// those still on the disk with the reason.
 fn said(done: &DeletedFiles, bin: bool) -> (String, ToastTone) {
     let gone = files_n(done.deleted as usize);
-    let went = if bin {
+    let went = if bin && on_mac() {
+        Lf!("Moved to the Trash: {gone}", "Убрано в\u{a0}корзину: {gone}")
+    } else if bin {
         here(Lf!("Moved to the Recycle Bin: {gone}", "Убрано в\u{a0}корзину: {gone}"))
     } else {
         Lf!("Deleted from the disk: {gone}", "Удалено с\u{a0}диска: {gone}")
@@ -146,7 +156,7 @@ fn said(done: &DeletedFiles, bin: bool) -> (String, ToastTone) {
         ),
     };
     if done.deleted > 0 {
-        text = format!("{went}. {text}");
+        text = format!("{went}{stop}{text}", stop = crate::i18n::stop());
     }
     (text, ToastTone::Error)
 }

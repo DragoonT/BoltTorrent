@@ -30,7 +30,7 @@ use super::{
 
 /// "Mon, 7 Dec, 21:00–22:00".
 pub fn hour_text(h: &data::BestHour) -> String {
-    format!("{}, {}", format::day(h.date), hour_name(h.hour))
+    format!("{}{comma}{}", format::day(h.date), hour_name(h.hour), comma = crate::i18n::comma())
 }
 
 // ---- records ---------------------------------------------------------------------------------
@@ -834,7 +834,7 @@ pub fn hours(a: HoursArgs, skin: &Skin, cx: &mut Context<StatsView>) -> Div {
                 div()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(p.text)
-                    .child(format!("{}, {}", weekday_name(wd), hour_name(hr))),
+                    .child(format!("{}{comma}{}", weekday_name(wd), hour_name(hr), comma = crate::i18n::comma())),
             )
             .child(if week.known[wd] == 0 {
                 L("This weekday is still to come", "Этот день недели ещё впереди").to_owned()

@@ -253,14 +253,14 @@ pub(crate) fn refusal(reports: &[CompleteReport]) -> Option<String> {
         "Not marked as complete. Every chosen file must be there with its size",
         "Не отмечено. Все выбранные файлы должны быть на месте и нужного размера",
     );
-    Some(format!("{head}: {}", reasons.join("; ")))
+    Some(format!("{head}{colon}{}", reasons.join("; "), colon = crate::i18n::colon()))
 }
 
 /// The first three, and how many more.
 fn some_of(mut items: Vec<String>) -> String {
     let more = items.len().saturating_sub(3);
     items.truncate(3);
-    let mut text = items.join(", ");
+    let mut text = items.join(crate::i18n::comma());
     if more > 0 {
         text.push_str(&Lf!(" and {more} more", " и ещё {more}"));
     }

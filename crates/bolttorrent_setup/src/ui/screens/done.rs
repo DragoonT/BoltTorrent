@@ -85,7 +85,7 @@ pub fn done(s: &State, ui: &mut Ui) -> Page {
                 )
                 .to_owned()
             } else {
-                capitalize(&parts.join(", "))
+                capitalize(&parts.join(bolttorrent_lang::numbers::comma()))
             };
             (L("BoltTorrent is repaired", "BoltTorrent восстановлен").to_owned(), text)
         }

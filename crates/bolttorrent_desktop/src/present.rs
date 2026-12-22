@@ -603,7 +603,7 @@ pub fn human_error(text: &str) -> String {
         .map(|(h, _)| h)
         .filter(|h| !h.is_empty() && !h.contains(char::is_whitespace) && !h.contains('·'));
     let say = |s: &str| match host {
-        Some(h) => format!("{h}: {s}"),
+        Some(h) => format!("{h}{colon}{s}", colon = crate::i18n::colon()),
         None => s.to_owned(),
     };
     let rest = match host {
@@ -767,7 +767,7 @@ pub fn engine_text(text: &str) -> String {
             None => part.to_owned(),
         })
         .collect();
-    parts.join(": ")
+    parts.join(crate::i18n::colon())
 }
 
 /// What went wrong and no more, for a place without room for the sentence: the last link of the
@@ -786,8 +786,8 @@ pub fn error_brief(text: &str) -> String {
     }
     let said = engine_text(text);
     let brief = match whole_text(text.trim()) {
-        Some(whole) => whole.split([':', '.']).next().map(str::to_owned),
-        None => said.rsplit(": ").next().map(str::to_owned),
+        Some(whole) => whole.split([':', '.', '：', '。']).next().map(str::to_owned),
+        None => said.rsplit(crate::i18n::colon()).next().map(str::to_owned),
     };
     let brief = brief.map(|b| b.trim().trim_end_matches(crate::i18n::STOPS).to_owned());
     after_colon(&brief.filter(|b| !b.is_empty()).unwrap_or(said))

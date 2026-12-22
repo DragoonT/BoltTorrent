@@ -246,7 +246,7 @@ pub fn about(secs: u64) -> String {
 /// The way to the next milestone, a sentence or two on one line.
 pub fn to_go(t: &Torrent, now: u64) -> String {
     match way(t, now) {
-        (way, Some(more)) => format!("{way}. {more}"),
+        (way, Some(more)) => format!("{way}{stop}{more}", stop = crate::i18n::stop()),
         (way, None) => way,
     }
 }
@@ -287,9 +287,9 @@ pub fn way(t: &Torrent, now: u64) -> (String, Option<String>) {
                 0 => L("Nobody is downloading yet", "Пока никто не качает").to_owned(),
                 _ => Lf!("Nobody has downloaded for {hours}\u{a0}h", "Уже {hours}\u{a0}ч никто не качает"),
             };
-            return (way, Some(format!("{quiet}, {no_telling}")));
+            return (way, Some(format!("{quiet}{comma}{no_telling}", comma = crate::i18n::comma())));
         }
-        Pace::About(s) => format!("{way}, {}", about(s)),
+        Pace::About(s) => format!("{way}{comma}{}", about(s), comma = crate::i18n::comma()),
     };
     (way, None)
 }
@@ -350,7 +350,7 @@ pub fn title(t: &Torrent, now: u64) -> String {
             ratio = ratio(limit),
         );
     }
-    format!("{so_far}. {}", to_go(t, now))
+    format!("{so_far}{stop}{}", to_go(t, now), stop = crate::i18n::stop())
 }
 
 // ---- a new rank ---------------------------------------------------------------------------------

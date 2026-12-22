@@ -87,7 +87,7 @@ fn router_said(st: &NetExtrasStatus) -> String {
             }
         })
         .collect();
-    let list = list.join(", ");
+    let list = list.join(crate::i18n::comma());
     let ip = st.natpmp_external_ip.as_ref();
     let at = ip.map_or(String::new(), |ip| {
         Lf!(" Your address on the internet: {ip}.", ". Ваш адрес в\u{a0}интернете: {ip}")

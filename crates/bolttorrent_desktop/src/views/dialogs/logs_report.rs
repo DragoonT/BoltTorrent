@@ -137,7 +137,7 @@ fn list(s: &Snapshot) -> String {
         parts.into_iter().filter(|(n, _)| *n > 0).map(|(n, word)| format!("{n} {word}")).collect();
     let n = s.torrents.len();
     let all = format!("{n} torrent{}", if n == 1 { "" } else { "s" });
-    if parts.is_empty() { all } else { format!("{all}: {}", parts.join(", ")) }
+    if parts.is_empty() { all } else { format!("{all}{colon}{}", parts.join(crate::i18n::comma()), colon = crate::i18n::colon()) }
 }
 
 /// The report, in English whatever the window speaks: it is read on GitHub.

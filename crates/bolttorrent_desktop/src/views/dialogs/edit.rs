@@ -1032,7 +1032,7 @@ impl Render for EditView {
         let foot = if news.is_empty() {
             String::new()
         } else {
-            Lf!("Changes: {news}", "Изменится: {news}", news = news.join(", "))
+            Lf!("Changes: {news}", "Изменится: {news}", news = news.join(crate::i18n::comma()))
         };
         let footer = vec![
             div()
@@ -1061,7 +1061,7 @@ impl Render for EditView {
             .into_any_element(),
         ];
         let names: Vec<&str> = targets.iter().take(3).map(|t| t.name.as_str()).collect();
-        let sub = format!("{}{}", names.join(", "), if n > 3 { "…" } else { "" });
+        let sub = format!("{}{}", names.join(crate::i18n::comma()), if n > 3 { "…" } else { "" });
         let title = if n == 1 {
             L("Category, tags, limits", "Категория, метки, пределы").to_owned()
         } else {

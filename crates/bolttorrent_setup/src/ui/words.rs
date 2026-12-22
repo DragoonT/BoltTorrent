@@ -46,10 +46,11 @@ pub fn seeds(n: usize) -> String {
 /// «Заменён 1 файл» / «1 file replaced».
 pub fn files_replaced(n: usize) -> String {
     let n = n as u64;
-    let files = plural(n, ["file", "files"], ["файл", "файла", "файлов"]);
     Lf!(
-        "{n} {files} replaced",
-        "{ru_verb} {n}\u{a0}{files}",
+        "{n} {files}",
+        "{ru_verb} {n}\u{a0}{ru_files}",
+        files = plural(n, ["file replaced", "files replaced"], ["", "", ""]),
+        ru_files = plural(n, ["", ""], ["файл", "файла", "файлов"]),
         ru_verb = plural(n, ["", ""], ["Заменён", "Заменено", "Заменено"]),
     )
 }

@@ -1085,7 +1085,7 @@ impl AppModel {
             ""
         };
         self.toast(
-            format!("{what}: {why}.{hint}"),
+            format!("{what}{colon}{why}{end}{hint}", colon = crate::i18n::colon(), end = crate::i18n::stop().trim_end()),
             ToastTone::Error,
             None,
             None,

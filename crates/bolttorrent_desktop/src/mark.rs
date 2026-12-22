@@ -257,7 +257,7 @@ impl Mark {
                     }
                 });
                 let facts = match (swarm, near) {
-                    (Some(s), Some(n)) => format!("{s}, {n}"),
+                    (Some(s), Some(n)) => format!("{s}{comma}{n}", comma = crate::i18n::comma()),
                     (Some(s), None) => s,
                     (None, n) => capital(n.unwrap_or_default()),
                 };
@@ -265,7 +265,7 @@ impl Mark {
                     "If a source leaves, the download may stop.",
                     "Если источник уйдёт, загрузка может встать.",
                 );
-                format!("{facts}. {risk}")
+                format!("{facts}{stop}{risk}", stop = crate::i18n::stop())
             }
             Mark::Silent { private: true, .. } => L(
                 "The private tracker doesn't answer. Peers already connected stay, but there is nowhere to get new ones.",

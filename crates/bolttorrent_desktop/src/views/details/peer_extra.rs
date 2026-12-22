@@ -113,7 +113,7 @@ pub fn country_tip(code: &str) -> String {
 
 /// The files of a peer in one line.
 pub fn files_text(x: &PeerDetail) -> String {
-    x.files.join(", ")
+    x.files.join(crate::i18n::comma())
 }
 
 /// The cells of the availability bar: each one the average count of its pieces against the

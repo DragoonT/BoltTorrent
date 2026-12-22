@@ -1,4 +1,4 @@
-//! How a language writes its numbers. A translation file says it with examples, as texts like all
+//! How a language writes its numbers and parts its sentences. A translation file says it with examples, as texts like all
 //! the others: "1.5" is translated as "1,5".
 
 use crate::{L, Lang, lang};
@@ -21,6 +21,24 @@ pub fn percent_sign() -> &'static str {
     // translators: How your language writes fifty percent. Use a no-break space if there is a space.
     let said = L("50%", "50\u{a0}%");
     said.strip_prefix("50").filter(|s| s.contains(['%', '٪'])).unwrap_or("%")
+}
+
+/// What stands between the things of a list, and between the halves of a sentence.
+pub fn comma() -> &'static str {
+    // translators: How your language parts the things of a list, shown with two numbers: "1, 2". Chinese writes "1，2".
+    between(L("1, 2", "1, 2"), '1', '2', ", ")
+}
+
+/// What stands between a sentence and the one after it.
+pub fn stop() -> &'static str {
+    // translators: How your language ends a sentence before the next one, shown with two numbers: "1. 2". Chinese writes "1。2".
+    between(L("1. 2", "1. 2"), '1', '2', ". ")
+}
+
+/// What stands between a word and what is said of it.
+pub fn colon() -> &'static str {
+    // translators: How your language writes a colon and what follows, shown with two numbers: "1: 2". Chinese writes "1：2".
+    between(L("1: 2", "1: 2"), '1', '2', ": ")
 }
 
 fn between(said: &'static str, first: char, last: char, or: &'static str) -> &'static str {

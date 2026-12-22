@@ -107,7 +107,7 @@ impl CreateView {
             1 => bytes(size),
             n => {
                 let files = count(n, ["file", "files"], ["файл", "файла", "файлов"]);
-                format!("{files}, {}", bytes(size))
+                format!("{files}{comma}{}", bytes(size), comma = crate::i18n::comma())
             }
         })
     }

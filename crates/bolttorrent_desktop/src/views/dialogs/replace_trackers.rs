@@ -91,7 +91,7 @@ pub fn outcome(r: &TrackerReplace) -> Option<(String, ToastTone)> {
             .take(3)
             .map(|f| {
                 let name = if f.name.is_empty() { &f.hash } else { &f.name };
-                format!("{name}: {}", crate::present::engine_text(&f.error))
+                format!("{name}{colon}{}", crate::present::engine_text(&f.error), colon = crate::i18n::colon())
             })
             .collect();
         let more = r.failed.len().saturating_sub(few.len());
@@ -270,7 +270,7 @@ impl Render for ReplaceTrackersView {
             )),
         };
         if !found.is_empty() {
-            let few = found.iter().take(4).cloned().collect::<Vec<_>>().join(", ");
+            let few = found.iter().take(4).cloned().collect::<Vec<_>>().join(crate::i18n::comma());
             body = body.child(
                 div()
                     .text_size(theme::fs(12.))

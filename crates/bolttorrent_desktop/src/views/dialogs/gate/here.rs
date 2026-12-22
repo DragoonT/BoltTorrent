@@ -44,7 +44,7 @@ pub fn how_it_is(t: &Torrent) -> String {
         return word.to_owned();
     }
     let done = percent(t.progress_bytes as f64 / t.selected_bytes as f64);
-    if word.is_empty() { done } else { format!("{word}, {done}") }
+    if word.is_empty() { done } else { format!("{word}{comma}{done}", comma = crate::i18n::comma()) }
 }
 
 /// Whether what is offered brings trackers the torrent of the list does not have. Never for a
