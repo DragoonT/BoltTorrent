@@ -6,6 +6,9 @@ name: Release
 # Nobody gets anything until a maintainer opens the draft and presses Publish: from then on BoltTorrent
 # finds the version by itself (it reads releases/latest/download/bolttorrent-update.json).
 #
+# The Windows installer and the Mac's two archives stand in one signed file (bolttorrent-update.json) with the news of the
+# version, so `prepare` waits for both systems.
+#
 # Needs the secret BOLTTORRENT_UPDATE_KEY (the private half of the key built into the app, see
 # docs/RELEASING.md). Whoever has it can put any program on every user's computer, so only the job
 # `sign` gets it, and that job runs nothing that was built or downloaded: no crate's build script, no
@@ -86,6 +89,16 @@ jobs:
           cargo build --locked --release -p bolttorrent-desktop -p bolttorrent
           cargo build --locked --release -p bolttorrent-services --bin bolttorrent-sign
 
+      # What the version brought travels inside the program too: it must be what the changelogs and the story say now.
+      - name: Check the news inside the program
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          & target\release\bolttorrent-sign.exe news --root . --version $env:VERSION --out fresh.json
+          if ($LASTEXITCODE) { throw "the news of $env:VERSION cannot be read" }
+          $has = "crates\bolttorrent_services\src\update\news.json"
+          if ((Get-FileHash fresh.json).Hash -ne (Get-FileHash $has).Hash) { throw "$has is of other texts or pictures: tools\release.ps1 -Version $env:VERSION writes it" }
+
       - name: Pack
         shell: pwsh
         run: |
@@ -114,19 +127,13 @@ jobs:
           } | Set-Content -Encoding ascii "$out\SHA256SUMS.txt"
           Get-Content "$out\SHA256SUMS.txt"
 
-      # What the next jobs need: the text to sign, the words of the release page, the checker.
-      - name: Prepare the update
+      # What the next jobs need: the program that writes and checks the update file, the words of the release page.
+      - name: Keep what the next jobs need
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          [Console]::OutputEncoding = [Text.Encoding]::UTF8
           $for = New-Item -ItemType Directory -Force "next"
-          Copy-Item "target\release\bolttorrent-sign.exe" $for
-          $sign = "$for\bolttorrent-sign.exe"
-          & $sign prepare --setup out\bolttorrent-setup.exe --version $env:VERSION --out "$for\manifest.json" `
-            --changelog CHANGELOG.md --changelog-ru CHANGELOG.ru.md
-          if ($LASTEXITCODE) { throw "no manifest" }
-          Copy-Item notes.md $for
+          Copy-Item "target\release\bolttorrent-sign.exe", notes.md $for
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -162,20 +169,45 @@ jobs:
         with:
           shared-key: macos-release
 
-      # Signed ad hoc: there is no Apple Developer ID behind it, so nothing secret is needed here and
-      # macOS asks before the first start (the release page says what to press).
+      # Without a certificate the app is signed ad hoc and known to macOS by its identifier alone. With the two secrets
+      # (a self-signed certificate that all releases share, docs/RELEASING.md) nobody else can sign as the same app.
+      # Neither is an Apple Developer ID: macOS asks before the first start (the release page says what to press).
+      - name: Take the certificate, if there is one
+        env:
+          MAC_CERTIFICATE: ${{ secrets.BOLTTORRENT_MAC_CERTIFICATE }}
+          MAC_CERTIFICATE_PASSWORD: ${{ secrets.BOLTTORRENT_MAC_CERTIFICATE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$MAC_CERTIFICATE" ]; then echo "SIGN=-" >> "$GITHUB_ENV"; echo "No certificate: signed ad hoc."; exit 0; fi
+          umask 077
+          printf %s "$MAC_CERTIFICATE" | base64 -d > "$RUNNER_TEMP/sign.p12"
+          keychain=$RUNNER_TEMP/sign.keychain-db; password=$(openssl rand -hex 24)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/sign.p12" -k "$keychain" -P "$MAC_CERTIFICATE_PASSWORD" -T /usr/bin/codesign >/dev/null
+          rm -f "$RUNNER_TEMP/sign.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          sign=$(security find-certificate -a -Z "$keychain" | awk '/^SHA-1 hash:/ { print $3; exit }')
+          [ -n "$sign" ] || { echo "the secret BOLTTORRENT_MAC_CERTIFICATE holds no certificate"; exit 1; }
+          echo "SIGN=$sign" >> "$GITHUB_ENV"
+          echo "Signed with the certificate $sign."
+
       - name: Build disk images for Apple silicon and Intel
         run: |
           mkdir out
           for arch in arm64 x86_64; do
-            tools/mac/build.sh --arch "$arch" --dmg --sign - --out "dist/mac/$arch"
+            tools/mac/build.sh --arch "$arch" --dmg --pack --sign "$SIGN" --out "dist/mac/$arch"
+            # What the app itself downloads to update; the disk images are for people.
+            mv "dist/mac/$arch/bolttorrent-update-macos-$arch.tar.xz" out/
             # Keep the README's releases/latest/download links stable across versions.
             mv "dist/mac/$arch"/bolttorrent-*-macos-"$arch".dmg "out/bolttorrent-macos-$arch.dmg"
           done
           # Both programs are built now, so the app for both processors is only lipo away. Releases up
           # to 2.5 offered nothing else, and links to releases/latest/download/bolttorrent-macos-universal.dmg
           # are out there: they keep working.
-          tools/mac/build.sh --universal --no-build --dmg --sign - --out dist/mac/universal
+          tools/mac/build.sh --universal --no-build --dmg --sign "$SIGN" --out dist/mac/universal
           mv dist/mac/universal/bolttorrent-*-macos-universal.dmg out/bolttorrent-macos-universal.dmg
 
       # Exercise each signed package before publishing it (#18). Some hosted VMs lack Metal: on those,
@@ -216,9 +248,50 @@ jobs:
           path: out
           if-no-files-found: error
 
+  # The text to sign: the files of both systems and what is new. Needs no key.
+  prepare:
+    name: Write the update file
+    needs: [build, mac]
+    runs-on: windows-2025
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref_name }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: files
+          path: out
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mac
+          path: out
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: next
+          path: next
+      - name: Prepare
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force manifest | Out-Null
+          & next\bolttorrent-sign.exe prepare --setup out\bolttorrent-setup.exe --mac out --root . --version $env:VERSION --out manifest\manifest.json
+          if ($LASTEXITCODE) { throw "no manifest" }
+          "{0:N0} bytes" -f (Get-Item manifest\manifest.json).Length
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: manifest
+          path: manifest
+          if-no-files-found: error
+
   sign:
     name: Sign the update
-    needs: [test, build]
+    needs: [test, build, prepare]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     # Settings > Environments > release can ask the owner before this job starts.
@@ -230,7 +303,11 @@ jobs:
           path: out
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: next
+          name: mac
+          path: out
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: manifest
           path: next
       - name: Sign
         env:
@@ -240,9 +317,14 @@ jobs:
           set -euo pipefail
           umask 077
           [ -n "$BOLTTORRENT_UPDATE_KEY" ] || { echo "the secret BOLTTORRENT_UPDATE_KEY is missing: without it no installed copy would trust this release (docs/RELEASING.md)"; exit 1; }
-          # only this version of BoltTorrent, and only the installer that lies here
+          # only this version of BoltTorrent, and only the installer and the archives that lie here
           jq -e --arg v "$VERSION" --arg sha "$(sha256sum out/bolttorrent-setup.exe | cut -d' ' -f1)" --argjson size "$(stat -c %s out/bolttorrent-setup.exe)" \
             '.product == "bolttorrent" and .version == $v and .setup.sha256 == $sha and .setup.size == $size' next/manifest.json
+          for arch in arm64 x86_64; do
+            file=bolttorrent-update-macos-$arch.tar.xz
+            jq -e --arg a "$arch" --arg f "$file" --arg sha "$(sha256sum "out/$file" | cut -d' ' -f1)" --argjson size "$(stat -c %s "out/$file")" \
+              '.mac[$a] == {file: $f, size: $size, sha256: $sha}' next/manifest.json
+          done
           # The secret is a PKCS#8 file that holds the public half too, which openssl 3.0 does not
           # read: the 32 bytes of the private half start at byte 16, behind the same header in both.
           tmp=$(mktemp -d)
@@ -279,12 +361,16 @@ jobs:
           path: next
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          name: mac
+          path: out
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
           name: signed
           path: out
       - name: Check
         shell: pwsh
         run: |
-          & next\bolttorrent-sign.exe check out\bolttorrent-update.json --setup out\bolttorrent-setup.exe
+          & next\bolttorrent-sign.exe check out\bolttorrent-update.json --setup out\bolttorrent-setup.exe --mac out
           if ($LASTEXITCODE) { throw "the signed file does not check" }
 
   draft:
@@ -317,13 +403,13 @@ jobs:
           name: next
           path: next
 
-      - name: Add the disk images to the checksums
+      - name: Add the Mac's files to the checksums
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          foreach ($arch in "arm64", "x86_64", "universal") {
-            $dmg = Get-Item "out\bolttorrent-macos-$arch.dmg"
-            "{0}  {1}" -f (Get-FileHash $dmg -Algorithm SHA256).Hash.ToLower(), $dmg.Name |
+          foreach ($name in "macos-arm64.dmg", "macos-x86_64.dmg", "macos-universal.dmg", "update-macos-arm64.tar.xz", "update-macos-x86_64.tar.xz") {
+            $file = Get-Item "out\bolttorrent-$name"
+            "{0}  {1}" -f (Get-FileHash $file -Algorithm SHA256).Hash.ToLower(), $file.Name |
               Add-Content -Encoding ascii out\SHA256SUMS.txt
           }
           Get-Content out\SHA256SUMS.txt
@@ -340,6 +426,8 @@ jobs:
             out/bolttorrent-macos-arm64.dmg
             out/bolttorrent-macos-x86_64.dmg
             out/bolttorrent-macos-universal.dmg
+            out/bolttorrent-update-macos-arm64.tar.xz
+            out/bolttorrent-update-macos-x86_64.tar.xz
 
       - name: Draft the release
         shell: pwsh

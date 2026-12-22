@@ -248,6 +248,8 @@ items into the signed update file. -->
 - The big figures of the Statistics window of its own are set as in the main window.
 - On a Mac the window of the disk image shows its picture with the arrow also when another BoltTorrent image is still
   open.
+- macOS no longer asks about your folders and the local network again after each new version. The first start of this one
+  asks for the last time.
 
 ## 2.6.0 — 2026-12-22
 

@@ -45,6 +45,10 @@ try {
     foreach ($f in "docs\releases\$Version.md", "docs\media\releases\$Version\cover.png") {
         if (-not (Test-Path (Join-Path $root $f))) { throw "$f is missing: every version tells its story with pictures of its own (docs\RELEASING.md)" }
     }
+    # The window «What's new» shows the same story: its Russian words, and which three to six things are the main ones.
+    if (-not (Test-Path (Join-Path $root "docs\releases\$Version.ru.md"))) {
+        throw "docs\releases\$Version.ru.md is missing: the main things of the version in Russian, for the window (docs\releases\2.6.0.ru.md is the pattern)"
+    }
     & "$PSScriptRoot\release-notes.ps1" -Version $Version -Out (Join-Path $env:TEMP "bolttorrent-notes.md")
 
     foreach ($c in $crates) {
@@ -58,6 +62,11 @@ try {
         Write-Host "   $c $now -> $Version"
     }
     Invoke-Tool "Cargo.lock" { cargo update --workspace --offline }
+
+    # What the version brought, for the program itself. After the texts and the pictures: it holds the pictures' checksums.
+    Invoke-Tool "news.json" {
+        cargo run -q --locked -p bolttorrent-services --bin bolttorrent-sign -- news --root $root --version $Version --out crates/bolttorrent_services/src/update/news.json
+    }
 
     $meta = Join-Path $env:TEMP "bolttorrent-meta.json"
     # through cmd: Windows PowerShell's own > writes UTF-16
@@ -73,7 +82,7 @@ try {
     }
 
     Invoke-Tool "commit" {
-        git add -- Cargo.lock THIRD-PARTY-NOTICES.md CHANGELOG.md CHANGELOG.ru.md docs/releases docs/media/releases ($crates | ForEach-Object { "crates/$_/Cargo.toml" })
+        git add -- Cargo.lock THIRD-PARTY-NOTICES.md CHANGELOG.md CHANGELOG.ru.md docs/releases docs/media/releases crates/bolttorrent_services/src/update/news.json ($crates | ForEach-Object { "crates/$_/Cargo.toml" })
         git diff --cached --quiet
         if ($LASTEXITCODE) { git commit -q -m "BoltTorrent $Version" } else { Write-Host "   nothing to commit: the tree is at $Version already" }
     }

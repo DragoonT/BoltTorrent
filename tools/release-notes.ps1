@@ -67,7 +67,7 @@ Windows 10 or 11, 64-bit. Your list and settings live in `%APPDATA%\bolttorrent`
 The files have no Windows code signature yet, so SmartScreen may ask before the first start: **More info → Run anyway**.
 
 macOS 13 or later. Check **Apple menu → About This Mac** to pick the right file. Open the disk image and drag
-BoltTorrent into **Applications**. The app tells you about new versions and you replace it yourself.
+BoltTorrent into **Applications**. From 2.7 on it updates itself there; an older version has to be replaced by hand once.
 The list and the settings live in `~/Library/Application Support/BoltTorrent`.
 The app is not notarized by Apple, so macOS stops its first start: open **System Settings → Privacy & Security** and press **Open Anyway**.
 
@@ -80,7 +80,8 @@ Checksums are in `SHA256SUMS.txt`. To see that a file was built by this reposito
 gh attestation verify bolttorrent-setup.exe --repo {OWNER}
 ```
 
-`bolttorrent-update.json` is for the app: the version, the installer's checksum and the changes, signed with BoltTorrent's key.
+`bolttorrent-update.json` and the two `bolttorrent-update-macos-….tar.xz` are for the app itself: the checksums and the
+changes, signed with BoltTorrent's key, and what a Mac downloads to update. You do not need them.
 
 </details>
 '@
