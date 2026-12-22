@@ -1121,261 +1121,189 @@ def black_cat(t):
         spark(t, 262, 266, 138, 32, dur=30)
 
 
-@trophy("leap_day", fit=(1.0, (256, 492)))
+@trophy("leap_day", fit=(1.0, (256, 492)), acts=True)
 def frog(t):
-    """The frog takes a firefly with its tongue and turns a somersault, while the days race by to the 29th; its belly lights up."""
-    ground(t, y=486, r=160)
-    aim, shot, up, land = 30, 44, 64, 100
-    away = (lambda f: clamp((f - up) / (land - up)))
-    high = (lambda f: 4 * away(f) * (1 - away(f)))
+    """The 28th is torn off, the 29th is under it, and the frog leaps on to it; then it sits there and its eyes go
+    after a firefly."""
+    tear, leap, land = 26, 48, 76
+    top, D = 276, 60                       # where the frog sits; half as deep as the block is
+    yaw = add(come(t, (0, 82, "out"), (24, -24), (44, -8), (62, -16), (80, -12), (END, -12)), t.live(sway(13)))
+    keys = Glide([*range(0, 45, 6), 44, 53, 62, 71, 80, 100, 120, 140, 160], yaw, 40) if t.enters else swing()
 
-    # ---- the firefly: it comes from afar, teases, and is taken
-    tease = keyed((0, 0), (10, 0.5), (22, 1.45), (34, 2.6), (42, 3), (END, 3))
-    route = ((420, 96), (330, 34), (446, 118), (428, 196))
+    def view(f):
+        return View(yaw(f), PITCH, c=(256, top))
 
-    def fly_at(f):
-        hum = (7 * math.sin(TAU * 9 * f / END), 9 * math.sin(TAU * 13 * f / END))
-        if f >= 140:
-            q = smooth((f - 140) / 39)
-            return lerp(96, 420, q) + hum[0] * q, 150 - 54 * q - 78 * math.sin(math.pi * q) + hum[1] * q
-        q = tease(f)
-        i = min(int(q), 2)
-        u, a, b = q - i, route[i], route[i + 1]
-        still = 1 - 0.8 * smooth((f - 34) / 8)
-        return lerp(a[0], b[0], u) + hum[0] * still, lerp(a[1], b[1], u) + hum[1] * still
+    def at(f, x, y, z):
+        return view(f).at(x - 256, y - top, z)
 
-    # ---- the calendar, with leaves that go over the rings
-    press = (lambda f: 0.55 * during(f, 52, up + 3, 7) + settle(f, land, 1, 20, 0.085) * calm(f))
-    dip = (lambda f: 11 * press(f))
-    whole_ = t.null("calendar", pivot=(256, 480), s=B(lambda f: (100 + 4 * press(f), 100 - 5.5 * press(f)), 2),
-                    r=B(lambda f: 1.6 * math.sin((f - land) * 0.5) * during(f, land, land + 26, 6), 3))
-    red, paper = enamel("#e8313d"), Mat(["#5a6480", "#7f8aa8", "#5a6480"], ["#ffffff", "#f4f6fb", "#d3dae8"], "#ffffff", "#8592b3")
-    hinge, far = 288, 760
-    page = rrect(114, 280, 284, 192, 20)
-    band = Path([(114, 332) * 3, (114, 300, 114, 300, 114, 289), (134, 280, 123, 280, 134, 280), (378, 280, 378, 280, 389, 280), (398, 300, 398, 289, 398, 300), (398, 332) * 3])
+    def flat(path, z, step=None):
+        return Morph(lambda f: path.map(lambda x, y, v=view(f): v.at(x - 256, y - top, z)), step or keys)
+    g = ground(t, y=488, r=176, o=42)
+    if t.enters:
+        g.tr["s"] = B(lambda f: (100 * pop(f), 14 * pop(f)), 4)
 
-    def tilted(a):
-        c_, s_ = math.cos(a), math.sin(a)
+    # ---- the block of days
+    pop = come(t, (0, 0.0), (1, 0.0, "out"), (12, 1.08), (20, 0.97), (28, 1), (END, 1))
+    press = add(come(t, (0, 0), (leap - 9, 0), (land, 0, "out"), (land + 4, 0.055), (land + 12, -0.022), (land + 20, 0.008), (land + 28, 0), (END, 0)), t.live(sway(0.0)))
+    tip_ = come(t, (0, 0), (land, 0, "out"), (land + 5, 1.8), (land + 14, -1.2), (land + 24, 0.5), (land + 34, 0), (END, 0))
+    whole_ = pose(t, "calendar", None, (256, 484), k=pop, squash=press, r=tip_, step=3)
+    red = Mat(["#6e0d18"] * 2, ["#ff7a72", "#e8313d", "#8f1020"], "#ffb3b0", "#6e0d18")
+    paper = Mat(["#5a6480"] * 2, ["#ffffff", "#eef2fa", "#8f9cc0"], "#ffffff", "#5a6480")
+    bl = t.layer("block", whole_)
+    solid3(bl, box(-138, 40, -D + 5, 138, 194, D - 5), view, paper, w=15, edge=3, step=keys, gain=0.9, level=0.62)
+    side = (lambda s: (lambda f: s * yaw(f) < -1))
+    for s in (-1, 1):
+        # The leaves of the year, seen from the side.
+        if any(side(s)(f) for f in range(END + 1)):
+            e = bl.group(o=B(lambda f, s=s: 100 if side(s)(f) else 0, 1))
+            for z in (-32, -12, 8, 28):
+                e.stroke(Morph(frozen(lambda f, s=s, z=z: poly(at(f, 256 + s * 138, top + 62, z), at(f, 256 + s * 138, top + 190, z), closed=False), side(s)), keys), "#6b779c", 3, o=55)
 
-        def at(x, y):
-            y = y - hinge
-            z = y * s_
-            k = far / (far - z)
-            return 256 + (x - 256) * k, hinge + (y * c_ + 0.10 * z) * k
-        return at
-    days = {}
-    for n in ("29", "28", "1"):
-        got = text(n, FONT, 128, 254, 404, -6)
-        days[n] = got if isinstance(got, (list, tuple)) else [got]
+    days = {n: [q for q in (lambda g_: g_ if isinstance(g_, (list, tuple)) else [g_])(text(n, FONT, 122, 254, 408, -6))] for n in ("29", "28")}
 
-    def face_(l, n, at=None, step=2, t0=0, t1=END):
-        """A leaf of the calendar; at(f): its angle over the rings, or None for one that lies."""
-        def m(p):
-            return p if at is None else Morph(lambda f, p=p: p.map(tilted(at(f))), step, t0, t1)
-        l.stroke(m(page), paper.dark, 14)
-        if n is None:
-            # Its back lies in the shade.
-            l.fill(m(page), lin((140, 100), (330, 480), "#c9d2ea", "#aab6d6", "#8d9ac0"))
-            l.stroke(m(poly((136, 452), (376, 452), closed=False)), "#e6ebf7", 5)
-            return
-        l.fill(m(page), lin((140, 280), (330, 480), *paper.fill))
-        l.fill(m(band), lin((114, 280), (398, 340), *red.fill))
-        l.stroke(m(poly((114, 332), (398, 332), closed=False)), red.dark, 5)
-        l.stroke(m(poly((132, 292), (380, 292), closed=False)), "#ffb3b0", 5, o=80)
-        num_ = [m(p) for p in days[n]]
+    def leaf_(l, n, lay):
+        """What is printed on a day."""
         special = n == "29"
-        l.stroke(num_, "#7a0f1c" if special else "#5a6480", 14)
-        l.fill(num_, lin((180, 350), (330, 456), *(("#ff6a68", "#ec2f3d", "#b0142a") if special else ("#a9b4cf", "#8995b6", "#6c789c"))))
+        ink = [lay(p) for p in days[n]]
+        l.stroke(ink, "#7a0f1c" if special else "#5a6480", 11)
+        l.fill(ink, lin((180, 350), (330, 456), *(("#ff6a68", "#ec2f3d", "#b0142a") if special else ("#a9b4cf", "#8995b6", "#6c789c"))))
         if special:
             for sgn in (-1, 1):
                 for i in range(3):
-                    l.fill(m(spark_path(12, 0.34).move(256 + sgn * 114, 374 + i * 30)), "#ec3f63" if i == 1 else "#fcb050")
-    leaves = [(n, up + 1 + 9 * i) for i, n in enumerate(("29", "28", "1"))]
-    dur = 18
+                    l.fill(lay(spark_path(12, 0.34).move(256 + sgn * 112, 378 + i * 30)), "#ec3f63" if i == 1 else "#fcb050")
+    leaf_(t.layer("the 29th", whole_), "29", lambda p: flat(p, D - 4))
+    head_ = t.layer("header", whole_)
+    solid3(head_, box(-144, 0, -D, 144, 50, D), view, red, w=15, edge=3, step=keys, gain=0.9, level=0.28)
+    head_.stroke(flat(poly((130, top + 40), (382, top + 40), closed=False), D + 1), "#ffb3b0", 4, o=55)
+    if t.enters:
+        # The 28th: its foot comes away first, then it sails off.
+        gone = tear + 34
+        lift = keyed((0, 0), (tear, 0, "in"), (tear + 13, 74), (END, 74))
+        fly = keyed((0, 0), (tear + 9, 0, "in"), (gone, 1), (END, 1))
+        off = t.null("torn", whole_, pivot=(256, 330), d=B(lambda f: (-168 * fly(f), -218 * fly(f) ** 0.8), 2, tear, gone),
+                     r=B(keyed((0, 0), (tear + 9, 0, "in"), (gone, -64), (END, -64)), 2, tear, gone), s=B(lambda f: (100 * (1 - smooth((f - tear - 16) / 17)),) * 2, 2, tear, gone))
+        l = t.layer("the 28th", off, op=gone)
+        hinge = top + 46
 
-    def angle(t0):
-        ease = keyed((0, 0, "in"), (0.40, 90, "lin"), (1, 360, "out"))
-        return lambda f: math.radians(ease(clamp((f - t0) / dur)))
+        def curl(p):
+            def now(f):
+                a = lift(f)
+                return p.map(lambda x, y, v=view(f): v.at(x - 256, hinge + (y - hinge) * cos(a) - top, D + 2 + (y - hinge) * sin(a)))
+            return Morph(now, Glide([*[k for k in keys if k <= tear], *range(tear, tear + 14, 3), tear + 14, gone], lambda f: yaw(f) + lift(f), gone), 0, gone)
+        page = poly((120, hinge), (392, hinge), (392, 468, 12), (120, 468, 12))
+        l.stroke(curl(page), paper.dark, 13)
+        l.fill(curl(page), lin((130, 330), (380, 470), "#ffffff", "#f1f4fb", "#cfd8ea"))
+        leaf_(l, "28", curl)
+        burst(t, None, (256, 236), 9, land + 1, stars(16), power=226, up=0.8, spread_=230, dur=46, fall=0.5, seed=29, stagger=0.2)
 
-    def when(t0, deg):
-        return next(f for f in range(t0, t0 + dur + 1) if math.degrees(angle(t0)(f)) >= deg)
-    for n, t0 in leaves:
-        a, b = when(t0, 180), t0 + dur
-        face_(t.layer("leaf far", whole_, ip=a, op=b), None, angle(t0), 1, a, b)
-    back = t.layer("block", whole_)
-    for k in (2, 1):
-        q = rrect(120 + 6 * k, 292 + 8 * k, 272 - 12 * k, 188, 18)
-        back.stroke(q, paper.dark, 14)
-        back.fill(q, "#c3cbdc")
-    face_(back, "29")
-    for n, t0 in reversed(leaves):
-        b = when(t0, 90)
-        l = t.layer("leaf", whole_, ip=0 if t0 == leaves[0][1] else leaves[0][1], op=b)
-        face_(l, n, angle(t0), 1, max(0, t0 - 1), b)
-    for n, t0 in leaves:
-        a, b = when(t0, 90), when(t0, 180)
-        face_(t.layer("leaf up", whole_, ip=a, op=b), None, angle(t0), 1, a, b)
-    rings = t.layer("rings", whole_)
-    for x in (166, 256, 346):
-        r_ = rrect(x - 8, 254, 16, 48, 8)
-        rings.stroke(r_, SILVER.dark, 13)
-        rings.fill(r_, lin((x - 8, 0), (x + 8, 0), *SILVER.fill[:6]))
-
-    # ---- the frog. Its feet stand on the calendar; in the air it goes round about its middle
+    # ---- the frog: a round body and two round eyes, with everything else lying on them
     green = enamel("#54bf3c")
-    squash = keyed((0, 0), (12, -0.03), (24, 0.02), (shot - 6, 0.27), (shot - 1, 0.31, "out"), (shot + 3, 0.02), (shot + 8, 0.05), (shot + 12, 0.0), (up - 4, 0.36), (up, 0.30, "out"),
-                   (up + 4, -0.14), (up + 11, 0), (land - 5, -0.12), (land, 0.05, "out"), (land + 4, 0.36), (land + 11, -0.08), (land + 18, 0.04), (land + 24, -0.07), (land + 32, 0.05), (land + 42, 0), (END, 0))
-    wiggle = (lambda f: math.sin((f - aim) * 0.95) * during(f, aim, shot, 6))
-    lean = (lambda f: 0.05 * wiggle(f) + 0.17 * during(f, shot - 1, shot + 9, 4) - 0.10 * during(f, shot + 6, shot + 18, 6) + 0.012 * math.sin(TAU * 2 * f / END))
-    round_ = keyed((0, 0), (up + 4, 0, "go"), (land - 5, 352, "out"), (land, 360), (END, 360))
-    small = (lambda f: 1 - 0.32 * smooth(high(f) * 1.75))
-    lift = (lambda f: -80 * high(f))
-    root = t.null("up", pivot=(256, 186), d=B(lambda f: (0, lift(f) + dip(f)), 2), r=B(round_, 2), s=B(lambda f: (100 * small(f),) * 2, 2))
-    burst(t, None, (256, 214), 12, land + 2, stars(16), power=236, up=0.8, spread_=230, dur=46, fall=0.5, seed=29, stagger=0.2)
-    fr = pose(t, "frog", root, (256, 270), lean=lean, squash=squash, step=2)
-    kick = keyed((0, 0), (up - 1, 0, "out"), (up + 5, 1), (up + 11, 0.05), (land - 11, 0.05), (land - 5, 0.9, "in"), (land + 1, 0), (END, 0))
-    air = (lambda f: min(kick(f), -lift(f) / 52))          # never through the page it stands on
-    pace = Pace((0, 20), (up - 2, 2), (land + 6, 20))
-    tuck = (lambda f: smooth(high(f) * 1.5 - 0.3) * (1 - kick(f)))
+    way = come(t, (0, -150), (leap, -150, "lin"), (land, 0), (END, 0))
+    high = come(t, (0, 120), (leap, 120, "out"), (leap + 15, -44, "in"), (land, 0), (END, 0))
+    size = come(t, (0, 0.0), (leap, 0.0, "out"), (leap + 14, 0.70), (land - 5, 0.92), (land, 1), (END, 1))
+    round_ = come(t, (0, -34), (leap, -34), (leap + 14, -6), (land - 3, 12), (land + 3, 0), (END, 0))
+    squash = add(come(t, (0, 0), (leap, -0.14), (land - 3, -0.13), (land, 0.02, "out"), (land + 5, 0.34), (land + 13, -0.11), (land + 21, 0.06), (land + 30, -0.02), (land + 40, 0), (END, 0)), t.live(sway(0.022, 2)))
+    air = come(t, (0, 1), (land - 7, 1), (land, 0), (END, 0))
+    dip = (lambda f: 12 * press(f))
+    fr = pose(t, "frog", whole_, (256, top), d=lambda f: (way(f), high(f) + dip(f)), r=round_, squash=squash, k=size, step=2 if t.enters else 9)
+    fk = late(Glide([*keys, *range(leap, land + 6, 4)], yaw, land + 6), leap, land + 6, 4) if t.enters else keys
+    skin = Egg(view, (108, 76, 72), (0, -76, -2), step=keys)
     for s in (-1, 1):
-        # The hind legs: folded at rest and in the turn, long as it leaves and as it comes down.
         lg = t.layer("leg", fr)
 
         def leg(f, s=s):
-            a, b = air(f), tuck(f)
-            return spline((256 + s * 66, 218), (256 + s * lerp(lerp(140, 104, a), 102, b), lerp(lerp(200, 258, a), 206, b)), (256 + s * lerp(lerp(108, 92, a), 82, b), lerp(lerp(252, 316, a), 238, b)), closed=False)
-
-        def foot(f, s=s):
-            a, b = air(f), tuck(f)
-            return 256 + s * lerp(lerp(122, 104, a), 84, b), lerp(lerp(262, 330, a), 252, b)
-        m = Morph(leg, pace)
-        lg.stroke(m, green.dark, 58)
-        lg.stroke(m, lin((100, 180), (420, 280), *green.fill), 42)
-        g = lg.group(d=B(foot, pace), r=B(lambda f, s=s: s * 34 * air(f), pace))
-        toes = [ell(s * 14 + k * 17, abs(k) * 2, 12, 9) for k in (-1, 0, 1)]
-        g.stroke(toes, green.dark, 12)
-        for q in toes:
-            g.fill(q, "#ffb52e")
+            a = air(f)
+            return spline(at(f, 256 + s * 60, top - 52, 0), at(f, 256 + s * lerp(136, 96, a), top - lerp(74, 8, a), 4), at(f, 256 + s * lerp(106, 80, a), top + lerp(-24, 52, a), 14), closed=False)
+        m = Morph(leg, fk)
+        lg.paint(m, (green.dark, 100, 60), (lin((110, 180), (400, 290), *green.fill), 100, 44))
+        f_ = lg.group(d=B(lambda f, s=s: at(f, 256 + s * lerp(122, 86, air(f)), top + lerp(-9, 62, air(f)), 30), fk), r=B(lambda f, s=s: s * 34 * air(f), 4 if t.enters else 60) if t.enters else 0)
+        toes = [ell(s * 6 + k * 17, abs(k) * 2, 12, 9) for k in (-1, 0, 1)]
+        f_.stroke(toes, green.dark, 12)
+        f_.fill(toes, "#ffb52e")
     b = t.layer("body", fr)
+    bumps = [Egg(view, (43, 42, 42), (s * 57, -170, 14), step=keys) for s in (-1, 1)]
+    for s, e in zip((-1, 1), bumps):
+        q = e.shape()
+        b.stroke(q, green.dark, 16)
+        b.fill(q, rad((256 + s * 57 - 12, 88), 66, "#a6ec74", "#5cc543", "#2c9130"))
+    hide = skin.shape()
+    b.stroke(hide, green.dark, 16)
+    b.fill(hide, rad((226, 160), 150, "#a2ea70", "#58c240", "#339c33", "#1f7a2b"))
+    b.stroke(skin.lay(arc(-16, -30, 46, 30, 200, 292, 5), 0.93), "#e2ffc0", 7, o=80)
+    for lon, lat, r in ((-54, 6, 6), (56, 2, 5.5), (-40, -40, 4.6), (38, -42, 5), (4, -62, 5.5)):
+        b.fill(skin.lay(ell(lon, lat, r, r), fine=False), "#2f8f2c", o=75)
+    belly = skin.lay(ell(0, 40, 47, 31), step=keys)
+    b.fill(belly, lin((256, 196), (256, 268), "#fbffd6", "#d9f5a0", "#a9dc6a"))
+    b.stroke(skin.lay(arc(0, 40, 47, 31, 200, 340, 5)), "#2f8f2c", 4, o=45)
     for s in (-1, 1):
-        part(b, ell(256 + s * 57, 104, 44, 42), green, w=6, edge=6)
-    bd = spline((256, 122), (338, 138), (366, 204), (330, 258), (256, 268), (182, 258), (146, 204), (174, 138))
-    part(b, bd, green, w=7, edge=8)
-    belly = spline((256, 190), (316, 200), (322, 238), (256, 260), (190, 238), (196, 200))
-    b.fill(belly, lin((256, 180), (256, 260), "#fbffd6", "#d9f5a0", "#a9dc6a"))
-    for x, y_, r in ((172, 200, 9), (342, 198, 8), (188, 156, 6), (326, 152, 7), (256, 134, 6)):
-        b.fill(ell(x, y_, r, r * 0.8), "#2f8f2c", o=75)
-    # The firefly goes on shining inside: in the cheeks, down the throat, in the belly.
-    gulp = land + 14
-    lit = (lambda f: smooth((f - gulp - 5) / 5) * (1 - smooth((f - gulp - 30) / 14)) * (0.80 + 0.20 * math.cos((f - gulp - 10) * 0.42)))
-    warm = b.group(o=B(lambda f: 100 * lit(f), 2))
-    warm.fill(belly, rad((256, 226), 62, "#ffffe6", "#fff27a", "#ffc928"))
-    glow(warm, (256, 226), 120, "#ffe95a", 0.75)
-    lump = b.group(d=B(lambda f: (0, 44 * smooth((f - gulp) / 8)), 1), o=B(lambda f: 100 * during(f, gulp - 1, gulp + 10, 3), 1))
-    lump.fill(ell(256, 186, 24, 18), "#fff27a", o=90)
-    glow(lump, (256, 186), 46, "#ffe95a", 0.8)
-    for s in (-1, 1):
-        # The arms: planted, thrown up in the air.
         def arm(f, s=s):
             a = air(f)
-            return spline((256 + s * 58, 208), (256 + s * lerp(66, 116, a), lerp(240, 196, a)), (256 + s * lerp(58, 134, a), lerp(262, 146, a)), closed=False)
-        m = Morph(arm, pace)
-        b.stroke(m, green.dark, 33)
-        b.stroke(m, green.fill[1], 19)
-        g = b.group(d=B(lambda f, arm=arm: arm(f).pts[-1][:2], pace), r=B(lambda f, s=s: s * -150 * air(f), pace))
+            return spline(at(f, 256 + s * 62, top - 62, 46), at(f, 256 + s * lerp(74, 112, a), top - lerp(34, 74, a), 58), at(f, 256 + s * lerp(60, 128, a), top - lerp(10, 122, a), 52), closed=False)
+        m = Morph(arm, fk)
+        b.paint(m, (green.dark, 100, 34), (green.fill[1], 100, 20))
+        h_ = b.group(d=B(lambda f, arm=arm: arm(f).pts[-1][:2], fk), r=B(lambda f, s=s: s * -150 * air(f), 4) if t.enters else 0)
         fingers = [ell(k * 13, 5, 9.5, 8) for k in (-1, 0, 1)]
-        g.stroke(fingers, green.dark, 11)
-        for q in fingers:
-            g.fill(q, "#ffb52e")
+        h_.stroke(fingers, green.dark, 11)
+        h_.fill(fingers, "#ffb52e")
+
+    # ---- the firefly
+    F0 = 96
+    fade = come(t, (0, 0.0), (F0, 0.0, "out"), (F0 + 16, 1.0), (END, 1))
+    fly_x = add(come(t, (0, 470), (F0, 470, "io"), (F0 + 24, 392, "io"), (F0 + 48, 430), (F0 + 66, 416), (END, 416)), t.live(sway(26, 1, 0.0)))
+    fly_y = add(come(t, (0, 190), (F0, 190, "io"), (F0 + 24, 60, "io"), (F0 + 48, 104), (F0 + 66, 86), (END, 86)), t.live(sway(-20, 2, 0.0)))
 
     # ---- its face
     h = t.layer("face", fr)
-    full = (lambda f: smooth((f - shot - 9) / 3) * (1 - smooth((f - gulp + 2) / 5)))
-    keep = (lambda f: 1 - smooth((f - shot - 8) / 5) + smooth((f - 146) / 10))
-    nod = keyed((0, 0), (gulp + 8, 0), (gulp + 14, 1), (gulp + 26, 1), (gulp + 33, 0), (END, 0))
-    wide = (lambda f, s: 1 + 0.10 * during(f, 6, aim, 8) + 0.20 * during(f, shot - 8, shot + 10, 5) + 0.22 * during(f, gulp + 7, gulp + 24, 5)
-            - 0.96 * (during(f, 2, 9, 3) + during(f, 146 + (5 if s > 0 else 0), 155 + (5 if s > 0 else 0), 4)))
-    joy = (lambda f: up + 1 <= f < land + 1)
-    tight = (lambda f: land + 1 <= f < land + 6 or gulp - 3 <= f < gulp + 7)
-    for s in (-1, 1):
+    smile = come(t, (0, 0.4), (land + 6, 0.4), (land + 22, 1), (END, 1))
+    if t.enters:
+        blink = (lambda f: max(during(f, land + 1, land + 10, 2), during(f, 148, 156, 3)))
+        follow = (lambda f: smooth((f - F0 - 4) / 10))
+    else:
+        blink = (lambda f: max(during(f, 40, 47, 3), during(f, 128, 135, 3), during(f, 140, 147, 3)))
+        follow = (lambda f: 1.0)
+    for s, e in zip((-1, 1), bumps):
         x = 256 + s * 57
 
         def look(f, x=x):
-            p = fly_at(f)
-            dx, dy = p[0] - x, p[1] - 104
-            l = math.hypot(dx, dy) or 1
-            near = keep(f) * 8.5
-            return dx / l * near, dy / l * near + 9 * nod(f)
-        gaze(h, x, 103, 27, green.dark, lambda f, s=s: wide(f, s), B(look, 2), glad=joy, squeeze=tight, side=-s, iris="#ffd83a", ring_=green.dark, slit=1.22)
-        lid(h, x, 103, 32, lambda f: 0.36 * during(f, aim - 2, shot - 3, 8), green.fill[1], green.dark, tilt=s * 7)
-        lid(h, x, 103, 32, lambda f: 0.34 * during(f, gulp + 26, 164, 9), green.fill[1], green.dark, tilt=s * -9)
-    cheeks = h.group(pivot=(256, 178), s=B(lambda f: (100 * (0.55 + 0.45 * full(f)) * (1 + 0.05 * math.sin(f * 0.7)), 100 * (0.55 + 0.45 * full(f))), 2), o=B(lambda f: 100 if full(f) > 0.1 else 0, 1))
+            dx, dy = fly_x(f) - x, fly_y(f) - 104
+            n = math.hypot(dx, dy) or 1
+            return lerp(0, dx / n * 9, follow(f)), lerp(2, dy / n * 9, follow(f))
+        spot = h.group(d=B(lambda f, e=e, x=x: tuple(a - c for a, c in zip(e.at(f, 0, 2, 0.78), (x, 103))), keys))
+        gaze(spot, x, 103, 27, green.dark, lambda f: 1 - 0.96 * blink(f), B(look, 4 if t.enters else 7), iris="#ffd83a", ring_=green.dark, slit=1.22)
     for s in (-1, 1):
-        q = ell(256 + s * 62, 178, 42, 37)
-        cheeks.stroke(q, green.dark, 12)
-        cheeks.fill(q, rad((256 + s * 56, 172), 48, "#fffcc0", "#d8f06a", "#7fd047"))
-    muzzle = cheeks.group()
-    muzzle.fill(ell(256, 178, 60, 26), "#b9e85c")
-    muzzle.stroke(spline((228, 178), (242, 173), (256, 179), (270, 173), (284, 178), closed=False), green.dark, 8)
-    shut_ = h.group(o=B(lambda f: 0 if full(f) > 0.1 or shot - 2 <= f < shot + 12 or gulp + 7 <= f < gulp + 26 else 100, 1))
-    shut_.stroke(spline((178, 162), (214, 184), (256, 190), (298, 184), (334, 162), closed=False), green.dark, 8)
+        h.fill(skin.lay(ell(s * 5.5, -42, 1.9, 1.9), fine=False), green.dark)
+        h.fill(skin.lay(ell(s * 58, -20, 10, 8), fine=False), "#ff9d78", o=72)
+    mouth = (lambda f: spline((-52, -13 - 13 * smile(f)), (-25, -9 + 3 * smile(f)), (0, -7 + 5 * smile(f)), (25, -9 + 3 * smile(f)), (52, -13 - 13 * smile(f)), closed=False))
+    h.stroke(Morph(lambda f: skin.lay(mouth(f), fine=False).at(f), fk), green.dark, 8)
+
+    # ---- the rings that hold the leaves, before its toes
+    rings = t.layer("rings", whole_)
+    for x in (172, 256, 340):
+        r_ = flat(rrect(x - 7, top - 9, 14, 40, 7), D + 4)
+        rings.paint(r_, (SILVER.dark, 100, 13), lin((x - 8, 0), (x + 8, 0), *SILVER.fill[:6]))
+
+    l = t.layer("firefly", pivot=(0, 0), d=B(lambda f: (fly_x(f), fly_y(f)), 4 if t.enters else 7), s=B(lambda f: (100 * fade(f),) * 2, 4) if t.enters else (100, 100), r=B(t.live(sway(8, 2, 0.25)) if not t.enters else (lambda f: 8 * smooth((f - F0) / 60)), 7))
+    light = l.group(o=B(add(lambda f: 82, t.live(sway(18, 3))), 7))
+    glow(light, (0, 12), 58, "#ffe95a", 0.75)
     for s in (-1, 1):
-        h.fill(ell(256 + s * 10, 150, 3.6, 3), green.dark)
-        h.fill(ell(256 + s * 88, 166, 15, 9), "#ff9d78", o=B(lambda f: 70 * (1 - full(f)), 4))
-    gape = keyed((0, 0), (shot - 2, 0.2, "out"), (shot + 1, 1), (shot + 8, 0.9), (shot + 12, 0.2), (gulp + 6, 0.2), (gulp + 10, 0.72), (gulp + 22, 0.62), (gulp + 26, 0.2), (END, 0.2))
-    jaw = Morph(once(lambda f: spline((lerp(214, 202, gape(f)), 180, 0), (256, 188), (lerp(298, 310, gape(f)), 180, 0), (lerp(282, 290, gape(f)), lerp(190, 214, gape(f))), (256, lerp(193, 226, gape(f))), (lerp(230, 222, gape(f)), lerp(190, 214, gape(f))))),
-                Pace((0, 40), (shot - 2, 1), (shot + 12, 40), (gulp + 6, 2), (gulp + 26, 40)))
-    gap = h.group(o=B(lambda f: 100 if shot - 2 <= f < shot + 12 or gulp + 7 <= f < gulp + 26 else 0, 1))
-    gap.fill(jaw, lin((256, 184), (256, 226), "#4a1630", "#8a2745"))
-    tip_ = gap.group(o=B(lambda f: 100 if f > land else 0, 1))
-    tip_.fill(ell(256, 212, 24, 9), "#ff7d9b")
-    gap.stroke(jaw, green.dark, 8)
+        w = l.group(pivot=(0, -8), r=B(lambda f, s=s: s * (18 + 12 * (-1) ** (round(f / 3))), 3, F0 if t.enters else 0))
+        q = ell(s * 19, -16, 17, 9, s * -24)
+        w.stroke(q, "#3d5a86", 8)
+        w.fill(q, "#dff3ff")
+    l.stroke([ell(0, 10, 12, 16), ell(0, -10, 11, 10)], "#2a1a3a", 9)
+    l.fill(ell(0, 10, 12, 16), rad((-2, 8), 18, "#ffffe6", "#fff27a", "#ffb81f"))
+    for yy in (4, 13):
+        l.stroke(poly((-9, yy), (9, yy), closed=False), "#d98a10", 3)
+    l.fill(ell(0, -10, 11, 10), "#5b3a78")
+    for s in (-1, 1):
+        l.fill(ell(s * 5, -12, 4.4, 5), "#ffffff")
+        l.fill(ell(s * 4.4, -11, 2, 2.6), "#1a1024")
+        l.stroke(spline((s * 4, -19), (s * 7, -26), (s * 12, -28), closed=False), "#5b3a78", 3.4)
 
-    # ---- the tongue, and what is on it
-    def mouth_at(f):
-        q = squash(f)
-        return 256 + lean(f) * (270 - 202) / (1 + q), 270 - (270 - 202) / (1 + q) + dip(f)
-    out = keyed((0, 0), (shot, 0, "out"), (shot + 3, 1.05), (shot + 5, 1.0, "in"), (shot + 10, 0), (END, 0))
-    goal = fly_at(shot + 2)
-
-    def tip(f):
-        m = mouth_at(f)
-        return lerp(m[0], goal[0], out(f)), lerp(m[1], goal[1], out(f)) - 34 * math.sin(math.pi * out(f)) * smooth((f - shot - 5) / 3)
-
-    def licked(f):
-        m, e = mouth_at(f), tip(f)
-        slack = 30 * smooth((f - shot - 5) / 3) * out(f)
-        pts = (m, (lerp(m[0], e[0], 0.35), lerp(m[1], e[1], 0.35) + 10 + slack), (lerp(m[0], e[0], 0.7), lerp(m[1], e[1], 0.7) + 6 - slack), e)
-        return tube(pts, lambda u: lerp(13, 8, min(1, u * 1.5)) + 7 * smooth((u - 0.74) / 0.22), 12, ends=(0.3, 0.9))
-    tg = t.layer("tongue", ip=shot, op=shot + 11)
-    lick = Morph(once(licked), 1, shot, shot + 11)
-    tg.stroke(lick, "#8a1f3d", 13)
-    tg.fill(lick, lin((256, 150), (256, 240), "#ffb3c6", "#ff7d9b", "#e84a72"))
-
-    def bug(ip, op, at, size):
-        l = t.layer("firefly", pivot=(0, 0), ip=ip, op=op, d=B(at, 1, ip, op), s=B(lambda f: (100 * size(f),) * 2, 3, ip, op), r=B(lambda f: 9 * math.sin(TAU * 9 * f / END + 1), 4, ip, op))
-        light = l.group(o=B(lambda f: 80 + 20 * math.sin(TAU * 12 * f / END), 4))
-        glow(light, (0, 12), 62, "#ffe95a", 0.75)
+    if t.enters:
         for s in (-1, 1):
-            w = l.group(pivot=(0, -8), r=B(lambda f, s=s: s * (12 + 26 * (0.5 + 0.5 * math.sin(f * 1.7))), 1))
-            q = ell(s * 19, -16, 17, 9, s * -24)
-            w.stroke(q, "#3d5a86", 8)
-            w.fill(q, "#dff3ff")
-        l.stroke([ell(0, 10, 12, 16), ell(0, -10, 11, 10)], "#2a1a3a", 9)
-        l.fill(ell(0, 10, 12, 16), rad((-2, 8), 18, "#ffffe6", "#fff27a", "#ffb81f"))
-        for yy in (4, 13):
-            l.stroke(poly((-9, yy), (9, yy), closed=False), "#d98a10", 3)
-        l.fill(ell(0, -10, 11, 10), "#5b3a78")
-        for s in (-1, 1):
-            l.fill(ell(s * 5, -12, 4.4, 5), "#ffffff")
-            l.fill(ell(s * 4.4, -11, 2, 2.6), "#1a1024")
-            l.stroke(spline((s * 4, -19), (s * 7, -26), (s * 12, -28), closed=False), "#5b3a78", 3.4)
-    bug(0, shot + 10, lambda f: fly_at(f) if f < shot + 3 else tip(f), lambda f: 1.0 - 0.45 * smooth((f - shot - 5) / 5))
-    bug(141, END, fly_at, lambda f: smooth((f - 140) / 26))
-
-    # ---- what the landing throws up
-    for s in (-1, 1):
-        dust(t, whole_, 256 + s * 108, 284, land + 1, 0.8, s)
-    spark(t, 206, 366, 118, 40, parent=whole_, dur=30)
-    spark(t, 318, 430, 126, 34, parent=whole_, dur=30)
-    spark(t, 152, 300, 8, 30, parent=whole_, dur=28)
+            dust(t, whole_, 256 + s * 112, top + 6, land + 1, 0.8, s)
+        spark(t, 206, 370, land + 30, 38, parent=whole_, dur=34)
+    else:
+        spark(t, 206, 370, 60, 34, parent=whole_, dur=40)
+        spark(t, 326, 440, 118, 30, parent=whole_, dur=40)
