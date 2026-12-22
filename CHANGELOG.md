@@ -240,6 +240,8 @@ items into the signed update file. -->
 - When a .torrent can't be created, the reason is said in your language.
 - The list no longer shows through the area for dropped files.
 - The big figures of the Statistics window of its own are set as in the main window.
+- On a Mac the window of the disk image shows its picture with the arrow also when another BoltTorrent image is still
+  open.
 
 ## 2.6.0 — 2026-12-22
 
