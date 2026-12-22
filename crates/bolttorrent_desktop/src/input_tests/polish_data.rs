@@ -161,6 +161,31 @@ fn a_torrent_opened_while_another_is_added_is_not_lost(cx: &mut TestAppContext) 
     }
 }
 
+/// Thirty torrents pasted by mistake and the dialog closed at once: what was not asked yet is not
+/// asked any more.
+#[gpui_kit::test]
+fn a_closed_dialog_looks_for_nothing_more(cx: &mut TestAppContext) {
+    let demo = demo();
+    let mut w = open_on(cx, Look::Tablo, demo.clone(), Prefs::default(), StartOptions::default());
+    let all: Vec<Source> = (0..30).map(|n| Source::File(format!("C:\\nowhere\\Thing {n}.torrent"))).collect();
+    let before = demo.looked_for();
+    w.update_model(|m, cx| m.ask_about(Kind::Intake, all.clone(), cx));
+    w.frames(2);
+    let begun = demo.looked_for() - before;
+    assert!((1..30).contains(&begun), "{begun}");
+    w.update_model(|m, cx| m.open_gate(None, cx));
+    w.frames(2);
+    for _ in 0..100 {
+        w.cx.executor().advance_clock(Duration::from_millis(100));
+        w.frames(1);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(demo.looked_for() - before, begun);
+    // Opened again it starts from nothing, and goes through all of them.
+    w.update_model(|m, cx| m.ask_about(Kind::Intake, all[..8].to_vec(), cx));
+    until(&mut w, "all eight", |_| demo.looked_for() - before == begun + 8);
+}
+
 // ---- what deletes -------------------------------------------------------------------------------
 
 fn asked(w: &mut Win) -> Option<(String, String, bool)> {

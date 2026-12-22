@@ -57,6 +57,10 @@ impl GateView {
         let Some(gate) = m.gate.clone() else {
             if self.seen.take().is_some() {
                 self.gate_gen += 1;
+                // Closed: nothing more is looked for. Those that were begun early go on by
+                // themselves (`start_early`).
+                self.one.waits = false;
+                self.all.iter_mut().for_each(|one| one.waits = false);
             }
             return false;
         };

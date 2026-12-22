@@ -1175,6 +1175,9 @@ struct State {
     assoc: Associations,
     feeds: Vec<RssFeed>,
     rss_list: Vec<RssItem>,
+    /// How many torrents the add dialog asked the files of.
+    #[cfg(test)]
+    looked_for: usize,
     /// What a feed that is not in the list was seen to have (`rss_look`), with its address.
     looked: Option<(String, Vec<RssItem>)>,
     rules: Vec<RssRule>,
@@ -1423,6 +1426,8 @@ impl State {
                 },
             ],
             rss_list: Vec::new(),
+            #[cfg(test)]
+            looked_for: 0,
             looked: None,
             rules: vec![
                 RssRule {
@@ -4134,6 +4139,11 @@ impl DemoBackend {
         ready(f(&mut self.state.lock()))
     }
 
+    #[cfg(test)]
+    pub fn looked_for(&self) -> usize {
+        self.state.lock().looked_for
+    }
+
     /// Holds the snapshots back (`true`), or lets them go and sends one.
     #[cfg(test)]
     pub fn hold_snapshots(&self, quiet: bool) {
@@ -4312,6 +4322,10 @@ impl Backend for DemoBackend {
         } else {
             1400
         };
+        #[cfg(test)]
+        {
+            self.state.lock().looked_for += 1;
+        }
         self.later(ms, move |s| {
             // A link nobody has the files of.
             anyhow::ensure!(
