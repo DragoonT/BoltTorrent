@@ -223,6 +223,11 @@ impl Backend for LiveBackend {
         self.call(async move |s| Ok(s.minutes(&hash)))
     }
 
+    fn received(&self, hash: &str) -> Call<Received> {
+        let hash = hash.to_owned();
+        self.call(async move |s| Ok(s.received(&hash)))
+    }
+
     fn upload_days(&self, hash: &str) -> Call<UploadDays> {
         let hash = hash.to_owned();
         self.call(async move |s| Ok(s.upload_days(&hash)))

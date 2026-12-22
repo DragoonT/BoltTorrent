@@ -12,7 +12,6 @@
 //! with the accent (round 13, «Ярко только по делу»).
 
 use crate::theme::KeyStop as _;
-use chrono::{Datelike as _, Timelike as _};
 use gpui_kit::{
     AnimationExt as _, AnyElement, ClickEvent, ClipboardItem, Context, Div, FontWeight, Hsla,
     InteractiveElement as _,
@@ -22,9 +21,9 @@ use gpui_kit::{
 };
 
 use crate::{
-    api::{ChartSpan, ContentHint, CopyMark, Kind, StateName, Torrent},
+    api::{ContentHint, CopyMark, Kind, StateName, Torrent},
     format::{ago, bytes, duration, local, percent, ratio, speed},
-    i18n::{L, Lang, count, lang},
+    i18n::{L, count},
     miles::{self, Place, Rank, left_to, mile},
     model::{DetailsTab, UiEvent},
     present::copies,
@@ -40,7 +39,6 @@ use crate::{
 
 use super::{
     DetailsView, l2,
-    long_chart::{bar_start, long_bars, long_caption, long_label},
     trackers::tracker_sub,
     ui,
     ui::text_width,
@@ -52,8 +50,6 @@ const BIG: f32 = 40.;
 const UNIT: f32 = 14.;
 /// The width of a fact's label.
 const LABEL_W: f32 = 96.;
-/// The chart's height.
-const CHART_H: f32 = 84.;
 
 /// The status line under the name: its dot, and the gap after the dot and after the word.
 const STATUS_DOT: f32 = 8.;
@@ -1798,8 +1794,8 @@ impl DetailsView {
         if !downloading {
             body = body.child(self.panel_miles(t, p, top(), cx));
         }
-        if Self::at_work(t) || self.moved_lately(t, cx) {
-            body = body.child(self.panel_chart(t, p, top(), cx));
+        if self.has_chart(t, Self::at_work(t)) {
+            body = body.child(self.panel_chart(t, p, top(), window, cx));
         }
         body = body.child(self.panel_facts(t, p, top(), window, cx));
         body = body.child(self.panel_where(t, p, top(), cx));
@@ -2087,328 +2083,6 @@ impl DetailsView {
                 )
             })
             .into_any_element()
-    }
-
-    /// Whether the chart has anything to show at any of its spans.
-    fn moved_lately(&self, t: &Torrent, cx: &Context<Self>) -> bool {
-        if t.kind == Kind::Intake && !t.finished {
-            self.model
-                .read(cx)
-                .received
-                .get(&t.info_hash)
-                .is_some_and(|r| r.minutes(unix_now()).0.iter().any(|v| *v > 0))
-        } else {
-            t.uploaded_bytes > 0
-        }
-    }
-
-    /// The upload by the minute (the half hour), the hour (the day), the quarter of a day (the
-    /// week) or the day (the month).
-    fn panel_chart(
-        &self,
-        t: &Torrent,
-        p: &Palette,
-        top: f32,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        // A download still fetching shows what came in (the window's own count, minute by
-        // minute: the engine counts the hours of uploads only); after 100 %, what went out.
-        let receiving = t.kind == Kind::Intake && !t.finished;
-        let span = if receiving { ChartSpan::HalfHour } else { self.chart };
-        let (day, long) = (
-            span == ChartSpan::Day,
-            matches!(span, ChartSpan::Week | ChartSpan::Month),
-        );
-        let now = unix_now();
-        // The quarter of a day, or the day, a bar of the long charts is (local, since 1970).
-        let days = self.days.as_ref().filter(|_| long);
-        let last_bar = days.map_or(0, |d| if span == ChartSpan::Week { d.end } else { d.end / 4 });
-        let mut counted = 30;
-        let mut vals: Vec<u64> = if receiving {
-            let (v, c) = self
-                .model
-                .read(cx)
-                .received
-                .get(&t.info_hash)
-                .map_or((vec![0; 30], 0), |r| r.minutes(now));
-            counted = c;
-            v
-        } else if day {
-            t.up_hours.clone()
-        } else if long {
-            days.map(|d| long_bars(d, span)).unwrap_or_default()
-        } else {
-            self.minutes.clone().unwrap_or_default()
-        };
-        if span == ChartSpan::HalfHour && !receiving {
-            // A torrent added within the half hour: the minutes before it belong to an earlier
-            // life of the same torrent (removed and added again), not to this one.
-            let n = vals.len();
-            for (i, v) in vals.iter_mut().enumerate() {
-                let ends = now.saturating_sub(((n - 1 - i) * 60) as u64);
-                if ends < t.added_unix {
-                    *v = 0;
-                }
-            }
-        }
-        // The four names need about 300 px with the title beside them: in a narrower column they
-        // take a line of their own.
-        let narrow = self.room.is_some_and(|w| w < 305. * text_scale());
-        let seg =
-            |id: &'static str, label: &str, to: ChartSpan, cx: &mut Context<Self>| {
-                let on = span == to;
-                let (hover, raise) = (p.text, p.raise);
-                div()
-                    .id(id)
-                    .debug_selector(move || id.to_owned())
-                    .h(px(22.))
-                    .px(px(if narrow { 2. } else { 8. }))
-                    .when(narrow, |d| d.flex_1().justify_center())
-                    .rounded(theme::r(6.))
-                    .flex()
-                    .items_center()
-                    .text_size(theme::fs(11.5))
-                    .font_weight(FontWeight::MEDIUM)
-                    .whitespace_nowrap()
-                    .cursor_pointer()
-                    .key_stop()
-                    .map(|d| {
-                        if on {
-                            d.bg(raise)
-                                .text_color(p.text)
-                                .shadow(vec![ui::small_shadow(0.08)])
-                        } else {
-                            d.text_color(p.text_2).hover(move |s| s.text_color(hover))
-                        }
-                    })
-                    .child(label.to_owned())
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.show_chart(to, cx);
-                    }))
-            };
-        // Hours are counted for uploads only: a download has the half hour.
-        let switch = (!receiving).then(|| {
-            div()
-                .flex()
-                .p(px(2.))
-                .gap(px(1.))
-                .rounded(theme::r(8.))
-                .bg(p.raise_2)
-                .child(seg("panel-span-30", L("30 min", "30 мин"), ChartSpan::HalfHour, cx))
-                .child(seg("panel-span-day", L("Day", "Сутки"), ChartSpan::Day, cx))
-                .child(seg("panel-span-week", L("Week", "Неделя"), ChartSpan::Week, cx))
-                .child(seg("panel-span-month", L("Month", "Месяц"), ChartSpan::Month, cx))
-                .into_any_element()
-        });
-        let title = if receiving {
-            L("Download", "Приём")
-        } else {
-            L("Upload", "Отдача")
-        };
-        let sec = if narrow {
-            sec(title, None, top, p).children(switch)
-        } else {
-            sec(title, switch, top, p)
-        };
-        if vals.is_empty() {
-            let text = if day {
-                L(
-                    "The hours appear once the engine has counted some.",
-                    "Часы появятся, когда движок их насчитает.",
-                )
-            } else {
-                L("Loading…", "Загружаем…")
-            };
-            return sec.child(ui::note(text, p).mt_0()).into_any_element();
-        }
-        let max = vals.iter().copied().max().unwrap_or(0).max(1) as f64;
-        let n = vals.len();
-        let soft = meters::ink_soft(p);
-        let peak = vals
-            .iter()
-            .enumerate()
-            .max_by_key(|(_, v)| **v)
-            .map(|(i, _)| i)
-            .filter(|&i| vals[i] > 0);
-        // The engine counts whole hours of the clock (unix time) and minutes back from the last
-        // second it saw: the labels say exactly those spans, in local time.
-        let label_of = |i: usize| -> String {
-            if long {
-                long_label(last_bar.saturating_sub((n - 1 - i) as u64), span)
-            } else if day {
-                let back = (n - 1 - i) as u64;
-                let start = (now / 3600).saturating_sub(back) * 3600;
-                let (s, e) = (local(start), local(start + 3600));
-                format!(
-                    "{:02}:{:02}–{:02}:{:02}",
-                    s.hour(),
-                    s.minute(),
-                    e.hour(),
-                    e.minute()
-                )
-            } else if i + 1 == n {
-                L("the last minute", "последняя минута").to_owned()
-            } else {
-                let m = n - 1 - i;
-                l2(
-                    format!("{m}–{} min ago", m + 1),
-                    format!("{m}–{} мин назад", m + 1),
-                )
-            }
-        };
-        let mut bars = div()
-            .h(px(CHART_H))
-            .flex()
-            .items_end()
-            .gap(px(if day || span == ChartSpan::Week { 3. } else { 2. }));
-        for (i, &v) in vals.iter().enumerate() {
-            let h = if v == 0 {
-                2.
-            } else {
-                ((v as f64 / max).sqrt() * f64::from(CHART_H - 2.)).max(3.) as f32
-            };
-            let tip = if v == 0 {
-                l2(
-                    format!("{}: quiet", label_of(i)),
-                    format!("{}: тихо", label_of(i)),
-                )
-            } else {
-                format!("{}: {}", label_of(i), bytes(v))
-            };
-            bars = bars.child(
-                div()
-                    .id(SharedString::from(format!("panel-bar-{i}")))
-                    .debug_selector(move || format!("panel-bar-{i}"))
-                    .flex_1()
-                    .h(px(h))
-                    .rounded_t(px(if v == 0 { 1. } else { 2. }))
-                    .when(v == 0, |d| d.rounded(px(1.)))
-                    .bg(if v == 0 {
-                        p.piece_miss
-                    } else if Some(i) == peak {
-                        p.text
-                    } else {
-                        soft
-                    })
-                    .tooltip(ui::tip(tip)),
-            );
-        }
-        let axis_label = |s: String| div().child(s);
-        let axis = if long {
-            let first = |i: usize| {
-                let date = bar_start(last_bar.saturating_sub((n - 1 - i) as u64), span).date();
-                format!("{}\u{a0}{}", date.day(), crate::format::month_short(date))
-            };
-            vec![
-                axis_label(first(0)),
-                axis_label(first(n / 2)),
-                axis_label(L("today", "сегодня").into()),
-            ]
-        } else if day {
-            let first = label_of(0);
-            let first = first.split('–').next().unwrap_or("").to_owned();
-            let mid = label_of(n / 2);
-            let mid = mid.split('–').next().unwrap_or("").to_owned();
-            vec![
-                axis_label(first),
-                axis_label(mid),
-                axis_label(L("now", "сейчас").into()),
-            ]
-        } else {
-            vec![
-                axis_label(L("30 min ago", "30 мин назад").into()),
-                axis_label("15".into()),
-                axis_label(L("now", "сейчас").into()),
-            ]
-        };
-        let total: u64 = vals.iter().sum();
-        let cap = if receiving && (total == 0 || counted < 30) {
-            // The window counts only while it is open.
-            match (total, lang()) {
-                (0, Lang::En) if counted <= 1 => {
-                    "Counting from this minute, while the window is open".to_owned()
-                }
-                (0, Lang::Ru) if counted <= 1 => {
-                    "Считаем с этой минуты, пока окно открыто".to_owned()
-                }
-                (0, Lang::En) => "Nothing has come in yet".to_owned(),
-                (0, Lang::Ru) => "Пока ничего не пришло".to_owned(),
-                (_, Lang::En) => format!(
-                    "{} in {counted} min, since the window opened",
-                    bytes(total)
-                ),
-                (_, Lang::Ru) => format!("{} за {counted} мин, с открытия окна", bytes(total)),
-            }
-        } else if let Some(d) = days {
-            long_caption(d, span, t.added_unix, now, total, peak.map(&label_of))
-        } else if total == 0 {
-            if day {
-                L(
-                    "Nothing went out in the last day",
-                    "За сутки ничего не ушло",
-                )
-                .to_owned()
-            } else {
-                L(
-                    "Nothing went out in the last half hour",
-                    "За полчаса ничего не ушло",
-                )
-                .to_owned()
-            }
-        } else if day {
-            let at = peak
-                .map(|i| label_of(i).split('–').next().unwrap_or("").to_owned())
-                .unwrap_or_default();
-            l2(
-                format!("{} in the last day, most at {at}", bytes(total)),
-                format!("За сутки {}, больше всего в {at}", bytes(total)),
-            )
-        } else {
-            // The bar drawn darker is the busiest minute: the caption says which it is.
-            match peak.map(&label_of) {
-                Some(at) => l2(
-                    format!("{} in the last 30 minutes, most {at}", bytes(total)),
-                    format!("За 30 минут {}, больше всего — {at}", bytes(total)),
-                ),
-                None => l2(
-                    format!("{} in the last 30 minutes", bytes(total)),
-                    format!("За 30 минут {}", bytes(total)),
-                ),
-            }
-        };
-        sec.child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(6.))
-                .child(bars)
-                .child(
-                    div()
-                        .flex()
-                        .justify_between()
-                        .text_size(theme::fs(10.5))
-                        .text_color(p.text_3)
-                        .font_features(theme::tnum())
-                        .children(axis),
-                )
-                .child(
-                    div()
-                        .text_size(theme::fs(12.))
-                        .text_color(p.text_2)
-                        .font_features(theme::tnum())
-                        .child(cap),
-                ),
-        )
-        .into_any_element()
-    }
-
-    /// Another span of the panel's chart; the long ones are asked of the engine at once.
-    fn show_chart(&mut self, span: ChartSpan, cx: &mut Context<Self>) {
-        self.chart = span;
-        if matches!(span, ChartSpan::Week | ChartSpan::Month) && self.days.is_none() {
-            self.restart(cx);
-        }
-        cx.notify();
     }
 
     /// The facts the top does not already say.
@@ -2868,6 +2542,7 @@ fn panel_tabs_level(full: f32, tight: f32, compact: f32, icons_open: f32, room: 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::i18n::Lang;
 
     #[test]
     fn files_have_a_tab_only_when_there_are_several() {

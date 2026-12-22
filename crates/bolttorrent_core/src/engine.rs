@@ -63,7 +63,7 @@ use crate::{
         Kind, PauseReason, Seed, SpeedMode, Store, TrackerEntry,
     },
     telemetry::{Fetching, Observation, Telemetry, unix_now},
-    trend::{ChartSpan, UploadDays},
+    trend::{ChartSpan, Received, UploadDays},
 };
 
 mod batch;
@@ -1343,6 +1343,12 @@ impl Engine {
 
     pub fn minutes(&self, hash: &str) -> Vec<u64> {
         self.shared.telemetry.lock().minutes(hash)
+    }
+
+    /// What the torrent received lately: by the minute, the hour and the quarter of a day.
+    pub fn received(&self, hash: &str) -> Received {
+        let since = self.shared.seed(hash).map_or(0, |s| s.added_unix);
+        self.shared.telemetry.lock().received(hash, since)
     }
 
     /// What the torrent uploaded by the quarter of a day, a month back.

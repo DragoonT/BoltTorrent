@@ -90,6 +90,8 @@ pub trait Backend: Send + Sync + 'static {
     /// Bytes the torrent uploaded in each of the last 30 minutes, oldest first (30 values; the
     /// last is the current minute so far).
     fn minutes(&self, hash: &str) -> Call<Vec<u64>>;
+    /// What a download received by the minute, the hour and the quarter of a day.
+    fn received(&self, hash: &str) -> Call<Received>;
     /// The torrent's upload by the quarter of a day, a month back.
     fn upload_days(&self, hash: &str) -> Call<UploadDays>;
 

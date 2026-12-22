@@ -69,4 +69,4 @@ pub use store::{
     AirHour, Category, DailyArchive, DayHours, DayPeak, DayTotals, EncryptionMode, EngineSettings,
     FilePriority, Kind, PauseReason, SpeedMode, TrackerEntry, UpDown,
 };
-pub use trend::{ChartSpan, UploadDays};
+pub use trend::{ChartSpan, Received, UploadDays};

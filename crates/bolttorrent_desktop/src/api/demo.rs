@@ -4018,6 +4018,10 @@ impl Backend for DemoBackend {
         })
     }
 
+    fn received(&self, hash: &str) -> Call<Received> {
+        self.now(|s| s.received(hash))
+    }
+
     fn upload_days(&self, hash: &str) -> Call<UploadDays> {
         self.now(|s| Ok(s.upload_days(hash)))
     }

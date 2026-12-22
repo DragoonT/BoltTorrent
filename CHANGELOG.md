@@ -21,6 +21,9 @@ items into the signed update file. -->
 
 ### Easier
 
+- The speed chart of a download shows the time before you opened its details too: the last half hour, day, week and
+  month. It opens on the shortest one with something in it, and there is no empty box any more.
+
 ### Fixed
 
 ## 2.6.0

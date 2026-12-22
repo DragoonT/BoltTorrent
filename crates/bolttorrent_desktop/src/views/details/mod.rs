@@ -6,6 +6,7 @@
 //! and refreshes it on the React window's timers while the tab stays open. It takes the focus
 //! when it opens and gives it back when it closes; Esc closes it (an open select first).
 
+mod chart;
 mod comment;
 mod copy_path;
 mod delete_files;
@@ -253,7 +254,10 @@ pub struct DetailsView {
     /// Its upload by the quarter of a day, a month back; asked for while the chart shows it.
     days: Option<UploadDays>,
     /// What the panel's chart shows: the half hour, the day, the week or the month.
-    chart: ChartSpan,
+    /// None: the shortest span with something in it.
+    chart: Option<ChartSpan>,
+    /// What the download received lately (`chart.rs`).
+    received: Option<crate::api::Received>,
     /// Always drawn as the pane, whatever the look: the details' own window (`views::popout`).
     pub always_docked: bool,
     /// That window is on screen (not minimized).
@@ -478,7 +482,8 @@ impl DetailsView {
             minutes: None,
             miles_open: false,
             days: None,
-            chart: ChartSpan::HalfHour,
+            chart: None,
+            received: None,
             always_docked: false,
             own_shown: true,
             seen: true,
@@ -738,6 +743,7 @@ impl DetailsView {
         self.own_open = Default::default();
         self.skip_blur = false;
         self.minutes = None;
+        self.received = None;
         self.days = None;
         self.moving = false;
         self.popup = None;
@@ -794,11 +800,21 @@ impl DetailsView {
                                     })
                             })
                             .unwrap_or(false);
-                        let mins = b.minutes(&hash).await;
-                        let long = |this: &mut Self| {
-                            matches!(this.chart, ChartSpan::Week | ChartSpan::Month)
+                        let fetches = this
+                            .update(cx, |this, cx| {
+                                this.hash
+                                    .as_deref()
+                                    .and_then(|h| this.model.read(cx).torrent(h))
+                                    .is_some_and(|t| t.kind == Kind::Intake && !t.finished)
+                            })
+                            .unwrap_or(false);
+                        let (mins, received) = if fetches {
+                            (None, b.received(&hash).await.ok())
+                        } else {
+                            (b.minutes(&hash).await.ok(), None)
                         };
-                        let days = if this.update(cx, |this, _| long(this)).unwrap_or(false) {
+                        let long = this.update(cx, |this, _| this.wants_days()).unwrap_or(false);
+                        let days = if long && !fetches {
                             b.upload_days(&hash).await.ok()
                         } else {
                             None
@@ -816,8 +832,11 @@ impl DetailsView {
                         let disk = ask_disk(&this, &b, cx).await;
                         let ok = this.update(cx, |this, cx| {
                             this.got_disk(disk);
-                            if let Ok(m) = mins {
-                                this.minutes = Some(m);
+                            if mins.is_some() {
+                                this.minutes = mins;
+                            }
+                            if received.is_some() {
+                                this.received = received;
                             }
                             if days.is_some() {
                                 this.days = days;

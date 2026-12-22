@@ -134,3 +134,21 @@ fn the_reason_of_a_slow_download_has_the_button_that_helps(cx: &mut TestAppConte
         assert!(w.drawn("why-plate") && !w.drawn("why-act"), "{look:?}");
     }
 }
+
+/// The chart of a download has the time before the click: the engine counts it, not the window.
+#[gpui_kit::test]
+fn a_downloads_chart_is_there_at_the_first_look(cx: &mut TestAppContext) {
+    let mut w = plain(cx, Look::Tablo);
+    overview(&mut w, "OpenStreetMap");
+    w.tick_until("the chart is drawn", |w| w.drawn("panel-bar-0"));
+    // Its other spans are there as well.
+    for (id, last) in [("panel-span-week", "panel-bar-27"), ("panel-span-day", "panel-bar-23")] {
+        w.click_at(id);
+        w.frames(1);
+        assert!(w.drawn(last), "{id}");
+    }
+    // One that waits in the queue has received nothing: no box with nothing in it.
+    overview(&mut w, "Fedora");
+    w.frames(2);
+    assert!(!w.drawn("panel-chart-says") && !w.drawn("panel-bar-0"));
+}

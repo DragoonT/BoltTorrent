@@ -10,7 +10,7 @@ use bolttorrent_core::{
     AdapterRow, AddRequest, Batch, Category, ChartSpan, CreateRequest, Created, DailyArchive,
     DayTotals, DeletedFiles, EncryptionMode, EngineOptions, Event, FileDeletion, FilePriority,
     FileRow, History, Kind, PeerDetail, Preview, SessionStats, Snapshot, Source, SpeedMode,
-    TorrentInfo, TorrentMeta, TrackerListRow, UploadDays, WindowShare,
+    Received, TorrentInfo, TorrentMeta, TrackerListRow, UploadDays, WindowShare,
 };
 
 use crate::{AppSettings, LogLine, Services, automation, sys};
@@ -44,6 +44,10 @@ impl Services {
 
     pub fn upload_days(&self, hash: &str) -> UploadDays {
         self.state.engine.upload_days(hash)
+    }
+
+    pub fn received(&self, hash: &str) -> Received {
+        self.state.engine.received(hash)
     }
 
     pub fn minutes(&self, hash: &str) -> Vec<u64> {

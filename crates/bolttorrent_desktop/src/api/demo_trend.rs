@@ -9,7 +9,7 @@ use bolttorrent_core::trend::{Moved, Part, Trend};
 use chrono::{Datelike as _, Timelike as _};
 
 use super::{MB, Rng, SPAN, Scenario, State};
-use crate::api::{ChartSpan, History, Kind, StateName, UploadDays, WindowShare};
+use crate::api::{ChartSpan, History, Kind, Received, StateName, UploadDays, WindowShare};
 
 const HOUR: u64 = 3600;
 const DAY: u64 = 86_400;
@@ -293,6 +293,27 @@ impl State {
 
     pub(super) fn long_window(&self, span: ChartSpan, from: u64, to: u64) -> Vec<WindowShare> {
         self.trend.window(span, from, to)
+    }
+
+    /// What a download received, no more than it has: the made-up past does not know how much of
+    /// it is here.
+    pub(super) fn received(&self, hash: &str) -> anyhow::Result<Received> {
+        let t = self.torrents.iter().find(|t| t.t.info_hash == hash);
+        let t = t.ok_or_else(|| anyhow::anyhow!("Torrent not found"))?;
+        let mut r = self.trend.received(hash, t.t.added_unix, self.hist.end_unix);
+        r.minutes = vec![0; 30];
+        for (age, v) in t.hist.down.iter().rev().take(SPAN).enumerate() {
+            r.minutes[29 - age / 60] += *v as u64;
+        }
+        for v in [&mut r.minutes, &mut r.hours, &mut r.days.quarters] {
+            let mut left = t.t.downloaded_bytes;
+            for x in v.iter_mut().rev() {
+                *x = (*x).min(left);
+                left -= *x;
+            }
+        }
+        r.at_least = false;
+        Ok(r)
     }
 
     pub(super) fn upload_days(&self, hash: &str) -> UploadDays {

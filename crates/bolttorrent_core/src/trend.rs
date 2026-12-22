@@ -152,6 +152,21 @@ pub struct UploadDays {
     pub since_unix: Option<u64>,
 }
 
+/// What a torrent received lately (`Engine::received`): read from what the chart remembers
+/// anyway, so nothing is kept for it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Received {
+    /// Each of the last 30 minutes, oldest first; the last runs now.
+    pub minutes: Vec<u64>,
+    /// Each of the last 24 clock hours; the last is this one so far.
+    pub hours: Vec<u64>,
+    /// By the quarter of a day, a month back.
+    pub days: UploadDays,
+    /// It got more than is counted here: a finished step names only the downloads that got the
+    /// most, and in some of them this one was not among those.
+    pub at_least: bool,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Share {
     who: u32,
@@ -573,6 +588,52 @@ impl Trend {
             }
         }
         UploadDays { quarters, end, since_unix: self.days_since }
+    }
+
+    /// What the torrent received since `since` (when it was added: before that it had another
+    /// life): by the hour of the last day, by the quarter of a day of the last month. The minutes
+    /// are the caller's.
+    pub fn received(&self, info_hash: &str, since: u64, now: u64) -> Received {
+        let who = self.index.get(info_hash).copied();
+        let mut out = Received { hours: vec![0; 24], ..Received::default() };
+        let mut steps = |step: u64, mut take: Box<dyn FnMut(u64, u64) + '_>| {
+            let Some(tier) = self.tier(step) else { return };
+            for s in tier.steps.iter().filter(|s| s.at + step > since && s.at <= now) {
+                let got = match &tier.open {
+                    Some((at, open)) if *at == s.at => who.and_then(|w| open.get(&w)),
+                    _ => {
+                        let mine = s.shares.iter().find(|x| Some(x.who) == who);
+                        let named = s.shares.iter().filter(|x| {
+                            x.down > 0 && self.who.get(x.who as usize).is_some_and(|k| !k.air)
+                        });
+                        out.at_least |= mine.is_none() && named.count() >= DOWN_KEPT;
+                        mine
+                    }
+                };
+                if let Some(share) = got.filter(|x| x.down > 0) {
+                    take(s.at, share.down);
+                }
+            }
+        };
+        let this_hour = now / 3600;
+        steps(60, Box::new(|at, down| {
+            let age = this_hour.saturating_sub(at / 3600) as usize;
+            if let Some(i) = 23usize.checked_sub(age) {
+                out.hours[i] = out.hours[i].saturating_add(down);
+            }
+        }));
+        let end = now.saturating_add_signed(offset_at(now)) / QUARTER;
+        let mut quarters = vec![0u64; QUARTERS_KEPT];
+        steps(3600, Box::new(|at, down| {
+            let q = at.saturating_add_signed(offset_at(at)) / QUARTER;
+            let age = end.saturating_sub(q) as usize;
+            if let Some(i) = (QUARTERS_KEPT - 1).checked_sub(age) {
+                quarters[i] = quarters[i].saturating_add(down);
+            }
+        }));
+        let since_unix = self.tier(3600).and_then(|t| t.steps.front()).map(|s| s.at);
+        out.days = UploadDays { quarters, end, since_unix };
+        out
     }
 
     /// The torrent left the list: added again, it begins anew.
