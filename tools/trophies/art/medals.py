@@ -147,7 +147,7 @@ class Medal:
     def enamel(self, r, turn=45, studs=(), seal=True, pops=None):
         """The sunk field in the middle, with rays that go slowly round in it. `studs` are the small signs on it, `pops`
         the frames they jump out at."""
-        t, mat, c, tint = self.t, self.mat, self.c, TINT[self.mat]
+        mat, c, tint = self.mat, self.c, TINT[self.mat]
         f = self.face
         inner = ell(*c, r)
         f.fill(inner, lin(*diag(inner.bbox(), 238), *[mix(x, mat.lo, 0.5) for x in mat.fill]))
