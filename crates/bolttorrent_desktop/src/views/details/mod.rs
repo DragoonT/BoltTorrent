@@ -266,8 +266,6 @@ pub struct DetailsView {
     renaming: Option<rename::Renaming>,
     /// Why the download is slow, as the overview says it (`why_plate.rs`).
     why: why_plate::Cause,
-    /// Last panel tab switch came from keyboard ←/→ (keep 0ms instant).
-    panel_tab_kbd: bool,
 }
 
 fn unix_now() -> u64 {
@@ -487,7 +485,6 @@ impl DetailsView {
             extra: Default::default(),
             renaming: None,
             why: Default::default(),
-            panel_tab_kbd: false,
         }
     }
 
