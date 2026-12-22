@@ -137,7 +137,7 @@ html:not([data-theme="night"]) .mark::before { display: none; }
 .head nav a[aria-current] { color: var(--on-lemon); }
 .head .head-get { background: var(--solid); color: var(--on-solid); font-weight: 500; margin-right: -1px; border: 0; justify-content: space-between; transition: background-color .14s, color .14s; }
 .head .head-get small { font-size: 1em; font-weight: 400; color: var(--on-solid-2); }
-.head .head-get:hover, .head .head-get:hover small, .head .head-get[aria-current] { background: var(--lemon); color: var(--on-lemon); }
+.head .head-get:hover, .head .head-get:hover small, .head .head-get[aria-current], .head .head-get[aria-current] small { background: var(--lemon); color: var(--on-lemon); }
 .tools { display: grid; grid-template-columns: repeat(3, 1fr); }
 .tools button { position: relative; display: grid; place-items: center; transition: background-color .14s; }
 .tools button + button { border-left: 1px solid var(--line); }
