@@ -49,6 +49,9 @@ No tile, field or button has a sharp corner; edges are sharp only in the isometr
 h1 5.5rem (-.045em), h2 3.5rem, h3 1.375rem, `.lead` 1.5rem, body 1.0625rem, `.note` .9375rem. Nothing smaller than 14 px.
 `.huge` for one enormous word or number on a page. `code` is the system's monospace, only for paths, commands and hashes.
 Inside the drawn window stands Inter, as in the program.
+Overused Grotesk has the letters of English, Portuguese and Hungarian. The Russian pages are set in Inter at 92%, which gives small letters of the same
+height, with Inter Display for the large lines; Chinese is the reader's own system font, with Overused Grotesk for Latin letters and digits. What a
+language needs besides, smaller headings or wider lines, stands in `src/styles/langs.css` and nowhere else.
 `1rem` is the unit of the sheet: it grows with the window (16 px at 1440 x 900), so drawings and space keep their proportions. On a phone it is 16 px.
 
 ## Grid
@@ -94,6 +97,10 @@ A running simulation is the visitor's own (they started it), and stops off the s
 Plain English, sentence case, no em or en dashes, short sentences, curly apostrophes. Say what it does, not how wonderful it is.
 Every fact and number comes from README, CHANGELOG, `docs/releases` or the program's source. VPN seeding is an extra and is introduced as one.
 The 19 secret awards are never named, described or shown, only the covered cup. A joke is welcome when it is dry and true.
+
+In the other languages the same voice, written anew and not word by word. The Russian pages call everything on the program's screen by the program's own
+Russian names. Portuguese, Chinese and Hungarian leave those names in English, because the reader sees them in English.
+Nobody is sent to another language by himself: the globe in the head says once, quietly, that the page exists in the language of the browser.
 
 ## Works for everybody
 
