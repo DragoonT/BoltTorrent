@@ -79,6 +79,8 @@ mod delete_files;
 mod fit;
 /// The polish of 22 December 2026: what all windows share.
 mod polish_feel;
+/// Polish of 2026-12-22: Settings' search, moves, states with a way out.
+mod polish_settings;
 
 /// The text boxes made so far, in the order they were made.
 #[derive(Clone, Default)]
