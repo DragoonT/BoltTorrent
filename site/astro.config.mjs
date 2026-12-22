@@ -19,6 +19,18 @@ const order = async (/** @type {URL} */ dir) => {
   }
 };
 
+/** Tells the browser at once about every file the scripts of a page are made of. Without it each is found only after the one that asks for it has come, and over a slow line the page stands undrawn for seconds. */
+const ahead = async (/** @type {URL} */ dir) => {
+  /** @type {Map<string, string[]>} */ const asks = new Map();
+  for (const f of await readdir(new URL('_astro/', dir))) if (f.endsWith('.js')) asks.set(f, [...(await readFile(new URL(`_astro/${f}`, dir), 'utf8')).matchAll(/(?:from|import)\s*["']\.\/([\w.~-]+\.js)["']/g)].map((m) => m[1]));
+  for (const f of await readdir(dir, { recursive: true })) {
+    if (!f.endsWith('.html')) continue;
+    const at = new URL(f.replaceAll('\\', '/'), dir), html = await readFile(at, 'utf8'), own = [...html.matchAll(/<script type="module" src="([^"]*\/_astro\/)([^"]+)"/g)], all = new Set(own.map((m) => m[2]));
+    for (const one of all) for (const next of asks.get(one) ?? []) all.add(next); // a set goes on through what is added to it
+    if (own.length) await writeFile(at, html.replace('</head>', () => `${[...all].map((one) => `<link rel="modulepreload" href="${own[0][1]}${one}">`).join('')}</head>`));
+  }
+};
+
 /** Puts the folder of the host before every address in the finished files that starts at the root. Scripts do it themselves: src/i18n/base.ts. */
 const move = async (/** @type {URL} */ dir) => {
   const root = `(?!/|${base.slice(1)}/)`, own = new RegExp(`${site.replaceAll('.', '\\.')}/${root}`, 'g');
@@ -41,6 +53,7 @@ export default defineConfig({
     // The program speaks English and Russian, so the drawn windows are needed in these two only.
     { name: 'windows', hooks: { 'astro:build:done': async ({ dir }) => { for (const l of ['pt', 'zh', 'hu']) await rm(new URL(`${l}/window/`, dir), { recursive: true, force: true }); } } },
     { name: 'styles', hooks: { 'astro:build:done': ({ dir }) => order(dir) } },
+    { name: 'ahead', hooks: { 'astro:build:done': ({ dir }) => ahead(dir) } },
     ...(base ? [{ name: 'folder', hooks: { 'astro:build:done': (/** @type {{ dir: URL }} */ { dir }) => move(dir) } }] : []),
   ],
   prefetch: { prefetchAll: true, defaultStrategy: 'hover' },

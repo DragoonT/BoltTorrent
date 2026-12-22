@@ -2,6 +2,10 @@
 .tour { position: relative; }
 .stage { position: sticky; top: var(--head); height: calc(100svh - var(--head)); overflow: clip; }
 .view, .under, .over { position: absolute; inset: 0; }
+/* Until the script has laid the cover out, only its words are there. The height is what tour.ts will give it, so nothing jumps when it does. */
+.js .tour { height: calc(5.23 * (100svh - var(--head))); }
+.js .view { transition: opacity .24s; } .js .stage:not(.laid) .view { opacity: 0; }
+.js .stage:not(.laid) :is(.col, .parts) { visibility: hidden; }
 .under, .over { pointer-events: none; }
 .under .plate, .over .bolt { pointer-events: none; }
 .apart .under .plate, .apart .over .bolt { pointer-events: auto; cursor: pointer; }
@@ -118,7 +122,7 @@
 .fly .f-thin { stroke-width: .7; }
 
 /* Without motion the pieces stand as they are at the end: no long scroll, and on a phone all three steps one below the other */
-@media (prefers-reduced-motion: reduce) { .pieces { height: auto !important; } }
+@media (prefers-reduced-motion: reduce) { .pieces { height: auto !important; } .js .tour { height: calc(4.33 * (100svh - var(--head))); } }
 
 /* Through the VPN or not at all */
 .ways { padding: 5rem 0 5rem; }
@@ -170,6 +174,10 @@
 @media (max-width: 1240px) and (min-width: 861px) {
   .cups li a { grid-template-columns: 1fr; grid-template-rows: auto; } .cups .film { grid-row: 1; width: 8.5rem; } .cups b { grid-row: 2; margin-top: .5rem; }
 }
+/* No script at all: the words, then the window as it is, then what it tells */
+html:not(.js) .stage { position: static; height: auto; display: flex; flex-direction: column; } html:not(.js) .hero { order: -1; } html:not(.js) :is(.under, .over, .parts, .notes, .cut, .glass .win:not(.on)) { display: none; }
+html:not(.js) :is(.hero, .view, .tour-win, .col) { position: relative; inset: auto; width: auto; height: auto; } html:not(.js) .hero { gap: 3rem; } html:not(.js) .tour-win { aspect-ratio: 1682 / 1054; margin: 0 var(--m); border-radius: 14px; box-shadow: var(--high); }
+html:not(.js) .col { max-width: 46rem; padding: 3rem calc(var(--m) + var(--pad)) 5rem; }
 /* A phone: the window above, the words below it */
 @media (max-width: 860px) {
   .hero { padding: 1.25rem calc(var(--m) + var(--pad)) 0; justify-content: flex-start; bottom: auto; }
