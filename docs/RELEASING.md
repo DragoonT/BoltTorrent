@@ -66,7 +66,9 @@ is new should be seen in about two screens.
 - **Pictures.** `tools\release-art\<version>\media.psd1` lists what to photograph and film in the demo window;
   `cards.html` beside it lays the pictures out, one `<section class="card">` each. Start from the last version's two files:
   keep the way a card is written, make new cards. GitHub shows a card about 400 px wide, so show a small part of the window,
-  close up; use a film where something changes when you press it.
+  close up.
+- **Films.** The version's main feature, and any other one that a film explains better than a picture, is a film made of
+  pieces (below): one to three in a version. The rest are pictures or short films of the window, where people see what to press.
 
 ```powershell
 tools\release-media.ps1 -Version 2.5.0                        # photographs, films, draws: docs\media\releases\2.5.0
@@ -74,8 +76,42 @@ tools\release-media.ps1 -Version 2.5.0 -Reuse -Only cover     # draws again with
 tools\release-notes.ps1 -Version 2.5.0 -Out notes.md          # the release page as it will be
 ```
 
-Nothing appears on screen. Look at every picture before committing. Films are WebP, a third of a GIF's weight; a version
-should stay under 3 MB. Pictures of the Mac's window come from a Mac (`tools/mac/shots.sh` with the version's `mac-views`).
+Nothing appears on screen. Look at every picture before committing. Films are WebP, a third of a GIF's weight. The pictures
+and films of the window stay under 3 MB together, and a version with its films made of pieces under 6 MB. Pictures of the Mac's window come from a Mac (`tools/mac/shots.sh` with the version's `mac-views`).
+
+### Films made of pieces
+
+A torrent is made of pieces, and so are these films: lemon tiles on ink that lie on a table seen from above. All versions share
+this one style, so a release is known at a glance; what happens to the tiles is new each time. The language:
+
+| On the table | Means |
+|---|---|
+| a lemon tile | a piece that is here |
+| an outline | a piece that is not here, or not any more |
+| a white tile in the air | a piece on its way, coming or going |
+| a red tile | a piece being deleted, or a wrong one |
+| words lying on the table | names and sizes, as the app writes them |
+
+They are calm. Each one is told in the same four steps, in 6 to 7 seconds:
+
+1. close over the thing the feature is about, the camera still;
+2. one card of the app, in the app's own words and with its own buttons, and one click;
+3. the pieces do what the feature does, in one wave;
+4. the camera draws back once, slowly, and two short lines say it: "Delete one. / Seed the rest."
+
+No flashes, no shaking, no explosions, no second camera move, nothing that spins or bounces. One thing moves at a time. The last
+picture must be understood at 400 px without having seen the rest, and the end runs into the beginning. Numbers on the
+table are true: the tiles of a file are as many as its size asks for. A film weighs 1.5 to 2.5 MB; what costs most is a moving
+camera, because then every tile changes in every frame, so between its two moves the camera does not drift.
+
+Start from `tools/release-art/films/delete.html` (or `rename.html`, for something small): copy it to
+`tools/release-art/<version>/<name>.film.html` and put `../films/` before `film.css`, `film.js` and `pieces.js`. `release-media.ps1`
+draws it with the pictures; `release.ps1` stops when a version has none.
+
+```powershell
+py -3.12 tools\release-art\film.py 2.7.0\cache.film.html --at 0,1500,2500,4700      # moments on one sheet, and whether the loop closes
+py -3.12 tools\release-art\film.py 2.7.0 --out docs\media\releases\2.7.0           # the films of a version
+```
 
 The text of a published release can still be changed (`gh release edit v2.5.0 --notes-file notes.md`). When the pictures came after
 the tag, give `-Ref` the commit that has them.
