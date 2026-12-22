@@ -35,7 +35,7 @@ const MAC: &str = "crates/bolttorrent_desktop/src/mac_texts.rs";
 const NOT_TEXTS: [&str; 2] = ["views/settings/sayings.rs", "bolttorrent_lang/src/meanings.rs"];
 
 /// Files with lists of words to search by: only what they give to `L` and the like is a text.
-const WORD_LISTS: [&str; 2] = ["views/list/query.rs", "src/rss_match.rs"];
+const WORD_LISTS: [&str; 3] = ["views/list/query.rs", "src/rss_match.rs", "desktop/src/text_match.rs"];
 
 /// The functions that take an English text and its Russian one.
 const TAKES: [&str; 3] = ["L", "tr", "localize"];
@@ -382,11 +382,18 @@ fn literal(tokens: &[TokenTree]) -> Option<String> {
     }
 }
 
-/// `["peer", "peers"]`, also behind a `&`.
+/// `["peer", "peers"]`, and `["the same"; 2]`.
 fn list(t: &TokenTree) -> Option<Vec<String>> {
     let TokenTree::Group(g) = t else { return None };
     if g.delimiter() != Delimiter::Bracket {
         return None;
+    }
+    let all: Vec<TokenTree> = g.stream().into_iter().collect();
+    if let [text, sign, TokenTree::Literal(n)] = all.as_slice()
+        && is(Some(sign), ';')
+    {
+        let one = literal(std::slice::from_ref(text))?;
+        return Some(vec![one; n.to_string().parse().ok()?]);
     }
     let parts = split(g.stream());
     let parts = parts.iter().filter(|p| !p.is_empty());
@@ -458,6 +465,8 @@ mod tests {
                 let s = Lf!("{n} of {total}, {kind}", "{n} из {total} {ru_word} {more}", kind = L("new", "новых"));
                 count(n, ["peer", "peers"], ["пир", "пира", "пиров"]);
                 plural(n, ["is", "are"], ["", "", ""]);
+                plural(n, ["lost"; 2], ["пропал", "пропали", "пропали"]);
+                plural(n, [""; 2], [""; 3]);
                 plural(n, ["", ""], ["раз", "раза", "раз"]);
                 self.L("no", "нет-нет");
             }
@@ -476,6 +485,7 @@ mod tests {
             ("new", None),
             ("peer", Some("peers")),
             ("is", Some("are")),
+            ("lost", Some("lost")),
             ("no", None),
             ("Dark \"one\"", None),
             ("After", None),
@@ -483,7 +493,7 @@ mod tests {
         assert_eq!(said, want);
         assert_eq!(all[0].hint.as_deref(), Some("The button of the dialog."));
         assert_eq!(all[1].also, ["more"]);
-        assert!(all[4].ru.is_empty() && all[6].ru == ["Тёмная\u{a0}тема"]);
+        assert!(all[4].ru.is_empty() && all[7].ru == ["Тёмная\u{a0}тема"]);
     }
 
     /// `L(en, ru)` with texts that come from elsewhere: a table of literal pairs is read, a pair put

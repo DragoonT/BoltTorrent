@@ -4687,6 +4687,7 @@ msgstr[1] "noites"
 #: crates/bolttorrent_desktop/src/views/dialogs/gate/several.rs
 #: crates/bolttorrent_desktop/src/views/dialogs/logs_events.rs
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file/words.rs
+#: crates/bolttorrent_desktop/src/views/dialogs/space/moving.rs
 #: crates/bolttorrent_desktop/src/views/dialogs/space.rs
 #: crates/bolttorrent_desktop/src/views/drop_halves.rs
 #: crates/bolttorrent_desktop/src/views/palette.rs
@@ -10884,21 +10885,23 @@ msgid_plural "have not reached their share limit yet"
 msgstr[0] "ainda não atingiu o limite de compartilhamento"
 msgstr[1] "ainda não atingiram o limite de compartilhamento"
 
-#. Russian: и
-#: crates/bolttorrent_desktop/src/views/dialogs/space/facts.rs
-msgid "and"
-msgstr "e mais"
-
-#. Russian: Она
-#: crates/bolttorrent_desktop/src/views/dialogs/space/facts.rs
-msgid "It"
-msgstr "Ele"
-
-#. Russian: Из них {n} {a} {and} {m} {b}.
+#. Russian: Она {a} и {b}.
 #: crates/bolttorrent_desktop/src/views/dialogs/space/facts.rs
 #, python-brace-format
-msgid "{n} of them {a} {and} {m} {b}."
-msgstr "{n} deles {a} {and} {m} {b}."
+msgid "It {a} and {b}."
+msgstr "Ele {a} e {b}."
+
+#. Russian: Она {a}.
+#: crates/bolttorrent_desktop/src/views/dialogs/space/facts.rs
+#, python-brace-format
+msgid "It {a}."
+msgstr "Ele {a}."
+
+#. Russian: Из них {n} {a} и {m} {b}.
+#: crates/bolttorrent_desktop/src/views/dialogs/space/facts.rs
+#, python-brace-format
+msgid "{n} of them {a} and {m} {b}."
+msgstr "{n} deles {a} e {m} {b}."
 
 #. Russian: Из них {n} {a}.
 #: crates/bolttorrent_desktop/src/views/dialogs/space/facts.rs
@@ -11169,6 +11172,13 @@ msgstr[1] "arquivos"
 msgid "All {total} {files} are checked by their hashes"
 msgstr "Os {total} {files} foram conferidos pelos hashes"
 
+#. Russian: проверен по хэшам, проверены по хэшам, проверены по хэшам
+#: crates/bolttorrent_desktop/src/views/dialogs/use_folder.rs
+msgid "checked by their hashes"
+msgid_plural "checked by their hashes"
+msgstr[0] "verificado pelo hash"
+msgstr[1] "verificados pelo hash"
+
 #. Russian: частично
 #: crates/bolttorrent_desktop/src/views/dialogs/use_folder.rs
 msgid "only in part"
@@ -11185,6 +11195,13 @@ msgid "does not match"
 msgid_plural "do not match"
 msgstr[0] "não confere"
 msgstr[1] "não conferem"
+
+#. Russian: не читается, не читаются, не читаются
+#: crates/bolttorrent_desktop/src/views/dialogs/use_folder.rs
+msgid "cannot be read"
+msgid_plural "cannot be read"
+msgstr[0] "não pode ser lido"
+msgstr[1] "não podem ser lidos"
 
 #. Russian: Найдено {found} {of_files}
 #: crates/bolttorrent_desktop/src/views/dialogs/use_folder.rs
@@ -21964,7 +21981,6 @@ msgid "Hours"
 msgstr "Horários"
 
 #. Russian: Дни
-#. Russian: Днях
 #: crates/bolttorrent_desktop/src/views/settings/speed.rs
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file/names.rs
 msgid "Days"
@@ -23313,7 +23329,6 @@ msgstr "{by} menor que {than}"
 
 #. Russian: ничего
 #: crates/bolttorrent_desktop/src/views/stats/data.rs
-#: crates/bolttorrent_desktop/src/views/stats/month.rs
 msgid "nothing"
 msgstr "nada"
 
@@ -23563,6 +23578,20 @@ msgstr "cópias completas"
 #: crates/bolttorrent_desktop/src/views/stats/month.rs
 msgid " by this day"
 msgstr " até este dia"
+
+#. What the month before had, when nothing was there: "nothing in March".
+#. Russian: {than} ничего
+#: crates/bolttorrent_desktop/src/views/stats/month.rs
+#, python-brace-format
+msgid "nothing {than}"
+msgstr "nada {than}"
+
+#. What the month before had: "41 GB in March".
+#. Russian: {than} {size}
+#: crates/bolttorrent_desktop/src/views/stats/month.rs
+#, python-brace-format
+msgid "{size} {than}"
+msgstr "{size} {than}"
 
 #. Russian: это
 #: crates/bolttorrent_desktop/src/views/stats/month.rs
@@ -24323,6 +24352,13 @@ msgstr "a versão que você tem agora"
 #: crates/bolttorrent_desktop/src/views/update/news.rs
 msgid "This version on GitHub"
 msgstr "Esta versão no GitHub"
+
+#. A day with the whole name of its month and the year: "27 November 2026".
+#. Russian: {day} {year}
+#: crates/bolttorrent_desktop/src/views/update/page.rs
+#, python-brace-format
+msgid "{day} {year}"
+msgstr "{day} de {year}"
 
 #. Russian: Посмотреть крупнее
 #: crates/bolttorrent_desktop/src/views/update/page.rs
@@ -25936,17 +25972,6 @@ msgstr "O BoltTorrent ainda está iniciando ou fechando. Talvez esteja concluind
 msgid "Stats"
 msgstr "Estatísticas"
 
-#. Russian: йцукенгшщзхъфывапролджэячсмитьбюё
-#: crates/bolttorrent_desktop/src/text_match.rs
-msgid "qwertyuiop[]asdfghjkl;'zxcvbnm,.`"
-msgstr "qwertyuiop[]asdfghjkl;'zxcvbnm,.`"
-
-#. Russian: ЙЦУКЕНГШЩЗХЪФЫВАПРОЛДЖЭЯЧСМИТЬБЮЁ
-#: crates/bolttorrent_desktop/src/text_match.rs
-#, python-brace-format
-msgid "QWERTYUIOP{}ASDFGHJKL:\"ZXCVBNM<>~"
-msgstr "QWERTYUIOP{}ASDFGHJKL:\"ZXCVBNM<>~"
-
 #. Russian: Ночь
 #: crates/bolttorrent_desktop/src/theme.rs
 msgid "Night"
@@ -27094,12 +27119,11 @@ msgid "Keep installing"
 msgstr "Continuar instalando"
 
 #. Russian: Уберём
-#. Russian: Убрано
 #: crates/bolttorrent_setup/src/ui/screens/progress.rs
 #: crates/bolttorrent_setup/src/ui/screens/uninstall.rs
-#: crates/bolttorrent_desktop/src/present.rs
+msgctxt "a heading over what will be taken away"
 msgid "Removed"
-msgstr "Removido"
+msgstr "Será removido"
 
 #. Russian: {seeds}, настройки и журнал
 #: crates/bolttorrent_setup/src/ui/screens/uninstall.rs
@@ -30410,6 +30434,11 @@ msgstr "{given}: agora é {name}"
 msgid "Sent {b} in {d}{peers}"
 msgstr "Enviados {b} em {d}{peers}"
 
+#. Russian: Убрано
+#: crates/bolttorrent_desktop/src/present.rs
+msgid "Removed"
+msgstr "Removido"
+
 #. Russian: Предел достигнут: время раздачи
 #: crates/bolttorrent_desktop/src/present.rs
 msgid "Limit reached: seeding time"
@@ -30750,6 +30779,12 @@ msgstr "Excluir em qualquer caso"
 msgctxt "both kinds of traffic together"
 msgid "Both"
 msgstr "Ambas"
+
+#. Russian: Днях
+#: crates/bolttorrent_desktop/src/views/dialogs/settings_file/names.rs
+msgctxt "a unit of time beside a number: 30 days"
+msgid "Days"
+msgstr "Dias"
 
 #. Russian: Месяцах
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file/names.rs
@@ -31148,3 +31183,15 @@ msgstr "URL"
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Wrong user name or password"
 msgstr "Nome de usuário ou senha incorretos"
+
+#~ msgid "and"
+#~ msgstr "e mais"
+
+#~ msgid "It"
+#~ msgstr "Ele"
+
+#~ msgid "qwertyuiop[]asdfghjkl;'zxcvbnm,.`"
+#~ msgstr "qwertyuiop[]asdfghjkl;'zxcvbnm,.`"
+
+#~ msgid "QWERTYUIOP{}ASDFGHJKL:\"ZXCVBNM<>~"
+#~ msgstr "QWERTYUIOP{}ASDFGHJKL:\"ZXCVBNM<>~"

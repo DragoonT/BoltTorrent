@@ -413,20 +413,18 @@ fn against(p: Picked) -> Option<String> {
             "ещё не\u{a0}дошли до\u{a0}предела раздачи",
         ],
     );
-    let and = L("and", "и");
     let said = if p.n == 1 {
-        let it = L("It", "Она");
         match (private, owing) {
-            (Some(a), Some(b)) => format!("{it} {a} {and} {b}."),
-            (Some(a), None) | (None, Some(a)) => format!("{it} {a}."),
+            (Some(a), Some(b)) => Lf!("It {a} and {b}.", "Она {a} и {b}."),
+            (Some(a), None) | (None, Some(a)) => Lf!("It {a}.", "Она {a}."),
             (None, None) => return None,
         }
     } else {
         let (n, m) = (p.private, p.owing);
         match (private, owing) {
             (Some(a), Some(b)) => Lf!(
-                "{n} of them {a} {and} {m} {b}.",
-                "Из них {n} {a} {and} {m} {b}.",
+                "{n} of them {a} and {m} {b}.",
+                "Из них {n} {a} и {m} {b}.",
             ),
             (Some(a), None) => Lf!("{n} of them {a}.", "Из них {n} {a}."),
             (None, Some(b)) => Lf!("{m} of them {b}.", "Из них {m} {b}."),

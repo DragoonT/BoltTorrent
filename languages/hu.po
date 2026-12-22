@@ -2660,7 +2660,7 @@ msgstr "Még szünetel, ahogy hagytad: {n}"
 msgid "Resume them too"
 msgstr "Ezek folytatása is"
 
-#. Russian: «{name}»:
+#. Russian: «{name}»: 
 #: crates/bolttorrent_desktop/src/views/list/actions.rs
 #, python-brace-format
 msgid "“{name}”: "
@@ -4687,6 +4687,7 @@ msgstr[1] "éjszaka"
 #: crates/bolttorrent_desktop/src/views/dialogs/gate/several.rs
 #: crates/bolttorrent_desktop/src/views/dialogs/logs_events.rs
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file/words.rs
+#: crates/bolttorrent_desktop/src/views/dialogs/space/moving.rs
 #: crates/bolttorrent_desktop/src/views/dialogs/space.rs
 #: crates/bolttorrent_desktop/src/views/drop_halves.rs
 #: crates/bolttorrent_desktop/src/views/palette.rs
@@ -10884,21 +10885,23 @@ msgid_plural "have not reached their share limit yet"
 msgstr[0] "még nem érte el a megosztási korlátot"
 msgstr[1] "még nem érte el a megosztási korlátot"
 
-#. Russian: и
-#: crates/bolttorrent_desktop/src/views/dialogs/space/facts.rs
-msgid "and"
-msgstr "és"
-
-#. Russian: Она
-#: crates/bolttorrent_desktop/src/views/dialogs/space/facts.rs
-msgid "It"
-msgstr "Ez"
-
-#. Russian: Из них {n} {a} {and} {m} {b}.
+#. Russian: Она {a} и {b}.
 #: crates/bolttorrent_desktop/src/views/dialogs/space/facts.rs
 #, python-brace-format
-msgid "{n} of them {a} {and} {m} {b}."
-msgstr "Ebből {n} {a} {and} {m} {b}."
+msgid "It {a} and {b}."
+msgstr "Ez {a}, és {b}."
+
+#. Russian: Она {a}.
+#: crates/bolttorrent_desktop/src/views/dialogs/space/facts.rs
+#, python-brace-format
+msgid "It {a}."
+msgstr "Ez {a}."
+
+#. Russian: Из них {n} {a} и {m} {b}.
+#: crates/bolttorrent_desktop/src/views/dialogs/space/facts.rs
+#, python-brace-format
+msgid "{n} of them {a} and {m} {b}."
+msgstr "Ebből {n} {a}, és {m} {b}."
 
 #. Russian: Из них {n} {a}.
 #: crates/bolttorrent_desktop/src/views/dialogs/space/facts.rs
@@ -11169,6 +11172,13 @@ msgstr[1] "fájl"
 msgid "All {total} {files} are checked by their hashes"
 msgstr "Mind ellenőrizve a hashek alapján: {total} {files}"
 
+#. Russian: проверен по хэшам, проверены по хэшам, проверены по хэшам
+#: crates/bolttorrent_desktop/src/views/dialogs/use_folder.rs
+msgid "checked by their hashes"
+msgid_plural "checked by their hashes"
+msgstr[0] "hash alapján ellenőrizve"
+msgstr[1] "hash alapján ellenőrizve"
+
 #. Russian: частично
 #: crates/bolttorrent_desktop/src/views/dialogs/use_folder.rs
 msgid "only in part"
@@ -11185,6 +11195,13 @@ msgid "does not match"
 msgid_plural "do not match"
 msgstr[0] "nem egyezik"
 msgstr[1] "nem egyezik"
+
+#. Russian: не читается, не читаются, не читаются
+#: crates/bolttorrent_desktop/src/views/dialogs/use_folder.rs
+msgid "cannot be read"
+msgid_plural "cannot be read"
+msgstr[0] "nem olvasható"
+msgstr[1] "nem olvasható"
 
 #. Russian: Найдено {found} {of_files}
 #: crates/bolttorrent_desktop/src/views/dialogs/use_folder.rs
@@ -11243,13 +11260,13 @@ msgstr "Ezt a mappát használjuk?"
 msgid "Use this folder for {looks} torrents?"
 msgstr "Ezt a mappát használjuk {looks} torrenthez?"
 
-#. Russian: В {place}:
+#. Russian: В {place}: 
 #: crates/bolttorrent_desktop/src/views/dialogs/use_folder.rs
 #, python-brace-format
 msgid "In {place}: "
 msgstr "{place}: "
 
-#. Russian: «{name}» в {place}:
+#. Russian: «{name}» в {place}: 
 #: crates/bolttorrent_desktop/src/views/dialogs/use_folder.rs
 #, python-brace-format
 msgid "“{name}” in {place}: "
@@ -12016,7 +12033,7 @@ msgstr "kiderítjük, ki…"
 msgid ", up to {n}"
 msgstr ", max. {n}"
 
-#. Russian: больше всех —
+#. Russian: больше всех — 
 #: crates/bolttorrent_desktop/src/views/hero.rs
 msgid "most: "
 msgstr "legtöbb: "
@@ -21964,7 +21981,6 @@ msgid "Hours"
 msgstr "Órák"
 
 #. Russian: Дни
-#. Russian: Днях
 #: crates/bolttorrent_desktop/src/views/settings/speed.rs
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file/names.rs
 msgid "Days"
@@ -23313,7 +23329,6 @@ msgstr "−{by} ehhez képest: {than}"
 
 #. Russian: ничего
 #: crates/bolttorrent_desktop/src/views/stats/data.rs
-#: crates/bolttorrent_desktop/src/views/stats/month.rs
 msgid "nothing"
 msgstr "semmi"
 
@@ -23563,6 +23578,20 @@ msgstr "teljes példány"
 #: crates/bolttorrent_desktop/src/views/stats/month.rs
 msgid " by this day"
 msgstr " eddig a napig"
+
+#. What the month before had, when nothing was there: "nothing in March".
+#. Russian: {than} ничего
+#: crates/bolttorrent_desktop/src/views/stats/month.rs
+#, python-brace-format
+msgid "nothing {than}"
+msgstr "{than} semmi"
+
+#. What the month before had: "41 GB in March".
+#. Russian: {than} {size}
+#: crates/bolttorrent_desktop/src/views/stats/month.rs
+#, python-brace-format
+msgid "{size} {than}"
+msgstr "{than} {size}"
 
 #. Russian: это
 #: crates/bolttorrent_desktop/src/views/stats/month.rs
@@ -24324,6 +24353,13 @@ msgstr "ez a mostani verziód"
 msgid "This version on GitHub"
 msgstr "Ez a verzió a GitHubon"
 
+#. A day with the whole name of its month and the year: "27 November 2026".
+#. Russian: {day} {year}
+#: crates/bolttorrent_desktop/src/views/update/page.rs
+#, python-brace-format
+msgid "{day} {year}"
+msgstr "{year}. {day}"
+
 #. Russian: Посмотреть крупнее
 #: crates/bolttorrent_desktop/src/views/update/page.rs
 msgid "Watch it larger"
@@ -24688,7 +24724,7 @@ msgstr " ({time})"
 msgid " and is still gone"
 msgstr " és még nem jött vissza"
 
-#. Russian:  и
+#. Russian:  и 
 #: crates/bolttorrent_desktop/src/health.rs
 msgid " and "
 msgstr " és "
@@ -25936,17 +25972,6 @@ msgstr "A BoltTorrent még indul vagy bezárul. Lehet, hogy egy fájláthelyezé
 msgid "Stats"
 msgstr "Statisztika"
 
-#. Russian: йцукенгшщзхъфывапролджэячсмитьбюё
-#: crates/bolttorrent_desktop/src/text_match.rs
-msgid "qwertyuiop[]asdfghjkl;'zxcvbnm,.`"
-msgstr "qwertyuiop[]asdfghjkl;'zxcvbnm,.`"
-
-#. Russian: ЙЦУКЕНГШЩЗХЪФЫВАПРОЛДЖЭЯЧСМИТЬБЮЁ
-#: crates/bolttorrent_desktop/src/text_match.rs
-#, python-brace-format
-msgid "QWERTYUIOP{}ASDFGHJKL:\"ZXCVBNM<>~"
-msgstr "QWERTYUIOP{}ASDFGHJKL:\"ZXCVBNM<>~"
-
 #. Russian: Ночь
 #: crates/bolttorrent_desktop/src/theme.rs
 msgid "Night"
@@ -27094,12 +27119,11 @@ msgid "Keep installing"
 msgstr "Folytatás"
 
 #. Russian: Уберём
-#. Russian: Убрано
 #: crates/bolttorrent_setup/src/ui/screens/progress.rs
 #: crates/bolttorrent_setup/src/ui/screens/uninstall.rs
-#: crates/bolttorrent_desktop/src/present.rs
+msgctxt "a heading over what will be taken away"
 msgid "Removed"
-msgstr "Eltávolítva"
+msgstr "Eltávolítjuk"
 
 #. Russian: {seeds}, настройки и журнал
 #: crates/bolttorrent_setup/src/ui/screens/uninstall.rs
@@ -30203,52 +30227,52 @@ msgstr "Nem sikerült újra ellenőrizni a fájlokat"
 msgid "Not enough room in {folder}: {needed} needed, {free} free"
 msgstr "Nincs elég hely itt: {folder} (kell: {needed}, szabad: {free})"
 
-#. Russian: Не удалось прочитать
+#. Russian: Не удалось прочитать 
 #: crates/bolttorrent_desktop/src/present.rs
 msgid "Could not read "
 msgstr "Nem sikerült beolvasni: "
 
-#. Russian: Не удалось сохранить
+#. Russian: Не удалось сохранить 
 #: crates/bolttorrent_desktop/src/present.rs
 msgid "Could not save "
 msgstr "Nem sikerült menteni: "
 
-#. Russian: Не удалось создать
+#. Russian: Не удалось создать 
 #: crates/bolttorrent_desktop/src/present.rs
 msgid "Could not create "
 msgstr "Nem sikerült létrehozni: "
 
-#. Russian: Не удалось переместить
+#. Russian: Не удалось переместить 
 #: crates/bolttorrent_desktop/src/present.rs
 msgid "Could not move "
 msgstr "Nem sikerült áthelyezni: "
 
-#. Russian: Не удалось скопировать
+#. Russian: Не удалось скопировать 
 #: crates/bolttorrent_desktop/src/present.rs
 msgid "Could not copy "
 msgstr "Nem sikerült másolni: "
 
-#. Russian: Не удалось удалить
+#. Russian: Не удалось удалить 
 #: crates/bolttorrent_desktop/src/present.rs
 msgid "Could not delete "
 msgstr "Nem sikerült törölni: "
 
-#. Russian: Не удалось записать
+#. Russian: Не удалось записать 
 #: crates/bolttorrent_desktop/src/present.rs
 msgid "Could not write "
 msgstr "Nem sikerült kiírni: "
 
-#. Russian: Не удалось записать
+#. Russian: Не удалось записать 
 #: crates/bolttorrent_desktop/src/present.rs
 msgid "error writing to "
 msgstr "nem sikerült írni ide: "
 
-#. Russian: Не удалось проверить
+#. Russian: Не удалось проверить 
 #: crates/bolttorrent_desktop/src/present.rs
 msgid "Could not check "
 msgstr "Nem sikerült ellenőrizni: "
 
-#. Russian: Она уже раздаётся через VPN из
+#. Russian: Она уже раздаётся через VPN из 
 #: crates/bolttorrent_desktop/src/present.rs
 msgid "Air already seeds it from "
 msgstr "Az Air már seedeli innen: "
@@ -30263,12 +30287,12 @@ msgstr "Érvénytelen .torrent fájl"
 msgid "Could not open a free TCP and UDP port"
 msgstr "Nem sikerült szabad TCP- és UDP-portot nyitni"
 
-#. Russian: Не удалось открыть
+#. Russian: Не удалось открыть 
 #: crates/bolttorrent_desktop/src/present.rs
 msgid "Could not open "
 msgstr "Nem sikerült megnyitni: "
 
-#. Russian: Не удалён оригинал перенесённого файла
+#. Russian: Не удалён оригинал перенесённого файла 
 #: crates/bolttorrent_desktop/src/present.rs
 msgid "The original of a moved file stays at "
 msgstr "Egy áthelyezett fájl eredetije itt maradt: "
@@ -30409,6 +30433,11 @@ msgstr "{given}: most már {name}"
 #, python-brace-format
 msgid "Sent {b} in {d}{peers}"
 msgstr "{b} elküldve {d} alatt{peers}"
+
+#. Russian: Убрано
+#: crates/bolttorrent_desktop/src/present.rs
+msgid "Removed"
+msgstr "Eltávolítva"
 
 #. Russian: Предел достигнут: время раздачи
 #: crates/bolttorrent_desktop/src/present.rs
@@ -30750,6 +30779,12 @@ msgstr "Törlés mindenképp"
 msgctxt "both kinds of traffic together"
 msgid "Both"
 msgstr "Mindkettő"
+
+#. Russian: Днях
+#: crates/bolttorrent_desktop/src/views/dialogs/settings_file/names.rs
+msgctxt "a unit of time beside a number: 30 days"
+msgid "Days"
+msgstr "Nap"
 
 #. Russian: Месяцах
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file/names.rs
@@ -31148,3 +31183,15 @@ msgstr "URL"
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Wrong user name or password"
 msgstr "Hibás felhasználónév vagy jelszó"
+
+#~ msgid "and"
+#~ msgstr "és"
+
+#~ msgid "It"
+#~ msgstr "Ez"
+
+#~ msgid "qwertyuiop[]asdfghjkl;'zxcvbnm,.`"
+#~ msgstr "qwertyuiop[]asdfghjkl;'zxcvbnm,.`"
+
+#~ msgid "QWERTYUIOP{}ASDFGHJKL:\"ZXCVBNM<>~"
+#~ msgstr "QWERTYUIOP{}ASDFGHJKL:\"ZXCVBNM<>~"

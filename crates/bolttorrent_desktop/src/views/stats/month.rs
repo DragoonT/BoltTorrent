@@ -23,7 +23,7 @@ use bolttorrent_core::MonthGiven;
 use crate::{
     api::Torrent,
     format,
-    i18n::{L, Lc, Lf, Lang, lang, plural},
+    i18n::{L, Lc, Lf, plural},
     theme::{self, KeyStop as _},
     views::{dialogs::tip, tablo::{anim, meters::{self, Snap}}},
 };
@@ -261,12 +261,10 @@ impl Facts {
                 let (what, than) = change_than(share, &than);
                 (what, than, share >= 0.005)
             }
-            None if lang() == Lang::Ru => match was {
-                0 => (String::new(), format!("{than} ничего"), false),
-                was => (String::new(), format!("{than} {}", format::bytes(was)), false),
-            },
-            None if was == 0 => (L("nothing", "ничего").to_owned(), format!(" {than}"), false),
-            None => (String::new(), format!("{} {than}", format::bytes(was)), false),
+            // translators: What the month before had, when nothing was there: "nothing in March".
+            None if was == 0 => (String::new(), Lf!("nothing {than}", "{than} ничего"), false),
+            // translators: What the month before had: "41 GB in March".
+            None => (String::new(), Lf!("{size} {than}", "{than} {size}", size = format::bytes(was)), false),
         })
     }
 
@@ -675,7 +673,7 @@ mod tests {
     use crate::{
         api::DayTotal,
         format::parse_ymd,
-        i18n::{TEST_LOCK, set_lang},
+        i18n::{Lang, TEST_LOCK, set_lang},
     };
     use bolttorrent_core::{BestGiven, DailyArchive, DayHours};
 

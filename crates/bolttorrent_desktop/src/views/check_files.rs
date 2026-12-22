@@ -186,7 +186,7 @@ pub(crate) fn sentence(
     if let ([(_, f)], Some(name)) = (&done.files[..], only) {
         // «Серия 3.mkv: цел» reads as the line's hint does, without its first word.
         let words = found_words(f);
-        let words = words.split_once(": ").map_or(words.as_str(), |(_, rest)| rest);
+        let words = words.split_once(": ").or(words.split_once('：')).map_or(words.as_str(), |(_, rest)| rest);
         parts.push(match f.verdict() {
             FileVerdict::Unreadable => {
                 Lf!("“{name}” could not be read: {words}", "Не\u{a0}удалось прочитать «{name}»: {words}")

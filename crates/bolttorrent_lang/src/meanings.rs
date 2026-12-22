@@ -31,6 +31,8 @@ pub const MEANINGS: &[(&str, &str, &str)] = &[
     ("Install", "Установка", "a heading: the installation"),
     ("Uninstall", "Удаление", "a heading: the removal of the program"),
     ("Sleep", "Сон компьютера", "a heading: the sleep of the computer"),
+    ("Removed", "Уберём", "a heading over what will be taken away"),
+    ("Days", "Днях", "a unit of time beside a number: 30 days"),
     ("Both", "Всё", "both kinds of traffic together"),
     ("None", "Без категории", "torrents with no category"),
     ("Waiting", "Ждут сеть", "torrents that wait for the network"),

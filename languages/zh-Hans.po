@@ -2659,7 +2659,7 @@ msgstr "之前单独暂停的仍保持暂停：{n}"
 msgid "Resume them too"
 msgstr "一并继续"
 
-#. Russian: «{name}»:
+#. Russian: «{name}»: 
 #: crates/bolttorrent_desktop/src/views/list/actions.rs
 #, python-brace-format
 msgid "“{name}”: "
@@ -4679,6 +4679,7 @@ msgstr[0] "个夜晚"
 #: crates/bolttorrent_desktop/src/views/dialogs/gate/several.rs
 #: crates/bolttorrent_desktop/src/views/dialogs/logs_events.rs
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file/words.rs
+#: crates/bolttorrent_desktop/src/views/dialogs/space/moving.rs
 #: crates/bolttorrent_desktop/src/views/dialogs/space.rs
 #: crates/bolttorrent_desktop/src/views/drop_halves.rs
 #: crates/bolttorrent_desktop/src/views/palette.rs
@@ -10845,21 +10846,23 @@ msgid "has not reached its share limit yet"
 msgid_plural "have not reached their share limit yet"
 msgstr[0] "还没达到分享限制"
 
-#. Russian: и
-#: crates/bolttorrent_desktop/src/views/dialogs/space/facts.rs
-msgid "and"
-msgstr "且"
-
-#. Russian: Она
-#: crates/bolttorrent_desktop/src/views/dialogs/space/facts.rs
-msgid "It"
-msgstr "它"
-
-#. Russian: Из них {n} {a} {and} {m} {b}.
+#. Russian: Она {a} и {b}.
 #: crates/bolttorrent_desktop/src/views/dialogs/space/facts.rs
 #, python-brace-format
-msgid "{n} of them {a} {and} {m} {b}."
-msgstr "其中 {n} 个{a}，{and}有 {m} 个{b}。"
+msgid "It {a} and {b}."
+msgstr "它{a}，{b}。"
+
+#. Russian: Она {a}.
+#: crates/bolttorrent_desktop/src/views/dialogs/space/facts.rs
+#, python-brace-format
+msgid "It {a}."
+msgstr "它{a}。"
+
+#. Russian: Из них {n} {a} и {m} {b}.
+#: crates/bolttorrent_desktop/src/views/dialogs/space/facts.rs
+#, python-brace-format
+msgid "{n} of them {a} and {m} {b}."
+msgstr "其中 {n} 个{a}，{m} 个{b}。"
 
 #. Russian: Из них {n} {a}.
 #: crates/bolttorrent_desktop/src/views/dialogs/space/facts.rs
@@ -11129,6 +11132,12 @@ msgstr[0] "个文件"
 msgid "All {total} {files} are checked by their hashes"
 msgstr "全部 {total} {files}已通过哈希校验"
 
+#. Russian: проверен по хэшам, проверены по хэшам, проверены по хэшам
+#: crates/bolttorrent_desktop/src/views/dialogs/use_folder.rs
+msgid "checked by their hashes"
+msgid_plural "checked by their hashes"
+msgstr[0] "个已通过哈希校验"
+
 #. Russian: частично
 #: crates/bolttorrent_desktop/src/views/dialogs/use_folder.rs
 msgid "only in part"
@@ -11144,6 +11153,12 @@ msgstr "个无法校验"
 msgid "does not match"
 msgid_plural "do not match"
 msgstr[0] "个不匹配"
+
+#. Russian: не читается, не читаются, не читаются
+#: crates/bolttorrent_desktop/src/views/dialogs/use_folder.rs
+msgid "cannot be read"
+msgid_plural "cannot be read"
+msgstr[0] "个无法读取"
 
 #. Russian: Найдено {found} {of_files}
 #: crates/bolttorrent_desktop/src/views/dialogs/use_folder.rs
@@ -11202,13 +11217,13 @@ msgstr "使用此文件夹？"
 msgid "Use this folder for {looks} torrents?"
 msgstr "要对 {looks} 个种子使用此文件夹吗？"
 
-#. Russian: В {place}:
+#. Russian: В {place}: 
 #: crates/bolttorrent_desktop/src/views/dialogs/use_folder.rs
 #, python-brace-format
 msgid "In {place}: "
 msgstr "在 {place} 中： "
 
-#. Russian: «{name}» в {place}:
+#. Russian: «{name}» в {place}: 
 #: crates/bolttorrent_desktop/src/views/dialogs/use_folder.rs
 #, python-brace-format
 msgid "“{name}” in {place}: "
@@ -11974,7 +11989,7 @@ msgstr "正在统计是哪些…"
 msgid ", up to {n}"
 msgstr "，最多 {n}"
 
-#. Russian: больше всех —
+#. Russian: больше всех — 
 #: crates/bolttorrent_desktop/src/views/hero.rs
 msgid "most: "
 msgstr "最多： "
@@ -21912,7 +21927,6 @@ msgid "Hours"
 msgstr "时段"
 
 #. Russian: Дни
-#. Russian: Днях
 #: crates/bolttorrent_desktop/src/views/settings/speed.rs
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file/names.rs
 msgid "Days"
@@ -23260,7 +23274,6 @@ msgstr "比{than}低 {by}"
 
 #. Russian: ничего
 #: crates/bolttorrent_desktop/src/views/stats/data.rs
-#: crates/bolttorrent_desktop/src/views/stats/month.rs
 msgid "nothing"
 msgstr "无"
 
@@ -23509,6 +23522,20 @@ msgstr "份完整副本"
 #: crates/bolttorrent_desktop/src/views/stats/month.rs
 msgid " by this day"
 msgstr " 同期"
+
+#. What the month before had, when nothing was there: "nothing in March".
+#. Russian: {than} ничего
+#: crates/bolttorrent_desktop/src/views/stats/month.rs
+#, python-brace-format
+msgid "nothing {than}"
+msgstr "{than}为零"
+
+#. What the month before had: "41 GB in March".
+#. Russian: {than} {size}
+#: crates/bolttorrent_desktop/src/views/stats/month.rs
+#, python-brace-format
+msgid "{size} {than}"
+msgstr "{than}为 {size}"
 
 #. Russian: это
 #: crates/bolttorrent_desktop/src/views/stats/month.rs
@@ -24270,6 +24297,13 @@ msgstr "你现在用的版本"
 msgid "This version on GitHub"
 msgstr "GitHub 上的此版本"
 
+#. A day with the whole name of its month and the year: "27 November 2026".
+#. Russian: {day} {year}
+#: crates/bolttorrent_desktop/src/views/update/page.rs
+#, python-brace-format
+msgid "{day} {year}"
+msgstr "{year}年{day}"
+
 #. Russian: Посмотреть крупнее
 #: crates/bolttorrent_desktop/src/views/update/page.rs
 msgid "Watch it larger"
@@ -24633,7 +24667,7 @@ msgstr " 持续 {time}"
 msgid " and is still gone"
 msgstr " 至今未恢复"
 
-#. Russian:  и
+#. Russian:  и 
 #: crates/bolttorrent_desktop/src/health.rs
 msgid " and "
 msgstr " 和 "
@@ -25879,17 +25913,6 @@ msgstr "BoltTorrent 还在启动或关闭中，可能正在完成文件移动。
 msgid "Stats"
 msgstr "统计"
 
-#. Russian: йцукенгшщзхъфывапролджэячсмитьбюё
-#: crates/bolttorrent_desktop/src/text_match.rs
-msgid "qwertyuiop[]asdfghjkl;'zxcvbnm,.`"
-msgstr "qwertyuiop[]asdfghjkl;'zxcvbnm,.`"
-
-#. Russian: ЙЦУКЕНГШЩЗХЪФЫВАПРОЛДЖЭЯЧСМИТЬБЮЁ
-#: crates/bolttorrent_desktop/src/text_match.rs
-#, python-brace-format
-msgid "QWERTYUIOP{}ASDFGHJKL:\"ZXCVBNM<>~"
-msgstr "QWERTYUIOP{}ASDFGHJKL:\"ZXCVBNM<>~"
-
 #. Russian: Ночь
 #: crates/bolttorrent_desktop/src/theme.rs
 msgid "Night"
@@ -27035,12 +27058,11 @@ msgid "Keep installing"
 msgstr "继续安装"
 
 #. Russian: Уберём
-#. Russian: Убрано
 #: crates/bolttorrent_setup/src/ui/screens/progress.rs
 #: crates/bolttorrent_setup/src/ui/screens/uninstall.rs
-#: crates/bolttorrent_desktop/src/present.rs
+msgctxt "a heading over what will be taken away"
 msgid "Removed"
-msgstr "移除"
+msgstr "将移除"
 
 #. Russian: {seeds}, настройки и журнал
 #: crates/bolttorrent_setup/src/ui/screens/uninstall.rs
@@ -30144,52 +30166,52 @@ msgstr "无法重新校验文件"
 msgid "Not enough room in {folder}: {needed} needed, {free} free"
 msgstr "{folder} 空间不足：需要 {needed}，可用 {free}"
 
-#. Russian: Не удалось прочитать
+#. Russian: Не удалось прочитать 
 #: crates/bolttorrent_desktop/src/present.rs
 msgid "Could not read "
 msgstr "无法读取 "
 
-#. Russian: Не удалось сохранить
+#. Russian: Не удалось сохранить 
 #: crates/bolttorrent_desktop/src/present.rs
 msgid "Could not save "
 msgstr "无法保存 "
 
-#. Russian: Не удалось создать
+#. Russian: Не удалось создать 
 #: crates/bolttorrent_desktop/src/present.rs
 msgid "Could not create "
 msgstr "无法创建 "
 
-#. Russian: Не удалось переместить
+#. Russian: Не удалось переместить 
 #: crates/bolttorrent_desktop/src/present.rs
 msgid "Could not move "
 msgstr "无法移动 "
 
-#. Russian: Не удалось скопировать
+#. Russian: Не удалось скопировать 
 #: crates/bolttorrent_desktop/src/present.rs
 msgid "Could not copy "
 msgstr "无法复制 "
 
-#. Russian: Не удалось удалить
+#. Russian: Не удалось удалить 
 #: crates/bolttorrent_desktop/src/present.rs
 msgid "Could not delete "
 msgstr "无法删除 "
 
-#. Russian: Не удалось записать
+#. Russian: Не удалось записать 
 #: crates/bolttorrent_desktop/src/present.rs
 msgid "Could not write "
 msgstr "无法写入 "
 
-#. Russian: Не удалось записать
+#. Russian: Не удалось записать 
 #: crates/bolttorrent_desktop/src/present.rs
 msgid "error writing to "
 msgstr "无法写入 "
 
-#. Russian: Не удалось проверить
+#. Russian: Не удалось проверить 
 #: crates/bolttorrent_desktop/src/present.rs
 msgid "Could not check "
 msgstr "无法检查 "
 
-#. Russian: Она уже раздаётся через VPN из
+#. Russian: Она уже раздаётся через VPN из 
 #: crates/bolttorrent_desktop/src/present.rs
 msgid "Air already seeds it from "
 msgstr "Air 已经在做种它，位置是 "
@@ -30204,12 +30226,12 @@ msgstr ".torrent 文件无效"
 msgid "Could not open a free TCP and UDP port"
 msgstr "无法打开空闲的 TCP 和 UDP 端口"
 
-#. Russian: Не удалось открыть
+#. Russian: Не удалось открыть 
 #: crates/bolttorrent_desktop/src/present.rs
 msgid "Could not open "
 msgstr "无法打开 "
 
-#. Russian: Не удалён оригинал перенесённого файла
+#. Russian: Не удалён оригинал перенесённого файла 
 #: crates/bolttorrent_desktop/src/present.rs
 msgid "The original of a moved file stays at "
 msgstr "移走文件的原件仍留在 "
@@ -30350,6 +30372,11 @@ msgstr "{given}：现在是{name}了"
 #, python-brace-format
 msgid "Sent {b} in {d}{peers}"
 msgstr "{d}内上传了 {b}{peers}"
+
+#. Russian: Убрано
+#: crates/bolttorrent_desktop/src/present.rs
+msgid "Removed"
+msgstr "移除"
 
 #. Russian: Предел достигнут: время раздачи
 #: crates/bolttorrent_desktop/src/present.rs
@@ -30691,6 +30718,12 @@ msgstr "无论如何都删除"
 msgctxt "both kinds of traffic together"
 msgid "Both"
 msgstr "两者"
+
+#. Russian: Днях
+#: crates/bolttorrent_desktop/src/views/dialogs/settings_file/names.rs
+msgctxt "a unit of time beside a number: 30 days"
+msgid "Days"
+msgstr "天"
 
 #. Russian: Месяцах
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file/names.rs
@@ -31089,3 +31122,15 @@ msgstr "网址"
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Wrong user name or password"
 msgstr "用户名或密码错误"
+
+#~ msgid "and"
+#~ msgstr "且"
+
+#~ msgid "It"
+#~ msgstr "它"
+
+#~ msgid "qwertyuiop[]asdfghjkl;'zxcvbnm,.`"
+#~ msgstr "qwertyuiop[]asdfghjkl;'zxcvbnm,.`"
+
+#~ msgid "QWERTYUIOP{}ASDFGHJKL:\"ZXCVBNM<>~"
+#~ msgstr "QWERTYUIOP{}ASDFGHJKL:\"ZXCVBNM<>~"

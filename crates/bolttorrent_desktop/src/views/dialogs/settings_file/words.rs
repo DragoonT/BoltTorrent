@@ -357,12 +357,7 @@ pub(super) fn made(look: &BackupLook) -> String {
     if look.made_unix > 0 {
         let d = format::local(look.made_unix);
         let (date, time) = (d.date_naive(), format::clock(look.made_unix, false));
-        out = format!(
-            "{out} {} {} {}, {time}",
-            chrono::Datelike::day(&date),
-            format::month_short(date),
-            chrono::Datelike::year(&date),
-        );
+        out = format!("{out} {}, {time}", format::day_month_year(date));
     }
     if !look.app_version.is_empty() {
         let v = &look.app_version;

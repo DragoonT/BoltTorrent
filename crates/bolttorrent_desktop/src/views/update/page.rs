@@ -15,7 +15,7 @@ use gpui_kit::{
 use crate::{
     api::{Highlight, Picture, Section, VersionNews},
     brand,
-    i18n::L,
+    i18n::{L, Lf},
     motion,
     theme::{self, KeyStop as _, Palette},
     views::{dialogs::tip, stats::month},
@@ -48,7 +48,8 @@ const NARROW: f32 = 560.;
 /// "22 December 2026" / "22 декабря 2026" of a version's day ("2026-12-22").
 pub fn day(date: &str) -> Option<String> {
     let d = chrono::NaiveDate::parse_from_str(date.get(..10)?, "%Y-%m-%d").ok()?;
-    Some(format!("{}\u{a0}{}", month::day_full(d), d.year()))
+    // translators: A day with the whole name of its month and the year: "27 November 2026".
+    Some(Lf!("{day}\u{a0}{year}", "{day}\u{a0}{year}", day = month::day_full(d), year = d.year()))
 }
 
 /// Nothing to read but one paragraph: a version from before the news had headings.

@@ -4687,6 +4687,7 @@ msgstr[1] ""
 #: crates/bolttorrent_desktop/src/views/dialogs/gate/several.rs
 #: crates/bolttorrent_desktop/src/views/dialogs/logs_events.rs
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file/words.rs
+#: crates/bolttorrent_desktop/src/views/dialogs/space/moving.rs
 #: crates/bolttorrent_desktop/src/views/dialogs/space.rs
 #: crates/bolttorrent_desktop/src/views/drop_halves.rs
 #: crates/bolttorrent_desktop/src/views/palette.rs
@@ -10884,20 +10885,22 @@ msgid_plural "have not reached their share limit yet"
 msgstr[0] ""
 msgstr[1] ""
 
-#. Russian: и
-#: crates/bolttorrent_desktop/src/views/dialogs/space/facts.rs
-msgid "and"
-msgstr ""
-
-#. Russian: Она
-#: crates/bolttorrent_desktop/src/views/dialogs/space/facts.rs
-msgid "It"
-msgstr ""
-
-#. Russian: Из них {n} {a} {and} {m} {b}.
+#. Russian: Она {a} и {b}.
 #: crates/bolttorrent_desktop/src/views/dialogs/space/facts.rs
 #, python-brace-format
-msgid "{n} of them {a} {and} {m} {b}."
+msgid "It {a} and {b}."
+msgstr ""
+
+#. Russian: Она {a}.
+#: crates/bolttorrent_desktop/src/views/dialogs/space/facts.rs
+#, python-brace-format
+msgid "It {a}."
+msgstr ""
+
+#. Russian: Из них {n} {a} и {m} {b}.
+#: crates/bolttorrent_desktop/src/views/dialogs/space/facts.rs
+#, python-brace-format
+msgid "{n} of them {a} and {m} {b}."
 msgstr ""
 
 #. Russian: Из них {n} {a}.
@@ -11169,6 +11172,13 @@ msgstr[1] ""
 msgid "All {total} {files} are checked by their hashes"
 msgstr ""
 
+#. Russian: проверен по хэшам, проверены по хэшам, проверены по хэшам
+#: crates/bolttorrent_desktop/src/views/dialogs/use_folder.rs
+msgid "checked by their hashes"
+msgid_plural "checked by their hashes"
+msgstr[0] ""
+msgstr[1] ""
+
 #. Russian: частично
 #: crates/bolttorrent_desktop/src/views/dialogs/use_folder.rs
 msgid "only in part"
@@ -11183,6 +11193,13 @@ msgstr ""
 #: crates/bolttorrent_desktop/src/views/dialogs/use_folder.rs
 msgid "does not match"
 msgid_plural "do not match"
+msgstr[0] ""
+msgstr[1] ""
+
+#. Russian: не читается, не читаются, не читаются
+#: crates/bolttorrent_desktop/src/views/dialogs/use_folder.rs
+msgid "cannot be read"
+msgid_plural "cannot be read"
 msgstr[0] ""
 msgstr[1] ""
 
@@ -21964,7 +21981,6 @@ msgid "Hours"
 msgstr ""
 
 #. Russian: Дни
-#. Russian: Днях
 #: crates/bolttorrent_desktop/src/views/settings/speed.rs
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file/names.rs
 msgid "Days"
@@ -23313,7 +23329,6 @@ msgstr ""
 
 #. Russian: ничего
 #: crates/bolttorrent_desktop/src/views/stats/data.rs
-#: crates/bolttorrent_desktop/src/views/stats/month.rs
 msgid "nothing"
 msgstr ""
 
@@ -23562,6 +23577,20 @@ msgstr ""
 #. Russian:  к этому числу
 #: crates/bolttorrent_desktop/src/views/stats/month.rs
 msgid " by this day"
+msgstr ""
+
+#. What the month before had, when nothing was there: "nothing in March".
+#. Russian: {than} ничего
+#: crates/bolttorrent_desktop/src/views/stats/month.rs
+#, python-brace-format
+msgid "nothing {than}"
+msgstr ""
+
+#. What the month before had: "41 GB in March".
+#. Russian: {than} {size}
+#: crates/bolttorrent_desktop/src/views/stats/month.rs
+#, python-brace-format
+msgid "{size} {than}"
 msgstr ""
 
 #. Russian: это
@@ -24322,6 +24351,13 @@ msgstr ""
 #. Russian: Эта версия на GitHub
 #: crates/bolttorrent_desktop/src/views/update/news.rs
 msgid "This version on GitHub"
+msgstr ""
+
+#. A day with the whole name of its month and the year: "27 November 2026".
+#. Russian: {day} {year}
+#: crates/bolttorrent_desktop/src/views/update/page.rs
+#, python-brace-format
+msgid "{day} {year}"
 msgstr ""
 
 #. Russian: Посмотреть крупнее
@@ -25936,17 +25972,6 @@ msgstr ""
 msgid "Stats"
 msgstr ""
 
-#. Russian: йцукенгшщзхъфывапролджэячсмитьбюё
-#: crates/bolttorrent_desktop/src/text_match.rs
-msgid "qwertyuiop[]asdfghjkl;'zxcvbnm,.`"
-msgstr ""
-
-#. Russian: ЙЦУКЕНГШЩЗХЪФЫВАПРОЛДЖЭЯЧСМИТЬБЮЁ
-#: crates/bolttorrent_desktop/src/text_match.rs
-#, python-brace-format
-msgid "QWERTYUIOP{}ASDFGHJKL:\"ZXCVBNM<>~"
-msgstr ""
-
 #. Russian: Ночь
 #: crates/bolttorrent_desktop/src/theme.rs
 msgid "Night"
@@ -27094,10 +27119,9 @@ msgid "Keep installing"
 msgstr ""
 
 #. Russian: Уберём
-#. Russian: Убрано
 #: crates/bolttorrent_setup/src/ui/screens/progress.rs
 #: crates/bolttorrent_setup/src/ui/screens/uninstall.rs
-#: crates/bolttorrent_desktop/src/present.rs
+msgctxt "a heading over what will be taken away"
 msgid "Removed"
 msgstr ""
 
@@ -30410,6 +30434,11 @@ msgstr ""
 msgid "Sent {b} in {d}{peers}"
 msgstr ""
 
+#. Russian: Убрано
+#: crates/bolttorrent_desktop/src/present.rs
+msgid "Removed"
+msgstr ""
+
 #. Russian: Предел достигнут: время раздачи
 #: crates/bolttorrent_desktop/src/present.rs
 msgid "Limit reached: seeding time"
@@ -30749,6 +30778,12 @@ msgstr ""
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file/names.rs
 msgctxt "both kinds of traffic together"
 msgid "Both"
+msgstr ""
+
+#. Russian: Днях
+#: crates/bolttorrent_desktop/src/views/dialogs/settings_file/names.rs
+msgctxt "a unit of time beside a number: 30 days"
+msgid "Days"
 msgstr ""
 
 #. Russian: Месяцах
