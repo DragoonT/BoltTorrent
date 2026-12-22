@@ -310,8 +310,8 @@ pub struct ListView {
     /// Downloads of the queue being dragged, and the list scrolling under them.
     dragged: Option<queue_drag::Dragged>,
     drag_scroll: queue_drag::Scrolling,
-    /// The room the names asked for beside the bar, and the list and width it was for.
-    names_need: (u64, f32),
+    /// The room the names and the lines asked for beside the bar, and the list it was for.
+    names_need: (u64, f32, f32),
     /// The letters of a name being typed.
     typed: jump::Typed,
     /// What the rows of the last frame were filtered by.
@@ -393,7 +393,7 @@ impl ListView {
             hand: calm::Hand::default(),
             pressed_at: None,
             typed: jump::Typed::default(),
-            names_need: (0, 0.),
+            names_need: (0, 0., 0.),
             dragged: None,
             drag_scroll: None,
             shown_for: (Filter::All, Cat::All, String::new()),
@@ -674,7 +674,7 @@ impl ListView {
         };
         if self.shown_for != shown_for {
             // Other names: the bars may have another width.
-            self.names_need = (0, 0.);
+            self.names_need = (0, 0., 0.);
             self.shown_for = shown_for;
         }
         let passing: Vec<(usize, &Torrent)> = self

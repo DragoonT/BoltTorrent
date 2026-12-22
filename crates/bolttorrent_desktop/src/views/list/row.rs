@@ -159,11 +159,18 @@ impl ListView {
             crate::theme::fs(1.).as_f32().to_bits(),
         ));
         if self.names_need.0 != list {
-            self.names_need = (list, 0.);
+            self.names_need = (list, 0., 0.);
         }
         let need = widest(rows.iter().map(|t| name_need(window, t)), room);
-        self.names_need.1 = self.names_need.1.max(need);
-        strip_for(room, self.names_need.1)
+        // The figures of a line change all the time: its room goes by whole steps.
+        let lines = rows.iter().filter(|t| t.state != StateName::Error).map(|t| {
+            let w = text_width(window, &story(t), crate::theme::fs(12.), FontWeight::NORMAL);
+            (w / LINE_STEP).ceil() * LINE_STEP
+        });
+        let line = widest(lines, room);
+        let (_, names, was) = self.names_need;
+        self.names_need = (list, names.max(need), was.max(line));
+        strip_for(room, self.names_need.1, self.names_need.2)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -183,13 +190,7 @@ impl ListView {
         let tn = tone(t);
         let downloading = t.kind == Kind::Intake && t.state == StateName::Downloading;
         let sp = if downloading { t.down_bps } else { t.up_bps };
-        // Issue #36: a running torrent no tracker answers says so in its line.
-        // The place in the queue stands at the right, with the speeds.
-        let story = match t.state {
-            StateName::Queued => crate::present::what_is_here(t),
-            _ => line(t, queue_no),
-        };
-        let story = crate::present::with_tracker_fact(story, t);
+        let story = story(t);
         let h = t.info_hash.clone();
         let key = |what: &str| SharedString::from(format!("row-{what}-{h}"));
         let health = crate::mark::mark(t);
@@ -693,18 +694,29 @@ fn pill_text_w(window: &Window, s: &str) -> f32 {
     text_width(window, s, crate::theme::fs(10.5), FontWeight::NORMAL)
 }
 
-/// The strip's width when a row's text may have `room` px without it and the widest name (with
-/// its pills) needs `need`: the whole 190 px while the name fits beside it, else what the name
-/// leaves down to 64 px, else none (None). The name is cut only after the strip has gone.
-fn strip_for(room: f32, need: f32) -> Option<f32> {
-    let left = room - ROW_GAP - need;
-    if left >= STRIP_W {
-        Some(STRIP_W)
-    } else if left >= STRIP_MIN {
-        Some(left.floor())
-    } else {
-        None
-    }
+/// The bar's width when a row's text may have `room` px without it, the widest name (with its
+/// pills) needs `name` and the longest second line `line`: the whole 190 px while both fit beside
+/// it, else what they leave down to 64 px. For a name it goes altogether (None), and only then is
+/// the name cut; a line has the bar at its shortest, which says the same as its percent.
+fn strip_for(room: f32, name: f32, line: f32) -> Option<f32> {
+    let left = room - ROW_GAP - name;
+    (left >= STRIP_MIN).then(|| {
+        let beside = (room - ROW_GAP - line).max(STRIP_MIN);
+        STRIP_W.min(left).min(beside).floor()
+    })
+}
+
+/// So the room of a line that grows by a figure does not move the bars.
+const LINE_STEP: f32 = 24.;
+
+/// A row's second line. The place in the queue stands at the right, with the speeds; a running
+/// torrent no tracker answers says so (issue #36).
+fn story(t: &Torrent) -> String {
+    let story = match t.state {
+        StateName::Queued => crate::present::what_is_here(t),
+        _ => line(t, None),
+    };
+    crate::present::with_tracker_fact(story, t)
 }
 
 /// The most any name needs, of those that `room` can hold: one that is cut without the bar too gets
@@ -837,14 +849,17 @@ mod tests {
     /// only then is a name cut.
     #[test]
     fn the_strip_gives_way_before_a_name_is_cut() {
-        assert_eq!(strip_for(800., 300.), Some(STRIP_W), "room for both");
-        assert_eq!(strip_for(400., 250.), Some(137.), "what the name leaves");
-        assert_eq!(strip_for(327., 250.), Some(STRIP_MIN));
-        assert_eq!(strip_for(326., 250.), None, "narrower than 64 px: gone");
+        assert_eq!(strip_for(800., 300., 0.), Some(STRIP_W), "room for both");
+        assert_eq!(strip_for(400., 250., 0.), Some(137.), "what the name leaves");
+        assert_eq!(strip_for(327., 250., 0.), Some(STRIP_MIN));
+        assert_eq!(strip_for(326., 250., 0.), None, "narrower than 64 px: gone");
         // Tablo at 960×640 with the details open leaves the list about 560 px: names up to
         // ~240 px keep a short strip.
-        assert!(strip_for(560. - ROW_BASE, 240.).is_some());
-        assert_eq!(strip_for(0., 0.), None);
+        assert!(strip_for(560. - ROW_BASE, 240., 0.).is_some());
+        assert_eq!(strip_for(0., 0., 0.), None);
+        // The second line shortens it, and never takes it away.
+        assert_eq!(strip_for(420., 200., 264.), Some(143.));
+        assert_eq!(strip_for(420., 200., 600.), Some(STRIP_MIN));
         // A name that is cut with the bar and without it does not take the others' bars.
         assert_eq!(widest([240., 900.].into_iter(), 560. - ROW_BASE + 100.), 240.);
     }
