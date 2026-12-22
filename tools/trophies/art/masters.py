@@ -6,6 +6,7 @@ from functools import cache
 
 from space import *  # noqa: F403
 from art import trophy
+from art.air import Upright, beats
 
 
 # ---- soft things ---------------------------------------------------------------------------------------
@@ -556,147 +557,129 @@ def author(t):
     spark(t, 118, 330, 146, 34, parent=root, dur=34)
 
 
-@trophy("timetable", fit=(0.98, (256, 488)))
+@trophy("timetable", fit=(0.97, (256, 486)), acts=True)
 def timetable(t):
-    """The hands race to the hour, it goes off and hops mad from foot to foot, till a hand slaps it quiet."""
-    c, R = (256, 288), 140
-    FLOOR, FEET = 478, 116
-    rings, slap = 58, 128
-    STEP = 23               # frames for two hops, one on each foot
-    mad = cache(lambda f: during(f, rings, slap + 1, 7))
-    beat = (lambda f: math.sin(TAU * (f - rings) / STEP) * mad(f))
-    air = (lambda f: math.cos(TAU * (f - rings) / STEP) ** 2 * mad(f))
-    buzz = (lambda f: math.sin(f * 0.72) * mad(f))
-    # It holds its breath while the hands race, and sags with a sigh when it is over.
-    flat = keyed((0, 0), (12, 0), (34, 0.03), (rings - 7, 0.115, "out"), (rings + 3, -0.07), (rings + 12, 0), (slap - 3, 0, "in"), (slap + 2, 0.31), (slap + 9, 0.20), (slap + 14, 0.25),
-                 (slap + 22, 0.10, "out"), (slap + 29, -0.055), (slap + 40, 0.035), (slap + 48, 0), (END, 0))
-    tremble = (lambda f: math.sin(f * 0.72) * smooth((f - 28) / 28) * (1 if f < rings else 0))
-
-    @cache
-    def turn(f):
-        return 7.6 * beat(f) + 0.7 * tremble(f)
-
-    def place(f):
-        """It stands on the foot it leans to, and hops from one to the other."""
-        a = math.radians(turn(f))
-        p = FEET if a > 0 else -FEET
-        return p * (1 - math.cos(a)) - 9 * beat(f - 2), -FEET * abs(math.sin(a)) - 15 * air(f)
-    shadow_of(t, 484, 146, height=lambda f: 4 * place(f)[1], wide=flat)
-    for i in range(6):
-        a = rings + STEP / 4 + STEP / 2 * i
-        if a < slap - 6:
-            dust(t, None, 256 + FEET * (1 if i % 2 == 0 else -1), 478, round(a) - 2, 0.62, 1 if i % 2 == 0 else -1, dur=22)
-    dust(t, None, 256, 478, slap, 1.5)
-    for i, (a, s) in enumerate(((rings + 2, -1), (rings + 12, 1), (rings + 26, -1), (rings + 38, 1))):
-        burst(t, None, (256 + s * 128, 118), 5, a, stars(17, GOLD), power=104, up=0.75, spread_=86, lead=-90 + s * 62, dur=38, seed=20 + i, stagger=1.5, fall=0.35)
-    root = pose(t, "body", None, (256, FLOOR), d=place, r=turn, squash=cache(lambda f: flat(f) + 0.055 * (1 - math.cos(TAU * 2 * (f - rings) / STEP)) / 2 * mad(f) - 0.03 * air(f)),
-                lean=lambda f: 0.018 * tremble(f) + 0.055 * beat(f - 3))
+    """A bare dial rolls in like a wheel, puts out its legs and its bells, the hands race to the hour, and it rings."""
+    c, R, F = (256, 288), 140, 40.0
+    stand, bells, hour = 38, (54, 60), 90
+    yaw = add(come(t, (0, 58, "out"), (stand - 4, -10), (stand + 14, 5), (stand + 32, 0), (END, 0)), t.live(sway(16)))
+    # While it rolls it goes on the floor; the legs lift it to its height.
+    size = come(t, (0, 0, "lin"), (20, 0.74, "out"), (stand - 4, 1), (END, 1))
+    x = come(t, (0, -178, "lin"), (20, -44, "out"), (stand - 6, 8), (stand + 6, -2), (stand + 18, 0), (END, 0))
+    y = come(t, (0, -70, "lin"), (20, 22, "out"), (stand - 6, 42), (stand, 44, "out"), (stand + 9, -22, "in"), (stand + 17, 0), (END, 0))
+    legs = come(t, (0, 0), (stand - 1, 0, "out"), (stand + 7, 1), (END, 1))
+    rolls = come(t, (0, -600, "lin"), (20, -150, "out"), (stand - 6, 9), (stand + 4, -3), (stand + 14, 0), (END, 0))
+    down = stand + 17
+    ringing = (lambda f: during(f, hour, hour + 34, 7) if t.enters else 0.0)
+    buzz = (lambda f: math.sin(f * 0.66) * ringing(f))
+    flat = add(come(t, (0, 0), (stand - 2, 0.02), (stand + 6, -0.05), (down - 1, -0.02, "out"), (down + 4, 0.075), (down + 14, -0.03), (down + 24, 0.012), (down + 34, 0), (hour - 9, 0), (hour - 1, 0.035, "out"), (hour + 6, -0.02), (hour + 16, 0), (END, 0)))
+    step = grid(t, yaw, stand + 34)
+    shadow_of(t, 484, 146, height=lambda f: 1.2 * min(y(f), 0) - 170 * (1 - size(f)) - 40 * (1 - legs(f)) if t.enters else 0)
+    if t.enters:
+        dust(t, None, 256, 478, down, 0.8, dur=26)
+        for s in (-1, 1):
+            burst(t, None, (256 + s * 150, 112), 3, hour + 3, stars(22, GOLD), power=84, up=0.9, spread_=110, lead=-90 + s * 70, dur=46, seed=23 + s, stagger=6, fall=0.35)
+    root = pose(t, "body", None, (256, 478), d=lambda f: (x(f), y(f) - 8 * abs(math.sin(f * 0.33)) * ringing(f)), k=size, squash=flat, r=lambda f: 2.2 * math.sin(f * 0.33) * ringing(f), step=beats(t, 0, hour + 40, 2))
+    s_ = Upright(yaw, c=c, front=F, step=step)
     red = enamel("#f0323e")
+
+    under = t.layer("legs", root)
+    pl = s_.plane(under, 0)
     for s in (-1, 1):
-        leg = t.layer("leg", root, pivot=(256 + s * 78, 392), r=B(lambda f, s=s: s * (15 * air(f) - 26 * max(0.0, flat(f))) + 4 * tremble(f), 2))
-        p = poly((256 + s * 74, 384), (256 + s * FEET, 462), closed=False)
-        leg.stroke(p, SILVER.dark, 38)
-        leg.stroke(p, lin((150, 400), (362, 470), *SILVER.fill), 22)
-        leg.stroke(p.move(-5, 0), "#ffffff", 5, o=75)
-        q = ell(256 + s * 118, 466, 24, 13)
-        leg.stroke(q, red.dark, 13)
-        leg.fill(q, lin((0, 454), (0, 480), "#ff8a86", "#f0323e", "#a80d26"))
-    hammer = t.layer("hammer", root, pivot=(256, 146), r=B(lambda f: 31 * buzz(f) + 7 * tremble(f) + settle(f, slap, 14, 12, 0.13) * calm(f), 1))
-    hammer.stroke(poly((256, 146), (256, 84), closed=False), SILVER.dark, 20)
-    hammer.stroke(poly((256, 146), (256, 84), closed=False), "#d5deea", 8)
-    knob = rrect(235, 54, 42, 35, 12)
-    hammer.stroke(knob, SILVER.dark, 14)
-    body(hammer, knob, SILVER, w=5, edge=3)
-    # The bells jump on their stems at every stroke; the slap knocks them down askew.
-    for s in (-1, 1):
-        axis = s * 34
-        jump = (lambda f, s=s: 11 * abs(math.sin(f * 0.36 + 0.8 * s)) * mad(f) + 3 * abs(tremble(f)) - 7 * during(f, slap, slap + 16, 6))
-        stem = t.layer("stem", root, pivot=(256 + s * 98, 154), r=axis)
-        x = 256 + s * 98
-        stem.stroke(poly((x, 100), (x, 184), closed=False), SILVER.dark, 23)
-        stem.stroke(poly((x, 100), (x, 184), closed=False), "#c3cfe0", 9)
-        bl = t.layer("bell", root, pivot=(x, 154), d=B(lambda f, jump=jump, axis=axis: (jump(f) * math.sin(math.radians(axis)), -jump(f) * math.cos(math.radians(axis))), 2),
-                     r=B(lambda f, s=s, axis=axis: axis + 9 * math.sin(f * 0.72 + 1.6 * s) * mad(f) + s * settle(f, slap, 17, 15, 0.1) * calm(f), 1))
-        b = Path([(x - 71, 134, x - 71, 134, x - 69, 82), (x, 64, x - 42, 64, x + 42, 64), (x + 71, 134, x + 69, 82, x + 71, 134), (x, 147, x + 42, 147, x - 42, 147)])
-        bl.stroke(b, GOLD.dark, 16)
-        body(bl, b, GOLD, w=6, edge=7)
-        bl.stroke(arc(x, 130, 65, 13, 14, 166, 5), GOLD.hi, 4, o=85)
-        tip_ = ell(x, 60, 13)
-        bl.stroke(tip_, GOLD.dark, 13)
-        bl.fill(tip_, rad((x - 4, 55), 18, *GOLD.fill[3:6]))
+        # Out of the case along their own line, and a little apart when it bends its knees.
+        a, b = (256 + s * 66, 372), (256 + s * 116, 462)
+        g = pl.group(pivot=a, d=B(lambda f, s=s: (-s * 46 * (1 - legs(f)), -83 * (1 - legs(f))), beats(t, stand - 1, down, 2)), r=B(lambda f, s=s: -s * 60 * max(0.0, flat(f)), beats(t, stand, hour + 16, 3)))
+        p = poly(a, b, closed=False)
+        g.stroke(p, SILVER.dark, 38)
+        g.stroke(p, lin((a[0] - 14, a[1] + 8), (a[0] + 14, a[1] - 8), *SILVER.fill[:6]), 23)
+        g.stroke(p.move(-5, 0), "#ffffff", 4.5, o=75)
+        q = ell(b[0] + s * 2, b[1] + 5, 25, 14)
+        g.stroke(q, red.dark, 14)
+        g.fill(q, lin((0, b[1] - 9), (0, b[1] + 19), "#ff8a86", "#f0323e", "#a80d26"))
+
     l = t.layer("case", root)
-    b = ell(*c, R)
-    for k in (1, 0.5):
-        l.stroke(b.move(0, 9 * k), red.dark, 16)
-    l.fill(b.move(0, 9), "#8c0f20")
-    l.stroke(b, red.dark, 16)
-    body(l, b, red, w=7, edge=8)
+    case = ell(*c, R)
+    tube = s_.plane(l)
+    s_.block(tube, case, -F, F, red, lin((150, 170), (350, 420), (0, "#ff9a8e"), (0.16, "#ff6a62"), (0.38, "#d31f30"), (0.7, "#9a0f24"), (1, "#6e0a1e")), n=9)
+    # On top, in the middle of its thickness: the hammer, the stems and the bells.
+    lid = s_.deep(tube, 0)
+    peep = [come(t, (0, 0.0), (b, 0.0, "out"), (b + 7, 1.16), (b + 14, 0.93), (b + 21, 1), (END, 1)) for b in (*bells, bells[1] + 6)]
+    knock = add(lambda f: 27 * buzz(f), t.live(sway(2.2, 1, -0.15)))
+    h = lid.group(pivot=(256, 162), r=B(knock, beats(t, hour - 2, hour + 36, 1)), s=B(lambda f: (100 * peep[2](f),) * 2, beats(t, bells[1] + 6, bells[1] + 28, 2)))
+    h.stroke(poly((256, 160), (256, 88), closed=False), SILVER.dark, 20)
+    h.stroke(poly((256, 160), (256, 88), closed=False), lin((252, 0), (260, 0), "#f4f8ff", "#a9b8d2"), 8)
+    knob = rrect(233, 54, 46, 38, 13)
+    h.stroke(knob, SILVER.dark, 15)
+    body(h, knob, SILVER, w=5, edge=4)
+    for i, s in enumerate((-1, 1)):
+        axis, bx = s * 34, 256 + s * 98
+        g = lid.group(pivot=(bx, 154), r=axis).group(pivot=(bx, 190), s=B(lambda f, i=i: (100 * peep[i](f),) * 2, beats(t, bells[i], bells[i] + 22, 2)))
+        g.stroke(poly((bx, 100), (bx, 184), closed=False), SILVER.dark, 23)
+        g.stroke(poly((bx, 100), (bx, 184), closed=False), "#c3cfe0", 9)
+        # It is struck on every other beat, jumps on its stem and rings on.
+        hit = (lambda f, s=s: ringing(f) * max(0.0, math.sin(f * 0.66 - 0.9) * s))
+        b = Path([(bx - 71, 134, bx - 71, 134, bx - 69, 82), (bx, 64, bx - 42, 64, bx + 42, 64), (bx + 71, 134, bx + 69, 82, bx + 71, 134), (bx, 147, bx + 42, 147, bx - 42, 147)])
+        q = g.group(pivot=(bx, 140), d=B(lambda f, hit=hit: (0, -10 * hit(f)), beats(t, hour - 2, hour + 36, 2)),
+                    r=B(add(lambda f, hit=hit, s=s: 7 * s * hit(f), t.live(sway(1.6, 1, -0.1 - 0.05 * i))), beats(t, hour - 2, hour + 36, 2)))
+        q.stroke(b, GOLD.dark, 16)
+        body(q, b, GOLD, w=6, edge=7)
+        q.stroke(arc(bx, 130, 65, 13, 14, 166, 5), GOLD.hi, 4, o=85)
+        tip_ = ell(bx, 60, 13)
+        q.stroke(tip_, GOLD.dark, 13)
+        q.fill(tip_, rad((bx - 4, 55), 18, *GOLD.fill[3:6]))
+
+    # The light stays where it is while the dial rolls: only what is drawn on it goes round.
+    wheel = beats(t, 0, stand + 14, 2)
+    fr = s_.plane(l)
+    body(fr, case, red, w=7, edge=8)
+    turn_ = fr.group(pivot=c, r=B(rolls, wheel))
     for angle in range(0, 360, 30):
         a = math.radians(angle)
-        jewel(l, c[0] + 124 * math.cos(a), c[1] + 124 * math.sin(a), 6, "#ffc62b")
+        jewel(turn_, c[0] + 124 * math.cos(a), c[1] + 124 * math.sin(a), 6, "#ffc62b")
+    fr.stroke(arc(*c, R - 13, R - 13, 190, 258, 5), "#ffd9d6", 8, o=85)
     face = ell(*c, 106)
-    l.stroke(face, red.dark, 18)
-    l.stroke(face, lin((150, 180), (362, 390), *SILVER.fill), 8)
-    l.fill(face, rad((236, 254), 150, (0, "#ffffff"), (0.65, "#f3f6fb"), (1, "#c9d5e6")))
-    big = keyed((0, 0), (8, -14, "in"), (30, 330, "lin"), (46, 900, "out"), (rings, 1082), (rings + 6, 1078), (rings + 12, 1080), (END, 1080))
+    fr.stroke(face, red.dark, 18)
+    fr.stroke(face, lin((150, 180), (362, 390), *SILVER.fill), 8)
+    deep = s_.deep(fr, F - 9)
+    deep.fill(ell(*c, 104), rad((236, 254), 150, (0, "#ffffff"), (0.65, "#f3f6fb"), (1, "#c9d5e6")))
+    deep = deep.group(pivot=c, r=B(rolls, wheel))
+    race = come(t, (0, -1130), (stand + 4, -1130, "in"), (stand + 22, -860, "lin"), (hour - 12, -190, "out"), (hour, 5), (hour + 7, -2), (hour + 14, 0), (END, 0))
     # The schedule itself: full speed, half speed, the quiet hours. Each lights up as the hand runs over it.
     for i, (a0, a1, col) in enumerate(((-90, 30, "#34c77b"), (34, 146, "#ffb52e"), (150, 266, "#3b82f6"))):
         zone = arc(*c, 86, 86, a0 + 6, a1 - 6, 6)
-        l.stroke(zone, tone(col, -0.16), 19)
-        l.stroke(zone, col, 13)
+        deep.stroke(zone, tone(col, -0.16), 19)
+        deep.stroke(zone, col, 13)
         mid = (a0 + a1) / 2
 
-        def lit_(f, mid=mid):
-            near = math.cos(math.radians(big(f) + 52 - 90 - mid))
-            return (100 * smooth((near - 0.35) / 0.4) * during(f, 14, rings + 4, 6) + 100 * during(f, rings + 2 + 8 * i, rings + 14 + 8 * i, 5)
-                    + 100 * during(f, rings + 34 + 8 * i, rings + 46 + 8 * i, 5))
-        l.stroke(zone, mix(col, "#ffffff", 0.72), 9, o=B(lambda f, lit_=lit_: min(100, lit_(f)), 3))
+        def lit_(f, mid=mid, i=i):
+            if not t.enters:
+                # In the calm one hour after another breathes in light.
+                return 62 * during(f, 12 + 56 * i, 62 + 56 * i, 22)
+            return 100 * smooth((cos(race(f) + 52 - 90 - mid) - 0.35) / 0.4) * during(f, stand + 8, hour + 4, 6) + 100 * during(f, hour + 4 + 9 * i, hour + 24 + 9 * i, 7)
+        deep.stroke(zone, mix(col, "#ffffff", 0.72), 9, o=B(lambda f, lit_=lit_: min(100, lit_(f)), beats(t, stand + 6, hour + 48, 3, 6)))
     for i in range(12):
         a = TAU * i / 12
         r0, r1 = (62, 70) if i % 3 else (55, 70)
-        l.stroke(poly((c[0] + r0 * math.cos(a), c[1] + r0 * math.sin(a)), (c[0] + r1 * math.cos(a), c[1] + r1 * math.sin(a)), closed=False), "#34405c", 5 if i % 3 else 8)
-    hours = t.layer("hour", root, pivot=c, r=B(lambda f: -52 + big(f) / 3 + 4 * buzz(f), 2))
-    hours.stroke(poly((c[0], c[1] + 10), (c[0], c[1] - 42), closed=False), "#27314a", 15)
-    mins = t.layer("minute", root, pivot=c, r=B(lambda f: 52 + big(f) + 6 * buzz(f + 2), 2))
-    mins.stroke(poly((c[0], c[1] + 14), (c[0], c[1] - 70), closed=False), "#27314a", 11)
-    mins.stroke(poly((c[0], c[1] - 10), (c[0], c[1] - 66), closed=False), "#7484a6", 3)
-    top = t.layer("glass", root)
-    top.fill(ell(*c, 13), "#27314a")
-    top.fill(ell(*c, 7), "#f0323e")
+        deep.stroke(poly((c[0] + r0 * math.cos(a), c[1] + r0 * math.sin(a)), (c[0] + r1 * math.cos(a), c[1] + r1 * math.sin(a)), closed=False), "#34405c", 5 if i % 3 else 8)
+    # The hands stand over the dial, one over the other.
+    runs = beats(t, stand + 2, hour + 14, 2)
+    for z, long, tail, w, home, k in ((F - 5, 42, 10, 15, -52, 1 / 3), (F - 1, 70, 14, 11, 52, 1)):
+        g = s_.deep(fr, z).group(pivot=c, r=B(rolls, wheel)).group(pivot=c, r=B(lambda f, home=home, k=k: home + k * race(f) + 3 * buzz(f + 2), runs))
+        g.stroke(poly((c[0], c[1] + tail), (c[0], c[1] - long), closed=False), "#27314a", w)
+        if k == 1:
+            g.stroke(poly((c[0], c[1] - 10), (c[0], c[1] - 66), closed=False), "#7484a6", 3)
+    g = s_.deep(fr, F + 2)
+    g.fill(ell(*c, 13), "#27314a")
+    g.fill(ell(*c, 7), "#f0323e")
+    # The glass.
     pane = join(arc(*c, 98, 98, 172, 306, 5), Path([(c[0] + 58, c[1] - 79, c[0] + 58, c[1] - 79, c[0] + 10, c[1] - 66), (c[0] - 97, c[1] + 14, c[0] - 62, c[1] - 30, c[0] - 97, c[1] + 14)], False))
-    top.fill(pane, lin((c[0] - 90, c[1] - 80), (c[0] + 10, c[1] - 20), (0, "#ffffff", 0.55), (1, "#ffffff", 0.08)))
-    top.stroke(arc(*c, R - 13, R - 13, 190, 258, 5), "#ffd9d6", 8, o=85)
-    shine(top, face, face.bbox(), 136, 172, 0.75)
-
-    # The hand that has had enough of it.
-    crown = (lambda f: FLOOR - (FLOOR - 64) / (1 + flat(f)))
-    b0, b1 = slap - 17, slap + 34
-    hx = keyed((b0, 380), (b0 + 9, 404, "in"), (slap, 262), (slap + 20, 266, "in"), (b1, 402))
-    hy = keyed((b0, 120), (b0 + 9, 116, "in"), (slap, 84), (slap + 20, 0, "in"), (b1, -36))
-    on = (lambda f: smooth((f - slap + 6) / 6) * (1 - smooth((f - slap - 19) / 10)))
-    palm = t.layer("hand", None, pivot=(0, 0), ip=b0, op=b1,
-                   d=B(lambda f: (hx(f), lerp(hy(f) if f < slap else 52 + hy(f), crown(f) + 4, on(f))), 1, b0, b1),
-                   r=B(keyed((b0, 30), (b0 + 9, 44, "in"), (slap, -8), (slap + 6, -4), (slap + 12, -9), (slap + 20, -5, "in"), (b1, 44)), 1, b0, b1),
-                   s=B(lambda f: (100 * keyed((b0, 0, "pop"), (b0 + 9, 1.0), (slap, 1.06), (slap + 20, 1.0, "in"), (b1, 0))(f),) * 2, 2, b0, b1))
-    glove, sleeve = enamel("#eef2fb"), enamel("#3b5bd9")
-    fingers = [poly((8, -20 + 17 * i), (-62 - (10, 18, 14, 0)[i], -32 + 20 * i), closed=False) for i in range(4)]
-    thumb = spline((22, 26), (4, 52), (-22, 60), closed=False)
-    back = ell(20, 6, 44, 42)
-    dark = "#5b6a94"
-    for q in (*fingers, thumb):
-        palm.stroke(q, dark, 37 if q is not thumb else 36)
-    palm.stroke(back, dark, 15)
-    cuff = poly((58, -36), (92, -30), (92, 40), (58, 46), r=8)
-    palm.stroke(cuff, sleeve.dark, 15)
-    for q in (thumb, *fingers):
-        palm.stroke(q, dark, 27)
-        palm.stroke(q, lin((-40, -52), (-20, 66), "#ffffff", "#f1f4fc", "#c6d0ea"), 22)
-    palm.fill(back, rad((10, -12), 74, (0, "#ffffff"), (0.55, "#f1f4fc"), (1, "#bcc8e6")))
-    for y in (-14, 6, 26):
-        palm.stroke(poly((2, y), (24, y + 2), closed=False), "#8b9ac2", 5)
-    body(palm, cuff, sleeve, w=6, edge=5, ang=90)
-    spark(t, 146, 206, 0, 42, parent=root, dur=26)
-    spark(t, 366, 372, slap + 24, 38, parent=root, dur=27)
+    fr.fill(pane, lin((c[0] - 90, c[1] - 80), (c[0] + 10, c[1] - 20), (0, "#ffffff", 0.5), (1, "#ffffff", 0.06)))
+    if t.enters:
+        spark(t, 330, 108, bells[1] + 10, 36, parent=root, dur=30)
+    else:
+        shine(fr, face, face.bbox(), 26, 84, 0.6)
+        spark(t, 128, 100, 74, 36, parent=root, dur=40)
+        spark(t, 366, 372, 130, 32, parent=root, dur=40)
 
 
 class Hung(View):
