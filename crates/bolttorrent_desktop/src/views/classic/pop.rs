@@ -178,7 +178,7 @@ pub(super) fn draw(
                 },
             ))
         })
-        .when(!leaving && !bar, |d| d.debug_selector(|| "row-menu".into()))
+        .when(!leaving, |d| d.debug_selector(move || if bar { "bar-menu" } else { "row-menu" }.into()))
         .child(watch)
         .child(s.menu.clone())
         // On its way out it takes no clicks.

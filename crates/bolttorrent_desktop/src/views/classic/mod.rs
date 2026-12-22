@@ -10,6 +10,7 @@
 //! bar's parts. Dialogs, toasts, the palette, Settings and the other windows stay the shared
 //! overlays of the root view.
 
+mod alt;
 mod anim;
 pub(crate) mod arrange;
 pub mod empty_pane;
@@ -117,13 +118,24 @@ actions!(
         MarkComplete,
         CheckFirst,
         SearchDht,
+        /// F10: the keys go to the menu bar, as with Alt
+        MenuBar,
+        /// Shift+Del: remove the picked torrents, their files ticked in the question
+        RemoveWithFiles,
+        /// Page Up / Page Down in the table, with Shift too
+        PagePrev,
+        PageNext,
+        ExtendPagePrev,
+        ExtendPageNext,
     ]
 );
 
 /// The key context of the whole layout: the menus dispatch their actions from it.
 const ROOT: &str = "ClassicRoot";
-/// The table's context: the list keys of Tablo (`views::list::bind_keys`) apply in it.
-const LIST: &str = "TorrentList";
+/// The table's contexts: the list keys of Tablo (`views::list::bind_keys`) apply in it, and those
+/// of its own.
+const TABLE_KEYS: &str = "TorrentList ClassicTable";
+const TABLE: &str = "ClassicTable";
 
 pub fn title_h() -> f32 {
     theme::fit().classic_title
@@ -151,6 +163,13 @@ pub fn bind_keys(cx: &mut App) {
         // A big keyboard of a Mac has ⌦ too.
         #[cfg(target_os = "macos")]
         gpui_kit::KeyBinding::new("delete", RemoveSelected, Some(ROOT)),
+        keys::bind("shift-delete", RemoveWithFiles, Some(ROOT)),
+        #[cfg(not(target_os = "macos"))]
+        keys::bind("f10", MenuBar, Some(ROOT)),
+        keys::bind("pageup", PagePrev, Some(TABLE)),
+        keys::bind("pagedown", PageNext, Some(TABLE)),
+        keys::bind("shift-pageup", ExtendPagePrev, Some(TABLE)),
+        keys::bind("shift-pagedown", ExtendPageNext, Some(TABLE)),
         keys::bind("ctrl-a", SelectAll, Some(ROOT)),
         keys::bind("ctrl-shift-a", InvertSelection, Some(ROOT)),
         keys::bind("alt-up", QueueUpSelected, Some(ROOT)),
@@ -602,8 +621,12 @@ pub struct ClassicView {
     table_w: f32,
     /// The menu bar is shown by Alt while the layout hides it.
     menu_peek: bool,
-    /// Alt is down and nothing was pressed with it yet.
-    alt_alone: bool,
+    /// Alt on its way down and up; the bar while the keys walk along it.
+    alt: alt::AltTap,
+    walk: Option<alt::Walk>,
+    bar_focus: FocusHandle,
+    /// The name being typed in the table.
+    typed: crate::views::jump::Typed,
     /// How the pane and the sidebar showed last frame, and how many times that changed: their
     /// content fades in after a change (not when the window opens).
     pane_as: Option<(PaneDock, bool)>,
@@ -682,7 +705,10 @@ impl ClassicView {
             resizing: None,
             table_w: 0.,
             menu_peek: false,
-            alt_alone: false,
+            alt: Default::default(),
+            walk: None,
+            bar_focus: cx.focus_handle(),
+            typed: Default::default(),
             pane_as: None,
             pane_turn: 0,
             side_as: None,
@@ -716,18 +742,10 @@ impl ClassicView {
         self.menu_peek || self.model.read(cx).prefs.layout.classic.menu_bar
     }
 
-    /// Alt alone shows a hidden menu bar, or hides it again, as in Windows' own programs.
-    fn modifiers(&mut self, ev: &ModifiersChangedEvent, cx: &mut Context<Self>) {
-        let m = ev.modifiers;
-        if m.alt && !m.control && !m.shift && !m.platform {
-            self.alt_alone = true;
-        } else if !m.alt && std::mem::take(&mut self.alt_alone) {
-            if !self.layout(cx).menu_bar {
-                self.menu_peek = !self.menu_peek;
-                cx.notify();
-            }
-        } else {
-            self.alt_alone = false;
+    /// Alt alone goes to the menu bar, or away from it again (`alt`).
+    fn modifiers(&mut self, ev: &ModifiersChangedEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.alt.change(ev.modifiers) {
+            self.toggle_walk(window, cx);
         }
     }
 
@@ -990,6 +1008,16 @@ impl ClassicView {
         if !hashes.is_empty() {
             self.model
                 .update(cx, |m, cx| m.ask_remove(Some(hashes), cx));
+        }
+    }
+
+    /// Shift+Del, as in qBittorrent: the same question with the files ticked, asked also where
+    /// removing asks nothing.
+    fn remove_with_files(&mut self, cx: &mut Context<Self>) {
+        let hashes: Vec<String> = self.targets(cx).into_iter().map(|t| t.info_hash).collect();
+        if !hashes.is_empty() {
+            self.model
+                .update(cx, |m, cx| m.ask_remove_files(hashes, cx));
         }
     }
 
@@ -1285,6 +1313,11 @@ impl Render for ClassicView {
         let snapshot = self.model.read(cx).snap.clone();
         let f = self.frame(snapshot.as_deref().map_or(&[], |s| &s.torrents), cx);
 
+        // A press somewhere else took the keys from the menu bar.
+        if self.walk.is_some() && !self.bar_focus.is_focused(window) {
+            self.walk = None;
+            cx.notify();
+        }
         // A row menu whose torrent went away closes.
         if self.row_menu.is_some() && f.all.is_empty() {
             self.row_menu = None;
@@ -1451,6 +1484,9 @@ impl Render for ClassicView {
                     .flatten()
                     .find(|m| m.is_open());
                 let Some(m) = open else {
+                    if this.leave_walk(window, cx) {
+                        return;
+                    }
                     // A menu bar that Alt showed goes again, as in Windows' own programs.
                     if std::mem::take(&mut this.menu_peek) {
                         cx.notify();
@@ -1469,6 +1505,7 @@ impl Render for ClassicView {
             .on_action(cx.listener(|this, _: &StartSelected, _, cx| this.start_selected(cx)))
             .on_action(cx.listener(|this, _: &PauseSelected, _, cx| this.pause_selected(cx)))
             .on_action(cx.listener(|this, _: &RemoveSelected, _, cx| this.remove_selected(cx)))
+            .on_action(cx.listener(|this, _: &RemoveWithFiles, _, cx| this.remove_with_files(cx)))
             .on_action(cx.listener(|this, _: &SelectAll, _, cx| {
                 if this.model.read(cx).stats_open {
                     return;
@@ -1553,11 +1590,13 @@ impl Render for ClassicView {
                 });
             }))
             .on_modifiers_changed(
-                cx.listener(|this, ev: &ModifiersChangedEvent, _, cx| this.modifiers(ev, cx)),
+                cx.listener(|this, ev: &ModifiersChangedEvent, window, cx| {
+                    this.modifiers(ev, window, cx)
+                }),
             )
-            .capture_key_down(cx.listener(|this, _: &KeyDownEvent, _, _| {
-                this.alt_alone = false;
-            }))
+            .capture_key_down(cx.listener(|this, _: &KeyDownEvent, _, _| this.alt.spoil()))
+            .capture_any_mouse_down(cx.listener(|this, _, _, _| this.alt.spoil()))
+            .on_action(cx.listener(|this, _: &MenuBar, window, cx| this.toggle_walk(window, cx)))
             // A press on anything that takes no focus itself (a toolbar button, a filter of
             // the sidebar, the status bar, the pane's tabs) leaves the keys with the table
             // rather than with this root, which the press would focus otherwise (it tracks

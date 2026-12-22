@@ -193,3 +193,151 @@ fn the_view_menus_change_the_table(cx: &mut TestAppContext) {
     assert_eq!(shown(&mut w).len(), rows.len());
     assert_eq!(w.read(|m| m.search.clone()), "");
 }
+
+fn current(w: &mut Win) -> Option<String> {
+    w.read(|m| m.selected.get(m.mode).as_deref().and_then(|h| m.torrent(h)).map(|t| t.name.clone()))
+}
+
+/// Letters typed over the table go to a name, in either alphabet; a Space inside a name belongs to
+/// it, and pauses again after a rest.
+#[gpui_kit::test]
+fn typing_goes_to_a_name(cx: &mut TestAppContext) {
+    let mut w = plain(cx);
+    w.frames(2);
+    click_first_row(&mut w, Look::Classic);
+    w.keys("g o");
+    assert_eq!(current(&mut w).as_deref(), Some("Godot 4.5 — demo projects"));
+    let before = w.read(|m| m.torrents_of(m.mode).iter().map(|t| t.state).collect::<Vec<_>>());
+    w.keys("home b i g space b");
+    assert_eq!(current(&mut w).as_deref(), Some("Big Buck Bunny 60fps"));
+    let after = w.read(|m| m.torrents_of(m.mode).iter().map(|t| t.state).collect::<Vec<_>>());
+    assert_eq!(before, after, "the space was a letter");
+    // The search box takes its own letters.
+    w.keys("ctrl-f");
+    w.type_text("s");
+    assert_eq!(w.read(|m| m.search.clone()), "s");
+}
+
+#[gpui_kit::test]
+fn page_keys_go_through_the_table(cx: &mut TestAppContext) {
+    let start = StartOptions::default();
+    let mut w = open_with(cx, Look::Classic, Scenario::Normal, Prefs::default(), start);
+    w.frames(2);
+    let rows = shown(&mut w);
+    let at = |w: &mut Win| {
+        let h = w.read(|m| m.selected.get(m.mode).clone()).unwrap();
+        rows.iter().position(|x| *x == h).unwrap()
+    };
+    w.keys("home pagedown");
+    w.frames(2);
+    let page = at(&mut w);
+    assert!(page > 3 && page < rows.len() - 1, "{page} of {}", rows.len());
+    assert!(w.drawn(row(&rows[page]).leak()));
+    w.keys("pagedown pagedown");
+    assert_eq!(at(&mut w), rows.len() - 1);
+    w.keys("pageup");
+    assert_eq!(at(&mut w), rows.len() - 1 - page);
+    // With Shift the rows between are picked.
+    w.keys("home shift-pagedown");
+    assert_eq!(w.read(|m| m.picked.len()), page + 1);
+}
+
+/// Shift+Del opens the question with the files ticked, also where removing asks nothing; the next
+/// Del starts unticked again.
+#[gpui_kit::test]
+fn shift_delete_asks_with_the_files_ticked(cx: &mut TestAppContext) {
+    let mut w = plain(cx);
+    w.frames(2);
+    click_first_row(&mut w, Look::Classic);
+    let hash = w.read(|m| m.selected.get(m.mode).clone()).unwrap();
+    w.keys("shift-delete");
+    w.frames(2);
+    assert_eq!(w.read(|m| (m.removing.clone(), m.removing_files)), (Some(vec![hash.clone()]), true));
+    w.keys("escape");
+    w.frames(2);
+    assert!(w.read(|m| m.removing.is_none() && m.torrent(&hash).is_some()), "nothing is deleted by itself");
+    w.keys("delete");
+    assert_eq!(w.read(|m| (m.removing.is_some(), m.removing_files)), (true, false));
+    w.keys("escape");
+    w.frames(2);
+    w.update_model(|m, _| {
+        if let Some(a) = m.app.as_mut() {
+            a.behaviour.confirm_remove = false;
+        }
+    });
+    w.keys("shift-delete");
+    assert!(w.read(|m| m.removing.is_some() && m.torrent(&hash).is_some()), "files are never taken unasked");
+}
+
+#[gpui_kit::test]
+fn a_press_under_the_rows_lets_the_picked_go(cx: &mut TestAppContext) {
+    let mut w = plain(cx);
+    w.frames(2);
+    w.keys("ctrl-a");
+    assert_eq!(w.read(|m| m.picked.len()), 8);
+    w.click_at("cl-void");
+    assert!(w.read(|m| m.picked.is_empty() && m.selected.get(m.mode).is_some()));
+}
+
+/// Alt lights the menu bar, the arrows walk it, Esc and Alt leave; with Shift it is the keyboard's
+/// other language and nothing happens.
+#[gpui_kit::test]
+#[cfg(not(target_os = "macos"))]
+fn alt_walks_the_menu_bar(cx: &mut TestAppContext) {
+    let alt = Modifiers { alt: true, ..Modifiers::none() };
+    let both = Modifiers { shift: true, ..alt };
+    let press = |w: &mut Win, keys: &[Modifiers]| {
+        for m in keys {
+            w.cx.simulate_modifiers_change(*m);
+        }
+        w.cx.simulate_modifiers_change(Modifiers::none());
+        w.frames(2);
+    };
+    let mut w = plain(cx);
+    w.frames(2);
+    click_first_row(&mut w, Look::Classic);
+    let first = current(&mut w);
+    // Down opens the menu, not the next row: the keys are in the bar.
+    press(&mut w, &[alt]);
+    w.keys("right down");
+    w.frames(2);
+    assert!(w.drawn("bar-menu"));
+    assert_eq!(current(&mut w), first);
+    w.keys("escape");
+    w.frames(2);
+    assert!(!w.drawn("bar-menu"));
+    w.keys("down");
+    assert_ne!(current(&mut w), first, "the table has the keys back");
+    w.keys("up");
+    // Esc leaves the lit bar, and so does Alt.
+    for out in [true, false] {
+        press(&mut w, &[alt]);
+        if out { w.keys("escape") } else { press(&mut w, &[alt]) }
+        w.frames(1);
+        w.keys("down");
+        assert!(!w.drawn("bar-menu"));
+        assert_ne!(current(&mut w), first);
+        w.keys("up");
+    }
+    press(&mut w, &[alt, both, alt]);
+    w.keys("down");
+    assert_ne!(current(&mut w), first, "Alt+Shift is not Alt");
+    w.keys("up");
+    // A hidden bar comes for as long as it is walked, and a letter opens its menu.
+    w.update_model(|m, cx| m.edit_layout(|l| l.classic.menu_bar = false, cx));
+    w.frames(2);
+    assert!(!w.drawn("cl-menu-file"));
+    press(&mut w, &[alt, both, alt]);
+    assert!(!w.drawn("cl-menu-file"));
+    press(&mut w, &[alt]);
+    assert!(w.drawn("cl-menu-file"));
+    w.keys("v");
+    w.frames(2);
+    assert!(w.drawn("bar-menu"));
+    w.keys("escape");
+    w.keys("f10");
+    w.frames(2);
+    w.keys("escape");
+    w.frames(2);
+    assert!(!w.drawn("cl-menu-file"));
+}

@@ -16,6 +16,9 @@ items into the signed update file. -->
 - Classic: when filters narrow each other (a state, a category, a tag, a tracker, the search), a line over the table
   names them and says how many torrents are left. A click removes one, “Reset” removes all. The status bar counts them
   too.
+- Classic: type a few letters over the table to go to the torrent that begins with them. Page Up and Page Down move by
+  a page, with Shift they select it. Shift+Del asks to remove the torrent together with its files. Alt or F10 goes to
+  the menu bar, and the arrows walk along it.
 
 ### Easier
 

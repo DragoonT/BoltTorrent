@@ -714,7 +714,7 @@ fn build(
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Menu {
+pub(super) enum Menu {
     File,
     Edit,
     Torrent,
@@ -746,14 +746,45 @@ impl Menu {
     }
 
     fn label(self) -> &'static str {
+        let (en, ru) = self.names();
+        L(en, ru)
+    }
+
+    fn names(self) -> (&'static str, &'static str) {
         match self {
-            Menu::File => L("File", "Файл"),
-            Menu::Edit => L("Edit", "Правка"),
-            Menu::Torrent => L("Torrent", "Раздача"),
-            Menu::View => L("View", "Вид"),
-            Menu::Tools => L("Tools", "Инструменты"),
-            Menu::Help => L("Help", "Справка"),
+            Menu::File => ("File", "Файл"),
+            Menu::Edit => ("Edit", "Правка"),
+            Menu::Torrent => ("Torrent", "Раздача"),
+            Menu::View => ("View", "Вид"),
+            Menu::Tools => ("Tools", "Инструменты"),
+            Menu::Help => ("Help", "Справка"),
         }
+    }
+
+    /// The next menu of the bar, or the one before; round its ends.
+    pub(super) fn beside(self, next: bool) -> Menu {
+        let n = Menu::ALL.len();
+        let i = self as usize;
+        Menu::ALL[if next { (i + 1) % n } else { (i + n - 1) % n }]
+    }
+
+    /// The menu whose name begins with `letter`, looking on from this one, and whether it is the only
+    /// one. A Latin letter finds the English name too: the keyboard may be on its other language.
+    pub(super) fn by_letter(self, letter: &str) -> Option<(Menu, bool)> {
+        let letter = letter.to_lowercase();
+        let begins = |name: &str| name.to_lowercase().starts_with(&letter);
+        let find = |hit: &dyn Fn(Menu) -> bool| {
+            let mut at = self;
+            let mut found = Vec::new();
+            for _ in Menu::ALL {
+                at = at.beside(true);
+                if hit(at) {
+                    found.push(at);
+                }
+            }
+            found.first().map(|m| (*m, found.len() == 1))
+        };
+        find(&|m| begins(m.label())).or_else(|| find(&|m| begins(m.names().0)))
     }
 }
 
@@ -768,7 +799,7 @@ impl ClassicView {
 
     /// Opens `which` under its button; with another menu of the bar open it takes that one's
     /// place at once.
-    fn open_bar(
+    pub(super) fn open_bar(
         &mut self,
         which: Menu,
         by_keys: bool,
@@ -831,25 +862,30 @@ impl ClassicView {
     /// A press on a menu's name: opens it, or closes it when it is the open one.
     fn press_bar(&mut self, which: Menu, window: &mut Window, cx: &mut Context<Self>) {
         if self.bar_open() == Some(which) {
-            if let Some(b) = self.bar.as_mut()
-                && b.close()
-            {
-                self.bar = None;
-            }
-            window.focus(&self.table_focus, cx);
-            cx.notify();
+            self.close_bar(window, cx);
             return;
         }
+        self.walk = None;
         self.open_bar(which, false, window, cx);
+    }
+
+    /// Puts the open menu of the bar away; false when none is open.
+    pub(super) fn close_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(b) = self.bar.as_mut().filter(|b| b.is_open()) else {
+            return false;
+        };
+        if b.close() {
+            self.bar = None;
+        }
+        window.focus(&self.table_focus, cx);
+        cx.notify();
+        true
     }
 
     /// ← and → in an open menu: the neighbour opens in its place.
     pub(super) fn step_bar(&mut self, next: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(open) = self.bar_open() else { return };
-        let n = Menu::ALL.len();
-        let i = open as usize;
-        let j = if next { (i + 1) % n } else { (i + n - 1) % n };
-        self.open_bar(Menu::ALL[j], true, window, cx);
+        self.open_bar(open.beside(next), true, window, cx);
     }
 
     fn menu_button(&self, which: Menu, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
@@ -859,9 +895,10 @@ impl ClassicView {
             .hover(p.raise_2)
             .active(p.raise_3);
         let id = which as usize;
-        let open = self.bar_open() == Some(which);
+        let open = self.bar_open() == Some(which) || self.walks_at() == Some(which);
         div()
             .id(("cl-menu-wrap", id))
+            .debug_selector(move || which.probe().to_owned())
             .relative()
             .occlude()
             .child(
@@ -898,7 +935,8 @@ impl ClassicView {
     pub(super) fn render_title(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let p = theme::colors(cx);
         let demo = self.model.read(cx).is_demo();
-        let mut menus = div().flex().items_center().gap(px(2.)).ml(px(10.));
+        let menus = div().id("cl-menus").flex().items_center().gap(px(2.)).ml(px(10.));
+        let mut menus = self.walkable(menus, cx);
         // The layout may hide the menu bar; Alt shows it (`ClassicView::menus_shown`).
         if self.menus_shown(cx) {
             for which in Menu::ALL {

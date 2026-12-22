@@ -28,7 +28,7 @@ use crate::{
     stops::Stop,
     theme::{self, Palette, mix},
     views::{
-        drag, hints,
+        drag, hints, jump,
         list::{
             self as tablo,
             menu::{self, Entry, Item, Pick, RowAct, row_menu},
@@ -38,7 +38,8 @@ use crate::{
 };
 
 use super::{
-    ClassicView, Frame, LIST, Pop, anim, arrange, filters,
+    ClassicView, ExtendPageNext, ExtendPagePrev, Frame, PageNext, PagePrev, Pop, TABLE_KEYS, anim,
+    arrange, filters,
     groups::{self, Line, cmp_labels},
     labels::RowsMove,
     pop, row_actions, site, size,
@@ -744,6 +745,7 @@ impl ClassicView {
         cx: &mut Context<Self>,
     ) {
         self.kbd = false;
+        self.typed.clear();
         window.focus(&self.table_focus, cx);
         let mods = ev.modifiers();
         self.model.update(cx, |m, cx| {
@@ -789,7 +791,47 @@ impl ClassicView {
         self.select_at(i, extend, cx);
     }
 
+    /// Page Up and Page Down: as many rows as the table shows, less the one that stays in sight.
+    fn page(&mut self, down: bool, extend: bool, cx: &mut Context<Self>) {
+        if self.rows.is_empty() {
+            return;
+        }
+        let high = self.scroll.bounds().size.height.as_f32();
+        let by = ((high / size::row()) as usize).saturating_sub(1).max(1);
+        let last = self.rows.len() - 1;
+        let i = self.cur_index(cx).map_or(0, |i| {
+            if down { (i + by).min(last) } else { i.saturating_sub(by) }
+        });
+        self.select_at(i, extend, cx);
+    }
+
+    /// A letter typed over the table: on to the name that begins with what was typed (`jump`).
+    fn type_letter(&mut self, letter: &str, cx: &mut Context<Self>) {
+        let typed = self.typed.push(letter, std::time::Instant::now()).to_owned();
+        let m = self.model.read(cx);
+        let names: HashMap<&str, &str> = m
+            .list_torrents()
+            .into_iter()
+            .map(|t| (t.info_hash.as_str(), t.name.as_str()))
+            .collect();
+        let shown: Vec<&str> = self
+            .rows
+            .iter()
+            .map(|h| names.get(h.as_str()).copied().unwrap_or_default())
+            .collect();
+        let to = jump::find(shown.iter().copied(), self.cur_index(cx), &typed);
+        if let Some(i) = to {
+            self.go_to(i, false, cx);
+        }
+    }
+
+    /// The keys go to row `i`; a name being typed is over.
     pub(super) fn select_at(&mut self, i: usize, extend: bool, cx: &mut Context<Self>) {
+        self.typed.clear();
+        self.go_to(i, extend, cx);
+    }
+
+    fn go_to(&mut self, i: usize, extend: bool, cx: &mut Context<Self>) {
         self.kbd = true;
         if let Some(h) = self.rows.get(i) {
             self.model
@@ -1926,7 +1968,21 @@ impl ClassicView {
                 .min_h_0()
                 .flex()
                 .flex_col()
-                .child(list.children(shown.after()))
+                .child(list.children(shown.after()).child(
+                    // The empty place under the rows: a press there lets several picked ones go.
+                    div()
+                        .id("cl-void")
+                        .debug_selector(|| "cl-void".to_owned())
+                        .flex_1()
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, ev: &MouseDownEvent, _, cx| {
+                                if !ev.modifiers.modified() && !this.model.read(cx).picked.is_empty() {
+                                    this.set_picked(Vec::new(), cx);
+                                }
+                            }),
+                        ),
+                ))
                 .when(!l.wide, |d| {
                     d.children(crate::views::dialogs::scroll_thumb(&self.scroll, p.line_2))
                 })
@@ -1948,7 +2004,7 @@ impl ClassicView {
 
         div()
             .id("cl-table")
-            .key_context(LIST)
+            .key_context(TABLE_KEYS)
             .track_focus(&self.table_focus)
             .flex_1()
             .min_w_0()
@@ -1995,10 +2051,29 @@ impl ClassicView {
                     this.open_row(h, cx);
                 }
             }))
+            .on_action(cx.listener(|this, _: &PagePrev, _, cx| this.page(false, false, cx)))
+            .on_action(cx.listener(|this, _: &PageNext, _, cx| this.page(true, false, cx)))
+            .on_action(cx.listener(|this, _: &ExtendPagePrev, _, cx| this.page(false, true, cx)))
+            .on_action(cx.listener(|this, _: &ExtendPageNext, _, cx| this.page(true, true, cx)))
+            // Letters no shortcut took go to a name.
+            .on_key_down(cx.listener(|this, ev: &gpui_kit::KeyDownEvent, window, cx| {
+                if !this.table_focus.is_focused(window) {
+                    return;
+                }
+                if let Some(letter) = jump::letter(&ev.keystroke) {
+                    cx.stop_propagation();
+                    this.type_letter(&letter, cx);
+                }
+            }))
             .on_action(cx.listener(|this, _: &tablo::ToggleRow, window, cx| {
                 // A button in a row has the focus: the key presses that.
                 if !this.table_focus.is_focused(window) {
                     cx.propagate();
+                    return;
+                }
+                // Inside a name being typed it is a space.
+                if this.typed.typing(std::time::Instant::now()) {
+                    this.type_letter(" ", cx);
                     return;
                 }
                 let t = this

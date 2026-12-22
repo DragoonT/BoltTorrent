@@ -576,6 +576,12 @@ impl ClassicView {
                 UiEvent::RowMenu(..) => {}
             },
         ));
+        // Alt+Tab: Alt comes up in another window.
+        self.subs.push(cx.observe_window_activation(window, |this, window, _| {
+            if !window.is_window_active() {
+                this.alt.forget();
+            }
+        }));
         self.search = Some(state.clone());
         self.search_lang = Some(lang());
         state

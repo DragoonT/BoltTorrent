@@ -588,6 +588,8 @@ pub struct AppModel {
     pub settings_section: SettingsSection,
     pub palette_open: bool,
     pub removing: Option<Vec<String>>,
+    /// That question opens with the files ticked (Shift+Del); it never deletes by itself.
+    pub removing_files: bool,
     /// Rows picked with Ctrl/Shift for an action on several at once.
     pub picked: Vec<String>,
     /// Fixed end of a Shift range. A hash survives a reorder, a row number would not.
@@ -783,6 +785,7 @@ impl AppModel {
             settings_section: SettingsSection::General,
             palette_open: false,
             removing: None,
+            removing_files: false,
             picked: Vec::new(),
             range_anchor: None,
             filter: PerKind::default(),
@@ -2118,6 +2121,15 @@ impl AppModel {
             return;
         }
         self.removing = hashes;
+        self.removing_files = false;
+        cx.notify();
+    }
+
+    /// The question with the files ticked (qBittorrent's Shift+Del). It is always asked, whatever
+    /// "Confirm when removing" says: the files would be gone.
+    pub fn ask_remove_files(&mut self, hashes: Vec<String>, cx: &mut Context<Self>) {
+        self.removing = Some(hashes).filter(|h| !h.is_empty());
+        self.removing_files = true;
         cx.notify();
     }
 
