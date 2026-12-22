@@ -179,10 +179,14 @@ pub(crate) fn with_incomplete_ext(path: &Path, suffix: &str) -> PathBuf {
 }
 
 /// The root of the drive `folder` is on, as far as its path tells: `D:\`, `\\server\share\`, a
-/// Mac's `/Volumes/<name>`, else `/`. While it is not there, nothing under it can be said to be
-/// missing.
-pub(crate) fn volume_root(folder: &Path) -> PathBuf {
+/// Mac's `/Volumes/<name>`, else `/`; on Linux also a drive of `/etc/fstab`. While it is not there
+/// (`volume_is_there`), nothing under it can be said to be missing.
+pub fn volume_root(folder: &Path) -> PathBuf {
     use std::path::Component;
+    #[cfg(target_os = "linux")]
+    if folder.is_absolute() {
+        return crate::mounts::root_of(folder);
+    }
     let mut parts = folder.components();
     match parts.next() {
         Some(Component::Prefix(prefix)) => {
@@ -198,6 +202,15 @@ pub(crate) fn volume_root(folder: &Path) -> PathBuf {
         },
         _ => PathBuf::from("."),
     }
+}
+
+/// Whether the drive with this root (`volume_root`) is there. On Linux the folder a drive is
+/// mounted on stays without it, empty.
+pub fn volume_is_there(root: &Path) -> bool {
+    #[cfg(target_os = "linux")]
+    return crate::mounts::is_there(root);
+    #[cfg(not(target_os = "linux"))]
+    root.is_dir()
 }
 
 /// Issue #32: a file under neither of its names is missing only if the folders above it answer.
@@ -616,9 +629,8 @@ impl DiskLayout {
             .get_mut(index)
             .and_then(Option::as_mut)
             .context("no such file")?;
-        let volume = volume_root(&place.folder);
         ensure!(
-            volume.is_dir(),
+            volume_is_there(&volume_root(&place.folder)),
             "Could not open {}. Is its drive connected?",
             place.folder.display()
         );
@@ -2204,9 +2216,11 @@ mod tests {
                 assert!(format!("{err:#}").contains("Is its drive connected"), "{err:#}");
             }
         } else {
-            assert_eq!(volume_root(Path::new("/Volumes/Ext/a")), Path::new("/Volumes/Ext"));
+            let drives = if cfg!(target_os = "macos") { "/Volumes" } else { "/media" };
+            let drives = Path::new(drives);
+            assert_eq!(volume_root(&drives.join("Ext/a")), drives.join("Ext"));
             assert_eq!(volume_root(Path::new("/Users/me/a")), Path::new("/"));
-            let gone = DiskLayout::new(Path::new("/Volumes/no-such-drive-32/in"), &m, false, true);
+            let gone = DiskLayout::new(&drives.join("no-such-drive-32/in"), &m, false, true);
             let err = storage(&gone, 4).length_on_disk(0).unwrap_err();
             assert!(format!("{err:#}").contains("Is its drive connected"), "{err:#}");
         }

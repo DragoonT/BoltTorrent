@@ -11,6 +11,12 @@ items into the signed update file. -->
 
 ## Next
 
+### New
+
+- On Linux BoltTorrent knows your other drives: while one is not connected, its torrents wait for it instead of saying
+  that their files are gone. Deleted files go to the Trash of their own drive; where there is none, nothing is deleted
+  and you are told.
+
 ### Fixed
 
 - “Add trackers from a list on the web” can be turned on before its address is typed. It used to refuse, and the box took

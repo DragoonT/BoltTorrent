@@ -762,7 +762,13 @@ pub(crate) fn ensure_recycle_bin(folder: &Path) -> anyhow::Result<()> {
         "{} is on a drive without a Recycle Bin, so nothing was deleted. Delete the files by hand, or choose \"Permanently, at once\" in Settings → Downloads",
         folder.display()
     );
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    anyhow::ensure!(
+        crate::mounts::has_trash(folder),
+        "{} is on a drive without a Recycle Bin, so nothing was deleted. Delete the files by hand, or choose \"Permanently, at once\" in Settings → Downloads",
+        folder.display()
+    );
+    #[cfg(target_os = "macos")]
     let _ = folder;
     Ok(())
 }
@@ -1155,15 +1161,20 @@ fn recycle_by_system(paths: &[PathBuf], _ask: bool) -> Vec<Kept> {
         .collect()
 }
 
+/// `recycle` into the Trash of the desktop. Where a file could only be copied to another drive
+/// (`mounts::has_trash`), or the Trash refuses it, it stays.
 #[cfg(target_os = "linux")]
 fn recycle_by_system(paths: &[PathBuf], _ask: bool) -> Vec<Kept> {
     paths
         .iter()
+        .filter(|path| std::fs::symlink_metadata(path).is_ok())
         .filter_map(|path| {
-            trash::delete(path).err().map(|why| Kept {
-                path: path.clone(),
-                why: why.to_string(),
-            })
+            let why = if path.parent().is_some_and(crate::mounts::has_trash) {
+                trash::delete(path).err()?.to_string()
+            } else {
+                "its drive has no Recycle Bin".to_owned()
+            };
+            Some(Kept { path: path.clone(), why })
         })
         .collect()
 }

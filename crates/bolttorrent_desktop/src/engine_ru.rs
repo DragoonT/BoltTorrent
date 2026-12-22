@@ -390,6 +390,7 @@ const SAYS: &[(&str, &str)] = &[
         "Could not remove at its share limit",
         "Не удалось убрать по пределу раздачи",
     ),
+    ("its drive has no Recycle Bin", "на его диске нет корзины"),
     (
         "it does not fit into the Recycle Bin",
         "он не помещается в корзину",

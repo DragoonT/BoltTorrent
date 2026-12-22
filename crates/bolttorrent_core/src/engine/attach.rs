@@ -73,13 +73,7 @@ fn drive_of(folder: &Path) -> PathBuf {
     let mut parts = folder.components();
     match parts.next() {
         Some(Component::Prefix(prefix)) => PathBuf::from(prefix.as_os_str()),
-        // A Mac's other drives are under /Volumes.
-        Some(Component::RootDir) => match (parts.next(), parts.next()) {
-            (Some(Component::Normal(top)), Some(Component::Normal(name))) if top == "Volumes" => {
-                Path::new("/Volumes").join(name)
-            }
-            _ => PathBuf::from("/"),
-        },
+        Some(Component::RootDir) => crate::disk::volume_root(folder),
         _ => PathBuf::new(),
     }
 }

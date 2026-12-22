@@ -15,6 +15,8 @@ pub mod engine;
 mod file_found;
 pub mod i2p;
 pub mod miles;
+#[cfg(target_os = "linux")]
+mod mounts;
 pub mod names;
 pub mod netx;
 pub mod peer_facts;
