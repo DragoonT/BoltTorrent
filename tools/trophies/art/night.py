@@ -3,7 +3,7 @@
 The sleepy moon falls into the coffee and comes up wide awake; the owl turns its head right round."""
 from functools import cache
 
-from acting import *  # noqa: F403
+from space import *  # noqa: F403
 from art import trophy
 
 
@@ -26,232 +26,179 @@ LEAFY = enamel("#4cae44")
 COFFEE = "#4a210b"
 
 
-@trophy("night_shift", fit=(0.98, (256, 490)))
+@trophy("night_shift", fit=(0.98, (256, 494)), acts=True)
 def night_shift(t):
-    """The moon nods off on the rim of the cup, topples into the coffee and shoots up again wide awake."""
-    R, PERCH, WATER = 101, (170, 157), 284
-    plunge, pop, out, home = 48, 72, 117, 135
-    mx = keyed((0, 170), (10, 170), (20, 190), (24, 158, "out"), (29, 166, "in"), (plunge, 252), (60, 256), (out - 5, 256), (out, 262), (home, 170), (END, 170))
-    my = keyed((0, 157), (30, 157), (36, 143, "in"), (plunge + 3, 440), (pop - 3, 470, "out"), (pop + 10, 170, "in"), (pop + 21, 226), (pop + 30, 198), (out - 7, 210), (out, 238, "out"),
-               (out + 10, 161, "in"), (home, 157), (END, 157))
-    turn = keyed((0, -12), (10, -12), (20, 4), (24, -24, "out"), (29, -16, "in"), (plunge + 3, 128, "hold"), (60, -12), (pop + 11, 7), (pop + 22, -8), (pop + 33, 5), (out, 3), (out + 9, -26),
-                 (home, -10), (home + 7, -20), (home + 15, -8), (home + 24, -13), (home + 32, -12), (END, -12))
-    flat = keyed((0, 0), (12, 0.04), (22, -0.03), (30, 0.07), (38, -0.07), (plunge, -0.15), (60, 0), (pop - 2, -0.16), (pop + 11, 0.02), (pop + 21, 0.13), (pop + 30, -0.05), (out - 7, 0.03), (out, 0.17),
-                 (out + 6, -0.09), (home - 4, -0.05), (home + 3, 0.19), (home + 10, -0.08), (home + 18, 0.04), (home + 26, 0), (END, 0))
-    nap = (lambda f: 0.022 * math.sin(TAU * 2 * f / END) * (1 - during(f, 8, home + 38, 8)))
+    """The cup lands, the moon comes down on its rim, gives a yawn and nods off over the coffee; and so it sleeps on."""
+    down, sit, yawn, doze = 28, 62, 74, 108
+    yaw = add(come(t, (0, -96, "out"), (down, -20), (down + 20, 11), (down + 40, -5), (down + 58, 0), (END, 0)), t.live(sway(11)))
+    keys = Glide([*range(0, 60, 6), 60, 70, 82, 98, 118, 140, 162], yaw, 34) if t.enters else swing()
+    tilt = 14.5
+    s = Turned(yaw, lambda f: tilt, CX, 446, keys)
+    flat = sin(tilt)
+    k = come(t, (0, 0.0, "out"), (16, 0.92), (down, 1), (END, 1))
+    up = come(t, (0, 10, "out"), (16, -34, "in"), (down, 0), (END, 0))
+    give = add(come(t, (0, 0), (down - 4, -0.04), (down, -0.03, "out"), (down + 5, 0.09), (down + 15, -0.03), (down + 26, 0.01), (sit, 0, "out"), (sit + 5, 0.03), (sit + 14, -0.012), (sit + 26, 0), (END, 0)))
+    rock = come(t, (0, 0), (sit, 0, "out"), (sit + 7, -2.4), (sit + 20, 1.2), (sit + 32, -0.4), (sit + 46, 0), (END, 0))
+    ground(t, y=488, r=170)
 
-    @cache
-    def at(f):
-        """Where the moon is, how flat it is, how it is turned."""
-        q = flat(f) + nap(f)
-        return mx(f), my(f) + R * (1 - 1 / (1 + q)), 1 + q, turn(f)
+    # ---- the stars behind it, thick ones that turn a little
+    for i, (x, y, r) in enumerate(((402, 78, 27), (460, 166, 19), (322, 42, 16))):
+        born = 40 + 9 * i
+        size = come(t, (0, 0.0), (born, 0.0, "out"), (born + 10, 1.25), (born + 20, 0.94), (born + 30, 1), (END, 1))
+        about = add(come(t, (0, -170), (born, -170, "out"), (born + 40, 0), (END, 0)), t.live(sway(26, 1, 0.3 * i)))
+        g = t.layer("star", pivot=(x, y), s=B(lambda f, z=size: (100 * z(f),) * 2, 3), d=B(t.live(sway(3, 1, 0.2 + 0.3 * i)), 10).map(lambda v: (0, v)) if not t.enters else (0, 0), r=9 * (i - 1))
+        body_ = star(0, 0, r, r * 0.5, 5, round_out=r * 0.18, round_in=1)
+        gk = late(Glide([*range(40, 110, 6), 110, 130, 150], about, 90), born, 0) if t.enters else swing()
+        for z in (-5, 5):
+            g.stroke(Morph(lambda f, z=z, a=about, x=x, y=y, b=body_: b.map(lambda p, q, v=View(a(f), 0, c=(x, y)): v.at(p, q, z)), gk), "#9a6410", 12)
+        g.fill(Morph(lambda f, a=about, x=x, y=y, b=body_: b.map(lambda p, q, v=View(a(f), 0, c=(x, y)): v.at(p, q, -4)), gk), "#c98a22")
+        g.fill(Morph(lambda f, a=about, x=x, y=y, b=body_: b.map(lambda p, q, v=View(a(f), 0, c=(x, y)): v.at(p, q, 5)), gk), lin((x - r, y - r), (x + r, y + r), "#fffbe0", "#ffdf74", "#f3b63c"))
 
-    def seen(f, x, y):
-        """From the moon's own places to the cup's."""
-        x0, y0, q, a = at(f)
-        k, s = math.cos(math.radians(a)), math.sin(math.radians(a))
-        return x0 + (x * k - y * s) * q, y0 + (x * s + y * k) / q
+    root = pose(t, "cup", None, (CX, 470), d=lambda f: (0, up(f)), r=rock, squash=give, k=k)
 
-    def own(f, x, y):
-        x0, y0, q, a = at(f)
-        k, s = math.cos(math.radians(a)), math.sin(math.radians(a))
-        u, v = (x - x0) / q, (y - y0) * q
-        return u * k + v * s, -u * s + v * k
+    # ---- the saucer
+    l = t.layer("saucer", root)
+    R = 162
+    plate, low = ell(CX, 448, R, R * flat), ell(CX, 459, R - 6, (R - 6) * flat)
+    l.stroke([low, plate], BRONZE.dark, 16)
+    l.fill(low, lin((CX - R, 0), (CX + R, 0), BRONZE.lo, BRONZE.dark, BRONZE.lo))
+    l.fill(plate, lin((90, 420), (420, 480), *BRONZE.fill))
+    l.stroke(ell(CX, 448, R - 13, (R - 13) * flat), BRONZE.line[1], 3, o=55)
+    l.stroke(arc(CX, 447, R - 5, (R - 5) * flat, 14, 166, 6), BRONZE.hi, 4, o=90)
+    l.fill(ell(CX, 448, 98, 98 * flat), BRONZE.dark, o=62)
+    for i in range(10):
+        # Dots round its edge: they show that it turns.
+        a = 36 * i + 18
+        g = l.group(d=B(lambda f, a=a: (CX + 124 * sin(a + yaw(f)), 448 + 124 * flat * cos(a + yaw(f))), keys))
+        g.fill(ell(0, 0, 6.4, 3.2), "#fff0a8", o=85)
 
-    # The cup rocks from one side of its foot to the other.
-    rock = cache(lambda f: 7.5 * settle(f, plunge + 7, 1, 24, 0.06) * smooth((f - plunge) / 6) * (1 - smooth((f - pop + 8) / 10)) + 1.1 * math.sin(f * 0.72) * during(f, 59, pop + 2, 6)
-                 + 5 * settle(f, pop + 9, 1, 26, 0.07) * smooth((f - pop) / 6) * (1 - smooth((f - out + 10) / 10))
-                 - 6 * settle(f, home + 3, 1, 22, 0.075) * smooth((f - home + 2) / 5) * calm(f, 16) - 2.4 * during(f, 12, 28, 8))
-
-    def tip(f):
-        a = math.radians(rock(f))
-        p = 46 if a > 0 else -46
-        return p * (1 - math.cos(a)), -46 * abs(math.sin(a))
-    dent = cache(lambda f: settle(f, plunge + 2, 0.11, 18, 0.10) * smooth((f - plunge + 2) / 4) * (1 - smooth((f - pop + 10) / 8)) + keyed((0, 0), (pop - 12, 0), (pop - 2, 0.09, "out"), (pop + 5, -0.08), (pop + 14, 0.03), (pop + 24, 0), (END, 0))(f)
-                 + settle(f, home + 2, 0.07, 18, 0.11) * smooth((f - home) / 3) * calm(f, 12))
-    ground(t, y=484, r=166)
-
-    # Stars, thrown a little when it splashes.
-    for i, (x, y, s, dx, dy) in enumerate(((398, 72, 25, 20, -14), (456, 158, 18, 22, 4), (318, 40, 14, 6, -10))):
-        g = t.layer("star", pivot=(x, y), s=B(lambda f, i=i: (90 + 12 * math.sin(TAU * (2 * f / END + i / 3)) + 34 * settle(f, plunge + 7 + 2 * i, 1, 20, 0.09) * smooth((f - plunge - 2 * i) / 5) * calm(f),) * 2, 3),
-                    r=B(lambda f, i=i: 10 * math.sin(TAU * (f / END + i / 3)) + 30 * settle(f, plunge + 9 + 2 * i, 1, 26, 0.06) * smooth((f - plunge) / 7) * calm(f), 3),
-                    d=B(lambda f, i=i, dx=dx, dy=dy: tuple(v * (settle(f, plunge + 8 + 2 * i, 0.8, 24, 0.07) * smooth((f - plunge - 2 * i) / 6) + 0.5 * during(f, pop + 4, pop + 20, 6)) * calm(f) for v in (dx, dy)), 3))
-        p = star(x, y, s, s * 0.48, 5, round_out=s * 0.16, round_in=1)
-        g.stroke(p, "#9a6410", 12)
-        g.fill(p, lin((x - s, y - s), (x + s, y + s), "#fffbe0", "#ffdf74", "#f3b63c"))
-
-    l = t.layer("saucer", pivot=(256, 470), s=B(lambda f: (100 + 30 * max(0, dent(f)), 100 - 30 * dent(f)), 3))
-    sau = ell(256, 452, 168, 27)
-    l.stroke(sau.move(0, 8), BRONZE.dark, 16)
-    l.stroke(sau, BRONZE.dark, 16)
-    l.fill(sau.move(0, 8), BRONZE.lo)
-    l.fill(sau, lin((90, 430), (420, 474), *BRONZE.fill))
-    l.stroke(arc(256, 452, 158, 21, 12, 168, 6), BRONZE.hi, 4, o=90)
-    l.fill(ell(256, 449, 108, 16), BRONZE.dark, o=60)
-
-    root = pose(t, "cup", None, (256, 458), d=tip, r=rock, squash=dent)
-    light = t.layer("moonlight", root, pivot=(0, 0), d=B(lambda f: (at(f)[0], min(at(f)[1], 270)), 3), o=B(lambda f: 100 * smooth((330 - at(f)[1]) / 80), 3))
-    glow(light, (0, 0), 168, "#ffd66b", 0.36)
-    l = t.layer("cup back", root)
-    hand = spline((366, 310), (424, 300), (446, 348), (414, 400), (356, 408), closed=False)
-    l.stroke(hand, BRONZE.dark, 41)
-    l.stroke(hand, lin((360, 300), (446, 408), *BRONZE.fill), 24)
-    l.stroke(hand.move(-2, -5), BRONZE.hi, 4.5, o=85)
-    rim, cof = ell(256, 276, 126, 37), ell(256, 282, 111, 28)
-    l.stroke(rim, BRONZE.dark, 15)
-    l.fill(rim, lin((130, 260), (382, 296), *BRONZE.fill[::-1]))
-    l.fill(cof, lin((150, 256), (360, 306), "#2a1006", "#642f12", "#9a5526"))
-    l.stroke(cof, BRONZE.dark, 4)
+    # ---- the cup: its far side, the coffee
+    prof = [(126, 276, 0), (122, 332), (99, 394), (62, 434), (46, 444, 0)]
+    light = t.layer("moonlight", root, pivot=(170, 170))
+    lamp = add(come(t, (0, 0.0), (sit - 20, 0.0), (sit + 6, 1.1), (sit + 24, 1), (END, 1)), t.live(sway(0.1, 2)))
+    glow(light, (170, 170), 172, "#ffd66b", 0.40, opacity=B(lambda f: 88 * lamp(f), 6))
+    back = t.layer("cup back", root)
+    rim = ell(CX, 276, 126, 126 * flat)
+    back.stroke(rim, BRONZE.dark, 15)
+    back.fill(rim, lin((130, 260), (382, 296), *BRONZE.fill[::-1]))
+    cof = ell(CX, 281, 110, 110 * flat - 3)
+    back.fill(cof, lin((150, 256), (360, 306), "#2a1006", "#642f12", "#9a5526"))
+    back.stroke(cof, BRONZE.dark, 4)
     pool = t.layer("coffee", root).clip(cof)
-    pool.stroke(arc(256, 284, 88, 19, 200, 300, 4), "#c98350", 5, o=80)
-    for a, x in ((plunge, 254), (plunge + 8, 254), (pop, 256), (pop + 21, 256), (out, 262)):
-        pool.stroke(Morph(lambda f, a=a, x=x: ell(x, 284, 26 + 104 * clamp((f - a) / 24) ** 0.7, 6 + 24 * clamp((f - a) / 24) ** 0.7), 3, a, a + 24), "#e2a56c", 5, o=B(lambda f, a=a: 90 * during(f, a - 1, a + 24, 6) if a <= f else 0, 3))
-    for i, (x, y, r, a) in enumerate(((226, 284, 9, 55), (286, 278, 12, 59), (250, 292, 14, 63), (300, 292, 8, 66), (214, 290, 10, 67))):
-        b = pool.group(pivot=(x, y), s=K((0, (0, 0), "hold"), (a, (0, 0), "out"), (a + 5, (108, 90)), (a + 7, (100, 84), "hold"), (a + 8, (0, 0)), (END, (0, 0))))
-        b.fill(ell(x, y, r), "#c98350")
-        b.stroke(ell(x, y, r), "#f3c795", 3.4)
-        b.fill(ell(x - r * 0.35, y - r * 0.35, r * 0.28), "#ffffff")
+    pool.fill(ell(196, 280, 52, 11), rad((196, 280), 50, (0, "#ffd98a", 0.55), (1, "#ffd98a", 0)), o=B(lambda f: 100 * lamp(f), 6))
+    pool.stroke(arc(CX, 283, 90, 90 * flat - 2, 200, 300, 4), "#c98350", 5, o=75)
+    for a in ((down, down + 9, sit) if t.enters else ()):
+        pool.stroke(Morph(lambda f, a=a: ell(CX, 283, 20 + 100 * clamp((f - a) / 28) ** 0.7, 4 + 22 * clamp((f - a) / 28) ** 0.7), 4, a, a + 28), "#e2a56c", 5, o=B(lambda f, a=a: 90 * during(f, a - 1, a + 28, 7) if a <= f else 0, 3))
+    if t.enters:
+        brown = drops(9, "#e8b27a", "#7a3c16")
+        burst(t, root, (CX, 268), 6, down + 1, brown, power=125, up=0.7, spread_=80, dur=30, seed=21, stagger=0.7, fall=0.9, turn=0)
 
-    # Thin steam, blown away by the splash.
-    for i, (x, h, ph, w) in enumerate(((286, 184, 0.0, 17), (344, 140, 0.45, 13))):
+    # ---- steam
+    seen = come(t, (0, 0.0), (down + 10, 0.0), (down + 44, 1), (END, 1))
+    for x, h, ph, w in ((292, 188, 0.0, 16), (342, 146, 0.45, 12)):
         def wisp(f, x=x, h=h, ph=ph, w=w):
-            mid = [(x + (5 + 24 * k) * math.sin(TAU * (0.95 * k - 2 * f / END + ph)), 278 - h * k, w * math.sin(math.pi * k ** 0.8) ** 0.8 + 0.5) for k in (0, 0.18, 0.38, 0.58, 0.8, 1)]
+            mid = [(x + (5 + 24 * q) * math.sin(TAU * (0.95 * q - 2 * f / END + ph)), 278 - h * q, w * math.sin(math.pi * q ** 0.8) ** 0.8 + 0.5) for q in (0, 0.18, 0.38, 0.58, 0.8, 1)]
             return spline(*[(a - c, b) for a, b, c in mid], *[(a + c, b) for a, b, c in mid[::-1]])
-        s = t.layer("steam", root, o=B(lambda f: 100 - 100 * during(f, 38, home + 16, 12), 4))
-        mo = Morph(wisp, 5)
-        s.fill(mo, lin((x, 278), (x, 278 - h), (0, "#dfe8ff", 0.05), (0.22, "#f3f6ff", 0.78), (0.6, "#f3f6ff", 0.52), (1, "#eef3ff", 0)))
+        g = t.layer("steam", root, o=B(lambda f: 100 * seen(f), 6) if t.enters else 100)
+        g.fill(Morph(frozen(wisp, lambda f: seen(f) > 0), 6), lin((x, 278), (x, 278 - h), (0, "#dfe8ff", 0.05), (0.22, "#f3f6ff", 0.72), (0.6, "#f3f6ff", 0.46), (1, "#eef3ff", 0)))
 
-    # A crown of coffee round the place where it went in: its far side, then its near one.
-    tall = keyed((0, 0), (plunge - 2, 0, "out"), (plunge + 6, 1), (plunge + 9, 0.95, "in"), (plunge + 20, 0), (END, 0))
-    wide = keyed((0, 0.6), (plunge - 2, 0.6, "out"), (plunge + 20, 1.05), (END, 1.05))
-
-    def crown(y, w, n, high, ph, bow):
-        def path(f):
-            pts = [(256 - w * wide(f), y)]
-            for i in range(2 * n - 1):
-                k = 2 * (i + 1) / (2 * n) - 1
-                tooth = i % 2 == 0
-                rise = high * (0.84 + 0.22 * math.sin(ph + 2.3 * i)) * (1 - 0.25 * k * k) if tooth else high * 0.34
-                x = 256 + w * wide(f) * k * (1 + (0.34 if tooth else 0.12) * tall(f))
-                base = y + bow * (1 - k * k)
-                if tooth:
-                    s = 7 + 3 * tall(f)
-                    pts += [(x - s, base - rise * tall(f) + s), (x, base - rise * tall(f) - s * 0.4), (x + s, base - rise * tall(f) + s)]
-                else:
-                    pts.append((x, base - rise * tall(f)))
-            return spline(*pts, (256 + w * wide(f), y), (256 + w * 0.55 * wide(f), y + bow + 8), (256 - w * 0.55 * wide(f), y + bow + 8))
-        return Morph(path, 2, plunge - 2, plunge + 20)
-    far = crown(276, 92, 4, 118, 0.6, -8)
-    g = t.layer("splash far", root, ip=plunge - 1, op=plunge + 20)
-    g.stroke(far, COFFEE, 15)
-    g.fill(far, lin((256, 150), (256, 286), "#b87440", "#8a4c22", "#5b2c12"))
-
-    # Drops: thrown wide by the plunge, and to both sides when it shoots up.
-    brown = drops(9, "#e8b27a", "#7a3c16")
-    burst(t, root, (256, 262), 10, plunge - 1, brown, power=246, up=0.42, spread_=132, dur=40, seed=21, stagger=0.7, fall=0.9, turn=0)
-    for s in (-1, 1):
-        burst(t, root, (256 + s * 50, 272), 4, pop - 1, brown, power=165, up=0.62, spread_=44, lead=-90 + s * 36, dur=34, seed=8 + s, stagger=0.4, fall=0.9, turn=0)
-        burst(t, root, (256 + s * 40, 272), 2, out + 1, brown, power=120, up=0.7, spread_=30, lead=-90 + s * 34, dur=30, seed=14 + s, stagger=1, fall=0.9, turn=0)
-
-    moon = t.null("moon", root, pivot=(0, 0), d=B(lambda f: at(f)[:2], 1), s=B(lambda f: (100 * at(f)[2], 100 / at(f)[2]), 1))
-    m = t.layer("moon", moon, pivot=(0, 0), r=B(lambda f: at(f)[3], 1))
-
-    def dry(f):
-        """All that is over the coffee."""
-        x = at(f)[0]
-        edge = [(700, -500), (700, WATER), (x + 92, WATER), (x + 60, WATER + 13), (x, WATER + 18), (x - 60, WATER + 13), (x - 92, WATER), (-300, WATER), (-300, -500)]
-        return poly(*[own(f, *p) for p in edge])
-    m.clip(Morph(dry, 1, 28, home))
-    c = (22, 0)
-    shape = crescent(*c, R)
-    gold = Mat(["#9a6410", "#c98f28", "#9a6410"], ["#fff4b8", "#ffdf74", "#f3b63c"], "#fffce6", "#c4811a")
-    m.stroke(shape, gold.dark, 16)
-    body(m, shape, gold, w=7, edge=7)
+    # ---- the moon: thick as a cheese, it sits on the rim
+    C, M = (172, 152), 102
+    fall = come(t, (0, -40), (sit - 26, -40, "in"), (sit, 0, "out"), (sit + 9, -9, "in"), (sit + 17, 0), (END, 0))
+    drift = come(t, (0, 40), (sit - 26, 40, "io"), (sit, 0), (END, 0))
+    grown = come(t, (0, 0.0), (sit - 28, 0.0, "out"), (sit - 12, 1.03), (sit, 1), (END, 1))
+    nod = add(come(t, (0, 26), (sit - 26, 26, "io"), (sit, -9), (sit + 14, 5), (yawn + 8, -9), (yawn + 26, -5), (doze, 1), (doze + 12, 4.5), (doze + 24, -1.5), (doze + 38, 0), (END, 0)), t.live(sway(2.6, 1, 0.0)))
+    breath = add(come(t, (0, 0), (sit, 0, "out"), (sit + 5, 0.12), (sit + 14, -0.05), (sit + 24, 0.0), (yawn + 12, -0.07), (yawn + 28, 0.02), (yawn + 42, 0), (END, 0)), t.live(sway(0.022, 2, 0.0)))
+    turn_ = add(come(t, (0, -150), (sit - 28, -78, "out"), (sit + 6, 22), (sit + 30, -6), (sit + 50, 0), (END, 0)), t.live(sway(15, 1, 0.14)))
+    mk = late(Glide([*range(30, 96, 6), 96, 110, 128, 146, 163], turn_, 70), sit - 28) if t.enters else swing()
+    moon = pose(t, "moon", root, (C[0], C[1] + M), d=lambda f: (drift(f), fall(f)), r=nod, squash=breath, k=grown, step=3)
+    m = t.layer("moon", moon)
+    gold = Mat(["#9a6410", "#c98f28", "#9a6410"], ["#fff4b8", "#ffdf74", "#f3b63c"], "#fffce6", "#c4811a", side=["#d99a2c", "#c4811a", "#a86a14"])
+    look_ = (lambda f: View(turn_(f), 3, -12, c=C))
+    shape = crescent(22, 0, M)
+    lay = slab3(m, shape, 34, look_, gold, step=mk, n=4)
+    face_ = lay(shape)[0]
+    m.paint(face_, lin((C[0] - 90, C[1] - 90), (C[0] + 40, C[1] + 96), *gold.fill), ("#c98f28", 100, 4))
+    m.stroke(lay(arc(22, 0, M - 11, M - 11, 118, 292, 6))[0], lin((C[0] - 90, C[1] - 90), (C[0], C[1] + 90), (0, "#ffffff", 0.95), (1, "#ffffff", 0.15)), 6)
     for x, y, r in ((-14, -68, 9), (-34, 62, 11), (24, 82, 6)):
-        m.fill(ell(x, y, r), "#e0a338", o=70)
-        m.stroke(arc(x, y, r - 2, r - 2, 20, 160, 3), "#fffbe0", 3, o=85)
-    # Its face: asleep; then not at all.
+        m.fill(lay(ell(x, y, r))[0], "#e0a338", o=70)
+        m.stroke(lay(arc(x, y, r - 2, r - 2, 20, 160, 3))[0], "#fffbe0", 3, o=85)
     ink = "#5a3208"
-    awake = keyed((0, 0), (20, 0), (23, 0.42), (28, 0), (36, 0), (41, 1.2), (47, 1), (pop, 1.24), (pop + 12, 1), (96, 1), (98, 0), (101, 1.08), (106, 1), (home, 1.12), (home + 6, 1), (home + 16, 0.6), (home + 22, 0.7), (home + 34, 0), (END, 0))
-    look = K((0, (0, 0)), (pop + 12, (0, 0), "go"), (pop + 16, (6, 1)), (pop + 26, (6, 1), "go"), (pop + 32, (-6, 0)), (out - 6, (-6, 0)), (out, (-5, -4)), (home, (4, 4)), (home + 12, (3, 5)), (END, (0, 0)))
-    nod = B(lambda f: (2 * math.sin(TAU * 2 * f / END), 0), 6)
-    face = m.group(d=nod)
-    for i, x in enumerate((-55, -13)):
-        face.stroke(arc(x, -14, 13, 11, 14, 166, 4), ink, 7, o=B(lambda f: 100 if awake(f) < 0.16 else 0, 1))
-        e = face.group(pivot=(x, -10), s=B(lambda f: (100 * min(1.12, 0.8 + 0.2 * awake(f)), 100 * max(0.1, awake(f))), 1), o=B(lambda f: 100 if awake(f) >= 0.16 else 0, 1))
-        e.stroke(ell(x, -10, 18.5, 20), ink, 7)
-        e.fill(ell(x, -10, 18.5, 20), lin((x, -30), (x, 10), "#ffffff", "#ffffff", "#dfe6f6"))
-        pu = e.group(pivot=(x, -9), d=look, s=K((0, (100, 100)), (36, (64, 64)), (pop, (64, 64)), (pop + 14, (108, 108)), (home, (100, 100)), (END, (100, 100))))
-        pu.fill(ell(x, -9, 9.5, 10.5), "#2c1503")
-        pu.fill(ell(x - 3.4, -13, 3.8), "#ffffff")
-        face.fill(ell(x + (-7 if i == 0 else 5), 17, 9, 5.5), "#ff8a5c", o=62)
-    mouth_ = keyed((0, 0), (36, 0), (41, 1), (plunge, 1), (pop - 2, 1.25), (pop + 14, 1), (home, 1.1), (home + 14, 0.7), (home + 28, 0), (END, 0))
-    face.stroke(arc(-34, 14, 8, 6, 20, 160, 3), ink, 5.5, o=B(lambda f: 100 if mouth_(f) < 0.2 else 0, 1))
-    g = face.group(pivot=(-34, 17), s=B(lambda f: (100 * max(0.1, mouth_(f)),) * 2, 2), o=B(lambda f: 100 if mouth_(f) >= 0.2 else 0, 1))
-    grin = Path([(-47, 14, -48, 20, -40, 15), (-21, 14, -28, 15, -20, 20), (-34, 34, -24, 34, -44, 34)])
-    g.stroke(grin, ink, 7)
-    g.fill(grin, "#7a1f12")
-    g.fill(ell(-34, 29, 7, 4), "#ff7d6b")
+    face = m.group(d=B(lambda f: look_(f).at(-34, 0, 18), mk), r=-12, s=B(lambda f: (100 * max(cos(turn_(f)), 0.05), 100), mk))
+    # Awake, a yawn, and asleep.
+    open_ = come(t, (0, 1), (yawn, 1), (yawn + 7, 0.1), (yawn + 28, 0.1), (yawn + 33, 0.62), (doze - 8, 0.55), (doze - 2, 0.1), (END, 0.1))
+    gape = come(t, (0, 0.34), (yawn - 2, 0.34, "io"), (yawn + 10, 1.0), (yawn + 22, 0.95), (yawn + 31, 0.0), (END, 0))
+    for x in (-21, 21):
+        face.stroke(arc(x, -14, 13, 11, 14, 166, 4), ink, 7, o=B(lambda f: 100 if open_(f) < 0.2 else 0, 1) if t.enters else 100)
+        if t.enters:
+            e = face.group(pivot=(x, -10), s=B(lambda f: (100, 100 * open_(f)), 2), o=B(lambda f: 100 if open_(f) >= 0.2 else 0, 1))
+            e.fill(ell(x, -10, 9.5, 13), ink)
+            e.fill(ell(x - 3, -15, 3.8, 4.6), "#ffffff")
+    face.fill([ell(-28, 16, 9, 5.5), ell(28, 16, 9, 5.5)], "#ff8a5c", o=62)
+    face.stroke(arc(0, 14, 8, 6, 20, 160, 3), ink, 5.5, o=B(lambda f: 100 if gape(f) < 0.15 else 0, 1) if t.enters else 100)
+    if t.enters:
+        g = face.group(pivot=(0, 14), s=B(lambda f: (70 + 30 * gape(f), 100 * max(gape(f), 0.1)), 2), o=B(lambda f: 100 if gape(f) >= 0.15 else 0, 1))
+        g.stroke(ell(0, 25, 12, 14), ink, 6)
+        g.fill(ell(0, 25, 12, 14), "#7a1f12")
+        g.fill(ell(0, 32, 8, 5.5), "#ff7d6b")
 
-    # The foam it comes up with, till the landing throws it off.
-    def foam(g):
-        puffs = [ell(-30, 6, 17, 15), ell(31, 8, 16, 14), ell(-10, -9, 20, 18), ell(16, -6, 18, 16), ell(0, 9, 34, 13)]
-        g.stroke(puffs, "#a9743f", 14)
-        for p in puffs:
-            x0, y0, x1, y1 = p.bbox()
-            g.fill(p, lin((x0, y0), (x1 - 6, y1), "#ffffff", "#fff6e6", "#f0d5b0"))
-        g.fill(ell(-14, -15, 7, 4.5, -24), "#ffffff")
-    off = home + 2
-    top_ = (4, -R + 1)
-    cap = m.group(pivot=(0, 0), d=top_, r=B(lambda f: -9 - 0.5 * (turn(max(0, f - 3)) - turn(f)), 2), s=B(lambda f: (100 + 22 * flat(max(0, f - 2)),) * 2, 3), o=K((0, 0, "hold"), (60, 100, "hold"), (off, 0, "hold"), (END, 0)))
-    foam(cap)
+    # ---- what it says in its sleep
+    for i, (a, dx, dy, size) in enumerate(((8, 0, 0, 26), (62, 7, -5, 34)) if not t.enters else ()):
+        life = 88
+        z = t.layer("z", moon, pivot=(0, 0), ip=a, op=a + life, d=B(lambda f, a=a, dx=dx, dy=dy: (232 + dx + 34 * (f - a) / life + 7 * math.sin((f - a) / 13), 116 + dy - 84 * (f - a) / life), 6, a, a + life),
+                    s=B(lambda f, a=a: (100 * smooth((f - a) / 26),) * 2, 5, a, a + life), r=B(lambda f, a=a: 10 * math.sin((f - a) / 15), 8, a, a + life), o=B(lambda f, a=a: 100 * during(f, a, a + life, 18), 5, a, a + life))
+        q = size / 2
+        p = poly((-q, -q), (q, -q), (-q, q), (q, q), closed=False)
+        z.stroke(p, "#33408f", 17)
+        z.stroke(p, "#dfe8ff", 7.5)
 
-    near = crown(286, 100, 5, 84, 2.0, 16)
-    g = t.layer("splash near", root, ip=plunge - 1, op=plunge + 20)
-    g.stroke(near, COFFEE, 15)
-    g.fill(near, lin((256, 200), (256, 312), "#f3c48e", "#c98046", "#8a4c22"))
-    g.stroke(near.inset(8), "#ffe2bd", 3, o=60)
-    # The ring where it floats.
-    collar = t.layer("ring", root, pivot=(0, 0), d=B(lambda f: (at(f)[0], WATER), 2), o=B(lambda f: 100 * during(f, pop - 1, out + 6, 4), 2))
-
-    def round_it(f):
-        x0, y0, q, _ = at(f)
-        half = q * math.sqrt(max(30 ** 2, R * R - min(R, (WATER - y0) * q) ** 2)) + 6
-        return arc(0, 0, half, 19, 0, 180, 4)
-    ring_ = Morph(round_it, 2, pop - 2, out + 6)
-    collar.stroke(ring_, "#8a4c22", 13)
-    collar.stroke(ring_, "#f3c48e", 6)
-
-    fo = t.layer("foam", root, pivot=(0, 0), d=B(lambda f: (keyed((off, seen(off, *top_)[0]), (off + 24, 262))(f), keyed((off, seen(off, *top_)[1], "out"), (off + 7, 50, "in"), (off + 24, 296))(f)), 2, off, off + 24), ip=off, op=off + 24,
-                 r=B(lambda f: -20 + 6 * (f - off), 3, off, off + 24), s=K((off, (100, 100)), (off + 17, (88, 88)), (off + 24, (40, 40))))
-    foam(fo)
+    # ---- the cup: its near side, the glaze and the sign that slide round it, the handle
     front = t.layer("cup", root)
-    cup_ = join(arc(256, 276, 126, 37, 180, 0, 6), spline((382, 276, 0), (376, 370), (334, 438), (296, 452, 0), closed=False), arc(256, 452, 40, 8, 0, 180, 4),
-                spline((216, 452, 0), (178, 438), (136, 370), (130, 276, 0), closed=False))
-    front.stroke(join(arc(256, 276, 126, 37, 90, 0, 3), spline((382, 276, 0), (376, 370), (334, 438), (296, 452, 0), closed=False), arc(256, 452, 40, 8, 0, 180, 4),
-                      spline((216, 452, 0), (178, 438), (136, 370), (130, 276, 0), closed=False), arc(256, 276, 126, 37, 180, 90, 3), closed=False), BRONZE.dark, 16)
-    front.fill(cup_, lin((130, 276), (382, 300), *round_bands(BRONZE)))
-    front.fill(cup_, lin((256, 286), (256, 456), (0, BRONZE.hi, 0.2), (0.4, BRONZE.lo, 0), (1, BRONZE.dark, 0.6)))
-    glaze = join(arc(256, 299, 119, 34, 180, 0), spline((375, 299), (356, 380), (326, 418), (256, 435), (186, 418), (156, 380), (137, 299), closed=False))
+
+    def handle(f):
+        return spline(*[s.at(f, r_, y, 70)[:2] for r_, y in ((112, 312), (168, 300), (192, 346), (160, 394), (88, 402))], closed=False)
+    hand = Morph(handle, keys)
+    ear = [(hand, (BRONZE.dark, 100, 41), (lin((340, 300), (440, 408), *BRONZE.fill), 100, 25)), (hand.move(-2, -5), (BRONZE.hi, 80, 4.5))]
+    below = front if not t.enters else front.group(o=B(lambda f: 100 if 70 + yaw(f) > 40 else 0, 1))
+    for p, *paints in ear:
+        below.paint(p, *paints)
+    half = arc(CX, 276, 126, 126 * flat, 0, 180, 6)
+    side = spline(*[(CX + p[0], *p[1:]) for p in prof], closed=False)
+    foot = arc(CX, 444, 46, 46 * flat, 0, 180, 4)
+    edge = join(arc(CX, 276, 126, 126 * flat, 90, 0, 3), side, foot, side.mirror(CX), arc(CX, 276, 126, 126 * flat, 180, 90, 3), closed=False)
+    whole = join(arc(CX, 276, 126, 126 * flat, 180, 0, 6), side, foot, side.mirror(CX))
+    front.stroke(edge, BRONZE.dark, 16)
+    front.fill(whole, lin((130, 276), (382, 300), *round_bands(BRONZE)))
+    front.fill(whole, lin((CX, 286), (CX, 456), (0, BRONZE.hi, 0.2), (0.4, BRONZE.lo, 0), (1, BRONZE.dark, 0.6)))
+    gl = spline((CX + 119, 299, 0), (CX + 114, 336), (CX + 92, 392), (CX + 66, 420, 0), closed=False)
+    glaze = join(arc(CX, 299, 119, 119 * flat, 180, 0, 6), gl, arc(CX, 420, 66, 66 * flat, 0, 180, 4), gl.mirror(CX))
     front.fill(glaze, lin((136, 310), (366, 370), "#262a7f", "#536ecb", "#34328e", "#21195f", "#4840a6"))
-    for i, (x, y) in enumerate(((178, 352), (199, 392), (309, 396), (335, 340), (322, 372))):
-        front.fill(spark_path(9 + i % 2 * 4).move(x, y), "#fff1c1", o=B(wave(28, 2, i / 5, 72), 5))
-    em = crescent(250, 384, 36, rot=-24)
-    front.stroke(em.move(2, 4), BRONZE.lo, 12, o=50)
-    front.stroke(em, BRONZE.dark, 12)
-    front.fill(em, lin((214, 348), (286, 420), "#fffbe0", "#ffdf74", "#f3b63c"))
-    st = star(283, 370, 14, 6.5, 5, round_out=2)
-    front.stroke(st, BRONZE.dark, 9)
-    front.fill(st, "#fff0a8")
-    lip = join(arc(256, 276, 126, 37, -16, 196, 6), arc(256, 282, 111, 28, 196, -16, 6))
-    front.stroke(arc(256, 276, 126, 37, 0, 180, 6), BRONZE.dark, 15)
-    front.fill(lip, lin((130, 260), (382, 296), *BRONZE.fill[::-1]))
-    front.stroke(arc(256, 282, 111, 28, -16, 196, 6), BRONZE.dark, 4)
-    front.stroke(arc(256, 278, 119, 33, 14, 166, 6), BRONZE.hi, 4.4, o=95)
-    shine(front, cup_, cup_.bbox(), 14, 44, 0.7)
-    shine(front, cup_, cup_.bbox(), 142, 176, 0.7)
-    spark(t, 352, 420, 88, 36, parent=root)
-    spark(t, 132, 92, 146, 34, dur=32)
+    front.stroke(arc(CX, 420, 66, 66 * flat, 4, 176, 4), BRONZE.dark, 4, o=70)
+    skin = t.layer("sign", root).clip(glaze)
+    r = radius(prof)
+    for i, (x, y) in enumerate(((162, 344), (190, 392), (322, 396), (346, 340), (128, 372), (392, 360))):
+        skin.fill(s.wrap(spark_path(9 + i % 2 * 4).move(x, y), r), "#fff1c1", o=B(wave(28, 2, i / 5, 72), 6))
+    em = crescent(246, 372, 38, rot=-24)
+    e1 = s.wrap(em, r)
+    skin.paint(e1, (BRONZE.dark, 100, 12), lin((206, 334), (290, 412), "#fffbe0", "#ffdf74", "#f3b63c"))
+    skin.paint(s.wrap(star(282, 356, 15, 7, 5, round_out=2), r), (BRONZE.dark, 100, 9), "#fff0a8")
+    if t.enters:
+        above = front.group(o=B(lambda f: 100 if 70 + yaw(f) <= 40 else 0, 1))
+        ov = t.layer("handle", root, o=B(lambda f: 100 if 70 + yaw(f) <= 40 else 0, 1))
+        for p, *paints in ear:
+            ov.paint(p, *paints)
+    lip = t.layer("lip", root)
+    lip.stroke(half, BRONZE.dark, 15)
+    lip.fill(join(arc(CX, 276, 126, 126 * flat, -3, 183, 6), arc(CX, 281, 110, 110 * flat - 3, 183, -3, 6)), lin((130, 260), (382, 296), *BRONZE.fill[::-1]))
+    lip.stroke(arc(CX, 281, 110, 110 * flat - 3, -3, 183, 6), BRONZE.dark, 4)
+    lip.stroke(arc(CX, 278, 119, 119 * flat, 14, 166, 6), BRONZE.hi, 4.4, o=95)
+    if t.enters:
+        for q in (-1, 1):
+            dust(t, None, CX + q * 130, 478, down + 1, 0.8, side=q, dur=24)
+        spark(t, 352, 420, 116, 36, parent=root)
+    else:
+        shine(lip, whole, whole.bbox(), 40, 86, 0.4)
+        spark(t, 352, 420, 120, 34, parent=root, dur=36)
 
 
 PLUME = Mat(["#34458f", "#5568b8", "#34458f"], ["#ffffff", "#dfe8ff", "#a9bcf2"], "#ffffff", "#5f78c8")
