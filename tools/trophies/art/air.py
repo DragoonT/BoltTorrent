@@ -303,7 +303,7 @@ def found(t):
     path = (lambda f: (aim_at(f)[0] + 118 * away(f), aim_at(f)[1] - 222 * away(f) + 9 * dent(f)))
     every = sorted({*range(comes, hit, 2), hit - 1, *range(hit, hit + 40, 2), *range(hit + 40, END, 10), END}) if t.enters else swing()
     sh = t.layer("pin shadow", root, pivot=tip, ip=ip, d=B(aim_at, calmly), s=B(lambda f: (100 - 72 * away(f),) * 2, every), o=B(lambda f: 70 - 58 * away(f), every))
-    sh.fill(ell(263, 411, 48, 18), "#0c2c1e", o=70)
+    sh.fill(ell(264, 411, 25, 9), "#3a0712", o=75)
     if t.enters:
         burst(t, None, (256, 300), 6, hit, hearts(21), power=216, up=0.86, spread_=214, dur=62, seed=11, stagger=0.4, fall=0.16, turn=60)
     pin_ = pose(t, "pin", None, tip, d=path, r=aim, lean=lean if t.enters else None, squash=bend, k=k_, step=every)
