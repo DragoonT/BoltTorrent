@@ -557,8 +557,8 @@ pub(crate) fn section_svg(s: SettingsSection) -> &'static str {
     }
 }
 
-pub use alerts::{ALERTS_KEYWORDS, RSS_KEYWORDS};
 #[allow(unused_imports)] // the palette's (Ctrl+P), when it takes it
+pub use access::{KeyLine, key_groups};
 pub use found::find_pages;
 
 fn section_desc(s: SettingsSection) -> &'static str {

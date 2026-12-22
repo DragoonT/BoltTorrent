@@ -270,7 +270,7 @@ pub fn leave(m: &mut AppModel, cx: &mut Context<AppModel>) {
 /// The question before quitting while files are being moved or deleted.
 fn exit_after_moves(run: ToastRun) -> Confirm {
     Confirm {
-        title: L("Quit BoltTorrent?", "Закрыть BoltTorrent?").to_owned(),
+        title: L("Quit BoltTorrent?", "Выйти из BoltTorrent?").to_owned(),
         text: L(
             "Files are being moved or deleted now. BoltTorrent will close by itself when that is done.",
             "Сейчас переносятся или удаляются файлы. BoltTorrent закроется сам, когда закончит.",
@@ -286,7 +286,7 @@ fn exit_after_moves(run: ToastRun) -> Confirm {
 /// The question before quitting with `n` torrents active.
 pub fn exit_question(n: usize, run: ToastRun) -> Confirm {
     Confirm {
-        title: L("Quit BoltTorrent?", "Закрыть BoltTorrent?").to_owned(),
+        title: L("Quit BoltTorrent?", "Выйти из BoltTorrent?").to_owned(),
         text: match lang() {
             Lang::En => format!(
                 "Torrents active now: {n}. Downloads and seeding stop until BoltTorrent starts again."
@@ -296,7 +296,8 @@ pub fn exit_question(n: usize, run: ToastRun) -> Confirm {
             ),
         },
         ok: L("Quit", "Выйти").to_owned(),
-        danger: true,
+        // Nothing is lost by it.
+        danger: false,
         run,
         other: None,
     }

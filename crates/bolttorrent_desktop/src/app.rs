@@ -18,7 +18,7 @@ use std::{
     time::Duration,
 };
 
-use gpui_kit::component::TitleBar;
+use gpui_kit::component::{TitleBar, input::Undo};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, AsyncApp, Bounds, Context, Div, DragMoveEvent, Entity, ExternalPaths,
@@ -112,6 +112,10 @@ actions!(
         CloseTop,
         /// Ctrl+V with a magnet or http(s) link (or a .torrent path) outside a text box
         PasteLink,
+        /// F1
+        ShowKeys,
+        /// Ctrl+Z outside a text box: the torrents just removed come back
+        BringBack,
         /// Ctrl+Shift+L, demo only: drop or bring back the adapter
         ToggleAdapter,
     ]
@@ -151,6 +155,8 @@ pub fn bind_keys(cx: &mut App) {
         keys::bind("ctrl-shift-m", ToggleMini, None),
         keys::bind("escape", CloseTop, w),
         keys::bind("ctrl-v", PasteLink, w),
+        keys::bind("f1", ShowKeys, w),
+        keys::bind("ctrl-z", BringBack, w),
         keys::bind("ctrl-shift-l", ToggleAdapter, w),
     ]);
     cx.on_action(|_: &ToggleMini, cx| cx.defer(mini::toggle));
@@ -194,6 +200,7 @@ pub struct AppView {
     remote: Entity<crate::views::remote::RemoteScreen>,
     plugins: Entity<PluginsDialog>,
     palette: Entity<PaletteView>,
+    keys: Entity<crate::views::keys_card::KeysCard>,
     achievements: Entity<AchievementsView>,
     toasts: Entity<ToastsView>,
     classic: Entity<ClassicView>,
@@ -257,8 +264,12 @@ impl AppView {
             let back = home
                 .or_else(|| window.focus_lost_restore_target(cx))
                 .filter(|h| *h != this.focus)
-                // A dialog closed: the keys are the list's again (Del, Del, Del down the rows).
-                .or_else(|| this.list.read(cx).home(cx))
+                // A dialog closed: the keys are the list's again (Del, Del, Del down the rows),
+                // unless one stands under it still (Search under the add dialog takes them itself).
+                .or_else(|| {
+                    let under = this.model.read(cx).modal_open();
+                    if under { None } else { this.list.read(cx).home(cx) }
+                })
                 .unwrap_or_else(|| this.focus.clone());
             window.focus(&back, cx);
         });
@@ -319,6 +330,7 @@ impl AppView {
             remote: cx.new(|cx| crate::views::remote::RemoteScreen::new(m.clone(), cx)),
             plugins: cx.new(|cx| PluginsDialog::new(m.clone(), cx)),
             palette: cx.new(|cx| PaletteView::new(m.clone(), cx).with_settings(settings, cx)),
+            keys: cx.new(|cx| crate::views::keys_card::KeysCard::new(m.clone(), window, cx)),
             achievements: cx.new(|cx| AchievementsView::new(m.clone(), cx)),
             toasts: cx.new(|cx| ToastsView::new(m.clone(), cx)),
             classic: cx.new(|cx| ClassicView::new(m.clone(), d, s, cx)),
@@ -350,7 +362,7 @@ impl AppView {
         let now = if m.look() == Look::Classic {
             self.classic.read(cx).now(cx)
         } else {
-            menu_bar::now_in_tablo(m)
+            menu_bar::now_in_tablo(m, cx)
         };
         menu_bar::sync(&now, cx);
     }
@@ -520,6 +532,14 @@ impl AppView {
         }
     }
 
+    /// Ctrl+Z: what was just removed is back. Not from a text box, whose own Undo has nothing
+    /// left to do there, and not under a dialog.
+    fn bring_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.free(cx) && !typing(window) {
+            self.model.update(cx, |m, cx| m.bring_last_back(cx));
+        }
+    }
+
     fn paste(&mut self, cx: &mut Context<Self>) {
         if !self.free(cx) {
             return;
@@ -547,6 +567,11 @@ impl AppView {
             m.open_gate(Some(gate), cx)
         });
     }
+}
+
+/// Whether a text box has the keys now.
+fn typing(window: &Window) -> bool {
+    window.context_stack().iter().any(|c| c.contains("Input"))
 }
 
 /// Tablo's inspector edge being dragged.
@@ -946,6 +971,18 @@ impl Render for AppView {
                 this.model.update(cx, |m, cx| m.escape(cx));
             }))
             .on_action(cx.listener(|this, _: &PasteLink, _, cx| this.paste(cx)))
+            .on_action(cx.listener(|this, _: &ShowKeys, _, cx| {
+                this.model.update(cx, |m, cx| m.open_keys(true, cx));
+            }))
+            // «?» is another key in every layout: the sign counts, not where it is.
+            .on_key_down(cx.listener(|this, e: &gpui_kit::KeyDownEvent, window, cx| {
+                if e.keystroke.key_char.as_deref() == Some("?") && !typing(window) {
+                    this.model.update(cx, |m, cx| m.open_keys(true, cx));
+                }
+            }))
+            .on_action(cx.listener(|this, _: &BringBack, window, cx| this.bring_back(window, cx)))
+            // A Mac's menu «Правка → Отменить» takes ⌘Z first and says it so.
+            .on_action(cx.listener(|this, _: &Undo, window, cx| this.bring_back(window, cx)))
             .on_action(cx.listener(|this, _: &ToggleAdapter, _, cx| {
                 this.model.read(cx).backend().toggle_adapter();
             }))
@@ -997,6 +1034,7 @@ impl Render for AppView {
             .child(self.space.clone())
             .child(self.achievements.clone())
             .child(self.palette.clone())
+            .child(self.keys.clone())
             .child(self.confirm.clone())
             .child(self.toasts.clone())
             .child(self.picker.clone())

@@ -252,12 +252,12 @@ fn shift_delete_asks_with_the_files_ticked(cx: &mut TestAppContext) {
     let hash = w.read(|m| m.selected.get(m.mode).clone()).unwrap();
     w.keys("shift-delete");
     w.frames(2);
-    assert_eq!(w.read(|m| (m.removing.clone(), m.removing_files)), (Some(vec![hash.clone()]), true));
+    assert_eq!(w.read(|m| (m.removing.clone(), m.remove_ticked)), (Some(vec![hash.clone()]), true));
     w.keys("escape");
     w.frames(2);
     assert!(w.read(|m| m.removing.is_none() && m.torrent(&hash).is_some()), "nothing is deleted by itself");
     w.keys("delete");
-    assert_eq!(w.read(|m| (m.removing.is_some(), m.removing_files)), (true, false));
+    assert_eq!(w.read(|m| (m.removing.is_some(), m.remove_ticked)), (true, false));
     w.keys("escape");
     w.frames(2);
     w.update_model(|m, _| {

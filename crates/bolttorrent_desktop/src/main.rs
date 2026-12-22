@@ -24,6 +24,8 @@ mod mark;
 mod miles;
 mod model;
 mod model_chart;
+mod model_toasts;
+mod model_undo;
 mod model_update;
 mod motion;
 mod prefs;

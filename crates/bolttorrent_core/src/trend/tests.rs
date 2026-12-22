@@ -309,7 +309,7 @@ fn the_last_upload_is_told_to_the_quarter_of_a_day() {
     assert_eq!(last.at_unix["old"], day - 86_400 - 1, "the end of that evening");
     assert_eq!(last.at_unix.len(), 2);
     assert_eq!(last.since_unix, t.upload_days("old", now).since_unix);
-    t.forget("old");
+    t.take("old");
     assert!(!t.last_uploads(now).at_unix.contains_key("old"));
 }
 
@@ -330,7 +330,7 @@ fn a_torrents_days_are_quarters_of_the_local_day() {
     assert_eq!(d.since_unix, Some(day + 60));
     assert_eq!(saved(&t).upload_days("a", now), d);
     // Removed and added again, it begins anew.
-    t.forget("a");
+    t.take("a");
     assert_eq!(t.upload_days("a", now).quarters, [0; QUARTERS_KEPT]);
     // A hundred quarters on, the oldest go one by one.
     for q in 0..200 {

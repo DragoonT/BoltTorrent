@@ -2,11 +2,10 @@
 //! and word, the progress bar with its figure beside it.
 
 use crate::theme::KeyStop as _;
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
-    AnyView, App, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, TextRun, Window, canvas,
-    div, prelude::FluentBuilder as _, px,
+    Div, FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
+    Stateful, StatefulInteractiveElement as _, Styled as _, TextRun, Window, canvas, div,
+    prelude::FluentBuilder as _, px,
 };
 
 use crate::{
@@ -98,11 +97,7 @@ pub fn tok(p: &Palette) -> Tok {
     }
 }
 
-/// A tooltip with one line of text.
-pub fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView {
-    let text: SharedString = text.into();
-    move |window, cx| Tooltip::new(text.clone()).build(window, cx)
-}
+pub use crate::views::tip::tip;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Btn {

@@ -303,6 +303,10 @@ $views = [ordered]@{
     "edit"           = "mode=intake&open=edit&bulk=3"
     "classic-edit"   = "mode=intake&look=classic&theme=light&open=edit&pick=arch"
     "edit-air"       = "mode=air&open=edit&pick=blender&theme=dark"
+    "edit-limits"    = "mode=intake&open=limits&bulk=3"
+    # The shortcuts that work now: for a torrent and in a dialog.
+    "shortcuts"      = "open=keys"
+    "classic-shortcuts" = "look=classic&open=keys&theme=light"
     "events"         = "open=events"
     "classic-events" = "look=classic&theme=light&open=events"
     "classic-air-light" = "mode=air&look=classic&theme=light&pick=blender"

@@ -112,7 +112,6 @@ actions!(
         /// Help → About
         About,
         /// Help → Keyboard shortcuts
-        ShowKeys,
         /// View → Reset the filters: the sidebar's and the search
         ResetFilters,
         /// Torrent → More: what the row menu's «Ещё» and the palette have for it too
@@ -1083,7 +1082,7 @@ impl ClassicView {
         let hashes: Vec<String> = self.targets(cx).into_iter().map(|t| t.info_hash).collect();
         if !hashes.is_empty() {
             self.model
-                .update(cx, |m, cx| m.ask_remove_files(hashes, cx));
+                .update(cx, |m, cx| m.ask_delete(hashes, cx));
         }
     }
 
@@ -1655,11 +1654,6 @@ impl Render for ClassicView {
             }))
             .on_action(cx.listener(|this, _: &SearchDht, _, cx| {
                 row_actions::run(&this.model, RowAct::SearchDht, None, cx)
-            }))
-            .on_action(cx.listener(|this, _: &ShowKeys, _, cx| {
-                this.model.update(cx, |m, cx| {
-                    m.open_settings(true, Some(crate::model::SettingsSection::Keys), cx)
-                });
             }))
             .on_modifiers_changed(
                 cx.listener(|this, ev: &ModifiersChangedEvent, window, cx| {

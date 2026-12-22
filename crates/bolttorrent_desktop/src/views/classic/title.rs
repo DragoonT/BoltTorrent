@@ -23,8 +23,8 @@ use gpui_kit::{
 use crate::{
     api::{AfterDone, Kind, SpeedMode, Torrent},
     app::{
-        AddTorrent, CycleTheme, FindTorrent, OpenCreate, OpenLog, OpenPalette, OpenRemote,
-        OpenRss, OpenSearch, OpenSettings, ShowAir, ShowIntake, ShowStats, ToggleMini, ToggleQuiet,
+        AddTorrent, BringBack, CycleTheme, FindTorrent, OpenCreate, OpenLog, OpenPalette, OpenRemote,
+        OpenRss, OpenSearch, OpenSettings, ShowAir, ShowIntake, ShowKeys, ShowStats, ToggleMini, ToggleQuiet,
     },
     brand,
     i18n::L,
@@ -55,7 +55,7 @@ pub mod mac;
 use super::{
     About, AirSettings, CheckFirst, ClassicView, DownloadRest, InvertSelection, LookClassic,
     LookTablo, MarkComplete, PauseSelected, QueueDownSelected, QueueUpSelected, Quit,
-    RemoveSelected, ResetFilters, SearchDht, SelectAll, ShowBothNets, ShowKeys, StartSelected,
+    RemoveSelected, ResetFilters, SearchDht, SelectAll, ShowBothNets, StartSelected,
     SwapPaneDock, TogglePane, ToggleSide,
     arrange::{Arrange, Node, Table},
 };
@@ -133,6 +133,8 @@ pub struct Now {
     can_start: bool,
     can_pause: bool,
     can_remove: bool,
+    /// Something that left the list can still come back.
+    gone: bool,
     /// The selected torrent can go up or down the queue; some target can go to its ends.
     can_up: bool,
     can_down: bool,
@@ -177,6 +179,7 @@ impl ClassicView {
             can_start,
             can_pause,
             can_remove,
+            gone: m.last_gone(cx).is_some(),
             can_up,
             can_down,
             can_queue: targets
@@ -327,6 +330,8 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
                 any && t.is_none_or(can_force),
             ),
             item_if(L("Remove…", "Удалить…"), "trash", RemoveSelected, n.can_remove),
+            // Ctrl+Z: what left the list a moment ago comes back whole.
+            item_if(L("Bring back the removed", "Вернуть убранное"), "undo-2", BringBack, n.gone),
             Line::Sep,
             item(L("Start all", "Запустить все"), "circle-play", ResumeAll),
             item(L("Pause all", "Пауза для всех"), "hand", PauseAll),
@@ -1027,6 +1032,7 @@ mod tests {
             can_start: some,
             can_pause: some,
             can_remove: some,
+            gone: false,
             can_up: queue,
             can_down: queue,
             can_queue: queue,

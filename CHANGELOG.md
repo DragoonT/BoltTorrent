@@ -145,6 +145,25 @@ items into the signed update file. -->
   its own, where you see what fits while you write and how many downloads saving will start.
 - “Where to search” is one window for every source: the Internet Archive, the sites you added and your Jackett or
   Prowlarr, each with a switch and explained in plain words. It replaces the plugins window.
+- Tooltips are quicker to read in a row: only the first one waits, the next button answers at once. After
+  you press a button its tooltip stays away until the pointer leaves, and tooltips stand a little lower,
+  clear of the button.
+- Windows and menus open and close cleaner: the list no longer shows through their words on the way.
+- Notes at the bottom of the window take less room: the same news again joins the note that is already there
+  ("Torrents added: 5"), at most three stand at once, and an error is red at a glance. The time of a note
+  stops while the pointer is over it and while the window is hidden, an error stays until you close it, and
+  Esc or a pull to the side closes one.
+- The question before a removal is short and stays still: it names the torrents with their sizes, ticking
+  the box moves nothing, and only a deletion that cannot be undone is red. Enter removes from the list but
+  never deletes files for good: that takes a press of the button, which says how much goes.
+- The lock screen tells when Caps Lock is on.
+- "Category, tags, limits" is lighter: it shows the category and the tags, and the limits on one line that
+  opens with a click. Tags are chips: give one to all the chosen torrents or take it off all of them. The
+  boxes hold what is set now, and the dialog says what will change before you apply it.
+- The command palette (Ctrl+P) opens with a few likely commands instead of fifty: the ones you ran last,
+  those for the selected torrent and the common ones. The rest come as you type, the best answer first, in
+  English or Russian, also in the wrong keyboard layout or with a letter wrong. Its last line looks for your
+  words on the web.
 
 ### Fixed
 
@@ -163,6 +182,17 @@ items into the signed update file. -->
 - A long category or a dozen tags no longer push a torrent's name out of its row.
 - Searching for the same words again no longer opens a second equal tab.
 - A rule with no words can no longer be saved by accident for every feed: it would have downloaded everything.
+- A torrent removed from the list by mistake comes back: press Bring back in the note or Ctrl+Z within ten
+  minutes. It returns to its place with its category, limits, queue position and counters, and its files are
+  not checked from the start. Several removed one after another come back together. A removal with the files
+  cannot be undone.
+- The search in Settings and Ctrl+P understand what you want, not only what a setting is called: “at night”, “don't seed”,
+  “bigger text”, “port closed”. The best match comes first, several words may stand in any order, one wrong letter is
+  forgiven, and a word typed in the other keyboard layout is still found. You can change a setting right in the results.
+- F1, or ? outside a text box, shows the keyboard shortcuts that work here and now: for the selected
+  torrent, the list and the window, on one screen. Any key closes it, and a shortcut you have just read
+  works at once.
+- A filter or a search that hides the selected torrent no longer leaves the right column empty for a second.
 
 ## 2.6.0 — 2026-12-22
 

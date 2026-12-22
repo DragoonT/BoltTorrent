@@ -91,7 +91,7 @@ impl Render for ConfirmView {
             .into_any_element(),
             btn(
                 "confirm-ok",
-                if danger { Btn::Danger } else { Btn::Primary },
+                if danger { Btn::Danger } else { Btn::Solid },
                 Size::Md,
                 None,
                 ok,

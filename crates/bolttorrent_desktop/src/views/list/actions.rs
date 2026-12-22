@@ -8,7 +8,7 @@
 //! save (`batch`); other commands run one call after another (`bulk`). The failures of either
 //! come back as one toast.
 
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 
 use gpui_kit::{
     App, AsyncApp, ClipboardItem, Context, Entity, InteractiveElement, Task,
@@ -486,17 +486,32 @@ pub(crate) fn bulk_in(
 /// Removes torrents from the list without asking (their files stay): "Confirm when
 /// removing" is off.
 pub(crate) fn remove_now(m: &AppModel, hashes: Vec<String>, cx: &mut Context<AppModel>) {
-    let ok = match lang() {
-        Lang::En => format!("Removed from the list: {}", hashes.len()),
-        Lang::Ru => format!("Убрано из списка: {}", hashes.len()),
-    };
-    batch_in(
-        m,
-        L("Couldn't remove", "Не удалось убрать"),
-        |b| b.remove_many(hashes, false),
-        Some(ok),
-        cx,
-    );
+    let names = names_of(m, &hashes);
+    let call = m.backend().remove_many(hashes, false);
+    cx.spawn(async move |this: WeakEntity<AppModel>, cx: &mut AsyncApp| {
+        let result = call.await;
+        let _ = this.update(cx, |m, cx| told_removed(m, result, names, cx));
+    })
+    .detach();
+}
+
+/// Torrents of the list with their names, for `told_removed`: they are asked for before it goes.
+pub(crate) fn names_of(m: &AppModel, hashes: &[String]) -> Vec<(String, String)> {
+    let named = |h: &String| m.torrent(h).map(|t| (h.clone(), t.name.clone()));
+    hashes.iter().filter_map(named).collect()
+}
+
+/// After a removal without the files: what failed, and what went, with the way back.
+pub(crate) fn told_removed(
+    m: &mut AppModel,
+    result: anyhow::Result<Batch>,
+    names: Vec<(String, String)>,
+    cx: &mut Context<AppModel>,
+) {
+    let done: HashSet<String> =
+        result.iter().flat_map(|b| b.done.iter().cloned()).collect();
+    report_batch(m, L("Couldn't remove", "Не удалось убрать"), result, None, cx);
+    m.removed(names.into_iter().filter(|(h, _)| done.contains(h)).collect(), cx);
 }
 
 /// The toast after a command on `total` torrents.

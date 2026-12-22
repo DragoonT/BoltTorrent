@@ -85,6 +85,8 @@ mod polish_find;
 mod polish_list;
 /// The details polished: several picked, why a download is slow, Options that save by themselves.
 mod polish_details;
+/// The polish of 22 December 2026: what all windows share.
+mod polish_feel;
 /// Issue #23: every text of the window seen whole, in every language.
 mod fit;
 /// Polish of 2026-12-22: Settings' search, moves, states with a way out.
@@ -797,8 +799,8 @@ fn the_palette_runs_what_is_typed_and_pasted(cx: &mut TestAppContext) {
     w.clip("RSS");
     w.keys("ctrl-v");
     let pal = w.find(&[
-        "Type a command, setting, or torrent…",
-        "Введите команду, настройку или торрент…",
+        "A command, a setting or a torrent",
+        "Команда, настройка или раздача",
     ]);
     assert_eq!(pal.value(&mut w.cx), "RSS");
     w.keys("enter");
@@ -1479,7 +1481,7 @@ fn countdown_keeps_a_live_cancel_button_even_among_action_toasts(cx: &mut TestAp
         for _ in 0..6 {
             m.toast("Another action", ToastTone::Info, None, action.clone(), cx);
         }
-        assert_eq!(m.toasts.len(), 4);
+        assert_eq!(m.toasts.len(), crate::model_toasts::MOST);
         assert!(m.toasts.iter().any(|t| t.id == id && t.action.is_some()));
         m.on_event(BackendEvent::AfterDoneCancelled, cx);
         assert!(!m.toasts.iter().any(|t| t.id == id));
@@ -2216,13 +2218,16 @@ fn the_open_torrent_is_saved_when_the_clicks_rest(cx: &mut TestAppContext) {
     w.settle();
     assert_eq!(saved("last_tab").as_deref(), Some("intake"));
     assert_eq!(saved("last_torrent").as_ref(), intake.last());
-    // Other changes of the model write nothing.
+    // Other changes of the model write nothing (a search that hides the torrent lets go of it,
+    // which is a change of what is open).
     std::fs::remove_file(&file).unwrap();
-    w.update_model(|m, cx| m.set_search("x".into(), cx));
+    let name = w.read(|m| m.selected_torrent().unwrap().name.clone());
+    w.update_model(|m, cx| m.set_search(name, cx));
     w.cx.executor().advance_clock(Duration::from_secs(2));
     w.settle();
     assert!(!file.exists());
     // Quitting right after a click keeps it.
+    w.update_model(|m, cx| m.set_search(String::new(), cx));
     w.update_model(|m, cx| m.select(Some(intake[0].clone()), cx));
     assert!(!file.exists());
     w.cx.quit();
@@ -2469,9 +2474,9 @@ fn the_palettes_box_follows_the_language(cx: &mut TestAppContext) {
     w.keys("ctrl-p escape");
     w.update_model(|m, cx| m.set_lang(crate::i18n::Lang::Ru, cx));
     w.keys("ctrl-p");
-    w.find(&["Введите команду, настройку или торрент…"]);
+    w.find(&["Команда, настройка или раздача"]);
     w.update_model(|m, cx| m.set_lang(crate::i18n::Lang::En, cx));
-    w.find(&["Type a command, setting, or torrent…"]);
+    w.find(&["A command, a setting or a torrent"]);
 }
 
 /// Two torrents wait for the add dialog; several links pasted into it move to «Add links». The

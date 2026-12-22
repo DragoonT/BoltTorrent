@@ -294,7 +294,7 @@ pub fn ask(
         let hashes = hashes.clone();
         Rc::new(move |m, cx| match &hashes[..] {
             [one] => m.open_options(one.clone(), cx),
-            _ => m.ask_edit(Some(hashes.clone()), cx),
+            _ => m.ask_limits(hashes.clone(), cx),
         })
     };
     let run: ToastRun = Rc::new(move |m, cx| {

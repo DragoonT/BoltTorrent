@@ -455,7 +455,10 @@ impl SpaceView {
                 if m.space_open && freed > 0 && !bin {
                     return;
                 }
-                let Some(text) = remove::removed_text(gone.len(), 0, bin) else { return };
+                if gone.is_empty() {
+                    return;
+                }
+                let text = remove::deleted_text(gone.len(), bin);
                 let open = bin.then(|| ToastAction {
                     label: L("Open the Recycle Bin", "Открыть корзину").to_owned(),
                     run: Rc::new(|m: &mut AppModel, cx: &mut Context<AppModel>| {

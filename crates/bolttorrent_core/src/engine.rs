@@ -104,6 +104,9 @@ mod program_values;
 mod relocate;
 /// Seeding places by what the swarm needs (issue #37).
 mod rotation;
+/// A torrent just removed from the list, brought back.
+mod undo;
+pub use undo::KEPT_FOR;
 /// A download that starts before all of its files are checked (issue #32).
 mod rest;
 #[cfg(test)]
@@ -497,6 +500,8 @@ struct Shared {
     read_cache: Arc<librqbit::ReadCache>,
     /// Issue #37: which finished downloads the swarm needs most, between ticks (`rotation.rs`).
     rotation: Mutex<rotation::SeedRotation>,
+    /// Torrents just removed from the list that can still come back (`undo.rs`).
+    kept: Mutex<Vec<undo::Kept>>,
 }
 
 mod limits_api;
@@ -664,7 +669,9 @@ impl Engine {
             motw: Mutex::new(Vec::new()),
             read_cache,
             rotation: Mutex::new(Default::default()),
+            kept: Mutex::new(Vec::new()),
         });
+        undo::sweep(&shared.data_dir, |hash| shared.seed(hash).is_ok());
         shared.recover_drops();
         for recovery in moves::journal::recover_all(&shared) {
             if start_network {
@@ -3882,6 +3889,8 @@ impl Shared {
             "\"{}\" is already in the list",
             meta.name
         );
+        // Removed a moment ago and added again: it begins anew, not as it was (`undo`).
+        self.let_go_of(&hash);
         let copy = self
             .data_dir
             .join("torrents")
@@ -4411,7 +4420,7 @@ impl Shared {
             seed
         };
         let session = self.session(seed.kind);
-        self.after_removal(&seed, session.as_ref(), deletion.as_ref())
+        self.after_removal(&seed, session.as_ref(), deletion.as_ref(), None)
             .await;
         // The list without it is saved already.
         if let Err(e) = self.finish_action(seed.kind, session.as_ref()).await {
@@ -4421,48 +4430,69 @@ impl Shared {
     }
 
     /// The torrent is out of the saved list: out of the session too. The names of the files that
-    /// are to go stay taken until `delete_content` is done with them.
+    /// are to go stay taken until `delete_content` is done with them. `keep`: it may come back
+    /// (`undo`) to this place in the list.
     async fn after_removal(
         &self,
         seed: &Seed,
         session: Option<&Arc<Session>>,
         deletion: Option<&placing::Deletion>,
+        keep: Option<usize>,
     ) {
         let hash = seed.info_hash.as_str();
+        let keep = keep.filter(|_| deletion.is_none() && self.can_keep(hash));
         // Not to be loaded any more, if it was still waiting for that.
         self.loaded(hash);
-        self.telemetry.lock().remove_seed(hash);
+        let days = self.telemetry.lock().remove_seed(hash);
         self.pending_moves.lock().retain(|p| p.hash != hash);
         self.move_shares.lock().remove(hash);
         self.move_failures.lock().remove(hash);
 
-        if let Some(session) = session {
-            if let Some(handle) = torrent_handle(Some(session), hash) {
-                let id = TorrentIdOrHash::Hash(handle.info_hash());
-                if let Err(e) = session.delete(id, false).await {
-                    tracing::warn!("\"{}\": {e:#}", seed.shown_name());
-                }
-            } else if let Ok(hash) = hash.parse() {
-                let _ = session.clear_fastresume(hash).await;
-            }
-        } else if seed.kind == Kind::Intake
-            && let Err(e) = self.forget_pieces(Kind::Intake, hash).await
+        if let Some(session) = session
+            && let Some(handle) = torrent_handle(Some(session), hash)
         {
-            // Removed while Intake is not running: its piece data goes too (issue #30).
-            tracing::warn!("\"{}\": {e:#}", seed.shown_name());
+            let id = TorrentIdOrHash::Hash(handle.info_hash());
+            let out = if keep.is_some() {
+                session.forget_keep_fastresume(id).await
+            } else {
+                session.delete(id, false).await
+            };
+            if let Err(e) = out {
+                tracing::warn!("\"{}\": {e:#}", seed.shown_name());
+            }
         }
-        let _ = tokio::fs::remove_file(&seed.torrent_file).await;
+        let kept = match keep {
+            Some(at) => self.keep(seed, at, days).await,
+            None => false,
+        };
+        if !kept {
+            if let Some(session) = session {
+                if let Ok(hash) = hash.parse() {
+                    let _ = session.clear_fastresume(hash).await;
+                }
+            } else if seed.kind == Kind::Intake
+                && let Err(e) = self.forget_pieces(Kind::Intake, hash).await
+            {
+                // Removed while Intake is not running: its piece data goes too (issue #30).
+                tracing::warn!("\"{}\": {e:#}", seed.shown_name());
+            }
+            let _ = tokio::fs::remove_file(&seed.torrent_file).await;
+        }
         self.metadata.lock().remove(hash);
         self.layouts.lock().remove(hash);
         self.seed_errors.lock().remove(hash);
         self.event(EventKind::Removed, Some(seed), "Torrent removed");
-        self.forget_journal(hash);
+        if !kept {
+            self.forget_journal(hash);
+        }
         if let Some(deletion) = deletion {
             self.reserve_deletion(seed, &deletion.meta);
         }
         // An original a move of its files left goes by what is on the disk now.
         self.hand_over_left(seed, deletion);
-        self.forget_deleted_files(seed, deletion.is_some());
+        if !kept {
+            self.forget_deleted_files(seed, deletion.is_some());
+        }
     }
 
     async fn set_disk_guard_paused(
@@ -5243,6 +5273,7 @@ impl Shared {
         self.publish();
         self.start_recoveries();
         self.start_pending_moves();
+        self.let_go_of_old();
         self.start_share_removals();
         self.start_scrapes();
     }
@@ -5365,6 +5396,9 @@ impl Shared {
             // Issue #21: pieces taken on trust and not hashed yet are no confirmation: a session
             // restarted for a setting would take them plainly.
             let unverified = handle.unverified_pieces();
+            // Confirmed in this run before it went into this session (a restart for a setting, a
+            // torrent brought back): nothing was read again, so there is no check to tell of.
+            let read = !self.verified.lock().contains_key(&seed.info_hash);
             if checked && unverified == 0 {
                 self.verified
                     .lock()
@@ -5407,7 +5441,7 @@ impl Shared {
                 Fetching::Held
             };
             obs.count_stall(seed, fetching, seed.downloaded_total > down_before, now);
-            if check_done {
+            if check_done && read {
                 telemetry.record_event(EventKind::CheckDone, Some(seed), "File check complete");
                 self.journal_checked(&seed.info_hash, &stats);
             }

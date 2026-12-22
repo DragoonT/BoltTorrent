@@ -119,7 +119,7 @@ pub(super) fn set(st: &mut State) {
         let Some(t) = st.torrents.iter_mut().find(is) else { continue };
         let t = &mut t.t;
         t.uploaded_bytes = (t.total_bytes as f64 * x.share) as u64;
-        st.trend.forget(&t.info_hash);
+        st.trend.take(&t.info_hash);
         if x.last != Some(0) {
             t.up_hours = vec![0; 24];
         }

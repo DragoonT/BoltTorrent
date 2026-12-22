@@ -1015,6 +1015,10 @@ fn ru_part(s: &str) -> Option<String> {
         ("Torrent error", "Ошибка торрента"),
         ("Torrent not found in the list", "Раздачи нет в списке"),
         (
+            "It is not kept any more. Add it again",
+            "Прошло больше десяти минут. Добавьте её заново",
+        ),
+        (
             "Torrent is not open in the session",
             "Раздача не открыта в сессии",
         ),

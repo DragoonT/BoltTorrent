@@ -657,9 +657,17 @@ impl Trend {
         out
     }
 
-    /// The torrent left the list: added again, it begins anew.
-    pub fn forget(&mut self, info_hash: &str) {
-        self.days.remove(info_hash);
+    /// The torrent left the list: added again, it begins anew. What was counted of it, for
+    /// `put`.
+    pub fn take(&mut self, info_hash: &str) -> Vec<(u64, u64)> {
+        self.days.remove(info_hash).unwrap_or_default()
+    }
+
+    /// The torrent is back in the list with what `take` gave.
+    pub fn put(&mut self, info_hash: &str, days: Vec<(u64, u64)>) {
+        if !days.is_empty() {
+            self.days.insert(info_hash.to_owned(), days);
+        }
     }
 
     pub(crate) fn keep_only(&mut self, seeds: &[Seed]) {

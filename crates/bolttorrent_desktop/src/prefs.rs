@@ -50,6 +50,8 @@ pub struct Prefs {
     pub hidden_fixes: Vec<String>,
     /// What the user cleared from the torrents' «Журнал», by info hash.
     pub journal_cleared: BTreeMap<String, JournalCleared>,
+    /// The commands run last from the palette, the newest first (`views::palette`).
+    pub palette_recent: Vec<String>,
     pub stats: StatsPrefs,
     /// How much time the speed charts show.
     pub charts: ChartPrefs,
@@ -98,6 +100,13 @@ pub fn save_journal_cleared(
 ) -> anyhow::Result<()> {
     bolttorrent_services::update_window_json(path, |m| {
         m.insert("journal_cleared".into(), serde_json::json!(cleared));
+    })
+}
+
+/// Keeps in window.json which commands were run last from the palette.
+pub fn save_palette_recent(path: &std::path::Path, keys: &[String]) -> anyhow::Result<()> {
+    bolttorrent_services::update_window_json(path, |m| {
+        m.insert("palette_recent".into(), serde_json::json!(keys));
     })
 }
 
@@ -422,6 +431,7 @@ impl Prefs {
             air: m.get("vpn_seeding").and_then(Value::as_bool),
             hidden_fixes: object_key(&m, "hidden_troubles"),
             journal_cleared: object_key(&m, "journal_cleared"),
+            palette_recent: object_key(&m, "palette_recent"),
             stats: StatsPrefs {
                 flow: key("stats_flow").and_then(Flow::parse).unwrap_or_default(),
                 period: key("stats_period").map(str::to_owned),
@@ -492,6 +502,7 @@ impl Prefs {
         self.air = None;
         self.hidden_fixes.clear();
         self.journal_cleared.clear();
+        self.palette_recent.clear();
         self.stats = StatsPrefs::default();
         self.charts = ChartPrefs::default();
     }

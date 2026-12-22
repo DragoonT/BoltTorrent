@@ -121,6 +121,9 @@ pub trait Backend: Send + Sync + 'static {
     /// Which of these downloads would be refused, removed with their files: another torrent has
     /// some of them.
     fn files_in_use(&self, hashes: Vec<String>) -> Call<Vec<InUse>>;
+    /// Brings back what `remove_many` took off the list without its files a moment ago, whole and
+    /// in its place (`bolttorrent_core::KEPT_FOR`).
+    fn bring_back(&self, hashes: Vec<String>) -> Call<Batch>;
     fn set_files(&self, hash: &str, files: Vec<u32>) -> Call<()>;
     fn move_in_queue(&self, hash: &str, pos: u32) -> Call<()>;
     fn set_ratio(&self, hash: &str, ratio: Option<f32>) -> Call<()>;

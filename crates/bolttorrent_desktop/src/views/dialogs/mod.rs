@@ -28,11 +28,9 @@ pub mod use_folder;
 use crate::theme::KeyStop as _;
 use std::{collections::HashSet, path::PathBuf, rc::Rc};
 
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
-    Anchor, AnyElement, AnyView, App, AsyncApp, Bounds, Context, Div, Entity, FocusHandle,
-    FontWeight, Hsla, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton,
-    MouseDownEvent,
+    Anchor, AnyElement, App, AsyncApp, Bounds, Context, Div, Entity, FocusHandle, FontWeight, Hsla,
+    InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
     ParentElement as _, PathPromptOptions, Pixels, Point, ScrollHandle, SharedString, Stateful,
     StatefulInteractiveElement as _, Styled, WeakEntity, Window, anchored, canvas, deferred, div,
     prelude::FluentBuilder as _, px,
@@ -706,11 +704,7 @@ pub fn card_at<E: Styled>(card: E, at: At) -> E {
 
 // ---- controls -----------------------------------------------------------------------------
 
-/// A tooltip with one line of text (the `title` of the React buttons).
-pub fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView {
-    let text: SharedString = text.into();
-    move |window, cx| Tooltip::new(text.clone()).build(window, cx)
-}
+pub use crate::views::tip::tip;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Btn {
@@ -719,9 +713,12 @@ pub enum Btn {
     Ghost,
     Quiet,
     Danger,
-    /// Red words on a faint red: an action that takes something away but deletes nothing
-    /// (removing from the list); `Danger` is kept for what cannot be undone.
+    /// Red words on a faint red: an action that takes something away and can be put right (the
+    /// Recycle Bin); `Danger` is kept for what cannot be undone.
     Caution,
+    /// Filled with the text's colour: the answer of a question that neither gives nor destroys
+    /// anything (removing from the list, quitting). The accent is for what gets something done.
+    Solid,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -805,7 +802,13 @@ fn btn_with(
         ),
         Btn::Ghost => (p.raise_2, p.text, p.raise_3, p.text),
         Btn::Quiet => (gpui_kit::transparent_black(), p.text_2, p.raise_2, p.text),
-        Btn::Danger => (p.red, white, theme::mix(p.red, black, 0.85), white),
+        Btn::Solid => (p.text, p.bg, theme::mix(p.text, p.bg, 0.88), p.bg),
+        Btn::Danger => {
+            // Its words are read before it is pressed: in the ink that shows on this red.
+            let ink = theme::ink_for(p.red);
+            let over = if ink.l < 0.5 { white } else { black };
+            (p.red, ink, theme::mix(p.red, over, 0.85), ink)
+        }
         // The tint of `.btn-tint`, in red.
         Btn::Caution if p.dark => (p.red.opacity(0.15), p.red, p.red.opacity(0.24), p.red),
         Btn::Caution => (

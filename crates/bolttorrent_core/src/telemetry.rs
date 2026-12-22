@@ -565,10 +565,35 @@ impl Telemetry {
         }
     }
 
-    pub fn remove_seed(&mut self, hash: &str) {
+    /// The torrent leaves the list. What it sent day by day, for one that may come back
+    /// (`Trend::put`).
+    pub fn remove_seed(&mut self, hash: &str) -> Vec<(u64, u64)> {
         self.observed.remove(hash);
         self.spells.remove(hash);
-        self.trend.forget(hash);
+        self.trend.take(hash)
+    }
+
+    /// The torrent is back with what `remove_seed` gave.
+    pub fn put_days(&mut self, hash: &str, days: Vec<(u64, u64)>) {
+        self.trend.put(hash, days);
+    }
+
+    /// These torrents are back in the list: the newest «removed» of each leaves the journal, as
+    /// if they had never left (`hide_events`: it is kept for what counts events).
+    pub fn hide_removals(&mut self, hashes: &[String]) {
+        let ids: Vec<u64> = hashes
+            .iter()
+            .filter_map(|hash| {
+                (self.events.iter())
+                    .find(|(_, e)| {
+                        e.kind == EventKind::Removed && e.info_hash.as_ref() == Some(hash)
+                    })
+                    .map(|(id, _)| *id)
+            })
+            .collect();
+        if let Err(e) = self.hide_events(&ids, true) {
+            tracing::warn!("The journal still says removed: {e:#}");
+        }
     }
 
     pub fn tick(&mut self, at_unix: u64) -> (Sample, TickDetail) {

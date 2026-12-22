@@ -775,12 +775,17 @@ impl Shared {
         }
     }
 
-    fn on_blocking(&self, work: impl FnOnce() + Send + 'static) {
+    pub(super) fn on_blocking(&self, work: impl FnOnce() + Send + 'static) {
         match tokio::runtime::Handle::try_current() {
             Ok(runtime) => drop(runtime.spawn_blocking(work)),
             Err(_) => work(),
         }
     }
+}
+
+/// What is kept of the deleted files of a torrent goes from its folder.
+pub(super) fn sweep_kept_ends(folder: &Path, hash: &str) {
+    record::sweep_sides(folder, hash, |_| false);
 }
 
 impl Engine {

@@ -104,8 +104,8 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
   What to show at start (the demo address options of the React window):
   --mode air|intake          the tab
   --open <what>              details | gate | settings | logs | rss | search | create |
-                             addpeers | remove | palette | mini | stats | look |
-                             stats-window | details-window | links | edit | events |
+                             addpeers | remove | palette | keys | mini | stats | look |
+                             stats-window | details-window | links | edit | limits | events |
                              achievements | sessionstats | plugins | fixes | health | space |
                              updates | remote | exportsettings | importsettings
   --pick <text>              the torrent whose name contains this text
@@ -255,7 +255,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                 )
             }
             "--open" => {
-                const OPEN: [&str; 34] = [
+                const OPEN: [&str; 36] = [
                     // «Освободить место».
                     "space",
                     // The question of "Use existing folder…" (issue #14), as for the torrent
@@ -285,6 +285,8 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                     "importsettings",
                     "remove",
                     "palette",
+                    // The shortcuts that work now (F1).
+                    "keys",
                     "mini",
                     "stats",
                     "look",
@@ -292,6 +294,8 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                     "details-window",
                     "links",
                     "edit",
+                    // The same dialog with its limits unfolded.
+                    "limits",
                     "events",
                     "achievements",
                     "sessionstats",

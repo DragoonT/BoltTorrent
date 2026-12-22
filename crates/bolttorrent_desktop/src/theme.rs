@@ -1066,6 +1066,13 @@ pub fn walking() -> bool {
     WALKING.with(std::cell::Cell::get)
 }
 
+/// The pointer pressed: the walk with Tab is over.
+pub fn end_walk(window: &mut gpui_kit::Window) {
+    if WALKING.with(|w| w.replace(false)) {
+        window.refresh();
+    }
+}
+
 /// The keyboard's place for who walks with Tab: a wash of grey over the control's own face, no
 /// ring. The middle grey shows on every ground and on the accent alike.
 pub fn key_wash(s: gpui_kit::StyleRefinement) -> gpui_kit::StyleRefinement {
@@ -1087,6 +1094,13 @@ pub fn key_wash(s: gpui_kit::StyleRefinement) -> gpui_kit::StyleRefinement {
 /// accent (round 25: no frames round what is chosen, and no coloured fields).
 pub fn picked_bg(p: &Palette) -> Hsla {
     p.raise_3
+}
+
+/// `picked_bg` as it looks over `under`, opaque: for a picked card that lies over something else
+/// (files dragged over the list), which must not show through it.
+#[allow(dead_code)] // the drop area of the add dialog takes it
+pub fn picked_over(p: &Palette, under: Hsla) -> Hsla {
+    over(picked_bg(p), under)
 }
 
 /// The edge of a text box or a list of choices: a shade stronger while it is open or typed
@@ -1125,9 +1139,11 @@ pub trait KeyStop:
     }
 
     /// Says where it stands when Tab brings the focus to it or into it, so the scroll area
-    /// around it can bring it into sight. The innermost one speaks.
-    fn key_spot(self) -> Self {
+    /// around it can bring it into sight. The innermost one speaks. Its tooltip, if it has one,
+    /// comes as soon as `views::tip` says.
+    fn key_spot(mut self) -> Self {
         use gpui_kit::Styled as _;
+        self.interactivity().tooltip_show_delay(crate::views::tip::delay());
         let at = std::rc::Rc::new(std::cell::Cell::new(None));
         let seen = at.clone();
         self.child(
@@ -1173,11 +1189,7 @@ pub trait KeyStop:
     /// The window's root: the next Tab starts afresh, and a press of the pointer ends the walk.
     fn key_root(self) -> Self {
         self.on_key_up(|_, _, _| KEY_SPOT.with(|k| k.set(None)))
-            .capture_any_mouse_down(|_, window, _| {
-                if WALKING.with(|w| w.replace(false)) {
-                    window.refresh();
-                }
-            })
+            .capture_any_mouse_down(|_, window, _| end_walk(window))
     }
 }
 

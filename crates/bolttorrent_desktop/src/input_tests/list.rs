@@ -307,7 +307,7 @@ fn a_dialog_losing_its_last_torrent_releases_the_window(cx: &mut TestAppContext)
     assert!(!w.read(|m| m.modal_open()));
     assert!(picked(&mut w).is_empty());
     w.update_model(|m, cx| m.ask_edit(Some(rows[2..=3].to_vec()), cx));
-    let tags = w.find(&["e.g. linux, iso", "например, linux, iso"]);
+    let tags = w.find(&["add a tag", "добавить метку"]);
     w.click(&tags);
     w.type_text("archive");
     shrink_to(&mut w, &rows[3..]);

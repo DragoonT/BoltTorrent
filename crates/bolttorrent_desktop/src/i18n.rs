@@ -55,7 +55,32 @@ fn current<R>(f: impl FnOnce(&AtomicU8) -> R) -> R {
     CURRENT.with(f)
 }
 
+thread_local! {
+    /// The language of what `in_other` runs, on this thread alone.
+    static ASIDE: std::cell::Cell<Option<Lang>> = const { std::cell::Cell::new(None) };
+}
+
+/// Runs `f` as if the window spoke its other language: for texts that are only looked through,
+/// never shown (the palette finds a command by its name in both).
+pub fn in_other<R>(f: impl FnOnce() -> R) -> R {
+    struct Back(Option<Lang>);
+    impl Drop for Back {
+        fn drop(&mut self) {
+            ASIDE.set(self.0);
+        }
+    }
+    let other = match lang() {
+        Lang::En => Lang::Ru,
+        Lang::Ru => Lang::En,
+    };
+    let _back = Back(ASIDE.replace(Some(other)));
+    f()
+}
+
 pub fn lang() -> Lang {
+    if let Some(l) = ASIDE.get() {
+        return l;
+    }
     match current(|c| c.load(Ordering::Relaxed)) {
         1 => Lang::Ru,
         _ => Lang::En,

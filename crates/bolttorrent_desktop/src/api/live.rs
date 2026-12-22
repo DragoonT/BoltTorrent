@@ -307,6 +307,10 @@ impl Backend for LiveBackend {
         self.call(async move |s| s.files_in_use(hashes).await)
     }
 
+    fn bring_back(&self, hashes: Vec<String>) -> Call<Batch> {
+        self.call(async move |s| s.bring_back(hashes).await)
+    }
+
     fn set_files(&self, hash: &str, files: Vec<u32>) -> Call<()> {
         let hash = hash.to_owned();
         self.call(async move |s| s.set_files(&hash, indices(files)).await)

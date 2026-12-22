@@ -484,24 +484,27 @@ impl Shared {
         if going.is_empty() {
             return Ok((batch, deletions));
         }
-        let gone: Vec<Seed> = {
+        // What the window takes off without its files can come back (`undo`), to its own place.
+        let keep = attended && !delete_files;
+        let gone: Vec<(usize, Seed)> = {
             let mut store = self.store.lock();
             let all = std::mem::take(&mut store.seeds);
-            let (gone, kept) = all
+            let (gone, kept): (Vec<_>, Vec<_>) = all
                 .iter()
                 .cloned()
-                .partition(|s: &Seed| going.contains_key(&s.info_hash));
-            store.seeds = kept;
+                .enumerate()
+                .partition(|(_, s)| going.contains_key(&s.info_hash));
+            store.seeds = kept.into_iter().map(|(_, s)| s).collect();
             if let Err(e) = store.save() {
                 store.seeds = all;
                 return Err(e);
             }
             gone
         };
-        for seed in gone {
+        for (at, seed) in gone {
             let deletion = going.remove(&seed.info_hash).flatten();
             let session = sessions.get(seed.kind);
-            self.after_removal(&seed, session, deletion.as_ref()).await;
+            self.after_removal(&seed, session, deletion.as_ref(), keep.then_some(at)).await;
             deletions.extend(deletion);
             batch.done.push(seed.info_hash);
         }

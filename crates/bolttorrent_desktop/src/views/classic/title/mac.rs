@@ -28,7 +28,7 @@ use objc2_foundation::NSString;
 use super::super::{
     About, AirSettings, CheckFirst, DownloadRest, InvertSelection, LookClassic, LookTablo,
     MarkComplete, PauseSelected, QueueDownSelected, QueueUpSelected, Quit, RemoveSelected,
-    ResetFilters, SearchDht, SelectAll, ShowBothNets, ShowKeys, StartSelected, ClassicView,
+    ResetFilters, SearchDht, SelectAll, ShowBothNets, StartSelected, ClassicView,
     SwapPaneDock, TogglePane, ToggleSide, about, arrange::Arrange, queue_room,
 };
 use super::{Line, Menu, Now, item, lines};
@@ -36,12 +36,12 @@ use crate::{
     api::{AfterDone, SpeedMode},
     app::{
         AddTorrent, CycleTheme, FindTorrent, OpenCreate, OpenLog, OpenPalette, OpenRemote,
-        OpenRss, OpenSearch, OpenSettings, ShowAir, ShowIntake, ShowStats, ToggleHero, ToggleMini,
-        ToggleQuiet,
+        OpenRss, OpenSearch, OpenSettings, ShowAir, ShowIntake, ShowKeys, ShowStats, ToggleHero,
+        ToggleMini, ToggleQuiet,
     },
     i18n::{L, Lang, lang},
     keys,
-    model::{AppModel, SettingsSection},
+    model::AppModel,
     prefs::Look,
     sys,
     tray::WindowAction,
@@ -235,14 +235,12 @@ pub fn wire<V: 'static>(
         LookTablo => |_: &M, _: &T, _: &mut Context<V>| (),
         LookClassic => |m: &M, _: &T, cx: &mut Context<V>| m.update(cx, |m, cx| m.set_look(Look::Classic, cx)),
         About => |m: &M, _: &T, cx: &mut Context<V>| m.update(cx, about),
-        ShowKeys => |m: &M, _: &T, cx: &mut Context<V>| m.update(cx, |m, cx| {
-            m.open_settings(true, Some(SettingsSection::Keys), cx)
-        }),
+        ShowKeys => |m: &M, _: &T, cx: &mut Context<V>| m.update(cx, |m, cx| m.open_keys(true, cx)),
     )
 }
 
 /// What the menus show in Tablo, which has no table of Classic's to ask.
-pub fn now_in_tablo(m: &AppModel) -> Now {
+pub fn now_in_tablo(m: &AppModel, cx: &gpui_kit::App) -> Now {
     let targets = targets(m, None);
     let sel = m.selected.get(m.mode).clone();
     let cursor = targets
@@ -262,6 +260,7 @@ pub fn now_in_tablo(m: &AppModel) -> Now {
         can_start: targets.iter().any(starts),
         can_pause: targets.iter().any(|t| !starts(t)),
         can_remove: !targets.is_empty(),
+        gone: m.last_gone(cx).is_some(),
         can_up,
         can_down,
         can_queue: targets.iter().any(|t| {
@@ -573,6 +572,7 @@ mod tests {
             can_start: false,
             can_pause: false,
             can_remove: false,
+            gone: false,
             can_up: false,
             can_down: false,
             can_queue: false,
