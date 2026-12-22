@@ -52,7 +52,7 @@ mod input_tests;
 use std::{ffi::OsString, path::Path, sync::Arc, time::Duration};
 
 use bolttorrent_core::{Config, SystemProbe};
-use bolttorrent_services::{Logging, Services};
+use bolttorrent_services::{Logging, Services, update::Relaunch};
 
 use api::{
     demo::{DemoBackend, DemoOptions},
@@ -62,7 +62,13 @@ use tray::WindowAction;
 
 fn main() {
     #[cfg(target_os = "macos")]
-    sys::path_of_a_shell();
+    {
+        // An update's last steps are done by the program itself, once BoltTorrent has quit.
+        if let Some(code) = bolttorrent_services::update::mac::helper(std::env::args_os()) {
+            std::process::exit(code);
+        }
+        sys::path_of_a_shell();
+    }
     let args = match cli::parse(std::env::args_os()) {
         Ok(a) => a,
         Err(e) => {
@@ -91,13 +97,14 @@ fn main() {
     // the demo too, so its pictures show what the real window shows.
     bolttorrent_services::set_notification_localizer(i18n::L);
     let code = if args.demo {
-        let (scenario, reach_none) = (args.scenario, args.reach_none);
+        let (scenario, reach_none, update) = (args.scenario, args.reach_none, args.update);
         let mut options = run_options(args, None);
         options.prefs.forget_use();
         let backend = DemoBackend::start(DemoOptions {
             scenario,
             reach_none,
             theme: options.prefs.theme,
+            update,
         });
         app::run(backend, options)
     } else {
@@ -209,14 +216,24 @@ fn run_live(mut args: cli::Args) -> anyhow::Result<i32> {
     if args.task == Some(shell::Task::Quit) {
         return Ok(0);
     }
-    // Started into the tray (with Windows) with a downloaded version waiting: the installer puts
-    // it in first and starts BoltTorrent again.
-    if args.minimized
-        && !args.offscreen
-        && items.is_empty()
+    // A downloaded version waits: it goes in first and BoltTorrent is started again.
+    #[cfg(target_os = "macos")]
+    let unseen = bolttorrent_services::update::mac::at_login();
+    #[cfg(not(target_os = "macos"))]
+    let unseen = false;
+    let again = if args.minimized || (unseen && !args.shown) {
+        Relaunch::Hidden
+    } else if args.shown {
+        Relaunch::Shown
+    } else {
+        Relaunch::Plain
+    };
+    if items.is_empty()
         && rt.block_on(bolttorrent_services::update::install_at_start(
             &data_dir,
             &config_path,
+            again,
+            args.offscreen,
         ))
     {
         return Ok(0);
@@ -292,6 +309,8 @@ fn run_live(mut args: cli::Args) -> anyhow::Result<i32> {
                     listener.abort();
                     let _ = rt.block_on(listener);
                     rt.block_on(services.shutdown());
+                    // macOS ends the program right after this.
+                    rt.block_on(services.install_update_on_exit());
                 }) as _),
             )
         };

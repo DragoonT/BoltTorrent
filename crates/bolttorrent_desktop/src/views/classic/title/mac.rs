@@ -35,7 +35,7 @@ use super::{Line, Menu, Now, item, lines};
 use crate::{
     api::{AfterDone, SpeedMode},
     app::{
-        AddTorrent, CycleTheme, FindTorrent, OpenCreate, OpenLog, OpenPalette, OpenRemote,
+        AddTorrent, BringBack, CycleTheme, FindTorrent, OpenCreate, OpenLog, OpenPalette, OpenRemote,
         OpenRss, OpenSearch, OpenSettings, ShowAir, ShowIntake, ShowKeys, ShowStats, ToggleHero,
         ToggleMini, ToggleQuiet,
     },
@@ -131,7 +131,7 @@ macro_rules! for_the_main_window {
             OpenPalette, ToggleQuiet, LockWindow, ShowHealth, AfterDoneNothing, AfterDoneSleep,
             AfterDoneShutdown, AfterDoneQuit, OpenSpeedSettings, OpenQueueSettings, OpenSettings,
             ShowKeys,
-            LookForUpdates, About
+            BringBack, LookForUpdates, About
         )
     };
 }

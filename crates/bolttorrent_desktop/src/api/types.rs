@@ -867,8 +867,11 @@ pub struct AppSettings {
 
 pub use bolttorrent_core::behaviour::Behaviour as EngineBehaviour;
 pub use bolttorrent_services::behaviour::WindowBehaviour;
+#[allow(unused_imports, reason = "the window of the news names them")]
 pub use bolttorrent_services::update::{
-    FoundUpdate, UpdateFault, UpdateMode, UpdatePhase, UpdateView,
+    FoundUpdate, Highlight, Picture, Section, UpdateFault, UpdateMode, UpdatePhase, UpdatePlace,
+    UpdateView, VersionNews,
+    news::News,
 };
 
 /// Alternative speed limits inside a time window.

@@ -69,6 +69,12 @@ items into the signed update file. -->
   only if you tick it.
 - Report a problem without giving yourself away: the technical page of the log has “Copy for a report”. It copies the
   version, your system and the last 200 lines ready for GitHub, without names of torrents, addresses and folders.
+- On a Mac BoltTorrent updates itself, as on Windows. A new version is downloaded and checked while you work, and goes in
+  when you quit, at the next start or when you press the button. BoltTorrent is away for about a second. If the new
+  version does not start, the old one comes back by itself. A copy on a Mac with Apple silicon that was made for Intel
+  is replaced by the native one.
+- On a Mac BoltTorrent started from the disk image or from Downloads can move itself into Applications: it starts from
+  there and puts the image away.
 
 ### Easier
 
@@ -216,6 +222,9 @@ items into the signed update file. -->
 - What to fix: only the first way out is a bright button, and “Hide” shows under the pointer.
 - The list of a qBittorrent on another computer looks like your own: the state's icon stands before the name, and
   what is not there is empty instead of a dash. A wrong password says where the right one is set.
+- An update hardly interrupts: the new files are unpacked and checked while BoltTorrent is still open, and it closes only to
+  let them in. If there is no room or something is wrong with the files, it stays open and says so. A version that was
+  downloaded before you switched the computer off goes in at the next start, before the window opens.
 
 ### Fixed
 
@@ -243,6 +252,10 @@ items into the signed update file. -->
 - When a .torrent can't be created, the reason is said in your language.
 - The list no longer shows through the area for dropped files.
 - The big figures of the Statistics window of its own are set as in the main window.
+- On a Mac the window of the disk image shows its picture with the arrow also when another BoltTorrent image is still
+  open.
+- macOS no longer asks about your folders and the local network again after each new version. The first start of this one
+  asks for the last time.
 
 ## 2.6.0 — 2026-12-22
 

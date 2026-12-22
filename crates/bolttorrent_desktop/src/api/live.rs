@@ -139,7 +139,23 @@ impl Backend for LiveBackend {
 
     fn install_update(&self, minimized: bool) -> Call<()> {
         self.call(async move |s| {
-            s.install_update(service::update::Relaunch { minimized })
+            use service::update::Relaunch;
+            s.install_update(if minimized { Relaunch::Hidden } else { Relaunch::Shown })
+                .await
+                .map_err(|f| anyhow::anyhow!(crate::views::settings::updates::fault_words(&f)))
+        })
+    }
+
+    fn update_picture(&self, p: &Picture) -> Call<PathBuf> {
+        let p = p.clone();
+        self.call(async move |s| {
+            s.update_picture(&p).await.map_err(|f| anyhow::anyhow!("{}: {f:?}", p.file))
+        })
+    }
+
+    fn move_to_applications(&self) -> Call<()> {
+        self.call(async move |s| {
+            s.move_to_applications()
                 .await
                 .map_err(|f| anyhow::anyhow!(crate::views::settings::updates::fault_words(&f)))
         })

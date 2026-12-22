@@ -122,28 +122,64 @@ py -3.12 tools\release-art\film.py 2.7.0 --out docs\media\releases\2.7.0        
 The text of a published release can still be changed (`gh release edit v2.5.0 --notes-file notes.md`). When the pictures came after
 the tag, give `-Ref` the commit that has them.
 
+### The same story in the app
+
+The window «What's new» shows the version's cover, three to six main things with a picture each, and every change by its
+heading. Nothing is written twice for it: `bolttorrent-sign` reads
+
+- both changelogs: the items under their `###` headings, in the window's language;
+- `docs/releases/X.Y.Z.md`: the cover, and of each cell of the table the picture, the name in bold and the words after it;
+- `docs/releases/X.Y.Z.ru.md`: which of these are the main things, in what order, and their Russian names and words.
+  Start from the last version's file. `release.ps1` stops without it;
+- the pictures themselves, for their measures and SHA-256. The app fetches them from the version's tag, so they have to be
+  committed before it.
+
+`release.ps1` writes the result into `crates/bolttorrent_services/src/update/news.json`, which the program carries: it can
+always tell what it brought, offline too. The same news go into the signed file, with those of the versions before (six at
+most, 128 KB), so whoever skipped some reads of them as well. After a later correction of a text or a picture run it again:
+
+```powershell
+cargo run -p bolttorrent-services --bin bolttorrent-sign -- news --version 2.7.0 --out crates/bolttorrent_services/src/update/news.json
+```
+
 ## How the app updates itself
 
 - BoltTorrent reads `releases/latest/download/bolttorrent-update.json` 40 seconds after it starts and then
   every 12 hours, over the regular network. Nothing is sent but the request itself.
-- That file holds the version, the installer's size and SHA-256 and the list of changes, with an
-  **Ed25519 signature** over them. The public key is built into the app
+- That file holds the version, the size and SHA-256 of the Windows installer and of the Mac's two archives, and the news,
+  with an **Ed25519 signature** over them. The public key is built into the app
   (`PUBLIC_KEYS` in `crates/bolttorrent_services/src/update/manifest.rs`). A file without a right
   signature, for another product or with a version that is not newer is refused.
-- It downloads `bolttorrent-setup.exe` of exactly that version into `%APPDATA%\bolttorrent\updates`,
-  checks its size and SHA-256, and checks them again right before running it.
-- `bolttorrent-setup.exe --update` waits for BoltTorrent to close, replaces the files (the old ones come
-  back if anything fails), writes its result and starts BoltTorrent again. The list and the settings
-  are not touched.
+- The apps from 2.1 to 2.6 read the same file: `setup` and `notes` stay in it, and it stays under 256 KB. A release without
+  a part for a Mac is no new version to a Mac.
+- The file for this computer is downloaded into `updates` of the data folder, and its size and SHA-256 are checked.
 - What happens without a click is the user's choice in **Settings → General → Updates**: install, only
-  tell, or never check. A portable copy only tells.
+  tell, or never check. Installing by itself means: when BoltTorrent quits, at the next start before the window shows,
+  or after a while out of sight with nothing downloading. A portable copy only tells.
+
+**On Windows** the file is `bolttorrent-setup.exe`, checked again right before it runs. `--update` unpacks and checks the files
+while BoltTorrent is still open and says so (`updates\result.staged`); then BoltTorrent quits, the files change places (the old ones
+come back if anything fails), and it is started again. If there is no room, or the setup is damaged, BoltTorrent has not
+even closed.
+
+**On a Mac** the file is `bolttorrent-update-macos-arm64.tar.xz` or `…-x86_64.tar.xz`, by the Mac's processor and not by the app's:
+an Intel copy on Apple silicon becomes a native one. It is unpacked beside the old app's place, on the same volume, and
+its identifier, version, processor and signature are checked, all while BoltTorrent runs. When it has quit, the program
+itself as a helper (`--finish-update`, `update/mac.rs`) exchanges the two folders in one step of the file system, opens the
+new one and waits until it answers. One that does not start is exchanged back. `updates/helper.log` tells what it did.
+
+macOS does not mind: tried on 27.3 in `/Applications`, without a prompt. Its **App Management** guards the apps of a
+developer's team; for an app without one the system's log says "Unregistering bundle for protection". With a Developer ID
+the helper belongs to the same team, which is allowed too. A copy that another user installed is left alone and says who can
+update it. One that runs from the disk image, from Downloads or from the hidden copy macOS makes of a download
+(App Translocation) offers to move into Applications.
 
 ## The Mac app
 
 The `mac` job runs `tools/mac/build.sh --arch <arch> --dmg --sign -` for each processor. It publishes
 `bolttorrent-macos-arm64.dmg` for Apple silicon and `bolttorrent-macos-x86_64.dmg` for Intel. Both names stay
-the same across releases so the README can link to them under `releases/latest/download/`. Both apps read
-the same signed update file and tell you when a new version is available. You replace the app yourself.
+the same across releases so the README can link to them under `releases/latest/download/`. With `--pack` it also
+leaves `bolttorrent-update-macos-<arch>.tar.xz`, what the app itself downloads to update; an image would have to be mounted.
 The job also joins the two programs into `bolttorrent-macos-universal.dmg` (`--universal --no-build`, no
 third build): up to 2.5 that was the only Mac download, and links to it under `releases/latest/download/`
 keep working. Before anything is uploaded, `tools/mac/launch-check.sh` starts the app of each processor's
@@ -154,8 +190,37 @@ For a local build that runs on both processors, use `tools/mac/build.sh --univer
 The window of the disk image is drawn by `tools/mac/dmg/draw.py` (run it after a change; the pictures are in the
 repository) and laid out by `tools/mac/dmg/make.py`; both take the places from `layout.py`. A release has the English
 words with the line about **Open Anyway**; `--lang ru` takes the Russian ones.
+Finder finds the picture by a bookmark (`pBBk`) that macOS makes while the image is packed. An alias alone knows its volume by the
+name, and with another BoltTorrent image open the window had no picture (2.5 and 2.6); `make.py` asks macOS about the finished
+image and stops if the bookmark leads nowhere.
 
-The app is signed ad hoc, so macOS stops its first start until the user presses **Open Anyway**. To end
+### What macOS remembers about the app
+
+Folders, the local network and other things a person has allowed are kept with the app's «designated requirement». Up to
+2.6 that was the checksum of one build, so after every new version macOS asked for everything again. Now a build signed ad hoc says
+that it is known by its identifier (`-r='designated => identifier "dev.bolttorrent.app"'` in `build.sh`), and the next version answers
+to it. The first start of 2.7 asks once more, the later ones do not. The key of saved passwords lies in the login keychain
+under Apple's own tool `security` and does not depend on the signature.
+
+Any program may call itself by that identifier. A certificate of the project's own closes that: put the secrets
+`BOLTTORRENT_MAC_CERTIFICATE` and `BOLTTORRENT_MAC_CERTIFICATE_PASSWORD` into the repository and the `mac` job signs with it, otherwise it
+signs ad hoc. It can be added later: what was allowed to the ad hoc versions stays allowed. It has to stay the same one from
+then on. It is self-signed and changes nothing about **Open Anyway**. On a Mac:
+
+```bash
+umask 077
+openssl rand -hex 24 > password.txt
+/usr/bin/openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 7300 -subj "/CN=BoltTorrent" \
+  -addext "basicConstraints=critical,CA:false" -addext "keyUsage=critical,digitalSignature" \
+  -addext "extendedKeyUsage=critical,codeSigning" -keyout key.pem -out cert.pem
+/usr/bin/openssl pkcs12 -export -inkey key.pem -in cert.pem -name BoltTorrent -out mac.p12 -passout "pass:$(cat password.txt)"
+base64 -i mac.p12 | gh secret set BOLTTORRENT_MAC_CERTIFICATE
+gh secret set BOLTTORRENT_MAC_CERTIFICATE_PASSWORD < password.txt
+```
+
+Keep `mac.p12` and its password where the signing key's copy is, and delete the rest.
+
+The app is not notarized, so macOS stops its first start until the user presses **Open Anyway**. To end
 that takes an Apple Developer ID: give its name to `--sign` (the hardened runtime and
 `tools/mac/BoltTorrent.entitlements` are then switched on by the script), send the disk image through
 `xcrun notarytool submit --wait` and fix the ticket to it with `xcrun stapler staple`.
@@ -188,7 +253,8 @@ signed with the **old** key; sign the following ones with the new key, and remov
 computer, laid out like GitHub's (`/releases/latest/download/bolttorrent-update.json`,
 `/releases/download/v2.2.0/bolttorrent-setup.exe`). Only `127.0.0.1` is accepted, and the signature is
 checked all the same. `tools\update-test.ps1` does the whole round in a folder of its own, off screen:
-installs one version, serves a higher one and watches the first become the second.
+installs one version, serves a higher one and watches the first become the second. `tools\mac-update-test.ps1 -Key <file>` does
+the same on a Mac over ssh, with a test app of its own identifier; `-All` in `/Applications` too.
 
 ## After the repository is created
 

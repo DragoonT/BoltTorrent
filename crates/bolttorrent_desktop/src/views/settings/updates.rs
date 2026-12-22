@@ -43,7 +43,7 @@ impl SettingsView {
             (UpdateMode::Off, L("Don't check", "Не проверять")),
         ];
         let what = ui::Row::new("set-update-mode", L("New versions", "Новые версии"))
-            .hint(mode_words(mode, v.installed))
+            .hint(mode_words(mode, v.installed()))
             .keywords("automatic updates автообновление автоматически сами")
             .control(ui::choice("set-update-mode", &modes, mode, p, |m| {
                 Box::new(cx.listener(move |this, _, _, cx| {
@@ -58,17 +58,10 @@ impl SettingsView {
             );
 
         // The newer version's changes, else those of the one an update has just brought.
-        let notes = match (&v.found, &v.news) {
-            (Some(f), _) => Some((f.version.clone(), &f.notes)),
-            (None, Some(n)) => Some((v.current.clone(), n)),
-            _ => None,
-        }
-        .and_then(|(version, n)| {
-            let list = match lang() {
-                Lang::Ru if !n.ru.is_empty() => &n.ru,
-                _ => &n.en,
-            };
-            (!list.is_empty()).then(|| (version, notes_text(list)))
+        let news = v.found.as_ref().map_or(&v.news, |f| &f.news);
+        let notes = news.list(lang() == Lang::Ru).first().map(|n| {
+            let items: Vec<String> = n.sections.iter().flat_map(|s| s.items.clone()).collect();
+            (n.version.clone(), notes_text(&items))
         });
 
         ui::Group::new(L("Updates", "Обновления"))
@@ -119,7 +112,7 @@ impl SettingsView {
             UpdatePhase::Checking => {
                 ui::button_if(id, Some("refresh-cw"), L("Check", "Проверить"), false, p)
             }
-            UpdatePhase::Found if v.installed => {
+            UpdatePhase::Found if v.installed() => {
                 ui::button(id, Some("download"), L("Download", "Скачать"), p).on_click(
                     cx.listener(|this, _, _, cx| {
                         this.model.update(cx, |m, cx| m.download_update(cx))
@@ -192,10 +185,10 @@ pub fn state_words(v: &UpdateView, now: u64) -> String {
                 Lang::Ru => format!("Это последняя версия · проверено {at}"),
             }
         }
-        (UpdatePhase::Found, Lang::En) if v.installed => {
+        (UpdatePhase::Found, Lang::En) if v.installed() => {
             format!("Version {version} is out, {size}.")
         }
-        (UpdatePhase::Found, Lang::Ru) if v.installed => format!("Вышла версия {version}, {size}"),
+        (UpdatePhase::Found, Lang::Ru) if v.installed() => format!("Вышла версия {version}, {size}"),
         (UpdatePhase::Found, Lang::En) => format!(
             "Version {version} is out. This is a portable copy: download the new one and replace the files."
         ),
@@ -277,6 +270,11 @@ pub fn fault_words(f: &UpdateFault) -> String {
             "BoltTorrent переносит файлы в\u{a0}другую папку. Обновите, когда перенос закончится.",
         )
         .into(),
+        UpdateFault::NotAllowed => L(
+            "The system did not let BoltTorrent change its own files. The version stayed the same.",
+            "Система не дала BoltTorrent заменить собственные файлы. Версия осталась прежней.",
+        )
+        .into(),
         // The installer's exit codes: `bolttorrent_setup::error::code`.
         UpdateFault::Install(Some(3)) => L(
             "BoltTorrent took too long to close, so the version stayed the same. Try again.",
@@ -309,7 +307,7 @@ pub fn fault_words(f: &UpdateFault) -> String {
 mod tests {
     use super::*;
     use crate::{
-        api::FoundUpdate,
+        api::{FoundUpdate, UpdatePlace},
         i18n::{TEST_LOCK, set_lang},
     };
 
@@ -318,11 +316,11 @@ mod tests {
         let _lang = TEST_LOCK.lock();
         set_lang(Lang::Ru);
         let mut v = UpdateView {
-            installed: true,
+            place: UpdatePlace::Installed,
             found: Some(FoundUpdate {
                 version: "2.2.0".into(),
                 size: 60 << 20,
-                notes: Default::default(),
+                news: Default::default(),
             }),
             ..UpdateView::default()
         };
@@ -331,7 +329,7 @@ mod tests {
         assert_eq!(say(&v), "Вышла версия 2.2.0, 60,0\u{a0}МБ");
         v.phase = UpdatePhase::Downloading { done: 15 << 20, total: 60 << 20 };
         assert!(say(&v).starts_with("Скачиваем версию 2.2.0: 25"), "{}", say(&v));
-        v.installed = false;
+        v.place = UpdatePlace::Portable;
         v.phase = UpdatePhase::Found;
         assert!(say(&v).contains("переносная"));
         v.phase = UpdatePhase::Fresh;

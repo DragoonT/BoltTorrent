@@ -20,6 +20,7 @@ fn far(cx: &mut TestAppContext, look: Look) -> (Win, Arc<DemoRemote>) {
         scenario: Scenario::Normal,
         reach_none: false,
         theme: ThemePref::Dark,
+        ..Default::default()
     });
     let demo = backend.remote.clone();
     let mut w = open_on(cx, look, Arc::new(backend), Prefs::default(), StartOptions::default());

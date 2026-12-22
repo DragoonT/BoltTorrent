@@ -414,6 +414,7 @@ mod tests {
         t
     }
 
+    #[cfg(windows)]
     fn names(rows: &[Row]) -> Vec<&str> {
         rows.iter().map(|r| r.name.as_str()).collect()
     }

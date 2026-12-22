@@ -447,7 +447,7 @@ For scripts: `bolttorrent-setup.exe --install --quiet` (also `--repair`, `--unin
 </picture>
 
 BoltTorrent keeps itself up to date from this page's [Releases](../../releases). It looks twice a day, downloads a
-new version in the background and shows what is new in it. The restart takes about ten seconds; your list,
+new version in the background and shows what is new in it. The restart takes a couple of seconds; your list,
 settings and torrents stay, and seeding carries on by itself.
 
 You choose how much of that happens alone, in **Settings → General → Updates**:
@@ -463,7 +463,8 @@ You choose how much of that happens alone, in **Settings → General → Updates
 - **Safe to fail.** If the new files cannot be put in place, the old ones come back and the old version starts again.
 - **Regular network.** The check and the download never go through the adapter of
   [VPN seeding](#seeding-through-a-vpn).
-- A portable copy and the Mac app only tell you about new versions: replace the files yourself.
+- On a Mac it updates itself in Applications; started from the disk image, it offers to move there.
+- A portable copy only tells you about new versions: replace the files yourself.
 
 How it works inside, and how a release is made: [docs/RELEASING.md](docs/RELEASING.md).
 

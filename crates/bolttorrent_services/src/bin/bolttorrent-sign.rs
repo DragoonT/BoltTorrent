@@ -5,13 +5,17 @@
 //! bolttorrent-sign keygen <private key file>      makes a key pair; prints only the public half
 //! bolttorrent-sign public <private key file>      the public half of a key
 //! bolttorrent-sign sign --setup <exe> --version 2.1.0 --out bolttorrent-update.json
-//!                    [--changelog CHANGELOG.md] [--changelog-ru CHANGELOG.ru.md] [--key <file>]
-//! bolttorrent-sign prepare --setup <exe> --version 2.1.0 --out manifest.json
-//!                    [--changelog CHANGELOG.md] [--changelog-ru CHANGELOG.ru.md]
+//!                    [--mac <folder>] [--root <repository> | --news <file>] [--key <file>]
+//! bolttorrent-sign prepare --setup <exe> --version 2.1.0 --out manifest.json [--mac …] [--root …]
 //!                                                what `sign` would sign: needs no key
-//! bolttorrent-sign check <bolttorrent-update.json> --setup <exe>
+//! bolttorrent-sign check <bolttorrent-update.json> --setup <exe> [--mac <folder>]
 //! bolttorrent-sign notes <changelog> <version>    the changes of one version, for the release page
+//! bolttorrent-sign news --version 2.1.0 --out crates/bolttorrent_services/src/update/news.json [--root .]
+//!                                                what the version brought, for the window (`update::news`)
 //! ```
+//!
+//! `--mac`: the folder with the two archives of the Mac's app (`manifest::MAC_FILES`). `--root`: the news come from the
+//! changelogs, stories and pictures there; `--news`: from a file `news` has written.
 //!
 //! The private key comes from `--key`, else from the variable BOLTTORRENT_UPDATE_KEY (base64, as the
 //! key file holds it). `sign` checks its own work against the keys built into the app, so a
@@ -25,8 +29,11 @@ use anyhow::{Context as _, bail, ensure};
 use base64::{Engine as _, engine::general_purpose::STANDARD as B64};
 use sha2::{Digest as _, Sha256};
 
-use bolttorrent_services::update::manifest::{
-    Manifest, Notes, PUBLIC_KEYS, SetupFile, new_key, notes_of, public_of,
+use bolttorrent_services::update::{
+    manifest::{
+        MAC_FILES, MAC_SYSTEM, MacPart, Manifest, Notes, PUBLIC_KEYS, Pack, SetupFile, new_key, public_of,
+    },
+    news::{self, ReleaseNews},
 };
 
 fn main() {
@@ -40,6 +47,7 @@ fn main() {
 fn run(args: &[String]) -> anyhow::Result<()> {
     let (plain, named) = split(args)?;
     let plain: Vec<&str> = plain.iter().map(String::as_str).collect();
+    let need = |k: &str| named.get(k).with_context(|| format!("--{k} is missing"));
     match plain.as_slice() {
         ["keygen", file] => {
             ensure!(!Path::new(file).exists(), "{file} is there already");
@@ -52,29 +60,21 @@ fn run(args: &[String]) -> anyhow::Result<()> {
         }
         ["public", file] => println!("{}", public_of(&read_key(Some(file))?)?),
         [what @ ("sign" | "prepare")] => {
-            let need = |k: &str| named.get(k).with_context(|| format!("--{k} is missing"));
             let (setup, version, out) = (need("setup")?, need("version")?, need("out")?);
-            let notes = |k: &str| -> anyhow::Result<Vec<String>> {
-                let Some(file) = named.get(k) else {
-                    return Ok(Vec::new());
-                };
-                let text = std::fs::read_to_string(file).with_context(|| file.clone())?;
-                let notes = notes_of(&text, version);
-                ensure!(!notes.is_empty(), "{file} says nothing about {version}");
-                Ok(notes)
+            let news: Vec<ReleaseNews> = match (named.get("root"), named.get("news")) {
+                (Some(root), _) => news::read(Path::new(root), version)?,
+                (None, Some(file)) => {
+                    let text = std::fs::read(file).with_context(|| file.clone())?;
+                    serde_json::from_slice(&text).with_context(|| file.clone())?
+                }
+                _ => Vec::new(),
             };
             let now = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)?
                 .as_secs();
-            let m = Manifest::new(
-                version,
-                now,
-                measure(setup)?,
-                Notes {
-                    en: notes("changelog")?,
-                    ru: notes("changelog-ru")?,
-                },
-            );
+            let mut m = Manifest::new(version, now, measure(setup)?, Notes::short(news.first()));
+            m.mac = named.get("mac").map(|dir| mac_part(Path::new(dir))).transpose()?;
+            m.news = news;
             if *what == "prepare" {
                 std::fs::write(out, m.text()?).with_context(|| out.clone())?;
                 println!("{out}: {version}, not signed yet");
@@ -85,21 +85,38 @@ fn run(args: &[String]) -> anyhow::Result<()> {
                 .context("the key is not the one this version of BoltTorrent trusts")?;
             std::fs::write(out, sealed).with_context(|| out.clone())?;
             println!("{out}: {version}, {} bytes, sha256 {}", m.setup.size, m.setup.sha256);
+            println!("   {} versions of news, {}", m.news.len(), if m.mac.is_some() { "with the Mac's part" } else { "nothing for a Mac" });
         }
         ["check", file] => {
             let m = Manifest::open(&std::fs::read(file)?, PUBLIC_KEYS)?;
             let setup = named.get("setup").context("--setup is missing")?;
             ensure!(measure(setup)? == m.setup, "{setup} is not the installer it was signed for");
+            if let Some(dir) = named.get("mac") {
+                let mac = m.mac.as_ref().context("nothing was signed for a Mac")?;
+                for p in [&mac.arm64, &mac.x86_64] {
+                    let is = pack(Path::new(dir), &p.file)?;
+                    ensure!(is == *p, "{} is not the one that was signed", p.file);
+                }
+            }
             println!("{file}: {} OK", m.version);
         }
         ["notes", file, version] => {
-            let notes = notes_of(&std::fs::read_to_string(file)?, version);
-            ensure!(!notes.is_empty(), "{file} says nothing about {version}");
-            for n in notes {
+            let (_, sections) = news::sections_of(&std::fs::read_to_string(file)?, version);
+            ensure!(!sections.is_empty(), "{file} says nothing about {version}");
+            for n in sections.iter().flat_map(|s| &s.items) {
                 println!("- {n}");
             }
         }
-        _ => bail!("what to do? keygen, public, sign, prepare, check or notes (see src/bin/bolttorrent-sign.rs)"),
+        ["news"] => {
+            let (version, out) = (need("version")?, need("out")?);
+            let root = named.get("root").map_or(".", String::as_str);
+            let news = news::read(Path::new(root), version)?;
+            let mut text = serde_json::to_string_pretty(&news)?;
+            text.push('\n');
+            std::fs::write(out, &text).with_context(|| out.clone())?;
+            println!("{out}: {} versions, {} bytes", news.len(), text.len());
+        }
+        _ => bail!("what to do? keygen, public, sign, prepare, check, notes or news (see src/bin/bolttorrent-sign.rs)"),
     }
     Ok(())
 }
@@ -129,6 +146,21 @@ fn read_key(file: Option<&str>) -> anyhow::Result<Vec<u8>> {
             .context("no key: set BOLTTORRENT_UPDATE_KEY or pass --key <file>")?,
     };
     B64.decode(text.trim()).context("the key is not base64")
+}
+
+/// The two archives in `dir`, as `tools/mac/build.sh --pack` leaves them.
+fn mac_part(dir: &Path) -> anyhow::Result<MacPart> {
+    let [(_, arm64), (_, x86_64)] = MAC_FILES;
+    Ok(MacPart {
+        system: MAC_SYSTEM.to_owned(),
+        arm64: pack(dir, arm64)?,
+        x86_64: pack(dir, x86_64)?,
+    })
+}
+
+fn pack(dir: &Path, file: &str) -> anyhow::Result<Pack> {
+    let f = measure(&dir.join(file).to_string_lossy())?;
+    Ok(Pack { file: file.to_owned(), size: f.size, sha256: f.sha256 })
 }
 
 fn measure(setup: &str) -> anyhow::Result<SetupFile> {
