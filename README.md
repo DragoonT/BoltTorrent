@@ -9,6 +9,10 @@ It does what qBittorrent does, in a native window of its own, and your torrents 
 
 [What's new](CHANGELOG.md) · [Every feature](docs/FEATURES.md) · [FAQ](#faq)
 
+[![Latest release](https://img.shields.io/github/v/release/Piwqust/BoltTorrent?label=release&labelColor=0A0A0B&color=E4F21A)](https://github.com/Piwqust/BoltTorrent/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Piwqust/BoltTorrent/total?label=downloads&labelColor=0A0A0B&color=E4F21A)](https://github.com/Piwqust/BoltTorrent/releases)
+[![Listed on Rustyard](https://rustyard.store/badge.svg)](https://rustyard.store/apps/bolttorrent/)
+
 </div>
 
 Here is one torrent, from the link to a friend's computer. The lines under the pictures open.
