@@ -233,7 +233,7 @@ impl SettingsView {
         }
     }
 
-    /// «Поисковые плагины» (the dialog, Python) and «Вкладки поиска»; None while they are read.
+    /// «Где искать» (its window, Python) and «Вкладки поиска»; None while they are read.
     pub(super) fn plugin_groups(
         &mut self,
         p: &Palette,
@@ -247,20 +247,20 @@ impl SettingsView {
         // ---- the plugins and their Python ---------------------------------------------------
         let n = v.plugins.len();
         let on = v.plugins.iter().filter(|x| x.enabled).count();
-        let installed = ui::Row::new("set-plug-row", L("Installed plugins", "Установленные плагины"))
+        let installed = ui::Row::new("set-plug-row", L("Sites and programs", "Сайты и программы"))
             .help(Term::Plugins)
             .hint(if n == 0 {
                 L(
-                    "None yet. qBittorrent's search plugins work here unchanged.",
-                    "Пока нет. Поисковые плагины qBittorrent работают здесь без изменений",
+                    "None of your own yet. qBittorrent's search plugins work here unchanged.",
+                    "Своих пока нет. Поисковые плагины qBittorrent работают здесь без изменений",
                 )
                 .to_owned()
             } else {
-                tr(format!("{on} of {n} on."), format!("Включено {on} из {n}."))
+                tr(format!("Sites of your own: {on} of {n} on."), format!("Своих сайтов включено: {on} из {n}"))
             })
-            .keywords("nova qbittorrent")
+            .keywords("nova qbittorrent installed search plugins indexers установленные поисковые плагины индексаторы")
             .control(
-                ui::button("set-plug-open", Some("puzzle"), L("Open…", "Открыть…"), p).on_click(
+                ui::button("set-plug-open", Some("puzzle"), L("Where to search…", "Где искать…"), p).on_click(
                     cx.listener(|this, _, _, cx| {
                         this.model.update(cx, |m, cx| {
                             m.open_settings(false, Some(SettingsSection::Search), cx);
@@ -345,7 +345,7 @@ impl SettingsView {
                     ),
             )
         };
-        let plugins = ui::Group::new(L("Search plugins", "Поисковые плагины"))
+        let plugins = ui::Group::new(L("Where to search", "Где искать"))
             .row(installed)
             .row(python);
 

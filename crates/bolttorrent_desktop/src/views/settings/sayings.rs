@@ -198,7 +198,7 @@ const SAYINGS: &[(&str, &str)] = &[
     ("set-api", "api|vlc|скрипты|scripts"),
     ("set-remote", "другой компьютер|сервер|сидбокс|nas|server|seedbox|another computer"),
     // ---- Search and RSS
-    ("set-plug-row", "плагины|поиск торрентов|где искать|plugins|search plugins|search sites"),
+    ("set-plug-row", "плагины|поисковые плагины|поиск торрентов|где искать|plugins|search plugins|search sites"),
     ("set-rss-open-row", "rss|ленты|подписка|новые серии|feeds|subscribe|new episodes"),
     // ---- Advanced
     ("set-open-log-row", "журнал|лог|посмотреть ошибки|log|see the errors"),

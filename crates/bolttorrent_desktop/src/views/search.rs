@@ -854,8 +854,8 @@ impl SearchView {
         let task = self.model.update(cx, |m, cx| {
             m.act(
                 L(
-                    "Couldn't read the indexers",
-                    "Не удалось прочитать индексаторы",
+                    "Couldn't read where to search",
+                    "Не удалось прочитать, где искать",
                 ),
                 ix_call,
                 cx,

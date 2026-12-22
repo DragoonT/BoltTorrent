@@ -202,7 +202,7 @@ const NAMES: &[(&str, &str, &str, As)] = &[
     ("alerts.mail.auth", "E-mail: sign in to the server", "Письмо: вход на сервер", Plain),
     ("alerts.mail.username", "E-mail: user name", "Письмо: имя пользователя", Plain),
     ("alerts.mail.password", "E-mail: password", "Письмо: пароль", Secret),
-    ("indexers", "Search sites (Torznab)", "Поисковые сайты (Torznab)", Plain),
+    ("indexers", "Jackett and Prowlarr (Torznab)", "Jackett и Prowlarr (Torznab)", Plain),
     // ---- the schedule
     ("schedule.enabled", "Other limits on a schedule", "Другие пределы по расписанию", Plain),
     ("schedule.from", "Begins at", "Начало", Plain),

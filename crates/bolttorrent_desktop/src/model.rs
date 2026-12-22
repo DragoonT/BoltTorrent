@@ -3991,8 +3991,8 @@ impl AppModel {
             let call = self.backend.set_indexers(Vec::new());
             self.act(
                 L(
-                    "Couldn't change the indexers",
-                    "Не удалось изменить индексаторы",
+                    "Couldn't change where to search",
+                    "Не удалось изменить места поиска",
                 ),
                 call,
                 cx,

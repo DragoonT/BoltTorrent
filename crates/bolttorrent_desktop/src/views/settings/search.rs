@@ -32,8 +32,8 @@ impl SettingsView {
             let call = m.backend().indexers();
             m.act(
                 L(
-                    "Couldn't read the indexers",
-                    "Не удалось прочитать индексаторы",
+                    "Couldn't read the addresses",
+                    "Не удалось прочитать адреса",
                 ),
                 call,
                 cx,
@@ -101,7 +101,7 @@ impl SettingsView {
             url: make(&x.url, URL_PLACEHOLDER, false, cx),
             key: make(
                 &x.api_key,
-                L("if the indexer asks for one", "если индексатор его просит"),
+                L("if it asks for one", "если он нужен"),
                 true,
                 cx,
             ),
@@ -187,7 +187,7 @@ impl SettingsView {
             } else if names.contains(&n) {
                 errors.insert(
                     (i, false),
-                    L("Another indexer has this name.", "Такое название уже есть.").to_owned(),
+                    L("There is one of this name already.", "Такое название уже есть.").to_owned(),
                 );
             }
             names.insert(n);
@@ -235,8 +235,8 @@ impl SettingsView {
             let call = m.backend().set_indexers(send);
             m.act(
                 L(
-                    "Couldn't save the indexers",
-                    "Не удалось сохранить индексаторы",
+                    "Couldn't save the addresses",
+                    "Не удалось сохранить адреса",
                 ),
                 call,
                 cx,
@@ -263,7 +263,7 @@ impl SettingsView {
                         this.idx_saved = next;
                         this.model.update(cx, |m, cx| {
                             m.toast(
-                                L("Indexers saved", "Индексаторы сохранены"),
+                                L("Addresses saved", "Адреса сохранены"),
                                 ToastTone::Ok,
                                 None,
                                 None,
@@ -278,18 +278,18 @@ impl SettingsView {
         .detach();
     }
 
-    /// «Поиск»: the plugins and their Python, the search tabs, the Torznab indexers.
+    /// «Поиск»: where to search and the plugins' Python, Jackett and Prowlarr, the search tabs.
     pub(super) fn search_page(
         &mut self,
         p: &Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let indexers = ui::Group::new(L("Torznab indexers", "Индексаторы Torznab"))
+        let indexers = ui::Group::new(L("Jackett and Prowlarr", "Jackett и Prowlarr"))
             .icon("radar")
             .about(L(
-                "Search through Jackett or Prowlarr, if you run one of them",
-                "Поиск через Jackett или Prowlarr, если они у вас есть",
+                "Programs that search many trackers at once, if you have one of them",
+                "Программы, которые ищут сразу на многих трекерах, если такая у вас есть",
             ))
             .rows(self.indexer_rows(p, window, cx));
         let body = div().flex().flex_col();
@@ -298,8 +298,8 @@ impl SettingsView {
             Some((plugins, tabs)) => body
                 .child(
                     plugins.icon("puzzle").about(L(
-                        "Plugins search torrent sites; they need Python on this computer",
-                        "Плагины ищут раздачи на сайтах-трекерах; им нужен Python на этом компьютере",
+                        "The Internet Archive and the sites you add; a site's plugin needs Python on this computer",
+                        "Архив Интернета и сайты, которые вы добавите. Плагину сайта нужен Python на этом компьютере",
                     ))
                     .build(p),
                 )
@@ -318,7 +318,7 @@ impl SettingsView {
         }
     }
 
-    /// The rows of «Индексаторы Torznab»: where the address and key come from, each indexer,
+    /// The rows of «Jackett и Prowlarr»: where the address and key come from, each address,
     /// and the list's buttons (it is saved by its button, not by itself).
     fn indexer_rows(
         &mut self,
@@ -331,10 +331,10 @@ impl SettingsView {
             L("Where the address and key come from", "Откуда взять адрес и ключ"),
         )
         .hint(L(
-            "Copy them from the page of Jackett or Prowlarr. In Jackett it is the indexer's Torznab feed address and the API key at the top.",
-            "Скопируйте их со страницы Jackett или Prowlarr. В\u{a0}Jackett это адрес Torznab-ленты индексатора и API-ключ сверху.",
+            "Copy them from the page of Jackett or Prowlarr. In Jackett it is “Copy Torznab Feed” beside a site, and the API key at the top.",
+            "Скопируйте их со страницы Jackett или Prowlarr. В\u{a0}Jackett это кнопка «Copy Torznab Feed» у\u{a0}сайта и API-ключ сверху.",
         ))
-        .keywords("jackett prowlarr torznab api")
+        .keywords("jackett prowlarr torznab indexers индексаторы api")
         .help(Term::Torznab)
         .help(Term::Jackett)
         .help(Term::ApiKey);
@@ -344,7 +344,7 @@ impl SettingsView {
             Some(Load::Failed) => {
                 let failed = ui::Row::new(
                     "set-idx-failed",
-                    L("Couldn't read the indexers", "Не удалось прочитать индексаторы"),
+                    L("Couldn't read the addresses", "Не удалось прочитать адреса"),
                 )
                 .error(Some(L(
                     "The list waits until it is read, so that it isn't saved over.",
@@ -367,7 +367,7 @@ impl SettingsView {
             _ => {
                 let wait = ui::Row::new(
                     "set-idx-wait",
-                    L("Reading the indexers…", "Читаем индексаторы…"),
+                    L("Reading the addresses…", "Читаем адреса…"),
                 )
                 .control(spinner("set-idx-wait-spin", 16., p));
                 return vec![how, wait];
@@ -378,7 +378,7 @@ impl SettingsView {
         let mut out = vec![how];
         if rows_len == 0 {
             out.push(
-                ui::Row::new("set-idx-none", L("No indexers yet", "Индексаторов пока нет")).hint(
+                ui::Row::new("set-idx-none", L("No addresses yet", "Адресов пока нет")).hint(
                     L(
                         "Add one to search from BoltTorrent.",
                         "Добавьте, чтобы искать из BoltTorrent",
@@ -395,7 +395,7 @@ impl SettingsView {
             Btn::Primary,
             Size::Sm,
             Some(glyph::SAVE),
-            L("Save indexers", "Сохранить индексаторы"),
+            L("Save addresses", "Сохранить адреса"),
             !can_save,
             p,
         );
@@ -405,19 +405,19 @@ impl SettingsView {
         let add = ui::button(
             "set-idx-add",
             Some("plus"),
-            L("Add indexer", "Добавить индексатор"),
+            L("Add address", "Добавить адрес"),
             p,
         )
         .on_click(cx.listener(|this, _, window, cx| this.idx_add(window, cx)));
         out.push(
-            ui::Row::new("set-idx-save-row", L("Indexer list", "Список индексаторов"))
+            ui::Row::new("set-idx-save-row", L("Addresses", "Адреса"))
                 .hint(L(
                     "Saved only with the button. Leave the page without it, and the changes are lost.",
                     "Сохраняется только кнопкой. Если уйти со страницы без неё, изменения пропадут",
                 ))
                 .warn(dirty.then_some(L(
-                    "Not saved yet. Press «Save indexers» or Enter in a box, or the changes are lost when you leave the page.",
-                    "Изменения не\u{a0}сохранены. Нажмите «Сохранить индексаторы» или Enter в\u{a0}поле, иначе они пропадут, когда вы уйдёте со страницы",
+                    "Not saved yet. Press «Save addresses» or Enter in a box, or the changes are lost when you leave the page.",
+                    "Изменения не\u{a0}сохранены. Нажмите «Сохранить адреса» или Enter в\u{a0}поле, иначе они пропадут, когда вы уйдёте со страницы",
                 )))
                 .control(
                     div()
@@ -476,7 +476,7 @@ impl SettingsView {
                 .child(control)
         };
         let remove_label = if x.name.is_empty() {
-            L("Remove this indexer", "Удалить этот индексатор").to_owned()
+            L("Remove this address", "Удалить этот адрес").to_owned()
         } else {
             tr(format!("Remove {}", x.name), format!("Удалить {}", x.name))
         };
@@ -491,8 +491,8 @@ impl SettingsView {
             .key_stop()
             .child(ui::check_square(x.enabled, p))
             .tooltip(crate::views::dialogs::tip(L(
-                "Search in this indexer",
-                "Искать в этом индексаторе",
+                "Search here",
+                "Искать здесь",
             )))
             .on_click(cx.listener(move |this, _, _, cx| {
                 if let Some(Load::Ready(rows)) = &mut this.idx
@@ -531,7 +531,7 @@ impl SettingsView {
             cx.notify();
         }));
         let title = if x.name.trim().is_empty() {
-            L("New indexer", "Новый индексатор").to_owned()
+            L("New address", "Новый адрес").to_owned()
         } else {
             x.name.trim().to_owned()
         };

@@ -685,7 +685,7 @@ const SAYS: &[(&str, &str)] = &[
     ),
     (
         "The indexer answered with error {}",
-        "Индексатор ответил ошибкой {}",
+        "Место поиска ответило ошибкой {}",
     ),
     ("the address is not valid", "адрес неверный"),
     ("the server answered {}", "сервер ответил {}"),
@@ -721,13 +721,13 @@ const SAYS: &[(&str, &str)] = &[
     ("\"{}\" is not a rule", "«{}» — не правило"),
     (
         "No search indexers are switched on. Add a Jackett or Prowlarr indexer in Settings",
-        "Ни один индексатор не включён. Добавьте Jackett или Prowlarr в настройках",
+        "Все места поиска выключены. Добавьте Jackett или Prowlarr в настройках",
     ),
     (
         "the indexer did not answer in time",
-        "индексатор не ответил вовремя",
+        "ответ не пришёл вовремя",
     ),
-    ("Indexer \"{}\"", "Индексатор «{}»"),
+    ("Indexer \"{}\"", "Место поиска «{}»"),
     (
         "use the http:// address of its Torznab feed",
         "нужен адрес http:// его ленты Torznab",

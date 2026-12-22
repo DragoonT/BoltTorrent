@@ -515,9 +515,9 @@ fn section_often(
             ("set-net-anon", L("Anonymous mode", "Анонимный режим")),
         ],
         Search => vec![
-            ("set-plug-row", L("Search plugins", "Плагины")),
+            ("set-plug-row", L("Where to search", "Где искать")),
             ("set-plug-py-row", L("Python", "Python")),
-            ("set-idx-how", L("Torznab indexers", "Индексаторы Torznab")),
+            ("set-idx-how", L("Jackett and Prowlarr", "Jackett и Prowlarr")),
         ],
         Rss => vec![
             ("set-rss-open-row", L("Feeds and rules", "Ленты и правила")),
@@ -602,8 +602,8 @@ fn section_desc(s: SettingsSection) -> &'static str {
             "С\u{a0}кем не соединяться, прокси и анонимный режим",
         ),
         SettingsSection::Search => L(
-            "Search plugins, Python, search tabs and Torznab indexers",
-            "Поисковые плагины, Python, вкладки поиска и индексаторы Torznab",
+            "Where to search, Python, Jackett and Prowlarr, search tabs",
+            "Где искать, Python, Jackett и Prowlarr, вкладки поиска",
         ),
         SettingsSection::Rss => L(
             "Feed checks, items kept, auto-download and the episode filter",
