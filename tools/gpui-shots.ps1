@@ -289,6 +289,7 @@ $views = [ordered]@{
     "edit"           = "mode=intake&open=edit&bulk=3"
     "classic-edit"   = "mode=intake&look=classic&theme=light&open=edit&pick=arch"
     "edit-air"       = "mode=air&open=edit&pick=blender&theme=dark"
+    "edit-limits"    = "mode=intake&open=limits&bulk=3"
     "events"         = "open=events"
     "classic-events" = "look=classic&theme=light&open=events"
     "classic-air-light" = "mode=air&look=classic&theme=light&pick=blender"

@@ -648,6 +648,8 @@ pub struct AppModel {
     pub links: Option<String>,
     /// "Category, tags, limits" of these torrents.
     pub editing: Option<Vec<String>>,
+    /// It opens for the limits: they are unfolded.
+    pub edit_limits: bool,
     /// «Заменить адрес трекера» for these torrents (issue #28).
     pub replacing_trackers: Option<Vec<String>>,
     /// The settings go into a file, or come from one (issue #37).
@@ -824,6 +826,7 @@ impl AppModel {
             health_open: false,
             links: None,
             editing: None,
+            edit_limits: false,
             replacing_trackers: None,
             settings_file: None,
             settings_file_turn: 0,
@@ -2386,7 +2389,14 @@ impl AppModel {
     /// Opens "Category, tags, limits" for these torrents, or closes it (None).
     pub fn ask_edit(&mut self, hashes: Option<Vec<String>>, cx: &mut Context<Self>) {
         self.editing = hashes.filter(|h| !h.is_empty());
+        self.edit_limits = false;
         cx.notify();
+    }
+
+    /// The same dialog, opened for the limits of these torrents.
+    pub fn ask_limits(&mut self, hashes: Vec<String>, cx: &mut Context<Self>) {
+        self.ask_edit(Some(hashes), cx);
+        self.edit_limits = true;
     }
 
     /// Opens «Заменить адрес трекера» for these torrents, or closes it with `None`.
@@ -3725,7 +3735,8 @@ impl AppModel {
                      https://releases.example.org/arch-2026.12.01.torrent"
                     .to_owned(),
             ),
-            Some("edit") => {
+            Some(what @ ("edit" | "limits")) => {
+                self.edit_limits = what == "limits";
                 self.editing = if bulk.is_empty() {
                     pick.clone().map(|h| vec![h])
                 } else {

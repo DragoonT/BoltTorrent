@@ -333,3 +333,58 @@ fn enter_never_deletes_for_good(cx: &mut TestAppContext) {
     w.run_ms(500);
     assert_eq!(n(&mut w), all - 1);
 }
+
+/// The bulk edit: it shows what is set, gives and takes tags by their chips, says what will
+/// change, and sends nothing else.
+#[gpui_kit::test]
+fn the_bulk_edit_changes_what_was_touched(cx: &mut TestAppContext) {
+    let mut w = open_with(cx, Look::Tablo, Scenario::Plain, Prefs::default(), StartOptions::default());
+    let hashes: Vec<String> = w.read(|m| {
+        m.snap.as_ref().unwrap().torrents.iter().take(3).map(|t| t.info_hash.clone()).collect()
+    });
+    let of = |w: &mut Win, i: usize| w.read(|m| m.torrent(&hashes[i]).unwrap().clone());
+    let call = w.read(|m| {
+        let edit = |i: usize, tags: &[&str]| crate::api::TorrentMeta {
+            hash: hashes[i].clone(),
+            name: None,
+            category: Some("Linux".into()),
+            tags: tags.iter().map(|t| (*t).to_owned()).collect(),
+        };
+        m.backend().set_torrents_meta(vec![edit(0, &["old", "iso"]), edit(1, &["old"]), edit(2, &["old"])])
+    });
+    w.update_model(|m, cx| m.act("tags", call, cx).detach());
+    w.tick_until("tags", |w| of(w, 2).tags == ["old"]);
+    w.update_model(|m, cx| m.ask_edit(Some(hashes.clone()), cx));
+    w.frames(2);
+    // Nothing touched: Enter closes nothing and saves nothing.
+    assert!(w.read(|m| m.editing.is_some()));
+    // «old» goes from all, «iso» to all, and a new one is typed and left in the box.
+    w.click_at("ed-tag-take-0");
+    w.click_at("ed-tag-give-1");
+    let tag = w.find(&["add a tag", "добавить метку"]);
+    w.click(&tag);
+    w.type_text("new,");
+    assert_eq!(tag.value(&mut w.cx), "", "a comma makes a chip");
+    w.type_text("last");
+    let before: Vec<_> = (0..3).map(|i| of(&mut w, i)).collect();
+    w.click_at("ed-go");
+    w.tick_until("saved", |w| w.read(|m| m.editing.is_none()));
+    for (i, was) in before.iter().enumerate() {
+        let now = of(&mut w, i);
+        assert_eq!(now.tags, ["iso", "new", "last"]);
+        assert_eq!((&now.category, now.share, now.up_limit_kib), (&was.category, was.share, was.up_limit_kib));
+    }
+    // Opened for the limits they are in sight; an emptied box lifts what was set.
+    let set = w.read(|m| m.backend().set_torrent_limits(&hashes[0], Some(700), None, None));
+    w.update_model(|m, cx| m.act("limit", set, cx).detach());
+    w.tick_until("limited", |w| of(w, 0).up_limit_kib == Some(700));
+    let one = vec![hashes[0].clone()];
+    w.update_model(|m, cx| m.ask_limits(one, cx));
+    w.frames(2);
+    let up = w.find(&["no limit", "без предела"]);
+    let shown: Vec<String> = w.boxes_on_screen().into_iter().map(|(b, _)| b.value(&mut w.cx)).collect();
+    assert!(shown.contains(&"700".to_owned()), "{shown:?}");
+    assert!(up.value(&mut w.cx).is_empty());
+    w.keys("ctrl-a backspace enter");
+    w.tick_until("lifted", |w| of(w, 0).up_limit_kib.is_none());
+}

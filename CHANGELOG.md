@@ -35,6 +35,9 @@ items into the signed update file. -->
   the box moves nothing, and only a deletion that cannot be undone is red. Enter removes from the list but
   never deletes files for good: that takes a press of the button, which says how much goes.
 - The lock screen tells when Caps Lock is on.
+- "Category, tags, limits" is lighter: it shows the category and the tags, and the limits on one line that
+  opens with a click. Tags are chips: give one to all the chosen torrents or take it off all of them. The
+  boxes hold what is set now, and the dialog says what will change before you apply it.
 
 ### Fixed
 

@@ -105,7 +105,7 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
   --mode air|intake          the tab
   --open <what>              details | gate | settings | logs | rss | search | create |
                              addpeers | remove | palette | mini | stats | look |
-                             stats-window | details-window | links | edit | events |
+                             stats-window | details-window | links | edit | limits | events |
                              achievements | sessionstats | plugins | fixes | health |
                              updates | remote | exportsettings | importsettings
   --pick <text>              the torrent whose name contains this text
@@ -250,7 +250,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                 )
             }
             "--open" => {
-                const OPEN: [&str; 33] = [
+                const OPEN: [&str; 34] = [
                     // The question of "Use existing folder…" (issue #14), as for the torrent
                     // picked and a folder under D:\Video.
                     "usefolder",
@@ -285,6 +285,8 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                     "details-window",
                     "links",
                     "edit",
+                    // The same dialog with its limits unfolded.
+                    "limits",
                     "events",
                     "achievements",
                     "sessionstats",
