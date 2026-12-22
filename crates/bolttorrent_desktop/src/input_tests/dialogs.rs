@@ -10,13 +10,6 @@ fn magnet(n: u8) -> Source {
     Source::Magnet(format!("magnet:?xt=urn:btih:{n:040x}&dn=Torrent+{n}"))
 }
 
-impl Win {
-    fn texts(&mut self) -> Vec<String> {
-        self.read(|m| m.toasts.iter().map(|t| t.text.clone()).collect())
-    }
-
-}
-
 /// The same file opened twice comes into the add dialog once. What goes into Air is asked about one
 /// by one: each says which this is, and all can be cancelled at once.
 #[gpui_kit::test]

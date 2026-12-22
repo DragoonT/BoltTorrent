@@ -11,7 +11,7 @@ use crate::{
 
 impl Win {
     /// The names of the torrents in the list, as their files have them.
-    fn names(&mut self) -> Vec<String> {
+    fn in_list(&mut self) -> Vec<String> {
         self.read(|m| {
             let all = &m.snap.as_ref().expect("a snapshot").torrents;
             all.iter().map(|t| t.original_name.clone()).collect()
@@ -26,7 +26,7 @@ impl Win {
     }
 
     fn has(&mut self, name: &str) -> bool {
-        self.names().iter().any(|n| n == name)
+        self.in_list().iter().any(|n| n == name)
     }
 }
 
@@ -262,12 +262,12 @@ fn a_torrent_of_the_list_is_shown_there(cx: &mut TestAppContext) {
             let name = name.replace(' ', "+");
             Source::Magnet(format!("magnet:?xt=urn:btih:{}&dn={name}{tr}", "3".repeat(40)))
         };
-        let count = w.names().len();
+        let count = w.in_list().len();
         w.add_dialog(Kind::Intake, magnet(""), "g-twin");
         assert!(!w.drawn("g-folder") && !w.drawn("g-dir-root"), "{look:?}: nothing to choose");
         w.click_at("g-trackers");
         w.wait(|m| m.gate.is_none());
-        assert_eq!(w.names().len(), count, "{look:?}");
+        assert_eq!(w.in_list().len(), count, "{look:?}");
         assert!(w.read(|m| m.toasts.iter().any(|t| t.action.is_some())), "{look:?}");
         // The demo's one is known now: only the way to it is left, and Enter takes it.
         w.add_dialog(Kind::Intake, magnet("&dn=x"), "g-twin");
@@ -294,7 +294,7 @@ fn several_torrents_are_one_list(cx: &mut TestAppContext) {
             link(&arch.replace(' ', "+"), 2),
             dead_link(),
         ];
-        let had = w.names().len();
+        let had = w.in_list().len();
         w.update_model(|m, cx| m.receive_as(Kind::Intake, all, cx));
         // One that comes meanwhile joins them, and the same one does not come twice.
         let more = vec![link("Cosmos", 3), dead_link()];
@@ -311,7 +311,7 @@ fn several_torrents_are_one_list(cx: &mut TestAppContext) {
         w.frames(2);
         assert!(w.read(|m| m.gate.is_some()) && w.here("g-one-0"), "{look:?}");
         w.keys("enter");
-        w.tick_until("what can go has gone", |w| w.names().len() == had + 2);
+        w.tick_until("what can go has gone", |w| w.in_list().len() == had + 2);
         w.frames(3);
         assert!(w.has("Cosmos"), "{look:?}");
         let film = w.read(|m| {
@@ -338,7 +338,7 @@ fn links_go_on_after_the_window(cx: &mut TestAppContext) {
     let notes = |m: &AppModel| m.toasts.iter().filter(|t| t.tone == ToastTone::Info).count();
     for called_off in [false, true] {
         let mut w = open(cx, Look::Tablo);
-        let had = w.names().len();
+        let had = w.in_list().len();
         // More than are looked for at once.
         w.update_model(|m, cx| m.receive_as(Kind::Intake, (1..10).map(link).collect(), cx));
         w.frames(1);
@@ -356,9 +356,9 @@ fn links_go_on_after_the_window(cx: &mut TestAppContext) {
             w.cx.executor().advance_clock(std::time::Duration::from_secs(5));
             std::thread::sleep(std::time::Duration::from_millis(600));
             w.frames(3);
-            assert_eq!(w.names().len(), had);
+            assert_eq!(w.in_list().len(), had);
         } else {
-            w.tick_until("all are added", |w| w.names().len() == had + 9);
+            w.tick_until("all are added", |w| w.in_list().len() == had + 9);
         }
     }
 }

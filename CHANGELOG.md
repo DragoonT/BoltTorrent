@@ -47,7 +47,13 @@ items into the signed update file. -->
   there is no mask to write.
 - “Download new episodes” on a search result does the same: from a feed that has the series, or from the search itself
   when Jackett or Prowlarr found it.
-  frees and whether your downloads will fit. Downloads that stopped for lack of space go on by themselves.
+- A torrent removed from the list by mistake comes back: press Bring back in the note or Ctrl+Z within ten
+  minutes. It returns to its place with its category, limits, queue position and counters, and its files are
+  not checked from the start. Several removed one after another come back together. A removal with the files
+  cannot be undone.
+- F1, or ? outside a text box, shows the keyboard shortcuts that work here and now: for the selected
+  torrent, the list and the window, on one screen. Any key closes it, and a shortcut you have just read
+  works at once.
 - The folder in the add dialog opens a menu of the last folders you used and the folders of your categories, with the
   free space on each drive. Choosing a category's folder files the download there too. The list keeps ten folders and
   can be cleared.
@@ -209,16 +215,6 @@ items into the signed update file. -->
 - A long category or a dozen tags no longer push a torrent's name out of its row.
 - Searching for the same words again no longer opens a second equal tab.
 - A rule with no words can no longer be saved by accident for every feed: it would have downloaded everything.
-- A torrent removed from the list by mistake comes back: press Bring back in the note or Ctrl+Z within ten
-  minutes. It returns to its place with its category, limits, queue position and counters, and its files are
-  not checked from the start. Several removed one after another come back together. A removal with the files
-  cannot be undone.
-- The search in Settings and Ctrl+P understand what you want, not only what a setting is called: “at night”, “don't seed”,
-  “bigger text”, “port closed”. The best match comes first, several words may stand in any order, one wrong letter is
-  forgiven, and a word typed in the other keyboard layout is still found. You can change a setting right in the results.
-- F1, or ? outside a text box, shows the keyboard shortcuts that work here and now: for the selected
-  torrent, the list and the window, on one screen. Any key closes it, and a shortcut you have just read
-  works at once.
 - A filter or a search that hides the selected torrent no longer leaves the right column empty for a second.
 - Enter in the add dialog starts the download. It used to do nothing, and the keyboard had to walk to “Download” with
   Tab.

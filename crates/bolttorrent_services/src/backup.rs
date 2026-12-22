@@ -55,7 +55,7 @@ const MAX_FILE: u64 = 2 << 30;
 const KEEP_BEFORE: usize = 10;
 
 /// The window's own keys (`window.json`) that belong to this computer or to the moment.
-pub const OWN_WINDOW: [&str; 18] = [
+pub const OWN_WINDOW: [&str; 19] = [
     "after_done",
     "interface",
     "config_path",
