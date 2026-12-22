@@ -19,7 +19,9 @@ use chrono::{Datelike as _, TimeZone as _};
 use futures_timer::Delay;
 use parking_lot::Mutex;
 
-use super::{Backend, BackendEvent, Batch, Call, Journal, RemoteApi, TorrentMeta, ready, types::*};
+use super::{
+    Backend, BackendEvent, Batch, Call, DirLook, Journal, RemoteApi, TorrentMeta, ready, types::*,
+};
 
 mod qb;
 use qb::{demo_peer_extra, demo_piece_availability};
@@ -55,6 +57,8 @@ mod checks;
 mod complete;
 #[path = "demo_remote.rs"]
 pub mod remote;
+#[path = "demo_dirs.rs"]
+mod dirs;
 #[path = "demo_settings_file.rs"]
 mod settings_file;
 
@@ -4485,6 +4489,17 @@ impl Backend for DemoBackend {
 
     fn open_bin(&self) -> Call<()> {
         ready(Ok(()))
+    }
+
+    fn look_at_dir(&self, path: &str, probe: bool) -> Call<DirLook> {
+        self.now(|s| {
+            let look = dirs::look(path);
+            Ok(DirLook {
+                free: look.drive.then(|| s.disk_room(path).free),
+                writable: look.writable.filter(|_| probe),
+                ..look
+            })
+        })
     }
 
     /// The real disk is looked at, not made up: tests and pictures put files into a folder.

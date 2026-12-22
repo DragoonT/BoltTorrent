@@ -104,3 +104,41 @@ fn a_dead_link_is_corrected(cx: &mut TestAppContext) {
     w.add_dialog(Kind::Intake, Source::File(broken.display().to_string()), "g-error");
     assert!(w.drawn("g-other-file") && !w.drawn("g-edit-link"));
 }
+
+/// How much is missing follows the ticks, and holds nothing back: room can be made later. A drive
+/// that is away or a folder nothing can be written to does hold the start.
+#[gpui_kit::test]
+fn the_folder_says_whether_the_ticked_files_fit(cx: &mut TestAppContext) {
+    const GB: u64 = 1 << 30;
+    let dir = Temp::new("room");
+    let source = dir.torrent("Big", &[("one.mkv", 30 * GB), ("two.mkv", 20 * GB)]);
+    let mut w = open(cx, Look::Tablo);
+    let start_in = |w: &mut Win, folder: &str| {
+        let folder = folder.to_owned();
+        w.update_model(|m, cx| {
+            m.open_gate(None, cx);
+            m.gate_folder = Some(folder);
+        });
+        w.frames(2);
+        w.add_dialog(Kind::Intake, source.clone(), "g-file-0");
+    };
+    // The demo's C: has 38 GB free.
+    start_in(&mut w, "C:\\Users\\you\\Films");
+    assert!(w.drawn("g-short"), "50 GB do not fit");
+    w.click_on("g-file-1");
+    assert!(!w.drawn("g-short"), "30 GB do");
+    w.click_on("g-file-1");
+    assert!(w.drawn("g-short"));
+
+    for refuses in ["X:\\Films", "C:\\Program Files\\Films"] {
+        start_in(&mut w, refuses);
+        w.click_at("g-start");
+        w.keys("enter");
+        w.frames(3);
+        assert!(w.read(|m| m.gate.is_some()), "{refuses}: nothing starts there");
+    }
+    start_in(&mut w, "C:\\Users\\you\\Films");
+    w.click_at("g-start");
+    w.wait(|m| m.gate.is_none());
+    assert!(w.has("Big"));
+}

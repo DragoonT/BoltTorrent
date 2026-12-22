@@ -470,6 +470,14 @@ impl Backend for LiveBackend {
         self.call(async move |s| s.open_bin().await)
     }
 
+    fn look_at_dir(&self, path: &str, probe: bool) -> Call<DirLook> {
+        let path = PathBuf::from(path);
+        // The drive may take its time: a network one that went away, for seconds.
+        self.call(async move |_| {
+            Ok(tokio::task::spawn_blocking(move || super::dir_look::look(&path, probe)).await?)
+        })
+    }
+
     fn already_there(
         &self,
         folder: String,

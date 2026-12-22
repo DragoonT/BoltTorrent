@@ -9,6 +9,7 @@
 //! path instead.
 
 pub mod demo;
+pub mod dir_look;
 pub mod live;
 pub mod remote;
 pub mod types;
@@ -18,6 +19,7 @@ use std::{path::PathBuf, sync::Arc};
 use futures::future::BoxFuture;
 
 pub use bolttorrent_core::{Batch, CompleteFile, CompleteReport, TorrentMeta};
+pub use dir_look::DirLook;
 pub use remote::{RemoteApi, RemoteCall};
 pub use types::*;
 
@@ -174,6 +176,9 @@ pub trait Backend: Send + Sync + 'static {
     fn open_bin(&self) -> Call<()>;
     /// Whether the program of a command line ("C:\\Tools\\x.exe" \"%F\") is where it says.
     fn program_there(&self, command: &str) -> Call<bool>;
+    /// A folder before anything is put into it: whether it and its drive are there and what is
+    /// free. `probe`: also whether files can be made in it (it makes one, gone at once).
+    fn look_at_dir(&self, path: &str, probe: bool) -> Call<DirLook>;
     /// Which of `files` (index, path) lie in `folder` already, by these names or by the ones of
     /// unfinished files, with their size there (`bolttorrent_core::names::already_there`).
     fn already_there(

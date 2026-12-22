@@ -193,6 +193,7 @@ impl State {
             }
             _ if little => DiskRoom { free: gb(0.3), total: gb(931.5) },
             ("E:", Some(_)) => DiskRoom { free: gb(1264.), total: gb(1863.) },
+            ("E:", None) => DiskRoom { free: gb(186.), total: gb(1863.) },
             _ => DiskRoom { free: gb(412.), total: gb(931.5) },
         }
     }

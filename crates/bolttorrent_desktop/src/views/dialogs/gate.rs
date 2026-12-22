@@ -39,6 +39,8 @@ use crate::{
 pub(super) mod opts;
 /// The names of the files and folders in the tree, changed before the start (issue #40).
 mod names;
+/// The folder it goes into, and what the disk says of it.
+mod folder;
 /// «Имя папки»: the name of the download's own folder.
 mod root;
 
@@ -157,15 +159,14 @@ pub struct GateView {
     /// The category was chosen in the dialog ("None" included): the names and files the
     /// categories take (issue #19) do not change it any more.
     cat_by_hand: bool,
-    free: Option<u64>,
+    /// What the disk says of `folder`.
+    place: folder::Place,
     busy: bool,
     /// The torrent whose files are on screen: switching Air/Intake keeps the choice.
     last_hash: Option<String>,
-    /// Counters that drop late answers to an older preview or free-space question, and a
-    /// generation counter so closing/reopening the dialog drops in-flight add completion side
-    /// effects.
+    /// Counters that drop late answers to an older preview, and a generation counter so
+    /// closing/reopening the dialog drops in-flight add completion side effects.
     req: u64,
-    free_req: u64,
     gate_gen: u64,
     /// Folders opened or closed by hand (the default: open down to the second level).
     toggled: HashSet<String>,
@@ -314,11 +315,10 @@ impl GateView {
             ratio: Some(2.0),
             category: String::new(),
             cat_by_hand: false,
-            free: None,
+            place: Default::default(),
             busy: false,
             last_hash: None,
             req: 0,
-            free_req: 0,
             gate_gen: 0,
             toggled: HashSet::new(),
             menus: Menus::default(),
@@ -370,6 +370,12 @@ impl GateView {
                     cx.notify();
                 }
             }),
+            // Back from Explorer, where something may have been deleted to make room.
+            cx.observe_window_activation(window, |this, window, cx| {
+                if window.is_window_active() && this.model.read(cx).gate.is_some() {
+                    this.look_at_folder(cx);
+                }
+            }),
         ];
         self.inputs = Some(Inputs {
             link,
@@ -417,7 +423,8 @@ impl GateView {
             i.root.update(cx, |s, cx| s.set_value("", window, cx));
         }
         self.load(cx);
-        self.load_free(cx);
+        self.forget_folders();
+        self.look_at_folder(cx);
     }
 
     /// Asks for the list of files (and, for Air, checks the chosen folder).
@@ -521,29 +528,8 @@ impl GateView {
             let auto = self.adding.auto_tmm;
             let dir = self.model.read(cx).add_folder(auto);
             self.folder = opts::folder_of(auto, cats, &self.category, &dir);
-            self.load_free(cx);
+            self.look_at_folder(cx);
         }
-    }
-
-    /// Free space in Intake's folder.
-    fn load_free(&mut self, cx: &mut Context<Self>) {
-        self.free_req += 1;
-        let req = self.free_req;
-        if self.folder.is_empty() || self.kind == Kind::Air {
-            self.free = None;
-            return;
-        }
-        let call = self.model.read(cx).backend().free_space(&self.folder);
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let r = call.await;
-            let _ = this.update(cx, |this, cx| {
-                if this.free_req == req {
-                    this.free = r.ok().flatten();
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
     }
 
     fn set_kind(&mut self, kind: Kind, cx: &mut Context<Self>) {
@@ -554,7 +540,7 @@ impl GateView {
         // The two show a lone folder differently: what was opened by hand is not the same line.
         self.toggled.clear();
         self.load(cx);
-        self.load_free(cx);
+        self.look_at_folder(cx);
         cx.notify();
     }
 
@@ -1733,7 +1719,8 @@ impl Render for GateView {
             && !air
             && merge_on
             && !preview.as_ref().is_some_and(|p| p.private);
-        let early = self.can_start_early() && !self.folder.is_empty();
+        let refused = self.folder_refuses();
+        let early = self.can_start_early() && !self.folder.is_empty() && !refused;
         let ready = early
             || preview.is_some()
             && !self.loading
@@ -1745,6 +1732,7 @@ impl Render for GateView {
             } else {
                 !self.sel.is_empty()
                     && !self.folder.is_empty()
+                    && !refused
                     && self.root_problem(cx).is_none()
                     && !self.names.refused()
             };
@@ -1788,6 +1776,15 @@ impl Render for GateView {
                 )
                 .to_owned();
             }
+        }
+
+        // In sight whatever the list shows: the folder's card may have scrolled away.
+        let missing = self.missing_room().filter(|_| !air && already.is_none());
+        if let Some(b) = missing {
+            summary = match lang() {
+                Lang::En => format!("{} too little space", bytes(b)),
+                Lang::Ru => format!("Не хватает {}", bytes(b)),
+            };
         }
 
         let (at_now, waiting) = {
@@ -2013,7 +2010,7 @@ impl Render for GateView {
                         &p,
                     ));
                 } else {
-                    b = b.child(self.render_folder(Some(size), &p, cx));
+                    b = b.child(self.render_folder(&p, cx));
                     b = b.children(self.render_root(window, &p, cx));
                     if let Some(i) = &self.inputs {
                         let mask = i.mask.clone();
@@ -2203,7 +2200,7 @@ impl Render for GateView {
             } else if self.can_start_early() || self.error.is_some() && !air {
                 // Who does not want to pick files need not wait: where and how is chosen
                 // already here, and stays chosen when the files were not found.
-                b = b.child(self.render_folder(None, &p, cx));
+                b = b.child(self.render_folder(&p, cx));
                 with_opts = true;
             }
             if with_opts {
@@ -2240,7 +2237,8 @@ impl Render for GateView {
                     .flex_1()
                     .text_size(theme::fs(13.))
                     .font_features(theme::tnum())
-                    .text_color(p.text_2)
+                    .text_color(if missing.is_some() { p.red } else { p.text_2 })
+                    .when(missing.is_some(), |d| d.debug_selector(|| "g-short".into()))
                     .child(summary.clone())
                     .children(self.names_line(&p))
                     .into_any_element(),
@@ -2428,72 +2426,6 @@ impl GateView {
             .child(div().flex_shrink_0().flex().gap(px(8.)).child(other).child(again))
     }
 
-    /// Where the files go, and whether they fit (`need`: their size, once it is known).
-    fn render_folder(&self, need: Option<u64>, p: &Palette, cx: &mut Context<Self>) -> Div {
-        let short = need.zip(self.free).filter(|(need, free)| free < need);
-        let small: SharedString = match (short, self.free) {
-            (Some((need, free)), _) => match lang() {
-                Lang::En => format!(
-                    "Not enough space: {} free, {} needed. Choose another folder or fewer files.",
-                    bytes(free),
-                    bytes(need)
-                ),
-                Lang::Ru => format!(
-                    "Не хватает места: свободно {}, нужно {}",
-                    bytes(free),
-                    bytes(need)
-                ),
-            }
-            .into(),
-            (None, Some(free)) => match (lang(), need.is_some()) {
-                (Lang::En, true) => format!("{} free — enough", bytes(free)),
-                (Lang::Ru, true) => format!("Свободно {} — хватит", bytes(free)),
-                (Lang::En, false) => format!("{} free", bytes(free)),
-                (Lang::Ru, false) => format!("Свободно {}", bytes(free)),
-            }
-            .into(),
-            (None, None) if self.adding.auto_tmm => L(
-                "Automatic management: the folder of the category",
-                "Автоуправление: папка категории",
-            )
-            .into(),
-            (None, None) => opts::layout_hint(self.adding.layout).into(),
-        };
-        folder_box(
-            short.map(|_| false),
-            if self.folder.is_empty() {
-                L("No folder chosen", "Папка не выбрана").to_owned()
-            } else {
-                self.folder.clone()
-            },
-            Some(small),
-            vec![
-                remember_folder_check("g-remember-folder", &self.model, p, cx),
-                btn(
-                    "g-folder",
-                    Btn::Ghost,
-                    Size::Sm,
-                    None,
-                    L("Change…", "Изменить…"),
-                    false,
-                    p,
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.pick(true, cx, |this, f, cx| {
-                        this.folder = f;
-                        this.by_hand = true;
-                        // A folder chosen by hand: manual management.
-                        this.adding.auto_tmm = false;
-                        this.load_free(cx);
-                        cx.notify();
-                    })
-                }))
-                .into_any_element(),
-            ],
-            p,
-        )
-    }
-
     /// The line that opens and closes the options (`dialogs::more_line`).
     fn opts_header(
         &self,
@@ -2595,7 +2527,7 @@ impl GateView {
                         let auto = this.adding.auto_tmm;
                         let dir = this.model.read(cx).add_folder(auto);
                         this.folder = opts::folder_of(auto, &cats, &this.category, &dir);
-                        this.load_free(cx);
+                        this.look_at_folder(cx);
                     }
                     cx.notify();
                 }),

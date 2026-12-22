@@ -164,6 +164,8 @@ items into the signed update file. -->
   those for the selected torrent and the common ones. The rest come as you type, the best answer first, in
   English or Russian, also in the wrong keyboard layout or with a letter wrong. Its last line looks for your
   words on the web.
+- The add dialog says how much space is missing before the download starts, counting only the ticked files. It also
+  says when the drive is not connected, when the folder cannot be written to, and when a category chose the folder.
 
 ### Fixed
 

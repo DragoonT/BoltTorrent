@@ -45,8 +45,9 @@ impl Temp {
         bytes.extend(b"4:name");
         bytes.extend(text(name));
         let all: u64 = files.iter().map(|f| f.1).sum();
-        let pieces = all.div_ceil(1 << 14).max(1) as usize * 20;
-        bytes.extend(format!("12:piece lengthi16384e6:pieces{pieces}:").into_bytes());
+        let piece = if all > 1 << 30 { 1u64 << 26 } else { 1 << 14 };
+        let pieces = all.div_ceil(piece).max(1) as usize * 20;
+        bytes.extend(format!("12:piece lengthi{piece}e6:pieces{pieces}:").into_bytes());
         bytes.extend(vec![5u8; pieces]);
         bytes.extend(b"ee");
         let path = self.0.join(format!("{name}.torrent"));

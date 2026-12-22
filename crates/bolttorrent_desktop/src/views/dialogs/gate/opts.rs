@@ -222,7 +222,7 @@ impl GateView {
             let auto = this.adding.auto_tmm;
             let dir = this.model.read(cx).add_folder(auto);
             this.folder = folder_of(auto, &cats, &this.category, &dir);
-            this.load_free(cx);
+            this.look_at_folder(cx);
             cx.notify();
         }));
         let top = check(

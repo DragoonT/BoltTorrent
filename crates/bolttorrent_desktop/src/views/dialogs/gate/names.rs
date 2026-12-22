@@ -667,7 +667,7 @@ impl GateView {
     }
 
     /// The size of file `index` in the folder it goes to, when it is there already and ticked.
-    fn size_there(&self, index: u32) -> Option<u64> {
+    pub(super) fn size_there(&self, index: u32) -> Option<u64> {
         self.names.there.get(&index).copied().filter(|_| self.sel.contains(&index))
     }
 
