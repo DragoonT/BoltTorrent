@@ -2,7 +2,7 @@
 from art import trophy
 from art.beasts import drop, part
 from art.nature import BUOY_RED, BUOY_WHITE, Few, Sparse, buoy, clump, cloud, limb, wood
-from acting import *  # noqa: F403
+from space import *  # noqa: F403
 
 
 PINE = ("#0b4f4a", "#1c8069", "#3cb588", "#a4f0ac")
@@ -431,207 +431,196 @@ def golden_tree(t):
     spark(t, 256, 60, home + 32, 38, parent=tree, tint="#fff0a0", dur=34)
 
 
-@trophy("rescuer_10", fit=(0.9, (252, 250)))
+@trophy("rescuer_10", fit=(0.935, (252, 254)), acts=True)
 def helicopter(t):
-    """The life-ring had to learn to fly. A hard turn, and the smallest passenger is out of the door; the ring
-    swings round under it, catches it, and it is wound up and home."""
+    """The life-ring had to learn to fly. It comes out of the distance nose first, brakes, and the ring swings on;
+    then it hangs in the air, and the smallest passenger waves from the door."""
     red, steel = enamel("#ee3340"), SILVER
     white = Mat(red.line, ["#ffffff", "#f2f5fb", "#cfd8e8"], "#ffffff", "#8592b3")
-    turn, drop_, catch, wind, hop, sit = 22, 35, 71, 102, 130, 143
-    piv = (250, 200)
-    idle = (lambda f: calm(f, 14) * (1 - during(f, turn - 10, sit + 14, 14)))
-    dx = keyed((0, 0), (turn - 10, 0), (turn, 14, "in"), (turn + 15, -20, "out"), (turn + 25, -18, "in"), (turn + 41, 19, "out"), (turn + 54, 15), (turn + 74, -10), (turn + 94, 6), (sit, 0), (END, 0))
-    dy = keyed((0, 0), (turn - 10, 0), (turn, -9, "in"), (turn + 15, 14, "out"), (turn + 27, 2), (turn + 41, -10), (catch - 2, -10, "out"), (catch + 7, 14), (catch + 20, -8), (catch + 36, 3), (hop, -4), (sit, 0, "out"), (sit + 5, 7), (sit + 14, -3), (sit + 24, 0), (END, 0))
-    bank = keyed((0, -3), (turn - 10, -3), (turn, 8, "in"), (turn + 14, -23, "out"), (turn + 24, -18, "in"), (turn + 40, 20, "out"), (turn + 54, 11), (turn + 72, -9), (turn + 90, 3), (sit, -4), (sit + 16, -2), (END - 4, -3), (END, -3))
-    near = keyed((0, 1), (turn, 1.01), (turn + 16, 0.94), (turn + 40, 0.97), (turn + 60, 1), (END, 1))
+    here = 56                                          # it has arrived
+    yaw = add(come(t, (0, 118, "out"), (here, 44), (here + 22, 22), (here + 44, 32), (END, 32)), t.live(sway(12)))
+    pitch = come(t, (0, 2), (30, 6), (here, 20), (here + 26, 12), (END, 13))
+    keys = Glide([*range(0, 80, 6), 80, 90, 100, 112, 126, 144, 162], yaw, 44) if t.enters else swing()
+    size = come(t, (0, 0.0, "out"), (14, 0.22, "io"), (here, 1.05), (here + 24, 0.985), (here + 44, 1), (END, 1))
+    far = come(t, (0, 214), (18, 176, "io"), (here, -20), (here + 24, 8), (here + 46, 0), (END, 0))
+    high = add(come(t, (0, -92), (18, -58), (38, 40, "io"), (here + 4, 10), (here + 26, -5), (here + 46, 0), (END, 0)), t.live(sway(6, 1, 0.0)))
+    bank = add(come(t, (0, -4), (22, -15), (38, -12, "io"), (here + 2, 10), (here + 24, -5), (here + 44, 2), (here + 62, 0), (END, 0)), t.live(sway(1.7, 1, 0.3)))
+    c = (208, 198)
+    A, H, D = 122, 86, 92                              # the cabin: half as long, high, deep
 
-    def fly_(f):
-        return dx(f) + 5 * math.sin(TAU * f / END) * idle(f), dy(f) + 7 * math.sin(TAU * 2 * f / END) * idle(f)
+    def view(f):
+        return View(yaw(f), pitch(f), c=c)
 
-    def world(f, x, y):
-        """Where a point of the helicopter is on the canvas."""
-        a, k, (mx, my) = math.radians(bank(f)), near(f), fly_(f)
-        u, v = (x - piv[0]) * k, (y - piv[1]) * k
-        return piv[0] + mx + u * math.cos(a) - v * math.sin(a), piv[1] + my + u * math.sin(a) + v * math.cos(a)
+    def at(f, *p):
+        return view(f).at(*p)
 
-    # The ring swings wide after every turn, a beat late, and dips when it is given something to carry.
-    swing = keyed((0, 0), (turn - 8, 0), (turn + 3, 12, "in"), (turn + 19, -62, "out"), (turn + 24, -58, "in"), (catch - 9, 56, "out"), (catch - 6, 54, "in"), (catch + 12, -50), (catch + 29, 34), (catch + 44, -15), (hop, 3), (sit, 0), (sit + 12, 9), (sit + 24, -5), (END - 2, 0), (END, 0))
-    length = keyed((0, 160), (turn + 6, 160), (turn + 20, 166), (catch, 158, "out"), (catch + 6, 180), (catch + 14, 154), (catch + 23, 164), (wind, 160), (hop - 2, 60), (sit - 2, 60, "in"), (sit + 11, 170, "out"), (sit + 18, 152), (sit + 26, 162), (END - 4, 160), (END, 160))
-    sway_ = (lambda f: swing(f) + 5 * math.sin(TAU * 2 * f / END - 0.5) * idle(f))
-    hook = (232, 270)
+    def flat(path, z):
+        """A drawing in the upright plane of the flight, z in front of it."""
+        return Morph(lambda f: path.map(lambda x, y, v=view(f): v.at(x, y, z)), keys)
 
-    def ring_at(f):
-        (x, y), a, q = world(f, *hook), math.radians(sway_(f)), length(f)
-        return x - q * math.sin(a), y + q * math.cos(a)
+    def m(fn):
+        return Morph(fn, keys)
+    fly = t.null("fly", pivot=c, d=B(lambda f: (far(f), high(f)), 3), r=B(bank, 3), s=B(lambda f: (100 * size(f),) * 2, 3))
+    cabin = Egg(view, (A, H, D), step=keys)
 
-    def line(f):
-        (x, y), a, q = world(f, *hook), math.radians(sway_(f)), length(f)
-        b = a + 0.45 * math.radians(sway_(f) - sway_(max(0, f - 4)))
-        z = (x - (q - 58) * math.sin(a), y + (q - 58) * math.cos(a))
-        return spline((x, y), ((x + z[0]) / 2 - 10 * math.sin(b - a) * 2, (y + z[1]) / 2 + 4 * math.sin(a)), z, closed=False)
-    rope = t.layer("rope")
-    m = Sparse(line, 0.8)
-    rope.stroke(m, "#5a3a18", 14)
-    rope.stroke(m, "#f3d9a4", 6)
-    ring_ = t.null("ring", pivot=(0, 0), d=Few(ring_at, 0.7), r=Few(sway_, 0.5))
-    R, r = 46, 15.5
-    buoy(t, "buoy", ring_, (0, 0), R, r)
-    eye_ = t.layer("hook", ring_)
-    eye_.stroke(ell(0, -66, 9), GOLD.dark, 15)
-    eye_.stroke(ell(0, -66, 9), GOLD.fill[1], 6)
+    # ---- the ring on its rope: it lags behind and swings on
+    hook = (c[0], c[1] + H * cos(13) - 2)
+    swing_ = add(come(t, (0, 0), (20, -16), (40, -30, "io"), (here + 8, 38), (here + 32, -22), (here + 54, 12), (here + 76, -6), (here + 96, 2), (END, 0)), t.live(sway(4.6, 1, 0.12)))
+    line = t.null("line", fly, pivot=hook, r=B(lambda f: swing_(f) - bank(f), 3))
+    L, R, r = 142, 45, 15.5
+    rope = t.layer("rope", line)
+    drawn = poly((hook[0], hook[1]), (hook[0], hook[1] + L - R - 18), closed=False)
+    rope.stroke(drawn, "#5a3a18", 14)
+    rope.stroke(drawn, "#f3d9a4", 6)
+    whirl = add(come(t, (0, -120), (here, 40), (here + 40, -52), (here + 84, -24), (END, -30)), t.live(sway(17, 1, 0.2)))
+    rk = Glide([*range(0, 150, 9), 150, 164], whirl, 44) if t.enters else swing()
+    o = (hook[0], hook[1] + L)
 
-    fly = t.null("fly", pivot=piv, d=B(fly_, 2), r=B(bank, 2), s=B(lambda f: (100 * near(f),) * 2, 3))
-    tl = t.layer("boom", fly)
-    part(tl, poly((432, 156), (450, 84, 10), (486, 78, 10), (478, 160), r=4), red, w=6, edge=5)
-    part(tl, spline((290, 164, 0), (380, 158), (462, 136, 0), (472, 162, 0), (388, 210), (296, 252, 0), k=0.4), red, w=7, edge=6)
-    ten = text("10", FONT, 34, 374, 186, 0)
-    tl.fill([p.rot(-7, (374, 186)) for p in ten], "#ffffff")
-    part(tl, spline((410, 158, 0), (446, 150), (470, 152, 0), (466, 168), (420, 172, 0), k=0.3), white, w=4, edge=3, skirt=11)
-    rot2 = t.layer("tail rotor", fly, pivot=(464, 108), r=K((0, 0, "lin"), (END, 360 * 9)))
-    rot2.fill(ell(464, 108, 38), "#dfe8f7", o=24)
-    rot2.stroke(ell(464, 108, 38), "#e4faff", 3, o=45)
+    def hoop(a0=0, a1=360, dx=0.0, dy=0.0):
+        n = 8 if a1 - a0 >= 360 else 1
+        return Morph(lambda f: arc(o[0] + dx, o[1] + dy, R * (abs(cos(whirl(f))) + 0.02), R, a0, a1, n), rk)
+    buoy_ = t.layer("buoy", line)
+    eye_ = ell(o[0], o[1] - R - 20, 9)
+    buoy_.stroke(eye_, GOLD.dark, 15)
+    buoy_.stroke(eye_, GOLD.fill[1], 6)
+    whole = hoop()
+    buoy_.paint(whole, ("#7a0f1c", 100, 2 * r + 15), (lin((o[0] - 50, o[1] - 50), (o[0] + 46, o[1] + 50), "#ff7a72", "#ee3340", "#b3122c"), 100, 2 * r))
+    for a in (45, 135, 225, 315):
+        buoy_.stroke(hoop(a - 19, a + 19), "#1b5fc4", 2 * r + 1, cap=1)
+        buoy_.stroke(hoop(a - 14, a + 14), lin((o[0] - 50, o[1] - 50), (o[0] + 50, o[1] + 50), "#ffffff", "#eaf0fb", "#aebcd8"), 2 * r, cap=1)
+    buoy_.stroke(hoop(dx=4, dy=6), "#2a1048", r * 0.7, o=20)
+    buoy_.stroke(hoop(dx=-3.5, dy=-5), "#ffffff", r * 0.42, o=62)
+
+    # ---- what is behind the cabin: the far skid, the tail
+    def skids(z, name):
+        l = t.layer(name, fly)
+        s = 1 if z > 0 else -1
+        legs = [m(lambda f, x=x: poly(at(f, x * 0.8, H - 16, s * 40), at(f, x, 118, z), closed=False)) for x in (-56, 60)]
+        l.stroke(legs, steel.dark, 19)
+        l.stroke(legs, steel.fill[1], 8)
+        rail = m(lambda f: spline(at(f, -140, 95, z), at(f, -118, 114, z), at(f, -74, 119, z), (*at(f, 122, 119, z), 0), closed=False))
+        l.paint(rail, (steel.dark, 100, 25), (lin((0, c[1] + 104), (0, c[1] + 130), *steel.fill[:6]), 100, 11))
+    skids(-62, "far skid")
+    tail = t.layer("tail", fly)
+    p0, p1 = (34, -14, 0), (252, -56, 0)
+
+    def wing(s):
+        q = m(lambda f: poly(at(f, 216, -52, s * 8), at(f, 252, -58, s * 6), at(f, 256, -56, s * 56), at(f, 230, -50, s * 56), r=5))
+        tail.paint(q, (red.dark, 100, 14), "#c9d3e6" if s < 0 else "#ffffff", (red.fill[2], 100, 3))
+    wing(-1)
+    boom = m(lambda f: tube(at(f, *p0), 42, at(f, *p1), 13))
+    tail.paint(boom, (red.dark, 100, 15), lin((c[0] + 90, c[1] - 90), (c[0] + 120, c[1] + 30), "#ff8f86", "#f4414b", "#c01a34", "#8e0f28"))
+    tail.stroke(m(lambda f: poly(at(f, 112, -64, 16), at(f, 236, -67, 8), closed=False)), "#ffd0c8", 5, o=75)
+    fin = poly((226, -58), (262, -134), (294, -134), (276, -50), r=9)
+    lay = slab3(tail, fin, 11, view, red, step=keys, n=3)
+    tail.paint(lay(fin)[0], lin((c[0] + 190, c[1] - 130), (c[0] + 240, c[1] - 40), "#ff8f86", "#f4414b", "#b3142f"), ("#ffb8b0", 80, 3))
+    wing(1)
+    tail.fill([flat(p.rot(-10, (150, -33)), 27) for p in text("10", FONT, 40, 150, -33, 0)], "#ffffff")
+    # The small rotor on the near side of the fin.
+    q0 = (272, -104)
+    tail.fill(flat(ell(*q0, 37), 15), "#dfe8f7", o=40)
+    tail.stroke(flat(ell(*q0, 37), 15), "#e4faff", 3, o=55)
+    turned = B(lambda f: (100 * abs(cos(yaw(f))) + 1, 100), keys)
+    small = tail.group(d=B(lambda f: at(f, *q0, 16), keys), s=turned).group(r=K((0, 0, "lin"), (END, 360 * 9)))
     for a in (0, 90):
-        p = rrect(428, 102, 72, 12, 6).rot(a, (464, 108))
-        rot2.stroke(p, steel.dark, 8)
-        rot2.fill(p, "#e6edf5")
-    hub2 = t.layer("tail hub", fly)
-    part(hub2, ell(464, 108, 9), GOLD, w=4, edge=0.1, hi=0, lo=0, skirt=10)
-    sk = t.layer("skids", fly)
-    for x0, x1 in ((166, 150), (270, 284)):
-        sk.stroke(poly((x0, 258), (x1, 302), closed=False), steel.dark, 19)
-        sk.stroke(poly((x0, 258), (x1, 302), closed=False), steel.fill[1], 7)
-    skid = spline((78, 284), (98, 303), (146, 306), (328, 306), closed=False)
-    sk.stroke(skid, steel.dark, 25)
-    sk.stroke(skid, lin((0, 296), (0, 314), *steel.fill[:6]), 11)
+        blade = rrect(-34, -6, 68, 12, 6).rot(a, (0, 0))
+        small.fill(blade, "#ffffff", o=62)
+    knob = tail.group(d=B(lambda f: at(f, *q0, 19), keys))
+    part(knob, ell(0, 0, 9), GOLD, w=4, edge=0.1, hi=0, lo=0, skirt=10)
+    beacon = tail.group(d=B(lambda f: at(f, 280, -141, 0), keys))
+    glow(beacon, (0, 0), 34, "#ff5a4a", 1.0, opacity=B(lambda f: 100 * smooth(math.sin(TAU * 3 * f / END) * 2.4), 4))
+    part(beacon, ell(0, 0, 8), enamel("#ff5a4a"), w=3, edge=0.1, hi=0, lo=0, skirt=10)
 
-    b = t.layer("body", fly)
-    hull = spline((206, 116), (288, 126), (334, 170), (332, 226), (282, 268), (200, 278), (120, 268), (76, 224), (92, 164), (142, 126))
-    part(b, hull, red, w=8, edge=9)
-    low = t.layer("belly", fly)
-    low.clip(hull.inset(4))
-    low.fill(spline((40, 236), (150, 240), (260, 236), (360, 214), (360, 310, 0), (40, 310, 0)), lin((0, 220), (0, 282), *white.fill))
-    low.stroke(spline((40, 236), (150, 240), (260, 236), (360, 214), closed=False), GOLD.fill[1], 8)
-    b2 = t.layer("windows", fly)
-    win = spline((86, 208), (100, 164), (146, 136), (192, 130), (196, 206), (150, 222), (96, 222))
-    b2.stroke(win, red.dark, 14)
-    b2.fill(win, lin((90, 134), (196, 224), "#e4fbff", "#7fd0ff", "#1f6fd8"))
-    b2.fill(spline((104, 206), (114, 172), (146, 150), (164, 146), (136, 172), (124, 212)), "#ffffff", o=72)
-    b2.fill(spline((150, 214), (158, 176), (178, 144), (186, 142), (172, 180), (166, 214)), "#ffffff", o=30)
-    door = rrect(214, 136, 74, 86, 18)
-    b2.stroke(door, red.dark, 15)
-    b2.fill(door, lin((214, 136), (288, 222), "#4a2140", "#2a1230"))
-    b2.fill(door, rad((251, 214), 70, (0, "#ffcf6b", 0.75), (1, "#ff9a3c", 0)))
-    b2.stroke(hull, lin((90, 130), (326, 270), *red.line), 8)
+    # ---- the cabin
+    hull_ = cabin.shape()
+    b = t.layer("cabin", fly)
+    b.paint(hull_, (red.dark, 100, 15), rad((c[0] - 40, c[1] - 52), 190, "#ff9a90", "#f64552", "#d92238", "#8e0f28"))
+    skin = t.layer("skin", fly).clip(hull_)
+    belly = m(lambda f: Path([*cabin.belt(20, step=keys).fn(f).pts, *poly((c[0] + 190, c[1] + 40), (c[0] + 190, c[1] + 130), (c[0] - 190, c[1] + 130), (c[0] - 190, c[1] + 40)).pts]))
+    skin.fill(belly, lin((c[0] - 60, c[1] + 10), (c[0] + 60, c[1] + 90), "#ffffff", "#f2f5fb", "#a9b7d4"))
+    skin.stroke(cabin.belt(20), GOLD.fill[1], 8)
+    for s in (0.62,):
+        skin.stroke(cabin.shape(-7), lin((c[0] - 90, c[1] - 80), (c[0] + 60, c[1] + 40), (0, "#ffffff", 0.75), (0.5, "#ffffff", 0.05), (1, "#ffffff", 0)), 5)
+    glass = lin((c[0] - 110, c[1] - 60), (c[0] - 10, c[1] + 20), "#e4fbff", "#7fd0ff", "#1f6fd8")
+    for pane, z in ((spline((-86, 8), (-86, -46, 0), (-62, -50), (-36, -40, 0), (-32, 4, 0), (-58, 10)), 1), (spline((-95, 8), (-95, -46, 0), (-118, -50), (-142, -38, 0), (-146, 4, 0), (-120, 10)), 2)):
+        w = cabin.lay(pane)
+        skin.paint(w, (red.dark, 100, 13), glass)
+        if z == 1:
+            skin.fill(cabin.lay(spline((-80, 2), (-80, -40), (-68, -44), (-66, -14), (-72, 5))), "#ffffff", o=66)
+            skin.fill(cabin.lay(spline((-58, 4), (-55, -42), (-48, -42), (-49, -10), (-51, 5))), "#ffffff", o=32)
+    door = cabin.lay(poly((-20, -45), (34, -45), (34, 13), (-20, 13), r=9))
+    skin.paint(door, (red.dark, 100, 14), lin((c[0], c[1] - 60), (c[0] + 60, c[1] + 20), "#4a2140", "#2a1230"))
+    warm = t.live(sway(8, 2))
+    skin.fill(door, rad((c[0] + 56, c[1] + 12), 74, (0, "#ffcf6b", 0.8), (1, "#ff9a3c", 0)))
+    cross = poly(*[(x - 62, y + 36) for x, y in ((-4, -10), (4, -10), (4, -4), (12, -4), (12, 4), (4, 4), (4, 10), (-4, 10), (-4, 4), (-12, 4), (-12, -4), (-4, -4))])
+    skin.fill(cabin.lay(cross, fine=False), "#e0222f")
 
-    # The passenger: a seed with a sprout on its head.
-    seat, ride = (251, 186), 1.06
-    scared = keyed((0, 0), (turn + 2, 0), (drop_ - 2, 1), (catch - 2, 1), (catch + 6, 0), (END, 0))
-    joy = keyed((0, 0), (catch + 2, 0), (catch + 10, 1), (hop - 6, 1), (sit + 8, 0.6), (sit + 24, 0), (END, 0))
-    lids = keyed((0, 1), (8, 1), (11, 0.08), (15, 1), (sit + 18, 1), (sit + 21, 0.08), (sit + 25, 1), (END, 1))
-
-    def seedling(l, ip, op):
-        skin, green = enamel("#ffbf2e"), enamel("#5cd048")
-        l.stroke(poly((0, -22), (0, -40), closed=False), green.dark, 11)
-        for s in (-1, 1):
-            lf = l.group(pivot=(0, -38), r=B(lambda f, s=s: s * (10 * math.sin(f * 0.5) * (scared(f) + 0.35 * joy(f)) - 34 * scared(f)), 3, ip, op))
-            p = leaf(0, -38, s * 62, 26, 13)
-            lf.stroke(p, green.dark, 9)
-            lf.fill(p, green.fill[1 if s > 0 else 0])
-        l.stroke(poly((0, -22), (0, -40), closed=False), green.fill[1], 4)
-        for s in (-1, 1):
-            arm = l.group(pivot=(s * 18, 2), r=B(lambda f, s=s: -s * (118 * max(scared(f), joy(f)) + 24 * math.sin(f * 0.62 + s) * (scared(f) + 0.7 * joy(f))), 2, ip, op))
-            q = spline((s * 18, 2), (s * 28, 12), (s * 31, 21), closed=False)
-            arm.stroke(q, skin.dark, 14)
-            arm.stroke(q, skin.fill[1], 6)
-        shape = Path([(0, -30, -9, -28, 9, -28), (24, 6, 24, -16, 24, 22), (0, 27, 13, 27, -13, 27), (-24, 6, -24, 22, -24, -16)])
-        l.stroke(shape, skin.dark, 13)
-        body(l, shape, skin, w=4, edge=4)
-        for s in (-1, 1):
-            e = l.group(pivot=(s * 9, 0), s=B(lambda f: (100 + 22 * scared(f), (100 + 34 * scared(f)) * lids(f)), 2, ip, op))
-            e.fill(ell(s * 9, 0, 5.6, 6.6), "#3a1420")
-            e.fill(ell(s * 9 - 1.8, -2.6, 2.3), "#ffffff")
-        l.fill([ell(-16, 9, 4.2, 2.8), ell(16, 9, 4.2, 2.8)], "#ff7a4a", o=75)
-        mouth = l.group(pivot=(0, 9), s=B(lambda f: (100 - 8 * scared(f), 60 + 75 * scared(f) + 40 * joy(f)), 3, ip, op))
-        mouth.fill(Path([(-6, 9, -6, 9, -4, 8), (6, 9, 4, 8, 6, 9), (0, 17, 5, 17, -5, 17)]), "#8a1f2a")
-
-    def seated(f):
-        """In the doorway: it sways against the turns, and is up on its toes just before it goes."""
-        out = keyed((0, 0), (turn, 0, "in"), (drop_, -20), (sit - 1, -20, "out"), (sit + 6, 5), (sit + 13, 0), (END, 0))
-        return seat[0] - 0.35 * (bank(f) + 3) + 2 * math.sin(TAU * f / END), seat[1] + 12 + out(f)
-    for ip, op in ((0, drop_), (sit, END)):
-        l = t.layer("passenger", fly, ip=ip, op=op).clip(door)
-        g = l.group(d=B(seated, 2, ip, op), r=B(lambda f: -0.9 * (bank(f) + 3) + 4 * math.sin(TAU * f / END), 2, ip, op), s=(ride * 100,) * 2)
-        seedling(g, ip, op)
+    # ---- the passenger: a seed with a sprout on its head
+    peep = come(t, (0, 46), (here + 40, 46, "out"), (here + 54, -6), (here + 66, 2), (here + 78, 0), (END, 0))
+    wave = (lambda f: during(f, here + 52, here + 104, 9)) if t.enters else (lambda f: during(f, 42, 112, 12))
+    lids = (lambda f: 1 - 0.92 * max(during(f, a, a + 7, 3) for a in ((here + 114,) if t.enters else (20, 124, 134))))
+    inside = t.layer("passenger", fly).clip(door)
+    seat = (lambda f: cabin.at(f, 1, -4, 0.86))
+    s = inside.group(d=B(lambda f: (seat(f)[0], seat(f)[1] + peep(f)), 3 if t.enters else keys), r=B(add(lambda f: -0.8 * bank(f) - 6 * wave(f), t.live(sway(3, 1, 0.1))), 4), s=(98, 98))
+    seed, green = enamel("#ffbf2e"), enamel("#5cd048")
+    s.stroke(poly((0, -22), (0, -40), closed=False), green.dark, 11)
+    for i in (-1, 1):
+        lf = s.group(pivot=(0, -38), r=B(lambda f, i=i: i * (5 * math.sin(TAU * (2 * f / END + 0.1 * i)) + 7 * wave(f) * math.sin(f * 0.45)), 4))
+        p = leaf(0, -38, i * 62, 26, 13)
+        lf.stroke(p, green.dark, 9)
+        lf.fill(p, green.fill[1 if i > 0 else 0])
+    s.stroke(poly((0, -22), (0, -40), closed=False), green.fill[1], 4)
+    for i in (-1, 1):
+        arm = s.group(pivot=(i * 18, 2), r=B(lambda f, i=i: -i * (0 if i < 0 else 1) * wave(f) * (122 + 20 * math.sin(TAU * f / 15)), 2))
+        q = spline((i * 18, 2), (i * 28, 12), (i * 31, 21), closed=False)
+        arm.stroke(q, seed.dark, 14)
+        arm.stroke(q, seed.fill[1], 6)
+    shape = Path([(0, -30, -9, -28, 9, -28), (24, 6, 24, -16, 24, 22), (0, 27, 13, 27, -13, 27), (-24, 6, -24, 22, -24, -16)])
+    s.stroke(shape, seed.dark, 13)
+    body(s, shape, seed, w=4, edge=4)
+    face = s.group(d=B(lambda f: (-0.22 * (yaw(f) - 32) - 2.4, 0), keys))
+    for i in (-1, 1):
+        e = face.group(pivot=(i * 9, 0), s=B(lambda f: (100, 100 * lids(f)), 2))
+        e.fill(ell(i * 9, 0, 5.8, 7), "#3a1420")
+        e.fill(ell(i * 9 - 1.8, -2.6, 2.4), "#ffffff")
+    face.fill([ell(-16, 9, 4.2, 2.8), ell(16, 9, 4.2, 2.8)], "#ff7a4a", o=75)
+    mouth = face.group(pivot=(0, 9), s=B(lambda f: (100, 62 + 44 * wave(f)), 3))
+    mouth.fill(Path([(-6, 9, -6, 9, -4, 8), (6, 9, 4, 8, 6, 9), (0, 17, 5, 17, -5, 17)]), "#8a1f2a")
     sill = t.layer("sill", fly)
-    part(sill, rrect(208, 214, 86, 13, 6), GOLD, w=4, edge=3, ang=80, skirt=12)
-    cross = poly((178, 238), (190, 238), (190, 248), (200, 248), (200, 260), (190, 260), (190, 270), (178, 270), (178, 260), (168, 260), (168, 248), (178, 248), r=2)
-    sill.fill(cross, "#e0222f")
+    edge = cabin.lay(spline((-23, 15), (6, 15), (37, 15), closed=False), 1.03)
+    sill.paint(edge, (GOLD.dark, 100, 21), (lin((c[0], c[1] + 6), (c[0], c[1] + 24), *GOLD.fill[:6]), 100, 10))
     winch = t.layer("winch", fly)
-    part(winch, ell(232, 280, 14, 11), enamel("#ffb52e"), w=4, edge=0.1, hi=0, lo=0, skirt=12)
+    part(winch, ell(hook[0], hook[1] + 4, 15, 11), enamel("#ffb52e"), w=4, edge=0.1, hi=0, lo=0, skirt=12)
+    skids(62, "near skid")
 
+    # ---- the mast and the great rotor: a level disc, the same from every side
     mast = t.layer("mast", fly)
-    part(mast, poly((176, 102), (240, 102), (260, 132), (156, 132), r=8), steel, w=6, edge=4)
-    mast.stroke(poly((209, 62), (209, 102), closed=False), steel.dark, 26)
-    mast.stroke(poly((209, 62), (209, 102), closed=False), lin((200, 0), (218, 0), *steel.fill[:6]), 12)
-    # Four tapered blades in the tilted plane of the rotor: turned inside that plane they keep their width even
-    # when we look along one. The plane leans into the turn ahead of the body.
-    bl = t.layer("rotor", fly, pivot=(209, 62), r=B(lambda f: 0.35 * (bank(min(END, f + 3)) - bank(f)) * calm(f), 3))
-    plane = bl.group(pivot=(209, 62), s=(100, 13))
-    disc = ell(209, 62, 186)
-    plane.fill(disc, rad((209, 62), 186, (0, "#8fbbe8", 0.10), (0.7, "#8fbbe8", 0.26), (1, "#a9cff3", 0.42)))
-    plane.stroke(disc, "#7fa6d6", 9, o=80)
-    plane.stroke(disc, "#e4faff", 4, o=70)
-    hub = plane.group(pivot=(209, 62), r=K((0, 0, "lin"), (END, 360 * 7)))
+    x, y = c[0], c[1] - H * cos(13)
+    part(mast, spline((x - 26, y - 14, 0), (x + 26, y - 14, 0), (x + 46, y + 16, 0), (x, y + 25), (x - 46, y + 16, 0), k=0.4), steel, w=6, edge=4)
+    mast.stroke(poly((x, y - 50), (x, y - 12), closed=False), steel.dark, 26)
+    mast.stroke(poly((x, y - 50), (x, y - 12), closed=False), lin((x - 9, 0), (x + 9, 0), *steel.fill[:6]), 12)
+    y -= 52
+    lift = add(come(t, (0, 0), (here - 14, -5, "io"), (here + 8, 7), (here + 30, -2), (here + 50, 0), (END, 0)), t.live(sway(0.8, 1, 0.5)))
+    bl = t.layer("rotor", fly, pivot=(x, y), r=B(lift, 4))
+    level = bl.group(pivot=(x, y), s=(100, 17))
+    whole = ell(x, y, 186)
+    level.fill(whole, rad((x, y), 186, (0, "#8fbbe8", 0.30), (0.7, "#8fbbe8", 0.42), (1, "#a9cff3", 0.55)))
+    level.stroke(whole, "#7fa6d6", 9, o=80)
+    level.stroke(whole, "#e4faff", 4, o=70)
+    hub = level.group(pivot=(x, y), r=K((0, 0, "lin"), (END, 360 * 7)))
     for i in range(4):
-        blade = hub.group(pivot=(209, 62), r=i * 90)
-        for a0, o in ((-26, 30), (-48, 17)):
-            blade.fill(join(arc(209, 62, 178, 178, a0, -2), arc(209, 62, 46, 46, -2, a0)), "#a9d2f8", o=o + 6)
-        wing = poly((207, 47), (380, 37), (388, 85), (207, 74), r=7)
-        # The dark edge is a larger blade behind it: a stroke in a flattened group is drawn differently by the players.
-        blade.fill(poly((200, 30), (391, 19), (403, 103), (200, 91), r=9), "#55739f")
-        blade.fill(wing, "#eef8ff")
-        blade.fill(poly((346, 38), (372, 37), (378, 85), (350, 83)), "#ff9536")
-    part(bl, ell(209, 60, 18, 13), GOLD, w=5, edge=3, skirt=13)
-    beacon = t.layer("beacon", fly)
-    glow(beacon, (468, 72), 34, "#ff5a4a", 1.0, opacity=B(lambda f: 100 * smooth(math.sin(TAU * 4 * f / END) * 2.4), 3))
-    part(beacon, ell(468, 74, 8), enamel("#ff5a4a"), w=3, edge=0.1, hi=0, lo=0, skirt=10)
-    for a, e in ((2, 32), (sit + 6, sit + 34)):
-        shine(b2, hull, hull.bbox(), a, e, 0.4)
-
-    # Out of the door, down past the skids, into the ring, and up again.
-    x0, y0 = world(drop_, seated(drop_)[0], seated(drop_)[1])
-    x1, y1 = ring_at(catch)
-    x2, y2 = ring_at(hop)
-    x3, y3 = world(sit, *seated(sit))
-
-    def path(f):
-        if f < catch:
-            q = (f - drop_) / (catch - drop_)
-            return lerp(x0, x1, q) + 50 * math.sin(math.pi * q) ** 1.2, y0 + (y1 - 14 - y0 + 74) * q * q - 74 * q
-        if f < hop:
-            x, y = ring_at(f)
-            a, k = math.radians(sway_(f)), 14 - 9 * settle(f, catch + 3, 1, 15, 0.12) * smooth((f - catch) / 5)
-            return x + k * math.sin(a), y - k * math.cos(a)
-        q = (f - hop) / (sit - hop)
-        return lerp(x2, x3, q) + 16 * math.sin(math.pi * q), lerp(y2 - 14, y3, q) - 34 * math.sin(math.pi * q)
-    roll = keyed((0, 0), (drop_, 14, "lin"), (catch - 14, 250, "lin"), (catch, 360), (hop, 360), (sit, 360), (END, 360))
-    free = t.layer("passenger", pivot=(0, 0), ip=drop_, op=sit, d=B(path, 2, drop_, sit),
-                   r=B(lambda f: roll(f) + (sway_(f) if catch <= f < hop else 0) + (0 if f < hop else 14 * math.sin(math.pi * (f - hop) / (sit - hop))), 2, drop_, sit),
-                   s=B(lambda f: (100 * ride * (1 + 0.14 * settle(f, catch, 1, 13, 0.11) - 0.10 * during(f, drop_ + 3, catch, 8)), 100 * ride * (1 - 0.16 * settle(f, catch, 1, 13, 0.11) + 0.10 * during(f, drop_ + 3, catch, 8))), 2, drop_, sit))
-    seedling(free, drop_, sit)
-    lap = t.layer("buoy front", ring_, ip=catch - 1, op=hop + 1)
-    lap.stroke(arc(0, 0, R, R, 18, 162, 3), "#7a0f1c", 2 * r + 15, cap=1)
-    for a0, a1, (low_, mid_) in ((18, 68, BUOY_RED), (112, 162, BUOY_RED), (68, 112, BUOY_WHITE)):
-        lap.stroke(arc(0, 0, R, R, a0, a1, 1), low_, 2 * r, cap=1)
-        lap.stroke(arc(0, 0, R, R, a0, a1, 1), mid_, 1.66 * r, cap=1)
-    lap.stroke(arc(0, 0, R, R, 81, 99, 1), "#0e3f91", 2 * r + 4, cap=1)
-    lap.stroke(arc(0, 0, R, R, 84, 96, 1), "#3c97f7", 2 * r + 4, cap=1)
-    lap.stroke(arc(0, 0, R, R, 18, 162, 3), lin((-40, -40), (46, 46), (0.4, "#2a1048", 0), (1, "#2a1048", 0.42)), 2 * r, cap=1)
-
-    burst(t, None, ring_at(catch), 8, catch, stars(12), power=125, up=0.6, spread_=300, dur=36, fall=0.5, seed=14, stagger=0.4)
-    spark(t, 126, 160, 0, 40, parent=fly, dur=28)
-    spark(t, 306, 150, sit + 4, 40, parent=fly, dur=30)
-    spark(t, 0, -44, sit + 14, 34, parent=ring_, dur=22)
+        blade = hub.group(pivot=(x, y), r=i * 90)
+        for a0, op in ((-26, 30), (-48, 17)):
+            blade.fill(join(arc(x, y, 178, 178, a0, -2), arc(x, y, 46, 46, -2, a0)), "#a9d2f8", o=op)
+        # It spins too fast for the eye: the blades are a shimmer in the disc, not four boards.
+        blade.fill(poly((x - 2, y - 17), (x + 172, y - 28), (x + 180, y + 26), (x - 2, y + 14), r=7), lin((x, y), (x + 180, y), (0, "#ffffff", 0.75), (1, "#eef8ff", 0.42)))
+    level.stroke(ell(x, y, 157), "#ffb457", 11, o=60)
+    part(bl, ell(x, y - 2, 18, 13), GOLD, w=5, edge=3, skirt=13)
+    if t.enters:
+        spark(t, 126, 150, here + 58, 40, parent=fly, dur=36)
+    else:
+        spark(t, 126, 150, 6, 38, parent=fly, dur=36)
+        spark(t, 302, 158, 92, 34, parent=fly, dur=36)
 
 
 @trophy("night_100", fit=(0.97, (256, 492)))
