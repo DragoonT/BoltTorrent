@@ -9,6 +9,13 @@ commit that makes the change; tools/release.ps1 gives it the version and the dat
 its cover and a link to its story (docs/releases), then the items under "###" headings. bolttorrent-sign puts the
 items into the signed update file. -->
 
+## Next
+
+- Linux support: network adapter binding for Air (with `SO_BINDTODEVICE` and interface IP binding), StatusNotifierItem
+  system tray icon (compatible with Hyprland/Omarchy/QuickShell, Waybar, KDE and GNOME AppIndicator), FreeDesktop D-Bus
+  notifications, Trash support, free disk space reporting, single-instance forwarding, `xdg-open` integration, and
+  `x86_64` AppImage packaging (`tools/linux/build-appimage.sh`).
+
 ## 2.6.0 — 2026-12-22
 
 ![BoltTorrent 2.6: a window on your server](docs/media/releases/2.6.0/cover.png)

@@ -416,13 +416,16 @@ mod reg {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(any(windows, target_os = "macos"))]
     use std::collections::HashMap;
 
     use super::*;
 
     /// Programs that "exist" and what each prints.
+    #[cfg(any(windows, target_os = "macos"))]
     struct Fake(HashMap<PathBuf, Option<String>>);
 
+    #[cfg(any(windows, target_os = "macos"))]
     impl Fake {
         fn new(list: &[(&str, Option<&str>)]) -> Self {
             Fake(
@@ -433,6 +436,7 @@ mod tests {
         }
     }
 
+    #[cfg(any(windows, target_os = "macos"))]
     impl Probe for Fake {
         fn run(&self, program: &Path, args: &[&str]) -> Option<String> {
             assert!(args.contains(&"-c"));
@@ -443,6 +447,7 @@ mod tests {
         }
     }
 
+    #[cfg(any(windows, target_os = "macos"))]
     fn path(dirs: &[&str]) -> std::ffi::OsString {
         std::env::join_paths(dirs).unwrap()
     }

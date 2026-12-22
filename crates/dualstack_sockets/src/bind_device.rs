@@ -19,7 +19,7 @@ use std::str::FromStr;
 
 use crate::Error;
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 mod unix_impl {
     use super::*;
     use std::{ffi::CString, num::NonZeroU32};
@@ -64,11 +64,11 @@ mod unix_impl {
     }
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 pub use unix_impl::BindDevice;
 
 /// What is the same wherever an adapter is bound by its index and its address.
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 mod adapter {
     use super::{os::list_adapters, *};
     use std::{
@@ -212,6 +212,10 @@ mod adapter {
 
 #[cfg(target_os = "macos")]
 #[path = "bind_device/macos.rs"]
+mod os;
+
+#[cfg(target_os = "linux")]
+#[path = "bind_device/linux.rs"]
 mod os;
 
 #[cfg(windows)]
@@ -521,7 +525,7 @@ mod os {
     }
 }
 
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 pub use {
     adapter::{AdapterSummary, BindDevice},
     os::{ipv4_default_gateway, ipv4_default_route, list_adapters},

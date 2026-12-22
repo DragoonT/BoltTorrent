@@ -581,7 +581,7 @@ mod wire {
 }
 
 /// Between a start of BoltTorrent and the open one: a socket in the user's own folder.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 mod wire {
     use std::{
         io,
@@ -657,7 +657,7 @@ mod wire {
     }
 }
 
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 mod launches {
     use std::{path::Path, time::Duration};
 
@@ -872,5 +872,5 @@ mod launches {
     }
 }
 
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 pub use launches::{LaunchServer, QUIT_WAIT, START_WAIT};

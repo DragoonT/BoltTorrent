@@ -1178,6 +1178,7 @@ pub fn run(backend: Arc<dyn Backend>, mut o: RunOptions) -> i32 {
             };
             let options = WindowOptions {
                 display_id,
+                app_id: Some("bolttorrent".into()),
                 // `--offscreen`: created hidden and never activated; `sys` shows it parked
                 // and transparent, so automatic checks flash nothing on the user's screen.
                 show,
@@ -1252,11 +1253,15 @@ pub fn run(backend: Arc<dyn Backend>, mut o: RunOptions) -> i32 {
                     let main_target = opened
                         .update(cx, |_, window, cx| {
                             if !o.offscreen {
-                                window.on_window_should_close(cx, move |_, cx| {
+                                window.on_window_should_close(cx, move |window, cx| {
                                     let tray_active = cx
                                         .try_global::<tray::Tray>()
                                         .is_some_and(tray::Tray::active);
                                     if mini::keep_after_main_close(cx, tray_active) {
+                                        #[cfg(target_os = "linux")]
+                                        window.minimize_window();
+                                        #[cfg(not(target_os = "linux"))]
+                                        let _ = window;
                                         cx.spawn(async |cx: &mut AsyncApp| {
                                             tray::hide_window();
                                             // The panels' windows go into the tray with it.
@@ -1668,7 +1673,7 @@ pub(crate) fn apply_shell_task(task: Task, m: &mut AppModel, cx: &mut Context<Ap
         Task::Create => m.open_create(true, cx),
         Task::Search => m.open_search(true, cx),
         Task::Rss => m.open_rss(true, cx),
-        #[cfg(any(windows, target_os = "macos"))]
+        #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
         Task::Quiet => m.toggle_quiet(cx),
         Task::PauseAll | Task::ResumeAll | Task::Quit => {}
     }

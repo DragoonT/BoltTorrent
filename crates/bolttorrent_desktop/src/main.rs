@@ -184,7 +184,7 @@ fn run_live(mut args: cli::Args) -> anyhow::Result<i32> {
     if !args.offscreen {
         sys::speak(i18n::lang());
     }
-    #[cfg(any(windows, target_os = "macos"))]
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     let Some(server) = rt.block_on(sys::LaunchServer::claim_or_forward(
         &data_dir,
         &items,
@@ -251,7 +251,7 @@ fn run_live(mut args: cli::Args) -> anyhow::Result<i32> {
     let (win_tx, win_rx) = async_channel::unbounded::<WindowAction>();
     let backend = LiveBackend::new(services.clone(), handle.clone(), win_tx.clone());
     let starts_minimized =
-        cfg!(any(windows, target_os = "macos"))
+        cfg!(any(windows, target_os = "macos", target_os = "linux"))
             && !offscreen
             && !args.shown
             && (args.minimized || services.app_settings().start_minimized);
@@ -261,7 +261,7 @@ fn run_live(mut args: cli::Args) -> anyhow::Result<i32> {
         rt.block_on(services.start())?;
         // Queued commands are consumed once the window opens.
         route_launch(items, &services, &win_tx, false);
-        #[cfg(any(windows, target_os = "macos"))]
+        #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
         let listener = server.listen(handle, {
             let services = services.clone();
             let win_tx = win_tx.clone();
@@ -299,7 +299,7 @@ fn run_live(mut args: cli::Args) -> anyhow::Result<i32> {
             at_exit,
         });
         let code = app::run(backend, options);
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         {
             listener.abort();
             let _ = rt.block_on(listener);

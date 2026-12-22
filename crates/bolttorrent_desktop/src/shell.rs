@@ -12,7 +12,7 @@ pub enum Task {
     /// `--do quit`: asks the open BoltTorrent to quit as the tray menu's Quit does (it saves its list
     /// and stops announcing). Not in the jump list; `tools\deploy.ps1` restarts the app with it.
     Quit,
-    #[cfg(any(windows, target_os = "macos"))]
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     Quiet,
 }
 
@@ -37,7 +37,7 @@ impl Task {
             Self::PauseAll => "pause-all",
             Self::ResumeAll => "resume-all",
             Self::Quit => "quit",
-            #[cfg(any(windows, target_os = "macos"))]
+            #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
             Self::Quiet => "quiet",
         }
     }

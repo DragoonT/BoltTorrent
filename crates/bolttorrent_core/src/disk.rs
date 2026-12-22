@@ -1335,7 +1335,19 @@ pub fn free_room(folder: &Path) -> Option<u64> {
         let known = unsafe { libc::statfs(path.as_ptr(), &raw mut s) } == 0;
         known.then(|| s.f_bavail.saturating_mul(u64::from(s.f_bsize)))
     }
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::ffi::OsStrExt as _;
+        let path = std::ffi::CString::new(folder.as_os_str().as_bytes()).ok()?;
+        // SAFETY: all zeros is a valid `statvfs`, and `path` is NUL-terminated.
+        let mut s: libc::statvfs = unsafe { std::mem::zeroed() };
+        let known = unsafe { libc::statvfs(path.as_ptr(), &raw mut s) } == 0;
+        known.then(|| {
+            let block_size = if s.f_frsize > 0 { s.f_frsize } else { s.f_bsize };
+            s.f_bavail.saturating_mul(block_size)
+        })
+    }
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     {
         let _ = folder;
         None
