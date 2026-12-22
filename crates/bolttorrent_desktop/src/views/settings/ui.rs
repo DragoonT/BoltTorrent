@@ -94,15 +94,16 @@
 //!
 //! ## Search
 //!
-//! The settings search finds **rows**, not sections. While it is active, `mod.rs` builds every
-//! page listed in `row_search()` in a search pass: [`Group::build`] then keeps only the rows whose
-//! title, hint or keywords hold the query at the start of a word (a dependent row brings its
-//! parent along, a parent its dependents), and hands them to the frame instead of drawing the
-//! page. The frame shows them, live, under a crumb («Передача › Загрузки»), counts them in the
-//! menu and dims the sections without hits. So: build the whole page from groups and rows (what is
-//! not in a group is not searchable), and once it is, add its section to `row_search()` in
-//! `mod.rs`. A page that needs data loaded on entry must load it in `load_for_search()` too.
-//! Pages not yet listed are found as before, by section (a link row to the section).
+//! The settings search finds **rows**, not sections. While it is active, `found.rs` builds every
+//! page listed in `row_search()` in a search pass: [`Group::build`] then hands over all its rows
+//! ([`Family`]: a row with its dependents) instead of drawing them, and `ask` says which answer
+//! what was typed and how well: a wish of `sayings`, the title, the keywords, what stands over the
+//! row, its hint. The best are shown first, live, under a crumb («Передача › Загрузки»), counted in
+//! the menu; the sections without hits are dimmed. So: build the whole page from groups and rows
+//! (what is not in a group is not searchable), and once it is, add its section to `row_search()` in
+//! `mod.rs`. A page that needs data loaded on entry must load it in `load_for_search()` too. When
+//! people call a row something its title does not say, give it a line in `sayings.rs`.
+//! Pages not yet listed are found by section (a link row to the section).
 //!
 //! ## «Изменено вами» and «Часто нужно»
 //!
@@ -151,7 +152,10 @@ use gpui_kit::{
     px,
 };
 
-use super::help::Term;
+use super::{
+    ask::{ABOUT_IT, Ask, Said},
+    help::Term,
+};
 use crate::{
     i18n::L,
     motion,
@@ -195,34 +199,111 @@ pub type Spot = Rc<Cell<Option<Bounds<Pixels>>>>;
 
 /// How a page of Settings is being built (`mod.rs` sets it around each page it builds).
 ///
-/// * A page pass: the page is shown. `q` is the search that led to it (empty: none); the rows
-///   (and the older titles) that hold it are marked, and the first tells `at` where it is so
-///   the page can scroll it into view. `jump` is the row a «Часто нужно» link asked for: it
-///   tells its own cell where it was laid out.
-/// * A search pass: the page is not shown. Groups keep only the rows that answer `q` (all
-///   of a group whose heading or «что здесь» line answers) and hand them to `found`, which the
-///   frame draws under the section's crumb.
+/// * A page pass: the page is shown. `ask` is the search that led to it (empty: none); the words
+///   of it are marked. `jump` is the row a «Часто нужно» link, a search or a link from elsewhere
+///   in the window asked for: it tells its own cell where it was laid out.
+/// * A search pass: the page is not shown. Groups hand over all their rows (`families`); which of
+///   them answer, and in what order they stand, is the frame's business (`Family`, `ask`).
 /// * A changed pass: groups hand the rows whose value differs from the default to `found`.
 struct Pass {
-    q: String,
+    ask: Rc<Ask>,
     mode: Mode,
-    hit: bool,
-    at: Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// The changed rows of a changed pass.
     found: Vec<Row>,
+    /// Every row of a search pass.
+    families: Vec<Family>,
     jump: Option<(SharedString, Spot)>,
 }
 
 impl Pass {
-    fn new(q: &str, mode: Mode, at: Rc<Cell<Option<Bounds<Pixels>>>>) -> Self {
+    fn new(ask: Rc<Ask>, mode: Mode) -> Self {
         Pass {
-            q: q.to_owned(),
+            ask,
             mode,
-            hit: false,
-            at,
             found: Vec::new(),
+            families: Vec::new(),
             jump: None,
         }
     }
+}
+
+/// A row with its dependents, as a search pass hands it over, and what stands over them.
+pub struct Family {
+    group: SharedString,
+    about: SharedString,
+    rows: Vec<Row>,
+}
+
+impl Family {
+    /// How well one of its rows answers `ask` in the section called `section`.
+    fn row_score(&self, i: usize, ask: &Ask, section: &str) -> Option<u16> {
+        let r = &self.rows[i];
+        ask.score(&Said {
+            title: &r.title,
+            keywords: r.keywords,
+            hint: r.hint.as_deref().unwrap_or_default(),
+            wishes: super::sayings::of(&r.id),
+            group: &self.group,
+            about: &self.about,
+            section,
+        })
+    }
+
+    /// The best of its rows (its place in the family) and how well it answers.
+    pub fn best(&self, ask: &Ask, section: &str) -> Option<(u16, usize)> {
+        let at = |i| self.row_score(i, ask, section).map(|s| (s, i));
+        // Of two alike the first: the one the others hang on.
+        (0..self.rows.len()).filter_map(at).max_by_key(|(s, i)| (*s, std::cmp::Reverse(*i)))
+    }
+
+    /// The rows to show for `ask`: the first one, and the dependents that answer; all of them
+    /// when the first is what was asked for.
+    pub fn answer(self, ask: &Ask, section: &str) -> Vec<Row> {
+        let all = self.row_score(0, ask, section).is_some_and(|s| s >= ABOUT_IT);
+        let keep: Vec<bool> =
+            (0..self.rows.len()).map(|i| i == 0 || all || self.row_score(i, ask, section).is_some()).collect();
+        self.rows.into_iter().zip(keep).filter(|(_, k)| *k).map(|(r, _)| r).collect()
+    }
+
+    /// Each of its rows that answers, with how well.
+    pub fn each(&self, ask: &Ask, section: &str) -> Vec<(u16, &Row)> {
+        let at = |i| self.row_score(i, ask, section).map(|s| (s, &self.rows[i]));
+        (0..self.rows.len()).filter_map(at).collect()
+    }
+
+    /// The row at `i` of the family.
+    pub fn row(&self, i: usize) -> &Row {
+        &self.rows[i]
+    }
+
+    /// Its rows that say a word that starts with `q` (small letters), or all when what stands
+    /// over them does, by id.
+    #[cfg(test)]
+    pub fn saying(&self, q: &str) -> Vec<String> {
+        let over = [&self.group, &self.about].iter().any(|t| word_at(t, q).is_some());
+        let says = |r: &&Row| {
+            over || word_at(&r.title, q).is_some()
+                || r.hint.as_ref().is_some_and(|h| word_at(h, q).is_some())
+                || word_at(r.keywords, q).is_some()
+        };
+        self.rows.iter().filter(says).map(|r| r.id.to_string()).collect()
+    }
+}
+
+/// `rows` in families: each row that hangs on none begins one.
+fn families(group: &SharedString, about: &Option<SharedString>, rows: Vec<Row>) -> Vec<Family> {
+    let mut out: Vec<Family> = Vec::new();
+    for r in rows {
+        match out.last_mut() {
+            Some(f) if r.sub.is_some() => f.rows.push(r),
+            _ => out.push(Family {
+                group: group.clone(),
+                about: about.clone().unwrap_or_default(),
+                rows: vec![r],
+            }),
+        }
+    }
+    out
 }
 
 thread_local! {
@@ -311,10 +392,9 @@ pub fn part(name: impl Into<SharedString>, air: bool, frame: Div, p: &Palette) -
         .child(frame)
 }
 
-/// The page about to be built is shown: the rows and titles that hold `q` (lowercase; empty:
-/// none) are marked and `at` hears where the first of them was laid out.
-pub fn page_begin(q: &str, at: Rc<Cell<Option<Bounds<Pixels>>>>) {
-    PASS.with(|f| *f.borrow_mut() = Some(Pass::new(q, Mode::Page, at)));
+/// The page about to be built is shown; the words of `ask` (empty: none) are marked in it.
+pub fn page_begin(ask: Rc<Ask>) {
+    PASS.with(|f| *f.borrow_mut() = Some(Pass::new(ask, Mode::Page)));
 }
 
 /// On the page being built, the row `id` tells `at` where it was laid out (a «Часто нужно»
@@ -327,19 +407,24 @@ pub fn page_jump(id: SharedString, at: Spot) {
     });
 }
 
-/// The page is built: whether one of its rows or titles held the search.
-pub fn page_end() -> bool {
-    PASS.with(|f| f.borrow_mut().take().is_some_and(|f| f.hit))
+/// The page is built.
+pub fn page_end() {
+    PASS.with(|f| f.borrow_mut().take());
 }
 
-/// The page about to be built is searched for `q` (lowercase, not empty), not shown.
-pub fn search_begin(q: &str) {
-    PASS.with(|f| *f.borrow_mut() = Some(Pass::new(q, Mode::Search, Rc::default())));
+/// The page about to be built is searched, not shown.
+pub fn search_begin() {
+    PASS.with(|f| *f.borrow_mut() = Some(Pass::new(Rc::default(), Mode::Search)));
+}
+
+/// Every row of the page built since [`search_begin`], in order.
+pub fn search_end() -> Vec<Family> {
+    PASS.with(|f| f.borrow_mut().take().map(|f| f.families).unwrap_or_default())
 }
 
 /// The page about to be built gives up its changed rows (not shown).
 pub fn changed_begin() {
-    PASS.with(|f| *f.borrow_mut() = Some(Pass::new("", Mode::Changed, Rc::default())));
+    PASS.with(|f| *f.borrow_mut() = Some(Pass::new(Rc::default(), Mode::Changed)));
 }
 
 /// The page's rows whose value differs from the default, in order (not drawn yet: see
@@ -351,7 +436,7 @@ pub fn changed_end() -> Vec<Row> {
 /// Changed rows drawn as one card for «Изменено вами»: each with «Вернуть» on view, a
 /// dependent one as a row of its own (it can be put back even while its switch is off).
 pub fn draw_changed(rows: Vec<Row>, p: &Palette) -> Vec<AnyElement> {
-    PASS.with(|f| *f.borrow_mut() = Some(Pass::new("", Mode::Changed, Rc::default())));
+    changed_begin();
     let rows: Vec<Row> = rows
         .into_iter()
         .map(|mut r| {
@@ -425,54 +510,12 @@ pub fn flash(row: Option<(SharedString, f32)>) {
     FLASH.with(|f| *f.borrow_mut() = row);
 }
 
-/// The page is searched: its rows that answered, in order, drawn as one card's rows.
-pub fn search_end(p: &Palette) -> Vec<AnyElement> {
-    let rows = PASS.with(|f| {
-        f.borrow_mut()
-            .as_mut()
-            .map(|f| std::mem::take(&mut f.found))
-            .unwrap_or_default()
-    });
-    // Drawn while the pass is still on: a row marks what answered the search.
+/// `rows` found for `ask`, drawn as one card's rows with its words marked.
+pub fn draw_found(ask: Rc<Ask>, rows: Vec<Row>, p: &Palette) -> Vec<AnyElement> {
+    page_begin(ask);
     let drawn = in_card(rows, p);
-    PASS.with(|f| f.borrow_mut().take());
+    page_end();
     drawn
-}
-
-/// The rows that answered the search and hold each of `words` (in the name of their section,
-/// `place`, at the least), for the palette: how far the words are (0: all in the title, 1: in
-/// the title and the keywords, 2: elsewhere), the row's id and its title. The pass is over.
-pub fn search_hits(words: &[&str], place: &str) -> Vec<(u8, SharedString, SharedString)> {
-    let found = PASS.with(|f| f.borrow_mut().take()).map_or(Vec::new(), |f| f.found);
-    found
-        .into_iter()
-        .filter_map(|r| {
-            let within = |texts: &[&str]| {
-                words
-                    .iter()
-                    .all(|w| texts.iter().any(|t| word_at(t, w).is_some()))
-            };
-            let hint = r.hint.clone().unwrap_or_default();
-            let far = if within(&[&r.title]) {
-                0
-            } else if within(&[&r.title, r.keywords]) {
-                1
-            } else if within(&[&r.title, r.keywords, &hint, place]) {
-                2
-            } else {
-                return None;
-            };
-            Some((far, r.id, r.title))
-        })
-        .collect()
-}
-
-/// The rows that answered the search, by id; the pass is over.
-#[cfg(test)]
-pub fn search_ids() -> Vec<String> {
-    PASS.with(|f| f.borrow_mut().take())
-        .map(|f| f.found.iter().map(|r| r.id.to_string()).collect())
-        .unwrap_or_default()
 }
 
 /// Rows drawn for one card: the first and the last know they sit in its rounded corners.
@@ -491,13 +534,9 @@ pub fn searching() -> bool {
     PASS.with(|f| f.borrow().as_ref().is_some_and(|f| f.mode != Mode::Page))
 }
 
-/// The search of the pass under way (lowercase; empty: none) and what the pass is for.
-fn pass_query() -> (String, Mode) {
-    PASS.with(|f| {
-        f.borrow()
-            .as_ref()
-            .map_or((String::new(), Mode::Page), |f| (f.q.clone(), f.mode))
-    })
+/// The search of the pass under way (empty: none) and what the pass is for.
+fn pass_ask() -> (Rc<Ask>, Mode) {
+    PASS.with(|f| f.borrow().as_ref().map_or((Rc::default(), Mode::Page), |f| (f.ask.clone(), f.mode)))
 }
 
 /// A row with `title` was pressed: a change saved soon after is named after it.
@@ -526,37 +565,7 @@ pub fn untouch() {
     TOUCHED.with(|t| *t.borrow_mut() = None);
 }
 
-/// Where `q` (lowercase) starts a word of `text`, in any case: «пир» finds «Пиров» and
-/// «пирам», not «Копировать»; «е» finds «ё». A query that starts with a sign (".!qb") may
-/// start anywhere. The byte range in `text`.
-pub fn word_at(text: &str, q: &str) -> Option<std::ops::Range<usize>> {
-    fn fold(c: char) -> char {
-        let c = c.to_lowercase().next().unwrap_or(c);
-        if c == 'ё' { 'е' } else { c }
-    }
-    let q: Vec<char> = q.chars().map(fold).collect();
-    if q.is_empty() {
-        return None;
-    }
-    let anywhere = !q[0].is_alphanumeric();
-    let chars: Vec<(usize, char)> = text.char_indices().collect();
-    for i in 0..chars.len() {
-        if i + q.len() > chars.len() {
-            break;
-        }
-        if !anywhere && i > 0 && chars[i - 1].1.is_alphanumeric() {
-            continue;
-        }
-        if q.iter()
-            .enumerate()
-            .all(|(j, qc)| fold(chars[i + j].1) == *qc)
-        {
-            let (last_at, last) = chars[i + q.len() - 1];
-            return Some(chars[i].0..last_at + last.len_utf8());
-        }
-    }
-    None
-}
+pub use crate::text_match::word_at;
 
 /// Animated 38×22 pill toggle switch keyed by `id`: slides smoothly over `motion::TOGGLE`
 /// (160ms ease-out) and jumps under reduced motion.
@@ -969,20 +978,15 @@ impl Group {
         if cond { self.row(row()) } else { self }
     }
 
-    /// The heading and the card; in a search pass, nothing: the rows that answer the search go
-    /// to the frame (a dependent row brings its parent along, a parent all its dependents; a
-    /// heading or «что здесь» line that answers brings the whole group). In a changed pass the
-    /// rows whose value is not the default go to the frame.
+    /// The heading and the card; in a search pass, nothing: the rows go to the frame. In a
+    /// changed pass those whose value is not the default do.
     pub fn build(self, p: &Palette) -> AnyElement {
-        let (q, mode) = pass_query();
-        match mode {
+        match pass_ask().1 {
             Mode::Search => {
-                let whole = word_at(&self.title, &q).is_some()
-                    || self.about.as_ref().is_some_and(|a| word_at(a, &q).is_some());
-                let rows = if whole { self.rows } else { keep(self.rows, &q) };
+                let found = families(&self.title, &self.about, self.rows);
                 PASS.with(|f| {
                     if let Some(f) = f.borrow_mut().as_mut() {
-                        f.found.extend(rows);
+                        f.families.extend(found);
                     }
                 });
                 return div().into_any_element();
@@ -1093,37 +1097,6 @@ fn heading_with(
 ) -> Div {
     let lead = icon.map(|i| heading_icon(i, p));
     heading(div().flex().items_center().children(lead).child(title), scope, p)
-}
-
-/// The rows of a group that answer `q`: each row with its dependents is one family; a family is
-/// kept when any of it answers, with its first row and the dependents that answer (all of them
-/// when the first row does).
-fn keep(rows: Vec<Row>, q: &str) -> Vec<Row> {
-    fn flush(fam: &mut Vec<Row>, out: &mut Vec<Row>, q: &str) {
-        if fam.is_empty() {
-            return;
-        }
-        let top = fam[0].matches(q);
-        let subs: Vec<bool> = fam[1..].iter().map(|r| r.matches(q)).collect();
-        if top || subs.iter().any(|s| *s) {
-            for (i, r) in fam.drain(..).enumerate() {
-                if i == 0 || top || subs[i - 1] {
-                    out.push(r);
-                }
-            }
-        }
-        fam.clear();
-    }
-    let mut out = Vec::new();
-    let mut fam: Vec<Row> = Vec::new();
-    for r in rows {
-        if r.sub.is_none() {
-            flush(&mut fam, &mut out, q);
-        }
-        fam.push(r);
-    }
-    flush(&mut fam, &mut out, q);
-    out
 }
 
 /// `.g-gh`: the heading of a group (15.5 px semibold, the scope tag after it).
@@ -1270,6 +1243,11 @@ impl Row {
         &self.id
     }
 
+    /// What the setting is called.
+    pub fn title(&self) -> &SharedString {
+        &self.title
+    }
+
     /// What «Вернуть как было» runs, while the value is not the default.
     pub fn reset(&self) -> Option<Reset> {
         self.reset.clone()
@@ -1391,32 +1369,10 @@ impl Row {
         self
     }
 
-    /// Whether the row answers `q` (lowercase): at the start of a word of its title, hint or
-    /// keywords.
-    pub fn matches(&self, q: &str) -> bool {
-        !q.is_empty()
-            && (word_at(&self.title, q).is_some()
-                || self.hint.as_ref().is_some_and(|h| word_at(h, q).is_some())
-                || word_at(self.keywords, q).is_some())
-    }
-
     /// The row as the card shows it (`.g-row`).
     pub fn draw(self, p: &Palette) -> AnyElement {
-        let (q, mode) = pass_query();
-        let hit = self.matches(&q);
-        // On a page the search led to, the first row that answers it says where it is.
-        let report = if hit && mode == Mode::Page {
-            PASS.with(|f| {
-                let mut f = f.borrow_mut();
-                let f = f.as_mut()?;
-                let first = !f.hit;
-                f.hit = true;
-                first.then(|| f.at.clone())
-            })
-        } else {
-            None
-        };
-        // The row a «Часто нужно» link asked for says where it is too.
+        let (ask, mode) = pass_ask();
+        // The row a link or the search asked for says where it is.
         let jumped = PASS.with(|f| {
             f.borrow()
                 .as_ref()
@@ -1467,18 +1423,9 @@ impl Row {
         let group = SharedString::from(format!("{id}-g"));
         let mark = p.k.opacity(if p.dark { 0.30 } else { 0.24 });
         let marked = |t: SharedString| -> AnyElement {
-            match word_at(&t, &q) {
-                Some(r) => StyledText::new(t)
-                    .with_highlights([(
-                        r,
-                        HighlightStyle {
-                            background_color: Some(mark),
-                            ..Default::default()
-                        },
-                    )])
-                    .into_any_element(),
-                None => t.into_any_element(),
-            }
+            let style = HighlightStyle { background_color: Some(mark), ..Default::default() };
+            let at: Vec<_> = ask.marks(&t).into_iter().map(|r| (r, style)).collect();
+            if at.is_empty() { t.into_any_element() } else { StyledText::new(t).with_highlights(at).into_any_element() }
         };
 
         // «Вернуть как было», quiet and only under the pointer, follows the title and the dot it
@@ -1711,7 +1658,7 @@ impl Row {
                     .block_mouse_except_scroll(),
             );
         }
-        for at in report.into_iter().chain(jumped) {
+        if let Some(at) = jumped {
             row = row.child(
                 canvas(move |bounds, _, _| at.set(Some(bounds)), |_, _, _, _| {})
                     .absolute()
@@ -2567,33 +2514,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn search_matches_the_start_of_a_word() {
-        assert_eq!(word_at("Пиров на раздачу", "пир"), Some(0..6));
-        assert!(word_at("Соединений с пирами", "пир").is_some());
-        assert!(word_at("Копировать .torrent", "пир").is_none());
-        assert!(word_at("Добавлять .!qB к файлам", ".!qb").is_some());
-        assert!(word_at("Ещё раз", "еще").is_some());
-        assert!(word_at("Upload slots", "SLOT".to_lowercase().as_str()).is_some());
-        assert!(word_at("anything", "").is_none());
-        let t = "Держать недокачанное в";
-        let r = word_at(t, "недо").expect("found");
-        assert_eq!(&t[r], "недо");
-    }
-
-    #[test]
     fn a_family_comes_with_its_parent_or_its_dependents() {
-        let rows = || {
-            vec![
+        let ids = |q: &str| -> Vec<String> {
+            let rows = vec![
                 Row::new("a", "Защита от нехватки места"),
                 Row::new("b", "Минимум свободного места").sub(true),
+                Row::new("b2", "Проверять каждые").hint("Защита смотрит на диск").sub(true),
                 Row::new("c", "Папка загрузок"),
-            ]
+            ];
+            let ask = Ask::new(q);
+            families(&"Группа".into(), &None, rows)
+                .into_iter()
+                .filter(|f| f.best(&ask, "Раздел").is_some())
+                .flat_map(|f| f.answer(&ask, "Раздел"))
+                .map(|r| r.id.to_string())
+                .collect()
         };
-        let ids = |q: &str| -> Vec<String> {
-            keep(rows(), q).into_iter().map(|r| r.id.to_string()).collect()
-        };
-        assert_eq!(ids("минимум"), ["a", "b"]);
-        assert_eq!(ids("защита"), ["a", "b"]);
+        assert_eq!(ids("минимум"), ["a", "b"], "a dependent brings the row it hangs on");
+        assert_eq!(ids("защита"), ["a", "b", "b2"], "asked for by name, it brings them all");
         assert_eq!(ids("папк"), ["c"]);
         assert!(ids("порт").is_empty());
     }

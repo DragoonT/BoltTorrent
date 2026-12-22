@@ -13,6 +13,10 @@ items into the signed update file. -->
 
 ### New
 
+- The search in Settings and Ctrl+P understand what you want, not only what a setting is called: “at night”, “don't seed”,
+  “bigger text”, “port closed”. The best match comes first, several words may stand in any order, one wrong letter is
+  forgiven, and a word typed in the other keyboard layout is still found. You can change a setting right in the results.
+
 ### Easier
 
 ### Fixed

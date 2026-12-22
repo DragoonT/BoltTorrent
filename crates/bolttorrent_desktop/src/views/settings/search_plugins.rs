@@ -31,6 +31,11 @@ pub(super) struct Page {
 }
 
 impl Page {
+    /// The engine answered, one way or the other: the page has the rows it will have.
+    pub(super) fn settled(&self) -> bool {
+        self.view.is_some()
+    }
+
     /// The section opens again: the box shows the saved value again, without an error.
     pub(super) fn forget(&mut self) {
         self.synced = None;

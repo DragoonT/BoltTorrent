@@ -84,6 +84,11 @@ pub(super) struct AlertsPage {
 }
 
 impl AlertsPage {
+    /// The engine answered, one way or the other: the page has the rows it will have.
+    pub(super) fn settled(&self) -> bool {
+        self.failed || (self.alerts.is_some() && self.rss.is_some())
+    }
+
     /// The section opens again: the boxes show the saved values again, without errors.
     pub(super) fn forget(&mut self) {
         self.synced.clear();

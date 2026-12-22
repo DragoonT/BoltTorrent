@@ -144,6 +144,22 @@ impl SettingsView {
         .detach();
     }
 
+    /// Asks once whether there is such a list, for a search and «Изменено вами».
+    pub(super) fn qb_ask(&mut self, cx: &mut Context<Self>) {
+        if self.qb.look.is_some() {
+            return;
+        }
+        let call = self.model.read(cx).backend().qb_look();
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let look = call.await.unwrap_or_default();
+            let _ = this.update(cx, |this, cx| {
+                this.qb.look.get_or_insert(look);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     fn qb_start(&mut self, stopped: bool, cx: &mut Context<Self>) {
         if self.qb.busy {
             return;
