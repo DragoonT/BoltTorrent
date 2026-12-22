@@ -7,6 +7,8 @@ publish = false
 description = "Torrent engine on top of librqbit: adapter binding, kill switch, persistence"
 
 [dependencies]
+# The question about a damaged list is asked before there is a window (`store::recovery`).
+bolttorrent-lang = { path = "../bolttorrent_lang" }
 librqbit = { workspace = true, features = ["default-tls"] }
 # NAT-PMP and the embedded tracker's UPnP forwarding (Intake only).
 librqbit-upnp.workspace = true

@@ -21,6 +21,7 @@ name = "bolttorrent-pack"
 path = "src/bin/pack.rs"
 
 [dependencies]
+bolttorrent-lang = { path = "../bolttorrent_lang" }
 bolttorrent-winint = { path = "../bolttorrent_winint" }
 gpui-kit = "1.0.0"
 serde = { workspace = true, features = ["derive"] }
@@ -52,7 +53,6 @@ windows = { workspace = true, features = [
 version = "0.61"
 features = [
     "Win32_Foundation",
-    "Win32_Globalization",
     "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
     "Win32_Security",

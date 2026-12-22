@@ -15,6 +15,8 @@ use bolttorrent_core::{Event, EventKind, TorrentRow};
 use serde::{Deserialize, Serialize};
 
 pub use crate::mailer::MailSecurity;
+use bolttorrent_lang::{L, Lf, numbers::decimal};
+
 use crate::{
     dpapi,
     files::{self, now_unix},
@@ -187,76 +189,53 @@ fn tr(en: &'static str, ru: &'static str) -> &'static str {
     crate::notify::localize(en, ru)
 }
 
-fn is_ru() -> bool {
-    tr("en", "ru") == "ru"
-}
-
 /// Bytes the way people read them ("1.5 GB", "1,5 ГБ").
 pub fn size_text(b: u64) -> String {
-    let units = if is_ru() {
-        ["Б", "КБ", "МБ", "ГБ", "ТБ"]
-    } else {
-        ["B", "KB", "MB", "GB", "TB"]
-    };
+    let units = [L("B", "Б"), L("KB", "КБ"), L("MB", "МБ"), L("GB", "ГБ"), L("TB", "ТБ")];
     let mut v = b as f64;
     let mut u = 0;
     while v >= 1024.0 && u < units.len() - 1 {
         v /= 1024.0;
         u += 1;
     }
-    let s = if u == 0 {
-        format!("{b}")
-    } else {
-        format!("{v:.1}")
-    };
-    let s = if is_ru() { s.replace('.', ",") } else { s };
-    format!("{s} {}", units[u])
+    let n = if u == 0 { b.to_string() } else { decimal(format!("{v:.1}")) };
+    format!("{n} {}", units[u])
 }
 
 fn span_text(secs: u64) -> String {
     let (d, h, m) = (secs / 86_400, secs % 86_400 / 3600, secs % 3600 / 60);
-    let ru = is_ru();
     let mut parts = Vec::new();
     if d > 0 {
-        parts.push(format!("{d} {}", if ru { "д" } else { "d" }));
+        parts.push(format!("{d} {}", L("d", "дн")));
     }
     if h > 0 {
-        parts.push(format!("{h} {}", if ru { "ч" } else { "h" }));
+        parts.push(format!("{h} {}", L("h", "ч")));
     }
     if m > 0 || parts.is_empty() {
-        parts.push(format!("{m} {}", if ru { "мин" } else { "min" }));
+        parts.push(format!("{m} {}", L("min", "мин")));
     }
     parts.join(" ")
 }
 
 /// qBittorrent's completion mail, in BoltTorrent's words.
 pub fn done_mail(row: &TorrentRow) -> (String, String) {
-    let subject = if is_ru() {
-        format!("[BoltTorrent] «{}» скачан", row.name)
-    } else {
-        format!("[BoltTorrent] \"{}\" has finished downloading", row.name)
-    };
     let took = row
         .finished_unix
         .unwrap_or_else(now_unix)
         .saturating_sub(row.added_unix);
-    let body = if is_ru() {
-        format!(
-            "Раздача: {}\nРазмер: {}\nПапка: {}\n\nСкачано за {}.\n\nBoltTorrent\n",
-            row.name,
-            size_text(row.total_bytes),
-            row.folder.display(),
-            span_text(took)
-        )
-    } else {
-        format!(
-            "Torrent name: {}\nTorrent size: {}\nSave path: {}\n\nThe torrent was downloaded in {}.\n\nBoltTorrent\n",
-            row.name,
-            size_text(row.total_bytes),
-            row.folder.display(),
-            span_text(took)
-        )
-    };
+    let subject = Lf!(
+        "[BoltTorrent] \"{name}\" has finished downloading",
+        "[BoltTorrent] «{name}» скачан",
+        name = row.name,
+    );
+    let body = Lf!(
+        "Torrent name: {name}\nTorrent size: {size}\nSave path: {folder}\n\nThe torrent was downloaded in {time}.\n\nBoltTorrent\n",
+        "Раздача: {name}\nРазмер: {size}\nПапка: {folder}\n\nСкачано за {time}.\n\nBoltTorrent\n",
+        name = row.name,
+        size = size_text(row.total_bytes),
+        folder = row.folder.display(),
+        time = span_text(took),
+    );
     (subject, body)
 }
 
@@ -284,18 +263,12 @@ pub fn mail_done(state: &Arc<AppState>, row: &TorrentRow) {
 /// there, else the saved one). Returns whom it went to.
 pub async fn test_mail(mail: Mail, password: Option<String>) -> anyhow::Result<String> {
     let o = outgoing(&mail, password.as_deref())?;
-    let (subject, body) = if is_ru() {
-        (
-            "[BoltTorrent] Проверка почты".to_owned(),
-            "Это проверочное письмо BoltTorrent. Если вы его читаете, письма о готовых загрузках дойдут.\n".to_owned(),
-        )
-    } else {
-        (
-            "[BoltTorrent] Test e-mail".to_owned(),
-            "This is a test e-mail from BoltTorrent. If you can read it, mails about finished downloads will arrive.\n".to_owned(),
-        )
-    };
-    mailer::send(&o, &subject, &body).await?;
+    let subject = L("[BoltTorrent] Test e-mail", "[BoltTorrent] Проверка почты");
+    let body = L(
+        "This is a test e-mail from BoltTorrent. If you can read it, mails about finished downloads will arrive.\n",
+        "Это проверочное письмо BoltTorrent. Если вы его читаете, письма о готовых загрузках дойдут.\n",
+    );
+    mailer::send(&o, subject, body).await?;
     Ok(o.to.join(", "))
 }
 

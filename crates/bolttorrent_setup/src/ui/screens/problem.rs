@@ -11,7 +11,7 @@ use crate::ui::{
     state::{Problem, Screen, State},
     words,
 };
-use bolttorrent_setup::{Action, i18n::L};
+use bolttorrent_setup::{Action, i18n::{L, Lf}};
 
 /// The page of the newest version.
 pub const DOWNLOAD_PAGE: &str = "https://github.com/Piwqust/bolttorrent/releases/latest";
@@ -88,7 +88,7 @@ fn spec(s: &State, problem: &Problem) -> Spec {
             writing,
         } => {
             let title = match drive {
-                Some(d) => format!("{} {d}", L("Not enough space on drive", "Не хватает места на диске")),
+                Some(d) => Lf!("Not enough space on drive {d}", "Не хватает места на диске {d}"),
                 None => L("Not enough disk space", "Не хватает места на диске").to_owned(),
             };
             let text = if *writing {

@@ -13,6 +13,7 @@ path = "src/main.rs"
 
 [dependencies]
 bolttorrent-core = { path = "../bolttorrent_core" }
+bolttorrent-lang = { path = "../bolttorrent_lang" }
 gpui-kit = "1.0.0"
 tokio = { workspace = true, features = ["rt-multi-thread", "time", "signal", "macros"] }
 anyhow.workspace = true
