@@ -20,6 +20,8 @@ items into the signed update file. -->
   chosen.
 - When a check finds other files under the names of a complete torrent, the torrent is paused and shows what was
   found. A few damaged pieces are repaired as before.
+- Files that qBittorrent saved with “_” in place of letters it could not read are found under those names in the
+  import from qBittorrent.
 
 ## 2.6.0 — 2026-12-22
 

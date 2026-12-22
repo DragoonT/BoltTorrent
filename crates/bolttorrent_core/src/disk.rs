@@ -1282,6 +1282,30 @@ pub(crate) fn is_sparse(meta: &std::fs::Metadata) -> bool {
     }
 }
 
+/// How a file of `length` lies under a name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Lies {
+    /// Not there, or of another size.
+    Not,
+    /// It has the size and parts nobody wrote: as a file only begun, though a copy on a drive that
+    /// saves room looks like that too.
+    WithHoles,
+    Whole,
+}
+
+pub(crate) fn lies(path: &Path, length: u64) -> Lies {
+    match std::fs::metadata(path) {
+        Ok(m) if m.is_file() && m.len() == length => {
+            if is_sparse(&m) && room_taken(path, length) < length {
+                Lies::WithHoles
+            } else {
+                Lies::Whole
+            }
+        }
+        _ => Lies::Not,
+    }
+}
+
 #[cfg(windows)]
 fn wide(path: &Path) -> Vec<u16> {
     use std::os::windows::ffi::OsStrExt;
