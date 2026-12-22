@@ -1378,9 +1378,10 @@ impl Render for ClassicView {
             self.walk = None;
             cx.notify();
         }
-        // A row menu whose torrent went away closes.
-        if self.row_menu.is_some() && f.all.is_empty() {
-            self.row_menu = None;
+        // A row menu whose torrent went away closes, and gives the keys back.
+        let row_gone = |h: &String| !f.all.iter().any(|t| t.info_hash == *h);
+        if (self.row_menu.as_ref()).is_some_and(|m| m.is_open() && m.row.as_ref().is_some_and(row_gone)) {
+            self.close_row_menu(window, cx);
         }
         if f.ready && !f.stats_open && !self.focus_taken {
             self.focus_taken = true;

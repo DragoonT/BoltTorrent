@@ -32,6 +32,8 @@ pub(super) struct Shown {
     corner: Anchor,
     /// What it belongs to (in the menu bar: which menu).
     pub tag: usize,
+    /// The torrent whose row it is the menu of.
+    pub row: Option<String>,
     presence: motion::Presence,
     open: bool,
     /// The keys moved last in it: it goes at once.
@@ -53,6 +55,7 @@ impl Shown {
             at,
             corner,
             tag,
+            row: None,
             // Opened with the keys it is simply there.
             presence: if by_keys {
                 motion::Presence::shown()

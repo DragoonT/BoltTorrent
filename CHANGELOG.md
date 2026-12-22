@@ -243,6 +243,7 @@ items into the signed update file. -->
 - When a .torrent can't be created, the reason is said in your language.
 - The list no longer shows through the area for dropped files.
 - The big figures of the Statistics window of its own are set as in the main window.
+- Classic: the menu of a torrent closes when that torrent leaves the list.
 - With thousands of torrents selected, the question before removing them opens at once.
 - Classic: a click on “#” sorts by the queue again. After another column it left the order of that column.
 - A .torrent or a link opened while the awards or the command palette is open shows its dialog on top. It opened

@@ -903,6 +903,7 @@ impl ClassicView {
         let Some(t) = m.torrent(&hash).cloned() else {
             return;
         };
+        let row = hash.clone();
         // The row's own network: in the merged list it may not be the open one.
         let mut entries = row_menu(&t, t.kind);
         // The pane says it all about this one already: its details can only go to a window.
@@ -966,6 +967,9 @@ impl ClassicView {
             menu.min_w(px(232.))
         });
         self.show_menu(menu, at, None, lines, pop::MENU, by_keys, window, cx);
+        if let Some(m) = &mut self.row_menu {
+            m.row = Some(row);
+        }
     }
 
     // ---- the columns' arrangement ------------------------------------------------------------

@@ -384,6 +384,28 @@ fn classics_queue_by_the_keys_and_past_the_edge(cx: &mut TestAppContext) {
     w.keys("escape");
 }
 
+/// A torrent gone while its menu is open takes the menu along, and the table has the keys.
+#[gpui_kit::test]
+fn a_menu_goes_with_its_torrent(cx: &mut TestAppContext) {
+    let mut w = classic(cx, Scenario::Plain, |_| ());
+    let names = w.names();
+    pick(&mut w, &names[1]);
+    w.keys("shift-f10");
+    w.frames(2);
+    assert!(w.drawn("row-menu"));
+    // Another one goes: the menu stays.
+    let other = w.named(&names[3]);
+    w.engine_says(move |all| all.retain(|t| t.info_hash != other));
+    assert!(w.drawn("row-menu"));
+    let gone = w.named(&names[1]);
+    w.engine_says(move |all| all.retain(|t| t.info_hash != gone));
+    w.frames(2);
+    assert!(!w.drawn("row-menu"));
+    let was = selected(&mut w);
+    w.keys("down");
+    assert!(was.is_some() && selected(&mut w) != was, "the arrows are the table's");
+}
+
 // ---- the rest -----------------------------------------------------------------------------------
 
 /// Five thousand picked: the question draws the names in sight, the last one too when it is
