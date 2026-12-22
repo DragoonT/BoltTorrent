@@ -82,6 +82,8 @@ impl Render for Bad {
             .child(row(30.).w(px(60.)).overflow_hidden().child(L("Cut at the side", "Обрезано сбоку")))
             .child(row(60.).w(px(60.)).truncate().child(L("Shortened words", "Сокращённые слова")))
             .child(row(90.).w(px(60.)).truncate().child("A name of a torrent"))
+            // One that begins like a text of the window's: it stays a name.
+            .child(row(90.).left(px(200.)).w(px(60.)).truncate().child("Cut at the end, 2024"))
             .child(row(120.).w(px(40.)).bg(grey).child(L("Wider than its box", "Шире своей рамки")))
             .child(row(150.).child(L("Under the next one", "Под следующим")))
             .child(row(152.).left(px(60.)).child("4 KB/s"))
