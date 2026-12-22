@@ -1268,7 +1268,7 @@ impl RssView {
             if direct {
                 crate::views::dialogs::quick::add_now(m, vec![source], cx);
             } else {
-                m.open_rss(false, cx);
+                // Over this window: closed, it gives the feeds back.
                 m.open_gate(
                     Some(Gate {
                         kind: Kind::Intake,
@@ -4290,11 +4290,11 @@ pub(crate) mod ui {
         let link = rss
             .read_with(cx, |r, _| r.items.first().map(|i| i.link.clone()))
             .expect("the demo has items");
-        // The add dialog on (the default): it opens with the link, the RSS window goes.
+        // The add dialog on (the default): it opens with the link, over the RSS window.
         ui.act(cx, |_, cx| {
             rss.update(cx, |r, cx| r.download(link.clone(), cx))
         });
-        assert!(model.read_with(cx, |m, _| m.gate.is_some() && !m.rss_open));
+        assert!(model.read_with(cx, |m, _| m.gate.is_some() && m.rss_open));
 
         // Off (Settings → Downloads): straight to Intake, the RSS window stays.
         ui.act(cx, |_, cx| {

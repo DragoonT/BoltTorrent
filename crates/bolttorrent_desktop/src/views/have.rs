@@ -8,6 +8,7 @@
 use std::{
     collections::HashMap,
     hash::{Hash as _, Hasher as _},
+    rc::Rc,
     sync::Arc,
 };
 
@@ -17,7 +18,7 @@ use crate::{
     api::{Snapshot, Source, StateName, Torrent},
     format::percent,
     i18n::L,
-    model::AppModel,
+    model::{AppModel, ToastAction},
 };
 
 /// What is known of an offer before it is fetched.
@@ -79,12 +80,12 @@ impl Have {
 
     /// The torrent of the list that is what is offered.
     pub fn find<'m>(&self, o: Offer, m: &'m AppModel) -> Option<&'m Torrent> {
-        let by_link = || m.added_links.get(o.link.trim()).cloned();
-        let hash = o
-            .hash
-            .map(str::to_ascii_lowercase)
-            .or_else(|| bolttorrent_services::link_hash(o.link))
-            .or_else(by_link);
+        // The link itself gave it in this run: nothing is surer.
+        let by_link = m.added_links.get(o.link.trim()).filter(|h| self.hashes.contains_key(*h));
+        let hash = by_link
+            .cloned()
+            .or_else(|| o.hash.map(str::to_ascii_lowercase))
+            .or_else(|| bolttorrent_services::link_hash(o.link));
         // Known by a hash that is not here: another torrent, whatever its name.
         let own = match &hash {
             Some(h) => self.hashes.get(h)?,
@@ -137,9 +138,28 @@ pub fn show(m: &mut AppModel, hash: String, cx: &mut Context<AppModel>) {
 /// A torrent was added from `source`: whatever offers the same link is in the list from now on
 /// (a link to a .torrent says nothing of the hash behind it). Kept until the app closes.
 pub fn added(m: &mut AppModel, source: &Source, hash: &str) {
-    if let Source::Url(link) | Source::Magnet(link) = source {
-        m.added_links.insert(link.trim().to_owned(), hash.to_ascii_lowercase());
+    let name = source.key().trim().to_owned();
+    let hash = hash.to_ascii_lowercase();
+    if let Some(offered) = m.fetched_links.remove(&name) {
+        m.added_links.insert(offered, hash.clone());
     }
+    m.added_links.insert(name, hash);
+}
+
+/// A search plugin fetched `source` for what was offered under `link`: once it is added, the offer
+/// is known by its own link.
+pub fn fetched(m: &mut AppModel, source: &Source, link: &str) {
+    m.fetched_links.insert(source.key().trim().to_owned(), link.trim().to_owned());
+}
+
+/// «Показать» for the note that a torrent was added, when it is added from Search or RSS: they
+/// stay open over the list.
+pub fn show_action(m: &AppModel, hash: &str) -> Option<ToastAction> {
+    let hash = hash.to_owned();
+    (m.search_open || m.rss_open).then(|| ToastAction {
+        label: L("Show", "Показать").to_owned(),
+        run: Rc::new(move |m: &mut AppModel, cx: &mut Context<AppModel>| show(m, hash.clone(), cx)),
+    })
 }
 
 /// Changes with what `follow` reads of the list.

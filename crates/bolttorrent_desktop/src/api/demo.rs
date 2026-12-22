@@ -3369,7 +3369,8 @@ impl State {
             .filter(|(t, ..)| q.iter().all(|w| t.to_lowercase().contains(w.as_str())));
         for (i, (title, size, seeders, leechers)) in matching.enumerate() {
             // A torrent of the list is found under its own hash.
-            let own = self.torrents.iter().find(|t| title.starts_with(&t.t.original_name));
+            let named = |t: &&MockTorrent| t.t.original_name.len() > 5 && title.starts_with(&t.t.original_name);
+            let own = self.torrents.iter().find(named);
             let hash = match own.map(|t| t.t.info_hash.clone()) {
                 Some(h) => h,
                 None => make_hash(&mut self.r, &mut self.hash_n),

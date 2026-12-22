@@ -877,9 +877,9 @@ impl GateView {
                 if same_gate {
                     m.open_gate(None, cx);
                     m.set_mode(kind, cx);
-                    m.select(Some(hash), cx);
+                    m.select(Some(hash.clone()), cx);
                 }
-                m.toast(text, ToastTone::Ok, None, None, cx);
+                m.toast(text, ToastTone::Ok, None, crate::views::have::show_action(m, &hash), cx);
             });
         })
         .detach();

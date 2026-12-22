@@ -612,6 +612,8 @@ pub struct AppModel {
     pub search_words: Option<String>,
     /// Links added in this run and the torrents they gave (`views::have`).
     pub added_links: HashMap<String, String>,
+    /// What a search plugin fetched and the link it was offered under.
+    pub fetched_links: HashMap<String, String>,
     pub create_open: bool,
     /// The file or folder the create dialog opens with (dropped on «Раздать свои файлы»), taken
     /// by it once.
@@ -801,6 +803,7 @@ impl AppModel {
             search_query: String::new(),
             search_words: None,
             added_links: HashMap::new(),
+            fetched_links: HashMap::new(),
             create_open: false,
             create_path: None,
             details_called: 0,
@@ -2505,7 +2508,12 @@ impl AppModel {
     /// Ported dialogs that handle Esc themselves never get here.
     pub fn close_top_dialog(&mut self, cx: &mut Context<Self>) -> bool {
         let links = self.links.is_some();
-        // A question lies over every dialog: it goes first, unanswered.
+        // A question lies over every dialog: it goes first, unanswered. The add dialog lies over
+        // the ones it can open from.
+        if self.gate.is_some() && self.win.confirm.is_none() && !self.palette_open && !self.achievements_open {
+            self.open_gate(None, cx);
+            return true;
+        }
         if self.win.confirm.take().is_some()
             || std::mem::take(&mut self.palette_open)
             || self.removing.take().is_some()

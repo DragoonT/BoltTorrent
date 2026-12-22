@@ -71,8 +71,9 @@ pub fn add_now(m: &mut AppModel, sources: Vec<Source>, cx: &mut Context<AppModel
             let _ = this.update(cx, |m, cx| match result {
                 Ok((name, hash, here)) => {
                     crate::views::have::added(m, &from, &hash);
+                    let show = crate::views::have::show_action(m, &hash);
                     m.show_added(hash, cx);
-                    m.toast(added_text(&name, here), ToastTone::Ok, None, None, cx);
+                    m.toast(added_text(&name, here), ToastTone::Ok, None, show, cx);
                 }
                 Err(e) => m.failed(L("Couldn't add the torrent", "Не удалось добавить"), &e, cx),
             });

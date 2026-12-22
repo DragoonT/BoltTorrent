@@ -16,13 +16,23 @@ items into the signed update file. -->
 - Search works from the first minute. With no source of your own it looks in the Internet Archive for old films,
   music, books and programs. Python and Jackett are not needed for that. Once you add a source of your own, the
   Archive steps back.
+- Search says what you already have. Such a result reads “In the list” or “Downloading · 42 %”, and pressing it shows
+  the torrent.
 
 ### Easier
 
 - A slow search source no longer holds back the others. Results appear as each one answers, and the window names those
   it still waits for.
+- Search is calm: name, size and seeds stand out, and each row has one quiet button that speaks up under the pointer.
+  The exact filters are behind “Filters”, and the footer says who answered and who did not.
+- Search works from the keyboard: arrows walk the results, Enter downloads, Ctrl+Enter downloads without questions,
+  Shift+F10 or the right button opens a menu, Ctrl+F goes back to the box.
+- The add dialog opens over Search and RSS and gives them back: look at the files, change your mind, and the results
+  are still there.
 
 ### Fixed
+
+- Searching for the same words again no longer opens a second equal tab.
 
 ## 2.6.0
 

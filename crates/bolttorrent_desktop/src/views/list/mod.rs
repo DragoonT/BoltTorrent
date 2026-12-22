@@ -63,7 +63,8 @@ use ui::{Variant, button, icon, icon_button, quiet_icon, seg_button, select_box,
 
 const LIST: &str = "TorrentList";
 const SEARCH: &str = "TorrentSearch";
-const MENU: &str = "TorrentMenu";
+/// The keys of a menu (`views::popup` too).
+pub(crate) const MENU: &str = "TorrentMenu";
 
 actions!(
     bolttorrent_list,

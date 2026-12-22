@@ -334,6 +334,31 @@ impl Lines {
                 }
             })
     }
+
+    /// Scrolls the least that brings row `i` in sight (`key`, `guess`: as for `part`).
+    pub fn reveal(&self, scroll: &ScrollHandle, i: usize, guess: f32, key: impl Fn(usize) -> u64) {
+        let m = self.0.borrow();
+        let usual = m.usual.unwrap_or(guess);
+        let high = |i: usize| m.odd.get(&key(i)).copied().unwrap_or(usual);
+        // Every row above is as high as most, but for the few that were seen to differ.
+        let top = m.top + if m.odd.is_empty() { i as f32 * usual } else { (0..i).map(high).sum() };
+        let bottom = top + high(i);
+        let viewport = scroll.bounds().size.height.as_f32().max(high(i));
+        let mut offset = scroll.offset();
+        offset.y = px(-(-offset.y.as_f32()).clamp((bottom - viewport).max(0.), top));
+        scroll.set_offset(offset);
+    }
+
+    /// Under the start of row `i` as it is drawn now: where its menu opens from the keyboard.
+    pub fn under(&self, scroll: &ScrollHandle, i: usize, guess: f32, key: impl Fn(usize) -> u64) -> Point<Pixels> {
+        let m = self.0.borrow();
+        let usual = m.usual.unwrap_or(guess);
+        let high = |i: usize| m.odd.get(&key(i)).copied().unwrap_or(usual);
+        let bottom: f32 = m.top + (0..=i).map(high).sum::<f32>();
+        let b = scroll.bounds();
+        let y = b.top() + scroll.offset().y + px(bottom);
+        point(b.left() + px(40.), y.max(b.top()).min(b.bottom()))
+    }
 }
 
 #[cfg(test)]
