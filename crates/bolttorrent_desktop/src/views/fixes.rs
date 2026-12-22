@@ -1182,16 +1182,20 @@ impl FixesView {
 
     // ---- drawing -----------------------------------------------------------------------------
 
+    /// `first`: of the first trouble with a main way out. Its button is the bright one; the
+    /// others' are plain, or five of them would shout at once.
     fn button(
         &self,
         i: usize,
         j: usize,
         b: &FixAct,
+        first: bool,
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let clear = gpui_kit::transparent_black();
-        let (bg, fg, hover) = match b.tone {
+        let tone = if b.tone == Tone::Main && !first { Tone::Plain } else { b.tone };
+        let (bg, fg, hover) = match tone {
             Tone::Main => (
                 p.k,
                 p.k_ink,
@@ -1229,7 +1233,7 @@ impl FixesView {
             .whitespace_nowrap()
             .bg(bg)
             .text_color(fg)
-            .when(b.tone == Tone::Quiet, |d| {
+            .when(tone == Tone::Quiet, |d| {
                 d.border_1().border_color(p.line_2)
             })
             .cursor_pointer()
@@ -1245,7 +1249,15 @@ impl FixesView {
             .into_any_element()
     }
 
-    fn line(&self, i: usize, x: &Fix, last: bool, p: &Palette, cx: &mut Context<Self>) -> Div {
+    fn line(
+        &self,
+        i: usize,
+        x: &Fix,
+        (first, last): (bool, bool),
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let row = SharedString::from(format!("fix-row-{i}"));
         let tone = if x.red { p.red } else { p.amber };
         let words = div()
             .id(SharedString::from(format!("fix-line-{i}")))
@@ -1297,7 +1309,7 @@ impl FixesView {
             x.acts
                 .iter()
                 .enumerate()
-                .map(|(j, b)| self.button(i, j, b, p, cx))
+                .map(|(j, b)| self.button(i, j, b, first, p, cx))
                 .collect::<Vec<_>>(),
         );
         let aside = div()
@@ -1307,8 +1319,9 @@ impl FixesView {
             .items_end()
             .gap(px(1.))
             .children(when)
-            .child(self.hide_button(i, x, p, cx));
+            .child(self.hide_button(i, x, row.clone(), p, cx));
         div()
+            .group(row)
             .flex()
             .items_start()
             .gap(px(11.))
@@ -1342,12 +1355,22 @@ impl FixesView {
             )
     }
 
-    /// «Скрыть» at the end of a line's buttons: plain words, the quietest thing there.
-    fn hide_button(&self, i: usize, x: &Fix, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+    /// «Скрыть» under the time of a line: it shows with the pointer over the line, and with Tab.
+    fn hide_button(
+        &self,
+        i: usize,
+        x: &Fix,
+        row: SharedString,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let mute = x.mute.clone();
         quiet_word(format!("fix-hide-{i}"), "eye-off", L("Hide", "Скрыть"), p)
             .h(px(24.))
             .mr(px(-8.))
+            .opacity(0.)
+            .group_hover(row, |s| s.opacity(1.))
+            .focus(|s| s.opacity(1.))
             .tooltip(tip(if for_good(&x.mute) {
                 L(
                     "Stop counting this tracker as a problem",
@@ -1438,6 +1461,7 @@ impl FixesView {
             L("Air · VPN seeding", "Эфир · раздача через VPN"),
             L("Regular network", "Обычная сеть"),
         ];
+        let loud = loudest(list);
         let mut body = div().flex().flex_col();
         for (net, name) in [Kind::Air, Kind::Intake].into_iter().zip(names) {
             let n = list.iter().filter(|x| x.net == net).count();
@@ -1462,7 +1486,7 @@ impl FixesView {
             });
             let of_net = list.iter().enumerate().filter(|(_, x)| x.net == net);
             for (k, (i, x)) in of_net.enumerate() {
-                body = body.child(self.line(i, x, k + 1 == n, p, cx));
+                body = body.child(self.line(i, x, (loud == Some(i), k + 1 == n), p, cx));
             }
         }
         let foot = self.hidden_part(hidden, p, cx);
@@ -1563,6 +1587,11 @@ impl FixesView {
             })
             .when(leaving, |d| d.child(inert_cover("fixes")))
     }
+}
+
+/// The trouble whose button is the bright one: the first with a main way out.
+fn loudest(list: &[Fix]) -> Option<usize> {
+    list.iter().position(|x| x.acts.iter().any(|a| a.tone == Tone::Main))
 }
 
 /// A button that is only an icon and a word: it lights under the pointer.
@@ -2040,6 +2069,24 @@ mod tests {
             keys(&read(&s, &[], false)),
             ["torrent-a", "tracker-Air-dead.example", "torrent-i"]
         );
+    }
+
+    /// Of all the buttons in the list one is bright.
+    #[test]
+    fn the_first_way_out_is_the_bright_one() {
+        let list = read(
+            &snap(vec![
+                broken("a", Kind::Intake, "The files do not match the torrent: verified 1 of 2 bytes"),
+                broken("b", Kind::Intake, "The files do not match the torrent: verified 1 of 2 bytes"),
+            ]),
+            &[],
+            false,
+        );
+        assert_eq!((list.len(), loudest(&list)), (2, Some(0)));
+        let mut quiet = list;
+        quiet[0].acts.retain(|a| a.tone != Tone::Main);
+        assert_eq!(loudest(&quiet), Some(1), "one without a main way out leaves it to the next");
+        assert_eq!(loudest(&[]), None);
     }
 
     #[test]

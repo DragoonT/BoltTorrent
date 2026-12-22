@@ -47,6 +47,7 @@ items into the signed update file. -->
 - The log opens on events by the day. Show only downloading, seeding or problems, or one torrent; click an
   entry to open its torrent. What happened several times in a day is one line, and so is a tracker that failed
   for several torrents. “Clear all” is no longer the loudest button there.
+- What to fix: only the first way out is a bright button, and “Hide” shows under the pointer.
 
 ### Fixed
 
