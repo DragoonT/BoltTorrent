@@ -148,7 +148,7 @@ const STOPS = {
     partial_files: ["Not all files", "Only part of its files is in its folder. Choose in BoltTorrent whether to download the rest there"],
   },
   ru: {
-    limit: ["Лимит достигнут"],
+    limit: ["Предел достигнут"],
     user: ["Пауза", "Поставлен на паузу вручную или добавлен на паузе"],
     pause_all: ["Всё на паузе", "На паузе вместе с остальными"],
     session: ["Сессия на паузе", "На паузе вся сессия. Продолжится вместе с ней"],
@@ -165,7 +165,7 @@ const LIMITS = {
   ru: {
     ratio: (a, b) => `рейтинг ${a} из ${b}`, time: (a, b) => `раздавался ${a} из ${b}`,
     idle: (d) => `ничего не отдавал ${d}`, from: (c) => `из категории «${c}»`,
-    changed: "Лимит, на котором он остановился, с тех пор изменился",
+    changed: "Предел, на котором он остановился, с тех пор изменился",
   },
 };
 

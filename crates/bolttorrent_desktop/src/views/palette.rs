@@ -334,7 +334,7 @@ pub(crate) fn selection_commands(t: &Torrent, many: bool) -> Vec<Command<RowAct>
         (
             "square-pen",
             L("Category, tags, limits…", "Категория, метки, пределы…").to_owned(),
-            "category tags limits edit speed options категория метки пределы скорость параметры опции",
+            "category tags limits edit speed options категория метки пределы лимит лимиты скорость параметры опции",
             Some("Alt+Enter"),
             RowAct::Edit,
         ),

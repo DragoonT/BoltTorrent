@@ -343,7 +343,7 @@ pub fn stop_hint(t: &RemoteTorrent) -> Option<String> {
             } else if t.stop_reason.is_empty() {
                 l2(
                     format!("It has reached its share limit: {}.", facts.join(", ")),
-                    format!("Лимит раздачи достигнут: {}.", facts.join(", ")),
+                    format!("Предел раздачи достигнут: {}.", facts.join(", ")),
                 )
             } else {
                 stops::limit_hint(&facts.join(", "))

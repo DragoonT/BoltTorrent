@@ -268,7 +268,7 @@ fn the_question_says_what_would_happen() {
     assert!(say(&[&plain, &t], 0).1.contains("leave the list"));
     set_lang(Lang::Ru);
     let (title, text, ..) = say(&[&plain], 0);
-    assert_eq!(title, "Раздавать без лимита?");
+    assert_eq!(title, "Раздавать без предела?");
     assert_eq!(
         text,
         "Предел достигнут: рейтинг 3,00 из 3,00. С этим пределом раздача сразу снова остановится. Без предела она идёт, пока вы её не остановите."

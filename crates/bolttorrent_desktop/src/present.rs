@@ -1534,11 +1534,11 @@ pub fn event_words(kind: EventKind, text: &str) -> String {
 fn share_limit_ru(text: &str) -> String {
     // In the words of the state it leaves the torrent in (issue #39).
     let limit = if text.starts_with("Seeding time") {
-        "Лимит достигнут: время раздачи"
+        "Предел достигнут: время раздачи"
     } else if text.starts_with("Inactive") {
-        "Лимит достигнут: время без отдачи"
+        "Предел достигнут: время без отдачи"
     } else {
-        "Лимит достигнут: рейтинг"
+        "Предел достигнут: рейтинг"
     };
     let done = if text.ends_with("removing with files") {
         " · убрано вместе с файлами"

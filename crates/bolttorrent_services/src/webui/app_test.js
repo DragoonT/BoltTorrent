@@ -430,7 +430,7 @@ const checks = {
     assert.deepEqual(en.raised, ["Limit reached", "The limit it stopped at has changed since"]);
     assert.deepEqual(en.older, ["Stopped", ""]);
     const { p, said: ru } = await read("ru");
-    assert.deepEqual(ru.limit, ["Лимит достигнут", "Рейтинг 3,00 из 3,00 (из категории «films»), раздавался 7 д 0 ч из 7 д 0 ч"]);
+    assert.deepEqual(ru.limit, ["Предел достигнут", "Рейтинг 3,00 из 3,00 (из категории «films»), раздавался 7 д 0 ч из 7 д 0 ч"]);
     for (const said of [en, ru]) {
       const words = ["limit", "user", "pause_all", "session", "low_disk", "partial_files", "older"].map((k) => said[k][0]);
       assert.equal(new Set(words).size, words.length, words.join("|"));

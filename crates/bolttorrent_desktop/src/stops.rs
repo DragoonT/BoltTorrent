@@ -64,7 +64,7 @@ impl Stop {
             Stop::Session => L("Session paused", "Сессия на паузе"),
             Stop::LowDisk => L("Low disk space", "Мало места"),
             Stop::PartFound => L("Not all files", "Не все файлы"),
-            Stop::Limit => L("Limit reached", "Лимит достигнут"),
+            Stop::Limit => L("Limit reached", "Предел достигнут"),
         }
     }
 
@@ -76,7 +76,7 @@ impl Stop {
             Stop::Session => L("session paused", "сессия на паузе"),
             Stop::LowDisk => L("low disk space", "мало места"),
             Stop::PartFound => L("not all files", "не все файлы"),
-            Stop::Limit => L("limit reached", "лимит достигнут"),
+            Stop::Limit => L("limit reached", "предел достигнут"),
         }
     }
 
@@ -139,7 +139,7 @@ impl Stop {
             ),
             Stop::Limit => L(
                 "Seeding stopped at its share limit.",
-                "Раздача остановлена на своём лимите.",
+                "Раздача дошла до своего предела и остановлена.",
             ),
         }
     }
@@ -153,7 +153,7 @@ fn l2(en: String, ru: String) -> String {
 }
 
 fn changed_since() -> String {
-    L("the limit has changed since", "лимит с тех пор изменился").to_owned()
+    L("the limit has changed since", "предел с тех пор изменился").to_owned()
 }
 
 /// The share limits a torrent has reached, each with its numbers and the category it comes from:
@@ -210,7 +210,7 @@ pub fn seeded_fact(secs: u64, limit_mins: u64) -> String {
 pub fn limit_hint(facts: &str) -> String {
     l2(
         format!("Seeding stopped at its limit: {facts}."),
-        format!("Раздача остановлена на своём лимите: {facts}."),
+        format!("Раздача дошла до своего предела и остановлена: {facts}."),
     )
 }
 
@@ -249,7 +249,7 @@ pub fn hint(t: &Torrent) -> Option<String> {
             Some(facts) => limit_hint(&facts),
             None => L(
                 "Seeding stopped at a limit that has changed since. You can resume it.",
-                "Раздача остановилась на лимите, который с тех пор изменился. Её можно продолжить.",
+                "Предел, на котором раздача остановилась, с тех пор изменился. Её можно продолжить.",
             )
             .to_owned(),
         },
@@ -312,7 +312,7 @@ pub fn ask(
 pub fn left_text(n: usize) -> String {
     l2(
         format!("Past their share limit and left stopped: {n}. Resume them in the window to seed without a limit"),
-        format!("Достигли лимита и остались остановленными: {n}. Чтобы раздавать их без лимита, продолжите их в окне"),
+        format!("Дошли до предела и остались остановленными: {n}. Чтобы раздавать их без предела, продолжите их в окне"),
     )
 }
 
@@ -346,7 +346,7 @@ fn question(list: &[&Torrent], started: usize, run: ToastRun, limits: ToastRun) 
             };
             let mut text = l2(
                 format!("Torrents past their limits: {n}. Resumed with those limits, they {then}. Without limits they seed until you stop them."),
-                format!("Раздач, достигших лимита: {n}. С этими лимитами они {then}. Без лимитов они идут, пока вы их не остановите."),
+                format!("Раздач, дошедших до предела: {n}. С этими пределами они {then}. Без пределов они идут, пока вы их не остановите."),
             );
             if started > 0 {
                 text += &l2(
@@ -361,9 +361,9 @@ fn question(list: &[&Torrent], started: usize, run: ToastRun, limits: ToastRun) 
     Confirm {
         about: list.first().filter(|_| !many).map(|t| t.name.clone()),
         title: if many {
-            L("Seed without limits?", "Раздавать без лимитов?")
+            L("Seed without limits?", "Раздавать без пределов?")
         } else {
-            L("Seed without a limit?", "Раздавать без лимита?")
+            L("Seed without a limit?", "Раздавать без предела?")
         }
         .to_owned(),
         text,
@@ -373,9 +373,9 @@ fn question(list: &[&Torrent], started: usize, run: ToastRun, limits: ToastRun) 
         run,
         other: Some((
             if many {
-                L("Change limits…", "Изменить лимиты…")
+                L("Change limits…", "Изменить пределы…")
             } else {
-                L("Change the limit…", "Изменить лимит…")
+                L("Change the limit…", "Изменить предел…")
             }
             .to_owned(),
             limits,
