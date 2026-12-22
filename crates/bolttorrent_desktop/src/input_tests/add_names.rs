@@ -15,10 +15,10 @@ use crate::{
 };
 
 /// A folder of the test's own, gone with it.
-struct Temp(PathBuf);
+pub(super) struct Temp(pub(super) PathBuf);
 
 impl Temp {
-    fn new(name: &str) -> Self {
+    pub(super) fn new(name: &str) -> Self {
         let dir = std::env::temp_dir().join(format!("bolt-names-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -27,7 +27,7 @@ impl Temp {
 
     /// A .torrent called `name` with `files` ("Sample/a.mkv" and its size); one without a path is
     /// a torrent of a single file.
-    fn torrent(&self, name: &str, files: &[(&str, u64)]) -> Source {
+    pub(super) fn torrent(&self, name: &str, files: &[(&str, u64)]) -> Source {
         let text = |s: &str| [format!("{}:", s.len()).as_bytes(), s.as_bytes()].concat();
         let mut bytes = b"d4:infod".to_vec();
         match files {
@@ -54,7 +54,7 @@ impl Temp {
         Source::File(path.display().to_string())
     }
 
-    fn film(&self) -> Source {
+    pub(super) fn film(&self) -> Source {
         self.torrent("Film.2026", &FILM)
     }
 }
@@ -69,7 +69,7 @@ const FILM: [(&str, u64); 3] = [("Sample/film-sample.mkv", 7), ("film.mkv", 900)
 
 impl Win {
     /// The add dialog with the files of `source` in it.
-    fn add_dialog(&mut self, kind: Kind, source: Source, line: &'static str) {
+    pub(super) fn add_dialog(&mut self, kind: Kind, source: Source, line: &'static str) {
         // Room for the whole list over the buttons; a box tells of a click elsewhere only in the
         // window in front.
         self.cx.simulate_resize(gpui_kit::size(px(1200.), px(1100.)));
@@ -80,11 +80,11 @@ impl Win {
         self.tick_until("the files are listed", |w| w.drawn(line));
     }
 
-    fn here(&mut self, selector: &str) -> bool {
+    pub(super) fn here(&mut self, selector: &str) -> bool {
         bounds(self, selector.to_owned()).is_some()
     }
 
-    fn click_on(&mut self, selector: &str) {
+    pub(super) fn click_on(&mut self, selector: &str) {
         let at = bounds(self, selector.to_owned())
             .unwrap_or_else(|| panic!("nothing drawn as {selector}"))
             .center();
@@ -92,7 +92,7 @@ impl Win {
         self.frames(2);
     }
 
-    fn right_click_on(&mut self, selector: &str) {
+    pub(super) fn right_click_on(&mut self, selector: &str) {
         let at = bounds(self, selector.to_owned()).expect("the line is drawn").center();
         self.cx.simulate_mouse_move(at, None, Modifiers::none());
         self.cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
@@ -101,20 +101,20 @@ impl Win {
     }
 
     /// The name in the box of the line being renamed: the caret must be in it.
-    fn typed_name(&mut self) -> String {
+    pub(super) fn typed_name(&mut self) -> String {
         assert!(self.drawn("g-name-box"), "a name is being changed");
         let b = self.box_in_focus().expect("the caret is in the name's box");
         b.value(&mut self.cx)
     }
 
     /// Adds what the dialog shows and gives the paths of its files in the list.
-    fn added(&mut self, name: &str) -> Vec<String> {
+    pub(super) fn added(&mut self, name: &str) -> Vec<String> {
         self.click_at("g-start");
         self.wait(|m| m.gate.is_none());
         self.files_of(name)
     }
 
-    fn files_of(&mut self, name: &str) -> Vec<String> {
+    pub(super) fn files_of(&mut self, name: &str) -> Vec<String> {
         let hash = self.read(|m| {
             let all = &m.snap.as_ref().unwrap().torrents;
             all.iter().find(|t| t.original_name == name).map(|t| t.info_hash.clone())

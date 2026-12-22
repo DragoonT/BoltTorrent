@@ -121,6 +121,15 @@ impl Names {
         self.files.chosen().clone()
     }
 
+    /// The box a name is being changed in.
+    pub(super) fn input(&self) -> Option<&Entity<InputState>> {
+        self.editing.as_ref().map(|e| &e.input)
+    }
+
+    pub(super) fn menu_open(&self) -> bool {
+        self.menu.is_some()
+    }
+
     /// The box holds a name that cannot be: nothing starts before it is put right.
     pub(super) fn refused(&self) -> bool {
         self.editing.as_ref().is_some_and(|e| e.error.is_some())

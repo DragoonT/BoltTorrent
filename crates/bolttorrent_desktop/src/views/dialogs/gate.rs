@@ -13,8 +13,8 @@ use std::{
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
     AnyElement, App, AppContext as _, AsyncApp, Context, Div, Entity, Focusable as _, FontWeight,
-    InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions, Render,
-    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
+    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, PathPromptOptions,
+    Render, ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
     WeakEntity, Window, div, prelude::FluentBuilder as _, px,
 };
 
@@ -883,6 +883,28 @@ impl GateView {
             });
         })
         .detach();
+    }
+
+    /// Whether this key is the Enter that downloads: opened and Enter, whatever was ticked with the
+    /// mouse meanwhile. Who walks with Tab presses the control the walk has reached, a box keeps its
+    /// own Enter, and one still held since it opened the link or the file starts nothing.
+    fn enters(&self, e: &KeyDownEvent, window: &Window, cx: &App) -> bool {
+        let k = &e.keystroke;
+        k.key == "enter"
+            && !k.modifiers.modified()
+            && !e.is_held
+            && (!theme::walking() || self.focus.handle.is_focused(window))
+            && !self.typing(window, cx)
+            && self.menus.open.is_none()
+            && !self.names.menu_open()
+    }
+
+    /// The caret is in one of the dialog's boxes.
+    fn typing(&self, window: &Window, cx: &App) -> bool {
+        let inputs = self.inputs.iter().flat_map(|i| [&i.link, &i.mask, &i.root]);
+        inputs
+            .chain(self.names.input())
+            .any(|i| i.focus_handle(cx).contains_focused(window, cx))
     }
 
     // ---- drawing ------------------------------------------------------------------------------
@@ -2298,7 +2320,7 @@ impl Render for GateView {
             f
         });
 
-        dialog(
+        let card = dialog(
             Frame {
                 id: "gate",
                 width: 640.,
@@ -2314,7 +2336,22 @@ impl Render for GateView {
             window,
             cx,
             Rc::new(|this: &mut Self, window, cx| this.close(window, cx)),
-        )
+        );
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .when(ready && gate.is_some(), |d| {
+                d.capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                    if this.enters(e, window, cx) {
+                        cx.stop_propagation();
+                        this.start(cx);
+                    }
+                }))
+            })
+            .child(card)
+            .into_any_element()
     }
 }
 

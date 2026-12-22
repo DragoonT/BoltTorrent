@@ -193,6 +193,8 @@ items into the signed update file. -->
   torrent, the list and the window, on one screen. Any key closes it, and a shortcut you have just read
   works at once.
 - A filter or a search that hides the selected torrent no longer leaves the right column empty for a second.
+- Enter in the add dialog starts the download. It used to do nothing, and the keyboard had to walk to “Download” with
+  Tab.
 
 ## 2.6.0 — 2026-12-22
 
