@@ -24,7 +24,7 @@ use crate::{
     format::{clock, day},
     i18n::{L, Lang, lang},
     model::{AppModel, SettingsSection, ToastAction, ToastTone},
-    present::{EventTone, event_text, event_tone},
+    present::{EventTone, event_icon, event_text, event_tone},
     theme::{self, Palette, glyph},
     views::dialogs::{
         Btn, DialogFocus, Frame, Shown, Size, btn, dialog, glyph_el, scroll_thumb, svg_btn, tip,
@@ -176,6 +176,18 @@ pub struct LogsView {
 
 /// The newest lines drawn at first, and how many more each «Show earlier» adds.
 const LOG_PAGE: usize = 300;
+
+/// The colour and the sign of an event, here and in the journal beside the list.
+pub(crate) fn event_sign(e: &EngineEvent, p: &Palette) -> (Hsla, &'static str) {
+    let c = match event_tone(e) {
+        EventTone::Red => p.red,
+        EventTone::Amber => p.amber,
+        EventTone::Green => p.green,
+        EventTone::Blue => p.blue,
+        EventTone::Gray => p.text_3,
+    };
+    (c, event_icon(e.kind))
+}
 
 impl LogsView {
     pub fn new(model: Entity<AppModel>, cx: &mut Context<Self>) -> Self {
@@ -402,13 +414,7 @@ impl LogsView {
         cx: &mut Context<Self>,
     ) -> gpui_kit::Div {
         let e = entry.newest();
-        let (c, svg) = match event_tone(e) {
-            EventTone::Red => (p.red, "triangle-alert"),
-            EventTone::Amber => (p.amber, "triangle-alert"),
-            EventTone::Green => (p.green, "circle-check"),
-            EventTone::Blue => (p.blue, "circle-arrow-down"),
-            EventTone::Gray => (p.text_3, "info"),
-        };
+        let (c, svg) = event_sign(e, p);
         let tab = match e.scope {
             Some(Kind::Air) => L("Air", "Эфир"),
             Some(Kind::Intake) => L("Downloads", "Загрузки"),
@@ -645,13 +651,13 @@ impl LogsView {
                 model.update(cx, |m, cx| {
                     let question = Confirm {
                         title: question.into(),
+                        about: None,
                         text: L(
                             "The entries leave the journals but are not deleted: the charts, Health and Awards go on counting them.",
                             "Записи уйдут из журналов, но не удалятся: графики, «Здоровье» и «Награды» по-прежнему их учитывают.",
                         )
                         .into(),
                         ok: L("Clear", "Очистить").into(),
-                        about: None,
                         danger: true,
                         other: None,
                         run: Rc::new(move |m: &mut AppModel, cx: &mut Context<AppModel>| {

@@ -1576,6 +1576,24 @@ pub enum EventTone {
     Amber,
 }
 
+/// The sign of an event, one for each kind: in the log, in the journal beside the list and in the
+/// torrent's own.
+pub fn event_icon(kind: EventKind) -> &'static str {
+    match kind {
+        EventKind::Added => "circle-plus",
+        EventKind::DownloadDone => "package-check",
+        EventKind::CheckDone => "badge-check",
+        EventKind::Removed => "trash",
+        EventKind::FirstCopy | EventKind::Copies => "flag",
+        EventKind::Upload => "upload",
+        EventKind::RatioReached => "medal",
+        EventKind::AdapterLost => "unplug",
+        EventKind::AdapterBack => "plug",
+        EventKind::TrackerError => "server-off",
+        EventKind::PortFallback | EventKind::TorrentError | EventKind::SessionError => "circle-alert",
+    }
+}
+
 pub fn event_tone(e: &EngineEvent) -> EventTone {
     match e.kind {
         EventKind::AdapterLost | EventKind::TorrentError | EventKind::SessionError => {

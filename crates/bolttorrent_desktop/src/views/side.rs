@@ -15,7 +15,7 @@ use crate::theme::KeyStop as _;
 use std::time::UNIX_EPOCH;
 
 use gpui_kit::{
-    AnyElement, App, AppContext as _, BoxShadow, Context, Div, Entity, FontWeight, HighlightStyle,
+    AnyElement, App, AppContext as _, BoxShadow, Context, Div, Entity, FontWeight, HighlightStyle, Hsla,
     InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render, ScrollHandle,
     SharedString, StatefulInteractiveElement as _, Styled as _, StyledText, Window, div, point, prelude::FluentBuilder as _, px, rgba,
 };
@@ -25,9 +25,9 @@ use crate::{
     format::{ago, bytes, journal_time, ratio, speed},
     i18n::{L, Lang, lang},
     model::{AppModel, SettingsSection},
-    present::{EventTone, content_glyph, event_for, event_text, event_tone},
+    present::{content_glyph, event_for, event_text},
     theme::{self, Palette, glyph},
-    views::{heatmap::HeatmapView, tablo::anim},
+    views::{dialogs::logs::event_sign, heatmap::HeatmapView, tablo::anim},
 };
 
 /// The journal shows the latest this many events.
@@ -231,7 +231,7 @@ fn now_unix() -> u64 {
 
 struct JournalRow {
     at_unix: u64,
-    tone: EventTone,
+    sign: (Hsla, &'static str),
     name: Option<String>,
     text: String,
     /// The engine's own words, for the tooltip.
@@ -251,7 +251,7 @@ impl SideView {
             .take(JOURNAL_MAX)
             .map(|e| JournalRow {
                 at_unix: e.at_unix,
-                tone: event_tone(e),
+                sign: event_sign(e, p),
                 name: e.name.clone(),
                 text: event_text(e),
                 raw: e.text.clone(),
@@ -318,14 +318,8 @@ impl SideView {
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let (dot, dot_svg) = match r.tone {
-            EventTone::Red => (p.red, "triangle-alert"),
-            EventTone::Amber => (p.amber, "triangle-alert"),
-            EventTone::Green => (p.green, "circle-check"),
-            EventTone::Blue => (p.blue, "info"),
-            EventTone::Gray => (p.gray, "info"),
-        };
-        // "<b>Name</b> — text", wrapping as one paragraph.
+        let (dot, dot_svg) = r.sign;
+        // The name, bold, and what happened, wrapping as one paragraph.
         let mut line = String::new();
         let mut highlights = Vec::new();
         if let Some(n) = &r.name {
@@ -338,7 +332,7 @@ impl SideView {
                     ..Default::default()
                 },
             ));
-            line.push_str(" — ");
+            line.push_str(" \u{a0}");
         }
         line.push_str(&r.text);
         let text = StyledText::new(line).with_highlights(highlights);

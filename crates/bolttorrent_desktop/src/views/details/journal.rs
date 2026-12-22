@@ -23,7 +23,7 @@ use crate::{
     miles::Rank,
     model::AppModel,
     prefs::{JournalCleared, JournalKey},
-    present::{copies_given, event_text},
+    present::{copies_given, event_icon, event_text},
     theme::{self, Palette},
     views::{
         dialogs::clear_row,
@@ -124,7 +124,7 @@ pub fn entries(t: &Torrent, events: &[EngineEvent]) -> Vec<Entry> {
     }
     out.push(entry(
         t.added_unix,
-        "circle-plus",
+        event_icon(EventKind::Added),
         match t.kind {
             Kind::Air => L("Added to Air (VPN seeding)", "Добавлена в Эфир (раздачу через VPN)"),
             Kind::Intake => L("Added", "Добавлена"),
@@ -147,23 +147,20 @@ pub fn entries(t: &Torrent, events: &[EngineEvent]) -> Vec<Entry> {
         if !(ours || adapter) {
             continue;
         }
-        let (icon, mark) = match e.kind {
+        let mark = match e.kind {
             // From the torrent itself, above.
             EventKind::Copies | EventKind::FirstCopy | EventKind::Added | EventKind::Removed => {
                 continue;
             }
-            EventKind::Upload => ("upload", Mark::Plain),
-            EventKind::AdapterLost => ("unplug", Mark::Warn),
-            EventKind::AdapterBack => ("plug", Mark::Plain),
-            EventKind::TrackerError => ("server-off", Mark::Warn),
-            EventKind::CheckDone => ("badge-check", Mark::Plain),
+            EventKind::Upload | EventKind::AdapterBack | EventKind::CheckDone => Mark::Plain,
+            EventKind::AdapterLost | EventKind::TrackerError => Mark::Warn,
             EventKind::DownloadDone => {
                 // Cleared in Events too: «Скачана» of the torrent below does not stand in.
                 done_seen = true;
-                ("package-check", Mark::Plain)
+                Mark::Plain
             }
-            EventKind::RatioReached => ("medal", Mark::Mile),
-            EventKind::TorrentError => ("circle-alert", Mark::Bad),
+            EventKind::RatioReached => Mark::Mile,
+            EventKind::TorrentError => Mark::Bad,
             EventKind::PortFallback | EventKind::SessionError => continue,
         };
         let text = match e.kind {
@@ -175,12 +172,12 @@ pub fn entries(t: &Torrent, events: &[EngineEvent]) -> Vec<Entry> {
             EventKind::AdapterBack => L("The adapter is back", "Адаптер вернулся").to_owned(),
             _ => event_text(e),
         };
-        out.push(entry(e.at_unix, icon, text, mark, e.kind, e.hidden));
+        out.push(entry(e.at_unix, event_icon(e.kind), text, mark, e.kind, e.hidden));
     }
     if !done_seen && let Some(at) = t.finished_unix.filter(|_| t.kind == Kind::Intake) {
         out.push(entry(
             at,
-            "package-check",
+            event_icon(EventKind::DownloadDone),
             L("Downloaded", "Скачана").to_owned(),
             Mark::Plain,
             EventKind::DownloadDone,
@@ -249,10 +246,10 @@ impl DetailsView {
         Some(
             ui::icon_button("journal-clear-all", crate::theme::glyph::DELETE, false, label, p)
                 .debug_selector(|| "journal-clear-all".into())
-                        about: this.model.read(cx).torrent(&hash).map(|t| t.name.clone()),
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let hash = hash.clone();
                     let question = Confirm {
+                        about: this.model.read(cx).torrent(&hash).map(|t| t.name.clone()),
                         title: L(
                             "Clear this torrent’s journal?",
                             "Очистить журнал этой раздачи?",
