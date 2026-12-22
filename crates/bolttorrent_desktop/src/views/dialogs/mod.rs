@@ -712,9 +712,12 @@ pub enum Btn {
     Ghost,
     Quiet,
     Danger,
-    /// Red words on a faint red: an action that takes something away but deletes nothing
-    /// (removing from the list); `Danger` is kept for what cannot be undone.
+    /// Red words on a faint red: an action that takes something away and can be put right (the
+    /// Recycle Bin); `Danger` is kept for what cannot be undone.
     Caution,
+    /// Filled with the text's colour: the answer of a question that neither gives nor destroys
+    /// anything (removing from the list, quitting). The accent is for what gets something done.
+    Solid,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -798,7 +801,13 @@ fn btn_with(
         ),
         Btn::Ghost => (p.raise_2, p.text, p.raise_3, p.text),
         Btn::Quiet => (gpui_kit::transparent_black(), p.text_2, p.raise_2, p.text),
-        Btn::Danger => (p.red, white, theme::mix(p.red, black, 0.85), white),
+        Btn::Solid => (p.text, p.bg, theme::mix(p.text, p.bg, 0.88), p.bg),
+        Btn::Danger => {
+            // Its words are read before it is pressed: in the ink that shows on this red.
+            let ink = theme::ink_for(p.red);
+            let over = if ink.l < 0.5 { white } else { black };
+            (p.red, ink, theme::mix(p.red, over, 0.85), ink)
+        }
         // The tint of `.btn-tint`, in red.
         Btn::Caution if p.dark => (p.red.opacity(0.15), p.red, p.red.opacity(0.24), p.red),
         Btn::Caution => (

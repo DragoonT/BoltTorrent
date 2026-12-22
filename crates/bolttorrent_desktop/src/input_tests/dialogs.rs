@@ -158,8 +158,9 @@ fn add_links_closed_in_the_middle_leaves_the_next_one_alone(cx: &mut TestAppCont
 #[gpui_kit::test]
 fn an_unsaved_look_is_told_once(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Tablo);
+    // The same said again is one toast that counts.
     let errors = |w: &mut Win| {
-        w.read(|m| m.toasts.iter().filter(|t| t.tone == ToastTone::Error).count())
+        w.read(|m| (m.toasts.iter().filter(|t| t.tone == ToastTone::Error)).map(|t| t.times).sum::<u32>())
     };
     let save = |w: &mut Win, ok: bool| {
         let r = if ok { Ok(()) } else { Err(anyhow::anyhow!("The disk is full")) };
@@ -225,7 +226,10 @@ fn a_refused_value_is_told_when_settings_closes(cx: &mut TestAppContext) {
     };
     let en = crate::i18n::lang() == crate::i18n::Lang::En;
     let said = if en { "Not saved: Upload limit" } else { "Не сохранено: Предел отдачи" };
-    let told = |w: &mut Win| w.texts().iter().filter(|t| t.starts_with(said)).count();
+    // The same said again is one toast that counts.
+    let told = |w: &mut Win| {
+        w.read(|m| (m.toasts.iter().filter(|t| t.text.starts_with(said))).map(|t| t.times).sum::<u32>())
+    };
     type_in(&mut w, "12x");
     w.update_model(|m, cx| m.open_settings(false, None, cx));
     w.frames(3);

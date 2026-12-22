@@ -287,3 +287,49 @@ fn an_offer_to_bring_back_ends_with_its_time(cx: &mut TestAppContext) {
     w.run_ms(600_000);
     assert!(!offered(&mut w));
 }
+
+/// The question before a removal: Enter removes from the list, never deletes for good; a tick
+/// moves nothing under the pointer; Shift+Del's way opens it ticked, any other never does.
+#[gpui_kit::test]
+fn enter_never_deletes_for_good(cx: &mut TestAppContext) {
+    let mut w = open_with(cx, Look::Tablo, Scenario::Plain, Prefs::default(), StartOptions::default());
+    let n = |w: &mut Win| w.read(|m| m.snap.as_ref().unwrap().torrents.len());
+    let all = n(&mut w);
+    let hashes: Vec<String> = w.read(|m| {
+        m.snap.as_ref().unwrap().torrents.iter().take(5).map(|t| t.info_hash.clone()).collect()
+    });
+    for ask in [hashes[..1].to_vec(), hashes.clone()] {
+        w.update_model(|m, cx| m.ask_remove(Some(ask.clone()), cx));
+        let at = |w: &mut Win, s: &'static str| w.cx.debug_bounds(s).unwrap();
+        let (tick, go) = (at(&mut w, "rm-files"), at(&mut w, "rm-go"));
+        w.click_at("rm-files");
+        assert_eq!(at(&mut w, "rm-files"), tick, "it stands where it stood");
+        assert_eq!(at(&mut w, "rm-go").bottom(), go.bottom());
+        // Whatever has the focus, the box or the card.
+        w.keys("enter");
+        w.update_model(|m, cx| {
+            let again = m.removing.clone();
+            m.ask_remove(None, cx);
+            m.ask_delete(again.unwrap_or_default(), cx);
+        });
+        w.keys("enter");
+        w.run_ms(300);
+        assert_eq!(n(&mut w), all, "Enter deletes nothing");
+        assert!(w.read(|m| m.removing.is_some()));
+        w.keys("escape");
+        assert!(w.read(|m| m.removing.is_none()));
+    }
+    // Ticked last time: unticked now.
+    w.update_model(|m, cx| m.ask_remove(Some(hashes[..1].to_vec()), cx));
+    w.keys("enter");
+    w.tick_until("off the list", |w| n(w) == all - 1);
+    w.keys("ctrl-z");
+    w.tick_until("back: its files were not asked for", |w| n(w) == all);
+    // The button itself deletes, and that does not come back.
+    w.update_model(|m, cx| m.ask_delete(hashes[..1].to_vec(), cx));
+    w.click_at("rm-go");
+    w.tick_until("deleted", |w| n(w) == all - 1);
+    w.keys("ctrl-z");
+    w.run_ms(500);
+    assert_eq!(n(&mut w), all - 1);
+}

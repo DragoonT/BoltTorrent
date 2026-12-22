@@ -596,6 +596,8 @@ pub struct AppModel {
     pub settings_section: SettingsSection,
     pub palette_open: bool,
     pub removing: Option<Vec<String>>,
+    /// That question opens with «Удалить и файлы» ticked (Shift+Del in Classic).
+    pub remove_ticked: bool,
     /// Rows picked with Ctrl/Shift for an action on several at once.
     pub picked: Vec<String>,
     /// Fixed end of a Shift range. A hash survives a reorder, a row number would not.
@@ -795,6 +797,7 @@ impl AppModel {
             settings_section: SettingsSection::General,
             palette_open: false,
             removing: None,
+            remove_ticked: false,
             picked: Vec::new(),
             range_anchor: None,
             filter: PerKind::default(),
@@ -2133,6 +2136,15 @@ impl AppModel {
             return;
         }
         self.removing = hashes;
+        self.remove_ticked = false;
+        cx.notify();
+    }
+
+    /// `ask_remove` with the box for the files ticked: Shift+Del. It always asks: "Confirm when
+    /// removing" off is about torrents that can be brought back.
+    pub fn ask_delete(&mut self, hashes: Vec<String>, cx: &mut Context<Self>) {
+        self.removing = Some(hashes).filter(|h| !h.is_empty());
+        self.remove_ticked = true;
         cx.notify();
     }
 
@@ -3705,6 +3717,7 @@ impl AppModel {
             }
             Some("sessionstats") => self.session_stats_open = true,
             Some("health") => self.health_open = true,
+            Some("remove") if !bulk.is_empty() => self.removing = Some(bulk.clone()),
             Some("remove") => self.removing = pick.clone().map(|h| vec![h]),
             Some("links") => self.links = Some(
                 "magnet:?xt=urn:btih:5a8062c076fa85e8056451c0d9aa04349ae27909&dn=Big+Buck+Bunny\n\

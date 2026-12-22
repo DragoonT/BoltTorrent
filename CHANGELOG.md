@@ -28,6 +28,10 @@ items into the signed update file. -->
   ("Torrents added: 5"), at most three stand at once, and an error is red at a glance. The time of a note
   stops while the pointer is over it and while the window is hidden, an error stays until you close it, and
   Esc or a pull to the side closes one.
+- The question before a removal is short and stays still: it names the torrents with their sizes, ticking
+  the box moves nothing, and only a deletion that cannot be undone is red. Enter removes from the list but
+  never deletes files for good: that takes a press of the button, which says how much goes.
+- The lock screen tells when Caps Lock is on.
 
 ### Fixed
 

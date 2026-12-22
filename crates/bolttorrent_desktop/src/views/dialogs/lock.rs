@@ -157,10 +157,14 @@ impl Render for LockView {
                     .text_size(theme::fs(13.))
                     .line_height(theme::fs(18.))
                     .text_color(p.text_2)
-                    .child(L(
-                        "Seeding and downloads go on. Enter the password to see the window.",
-                        "Раздача и загрузки идут. Введите пароль, чтобы открыть окно.",
-                    ))
+                    .child(div().child(L(
+                        "Downloads and seeding go on.",
+                        "Загрузка и раздача продолжаются.",
+                    )))
+                    .child(div().child(L(
+                        "Enter the password to open the window.",
+                        "Введите пароль, чтобы открыть окно.",
+                    )))
                     .when(waits, |d| {
                         d.child(div().child(L(
                             "What you opened waits for the password.",
@@ -204,7 +208,20 @@ impl Render for LockView {
                         .on_click(cx.listener(|this, _, _, cx| this.unlock(cx))),
                     ),
             )
-            .children(self.error.clone().map(|e| field_err(e, &p)));
+            .children(self.error.clone().map(|e| field_err(e, &p)))
+            // The usual reason a right password does not fit.
+            .when(window.capslock().on, |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .text_size(theme::fs(12.))
+                        .text_color(p.text_2)
+                        .child(theme::svg_icon("info", 12., p.text_2))
+                        .child(L("Caps Lock is on", "Включён Caps Lock")),
+                )
+            });
         // The window stays a window under the lock: it can be dragged by its top and keeps
         // Windows' minimize, maximize and close (close hides it to the tray, as always); the
         // title bar itself, with its tabs and counts, stays covered.
