@@ -36,6 +36,7 @@ use crate::{
     files::now_unix,
     remote::{CarriedSecret, RemotesCarried},
     rss::RssCarried,
+    search::Indexer,
     state::AppState,
 };
 
@@ -417,6 +418,26 @@ fn take_out_secrets(state: &AppState, parts: &mut BTreeMap<&'static str, Value>)
     out
 }
 
+/// A feed can be the search of an indexer, pasted with its key. Such an address goes without it: read
+/// here, or where the indexer has its key again, the feed is asked with it (`Indexers::keyed`).
+fn without_indexer_keys(rss: &mut Value, indexers: &[Indexer]) {
+    let keys: Vec<&str> = indexers.iter().map(|i| i.api_key.as_str()).filter(|k| !k.is_empty()).collect();
+    let clean = |address: &mut Value| {
+        if let Some(a) = address.as_str().filter(|a| a.contains("://")) {
+            *address = crate::search::without_params(a, |_, value| keys.contains(&value)).into();
+        }
+    };
+    let list = |v: &mut Value, name: &str| v.get_mut(name).and_then(Value::as_array_mut).map(std::mem::take);
+    if let Some(mut feeds) = list(rss, "feeds") {
+        feeds.iter_mut().filter_map(|f| f.get_mut("url")).for_each(clean);
+        rss["feeds"] = feeds.into();
+    }
+    // A rule names a feed that was removed by its address.
+    for rule in rss.get_mut("rules").and_then(Value::as_array_mut).into_iter().flatten() {
+        rule.get_mut("feeds").and_then(Value::as_array_mut).into_iter().flatten().for_each(clean);
+    }
+}
+
 fn opened(what: &str, sealed: &str) -> Option<String> {
     crate::dpapi::unprotect(sealed)
         .inspect_err(|e| tracing::warn!("Settings copy: {what} cannot be read: {e:#}"))
@@ -473,6 +494,11 @@ fn make(state: &AppState, take: &BackupParts, with: With) -> anyhow::Result<(Str
         parts.insert("remotes", serde_json::to_value(state.remote.carry_out())?);
     }
     let secrets = take_out_secrets(state, &mut parts);
+    if with != With::Plain
+        && let Some(rss) = parts.get_mut("rss")
+    {
+        without_indexer_keys(rss, &state.indexers.list());
+    }
     let mut texts: BTreeMap<&str, String> = BTreeMap::new();
     for (name, value) in parts {
         texts.insert(name, serde_json::to_string(&value)?);

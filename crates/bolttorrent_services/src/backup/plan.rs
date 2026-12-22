@@ -500,6 +500,7 @@ impl Planner<'_, '_> {
         let mut all = here.clone();
         let mut needed = false;
         for mut one in list {
+            one.take_key();
             let url = one.url.trim().to_ascii_lowercase();
             if !(url.starts_with("http://") || url.starts_with("https://")) {
                 continue;

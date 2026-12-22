@@ -25,6 +25,7 @@ use crate::{
     feed::{self, ParsedFeed, ParsedItem},
     files::{self, now_unix},
     rss_match::{self, Expr, SmartFilter},
+    search::Indexers,
     state::AppState,
 };
 
@@ -790,9 +791,14 @@ impl Rss {
 
     /// Fetches a feed that is not in the list: its items as the list would have them, in the order
     /// it would take them in. Nothing is kept but for `add_feed` of the same address.
-    pub async fn look(&self, http: &reqwest::Client, url: &str) -> anyhow::Result<Vec<RssItem>> {
+    pub async fn look(
+        &self,
+        http: &reqwest::Client,
+        indexers: &Indexers,
+        url: &str,
+    ) -> anyhow::Result<Vec<RssItem>> {
         let url = feed_address(url)?;
-        let mut feed = feed::fetch(http, url, &[], FEED_TIMEOUT).await?;
+        let mut feed = feed::fetch(http, &indexers.keyed(url), &[], FEED_TIMEOUT).await?;
         let at = now_unix();
         let items = {
             let d = self.data.lock();
@@ -1306,6 +1312,7 @@ impl Rss {
     pub async fn refresh_feed(
         &self,
         http: &reqwest::Client,
+        indexers: &Indexers,
         id: &str,
         whole: bool,
     ) -> anyhow::Result<usize> {
@@ -1325,7 +1332,7 @@ impl Rss {
             .get(id)
             .filter(|(_, at)| !whole && now < at.saturating_add(FULL_READ_SECS))
             .map(|(v, _)| v.clone());
-        match feed::fetch_changed(http, &url, known.as_ref(), FEED_TIMEOUT).await {
+        match feed::fetch_changed(http, &indexers.keyed(&url), known.as_ref(), FEED_TIMEOUT).await {
             Ok(None) => {
                 self.unchanged(id, now_unix());
                 tracing::debug!("RSS: {name}: not changed");
@@ -1728,7 +1735,7 @@ async fn refresh_all(
 ) -> Vec<anyhow::Result<usize>> {
     refresh_each(&state.rss, ids, |id| {
         let st = state.clone();
-        async move { st.rss.refresh_feed(&st.http(), &id, whole).await }
+        async move { st.rss.refresh_feed(&st.http(), &st.indexers, &id, whole).await }
     })
     .await
 }
@@ -1808,7 +1815,7 @@ impl crate::Services {
 
     /// What a feed that is not in the list has now. Added after this, it begins with the same items.
     pub async fn rss_look(&self, url: &str) -> anyhow::Result<Vec<RssItem>> {
-        self.state.rss.look(&self.state.http(), url).await
+        self.state.rss.look(&self.state.http(), &self.state.indexers, url).await
     }
 
     pub fn rss_remove_feed(&self, id: &str) -> anyhow::Result<()> {
@@ -2515,10 +2522,10 @@ mod tests {
             .unwrap();
         let login = rss.add_feed(&format!("{srv}/login"), None).unwrap();
         let http = reqwest::Client::builder().no_proxy().build().unwrap();
-        assert_eq!(rss.refresh_feed(&http, &ok, false).await.unwrap(), 2);
-        assert_eq!(rss.refresh_feed(&http, &ok, false).await.unwrap(), 0);
-        assert!(rss.refresh_feed(&http, &gone, false).await.is_err());
-        assert!(rss.refresh_feed(&http, &login, false).await.is_err());
+        assert_eq!(rss.refresh_feed(&http, &Indexers::load(dir.path()), &ok, false).await.unwrap(), 2);
+        assert_eq!(rss.refresh_feed(&http, &Indexers::load(dir.path()), &ok, false).await.unwrap(), 0);
+        assert!(rss.refresh_feed(&http, &Indexers::load(dir.path()), &gone, false).await.is_err());
+        assert!(rss.refresh_feed(&http, &Indexers::load(dir.path()), &login, false).await.is_err());
         assert!(changed.has_changed().unwrap());
         let feeds = rss.feeds();
         let by = |id: &str| feeds.iter().find(|f| f.id == id).unwrap().clone();
@@ -2563,7 +2570,7 @@ mod tests {
         let url = format!("{srv}/api?t=search&q=Open+Show");
         // One of them was downloaded before, from another feed.
         rss.mark_downloaded("elsewhere", Some(&format!("{:040x}", 3)));
-        let shown = rss.look(&http, &url).await.unwrap();
+        let shown = rss.look(&http, &Indexers::load(dir.path()), &url).await.unwrap();
         assert_eq!(shown.len(), 25);
         assert_eq!(shown.iter().filter(|i| i.downloaded).map(|i| i.title.as_str()).collect::<Vec<_>>(), ["[Grp] Open Show - 03 [1080p]"]);
         assert!(rss.feeds().is_empty() && rss.items(None).is_empty());
@@ -2586,9 +2593,9 @@ mod tests {
         assert_eq!(planned, promised);
         assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 1);
         // The next check brings what is new since.
-        assert_eq!(rss.refresh_feed(&http, &id, false).await.unwrap(), 1);
+        assert_eq!(rss.refresh_feed(&http, &Indexers::load(dir.path()), &id, false).await.unwrap(), 1);
         // A look at another address is not this one's.
-        rss.look(&http, &format!("{srv}/other")).await.unwrap();
+        rss.look(&http, &Indexers::load(dir.path()), &format!("{srv}/other")).await.unwrap();
         let id = rss.add_feed(&format!("{srv}/third"), None).unwrap();
         assert!(rss.items(Some(&id)).is_empty());
     }
@@ -2620,13 +2627,13 @@ mod tests {
         let rss = Rss::load(dir.path());
         let id = rss.add_feed(&format!("{srv}/feed"), None).unwrap();
         let http = reqwest::Client::builder().no_proxy().build().unwrap();
-        assert_eq!(rss.refresh_feed(&http, &id, false).await.unwrap(), 1);
+        assert_eq!(rss.refresh_feed(&http, &Indexers::load(dir.path()), &id, false).await.unwrap(), 1);
         rss.set_error(&id, "down".into(), 5);
-        assert_eq!(rss.refresh_feed(&http, &id, false).await.unwrap(), 0);
+        assert_eq!(rss.refresh_feed(&http, &Indexers::load(dir.path()), &id, false).await.unwrap(), 0);
         let f = rss.feeds().remove(0);
         assert_eq!((f.items, f.error, f.fails), (1, None, 0), "a good answer");
         assert!(f.last_unix.unwrap() > 5);
-        rss.refresh_feed(&http, &id, true).await.unwrap();
+        rss.refresh_feed(&http, &Indexers::load(dir.path()), &id, true).await.unwrap();
         {
             let heads = heads.lock();
             let asks: Vec<bool> = heads.iter().map(|h| h.contains("if-none-match")).collect();
@@ -2638,7 +2645,7 @@ mod tests {
         let mut o = rss.options();
         o.max_articles += 1;
         rss.set_options(o).unwrap();
-        rss.refresh_feed(&http, &id, false).await.unwrap();
+        rss.refresh_feed(&http, &Indexers::load(dir.path()), &id, false).await.unwrap();
         assert!(!heads.lock()[3].contains("if-none-match"));
     }
 

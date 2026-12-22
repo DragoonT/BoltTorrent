@@ -782,3 +782,45 @@ async fn one_import_at_a_time_and_no_copy_among_the_programs_own_files() {
     assert!(p.services.backup_export(own, settings_parts(), false).await.is_err());
     assert!(p.files() == before);
 }
+
+/// The key of an indexer is nowhere in a copy without passwords: not with a feed made from a search,
+/// not in one pasted with its key, not where a rule remembers a feed that was removed. And the feeds
+/// are the same feeds where the copy comes in.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_indexers_key_is_in_no_copy_without_passwords() {
+    let there = Profile::new();
+    let key = "INDEXERKEY";
+    let ix = |url: &str, api_key: &str| Indexer { name: "Jackett".into(), url: url.into(), api_key: api_key.into(), enabled: true };
+    let list = vec![ix("http://127.0.0.1:9117/api", key), ix(&format!("http://127.0.0.1:9696/1/api?apikey={key}"), "")];
+    there.services.set_indexers(list).unwrap();
+    let rss = &there.state().rss;
+    let found = there.services.indexers()[0].search_feed("Open Show").unwrap();
+    let id = rss.add_feed(&found, Some("Search: Open Show".into())).unwrap();
+    rss.add_feed(&format!("http://127.0.0.1:9117/api?apikey={key}&t=search&q=Pasted"), None).unwrap();
+    let gone = rss.add_feed(&format!("http://127.0.0.1:9117/api?t=search&apikey={key}&q=Gone"), None).unwrap();
+    let rule = |name: &str, feed: &str| Rule { name: name.into(), feeds: vec![feed.into()], ..Rule::default() };
+    rss.set_rules(vec![rule("Open Show", &id), rule("Gone", &gone)]).unwrap();
+    rss.remove_feed(&gone).unwrap();
+    for parts in [BackupPart::ALL.into(), BackupParts::from([BackupPart::Rss]), settings_parts()] {
+        let (text, _) = make(there.state(), &parts, With::None).unwrap();
+        assert!(!text.contains(key), "{parts:?}");
+        let (text, _) = make(there.state(), &parts, With::Sealed).unwrap();
+        assert!(!text.contains(key), "{parts:?}, sealed");
+    }
+
+    // Brought in there again, and on another computer: no feed twice.
+    let file = there.export(settings_parts(), false).await;
+    let look = there.look(&file, Vec::new()).await.unwrap();
+    assert_eq!((look.rss.feeds_new, look.rss.rules_new), (0, 0));
+    let here = Profile::new();
+    here.import(&file, all_parts()).await.unwrap();
+    assert_eq!(here.services.rss_feeds().len(), 2);
+    assert_eq!(here.services.rss_rules()[0].feeds, [here.services.rss_feeds()[0].id.clone()]);
+    // With the passwords the indexers have their keys, and so do their feeds.
+    let file = there.export(settings_parts(), true).await;
+    let here = Profile::new();
+    here.import(&file, with_secrets()).await.unwrap();
+    let st = here.state();
+    assert!(st.indexers.list().iter().all(|i| i.api_key == key));
+    assert!(st.rss.feeds().iter().all(|f| st.indexers.keyed(&f.url).contains(key)));
+}

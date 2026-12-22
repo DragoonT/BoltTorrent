@@ -461,22 +461,23 @@ impl RssView {
         d.busy = true;
         let rule = RssRule { name: d.rule.name.trim().to_owned(), ..d.rule.clone() };
         let Some(s) = &d.search else {
-            return self.keep_draft(rule, cx);
+            return self.keep_draft(rule, None, cx);
         };
         // The search it was found with becomes its feed first, unless it is one already.
         if let Some(f) = self.feeds.iter().flatten().find(|f| f.url == s.feed.url) {
-            return self.keep_draft(RssRule { feeds: vec![f.id.clone()], ..rule }, cx);
+            return self.keep_draft(RssRule { feeds: vec![f.id.clone()], ..rule }, None, cx);
         }
         let call = self.model.read(cx).backend().rss_add_feed(s.feed.url.clone(), Some(s.feed.name.clone()));
         self.run(L("Couldn't add the feed", "Не удалось добавить ленту"), call, cx, move |this, id, cx| match id {
-            Some(id) => this.keep_draft(RssRule { feeds: vec![id], ..rule }, cx),
+            Some(id) => this.keep_draft(RssRule { feeds: vec![id.clone()], ..rule }, Some(id), cx),
             None => this.draft.iter_mut().for_each(|d| d.busy = false),
         });
         cx.notify();
     }
 
-    /// The draft's rule goes into the list, and the page is left.
-    fn keep_draft(&mut self, rule: RssRule, cx: &mut Context<Self>) {
+    /// The draft's rule goes into the list, and the page is left. `made`: the feed made for it, which
+    /// «Отменить» takes along.
+    fn keep_draft(&mut self, rule: RssRule, made: Option<String>, cx: &mut Context<Self>) {
         let Some(d) = self.draft.as_ref() else { return };
         let (new, like) = (d.base.is_none(), d.like.is_some());
         let mut next = self.rules.clone().unwrap_or_default();
@@ -497,22 +498,30 @@ impl RssView {
                 (true, _) => l2(format!("Rule \u{201c}{name}\u{201d} added"), format!("Правило «{name}» добавлено")),
                 _ => l2(format!("Rule \u{201c}{name}\u{201d} saved"), format!("Правило «{name}» сохранено")),
             };
-            let undo = new.then(|| this.undo(rule.id.clone(), cx));
+            let undo = new.then(|| this.undo(rule.id.clone(), made, cx));
             this.model.update(cx, |m, cx| m.toast(said, ToastTone::Ok, None, undo, cx));
         });
     }
 
-    /// «Отменить» for a rule just made: it goes; what it has added stays in the list.
-    fn undo(&self, id: String, cx: &mut Context<Self>) -> ToastAction {
+    /// «Отменить» for a rule just made: it goes, and the feed made with it; what it has added stays
+    /// in the list.
+    fn undo(&self, id: String, made: Option<String>, cx: &mut Context<Self>) -> ToastAction {
         let weak = cx.entity().downgrade();
         ToastAction {
             label: L("Undo", "Отменить").to_owned(),
             run: Rc::new(move |_, cx| {
-                let id = id.clone();
+                let (id, made) = (id.clone(), made.clone());
                 later(weak.clone(), cx, move |this, cx| {
                     let mut next = this.rules.clone().unwrap_or_default();
                     next.retain(|r| r.id != id);
-                    this.put_rules(next, cx, |_, _| {});
+                    this.put_rules(next, cx, move |this, cx| {
+                        // Another rule may read it by now.
+                        let Some(feed) = made.filter(|f| !this.rules.iter().flatten().any(|r| r.feeds.contains(f))) else {
+                            return;
+                        };
+                        let call = this.model.read(cx).backend().rss_remove_feed(&feed);
+                        this.run(L("Couldn't remove the feed", "Не удалось удалить ленту"), call, cx, |_, _, _| {});
+                    });
                 });
             }),
         }

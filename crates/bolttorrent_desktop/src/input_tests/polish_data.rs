@@ -91,6 +91,13 @@ fn the_page_of_a_search_result_counts_what_its_feed_has(cx: &mut TestAppContext)
     let rule = rules(&mut w).pop().unwrap();
     let b = w.read(|m| m.backend());
     assert_eq!(futures::executor::block_on(b.rss_test_rule(rule)).unwrap().len(), 4);
+    // «Отменить» takes the feed along: nothing goes on asking the source.
+    let feeds = || futures::executor::block_on(b.rss_feeds()).unwrap().iter().filter(|f| f.url.contains("found")).count();
+    assert_eq!(feeds(), 1);
+    let undo = w.read(|m| m.toasts.iter().rev().find_map(|t| t.action.clone())).expect("«Отменить»");
+    w.update_model(|m, cx| (undo.run)(m, cx));
+    until(&mut w, "the rule is gone", |w| rules(w).len() == before);
+    until(&mut w, "its feed too", |_| feeds() == 0);
 }
 
 /// Its source is silent: that is said, nothing can be kept, and it can be asked again.
