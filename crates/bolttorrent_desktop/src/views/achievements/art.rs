@@ -287,12 +287,9 @@ fn entrance(key: &str) -> &'static str {
     find(&format!("{key}_in")).map_or("", |(name, _)| *name)
 }
 
-/// The file a frame of a play is in. One without an entrance yet plays its loop instead.
+/// The file a frame of a play is in.
 fn file(key: &'static str, tick: u32) -> &'static str {
-    match entrance(key) {
-        name if tick < ACT && !name.is_empty() => name,
-        _ => key,
-    }
+    if tick < ACT { entrance(key) } else { key }
 }
 
 fn read(name: &str) -> Option<Lottie> {
@@ -619,9 +616,9 @@ mod tests {
         }
     }
 
-    /// Every award has a trophy of its own and there is one for the secrets; nothing else is
-    /// bundled but their entrances. Each is read, and each fills a good part of its square at rest
-    /// and in the loop.
+    /// Every award has a trophy of its own and there is one for the secrets, each in two acts;
+    /// nothing else is bundled. Each is read, and each fills a good part of its square at rest and
+    /// in the loop.
     #[test]
     fn every_award_has_a_trophy_that_draws() {
         let mut keys: Vec<&str> = Award::all().map(|a| a.rule().key).collect();
@@ -630,8 +627,9 @@ mod tests {
         let (comes, bundled): (Vec<&str>, Vec<&str>) =
             (TROPHIES.iter().map(|(k, _)| *k)).partition(|k| k.ends_with("_in"));
         assert_eq!(bundled, keys);
-        for name in comes {
-            assert!(keys.iter().any(|k| entrance(k) == name), "{name}: whose is it?");
+        assert_eq!(comes.len(), keys.len());
+        for key in &keys {
+            assert!(comes.contains(&entrance(key)), "{key}: how does it come?");
         }
         for key in keys {
             let t = read(key).unwrap_or_else(|| panic!("{key}: not read"));
@@ -647,9 +645,15 @@ mod tests {
         }
     }
 
-    /// How far two pictures are apart, 0 to 255 for each byte.
+    /// How far two pictures are apart, 0 to 255 for each byte; the colour of what nobody sees
+    /// does not count.
     fn step(a: &[u8], b: &[u8]) -> f32 {
-        let off: u64 = (a.iter().zip(b)).map(|(a, b)| u64::from(a.abs_diff(*b))).sum();
+        let seen = |p: &[u8; 4], i: usize| {
+            if i == 3 { u32::from(p[3]) } else { u32::from(p[i]) * u32::from(p[3]) / 255 }
+        };
+        let off: u64 = (a.as_chunks::<4>().0.iter().zip(b.as_chunks::<4>().0))
+            .flat_map(|(a, b)| (0..4).map(move |i| u64::from(seen(a, i).abs_diff(seen(b, i)))))
+            .sum();
         off as f32 / a.len() as f32
     }
 
@@ -808,10 +812,10 @@ mod tests {
             cx.run_until_parked();
         }
         // Nothing is drawn between these: each shows the newest frame there is.
-        assert!(now(Some(ACT + 3), cx) == frame(key, 3), "drawn ahead");
-        assert!(now(Some(ACT + 40), cx) == frame(key, 4), "the newest before it");
-        assert!(now(Some(ACT + 90), cx) == frame(key, 4));
-        assert!(now(None, cx) == frame(key, 4), "over, and the resting one is not drawn yet");
+        assert!(now(Some(ACT + 3), cx) == frame(key, ACT + 3), "drawn ahead");
+        assert!(now(Some(ACT + 40), cx) == frame(key, ACT + 4), "the newest before it");
+        assert!(now(Some(ACT + 90), cx) == frame(key, ACT + 4));
+        assert!(now(None, cx) == frame(key, ACT + 4), "over, and the resting one is not drawn yet");
         cx.run_until_parked();
         assert!(now(None, cx) == frame(key, ACT));
         // Another award in the same place never shows the one before it.
@@ -838,7 +842,9 @@ mod tests {
             let shelf = cx.default_global::<Shelf>();
             assert!(shelf.stills.keys().all(|s| !s.gallery));
             assert!(shelf.running.keys().eq([&Place::Toast(1)]));
-            assert!(shelf.read.keys().eq([&"hush"]));
+            // Both its acts are kept as long as it plays.
+            let read: std::collections::HashSet<_> = shelf.read.keys().copied().collect();
+            assert_eq!(read, ["hush", "hush_in"].into());
         });
         // Opened again it is drawn again.
         shown(places[1], "hush", cx);
@@ -887,7 +893,7 @@ mod tests {
         let mut slowest = (0., "");
         for (key, tgs) in TROPHIES {
             let t = Lottie::read(tgs).unwrap();
-            for at in [0, 37, 74, 111, 148] {
+            for at in [0, 37, 74, 111, 148, 179] {
                 std::fs::write(
                     dir.join(format!("{key}-{at}.bgra")),
                     t.frame(at as f32, 256).unwrap(),
