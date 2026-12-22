@@ -259,6 +259,19 @@ impl AppView {
                 .unwrap_or_else(|| this.focus.clone());
             window.focus(&back, cx);
         });
+        // In a low window the tiles fold to one line.
+        let low = |window: &Window| window.viewport_size().height.as_f32() < theme::size::low_window();
+        model.update(cx, |m, _| m.low = low(window));
+        cx.observe_window_bounds(window, move |this: &mut Self, window, cx| {
+            let low = low(window);
+            this.model.update(cx, |m, cx| {
+                if m.low != low {
+                    m.low = low;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
         let placing = (!offscreen && !model.read(cx).is_demo())
             .then(|| cx.observe_window_bounds(window, Self::placement_changed));
         let m = &model;
@@ -568,7 +581,7 @@ impl AppView {
             .when(hero, |d| {
                 // The tiles have a height of their own (compact or not): cached too.
                 let h = if m.hero_compact() {
-                    crate::views::hero::COMPACT_H
+                    crate::views::hero::folded_h()
                 } else {
                     theme::size::hero()
                 };

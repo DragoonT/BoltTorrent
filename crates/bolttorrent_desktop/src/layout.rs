@@ -1216,6 +1216,8 @@ pub struct TabloLayout {
     pub hero: bool,
     /// The tiles are folded to one line (Ctrl+H).
     pub compact: bool,
+    /// Unfolded by hand in a low window, where they fold by themselves.
+    pub unfolded_when_low: bool,
     /// Every tile once, in the row's order.
     pub tiles: Vec<Tile>,
     pub hidden_tiles: Vec<Tile>,
@@ -1232,6 +1234,7 @@ impl Default for TabloLayout {
             table: ListTable::default(),
             hero: true,
             compact: false,
+            unfolded_when_low: false,
             tiles: Tile::ALL.to_vec(),
             hidden_tiles: Vec::new(),
             inspector: InspectorDock::Right,
@@ -1249,6 +1252,7 @@ impl From<Value> for TabloLayout {
         pick(&m, "table", &mut l.table);
         pick(&m, "hero", &mut l.hero);
         pick(&m, "compact", &mut l.compact);
+        pick(&m, "unfolded_when_low", &mut l.unfolded_when_low);
         pick_list(&m, "tiles", &mut l.tiles);
         pick_list(&m, "hidden_tiles", &mut l.hidden_tiles);
         pick(&m, "inspector", &mut l.inspector);
@@ -1550,6 +1554,7 @@ mod tests {
         l.classic.labels = false;
         l.tablo.inspector = InspectorDock::Left;
         l.tablo.compact = true;
+        l.tablo.unfolded_when_low = true;
         l.tablo.inspector_w = Some(360.);
         l.tablo.toggle_tile(Tile::Today);
         l.windows.stats = Detached {

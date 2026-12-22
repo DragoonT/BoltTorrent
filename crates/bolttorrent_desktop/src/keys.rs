@@ -160,7 +160,7 @@ mod tests {
             ("Alt+Home / Alt+End", "⌥⌘↑ / ⌥⌘↓"),
             ("Shift+↑ / Shift+↓", "⇧↑ / ⇧↓"),
             ("Тихо (Ctrl+Shift+Q)", "Тихо (⇧⌘D)"),
-            ("Ctrl+H ненадолго делает его компактным", "⇧⌘H ненадолго делает его компактным"),
+            ("Ctrl+H складывает их в одну строку", "⇧⌘H складывает их в одну строку"),
             ("Off: Del takes torrents off the list", "Off: ⌫ takes torrents off the list"),
             ("The End of it", "The End of it"),
         ] {

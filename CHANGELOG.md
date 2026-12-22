@@ -23,6 +23,8 @@ items into the signed update file. -->
 - The tiles over the list answer at a glance: when the queue will be done, how much of it is here and what
   happens then; what each of the last seven days brought (click for the statistics); and the upload over the
   same time as the big chart.
+- In a low window the tiles fold into one line, so two more torrents fit in the list. Ctrl+H folds and unfolds
+  them by hand. In a wide window all of them share the room, not the chart alone.
 
 ### Fixed
 

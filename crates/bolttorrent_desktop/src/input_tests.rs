@@ -2419,6 +2419,30 @@ fn folding_the_tiles_is_tablos_and_is_kept(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Classic);
     w.keys("ctrl-h");
     assert!(w.read(|m| !m.prefs.layout.tablo.compact));
+    // A low window folds them by itself; what is asked for by hand holds there, and a higher one
+    // shows them again.
+    let mut w = open(cx, Look::Tablo);
+    let high = |w: &mut Win, h: f32| {
+        w.cx.simulate_resize(gpui_kit::size(px(1200.), px(h)));
+        w.frames(2);
+        (w.read(|m| m.hero_compact()), w.drawn("hero-folded"))
+    };
+    assert_eq!(high(&mut w, 820.), (false, false));
+    assert_eq!(high(&mut w, 660.), (true, true));
+    w.click_at("hero-expand");
+    assert_eq!(high(&mut w, 660.), (false, false), "unfolded by hand");
+    w.keys("ctrl-h");
+    assert_eq!(high(&mut w, 660.), (true, true));
+    assert_eq!(high(&mut w, 820.), (false, false));
+    assert!(w.read(|m| !m.prefs.layout.tablo.compact));
+    // Its queue has the same choice as the tile.
+    high(&mut w, 660.);
+    w.update_model(|m, cx| m.set_mode(Kind::Intake, cx));
+    w.click_at("hero-after");
+    assert!(w.drawn("hero-menu"));
+    w.keys("escape");
+    w.frames(2);
+    assert!(!w.drawn("hero-menu"));
     for (look, there) in [(Look::Tablo, true), (Look::Classic, false)] {
         let mut w = open(cx, look);
         w.keys("ctrl-p");

@@ -12,7 +12,11 @@
 //! changes the canvas asks for one more frame, so both agree again.
 //!
 //! The tiles are the user's to arrange (`layout::TabloLayout`): a tile's title is a handle that
-//! drags it to another place in the row, a right click on it hides it or the whole row.
+//! drags it to another place in the row, a right click on it hides it or the whole row. In a low
+//! window they fold to one line by themselves (`folded`), so the list keeps its rows; Ctrl+H folds
+//! and unfolds them by hand.
+
+mod folded;
 
 use crate::theme::KeyStop as _;
 use std::{
@@ -75,8 +79,10 @@ fn h() -> f32 {
 fn k() -> f32 {
     h() / theme::Fit::DESIGN.hero
 }
-/// The height of the row in its compact form (Ctrl+H).
-pub const COMPACT_H: f32 = 52.;
+/// The height of the row folded to one line.
+pub fn folded_h() -> f32 {
+    (48. * k()).round()
+}
 /// The chart: the pitch of its columns (a column and its gap), their height, and the band for
 /// the event marks above them.
 const PITCH: f32 = 6.3;
@@ -89,11 +95,18 @@ fn chart_h() -> f32 {
 }
 /// The chart's width before its first paint.
 const FIRST_WIDTH: f32 = 320.;
-/// The three small tiles.
+/// The three small tiles, and how wide they get in a wide window.
 const TILE_W: f32 = 174.;
+const TILE_MAX: f32 = 232.;
 /// The speed tile at its narrowest, and the gap between tiles.
 const SPEED_MIN: f32 = 250.;
 const TILE_GAP: f32 = 10.;
+
+/// The width of a small tile in a row `room` px wide: a wide window is shared out among all of
+/// them, the chart does not take the whole of it.
+fn small_w(room: f32) -> f32 {
+    (room * 0.158).round().clamp(TILE_W, TILE_MAX)
+}
 
 /// What the computer does once the queue is done, as the queue tile says it: «Потом: сон».
 fn after_label(v: AfterDone) -> &'static str {
@@ -279,6 +292,21 @@ fn air_speed(s: &Snapshot) -> u64 {
         .filter(|t| t.kind == Kind::Air)
         .map(|t| t.up_bps)
         .sum()
+}
+
+/// The speed the tab is about: what comes in, or what Air sends.
+fn speed_now(s: &Snapshot, mode: Kind) -> u64 {
+    match (mode, s.sample) {
+        (Kind::Air, Some(smp)) => smp.air_up,
+        (Kind::Intake, Some(smp)) => smp.down,
+        (Kind::Air, None) => air_speed(s),
+        (Kind::Intake, None) => s.down_bps,
+    }
+}
+
+/// A speed for a figure and its unit; a nought has a unit too.
+fn parts_of(bps: u64) -> (String, String) {
+    if bps > 0 { speed_parts(bps) } else { ("0".to_owned(), L("B/s", "Б/с").to_owned()) }
 }
 
 /// Since when, after "since": the clock today, else the day and the month ("00:04", "9 Dec" /
@@ -700,6 +728,55 @@ impl HeroView {
         cx.notify();
     }
 
+    /// The tile's menu, over everything, while it is open and on its way out.
+    fn menu_layer(&self, menu_v: Option<f32>) -> Option<AnyElement> {
+        // The tiles' titles are at the top of the window: the menu always opens downward.
+        let live = self
+            .menu
+            .as_ref()
+            .map(|(menu, at, _)| (menu.clone(), *at, true));
+        let gone = self.menu_gone.clone().map(|(menu, at)| (menu, at, false));
+        menu_v.zip(live.or(gone)).map(|(v, (menu, at, live))| {
+            let card = div()
+                .relative()
+                .debug_selector(|| "hero-menu".into())
+                .child(menu)
+                // On its way out it is only a picture: a clear sheet over it takes the clicks.
+                .when(!live, |d| {
+                    d.child(
+                        div()
+                            .id("hero-menu-gone")
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .size_full()
+                            .occlude(),
+                    )
+                });
+            deferred(
+                anchored()
+                    .position(at)
+                    .snap_to_window_with_margin(px(8.))
+                    .child(anim::popped(card, v, false)),
+            )
+            .with_priority(2)
+            .into_any_element()
+        })
+    }
+
+    /// Esc: the app binds it after the kit does, so in a tile's menu it comes here as CloseTop, not
+    /// as the menu's own Cancel. Closes the menu the way Cancel would; true when one was open.
+    fn close_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some((menu, _, _)) = &self.menu else {
+            return false;
+        };
+        let menu = menu.clone();
+        menu.update(cx, |_, cx| cx.emit(DismissEvent));
+        let back = self.menu_back.take().unwrap_or_else(|| self.focus.clone());
+        window.focus(&back, cx);
+        true
+    }
+
     /// A tile in its place in the row: its title is a handle that drags it, the tile under a
     /// dragged one shows where it would land.
     fn place_tile(
@@ -984,9 +1061,9 @@ pub(super) fn readout(digits: Div, unit: impl Into<SharedString>, size: f32, p: 
     with_unit(digits, size, unit, UNIT, p.text_2)
 }
 
-/// The room inside a small tile: its width less its padding and hairline.
-fn small_room() -> f32 {
-    TILE_W - 2. * theme::pad(14.).as_f32() - 2.
+/// The room inside a small tile `w` wide: its width less its padding and hairline.
+fn small_room(w: f32) -> f32 {
+    w - 2. * theme::pad(14.).as_f32() - 2.
 }
 
 /// The first of `words` that is no wider than `room` at this size, longest first; the last one
@@ -1089,11 +1166,13 @@ impl Render for HeroView {
             self.cursor = None;
             self.anchor = None;
         }
-        {
-            let m = self.model.read(cx);
-            if m.hero_compact() {
-                return render_compact_hero(m, m.mode, &p, cx).into_any_element();
-            }
+        // The tile's menu drops in at the pointer and leaves the same way.
+        let menu_v = anim::pop(window, cx, "hero-tile-menu", self.menu.is_some());
+        if menu_v.is_none() {
+            self.menu_gone = None;
+        }
+        if self.model.read(cx).hero_compact() {
+            return self.folded(menu_v, window, cx);
         }
         if !cx.has_active_drag() {
             self.tile_drop = None;
@@ -1103,11 +1182,6 @@ impl Render for HeroView {
         let unset = self.model.read(cx).needs_adapter();
         if self.settled.is_some_and(|(_, k, _)| k != mode_now) {
             self.settled = None;
-        }
-        // The tile's menu drops in at the pointer and leaves the same way.
-        let menu_v = anim::pop(window, cx, "hero-tile-menu", self.menu.is_some());
-        if menu_v.is_none() {
-            self.menu_gone = None;
         }
         // The brush's bubble rises in when a stretch is picked with the pointer; picked from
         // the keyboard it is simply there.
@@ -1134,11 +1208,12 @@ impl Render for HeroView {
         // The user's tiles of this tab; without the speed tile the others share its room.
         let order = m.prefs.layout.tablo.tiles_of(mode);
         let stretch = !order.contains(&Tile::Speed);
+        let small = if stretch { TILE_W } else { small_w(self.row_w.get()) };
         let sized = move |d: Div| {
             if stretch {
                 d.flex_1().min_w(px(TILE_W))
             } else {
-                d.w(px(TILE_W))
+                d.w(px(small))
             }
         };
         let span = m.chart_span();
@@ -1275,17 +1350,8 @@ impl Render for HeroView {
             _ => None,
         };
 
-        let value = snap.map_or(0, |s| match (mode, s.sample) {
-            (Kind::Air, Some(smp)) => smp.air_up,
-            (Kind::Intake, Some(smp)) => smp.down,
-            (Kind::Air, None) => air_speed(s),
-            (Kind::Intake, None) => s.down_bps,
-        });
-        let (num, unit) = if value > 0 {
-            speed_parts(value)
-        } else {
-            ("0".to_owned(), L("B/s", "Б/с").to_owned())
-        };
+        let value = snap.map_or(0, |s| speed_now(s, mode));
+        let (num, unit) = parts_of(value);
 
         let list = m.torrents_of(mode);
         let day = m.daily.iter().find(|d| d.date == today_key());
@@ -1294,7 +1360,7 @@ impl Render for HeroView {
         let week = glance::week(&m.daily, crate::clock::local().date_naive(), mode == Kind::Air);
         // What went out over the time of the big chart, in the columns that fit a small tile.
         let up: &[u64] = history.map_or(&[], |h| &h.up);
-        let up_cols = columns(up, secs, axis.total, ((small_room() / pitch) as usize).max(8));
+        let up_cols = columns(up, secs, axis.total, ((small_room(small) / pitch) as usize).max(8));
         let up_sum: u64 = up.iter().sum();
 
         let session_down = (mode == Kind::Intake && !snap.is_some_and(|s| s.intake_link.is_up()))
@@ -1687,7 +1753,7 @@ impl Render for HeroView {
             L("received since midnight", "принято с полуночи")
         };
         let short = L("since midnight", "с полуночи");
-        let sent = first_that_fits(window, &[sent, short], 11.5, FontWeight::NORMAL, small_room());
+        let sent = first_that_fits(window, &[sent, short], 11.5, FontWeight::NORMAL, small_room(small));
         let today_tile = tile(&p)
             .map(sized)
             .flex_shrink_0()
@@ -1722,11 +1788,7 @@ impl Render for HeroView {
                 at_once,
                 after,
             } => {
-                let (up_num, up_unit) = if up_bps > 0 {
-                    speed_parts(up_bps)
-                } else {
-                    ("0".to_owned(), L("B/s", "Б/с").to_owned())
-                };
+                let (up_num, up_unit) = parts_of(up_bps);
                 let up_led = figure(
                     "hero-up",
                     &up_num,
@@ -1739,7 +1801,7 @@ impl Render for HeroView {
                 // into the tile's edge. Without a time there is a word in the figure's place.
                 let left = match queue.left() {
                     Some((num, [unit, short])) => {
-                        let fits = readout_width(window, &num, unit) <= small_room();
+                        let fits = readout_width(window, &num, unit) <= small_room(small);
                         let led = figure("hero-eta", &num, small_size(), p.text, window, cx);
                         readout(led, if fits { unit } else { short }, small_size(), &p)
                     }
@@ -1788,7 +1850,7 @@ impl Render for HeroView {
                     });
                 let [caption, short] = queue.captions(at_once);
                 let words = [caption.as_str(), short.as_str()];
-                let caption = first_that_fits(window, &words, 11.5, FontWeight::NORMAL, small_room());
+                let caption = first_that_fits(window, &words, 11.5, FontWeight::NORMAL, small_room(small));
                 let armed = after != AfterDone::Nothing;
                 let queue_tile = tile(&p)
                     .map(sized)
@@ -1867,7 +1929,7 @@ impl Render for HeroView {
                 let warn = adapter.warn;
                 // The status on one line when it fits; else it breaks where its «·» is, each part
                 // on a line of its own, never a word left alone on the second.
-                let status_room = small_room() - 6. - 7.;
+                let status_room = small_room(small) - 6. - 7.;
                 let status_lines: Vec<String> = if text_width(
                     window,
                     &adapter.status,
@@ -1912,7 +1974,7 @@ impl Render for HeroView {
                 // One line rarely has the room for a sentence: it says the same in a few words, and
                 // the tooltip has it whole.
                 let fits = adapter.note.as_ref().is_none_or(|n| {
-                    figures_width(window, n, theme::fs(11.), FontWeight::NORMAL) <= small_room()
+                    figures_width(window, n, theme::fs(11.), FontWeight::NORMAL) <= small_room(small)
                 });
                 let brief = adapter.brief.clone().filter(|_| note_lines == 1 && !fits);
                 // A note with no room at all is the status's tooltip.
@@ -2046,37 +2108,7 @@ impl Render for HeroView {
                 placed.push(self.place_tile(*t, el, stretch, cx));
             }
         }
-        // The tiles' titles are at the top of the window: the menu always opens downward.
-        let live = self
-            .menu
-            .as_ref()
-            .map(|(menu, at, _)| (menu.clone(), *at, true));
-        let gone = self.menu_gone.clone().map(|(menu, at)| (menu, at, false));
-        let menu = menu_v.zip(live.or(gone)).map(|(v, (menu, at, live))| {
-            let card = div()
-                .relative()
-                .debug_selector(|| "hero-menu".into())
-                .child(menu)
-                // On its way out it is only a picture: a clear sheet over it takes the clicks.
-                .when(!live, |d| {
-                    d.child(
-                        div()
-                            .id("hero-menu-gone")
-                            .absolute()
-                            .top_0()
-                            .left_0()
-                            .size_full()
-                            .occlude(),
-                    )
-                });
-            deferred(
-                anchored()
-                    .position(at)
-                    .snap_to_window_with_margin(px(8.))
-                    .child(anim::popped(card, v, false)),
-            )
-            .with_priority(2)
-        });
+        let menu = self.menu_layer(menu_v);
         // The row's width, measured as it is painted: when it changes, the tiles that fit are
         // counted again on the next frame.
         let row_cell = self.row_w.clone();
@@ -2110,13 +2142,7 @@ impl Render for HeroView {
             .child(measure)
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| this.key(e, cx)))
             .on_action(cx.listener(|this, _: &CloseTop, window, cx| {
-                // The app binds Esc after the kit does, so in a tile's menu Esc comes here as
-                // CloseTop, not as the menu's own Cancel: close it the way Cancel would.
-                if let Some((menu, _, _)) = &this.menu {
-                    let menu = menu.clone();
-                    menu.update(cx, |_, cx| cx.emit(DismissEvent));
-                    let back = this.menu_back.take().unwrap_or_else(|| this.focus.clone());
-                    window.focus(&back, cx);
+                if this.close_menu(window, cx) {
                     return;
                 }
                 let brushed = this.model.read(cx).brush.is_some();
@@ -2331,163 +2357,6 @@ fn event_mark(
         )
         .when(show, |el| el.child(label_el))
         .into_any_element()
-}
-
-/// Compact 52 px horizontal telemetry bar (`Ctrl+H`) when the chart is collapsed.
-fn render_compact_hero(
-    m: &AppModel,
-    mode: Kind,
-    p: &Palette,
-    cx: &Context<HeroView>,
-) -> impl IntoElement {
-    let snap = m.snap.as_deref();
-    let value = snap.map_or(0, |s| match (mode, s.sample) {
-        (Kind::Air, Some(smp)) => smp.air_up,
-        (Kind::Intake, Some(smp)) => smp.down,
-        (Kind::Air, None) => air_speed(s),
-        (Kind::Intake, None) => s.down_bps,
-    });
-    let (num, unit) = if value > 0 {
-        speed_parts(value)
-    } else {
-        ("0".to_owned(), L("B/s", "Б/с").to_owned())
-    };
-    let day = m.daily.iter().find(|d| d.date == today_key());
-    let list = m.torrents_of(mode);
-    let mut kpis: Vec<(String, String)> = Vec::new();
-    match mode {
-        Kind::Air => {
-            if let Some(d) = day {
-                kpis.push((L("Today", "Сегодня").to_owned(), bytes(d.air_up())));
-            }
-            let giving = list.iter().filter(|t| t.up_bps > 0).count();
-            kpis.push((
-                L("Sending", "Отдают").to_owned(),
-                format!("{giving} / {}", list.len()),
-            ));
-        }
-        Kind::Intake => {
-            if let Some(d) = day {
-                kpis.push((L("Today", "Сегодня").to_owned(), bytes(d.down)));
-            }
-            let active = list
-                .iter()
-                .filter(|t| t.state == StateName::Downloading)
-                .count();
-            kpis.push((L("Downloading", "Качается").to_owned(), active.to_string()));
-        }
-    }
-
-    div()
-        .id("hero-compact")
-        .relative()
-        .h(px(COMPACT_H))
-        .w_full()
-        .flex_shrink_0()
-        .font_features(theme::tnum())
-        .bg(p.bg_2)
-        .border_b_1()
-        .border_color(p.line)
-        .px(px(24.))
-        .flex()
-        .items_center()
-        .justify_between()
-        .gap(px(16.))
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(14.))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(6.))
-                        .when(value > 0, |this| {
-                            this.child(motion::status_dot(6., p.k, true))
-                        })
-                        .child(
-                            div()
-                                .text_size(theme::fs(11.))
-                                .font_weight(FontWeight::BOLD)
-                                .text_color(p.k)
-                                .child(if mode == Kind::Air {
-                                    L("AIR · UPLOAD", "ЭФИР · ОТДАЧА")
-                                } else {
-                                    L("DOWNLOAD", "ПРИЁМ")
-                                }),
-                        ),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .items_baseline()
-                        .gap(px(5.))
-                        .font_family(theme::font_display())
-                        .child(
-                            div()
-                                .text_size(theme::fs(22.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(if value > 0 { p.text } else { p.faint })
-                                .child(num),
-                        )
-                        .child(
-                            div()
-                                .text_size(theme::fs(12.))
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(p.text_2)
-                                .child(unit),
-                        ),
-                )
-                .children(kpis.into_iter().map(|(label, val)| {
-                    div()
-                        .px(px(8.))
-                        .py(px(3.))
-                        .rounded(theme::r(6.))
-                        .bg(p.raise)
-                        .border_1()
-                        .border_color(p.line)
-                        .flex()
-                        .items_center()
-                        .gap(px(5.))
-                        .text_size(theme::fs(12.))
-                        .child(div().text_color(p.text_3).child(label))
-                        .child(
-                            div()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(p.text)
-                                .child(val),
-                        )
-                })),
-        )
-        .child(
-            div()
-                .id("hero-expand")
-                .h(px(28.))
-                .px(px(9.))
-                .rounded(theme::r(6.))
-                .bg(p.raise_2)
-                .border_1()
-                .border_color(p.line)
-                .flex()
-                .items_center()
-                .gap(px(5.))
-                .text_size(theme::fs(12.))
-                .text_color(p.text_2)
-                .cursor_pointer()
-                .key_stop()
-                .hover(|s| s.bg(p.raise_3).text_color(p.text))
-                .active(|s| s.bg(anim::pressed(p.raise_3, p.text)).text_color(p.text))
-                .child(theme::svg_icon_inherit("chevrons-down", 12.))
-                .child(L("Chart", "График"))
-                .tooltip(tip(L(
-                    "Expand chart (Ctrl+H)",
-                    "Развернуть график (Ctrl+H)",
-                )))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.model.update(cx, |m, cx| m.toggle_hero_compact(cx));
-                })),
-        )
 }
 
 /// What the chart counted: for how long BoltTorrent ran in each step, the series it draws, and

@@ -635,6 +635,8 @@ pub struct AppModel {
     /// «Освободить место» (`dialogs::space`), and the disk it was asked about.
     pub space_open: bool,
     pub space_disk: Option<String>,
+    /// The window is low (`theme::size::low_window`): Tablo's tiles fold.
+    pub low: bool,
     /// «Здоровье Эфира» (`dialogs::health`).
     pub health_open: bool,
     /// "Add links": several magnet or http(s) links at once; the text it opens with.
@@ -811,6 +813,7 @@ impl AppModel {
             session_stats_open: false,
             space_open: false,
             space_disk: None,
+            low: false,
             health_open: false,
             links: None,
             editing: None,
@@ -2431,16 +2434,29 @@ impl AppModel {
         cx.notify();
     }
 
-    /// Tablo's tiles are folded to one line (Ctrl+H).
+    /// Tablo's tiles are folded to one line: by hand (Ctrl+H), or because the window is low and
+    /// nobody unfolded them there.
     pub fn hero_compact(&self) -> bool {
-        self.prefs.layout.tablo.compact
+        let l = &self.prefs.layout.tablo;
+        l.compact || (self.low && !l.unfolded_when_low)
     }
 
-    /// Classic has no tiles: there it does nothing.
+    /// Ctrl+H: what is asked for by hand holds, in a low window too; one that folded by itself
+    /// unfolds again when the window gets higher. Classic has no tiles: there it does nothing.
     pub fn toggle_hero_compact(&mut self, cx: &mut Context<Self>) {
-        if self.look() == Look::Tablo {
-            self.edit_layout(|l| l.tablo.compact = !l.tablo.compact, cx);
+        if self.look() != Look::Tablo {
+            return;
         }
+        let (folded, low) = (self.hero_compact(), self.low);
+        self.edit_layout(
+            |l| {
+                l.tablo.compact = !folded && !low;
+                if low {
+                    l.tablo.unfolded_when_low = folded;
+                }
+            },
+            cx,
+        );
     }
 
     /// Whether a dialog is open: the global shortcuts wait while one is.

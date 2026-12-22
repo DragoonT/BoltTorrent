@@ -1020,14 +1020,11 @@ impl PaletteView {
                     "chevrons-up"
                 },
                 if compact {
-                    L("Expand speed chart", "Развернуть график скорости")
+                    L("Unfold the tiles", "Развернуть плитки")
                 } else {
-                    L(
-                        "Collapse speed chart (Compact mode)",
-                        "Свернуть график скорости (компактно)",
-                    )
+                    L("Fold the tiles into one line", "Свернуть плитки в одну строку")
                 },
-                "chart hero collapse expand compact график свернуть развернуть",
+                "chart hero tiles collapse expand compact график плитки свернуть развернуть компактно",
                 Some("Ctrl+H"),
                 PaletteAction::ToggleHero,
             ),
