@@ -77,7 +77,11 @@ server=$!
 finish() {
     leave
     kill "$server" 2>/dev/null || true
-    /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$app" >/dev/null 2>&1 || true
+    # Every place macOS has met the test app in: nothing of it stays registered.
+    local ls=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister p
+    { echo "$app"; $ls -dump 2>/dev/null | awk '/^path:/ { p = $0 } /identifier:.*bolttorrent.updatetest/ { print p }' \
+        | sed -E 's/^path: +//; s/ \(0x[0-9a-f]+\)$//' | sort -u; } | while IFS= read -r p; do $ls -u "$p" >/dev/null 2>&1 || true; done
+    defaults delete dev.bolttorrent.updatetest >/dev/null 2>&1 || true
     rm -rf "$app"
     mkdir -p "$work/left"; cp -R "$box/." "$work/left/" 2>/dev/null || true
     rm -rf "$box"
