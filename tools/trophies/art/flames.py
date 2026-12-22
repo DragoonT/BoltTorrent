@@ -278,82 +278,138 @@ def torch(t):
         spark(t, 270, 226, 110, 36, parent=root, dur=40)
 
 
-@trophy("streak_100", fit=(0.95, (256, 490)))
+def tube(s, behind, front, line, az, mat, w, t, step=None):
+    """A bent tube in the plane of the axis, `line(f)`: a path of (256 + radius, y). It passes behind the body and in front."""
+    x0, y0, x1, y1 = Morph(line).bbox()
+    for g, near in ((behind, False), (front, True)):
+        show = B(lambda f, near=near: 100 if (cos(az + s.yaw(f)) > 0) == near else 0, 1)
+        if not any(show.fn(f) for f in range(END + 1)):
+            continue
+        k = s.morph(frozen(lambda f: line(f).map(lambda x, y: s.at(f, x - CX, y, az)[:2]), lambda f, show=show: show.fn(f) > 0), step)
+        h = g.group(o=show)
+        h.paint(k, (mat.dark, 100, w + 15), (lin((0, y0), (0, y1), *mat.fill[:6]), 100, w))
+        h.stroke(k.move(-w * 0.22, -w * 0.18), lin((0, y0), (0, y1), (0, mat.hi, 1), (0.8, mat.hi, 0.35)), w * 0.24)
+        h.stroke(k.move(w * 0.27, w * 0.2), lin((0, y0), (0, y1), (0, mat.lo, 0.3), (1, mat.lo, 0.7)), w * 0.2)
+
+
+@trophy("streak_100", fit=(0.95, (256, 490)), acts=True)
 def brazier(t):
-    """The fire jumps out of the bowl, turns over in the air as a ball and dives back in with a splash of flame."""
-    out, in_ = 30, 74
-    shadow_of(t, 484, 150)
-    squash = keyed((0, 0), (12, 0), (out - 4, -0.05, "out"), (out + 5, 0.13), (out + 18, -0.03), (out + 28, 0.0), (in_ - 2, -0.05, "out"), (in_ + 6, 0.17), (in_ + 20, -0.07), (in_ + 34, 0.035), (in_ + 48, -0.01), (in_ + 60, 0), (END, 0))
-    whole = pose(t, "whole", None, (256, 480), squash=squash, step=3,
-                 lean=lambda f: 0.02 * math.sin(f * 0.7) * during(f, 14, out, 8) + 0.03 * settle(f, in_ + 4, 1, 30, 0.05) * calm(f))
-    # The ball: its foot above the coals, its size, how drawn out it is.
-    foot = keyed((0, 0), (out - 6, 0, "out"), (out + 14, -96), (out + 26, -100, "in"), (in_, 6), (in_ + 10, 0), (END, 0))
-    tall = keyed((0, 1), (16, 0.72), (out - 5, 0.62, "out"), (out + 6, 0.92), (out + 16, 0.60), (out + 30, 0.56), (in_ - 2, 0.72), (in_ + 6, 0.40, "out"), (in_ + 24, 0.98), (in_ + 40, 0.93), (in_ + 56, 1.02), (in_ + 70, 1), (END, 1))
-    wide = keyed((0, 1), (16, 1.10), (out - 5, 1.16, "out"), (out + 6, 0.62), (out + 16, 0.74), (out + 30, 0.76), (in_ - 2, 0.6), (in_ + 6, 1.2), (in_ + 24, 0.95), (in_ + 40, 1.03), (in_ + 56, 1), (END, 1))
-    lean = (lambda f: 74 * math.sin(TAU * clamp((f - out - 2) / (in_ - out - 8))) * during(f, out, in_, 8))
-    flank = keyed((0, 1), (16, 0.8), (out, 0.7, "out"), (out + 10, 0.34), (in_ - 4, 0.42, "out"), (in_ + 10, 1.5), (in_ + 26, 0.86), (in_ + 42, 1.08), (in_ + 58, 1), (END, 1))
-    halo(t, (256, 190), 206, "#ff9a2a", 0.55, lambda f: 0.75 + 0.25 * flank(f), whole)
-    back = t.layer("legs", whole)
-    for side in (-1, 1):
-        leg = spline((256 + side * 96, 330), (256 + side * 118, 400), (256 + side * 94, 440), (256 + side * 116, 474), closed=False)
-        back.stroke(leg, GOLD.dark, 35)
-        back.stroke(leg, lin((140, 330), (372, 474), *GOLD.fill), 19)
-        back.stroke(leg.move(-4, -2), GOLD.hi, 4, o=85)
-        foot_ = ell(256 + side * 118, 474, 24, 14)
-        back.stroke(foot_, GOLD.dark, 14)
-        body(back, foot_, GOLD, w=5, edge=3)
-    mid = poly((240, 340), (272, 340), (266, 470), (246, 470), r=5)
-    back.stroke(mid, GOLD.dark, 14)
-    body(back, mid, GOLD, ang=10, w=5, edge=4)
-    cross = arc(256, 408, 92, 18, 8, 172, 5)
-    back.stroke(cross, GOLD.dark, 23)
-    back.stroke(cross, lin((164, 408), (348, 426), *GOLD.fill[:6]), 9)
-    inn = t.layer("inside", whole)
-    e = ell(256, 250, 158, 38)
-    inn.stroke(e, GOLD.dark, 16)
-    inn.fill(e, lin((98, 220), (414, 290), "#7a2c06", "#c4570f", "#ffb13a", "#c4570f", "#6a2404"))
-    for s in (-1, 1):
-        grip = ell(256 + 162*s, 274, 33, 39)
-        inn.stroke(grip, GOLD.dark, 25)
-        inn.stroke(grip, lin((0, 237), (0, 306), *GOLD.fill), 12)
-        jewel(inn, 256 + 188*s, 291, 12, "#ff203c")
-    # Coals: what is left in the bowl while the fire is out of it.
-    for x, y, r in ((168, 256, 20), (206, 266, 24), (252, 268, 26), (300, 266, 24), (342, 257, 20), (228, 252, 20), (280, 252, 21)):
-        inn.fill(ell(x, y, r, r * 0.62), "#5a1406")
-        inn.fill(ell(x, y - 2, r * 0.76, r * 0.42), rad((x, y - 4), r, "#fff0a0", "#ff9a1e", "#e23a12"))
-    side_ = t.layer("side flames", whole)
-    spread_ = (lambda f: 34 * during(f, in_ + 2, in_ + 26, 9))
-    blaze(side_, 176, 262, 104, 138, flank, lambda f: 0.7 + 0.3 * flank(f), lambda f: -8 - spread_(f), seed=0.55)
-    blaze(side_, 338, 262, 104, 146, flank, lambda f: 0.7 + 0.3 * flank(f), lambda f: 8 + spread_(f), seed=0.15)
-    main = t.layer("flame", whole)
-    blaze(main, 256, 272, 172, 236, tall, wide, lean, lambda f: (0, foot(f)), seed=0.0)
-    drawn = lambda g, i: g.fill(ell(0, 0, 5 + i % 4), ("#ffd23f", "#ff8a1e", "#fff3b8")[i % 3])
-    burst(t, whole, (256, 236), 10, out - 2, drawn, power=170, spread_=150, dur=44, fall=0.5, stagger=1.2, seed=3, turn=0)
-    burst(t, whole, (256, 230), 18, in_ + 1, drawn, power=235, up=0.6, spread_=170, dur=50, fall=0.75, stagger=0.5, seed=8, turn=0)
-    embers(t, whole, 256, 120, 5, 80, 80, r=7)
-    l = t.layer("bowl", whole)
-    b = join(arc(256, 250, 158, 38, 180, 0, 6).reverse().reverse(), spline((414, 250, 0), (392, 306), (330, 350), (290, 362, 0), closed=False),
-             arc(256, 362, 34, 8, 0, 180, 4), spline((222, 362, 0), (182, 350), (120, 306), (98, 250, 0), closed=False))
-    l.stroke(b, GOLD.dark, 16)
-    l.fill(b, lin((98, 250), (414, 280), *round_bands(GOLD)))
-    l.fill(b, lin((256, 260), (256, 366), (0, "#fff3b8", 0.3), (0.4, "#a85204", 0), (1, "#7a3204", 0.65)))
-    for i in range(-3, 4):
-        x = 256 + i * 40
-        yy = 300 + 34 * math.sqrt(max(0, 1 - (i / 4.2) ** 2)) - 14
-        g = star(x, yy - 4, 14 - abs(i), 7, 4, round_out=2)
-        l.stroke(g, GOLD.dark, 8)
-        l.fill(g, "#ff4d3d" if i % 2 else "#fff6cf")
-    rimb = join(arc(256, 250, 162, 40, 0, 180, 8), arc(256, 270, 158, 39, 180, 0, 8))
-    l.stroke(rimb, GOLD.dark, 14)
-    l.fill(rimb, lin((94, 250), (418, 300), *round_bands(GOLD)))
-    l.stroke(arc(256, 254, 157, 39, 12, 168, 8), GOLD.hi, 4, o=95)
-    shine(l, b, b.bbox(), 122, 164, 0.75)
-    plate = rrect(206, 328, 100, 40, 12)
-    l.stroke(plate, GOLD.dark, 14)
-    body(l, plate, GOLD, w=5, edge=3)
-    l.fill(text("100", FONT, 30, 255, 349, 0), GOLD.dark)
-    spark(t, 122, 264, 0, 42, parent=whole, dur=28)
-    spark(t, 386, 290, 130, 40, parent=whole, dur=44)
+    """A squat bowl spins up out of the floor and stands up on its three legs; a ball of fire comes flying,
+    dives into it, and the coals roar up in three flames."""
+    dive = 66
+    yaw = add(come(t, (0, -250, "go"), (40, 8), (60, 0), (END, 0)), t.live(sway(14)))
+    step = Glide([*range(0, 41, 5), 50, 60, 74, 90, 108, 126, 144, 162], yaw, 40) if t.enters else swing()
+    s = Turned(yaw, foot=474, step=step)
+    size = come(t, (0, 0.0, "out"), (20, 0.9), (32, 1), (END, 1))
+    # `low`: how far the bowl hangs under its place while the legs are not straight. The legs are its springs.
+    low = come(t, (0, 104), (18, 104), (36, -9), (47, 4), (56, 0), (dive - 1, 0, "out"), (dive + 6, 24), (dive + 19, -8), (dive + 32, 3), (dive + 44, 0), (END, 0))
+    shadow_of(t, 482, 150, height=lambda f: -150 * (1 - size(f)))
+    root = pose(t, "body", None, (256, 480), k=size)
+    top = t.null("top", root, pivot=(256, 362), d=B(lambda f: (0, low(f)), 2)) if t.enters else root
+    blast = come(t, (0, 0.0), (dive, 0.0, "out"), (dive + 8, 1.35), (dive + 24, 0.88), (dive + 40, 1.05), (dive + 56, 1), (END, 1))
+    breath = t.live(lambda f: 0.03 * math.sin(TAU * 2 * f / END))
+    halo(t, (256, 190), 206, "#ff9a2a", 0.55, lambda f: blast(f) * (1 + breath(f)), top)
+
+    # The three legs, the hoop that holds them together, a foot to each.
+    legs, hoop, near_legs = t.layer("legs", root), Group(), Group()
+    beats = Glide([*range(0, 41, 5), 47, 56, dive, dive + 6, dive + 13, dive + 19, dive + 26, dive + 32, dive + 44, 126, 144, 162], yaw, dive + 44) if t.enters else step
+
+    def leg(f):
+        d = low(f)
+        out = 0.24 * d
+        return spline((CX + 92, 332 + d), (CX + 116 + out, 398 + d * 0.62), (CX + 92 + out * 1.4, 438 + d * 0.26), (CX + 114, 468), closed=False)
+    for az in (180, 62, -62):
+        behind, front = legs.group(), near_legs.group()
+        tube(s, behind, front, leg, az, GOLD, 19, t, beats)
+        for g, near in ((behind, False), (front, True)):
+            show = B(lambda f, az=az, near=near: 100 if (cos(az + yaw(f)) > 0) == near else 0, 1)
+            if any(show.fn(f) for f in range(END + 1)):
+                h = g.group(d=B(lambda f, az=az: s.at(f, 118, 470, az)[:2], step), o=show)
+                body(h.stroke(ell(0, 0, 25, 14), GOLD.dark, 14), ell(0, 0, 25, 14), GOLD, w=5, edge=3)
+    for near, g in ((False, hoop), (True, hoop)):
+        k = s.half(86, 408, near, 0, 180, beats)
+        if t.enters:
+            k = Morph(lambda f, near=near: arc(CX, 408 + low(f) * 0.58, 86, 86 * sin(PITCH) * (1 if near else -1), 0, 180, 6), beats)
+        g.stroke(k, GOLD.dark, 23)
+        g.stroke(k, lin((164, 408), (348, 426), *GOLD.fill[:6]), 9)
+    legs.items += [*hoop.items, *near_legs.items]
+
+    prof = [(158, 252, 0), (138, 306), (80, 350), (34, 364, 0)]
+    r = radius(prof)
+    b = t.layer("bowl", top)
+    near_grip = Group()
+    for az in (102, -78):
+        tube(s, b, near_grip, lambda f: spline((CX + 150, 268), (CX + 178, 242), (CX + 204, 262), (CX + 196, 298), (CX + 150, 304), closed=False), az, GOLD, 13, t)
+        for g, near in ((b, False), (near_grip, True)):
+            show = B(lambda f, az=az, near=near: 100 if (cos(az + yaw(f)) > 0) == near else 0, 1)
+            if any(show.fn(f) for f in range(END + 1)):
+                jewel(g.group(d=B(lambda f, az=az: s.at(f, 203, 282, az)[:2], step), o=show), 0, 0, 12, "#ff203c")
+    s.metal(b, [(20, 366, 0), (25, 380), (10, 398, 0)], GOLD, up=0, down=0.6, strips=False)
+    sh = s.metal(b, prof, GOLD, up=0.1, down=0.75, deep=True)
+    s.meridians(b, prof, 12, 300, 352, GOLD.dark, 50, 4, phase=15)
+    for i in range(12):
+        if i == 0:
+            continue        # the sign hangs there
+        q = s.spot(b, r(324) + 1, 324, 30 * i)
+        st = star(CX, 324, 16, 8, 4, round_out=2)
+        q.paint(st, (GOLD.dark, 100, 9), "#ff4d3d" if i % 2 else "#fff6cf")
+    s.metal(b, [(163, 252, 0), (160, 270, 0)], GOLD, up=0.15, down=0.3, strips=False)
+    s.bowl(b, 252, 163, GOLD, "#7a2c06", 14)
+    # Coals: dark until the fire comes to them.
+    for d, n, off, k in ((112, 11, 0, 21), (62, 6, 20, 24), (0, 1, 0, 25)):
+        for i in range(n):
+            az = 360 * i / n + off
+            if cos(az) < -0.75:
+                continue
+            q = b.group(d=B(lambda f, d=d, az=az: s.at(f, d, 258 - (112 - d) * 0.07, az)[:2], step))
+            q.fill(ell(0, 0, k, k * 0.6), "#4a1206")
+            q.fill(ell(-1, -2, k * 0.76, k * 0.42), "#7a2a12")
+            q.fill(ell(-1, -2, k * 0.76, k * 0.42), rad((0, -4), k, "#fff0a0", "#ff9a1e", "#e23a12"), o=B(lambda f: 100 * clamp(blast(f)), 4) if t.enters else 100)
+
+    if t.enters:
+        burst(t, top, (256, 240), 8, dive + 3, lambda g, i: g.fill(ell(0, 0, 5 + i % 4), SPARKS[i % 3]), power=250, up=0.75, spread_=150, dur=46, fall=0.7, stagger=0.5, seed=8, turn=0)
+    fire = t.layer("fire", top, ip=dive if t.enters else 0)
+    beats = [dive, *range(dive + 3, dive + 58, 4), *range(dive + 66, END, 9), END] if t.enters else 9
+    tall = come(t, (0, 0.5), (dive, 0.52, "out"), (dive + 7, 0.36), (dive + 23, 1.05), (dive + 38, 0.95), (dive + 54, 1), (END, 1))
+    wide = come(t, (0, 0.5), (dive, 0.56, "out"), (dive + 7, 1.12), (dive + 23, 0.94), (dive + 38, 1.03), (dive + 54, 1), (END, 1))
+    apart = come(t, (0, 0), (dive, 0, "out"), (dive + 9, 40), (dive + 27, -6), (dive + 42, 0), (END, 0))
+
+    def stands(rr, az):
+        return lambda f: (rr * sin(az + yaw(f)), rr * cos(az + yaw(f)) * sin(PITCH))
+    for side, h, seed in ((-1, 140, 0.55), (1, 148, 0.15)):
+        blaze(fire, 256, 266, 104, h, lambda f: max(blast(f), 0.1) * (1 + breath(f)), lambda f: 0.6 + 0.4 * clamp(blast(f)), lambda f, side=side: side * (8 + apart(f)) + 4 * breath(f) / 0.03,
+              stands(82, 97 * side), seed=seed, cycles=2, step=beats)
+    blaze(fire, 256, 274, 172, 232, lambda f: tall(f) * (1 + breath(f)), wide, t.live(sway(8, 2, 0.1)), seed=0.0, cycles=2, step=beats)
+
+    l = t.layer("rim", top)
+    s.lip(l, 252, 163, GOLD, 14)
+    plate = s.wrap(rrect(CX - 56, 312, 112, 46, 14), 92)
+    l.paint(plate, (GOLD.dark, 100, 21), (lin((200, 312), (312, 358), *GOLD.fill), 100, 9), lin((CX, 312), (CX, 358), "#e8323c", "#b81430", "#8c0f2c"))
+    ls = s.wrap(text("100", FONT, 38, CX, 335, 0), 94)
+    l.paint(ls, ("#6b0f1c", 100, 8), lin((210, 320), (302, 350), *[mix(q, GOLD.hi, 0.45) for q in GOLD.fill]))
+    l.items += near_grip.items
+    if t.enters:
+        # The ball of fire: its tip trails behind it, so that it stands upright as it goes down into the bowl.
+        a = 32
+        path = spline((92, 214), (112, 118), (184, 62), (242, 104), (256, 262), closed=False).flat(10)
+        way = (lambda f: path[min(round(((f - a) / (dive - a)) ** 1.25 * (len(path) - 1)), len(path) - 1)] if f > a else path[0])
+        tip = keyed((a, -178), (a + 12, -150), (a + 22, -86), (dive - 4, -6), (dive, 0))
+        ball = t.layer("ball", None, pivot=(0, 0), ip=a, op=dive + 1, d=B(way, 2, a, dive), r=B(tip, 2, a, dive),
+                       s=K((a, (0, 0), "out"), (a + 14, (60, 60)), (dive, (100, 100))))
+        glow(ball, (0, -40), 120, "#ff9a2a", 0.5)
+        flame(ball, 0, 34, 96, 124, seed=0.3, step=[*range(a, dive, 5), dive], halo=False, cycles=9)
+        for i in range(7):
+            f0 = a + 7 + 4 * i
+            x, y = way(f0)
+            mote(t, [(x, y), (x + 2, y + 12), (x, y + 34)], f0, f0 + 26, 7 - i % 3, SPARKS[i % 3])
+        t.layers.remove(l)
+        t.layers.append(l)
+        spark(t, 132, 268, 122, 36, parent=top, dur=40)
+    else:
+        for i in range(3):
+            mote(t, [(206 + 52 * i, 110 - 24 * (i % 2)), (214 + 48 * i, 70), (204 + 54 * i, 34)], 14 + 50 * i, 66 + 50 * i, 5.5, SPARKS[i], parent=root)
+        spark(t, 122, 266, 30, 36, parent=root, dur=40)
+        spark(t, 330, 312, 118, 34, parent=root, dur=40)
 
 
 @trophy("streak_365", fit=(1.0, (256, 486)))
