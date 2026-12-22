@@ -77,6 +77,8 @@ mod trackers;
 mod delete_files;
 /// The details polished: several picked, why a download is slow, Options that save by themselves.
 mod polish_details;
+/// Search and RSS (polish of December 2026).
+mod polish_find;
 /// Issue #23: every text of the window seen whole, in every language.
 mod fit;
 

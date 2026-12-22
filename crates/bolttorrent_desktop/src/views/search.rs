@@ -917,6 +917,17 @@ impl Render for SearchView {
             self.failed = false;
             self.load(cx);
         }
+        // Words from elsewhere (`AppModel::search_for`) wait until it is known whom to ask.
+        if open
+            && self.session_loaded
+            && self.indexers.is_some()
+            && self.model.read(cx).search_words.is_some()
+            && let Some(words) = self.model.update(cx, |m, _| m.search_words.take())
+        {
+            self.pending_text = Some(words.clone());
+            self.focus_query = true;
+            self.run(Some(words), cx);
+        }
         if let Some(t) = self.pending_text.take() {
             query.update(cx, |s, cx| s.set_value(t, window, cx));
         }
