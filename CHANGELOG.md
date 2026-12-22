@@ -113,6 +113,8 @@ items into the signed update file. -->
   asks the router for you.
 - Settings have clearer places: “Queue and seeding”, “Remote access”, all about peers in “Network”. When something is
   wrong, the button that helps stands beside it. New there: “Don't seed” and notifications without a sound.
+- “When downloads finish” is in Settings → Downloads too: quit BoltTorrent, sleep or shut down once the whole queue is
+  downloaded.
 - F1 or ? shows the keyboard shortcuts that work where you are.
 - Notes at the bottom join into one (“Torrents added: 5”), wait while the pointer is over them and close with Esc.
 - In Statistics the awards stand right under the chart. The new trophies come alive, the latest one is large, and the

@@ -16,7 +16,7 @@ use gpui_kit::{
 use super::{Key, Num, SettingsView, carry, defaults, help::Term, ui};
 use crate::{
     api::{
-        AddingSettings, AppSettings, ContentLayout, EngineSettings, RemoveMode, StopCondition,
+        AddingSettings, AfterDone, AppSettings, ContentLayout, EngineSettings, RemoveMode, StopCondition,
         TmmChange,
     },
     i18n::L,
@@ -25,7 +25,7 @@ use crate::{
 
 /// What the settings search finds this section by (pages without rows; kept for the older
 /// section match).
-pub(super) const DOWNLOADS_KEYWORDS: &str = "add dialog paused stopped stop condition queue top duplicate merge trackers content layout subfolder excluded names extension automatic torrent management tmm category relocate recheck completion copy torrent recycle bin trash delete remove folder folders watch categories move incomplete unfinished .!qb one by one preallocate disk space добавление окно пауза остановить очередь первой повторное трекеры объединить раскладка подпапка исключённые имена расширение автоуправление категория перенос проверка завершение копия корзина удаление папка автопапки категории недокачанные незавершённые по одному место диск";
+pub(super) const DOWNLOADS_KEYWORDS: &str = "when downloads finish quit exit shutdown sleep add dialog paused stopped stop condition queue top duplicate merge trackers content layout subfolder excluded names extension automatic torrent management tmm category relocate recheck completion copy torrent recycle bin trash delete remove folder folders watch categories move incomplete unfinished .!qb one by one preallocate disk space добавление окно пауза остановить очередь первой повторное трекеры объединить раскладка подпапка исключённые имена расширение автоуправление категория перенос проверка завершение копия корзина удаление папка автопапки категории недокачанные незавершённые по одному место диск когда всё скачается выйти закрыть выключить сон";
 
 /// The box of excluded names, made the first time the section is drawn.
 #[derive(Default)]
@@ -336,6 +336,41 @@ impl SettingsView {
             .row(move_to)
             .row(guard)
             .row(min_free);
+
+        // ---- when everything is downloaded ---------------------------------------------------
+        // Issue #41: the same choice as in the queue tile and Classic's Tools menu, where the
+        // person who asked for it did not find it.
+        let after = ui::choice(
+            "set-dl-after",
+            &[
+                (AfterDone::Nothing, L("Do nothing", "Ничего")),
+                (AfterDone::Sleep, L("Sleep", "Сон")),
+                (AfterDone::Shutdown, L("Shut down", "Выключить компьютер")),
+                (AfterDone::Quit, L("Quit BoltTorrent", "Выйти из BoltTorrent")),
+            ],
+            app.after_done,
+            p,
+            |v| Box::new(cx.listener(move |this, _, _, cx| this.edit_app(cx, |a| a.after_done = v))),
+        );
+        let after = ui::Row::new("set-dl-after-row", L("When downloads finish", "Когда всё скачается"))
+            .hint(L(
+                "Works once, then goes back to “Do nothing”. You get a minute to cancel. Downloads you paused yourself are not waited for.",
+                "Сработает один раз и вернётся на «Ничего». За минуту до этого можно отменить. Загрузки, которые вы сами поставили на паузу, не в\u{a0}счёт",
+            ))
+            .keywords("exit close quit app shutdown power off auto-shutdown sleep queue done all finished выход закрыть программу завершить выключение сон очередь всё готово")
+            .control(after)
+            .changed(
+                app.after_done != AfterDone::Nothing,
+                cx.listener(|this, _, _, cx| this.edit_app(cx, |a| a.after_done = AfterDone::Nothing)),
+            );
+        let finish = ui::Group::new(L("After downloading", "После загрузки"))
+            .intake(self.air_on(cx))
+            .icon("power")
+            .about(L(
+                "What the computer and BoltTorrent do once the whole queue is downloaded",
+                "Что делать компьютеру и BoltTorrent, когда скачается вся очередь",
+            ))
+            .row(after);
 
         // ---- while downloading --------------------------------------------------------------
         let air = self.air_on(cx);
@@ -682,6 +717,7 @@ impl SettingsView {
             .flex()
             .flex_col()
             .child(storage.build(p))
+            .child(finish.build(p))
             .child(adding.build(p))
             .child(categories.build(p))
             .child(watched.build(p))

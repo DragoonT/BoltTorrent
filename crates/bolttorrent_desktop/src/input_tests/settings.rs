@@ -284,6 +284,25 @@ fn the_read_cache_is_chosen_and_taken_back(cx: &mut TestAppContext) {
     w.undo_until("off again", |w| w.read(mode) == Some(ReadMode::Off));
 }
 
+/// Issue #41: what happens once everything is downloaded is on the Downloads page too, is found
+/// by the words people ask for it with, and «Отменить» takes it back.
+#[gpui_kit::test]
+fn quitting_when_downloads_finish_is_found_in_settings(cx: &mut TestAppContext) {
+    use crate::api::AfterDone;
+    let mut w = open(cx, Look::Tablo);
+    w.section(SettingsSection::Downloads);
+    assert!(w.drawn("set-dl-after-row"), "on the page without a press");
+    assert_eq!(w.read(after_done), AfterDone::Nothing);
+    let find = w.find(&["Find a setting", "Найти настройку"]);
+    let ru = crate::i18n::lang() == crate::i18n::Lang::Ru;
+    w.click(&find);
+    w.type_text(if ru { "выйти после загрузки" } else { "exit when done" });
+    assert!(w.drawn("set-dl-after-row"), "found by a wish");
+    w.click_at("set-dl-after-3");
+    assert_eq!(w.read(after_done), AfterDone::Quit);
+    w.undo_until("undo leaves the app open", |w| w.read(after_done) == AfterDone::Nothing);
+}
+
 /// Issue #37: «Сначала самые редкие» under «Раздавать одновременно» is off until pressed, says
 /// what it waits for while no limit is set, and «Отменить» takes it back.
 #[gpui_kit::test]
