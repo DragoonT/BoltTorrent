@@ -10,6 +10,7 @@ mod comment;
 mod copy_path;
 mod delete_files;
 mod file_sort;
+mod facts;
 mod files;
 pub(crate) mod journal;
 mod log;

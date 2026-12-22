@@ -10,6 +10,7 @@ mod columns;
 pub(crate) mod dht_search;
 pub(crate) mod find;
 pub(crate) mod query;
+pub(crate) mod queue;
 pub(crate) mod menu;
 mod row;
 pub(crate) mod viewport;

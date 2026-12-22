@@ -13,7 +13,7 @@ use crate::{
     format::{bytes, eta, percent, ratio, speed, when},
     i18n::L,
     prefs::Look,
-    theme::{self, KeyStop as _, Palette, glyph, mix},
+    theme::{self, KeyStop as _, Palette, glyph},
     views::{
         classic::ui as cl,
         dialogs::{Btn, Size, btn, scroll_thumb, svg_btn},
@@ -317,9 +317,8 @@ impl RemoteScreen {
             Col::Progress => {
                 let share = t.progress.clamp(0., 1.);
                 if self.look == Look::Classic {
-                    let track = cl::tok(p).track;
-                    let fill = if lk.dim { mix(lk.color, track, 0.55) } else { lk.color };
-                    return cl::progress(share as f32, percent(share), fill, w, p).into_any_element();
+                    let ink = cl::bar_ink(lk.color, lk.dim, share as f32);
+                    return cl::progress(share as f32, percent(share), ink, w, window, p).into_any_element();
                 }
                 let still = t.status.stopped() || t.status == RemoteStatus::Queued;
                 let num_w = 40. * cl::text_scale();

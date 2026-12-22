@@ -427,6 +427,7 @@ pub fn tells_news(old: &Snapshot, new: &Snapshot) -> bool {
                 || a.error != b.error
                 || a.share != b.share
                 || a.forced != b.forced
+                || a.queue_pos != b.queue_pos
                 || a.super_seeding != b.super_seeding
                 || a.sequential != b.sequential
                 || a.first_last_pieces != b.first_last_pieces

@@ -132,6 +132,7 @@ impl Render for RemoveView {
         let m = self.model.read(cx);
         let bin = to_bin(m);
         let hashes = m.removing.clone();
+        let ticked = m.removing_files;
         let list: Vec<_> = m
             .snap
             .as_deref()
@@ -145,11 +146,11 @@ impl Render for RemoveView {
             .unwrap_or_default();
         let open = hashes.is_some() && !list.is_empty();
         let opened = self.focus.sync(open, window, cx);
-        // Every opening starts unticked, also one for the same torrents while the last one is
-        // still fading out: deleting the files is never carried over.
+        // Every opening starts unticked (but for Shift+Del, which asks for it), also one for the same
+        // torrents while the last one is still fading out: deleting the files is never carried over.
         if open && (opened || hashes != self.for_hashes) {
             self.for_hashes = hashes;
-            self.with_files = false;
+            self.with_files = ticked;
         }
         // On its way out it shows the torrents it was asked about, the box as it was ticked.
         let Some((list, at)) = self.shown.tick(open.then_some(list), window, cx) else {

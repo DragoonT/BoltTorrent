@@ -14,7 +14,7 @@ fn picked(w: &mut Win) -> Vec<String> {
     w.read(|m| m.picked.clone())
 }
 
-fn populate(w: &mut Win, count: usize) {
+pub(super) fn populate(w: &mut Win, count: usize) {
     w.update_model(|m, cx| {
         let mut s = m.snap.as_deref().unwrap().clone();
         let template = s

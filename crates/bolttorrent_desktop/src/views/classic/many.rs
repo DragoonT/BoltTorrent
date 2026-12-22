@@ -160,15 +160,17 @@ pub fn render<V: 'static>(
             cx,
         ));
 
+    // Two and two that belong together, read downwards as on «Общее»: what there is, what came,
+    // what went out, how it is given.
     let facts = [
         (L("Size", "Размер"), bytes(s.size)),
         (L("Left to download", "Осталось скачать"), if s.left > 0 { bytes(s.left) } else { "—".into() }),
-        (L("Connections", "Соединения"), s.peers.to_string()),
         (L("Received", "Принято"), bytes(s.received)),
-        (L("Sent", "Отдано"), bytes(s.sent)),
-        (L("Ratio", "Рейтинг"), two(s.ratio())),
         (L("Download", "Приём"), speed(s.down)),
+        (L("Sent", "Отдано"), bytes(s.sent)),
         (L("Upload", "Отдача"), speed(s.up)),
+        (L("Ratio", "Рейтинг"), two(s.ratio())),
+        (L("Connections", "Соединения"), s.peers.to_string()),
     ];
     let cols = if width >= 860. * ui::text_scale() {
         4
@@ -178,12 +180,8 @@ pub fn render<V: 'static>(
         1
     };
     let mut grid = div().flex().gap(px(26.));
-    for col in 0..cols {
-        let mut c = div().flex_1().min_w_0().flex().flex_col();
-        for (name, value) in facts.iter().skip(col).step_by(cols) {
-            c = c.child(fact(name, value, p));
-        }
-        grid = grid.child(c);
+    for part in facts.chunks(facts.len() / cols) {
+        grid = grid.child(column(part, p));
     }
 
     div()
@@ -248,23 +246,28 @@ pub fn render<V: 'static>(
         .into_any_element()
 }
 
-fn fact(name: &str, value: &str, p: &Palette) -> Div {
+/// A column of facts: the values begin right after the longest label.
+fn column(facts: &[(&'static str, String)], p: &Palette) -> Div {
+    let line = || div().py(px(2.)).whitespace_nowrap();
     div()
+        .flex_1()
+        .min_w_0()
         .flex()
-        .justify_between()
-        .gap(px(10.))
-        .py(px(4.))
-        .border_b_1()
-        .border_color(p.line)
-        .child(div().flex_shrink_0().text_color(p.text_3).child(name.to_owned()))
+        .gap(px(12.))
+        .child(
+            div()
+                .flex_shrink_0()
+                .text_color(p.text_3)
+                .children(facts.iter().map(|f| line().child(f.0))),
+        )
         .child(
             div()
                 .min_w_0()
-                .truncate()
-                .font_weight(FontWeight::MEDIUM)
                 .font_features(theme::tnum())
-                .text_color(p.text)
-                .child(value.to_owned()),
+                .children(facts.iter().map(|f| {
+                    let ink = if f.1 == "—" { p.text_3 } else { p.text };
+                    line().truncate().text_color(ink).child(f.1.clone())
+                })),
         )
 }
 

@@ -1,5 +1,5 @@
 //! The small parts of Classic: its extra tokens, the toolbar buttons, the state of a torrent as colour, icon
-//! and word, the progress bar with its figure on it.
+//! and word, the progress bar with its figure beside it.
 
 use crate::theme::KeyStop as _;
 use gpui_kit::component::tooltip::Tooltip;
@@ -235,7 +235,7 @@ pub struct Look {
     pub color: Hsla,
     pub icon: &'static str,
     pub word: &'static str,
-    /// The bar of a finished, stopped torrent is paler.
+    /// The bar of a finished, stopped torrent is the quietest.
     pub dim: bool,
 }
 
@@ -307,102 +307,96 @@ pub fn solid(t: &Torrent) -> bool {
     crate::views::tablo::state_solid(t.state) && !t.check_waits()
 }
 
-/// The near-black ink of a light fill.
-const DARK_INK: u32 = 0x111113;
+/// The track of a progress bar as a part of the text colour: seen on every ground a row has, also
+/// where the ground of a picked one is as dark as the bare parts of other bars.
+const TRACK: f32 = 0.13;
+/// A bar with nothing left to do is quieter than one that grows: all there and seeding, all there
+/// and stopped. A page of finished torrents is not a page of bright bars.
+const WHOLE: f32 = 0.58;
+const RESTING: f32 = 0.4;
+/// The gap between the bar and its figure, and the shortest bar worth drawing.
+const BAR_GAP: f32 = 8.;
+const BAR_MIN: f32 = 24.;
+/// After the figure, before the icon of the next column.
+const BAR_END: f32 = 6.;
 
-/// The relative luminance of `c` (WCAG): what a contrast is measured with.
-fn luminance(c: Hsla) -> f32 {
-    let rgb = c.to_rgb();
-    let lin = |v: f32| {
-        if v <= 0.04045 {
-            v / 12.92
-        } else {
-            ((v + 0.055) / 1.055).powf(2.4)
-        }
-    };
-    0.2126 * lin(rgb.r) + 0.7152 * lin(rgb.g) + 0.0722 * lin(rgb.b)
-}
-
-/// The contrast ratio of two colours, 1 to 21.
-fn contrast(a: Hsla, b: Hsla) -> f32 {
-    let (a, b) = (luminance(a), luminance(b));
-    (a.max(b) + 0.05) / (a.min(b) + 0.05)
-}
-
-/// Black or white, whichever contrasts more with `c`.
-pub fn ink_on(c: Hsla) -> Hsla {
-    let (white, dark) = (gpui_kit::white(), Hsla::from(gpui_kit::rgb(DARK_INK)));
-    if contrast(dark, c) > contrast(white, c) {
-        dark
-    } else {
-        white
+/// The colour of a bar at `frac` in the state `look`.
+pub fn bar_ink(color: Hsla, dim: bool, frac: f32) -> Hsla {
+    match (frac >= 1., dim) {
+        (false, _) => color,
+        (true, false) => color.opacity(WHOLE),
+        (true, true) => color.opacity(RESTING),
     }
 }
 
-/// The figure of a bar in two parts, cut where the fill ends: from the bar's start to `edge` it
-/// lies on the fill and takes the fill's ink, from there on it lies on the bare track and takes
-/// the text colour. Each part is the colour that reads best on what is under it, wherever the
-/// edge runs through the figure, whatever the fill's colour.
-fn figure_parts(edge: f32, width: f32, fill: Hsla, text: Hsla) -> [(f32, f32, Hsla); 2] {
-    let edge = edge.clamp(0., width);
-    [(0., edge, ink_on(fill)), (edge, width, text)]
+/// How wide the figure of a progress cell is: the same in every row, so the figures stand in one
+/// line and the bars end in one.
+pub fn figure_w(window: &Window) -> f32 {
+    let widest = match lang() {
+        Lang::En => "99.9%",
+        Lang::Ru => "99,9 %",
+    };
+    crate::views::tablo::figures_width(window, widest, theme::fs(12.5), FontWeight::NORMAL).ceil()
 }
 
-/// `.t-prog`: a 16 px bar with its figure in the middle. `fill` is the colour as it shows
-/// (opaque). The figure is drawn twice, each copy cut to its part of the bar
-/// ([`figure_parts`]): dark or white on the fill, the text colour on the bare track, so the
-/// figure reads at every share, also where the fill's edge runs under its digits.
-pub fn progress(frac: f32, text: String, fill: Hsla, width: f32, p: &Palette) -> Div {
-    let t = tok(p);
+/// How long the bar is in a cell `width` px wide beside a figure of `figure` px; none where there is
+/// no room for one: the figure says more.
+fn bar_w(width: f32, figure: f32) -> Option<f32> {
+    Some(width - figure - BAR_GAP - BAR_END).filter(|w| *w >= BAR_MIN)
+}
+
+/// `.t-prog`: a bar and its figure beside it, at the cell's right edge. The figure is never on the
+/// bar, so it reads the same at every share, in every state and theme.
+pub fn progress(frac: f32, text: String, fill: Hsla, width: f32, window: &Window, p: &Palette) -> Div {
     let frac = frac.clamp(0., 1.);
-    let [on_fill, on_track] = figure_parts(width * frac, width, fill, p.text);
-    // The whole figure, centred in the whole bar, `shift` px left of its part's start; its
-    // part cuts it.
-    let label = |c: Hsla, shift: f32| {
+    let figure = figure_w(window);
+    let h = bar_h();
+    let nothing = text == "—";
+    let bar = bar_w(width, figure).map(|w| {
         div()
-            .absolute()
-            .top_0()
-            .left(px(-shift))
-            .w(px(width))
-            .h_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .whitespace_nowrap()
-            .text_size(theme::fs(10.5))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(c)
-            .child(text.clone())
-    };
-    let part = |(from, to, ink): (f32, f32, Hsla)| {
-        div()
-            .absolute()
-            .top_0()
-            .left(px(from))
-            .w(px(to - from))
-            .h_full()
-            .overflow_hidden()
-            .child(label(ink, from))
-    };
+            .relative()
+            .flex_shrink_0()
+            .w(px(w))
+            .h(px(h))
+            .rounded_full()
+            .bg(p.text.opacity(TRACK))
+            .when(frac > 0., |d| {
+                // The least that is there is a dot, never nothing.
+                d.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .h_full()
+                        .w(px((w * frac).max(h)))
+                        .rounded_full()
+                        .bg(fill),
+                )
+            })
+    });
+    let barred = bar.is_some();
     div()
-        .relative()
         .w(px(width))
-        .h(px(16.))
-        .rounded(theme::r(5.))
-        .bg(t.track)
-        .overflow_hidden()
+        .flex()
+        .items_center()
+        .justify_between()
+        .children(bar)
         .child(
             div()
-                .absolute()
-                .top_0()
-                .left_0()
-                .h_full()
-                .w(px(on_fill.1))
-                .rounded(theme::r(5.))
-                .bg(fill),
+                .flex_1()
+                .min_w_0()
+                .when(barred, |d| d.pr(px(BAR_END)))
+                .flex()
+                .justify_end()
+                .whitespace_nowrap()
+                .text_color(if nothing { p.text_3 } else { p.text })
+                .child(text),
         )
-        .child(part(on_track))
-        .child(part(on_fill))
+}
+
+/// How thick a progress bar is.
+fn bar_h() -> f32 {
+    super::size::part(6., 5.)
 }
 
 /// `s` in the reader's quotation marks: «…» in Russian, “…” in English.
@@ -457,7 +451,7 @@ pub fn cat_color(name: &str, p: &Palette) -> Hsla {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::i18n::{TEST_LOCK, set_lang};
+    use crate::{i18n::{TEST_LOCK, set_lang}, theme::contrast};
 
     #[test]
     fn numbers_read_the_local_way() {
@@ -469,18 +463,6 @@ mod tests {
         assert_eq!(grouped(1_234_567), "1,234,567");
         assert_eq!(grouped(999), "999");
         assert_eq!(two(12.044), "12.04");
-    }
-
-    #[test]
-    fn ink_follows_the_fill() {
-        let dark = Hsla::from(gpui_kit::rgb(DARK_INK));
-        assert_eq!(ink_on(gpui_kit::white()), dark);
-        assert_eq!(
-            ink_on(Hsla::from(gpui_kit::rgb(0x2563eb))),
-            gpui_kit::white()
-        );
-        // The paused grey of the dark theme: white on it was faint.
-        assert_eq!(ink_on(Hsla::from(gpui_kit::rgb(0x8b8b94))), dark);
     }
 
     /// «Ждёт проверки» in the Status column is told from «В очереди», «Ещё не открыт» and
@@ -506,46 +488,38 @@ mod tests {
         assert!(crate::icons::find(&path).is_some(), "the icon set has no {path}");
     }
 
-    /// Every part of the figure reads on what is under it, in every preset of both themes, at
-    /// every share: the part on the fill against the fill (each state's colour, and paler for a
-    /// finished, stopped torrent), the part on the track against the track, also while the
-    /// fill's edge runs through the digits.
+    /// The figure of a progress cell reads on every ground a row has, and its bar is told from the
+    /// bare track on it: while it grows, when it is all there, and when it rests; in every preset.
     #[test]
-    fn progress_figure_reads_at_every_fill() {
-        let (width, label_w) = (128., 34.);
-        let (from, to) = ((width - label_w) / 2., (width + label_w) / 2.);
+    fn a_progress_cell_reads_on_every_row() {
+        let over = |top: Hsla, under: Hsla| mix(gpui_kit::Hsla { a: 1., ..top }, under, top.a);
         for preset in theme::PRESETS
             .iter()
             .filter(|p| p.look == crate::prefs::Look::Classic)
         {
-            let p = Palette::of(
-                &preset.tokens,
-                preset.dark,
-                crate::api::Kind::Air,
-                false,
-                preset.look,
-                None,
-            );
-            let track = tok(&p).track;
-            let fills = [p.blue, p.green, p.gray, p.amber, p.red];
-            let dimmed = fills.map(|c| mix(c, track, 0.55));
-            for fill in fills.into_iter().chain(dimmed) {
-                for edge in [0., from - 1., from + 3., width / 2., to - 3., to + 1., width] {
-                    let [on_fill, on_track] = figure_parts(edge, width, fill, p.text);
-                    // The two parts meet at the edge and cover the bar.
-                    assert_eq!((on_fill.0, on_fill.1, on_track.0, on_track.1), (0., edge, edge, width));
-                    assert!(
-                        contrast(on_fill.2, fill) >= 4.,
-                        "{} {fill:?} at {edge}: on the fill",
-                        preset.key
-                    );
-                    assert!(
-                        contrast(on_track.2, track) >= 4.5,
-                        "{} at {edge}: on the track",
-                        preset.key
-                    );
+            let p = Palette::of(&preset.tokens, preset.dark, crate::api::Kind::Air, false, preset.look, None);
+            let stripe = over(p.text.opacity(if p.dark { 0.022 } else { 0.026 }), p.bg);
+            for (row, ground) in [("plain", p.bg), ("striped", stripe), ("hovered", p.hov), ("picked", p.sel)] {
+                let at = format!("{} {row}", preset.key);
+                assert!(contrast(p.text, ground) >= 7., "{at}: the figure");
+                let track = over(p.text.opacity(TRACK), ground);
+                assert!(contrast(track, ground) >= 1.2, "{at}: the track");
+                for color in [p.blue, p.green, p.gray, p.amber, p.red] {
+                    for (dim, frac, least) in [(false, 0.5, 1.6), (false, 1., 1.3), (true, 1., 1.2)] {
+                        let bar = over(bar_ink(color, dim, frac), track);
+                        let c = contrast(bar, track);
+                        assert!(c >= least, "{at}: {color:?} at {frac}, dim {dim}: {c:.2}");
+                    }
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_cell_too_narrow_for_both_keeps_the_figure() {
+        assert_eq!(bar_w(128., 44.), Some(70.));
+        assert_eq!(bar_w(82., 44.), Some(BAR_MIN));
+        assert_eq!(bar_w(81., 44.), None);
+        assert_eq!(bar_w(36., 44.), None);
     }
 }
