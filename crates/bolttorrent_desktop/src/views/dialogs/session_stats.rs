@@ -81,7 +81,7 @@ pub fn lines(s: &SessionStats) -> Vec<(&'static str, Vec<(&'static str, String)>
                     bytes(s.all_time_up),
                 ),
                 (
-                    L("All-time download", "Принято за всё время"),
+                    L("All-time download", "Скачано за всё время"),
                     bytes(s.all_time_down),
                 ),
                 (L("All-time share ratio", "Рейтинг за всё время"), ratio),

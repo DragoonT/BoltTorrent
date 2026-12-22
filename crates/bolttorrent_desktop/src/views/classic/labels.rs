@@ -261,7 +261,7 @@ impl ClassicView {
         let mut items = Vec::new();
         // Nothing left to download: that limit changes nothing.
         if list.iter().any(|t| !t.finished && t.kind == crate::api::Kind::Intake) {
-            items.push(Pop::Title(L("Download", "Загрузка")));
+            items.push(Pop::Title(L("Download", "Приём")));
             items.extend(lines(false));
             items.push(Pop::Sep);
         }

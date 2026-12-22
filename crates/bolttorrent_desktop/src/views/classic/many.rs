@@ -143,7 +143,7 @@ pub fn render<V: 'static>(
     let facts = [
         (L("Size", "Размер"), bytes(s.size)),
         (L("Left to download", "Осталось скачать"), if s.left > 0 { bytes(s.left) } else { "—".into() }),
-        (L("Received", "Принято"), bytes(s.received)),
+        (L("Received", "Скачано"), bytes(s.received)),
         (L("Download", "Приём"), speed(s.down)),
         (L("Sent", "Отдано"), bytes(s.sent)),
         (L("Upload", "Отдача"), speed(s.up)),

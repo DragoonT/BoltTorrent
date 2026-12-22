@@ -298,7 +298,7 @@ pub fn sort_label(k: SortKey) -> &'static str {
             Column::Peers => L("By peers", "по пирам"),
             Column::Seeds => L("By seeds", "по сидам"),
             Column::Uploaded => L("By bytes sent", "по объёму отданного"),
-            Column::Downloaded => L("By bytes received", "по принятому"),
+            Column::Downloaded => L("By bytes received", "по скачанному"),
             Column::Left => L("By bytes left", "по остатку"),
             Column::Eta => L("By time left", "по времени до конца"),
             Column::Category => L("By category", "по категории"),

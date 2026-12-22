@@ -292,7 +292,7 @@ pub fn key_groups(tabs: usize) -> Vec<(&'static str, Vec<KeyLine>)> {
             L("View and speed chart", "Вид и график скорости"),
             vec![
                 ("Ctrl+H", L("Fold or unfold the tiles", "Свернуть или развернуть плитки")),
-                ("Ctrl+Shift+Q", L("Quiet upload mode", "Тихий режим отдачи")),
+                ("Ctrl+Shift+Q", L("Quiet mode", "Тихий режим")),
                 ("Ctrl+Shift+T", L("Next theme: system, dark, light", "Следующая тема: системная, тёмная, светлая")),
                 ("Ctrl+J", L("Classic: show or hide the details pane", "Классика: показать или скрыть подробности")),
                 ("Ctrl+Shift+J", L("Classic: details below or on the right", "Классика: подробности снизу или справа")),

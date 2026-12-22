@@ -59,8 +59,8 @@ use super::{
 pub fn flow_label(flow: Flow) -> &'static str {
     match flow {
         Flow::All => L("All", "Всё"),
-        Flow::Up => L("Sent", "Отдача"),
-        Flow::Down => L("Received", "Загрузка"),
+        Flow::Up => L("Sent", "Отдано"),
+        Flow::Down => L("Received", "Скачано"),
     }
 }
 

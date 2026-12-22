@@ -1771,7 +1771,7 @@ impl Render for HeroView {
         let sent = if mode == Kind::Air {
             L("sent since midnight", "отдано с полуночи")
         } else {
-            L("received since midnight", "принято с полуночи")
+            L("received since midnight", "скачано с полуночи")
         };
         let short = L("since midnight", "с полуночи");
         let sent = first_that_fits(window, &[sent, short], 11.5, FontWeight::NORMAL, small_room(small));

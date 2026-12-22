@@ -979,12 +979,9 @@ impl PaletteView {
             (
                 if quiet_on { "rocket" } else { "feather" },
                 if quiet_on {
-                    L(
-                        "Disable Quiet speed mode (Full speed)",
-                        "Выключить тихий режим (полная скорость)",
-                    )
+                    L("Turn off Quiet mode", "Выключить тихий режим")
                 } else {
-                    L("Enable Quiet speed mode", "Включить тихий режим скорости")
+                    L("Turn on Quiet mode", "Включить тихий режим")
                 },
                 "quiet full speed cap тихий полная скорость",
                 Some("Ctrl+Shift+Q"),

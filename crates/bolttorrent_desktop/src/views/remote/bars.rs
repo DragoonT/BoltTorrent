@@ -552,12 +552,12 @@ impl RemoteScreen {
             "rq-sent",
             match lang() {
                 Lang::En => format!("Sent {} · received {}", bytes(t.uploaded), bytes(t.downloaded)),
-                Lang::Ru => format!("Отдано {} · принято {}", bytes(t.uploaded), bytes(t.downloaded)),
+                Lang::Ru => format!("Отдано {} · скачано {}", bytes(t.uploaded), bytes(t.downloaded)),
             },
             match (t.all_time_up, t.all_time_down) {
                 (Some(up), Some(down)) => match lang() {
                     Lang::En => format!("Since qBittorrent was started there. All time: sent {}, received {}", bytes(up), bytes(down)),
-                    Lang::Ru => format!("С запуска qBittorrent на сервере. За всё время: отдано {}, принято {}", bytes(up), bytes(down)),
+                    Lang::Ru => format!("С запуска qBittorrent на сервере. За всё время: отдано {}, скачано {}", bytes(up), bytes(down)),
                 },
                 _ => L("Since qBittorrent was started there", "С запуска qBittorrent на сервере").to_owned(),
             },

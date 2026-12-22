@@ -509,7 +509,7 @@ mod win {
             };
             let label = match task {
                 Task::Add => L("Add torrent", "Добавить торрент"),
-                Task::Quiet if quiet => L("Turn quiet mode off", "Выключить тихий режим"),
+                Task::Quiet if quiet => L("Turn off Quiet mode", "Выключить тихий режим"),
                 _ => title(task),
             };
             for (dest, ch) in button.szTip.iter_mut().zip(label.encode_utf16()) {

@@ -358,7 +358,7 @@ impl Column {
             Column::Added => L("Added", "Добавлен"),
             Column::Finished => L("Completed", "Скачан"),
             Column::Left => L("Left", "Остаток"),
-            Column::Downloaded => L("Received", "Принято"),
+            Column::Downloaded => L("Received", "Скачано"),
             Column::Uploaded => L("Sent", "Отдано"),
             Column::Seeding => L("Seeding for", "Раздаётся"),
             Column::Limits => L("Limits", "Пределы"),

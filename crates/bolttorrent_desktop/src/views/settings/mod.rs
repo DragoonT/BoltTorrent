@@ -490,7 +490,7 @@ fn section_often(
         ],
         Speed => vec![
             ("set-num-Up", L("Upload limit", "Предел отдачи")),
-            ("set-num-Down", L("Download limit", "Предел загрузки")),
+            ("set-num-Down", L("Download limit", "Предел приёма")),
             ("set-sch-on", L("Schedule", "Расписание")),
         ],
         Connections => vec![
@@ -1568,7 +1568,7 @@ impl SettingsView {
                         old_down,
                         L(
                             "Couldn't change the download limit",
-                            "Не удалось сменить предел загрузки",
+                            "Не удалось сменить предел приёма",
                         ),
                     )
                 };

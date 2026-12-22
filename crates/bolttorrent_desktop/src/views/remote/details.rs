@@ -331,7 +331,7 @@ impl RemoteScreen {
             }),
             (L("Size", "Размер"), if t.size > 0 { bytes(t.size) } else { "—".into() }),
             (L("Time left", "Осталось времени"), t.eta.filter(|_| t.left > 0 && !t.status.stopped()).map_or("—".into(), eta)),
-            (L("Received", "Принято"), bytes(t.downloaded)),
+            (L("Received", "Скачано"), bytes(t.downloaded)),
             (L("Sent", "Отдано"), format!("{} · {}", bytes(t.uploaded), ratio(t.ratio))),
             (L("Down limit", "Предел приёма"), limit(t.down_limit)),
             (L("Up limit", "Предел отдачи"), limit(t.up_limit)),
@@ -645,7 +645,7 @@ impl RemoteScreen {
         for (i, x) in list[shown.range.clone()].iter().enumerate() {
             let hint = match lang() {
                 Lang::En => format!("Received from it {}, sent {} · {}", bytes(x.downloaded), bytes(x.uploaded), x.flags),
-                Lang::Ru => format!("Принято от него {}, отдано {} · {}", bytes(x.downloaded), bytes(x.uploaded), x.flags),
+                Lang::Ru => format!("Скачано у него {}, отдано {} · {}", bytes(x.downloaded), bytes(x.uploaded), x.flags),
             };
             rows = rows.child(
                 div()

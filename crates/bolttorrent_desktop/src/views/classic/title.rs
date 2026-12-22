@@ -586,7 +586,7 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
                 "picture-in-picture-2",
                 ToggleMini,
             ),
-            check(L("Quiet upload", "Тихая отдача"), n.quiet, ToggleQuiet),
+            check(L("Quiet mode", "Тихий режим"), n.quiet, ToggleQuiet),
             item(L("Lock BoltTorrent", "Заблокировать BoltTorrent"), "lock", LockWindow),
             if n.air {
                 item(L("Air health…", "Здоровье Эфира…"), "heart-pulse", ShowHealth)
