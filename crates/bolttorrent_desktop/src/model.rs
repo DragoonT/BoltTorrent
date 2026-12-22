@@ -636,6 +636,8 @@ pub struct AppModel {
     pub session_stats_open: bool,
     /// «Освободить место» (`dialogs::space`), and the disk it was asked about.
     pub space_open: bool,
+    /// «Поделиться итогами месяца» (`views::stats::month_dialog`), for the month of this first day.
+    pub month_picture: Option<chrono::NaiveDate>,
     pub space_disk: Option<String>,
     /// The window is low (`theme::size::low_window`): Tablo's tiles fold.
     pub low: bool,
@@ -815,6 +817,7 @@ impl AppModel {
             add_peers_for: None,
             session_stats_open: false,
             space_open: false,
+            month_picture: None,
             space_disk: None,
             low: false,
             health_open: false,
@@ -2347,6 +2350,12 @@ impl AppModel {
         cx.notify();
     }
 
+    /// Opens the picture of a month's summary, or closes it (None).
+    pub fn open_month_picture(&mut self, month: Option<chrono::NaiveDate>, cx: &mut Context<Self>) {
+        self.month_picture = month;
+        cx.notify();
+    }
+
     /// Opens «Освободить место»: `disk` ("D:", as `fixes::disk_of` names one) when somebody is
     /// short of room there; None: the disk new downloads go to. It lies over the dialog it was
     /// asked from.
@@ -2514,6 +2523,7 @@ impl AppModel {
             || self.settings_file.is_some()
             || self.session_stats_open
             || self.space_open
+            || self.month_picture.is_some()
             || self.health_open
             || self.links.is_some()
             || self.editing.is_some()
@@ -2540,6 +2550,7 @@ impl AppModel {
         self.settings_file = None;
         self.session_stats_open = false;
         self.space_open = false;
+        self.month_picture = None;
         self.health_open = false;
         self.links = None;
         self.editing = None;
@@ -2557,6 +2568,7 @@ impl AppModel {
         if self.win.confirm.take().is_some()
             || std::mem::take(&mut self.palette_open)
             || std::mem::take(&mut self.space_open)
+            || self.month_picture.take().is_some()
             || self.removing.take().is_some()
             || self.add_peers_for.take().is_some()
             || self.replacing_trackers.take().is_some()
@@ -3816,6 +3828,12 @@ impl AppModel {
             }
             Some("sessionstats") => self.session_stats_open = true,
             Some("space") => self.space_open = true,
+            // The last month that is over.
+            Some("month") => {
+                let today = crate::clock::local().date_naive();
+                self.month_picture = chrono::Datelike::with_day(&today, 1)
+                    .map(|first| first - chrono::Months::new(1));
+            }
             Some("health") => self.health_open = true,
             Some("remove") => self.removing = pick.clone().map(|h| vec![h]),
             Some("links") => self.links = Some(

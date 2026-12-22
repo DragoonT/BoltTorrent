@@ -1,20 +1,23 @@
 //! The Statistics screen (Ctrl+3), in Tablo and in Classic: what went out and what came in, or
 //! one of the two alone, over a period picked beside it. Four figures with their change against
-//! the period before in words; the chart by the hour, the day or the month; the line of the ratio
-//! (one direction: how its total grew) beside the torrents that give the most; the calendar beside
-//! the hours of the week; the records and the badges. The daily history exports as CSV. The
-//! direction and the period are the model's (`Prefs::stats`): the command palette and the window of
-//! its own share them.
+//! the period before in words; the chart by the hour, the day or the month; what the last month
+//! came to (one direction: how its total grew) beside the torrents that give the most; the
+//! calendar beside the hours of the week; the records, the line of the ratio and the badges. The
+//! daily history exports as CSV. The direction and the period are the model's (`Prefs::stats`):
+//! the command palette and the window of its own share them.
 //!
 //! The numbers come from `stats/data.rs`; the chart from `stats/chart.rs`; the panels under it
 //! from `stats/tiles.rs`, the calendar from `stats/calendar.rs`, the list of the best from
-//! `stats/best.rs`.
+//! `stats/best.rs`, the month from `stats/month.rs`, and its picture from `stats/picture.rs`.
 
 mod badge;
 mod best;
 mod calendar;
 mod chart;
 mod data;
+mod month;
+pub mod month_dialog;
+mod picture;
 mod tiles;
 mod ui;
 
@@ -185,6 +188,7 @@ pub struct StatsView {
     year_bounds: Rc<Cell<Bounds<Pixels>>>,
     /// The list of the best: what it is by, and its rows.
     best: best::Best,
+    month: month::MonthPick,
     /// `--stats-hover` was applied: the pointer owns the hovers from then on.
     start_hover_taken: bool,
     /// The page's focus: its switches take the keyboard with Tab. When the page goes while
@@ -225,6 +229,7 @@ impl StatsView {
             day_hover: None,
             year_bounds: Rc::default(),
             best: Default::default(),
+            month: Default::default(),
             start_hover_taken: false,
             focus: cx.focus_handle(),
             held_focus: false,
@@ -782,6 +787,7 @@ impl Render for StatsView {
             self.hours_last = None;
             self.day_hover = None;
             self.chart_motion.forget_pointer();
+            self.drop_months();
         }
         self.seen = Some((period, flow));
         let moved = history.moved(flow);
@@ -910,6 +916,12 @@ impl Render for StatsView {
         let page = div()
             .id("stats")
             .track_focus(&self.focus)
+            // Esc in the menu of months closes the menu, not what is around the page.
+            .on_action(cx.listener(|this, _: &crate::app::CloseTop, _, cx| {
+                if !this.close_months(cx) {
+                    cx.propagate();
+                }
+            }))
             .track_scroll(&self.scroll)
             .key_scroll(&self.scroll)
             .flex_1()
@@ -1020,14 +1032,26 @@ impl Render for StatsView {
         );
         let line = line.debug_selector(|| line_id.to_owned());
         let records = records.debug_selector(|| "stats-records".to_owned());
+        // Everything: the month's summary has the first place under the chart, and the line of the
+        // ratio stands with the records. One direction: how its total grew has that place.
+        let (first, last) = if flow == Flow::All {
+            let torrents = snap.as_deref().map_or(&[][..], |s| s.torrents.as_slice());
+            let month =
+                month::tile(self, &history, &given.months, torrents, &skin, window, cx);
+            (month.unwrap_or_else(|| skin.panel()), Some(line))
+        } else {
+            (line, None)
+        };
+
         framed(
             page.child(figures)
                 .child(chart)
-                .child(row().child(cell(400., 1., line)).child(cell(400., 1., best)))
+                .child(row().child(cell(400., 1., first)).child(cell(400., 1., best)))
                 .child(row().child(calendar).child(cell(430., 1., hours)))
                 .child(
                     row()
                         .child(cell(LAST, 1., records))
+                        .children(last.map(|line| cell(LAST, 1., line)))
                         .child(badges),
                 ),
         )

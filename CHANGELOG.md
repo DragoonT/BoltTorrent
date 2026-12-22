@@ -16,6 +16,10 @@ items into the signed update file. -->
 - Free up space: click the free space in the status bar to see your disks and what you have finished on
   them, biggest first or longest without uploads. Tick what you no longer need: you see at once how much that
   frees and whether your downloads will fit. Downloads that stopped for lack of space go on once there is enough.
+- Month in review, in Statistics: how much you sent and received in the month and how that compares with the month
+  before, the torrent that gave the most and how many full copies that makes, and the busiest day. Earlier months
+  are in the menu beside it. “Picture” draws the month as an image to copy or save. The torrent's name is on it
+  only if you tick it.
 
 ### Easier
 

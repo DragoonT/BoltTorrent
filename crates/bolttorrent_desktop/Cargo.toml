@@ -34,12 +34,13 @@ png = "0.18"
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
 flate2 = "1"
 image = { version = "0.25", default-features = false }
+# Inter's letters for the picture of a month (`views::stats::picture`) and the layout check
+# (`input_tests/fit.rs`); GPUI brings it already.
+ttf-parser = "0.25"
 
 [dev-dependencies]
 # Headless windows for UI tests (clicks, keys, the test platform's clipboard).
 gpui-kit = { version = "1.0.0", features = ["test-support"] }
-# The widths of Inter's letters for the layout check (`input_tests/fit.rs`); GPUI brings it already.
-ttf-parser = "0.25"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 tray-icon = { version = "0.27", default-features = false }
