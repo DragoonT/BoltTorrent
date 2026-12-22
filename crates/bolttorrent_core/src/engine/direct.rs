@@ -15,7 +15,10 @@ use librqbit::{HttpAnswer, SpeedEstimator};
 use reqwest::header::{self, HeaderMap, HeaderValue};
 use tokio::io::{AsyncSeekExt as _, AsyncWriteExt as _};
 
-use super::*;
+use super::{
+    sources::{FETCHED_URL_LIFE, LinkScheme, MAX_TORRENT_DOWNLOAD, is_loopback_url, link_scheme},
+    *,
+};
 use crate::direct::{self, Direct, DirectLook, DirectRetry, DirectRow, Said};
 
 /// How long a server may send nothing.

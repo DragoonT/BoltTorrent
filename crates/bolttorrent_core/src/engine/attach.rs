@@ -287,3 +287,278 @@ impl Shared {
         Ok(())
     }
 }
+
+impl Shared {
+    pub(super) async fn attach(
+        &self,
+        session: &Arc<Session>,
+        seed: &Seed,
+        peers: Vec<SocketAddr>,
+        recheck: bool,
+    ) {
+        self.attach_ready(session, seed, None, peers, recheck)
+            .await;
+    }
+
+    /// `attach`, with the look at the disk taken already (`prepare_many`) or not (None).
+    pub(super) async fn attach_ready(
+        &self,
+        session: &Arc<Session>,
+        seed: &Seed,
+        prepared: Option<anyhow::Result<attach::Prepared>>,
+        peers: Vec<SocketAddr>,
+        recheck: bool,
+    ) {
+        let held = self.held_moves.lock().get(&seed.info_hash).cloned();
+        if let Some(reason) = held {
+            self.record_fault(seed, anyhow!(reason));
+        } else if self.moving.lock().contains_key(&seed.info_hash) {
+            // Its files are on their way; the move attaches it when done.
+        } else {
+            // A deletion of its files that was cut off is finished first (issue #34); what was
+            // looked at before is not true any more then.
+            let fresh = match self.finish_left_drop(&seed.info_hash).await {
+                Ok(false) => None,
+                Ok(true) => self.seed(&seed.info_hash).ok(),
+                Err(e) => {
+                    self.record_fault(seed, e);
+                    self.loaded(&seed.info_hash);
+                    return;
+                }
+            };
+            let prepared = if fresh.is_some() { None } else { prepared };
+            let seed = fresh.as_ref().unwrap_or(seed);
+            let attached = match prepared {
+                Some(Ok(prepared)) => {
+                    self.attach_prepared(session, seed, prepared, peers, recheck)
+                        .await
+                }
+                Some(Err(e)) => Err(e),
+                None => {
+                    self.add_seed_to_session(session, seed, peers, recheck)
+                        .await
+                }
+            };
+            if let Err(e) = attached {
+                self.record_fault(seed, e);
+            }
+        }
+        // In its session now, or kept out with a reason it shows: it waits to be loaded no more.
+        self.loaded(&seed.info_hash);
+    }
+
+    async fn add_seed_to_session(
+        &self,
+        session: &Arc<Session>,
+        seed: &Seed,
+        peers: Vec<SocketAddr>,
+        recheck: bool,
+    ) -> anyhow::Result<()> {
+        let prepared = if recheck && seed.kind == Kind::Intake {
+            // A recheck can retry a blocked entry: every rule of a new download, against the
+            // list as it is now.
+            let (bytes, meta) = read_seed_metainfo(seed)?;
+            self.check_seed_paths(seed, &meta)?;
+            attach::Prepared {
+                bytes,
+                meta,
+                keys: Ok(Vec::new()),
+                found: Vec::new(),
+                saved_bitfield: false,
+                mended: None,
+                lost: None,
+            }
+        } else {
+            self.prepare_off_thread(seed).await?
+        };
+        self.attach_prepared(session, seed, prepared, peers, recheck)
+            .await
+    }
+
+    /// Gives the session a torrent whose look at the disk `attach::prepare` took for this very
+    /// record. Call with `op_lock` held.
+    async fn attach_prepared(
+        &self,
+        session: &Arc<Session>,
+        seed: &Seed,
+        prepared: attach::Prepared,
+        peers: Vec<SocketAddr>,
+        recheck: bool,
+    ) -> anyhow::Result<()> {
+        let attach::Prepared {
+            bytes,
+            meta,
+            keys,
+            found,
+            saved_bitfield,
+            mended,
+            lost,
+        } = prepared;
+        let renamed = match &mended {
+            Some(mended) => Some(self.take_names(mended, &meta).await?),
+            None => None,
+        };
+        if let Some(lost) = lost {
+            return Err(lost.into());
+        }
+        let seed = renamed.as_ref().unwrap_or(seed);
+        let intake = seed.kind == Kind::Intake;
+        let mut only_files = if intake {
+            seed.only_files.clone()
+        } else {
+            None
+        };
+        if intake {
+            // Air's list as it is now (a batch of a starting list keeps it for the batch,
+            // `remember_these_air_files`).
+            // New and moved downloads reserve their paths before attaching.
+            if !recheck {
+                self.keys_apart_from_air(keys)?;
+            }
+            if let Some(selection) = &mut only_files {
+                meta.validate_selection(selection)?;
+            }
+        }
+        let initial_peers = (!meta.private && !peers.is_empty()).then_some(peers);
+        let trackers = if !intake || self.intake_proxied() {
+            let all = configured_trackers(seed, &meta)
+                .into_iter()
+                .map(|t| t.url)
+                .collect();
+            Some(self.session_trackers(seed, all))
+        } else {
+            seed.trackers
+                .as_ref()
+                .map(|list| list.iter().map(|t| t.url.clone()).collect::<Vec<_>>())
+        };
+        let tracker_tiers = trackers
+            .as_ref()
+            .map(|urls| Shared::tracker_tiers_of(seed, &meta, urls));
+        let layout = intake.then(|| self.disk_layout(seed, &meta));
+        if let Some(layout) = &layout
+            && !found.is_empty()
+        {
+            // Where `prepare` found the files: the session's storage asks the disk nothing more.
+            layout.found_already(&found);
+        }
+        // Issue #32: the files on no disk are missing without a read (the check asks again).
+        let absent = if intake {
+            check_queue::Absent::of(&meta, &found)
+        } else {
+            None
+        };
+        self.metadata
+            .lock()
+            .insert(seed.info_hash.clone(), Arc::new(meta));
+        let ratelimits = torrent_limits(seed, &self.store.lock().settings);
+        // Issue #21: a download with a saved bitfield may seed at once, each piece hashed before
+        // its first upload: when the owner asked for it, or always for one marked complete by
+        // hand (#29), whose bitfield nothing else may take.
+        let hand_made = intake && seed.marked_complete && !recheck;
+        let verify_on_upload = intake
+            && !recheck
+            && saved_bitfield
+            && (hand_made || self.store.lock().settings.behaviour.verify_on_upload);
+        let options = AddTorrentOptions {
+            ratelimits,
+            peer_limit: seed.peer_limit.map(|n| n as usize),
+            replace_trackers: trackers.is_some(),
+            trackers,
+            tracker_tiers,
+            output_folder: Some(
+                seed.folder
+                    .to_str()
+                    .context("Path must be valid Unicode")?
+                    .to_owned(),
+            ),
+            overwrite: true,
+            // Every check, Air's too, waits for its turn in the line of checks (issue #17): the
+            // queue starts it, or starts it paused (`paused_checks`).
+            paused: true,
+            seed_only: !intake,
+            defer_initial_check: true,
+            only_files,
+            initial_peers,
+            storage_factory: layout.map(|l| crate::disk::DiskStorageFactory::new(l).boxed()),
+            super_seeding: seed.super_seeding,
+            web_seeds: if intake { seed.web_seeds.clone() } else { None },
+            http_seeds: if intake {
+                seed.http_seeds.clone()
+            } else {
+                None
+            },
+            piece_order: piece_order(seed),
+            // Air opens the files by the names the session reads.
+            name_rules: seed.name_rules(),
+            // Confirmed in this run in this very folder: a session restarted for a setting
+            // reads nothing of it again and does not queue it behind the full checks.
+            // `verified` holds a download only once every piece it took on trust was hashed
+            // (`collect`), and a bitfield made by hand is never taken plainly.
+            trust_fastresume: !recheck
+                && !hand_made
+                && self
+                    .verified
+                    .lock()
+                    .get(&seed.info_hash)
+                    .is_some_and(|folder| *folder == seed.folder),
+            absent_files: absent.as_ref().map(|a| a.files.clone()),
+            verify_on_upload,
+            saved_bitfield_unchecked: hand_made,
+            ..Default::default()
+        };
+        // Paused, its files are checked all the same, as before the line: Air's paused ones at
+        // every start, a download rechecked while it stood paused or at its limits, and one whose
+        // files were just found under other names, so that the list knows it is complete.
+        let check_paused = if intake {
+            (recheck || renamed.as_ref().is_some_and(|s| s.finished_unix.is_none()))
+                && matches!(
+                    seed.pause_reason,
+                    Some(PauseReason::Manual | PauseReason::Ratio)
+                )
+        } else {
+            seed.paused
+        };
+        {
+            let mut paused_checks = self.paused_checks.lock();
+            if check_paused {
+                paused_checks.insert(seed.info_hash.clone());
+            } else {
+                paused_checks.remove(&seed.info_hash);
+            }
+        }
+        if intake {
+            // A saved bitfield makes a short check, which the queue of checks lets go before the
+            // full ones.
+            let saved = !recheck && saved_bitfield;
+            let mut known = self.has_fastresume.lock();
+            if saved {
+                known.insert(seed.info_hash.clone());
+            } else {
+                known.remove(&seed.info_hash);
+            }
+        }
+        {
+            let mut known = self.absent_files.lock();
+            match absent {
+                Some(absent) => known.insert(seed.info_hash.clone(), absent),
+                None => known.remove(&seed.info_hash),
+            };
+        }
+        let handle = session
+            .add_torrent(AddTorrent::from_bytes(bytes), Some(options))
+            .await
+            .context("Could not add torrent to the session")?
+            .into_handle();
+        if recheck && let Some(handle) = &handle {
+            // The user wants all of it read, not a download over what is not (issue #32).
+            handle.check_all_first();
+        }
+        if intake
+            && !seed.high_files.is_empty()
+            && let Some(handle) = handle
+        {
+            handle.set_high_priority_files(&seed.high_files);
+        }
+        Ok(())
+    }
+}
