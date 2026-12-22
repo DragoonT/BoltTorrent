@@ -212,109 +212,6 @@ def horseshoe(cx, cy, r, w, leg):
                 _rail((cx + o, y), (cx + o, cy)), arc(cx, cy, o, o, 0, 180, 3), _rail((cx - o, cy), (cx - o, y)))
 
 
-class Magnet:
-    """A horseshoe magnet whose arms give: `bend(f)` is how far each pole is pulled aside, px (below 0: together).
-    It hangs on `parent`; `at` says where a point of it is at a frame, `pole` where the end of an arm is and how it leans."""
-
-    def __init__(self, t, mat, tip, parent, label, bend=None, pull=None, r=112, w=84, leg=190, cy=312, step=3, dress=None, light=((2, 34), (134, 172)), plaque="#096069", size=46):
-        self.r, self.w, self.leg, self.cy, self.bend, self.step = r, w, leg, cy, bend or (lambda f: 0.0), step
-        self.top = cy - leg - 46
-        l = self.layer = t.layer("magnet", parent)
-        u0 = horseshoe(CX, cy, r, w, leg)
-        u = Morph(lambda f: u0.map(lambda x, y: self.at(f, x, y)), step)
-        # Its thickness shows below and to the right.
-        side = u.move(9, 13)
-        l.stroke(side, mat.dark, 15)
-        l.stroke(u.move(4.5, 6.5), mat.dark, 15)
-        l.fill(side, mix(mat.lo, mat.dark, 0.5))
-        l.stroke(u, mat.dark, 15)
-        body(l, u, mat, w=5, edge=7, ang=62)
-        l.stroke(arc(CX, cy, r + 8, r + 8, 24, 80, 3), mat.hi, 8, o=38)
-        l.stroke(arc(CX, cy, r - 6, r - 6, 112, 176, 3), mat.hi, 8, o=55)
-        if dress:
-            dress(self, l)
-        for s in (-1, 1):
-            x, y = CX + s * r, cy - leg
-            g = l.group(pivot=(x, y), d=B(lambda f, s=s: tuple(a - b for a, b in zip(self.pole(f, s)[:2], (CX + s * r, cy - leg))), step), r=B(lambda f, s=s: self.pole(f, s)[2], step))
-            p = poly((x - w / 2, y - 46), (x + w / 2, y - 46), (x + w / 2, y + 22), (x - w / 2, y + 22), r=9)
-            g.stroke(p.move(9, 11), tip.dark, 13)
-            g.fill(p.move(6, 8), tip.dark)
-            g.stroke(p, tip.dark, 15)
-            body(g, p, tip, ang=52, w=5, edge=5)
-            sign = [poly((x - 17, y - 12), (x + 17, y - 12), closed=False)] + ([poly((x, y - 29), (x, y + 5), closed=False)] if s < 0 else [])
-            g.stroke(sign, tip.dark, 17)
-            g.stroke(sign, "#ffffff", 9)
-            if pull:
-                g.fill(p, tone(tip.fill[0], 0.08), o=B(lambda f: 42 * pull(f), 3))
-                g.stroke(poly((x - w / 2 + 12, y - 40), (x + w / 2 - 12, y - 40), closed=False), "#ffffff", 7, o=B(lambda f: 100 * pull(f), 3))
-                glow(g, (x, y - 40), 70, tone(tip.fill[0], 0.12), 0.8, opacity=B(lambda f: 100 * pull(f), 3))
-        for a, b in light:
-            shine(l, u, u.bbox(), a, b, 0.58)
-        # The number sits on the bend, which never gives.
-        y, half = cy + r - 2, 38 + 14 * len(label)
-        badge = rrect(CX - half, y - 33, 2 * half, 66, 28)
-        l.stroke(badge.move(2, 5), mat.dark, 14, o=60)
-        l.stroke(badge, mat.dark, 15)
-        body(l, badge, mat, w=5, edge=4)
-        l.fill(badge.inset(8), lin((CX, y - 26), (CX, y + 26), tone(plaque, -0.06), plaque, tone(plaque, 0.09)))
-        relief(l, text(label, FONT, size, CX, y, -1), mat, w=3, lift=False)
-
-    def at(self, f, x, y):
-        """Where a point of the resting magnet is now: the higher, the further it gives."""
-        k = clamp((self.cy + self.r * 0.4 - y) / (self.leg + self.r * 0.4), 0, 1.4) ** 1.7
-        b = self.bend(f) * k
-        return x + (b if x > CX else -b), y + abs(b) * 0.24 * k
-
-    def pole(self, f, s):
-        """(x, y, degrees) of the arm's end, where its cap sits."""
-        x, y = CX + s * self.r, self.cy - self.leg
-        a, b = self.at(f, x, y + 30), self.at(f, x, y - 30)
-        return *self.at(f, x, y), math.degrees(math.atan2(b[0] - a[0], a[1] - b[1]))
-
-    def band(self, g, s, y):
-        """A group that rides on an arm: draw in it round (CX + s * r, y)."""
-        x = CX + s * self.r
-
-        def turn(f):
-            a, b = self.at(f, x, y + 20), self.at(f, x, y - 20)
-            return math.degrees(math.atan2(b[0] - a[0], a[1] - b[1]))
-        return x, g.group(pivot=(x, y), d=B(lambda f: tuple(a - b for a, b in zip(self.at(f, x, y), (x, y))), self.step), r=B(turn, self.step))
-
-    def on_pole(self, f, s, up, aside=0.0):
-        """A point `up` px over the end of an arm."""
-        x, y, a = self.pole(f, s)
-        a = math.radians(a)
-        return x + (46 + up) * math.sin(a) + aside * math.cos(a), y - (46 + up) * math.cos(a) + aside * math.sin(a)
-
-
-class Stand:
-    """What a magnet stands on: it rocks on its round foot, gives under a blow and slides. `world` tells where one of its
-    points is on the canvas, for the things that come to it and leave it."""
-
-    def __init__(self, t, tilt, squash, slide=None, up=None, cy=312, floor=482, lean=None):
-        self.tilt, self.squash, self.slide, self.up, self.cy, self.floor = tilt, squash, slide or (lambda f: 0.0), up or (lambda f: 0.0), cy, floor
-        self.foot = pose(t, "foot", None, (CX, floor), d=lambda f: (0, self.up(f)), squash=squash)
-        self.root = t.null("root", self.foot, pivot=(CX, cy), d=B(lambda f: (self.slide(f), 0), 2), r=B(tilt, 2))
-
-    def world(self, f, p):
-        a, q = math.radians(self.tilt(f)), self.squash(f)
-        x, y = p[0] - CX, p[1] - self.cy
-        x, y = CX + self.slide(f) + x * math.cos(a) - y * math.sin(a), self.cy + x * math.sin(a) + y * math.cos(a)
-        return CX + (x - CX) * (1 + q), self.floor + (y - self.floor) / (1 + q) + self.up(f)
-
-
-def flying(t, name, parent, mat, s, ip, op, path, turn, size=None, step=2, w=8):
-    """A cube on its way from frame ip to op: where it is, how it is turned, how large."""
-    l = t.layer(name, parent, pivot=(0, 0), ip=ip, op=op, d=B(path, step, ip, op), r=B(turn, step, ip, op), s=B(lambda f: (100 * size(f),) * 2, step, ip, op) if size else (100, 100))
-    cube(l, 0, 0, s, mat, w=w)
-    return l
-
-
-def sparks_at(t, parent, p, t0, colour, n=7, power=70, seed=1):
-    """Small lights knocked out where two hard things meet."""
-    burst(t, parent, p, n, t0, lambda g, i: g.fill(spark_path(17 if i % 2 else 12, 0.2), ("#ffffff", colour)[i % 2]), power=power, up=0.6, spread_=340, dur=22, fall=0.1, seed=seed, stagger=0.1)
-
-
 class Horseshoe:
     """A horseshoe magnet as a solid: a thick U that stands on its bend, turned by `yaw(f)` and seen from `pitch(f)` above.
     Its own points are (x to the right, y down, z to the eye) from the middle of the bend; `at` puts them on the canvas.
@@ -367,7 +264,9 @@ class Horseshoe:
         o = v.at(*ks[0][:2], z)
         g.group(o=self.shows(way) if way else 100).fill(p, lin(o, (o[0] + d[0] * (us[-1] - us[0]), o[1] + d[1] * (us[-1] - us[0])), *stops))
 
-    def body(self, g, mat, glints=(), ends=False):
+    def body(self, g, mat, glints=(), ends=False, above=False):
+        """The U itself. `ends`: the arms are seen without their poles. `above`: it is seen from high above on its way in,
+        so the inner side of the bend lies over the outer one; else it turns far aside, and it is the other way round."""
         r, w, leg, z = self.r, self.w, self.leg, self.deep / 2
         ri, ro = r - w / 2, r + w / 2
         u = horseshoe(0, 0, r, w, leg)
@@ -383,13 +282,18 @@ class Horseshoe:
         def bend(R, a0, a1, out, way=0):
             seen = [lerp(a0, a1, i / 6) for i in range(7)]
             self.strip(g, mat, arc(0, 0, R, R, 0, 180, 4) if out < 0 else arc(0, 0, R, R, 0 if way > 0 else 180, 90, 3), [(R * cos(a), R * sin(a), (out * cos(a), out * sin(a))) for a in seen], way)
+        def outside():
+            arm(ro, 1)
+            arm(-ro, -1)
+            bend(ro, 0, turn if turn > 5 else 35, 1, 1)
+            bend(ro, 180, turn + 180 if turn < -5 else 145, 1, -1)
+        if above:
+            outside()
         arm(-ri, 1)
         arm(ri, -1)
         bend(ri, min(180, turn + 180), max(0, turn), -1)
-        arm(ro, 1)
-        arm(-ro, -1)
-        bend(ro, 0, turn if turn > 5 else 35, 1, 1)
-        bend(ro, 180, turn + 180 if turn < -5 else 145, 1, -1)
+        if not above:
+            outside()
         box_ = face.bbox()
         a, b = diag(box_, 62)
         g.paint(face, lin(a, b, *mat.fill))

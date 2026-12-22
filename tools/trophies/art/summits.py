@@ -1,8 +1,9 @@
 """The last steps of the ladders: 100 TB given, 1000 downloads, 10 TB taken."""
 from art import trophy
 from art.beasts import drop, part
-from art.intake import Magnet, Stand, cube, toss
+from art.intake import PITCH_M, Horseshoe, brick, cube, flat_shadow, rocking, toss
 from space import *  # noqa: F403
+
 
 @trophy("up_100t", acts=True)
 def galaxy(t):
@@ -116,96 +117,81 @@ def galaxy(t):
             spark(t, x, y, t0, s, tint="#c9b4ff", dur=44)
 
 
-@trophy("downloads_1000", fit=(0.96, (256, 486)))
+@trophy("downloads_1000", fit=(1.0, (256, 480)), acts=True)
 def great_magnet(t):
-    """A ruby hangs between golden poles with a ring of cubes round it. The ring runs faster and faster, is swallowed by
-    the stone, and bursts out of it again so hard that it swings like a hoop."""
-    shut, out = 66, 77
-    red = enamel("#e0222f")
-    c = (CX, 158)
-    tilt = keyed((0, 0), (10, 0), (30, -3), (46, 3), (58, -2), (shut, 0), (out, 0, "out"), (out + 7, 9), (out + 18, -8), (out + 30, 5), (out + 42, -3), (out + 54, 1), (out + 66, 0), (END, 0))
-    squash = keyed((0, 0), (12, 0), (40, 0.03), (shut - 8, -0.05), (shut, 0.03), (out - 1, 0.13, "out"), (out + 6, -0.11), (out + 17, 0.09), (out + 28, -0.04), (out + 40, 0.02), (out + 52, 0), (END, 0))
-    give = keyed((0, 0), (12, 0), (44, -8), (shut - 2, -20), (shut + 4, -25), (out, -26, "out"), (out + 7, 34), (out + 18, -11), (out + 29, 9), (out + 40, -4), (out + 52, 0), (END, 0))
-    tense = (lambda f: during(f, 40, out, 16) * (1 if f < out else 0))
-    shadow_of(t, 486, 140)
-    st = Stand(t, lambda f: tilt(f) + 0.9 * tense(f) * math.sin(f * 1.1), squash, cy=320)
+    """The golden magnet swings up on its feet, a ruby grows out of the light between its poles, and out of the ruby bursts
+    a ring of cubes that goes on round it."""
+    up, lit_, out = 26, 40, 68         # it stands; the light comes; the ring bursts out
+    red, n = enamel("#e0222f"), 6
+    pitch = come(t, (0, 82), (4, 82), (up, 7, "out"), (up + 13, 24), (up + 27, 16), (up + 41, PITCH_M), (END, PITCH_M))
+    yaw = add(come(t, (0, -34), (up, -22, "out"), (up + 20, -13), (out, -16), (END, -16)), (lambda f: ring(f, out, -7, 36, 0.05)) if t.enters else (lambda f: 0.0), t.live(sway(12)))
+    tilt = add((lambda f: ring(f, out, 3.2, 34, 0.05)) if t.enters else (lambda f: 0.0), t.live(sway(1.2)))
+    squash = come(t, (0, 0), (up - 4, -0.03), (up, -0.02, "out"), (up + 5, 0.06), (up + 15, -0.02), (up + 26, 0), (out - 8, 0.02), (out, 0.05, "out"), (out + 7, -0.045), (out + 18, 0.025), (out + 30, 0), (END, 0))
+    step = Glide([*range(0, 28, 4), 30, 36, 44, 56, out, 77, 88, 102, 118, 136, 154], yaw, 28) if t.enters else swing()
+    m = Horseshoe(yaw, pitch, step, r=112, w=84, leg=118, deep=80, foot=464)
+    grow = come(t, (0, 0.0, "out"), (up - 2, 1), (END, 1))
+    flat_shadow(t, 484, 140, grow)
+    root = rocking(t, m, tilt, squash, t.null("up", pivot=(CX, 480), d=B(lambda f: (0, -92 * max(0, sin(pitch(f)) - sin(24)) * grow(f)), 2), s=B(lambda f: (100 * grow(f),) * 2, 2)) if t.enters else None)
 
-    # ---- how the ring runs: slow, faster and faster, and slow again. All its turns together are two.
-    drift, n = 0.9, 6
-    rush = keyed((0, 0), (8, 0), (shut, 1), (out + 6, 0.92, "go"), (150, 0), (END, 0))
-    total, way = 0.0, []
-    for f in range(END + 1):
-        way.append(total)
-        total += rush(f + 0.5)
-    speed = (720 - drift * END) / way[-1]
-
-    def turn(f):
-        i = min(int(f), END - 1)
-        return drift * f + speed * lerp(way[i], way[i + 1], f - i)
-    size = keyed((0, 1), (8, 1), (24, 1.05), (54, 0.86, "in"), (shut, 0.04), (out, 0.04, "out"), (out + 9, 1.05), (out + 20, 0.94), (out + 31, 1.03), (out + 42, 1), (END, 1))
-    roll = keyed((0, 0), (14, 0), (36, -4), (shut, 0), (out, 0, "out"), (out + 9, 13), (out + 22, -11), (out + 36, 8), (out + 50, -5), (out + 64, 2), (out + 76, 0), (END, 0))
-    flat = keyed((0, 46), (14, 46), (shut, 52), (out, 60, "out"), (out + 9, 30), (out + 22, 62), (out + 36, 38), (out + 50, 50), (out + 64, 46), (END, 46))
+    # ---- what hangs between the poles, and what goes round it
+    c = (CX, m.at(END, 0, m.top + 14)[1])
+    hub = (CX, c[1] + 19)
+    shine_ = add(come(t, (0, 0), (lit_ - 6, 0), (lit_ + 14, 0.9), (out - 2, 1.35, "out"), (out + 30, 0.85), (END, 0.8)), t.live(sway(0.08, 2)))
+    halo(t, c, 205, "#ffc24a", 0.6, shine_, root)
+    size = come(t, (0, 0.0), (out, 0.0, "out"), (out + 14, 1.03), (out + 27, 0.98), (out + 40, 1), (END, 1))
+    # Two places on in a loop, for its colours alternate; it comes to that pace out of a rush.
+    turn = add(come(t, (0, -330), (out, -330, "go"), (150, 0), (END, 0)), lambda f: 120 * (f - (END if t.enters else 0)) / END + 15)
+    roll = add(come(t, (0, 0), (out, 0, "out"), (out + 10, 7), (out + 25, -6), (out + 40, 3), (out + 56, 0), (END, 0)), t.live(sway(2, 1, 0.25)))
+    lay = come(t, (0, 100), (out, 128, "out"), (out + 12, 66), (out + 27, 116), (out + 42, 92), (out + 58, 100), (END, 100))
 
     def place(f, i):
-        a = math.radians(turn(f) + 360 / n * i + 15)
-        x, y, q = 201 * size(f) * math.cos(a), flat(f) * size(f) * math.sin(a), math.radians(roll(f))
-        return c[0] + x * math.cos(q) - y * math.sin(q), c[1] + x * math.sin(q) + y * math.cos(q), math.sin(a)
-    mats = [enamel(("#2f8cff", "#2fc98a")[i % 2]) for i in range(n)]
+        a = turn(f) + 360 / n * i
+        x, y, q = 193 * size(f) * cos(a), lay(f) * size(f) * sin(a), roll(f)
+        return hub[0] + x * cos(q) - y * sin(q), hub[1] + x * sin(q) + y * cos(q), sin(a)
+    S, mats = 24, (enamel("#2f8cff"), enamel("#2fc98a"))
+    beats = [out, *range(out + 2, 100, 3), *range(100, END, 5)] if t.enters else 5
+    small = Glide([out, *[f for f in step if f > out]], yaw, 0) if t.enters else step
 
-    seats = [t.null("seat", st.root, pivot=(0, 0), d=B(lambda f, i=i: place(f, i)[:2], 2),
-                    s=B(lambda f, i=i: (100 * (0.93 + 0.20 * place(f, i)[2]) * (0.45 + 0.55 * min(1, size(f))),) * 2, 3),
-                    r=B(lambda f, i=i: 10 * math.sin(TAU * 2 * f / END + i * 1.7) + roll(f), 6)) for i in range(n)]
+    def ring_of(front):
+        for i in range(n):
+            show = B(lambda f, i=i: 100 if (place(f, i)[2] > 0) == front and f >= (out if t.enters else 0) else 0, 1)
+            l = t.layer("ring front" if front else "ring back", root, pivot=(0, 0), ip=out if t.enters else 0, d=B(lambda f, i=i: place(f, i)[:2], beats), o=show,
+                        s=B(lambda f, i=i: (100 * (0.98 + 0.13 * place(f, i)[2]) * min(1, 0.3 + 0.7 * size(f)),) * 2, beats), r=(8, -7)[i % 2])
+            brick(l, lambda f, i=i: View(yaw(f) + (-22, -36)[i % 2], PITCH_M + 6, c=(0, 0)), (-S, -S, -S, S, S, S), mats[i % 2], small, 1, w=14, gloss_=0.25)
+    if t.enters:
+        burst(t, root, c, 6, out, stars(17), power=205, up=0.75, spread_=170, dur=44, fall=0.55, seed=6, stagger=0.2)
+    ring_of(False)
+    l = t.layer("magnet", root)
+    m.body(l, GOLD, () if t.enters else ((92, 156),), above=True)
+    wire = ("#7a0f1c", "#a81526", "#e0222f", "#ff7f7a", "#ffe3dc")
+    for s in (-1, 1):
+        for y in (-m.leg + 68, -m.leg + 38):
+            m.turn_of(l.group(d=B(lambda f, s=s, y=y: m.at(f, s * m.r, y, 0), m.step)), wire, thick=19, over=2)
+        m.cap(l, s, red, 7)
+    m.plate(l, GOLD, "1000", "#a81c37", 47, 88)
 
-    def ring_of(name, front):
-        for i, m in enumerate(mats):
-            show = B(lambda f, i=i: 100 if (place(f, i)[2] > 0) == front and not shut <= f < out else 0, 1)
-            cube(t.layer(name, seats[i], pivot=(0, 0), o=show), 0, 0, 29, m, w=8)
-    halo(t, c, 218, "#ffd24a", 0.55, lambda f: 0.72 + 0.05 * math.sin(TAU * 2 * f / END) - 0.25 * tense(f) + 0.45 * during(f, out, out + 34, 14) * (f >= out), st.root)
-    ring_of("ring back", False)
-
-    # ---- the ruby: a turning stone of twelve faces
+    # ---- the ruby: a cut stone that turns by one facet in a loop
     ruby = Mat(["#7a0633"] * 3, ["#ff8f92", "#f0123f", "#8e0036"], "#ffd9cf", "#5c0028", None, ["#6d0030", "#a80034", "#dd1040", "#f7304c", "#ff6a68", "#ffc2b4"])
-    beat = keyed((0, 1), (10, 1), (46, 0.94), (shut - 6, 0.88, "out"), (shut + 1, 1.36), (shut + 5, 1.2), (out - 1, 1.42, "out"), (out + 6, 0.86), (out + 16, 1.13), (out + 27, 0.96), (out + 38, 1), (END, 1))
-    stone = t.layer("ruby", st.root, pivot=c, s=B(lambda f: (100 * (beat(f) + 0.05 * tense(f) * math.sin(f * 1.7)),) * 2, 2), d=B(lambda f: (0, 5 * math.sin(TAU * 2 * f / END)), 4))
-    glow(stone, c, 104, "#ff4d63", 0.8)
-    belt = [(47 * math.cos(TAU * i / 6), -10, 47 * math.sin(TAU * i / 6)) for i in range(6)]
-    faces = []
-    for i in range(6):
-        a, b = belt[i], belt[(i + 1) % 6]
-        table = [(p[0] * 0.55, -44, p[2] * 0.55) for p in (a, b)]
-        faces += [[a, b, table[1], table[0]], [b, a, (0, 60, 0)]]
-    faces.append([(p[0] * 0.55, -44, p[2] * 0.55) for p in reversed(belt)])
-    for f_ in faces:
-        q = normal(*f_[:3])
-        mid = [sum(p[k] for p in f_) / len(f_) - (0, 4, 0)[k] for k in range(3)]
-        if sum(a * b for a, b in zip(q, mid)) < 0:
-            f_.reverse()
-    solid(stone, faces, lambda f: View(-0.5 * turn(f), -16, c=c, k=1.0), ruby, w=15, edge=3.2, step=4, edge_o=75, gain=1.2)
-    lit_ = t.layer("flash", st.root, pivot=c, s=B(lambda f: (100 * beat(f),) * 2, 2), o=B(lambda f: 100 * smooth((f - shut + 8) / 16) * (f < out) + 100 * (f >= out) * (1 - smooth((f - out) / 9)), 1))
-    glow(lit_, c, 124, "#ffc355", 0.85)
-    glow(lit_, c, 46, "#fff6d8", 0.8)
+    whirl = add(come(t, (0, -560), (lit_, -560, "go"), (146, 0), (END, 0)), lambda f: 60 * (f - (END if t.enters else 0)) / END + 12)
+    beat = come(t, (0, 0.0), (lit_, 0.0, "out"), (lit_ + 15, 0.9), (out - 6, 0.98), (out - 1, 1.26, "out"), (out + 7, 0.88), (out + 18, 1.07), (out + 30, 1), (END, 1))
+    float_ = t.live(sway(4))
+    belt, table = [[(r * cos(60 * i), y, r * sin(60 * i)) for i in range(6)] for r, y in ((47, -8), (28, -39))]
+    faces = [table, *[q for i in range(6) for q in ([belt[i], belt[(i + 1) % 6], table[(i + 1) % 6], table[i]], [belt[i], belt[(i + 1) % 6], (0, 60, 0)])]]
+    stone = t.layer("ruby", root, ip=lit_ if t.enters else 0)
+    glow(stone.group(pivot=c, d=B(lambda f: (0, float_(f)), 9), s=B(lambda f: (100 * beat(f),) * 2, 3)), c, 100, "#ff4d63", 0.75)
+    solid3(stone, outward(faces), lambda f: View(whirl(f), 22, c=(c[0], c[1] + float_(f)), k=beat(f)), ruby, w=15, edge=3, edge_o=80, gain=1.25, level=0.42,
+           step=[lit_, *range(lit_ + 3, out + 24, 4), *range(out + 28, END, 11)] if t.enters else 9)
+    ring_of(True)
 
-    # ---- the magnet, its poles held together by the pull and thrown apart by the burst
-    def dress(m, l):
-        for s in (-1, 1):
-            for y in (m.cy - 70, m.cy - 34):
-                x, g = m.band(l, s, y)
-                p = rrect(x - 47, y - 11, 94, 22, 9)
-                g.stroke(p, GOLD.dark, 10)
-                g.fill(p, lin((x - 47, y), (x + 47, y), "#b81526", "#ff6a68", "#e0222f", "#7a0f1c"))
-                g.stroke(poly((x - 34, y - 4), (x + 4, y - 4), closed=False), "#ffd0c8", 3.6, o=85)
-    Magnet(t, GOLD, red, st.root, "1000", give, lambda f: tense(f), r=116, w=84, leg=126, cy=320, dress=dress, plaque="#a81c37", light=((4, 34), (140, 174)))
-    ring_of("ring front", True)
-
-    # ---- what the burst throws out besides
-    burst(t, st.root, c, 11, out, lambda g, i: (stars(15) if i % 3 else coins(12))(g, i), power=205, up=0.4, spread_=300, dur=46, fall=0.55, seed=6, stagger=0.2)
-    for i in range(5):
-        a = math.radians(72 * i + 20)
-        x, y = c[0] + 128 * math.cos(a), c[1] + 88 * math.sin(a)
-        mote(t, [(x, y), (lerp(x, c[0], 0.35), lerp(y, c[1], 0.35) - 12), c], 34 + 5 * i, 58 + 3 * i, 7, ("#ffe27a", "#ffffff")[i % 2], parent=st.root)
-    spark(t, 158, 384, 4, 40, dur=30, parent=st.root)
-    spark(t, 352, 362, 138, 42, dur=40, parent=st.root)
-    spark(t, 276, 122, 150, 34, dur=28, parent=st.root)
+    if t.enters:
+        # Sparks run together where the stone will be.
+        for i, (x, y) in enumerate(((-78, -84), (74, -92), (-22, 118), (6, -122), (34, 124))):
+            mote(t, [(c[0] + x, c[1] + y), (c[0] + 0.55 * x - 0.2 * y, c[1] + 0.55 * y + 0.2 * x), c], lit_ - 12 + 3 * i, lit_ + 8 + 3 * i, 7, ("#ffe27a", "#ffffff")[i % 2], parent=root)
+        spark(t, 282, 120, 122, 36, parent=root, dur=40)
+    else:
+        spark(t, 282, 118, 30, 36, parent=root, dur=40)
+        spark(t, 158, 384, 88, 36, parent=root, dur=40)
+        spark(t, 372, 176, 136, 32, parent=root, dur=38)
 
 
 @trophy("down_10t", fit=(0.96, (256, 470)))
