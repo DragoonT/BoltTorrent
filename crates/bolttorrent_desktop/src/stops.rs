@@ -331,14 +331,8 @@ fn question(list: &[&Torrent], started: usize, run: ToastRun, limits: ToastRun) 
                 L("stops again at once", "сразу снова остановится")
             };
             l2(
-                format!(
-                    "“{}” has reached its limit: {facts}. Resumed with that limit, it {then}. Without a limit it seeds until you stop it.",
-                    t.name
-                ),
-                format!(
-                    "«{}»: лимит достигнут, {facts}. С этим лимитом раздача {then}. Без лимита она идёт, пока вы её не остановите.",
-                    t.name
-                ),
+                format!("Limit reached: {facts}. Resumed with that limit, it {then}. Without a limit it seeds until you stop it."),
+                format!("Предел достигнут: {facts}. С этим пределом раздача {then}. Без предела она идёт, пока вы её не остановите."),
             )
         }
         _ => {
@@ -365,6 +359,7 @@ fn question(list: &[&Torrent], started: usize, run: ToastRun, limits: ToastRun) 
     };
     let many = list.len() != 1;
     Confirm {
+        about: list.first().filter(|_| !many).map(|t| t.name.clone()),
         title: if many {
             L("Seed without limits?", "Раздавать без лимитов?")
         } else {

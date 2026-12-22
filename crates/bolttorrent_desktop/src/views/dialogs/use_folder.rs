@@ -204,14 +204,14 @@ pub async fn ask(model: Entity<AppModel>, hashes: Vec<String>, dir: String, cx: 
 /// The question before the check, with what the look found.
 fn question(m: &AppModel, looks: Vec<(String, FolderLook)>, dir: &str) -> Confirm {
     let name = |h: &str| m.torrent(h).map(|t| t.name.clone()).unwrap_or_default();
-    let title = match looks.as_slice() {
-        [(h, _)] => l2(
-            format!("Use this folder for “{}”?", name(h)),
-            format!("Указать эту папку для «{}»?", name(h)),
-        ),
-        _ => l2(
-            format!("Use this folder for {} torrents?", looks.len()),
-            format!("Указать эту папку для раздач: {}?", looks.len()),
+    let (title, about) = match looks.as_slice() {
+        [(h, _)] => (L("Use this folder?", "Указать эту папку?").to_owned(), Some(name(h))),
+        _ => (
+            l2(
+                format!("Use this folder for {} torrents?", looks.len()),
+                format!("Указать эту папку для раздач: {}?", looks.len()),
+            ),
+            None,
         ),
     };
     let mut text = String::new();
@@ -249,6 +249,7 @@ fn question(m: &AppModel, looks: Vec<(String, FolderLook)>, dir: &str) -> Confir
     let dir = dir.to_owned();
     Confirm {
         title,
+        about,
         text,
         ok: L("Check and use", "Проверить и указать").to_owned(),
         danger: false,

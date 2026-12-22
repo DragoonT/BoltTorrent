@@ -249,6 +249,7 @@ impl DetailsView {
         Some(
             ui::icon_button("journal-clear-all", crate::theme::glyph::DELETE, false, label, p)
                 .debug_selector(|| "journal-clear-all".into())
+                        about: this.model.read(cx).torrent(&hash).map(|t| t.name.clone()),
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let hash = hash.clone();
                     let question = Confirm {

@@ -129,6 +129,7 @@ fn question(
     };
     m.win.confirm = Some(Confirm {
         title,
+        about: None,
         text: format!("{why}{gone}{later}"),
         ok: if files {
             L("Delete", "Удалить")

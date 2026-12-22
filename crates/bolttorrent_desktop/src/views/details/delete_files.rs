@@ -123,6 +123,7 @@ fn question(d: &FileDeletion, name: Option<&str>, seeding: bool, run: ToastRun) 
     );
     Confirm {
         title,
+        about: None,
         text,
         ok: L("Delete", "Удалить").to_owned(),
         danger: !d.to_bin,

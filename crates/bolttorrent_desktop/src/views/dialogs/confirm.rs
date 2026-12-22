@@ -21,8 +21,12 @@ use crate::{
 pub struct ConfirmView {
     model: Entity<AppModel>,
     focus: DialogFocus,
-    shown: Shown<(String, String, String, bool, Option<String>)>,
+    shown: Shown<Asked>,
 }
+
+/// What is drawn of a question: its title, whom it is about, the text, the answer, whether that
+/// destroys something, and the second answer.
+type Asked = (String, Option<String>, String, String, bool, Option<String>);
 
 impl ConfirmView {
     pub fn new(model: Entity<AppModel>, cx: &mut Context<Self>) -> Self {
@@ -71,10 +75,10 @@ impl Render for ConfirmView {
             .as_ref()
             .map(|c| {
                 let other = c.other.as_ref().map(|(label, _)| label.clone());
-                (c.title.clone(), c.text.clone(), c.ok.clone(), c.danger, other)
+                (c.title.clone(), c.about.clone(), c.text.clone(), c.ok.clone(), c.danger, other)
             });
         self.focus.sync(now.is_some(), window, cx);
-        let Some(((title, text, ok, danger, other), at)) = self.shown.tick(now, window, cx) else {
+        let Some(((title, about, text, ok, danger, other), at)) = self.shown.tick(now, window, cx) else {
             return div().into_any_element();
         };
         let mut footer = vec![
@@ -112,7 +116,7 @@ impl Render for ConfirmView {
                 id: "confirm",
                 width: super::QUESTION_W,
                 title: title.into(),
-                sub: None,
+                sub: about.map(Into::into),
                 body: div()
                     .pb(gpui_kit::px(8.))
                     .text_color(p.text_2)

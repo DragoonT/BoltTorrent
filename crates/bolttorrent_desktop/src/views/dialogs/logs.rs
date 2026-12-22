@@ -651,6 +651,7 @@ impl LogsView {
                         )
                         .into(),
                         ok: L("Clear", "Очистить").into(),
+                        about: None,
                         danger: true,
                         other: None,
                         run: Rc::new(move |m: &mut AppModel, cx: &mut Context<AppModel>| {

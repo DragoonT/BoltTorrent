@@ -296,13 +296,15 @@ impl RemoteScreen {
     /// Asks, then takes the server off the list; nothing changes on the server itself.
     pub(super) fn ask_forget(&mut self, s: RemoteServer, cx: &mut Context<Self>) {
         let this = cx.entity().downgrade();
-        let (id, name) = (s.id, quoted(&s.name));
+        let (id, name) = (s.id, s.name);
         let c = Confirm {
             title: L("Remove the server?", "Убрать сервер?").to_owned(),
-            text: match lang() {
-                Lang::En => format!("{name} goes from this list, and its saved password with it. Nothing changes on the server."),
-                Lang::Ru => format!("{name} исчезнет из этого списка вместе с сохранённым паролем. На самом сервере ничего не изменится."),
-            },
+            about: Some(name),
+            text: L(
+                "It goes from this list, and its saved password with it. Nothing changes on the server.",
+                "Он исчезнет из этого списка вместе с сохранённым паролем. На самом сервере ничего не изменится.",
+            )
+            .to_owned(),
             ok: L("Remove", "Убрать").to_owned(),
             danger: false,
             run: std::rc::Rc::new(move |_, cx| {

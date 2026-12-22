@@ -407,6 +407,7 @@ impl SpaceView {
         let view = cx.entity().downgrade();
         let question = Confirm {
             title,
+            about: None,
             text,
             ok: L("Delete", "Удалить").to_owned(),
             danger: !bin,

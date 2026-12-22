@@ -765,6 +765,7 @@ fn escape_closes_a_question_before_the_dialog_under_it(cx: &mut TestAppContext) 
     w.update_model(|m, cx| {
         m.win.confirm = Some(crate::views::session_ctl::Confirm {
             title: "Quit?".into(),
+            about: None,
             text: "".into(),
             ok: "Quit".into(),
             danger: false,
@@ -782,6 +783,7 @@ fn escape_closes_a_question_before_the_dialog_under_it(cx: &mut TestAppContext) 
     w.update_model(|m, cx| {
         m.win.confirm = Some(crate::views::session_ctl::Confirm {
             title: "Quit?".into(),
+            about: None,
             text: "".into(),
             ok: "Quit".into(),
             danger: false,
