@@ -82,7 +82,7 @@ actions!(
         AfterDoneSleep,
         AfterDoneShutdown,
         AfterDoneQuit,
-        /// Settings → Speed, Settings → Connections (queue and seeding)
+        /// Settings → Speed, Settings → Queue and seeding
         OpenSpeedSettings,
         OpenQueueSettings,
         /// Copy → Comment, Copy → Content path

@@ -137,6 +137,8 @@ const WISHES: &[(&str, &str)] = &[
     ("langage", "set-lang-row"),
     ("where to save", "set-dl-dir"),
     ("ghjrcb", "set-proxy"),
+    ("сбросить всё", "set-reset-row"),
+    ("reset everything", "set-reset-row"),
 ];
 
 #[gpui_kit::test]
@@ -186,4 +188,31 @@ fn pages_are_found_by_what_they_are_about() {
     assert!(find_pages("").is_empty() && find_pages("ъъъъ").is_empty());
     crate::i18n::set_lang(Lang::En);
     assert_eq!(find_pages("downloads").first(), Some(&SettingsSection::Downloads));
+}
+
+/// Rows that stand on another page than before are still led to by a link made for the old one,
+/// and a link to the end of a page that loads late ends there.
+#[gpui_kit::test]
+fn a_link_leads_to_its_row_wherever_it_stands_now(cx: &mut TestAppContext) {
+    use SettingsSection::*;
+    let mut w = open_with(cx, Look::Tablo, Scenario::Plain, Prefs::default(), StartOptions::default());
+    for (asked, id, now) in [
+        (Connections, "set-num-PeersGlobal", Network),
+        (Connections, "set-peer-countries", Network),
+        (Downloads, "set-qb-import", General),
+        (General, "set-motw", Downloads),
+        (Downloads, "set-dl-merge", Downloads),
+        (Access, "set-api", Access),
+        (Network, "set-i2p-on", Network),
+    ] {
+        w.update_model(|m, cx| m.open_settings_at(asked, id, cx));
+        w.tick_until(&format!("{id} is in sight"), |w| {
+            w.frames(1);
+            let vp = w.cx.update(|window, _| window.viewport_size());
+            w.cx.debug_bounds(id).is_some_and(|b| b.top() > px(60.) && b.top() < vp.height - px(20.))
+        });
+        assert_eq!(w.read(|m| m.settings_section), now, "{id}");
+        w.update_model(|m, cx| m.open_settings(false, None, cx));
+        w.frames(2);
+    }
 }

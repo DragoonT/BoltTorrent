@@ -1,4 +1,4 @@
-//! «Загрузки» → «Переход с qBittorrent»: the torrents of a qBittorrent on this computer come
+//! «Общие» → «Перенос и копия»: the torrents of a qBittorrent on this computer come
 //! over to Intake with their folders, trackers, categories, counters and limits
 //! (`bolttorrent_services::qb_import`). Shown only where there is such a list. Started or
 //! stopped is asked by the two buttons, because Intake's network may be another one than
@@ -115,8 +115,15 @@ fn outcome(r: &QbImported) -> String {
     parts.join("; ")
 }
 
+impl Page {
+    /// It is known whether there is anything to bring over.
+    pub(super) fn settled(&self) -> bool {
+        self.look.is_some()
+    }
+}
+
 impl SettingsView {
-    /// «Загрузки» opens: looks for qBittorrent's list, then again every few seconds, so the
+    /// «Общие» opens: looks for qBittorrent's list, then again every few seconds, so the
     /// row notices that qBittorrent was closed.
     pub(super) fn qb_enter(&mut self, cx: &mut Context<Self>) {
         let gen_ = self.load_gen;
@@ -124,7 +131,7 @@ impl SettingsView {
             loop {
                 let call = this.update(cx, |this, cx| {
                     let open = this.load_gen == gen_
-                        && this.shown == Some(SettingsSection::Downloads)
+                        && this.shown == Some(SettingsSection::General)
                         && this.model.read(cx).settings_open;
                     open.then(|| this.model.read(cx).backend().qb_look())
                 });
@@ -217,8 +224,8 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// The group, or None while there is nothing to bring over.
-    pub(super) fn qb_group(&mut self, p: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// The row, or None while there is nothing to bring over.
+    pub(super) fn qb_row(&mut self, p: &Palette, cx: &mut Context<Self>) -> Option<ui::Row> {
         let look = self.qb.look.clone().unwrap_or_default();
         let ordinary = self.engine(cx).is_some_and(|s| s.intake_adapter.is_none());
         let (busy, done) = (self.qb.busy, self.qb.done.as_ref());
@@ -319,17 +326,7 @@ impl SettingsView {
         if !busy && !lost.is_empty() {
             row = row.below(self.qb_lost(&lost, p, cx));
         }
-        Some(
-            ui::Group::new(L("Moving from qBittorrent", "Переход с\u{a0}qBittorrent"))
-                .icon("log-in")
-                .about(L(
-                    "Its list continues here, from the same folders",
-                    "Его список продолжится здесь, из\u{a0}тех\u{a0}же папок",
-                ))
-                .row(row)
-                .build(p)
-                .into_any_element(),
-        )
+        Some(row)
     }
 
     /// The torrents of the last import that still have their files where qBittorrent had them

@@ -19,6 +19,11 @@ items into the signed update file. -->
 
 ### Easier
 
+- Settings are easier to find your way in. “Queue and seeding” (it was “Connections”) says how much downloads and seeds at
+  once and when seeding stops; all about peers is in “Network”. “Remote access” (it was “Access”) stands next to Network and
+  Privacy. Moving from qBittorrent, the copy of your settings and a new “Reset settings” are together at the end of
+  General.
+
 ### Fixed
 
 ## 2.6.0

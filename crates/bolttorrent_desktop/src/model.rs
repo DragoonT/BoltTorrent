@@ -297,9 +297,9 @@ impl SettingsSection {
         SettingsSection::Connections,
         SettingsSection::Network,
         SettingsSection::Privacy,
+        SettingsSection::Access,
         SettingsSection::Search,
         SettingsSection::Rss,
-        SettingsSection::Access,
         SettingsSection::Advanced,
         SettingsSection::Keys,
     ];
@@ -329,6 +329,10 @@ impl SettingsSection {
             "windows" | "behaviour" | "behavior" => Some(SettingsSection::General),
             "folders" => Some(SettingsSection::Downloads),
             "schedule" => Some(SettingsSection::Speed),
+            "queue" | "seeding" => Some(SettingsSection::Connections),
+            "peers" => Some(SettingsSection::Network),
+            "proxy" => Some(SettingsSection::Privacy),
+            "remote" | "webui" => Some(SettingsSection::Access),
             "logs" | "log" => Some(SettingsSection::Advanced),
             other => Self::ALL.into_iter().find(|x| x.key() == other),
         }
@@ -342,12 +346,12 @@ impl SettingsSection {
             SettingsSection::Notifications => L("Notifications", "Уведомления"),
             SettingsSection::Downloads => L("Downloads", "Загрузки"),
             SettingsSection::Speed => L("Speed", "Скорость"),
-            SettingsSection::Connections => L("Connections", "Соединения"),
+            SettingsSection::Connections => L("Queue and seeding", "Очередь и раздача"),
             SettingsSection::Network => L("Network", "Сеть"),
             SettingsSection::Privacy => L("Privacy", "Приватность"),
             SettingsSection::Search => L("Search", "Поиск"),
             SettingsSection::Rss => L("RSS", "RSS"),
-            SettingsSection::Access => L("Access", "Доступ"),
+            SettingsSection::Access => L("Remote access", "Удалённый доступ"),
             SettingsSection::Advanced => L("Advanced", "Дополнительно"),
             SettingsSection::Keys => L("Shortcuts", "Клавиши"),
         }
@@ -719,7 +723,7 @@ pub struct AppModel {
 pub const ADAPTER_ROW: &str = "set-air-adapter";
 /// Settings → Network's switch that turns seeding through a VPN on (`AppModel::set_air`).
 pub const AIR_ROW: &str = "set-air-on";
-/// Settings → Downloads' row that brings qBittorrent's torrents over (`AppModel::open_qb_import`).
+/// Settings → General's row that brings qBittorrent's torrents over (`AppModel::open_qb_import`).
 pub const QB_ROW: &str = "set-qb-import";
 /// How long an answer about free space stands before it is asked again.
 const FREE_EVERY: Duration = Duration::from_secs(30);
@@ -3193,10 +3197,10 @@ impl AppModel {
         known
     }
 
-    /// «Перенести…»: Settings → Downloads, brought to the row that does it and lit.
+    /// «Перенести…»: Settings → General, brought to the row that does it and lit.
     pub fn open_qb_import(&mut self, cx: &mut Context<Self>) {
         self.settings_start = Some(format!("jump:{QB_ROW}"));
-        self.open_settings(true, Some(SettingsSection::Downloads), cx);
+        self.open_settings(true, Some(SettingsSection::General), cx);
     }
 
     /// The free space on `folder`'s disk as last answered (`None` until the first answer);

@@ -389,13 +389,13 @@ impl SettingsView {
         }
     }
 
-    /// Network: I2P and its tunnels (two groups of the regular network).
-    pub(super) fn i2p_groups(
+    /// Network: I2P with its tunnels.
+    pub(super) fn i2p_group(
         &mut self,
         p: &Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Vec<ui::Group> {
+    ) -> ui::Group {
         let air = self.air_on(cx);
         let Some(view) = self.i2p.view.clone() else {
             let row = if self.i2p.failed {
@@ -412,7 +412,7 @@ impl SettingsView {
             } else {
                 Self::loading_row("set-i2p-loading")
             };
-            return vec![ui::Group::new("I2P").intake(air).row(row)];
+            return ui::Group::new("I2P").intake(air).row(row);
         };
         let (s, st) = (&view.settings, &view.state);
         let on = s.enabled;
@@ -547,7 +547,7 @@ impl SettingsView {
             .sub(on)
             .keywords("pex")
             .help(Term::Pex);
-        let main = ui::Group::new("I2P")
+        let mut main = ui::Group::new("I2P")
             .intake(air)
             .icon("ghost")
             .about(L(
@@ -607,19 +607,12 @@ impl SettingsView {
                 "0",
             ),
         ];
-        let mut tunnels = ui::Group::new(L("I2P tunnels", "Туннели I2P"))
-            .intake(air)
-            .icon("git-branch")
-            .about(L(
-                "Privacy against speed inside I2P. Usually left alone",
-                "Приватность против скорости внутри I2P. Обычно не трогают",
-            ));
         for (b, title, hint, placeholder) in rows {
-            let row = self.i2p_field(b, title, hint, placeholder, false, None, s, p, window, cx);
-            tunnels = tunnels.rows([row.keywords("i2p tunnel hops туннель узлы").help(Term::Tunnels)]);
+            let row = self.i2p_field(b, title, hint, placeholder, false, Some(on), s, p, window, cx);
+            main = main.row(row.keywords("i2p tunnel hops туннель узлы").help(Term::Tunnels));
         }
 
-        vec![main, tunnels]
+        main
     }
 }
 

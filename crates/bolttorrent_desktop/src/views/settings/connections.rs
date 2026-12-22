@@ -1,7 +1,6 @@
-//! «Соединения» (Connections): peers and upload slots, Intake's download queue, how finished
-//! Intake downloads seed, and what the peer list shows. Its rows are in `limits.rs`
-//! (`slot_rows`, `queue_extras`, `share_rows`), `rotation.rs` and `peerlist.rs`; the page is
-//! built here.
+//! «Очередь и раздача» (`SettingsSection::Connections`): Intake's download queue, when finished
+//! downloads stop seeding and which of them seed; and `peers_group`, the peers of «Сеть». The rows
+//! are in `limits.rs` (`slot_rows`, `queue_extras`, `share_rows`), `rotation.rs` and `peerlist.rs`.
 
 use gpui_kit::{
     Context, Div, InteractiveElement as _, ParentElement as _, SharedString,
@@ -30,51 +29,12 @@ fn ratio_index(limit: Option<f32>) -> Option<usize> {
 impl SettingsView {
     pub(super) fn connections(
         &mut self,
-        app: &AppSettings,
         s: &EngineSettings,
         p: &Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
         let d = defaults::engine();
-
-        let peers = ui::Group::new(L("Peers", "Пиры"))
-            .icon("handshake")
-            .about(L(
-                "A peer is another computer with the same torrent. More peers is faster, but the router holds more connections",
-                "Пир — другой компьютер с той же раздачей. Больше пиров — быстрее, но роутеру держать больше соединений",
-            ))
-            .row(self.num_row(
-                Num::new(
-                    Key::PeersGlobal,
-                    L("Peers in total", "Пиров всего"),
-                    s.peer_limit_global,
-                )
-                .hint(L(
-                    "Connections to peers across all torrents.",
-                    "Соединения с\u{a0}пирами всех раздач вместе",
-                ))
-                .default(d.peer_limit_global),
-                p,
-                window,
-                cx,
-            ).help(Term::Peer))
-            .row(self.num_row(
-                Num::new(
-                    Key::PeersDefault,
-                    L("Peers per torrent", "Пиров на раздачу"),
-                    s.peer_limit_default,
-                )
-                .hint(L(
-                    "For torrents without a limit of their own; set one in a torrent's details.",
-                    "Для раздач без своего предела; свой задаётся в\u{a0}подробностях раздачи",
-                ))
-                .default(d.peer_limit_default),
-                p,
-                window,
-                cx,
-            ))
-            .rows(self.slot_rows(s, p, window, cx));
 
         let air = self.air_on(cx);
         let queue = ui::Group::new(L("Download queue", "Очередь загрузок"))
@@ -143,14 +103,17 @@ impl SettingsView {
             cx,
         )
         .help(Term::SeedTime);
-        let seeding = ui::Group::new(L("Seeding after download", "Раздача после загрузки"))
+        // The limits and what happens at them; then who seeds while there are too many.
+        let (share, out): (Vec<_>, Vec<_>) =
+            self.share_rows(s, p, window, cx).into_iter().partition(|r| r.id() != "set-seed-out");
+        let stopping = ui::Group::new(L("When to stop seeding", "Когда прекращать раздачу"))
             .intake(air)
-            .icon("upload")
+            .icon("hourglass")
             .about(ui::and_air(
                 air,
                 L(
-                    "When a finished download stops seeding",
-                    "Когда готовая загрузка перестаёт раздавать",
+                    "How long a finished download is given to others",
+                    "Сколько готовая загрузка раздаётся другим",
                 ),
                 L(
                     "Seeding through the VPN is not bound by these",
@@ -159,26 +122,74 @@ impl SettingsView {
             ))
             .row(ratio)
             .row(seed_time)
+            .rows(share);
+        let seeding = ui::Group::new(L("Seeding queue", "Очередь раздач"))
+            .intake(air)
+            .icon("upload")
+            .about(L(
+                "How many finished downloads seed at once and which go first",
+                "Сколько готовых загрузок раздаётся сразу и какие идут первыми",
+            ))
             .row(seeds)
             .rows(self.rotation_rows(s, p, window, cx))
-            .rows(self.share_rows(s, p, window, cx));
+            .rows(out);
 
-        let peer_list = ui::Group::new(L("Peer list", "Список пиров"))
-            .icon("contact")
-            .about(L(
-                "What the peer table shows about each peer",
-                "Что видно о каждом пире в таблице пиров",
-            ))
-            .rows(self.peer_list(app, p, window, cx));
-
-        // By how often people need them: the queue and seeding first.
         div()
             .flex()
             .flex_col()
             .child(queue.build(p))
+            .child(stopping.build(p))
             .child(seeding.build(p))
-            .child(peers.build(p))
-            .child(peer_list.build(p))
+    }
+
+    /// Network's «Пиры»: how many, how many are uploaded to, and what the peer tables say of them.
+    pub(super) fn peers_group(
+        &mut self,
+        app: &AppSettings,
+        s: &EngineSettings,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> ui::Group {
+        let d = defaults::engine();
+        ui::Group::new(L("Peers", "Пиры"))
+            .icon("handshake")
+            .about(L(
+                "A peer is another computer with the same torrent. More peers is faster, but the router holds more connections",
+                "Пир — другой компьютер с той же раздачей. Больше пиров — быстрее, но роутеру держать больше соединений",
+            ))
+            .row(self.num_row(
+                Num::new(
+                    Key::PeersGlobal,
+                    L("Peers in total", "Пиров всего"),
+                    s.peer_limit_global,
+                )
+                .hint(L(
+                    "Connections to peers across all torrents.",
+                    "Соединения с\u{a0}пирами всех раздач вместе",
+                ))
+                .default(d.peer_limit_global),
+                p,
+                window,
+                cx,
+            ).help(Term::Peer))
+            .row(self.num_row(
+                Num::new(
+                    Key::PeersDefault,
+                    L("Peers per torrent", "Пиров на раздачу"),
+                    s.peer_limit_default,
+                )
+                .hint(L(
+                    "For torrents without a limit of their own; set one in a torrent's details.",
+                    "Для раздач без своего предела; свой задаётся в\u{a0}подробностях раздачи",
+                ))
+                .default(d.peer_limit_default),
+                p,
+                window,
+                cx,
+            ))
+            .rows(self.slot_rows(s, p, window, cx))
+            .rows(self.peer_list(app, p, window, cx))
     }
 
     /// «Раздавать до»: the ratio new downloads seed to (Tablo's side panel sets the same).

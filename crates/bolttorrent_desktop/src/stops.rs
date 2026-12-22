@@ -219,13 +219,13 @@ pub fn hint(t: &Torrent) -> Option<String> {
         // A place goes to the first in line, or with the rotation (issue #37) to the rarest.
         let text = if t.finished {
             L(
-                "Waiting for a place: only so many finished downloads seed at once (Settings → Connections). Force start skips the queue.",
-                "Ждёт места: одновременно раздаются не все готовые загрузки (Настройки → Соединения). «Запустить вне очереди» начнёт сразу.",
+                "Waiting for a place: only so many finished downloads seed at once (Settings → Queue and seeding). Force start skips the queue.",
+                "Ждёт места: одновременно раздаются не все готовые загрузки (Настройки → Очередь и раздача). «Запустить вне очереди» начнёт сразу.",
             )
         } else {
             L(
-                "Waiting its turn: only so many download at once (Settings → Connections). Force start skips the queue.",
-                "Ждёт своей очереди: одновременно качаются не все (Настройки → Соединения). «Запустить вне очереди» начнёт сразу.",
+                "Waiting its turn: only so many download at once (Settings → Queue and seeding). Force start skips the queue.",
+                "Ждёт своей очереди: одновременно качаются не все (Настройки → Очередь и раздача). «Запустить вне очереди» начнёт сразу.",
             )
         };
         return Some(text.to_owned());

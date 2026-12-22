@@ -28,7 +28,7 @@ const SAYINGS: &[(&str, &str)] = &[
     ("set-awake-seeding", "не спать при раздаче|sleep while seeding"),
     ("set-confirm-remove", "подтверждение удаления|не спрашивать при удалении|confirm delete|ask before removing"),
     ("set-confirm-exit", "подтверждение выхода|ask before quitting"),
-    ("set-speed-title", "скорость в заголовке|скорость на панели задач|speed in title bar|taskbar"),
+    ("set-speed-title", "скорость в заголовке|speed in title bar"),
     (
         "set-lock-row",
         "пароль|заблокировать|спрятать от других|от детей|password|lock|hide from others",
@@ -54,6 +54,11 @@ const SAYINGS: &[(&str, &str)] = &[
         crate::model::QB_ROW,
         "qbittorrent|кубит|перейти с qbittorrent|импорт торрентов|другой клиент|перенести раздачи|\
          move from qbittorrent|migrate|import torrents|another client",
+    ),
+    (
+        "set-reset-row",
+        "сбросить|сбросить все|сброс|сбросить настройки|вернуть как было|по умолчанию|начать заново|\
+         reset|reset everything|reset all|defaults|start over",
     ),
     ("set-data-row", "папка программы|где хранятся настройки|appdata|where settings are kept|data folder"),
     ("set-start-paused", "не запускать раздачи|запускать на паузе|start paused|nothing at start"),

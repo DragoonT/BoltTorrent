@@ -205,7 +205,7 @@ impl SettingsView {
                     })
                 })),
             );
-        vec![detail, open]
+        vec![open, detail]
     }
 }
 

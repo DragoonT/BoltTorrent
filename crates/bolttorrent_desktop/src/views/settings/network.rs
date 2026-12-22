@@ -1163,15 +1163,17 @@ impl SettingsView {
             .rows([in_lsd, in_utp]);
 
         // ---- trackers, I2P, and the VPN last --------------------------------------------------
+        let peers = self.peers_group(app, s, p, window, cx);
         let trackers = self.net_groups(p, window, cx);
-        let i2p = self.i2p_groups(p, window, cx);
+        let i2p = [self.i2p_group(p, window, cx)];
         let vpn = self.air_groups(app, snap, s, p, window, cx);
 
         let mut page = div()
             .flex()
             .flex_col()
             .child(intake_link.build(p))
-            .child(intake_peers.build(p));
+            .child(intake_peers.build(p))
+            .child(peers.build(p));
         for g in trackers.into_iter().chain(i2p).chain(vpn) {
             page = page.child(g.build(p));
         }

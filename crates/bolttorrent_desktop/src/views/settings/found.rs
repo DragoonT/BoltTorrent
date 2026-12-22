@@ -190,7 +190,8 @@ impl SettingsView {
     }
 
     /// The search for `q`: the rows of every page that answer it, live, and a link to each other
-    /// page that is about it. `found` hears where Enter and the menu lead.
+    /// page that is about it. Rows that only mention it come when there are no others. `found`
+    /// hears where Enter and the menu lead.
     pub(super) fn search_all(
         &mut self,
         q: &str,
@@ -204,16 +205,21 @@ impl SettingsView {
         let (ask, read) = read(q, &rows);
         let ask = Rc::new(ask);
         let mut pages = Vec::new();
+        let about_it = rows.iter().any(|(s, families)| {
+            families.iter().any(|f| f.best(&ask, s.label()).is_some_and(|(score, _)| score >= ABOUT_IT))
+        });
+        let least = if about_it { ABOUT_IT } else { 0 };
         for (section, families) in rows {
             let name = section.label();
             let mut hits: Vec<_> = families
                 .into_iter()
                 .filter_map(|f| f.best(&ask, name).map(|(score, i)| (score, i, f)))
+                .filter(|(score, ..)| *score >= least)
                 .collect();
             hits.sort_by_key(|(score, ..)| std::cmp::Reverse(*score));
             let Some((best, i, f)) = hits.first() else { continue };
             let (best, row) = (*best, f.row(*i).id().clone());
-            let rows = hits.into_iter().flat_map(|(.., f)| f.answer(&ask, name)).collect();
+            let rows = hits.into_iter().flat_map(|(.., f)| f.answer(&ask, name, least)).collect();
             pages.push((best, Some(row), Page { section, rows: ui::draw_found(ask.clone(), rows, p), real: true }));
         }
         pages.sort_by_key(|(score, ..)| std::cmp::Reverse(*score));

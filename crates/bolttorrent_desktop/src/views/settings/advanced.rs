@@ -33,16 +33,10 @@ impl SettingsView {
         let log = ui::Group::new(L("Log", "Журнал"))
             .icon("scroll-text")
             .about(L(
-                "What goes into the log and where to read it",
-                "Что записывать в журнал и где его открыть",
+                "What BoltTorrent did, minute by minute: to find out why something doesn't work",
+                "Что BoltTorrent делал минута за минутой: чтобы понять, почему что-то не работает",
             ))
-            .rows(self.logs(app, p, window, cx));
-        let file = ui::Group::new(L("Log file", "Файл журнала"))
-            .icon("file-text")
-            .about(L(
-                "The log as a file on disk, to keep it or to send it with a bug report",
-                "Журнал в файле на диске: чтобы сохранить его или приложить к сообщению об ошибке",
-            ))
+            .rows(self.logs(app, p, window, cx))
             .rows(self.log_file(app, p, window, cx));
 
         let air = self.air_on(cx);
@@ -191,7 +185,6 @@ impl SettingsView {
             .flex()
             .flex_col()
             .child(log.build(p))
-            .child(file.build(p))
             .child(quitting.build(p))
             .child(checks.build(p))
             .child(cache.build(p))

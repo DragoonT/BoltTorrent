@@ -1082,7 +1082,8 @@ impl SettingsView {
                 "Вернуть вкладки, панели и колонки как после установки",
             ))
             .row(reset);
-        // The look in use first: its group is the one people come for.
+        // The look in use first: its group is the one people come for. The other one's long lists
+        // end the page.
         let (first, second) = if self.model.read(cx).look() == Look::Classic {
             (classic, tablo)
         } else {
@@ -1093,9 +1094,9 @@ impl SettingsView {
             .flex_col()
             .child(tabs.build(p))
             .child(first.build(p))
-            .child(second.build(p))
             .child(windows.build(p))
             .child(everything.build(p))
+            .child(second.build(p))
     }
 
     /// The whole layout as it was out of the box, the tabs included (the windows' places stay);

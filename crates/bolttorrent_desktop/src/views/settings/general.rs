@@ -118,9 +118,7 @@ impl SettingsView {
                 "The language and the window's look",
                 "Язык и вид окна",
             ))
-            .row(look)
-            .row(language)
-            .rows([eta, data]);
+            .rows([language, look, eta]);
 
         // ---- Startup and the tray
         let tray_text = if app.tray {
@@ -179,6 +177,20 @@ impl SettingsView {
                 L("Start minimized", "Запускать свёрнутым"),
                 tray_text,
                 |a| &mut a.start_minimized,
+                p,
+                window,
+                cx,
+            ))
+            .row(self.engine_switch(
+                "set-start-paused",
+                s.behaviour.start_paused,
+                defaults::engine().behaviour.start_paused,
+                L("Start with every torrent paused", "Открываться с\u{a0}раздачами на паузе"),
+                L(
+                    "Nothing runs until you choose “Resume the session” in the command palette (Ctrl+P) or untick Edit → Pause the session in Classic.",
+                    "Ничего не\u{a0}пойдёт, пока вы не\u{a0}выберете «Продолжить сессию» в\u{a0}палитре команд (Ctrl+P) или в\u{a0}Классике не\u{a0}снимете отметку «Правка → Приостановить сессию»",
+                ),
+                |b| &mut b.start_paused,
                 p,
                 window,
                 cx,
@@ -299,47 +311,6 @@ impl SettingsView {
             ))
             .row(self.lock_row(app, p, window, cx));
 
-        // ---- The session
-        let eb = &s.behaviour;
-        let ed = &defaults::engine().behaviour;
-        let torrents = ui::Group::new(L("Torrents", "Раздачи"))
-            .icon("layers")
-            .about(L(
-                "How torrents start and what Windows knows about downloaded files",
-                "Как раздачи ведут себя при запуске и что Windows знает о скачанных файлах",
-            ))
-            .row(self.engine_switch(
-                "set-start-paused",
-                eb.start_paused,
-                ed.start_paused,
-                L("Start with every torrent paused", "Открываться с\u{a0}раздачами на паузе"),
-                L(
-                    "Nothing runs until you choose “Resume the session” in the command palette (Ctrl+P) or untick Edit → Pause the session in Classic.",
-                    "Ничего не\u{a0}пойдёт, пока вы не\u{a0}выберете «Продолжить сессию» в\u{a0}палитре команд (Ctrl+P) или в\u{a0}Классике не\u{a0}снимете отметку «Правка → Приостановить сессию»",
-                ),
-                |b| &mut b.start_paused,
-                p,
-                window,
-                cx,
-            ))
-            .row(self.engine_switch(
-                "set-motw",
-                eb.mark_of_the_web,
-                ed.mark_of_the_web,
-                L(
-                    "Mark downloads as from the internet",
-                    "Помечать скачанное как полученное из интернета",
-                ),
-                L(
-                    "Windows and Office then warn before opening such files (SmartScreen, Protected View).",
-                    "Тогда Windows и Office предупредят перед открытием таких файлов (SmartScreen, защищённый просмотр)",
-                ),
-                |b| &mut b.mark_of_the_web,
-                p,
-                window,
-                cx,
-            ).help(Term::Motw));
-
         // ---- File associations
         let default_apps = ui::Row::new(
             "set-default-apps-row",
@@ -368,14 +339,15 @@ impl SettingsView {
             // A Mac keeps no such page of its settings: the switches above are all there is.
             .rows((!cfg!(target_os = "macos")).then_some(default_apps));
 
-        // ---- The settings in a file
+        // ---- Moving in, a copy to keep, starting over
         let words = "backup restore copy transfer move computer резервная копия перенос сохранить восстановить другой компьютер";
-        let settings_file = ui::Group::new(L("Settings file", "Файл настроек"))
+        let moving = ui::Group::new(L("Moving and backup", "Перенос и копия"))
             .icon("save")
             .about(L(
-                "A copy of your settings, to keep or to take to another computer",
-                "Копия настроек: про запас или для другого компьютера",
+                "Torrents from qBittorrent, a copy of your settings, and the folder it is all kept in",
+                "Раздачи из qBittorrent, копия настроек и папка, где всё это хранится",
             ))
+            .rows(self.qb_row(p, cx))
             .row(
                 ui::Row::new("set-export-row", L("Export settings", "Экспорт настроек"))
                     .hint(L(
@@ -403,7 +375,19 @@ impl SettingsView {
                                 settings_file::pick_import(this.model.clone(), cx);
                             })),
                     ),
-            );
+            )
+            .row(
+                ui::Row::new("set-reset-row", L("Reset settings", "Вернуть настройки как были"))
+                    .hint(L(
+                        "A list of what you changed: put back one setting or all of them.",
+                        "Список того, что вы поменяли: вернуть можно одну настройку или все сразу",
+                    ))
+                    .control(
+                        ui::button("set-reset-open", None, L("Show changes", "Показать изменения"), p)
+                            .on_click(cx.listener(|this, _, window, cx| this.open_changed_view(window, cx))),
+                    ),
+            )
+            .row(data);
 
         div()
             .flex()
@@ -415,8 +399,7 @@ impl SettingsView {
             .child(confirm.build(p))
             .child(window_group.build(p))
             .child(power.build(p))
-            .child(torrents.build(p))
-            .child(settings_file.build(p))
+            .child(moving.build(p))
     }
 
     /// An on/off setting of the window's settings: the whole row switches it; changed against
@@ -450,6 +433,35 @@ impl SettingsView {
 
     /// An on/off setting of the engine's behaviour, as `app_switch`.
     #[allow(clippy::too_many_arguments)]
+    /// Whether Windows is told that a download came from the internet; it stands with what is
+    /// done to finished files (Downloads).
+    pub(super) fn motw_row(
+        &mut self,
+        s: &EngineSettings,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> ui::Row {
+        self.engine_switch(
+            "set-motw",
+            s.behaviour.mark_of_the_web,
+            defaults::engine().behaviour.mark_of_the_web,
+            L(
+                "Mark downloads as from the internet",
+                "Помечать скачанное как полученное из интернета",
+            ),
+            L(
+                "Windows and Office then warn before opening such files (SmartScreen, Protected View).",
+                "Тогда Windows и Office предупредят перед открытием таких файлов (SmartScreen, защищённый просмотр)",
+            ),
+            |b| &mut b.mark_of_the_web,
+            p,
+            window,
+            cx,
+        )
+        .help(Term::Motw)
+    }
+
     fn engine_switch(
         &mut self,
         id: &'static str,

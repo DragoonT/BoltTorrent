@@ -496,7 +496,7 @@ impl SettingsView {
             window,
             cx,
         );
-        let files = ui::Group::new(L("Where the files go", "Куда ложатся файлы"))
+        let files = ui::Group::new(L("Layout and skipped files", "Раскладка и пропуск файлов"))
             .icon("folder-tree")
             .about(L(
                 "Which folders to make and which files to skip",
@@ -638,13 +638,14 @@ impl SettingsView {
             p,
             cx,
         );
+        let motw = self.motw_row(s, p, window, cx);
         let copies = ui::Group::new(L("Copies and checks", "Копии и проверки"))
             .icon("copy-check")
             .about(L(
-                "A check after downloading and copies of .torrent files",
-                "Проверка после загрузки и копии файлов .torrent",
+                "A check after downloading, copies of .torrent files and the mark for Windows",
+                "Проверка после загрузки, копии файлов .torrent и пометка для Windows",
             ))
-            .rows([recheck, copy_added, copy_done]);
+            .rows([recheck, copy_added, copy_done, motw]);
 
         // ---- removing ------------------------------------------------------------------------
         let remove = self.adding_choice(
@@ -673,14 +674,12 @@ impl SettingsView {
             .row(remove);
 
         // By how often people need them: folders, adding and categories first; the
-        // automatic management last. qBittorrent's torrents are there only until they are
-        // brought over. (Built in this order: the page's table of contents keeps it.)
-        let first = [storage.build(p), adding.build(p)];
+        // automatic management last.
         div()
             .flex()
             .flex_col()
-            .children(first)
-            .children(self.qb_group(p, cx))
+            .child(storage.build(p))
+            .child(adding.build(p))
             .child(categories.build(p))
             .child(watched.build(p))
             .child(files.build(p))

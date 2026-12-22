@@ -336,7 +336,7 @@ fn group_of(s: SettingsSection) -> &'static str {
     nav_groups()
         .into_iter()
         .find(|(_, secs)| secs.contains(&s))
-        .map_or(L("System", "Система"), |(g, _)| g)
+        .map_or(L("More", "Ещё"), |(g, _)| g)
 }
 
 /// The sections in the order of the menu, «Клавиши» last.
@@ -345,6 +345,20 @@ fn menu_order() -> impl Iterator<Item = SettingsSection> {
         .into_iter()
         .flat_map(|(_, secs)| secs.iter().copied())
         .chain(std::iter::once(SettingsSection::Keys))
+}
+
+/// The page of a row that stood on another one until 2.6.0: a link made for the old page still
+/// leads to it.
+fn moved_to(id: &str) -> Option<SettingsSection> {
+    match id {
+        crate::model::QB_ROW | "set-qb-go" => Some(SettingsSection::General),
+        "set-motw" => Some(SettingsSection::Downloads),
+        "set-num-PeersGlobal" | "set-num-PeersDefault" | "set-num-Slots" | "set-num-SlotsTorrent"
+        | "set-num-PeerRequests" | "set-peer-countries" | "set-peer-hosts" => {
+            Some(SettingsSection::Network)
+        }
+        _ => None,
+    }
 }
 
 /// What «Отменить» runs: it saves what was there before the change.
@@ -479,7 +493,7 @@ fn section_often(
         Connections => vec![
             ("set-num-Downloads", L("Downloads at once", "Качать одновременно")),
             ("set-ratio-row", L("Seed up to a ratio", "Раздавать до рейтинга")),
-            ("set-num-PeersGlobal", L("Peers in all", "Пиров всего")),
+            ("set-num-Seeds", L("Seeds at once", "Раздавать одновременно")),
         ],
         Network => {
             let mut v = vec![
@@ -529,8 +543,8 @@ pub(crate) fn section_svg(s: SettingsSection) -> &'static str {
         SettingsSection::Notifications => "bell",
         SettingsSection::Downloads => "download",
         SettingsSection::Speed => "gauge",
-        SettingsSection::Connections => "network",
-        SettingsSection::Network => "shield-check",
+        SettingsSection::Connections => "arrow-up-down",
+        SettingsSection::Network => "network",
         SettingsSection::Privacy => "spy",
         SettingsSection::Search => "telescope",
         SettingsSection::Rss => "rss",
@@ -547,8 +561,8 @@ pub use found::find_pages;
 fn section_desc(s: SettingsSection) -> &'static str {
     match s {
         SettingsSection::General => L(
-            "Language, startup, tray, sleep, confirmations, .torrent files",
-            "Язык, запуск, трей, сон компьютера, подтверждения, .torrent",
+            "Language, startup, tray, sleep, confirmations, moving and backup",
+            "Язык, запуск, трей, сон, подтверждения, перенос и копия",
         ),
         // One line in the header at 960 px and 125 % text (about 60 letters); a Mac's smaller
         // window gives them two.
@@ -573,12 +587,12 @@ fn section_desc(s: SettingsSection) -> &'static str {
             "Пределы скорости, тихий режим и расписание",
         ),
         SettingsSection::Connections => L(
-            "How many peers and downloads at once, when to stop seeding",
-            "Сколько пиров и загрузок сразу, когда прекращать раздачу",
+            "How many download and seed at once, when to stop seeding",
+            "Сколько качать и раздавать сразу, когда прекращать раздачу",
         ),
         SettingsSection::Network => L(
-            "How BoltTorrent reaches the network and finds peers",
-            "Как BoltTorrent выходит в\u{a0}сеть и находит пиров",
+            "Port, adapter, peers, trackers and I2P",
+            "Порт, адаптер, пиры, трекеры и I2P",
         ),
         SettingsSection::Privacy => L(
             "Who not to connect to, proxy and anonymous mode",
@@ -593,12 +607,12 @@ fn section_desc(s: SettingsSection) -> &'static str {
             "Проверка лент, число записей, автозагрузка и фильтр эпизодов",
         ),
         SettingsSection::Access => L(
-            "Control BoltTorrent from other programs and a browser",
-            "Управление BoltTorrent из других программ и из браузера",
+            "Control BoltTorrent from a phone, a browser or other programs",
+            "Управление с телефона, из браузера и из других программ",
         ),
         SettingsSection::Advanced => L(
-            "Log and fine tuning: timeouts, DHT nodes, quitting",
-            "Журнал и тонкая настройка: тайм-ауты, узлы DHT, выход",
+            "The log and fine tuning that is usually left alone",
+            "Журнал и тонкая настройка, которую обычно не трогают",
         ),
         SettingsSection::Keys => L(
             "Keyboard shortcuts across navigation, queue, and speed chart",
@@ -610,7 +624,7 @@ fn section_desc(s: SettingsSection) -> &'static str {
 fn section_keywords(s: SettingsSection) -> &'static str {
     match s {
         SettingsSection::General => {
-            "update version release export import backup обновление версия экспорт импорт копия language eta seconds time left tray startup launch notifications magnet associations window confirm exit remove lock password recheck speed title paused motw wake sleep защита экран сон язык папка секунды осталось трей автозапуск уведомления ссылки подтверждение выход удаление блокировка пароль заголовок"
+            "update version release export import backup qbittorrent migrate reset обновление версия экспорт импорт копия language eta seconds time left tray startup launch notifications magnet associations window confirm exit remove lock password recheck speed title paused motw wake sleep защита экран сон язык папка секунды осталось трей автозапуск уведомления ссылки подтверждение выход удаление блокировка пароль заголовок"
         }
         SettingsSection::Appearance => {
             "theme dark light look tablo classic colors accent font size density corners motion mica тема тёмная светлая вид окна табло классика цвет акцент шрифт размер плотность углы анимация оформление"
@@ -624,10 +638,10 @@ fn section_keywords(s: SettingsSection) -> &'static str {
             "limit upload download quiet bandwidth alternative utp lan overhead schedule hours days calendar weekdays weekends скорость лимит тихо запасная локальная служебные расписание часы дни будни выходные"
         }
         SettingsSection::Connections => {
-            "peers queue ratio time slots slow inactive idle share action remove super seeding requests outgoing country countries geoip flag host dns resolve очередь пиры порты предел слоты медленные простой суперсид запросы страна страны хост имена"
+            "queue ratio time slow inactive idle share action remove super seeding outgoing connections очередь предел медленные простой суперсид соединения"
         }
         SettingsSection::Network => {
-            "vpn adapter dht utp upnp lsd encryption port адаптер сеть шифрование порт nat-pmp natpmp tracker trackers embedded announce tier webtorrent трекер трекеры встроенный анонс уровень роутер проброс i2p sam b32 mixed tunnels pex router смешанный туннели маршрутизатор"
+            "peers slots requests country countries geoip flag host dns resolve пиры слоты запросы страна страны хост имена vpn adapter dht utp upnp lsd encryption port адаптер сеть шифрование порт nat-pmp natpmp tracker trackers embedded announce tier webtorrent трекер трекеры встроенный анонс уровень роутер проброс i2p sam b32 mixed tunnels pex router смешанный туннели маршрутизатор"
         }
         SettingsSection::Privacy => {
             "blocklist proxy socks anonymous ban range cidr прокси приватность анонимный блокировка диапазон"
@@ -663,17 +677,12 @@ fn nav_groups() -> [(&'static str, &'static [SettingsSection]); 4] {
             ],
         ),
         (
-            L("Network", "Сеть"),
-            &[SettingsSection::Network, SettingsSection::Privacy],
+            L("Internet", "Интернет"),
+            &[SettingsSection::Network, SettingsSection::Privacy, SettingsSection::Access],
         ),
         (
-            L("System", "Система"),
-            &[
-                SettingsSection::Search,
-                SettingsSection::Rss,
-                SettingsSection::Access,
-                SettingsSection::Advanced,
-            ],
+            L("More", "Ещё"),
+            &[SettingsSection::Search, SettingsSection::Rss, SettingsSection::Advanced],
         ),
     ]
 }
@@ -1203,7 +1212,10 @@ impl SettingsView {
     fn enter(&mut self, s: SettingsSection, window: &mut Window, cx: &mut Context<Self>) {
         self.load_gen += 1;
         match s {
-            SettingsSection::General => self.load_associations(cx),
+            SettingsSection::General => {
+                self.load_associations(cx);
+                self.qb_enter(cx);
+            }
             SettingsSection::Network => {
                 self.load_adapters(cx);
                 self.load_net_extras(cx);
@@ -1226,7 +1238,6 @@ impl SettingsView {
                 if let Some(f) = self.fields.get(&Key::CatName) {
                     f.state.update(cx, |s, cx| s.set_value("", window, cx));
                 }
-                self.qb_enter(cx);
             }
             _ => {}
         }
@@ -2075,7 +2086,9 @@ impl SettingsView {
             SettingsSection::Network => self.net.settled() && self.i2p.settled(),
             SettingsSection::Privacy => self.net.settled(),
             SettingsSection::Access => self.web.settled(),
-            SettingsSection::General => !matches!(self.assoc, None | Some(Load::Loading)),
+            SettingsSection::General => {
+                !matches!(self.assoc, None | Some(Load::Loading)) && self.qb.settled()
+            }
             SettingsSection::Notifications | SettingsSection::Rss => self.alerts.settled(),
             SettingsSection::Search => {
                 self.plug.settled() && !matches!(self.idx, None | Some(Load::Loading))
@@ -2971,7 +2984,7 @@ impl SettingsView {
             SettingsSection::Notifications => self.notifications(app, p, window, cx),
             SettingsSection::Downloads => self.downloads(app, es, p, window, cx),
             SettingsSection::Speed => self.speed(app, es, p, window, cx),
-            SettingsSection::Connections => self.connections(app, es, p, window, cx),
+            SettingsSection::Connections => self.connections(es, p, window, cx),
             SettingsSection::Network => self.network(app, snap, es, p, window, cx),
             SettingsSection::Privacy => self.privacy(es, p, window, cx),
             SettingsSection::Search => self.search_page(p, window, cx),
@@ -3327,7 +3340,14 @@ impl Render for SettingsView {
                 self.jump = Some((id.clone(), 0));
                 self.help_open = Some(id);
             } else if let Some(id) = show.strip_prefix("jump:") {
-                self.jump = Some((SharedString::from(id.to_owned()), 0));
+                let id = SharedString::from(id.to_owned());
+                match moved_to(&id).filter(|s| *s != section) {
+                    Some(s) => cx.defer_in(window, move |this, window, cx| {
+                        this.jump_next = Some(id);
+                        this.go(s, window, cx);
+                    }),
+                    None => self.jump = Some((id, 0)),
+                }
             } else if let Some(name) = show.strip_prefix("cat:") {
                 // A category's options, open under its row (Classic's sidebar, pictures), from
                 // their first row or, after "@", the one named (`cat:Video@set-catrule-files-row`).
@@ -3876,7 +3896,7 @@ mod tests {
     fn the_sections_answer_their_words() {
         let about = |s, q: &str| section_score(s, &Ask::new(q)).is_some();
         for q in ["geoip", "country", "страна", "dns", "host"] {
-            assert!(about(SettingsSection::Connections, q), "{q}");
+            assert!(about(SettingsSection::Network, q), "{q}");
         }
         for q in ["eta", "seconds", "секунд"] {
             assert!(about(SettingsSection::General, q), "{q}");
@@ -3901,11 +3921,17 @@ mod tests {
             ("behavior", SettingsSection::General),
             ("folders", SettingsSection::Downloads),
             ("schedule", SettingsSection::Speed),
+            ("connections", SettingsSection::Connections),
+            ("seeding", SettingsSection::Connections),
+            ("access", SettingsSection::Access),
+            ("webui", SettingsSection::Access),
+            ("peers", SettingsSection::Network),
             ("logs", SettingsSection::Advanced),
             ("log", SettingsSection::Advanced),
         ] {
             assert_eq!(SettingsSection::parse(alias), Some(want), "{alias}");
         }
+        assert_eq!(menu_order().collect::<Vec<_>>(), SettingsSection::ALL, "↑ and ↓ walk the menu");
         assert!(
             nav_height() <= 716.,
             "nav_height()={} exceeded the 716 px card",

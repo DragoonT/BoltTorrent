@@ -1203,7 +1203,7 @@ impl Win {
 fn the_help_card_opens_and_closes_by_mouse_and_keys(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Tablo);
     w.update_model(|m, cx| {
-        m.open_settings(true, Some(crate::model::SettingsSection::Connections), cx)
+        m.open_settings(true, Some(crate::model::SettingsSection::Network), cx)
     });
     let q = "set-num-PeersGlobal-help";
     assert!(!w.drawn("set-help-card"), "no card before a press");
@@ -1388,7 +1388,7 @@ fn a_switch_row_saves_dims_its_dependents_and_undo_takes_it_back(cx: &mut TestAp
 fn the_torrents_of_qbittorrent_come_over_from_settings(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Classic);
     w.update_model(|m, cx| {
-        m.open_settings(true, Some(crate::model::SettingsSection::Downloads), cx)
+        m.open_settings(true, Some(crate::model::SettingsSection::General), cx)
     });
     w.settle();
     assert!(w.drawn("set-qb-go-stopped"), "both ways are offered");

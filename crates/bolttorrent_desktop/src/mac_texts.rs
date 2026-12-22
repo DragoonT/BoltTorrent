@@ -31,8 +31,10 @@ const TEXTS: &[(&str, &str)] = &[
      "Сейчас не действует: при сокращённой анимации (выше или «Уменьшение движения» в\u{a0}macOS) колесо прокручивает сразу на шаг"),
 
     // ---- Settings → General
-    ("Language, startup, tray, sleep, confirmations, .torrent files", "Language, login, menu bar, sleep, confirmations, .torrent files"),
-    ("Язык, запуск, трей, сон компьютера, подтверждения, .torrent", "Язык, вход в систему, строка меню, сон, подтверждения, .torrent"),
+    ("Language, startup, tray, sleep, confirmations, moving and backup", "Language, login, menu bar, sleep, confirmations, moving and backup"),
+    ("Язык, запуск, трей, сон, подтверждения, перенос и копия", "Язык, вход в систему, строка меню, сон, перенос и копия"),
+    ("A check after downloading, copies of .torrent files and the mark for Windows", "A check after downloading, copies of .torrent files and the mark for macOS"),
+    ("Проверка после загрузки, копии файлов .torrent и пометка для Windows", "Проверка после загрузки, копии файлов .torrent и пометка для macOS"),
     ("Startup and tray", "Login and menu bar"),
     ("Запуск и трей", "Вход в систему и строка меню"),
     ("What happens when you sign in to Windows and when you close the window",
@@ -67,8 +69,6 @@ const TEXTS: &[(&str, &str)] = &[
     ("Скорость в\u{a0}заголовке окна", "Скорость в\u{a0}строке меню"),
     ("On the taskbar button too.", "Next to BoltTorrent's icon by the clock."),
     ("И\u{a0}на кнопке в\u{a0}панели задач", "Рядом со\u{a0}значком BoltTorrent у\u{a0}часов"),
-    ("How torrents start and what Windows knows about downloaded files", "How torrents start and what macOS knows about downloaded files"),
-    ("Как раздачи ведут себя при запуске и что Windows знает о скачанных файлах", "Как раздачи ведут себя при запуске и что macOS знает о скачанных файлах"),
     ("Windows and Office then warn before opening such files (SmartScreen, Protected View).",
      "macOS then checks such files and asks before it opens one for the first time (Gatekeeper)."),
     ("Тогда Windows и Office предупредят перед открытием таких файлов (SmartScreen, защищённый просмотр)",

@@ -256,12 +256,12 @@ impl Family {
         (0..self.rows.len()).filter_map(at).max_by_key(|(s, i)| (*s, std::cmp::Reverse(*i)))
     }
 
-    /// The rows to show for `ask`: the first one, and the dependents that answer; all of them
-    /// when the first is what was asked for.
-    pub fn answer(self, ask: &Ask, section: &str) -> Vec<Row> {
-        let all = self.row_score(0, ask, section).is_some_and(|s| s >= ABOUT_IT);
-        let keep: Vec<bool> =
-            (0..self.rows.len()).map(|i| i == 0 || all || self.row_score(i, ask, section).is_some()).collect();
+    /// The rows to show for `ask`: the first one, and the dependents that answer with `least` or
+    /// more; all of them when the first is what was asked for.
+    pub fn answer(self, ask: &Ask, section: &str, least: u16) -> Vec<Row> {
+        let well = |i, than| self.row_score(i, ask, section).is_some_and(|s| s >= than);
+        let all = well(0, ABOUT_IT);
+        let keep: Vec<bool> = (0..self.rows.len()).map(|i| i == 0 || all || well(i, least)).collect();
         self.rows.into_iter().zip(keep).filter(|(_, k)| *k).map(|(r, _)| r).collect()
     }
 
@@ -2526,7 +2526,7 @@ mod tests {
             families(&"Группа".into(), &None, rows)
                 .into_iter()
                 .filter(|f| f.best(&ask, "Раздел").is_some())
-                .flat_map(|f| f.answer(&ask, "Раздел"))
+                .flat_map(|f| f.answer(&ask, "Раздел", 0))
                 .map(|r| r.id.to_string())
                 .collect()
         };

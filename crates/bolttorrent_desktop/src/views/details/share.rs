@@ -388,8 +388,8 @@ impl DetailsView {
             )
         } else if settings.share.match_all {
             L(
-                "The action comes when every limit that is set is reached (Settings › Connections).",
-                "Действие наступит, когда будут достигнуты все заданные пределы (Настройки › Соединения).",
+                "The action comes when every limit that is set is reached (Settings › Queue and seeding).",
+                "Действие наступит, когда будут достигнуты все заданные пределы (Настройки › Очередь и раздача).",
             )
         } else {
             L(
