@@ -451,10 +451,29 @@ fn the_bar_of_the_picked_takes_the_headers_place(cx: &mut TestAppContext) {
     assert!(w.drawn("list-add"));
 }
 
-/// The order, the other way round and the view are one menu; the order that is on stays as it runs
-/// when it is picked again.
+/// Rows and the table are a click apart over the list, also when it has too few states for filters
+/// (all four seeds waiting for the adapter: the left of the row stood empty).
 #[gpui_kit::test]
-fn the_order_and_the_view_are_one_menu(cx: &mut TestAppContext) {
+fn the_view_is_switched_over_the_list(cx: &mut TestAppContext) {
+    let mut w = list(cx, Scenario::Plain, ViewMode::Rows);
+    for mode in [crate::api::Kind::Intake, crate::api::Kind::Air] {
+        w.update_model(|m, cx| m.set_mode(mode, cx));
+        w.frames(2);
+        let (head, switch) = (w.at("list-header".into()).unwrap(), w.at("list-view".into()).unwrap());
+        assert_eq!(switch.left(), head.left(), "the first thing in the row");
+        for (id, view) in [("list-table", ViewMode::Table), ("list-rows", ViewMode::Rows)] {
+            w.click_at(id);
+            w.frames(2);
+            assert_eq!(w.read(|m| m.view), view);
+            assert!(w.drawn("list-rows") && w.drawn("list-table"));
+        }
+    }
+}
+
+/// The order and the other way round are one menu; the order that is on stays as it runs when it is
+/// picked again. Beside the table it has the summary.
+#[gpui_kit::test]
+fn the_order_is_one_menu(cx: &mut TestAppContext) {
     let mut w = list(cx, Scenario::Plain, ViewMode::Rows);
     let pick = |w: &mut Win, label: &str| {
         w.click_at("list-sort");
@@ -479,8 +498,8 @@ fn the_order_and_the_view_are_one_menu(cx: &mut TestAppContext) {
     let mut up = w.names();
     up.reverse();
     assert_eq!(up, down);
-    pick(&mut w, "Table");
-    assert_eq!(w.read(|m| m.view), ViewMode::Table);
+    w.click_at("list-table");
+    w.frames(2);
     assert!(!w.read(|m| m.side_open));
     pick(&mut w, "Summary and queue beside it");
     assert!(w.read(|m| m.side_open));

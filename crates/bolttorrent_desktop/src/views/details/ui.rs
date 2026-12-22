@@ -188,6 +188,11 @@ pub fn seg_button(
     on: bool,
     p: &Palette,
 ) -> Stateful<Div> {
+    seg_face(id, on, p).child(label.to_owned())
+}
+
+/// The same without its words.
+pub fn seg_face(id: impl Into<SharedString>, on: bool, p: &Palette) -> Stateful<Div> {
     let hover_fg = p.text;
     div()
         .id(id.into())
@@ -225,7 +230,6 @@ pub fn seg_button(
                     .active(move |s| s.bg(press).text_color(hover_fg))
             }
         })
-        .child(label.to_owned())
 }
 
 /// `.seg`: the frame around its buttons.

@@ -79,7 +79,8 @@ items into the signed update file. -->
 - Rows keep their places while the pointer moves over the list, also when it is sorted by speed.
 - Type the beginning of a name to go to that torrent. PageUp and PageDown move by a screen and select with Shift. When
   nothing in the list has the name, a button in Tablo looks for it on the web.
-- One line over Tablo's list instead of two: filters on the left; order, search, RSS and “Add” on the right.
+- One line over Tablo's list instead of two: “Rows” or “Table” and the filters on the left; order, search, RSS and “Add”
+  on the right.
 
 ### Details
 

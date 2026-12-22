@@ -10,7 +10,7 @@ use gpui_kit::{
 use crate::{
     present::Tone,
     theme::{self, Palette, glyph, mix},
-    views::tablo::anim::{hit_area, pressed},
+    views::{details::ui::seg_face, tablo::anim::{hit_area, pressed}},
 };
 
 pub use crate::views::tablo::text_width;
@@ -134,6 +134,19 @@ pub fn chip(
         .when(!on, |d| d.border_color(gpui_kit::transparent_black()))
         .child(label.to_owned())
         .child(div().text_color(num).child(n.to_string()))
+}
+
+/// A button of the switch between rows and a table: its glyph, filled on the chosen one, and its word.
+pub fn view_button(id: &'static str, g: char, word: Option<&'static str>, on: bool, p: &Palette) -> Stateful<Div> {
+    seg_face(id, on, p)
+        .debug_selector(move || id.into())
+        .flex_none()
+        .gap(px(6.))
+        .px(px(if word.is_some() { 10. } else { 6. }))
+        .py(px(3.))
+        .text_size(theme::fs(12.))
+        .child(theme::icon_inherit_as(g, 16., on))
+        .children(word)
 }
 
 /// A chip that is on, without its words.

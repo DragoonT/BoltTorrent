@@ -435,7 +435,6 @@ pub enum Pick {
     Sort(SortKey),
     /// The order turned round.
     Turn,
-    View(ViewMode),
     /// The column beside the table.
     Side,
     Cat(Cat),
@@ -713,8 +712,8 @@ pub fn filter_menu(scope: Option<Kind>, chips: &[(Filter, usize)], current: Filt
         .collect()
 }
 
-/// The menu of the order and the view: the orders (that of a table's column with no line here comes
-/// last while it is on), the other way round, rows or table, and beside the table the summary.
+/// The menu of the order: the orders (that of a table's column with no line here comes last while it
+/// is on), the other way round, and beside the table the summary. The view has its own switch.
 pub fn order_menu(scope: Option<Kind>, now: Order, view: ViewMode, side: bool) -> Vec<Entry> {
     let mut keys = sorts_in(scope);
     if !keys.contains(&now.by) {
@@ -731,9 +730,6 @@ pub fn order_menu(scope: Option<Kind>, now: Order, view: ViewMode, side: bool) -
         now.turned,
         Pick::Turn,
     ));
-    v.push(Entry::Head(L("View", "Вид")));
-    v.push(choice(L("Rows", "Строки").to_owned(), view == ViewMode::Rows, Pick::View(ViewMode::Rows)));
-    v.push(choice(L("Table", "Таблица").to_owned(), view == ViewMode::Table, Pick::View(ViewMode::Table)));
     if view == ViewMode::Table {
         v.push(Entry::Sep);
         v.push(choice(L("Summary and queue beside it", "Сводка и очередь рядом").to_owned(), side, Pick::Side));
@@ -1235,19 +1231,19 @@ mod tests {
             labels(&s),
             [
                 "—", "By state", "By name", "By speed", "By size", "By amount shared", "By date added",
-                "—", "The other way round", "—", "Rows", "Table"
+                "—", "The other way round"
             ]
         );
         let on = |v: &[Entry]| {
             let on = v.iter().filter_map(|e| e.item()).filter(|i| i.on);
             on.map(|i| i.label.clone()).collect::<Vec<_>>()
         };
-        assert_eq!(on(&s), ["By name", "The other way round", "Rows"]);
+        assert_eq!(on(&s), ["By name", "The other way round"]);
         // The queue is seen in the order by state; the table's own column has a line while it is on.
         let peers = Order { by: SortKey::Col(Column::Peers), turned: false };
         let s = order_menu(None, peers, ViewMode::Table, true);
         assert_eq!(labels(&s)[1], "By state and queue");
-        assert_eq!(on(&s), ["By peers", "Table", "Summary and queue beside it"]);
+        assert_eq!(on(&s), ["By peers", "Summary and queue beside it"]);
         let c = cat_menu(&["Linux".to_owned()], &Cat::None, &[]);
         assert_eq!(labels(&c), ["All categories", "Linux", "No category"]);
         assert!(matches!(&c[2], Entry::Item(i) if i.on));

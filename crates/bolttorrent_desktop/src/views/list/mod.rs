@@ -1145,7 +1145,6 @@ impl ListView {
                 }
             }),
             (Pick::Turn, _) => self.model.update(cx, |m, cx| m.set_sort(m.cur_order().by, cx)),
-            (Pick::View(v), _) => self.model.update(cx, |m, cx| m.set_view(v, cx)),
             (Pick::Side, _) => self.model.update(cx, |m, cx| m.toggle_side(cx)),
             (Pick::Filter(fk), _) => self.model.update(cx, |m, cx| m.set_filter(fk, cx)),
             (Pick::Cat(c), _) => {

@@ -1,6 +1,6 @@
-//! The one row over the list. On the left what is shown: the filters by state, the category. On
-//! the right how: the order with the view, and the search in the list. Then, apart, what brings
-//! new torrents: Search, RSS, Add. While several rows are picked the commands for them stand in
+//! The one row over the list. On the left the view, rows or a table, which is always there, and what
+//! is shown: the filters by state, the category. On the right the order and the search in the list.
+//! Then, apart, what brings new torrents: Search, RSS, Add. While several rows are picked the commands for them stand in
 //! its place, all but the search box, which narrows what is picked.
 //!
 //! It stays one row at every width (`fit`): words go before chips, chips go behind «More».
@@ -22,7 +22,7 @@ use crate::{
     model::{Filter, Gate, SortKey, ViewMode},
     motion,
     theme::{self, Palette, glyph},
-    views::details::many::panel_speaks_of_many,
+    views::details::{many::panel_speaks_of_many, ui::seg},
 };
 
 use super::{
@@ -51,6 +51,13 @@ const ROUND: f32 = 28.;
 /// No name of a category or a tracker takes more.
 const CAT_MOST: f32 = 150.;
 
+/// A view as the switch has it: its button, the glyph, the name.
+type View = (&'static str, char, ViewMode, fn() -> &'static str);
+const VIEWS: [View; 2] = [
+    ("list-rows", glyph::LIST, ViewMode::Rows, || L("Rows", "Строки")),
+    ("list-table", glyph::TABLE, ViewMode::Table, || L("Table", "Таблица")),
+];
+
 /// A part that has a word and can do without it.
 type Word = (f32, f32);
 
@@ -58,6 +65,8 @@ type Word = (f32, f32);
 #[derive(Clone, Debug, Default)]
 struct Widths {
     list: f32,
+    /// The switch of the view, with its words or its two glyphs alone.
+    view: Word,
     /// Each chip in its order; the chosen one, and the errors' chip if it has any.
     chips: Vec<f32>,
     on: usize,
@@ -83,6 +92,7 @@ struct Widths {
 struct Fit {
     chips: usize,
     search: f32,
+    view: bool,
     rss: bool,
     create: bool,
     find: bool,
@@ -114,7 +124,9 @@ impl Widths {
     fn total(&self, f: &Fit) -> f32 {
         let pick = |w: Word, word: bool| if word { w.0 } else { w.1 };
         let part = |w: Option<Word>, word: bool| w.map_or(0., |w| pick(w, word) + GAP);
-        self.chips(f.chips)
+        pick(self.view, f.view)
+            + GAP
+            + self.chips(f.chips)
             + part(self.cat, f.cat)
             + pick(self.sort, f.sort)
             + GAP
@@ -128,20 +140,23 @@ impl Widths {
     }
 }
 
-/// Short of room, in this order: the search box narrows; RSS, "Create .torrent", Search and the
-/// order lose their words; the last chips go behind «More» (which shows the chosen filter when
-/// it is one of them); the category keeps its mark alone; the search box narrows to its least.
+/// Short of room, in this order: the view keeps its glyphs alone; the search box narrows; RSS, "Create
+/// .torrent", Search and the order lose their words; the search box narrows to its least; the last
+/// chips go behind «More» (which shows the chosen filter when it is one of them); the category keeps
+/// its mark alone.
 fn fit(w: &Widths) -> Fit {
     let mut f = Fit {
         chips: w.chips.len(),
         search: SEARCH_W,
+        view: true,
         rss: true,
         create: true,
         find: true,
         sort: true,
         cat: true,
     };
-    let steps: [fn(&mut Fit); 5] = [
+    let steps: [fn(&mut Fit); 6] = [
+        |f| f.view = false,
         |f| f.search = SEARCH_TIGHT,
         |f| f.rss = false,
         |f| f.create = false,
@@ -154,10 +169,11 @@ fn fit(w: &Widths) -> Fit {
         }
         drop(&mut f);
     }
-    while w.total(&f) > w.list && f.chips > 0 {
+    let least = |f: &Fit| Fit { search: SEARCH_MIN, ..*f };
+    while w.total(&least(&f)) > w.list && f.chips > 0 {
         f.chips -= 1;
     }
-    if w.total(&f) > w.list {
+    if w.total(&least(&f)) > w.list {
         f.cat = false;
     }
     f.search = (f.search - (w.total(&f) - w.list).max(0.)).max(SEARCH_MIN);
@@ -204,7 +220,9 @@ impl ListView {
         } else {
             let (w, chips) = self.measure(f, window, cx);
             let fit = fit(&w);
+            let view = self.view_switch(f, fit.view, p, cx);
             let what = self.what_is_shown(f, &chips, &w, &fit, p, window, cx);
+            let what = div().flex().flex_shrink_0().items_center().gap(px(GAP)).child(view).child(what).into_any_element();
             let how = self.order_button(f, fit.sort, p, cx);
             let search = self.search_box(fit.search, p, window, cx);
             let how = div().flex().flex_shrink_0().items_center().gap(px(GAP)).child(how).child(search);
@@ -264,10 +282,13 @@ impl ListView {
             ),
         });
         let quiet = |s: &str| (24. + 16. + 7. + tw(s, 12., FontWeight::SEMIBOLD), ROUND);
+        let view: f32 = VIEWS.iter().map(|&(.., name)| 6. + tw(name(), 12., FontWeight::MEDIUM)).sum();
+        let (words, glyphs) = (2. * 3. + 2. + 2. * (20. + 16.), 2. * 3. + 2. + 2. * (12. + 16.));
         let finds = f.scope != Some(Kind::Air);
         let w = Widths {
             // A few pixels of slack for the rounding of the layout.
             list: list - 4.,
+            view: (words + view, glyphs),
             chips: widths,
             on,
             errors,
@@ -287,6 +308,26 @@ impl ListView {
 
     fn has_cats(&self, f: &Frame, cx: &Context<Self>) -> bool {
         !f.cats.is_empty() || !tracker_lines(self.model.read(cx), &self.cat).is_empty()
+    }
+
+    // ---- rows or a table -------------------------------------------------------------------------
+
+    /// Both views side by side, the one that is on lit: a click away at any time.
+    fn view_switch(&self, f: &Frame, words: bool, p: &Palette, cx: &mut Context<Self>) -> Div {
+        seg(p)
+            .debug_selector(|| "list-view".into())
+            .flex_shrink_0()
+            .children(VIEWS.map(|(id, g, view, name)| {
+                ui::view_button(id, g, words.then(name), f.view == view, p)
+                    .when(!words, |d| d.tooltip(tip(name())))
+                    .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
+                        this.model.update(cx, |m, cx| m.set_view(view, cx));
+                        // As with the filters: a click leaves the keys with the rows.
+                        if !ev.is_keyboard() {
+                            window.focus(&this.focus, cx);
+                        }
+                    }))
+            }))
     }
 
     // ---- what is shown ---------------------------------------------------------------------------
@@ -388,10 +429,6 @@ impl ListView {
 
     fn order_button(&mut self, f: &Frame, word: bool, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let words = Self::order_words(f);
-        let view = match f.view {
-            ViewMode::Rows => L("rows", "строки"),
-            ViewMode::Table => L("table", "таблица"),
-        };
         let open = self.popup_is(PopupKind::Sort);
         let face = match words.clone().filter(|_| word) {
             Some(words) => button("list-sort", Variant::Quiet, true, Some(glyph::SORT), words, p)
@@ -404,11 +441,8 @@ impl ListView {
         };
         let now = words.unwrap_or_else(|| sort_label_in(f.scope, f.order.by).to_owned());
         let face = face.when(!open, |d| {
-            d.tooltip(tip(Lf!(
-                "Order and view: {order}, {view}",
-                "Порядок и вид: {now}, {view}",
-                order = now.to_lowercase(),
-            )))
+            let (title, colon) = (L("Order", "Порядок"), crate::i18n::colon());
+            d.tooltip(tip(format!("{title}{colon}{}", now.to_lowercase())))
         });
         self.opens(face, PopupKind::Sort, true, p, cx)
     }
@@ -796,6 +830,7 @@ mod tests {
     fn parts(list: f32) -> Widths {
         Widths {
             list,
+            view: (194., 64.),
             chips: vec![57., 93., 67., 105., 87.],
             on: 0,
             errors: Some(4),
@@ -820,7 +855,7 @@ mod tests {
                 let f = fit(&w);
                 assert!(w.total(&f) <= w.list.max(w.total(&fit(&parts(0.)))), "{list} {f:?}");
                 // A chip never goes while a word that is said elsewhere stays.
-                assert!(f.chips == 5 || !(f.rss || f.find || f.sort), "{list} {f:?}");
+                assert!(f.chips == 5 || !(f.view || f.rss || f.find || f.sort), "{list} {f:?}");
             }
         }
     }
@@ -829,9 +864,12 @@ mod tests {
     fn words_go_first_and_the_filters_last() {
         let all = fit(&parts(1200.));
         assert_eq!((all.chips, all.search, all.find, all.rss), (5, SEARCH_W, true, true));
+        assert!(!all.view && fit(&parts(1300.)).view, "the glyphs of the view say it all");
         // The window as it opens, with the panel beside the list.
         let f = fit(&parts(860.));
-        assert_eq!((f.chips, f.search, f.rss), (5, SEARCH_TIGHT, false), "{f:?}");
+        assert_eq!((f.chips, f.rss), (4, false), "{f:?}");
+        assert!(f.search < SEARCH_TIGHT, "the box narrows before a filter goes: {f:?}");
+        assert_eq!(fit(&parts(870.)).chips, 5);
         let f = fit(&parts(650.));
         assert!(!f.find && f.chips >= 1 && f.chips < 5, "{f:?}");
         // The errors behind «More» have their dot counted.
