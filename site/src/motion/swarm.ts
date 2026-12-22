@@ -13,9 +13,11 @@ import { own, owned } from './pagemap';
 
 const LEMON = '#E4F21A', INK = '#0A0A0B', CHALK = '#F4F4F5';
 const WORDS = 'h1, h2, h3, p, figcaption, .btn, .hero__word'; // what the exchanged pieces keep clear of
+const TEXT = 'h1, h2, h3, p, figcaption, label, .btn, .part li'; // what a flying piece never crosses
 const SPREAD = 0.85; // how far apart the first and the last piece leave
 
 type Stop = { el: HTMLElement; name: FormName; steps: boolean; strips: Strip[]; start: number; end: number; words: HTMLElement[] };
+type Words = { sec: HTMLElement; all: { el: HTMLElement; lines: [x: number, y: number, w: number, h: number][] }[] };
 type Ground = { top: number; bottom: number; ink: boolean };
 type Box = { x: number; y: number; w: number; h: number };
 
@@ -36,6 +38,8 @@ const heldAir = held();
 /** What the page tells the swarm: the switch of the VPN, the pictures of the window. */
 export const swarm = {
   vpn: true,
+  /** The visitor stopped what moves by itself. Scrolling still moves the pieces. */
+  still: false,
   /** The window's picture now, and the one it changes from. */
   shot: null as HTMLImageElement | null,
   from: null as HTMLImageElement | null,
@@ -48,6 +52,11 @@ export const swarm = {
   },
 };
 
+/** Whether a page of the site was already opened in this visit. */
+const seen = () => {
+  try { const was = sessionStorage.getItem('bolt:seen'); sessionStorage.setItem('bolt:seen', '1'); return !!was; } catch { return false; }
+};
+
 export function setupSwarm() {
   onPage(() => {
     const canvas = document.getElementById('swarm') as HTMLCanvasElement | null;
@@ -57,10 +66,12 @@ export function setupSwarm() {
     if (prefersReducedMotion() || !found.length) { ctx.clearRect(0, 0, canvas.width, canvas.height); return; }
 
     const touch = isTouch();
+    swarm.vpn = true;
     let vw = 1, vh = 1, dpr = 1, g = 0, idle = 0, spawn = 0;
     let stops: Stop[] = [];
     let grounds: Ground[] = [];
-    const born = performance.now();
+    let words: Words[] = [];
+    const born = performance.now(), entrance = seen() ? 1000 : 1700; // the first screen assembles at length once a visit
     const out = new Float32Array(N).fill(-1); // when a piece left on an exchange, in seconds
     const far = new Float32Array(N); // how far it goes, and to which side
     const push = new Float32Array(N); // the wind of the pointer
@@ -70,7 +81,7 @@ export function setupSwarm() {
     const measure = () => {
       vw = innerWidth;
       vh = canvas.clientHeight || innerHeight;
-      dpr = Math.min(2, devicePixelRatio || 1);
+      dpr = Math.min(touch ? 1.5 : 2, devicePixelRatio || 1);
       const w = Math.round(vw * dpr), h = Math.round(vh * dpr);
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
       const y0 = scrollY;
@@ -99,6 +110,32 @@ export function setupSwarm() {
         const r = el.getBoundingClientRect();
         return { top: r.top + y0, bottom: r.bottom + y0, ink: el.dataset.ground === 'ink' };
       });
+    };
+
+    // Where the lines of the texts lie, each against its own element: a pinned section moves them, the lines stay in it.
+    const read = () => {
+      words = [...document.querySelectorAll<HTMLElement>('#main .sec')].map((sec) => ({
+        sec,
+        all: [...sec.querySelectorAll<HTMLElement>(TEXT)].filter((el) => el.offsetWidth > 1).map((el) => {
+          const box = el.getBoundingClientRect();
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          const rects = el.classList.contains('btn') ? [box] : [...range.getClientRects()].filter((r) => r.width > 1);
+          return { el, lines: rects.map((r) => [r.left - box.left, r.top - box.top, r.width, r.height] as [number, number, number, number]) };
+        }),
+      }));
+    };
+    /** Takes the flying pieces off the words: whoever reads while the page moves reads clean lines. */
+    const clear = () => {
+      for (const { sec, all } of words) {
+        const s = sec.getBoundingClientRect();
+        if (s.bottom < 0 || s.top > vh) continue;
+        for (const { el, lines } of all) {
+          const r = el.getBoundingClientRect();
+          if (r.bottom < 0 || r.top > vh) continue;
+          for (const [x, y, w, h] of lines) ctx.clearRect(r.left + x - 10, r.top + y - 1, w + 20, h + 2);
+        }
+      }
     };
 
     const goal = () => {
@@ -130,7 +167,7 @@ export function setupSwarm() {
       } else if (name === 'bar') {
         // at rest a check runs along the pieces that are here, one after the other
         const at = Math.abs(i - ((clock.regular * 90) % (owned() + 50)));
-        const k = own[i] ? (at < 9 ? 1 - 0.42 * (1 - at / 9) : 1) : 0.22;
+        const k = own[i] ? (at < 9 && !swarm.still ? 1 - 0.42 * (1 - at / 9) : 1) : 0.22;
         o[3] = s.h * k;
         o[0] = box.x + x * box.w; o[1] = box.y + (1 - k) * box.h; o[2] = Math.max(1, w * box.w); o[3] *= box.h; o[4] = 0; o[5] = 0;
         return;
@@ -141,6 +178,10 @@ export function setupSwarm() {
       o[3] = s.h * box.h;
       o[4] = (s.l * box.w) / 2;
       o[5] = (s.r * box.w) / 2;
+      if (name === 'lanes') { // the way ends at the edge of its box
+        const a = Math.max(o[0], box.x), b = Math.min(o[0] + o[2], box.x + box.w);
+        o[0] = a; o[2] = Math.max(0, b - a);
+      }
     };
 
     const A = new Float64Array(6), B = new Float64Array(6);
@@ -183,6 +224,9 @@ export function setupSwarm() {
       return Math.abs(d) > 14 ? d : 0;
     };
 
+    const heap: Record<string, number[]> = { [INK]: [], [CHALK]: [], [LEMON]: [], faint: [] };
+    const cells: number[] = [];
+
     const tick = (_t: number, ms: number) => {
       if (!stops.length) return;
       const dt = Math.min(0.05, ms / 1000), now = performance.now(), y0 = scrollY;
@@ -196,11 +240,12 @@ export function setupSwarm() {
       if (Math.abs(want - g) < 0.0015) g = want;
       const a = Math.min(stops.length - 1, Math.floor(g)), b = Math.min(stops.length - 1, a + 1), f = g - a;
 
-      const intro = clamp((now - born) / 1700);
-      clock.regular += dt;
+      const intro = clamp((now - born) / entrance);
+      const run = swarm.still ? 0 : dt;
+      clock.regular += run;
       clock.gate += ((swarm.vpn ? 1 : 0) - clock.gate) * (1 - Math.exp(-dt * (swarm.vpn ? 2.6 : 9)));
       if (Math.abs((swarm.vpn ? 1 : 0) - clock.gate) < 0.004) clock.gate = swarm.vpn ? 1 : 0;
-      clock.air += dt * clock.gate;
+      clock.air += run * clock.gate;
 
       const SA = stops[a], SB = stops[b];
       const boxA = boxOf(SA), boxB = f > 0 ? boxOf(SB) : boxA;
@@ -208,7 +253,10 @@ export function setupSwarm() {
       // The window at rest is the real picture, sharp and selectable; the canvas steps aside.
       const swap = swarm.swapAt < 0 ? 1 : clamp((now - swarm.swapAt) / 900);
       const live = f === 0 && SA.name === 'window' && swap >= 1 && intro >= 1 && ready(swarm.shot);
-      for (const s of stops) if (s.name === 'window') s.el.classList.toggle('is-live', live && s === SA);
+      for (const s of stops) {
+        if (s.name === 'window') s.el.classList.toggle('is-live', live && s === SA);
+        else s.el.classList.toggle('is-held', f === 0 && s === SA);
+      }
 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, vw, vh);
@@ -218,7 +266,7 @@ export function setupSwarm() {
 
       // At rest a few pieces are always being exchanged, as in any swarm.
       const t = now / 1000;
-      const calm = f === 0 && intro >= 1 && SA.name !== 'lanes' && SA.name !== 'window' && SA.name !== 'bar';
+      const calm = !swarm.still && idle > 0.16 && f === 0 && intro >= 1 && SA.name !== 'lanes' && SA.name !== 'window' && SA.name !== 'bar';
       spawn += calm ? dt : 0;
       while (spawn > 0.1) {
         spawn -= 0.1;
@@ -228,6 +276,8 @@ export function setupSwarm() {
         if (d) { out[i] = t; far[i] = d; }
       }
 
+      for (const k in heap) heap[k].length = 0;
+      cells.length = 0;
       for (let i = 0; i < N; i++) {
         const sa = SA.strips[i];
         place(sa, i, boxA, SA.name, A);
@@ -269,28 +319,35 @@ export function setupSwarm() {
           push[i] *= Math.exp(-dt * 5);
           if (SA.name !== 'window' || f > 0) x += push[i];
         }
-        if (y > vh + 4 || y + h < -4 || x > vw + 4 || x + w < -4) continue;
+        if (w <= 0 || y > vh + 4 || y + h < -4 || x > vw + 4 || x + w < -4) continue;
 
         const docY = y + h / 2 + y0;
         const dark = onInk(docY);
         const air = dark && (f < 0.5 ? SA : SB).name === 'lanes' && i >= 167;
         const lemon = dark && (SA.name === 'arrow' || SB.name === 'arrow');
-        let alpha = 1;
-        if (f === 0 && SA.el.hasAttribute('data-mine') && !own[i]) alpha = 0.12;
-        ctx.fillStyle = dark ? (air || lemon ? LEMON : CHALK) : INK;
-        ctx.globalAlpha = alpha;
-        if (l === 0 && r === 0) ctx.fillRect(x, y, w + 0.4, h);
-        else {
-          ctx.beginPath();
-          ctx.moveTo(x - l, y); ctx.lineTo(x + w - r + 0.4, y); ctx.lineTo(x + w + r + 0.4, y + h); ctx.lineTo(x + l, y + h);
-          ctx.closePath();
-          ctx.fill();
-        }
-        ctx.globalAlpha = 1;
-
-        if (SA.name === 'window') cell(i, x, y, w, h, 1 - smooth(0, 0.3, e), swap);
-        else if (SB.name === 'window' && f > 0) cell(i, x, y, w, h, smooth(0.7, 1, e), 1);
+        const faint = f === 0 && !own[i] && SA.el.hasAttribute('data-mine');
+        heap[dark ? (air || lemon ? LEMON : CHALK) : faint ? 'faint' : INK].push(x, y, w + 0.4, h, l, r);
+        if (SA.name === 'window') cells.push(i, x, y, w, h, 1 - smooth(0, 0.3, e), swap);
+        else if (SB.name === 'window' && f > 0) cells.push(i, x, y, w, h, smooth(0.7, 1, e), 1);
       }
+      // all strips of a colour are one path: a phone draws four of them, not 333
+      for (const k in heap) {
+        const o = heap[k];
+        if (!o.length) continue;
+        ctx.beginPath();
+        for (let j = 0; j < o.length; j += 6) {
+          const x = o[j], y = o[j + 1], w = o[j + 2], h = o[j + 3], l = o[j + 4], r = o[j + 5];
+          if (l === 0 && r === 0) { ctx.rect(x, y, w, h); continue; }
+          ctx.moveTo(x - l, y); ctx.lineTo(x + w - r, y); ctx.lineTo(x + w + r, y + h); ctx.lineTo(x + l, y + h);
+          ctx.closePath();
+        }
+        ctx.globalAlpha = k === 'faint' ? 0.12 : 1;
+        ctx.fillStyle = k === 'faint' ? INK : k;
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      for (let j = 0; j < cells.length; j += 7) cell(cells[j], cells[j + 1], cells[j + 2], cells[j + 3], cells[j + 4], cells[j + 5], cells[j + 6]);
+      if (f > 0 || intro < 1) clear();
     };
 
     const move = (e: PointerEvent) => {
@@ -300,14 +357,18 @@ export function setupSwarm() {
     };
 
     measure();
+    read();
     g = Math.round(goal());
-    const watch = new ResizeObserver(measure);
+    let late = 0;
+    const again = () => { measure(); clearTimeout(late); late = window.setTimeout(read, 200); };
+    const watch = new ResizeObserver(again);
     watch.observe(document.body);
     addEventListener('resize', measure);
-    document.fonts?.ready.then(measure);
+    document.fonts?.ready.then(again);
     if (!touch) addEventListener('pointermove', move, { passive: true });
     gsap.ticker.add(tick);
     return () => {
+      clearTimeout(late);
       watch.disconnect();
       removeEventListener('resize', measure);
       removeEventListener('pointermove', move);

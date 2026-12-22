@@ -6,12 +6,12 @@
 export const N = 333; // 3 x 3 x 37
 
 export type Strip = { x: number; y: number; w: number; h: number; l: number; r: number; row: number; group: number };
-export type FormName = 'bolt' | 'peers' | 'window' | 'lanes' | 'sprout' | 'tree' | 'grove' | 'forest' | 'taiga' | 'bar' | 'arrow' | 'lost';
+export type FormName = 'bolt' | 'peers' | 'window' | 'lanes' | 'sprout' | 'tree' | 'grove' | 'forest' | 'taiga' | 'bar' | 'arrow' | 'lost' | 'lock' | 'lens' | 'chart' | 'panes';
 
 /** The boxes' own proportions, width by height. The scenery and the lanes take the shape of their stage instead. */
 export const ASPECT: Record<FormName, number> = {
   bolt: 76 / 96, peers: 1, window: 1684 / 1055, lanes: 2.4, sprout: 2.4, tree: 2.4, grove: 2.4, forest: 2.4, taiga: 2.4,
-  bar: 24, arrow: 0.8, lost: 1.9,
+  bar: 24, arrow: 0.8, lost: 1.9, lock: 1, lens: 1, chart: 1.3, panes: 1.3,
 };
 
 export function random(seed: number) {
@@ -270,7 +270,35 @@ function lost(): Strip[] {
   return out;
 }
 
-const make: Record<FormName, (aspect: number) => Strip[]> = { bolt, peers, window: window_, lanes, sprout, tree, grove, forest, taiga, bar, arrow, lost };
+/** A drawing of 37 rows of 9, given by its spans at each height. */
+function rows37(shape: (t: number, row: number) => Span[], seed: number): Strip[] {
+  const rnd = random(seed);
+  return Array.from({ length: 37 }, (_, i) => fill(shape((i + 0.4) / 37, i), 9, i / 37, 0.8 / 37, i, rnd)).flat();
+}
+const lockShape = scan((x, y) => {
+  if (y > 0.42) return x > 0.08 && x < 0.92 && !(Math.hypot(x - 0.5, y - 0.62) < 0.075 || (Math.abs(x - 0.5) < 0.032 && y > 0.62 && y < 0.82));
+  const d = y > 0.29 ? Math.abs(x - 0.5) : Math.hypot(x - 0.5, y - 0.29);
+  return d < 0.29 && d > 0.165;
+}, 0, 1);
+const lensShape = scan((x, y) => {
+  const d = Math.hypot(x - 0.39, y - 0.39);
+  if (d < 0.39 && d > 0.265) return true;
+  const along = (x - 0.39 + (y - 0.39)) / Math.SQRT2, off = (x - y) / Math.SQRT2;
+  return along > 0.37 && along < 0.86 && Math.abs(off) < 0.075;
+}, 0, 1);
+const lock = () => rows37(lockShape, 61);
+const lens = () => rows37(lensShape, 62);
+function chart(): Strip[] {
+  const tall = [0.3, 0.44, 0.38, 1, 0.52, 0.34, 0.6, 0.48, 0.78];
+  return rows37((t) => tall.flatMap((v, i) => (1 - t < v ? [{ a: i / 9 + 0.012, b: (i + 1) / 9 - 0.012 }] : [])), 63);
+}
+/** The program's window: a title bar, a sidebar, rows of a list. */
+function panes(): Strip[] {
+  const long = [0.94, 0.8, 0.88, 0.7, 0.92, 0.76, 0.84];
+  return rows37((_t, i) => (i < 4 ? [{ a: 0, b: 1 }] : i < 6 ? [{ a: 0, b: 0.25 }] : (i - 6) % 5 < 3 ? [{ a: 0, b: 0.25 }, { a: 0.31, b: long[Math.floor((i - 6) / 5)] }] : [{ a: 0, b: 0.25 }]), 64);
+}
+
+const make: Record<FormName, (aspect: number) => Strip[]> = { bolt, peers, window: window_, lanes, sprout, tree, grove, forest, taiga, bar, arrow, lost, lock, lens, chart, panes };
 const cache = new Map<string, Strip[]>();
 
 /** The strips of a shape for a box of this proportion (rounded, so that a drag of the window's edge does not rebuild it each frame). */

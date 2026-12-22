@@ -10,8 +10,10 @@ export function setupMotion() {
   // The next page arrives like everything here: in strips, out of order, until the screen is whole.
   const strips = (c: HTMLElement) => gsap.utils.toArray<HTMLElement>('i', c);
   const side = (flip: number) => (i: number) => ((i + flip) % 2 ? '0% 50%' : '100% 50%');
+  const say = () => { const s = document.querySelector('[data-map-state]'); if (s) s.textContent = 'Fetching the next page'; };
   setTransition({
     leave: (c) => gsap.timeline()
+      .call(say)
       .set(c, { autoAlpha: 1 })
       .set(strips(c), { transformOrigin: side(0) })
       .fromTo(strips(c), { scaleX: 0 }, { scaleX: 1, duration: 0.5, ease: ease.inOut, stagger: { each: 0.014, from: 'random' } }),

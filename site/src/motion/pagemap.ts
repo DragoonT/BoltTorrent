@@ -2,8 +2,8 @@
 // Jump over a part of the page and its pieces stay missing. The bar at the bottom, the row of 333 ticks and the mark at the end
 // all read this map.
 import { gsap } from 'gsap';
-import { onPage, scrollState, scrollToTarget } from '../engine';
-import { N } from '../lib/forms';
+import { onPage, prefersReducedMotion, scrollState, scrollToTarget } from '../engine';
+import { N, random } from '../lib/forms';
 
 export const own = new Uint8Array(N);
 let count = 0;
@@ -12,10 +12,24 @@ export const owned = () => count;
 /** Faster than this (pixels a frame) nobody has seen the piece. */
 const TOO_FAST = 170;
 
+/** The pieces of each page are kept for the visit: who comes back finds them. */
+const key = () => `bolt:pieces:${location.pathname}`;
+const load = () => { try { return sessionStorage.getItem(key()) ?? ''; } catch { return ''; } };
+const save = (k: string) => { try { sessionStorage.setItem(k, own.join('')); } catch { /* a private window */ } };
+
+// Between two pages the bar changes from the one map to the other piece by piece.
+const before = new Uint8Array(N);
+const turn = (() => { const rnd = random(99); return Float32Array.from({ length: N }, () => rnd()); })();
+let countBefore = 0;
+
 export function setupPagemap() {
   onPage(() => {
-    own.fill(0);
+    before.set(own);
+    countBefore = count;
+    const kept = load(), page = key();
     count = 0;
+    for (let i = 0; i < N; i++) { own[i] = kept[i] === '1' ? 1 : 0; count += own[i]; }
+    const since = performance.now();
     const bar = document.querySelector<HTMLCanvasElement>('[data-map]');
     const status = document.querySelector<HTMLElement>('.status');
     const number = document.querySelector<HTMLElement>('[data-map-count]');
@@ -41,16 +55,19 @@ export function setupPagemap() {
       stale = true;
     };
 
-    const paint = (y: number) => {
+    const paint = (y: number, change: number) => {
+      const has = (i: number) => (change < 1 && turn[i] > change ? before[i] : own[i]);
       const w = bar.width / N, h = bar.height;
       ctx.clearRect(0, 0, bar.width, h);
       ctx.fillStyle = '#3b3b41';
-      for (let i = 0; i < N; i++) if (!own[i]) ctx.fillRect(i * w, h * 0.36, Math.max(0.6, w * 0.7), h * 0.28);
+      ctx.beginPath();
+      for (let i = 0; i < N; i++) if (!has(i)) ctx.rect(i * w, h * 0.36, Math.max(0.6, w * 0.7), h * 0.28);
+      ctx.fill();
       ctx.fillStyle = '#E4F21A';
       for (let i = 0; i < N; ) {
-        if (!own[i]) { i++; continue; }
+        if (!has(i)) { i++; continue; }
         let j = i;
-        while (j < N && own[j]) j++;
+        while (j < N && has(j)) j++;
         ctx.fillRect(i * w, h * 0.2, (j - i) * w - w * 0.3, h * 0.6);
         i = j;
       }
@@ -82,8 +99,10 @@ export function setupPagemap() {
     const tick = () => {
       const { velocity } = scrollState();
       const y = window.scrollY;
+      const change = prefersReducedMotion() ? 1 : Math.min(1, (performance.now() - since) / 700);
+      if (change < 1) stale = true;
       if (y === lastY && !stale && !landed) return;
-      const before = count;
+      const had = count;
       if (Math.abs(velocity) < TOO_FAST || Math.abs(y - lastY) < TOO_FAST) {
         const from = Math.max(0, Math.ceil((y / height) * N - 0.5));
         const to = Math.min(N - 1, Math.floor(((y + view + 2) / height) * N + 0.5));
@@ -95,9 +114,10 @@ export function setupPagemap() {
         landed = false;
       } else landed = true; // flew past: where it comes to rest still counts
       lastY = y;
-      if (count !== before || stale) say();
+      if (count !== had || stale) say();
+      if (change < 1 && number) number.textContent = String(Math.round(countBefore + (count - countBefore) * change));
       stale = false;
-      paint(y);
+      paint(y, change);
     };
 
     const jump = () => {
@@ -110,8 +130,12 @@ export function setupPagemap() {
     seen.observe(document.body);
     addEventListener('resize', measure);
     fetch?.addEventListener('click', jump);
+    const leave = () => save(page);
+    addEventListener('pagehide', leave);
     gsap.ticker.add(tick);
     return () => {
+      leave();
+      removeEventListener('pagehide', leave);
       seen.disconnect();
       removeEventListener('resize', measure);
       gsap.ticker.remove(tick);
