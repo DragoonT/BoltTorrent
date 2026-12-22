@@ -717,7 +717,9 @@ impl Render for PopView {
             .bg(p.window_bg())
             .text_color(p.text)
             .font_family(theme::font_text())
-            .font_features(theme::tnum())
+            // As in the main window: Statistics sets the figures of its columns itself, and its
+            // big ones stand as letters do.
+            .when(panel == Panel::Details, |d| d.font_features(theme::tnum()))
             .text_size(theme::fs(14.))
             .child(bar)
             .child(body)

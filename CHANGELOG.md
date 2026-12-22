@@ -58,6 +58,7 @@ items into the signed update file. -->
 - The mini window shows uploads too. With one list it counts both networks; it used to say that nothing was
   going on while files were being sent.
 - The journal beside the list says “yesterday” instead of a time that read as today's.
+- The big figures of the Statistics window of its own are set as in the main window.
 
 ## 2.6.0 — 2026-12-22
 
