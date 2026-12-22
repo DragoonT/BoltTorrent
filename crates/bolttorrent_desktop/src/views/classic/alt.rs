@@ -67,6 +67,11 @@ impl ClassicView {
         if self.close_bar(window, cx) || self.leave_walk(window, cx) {
             return;
         }
+        // Over an open menu of a row or a button Alt puts that away, and nothing more.
+        if self.row_menu.as_ref().is_some_and(|m| m.is_open()) {
+            self.close_row_menu(window, cx);
+            return;
+        }
         if !self.menus_shown(cx) {
             self.menu_peek = true;
         }

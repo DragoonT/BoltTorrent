@@ -1,8 +1,8 @@
 //! The toolbar (`.t-tool`, 48 px): «Добавить торрент», the user's buttons (`layout::Tool`; a
 //! right click on the toolbar chooses them), the search box (Ctrl+F) with the conditions it
-//! understands, the speed limits, Settings. How the table looks is in «Вид» and in its header's menu. The buttons that act on torrents
-//! wake up with the selection. Where the words do not fit the buttons keep their icons, and
-//! those that still do not fit wait under «⋯».
+//! understands, the speed limits, Settings. How the table looks is in «Вид» and in the menu of its
+//! header. The buttons that act on torrents wake up with the selection. Where the words do not fit
+//! the buttons keep their icons, and those that still do not fit wait under «⋯».
 
 use crate::theme::KeyStop as _;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -804,7 +804,7 @@ impl ClassicView {
             .justify_center()
             .cursor_pointer()
             .hover(move |s| s.bg(chip_hover).text_color(chip_ink))
-            .child(theme::svg_icon_inherit("x", 14.))
+            .child(theme::svg_icon_inherit("x", 12.))
             .tooltip(tip(L("Clear (Esc)", "Очистить (Esc)")))
             .on_mouse_down(MouseButton::Left, |_, window, cx| {
                 cx.stop_propagation();

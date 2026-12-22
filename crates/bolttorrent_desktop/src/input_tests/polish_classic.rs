@@ -267,6 +267,11 @@ fn shift_delete_asks_with_the_files_ticked(cx: &mut TestAppContext) {
     });
     w.keys("shift-delete");
     assert!(w.read(|m| m.removing.is_some() && m.torrent(&hash).is_some()), "files are never taken unasked");
+    w.keys("escape");
+    w.frames(2);
+    // In the search box it is a key of the text.
+    w.keys("ctrl-f shift-delete");
+    assert!(w.read(|m| m.removing.is_none()));
 }
 
 #[gpui_kit::test]

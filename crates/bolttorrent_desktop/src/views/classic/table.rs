@@ -615,7 +615,7 @@ fn type_icon(t: &Torrent, p: &Palette) -> Div {
         .items_center()
         .justify_center()
         .bg(c.opacity(if p.dark { 0.16 } else { 0.12 }))
-        .child(theme::svg_icon(icon, size::part(12., 11.), c))
+        .child(theme::svg_icon(icon, 12., c))
 }
 
 /// A tag as a small chip.
@@ -1426,7 +1426,7 @@ impl ClassicView {
                                 }))
                                 .into_any_element()
                         }
-                        None => theme::svg_icon_as(lk.icon, size::icon(), lk.color, ui::solid(t))
+                        None => theme::svg_icon_as(lk.icon, 16., lk.color, ui::solid(t))
                             .into_any_element(),
                     })
                     .child({
@@ -1435,7 +1435,7 @@ impl ClassicView {
                         // What follows the word ("Downloading · 1.9 GB waiting for check") shows
                         // where it fits whole.
                         let text = ui::state_text(t, &lk);
-                        let room = w - size::icon() - 6.;
+                        let room = w - 16. - 6.;
                         let cut = if text == lk.word {
                             name_cut(&text, room, window)
                         } else {
@@ -1656,7 +1656,7 @@ impl ClassicView {
                 .cursor_pointer()
                 .hover(move |s| s.bg(hover).text_color(ink))
                 .active(move |s| s.bg(press))
-                .child(theme::svg_icon_inherit(icon, size::icon()))
+                .child(theme::svg_icon_inherit(icon, 16.))
                 .tooltip(ui::tip(hint))
                 // The press is the button's: it neither picks the row nor drags it.
                 .on_mouse_down(MouseButton::Left, |_, window, cx| {
@@ -1926,7 +1926,7 @@ impl ClassicView {
             Some(t) => {
                 let size = theme::fs(12.5).as_f32();
                 let words = t.words.iter().map(|w| ui::text_w(window, w, size));
-                ((words.fold(0., f32::max) + size::icon() + 6. + 2.) / s).ceil()
+                ((words.fold(0., f32::max) + 16. + 6. + 2.) / s).ceil()
             }
             None => 0.,
         };

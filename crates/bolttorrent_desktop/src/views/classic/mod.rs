@@ -165,7 +165,8 @@ pub fn bind_keys(cx: &mut App) {
         // A big keyboard of a Mac has ⌦ too.
         #[cfg(target_os = "macos")]
         gpui_kit::KeyBinding::new("delete", RemoveSelected, Some(ROOT)),
-        keys::bind("shift-delete", RemoveWithFiles, Some(ROOT)),
+        // In the table alone: in a box of text it is the old key for Cut.
+        keys::bind("shift-delete", RemoveWithFiles, Some(TABLE)),
         #[cfg(not(target_os = "macos"))]
         keys::bind("f10", MenuBar, Some(ROOT)),
         keys::bind("pageup", PagePrev, Some(TABLE)),

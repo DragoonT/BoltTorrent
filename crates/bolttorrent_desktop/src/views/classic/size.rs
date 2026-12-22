@@ -42,8 +42,3 @@ pub fn side_pitch() -> f32 {
 pub fn part(usual: f32, tight_px: f32) -> f32 {
     if tight() { tight_px } else { usual }
 }
-
-/// The icon of a state or a filter.
-pub fn icon() -> f32 {
-    part(16., 14.)
-}
