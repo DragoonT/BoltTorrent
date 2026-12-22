@@ -1,6 +1,6 @@
 """Uploaded in all: 100 GB, 1 TB, 10 TB. Higher each time: a balloon that sags and is lit anew, a rocket that
 rolls about its own axis, a planet whose ring is knocked out of its plane by a passing moon."""
-from acting import *  # noqa: F403
+from space import *  # noqa: F403
 from art import trophy
 from art.air import Beat, Flex, blinks, bolts, eyes, mouth_of, trail
 
@@ -21,139 +21,143 @@ def cloud(t, x, y, k, d=None, squash=None, colour="#dfe9f7", parent=None, o=100,
 
 # ---- 100 GB ------------------------------------------------------------------------------------------
 
-@trophy("up_100g", fit=(0.985, (256, 256)))
+ENVELOPE = ((0, 32), (84, 53), (138, 112), (145, 184), (100, 266), (38, 328))
+
+
+@trophy("up_100g", fit=(0.985, (256, 256)), acts=True)
 def balloon(t):
-    """Out of breath: it sags like a tired bag and sits down on a cloud; the burner roars, it fills past its
-    size and is off again, the basket swinging after it."""
-    top, neck, down, fire_at = 32, 328, 50, 62
-    prof = ((0, top), (84, 53), (138, 112), (145, 184), (100, 266), (38, neck))
-    # 1 is full, 0 is a rag. The top follows the rest a little late.
-    air = keyed((0, 1), (6, 1), (down - 6, 0.08, "io"), (down + 3, 0.27), (fire_at - 1, 0.02, "io"), (fire_at + 21, 1.26), (fire_at + 33, 0.90), (fire_at + 45, 1.10), (fire_at + 58, 0.96),
-                (fire_at + 71, 1.02), (fire_at + 84, 1), (END, 1))
-    flop = keyed((0, 0), (12, 0), (down + 4, 1.0), (fire_at + 2, 0.92, "io"), (fire_at + 20, -0.16), (fire_at + 38, 0.07), (fire_at + 56, 0), (END, 0))
-    y = keyed((0, 0), (8, -2), (down - 8, 42, "out"), (down, 36), (down + 8, 40), (fire_at + 6, 39), (fire_at + 30, -13), (fire_at + 52, 5), (fire_at + 74, -3), (fire_at + 98, 0), (END, 0))
-    x = keyed((0, 0), (10, 0), (down, 26), (fire_at + 8, 24), (fire_at + 36, -12), (fire_at + 66, 5), (fire_at + 92, 0), (END, 0))
-    yaw = (lambda f: 60 * f / END)
+    """A balloon comes floating out of the distance, the burner roars and lights it up from inside, and it hangs
+    there and slowly turns."""
+    neck, tilt = 328, 15
+    # Everything on it is there six times round, so a sixth of a turn closes the loop.
+    yaw = add(come(t, (0, -230, "go"), (112, 0), (END, 0)), lambda f: 60 * (f - (END if t.enters else 0)) / END)
+    keys = Glide([*range(0, 60, 6), 60, 68, 78, 90, 104, 120, 136, 152, 166], yaw, 60) if t.enters else 12
+    s = Turned(yaw, lambda f: PITCH, foot=neck, step=keys)
+    dip = math.sin(math.radians(tilt))
 
-    def skin(f):
-        """Where a point of the full envelope is now. Its middle line bends over to the left as the air goes
-        out, and the cloth stands across that line."""
-        s, over, b = clamp(1 - air(f)), max(0.0, air(f) - 1), flop(f)
-        long, bend = (neck - top) * (1 - 0.37 * s + 0.16 * over), (lambda u: 1.86 * b * max(u, 0.0) ** 1.75)
-        line = [(0.0, 0.0)]
-        for i in range(24):
-            a = bend((i + 0.5) / 24)
-            line.append((line[-1][0] - math.sin(a) * long / 24, line[-1][1] - math.cos(a) * long / 24))
+    def at(f, r, y, az):
+        a = az + yaw(f)
+        return CX + r * sin(a), y + r * cos(a) * dip, cos(a)
+    far = come(t, (0, 0.0, "out"), (44, 0.84), (66, 1), (END, 1))
+    lift = come(t, (0, 176, "out"), (44, 20), (58, 24), (80, -13), (102, 6), (122, 0), (END, 0))
+    side = come(t, (0, 70, "out"), (44, -14), (74, 6), (100, 0), (END, 0))
+    bob, lull = t.live(sway(5, 1, 0.25)), t.live(sway(1.2))
+    root = pose(t, "float", None, (CX, 250), d=lambda f: (side(f), lift(f) + bob(f)), k=far, r=lambda f: -0.16 * side(f) + lull(f), step=3 if t.enters else swing())
+    puff = [come(t, (0, 0), (a, 0, "out"), (a + 18, 1.08), (a + 30, 1), (END, 1)) for a in (4, 10)]
+    cloud(t, 82, 226, 0.78, lambda f: (come(t, (0, 60), (70, 0), (END, 0))(f) + t.live(sway(9))(f), 0), grow=puff[1])
+    # The basket hangs from the bag and swings after it.
+    loose = trail(lambda f: side(f) * 1.2, 0.02, 0.05, 1.0, 40) if t.enters else (lambda f: 0.0)
+    lag = t.live(sway(1.6, 1, -0.12))
+    hang = B(lambda f: 0.62 * loose(f) + lag(f), 3 if t.enters else swing())
+    behind = t.layer("basket", root, pivot=(CX, neck), r=hang)
+    roar = come(t, (0, 0.6), (50, 0.6, "out"), (60, 2.1), (76, 1.9), (94, 0.9), (112, 1), (END, 1))
+    wicker, sack = enamel("#a9672f"), enamel("#d9a45a")
+    dry = Turned(yaw, lambda f: tilt, foot=392, step=keys)
 
-        def at(px, py):
-            h = (neck - py) / (neck - top)
-            u = clamp(h)
-            w = 1 - s * (0.42 * u + 0.10 * math.sin(math.pi * u)) + over * 0.55 * math.sin(math.pi * u) ** 0.7 + 0.035 * s * math.sin(13 * u + 0.09 * f)
-            i, a = min(int(u * 24), 23), bend(u)
-            q = u * 24 - i
-            mx, my, off, past = lerp(line[i][0], line[i + 1][0], q), lerp(line[i][1], line[i + 1][1], q), (px - 256) * w, (h - u) * long
-            if off < 0 < b:                  # the cloth on the inside of the fold is drawn in, or it stands out as a spike
-                off *= 1 - 0.36 * b * math.sin(math.pi * u ** 0.8)
-            return 256 + mx + off * math.cos(a) - past * math.sin(a), neck + my - off * math.sin(a) - past * math.cos(a)
-        return at
-    spans = ((0, 9), (9, 6), (fire_at - 2, 3), (fire_at + 46, 5), (fire_at + 84, 12))
-    burn = keyed((0, 1), (6, 1), (20, 0.35), (down, 0.25), (down + 3, 0.7), (down + 6, 0.25), (fire_at - 3, 0.3, "out"), (fire_at + 3, 2.5), (fire_at + 20, 2.7), (fire_at + 34, 0.9),
-                 (fire_at + 46, 1), (END, 1))
-    float_ = t.null("float", pivot=(256, 250), d=B(lambda f: (x(f) + 3 * math.sin(TAU * f / END), y(f)), 2),
-                    r=B(lambda f: 0.10 * x(f) + 1.5 * math.sin(TAU * f / END), 4))
-    cloud(t, 82, 226, 0.78, lambda f: (12 * math.sin(TAU * f / END), -0.9 * y(f)))
-    # It hangs on its ropes and swings, but not while it sits.
-    loose = trail(lambda f: x(f) + 6 * flop(f), 0.026, 0.075, 1.0, 30)
-    swing = (lambda f: loose(f) * (1 - 0.85 * during(f, down - 10, fire_at + 12, 8)))
-    basket = t.layer("basket", float_, pivot=(256, neck), r=B(lambda f: 2.2 * swing(f), 2))
-    wicker = enamel("#a9672f")
-    ropes = [poly((x0, neck - 4), (x1, 396), closed=False) for x0, x1 in ((222, 222), (290, 290), (243, 246), (269, 266))]
-    basket.stroke(ropes, "#5b2a0c", 8)
-    basket.stroke(ropes, "#e2a76c", 3)
-    # The burner: a small flame at rest, a roar that goes up into the neck.
-    jet = basket.group(pivot=(256, 384), s=B(lambda f: (100 * burn(f) ** 0.45, 100 * burn(f)), 2))
-    flame(jet, 256, 384, 32, 48, seed=0.2, line=5, halo=False, step=4)
-    glow(basket, (256, 362), 96, "#ff9a2e", 0.7, opacity=B(lambda f: 100 * clamp(0.25 * burn(f) - 0.1), 3))
-    body(basket, rrect(236, 378, 40, 14, 5), SILVER, w=6, edge=2.5)
-    box = poly((208, 392), (304, 392), (296, 456), (216, 456), r=13)
-    body(basket, box, wicker, w=8)
-    basket.stroke([poly((215, yy), (297, yy), closed=False) for yy in (416, 437)], wicker.dark, 4, o=65)
-    basket.stroke([poly((xx, 404), (xx * 0.9 + 25.6, 449), closed=False) for xx in (234, 256, 278)], wicker.dark, 4, o=65)
-    basket.stroke([poly((217, yy), (295, yy), closed=False) for yy in (419.5, 440.5)], wicker.hi, 2.4, o=45)
-    body(basket, rrect(200, 384, 112, 19, 9), BRONZE, w=8, edge=3)
-    # Two sandbags swing on their own.
-    for side in (-1, 1):
-        px = 256 + side * 47
-        bag = basket.group(pivot=(px, 402), r=B(lambda f, s=side: -1.6 * swing(max(0, f - 5)) - s * 5, 3))
-        bag.stroke(poly((px, 400), (px, 418), closed=False), "#5b2a0c", 5)
-        sack = spline((px, 414), (px + 13, 428), (px + 11, 445), (px, 449), (px - 11, 445), (px - 13, 428))
-        body(bag, sack, enamel("#d9a45a"), w=6, edge=3)
+    def rig(g, near):
+        """Six ropes and six sandbags: the half of them behind the basket, or the half in front."""
+        for i in range(6):
+            shows = B(lambda f, a=60 * i: 100 if (cos(a + yaw(f)) > 0) == near else 0, 1)
+            if not any(shows.fn(f) for f in range(END + 1)):
+                continue
+            h = g.group(o=shows)
+            line = Morph(frozen(lambda f, a=60 * i: poly(at(f, 33, neck + 14, a)[:2], at(f, 47, 390, a)[:2], closed=False), lambda f, o=shows: o.fn(f) > 0), keys)
+            h.stroke(line, "#5b2a0c", 8)
+            h.stroke(line, "#e2a76c", 3)
 
-    env = t.layer("envelope", float_)
+            def bag_at(f, a=60 * i + 30):
+                x, y, z = at(f, 53, 408, a)
+                return x - CX, y - 408, z
+            shows = B(lambda f, at_=bag_at: 100 if (at_(f)[2] > 0) == near else 0, 1)
+            held = frozen(bag_at, lambda f, o=shows: o.fn(f) > 0)
+            b = g.group(pivot=(CX, 408), d=B(lambda f, h=held: h(f)[:2], keys), s=B(lambda f, h=held: (round(88 + 12 * abs(h(f)[2])), 100), keys), o=shows)
+            b.stroke(poly((CX, 400), (CX, 418), closed=False), "#5b2a0c", 5)
+            body(b, spline((CX, 412), (CX + 11, 425), (CX + 10, 441), (CX, 445), (CX - 10, 441), (CX - 11, 425)), sack, w=6, edge=3)
+    rig(behind, False)
+    dry.bowl(behind, 392, 50, BRONZE, "#5a2408", 10)
+    dry.metal(behind, [(15, 368, 0), (19, 390, 0)], SILVER, up=0, down=0.2, strips=False, dark=11)
+    behind.paint(dry.ring(15, 368), "#33405c", (SILVER.hi, 90, 3))
+    jet = behind.group(pivot=(CX, 370), s=B(lambda f: (100 * roar(f) ** 0.45, 100 * roar(f)), 3 if t.enters else 60))
+    flame(jet, CX, 370, 30, 46, seed=0.2, line=5, halo=False, cycles=4, step=5)
+    basket = [(48, 394, 0), (47, 420), (40, 456, 0)]
+    dry.metal(behind, basket, wicker, up=0.2, down=0.45, strips=False)
+    for y in (418, 437):
+        r = radius(basket)(y) + 1
+        behind.stroke(dry.half(r, y), wicker.dark, 4, o=65)
+        behind.stroke(dry.half(r, y + 3.5), wicker.hi, 2.4, o=45)
+    dry.meridians(behind, basket, 12, 398, 454, wicker.dark, 66, 4)
+    dry.lip(behind, 392, 50, BRONZE, 10)
+    rig(behind, True)
 
-    def meridian(a):
-        s = math.sin(math.radians(a))
-        return [(256 + r * s, yy + (16 * math.cos(math.radians(a)) if i == len(prof) - 1 else 0)) for i, (r, yy) in enumerate(prof)]
+    # ---- the bag
+    env = t.layer("envelope", root)
+    side_ = spline(*[(r, y, *([0] if i == 5 else [])) for i, (r, y) in enumerate(ENVELOPE)], closed=False).pts
+    side_ = [(*side_[0][:4], 44, 32), *side_[1:]]        # the crown is round, not pointed
 
-    def side_of(a):
-        # From the pole down, leaving it level: the crown of the bag is round, not pointed.
-        p = spline(*meridian(a), closed=False).pts
-        return [(*p[0][:4], 256 + 44 * math.sin(math.radians(a)), top), *p[1:]]
+    def meridian(f, a):
+        a = clamp((a + yaw(f) + 180) % 360 - 180, -90, 90)
+        u, v = sin(a), cos(a) * dip
+        return [tuple(q for i in (0, 2, 4) for q in (CX + p[i] * u, p[i + 1] + p[i] * v)) for p in side_]
 
-    def shape(a0, a1):
-        left, right = side_of(a0), Path(side_of(a1), False).reverse().pts
+    def strip(f, a0, a1):
+        left, right = meridian(f, a0), Path(meridian(f, a1), False).reverse().pts
         return Path([(*left[0][:2], *right[-1][2:4], *left[0][4:]), *left[1:], *right[:-1]])
-    whole = shape(-90, 90)
-    full = Flex(lambda f: whole.map(skin(f)), *spans)
-    env.stroke(full, "#5a1f0a", 17)
-    cream, red = "#fff3c9", "#fc4635"
-    env.fill(full, lin((110, 80), (402, 260), tone(cream, 0.03), cream, tone(cream, -0.13, 1.1, -8)))
-    for i in range(6):
-        def mid(f, i=i):
-            return (60 * i + 15 + yaw(f) + 180) % 360 - 180
 
-        def gore(f, mid=mid):
-            return shape(clamp(mid(f) - 15, -90, 90), clamp(mid(f) + 15, -90, 90)).map(skin(f))
-        if not any(abs(mid(f)) < 105 for f in range(0, END + 1, 4)):
-            continue
-        m, shown = Flex(gore, *spans), B(lambda f, mid=mid: 100 if abs(mid(f)) < 105 else 0, 1)
-        env.fill(m, lin((110, 80), (402, 260), tone(red, 0.06), red, tone(red, -0.13, 1.1, -8)), o=shown)
-        env.stroke(m, "#8a3a12", 3, o=B(lambda f, mid=mid: 55 if abs(mid(f)) < 105 else 0, 1))
-    apron = spline((112, 176, 0), (180, 206), (256, 214), (332, 206), (400, 176, 0), (380, 222), (315, 230, 0), (256, 258), (197, 230, 0), (132, 222))
-    frill = Flex(lambda f: apron.map(skin(f)), *spans)
-    teal = enamel("#108ab2")
-    env.fill(frill, lin((112, 176), (400, 240), *teal.fill))
-    env.stroke(frill, teal.dark, 6)
-    hem = Flex(lambda f: spline((116, 181), (180, 211), (256, 219), (332, 211), (396, 181), closed=False).map(skin(f)), *spans)
-    env.stroke(hem, "#ffd465", 7)
-    for px, py in ((197, 223), (315, 223), (256, 243)):
-        gem = env.group(d=Beat(lambda f, px=px, py=py: tuple(a - b for a, b in zip(skin(f)(px, py), (px, py))), *spans))
-        jewel(gem, px, py, 10, "#ff6539")
-    # Creases where the cloth hangs loose, the fire seen through it, light and shade on top.
-    for pts in (((206, 78), (186, 150), (214, 226)), ((262, 56), (286, 132), (262, 206)), ((322, 104), (346, 176), (318, 262)), ((236, 250), (222, 290), (240, 322))):
-        env.stroke(Flex(lambda f, pts=pts: spline(*pts, closed=False).map(skin(f)), *spans), "#5a1406", 6, o=B(lambda f: 46 * clamp(1.15 * (1 - air(f))), 4))
-    env.fill(full, rad((256, neck), 250, (0, "#fff6b0", 0.95), (0.35, "#ffb52e", 0.62), (1, "#ff7a1e", 0)), o=B(lambda f: 100 * clamp((burn(f) - 1) / 1.5), 3))
-    env.fill(full, lin((120, 60), (400, 300), (0, "#ffffff", 0.42), (0.35, "#ffffff", 0), (0.55, "#7a2408", 0), (1, "#5a1406", 0.6)))
-    shine_ = env.group(pivot=(196, 110), d=Beat(lambda f: tuple(a - b for a, b in zip(skin(f)(196, 110), (196, 110))), *spans),
-                       s=B(lambda f: (100 - 45 * clamp(1 - air(f)),) * 2, 4), r=B(lambda f: -50 * flop(f), 4), o=B(lambda f: 100 - 55 * clamp(1 - air(f)), 4))
-    shine_.fill(ell(196, 110, 30, 46, 28), rad((196, 110), 46, (0, "#ffffff", 0.95), (0.5, "#ffffff", 0.5), (1, "#ffffff", 0)))
-    env.stroke(full, lin((110, 40), (400, 330), "#8f3812", "#6a240b", "#4c1606"), 8)
-    skirt = join(arc(256, neck, 38, 14, 180, 0, 4), arc(256, neck + 22, 30, 11, 0, 180, 4))
-    body(env, skirt, BRONZE, ang=0, w=8, edge=3)
-    # The other cloud comes for a seat: the basket sinks into it, and kicks it to shreds as it leaves.
-    def shred(g, i):
-        k = 1.1 - 0.17 * (i % 3)
-        p = [ell(-9 * k, 3 * k, 9 * k), ell(1 * k, -4 * k, 12 * k), ell(12 * k, 3 * k, 8 * k)]
-        g.stroke(p, "#7f9acb", 7)
-        g.fill(p, lin((0, -14 * k), (0, 11 * k), "#ffffff", "#d6e2f4"))
-    sat = (lambda f: 0.16 * during(f, down - 10, fire_at + 14, 7) + 0.13 * settle(f, down - 8, 1, 14, 0.12) * smooth((f - down + 10) / 3)
-           + 0.13 * settle(f, fire_at + 14, -1, 20, 0.08) * smooth((f - fire_at - 13) / 4) * calm(f))
-    seat = keyed((0, 0), (6, 0), (down - 10, -146), (fire_at + 14, -146), (fire_at + 64, 14), (fire_at + 96, 0), (END, 0))
-    bench = cloud(t, 414, 438, 1.0, lambda f: (seat(f) + 18 * during(f, 10, fire_at + 40, 30), 42 * during(f, 10, fire_at + 40, 30)), sat, grow=lambda f: 1 + 0.2 * during(f, 12, fire_at + 40, 26))
-    burst(t, bench, (414, 424), 8, fire_at + 13, shred, power=104, up=0.72, spread_=200, dur=46, seed=8, stagger=0.7, fall=0.35)
-    spark(t, 168, 84, 0, 40, parent=float_, dur=24)
-    spark(t, 352, 236, fire_at + 40, 40, parent=float_)
-    spark(t, 172, 120, 134, 38, parent=float_, dur=40)
+    def edge(a):
+        return [tuple(q for i in (0, 2, 4) for q in (CX + p[i] * a, p[i + 1])) for p in side_]
+    whole = join(Path(edge(1), False), arc(CX, neck, 38, 38 * dip, 0, 180, 4), Path(edge(-1), False).reverse())
+    env.stroke(whole, "#5a1f0a", 17)
+    env = t.layer("cloth", root).clip(whole)
+    cream, red = "#fff3c9", "#fc4635"
+    env.fill(whole, lin((110, 80), (402, 260), tone(cream, 0.03), cream, tone(cream, -0.13, 1.1, -8)))
+
+    def seen(a, wide=15):
+        return lambda f: abs((a + yaw(f) + 180) % 360 - 180) < 90 + wide
+    for i in range(6):
+        on = seen(60 * i)
+        if any(on(f) for f in range(END + 1)):
+            m = Morph(frozen(lambda f, a=60 * i: strip(f, a - 15, a + 15), on), keys)
+            env.group(o=B(lambda f, on=on: 100 if on(f) else 0, 1)).paint(m, lin((110, 80), (402, 260), tone(red, 0.06), red, tone(red, -0.13, 1.1, -8)), ("#8a3a12", 55, 3))
+    # The apron hangs in six swags round the widest place, a stone at the lowest point of each.
+    reach, teal = radius([(r, y - r * sin(PITCH)) for r, y in ENVELOPE]), enamel("#108ab2")
+
+    def swag(f, k, top=False):
+        c = 60 * k
+        pts = [(c - 30, 196), (c - 15, 219), (c, 228), (c + 15, 219), (c + 30, 196)]
+        a = [clamp((c + yaw(f) + 180) % 360 - 180 + p[0] - c, -90, 90) for p in pts]
+        low = [(CX + reach(p[1]) * sin(q), p[1] + reach(p[1]) * cos(q) * dip) for p, q in zip(pts, a)]
+        high = [(CX + reach(176) * sin(q), 176 + reach(176) * cos(q) * dip) for q in (a[4], a[2], a[0])]
+        return spline((*low[0], 0), *low[1:4], (*low[4], 0), (*high[0], 0), high[1], (*high[2], 0))
+    for k in range(6):
+        on = seen(60 * k, 30)
+        if any(on(f) for f in range(END + 1)):
+            m = Morph(frozen(lambda f, k=k: swag(f, k), on), keys)
+            env.group(o=B(lambda f, on=on: 100 if on(f) else 0, 1)).paint(m, (teal.dark, 100, 7), lin((112, 176), (400, 240), *teal.fill))
+    hem = arc(CX, 178, reach(178), reach(178) * dip, 0, 180, 6)
+    env.stroke(hem, "#8a5a10", 11, cap=1)
+    env.stroke(hem, "#ffd465", 6.5, cap=1)
+    for k in range(6):
+        def gem_at(f, a=60 * k):
+            x, y, z = at(f, reach(222), 222, a)
+            return round(x - CX, 1), round(y - 260, 1), z
+        held = frozen(gem_at, lambda f, g=gem_at: g(f)[2] > 0.2)
+        jewel(env.group(pivot=(CX, 260), d=B(lambda f, h=held: h(f)[:2], keys), s=B(lambda f, h=held: (round(100 * max(h(f)[2], 0.05)), 100), keys),
+                        o=B(lambda f, g=gem_at: 100 if g(f)[2] > 0.2 else 0, 1)), CX, 260, 11, "#ff6539")
+    # The fire seen through the cloth, light and shade.
+    env.fill(whole, rad((CX, neck), 270, (0, "#fff6b0", 0.95), (0.35, "#ffb52e", 0.62), (1, "#ff7a1e", 0)), o=B(lambda f: 12 + 5 * t.live(sway(1, 2))(f) + 72 * clamp((roar(f) - 1) / 1.1), 4 if t.enters else 9))
+    env.fill(whole, lin((120, 60), (400, 300), (0, "#ffffff", 0.42), (0.35, "#ffffff", 0), (0.55, "#7a2408", 0), (1, "#5a1406", 0.6)))
+    env.fill(ell(190, 112, 28, 46, 28), rad((190, 112), 46, (0, "#ffffff", 0.95), (0.5, "#ffffff", 0.5), (1, "#ffffff", 0)))
+    env = t.layer("line", root)
+    env.stroke(whole, lin((110, 40), (400, 330), "#8f3812", "#6a240b", "#4c1606"), 8)
+    collar = Turned(yaw, lambda f: tilt, foot=neck, step=keys)
+    collar.metal(env, [(39, neck, 0), (31, neck + 20, 0)], BRONZE, up=0.1, down=0.4, strips=False)
+    env.stroke(arc(CX, neck, 39, 39 * dip, 10, 170, 4), BRONZE.hi, 3.4, o=90)
+    cloud(t, 414, 438, 1.0, lambda f: (come(t, (0, -70), (70, 0), (END, 0))(f) + t.live(sway(-8))(f), 0), grow=puff[0])
+    if t.enters:
+        spark(t, 168, 84, 120, 40, parent=root, dur=40)
+    else:
+        spark(t, 176, 78, 24, 38, parent=root, dur=40)
+        spark(t, 352, 214, 112, 36, parent=root, dur=40)
 
 
 # ---- 1 TB --------------------------------------------------------------------------------------------
