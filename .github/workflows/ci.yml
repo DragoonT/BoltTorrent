@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       language_screenshots:
-        description: "Capture both looks in English and Russian at 960 x 640"
+        description: "Capture both looks in every language at 960 x 640"
         type: boolean
         default: false
   # the Release workflow runs the same checks on its tag
@@ -87,6 +87,75 @@ jobs:
           path: ${{ runner.temp }}/languages
           if-no-files-found: error
           retention-days: 7
+
+  # A translation is one file, and a pull request with it needs an answer in minutes: is the file right, and
+  # what is wrong with it in plain words. No other job has to pass for that.
+  translations:
+    name: Translations
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master, 2026-12-17
+        with:
+          toolchain: "1.100.0"
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: translations
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Read the files of languages/
+        run: cargo run --locked -q -p bolttorrent-words -- check
+
+      - name: Test how they are read
+        run: cargo test --locked -p bolttorrent-lang -p bolttorrent-words
+
+  # The window in the languages of languages/, laid out in full. A text that has no room there is told and
+  # stops nothing: whoever reviews the translation decides between a shorter word and a wider place.
+  translations-fit:
+    name: Translations fit the window
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: windows-2025
+    timeout-minutes: 90
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 2
+          persist-credentials: false
+
+      # Only when a file of languages/ changed: each language takes minutes to lay out.
+      - name: Which languages changed
+        id: changed
+        shell: bash
+        run: |
+          list=$(git diff --name-only HEAD^ HEAD -- 'languages/*.po' | sed 's|languages/||; s|\.po$||' | paste -sd, -)
+          echo "languages=$list" >> "$GITHUB_OUTPUT"
+          echo "Changed: ${list:-none}"
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master, 2026-12-17
+        if: steps.changed.outputs.languages != ''
+        with:
+          toolchain: "1.100.0"
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.changed.outputs.languages != ''
+        with:
+          shared-key: windows
+          save-if: false
+
+      - name: Lay the window out in them
+        if: steps.changed.outputs.languages != ''
+        env:
+          BT_FIT_LANG: ${{ steps.changed.outputs.languages }}
+        run: cargo test --locked -p bolttorrent-desktop -- every_text_fits the_menus_fit
 
   web:
     name: Web UI in each language

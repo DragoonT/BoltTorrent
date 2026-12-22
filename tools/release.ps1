@@ -12,7 +12,8 @@ $ErrorActionPreference = "Stop"
 $root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $utf8 = New-Object Text.UTF8Encoding $false
 # The crates that carry BoltTorrent's version (the rqbit ones keep rqbit's).
-$crates = "bolttorrent_desktop", "bolttorrent", "bolttorrent_services", "bolttorrent_setup", "bolttorrent_winint"
+$crates = "bolttorrent_desktop", "bolttorrent", "bolttorrent_services", "bolttorrent_setup", "bolttorrent_winint",
+    "bolttorrent_lang", "bolttorrent_lang_macros", "bolttorrent_words"
 
 function Invoke-Tool([string]$what, [scriptblock]$run) {
     Write-Host "== $what"
@@ -66,6 +67,9 @@ try {
     }
     Invoke-Tool "Cargo.lock" { cargo update --workspace --offline }
 
+    # The translations follow the texts of this version: new ones are added empty, changed ones are to be looked at again.
+    Invoke-Tool "languages" { cargo run -q --locked -p bolttorrent-words }
+
     # What the version brought, for the program itself. After the texts and the pictures: it holds the pictures' checksums.
     Invoke-Tool "news.json" {
         cargo run -q --locked -p bolttorrent-services --bin bolttorrent-sign -- news --root $root --version $Version --out crates/bolttorrent_services/src/update/news.json
@@ -80,12 +84,12 @@ try {
     Remove-Item $meta -ErrorAction SilentlyContinue
 
     if (-not $NoTests) {
-        Invoke-Tool "tests" { cargo test --locked -p bolttorrent-core -p bolttorrent -p bolttorrent-services -p bolttorrent-desktop -p bolttorrent-setup -p bolttorrent-winint }
+        Invoke-Tool "tests" { cargo test --locked -p bolttorrent-core -p bolttorrent -p bolttorrent-services -p bolttorrent-desktop -p bolttorrent-setup -p bolttorrent-winint -p bolttorrent-lang -p bolttorrent-words }
         Invoke-Tool "clippy" { cargo clippy --locked --release --all-targets -- -D warnings }
     }
 
     Invoke-Tool "commit" {
-        git add -- Cargo.lock THIRD-PARTY-NOTICES.md CHANGELOG.md CHANGELOG.ru.md docs/releases docs/media/releases crates/bolttorrent_services/src/update/news.json ($crates | ForEach-Object { "crates/$_/Cargo.toml" })
+        git add -- Cargo.lock THIRD-PARTY-NOTICES.md CHANGELOG.md CHANGELOG.ru.md docs/releases docs/media/releases languages crates/bolttorrent_services/src/update/news.json ($crates | ForEach-Object { "crates/$_/Cargo.toml" })
         git diff --cached --quiet
         if ($LASTEXITCODE) { git commit -q -m "BoltTorrent $Version" } else { Write-Host "   nothing to commit: the tree is at $Version already" }
     }

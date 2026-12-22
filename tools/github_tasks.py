@@ -93,6 +93,7 @@ ANSWERS = {
 # Where a changed file belongs; the first line that matches counts. No label: files every change touches.
 FILES = [(re.compile(p), l) for p, l in [
     (r"^CHANGELOG|^Cargo\.|(^|/)(tests|input_tests)/|tests?\.rs$|/demo", None),
+    (r"^languages/|^crates/bolttorrent_(lang|words)", "translation"),
     (r"\.md$|^docs/", "documentation"),
     (r"^tools/mac/AppIcon|/assets/brand/|^tools/(brand|icons)/", "area: window"),
     (r"qb_import", "area: import"),
