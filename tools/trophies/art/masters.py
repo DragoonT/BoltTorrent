@@ -57,180 +57,192 @@ def envelope(g, w, h, paper="#ffffff", seal="#ff4a55"):
     g.fill(ell(0, h * 0.08, h * 0.135), rad((-h * 0.04, h * 0.03), h * 0.2, (0, "#ffd0cc"), (0.45, seal), (1, tone(seal, -0.12))))
 
 
-@trophy("feeds", fit=(1.0, (262, 490)))
+@trophy("feeds", fit=(0.98, (270, 490)), acts=True)
 def feeds(t):
-    """The post keeps coming and the box eats it all, until it burps a letter out as a paper bird."""
-    eats, shut, burp = (36, 46, 56, 66), 76, 103
+    """The post is put up, the box drops on it and lets its door fall; three letters fly in, and the flag goes up."""
+    down, opens, eats, flag_ = 32, 40, (72, 84, 96), 104
     orange, wood, green = enamel("#ff8a1e"), enamel("#9a6236"), enamel("#4cae44")
-
-    @cache
-    def fat(f):
-        full = sum(0.33 * smooth((f - a) / 6) for a in eats) * (1 - smooth((f - burp) / 4))
-        gulp = sum(settle(f, a + 3, 0.12, 14, 0.16) for a in eats) + 0.05 * math.sin(f * 0.72) * during(f, shut + 6, burp, 8)
-        return -0.30 * during(f, 10, 38, 13) + full + gulp - 0.34 * during(f, burp, burp + 13, 5) + settle(f, burp + 14, 0.18, 20, 0.07) * (1 - smooth((f - 134) / 14))
-
-    def warp(f, x, y):
-        """The tin is round and full: its middle swells, and each letter runs through it as a lump."""
-        u, v, k = (x - 292) / 172, (y - 244) / 94, fat(f)
-        lump = 0.0
-        for a in eats:
-            if a < f < a + 26:
-                q = (f - a) / 26
-                lump += 14 * math.sin(math.pi * q) * math.exp(-((x - lerp(120, 440, q)) / 78) ** 2)
-        return x + u * 21 * k * (1 - 0.55 * v * v), y + v * ((25 if v > 0 else 34) * k * (1 - 0.5 * u * u) + lump)
-
-    lean = cache(lambda f: 0.09 * during(f, 9, 33, 12) + sum(settle(f, a, 0.05, 20, 0.12) * smooth((f - a) / 3) for a in eats)
-            - 0.07 * during(f, burp - 11, burp + 1, 7) + 0.17 * settle(f, burp + 4, 1, 30, 0.052) * smooth((f - burp) / 5) * calm(f, 16))
-    squash = cache(lambda f: -0.03 * during(f, 10, 34, 12) + 0.03 * fat(f) + settle(f, shut, 0.05, 16, 0.12))
-    ground(t, 262, 488, 118)
-    root = pose(t, "body", None, (262, 486), lean=lean, squash=squash)
+    cx, FLOOR, BASE, R, LEG, LONG = 292, 486, 338, 90, 74, 150
+    YC = BASE - LEG
+    yaw = add(come(t, (0, 78, "out"), (down, 38), (down + 12, 45), (down + 26, 42), (END, 42)), t.live(sway(10)))
+    step = grid(t, yaw, down + 26)
+    s = Upright(yaw, c=(cx, 300), step=step)
+    if t.enters:
+        shadow_of(t, 488, 126, cx=cx, height=lambda f: -150 * (1 - smooth(f / 16)))
+    else:
+        shadow_of(t, 488, 126, cx=cx)
+    push = add(*[(lambda f, a=a: 1.0 * settle(f, a, 1, 18, 0.12) * smooth((f - a) / 3)) for a in eats]) if t.enters else (lambda f: 0.0)
+    lean = (lambda f: 0.035 * push(f))
+    root = pose(t, "body", None, (cx, FLOOR), lean=lean if t.enters else None, step=beats(t, eats[0], eats[-1] + 40, 3))
 
     # The post stands in grass; the blades behind it first.
     def blades(name, rows):
-        for i, (x, a, l_) in enumerate(rows):
-            g = t.layer(name, None, pivot=(x, 488), r=B(lambda f, a=a, i=i: a + 60 * lean(max(0, f - 2 - i % 3)) + 3 * math.sin(TAU * f / END + i), 3))
-            p = leaf(x, 488, 0, l_, 13 + l_ * 0.1)
+        for i, (x, a, long) in enumerate(rows):
+            g = t.layer(name, None, pivot=(cx + x, 489), r=B(add(come(t, (0, a * 0.2), (4 + 2 * i, a * 0.2, "out"), (14 + 2 * i, a * 1.25), (24 + 2 * i, a), (down, a, "out"), (down + 6, a * 1.35), (down + 20, a), (END, a)), t.live(sway(3, 1, i / 5))), beats(t, 0, down + 20, 3)),
+                        s=B(lambda f, i=i: (100 * come(t, (0, 0.0), (2 * i, 0.0, "out"), (12 + 2 * i, 1.12), (22 + 2 * i, 1), (END, 1))(f),) * 2, beats(t, 0, 34, 3)))
+            p = leaf(cx + x, 489, 0, long, 13 + long * 0.1)
             g.stroke(p, green.dark, 12)
-            g.fill(p, lin((x, 488 - l_), (x, 488), "#a5e85c", "#4cae44", "#247a34"))
-    blades("grass", ((206, -30, 44), (238, -10, 60), (296, 14, 58), (326, 34, 42)))
-    post = t.layer("post", root)
-    p = poly((232, 322), (290, 322), (290, 486), (232, 486), r=6)
-    post.stroke(p, wood.dark, 15)
-    body(post, p, wood, ang=8, w=6, edge=5)
-    for x, dx in ((248, 3), (270, -3)):
-        post.stroke(spline((x, 372), (x + dx, 415), (x - dx, 474), closed=False), wood.dark, 4, o=55)
-    post.fill(poly((232, 340), (290, 340), (290, 366), (232, 358)), wood.dark, o=45)
-    blades("grass front", ((222, -20, 34), (256, 3, 32), (302, 24, 36)))
+            g.fill(p, lin((cx + x, 488 - long), (cx + x, 488), "#a5e85c", "#4cae44", "#247a34"))
+    blades("grass", ((-56, -30, 44), (-26, -10, 60), (34, 14, 58), (64, 34, 42)))
+    post = t.layer("post", root, pivot=(cx, FLOOR), s=B(lambda f: (100 * come(t, (0, 0.5), (10, 1.04), (16, 1), (END, 1))(f), 100 * come(t, (0, 0.0, "out"), (13, 1.1), (21, 0.97), (28, 1), (down, 1, "out"), (down + 5, 0.93), (down + 13, 1.02), (down + 22, 1), (END, 1))(f)), beats(t, 0, down + 22, 2)))
 
-    box = t.null("box", root, pivot=(260, 338), d=(0, 22), r=B(lambda f: 26 * (lean(max(0, f - 3)) - lean(f)) + 1.2 * math.sin(TAU * f / END), 3))
-    l = t.layer("tin", box)
-    q = Path([(146, 150, 146, 150, 260, 150), (382, 150, 300, 150, 424, 150), (454, 222, 454, 182, 454, 222), (454, 338) * 3, (146, 338) * 3])
-    side_ = soft(q, warp)
-    l.stroke(side_, orange.dark, 16)
-    l.fill(side_, lin((300, 150), (300, 338), "#ffd08a", "#ffa23c", "#ff8a1e", "#ec690e", "#bd4a06"))
-    l.stroke(soft(Path([(226, 336) * 3, (440, 336) * 3], False), lambda f, x, y: (warp(f, x, y)[0], warp(f, x, y)[1] - 14), 4), "#8f3404", 6, o=42)
-    l.stroke(soft(Path([(168, 170, 168, 170, 260, 170), (376, 170, 320, 170, 412, 170), (436, 214, 434, 186, 436, 214)], False), warp, 4), "#fff0d2", 8, o=88)
-    # Air mail stripe on the rolled edge.
-    l.fill(soft(rrect(163, 182, 238, 22, 6), warp, 4, n=1), "#fff3dc")
+    def grain(i, h, lay):
+        if i > 3:
+            for r in (6, 14) if t.enters else ():
+                h.stroke(lay(ell(3, 0, r)), wood.dark, 3, o=48)
+            return
+        for x, bend_ in ((-9, 4), (10, -4)):
+            h.stroke(lay(spline((x, -24), (x + bend_, 14), (x - bend_, 64), closed=False)), wood.dark, 3.6, o=48)
+    solid3(post, box(-25, -79, -25, 25, 79, 25), lambda f: View(yaw(f), s.pitch(f), c=(cx, FLOOR - 79)), wood, step=step, on=grain, gain=1.2, level=0.36, edge=2.6, edge_o=55)
+    blades("grass front", ((-40, -20, 34), (-4, 3, 32), (44, 24, 36)))
+
+    # Lands on the post, a little late to stop.
+    high = come(t, (0, -60), (9, -60, "out"), (18, -96, "in"), (down, 0, "out"), (down + 5, 10), (down + 13, -3), (down + 22, 0), (END, 0))
+    size = come(t, (0, 0), (9, 0, "out"), (22, 0.92), (down, 1), (END, 1))
+    tip_ = come(t, (0, -16), (9, -16), (down - 2, 4), (down + 7, -3), (down + 17, 1.5), (down + 27, 0), (END, 0))
+    flat = come(t, (0, 0), (down - 6, -0.03), (down, 0, "out"), (down + 5, 0.06), (down + 14, -0.02), (down + 23, 0), (END, 0))
+    bx = pose(t, "box", root, (cx, BASE), d=lambda f: (0, high(f)), k=size, r=add(tip_, lambda f: -1.2 * push(f)), squash=flat, step=beats(t, 0, eats[-1] + 40, 2))
+
+    def skin(f, x, y, z=None):
+        """A point of the box's side: x along it from the middle, y as on paper; above its shoulder it goes over the arch."""
+        r = R + (z or 0.0)
+        a = max(0.0, (YC - y) / R)
+        return s.at(f, cx + x, YC - r * math.sin(a) if a else y, r * math.cos(a))
+
+    def on(path, z=None):
+        return Morph(lambda f: path.map(lambda x, y: skin(f, x, y, z)), step)
+
+    def shell(f):
+        a, p = yaw(f), s.pitch(f)
+        top = 180 - math.degrees(math.atan2(cos(p) / cos(PITCH) * cos(a), sin(p)))       # where the eye grazes the arch
+        ribs = []
+        for x, a0, a1 in ((-LONG, 0, top), (LONG, top, 0)):
+            ribs.append(arc(0, YC, R, R, -a0, -a1, 4).map(lambda z, y, x=x: s.at(f, cx + x, y, z)))
+        low = [Path([(*s.at(f, cx + x, BASE, R),) * 3], False) for x in (-LONG, LONG)]
+        return join(low[0], *ribs, low[1])
+    l = t.layer("tin", bx)
+    body_ = Morph(shell, step)
+    x0, y0, x1, y1 = body_.bbox()
+    l.paint(body_, (orange.dark, 100, 16), lin((x0 + 150, y0), (x0 + 172, y1 - 14), (0, "#ffe0ae"), (0.10, "#ffc26e"), (0.34, "#ff9f3a"), (0.62, "#ff8412"), (0.86, "#dd5f0a"), (1, "#b84604")))
+    # Two pressed ribs near its ends, and a hem along the foot.
+    for x in (-LONG + 22, LONG - 20):
+        l.stroke(Morph(lambda f, x=x: arc(0, YC, R, R, 0, -92, 4).map(lambda z, y: s.at(f, cx + x, y, z)), step), "#b84604", 3.4, o=40)
+    l.stroke(on(poly((-LONG + 8, BASE - 13), (LONG - 8, BASE - 13), closed=False)), "#8f3404", 5, o=40)
+    # Air mail stripes run along its shoulder.
+    ya, yb = YC - 50, YC - 28
+    l.fill(on(poly((-LONG + 30, ya), (LONG - 32, ya), (LONG - 32, yb), (-LONG + 30, yb))), "#fff3dc")
     for i in range(8):
-        x = 168 + 28 * i
-        l.fill(soft(poly((x, 201), (x + 10, 185), (x + 24, 185), (x + 14, 201)), warp, 4, n=1), "#e83246" if i % 2 else "#2265c1")
-    l.stroke(side_, orange.dark, 7)
-    # The sign of a feed: with every letter its waves light up one after another.
-    sx, sy = 282, 312
-    sign = l.group(pivot=(sx + 30, sy - 30), s=B(lambda f: (100 * (1 + 0.13 * fat(f)),) * 2, 3))
-    for i, r in enumerate((0, 34, 63)):
+        x = -LONG + 36 + 29.5 * i
+        l.fill(on(poly((x, yb), (x + 10, ya), (x + 24, ya), (x + 14, yb))), "#e83246" if i % 2 else "#2265c1")
+    l.stroke(Morph(lambda f: join(Path([(*skin(f, x, YC - 78),) * 3 for x in (-LONG + 30, LONG - 38)], False), arc(0, YC, R, R, -50, -16, 3).map(lambda z, y: s.at(f, cx + LONG - 14, y, z)), closed=False), step), "#fff5e0", 7, o=85)
+    # The sign of a feed: with every letter its waves light up one after another; in the calm they do it softly.
+    sx, sy = -84, 316
+    for i, r in enumerate((0, 38, 70)):
         def beat(f, i=i):
-            return max(during(f, a + 3 + 4 * i, a + 13 + 4 * i, 4) for a in (*eats, burp + 6, burp + 26))
-        part = sign.group(pivot=(sx, sy), s=B(lambda f, beat=beat: (100 + 9 * beat(f),) * 2, 3))
-        tint = B(lambda f, beat=beat: mix("#fff6e2", "#ffe95c", beat(f)), 3)
+            if t.enters:
+                return max(during(f, a + 2 + 5 * i, a + 13 + 5 * i, 4) for a in eats)
+            return 0.8 * during(f, 24 + 9 * i, 58 + 9 * i, 14) + 0.8 * during(f, 114 + 9 * i, 148 + 9 * i, 14)
+        tint = B(lambda f, beat=beat: mix("#fff6e2", "#ffe036", beat(f)), beats(t, eats[0], eats[-1] + 28, 3, 6))
         if not r:
-            part.fill(ell(sx, sy, 17), orange.dark)
-            part.fill(ell(sx, sy, 11.5), tint)
+            l.paint(on(ell(sx, sy, 14, 13)), (orange.dark, 100, 11), (tint,))
         else:
-            a = arc(sx - 4, sy + 4, r, r, 270, 360, 4)
-            part.stroke(a, orange.dark, 25)
-            part.stroke(a, tint, 14.5)
+            l.paint(on(arc(sx - 4, sy + 4, r, r, 272, 358, 4)), (orange.dark, 100, 25), (tint, 100, 14))
 
-    # The flag lies down while the box is hungry and jumps up when it is full.
-    flag_r = keyed((0, 0), (9, 0), (24, -86, "out"), (32, -79), (40, -82), (shut + 2, -82, "out"), (shut + 9, 9), (shut + 18, -9), (shut + 27, 5),
-                   (shut + 36, -2), (burp, 0), (burp + 8, -13), (burp + 18, 8), (burp + 30, -4), (burp + 44, 0), (END, 0))
-    fl = t.layer("flag", box, pivot=(388, 246), d=B(lambda f: (6 * max(0, fat(f)), 0), 3), r=B(flag_r, 2))
-    red = enamel("#f2323f")
-    pole = poly((388, 246), (388, 80), closed=False)
-    fl.stroke(pole, red.dark, 24)
-    fl.stroke(pole, "#f2323f", 11)
-    fl.stroke(pole.move(-2.5, 0), "#ff9a92", 4)
-    q = rrect(386, 50, 66, 52, 6)
-    fl.stroke(q, red.dark, 15)
-    body(fl, q, red, w=5, edge=5, inset=6)
-    fl.fill(ell(388, 246, 17), red.dark)
-    fl.fill(ell(387, 245, 10), rad((384, 241), 14, "#ffffff", "#ffb0a8", "#f2323f"))
+    # The flag lies along the side and stands up when there is post.
+    lift = add(come(t, (0, -84), (down, -84, "out"), (down + 6, -76), (down + 16, -86), (down + 26, -84), (flag_, -84, "out"), (flag_ + 9, 10), (flag_ + 19, -8), (flag_ + 30, 4), (flag_ + 42, -1), (flag_ + 52, 0), (END, 0)), t.live(sway(1.6, 1, -0.12)))
+    red, pivot = enamel("#f2323f"), (cx + 84, 252)
+    fl = t.layer("flag", bx)
+    pl = s.plane(fl, R + 5)
+    turn_ = beats(t, down, flag_ + 52, 2)
+    g = pl.group(pivot=pivot, r=B(lift, turn_))
+    pole, cloth = rrect(pivot[0] - 7, 74, 14, 178, 5), rrect(pivot[0] - 6, 56, 88, 58, 7)
+    mast = Mat([red.dark], ["#ff9a92", "#f2323f", "#b30f2c"], "#ffd3cd", "#8c0f20", ["#c41b30", "#8c0f20"])
+    for q in (pole, cloth):
+        s.deep(g, R + 5, R + 5).stroke(q, red.dark, 15)
+    g.fill(pole, lin((pivot[0] - 7, 0), (pivot[0] + 7, 0), "#ff9a92", "#f2323f", "#b30f2c"))
+    s.block(g, cloth, R - 1, R + 8, mast, w=15, n=3, at=R + 5)
+    body(s.deep(g, R + 8, R + 5), cloth, red, w=5, edge=5, inset=6)
+    pl.fill(ell(*pivot, 18, 17), red.dark)
+    pl.fill(ell(pivot[0] - 1, pivot[1] - 1, 11, 10), rad((pivot[0] - 4, pivot[1] - 5), 15, "#ffffff", "#ffb0a8", "#f2323f"))
 
-    front = t.layer("mouth", box)
+    # The mouth is the end of the box to the left: what is drawn at x = cx + z stands z before the axis.
+    def arch(k, y1=BASE, x=cx):
+        c = 0.5523 * k
+        return Path([(x - k, y1) * 3, (x - k, YC, x - k, YC, x - k, YC - c), (x, YC - k, x - c, YC - k, x + c, YC - k), (x + k, YC, x + k, YC - c, x + k, YC), (x + k, y1) * 3])
+    front = t.layer("mouth", bx)
+    end = dict(az=-90, o=(-LONG, 0))
+    rim, hole = arch(R + 3), arch(R - 15, BASE - 12)
+    m = s.plane(front, 0, **end)
+    s.block(m, rim, -10, 6, Mat([orange.dark], ["#ffa23c"], "#ffe2b4", "#a23c04", ["#ffb457", "#d65d08"]), n=3, at=0, az=-90)
+    m = s.deep(m, 6, 0, -90)
+    m.fill(rim, lin((cx - 90, 170), (cx + 80, 338), "#ffe3b4", "#ffb052", "#f07a14", "#d45c08"))
+    m.stroke(rim.inset(5), lin((cx - 90, 170), (cx + 60, 338), (0, "#fff6e4", 0.95), (0.6, "#fff6e4", 0)), 4.5)
+    # Inside: the far wall takes some light, the rest is dark.
+    m.fill(hole, lin((cx - 74, 0), (cx + 74, 0), "#7a3208", "#4a1a04", "#2a0c02"))
+    m.stroke(hole, orange.dark, 7)
 
-    def arch(x, w, y0, y1):
-        k = w / 2
-        return Path([(x - k, y1) * 3, (x - k, y0 + k, x - k, y0 + k, x - k, y0 + k * 0.45), (x, y0, x - k * 0.55, y0, x + k * 0.55, y0),
-                     (x + k, y0 + k, x + k, y0 + k * 0.45, x + k, y0 + k), (x + k, y1) * 3])
-    rim = soft(arch(146, 134, 150, 338), warp, n=1)
-    front.stroke(rim, orange.dark, 16)
-    front.fill(rim, lin((80, 150), (212, 338), "#ffd9a0", "#ffa23c", "#e8700f"))
-    hole = soft(arch(146, 100, 168, 326), warp, n=1)
-    front.fill(hole, lin((146, 168), (146, 326), "#2c0d02", "#5e2407"))
-    front.stroke(hole, orange.dark, 6)
-    front.stroke(rim, orange.dark, 7)
+    # What is in it: the pile, and three that come by air and land on it.
+    papers = ("#bfe3ff", "#ffe7b8", "#ffffff")
+    pile = s.sheet(t, "letters", bx, 0, az=-90, o=(-LONG, 0)).clip(hole.inset(3))
+    lies = ((-14, 296, -13, -34, "#ffffff", 0), (16, 262, 11, -46, papers[0], eats[0]), (-10, 276, -9, -32, papers[1], eats[1]), (6, 298, 7, -20, papers[2], eats[2]))
+    for z, y, r, deep_, col, born in sorted(lies, key=lambda q: q[3]):
+        g = s.deep(pile, deep_, 0, -90)
+        jolt = (lambda f, y=y: 5 * max(0.0, push(f)) if t.enters else 0.0)
+        g = g.group(d=B(lambda f, z=z, y=y, jolt=jolt: (cx + z, y + jolt(f)), beats(t, eats[0], eats[-1] + 30, 3)), r=r, o=B(lambda f, born=born: 100 if f >= born else 0, 1) if t.enters and born else 100)
+        envelope(g, 112, 74, col)
 
-    inside = t.layer("letters", box).clip(soft(arch(146, 95, 171, 323), warp, n=1))
-    papers = ("#ffffff", "#bfe3ff", "#ffe7b8", "#ffffff")
+    # The door hangs on the lower edge of the mouth. Shut it is 0, lying flat 90.
+    hang = add(come(t, (0, 0), (opens, 0, "in"), (opens + 13, 138, "out"), (opens + 21, 108), (opens + 30, 127), (opens + 40, 119), (opens + 50, 122), (END, 122)), lambda f: 5 * push(f), t.live(sway(1.8, 1, -0.1)))
+    leafy = arch(R - 8, BASE)
+    swing_ = beats(t, opens, eats[-1] + 34, 2)
+    if not t.enters:
+        swing_ = step
 
-    def way(i):
-        """Where the i-th letter is, q from 0 to 1: over the box and round into the mouth from the left."""
-        a, b, c, d = ((316, 74), (250, 70), (330, 88), (232, 66))[i], ((180, 26), (110, 30), (170, 26), (120, 26))[i], ((42, 66), (22, 100), (30, 74), (26, 90))[i], (134, 226)
+    def door(q, out=0.0):
+        """A drawing on the door, `out` before its outer side."""
+        def at(f, x, y):
+            w, h = hang(f), BASE - y
+            return s.at(f, cx - LONG - 8 - h * sin(w) - out * cos(w), BASE - 2 - h * cos(w) + out * sin(w), x - cx)
+        return Morph(lambda f: q.map(lambda x, y: at(f, x, y)), sorted({*swing_, *step}) if t.enters else swing_)
+    inner = (lambda f: math.tan(math.radians(clamp(hang(f), 0, 89.9))) > sin(yaw(f)) / math.tan(math.radians(s.pitch(f))) if hang(f) < 90 else True)
+    d = t.layer("door", bx)
+    for q in (door(leafy, 5), door(leafy, -5)):
+        d.stroke(q, orange.dark, 15)
+    d.fill(door(leafy, 5), "#b84604")
+    x0, y0, x1, y1 = door(leafy).bbox()
+    a = d.group(o=B(lambda f: 100 if inner(f) else 0, 1)) if t.enters else d
+    a.fill(door(leafy, -5), lin((x1, y0), (x0, y1), "#c4560a", "#f58a22", "#ffb75c"))
+    a.stroke(door(leafy.inset(12), -5), "#a23c04", 4, o=55)
+    a.stroke(door(leafy.inset(15.5), -5), "#ffdca6", 2.6, o=70)
+    a.fill(door(ell(cx, YC - 56, 11, 9), -5), orange.dark)
+    if t.enters:
+        a = d.group(o=B(lambda f: 0 if inner(f) else 100, 1))
+        a.fill(door(leafy, 5), lin((cx - 175, 180), (cx - 60, 380), "#ffd9a0", "#ff9d38", "#ea700e"))
+        a.stroke(door(leafy.inset(8), 5), "#fff0d2", 5, o=70)
+        a.fill(door(ell(cx, YC - 40, 17, 16), 6), orange.dark)
+        a.fill(door(ell(cx, YC - 41, 11, 10), 8), "#ffd75a")
 
-        def at(q):
+    # They come round from behind the box, each a card that turns on its way, and go in.
+    for i, land in enumerate(eats if t.enters else ()):
+        z, y, r, deep_, col, _ = lies[i + 1]
+        t0 = land - 30
+
+        def way(f, z=z, y=y, deep_=deep_, i=i, t0=t0):
+            q = clamp((f - t0) / 30)
+            a, b, c, e = (170, 176 - 14 * i, -120), (20, 26 + 18 * i, 40), (-330 - 10 * i, 60 + 24 * i, 100), (-LONG + 6 + deep_ * -1, y, z)
             u = 1 - q
-            return tuple(u ** 3 * a[k] + 3 * u * u * q * b[k] + 3 * u * q * q * c[k] + q ** 3 * d[k] for k in (0, 1))
-        return at
-    # Behind the pile the swallowed ones slide on into the dark.
-    for i, a in enumerate(eats):
-        g = inside.group(d=B(lambda f, a=a: (134 + 74 * smooth((f - a) / 9), 226 + 40 * smooth((f - a) / 9)), 2), r=B(lambda f, a=a: 8 + 30 * smooth((f - a) / 9), 2),
-                         s=B(lambda f, a=a: (70 - 14 * smooth((f - a) / 9),) * 2, 2), o=B(lambda f, a=a: 100 if a <= f < a + 10 else 0, 1))
-        envelope(g, 88, 58, papers[i])
-    for i, (x, y, r, c, up) in enumerate(((150, 292, 12, "#ffe7b8", 74), (140, 296, -14, "#ffffff", 46), (152, 292, -9, "#bfe3ff", 22), (139, 306, 8, "#ffffff", 8))):
-        level = (lambda f, up=up, i=i: -up * smooth((f - eats[i] - 2) / 7) * (1 - smooth((f - burp) / 7))
-                 - 7 * sum(max(0.0, settle(f, a + 2, 1, 16, 0.14)) for a in eats) - 12 * max(0.0, settle(f, burp + 9, 1, 22, 0.1)))
-        g = inside.group(d=B(lambda f, x=x, y=y, level=level: (x, y + 9 * during(f, 12, 34, 10) + level(f)), 2),
-                         r=B(lambda f, r=r, i=i: r + (6 if i % 2 else -6) * settle(f, burp + 8, 1, 22, 0.08) * calm(f), 3))
-        envelope(g, 98, 63, c)
-
-    # The door hangs open (1), and shuts over the mouth (-1).
-    h = keyed((0, 1), (9, 1), (22, 1.24), (30, 1.12), (shut - 9, 1.18, "in"), (shut, -1, "hold"), (burp, -1, "out"), (burp + 5, 1.42), (burp + 14, 0.72),
-              (burp + 23, 1.2), (burp + 32, 0.9), (burp + 42, 1.05), (burp + 52, 1), (END, 1))
-    knock = cache(lambda f: h(f) + (sum(0.13 * settle(f, a, 1, 13, 0.16) for a in eats) if f < shut - 9 else 0.0))
-    hung = Path([(85, 336) * 3, (77, 388, 78, 360, 77, 416), (146, 420, 104, 422, 188, 422), (215, 388, 215, 416, 214, 360), (207, 336) * 3])
-    shutp = arch(146, 116, 160, 336)
-
-    def door(f):
-        k = knock(f)
-        base = 338 + warp(f, 146, 338)[1] - 338
-        if k >= 0:
-            return hung.map(lambda x, y: (warp(f, x, 338)[0], base + (y - 338) * k))
-        puff = 1 + 0.04 * max(0.0, fat(f))
-        return shutp.map(lambda x, y: warp(f, 146 + (x - 146) * puff, 338 + (y - 338) * -k))
-    for name, seen, mat, box_ in (("door in", lambda f: knock(f) >= 0, Mat(orange.line, ["#e8700f", "#ff9a30", "#ffbe6a"], "#ffe2b4", "#a23c04"), (78, 336, 214, 420)),
-                                  ("door", lambda f: knock(f) < 0, orange, (80, 150, 212, 340))):
-        d = t.layer(name, box, o=B(lambda f, seen=seen: 100 if seen(f) else 0, 1))
-        # While its other side shows, this one lies flat on the hinge.
-        flat = [q.map(lambda x, y: (x, 338 + (y - 338) * 0.02)) for q in (hung, shutp)][mat is orange]
-        dm = Morph(lambda f, seen=seen, flat=flat: door(f) if seen(f) else flat, 2)
-        d.stroke(dm, orange.dark, 15)
-        body(d, dm, mat, w=6, edge=5, ang=76, box=box_, lo=0)
-        if mat is orange:
-            d.stroke(Morph(lambda f: arc(146 + 0, warp(f, 146, 214)[1], 42, 42, 196, 262, 3), 3), "#fff0d2", 8, o=80)
-            k = d.group(pivot=(146, 250), s=B(lambda f: (100 * (1 + 0.1 * fat(f)),) * 2, 3))
-            k.fill(ell(146, 254, 17), orange.dark)
-            k.fill(ell(146, 252, 11), rad((142, 247), 15, *GOLD.fill[3:6]))
-        else:
-            d.group(d=B(lambda f: (0, 60 * knock(f) - 60 + warp(f, 146, 338)[1] - 338), 2)).fill(ell(146, 398, 8), orange.dark)
-
-    # They come in over the box one after another.
-    for i, a in enumerate(eats):
-        at, t0 = way(i), a - 25
-
-        def q(f, t0=t0):
-            return ((f - t0) / 25) ** 1.25
-        g = t.layer("letter", box, pivot=(0, 0), ip=t0, op=a, d=B(lambda f, at=at, q=q: at(q(f)), 2, t0, a),
-                    r=B(lambda f, q=q, i=i: lerp((-44, -30, -40, -34)[i], 8, smooth(q(f))) + 9 * math.sin(f * 0.5 + i) * (1 - q(f)), 2, t0, a),
-                    s=B(lambda f, q=q: (70 * smooth(q(f) / 0.16) + 30 * math.sin(math.pi * clamp(q(f))),) * 2, 2, t0, a))
-        envelope(g, 88, 58, papers[i])
-
-    burst(t, box, (112, 226), 9, burp + 1, confetti(("#e83246", "#ffffff", "#2f7be0"), 19, 11), power=118, up=0.6, spread_=150, dur=40, seed=2, stagger=0.3, lead=-150, flip=True, fall=0.8)
-    bird(t, box, burp, 62)
-    shine(l, side_, (146, 150, 454, 338), 128, 164, 0.6)
-    spark(t, 226, 176, 0, 38, parent=box, dur=26)
-    spark(t, 432, 292, 118, 34, parent=box)
-    spark(t, 100, 190, 142, 34, parent=box, dur=36)
+            return [u ** 3 * a[k] + 3 * u * u * q * b[k] + 3 * u * q * q * c[k] + q ** 3 * e[k] for k in range(3)]
+        keys_ = [t0, *range(t0, land + 1, 2)]
+        g = t.layer("letter", bx, pivot=(0, 0), ip=t0, op=land, d=B(lambda f, way=way: s.at(f, cx + way(f)[0], *way(f)[1:]), keys_, t0, land),
+                    s=B(lambda f, t0=t0: (100 * smooth((f - t0) / 9),) * 2, keys_, t0, land))
+        card = Upright(lambda f, t0=t0, i=i: lerp(40 - 20 * i, yaw(f) - 90, smooth((f - t0 - 6) / 22)), c=(0, 0), step=keys_)
+        envelope(card.plane(g, 0).group(r=B(lambda f, r=r, t0=t0, i=i: lerp((-40, 30, -30)[i], r, smooth((f - t0) / 28)), keys_)), 112, 74, col)
+    if t.enters:
+        spark(t, 428, 92, flag_ + 12, 38, parent=bx, dur=38)
+    else:
+        shine(l, body_, body_.bbox(), 20, 80, 0.55)
+        spark(t, 428, 84, 66, 34, parent=bx, dur=40)
+        spark(t, 150, 214, 130, 32, parent=bx, dur=40)
 
 
 def bird(t, parent, t0, life):
