@@ -75,6 +75,8 @@ mod stats;
 mod trackers;
 /// Issue #34: files deleted from the disk, the torrent seeding the rest.
 mod delete_files;
+/// The window's frame, 2026-12-22: «Освободить место», the tiles, the mini window, the bars.
+mod polish_frame;
 /// Issue #23: every text of the window seen whole, in every language.
 mod fit;
 

@@ -228,6 +228,10 @@ impl Backend for LiveBackend {
         self.call(async move |s| Ok(s.upload_days(&hash)))
     }
 
+    fn last_uploads(&self) -> Call<LastUploads> {
+        self.call(async move |s| Ok(s.last_uploads()))
+    }
+
     fn preview(&self, source: Source, air_folder: Option<String>, kind: Kind) -> Call<Preview> {
         self.call(async move |s| {
             s.preview(source.into(), air_folder.map(PathBuf::from), kind.into())
@@ -292,6 +296,10 @@ impl Backend for LiveBackend {
 
     fn remove_many(&self, hashes: Vec<String>, delete_files: bool) -> Call<Batch> {
         self.call(async move |s| s.remove_many(hashes, delete_files).await)
+    }
+
+    fn files_in_use(&self, hashes: Vec<String>) -> Call<Vec<InUse>> {
+        self.call(async move |s| s.files_in_use(hashes).await)
     }
 
     fn set_files(&self, hash: &str, files: Vec<u32>) -> Call<()> {
@@ -437,6 +445,15 @@ impl Backend for LiveBackend {
     fn free_space(&self, path: &str) -> Call<Option<u64>> {
         let path = PathBuf::from(path);
         self.call(async move |s| Ok(s.free_space(path).await))
+    }
+
+    fn disk_room(&self, path: &str) -> Call<Option<DiskRoom>> {
+        let path = PathBuf::from(path);
+        self.call(async move |s| Ok(s.disk_room(path).await))
+    }
+
+    fn open_bin(&self) -> Call<()> {
+        self.call(async move |s| s.open_bin().await)
     }
 
     fn already_there(

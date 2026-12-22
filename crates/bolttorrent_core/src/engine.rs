@@ -63,7 +63,7 @@ use crate::{
         Kind, PauseReason, Seed, SpeedMode, Store, TrackerEntry,
     },
     telemetry::{Fetching, Observation, Telemetry, unix_now},
-    trend::{ChartSpan, UploadDays},
+    trend::{ChartSpan, LastUploads, UploadDays},
 };
 
 mod batch;
@@ -85,6 +85,7 @@ mod extras;
 mod i2p_api;
 mod qb_disk;
 mod paths;
+pub use paths::InUse;
 /// A torrent on its way into its session: its look at the disk, then its place in the session.
 mod attach;
 /// One look at each folder instead of several at each file.
@@ -1346,6 +1347,11 @@ impl Engine {
     /// What the torrent uploaded by the quarter of a day, a month back.
     pub fn upload_days(&self, hash: &str) -> UploadDays {
         self.shared.telemetry.lock().upload_days(hash)
+    }
+
+    /// When each torrent uploaded last, to the quarter of a day.
+    pub fn last_uploads(&self) -> LastUploads {
+        self.shared.telemetry.lock().last_uploads()
     }
 
     /// Who moved the most between two moments of the history of `span`.

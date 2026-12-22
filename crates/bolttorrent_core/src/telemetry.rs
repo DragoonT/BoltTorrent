@@ -12,7 +12,7 @@ use crate::{
     miles::copy_milestones,
     status::{Event, EventKind, History, Sample, WindowShare, largest_first, sanitize},
     store::{AirHours, CopyMark, DayTotals, Kind, Seed, UpDown, save_json},
-    trend::{ChartSpan, Moved, Part, Trend, UploadDays},
+    trend::{ChartSpan, LastUploads, Moved, Part, Trend, UploadDays},
 };
 
 const EVENT_CAP: usize = 1000;
@@ -721,6 +721,10 @@ impl Telemetry {
 
     pub fn upload_days(&self, hash: &str) -> UploadDays {
         self.trend.upload_days(hash, unix_now())
+    }
+
+    pub fn last_uploads(&self) -> LastUploads {
+        self.trend.last_uploads(unix_now())
     }
 
     pub fn window(&self, span: ChartSpan, from_unix: u64, to_unix: u64) -> Vec<WindowShare> {

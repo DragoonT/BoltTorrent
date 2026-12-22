@@ -64,6 +64,8 @@ pub enum Act {
     Mend(String),
     /// A download's files go to another folder.
     MoveFiles(String),
+    /// «Освободить место» on this disk.
+    FreeSpace(String),
     Check(String),
     /// A folder in Explorer.
     Reveal(String),
@@ -503,7 +505,7 @@ fn os_code(error: &str) -> Option<u32> {
     })
 }
 
-fn disk_full(t: &Torrent) -> bool {
+pub(crate) fn disk_full(t: &Torrent) -> bool {
     t.state == StateName::Error && matches!(t.error.as_deref().and_then(os_code), Some(39 | 112))
 }
 
@@ -527,6 +529,15 @@ pub(crate) fn disk_of(folder: &str) -> String {
     } else {
         folder.to_owned()
     }
+}
+
+fn free_space(disk: &str) -> FixAct {
+    act(
+        L("Free up space…", "Освободить место…"),
+        "hard-drive",
+        Tone::Main,
+        Act::FreeSpace(disk.to_owned()),
+    )
 }
 
 /// A torrent in error: what happened and the way out its error names.
@@ -615,16 +626,17 @@ fn torrent(f: &Facts, t: &Torrent) -> Option<Fix> {
         let mut acts = Vec::new();
         // Air's files are seeded where they are: only a download's can be carried over.
         if t.kind == Kind::Intake {
+            acts.push(free_space(&disk));
             acts.push(act(
                 L("Move to another disk…", "Перенести на другой диск…"),
                 "folder-input",
-                Tone::Main,
+                Tone::Plain,
                 Act::MoveFiles(hash()),
             ));
         } else {
             acts.push(check(Tone::Main));
+            acts.push(reveal(L("Open folder", "Открыть папку")));
         }
-        acts.push(reveal(L("Open folder", "Открыть папку")));
         return Some(fix(
             "hard-drive",
             l2(
@@ -776,12 +788,7 @@ fn guarded(f: &Facts, net: Kind, out: &mut Vec<Fix>) {
             when: None,
             hash: one.then(|| first.info_hash.clone()),
             acts: vec![
-                act(
-                    L("Open folder", "Открыть папку"),
-                    "folder-open",
-                    Tone::Plain,
-                    Act::Reveal(first.folder.clone()),
-                ),
+                free_space(&disk_of(&first.folder)),
                 act(
                     L("Change the threshold", "Изменить порог"),
                     "settings",
@@ -1136,6 +1143,10 @@ impl FixesView {
             Act::MoveFiles(hash) => {
                 super::dialogs::move_storage_dialog(model, hash, |_: &mut Self, _, _| {}, cx);
             }
+            Act::FreeSpace(disk) => model.update(cx, |m, cx| {
+                m.open_fixes(false, cx);
+                m.open_space(Some(disk), cx);
+            }),
             Act::Check(hash) => model.update(cx, |m, cx| {
                 let call = m.backend().recheck(&hash);
                 m.act(
@@ -1938,10 +1949,11 @@ mod tests {
             assert_eq!(
                 acts(&x),
                 [
+                    &Act::FreeSpace("D:".into()),
                     &Act::MoveFiles("b".into()),
-                    &Act::Reveal("D:\\Downloads\\x".into())
                 ]
             );
+            assert_eq!((x.acts[0].tone, x.acts[1].tone), (Tone::Main, Tone::Plain));
         }
         for code in if mac { [13, 16, 6] } else { [5, 32, 21] } {
             let x = one(broken(

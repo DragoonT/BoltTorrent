@@ -92,6 +92,8 @@ pub trait Backend: Send + Sync + 'static {
     fn minutes(&self, hash: &str) -> Call<Vec<u64>>;
     /// The torrent's upload by the quarter of a day, a month back.
     fn upload_days(&self, hash: &str) -> Call<UploadDays>;
+    /// When each torrent uploaded last, all in one answer.
+    fn last_uploads(&self) -> Call<LastUploads>;
 
     /// A link for Air is resolved through the adapter, one for Intake on the regular network.
     fn preview(&self, source: Source, air_folder: Option<String>, kind: Kind) -> Call<Preview>;
@@ -114,6 +116,9 @@ pub trait Backend: Send + Sync + 'static {
     /// Issue #29: takes them as complete without a check, once the user has confirmed it.
     fn mark_complete(&self, hashes: Vec<String>) -> Call<Batch>;
     fn remove_many(&self, hashes: Vec<String>, delete_files: bool) -> Call<Batch>;
+    /// Which of these downloads would be refused, removed with their files: another torrent has
+    /// some of them.
+    fn files_in_use(&self, hashes: Vec<String>) -> Call<Vec<InUse>>;
     fn set_files(&self, hash: &str, files: Vec<u32>) -> Call<()>;
     fn move_in_queue(&self, hash: &str, pos: u32) -> Call<()>;
     fn set_ratio(&self, hash: &str, ratio: Option<f32>) -> Call<()>;
@@ -158,6 +163,10 @@ pub trait Backend: Send + Sync + 'static {
         self.set_app_settings(next)
     }
     fn free_space(&self, path: &str) -> Call<Option<u64>>;
+    /// The drive `path` is on: its size and what is left; None when it does not answer.
+    fn disk_room(&self, path: &str) -> Call<Option<DiskRoom>>;
+    /// Opens the Recycle Bin (the Trash).
+    fn open_bin(&self) -> Call<()>;
     /// Which of `files` (index, path) lie in `folder` already, by these names or by the ones of
     /// unfinished files, with their size there (`bolttorrent_core::names::already_there`).
     fn already_there(

@@ -632,6 +632,9 @@ pub struct AppModel {
     pub add_peers_for: Option<String>,
     /// qBittorrent's Statistics: the session's numbers (`dialogs::session_stats`).
     pub session_stats_open: bool,
+    /// «Освободить место» (`dialogs::space`), and the disk it was asked about.
+    pub space_open: bool,
+    pub space_disk: Option<String>,
     /// «Здоровье Эфира» (`dialogs::health`).
     pub health_open: bool,
     /// "Add links": several magnet or http(s) links at once; the text it opens with.
@@ -806,6 +809,8 @@ impl AppModel {
             plugins_open: false,
             add_peers_for: None,
             session_stats_open: false,
+            space_open: false,
+            space_disk: None,
             health_open: false,
             links: None,
             editing: None,
@@ -1277,7 +1282,14 @@ impl AppModel {
                         "Мало места. Приостановлены загрузки на диске",
                     ),
                 );
-                self.toast(text, ToastTone::Error, None, None, cx);
+                let disk = crate::views::fixes::disk_of(&volume);
+                let free = ToastAction {
+                    label: L("Free up space", "Освободить место").to_owned(),
+                    run: Rc::new(move |m: &mut AppModel, cx: &mut Context<AppModel>| {
+                        m.open_space(Some(disk.clone()), cx)
+                    }),
+                };
+                self.toast(text, ToastTone::Error, None, Some(free), cx);
             }
             BackendEvent::AfterDone { action, seconds } => self.countdown(action, seconds, cx),
             BackendEvent::AfterDoneOver => {
@@ -2314,6 +2326,20 @@ impl AppModel {
         cx.notify();
     }
 
+    /// Opens «Освободить место»: `disk` ("D:", as `fixes::disk_of` names one) when somebody is
+    /// short of room there; None: the disk new downloads go to. It lies over the dialog it was
+    /// asked from.
+    pub fn open_space(&mut self, disk: Option<String>, cx: &mut Context<Self>) {
+        self.space_open = true;
+        self.space_disk = disk;
+        cx.notify();
+    }
+
+    pub fn close_space(&mut self, cx: &mut Context<Self>) {
+        self.space_open = false;
+        cx.notify();
+    }
+
     /// Opens or closes «Здоровье Эфира»; with Air off, or before any adapter was chosen, it
     /// leads to the setting instead, where everything starts.
     pub fn open_health(&mut self, open: bool, cx: &mut Context<Self>) {
@@ -2453,6 +2479,7 @@ impl AppModel {
             || self.replacing_trackers.is_some()
             || self.settings_file.is_some()
             || self.session_stats_open
+            || self.space_open
             || self.health_open
             || self.links.is_some()
             || self.editing.is_some()
@@ -2478,6 +2505,7 @@ impl AppModel {
         self.replacing_trackers = None;
         self.settings_file = None;
         self.session_stats_open = false;
+        self.space_open = false;
         self.health_open = false;
         self.links = None;
         self.editing = None;
@@ -2494,6 +2522,7 @@ impl AppModel {
         // A question lies over every dialog: it goes first, unanswered.
         if self.win.confirm.take().is_some()
             || std::mem::take(&mut self.palette_open)
+            || std::mem::take(&mut self.space_open)
             || self.removing.take().is_some()
             || self.add_peers_for.take().is_some()
             || self.replacing_trackers.take().is_some()
@@ -3752,6 +3781,7 @@ impl AppModel {
                 self.settings_file = Some(SettingsFile::Import(file.into()));
             }
             Some("sessionstats") => self.session_stats_open = true,
+            Some("space") => self.space_open = true,
             Some("health") => self.health_open = true,
             Some("remove") => self.removing = pick.clone().map(|h| vec![h]),
             Some("links") => self.links = Some(

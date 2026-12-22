@@ -615,10 +615,21 @@ impl ClassicView {
                     .debug_selector(|| "cl-sb-free".into())
                     .child(label)
                     .child(strong(bytes(*free), p.text))
+                    .px(px(6.))
+                    .mr(px(-6.))
+                    .h(px(22.))
+                    .rounded(theme::r(5.))
+                    .cursor_pointer()
+                    .key_stop()
+                    .hover(move |s| s.bg(hover_bg))
+                    .active(move |s| s.bg(press_bg))
                     .tooltip(tip(L(
-                        "Free space where downloads go",
-                        "Свободное место в папке загрузок",
-                    ))),
+                        "Room on the disk new downloads go to. Click to free up space",
+                        "Место на диске, куда идут новые загрузки. Щёлкните, чтобы освободить",
+                    )))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.model.update(cx, |m, cx| m.open_space(None, cx));
+                    })),
             );
         }
         bar.into_any_element()

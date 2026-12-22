@@ -81,6 +81,7 @@ enum PaletteAction {
     CreateTorrent,
     ToggleQuiet,
     CycleTheme,
+    FreeSpace,
     ToggleLang,
     ToggleHero,
     /// The speed tile's chart shows this much time.
@@ -635,6 +636,7 @@ impl PaletteView {
             PaletteAction::CreateTorrent => m.open_create(true, cx),
             PaletteAction::ToggleQuiet => m.toggle_quiet(cx),
             PaletteAction::CycleTheme => m.cycle_theme(cx),
+            PaletteAction::FreeSpace => m.open_space(None, cx),
             PaletteAction::ToggleLang => {
                 let next = match lang() {
                     Lang::En => Lang::Ru,
@@ -883,6 +885,13 @@ impl PaletteView {
                 "theme dark light system тема тёмная светлая",
                 Some("Ctrl+Shift+T"),
                 PaletteAction::CycleTheme,
+            ),
+            (
+                "hard-drive",
+                L("Free up space…", "Освободить место…"),
+                "disk full space free delete finished диск место свободно удалить скачанное",
+                None,
+                PaletteAction::FreeSpace,
             ),
             (
                 "picture-in-picture-2",

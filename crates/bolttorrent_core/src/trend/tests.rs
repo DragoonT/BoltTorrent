@@ -297,6 +297,23 @@ fn the_most_it_can_take_is_small() {
 }
 
 #[test]
+fn the_last_upload_is_told_to_the_quarter_of_a_day() {
+    let mut t = Trend::default();
+    let day = Local.with_ymd_and_hms(2026, 12, 10, 0, 0, 0).unwrap().timestamp() as u64;
+    let now = day + 13 * 3600;
+    t.count_day("now", now - 60, 1);
+    t.count_day("old", day - 40 * 86_400 + 3 * 3600, 1);
+    t.count_day("old", day - 2 * 86_400 + 20 * 3600, 1);
+    let last = saved(&t).last_uploads(now);
+    assert_eq!(last.at_unix["now"], now, "never in the future");
+    assert_eq!(last.at_unix["old"], day - 86_400 - 1, "the end of that evening");
+    assert_eq!(last.at_unix.len(), 2);
+    assert_eq!(last.since_unix, t.upload_days("old", now).since_unix);
+    t.forget("old");
+    assert!(!t.last_uploads(now).at_unix.contains_key("old"));
+}
+
+#[test]
 fn a_torrents_days_are_quarters_of_the_local_day() {
     let mut t = Trend::default();
     // Local midnight of some day.

@@ -152,6 +152,16 @@ pub struct UploadDays {
     pub since_unix: Option<u64>,
 }
 
+/// When each torrent uploaded last (`Engine::last_uploads`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LastUploads {
+    /// By info hash, to the quarter of a day it was in: that quarter's end, or now. One that is
+    /// not here uploaded nothing since `since_unix`.
+    pub at_unix: HashMap<String, u64>,
+    /// Since when they are counted.
+    pub since_unix: Option<u64>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Share {
     who: u32,
@@ -573,6 +583,17 @@ impl Trend {
             }
         }
         UploadDays { quarters, end, since_unix: self.days_since }
+    }
+
+    /// When each torrent uploaded last: one look at all of them, for a list to be put in order.
+    pub fn last_uploads(&self, now: u64) -> LastUploads {
+        let offset = offset_at(now);
+        let at_unix = self.days.iter().filter_map(|(hash, days)| {
+            let (q, _) = days.iter().rev().find(|(_, bytes)| *bytes > 0)?;
+            let end = ((q + 1) * QUARTER - 1).saturating_add_signed(-offset);
+            Some((hash.clone(), end.min(now)))
+        });
+        LastUploads { at_unix: at_unix.collect(), since_unix: self.days_since }
     }
 
     /// The torrent left the list: added again, it begins anew.

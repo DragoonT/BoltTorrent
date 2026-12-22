@@ -36,6 +36,36 @@ pub(super) struct Taken {
     air: bool,
 }
 
+/// A download whose files another torrent of the list has too (`Engine::files_in_use`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InUse {
+    pub info_hash: String,
+    /// The other torrent's name, and whether Air seeds it.
+    pub by: String,
+    pub air: bool,
+}
+
+impl Engine {
+    /// Which of these downloads would be refused if they were removed with their files, because
+    /// another torrent has some of them: the rule of `removal_of`, asked beforehand.
+    pub fn files_in_use(
+        &self,
+        hashes: Vec<String>,
+    ) -> impl Future<Output = anyhow::Result<Vec<InUse>>> + Send + 'static + use<> {
+        let sh = self.shared.clone();
+        let look = move |info_hash: String| {
+            let (seed, meta) = (sh.seed(&info_hash).ok()?, sh.metainfo(&info_hash).ok()?);
+            let refused = sh.check_seed_paths(&seed, &meta).err()?;
+            let Taken { by, air, .. } = refused.downcast().ok()?;
+            Some(InUse { info_hash, by, air })
+        };
+        self.on_rt(async move {
+            // Paths are compared by where they lead: that asks the drives.
+            Ok(tokio::task::spawn_blocking(move || hashes.into_iter().filter_map(look).collect()).await?)
+        })
+    }
+}
+
 impl std::fmt::Display for Taken {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let (path, by) = (self.path.display(), &self.by);

@@ -259,6 +259,9 @@ async fn removing_with_files_leaves_those_another_torrent_uses() {
         meta.info_hash = other.info_hash.clone();
         sh.metadata.lock().insert(other.info_hash.clone(), Arc::new(meta));
         sh.store.lock().seeds.push(other);
+        let used = engine.files_in_use(vec![hash.clone(), "ef".repeat(20)]).await.unwrap();
+        assert_eq!(used.len(), 1, "{kind:?}: told beforehand");
+        assert_eq!((used[0].by.as_str(), used[0].air), ("The other one", kind == Kind::Air));
         let batch = engine.remove_many(vec![hash.clone()], true, true).await.unwrap();
         assert!(batch.done.is_empty(), "{kind:?}");
         assert_eq!(

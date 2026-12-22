@@ -9,7 +9,7 @@ use bolttorrent_core::trend::{Moved, Part, Trend};
 use chrono::{Datelike as _, Timelike as _};
 
 use super::{MB, Rng, SPAN, Scenario, State};
-use crate::api::{ChartSpan, History, Kind, StateName, UploadDays, WindowShare};
+use crate::api::{ChartSpan, History, Kind, LastUploads, StateName, UploadDays, WindowShare};
 
 const HOUR: u64 = 3600;
 const DAY: u64 = 86_400;
@@ -297,6 +297,10 @@ impl State {
 
     pub(super) fn upload_days(&self, hash: &str) -> UploadDays {
         self.trend.upload_days(hash, self.hist.end_unix)
+    }
+
+    pub(super) fn last_uploads(&self) -> LastUploads {
+        self.trend.last_uploads(self.hist.end_unix)
     }
 }
 

@@ -486,8 +486,8 @@ impl Render for StatusBarView {
                 part(
                     "sb-free",
                     L(
-                        "Room on the disk new downloads go to. Click to open the folder",
-                        "Место на диске, куда идут новые загрузки. Щёлкните, чтобы открыть папку",
+                        "Room on the disk new downloads go to. Click to free up space",
+                        "Место на диске, куда идут новые загрузки. Щёлкните, чтобы освободить",
                     )
                     .to_owned(),
                 )
@@ -498,19 +498,9 @@ impl Render for StatusBarView {
                 .key_stop()
                 .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
                 .active(move |s| s.bg(press).text_color(hover_fg))
+                .debug_selector(|| "sb-free".into())
                 .on_click(cx.listener(|this, _, _, cx| {
-                    this.model.update(cx, |m, cx| {
-                        let Some(dir) = m.app.as_ref().map(|a| a.download_dir.clone()) else {
-                            return;
-                        };
-                        let call = m.backend().reveal(&dir);
-                        m.act(
-                            L("Couldn't open the folder", "Не удалось открыть папку"),
-                            call,
-                            cx,
-                        )
-                        .detach();
-                    });
+                    this.model.update(cx, |m, cx| m.open_space(None, cx));
                 }))
                 .child(free),
             );

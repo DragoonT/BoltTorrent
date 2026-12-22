@@ -99,13 +99,13 @@ impl RemoveView {
 }
 
 /// Whether deleted files go to the Recycle Bin (Settings → Downloads).
-fn to_bin(m: &AppModel) -> bool {
+pub(crate) fn to_bin(m: &AppModel) -> bool {
     (m.snap.as_deref()).is_some_and(|s| s.settings.adding.remove_mode == RemoveMode::RecycleBin)
 }
 
 /// The toast after removing: how many went with their files (`bin`: into the Recycle Bin) and
 /// how many only left the list (Air's files are never deleted, so a mixed list says both).
-fn removed_text(deleted: usize, removed: usize, bin: bool) -> Option<String> {
+pub(crate) fn removed_text(deleted: usize, removed: usize, bin: bool) -> Option<String> {
     let with = match (lang(), bin) {
         (Lang::En, false) => format!("Deleted with files: {deleted}"),
         (Lang::Ru, false) => format!("Удалено с файлами: {deleted}"),
