@@ -218,7 +218,6 @@ $views = [ordered]@{
     "search-noidx"   = "mode=intake&open=search&indexers=none"
     # Search plugins (qBittorrent's format): the dialog, and search in both looks.
     "search-plugins" = "mode=intake&open=plugins"
-    "search-none"    = "mode=intake&open=search&indexers=none"
     "search-archive" = "mode=intake&open=search&indexers=none&q=night"
     "search-slow"    = "mode=intake&open=search&q=ubuntu slow fail"
     "search-nothing" = "mode=intake&open=search&q=nothing-like-it"

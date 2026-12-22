@@ -98,7 +98,7 @@ impl Render for SearchView {
         let lines = self.menu_lines(cx);
         let menu = popup::layer(self.popup.as_ref(), lines, |v: &mut Self| &mut v.popup, &p, window, cx);
         let find = query.clone();
-        dialog(
+        let card = dialog(
             Frame {
                 id: "search",
                 width: 1100.,
@@ -108,20 +108,6 @@ impl Render for SearchView {
                     .h(px(body_h))
                     .flex()
                     .flex_col()
-                    // Ctrl+F: back to the box, its words chosen whole.
-                    .on_action(cx.listener(move |_, _: &FindTorrent, window, cx| {
-                        find.update(cx, |s, cx| {
-                            s.focus(window, cx);
-                            s.select_all(window, cx);
-                        })
-                    }))
-                    .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
-                        let k = &e.keystroke;
-                        if k.key == "tab" && k.modifiers.control {
-                            cx.stop_propagation();
-                            this.turn_tab(k.modifiers.shift, cx);
-                        }
-                    }))
                     .child(body)
                     .children(menu)
                     .into_any_element(),
@@ -134,7 +120,27 @@ impl Render for SearchView {
             window,
             cx,
             Rc::new(|this: &mut Self, window, cx| this.close(window, cx)),
-        )
+        );
+        // Around the card, so they are heard wherever the focus is in it.
+        div()
+            .absolute()
+            .inset_0()
+            // Ctrl+F: back to the box, its words chosen whole.
+            .on_action(cx.listener(move |_, _: &FindTorrent, window, cx| {
+                find.update(cx, |s, cx| {
+                    s.focus(window, cx);
+                    s.select_all(window, cx);
+                })
+            }))
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
+                let k = &e.keystroke;
+                if k.key == "tab" && k.modifiers.control {
+                    cx.stop_propagation();
+                    this.turn_tab(k.modifiers.shift, cx);
+                }
+            }))
+            .child(card)
+            .into_any_element()
     }
 }
 

@@ -186,3 +186,88 @@ fn a_result_in_the_list_shows_the_torrent(cx: &mut TestAppContext) {
     }
     panic!("no result showed the torrent of the list");
 }
+
+/// RSS open in the whole window.
+fn feeds(cx: &mut TestAppContext) -> Win {
+    let mut w = open(cx, Look::Tablo);
+    w.update_model(|m, cx| m.open_rss(true, cx));
+    until_drawn(&mut w, "rss-it-2");
+    w
+}
+
+/// The right button on what is drawn as `at`.
+fn right(w: &mut Win, at: &'static str) {
+    let c = w.cx.debug_bounds(at).unwrap_or_else(|| panic!("{at} is drawn")).center();
+    w.cx.simulate_mouse_move(c, None, gpui_kit::Modifiers::none());
+    w.cx.simulate_mouse_down(c, gpui_kit::MouseButton::Right, gpui_kit::Modifiers::none());
+    w.cx.simulate_mouse_up(c, gpui_kit::MouseButton::Right, gpui_kit::Modifiers::none());
+    w.frames(3);
+}
+
+/// Ctrl+F looks for a part of a title, ↓ walks what is left, Enter opens the add dialog over the
+/// feeds and Esc gives them back.
+#[gpui_kit::test]
+fn the_articles_are_found_and_walked_with_the_keys(cx: &mut TestAppContext) {
+    let mut w = feeds(cx);
+    // The articles have the keys as soon as the window is open.
+    w.keys("down shift-f10");
+    w.frames(3);
+    assert!(w.drawn("rss-m-get"));
+    w.keys("escape ctrl-f");
+    w.type_text("movie s01e03");
+    w.frames(2);
+    assert!(w.drawn("rss-it-1") && !w.drawn("rss-it-2"), "two items have these words");
+    w.keys("down enter");
+    w.frames(2);
+    assert!(w.read(|m| m.gate.is_some() && m.rss_open));
+    w.keys("escape");
+    w.frames(2);
+    assert!(w.read(|m| m.gate.is_none() && m.rss_open), "the feeds are still there");
+    w.keys("shift-f10");
+    w.frames(3);
+    assert!(w.drawn("rss-m-get-now"));
+    w.keys("escape");
+    assert!(w.read(|m| m.rss_open));
+}
+
+/// What was under a feed all the time is in its menu: renaming with the keys, not checking it,
+/// its address, removing it after a question.
+#[gpui_kit::test]
+fn a_feed_has_a_menu(cx: &mut TestAppContext) {
+    let mut w = feeds(cx);
+    // A folder first, then its feed: the demo's order.
+    right(&mut w, "rss-f-0");
+    for id in ["rss-m-now", "rss-m-ren", "rss-m-url", "rss-m-on", "rss-m-del"] {
+        assert!(w.drawn(id), "{id}");
+    }
+    w.click_at("rss-m-url");
+    w.frames(2);
+    let b = w.box_in_focus().expect("the address is in a box");
+    assert!(b.value(&mut w.cx).starts_with("https://distrowatch.com"));
+    w.keys("escape");
+    assert!(w.read(|m| m.rss_open), "Esc gives up the address, not the window");
+    right(&mut w, "rss-f-0");
+    w.click_at("rss-m-del");
+    w.frames(2);
+    assert!(w.drawn("rss-ask-remove"));
+}
+
+/// The box for a new feed takes the copied address of one, and nothing else that was copied.
+#[gpui_kit::test]
+fn a_copied_feed_address_is_in_the_box(cx: &mut TestAppContext) {
+    let mut w = feeds(cx);
+    for (copied, inside) in [
+        ("https://example.org/new.rss", "https://example.org/new.rss"),
+        ("https://example.org/a-page", ""),
+        ("my password", ""),
+    ] {
+        w.clip(copied);
+        w.click_at("rss-add-open");
+        w.frames(2);
+        let b = w.box_in_focus().expect("the box has the caret");
+        assert_eq!(b.value(&mut w.cx), inside, "{copied}");
+        w.keys("escape");
+        w.frames(2);
+        assert!(w.drawn("rss-add-open") && w.read(|m| m.rss_open));
+    }
+}

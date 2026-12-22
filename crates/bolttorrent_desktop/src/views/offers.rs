@@ -10,7 +10,7 @@ use gpui_kit::{
 
 use crate::{
     api::Torrent,
-    i18n::L,
+    i18n::{L, Lang, lang},
     theme::{self, KeyStop as _, Palette, glyph},
     views::{
         dialogs::{glyph_el, press_shade, tip},
@@ -97,11 +97,18 @@ pub enum Take<'a> {
     Here(&'a Torrent),
     /// It was downloaded once and is not in the list any more.
     Again,
+    /// There is only a web page to go to.
+    Page,
 }
 
 /// The room the button needs with the longest of its words, at the text size in use.
 pub fn take_width() -> f32 {
-    (150. * theme::fs(12.).as_f32() / 12.).round()
+    // "Downloading · 100 %", «Скачать снова».
+    let w = match lang() {
+        Lang::En => 156.,
+        Lang::Ru => 140.,
+    };
+    (w * theme::fs(12.).as_f32() / 12.).round()
 }
 
 /// The button of a row, at its right end. At rest it is its icon alone; `lit` it has its words and
@@ -129,13 +136,22 @@ pub fn take(id: impl Into<SharedString>, what: Take, title: &str, lit: bool, p: 
             l2(format!("Show {} in the list", t.name), format!("Показать в списке: {}", t.name)),
         ),
         Take::Again => (
-            glyph::CHECK,
-            L("Had before", "Уже скачано").to_owned(),
-            l2(format!("Download {title} again"), format!("Скачать {title} ещё раз")),
+            if lit { glyph::DOWNLOAD } else { glyph::CHECK },
+            if lit { L("Download again", "Скачать снова") } else { L("Downloaded", "Скачано") }.to_owned(),
+            l2(format!("Download {title} again"), format!("Скачать снова: {title}")),
+        ),
+        Take::Page => (
+            glyph::OPEN,
+            L("Open page", "Открыть").to_owned(),
+            L(
+                "The feed seems to give a web page here, not a torrent: it opens in your browser",
+                "Похоже, лента даёт здесь веб-страницу, а не торрент: она откроется в браузере",
+            )
+            .to_owned(),
         ),
     };
     // Said without the pointer too: what is here already, what is on its way.
-    let speaks = lit || !matches!(what, Take::Get);
+    let speaks = lit || !matches!(what, Take::Get | Take::Page);
     let (bg, fg) = match (lit && !here && !busy, p.dark) {
         (true, true) => (Some(p.k.opacity(0.15)), p.k),
         (true, false) => (Some(theme::mix(p.k, gpui_kit::white(), 0.13)), theme::mix(p.k, gpui_kit::black(), 0.75)),

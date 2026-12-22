@@ -29,6 +29,9 @@ items into the signed update file. -->
   Shift+F10 or the right button opens a menu, Ctrl+F goes back to the box.
 - The add dialog opens over Search and RSS and gives them back: look at the files, change your mind, and the results
   are still there.
+- The RSS window is for reading: feeds take one line each with the number of new items, and what you can do with a
+  feed is in its menu. Items look and work as in Search, with a filter by name.
+- A feed that moved or got a new key no longer has to be added again: “Change the address…” keeps its items and rules.
 
 ### Fixed
 

@@ -4986,6 +4986,18 @@ impl Backend for DemoBackend {
         })
     }
 
+    fn rss_set_feed_url(&self, id: &str, url: String) -> Call<()> {
+        self.now(|s| {
+            if let Some(f) = s.feeds.iter_mut().find(|x| x.id == id) {
+                f.url = url;
+                f.error = None;
+                f.fails = 0;
+            }
+            s.rss_changed();
+            Ok(())
+        })
+    }
+
     fn rss_refresh(&self, _id: Option<String>) -> Call<()> {
         self.later(700, |s| {
             let now = s.now;

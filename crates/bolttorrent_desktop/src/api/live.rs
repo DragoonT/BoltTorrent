@@ -709,6 +709,11 @@ impl Backend for LiveBackend {
         self.call(async move |s| s.rss_set_feed(&id, Some(name), enabled))
     }
 
+    fn rss_set_feed_url(&self, id: &str, url: String) -> Call<()> {
+        let id = id.to_owned();
+        self.call(async move |s| s.rss_set_feed_url(&id, &url))
+    }
+
     fn rss_refresh(&self, id: Option<String>) -> Call<()> {
         self.call(async move |s| s.rss_refresh(id).await)
     }

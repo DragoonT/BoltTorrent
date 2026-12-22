@@ -47,11 +47,12 @@ impl SearchView {
         // size. The names take the rest.
         let s = text_scale();
         let (w_size, w_seed, w_date) = (84. * s, 72. * s, 92. * s);
-        let w_act = offers::take_width() + 30.;
+        let w_take = offers::take_width() + 8.;
         const W_FROM: f32 = 150.;
         // Too little left for the names (960 px, larger text): from where and when go under the
         // name instead of having columns of their own.
-        let narrow = body_w - (w_size + w_seed + w_date + w_act + W_FROM) < 300.;
+        let narrow = body_w - (w_size + w_seed + w_date + w_take + 30. + W_FROM) < 300.;
+        let w_act = if narrow { w_take } else { w_take + 30. };
         let now = unix_now();
         let head = self.head(w_size, w_seed, W_FROM, w_date, w_act, narrow, p, cx);
 
@@ -141,7 +142,7 @@ impl SearchView {
             let take = offers::take(format!("sx-dl-{i}"), what, &r.title, lit, p)
                 .when(!fetching, |b| b.on_click(cx.listener(move |this, _, _, cx| this.act_on(k, false, cx))));
             // A source's own words: only a web page is opened.
-            let page = r.info_url.clone().filter(|u| lit && is_web(u)).map(|url| {
+            let page = r.info_url.clone().filter(|u| lit && !narrow && is_web(u)).map(|url| {
                 ibtn(("sx-page", i), glyph::OPEN, 28., L("Open its page", "Открыть страницу раздачи"), false, p)
                     .on_click(move |_, _, cx| open_web(&url, cx))
             });

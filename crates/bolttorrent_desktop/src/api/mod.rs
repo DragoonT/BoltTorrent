@@ -265,6 +265,8 @@ pub trait Backend: Send + Sync + 'static {
     fn rss_add_feed(&self, url: String, name: Option<String>) -> Call<String>;
     fn rss_remove_feed(&self, id: &str) -> Call<()>;
     fn rss_set_feed(&self, id: &str, name: String, enabled: bool) -> Call<()>;
+    /// Another address for a feed; it keeps its articles and what was downloaded from it.
+    fn rss_set_feed_url(&self, id: &str, url: String) -> Call<()>;
     fn rss_refresh(&self, id: Option<String>) -> Call<()>;
     fn rss_items(&self, feed_id: Option<String>) -> Call<Vec<RssItem>>;
     fn rss_rules(&self) -> Call<Vec<RssRule>>;
