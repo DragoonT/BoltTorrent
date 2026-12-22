@@ -47,7 +47,14 @@ cargo test -p bolttorrent-core -p bolttorrent-services -p bolttorrent-desktop -p
 cargo clippy --release --all-targets -- -D warnings
 ```
 
-Both must pass; CI runs the same on Windows, and on a Mac without the three crates of Windows alone. Code for
+On a Mac, without the three crates of Windows alone:
+
+```sh
+cargo test --workspace --exclude bolttorrent --exclude bolttorrent-setup --exclude bolttorrent-winint
+cargo clippy --release --workspace --exclude bolttorrent --exclude bolttorrent-setup --exclude bolttorrent-winint --all-targets -- -D warnings
+```
+
+Both must pass on the system you have; CI runs them on Windows and on a Mac. Code for
 one system stands behind `cfg` (`sys/mac.rs`, `shell/mac.rs`, `chrome.rs`); shortcuts are written as on Windows
 and become the Mac's in `keys.rs`, words that differ there stand in `mac_texts.rs`. Tests never open a window on screen and never
 touch your clipboard: the window's tests run on GPUI's headless test platform.
@@ -73,7 +80,8 @@ The script rejects missing or blank pictures. Inspect the text and spacing in th
 
 ## What happens to your pull request
 
-The maintainer marks it within a few days and reviews it, sometimes with a few commits on top of yours.
+GitHub asks the maintainer for a review as soon as you open it. That usually takes less than a week, and
+sometimes adds a few commits on top of yours.
 BoltTorrent's history on GitHub is made from the maintainer's working repository: the same commits, with a few
 private files left out. Your commits go into it with your name, your dates and your messages. They get there
 through that repository, not through a merge on GitHub, so a pull request is closed rather than merged when its
