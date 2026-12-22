@@ -188,11 +188,13 @@ A link to a file that is not a torrent (`.zip`, `.mp4`, an installer) downloads 
   | `state:`, `progress:`, `down:`, `up:` | by state, progress and speed |
   | `-word` | without this word; the minus works before a condition too |
 
-- Rows or a table, the columns you choose, and a second column to sort by. Tablo's table is grouped by state; in Classic
+- Rows or a table, a click apart over Tablo's list, the columns you choose, and a second column to sort by. Tablo's table is grouped by state; in Classic
   you choose: status, category, tracker, folder or day added
 - Rows keep their places while the pointer moves over the list
 - Select several torrents: the details sum them up, and the commands act on all of them
 - Type the beginning of a name to go to that torrent
+- Pause, start and check answer at once, also while the engine is busy: the row says “Pausing…”, “Starting…” or “Will be
+  checked”, and what has not begun can be taken back
 - **Pause all** stops everything, and **Resume all** starts only what it stopped. The whole session can be paused too, and
   BoltTorrent can start with everything paused
 - Copy the name, info hash v1 and v2, magnet link, comment or path
@@ -315,6 +317,7 @@ Besides the peers and trackers of your torrents:
   brought. Ctrl+H folds them into one line
 - A mini window that stays on top, with downloads and uploads. It can pause everything
 - A tray icon, start with Windows, start minimized, speeds in the title bar
+- `.torrent` files have an icon of their own, on Windows and on a Mac
 - A command palette (Ctrl+P) finds commands and settings, also by words such as “port closed”
 - [Updates itself](INSTALL.md#updates) with signed releases, or only tells you, or never checks
 

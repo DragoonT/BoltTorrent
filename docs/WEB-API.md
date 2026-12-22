@@ -75,9 +75,14 @@ In `torrents/info` and `sync/maindata`, beside qBittorrent's own:
 | `tracker_msg` | a warning from a working tracker or, if all failed, the first error |
 | `bolttorrent_kind` | `air` for a torrent seeded through the VPN, `intake` for any other |
 | `bolttorrent_waits` | what a torrent in the state `checkingResumeData` waits for: `load` (the list is being opened) or `check` |
+| `bolttorrent_asked` | what was asked of it and has not begun yet: `stop`, `start` or `recheck`, otherwise null |
 | `bolttorrent_check_paused` | its check was paused midway and starts over when it is resumed |
 | `bolttorrent_unchecked` | bytes of a running download that are on the disk and not checked yet |
 | `bolttorrent_unchecked_progress` | how far that check is, from 0 to 1; null while it waits |
+
+`torrents/stop`, `start`, `recheck`, `setForceStart` and `setComplete` answer within a second, also while the engine is busy with a long
+check or a big list. What it has not come to yet stands in `bolttorrent_asked`; `state` stays the true one. A refusal that comes
+later goes to the log.
 
 `stop_reason` is one word, and empty for a torrent that is not stopped:
 
