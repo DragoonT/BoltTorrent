@@ -1992,8 +1992,10 @@ pub fn and_air(air: bool, hint: &str, more: &str) -> String {
     if hint.is_empty() {
         return more.to_owned();
     }
-    let stop = if hint.ends_with(['.', '!', '?']) { "" } else { "." };
-    format!("{hint}{stop} {more}")
+    let ended = hint.ends_with(['.', '!', '?', '。', '！', '？']);
+    let stop = crate::i18n::stop();
+    let between = if ended { stop.trim_start_matches(crate::i18n::STOPS) } else { stop };
+    format!("{hint}{between}{more}")
 }
 
 /// An on/off setting: the switch on the right, the whole row is the button (attach

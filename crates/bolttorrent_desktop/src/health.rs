@@ -356,7 +356,7 @@ fn verdict(f: &Facts) -> Verdict {
             return say(
                 Level::Red,
                 L("Air is stopped: the adapter is gone", "Эфир стоит: адаптера нет").to_owned(),
-                format!("{reason}{lasts}. {then}"),
+                format!("{reason}{lasts}{stop}{then}", stop = crate::i18n::stop()),
             );
         }
         Link::Up { .. } => {}

@@ -45,7 +45,6 @@ pub const MEANINGS: &[(&str, &str, &str)] = &[
     ("waiting to load", "ещё не открыты", "of several torrents"),
     ("Waiting to load", "Ещё не открыты", "of several torrents"),
     (" as {than}", ", сколько {than}", "follows “as much”: as much as in March"),
-    ("steady", "без изменений", "a figure that neither grows nor falls"),
     ("torrent", "раздачи", "after a word that takes another case: of 3 torrents, for 3 torrents"),
     ("torrent", "раздачу", "the object of an action: remove 3 torrents"),
     ("download", "загрузку", "the object of an action: remove 3 downloads"),
