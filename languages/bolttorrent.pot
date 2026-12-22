@@ -787,6 +787,7 @@ msgstr ""
 
 #. Russian: Категория
 #: crates/bolttorrent_desktop/src/views/classic/labels.rs
+#: crates/bolttorrent_desktop/src/views/details/direct.rs
 #: crates/bolttorrent_desktop/src/views/details/many.rs
 #: crates/bolttorrent_desktop/src/views/details/options.rs
 #: crates/bolttorrent_desktop/src/views/details/pane.rs
@@ -811,6 +812,7 @@ msgstr ""
 
 #. Russian: Метки
 #: crates/bolttorrent_desktop/src/views/classic/labels.rs
+#: crates/bolttorrent_desktop/src/views/details/direct.rs
 #: crates/bolttorrent_desktop/src/views/details/many.rs
 #: crates/bolttorrent_desktop/src/views/details/options.rs
 #: crates/bolttorrent_desktop/src/views/details/pane.rs
@@ -1553,6 +1555,7 @@ msgstr ""
 
 #. Russian: Скорость
 #: crates/bolttorrent_desktop/src/views/classic/strip.rs
+#: crates/bolttorrent_desktop/src/views/details/direct.rs
 #: crates/bolttorrent_desktop/src/views/details/options.rs
 #: crates/bolttorrent_desktop/src/views/details/pane.rs
 #: crates/bolttorrent_desktop/src/model.rs
@@ -1680,6 +1683,7 @@ msgstr ""
 #: crates/bolttorrent_desktop/src/views/list/menu.rs
 #: crates/bolttorrent_desktop/src/views/list/row.rs
 #: crates/bolttorrent_desktop/src/views/list/table.rs
+#: crates/bolttorrent_desktop/src/views/details/direct.rs
 #: crates/bolttorrent_desktop/src/views/details/panel.rs
 #: crates/bolttorrent_desktop/src/views/fixes.rs
 #: crates/bolttorrent_desktop/src/views/palette.rs
@@ -2395,6 +2399,7 @@ msgstr ""
 
 #. Russian: Ссылка
 #: crates/bolttorrent_desktop/src/views/classic/toolbar.rs
+#: crates/bolttorrent_desktop/src/views/details/direct.rs
 #: crates/bolttorrent_desktop/src/views/details/panel.rs
 msgid "Link"
 msgstr ""
@@ -2719,6 +2724,7 @@ msgstr ""
 
 #. Russian: Не удалось открыть папку
 #: crates/bolttorrent_desktop/src/views/list/actions.rs
+#: crates/bolttorrent_desktop/src/views/details/direct.rs
 #: crates/bolttorrent_desktop/src/views/details/pane.rs
 #: crates/bolttorrent_desktop/src/views/details/panel.rs
 #: crates/bolttorrent_desktop/src/views/dialogs/create.rs
@@ -2741,6 +2747,12 @@ msgstr ""
 #. Russian: Не удалось сдвинуть в очереди
 #: crates/bolttorrent_desktop/src/views/list/actions.rs
 msgid "Couldn't move it in the queue"
+msgstr ""
+
+#. Russian: «{name}» скачан по ссылке. Эта команда только для торрентов.
+#: crates/bolttorrent_desktop/src/views/list/actions.rs
+#, python-brace-format
+msgid "“{name}” came from a link. This command is only for torrents."
 msgstr ""
 
 #. Russian: Не удалось поднять проверку
@@ -2864,6 +2876,18 @@ msgstr ""
 #. Russian: Скопировано magnet-ссылок
 #: crates/bolttorrent_desktop/src/views/list/actions.rs
 msgid "Magnet links copied"
+msgstr ""
+
+#. Russian: Ссылка скопирована
+#: crates/bolttorrent_desktop/src/views/list/actions.rs
+#: crates/bolttorrent_desktop/src/views/rss/items.rs
+#: crates/bolttorrent_desktop/src/views/search/table.rs
+msgid "Link copied"
+msgstr ""
+
+#. Russian: Скопировано ссылок
+#: crates/bolttorrent_desktop/src/views/list/actions.rs
+msgid "Links copied"
 msgstr ""
 
 #. Russian: Не удалось получить magnet-ссылку
@@ -3099,6 +3123,57 @@ msgstr ""
 msgid "Seed files"
 msgstr ""
 
+#. Russian: Пробел
+#: crates/bolttorrent_desktop/src/views/list/menu.rs
+#: crates/bolttorrent_desktop/src/views/keys_card.rs
+#: crates/bolttorrent_desktop/src/views/palette.rs
+#: crates/bolttorrent_desktop/src/views/settings/access.rs
+#: crates/bolttorrent_desktop/src/keys.rs
+msgctxt "the key on the keyboard"
+msgid "Space"
+msgstr ""
+
+#. Russian: Подробнее
+#. Russian: Подробности
+#: crates/bolttorrent_desktop/src/views/list/menu.rs
+#: crates/bolttorrent_desktop/src/views/popout.rs
+#: crates/bolttorrent_desktop/src/views/remote/menu.rs
+msgid "Details"
+msgstr ""
+
+#. Russian: Категория и метки…
+#: crates/bolttorrent_desktop/src/views/list/menu.rs
+msgid "Category and tags…"
+msgstr ""
+
+#. Russian: Переименовать в списке…
+#: crates/bolttorrent_desktop/src/views/list/menu.rs
+msgid "Rename in the list…"
+msgstr ""
+
+#. Russian: Скопировать ссылку
+#: crates/bolttorrent_desktop/src/views/list/menu.rs
+#: crates/bolttorrent_desktop/src/views/details/comment.rs
+#: crates/bolttorrent_desktop/src/views/details/direct.rs
+#: crates/bolttorrent_desktop/src/views/rss/items.rs
+#: crates/bolttorrent_desktop/src/views/search/table.rs
+msgid "Copy link"
+msgstr ""
+
+#. Russian: Скопировать название
+#: crates/bolttorrent_desktop/src/views/list/menu.rs
+#: crates/bolttorrent_desktop/src/views/palette.rs
+#: crates/bolttorrent_desktop/src/views/rss/items.rs
+#: crates/bolttorrent_desktop/src/views/search/table.rs
+msgid "Copy name"
+msgstr ""
+
+#. Russian: Скопировать путь
+#: crates/bolttorrent_desktop/src/views/list/menu.rs
+#: crates/bolttorrent_desktop/src/views/details/panel.rs
+msgid "Copy the path"
+msgstr ""
+
 #. Russian: Качать по порядку
 #: crates/bolttorrent_desktop/src/views/list/menu.rs
 #: crates/bolttorrent_desktop/src/views/remote/add.rs
@@ -3154,8 +3229,10 @@ msgid "All categories"
 msgstr ""
 
 #. Russian: Попробовать ещё раз
+#. Russian: Ещё раз
 #. Russian: Повторить
 #: crates/bolttorrent_desktop/src/views/list/menu.rs
+#: crates/bolttorrent_desktop/src/views/details/mod.rs
 #: crates/bolttorrent_desktop/src/views/rss/items.rs
 #: crates/bolttorrent_desktop/src/views/rss/matches.rs
 #: crates/bolttorrent_desktop/src/views/search/draw.rs
@@ -3194,24 +3271,6 @@ msgstr ""
 #: crates/bolttorrent_desktop/src/views/list/menu.rs
 #: crates/bolttorrent_desktop/src/views/palette.rs
 msgid "Details in a separate window"
-msgstr ""
-
-#. Russian: Пробел
-#: crates/bolttorrent_desktop/src/views/list/menu.rs
-#: crates/bolttorrent_desktop/src/views/keys_card.rs
-#: crates/bolttorrent_desktop/src/views/palette.rs
-#: crates/bolttorrent_desktop/src/views/settings/access.rs
-#: crates/bolttorrent_desktop/src/keys.rs
-msgctxt "the key on the keyboard"
-msgid "Space"
-msgstr ""
-
-#. Russian: Подробнее
-#. Russian: Подробности
-#: crates/bolttorrent_desktop/src/views/list/menu.rs
-#: crates/bolttorrent_desktop/src/views/popout.rs
-#: crates/bolttorrent_desktop/src/views/remote/menu.rs
-msgid "Details"
 msgstr ""
 
 #. Russian: Убрать из Эфира…
@@ -3636,6 +3695,11 @@ msgstr ""
 msgid "By state and queue"
 msgstr ""
 
+#. Russian: Скачанные файлы
+#: crates/bolttorrent_desktop/src/views/list/sort.rs
+msgid "Downloaded files"
+msgstr ""
+
 #. Russian: Ждут сеть
 #: crates/bolttorrent_desktop/src/views/list/sort.rs
 msgid "Waiting for network"
@@ -3647,6 +3711,12 @@ msgstr ""
 #: crates/bolttorrent_desktop/src/views/dialogs/logs.rs
 #: crates/bolttorrent_desktop/src/present.rs
 msgid "error"
+msgstr ""
+
+#. Russian: снова через {time}
+#: crates/bolttorrent_desktop/src/views/list/table.rs
+#, python-brace-format
+msgid "again in {time}"
 msgstr ""
 
 #. Russian: ждёт пиров
@@ -3695,9 +3765,10 @@ msgid "Done"
 msgstr ""
 
 #. Russian: Добавлена
-#. Russian: Добавлено
 #. Russian: Добавлен
+#. Russian: Добавлено
 #: crates/bolttorrent_desktop/src/views/list/table.rs
+#: crates/bolttorrent_desktop/src/views/details/direct.rs
 #: crates/bolttorrent_desktop/src/views/details/journal.rs
 #: crates/bolttorrent_desktop/src/views/details/pane.rs
 #: crates/bolttorrent_desktop/src/views/details/panel.rs
@@ -5209,13 +5280,6 @@ msgstr ""
 msgid "Open link"
 msgstr ""
 
-#. Russian: Скопировать ссылку
-#: crates/bolttorrent_desktop/src/views/details/comment.rs
-#: crates/bolttorrent_desktop/src/views/rss/items.rs
-#: crates/bolttorrent_desktop/src/views/search/table.rs
-msgid "Copy link"
-msgstr ""
-
 #. Russian: Скопировано: {u}
 #: crates/bolttorrent_desktop/src/views/details/comment.rs
 #, python-brace-format
@@ -5398,6 +5462,72 @@ msgstr[1] ""
 #: crates/bolttorrent_desktop/src/views/details/delete_files.rs
 #, python-brace-format
 msgid "{what} ({size}) {stay} on the disk"
+msgstr ""
+
+#. Russian: сервер не умеет: после паузы начнётся заново
+#: crates/bolttorrent_desktop/src/views/details/direct.rs
+msgid "this server can't: after a pause it starts over"
+msgstr ""
+
+#. Russian: Откуда
+#: crates/bolttorrent_desktop/src/views/details/direct.rs
+#: crates/bolttorrent_desktop/src/views/rss/rule_editor.rs
+#: crates/bolttorrent_desktop/src/views/search/table.rs
+msgid "From"
+msgstr ""
+
+#. Russian: Докачка
+#: crates/bolttorrent_desktop/src/views/details/direct.rs
+msgid "Resuming"
+msgstr ""
+
+#. Russian: Скачан
+#. Russian: Скачано
+#. Russian: Скачана
+#: crates/bolttorrent_desktop/src/views/details/direct.rs
+#: crates/bolttorrent_desktop/src/views/details/journal.rs
+#: crates/bolttorrent_desktop/src/views/details/pane.rs
+#: crates/bolttorrent_desktop/src/views/details/panel.rs
+#: crates/bolttorrent_desktop/src/views/offers.rs
+#: crates/bolttorrent_desktop/src/stops.rs
+#: crates/bolttorrent_desktop/src/present.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "Downloaded"
+msgstr ""
+
+#. Russian: Осталось
+#. Russian: Осталось времени
+#: crates/bolttorrent_desktop/src/views/details/direct.rs
+#: crates/bolttorrent_desktop/src/views/details/pane.rs
+#: crates/bolttorrent_desktop/src/views/remote/details.rs
+#: crates/bolttorrent_desktop/src/layout.rs
+msgid "Time left"
+msgstr ""
+
+#. Russian: Папка
+#: crates/bolttorrent_desktop/src/views/details/direct.rs
+#: crates/bolttorrent_desktop/src/views/details/pane.rs
+#: crates/bolttorrent_desktop/src/views/details/panel.rs
+#: crates/bolttorrent_desktop/src/views/settings/webui.rs
+#: crates/bolttorrent_desktop/src/layout.rs
+#: crates/bolttorrent_setup/src/ui/screens/welcome.rs
+msgid "Folder"
+msgstr ""
+
+#. Russian: Прогресс
+#. Russian: Готово
+#: crates/bolttorrent_desktop/src/views/details/direct.rs
+#: crates/bolttorrent_desktop/src/views/details/pane.rs
+#: crates/bolttorrent_desktop/src/views/remote/list.rs
+#: crates/bolttorrent_desktop/src/views/settings/preview.rs
+#: crates/bolttorrent_desktop/src/layout.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "Progress"
+msgstr ""
+
+#. Russian: Этот файл скачан по ссылке. У него нет трекеров, пиров и кусков.
+#: crates/bolttorrent_desktop/src/views/details/direct.rs
+msgid "This file came from a link. It has no trackers, peers or pieces."
 msgstr ""
 
 #. Russian: Высокий
@@ -5654,17 +5784,6 @@ msgstr ""
 #: crates/bolttorrent_desktop/src/views/details/journal.rs
 #: crates/bolttorrent_desktop/src/present.rs
 msgid "The adapter is back"
-msgstr ""
-
-#. Russian: Скачана
-#. Russian: Скачано
-#: crates/bolttorrent_desktop/src/views/details/journal.rs
-#: crates/bolttorrent_desktop/src/views/details/pane.rs
-#: crates/bolttorrent_desktop/src/views/details/panel.rs
-#: crates/bolttorrent_desktop/src/views/offers.rs
-#: crates/bolttorrent_desktop/src/present.rs
-#: crates/bolttorrent_services/src/webui/assets/words.json
-msgid "Downloaded"
 msgstr ""
 
 #. Russian: Очистить журнал раздачи…
@@ -6481,14 +6600,6 @@ msgstr ""
 msgid "in {d}"
 msgstr ""
 
-#. Russian: Осталось
-#. Russian: Осталось времени
-#: crates/bolttorrent_desktop/src/views/details/pane.rs
-#: crates/bolttorrent_desktop/src/views/remote/details.rs
-#: crates/bolttorrent_desktop/src/layout.rs
-msgid "Time left"
-msgstr ""
-
 #. Russian: Отдано
 #: crates/bolttorrent_desktop/src/views/details/pane.rs
 #: crates/bolttorrent_services/src/webui/assets/words.json
@@ -6528,15 +6639,6 @@ msgstr ""
 #: crates/bolttorrent_desktop/src/views/details/pane.rs
 #: crates/bolttorrent_desktop/src/views/remote/details.rs
 msgid "Next announce"
-msgstr ""
-
-#. Russian: Папка
-#: crates/bolttorrent_desktop/src/views/details/pane.rs
-#: crates/bolttorrent_desktop/src/views/details/panel.rs
-#: crates/bolttorrent_desktop/src/views/settings/webui.rs
-#: crates/bolttorrent_desktop/src/layout.rs
-#: crates/bolttorrent_setup/src/ui/screens/welcome.rs
-msgid "Folder"
 msgstr ""
 
 #. Russian: {folder} — нажмите, чтобы открыть
@@ -6687,16 +6789,6 @@ msgstr ""
 msgid "Flags"
 msgstr ""
 
-#. Russian: Прогресс
-#. Russian: Готово
-#: crates/bolttorrent_desktop/src/views/details/pane.rs
-#: crates/bolttorrent_desktop/src/views/remote/list.rs
-#: crates/bolttorrent_desktop/src/views/settings/preview.rs
-#: crates/bolttorrent_desktop/src/layout.rs
-#: crates/bolttorrent_services/src/webui/assets/words.json
-msgid "Progress"
-msgstr ""
-
 #. Russian: Приём
 #: crates/bolttorrent_desktop/src/views/details/pane.rs
 #: crates/bolttorrent_desktop/src/views/remote/list.rs
@@ -6823,6 +6915,12 @@ msgstr ""
 msgid "Not sharing"
 msgstr ""
 
+#. Russian: Связь прервалась
+#: crates/bolttorrent_desktop/src/views/details/panel.rs
+#: crates/bolttorrent_desktop/src/engine_ru.rs
+msgid "The connection broke"
+msgstr ""
+
 #. Russian: Проверка файлов
 #. Russian: Идёт проверка файлов
 #: crates/bolttorrent_desktop/src/views/details/panel.rs
@@ -6898,6 +6996,13 @@ msgstr ""
 #: crates/bolttorrent_desktop/src/views/details/panel.rs
 #, python-brace-format
 msgid "of {size}"
+msgstr ""
+
+#. Russian: скачано
+#. Russian: пока
+#: crates/bolttorrent_desktop/src/views/details/panel.rs
+#: crates/bolttorrent_desktop/src/views/stats/month.rs
+msgid "so far"
 msgstr ""
 
 #. Russian: Открыть в отдельном окне
@@ -7096,11 +7201,6 @@ msgstr ""
 #. Russian: Показать файлы
 #: crates/bolttorrent_desktop/src/views/details/panel.rs
 msgid "Show the files"
-msgstr ""
-
-#. Russian: Скопировать путь
-#: crates/bolttorrent_desktop/src/views/details/panel.rs
-msgid "Copy the path"
 msgstr ""
 
 #. Russian: Где лежит
@@ -8460,6 +8560,11 @@ msgstr ""
 msgid "No such files"
 msgstr ""
 
+#. Russian: размер неизвестен
+#: crates/bolttorrent_desktop/src/views/dialogs/gate/files.rs
+msgid "size unknown"
+msgstr ""
+
 #. Russian:  · закрытый трекер
 #: crates/bolttorrent_desktop/src/views/dialogs/gate/files.rs
 msgid " · private tracker"
@@ -8812,9 +8917,9 @@ msgstr ""
 msgid "The name is too long: 255 characters at most"
 msgstr ""
 
-#. Russian: это страница, а не торрент
+#. Russian: это страница, а не файл
 #: crates/bolttorrent_desktop/src/views/dialogs/gate/several.rs
-msgid "a web page, not a torrent"
+msgid "a web page, not a file"
 msgstr ""
 
 #. Russian: смотрим, что там…
@@ -8917,9 +9022,9 @@ msgstr ""
 msgid "Pick files"
 msgstr ""
 
-#. Russian: magnet:?… или https://….torrent
+#. Russian: magnet:?… или ссылка https://
 #: crates/bolttorrent_desktop/src/views/dialogs/gate.rs
-msgid "magnet:?… or https://….torrent"
+msgid "magnet:?… or any https:// link"
 msgstr ""
 
 #. Russian: часть имени, *.mkv или /regex/
@@ -9311,9 +9416,9 @@ msgstr ""
 msgid "Health of Air · VPN seeding"
 msgstr ""
 
-#. Russian: Это страница, а не торрент. Скопируйте на ней ссылку на .torrent или magnet.
+#. Russian: Это страница. Скопируйте на ней ссылку на сам файл, .torrent или magnet.
 #: crates/bolttorrent_desktop/src/views/dialogs/links.rs
-msgid "This is a web page, not a torrent. Copy the .torrent or magnet link from it."
+msgid "This is a web page. Copy the link to the file, the .torrent or the magnet from it."
 msgstr ""
 
 #. Russian: Открыть страницу
@@ -11418,6 +11523,11 @@ msgstr ""
 msgid "Remove the tracker"
 msgstr ""
 
+#. Russian: не удалось скачать
+#: crates/bolttorrent_desktop/src/views/fixes.rs
+msgid "couldn't be downloaded"
+msgstr ""
+
 #. Russian: файлов нет на месте
 #: crates/bolttorrent_desktop/src/views/fixes.rs
 msgid "the files are missing"
@@ -12378,13 +12488,6 @@ msgstr ""
 #. Russian: Переименовать раздачу…
 #: crates/bolttorrent_desktop/src/views/palette.rs
 msgid "Rename the torrent…"
-msgstr ""
-
-#. Russian: Скопировать название
-#: crates/bolttorrent_desktop/src/views/palette.rs
-#: crates/bolttorrent_desktop/src/views/rss/items.rs
-#: crates/bolttorrent_desktop/src/views/search/table.rs
-msgid "Copy name"
 msgstr ""
 
 #. Russian: Скопировать хеш
@@ -14012,12 +14115,6 @@ msgstr ""
 msgid "Download {name}"
 msgstr ""
 
-#. Russian: Ссылка скопирована
-#: crates/bolttorrent_desktop/src/views/rss/items.rs
-#: crates/bolttorrent_desktop/src/views/search/table.rs
-msgid "Link copied"
-msgstr ""
-
 #. Russian: Отметить прочитанной
 #: crates/bolttorrent_desktop/src/views/rss/items.rs
 msgid "Mark as read"
@@ -14281,12 +14378,6 @@ msgstr ""
 #. Russian: Сначала добавьте ленту
 #: crates/bolttorrent_desktop/src/views/rss/rule_editor.rs
 msgid "Add a feed first"
-msgstr ""
-
-#. Russian: Откуда
-#: crates/bolttorrent_desktop/src/views/rss/rule_editor.rs
-#: crates/bolttorrent_desktop/src/views/search/table.rs
-msgid "From"
 msgstr ""
 
 #. Russian: Правилу нужна хотя бы одна лента; для всех — «Все ленты»
@@ -20908,7 +20999,9 @@ msgid "↓ 1.0 MB/s"
 msgstr ""
 
 #. Russian: скачано
+#. Russian: скачан
 #: crates/bolttorrent_desktop/src/views/settings/preview.rs
+#: crates/bolttorrent_desktop/src/stops.rs
 #: crates/bolttorrent_desktop/src/present.rs
 msgid "downloaded"
 msgstr ""
@@ -23486,11 +23579,6 @@ msgstr ""
 msgid "not counted by torrent that month"
 msgstr ""
 
-#. Russian: пока
-#: crates/bolttorrent_desktop/src/views/stats/month.rs
-msgid "so far"
-msgstr ""
-
 #. Russian: Картинка
 #: crates/bolttorrent_desktop/src/views/stats/month.rs
 msgid "Picture"
@@ -25629,6 +25717,12 @@ msgstr ""
 msgid "limit reached"
 msgstr ""
 
+#. Russian: начнётся заново
+#: crates/bolttorrent_desktop/src/stops.rs
+#: crates/bolttorrent_desktop/src/present.rs
+msgid "starts over when resumed"
+msgstr ""
+
 #. Russian: трекерам не сообщает
 #: crates/bolttorrent_desktop/src/stops.rs
 msgid "not announced to the trackers"
@@ -25682,6 +25776,11 @@ msgstr ""
 #. Russian: Раздача дошла до своего предела и остановлена.
 #: crates/bolttorrent_desktop/src/stops.rs
 msgid "Seeding stopped at its share limit."
+msgstr ""
+
+#. Russian: Файл лежит в своей папке.
+#: crates/bolttorrent_desktop/src/stops.rs
+msgid "The file is in its folder."
 msgstr ""
 
 #. Russian: предел с тех пор изменился
@@ -27369,6 +27468,98 @@ msgstr ""
 #: crates/bolttorrent_core/src/store/recovery.rs
 #, python-brace-format
 msgid "The torrent list could not be loaded.\n\nBackup from {date}\n{count} torrents: {intake} on the regular network, {air} through the VPN.\n{comparison}\n\nData folder\n{dir}\n\nAny existing file will be kept as seeds.json.damaged-… in this folder. Previous engine settings, tasks and automatic actions will return.\n\nRestore this backup and start BoltTorrent?"
+msgstr ""
+
+#. Russian: На сервере больше нет этого файла (HTTP {})
+#: crates/bolttorrent_desktop/src/engine_ru.rs
+#, python-brace-format
+msgid "The server has no such file any more (HTTP {})"
+msgstr ""
+
+#. Russian: Сервер не отдаёт файл (HTTP {}). Возможно, ссылка устарела или нужен вход на сайт
+#: crates/bolttorrent_desktop/src/engine_ru.rs
+#, python-brace-format
+msgid "The server refused the file (HTTP {}). The link may have expired or need a sign-in"
+msgstr ""
+
+#. Russian: Сервер занят или неисправен (HTTP {})
+#: crates/bolttorrent_desktop/src/engine_ru.rs
+#, python-brace-format
+msgid "The server is busy or has a problem (HTTP {})"
+msgstr ""
+
+#. Russian: Сервер ответил кодом HTTP {}
+#: crates/bolttorrent_desktop/src/engine_ru.rs
+#, python-brace-format
+msgid "The server answered with HTTP status {}"
+msgstr ""
+
+#. Russian: По ссылке теперь открывается страница, а не файл. Возможно, ссылка устарела или нужен вход на сайт
+#: crates/bolttorrent_desktop/src/engine_ru.rs
+msgid "The link opens a web page now, not the file. It may have expired or need a sign-in"
+msgstr ""
+
+#. Russian: На диске не хватает места для файла
+#: crates/bolttorrent_desktop/src/engine_ru.rs
+msgid "Not enough space on the disk for the file"
+msgstr ""
+
+#. Russian: Сервер не ответил за минуту
+#: crates/bolttorrent_desktop/src/engine_ru.rs
+msgid "The server did not answer within 60 seconds"
+msgstr ""
+
+#. Russian: Сервер минуту ничего не присылал
+#: crates/bolttorrent_desktop/src/engine_ru.rs
+msgid "The server sent nothing for 60 seconds"
+msgstr ""
+
+#. Russian: Связь прервалась раньше, чем файл скачался
+#: crates/bolttorrent_desktop/src/engine_ru.rs
+msgid "The connection ended before the file did"
+msgstr ""
+
+#. Russian: Не удалось открыть ссылку
+#: crates/bolttorrent_desktop/src/engine_ru.rs
+msgid "Could not open the link"
+msgstr ""
+
+#. Russian: Не удалось дать файлу его имя в папке {}
+#: crates/bolttorrent_desktop/src/engine_ru.rs
+#, python-brace-format
+msgid "Could not give the file its name in {}"
+msgstr ""
+
+#. Russian: Эта загрузка уже есть в списке
+#: crates/bolttorrent_desktop/src/engine_ru.rs
+msgid "This download is already in the list"
+msgstr ""
+
+#. Russian: Выберите папку для загрузки
+#: crates/bolttorrent_desktop/src/engine_ru.rs
+msgid "Choose a folder for the download"
+msgstr ""
+
+#. Russian: Файл нельзя назвать «{}»
+#: crates/bolttorrent_desktop/src/engine_ru.rs
+#, python-brace-format
+msgid "\"{}\" cannot be a file's name"
+msgstr ""
+
+#. Russian: Файл уже на месте
+#: crates/bolttorrent_desktop/src/engine_ru.rs
+msgid "The file is there already"
+msgstr ""
+
+#. Russian: Убрано из списка, но {} остался
+#: crates/bolttorrent_desktop/src/engine_ru.rs
+#, python-brace-format
+msgid "Removed from the list, but {} stays"
+msgstr ""
+
+#. Russian: Это файл по ссылке, а не торрент: для него этого нет
+#: crates/bolttorrent_desktop/src/engine_ru.rs
+msgid "It came from a link and is no torrent, so this is not for it"
 msgstr ""
 
 #. Russian: Раздача стоит. Запустите её и обновите трекеры снова
@@ -29299,11 +29490,6 @@ msgstr ""
 msgid "in the line of checks"
 msgstr ""
 
-#. Russian: начнётся заново
-#: crates/bolttorrent_desktop/src/present.rs
-msgid "starts over when resumed"
-msgstr ""
-
 #. Russian: Проверяется файл
 #: crates/bolttorrent_desktop/src/present.rs
 msgid "Checking a file"
@@ -29370,6 +29556,41 @@ msgstr ""
 #. Russian: оригинал перенесённого файла остался
 #: crates/bolttorrent_desktop/src/present.rs
 msgid "a moved file's original stays"
+msgstr ""
+
+#. Russian: ещё {time}
+#: crates/bolttorrent_desktop/src/present.rs
+#, python-brace-format
+msgid "{time} left"
+msgstr ""
+
+#. Russian: {here} из {all}
+#: crates/bolttorrent_desktop/src/present.rs
+#, python-brace-format
+msgid "{here} of {all}"
+msgstr ""
+
+#. Russian: {here}, размер неизвестен
+#: crates/bolttorrent_desktop/src/present.rs
+#, python-brace-format
+msgid "{here}, size unknown"
+msgstr ""
+
+#. Russian: пробуем снова
+#: crates/bolttorrent_desktop/src/present.rs
+msgid "trying again now"
+msgstr ""
+
+#. Russian: попробуем снова через {time}
+#: crates/bolttorrent_desktop/src/present.rs
+#, python-brace-format
+msgid "trying again in {time}"
+msgstr ""
+
+#. Russian: {n} с
+#: crates/bolttorrent_desktop/src/present.rs
+#, python-brace-format
+msgid "{n} s"
 msgstr ""
 
 #. Russian: трекер не принимает соединения
