@@ -309,7 +309,8 @@ def snail(t):
                 u = min(u, out(f))
                 k = flap(f) * u
                 return (449 - length(f) * u + 5 * k * v * math.sin(TAU * 3 * f / END + 1), 88 + 98 * v + 8 * k * math.sin(TAU * (3 * f / END + u * 0.9)))
-            us = [lerp(u0, u1, i / 2) for i in range(3)]
+            n = 8 if u1 - u0 == 1 else 2                    # the cloth has the points of its cells, so their edges meet
+            us = [lerp(u0, u1, i / n) for i in range(n + 1)]
             return join(spline(*[q(u, v0) for u in us], closed=False), spline(*[q(u, v1) for u in reversed(us)], closed=False))
         return Morph(once(at), waves)
     cloth = cell(0, 1, 0, 1)
@@ -322,7 +323,7 @@ def snail(t):
     if t.enters:
         # What is still rolled up.
         thick = (lambda f: 13 * math.sqrt(max(0.0, 1 - out(f))))
-        roll_ = fl.group(pivot=(449, 137), d=B(lambda f: (-122 * out(f) - thick(f) * 0.7, 0), beats(t, (touch, touch + 18, 2), rest=60)), s=B(lambda f: (100 * thick(f) / 13, 100), beats(t, (touch, touch + 18, 2), rest=60)))
+        roll_ = fl.group(pivot=(449, 137), d=B(lambda f: (-122 * out(f) - thick(f) * 0.7, 0), beats(t, (touch, touch + 18, 2), rest=60)), s=B(lambda f: (100 * thick(f) / 13, 100), beats(t, (touch, touch + 18, 2), rest=60)), o=B(lambda f: 100 if f < touch + 15 else 0, 1))
         r = rrect(436, 84, 26, 106, 9)
         roll_.stroke(r, "#1d2236", 11)
         roll_.fill(r, lin((436, 0), (462, 0), "#c9d3ea", "#ffffff", "#8b97bb"))
