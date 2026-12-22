@@ -67,85 +67,113 @@ use crate::{
     trend::{ChartSpan, GivenDays, LastUploads, MonthGiven, Received, UploadDays},
 };
 
-/// What was complete is downloaded again only on the user's word.
-mod again;
-/// Issue #50: what the user asked and the engine has not come to yet.
-mod asked;
-mod batch;
-pub use batch::{Batch, TorrentMeta};
-/// The ending of unfinished files, chosen in the settings (issue #37).
-mod endings;
-/// Issue #42: a check of chosen files of a torrent, and of no others.
-mod file_check;
-/// Files that lie on the disk under other names than the list reads (issues #43 and #44).
-mod found_names;
+// The sessions.
+/// The loop that keeps both sessions as they should be: the kill switch, stops and starts.
+mod supervisor;
+/// A session's options, its port and its start.
+mod sessions;
+/// DHT, ports, adapters and encryption, as the window sets them.
+mod network;
+/// The session's pause, starting paused, Mark-of-the-Web and the Advanced options.
+mod session_ctl;
+/// Settings of the engine that are no one torrent's.
+mod options;
+/// The list of refused addresses: its copy, its download, its renewal.
 mod blocklist;
-/// Settings and torrents of a copy of another profile (issue #37).
-mod carry;
-pub use carry::{
-    OWN_SETTINGS, Restored, Returning, checked_categories, overlay, settings_in, settings_out,
-};
-mod checking;
-mod drop_files;
-pub use drop_files::{DeletedFiles, FileDeletion};
+/// Intake's network extras: automatic trackers, NAT-PMP, the embedded tracker.
+mod extras;
+/// I2P, Intake only.
+mod i2p_api;
+
+// The engine at work.
+/// Seeding places by what the swarm needs (issue #37).
+mod rotation;
 /// The one line of checks of both sessions (issue #17).
 mod check_queue;
-mod extras;
-mod i2p_api;
-mod qb_disk;
-mod paths;
-pub use paths::InUse;
-/// A torrent on its way into its session: its look at the disk, then its place in the session.
-mod attach;
-/// One look at each folder instead of several at each file.
-mod look;
 /// A starting Intake session and the downloads not in it yet.
 mod load;
-mod moves;
-use paths::{normalize_path_case, path_key};
-use qb_disk::piece_order;
+/// Issue #50: what the user asked and the engine has not come to yet.
+mod asked;
+/// Issue #37: the torrent and peer journal, the DHT's statistics and its search by hand.
+mod journal_api;
+
+// A torrent comes and goes.
 /// Content layout, excluded names, stop conditions, automatic management and the rest of
 /// qBittorrent's adding options, as the engine applies them.
 mod placing;
-/// qBittorrent's content and root paths and current tracker, for external programs.
-mod program_values;
-/// "Use existing folder…" (issue #14).
-mod relocate;
-/// Seeding places by what the swarm needs (issue #37).
-mod rotation;
+/// A torrent on its way into its session: its look at the disk, then its place in the session.
+mod attach;
+/// Issue #46: files from http(s) links that are not torrents.
+mod direct;
 /// A torrent just removed from the list, brought back.
 mod undo;
-pub use undo::KEPT_FOR;
+/// Settings and torrents of a copy of another profile (issue #37).
+mod carry;
+/// Commands on many torrents at once.
+mod batch;
+
+// What a torrent has.
+/// Its limits and the global ones: ratio, time, speed, peers.
+mod limits_api;
+/// qBittorrent's content and root paths and current tracker, for external programs.
+mod program_values;
+
+// Its files on the disk.
+/// Whose a file is: Air's files are never a download's.
+mod paths;
+/// One look at each folder instead of several at each file.
+mod look;
+/// Files that lie on the disk under other names than the list reads (issues #43 and #44).
+mod found_names;
+/// The ending of unfinished files, chosen in the settings (issue #37).
+mod endings;
+/// The folder for unfinished files, preallocation, the order of pieces.
+mod qb_disk;
+/// What was complete is downloaded again only on the user's word.
+mod again;
+/// A download's files into another folder, and the moves of finished ones.
+mod moves;
+/// "Use existing folder…" (issue #14).
+mod relocate;
+/// Files of a torrent deleted from the disk while it stays (issue #34).
+mod drop_files;
+
+// What a check found.
+/// A check, file by file (issue #9).
+mod checking;
+/// Issue #42: a check of chosen files of a torrent, and of no others.
+mod file_check;
 /// A download that starts before all of its files are checked (issue #32).
 mod rest;
-#[cfg(test)]
-mod rest_tests;
-pub use program_values::ProgramValues;
 /// Pieces taken on trust, hashed before upload, and "Mark as complete" (issues #21, #29).
 mod trust;
-pub use trust::{CompleteFile, CompleteReport};
-use trust::upload_failure_text;
+
 #[cfg(test)]
 mod names_tests;
+#[cfg(test)]
+mod rest_tests;
 
-/// The engine-wide options the window sets in one go (`Engine::set_engine_options`).
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct EngineOptions {
-    /// Most peers connected at once per session. None = no cap. Restarts the sessions.
-    pub peer_limit_global: Option<u32>,
-    /// Peer limit given to new torrents.
-    pub peer_limit_default: Option<u32>,
-    /// Finished downloads seeding at once.
-    pub max_active_seeds: Option<u32>,
-    /// Seeding time limit given to new downloads, minutes.
-    pub default_seed_time_mins: Option<u32>,
-    /// Where finished downloads are moved.
-    pub move_completed_to: Option<PathBuf>,
-    /// http(s) URL or local file of IP ranges to refuse.
-    pub blocklist: Option<String>,
-    /// socks5:// or socks5h:// proxy for Intake. Restarts Intake.
-    pub intake_proxy: Option<String>,
-}
+pub use supervisor::RestartHold;
+pub use options::{EngineOptions, validate_proxy};
+pub use journal_api::{JournalFilter, JournalLine, LogEvent};
+pub use undo::KEPT_FOR;
+pub use carry::{
+    OWN_SETTINGS, Restored, Returning, checked_categories, overlay, settings_in, settings_out,
+};
+pub use batch::{Batch, TorrentMeta};
+pub use program_values::ProgramValues;
+pub use paths::InUse;
+pub use drop_files::{DeletedFiles, FileDeletion};
+pub use trust::{CompleteFile, CompleteReport};
+pub(crate) use journal_api::tell_event;
+
+// What the files here share; they take it, and the names above, with `use super::*`.
+use supervisor::{HeldRestarts, supervise};
+use sessions::IntakeNet;
+use options::upload_limit;
+use paths::{normalize_path_case, path_key};
+use qb_disk::piece_order;
+use trust::upload_failure_text;
 
 #[derive(Debug, Clone)]
 pub enum Source {
@@ -157,18 +185,13 @@ pub enum Source {
 
 /// Largest .torrent file downloaded from a link.
 const MAX_TORRENT_DOWNLOAD: usize = 10 * 1024 * 1024;
+
 /// Redirects followed when downloading a .torrent file.
 const MAX_TORRENT_REDIRECTS: usize = 5;
+
 /// An address that answered with something that is no .torrent.
 pub const NOT_A_TORRENT: &str =
     "The link gives something other than a .torrent file, most often a web page or a sign-in page";
-/// DHT entry points, resolved through the adapter's DNS client only.
-const DHT_BOOTSTRAP: [&str; 4] = [
-    "router.bittorrent.com:6881",
-    "dht.transmissionbt.com:6881",
-    "dht.libtorrent.org:25401",
-    "router.utorrent.com:6881",
-];
 
 /// What `Engine::create_torrent` makes.
 #[derive(Debug, Clone, Default)]
@@ -524,16 +547,6 @@ struct Shared {
     directs: direct::Directs,
 }
 
-mod limits_api;
-/// Issue #46: files from http(s) links that are not torrents.
-mod direct;
-/// Issue #37: the torrent and peer journal, the DHT's statistics and its search by hand.
-mod journal_api;
-pub(crate) use journal_api::tell_event;
-pub use journal_api::{JournalFilter, JournalLine, LogEvent};
-/// The session's pause, starting paused, Mark-of-the-Web and the Advanced options.
-mod session_ctl;
-
 
 impl Engine {
     /// Starts Intake on `handle` and starts Air when the adapter is up.
@@ -786,15 +799,6 @@ impl Engine {
         })
     }
 
-    /// Settings changed together restart each session once, when the hold ends.
-    pub fn hold_restarts(&self) -> RestartHold {
-        self.shared.held_restarts.lock().depth += 1;
-        RestartHold {
-            shared: Some(self.shared.clone()),
-            handle: self.handle.clone(),
-        }
-    }
-
     fn on_rt<T, F>(
         &self,
         fut: F,
@@ -946,174 +950,6 @@ impl Engine {
         self.on_rt(async move { sh.set_ratio_limit(&hash, limit).await })
     }
 
-    pub fn set_speed_mode(
-        &self,
-        mode: SpeedMode,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        self.update_settings(move |settings| {
-            settings.speed_mode = mode;
-            Ok(())
-        })
-    }
-
-    pub fn set_max_active(
-        &self,
-        n: u32,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        self.update_settings(move |settings| {
-            settings.max_active_downloads = n;
-            Ok(())
-        })
-    }
-
-    pub fn set_default_ratio(
-        &self,
-        limit: Option<f32>,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        self.update_settings(move |settings| {
-            validate_ratio(limit)?;
-            settings.default_ratio_limit = limit;
-            Ok(())
-        })
-    }
-
-    fn update_settings<F>(
-        &self,
-        update: F,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<F>
-    where
-        F: FnOnce(&mut EngineSettings) -> anyhow::Result<()> + Send + 'static,
-    {
-        let sh = self.shared.clone();
-        self.on_rt(async move {
-            let _guard = sh.op_lock.lock().await;
-            let (before, after) = {
-                let mut store = sh.store.lock();
-                let before = store.settings.clone();
-                update(&mut store.settings)?;
-                if let Err(e) = store.save() {
-                    store.settings = before;
-                    return Err(e);
-                }
-                (before, store.settings.clone())
-            };
-            let up = upload_limit(&sh.cfg, &after);
-            if upload_limit(&sh.cfg, &before) != up {
-                sh.upload_limiter.set_upload_bps(up);
-            }
-            let session = sh.session(Kind::Intake);
-            if let Some(s) = &session {
-                let down = kib_to_bps(crate::speed_rules::download_kib(&after));
-                if kib_to_bps(crate::speed_rules::download_kib(&before)) != down {
-                    s.ratelimits.set_download_bps(down);
-                }
-            }
-            if before.rules != after.rules {
-                sh.apply_peer_rules(&after);
-            }
-            if before.behaviour.read_cache() != after.behaviour.read_cache() {
-                sh.read_cache.configure(after.behaviour.read_cache());
-            }
-            if before.share.rotation != after.share.rotation {
-                sh.rotation_changed();
-            }
-            sh.finish_action(Kind::Intake, session.as_ref()).await
-        })
-    }
-
-    /// Upload limit of the Full mode and download limit, KiB/s; None (or 0) = unlimited.
-    /// Values below 16 KiB/s count as 16 (one block of a piece). The Quiet mode keeps
-    /// `config.quiet_upload_kib` for uploads.
-    pub fn set_limits(
-        &self,
-        up_kib: Option<u32>,
-        down_kib: Option<u32>,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        self.update_settings(move |settings| {
-            settings.upload_limit_kib = up_kib.filter(|&k| k > 0);
-            settings.download_limit_kib = down_kib.filter(|&k| k > 0);
-            Ok(())
-        })
-    }
-
-    /// Saves the networking settings and restarts the affected session when they change.
-    pub fn set_network(
-        &self,
-        kind: Kind,
-        dht: bool,
-        utp: bool,
-        lsd: bool,
-        upnp: bool,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
-        self.on_rt(async move { sh.set_network(kind, dht, utp, lsd, upnp).await })
-    }
-
-    pub fn set_ports(
-        &self,
-        air: Option<i64>,
-        intake: Option<i64>,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
-        self.on_rt(async move { sh.set_ports(air, intake).await })
-    }
-
-    /// Changes Intake's port alone (`set_ports` picks a new one for a port left out). Air keeps
-    /// its port and its session.
-    pub fn set_intake_port(
-        &self,
-        port: i64,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
-        self.on_rt(async move { sh.set_intake_port(port).await })
-    }
-
-    /// The ports of Air and Intake that config.toml sets: `set_ports` cannot change those.
-    pub fn fixed_ports(&self) -> (Option<u16>, Option<u16>) {
-        let cfg = &self.shared.cfg;
-        let set = |p: u16| (p != 0).then_some(p);
-        (set(cfg.listen_port), set(cfg.intake_listen_port))
-    }
-
-    pub fn adapters(&self) -> anyhow::Result<Vec<AdapterRow>> {
-        adapter::adapters(&self.shared.air_adapter())
-    }
-
-    /// The name of Air's adapter: the one chosen in the window, else `interface` of config.toml.
-    pub fn air_adapter(&self) -> String {
-        self.shared.air_adapter()
-    }
-
-    /// Binds Air to the adapter called `name` (None: `interface` of config.toml). Saved. A
-    /// running Air stops first and starts again on the new adapter; one that is not there yet
-    /// is waited for, like any other.
-    pub fn set_air_adapter(
-        &self,
-        name: Option<String>,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
-        self.on_rt(async move { sh.set_air_adapter(name).await })
-    }
-
-    pub fn set_intake_adapter(
-        &self,
-        name: Option<String>,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
-        self.on_rt(async move { sh.set_intake_adapter(name).await })
-    }
-
-    /// Protocol encryption of a session's peer connections ("prefer", "require", "allow"
-    /// or "off"). Saved, and that session restarts when it changes.
-    pub fn set_encryption(
-        &self,
-        kind: Kind,
-        mode: EncryptionMode,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
-        self.on_rt(async move { sh.set_encryption(kind, mode).await })
-    }
-
     /// Switches super seeding (BEP 16) of a torrent on or off, at once and for later
     /// sessions. It acts while the torrent has every piece (Air always; Intake once
     /// finished): peers that connect get one rare piece at a time instead of the full list.
@@ -1125,11 +961,6 @@ impl Engine {
         let sh = self.shared.clone();
         let hash = hash.to_owned();
         self.on_rt(async move { sh.set_super_seeding(&hash, on).await })
-    }
-
-    /// (DHT, uTP) as they are in effect: the window's choice, else config.toml.
-    pub fn network(&self) -> (bool, bool) {
-        self.shared.network()
     }
 
     /// Every peer the torrent knows in this session, connected or not.
@@ -1991,17 +1822,6 @@ impl Engine {
         Ok(link)
     }
 
-    /// Sets the engine-wide options at once. A changed session-wide peer cap restarts both
-    /// sessions; a changed proxy restarts Intake; a changed blocklist is loaded first and
-    /// applied without a restart.
-    pub fn set_engine_options(
-        &self,
-        opts: EngineOptions,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
-        self.on_rt(async move { sh.set_engine_options(opts).await })
-    }
-
     /// Replaces the categories. Torrents in a category that is gone lose their category.
     pub fn set_categories(
         &self,
@@ -2053,673 +1873,15 @@ impl Engine {
         let ip = ip.to_owned();
         self.on_rt(async move { sh.set_ban(&ip, false).await })
     }
-
-    /// Stops both sessions and saves state. Call before the program exits.
-    pub async fn shutdown(&self) {
-        self.shared.shutdown.cancel();
-        self.finish_shutdown().await;
-        self.drain_moves().await;
-    }
-
-    /// Limit the network goodbye, never the copy, rollback or commit of a file move.
-    pub async fn shutdown_with_timeout(&self, wait: Duration) {
-        self.shared.shutdown.cancel();
-        self.save_now();
-        if tokio::time::timeout(wait, self.finish_shutdown())
-            .await
-            .is_err()
-        {
-            tracing::warn!("The sessions did not close in {} s", wait.as_secs());
-        }
-        self.drain_moves().await;
-    }
-
-    async fn finish_shutdown(&self) {
-        self.shared.finish_directs().await;
-        let task = self.shared.supervisor.lock().take();
-        if let Some(task) = task {
-            let _ = task.await;
-        }
-        self.stop_extras().await;
-    }
-
-    /// Whether a download's files are on their way to another folder now. `shutdown` waits for that,
-    /// and between two disks it can take an hour.
-    pub fn moves_running(&self) -> bool {
-        self.shared.moves_in_flight.try_write().is_err()
-    }
-
-    /// BoltTorrent quits as soon as `moves_running` is over: finished downloads that wait for
-    /// their move stay where they are, and move after the next start.
-    pub fn hold_new_moves(&self) {
-        self.shared.moves_held.store(true, Ordering::SeqCst);
-    }
-
-    async fn drain_moves(&self) {
-        // No new move can start after cancellation. Do not hold op_lock here: each
-        // move needs it once more to save its new path or roll the files back.
-        let _drained = self.shared.moves_in_flight.write().await;
-    }
 }
-
-async fn supervise(sh: Arc<Shared>) {
-    // Publishing and saving run in their own task: the link loop below may spend seconds
-    // starting a session, and a `select!` would cancel that work half-way.
-    let background = tokio::spawn({
-        let sh = sh.clone();
-        async move {
-            // Two snapshots a second, evenly: `tick` publishes on the whole seconds (after it has
-            // collected the counters), this one on the halves in between. A 500 ms interval of
-            // its own met the tick on every whole second and built the snapshot twice there.
-            let second = Duration::from_secs(1);
-            let now = tokio::time::Instant::now();
-            let mut publish = tokio::time::interval_at(now + second / 2, second);
-            publish.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-            let mut sample = tokio::time::interval_at(now + second, second);
-            sample.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-            let mut save = tokio::time::interval(Duration::from_secs(30));
-            save.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-            let mut trend = tokio::time::interval_at(now + TREND_EVERY, TREND_EVERY);
-            trend.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-            loop {
-                tokio::select! {
-                    _ = sh.shutdown.cancelled() => break,
-                    _ = publish.tick() => sh.publish(),
-                    _ = sample.tick() => sh.tick().await,
-                    _ = save.tick() => sh.save_logged().await,
-                    _ = trend.tick() => {
-                        let sh = sh.clone();
-                        tokio::task::spawn_blocking(move || sh.save_trend());
-                    }
-                }
-            }
-        }
-    });
-
-    // The blocklist may come over the network: the sessions start with the copy of last time
-    // and take the new one when it is loaded.
-    sh.load_blocklist_copy().await;
-    tokio::spawn({
-        let sh = sh.clone();
-        async move { sh.keep_blocklist().await }
-    });
-    // Beside the loop below, which waits for whatever command is under way.
-    tokio::spawn({
-        let sh = sh.clone();
-        async move { sh.watch_adapters().await }
-    });
-    // Air first: its list is the user's own releases and short, while Intake may attach
-    // thousands of torrents, and Air's seeding waited for all of them.
-    sh.check_link().await;
-    sh.check_intake().await;
-    let period = Duration::from_millis(sh.cfg.check_interval_ms.max(100));
-    let mut check = tokio::time::interval(period);
-    check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    loop {
-        let before = SystemTime::now();
-        tokio::select! {
-            _ = sh.shutdown.cancelled() => break,
-            _ = check.tick() => {}
-        }
-        if slept(before, SystemTime::now(), period) {
-            sh.after_sleep();
-        }
-        // Not inside `select!`: this must run to the end.
-        sh.check_link().await;
-        sh.check_intake().await;
-    }
-    let _ = background.await;
-    let _guard = sh.op_lock.lock().await;
-    tokio::join!(
-        sh.stop_session(Kind::Air, "BoltTorrent closed"),
-        sh.stop_session(Kind::Intake, "BoltTorrent closed"),
-    );
-    sh.publish();
-    drop(_guard);
-    let _ = tokio::task::spawn_blocking(move || sh.save_trend()).await;
-}
-
-/// How often the chart's long history is written: losing the last minutes of it to a power cut
-/// costs little.
-const TREND_EVERY: Duration = Duration::from_secs(600);
 
 /// How long the once-a-second look waits for a command or a starting session to let go of
 /// `op_lock` before it gives up this second and only publishes.
 const TICK_LOCK_WAIT: Duration = Duration::from_millis(400);
 
-/// Restarts of the sessions put off while settings change together.
-#[derive(Default)]
-struct HeldRestarts {
-    depth: u32,
-    /// One per session, with the first reason given.
-    pending: Vec<(Kind, String)>,
-}
-
-/// While it lives, a setting that needs a session restarted is saved at once and the restart
-/// waits: `finish` (or the drop) restarts each session once. One `app/setPreferences` with the
-/// port, DHT and encryption restarted Intake three times, and each restart attaches the whole
-/// list again (issue #6).
-pub struct RestartHold {
-    shared: Option<Arc<Shared>>,
-    handle: tokio::runtime::Handle,
-}
-
-impl RestartHold {
-    pub async fn finish(mut self) {
-        if let Some(sh) = self.shared.take() {
-            let _ = self.handle.spawn(async move { sh.release_restarts().await }).await;
-        }
-    }
-}
-
-impl Drop for RestartHold {
-    fn drop(&mut self) {
-        // A request dropped half-way (the client went away) must not leave restarts held.
-        if let Some(sh) = self.shared.take() {
-            self.handle.spawn(async move { sh.release_restarts().await });
-        }
-    }
-}
-
-/// Whether the computer slept during a wait of `period` (a clock set forward looks the same and
-/// does no harm).
-fn slept(before: SystemTime, now: SystemTime, period: Duration) -> bool {
-    now.duration_since(before)
-        .is_ok_and(|waited| waited > period + Duration::from_secs(30))
-}
-
 impl Shared {
-    /// The peers and trackers have forgotten this computer while it slept: every running
-    /// torrent announces and looks in the DHT now, and the router forwards the port again.
-    fn after_sleep(&self) {
-        tracing::info!("The computer was asleep: announcing again");
-        let sessions = self.view.lock().sessions.clone();
-        for session in [sessions.air, sessions.intake].into_iter().flatten() {
-            if let Some(dht) = session.get_dht() {
-                dht.wake();
-            }
-            session.with_torrents(|all| {
-                for (_, handle) in all {
-                    if handle.live().is_some() {
-                        handle.reannounce();
-                    }
-                }
-            });
-        }
-        self.extras.forward_again();
-    }
-
     fn set_notice(&self, text: Option<String>) {
         *self.notice.lock() = text;
-    }
-
-    /// The checks below change the sessions, so they wait for `op_lock`, and a long command or a
-    /// session that starts with a long list can hold it for many seconds. A session whose adapter is
-    /// gone or changed does not wait: while the lock is held, it is cancelled from here, which closes
-    /// its sockets at once. What goes with a stop, and a new session, comes with the check.
-    async fn watch_adapters(&self) {
-        let mut look = tokio::time::interval(Duration::from_millis(self.cfg.check_interval_ms.max(100)));
-        look.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        loop {
-            tokio::select! {
-                _ = self.shutdown.cancelled() => return,
-                _ = look.tick() => {}
-            }
-            if self.op_lock.try_lock().is_err() {
-                self.cut_off();
-            }
-        }
-    }
-
-    /// Cancels the sessions whose adapter is not what they were bound to. One that a command under
-    /// way is about to stop for another adapter may be hit too: it goes in any case.
-    fn cut_off(&self) {
-        let (air, intake) = {
-            let v = self.view.lock();
-            let air = match &v.link {
-                Link::Up { adapter, .. } => v.sessions.air.clone().map(|s| (adapter.clone(), s)),
-                _ => None,
-            };
-            (air, v.intake_binding.clone().zip(v.sessions.intake.clone()))
-        };
-        if let Some((bound, session)) = air
-            && !session.cancellation_token().is_cancelled()
-            && !self.probe.probe().is_ok_and(|now| bound.same_for_air(&now, self.cfg.ipv6))
-        {
-            tracing::warn!("Air's adapter is gone or changed while a command is under way: stopping Air at once");
-            session.cancellation_token().cancel();
-        }
-        if let Some((bound, session)) = intake
-            && !session.cancellation_token().is_cancelled()
-            && !self.binding_holds(&bound)
-        {
-            tracing::warn!("The downloads' adapter is gone or changed while a command is under way: stopping them at once");
-            session.cancellation_token().cancel();
-        }
-    }
-
-    /// The adapter chosen for downloads is as it was when their session was bound to it.
-    fn binding_holds(&self, bound: &IntakeBinding) -> bool {
-        self.intake_binding().is_ok_and(|now| now.is_some_and(|now| bound.still_holds(&now)))
-    }
-
-    async fn check_link(self: &Arc<Self>) {
-        let _guard = self.op_lock.lock().await;
-        if self.shutdown.is_cancelled() {
-            return;
-        }
-        // Before the adapter is asked about: `cut_off` may cancel the session in between, and an
-        // answer from before that would start Air again on an adapter that has just gone.
-        let (current, cut) = {
-            let v = self.view.lock();
-            match (&v.link, &v.sessions.air) {
-                (Link::Up { adapter, .. }, Some(s)) => {
-                    (Some(adapter.clone()), s.cancellation_token().is_cancelled())
-                }
-                _ => (None, false),
-            }
-        };
-        // Asked with the lock held: what was seen before waiting for it may be the adapter Air
-        // was bound to before the user chose another, and Air would start on the old one.
-        match (current, self.probe.probe()) {
-            (Some(cur), Ok(now)) if !cut && cur.same_for_air(&now, self.cfg.ipv6) => {
-                if cur != now
-                    && let Link::Up { adapter, .. } = &mut self.view.lock().link
-                {
-                    *adapter = now;
-                }
-            }
-            (Some(_), Ok(now)) => {
-                self.adapter_lost("Adapter address changed");
-                self.stop_session(Kind::Air, "Adapter address changed")
-                    .await;
-                self.start_air(now).await;
-            }
-            (Some(_), Err(reason)) => {
-                self.adapter_lost(&reason);
-                self.stop_session(Kind::Air, &reason).await;
-            }
-            (None, Ok(now)) => {
-                let due = self
-                    .next_air_start_after
-                    .lock()
-                    .map(|t| Instant::now() >= t)
-                    .unwrap_or(true);
-                if due {
-                    self.start_air(now).await;
-                }
-            }
-            (None, Err(reason)) => {
-                *self.adapter_was_down.lock() = true;
-                let mut v = self.view.lock();
-                v.link = Link::Waiting { reason };
-            }
-        }
-    }
-
-    async fn check_intake(self: &Arc<Self>) {
-        let _guard = self.op_lock.lock().await;
-        let due = self
-            .next_intake_start_after
-            .lock()
-            .is_none_or(|t| Instant::now() >= t);
-        if self.shutdown.is_cancelled() {
-            return;
-        }
-        match self.session(Kind::Intake) {
-            None if due => self.start_intake().await,
-            None => {}
-            Some(session) => {
-                let bound = self.view.lock().intake_binding.clone();
-                // `cut_off`: the adapter may be back, its session is not.
-                let cut = session.cancellation_token().is_cancelled();
-                if bound.is_some_and(|b| cut || !self.binding_holds(&b)) {
-                    self.restart_session(Kind::Intake, "The adapter changed").await;
-                }
-            }
-        }
-    }
-
-    async fn stop_session(&self, kind: Kind, reason: &str) {
-        let session = {
-            let mut v = self.view.lock();
-            match kind {
-                Kind::Air => {
-                    v.link = Link::Waiting {
-                        reason: reason.to_owned(),
-                    };
-                    v.air_up_since_unix = None;
-                    v.sessions.air.take()
-                }
-                Kind::Intake => {
-                    v.intake_link = IntakeLink::Starting {
-                        reason: reason.to_owned(),
-                    };
-                    v.intake_up_since_unix = None;
-                    v.intake_binding = None;
-                    v.sessions.intake.take()
-                }
-            }
-        };
-        if kind == Kind::Intake {
-            // What was still to go into it waits for the next session.
-            self.end_load();
-        }
-        if let Some(session) = session {
-            tracing::info!(?kind, "stopping session: {reason}");
-            // Cancel first: everything stops now. `stop` then pauses torrents and waits a bit.
-            session.cancellation_token().cancel();
-            self.collect(kind, &session);
-            self.publish();
-            session.stop().await;
-            self.collect(kind, &session);
-            self.reset_observations(kind);
-        }
-        // Its spells of uploading end with it (closing the app included).
-        self.telemetry.lock().close_spells(kind);
-        self.flush_sample();
-        self.save_logged().await;
-    }
-
-    fn network(&self) -> (bool, bool) {
-        let store = self.store.lock();
-        (
-            store.settings.dht.unwrap_or(self.cfg.dht),
-            store.settings.utp.unwrap_or(self.cfg.utp),
-        )
-    }
-
-    async fn set_network(
-        self: &Arc<Self>,
-        kind: Kind,
-        dht: bool,
-        utp: bool,
-        lsd: bool,
-        upnp: bool,
-    ) -> anyhow::Result<()> {
-        ensure!(
-            kind != Kind::Air || !(lsd || upnp),
-            "LSD and UPnP are not available on Air: they would bypass the adapter"
-        );
-        let _guard = self.op_lock.lock().await;
-        ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
-        let air_before = self.network();
-        let changed = {
-            let mut store = self.store.lock();
-            let previous = store.settings.clone();
-            match kind {
-                // Only the one switched becomes the window's: config.toml still holds the other.
-                Kind::Air => {
-                    if dht != air_before.0 {
-                        store.settings.dht = Some(dht);
-                    }
-                    if utp != air_before.1 {
-                        store.settings.utp = Some(utp);
-                    }
-                }
-                Kind::Intake => {
-                    store.settings.intake_dht = dht;
-                    store.settings.intake_utp = utp;
-                    store.settings.intake_lsd = lsd;
-                    store.settings.intake_upnp = upnp;
-                }
-            }
-            if let Err(e) = store.save() {
-                store.settings = previous;
-                return Err(e);
-            }
-            match kind {
-                Kind::Air => air_before != (dht, utp),
-                Kind::Intake => previous != store.settings,
-            }
-        };
-        if changed {
-            let reason = match kind {
-                Kind::Air => "Changing Air network settings",
-                Kind::Intake => "Changing the network settings",
-            };
-            self.restart_session(kind, reason).await;
-        }
-        self.publish();
-        Ok(())
-    }
-
-    async fn set_ports(
-        self: &Arc<Self>,
-        air: Option<i64>,
-        intake: Option<i64>,
-    ) -> anyhow::Result<()> {
-        let air = validate_port(air)?;
-        let intake = validate_port(intake)?;
-        let _guard = self.op_lock.lock().await;
-        ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
-
-        let previous = self.store.lock().settings.clone();
-        // A port set in config.toml is the one used: another one would be saved, never opened.
-        for (key, fixed, had, want) in [
-            ("listen_port", self.cfg.listen_port, previous.air_port, air),
-            ("intake_listen_port", self.cfg.intake_listen_port, previous.intake_port, intake),
-        ] {
-            ensure!(
-                fixed == 0 || want.is_none_or(|p| p == fixed || Some(p) == had),
-                "The port is set in config.toml ({key} = {fixed}). Change it there and restart BoltTorrent"
-            );
-        }
-        let keep = |fixed: u16, had: Option<u16>, want: Option<u16>| match fixed {
-            0 => want,
-            fixed => want.or(had).or(Some(fixed)),
-        };
-        let air = keep(self.cfg.listen_port, previous.air_port, air);
-        let intake = keep(self.cfg.intake_listen_port, previous.intake_port, intake);
-        let air_ip = self.probe.probe().ok().and_then(|a| a.ipv4);
-        let intake_ip = self
-            .intake_binding()
-            .ok()
-            .flatten()
-            .and_then(|b| b.adapter.ipv4);
-        let pick = |ip, exclude: [Option<u16>; 2]| {
-            port_free_for_tcp_and_udp(ip, &exclude)
-                .context("Could not find a free TCP and UDP port")
-        };
-        let air = match air {
-            Some(port) => port,
-            None => pick(
-                port_probe_ip(Kind::Air, air_ip),
-                [previous.air_port, intake],
-            )?,
-        };
-        let intake = match intake {
-            Some(port) => port,
-            None => pick(
-                port_probe_ip(Kind::Intake, intake_ip),
-                [previous.intake_port, Some(air)],
-            )?,
-        };
-        {
-            let mut store = self.store.lock();
-            store.settings.air_port = Some(air);
-            store.settings.intake_port = Some(intake);
-            // A port the owner sets is the one to keep from now on.
-            if previous.air_port != Some(air) {
-                store.settings.air_port_lost = None;
-            }
-            if previous.intake_port != Some(intake) {
-                store.settings.intake_port_lost = None;
-            }
-            if let Err(e) = store.save() {
-                store.settings = previous;
-                return Err(e);
-            }
-        }
-
-        let air_changed = self.cfg.listen_port == 0 && previous.air_port != Some(air);
-        let intake_changed =
-            self.cfg.intake_listen_port == 0 && previous.intake_port != Some(intake);
-        let restart_air = air_changed && self.session(Kind::Air).is_some();
-        if restart_air {
-            self.stop_session(Kind::Air, "Changing Air's port").await;
-        }
-        if intake_changed {
-            self.restart_session(Kind::Intake, "Changing the port")
-                .await;
-        }
-        if restart_air {
-            self.resume_air().await;
-        }
-        self.publish();
-        Ok(())
-    }
-
-    async fn set_intake_port(self: &Arc<Self>, port: i64) -> anyhow::Result<()> {
-        let port = validate_port(Some(port))?;
-        let _guard = self.op_lock.lock().await;
-        ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
-        // A port set in config.toml is the one used: another one would be saved, never opened.
-        let fixed = self.cfg.intake_listen_port;
-        if fixed != 0 && port == Some(fixed) {
-            return Ok(());
-        }
-        ensure!(
-            fixed == 0,
-            "The port is set in config.toml (intake_listen_port = {fixed}). Change it there and restart BoltTorrent"
-        );
-        {
-            let mut store = self.store.lock();
-            if store.settings.intake_port == port {
-                return Ok(());
-            }
-            ensure!(
-                store.settings.air_port != port,
-                "Air uses this port: choose another one for downloads"
-            );
-            let previous = store.settings.clone();
-            store.settings.intake_port = port;
-            store.settings.intake_port_lost = None;
-            if let Err(e) = store.save() {
-                store.settings = previous;
-                return Err(e);
-            }
-        }
-        self.restart_session(Kind::Intake, "Changing the port")
-            .await;
-        self.publish();
-        Ok(())
-    }
-
-    /// The name of Air's adapter: the one chosen in the window, else config.toml's.
-    fn air_adapter(&self) -> String {
-        self.store
-            .lock()
-            .settings
-            .air_adapter
-            .clone()
-            .unwrap_or_else(|| self.cfg.interface.clone())
-    }
-
-    async fn set_air_adapter(self: &Arc<Self>, name: Option<String>) -> anyhow::Result<()> {
-        // config.toml's own adapter is no choice of the window's: a later edit of the file holds.
-        let name = name
-            .map(|n| n.trim().to_owned())
-            .filter(|n| !n.eq_ignore_ascii_case(self.cfg.interface.trim()));
-        ensure!(
-            name.as_deref() != Some(""),
-            "Choose a network adapter for Air"
-        );
-        let _guard = self.op_lock.lock().await;
-        ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
-        let wanted = name.clone().unwrap_or_else(|| self.cfg.interface.clone());
-        let intake = self.store.lock().settings.intake_adapter.clone();
-        ensure!(
-            !intake.is_some_and(|intake| adapter::same_adapter(&wanted, &intake)),
-            "Downloads use this adapter: choose another one for them first"
-        );
-        {
-            let mut store = self.store.lock();
-            if store.settings.air_adapter == name {
-                return Ok(());
-            }
-            let previous = std::mem::replace(&mut store.settings.air_adapter, name);
-            if let Err(e) = store.save() {
-                store.settings.air_adapter = previous;
-                return Err(e);
-            }
-        }
-        // Air leaves the old adapter before anything looks at the new one.
-        if self.session(Kind::Air).is_some() {
-            self.stop_session(Kind::Air, "Changing Air's adapter").await;
-        }
-        self.probe.look_at(&wanted);
-        *self.next_air_start_after.lock() = None;
-        match self.probe.probe() {
-            Ok(adapter) => self.start_air(adapter).await,
-            Err(reason) => self.view.lock().link = Link::Waiting { reason },
-        }
-        self.publish();
-        Ok(())
-    }
-
-    async fn set_intake_adapter(self: &Arc<Self>, name: Option<String>) -> anyhow::Result<()> {
-        let name = name.map(|n| n.trim().to_owned());
-        ensure!(
-            name.as_deref() != Some(""),
-            "Choose an adapter or use system routing"
-        );
-        let _guard = self.op_lock.lock().await;
-        ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
-        if let Some(name) = name.as_deref() {
-            ensure!(
-                !adapter::same_adapter(&self.air_adapter(), name),
-                "Downloads cannot use Air's adapter"
-            );
-        }
-        {
-            let mut store = self.store.lock();
-            if store.settings.intake_adapter == name {
-                return Ok(());
-            }
-            let previous = std::mem::replace(&mut store.settings.intake_adapter, name);
-            if let Err(e) = store.save() {
-                store.settings.intake_adapter = previous;
-                return Err(e);
-            }
-        }
-        self.restart_session(Kind::Intake, "Changing the adapter")
-            .await;
-        self.publish();
-        Ok(())
-    }
-
-    async fn set_encryption(
-        self: &Arc<Self>,
-        kind: Kind,
-        mode: EncryptionMode,
-    ) -> anyhow::Result<()> {
-        let _guard = self.op_lock.lock().await;
-        ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
-        let changed = {
-            let mut store = self.store.lock();
-            let previous = store.settings.clone();
-            let slot = match kind {
-                Kind::Air => &mut store.settings.air_encryption,
-                Kind::Intake => &mut store.settings.intake_encryption,
-            };
-            let changed = *slot != mode;
-            *slot = mode;
-            if let Err(e) = store.save() {
-                store.settings = previous;
-                return Err(e);
-            }
-            changed
-        };
-        if changed {
-            let reason = match kind {
-                Kind::Air => "Changing Air encryption",
-                Kind::Intake => "Changing encryption",
-            };
-            self.restart_session(kind, reason).await;
-        }
-        self.publish();
-        Ok(())
     }
 
     async fn set_super_seeding(&self, hash: &str, on: bool) -> anyhow::Result<()> {
@@ -2733,67 +1895,6 @@ impl Shared {
         }
         self.publish();
         Ok(())
-    }
-
-    /// Stops a running session and starts it again with the current settings. Air restarts
-    /// only while it runs (otherwise the supervisor starts it when the adapter is up).
-    /// Call with `op_lock` held.
-    async fn restart_session(self: &Arc<Self>, kind: Kind, reason: &str) {
-        if kind == Kind::Air && self.session(Kind::Air).is_none() {
-            return;
-        }
-        {
-            let mut held = self.held_restarts.lock();
-            if held.depth > 0 {
-                if !held.pending.iter().any(|(k, _)| *k == kind) {
-                    held.pending.push((kind, reason.to_owned()));
-                }
-                return;
-            }
-        }
-        match kind {
-            Kind::Air => {
-                self.stop_session(Kind::Air, reason).await;
-                self.resume_air().await;
-            }
-            Kind::Intake => {
-                self.stop_session(Kind::Intake, reason).await;
-                self.start_intake().await;
-            }
-        }
-    }
-
-    /// The last hold of `Engine::hold_restarts` let go: each session asked for restarts once.
-    async fn release_restarts(self: &Arc<Self>) {
-        let pending = {
-            let mut held = self.held_restarts.lock();
-            held.depth = held.depth.saturating_sub(1);
-            if held.depth > 0 {
-                return;
-            }
-            std::mem::take(&mut held.pending)
-        };
-        if pending.is_empty() {
-            return;
-        }
-        let _guard = self.op_lock.lock().await;
-        if self.shutdown.is_cancelled() {
-            return;
-        }
-        for (kind, reason) in pending {
-            self.restart_session(kind, &reason).await;
-        }
-        self.publish();
-    }
-
-    async fn resume_air(self: &Arc<Self>) {
-        match self.probe.probe() {
-            Ok(adapter) => self.start_air(adapter).await,
-            Err(reason) => {
-                self.adapter_lost(&reason);
-                self.view.lock().link = Link::Waiting { reason };
-            }
-        }
     }
 
     fn peer_details(
@@ -3042,388 +2143,6 @@ impl Shared {
         Ok(result)
     }
 
-    fn adapter_lost(&self, reason: &str) {
-        *self.adapter_was_down.lock() = true;
-        self.link_event(EventKind::AdapterLost, Kind::Air, reason);
-    }
-
-    async fn start_air(self: &Arc<Self>, adapter: AdapterInfo) {
-        {
-            let mut v = self.view.lock();
-            v.link = Link::Starting {
-                reason: "Starting session…".to_owned(),
-            };
-        }
-        match self
-            .build_session(Kind::Air, adapter.ipv4, |port| {
-                self.air_options(&adapter, port)
-            })
-            .await
-        {
-            Ok((session, notice)) => {
-                let up_since = unix_now();
-                self.restore_air(&session).await;
-                let listen = session.listen_addr();
-                {
-                    let mut v = self.view.lock();
-                    v.link = Link::Up { adapter, listen };
-                    v.air_up_since_unix = Some(up_since);
-                    v.sessions.air = Some(session.clone());
-                }
-                // A blocklist or ban that arrived while the session was starting reached only
-                // the published sessions; this one is published now.
-                self.apply_filters(&session);
-                *self.next_air_start_after.lock() = None;
-                if std::mem::take(&mut *self.adapter_was_down.lock()) {
-                    self.link_event(EventKind::AdapterBack, Kind::Air, "Adapter available again");
-                }
-                if let Some(text) = &notice {
-                    self.link_event(EventKind::PortFallback, Kind::Air, text);
-                }
-                self.set_notice(notice);
-                self.save_logged().await;
-                self.publish();
-            }
-            Err(e) => {
-                let reason = format!("Could not start session: {}", sanitize(&format!("{e:#}")));
-                tracing::error!("{reason}");
-                *self.next_air_start_after.lock() = Some(Instant::now() + Duration::from_secs(5));
-                let mut v = self.view.lock();
-                v.link = Link::Waiting { reason };
-            }
-        }
-    }
-
-    fn air_options(&self, adapter: &AdapterInfo, listen_port: u16) -> SessionOptions {
-        let cfg = &self.cfg;
-        let mut peer_id = None;
-        if let Some(prefix) = &cfg.peer_id_prefix {
-            let mut id = [0u8; 20];
-            id[..8].copy_from_slice(prefix.as_bytes());
-            for b in &mut id[8..] {
-                *b = rand::random_range(b'0'..=b'9');
-            }
-            peer_id = Some(Id20::new(id));
-        }
-        let (dht, utp) = self.network();
-        let mut opts = SessionOptions {
-            // Off by default. When on: bound to the adapter, bootstrap names resolved by the
-            // adapter's DNS client, never asked about private torrents.
-            dht: dht.then(|| DhtSessionConfig {
-                bootstrap_addrs: Some(DHT_BOOTSTRAP.iter().map(|&a| a.to_owned()).collect()),
-                port: None,
-                persistence: Some(DhtPersistenceConfig {
-                    dump_interval: None,
-                    config_filename: Some(self.data_dir.join("dht.json")),
-                }),
-            }),
-            bind_device_name: Some(adapter.name.clone()),
-            fastresume: true,
-            disable_persistence_restore: true,
-            persistence: Some(SessionPersistenceConfig::Json {
-                folder: Some(self.data_dir.join("session")),
-            }),
-            peer_id,
-            listen: Some(ListenerOptions {
-                // uTP listens on the UDP port with the TCP port's number, on the adapter's
-                // address; outgoing uTP uses the same socket.
-                mode: if utp {
-                    ListenerMode::TcpAndUtp
-                } else {
-                    ListenerMode::TcpOnly
-                },
-                listen_addr: SocketAddr::from((Ipv4Addr::UNSPECIFIED, listen_port)),
-                enable_upnp_port_forwarding: false,
-                utp_opts: None,
-                announce_port: cfg.announce_port,
-                ipv4_only: !cfg.ipv6 || adapter.ipv6.is_none(),
-                ..Default::default()
-            }),
-            connect: Some(ConnectionOptions {
-                enable_tcp: true,
-                proxy_url: None,
-                peer_opts: Some(PeerConnectionOptions {
-                    connect_timeout: cfg.peer_connect_timeout_secs.map(Duration::from_secs),
-                    read_write_timeout: cfg.peer_read_write_timeout_secs.map(Duration::from_secs),
-                    ..Default::default()
-                }),
-            }),
-            default_storage_factory: Some(ReadOnlyStorageFactory::default().boxed()),
-            disable_local_service_discovery: true,
-            ipv4_only: !cfg.ipv6 || adapter.ipv6.is_none(),
-            dns_servers: cfg.dns.iter().map(|d| d.0).collect(),
-            shared_upload_limit: Some(self.upload_limiter.clone()),
-            // Before `encryption`: its lock of the store lasts to the end of this expression.
-            peer_rules: self.session_rules(Kind::Air),
-            max_connected_peers: self.peer_limit_global(),
-            // As Intake's: the one line of checks of both sessions decides (`check_queue.rs`).
-            concurrent_init_limit: Some(crate::behaviour::MAX_CHECKING as usize),
-            encryption: self.store.lock().settings.air_encryption,
-            ..Default::default()
-        };
-        // Peer timeouts and DHT entry points of the Advanced page (`session_ctl.rs`).
-        let settings = self.store.lock().settings.clone();
-        self.apply_behaviour(Kind::Air, &mut opts, &settings);
-        opts.journal = Some(self.journal.clone());
-        opts
-    }
-
-    fn peer_limit_global(&self) -> Option<usize> {
-        self.store
-            .lock()
-            .settings
-            .peer_limit_global
-            .map(|n| n as usize)
-    }
-
-    async fn build_session(
-        &self,
-        kind: Kind,
-        ipv4: Option<Ipv4Addr>,
-        options: impl Fn(u16) -> SessionOptions,
-    ) -> anyhow::Result<(Arc<Session>, Option<String>)> {
-        let (fixed, remembered, label) = match kind {
-            Kind::Air => (
-                self.cfg.listen_port,
-                self.store.lock().settings.air_port,
-                "Air port",
-            ),
-            Kind::Intake => (
-                self.cfg.intake_listen_port,
-                self.store.lock().settings.intake_port,
-                "Port",
-            ),
-        };
-        let wanted = if fixed != 0 { Some(fixed) } else { remembered };
-        let ip = port_probe_ip(kind, ipv4);
-        if let Some(port) = wanted {
-            // Check UDP even when uTP is off so enabling it later can keep this port.
-            let available = probe_listen_port(SocketAddr::new(ip, port), fixed == 0);
-            let result = match available {
-                Ok(()) => self.open_session(options(port)).await,
-                Err(e) => Err(e.into()),
-            };
-            match result {
-                Ok(session) => return Ok((session, None)),
-                Err(e) if port_unavailable(&e) => {
-                    tracing::warn!("{label} {port} is unavailable: {e:#}")
-                }
-                Err(e) => return Err(e),
-            }
-        }
-
-        for _ in 0..20 {
-            let port = port_free_for_tcp_and_udp(ip, &[wanted])
-                .context("Could not find a free TCP and UDP port")?;
-            match self.open_session(options(port)).await {
-                Ok(session) => {
-                    if fixed == 0 {
-                        let mut store = self.store.lock();
-                        let before = store.settings.clone();
-                        let s = &mut store.settings;
-                        let (slot, lost) = match kind {
-                            Kind::Air => (&mut s.air_port, &mut s.air_port_lost),
-                            Kind::Intake => (&mut s.intake_port, &mut s.intake_port_lost),
-                        };
-                        *slot = Some(port);
-                        // Busy twice in a row: the first one is the one that was chosen.
-                        *lost = lost.or(remembered);
-                        if let Err(e) = store.save() {
-                            store.settings = before;
-                            session.cancellation_token().cancel();
-                            return Err(e);
-                        }
-                    }
-                    let notice = wanted.map(|old| {
-                        format!("{label} {old} is reserved or in use. Using port {port}.")
-                    });
-                    return Ok((session, notice));
-                }
-                Err(e) if port_unavailable(&e) => tracing::debug!("{label} {port}: {e:#}"),
-                Err(e) => return Err(e),
-            }
-        }
-        bail!("Could not open a free TCP and UDP port")
-    }
-
-    async fn start_intake(self: &Arc<Self>) {
-        let failing = matches!(self.view.lock().intake_link, IntakeLink::Error { .. });
-        self.view.lock().intake_link = IntakeLink::Starting {
-            reason: "Starting the download session".to_owned(),
-        };
-        self.open_load();
-        self.publish();
-        match self.build_intake().await {
-            Ok((session, binding, notice)) => {
-                let generation = self.begin_load();
-                {
-                    let mut v = self.view.lock();
-                    v.intake_link = IntakeLink::Up {
-                        listen_port: session.listen_addr().map(|addr| addr.port()),
-                    };
-                    v.intake_up_since_unix = Some(unix_now());
-                    v.intake_binding = binding;
-                    v.sessions.intake = Some(session.clone());
-                }
-                // See `start_air`: what changed during the start reaches this session too.
-                self.apply_filters(&session);
-                *self.next_intake_start_after.lock() = None;
-                if let Some(text) = &notice {
-                    self.link_event(EventKind::PortFallback, Kind::Intake, text);
-                }
-                // Up and published now: the list follows a batch at a time, and each download
-                // seeds or checks as soon as it is in, not after the last one (issue #11). Every
-                // one is registered with its storage, its check deferred: only the queue starts it.
-                self.load_in_background(generation, &session);
-            }
-            Err(e) => {
-                let reason = format!(
-                    "Could not start the download session: {}",
-                    sanitize(&format!("{e:#}"))
-                );
-                tracing::error!("{reason}");
-                if !failing {
-                    self.link_event(EventKind::SessionError, Kind::Intake, &reason);
-                }
-                self.end_load();
-                self.view.lock().intake_link = IntakeLink::Error { reason };
-                *self.next_intake_start_after.lock() =
-                    Some(Instant::now() + Duration::from_secs(5));
-            }
-        }
-        self.save_logged().await;
-        self.publish();
-    }
-
-    fn intake_options(
-        &self,
-        listen_port: u16,
-        persistence: PathBuf,
-        binding: Option<&IntakeBinding>,
-    ) -> SessionOptions {
-        let settings = self.store.lock().settings.clone();
-        let net = IntakeNet::of(&settings);
-        let mut listen = ListenerOptions::default();
-        listen.listen_addr.set_port(listen_port);
-        if binding.is_some() {
-            listen.listen_addr = (Ipv4Addr::UNSPECIFIED, listen_port).into();
-        }
-        if net.utp {
-            listen.mode = ListenerMode::TcpAndUtp;
-            listen.require_utp = true;
-        }
-        listen.enable_upnp_port_forwarding = net.upnp;
-        let mut opts = SessionOptions {
-            dht: net.dht.then(|| DhtSessionConfig {
-                persistence: Some(DhtPersistenceConfig {
-                    config_filename: Some(self.data_dir.join("dht-intake.json")),
-                    ..Default::default()
-                }),
-                ..Default::default()
-            }),
-            bind_device_name: binding.map(|b| b.adapter.name.clone()),
-            dns_servers: binding.map_or_else(Vec::new, |b| b.dns.clone()),
-            // an adapter without IPv6 (most Wi-Fi at home) can't take the dual-stack [::] sockets
-            ipv4_only: binding.is_some_and(|b| b.adapter.ipv6.is_none()),
-            fastresume: true,
-            disable_persistence_restore: true,
-            persistence: Some(SessionPersistenceConfig::Json {
-                folder: Some(persistence),
-            }),
-            listen: Some(listen),
-            disable_local_service_discovery: !net.lsd,
-            ratelimits: LimitsConfig {
-                download_bps: kib_to_bps(crate::speed_rules::download_kib(&settings)),
-                ..Default::default()
-            },
-            peer_rules: settings.rules.for_session(Kind::Intake),
-            shared_upload_limit: Some(self.upload_limiter.clone()),
-            max_connected_peers: settings.peer_limit_global.map(|n| n as usize),
-            // The engine lets as many checks start as the setting says, in both sessions together
-            // (`check_queue.rs`); the library's own slots only stand above that, so the setting
-            // needs no restart.
-            concurrent_init_limit: Some(crate::behaviour::MAX_CHECKING as usize),
-            // Peers and HTTP trackers through the proxy; what cannot go through it is off
-            // (`IntakeNet`), udp:// trackers are skipped (`session_trackers`). Air never gets one.
-            connect: settings
-                .intake_proxy
-                .clone()
-                .map(|proxy_url| ConnectionOptions {
-                    proxy_url: Some(proxy_url),
-                    ..Default::default()
-                }),
-            encryption: settings.intake_encryption,
-            ..Default::default()
-        };
-        // Anonymous mode, tracker behaviour (`extras.rs`).
-        self.intake_extras(&mut opts, &settings);
-        // I2P (`i2p_api.rs`): Intake only.
-        opts.i2p = settings.i2p.session_options(&self.data_dir);
-        self.apply_behaviour(Kind::Intake, &mut opts, &settings);
-        opts.journal = Some(self.journal.clone());
-        opts
-    }
-
-    fn intake_binding(&self) -> anyhow::Result<Option<IntakeBinding>> {
-        let name = self.store.lock().settings.intake_adapter.clone();
-        name.map(|name| {
-            ensure!(
-                !adapter::same_adapter(&self.air_adapter(), &name),
-                "Downloads cannot use Air's adapter"
-            );
-            adapter::intake_binding(&name)
-        })
-        .transpose()
-    }
-
-    async fn build_intake(
-        &self,
-    ) -> anyhow::Result<(Arc<Session>, Option<IntakeBinding>, Option<String>)> {
-        let binding = self.intake_binding()?;
-        let persistence = self.data_dir.join("session-intake");
-        self.move_intake_fastresume(&persistence).await?;
-        let ipv4 = binding.as_ref().and_then(|b| b.adapter.ipv4);
-        let (session, notice) = self
-            .build_session(Kind::Intake, ipv4, |port| {
-                self.intake_options(port, persistence.clone(), binding.as_ref())
-            })
-            .await?;
-        Ok((session, binding, notice))
-    }
-
-    async fn open_session(&self, mut opts: SessionOptions) -> anyhow::Result<Arc<Session>> {
-        let token = self.shutdown.child_token();
-        let cancel_on_error = token.clone().drop_guard();
-        opts.cancellation_token = Some(token);
-        let session = Session::new_with_opts(self.data_dir.join("unused-downloads"), opts)
-            .await
-            .context("session")?;
-        cancel_on_error.disarm();
-        // Before any torrent is added to it.
-        self.apply_filters(&session);
-        Ok(session)
-    }
-
-    /// Gives the session the loaded blocklist and the banned addresses.
-    fn apply_filters(&self, session: &Session) {
-        let list = self
-            .blocklist
-            .lock()
-            .as_ref()
-            .map_or_else(|| Arc::new(IpRanges::default()), |(_, list)| list.clone());
-        session.set_blocklist(list);
-        let (banned, ranges) = crate::netx::split_bans(&self.store.lock().settings.banned);
-        session.set_banned(banned);
-        session.set_banned_ranges(Arc::new(ranges));
-    }
-
-    fn apply_filters_to_sessions(&self) {
-        let sessions = self.view.lock().sessions.clone();
-        for session in [sessions.air, sessions.intake].into_iter().flatten() {
-            self.apply_filters(&session);
-        }
-    }
-
     /// Whether Intake goes through a proxy: then nothing of Intake's may go around it.
     fn intake_proxied(&self) -> bool {
         self.store.lock().settings.intake_proxy.is_some()
@@ -3455,82 +2174,6 @@ impl Shared {
             );
         }
         kept
-    }
-
-    async fn move_intake_fastresume(&self, persistence: &Path) -> anyhow::Result<()> {
-        tokio::fs::create_dir_all(persistence)
-            .await
-            .context("Could not create the download session's storage")?;
-        let hashes: Vec<_> = self
-            .store
-            .lock()
-            .seeds
-            .iter()
-            .filter(|seed| seed.kind == Kind::Intake)
-            .filter_map(|seed| Id20::from_str(&seed.info_hash).ok())
-            .collect();
-        for hash in hashes {
-            let file = format!("{hash:?}.bitv");
-            let old = self.data_dir.join("session").join(&file);
-            let new = persistence.join(file);
-            if tokio::fs::try_exists(&new).await? {
-                continue;
-            }
-            if let Err(e) = tokio::fs::rename(&old, &new).await
-                && e.kind() != std::io::ErrorKind::NotFound
-            {
-                tracing::warn!(
-                    "Could not move saved piece data of {hash:?} to the download session ({e}); it will be checked again"
-                );
-            }
-        }
-        Ok(())
-    }
-
-    /// Air's list into its starting session, all of it before the session is published: it is
-    /// the user's own releases and short. Intake's goes in batches (`load.rs`).
-    async fn restore_air(&self, session: &Arc<Session>) {
-        let seeds: Vec<_> = self
-            .store
-            .lock()
-            .seeds
-            .iter()
-            .filter(|seed| seed.kind == Kind::Air)
-            .cloned()
-            .collect();
-        for chunk in seeds.chunks(64) {
-            let prepared = self.prepare_many(chunk).await;
-            for (seed, prepared) in chunk.iter().zip(prepared) {
-                self.attach_ready(session, seed, Some(prepared), Vec::new(), false)
-                    .await;
-            }
-        }
-        self.collect(Kind::Air, session);
-        self.reconcile(Kind::Air, Some(session)).await;
-    }
-
-    fn reset_observations(&self, kind: Kind) {
-        let store = self.store.lock();
-        let hashes: HashSet<_> = store
-            .seeds
-            .iter()
-            .filter(|seed| seed.kind == kind)
-            .map(|seed| seed.info_hash.as_str())
-            .collect();
-        let mut telemetry = self.telemetry.lock();
-        for hash in &hashes {
-            telemetry.observed.remove(*hash);
-        }
-        if kind == Kind::Air {
-            telemetry.air_stopped();
-        }
-        drop(telemetry);
-        self.seed_errors
-            .lock()
-            .retain(|hash, _| !hashes.contains(hash.as_str()));
-        self.peer_detail_samples
-            .lock()
-            .retain(|(hash, _), _| !hashes.contains(hash.as_string().as_str()));
     }
 
     fn session(&self, kind: Kind) -> Option<Arc<Session>> {
@@ -5310,91 +3953,6 @@ impl Shared {
         Ok(())
     }
 
-    async fn set_engine_options(self: &Arc<Self>, opts: EngineOptions) -> anyhow::Result<()> {
-        ensure!(
-            opts.peer_limit_global != Some(0) && opts.peer_limit_default != Some(0),
-            "Peer limits must be at least 1. Leave the field empty for no limit"
-        );
-        let move_completed_to = opts.move_completed_to.filter(|p| !p.as_os_str().is_empty());
-        if let Some(folder) = &move_completed_to {
-            ensure!(
-                folder.is_absolute(),
-                "Choose a full folder path to move finished downloads to, such as {EXAMPLE_DIR}Done"
-            );
-        }
-        let blocklist = opts
-            .blocklist
-            .map(|b| b.trim().to_owned())
-            .filter(|b| !b.is_empty());
-        let intake_proxy = opts
-            .intake_proxy
-            .map(|p| p.trim().to_owned())
-            .filter(|p| !p.is_empty());
-        if let Some(proxy) = &intake_proxy {
-            validate_proxy(proxy)?;
-        }
-        // One change at a time from here to the save, so two quick saves cannot undo each other;
-        // not under `op_lock`, which a slow blocklist download must never hold up.
-        let _options = self.options_lock.lock().await;
-        let old_blocklist = self.store.lock().settings.blocklist.clone();
-        let mut new_list = None;
-        if let Some(source) = &blocklist
-            && blocklist != old_blocklist
-            && !self
-                .blocklist
-                .lock()
-                .as_ref()
-                .is_some_and(|(loaded, _)| loaded == source)
-        {
-            // A new address is loaded before it is kept: one that does not work is refused.
-            // The saved one is not loaded again, so a dead saved address never blocks saving
-            // the other options.
-            new_list = Some(blocklist::fetch_blocklist(source, &self.app_http_route()).await?);
-        }
-
-        let _guard = self.op_lock.lock().await;
-        ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
-        let (before, after) = {
-            let mut store = self.store.lock();
-            let before = store.settings.clone();
-            let s = &mut store.settings;
-            s.peer_limit_global = opts.peer_limit_global;
-            s.peer_limit_default = opts.peer_limit_default;
-            s.max_active_seeds = opts.max_active_seeds;
-            s.default_seed_time_mins = opts.default_seed_time_mins;
-            s.move_completed_to = move_completed_to;
-            s.blocklist = blocklist;
-            s.intake_proxy = intake_proxy;
-            if let Err(e) = store.save() {
-                store.settings = before;
-                return Err(e);
-            }
-            (before, store.settings.clone())
-        };
-        if after.blocklist != old_blocklist {
-            if let (Some(source), Some(list)) = (&after.blocklist, new_list) {
-                self.install_blocklist(source, list);
-            } else if after.blocklist.is_none() {
-                self.drop_blocklist();
-            }
-            self.blocklist_changed.notify_one();
-        }
-        if before.intake_proxy != after.intake_proxy {
-            self.udp_skipped.lock().clear();
-        }
-        if before.peer_limit_global != after.peer_limit_global {
-            self.restart_session(Kind::Air, "Changing the peer limit")
-                .await;
-            self.restart_session(Kind::Intake, "Changing the peer limit")
-                .await;
-        } else if before.intake_proxy != after.intake_proxy {
-            self.restart_session(Kind::Intake, "Changing the proxy")
-                .await;
-        }
-        let session = self.session(Kind::Intake);
-        self.finish_action(Kind::Intake, session.as_ref()).await
-    }
-
     async fn set_ban(&self, addr: &str, banned: bool) -> anyhow::Result<()> {
         // An address, a CIDR block or a from-to range (qBittorrent 5.3).
         let rule = crate::netx::BanRule::parse(addr)?;
@@ -6381,20 +4939,6 @@ fn network_unavailable(kind: Kind) -> &'static str {
     }
 }
 
-fn upload_limit(cfg: &Config, settings: &EngineSettings) -> Option<NonZeroU32> {
-    let full = settings.upload_limit_kib.filter(|&k| k > 0);
-    kib_to_bps(match settings.speed_mode {
-        SpeedMode::Full => full,
-        SpeedMode::Quiet => {
-            let _ = full;
-            Some(crate::speed_rules::quiet_upload_kib(
-                settings,
-                cfg.quiet_upload_kib,
-            ))
-        }
-    })
-}
-
 fn torrent_handle(session: Option<&Arc<Session>>, hash: &str) -> Option<Arc<ManagedTorrent>> {
     session?.get(TorrentIdOrHash::Hash(hash.parse().ok()?))
 }
@@ -6659,20 +5203,6 @@ fn parse_tracker_url(url: &str) -> Option<url::Url> {
         .filter(|u| matches!(u.scheme(), "http" | "https" | "udp") && u.has_host())
 }
 
-/// Checks that a SOCKS5 proxy URL has a valid scheme, host, and non-zero port.
-pub fn validate_proxy(proxy: &str) -> anyhow::Result<()> {
-    let url = url::Url::parse(proxy).ok();
-    ensure!(
-        url.as_ref().is_some_and(|u| {
-            matches!(u.scheme(), "socks5" | "socks5h")
-                && u.has_host()
-                && u.port().is_some_and(|p| p > 0)
-        }),
-        "The proxy must look like socks5://host:port or socks5h://host:port"
-    );
-    Ok(())
-}
-
 /// Adds a torrent just made from `path`, seeding the files from where they are. Air does that
 /// by itself; on the regular network they are a download that is already there. The options for
 /// new downloads are not for the user's originals, so none of them applies: no folder of their
@@ -6718,29 +5248,6 @@ fn own_files(source: Source, kind: Kind, path: PathBuf, is_dir: bool) -> AddRequ
         start_paused: false,
         ratio_limit: None,
         opts,
-    }
-}
-
-/// Intake's DHT, uTP, LSD and UPnP as they apply. While a proxy is set all four are off: they
-/// use UDP or the local network directly, around the proxy. The saved switches stay as they
-/// are and apply again once the proxy is gone.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct IntakeNet {
-    dht: bool,
-    utp: bool,
-    lsd: bool,
-    upnp: bool,
-}
-
-impl IntakeNet {
-    fn of(settings: &EngineSettings) -> Self {
-        let direct = settings.intake_proxy.is_none();
-        Self {
-            dht: settings.intake_dht && direct,
-            utp: settings.intake_utp && direct,
-            lsd: settings.intake_lsd && direct,
-            upnp: settings.intake_upnp && direct,
-        }
     }
 }
 
@@ -6964,73 +5471,14 @@ fn counter_rate(previous: Option<(u64, Instant)>, bytes: u64, at: Instant) -> u6
     u64::try_from(bps).unwrap_or(u64::MAX)
 }
 
-fn validate_port(port: Option<i64>) -> anyhow::Result<Option<u16>> {
-    port.map(|port| {
-        ensure!(
-            (1024..=65535).contains(&port),
-            "Port must be between 1024 and 65535"
-        );
-        Ok(port as u16)
-    })
-    .transpose()
-}
-
 fn private_address(ip: Ipv4Addr) -> bool {
     let [a, b, _, _] = ip.octets();
     ip.is_private() || ip.is_link_local() || (a == 100 && (64..=127).contains(&b))
 }
 
-fn port_probe_ip(kind: Kind, ipv4: Option<Ipv4Addr>) -> IpAddr {
-    ipv4.map(IpAddr::V4).unwrap_or(match kind {
-        Kind::Air => Ipv4Addr::UNSPECIFIED.into(),
-        Kind::Intake => Ipv6Addr::UNSPECIFIED.into(),
-    })
-}
-
-/// A port on `ip` that both a TCP listener and a UDP socket can take right now.
-fn port_free_for_tcp_and_udp(ip: IpAddr, exclude: &[Option<u16>]) -> Option<u16> {
-    for _ in 0..64 {
-        // Windows hands out blocks of ephemeral ports that can include excluded ranges.
-        // Try explicit, independently chosen ports so one reserved block cannot stall startup.
-        let port = rand::random_range(32768..=65535);
-        if exclude.contains(&Some(port)) {
-            continue;
-        }
-        if probe_listen_port(SocketAddr::new(ip, port), true).is_ok() {
-            return Some(port);
-        }
-    }
-    None
-}
-
-/// WSAEACCES (10013, reserved port range) or WSAEADDRINUSE (10048) while binding the listener.
-fn port_unavailable(e: &anyhow::Error) -> bool {
-    if e.chain()
-        .filter_map(|cause| cause.downcast_ref::<std::io::Error>())
-        .any(|io| {
-            io.kind() == std::io::ErrorKind::AddrInUse
-                || matches!(io.raw_os_error(), Some(10013 | 10048))
-        })
-    {
-        return true;
-    }
-    let text = format!("{e:#}");
-    text.contains("os error 10013") || text.contains("os error 10048")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_long_gap_in_a_short_wait_is_sleep() {
-        let before = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-        let second = Duration::from_secs(1);
-        let after = |secs| slept(before, before + Duration::from_secs(secs), second);
-        assert!(!after(1) && !after(20), "a slow computer");
-        assert!(after(60) && after(8 * 3600));
-        assert!(!slept(before, before - second, second), "the clock was set back");
-    }
     use std::time::UNIX_EPOCH;
 
     /// Issue #28: a bulk change keeps each torrent's key and never reaches past a host's end.
@@ -7284,42 +5732,6 @@ mod tests {
         assert_eq!(states(&engine)[1], S::Queued);
     }
 
-    /// Settings changed together put their restarts off and restart each session once; a hold
-    /// that is dropped (a request the client left) lets go too (issue #6).
-    #[tokio::test]
-    async fn settings_changed_together_restart_a_session_once() {
-        let dir = tempfile::tempdir().unwrap();
-        let config = Config {
-            data_dir: Some(dir.path().into()),
-            ..Config::default()
-        };
-        let probe = Arc::new(crate::SystemProbe::new(config.interface.clone()));
-        let engine =
-            Engine::start_offline(config, probe, tokio::runtime::Handle::current()).unwrap();
-        let sh = engine.shared.clone();
-        let outer = engine.hold_restarts();
-        let inner = engine.hold_restarts();
-        for reason in ["Changing the port", "Changing the network settings", "Changing the proxy"] {
-            sh.restart_session(Kind::Intake, reason).await;
-        }
-        // Air has no session here: nothing to restart.
-        sh.restart_session(Kind::Air, "Changing the peer limit").await;
-        let pending = sh.held_restarts.lock().pending.clone();
-        assert_eq!(pending, [(Kind::Intake, "Changing the port".to_owned())]);
-        inner.finish().await;
-        assert_eq!(sh.held_restarts.lock().pending.len(), 1, "the outer hold still holds");
-        // Not started for real in a test: the restart would open a session on the network.
-        sh.held_restarts.lock().pending.clear();
-        drop(outer);
-        for _ in 0..50 {
-            if sh.held_restarts.lock().depth == 0 {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-        assert_eq!(sh.held_restarts.lock().depth, 0);
-    }
-
     /// Versions up to 2.3 marked no milestone past a thousand: the first start of a newer one
     /// marks what was passed long ago, and tells nobody of it as news.
     #[tokio::test]
@@ -7397,30 +5809,6 @@ mod tests {
 
     #[test]
     fn intake_sends_nothing_around_its_proxy() {
-        let mut s = EngineSettings {
-            intake_dht: true,
-            intake_utp: true,
-            intake_lsd: true,
-            intake_upnp: true,
-            ..Default::default()
-        };
-        let all = IntakeNet {
-            dht: true,
-            utp: true,
-            lsd: true,
-            upnp: true,
-        };
-        assert_eq!(IntakeNet::of(&s), all);
-        s.intake_proxy = Some("socks5h://127.0.0.1:1080".into());
-        let off = IntakeNet {
-            dht: false,
-            utp: false,
-            lsd: false,
-            upnp: false,
-        };
-        assert_eq!(IntakeNet::of(&s), off);
-        assert!(s.intake_dht && s.intake_utp, "the saved switches stay");
-
         let (kept, skipped) = without_udp_trackers(vec![
             "udp://tracker.example:6969/announce".into(),
             "http://tracker.example/announce".into(),

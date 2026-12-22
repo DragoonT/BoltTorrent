@@ -6,7 +6,7 @@ use std::future::Future;
 
 use librqbit::{ConnectionOptions, PeerConnectionOptions, SessionOptions};
 
-use super::{DHT_BOOTSTRAP, Engine, Shared};
+use super::{Engine, Shared, sessions::DHT_BOOTSTRAP};
 use crate::{
     behaviour::Behaviour,
     store::{EngineSettings, Kind, PauseReason, Seed},
