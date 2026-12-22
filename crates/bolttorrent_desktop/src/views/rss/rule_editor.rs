@@ -536,7 +536,7 @@ impl RssView {
                             .flex_1()
                             .min_w(px(160.)),
                     )
-                    .child(ed_field(L("Folder of its own", "Раскладка файлов"), div().flex().child(layout), p)),
+                    .child(ed_field(L("Layout", "Раскладка"), div().flex().child(layout), p)),
             )
             .child(ed_field(
                 L("Days to wait after a download", "Сколько дней ждать после загрузки"),

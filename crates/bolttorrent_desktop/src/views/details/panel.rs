@@ -2381,7 +2381,7 @@ impl DetailsView {
         if let Some(files) = self.files.as_ref().filter(|f| f.len() > 1) {
             items.push(self.files_row(t, files, p, cx));
         }
-        sec(L("Where it lies", "Где лежит"), None, top, p)
+        sec(L("Location", "Где лежит"), None, top, p)
             .child(rows(items, p))
             .into_any_element()
     }

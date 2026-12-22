@@ -118,7 +118,7 @@ const NAMES: &[(&str, &str, &str, As)] = &[
     ("net.tracker_port", "Tracker port", "Порт трекера", Plain),
     ("net.tracker_port_forwarding", "Forward the tracker's port on the router", "Пробрасывать порт трекера на роутере", Plain),
     ("net.validate_https_trackers", "Check HTTPS tracker certificates", "Проверять сертификаты HTTPS-трекеров", Plain),
-    ("behaviour.start_paused", "Start with every torrent paused", "Открываться с\u{a0}раздачами на паузе", Plain),
+    ("behaviour.start_paused", "Start with all torrents paused", "Запускаться с\u{a0}раздачами на паузе", Plain),
     ("behaviour.mark_of_the_web", "Mark downloads as from the internet", "Помечать скачанное как полученное из интернета", Plain),
     ("behaviour.max_checking", "Torrents checked at once", "Проверять раздач одновременно", Plain),
     ("behaviour.verify_on_upload", "Seed at once, check each piece on its first upload", "Раздавать сразу, проверяя кусок при первой отдаче", Plain),

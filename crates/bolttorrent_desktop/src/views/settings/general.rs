@@ -181,7 +181,7 @@ impl SettingsView {
                 "set-start-paused",
                 s.behaviour.start_paused,
                 defaults::engine().behaviour.start_paused,
-                L("Start with every torrent paused", "Открываться с\u{a0}раздачами на паузе"),
+                L("Start with all torrents paused", "Запускаться с\u{a0}раздачами на паузе"),
                 L(
                     "Nothing runs until you choose “Resume the session” in the command palette (Ctrl+P) or untick Edit → Pause the session in Classic.",
                     "Ничего не\u{a0}пойдёт, пока вы не\u{a0}выберете «Продолжить сессию» в\u{a0}палитре команд (Ctrl+P) или в\u{a0}Классике не\u{a0}снимете отметку «Правка → Приостановить сессию»",
@@ -373,7 +373,7 @@ impl SettingsView {
                     ),
             )
             .row(
-                ui::Row::new("set-reset-row", L("Reset settings", "Вернуть настройки как были"))
+                ui::Row::new("set-reset-row", L("Reset settings", "Сбросить настройки"))
                     .hint(L(
                         "A list of what you changed: put back one setting or all of them.",
                         "Список того, что вы поменяли: вернуть можно одну настройку или все сразу",

@@ -1086,7 +1086,7 @@ impl Render for LogsView {
         for (id, label, on) in [
             ("pg-events", L("Events", "События"), events),
             ("pg-log", L("Technical", "Технический"), log_page),
-            ("pg-peers", L("Refused", "Отказано"), peers),
+            ("pg-peers", L("Blocked", "Заблокированные"), peers),
         ] {
             // Who bans nobody never sees the page of the refused.
             if id == "pg-peers" && !refused {
