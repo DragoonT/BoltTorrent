@@ -72,6 +72,10 @@ $views = [ordered]@{
     "lock-large"          = "look=classic&mode=intake&open=lock&appearance={'text_size':125}"
     "classic-gate"        = "look=classic&mode=intake&open=gate&theme=light"
     "classic-source"      = "look=classic&mode=intake&open=gate&src=none&theme=dark"
+    # An address that gives a page, not a torrent.
+    "gate-page"           = "mode=intake&open=gate&src=https://bt.example.org/forum/topic/7"
+    # A disk with no room left, and another one that has it.
+    "space-full"          = "look=classic&mode=intake&scenario=full&open=space"
     "classic-create"      = "look=classic&open=create&theme=light"
     "classic-addpeers"    = "look=classic&mode=intake&open=addpeers&pick=arch&theme=dark"
     "classic-remove"      = "look=classic&mode=intake&open=remove&pick=sintel&theme=light"
