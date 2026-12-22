@@ -17,6 +17,8 @@ items into the signed update file. -->
   picked ones go together, and the list scrolls when you reach its edge. Alt+↑ and Alt+↓ move all the picked ones.
   Every waiting download says its place, “2nd in line”, under the speeds of those that run. Sorted another way, the
   list tells you so and offers the queue's order.
+- Pick several torrents in Tablo, and the panel on the right speaks of all of them: how much is left, the speeds,
+  what they have in common, and buttons that act on every one.
 
 ### Easier
 
