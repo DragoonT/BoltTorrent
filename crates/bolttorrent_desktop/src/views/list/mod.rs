@@ -32,7 +32,7 @@ use std::{
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Bounds, ClickEvent, Context, Div, DragMoveEvent, Entity,
-    FocusHandle, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
+    FocusHandle, FontWeight, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton,
     MouseDownEvent, MouseMoveEvent, ParentElement as _, Pixels, Point, Render, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Window,
     actions, anchored, canvas, deferred, div, point, prelude::FluentBuilder as _, px,
@@ -49,7 +49,7 @@ use crate::{
     theme::{self, Palette, glyph},
     views::{
         classic::groups::{self, Group, Line},
-        hints,
+        hints, jump,
         tablo::anim,
     },
 };
@@ -85,6 +85,11 @@ actions!(
         SelectLast,
         ExtendFirst,
         ExtendLast,
+        /// PageUp / PageDown, and with Shift
+        PagePrev,
+        PageNext,
+        ExtendPagePrev,
+        ExtendPageNext,
         /// Enter
         OpenRow,
         /// Space: pause or resume
@@ -133,6 +138,10 @@ pub fn bind_keys(cx: &mut App) {
         keys::bind("end", SelectLast, Some(LIST)),
         keys::bind("shift-home", ExtendFirst, Some(LIST)),
         keys::bind("shift-end", ExtendLast, Some(LIST)),
+        keys::bind("pageup", PagePrev, Some(LIST)),
+        keys::bind("pagedown", PageNext, Some(LIST)),
+        keys::bind("shift-pageup", ExtendPagePrev, Some(LIST)),
+        keys::bind("shift-pagedown", ExtendPageNext, Some(LIST)),
         keys::bind("enter", OpenRow, Some(LIST)),
         keys::bind("space", ToggleRow, Some(LIST)),
         keys::bind("delete", RemoveRows, Some(LIST)),
@@ -301,6 +310,8 @@ pub struct ListView {
     /// Downloads of the queue being dragged, and the list scrolling under them.
     dragged: Option<queue_drag::Dragged>,
     drag_scroll: queue_drag::Scrolling,
+    /// The letters of a name being typed.
+    typed: jump::Typed,
     /// What the rows of the last frame were filtered by.
     shown_for: (Filter, Cat, String),
     /// The table's groups: that of each torrent of `order`, their names, the folded ones.
@@ -379,6 +390,7 @@ impl ListView {
             queue_was: Vec::new(),
             hand: calm::Hand::default(),
             pressed_at: None,
+            typed: jump::Typed::default(),
             dragged: None,
             drag_scroll: None,
             shown_for: (Filter::All, Cat::All, String::new()),
@@ -799,6 +811,7 @@ impl ListView {
 
     /// ↑/↓ with or without Shift (`onKey` of List.tsx).
     fn step(&mut self, down: bool, extend: bool, cx: &mut Context<Self>) {
+        self.typed.clear();
         // Every group folded: no row to go to.
         if self.rows.is_empty() {
             return;
@@ -811,6 +824,36 @@ impl ListView {
             }
         });
         self.select_at(i, extend, cx);
+    }
+
+    /// PageUp/PageDown: as many rows as the list shows whole, but one that stays in sight.
+    fn page(&mut self, down: bool, extend: bool, cx: &mut Context<Self>) {
+        if self.rows.is_empty() {
+            return;
+        }
+        let h = self.scroll.bounds().size.height.as_f32();
+        let n = ((h / self.steps.row.max(1.)) as usize).saturating_sub(1).max(1);
+        let last = self.rows.len() - 1;
+        let i = self.cur_index(cx).map_or(0, |i| {
+            if down { (i + n).min(last) } else { i.saturating_sub(n) }
+        });
+        self.select_at(i, extend, cx);
+    }
+
+    /// A letter goes to the name that begins with what was typed (`views::jump`).
+    fn type_letter(&mut self, letter: &str, cx: &mut Context<Self>) {
+        let typed = self.typed.push(letter, Instant::now()).to_owned();
+        let m = self.model.read(cx);
+        let of: HashMap<&str, &str> = m
+            .list_torrents()
+            .into_iter()
+            .map(|t| (t.info_hash.as_str(), t.name.as_str()))
+            .collect();
+        let names: Vec<&str> =
+            self.rows.iter().map(|h| of.get(h.as_str()).copied().unwrap_or_default()).collect();
+        if let Some(i) = jump::find(names.iter().copied(), self.cur_index(cx), &typed) {
+            self.select_at(i, false, cx);
+        }
     }
 
     fn select_at(&mut self, i: usize, extend: bool, cx: &mut Context<Self>) {
@@ -1915,6 +1958,19 @@ impl Render for ListView {
                 .on_action(cx.listener(|this, _: &ExtendLast, _, cx| {
                     this.select_at(this.rows.len().saturating_sub(1), true, cx);
                 }))
+                .on_action(cx.listener(|this, _: &PagePrev, _, cx| this.page(false, false, cx)))
+                .on_action(cx.listener(|this, _: &PageNext, _, cx| this.page(true, false, cx)))
+                .on_action(cx.listener(|this, _: &ExtendPagePrev, _, cx| this.page(false, true, cx)))
+                .on_action(cx.listener(|this, _: &ExtendPageNext, _, cx| this.page(true, true, cx)))
+                .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
+                    // In a box or on a button of a row the letters are theirs.
+                    if this.focus.is_focused(window)
+                        && let Some(letter) = jump::letter(&ev.keystroke)
+                    {
+                        this.type_letter(&letter, cx);
+                        cx.stop_propagation();
+                    }
+                }))
                 .on_action(cx.listener(|this, _: &OpenRow, window, cx| {
                     // A button in a row has the focus: the key presses that.
                     if !this.focus.is_focused(window) {
@@ -1931,6 +1987,11 @@ impl Render for ListView {
                     // A button in a row has the focus: the key presses that.
                     if !this.focus.is_focused(window) {
                         cx.propagate();
+                        return;
+                    }
+                    // «Arch L…»: a Space inside a name being typed pauses nothing.
+                    if this.typed.typing(Instant::now()) {
+                        this.type_letter(" ", cx);
                         return;
                     }
                     let t = this

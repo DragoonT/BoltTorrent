@@ -484,3 +484,47 @@ fn del_goes_on_down_the_list(cx: &mut TestAppContext) {
     let next = w.named(&names[4]);
     assert_eq!(selected(&mut w), Some(next));
 }
+
+/// Letters go to a name, a Space among them pauses nothing; PageDown goes by a screen.
+#[gpui_kit::test]
+fn typing_goes_to_a_name_and_pages_by_the_screen(cx: &mut TestAppContext) {
+    for view in [ViewMode::Rows, ViewMode::Table] {
+        let mut w = list(cx, Scenario::Plain, view);
+        let at = w.row("Arch").center();
+        w.cx.simulate_click(at, Modifiers::none());
+        let states = |w: &mut Win| w.read(|m| m.list_torrents().iter().map(|t| t.state).collect::<Vec<_>>());
+        let was = states(&mut w);
+        let on = |w: &mut Win| {
+            let h = selected(w).unwrap();
+            w.read(|m| m.torrent(&h).unwrap().name.clone())
+        };
+        w.keys("s i");
+        assert_eq!(on(&mut w), "Sintel 4K", "{view:?}");
+        w.keys("n t e l space 4");
+        assert_eq!(on(&mut w), "Sintel 4K");
+        assert_eq!(states(&mut w), was, "the Space belongs to the name");
+
+        let t = w.read(|m| m.list_torrents()[0].clone());
+        w.engine_says(move |all| {
+            *all = (0..300)
+                .map(|i| {
+                    let mut t = t.clone();
+                    (t.info_hash, t.name) = (format!("{i:040x}"), format!("Archive {i:03}"));
+                    t.queue_pos = Some(i);
+                    t
+                })
+                .collect();
+        });
+        let at = w.row("Archive 000").center();
+        w.cx.simulate_click(at, Modifiers::none());
+        w.keys("pagedown");
+        let far: usize = on(&mut w)[8..].parse().unwrap();
+        assert!(far > 4 && far < 40, "{view:?}: {far}");
+        let (row, list) = (w.row(&format!("Archive {far:03}")), w.at("list-scroll".into()).unwrap());
+        assert!(row.bottom() <= list.bottom() + px(1.));
+        w.keys("shift-pagedown");
+        assert_eq!(w.read(|m| m.picked.len()), far + 1);
+        w.keys("pageup pageup pageup");
+        assert_eq!(on(&mut w), "Archive 000");
+    }
+}

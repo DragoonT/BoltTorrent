@@ -39,6 +39,8 @@ items into the signed update file. -->
   Rows or Table are one menu; its button names the order when it is not the usual one.
 - The bar for several picked torrents shows only the commands that apply, keeps their words as long as they fit, and
   has the whole torrent menu for all of them under “⋯”. It appears where the panel does not speak of them.
+- In Tablo's list, type the beginning of a name to go to it. PageUp and PageDown move by a screen, with Shift they
+  select it.
 
 ### Fixed
 
