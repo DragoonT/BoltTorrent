@@ -1,6 +1,5 @@
 //! The pause of the whole session (qBittorrent 5.3) and "start paused", end to end on
 //! loopback: resuming starts exactly the torrents the pause stopped.
-#![cfg(any(windows, target_os = "macos"))]
 
 mod common;
 

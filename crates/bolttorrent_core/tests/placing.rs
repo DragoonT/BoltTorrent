@@ -2,7 +2,6 @@
 //! layouts, excluded file names, automatic torrent management, merging the trackers of a
 //! duplicate, stop conditions, skipping the hash check, the check and the .torrent copies on
 //! completion, and removing content. On loopback, like `controls.rs`.
-#![cfg(any(windows, target_os = "macos"))]
 
 mod common;
 

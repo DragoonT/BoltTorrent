@@ -1168,16 +1168,6 @@ fn recycle_by_system(paths: &[PathBuf], _ask: bool) -> Vec<Kept> {
         .collect()
 }
 
-#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-fn recycle_by_system(paths: &[PathBuf], _ask: bool) -> Vec<Kept> {
-    let why = "The Recycle Bin is not available on this system";
-    let kept = |p: &PathBuf| Kept {
-        path: p.clone(),
-        why: why.to_owned(),
-    };
-    paths.iter().map(kept).collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

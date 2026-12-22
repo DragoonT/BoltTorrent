@@ -46,7 +46,6 @@ mod api_error;
 mod bitv;
 mod bitv_factory;
 mod choker;
-#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 mod bound_net;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 mod tls_roots;

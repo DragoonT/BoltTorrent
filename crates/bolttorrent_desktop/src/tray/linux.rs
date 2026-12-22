@@ -95,7 +95,7 @@ fn build_menu(lines: &[Entry]) -> Vec<MenuItem<SniTray>> {
                     ..Default::default()
                 })
             }
-            Entry::Note(label) => MenuItem::Standard(StandardItem {
+            Entry::Note(label) | Entry::Off(label) => MenuItem::Standard(StandardItem {
                 label: unescape_label(label),
                 enabled: false,
                 ..Default::default()
@@ -307,7 +307,7 @@ mod tests {
         let state = MenuState {
             quiet: Some(true),
             finished: vec![("abc".into(), "Tom & Jerry".into())],
-            update: None,
+            ..MenuState::default()
         };
         let lines = entries(&state, false);
         let items = build_menu(&lines);

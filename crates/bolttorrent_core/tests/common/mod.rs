@@ -777,6 +777,55 @@ pub fn socket_table() -> Vec<String> {
 }
 
 /// "TCP <state> <local> -> <remote>" and "UDP <local>" lines for every socket of this process.
+#[cfg(target_os = "linux")]
+pub fn socket_table() -> Vec<String> {
+    // The kernel lists the sockets of everybody; ours are those our descriptors lead to.
+    let mine: std::collections::HashSet<String> = std::fs::read_dir("/proc/self/fd")
+        .expect("/proc/self/fd")
+        .filter_map(|fd| {
+            let to = std::fs::read_link(fd.ok()?.path()).ok()?;
+            Some(to.to_str()?.strip_prefix("socket:[")?.strip_suffix(']')?.to_owned())
+        })
+        .collect();
+    // "0100007F:1F90": each 32 bits of the address as this computer keeps them, then the port.
+    let addr = |s: &str| {
+        let (ip, port) = s.split_once(':').expect("an address");
+        let words: Vec<[u8; 4]> = (0..ip.len() / 8)
+            .map(|i| u32::from_str_radix(&ip[i * 8..][..8], 16).unwrap().to_ne_bytes())
+            .collect();
+        let port = u16::from_str_radix(port, 16).unwrap();
+        match <[u8; 16]>::try_from(words.concat()) {
+            Ok(v6) => format!("{}:{port}", std::net::Ipv6Addr::from(v6)),
+            Err(_) => format!("{}:{port}", std::net::Ipv4Addr::from(words[0])),
+        }
+    };
+    let state = |s: &str| match s {
+        "01" => "Established".to_owned(),
+        "02" => "SynSent".to_owned(),
+        "08" => "CloseWait".to_owned(),
+        "0A" => "Listen".to_owned(),
+        other => other.to_owned(),
+    };
+    let mut table = Vec::new();
+    for (kind, tcp) in [("tcp", true), ("tcp6", true), ("udp", false), ("udp6", false)] {
+        // Without IPv6 in the kernel there is no list of it.
+        let Ok(text) = std::fs::read_to_string(format!("/proc/self/net/{kind}")) else { continue };
+        for line in text.lines().skip(1) {
+            let c: Vec<&str> = line.split_whitespace().collect();
+            if !mine.contains(c[9]) {
+                continue;
+            }
+            table.push(if tcp {
+                format!("TCP {} {} -> {}", state(c[3]), addr(c[1]), addr(c[2]))
+            } else {
+                format!("UDP {}", addr(c[1]))
+            });
+        }
+    }
+    table
+}
+
+/// "TCP <state> <local> -> <remote>" and "UDP <local>" lines for every socket of this process.
 #[cfg(windows)]
 pub fn socket_table() -> Vec<String> {
     use std::os::windows::process::CommandExt;

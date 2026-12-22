@@ -360,7 +360,6 @@ async fn refusals_places_and_removal() {
 
 /// With an adapter chosen for downloads the file comes through it, and the download limit is
 /// kept.
-#[cfg(any(windows, target_os = "macos"))]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn it_goes_through_the_adapter_and_keeps_the_limit() {
     let dir = tempfile::tempdir().unwrap();

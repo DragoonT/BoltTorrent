@@ -257,7 +257,6 @@ impl MaybeDualstackSocket<Socket> {
     /// Binds a UDP socket, and a second one for IPv4 where one cannot do both (see `v4`).
     fn bind_udp_pair(addr: SocketAddr, opts: BindOpts) -> crate::Result<Self> {
         let sock = Self::bind(addr, opts, true)?;
-        #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
         if let Some(device) = opts.device
             && device.ipv4().is_some()
             && !(cfg!(any(target_os = "macos", target_os = "linux")) && opts.reuseport)

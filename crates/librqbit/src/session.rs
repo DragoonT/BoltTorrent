@@ -119,7 +119,6 @@ pub struct Session {
     pub(crate) connector: Arc<StreamConnector>,
     reqwest_client: reqwest::Client,
     pub(crate) tracker_net: Arc<dyn tracker_comms::TrackerNet>,
-    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     bound_net: Option<Arc<crate::bound_net::BoundTrackerNet>>,
     pub(crate) udp_tracker_client: UdpTrackerClient,
     pub(crate) disable_trackers: bool,
@@ -972,13 +971,8 @@ impl Session {
                 } else {
                     #[allow(unused_mut)]
                     let mut b = builder;
-                    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-                    if let Some(bd) = opts.bind_device_name.as_ref() {
-                        b = b.interface(bd);
-                    }
                     // Defence in depth: the general HTTP client (not used for trackers in
                     // bound mode) still leaves with the adapter's address only.
-                    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
                     if let Some(bd) = bind_device.as_ref()
                         && let Some(ip) = bd.ipv4()
                     {
@@ -1009,7 +1003,6 @@ impl Session {
                 reqwest_client.clone()
             };
 
-            #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
             let bound_net = bind_device.as_ref().map(|bd| {
                 let mut dns = opts.dns_servers.clone();
                 if dns.is_empty() {
@@ -1023,14 +1016,10 @@ impl Session {
                     opts.accept_invalid_tracker_certs,
                 )
             });
-            #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
             let tracker_net: Arc<dyn tracker_comms::TrackerNet> = match bound_net.as_ref() {
                 Some(net) => net.clone(),
                 None => Arc::new(tracker_comms::SystemTrackerNet::new(tracker_client)),
             };
-            #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-            let tracker_net: Arc<dyn tracker_comms::TrackerNet> =
-                Arc::new(tracker_comms::SystemTrackerNet::new(tracker_client));
             let tracker_net: Arc<dyn tracker_comms::TrackerNet> =
                 match opts.max_concurrent_http_announces {
                     Some(limit) => Arc::new(tracker_comms::LimitedTrackerNet::new(
@@ -1048,12 +1037,9 @@ impl Session {
 
             // Bound to an adapter, the DHT resolves its bootstrap names through the adapter's
             // DNS client too, never through the system resolver.
-            #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
             let dht_resolver = bound_net
                 .clone()
                 .map(|net| net as Arc<dyn dht::BootstrapResolver>);
-            #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-            let dht_resolver: Option<Arc<dyn dht::BootstrapResolver>> = None;
 
             // A DHT that cannot start is not worth losing the trackers and the peers for: the
             // session goes on without it (`get_dht()` tells), as it does without uTP.
@@ -1093,7 +1079,6 @@ impl Session {
                 StreamConnector::new(StreamConnectorArgs {
                     enable_tcp: opts.connect.as_ref().map(|c| c.enable_tcp).unwrap_or(true),
                     socks_proxy_config: proxy_config,
-                    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
                     bound_net: bound_net.clone(),
                     utp_socket: listen_result.as_ref().and_then(|l| l.utp_socket.clone()),
                     bind_device: bind_device.clone(),
@@ -1164,7 +1149,6 @@ impl Session {
                 default_storage_factory: opts.default_storage_factory,
                 reqwest_client,
                 tracker_net,
-                #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
                 bound_net,
                 seed_only: opts.seed_only,
                 bound_to_device: bind_device.is_some(),
@@ -1282,13 +1266,10 @@ impl Session {
                     let listen_port = listen.addr.port();
                     info!(port = listen_port, "starting UPnP port forwarder");
                     let bind_device = bind_device.clone();
-                    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
                     let http = session
                         .bound_net
                         .clone()
                         .map(|net| net as Arc<dyn librqbit_upnp::UpnpHttp>);
-                    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-                    let http = None;
                     session.spawn(
                         debug_span!(parent: session.rs(), "upnp_forward", port = listen_port),
                         "upnp_forward",
@@ -1747,10 +1728,7 @@ impl Session {
                         AddTorrent::Url(url)
                             if url.starts_with("http://") || url.starts_with("https://") =>
                         {
-                            #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
                             let bound = self.bound_net.is_some();
-                            #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-                            let bound = false;
                             if bound {
                                 let bytes =
                                     self.fetch_torrent_url(&url, 10 * 1024 * 1024, 5).await?;
@@ -2834,7 +2812,6 @@ impl Session {
     }
 
     /// The adapter-only way out of a session bound to one.
-    #[cfg(any(windows, target_os = "macos"))]
     pub(crate) fn bound_net(&self) -> Option<&crate::bound_net::BoundTrackerNet> {
         self.bound_net.as_deref()
     }
@@ -2965,14 +2942,11 @@ impl Session {
     /// The HTTP client the session's own UPnP uses: bound to its adapter (None when the
     /// session is not bound). For another UPnP forwarder of the same network.
     pub fn upnp_http(&self) -> Option<Arc<dyn librqbit_upnp::UpnpHttp>> {
-        #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
         {
             self.bound_net
                 .clone()
                 .map(|net| net as Arc<dyn librqbit_upnp::UpnpHttp>)
         }
-        #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-        None
     }
 
     /// Downloads a .torrent file over HTTP(S). In a session bound to an adapter the request
@@ -2989,7 +2963,6 @@ impl Session {
             "http" | "https" => {}
             other => bail!("unsupported URL scheme {other:?}"),
         }
-        #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
         if let Some(net) = self.bound_net.as_ref() {
             let response = net.get_limited(url, max_bytes, max_redirects).await?;
             if !(200..300).contains(&response.status) {

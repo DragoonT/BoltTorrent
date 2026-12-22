@@ -276,7 +276,6 @@ fn icon_file(data_dir: &Path) -> PathBuf {
 
 pub const ICON_PNG: &[u8] = include_bytes!("../icons/icon.png");
 
-#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 fn make_toast(title: &str, text: &str, icon: Option<&Path>, sound: bool) -> tauri_winrt_notification::Toast {
     use tauri_winrt_notification::{IconCrop, Toast};
     let mut t = Toast::new(APP_ID).title(title).text1(text);
@@ -293,20 +292,15 @@ fn make_toast(title: &str, text: &str, icon: Option<&Path>, sound: bool) -> taur
     t
 }
 
-#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 fn show_toast(t: tauri_winrt_notification::Toast) {
     if let Err(e) = t.show() {
         tracing::warn!("Could not show the notification: {e}");
     }
 }
 
-#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 fn toast(title: &str, text: &str, icon: Option<&Path>, sound: bool) {
     show_toast(make_toast(title, text, icon, sound));
 }
-
-#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-fn toast(_title: &str, _text: &str, _icon: Option<&Path>, _sound: bool) {}
 
 #[cfg(any(windows, target_os = "macos"))]
 pub fn on_disk_guard(state: &AppState, volume: &str) {
@@ -418,7 +412,6 @@ pub fn on_after_done(state: &Arc<AppState>, action: AfterDone, countdown: Arc<()
     if cfg!(test) {
         return;
     }
-    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     {
         let Some(text) = after_done_text(action, localize) else {
             return;
@@ -444,12 +437,9 @@ pub fn on_after_done(state: &Arc<AppState>, action: AfterDone, countdown: Arc<()
             );
         });
     }
-    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-    let _ = (action, countdown);
 }
 
 /// What the notification of the countdown says is coming.
-#[cfg_attr(not(any(windows, target_os = "macos", target_os = "linux")), allow(dead_code))]
 fn after_done_text(action: AfterDone, l: Translate) -> Option<&'static str> {
     Some(match action {
         AfterDone::Nothing => return None,
@@ -539,7 +529,6 @@ pub fn on_done(state: &Arc<AppState>, e: &Event) {
         let text = name.clone();
         let title = localize("Download complete", "Загрузка завершена");
         let sound = state.alerts.get().sound;
-        #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
         {
             let folder = row.map(|t| t.folder.clone());
             let events = state.events.clone();
@@ -570,10 +559,6 @@ pub fn on_done(state: &Arc<AppState>, e: &Event) {
                 );
             });
         }
-        #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-        state
-            .rt
-            .spawn_blocking(move || toast(title, &text, icon.as_deref(), sound));
     }
     if let Some(p) = program.filter(|p| !p.trim().is_empty())
         && !crate::programs::refused(&state.engine, &hash, &p)

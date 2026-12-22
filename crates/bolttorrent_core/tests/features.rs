@@ -1,7 +1,6 @@
 //! End-to-end tests of the engine's newer features: links to .torrent files, the peer list and
 //! session numbers, speed limits, creating torrents and reading files as streams. Everything
 //! runs on the loopback pseudo-adapter, like `seed.rs`.
-#![cfg(any(windows, target_os = "macos"))]
 
 mod common;
 

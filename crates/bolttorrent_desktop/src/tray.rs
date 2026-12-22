@@ -399,42 +399,7 @@ mod imp {
 #[path = "tray/linux.rs"]
 mod imp;
 
-#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-mod imp {
-    use async_channel::Sender;
-    use bolttorrent_services::Services;
-
-    use super::WindowAction;
-    use crate::api::Snapshot;
-
-    #[derive(Default)]
-    pub struct Tray {}
-
-    impl Tray {
-        pub fn active(&self) -> bool {
-            false
-        }
-
-        pub fn sync(&mut self, _: &Services, _: bool, _: &Sender<WindowAction>) {}
-
-        pub fn sync_language(&self) {}
-
-        pub fn set_locked(&self, _: bool) {}
-
-        pub fn set_speeds(&self, _: u64, _: u64) {}
-
-        pub fn set_snapshot(&self, _: &Snapshot) {}
-
-        pub fn set_update(&self, _: Option<String>) {}
-    }
-
-    pub fn show_window() {}
-    pub fn hide_window() {}
-    pub fn minimize_window() {}
-}
-
 /// What a click in the tray's menu asks for.
-#[cfg(any(windows, target_os = "macos", target_os = "linux", test))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Command {
     Show,
@@ -449,7 +414,6 @@ enum Command {
     Quit,
 }
 
-#[cfg(any(windows, target_os = "macos", target_os = "linux", test))]
 impl Command {
     const FOLDER: &str = "bolttorrent-folder:";
 
@@ -488,7 +452,6 @@ impl Command {
         .find(|c| c.id() == id)
     }
 
-    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     fn action(self) -> WindowAction {
         use crate::shell::Task;
         match self {
@@ -507,7 +470,6 @@ impl Command {
 }
 
 /// A line of the tray's menu.
-#[cfg(any(windows, target_os = "macos", target_os = "linux", test))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Entry {
     Item(Command, String),
@@ -521,11 +483,9 @@ enum Entry {
 }
 
 /// How many finished downloads the menu names.
-#[cfg(any(windows, target_os = "macos", target_os = "linux", test))]
 const FINISHED: usize = 5;
 
 /// What the tray's menu shows of a snapshot.
-#[cfg(any(windows, target_os = "macos", target_os = "linux", test))]
 #[derive(Clone, Debug, Default, PartialEq)]
 struct MenuState {
     /// The quiet speed mode («Тихо» in the title bar); none before the first snapshot.
@@ -540,7 +500,6 @@ struct MenuState {
     update: Option<String>,
 }
 
-#[cfg(any(windows, target_os = "macos", target_os = "linux", test))]
 impl MenuState {
     fn of(s: &crate::api::Snapshot) -> Self {
         use crate::api::{Kind, SpeedMode, StateName::*};
@@ -568,7 +527,6 @@ impl MenuState {
 
 /// The menu's lines, top to bottom. A locked window names no downloads and offers no mini
 /// window, as its tooltip shows no speeds. The words are those of the taskbar's jump list (`shell::title`) and the title bar.
-#[cfg(any(windows, target_os = "macos", target_os = "linux", test))]
 fn entries(state: &MenuState, locked: bool) -> Vec<Entry> {
     use crate::i18n::{L, Lf};
     let item = |c: Command, label: &str| Entry::Item(c, label.to_owned());
@@ -609,7 +567,6 @@ fn entries(state: &MenuState, locked: bool) -> Vec<Entry> {
 
 /// A torrent's name as a menu item: short (the end stays, where episodes and versions differ),
 /// and with nothing Windows reads as a mnemonic or a shortcut's column.
-#[cfg(any(windows, target_os = "macos", target_os = "linux", test))]
 fn menu_name(name: &str) -> String {
     const MAX: usize = 48;
     const TAIL: usize = 14;
@@ -629,7 +586,6 @@ fn menu_name(name: &str) -> String {
 }
 
 /// The tray icon's tooltip: «BoltTorrent», the speeds when something moves, and the lock.
-#[cfg_attr(not(any(windows, target_os = "macos", target_os = "linux")), allow(dead_code))]
 fn tip(locked: bool, down: u64, up: u64, startup: Option<&crate::api::Startup>) -> String {
     use crate::i18n::{L, Lf};
     if locked {

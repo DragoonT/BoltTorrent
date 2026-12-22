@@ -684,7 +684,6 @@ mod wire {
     }
 }
 
-#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 mod launches {
     use std::{io, path::Path, time::Duration};
 
@@ -1035,5 +1034,4 @@ mod launches {
     }
 }
 
-#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 pub use launches::{LaunchServer, QUIT_WAIT, START_WAIT};

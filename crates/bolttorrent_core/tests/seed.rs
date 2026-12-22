@@ -2,7 +2,6 @@
 //!
 //! The loopback pseudo-adapter plays the role of the VPN adapter for Air. Intake uses
 //! regular routing and these tests contact only loopback peers and trackers.
-#![cfg(any(windows, target_os = "macos"))]
 
 mod common;
 

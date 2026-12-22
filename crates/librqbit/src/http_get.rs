@@ -21,7 +21,6 @@ pub struct HttpAnswer {
 
 enum Body {
     Client(reqwest::Response),
-    #[cfg(any(windows, target_os = "macos"))]
     Bound(crate::bound_net::BoundBody),
 }
 
@@ -41,7 +40,6 @@ impl HttpAnswer {
         match &mut self.body {
             // The address stays out of the message: it can hold a personal key.
             Body::Client(r) => Ok(r.chunk().await.map_err(|e| e.without_url())?),
-            #[cfg(any(windows, target_os = "macos"))]
             Body::Bound(b) => b.chunk().await,
         }
     }
@@ -85,7 +83,6 @@ impl Session {
         if !matches!(url.scheme(), "http" | "https") {
             bail!("unsupported URL scheme {:?}", url.scheme());
         }
-        #[cfg(any(windows, target_os = "macos"))]
         if let Some(net) = self.bound_net() {
             let (status, url, headers, body) = net.get_streamed(url, headers, max_redirects).await?;
             return Ok(HttpAnswer { status, url, headers, body: Body::Bound(body) });

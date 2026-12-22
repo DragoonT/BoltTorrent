@@ -15,29 +15,6 @@ pub fn find_localhost_name() -> String {
 
 const TIMEOUT: Duration = Duration::from_secs(1);
 
-#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-#[tokio::test]
-async fn test_bind_to_device() {
-    let bd_name = find_localhost_name();
-    println!("localhost interface name: {bd_name}");
-    let bd = BindDevice::new_from_name(&bd_name).expect("expected to create BindDevice");
-    println!("bd: {bd:?}");
-    let test_addr: SocketAddr = "1.1.1.1:80".parse().unwrap();
-    let res = timeout(
-        TIMEOUT,
-        tcp_connect(
-            test_addr,
-            ConnectOpts {
-                bind_device: Some(&bd),
-                ..Default::default()
-            },
-        ),
-    )
-    .await;
-    assert!(!matches!(res, Ok(Ok(_))), "expected an error through loopback");
-}
-
-#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 mod adapter_tests {
     use super::*;
     use crate::{BindOpts, TcpListener, UdpSocket, list_adapters};

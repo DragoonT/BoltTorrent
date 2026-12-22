@@ -3,7 +3,6 @@
 //!
 //! The only test in this file on purpose: tests of one file share a process, and the socket
 //! table checked here is the whole process's.
-#![cfg(any(windows, target_os = "macos"))]
 
 mod common;
 

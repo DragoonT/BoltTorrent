@@ -19,56 +19,7 @@ use std::str::FromStr;
 
 use crate::Error;
 
-#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-mod unix_impl {
-    use super::*;
-    use std::{ffi::CString, num::NonZeroU32};
-
-    #[derive(Debug, Clone)]
-    pub struct BindDevice {
-        #[allow(unused)]
-        index: NonZeroU32,
-        #[allow(unused)]
-        name: CString,
-    }
-
-    impl BindDevice {
-        pub fn new_from_name(name: &str) -> crate::Result<Self> {
-            let name = CString::new(name).map_err(|_| Error::BindDeviceInvalid)?;
-
-            let index = unsafe { libc::if_nametoindex(name.as_ptr()) };
-            let index = NonZeroU32::new(index)
-                .ok_or_else(|| Error::BindDeviceInvalidError(std::io::Error::last_os_error()))?;
-            Ok(Self { index, name })
-        }
-
-        pub fn index(&self) -> NonZeroU32 {
-            self.index
-        }
-
-        pub fn name(&self) -> &str {
-            // We constructed from a string so this can't fail
-            unsafe { std::str::from_utf8_unchecked(self.name.to_bytes()) }
-        }
-
-        /// On Unix the device is applied through the socket option, addresses stay as they are.
-        pub fn resolve_bind_addr(&self, addr: SocketAddr) -> crate::Result<SocketAddr> {
-            Ok(addr)
-        }
-
-        pub fn bind_sref(&self, sref: &socket2::Socket, _is_v6: bool) -> crate::Result<()> {
-            let name = self.name.as_bytes_with_nul();
-            sref.bind_device(Some(name))
-                .map_err(Error::BindDeviceSetDeviceError)
-        }
-    }
-}
-
-#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-pub use unix_impl::BindDevice;
-
 /// What is the same wherever an adapter is bound by its index and its address.
-#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 mod adapter {
     use super::{os::list_adapters, *};
     use std::{
@@ -525,7 +476,6 @@ mod os {
     }
 }
 
-#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 pub use {
     adapter::{AdapterSummary, BindDevice},
     os::{ipv4_default_gateway, ipv4_default_route, list_adapters},

@@ -167,16 +167,6 @@ fn unprotect_bytes(blob: &[u8]) -> anyhow::Result<Vec<u8>> {
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 const APP: &[u8] = crate::notify::APP_ID.as_bytes();
 
-#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-fn protect_bytes(_plain: &[u8]) -> anyhow::Result<Vec<u8>> {
-    bail!("Saving a password is not available on this system")
-}
-
-#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-fn unprotect_bytes(_blob: &[u8]) -> anyhow::Result<Vec<u8>> {
-    bail!("Reading a saved password is not available on this system")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -188,7 +178,6 @@ mod tests {
         assert!(from_hex("0").is_err() && from_hex("zz").is_err());
     }
 
-    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     #[test]
     fn round_trip_for_the_current_user() {
         let secret = "pässwörd with spaces & symbols";

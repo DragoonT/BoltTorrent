@@ -1762,7 +1762,6 @@ pub(crate) fn apply_shell_task(task: Task, m: &mut AppModel, cx: &mut Context<Ap
         Task::Create => m.open_create(true, cx),
         Task::Search => m.open_search(true, cx),
         Task::Rss => m.open_rss(true, cx),
-        #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
         Task::Quiet => m.toggle_quiet(cx),
         Task::PauseAll | Task::ResumeAll | Task::Quit => {}
     }

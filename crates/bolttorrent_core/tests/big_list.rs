@@ -1,5 +1,4 @@
 //! A list of hundreds of small downloads, as a big list loads at a start (issues #11, #12).
-#![cfg(any(windows, target_os = "macos"))]
 
 mod common;
 

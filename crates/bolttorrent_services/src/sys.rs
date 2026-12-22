@@ -210,6 +210,12 @@ mod imp {
         tell("/usr/bin/open", &[home.join(".Trash").as_os_str()])
     }
 
+    /// Opens the Trash.
+    #[cfg(not(target_os = "macos"))]
+    pub fn open_bin() -> io::Result<()> {
+        spawn_xdg_open(Path::new("trash:///"))
+    }
+
     /// Opens the file manager on the folder (or the parent folder of a file) via `xdg-open`.
     #[cfg(not(target_os = "macos"))]
     pub fn reveal(path: &Path) -> io::Result<()> {

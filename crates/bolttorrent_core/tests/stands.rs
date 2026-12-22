@@ -1,6 +1,5 @@
 //! How long a download has stood (`TorrentRow::stalled_secs`) and Air's hours
 //! (`AirReach::hours`), on a real engine over loopback.
-#![cfg(any(windows, target_os = "macos"))]
 
 mod common;
 

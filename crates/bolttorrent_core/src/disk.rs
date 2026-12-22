@@ -1376,14 +1376,10 @@ pub fn disk_room(folder: &Path) -> Option<DiskRoom> {
         let mut s: libc::statvfs = unsafe { std::mem::zeroed() };
         let known = unsafe { libc::statvfs(path.as_ptr(), &raw mut s) } == 0;
         known.then(|| {
-            let block_size = if s.f_frsize > 0 { s.f_frsize } else { s.f_bsize };
-            s.f_bavail.saturating_mul(block_size)
+            let block = if s.f_frsize > 0 { s.f_frsize } else { s.f_bsize };
+            let bytes = |blocks: u64| blocks.saturating_mul(block);
+            DiskRoom { free: bytes(s.f_bavail), total: bytes(s.f_blocks) }
         })
-    }
-    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-    {
-        let _ = folder;
-        None
     }
 }
 

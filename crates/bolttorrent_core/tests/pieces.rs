@@ -2,7 +2,6 @@
 //! sequential download and first-and-last-pieces-first, preallocation, the folder for
 //! incomplete downloads with the `.!qB` ending, and renaming files and folders. Everything
 //! runs on loopback, like `controls.rs`.
-#![cfg(any(windows, target_os = "macos"))]
 
 mod common;
 
@@ -208,7 +207,7 @@ async fn sequential_download_fetches_pieces_in_order() {
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 fn is_sparse(path: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;
     let meta = std::fs::metadata(path).unwrap();
