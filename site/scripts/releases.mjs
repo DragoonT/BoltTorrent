@@ -61,7 +61,7 @@ function story(text) {
   const title = body.match(/^# BoltTorrent [\d.]+: (.+)$/m)[1];
   const cover = body.match(/^!\[([^\]]*)\]\(([^)]+)\)/m);
   const lead = body.slice(body.indexOf(cover[0]) + cover[0].length, body.indexOf('<table>')).trim();
-  const features = [...body.matchAll(/<td[^>]*><img src="([^"]+)"[^>]*alt="([^"]*)"><br><b>([\s\S]*?)<\/b>([\s\S]*?)<\/td>/g)].map((m) => ({ pic: m[1].match(/([^/]+)\.\w+$/)[1], file: m[1].match(/[^/]+$/)[0], alt: print(m[2]), t: inline(m[3]).replace(/[.,]$/, ''), d: inline(m[4].trim().replace(/^[a-z]/, (c) => c.toUpperCase())) }));
+  const features = [...body.matchAll(/<td[^>]*><img src="([^"]+)"[^>]*alt="([^"]*)"><br><b>([\s\S]*?)<\/b>([\s\S]*?)<\/td>/g)].map((m) => ({ pic: m[1].match(/([^/]+)\.\w+$/)[1], file: m[1].match(/[^/]+$/)[0].replace(/\.svg$/, '.webp'), alt: print(m[2]), t: inline(m[3]).replace(/[.,]$/, ''), d: inline(m[4].trim().replace(/^[a-z]/, (c) => c.toUpperCase())) }));
   const rest = body.slice(body.lastIndexOf('</table>') + 8).trim().split(/\n\s*\n/);
   const also = rest.find((p) => p.startsWith('**Also:**'));
   const people = [...new Set(rest.filter((p) => p !== also).join(' ').match(/@[\w-]+/g) ?? [])].map((p) => p.slice(1));
