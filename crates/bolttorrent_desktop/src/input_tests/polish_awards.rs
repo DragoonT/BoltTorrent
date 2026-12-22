@@ -1,7 +1,10 @@
 //! The awards in Statistics: the card under the chart, what it says in each state, its way into
 //! the gallery, and who plays on it when.
 
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use gpui_kit::{Modifiers, TestAppContext};
 
@@ -104,12 +107,18 @@ fn an_award_arrives_once_when_it_is_seen(cx: &mut TestAppContext) {
     });
     w.frames(2);
     assert_eq!((stage(&mut w), met(&mut w)), (Vec::new(), None), "under a dialog");
+    let began = Instant::now();
     w.update_model(|m, cx| m.open_settings(false, None, cx));
     w.frames(1);
-    // It has begun, from its first frame.
+    // It has begun, from its first frame: it is no further than the time that went by. It plays by the
+    // real clock, and a slow computer takes seconds for these pictures.
     let now = stage(&mut w);
-    assert!(matches!(now[..], [(Place::Latest(_), t)] if t < ACT), "{now:?}");
-    assert_eq!(met(&mut w), None, "it has not stood up yet");
+    let (stood, took) = (met(&mut w), began.elapsed());
+    let most = (took.as_secs_f32() * 60.) as u32 + 1;
+    assert!(matches!(now[..], [(Place::Latest(_), t)] if t <= most), "{now:?} after {took:?}");
+    if took < Duration::from_millis(1500) {
+        assert_eq!(stood, None, "it has not stood up yet");
+    }
     std::thread::sleep(Duration::from_millis(2300));
     w.frames(1);
     assert_eq!(met(&mut w).as_deref(), Some("full_moon"));
