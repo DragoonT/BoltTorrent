@@ -46,8 +46,35 @@ struct Now {
     /// Received and not counted yet (`run_directs`).
     fresh: AtomicU64,
     speed: SpeedEstimator,
+    /// When `speed` was last told; it goes by looks a second apart.
+    looked: Mutex<Option<Instant>>,
+    /// What is left, for the time it takes.
+    total: AtomicU64,
     /// When it is asked again, after how many failed tries, and why.
     retry: Mutex<Option<(Instant, u32, String)>>,
+}
+
+impl Now {
+    /// It begins, or begins again after a break: the speed counts from here.
+    fn start(&self, have: u64, total: Option<u64>) {
+        self.have.store(have, Ordering::Relaxed);
+        self.total.store(total.unwrap_or(0), Ordering::Relaxed);
+        self.speed.reset();
+        *self.looked.lock() = None;
+        self.look();
+    }
+
+    fn look(&self) {
+        let mut looked = self.looked.lock();
+        let now = Instant::now();
+        if looked.is_some_and(|at| now.duration_since(at) < Duration::from_millis(800)) {
+            return;
+        }
+        *looked = Some(now);
+        let have = self.have.load(Ordering::Relaxed);
+        let total = self.total.load(Ordering::Relaxed);
+        self.speed.add_snapshot(have, Some(total.saturating_sub(have)), now);
+    }
 }
 
 pub(super) struct Directs {
@@ -679,6 +706,7 @@ impl Shared {
         };
         let mut came = Vec::new();
         live.retain(|id, l| {
+            l.now.look();
             let fresh = l.now.fresh.swap(0, Ordering::Relaxed);
             if fresh > 0 {
                 came.push((id.clone(), fresh));
@@ -838,7 +866,7 @@ impl Shared {
             (s.total, s.resumes, s.have) = (d.total, d.resumes, d.have);
             (s.etag, s.modified) = (d.etag.clone(), d.modified.clone());
         });
-        now.have.store(have, Ordering::Relaxed);
+        now.start(have, d.total);
         self.directs.save_logged();
 
         let mut open = tokio::fs::OpenOptions::new();
@@ -880,7 +908,6 @@ impl Shared {
             have += u64::from(size.get());
             now.have.store(have, Ordering::Relaxed);
             now.fresh.fetch_add(u64::from(size.get()), Ordering::Relaxed);
-            now.speed.add_snapshot(have, d.total.map(|t| t.saturating_sub(have)), Instant::now());
             if flushed.elapsed() >= FLUSH_EVERY {
                 if let Err(e) = self.keep_direct(id, &mut file, have).await {
                     break Err(on_disk(e));

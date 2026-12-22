@@ -35,6 +35,13 @@ impl SpeedEstimator {
         }
     }
 
+    /// BoltTorrent (issue #46): what is measured starts anew, maybe from a smaller number.
+    pub fn reset(&self) {
+        self.latest_per_second_snapshots.lock().clear();
+        self.bytes_per_second.store(0, Ordering::Relaxed);
+        self.time_remaining_millis.store(0, Ordering::Relaxed);
+    }
+
     pub fn time_remaining(&self) -> Option<Duration> {
         let tr = self.time_remaining_millis.load(Ordering::Relaxed);
         if tr == 0 {
