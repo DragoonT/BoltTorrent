@@ -122,8 +122,9 @@ pub struct Skin {
 impl Skin {
     pub fn new(p: &Palette, split: bool) -> Self {
         let classic = p.look == Look::Classic;
-        // Paper's lime is black: the year grid's olive keeps it a colour on light Tablo.
-        let lime = if p.dark {
+        // Paper's accent is black: an olive keeps it a colour in the charts. The other light
+        // themes have a colour of their own.
+        let lime = if p.dark || p.green != p.text {
             p.green
         } else {
             mix(gpui_kit::rgba(theme::DARK.green).into(), p.green, 0.52)
