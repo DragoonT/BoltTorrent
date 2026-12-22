@@ -5,7 +5,7 @@
 //! without it, so a crash, a quit or a restart in between leaves it removed, as it was asked.
 //! Only what would be deleted with it is put aside for `KEPT_FOR`: the record in memory, our copy
 //! of the .torrent and its saved pieces in `removed\` of the data folder. `Engine::bring_back`
-//! puts them where they were. What is left there by the end of the program goes at the next start.
+//! puts them where they were. What it left there by the end of the program goes at the next start.
 //!
 //! Kept is only what the window took off the list without its files (`Engine::remove_many`,
 //! attended): files that went do not come back with the record, and a script or a phone that
@@ -27,6 +27,11 @@ const FOLDER: &str = "removed";
 /// The extensions of what is put aside of a torrent, beside `torrent`: its saved pieces
 /// (`librqbit`'s two forms of them).
 const PIECES: [&str; 2] = ["bitv", "part"];
+
+/// The extensions of everything put aside of a torrent.
+fn extensions() -> impl Iterator<Item = &'static str> {
+    ["torrent", "json"].into_iter().chain(PIECES)
+}
 
 /// A torrent taken off the list that can still come back.
 pub(super) struct Kept {
@@ -88,7 +93,7 @@ fn carry(from: &Path, to: &Path) -> std::io::Result<()> {
 }
 
 fn drop_aside(data: &Path, hash: &str) {
-    for extension in ["torrent", "json"].into_iter().chain(PIECES) {
+    for extension in extensions() {
         let path = aside(data, hash, extension);
         match std::fs::remove_file(&path) {
             Err(e) if !paths::is_absent(&e) => tracing::debug!("{}: {e}", path.display()),
@@ -155,14 +160,25 @@ fn untouched_since(seed: &Seed, meta: &Metainfo, at: SystemTime) -> bool {
     })
 }
 
+/// Whether this is a file put aside, by its name (`aside`).
+fn is_aside(path: &Path) -> bool {
+    let part = |p: Option<&std::ffi::OsStr>| p.and_then(|s| s.to_str()).unwrap_or_default().to_owned();
+    let (hash, extension) = (part(path.file_stem()), part(path.extension()));
+    hash.len() == 40
+        && hash.bytes().all(|b| b.is_ascii_hexdigit())
+        && extensions().any(|e| e == extension)
+        && std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file())
+}
+
 /// The start: whatever was removed before the program ended stays removed, and what was put aside
-/// of it goes.
+/// of it goes. Nothing else that is in the folder: the data folder may be one the person chose, with
+/// a `removed` of their own.
 pub(super) fn sweep(data: &Path, listed: impl Fn(&str) -> bool) {
     let folder = data.join(FOLDER);
     let Ok(entries) = std::fs::read_dir(&folder) else {
         return;
     };
-    for path in entries.flatten().map(|e| e.path()) {
+    for path in entries.flatten().map(|e| e.path()).filter(|p| is_aside(p)) {
         if path.extension().is_some_and(|x| x == "json")
             && let Some(sides) = std::fs::read(&path)
                 .ok()
@@ -171,10 +187,12 @@ pub(super) fn sweep(data: &Path, listed: impl Fn(&str) -> bool) {
         {
             drop_files::sweep_kept_ends(&sides.folder, &sides.hash);
         }
+        if let Err(e) = std::fs::remove_file(&path) {
+            tracing::debug!("{}: {e}", path.display());
+        }
     }
-    if let Err(e) = std::fs::remove_dir_all(&folder) {
-        tracing::debug!("{}: {e}", folder.display());
-    }
+    // Empty, it goes too.
+    let _ = std::fs::remove_dir(&folder);
 }
 
 /// Puts a kept record into the list: into its place, with its place in the queue. Whatever has

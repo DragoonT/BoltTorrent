@@ -583,3 +583,28 @@ async fn air_stops_without_waiting_for_a_command() {
     until("Air waits", || air().is_none() && !engine.snapshot().link.is_up()).await;
     engine.shutdown().await;
 }
+
+/// The data folder may be one the person chose, with a folder `removed` of their own in it: only what
+/// was put aside there goes at the start.
+#[tokio::test]
+async fn a_folder_called_removed_keeps_the_persons_own_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let folder = root.join("state").join(FOLDER);
+    fs::create_dir_all(folder.join("deep")).unwrap();
+    let hash = "0123456789abcdef0123456789abcdef01234567";
+    let own = ["deep/holiday.jpg", "list.json", "film.torrent", "film.part", &format!("{hash}.txt"), "0123.bitv"];
+    let aside = ["torrent", "bitv", "part", "json"].map(|x| folder.join(format!("{hash}.{x}")));
+    for path in own.iter().map(|name| folder.join(name)).chain(aside.iter().cloned()) {
+        fs::write(path, b"mine").unwrap();
+    }
+    // A folder with such a name is not one of ours either.
+    let odd = folder.join(format!("{}.part", hash.replace('0', "9")));
+    fs::create_dir(&odd).unwrap();
+    drop(offline(root));
+    for name in own {
+        assert!(folder.join(name).is_file(), "{name}");
+    }
+    assert!(odd.is_dir());
+    assert!(aside.iter().all(|p| !p.exists()));
+}
