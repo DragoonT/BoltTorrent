@@ -9,24 +9,18 @@ commit that makes the change; tools/release.ps1 gives it the version and the dat
 its cover and a link to its story (docs/releases), then the items under "###" headings. bolttorrent-sign puts the
 items into the signed update file. -->
 
-## 2.6.0 — 2026-12-22
+## Next
 
-![BoltTorrent 2.6: a window on your server](docs/media/releases/2.6.0/cover.png)
+### New
 
 ### Easier
 
 ### Fixed
 
-## 2.6.0
+## 2.6.0 — 2026-12-22
 
-### New
+![BoltTorrent 2.6: a window on your server](docs/media/releases/2.6.0/cover.png)
 
-- “Quit BoltTorrent” closes the app when downloads finish and leaves the computer on. You have a minute to cancel.
-  It applies once, in both Tablo and Classic.
-- The Web API now reports the status, working count and message for each torrent's trackers in the torrent list.
-- Shorter background checks go first within each priority group, so more torrents can start seeding sooner.
-  Checks you request still take priority.
-- Mac downloads are smaller. Choose Apple silicon or Intel to get just the version for your Mac.
 **A window on your server.** [What is new, in pictures](docs/releases/2.6.0.md)
 
 ### Remote qBittorrent
