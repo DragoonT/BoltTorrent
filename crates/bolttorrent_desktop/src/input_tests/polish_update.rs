@@ -234,20 +234,14 @@ fn a_check_answers_where_one_is(cx: &mut TestAppContext) {
 
         // Nothing newer.
         let mut w = open_at(cx, look, "fresh", "");
-        w.update_model(|m, cx| m.look_for_updates(cx));
-        w.update_says(|v| v.phase = UpdatePhase::Fresh);
-        let said = w.toasts_said();
-        assert!(said.len() == 1 && said[0].contains("latest"), "{said:?}");
-        assert!(w.read(|m| m.news.is_none()));
+        let (said, news) = w.check_answered(None);
+        assert!(said.len() == 1 && said[0].0.contains("latest"), "{said:?}");
+        assert!(!news);
 
         // No connection: why, and another try.
         let mut w = open_at(cx, look, "fresh", "");
-        w.update_model(|m, cx| m.look_for_updates(cx));
-        w.update_says(|v| {
-            v.phase = UpdatePhase::Fresh;
-            v.fault = Some(UpdateFault::Offline("no route".into()));
-        });
-        assert!(w.read(|m| m.toasts.len() == 1 && m.toasts[0].action.is_some()));
+        let (said, _) = w.check_answered(Some(UpdateFault::Offline("no route".into())));
+        assert!(said.len() == 1 && said[0].1, "{said:?}");
     }
 }
 
@@ -301,5 +295,18 @@ fn the_tray_does_not_restart_over_a_form(cx: &mut TestAppContext) {
 impl Win {
     fn toasts_said(&mut self) -> Vec<String> {
         self.read(|m| m.toasts.iter().map(|t| t.text.clone()).collect())
+    }
+
+    /// Asks for a check and answers it in the same breath: the notes, each with whether it has a button, and
+    /// whether the news stand open. The demo's own answer comes after 0.9 s by the real clock, and on a
+    /// busy machine it was there before the test had looked.
+    fn check_answered(&mut self, fault: Option<UpdateFault>) -> (Vec<(String, bool)>, bool) {
+        self.update_model_ret(|m, cx| {
+            m.look_for_updates(cx);
+            let mut v = m.update.clone();
+            (v.phase, v.fault) = (UpdatePhase::Fresh, fault);
+            m.on_event(BackendEvent::Update(Box::new(v)), cx);
+            (m.toasts.iter().map(|t| (t.text.clone(), t.action.is_some())).collect(), m.news.is_some())
+        })
     }
 }
