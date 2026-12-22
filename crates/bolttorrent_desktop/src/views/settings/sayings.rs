@@ -109,6 +109,11 @@ const SAYINGS: &[(&str, &str)] = &[
         "set-move",
         "перенести готовые|переместить скачанное|готовые в другую папку|move finished|move completed|when completed",
     ),
+    (
+        "set-dl-after-row",
+        "закрыть после загрузки|выйти после загрузки|выключить после загрузки|выключить компьютер|закрыть программу|\
+         exit when done|quit when done|exit app|close when finished|shut down when done|auto-shutdown",
+    ),
     ("set-disk-guard", "место на диске|мало места|диск заполнен|disk space|disk full|free space"),
     (
         "set-dl-dialog",

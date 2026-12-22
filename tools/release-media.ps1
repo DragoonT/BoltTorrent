@@ -1,7 +1,7 @@
 # The pictures and short films of one release, off screen, into docs\media\releases\<version>.
 # Every version has its own: tools\release-art\<version>\media.psd1 says what to photograph in the demo window,
-# cards.html beside it lays that out (its cover is drawn for this version alone), and every <name>.film.html there is a film
-# made of pieces (release-art\film.py). docs\RELEASING.md has the whole story.
+# cards.html beside it lays that out, every <name>.shot.js there is a film shot with a camera (release-art\camera.py; cover.shot.js
+# is the cover), and every <name>.film.html a film made of pieces (release-art\film.py). docs\RELEASING.md has the whole story.
 #
 #   tools\release-media.ps1 -Version 2.4.0                      # everything
 #   tools\release-media.ps1 -Version 2.4.0 -Only cover,stats
@@ -22,7 +22,13 @@ $Only = @($Only | ForEach-Object { $_ -split "," })
 $root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 if (-not $Exe) { $Exe = Join-Path $root "dist\bolttorrent.exe" }
 $art = Join-Path $PSScriptRoot "release-art\$Version"
-if (-not (Test-Path "$art\cards.html")) { throw "no tools\release-art\$Version\cards.html: this version has no pictures yet (docs\RELEASING.md)" }
+$cards, $shots = (Test-Path "$art\cards.html"), (Test-Path "$art\*.shot.js")
+if (-not $cards -and -not $shots) { throw "tools\release-art\$Version has neither <name>.shot.js nor cards.html: this version has no pictures yet (docs\RELEASING.md)" }
+if ($shots) {   # they are drawn from code and need nothing from the window
+    & py -3.12 -I -X utf8 "$PSScriptRoot\release-art\camera.py" $Version --out "$root\docs\media\releases\$Version" "--only=$($Only -join ",")"
+    if ($LASTEXITCODE) { throw "camera.py failed" }
+}
+if (-not $cards) { return }
 if (-not $Work) { $Work = Join-Path $env:TEMP "bolttorrent-release-$Version" }
 $Exe, $Work = $Exe, $Work | ForEach-Object { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($_) }
 $media = Import-PowerShellDataFile "$art\media.psd1"

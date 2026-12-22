@@ -2,7 +2,8 @@
 
 The site shows the program without a single screenshot: its window is drawn here from the program's own numbers.
 `Window.astro` puts one on a page: `<Window view="files" />`, with `side="light" | "dark"` to keep it from following the sheet and `live` for a
-window that answers (`live.ts`, only `tablo` and `classic`).
+window that answers (`live.ts`, only `tablo` and `classic`). With `lazy` the page carries an empty frame and `lazy.ts` fetches the window from its own page,
+`/window/<view>/`, when the frame comes near the screen; with `lazy="wait"` a script calls `fill()` for it.
 
 * `index.ts` lists the views. `kit.ts` holds the parts they share, `demo.ts` the eight torrents of the program's demo, `tablo.ts` and `classic.ts`
   the two looks. Every other view is a file in `views/`: a function that returns markup, and a `.css` beside it, imported in `all.css`.
@@ -14,7 +15,7 @@ window that answers (`live.ts`, only `tablo` and `classic`).
   Text without a line height of its own has 1.618.
 * Colours are the variables at the top of `app.css` (theme.rs: DARK, LIGHT, CLASSIC_DARK, CLASSIC_LIGHT). A view never names a colour for one side only.
 * Class names: `a-` for the shared parts and Tablo, `c-` for Classic, and two or three letters of its own for each view, so that nothing collides.
-* A dialog is `over(frame, dialog({ t, sub, body, foot, w, h }))` with `btn`, `field`, `check`, `tick`, `toggle` and `select` from `kit.ts`.
+* A dialog is `over(frame, dialog({ t, sub, body, foot, w, h }))` with `btn`, `field`, `check`, `tick`, `toggle`, `select` and `pick` from `kit.ts`.
 * Icons are the program's: `ic('folder-open')`, `ic('play', 16, true)` for the solid one. Only names that stand in quotes under `src/app` get into the
   sprite (`/window/icons.svg`).
 * Compare with the real window: `node scripts/window-check.mjs <view> <folder> [light|dark] [x,y,w,h]` (the pictures are not in the repository;

@@ -11,6 +11,10 @@ items into the signed update file. -->
 
 ## Next
 
+![BoltTorrent 2.7: ask away](docs/media/releases/2.7.0/cover.png)
+
+**Ask away.** [What is new, in films](docs/releases/2.7.0.md)
+
 ### Updates
 
 - Every new version has a window of its own: a cover, the main things with pictures and short films, and below them all
@@ -115,6 +119,8 @@ items into the signed update file. -->
   asks the router for you.
 - Settings have clearer places: “Queue and seeding”, “Remote access”, all about peers in “Network”. When something is
   wrong, the button that helps stands beside it. New there: “Don't seed” and notifications without a sound.
+- “When downloads finish” is in Settings → Downloads too: quit BoltTorrent, sleep or shut down once the whole queue is
+  downloaded.
 - F1 or ? shows the keyboard shortcuts that work where you are.
 - Notes at the bottom join into one (“Torrents added: 5”), wait while the pointer is over them and close with Esc.
 - In Statistics the awards stand right under the chart. The new trophies come alive, the latest one is large, and the
@@ -123,7 +129,6 @@ items into the signed update file. -->
   a picture, with the torrent's name on it only if you tick it.
 - The log is sorted by days and shows one kind of event or one torrent. “Copy for a report” copies it for GitHub
   without names of torrents, addresses and folders.
-
 - On a new install, the files of deleted torrents go to the Recycle Bin. If you already use BoltTorrent, nothing
   changes: the choice is in Settings → Downloads.
 

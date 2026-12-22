@@ -28,10 +28,10 @@ row(5, 0, [['ControlLeft', 'Ctrl', 1.5, ['ControlLeft', '⌃', 'control']], ['Me
 
 /* A phone gets ten columns and the keys that are on duty */
 const phone = (codes: string[], y: number, x = 1) => codes.forEach((c) => { const [code, w = '1'] = c.split(':'); const k = out.find((o) => o.w === code); if (k) k.p = `${x}/${y}/${w}`; x += +w; });
-phone(['Escape', 'F2', 'F10', 'Digit1:.75', 'Digit2:.75', 'Home:1.5', 'End', 'ArrowUp', 'ArrowDown', 'Delete'], 1);
+phone(['Escape', 'F2', 'F10', 'Digit1:.75', 'Digit2:.75', 'Home:1.5', 'End', 'ArrowUp', 'ArrowDown', 'Delete'], 1); // in quarters of a key
 phone([...'QWERTYUIOP'].map((c) => `Key${c}`), 2);
 phone([...'ASDFGHJKL'].map((c) => `Key${c}`), 3); phone(['Comma'], 3, 10);
-phone([...'ZXCVBNM'].map((c) => `Key${c}`), 4); phone(['Enter:3'], 4, 8);
+phone([...'ZXCVBNM'].map((c) => `Key${c}`), 4); phone(['Enter:1.5', 'ArrowLeft:.75', 'ArrowRight:.75'], 4, 8);
 phone(['ControlLeft:2', 'AltLeft:2', 'ShiftLeft:2', 'Space:4'], 5);
 const mac = (code: string, p: string) => { out.find((o) => o.w === code)!.pm = p; };
 mac('Delete', '-'); mac('Backspace', '10/1/1'); mac('ControlLeft', '1/5/1'); mac('MetaLeft', '2/5/2'); mac('AltLeft', '4/5/2'); mac('ShiftLeft', '6/5/2'); mac('Space', '8/5/3');
@@ -45,9 +45,9 @@ const words: Record<string, string> = {
   Space: 'Pause or resume', Del: 'Remove', 'Alt+Enter': 'Category, tags, limits', F2: 'Rename', 'Ctrl+Shift+F': 'Force', 'Ctrl+Shift+R': 'Check', 'Ctrl+Shift+U': 'Announce', 'Ctrl+Alt+P': 'Pause all', 'Ctrl+Alt+R': 'Resume all',
   'Ctrl+E': 'Folder', 'Ctrl+C': 'Name', 'Ctrl+Shift+C': 'Magnet', 'Ctrl+S': 'Save',
   'Alt+↑': 'Up', 'Alt+↓': 'Down', 'Alt+Home': 'To the top', 'Alt+End': 'To the end',
-  'Ctrl+H': 'Chart', 'Ctrl+Shift+Q': 'Quiet', 'Ctrl+Shift+T': 'Theme', 'Ctrl+J': 'Details', 'Ctrl+Shift+J': 'Layout',
+  'Ctrl+H': 'Chart', 'Ctrl+Shift+Q': 'Quiet', 'Ctrl+Shift+T': 'Theme', 'Ctrl+J': 'Details', 'Ctrl+Shift+J': 'Layout', '←': 'Earlier', '→': 'Later', 'Shift+←': 'Select time',
 };
-const codes: Record<string, string> = { ',': 'Comma', '↑': 'ArrowUp', '↓': 'ArrowDown', '↩': 'Enter', '⌫': 'Backspace', Del: 'Delete', Esc: 'Escape' };
+const codes: Record<string, string> = { ',': 'Comma', '↑': 'ArrowUp', '↓': 'ArrowDown', '←': 'ArrowLeft', '→': 'ArrowRight', '↩': 'Enter', '⌫': 'Backspace', Del: 'Delete', Esc: 'Escape' };
 const codeOf = (k: string) => codes[k] ?? (/^[A-Z]$/.test(k) ? `Key${k}` : /^\d$/.test(k) ? `Digit${k}` : k);
 const signs: Record<string, Mod> = { Ctrl: 'Control', Alt: 'Alt', Shift: 'Shift', '⌃': 'Control', '⌥': 'Alt', '⇧': 'Shift', '⌘': 'Meta' };
 const split = (k: string, os: Os) => (os === 'windows' ? k.split('+') : [...(/^[⌃⌥⇧⌘]+/.exec(k)?.[0] ?? ''), k.replace(/^[⌃⌥⇧⌘]+/, '')]);
@@ -67,7 +67,7 @@ export const kept: Record<Os, string[]> = {
 };
 /** Bound in the program (views/mod.rs, views/list/mod.rs, views/classic/mod.rs) but not on its list. */
 export const twins: Record<string, string> = {
-  'Control+KeyN': 'Ctrl+O', 'Control+Shift+KeyP': 'Ctrl+P', 'ContextMenu': 'Shift+F10', 'Shift+ArrowUp': 'Shift+↓',
+  'Control+KeyN': 'Ctrl+O', 'Control+Shift+KeyP': 'Ctrl+P', 'ContextMenu': 'Shift+F10', 'Shift+ArrowUp': 'Shift+↓', 'Shift+ArrowRight': 'Shift+←',
 };
 /** What the program binds and the list does not say. The sheet does not call these free. */
 export const quiet = ['Control+Digit3', 'Control+Shift+KeyL', 'Control+KeyB', 'Control+KeyZ', 'Control+KeyX', 'Shift+Home', 'Shift+End', 'Control+Enter'];

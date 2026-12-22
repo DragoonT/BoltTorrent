@@ -484,6 +484,7 @@ fn section_often(
         ],
         Downloads => vec![
             ("set-dl-dir", L("Download folder", "Папка загрузок")),
+            ("set-dl-after-row", L("When downloads finish", "Когда всё скачается")),
             ("set-dl-dialog", L("Add dialog", "Окно добавления")),
             ("set-cat-new", L("Categories", "Категории")),
             ("set-watch-on", L("Watched folders", "Папки слежения")),

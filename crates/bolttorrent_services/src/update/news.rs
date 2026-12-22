@@ -276,12 +276,9 @@ pub fn read(root: &Path, version: &str) -> anyhow::Result<Vec<ReleaseNews>> {
             break;
         }
         let mut one = read_one(root, &v, &en, &ru).with_context(|| format!("the news of {v}"))?;
-        let whole = serde_json::to_string(&one)?.len();
-        if !out.is_empty() && size + whole > NEWS_MAX {
-            (one.en, one.ru) = (Vec::new(), Vec::new());
-            if one.highlights.is_empty() {
-                continue;
-            }
+        if !out.is_empty() {
+            let Some(short) = fitted(one, NEWS_MAX.saturating_sub(size))? else { continue };
+            one = short;
         }
         size += serde_json::to_string(&one)?.len();
         out.push(one);
@@ -292,6 +289,16 @@ pub fn read(root: &Path, version: &str) -> anyhow::Result<Vec<ReleaseNews>> {
     );
     ensure!(size <= NEWS_MAX, "the news take {size} bytes, there is room for {NEWS_MAX}");
     Ok(out)
+}
+
+/// The news as they fit into `room` bytes: whole, or the main things alone, or not at all.
+fn fitted(mut one: ReleaseNews, room: usize) -> anyhow::Result<Option<ReleaseNews>> {
+    if serde_json::to_string(&one)?.len() <= room {
+        return Ok(Some(one));
+    }
+    (one.en, one.ru) = (Vec::new(), Vec::new());
+    let fits = !one.highlights.is_empty() && serde_json::to_string(&one)?.len() <= room;
+    Ok(fits.then_some(one))
 }
 
 fn read_one(root: &Path, version: &str, en: &str, ru: &str) -> anyhow::Result<ReleaseNews> {
@@ -649,7 +656,21 @@ mod tests {
         assert_eq!(own, read(&root(), &own[0].version).unwrap(), "run bolttorrent-sign news");
         let last = Version::parse(&own[0].version).unwrap();
         assert_eq!(between(own, last, last), []);
-        assert_eq!(between(own, Version(2, 4, 1), last).len(), 2);
+        let before = Version::parse(&own[1].version).unwrap();
+        assert_eq!(between(own, before, last), own[..1]);
+    }
+
+    /// A long version must not push the file over its size with the main things of an older one.
+    #[test]
+    fn an_older_version_gives_way() {
+        let one = own().iter().find(|r| !r.highlights.is_empty() && !r.en.is_empty()).unwrap();
+        let len = |r: &ReleaseNews| serde_json::to_string(r).unwrap().len();
+        let main = ReleaseNews { en: Vec::new(), ru: Vec::new(), ..one.clone() };
+        assert_eq!(fitted(one.clone(), len(one)).unwrap().as_ref(), Some(one));
+        assert_eq!(fitted(one.clone(), len(one) - 1).unwrap().as_ref(), Some(&main));
+        assert_eq!(fitted(one.clone(), len(&main) - 1).unwrap(), None);
+        let bare = ReleaseNews { highlights: Vec::new(), ..one.clone() };
+        assert_eq!(fitted(bare.clone(), len(&bare) - 1).unwrap(), None);
     }
 
     #[test]
