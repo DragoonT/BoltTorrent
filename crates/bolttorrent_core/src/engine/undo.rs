@@ -186,9 +186,8 @@ impl Shared {
     /// of its session already. False: it could not be done, and it is deleted as ever.
     pub(super) async fn keep(&self, seed: &Seed, at: usize, days: Vec<(u64, u64)>) -> bool {
         let verified = self.verified.lock().remove(&seed.info_hash);
-        let own = Path::new(&seed.info_hash).with_extension("torrent");
-        let shared = seed.torrent_file.file_name() != Some(own.as_os_str())
-            && (self.store.lock().seeds.iter()).any(|s| s.torrent_file == seed.torrent_file);
+        let shared = (self.store.lock().seeds.iter())
+            .any(|s| s.torrent_file.as_os_str() == seed.torrent_file.as_os_str());
         let (data, of) = (self.data_dir.clone(), seed.clone());
         let done = tokio::task::spawn_blocking(move || {
             let done = put_aside(&data, &of, shared);
@@ -322,11 +321,16 @@ impl Shared {
             let hash = k.seed.info_hash.clone();
             self.telemetry.lock().put_days(&hash, k.days);
             moves::journal::listed_again(&self.data_dir, &hash);
-            let untouched = k.verified.filter(|_| untouched_since(&k.seed, &meta, k.since));
-            if let Some(folder) = untouched {
-                self.verified.lock().insert(hash.clone(), folder);
+            let meta = Arc::new(meta);
+            if let Some(folder) = k.verified {
+                // A look at every file of it: not on an async thread.
+                let (seed, of) = (k.seed.clone(), meta.clone());
+                let look = tokio::task::spawn_blocking(move || untouched_since(&seed, &of, k.since));
+                if look.await.unwrap_or(false) {
+                    self.verified.lock().insert(hash.clone(), folder);
+                }
             }
-            self.metadata.lock().insert(hash.clone(), Arc::new(meta));
+            self.metadata.lock().insert(hash.clone(), meta);
             if let Some(session) = sessions.get(k.seed.kind) {
                 self.attach(session, &k.seed, Vec::new(), false).await;
             }

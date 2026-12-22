@@ -250,23 +250,25 @@ async fn a_torrent_file_another_record_needs_stays_where_it_is() {
     let root = dir.path();
     let engine = offline(root);
     let all = several(&engine, root, 2).await;
-    let copy = root.join("state").join("torrents").join("shared.torrent");
-    fs::copy(engine.torrent_file(&all[0]).unwrap(), &copy).unwrap();
-    for hash in &all {
-        engine
-            .shared
-            .edit_seed(hash, |s| {
-                s.torrent_file = copy.clone();
-                Ok(())
-            })
-            .unwrap();
-    }
+    // The copy has the name of the one that goes, as any copy of its own.
+    let copy = engine.torrent_file(&all[0]).unwrap();
+    engine
+        .shared
+        .edit_seed(&all[1], |s| {
+            s.torrent_file = copy.clone();
+            Ok(())
+        })
+        .unwrap();
     let before = list(&engine);
     engine.remove_many(vec![all[0].clone()], false, true).await.unwrap();
     assert!(copy.is_file(), "the other one reads it");
     engine.bring_back(vec![all[0].clone()]).await.unwrap();
     assert!(copy.is_file());
     assert_eq!(list(&engine), before);
+    // Gone for good, by its time or by a new one: still there.
+    engine.remove_many(vec![all[0].clone()], false, true).await.unwrap();
+    engine.shared.let_go_of(&all[0]);
+    assert!(copy.is_file() && aside_now(root).is_empty());
 }
 
 /// Another download has its files by now: two would write into one.
@@ -296,7 +298,7 @@ async fn files_taken_by_another_download_keep_it_out() {
         .unwrap();
     let back = engine.bring_back(vec![hash.clone()]).await.unwrap();
     assert_eq!(back.failed.len(), 1, "{back:?}");
-    assert_eq!(saved(root), [other.clone()]);
+    assert_eq!(saved(root), std::slice::from_ref(&other));
     assert_eq!(aside_now(root), [format!("{hash}.torrent")], "it can still come back");
     engine.remove_many(vec![other], false, true).await.unwrap();
     assert_eq!(engine.bring_back(vec![hash.clone()]).await.unwrap().done, [hash]);

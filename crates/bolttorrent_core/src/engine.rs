@@ -4425,17 +4425,17 @@ impl Shared {
         self.move_shares.lock().remove(hash);
         self.move_failures.lock().remove(hash);
 
-        if let Some(session) = session {
-            if let Some(handle) = torrent_handle(Some(session), hash) {
-                let id = TorrentIdOrHash::Hash(handle.info_hash());
-                let out = if keep.is_some() {
-                    session.forget_keep_fastresume(id).await
-                } else {
-                    session.delete(id, false).await
-                };
-                if let Err(e) = out {
-                    tracing::warn!("\"{}\": {e:#}", seed.shown_name());
-                }
+        if let Some(session) = session
+            && let Some(handle) = torrent_handle(Some(session), hash)
+        {
+            let id = TorrentIdOrHash::Hash(handle.info_hash());
+            let out = if keep.is_some() {
+                session.forget_keep_fastresume(id).await
+            } else {
+                session.delete(id, false).await
+            };
+            if let Err(e) = out {
+                tracing::warn!("\"{}\": {e:#}", seed.shown_name());
             }
         }
         let kept = match keep {
