@@ -1,7 +1,7 @@
 // The first screen answers a press; the drawings of the two warnings can be practised on; one switch for both systems.
 import { stack } from '../../draw/download';
 import { t, to } from '../../i18n/t';
-import { $, $$, copy, run, still } from '../util';
+import { $, $$, copy, run, still, wipe } from '../util';
 
 const html = document.documentElement, page = $('.p-get'), radios = $$<HTMLInputElement>('input[name="g-os"]', page);
 function system(os: string) { html.dataset.os = os; radios.forEach((r) => { r.checked = r.value === os; }); }
@@ -24,13 +24,14 @@ function empty(a: HTMLElement, done: () => void) {
 }
 function next(id: string, href: string, focus: boolean) {
   const os = id === 'setup' || id === 'portable' ? 'windows' : 'mac'; system(os);
-  row.hidden = size.hidden = true;
+  const fresh = !row.hidden; row.hidden = size.hidden = true;
   nows.forEach((n) => { n.hidden = n.id !== `g-now-${os}`; });
   const now = $(`#g-now-${os}`), zip = id === 'portable'; $('[data-file]', now).textContent = href.split('/').pop()!; $<HTMLAnchorElement>('[data-again]', now).href = href;
   if (os === 'windows') {
     const li = $('ol li', now); $('b', li).textContent = zip ? t('Unpack it, run bolttorrent.exe') : t('Open it');
     $('p', li).textContent = zip ? t('Nothing is installed. The files stay where you unpack them.') : t('It installs for your user only and puts a shortcut into the Start menu.');
   }
+  if (fresh) $$('.g-now-h, ol li', now).forEach((e, i) => void wipe(e, { wait: i * 45 }));
   if (focus) $('.g-now-h', now).focus({ preventScroll: true });
 }
 $$<HTMLAnchorElement>('a[data-build]', page).forEach((a) => a.addEventListener('click', (e) => {
@@ -38,7 +39,7 @@ $$<HTMLAnchorElement>('a[data-build]', page).forEach((a) => a.addEventListener('
   const id = a.dataset.build!;
   if (row.hidden) next(id, a.href, e.detail === 0); else empty($(`a[data-build="${id}"]`, row), () => next(id, a.href, e.detail === 0));
 }));
-$$('[data-back]', page).forEach((b) => b.addEventListener('click', () => { nows.forEach((n) => { n.hidden = true; }); row.hidden = size.hidden = false; $('a', row).focus({ preventScroll: true }); }));
+$$('[data-back]', page).forEach((b) => b.addEventListener('click', () => { nows.forEach((n) => { n.hidden = true; }); row.hidden = size.hidden = false; $$('li', row).forEach((e, i) => void wipe(e, { wait: i * 45 })); $('a', row).focus({ preventScroll: true }); }));
 
 /* On a phone: hand the link on, with the phone's own sheet where it has one */
 const share = $('#g-share'), word = $('b', share), more = $('span', share), here = new URL(to('/download/'), location.href).href, canShare = 'share' in navigator;
