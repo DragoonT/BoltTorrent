@@ -37,4 +37,6 @@ small.addEventListener('keydown', (e) => {
 const idle = () => els.forEach((e, i) => { const k = code(i), m = modOf(k); e.classList.toggle('idle', m ? m === 'Meta' && os !== 'mac' : !combos[os].some((c) => c.code === k)); });
 addEventListener('kb-os', () => { idle(); pick(at); });
 idle();
+const byHash = () => { const i = /^#k(\d+)$/.exec(location.hash)?.[1]; if (i && rows[+i]) { pick(+i); rows[at].scrollIntoView({ block: 'center' }); } }; // a line the finder sent the reader to
+addEventListener('hashchange', byHash); byHash();
 const o = onScreen(small, (on) => { if (on) { pick(at); o.disconnect(); } }, '0px 0px -15% 0px');

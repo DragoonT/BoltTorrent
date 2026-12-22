@@ -57,7 +57,7 @@ const withCtrl = combos.windows.filter((c) => c.mods.join() === 'Control').lengt
             <section>
               <h3>{g.t}</h3>
               <ul>
-                {g.rows.map((r) => <li data-id={r.id}><span class="t">{r.d}</span><span class="w ks" set:html={caps(r.w)} /><span class="m ks" set:html={caps(r.m)} /></li>)}
+                {g.rows.map((r) => <li id={`k${r.id}`} data-id={r.id}><span class="t">{r.d}</span><span class="w ks" set:html={caps(r.w)} /><span class="m ks" set:html={caps(r.m)} /></li>)}
               </ul>
             </section>
           ))}

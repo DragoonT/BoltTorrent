@@ -26,5 +26,5 @@ export const entries = (mac: boolean): Entry[] => [
   { group: 'Files', t: 'Source code', note: 'GitHub', href: site.repo },
   ...faq.flatMap((c) => c.list.map((q) => ({ group: 'Answers', t: q.q, href: `/help/#${q.id}`, more: plain(q.a) }))),
   ...groups.flatMap((g) => g.items.map((i) => ({ group: 'Features', t: i, href: `/features/#${g.id}`, more: g.t }))),
-  ...keyGroups.flatMap((g) => g.keys.map((k) => ({ group: 'Shortcuts of the program', t: k.d, note: mac ? macKey(k.k) : k.k, href: '/keyboard/' }))),
+  ...keyGroups.flatMap((g) => g.keys).map((k, i) => ({ group: 'Shortcuts of the program', t: k.d, note: mac ? macKey(k.k) : k.k, href: `/keyboard/#k${i}` })),
 ];

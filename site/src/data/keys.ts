@@ -23,6 +23,7 @@ export const keyGroups: { t: string; keys: Key[] }[] = [
   ] },
   { t: 'View and speed chart', keys: [
     { k: 'Ctrl+H', d: 'Fold or unfold the speed chart' }, { k: 'Ctrl+Shift+Q', d: 'Quiet upload mode' }, { k: 'Ctrl+Shift+T', d: 'Next theme: system, dark, light' }, { k: 'Ctrl+J', d: 'Classic: show or hide the details' }, { k: 'Ctrl+Shift+J', d: 'Classic: details below or on the right' },
+    { k: '←', d: 'Speed chart: earlier' }, { k: '→', d: 'Speed chart: later' }, { k: 'Shift+←', d: 'Speed chart: select a stretch of time' },
   ] },
 ];
 // Shortcuts that are another one on a Mac (keys.rs), the rest swap Ctrl for Command, Alt for Option and Del for Backspace.
