@@ -785,7 +785,12 @@ impl Shared {
 
 /// What is kept of the deleted files of a torrent goes from its folder.
 pub(super) fn sweep_kept_ends(folder: &Path, hash: &str) {
-    record::sweep_sides(folder, hash, |_| false);
+    sweep_ends_but(folder, hash, &HashSet::new());
+}
+
+/// The same, but for what is kept of the files `still` deleted.
+pub(super) fn sweep_ends_but(folder: &Path, hash: &str, still: &HashSet<usize>) {
+    record::sweep_sides(folder, hash, |index| still.contains(&index));
 }
 
 impl Engine {

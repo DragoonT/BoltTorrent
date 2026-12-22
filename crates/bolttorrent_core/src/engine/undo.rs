@@ -267,6 +267,25 @@ impl Shared {
         }
     }
 
+    /// `let_go_of` a torrent that a copy of the settings puts back as `seed`: the ends of the files
+    /// that are deleted there too are its own from now on (`Returning::settle_deleted`) and stay.
+    pub(super) fn let_go_for(&self, seed: &Seed) {
+        let hash = &seed.info_hash;
+        let over: Vec<Kept> = (self.kept.lock())
+            .extract_if(.., |k| k.seed.info_hash == *hash)
+            .collect();
+        for k in over {
+            self.forget_journal(hash);
+            drop_aside(&self.data_dir, hash);
+            let here = path_key(&k.seed.folder).ok() == path_key(&seed.folder).ok();
+            let still: HashSet<usize> = seed.deleted_files.keys().copied().filter(|_| here).collect();
+            if !k.seed.deleted_files.is_empty() {
+                let hash = hash.clone();
+                self.on_blocking(move || drop_files::sweep_ends_but(&k.seed.folder, &hash, &still));
+            }
+        }
+    }
+
     /// Those whose time is over (each second, `tick`).
     pub(super) fn let_go_of_old(&self) {
         if !self.kept.lock().is_empty() {

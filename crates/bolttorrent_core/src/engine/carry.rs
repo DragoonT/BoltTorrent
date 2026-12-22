@@ -764,6 +764,7 @@ impl Shared {
         let hash = &one.seed.info_hash;
         self.ensure_not_deleting(&one.seed.folder, &one.meta)?;
         taken.take(&one.seed, one.names(keys))?;
+        self.let_go_for(&one.seed);
         // Of a torrent removed here before, perhaps: nothing of it says what is on the disk now.
         self.forget_pieces(one.seed.kind, hash).await?;
         let file = self.data_dir.join("torrents").join(format!("{hash}.torrent"));

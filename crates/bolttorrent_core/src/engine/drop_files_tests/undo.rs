@@ -98,3 +98,32 @@ async fn the_ends_of_deleted_files_wait_with_it() {
     assert!(engine.shared.seed(&w.hash).is_err());
     assert!(w.root().join("dl/Pack/a.bin").is_file());
 }
+
+/// Removed, and put back from a copy of the settings instead: what was kept of the removal is let go
+/// of then, but for the ends of the files that are deleted in the copy too. They stay with it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_restored_download_keeps_the_ends_of_its_deleted_files() {
+    let five = [("a.bin", 5000), ("b.bin", 40000), ("c.bin", 9000), ("d.bin", 40000), ("e.bin", 9000)];
+    let w = World::new(&five).await;
+    w.delete(&["b.bin"]).await.unwrap();
+    let torrent = fs::read(w.root().join("Pack.torrent")).unwrap();
+    let copy = w.seed();
+    let side = w.side("b.bin");
+    // Deleted after the copy was made.
+    w.delete(&["d.bin"]).await.unwrap();
+    let later = w.side("d.bin");
+    assert!(side.is_file() && later.is_file());
+    w.remove().await;
+    let one = crate::engine::carry::Returning::new(copy, torrent).unwrap();
+    let done = w.engine().restore(vec![one]).await.unwrap();
+    assert_eq!((done.added.len(), done.failed), (1, vec![]));
+    assert!(w.sh().kept.lock().is_empty(), "nothing is left to end ten minutes later");
+    for _ in 0..100 {
+        if !later.exists() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(side.is_file() && !later.exists());
+    assert_eq!(w.seed().deleted_files.len(), 1);
+}
