@@ -143,6 +143,9 @@ items into the signed update file. -->
   says where it looked, and offers to point at the folder, check again or “Download again”.
 - Torrents added before 2.5.0 whose names were read wrongly find their files again at the next start. So do files that
   qBittorrent saved with “_” in place of letters it could not read. Nothing on the disk is renamed.
+- Opening a .torrent or a magnet link while BoltTorrent is open reaches its window again. On some computers it waited half
+  a minute and ended with an error. If it still cannot be handed over, the message names what was not taken and how to
+  add it.
 - “Use existing folder…” accepts the folder the torrent already has when the files in it have other names.
 - “Move up in queue” and “Move down in queue” move a download by one place again, also when some downloads have
   finished.

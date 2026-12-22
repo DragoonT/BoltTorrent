@@ -514,7 +514,7 @@ mod wire {
     use tokio::net::windows::named_pipe::{
         ClientOptions, NamedPipeClient, NamedPipeServer, ServerOptions,
     };
-    use windows_sys::Win32::Foundation::ERROR_PIPE_BUSY;
+    use windows_sys::Win32::Foundation::{ERROR_PIPE_BUSY, ERROR_PIPE_LISTENING};
 
     use crate::i18n::L;
 
@@ -556,6 +556,22 @@ mod wire {
                 self.waiting = Some(self.options.create(&self.pipe)?);
             }
             Ok(())
+        }
+    }
+
+    impl super::launches::Waits for NamedPipeServer {
+        /// "Waiting for a process to open the other end" (issue #49). mio reads from a pipe the
+        /// moment it is made, before anybody is there. Windows refuses that read at once, and mio
+        /// forgets it; but something that watches pipes (an antivirus, a session of Remote Desktop)
+        /// can make the refusal come later, and then mio keeps it and hands it out as the answer to
+        /// the first read from the one who came. The read after it is a true one.
+        fn nobody_yet(e: &io::Error) -> bool {
+            e.raw_os_error() == Some(ERROR_PIPE_LISTENING as i32)
+        }
+
+        async fn wait(&mut self) -> io::Result<()> {
+            // At once when somebody is there.
+            self.connect().await
         }
     }
 
@@ -640,6 +656,17 @@ mod wire {
         }
     }
 
+    /// A socket is taken with somebody on it.
+    impl super::launches::Waits for UnixStream {
+        fn nobody_yet(_: &io::Error) -> bool {
+            false
+        }
+
+        async fn wait(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
     /// None when nobody listens there now.
     pub async fn connect(path: &Path) -> anyhow::Result<Option<UnixStream>> {
         match UnixStream::connect(path).await {
@@ -659,16 +686,16 @@ mod wire {
 
 #[cfg(any(windows, target_os = "macos"))]
 mod launches {
-    use std::{path::Path, time::Duration};
+    use std::{io, path::Path, time::Duration};
 
     use anyhow::{Context as _, bail, ensure};
     use tokio::{
-        io::{AsyncReadExt as _, AsyncWriteExt as _},
+        io::{AsyncRead, AsyncReadExt as _, AsyncWriteExt as _},
         time::{Instant, sleep, timeout},
     };
 
     use super::wire;
-    use crate::i18n::L;
+    use crate::i18n::{L, Lf};
 
     /// Bounds each request.
     const MAX_REQUEST: usize = 256 * 1024;
@@ -678,6 +705,40 @@ mod launches {
     pub const START_WAIT: Duration = Duration::from_secs(30);
     /// The same for `--do quit`: one that does not listen is closing as it is.
     pub const QUIT_WAIT: Duration = Duration::from_secs(5);
+
+    /// The open BoltTorrent's end of a connection, whose first read may tell of the time before
+    /// anybody came.
+    pub trait Waits {
+        /// That error: nobody has opened the other end yet.
+        fn nobody_yet(e: &io::Error) -> bool;
+        /// Until somebody has.
+        async fn wait(&mut self) -> io::Result<()>;
+    }
+
+    /// What a start hands over. An error of the time before it came is not its own (issue #49):
+    /// taken for one, every start was turned away for as long as BoltTorrent was open.
+    async fn receive<C: Waits + AsyncRead + Unpin>(client: &mut C) -> anyhow::Result<Vec<String>> {
+        let len = loop {
+            match client.read_u32().await {
+                Ok(len) => break len as usize,
+                Err(e) if C::nobody_yet(&e) => client.wait().await?,
+                Err(e) => return Err(e.into()),
+            }
+        };
+        ensure!(len <= MAX_REQUEST, "Launch arguments are too large");
+        let mut bytes = vec![0; len];
+        client.read_exact(&mut bytes).await?;
+        Ok(serde_json::from_slice(&bytes)?)
+    }
+
+    /// How a start got on with the open BoltTorrent.
+    enum Told {
+        Taken,
+        /// It does not listen now.
+        NotThere,
+        /// It listens, and did not take what it was handed.
+        NotTaken,
+    }
 
     pub struct LaunchServer {
         address: wire::Address,
@@ -702,15 +763,23 @@ mod launches {
             );
             let address = wire::address(&key);
             let until = Instant::now() + wait;
+            // When the open one last listened and did not take them: between two such tries it may
+            // not listen for a moment.
+            let mut turned_away: Option<Instant> = None;
             loop {
                 // Looked at every time: the other one may have just ended.
                 if let Some(lock) = bolttorrent_services::sys::claim_lock(&key)? {
                     return Ok(Some(Self { address, _lock: lock }));
                 }
-                if forward(&address, items).await? {
-                    return Ok(None);
+                match forward(&address, items).await? {
+                    Told::Taken => return Ok(None),
+                    Told::NotTaken => turned_away = Some(Instant::now()),
+                    Told::NotThere => {}
                 }
                 if Instant::now() >= until {
+                    if turned_away.is_some_and(|at| at.elapsed() < REQUEST_WAIT) {
+                        bail!(not_taken(items));
+                    }
                     bail!(L(
                         "BoltTorrent is still starting or closing. It may be finishing a file move. \
                          Wait a minute and start it again.",
@@ -741,11 +810,7 @@ mod launches {
                         }
                     };
                     let result = timeout(REQUEST_WAIT, async {
-                        let len = client.read_u32().await? as usize;
-                        ensure!(len <= MAX_REQUEST, "Launch arguments are too large");
-                        let mut bytes = vec![0; len];
-                        client.read_exact(&mut bytes).await?;
-                        on_launch(serde_json::from_slice(&bytes)?);
+                        on_launch(receive(&mut client).await?);
                         client.write_u8(1).await?;
                         // Keep the connection alive until the sender reads the acknowledgement.
                         let _ = client.read_u8().await;
@@ -769,13 +834,38 @@ mod launches {
         }
     }
 
-    /// Hands `items` to the open BoltTorrent. False when it does not listen now, or stopped
-    /// listening before it had taken them.
-    async fn forward(address: &wire::Address, items: &[String]) -> anyhow::Result<bool> {
+    /// Said when the open BoltTorrent listens and still did not take what was opened: nothing of it
+    /// is lost, and there is another way in.
+    fn not_taken(items: &[String]) -> String {
+        /// A magnet link can be longer than a screen.
+        const LONGEST: usize = 200;
+        let opened = |item: &&String| crate::shell::Task::from_launch_item(item).is_none();
+        match items.iter().find(opened) {
+            Some(item) => {
+                let mut what: String = item.chars().take(LONGEST).collect();
+                if what.len() < item.len() {
+                    what.push('…');
+                }
+                let text = Lf!(
+                    "The open BoltTorrent did not take this:\n\n{what}\n\nAdd it in its window: Ctrl+O.",
+                    "Открытый BoltTorrent это не принял:\n\n{what}\n\nДобавьте в его окне: Ctrl+O.",
+                );
+                crate::keys::shown(&text)
+            }
+            None => L(
+                "The open BoltTorrent did not answer. Try again, or use its window.",
+                "Открытый BoltTorrent не ответил. Попробуйте ещё раз или откройте его окно.",
+            )
+            .to_owned(),
+        }
+    }
+
+    /// Hands `items` to the open BoltTorrent.
+    async fn forward(address: &wire::Address, items: &[String]) -> anyhow::Result<Told> {
         let bytes = serde_json::to_vec(items)?;
         ensure!(bytes.len() <= MAX_REQUEST, "Launch arguments are too large");
         let Some(mut client) = wire::connect(address).await? else {
-            return Ok(false);
+            return Ok(Told::NotThere);
         };
         let exchange = async {
             client.write_u32(bytes.len() as u32).await?;
@@ -785,9 +875,9 @@ mod launches {
         match timeout(REQUEST_WAIT, exchange).await {
             Ok(Ok(answer)) => {
                 ensure!(answer == 1, "The open BoltTorrent window rejected the launch");
-                Ok(true)
+                Ok(Told::Taken)
             }
-            Ok(Err(_)) | Err(_) => Ok(false),
+            Ok(Err(_)) | Err(_) => Ok(Told::NotTaken),
         }
     }
 
@@ -824,6 +914,79 @@ mod launches {
         }
 
         const SHORT: Duration = Duration::from_millis(200);
+
+        /// A connection whose first read says that nobody has come yet, `late` times over.
+        struct Late {
+            late: usize,
+            waited: usize,
+            said: std::io::Cursor<Vec<u8>>,
+        }
+
+        impl AsyncRead for Late {
+            fn poll_read(
+                mut self: std::pin::Pin<&mut Self>,
+                cx: &mut std::task::Context<'_>,
+                buf: &mut tokio::io::ReadBuf<'_>,
+            ) -> std::task::Poll<io::Result<()>> {
+                if self.late > 0 {
+                    self.late -= 1;
+                    return std::task::Poll::Ready(Err(io::Error::from_raw_os_error(536)));
+                }
+                std::pin::Pin::new(&mut self.said).poll_read(cx, buf)
+            }
+        }
+
+        impl Waits for Late {
+            fn nobody_yet(e: &io::Error) -> bool {
+                e.raw_os_error() == Some(536)
+            }
+
+            async fn wait(&mut self) -> io::Result<()> {
+                self.waited += 1;
+                Ok(())
+            }
+        }
+
+        /// Issue #49: the open BoltTorrent turned every start away for its whole life.
+        #[test]
+        fn an_error_from_before_anybody_came_loses_no_launch() {
+            let items = ["C:\\Downloads\\linux.torrent".to_owned()];
+            let bytes = serde_json::to_vec(&items).unwrap();
+            let mut said = (bytes.len() as u32).to_be_bytes().to_vec();
+            said.extend(bytes);
+            let mut client = Late { late: 1, waited: 0, said: io::Cursor::new(said) };
+            assert_eq!(rt().block_on(receive(&mut client)).unwrap(), items);
+            assert_eq!(client.waited, 1);
+            // Any other error is this start's own.
+            let mut gone = Late { late: 0, waited: 0, said: io::Cursor::new(vec![0, 0]) };
+            assert!(rt().block_on(receive(&mut gone)).is_err());
+            assert_eq!(gone.waited, 0);
+        }
+
+        /// Issue #49: it said "still starting or closing" of one that was simply open.
+        #[test]
+        fn a_launch_the_open_one_does_not_take_is_named() {
+            let (rt, dir) = (rt(), Dir::new("deaf"));
+            rt.block_on(async {
+                let first = LaunchServer::claim_or_forward(&dir.0, &[], SHORT)
+                    .await
+                    .unwrap()
+                    .expect("the first one");
+                // It lets everybody in and hears nobody out.
+                let mut listener = wire::Listener::new(&first.address).unwrap();
+                let deaf = tokio::spawn(async move {
+                    while let Ok(client) = listener.accept().await {
+                        listener.ready().unwrap();
+                        drop(client);
+                    }
+                });
+                let items = ["magnet:?xt=1".to_owned()];
+                let e = LaunchServer::claim_or_forward(&dir.0, &items, SHORT).await;
+                let e = e.err().expect("not taken").to_string();
+                assert!(e.contains("magnet:?xt=1"), "{e}");
+                deaf.abort();
+            });
+        }
 
         #[test]
         fn a_start_while_the_other_one_closes_takes_its_place() {
