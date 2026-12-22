@@ -249,6 +249,66 @@ def radius(prof):
     return at
 
 
+class Egg:
+    """An ellipsoid about the point `o` of a solid that turns: its outline is the true one, and drawings laid on it
+    slide round it and end at its edge. Drawings are in degrees: x to the right of its front, y down from its belt."""
+
+    def __init__(self, view, radii, o=(0, 0, 0), step=9):
+        self.view, self.r, self.o, self.step = view, radii, o, step
+
+    def at(self, f, lon, lat, k=1.0):
+        """The point at `lon` degrees to the right and `lat` degrees down, k of the way from the middle to the skin."""
+        s = (cos(lat) * sin(lon), sin(lat), cos(lat) * cos(lon))
+        return self.view(f).at(*[o + k * r * v for o, r, v in zip(self.o, self.r, s)])
+
+    def shape(self, grow=0.0, step=None):
+        def now(f):
+            v = self.view(f)
+            cols = [[(r + grow) * v.k * a for a in v.turn(*e)[:2]] for r, e in zip(self.r, ((1, 0, 0), (0, 1, 0), (0, 0, 1)))]
+            a, b, d = (sum(c[i] * c[j] for c in cols) for i, j in ((0, 0), (0, 1), (1, 1)))
+            root = math.sqrt(a * d - b * b)
+            q = math.sqrt(a + d + 2 * root)
+            x, y = v.at(*self.o)
+            return ell(0, 0, 1, 1).map(lambda p, s: (x + ((a + root) * p + b * s) / q, y + (b * p + (d + root) * s) / q))
+        return Morph(now, step or self.step)
+
+    def lay(self, path, k=1.0, step=None, fine=True):
+        """A drawing on the skin; what is round the edge is held at the edge. k < 1: that much deeper inside."""
+        if isinstance(path, (list, tuple)):
+            return [self.lay(p, k, step, fine) for p in path]
+        path = thirds(path) if fine else path
+
+        def now(f):
+            v = self.view(f)
+            eye = [v.turn(*e)[2] for e in ((1, 0, 0), (0, 1, 0), (0, 0, 1))]
+
+            def to(lon, lat):
+                s = (cos(lat) * sin(lon), sin(lat), cos(lat) * cos(lon))
+                m = [a / r for a, r in zip(s, self.r)]
+                z = sum(a * b for a, b in zip(m, eye))
+                if z < 0:
+                    m = [a - z * b for a, b in zip(m, eye)]
+                    q = math.sqrt(sum((r * a) ** 2 for a, r in zip(m, self.r))) or 1
+                    s = [r * a / q for a, r in zip(m, self.r)]
+                return v.at(*[o + k * r * a for o, r, a in zip(self.o, self.r, s)])
+            return path.map(to)
+        return Morph(now, step or self.step)
+
+    def belt(self, lat, a0=-96, a1=96, step=None):
+        """The near half of the circle `lat` degrees below the belt, an open line from edge to edge."""
+        def now(f):
+            y = self.view(f).y
+            return spline(*[self.at(f, a - math.degrees(y), lat) for a in range(a0, a1 + 1, (a1 - a0) // 6)], closed=False)
+        return Morph(now, step or self.step)
+
+
+def tube(p0, r0, p1, r1):
+    """The outline of a round bar from one point of the screen to another, thicker at one end if need be."""
+    a = math.degrees(math.atan2(p1[1] - p0[1], p1[0] - p0[0]))
+    d = math.degrees(math.acos(clamp((r0 - r1) / max(math.dist(p0, p1), 1e-6), -1, 1)))
+    return join(arc(*p0, r0, r0, a + d, a + 360 - d, 4), arc(*p1, r1, r1, a - d, a + d, 3))
+
+
 # ---- flat-sided solids ---------------------------------------------------------------------------------
 
 def outward(faces, c=(0, 0, 0)):
