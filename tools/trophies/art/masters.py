@@ -371,190 +371,195 @@ def seeker(t):
     spark(t, 342, 168, 142, 38, parent=head, dur=36)
 
 
-@trophy("author", fit=(0.985, (152, 486)))
+@trophy("author", fit=(0.97, (190, 486)), acts=True)
 def author(t):
-    """It slams shut to a roll, springs open blank, and the pen dances the whole of it anew; the seal comes down."""
+    """A rolled-up scroll drops in and springs open, the pen puts a name under it, and the seal comes down."""
     paper = Mat(["#7a4a1c", "#a5702f", "#7a4a1c"], ["#fffaea", "#fdeabf", "#f0cf8f"], "#ffffff", "#c99a56")
-    slam, up_, stamp = 30, 44, 134
-    X, TOP, FOOT = 236, 76, 444
-    length = keyed((0, 1), (8, 1), (20, 1.045, "in"), (slam, 0.135, "out"), (slam + 5, 0.175), (slam + 10, 0.135), (up_, 0.12, "out"), (up_ + 9, 1.075), (up_ + 17, 0.95),
-                   (up_ + 26, 1.03), (up_ + 35, 0.99), (up_ + 44, 1), (stamp, 1), (stamp + 5, 0.955), (stamp + 13, 1.02), (stamp + 22, 0.995), (stamp + 30, 1), (END, 1))
+    fall, up_, sign, stamp = 24, 38, (76, 106), 122
+    X, TOP, FOOT, SIDE = 236, 76, 444, 140
+    # Seen a little from the left, so that one end of its rolls always shows.
+    yaw = add(come(t, (0, 52, "out"), (fall, 26), (up_ + 10, 14), (up_ + 34, 22), (END, 22)), t.live(sway(10)))
+    step = grid(t, yaw, up_ + 34)
+    length = come(t, (0, 0.13), (fall, 0.13), (fall + 5, 0.15), (up_, 0.12, "out"), (up_ + 11, 1.05), (up_ + 20, 0.975), (up_ + 30, 1.01), (up_ + 38, 1), (stamp, 1), (stamp + 5, 0.985), (stamp + 14, 1), (END, 1))
     head = cache(lambda f: FOOT - (FOOT - TOP) * length(f))
-    ring_shut = (lambda f: settle(f, slam, 0.17, 15, 0.13) if f < up_ + 4 else 0.0)
-    squash = (lambda f: -0.02 * during(f, 9, 25, 9) + ring_shut(f) + 0.05 * during(f, up_ - 7, up_ + 3, 5) + 0.075 * settle(f, stamp, 1, 18, 0.1) * calm(f))
-    tilt = keyed((0, 0), (8, 0), (20, 0.035), (slam, -0.02), (slam + 8, 0), (up_, 0), (up_ + 9, -0.10), (up_ + 19, 0.09), (up_ + 29, -0.05), (up_ + 40, 0), (END, 0))
-    # A title, three lines, and the name.
-    lines = [poly((130, 142), (258, 142), closed=False), poly((130, 190), (332, 190), closed=False), poly((130, 228), (326, 228), closed=False),
-             poly((130, 266), (250, 266), closed=False),
-             spline((136, 372), (154, 322), (168, 346), (158, 382), (184, 350), (204, 340), (200, 372), (226, 346), (246, 340), (244, 370), (266, 352), (290, 360), closed=False)]
-    times = [(58, 66), (71, 78), (83, 90), (94, 99), (105, 122)]
-    stroke = (lambda f: sum(0.05 * smooth((f - a) / (b - a)) * (1 - smooth((f - b) / 4)) for a, b in times[:4]))
-    lean = cache(lambda f: tilt(f) - 0.02 + stroke(f) - 0.10 * settle(f, stamp + 3, 1, 26, 0.075) * smooth((f - stamp) / 4) * calm(f, 14))
-    bow = cache(lambda f: 26 * settle(f, up_ + 8, 1, 21, 0.08) * smooth((f - up_ - 3) / 5) - 25 * settle(f, stamp + 2, 1, 20, 0.085) * smooth((f - stamp) / 3) * calm(f, 14))
-    g = ground(t, X, 484, 180)
-    g.tr["o"] = B(lambda f: 100, 6)
-    dust(t, None, X - 90, 476, slam, 1.25, -1)
-    dust(t, None, X + 90, 476, slam, 1.25, 1)
-    root = pose(t, "body", None, (X, 482), lean=lean, squash=cache(squash), d=lambda f: (16 * during(f, up_ + 1, up_ + 17, 7) + 7 * during(f, stamp - 2, stamp + 18, 7), -16 * during(f, up_ + 1, up_ + 13, 6) - 26 * math.sin(math.pi * clamp((f - slam - 2) / 10))))
+    high = come(t, (0, -150, "out"), (8, -160, "in"), (fall, 0, "out"), (fall + 6, -18, "in"), (fall + 12, 0), (END, 0))
+    size = come(t, (0, 0, "out"), (fall - 6, 0.95), (fall, 1), (END, 1))
+    roll_ = come(t, (0, -44), (fall - 2, 5), (fall + 5, -4), (fall + 12, 0), (END, 0))
+    squash = come(t, (0, 0), (fall, 0, "out"), (fall + 3, 0.05), (fall + 8, -0.02), (fall + 13, 0.03), (up_ - 1, 0.05, "out"), (up_ + 6, -0.02), (up_ + 16, 0), (stamp, 0, "out"), (stamp + 5, 0.035), (stamp + 14, -0.012), (stamp + 24, 0), (END, 0))
+    if t.enters:
+        shadow_of(t, 482, 182, cx=X, height=lambda f: 1.1 * high(f) - 60 * (1 - size(f)))
+        for s in (-1, 1):
+            dust(t, None, X + s * 110, 476, fall, 0.9, s, dur=26)
+    else:
+        shadow_of(t, 482, 182, cx=X)
+    root = pose(t, "body", None, (X, 474), d=lambda f: (0, high(f)), r=roll_, k=size, squash=squash, step=beats(t, 0, stamp + 26, 2))
+    s = Upright(yaw, c=(X, 300), step=step)
+
+    # The sheet stands behind its rolls and bellies out to the eye, which shows at its edges when it turns.
+    live = beats(t, up_, stamp + 26, 3, swing(2))
+    belly = add(come(t, (0, 0), (up_ + 4, 0), (up_ + 13, 34), (up_ + 23, -12), (up_ + 34, 7), (up_ + 46, 0), (stamp, 0, "out"), (stamp + 5, -8), (stamp + 14, 5), (stamp + 24, 0), (END, 0)), t.live(sway(2.2, 2)))
+
+    @cache
+    def bow(f):
+        return 26 * clamp(length(f)) * math.tan(math.radians(yaw(f))) + belly(f) - 8
 
     def side(f, y):
-        """How far the middle of the sheet has bellied out at the height y."""
         return bow(f) * math.sin(math.pi * clamp((y - head(f)) / max(FOOT - head(f), 60)))
 
-    def edge(f):
-        y0, m = head(f), (head(f) + FOOT) / 2
-        thin = 7 * (length(f) - 1) / 0.07 if length(f) > 1 else 0
-        x0, x1, b = 96 + thin, 376 - thin, bow(f) * 1.0
-        q = (FOOT - y0) * 0.25
-        return Path([(x0, y0) * 3, (x1, y0) * 3, (x1 - 5 + b, m, x1 - 5 + b, m - q, x1 - 5 + b, m + q), (x1, FOOT) * 3, (x0, FOOT) * 3,
-                     (x0 + 5 + b, m, x0 + 5 + b, m + q, x0 + 5 + b, m - q)])
-    sheet = Morph(edge, 2)
+    def edge(f, i=0):
+        y0, b = head(f), bow(f)
+        m, q, x0, x1 = (y0 + FOOT) / 2, (FOOT - y0) * 0.22, X - SIDE + i, X + SIDE - i
+        return Path([(x0, y0) * 3, (x1, y0, x1, y0, x1 + b * 0.55, y0 + q * 0.9), (x1 + b, m, x1 + b, m - q, x1 + b, m + q), (x1, FOOT, x1 + b * 0.55, FOOT - q * 0.9, x1, FOOT),
+                     (x0, FOOT, x0, FOOT, x0 + b * 0.55, FOOT - q * 0.9), (x0 + b, m, x0 + b, m + q, x0 + b, m - q), (x0, y0, x0 + b * 0.55, y0 + q * 0.9, x0, y0)])
     l = t.layer("paper", root)
-    l.stroke(sheet, paper.dark, 16)
-    l.fill(sheet, lin((96, 76), (376, 444), *paper.fill))
-    l.stroke(sheet.inset(14), "#dfb06a", 4.5, o=85)
-    l.stroke(sheet.inset(24), "#b67a32", 2.4, o=60)
+    pl = s.plane(l, 0)
+    sheet = Morph(edge, live)
+    pl.stroke(sheet, paper.dark, 16)
+    pl.paint(sheet, lin((96, 76), (376, 444), *paper.fill), Grad(1, (X - SIDE, 0), (X + SIDE, 0), [(0, "#a86a24", 0.34), (0.16, "#a86a24", 0.04), (0.42, "#ffffff", 0.5), (0.66, "#a86a24", 0.02), (1, "#a86a24", 0.36)]))
+    for i, col, w, o in ((14, "#dfb06a", 4.5, 85), (24, "#b67a32", 2.4, 60)):
+        for a, b in ((4, 7), (1, 4)):
+            pl.stroke(Morph(lambda f, i=i, a=a, b=b: Path(edge(f, i).pts[a:b], False), live), col, w, o=o)
+    ink = s.sheet(t, "ink", root, 0).clip(Morph(lambda f: poly((40, head(f)), (440, head(f)), (440, 500), (40, 500)), beats(t, up_, up_ + 38, 2)))
     for x in (120, 352):
-        l.fill(spark_path(17, 0.37).move(x, 404), "#d19435")
-        l.group(d=B(lambda f: (0, head(f) - TOP), 2)).fill(spark_path(17, 0.37).move(x, 116), "#d19435")
+        for y in (116, 404):
+            ink.group(d=B(lambda f, y=y: (side(f, y), 0), live)).fill(spark_path(17, 0.37).move(x, y), "#d19435")
+    # A title and three lines are on it; the name is not.
+    for q, col, w in ((poly((134, 142), (258, 142), closed=False), "#3b5bd9", 17), (poly((134, 190), (326, 190), closed=False), "#8c7657", 10),
+                      (poly((134, 228), (320, 228), closed=False), "#8c7657", 10), (poly((134, 266), (250, 266), closed=False), "#8c7657", 10)):
+        ink.group(d=B(lambda f, y=q.pts[0][1]: (side(f, y), 0), live)).stroke(q, col, w)
+    name = spline((136, 372), (154, 322), (168, 346), (158, 382), (184, 350), (204, 340), (200, 372), (226, 346), (246, 340), (244, 370), (266, 352), (290, 360), closed=False)
+    a, b = sign
+    ink.group(d=B(lambda f: (side(f, 356), 0), live)).stroke(name, "#1f2f8a", 9.5, trim=(0, K((0, 0, "hold"), (a, 0, "lin"), (b, 100, "hold"), (END, 100))) if t.enters else None)
     # The sheet darkens where it goes round its rolls.
-    l.fill(sheet, Grad(1, B(lambda f: (X, head(f) + 14), 2), B(lambda f: (X, head(f) + 62), 2), [(0, "#8a4f17", 0.62), (0.4, "#8a4f17", 0.22), (1, "#8a4f17", 0)]))
-    l.fill(sheet, lin((X, FOOT - 50), (X, FOOT - 16), (0, "#8a4f17", 0), (1, "#8a4f17", 0.32)))
+    ink.group(d=B(lambda f: (0, head(f) - TOP), beats(t, up_, up_ + 38, 2))).fill(poly((X - SIDE, TOP), (X + SIDE, TOP), (X + SIDE, TOP + 66), (X - SIDE, TOP + 66)),
+                                                                                 lin((X, TOP + 14), (X, TOP + 62), (0, "#8a4f17", 0.62), (0.4, "#8a4f17", 0.22), (1, "#8a4f17", 0)))
+    ink.fill(poly((X - SIDE, FOOT - 54), (X + SIDE, FOOT - 54), (X + SIDE, FOOT), (X - SIDE, FOOT)), lin((X, FOOT - 54), (X, FOOT - 16), (0, "#8a4f17", 0), (1, "#8a4f17", 0.34)))
 
-    below = Morph(lambda f: poly((40, head(f)), (440, head(f)), (440, 500), (40, 500)), 2)
-    ink = t.layer("ink", root).clip(below)
-    for i, (q, (a, b)) in enumerate(zip(lines, times)):
-        w, col = ((17, "#3b5bd9"), (10, "#8c7657"), (10, "#8c7657"), (10, "#8c7657"), (9, "#1f2f8a"))[i]
-        y = q.pts[0][1] if i < 4 else 356
-        ink.group(d=B(lambda f, y=y: (side(f, y), 0), 2)).stroke(q, col, w, trim=(0, K((0, 100, "hold"), (slam + 4, 0, "hold"), (a, 0, "lin"), (b, 100, "hold"), (END, 100))))
+    def rod(name_, y, at, thick):
+        """One of the two rolls: a turned rod with gold knobs, the paper wound on it, its near end open."""
+        lay = t.layer(name_, root)
+        r = s.plane(lay, 12).group(pivot=(X, y), d=B(at, beats(t, up_, up_ + 38, 2)), s=B(thick, beats(t, up_, up_ + 38, 3)))
+        long, rr = 166, 24
+        wide = (lambda k: (lambda f: rr * k * math.tan(math.radians(clamp(yaw(f), 1, 60)))))
 
-    def roll(name, y, at, size):
-        """One of the two rolls, a gold knob on each end of its rod."""
-        r = t.layer(name, root, pivot=(X, y), d=B(at, 2), s=B(size, 2))
-        for s in (-1, 1):
-            q = ell(X + s * 176, y, 15, 13)
-            r.stroke(q, GOLD.dark, 14)
-            r.fill(q, rad((X + s * 176 - 3, y - 5), 18, *GOLD.fill[3:6]))
-        b = rrect(X - 168, y - 23, 336, 46, 22)
-        r.stroke(b, paper.dark, 16)
-        r.fill(b, lin((0, y - 23), (0, y + 23), "#fffdf4", "#ffefc9", "#ebc684", "#b98139"))
-        r.stroke(poly((X - 146, y - 11), (X + 118, y - 11), closed=False), "#ffffff", 5.5, o=95)
-        for s in (-1, 1):
-            q = ell(X + s * 160, y, 11, 23)
-            r.stroke(q, paper.dark, 12)
-            r.fill(q, lin((0, y - 22), (0, y + 22), "#fbe3b0", "#c08d4a"))
-            r.stroke(ell(X + s * 160, y, 4, 10), paper.dark, 4)
-    roll("foot roll", FOOT, lambda f: (0, 0), lambda f: (100, 100))
+        def ring_at(x, k, dx=0.0):
+            return Morph(lambda f: ell(x + dx * math.tan(math.radians(yaw(f))), y, max(wide(k)(f), 0.6), rr * k), step)
+        # The far knob, the wound paper, the near end with its turns, the near knob.
+        far = ell(X + long + 9, y, 14, 12)
+        r.stroke(far, GOLD.dark, 14)
+        r.fill(far, rad((X + long + 6, y - 5), 18, *GOLD.fill[3:6]))
+
+        def hull_(f):
+            w = max(wide(1)(f), 0.6)
+            return join(arc(X + long, y, w, rr, -90, 90, 4), arc(X - long, y, w, rr, 90, 270, 4))
+        b_ = Morph(hull_, step)
+        r.stroke(b_, paper.dark, 16)
+        r.fill(b_, lin((0, y - rr), (0, y + rr), "#fffdf4", "#ffefc9", "#ebc684", "#b98139"))
+        r.stroke(poly((X - long + 26, y - 11), (X + long - 40, y - 11), closed=False), "#ffffff", 5.5, o=95)
+        r.stroke(Morph(lambda f: arc(X + long - 12, y, max(wide(1)(f), 0.6), rr - 3, -80, 80, 4), step), "#a86a24", 3, o=55)
+        cap = ring_at(X - long, 1)
+        r.paint(cap, (paper.dark, 100, 7), lin((0, y - 22), (0, y + 22), "#fbe3b0", "#c08d4a"))
+        r.stroke(ring_at(X - long, 0.66), paper.dark, 3, o=75)
+        r.stroke(ring_at(X - long, 0.40), GOLD.dark, 7)
+        near = ell(X - long - 13, y + 1, 13, 11)
+        r.stroke(near, GOLD.dark, 14)
+        r.fill(near, rad((X - long - 16, y - 4), 16, *GOLD.fill[3:6]))
+    rod("foot roll", FOOT, lambda f: (0, 0), lambda f: (100, 100))
     # The more of the sheet is wound up, the thicker the roll.
-    thick = (lambda f: 100 + 62 * clamp(1 - length(f)))
-    roll("head roll", TOP, lambda f: (0, head(f) - TOP), lambda f: (100, thick(f)))
+    rod("head roll", TOP, lambda f: (0, head(f) - TOP), lambda f: (100, 100 + 46 * clamp(1 - length(f))))
 
-    # The pen: its tip runs along what it writes, by the length of the line, as the player trims it.
-    flat = [q.flat(20) for q in lines]
-    HALF = 118
-    rest, turned_ = (316, 344), 33
+    # The pen: its tip runs along the name, by the length of the line, as the player trims it.
+    line = name.flat(20)
+    far = [0.0]
+    for u, v in zip(line, line[1:]):
+        far.append(far[-1] + math.dist(u, v))
 
-    def middle(tip, deg, k):
-        a = math.radians(deg)
-        return tip[0] + HALF * k * math.sin(a), tip[1] - HALF * k * math.cos(a)
-
-    @cache
     def writes(f):
-        """The place of the tip while it writes and hurries on to the next line."""
-        for i, (a, b) in enumerate(times):
-            q = flat[i]
-            if f <= a:
-                if not i:
-                    return q[0]
-                a0 = times[i - 1][1]
-                u, v, k = flat[i - 1][-1], q[0], smooth((f - a0) / (a - a0))
-                return lerp(u[0], v[0], k), lerp(u[1], v[1], k) - 26 * math.sin(math.pi * k)
-            if f <= b:
-                seg = [0.0]
-                for u, v in zip(q, q[1:]):
-                    seg.append(seg[-1] + math.dist(u, v))
-                want = seg[-1] * (f - a) / (b - a)
-                j = next((n for n in range(1, len(seg)) if seg[n] >= want), len(seg) - 1)
-                k = (want - seg[j - 1]) / ((seg[j] - seg[j - 1]) or 1)
-                return lerp(q[j - 1][0], q[j][0], k), lerp(q[j - 1][1], q[j][1], k)
-        return flat[-1][-1]
-    size = keyed((0, 1), (8, 1), (22, 0.92), (54, 0.82), (104, 0.84), (124, 0.95), (134, 1), (END, 1))
-    aim = keyed((0, 33), (8, 33), (20, 8), (slam, 12, "io"), (57, 60 - 360), (66, 57 - 360), (78, 38 - 360), (83, 50 - 360), (90, 36 - 360), (94, 46 - 360), (99, 40 - 360),
-                (105, 44 - 360), (122, 27 - 360), (127, 24 - 360, "out"), (stamp + 1, 36 - 360, "out"), (stamp + 7, 45 - 360), (stamp + 17, 25 - 360), (stamp + 27, 36 - 360), (stamp + 35, 33 - 360), (END, 33 - 360))
-    m0, m1 = middle(rest, 33, 1), middle(lines[0].pts[0][:2], 60, 0.82)
-    mx = keyed((0, m0[0]), (8, m0[0]), (20, 336), (slam, 330), (44, 282), (57, m1[0]), (END, m1[0]))
-    my = keyed((0, m0[1]), (8, m0[1]), (20, 206), (slam, 226, "out"), (slam + 9, 166), (45, 178), (57, m1[1]), (END, m1[1]))
+        want = far[-1] * clamp((f - a) / (b - a))
+        j = next((n for n in range(1, len(far)) if far[n] >= want), len(far) - 1)
+        k = (want - far[j - 1]) / ((far[j] - far[j - 1]) or 1)
+        return lerp(line[j - 1][0], line[j][0], k), lerp(line[j - 1][1], line[j][1], k)
+    rest, in_ = (318, 336), a - 26
+    near = come(t, (0, 0), (in_, 0), (a, 0), (b + 1, 0), (b + 14, 1), (END, 1))
+    float_ = t.live(sway(5, 1, 0.1))
+    comes = come(t, (0, 1), (in_, 1, "out"), (a, 0), (END, 0))
 
     @cache
+    def tip(f):
+        """Where the tip is on the sheet, and how far before it."""
+        x, y = writes(f) if t.enters else rest
+        n, q_ = near(f), comes(f)
+        x, y = lerp(x + side(f, y), rest[0], n), lerp(y, rest[1], n)
+        # It flies in from far behind, round the edge of the sheet.
+        return x + 322 * q_ + 20 * math.sin(math.pi * q_), y - 236 * q_ - 34 * math.sin(math.pi * q_), 50 * n + 60 * math.sin(math.pi * q_) + float_(f) * 0.6
+    aim = add(come(t, (0, 150), (in_, 150, "out"), (a, 42), (b, 30), (b + 14, 33), (stamp, 33, "out"), (stamp + 6, 38), (stamp + 16, 32), (stamp + 26, 33), (END, 33)), t.live(sway(2.5, 1, -0.05)),
+              (lambda f: 3.4 * math.sin((f - a) * 0.62) * during(f, a, b, 5)) if t.enters else (lambda f: 0.0))
+    big = come(t, (0, 0), (in_, 0, "out"), (in_ + 18, 0.86), (a, 0.84), (b, 0.86), (b + 14, 1), (END, 1))
+    fast = [in_, *range(in_, b + 16, 2 if t.enters else 9), *range(b + 16, stamp + 30, 4), 158, 168, END] if t.enters else 7.5
+    ip = in_ if t.enters else 0
+    sh = s.sheet(t, "pen shadow", root, 0, ip=ip).clip(poly((X - SIDE, TOP), (X + SIDE, TOP), (X + SIDE, FOOT), (X - SIDE, FOOT)))
+    sh = sh.group(d=B(lambda f: (tip(f)[0] + 8 + 0.3 * tip(f)[2], tip(f)[1] + 8 + 0.22 * tip(f)[2]), fast), r=B(aim, fast), s=B(lambda f: (100 * big(f),) * 2, fast), o=B(lambda f: 26 * (1 - clamp(1.4 * comes(f))), fast))
+    sh.fill(poly((0, 0), (15, -42), (24, -100), (24, -228, 20), (-24, -228, 20), (-24, -100), (-15, -42), r=6), "#4a2a08")
+
     def pen_at(f):
-        k, a = size(f), math.radians(aim(f))
-        if f < 57:
-            return mx(f) - HALF * k * math.sin(a), my(f) + HALF * k * math.cos(a)
-        x, y = writes(f)
-        x += side(f, y)
-        # Its work done, it draws back, and the blow of the seal throws it up.
-        w = smooth((f - 122) / 9)
-        hop = 40 * math.sin(math.pi * clamp((f - stamp) / 19)) + 8 * math.sin(math.pi * clamp((f - stamp - 19) / 11))
-        return lerp(x, rest[0], w), lerp(y, rest[1], w) - hop
-    near = (lambda f: 1 - during(f, 6, 57, 12) * 0.75)
-    sh = t.layer("pen shadow", root, pivot=(0, 0), d=B(lambda f: (pen_at(f)[0] + 14, pen_at(f)[1] + 10), 1), r=B(aim, 2), s=B(lambda f: (100 * size(f),) * 2, 3),
-                 o=B(lambda f: 26 * near(f) * smooth((length(f) - 0.7) / 0.2), 3)).clip(poly((-90, -190), (90, -190), (90, 20), (-90, 20)))
-    sh.fill(poly((0, 0), (15, -42), (17, -200), (-17, -200), (-15, -42), r=6), "#4a2a08")
-    pen = t.layer("pen", root, pivot=(0, 0), d=B(pen_at, 1), r=B(lambda f: aim(f) + 3.2 * math.sin(f * 0.6) * during(f, 58, 122, 6), 1), s=B(lambda f: (100 * size(f),) * 2, 3))
+        x, y, z = tip(f)
+        x, y = s.at(f, x, y, z)
+        return x, y + float_(f)
+    pen = t.layer("pen", root, pivot=(0, 0), ip=ip, d=B(pen_at, fast), r=B(aim, fast), s=B(lambda f: (100 * big(f),) * 2, fast))
     navy = enamel("#2b4fd0")
     nib = spline((0, 0, 0), (14, -30), (17, -58, 0), (-17, -58, 0), (-14, -30))
     grip_ = poly((-19, -56), (19, -56), (23, -98), (-23, -98), r=4)
     barrel = poly((-25, -96), (25, -96), (26, -238, 22), (-26, -238, 22), r=3)
     for q, m in ((nib, GOLD), (grip_, navy), (barrel, navy)):
         pen.stroke(q, m.dark, 15)
+    # It is round, so what sits on its side goes along as it turns.
+    turns = (lambda f, r, az: (r * (sin(az + yaw(f) - 22) - sin(az)), 0))
     body(pen, nib, GOLD, w=5, edge=4, ang=20)
-    pen.stroke(poly((0, -4), (0, -36), closed=False), GOLD.dark, 3.4)
-    pen.fill(ell(0, -38, 4.4), GOLD.dark)
+    cut_ = pen.group(d=B(lambda f: turns(f, 15, 0), step))
+    cut_.stroke(poly((0, -5), (0, -36), closed=False), GOLD.dark, 3.4)
+    cut_.fill(ell(0, -38, 4.4), GOLD.dark)
     body(pen, grip_, navy, w=5, edge=5, ang=10)
     body(pen, barrel, navy, w=6, edge=6, ang=8)
-    jewel(pen, 0, -214, 10, "#1cdeff")
+    jewel(pen.group(d=B(lambda f: turns(f, 24, 0), step)), 0, -214, 10, "#1cdeff")
     for y, h in ((-106, 13), (-192, 11)):
-        b = rrect(-28, y, 56, h, 4)
-        pen.stroke(b, GOLD.dark, 10)
-        pen.fill(b, lin((-28, 0), (28, 0), *round_bands(GOLD)))
-    clip_ = poly((15, -226), (26, -226), (26, -134), (17, -126), r=4)
-    pen.stroke(clip_, GOLD.dark, 9)
-    pen.fill(clip_, lin((15, 0), (28, 0), *GOLD.fill[:4]))
+        q = rrect(-28, y, 56, h, 4)
+        pen.stroke(q, GOLD.dark, 10)
+        pen.fill(q, lin((-28, 0), (28, 0), *round_bands(GOLD)))
+    clip_ = poly((13, -226), (24, -226), (24, -134), (15, -126), r=4)
+    cl = pen.group(d=B(lambda f: turns(f, 26, 46), step))
+    cl.stroke(clip_, GOLD.dark, 9)
+    cl.fill(clip_, lin((13, 0), (26, 0), *GOLD.fill[:4]))
     pen.stroke(poly((-13, -120), (-13, -180), closed=False), "#cfe0ff", 7, o=85)
-    shine(pen, barrel, barrel.bbox(), 30, 56, 0.8)
-    shine(pen, barrel, barrel.bbox(), 142, 172, 0.8)
-
-    # The seal: it stays on the sheet till the roll goes over it, and comes down again as a stamp.
-    wax, (sx, sy) = enamel("#e0263a"), (326, 402)
-
-    def seal(name, ip, op, d, s, r, tails):
-        q = t.layer(name, root, pivot=(sx, sy), ip=ip, op=op, d=d, s=s, r=r)
-        blob = spline(*[(sx + (41 + 4 * math.sin(i * 2.3)) * math.cos(TAU * i / 11), sy + (41 + 4 * math.sin(i * 2.3)) * math.sin(TAU * i / 11)) for i in range(11)])
-        for e in (-1, 1):
-            u = q.group(pivot=(sx, sy), r=B(lambda f, e=e: e * tails(f), 2, ip, op))
-            tail = poly((sx, sy), (sx + e * 33, sy), (sx + e * 52, sy + 72), (sx + e * 31, sy + 61), (sx + e * 16, sy + 76))
-            u.stroke(tail, wax.dark, 13)
-            u.fill(tail, lin((sx, sy), (sx, sy + 74), "#8a0a34", "#f82448"))
-        q.stroke(blob, wax.dark, 15)
-        body(q, blob, wax, w=5, edge=5)
-        q.stroke(ell(sx, sy, 26), wax.dark, 5, o=70)
-        arrow = poly((sx, sy - 20), (sx + 18, sy), (sx + 7, sy), (sx + 7, sy + 17), (sx - 7, sy + 17), (sx - 7, sy), (sx - 18, sy), r=2)
-        q.fill(arrow, "#ffe1dc")
-        return q
-    seal("seal", 0, slam, (0, 0), (100, 100), -8, lambda f: 0).clip(Morph(lambda f: poly((sx - 90, head(f)), (sx + 90, head(f)), (sx + 90, 500), (sx - 90, 500)), 2, 0, slam))
-    b0 = stamp - 22
-    drop = keyed((b0, 0), (b0 + 11, 0.03), (stamp, 1), (END, 1))
-    fall = keyed((b0, 0), (b0 + 11, -0.04, "in"), (stamp, 1), (END, 1))
-    mark = t.layer("seal shadow", root, pivot=(sx, sy + 6), ip=b0 + 6, op=stamp + 1, s=B(lambda f: (150 - 45 * fall(f),) * 2, 2, b0 + 6, stamp + 1), o=B(lambda f: 36 * smooth((f - b0 - 6) / 8), 2, b0 + 6, stamp + 1))
-    mark.fill(ell(sx, sy + 6, 46, 42), rad((sx, sy + 6), 46, (0, "#4a2008", 1), (0.6, "#4a2008", 0.8), (1, "#4a2008", 0)))
-    burst(t, root, (sx, sy), 11, stamp, drops(10, "#ff4a5e", "#8a0a34"), power=104, up=0.7, spread_=290, dur=28, seed=4, stagger=0.2, fall=0.3)
-    grow = keyed((b0, 0, "pop"), (b0 + 10, 1.42), (stamp - 4, 1.5, "in"), (stamp, 0.88, "out"), (stamp + 5, 1.14), (stamp + 12, 0.96), (stamp + 20, 1.02), (stamp + 28, 1), (END, 1))
-    seal("stamp", b0, END, B(lambda f: (lerp(-104, 0, drop(f)), lerp(-300, 0, fall(f))), 2, b0, END), B(lambda f: (100 * grow(f),) * 2, 1, b0, END),
-         B(lambda f: keyed((b0, -60), (stamp - 5, 10), (stamp, -8), (END, -8))(f), 2, b0, END),
-         keyed((b0, 0), (b0 + 9, 0), (stamp - 5, -34, "in"), (stamp, -30, "out"), (stamp + 6, 22), (stamp + 14, -7), (stamp + 22, 3), (stamp + 30, 0), (END, 0)))
-    spark(t, 366, 366, stamp + 3, 46, parent=root, dur=36)
-    spark(t, 112, 146, 0, 36, parent=root, dur=24)
-    spark(t, 118, 330, 146, 34, parent=root, dur=34)
+    # The seal comes down as a stamp and stays; its ribbons are late.
+    wax, (sx, sy) = enamel("#e0263a"), (322, 402)
+    b0 = stamp - 20
+    if t.enters:
+        mark = s.sheet(t, "seal shadow", root, 36).group(pivot=(sx, sy + 6), s=B(lambda f: (118 - 18 * smooth((f - b0) / 18),) * 2, [b0, *range(b0, stamp + 2, 3)]), o=B(lambda f: 34 * smooth((f - b0 - 4) / 8) * (f <= stamp), [b0, *range(b0, stamp + 2, 1)]))
+        mark.fill(ell(sx, sy + 6, 46, 42), rad((sx, sy + 6), 46, (0, "#4a2008", 1), (0.6, "#4a2008", 0.8), (1, "#4a2008", 0)))
+        burst(t, root, (sx + 12, sy), 5, stamp, drops(10, "#ff4a5e", "#8a0a34"), power=92, up=0.8, spread_=230, dur=30, seed=4, stagger=0.4, fall=0.45)
+    grow = come(t, (0, 0), (b0, 0, "out"), (b0 + 10, 1.05), (stamp - 5, 1.34, "in"), (stamp, 0.93, "out"), (stamp + 6, 1.06), (stamp + 14, 0.98), (stamp + 22, 1), (END, 1))
+    drop = come(t, (0, 1), (b0, 1), (stamp, 0), (END, 0))
+    apart, hang = come(t, (0, 0), (b0 + 8, 0), (stamp - 5, -26, "in"), (stamp, -22, "out"), (stamp + 7, 17), (stamp + 16, -6), (stamp + 26, 2), (stamp + 36, 0), (END, 0)), t.live(sway(4, 1, -0.16))
+    down = beats(t, b0, stamp + 24, 1)
+    lay = t.layer("seal", root, ip=b0 if t.enters else 0)
+    q = s.plane(lay, 36).group(pivot=(sx, sy), d=B(lambda f: (96 * drop(f), -310 * drop(f)), down), s=B(lambda f: (100 * grow(f),) * 2, down), r=B(come(t, (0, -40), (b0, -40), (stamp - 4, 6), (stamp, -8), (END, -8)), down))
+    blob = spline(*[(sx + (41 + 4 * math.sin(i * 2.3)) * math.cos(TAU * i / 11), sy + (41 + 4 * math.sin(i * 2.3)) * math.sin(TAU * i / 11)) for i in range(11)])
+    for e in (-1, 1):
+        u = q.group(pivot=(sx, sy), r=B(lambda f, e=e: e * apart(f) + hang(f), beats(t, b0 + 6, stamp + 38, 2)))
+        tail = poly((sx, sy), (sx + e * 33, sy), (sx + e * 52, sy + 72), (sx + e * 31, sy + 61), (sx + e * 16, sy + 76))
+        u.stroke(tail, wax.dark, 13)
+        u.fill(tail, lin((sx, sy), (sx, sy + 74), "#8a0a34", "#f82448"))
+    s.block(q, blob, 36, 48, wax, w=14, n=4, at=36)
+    q = s.deep(q, 48, 36)
+    body(q, blob, wax, w=5, edge=5)
+    q.stroke(ell(sx, sy, 26), wax.dark, 5, o=70)
+    q.fill(poly((sx, sy - 20), (sx + 18, sy), (sx + 7, sy), (sx + 7, sy + 17), (sx - 7, sy + 17), (sx - 7, sy), (sx - 18, sy), r=2), "#ffe1dc")
+    if t.enters:
+        spark(t, 366, 372, stamp + 4, 40, parent=root, dur=38)
+    else:
+        shine(pen, barrel, barrel.bbox(), 20, 66, 0.7)
+        spark(t, 104, 142, 70, 34, parent=root, dur=40)
+        spark(t, 352, 376, 128, 32, parent=root, dur=40)
 
 
 @trophy("timetable", fit=(0.97, (256, 486)), acts=True)
