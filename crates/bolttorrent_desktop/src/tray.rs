@@ -288,7 +288,9 @@ mod imp {
                     menu.append(&item)?;
                     quiet = Some(item);
                 }
-                Entry::Note(label) => menu.append(&MenuItem::new(label, false, None))?,
+                Entry::Note(label) | Entry::Off(label) => {
+                    menu.append(&MenuItem::new(label, false, None))?
+                }
                 Entry::Line => menu.append(&PredefinedMenuItem::separator())?,
             }
         }
@@ -318,7 +320,8 @@ mod imp {
         let state = MenuState {
             quiet: Some(true),
             finished: vec![("abc".into(), "Tom & Jerry".into())],
-            update: None,
+            running: true,
+            ..Default::default()
         };
         let lines = entries(&state, false);
         let (menu, quiet) = menu(&lines).unwrap();
@@ -504,6 +507,8 @@ enum Entry {
     Item(Command, String),
     /// With a tick when `Some(true)`; greyed until it is known.
     Check(Command, String, Option<bool>),
+    /// A command with nothing to do now: greyed.
+    Off(String),
     /// Words over a block, not for clicking.
     Note(String),
     Line,
@@ -519,6 +524,10 @@ const FINISHED: usize = 5;
 struct MenuState {
     /// The quiet speed mode («Тихо» in the title bar); none before the first snapshot.
     quiet: Option<bool>,
+    /// Something runs or waits its turn, and something was paused by hand: what «Приостановить
+    /// все» and «Возобновить все» would have to do.
+    running: bool,
+    paused: bool,
     /// The downloads finished last, newest first: info hash and name.
     finished: Vec<(String, String)>,
     /// A downloaded version of BoltTorrent that waits for a restart.
@@ -528,7 +537,8 @@ struct MenuState {
 #[cfg(any(windows, target_os = "macos", test))]
 impl MenuState {
     fn of(s: &crate::api::Snapshot) -> Self {
-        use crate::api::{Kind, SpeedMode};
+        use crate::api::{Kind, SpeedMode, StateName::*};
+        let any = |is: fn(&crate::api::StateName) -> bool| s.torrents.iter().any(|t| is(&t.state));
         let mut done: Vec<_> = s
             .torrents
             .iter()
@@ -538,6 +548,8 @@ impl MenuState {
         done.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
         MenuState {
             quiet: Some(s.settings.speed_mode == SpeedMode::Quiet),
+            running: any(|s| matches!(s, Downloading | Seeding | Queued | Checking)),
+            paused: any(|s| matches!(s, Paused)),
             finished: done
                 .into_iter()
                 .take(FINISHED)
@@ -554,6 +566,9 @@ impl MenuState {
 fn entries(state: &MenuState, locked: bool) -> Vec<Entry> {
     use crate::i18n::L;
     let item = |c: Command, label: &str| Entry::Item(c, label.to_owned());
+    let item_if = |on: bool, c: Command, label: &str| {
+        if on { item(c, label) } else { Entry::Off(label.to_owned()) }
+    };
     let mut menu = vec![item(Command::Show, L("Show BoltTorrent", "Показать BoltTorrent"))];
     if !locked {
         menu.push(item(Command::Mini, L("Mini window", "Мини-окно")));
@@ -561,9 +576,10 @@ fn entries(state: &MenuState, locked: bool) -> Vec<Entry> {
     menu.extend([
         item(Command::Add, L("Add torrent…", "Добавить торрент…")),
         Entry::Line,
-        item(Command::PauseAll, L("Pause all", "Приостановить все")),
-        item(Command::ResumeAll, L("Resume all", "Возобновить все")),
-        Entry::Check(Command::Quiet, L("Quiet", "Тихо").to_owned(), state.quiet),
+        item_if(state.running, Command::PauseAll, L("Pause all", "Приостановить все")),
+        item_if(state.paused, Command::ResumeAll, L("Resume all", "Возобновить все")),
+        // Not «Тихо»: alone in a menu of the taskbar that reads as no sounds.
+        Entry::Check(Command::Quiet, L("Quiet mode", "Тихий режим").to_owned(), state.quiet),
         Entry::Line,
     ]);
     if !locked && !state.finished.is_empty() {
@@ -745,7 +761,9 @@ mod tests {
         let labels: Vec<&str> = menu
             .iter()
             .filter_map(|e| match e {
-                Entry::Item(_, l) | Entry::Check(_, l, _) | Entry::Note(l) => Some(l.as_str()),
+                Entry::Item(_, l) | Entry::Check(_, l, _) | Entry::Note(l) | Entry::Off(l) => {
+                    Some(l.as_str())
+                }
                 Entry::Line => None,
             })
             .collect();
@@ -757,16 +775,33 @@ mod tests {
                 "Добавить торрент…",
                 "Приостановить все",
                 "Возобновить все",
-                "Тихо",
+                "Тихий режим",
                 "Выход"
             ]
         );
         set_lang(Lang::En);
         assert!(
             entries(&MenuState::default(), false)
-                .contains(&Entry::Check(Command::Quiet, "Quiet".into(), None)),
+                .contains(&Entry::Check(Command::Quiet, "Quiet mode".into(), None)),
             "greyed until the first snapshot"
         );
+    }
+
+    /// «Приостановить все» with nothing running, «Возобновить все» with nothing paused: greyed.
+    #[test]
+    fn a_command_with_nothing_to_do_is_greyed() {
+        let live = |s: &Snapshot| {
+            let menu = entries(&MenuState::of(s), false);
+            let has = |c: Command| menu.iter().any(|e| matches!(e, Entry::Item(x, _) if *x == c));
+            (has(Command::PauseAll), has(Command::ResumeAll))
+        };
+        let mut s = with(&[("a", None), ("b", Some(5))]);
+        assert_eq!(live(&s), (true, false));
+        s.torrents[0].state = StateName::Paused;
+        assert_eq!(live(&s), (true, true), "one runs, one stands");
+        s.torrents[1].state = StateName::Done;
+        assert_eq!(live(&s), (false, true));
+        assert_eq!(live(&with(&[])), (false, false));
     }
 
     #[test]

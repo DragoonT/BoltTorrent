@@ -27,6 +27,8 @@ items into the signed update file. -->
   them by hand. In a wide window all of them share the room, not the chart alone.
 - With nothing selected, the column beside the list shows the latest finished downloads with their whole names,
   then what happened. The rules of the queue are one line that leads to Settings.
+- In the tray menu “Quiet” is now “Quiet mode”, and “Pause all” and “Resume all” are gray when there is nothing
+  for them to do.
 
 ### Fixed
 
