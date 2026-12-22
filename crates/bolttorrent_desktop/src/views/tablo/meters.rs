@@ -1,5 +1,5 @@
 //! Tablo's instruments, painted on canvases as solid shapes: piece bars whose present pieces
-//! merge into runs, the road of copies, meters, day columns and the queue's blocks.
+//! merge into runs, the road of copies, meters and a table's small charts.
 //!
 //! Every edge lands on a whole device pixel ([`Snap`]), so at 125 % a 6 px bar is a crisp
 //! 7 or 8 device pixels instead of a soft, smeared one; only the rounded ends are antialiased.
@@ -334,16 +334,6 @@ pub fn ink_soft(p: &crate::theme::Palette) -> Hsla {
 
 // ---- columns -----------------------------------------------------------------------------------
 
-/// Where column `i` of `n` stands in a box from `left`, `w` wide: whole device pixels, all of
-/// them the same width, `gap` device pixels apart, the set centred in the box.
-pub fn column_x(snap: Snap, left: f32, w: f32, i: usize, n: usize, gap: f32) -> (f32, f32) {
-    let s = 1. / snap.one();
-    let pitch = ((w * s) / n.max(1) as f32).floor().max(gap + 1.);
-    let start = (left * s).round() + ((w * s - pitch * n as f32) / 2.).floor().max(0.);
-    let x0 = start + i as f32 * pitch;
-    (x0 / s, (x0 + pitch - gap) / s)
-}
-
 /// Where cell `i` of `n` spans in a box from `left`, `len` long: each edge on the device pixel
 /// nearest to its share of the box (so a long row fills the box exactly, its cells differing
 /// by a pixel at most), `gap` device pixels cut off its far end.
@@ -352,38 +342,6 @@ pub fn span(snap: Snap, left: f32, len: f32, i: usize, n: usize, gap: f32) -> (f
     let x0 = snap.edge(left + i as f32 * len / n);
     let x1 = snap.edge(left + (i as f32 + 1.) * len / n) - gap * snap.one();
     (x0, x1.max(x0 + snap.one()))
-}
-
-/// Solid columns standing on the bottom, `heights` 0..1 each; any value above zero is at least
-/// two pixels high. `hot` is drawn at full strength, the rest a little softer, and every column
-/// has a faint ghost of its full height behind it. The size comes from the layout.
-pub fn columns(heights: Vec<f32>, hot: Option<usize>, on: Hsla, ghost: Hsla) -> Canvas<()> {
-    canvas(
-        |_, _, _| {},
-        move |bounds: Bounds<Pixels>, (), window, _| {
-            let snap = Snap::new(window);
-            let n = heights.len();
-            let (left, w) = (bounds.origin.x.as_f32(), bounds.size.width.as_f32());
-            let top = bounds.origin.y.as_f32();
-            let h = bounds.size.height.as_f32();
-            let bottom = top + h;
-            for (i, v) in heights.iter().enumerate() {
-                let (x0, x1) = column_x(snap, left, w, i, n, 2.);
-                let r = ((x1 - x0) / 2.).min(1.5);
-                snap.rect(window, [x0, top, x1, bottom], [r, r, 0., 0.], ghost);
-                if *v > 0. {
-                    let tall = (v.clamp(0., 1.) * h).max(2.);
-                    let c = if Some(i) == hot {
-                        on
-                    } else {
-                        on.opacity(on.a * 0.62)
-                    };
-                    snap.rect(window, [x0, bottom - tall, x1, bottom], [r, r, 0., 0.], c);
-                }
-            }
-        },
-    )
-    .flex_shrink_0()
 }
 
 /// A small chart in a table's cell: bars from the box's left edge, `heights` 0..1 each, all in
@@ -407,36 +365,6 @@ pub fn spark(heights: Vec<f32>, on: Hsla, rest: Hsla) -> Canvas<()> {
             }
         },
     )
-    .flex_shrink_0()
-}
-
-/// The queue: `n` upright bars, the first `hot` solid (downloading), up to `on` half lit
-/// (waiting their turn), the rest empty.
-pub fn blocks(n: usize, on: usize, hot: usize, solid: Hsla, rest: Hsla) -> Canvas<()> {
-    const W: f32 = 10.;
-    const H: f32 = 18.;
-    const GAP: f32 = 4.;
-    canvas(
-        |_, _, _| {},
-        move |bounds: Bounds<Pixels>, (), window, _| {
-            let snap = Snap::new(window);
-            let o = bounds.origin;
-            for i in 0..n {
-                let c = if i < hot {
-                    solid
-                } else if i < on {
-                    solid.opacity(solid.a * 0.4)
-                } else {
-                    rest
-                };
-                let x0 = o.x.as_f32() + i as f32 * (W + GAP);
-                let y0 = o.y.as_f32();
-                snap.rect(window, [x0, y0, x0 + W, y0 + H], [3.; 4], c);
-            }
-        },
-    )
-    .w(px((n as f32 * (W + GAP) - GAP).max(0.)))
-    .h(px(H))
     .flex_shrink_0()
 }
 
@@ -497,24 +425,6 @@ mod tests {
         let cells = cells_of(&h, 40);
         let lit: Vec<bool> = cells.iter().map(|&c| c >= 0.5).collect();
         assert_eq!(runs(&lit), vec![(0, 40, true)]);
-    }
-
-    #[test]
-    fn columns_are_equal_and_on_whole_pixels() {
-        let snap = Snap { s: 1.25 };
-        let widths: Vec<f32> = (0..24)
-            .map(|i| {
-                let (a, b) = column_x(snap, 10.3, 141.6, i, 24, 2.);
-                // Both edges on device pixels.
-                assert!(((a * 1.25) - (a * 1.25).round()).abs() < 1e-3);
-                assert!(((b * 1.25) - (b * 1.25).round()).abs() < 1e-3);
-                b - a
-            })
-            .collect();
-        assert!(widths.iter().all(|w| (w - widths[0]).abs() < 1e-4));
-        // The last one still ends inside the box.
-        let (_, end) = column_x(snap, 10.3, 141.6, 23, 24, 2.);
-        assert!(end <= 10.3 + 141.6 + 1e-3);
     }
 
     #[test]

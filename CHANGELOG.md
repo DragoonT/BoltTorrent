@@ -20,6 +20,9 @@ items into the signed update file. -->
 ### Easier
 
 - The mini window can pause and resume everything and open the main window.
+- The tiles over the list answer at a glance: when the queue will be done, how much of it is here and what
+  happens then; what each of the last seven days brought (click for the statistics); and the upload over the
+  same time as the big chart.
 
 ### Fixed
 

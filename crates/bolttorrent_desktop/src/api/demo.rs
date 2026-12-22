@@ -1804,6 +1804,13 @@ impl State {
             } else {
                 up * (0.08 + daily_rng.next() * 0.30)
             };
+            // Who only downloads has films on some days and nothing on others.
+            let down = match (scenario, d) {
+                (Scenario::Plain | Scenario::Waking | Scenario::Full, 1..=6) => {
+                    [4.2, 11.6, 0., 26.3, 14.8, 1.9][d as usize - 1]
+                }
+                _ => down,
+            };
             let peak = (!off)
                 .then_some(date.and_hms_opt(if d == 0 { 0 } else { 21 }, 40, 0))
                 .flatten()
