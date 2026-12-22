@@ -140,7 +140,6 @@ enum PaletteAction {
     Arrange(fn(&mut crate::layout::Layout)),
     /// A torrent command on the picked rows or the selected one.
     Row(RowAct),
-    AddLinks,
     Events,
     Health,
     /// Settings → General → «Обновления», looking for a new version.
@@ -192,13 +191,6 @@ type Command<A> = (&'static str, String, &'static str, Option<&'static str>, A);
 /// seeding through a VPN is on, so it has a health to look at.
 fn more_actions(after: AfterDone, air: bool) -> Vec<Command<PaletteAction>> {
     let mut out: Vec<Command<PaletteAction>> = vec![
-        (
-            "list-plus",
-            L("Add several links…", "Добавить несколько ссылок…").to_owned(),
-            "links magnets many bulk paste ссылки магнеты несколько",
-            Some("Ctrl+Shift+O"),
-            PaletteAction::AddLinks,
-        ),
         (
             "history",
             L("Open the event journal", "Открыть журнал событий").to_owned(),
@@ -689,7 +681,6 @@ impl PaletteView {
             }
             PaletteAction::SearchFor(words) => m.search_for(words, cx),
             PaletteAction::Keys => m.open_keys(true, cx),
-            PaletteAction::AddLinks => m.open_links(Some(String::new()), cx),
             PaletteAction::Events => m.open_events(cx),
             PaletteAction::Health => m.open_health(true, cx),
             PaletteAction::Updates => m.look_for_updates(cx),
@@ -961,11 +952,8 @@ impl PaletteView {
             ),
             (
                 "plus",
-                L(
-                    "Add torrent or magnet link…",
-                    "Добавить торрент или magnet-ссылку…",
-                ),
-                "add torrent magnet open файл ссылка",
+                L("Add torrent or link…", "Добавить торрент или ссылку…"),
+                "add torrent magnet open file links several paste скачать файл магнет magnet несколько вставить",
                 Some("Ctrl+O"),
                 PaletteAction::AddTorrent,
             ),

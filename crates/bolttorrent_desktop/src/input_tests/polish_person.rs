@@ -233,3 +233,21 @@ fn a_finished_one_on_pause_goes_on_from_the_panel(cx: &mut TestAppContext) {
     w.frames(2);
     assert!(!w.drawn("panel-seed") && w.drawn("panel-pause"));
 }
+
+/// One line and one page for a torrent, a link or several; the old keys still open it, and the
+/// caret waits for the link.
+#[gpui_kit::test]
+fn one_door_for_files_and_links(cx: &mut TestAppContext) {
+    let mut w = plain(cx, Look::Classic);
+    for keys in ["ctrl-o", "ctrl-shift-o"] {
+        w.keys(keys);
+        w.frames(3);
+        assert!(w.read(|m| m.gate.as_ref().is_some_and(|g| g.source.is_none())), "{keys}");
+        w.type_text("magnet");
+        let typed: Vec<String> =
+            w.boxes_on_screen().into_iter().map(|(b, _)| b).map(|b| b.value(&mut w.cx)).collect();
+        assert!(typed.iter().any(|t| t == "magnet"), "{keys}: {typed:?}");
+        w.update_model(|m, cx| m.open_gate(None, cx));
+        w.frames(3);
+    }
+}

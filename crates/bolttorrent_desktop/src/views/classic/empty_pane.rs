@@ -25,7 +25,7 @@ use super::ui::{self, Btn};
 /// What a way's button opens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Open {
-    /// «Add links».
+    /// The add dialog, asking for a link.
     Links,
     Search,
     Rss,

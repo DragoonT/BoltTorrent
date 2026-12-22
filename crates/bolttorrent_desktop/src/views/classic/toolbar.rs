@@ -221,16 +221,14 @@ impl ClassicView {
             on: false,
         };
         match t {
-            // It adds any link in the clipboard, a magnet one or not.
+            // It takes any link from the clipboard, a magnet one or not; with none there it opens
+            // the page that asks for one.
             Tool::Link => f(
                 "link",
                 L("Link", "Ссылка"),
                 key(
-                    L(
-                        "Add the links from the clipboard; several open “Add links”",
-                        "Добавить ссылки из буфера обмена; несколько — в «Добавить ссылки»",
-                    ),
-                    "Ctrl+Shift+O",
+                    L("Add the link you copied", "Добавить скопированную ссылку"),
+                    "Ctrl+V",
                 ),
                 true,
             ),

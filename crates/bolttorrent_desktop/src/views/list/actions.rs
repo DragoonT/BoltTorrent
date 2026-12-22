@@ -67,7 +67,7 @@ actions!(
         /// Ctrl+Alt+P / Ctrl+Alt+R: every torrent of the open tab
         PauseAll,
         ResumeAll,
-        /// Ctrl+Shift+O: several magnet or http(s) links at once
+        /// Ctrl+Shift+O: the page of Ctrl+O, the caret in its box, for links of downloads
         AddLinks,
         /// The link (or links) on the clipboard
         AddFromClipboard,
@@ -677,8 +677,7 @@ fn queue_what() -> &'static str {
     )
 }
 
-/// "Add magnet link": one link on the clipboard goes to the add dialog, several to "Add links",
-/// none opens the add dialog on its first step.
+/// Classic's «Ссылка»: the links on the clipboard go to the add dialog; with none it asks for one.
 pub(crate) fn add_from_clipboard<V: 'static>(model: &Entity<AppModel>, cx: &mut Context<V>) {
     let text = cx
         .read_from_clipboard()

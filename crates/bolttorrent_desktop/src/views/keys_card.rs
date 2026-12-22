@@ -78,7 +78,6 @@ fn words(keys: &str, table: &[(&'static str, Vec<settings::KeyLine>)]) -> String
         "Alt+Home / Alt+End" => L("To its top, bottom", "Первой, последней"),
         "Ctrl+O / Ctrl+N" => L("Add a torrent", "Добавить торрент"),
         "Ctrl+V" => L("Paste a link", "Вставить ссылку"),
-        "Ctrl+Shift+O" => L("Add several links", "Добавить ссылки"),
         "Ctrl+1 / 2 / 3" => L("Tabs", "Вкладки"),
         "Ctrl+H" => L("Fold the speed chart", "Свернуть график"),
         "Ctrl+J" => L("Show or hide the details", "Показать подробности"),
@@ -170,7 +169,6 @@ pub fn groups(m: &AppModel, cx: &App) -> Vec<(String, Lines)> {
         some(&[
             (now, often, "Ctrl+O / Ctrl+N"),
             (now, often, "Ctrl+V"),
-            (now, rare, "Ctrl+Shift+O"),
             (now, rare, "Ctrl+Shift+N"),
             (now, often, "Ctrl+K"),
             (now, rare, "Ctrl+R"),
