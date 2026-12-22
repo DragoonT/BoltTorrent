@@ -569,7 +569,7 @@ impl Shared {
         {
             self.attach(session, &now, Vec::new(), false).await;
         }
-        if let Err(e) = self.finish_action(seed.kind, session.as_ref()).await {
+        if let Err(e) = self.finish_action(seed.kind).await {
             tracing::warn!("{e:#}");
         }
         tracing::info!(
@@ -708,7 +708,7 @@ impl Shared {
             self.check_soon(hash);
             self.attach(session, &saved, Vec::new(), false).await;
         }
-        if let Err(e) = self.finish_action(saved.kind, session.as_ref()).await {
+        if let Err(e) = self.finish_action(saved.kind).await {
             tracing::warn!("{e:#}");
         }
         Ok(found)

@@ -44,6 +44,13 @@ impl Shared {
         self.start_scrapes();
     }
 
+    /// The session of `kind`, if it runs; what it did up to now is in the list.
+    pub(super) fn collected(&self, kind: Kind) -> Option<Arc<Session>> {
+        let session = self.session(kind)?;
+        self.collect(kind, &session);
+        Some(session)
+    }
+
     pub(super) fn collect(&self, kind: Kind, session: &Arc<Session>) -> bool {
         let mut store = self.store.lock();
         let move_done_to = store.settings.move_completed_to.is_some();

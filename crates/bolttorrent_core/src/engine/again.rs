@@ -143,7 +143,7 @@ impl Shared {
             seed.folder.display()
         );
         self.check_again(hash).await?;
-        self.finish_action(Kind::Intake, self.session(Kind::Intake).as_ref()).await
+        self.finish_action(Kind::Intake).await
     }
 
     /// Before a check: a download that was complete and whose files are gone is refused, as at a

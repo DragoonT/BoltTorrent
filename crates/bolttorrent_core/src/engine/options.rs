@@ -100,7 +100,7 @@ impl Shared {
         if before.share.rotation != after.share.rotation {
             self.rotation_changed();
         }
-        self.finish_action(Kind::Intake, session.as_ref()).await?;
+        self.finish_action(Kind::Intake).await?;
         Ok(before)
     }
 
@@ -177,8 +177,7 @@ impl Shared {
             self.restart_session(Kind::Intake, "Changing the proxy")
                 .await;
         }
-        let session = self.session(Kind::Intake);
-        self.finish_action(Kind::Intake, session.as_ref()).await
+        self.finish_action(Kind::Intake).await
     }
 }
 

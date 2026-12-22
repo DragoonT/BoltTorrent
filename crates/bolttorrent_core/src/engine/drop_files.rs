@@ -590,7 +590,7 @@ impl Shared {
             Ok(have) => have,
             Err(e) => {
                 // Still in its session: it goes on there.
-                if let Err(e) = self.finish_action(Kind::Intake, Some(session)).await {
+                if let Err(e) = self.finish_action(Kind::Intake).await {
                     tracing::warn!("{e:#}");
                 }
                 return Err(e.context("Could not stop the torrent to change its files. Try again"));
@@ -612,7 +612,7 @@ impl Shared {
         {
             self.attach(session, &seed, Vec::new(), false).await;
         }
-        if let Err(e) = self.finish_action(Kind::Intake, session.as_ref()).await {
+        if let Err(e) = self.finish_action(Kind::Intake).await {
             tracing::warn!("{e:#}");
         }
     }

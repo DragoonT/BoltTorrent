@@ -146,10 +146,7 @@ impl Shared {
         if seed.only_files.as_ref() == Some(&files) {
             return Ok(());
         }
-        let session = self.session(seed.kind);
-        if let Some(session) = &session {
-            self.collect(seed.kind, session);
-        }
+        let session = self.collected(seed.kind);
         let handle = torrent_handle(session.as_ref(), hash);
         // Before the session can make them (`qb_disk.rs`).
         let apart = self.keep_new_files_apart(&seed, &files)?;
@@ -206,7 +203,7 @@ impl Shared {
         if let Some(obs) = self.telemetry.lock().observed.get_mut(hash) {
             obs.finished = None;
         }
-        self.finish_action(seed.kind, session.as_ref()).await?;
+        self.finish_action(seed.kind).await?;
         result.map(|_| ())
     }
 

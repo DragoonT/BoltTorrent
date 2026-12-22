@@ -30,9 +30,7 @@ impl Shared {
         let deletion = {
             let _guard = self.lock_open().await?;
             let kind = self.seed(hash)?.kind;
-            if let Some(session) = self.session(kind) {
-                self.collect(kind, &session);
-            }
+            self.collected(kind);
             // The same torrent added again later is checked as any new one.
             self.verified.lock().remove(hash);
             self.check_first.lock().remove(hash);
@@ -125,7 +123,7 @@ impl Shared {
         self.after_removal(&seed, session.as_ref(), deletion.as_ref(), None)
             .await;
         // The list without it is saved already.
-        if let Err(e) = self.finish_action(seed.kind, session.as_ref()).await {
+        if let Err(e) = self.finish_action(seed.kind).await {
             tracing::warn!("{e:#}");
         }
         Ok(deletion)

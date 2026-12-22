@@ -66,9 +66,7 @@ impl Shared {
             .filter(|k| kind.is_none_or(|x| x == *k))
             .collect();
         for k in &kinds {
-            if let Some(session) = self.session(*k) {
-                self.collect(*k, &session);
-            }
+            self.collected(*k);
         }
         let changed = {
             let mut store = self.store.lock();

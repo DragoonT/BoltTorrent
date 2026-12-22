@@ -137,7 +137,7 @@ impl Shared {
             tracing::info!("\"{}\": {text}", seed.shown_name());
             self.event(EventKind::CheckDone, Some(&seed), &text);
         }
-        self.finish_action(seed.kind, session.as_ref()).await?;
+        self.finish_action(seed.kind).await?;
         Ok(out)
     }
 

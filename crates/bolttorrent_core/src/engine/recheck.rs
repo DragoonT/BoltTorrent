@@ -23,8 +23,7 @@ impl Engine {
             // One the start has not loaded yet goes in now, to wait for its check first.
             sh.load_now(&hashes).await;
             for kind in kinds {
-                let session = sh.session(kind);
-                sh.finish_action(kind, session.as_ref()).await?;
+                sh.finish_action(kind).await?;
             }
             Ok(())
         })
@@ -54,11 +53,9 @@ impl Shared {
     /// `recheck` with `op_lock` already held.
     pub(super) async fn recheck_locked(&self, hash: &str) -> anyhow::Result<()> {
         let kind = self.seed(hash)?.kind;
-        if let Some(session) = self.session(kind) {
-            self.collect(kind, &session);
-        }
+        self.collected(kind);
         self.check_again(hash).await?;
-        self.finish_action(kind, self.session(kind).as_ref()).await
+        self.finish_action(kind).await
     }
 
     /// Puts the torrent into its session anew, every piece to be checked. The caller collects

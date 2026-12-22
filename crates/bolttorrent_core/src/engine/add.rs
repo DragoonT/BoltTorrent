@@ -292,7 +292,7 @@ impl Shared {
             self.check_soon(&hash);
             self.attach(session, &seed, source.peers, false).await;
         }
-        self.finish_action(seed.kind, session.as_ref()).await?;
+        self.finish_action(seed.kind).await?;
         Ok((hash, air))
     }
 }

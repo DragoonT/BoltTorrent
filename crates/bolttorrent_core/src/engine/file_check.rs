@@ -296,7 +296,7 @@ impl Shared {
             found.retain(|index, _| !files.contains(index));
         }
         // It may have its turn at once.
-        self.finish_action(seed.kind, Some(&session)).await?;
+        self.finish_action(seed.kind).await?;
         Ok(Asked::Job(job))
     }
 
@@ -427,8 +427,7 @@ impl Shared {
             && !self.shutdown.is_cancelled()
         {
             let _guard = self.op_lock.lock().await;
-            let session = self.session(seed.kind);
-            if let Err(e) = self.finish_action(seed.kind, session.as_ref()).await {
+            if let Err(e) = self.finish_action(seed.kind).await {
                 tracing::warn!("{e:#}");
             }
         }

@@ -262,7 +262,7 @@ impl Shared {
                 "Saved, but the torrent could not switch to the new web seeds. Pause and resume it",
             )?;
         }
-        self.finish_action(seed.kind, session.as_ref()).await
+        self.finish_action(seed.kind).await
     }
 }
 

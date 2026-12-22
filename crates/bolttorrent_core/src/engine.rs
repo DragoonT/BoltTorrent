@@ -735,15 +735,11 @@ impl Shared {
         Ok(seed)
     }
 
-    async fn finish_action(
-        &self,
-        kind: Kind,
-        session: Option<&Arc<Session>>,
-    ) -> anyhow::Result<()> {
-        if let Some(session) = session {
-            self.collect(kind, session);
-        }
-        self.reconcile(kind, session).await;
+    /// The end of a command: what the session did meanwhile, what runs and what waits now, the
+    /// list saved and shown. Call with `op_lock` held.
+    async fn finish_action(&self, kind: Kind) -> anyhow::Result<()> {
+        let session = self.collected(kind);
+        self.reconcile(kind, session.as_ref()).await;
         let result = self.save().await;
         self.publish();
         result

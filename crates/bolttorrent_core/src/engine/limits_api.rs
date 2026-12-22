@@ -124,10 +124,7 @@ impl Shared {
         if let LimitChoice::Own(r) = limits.ratio {
             validate_ratio(Some(r))?;
         }
-        let _guard = self.op_lock.lock().await;
-        let metadata = self.metainfo(hash)?;
-        let settings = self.store.lock().settings.clone();
-        let seed = self.edit_seed(hash, |seed| {
+        self.change_limits(hash, |seed| {
             ensure!(
                 seed.kind == Kind::Intake
                     || !matches!(
@@ -137,19 +134,9 @@ impl Shared {
                 "Air never removes your releases. Choose to stop seeding or super seeding"
             );
             seed.set_share_limits(limits);
-            if seed.pause_reason == Some(PauseReason::Ratio)
-                && !seed_limit_reached(
-                    seed,
-                    metadata.selected_bytes(seed.only_files.as_deref()),
-                    &settings,
-                )
-            {
-                seed.set_pause_reason(None);
-            }
             Ok(())
-        })?;
-        self.finish_action(seed.kind, self.session(seed.kind).as_ref())
-            .await
+        })
+        .await
     }
 
     /// Gives the running sessions the rules from `settings`.
@@ -218,9 +205,7 @@ impl Shared {
         if self.shutdown.is_cancelled() {
             return Ok(());
         }
-        if let Some(session) = self.session(Kind::Intake) {
-            self.collect(Kind::Intake, &session);
-        }
+        self.collected(Kind::Intake);
         let Ok(seed) = self.seed(hash) else {
             return Ok(());
         };
@@ -283,31 +268,40 @@ impl Engine {
 }
 
 impl Shared {
-    async fn set_ratio_limit(&self, hash: &str, limit: Option<f32>) -> anyhow::Result<()> {
-        validate_ratio(limit)?;
+    /// New seeding limits for one torrent: stopped at the old ones and under the new, it seeds on.
+    async fn change_limits(
+        &self,
+        hash: &str,
+        change: impl FnOnce(&mut Seed) -> anyhow::Result<()>,
+    ) -> anyhow::Result<()> {
         let _guard = self.op_lock.lock().await;
         let metadata = self.metainfo(hash)?;
         let settings = self.store.lock().settings.clone();
-        self.edit_seed(hash, |seed| {
+        let seed = self.edit_seed(hash, |seed| {
+            change(seed)?;
+            let bytes = metadata.selected_bytes(seed.only_files.as_deref());
+            if seed.pause_reason == Some(PauseReason::Ratio)
+                && !seed_limit_reached(seed, bytes, &settings)
+            {
+                seed.set_pause_reason(None);
+            }
+            Ok(())
+        })?;
+        self.finish_action(seed.kind).await
+    }
+
+    async fn set_ratio_limit(&self, hash: &str, limit: Option<f32>) -> anyhow::Result<()> {
+        validate_ratio(limit)?;
+        self.change_limits(hash, |seed| {
             ensure!(
                 seed.kind == Kind::Intake,
                 "The ratio limit is available only for downloads"
             );
             seed.ratio_limit = limit;
             seed.share.ratio_global = false;
-            if seed.pause_reason == Some(PauseReason::Ratio)
-                && !seed_limit_reached(
-                    seed,
-                    metadata.selected_bytes(seed.only_files.as_deref()),
-                    &settings,
-                )
-            {
-                seed.set_pause_reason(None);
-            }
             Ok(())
-        })?;
-        self.finish_action(Kind::Intake, self.session(Kind::Intake).as_ref())
-            .await
+        })
+        .await
     }
 
     async fn set_seed_limits(
@@ -317,10 +311,7 @@ impl Shared {
         seed_time_mins: Option<u32>,
     ) -> anyhow::Result<()> {
         validate_ratio(ratio)?;
-        let _guard = self.op_lock.lock().await;
-        let metadata = self.metainfo(hash)?;
-        let settings = self.store.lock().settings.clone();
-        self.edit_seed(hash, |seed| {
+        self.change_limits(hash, |seed| {
             ensure!(
                 seed.kind == Kind::Intake,
                 "Seeding limits are available only for downloads. Air seeds your files until you pause it"
@@ -329,19 +320,9 @@ impl Shared {
             seed.seed_time_limit_mins = seed_time_mins;
             seed.share.ratio_global = false;
             seed.share.seed_time_global = false;
-            if seed.pause_reason == Some(PauseReason::Ratio)
-                && !seed_limit_reached(
-                    seed,
-                    metadata.selected_bytes(seed.only_files.as_deref()),
-                    &settings,
-                )
-            {
-                seed.set_pause_reason(None);
-            }
             Ok(())
-        })?;
-        self.finish_action(Kind::Intake, self.session(Kind::Intake).as_ref())
-            .await
+        })
+        .await
     }
 
     async fn set_torrent_limits(

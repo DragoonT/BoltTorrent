@@ -78,11 +78,8 @@ impl Shared {
         let share = Arc::new(MoveShare::default());
         let (seed, meta, new_folder) = {
             let _guard = self.lock_open().await?;
-            let session = self.session(Kind::Intake);
-            if let Some(session) = &session {
-                // A recheck can invalidate the saved completion while this move waits.
-                self.collect(Kind::Intake, session);
-            }
+            // A recheck can invalidate the saved completion while this move waits.
+            let session = self.collected(Kind::Intake);
             let seed = self.seed(hash)?;
             if let Some(pending) = pending {
                 if seed.kind != Kind::Intake
@@ -387,7 +384,7 @@ impl Shared {
         if let (Some(session), Ok(seed)) = (&session, self.seed(hash)) {
             self.attach(session, &seed, Vec::new(), false).await;
         }
-        let saved = self.finish_action(Kind::Intake, session.as_ref()).await;
+        let saved = self.finish_action(Kind::Intake).await;
         result.and(saved)
     }
 
@@ -518,7 +515,7 @@ impl Shared {
                 if let (Some(session), Ok(seed)) = (&session, self.seed(&hash)) {
                     self.attach(session, &seed, Vec::new(), false).await;
                 }
-                if let Err(e) = self.finish_action(Kind::Intake, session.as_ref()).await {
+                if let Err(e) = self.finish_action(Kind::Intake).await {
                     tracing::warn!("{e:#}");
                 }
             }

@@ -283,10 +283,7 @@ impl Shared {
             return Ok(self.guard_direct(hash, folder, paused));
         }
         let _guard = self.op_lock.lock().await;
-        let session = self.session(Kind::Intake);
-        if let Some(session) = &session {
-            self.collect(Kind::Intake, session);
-        }
+        let session = self.collected(Kind::Intake);
         let guard = Some(PauseReason::DiskGuard);
         {
             let mut store = self.store.lock();
@@ -307,7 +304,7 @@ impl Shared {
             seed.set_pause_reason(if paused { guard } else { None });
         }
         // The data folder may be on the full drive too, so pausing cannot depend on saving it.
-        if let Err(e) = self.finish_action(Kind::Intake, session.as_ref()).await {
+        if let Err(e) = self.finish_action(Kind::Intake).await {
             tracing::warn!("Could not save disk guard state for {hash}: {e:#}");
         }
         Ok(true)
@@ -315,10 +312,7 @@ impl Shared {
 
     async fn move_in_queue(&self, hash: &str, new_pos: usize) -> anyhow::Result<()> {
         let _guard = self.op_lock.lock().await;
-        let session = self.session(Kind::Intake);
-        if let Some(session) = &session {
-            self.collect(Kind::Intake, session);
-        }
+        self.collected(Kind::Intake);
         {
             let mut store = self.store.lock();
             let mut indices: Vec<_> = store
@@ -349,7 +343,7 @@ impl Shared {
                 return Err(e);
             }
         }
-        self.finish_action(Kind::Intake, session.as_ref()).await
+        self.finish_action(Kind::Intake).await
     }
 
     pub(super) async fn set_forced(self: &Arc<Self>, hash: &str, forced: bool) -> anyhow::Result<()> {
@@ -362,10 +356,7 @@ impl Shared {
         if forced {
             self.check_soon(hash);
         }
-        let session = self.session(Kind::Intake);
-        if let Some(session) = &session {
-            self.collect(Kind::Intake, session);
-        }
+        self.collected(Kind::Intake);
         let settings = self.store.lock().settings.clone();
         let metadata = self.metadata.lock().clone();
         self.edit_seed(hash, |seed| {
@@ -395,7 +386,7 @@ impl Shared {
             // Started now, also when the start has not loaded it yet.
             self.load_now(&[hash.to_owned()]).await;
         }
-        let done = self.finish_action(Kind::Intake, session.as_ref()).await;
+        let done = self.finish_action(Kind::Intake).await;
         if ticket.is_some() {
             // What the window hears next is what came of it.
             drop(ticket);

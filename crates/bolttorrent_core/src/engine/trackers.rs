@@ -227,9 +227,7 @@ impl Engine {
                 }
             }
             for &kind in &kinds {
-                if let Some(session) = sh.session(kind) {
-                    sh.collect(kind, &session);
-                }
+                sh.collected(kind);
             }
             for (seed, list) in &changes {
                 let session = sh.session(seed.kind);
@@ -388,7 +386,7 @@ impl Shared {
                 "Saved, but the torrent could not switch to the new trackers. Pause and resume it",
             )?;
         }
-        self.finish_action(seed.kind, session.as_ref()).await
+        self.finish_action(seed.kind).await
     }
 
     pub(super) fn session_trackers(&self, seed: &Seed, mut urls: Vec<String>) -> Vec<String> {
