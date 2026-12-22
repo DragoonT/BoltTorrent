@@ -13,32 +13,34 @@ items into the signed update file. -->
 
 ### New
 
-- Drag a download to its place in the queue, in Tablo's rows and in its table: a line shows where it lands, several
+- Drag a download to its place in the queue, in Tablo's rows and in its table. A line shows where it lands, several
   picked ones go together, and the list scrolls when you reach its edge. Alt+↑ and Alt+↓ move all the picked ones.
-  Every waiting download says its place, “2nd in line”, under the speeds of those that run. Sorted another way, the
-  list tells you so and offers the queue's order.
+  Every waiting download says its place, such as “2nd in line”. When the list is in another order, it says so and
+  offers to show the queue.
 - Pick several torrents in Tablo, and the panel on the right speaks of all of them: how much is left, the speeds,
   what they have in common, and buttons that act on every one.
 
 ### Easier
 
-- The bar in the list is one bar now, in rows and in the table: how much is here, and for what is here in full, how much
-  of it you gave back on the way to its limit or the next milestone. It no longer turns into a map of pieces that made
-  a download at 22% look full. The map is in the details, and what a torrent has grown into stands after its name.
-- A seeding torrent says how much it gave back and of how much, “sent 140 MB of 3.4 GB”, as a download says how much
-  is here. Without a limit it says how far the next milestone is: “14.8 GB more to 50×”.
-- Under the pointer a row's pause, play, folder and menu buttons stand in the bar's place: its percent and speed stay
-  in sight. “Play in your player” is one of them now.
+- The bar in the list is one bar now, in rows and in the table. For a download it shows how much is here; for a finished
+  one, how much of it you gave back on the way to its limit or the next milestone. It no longer turns into a map of
+  pieces, which made a download at 22% look full. The map is in the details, and the milestone's mark (a sprout, a tree)
+  stands after the name.
+- A seeding torrent says how much it gave back and of how much: “sent 140 MB of 3.4 GB”. Without a limit it says how far
+  the next milestone is: “14.8 GB more to 50×”.
+- A row's buttons (pause, play, folder, menu) come under the pointer in the bar's place, so its percent and speed stay in
+  sight. In a list too narrow for a bar they stand where the speed is, as before.
 - A torrent in error has the whole width for its sentence and a “Fix” button that opens “What to fix”. The table names
   the cause in its narrow column: “not enough space on the disk” instead of the beginning of the sentence.
-- Rows keep their places while the pointer is over the list or a menu is open: sorted by speed they no longer swap
-  under your hand, and a row you pause stays put. The order settles when the pointer leaves or rests.
+- Rows keep their places while the pointer moves over the list or a menu is open. Sorted by speed they no longer swap
+  under your hand, and a torrent you pause stays put. The order catches up when the pointer leaves the list or rests for
+  ten seconds.
 - After you remove a torrent, the next one in the list is selected.
 - One row over the list instead of two, so one more torrent fits. The filters and the category stand on the left, the
-  order and the search in the list on the right, then Find torrents, RSS and Add. The order, its other way round and
-  Rows or Table are one menu; its button names the order when it is not the usual one.
-- The bar for several picked torrents shows only the commands that apply, keeps their words as long as they fit, and
-  has the whole torrent menu for all of them under “⋯”. It appears where the panel does not speak of them.
+  order and the search in the list on the right, then Find torrents, RSS and Add. The order, its other way round and the
+  view (Rows or Table) are one menu. Its button names the order when it is not the usual one.
+- The bar for several picked torrents shows only the commands that apply to them, and “⋯” opens the torrent menu for all
+  of them. It is there when the panel on the right is not: with the panel open, the panel speaks of them.
 - In Tablo's list, type the beginning of a name to go to it. PageUp and PageDown move by a screen, with Shift they
   select it.
 - When nothing in the list has the name you typed, a button looks for it with Find torrents.
