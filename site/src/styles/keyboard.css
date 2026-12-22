@@ -69,7 +69,7 @@ html:not(.js) .kb-strip, html:not(.js) #kb-os { display: none; }
 .kb-one { padding: 4.5rem 0; }
 .kb-one .cols { align-items: start; } .kb-one-t { grid-column: 1 / 5; padding-right: 3rem; } .kb-one .lead { margin: 1.5rem 0 1rem; }
 .kb-one figure { grid-column: 5 / 9; position: relative; aspect-ratio: 1.6; overflow: hidden; border-radius: 1.125rem; box-shadow: 0 0 0 1px var(--line-2), 0 1rem 2.5rem #1a170f1f; }
-.kb-one figure .win { position: absolute; width: 190%; left: -45%; top: -28%; border-radius: 0; }
+.kb-one figure .win { position: absolute; width: 172%; left: -36%; top: -15%; border-radius: 0; }
 
 @media (max-width: 1240px) and (min-width: 861px) {
   .key:not(.wide) em, .small .three b { display: none; } .kb-board.big { --k: clamp(3rem, (100svh - var(--head) - 33rem) / 6.04, 5rem); }

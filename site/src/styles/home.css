@@ -118,6 +118,9 @@
 .only .pc:not(.mine), .only .fly:not(.mine) { opacity: .16; }
 .fly .f-thin { stroke-width: .7; }
 
+/* Without motion the pieces stand as they are at the end: no long scroll, and on a phone all three steps one below the other */
+@media (prefers-reduced-motion: reduce) { .pieces { height: auto !important; } }
+
 /* Through the VPN or not at all */
 .ways { padding: 5rem 0 5rem; }
 .ways h2 { font-size: min(7.4rem, 8.2vw); line-height: .98; letter-spacing: -.05em; padding-inline: calc(var(--m) + var(--pad) - .06em); white-space: nowrap; }
@@ -177,7 +180,7 @@
   .hero-get .get2 { width: 100%; grid-template-columns: 1fr; }
   .hero-get .get2 .btn { min-height: 2.875rem; font-size: 1.0625rem; }
   html[data-os="mac"] .hero-get [data-for="windows"], html:not([data-os="mac"]) .hero-get [data-for="mac"] { display: none; }
-  .part { font-size: .875rem; padding: .3rem 0; gap: .25rem; } .part::after { width: .5rem; } .part span { padding: .2rem .6rem .25rem; }
+  .part { font-size: .875rem; padding: .3rem 0; gap: .25rem; } .part::after { width: .5rem; } .part span { padding: .2rem .6rem .25rem; } .part i { display: none; } .part span::first-letter { text-transform: uppercase; }
   .part[data-part="6"] { display: none; }
   .col { left: calc(var(--m) + var(--pad)); right: var(--m); width: auto; top: 54%; bottom: 0; justify-content: flex-start; padding-top: 1.25rem; gap: .75rem; }
   .say { font-size: clamp(1.25rem, min(6.4vw, 3.3vh), 2.25rem); line-height: 1.25; }
@@ -205,4 +208,10 @@
   .cups ul { grid-template-columns: 1fr 1fr; margin-top: 1.75rem; gap: .5rem; } .cups li a { grid-template-columns: 1fr; grid-template-rows: auto; padding: .75rem .875rem 1rem; align-content: start; }
   .cups .film { grid-row: 1; width: 7rem; } .cups b { grid-row: 2; margin-top: .5rem; }
   .last { padding: 2.5rem 0 3.5rem; } .last h2 { font-size: 22.4vw; padding-inline: calc(var(--m) + var(--pad)); margin-bottom: 1.75rem; }
+}
+@media (max-width: 860px) and (prefers-reduced-motion: reduce) {
+  .pin { position: relative; top: 0; height: auto; padding: 1.625rem calc(var(--m) + .625rem) 1.75rem; }
+  .pieces-text { position: relative; left: 0; right: 0; top: 0; } .pieces-steps { display: block; margin-bottom: 1.5rem; } .pieces-steps li { visibility: visible; }
+  .pieces-fig { position: relative; left: -4%; right: 0; top: 0; bottom: 0; width: 108%; height: 23rem; }
+  .pieces-count { position: relative; left: 0; bottom: 0; }
 }

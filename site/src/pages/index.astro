@@ -38,7 +38,7 @@ const parts = [
         </div>
       </div>
       <nav class="parts" aria-label="The parts of the program">
-        {parts.map((p) => <a class="part" href={p.href} data-part={p.n}><span>{p.t}</span></a>)}
+        {parts.map((p) => <a class="part" href={p.href} data-part={p.n}><span><i>The </i>{p.t.slice(4)}</span></a>)}
       </nav>
       <div class="col">
         <h2 class="vh">What the window tells you</h2>

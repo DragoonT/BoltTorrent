@@ -17,4 +17,4 @@
 .pa-at > i { background: color-mix(in srgb, var(--k) 16%, transparent); color: var(--k); }
 .pa-thumb { position: absolute; right: 4px; top: .8px; width: 4px; height: 59px; border-radius: 2px; background: var(--line-2); }
 .pa-end { display: flex; justify-content: space-between; padding: 8px 14px; border-top: 1px solid var(--line); background: var(--bg-2); font-size: 12.5px; color: var(--text-3); }
-.pa-end svg { width: 10px; height: 8px; margin: 0 2px 0 1px; fill: none; stroke: currentColor; stroke-width: 1; }
+.pa-end svg { display: inline-block; vertical-align: baseline; width: 10px; height: 8px; margin: 0 2px 0 1px; fill: none; stroke: currentColor; stroke-width: 1; }
