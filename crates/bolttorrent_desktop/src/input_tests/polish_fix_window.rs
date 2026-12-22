@@ -481,3 +481,26 @@ fn a_months_picture_leaves_the_graphics_memory(cx: &mut TestAppContext) {
         DROPPED.get() == was + 2
     });
 }
+
+/// A letter in the palette chooses among the commands made when it opened; a change in the window
+/// makes them anew.
+#[gpui_kit::test]
+fn a_letter_makes_no_commands(cx: &mut TestAppContext) {
+    use crate::views::palette::PaletteView;
+    let found: std::rc::Rc<std::cell::RefCell<Option<gpui_kit::Entity<PaletteView>>>> = Default::default();
+    let keep = found.clone();
+    cx.update(|cx| {
+        cx.observe_new(move |_: &mut PaletteView, _, cx| *keep.borrow_mut() = Some(cx.entity())).detach()
+    });
+    let mut w = plain(cx, Look::Tablo);
+    let palette = found.borrow().clone().unwrap();
+    let made = |w: &mut Win| w.cx.update(|_, cx| palette.read(cx).made);
+    let was = made(&mut w);
+    w.keys("ctrl-p");
+    w.type_text("theme");
+    assert_eq!(made(&mut w), was + 1);
+    let quiet = |w: &mut Win| w.cx.update(|_, cx| palette.read(cx).shown_titles().join("|"));
+    assert!(quiet(&mut w).contains("theme"));
+    w.engine_says(|_| ());
+    assert_eq!(made(&mut w), was + 2);
+}

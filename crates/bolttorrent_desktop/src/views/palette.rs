@@ -566,6 +566,9 @@ pub struct PaletteView {
     /// The lines on screen, and whether something they tell of has changed since.
     items: Rc<Vec<PaletteItem>>,
     stale: bool,
+    /// Every command there is, in the language they are in. A letter only chooses among them: they
+    /// are made again when the window changes, not for each letter.
+    commands: Option<(Lang, Rc<Vec<PaletteItem>>)>,
     /// What is selected, over its commands.
     here: String,
     /// Where the pointer was last: a list that scrolls under it picks nothing.
@@ -573,6 +576,9 @@ pub struct PaletteView {
     /// How often the lines were built.
     #[cfg(test)]
     pub built: usize,
+    /// How often the commands were made.
+    #[cfg(test)]
+    pub made: usize,
 }
 
 impl PaletteView {
@@ -605,6 +611,7 @@ impl PaletteView {
     pub fn new(model: Entity<AppModel>, cx: &mut Context<Self>) -> Self {
         cx.observe(&model, |this, _, cx| {
             this.stale = true;
+            this.commands = None;
             cx.notify();
         })
         .detach();
@@ -625,10 +632,13 @@ impl PaletteView {
             _settings_sub: None,
             items: Rc::default(),
             stale: true,
+            commands: None,
             here: String::new(),
             pointer: None,
             #[cfg(test)]
             built: 0,
+            #[cfg(test)]
+            made: 0,
         }
     }
 
@@ -774,7 +784,13 @@ impl PaletteView {
     /// says.
     #[cfg(test)]
     pub fn words(&self, cx: &App) -> Vec<String> {
-        said(self.build_items(&crate::theme::colors(cx), cx).0)
+        said(self.build_items(&self.commands(cx), &crate::theme::colors(cx), cx).0)
+    }
+
+    /// The lines on screen.
+    #[cfg(test)]
+    pub fn shown_titles(&self) -> Vec<String> {
+        self.items.iter().map(|i| i.title.clone()).collect()
     }
 
     /// Every command as it reads, those too that come only when typed for.
@@ -786,7 +802,7 @@ impl PaletteView {
     /// The lines under their headings.
     #[cfg(test)]
     pub fn lines(&self, cx: &App) -> Vec<(String, String)> {
-        let (items, here) = self.build_items(&crate::theme::colors(cx), cx);
+        let (items, here) = self.build_items(&self.commands(cx), &crate::theme::colors(cx), cx);
         items.into_iter().map(|i| (i.group.label(&here), i.title)).collect()
     }
 
@@ -1358,9 +1374,8 @@ impl PaletteView {
         items
     }
 
-    /// The lines for what is typed, and what is selected.
-    fn build_items(&self, p: &Palette, cx: &App) -> (Vec<PaletteItem>, String) {
-        let all = self.commands(cx);
+    /// The lines for what is typed among `all` commands and the rest, and what is selected.
+    fn build_items(&self, all: &[PaletteItem], p: &Palette, cx: &App) -> (Vec<PaletteItem>, String) {
         let here = {
             let of = row_actions::targets(self.model.read(cx), None);
             match of.as_slice() {
@@ -1370,7 +1385,7 @@ impl PaletteView {
             }
         };
         let items = if self.query.trim().is_empty() {
-            self.likely(all, cx)
+            self.likely(all.to_vec(), cx)
         } else {
             self.answers(all, p, cx)
         };
@@ -1434,7 +1449,7 @@ impl PaletteView {
     }
 
     /// What answers the words typed, the best group first.
-    fn answers(&self, all: Vec<PaletteItem>, p: &Palette, cx: &App) -> Vec<PaletteItem> {
+    fn answers(&self, all: &[PaletteItem], p: &Palette, cx: &App) -> Vec<PaletteItem> {
         let m = self.model.read(cx);
         let recent = |a: &PaletteAction| {
             let key = a.key();
@@ -1622,6 +1637,7 @@ impl gpui_kit::Render for PaletteView {
             inp.update(cx, |s, cx| s.set_value("", window, cx));
             let fh = inp.focus_handle(cx);
             window.focus(&fh, cx);
+            self.commands = None;
         } else if !open
             && self.was_open
             && let Some(back) = self.back.take()
@@ -1639,7 +1655,18 @@ impl gpui_kit::Render for PaletteView {
         if std::mem::take(&mut self.stale) {
             // The highlight stays on its line when what is around it changes.
             let on = self.items.get(self.selected).map(|i| format!("{:?}", i.action));
-            let (items, here) = self.build_items(&p, cx);
+            let all = match self.commands.take().filter(|c| c.0 == lang()) {
+                Some((_, all)) => all,
+                None => {
+                    #[cfg(test)]
+                    {
+                        self.made += 1;
+                    }
+                    Rc::new(self.commands(cx))
+                }
+            };
+            self.commands = Some((lang(), all.clone()));
+            let (items, here) = self.build_items(&all, &p, cx);
             #[cfg(test)]
             {
                 self.built += 1;
