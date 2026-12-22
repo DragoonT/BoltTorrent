@@ -1,6 +1,7 @@
 // The swarm as a rack: a rail for each computer, a place on it for each piece. A piece keeps its column on every rail,
 // so whatever travels goes straight along that column, and a column without blocks is a piece that nobody has.
 import { ISO, box, draw, el, line, poly, tile, proj, type Cam, type Drawn, type P3 } from '../../draw/iso';
+import { dot, join, t } from '../../i18n/t';
 import { Glide, clamp, still } from '../util';
 import { NAMES, PIECES, type Peer, type Swarm, type Trip } from './sim';
 
@@ -18,7 +19,7 @@ export interface Table { paint(): void; move(T: number, dt: number): boolean; th
 export function table(root: HTMLElement, first: Swarm, tall: boolean, on: { name(p: Peer): void; seed(out: boolean): void; point(i: number): void; wake(): void }): Table {
   const cam = tall ? TALL : ISO, at = (e: Element, p: P3) => { const q = proj(p, cam); e.setAttribute('transform', `translate(${q[0].toFixed(2)} ${q[1].toFixed(2)})`); };
   root.replaceChildren();
-  const svg = el('svg', { class: 'd', viewBox: tall ? '-44 -66 390 530' : '-148 -218 1246 712', role: 'group', 'aria-label': 'A rack with a rail for each computer of the swarm and a place on it for each of the 80 pieces' }, root);
+  const svg = el('svg', { class: 'd', viewBox: tall ? '-44 -66 390 530' : '-148 -218 1246 712', role: 'group', 'aria-label': t('A rack with a rail for each computer of the swarm and a place on it for each of the 80 pieces') }, root);
   const hatch = el('pattern', { id: 'sw-hatch', width: 6, height: 6, patternUnits: 'userSpaceOnUse' }, el('defs', {}, svg)); el('rect', { width: 6, height: 6 }, hatch); el('path', { d: 'M3 -1V7' }, hatch);
   const flat = (a0: number, a1: number, b0: number, b1: number, z = 0): P3[] => tile(a0, b0, a1, b1, z);
   const blocks = Array.from({ length: PIECES }, (_, i) => box(i * c + 1.1, d0, 0, i * c + 1.1 + w, d1, h, undefined, cam));
@@ -38,7 +39,7 @@ export function table(root: HTMLElement, first: Swarm, tall: boolean, on: { name
     const wide = tall ? (p.you ? 40 : 62) : p.seed ? 82 : p.you ? 76 : 100, high = tall ? 25 : 22;
     el('rect', { x: tall ? x - 5 : x - wide + 6, y: y - high / 2, width: wide, height: high, transform: turn }, label);
     const name = el('text', { x: tall ? x : x - 40, y: y + 5, 'text-anchor': tall ? 'start' : 'end', transform: turn }, label), part = el('text', { class: 'sw-part', x, y: y + 5, 'text-anchor': 'end' }, label);
-    name.textContent = p.name; if (tall) part.remove(); else part.before(' ');
+    name.textContent = t(p.name); if (tall) part.remove(); else part.before(' ');
     label.addEventListener('click', () => on.name(now(p)!));
     label.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); on.name(now(p)!); } });
     const r: Rail = { g, slab, faces, label, name, part, slide: new Glide(0, 9), key: '' };
@@ -67,7 +68,7 @@ export function table(root: HTMLElement, first: Swarm, tall: boolean, on: { name
   const cell = (i: number, v0: number, v1: number) => { const a0 = i * c + 1.6, a1 = i * c + 9.4; return tall ? poly([[a0, -16 - v0, 0], [a1, -16 - v0, 0], [a1, -16 - v1, 0], [a0, -16 - v1, 0]], cam) : poly([[a0, -10, V0 + v0], [a1, -10, V0 + v0], [a1, -10, V0 + v1], [a0, -10, V0 + v1]]); };
   if (tall) el('path', { class: 'ln', d: line([[0, -16, 0], [L, -16, 0]], cam) }, board);
   const none = el('path', { class: 'sw-none' }, board), bars = el('path', { class: 'sw-bars' }, board);
-  if (!tall) { const [x, y] = proj([-13, -10, -36]); const t = el('text', { x: x + 4, y: y + 5, 'text-anchor': 'end' }, board); t.textContent = 'Copies of each piece'; }
+  if (!tall) { const [x, y] = proj([-13, -10, -36]); el('text', { x: x + 4, y: y + 5, 'text-anchor': 'end' }, board).textContent = t('Copies of each piece'); }
 
   const holes = el('path', { class: 'sw-hole' }, svg), frame = el('path', { class: 'sw-frame' }, svg), shades = el('g', { 'pointer-events': 'none' }, svg), sky = el('g', { 'pointer-events': 'none' }, svg);
   const shape = box(0, 0, 0, w, d1 - d0, h, undefined, cam), half = box(0, 0, 0, w, (d1 - d0) / 2 - 1.5, h, undefined, cam);
@@ -102,8 +103,8 @@ export function table(root: HTMLElement, first: Swarm, tall: boolean, on: { name
           for (const f in r.faces) r.faces[f].setAttribute('d', d[f] ?? 'M0 0');
           r.g.classList.toggle('away', !p.on);
           const share = Math.floor((p.n / PIECES) * 100);
-          r.part.textContent = p.on ? `${share}%` : 'out';
-          r.label.setAttribute('aria-label', `${p.name} ${r.part.textContent}. ${p.seed ? (p.on ? 'Take it out' : 'Bring it back') : p.you ? `${p.n} of 80 pieces` : p.on ? `${p.n} of 80 pieces. Send it away` : 'Call it back'}`);
+          r.part.textContent = p.on ? `${share}%` : t('out');
+          r.label.setAttribute('aria-label', join(dot(`${t(p.name)} ${r.part.textContent}`), p.seed ? (p.on ? t('Take it out') : t('Bring it back')) : p.you ? t('{n} of 80 pieces', { n: p.n }) : p.on ? t('{n} of 80 pieces. Send it away', { n: p.n }) : t('Call it back')));
           if (!p.you) r.label.setAttribute('aria-pressed', String(!p.on));
         }
       }

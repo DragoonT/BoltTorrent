@@ -85,7 +85,7 @@ html:not(.js) .p-get :is(.g-can, .g-ask .btn, button[data-copy], .g-end .more) {
 .g-cmds { margin-top: 1.5rem; }
 .g-cmds li { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 2fr); align-items: center; border-top: 1px solid #ffffff1f; margin-inline: 1.25rem; }
 .g-cmd { display: flex; align-items: center; gap: 1.25rem; padding: .85rem var(--pad) .95rem; min-width: 0; } .g-cmd code { font-size: 1.3125rem; letter-spacing: -.02em; color: #e4f21a; } .g-cmd code span { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
-.g-cmd button { margin-left: auto; border-radius: var(--rr); background: #ffffff1f; padding: .4rem .9rem .45rem; font-weight: 500; font-size: 1rem; min-width: 5.25rem; } .g-cmd button:hover { background: #e4f21a; color: #131215; } .g-cmd button:focus-visible { border-radius: var(--rr); outline-color: #e4f21a; }
+.g-cmd button { flex: none; margin-left: auto; border-radius: var(--rr); background: #ffffff1f; padding: .4rem .9rem .45rem; font-weight: 500; font-size: 1rem; min-width: 5.25rem; } .g-cmd button:hover { background: #e4f21a; color: #131215; } .g-cmd button:focus-visible { border-radius: var(--rr); outline-color: #e4f21a; }
 .g-cmd-t { padding: .5rem var(--pad) .55rem 1.25rem; color: #c9c7c0; font-size: 1rem; line-height: 1.35; } .g-cmd-t b { display: block; color: #f1efea; font-weight: 500; }
 
 /* The hurdle, drawn */

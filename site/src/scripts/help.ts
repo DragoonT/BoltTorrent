@@ -1,6 +1,8 @@
 // The help sheet: a chart that is inked as you answer, the field that looks through everything on the sheet, and the lines of the house.
 import { macKey } from '../data/keys';
-import { $, $$, copy, lightMarks, mover, narrow, onMac, still, wake } from './util';
+import { capital, dot, lang, list, t, w } from '../i18n/t';
+import { begins, fold, known, letter, split } from './search';
+import { $, $$, copy, latin, lightMarks, mover, narrow, onMac, still, wake } from './util';
 
 const page = $('.p-help');
 if (onMac) $$('[data-key]', page).forEach((k) => { k.textContent = macKey(k.textContent!); });
@@ -85,7 +87,7 @@ function show(quick = false) {
 function arrive() {
   const h = here(), fork = h.classList.contains('hp-fork');
   (fork ? $('button', h) : h).focus({ preventScroll: true });
-  loud.textContent = fork ? '' : `${$('b', h).textContent}.`;
+  loud.textContent = fork ? '' : dot($('b', h).textContent!);
   const r = h.getBoundingClientRect();
   if (r.bottom > innerHeight - 20 || r.top < 80) go(h, 'center');
 }
@@ -117,7 +119,7 @@ over.addEventListener('click', () => undo(true));
 // Y and N answer while the chart has the keyboard. Elsewhere N still turns the sheet over.
 chart.addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
-  const k = e.key.toLowerCase();
+  const k = latin(e);
   if (k === 'backspace') undo();
   else if (k === 'y' || k === 'n') { if (cured() < 0 && answers().length < forks().length) answer(answers().length, k === 'y' ? 'yes' : 'no'); }
   else return;
@@ -129,51 +131,51 @@ new ResizeObserver(() => { if (chart.clientWidth !== wide) { wide = chart.client
 /* The answers */
 const details = $$<HTMLDetailsElement>('.hp-list details'), chapters = $$('.hp-chapter'), every = $<HTMLButtonElement>('[data-every]'), tally = $('[data-tally]'), none = $('[data-none]');
 const seen = () => details.filter((d) => !d.hidden);
-const label = () => { every.textContent = seen().every((d) => d.open) ? 'Close all' : 'Open all'; };
+const label = () => { every.textContent = seen().every((d) => d.open) ? t('Close all') : t('Open all'); };
 every.addEventListener('click', () => { const open = !seen().every((d) => d.open); seen().forEach((d) => { d.open = open; }); });
 details.forEach((d) => d.addEventListener('toggle', () => { label(); if (!d.open) $('.hl', d).classList.remove('lit'); }));
 
 /* The field. It looks through the answers, the charts and the sections of this sheet. */
-type Item = { id: string; t: string; kind: string; body: string; d?: HTMLDetailsElement };
+type Item = { id: string; t: string; kind: string; body: string; also: string; d?: HTMLDetailsElement };
+const others = (id: string) => (also[id] ? fold(t(also[id])) : '');
 // words people use for a thing its text calls by another name
 const also: Record<string, string> = {
-  smartscreen: 'virus defender antivirus unknown publisher unsafe warning blocked install', gatekeeper: 'damaged macos warning blocked unidentified developer', 'which-mac': 'm1 m2 m3 m4 arm macos', firewall: 'port incoming block',
-  admin: 'permission root', where: 'path location appdata uninstall remove', backup: 'transfer copy', recover: 'lost missing empty', 'remove-files': 'space unwanted', seedless: 'stuck stalled error red',
-  'how-updates': 'upgrade automatic', signed: 'safe security hacked virus', 'portable-updates': 'zip usb', 'need-vpn': 'proxy', 'my-vpn': 'mullvad proton', tools: 'prowlarr arr api', cost: 'price money license', legal: 'law piracy', linux: 'ubuntu debian', 'found-a-bug': 'report crash problem error support',
-  report: 'bug crash support error log', folder: 'path uninstall delete location', talks: 'privacy tracking spy connections internet', 'no-way-in': 'closed upnp nat', slow: 'throttle', 'wont-start': 'open launch crash', 'wont-download': 'stuck stalled zero metadata', 'list-gone': 'lost empty disappeared',
+  smartscreen: w('virus defender antivirus unknown publisher unsafe warning blocked install'), gatekeeper: w('damaged macos warning blocked unidentified developer'), 'which-mac': w('m1 m2 m3 m4 arm macos'), firewall: w('port incoming block'),
+  admin: w('permission root'), where: w('path location appdata uninstall remove'), backup: w('transfer copy'), recover: w('lost missing empty'), 'remove-files': w('space unwanted'), seedless: w('stuck stalled error red'),
+  'how-updates': w('upgrade automatic'), signed: w('safe security hacked virus'), 'portable-updates': w('zip usb'), 'need-vpn': w('proxy'), 'my-vpn': w('mullvad proton'), tools: w('prowlarr arr api'), cost: w('price money license'), legal: w('law piracy'), linux: w('ubuntu debian'), 'found-a-bug': w('report crash problem error support'),
+  report: w('bug crash support error log'), folder: w('path uninstall delete location'), talks: w('privacy tracking spy connections internet'), 'no-way-in': w('closed upnp nat'), slow: w('throttle'), 'wont-start': w('open launch crash'), 'wont-download': w('stuck stalled zero metadata'), 'list-gone': w('lost empty disappeared'),
 };
 function plain(e: Element) { const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT), out: string[] = []; while (w.nextNode()) out.push(w.currentNode.textContent!); return out.join(' ').replace(/\s+/g, ' ').trim(); }
-const low = (s: string) => s.toLowerCase().replace(/[’‘`]/g, "'");
-const further = { fixes: 'What to fix', talks: 'Everything it talks to', folder: 'Where your list lives', report: 'How to report a problem' };
+const further = { fixes: w('What to fix'), talks: w('Everything it talks to'), folder: w('Where your list lives'), report: w('How to report a problem') };
 const items: Item[] = [
-  ...details.map((d) => ({ id: d.id, t: plain($('summary', d)), kind: '', body: low(plain($('.hp-a', d))), d })),
-  ...panels.map((p) => ({ id: p.id, t: p.dataset.t!, kind: 'Chart', body: low($$('.hp-q, .hp-cure, .hp-end', p).map(plain).join(' ')) })),
-  ...Object.entries(further).map(([id, t]) => ({ id, t, kind: 'Further down', body: low(plain($('#' + id))) })),
+  ...details.map((d) => ({ id: d.id, t: plain($('summary', d)), kind: '', body: fold(plain($('.hp-a', d))), also: others(d.id), d })),
+  ...panels.map((p) => ({ id: p.id, t: p.dataset.t!, kind: t('Chart'), body: fold($$('.hp-q, .hp-cure, .hp-end', p).map(plain).join(' ')), also: others(p.id) })),
+  ...Object.entries(further).map(([id, name]) => ({ id, t: t(name), kind: t('Further down'), body: fold(plain($('#' + id))), also: others(id) })),
 ];
 const field = $<HTMLInputElement>('#hp-words'), said = $('[data-said]'), found = $('[data-found]'), begin = [...found.children], beginSaid = said.textContent!;
-const letter = /[a-z0-9]/;
 /** Every place where a word of the text begins with w. */
-function places(hay: string, w: string) { const out: number[] = []; for (let i = hay.indexOf(w); i >= 0; i = hay.indexOf(w, i + 1)) if (!i || !letter.test(hay[i - 1])) out.push(i); return out; }
+function places(hay: string, word: string) { const out: number[] = []; for (let i = hay.indexOf(word); i >= 0; i = hay.indexOf(word, i + 1)) if (begins(hay, i)) out.push(i); return out; }
 /** 2 when the text has the word itself, 1 when one of its words begins with it. */
-const fits = (hay: string, w: string) => { const at = places(hay, w); return at.some((i) => !letter.test(hay[i + w.length] ?? '')) ? 2 : at.length ? 1 : 0; };
-const weight = (e: Item, w: string) => Math.max(4 * fits(low(e.t), w), 2.5 * fits(also[e.id] ?? '', w), (e.d ? 1.5 : 1) * fits(e.body, w));
+const fits = (hay: string, word: string) => { const at = places(hay, word); return at.some((i) => lang === 'zh' || !letter.test(hay[i + word.length] ?? '')) ? 2 : at.length ? 1 : 0; };
+const weight = (e: Item, word: string) => Math.max(4 * fits(fold(e.t), word), 2.5 * fits(e.also, word), (e.d ? 1.5 : 1) * fits(e.body, word));
 function paint(words: string[]) {
   if (!('highlights' in CSS) || typeof Highlight !== 'function') return;
   const ranges: Range[] = [];
-  const w = document.createTreeWalker(page, NodeFilter.SHOW_TEXT, (n) => (n.parentElement!.closest('.hp-found a span, .hp-list details:not([hidden])') ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT));
-  while (words.length && w.nextNode()) {
-    const n = w.currentNode, s = low(n.textContent!);
+  const walk = document.createTreeWalker(page, NodeFilter.SHOW_TEXT, (n) => (n.parentElement!.closest('.hp-found a span, .hp-list details:not([hidden])') ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT));
+  while (words.length && walk.nextNode()) {
+    const n = walk.currentNode, s = fold(n.textContent!);
     for (const word of words) for (const i of places(s, word)) { const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + word.length); ranges.push(r); }
   }
   if (ranges.length) CSS.highlights.set('found', new Highlight(...ranges)); else CSS.highlights.delete('found');
 }
-const small = new Set('a an and are be but can do does for from has have how i if in is it its me my not of on or that the this to was what when where which why will with you your don\'t doesn\'t can\'t won\'t isn\'t'.split(' '));
+const small = new Set(fold(t(w('a an and are be but can do does for from has have how i if in is it its me my not of on or that the this to was what when where which why will with you your don\'t doesn\'t can\'t won\'t isn\'t'))).split(' '));
 let timer = 0, best = '';
 function look() {
-  const typed = low(field.value).split(/[^a-z0-9.%'-]+/).filter((w) => letter.test(w)), sense = typed.filter((w) => !small.has(w)), asked = sense.length ? sense : typed;
+  const typed = split(field.value, /[^\p{L}\p{N}\p{M}.%'-]+/u).filter((x) => letter.test(x)), sense = typed.filter((x) => !small.has(x));
+  const asked = (sense.length ? sense : typed).map((x) => known(x, (y) => items.some((e) => weight(e, y))));
   // a word that stands nowhere is left out, and the field says so
-  const known = asked.filter((w) => items.some((e) => weight(e, w))), odd = asked.filter((w) => !known.includes(w)), words = known.length ? known : asked;
-  const weigh = (e: Item) => { let s = 0; for (const w of words) { const k = weight(e, w); if (!k) return 0; s += k; } return s; };
+  const there = asked.filter((x) => items.some((e) => weight(e, x))), odd = asked.filter((x) => !there.includes(x)), words = there.length ? there : asked;
+  const weigh = (e: Item) => { let s = 0; for (const x of words) { const k = weight(e, x); if (!k) return 0; s += k; } return s; };
   const hits = !words.length ? [] : items.map((e, i) => ({ e, i, s: weigh(e) })).filter((h) => h.s).sort((p, q) => q.s - p.s || p.i - q.i).map((h) => h.e);
   const kept = new Set(hits.map((h) => h.d));
   best = hits[0]?.id ?? '';
@@ -181,19 +183,21 @@ function look() {
   chapters.forEach((c) => { c.hidden = !$$<HTMLDetailsElement>('details', c).some((d) => !d.hidden); c.classList.remove('top'); });
   chapters.find((c) => !c.hidden)?.classList.add('top');
   const n = seen().length;
-  tally.textContent = words.length ? `${n} of ${details.length} have your words.` : `All ${details.length} of them.`;
+  tally.textContent = words.length ? t('{n} of {all} have your words.', { n, all: details.length }) : t('All {n} of them.', { n: details.length });
   every.hidden = !n; none.hidden = !!n; label();
   if (!words.length) { found.replaceChildren(...begin); said.textContent = beginSaid; }
   else if (!hits.length) {
     const li = document.createElement('li'); li.className = 'hp-ways'; li.append(...[...$('[data-ways]', none).childNodes].map((x) => x.cloneNode(true)));
-    found.replaceChildren(li); said.textContent = 'Nothing on this sheet has these words.';
+    found.replaceChildren(li); said.textContent = t('Nothing on this sheet has these words.');
   } else {
     found.replaceChildren(...hits.slice(0, 5).map((h) => {
-      const li = document.createElement('li'), a = document.createElement('a'), t = document.createElement('span'); a.href = '#' + h.id; t.textContent = h.t; a.append(t);
+      const li = document.createElement('li'), a = document.createElement('a'), name = document.createElement('span'); a.href = '#' + h.id; name.textContent = h.t; a.append(name);
       if (h.kind) { const k = document.createElement('small'); k.textContent = h.kind; a.append(k); }
       li.append(a); return li;
     }));
-    said.textContent = `${odd.length ? `No place has “${odd.join(' ')}”. Without it: ` : ''}${hits.length > 5 ? `${hits.length} places, these five fit best.` : hits.length === 1 ? 'one place.' : `${hits.length} places.`}`.replace(/^o/, 'O');
+    const v = { n: hits.length, odd: odd.join(' ') };
+    said.textContent = odd.length ? (hits.length > 5 ? t('No place has “{odd}”. Without it: {n} places, these five fit best.', v) : t('No place has “{odd}”. Without it: one place. | No place has “{odd}”. Without it: {n} places.', v))
+      : hits.length > 5 ? t('{n} places, these five fit best.', v) : t('One place. | {n} places.', v);
   }
   paint(words);
 }
@@ -244,16 +248,17 @@ function wire() {
   const up = at.filter((r) => r.y < r.t), down = at.filter((r) => r.y >= r.t).reverse(), lane = (end - x0) / (Math.max(up.length, down.length) + 1);
   for (const list of [up, down]) list.forEach((r, n) => put(r.i, `M${x0.toFixed(1)} ${r.t.toFixed(1)}H${(x0 + lane * (n + 1)).toFixed(1)}V${r.y.toFixed(1)}H${r.e.toFixed(1)}`));
 }
-const names = (list: HTMLElement[]) => { const t = list.map((r) => $('[data-t]', r).textContent!).map((x) => (/^(A |E-|[A-Z][a-z])/.test(x) && !/^(GitHub|DynDNS)/.test(x) ? x[0].toLowerCase() + x.slice(1) : x)); return t.length > 1 ? `${t.slice(0, -1).join(', ')} and ${t[t.length - 1]}` : t[0]; };
-const first = (s: string) => s[0].toUpperCase() + s.slice(1);
+// a capital that only begins the line goes, the one of a name such as GitHub or of letters such as RSS stays
+const names = (of: HTMLElement[]) => list(of.map((r) => $('[data-t]', r).textContent!).map((x) => (/^\p{Lu}(\p{Ll}|[ -])/u.test(x) && !/^(GitHub|DynDNS)/.test(x) ? x[0].toLowerCase() + x.slice(1) : x)));
 function tell() {
   rows.forEach((r, i) => groups[i].classList.toggle('live', r.classList.contains('on')));
   const on = switches.filter((r) => r.classList.contains('on')), set = switches.every((r) => r.classList.contains('on') === (r.dataset.set === 'on'));
   const kind = set ? 'set' : !on.length ? 'off' : on.length === switches.length ? 'on' : '';
   all.forEach((a) => { a.checked = a.value === kind; });
-  left.textContent = kind === 'off' ? 'Only the peers and trackers of your torrents are left. Without those it would be very private, and no torrent client.'
-    : kind === 'on' ? `All ${switches.length} are live beside your torrents. That is everything there is.`
-    : `${set ? 'As installed, ' + names(on) : first(names(on))} ${on.length > 1 ? 'are' : 'is'} live beside your torrents.`;
+  left.textContent = kind === 'off' ? t('Only the peers and trackers of your torrents are left. Without those it would be very private, and no torrent client.')
+    : kind === 'on' ? t('All {n} are live beside your torrents. That is everything there is.', { n: switches.length })
+    : set ? t('As installed, {lines} is live beside your torrents. | As installed, {lines} are live beside your torrents.', { n: on.length, lines: names(on) })
+    : t('{lines} is live beside your torrents. | {lines} are live beside your torrents.', { n: on.length, lines: capital(names(on)) });
 }
 const turn = (r: HTMLElement, on: boolean) => { r.classList.toggle('on', on); $('button', r).setAttribute('aria-checked', String(on)); };
 switches.forEach((r) => $('button', r).addEventListener('click', () => { turn(r, !r.classList.contains('on')); tell(); }));
@@ -261,8 +266,8 @@ all.forEach((a) => a.addEventListener('change', () => { switches.forEach((r) => 
 new ResizeObserver(wire).observe($('[data-lines]'));
 
 $$<HTMLButtonElement>('[data-copy]', page).forEach((b) => {
-  const was = b.textContent!; let t = 0;
-  b.addEventListener('click', async () => { await copy(b.dataset.copy!); b.textContent = 'Copied'; clearTimeout(t); t = window.setTimeout(() => { b.textContent = was; }, 1600); });
+  const was = b.textContent!; let wait = 0;
+  b.addEventListener('click', async () => { await copy(b.dataset.copy!); b.textContent = t('Copied'); clearTimeout(wait); wait = window.setTimeout(() => { b.textContent = was; }, 1600); });
 });
 
 wire(); tell(); look();

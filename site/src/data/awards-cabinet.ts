@@ -1,5 +1,6 @@
 // How the cabinet of /awards/ is filled, and the rulers its trophies stand on in "Put in your numbers".
 // Every rule here is the award's own condition (bolttorrent_services::achievements); 1 TB is 1024 GB there too.
+import { num, t, w } from '../i18n/t';
 import { awards, SECRET, type Award } from './awards';
 
 /** The names of the groups in the program's window. */
@@ -64,21 +65,25 @@ export const round = (r: Ruler, v: number) => {
   const p = 10 ** (Math.floor(Math.log10(v)) - 1), tb = r.kind === 'gb' && v >= TB;
   return tb ? Math.round((v / TB) * 10) / 10 * TB : Math.round(v / p) * p;
 };
-const num = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 1 });
-const many = (n: number, one: string) => `${num(n)} ${one}${n === 1 ? '' : 's'}`;
-export const words = (r: Ruler, v: number) =>
-  r.kind === 'gb' ? (v >= TB ? `${num(v / TB)} TB` : `${num(v)} GB`) : r.kind === 'n' || r.kind === 'x' ? num(v) : many(v, r.kind);
+const one = (n: number) => Math.round(n * 10) / 10;
+export const words = (r: Ruler, v: number) => {
+  const n = one(v);
+  return r.kind === 'gb' ? (v >= TB ? t('{n} TB', { n: one(v / TB) }) : t('{n} GB', { n })) : r.kind === 'day' ? t('{n} day | {n} days', { n }) : r.kind === 'night' ? t('{n} night | {n} nights', { n })
+    : r.kind === 'year' ? t('{n} year | {n} years', { n }) : num(n);
+};
 /** What stands next on a ruler: said in words where the names do not fit. */
-export const ahead = (r: Ruler, v: number) => { const n = r.at.find(([, x]) => v < x * 0.9995); return n ? `Next: ${awardOf.get(n[0])!.name}` : 'All of these are yours'; };
-/** Reads what was typed: "1.5 tb", "800", "2,400". */
-export const parse = (r: Ruler, t: string): number | null => {
-  const m = /(\d[\d,\s]*(?:\.\d+)?|\.\d+)\s*([a-z]*)/i.exec(t.trim());
+export const ahead = (r: Ruler, v: number) => { const n = r.at.find(([, x]) => v < x * 0.9995); return n ? t('Next: {name}', { name: t(awardOf.get(n[0])!.name) }) : t('All of these are yours'); };
+const comma = num(0.5).includes(','); // 1,5 in most languages, 1.5 in English and Chinese
+/** Reads what was typed: "1.5 tb", "800", "2,400", and "1,5 ТБ" where a comma stands before the parts. */
+export const parse = (r: Ruler, typed: string): number | null => {
+  const s = typed.trim(), m = (comma ? /(\d[\d.\s]*(?:,\d+)?|,\d+)\s*(\p{L}*)/iu : /(\d[\d,\s]*(?:\.\d+)?|\.\d+)\s*(\p{L}*)/iu).exec(s);
   if (!m) return null;
-  let v = parseFloat(m[1].replace(/[,\s]/g, ''));
+  // a point there parts thousands, and a lonely one with other than three digits after it is meant as a comma
+  let v = parseFloat(comma ? (/^\d+\.(?!\d{3}\b)\d+\s*$/.test(m[1]) ? m[1] : m[1].replace(/[.\s]/g, '').replace(',', '.')) : m[1].replace(/[,\s]/g, ''));
   const u = m[2].toLowerCase();
-  if (r.kind === 'gb') v *= /^p/.test(u) ? TB * TB : /^t/.test(u) ? TB : /^m/.test(u) ? 1 / TB : 1;
-  if (r.kind === 'year') v = /^d/.test(u) ? v / 365 : /^m/.test(u) ? v / 12 : v;
-  if (r.kind === 'n' && /^k/.test(u)) v *= 1000;
+  if (r.kind === 'gb') v *= /^[pп]/.test(u) ? TB * TB : /^[tт]/.test(u) ? TB : /^[mм]/.test(u) ? 1 / TB : 1;
+  if (r.kind === 'year') v = /^(d|д|nap|天)/.test(u) ? v / 365 : /^(m|м|hó|个?月)/.test(u) ? v / 12 : v;
+  if (r.kind === 'n') v *= /^(k|к|тыс|ezer|千)/.test(u) || (comma && u === 'mil') ? 1000 : /^万/.test(u) ? 10000 : 1;
   return Number.isFinite(v) ? Math.min(v, r.max) : null;
 };
 /** Ticks printed on the ruler between its ends. */
@@ -93,10 +98,10 @@ export const ticks = (r: Ruler): { x: number; long: boolean }[] => {
 };
 /** The refusals of the cloth. They speak of the cloth only. */
 export const refusals = [
-  'The cloth stays on.', 'No.', 'It is sewn to the base.', 'That corner is sewn on as well.', 'Looking is free. Lifting is not offered.', 'Pull harder. It changes nothing.',
-  'The rope is new. The answer is the old one.', 'Please put the corner back.', 'We could tell you. We will not.', 'A question mark is an answer too.', 'It is not in the source of this page either.',
-  'The sign is for you.', 'The other 18 say the same.', 'You found the cloth. That part is done.', 'It has only just been ironed.', 'Purple suits it. That is all we have to say.',
-  'This page has nothing under it but paper.', 'The rest of it is in the client.', 'Nineteen tries, one for each. Nineteen times no.',
-  'Still no.', 'The cloth has started to count you.', 'You may sit down between two tries.', 'There is no key for this. We looked in the sheet with the keys.', 'No, thank you.',
+  w('The cloth stays on.'), w('No.'), w('It is sewn to the base.'), w('That corner is sewn on as well.'), w('Looking is free. Lifting is not offered.'), w('Pull harder. It changes nothing.'),
+  w('The rope is new. The answer is the old one.'), w('Please put the corner back.'), w('We could tell you. We will not.'), w('A question mark is an answer too.'), w('It is not in the source of this page either.'),
+  w('The sign is for you.'), w('The other 18 say the same.'), w('You found the cloth. That part is done.'), w('It has only just been ironed.'), w('Purple suits it. That is all we have to say.'),
+  w('This page has nothing under it but paper.'), w('The rest of it is in the client.'), w('Nineteen tries, one for each. Nineteen times no.'),
+  w('Still no.'), w('The cloth has started to count you.'), w('You may sit down between two tries.'), w('There is no key for this. We looked in the sheet with the keys.'), w('No, thank you.'),
 ];
 export const ROPE = 6, SIGN = 11, ALL = 19;

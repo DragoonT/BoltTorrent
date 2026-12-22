@@ -3,6 +3,7 @@
 // program itself looks at the adapter once a second.
 import { drawBolt } from '../../draw/bolt';
 import { ISO, at, bar, box, draw, el, line, poly, proj, type Drawn, type P3, type Shape } from '../../draw/iso';
+import { join, num, t, w } from '../../i18n/t';
 import { $, narrow, onScreen, still } from '../util';
 
 const POLES = [40, 112, 184], FREE = 332, SRC = -66, IN = 60, HINGE: [number, number] = [112, 36], LEN = 226, OUT = 404, OPEN = 0.98, GRIP = 0.17;
@@ -14,7 +15,7 @@ export function knife(root: HTMLElement) {
   const counts = { via: $('.kn-via', root), free: $('.kn-free', root) }, marks = { via: $('.hl.via', root), none: $('.hl.none', root) };
   const near = narrow.matches, END = near ? 486 : 636, FREE_END = near ? 340 : 520;
   fig.replaceChildren();
-  const svg = el('svg', { class: 'd', viewBox: near ? '-172 -374 862 650' : '-182 -472 1018 744', preserveAspectRatio: 'xMidYMid meet', role: 'group', 'aria-label': 'Three wires lead from BoltTorrent through one switch to trackers, peers and DNS. A fourth one, the regular network, goes past it.' }, fig);
+  const svg = el('svg', { class: 'd', viewBox: near ? '-172 -374 862 650' : '-182 -472 1018 744', preserveAspectRatio: 'xMidYMid meet', role: 'group', 'aria-label': t('Three wires lead from BoltTorrent through one switch to trackers, peers and DNS. A fourth one, the regular network, goes past it.') }, fig);
 
   const flat = (a0: number, a1: number, b0: number, b1: number, z: number): P3[] => [[a0, b0, z], [a1, b0, z], [a1, b1, z], [a0, b1, z]];
   const wire = (parent: Element, a: number, b0: number, b1: number, z: number) => {
@@ -23,9 +24,9 @@ export function knife(root: HTMLElement) {
     el('path', { class: 'ln', d: line([[a - HALF, b0, z], [a - HALF, b1, z]]) + line([[a + HALF, b0, z], [a + HALF, b1, z]]) }, parent);
     return (from: number, to: number) => { const f = Math.max(from, b0), t = Math.min(to, b1); on.setAttribute('d', t > f ? poly(flat(a - HALF, a + HALF, f, t, z)) : 'M0 0'); };
   };
-  const tag = (p: P3, t: string, dx: number, dy: number, end = false) => {
+  const tag = (p: P3, name: string, dx: number, dy: number, end = false) => {
     const [x, y] = proj(p), g = el('g', {}, svg);
-    el('path', { class: 'ln', d: `M${x} ${y}l${dx} ${dy}` }, g); el('text', { x: x + dx + (end ? -7 : 7), y: y + dy + (dy ? (dy > 0 ? 6 : near ? 20 : 9) : near ? 10 : 5), 'text-anchor': end ? 'end' : 'start' }, g).textContent = t;
+    el('path', { class: 'ln', d: `M${x} ${y}l${dx} ${dy}` }, g); el('text', { x: x + dx + (end ? -7 : 7), y: y + dy + (dy ? (dy > 0 ? 6 : near ? 20 : 9) : near ? 10 : 5), 'text-anchor': end ? 'end' : 'start' }, g).textContent = t(name);
   };
   const face = (b: number, d: P3[][], parent: Element = svg) => el('path', { class: 'ln', d: d.map((l) => line(l.map(([a, , z]) => [a, b, z]))).join('') }, parent);
 
@@ -37,7 +38,7 @@ export function knife(root: HTMLElement) {
     face(e, [0, 1, 2, 3].flatMap((k) => [[[t - 17, 0, 14 + k * 24], [t + 17, 0, 14 + k * 24]], [[t - 17, 0, 24 + k * 24], [t + 6, 0, 24 + k * 24]]] as P3[][]));
     for (const [a, b, z] of [[p - 25, e + 26, 30], [p + 5, e + 26, 38], [p - 10, e, 26]] as P3[]) { draw(svg, box(a, b, 0, a + 21, b + 18, z)); face(b, [[[a + 4, 0, z - 5], [a + 17, 0, z - 5], [a + 17, 0, z - 17], [a + 4, 0, z - 17], [a + 4, 0, z - 5]]]); }
     draw(svg, box(d - 25, e, 0, d + 25, e + 42, 4)); draw(svg, box(d - 22, e + 2, 4, d + 21, e + 40, 19)); face(e + 2, [7, 10, 13, 16].map((z) => [[d - 21, 0, z], [d + 20, 0, z]] as P3[])); draw(svg, box(d - 25, e, 19, d + 25, e + 42, 23));
-    tag([t - 23, e + 21, 92], 'Trackers', -34, 0, true); tag([p + 6, e + 34, 38], 'Peers', 0, -44); tag([d + 6, e + 30, 23], 'DNS', 0, -44);
+    tag([t - 23, e + 21, 92], w('Trackers'), -34, 0, true); tag([p + 6, e + 34, 38], w('Peers'), 0, -44); tag([d + 6, e + 30, 23], w('DNS'), 0, -44);
   }
   const layerFar = el('g', {}, svg);
 
@@ -53,14 +54,14 @@ export function knife(root: HTMLElement) {
     draw(sw, f0); draw(sw, n0); const blade = draw(sw, box(0, 0, 0, 1, 1, 1)); draw(sw, f1); draw(sw, n1);
     return { a, blade };
   });
-  const grip = el('g', { class: 'kn-grip', role: 'switch', tabindex: 0, 'aria-label': 'The VPN’s adapter', 'aria-checked': 'false' }, sw), one = box(0, 0, 0, 1, 1, 1);
+  const grip = el('g', { class: 'kn-grip', role: 'switch', tabindex: 0, 'aria-label': t('The VPN’s adapter'), 'aria-checked': 'false' }, sw), one = box(0, 0, 0, 1, 1, 1);
   const cross = draw(grip, one, 'dark'), post = draw(grip, one), knob = draw(grip, one, 'lemon'), hit = el('path', { class: 'kn-hit' }, grip);
-  const name = el('g', {}, grip); el('path', { class: 'ln', d: 'M0 0l-20 -20' }, name); el('text', { x: -26, y: near ? -14 : -18, 'text-anchor': 'end' }, name).textContent = 'VPN adapter';
+  const name = el('g', {}, grip); el('path', { class: 'ln', d: 'M0 0l-20 -20' }, name); el('text', { x: -26, y: near ? -14 : -18, 'text-anchor': 'end' }, name).textContent = t('VPN adapter');
 
   /* The near ends: the wires from the program, the free one in front of all */
   const nearOn = POLES.map((a) => wire(svg, a, SRC, IN, 0)), layerNear = el('g', {}, svg);
   { const r = FREE, e = FREE_END; wire(svg, r, SRC, e, 0); draw(svg, box(r - 30, e, 0, r + 30, e + 36, 16)); face(e, [[[r - 22, 0, 8], [r - 10, 0, 8]], [[r - 4, 0, 8], [r + 2, 0, 8]]]); for (const a of [r - 22, r + 22]) draw(svg, bar(a, e + 27, 2.6, 16, 74, undefined, 12)); }
-  tag([FREE + 30, FREE_END + 10, 4], 'Regular network', 0, near ? 138 : 40, near);
+  tag([FREE + 30, FREE_END + 10, 4], w('Regular network'), 0, near ? 138 : 40, near);
   const layerFree = el('g', {}, svg);
   draw(svg, box(-26, SRC - 96, 0, 370, SRC, 46));
   const lamp = draw(svg, box(-8, SRC - 26, 46, 14, SRC - 12, 53)), bolt = el('g', { class: 'kn-bolt' }, svg);
@@ -118,7 +119,7 @@ export function knife(root: HTMLElement) {
       }
     });
     const was = Math.floor(flow / STEP); flow += SPEED * dt; if (Math.floor(flow / STEP) > was) free++;
-    if (via + free !== shown) { shown = via + free; counts.via.textContent = String(via); counts.free.textContent = String(free); }
+    if (via + free !== shown) { shown = via + free; counts.via.textContent = num(via); counts.free.textContent = num(free); }
     lights(); put(); return true;
   }
   function look() {
@@ -127,18 +128,18 @@ export function knife(root: HTMLElement) {
     if (session) { left = OUT; wait[0] = 0; wait[1] = 0.22; wait[2] = 0.44; }
     word.dataset.on = String(session); word.querySelectorAll('span').forEach((s, i) => s.setAttribute('aria-hidden', String((i === 0) !== session)));
     marks.via.classList.toggle('lit', session); marks.none.classList.toggle('lit', !session);
-    tell(session ? 'The adapter is there, so your files go out. Through it, and through nothing else.' : 'Stopped, and no tracker is told anything. It goes on by itself when the adapter is back.', session ? 'Seeding.' : 'Stopped.');
+    tell(session ? t('The adapter is there, so your files go out. Through it, and through nothing else.') : t('Stopped, and no tracker is told anything. It goes on by itself when the adapter is back.'), session ? t('Seeding.') : t('Stopped.'));
   }
-  function tell(t: string, first = '') { text.textContent = t; loud.textContent = `${first} ${t}`.trim(); }
+  function tell(words: string, first = '') { text.textContent = words; loud.textContent = join(first, words); }
   /** The adapter comes or goes: the blades touch the jaws or they do not. */
   function adapter(on: boolean) {
     if (on === there) return;
-    there = on; grip.setAttribute('aria-checked', String(on)); button.textContent = on ? 'Turn the VPN off' : 'Turn the VPN on';
+    there = on; grip.setAttribute('aria-checked', String(on)); button.textContent = on ? t('Turn the VPN off') : t('Turn the VPN on');
     if (!begun) { begun = true; clock = 0.35; }
-    if (!on) { left = OUT; if (session) tell('The adapter is gone. From this moment nothing gets out.'); }
-    else if (!session) tell('The adapter is back. BoltTorrent looks at it once a second.');
+    if (!on) { left = OUT; if (session) tell(t('The adapter is gone. From this moment nothing gets out.')); }
+    else if (!session) tell(t('The adapter is back. BoltTorrent looks at it once a second.'));
     lights(); go();
-    if (still.matches) { session = !on; look(); headAt = on ? END : SRC; if (!on) left = END; wires.forEach((l) => [...l].forEach((p) => drop(l, p))); if (on) wires.forEach((l, k) => { via += 4; for (let b = END - 30 - k * 20; b > SRC + 20; b -= STEP) l.unshift(pack(b)); }); free += 12; counts.via.textContent = String(via); counts.free.textContent = String(free); lights(); put(); }
+    if (still.matches) { session = !on; look(); headAt = on ? END : SRC; if (!on) left = END; wires.forEach((l) => [...l].forEach((p) => drop(l, p))); if (on) wires.forEach((l, k) => { via += 4; for (let b = END - 30 - k * 20; b > SRC + 20; b -= STEP) l.unshift(pack(b)); }); free += 12; counts.via.textContent = num(via); counts.free.textContent = num(free); lights(); put(); }
   }
 
   /* The swing. Closing falls: slow, then fast, then the jaws stop it. Opening has to pull the blades out first. */

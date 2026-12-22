@@ -1,3 +1,5 @@
+import { num } from '../i18n/t';
+
 export const $ = <T extends Element = HTMLElement>(s: string, root: ParentNode = document) => root.querySelector<T>(s)!;
 export const $$ = <T extends Element = HTMLElement>(s: string, root: ParentNode = document) => [...root.querySelectorAll<T>(s)];
 export const clamp = (v: number, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
@@ -7,7 +9,7 @@ export const narrow = matchMedia('(max-width: 860px)');
 export const onMac = /Mac|iPhone|iPad/.test(navigator.userAgent);
 /** One unit of the sheet in pixels: 1 on 1440x900. */
 export const unit = () => parseFloat(getComputedStyle(document.documentElement).fontSize) / 16;
-export const say = (n: number) => n.toLocaleString('en-US');
+export const say = (n: number) => num(n);
 
 /** A value that glides to its goal and rests there. It can be sent elsewhere on the way without a jerk. */
 export class Glide {
@@ -50,6 +52,8 @@ export async function copy(text: string) {
   try { await navigator.clipboard.writeText(text); }
   catch { const a = document.createElement('textarea'); a.value = text; document.body.append(a); a.select(); document.execCommand('copy'); a.remove(); }
 }
+/** The Latin letter of a pressed key, by its place where the layout types something else (a Russian one). */
+export const latin = (e: KeyboardEvent) => (/^[a-z]$/i.test(e.key) || !/^Key[A-Z]$/.test(e.code) ? e.key : e.code[3]).toLowerCase();
 /** Lights each marker (.hl) once it has been scrolled to. */
 export function lightMarks(root: ParentNode = document) {
   const o = new IntersectionObserver((r) => { for (const e of r) if (e.isIntersecting) { o.unobserve(e.target); setTimeout(() => e.target.classList.add('lit'), 250); } }, { rootMargin: '0px 0px -18% 0px' });

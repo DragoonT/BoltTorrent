@@ -2,13 +2,17 @@
 import Head from '../components/Head.astro';
 import Foot from '../components/Foot.astro';
 import { sheets, site } from '../data/site';
-import '../styles/tokens.css';
+import { faces, first } from '../i18n/fonts';
+import { inLang, langs, type Lang } from '../i18n/langs';
 import '../styles/base.css';
+import '../styles/langs.css';
 
 interface Props { title?: string; description?: string; noindex?: boolean }
 const { title, description = site.description, noindex = false } = Astro.props;
 const fullTitle = title ? `${title} | ${site.name}` : site.title;
-const canonical = new URL(Astro.url.pathname, Astro.site).href;
+// the page knows its language, but its words are English until the middleware has turned them
+const lang = (Astro.currentLocale ?? 'en') as Lang, path = Astro.url.pathname;
+const canonical = new URL(inLang(path, lang), Astro.site).href;
 const image = new URL('/og.png', Astro.site).href;
 const jsonLd = {
   '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: site.name, description: site.description, url: new URL('/', Astro.site).href,
@@ -17,17 +21,20 @@ const jsonLd = {
 };
 ---
 <!doctype html>
-<html lang="en">
+<html lang={langs[lang].tag}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>{fullTitle}</title>
     <meta name="description" content={description} />
     {noindex ? <meta name="robots" content="noindex" /> : <link rel="canonical" href={canonical} />}
+    {!noindex && Object.entries(langs).map(([id, l]) => <link rel="alternate" hreflang={l.tag} href={new URL(inLang(path, id as Lang), Astro.site).href} />)}
+    {!noindex && <link rel="alternate" hreflang="x-default" href={new URL(path, Astro.site).href} />}
     <meta name="theme-color" content="#eeede8" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="sitemap" href="/sitemap-index.xml" />
     <meta property="og:type" content="website" />
+    <meta property="og:locale" content={langs[lang].og} />
     <meta property="og:site_name" content={site.name} />
     <meta property="og:title" content={fullTitle} />
     <meta property="og:description" content={description} />
@@ -37,9 +44,9 @@ const jsonLd = {
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="BoltTorrent taken apart: the window, the keys, the pieces, the switch and the forest, and the lemon bolt above them" />
     <meta name="twitter:card" content="summary_large_image" />
-    <link rel="preload" href="/fonts/overused-grotesk-500.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="preload" href="/fonts/overused-grotesk-400.woff2" as="font" type="font/woff2" crossorigin />
-    {Astro.url.pathname === '/' && <script type="application/ld+json" set:html={JSON.stringify(jsonLd)} />}
+    {first(lang).map((f) => <link rel="preload" href={`/fonts/${f}.woff2`} as="font" type="font/woff2" crossorigin />)}
+    <style is:inline set:html={faces[lang]} />
+    {path === '/' && <script type="application/ld+json" set:html={JSON.stringify(jsonLd)} />}
     <script is:inline>
       // Before the first paint: the side of the sheet you chose, and whether there is a script at all
       (function (h) {
@@ -48,8 +55,9 @@ const jsonLd = {
         try { if (localStorage.getItem('side') === 'night') { h.dataset.theme = 'night'; document.querySelector('meta[name=theme-color]').content = '#0b0b0c'; } } catch (e) {}
       })(document.documentElement);
     </script>
+    <slot name="head" />
   </head>
-  <body data-sheet={Astro.url.pathname}>
+  <body data-sheet={path}>
     <a class="skip" href="#main">Skip to content</a>
     <Head />
     <main id="main" tabindex="-1"><slot /></main>

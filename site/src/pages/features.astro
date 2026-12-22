@@ -2,7 +2,7 @@
 import Sheet from '../layouts/Sheet.astro';
 import Window from '../app/Window.astro';
 import { groups, leftOut } from '../data/features';
-import { looks, W, H } from '../data/features-parts';
+import { looks as all, placed, W, H } from '../data/features-parts';
 import { cropOf, figNo, figures, lines } from '../data/features-figs';
 import { site } from '../data/site';
 import '../styles/features.css';
@@ -12,6 +12,7 @@ const pc = (v: number, of: number) => `${((v / of) * 100).toFixed(3)}%`;
 /* Leaders: from the number outside the window to its edge, and from there to the part */
 const edge = (from: string, [x, y]: [number, number]) => (from === 'top' ? [x, 0] : from === 'bottom' ? [x, H] : from === 'left' ? [0, y] : [W, y]);
 const first = [...figNo.keys()][0];
+const russian = Astro.currentLocale === 'ru', looks = all.map((l) => ({ ...l, parts: l.parts.map((p) => placed(p, russian)) }));
 ---
 <Sheet title="Features" description={`Everything BoltTorrent does, in ${total} lines you can search, with the window beside them: adding, seeding, search, RSS, Web UI, statistics and what is left out.`}>
   <div class="p-fx">
@@ -105,7 +106,7 @@ const first = [...figNo.keys()][0];
                   <li data-more={l.more} class:list={[l.see && 'has']}>
                     <span class="t">{i}</span>
                     <span class="refs">
-                      {l.see?.map(([f, m]) => <button type="button" class="ref" data-fig={f} data-mark={m.join()} data-crop={cropOf(f, m).join()} aria-label={`fig.\u00a0${figNo.get(f)}, ${figures[f].t}`}>fig.&nbsp;{figNo.get(f)}</button>)}
+                      {l.see?.map(([f, en, ru]) => [f, (russian && ru) || en] as const).map(([f, m]) => <button type="button" class="ref" data-fig={f} data-mark={m.join()} data-crop={cropOf(f, m).join()} aria-label={`fig.\u00a0${figNo.get(f)}, ${figures[f].t}`}>fig.&nbsp;{figNo.get(f)}</button>)}
                       {l.to && <a class="see" href={l.to.href}>See {l.to.t}</a>}
                     </span>
                   </li>

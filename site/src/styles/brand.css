@@ -140,7 +140,7 @@
 html:not(.js) .b-accent { display: none; }
 .b-bars { grid-column: 1 / -1; margin-top: .75rem; display: grid; gap: 1.1rem; }
 .b-bar { display: block; overflow: hidden; border-radius: .875rem; box-shadow: 0 0 0 1px var(--line-2); aspect-ratio: 1346 / 224; position: relative; } li.thin .b-bar { aspect-ratio: 1346 / 44; } .b-bar .win { border-radius: 0; }
-.b-bars p { padding: .6rem var(--pad) 0; } .b-bars p b { font-weight: 500; display: inline-block; min-width: 7.5rem; }
+.b-bars p { padding: .6rem var(--pad) 0; } .b-bars p b { font-weight: 500; display: inline-block; min-width: 7.5rem; margin-right: .75rem; }
 
 /* Real things, each at the size it deserves */
 .b-things { padding: 4.5rem 0 0; } .b-things h2 { grid-column: 1 / -1; }
@@ -180,9 +180,9 @@ html:not(.js) .b-accent { display: none; }
   .b-lemon { min-height: 0; padding-top: 6rem; } .b-lemon b { font-size: 21vw; } .b-ink-band { min-height: 0; padding-top: 3rem; } .b-ink-band b { font-size: 16vw; } .b-paper-band { min-height: 0; padding-top: 2rem; } .b-paper-band b { font-size: 11vw; }
   .b-never { padding: 1.25rem 1rem 1.5rem; } .b-never > p:first-child { font-size: 1.75rem; }
   .b-accent { flex-wrap: wrap; width: 100%; margin-top: 1.5rem; padding: .6rem; border-radius: var(--r3); gap: .35rem; } .b-accent output { flex-basis: 100%; margin: .25rem .4rem .1rem; } .b-bars { grid-template-columns: minmax(0, 1fr); } .b-bar, li.thin .b-bar { aspect-ratio: auto; height: 11rem; } li.thin .b-bar { height: 2.2rem; border-radius: .7rem; } .b-bar .win { width: 68rem; }
-  .b-bars p { padding: .6rem var(--pad) .5rem; } .b-bars p b { display: block; }
+  .b-bars p { padding: .6rem var(--pad) .5rem; } .b-bars p b { display: block; margin: 0; }
   .b-things { padding-top: 2.75rem; } .b-wall { display: grid; grid-template-columns: minmax(0, 1fr); margin-top: 1.5rem; } .b-wall figure { grid-area: auto; } .b-true { gap: 1.5rem; flex-wrap: wrap; } .b-t4 img { max-width: 16rem; margin-inline: auto; }
-  .b-list { margin-top: 1.5rem; } .b-list li { grid-template-columns: 6.5rem 1fr; } .b-list li + li { margin-top: .75rem; } .b-thumb { height: 100%; min-height: 5rem; padding: .75rem; } .b-thumb.tall img { height: 3.25rem; } .b-do { grid-column: 1 / -1; padding: .5rem 0 .25rem !important; }
+  .b-list { margin-top: 1.5rem; } .b-list li { grid-template-columns: 6.5rem 1fr; } .b-list li + li { margin-top: .75rem; } .b-thumb { height: 100%; min-height: 5rem; padding: .75rem; } .b-thumb.tall img { height: 3.25rem; } .b-do { grid-column: 1 / -1; padding: .5rem 0 .25rem !important; grid-template-columns: auto auto; } .b-do .btn { padding-inline: .75rem; }
 }
 /* Without scripts there is nothing to turn, drag or copy */
 html:not(.js) .p-brand :is(.b-desk, .b-copy, .b-gap-say, .b-ruler, .b-read, .b-grid) { display: none; }

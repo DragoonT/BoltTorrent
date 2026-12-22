@@ -1,4 +1,5 @@
 // A hundred swarms of each kind, run here and now with the same simulation as on the rack above.
+import { num, t } from '../../i18n/t';
 import { $ } from '../util';
 import { PIECES, trial, type Order } from './sim';
 
@@ -9,8 +10,8 @@ export function hundred(root: HTMLElement) {
   let id = 0, round = 0;
   const place = () => {
     const v = +range.value, k = (v - +range.min) / (+range.max - +range.min);
-    cursor.style.left = k * 100 + '%'; out.textContent = String(v); copies.textContent = (v / PIECES).toFixed(2).replace(/0$/, '').replace(/\.0?$/, '');
-    range.setAttribute('aria-valuetext', `The seed leaves after ${v} pieces`);
+    cursor.style.left = k * 100 + '%'; out.textContent = String(v); copies.textContent = num(+(v / PIECES).toFixed(2));
+    range.setAttribute('aria-valuetext', t('The seed leaves after {n} pieces', { n: v }));
   };
   function go() {
     cancelAnimationFrame(id); place();

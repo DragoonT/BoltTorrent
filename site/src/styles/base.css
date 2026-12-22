@@ -1,3 +1,4 @@
+@import './tokens.css';
 *, *::before, *::after { box-sizing: border-box; }
 * { margin: 0; }
 /* One unit for type, space and drawings: it follows the width of the sheet, and its height where that is the tighter one */

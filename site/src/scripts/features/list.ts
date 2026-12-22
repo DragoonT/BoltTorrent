@@ -2,13 +2,14 @@
 import { leftOut } from '../../data/features';
 import { answers, figNo, figures } from '../../data/features-figs';
 import { fill } from '../../app/lazy';
+import { lang, t } from '../../i18n/t';
+import { fold, known as rooted, split } from '../search';
 import { $, $$, narrow, onScreen, still } from '../util';
-
-const norm = (s: string) => s.toLowerCase().replace(/[’‘]/g, "'").replace(/[“”]/g, '"').replace(/ /g, ' ');
 
 export function list(root: HTMLElement) {
   const ask = $<HTMLInputElement>('#fx-find', root), count = $('#fx-count', root), wipe = $('#fx-wipe', root), none = $('#fx-none', root), bar = $('#fx-bar', root), body = $('.fx-body', root);
-  const groups = $$('.fx-group', root).map((e) => ({ e, h: $('h3', e), a: $(`.fx-index [data-g="${e.id}"]`, root), lines: $$('li', e).map((li) => { const t = $('.t', li); return { li, t, text: norm(t.textContent!), more: norm(li.dataset.more ?? '') }; }) }));
+  const groups = $$('.fx-group', root).map((e) => ({ e, h: $('h3', e), a: $(`.fx-index [data-g="${e.id}"]`, root), lines: $$('li', e).map((li) => { const own = $('.t', li); return { li, t: own, text: fold(own.textContent!), more: fold(li.dataset.more ?? '') }; }) }));
+  const asks = answers.map((a) => ({ words: `${a.words} ${fold(t(a.words))}`.split(' '), a: t(a.a) }));
   const total = groups.reduce((n, g) => n + g.lines.length, 0), canPaint = 'highlights' in CSS && typeof Highlight === 'function';
 
   /* ---- the figure ---- */
@@ -29,7 +30,7 @@ export function list(root: HTMLElement) {
     const { fig: name, crop, mark } = ref.dataset as { fig: string; crop: string; mark: string }, v = views.find((x) => x.dataset.fig === name)!, me = ++turn;
     chosen?.classList.remove('on'); chosen?.closest('li')!.classList.remove('on'); chosen = ref;
     if (mine) { ref.classList.add('on'); ref.closest('li')!.classList.add('on'); }
-    cap.innerHTML = '<b></b> <span></span>'; cap.children[0].textContent = `Fig. ${figNo.get(name)}`; cap.children[1].textContent = figures[name].t;
+    cap.innerHTML = '<b></b> <span></span>'; cap.children[0].textContent = t('Fig. {n}', { n: figNo.get(name)! }); cap.children[1].textContent = t(figures[name].t);
     const light = () => { if (me === turn) $('.mark', v).classList.add('lit'); };
     views.forEach((x) => $('.mark', x).classList.remove('lit'));
     if (v === now) { lay(v, crop, mark); setTimeout(light, still.matches ? 0 : 240); return; }
@@ -82,11 +83,12 @@ export function list(root: HTMLElement) {
 
   /* ---- the finder ---- */
   function look() {
-    const q = norm(ask.value).trim(), words = q.split(/\s+/).filter(Boolean), ranges: Range[] = [];
-    const known = answers.find((a) => a.words.includes(q)), own = (text: string, w: string) => (known ? text.split(/[^\w-]+/).includes(w) : text.includes(w)); // “ads” is not in “downloads”
+    const q = fold(ask.value).trim(), ranges: Range[] = [];
+    const known = asks.find((a) => a.words.includes(q)), own = (text: string, w: string) => (known && lang !== 'zh' ? text.split(/[^\p{L}\p{N}_-]+/u).includes(w) : text.includes(w)); // “ads” is not in “downloads”
+    const words = split(ask.value).map((w) => rooted(w, (x) => groups.some((g) => own(fold(g.h.textContent!), x) || g.lines.some((l) => own(l.text, x) || own(l.more, x)))));
     let left = 0;
     for (const g of groups) {
-      const title = norm(g.h.textContent!); let n = 0;
+      const title = fold(g.h.textContent!); let n = 0;
       for (const l of g.lines) {
         const hit = words.every((w) => own(l.text, w) || own(l.more, w) || own(title, w));
         l.li.hidden = !hit; if (hit) n++;
@@ -96,13 +98,13 @@ export function list(root: HTMLElement) {
       g.e.hidden = !n; left += n; $('small', g.a).textContent = String(n); g.a.classList.toggle('none', !n);
     }
     if (canPaint) CSS.highlights.set('found', new Highlight(...ranges));
-    count.textContent = words.length ? `${left} of ${total} lines` : `${total} lines`;
+    count.textContent = words.length ? t('{n} of {all} lines', { n: left, all: total }) : t('{n} lines', { n: total });
     wipe.hidden = !words.length;
     // what is not in the program is said too
-    const out = leftOut.find((o) => q.length > 2 && (norm(o.t).includes(q) || (q === 'dlna' && /DLNA/.test(o.d)) || (/webrtc/.test(q) && /WebRTC/.test(o.d)) || (/^bep ?6$/.test(q) && /BEP 6/.test(o.d))));
+    const out = leftOut.find((o) => q.length > (lang === 'zh' ? 1 : 2) && (fold(o.t).includes(q) || fold(t(o.t)).includes(q) || (q === 'dlna' && /DLNA/.test(o.d)) || (/webrtc/.test(q) && /WebRTC/.test(o.d)) || (/^bep ?6$/.test(q) && /BEP 6/.test(o.d))));
     const p = $('.lead', none);
     none.hidden = !words.length || (!!left && !out && !known);
-    if (!none.hidden) p.textContent = known ? known.a : out ? `Left out: ${out.t}. ${out.d}` : `No line has “${ask.value.trim()}”. It is missing, or it goes by another name here.`;
+    if (!none.hidden) p.textContent = known ? known.a : out ? t('Left out: {what}. {why}', { what: t(out.t), why: t(out.d) }) : t('No line has “{ask}”. It is missing, or it goes by another name here.', { ask: ask.value.trim() });
     $('.fx-ask', none).hidden = !!left || !!known;
     root.classList.toggle('asked', !!words.length);
     if (narrow.matches) place(null);

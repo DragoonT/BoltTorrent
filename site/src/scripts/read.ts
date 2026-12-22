@@ -1,12 +1,13 @@
 // The manual is a torrent of its own: every sheet is cut into 20 pieces, and a piece is yours once it has stood on your screen
 // for a moment. The index at the foot shows what you have. It stays in this browser, like the marks.
+import { num, t, to } from '../i18n/t';
 import { $, $$, copy } from './util';
 
 const PIECES = 20, KEY = 'pieces', main = $('#main');
 type Have = Record<string, number>; // a bit for each piece
 const load = (): Have => { try { const v = JSON.parse(localStorage.getItem(KEY) ?? '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; } };
 const store = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* a private window: kept until the page closes */ } };
-const write = (e: Element, t: string) => { if (e.textContent !== t) e.textContent = t; };
+const write = (e: Element, words: string) => { if (e.textContent !== words) e.textContent = words; };
 const bits = (n: number) => { let c = 0; for (let v = n; v; v &= v - 1) c++; return c; };
 
 const have = load(), bars = $$('.foot-index [data-have]'), path = document.body.dataset.sheet ?? '', own = bars.some((b) => b.dataset.have === path);
@@ -23,13 +24,13 @@ function paint() {
   }
   const whole = got >= all;
   sum.classList.toggle('whole', whole);
-  write($('b', sum), whole ? 'You have the whole manual' : `You have ${Math.floor(got * 100 / all)}% of this manual`);
-  write($('span', sum), whole ? `Ratio ${given.toFixed(2)}. ` : `${got} of ${all} pieces, kept in this browser`);
+  write($('b', sum), whole ? t('You have the whole manual') : t('You have {n}% of this manual', { n: Math.floor(got * 100 / all) }));
+  write($('span', sum), whole ? `${t('Ratio {ratio}.', { ratio: num(given, 2) })} ` : t('{n} of {all} pieces, kept in this browser', { n: got, all }));
   pass.hidden = !whole;
 }
 pass.addEventListener('click', async () => {
-  await copy(new URL('/', location.href).href); given++; store('given', String(given)); paint();
-  write(pass, 'Copied. Now send it'); setTimeout(() => write(pass, 'Pass a copy on'), 2200);
+  await copy(new URL(to('/'), location.href).href); given++; store('given', String(given)); paint();
+  write(pass, t('Copied. Now send it')); setTimeout(() => write(pass, t('Pass a copy on')), 2200);
 });
 
 if (own) {

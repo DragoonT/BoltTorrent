@@ -70,7 +70,7 @@ export function tour(root: HTMLElement) {
   }
   /** Reads the scroll position and says where everything should be. The loop moves it there. */
   function aim() {
-    const s = scrollY - start, i = clamp(Math.round((s - lead) / len), 0, steps.length - 1), st = steps[i];
+    const s = scrollY - start, i = clamp(Math.round((s - lead) / (len || 1)), 0, steps.length - 1), st = steps[i];
     p.to = clamp(s / lead);
     if (tight) {
       // the marked place in the middle of the upper half of the screen, the window never leaving a gap beside it

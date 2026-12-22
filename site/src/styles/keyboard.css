@@ -96,5 +96,5 @@ html:not(.js) .kb-strip, html:not(.js) #kb-os { display: none; }
   .kb-cap.one b { display: inline; margin: 0 0 0 .3rem; font-size: inherit; line-height: inherit; letter-spacing: inherit; } .kb-cap.one kbd { font-size: .9em; }
   .kb-cap { min-height: 2.9rem; padding: .5rem 0; font-size: 1.0625rem; line-height: 1.6; }
   .kb-list { margin-top: .5rem; } .kb-list li { min-height: 2.9rem; }
-  .kb-one { padding: 2.5rem 0; } .kb-one .cols { display: block; } .kb-one-t { padding: 0; } .kb-one figure { margin: 1.5rem 0 0; }
+  .kb-one { padding: 2.5rem 0; } .kb-one .cols { display: block; } .kb-one-t { padding-right: 0; } .kb-one figure { margin: 1.5rem 0 0; }
 }

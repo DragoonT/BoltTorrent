@@ -1,7 +1,8 @@
 // The plate: the window with numbers to its parts. A number and a line of the list light the same place. The window itself answers (app/live.ts):
 // while the pointer is in it, the marker steps aside. The cross closes it, as in the program, and leaves a way back.
-import { H, W, looks, type LookId } from '../../data/features-parts';
+import { H, W, looks, placed, type LookId } from '../../data/features-parts';
 import { fill } from '../../app/lazy';
+import { lang } from '../../i18n/t';
 import { $, $$, narrow, still } from '../util';
 
 type Print = 'light' | 'dark';
@@ -31,7 +32,7 @@ export function plate(root: HTMLElement) {
 
   /* The marker, and on a phone the part of the picture that is shown */
   function light(lit = true) {
-    const [x0, y0, x1, y1] = looks.find((l) => l.id === look)!.parts[at[look]].box;
+    const [x0, y0, x1, y1] = placed(looks.find((l) => l.id === look)!.parts[at[look]], lang === 'ru').box;
     mark.classList.remove('lit');
     mark.style.left = pc(x0, W); mark.style.top = pc(y0, H); mark.style.width = pc(x1 - x0, W); mark.style.height = pc(y1 - y0, H);
     void mark.offsetWidth; if (lit) mark.classList.add('lit');
@@ -53,6 +54,7 @@ export function plate(root: HTMLElement) {
   function show(l: LookId) {
     look = l; root.dataset.look = l;
     [lists, calls].forEach((set) => set.forEach((e) => e.classList.toggle('on', e.dataset.look === l)));
+    if (still.matches) mark.classList.remove('lit'); // nothing lights it again after the picture then
     part(at[l]); picture();
   }
   function print(s: Print) { side = s; $<HTMLInputElement>(`#fx-side input[value=${s}]`, root).checked = true; picture(); }

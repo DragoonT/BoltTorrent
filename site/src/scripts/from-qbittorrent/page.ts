@@ -1,19 +1,20 @@
+import { capital, count, join, t } from '../../i18n/t';
 import { $, $$, lightMarks, onMac } from '../util';
 import { rows } from '../../data/from-qbittorrent';
 import { racks } from './racks';
 import { parts } from './parts';
 
 export function fromQbittorrent(root: HTMLElement) {
-  const says = $('#fq-says', root), n = rows.length, words = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six'];
-  const button = (k: string) => $<HTMLButtonElement>(`[data-do="${k}"]`, root), say = (t: string) => { if (says.textContent !== t) says.textContent = t; };
+  const says = $('#fq-says', root), n = rows.length;
+  const button = (k: string) => $<HTMLButtonElement>(`[data-do="${k}"]`, root), say = (words: string) => { if (says.textContent !== words) says.textContent = words; };
   let taken = 0; // how many the last press took
   const look = () => {
     const here = r.here(), full = here === n, stopped = r.anyStopped();
     button('over').hidden = button('stopped').hidden = full; button('start').hidden = !full || !stopped; button('again').hidden = !full;
-    if (!full) say(here ? `${words[here]} came over. “Bring over” takes only what is not here yet.` : 'Pull a row across, or bring the whole list.');
-    else say(`${taken && taken < n ? `It took the other ${words[taken].toLowerCase()}. ` : ''}${stopped ? 'They are here and stopped, so you can look first.' : 'All six go on from where they stood.'} The left list has not noticed.`);
+    if (!full) say(here ? t('{count} came over. “Bring over” takes only what is not here yet.', { n: here, count: capital(count(here)) }) : t('Pull a row across, or bring the whole list.'));
+    else say(join(taken > 0 && taken < n && t('It took the other {count}.', { n: taken, count: count(taken) }), stopped ? t('They are here and stopped, so you can look first.') : t('All six go on from where they stood.'), t('The left list has not noticed.')));
   };
-  const r = racks($('.fq-fig', root), rows, (what, row) => { if (what === 'here') say(`${row.name} is here already, so it is not added twice.`); else look(); });
+  const r = racks($('.fq-fig', root), rows, (what, row) => { if (what === 'here') say(t('{name} is here already, so it is not added twice.', { name: row.name })); else look(); });
   const press = (k: string, fn: () => void, next: string) => button(k).addEventListener('click', () => { const had = document.activeElement === button(k); fn(); look(); if (had && button(k).hidden) button(next).focus({ preventScroll: true }); });
   press('over', () => { taken = n - r.here(); r.all(false); }, 'again');
   press('stopped', () => { taken = n - r.here(); r.all(true); }, 'start');
@@ -35,8 +36,8 @@ export function fromQbittorrent(root: HTMLElement) {
   const host = $('#fq-host', root), note = $('#fq-note', root), spots = $$('.fq-access .mark', root);
   const where = () => {
     const here = $<HTMLInputElement>('[name=where]:checked', root).value;
-    host.innerHTML = here === 'here' ? '<code>127.0.0.1</code>' : 'The address of the computer BoltTorrent runs on, such as <code>192.168.1.20</code>';
-    note.innerHTML = here === 'here' ? 'For this alone you can set <b>Listen on</b> to 127.0.0.1. Then no other computer can reach it.' : 'Leave <b>Listen on</b> at All addresses. Without <b>Use HTTPS</b> the password crosses your network in plain text, so keep it to a network you trust.';
+    host.innerHTML = here === 'here' ? '<code>127.0.0.1</code>' : t('The address of the computer BoltTorrent runs on, such as <code>192.168.1.20</code>');
+    note.innerHTML = here === 'here' ? t('For this alone you can set <b>Listen on</b> to 127.0.0.1. Then no other computer can reach it.') : t('Leave <b>Listen on</b> at All addresses. Without <b>Use HTTPS</b> the password crosses your network in plain text, so keep it to a network you trust.');
     spots.forEach((m) => m.classList.toggle('lit', m.dataset.on!.split(' ').includes(here)));
   };
   $$('[name=where]', root).forEach((i) => i.addEventListener('change', where)); where();

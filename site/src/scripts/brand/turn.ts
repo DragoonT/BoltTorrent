@@ -1,6 +1,7 @@
 // The bolt on its sheet. Seen from the front it is the logo with its measures; turned, it is a solid 20 units thick.
 import { el, type V2 } from '../../draw/iso';
 import { HEAD, SHANK, solid } from '../../draw/brand';
+import { num, t } from '../../i18n/t';
 import { $, $$, Glide, clamp, mover, narrow, run, still, unit, wake } from '../util';
 
 const RAD = Math.PI / 180, THICK = 20, ISO: V2 = [45, 35.264];
@@ -8,18 +9,18 @@ const views: Record<string, V2> = { front: [0, 0], above: [0, 90], solid: ISO };
 const [x0, x1, y0, y1, cut] = HEAD, [top, a, w, m1, m2, step, tipY, lean] = SHANK;
 const left = a - lean * (m2 - top), right = a + w - lean * (m1 - top), tip = left + step - lean * (tipY - m2);
 const say = {
-  front: 'This is the logo. It is flat. The depth is something this page adds, so that you can walk round it.',
-  above: 'From above it is a bolt like any other. The lightning hides under the head.',
-  solid: 'The same view as in every other drawing here. This is how it stands on the cover.',
-  behind: 'From behind it is the wrong way round. Nobody else will ever look at it from here.',
-  below: 'The underside. It is as tidy as the rest.',
-  side: 'Edge on, 20 thick. The logo itself has no edge.',
-  free: 'Let go near the front, the top or the corner view, and it settles there.',
+  front: () => t('This is the logo. It is flat. The depth is something this page adds, so that you can walk round it.'),
+  above: () => t('From above it is a bolt like any other. The lightning hides under the head.'),
+  solid: () => t('The same view as in every other drawing here. This is how it stands on the cover.'),
+  behind: () => t('From behind it is the wrong way round. Nobody else will ever look at it from here.'),
+  below: () => t('The underside. It is as tidy as the rest.'),
+  side: () => t('Edge on, 20 thick. The logo itself has no edge.'),
+  free: () => t('Let go near the front, the top or the corner view, and it settles there.'),
 };
 
 export function turn(root: HTMLElement) {
   const fig = $('.b-fig', root), words = $('.b-desk', root), note = $('#turn-say', root), seen = $('#turn-at', root), radios = $$<HTMLInputElement>('input', root);
-  const svg = el('svg', { class: 'd', tabindex: 0, role: 'slider', 'aria-label': 'The bolt. Turn it with the arrow keys', 'aria-valuemin': -180, 'aria-valuemax': 180, 'aria-valuenow': 0 });
+  const svg = el('svg', { class: 'd', tabindex: 0, role: 'slider', 'aria-label': t('The bolt. Turn it with the arrow keys'), 'aria-valuemin': -180, 'aria-valuemax': 180, 'aria-valuenow': 0 });
   const plan = el('g', { class: 'b-plan-lines' }, svg), body = el('g', { class: 'lemon b-solid' }, svg), front = el('g', { class: 'b-dims' }, svg), above = el('g', { class: 'b-dims' }, svg);
   fig.replaceChildren(svg);
   const yaw = new Glide(0, 10), pitch = new Glide(0, 10);
@@ -56,30 +57,30 @@ export function turn(root: HTMLElement) {
 
     // across the top: the head and its cut corner
     const y76 = small ? -4 : -6.4;
-    between(front, P(x0, y76), P(x1, y76), String(x1 - x0), { from: [P(x0, y0 + cut), P(x1, y0 + cut)] });
-    if (!small) between(front, P(x1 - cut, -1.4), P(x1, -1.4), '8.5 × 45°', { from: [P(x1 - cut, y0), P(x1, -1.4)], at: [38, 5], anchor: 'start' });
+    between(front, P(x0, y76), P(x1, y76), num(x1 - x0), { from: [P(x0, y0 + cut), P(x1, y0 + cut)] });
+    if (!small) between(front, P(x1 - cut, -1.4), P(x1, -1.4), `${num(8.5)} × 45°`, { from: [P(x1 - cut, y0), P(x1, -1.4)], at: [38, 5], anchor: 'start' });
     // down the right side: the levels
     const cx1 = small ? 103 : 104.5, start: [number, number][] = [[y0, x1 - cut], [y1, x1], [top, a + w], [m1, right + step], [m2, 64.6], [tipY, tip]];
-    start.forEach(([y, x], i) => { put(front, M(P(x + 1, y), P(cx1 + 1.4, y)), 'ext'); if (i) between(front, P(cx1, start[i - 1][0]), P(cx1, y), String(+(y - start[i - 1][0]).toFixed(1))); });
+    start.forEach(([y, x], i) => { put(front, M(P(x + 1, y), P(cx1 + 1.4, y)), 'ext'); if (i) between(front, P(cx1, start[i - 1][0]), P(cx1, y), num(+(y - start[i - 1][0]).toFixed(1))); });
     // the whole height on the left
-    between(front, P(small ? -3 : -4.5, y0), P(small ? -3 : -4.5, tipY), String(tipY - y0), { from: [P(x0 + cut - 1, y0), P(tip - 1, tipY)], at: small ? [8, 5] : [-10, 5], anchor: small ? 'start' : 'end' });
+    between(front, P(small ? -3 : -4.5, y0), P(small ? -3 : -4.5, tipY), num(tipY - y0), { from: [P(x0 + cut - 1, y0), P(tip - 1, tipY)], at: small ? [8, 5] : [-10, 5], anchor: small ? 'start' : 'end' });
     if (small) return;
     // on the lightning
-    between(front, P(a, top + 6), P(a + w, top + 6), String(w), { cls: 'on' });
-    between(front, P(right, m1 - 4.5), P(right + step, m1 - 4.5), String(step), { from: [P(right, m1), P(right + step, m1)] });
-    between(front, P(left, m2 + 5), P(left + step, m2 + 5), String(step), { from: [P(left, m2), P(left + step, m2)], at: [0, 20] });
+    between(front, P(a, top + 6), P(a + w, top + 6), num(w), { cls: 'on' });
+    between(front, P(right, m1 - 4.5), P(right + step, m1 - 4.5), num(step), { from: [P(right, m1), P(right + step, m1)] });
+    between(front, P(left, m2 + 5), P(left + step, m2 + 5), num(step), { from: [P(left, m2), P(left + step, m2)], at: [0, 20] });
     put(front, M(P(tip, tipY), P(tip, tipY - 23)), 'ext'); arc(front, [tip, tipY], 19, -90, -90 + Math.atan(lean) / RAD);
-    word(front, [P(tip, 0)[0] - 8 * u, P(0, tipY - 17.5)[1]], '16.7°', 'end');
+    word(front, [P(tip, 0)[0] - 8 * u, P(0, tipY - 17.5)[1]], `${num(16.7)}°`, 'end');
     const long = Math.atan2(tipY - m1, right + step - tip) / RAD;
-    arc(front, [tip, tipY], 27, 0, -long); word(front, [P(tip + 27.6, 0)[0], P(0, tipY - 9.5)[1]], `${long.toFixed(1)}°`, 'start');
+    arc(front, [tip, tipY], 27, 0, -long); word(front, [P(tip + 27.6, 0)[0], P(0, tipY - 9.5)[1]], `${num(long, 1)}°`, 'start');
     arc(front, [tip, tipY], 24, -long, -90 + Math.atan(lean) / RAD, 'on'); word(front, P(tip + 16, tipY - 24), `${(90 - Math.atan(lean) / RAD - long).toFixed(0)}°`, 'middle', 'on');
 
     // from above: the head alone, the lightning in hidden lines
     const h = THICK / 2, Q = (x: number, b: number) => P(x, 50 + b);
-    between(above, Q(x0, -h - 5), Q(x1, -h - 5), String(x1 - x0), { from: [Q(x0, -h), Q(x1, -h)] });
+    between(above, Q(x0, -h - 5), Q(x1, -h - 5), num(x1 - x0), { from: [Q(x0, -h), Q(x1, -h)] });
     between(above, Q(x1 + 5, -h), Q(x1 + 5, h), `${THICK}`, { from: [Q(x1, -h), Q(x1, h)] });
     put(above, M(Q(left, -h), Q(left, h)) + M(Q(right + step, -h), Q(right + step, h)) + M(Q(tip, -h), Q(tip, h)), 'hid');
-    between(above, Q(left, h + 5), Q(right + step, h + 5), (right + step - left).toFixed(1), { from: [Q(left, h), Q(right + step, h)], at: [0, 21] });
+    between(above, Q(left, h + 5), Q(right + step, h + 5), num(right + step - left, 1), { from: [Q(left, h), Q(right + step, h)], at: [0, 21] });
   }
 
   function layout() {
@@ -97,13 +98,14 @@ export function turn(root: HTMLElement) {
     const key = `${yaw.v.toFixed(2)}|${pitch.v.toFixed(2)}`; if (key === drawn) return; drawn = key;
     solid(body, yaw.v * RAD, pitch.v * RAD, THICK);
     body.setAttribute('transform', `translate(${n1(cx)} ${n1(cy)}) scale(${k.toFixed(3)})`);
-    const f = clamp(1 - near(views.front) / 9), t = clamp(1 - near(views.above) / 9), y = (((yaw.v % 360) + 540) % 360) - 180;
-    front.style.opacity = String(f); plan.style.opacity = String(0.25 + 0.75 * f); above.style.opacity = String(t);
-    front.style.display = f ? '' : 'none'; above.style.display = t ? '' : 'none';
+    const f = clamp(1 - near(views.front) / 9), over = clamp(1 - near(views.above) / 9), y = (((yaw.v % 360) + 540) % 360) - 180;
+    front.style.opacity = String(f); plan.style.opacity = String(0.25 + 0.75 * f); above.style.opacity = String(over);
+    front.style.display = f ? '' : 'none'; above.style.display = over ? '' : 'none';
     const at = near(views.front) < 1 ? 'front' : near(views.above) < 1 ? 'above' : near(ISO) < 1 ? 'solid' : pitch.v < -8 ? 'below' : Math.abs(y) > 95 ? 'behind' : Math.abs(Math.abs(y) - 90) < 6 && pitch.v < 20 ? 'side' : 'free';
-    const where = at === 'front' ? 'from the front' : at === 'above' ? 'from above' : `turned ${Math.round(Math.abs(y))}°, from ${Math.round(Math.abs(pitch.v))}° ${pitch.v < 0 ? 'below' : 'above'}`;
+    const how = { turn: Math.round(Math.abs(y)), tilt: Math.round(Math.abs(pitch.v)) };
+    const where = at === 'front' ? t('from the front') : at === 'above' ? t('from above') : pitch.v < 0 ? t('turned {turn}°, from {tilt}° below', how) : t('turned {turn}°, from {tilt}° above', how);
     seen.textContent = where; svg.setAttribute('aria-valuenow', String(Math.round(y))); svg.setAttribute('aria-valuetext', where);
-    if (at !== word0) { word0 = at; radios.forEach((r) => { r.checked = r.value === at; }); clearTimeout(late); late = window.setTimeout(() => { note.textContent = say[at]; }, still.matches ? 0 : 420); }
+    if (at !== word0) { word0 = at; radios.forEach((r) => { r.checked = r.value === at; }); clearTimeout(late); late = window.setTimeout(() => { note.textContent = say[at](); }, still.matches ? 0 : 420); }
   }
   let late = 0, stop = () => {};
   mover((dt) => { const p = yaw.step(dt, 0.01), q = pitch.step(dt, 0.01); if (p || q || !still.matches) pose(); return p || q; });

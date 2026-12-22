@@ -11,6 +11,7 @@
     "build": "astro build",
     "preview": "astro preview",
     "check": "astro check",
+    "words": "node scripts/words.mjs",
     "offline": "npm run build && node scripts/offline.mjs"
   },
   "dependencies": {
@@ -25,6 +26,7 @@
     "esbuild": "^0.28.2",
     "playwright": "^1.66.1",
     "sharp": "^0.35.6",
-    "typescript": "^6.0.3"
+    "typescript": "^6.0.3",
+    "ultrahtml": "^1.7.0"
   }
 }

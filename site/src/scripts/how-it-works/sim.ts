@@ -1,6 +1,7 @@
 // A small BitTorrent swarm. No drawing here: the page runs it on the table, the build runs it a hundred times for the numbers in the text.
 // What is left out on purpose: speeds that change, blocks inside a piece, and who is served first (real clients prefer those who give).
 import { dice } from '../../draw/iso';
+import { w } from '../../i18n/t';
 
 export const PIECES = 80;
 /** What everybody asks for first: the piece fewest others have, or the next one from the front. */
@@ -16,7 +17,7 @@ export type News =
   | { k: 'free' } | { k: 'done'; without: boolean } | { k: 'stuck'; gone: number; why: 'gone' | 'you' } | { k: 'gone'; i: number; n: number };
 
 /** The things a bolt holds together. */
-export const NAMES = ['Rivet', 'Washer', 'Shim', 'Dowel', 'Cotter', 'Gusset', 'Toggle'];
+export const NAMES = [w('Rivet'), w('Washer'), w('Shim'), w('Dowel'), w('Cotter'), w('Gusset'), w('Toggle')];
 const SLOTS = 2, TAKES = 3; // pieces a peer gives and takes at once
 
 export class Swarm {
@@ -29,7 +30,7 @@ export class Swarm {
     const make = (name: string, seat: number, kind: { seed?: boolean; you?: boolean } = {}): Peer => ({
       name, seat, on: true, seed: !!kind.seed, you: !!kind.you, has: new Uint8Array(PIECES), n: 0, slots: kind.seed ? 4 : SLOTS, pace: kind.seed ? 5 : 5 + Math.floor(this.roll() * 4), gave: 0, busy: 0, coming: new Set(),
     });
-    this.you = make('You', 0, { you: true }); this.seed = make('Seed', NAMES.length + 1, { seed: true });
+    this.you = make(w('You'), 0, { you: true }); this.seed = make(w('Seed'), NAMES.length + 1, { seed: true });
     this.seed.has.fill(1); this.seed.n = PIECES;
     this.peers = [this.you, ...NAMES.slice(0, others).map((n, k) => make(n, k + 1)), this.seed];
     this.make = make; this.count();

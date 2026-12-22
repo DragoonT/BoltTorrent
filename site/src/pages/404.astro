@@ -5,6 +5,15 @@ import '../styles/404.css';
 const main = ['features', 'from', 'releases', 'help', 'download'].map((id) => sheets.find((s) => s.id === id)!);
 ---
 <Sheet title="Not in the box" description="There is no sheet at this address. The finder and the main sheets of the BoltTorrent manual are here." noindex>
+<script is:inline slot="head">
+  // A host has one /404.html for every address that is not there. Under /ru/ and the others the page in that language takes its place.
+  (function (h, l) {
+    if (!l || h.lang !== 'en') return;
+    h.style.visibility = 'hidden';
+    fetch('/' + l[1] + '/404/').then(function (r) { return r.ok ? r.text() : Promise.reject(); })
+      .then(function (t) { document.open(); document.write(t); document.close(); }, function () { h.style.visibility = ''; });
+  })(document.documentElement, /^\/(ru|pt|zh|hu)\//.exec(location.pathname));
+</script>
 <div class="p-miss">
   <div class="m-words">
     <h1>This part is not in the box.</h1>

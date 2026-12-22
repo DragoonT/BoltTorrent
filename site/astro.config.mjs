@@ -1,7 +1,7 @@
 // @ts-check
 import { defineConfig } from 'astro/config';
 import sitemap from '@astrojs/sitemap';
-import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { readdir, readFile, rm, writeFile } from 'node:fs/promises';
 
 // The address the site will live at: canonical links, the sitemap, robots.txt and the social picture depend on it.
 // SITE_URL=https://example.org npm run build
@@ -22,8 +22,11 @@ const order = async (/** @type {URL} */ dir) => {
 export default defineConfig({
   site,
   trailingSlash: 'always',
+  i18n: { defaultLocale: 'en', locales: ['en', 'ru', 'pt', 'zh', 'hu'], fallback: { ru: 'en', pt: 'en', zh: 'en', hu: 'en' }, routing: { prefixDefaultLocale: false, fallbackType: 'rewrite' } },
   integrations: [
     sitemap({ filter: (page) => !/\/(404|window)\//.test(page) }),
+    // The program speaks English and Russian, so the drawn windows are needed in these two only.
+    { name: 'windows', hooks: { 'astro:build:done': async ({ dir }) => { for (const l of ['pt', 'zh', 'hu']) await rm(new URL(`${l}/window/`, dir), { recursive: true, force: true }); } } },
     { name: 'styles', hooks: { 'astro:build:done': ({ dir }) => order(dir) } },
   ],
   prefetch: { prefetchAll: true, defaultStrategy: 'hover' },

@@ -1,20 +1,21 @@
 // Seven piles of paper on one line: a sheet for every change of a version. The sheet under the pointer slides out of its pile and is read.
 import { ISO, box, dice, draw, el, poly, proj, type Drawn } from '../../draw/iso';
+import { t } from '../../i18n/t';
 import { $$, Glide, clamp, mover, unit, wake } from '../util';
 
-export type Change = { li: HTMLElement; group: string; text: string };
+export type Change = { li: HTMLElement; group: string; title: string; text: string };
 export type Pile = { v: string; sheets: Change[] };
 const A = 96, B = 80, OUT = 58; // a sheet, and how far it is pulled out
 
 export function piles(root: HTMLElement, cells: HTMLElement[], data: Pile[], on: { read: (pile: number, sheet: number) => void; rest: () => void; open: (pile: number, sheet: number) => void }) {
-  const svg = el('svg', { class: 'd rel-svg', role: 'group', 'aria-label': 'A pile of sheets for each version' });
+  const svg = el('svg', { class: 'd rel-svg', role: 'group', 'aria-label': t('A pile of sheets for each version') });
   root.append(svg);
   const r = dice(5);
   let T = 7, s = 1, held: { p: number; k: number } | null = null, touching = false;
 
   const all = data.map((d) => {
     const n = d.sheets.length;
-    const g = el('g', { class: 'pile', tabindex: 0, role: 'slider', 'aria-orientation': 'vertical', 'aria-label': `The pile of ${d.v}. Arrow up and down turn its sheets`, 'aria-valuemin': 1, 'aria-valuemax': n, 'aria-valuenow': 1, 'aria-valuetext': `${n} ${n === 1 ? 'change' : 'changes'}` }, svg);
+    const g = el('g', { class: 'pile', tabindex: 0, role: 'slider', 'aria-orientation': 'vertical', 'aria-label': t('The pile of {v}. Arrow up and down turn its sheets', { v: d.v }), 'aria-valuemin': 1, 'aria-valuemax': n, 'aria-valuenow': 1, 'aria-valuetext': t('{n} change | {n} changes', { n }) }, svg);
     const foot = el('path', { class: 'shade' }, g), stack = el('g', {}, g);
     // the last change of the list lies at the bottom, so the fixes do
     const sheets = Array.from({ length: n }, (_, i) => i).reverse().map((k) => ({ k, g: el('g', { class: 'leaf' + (d.sheets[k].group === 'Fixed' ? ' fix' : '') }, stack), d: null as unknown as Drawn, out: new Glide(0, 16), da: (r() - 0.5) * 3.4, db: (r() - 0.5) * 3.4 })).sort((x, y) => x.k - y.k);

@@ -139,7 +139,7 @@ GET /api/v2/app/webapiVersion
         <h2 class="ink" id="h-remote">Leave it on the server.</h2>
         <p class="ink lead">A qBittorrent on a server, a NAS or a seedbox does not have to move. It gets a page of its own in BoltTorrent.</p>
       </div>
-      <figure class="fq-server"><Window view="remote" alt="A remote qBittorrent in BoltTorrent: a violet title bar with Back to this computer, the name Seedbox and its address, and the thirteen torrents of the server in a table" lazy /><i class="mark" style={mark([12, 8, 812, 38])}></i></figure>
+      <figure class="fq-server"><Window view="remote" alt="A remote qBittorrent in BoltTorrent: a violet title bar with Back to this computer, the name Seedbox and its address, and the thirteen torrents of the server in a table" lazy /><i class="mark" style={mark([12, 8, Astro.currentLocale === 'ru' ? 870 : 812, 38])}></i></figure>
       <div class="cols fq-rem">
         <p class="ink"><b>To open it</b> choose <b>Remote qBittorrent…</b> in the File menu of Classic, or press <kbd class="fq-mod">Ctrl</kbd> <kbd>P</kbd> and type “remote”. It asks for the address of the Web UI, such as <code>http://192.168.1.20:8080</code>, a user name and a password. From qBittorrent 5.2 on an API key will do.</p>
         <p class="ink"><b>From there</b> you see its torrents, files, trackers and peers. You can add, start, stop, check and remove them, and set limits, categories and tags. Files stay on the server when you remove a torrent, unless you tick them.</p>

@@ -93,7 +93,7 @@ const parts = [
       </div>
       <div class="job-pics">
         {jobs.map((j, i) => {
-          const [x, y, w] = j.crop, [mx, my, mw, mh] = j.mark, h = w / 1.6, pc = (v: number, of: number) => `${((v / of) * 100).toFixed(3)}%`;
+          const [x, y, w] = j.crop, [mx, my, mw, mh] = (Astro.currentLocale === 'ru' && j.ru) || j.mark, h = w / 1.6, pc = (v: number, of: number) => `${((v / of) * 100).toFixed(3)}%`;
           return <div class:list={['job-pic', i === 0 && 'on']}>
             <div class="job-in" style={`width:${pc(1682, w)};left:${pc(-x, w)};top:${pc(-y, h)};transform-origin:${pc(mx + mw / 2, 1682)} ${pc(my + mh / 2, 1054)}`}>
               <Window view={j.view} alt={j.alt} lazy="wait" />
@@ -189,18 +189,19 @@ const parts = [
   import { grow } from '../scripts/home/grow';
   import { $, still } from '../scripts/util';
   import { filmsOnPoint } from '../scripts/films';
+  import { t } from '../i18n/t';
   tour($('#tour'));
   setTimeout(() => $('#fast').classList.add('lit'), 900);
   looks($('#looks')); keys($('#use')); pieces($('#swarm')); grow($('#grow')); filmsOnPoint($('#cups'));
 
   // The marker takes one second to leave the first half of the sentence, because that is how long the seeding has.
   const plug = $<HTMLButtonElement>('#plug'), state = $('#plug-state'), via = $('.via'), none = $('.none');
-  let away = false, t = 0;
+  let away = false, wait = 0;
   plug.addEventListener('click', () => {
-    away = !away; clearTimeout(t);
-    plug.textContent = away ? 'Bring the adapter back' : 'Take the adapter away';
+    away = !away; clearTimeout(wait);
+    plug.textContent = away ? t('Bring the adapter back') : t('Take the adapter away');
     via.classList.toggle('lit', !away);
-    if (away) t = window.setTimeout(() => { none.classList.add('lit'); state.textContent = 'Stopped. No announces, no connections. Downloads go on.'; }, still.matches ? 0 : 1000);
-    else { none.classList.remove('lit'); state.textContent = 'Your releases go out through the adapter only.'; }
+    if (away) wait = window.setTimeout(() => { none.classList.add('lit'); state.textContent = t('Stopped. No announces, no connections. Downloads go on.'); }, still.matches ? 0 : 1000);
+    else { none.classList.remove('lit'); state.textContent = t('Your releases go out through the adapter only.'); }
   });
 </script>

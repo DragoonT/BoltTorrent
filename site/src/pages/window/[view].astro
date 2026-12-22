@@ -8,7 +8,7 @@ const { view } = Astro.params as { view: string };
 const live = view === 'tablo' || view === 'classic';
 ---
 <!doctype html>
-<html lang="en">
+<html lang={Astro.currentLocale === 'ru' ? 'ru' : 'en'}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />

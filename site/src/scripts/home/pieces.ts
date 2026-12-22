@@ -1,5 +1,6 @@
 // A file of 333 pieces is put together from nine peers while the page scrolls.
 import { COLS, PIECES, ROWS, at, box, cells, dice, draw, el, line, poly, tile, proj, some, type P3, type V2 } from '../../draw/iso';
+import { t } from '../../i18n/t';
 import { $, $$, clamp, onScreen, still } from '../util';
 
 const s = 22, W = COLS * s, D = ROWS * s, q = 2, h = 9; // a cell, the tray, the gap round a piece, its height
@@ -11,7 +12,7 @@ const TIME = 0.8, FLY = 0.085; // pieces leave during TIME, each travels for FLY
 
 export function pieces(section: HTMLElement) {
   const root = $('.pieces-fig', section), count = $('.pieces-n', section), of = $('.pieces-of', section), steps = $$('.pieces-steps li', section), who = $('.pieces-who', section);
-  const r = dice(21), svg = el('svg', { class: 'd', viewBox: '-196 -292 1084 672', role: 'group', 'aria-label': 'A tray with room for 333 pieces, and nine peers around it' });
+  const r = dice(21), svg = el('svg', { class: 'd', viewBox: '-196 -292 1084 672', role: 'group', 'aria-label': t('A tray with room for 333 pieces, and nine peers around it') });
   const peers = seats.map(([side, a, b], k) => ({ side, a, b, had: some(0.34 + r() * 0.3, 60 + k), gave: [] as number[], out: [0, 0] as V2, got: null as unknown as SVGPathElement, late: [] as [number, string][], n: -1, g: null as unknown as SVGGElement, on: false }));
   type Peer = (typeof peers)[number];
   const from: Peer[] = cells.map((_, i) => { const p = peers.filter((x) => x.had.has(i)); if (p.length) return p[Math.floor(r() * p.length)]; const x = peers[Math.floor(r() * 9)]; x.had.add(i); return x; });
@@ -30,7 +31,7 @@ export function pieces(section: HTMLElement) {
   }
   const tray: SVGGElement[] = [];
   const seat = (p: Peer) => {
-    const g = el('g', { class: 'peer', tabindex: 0, role: 'img', 'aria-label': `A peer that had ${p.had.size} of the 333 pieces` }, svg);
+    const g = el('g', { class: 'peer', tabindex: 0, role: 'img', 'aria-label': t('A peer that had {n} of the 333 pieces', { n: p.had.size }) }, svg);
     draw(g, box(p.a - 5, p.b - 5, -14, p.a + pw + 5, p.b + pd + 5, 0));
     const cell = (i: number) => { const [x, y] = cells[i], a = p.a + x * m, b = p.b + pd - (y + 1) * m; return poly([[a, b, 0], [a + m - 0.9, b, 0], [a + m - 0.9, b + m - 0.9, 0], [a, b + m - 0.9, 0]]); };
     el('path', { class: 'had', d: [...p.had].map(cell).join('') }, g);
@@ -59,7 +60,7 @@ export function pieces(section: HTMLElement) {
   root.append(svg);
 
   let now = 0, last = -1;
-  function say(p: Peer | null) { who.textContent = p ? `This peer had ${p.had.size} of 333 pieces and gave you ${p.gave.filter((i) => start[i] + FLY <= now).length}.` : 'Point at a peer to see which pieces it gave you.'; }
+  function say(p: Peer | null) { who.textContent = p ? t('This peer had {had} of 333 pieces and gave you {n}.', { had: p.had.size, n: p.gave.filter((i) => start[i] + FLY <= now).length }) : t('Point at a peer to see which pieces it gave you.'); }
   /** Where a piece is on its way: along the peer's line, across above the tray, down into its place. */
   function way(i: number, u: number): [number, number, number, number] {
     const p = from[i], [a, b] = place(cells[i]), x0 = p.out[0] - w / 2, y0 = p.out[1] - w / 2, first = p.side === 'far' || p.side === 'near';
@@ -82,7 +83,7 @@ export function pieces(section: HTMLElement) {
     }
     for (; f < pool.length; f++) pool[f].g.style.display = pool[f].sh.style.display = 'none';
     for (const p of peers) { let k = 0; while (k < p.late.length && p.late[k][0] <= T) k++; if (k !== p.n) { p.n = k; p.got.setAttribute('d', p.late.slice(0, k).map((x) => x[1]).join('') || 'M0 0'); } }
-    if (n !== last) { last = n; count.textContent = String(n); of.textContent = n === PIECES ? 'All 333. The file is whole' : 'Pieces you have, of 333'; }
+    if (n !== last) { last = n; count.textContent = String(n); of.textContent = n === PIECES ? t('All 333. The file is whole') : t('Pieces you have, of 333'); }
     const cut = [0, 0.09, 0.62, 1.1], on = T < cut[1] ? 0 : T < cut[2] ? 1 : 2;
     steps.forEach((l, k) => { l.classList.toggle('on', k === on || still.matches); l.style.setProperty('--k', String(clamp((T - cut[k]) / (cut[k + 1] - cut[k])))); });
   }

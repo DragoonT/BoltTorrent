@@ -1,5 +1,6 @@
 // The big keyboard. It follows the modifiers you hold, lights every key that does something with them, says what a shortcut means, and asks for ten of them.
 import { combos, keys, kept, quiet, system, twins, type Combo, type Mod, type Os } from '../../data/keyboard-board';
+import { dot, join, num, t, w } from '../../i18n/t';
 import { $, $$, onMac, onScreen, still } from '../util';
 
 const root = $('#p-kb'), top = $('#board'), box = $('#kb-board'), read = $('#kb-read'), aux = $('.kb-aux'), clock = $('.kb-time'), now = $('#kb-now'), go = $<HTMLButtonElement>('#kb-go'), hint = $<HTMLButtonElement>('#kb-hint'), best = $('#kb-best');
@@ -30,9 +31,9 @@ function say(parts: string[], text: string, small = '', much = false) {
 }
 const layer = () => { const s = held().join(); return combos[os].filter((c) => sorted(c.mods).join() === s); };
 function sayLayer() {
-  const m = held(), n = layer().length, it = m.length > 1 ? 'them' : 'it';
-  if (!m.length) return say([], `${n} keys work alone.`, os === 'mac' ? 'Hold ⌘, ⌥ or ⇧ for the rest.' : 'Hold Ctrl, Alt or Shift for the rest.');
-  say(m.map(nameOf), n > 1 ? `${n} keys do something with ${it}.` : n ? `One key does something with ${it}: ${legend(layer()[0].code)}.` : 'No shortcut holds these together.', n > 1 ? 'Press one.' : '');
+  const m = held(), n = layer().length, v = { n, key: n === 1 ? legend(layer()[0].code) : '' };
+  if (!m.length) return say([], t('{n} keys work alone.', { n }), os === 'mac' ? t('Hold ⌘, ⌥ or ⇧ for the rest.') : t('Hold Ctrl, Alt or Shift for the rest.'));
+  say(m.map(nameOf), !n ? t('No shortcut holds these together.') : m.length > 1 ? (n > 1 ? t('{n} keys do something with them.', v) : t('One key does something with them: {key}.', v)) : n > 1 ? t('{n} keys do something with it.', v) : t('One key does something with it: {key}.', v), n > 1 ? t('Press one.') : '');
 }
 
 /* ---- the drawing ---- */
@@ -44,31 +45,31 @@ function draw() {
     const down = !!mod && m.includes(mod) && (side.get(mod) ?? `${mod}Left`) === c, lit = !!hit || down || (!!mod && !!show && show.mods.includes(mod) && c === `${mod}Left`);
     if (lit !== e.classList.contains('on')) e.style.setProperty('--d', hit ? `${Math.min(140, Math.hypot(k.x + k.u / 2 - from.x, (k.y - from.y) * 1.4) * 10).toFixed(0)}ms` : '0ms');
     e.classList.toggle('on', lit); e.classList.toggle('down', down || sunk.has(c));
-    em.textContent = hit?.word ?? '';
+    em.textContent = hit ? t(hit.word) : '';
     e.classList.toggle('idle', mod ? mod === 'Meta' && os !== 'mac' : !combos[os].some((x) => x.code === c));
     if (mod && !(mod === 'Meta' && os !== 'mac')) e.setAttribute('aria-pressed', String(m.includes(mod))); else e.removeAttribute('aria-pressed');
   });
   const l = drill ? '-' : os + m.join();
   if (l === listed) return;
   listed = l; now.hidden = !!drill || !on.length;
-  now.replaceChildren(...on.map((c) => { const li = document.createElement('li'); li.append(...capsOf([c.parts[c.parts.length - 1]]), Object.assign(document.createElement('span'), { textContent: c.d })); return li; }));
+  now.replaceChildren(...on.map((c) => { const li = document.createElement('li'); li.append(...capsOf([c.parts[c.parts.length - 1]]), Object.assign(document.createElement('span'), { textContent: t(c.d) })); return li; }));
 }
 
 /* ---- a shortcut is pressed ---- */
-const mine: Record<string, string> = { CapsLock: 'No shortcut on Caps Lock. It has done enough.', Pause: 'It says Pause, but the program pauses with Space.', ScrollLock: 'No shortcut here. Nobody knows what this key is for.', MetaLeft: 'This one belongs to Windows.' };
+const mine: Record<string, string> = { CapsLock: w('No shortcut on Caps Lock. It has done enough.'), Pause: w('It says Pause, but the program pauses with Space.'), ScrollLock: w('No shortcut here. Nobody knows what this key is for.'), MetaLeft: w('This one belongs to Windows.') };
 function press(c: string) {
   told = true;
   const m = held(), hit = find(m, c), parts = [...m.map(nameOf), legend(c)];
   if (drill) return judge(hit, m, c, parts);
-  if (hit) return say(parts, `${hit.d}.`);
+  if (hit) return say(parts, dot(t(hit.d)));
   const plain = sig(m, c).replace('Meta', 'Control'), twin = combos[os].find((x) => x.win === twins[plain]);
-  if (twin) return say(parts, `${twin.d}.`, 'It is not on the list, but it works.');
-  if (os === 'mac' && system.includes(sig(m, c))) return say(parts, 'macOS keeps this one for itself.');
-  if (quiet.includes(plain)) return say(parts, 'This one is not on the list.');
+  if (twin) return say(parts, dot(t(twin.d)), t('It is not on the list, but it works.'));
+  if (os === 'mac' && system.includes(sig(m, c))) return say(parts, t('macOS keeps this one for itself.'));
+  if (quiet.includes(plain)) return say(parts, t('This one is not on the list.'));
   const others = combos[os].filter((x) => x.code === c);
-  if (others.length) return say(parts, m.length ? 'Nothing with these.' : 'Nothing alone.', others.slice(0, 3).map((x) => `${x.parts.join(glue())}: ${x.d}`).join('. ') + '.', true);
-  if (!m.length) return say(parts, (os === 'windows' && mine[c]) || 'No shortcut on this key.');
-  say(parts, 'No shortcut here.', 'If you have an idea for one, write it down on GitHub.');
+  if (others.length) return say(parts, m.length ? t('Nothing with these.') : t('Nothing alone.'), join(...others.slice(0, 3).map((x) => dot(`${x.parts.join(glue())}: ${t(x.d)}`))), true);
+  if (!m.length) return say(parts, os === 'windows' && mine[c] ? t(mine[c]) : t('No shortcut on this key.'));
+  say(parts, t('No shortcut here.'), t('If you have an idea for one, write it down on GitHub.'));
 }
 const sink = (c: string, ms = 0) => { sunk.add(c); draw(); if (ms) setTimeout(() => { sunk.delete(c); draw(); }, ms); };
 
@@ -135,7 +136,7 @@ addEventListener('keydown', (e) => {
   if (e.repeat) return;
   if (c === 'Escape') {
     const was = !!drill; stop(); pin(false); box.blur(); sink(c, 200);
-    if (!was) say([legend(c)], 'Close a panel or a dialog.', 'And your keys are the browser’s again.');
+    if (!was) say([legend(c)], t('Close a panel or a dialog.'), t('And your keys are the browser’s again.'));
     return;
   }
   if (!known.test(c)) return;
@@ -165,7 +166,7 @@ box.addEventListener('click', (e) => {
 box.addEventListener('pointerover', (e) => {
   if (drill || e.pointerType !== 'mouse') return;
   const i = caps.findIndex((x) => x.e.contains(e.target as Node)), hit = i < 0 ? undefined : find(held(), code(i));
-  if (hit) say([...held().map(nameOf), legend(hit.code)], `${hit.d}.`);
+  if (hit) say([...held().map(nameOf), legend(hit.code)], dot(t(hit.d)));
 });
 box.addEventListener('pointerleave', (e) => { if (!drill && e.pointerType === 'mouse') sayLayer(); });
 
@@ -174,46 +175,46 @@ type Drill = { q: Combo[]; i: number; t0: number; miss: number; wrong: Set<Combo
 let drill: Drill | null = null;
 const PENALTY = 2, store = () => `drill-${os}`;
 const load = () => { try { return parseFloat(localStorage.getItem(store()) ?? '') || 0; } catch { return 0; } };
-const clockOf = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`, time = (s: number) => (s < 60 ? `${s.toFixed(1)} seconds` : clockOf(s));
-const show = (t: string) => clock.replaceChildren(...[...t].map((c) => Object.assign(document.createElement(/\d/.test(c) ? 'i' : 'span'), { textContent: c }))); // digits in cells of one width, so nothing trembles
+const clockOf = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`, time = (s: number) => (s < 60 ? t('{s} seconds', { s: num(s, 1) }) : clockOf(s));
+const show = (digits: string) => clock.replaceChildren(...[...digits].map((c) => Object.assign(document.createElement(/\d/.test(c) ? 'i' : 'span'), { textContent: c }))); // digits in cells of one width, so nothing trembles
 const passed = (d: Drill) => (performance.now() - d.t0) / 1000 + d.miss * PENALTY;
-function intro() { const b = load(); best.textContent = `Ten questions against the clock. A mistake costs two seconds.${b ? ` Your best time is ${time(b)}.` : ''}`; go.textContent = 'Start the drill'; }
+function intro() { const b = load(); best.textContent = join(t('Ten questions against the clock. A mistake costs two seconds.'), b > 0 && t('Your best time is {time}.', { time: time(b) })); go.textContent = t('Start the drill'); }
 function begin() {
   const pool = combos[os].filter((c) => !kept[os].includes(c.win));
   for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
   if (drill) clearInterval(drill.tick);
   const d: Drill = { q: pool.slice(0, 10), i: 0, t0: performance.now(), miss: 0, wrong: new Set(), shown: false, right: false, tick: window.setInterval(() => { show(clockOf(passed(d))); }, 100) };
-  drill = d; show('0:00.0'); aux.hidden = false; go.textContent = 'Start again'; top.classList.add('asking');
+  drill = d; show('0:00.0'); aux.hidden = false; go.textContent = t('Start again'); top.classList.add('asking');
   const r = read.getBoundingClientRect(), head = document.querySelector<HTMLElement>('.head')?.offsetHeight ?? 0;
   if (r.top < head || box.getBoundingClientRect().bottom > innerHeight) scrollTo({ top: scrollY + r.top - head - 8 });
   box.focus({ preventScroll: true }); pin(true); ask();
 }
 function ask() { const d = drill!; rest = false; latch.clear(); d.shown = d.right = false; hint.disabled = false; draw(); put(); }
 function put(note = '') {
-  const d = drill!; say([], d.q[d.i].d, note);
-  const n = document.createElement('b'); n.className = 'kb-n'; n.textContent = `${d.i + 1} of ${d.q.length}`; comboAt.append(n);
+  const d = drill!; say([], t(d.q[d.i].d), note);
+  const n = document.createElement('b'); n.className = 'kb-n'; n.textContent = t('{n} of {all}', { n: d.i + 1, all: d.q.length }); comboAt.append(n);
 }
 function judge(hit: Combo | undefined, m: Mod[], c: string, parts: string[]) {
   const d = drill!; if (d.right) return;
   const q = d.q[d.i];
   if (hit === q || twins[sig(m, c).replace('Meta', 'Control')] === q.win) {
-    d.right = true; draw(); say(q.parts, q.d);
+    d.right = true; draw(); say(q.parts, t(q.d));
     setTimeout(() => { if (drill !== d) return; if (++d.i < d.q.length) ask(); else done(d); }, 420);
     return;
   }
   d.miss++; d.wrong.add(q); latch.clear(); draw();
-  put(`${parts.join(glue())} ${hit ? `is “${hit.d}”` : 'is not on the list'}.`);
+  const pressed = parts.join(glue()); put(hit ? t('{keys} is “{what}”.', { keys: pressed, what: t(hit.d) }) : t('{keys} is not on the list.', { keys: pressed }));
 }
-hint.addEventListener('click', () => { const d = drill; if (!d || d.shown || d.right) return; d.shown = true; d.miss++; d.wrong.add(d.q[d.i]); hint.disabled = true; draw(); put('Like this. Now you.'); box.focus({ preventScroll: true }); });
+hint.addEventListener('click', () => { const d = drill; if (!d || d.shown || d.right) return; d.shown = true; d.miss++; d.wrong.add(d.q[d.i]); hint.disabled = true; draw(); put(t('Like this. Now you.')); box.focus({ preventScroll: true }); });
 function done(d: Drill) {
   const s = passed(d), b = load(), record = !b || s < b;
   end();
   if (record) try { localStorage.setItem(store(), s.toFixed(1)); } catch { /* a private window keeps nothing */ }
-  const word = s < 15 ? 'You did not need this page.' : s < 30 ? 'Faster than any menu.' : s < 60 ? 'The mouse is getting worried.' : s < 120 ? 'A close race with the menu.' : 'The menu would have won.';
-  say([], `${time(s)}. ${word}`, d.miss ? `${d.miss} ${d.miss === 1 ? 'mistake' : 'mistakes'}, ${d.miss * PENALTY} seconds of it.` : 'No mistakes.');
-  best.textContent = !b ? 'That is the time to beat.' : record ? `A new best. It was ${time(b)}.` : `Your best is still ${time(b)}.`;
-  if (d.wrong.size) { best.append(' Look at these again: '); [...d.wrong].slice(0, 4).forEach((c, i) => { if (i) best.append(', '); best.append(Object.assign(document.createElement('kbd'), { textContent: c.parts.join(glue()) }), ` ${c.d}`); }); best.append('.'); }
-  go.textContent = 'Once more';
+  const word = s < 15 ? t('You did not need this page.') : s < 30 ? t('Faster than any menu.') : s < 60 ? t('The mouse is getting worried.') : s < 120 ? t('A close race with the menu.') : t('The menu would have won.');
+  say([], join(dot(time(s)), word), d.miss ? t('{n} mistake, {s} seconds of it. | {n} mistakes, {s} seconds of it.', { n: d.miss, s: d.miss * PENALTY }) : t('No mistakes.'));
+  best.textContent = !b ? t('That is the time to beat.') : record ? t('A new best. It was {time}.', { time: time(b) }) : t('Your best is still {time}.', { time: time(b) });
+  if (d.wrong.size) { best.append(` ${t('Look at these again:')} `); [...d.wrong].slice(0, 4).forEach((c, i) => { if (i) best.append(', '); best.append(Object.assign(document.createElement('kbd'), { textContent: c.parts.join(glue()) }), ` ${t(c.d)}`); }); best.append(dot()); }
+  go.textContent = t('Once more');
 }
 function end() { if (!drill) return; clearInterval(drill.tick); drill = null; aux.hidden = true; top.classList.remove('asking'); latch.clear(); draw(); owner(); }
 function stop() { if (!drill) return; end(); intro(); sayLayer(); }

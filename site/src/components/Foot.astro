@@ -1,4 +1,5 @@
 ---
+import Langs from './Langs.astro';
 import { wordmark } from '../data/letters';
 import { sheets, site } from '../data/site';
 const path = Astro.url.pathname;
@@ -16,6 +17,7 @@ const path = Astro.url.pathname;
         <li><a href={site.links.changelog}>Every change</a></li>
         <li><a href={site.links.licence}>GPL-3.0-or-later</a></li>
       </ul>
+      <Langs />
       <p class="note" data-live id="sign-note">The bolt holds the name together. <br />Pull it out if you don’t believe it.</p>
     </div>
   </div>

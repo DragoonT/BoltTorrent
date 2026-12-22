@@ -109,7 +109,7 @@ html:not(.js) .fx-bar { display: none; }
 .js .fx-group li.has:hover, .fx-group li.on { background: var(--lift); }
 .fx-group .t { text-wrap: pretty; line-height: 1.42; }
 .refs { display: flex; flex-direction: column; align-items: flex-end; gap: .3rem; }
-.ref { padding: .06rem .5rem .14rem; border: 1px solid var(--line); border-radius: var(--rr); font-size: .9375rem; line-height: 1.3; color: var(--grey); transition: background-color .12s, color .12s; }
+.ref { padding: .06rem .5rem .14rem; border: 1px solid var(--line); border-radius: var(--rr); font-size: .9375rem; line-height: 1.3; white-space: nowrap; color: var(--grey); transition: background-color .12s, color .12s; }
 li.has:hover .ref { color: var(--ink); } .ref:hover { border-color: var(--ink); }
 .ref.on { background: var(--lemon); color: var(--on-lemon) !important; border-color: var(--lemon); }
 .see { font-size: .9375rem; line-height: 1.3; white-space: nowrap; padding: .06rem .4rem .14rem 0; }

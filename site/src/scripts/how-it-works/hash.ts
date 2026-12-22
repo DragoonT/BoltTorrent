@@ -1,4 +1,5 @@
 // A line of text stands for a piece. One other letter, and the hash has nothing in common with the one before.
+import { t } from '../../i18n/t';
 import { $ } from '../util';
 export async function hashLine(root: HTMLElement) {
   if (!crypto?.subtle) return; // only a page served safely may count hashes: without them the box stays away
@@ -10,6 +11,6 @@ export async function hashLine(root: HTMLElement) {
     const mine = ++turn, h = await count(input.value); if (mine !== turn) return;
     code.replaceChildren(); let other = 0;
     for (let i = 0; i < h.length; i++) { const same = h[i] === first[i]; if (!same) other++; const last = code.lastChild; if (same && last?.nodeName === '#text') last.textContent += h[i]; else if (same) code.append(h[i]); else if (last?.nodeName === 'B') last.textContent += h[i]; else { const b = document.createElement('b'); b.textContent = h[i]; code.append(b); } }
-    said.textContent = input.value === text ? 'This is its hash, SHA-256.' : `${other} of the 64 digits are different now. BoltTorrent would throw this piece away.`;
+    said.textContent = input.value === text ? t('This is its hash, SHA-256.') : t('{n} of the 64 digits are different now. BoltTorrent would throw this piece away.', { n: other });
   });
 }

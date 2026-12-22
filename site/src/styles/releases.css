@@ -139,7 +139,7 @@ html:not(.js) .rel-at { display: none; } html:not(.js) .rel-strip { position: st
   .rel-words { padding: 1.5rem var(--m) 0; }
   .rel-ask { grid-template-columns: 1fr; margin-top: 1rem; gap: 1.25rem; }
   .rel-now { padding: 0; } .rel-now .lead { font-size: 1.125rem; } .rel-now p + p { margin-top: .5rem; }
-  .rel-have { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 1rem; } .rel-have label { margin: 0; } .rel-have select { width: 7.5rem; min-height: 2.75rem; } .rel-have .note { grid-column: 1 / -1; max-width: none; margin-top: .4rem; }
+  .rel-have { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 1rem; } .rel-have label { margin: 0; } .rel-have select { width: 9rem; min-height: 2.75rem; } .rel-have .note { grid-column: 1 / -1; max-width: none; margin-top: .4rem; }
   .rel-read { left: var(--m); right: var(--m); top: 8.25rem; width: auto; } .rel-what { font-size: 1.25rem; }
   .rel-strip .cols { grid-template-columns: minmax(0, 1fr); padding-block: .25rem .4rem; } .rel-step { display: none; } .rel-strip nav { grid-column: 1; }
   .rel-strip a { padding: 0; align-items: center; } .rel-strip b { font-size: 1.0625rem; } .rel-strip span { font-size: .8125rem; } .rel-strip a i { display: none; } .rel-strip small { display: none; }

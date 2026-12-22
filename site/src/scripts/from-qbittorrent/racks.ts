@@ -2,6 +2,7 @@
 // same place on the right. The left one is never moved: it is only read.
 import { ISO, box, draw, el, line, poly, proj } from '../../draw/iso';
 import { Glide, clamp, mover, narrow, onScreen, unit, wake } from '../util';
+import { dot, join, num, t } from '../../i18n/t';
 import type { Row } from '../../data/from-qbittorrent';
 
 const C = ISO.a[0], S = 0.5, face = `${C} ${S} 0 1`, floor = `${C} ${S} ${-C} ${S}`;
@@ -9,7 +10,7 @@ type Thing = 'sent' | 'folder' | 'trackers' | 'category' | 'tags' | 'limits';
 type Label = { g: SVGGElement; name: SVGTextElement; value: SVGTextElement; block: SVGRectElement };
 
 export function racks(root: HTMLElement, rows: Row[], on: (what: 'moved' | 'here' | 'landed', row: Row) => void) {
-  const svg = el('svg', { class: 'd fq-svg', role: 'group', 'aria-label': 'Two lists. A row of qBittorrent’s, on the left, can be brought over to BoltTorrent’s, on the right' });
+  const svg = el('svg', { class: 'd fq-svg', role: 'group', 'aria-label': t('Two lists. A row of qBittorrent’s, on the left, can be brought over to BoltTorrent’s, on the right') });
   root.append(svg);
   const n = rows.length, defs = el('defs', {}, svg), g = el('g', {}, svg);
   let L = 400, G = 112, D = 24, H = 36, F = 18, k = 1, P = 10, X = 0, Y = 0, thing: Thing = 'sent', running = false;
@@ -29,7 +30,7 @@ export function racks(root: HTMLElement, rows: Row[], on: (what: 'moved' | 'here
   type R = (typeof all)[number];
   const names = ['qBittorrent', 'BoltTorrent'].map((t) => { const e = el('text', { class: 'fq-name' }, g); e.textContent = t; return e; });
 
-  const value = (r: R, sent: number) => (thing === 'sent' ? (narrow.matches ? (sent / r.row.size).toFixed(2) : `${sent.toFixed(2)} GB, ${(sent / r.row.size).toFixed(2)}`) : r.row[thing]);
+  const value = (r: R, sent: number) => (thing === 'sent' ? (narrow.matches ? num(sent / r.row.size, 2) : t('{sent} GB, {ratio}', { sent: num(sent, 2), ratio: num(sent / r.row.size, 2) })) : t(r.row[thing]));
   function write(t: Label, r: R, sent: number) {
     t.name.textContent = r.row.name; t.value.textContent = value(r, sent);
     const w = t.value.getComputedTextLength(), e = 14, p = 7;
@@ -39,7 +40,7 @@ export function racks(root: HTMLElement, rows: Row[], on: (what: 'moved' | 'here
     const bh = F * 1.42; t.block.setAttribute('x', String(L - e - p * 2 - w)); t.block.setAttribute('y', String((H - bh) / 2)); t.block.setAttribute('width', String(w + p * 2)); t.block.setAttribute('height', String(bh));
   }
   /** What a screen reader says of a row: its words on the strip, and what can be done. */
-  const tell = (r: R) => r.left.setAttribute('aria-label', `${r.row.name} ${value(r, r.row.sent)}. ${r.over ? 'It came over' : 'Bring it over'}`);
+  const tell = (r: R) => r.left.setAttribute('aria-label', join(dot(`${r.row.name} ${value(r, r.row.sent)}`), r.over ? t('It came over') : t('Bring it over')));
   const shape = (a0: number, a1: number, z: number) => box(a0, z * D, P + z * H, a1, (z + 1) * D, P + (z + 1) * H);
   const faceAt = (a: number, z: number) => { const [x, y] = proj([a, z * D, P + (z + 1) * H]); return `matrix(${face} ${x.toFixed(2)} ${y.toFixed(2)})`; };
   function put(r: R) {

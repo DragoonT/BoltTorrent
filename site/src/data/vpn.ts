@@ -1,5 +1,7 @@
 // The sheet "VPN seeding". Every line is stated in the README or read in the source: crates/bolttorrent_core
 // (engine.rs, adapter.rs) and the settings of the window (views/settings/network.rs).
+import { w } from '../i18n/t';
+
 export const GONE = 2.4, LOOK = 3, BACK = 5.6, AGAIN = 6, LONG = 8; // seconds of the example
 export type Moment = { at: number; t: string; d: string };
 export const moments: Moment[] = [
@@ -9,10 +11,10 @@ export const moments: Moment[] = [
   { at: AGAIN, t: 'It is back', d: 'The next look finds the adapter and starts with your list again, on the same port if that is still free. The files need no full check. If the start fails, it tries again after five seconds.' },
 ];
 export const lanes = [
-  { id: 'adapter', t: 'VPN adapter', say: (s: number) => (s >= GONE && s < BACK ? 'gone' : 'there') },
-  { id: 'seeding', t: 'Seeding through it', say: (s: number) => (s < GONE ? 'going out' : s < LOOK ? 'nothing gets out' : s < AGAIN ? 'stopped' : s < 6.5 ? 'starting' : 'going out') },
-  { id: 'announces', t: 'Announces', say: (s: number) => (s < GONE ? 'as usual' : s < AGAIN ? 'none' : s < 6.3 ? 'none yet' : 'as usual') },
-  { id: 'downloads', t: 'Downloads', say: () => 'going on' },
+  { id: 'adapter', t: w('VPN adapter'), say: (s: number) => (s >= GONE && s < BACK ? w('gone') : w('there')) },
+  { id: 'seeding', t: w('Seeding through it'), say: (s: number) => (s < GONE ? w('going out') : s < LOOK ? w('nothing gets out') : s < AGAIN ? w('stopped') : s < 6.5 ? w('starting') : w('going out')) },
+  { id: 'announces', t: w('Announces'), say: (s: number) => (s < GONE ? w('as usual') : s < AGAIN ? w('none') : s < 6.3 ? w('none yet') : w('as usual')) },
+  { id: 'downloads', t: w('Downloads'), say: () => w('going on') },
 ];
 export const networks = {
   head: ['', 'Regular network', 'Through the VPN'],

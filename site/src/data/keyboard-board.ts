@@ -1,4 +1,5 @@
 // The drawn keyboard of the Keyboard sheet: where each key lies, and which shortcuts of keys.ts use it on which system.
+import { w } from '../i18n/t';
 import { keyGroups, macKey } from './keys';
 
 export type Os = 'windows' | 'mac';
@@ -39,13 +40,13 @@ export const keys = out;
 
 /** The short word a key shows while its modifiers are held. */
 const words: Record<string, string> = {
-  'Ctrl+P': 'Palette', 'Ctrl+1': 'Torrents', 'Ctrl+2': 'Statistics', 'Ctrl+F': 'Filter', 'Ctrl+K': 'Search', 'Ctrl+R': 'RSS', 'Ctrl+L': 'App log', 'Ctrl+Shift+E': 'Journal', 'Ctrl+,': 'Settings', 'Ctrl+Shift+M': 'Mini', 'Ctrl+Alt+L': 'Lock', Esc: 'Close',
-  'Ctrl+O': 'Add', 'Ctrl+V': 'Paste', 'Ctrl+Shift+O': 'Add links', 'Ctrl+Shift+N': 'Create',
-  '↑': 'Previous', '↓': 'Next', Home: 'First', End: 'Last', Enter: 'Open the details', 'Shift+↓': 'Select', 'Ctrl+A': 'All', 'Ctrl+Shift+A': 'Invert', 'Shift+F10': 'Menu',
-  Space: 'Pause or resume', Del: 'Remove', 'Alt+Enter': 'Category, tags, limits', F2: 'Rename', 'Ctrl+Shift+F': 'Force', 'Ctrl+Shift+R': 'Check', 'Ctrl+Shift+U': 'Announce', 'Ctrl+Alt+P': 'Pause all', 'Ctrl+Alt+R': 'Resume all',
-  'Ctrl+E': 'Folder', 'Ctrl+C': 'Name', 'Ctrl+Shift+C': 'Magnet', 'Ctrl+S': 'Save',
-  'Alt+↑': 'Up', 'Alt+↓': 'Down', 'Alt+Home': 'To the top', 'Alt+End': 'To the end',
-  'Ctrl+H': 'Chart', 'Ctrl+Shift+Q': 'Quiet', 'Ctrl+Shift+T': 'Theme', 'Ctrl+J': 'Details', 'Ctrl+Shift+J': 'Layout', '←': 'Earlier', '→': 'Later', 'Shift+←': 'Select time',
+  'Ctrl+P': w('Palette'), 'Ctrl+1': w('Torrents'), 'Ctrl+2': w('Statistics'), 'Ctrl+F': w('Filter'), 'Ctrl+K': w('Search'), 'Ctrl+R': w('RSS'), 'Ctrl+L': w('App log'), 'Ctrl+Shift+E': w('Journal'), 'Ctrl+,': w('Settings'), 'Ctrl+Shift+M': w('Mini'), 'Ctrl+Alt+L': w('Lock'), Esc: w('Close'),
+  'Ctrl+O': w('Add'), 'Ctrl+V': w('Paste'), 'Ctrl+Shift+O': w('Add links'), 'Ctrl+Shift+N': w('Create'),
+  '↑': w('Previous'), '↓': w('Next'), Home: w('First'), End: w('Last'), Enter: w('Open the details'), 'Shift+↓': w('Select'), 'Ctrl+A': w('All'), 'Ctrl+Shift+A': w('Invert'), 'Shift+F10': w('Menu'),
+  Space: w('Pause or resume'), Del: w('Remove'), 'Alt+Enter': w('Category, tags, limits'), F2: w('Rename'), 'Ctrl+Shift+F': w('Force'), 'Ctrl+Shift+R': w('Check'), 'Ctrl+Shift+U': w('Announce'), 'Ctrl+Alt+P': w('Pause all'), 'Ctrl+Alt+R': w('Resume all'),
+  'Ctrl+E': w('Folder'), 'Ctrl+C': w('Name'), 'Ctrl+Shift+C': w('Magnet'), 'Ctrl+S': w('Save'),
+  'Alt+↑': w('Up'), 'Alt+↓': w('Down'), 'Alt+Home': w('To the top'), 'Alt+End': w('To the end'),
+  'Ctrl+H': w('Chart'), 'Ctrl+Shift+Q': w('Quiet'), 'Ctrl+Shift+T': w('Theme'), 'Ctrl+J': w('Details'), 'Ctrl+Shift+J': w('Layout'), '←': w('Earlier'), '→': w('Later'), 'Shift+←': w('Select time'),
 };
 const codes: Record<string, string> = { ',': 'Comma', '↑': 'ArrowUp', '↓': 'ArrowDown', '←': 'ArrowLeft', '→': 'ArrowRight', '↩': 'Enter', '⌫': 'Backspace', Del: 'Delete', Esc: 'Escape' };
 const codeOf = (k: string) => codes[k] ?? (/^[A-Z]$/.test(k) ? `Key${k}` : /^\d$/.test(k) ? `Digit${k}` : k);

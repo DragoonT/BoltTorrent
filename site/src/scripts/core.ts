@@ -1,7 +1,9 @@
 // On every sheet: the negative print, the finder, the marker, and the bolt of the name at the foot.
 import type { Entry } from '../data/find';
+import { lang, more, t } from '../i18n/t';
 import './read';
-import { $, $$, copy, onMac, still } from './util';
+import { begins, fold, known, opens, letter, split } from './search';
+import { $, $$, copy, latin, onMac, still } from './util';
 
 const root = document.documentElement;
 const typing = (e: KeyboardEvent) => (e.target as Element)?.closest?.('input, textarea, select, [contenteditable]') || e.ctrlKey || e.metaKey || e.altKey;
@@ -25,38 +27,39 @@ tool('night').addEventListener('click', () => {
   if (!document.startViewTransition || still.matches) return night();
   const r = tool('night').getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2, far = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
   root.classList.add('turning');
-  const t = document.startViewTransition(() => night());
-  t.ready.then(() => root.animate({ clipPath: [`circle(0 at ${x}px ${y}px)`, `circle(${far}px at ${x}px ${y}px)`] }, { duration: 420, easing: 'cubic-bezier(.3,0,.1,1)', pseudoElement: '::view-transition-new(root)' })).catch(() => {});
-  t.finished.finally(() => root.classList.remove('turning'));
+  const turned = document.startViewTransition(() => night());
+  turned.ready.then(() => root.animate({ clipPath: [`circle(0 at ${x}px ${y}px)`, `circle(${far}px at ${x}px ${y}px)`] }, { duration: 420, easing: 'cubic-bezier(.3,0,.1,1)', pseudoElement: '::view-transition-new(root)' })).catch(() => {});
+  turned.finished.finally(() => root.classList.remove('turning'));
 });
 
 /* The finder */
 const find = $<HTMLDialogElement>('#find'), ask = $<HTMLInputElement>('input', find), list = $('#find-list');
-let all: Entry[] | null = null, shown: HTMLElement[] = [], at = 0;
+let all: Entry[] | null = null, folded: { name: string; more: string }[] | null = null, shown: HTMLElement[] = [], at = 0;
 async function openFind(words = '') {
-  all ??= (await import('../data/find')).entries(onMac);
+  if (!all) { const [finder] = await Promise.all([import('../data/find'), more()]); all ??= finder.entries(onMac); }
   ask.value = words; look();
   if (!find.open) find.showModal();
   ask.focus();
 }
 function look() {
-  const words = ask.value.toLowerCase().split(/\s+/).filter(Boolean);
-  const score = (e: Entry) => {
-    const t = e.t.toLowerCase(), more = `${e.note ?? ''} ${e.more ?? ''}`.toLowerCase();
+  folded ??= all!.map((e) => ({ name: fold(e.t), more: fold(`${e.note ?? ''} ${e.more ?? ''}`) }));
+  const words = split(ask.value).map((w) => known(w, (x, cut) => folded!.some((f) => [f.name, f.more].some((text) => (cut ? opens(text, x) : text.includes(x))))));
+  const score = (k: number) => {
+    const { name, more } = folded![k];
     let s = 0;
-    for (const w of words) { const i = t.indexOf(w); if (i === 0) s += 5; else if (i > 0) s += /\W/.test(t[i - 1]) ? 3 : 1; else if (more.includes(w)) s += 0.5; else return 0; }
+    for (const w of words) { const i = name.indexOf(w); if (i === 0) s += 5; else if (i > 0) s += begins(name, i) ? 3 : 1; else if (more.includes(w)) s += 0.5; else return 0; }
     return s;
   };
-  const hits = words.length ? all!.map((e, i) => ({ e, i, s: score(e) })).filter((h) => h.s > 0).sort((p, q) => q.s - p.s || p.i - q.i).slice(0, 40).map((h) => h.e) : all!.filter((e) => e.group === 'Sheets' || e.group === 'Do');
+  const hits = words.length ? all!.map((e, i) => ({ e, i, s: score(i) })).filter((h) => h.s > 0).sort((p, q) => q.s - p.s || p.i - q.i).slice(0, 40).map((h) => h.e) : all!.filter((e) => e.group === 'Sheets' || e.group === 'Do');
   const by = new Map<string, Entry[]>();
   for (const h of hits) by.set(h.group, [...(by.get(h.group) ?? []), h]);
   list.replaceChildren(); shown = [];
   for (const [group, es] of by) {
-    const h = document.createElement('h3'); h.textContent = group; list.append(h);
+    const h = document.createElement('h3'); h.textContent = t(group); list.append(h);
     for (const e of es.slice(0, words.length ? 7 : 20)) {
       const row = document.createElement(e.href ? 'a' : 'button'); row.setAttribute('role', 'option'); row.tabIndex = -1; row.id = `find-${shown.length}`;
       if (e.href) (row as HTMLAnchorElement).href = e.href; else (row as HTMLButtonElement).type = 'button';
-      const t = document.createElement('span'); t.textContent = e.t; row.append(t);
+      const name = document.createElement('span'); name.textContent = e.t; row.append(name);
       if (e.note) { const n = document.createElement('small'); n.textContent = e.note; row.append(n); }
       const k = shown.length;
       row.addEventListener('pointermove', () => point(k, false));
@@ -64,7 +67,7 @@ function look() {
       list.append(row); shown.push(row);
     }
   }
-  if (!hits.length) { const p = document.createElement('p'); p.className = 'find-none'; p.textContent = 'Nothing on this site has these words. Try fewer of them, or ask on GitHub.'; list.append(p); }
+  if (!hits.length) { const p = document.createElement('p'); p.className = 'find-none'; p.textContent = t('Nothing on this site has these words. Try fewer of them, or ask on GitHub.'); list.append(p); }
   at = -1; point(0); list.scrollTop = 0;
 }
 function point(k: number, scroll = true) {
@@ -118,38 +121,39 @@ function place(node: Node, off: number, nodes: Text[]) { // letters before this 
   return i;
 }
 const BLOCK = 'p, li, h1, h2, h3, h4, dt, dd, td, th, summary, figcaption, label';
+const inWord = (c: string) => c === '_' || letter.test(c), whole = lang !== 'zh'; // no spaces, no whole words
 function markSelection() {
   const sel = getSelection();
   if (!sel || sel.isCollapsed || !main.contains(sel.anchorNode)) return false;
   const r = sel.getRangeAt(0), nodes = texts(), from = place(r.startContainer, r.startOffset, nodes), to = place(r.endContainer, r.endOffset, nodes);
   // one stroke for each paragraph it went through
-  const strokes: { b: Element; s: number; e: number }[] = []; let i = 0, whole = '';
+  const strokes: { b: Element; s: number; e: number }[] = []; let i = 0, all = '';
   for (const n of nodes) {
-    const s = Math.max(from, i), e = Math.min(to, i + n.length), b = n.parentElement!.closest(BLOCK); i += n.length; whole += n.data;
+    const s = Math.max(from, i), e = Math.min(to, i + n.length), b = n.parentElement!.closest(BLOCK); i += n.length; all += n.data;
     if (s >= e || !b || !b.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
     const last = strokes[strokes.length - 1];
     if (last?.b === b) last.e = e; else strokes.push({ b, s, e });
   }
-  const path = location.pathname; let all = marks, some = false;
+  const path = location.pathname; let kept = marks, some = false;
   for (let { s, e } of strokes) {
-    while (s < e && /\s/.test(whole[s])) s++;
-    while (e > s && /\s/.test(whole[e - 1])) e--;
+    while (s < e && /\s/.test(all[s])) s++;
+    while (e > s && /\s/.test(all[e - 1])) e--;
     if (e <= s) continue;
-    while (s > 0 && /\w/.test(whole[s - 1]) && /\w/.test(whole[s])) s--; // whole words
-    while (e < whole.length && /\w/.test(whole[e]) && /\w/.test(whole[e - 1])) e++;
-    const over = all.filter((m) => m.path === path && m.s < e && m.e > s);
+    while (whole && s > 0 && inWord(all[s - 1]) && inWord(all[s])) s--;
+    while (whole && e < all.length && inWord(all[e]) && inWord(all[e - 1])) e++;
+    const over = kept.filter((m) => m.path === path && m.s < e && m.e > s);
     for (const m of over) { s = Math.min(s, m.s); e = Math.max(e, m.e); } // two strokes over each other are one
-    all = [...all.filter((m) => !over.includes(m)), { path, s, e, q: whole.slice(s, e) }]; some = true;
+    kept = [...kept.filter((m) => !over.includes(m)), { path, s, e, q: all.slice(s, e) }]; some = true;
   }
-  sel.removeAllRanges(); if (some) save(all);
+  sel.removeAllRanges(); if (some) save(kept);
   return some;
 }
-const words = () => (marks.length ? `${marks.length} ${marks.length === 1 ? 'mark' : 'marks'}` : 'Drag over any words. They stay marked, also when you come back.');
+const words = () => (marks.length ? t('{n} mark | {n} marks', { n: marks.length }) : t('Drag over any words. They stay marked, also when you come back.'));
 function showTip() {
   if (!tip) {
     tip = document.createElement('div'); tip.className = 'tip'; tip.setAttribute('role', 'status'); tip.append(document.createElement('span'));
-    const b = (t: string, f: () => void) => { const x = document.createElement('button'); x.type = 'button'; x.textContent = t; x.addEventListener('click', f); tip!.append(x); return x; };
-    b('Show them', showMarks).className = 'some'; b('Put it back', () => usePen(false)); document.body.append(tip);
+    const b = (name: string, f: () => void) => { const x = document.createElement('button'); x.type = 'button'; x.textContent = name; x.addEventListener('click', f); tip!.append(x); return x; };
+    b(t('Show them'), showMarks).className = 'some'; b(t('Put it back'), () => usePen(false)); document.body.append(tip);
   }
   tip.firstElementChild!.textContent = words(); $('.some', tip).hidden = !marks.length;
 }
@@ -158,16 +162,16 @@ function usePen(on = !pen) {
   if (on) { getSelection()?.removeAllRanges(); showTip(); } else { tip?.remove(); tip = null; }
 }
 function showMarks() {
-  const d = document.createElement('dialog'); d.className = 'find'; d.setAttribute('aria-label', 'Your marks');
-  d.innerHTML = '<div class="find-top"><h2 style="flex:1;font-size:1.5rem;line-height:3.75rem;letter-spacing:-.014em"></h2><button type="button" class="more" data-copy>Copy all</button><button type="button" class="more" data-wipe>Wipe them off</button><button type="button" class="more" data-close>Close</button></div><div class="find-list"></div>';
+  const d = document.createElement('dialog'); d.className = 'find'; d.setAttribute('aria-label', t('Your marks'));
+  d.innerHTML = `<div class="find-top"><h2 style="flex:1;font-size:1.5rem;line-height:3.75rem;letter-spacing:-.014em"></h2><button type="button" class="more" data-copy>${t('Copy all')}</button><button type="button" class="more" data-wipe>${t('Wipe them off')}</button><button type="button" class="more" data-close>${t('Close')}</button></div><div class="find-list"></div>`;
   const box = $('.find-list', d), title = $('h2', d);
   const fill = () => {
-    title.textContent = marks.length ? 'What you marked' : 'Nothing is marked yet'; box.replaceChildren();
+    title.textContent = marks.length ? t('What you marked') : t('Nothing is marked yet'); box.replaceChildren();
     $$('[data-copy], [data-wipe]', d).forEach((b) => { b.hidden = !marks.length; });
     for (const m of marks) { const a = document.createElement('a'); a.href = `${m.path}#marked-${m.s}`; a.innerHTML = '<span></span><small></small>'; a.children[0].textContent = m.q.replace(/\s+/g, ' '); a.children[1].textContent = m.path; a.addEventListener('click', () => { d.close(); if (m.path === location.pathname) setTimeout(toMark); }); box.append(a); }
-    if (!marks.length) box.innerHTML = '<p class="find-none">Pick up the marker at the top right and drag over any words.</p>';
+    if (!marks.length) box.innerHTML = `<p class="find-none">${t('Pick up the marker at the top right and drag over any words.')}</p>`;
   };
-  $('[data-copy]', d).addEventListener('click', (e) => { copy(marks.map((m) => m.q.replace(/\s+/g, ' ')).join('\n\n')); (e.target as HTMLElement).textContent = 'Copied'; });
+  $('[data-copy]', d).addEventListener('click', (e) => { copy(marks.map((m) => m.q.replace(/\s+/g, ' ')).join('\n\n')); (e.target as HTMLElement).textContent = t('Copied'); });
   $('[data-wipe]', d).addEventListener('click', () => { save([]); fill(); if (pen) showTip(); });
   $('[data-close]', d).addEventListener('click', () => d.close());
   d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
@@ -200,10 +204,10 @@ const acts: Record<string, () => void> = { night: () => night(), pen: () => useP
 
 addEventListener('keydown', (e) => {
   if (document.body.dataset.keys === 'taken' || e.defaultPrevented) return;
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openFind(); return; }
+  if ((e.ctrlKey || e.metaKey) && latin(e) === 'k') { e.preventDefault(); openFind(); return; }
   if (e.key === 'Escape' && pen && !document.querySelector('dialog[open]')) usePen(false);
   if (typing(e) || document.querySelector('dialog[open]')) return;
-  if (e.key === '/') { e.preventDefault(); openFind(); } else if (e.key === 'n') tool('night').click(); else if (e.key === 'm' && canMark) usePen();
+  if (e.key === '/') { e.preventDefault(); openFind(); } else if (latin(e) === 'n') tool('night').click(); else if (latin(e) === 'm' && canMark) usePen();
 });
 
 /* The name at the foot. Its bolt holds the letters: without it they lean on each other. */
@@ -211,7 +215,7 @@ const sign = $('#sign'), pull = $<SVGGElement>('.pull', sign), letters = $$<SVGP
 const lean = [[4, 0, 0], [7, 4, 1], [9, 10, 2], [14, 19, 3], [-15, -16, 4], [-10, -9, 3], [-9, -6, 2], [-6, -3, 1], [-7, -2, 1], [-5, 0, 0]]; // turn, sideways, down
 const first = said.innerHTML;
 let out = false, x = 0, y = 0, turn = 0;
-const pose = (t: string) => { pull.style.transition = t; pull.style.transform = `translate(${x}px, ${y}px) rotate(${turn}deg)`; };
+const pose = (how: string) => { pull.style.transition = how; pull.style.transform = `translate(${x}px, ${y}px) rotate(${turn}deg)`; };
 function hold(on: boolean) { // on: the bolt is in
   if (on !== out) return;
   out = !on;
@@ -220,8 +224,8 @@ function hold(on: boolean) { // on: the bolt is in
     l.style.transition = still.matches ? 'none' : on ? `transform .32s ${near * 12}ms cubic-bezier(.3,0,.1,1)` : `transform .5s ${near * 38}ms cubic-bezier(.5,0,.4,1.35)`;
     l.style.transform = on ? '' : `translate(${dx}px, ${dy}px) rotate(${r}deg)`;
   });
-  pull.setAttribute('aria-pressed', String(out)); pull.setAttribute('aria-label', out ? 'Put the bolt back into the name' : 'The bolt of the name. Pull it out');
-  if (out) said.textContent = 'Told you. Drop it back between the letters, or press it.'; else said.innerHTML = first;
+  pull.setAttribute('aria-pressed', String(out)); pull.setAttribute('aria-label', out ? t('Put the bolt back into the name') : t('The bolt of the name. Pull it out'));
+  if (out) said.textContent = t('Told you. Drop it back between the letters, or press it.'); else said.innerHTML = first;
 }
 const home = () => { x = y = turn = 0; pose(still.matches ? 'none' : 'transform .3s cubic-bezier(.3,0,.1,1)'); setTimeout(() => hold(true), still.matches ? 0 : 210); };
 const fall = () => { y = 34; turn = 78; if (Math.abs(x) < 150) x = 0; pose(still.matches ? 'none' : 'transform .42s cubic-bezier(.5,0,.6,1.25)'); };

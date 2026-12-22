@@ -1,6 +1,7 @@
 // /awards/: the cabinet, its covered ones, and the rulers that light up what you would hold.
 import type { AnimationItem } from 'lottie-web';
 import { ahead, ALL, awardOf, deeds, parse, placeOf, refusals, ROPE, round, rulers, SIGN, valueAt, words, type Ruler } from '../data/awards-cabinet';
+import { t } from '../i18n/t';
 import { $, $$, clamp, Glide, mover, onMac, onScreen, run, still, wake } from './util';
 
 /* One film at a time in the whole sheet: a new one takes the place of the last */
@@ -34,8 +35,8 @@ function show(cell: HTMLButtonElement, first = false) {
   if (cell === now && !first) { if (playing?.box !== big) attend(); return; }
   now.ariaSelected = 'false'; now.tabIndex = -1; now = cell; cell.ariaSelected = 'true'; cell.tabIndex = 0;
   const a = awardOf.get(cell.dataset.id ?? ''), covered = !a;
-  name.textContent = a ? a.name : '???';
-  how.textContent = a ? a.how : 'Covered. Number ' + cell.dataset.covered + ' of 19.';
+  name.textContent = a ? t(a.name) : '???';
+  how.textContent = a ? t(a.how) : t('Covered. Number {n} of 19.', { n: cell.dataset.covered! });
   lift.hidden = !covered; big.classList.toggle('covered', covered);
   barrier(); tries.textContent = '';
   const img = $<HTMLImageElement>('img', big); if (!first) { big.classList.remove('live'); $('.moving', big)?.remove(); if (playing?.box === big) { playing.film.destroy(); playing = null; } img.src = `/trophies/${a ? a.id : 'hidden'}.webp`; }
@@ -90,8 +91,8 @@ function barrier() {
   rope.toggleAttribute('hidden', !c || count < ROPE); signs.forEach((s) => s.toggleAttribute('hidden', count < SIGN)); cordon.toggleAttribute('hidden', count < SIGN);
 }
 function refuse() {
-  how.textContent = refusals[count % refusals.length]; count++;
-  tries.textContent = count < 3 ? '' : `Tries ${count}, lifted 0`;
+  how.textContent = t(refusals[count % refusals.length]); count++;
+  tries.textContent = count < 3 ? '' : t('Tries {n}, lifted 0', { n: count });
   barrier();
   if (count === ALL && !still.matches) {
     // all nineteen have seen it
@@ -145,8 +146,8 @@ function rest(box: HTMLElement) { const p = playing; if (p?.box === box) p.film.
 mover((dt) => { const on = shown.step(dt, 0.02), t = String(Math.round(shown.v)); if (t !== last) sum.textContent = last = t; return on; });
 function keep() {
   if (!own) { own = true; mine.hidden = false; }
-  $('[data-mine-count]').textContent = `Yours, ${has.size}`;
-  kept.textContent = 'Kept in this browser, nowhere else.';
+  $('[data-mine-count]').textContent = t('Yours, {n}', { n: has.size });
+  kept.textContent = t('Kept in this browser, nowhere else.');
   clearTimeout(saving); saving = window.setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* the same */ } }, 250);
 }
 const setters: (() => void)[] = [];
@@ -186,7 +187,7 @@ ticksOf.forEach((t) => t.addEventListener('change', () => { state.done = ticksOf
 $('[data-zero]').addEventListener('click', () => { for (const r of rulers) state.v[r.id] = 0; state.done = []; setters.forEach((s) => s()); showDeeds(); judge(true); keep(); });
 $$<HTMLInputElement>('input', mine).forEach((i) => i.addEventListener('change', () => cab.classList.toggle('mine', i.value === 'mine' && i.checked)));
 setters.forEach((s) => s()); showDeeds(); judge(true);
-if (own) { mine.hidden = false; $('[data-mine-count]').textContent = `Yours, ${has.size}`; kept.textContent = 'Kept in this browser, nowhere else.'; }
+if (own) { mine.hidden = false; $('[data-mine-count]').textContent = t('Yours, {n}', { n: has.size }); kept.textContent = t('Kept in this browser, nowhere else.'); }
 
 onScreen($('.aw-shot'), (on) => { if (on) $('.aw-shot').classList.add('lit'); }, '0px 0px -25% 0px');
 if (onMac) $$('.aw-rules [data-key]').forEach((k) => { k.textContent = '⌘' + k.dataset.key; });

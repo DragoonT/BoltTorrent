@@ -160,18 +160,19 @@ const W = 735.93, H = 101.1, ROOM = 82.82; // the name, and the width of the bol
   import { gap } from '../scripts/brand/gap';
   import { sizes } from '../scripts/brand/sizes';
   import { accent } from '../scripts/brand/accent';
+  import { t } from '../i18n/t';
   turn($('#turn')); numbers($('#numbers')); gap($('#gap')); sizes($('#small')); accent();
 
   // Press a colour, and its value is yours
   $$('.b-band').forEach((b) => {
-    const name = $('i', b), was = name.textContent; let t = 0;
-    b.addEventListener('click', () => { copy(b.dataset.copy!); name.textContent = 'Copied'; clearTimeout(t); t = window.setTimeout(() => { name.textContent = was; }, 1600); });
+    const name = $('i', b), was = name.textContent; let wait = 0;
+    b.addEventListener('click', () => { copy(b.dataset.copy!); name.textContent = t('Copied'); clearTimeout(wait); wait = window.setTimeout(() => { name.textContent = was; }, 1600); });
   });
   $$('.b-copy').forEach((b) => {
-    const was = b.textContent; let t = 0;
+    const was = b.textContent; let wait = 0;
     b.addEventListener('click', async () => {
-      try { copy((await (await fetch(b.dataset.svg!)).text()).trim()); b.textContent = 'Copied'; } catch { b.textContent = 'Save it instead'; }
-      clearTimeout(t); t = window.setTimeout(() => { b.textContent = was; }, 1600);
+      try { copy((await (await fetch(b.dataset.svg!)).text()).trim()); b.textContent = t('Copied'); } catch { b.textContent = t('Save it instead'); }
+      clearTimeout(wait); wait = window.setTimeout(() => { b.textContent = was; }, 1600);
     });
   });
 </script>

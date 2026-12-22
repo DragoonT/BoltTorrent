@@ -1,15 +1,17 @@
 // The sheet /from-qbittorrent/. What comes over, what changes on the way and what stays is stated in the README, the CHANGELOG
 // and the import itself (crates/bolttorrent_core, qb_import); names of buttons are the program's own.
 
+import { w } from '../i18n/t';
+
 /** The list in the drawing, an example: the top row first. rate: what one tick adds to "sent"; 0 stands at its limit. */
 export type Row = { name: string; size: number; sent: number; rate: number; folder: string; trackers: string; category: string; tags: string; limits: string };
 export const rows: Row[] = [
-  { name: 'Arch Linux', size: 1.3, sent: 14.6, rate: 0.02, folder: 'D:\\Linux', trackers: '3 trackers', category: 'Linux', tags: 'iso', limits: 'ratio 20' },
-  { name: 'Fedora 43', size: 2.4, sent: 9.84, rate: 0.01, folder: 'D:\\Linux', trackers: '2 trackers', category: 'Linux', tags: 'iso', limits: '30 days' },
-  { name: 'Sintel 4K', size: 4.4, sent: 3.12, rate: 0.03, folder: 'E:\\Films', trackers: '3 trackers', category: 'Video', tags: 'film', limits: '2 MB/s' },
-  { name: 'Big Buck Bunny', size: 0.87, sent: 1.74, rate: 0, folder: 'E:\\Films', trackers: '3 trackers', category: 'Video', tags: 'film', limits: 'ratio 2' },
-  { name: 'Kdenlive lessons', size: 6.2, sent: 0.31, rate: 0.01, folder: 'E:\\Lessons', trackers: '1 tracker', category: 'Video', tags: 'course', limits: 'no limit' },
-  { name: 'Godot demos', size: 1.7, sent: 0.14, rate: 0.02, folder: 'D:\\Code', trackers: '2 trackers', category: 'none', tags: 'code', limits: 'no limit' },
+  { name: 'Arch Linux', size: 1.3, sent: 14.6, rate: 0.02, folder: 'D:\\Linux', trackers: w('3 trackers'), category: w('Linux'), tags: w('iso'), limits: w('ratio 20') },
+  { name: 'Fedora 43', size: 2.4, sent: 9.84, rate: 0.01, folder: 'D:\\Linux', trackers: w('2 trackers'), category: w('Linux'), tags: w('iso'), limits: w('30 days') },
+  { name: 'Sintel 4K', size: 4.4, sent: 3.12, rate: 0.03, folder: 'E:\\Films', trackers: w('3 trackers'), category: w('Video'), tags: w('film'), limits: w('2 MB/s') },
+  { name: 'Big Buck Bunny', size: 0.87, sent: 1.74, rate: 0, folder: 'E:\\Films', trackers: w('3 trackers'), category: w('Video'), tags: w('film'), limits: w('ratio 2') },
+  { name: 'Kdenlive lessons', size: 6.2, sent: 0.31, rate: 0.01, folder: 'E:\\Lessons', trackers: w('1 tracker'), category: w('Video'), tags: w('course'), limits: w('no limit') },
+  { name: 'Godot demos', size: 1.7, sent: 0.14, rate: 0.02, folder: 'D:\\Code', trackers: w('2 trackers'), category: w('none'), tags: w('code'), limits: w('no limit') },
 ];
 export const things = [
   { id: 'sent', t: 'Sent and ratio' }, { id: 'folder', t: 'Folder' }, { id: 'trackers', t: 'Trackers' },
