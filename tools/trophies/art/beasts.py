@@ -519,8 +519,8 @@ def ant(t):
             l.fill(ell(x, y, r, r * 0.62), earth.dark, o=60)
         l.paint(ell(256, 400, 52, 13), (earth.dark, 100, 15), (earth.fill[0], 100, 5), "#3a1a10")
     # It grows as it comes towards us, and lands in front of its hill.
-    hop = t.null("hop", pivot=(250, 462), d=B(lambda f: (come(t, (0, 6), (out, 6), (land, 0), (END, 0))(f), come(t, (0, 4), (out - 2, 4, "out"), (out + 11, -150, "in"), (land, 0), (END, 0))(f)), 2),
-                 s=B(lambda f: (100 * come(t, (0, 0.18), (out, 0.18, "lin"), (land - 2, 0.96), (land, 1), (END, 1))(f),) * 2, 2)) if t.enters else None
+    hop = t.null("hop", pivot=(250, 462), d=B(lambda f: (come(t, (0, 6), (out, 6), (land, 0), (END, 0))(f), come(t, (0, -58), (out - 3, -58, "out"), (out + 11, -170, "in"), (land, 0), (END, 0))(f)), 2),
+                 s=B(lambda f: (100 * come(t, (0, 0.06), (out - 3, 0.06, "lin"), (out + 3, 0.24, "lin"), (land - 2, 0.96), (land, 1), (END, 1))(f),) * 2, 2)) if t.enters else None
     first = out - 3 if t.enters else 0
 
     # ---- the block: far away, falling, caught, heaved up

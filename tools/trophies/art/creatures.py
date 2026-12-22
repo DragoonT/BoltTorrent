@@ -278,14 +278,6 @@ def snail(t):
     if t.enters:
         shade = ground(t, 256, 476, 200, 40)
         shade.tr["o"] = B(lambda f: 100 * smooth((size(f) - 0.4) / 0.6), 6)
-
-        def way(f):
-            """What it leaves behind it: narrow far away, wide near us."""
-            ks = [lerp(0.085, max(size(f), 0.086), (i / 7) ** 1.3) for i in range(8)]
-            side = [(foot_at(k)[0] - 118 * k, foot_at(k)[1] - 5 * k, 1 + 5.4 * k) for k in ks]
-            return join(spline(*[(x - w, y) for x, y, w in side], closed=False), spline(*[(x + w, y + 0.6 * w) for x, y, w in reversed(side)], closed=False))
-        far_trail = t.layer("way", o=K((0, 100), (paces[3], 100), (paces[4] - 2, 0), (END, 0)), ip=8, op=paces[4])
-        far_trail.fill(Morph(once(way), beats(t, (8, 74, 3), rest=60)), lin((60, 262), (60, 470), (0, "#bfe9ff", 0.1), (0.4, "#bfe9ff", 0.6), (1, "#ffffff", 0.9)))
     trail = t.layer("trail", o=K((0, 0), (paces[3], 0), (paces[4] + 6, 100), (END, 100)) if t.enters else 100)
     trail.stroke(spline((34, 468), (130, 472), (240, 469), closed=False), lin((34, 0), (240, 0), (0, "#bfe9ff", 0), (0.5, "#bfe9ff", 0.7), (1, "#ffffff", 0.9)), 9)
 
