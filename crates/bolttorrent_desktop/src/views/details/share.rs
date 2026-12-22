@@ -552,6 +552,8 @@ impl DetailsView {
                 on,
                 p,
             )
+            // Three choices in the narrow column: large letters take some of the air between them.
+            .when(super::pane::text_scale() > 1., |b| b.px(px(6.)))
             .debug_selector(move || {
                 let c = match c {
                     Choice::Global => "general",

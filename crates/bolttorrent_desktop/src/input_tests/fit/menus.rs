@@ -157,6 +157,8 @@ impl Glass {
             faults.retain(|x| !before.texts.iter().any(|t| t.text.as_ref() == x.text));
             // A press may bring another row's details too: they do not scroll under an open menu.
             faults.retain(|x| x.order >= order || x.cut != Some(Cut::Height));
+            // A list that scrolls ends where it ends: a hair of the next line is no text cut off.
+            faults.retain(|x| x.at.h() > 2. || x.cut != Some(Cut::Height));
             let (cut, mut faults): (Vec<_>, Vec<_>) = faults.into_iter().partition(|x| x.cut.is_some());
             faults.extend(self.not_scrolled_away(&f, cut));
             if scenes::ask().is_some() && !faults.is_empty() {

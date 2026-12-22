@@ -12109,7 +12109,7 @@ msgstr "Adapter választása ›"
 #. Russian: отдано всего
 #: crates/bolttorrent_desktop/src/views/hero.rs
 msgid "given away in all"
-msgstr "összesen továbbadva"
+msgstr "összes feltöltés"
 
 #. Russian: Щёлкните — откроется журнал на этом событии
 #: crates/bolttorrent_desktop/src/views/hero.rs

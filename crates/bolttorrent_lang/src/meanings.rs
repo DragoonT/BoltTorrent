@@ -40,7 +40,6 @@ pub const MEANINGS: &[(&str, &str, &str)] = &[
     ("Connected", "На связи", "peers that are connected"),
     ("From", "От кого", "the sender of an e-mail"),
     ("seeding", "раздаются", "of several torrents"),
-    ("downloading", "качают", "of several peers"),
     ("checking", "проверяются", "of several torrents"),
     ("waiting for check", "ждут проверки", "of several torrents"),
     ("waiting to load", "ещё не открыты", "of several torrents"),

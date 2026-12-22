@@ -62,7 +62,7 @@ fn a_file_in_the_users_folder_is_a_language() {
     assert_eq!(add_folder(&dir), (true, vec![]));
     let hu = Lang::parse("HU").expect("hu.po is there");
     assert_eq!((hu.as_str(), hu.name()), ("hu", "Magyar"));
-    assert!(Lang::all().contains(&hu) && !Lang::packed().contains(&hu));
+    assert!(Lang::all().contains(&hu), "in place of the one the program has");
     assert_eq!(Lang::parse("ru"), Some(Lang::Ru), "the languages of the code have no file");
 
     speaking(hu, || {

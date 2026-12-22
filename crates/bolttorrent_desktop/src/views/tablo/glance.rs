@@ -139,9 +139,14 @@ pub fn week(daily: &[DayTotal], today: NaiveDate, up: bool) -> Vec<(NaiveDate, u
         .collect()
 }
 
-/// «вт», "Tu": two letters, the same in every size of the text.
+/// «вт», "Tu": two letters, the same in every size of the text. In Chinese the last sign tells the
+/// day («周四»), and one is as wide as two letters.
 fn letters(date: NaiveDate) -> String {
-    weekday_short(date.weekday().num_days_from_sunday() as usize).chars().take(2).collect()
+    let day = weekday_short(date.weekday().num_days_from_sunday() as usize);
+    match day.chars().next_back().filter(|c| *c >= '\u{2e80}') {
+        Some(sign) => sign.to_string(),
+        None => day.chars().take(2).collect(),
+    }
 }
 
 /// The days as columns with their names under them; each tells its date and what it was. As high
