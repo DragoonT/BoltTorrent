@@ -97,7 +97,22 @@ The window must not be turned while it is measured. A selector has to find somet
 Mechanical and short: things slide on their axis, keys sink, a lever swings, drums turn, the marker runs. 120 to 420 ms; `--snap`; `Glide` and `run` in `src/scripts/util.ts`.
 Nothing loops for decoration and nothing moves before the visitor scrolls, points or presses, except one opening per page at most.
 A running simulation is the visitor's own (they started it), and stops off the screen. The page itself never takes over scrolling.
-`prefers-reduced-motion`: everything stands in its end state, all of the text included. Between sheets the browser's own view transition moves the lemon of the current cell.
+`prefers-reduced-motion`: everything stands in its end state, all of the text included.
+
+What a motion says is the same on every page. `src/styles/motion.css` holds what the pages share, and a new page takes it from there:
+
+- **Another one of the same kind is chosen.** The marker slides from the old place to the new one: `.pair` for a switch, the class `slides` for any other row or list of choices.
+  Between words that stand far apart it runs out of the one and into the other instead.
+- **Something takes the place of something else** (a view, a dialog, the words beside a key, the next steps). The new one is laid on from the top, `wipe` in `util.ts`, 200 to 280 ms.
+  Whatever is large stays whole underneath until it is covered, so there is never an empty frame. A picture is changed only when the new one is ready.
+- **More of the same is shown.** A fold opens to its height: the class `folds` on the list, `unfold` when a script opens it. "Open all" opens at once.
+- **Something comes over the page** (the finder, the languages, a tip). It comes a few pixels from where it was called, and leaves faster than it came.
+- **A value changes.** The bar, the gauge or the block goes to its new size; it does not start from nothing again.
+- **Another sheet.** It comes in from the side on which it lies in the head, and the marker of the head runs to it. A link that is pointed at is drawn ahead, so nothing is waited for.
+  Read whatever the visitor may have changed meanwhile (day or night, the marks) once more on `prerenderingchange`: `late` in `core.ts`.
+
+The openings: the cover is taken apart, the rails of the swarm run in, the piles of the releases grow. The first picture is in the page before the scripts come, in its place and
+size; an opening starts from what stands there. Motion that a script starts must hold when it is pressed ten times in a second.
 
 ## Words
 
