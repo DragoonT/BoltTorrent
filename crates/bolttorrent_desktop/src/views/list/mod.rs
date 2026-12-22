@@ -2828,7 +2828,7 @@ impl Render for ListView {
             )
             .debug_selector(|| "intake-qb-go".into())
             .on_click(move |_, _, cx| model.update(cx, |m, cx| m.open_qb_import(cx)));
-            hints::qb_line(qb, go.into_any_element(), false, &p)
+            hints::qb_line(qb, go.into_any_element(), &self.model, false, &p)
         });
 
         let body: AnyElement = if f.all.is_empty() {

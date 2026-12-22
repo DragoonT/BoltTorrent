@@ -84,6 +84,11 @@ pub(super) struct AlertsPage {
 }
 
 impl AlertsPage {
+    /// The engine answered, one way or the other: the page has the rows it will have.
+    pub(super) fn settled(&self) -> bool {
+        self.failed || (self.alerts.is_some() && self.rss.is_some())
+    }
+
     /// The section opens again: the boxes show the saved values again, without errors.
     pub(super) fn forget(&mut self) {
         self.synced.clear();
@@ -755,7 +760,7 @@ impl SettingsView {
                 L("When a torrent is added", "При добавлении раздачи"),
                 L(
                     "A program and its parameters, such as C:\\Tools\\notify.exe \"%N\". Empty: off.",
-                    "Программа и её параметры, например C:\\Tools\\notify.exe \"%N\". Пусто\u{a0}— выключено",
+                    "Программа и её параметры, например C:\\Tools\\notify.exe \"%N\". Пусто: выключено",
                 ),
                 "\"C:\\Tools\\added.exe\" \"%N\" \"%L\"",
             ),
@@ -764,8 +769,8 @@ impl SettingsView {
                 "set-al-on-done-pick",
                 L("When a download finishes", "При завершении загрузки"),
                 L(
-                    "Such as C:\\Tools\\unpack.cmd \"%F\": %F is the file or the torrent's folder, %D the save folder. Empty: off.",
-                    "Например, C:\\Tools\\unpack.cmd \"%F\": %F\u{a0}— файл или папка раздачи, %D\u{a0}— папка сохранения. Пусто\u{a0}— выключено",
+                    "Such as C:\\Tools\\unpack.cmd \"%F\", where %F is the file or the torrent's folder. Empty: off.",
+                    "Например, C:\\Tools\\unpack.cmd \"%F\", где %F это файл или папка раздачи. Пусто: выключено",
                 ),
                 "\"C:\\Tools\\done.exe\" \"%N\" \"%F\"",
             ),
@@ -789,7 +794,10 @@ impl SettingsView {
         };
         let browse = ui::button(pick_id, None, L("Browse…", "Обзор…"), p)
             .on_click(cx.listener(move |this, _, _, cx| this.pick_program(prog, cx)));
-        let warning = saved.as_deref().and_then(bolttorrent_services::program_warning);
+        // A program that is gone comes first: what it does with its arguments can wait.
+        let gone = saved.as_deref().and_then(|c| self.program_gone(c, cx));
+        let caution = saved.as_deref().and_then(bolttorrent_services::program_warning);
+        let warning = gone.or_else(|| caution.map(str::to_owned));
         ui::Row::new(id, title)
             .hint(hint)
             .error(error)
@@ -890,10 +898,10 @@ impl SettingsView {
             .text_size(theme::fs(12.5))
             .line_height(theme::fs(18.))
             .text_color(p.text_2)
-            .child(L(
+            .child(ui::said(L(
                 "The values also come as BOLTTORRENT_NAME, BOLTTORRENT_FOLDER, BOLTTORRENT_HASH, BOLTTORRENT_CONTENT, BOLTTORRENT_CATEGORY and BOLTTORRENT_TAGS. cmd.exe, PowerShell and other shells are refused as the program: point it at your own .exe, .cmd or .bat. Script hosts (python, wscript, bash, node…) get names and paths only in these variables, never in their arguments, because they can run an argument as code.",
                 "Значения приходят и в\u{a0}переменных BOLTTORRENT_NAME, BOLTTORRENT_FOLDER, BOLTTORRENT_HASH, BOLTTORRENT_CONTENT, BOLTTORRENT_CATEGORY и BOLTTORRENT_TAGS. cmd.exe, PowerShell и другие оболочки программой не принимаются: укажите свой .exe, .cmd или .bat. Интерпретаторы скриптов (python, wscript, bash, node…) получают названия и пути только в\u{a0}этих переменных, не в\u{a0}аргументах: аргумент они могут выполнить как код",
-            ));
+            )));
         ui::Row::new(
             "set-al-params",
             L("Parameters", "Параметры"),
@@ -962,6 +970,20 @@ impl SettingsView {
             window,
             cx,
         );
+        // A Mac asks about sounds in System Settings.
+        let sound = (!cfg!(target_os = "macos")).then(|| {
+            self.alert_switch(
+                "set-al-sound",
+                L("With a sound", "Со\u{a0}звуком"),
+                "",
+                &a,
+                |a| &mut a.sound,
+                Some(a.show),
+                p,
+                window,
+                cx,
+            )
+        });
         let added = self.alert_check(
             "set-al-added",
             L("Torrent added", "Раздача добавлена"),
@@ -1045,6 +1067,7 @@ impl SettingsView {
                 "О чём BoltTorrent сообщает всплывающим окном",
             ))
             .row(show)
+            .rows(sound)
             .row(added)
             .row(done)
             .rows(self.air_on(cx).then_some(adapter))
@@ -1142,8 +1165,8 @@ impl SettingsView {
             "set-al-server",
             L("SMTP server", "SMTP-сервер"),
             tr(
-                format!("Without a port: {port}, the port of this security."),
-                format!("Без порта\u{a0}— {port}, порт этой защиты"),
+                format!("Without a port it is {port}."),
+                format!("Если порт не указан, берётся {port}"),
             ),
             "smtp.example.org:587",
             Some(320.),
@@ -1161,7 +1184,7 @@ impl SettingsView {
         .help(Term::Tls)
         .hint(L(
             "STARTTLS: port 587 or 25. SSL/TLS: port 465. None only for a server on this computer or your own network.",
-            "STARTTLS\u{a0}— порт 587 или 25. SSL/TLS\u{a0}— порт 465. «Нет»\u{a0}— только для сервера на этом компьютере или в\u{a0}своей сети.",
+            "STARTTLS: порт 587 или 25. SSL/TLS: порт 465. «Нет»: только для сервера на этом компьютере или в своей сети.",
         ))
         .control(ui::choice(
             "set-al-sec",
@@ -1389,7 +1412,7 @@ impl SettingsView {
         let open = ui::Row::new("set-rss-open-row", L("RSS feeds and rules", "RSS-ленты и правила"))
             .hint(L(
                 "The feeds, their folders and the auto-download rules are in the RSS window (Ctrl+R).",
-                "Ленты, их папки и правила автозагрузки\u{a0}— в\u{a0}окне RSS (Ctrl+R)",
+                "Ленты, их папки и правила автозагрузки находятся в окне RSS (Ctrl+R)",
             ))
             .control(
                 ui::button("set-rss-open", Some("rss"), L("Open…", "Открыть…"), p).on_click(
@@ -1446,7 +1469,7 @@ impl SettingsView {
                 L("Articles kept per feed", "Записей хранить в\u{a0}ленте"),
                 L(
                     "The newest are kept. 0 keeps none.",
-                    "Хранятся самые новые. 0\u{a0}— не хранить",
+                    "Хранятся самые новые. 0: не хранить",
                 )
                 .to_owned(),
                 "300",
@@ -1513,7 +1536,7 @@ impl SettingsView {
         )
         .hint(L(
             "Regular expressions, one a line, that find the episode in a title: S01E02, 1x02, a date like 2026.12.11. A rule with the smart filter takes each episode once. Saved when you leave the box.",
-            "Регулярные выражения по одному в\u{a0}строке: по ним в\u{a0}названии находится эпизод\u{a0}— S01E02, 1x02, дата вроде 2026.12.11. Правило с\u{a0}умным фильтром берёт каждый эпизод один раз. Сохраняется, когда уходите из поля.",
+            "Регулярные выражения по одному в строке: по ним в названии находится эпизод (S01E02, 1x02, дата вроде 2026.12.11). Правило с умным фильтром берёт каждый эпизод один раз. Сохраняется, когда уходите из поля.",
         ))
         .error(err.clone())
         .keywords("regex regular expressions регулярные выражения")

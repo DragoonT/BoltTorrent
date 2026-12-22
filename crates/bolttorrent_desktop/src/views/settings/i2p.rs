@@ -389,13 +389,13 @@ impl SettingsView {
         }
     }
 
-    /// Network: I2P and its tunnels (two groups of the regular network).
-    pub(super) fn i2p_groups(
+    /// Network: I2P with its tunnels.
+    pub(super) fn i2p_group(
         &mut self,
         p: &Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Vec<ui::Group> {
+    ) -> ui::Group {
         let air = self.air_on(cx);
         let Some(view) = self.i2p.view.clone() else {
             let row = if self.i2p.failed {
@@ -412,7 +412,7 @@ impl SettingsView {
             } else {
                 Self::loading_row("set-i2p-loading")
             };
-            return vec![ui::Group::new("I2P").intake(air).row(row)];
+            return ui::Group::new("I2P").intake(air).row(row);
         };
         let (s, st) = (&view.settings, &view.state);
         let on = s.enabled;
@@ -505,7 +505,7 @@ impl SettingsView {
         let port = self.i2p_field(
             I2pBox::Port,
             L("Router port (SAM)", "Порт маршрутизатора (SAM)"),
-            L("7656 in i2pd and Java I2P.", "В\u{a0}i2pd и Java I2P\u{a0}— 7656"),
+            L("7656 in i2pd and Java I2P.", "В i2pd и Java I2P это 7656"),
             "7656",
             false,
             Some(on),
@@ -547,7 +547,7 @@ impl SettingsView {
             .sub(on)
             .keywords("pex")
             .help(Term::Pex);
-        let main = ui::Group::new("I2P")
+        let mut main = ui::Group::new("I2P")
             .intake(air)
             .icon("ghost")
             .about(L(
@@ -559,15 +559,15 @@ impl SettingsView {
 
         let quantity_hint = L(
             "From 1 to 16. More tunnels are steadier and take more traffic.",
-            "От 1 до 16. Больше туннелей\u{a0}— стабильнее, но больше трафика",
+            "От 1 до 16. Чем их больше, тем стабильнее связь и больше трафик",
         );
         let length_hint = L(
             "Hops, from 0 to 7. Longer is more anonymous and slower.",
-            "Узлов, от 0 до 7. Длиннее\u{a0}— анонимнее, но медленнее",
+            "Узлов, от 0 до 7. Чем длиннее, тем анонимнее и медленнее",
         );
         let variance_hint = L(
             "From −7 to 7: up to that many hops are added to the length at random (taken away when negative).",
-            "От −7 до 7: к\u{a0}длине случайно добавляется до стольких узлов (при минусе\u{a0}— убирается)",
+            "От −7 до 7: столько узлов случайно добавляется к длине (при минусе убирается)",
         );
         let rows = [
             (
@@ -607,19 +607,12 @@ impl SettingsView {
                 "0",
             ),
         ];
-        let mut tunnels = ui::Group::new(L("I2P tunnels", "Туннели I2P"))
-            .intake(air)
-            .icon("git-branch")
-            .about(L(
-                "Privacy against speed inside I2P. Usually left alone",
-                "Приватность против скорости внутри I2P. Обычно не трогают",
-            ));
         for (b, title, hint, placeholder) in rows {
-            let row = self.i2p_field(b, title, hint, placeholder, false, None, s, p, window, cx);
-            tunnels = tunnels.rows([row.keywords("i2p tunnel hops туннель узлы").help(Term::Tunnels)]);
+            let row = self.i2p_field(b, title, hint, placeholder, false, Some(on), s, p, window, cx);
+            main = main.row(row.keywords("i2p tunnel hops туннель узлы").help(Term::Tunnels));
         }
 
-        vec![main, tunnels]
+        main
     }
 }
 

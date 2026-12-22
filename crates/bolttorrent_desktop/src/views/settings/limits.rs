@@ -61,7 +61,7 @@ pub(super) fn spec(key: Key) -> (u32, u32, String) {
             empty.0
         ),
         Lang::Ru => format!(
-            "Целое число от 1 до {}, или пусто\u{a0}— {}",
+            "Целое число от 1 до {}. Пусто: {}",
             fmt_num(max as u64),
             empty.1
         ),
@@ -94,7 +94,7 @@ pub(super) fn spec(key: Key) -> (u32, u32, String) {
             10_000_000,
             L(
                 "Enter a whole number of KB/s from 16 up, or leave it empty.",
-                "Целое число КБ/с от 16, или пусто.",
+                "Целое число КБ/с от 16. Пусто: без предела",
             )
             .to_owned(),
         ),
@@ -287,10 +287,10 @@ impl SettingsView {
         );
         let up_hint = crate::i18n::here(tr(
             format!(
-                "Switch it with the gauge in the title bar (Classic: the feather in the toolbar) or Ctrl+Shift+Q. Empty: {file_value} from config.toml."
+                "Turned on by the speed button in the title bar (in Classic, in the toolbar) or Ctrl+Shift+Q. Empty: {file_value} from config.toml."
             ),
             format!(
-                "Включается спидометром в\u{a0}заголовке окна (в\u{a0}Классике\u{a0}— с\u{a0}пером на панели кнопок) или Ctrl+Shift+Q. Пусто\u{a0}— {file_value} из config.toml"
+                "Включается кнопкой скорости в\u{a0}заголовке окна (в\u{a0}Классике на\u{a0}панели кнопок) или Ctrl+Shift+Q. Пусто: {file_value} из config.toml"
             ),
         ));
         vec![
@@ -318,7 +318,7 @@ impl SettingsView {
                 )
                 .hint(L(
                     "Empty: the same as at full speed.",
-                    "Пусто\u{a0}— как на полной скорости",
+                    "Пусто: как на полной скорости",
                 ))
                 .unit(L("KB/s", "КБ/с"))
                 .empty(down_empty)
@@ -427,7 +427,7 @@ impl SettingsView {
                 )
                 .hint(L(
                     "The other peers wait their turn. Empty: everyone who asks.",
-                    "Остальные пиры ждут своей очереди. Пусто\u{a0}— всем, кто просит",
+                    "Остальные пиры ждут своей очереди. Пусто: всем, кто просит",
                 ))
                 .default(d.upload_slots),
                 p,
@@ -625,8 +625,8 @@ impl SettingsView {
                 cx,
             )
             .hint(L(
-                "Off: the first limit reached is enough. On: the ratio, the seeding time and the idle time that are set must all be reached.",
-                "Выключено\u{a0}— хватает первого достигнутого предела. Включено\u{a0}— нужны все заданные: рейтинг, время раздачи и простой",
+                "Off: the first limit reached is enough. On: every limit that is set must be reached.",
+                "Выключено: хватает первого достигнутого предела. Включено: нужны все, что заданы",
             ))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.save_share(cx, |x| x.match_all = !x.match_all)
@@ -649,7 +649,7 @@ impl SettingsView {
                 self.air_on(cx),
                 L(
                     "Off: finished downloads only take incoming connections.",
-                    "Выключено\u{a0}— готовые загрузки только принимают входящие соединения",
+                    "Выключено: готовые загрузки только принимают входящие соединения",
                 ),
                 L(
                     "Seeding through the VPN always connects: it would find almost no peers otherwise.",

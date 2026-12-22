@@ -400,7 +400,7 @@ fn awards_and_statistics_have_no_gradients() {
 }
 
 /// Settings → General: «Подтверждения» holds the three questions, «Окно» the title's speeds and
-/// the lock. A word of one group's «что здесь» line brings that group and not the other.
+/// the lock. The words of one group bring its rows and not the other's.
 #[gpui_kit::test]
 fn confirmations_and_the_window_are_two_groups(cx: &mut TestAppContext) {
     const ASK: [&str; 3] = ["set-confirm-remove", "set-confirm-exit", "set-confirm-recheck"];
@@ -415,17 +415,23 @@ fn confirmations_and_the_window_are_two_groups(cx: &mut TestAppContext) {
     }
     assert!(!w.drawn("set-speed-title"), "the title's speeds are not");
     assert!(!w.drawn("set-lock-row"), "nor is the lock");
-    w.keys("ctrl-a");
     let mac = cfg!(target_os = "macos");
-    w.type_text(match (ru, mac) {
-        (true, false) => "что видно в заголовке",
-        (false, false) => "what the title bar shows",
-        (true, true) => "что видно в строке меню",
-        (false, true) => "what the menu bar shows",
-    });
-    assert!(w.drawn("set-speed-title"), "«Окно» has the title's speeds");
-    assert!(w.drawn("set-lock-row"), "and the lock");
-    for id in ASK {
-        assert!(!w.drawn(id), "{id} is not about the window");
+    let title = match (ru, mac) {
+        (true, false) => "скорость в заголовке",
+        (false, false) => "speeds title bar",
+        (true, true) => "скорость в строке меню",
+        (false, true) => "speeds menu bar",
+    };
+    let lock = if ru { "запереть паролем" } else { "lock password" };
+    for (typed, row, is) in [
+        (title, "set-speed-title", "the title's speeds"),
+        (lock, "set-lock-row", "the lock"),
+    ] {
+        w.keys("ctrl-a");
+        w.type_text(typed);
+        assert!(w.drawn(row), "«Окно» has {is}");
+        for id in ASK {
+            assert!(!w.drawn(id), "{id} is not about the window");
+        }
     }
 }

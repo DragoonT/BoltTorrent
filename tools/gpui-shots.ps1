@@ -105,6 +105,11 @@ $views = [ordered]@{
     "settings-net-classic"         = "look=classic&open=settings&section=network&theme=light"
     "settings-net-classic-dark"    = "look=classic&open=settings&section=network&theme=dark"
     "settings-net-large"           = "open=settings&section=network&theme=dark&appearance={'text_size':125}"
+    # What is wrong and what to do about it (views/settings/advice.rs): a busy port, a web interface
+    # for this computer only and without a password, a folder on a drive that is away.
+    "settings-net-unreached"       = "scenario=unreached&open=settings&section=network&theme=dark"
+    "settings-access-unreached"    = "scenario=unreached&open=settings&section=access&theme=dark"
+    "settings-downloads-unreached" = "look=classic&scenario=unreached&open=settings&section=downloads&theme=light"
     "settings-privacy-dark"        = "open=settings&section=privacy&theme=dark"
     "settings-privacy-light"       = "open=settings&section=privacy&theme=light"
     "settings-privacy-classic"     = "look=classic&open=settings&section=privacy&theme=light"

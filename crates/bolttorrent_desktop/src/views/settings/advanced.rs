@@ -33,16 +33,10 @@ impl SettingsView {
         let log = ui::Group::new(L("Log", "Журнал"))
             .icon("scroll-text")
             .about(L(
-                "What goes into the log and where to read it",
-                "Что записывать в журнал и где его открыть",
+                "What BoltTorrent did, minute by minute: to find out why something doesn't work",
+                "Что BoltTorrent делал минута за минутой: чтобы понять, почему что-то не работает",
             ))
-            .rows(self.logs(app, p, window, cx));
-        let file = ui::Group::new(L("Log file", "Файл журнала"))
-            .icon("file-text")
-            .about(L(
-                "The log as a file on disk, to keep it or to send it with a bug report",
-                "Журнал в файле на диске: чтобы сохранить его или приложить к сообщению об ошибке",
-            ))
+            .rows(self.logs(app, p, window, cx))
             .rows(self.log_file(app, p, window, cx));
 
         let air = self.air_on(cx);
@@ -59,13 +53,13 @@ impl SettingsView {
             .hint(ui::and_air(
                 air,
                 L(
-                    "Empty: 10 s.",
-                    "Пусто: 10\u{a0}с",
+                    "How long to wait for the answer of a new peer.",
+                    "Сколько ждать ответа нового пира",
                 ),
                 air_default,
             ))
             .unit(secs)
-            .empty(L("default", "по умолчанию"))
+            .empty("10")
             .default(timeout(de.peer_connect_timeout_secs)),
             p,
             window,
@@ -95,16 +89,16 @@ impl SettingsView {
         let peers = ui::Group::new(L("Peer timeouts", "Тайм-ауты пиров"))
             .icon("timer-reset")
             .about(L(
-                "How long to wait for slow peers. Usually left alone; applies after BoltTorrent restarts",
-                "Сколько ждать медленных пиров. Обычно не трогают; действует после перезапуска BoltTorrent",
+                "For very slow networks, such as a satellite's. Everyone else is best left with what is here. Applies after BoltTorrent restarts",
+                "Для очень медленных сетей, например спутниковых. Остальным подходит то, что стоит. Действует после перезапуска BoltTorrent",
             ))
             .rows([connect, exchange]);
 
         let dht = ui::Group::new("DHT")
             .icon("atom")
             .about(L(
-                "Where the search for peers without a tracker starts",
-                "Откуда начинать поиск пиров без трекера",
+                "For networks where the usual starting points of the search without a tracker are blocked",
+                "Для сетей, где обычные точки входа для поиска без трекера заблокированы",
             ))
             .row(self.dht_row(s, p, window, cx).help(Term::DhtNodes));
 
@@ -116,7 +110,7 @@ impl SettingsView {
             )
             .hint(L(
                 "Less often takes less of the processor. The speed graph moves every half second anyway.",
-                "Реже\u{a0}— меньше нагрузка на процессор. График скорости идёт каждые полсекунды в\u{a0}любом случае",
+                "Если реже, процессору легче. График скорости всё равно идёт каждые полсекунды",
             ))
             .unit(L("ms", "мс"))
             .empty("500")
@@ -191,7 +185,6 @@ impl SettingsView {
             .flex()
             .flex_col()
             .child(log.build(p))
-            .child(file.build(p))
             .child(quitting.build(p))
             .child(checks.build(p))
             .child(cache.build(p))
@@ -262,7 +255,7 @@ impl SettingsView {
         ui::Row::new("set-dht-nodes", title)
             .hint(L(
                 "host:port addresses, separated by commas: where the DHT starts when it knows no one yet. Empty: the built-in list. Applies after BoltTorrent restarts.",
-                "Адреса «хост:порт» через запятую: с\u{a0}них DHT начинает, когда ещё никого не знает. Пусто\u{a0}— встроенный список. Действует после перезапуска BoltTorrent.",
+                "Адреса «хост:порт» через запятую: с них DHT начинает, когда ещё никого не знает. Пусто: встроенный список. Действует после перезапуска BoltTorrent",
             ))
             .error(error)
             .keywords("bootstrap router")
@@ -281,8 +274,8 @@ impl SettingsView {
 /// The hint of «Проверять файлы», in English and Russian. Three sentences: the Russian one keeps
 /// its full stop too (only a hint of one or two drops it).
 const AT_ONCE_HINT: [&str; 2] = [
-    "The others wait their turn; the ones you add, recheck or start go first. With 1 they are checked one by one, the kindest to hard disks. More at once read the disks harder, and above 4 seeding would stop while they run.",
-    "Остальные ждут своей очереди; те, что вы добавили, перепроверяете или запустили, идут первыми. При 1 торренты проверяются по одному, так бережнее для жёстких дисков. Больше сразу\u{a0}— сильнее нагрузка на диски, а больше 4 остановили бы раздачу на время проверки.",
+    "The others wait; the ones you add, start or recheck go first. For a hard disk 1 is best. More than 4 would stop seeding while they run.",
+    "Остальные ждут; первыми идут те, что вы добавили, запустили или перепроверяете. Для жёсткого диска лучше 1. Больше 4 остановили бы раздачу на время проверки.",
 ];
 
 /// The unit of «Проверять файлы» for `n` torrents: «1 торрент сразу», «2 торрента сразу»,

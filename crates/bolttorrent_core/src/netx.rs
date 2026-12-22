@@ -185,6 +185,10 @@ pub struct NetExtrasStatus {
     /// "TCP 51413 → 51413" for each forwarding that holds.
     pub natpmp_mapped: Vec<String>,
     pub natpmp_error: Option<String>,
+    /// How many peers connected to Intake by themselves since its session came up, and how long
+    /// ago that was: whether its port can be reached, without asking anybody outside.
+    pub incoming: u64,
+    pub up_secs: u64,
     /// The embedded tracker's port while it listens.
     pub tracker_listening: Option<u16>,
     pub tracker_torrents: usize,

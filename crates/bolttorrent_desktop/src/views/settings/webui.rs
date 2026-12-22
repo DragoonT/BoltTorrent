@@ -9,11 +9,17 @@ use std::{collections::HashMap, rc::Rc};
 use gpui_kit::component::input::{InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::{
     AppContext as _, AsyncApp, Context, Entity, Focusable as _, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, div,
+    StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window,
     prelude::FluentBuilder as _, px,
 };
 
-use super::{SettingsView, Turns, carry, help::Term, tr, ui};
+use super::{
+    SettingsView, Turns,
+    advice::{Advice, advices},
+    carry,
+    help::Term,
+    tr, ui,
+};
 use crate::{
     api::{DynDnsService, WebUiSettings, WebUiView},
     i18n::L,
@@ -104,6 +110,11 @@ fn web_precheck(s: &WebUiSettings) -> Option<String> {
 }
 
 impl WebPage {
+    /// The engine answered, one way or the other: the page has the rows it will have.
+    pub(super) fn settled(&self) -> bool {
+        self.view.is_some() || self.failed
+    }
+
     /// The section opens again: the boxes show the saved values again, without errors.
     pub(super) fn forget(&mut self) {
         self.synced.clear();
@@ -638,6 +649,116 @@ impl SettingsView {
         }
     }
 
+    /// What the state of the Web UI means and what to do: from a phone, without a password,
+    /// without HTTPS.
+    fn web_advice(&self, view: &WebUiView, p: &Palette, cx: &mut Context<Self>) -> Vec<Advice> {
+        let (s, st) = (&view.settings, &view.status);
+        let mut out = Vec::new();
+        if !s.enabled {
+            return out;
+        }
+        if st.listening.is_empty() && st.error.is_some() {
+            let port = ui::button("set-web-port-go", None, L("Change the port", "Сменить порт"), p)
+                .on_click(cx.listener(|this, _, window, cx| this.web_focus(WebBox::Port, window, cx)));
+            out.push(
+                Advice::calm(L(
+                    "If another program has the port, choose the next one, such as 8081",
+                    "Если порт занят другой программой, возьмите следующий, например 8081",
+                ))
+                .act(port),
+            );
+            return out;
+        }
+        let without = s.bypass_local_auth || s.bypass_whitelist_enabled;
+        if !view.has_password && !without {
+            let set = ui::button("set-web-pass-go", None, L("Set a password", "Задать пароль"), p)
+                .on_click(cx.listener(|this, _, window, cx| this.web_focus(WebBox::Pass, window, cx)));
+            out.push(
+                Advice::warn(L("Nobody can sign in until there is a password", "Пока нет пароля, войти не сможет никто"))
+                    .act(set),
+            );
+        }
+        let air_pick = view.addresses.iter().any(|a| a.air && a.address == s.address);
+        let only_here = matches!(s.address.as_str(), "127.0.0.1" | "::1");
+        if air_pick {
+            out.push(Advice::warn(L(
+                "It answers through the VPN's adapter. Choose another address below unless that is what you want",
+                "Он отвечает через адаптер VPN. Если это не нужно специально, выберите ниже другой адрес",
+            )));
+        } else if only_here {
+            let all = ui::button("set-web-phone", Some("monitor-smartphone"), L("Open to a phone", "Открыть для телефона"), p)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    ui::touch(L("Who can connect", "Откуда можно подключиться").into());
+                    this.save_web(cx, None, |s| s.address = "*".to_owned())
+                }));
+            out.push(
+                Advice::calm(L(
+                    "Now it opens on this computer only",
+                    "Сейчас он открывается только на этом компьютере",
+                ))
+                .act(all),
+            );
+        } else if let Some(ip) = self.phone_address(&s.address) {
+            let url = format!("{}://{ip}:{}/", if s.https { "https" } else { "http" }, s.port);
+            let said = tr(
+                format!("From a phone on the same network: {url}"),
+                format!("С\u{a0}телефона в\u{a0}этой\u{a0}же сети: {url}"),
+            );
+            out.push(Advice::calm(said).act(
+                ui::button("set-web-phone-copy", Some("copy"), L("Copy the address", "Скопировать адрес"), p)
+                    .on_click(cx.listener(move |this, _, _, cx| this.copy(&url, cx))),
+            ));
+        }
+        if view.plain_on_network {
+            let forwarded = s.upnp && self.engine(cx).is_some_and(|e| e.intake_upnp);
+            out.push(if forwarded {
+                Advice::warn(L(
+                    "The router opens it to the internet, and the password goes without encryption. Close the port or turn on HTTPS",
+                    "Роутер открыл его в\u{a0}интернет, а\u{a0}пароль идёт без шифрования. Закройте порт или включите HTTPS",
+                ))
+                .act(
+                    ui::button("set-web-unforward", None, L("Close the port", "Закрыть порт"), p).on_click(
+                        cx.listener(|this, _, _, cx| {
+                            ui::touch(L("Forward the port on the router", "Пробрасывать порт на роутере").into());
+                            this.save_web(cx, None, |s| s.upnp = false)
+                        }),
+                    ),
+                )
+            } else {
+                Advice::calm(L(
+                    "The password goes without encryption. That is usual at home; don't open this port to the internet without HTTPS",
+                    "Пароль идёт без шифрования. Дома это обычно, но в\u{a0}интернет без HTTPS этот порт не\u{a0}открывайте",
+                ))
+            });
+        }
+        if without {
+            out.push(Advice::warn(L(
+                "Some may come in without a password: any program there gets full control. Below you can turn it off",
+                "Кого-то пускают без пароля: любая программа оттуда управляет всем. Выключить это можно ниже, в\u{a0}части «Вход»",
+            )));
+        }
+        out
+    }
+
+    /// The address a phone at home opens: of the home network, never a VPN's.
+    fn phone_address(&self, listening: &str) -> Option<String> {
+        if listening == "*" {
+            return self.home_ip(None);
+        }
+        let of = self.adapters.as_deref().unwrap_or_default();
+        let own = of.iter().find(|a| a.ipv4.as_deref() == Some(listening))?;
+        (!own.vpn && !own.air).then(|| listening.to_owned())
+    }
+
+    /// Brings a box of the page into sight and puts the caret in it.
+    fn web_focus(&mut self, b: WebBox, window: &mut Window, cx: &mut Context<Self>) {
+        self.jump_next = Some(format!("set-web-{b:?}").into());
+        if let Some(state) = self.web.boxes.get(&b).cloned() {
+            state.update(cx, |s, cx| s.focus(window, cx));
+        }
+        cx.notify();
+    }
+
     /// Access → Web UI: the server, sign-in, security and dynamic DNS (four groups).
     pub(super) fn webui_groups(
         &mut self,
@@ -693,123 +814,50 @@ impl SettingsView {
             .keywords("webui web ui webapi qbittorrent vuetorrent sonarr radarr remote удалённый")
             .help(Term::WebUi);
 
+        let running = s.enabled && !st.listening.is_empty();
         let (state_text, state_error) = if !s.enabled {
-            (
-                L(
-                    "Off.",
-                    "Выключен",
-                )
-                .to_owned(),
-                None,
-            )
+            (L("Off", "Выключен").to_owned(), None)
         } else if let (Some(e), false) = (&st.error, st.listening.is_empty()) {
             let e = crate::present::engine_text(e);
             (
-                L("Works with the old certificate.", "Работает со\u{a0}старым сертификатом.")
-                    .to_owned(),
+                String::new(),
                 Some(tr(
-                    format!("The new one is not in use: {e}"),
-                    format!("Новый не\u{a0}используется: {e}"),
+                    format!("Works with the old certificate. The new one is not in use: {e}"),
+                    format!("Работает со\u{a0}старым сертификатом. Новый не\u{a0}используется: {e}"),
                 )),
             )
         } else if let Some(e) = &st.error {
             let e = crate::present::engine_text(e);
-            (
-                L("Not running.", "Не работает.").to_owned(),
-                Some(tr(format!("Not running: {e}"), format!("Не работает: {e}"))),
-            )
-        } else if st.listening.is_empty() {
+            (String::new(), Some(tr(format!("Not running: {e}"), format!("Не\u{a0}работает: {e}"))))
+        } else if !running {
             (L("Starting…", "Запускается…").to_owned(), None)
         } else {
-            let list = st
-                .listening
-                .iter()
-                .map(ToString::to_string)
-                .collect::<Vec<_>>()
-                .join(", ");
             (
                 tr(
-                    format!("Listening on {list}. Address: {}", view.url),
-                    format!("Слушает {list}. Адрес: {}", view.url),
+                    format!("Running. On this computer: {}", view.url),
+                    format!("Работает. На этом компьютере: {}", view.url),
                 ),
                 None,
             )
         };
         let url = view.url.clone();
         // Nothing answers at the address while it is off or not listening yet.
-        let can_open = s.enabled && !st.listening.is_empty();
         let mut open = ui::button_if(
             "set-web-open",
             Some("external-link"),
             L("Open Web UI", "Открыть веб-интерфейс"),
-            can_open,
+            running,
             p,
         );
-        if can_open {
+        if running {
             open = open.on_click(cx.listener(move |_, _, _, cx| cx.open_url(&url)));
-        }
-
-        // What to watch out for, under the state.
-        let air_pick = view
-            .addresses
-            .iter()
-            .any(|a| a.air && a.address == s.address);
-        let mut warnings: Vec<&str> = Vec::new();
-        if view.plain_on_network {
-            warnings.push(L(
-                "It listens on the network without HTTPS: the password and the session cookie travel in plain text. Turn on HTTPS, or choose 127.0.0.1 to keep it on this computer.",
-                "Он слушает сеть без HTTPS: пароль и cookie сеанса передаются открытым текстом. Включите HTTPS или выберите 127.0.0.1, чтобы он был доступен только с этого компьютера.",
-            ));
-        }
-        if air_pick {
-            warnings.push(L(
-                "This is the VPN's adapter: the Web UI would answer through the VPN. Choose another address unless you really want this.",
-                "Это адаптер VPN: веб-интерфейс будет отвечать через VPN. Выберите другой адрес, если это не нужно специально.",
-            ));
-        }
-        if s.enabled && (s.bypass_local_auth || s.bypass_whitelist_enabled) {
-            warnings.push(L(
-                "Sign-in is skipped for some clients: every program there gets full control without a password. The skip works only when the address is an IP, localhost or a server domain written out in full (not a * pattern), so a web page cannot use it by pointing its own name at this computer.",
-                "Для части клиентов вход не нужен: любая программа оттуда получает полный доступ без пароля. Обход действует, только если адрес\u{a0}— IP, localhost или домен сервера, записанный полностью (не шаблон с *), поэтому чужая веб-страница не сможет им воспользоваться, направив своё имя на этот компьютер.",
-            ));
-        }
-        if s.enabled && !view.has_password && !s.bypass_local_auth && !s.bypass_whitelist_enabled {
-            warnings.push(L(
-                "No password yet: nobody can sign in until you set one below.",
-                "Пароль не задан: войти никто не сможет, пока вы не зададите его ниже.",
-            ));
-        }
-        let warn_color = ui::warn_color(p);
-        let mut warn_list = div().flex().flex_col().gap(px(6.));
-        for w in &warnings {
-            warn_list = warn_list.child(
-                div()
-                    .flex()
-                    .items_start()
-                    .gap(px(7.))
-                    .child(div().pt(px(2.)).child(theme::svg_icon(
-                        "triangle-alert",
-                        16.,
-                        warn_color,
-                    )))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .max_w(px(36. * f32::from(theme::fs(12.))))
-                            .text_size(theme::fs(12.))
-                            .line_height(theme::fs(16.8))
-                            .text_color(warn_color)
-                            .child(w.to_string()),
-                    ),
-            );
         }
         let status = ui::Row::new("set-web-state", L("Status", "Состояние"))
             .hint(state_text)
             .error(state_error)
             .keywords("listening address url адрес")
             .control(open)
-            .when(!warnings.is_empty(), |r| r.below(warn_list));
+            .below_all(advices(self.web_advice(&view, p, cx), p));
 
         let mut choices: Vec<String> = view
             .addresses
@@ -817,10 +865,14 @@ impl SettingsView {
             .map(|a| {
                 if a.address == "*" {
                     if air {
-                        L("All addresses except the VPN's", "Все адреса, кроме VPN").to_owned()
+                        L("Any device, but not through the VPN", "С любого устройства, но не через VPN").to_owned()
                     } else {
-                        L("All addresses", "Все адреса").to_owned()
+                        L("Any device", "С любого устройства").to_owned()
                     }
+                } else if a.address == "127.0.0.1" {
+                    L("Only this computer", "Только с этого компьютера").to_owned()
+                } else if a.address == "::1" {
+                    L("Only this computer, IPv6", "Только с этого компьютера, IPv6").to_owned()
                 } else if a.air {
                     format!("{} · {} · VPN", a.address, a.adapter)
                 } else if a.adapter.is_empty() {
@@ -856,12 +908,12 @@ impl SettingsView {
             open_menu,
         );
         let d_addr = d.address.clone();
-        let address = ui::Row::new("set-web-addr-row", L("Listen on", "Слушать адрес"))
+        let address = ui::Row::new("set-web-addr-row", L("Who can connect", "Откуда можно подключиться"))
             .hint(L(
-                "127.0.0.1: this computer only.",
-                "127.0.0.1\u{a0}— только этот компьютер",
+                "A phone needs “Any device”. One address: only over that network.",
+                "Телефону нужно «С любого устройства». Отдельный адрес: только через эту сеть",
             ))
-            .keywords("address interface адрес интерфейс")
+            .keywords("address interface listen слушать адрес интерфейс")
             .control(address_list)
             .changed(
                 s.address != d.address,
@@ -874,8 +926,8 @@ impl SettingsView {
             WebBox::Port,
             L("Web UI port", "Порт веб-интерфейса"),
             L(
-                "From 1024 to 65535; 8080 in qBittorrent.",
-                "От 1024 до 65535; в\u{a0}qBittorrent\u{a0}— 8080",
+                "From 1024 to 65535. qBittorrent usually has 8080.",
+                "От 1024 до 65535. В qBittorrent обычно 8080",
             )
             .to_owned(),
             "8080",
@@ -1062,7 +1114,7 @@ impl SettingsView {
             ),
             L(
                 "How many wrong passwords in a row ban the address. 0: never.",
-                "Сколько неверных паролей подряд блокируют адрес. 0\u{a0}— никогда",
+                "Сколько неверных паролей подряд блокируют адрес. 0: никогда",
             )
             .to_owned(),
             "5",
@@ -1076,7 +1128,7 @@ impl SettingsView {
         let ban = self.web_field(
             WebBox::BanSecs,
             L("Ban for", "Блокировать на"),
-            L("3600 s is an hour.", "3600 с\u{a0}— это час").to_owned(),
+            super::comes_to(s.ban_secs, 1).unwrap_or_default(),
             "3600",
             Look::Num(L("s", "с")),
             Some(s.max_auth_fail > 0),
@@ -1088,11 +1140,14 @@ impl SettingsView {
         let timeout = self.web_field(
             WebBox::Timeout,
             L("Session timeout", "Время сеанса"),
-            L(
-                "An idle session ends after this. 0: never.",
-                "Неактивный сеанс завершится через это время. 0\u{a0}— никогда",
-            )
-            .to_owned(),
+            {
+                let rule = L(
+                    "An idle session ends after this. 0: never.",
+                    "Неактивный сеанс завершится через это время. 0: никогда",
+                );
+                let much = super::comes_to(s.session_timeout_secs, 1);
+                much.map_or(rule.to_owned(), |m| format!("{m}. {rule}"))
+            },
             "3600",
             Look::Num(L("s", "с")),
             None,
@@ -1106,7 +1161,7 @@ impl SettingsView {
             L("Sessions at most", "Сеансов не больше"),
             L(
                 "The least recently used one ends first. 0: no limit.",
-                "Первым завершается давно не использованный. 0\u{a0}— без предела",
+                "Первым завершается давно не использованный. 0: без предела",
             )
             .to_owned(),
             "15",
@@ -1192,7 +1247,7 @@ impl SettingsView {
             L("Server domains", "Домены сервера"),
             L(
                 "Separated by “;”, with * as a wildcard; the whole name must match.",
-                "Через «;», *\u{a0}— любые символы; имя должно совпасть целиком",
+                "Через «;», звёздочка заменяет любые символы. Имя должно совпасть целиком",
             )
             .to_owned(),
             "*",
@@ -1432,7 +1487,7 @@ impl SettingsView {
             } else {
                 L(
                     "The service needs it as it is, so it is kept, encrypted for your Windows user.",
-                    "Сервису он нужен как есть, поэтому он хранится\u{a0}— зашифрованным для вашей учётной записи Windows",
+                    "Сервису он нужен как есть, поэтому хранится зашифрованным для вашей учётной записи Windows",
                 )
                 .to_owned()
             },

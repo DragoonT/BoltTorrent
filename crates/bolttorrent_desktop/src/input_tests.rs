@@ -79,6 +79,8 @@ mod delete_files;
 mod polish_frame;
 /// Issue #23: every text of the window seen whole, in every language.
 mod fit;
+/// Polish of 2026-12-22: Settings' search, moves, states with a way out.
+mod polish_settings;
 
 /// The text boxes made so far, in the order they were made.
 #[derive(Clone, Default)]
@@ -1098,7 +1100,7 @@ fn a_ratio_set_elsewhere_shows_as_its_own_segment(cx: &mut TestAppContext) {
     w.update_model(|m, cx| {
         m.open_settings(true, Some(crate::model::SettingsSection::Connections), cx)
     });
-    assert!(w.cx.debug_bounds("set-ratio-own").is_none(), "2.0× is one of the five");
+    assert!(w.cx.debug_bounds("set-ratio-own").is_none(), "2.0× is one of the choices");
     let call = w.read(|m| m.backend().set_default_ratio(Some(1.2)));
     w.update_model(|m, cx| m.act("ratio", call, cx).detach());
     w.settle();
@@ -1114,12 +1116,14 @@ fn intakes_port_is_set_with_its_own_box(cx: &mut TestAppContext) {
     });
     let before = w.read(|m| m.snap.as_ref().and_then(|s| s.settings.intake_port));
     let shown = before.map_or_else(|| "6881".to_owned(), |n| n.to_string());
-    let b = w.find(&[shown.as_str()]);
+    let b = w.find(&["6881"]);
     // Low on a long page (below the fold of the test window): focused as a Tab would.
     if let TextBox::Line(s) = &b {
         w.cx.update(|window, cx| s.update(cx, |s, cx| s.focus(window, cx)));
     }
     w.settle();
+    assert_eq!(b.value(&mut w.cx), shown, "the port in use stands in the box");
+    w.keys("ctrl-a");
     w.type_text("51001");
     assert_eq!(b.value(&mut w.cx), "51001", "typed into the box");
     w.keys("enter");
@@ -1203,7 +1207,7 @@ impl Win {
 fn the_help_card_opens_and_closes_by_mouse_and_keys(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Tablo);
     w.update_model(|m, cx| {
-        m.open_settings(true, Some(crate::model::SettingsSection::Connections), cx)
+        m.open_settings(true, Some(crate::model::SettingsSection::Network), cx)
     });
     let q = "set-num-PeersGlobal-help";
     assert!(!w.drawn("set-help-card"), "no card before a press");
@@ -1388,7 +1392,7 @@ fn a_switch_row_saves_dims_its_dependents_and_undo_takes_it_back(cx: &mut TestAp
 fn the_torrents_of_qbittorrent_come_over_from_settings(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Classic);
     w.update_model(|m, cx| {
-        m.open_settings(true, Some(crate::model::SettingsSection::Downloads), cx)
+        m.open_settings(true, Some(crate::model::SettingsSection::General), cx)
     });
     w.settle();
     assert!(w.drawn("set-qb-go-stopped"), "both ways are offered");

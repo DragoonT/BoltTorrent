@@ -2204,7 +2204,7 @@ impl ClassicView {
                 )
                 .debug_selector(|| "cl-intake-qb-go".into())
                 .on_click(move |_, _, cx| model.update(cx, |m, cx| m.open_qb_import(cx)));
-                hints::qb_line(qb, go.into_any_element(), true, p)
+                hints::qb_line(qb, go.into_any_element(), &self.model, true, p)
             });
             div()
                 .id("cl-intake-hints")

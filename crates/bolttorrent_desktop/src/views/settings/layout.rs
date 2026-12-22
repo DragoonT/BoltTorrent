@@ -527,7 +527,7 @@ impl SettingsView {
             "{} {}",
             L(
                 "Their order and names; an empty box keeps the tab's own name. In the window: drag a tab, double click it to rename it, right click it for the rest.",
-                "Порядок и названия; пустое поле оставляет вкладке её имя. В\u{a0}окне: перетащите вкладку, двойной щелчок переименовывает, правый щелчок\u{a0}— остальное.",
+                "Порядок и названия; пустое поле оставляет вкладке её имя. В\u{a0}окне: перетащите вкладку, двойной щелчок переименовывает, правый открывает остальное.",
             ),
             tab_keys(n_shown)
         ))
@@ -596,7 +596,7 @@ impl SettingsView {
         let width_line = match t.inspector_w {
             Some(w) => match lang() {
                 Lang::En => format!("{w:.0} px, set by dragging its edge."),
-                Lang::Ru => format!("{w:.0} пкс\u{a0}— задана перетаскиванием края"),
+                Lang::Ru => format!("{w:.0} пкс, задана перетаскиванием края"),
             },
             // The widths of `layout::Tablo::inspector_width`.
             None => {
@@ -606,7 +606,7 @@ impl SettingsView {
                         "Follows the window: {wide:.0} px, {narrow:.0} in a narrow one. Drag its inner edge to change it."
                     ),
                     Lang::Ru => format!(
-                        "Следует за окном: {wide:.0} пкс, в\u{a0}узком\u{a0}— {narrow:.0}. Перетащите внутренний край, чтобы изменить"
+                        "Следует за окном: {wide:.0} пкс, в узком {narrow:.0}. Перетащите внутренний край, чтобы изменить"
                     ),
                 }
             }
@@ -888,7 +888,7 @@ impl SettingsView {
         let columns_row = ui::Row::new("lay-columns-row", L("Table columns", "Колонки таблицы"))
             .hint(L(
                 "In the window: drag a header to move its column, drag its edge to resize it (a double click fits it), right click the header for this list. A narrow window still lets the minor ones go.",
-                "В\u{a0}окне: перетащите заголовок, чтобы переставить колонку, его край\u{a0}— чтобы изменить ширину (двойной щелчок\u{a0}— по содержимому); правый щелчок по заголовкам\u{a0}— этот же список. Узкое окно по-прежнему убирает второстепенные",
+                "В окне: перетащите заголовок, чтобы переставить колонку, или его край, чтобы изменить ширину. Двойной щелчок по краю подгоняет её по содержимому, правый по заголовкам открывает этот же список. Узкое окно убирает второстепенные колонки само",
             ))
             .keywords("width ширина")
             .wide()
@@ -1036,7 +1036,7 @@ impl SettingsView {
         let reset = ui::Row::new("lay-reset-row", L("Reset the layout", "Сбросить раскладку"))
             .hint(L(
                 "Tabs, panels, docks, columns, sections and tiles as they were out of the box.",
-                "Вкладки, панели, их места, колонки, разделы и плитки\u{a0}— как было сразу после установки",
+                "Вкладки, панели, колонки, разделы и плитки станут как сразу после установки",
             ))
             .control(
                 ui::button("lay-reset", Some("rotate-ccw"), L("Reset", "Сбросить"), p).map(|b| {
@@ -1082,7 +1082,8 @@ impl SettingsView {
                 "Вернуть вкладки, панели и колонки как после установки",
             ))
             .row(reset);
-        // The look in use first: its group is the one people come for.
+        // The look in use first: its group is the one people come for. The other one's long lists
+        // end the page.
         let (first, second) = if self.model.read(cx).look() == Look::Classic {
             (classic, tablo)
         } else {
@@ -1093,9 +1094,9 @@ impl SettingsView {
             .flex_col()
             .child(tabs.build(p))
             .child(first.build(p))
-            .child(second.build(p))
             .child(windows.build(p))
             .child(everything.build(p))
+            .child(second.build(p))
     }
 
     /// The whole layout as it was out of the box, the tabs included (the windows' places stay);

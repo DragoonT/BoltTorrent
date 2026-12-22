@@ -513,51 +513,6 @@ impl SettingsView {
         }
     }
 
-    /// Network, under UPnP / NAT-PMP: the router's answer (dimmed while UPnP is off).
-    /// `direct`: there is no proxy (a proxy turns forwarding off).
-    pub(super) fn net_router_row(&self, upnp: bool, direct: bool) -> Option<ui::Row> {
-        let view = self.net.view.as_ref()?;
-        let st = &view.status;
-        let row = ui::Row::new(
-            "set-net-router",
-            L("Router's answer", "Ответ роутера"),
-        )
-        .keywords("nat-pmp natpmp upnp router external address роутер внешний адрес")
-        .sub(upnp);
-        Some(if !upnp {
-            row.hint(L(
-                "Shows what the router answered while UPnP / NAT-PMP is on.",
-                "Покажет ответ роутера, пока UPnP / NAT-PMP включён",
-            ))
-        } else if !direct {
-            row.hint(L(
-                "Off while a proxy is set.",
-                "Выключено, пока задан прокси",
-            ))
-        } else if let Some(e) = &st.natpmp_error {
-            row.hint(L("The router's answer.", "Ответ роутера."))
-                .warn(Some(tr(
-                    format!("NAT-PMP: {e}. UPnP may still have opened the port."),
-                    format!("NAT-PMP: {e}. Порт мог открыть UPnP."),
-                )))
-        } else if !st.natpmp_mapped.is_empty() {
-            let ext = st
-                .natpmp_external_ip
-                .clone()
-                .unwrap_or_else(|| "?".to_owned());
-            let list = st.natpmp_mapped.join(", ");
-            row.hint(tr(
-                format!("NAT-PMP: the router forwards {list}; external address {ext}."),
-                format!("NAT-PMP: роутер пробрасывает {list}; внешний адрес {ext}."),
-            ))
-        } else {
-            row.hint(L(
-                "Asking the router (NAT-PMP and UPnP)…",
-                "Спрашиваем роутер (NAT-PMP и UPnP)…",
-            ))
-        })
-    }
-
     /// Network: trackers added to new downloads, the embedded tracker, announcing to trackers
     /// (each a group of the regular network).
     pub(super) fn net_groups(
@@ -816,7 +771,7 @@ impl SettingsView {
             ),
             L(
                 "Off: only the first that answers, the next when it goes quiet.",
-                "Выключено: только к\u{a0}первому ответившему, к\u{a0}следующему\u{a0}— когда тот замолчит",
+                "Выключено: только к первому ответившему, а когда тот замолчит, к следующему",
             ),
             p,
             window,
@@ -842,7 +797,7 @@ impl SettingsView {
             L("IP address trackers see", "IP-адрес, который видят трекеры"),
             L(
                 "Empty: trackers see the address you connect from. Not sent in anonymous mode.",
-                "Пусто\u{a0}— трекер видит адрес, с\u{a0}которого вы подключились. В\u{a0}анонимном режиме не отправляется",
+                "Пусто: трекер видит адрес, с которого вы подключились. В анонимном режиме не отправляется",
             )
             .to_owned(),
             L("automatic", "автоматически"),
@@ -859,7 +814,7 @@ impl SettingsView {
             L("Port trackers see", "Порт, который видят трекеры"),
             L(
                 "0: the port BoltTorrent listens on. Set another when the router forwards a different outside port.",
-                "0\u{a0}— порт, который слушает BoltTorrent. Другой\u{a0}— если роутер пробрасывает иной внешний порт",
+                "0: порт, который слушает BoltTorrent. Другой нужен, если роутер пробрасывает иной внешний порт",
             )
             .to_owned(),
             "0",
@@ -891,7 +846,7 @@ impl SettingsView {
             L("Wait for trackers on stop", "Ждать трекеры при остановке"),
             L(
                 "How long a stopped download may take to tell its trackers it left, up to 60 s. 0: it doesn't tell them.",
-                "До 60 с\u{a0}на то, чтобы остановленная загрузка сообщила трекерам, что ушла. 0\u{a0}— не сообщать",
+                "До 60 с на то, чтобы остановленная загрузка сообщила трекерам, что ушла. 0: не сообщать",
             )
             .to_owned(),
             "5",
@@ -1015,7 +970,7 @@ impl SettingsView {
         let first = if air {
             L(
                 "Trackers, .torrent links, RSS, search and updates go through the proxy that the HTTP_PROXY and HTTPS_PROXY variables set for all programs; seeding through the VPN never does.",
-                "Трекеры, ссылки на .torrent, RSS, поиск и обновления идут через прокси, который переменные HTTP_PROXY и HTTPS_PROXY задают всем программам; раздача через VPN\u{a0}— никогда.",
+                "Трекеры, ссылки на .torrent, RSS, поиск и обновления идут через прокси, который переменные HTTP_PROXY и HTTPS_PROXY задают всем программам. Раздача через VPN туда не идёт никогда.",
             )
         } else {
             L(
@@ -1025,7 +980,7 @@ impl SettingsView {
         };
         let rest = L(
             "Off: straight out, like the peers. With a SOCKS5 proxy above, trackers and links go through that one.",
-            "Выключено\u{a0}— напрямую, как и пиры. Если выше задан прокси SOCKS5, трекеры и ссылки идут через него.",
+            "Выключено: напрямую, как и пиры. Если выше задан прокси SOCKS5, трекеры и ссылки идут через него.",
         );
         let hint = format!("{first} {rest}");
         self.net_switch(

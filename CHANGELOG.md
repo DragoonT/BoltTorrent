@@ -34,6 +34,23 @@ items into the signed update file. -->
   their numbers.
 - The status bar no longer repeats the tiles. When your downloads will not fit on the disk, the free space there
   turns amber and says how much is missing.
+- The search in Settings and Ctrl+P understand what you want, not only what a setting is called: “at night”, “don't seed”,
+  “bigger text”, “port closed”. The best match comes first, several words may stand in any order, one wrong letter is
+  forgiven, and a word typed in the other keyboard layout is still found.
+- Settings → Network says whether others connect to you, by counting those who did; no outside service is asked. When nobody
+  does, it tells which port to open on the router and for which address, or asks the router for you.
+- “Don't seed” in Settings → Queue and seeding stops a download as soon as it is finished.
+- Notifications can come without a sound: Settings → Notifications → “With a sound”.
+- Settings are easier to find your way in. “Queue and seeding” (it was “Connections”) says how much downloads and seeds at
+  once and when seeding stops; all about peers is in “Network”. “Remote access” (it was “Access”) stands next to Network and
+  Privacy. Moving from qBittorrent, the copy of your settings and a new “Reset settings” are together at the end of
+  General.
+- When something is wrong in Settings, the way out stands beside it. You can go back to a port another program had taken,
+  open the web interface to a phone and copy the address to type there, set the missing password, or go to the proxy that
+  turns other settings off. A folder on a drive that isn't connected and a program that is gone are told where you chose them.
+- The settings are written alike: “Remember folder” is a switch like the others, minutes and seconds say how many hours or
+  days they are, and the fine tuning in Advanced says who it is for.
+- The offer to bring torrents over from qBittorrent can be closed for good; it stays in Settings → General.
 
 ### Fixed
 

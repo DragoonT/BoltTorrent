@@ -31,6 +31,11 @@ pub(super) struct Page {
 }
 
 impl Page {
+    /// The engine answered, one way or the other: the page has the rows it will have.
+    pub(super) fn settled(&self) -> bool {
+        self.view.is_some()
+    }
+
     /// The section opens again: the box shows the saved value again, without an error.
     pub(super) fn forget(&mut self) {
         self.synced = None;
@@ -352,7 +357,7 @@ impl SettingsView {
         let history = ui::Row::new("set-plug-history", history_title())
             .hint(L(
                 "Recent queries under the search box; 0 keeps none.",
-                "Недавние запросы под строкой поиска; 0\u{a0}— не запоминать",
+                "Недавние запросы под строкой поиска. 0: не запоминать",
             ))
             .keywords("history история")
             .error(h_err.clone())

@@ -442,6 +442,11 @@ impl Backend for LiveBackend {
         self.call(async move |s| s.change_app_settings(base.into(), next.into()).await)
     }
 
+    fn program_there(&self, command: &str) -> Call<bool> {
+        let command = command.to_owned();
+        self.call(async move |s| Ok(s.program_there(command).await))
+    }
+
     fn free_space(&self, path: &str) -> Call<Option<u64>> {
         let path = PathBuf::from(path);
         self.call(async move |s| Ok(s.free_space(path).await))

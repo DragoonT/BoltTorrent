@@ -12,15 +12,15 @@
 use std::rc::Rc;
 
 use gpui_kit::{
-    AnyElement, AsyncApp, Context, Div, Focusable as _, ParentElement as _, StatefulInteractiveElement as _,
+    AnyElement, AsyncApp, Context, Div, FocusHandle, Focusable as _, ParentElement as _, StatefulInteractiveElement as _,
     Styled as _, WeakEntity, Window, div, prelude::FluentBuilder as _, px,
 };
 
-use super::{Key, SettingsView, defaults, help::Term, tr, ui};
+use super::{Key, SettingsView, advice::advices, defaults, help::Term, tr, ui};
 use crate::{
     api::{AppSettings, Encryption, EngineSettings, IntakeLink, Kind, Link, NetworkSettings, Snapshot},
     i18n::L,
-    model::{AppModel, ToastAction, ToastTone},
+    model::{AppModel, SettingsSection, ToastAction, ToastTone},
     theme::{self, Palette},
     views::dialogs::{OnPick, select},
 };
@@ -514,7 +514,7 @@ impl SettingsView {
             ui::switch_row(crate::model::AIR_ROW, on, title, p, window, cx)
                 .hint(L(
                     "A separate network for your own torrents, “Air”. It uses only the VPN's adapter: if the adapter goes, seeding stops and nothing leaves around the VPN.",
-                    "Отдельная сеть для своих раздач, «Эфир»: только через адаптер VPN. Пропал адаптер\u{a0}— раздача встала, мимо VPN ничего не\u{a0}уходит",
+                    "Отдельная сеть для своих раздач, «Эфир»: только через адаптер VPN. Если адаптер пропал, раздача встаёт и мимо VPN ничего не уходит",
                 ))
                 .on_click(cx.listener(move |this, _, _, cx| this.turn_air(!on, cx)))
                 .changed(
@@ -580,7 +580,7 @@ impl SettingsView {
         let config = app.config_path.clone();
         let more = ui::Row::new(
             "set-config-row",
-            L("The rest is in config.toml", "Остальное\u{a0}— в\u{a0}config.toml"),
+            L("The rest is in config.toml", "Остальное в config.toml"),
         )
         .hint(L(
             "Air's DNS servers, the port told to trackers, connection timeouts. Applies after BoltTorrent restarts.",
@@ -603,62 +603,23 @@ impl SettingsView {
             )),
         );
 
-        let port_hint = match s.air_port {
-            Some(n) => tr(
-                format!(
-                    "Now {n}, kept across restarts. If your VPN forwards another port to you, enter that one and press Set."
-                ),
-                format!(
-                    "Сейчас {n}, не меняется при перезапуске. Если VPN пробрасывает вам другой порт, впишите его и\u{a0}нажмите «Задать»"
-                ),
-            ),
-            None => L(
-                "Chosen when Air starts, then kept. If your VPN forwards a port to you, enter it and press Set.",
-                "Выбирается при старте Эфира и дальше не меняется. Если VPN пробрасывает вам порт, впишите его и нажмите «Задать»",
-            )
-            .to_owned(),
-        };
-        let port_ph = s
-            .air_port
-            .map(|n| n.to_string())
-            .unwrap_or_else(|| "51413".into());
-        let port_state = self.field(Key::AirPort, None, &port_ph, window, cx);
-        let port_focus = port_state.read(cx).focus_handle(cx);
-        let port_error = self.fields.get(&Key::AirPort).and_then(|f| f.error.clone());
-        let port_empty = self.text_of(Key::AirPort, cx).trim().is_empty();
-        let set_title = L("Port for incoming connections", "Порт для входящих подключений");
-        // Nothing typed: nothing to set.
-        let mut set_btn = ui::button_if("set-air-port", None, L("Set", "Задать"), !port_empty, p);
-        if !port_empty {
-            set_btn = set_btn.on_click(cx.listener(move |this, _, window, cx| {
-                ui::touch(set_title.into());
-                this.set_air_port(window, cx)
-            }));
-        }
-        let row = ui::Row::new("set-air-port-row", set_title)
+        let title = L("Port for incoming connections", "Порт для входящих подключений");
+        let row = ui::Row::new("set-air-port-row", title)
             .keywords("port forward forwarding incoming порт проброс входящие")
             .help(Term::Port);
         let port = if let Some(n) = s.air_port_fixed {
             fixed_port(row, n, "listen_port", p)
         } else {
-            row.hint(port_hint)
-            .error(port_error.clone())
-            .focus_on_label(port_focus.clone())
-            .control(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .child(ui::text_box(
-                        &port_state,
-                        port_focus.clone(),
-                        port_focus.is_focused(window),
-                        port_error.is_some(),
-                        Some(96.),
-                        p,
-                    ))
-                    .child(set_btn),
-            )
+            let set = Self::set_air_port;
+            let (control, error, focus) =
+                self.port_box(Key::AirPort, s.air_port, "51413", "set-air-port", title, set, p, window, cx);
+            row.hint(L(
+                "Chosen when Air starts, then kept. If your VPN forwards a port to you, enter that one.",
+                "Выбирается при старте Эфира и\u{a0}дальше не меняется. Если VPN пробрасывает вам порт, впишите его",
+            ))
+            .error(error)
+            .focus_on_label(focus)
+            .control(control)
         };
 
         let reach = &snap.air_reach;
@@ -819,30 +780,17 @@ impl SettingsView {
         let air = self.air_on(cx);
 
         // ---- connection ------------------------------------------------------------------
-        let session_note = L(
-            "Changes below start the connections anew; downloads go on where they were.",
-            "После изменений ниже соединения начинаются заново, загрузки продолжаются с\u{a0}того же места.",
-        );
         let session = ui::Row::new("set-in-session", L("Status", "Состояние"))
             .keywords("session port restart сессия порт перезапуск")
             .when(air, |r| r.help(Term::Networks))
             .map(|r| match &snap.intake_link {
-                IntakeLink::Up { listen_port } => {
-                    let state = match listen_port {
-                        Some(n) => tr(
-                            format!("Running, port {n}."),
-                            format!("Работает, порт {n}."),
-                        ),
-                        None => L("Running.", "Работает.").to_owned(),
-                    };
-                    r.hint(format!("{state} {session_note}"))
-                }
-                IntakeLink::Error { reason } => r.hint(session_note).error(Some(tr(
+                IntakeLink::Up { .. } => r.hint(L("Running", "Работает")),
+                IntakeLink::Error { reason } => r.error(Some(tr(
                     format!("Not working: {reason}"),
                     format!("Не работает: {reason}"),
                 ))),
                 IntakeLink::Starting { .. } => {
-                    r.hint(format!("{} {session_note}", L("Starting…", "Запускается…")))
+                    r.hint(L("Starting…", "Запускается…"))
                 }
             });
 
@@ -865,7 +813,7 @@ impl SettingsView {
                     w.name
                 ),
                 format!(
-                    "Windows отправляет трафик через {}\u{a0}— это VPN. Выберите Wi-Fi или Ethernet, чтобы загрузки шли мимо VPN.",
+                    "Windows отправляет трафик через {}, а это VPN. Выберите Wi-Fi или Ethernet, чтобы загрузки шли мимо VPN.",
                     w.name
                 ),
             )),
@@ -966,62 +914,25 @@ impl SettingsView {
                     cx.listener(move |this, _, _, cx| this.set_adapter(None, current.clone(), cx)),
                 );
         // The port: the same row as Air's (a box and «Задать»).
-        let in_port_hint = match s.intake_port {
-            Some(n) => tr(
-                format!(
-                    "Now {n}, kept across restarts. To have another one (a port your router forwards), enter it and press Set."
-                ),
-                format!(
-                    "Сейчас {n}, не меняется при перезапуске. Нужен другой (например, проброшенный на роутере) — впишите его и нажмите «Задать»."
-                ),
-            ),
-            None => L(
-                "Chosen at the first start, then kept. To have another one, enter it and press Set.",
-                "Выбирается при первом запуске и дальше не меняется. Нужен другой — впишите его и нажмите «Задать».",
-            )
-            .to_owned(),
-        };
-        let in_port_ph = s
-            .intake_port
-            .map(|n| n.to_string())
-            .unwrap_or_else(|| "6881".into());
-        let in_port_state = self.field(Key::IntakePort, None, &in_port_ph, window, cx);
-        let in_port_focus = in_port_state.read(cx).focus_handle(cx);
-        let in_port_error = self.fields.get(&Key::IntakePort).and_then(|f| f.error.clone());
-        let in_port_empty = self.text_of(Key::IntakePort, cx).trim().is_empty();
-        let in_set_title = L("Port for incoming peers", "Порт для входящих");
-        let mut in_set_btn =
-            ui::button_if("set-in-port", None, L("Set", "Задать"), !in_port_empty, p);
-        if !in_port_empty {
-            in_set_btn = in_set_btn.on_click(cx.listener(move |this, _, window, cx| {
-                ui::touch(in_set_title.into());
-                this.set_intake_port(window, cx)
-            }));
-        }
-        let row = ui::Row::new("set-in-port-row", in_set_title)
+        let title = L("Port for incoming peers", "Порт для входящих");
+        let row = ui::Row::new("set-in-port-row", title)
             .keywords("port forward forwarding incoming порт проброс входящие");
         let intake_port = if let Some(n) = s.intake_port_fixed {
             fixed_port(row, n, "intake_listen_port", p)
         } else {
-            row.hint(in_port_hint)
-            .error(in_port_error.clone())
-            .focus_on_label(in_port_focus.clone())
-            .control(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .child(ui::text_box(
-                        &in_port_state,
-                        in_port_focus.clone(),
-                        in_port_focus.is_focused(window),
-                        in_port_error.is_some(),
-                        Some(96.),
-                        p,
-                    ))
-                    .child(in_set_btn),
-            )
-        };
+            let set = Self::set_intake_port;
+            let (control, error, focus) =
+                self.port_box(Key::IntakePort, s.intake_port, "6881", "set-in-port", title, set, p, window, cx);
+            row.hint(L(
+                "Others connect to you through it. It stays the same after a restart; change it if your router has another one open.",
+                "Через него к\u{a0}вам подключаются другие. После перезапуска он тот\u{a0}же; меняйте, если на роутере открыт другой",
+            ))
+            .error(error)
+            .focus_on_label(focus)
+            .control(control)
+        }
+        .below_all(advices(self.moved_port(snap, p, cx).into_iter().collect(), p));
+        let reach = self.reach_row(s, snap, on_vpn || chosen_vpn, p, cx);
         let intake_link = ui::Group::new(L("Connection", "Подключение"))
             .intake(air)
             .icon("cable")
@@ -1032,12 +943,13 @@ impl SettingsView {
                 )
             } else {
                 L(
-                    "How BoltTorrent gets to the internet",
-                    "Как BoltTorrent выходит в интернет",
+                    "The way to the internet. Changes here start the connections anew",
+                    "Выход в интернет. После изменений здесь соединения начинаются заново",
                 )
             })
             .row(session)
             .row(intake_port)
+            .rows(reach)
             .row(intake_adapter);
 
         // ---- peers --------------------------------------------------------------------------
@@ -1048,12 +960,21 @@ impl SettingsView {
             lsd: d.intake_lsd,
             upnp: d.intake_upnp,
         };
-        // While a proxy is set, these are off whatever the switch says.
-        let proxied = s.intake_proxy.is_some();
-        let by_proxy = L(
-            "Off for now: a proxy is set (Privacy).",
-            "Сейчас не действует: задан прокси (Приватность)",
-        );
+        // While a proxy is set, these are off whatever the switch says: told once, over them.
+        let proxied = s.intake_proxy.is_some().then(|| {
+            ui::Row::new("set-in-proxied", L("A proxy is set", "Задан прокси"))
+                .hint(L(
+                    "Until it is gone, the search without a tracker, the port on the router, the home network and UDP below don't work.",
+                    "Пока он есть, не\u{a0}работают поиск без трекера, порт на роутере, домашняя сеть и\u{a0}UDP",
+                ))
+                .control(
+                    ui::button("set-in-proxied-go", None, L("Open the proxy", "Открыть прокси"), p).on_click(
+                        cx.listener(|this, _, window, cx| {
+                            this.lead_to(SettingsSection::Privacy, "set-proxy", window, cx)
+                        }),
+                    ),
+                )
+        });
         let switch =
             |id: &'static str,
              title: &str,
@@ -1066,7 +987,6 @@ impl SettingsView {
              cx: &mut Context<Self>| {
                 ui::switch_row(id, on, title.to_owned(), p, window, cx)
                     .hint(hint.to_owned())
-                    .warn((proxied && on).then_some(by_proxy))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.edit_net(Kind::Intake, cx, flip)
                     }))
@@ -1113,7 +1033,7 @@ impl SettingsView {
         )
         .keywords("router роутер natpmp")
         .help(Term::Upnp);
-        let router = self.net_router_row(s.intake_upnp, !proxied);
+        let router = self.router_row(s);
         let in_lsd = switch(
             "set-in-lsd",
             L(
@@ -1156,6 +1076,7 @@ impl SettingsView {
                 "How the others in a torrent are found",
                 "Как находятся другие участники раздачи",
             ))
+            .rows(proxied)
             .row(in_dht)
             .row(in_upnp)
             .rows(router)
@@ -1163,24 +1084,60 @@ impl SettingsView {
             .rows([in_lsd, in_utp]);
 
         // ---- trackers, I2P, and the VPN last --------------------------------------------------
+        let peers = self.peers_group(app, s, p, window, cx);
         let trackers = self.net_groups(p, window, cx);
-        let i2p = self.i2p_groups(p, window, cx);
+        let i2p = [self.i2p_group(p, window, cx)];
         let vpn = self.air_groups(app, snap, s, p, window, cx);
 
         let mut page = div()
             .flex()
             .flex_col()
             .child(intake_link.build(p))
-            .child(intake_peers.build(p));
+            .child(intake_peers.build(p))
+            .child(peers.build(p));
         for g in trackers.into_iter().chain(i2p).chain(vpn) {
             page = page.child(g.build(p));
         }
         page
     }
 
-    /// «Задать» (or Enter in the box): fixes Air's port and empties the box; a port out of
-    /// range stays in the box with the error under the row.
-    pub(super) fn set_air_port(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// The box of a port with the one in use in it, and «Задать», which lights up when another is
+    /// typed (`set`, as Enter in the box does): a port is not saved by leaving its box, because
+    /// the connections start anew. What is wrong with it, and the box's focus.
+    #[allow(clippy::too_many_arguments)]
+    fn port_box(
+        &mut self,
+        key: Key,
+        now: Option<u16>,
+        example: &str,
+        id: &'static str,
+        title: &'static str,
+        set: fn(&mut Self, &mut Window, &mut Context<Self>),
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (Div, Option<String>, FocusHandle) {
+        let value = now.map(|n| n.to_string()).unwrap_or_default();
+        let state = self.field(key, Some(value.clone()), example, window, cx);
+        let focus = state.read(cx).focus_handle(cx);
+        let error = self.fields.get(&key).and_then(|f| f.error.clone());
+        let typed = self.text_of(key, cx);
+        let other = !typed.trim().is_empty() && typed.trim() != value;
+        let button = ui::button_if(id, None, L("Set", "Задать"), other, p).when(other, |b| {
+            b.on_click(cx.listener(move |this, _, window, cx| {
+                ui::touch(title.into());
+                set(this, window, cx)
+            }))
+        });
+        let boxed =
+            ui::text_box(&state, focus.clone(), focus.is_focused(window), error.is_some(), Some(96.), p);
+        let control = div().flex().items_center().gap(px(6.)).child(boxed).child(button);
+        (control, error, focus)
+    }
+
+    /// «Задать» (or Enter in the box): fixes Air's port; one out of range stays in the box with
+    /// the error under the row.
+    pub(super) fn set_air_port(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         let Some(s) = self.engine(cx) else { return };
         let text = self.text_of(Key::AirPort, cx);
         if text.trim().is_empty() {
@@ -1193,14 +1150,11 @@ impl SettingsView {
         };
         self.set_error(Key::AirPort, None, cx);
         self.set_air(Some(n), s.air_port, cx);
-        if let Some(f) = self.fields.get(&Key::AirPort) {
-            f.state.update(cx, |s, cx| s.set_value("", window, cx));
-        }
         cx.notify();
     }
 
-    /// «Задать» of the regular network's port: the number typed, checked; the box empties.
-    pub(super) fn set_intake_port(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// «Задать» of the regular network's port: the number typed, checked.
+    pub(super) fn set_intake_port(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         let Some(s) = self.engine(cx) else { return };
         let text = self.text_of(Key::IntakePort, cx);
         if text.trim().is_empty() {
@@ -1221,9 +1175,6 @@ impl SettingsView {
         }
         self.set_error(Key::IntakePort, None, cx);
         self.set_intake(Some(n), s.intake_port, cx);
-        if let Some(f) = self.fields.get(&Key::IntakePort) {
-            f.state.update(cx, |s, cx| s.set_value("", window, cx));
-        }
         cx.notify();
     }
 }

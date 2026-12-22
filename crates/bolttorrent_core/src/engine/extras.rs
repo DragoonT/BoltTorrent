@@ -67,6 +67,11 @@ impl Engine {
         if status.tracker_listening.is_some() {
             (status.tracker_torrents, status.tracker_peers) = sh.extras.tracker.counts();
         }
+        let intake = sh.view.lock().sessions.intake.clone();
+        if let Some(session) = intake {
+            let now = session.stats_snapshot();
+            (status.incoming, status.up_secs) = (now.counters.incoming, now.uptime_seconds);
+        }
         NetExtrasView {
             settings: sh.store.lock().settings.net.clone(),
             status,

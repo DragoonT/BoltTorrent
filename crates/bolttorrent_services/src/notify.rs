@@ -245,15 +245,26 @@ pub fn program_warning(template: &str) -> Option<&'static str> {
     })
 }
 
+/// Whether the program of a command line is where it says. A bare name is the system's to find:
+/// it is not doubted here. Asks the disk.
+pub fn program_there(template: &str) -> bool {
+    let Some(first) = split_command(template.trim()).into_iter().next() else {
+        return true;
+    };
+    let path = Path::new(&first);
+    !path.is_absolute() || path.exists()
+}
+
 /// A plain notification (the alerts of `alerts.rs`); nothing in background checks.
 pub(crate) fn show(state: &AppState, title: &'static str, text: String) {
     if state.background || cfg!(test) {
         return;
     }
     let icon = icon_file(state.engine.data_dir());
+    let sound = state.alerts.get().sound;
     state
         .rt
-        .spawn_blocking(move || toast(title, &text, icon.exists().then_some(icon.as_path())));
+        .spawn_blocking(move || toast(title, &text, icon.exists().then_some(icon.as_path()), sound));
 }
 
 /// The picture shown in notifications, written next to the data when notifications are turned on.
@@ -264,12 +275,19 @@ fn icon_file(data_dir: &Path) -> PathBuf {
 pub const ICON_PNG: &[u8] = include_bytes!("../icons/icon.png");
 
 #[cfg(any(windows, target_os = "macos"))]
-fn make_toast(title: &str, text: &str, icon: Option<&Path>) -> tauri_winrt_notification::Toast {
+fn make_toast(title: &str, text: &str, icon: Option<&Path>, sound: bool) -> tauri_winrt_notification::Toast {
     use tauri_winrt_notification::{IconCrop, Toast};
     let mut t = Toast::new(APP_ID).title(title).text1(text);
     if let Some(icon) = icon {
         t = t.icon(icon, IconCrop::Square, "BoltTorrent");
     }
+    // On a Mac the sound is the user's choice in System Settings.
+    #[cfg(windows)]
+    if !sound {
+        t = t.sound(None);
+    }
+    #[cfg(not(windows))]
+    let _ = sound;
     t
 }
 
@@ -281,12 +299,12 @@ fn show_toast(t: tauri_winrt_notification::Toast) {
 }
 
 #[cfg(any(windows, target_os = "macos"))]
-fn toast(title: &str, text: &str, icon: Option<&Path>) {
-    show_toast(make_toast(title, text, icon));
+fn toast(title: &str, text: &str, icon: Option<&Path>, sound: bool) {
+    show_toast(make_toast(title, text, icon, sound));
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
-fn toast(_title: &str, _text: &str, _icon: Option<&Path>) {}
+fn toast(_title: &str, _text: &str, _icon: Option<&Path>, _sound: bool) {}
 
 #[cfg(any(windows, target_os = "macos"))]
 pub fn on_disk_guard(state: &AppState, volume: &str) {
@@ -302,8 +320,9 @@ pub fn on_disk_guard(state: &AppState, volume: &str) {
         ),
     );
     let icon = icon_file(state.engine.data_dir());
+    let sound = state.alerts.get().sound;
     state.rt.spawn_blocking(move || {
-        toast(title, &text, icon.exists().then_some(icon.as_path()));
+        toast(title, &text, icon.exists().then_some(icon.as_path()), sound);
     });
 }
 
@@ -359,10 +378,11 @@ pub fn on_adapter_lost(state: &AppState) {
         return;
     }
     let text = adapter_lost_text(&state.engine.air_adapter(), localize);
+    let sound = state.alerts.get().sound;
     let icon = icon_file(state.engine.data_dir());
     state
         .rt
-        .spawn_blocking(move || toast("BoltTorrent", &text, icon.exists().then_some(icon.as_path())));
+        .spawn_blocking(move || toast("BoltTorrent", &text, icon.exists().then_some(icon.as_path()), sound));
 }
 
 fn adapter_lost_text(adapter: &str, l: Translate) -> String {
@@ -394,11 +414,12 @@ pub fn on_after_done(state: &Arc<AppState>, action: AfterDone, countdown: Arc<()
         };
         let icon = icon_file(state.engine.data_dir());
         let weak = Arc::downgrade(state);
+        let sound = state.alerts.get().sound;
         state.rt.spawn_blocking(move || {
             let icon = icon.exists().then_some(icon.as_path());
             let title = localize("Everything is downloaded", "Всё скачано");
             show_toast(
-                make_toast(title, text, icon)
+                make_toast(title, text, icon, sound)
                     .duration(tauri_winrt_notification::Duration::Long)
                     .add_button(localize("Cancel", "Отменить"), "cancel")
                     .on_activated(move |action| {
@@ -503,12 +524,13 @@ pub fn on_done(state: &Arc<AppState>, e: &Event) {
         let icon = icon.exists().then_some(icon);
         let text = name.clone();
         let title = localize("Download complete", "Загрузка завершена");
+        let sound = state.alerts.get().sound;
         #[cfg(any(windows, target_os = "macos"))]
         {
             let folder = row.map(|t| t.folder.clone());
             let events = state.events.clone();
             state.rt.spawn_blocking(move || {
-                let mut toast = make_toast(title, &text, icon.as_deref());
+                let mut toast = make_toast(title, &text, icon.as_deref(), sound);
                 if folder.is_some() {
                     toast = toast.add_button(localize("Open folder", "Открыть папку"), "folder");
                 }
@@ -537,7 +559,7 @@ pub fn on_done(state: &Arc<AppState>, e: &Event) {
         #[cfg(not(any(windows, target_os = "macos")))]
         state
             .rt
-            .spawn_blocking(move || toast(title, &text, icon.as_deref()));
+            .spawn_blocking(move || toast(title, &text, icon.as_deref(), sound));
     }
     if let Some(p) = program.filter(|p| !p.trim().is_empty())
         && !crate::programs::refused(&state.engine, &hash, &p)

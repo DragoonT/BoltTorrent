@@ -5,12 +5,12 @@ use super::*;
 use crate::model::SettingsSection;
 
 impl Win {
-    fn section(&mut self, s: SettingsSection) {
+    pub(super) fn section(&mut self, s: SettingsSection) {
         self.update_model(|m, cx| m.open_settings(true, Some(s), cx));
         self.frames(2);
     }
 
-    fn spot_of(&mut self, selector: &'static str) -> gpui_kit::Bounds<Pixels> {
+    pub(super) fn spot_of(&mut self, selector: &'static str) -> gpui_kit::Bounds<Pixels> {
         self.settle();
         self.cx
             .debug_bounds(selector)
@@ -111,7 +111,7 @@ fn every_row_is_there_without_a_press(cx: &mut TestAppContext) {
     for row in ["set-dl-merge", "set-dl-recheck", "set-dl-copydone"] {
         assert!(w.drawn(row), "{row}");
     }
-    w.section(SettingsSection::Connections);
+    w.section(SettingsSection::Network);
     assert!(w.drawn("set-num-PeersGlobal"));
     // Classic's panels are set from Tablo too.
     w.section(SettingsSection::Layout);

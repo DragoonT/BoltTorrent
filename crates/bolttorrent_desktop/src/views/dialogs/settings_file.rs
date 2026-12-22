@@ -717,7 +717,8 @@ fn tick_line(
                 .text_color(if quiet { p.text_3 } else { p.text_2 })
                 .child(text.into()),
         );
-    check(id, on, false, label, p).debug_selector(move || id.into()).py(px(5.))
+    // The box stands on the line of its name, however many lines the text beside it takes.
+    check(id, on, false, label, p).items_start().debug_selector(move || id.into()).py(px(5.))
 }
 
 fn rule(p: &Palette) -> Div {

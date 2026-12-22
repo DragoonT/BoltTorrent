@@ -51,6 +51,8 @@ pub struct Alerts {
     /// qBittorrent's "Show notifications": off silences every Windows notification of
     /// BoltTorrent.
     pub show: bool,
+    /// They come with the sound Windows gives notifications.
+    pub sound: bool,
     /// A notification when a torrent is added.
     pub added: bool,
     /// A notification when a torrent stops on an error (files, disk).
@@ -70,6 +72,7 @@ impl Default for Alerts {
     fn default() -> Self {
         Self {
             show: yes(),
+            sound: yes(),
             added: false,
             io_errors: false,
             tracker_errors: false,

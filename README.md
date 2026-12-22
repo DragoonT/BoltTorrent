@@ -557,7 +557,7 @@ On a Mac it is ⌘ instead of Ctrl, ⌥ instead of Alt and ⌫ instead of Del. Q
 
 ## Web UI and local API
 
-The **Web UI** (Settings → Access) speaks qBittorrent's WebAPI v2, so qBittorrent clients and tools
+The **Web UI** (Settings → Remote access) speaks qBittorrent's WebAPI v2, so qBittorrent clients and tools
 connect to it as they would to qBittorrent 5.3.1; it also has a built-in page of its own.
 
 `torrents/trackers` returns full tracker URLs with personal keys, as qBittorrent does, so a client can send
@@ -617,7 +617,7 @@ are always refused. When a search ends, its entry in `log/main?hash=` has `bolt_
 it found and how many of them the torrent did not know. `bolt_dht` in `transfer/info` and in the `server_state` of
 `sync/maindata` holds the DHT's nodes, buckets, searches and traffic, for downloads and Air apart.
 
-The **local HTTP API** (also Settings → Access, off by default) listens on `127.0.0.1:3030` and keeps
+The **local HTTP API** (also Settings → Remote access, off by default) listens on `127.0.0.1:3030` and keeps
 rqbit's paths:
 
 ```text
@@ -634,7 +634,7 @@ Requests with a foreign `Host` header, or sent by a web page (`Origin`, `Sec-Fet
 ### A remote qBittorrent
 
 BoltTorrent can also be the window of a qBittorrent on another computer (4.1 or later, 5.x included, or
-another BoltTorrent with its Web UI on). Open File → **Remote qBittorrent…** in Classic, Settings → Access,
+another BoltTorrent with its Web UI on). Open File → **Remote qBittorrent…** in Classic, Settings → Remote access,
 or "Remote qBittorrent" in the command palette (Ctrl+P). Enter the address of its Web UI, such as
 `http://192.168.1.20:8080` or `https://example.com/qbittorrent/`, then the user name and password, or an API
 key if it is qBittorrent 5.2 or later. Once a server is saved, Tablo's title bar has a button for it.
