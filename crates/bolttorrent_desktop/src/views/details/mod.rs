@@ -222,7 +222,8 @@ pub struct DetailsView {
     /// What the boxes were filled with: a box that still says it was not touched, and follows
     /// the torrent when it changes elsewhere.
     filled: options::Filled,
-    category: String,
+    /// What Options has under way (`options.rs`).
+    edit: options::Edit,
     /// «Own» was pressed and its value is not in effect yet, by limit: what its box started
     /// with. Nothing is sent to the engine before the value is confirmed (`share.rs`).
     own_open: [Option<String>; 3],
@@ -418,6 +419,7 @@ impl DetailsView {
                 let m = model.read(cx);
                 let shown = m.tablo_panel() && !m.stats_open && m.selected_torrent().is_some();
                 if !shown {
+                    this.save_boxes(cx);
                     this.poll = None;
                     this.info_task = None;
                     this.hash = None;
@@ -469,7 +471,7 @@ impl DetailsView {
             inputs: None,
             inputs_for: None,
             filled: Default::default(),
-            category: String::new(),
+            edit: Default::default(),
             own_open: Default::default(),
             skip_blur: false,
             moving: false,
@@ -747,6 +749,7 @@ impl DetailsView {
         self.tracker_rows = None;
         self.clear_trackers_box = true;
         self.own_open = Default::default();
+        self.edit = Default::default();
         self.skip_blur = false;
         self.minutes = None;
         self.received = None;
@@ -1064,6 +1067,7 @@ impl DetailsView {
         if self.tab == tab {
             return;
         }
+        self.save_boxes(cx);
         if self.tab == DetailsTab::Journal {
             // Asked for again by its tab, it is the torrent's and not the peer's of last time.
             self.log.forget();
@@ -1085,6 +1089,7 @@ impl DetailsView {
         cx: &mut Context<Self>,
     ) {
         let was_open = self.hash.is_some();
+        self.save_boxes(cx);
         self.hash = want;
         if self.hash.is_none() {
             // Closing: the loads stop and the focus goes back to where it was; what the drawer
@@ -1141,25 +1146,29 @@ impl DetailsView {
         files_q.update(cx, |s, cx| {
             s.set_placeholder(L("Find a file", "Найти файл"), window, cx)
         });
-        // Enter in an Options field presses its button (Save, Apply limits, Apply).
-        for (s, which) in [
-            (&name, options::EnterIn::Meta),
-            (&tags, options::EnterIn::Meta),
-            (&up, options::EnterIn::Limits),
-            (&down, options::EnterIn::Limits),
-            (&peers, options::EnterIn::Limits),
-            (&ratio, options::EnterIn::Ratio),
-            (&seed_time, options::EnterIn::Time),
-            (&idle, options::EnterIn::Idle),
+        // A box of Options saves on Enter and when it is left (`options.rs`).
+        for (s, f) in [
+            (&name, options::Field::Name),
+            (&tags, options::Field::Tags),
+            (&up, options::Field::Up),
+            (&down, options::Field::Down),
+            (&peers, options::Field::Peers),
         ] {
-            self.subs
-                .push(cx.subscribe(s, move |this, _, ev: &InputEvent, cx| {
-                    if matches!(ev, InputEvent::PressEnter { .. }) {
-                        this.enter_in(which, cx);
+            self.subs.push(cx.subscribe_in(
+                s,
+                window,
+                move |this, _, ev: &InputEvent, window, cx| match ev {
+                    InputEvent::PressEnter { .. } => {
+                        if let Some(t) = this.boxes_torrent(cx) {
+                            this.save_box(&t, f, cx);
+                        }
                     }
-                }));
+                    InputEvent::Blur => this.left_box(f, window, cx),
+                    _ => {}
+                },
+            ));
         }
-        // Leaving the box of an own share limit applies it too.
+        // An own share limit applies the same way.
         for (s, which) in [
             (&ratio, share::Which::Ratio),
             (&seed_time, share::Which::Time),
@@ -1168,10 +1177,14 @@ impl DetailsView {
             self.subs.push(cx.subscribe_in(
                 s,
                 window,
-                move |this, _, ev: &InputEvent, window, cx| {
-                    if matches!(ev, InputEvent::Blur) {
-                        this.left_own_limit(which, window, cx);
+                move |this, _, ev: &InputEvent, window, cx| match ev {
+                    InputEvent::PressEnter { .. } => {
+                        if let Some(t) = this.boxes_torrent(cx) {
+                            this.apply_own_limit(&t, which, cx);
+                        }
                     }
+                    InputEvent::Blur => this.left_own_limit(which, window, cx),
+                    _ => {}
                 },
             ));
         }
@@ -1199,7 +1212,8 @@ impl DetailsView {
     }
 
     /// Esc in one of the panel's text boxes: the file filter empties first; otherwise the box
-    /// lets the focus go to the panel and keeps what was typed (the next Esc closes). False
+    /// lets the focus go to the panel (the next Esc closes). A box of Options goes back to what
+    /// it had, the others keep what was typed. False
     /// when no box of the panel has the focus.
     fn esc_in_field(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(i) = &self.inputs else {
@@ -1211,6 +1225,19 @@ impl DetailsView {
             q.update(cx, |s, cx| s.set_value(String::new(), window, cx));
             cx.notify();
             return true;
+        }
+        // A box of Options goes back to what is there: it would save on being left.
+        let was = [
+            (&i.name, &self.filled.name),
+            (&i.tags, &self.filled.tags),
+            (&i.up, &self.filled.up),
+            (&i.down, &self.filled.down),
+            (&i.peers, &self.filled.peers),
+        ];
+        for (s, was) in was {
+            if s.focus_handle(cx).is_focused(window) {
+                s.clone().update(cx, |s, cx| s.set_value(was.clone(), window, cx));
+            }
         }
         let boxes = [
             i.name.focus_handle(cx),
@@ -1248,6 +1275,7 @@ impl DetailsView {
         self.inputs_for = Some(want);
         let was = std::mem::replace(&mut self.filled, now.clone());
         let Some(i) = &self.inputs else { return };
+        let no_limit = L("none", "нет").to_owned();
         type Same = fn(&str, &str) -> bool;
         let fields: [(&Entity<InputState>, String, String, Same, String); 8] = [
             (
@@ -1264,9 +1292,9 @@ impl DetailsView {
                 options::same_tags,
                 L("e.g. linux, iso", "например, linux, iso").to_owned(),
             ),
-            (&i.up, was.up, now.up, options::same_num, "∞".into()),
-            (&i.down, was.down, now.down, options::same_num, "∞".into()),
-            (&i.peers, was.peers, now.peers, options::same_num, "∞".into()),
+            (&i.up, was.up, now.up, options::same_num, no_limit.clone()),
+            (&i.down, was.down, now.down, options::same_num, no_limit.clone()),
+            (&i.peers, was.peers, now.peers, options::same_num, no_limit),
             (
                 &i.seed_time,
                 was.seed_time,
@@ -1296,9 +1324,6 @@ impl DetailsView {
                     s.set_placeholder(placeholder, window, cx);
                 }
             });
-        }
-        if new_torrent || self.category == was.category {
-            self.category = now.category;
         }
     }
 

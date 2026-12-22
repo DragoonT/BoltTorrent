@@ -5,7 +5,7 @@ use gpui_kit::TestAppContext;
 
 use super::{Win, open_with};
 use crate::{
-    api::{Kind, StateName, demo::Scenario},
+    api::{Kind, StateName, Torrent, demo::Scenario},
     model::{DetailsTab, StartOptions},
     prefs::{Look, Prefs},
     views::details::many::panel_speaks_of_many,
@@ -196,4 +196,125 @@ fn an_error_is_said_once(cx: &mut TestAppContext) {
     w.click_at("panel-tab-Peers");
     w.frames(1);
     assert!(w.drawn("panel-status-rest"));
+}
+
+/// The torrent as the engine has it, whatever the window shows yet.
+fn at_the_engine(w: &mut Win, hash: &str) -> Torrent {
+    w.settle();
+    let b = w.read(|m| m.backend());
+    let snap = futures::executor::block_on(b.snapshot()).unwrap();
+    snap.torrents.iter().find(|t| t.info_hash == hash).unwrap().clone()
+}
+
+/// Shows the Options of the torrent whose name begins so.
+fn options(w: &mut Win, name: &str) -> String {
+    let hash = overview(w, name);
+    let h = hash.clone();
+    w.update_model(|m, cx| m.open_options(h, cx));
+    w.frames(2);
+    hash
+}
+
+/// A choice in Options was lost without a word when another torrent was clicked before «Save».
+/// There is no «Save» now: a choice is there at once, a box when it is left, by whatever way.
+#[gpui_kit::test]
+fn options_keep_what_was_changed_by_themselves(cx: &mut TestAppContext) {
+    for look in [Look::Tablo, Look::Classic] {
+        let mut w = plain(cx, look);
+        w.cx.update(|window, _| window.activate_window());
+        let arch = options(&mut w, "Arch");
+        w.click_at("to-cat");
+        w.click_at("to-cat-pop-2");
+        w.frames(1);
+        assert!(!w.drawn("to-move-ask"), "{look:?}: its files stay where they are");
+        assert!(w.drawn("to-saved"), "{look:?}: and it says so");
+        let video = at_the_engine(&mut w, &arch).category;
+        assert!(video.as_deref().is_some_and(|c| c != "Linux"), "{look:?}: {video:?}");
+        // The name right after it, before the window has heard of the category.
+        let name = w.find(&["Arch Linux 2026.12.01"]);
+        w.click(&name);
+        w.type_text("Mine");
+        // Another torrent is clicked in the middle of it.
+        overview(&mut w, "Kdenlive");
+        let t = at_the_engine(&mut w, &arch);
+        assert_eq!((t.display_name.as_deref(), t.category), (Some("Mine"), video), "{look:?}");
+    }
+}
+
+#[gpui_kit::test]
+fn a_limit_is_saved_on_enter_and_put_back_by_esc(cx: &mut TestAppContext) {
+    let mut w = plain(cx, Look::Tablo);
+    w.cx.update(|window, _| window.activate_window());
+    let hash = options(&mut w, "OpenStreetMap");
+    let limits = |w: &mut Win| {
+        let t = at_the_engine(w, &hash);
+        (t.down_limit_kib, t.up_limit_kib)
+    };
+    // The three boxes say the same: they are told apart by their place, download first.
+    let boxes = |w: &mut Win| {
+        let mut all: Vec<_> = w
+            .boxes_on_screen()
+            .into_iter()
+            .filter(|(_, p)| p == "none" || p == "нет")
+            .map(|(b, _)| (b.center(&mut w.cx).y, b))
+            .collect();
+        all.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
+        all.into_iter().map(|x| x.1).collect::<Vec<_>>()
+    };
+    let all = boxes(&mut w);
+    assert_eq!(all.len(), 3);
+    w.click(&all[0]);
+    w.type_text("500");
+    w.keys("enter");
+    assert_eq!(limits(&mut w), (Some(500), None));
+    w.click(&all[1]);
+    w.type_text("70");
+    w.keys("escape");
+    w.frames(1);
+    assert_eq!(all[1].value(&mut w.cx), "");
+    assert_eq!(limits(&mut w), (Some(500), None), "Esc saves nothing");
+    // A word is no limit: said under the box, and the one that was stays.
+    w.click(&all[0]);
+    w.keys("ctrl-a");
+    w.type_text("fast");
+    w.click(&all[1]);
+    w.frames(1);
+    assert!(w.drawn("to-bad"));
+    assert_eq!(limits(&mut w), (Some(500), None));
+}
+
+/// A category that takes the files with it asks first, under itself; so does the switch.
+#[gpui_kit::test]
+fn what_moves_the_files_waits_for_a_word(cx: &mut TestAppContext) {
+    let mut w = plain(cx, Look::Tablo);
+    w.cx.update(|window, _| window.activate_window());
+    let b = w.read(|m| m.backend());
+    let mut cats = w.read(|m| m.snap.as_ref().unwrap().settings.categories.clone());
+    cats[1].folder = Some("E:\\Films".into());
+    futures::executor::block_on(b.set_categories(cats.clone())).unwrap();
+    let hash = options(&mut w, "Arch");
+    futures::executor::block_on(b.set_auto_tmm(&hash, true)).unwrap();
+    let h = hash.clone();
+    w.tick_until("the window knows of both", |w| {
+        w.read(|m| {
+            m.torrent(&h).unwrap().auto_tmm
+                && m.snap.as_ref().unwrap().settings.categories[1].folder.is_some()
+        })
+    });
+    let was = at_the_engine(&mut w, &hash);
+    let pick = |w: &mut Win| {
+        w.click_at("to-cat");
+        w.click_at("to-cat-pop-2");
+        w.frames(1);
+    };
+    pick(&mut w);
+    assert!(w.drawn("to-move-ask"));
+    w.click_at("to-move-no");
+    let now = at_the_engine(&mut w, &hash);
+    assert_eq!((&now.category, &now.folder), (&was.category, &was.folder));
+    pick(&mut w);
+    w.click_at("to-move-yes");
+    let now = at_the_engine(&mut w, &hash);
+    assert_eq!(now.category.as_ref(), Some(&cats[1].name));
+    assert!(now.folder.starts_with("E:\\Films"), "{}", now.folder);
 }

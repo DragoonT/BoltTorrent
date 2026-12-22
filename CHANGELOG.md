@@ -25,6 +25,9 @@ items into the signed update file. -->
   month. It opens on the shortest one with something in it, and there is no empty box any more.
 - The details in Tablo begin with what you open them for: how long a download still takes, how it goes, where it lies and
   its files. The pieces and the technical facts come last. An error is said once, with how much room a full disk lacks.
+- Options of a torrent save by themselves: a choice at once, a box on Enter or when you leave it, and a tick says so. Esc
+  puts back what was there. Before, a category picked without “Save” was lost when you clicked another torrent. A category
+  that would move the files asks first and says where to. What does not apply to a torrent is not offered.
 
 ### Fixed
 

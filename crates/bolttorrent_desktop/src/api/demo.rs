@@ -2687,11 +2687,22 @@ impl State {
         let name = edit.name.map(|n| n.trim().to_owned());
         t.t.display_name = name.filter(|n| !n.is_empty());
         t.t.name = t.t.display_name.clone().unwrap_or_else(|| t.t.original_name.clone());
+        let moves = t.t.auto_tmm && t.t.category != edit.category;
         t.t.category = edit.category;
         t.t.tags = edit.tags;
         // Its limits may come from its new category.
         let settings = self.settings.clone();
-        limits::resolve(&mut self.find(&edit.hash)?.t, &settings);
+        let t = &mut self.find(&edit.hash)?.t;
+        limits::resolve(t, &settings);
+        // A download in automatic mode goes to the folder of its category.
+        let of = |c: &String| settings.categories.iter().find(|x| x.name == *c)?.folder.clone();
+        let base = t.category.as_ref().and_then(of).or_else(|| {
+            settings.adding.save_path.as_ref().map(|p| p.display().to_string())
+        });
+        if let Some(base) = base.filter(|_| moves) {
+            let own = t.root.clone().unwrap_or_else(|| t.original_name.clone());
+            t.folder = format!("{base}\\{own}");
+        }
         self.emit();
         Ok(())
     }

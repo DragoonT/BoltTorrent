@@ -128,6 +128,7 @@ fn all_done_in(list: &[Torrent]) -> Option<u64> {
 impl DetailsView {
     pub(super) fn render_many(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         // The one torrent's loads stop; it starts afresh when the panel is its own again.
+        self.save_boxes(cx);
         self.poll = None;
         self.info_task = None;
         self.hash = None;

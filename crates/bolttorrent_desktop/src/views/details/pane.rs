@@ -264,6 +264,7 @@ impl DetailsView {
     fn follow_docked(&mut self, want: Option<String>, tab: PaneTab, cx: &mut Context<Self>) {
         let poll = poll_tab(tab);
         if want != self.hash {
+            self.save_boxes(cx);
             self.hash = want;
             self.reset_for_torrent();
             self.tab = poll;

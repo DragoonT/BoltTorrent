@@ -252,7 +252,7 @@ pub(super) fn row(label: &str, value: impl IntoElement, p: &Palette) -> Div {
 /// [`row`] with a «?» after its label.
 /// The width of the labels' column, in the user's text size: «Доступность» with its «?» at 125 %
 /// lay over its value.
-fn label_w() -> f32 {
+pub(super) fn label_w() -> f32 {
     (LABEL_W * text_scale()).round()
 }
 
@@ -615,6 +615,7 @@ impl DetailsView {
             self.hash = None;
         }
         if want != self.hash {
+            self.save_boxes(cx);
             self.hash = want;
             self.reset_for_torrent();
             self.tab = tab;
