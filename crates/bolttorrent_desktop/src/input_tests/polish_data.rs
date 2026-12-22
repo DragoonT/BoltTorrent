@@ -160,3 +160,65 @@ fn a_torrent_opened_while_another_is_added_is_not_lost(cx: &mut TestAppContext) 
         assert!(w.read(|m| m.gate.is_none()));
     }
 }
+
+// ---- what deletes -------------------------------------------------------------------------------
+
+fn asked(w: &mut Win) -> Option<(String, String, bool)> {
+    w.read(|m| m.win.confirm.as_ref().map(|c| (c.title.replace('\u{a0}', " "), c.text.replace('\u{a0}', " "), c.danger)))
+}
+
+/// «Освободить место» deletes for good: Enter does not press that button, held or not.
+#[gpui_kit::test]
+fn enter_does_not_delete_for_good(cx: &mut TestAppContext) {
+    let mut w = open_with(cx, Look::Tablo, Scenario::Full, Prefs::default(), StartOptions::default());
+    let call = w.read(|m| {
+        let mut adding = m.engine_now().unwrap().adding;
+        adding.remove_mode = crate::api::RemoveMode::Delete;
+        m.backend().set_adding(adding)
+    });
+    w.update_model(|m, cx| m.act("set", call, cx).detach());
+    w.frames(2);
+    w.update_model(|m, cx| m.open_space(None, cx));
+    until(&mut w, "the finished downloads", |w| w.drawn("space-row-0"));
+    let count = |w: &mut Win| w.read(|m| m.snap.as_ref().unwrap().torrents.len());
+    let before = count(&mut w);
+    w.click_at("space-row-0");
+    w.click_at("space-go");
+    w.frames(2);
+    assert!(asked(&mut w).expect("the question").2);
+    w.keys("enter");
+    for is_held in [true, false] {
+        w.cx.simulate_event(gpui_kit::KeyDownEvent {
+            keystroke: gpui_kit::Keystroke::parse("enter").unwrap(),
+            is_held,
+            prefer_character_input: false,
+        });
+    }
+    w.frames(5);
+    assert!(asked(&mut w).is_some() && count(&mut w) == before);
+    w.click_at("confirm-ok");
+    until(&mut w, "it is deleted", |w| count(w) == before - 1);
+}
+
+/// A question that can be taken back still takes Enter, but not the one that is held since before.
+#[gpui_kit::test]
+fn a_held_enter_answers_no_question(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    let said = Rc::new(std::cell::Cell::new(0));
+    let n = said.clone();
+    w.update_model(|m, cx| {
+        let run: crate::model::ToastRun = Rc::new(move |_, _| n.set(n.get() + 1));
+        let q = crate::views::session_ctl::recheck_question(3, run);
+        crate::views::session_ctl::ask(m, q, cx);
+    });
+    w.frames(2);
+    for (is_held, answered) in [(true, 0), (false, 1)] {
+        w.cx.simulate_event(gpui_kit::KeyDownEvent {
+            keystroke: gpui_kit::Keystroke::parse("enter").unwrap(),
+            is_held,
+            prefer_character_input: false,
+        });
+        w.frames(2);
+        assert_eq!(said.get(), answered);
+    }
+}

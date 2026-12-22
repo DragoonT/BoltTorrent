@@ -16,7 +16,7 @@ use crate::{
     theme::{self, Palette},
     views::{
         classic::ui::quoted,
-        dialogs::{At, Btn, Frame, Size, btn, check, dialog, field, field_err, focus_later, hint, question},
+        dialogs::{At, Btn, Frame, OnClose, Size, btn, check, dialog, field, field_err, focus_later, hint, question},
     },
 };
 
@@ -255,15 +255,14 @@ impl RemoteScreen {
             Lang::Ru => format!("Убрать {} с {server}?", if list.len() == 1 { "этот торрент".to_owned() } else { torrents(list.len()) }),
         };
         let footer = self.footer("rq-remove-ok", kind, label, true, p, cx);
-        question(
-            frame("rq-remove-ask", title, None, body.into_any_element(), footer, at),
-            &self.ask_focus.handle,
-            p,
-            window,
-            cx,
-            Rc::new(|this: &mut Self, _, cx| this.close_ask(cx)),
-            Rc::new(|this: &mut Self, _, cx| this.answer(cx)),
-        )
+        let frame = frame("rq-remove-ask", title, None, body.into_any_element(), footer, at);
+        let close: OnClose<Self> = Rc::new(|this, _, cx| this.close_ask(cx));
+        if files {
+            // The server deletes them for good: Enter does not press that button.
+            return dialog(frame, &self.ask_focus.handle, p, window, cx, close);
+        }
+        let ok: OnClose<Self> = Rc::new(|this, _, cx| this.answer(cx));
+        question(frame, &self.ask_focus.handle, p, window, cx, close, ok)
     }
 
     fn render_limits(&self, ask: &Ask, of: Option<&List>, at: At, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
