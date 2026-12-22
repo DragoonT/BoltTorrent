@@ -94,7 +94,7 @@ const load = (): Mark[] => { try { return JSON.parse(localStorage.getItem(key) ?
 const save = (m: Mark[]) => { try { localStorage.setItem(key, JSON.stringify(m)); } catch { /* kept for this sheet only */ } marks = m; paint(); };
 let marks = load(), ranges = new Map<Mark, Range>(), pen = false, tip: HTMLElement | null = null;
 const texts = () => {
-  const w = document.createTreeWalker(main, NodeFilter.SHOW_TEXT, (n) => (n.parentElement!.closest('[data-live], svg, script, style, noscript, button, select') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT)), out: Text[] = [];
+  const w = document.createTreeWalker(main, NodeFilter.SHOW_TEXT, (n) => (n.parentElement!.closest('[data-live], .win, svg, script, style, noscript, button, select') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT)), out: Text[] = [];
   while (w.nextNode()) out.push(w.currentNode as Text);
   return out;
 };
