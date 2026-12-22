@@ -1,7 +1,7 @@
 // Fifteen numbers draw the logo. Point at one, and the drawing shows in lemon what it measures.
 import { el, type V2 } from '../../draw/iso';
 import { HEAD, SHANK, rounds, sign, type Corner } from '../../draw/brand';
-import { $, $$ } from '../util';
+import { $, $$, snap, still, wipe } from '../util';
 
 const [x0, x1, y0, y1, cut] = HEAD, [top, a, w, m1, m2, step, tipY, lean] = SHANK;
 const left = a - lean * (m2 - top), right = a + w - lean * (m1 - top), tip = left + step - lean * (tipY - m2), T = 1.5;
@@ -41,11 +41,15 @@ export function numbers(root: HTMLElement) {
   const keys = $$<HTMLButtonElement>('.b-n', root), what = $$('.b-what > div', root), svg = $<SVGSVGElement>('.b-plan svg', root);
   const guide = el('path', { class: 'guide' }, svg), gauge = el('path', { class: 'gauge' }, svg);
   $('.b-what', root).classList.add('one');
-  let kept = 6, now = -1;
+  let kept = 6, now = -1, first = true;
   const look = (i: number) => {
     if (i === now) return; now = i;
     const { part, i: n } = keys[i].dataset, it = show[part!][+n!];
     gauge.setAttribute('d', it.gauge); guide.setAttribute('d', it.guide ?? '');
+    if (first) first = false; else if (!still.matches) {
+      const { width: w, height: h } = gauge.getBBox(), from = w > h * 3 ? 'scale(0,1)' : h > w * 3 ? 'scale(1,0)' : ''; // a bar grows from the edge it is counted from
+      gauge.animate(from ? { transform: [from, 'none'] } : { opacity: [0, 1] }, { duration: 220, easing: snap }); void wipe(what[i], { ms: 200 });
+    }
     keys.forEach((b, k) => b.classList.toggle('on', k === i)); what.forEach((d, k) => d.classList.toggle('on', k === i));
   };
   const keep = (i: number, focus = false) => { kept = i; look(i); keys.forEach((b, k) => { b.tabIndex = k === i ? 0 : -1; b.setAttribute('aria-pressed', String(k === i)); }); if (focus) keys[i].focus(); };

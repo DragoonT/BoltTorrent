@@ -43,7 +43,7 @@
 .b-plan path { vector-effect: non-scaling-stroke; }
 .b-plan .plain-face { fill: var(--card); stroke: var(--ink); stroke-width: 1.8; stroke-linejoin: round; }
 .b-plan .guide { fill: none; stroke: var(--ink); stroke-width: 1; stroke-dasharray: 6 4; }
-.b-plan .gauge { fill: var(--lemon); stroke: var(--on-lemon); stroke-width: 1.5; stroke-linejoin: round; }
+.b-plan .gauge { transform-box: fill-box; transform-origin: 0 0; fill: var(--lemon); stroke: var(--on-lemon); stroke-width: 1.5; stroke-linejoin: round; }
 [data-theme="night"] .b-plan .gauge { stroke: var(--lemon); }
 .b-what { grid-column: 4 / 9; }
 .b-what div { display: grid; grid-template-columns: 5rem 1fr; border-top: 1px solid var(--line); padding: .5rem 0; } .b-what dt { font-weight: 600; }
