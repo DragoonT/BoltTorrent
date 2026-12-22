@@ -805,7 +805,7 @@ impl DetailsView {
     }
 
     /// Asks for a folder and moves the files there.
-    fn move_files(&mut self, hash: String, cx: &mut Context<Self>) {
+    pub(super) fn move_files(&mut self, hash: String, cx: &mut Context<Self>) {
         crate::views::dialogs::move_storage_dialog(
             self.model.clone(),
             hash,

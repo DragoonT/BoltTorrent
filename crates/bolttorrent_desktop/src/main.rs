@@ -37,8 +37,6 @@ mod theme;
 mod tray;
 mod trouble;
 mod views;
-// The details draw it in the next step.
-#[allow(dead_code)]
 mod why;
 
 #[cfg(test)]

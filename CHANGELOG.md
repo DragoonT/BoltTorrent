@@ -15,6 +15,9 @@ items into the signed update file. -->
 
 - Pick several torrents in Tablo, and the panel on the right speaks of all of them: how much is left, the speeds,
   what they have in common, and buttons that act on every one.
+- Why is it slow? The details of a download that is slow or stands now say the reason in one sentence: its place in the
+  queue, a speed limit and whose it is, no seeds, silent trackers, a full or slow disk, nobody able to connect to you. Where something
+  helps, its button is right there. When nothing is wrong, there is no line.
 
 ### Easier
 

@@ -961,7 +961,8 @@ fn the_panels_status_line_is_not_cut(cx: &mut TestAppContext) {
         w4.frames(2);
         cases.push((&mut w4, downloading));
         for (w, like) in cases {
-            let t = column(w, DetailsTab::Overview, like);
+            // On the overview «Почему медленно?» says some of them in place of this line.
+            let t = column(w, DetailsTab::Peers, like);
             w.tick_until("the status line is drawn", |w| w.drawn("panel-status-rest"));
             let p = w.cx.update(|_, cx| crate::theme::colors(cx));
             let (word, rest) = crate::views::details::status_words(&t, &p);

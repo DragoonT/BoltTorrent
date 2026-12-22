@@ -30,6 +30,7 @@ mod trackers;
 pub(crate) use trackers::tracker_sub;
 pub(crate) mod ui;
 mod v2;
+mod why_plate;
 
 use crate::theme::KeyStop as _;
 use std::{
@@ -263,6 +264,8 @@ pub struct DetailsView {
     extra: peer_extra::Extra,
     /// A file or folder being renamed in place (`rename.rs`).
     renaming: Option<rename::Renaming>,
+    /// Why the download is slow, as the overview says it (`why_plate.rs`).
+    why: why_plate::Cause,
     /// Last panel tab switch came from keyboard ←/→ (keep 0ms instant).
     panel_tab_kbd: bool,
 }
@@ -353,7 +356,24 @@ async fn wait_shown(this: &WeakEntity<DetailsView>, cx: &mut AsyncApp) -> bool {
     }
 }
 
+/// How the disk keeps up, asked only while a slow download shows (`why_plate.rs`).
+async fn ask_disk(
+    this: &WeakEntity<DetailsView>,
+    b: &Arc<dyn Backend>,
+    cx: &mut AsyncApp,
+) -> Option<crate::api::SessionStats> {
+    let wanted = this.update(cx, |this, cx| this.wants_disk(cx)).unwrap_or(false);
+    if wanted { b.session_stats().await.ok() } else { None }
+}
+
 impl DetailsView {
+    fn got_disk(&mut self, s: Option<crate::api::SessionStats>) {
+        match s {
+            Some(s) => self.why.note_disk(&s),
+            None => self.why.forget_disk(),
+        }
+    }
+
     /// Whether somebody can see the details: in a window of their own, while that one is not
     /// minimized; in the main window, while it is on screen and, in Classic, the pane is
     /// unfolded and Statistics is not over it. (Tablo's panel drops its torrent when it goes,
@@ -466,6 +486,7 @@ impl DetailsView {
             seen: true,
             extra: Default::default(),
             renaming: None,
+            why: Default::default(),
             panel_tab_kbd: false,
         }
     }
@@ -725,6 +746,7 @@ impl DetailsView {
         self.popup = None;
         self.popup_gone.set(None);
         self.extra = Default::default();
+        self.why = Default::default();
         self.renaming = None;
         self.log.forget();
     }
@@ -794,7 +816,9 @@ impl DetailsView {
                         } else {
                             None
                         };
+                        let disk = ask_disk(&this, &b, cx).await;
                         let ok = this.update(cx, |this, cx| {
+                            this.got_disk(disk);
                             if let Ok(m) = mins {
                                 this.minutes = Some(m);
                             }
@@ -831,7 +855,9 @@ impl DetailsView {
                     }
                     let r = b.haves(&hash).await;
                     let avail = b.piece_availability(&hash).await.ok();
+                    let disk = ask_disk(&this, &b, cx).await;
                     let every = this.update(cx, |this, cx| {
+                        this.got_disk(disk);
                         this.extra.avail = avail;
                         match r {
                             Ok(h) => {
@@ -1256,7 +1282,17 @@ impl DetailsView {
 
     /// F2 asked for this torrent's name (`AppModel::rename_torrent`): its box takes the focus
     /// with everything in it selected, so typing replaces the name and Enter saves it.
+    ///
+    /// The box of the download limit does so when «Изменить» of «Почему медленно?» led here.
     fn take_rename(&mut self, t: &Torrent, window: &mut Window, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.why.to_limit)
+            && let Some(i) = &self.inputs
+        {
+            i.down.clone().update(cx, |s, cx| {
+                s.focus(window, cx);
+                s.select_all(window, cx);
+            });
+        }
         if self.model.read(cx).rename_wanted.as_deref() != Some(t.info_hash.as_str()) {
             return;
         }

@@ -141,7 +141,7 @@ fn a_limit_is_named_by_whose_it_is() {
     t.down_limit_kib = None;
     let w = of(&t, &s).unwrap();
     assert_eq!(w, Why::Limit { kib: 1024, of: Cap::Category("Films".into()) });
-    assert_eq!(w.text(), "Held by the limit of the category “Films”: 1\u{a0}MB/s.");
+    assert_eq!(w.text(), "Held by the limit of the category “Films”: 1\u{a0}MB/\u{feff}s.");
     // The limit of all of them: it is what they get together that counts.
     let mut t = download();
     t.down_bps = 700 * 1024;

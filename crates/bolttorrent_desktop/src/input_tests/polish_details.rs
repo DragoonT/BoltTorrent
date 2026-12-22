@@ -6,7 +6,7 @@ use gpui_kit::TestAppContext;
 use super::{Win, open_with};
 use crate::{
     api::{Kind, StateName, demo::Scenario},
-    model::StartOptions,
+    model::{DetailsTab, StartOptions},
     prefs::{Look, Prefs},
     views::details::many::panel_speaks_of_many,
 };
@@ -84,4 +84,53 @@ fn a_mixed_pick_offers_both_and_its_cross_lets_go(cx: &mut TestAppContext) {
     w.frames(1);
     w.click_at("many-clear");
     assert!(w.read(|m| m.picked.is_empty()));
+}
+
+fn slow(cx: &mut TestAppContext, look: Look) -> Win {
+    open_with(cx, look, Scenario::Slow, Prefs::default(), StartOptions::default())
+}
+
+/// Shows the overview of the torrent whose name begins so.
+fn overview(w: &mut Win, name: &str) -> String {
+    let hash = w.read(|m| {
+        let s = m.snap.as_ref().unwrap();
+        s.torrents.iter().find(|t| t.name.starts_with(name)).unwrap().info_hash.clone()
+    });
+    let h = hash.clone();
+    w.update_model(|m, cx| {
+        m.open_details(Some(h), Some(DetailsTab::Overview), cx);
+    });
+    w.frames(2);
+    hash
+}
+
+/// «Почему медленно?» stands over the overview in both looks, and its button does what it says.
+#[gpui_kit::test]
+fn the_reason_of_a_slow_download_has_the_button_that_helps(cx: &mut TestAppContext) {
+    for look in [Look::Tablo, Look::Classic] {
+        let mut w = slow(cx, look);
+        overview(&mut w, "Arch");
+        assert!(!w.drawn("why-plate"), "{look:?}: it is well");
+        // It waits in the queue: «Start now» takes it past the others.
+        let hash = overview(&mut w, "Fedora");
+        assert!(w.drawn("why-plate"), "{look:?}");
+        w.click_at("why-act");
+        w.tick_until("it starts", |w| {
+            w.read(|m| m.torrent(&hash).is_some_and(|t| t.forced && t.state != StateName::Queued))
+        });
+        // Its own limit: Options open with the caret in the box of that limit.
+        overview(&mut w, "OpenStreetMap");
+        w.click_at("why-act");
+        w.frames(2);
+        let b = w.box_in_focus().expect("the caret is in a box");
+        assert_eq!(b.value(&mut w.cx), "500", "{look:?}");
+        // Nobody has all of it: Search opens with its name.
+        overview(&mut w, "Internet films");
+        w.click_at("why-act");
+        assert!(w.read(|m| m.search_open), "{look:?}");
+        w.update_model(|m, cx| m.open_search(false, cx));
+        // A cause without a cure has no button.
+        overview(&mut w, "LibreOffice");
+        assert!(w.drawn("why-plate") && !w.drawn("why-act"), "{look:?}");
+    }
 }

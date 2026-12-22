@@ -356,7 +356,16 @@ impl DetailsView {
         }
 
         let body = match tab {
-            PaneTab::General => self.render_general(&t, &p, window, cx),
+            PaneTab::General => {
+                let cause = self.cause(&t, cx);
+                let plate = cause.map(|w| {
+                    let wide = self.pane_width(window, cx) >= 560. * text_scale();
+                    let plate = self.why_plate(&t, &w, wide, &p, cx);
+                    div().px(px(16.)).pt(px(12.)).child(plate)
+                });
+                let general = self.render_general(&t, &p, window, cx);
+                div().children(plate).child(general).into_any_element()
+            }
             PaneTab::Trackers => self.render_trackers(&t, window, &p, cx),
             PaneTab::Peers => self.render_peer_table(&t, &p, window, cx),
             PaneTab::Files => self.render_files(&t, window, &p, cx),

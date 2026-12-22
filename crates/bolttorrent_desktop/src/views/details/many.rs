@@ -61,7 +61,7 @@ fn various() -> String {
 pub(super) fn seed_to(limit: Option<f32>) -> String {
     match limit {
         None => L("no limit", "без предела").to_owned(),
-        Some(r) if r <= 0. => L("no seeding", "не раздавать").to_owned(),
+        Some(r) if r <= 0. => L("don't seed", "не раздавать").to_owned(),
         Some(r) => ratio(f64::from(r)),
     }
 }
@@ -463,7 +463,7 @@ mod tests {
         let both = [a.clone(), b.clone()];
         assert_eq!(
             of(&both),
-            [("Category", "Films".to_owned()), ("Seed up to", "no seeding".to_owned())],
+            [("Category", "Films".to_owned()), ("Seed up to", "don't seed".to_owned())],
             "no tags and no limits of their own: nothing to say of them"
         );
         a.category = None;

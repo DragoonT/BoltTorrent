@@ -21,7 +21,7 @@ use crate::{
 };
 
 /// Slower than this with a while to go, and a cause is looked for that a fast download hides.
-const SLOW_BPS: u64 = 256 * 1024;
+pub const SLOW_BPS: u64 = 256 * 1024;
 const LONG_WAY_SECS: u64 = 10 * 60;
 /// A disk write waits this long on average, and the disk is what holds the download.
 const DISK_WAIT_MS: u32 = 250;
@@ -316,11 +316,12 @@ impl Why {
                 format!("{line} {runs}")
             }
             Why::Limit { kib: k, of } => {
-                let k = kib(*k);
+                // The unit is not broken at its slash (U+FEFF joins, and the font has it).
+                let k = kib(*k).replace('/', "/\u{feff}");
                 match of {
                     Cap::Own => l2(
-                        format!("Held by this torrent's own limit: {k}."),
-                        format!("Скорость держит предел этой раздачи: {k}."),
+                        format!("Held by its own limit: {k}."),
+                        format!("Скорость держит её предел: {k}."),
                     ),
                     Cap::Category(c) => l2(
                         format!("Held by the limit of the category “{c}”: {k}."),

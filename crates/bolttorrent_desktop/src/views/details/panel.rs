@@ -151,7 +151,11 @@ fn status(t: &Torrent, place: Option<u32>, p: &Palette) -> (Hsla, bool, String, 
                 .unwrap_or_default(),
         ),
         StateName::Downloading => {
-            let mut rest = format!("↓ {}", speed(t.down_bps));
+            let mut rest = if t.down_bps > 0 {
+                format!("↓ {}", speed(t.down_bps))
+            } else {
+                L("nothing is coming", "ничего не приходит").to_owned()
+            };
             // Issue #32: its files on the disk are not checked yet. Before the time left, which a
             // narrow panel cuts.
             if let Some(unread) = crate::present::rest_words(t) {
@@ -656,8 +660,9 @@ impl DetailsView {
                 .update(cx, |s, cx| s.set_value(String::new(), window, cx));
         }
 
+        let cause = if self.tab == DetailsTab::Overview { self.cause(&t, cx) } else { None };
         let body = match self.tab {
-            DetailsTab::Overview => self.panel_overview(&t, &p, window, cx),
+            DetailsTab::Overview => self.panel_overview(&t, cause.as_ref(), &p, window, cx),
             DetailsTab::Journal => self.render_log(&t, &p, window, cx),
             DetailsTab::Files => self.render_files(&t, window, &p, cx),
             DetailsTab::Peers => self.panel_peers(&t, window, &p, cx),
@@ -716,7 +721,7 @@ impl DetailsView {
         });
 
         self.panel_frame(&p, cx)
-            .child(self.panel_top(&t, &p, window, cx))
+            .child(self.panel_top(&t, cause.is_some(), &p, window, cx))
             .child(self.panel_tabs(&t, &tabs, files_n, window, &p, cx))
             .children(head)
             .child(self.panel_scroll(body, &p, cx))
@@ -812,9 +817,11 @@ impl DetailsView {
             .children(self.log_newest(p, cx))
     }
 
+    /// `told`: the plate under the tabs says why it stands, so the status line does not.
     fn panel_top(
         &mut self,
         t: &Torrent,
+        told: bool,
         p: &Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -839,7 +846,13 @@ impl DetailsView {
                 .find(|(h, _)| *h == t.info_hash)
                 .map(|(_, n)| n)
         };
-        let (dot, glow, word, rest) = status(t, place, p);
+        let (dot, glow, word, mut rest) = status(t, place, p);
+        let stands = matches!(t.state, StateName::Paused | StateName::Queued | StateName::WaitingNetwork)
+            || t.check_waits()
+            || t.state == StateName::Downloading && t.down_bps == 0;
+        if told && stands {
+            rest.clear();
+        }
         let red = t.error.is_some();
         // What follows the state's word goes to a line of its own where the whole status would be
         // cut on one ("· в очереди пров…"); once it did for this torrent in this room, it stays.
@@ -1756,6 +1769,7 @@ impl DetailsView {
     fn panel_overview(
         &mut self,
         t: &Torrent,
+        cause: Option<&crate::why::Why>,
         p: &Palette,
         window: &Window,
         cx: &mut Context<Self>,
@@ -1785,6 +1799,9 @@ impl DetailsView {
                     )
                     .child(mend),
             );
+        }
+        if let Some(cause) = cause {
+            body = body.child(div().mb(px(14.)).child(self.why_plate(t, cause, false, p, cx)));
         }
         // The wide button below downloads the rest: the plate offers another folder.
         if let Some(plate) = self.found_plate(t, false, p, cx) {
