@@ -10,7 +10,8 @@ How Finder finds the picture (read from its code on macOS 27.3): the bookmark in
 alias in `icvp`. If the one it takes leads nowhere there is no second try and the window has no picture. An alias knows its
 volume by the name, so while another image called «BoltTorrent» was open (the version before, say) the new one stood as
 «BoltTorrent 1» and its alias led nowhere. A bookmark made by macOS itself knows the volume by its UUID and finds it under
-any name; one put together by `mac_alias` does not do on macOS 26.2 (dmgbuild's issue 273).
+any name; one put together by `mac_alias` does not do on macOS 26.2 (dmgbuild's issue 273). So: the version in the
+volume's name, for a person as well, a bookmark as Finder writes it, and the alias for whoever reads nothing else.
 """
 import argparse
 import os
@@ -30,10 +31,11 @@ HERE = Path(__file__).resolve().parent
 CORNER = (380, 170)
 # Finder never shows a name that begins with «._», not even to those who have hidden files shown.
 PICTURE = "._background.tiff"
-# Finder keeps a bookmark in pieces of this size (a record of a .DS_Store has little room), under these names.
-PIECE = 1500
-PIECES = ("pBBk", "pBB0", "pBB1")
-store.codecs.pop(b"pBBk", None)     # `ds_store` would read a whole bookmark from the first piece
+# Finder cuts a longer bookmark in pieces (`pBBk`, `pBB0`, `pBB1`). Ours stays whole: nobody knows which older Finder can put
+# them together. That takes a short path while the image is packed: the bookmark tells of both, picture and image file.
+WHOLE = 1500
+SHORT = "/private/tmp"
+store.codecs.pop(b"pBBk", None)     # `ds_store` would take it apart and put it together its own way
 
 
 def run(*args, **more):
@@ -52,18 +54,19 @@ def volume_icon(out, work):
 
 
 def bookmark(file, work):
-    """The bookmark of `file` as macOS makes it."""
+    """The bookmark of `file` as macOS makes it, without the pass for sandboxed apps it adds by itself (1 << 29): Finder's own
+    have none, and it is a third of the length."""
     out = work / "bookmark"
     run("osascript", "-l", "JavaScript", "-e", """function run(a) {
         ObjC.import("Foundation")
         const why = Ref(), none = $(), url = $.NSURL.fileURLWithPath(a[0])
-        const data = url.bookmarkDataWithOptionsIncludingResourceValuesForKeysRelativeToURLError(0, none, none, why)
+        const data = url.bookmarkDataWithOptionsIncludingResourceValuesForKeysRelativeToURLError(1 << 29, none, none, why)
         if (data.isNil()) throw new Error(why[0].localizedDescription.js)
         if (!data.writeToFileAtomically(a[1], true)) throw new Error("not written")
     }""", file, out)
     data = out.read_bytes()
-    if data[:4] != b"book" or len(data) > PIECE * len(PIECES):
-        raise SystemExit(f"make.py: a bookmark of {len(data)} bytes, Finder takes {PIECE * len(PIECES)}")
+    if data[:4] != b"book" or len(data) > WHOLE:
+        raise SystemExit(f"make.py: a bookmark of {len(data)} bytes, whole it may have {WHOLE}")
     return data
 
 
@@ -85,10 +88,7 @@ def window(root, app, mark):
             "iconSize": float(ICON), "textSize": float(TEXT), "labelOnBottom": True,
             "showIconPreview": True, "showItemInfo": False, "scrollPositionX": 0.0, "scrollPositionY": 0.0,
         }
-        for at, name in enumerate(PIECES):
-            piece = mark[at * PIECE:(at + 1) * PIECE]
-            if piece:
-                d["."][name] = ("blob", piece)
+        d["."]["pBBk"] = ("blob", mark)
         d[app]["Iloc"] = APP
         d["Applications"]["Iloc"] = LINK
         # This one is shown to them: it stands below what the window shows.
@@ -103,8 +103,7 @@ def check(image, work):
     try:
         shutil.copyfile(seen / ".DS_Store", work / "store")
         with DSStore.open(str(work / "store"), "r") as d:
-            pieces = {e.code.decode(): bytes(e.value) for e in d if e.filename == "." and e.code.decode() in PIECES}
-        (work / "bookmark").write_bytes(b"".join(pieces[n] for n in PIECES if n in pieces))
+            (work / "bookmark").write_bytes(b"".join(bytes(e.value) for e in d if e.filename == "." and e.code == b"pBBk"))
         found = run("osascript", "-l", "JavaScript", "-e", """function run(a) {
             ObjC.import("Foundation")
             const data = $.NSData.dataWithContentsOfFile(a[0]), none = $(), quiet = (1 << 8) | (1 << 9)
@@ -127,9 +126,9 @@ def main():
     # The version in the name tells two open images apart, for a person too.
     with open(a.app / "Contents/Info.plist", "rb") as f:
         volume = a.volume or f"BoltTorrent {plistlib.load(f)['CFBundleShortVersionString']}"
-    # The real path: /var is a link to /private/var, and the alias must say where on the volume the picture is, not how to
-    # get there from the link.
-    work = Path(tempfile.mkdtemp()).resolve()
+    # The real path, with no link in it (/tmp and /var are links): the alias must say where on the volume the picture is, not
+    # how to get there from the link.
+    work = Path(tempfile.mkdtemp(prefix="bt", dir=SHORT))
     root = work / "mount"
     root.mkdir()
     attached = False
