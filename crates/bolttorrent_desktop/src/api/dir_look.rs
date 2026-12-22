@@ -2,7 +2,10 @@
 //! its drive answer, how much is free, can a file be made in it. Waits for the drive, so never on
 //! the window's thread.
 
-use std::path::{Component, Path, PathBuf};
+use std::{
+    path::{Component, Path, PathBuf},
+    time::{Duration, Instant},
+};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DirLook {
@@ -27,6 +30,31 @@ pub fn look(path: &Path, probe: bool) -> DirLook {
         free: drive.then(|| bolttorrent_services::sys::free_space(path)).flatten(),
         writable: (there && probe).then(|| can_write(path)),
     }
+}
+
+/// The files in `path`, or the file it is: how many, and how many bytes. What cannot be read is
+/// left out; links to elsewhere are not followed. None: there was no end to them within `most` (a
+/// whole disk was chosen).
+pub fn weigh(path: &Path, most: Duration) -> Option<(u64, u64)> {
+    let begun = Instant::now();
+    let mut sum = (0, 0);
+    let mut left = vec![path.to_owned()];
+    while let Some(at) = left.pop() {
+        if begun.elapsed() > most {
+            return None;
+        }
+        // The one that was chosen may be a link; those in it lead out of it.
+        let meta = if at == path { std::fs::metadata(&at) } else { std::fs::symlink_metadata(&at) };
+        match meta {
+            Ok(m) if m.is_file() => sum = (sum.0 + 1, sum.1 + m.len()),
+            Ok(m) if m.is_dir() => {
+                let inside = std::fs::read_dir(&at).into_iter().flatten().flatten();
+                left.extend(inside.map(|e| e.path()));
+            }
+            _ => {}
+        }
+    }
+    Some(sum)
 }
 
 /// Where the drive of a folder starts: "E:\", "\\nas\films\", a Mac's "/Volumes/Stick". None on
@@ -84,6 +112,12 @@ mod tests {
         assert!(seen.free.is_some_and(|b| b > 0));
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "nothing is left in it");
         assert_eq!(look(&dir, false).writable, None);
+        std::fs::create_dir_all(dir.join("a/b")).unwrap();
+        std::fs::write(dir.join("a/b/one"), "12345").unwrap();
+        std::fs::write(dir.join("two"), "123").unwrap();
+        let weigh = |at: &Path| weigh(at, Duration::from_secs(20)).unwrap();
+        assert_eq!((weigh(&dir), weigh(&dir.join("two"))), ((2, 8), (1, 3)));
+        assert_eq!(weigh(&dir.join("nothing")), (0, 0));
         // Not made yet: its drive is there, and nothing was tried in it.
         let new = look(&dir.join("new").join("er"), true);
         assert_eq!((new.drive, new.there, new.writable), (true, false, None));

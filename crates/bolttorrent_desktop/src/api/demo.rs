@@ -4537,6 +4537,12 @@ impl Backend for DemoBackend {
         })
     }
 
+    /// As much as the demo's `create_torrent` hashes.
+    fn weigh(&self, path: &str) -> Call<(u64, u64)> {
+        let file = path.rsplit(['\\', '/']).next().is_some_and(|n| n.contains('.'));
+        ready(Ok((if file { 1 } else { 128 }, (23.4 * GB) as u64)))
+    }
+
     /// The real disk is looked at, not made up: tests and pictures put files into a folder.
     fn already_there(
         &self,

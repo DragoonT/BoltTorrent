@@ -10,6 +10,7 @@ pub mod add_peers;
 pub mod confirm;
 pub mod create;
 pub mod edit;
+pub mod enter;
 pub mod gate;
 pub mod health;
 pub mod links;

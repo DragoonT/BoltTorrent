@@ -478,6 +478,15 @@ impl Backend for LiveBackend {
         })
     }
 
+    fn weigh(&self, path: &str) -> Call<(u64, u64)> {
+        const MOST: std::time::Duration = std::time::Duration::from_secs(20);
+        let path = PathBuf::from(path);
+        self.call(async move |_| {
+            let sum = tokio::task::spawn_blocking(move || super::dir_look::weigh(&path, MOST));
+            sum.await?.ok_or_else(|| anyhow::anyhow!("Too many files to count"))
+        })
+    }
+
     fn already_there(
         &self,
         folder: String,

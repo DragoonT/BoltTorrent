@@ -108,7 +108,7 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
                              stats-window | details-window | links | edit | limits | events |
                              achievements | sessionstats | plugins | fixes | health | space |
                              updates | remote | exportsettings | importsettings |
-                             several
+                             several | share
   --pick <text>              the torrent whose name contains this text
   --tab <1-7>                the details tab: overview, files, peers, trackers, options, journal,
                              http sources
@@ -256,7 +256,9 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                 )
             }
             "--open" => {
-                const OPEN: [&str; 37] = [
+                const OPEN: [&str; 38] = [
+                    // «Поделиться ссылкой» with a folder chosen (`--folder`).
+                    "share",
                     // The add dialog with several torrents at once.
                     "several",
                     // «Освободить место».

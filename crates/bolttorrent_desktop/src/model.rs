@@ -3178,6 +3178,7 @@ impl AppModel {
                 Some(false) => Vec::new(),
                 _ => now.recent_folders,
             },
+            create_for_tracker: came.create_for_tracker.or(now.create_for_tracker),
             locked: now.locked,
             hidden_fixes: now.hidden_fixes,
             journal_cleared: now.journal_cleared,
@@ -3845,6 +3846,11 @@ impl AppModel {
             // The words are looked for in the demo only: a real search goes out on a press.
             Some("search") => self.search_for(o.q.clone().filter(|_| self.is_demo()).unwrap_or_default(), cx),
             Some("create") => self.create_open = true,
+            Some("share") => {
+                self.prefs.create_for_tracker = Some(false);
+                let own = L("D:\\Photos\\Summer-2026", "D:\\Фото\\Лето-2026");
+                self.open_create_from(o.folder.clone().unwrap_or_else(|| own.to_owned()), cx);
+            }
             Some("remote") => self.remote_open = true,
             Some("plugins") => self.plugins_open = true,
             Some("fixes") => self.open_fixes(true, cx),

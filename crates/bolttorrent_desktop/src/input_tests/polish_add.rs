@@ -2,11 +2,11 @@
 
 use gpui_kit::TestAppContext;
 
-use super::{Win, add_names::Temp, open};
+use super::{Win, add_names::Temp, open, open_with};
 use crate::{
-    api::{Kind, Source},
-    model::{AppModel, ToastTone},
-    prefs::Look,
+    api::{Kind, Source, demo::Scenario},
+    model::{AppModel, StartOptions, ToastTone},
+    prefs::{Look, Prefs},
 };
 
 impl Win {
@@ -15,6 +15,13 @@ impl Win {
         self.read(|m| {
             let all = &m.snap.as_ref().expect("a snapshot").torrents;
             all.iter().map(|t| t.original_name.clone()).collect()
+        })
+    }
+
+    fn kind_of(&mut self, name: &str) -> Option<Kind> {
+        self.read(|m| {
+            let all = &m.snap.as_ref().expect("a snapshot").torrents;
+            all.iter().find(|t| t.original_name == name).map(|t| t.kind)
         })
     }
 
@@ -424,4 +431,43 @@ fn a_list_goes_by_the_categories(cx: &mut TestAppContext) {
     }
     let (folder, category) = place(&mut w, "Notes");
     assert!(folder.starts_with("D:\\Downloads") && category.is_empty(), "{folder} {category}");
+}
+
+/// «Поделиться ссылкой»: a folder, Enter, and Enter again copies the link; nothing is asked. For a
+/// tracker is a press away, and the dialog opens the way it was left.
+#[gpui_kit::test]
+fn a_folder_is_shared_by_link(cx: &mut TestAppContext) {
+    for look in [Look::Tablo, Look::Classic] {
+        let mut w = open_with(cx, look, Scenario::Plain, Prefs::default(), StartOptions::default());
+        w.update_model(|m, cx| m.open_create(true, cx));
+        assert!(w.drawn("cr-link") && !w.drawn("cr-trackers"), "{look:?}");
+        // Nothing chosen: said under the box, and nothing is made.
+        w.keys("enter");
+        w.frames(2);
+        assert!(!w.drawn("cr-made-link"));
+        // A folder dropped on the open dialog is taken.
+        w.update_model(|m, cx| m.open_create_from("D:\\Photos\\Summer".into(), cx));
+        w.frames(2);
+        w.keys("enter");
+        // The demo takes its time over the hashes.
+        w.wait(|m| m.snap.as_ref().unwrap().torrents.iter().any(|t| t.name == "Summer"));
+        w.tick_until("the link is ready", |w| w.drawn("cr-made-link"));
+        assert!(!w.cx.did_prompt_for_new_path(), "{look:?}");
+        w.frames(3);
+        w.keys("enter");
+        let link = w.clipboard().unwrap_or_default();
+        assert!(link.starts_with("magnet:?xt=urn:btih:") && link.contains("Summer"), "{look:?}: {link}");
+        assert!(w.has("Summer"), "{look:?}: it is seeded");
+        assert_eq!(w.kind_of("Summer"), Some(Kind::Intake), "{look:?}");
+        w.click_at("cr-show-made");
+        assert!(w.read(|m| !m.create_open && m.selected.get(Kind::Intake).is_some()), "{look:?}");
+
+        w.update_model(|m, cx| m.open_create(true, cx));
+        w.click_at("cr-tracker");
+        assert!(w.drawn("cr-trackers"), "{look:?}");
+        w.update_model(|m, cx| m.open_create(false, cx));
+        w.frames(2);
+        w.update_model(|m, cx| m.open_create(true, cx));
+        assert!(w.drawn("cr-trackers"), "{look:?}: as it was left");
+    }
 }

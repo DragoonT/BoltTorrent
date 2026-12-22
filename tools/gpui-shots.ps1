@@ -53,6 +53,8 @@ $views = [ordered]@{
     "intake-several" = "mode=intake&open=several"
     "intake-twin"    = "mode=intake&open=gate&src=C:\Users\you\Downloads\Arch Linux 2026.12.01.torrent"
     "intake-full"    = "mode=intake&scenario=troubles&open=gate"
+    # «Создать .torrent»: a folder shared by link.
+    "intake-share"   = "mode=intake&open=share"
     "intake-remove"  = "mode=intake&open=remove&pick=sintel"
     # The dialogs, Statistics and Awards at the biggest text; meant for -Width 960 -Height 640.
     "gate-large"          = "mode=intake&open=gate&appearance={'text_size':125}"

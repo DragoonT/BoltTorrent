@@ -179,6 +179,8 @@ pub trait Backend: Send + Sync + 'static {
     /// A folder before anything is put into it: whether it and its drive are there and what is
     /// free. `probe`: also whether files can be made in it (it makes one, gone at once).
     fn look_at_dir(&self, path: &str, probe: bool) -> Call<DirLook>;
+    /// How many files a folder (or a file) is, and how many bytes they are.
+    fn weigh(&self, path: &str) -> Call<(u64, u64)>;
     /// Which of `files` (index, path) lie in `folder` already, by these names or by the ones of
     /// unfinished files, with their size there (`bolttorrent_core::names::already_there`).
     fn already_there(

@@ -639,16 +639,9 @@ impl GateView {
         .detach();
     }
 
-    /// Whether this key is the Enter that downloads: opened and Enter, whatever was ticked with the
-    /// mouse meanwhile. Who walks with Tab presses the control the walk has reached, a box keeps its
-    /// own Enter, and one still held since it opened the link or the file starts nothing.
+    /// Whether this key is the Enter that downloads.
     fn enters(&self, e: &KeyDownEvent, window: &Window, cx: &App) -> bool {
-        let k = &e.keystroke;
-        k.key == "enter"
-            && !k.modifiers.modified()
-            && !e.is_held
-            && (!theme::walking() || self.focus.handle.is_focused(window))
-            && !self.typing(window, cx)
+        dialogs::enter::presses(e, &self.focus.handle, self.typing(window, cx), window)
             && self.menus.open.is_none()
             && !self.folders.is_open()
             && !self.one.names.menu_open()

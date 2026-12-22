@@ -54,6 +54,9 @@ items into the signed update file. -->
 - Several torrents are added in one window. Files dropped or picked together, links pasted together and anything that
   comes while it is open stand in one list with their names and sizes. The folder and the “Download” button are for
   all of them; open a line to pick its files.
+- Share a folder or a file with a friend by link. Choose it in “Create .torrent” or drop it on the window, press
+  Enter, and copy the link: there is nothing else to fill in. The form for a tracker is next to it, and the window
+  opens on the one you used last.
 
 ### Easier
 
@@ -184,6 +187,8 @@ items into the signed update file. -->
   trackers the one in the list does not have, you can add them there with one button.
 - Links are looked up at the same time instead of one after another, and “Download” does not wait for them: each is
   added once its files are found. “Add links” opens the same window, and a link pasted into it opens at once.
+- “Create .torrent” shows how many files you chose and what they weigh, starts with Enter, and gives a magnet link
+  when the torrent is ready, unless it is private.
 
 ### Fixed
 
@@ -218,6 +223,7 @@ items into the signed update file. -->
 - When the files of a link are not found, the add dialog says why in your language, keeps the folder you chose, and
   lets you edit the link or pick another file.
 - A long file name in the add dialog takes one line and keeps its end, so the episode number stays in sight.
+- When a .torrent can't be created, the reason is said in your language.
 
 ## 2.6.0 — 2026-12-22
 

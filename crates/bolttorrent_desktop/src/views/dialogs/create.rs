@@ -1,18 +1,18 @@
-//! Create a .torrent (components/Create.tsx) from a file or a folder, with qBittorrent 5.3's
-//! options: format (v1, v2, hybrid), piece size, trackers in tiers (an empty line starts the
-//! next tier), web seeds, comment, source, private flag, leaving dot files out, aligning files
-//! to pieces (v1), where to save it, and whether to seed it right away: over the regular
-//! network, or through the VPN while Air is on. While it hashes, the progress is asked for every
-//! 400 ms; the creation can be cancelled.
+//! Create a .torrent from a file or a folder, in one of two ways: for a friend, who gets a link
+//! (`share.rs`), or for a tracker, with qBittorrent 5.3's options: format (v1, v2, hybrid), piece
+//! size, trackers in tiers (an empty line starts the next tier), web seeds, comment, source,
+//! private flag, leaving dot files out, aligning files to pieces (v1), where to save it, and
+//! whether to seed it right away: over the regular network, or through the VPN while Air is on.
+//! While it hashes, the progress is asked for every 400 ms; the creation can be cancelled.
 
 use crate::theme::KeyStop as _;
 use std::{rc::Rc, time::Duration};
 
 use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
 use gpui_kit::{
-    AnyElement, App, AppContext as _, AsyncApp, Context, Entity, Focusable as _, FontWeight,
-    InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions, Render,
-    ScrollHandle, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
+    AnyElement, App, AppContext as _, AsyncApp, Context, Div, Entity, Focusable as _, FontWeight,
+    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, PathPromptOptions,
+    Render, ScrollHandle, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
     prelude::FluentBuilder as _, px,
 };
 
@@ -23,11 +23,16 @@ use crate::{
     model::{AppModel, ToastTone},
     theme::{self, glyph},
     views::dialogs::{
-        Btn, DialogFocus, Frame, Menus, Shown, Size, btn, check, dialog, downloads_dir, field,
+        Btn, DialogFocus, Frame, Menus, Shown, Size, btn, check, dialog, downloads_dir, enter, field,
         field_err, file_safe, folder_box, hint, input_frame, leaf, more_line, note, scroll_thumb,
         select, tinted, wait,
     },
 };
+
+/// For a friend: a link and nothing else to fill in.
+mod share;
+
+use share::Way;
 
 /// The piece sizes of the select (16 KB to 64 MB, as qBittorrent); None lets the engine choose.
 const PIECES: [Option<u64>; 13] = [
@@ -178,6 +183,15 @@ pub struct CreateView {
     /// The rare fields are unfolded. It stays as it was left: who makes torrents every day
     /// opens them once.
     more: bool,
+    /// For a friend or for a tracker.
+    way: Way,
+    /// Files and bytes of what was chosen, once counted, and the number of that count.
+    weight: Option<(u64, u64)>,
+    weighing: u64,
+    /// The magnet link of what was made.
+    link: Option<String>,
+    /// It was copied a moment ago (the number of the press).
+    copied: u32,
 }
 
 impl CreateView {
@@ -204,6 +218,11 @@ impl CreateView {
             scroll: ScrollHandle::new(),
             name_ph: String::new(),
             more: false,
+            way: Way::default(),
+            weight: None,
+            weighing: 0,
+            link: None,
+            copied: 0,
         }
     }
 
@@ -315,6 +334,10 @@ impl CreateView {
         self.progress = None;
         self.errors = Errors::default();
         self.done = None;
+        self.way = self.first_way(cx);
+        self.weigh(cx);
+        self.link = None;
+        self.copied = 0;
         if let Some(i) = &self.inputs {
             i.name.update(cx, |s, cx| s.set_value("", window, cx));
             i.trackers.update(cx, |s, cx| s.set_value("", window, cx));
@@ -348,9 +371,7 @@ impl CreateView {
                 Ok(Ok(Some(paths))) => {
                     if let Some(path) = paths.into_iter().next() {
                         let _ = this.update(cx, |this, cx| {
-                            this.path = path.to_string_lossy().into_owned();
-                            this.errors.path = None;
-                            cx.notify();
+                            this.choose(path.to_string_lossy().into_owned(), cx);
                         });
                     }
                 }
@@ -372,6 +393,33 @@ impl CreateView {
             },
         )
         .detach();
+    }
+
+    /// What is to be shared.
+    fn choose(&mut self, path: String, cx: &mut Context<Self>) {
+        self.path = path;
+        self.errors.path = None;
+        self.weigh(cx);
+        cx.notify();
+    }
+
+    /// The main button, by a press or Enter.
+    fn press_main(&mut self, cx: &mut Context<Self>) {
+        match (&self.done, self.way) {
+            (Some(_), Way::Link) if self.link.is_some() => self.copy_link(cx),
+            (Some(_), _) => self.model.update(cx, |m, cx| m.open_create(false, cx)),
+            _ if self.busy => {}
+            (None, Way::Link) => self.submit_link(cx),
+            (None, Way::Tracker) => self.submit(cx),
+        }
+    }
+
+    fn typing(&self, window: &Window, cx: &App) -> bool {
+        self.inputs.as_ref().is_some_and(|i| {
+            let lines = [&i.name, &i.comment, &i.web_seeds, &i.source];
+            lines.iter().any(|s| s.focus_handle(cx).contains_focused(window, cx))
+                || i.trackers.focus_handle(cx).contains_focused(window, cx)
+        })
     }
 
     fn submit(&mut self, cx: &mut Context<Self>) {
@@ -480,18 +528,20 @@ impl CreateView {
                 _ => return,
             };
             req.output = output;
-            let seed = req.seed;
-            let backend = model.read_with(cx, |m, _| m.backend());
-            if this
-                .update(cx, |this, cx| {
-                    this.busy = true;
-                    this.progress = None;
-                    cx.notify();
-                })
-                .is_err()
-            {
-                return;
-            }
+            let _ = this.update(cx, |this, cx| this.make(req, cx));
+        })
+        .detach();
+    }
+
+    /// Makes the .torrent, telling how far the hashing got.
+    fn make(&mut self, req: CreateRequest, cx: &mut Context<Self>) {
+        self.busy = true;
+        self.progress = None;
+        cx.notify();
+        let (model, seed, way) = (self.model.clone(), req.seed, self.way);
+        let private = req.private;
+        let backend = model.read(cx).backend();
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             // Ask how far the hashing got while it runs.
             let poll = backend.clone();
             cx.spawn({
@@ -522,6 +572,7 @@ impl CreateView {
                 this.busy = false;
                 this.progress = None;
                 match res {
+                    Ok(done) if way == Way::Link => this.link_of(done, cx),
                     Ok(done) => {
                         let refused = done.seed_error.is_some();
                         let up = (model.read(cx).snap.as_deref()).is_some_and(|s| s.link.is_up());
@@ -553,6 +604,10 @@ impl CreateView {
                         };
                         let hash = done.info_hash.clone();
                         this.done = Some(done);
+                        // The link of a private one would carry the owner's key of its tracker.
+                        if seed.is_some() && !refused && !private {
+                            this.fetch_link(hash.clone(), cx);
+                        }
                         model.update(cx, |m, cx| {
                             if let Some(kind) = seed.filter(|_| !refused) {
                                 m.set_mode(kind, cx);
@@ -578,16 +633,7 @@ impl CreateView {
                         });
                     }
                     Err(err) => {
-                        let why = format!("{err:#}");
-                        let why = why.trim_end_matches('.');
-                        let text = match lang() {
-                            Lang::En => format!(
-                                "Couldn't create the .torrent: {why}. Check that the files can be read."
-                            ),
-                            Lang::Ru => format!(
-                                "Не получилось создать .torrent: {why}. Проверьте, что файлы доступны для чтения."
-                            ),
-                        };
+                        let text = not_made(way, &format!("{err:#}"));
                         // Closed while it worked: nobody would see the note in the form.
                         if !model.read(cx).create_open {
                             model.update(cx, |m, cx| {
@@ -600,6 +646,76 @@ impl CreateView {
                         };
                     }
                 }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// What both ways begin with: the switch between them and the box of what is chosen.
+    fn render_what(&self, p: &theme::Palette, cx: &mut Context<Self>) -> Div {
+        let button = |id: &'static str, label: &'static str, folder: bool, cx: &mut Context<Self>| {
+            btn(id, Btn::Ghost, Size::Sm, None, label, false, p)
+                .on_click(cx.listener(move |this, _, _, cx| this.pick(folder, cx)))
+                .into_any_element()
+        };
+        let what = folder_box(
+            self.errors.path.as_ref().map(|_| false),
+            if self.path.is_empty() {
+                L("Nothing chosen", "Ничего не выбрано").to_owned()
+            } else {
+                self.path.clone()
+            },
+            self.errors.path.clone().or_else(|| self.weight_words()).map(Into::into),
+            vec![
+                button("cr-folder", L("Folder…", "Папка…"), true, cx),
+                button("cr-file", L("File…", "Файл…"), false, cx),
+            ],
+            p,
+        )
+        .mb_0();
+        let label = match self.way {
+            Way::Link => L("What to share", "Чем поделиться"),
+            Way::Tracker => L("What to seed", "Что раздавать"),
+        };
+        div()
+            .flex()
+            .flex_col()
+            .child(self.render_ways(p, cx))
+            .child(field(label, what, p))
+    }
+
+    /// What both ways end with: how far it is, or why nothing came of it.
+    fn render_state(&self, p: &theme::Palette) -> Vec<Div> {
+        let failed = self.errors.form.clone();
+        let failed = failed.map(|e| div().mt(px(12.)).child(note(false, e, p)));
+        self.busy_line(p).into_iter().chain(failed).collect()
+    }
+
+    /// How far the hashing got.
+    fn busy_line(&self, p: &theme::Palette) -> Option<Div> {
+        let text = match self.progress {
+            _ if !self.busy => return None,
+            Some((done, total)) => {
+                let share = percent(done as f64 / total.max(1) as f64);
+                let total = bytes(total);
+                match lang() {
+                    Lang::En => format!("Reading the files: {share} of {total}"),
+                    Lang::Ru => format!("Читаем файлы: {share} из {total}"),
+                }
+            }
+            None => L("Getting ready…", "Готовимся…").to_owned(),
+        };
+        Some(wait("cr-spin", text, p))
+    }
+
+    /// The magnet link of a torrent that is in the list, for its button.
+    fn fetch_link(&mut self, hash: String, cx: &mut Context<Self>) {
+        let call = self.model.read(cx).backend().magnet_link(&hash);
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let link = call.await.ok();
+            let _ = this.update(cx, |this, cx| {
+                this.link = link;
                 cx.notify();
             });
         })
@@ -685,6 +801,20 @@ fn made(name: &str) -> String {
     }
 }
 
+/// Why nothing was made.
+fn not_made(way: Way, why: &str) -> String {
+    // The files could not be read; whatever else is wrong is said as it is.
+    let read = why.strip_prefix("Could not create torrent: ");
+    let why = crate::present::engine_text(read.unwrap_or(why));
+    let why = why.trim_end_matches('.');
+    let what = match way {
+        Way::Link => L("Couldn't create the link", "Не получилось создать ссылку"),
+        Way::Tracker => L("Couldn't create the .torrent", "Не получилось создать .torrent"),
+    };
+    let check = L(" Check that the files can be read.", " Проверьте, что файлы доступны для чтения.");
+    format!("{what}: {}.{}", crate::present::after_colon(why), if read.is_some() { check } else { "" })
+}
+
 /// Why the torrent just made is not seeded, and what to do.
 fn not_seeded(done: &Created) -> String {
     let why = crate::present::engine_text(done.seed_error.as_deref().unwrap_or_default());
@@ -706,12 +836,20 @@ impl Render for CreateView {
         self.ensure_inputs(window, cx);
         if opened {
             self.reset(window, cx);
-            // Dropped on «Раздать свои файлы»: that folder or file, seeded at once.
-            if let Some(path) = self.model.update(cx, |m, _| m.create_path.take())
-                && !self.busy
-            {
-                self.path = path;
-                self.seed = true;
+        }
+        // Dropped on «Раздать свои файлы», or on this dialog: that folder or file, seeded at once.
+        if open
+            && let Some(path) = self.model.update(cx, |m, _| m.create_path.take())
+            && !self.busy
+        {
+            if self.done.is_some() {
+                self.reset(window, cx);
+            }
+            self.choose(path, cx);
+            self.seed = true;
+            if opened && self.model.read(cx).air_on() {
+                // The half of the window it was dropped on said «через VPN».
+                self.way = Way::Tracker;
             }
         }
         if !open {
@@ -723,7 +861,9 @@ impl Render for CreateView {
         };
         // `.gate-air`: in the colour of the network one's own files go out on.
         let air_on = self.model.read(cx).air_on();
-        let p = tinted(&theme::colors(cx), self.model.read(cx).open_kind(Kind::Air));
+        let link = self.way == Way::Link;
+        let net = if link { Kind::Intake } else { Kind::Air };
+        let p = tinted(&theme::colors(cx), self.model.read(cx).open_kind(net));
         let Some(i) = &self.inputs else {
             return div().into_any_element();
         };
@@ -733,7 +873,16 @@ impl Render for CreateView {
         let busy = self.busy;
 
         let body = if let Some(done) = &self.done {
-            self.render_done(done, &p)
+            if link && done.seed_error.is_none() {
+                self.render_link(&p)
+            } else {
+                self.render_done(done, &p)
+            }
+        } else if link {
+            self.render_what(&p, cx)
+                .child(self.render_share(&p, cx))
+                .children(self.render_state(&p))
+                .into_any_element()
         } else {
             let leaf_name = leaf(&self.path).to_owned();
             let placeholder = if leaf_name.is_empty() {
@@ -745,41 +894,6 @@ impl Render for CreateView {
                 self.name_ph = placeholder.clone();
                 name_s.update(cx, |s, cx| s.set_placeholder(placeholder, window, cx));
             }
-            let what = folder_box(
-                self.errors.path.as_ref().map(|_| false),
-                if self.path.is_empty() {
-                    L("Nothing chosen", "Ничего не выбрано").to_owned()
-                } else {
-                    self.path.clone()
-                },
-                self.errors.path.clone().map(Into::into),
-                vec![
-                    btn(
-                        "cr-folder",
-                        Btn::Ghost,
-                        Size::Sm,
-                        None,
-                        L("Folder…", "Папка…"),
-                        false,
-                        &p,
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| this.pick(true, cx)))
-                    .into_any_element(),
-                    btn(
-                        "cr-file",
-                        Btn::Ghost,
-                        Size::Sm,
-                        None,
-                        L("File…", "Файл…"),
-                        false,
-                        &p,
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| this.pick(false, cx)))
-                    .into_any_element(),
-                ],
-                &p,
-            )
-            .mb_0();
             let name_focused = name_s.focus_handle(cx).contains_focused(window, cx);
             let tr_focused = trackers_s.focus_handle(cx).contains_focused(window, cx);
             let cm_focused = comment_s.focus_handle(cx).contains_focused(window, cx);
@@ -898,10 +1012,8 @@ impl Render for CreateView {
                 }),
                 self.menus.open == Some("cr-piece"),
             );
-            let mut form = div()
-                .flex()
-                .flex_col()
-                .child(field(L("What to seed", "Что раздавать"), what, &p))
+            let mut form = self
+                .render_what(&p, cx)
                 .child(field(L("Name", "Название"), name_box, &p))
                 .child(field(
                     L(
@@ -1030,27 +1142,37 @@ impl Render for CreateView {
                         ),
                     );
             }
-            if busy {
-                let text = match self.progress {
-                    Some((done, total)) => {
-                        let share = percent(done as f64 / total.max(1) as f64);
-                        let total = bytes(total);
-                        match lang() {
-                            Lang::En => format!("Hashing: {share} of {total}"),
-                            Lang::Ru => format!("Считаем хеши: {share} из {total}"),
-                        }
-                    }
-                    None => L("Getting ready…", "Готовимся…").to_owned(),
-                };
-                form = form.child(wait("cr-spin", text, &p));
-            }
-            if let Some(e) = &self.errors.form {
-                form = form.child(div().mt(px(12.)).child(note(false, e.clone(), &p)));
-            }
-            form.into_any_element()
+            form.children(self.render_state(&p)).into_any_element()
         };
 
-        let footer = if let Some(done) = &self.done {
+        let footer = if self.done.as_ref().is_some_and(|d| link && d.seed_error.is_none()) {
+            vec![
+                btn(
+                    "cr-save",
+                    Btn::Quiet,
+                    Size::Md,
+                    None,
+                    L("Save .torrent…", "Сохранить .torrent…"),
+                    false,
+                    &p,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.save_made(cx)))
+                .into_any_element(),
+                div().flex_1().into_any_element(),
+                btn(
+                    "cr-show-made",
+                    Btn::Ghost,
+                    Size::Md,
+                    None,
+                    L("Show in the list", "Показать в списке"),
+                    false,
+                    &p,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.show_made(cx)))
+                .into_any_element(),
+                self.copy_button(true, &p, cx),
+            ]
+        } else if let Some(done) = &self.done {
             let sum = {
                 let pieces = count(
                     done.pieces as u64,
@@ -1071,6 +1193,11 @@ impl Render for CreateView {
                     .text_color(p.text_2)
                     .child(sum)
                     .into_any_element(),
+                if self.link.is_some() {
+                    self.copy_button(false, &p, cx)
+                } else {
+                    div().into_any_element()
+                },
                 btn(
                     "cr-show",
                     Btn::Ghost,
@@ -1146,18 +1273,18 @@ impl Render for CreateView {
                     "cr-go",
                     Btn::Primary,
                     Size::Lg,
-                    Some(glyph::CREATE),
-                    if busy {
-                        L("Creating…", "Создаём…")
-                    } else {
-                        L("Create .torrent", "Создать .torrent")
+                    Some(if link { glyph::LINK } else { glyph::CREATE }),
+                    match (busy, link) {
+                        (true, _) => L("Creating…", "Создаём…"),
+                        (false, true) => L("Create the link", "Создать ссылку"),
+                        (false, false) => L("Create .torrent", "Создать .torrent"),
                     },
                     busy,
                     &p,
                 )
                 .debug_selector(|| "cr-go".into())
                 .when(!busy, |b| {
-                    b.on_click(cx.listener(|this, _, _, cx| this.submit(cx)))
+                    b.on_click(cx.listener(|this, _, _, cx| this.press_main(cx)))
                 })
                 .into_any_element(),
             ]
@@ -1185,18 +1312,26 @@ impl Render for CreateView {
             .children(scroll_thumb(&self.scroll, p.line_2))
             .into_any_element();
 
-        dialog(
+        let (title, sub) = match &self.done {
+            Some(done) if link && done.seed_error.is_none() => (
+                L("The link is ready", "Ссылка готова"),
+                Some(format!("{} · {}", done.name, bytes(done.total_bytes))),
+            ),
+            _ if link => (L("Share a folder or a file", "Поделиться папкой или файлом"), None),
+            _ => {
+                let sub = L(
+                    "From your own file or folder, for example for a new release on a tracker",
+                    "Из своего файла или папки, например для новой раздачи на трекере",
+                );
+                (L("Create .torrent", "Создать .torrent"), Some(sub.to_owned()))
+            }
+        };
+        let card = dialog(
             Frame {
                 id: "create",
                 width: 620.,
-                title: L("Create .torrent", "Создать .torrent").into(),
-                sub: Some(
-                    L(
-                        "From your own file or folder, for example for a new release on a tracker.",
-                        "Из своего файла или папки, например для новой раздачи на трекере.",
-                    )
-                    .into(),
-                ),
+                title: title.into(),
+                sub: sub.map(Into::into),
                 body: scroll_body,
                 footer: Some(footer),
                 at,
@@ -1207,7 +1342,25 @@ impl Render for CreateView {
             window,
             cx,
             Rc::new(|this: &mut Self, window, cx| this.close(window, cx)),
-        )
+        );
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .when(open, |d| {
+                d.capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                    let typing = this.typing(window, cx);
+                    if enter::presses(e, &this.focus.handle, typing, window)
+                        && this.menus.open.is_none()
+                    {
+                        cx.stop_propagation();
+                        this.press_main(cx);
+                    }
+                }))
+            })
+            .child(card)
+            .into_any_element()
     }
 }
 
@@ -1222,6 +1375,23 @@ mod tests {
         assert!(!is_tracker("bt.example.org/ann"));
         assert!(!is_tracker("http://"));
         assert!(!is_tracker("https://a b"));
+    }
+
+    #[test]
+    fn why_nothing_was_made() {
+        let say = |lang, way, why: &str| {
+            crate::i18n::set_lang(lang);
+            not_made(way, why)
+        };
+        let name = "To seed a file, the torrent name must match the file name";
+        assert_eq!(
+            say(Lang::Ru, Way::Tracker, name),
+            "Не получилось создать .torrent: чтобы раздавать файл, торрент должен называться так же, как он."
+        );
+        let read = "Could not create torrent: Access is denied. (os error 5)";
+        let said = say(Lang::En, Way::Link, read);
+        assert!(said.starts_with("Couldn't create the link: "), "{said}");
+        assert!(said.ends_with(" Check that the files can be read."), "{said}");
     }
 
     #[test]

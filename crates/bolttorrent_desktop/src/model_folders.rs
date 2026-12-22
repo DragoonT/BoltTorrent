@@ -55,6 +55,17 @@ impl AppModel {
         cx.notify();
     }
 
+    /// Which way «Создать .torrent» opens the next time.
+    pub fn set_create_for_tracker(&mut self, on: bool, cx: &mut Context<Self>) {
+        if !self.is_demo()
+            && let Some(path) = self.prefs_path()
+        {
+            let saved = crate::prefs::save_create_way(&path, on);
+            self.prefs_saved(saved, cx);
+        }
+        self.prefs.create_for_tracker = Some(on);
+    }
+
     /// «Очистить недавние», with the way back in the toast.
     pub fn clear_recent_folders(&mut self, cx: &mut Context<Self>) {
         let before = self.prefs.recent_folders.clone();

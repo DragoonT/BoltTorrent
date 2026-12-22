@@ -43,6 +43,8 @@ pub struct Prefs {
     pub last_download: Option<LastDownload>,
     /// Where downloads were last sent to by hand, newest first (`model_folders.rs`).
     pub recent_folders: Vec<String>,
+    /// «Создать .torrent» opens for a tracker (true) or for sharing by link; None until chosen.
+    pub create_for_tracker: Option<bool>,
     /// The window was locked when BoltTorrent closed: it opens locked.
     pub locked: bool,
     /// Seeding through a VPN adapter (Air), a feature for those who publish torrents: shown
@@ -213,6 +215,13 @@ impl LastDownload {
 pub fn save_recent_folders(path: &std::path::Path, list: &[String]) -> anyhow::Result<()> {
     bolttorrent_services::update_window_json(path, |m| {
         m.insert("recent_folders".into(), serde_json::json!(list));
+    })
+}
+
+/// Keeps in window.json which way «Создать .torrent» opens (`Prefs::create_for_tracker`).
+pub fn save_create_way(path: &std::path::Path, for_tracker: bool) -> anyhow::Result<()> {
+    bolttorrent_services::update_window_json(path, |m| {
+        m.insert("create_for_tracker".into(), for_tracker.into());
     })
 }
 
@@ -444,6 +453,7 @@ impl Prefs {
                     .filter(|h| !h.is_empty())
                     .map(str::to_owned),
             },
+            create_for_tracker: m.get("create_for_tracker").and_then(Value::as_bool),
             locked: m.get("locked").and_then(Value::as_bool).unwrap_or_default(),
             air: m.get("vpn_seeding").and_then(Value::as_bool),
             hidden_fixes: object_key(&m, "hidden_troubles"),
@@ -523,6 +533,7 @@ impl Prefs {
         self.last = LastOpen::default();
         self.last_download = None;
         self.recent_folders.clear();
+        self.create_for_tracker = None;
         self.locked = false;
         self.air = None;
         self.hidden_fixes.clear();
