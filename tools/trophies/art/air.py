@@ -1,6 +1,8 @@
 """Air and network: found by a peer, a day, a week and a month on air, 25 and 100 peers at once. The pin
 plunges into the map, the radio dances, the microphone takes a blow of voice, the satellite pulls in its
 wings for one turn of the moon, three friends send a wave along, a crowd tosses its king."""
+from functools import cache
+
 from space import *  # noqa: F403
 from acting import _shear
 from art import trophy
@@ -170,82 +172,100 @@ def beats(t, a, b, n=3, calm=None):
 
 # ---- found by a peer ---------------------------------------------------------------------------------
 
-@trophy("first_incoming")
+@trophy("first_incoming", fit=(0.98, (256, -160)), acts=True)
 def found(t):
-    """The pin leaps out of the map, looks round once in the air and plunges back like a dart: here you are."""
-    out, hit = 24, 68
-    far = ((86, 350), (202, 320), (318, 350), (434, 320))
-    near = ((44, 470), (185, 440), (327, 470), (468, 440))
-    clap = keyed((0, 0), (12, 0), (20, 0.16), (30, -0.12), (42, 0.0), (hit, 0, "out"), (hit + 6, 1), (hit + 17, -0.32), (hit + 28, 0.34), (hit + 40, -0.12),
-                 (hit + 52, 0.05), (hit + 64, 0), (END, 0))
-    dent = keyed((0, 0), (12, 0), (20, 0.4), (28, -0.7), (42, 0), (hit, 0, "out"), (hit + 4, 1), (hit + 15, -0.6), (hit + 26, 0.3), (hit + 38, -0.1), (hit + 50, 0), (END, 0))
+    """A folded map falls and springs open, the way runs from the house to the target, and the pin strikes it like a dart."""
+    down, opens, runs, hit = 12, 14, 36, 72
+    LONG, D, LOOK, FAR = 131.6, 133, 27, 1200          # a leaf of the map, half its depth, how far from above it is seen
+    yaw = add(come(t, (0, -74), (down, -46), (opens + 18, 5), (opens + 30, -2), (opens + 40, 0), (END, 0)), t.live(sway(11)))
+    clap = come(t, (0, 0), (hit, 0, "out"), (hit + 6, 1), (hit + 17, -0.34), (hit + 28, 0.32), (hit + 40, -0.1), (hit + 52, 0), (END, 0))
+    dent = come(t, (0, 0), (hit, 0, "out"), (hit + 4, 1), (hit + 15, -0.6), (hit + 26, 0.3), (hit + 38, 0), (END, 0))
+    fold = come(t, (0, 85), (opens, 85, "io"), (opens + 14, 7), (opens + 22, 20), (opens + 31, 13), (opens + 39, 14.6), (END, 14.6))
+    lift = t.live(sway(2.2, 1, 0.3))
 
-    def paper(f):
-        """Where a point of the map is now: u along it, 0 to 3, a fold at each whole number; v from the far edge."""
-        up = (62 * clap(f), -24 * dent(f), -20 * dent(f), 62 * clap(max(0, f - 2)))
-        in_ = (0.36 * up[0], 0, 0, -0.36 * up[3])
+    @cache
+    def leaves(f):
+        """The four edges of the zigzag from left to right: how far from the middle and how high each stands."""
+        a, b, c = fold(f) - 24 * clap(f) - lift(f), fold(f) - 6 * dent(f), fold(f) + 24 * clap(f) + lift(f)
+        x1, x2, h1 = -LONG * cos(b) / 2, LONG * cos(b) / 2, LONG * sin(b)
+        return (x1 - LONG * cos(a), h1 - LONG * sin(a)), (x1, h1), (x2, 0.0), (x2 + LONG * cos(c), LONG * sin(c))
 
-        def at(u, v):
-            i = min(max(int(u), 0), 2)
-            k = u - i
-            a, b = ((lerp(far[j][0], near[j][0], v) + in_[j], lerp(far[j][1], near[j][1], v) - up[j]) for j in (i, i + 1))
-            return lerp(a[0], b[0], k), lerp(a[1], b[1], k)
-        return at
-    calmly = ((0, 6), (12, 3), (44, 12), (hit - 1, 2), (hit + 42, 4))
+    def spot_(f, u, v, up=0.0):
+        """Where a point of the map is seen: u along it, 0 to 3, a fold at each whole number; v from the far edge to the near one.
+        Returns x, y and how large things are there."""
+        i = min(max(int(u), 0), 2)
+        (xa, ha), (xb, hb) = leaves(f)[i:i + 2]
+        x, h, z = lerp(xa, xb, u - i), lerp(ha, hb, u - i) + up, (2 * v - 1) * D
+        a, b = cos(yaw(f)), sin(yaw(f))
+        x, z = x * a + z * b, z * a - x * b
+        k = FAR / (FAR - z * cos(LOOK) - h * sin(LOOK))
+        return 256 + x * k, 404 + (z * sin(LOOK) - h * cos(LOOK)) * k, k
+    calmly = sorted({*range(0, opens + 40, 3), 60, *range(hit, hit + 20, 3), *range(hit + 20, hit + 54, 5), 134, 146, 158, 170, END}) if t.enters else swing()
 
     def on_map(draw):
-        return Flex(lambda f: draw(paper(f)), *calmly)
-    ground(t, y=474, r=196, o=40)
-    m = t.layer("map")
+        return Morph(lambda f: draw(lambda u, v: spot_(f, u, v)[:2]), calmly)
+    size = come(t, (0, 0, "out"), (down - 3, 1), (END, 1))
+    high = come(t, (0, -150), (down, 0, "out"), (down + 1, 0), (END, 0))
+    root = pose(t, "map root", None, (256, 440), d=lambda f: (0, high(f)), k=size, squash=come(t, (0, 0), (down, 0, "out"), (down + 3, 0.07), (down + 9, -0.03), (down + 15, 0), (END, 0)), step=beats(t, 0, down + 15, 2))
+    shadow_of(t, 474, 196, wide=(lambda f: 0.36 + 0.64 * smooth((f - opens) / 16) - 1) if t.enters else None, height=(lambda f: high(f)) if t.enters else None)
+    m = t.layer("map", root)
     # Only the four outer corners are rounded: a fold that opens flat would lose its vertex.
     whole = on_map(lambda p: poly(*[(*p(i, 0), 5 if i in (0, 3) else 0) for i in range(4)], *[(*p(i, 1), 5 if i in (0, 3) else 0) for i in (3, 2, 1, 0)]))
-    m.stroke(whole.move(0, 10), "#123a2a", 17)
-    m.fill(whole.move(0, 10), "#c9b27c")
+    m.group(d=(0, 10)).paint(whole, ("#123a2a", 100, 17), "#c9b27c")
     m.stroke(whole, "#123a2a", 15)
+    rest = (lambda u, v: spot_(0 if not t.enters else END, u, v)[:2])
     for i, cols in enumerate((("#a4ec9c", "#63cb7c"), ("#5cc075", "#37925a"), ("#a4ec9c", "#63cb7c"))):
-        m.fill(on_map(lambda p, i=i: poly(p(i, 0), p(i + 1, 0), p(i + 1, 1), p(i, 1))), lin(far[i], near[i + 1], *cols))
-    ink = t.layer("ink").clip(whole)
+        m.fill(on_map(lambda p, i=i: poly(p(i, 0), p(i + 1, 0), p(i + 1, 1), p(i, 1))), lin(rest(i, 0), rest(i + 1, 1), *cols))
+    ink = t.layer("ink", root).clip(whole)
 
     def line(*uv):
         return on_map(lambda p: spline(*[p(*q) for q in uv], closed=False))
     for uv in (((2.08, 0.06), (2.92, 0.06), (2.92, 0.40), (2.08, 0.40)), ((0.10, 0.68), (0.62, 0.70), (0.66, 0.96), (0.08, 0.96)), ((1.10, 0.05), (1.62, 0.05), (1.60, 0.26), (1.10, 0.26))):
         ink.fill(on_map(lambda p, uv=uv: poly(*[p(*q) for q in uv], r=9)), "#fbeab2", o=88)
-    river = line((-0.05, 0.42), (0.35, 0.34), (0.72, 0.60), (1.08, 0.62), (1.36, 0.88), (1.60, 1.06))
-    ink.stroke(river, "#2a7ad6", 25)
-    ink.stroke(river, "#6cc3ff", 15)
+    ink.paint(line((-0.05, 0.42), (0.35, 0.34), (0.72, 0.60), (1.08, 0.62), (1.36, 0.88), (1.60, 1.06)), ("#2a7ad6", 100, 25), ("#6cc3ff", 100, 15))
     for i in (1, 2):
         ink.stroke(on_map(lambda p, i=i: poly(p(i, 0), p(i, 1), closed=False)), "#ffffff" if i == 2 else "#123a2a", 4, o=55)
-    ink.stroke(whole.inset(6), "#f3ffe9", 4, o=80)
-    # The way to you: wiped off, drawn anew from the little house, and there it strikes.
-    road = line((2.62, 0.70), (2.30, 0.86), (1.98, 0.62), (1.72, 0.74), (1.50, 0.58))
-    trim = (K((0, 0), (10, 0), (26, 100, "hold"), (34, 0), (END, 0)), K((0, 100, "hold"), (34, 0, "io"), (hit - 6, 100), (END, 100)))
-    ink.stroke(road, "#ffffff", 14, trim=trim)
-    ink.stroke(road, "#e8313d", 7.5, trim=trim)
+    ink.stroke(on_map(lambda p: poly(*[p(u, 0.045) for u in (0.045, 1, 2, 2.955)], *[p(u, 0.955) for u in (2.955, 2, 1, 0.045)])), "#f3ffe9", 4, o=80)
+    # The way to you, from the little house to the target.
+    AIM = (1.5, 0.655)
+    road = line((2.62, 0.70), (2.30, 0.88), (1.98, 0.70), (1.74, 0.80), AIM)
+    trim = dict(trim=(0, K((0, 0, "hold"), (runs, 0, "io"), (runs + 20, 100, "hold"), (END, 100)))) if t.enters else {}
+    for col, w in (("#ffffff", 14), ("#e8313d", 7.5)):
+        g = ink.group(o=K((0, 0, "hold"), (runs, 0, "lin"), (runs + 1, 100, "hold"), (END, 100))) if t.enters else ink
+        g.stroke(road, col, w, **trim)
     tip = (256, 408)
-    spot = t.layer("spot", pivot=tip, d=B(lambda f: (0, 12 * dent(f)), 2))
-    beat = (lambda f: 1 + 0.12 * math.sin(f * 0.42) * during(f, 26, hit, 8))
-    ring_ = spot.group(pivot=tip, s=B(lambda f: (100 * beat(f),) * 2, 3))
-    ring_.fill(ell(*tip, 50, 20), "#7a0f22")
-    ring_.fill(ell(*tip, 43, 16), "#ffffff")
-    ring_.fill(ell(*tip, 28, 10.5), "#e8313d")
+
+    def aim_at(f):
+        x, y, _ = spot_(f, *AIM)
+        return x - tip[0], y - tip[1]
+    pops = (lambda f, h=come(t, (0, 0), (runs + 14, 0, "out"), (runs + 21, 1.2), (runs + 28, 1), (END, 1)): (100 * h(f),) * 2)
+    ring_ = t.layer("spot", root, pivot=tip, d=B(aim_at, calmly), s=B(pops, beats(t, runs + 14, runs + 28, 2)))
+    ring_.fill(ell(*tip, 50, 21), "#7a0f22")
+    ring_.fill(ell(*tip, 43, 17), "#ffffff")
+    ring_.fill(ell(*tip, 28, 11), "#e8313d")
     ring_.fill(ell(*tip, 13, 5), "#5c0a18")
 
-    # What stands on the map jumps with it.
-    def standing(name, u, v, draw, lag, h):
+    # What stands on the map pops up out of it, and jumps when the pin strikes.
+    def standing(name, u, v, draw, born, lag, h):
         def hop_(f):
-            q = (f - hit - lag) / 26
+            if not t.enters:
+                return 0.0
+            q = (f - hit - lag) / 22
             if 0 < q < 1:
                 return -h * 4 * q * (1 - q)
             q = (q - 1) / 0.6
             return -h * 0.3 * 4 * q * (1 - q) if 0 < q < 1 else 0.0
-        l = t.layer(name, pivot=(0, 0), d=Beat(lambda f: (paper(f)(u, v)[0], paper(f)(u, v)[1] + hop_(f)), *calmly),
-                    r=B(lambda f: 14 * ring(f, hit + lag, 1, 30, 0.05), 3))
+        up = come(t, (0, 0), (born, 0, "out"), (born + 8, 1.2), (born + 15, 0.94), (born + 21, 1), (END, 1))
+        when = sorted({*calmly, *range(born, born + 21, 2), *range(hit, hit + 40, 3)}) if t.enters else calmly
+        l = t.layer(name, root, pivot=(0, 0), ip=born if t.enters else 0, d=B(lambda f: (spot_(f, u, v)[0], spot_(f, u, v)[1] + hop_(f)), when),
+                    s=B(lambda f: (100 * spot_(f, u, v)[2] * up(f) ** 0.5, 100 * spot_(f, u, v)[2] * up(f)), when),
+                    r=B(add(lambda f: 12 * ring(f, hit + lag, 1, 30, 0.06) if t.enters else 0.0, t.live(sway(2.5, 1, 0.1 * u))), when))
         draw(l)
 
     def tree(k):
         def draw(l):
             green = enamel("#1f9e63")
-            l.fill(ell(3, 1, 17 * k, 6 * k), "#0c2c1e", o=42)
+            l.fill(ell(3, 1, 17 * k, 7 * k), "#0c2c1e", o=42)
             l.stroke(poly((0, 0), (0, -14 * k), closed=False), "#5b2a0c", 9 * k)
             crown = spline((0, -58 * k), (17 * k, -38 * k), (19 * k, -17 * k), (0, -9 * k), (-19 * k, -17 * k), (-17 * k, -38 * k))
             l.stroke(crown, green.dark, 11)
@@ -253,58 +273,95 @@ def found(t):
         return draw
 
     def house(l):
-        l.fill(ell(4, 2, 27, 8), "#0c2c1e", o=42)
-        wall, roof = rrect(-19, -30, 38, 32, 3), poly((-28, -26), (0, -54), (28, -26), r=4)
-        for p in (wall, roof):
-            l.stroke(p, "#5c1430", 12)
-        l.fill(wall, lin((-19, 0), (19, 0), "#fff3dd", "#e9c79a"))
-        l.fill(rrect(-7, -19, 14, 21, 3), "#5c1430")
-        l.fill(roof, lin((-20, -50), (20, -26), "#ffb36b", "#f0672c", "#c23a1c"))
-        l.stroke(poly((-20, -29), (0, -48.5), closed=False), "#fff0d8", 3)
-    standing("tree", 0.28, 0.20, tree(0.94), 3, 34)
-    standing("house", 2.66, 0.62, house, 4, 30)
-    standing("tree", 0.86, 0.94, tree(1.05), 6, 40)
+        """Four walls and a roof that turn with the map."""
+        view = (lambda f: View(yaw(f) - 26, LOOK, c=(0, -3)))
+        wall = Mat(["#5c1430"], ["#fff3dd", "#f7dfba", "#dcb07c"], "#ffffff", "#a4683c", ["#e9c79a", "#c99a66"], ["#a87646", "#e0b98a", "#fbe6c6", "#fff6e4"])
+        tiles = Mat(["#5c1430"], ["#ffb36b", "#f0672c", "#c23a1c"], "#ffe0b8", "#8a2410", ["#d04a1e", "#9a2c12"], ["#9a2c12", "#d8491d", "#f7803f", "#ffb36b"])
+        l.fill(ell(4, 2, 30, 11), "#0c2c1e", o=42)
 
-    high = keyed((0, 0), (out - 2, 0, "out"), (46, -56), (55, -60, "in"), (hit, 0), (END, 0))
-    aside = keyed((0, 0), (out - 2, 0, "out"), (48, -44), (55, -46, "in"), (hit, 0), (END, 0))
-    aim = keyed((0, 0), (out, 0), (40, 7), (55, -15, "in"), (hit, -9, "out"), (hit + 5, 0), (END, 0))
-    bend = keyed((0, 0), (8, 0), (out - 3, 0.17), (out + 5, -0.13), (44, 0.03), (55, 0.05, "in"), (hit - 1, -0.16), (hit + 4, 0.19), (hit + 13, -0.08), (hit + 23, 0.035), (hit + 34, 0), (END, 0))
-    turn = keyed((0, 0), (12, 0), (out, -34, "io"), (60, 372), (hit + 4, 360), (END, 360))
-    lean = (lambda f: -0.05 * during(f, 6, out + 4, 8) + 0.15 * ring(f, hit + 1, 1, 11, 0.055) + 0.055 * math.sin(TAU * (f - 104) / 38) * during(f, 104, 172, 16))
-    sh = t.layer("pin shadow", pivot=tip, d=B(lambda f: (aside(f), 0), 3), s=B(lambda f: (100 + high(f) * 0.8,) * 2, 3), o=B(lambda f: 70 + high(f) * 0.6, 4))
-    sh.fill(ell(262, 410, 48, 17), "#0c2c1e", o=70)
-    burst(t, None, (256, 330), 15, hit, lambda g, i: hearts(20)(g, i) if i % 3 else stars(15)(g, i), power=232, up=0.78, spread_=226, dur=66, seed=11, stagger=0.35, fall=0.16, turn=90)
-    root = pose(t, "pin", None, tip, d=lambda f: (aside(f), high(f) + 9 * dent(f) * (f >= hit)), r=aim, lean=lean, squash=bend,
-                k=lambda f: 0.885 - 0.085 * during(f, out - 4, hit, 12))
+        def door(i, h, lay):
+            if i == 0:
+                h.fill(lay(rrect(-6.5, -5, 13, 20, 3)), "#5c1430")
+            elif i == 2:
+                h.fill(lay(rrect(-6, -7, 12, 11, 2)), "#5c1430")
+        solid3(l, box(-19, -30, -17, 19, 0, 17), view, wall, w=12, step=calmly, on=door, edge=0, gain=1.3, level=0.5)
+        a, b, c, d, e, f_ = (-26, -27, 23), (26, -27, 23), (26, -27, -23), (-26, -27, -23), (0, -56, 23), (0, -56, -23)
+        solid3(l, outward([[a, b, e], [d, c, f_], [a, e, f_, d], [b, c, f_, e], [a, b, c, d]], (0, -36, 0)), view, tiles, w=11, step=calmly, edge=2.4, gain=1.2, level=0.5, edge_o=80)
+    standing("tree", 0.28, 0.20, tree(0.98), opens + 14, 3, 34)
+    standing("house", 2.62, 0.62, house, opens + 18, 4, 30)
+    standing("tree", 0.86, 0.94, tree(1.05), opens + 22, 6, 38)
+
+    # The pin comes from far above, small, going round, and turns its point down.
+    comes = hit - 26
+    ip = comes if t.enters else 0
+    away = come(t, (0, 1), (comes, 1, "out"), (hit - 13, 0.80, "in"), (hit, 0), (END, 0))
+    turn = add(come(t, (0, -430), (comes, -430, "out"), (hit - 3, -8), (hit + 6, 5), (hit + 18, 0), (END, 0)), t.live(sway(15)))
+    k_ = come(t, (0, 0), (comes, 0, "out"), (hit - 13, 0.50, "in"), (hit, 0.885), (END, 0.885))
+    bend = add(come(t, (0, 0), (hit - 13, 0.04, "in"), (hit - 1, -0.07), (hit + 4, 0.09), (hit + 13, -0.04), (hit + 23, 0.015), (hit + 34, 0), (END, 0)), t.live(sway(0.013, 2, 0.1)))
+    lean = come(t, (0, 0), (hit, 0), (END, 0)) if not t.enters else (lambda f: 0.15 * ring(f, hit + 1, 1, 13, 0.06))
+    aim = add(come(t, (0, 40), (comes, 40), (hit - 13, 20, "in"), (hit, -5, "out"), (hit + 7, 0), (END, 0)), t.live(sway(1.6, 1, 0.04)))
+    path = (lambda f: (aim_at(f)[0] + 118 * away(f), aim_at(f)[1] - 222 * away(f) + 9 * dent(f)))
+    every = sorted({*range(comes, hit, 2), hit - 1, *range(hit, hit + 40, 2), *range(hit + 40, END, 10), END}) if t.enters else swing()
+    sh = t.layer("pin shadow", root, pivot=tip, ip=ip, d=B(aim_at, calmly), s=B(lambda f: (100 - 72 * away(f),) * 2, every), o=B(lambda f: 70 - 58 * away(f), every))
+    sh.fill(ell(263, 411, 48, 18), "#0c2c1e", o=70)
+    if t.enters:
+        burst(t, None, (256, 300), 6, hit, hearts(21), power=216, up=0.86, spread_=214, dur=62, seed=11, stagger=0.4, fall=0.16, turn=60)
+    pin_ = pose(t, "pin", None, tip, d=path, r=aim, lean=lean if t.enters else None, squash=bend, k=k_, step=every)
     red = enamel("#f2323f")
-    pin = t.layer("pin", root, pivot=tip)
+    pin = t.layer("pin", pin_, pivot=tip, ip=ip)
     drop = Path([(256, 408, 244, 384, 268, 384), (388, 168, 388, 266, 388, 94), (256, 36, 330, 36, 182, 36), (124, 168, 124, 94, 124, 266)])
     pin.stroke(drop, red.dark, 16)
     body(pin, drop, red, w=7, edge=8)
     pin.fill(drop, rad((204, 108), 210, (0, "#ffffff", 0.35), (0.5, "#ffffff", 0), (1, "#5a0010", 0.45)))
-    back = on_front(pin, 256, 168, 112, turn, 2, a0=180)
-    love = Path([(0, 30, 0, 30, 0, 30), (-33, -8, -33, 10, -33, -30), (0, -14, -4, -32, 4, -32), (33, -8, 33, -30, 33, 10)]).scale(1.35, c=(0, 0)).move(256, 168)
-    back.stroke(love, red.dark, 15)
-    back.fill(love, lin((216, 130), (296, 212), "#ffffff", "#ffe3e6", "#ffb7c2"))
-    c = (256, 168)
-    face = on_front(pin, *c, 104, turn, 2)
-    face.fill(ell(*c, 80), red.dark)
+    c, slow = (256, 168), sorted({*range(comes, hit + 18, 2), hit + 18, *range(hit + 26, END, 12), END}) if t.enters else swing()
+
+    def on_ball(px, py, R=118.0, more=None, high=None, step=slow):
+        """A group for what is drawn at (px, py) on the front: it slides over the ball of the pin and grows narrow at the far side."""
+        az = math.degrees(math.asin((px - 256) / R))
+        g = pin.group(pivot=(px, py), d=B(lambda f: (R * sin(az + turn(f)) - (px - 256) + (more(f)[0] if more else 0), more(f)[1] if more else 0), step),
+                      s=B(lambda f: (100 * max(0.0, cos(az + turn(f)) / cos(az)), 100 * (high(f) if high else 1)), step),
+                      o=B(lambda f: 100 if cos(az + turn(f)) > 0.03 else 0, 1) if t.enters else 100)
+        return g
+    if t.enters:
+        # On its back is a heart; it is seen as the pin goes round.
+        back = on_front(pin, 256, 168, 112, turn, 2, a0=180)
+        love = Path([(0, 30, 0, 30, 0, 30), (-33, -8, -33, 10, -33, -30), (0, -14, -4, -32, 4, -32), (33, -8, 33, -30, 33, 10)]).scale(1.35, c=(0, 0)).move(256, 168)
+        back.stroke(love, red.dark, 15)
+        back.fill(love, lin((216, 130), (296, 212), "#ffffff", "#ffe3e6", "#ffb7c2"))
+    on_ball(*c, 98).fill(ell(*c, 81), red.dark)
+    face = on_ball(*c, 104)
     face.fill(ell(*c, 71), lin((206, 118), (306, 218), "#ffffff", "#f1f5fc", "#c3cfe2"))
     face.stroke(arc(*c, 84, 84, 25, 155), "#ffb378", 7)
     for side in (-1, 1):
-        face.fill(ell(256 + side * 45, 189, 12.5, 8.5), "#ff829c")
-    dx = keyed((0, 0), (8, 0), (17, -7), (26, 0), (END, 0))
-    dy = keyed((0, 0), (8, 0), (17, 9), (24, -8), (44, -5), (54, 11), (hit, 10), (hit + 8, 0), (END, 0))
-    eyes(face, (256, 165), 26, 13, 20, lambda f: (dx(f), dy(f)), blinks(hit - 1, 141, 160), lambda f: 100 <= f < 141,
-         lambda f: 1 + 0.3 * during(f, hit + 4, 99, 6), w=7.5)
-    gape = keyed((0, 0), (20, 0), (28, 0.45), (52, 0.5), (hit, 0.3), (hit + 6, 0.8), (90, 0.75), (100, 0.95), (134, 0.95), (150, 0), (END, 0))
-    mouth_of(face, 256, 192, 15, gape, lambda f: during(f, 24, 97, 8), line=6.5, spans=((0, 6), (18, 2), (104, 6), (130, 3), (152, 6)))
+        on_ball(256 + side * 45, 189, 112).fill(ell(256 + side * 45, 189, 12.5, 8.5), "#ff829c")
+    wink_ = (hit - 1, 132) if t.enters else (38, 122)
+    shut = blinks(*wink_)
+    blink = sorted({*slow, *[f for a in wink_ for f in (a, a + 2, a + 4, a + 6, a + 9, a + 12)]})
+    look = come(t, (0, 0), (comes, 0), (hit - 12, 9), (hit, 10), (hit + 9, 0), (END, 0))
+    glad = (lambda f: hit + 12 <= f < hit + 46)
+    wide = (lambda f: 1 + 0.26 * during(f, comes, hit, 6)) if t.enters else (lambda f: 1.0)
+    for side in (-1, 1):
+        px, py = 256 + side * 26, 165
+        e = on_ball(px, py, 118, lambda f: (0, look(f)), lambda f: 1 - 0.92 * shut(f), blink)
+        if t.enters:
+            g = on_ball(px, py).group(o=B(lambda f: 100 if glad(f) else 0, 1))
+            g.stroke(arc(px, py + 9, 15.6, 18, 200, 340, 4), INK, 7.5)
+            e = e.group(pivot=(px, py), o=B(lambda f: 0 if glad(f) else 100, 1), s=B(lambda f: (100 * wide(f),) * 2, slow))
+        e.fill(ell(px, py, 13, 20), INK)
+        e.fill(ell(px - 3.6, py - 8.4, 5.2, 6.6), "#ffffff")
+    mouth = on_ball(256, 196, 122)
+    if t.enters:
+        gape = come(t, (0, 0.5), (comes, 0.5), (hit - 2, 0.35), (hit + 6, 0.85), (hit + 40, 0.9), (hit + 54, 0), (END, 0))
+        mouth_of(mouth, 256, 192, 15, gape, lambda f: 0.8 * during(f, comes - 8, hit + 2, 6), line=6.5, spans=((0, 50), (comes, 3), (hit + 8, 10), (hit + 38, 4), (hit + 56, 30)))
+    else:
+        mouth.stroke(Path([(241, 192, 241, 192, 246.7, 202.8), (271, 192, 265.3, 202.8, 271, 192)], False), INK, 6.5)
     pin.stroke(arc(256, 168, 112, 112, 194, 250, 4), "#ffffff", 11, o=85)
-    for a, b in ((8, 40), (122, 164)):
-        shine(pin, drop, drop.bbox(), a, b, 0.55)
-    spark(t, 172, 92, 0, 40, parent=root, dur=22)
-    spark(t, 352, 232, 104, 36, parent=root)
-    spark(t, 168, 96, 134, 42, parent=root)
+    if t.enters:
+        spark(t, 168, 96, hit + 22, 42, parent=pin_, dur=38)
+    else:
+        shine(pin, drop, drop.bbox(), 56, 108, 0.5)
+        spark(t, 172, 92, 6, 38, parent=pin_, dur=38)
+        spark(t, 352, 232, 132, 34, parent=pin_, dur=38)
 
 
 # ---- a day on air ------------------------------------------------------------------------------------
