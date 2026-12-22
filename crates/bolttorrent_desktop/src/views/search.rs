@@ -3,8 +3,7 @@
 //! search opens a tab of its own whose results come in as each engine answers. Tabs and the
 //! query history come back after a restart (Settings → Search); a middle click closes a tab.
 //! What is picked downloads to Intake: magnets and links directly, a plugin's own links through
-//! the plugin. `AppModel::search_query` (`--q`) is the demo's query, run once when the window
-//! opens.
+//! the plugin. `AppModel::search_for` opens it with words to look for (the demo's `--q` too).
 
 use std::{
     collections::{HashMap, HashSet},
@@ -203,17 +202,17 @@ pub struct SearchView {
     sort: SortKey,
     /// Biggest first; a second click on the column's header turns it round.
     sort_desc: bool,
-    polling: bool,
     menus: Menus,
     /// The tab whose filters the boxes show.
     synced_tab: Option<u64>,
+    /// The tab whose words were put into the box.
+    text_of: Option<u64>,
     /// The link a plugin is fetching.
     fetching: Option<String>,
     /// The plugins dialog was open: when it closes, the list is read again.
     plugins_was_open: bool,
-    demo_ran: bool,
     focus_query: bool,
-    /// The demo's query, typed into the box on the next frame.
+    /// Words to put into the box on the next frame.
     pending_text: Option<String>,
     scroll: ScrollHandle,
     lines: Lines,
@@ -290,12 +289,11 @@ impl SearchView {
             category: 0,
             sort: SortKey::Seeders,
             sort_desc: true,
-            polling: false,
             menus: Menus::default(),
             synced_tab: None,
+            text_of: None,
             fetching: None,
             plugins_was_open: false,
-            demo_ran: false,
             focus_query: false,
             pending_text: None,
             scroll: ScrollHandle::new(),
@@ -404,6 +402,7 @@ impl SearchView {
         self.synced_tab = Some(tab.id);
         let f = tab.filter.clone();
         let (unit, query) = (tab.unit, tab.query.clone());
+        let category = meta::CATEGORIES.iter().position(|c| *c == tab.category).unwrap_or(0);
         let n = |v: Option<u32>| v.map(|v| v.to_string()).unwrap_or_default();
         let values = [
             (FBox::Text, f.text.clone()),
@@ -418,9 +417,13 @@ impl SearchView {
             }
         }
         self.bad.clear();
-        // The box says what the results answer.
-        if self.pending_text.is_none() {
-            self.pending_text = Some(query);
+        // The box says what the results answer, and where they were looked for. Only when another
+        // tab came: words typed since are the person's.
+        let id = tab.id;
+        if self.text_of != Some(id) {
+            self.text_of = Some(id);
+            self.category = category;
+            self.pending_text.get_or_insert(query);
         }
     }
 
@@ -574,8 +577,8 @@ impl SearchView {
                 t.starting = false;
                 t.failed = job.is_none();
                 t.job = job;
-                if job.is_some() {
-                    this.ensure_polling(cx);
+                if let Some(job) = job {
+                    this.poll(id, job, cx);
                 }
                 this.finished(cx);
             });
@@ -592,55 +595,39 @@ impl SearchView {
         cx.notify();
     }
 
-    /// Asks the running searches for news until none runs.
-    fn ensure_polling(&mut self, cx: &mut Context<Self>) {
-        if self.polling {
-            return;
-        }
-        self.polling = true;
+    /// Asks the search `job` of the tab `id` for news until it is over: at once, as who is asked is
+    /// known from the start, then every `POLL`.
+    fn poll(&mut self, id: u64, job: u64, cx: &mut Context<Self>) {
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            // At once the first time: who is asked is known from the start.
-            let mut wait = Duration::ZERO;
             loop {
-                cx.background_executor().timer(wait).await;
-                wait = POLL;
-                let calls = this
-                    .update(cx, |this, cx| {
-                        let b = this.model.read(cx).backend();
-                        let calls: Vec<_> = this
-                            .tabs
-                            .iter()
-                            .filter_map(|t| {
-                                t.job.map(|j| (t.id, j, b.plugin_search_poll(j, t.next)))
-                            })
-                            .collect();
-                        if calls.is_empty() {
-                            this.polling = false;
+                let call = this.update(cx, |this, cx| {
+                    let i = this.tab_index(id).filter(|i| this.tabs[*i].job == Some(job))?;
+                    let b = this.model.read(cx).backend();
+                    Some(b.plugin_search_poll(job, this.tabs[i].next))
+                });
+                let Ok(Some(call)) = call else { return };
+                let page = call.await;
+                let on = this.update(cx, |this, cx| {
+                    // Closed, stopped or asked again meanwhile.
+                    let Some(i) = this.tab_index(id).filter(|i| this.tabs[*i].job == Some(job)) else {
+                        return false;
+                    };
+                    let t = &mut this.tabs[i];
+                    match page {
+                        Ok(p) => t.take(p),
+                        Err(_) => {
+                            t.job = None;
+                            t.failed = true;
                         }
-                        calls
-                    })
-                    .unwrap_or_default();
-                if calls.is_empty() {
-                    break;
+                    }
+                    let on = t.job.is_some();
+                    this.finished(cx);
+                    on
+                });
+                if !on.unwrap_or(false) {
+                    return;
                 }
-                for (id, job, call) in calls {
-                    let page = call.await;
-                    let _ = this.update(cx, |this, cx| {
-                        let Some(i) = this.tab_index(id) else { return };
-                        let t = &mut this.tabs[i];
-                        if t.job != Some(job) {
-                            return;
-                        }
-                        match page {
-                            Ok(p) => t.take(p),
-                            Err(_) => {
-                                t.job = None;
-                                t.failed = true;
-                            }
-                        }
-                        this.finished(cx);
-                    });
-                }
+                cx.background_executor().timer(POLL).await;
             }
         })
         .detach();
@@ -909,30 +896,21 @@ impl SearchView {
                 let any_on = this.can_search();
                 this.focus_query = any_on;
                 this.select_query = this.focus_query;
-                // The demo starts with a query (`--q ubuntu`): type it and search, once.
-                let (demo, q) = {
-                    let m = this.model.read(cx);
-                    (m.is_demo(), m.search_query.trim().to_owned())
-                };
-                if demo && !this.demo_ran && any_on && !q.is_empty() {
-                    this.demo_ran = true;
-                    this.pending_text = Some(q.clone());
-                    this.run(Some(q), cx);
-                }
-                this.demo_ran = true;
                 cx.notify();
             });
         })
         .detach();
     }
 
-    /// The plugins again (after their dialog closed).
+    /// The sources again (after «Где искать» closed).
     fn load_plugins(&mut self, cx: &mut Context<Self>) {
-        let call = self.model.read(cx).backend().search_plugins(false);
+        let b = self.model.read(cx).backend();
+        let call = futures::future::try_join(b.search_plugins(false), b.indexers());
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            if let Ok(v) = call.await {
+            if let Ok((v, list)) = call.await {
                 let _ = this.update(cx, |this, cx| {
                     this.plugins = Some(v);
+                    this.indexers = Some(list);
                     cx.notify();
                 });
             }

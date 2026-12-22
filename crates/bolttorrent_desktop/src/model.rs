@@ -628,8 +628,6 @@ pub struct AppModel {
     pub remote_open: bool,
     /// A remote server is saved: Tablo's bar shows the way to it.
     pub remote_saved: bool,
-    /// The search window's query.
-    pub search_query: String,
     /// Words Search opens with and looks for at once (`search_for`), taken by it.
     pub search_words: Option<String>,
     /// Links added in this run and the torrents they gave (`views::have`).
@@ -823,7 +821,6 @@ impl AppModel {
             search_open: false,
             remote_open: false,
             remote_saved,
-            search_query: String::new(),
             search_words: None,
             added_links: HashMap::new(),
             fetched_links: HashMap::new(),
@@ -3780,10 +3777,8 @@ impl AppModel {
                 // The demo opens on its feeds, whatever page was open before.
                 self.rss_start = o.rss.clone().or_else(|| self.is_demo().then(|| "items".to_owned()));
             }
-            Some("search") => {
-                self.search_open = true;
-                self.search_query = o.q.clone().unwrap_or_default();
-            }
+            // The words are looked for in the demo only: a real search goes out on a press.
+            Some("search") => self.search_for(o.q.clone().filter(|_| self.is_demo()).unwrap_or_default(), cx),
             Some("create") => self.create_open = true,
             Some("remote") => self.remote_open = true,
             Some("plugins") => self.plugins_open = true,

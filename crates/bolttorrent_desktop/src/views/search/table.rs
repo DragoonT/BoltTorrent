@@ -19,7 +19,7 @@ use crate::{
     views::{
         dialogs::{glyph_el, scroll_thumb, tip},
         have::{self, Offer},
-        offers::{self, Go, Take},
+        offers::{self, Act, Go, Take},
         popup::{self, Item, Popup},
         rss::{cell, full_date, ibtn, is_web, open_web, text_scale, th, thead, unix_now},
         search_filter as sf,
@@ -48,13 +48,13 @@ impl SearchView {
         let s = text_scale();
         let (w_size, w_seed, w_date) = (84. * s, 72. * s, 92. * s);
         let w_take = offers::take_width() + 8.;
-        const W_FROM: f32 = 150.;
+        let w_from = 144. * s;
         // Too little left for the names (960 px, larger text): from where and when go under the
         // name instead of having columns of their own.
-        let narrow = body_w - (w_size + w_seed + w_date + w_take + 60. + W_FROM) < 280.;
+        let narrow = body_w - (w_size + w_seed + w_date + w_take + 60. + w_from) < 280.;
         let w_act = if narrow { w_take } else { w_take + 60. };
         let now = unix_now();
-        let head = self.head(w_size, w_seed, W_FROM, w_date, w_act, narrow, p, cx);
+        let head = self.head(w_size, w_seed, w_from, w_date, w_act, narrow, p, cx);
 
         let key = |i: usize| keys[i];
         if std::mem::take(&mut self.walk.reveal)
@@ -191,7 +191,7 @@ impl SearchView {
                 .child(cell(Some(w_seed), true).child(seeds))
                 .when(!narrow, |d| {
                     d.child(
-                        cell(Some(W_FROM), false).child(
+                        cell(Some(w_from), false).child(
                             div()
                                 .id(("sx-ix", i))
                                 .truncate()
@@ -342,7 +342,9 @@ impl SearchView {
         let Some(first) = keys.first().copied() else {
             // Nothing to walk: what was looked for before.
             if !self.history.is_empty() && self.tabs.is_empty() {
-                let at = window.mouse_position();
+                // Under the box.
+                let b = self.query.as_ref().map(|q| q.read(cx).input_bounds()).unwrap_or_default();
+                let at = b.bottom_left() + gpui_kit::point(px(0.), px(6.));
                 self.menu = Menu::History;
                 self.popup = Some(Popup::new(at, true, window, cx));
                 cx.notify();
@@ -362,29 +364,29 @@ impl SearchView {
         let k = &e.keystroke;
         let (_, keys) = self.order();
         let now = self.walk.on.and_then(|x| keys.iter().position(|k| *k == x));
+        let act = offers::act_of(k, cx);
         let plain = !k.modifiers.modified() || k.modifiers.shift && k.key.chars().count() == 1;
-        let menu = k.key == "menu" || k.key == "f10" && k.modifiers.shift;
-        if k.key == "enter" && !k.modifiers.shift && !k.modifiers.alt {
+        if let Some(Act::Take { now }) = act {
             if let Some(x) = self.walk.on {
-                let now = k.modifiers.secondary(cx);
                 self.act_on(x, now, cx);
             }
-        } else if menu {
+        } else if act == Some(Act::Menu) {
             let Some(i) = now else { return };
             let at = self.lines.under(&self.scroll, i, ROW, |i| keys[i]);
             self.menu = Menu::Result(keys[i]);
             self.popup = Some(Popup::new(at, true, window, cx));
             cx.notify();
-        } else if !plain {
+        } else if !plain && act.is_none() {
             return;
         } else {
             let page = (self.scroll.bounds().size.height.as_f32() / ROW) as usize;
-            match offers::step(&k.key, now, keys.len(), page.saturating_sub(1)) {
+            let key = if let Some(Act::Step(key)) = act { key } else { &k.key };
+            match offers::step(key, now, keys.len(), page.saturating_sub(1)) {
                 Some(Go::To(i)) => {
                     self.walk.choose(keys[i]);
                     cx.notify();
                 }
-                Some(Go::Out) => self.to_query(window, cx),
+                Some(Go::Out) => self.focus_query(window, cx),
                 None => {
                     // A letter starts the next query.
                     let typed = k.key_char.clone().filter(|c| c.chars().all(char::is_alphanumeric) && !c.is_empty());

@@ -506,7 +506,7 @@ impl SearchView {
     }
 
     /// The caret goes into the box; the results keep their chosen row.
-    pub(super) fn to_query(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn focus_query(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(q) = &self.query {
             let h = gpui_kit::Focusable::focus_handle(q.read(cx), cx);
             focus_later(h, window, cx);
