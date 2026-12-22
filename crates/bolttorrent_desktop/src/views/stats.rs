@@ -1,15 +1,17 @@
 //! The Statistics screen (Ctrl+3), in Tablo and in Classic: what went out and what came in, or
 //! one of the two alone, over a period picked beside it. Four figures with their change against
-//! the period before in words, the chart by the hour, the day or the month, the records beside
-//! the line of the ratio (or of one direction's total), the hours of the week beside the top
-//! torrents, the categories and trackers, the calendar and the badges. The daily history exports
-//! as CSV. The direction and the period are the model's (`Prefs::stats`): the command palette
-//! and the window of its own share them.
+//! the period before in words; the chart by the hour, the day or the month; the line of the ratio
+//! (one direction: how its total grew) beside the torrents that give the most; the calendar beside
+//! the hours of the week; the records and the badges. The daily history exports as CSV. The
+//! direction and the period are the model's (`Prefs::stats`): the command palette and the window of
+//! its own share them.
 //!
 //! The numbers come from `stats/data.rs`; the chart from `stats/chart.rs`; the panels under it
-//! from `stats/tiles.rs`, the calendar from `stats/calendar.rs`.
+//! from `stats/tiles.rs`, the calendar from `stats/calendar.rs`, the list of the best from
+//! `stats/best.rs`.
 
 mod badge;
+mod best;
 mod calendar;
 mod chart;
 mod data;
@@ -41,7 +43,7 @@ use crate::{
 
 use self::{
     chart::ChartMotion,
-    data::{History, Period, Rank, Span},
+    data::{History, Period, Span},
     tiles::{hour_text, short_date},
     ui::{Skin, segmented},
 };
@@ -181,7 +183,8 @@ pub struct StatsView {
     /// The square of the year grid under the pointer.
     day_hover: Option<usize>,
     year_bounds: Rc<Cell<Bounds<Pixels>>>,
-    rank: Rank,
+    /// The list of the best: what it is by, and its rows.
+    best: best::Best,
     /// `--stats-hover` was applied: the pointer owns the hovers from then on.
     start_hover_taken: bool,
     /// The page's focus: its switches take the keyboard with Tab. When the page goes while
@@ -221,7 +224,7 @@ impl StatsView {
             hours_last: None,
             day_hover: None,
             year_bounds: Rc::default(),
-            rank: Rank::default(),
+            best: Default::default(),
             start_hover_taken: false,
             focus: cx.focus_handle(),
             held_focus: false,
@@ -269,11 +272,6 @@ impl StatsView {
             self.day_hover = hover;
             cx.notify();
         }
-    }
-
-    pub(super) fn set_rank(&mut self, rank: Rank, cx: &mut Context<Self>) {
-        self.rank = rank;
-        cx.notify();
     }
 
     /// Asks where to save the daily history as CSV (the direction shown) and writes it there.
@@ -755,18 +753,18 @@ impl Render for StatsView {
         }
 
         // Everything is read out of the model first: the panels need `cx` for their listeners.
-        let (daily, archive, snap, achievements, modal, prefs) = {
+        let (daily, archive, given, snap, achievements, modal, prefs) = {
             let m = self.model.read(cx);
             (
                 m.daily.clone(),
                 m.daily_archive.clone(),
+                m.given.clone(),
                 m.snap.clone(),
                 m.awards(),
                 m.modal_open(),
                 m.prefs.stats.clone(),
             )
         };
-        let torrents = snap.as_deref().map_or(&[][..], |s| s.torrents.as_slice());
         let (totals, streak) = summarize(&daily, &archive, today);
         let history = History::new(&daily, &archive, today).at(clock);
         let flow = prefs.flow;
@@ -872,6 +870,7 @@ impl Render for StatsView {
                 first_day,
                 quiet,
                 unsplit_until,
+                since: history.since().unwrap_or(today),
             },
             &mut self.chart_motion,
             &skin,
@@ -902,9 +901,9 @@ impl Render for StatsView {
         let wide = room >= wrap_at(1160.);
         let badges = div()
             .flex()
-            .flex_grow(1.)
+            .flex_grow(1.4)
             .flex_shrink(1.)
-            .flex_basis(wrap_at(if skin.classic { 430. } else { 380. }))
+            .flex_basis(wrap_at(BADGES))
             .min_w(wrap_at(360.))
             .child(badge::tile(&achievements, &self.model, self.docked, skin.panel(), wide, &p));
 
@@ -998,11 +997,6 @@ impl Render for StatsView {
             &skin,
             cx,
         );
-        // Beside the map the list is some 45 % of the page; under it, in a narrow one, all of it.
-        let w = self.scroll.bounds().size.width.as_f32();
-        let roomy = w < 850. || w >= ui::em(12., 84.).as_f32();
-        let top = tiles::top(torrents, self.rank, flow, roomy, &skin, window, cx);
-        let places = tiles::places(torrents, flow, &skin);
         let calendar = calendar::calendar(
             calendar::CalendarArgs {
                 history: &history,
@@ -1014,33 +1008,36 @@ impl Render for StatsView {
             &skin,
             cx,
         );
-
+        let best = best::card(
+            self,
+            (snap.clone(), given.clone()),
+            &history,
+            period,
+            flow,
+            &skin,
+            window,
+            cx,
+        );
+        let line = line.debug_selector(|| line_id.to_owned());
+        let records = records.debug_selector(|| "stats-records".to_owned());
         framed(
             page.child(figures)
                 .child(chart)
+                .child(row().child(cell(400., 1., line)).child(cell(400., 1., best)))
+                .child(row().child(calendar).child(cell(430., 1., hours)))
                 .child(
                     row()
-                        .child(cell(
-                            380.,
-                            1.,
-                            records.debug_selector(|| "stats-records".to_owned()),
-                        ))
-                        .child(cell(
-                            380.,
-                            1.,
-                            line.debug_selector(|| line_id.to_owned()),
-                        )),
-                )
-                .child(
-                    row()
-                        .child(cell(440., 1.2, hours))
-                        .child(cell(380., 1., top)),
-                )
-                .children(places.map(|places| row().child(places)))
-                .child(row().child(calendar).child(badges)),
+                        .child(cell(LAST, 1., records))
+                        .child(badges),
+                ),
         )
     }
 }
+
+/// The widths the last row's panels begin from: the records, the ratio, and the badges, whose
+/// four pictures have a line under each.
+const LAST: f32 = 280.;
+const BADGES: f32 = 440.;
 
 /// What the screen will show, before anything has moved, and the way to start: said inside
 /// the chart, so the page has the shape it will have. In the Statistics window of its own

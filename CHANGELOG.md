@@ -34,6 +34,10 @@ items into the signed update file. -->
   their numbers.
 - The status bar no longer repeats the tiles. When your downloads will not fit on the disk, the free space there
   turns amber and says how much is missing.
+- Statistics starts with what you look for: how much, on which days, and which torrents give the most. That list
+  follows the period you picked (today, 7 or 30 days), can go by category or tracker, and a click opens the torrent.
+- The hours of the week show when you usually exchange: one big night no longer pales all the others, and an hour
+  without traffic is gray. The ratio line starts from zero, so a small dip looks small.
 
 ### Fixed
 

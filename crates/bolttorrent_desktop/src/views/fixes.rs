@@ -880,6 +880,21 @@ impl AppModel {
         cx.notify();
     }
 
+    /// A torrent named somewhere else (a trouble, the journal, Statistics): its tab, its row,
+    /// its details. Nothing happens to one that is no longer in the list.
+    pub fn show_torrent(&mut self, hash: &str, cx: &mut Context<Self>) {
+        if let Some(net) = self.torrent(hash).map(|t| t.kind) {
+            self.show_torrent_of(net, hash.to_owned(), cx);
+        }
+    }
+
+    fn show_torrent_of(&mut self, net: Kind, hash: String, cx: &mut Context<Self>) {
+        if self.stats_open || (!self.merged() && self.mode != net) {
+            self.set_mode(net, cx);
+        }
+        self.open_details(Some(hash), None, cx);
+    }
+
     /// «Вернуть»: the trouble counts again.
     pub fn show_fix(&mut self, mute: &str, cx: &mut Context<Self>) {
         let n = self.prefs.hidden_fixes.len();
@@ -1100,10 +1115,7 @@ impl FixesView {
     fn show(&mut self, net: Kind, hash: String, cx: &mut Context<Self>) {
         self.model.update(cx, |m, cx| {
             m.open_fixes(false, cx);
-            if m.stats_open || (!m.merged() && m.mode != net) {
-                m.set_mode(net, cx);
-            }
-            m.open_details(Some(hash), None, cx);
+            m.show_torrent_of(net, hash, cx);
         });
     }
 

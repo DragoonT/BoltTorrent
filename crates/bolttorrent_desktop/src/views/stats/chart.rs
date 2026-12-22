@@ -167,11 +167,15 @@ struct Look {
     band: Hsla,
     line: Hsla,
     cross: Hsla,
+    stub: Hsla,
     radius: f32,
 }
 
 struct Scene {
     plot: Plot,
+    /// The columns that are over and moved nothing: a stub says "nothing", where a gap would
+    /// look like a day that was not drawn.
+    quiet: Vec<bool>,
     /// Where the line stands, as a share of the height from the top.
     at: f32,
     /// One direction alone: a rule in the middle of its height.
@@ -227,6 +231,9 @@ fn paint(s: &Scene, bounds: Bounds<Pixels>, window: &mut Window) {
         let dim = s.hover.is_some_and(|(at, _)| at != i);
         let fade = if dim { 1. - 0.55 * lit } else { 1. };
         let tone = |c: Hsla| c.opacity(fade);
+        if s.quiet.get(i) == Some(&true) {
+            snap.rect(window, [x0, mid - 2., x1, mid], [1., 1., 0., 0.], tone(look.stub));
+        }
         // Sent: from the line upwards, the last part rounded at the top.
         let top_part = col.up.iter().rposition(|v| *v > 0.);
         let mut y = mid - snap.one();
@@ -304,6 +311,8 @@ pub struct ChartArgs<'a> {
     pub quiet: Div,
     /// The days before this one kept no split, as the legend says.
     pub unsplit_until: Option<String>,
+    /// The first day of the history.
+    pub since: chrono::NaiveDate,
 }
 
 pub fn chart(
@@ -364,7 +373,12 @@ pub fn chart(
     } else {
         [skin.air, skin.intake, skin.unsplit]
     };
+    let quiet = a.buckets.iter().map(|b| {
+        let ahead = b.hour.is_some_and(|h| f64::from(h) >= a.clock);
+        a.flow.of(b.sum.up, b.sum.down) == 0 && !ahead && b.end >= a.since
+    });
     let scene = Scene {
+        quiet: quiet.collect(),
         hover: state.hover.filter(|i| lit > 0. && *i < n).map(|i| (i, lit)),
         at,
         alone,
@@ -376,6 +390,7 @@ pub fn chart(
             band: if skin.classic { p.line } else { p.raise },
             line: p.line,
             cross: p.text_3,
+            stub: p.text_3.opacity(p.text_3.a * 0.45),
             radius: if skin.classic { 2. } else { 3. },
         },
     };

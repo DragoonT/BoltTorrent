@@ -68,7 +68,7 @@ fn steps(mut values: Vec<u64>) -> [u64; 3] {
     [q(0.25), q(0.5), q(0.8)]
 }
 
-const SHADES: [f32; 4] = [0.22, 0.38, 0.58, 0.86];
+pub const SHADES: [f32; 4] = [0.22, 0.38, 0.58, 0.86];
 
 fn strength(v: u64, steps: [u64; 3]) -> f32 {
     SHADES[steps.iter().filter(|s| v >= **s).count()]
@@ -122,7 +122,8 @@ pub fn calendar(a: CalendarArgs, skin: &Skin, cx: &mut Context<StatsView>) -> Di
         Flow::Down => L("received", "скачано"),
     };
     skin.panel()
-        .flex_grow(1.6)
+        // As wide as its neighbour leaves it: the wider the year, the bigger its squares.
+        .flex_grow(4.)
         .flex_shrink(1.)
         .flex_basis(px(560.))
         .min_w(px(440.))
@@ -241,6 +242,32 @@ fn months_body(a: &CalendarArgs, first: NaiveDate, n: usize, skin: &Skin) -> Div
                         .children((0..WEEK as u64).map(|wd| cell(m, row * WEEK as u64 + wd)))
                 }))
         }))
+}
+
+/// The foot of a map: what it says on the whole, and what its shades mean.
+pub fn shades(said: String, ink: Hsla, skin: &Skin) -> Div {
+    let p = &skin.p;
+    let shade = |c: Hsla| div().size(px(10.)).rounded(px(3.)).bg(c);
+    div()
+        .flex()
+        .items_center()
+        .gap(px(4.))
+        .text_size(theme::fs(11.))
+        .text_color(p.text_3)
+        .whitespace_nowrap()
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .overflow_hidden()
+                .text_ellipsis()
+                .text_color(p.text_2)
+                .child(said),
+        )
+        .child(div().mr(px(3.)).child(L("less", "меньше")))
+        .child(shade(skin.off()))
+        .children(SHADES.map(|s| shade(ink.opacity(ink.a * s))))
+        .child(div().ml(px(3.)).child(L("more", "больше")))
 }
 
 /// The year grid with its months under it and the day under the pointer in a card.
@@ -379,21 +406,7 @@ fn year_body(a: &CalendarArgs, skin: &Skin, cx: &mut Context<StatsView>) -> Div 
         format::count(ran, ["day", "days"], ["день", "дня", "дней"]),
         L("of", "из")
     );
-    let shade = |c: Hsla| div().size(px(10.)).rounded(px(3.)).bg(c);
-    let foot = div()
-        .mt_auto()
-        .flex()
-        .items_center()
-        .gap(px(4.))
-        .text_size(theme::fs(11.))
-        .text_color(p.text_3)
-        .whitespace_nowrap()
-        .child(div().text_color(p.text_2).child(said))
-        .child(div().flex_1())
-        .child(div().mr(px(3.)).child(L("less", "меньше")))
-        .child(shade(off))
-        .children(SHADES.map(|s| shade(ink.opacity(ink.a * s))))
-        .child(div().ml(px(3.)).child(L("more", "больше")));
+    let foot = shades(said, ink, skin).mt_auto();
     div()
         .flex_1()
         .flex()

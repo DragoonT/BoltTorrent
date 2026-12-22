@@ -9,7 +9,7 @@ use std::{
 };
 
 use gpui_kit::{
-    Bounds, BoxShadow, Context, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement,
+    AnyElement, Bounds, BoxShadow, Context, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, Pixels, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
     canvas, div, point, prelude::FluentBuilder as _, px,
 };
@@ -171,6 +171,18 @@ impl Skin {
     /// for all its words is not there at all; controls without the room beside the title go
     /// under it.
     pub fn head(&self, title: &str, caption: Option<String>, right: Option<Div>) -> Div {
+        // Two words of big text may take two lines in a small tile.
+        let title = div()
+            .max_w_full()
+            .text_size(theme::fs(12.5))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(self.p.text)
+            .child(title.to_owned());
+        self.head_of(title.into_any_element(), caption, right)
+    }
+
+    /// The same with a title of its own kind.
+    pub fn head_of(&self, title: AnyElement, caption: Option<String>, right: Option<Div>) -> Div {
         let p = &self.p;
         let line = theme::fs(20.);
         // Its line begins with nothing, so words wider than the room wrap to the next one, out of
@@ -198,15 +210,7 @@ impl Skin {
             .gap_x(px(8.))
             .gap_y(px(4.))
             .min_h(px(22.))
-            .child(
-                // Two words of big text may take two lines in a small tile.
-                div()
-                    .max_w_full()
-                    .text_size(theme::fs(12.5))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(p.text)
-                    .child(title.to_owned()),
-            )
+            .child(title)
             .child(caption)
             // A switch is a little taller than the title: the line keeps its height, so the
             // titles of two panels side by side stand level.
@@ -426,7 +430,8 @@ pub fn segmented(
         }))
 }
 
-/// A row of a list inside a panel: a label, a value and a note under or beside it.
+/// A row of a list inside a panel: the value, then right beside it what it is, and when at the
+/// end. The value leads, so the eye never travels from a word to a number across the panel.
 pub fn stat_row(label: &str, value: String, note: String, skin: &Skin) -> Div {
     let p = &skin.p;
     div()
@@ -435,6 +440,15 @@ pub fn stat_row(label: &str, value: String, note: String, skin: &Skin) -> Div {
         .gap(px(10.))
         .min_h(px(26.))
         .text_size(theme::fs(12.))
+        .child(
+            skin.tnum()
+                .w(em(12., 5.4))
+                .flex_shrink_0()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(p.text)
+                .whitespace_nowrap()
+                .child(value),
+        )
         .child(
             div()
                 .flex_1()
@@ -447,19 +461,8 @@ pub fn stat_row(label: &str, value: String, note: String, skin: &Skin) -> Div {
         .child(
             skin.tnum()
                 .flex_shrink_0()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(p.text)
-                .whitespace_nowrap()
-                .child(value),
-        )
-        .child(
-            skin.tnum()
-                .flex_shrink_0()
-                .w(px(172.))
                 .text_right()
                 .whitespace_nowrap()
-                .overflow_hidden()
-                .text_ellipsis()
                 .text_size(theme::fs(11.5))
                 .text_color(p.text_3)
                 .child(note),
