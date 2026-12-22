@@ -1,13 +1,14 @@
 # The pictures and short films of one release, off screen, into docs\media\releases\<version>.
 # Every version has its own: tools\release-art\<version>\media.psd1 says what to photograph in the demo window,
-# cards.html beside it lays that out (its cover is drawn for this version alone). docs\RELEASING.md has the whole story.
+# cards.html beside it lays that out (its cover is drawn for this version alone), and every <name>.film.html there is a film
+# made of pieces (release-art\film.py). docs\RELEASING.md has the whole story.
 #
 #   tools\release-media.ps1 -Version 2.4.0                      # everything
 #   tools\release-media.ps1 -Version 2.4.0 -Only cover,stats
 #   tools\release-media.ps1 -Version 2.4.0 -Reuse               # draw the cards again from the shots already in -Work
 #
 # Pictures of the Mac's window are taken there (tools/mac/shots.sh, <version>/mac-views) and put into -Work first.
-# Needs Python 3.12 with Pillow and numpy, ffmpeg on PATH, Edge; for trophies also rlottie-python.
+# Needs Python 3.12 with Pillow and numpy, ffmpeg on PATH, Edge; for films of pieces also playwright, for trophies rlottie-python.
 param(
     [Parameter(Mandatory = $true)][string]$Version,
     [string]$Exe,   # dist\bolttorrent.exe
@@ -68,4 +69,9 @@ try {
     [IO.File]::WriteAllText("$Work\films.json", ($films | ConvertTo-Json -Depth 4), $utf8)
     & py -3.12 -I -X utf8 "$PSScriptRoot\release-art\render.py" $Version --work $Work --out "$root\docs\media\releases\$Version" "--only=$($Only -join ",")"
     if ($LASTEXITCODE) { throw "render.py failed" }
+    # the films made of pieces: they are drawn from code and need nothing from the window
+    if (Test-Path "$art\*.film.html") {
+        & py -3.12 -I -X utf8 "$PSScriptRoot\release-art\film.py" $Version --out "$root\docs\media\releases\$Version" "--only=$($Only -join ",")"
+        if ($LASTEXITCODE) { throw "film.py failed" }
+    }
 } finally { $env:APPDATA = $appData; Pop-Location }

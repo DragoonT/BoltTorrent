@@ -1,0 +1,66 @@
+<!doctype html>
+<!-- "Rename before you download" (2.6.0). Nothing is on the disk yet: outlines only. The name is typed over, Download is pressed,
+     and the pieces land under the new name while the camera draws back. A small feature: only the name and the pieces move. -->
+<meta charset="utf-8">
+<title>rename</title>
+<link rel="stylesheet" href="film.css">
+<div id="stage">
+  <canvas id="map"></canvas>
+  <div id="phrase"><div></div><div></div></div>
+  <div class="ask" style="width:664px;height:234px"><div class="t">Will download 8 files, 7.1 GB</div>
+    <div class="b" style="right:276px;width:180px">Cancel</div><div class="b go" style="right:36px;width:224px;background:var(--lemon);color:var(--ink)">Download</div></div>
+</div>
+<script src="film.js"></script>
+<script src="pieces.js"></script>
+<script>
+const FILM = { dur: 7000, still: 5200 };
+function START() {
+  const b = brush($("#map")), ask = $(".ask"), go = $(".go"), mouse = pointer($("#stage"));
+  const files = table([["01 — part 1.iso", "982 MB", 982], ["02 — part 2.iso", "607 MB", 607], ["03 — part 3.iso", "824 MB", 824], ["04 — part 4.iso", "968 MB", 968]], 14);
+  const OLD = "01 — part 1", NEW = "01 installer";
+  const [l1, l2] = $$("#phrase div"), A = letters(l1, "Rename it"), B = letters(l2, "before it lands.");
+  const PICK = 420, TYPE = 900, KEY = 62, ASK = 1840, PRESS = 2860, LAND = PRESS + 140, BACK = 3000, SAY = 3750, OUT = 5900;
+  const near = { x: 300, y: 104, s: 2.05, tilt: 40, rot: -11, ox: -20, oy: -110 };
+
+  FILM.seek = (t) => {
+    const p = seg(t, BACK, BACK + 1350, E.io3) - seg(t, OUT, OUT + 1100, E.io3);
+    b.look({ x: mix(near.x, 603, p), y: mix(near.y, files.height / 2, p), s: mix(near.s, 0.985, p), tilt: mix(near.tilt, 52, p), rot: mix(near.rot, 0, p), ox: mix(near.ox, 0, p), oy: mix(near.oy, 178, p) });
+
+    // the name being typed over; at the end the old one is there again
+    const y = files[0].y + 40, n = clamp(Math.floor((t - TYPE) / KEY) + 1, 0, NEW.length), fresh = 1 - seg(t, OUT + 250, OUT + 600), lemon = seg(t, ASK - 100, ASK + 300);
+    b.font(41);
+    if (t < TYPE) {
+      const w = b.width(OLD), k = seg(t, PICK, PICK + 300, E.io3);
+      b.bar(LEFT - 5, y - 38, (w + 9) * k, 50, "#e4f21a", 7);
+      b.word(files[0].name, LEFT, y);
+      b.word(OLD, LEFT, y, { c: "#0a0a0b", upto: k });
+    } else {
+      const text = NEW.slice(0, n), w = b.width(text);
+      b.word(text + ".iso", LEFT, y, { o: fresh, c: `rgb(${mix(244, 228, lemon)},${mix(244, 242, lemon)},${mix(245, 26, lemon)})` });
+      if (t < ASK - 60) b.bar(LEFT + w + 1, y - 36, 3.5, 46, "#e4f21a", 1);
+      b.word(files[0].name, LEFT, y, { o: 1 - fresh });
+    }
+
+    const up = [];
+    for (const file of files) {
+      if (file.f) b.word(file.name, LEFT, file.y + 40);
+      b.word(file.size, LEFT + COLS * PITCH - 7, file.y + 40, { right: true });
+      for (const c of file.cells) {
+        // a piece comes from somebody, white, and lies down lemon; the order is as good as random, as it is in a torrent
+        const at = LAND + 1150 * c.b + 110 * file.f, down = seg(t, at, at + 620, E.out3), gone = seg(t, OUT + 60 + 420 * c.a, OUT + 60 + 420 * c.a + 380, E.io3);
+        if (down < 1 || gone > 0) b.hole(c, down < 1 ? 1 : gone);
+        if (down > 0 && gone < 1) {
+          const k = seg(t, at + 380, at + 900), o = { p: c, z: 120 * (1 - down), s: (0.35 + 0.65 * down) * (1 - gone), o: clamp(down * 3), c: WHITE.map((v, i) => mix(v, LEMON[i], k)) };
+          if (down < 1) up.push(o); else b.tile(c, o);
+        }
+      }
+    }
+    for (const u of up) b.tile(u.p, u);
+
+    card(ask, t, ASK, PRESS + 90, 476, 506);
+    pressed(go, t, PRESS);
+    mouse(t, [[ASK - 100, 1260, 860], [PRESS - 220, 1006, 668], [PRESS + 260, 1006, 668], [PRESS + 1000, 1270, 870]], PRESS);
+    rise(A, t, SAY, OUT - 60); rise(B, t, SAY + 380, OUT);
+  };
+}
+</script>
