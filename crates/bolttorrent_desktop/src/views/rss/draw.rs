@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use gpui_kit::{
-    AnyElement, Context, Div, InteractiveElement as _, IntoElement,
+    AnyElement, Context, Div, InteractiveElement as _, IntoElement, KeyDownEvent,
     ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 
@@ -46,7 +46,11 @@ impl Render for RssView {
             self.greet = true;
             self.rev = rev;
             self.load(cx);
-            // A rule being written survives closing the window: it is apart from the list.
+            // A rule being written survives closing the window: it is apart from the list. A page
+            // nothing was changed on is not worth coming back to.
+            if self.draft.as_ref().is_some_and(|d| !d.worth_keeping()) {
+                self.draft = None;
+            }
             self.load_rules(cx);
         } else if open && rev != self.rev {
             self.rev = rev;
@@ -120,6 +124,17 @@ impl Render for RssView {
                 if this.draft.is_some() && this.menus.open.is_none() && this.popup.is_none() {
                     cx.stop_propagation();
                     this.leave_draft(cx);
+                }
+            }))
+            // Ctrl+Enter presses the page's button, and Enter on the page itself: with a title
+            // taken apart well there is nothing more to say.
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                let k = &e.keystroke;
+                let page = this.focus.handle.is_focused(window) && !k.modifiers.modified();
+                let like = this.draft.as_ref().is_some_and(|d| d.like.is_some());
+                if this.draft.is_some() && k.key == "enter" && (k.modifiers.secondary(cx) || page && like) {
+                    cx.stop_propagation();
+                    this.save_draft(cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &FindTorrent, window, cx| {

@@ -10,7 +10,7 @@ use chrono::{Datelike as _, Timelike as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
     AnyElement, AppContext as _, AsyncApp, ClipboardItem, Context, Div, Entity, FontWeight,
-    InteractiveElement as _, IntoElement, ParentElement as _, ScrollHandle,
+    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Point, ScrollHandle,
     SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
     Subscription, WeakEntity, Window, div, prelude::FluentBuilder as _, px,
 };
@@ -106,6 +106,20 @@ pub(crate) fn open_web(url: &str, cx: &mut gpui_kit::App) {
     if is_web(url) {
         cx.open_url(url);
     }
+}
+
+/// Why a feed or a source of Search did not answer, in short: what the network's library adds in
+/// brackets stays in the log.
+pub(crate) fn source_error(e: &str) -> String {
+    const SHORT: [&str; 5] = [
+        "could not connect to the server",
+        "the server did not answer in time",
+        "too many redirects",
+        "the answer broke off",
+        "the request failed",
+    ];
+    let short = SHORT.into_iter().find(|s| e.starts_with(s));
+    crate::present::engine_text(short.unwrap_or(e))
 }
 
 /// What is said of a result or an article with no usable link.
@@ -710,6 +724,8 @@ pub struct RssView {
     walk: Walk,
     popup: Option<Popup>,
     menu: Menu,
+    /// Where it was opened: a second menu comes in its place.
+    menu_at: Point<Pixels>,
     /// The torrents of the list, to tell what is there already.
     have: Have,
     order: Order,
@@ -841,6 +857,7 @@ impl RssView {
             walk: Walk::new(cx),
             popup: None,
             menu: Menu::Item(0),
+            menu_at: Point::default(),
             have: Have::default(),
             order: Order::default(),
             items_rev: 0,
@@ -1151,10 +1168,6 @@ impl RssView {
         if self.menus.close() || self.popup.take().is_some() {
             cx.notify();
             return;
-        }
-        // A page nothing was changed on is not worth coming back to.
-        if self.draft.as_ref().is_some_and(|d| !d.changed()) {
-            self.draft = None;
         }
         self.confirm = None;
         self.model.update(cx, |m, cx| m.open_rss(false, cx));
@@ -1667,6 +1680,26 @@ mod tests {
         let e = pattern_error("/fedora (/").unwrap();
         assert!(e.starts_with("This /regex/ has an error: "), "{e}");
         assert!(e.ends_with("Fix it or use plain words."), "{e}");
+    }
+
+    #[test]
+    fn why_a_source_did_not_answer_is_short_and_in_the_readers_words() {
+        let _g = crate::i18n::TEST_LOCK.lock();
+        crate::i18n::set_lang(Lang::Ru);
+        assert_eq!(source_error("could not connect to the server (error sending request)"), "нет связи с сервером");
+        for e in [
+            "the indexer did not answer in time",
+            "the server answered 503 Service Unavailable",
+            "didn't finish in 90 s",
+            "Search plugins need Python 3.9 or later, and it isn't installed",
+            "Search plugins need Python 3.9 or later; found 3.6.1",
+            "could not read the answer",
+        ] {
+            let said = source_error(e);
+            assert!(said.contains(|c| ('а'..='я').contains(&c)), "{e}: {said}");
+        }
+        crate::i18n::set_lang(Lang::En);
+        assert_eq!(source_error("the request failed (x)"), "the request failed");
     }
 
     #[test]

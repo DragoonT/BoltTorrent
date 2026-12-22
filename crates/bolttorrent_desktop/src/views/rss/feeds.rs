@@ -13,17 +13,17 @@ use gpui_kit::{
 
 use super::{
     Entry, Field, Menu, Renaming, RssView, folder_name, ibtn, in_folder, intervals, is_feed_url, l2,
-    text_box, tree, without_folder,
+    source_error, text_box, tree, without_folder,
 };
 use crate::{
     api::{FeedOp, RssFeed},
     app::CloseTop,
     format::duration,
     i18n::L,
-    present::engine_text,
     theme::{self, KeyStop as _, Palette, glyph},
     views::{
         dialogs::{Btn, Size, btn, field_err, glyph_el, press_shade, scroll_thumb, select, spinner, tip},
+        offers,
         popup::{self, Item, Popup},
     },
 };
@@ -99,7 +99,7 @@ impl RssView {
                     let f = &feeds[index];
                     let mut tip = f.name.clone();
                     if let Some(e) = &f.error {
-                        tip = format!("{tip}\n{}", engine_text(e));
+                        tip = format!("{tip}\n{}", source_error(e));
                     } else if !f.enabled {
                         tip = format!("{tip}\n{}", L("Not checked", "Не проверяется"));
                     }
@@ -291,8 +291,7 @@ impl RssView {
             })
             .when_some(by_key, |d, m| {
                 d.on_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
-                    let k = &e.keystroke;
-                    if k.key == "menu" || k.key == "f10" && k.modifiers.shift {
+                    if offers::act_of(&e.keystroke, cx) == Some(offers::Act::Menu) {
                         cx.stop_propagation();
                         let at = this.feeds_scroll.bounds().origin + gpui_kit::point(px(40.), px(40.));
                         this.open_menu(m.clone(), at, true, window, cx);
@@ -509,6 +508,7 @@ impl RssView {
         cx: &mut Context<Self>,
     ) {
         self.menu = of;
+        self.menu_at = at;
         self.popup = Some(Popup::new(at, by_key, window, cx));
         cx.notify();
     }
@@ -547,8 +547,7 @@ impl RssView {
         if !self.folders.is_empty() {
             out.push(Some(popup::item("rss-m-move", glyph::MOVE, L("Move to a folder\u{2026}", "Переместить в папку\u{2026}"), move |t: &mut Self, window, cx| {
                 // Its list comes where this menu was.
-                let at = window.mouse_position();
-                t.open_menu(Menu::MoveFeed(e.clone()), at, true, window, cx)
+                t.open_menu(Menu::MoveFeed(e.clone()), t.menu_at, true, window, cx)
             })));
         }
         if up || down {
@@ -631,7 +630,7 @@ fn looks_like_a_feed(u: &str) -> bool {
 
 /// What a feed that does not open says over its articles.
 pub(super) fn trouble(f: &RssFeed) -> Option<String> {
-    let why = engine_text(f.error.as_ref()?);
+    let why = source_error(f.error.as_ref()?);
     let why = why.trim_end_matches('.');
     Some(match f.fails {
         0 | 1 => l2(format!("This feed didn't open: {why}."), format!("Лента не открылась: {why}.")),

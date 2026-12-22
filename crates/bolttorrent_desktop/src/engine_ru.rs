@@ -729,6 +729,23 @@ const SAYS: &[(&str, &str)] = &[
         "the plugin didn't finish in {} s",
         "плагин не ответил за {} с",
     ),
+    // ---- a source of Search or a feed that did not answer
+    ("could not connect to the server", "нет связи с сервером"),
+    ("the server did not answer in time", "сервер не ответил вовремя"),
+    ("the answer broke off", "ответ оборвался"),
+    ("the request failed", "запрос не удался"),
+    ("didn't finish in {} s", "не ответил за {} с"),
+    ("the plugin stopped with an error", "плагин остановился с ошибкой"),
+    ("the plugin doesn't load ({})", "плагин не запускается ({})"),
+    (
+        "Search plugins need Python {} or later, and it isn't installed",
+        "плагинам нужен Python {} или новее, а он не установлен",
+    ),
+    (
+        "Search plugins need Python {} or later; found {}",
+        "плагинам нужен Python {} или новее, а здесь {}",
+    ),
+    ("\"{}\" doesn't run Python", "«{}» не запускает Python"),
     // ---- the settings in a file
     (
         "This is not a file of BoltTorrent's settings, or it is damaged",

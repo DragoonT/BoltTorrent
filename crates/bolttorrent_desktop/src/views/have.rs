@@ -124,7 +124,7 @@ pub fn words(t: &Torrent) -> String {
 
 /// The dialogs go and the torrent's row is brought into sight, chosen.
 pub fn show(m: &mut AppModel, hash: String, cx: &mut Context<AppModel>) {
-    let Some(kind) = m.torrent(&hash).map(|t| t.kind) else {
+    let Some((kind, hash)) = by_hash(m, &hash).map(|t| (t.kind, t.info_hash.clone())) else {
         return;
     };
     m.open_search(false, cx);

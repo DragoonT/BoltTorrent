@@ -3777,7 +3777,8 @@ impl AppModel {
             Some("logs") => self.logs_open = true,
             Some("rss") => {
                 self.rss_open = true;
-                self.rss_start = o.rss.clone();
+                // The demo opens on its feeds, whatever page was open before.
+                self.rss_start = o.rss.clone().or_else(|| self.is_demo().then(|| "items".to_owned()));
             }
             Some("search") => {
                 self.search_open = true;

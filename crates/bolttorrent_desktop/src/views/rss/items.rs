@@ -22,7 +22,7 @@ use crate::{
         dialogs::{Btn, Size, btn, glyph_el, leaf, scroll_thumb, tip, wait},
         have::{self, Offer},
         list::viewport::line_key,
-        offers::{self, Go, Take},
+        offers::{self, Act, Go, Take},
         popup::{self, Item},
     },
 };
@@ -554,20 +554,21 @@ impl RssView {
         let k = &e.keystroke;
         let (_, keys) = self.order(cx);
         let at = self.walk.on.and_then(|x| keys.iter().position(|k| *k == x));
-        if k.key == "enter" && !k.modifiers.shift && !k.modifiers.alt {
+        let act = offers::act_of(k, cx);
+        if let Some(Act::Take { now }) = act {
             if let Some(x) = self.walk.on {
-                let now = k.modifiers.secondary(cx);
                 self.act_on(x, now, cx);
             }
-        } else if k.key == "menu" || k.key == "f10" && k.modifiers.shift {
+        } else if act == Some(Act::Menu) {
             let Some(i) = at else { return };
             let spot = self.item_lines.under(&self.items_scroll, i, ROW, |i| keys[i]);
             self.open_menu(Menu::Item(keys[i]), spot, true, window, cx);
-        } else if k.modifiers.modified() {
+        } else if k.modifiers.modified() && act.is_none() {
             return;
         } else {
             let page = (self.items_scroll.bounds().size.height.as_f32() / ROW) as usize;
-            match offers::step(&k.key, at, keys.len(), page.saturating_sub(1)) {
+            let key = if let Some(Act::Step(key)) = act { key } else { &k.key };
+            match offers::step(key, at, keys.len(), page.saturating_sub(1)) {
                 Some(Go::To(i)) => {
                     self.walk.choose(keys[i]);
                     cx.notify();

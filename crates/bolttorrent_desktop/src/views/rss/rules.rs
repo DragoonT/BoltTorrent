@@ -72,6 +72,11 @@ impl Draft {
         Self { rule, base, like: None, err: RuleErr::default(), series, search: None }
     }
 
+    /// Something of the person's own is on the page.
+    pub fn worth_keeping(&self) -> bool {
+        self.changed() && self.like.as_ref().is_none_or(|l| l.touched)
+    }
+
     pub fn changed(&self) -> bool {
         match &self.base {
             Some(b) => *b != self.rule,
@@ -201,8 +206,12 @@ impl RssView {
             let first = rules.first().cloned();
             this.rules = Some(rules);
             this.options = Some(options);
-            // The demo opens on the rules (`--rss rules`), on the first of them (`--rss test`), or
-            // on «Качать такие же» for the first episode (`--rss more`).
+            // The demo opens on the feeds, on the rules (`--rss rules`), on the first of them
+            // (`--rss test`), or on «Качать такие же» for the first episode (`--rss more`).
+            if start.is_some() {
+                this.draft = None;
+                this.tab = Tab::Items;
+            }
             match (start.as_deref(), first) {
                 (Some("rules"), _) => this.tab = Tab::Rules,
                 (Some("test"), Some(r)) => {
@@ -243,6 +252,20 @@ impl RssView {
         // At once on screen: a switch does not wait for the disk.
         self.rules = Some(next.clone());
         self.put_rules(next, cx, |_, _| {});
+    }
+
+    /// The switch of a rule. One that would take everything, or cannot be read, opens instead with
+    /// what is wrong: switched on it would download at once.
+    fn turn_rule(&mut self, id: &str, on: bool, cx: &mut Context<Self>) {
+        let Some(r) = self.rule_by(id) else { return };
+        let next = RssRule { enabled: on, ..r.clone() };
+        let err = validate(&next);
+        if on && err.any() {
+            let mut d = Draft::new(next, Some(r));
+            d.err = err;
+            return self.open_draft(d, None, cx);
+        }
+        self.change_rule(id, cx, |r| r.enabled = on);
     }
 
     pub(super) fn rule_by(&self, id: &str) -> Option<RssRule> {
@@ -305,8 +328,8 @@ impl RssView {
         let Some(d) = self.draft.take() else { return };
         self.focus_dialog = true;
         self.back_to_search(cx);
-        // Nothing of the person's own is lost with an untouched page.
-        if d.changed() && d.like.as_ref().is_none_or(|l| l.touched) {
+        // Nothing is lost with an untouched page.
+        if d.worth_keeping() {
             let weak = cx.entity().downgrade();
             let d = Rc::new(std::cell::RefCell::new(Some(d)));
             let back = ToastAction {
@@ -523,7 +546,8 @@ impl RssView {
     fn take_imported(&mut self, on: bool, cx: &mut Context<Self>) {
         let Some(mut rules) = self.imported.take() else { return };
         for r in &mut rules {
-            r.enabled &= on && !unreadable(r);
+            let whole = !validate(&RssRule { enabled: true, ..r.clone() }).any();
+            r.enabled &= on && whole;
         }
         let mut next = self.rules.clone().unwrap_or_default();
         merge_imported(&mut next, rules);
@@ -752,7 +776,7 @@ impl RssView {
                     .child(switch_at(format!("rr-{}", r.id), on, p, window, cx))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
-                        this.change_rule(&c, cx, |r| r.enabled = !on)
+                        this.turn_rule(&c, !on, cx)
                     })),
             )
             .child(
@@ -815,7 +839,7 @@ impl RssView {
                     t.open_draft(Draft::new(r.clone(), Some(r)), None, cx);
                 }
             })),
-            Some(popup::item("rr-m-on", g, words, move |t: &mut Self, _, cx| t.change_rule(&b, cx, |r| r.enabled = !on))),
+            Some(popup::item("rr-m-on", g, words, move |t: &mut Self, _, cx| t.turn_rule(&b, !on, cx))),
             Some(popup::item("rr-m-clone", glyph::COPY, L("Make a copy\u{2026}", "Сделать копию\u{2026}"), move |t: &mut Self, _, cx| {
                 t.clone_of(&c, cx)
             })),

@@ -398,7 +398,40 @@ fn a_search_result_is_followed(cx: &mut TestAppContext) {
     w.tick_until("the rule is kept", |w| kept(w).len() == 3);
     let all = feeds(&b);
     let made = all.iter().find(|f| f.url.contains("q=The+Lighthouse")).expect("the search is a feed");
-    assert_eq!(kept(&mut w)[2].feeds, [made.id.clone()]);
+    assert_eq!(kept(&mut w)[2].feeds, std::slice::from_ref(&made.id));
     w.frames(3);
     assert!(w.read(|m| m.search_open), "one stays in the results");
+}
+
+/// From the keyboard alone: an item, its menu, the page, Enter. And a rule that would take
+/// everything is not switched on by its switch: it opens and says why.
+#[gpui_kit::test]
+fn a_rule_from_the_keyboard_and_one_too_wide(cx: &mut TestAppContext) {
+    let mut w = feeds(cx);
+    w.keys("ctrl-f");
+    w.type_text("paper s02e06");
+    w.keys("down shift-f10");
+    w.frames(3);
+    // «Качать такие же» is the third line.
+    w.keys("down down enter");
+    w.frames(3);
+    assert!(w.drawn("rl-chip-0"));
+    w.keys("enter");
+    w.frames(3);
+    assert_eq!(kept(&mut w).last().unwrap().name, "Paper Boats");
+
+    let b = w.read(|m| m.backend());
+    let mut rules = kept(&mut w);
+    rules[0].enabled = false;
+    rules[0].must_contain.clear();
+    rules[0].feeds.clear();
+    futures::executor::block_on(b.rss_set_rules(rules)).unwrap();
+    w.update_model(|m, cx| m.open_rss(false, cx));
+    w.update_model(|m, cx| m.open_rss(true, cx));
+    w.frames(2);
+    w.click_at("rss-tab-rules");
+    w.frames(2);
+    w.click_at("rr-on-0");
+    w.frames(3);
+    assert!(w.drawn("rr-save") && !kept(&mut w)[0].enabled, "it opens with the reason");
 }

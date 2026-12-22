@@ -3,7 +3,8 @@
 //! and in the chosen one, and that says when the thing is in the list already.
 
 use gpui_kit::{
-    App, Div, ElementId, FocusHandle, FontWeight, InteractiveElement as _, ParentElement as _,
+    App, Div, ElementId, FocusHandle, FontWeight, InteractiveElement as _, Keystroke,
+    ParentElement as _,
     SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, div,
     prelude::FluentBuilder as _, px,
 };
@@ -56,6 +57,31 @@ impl Walk {
     pub fn hovered(&mut self, key: u64, over: bool) -> bool {
         let now = if over { Some(key) } else { self.under.filter(|k| *k != key) };
         std::mem::replace(&mut self.under, now) != now
+    }
+}
+
+/// What a key asks of the list besides walking it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Act {
+    /// Enter, and with Ctrl (⌘) without questions.
+    Take { now: bool },
+    /// The menu key, Shift+F10; ⌃↩ on a Mac, whose keyboards have neither.
+    Menu,
+    /// A Mac's own keys for the ends of a list.
+    Step(&'static str),
+}
+
+pub fn act_of(k: &Keystroke, cx: &App) -> Option<Act> {
+    let m = &k.modifiers;
+    let mac = cfg!(target_os = "macos");
+    match k.key.as_str() {
+        "enter" if mac && m.control => Some(Act::Menu),
+        "enter" if !m.shift && !m.alt => Some(Act::Take { now: m.secondary(cx) }),
+        "menu" => Some(Act::Menu),
+        "f10" if m.shift => Some(Act::Menu),
+        "up" if mac && m.platform => Some(Act::Step("home")),
+        "down" if mac && m.platform => Some(Act::Step("end")),
+        _ => None,
     }
 }
 
