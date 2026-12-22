@@ -38,8 +38,12 @@ mod adapter {
         /// The system's own name: the `{GUID}` on Windows, `en0` or `utun4` on macOS, `name` again
         /// on Linux.
         pub guid: String,
-        /// Windows: what its driver calls itself. macOS: `guid`. Linux: `name`.
+        /// Windows: what its driver calls itself. macOS: `guid`. Linux: what kind of adapter it is
+        /// ("WireGuard tunnel", "Wi-Fi (iwlwifi)").
         pub description: String,
+        /// Another program made it for its own use (Docker's bridge): nothing to choose in a list.
+        /// Known on Linux only.
+        pub internal: bool,
         pub ipv4_metric: u32,
         /// See `dns()`. On Linux a listing does not know them.
         #[cfg(any(windows, target_os = "macos"))]
@@ -347,6 +351,7 @@ mod os {
                 name: wide_to_string(a.FriendlyName),
                 guid: ansi_to_string(a.AdapterName),
                 description: wide_to_string(a.Description),
+                internal: false,
                 ipv4_metric: a.Ipv4Metric,
                 dns_servers,
                 index,

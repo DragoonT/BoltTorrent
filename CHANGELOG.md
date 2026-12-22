@@ -11,6 +11,11 @@ items into the signed update file. -->
 
 ## Next
 
+### New
+
+- On Linux the list of network adapters says which ones are VPNs, whatever they are called: `proton0` and `office` as well as
+  `wg0`. The networks Docker makes for its containers stay out of it.
+
 ### Fixed
 
 - “Add trackers from a list on the web” can be turned on before its address is typed. It used to refuse, and the box took

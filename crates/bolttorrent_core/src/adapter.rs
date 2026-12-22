@@ -75,7 +75,7 @@ pub(crate) fn same_adapter(air: &str, intake: &str) -> bool {
     false
 }
 
-pub(crate) fn adapters(air: &str) -> anyhow::Result<Vec<AdapterRow>> {
+pub(crate) fn adapters(air: &str, intake: Option<&str>) -> anyhow::Result<Vec<AdapterRow>> {
     {
         use librqbit::dualstack::{ipv4_default_route, list_adapters};
         let adapters = list_adapters()?;
@@ -85,6 +85,13 @@ pub(crate) fn adapters(air: &str) -> anyhow::Result<Vec<AdapterRow>> {
             // A Mac has about thirty interfaces, most of them its own business (AirDrop, the
             // coprocessor, tunnels of iCloud): only one with an address can be of use.
             .filter(|a| cfg!(windows) || a.up && !a.ipv4.is_empty())
+            // On Linux Docker makes a bridge for each of its networks.
+            .filter(|a| {
+                !a.internal
+                    || default_route == Some(a.index)
+                    || a.is_called(air)
+                    || intake.is_some_and(|name| a.is_called(name))
+            })
             .map(|a| {
                 AdapterRow {
                     vpn: looks_like_vpn(&a.name, &a.description),
@@ -300,6 +307,10 @@ mod tests {
             ("ProtonVPN", "ProtonVPN Tunnel"),
             ("Tailscale", "Tailscale Tunnel"),
             ("Work", "WAN Miniport (IKEv2)"),
+            // Linux: a name says little, the kind of the adapter does.
+            ("proton0", "WireGuard tunnel"),
+            ("office", "Tunnel (TUN)"),
+            ("ipsec0", "Tunnel (xfrm)"),
         ] {
             assert!(looks_like_vpn(name, description), "{name} / {description}");
         }
@@ -308,6 +319,11 @@ mod tests {
             ("Wi-Fi", "Intel(R) Wi-Fi 6E AX210 160MHz"),
             ("vEthernet (WSL)", "Hyper-V Virtual Ethernet Adapter"),
             ("Bluetooth", "Bluetooth Device (Personal Area Network)"),
+            ("enp3s0", "Ethernet (r8169)"),
+            ("wlp2s0", "Wi-Fi (iwlwifi)"),
+            ("br0", "Network bridge"),
+            // Also what a home line of the provider's can be.
+            ("ppp0", "PPP connection"),
         ] {
             assert!(!looks_like_vpn(name, description), "{name} / {description}");
         }

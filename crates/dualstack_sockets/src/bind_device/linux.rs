@@ -1,13 +1,14 @@
-//! The network adapters of Linux: `getifaddrs` for addresses and flags, `/proc/net/route` for
-//! IPv4 gateways.
+//! The network adapters of Linux: `getifaddrs` for addresses and flags, netlink for what kind of
+//! interface each one is, `/proc/net/route` for IPv4 gateways.
 //! Their DNS servers are asked for apart (`dns`): a listing is made every second.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap},
     ffi::CStr,
-    io,
+    io::{self, Read as _},
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket},
     num::NonZeroU32,
+    path::Path,
 };
 
 use super::adapter::AdapterSummary;
@@ -74,10 +75,133 @@ fn interfaces() -> io::Result<BTreeMap<String, Interface>> {
     Ok(out)
 }
 
+/// The kernel's own word for each interface that is not a device ("wireguard", "tun", "bridge",
+/// "veth"), by its index.
+fn kinds() -> io::Result<HashMap<u32, String>> {
+    const HEADER: usize = 16; // struct nlmsghdr
+    const LINK: usize = 16; // struct ifinfomsg
+    const IFLA_LINKINFO: u16 = 18;
+    const IFLA_INFO_KIND: u16 = 1;
+    let word = |b: &[u8], at: usize| Some(u32::from_ne_bytes(b.get(at..at + 4)?.try_into().ok()?));
+    let half = |b: &[u8], at: usize| Some(u16::from_ne_bytes(b.get(at..at + 2)?.try_into().ok()?));
+    // The value of attribute `wanted` in a run of attributes.
+    let attribute = |mut b: &[u8], wanted: u16| {
+        loop {
+            let (len, kind) = (usize::from(half(b, 0)?), half(b, 2)?);
+            let value = b.get(4..len)?.to_vec();
+            if kind & 0x3fff == wanted {
+                return Some(value);
+            }
+            b = b.get(len.next_multiple_of(4)..)?;
+        }
+    };
+
+    let mut sock = socket2::Socket::new(
+        libc::AF_NETLINK.into(),
+        socket2::Type::RAW,
+        Some(libc::NETLINK_ROUTE.into()),
+    )?;
+    sock.set_read_timeout(Some(std::time::Duration::from_secs(1)))?;
+    let mut request = Vec::with_capacity(HEADER + LINK);
+    request.extend(((HEADER + LINK) as u32).to_ne_bytes());
+    request.extend(libc::RTM_GETLINK.to_ne_bytes());
+    request.extend(((libc::NLM_F_REQUEST | libc::NLM_F_DUMP) as u16).to_ne_bytes());
+    request.resize(HEADER + LINK, 0);
+    sock.send(&request)?;
+
+    let mut out = HashMap::new();
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        let n = sock.read(&mut buf)?;
+        let mut rest = &buf[..n];
+        while let (Some(len), Some(what)) = (word(rest, 0), half(rest, 4)) {
+            let Some(message) = rest.get(..len as usize).filter(|m| m.len() >= HEADER) else {
+                return Err(io::ErrorKind::InvalidData.into());
+            };
+            match i32::from(what) {
+                libc::NLMSG_DONE => return Ok(out),
+                libc::NLMSG_ERROR => return Err(io::ErrorKind::Other.into()),
+                _ => {}
+            }
+            let kind = message
+                .get(HEADER + LINK..)
+                .and_then(|attributes| attribute(attributes, IFLA_LINKINFO))
+                .and_then(|info| attribute(&info, IFLA_INFO_KIND));
+            if let (Some(index), Some(kind)) = (word(message, HEADER + 4), kind) {
+                let kind = String::from_utf8_lossy(&kind);
+                out.insert(index, kind.trim_end_matches('\0').to_owned());
+            }
+            rest = rest.get(message.len().next_multiple_of(4)..).unwrap_or_default();
+        }
+        if n == 0 {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
+    }
+}
+
+/// What a list says about the adapter `name`, and whether it is another program's own business.
+/// `kind` is the kernel's word for it, `net` is `/sys/class/net`.
+fn describe(net: &Path, name: &str, kind: Option<&str>, loopback: bool) -> (String, bool) {
+    let dir = net.join(name);
+    let text = |file: &str| std::fs::read_to_string(dir.join(file)).unwrap_or_default();
+    // ARPHRD_NONE: packets without a link layer, which only tunnels have.
+    let bare = || text("type").trim() == "65534";
+    let said = |s: &str| s.to_owned();
+    let what = match kind {
+        Some("wireguard") => said("WireGuard tunnel"),
+        Some("amneziawg") => said("AmneziaWG tunnel"),
+        Some("ovpn" | "ovpn-dco" | "ovpn-dco-v2") => said("OpenVPN tunnel"),
+        // IFF_TAP: such a one carries whole Ethernet frames.
+        Some("tun") => {
+            let flags = u32::from_str_radix(text("tun_flags").trim().trim_start_matches("0x"), 16);
+            said(if flags.is_ok_and(|f| f & 2 != 0) { "Tunnel (TAP)" } else { "Tunnel (TUN)" })
+        }
+        Some(k @ ("ipip" | "sit" | "gre" | "gretap" | "ip6tnl" | "ip6gre" | "vti" | "vti6" | "xfrm")) => {
+            format!("Tunnel ({k})")
+        }
+        Some("ppp") => said("PPP connection"),
+        Some("bridge") => {
+            // The computer's own network can stand on a bridge too (virtual machines): that one
+            // has a real card in it.
+            let real = std::fs::read_dir(dir.join("brif")).is_ok_and(|members| {
+                members
+                    .flatten()
+                    .any(|m| net.join(m.file_name()).join("device").exists())
+            });
+            return (said("Network bridge"), !real);
+        }
+        Some(k @ ("dummy" | "ifb")) => return (format!("Virtual adapter ({k})"), true),
+        Some("bond" | "team") => said("Bonded adapters"),
+        Some("vlan") => said("VLAN"),
+        Some(k) => format!("Virtual adapter ({k})"),
+        None if loopback => said("Loopback"),
+        None if bare() => said("Tunnel"),
+        None => {
+            let uevent = text("uevent");
+            let device = uevent.lines().find_map(|l| l.strip_prefix("DEVTYPE="));
+            let what = match device {
+                _ if dir.join("phy80211").exists() || dir.join("wireless").exists() => "Wi-Fi",
+                Some("wlan") => "Wi-Fi",
+                Some("wwan") => "Mobile broadband",
+                Some("bluetooth") => "Bluetooth",
+                _ => "Ethernet",
+            };
+            let driver = std::fs::read_link(dir.join("device/driver")).ok();
+            match driver.as_deref().and_then(Path::file_name) {
+                Some(driver) => format!("{what} ({})", driver.to_string_lossy()),
+                None => said(what),
+            }
+        }
+    };
+    (what, false)
+}
+
 /// Lists all network adapters with their unicast addresses.
 pub fn list_adapters() -> crate::Result<Vec<AdapterSummary>> {
     let found =
         interfaces().map_err(|e| Error::ListAdapters(e.raw_os_error().unwrap_or(0) as u32))?;
+    // Without it an adapter has less to say about itself, and is there all the same.
+    let kinds = kinds().unwrap_or_default();
     let running = (libc::IFF_UP | libc::IFF_RUNNING) as u32;
     let mut out = Vec::with_capacity(found.len());
     for (system_name, i) in found {
@@ -91,6 +215,12 @@ pub fn list_adapters() -> crate::Result<Vec<AdapterSummary>> {
             .copied()
             .filter(|ip| !ip.is_unspecified() && (ip.segments()[0] & 0xffc0) != 0xfe80)
             .collect();
+        let (description, internal) = describe(
+            Path::new("/sys/class/net"),
+            &system_name,
+            kinds.get(&i.index).map(String::as_str),
+            i.flags & libc::IFF_LOOPBACK as u32 != 0,
+        );
         let all_addresses = i
             .ipv4
             .into_iter()
@@ -99,7 +229,8 @@ pub fn list_adapters() -> crate::Result<Vec<AdapterSummary>> {
             .collect();
         out.push(AdapterSummary {
             name: system_name.clone(),
-            description: system_name.clone(),
+            description,
+            internal,
             guid: system_name,
             ipv4_metric: 0,
             index: i.index,
@@ -201,6 +332,37 @@ pub fn pinned_index(sref: &socket2::Socket, _is_v6: bool) -> io::Result<u32> {
 mod tests {
     use super::*;
 
+    /// What the list says about an adapter comes from its kind, whatever its name.
+    #[test]
+    fn adapters_are_described_by_their_kind() {
+        let net = std::env::temp_dir().join(format!("bt-sysfs-{}", std::process::id()));
+        let put = |file: &str, text: &str| {
+            let path = net.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        put("home/type", "65534\n");
+        put("tap0/tun_flags", "0x1002\n");
+        put("office/tun_flags", "0x1001\n");
+        put("wlp3s0/uevent", "DEVTYPE=wlan\nINTERFACE=wlp3s0\n");
+        put("enp4s0/device/vendor", "0x10ec\n");
+        std::os::unix::fs::symlink("../../../bus/pci/drivers/r8169", net.join("enp4s0/device/driver")).unwrap();
+        put("docker0/brif/veth1/state", "3\n");
+        put("br0/brif/enp4s0/state", "3\n");
+        let say = |name, kind| describe(&net, name, kind, false);
+        let of = |text: &str, internal| (text.to_owned(), internal);
+        assert_eq!(say("proton0", Some("wireguard")), of("WireGuard tunnel", false));
+        assert_eq!(say("tap0", Some("tun")), of("Tunnel (TAP)", false));
+        assert_eq!(say("office", Some("tun")), of("Tunnel (TUN)", false));
+        assert_eq!(say("home", None), of("Tunnel", false));
+        assert_eq!(say("wlp3s0", None), of("Wi-Fi", false));
+        assert_eq!(say("enp4s0", None), of("Ethernet (r8169)", false));
+        assert_eq!(say("docker0", Some("bridge")), of("Network bridge", true));
+        assert_eq!(say("br0", Some("bridge")), of("Network bridge", false));
+        assert_eq!(describe(&net, "lo", None, true), of("Loopback", false));
+        std::fs::remove_dir_all(net).unwrap();
+    }
+
     #[test]
     fn parses_proc_net_route_default_gateway() {
         // 0101A8C0 on little-endian = 192.168.1.1; 0100A8C0 = 192.168.0.1
@@ -228,6 +390,9 @@ mod tests {
             .expect("loopback adapter present");
         assert!(lo.up, "loopback should be up");
         assert!(lo.ipv4.contains(&Ipv4Addr::LOCALHOST));
+        assert_eq!(lo.description, "Loopback");
         assert_ne!(lo.index, 0);
+        // The kernel answers in the form that is read here.
+        kinds().unwrap();
     }
 }

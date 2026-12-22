@@ -1076,7 +1076,8 @@ impl Engine {
     }
 
     pub fn adapters(&self) -> anyhow::Result<Vec<AdapterRow>> {
-        adapter::adapters(&self.shared.air_adapter())
+        let intake = self.shared.store.lock().settings.intake_adapter.clone();
+        adapter::adapters(&self.shared.air_adapter(), intake.as_deref())
     }
 
     /// The name of Air's adapter: the one chosen in the window, else `interface` of config.toml.
