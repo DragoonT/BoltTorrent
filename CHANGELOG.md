@@ -19,6 +19,10 @@ items into the signed update file. -->
   you press a button its tooltip stays away until the pointer leaves, and tooltips stand a little lower,
   clear of the button.
 - Windows and menus open and close cleaner: the list no longer shows through their words on the way.
+- Notes at the bottom of the window take less room: the same news again joins the note that is already there
+  ("Torrents added: 5"), at most three stand at once, and an error is red at a glance. The time of a note
+  stops while the pointer is over it and while the window is hidden, an error stays until you close it, and
+  Esc or a pull to the side closes one.
 
 ### Fixed
 

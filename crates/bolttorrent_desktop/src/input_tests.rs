@@ -1467,7 +1467,7 @@ fn countdown_keeps_a_live_cancel_button_even_among_action_toasts(cx: &mut TestAp
         for _ in 0..6 {
             m.toast("Another action", ToastTone::Info, None, action.clone(), cx);
         }
-        assert_eq!(m.toasts.len(), 4);
+        assert_eq!(m.toasts.len(), crate::model_toasts::MOST);
         assert!(m.toasts.iter().any(|t| t.id == id && t.action.is_some()));
         m.on_event(BackendEvent::AfterDoneCancelled, cx);
         assert!(!m.toasts.iter().any(|t| t.id == id));

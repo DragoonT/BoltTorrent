@@ -399,9 +399,17 @@ pub struct Toast {
     pub text: String,
     pub tone: ToastTone,
     pub action: Option<ToastAction>,
-    /// When it came and how many seconds it stays (0: until closed), for its countdown dots.
+    /// When it came.
     pub born: std::time::Instant,
+    /// Since when its clock runs (the executor's), moved on by the time it stood still, and how
+    /// many seconds it stays (0: until closed): `model_toasts.rs`.
+    pub since: std::time::Instant,
     pub ttl: u32,
+    /// How often the same was said while it was out.
+    pub times: u32,
+    /// What several like it have in common, and what each told of (`AppModel::toast_joined`).
+    pub topic: Option<&'static str>,
+    pub items: Vec<String>,
     /// Only power countdowns show live seconds and require an explicit Cancel button.
     pub power: Option<AfterDone>,
     /// Achievements it announces, with their badges (`views::achievements`); empty for a note.
@@ -653,12 +661,14 @@ pub struct AppModel {
     pub journal_focus: Option<(String, EngineEvent)>,
     pub events_focus: Option<EngineEvent>,
     pub toasts: Vec<Toast>,
-    next_toast: u64,
+    pub(crate) next_toast: u64,
+    /// The time of the toasts (`model_toasts.rs`).
+    pub toast_clock: crate::model_toasts::ToastClock,
     /// The toast of the after-done countdown, to replace when it is cancelled.
-    countdown: Option<u64>,
+    pub(crate) countdown: Option<u64>,
     /// The toast that says sleep or shut down was chosen, with its «Отменить»: a newer choice
     /// replaces it.
-    after_toast: Option<u64>,
+    pub(crate) after_toast: Option<u64>,
     /// The toast of a lost adapter: it goes when the adapter is back.
     lost_toast: Option<u64>,
     /// The full-window choice between the two looks is on screen.
@@ -818,6 +828,7 @@ impl AppModel {
             events_focus: None,
             toasts: Vec::new(),
             next_toast: 0,
+            toast_clock: Default::default(),
             countdown: None,
             after_toast: None,
             lost_toast: None,
@@ -1680,6 +1691,7 @@ impl AppModel {
     pub fn set_shown(&mut self, shown: bool, cx: &mut Context<Self>) {
         if self.shown != shown {
             self.shown = shown;
+            self.set_toast_clock(cx);
             if shown {
                 // What was earned meanwhile is greeted now.
                 let list = std::mem::take(&mut self.achievements);
@@ -2531,7 +2543,7 @@ impl AppModel {
     }
 
     /// Esc: closes the dialog on top; outside dialogs the list «Что починить», the drawer, else
-    /// the brush.
+    /// the brush, else the newest toast.
     pub fn escape(&mut self, cx: &mut Context<Self>) {
         if self.close_top_dialog(cx) {
             return;
@@ -2547,6 +2559,8 @@ impl AppModel {
             self.select(None, cx);
         } else if self.brush.is_some() {
             self.set_brush(None, cx);
+        } else {
+            self.dismiss_newest(cx);
         }
     }
 
@@ -2683,7 +2697,9 @@ impl AppModel {
         };
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             if task.await.is_some() {
-                let _ = this.update(cx, |m, cx| m.toast(text, ToastTone::Info, None, None, cx));
+                let _ = this.update(cx, |m, cx| {
+                    m.toast_instead("speed", text, ToastTone::Info, None, None, cx)
+                });
             }
         })
         .detach();
@@ -2741,14 +2757,13 @@ impl AppModel {
             move |a| a.theme = next,
             cx,
         );
-        let label = match (next, lang()) {
-            (ThemePref::Dark, Lang::En) => "Theme: Dark",
-            (ThemePref::Dark, Lang::Ru) => "Тема: тёмная",
-            (ThemePref::Light, Lang::En) => "Theme: Light",
-            (ThemePref::Light, Lang::Ru) => "Тема: светлая",
-            (ThemePref::System, _) => L("Theme: Match Windows", "Тема: как в Windows"),
-        };
-        self.toast(label, ToastTone::Info, None, None, cx);
+        // Dark and light are seen; that the theme follows Windows is not.
+        if next == ThemePref::System {
+            let text = L("Theme: Match Windows", "Тема: как в Windows");
+            self.toast_instead("theme", text, ToastTone::Info, None, None, cx);
+        } else {
+            self.dismiss_topic("theme", cx);
+        }
     }
 
     fn save_prefs(&mut self, cx: &mut Context<Self>) {
@@ -3605,78 +3620,6 @@ impl AppModel {
         )
     }
 
-    // ---- toasts ------------------------------------------------------------------------------
-
-    /// Shows a toast; `ttl` seconds (None: 4, errors stay until closed). Returns its id.
-    pub fn toast(
-        &mut self,
-        text: impl Into<String>,
-        tone: ToastTone,
-        ttl: Option<u32>,
-        action: Option<ToastAction>,
-        cx: &mut Context<Self>,
-    ) -> u64 {
-        self.next_toast += 1;
-        let id = self.next_toast;
-        let ttl = ttl.unwrap_or(if tone == ToastTone::Error { 0 } else { 4 });
-        self.toasts.push(Toast {
-            id,
-            text: text.into(),
-            tone,
-            action,
-            born: std::time::Instant::now(),
-            ttl,
-            power: None,
-            awards: Vec::new(),
-            icon: None,
-        });
-        // Keep four; drop the oldest plain ones first, so a countdown with its Cancel stays.
-        while self.toasts.len() > 4 {
-            let i = self
-                .toasts
-                .iter()
-                .position(|t| t.action.is_none())
-                .or_else(|| self.toasts.iter().position(|t| t.power.is_none()))
-                .unwrap_or(0);
-            self.toasts.remove(i);
-        }
-        if ttl > 0 {
-            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-                cx.background_executor()
-                    .timer(Duration::from_secs(ttl as u64))
-                    .await;
-                let _ = this.update(cx, |m, cx| m.dismiss(id, cx));
-            })
-            .detach();
-        }
-        cx.notify();
-        id
-    }
-
-    pub fn dismiss(&mut self, id: u64, cx: &mut Context<Self>) {
-        self.toasts.retain(|t| t.id != id);
-        if self.countdown == Some(id) {
-            self.countdown = None;
-        }
-        if self.after_toast == Some(id) {
-            self.after_toast = None;
-        }
-        cx.notify();
-    }
-
-    /// Runs a toast's button and closes the toast.
-    pub fn run_toast_action(&mut self, id: u64, cx: &mut Context<Self>) {
-        let action = self
-            .toasts
-            .iter()
-            .find(|t| t.id == id)
-            .and_then(|t| t.action.clone());
-        if let Some(a) = action {
-            (a.run)(self, cx);
-        }
-        self.dismiss(id, cx);
-    }
-
     // ---- the demo address -------------------------------------------------------------------
 
     /// What `--mode/--open/--pick/...` asked for, once the first snapshot is here.
@@ -3859,11 +3802,8 @@ impl AppModel {
     fn demo_toasts(&mut self, which: &str, cx: &mut Context<Self>) {
         let all = which == "all";
         if all || which == "info" {
-            let text = L(
-                "Added: Arch Linux 2026.12.01",
-                "Добавлено: Arch Linux 2026.12.01",
-            );
-            self.toast(text, ToastTone::Ok, Some(600), None, cx);
+            let words = crate::model_toasts::added_words;
+            self.toast_joined("added", "Arch Linux 2026.12.01", ToastTone::Ok, Some(600), None, words, cx);
         }
         if all || which == "error" {
             // What the engine answers when the torrent was removed meanwhile.

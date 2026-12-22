@@ -2,7 +2,180 @@
 //! torrents back, the questions, the palette, the keys at hand.
 
 use super::*;
-use crate::model::Filter;
+use gpui_kit::MouseButton;
+use crate::{
+    model::{Filter, ToastAction, ToastTone},
+    model_toasts::added_words,
+};
+
+/// What the tests here do often. A trait: the other files give `Win` methods of their own.
+trait Feel {
+    fn run_ms(&mut self, ms: u64);
+    fn toast_texts(&mut self) -> Vec<String>;
+    fn toast_at(&mut self) -> gpui_kit::Bounds<Pixels>;
+    fn hover_at(&mut self, at: Point<Pixels>);
+}
+
+impl Feel for Win {
+    /// The test clock goes on.
+    fn run_ms(&mut self, ms: u64) {
+        self.cx.executor().advance_clock(Duration::from_millis(ms));
+        self.settle();
+    }
+
+    fn toast_texts(&mut self) -> Vec<String> {
+        self.read(|m| m.toasts.iter().map(|t| t.text.clone()).collect())
+    }
+
+    /// Where the only toast is, once it has been measured and has come in.
+    fn toast_at(&mut self) -> gpui_kit::Bounds<Pixels> {
+        self.frames(3);
+        self.cx.debug_bounds("toast").expect("a toast")
+    }
+
+    fn hover_at(&mut self, at: Point<Pixels>) {
+        self.cx.simulate_mouse_move(at, None, Modifiers::none());
+        self.settle();
+    }
+}
+
+/// The same words again are the same toast, its time begun anew; an error counts them; several
+/// of one topic are one toast that tells of all of them.
+#[gpui_kit::test]
+fn what_is_said_again_joins_the_toast_that_is_out(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    for _ in 0..3 {
+        w.update_model(|m, cx| {
+            m.toast("Path copied", ToastTone::Ok, None, None, cx);
+        });
+        w.run_ms(3000);
+    }
+    assert_eq!(w.toast_texts(), ["Path copied"]);
+    w.run_ms(1500);
+    assert!(w.toast_texts().is_empty(), "four seconds after the last time");
+    for _ in 0..3 {
+        w.update_model(|m, cx| m.failed("Couldn't pause", &anyhow::anyhow!("no"), cx));
+    }
+    assert_eq!(w.read(|m| m.toasts.iter().map(|t| t.times).collect::<Vec<_>>()), [3]);
+    w.update_model(|m, _| m.toasts.clear());
+    let mut ids = Vec::new();
+    for name in ["Ubuntu", "Debian", "Arch"] {
+        ids.push(w.update_model_ret(|m, cx| {
+            m.toast_joined("added", name, ToastTone::Ok, None, None, added_words, cx)
+        }));
+        if ids.len() == 1 {
+            assert!(w.toast_texts()[0].ends_with(": Ubuntu"));
+        }
+    }
+    assert!(ids.windows(2).all(|p| p[0] == p[1]), "one card, its words change");
+    assert_eq!(w.toast_texts(), [added_words(&["a".into(), "b".into(), "c".into()])]);
+    w.run_ms(4100);
+    assert!(w.toast_texts().is_empty());
+    // A state says only how it is now.
+    for state in ["on", "off"] {
+        w.update_model(|m, cx| {
+            m.toast_instead("quiet", state, ToastTone::Info, None, None, cx);
+        });
+    }
+    assert_eq!(w.toast_texts(), ["off"]);
+}
+
+/// Notes make room for an error that nobody has closed; the fourth note takes the first one's.
+#[gpui_kit::test]
+fn notes_never_push_an_error_out(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    w.update_model(|m, cx| {
+        m.toast("An error", ToastTone::Error, None, None, cx);
+        for i in 0..6 {
+            m.toast(format!("Note {i}"), ToastTone::Ok, None, None, cx);
+        }
+    });
+    assert_eq!(w.toast_texts(), ["An error", "Note 4", "Note 5"]);
+    w.run_ms(60_000);
+    assert_eq!(w.toast_texts(), ["An error"], "it waits to be read");
+    w.keys("escape");
+    assert_eq!(w.toast_texts(), ["An error"], "Esc lets go of the selected torrent first");
+    w.keys("escape");
+    assert!(w.toast_texts().is_empty());
+}
+
+/// The time of a toast stands still under the pointer and while the window is out of sight, and
+/// goes on from what was left.
+#[gpui_kit::test]
+fn a_toast_waits_for_who_reads_it(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    let say = |w: &mut Win| {
+        w.update_model(|m, cx| {
+            m.toast("Read me", ToastTone::Ok, None, None, cx);
+        })
+    };
+    say(&mut w);
+    let on = w.toast_at().center();
+    w.run_ms(2000);
+    w.hover_at(on);
+    w.run_ms(20_000);
+    assert_eq!(w.toast_texts().len(), 1);
+    w.hover_at(gpui_kit::point(px(300.), px(300.)));
+    w.run_ms(1700);
+    assert_eq!(w.toast_texts().len(), 1, "two seconds were left");
+    w.run_ms(900);
+    assert!(w.toast_texts().is_empty());
+    // In the tray.
+    say(&mut w);
+    w.update_model(|m, cx| m.set_shown(false, cx));
+    w.run_ms(60_000);
+    w.update_model(|m, cx| m.set_shown(true, cx));
+    w.run_ms(3000);
+    assert_eq!(w.toast_texts().len(), 1);
+    w.run_ms(1500);
+    assert!(w.toast_texts().is_empty());
+}
+
+/// Drawn toward its edge a toast goes and presses nothing on the way; the other way it stays.
+#[gpui_kit::test]
+fn a_toast_is_drawn_aside(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    let pressed = Rc::new(std::cell::Cell::new(0));
+    let undo = pressed.clone();
+    w.update_model(move |m, cx| {
+        let action = ToastAction {
+            label: "Undo".into(),
+            run: Rc::new(move |_, _| undo.set(undo.get() + 1)),
+        };
+        m.toast("Drawn", ToastTone::Info, None, Some(action), cx);
+    });
+    let at = w.toast_at();
+    // On its button, near the right end.
+    let from = gpui_kit::point(at.right() - px(60.), at.center().y);
+    let none = Modifiers::none();
+    let draw = |w: &mut Win, dx: f32| {
+        w.cx.simulate_mouse_down(from, MouseButton::Left, none);
+        for k in [0.3, 0.6, 1.] {
+            let at = from + gpui_kit::point(px(dx * k), px(0.));
+            w.cx.simulate_mouse_move(at, MouseButton::Left, none);
+        }
+        std::thread::sleep(Duration::from_millis(40));
+        w.cx.simulate_mouse_up(from + gpui_kit::point(px(dx), px(0.)), MouseButton::Left, none);
+        w.settle();
+    };
+    draw(&mut w, -200.);
+    assert_eq!((w.toast_texts().len(), pressed.get()), (1, 0), "it gives a little and comes back");
+    draw(&mut w, 60.);
+    assert_eq!((w.toast_texts().len(), pressed.get()), (0, 0));
+}
+
+/// Over a dialog the toasts stand at the left: its buttons are at the right.
+#[gpui_kit::test]
+fn toasts_keep_off_a_dialogs_buttons(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    w.update_model(|m, cx| {
+        m.toast("There", ToastTone::Error, None, None, cx);
+    });
+    let right = w.toast_at();
+    w.update_model(|m, cx| m.open_gate(Some(crate::model::Gate { kind: Kind::Intake, source: None }), cx));
+    let left = w.toast_at();
+    assert!(left.left() < px(20.) && right.left() > px(300.), "{left:?} {right:?}");
+}
 
 /// A filter that hides the selected torrent leaves the side column in its place at once: the
 /// list lets go of the torrent while it is drawn, and what is told then is lost.
