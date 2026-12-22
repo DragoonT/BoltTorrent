@@ -14,6 +14,8 @@ use aws_lc_rs::{
 use base64::{Engine as _, engine::general_purpose::STANDARD as B64};
 use serde::{Deserialize, Serialize};
 
+use super::news::{self, News, ReleaseNews};
+
 /// The public halves of the keys releases are signed with, base64. More than one while a key is
 /// being replaced: the release that brings the new one is still signed with the old one.
 pub const PUBLIC_KEYS: &[&str] = &["8T3QgeFjuCCbjvrOh2Mrfil3uYM21QDWCqQreGclLH4="];
@@ -55,8 +57,13 @@ pub struct Manifest {
     #[serde(default)]
     pub published: u64,
     pub setup: SetupFile,
+    /// What is new, for the apps from 2.1 to 2.6: they show a list.
     #[serde(default)]
     pub notes: Notes,
+    /// The same with headings, main things and pictures, and of the versions before it
+    /// (`super::news`). A release up to 2.6 has none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub news: Vec<ReleaseNews>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -94,7 +101,18 @@ impl Manifest {
             published,
             setup,
             notes,
+            news: Vec::new(),
         }
+    }
+
+    /// What is new after `have`, the newest version first.
+    pub fn news_after(&self, have: Version) -> News {
+        let to = self.number().unwrap_or(have);
+        let list = news::between(&self.news, have, to);
+        if list.is_empty() {
+            return News::of(&[ReleaseNews::from_notes(&self.version, &self.notes.en, &self.notes.ru)]);
+        }
+        News::of(&list)
     }
 
     fn check(&self) -> anyhow::Result<()> {
@@ -112,7 +130,7 @@ impl Manifest {
             sha.len() == 64 && sha.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')),
             "the installer's checksum makes no sense"
         );
-        Ok(())
+        self.news.iter().try_for_each(ReleaseNews::check)
     }
 
     pub fn number(&self) -> Option<Version> {

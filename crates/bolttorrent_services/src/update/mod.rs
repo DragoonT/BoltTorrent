@@ -15,6 +15,8 @@
 //! hears of new versions.
 
 pub mod manifest;
+pub mod news;
+pub mod pictures;
 mod place;
 
 use std::{
@@ -33,6 +35,8 @@ use tokio::sync::{Notify, broadcast};
 
 use crate::{ServiceEvent, state::AppState, sys};
 use manifest::{MANIFEST_FILE, MANIFEST_MAX, Manifest, PUBLIC_KEYS, SETUP_FILE, Version};
+use news::News;
+pub use news::{Highlight, Picture, Section, VersionNews};
 use place::Place;
 
 /// This build's version.
@@ -93,6 +97,35 @@ pub enum UpdatePhase {
     Installing,
 }
 
+impl UpdatePhase {
+    /// How much of the download is here, from 0 to 1; None when nothing is being downloaded.
+    pub fn share(&self) -> Option<f32> {
+        match *self {
+            UpdatePhase::Downloading { done, total } => {
+                Some((done as f64 / total.max(1) as f64).clamp(0., 1.) as f32)
+            }
+            _ => None,
+        }
+    }
+}
+
+/// Where this copy of BoltTorrent stands, and so what it can do about a new version.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum UpdatePlace {
+    /// Installed (on a Mac: it stands in Applications): updates itself.
+    Installed,
+    /// The portable copy of Windows, or a build: only tells, the person replaces the files.
+    #[default]
+    Portable,
+    /// A Mac: started from the disk image, from Downloads or another passing place, where macOS may
+    /// also run a hidden copy of it. `can_move`: `Services::move_to_applications` can put it into
+    /// Applications, and then it updates itself.
+    Image { can_move: bool },
+    /// It stands where an app belongs, but this user may not change it there (a Mac with several users, a
+    /// folder that is an administrator's): the person who installed it has to.
+    NoRight,
+}
+
 /// What went wrong the last time, in words the window knows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum UpdateFault {
@@ -108,28 +141,34 @@ pub enum UpdateFault {
     Moving,
     /// The installer ended with this exit code (None: it never reported).
     Install(Option<i32>),
+    /// The system did not let BoltTorrent change its own files (a Mac: System Settings → Privacy &
+    /// Security → App Management). The version stayed the same.
+    NotAllowed,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FoundUpdate {
     pub version: String,
+    /// What is downloaded for this system.
     pub size: u64,
-    pub notes: manifest::Notes,
+    /// The newest version first, down to the one after the present one: versions that were skipped
+    /// are told of too. Never empty.
+    pub news: Arc<News>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UpdateView {
     pub current: String,
-    /// The copy was installed, so it can be updated. False for a portable one.
-    pub installed: bool,
+    pub place: UpdatePlace,
     pub phase: UpdatePhase,
     pub fault: Option<UpdateFault>,
     pub found: Option<FoundUpdate>,
     pub checked_unix: Option<u64>,
     /// This is the first run of a new version; the one before it.
     pub updated_from: Option<String>,
-    /// What this version brought, when an update installed it.
-    pub news: Option<manifest::Notes>,
+    /// What the version that runs now brought, first in the list; after an update the versions
+    /// skipped by it follow. Known without a connection. Empty only in a build nobody released.
+    pub news: Arc<News>,
     /// It may still be installed without asking (`ALONE_TRIES`).
     pub alone: bool,
 }
@@ -138,16 +177,36 @@ impl Default for UpdateView {
     fn default() -> Self {
         UpdateView {
             current: VERSION.to_owned(),
-            installed: false,
+            place: UpdatePlace::default(),
             phase: UpdatePhase::Idle,
             fault: None,
             found: None,
             checked_unix: None,
             updated_from: None,
-            news: None,
+            news: Arc::default(),
             alone: true,
         }
     }
+}
+
+impl UpdateView {
+    /// This copy can be updated by itself.
+    pub fn installed(&self) -> bool {
+        self.place == UpdatePlace::Installed
+    }
+}
+
+/// What `current` brought, and what came with it when it followed `from`.
+fn news_since(from: Option<&str>, current: &str) -> Arc<News> {
+    let Some(now) = Version::parse(current) else {
+        return Arc::default();
+    };
+    let own = news::own();
+    let list = match from.and_then(Version::parse) {
+        Some(from) => news::between(own, from, now),
+        None => own.iter().filter(|r| r.number() == Some(now)).cloned().collect(),
+    };
+    Arc::new(News::of(&list))
 }
 
 /// The release page of `version`.
@@ -167,8 +226,8 @@ struct Memo {
     /// How many times a version's installer was started.
     tries: Option<(String, u32)>,
     pending: Option<Pending>,
-    /// What the version installed last brought.
-    news: Option<(String, manifest::Notes)>,
+    /// The version an update installed last, and the one before it.
+    updated: Option<(String, String)>,
 }
 
 /// An installer was started; the next start looks what became of it.
@@ -177,8 +236,6 @@ struct Pending {
     from: String,
     to: String,
     at_unix: u64,
-    #[serde(default)]
-    notes: manifest::Notes,
 }
 
 /// How BoltTorrent is started again after an update.
@@ -214,6 +271,11 @@ impl Source {
         format!("{}/releases/latest/download/{MANIFEST_FILE}", self.base)
     }
 
+    /// As the page of the release has it: the file of the repository at the version's tag.
+    fn picture_url(&self, p: &Picture) -> String {
+        format!("{}/raw/v{v}/docs/media/releases/{v}/{}", self.base, p.file, v = p.version)
+    }
+
     fn setup_url(&self, version: &str) -> String {
         format!("{}/releases/download/v{version}/{SETUP_FILE}", self.base)
     }
@@ -234,6 +296,8 @@ pub struct Updates {
     memo: Mutex<Memo>,
     /// One check, download or install at a time.
     job: tokio::sync::Mutex<()>,
+    /// And one picture of the news.
+    drawing: tokio::sync::Mutex<()>,
     stop: AtomicBool,
     stopped: Notify,
     /// Quitting must not start the installer (`Services::hold_update`).
@@ -281,13 +345,15 @@ impl Updates {
         });
         let view = UpdateView {
             current: src.current.clone(),
-            installed: matches!(place, Place::Installed { .. }),
+            place: place.shown(),
             checked_unix: memo.checked_unix,
-            news: memo
-                .news
-                .as_ref()
-                .filter(|(v, _)| *v == src.current)
-                .map(|(_, n)| n.clone()),
+            news: news_since(
+                memo.updated
+                    .as_ref()
+                    .filter(|(to, _)| *to == src.current)
+                    .map(|(_, from)| from.as_str()),
+                &src.current,
+            ),
             ..UpdateView::default()
         };
         Updates {
@@ -300,6 +366,7 @@ impl Updates {
             found: Mutex::new(None),
             memo: Mutex::new(memo),
             job: tokio::sync::Mutex::new(()),
+            drawing: tokio::sync::Mutex::new(()),
             stop: AtomicBool::new(false),
             stopped: Notify::new(),
             held: AtomicBool::new(false),
@@ -357,12 +424,12 @@ impl Updates {
                 self.remember(|m| {
                     m.pending = None;
                     m.tries = None;
-                    m.news = (p.to == self.src.current).then(|| (p.to.clone(), p.notes.clone()));
+                    m.updated = Some((self.src.current.clone(), p.from.clone()));
                 });
                 self.clear_files();
                 self.set(|v| {
+                    v.news = news_since(Some(&p.from), &v.current);
                     v.updated_from = Some(p.from);
-                    v.news = (p.to == v.current).then_some(p.notes);
                 });
             } else if code.is_some() || unix_now().saturating_sub(p.at_unix) > PATIENCE {
                 tracing::warn!(
@@ -391,6 +458,7 @@ impl Updates {
             }
             v.fault = fault;
         });
+        self.clear_pictures();
     }
 
     /// The exit code the installer wrote, once.
@@ -426,7 +494,7 @@ impl Updates {
         let shown = found.as_ref().map(|(m, _)| FoundUpdate {
             version: m.version.clone(),
             size: m.setup.size,
-            notes: m.notes.clone(),
+            news: Arc::new(m.news_after(self.current())),
         });
         let alone = found
             .as_ref()
@@ -702,7 +770,6 @@ impl Updates {
                 from: self.src.current.clone(),
                 to: m.version.clone(),
                 at_unix: unix_now(),
-                notes: m.notes.clone(),
             });
         });
         let args = setup_args(
@@ -734,7 +801,7 @@ impl Updates {
         let v = self.view.lock();
         mode == UpdateMode::Auto
             && v.phase == UpdatePhase::Ready
-            && v.installed
+            && v.installed()
             && v.alone
             && !self.held.load(Ordering::SeqCst)
     }
@@ -826,7 +893,13 @@ async fn round(state: &Arc<AppState>) -> bool {
         return ok;
     }
     if mode(state) == UpdateMode::Auto && u.installed() {
-        return u.download().await;
+        let ok = u.download().await;
+        if u.phase() == UpdatePhase::Ready
+            && let Some(news) = u.view().found.map(|f| f.news)
+        {
+            u.bring_pictures(&news).await;
+        }
+        return ok;
     }
     tell(state);
     true
@@ -912,6 +985,20 @@ impl crate::Services {
 
     pub fn cancel_update(&self) {
         self.state.updates.cancel();
+    }
+
+    /// The file of a picture of the news: from `updates\pictures`, else downloaded and kept there.
+    pub async fn update_picture(&self, p: &Picture) -> Result<PathBuf, UpdateFault> {
+        self.state.updates.picture(p).await
+    }
+
+    /// A Mac: copies BoltTorrent into Applications and starts it from there once this one has quit;
+    /// the caller then quits it. The disk image it came from is ejected.
+    pub async fn move_to_applications(&self) -> Result<(), UpdateFault> {
+        if self.state.engine.moves_running() {
+            return Err(UpdateFault::Moving);
+        }
+        Err(UpdateFault::NotAllowed)
     }
 
     /// A restart would cut something off: a player is being sent a file, or files are on their way

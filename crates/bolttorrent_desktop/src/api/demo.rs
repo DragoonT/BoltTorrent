@@ -38,6 +38,7 @@ mod queue;
 mod limits;
 #[path = "demo_update.rs"]
 mod update;
+pub use update::STATES as UPDATE_STATES;
 #[path = "demo_window.rs"]
 mod window;
 #[path = "demo_health.rs"]
@@ -188,6 +189,8 @@ pub struct DemoOptions {
     pub reach_none: bool,
     /// The app settings' theme (`theme=` of the address).
     pub theme: ThemePref,
+    /// `--update`: how things stand with a new version (`update::STATES`).
+    pub update: Option<&'static str>,
 }
 
 #[cfg(test)]
@@ -1219,6 +1222,7 @@ impl State {
     fn new(opts: DemoOptions, tx: async_channel::Sender<BackendEvent>) -> Self {
         let now = unix_now();
         let scenario = opts.scenario;
+        let stands = opts.update.unwrap_or("fresh");
         let mut st = State {
             #[cfg(test)]
             quiet: false,
@@ -1478,7 +1482,7 @@ impl State {
                 ..Default::default()
             },
             paused_sessions: Vec::new(),
-            update: update::view(now),
+            update: update::view(stands, now),
         };
 
         if !scenario.empty() {
@@ -4166,6 +4170,14 @@ impl Backend for DemoBackend {
 
     fn install_update(&self, _minimized: bool) -> Call<()> {
         self.demo_install_update()
+    }
+
+    fn update_picture(&self, p: &Picture) -> Call<PathBuf> {
+        self.demo_update_picture(p)
+    }
+
+    fn move_to_applications(&self) -> Call<()> {
+        self.demo_move_to_applications()
     }
 
     fn events(&self) -> async_channel::Receiver<BackendEvent> {

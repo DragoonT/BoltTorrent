@@ -94,7 +94,7 @@ async fn a_newer_version_is_found_downloaded_and_waits_over_a_restart() {
     assert_eq!(v.phase, UpdatePhase::Found);
     let found = v.found.unwrap();
     assert_eq!((found.version.as_str(), found.size), ("2.2.0", SETUP.len() as u64));
-    assert_eq!(found.notes.ru, ["Быстрее"]);
+    assert_eq!(found.news.list(true)[0].sections[0].items, ["Быстрее"]);
     assert!(!u.due(), "the next look is in half a day");
     assert!(!u.may_install_alone(UpdateMode::Auto), "nothing to install yet");
 
@@ -264,10 +264,6 @@ async fn the_next_start_knows_what_became_of_the_update() {
                 from: "2.1.0".into(),
                 to: "2.2.0".into(),
                 at_unix,
-                notes: manifest::Notes {
-                    en: vec!["Faster".into()],
-                    ru: Vec::new(),
-                },
             }),
             ..Memo::default()
         };
@@ -286,13 +282,11 @@ async fn the_next_start_knows_what_became_of_the_update() {
     u.settle().await;
     let v = u.view();
     assert_eq!(v.updated_from.as_deref(), Some("2.1.0"));
-    assert_eq!(v.news.unwrap().en, ["Faster"]);
     assert_eq!(v.fault, None);
     assert_eq!(lab.files(), ["state.json"]);
     let u = lab.updates(&base, "2.2.0");
     u.settle().await;
     assert_eq!(u.view().updated_from, None, "only the first start says it");
-    assert!(u.view().news.is_some(), "what is new stays to be read");
 
     // It did not: the reason, and the download is still there to try again.
     {
@@ -332,12 +326,85 @@ async fn a_portable_copy_only_hears_of_it() {
     let base = github(lab.release("2.2.0", SETUP), "2.2.0", SETUP).await;
     let mut u = lab.updates(&base, "2.1.0");
     u.place = Place::Loose;
-    u.view.lock().installed = false;
+    u.view.lock().place = UpdatePlace::Portable;
     assert!(u.check().await);
     assert!(u.download().await);
     assert_eq!(u.phase(), UpdatePhase::Found);
     assert!(u.install(None).await.is_err());
     assert_eq!(lab.files(), ["state.json"]);
+}
+
+/// The news carry pictures; each comes once, from the tag of its version, and only as it was signed.
+#[tokio::test]
+async fn a_picture_comes_once_and_only_as_it_was_signed() {
+    const DRAWN: &[u8] = b"\x89PNG a cover";
+    let lab = Lab::new();
+    let asked = Arc::new(AtomicUsize::new(0));
+    let n = asked.clone();
+    let base = serve(move |path| {
+        n.fetch_add(1, Ordering::SeqCst);
+        match path {
+            "/raw/v2.2.0/docs/media/releases/2.2.0/cover.png" => {
+                Reply::Full(200, String::new(), DRAWN.to_vec())
+            }
+            "/raw/v2.2.0/docs/media/releases/2.2.0/other.png" => {
+                Reply::Full(200, String::new(), b"\x89PNG an other".to_vec())
+            }
+            _ => Reply::status(404),
+        }
+    })
+    .await;
+    let picture = |file: &str| Picture {
+        version: "2.2.0".into(),
+        file: file.into(),
+        size: DRAWN.len() as u64,
+        sha256: hex::encode(Sha256::digest(DRAWN)),
+        width: 4,
+        height: 2,
+    };
+    let u = lab.updates(&base, "2.1.0");
+    let path = u.picture(&picture("cover.png")).await.unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), DRAWN);
+    assert_eq!(u.picture(&picture("cover.png")).await.unwrap(), path);
+    assert_eq!(asked.load(Ordering::SeqCst), 1, "kept");
+    // A file that was changed here is fetched again.
+    std::fs::write(&path, "x").unwrap();
+    u.picture(&picture("cover.png")).await.unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), DRAWN);
+
+    std::fs::remove_file(&path).unwrap();
+    assert!(matches!(u.picture(&picture("other.png")).await, Err(UpdateFault::Untrusted(_))));
+    assert_eq!(u.picture(&picture("none.png")).await, Err(UpdateFault::NoRelease));
+    assert!(!path.exists());
+
+    // Nobody speaks of 2.2.0 any more: its picture goes at the next start.
+    u.picture(&picture("cover.png")).await.unwrap();
+    u.settle().await;
+    assert!(!path.exists());
+}
+
+/// The first start after an update tells of the versions it skipped, out of the program itself.
+#[tokio::test]
+async fn the_new_version_knows_what_it_brought() {
+    let own = news::own();
+    let (now, skipped, from) = (&own[0].version, &own[1].version, &own[2].version);
+    let lab = Lab::new();
+    let u = lab.updates("http://127.0.0.1:1", now);
+    let list = |u: &Updates| -> Vec<String> {
+        u.view().news.list(true).iter().map(|v| v.version.clone()).collect()
+    };
+    assert_eq!(list(&u), [now.clone()], "a fresh install");
+    u.remember(|m| {
+        m.pending = Some(Pending { from: from.clone(), to: now.clone(), at_unix: unix_now() });
+    });
+    u.settle().await;
+    assert_eq!(u.view().updated_from.as_ref(), Some(from));
+    assert_eq!(list(&u), [now.clone(), skipped.clone()]);
+    let u = lab.updates("http://127.0.0.1:1", now);
+    u.settle().await;
+    assert_eq!(u.view().updated_from, None);
+    assert_eq!(list(&u), [now.clone(), skipped.clone()], "still there to be read");
+    assert!(lab.updates("http://127.0.0.1:1", "0.0.1").view().news.is_empty());
 }
 
 #[cfg(windows)]

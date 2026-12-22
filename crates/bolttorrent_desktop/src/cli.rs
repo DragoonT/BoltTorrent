@@ -55,6 +55,8 @@ pub struct Args {
     pub scenario: Scenario,
     /// `--reach none`: nobody has reached Air.
     pub reach_none: bool,
+    /// `--update <state>`: how the demo stands with a new version.
+    pub update: Option<&'static str>,
     /// Photograph the window into this PNG and exit.
     pub shot: Option<PathBuf>,
     pub shot_delay_ms: u64,
@@ -143,6 +145,9 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
              stops           one torrent stopped by each cause (issue #39)
              slow            one download held back by each cause («Почему медленно?»)
   --reach none               nobody has reached Air yet
+  --update <state>           how it stands with a new version of BoltTorrent: idle, fresh, checking,
+                             found, downloading, ready, installing, updated; plain (ready, no pictures
+                             come); offline, failed, refused; portable, image, image-stuck, no-right
   --help                     show this help
 ";
 
@@ -248,6 +253,12 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                     "some" => false,
                     _ => return Err(bad(&key, "none or some")),
                 };
+            }
+            "--update" => {
+                use crate::api::demo::UPDATE_STATES;
+                let v = value("a state")?;
+                let known = UPDATE_STATES.iter().find(|s| **s == v);
+                out.update = Some(*known.ok_or_else(|| bad(&key, &UPDATE_STATES.join(", ")))?);
             }
             "--mode" => {
                 out.start.mode = Some(

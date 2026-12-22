@@ -11,6 +11,8 @@
 //!                                                what `sign` would sign: needs no key
 //! bolttorrent-sign check <bolttorrent-update.json> --setup <exe>
 //! bolttorrent-sign notes <changelog> <version>    the changes of one version, for the release page
+//! bolttorrent-sign news --version 2.1.0 --out crates/bolttorrent_services/src/update/news.json [--root .]
+//!                                                what the version brought, for the window (`update::news`)
 //! ```
 //!
 //! The private key comes from `--key`, else from the variable BOLTTORRENT_UPDATE_KEY (base64, as the
@@ -25,8 +27,9 @@ use anyhow::{Context as _, bail, ensure};
 use base64::{Engine as _, engine::general_purpose::STANDARD as B64};
 use sha2::{Digest as _, Sha256};
 
-use bolttorrent_services::update::manifest::{
-    Manifest, Notes, PUBLIC_KEYS, SetupFile, new_key, notes_of, public_of,
+use bolttorrent_services::update::{
+    manifest::{Manifest, Notes, PUBLIC_KEYS, SetupFile, new_key, notes_of, public_of},
+    news,
 };
 
 fn main() {
@@ -40,6 +43,7 @@ fn main() {
 fn run(args: &[String]) -> anyhow::Result<()> {
     let (plain, named) = split(args)?;
     let plain: Vec<&str> = plain.iter().map(String::as_str).collect();
+    let need = |k: &str| named.get(k).with_context(|| format!("--{k} is missing"));
     match plain.as_slice() {
         ["keygen", file] => {
             ensure!(!Path::new(file).exists(), "{file} is there already");
@@ -52,7 +56,6 @@ fn run(args: &[String]) -> anyhow::Result<()> {
         }
         ["public", file] => println!("{}", public_of(&read_key(Some(file))?)?),
         [what @ ("sign" | "prepare")] => {
-            let need = |k: &str| named.get(k).with_context(|| format!("--{k} is missing"));
             let (setup, version, out) = (need("setup")?, need("version")?, need("out")?);
             let notes = |k: &str| -> anyhow::Result<Vec<String>> {
                 let Some(file) = named.get(k) else {
@@ -99,7 +102,16 @@ fn run(args: &[String]) -> anyhow::Result<()> {
                 println!("- {n}");
             }
         }
-        _ => bail!("what to do? keygen, public, sign, prepare, check or notes (see src/bin/bolttorrent-sign.rs)"),
+        ["news"] => {
+            let (version, out) = (need("version")?, need("out")?);
+            let root = named.get("root").map_or(".", String::as_str);
+            let news = news::read(Path::new(root), version)?;
+            let mut text = serde_json::to_string_pretty(&news)?;
+            text.push('\n');
+            std::fs::write(out, &text).with_context(|| out.clone())?;
+            println!("{out}: {} versions, {} bytes", news.len(), text.len());
+        }
+        _ => bail!("what to do? keygen, public, sign, prepare, check, notes or news (see src/bin/bolttorrent-sign.rs)"),
     }
     Ok(())
 }

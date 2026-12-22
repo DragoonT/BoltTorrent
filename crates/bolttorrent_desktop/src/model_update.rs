@@ -43,7 +43,7 @@ impl AppModel {
                 Lang::En => format!("BoltTorrent is updated to {}", v.current),
                 Lang::Ru => format!("BoltTorrent обновлён до {}", v.current),
             };
-            let notes = v.news.is_some().then(|| ToastAction {
+            let notes = (!v.news.is_empty()).then(|| ToastAction {
                 label: L("What's new", "Что нового").to_owned(),
                 run: Rc::new(|m: &mut AppModel, cx: &mut Context<AppModel>| {
                     m.show_updates(NOTES_ROW, cx)
@@ -60,7 +60,7 @@ impl AppModel {
         let Some(version) = v.found.as_ref().map(|f| f.version.clone()) else {
             return;
         };
-        let asks = !v.installed || self.update_mode() != UpdateMode::Auto;
+        let asks = !v.installed() || self.update_mode() != UpdateMode::Auto;
         let tell = match v.phase {
             UpdatePhase::Found => asks && v.fault.is_none(),
             // A version that failed has said so already.
@@ -189,7 +189,7 @@ impl AppModel {
     pub(crate) fn may_update_alone(&self, unseen: Duration) -> bool {
         let v = &self.update;
         let waits = v.phase == UpdatePhase::Ready
-            && v.installed
+            && v.installed()
             && v.alone
             && self.update_mode() == UpdateMode::Auto;
         let filling = self.gate.is_some()
