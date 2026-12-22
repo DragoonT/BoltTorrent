@@ -11,7 +11,7 @@ use gpui_kit::{
 };
 
 use crate::{
-    api::{Kind, Torrent},
+    api::{Kind, Snapshot, Torrent},
     format::{bytes, percent, ratio, speed},
     i18n::L,
     model::{AppModel, UiEvent},
@@ -40,15 +40,18 @@ pub(crate) fn panel_speaks_of_many(m: &AppModel) -> bool {
     m.picked.len() > 1 && !m.stats_open && m.tablo_panel() && m.selected_torrent().is_some()
 }
 
-/// The torrents picked in the open list.
-fn picked(m: &AppModel) -> Vec<Torrent> {
+/// The places in the snapshot of the torrents picked in the open list. Thousands may be: they are
+/// read where they lie, not copied for each frame.
+fn picked(m: &AppModel, s: &Snapshot) -> Vec<usize> {
     let of: HashSet<&String> = m.picked.iter().collect();
-    m.list_torrents().into_iter().filter(|t| of.contains(&t.info_hash)).cloned().collect()
+    let scope = m.scope();
+    let ours = |t: &Torrent| scope.is_none_or(|k| t.kind == k) && of.contains(&t.info_hash);
+    s.torrents.iter().enumerate().filter(|(_, t)| ours(t)).map(|(i, _)| i).collect()
 }
 
 /// What all of them have, if it is the same.
-fn common<T: PartialEq>(list: &[Torrent], of: impl Fn(&Torrent) -> T) -> Option<T> {
-    let mut all = list.iter().map(of);
+fn common<'a, T: PartialEq>(list: &[&'a Torrent], of: impl Fn(&'a Torrent) -> T) -> Option<T> {
+    let mut all = list.iter().map(|t| of(t));
     let first = all.next()?;
     all.all(|x| x == first).then_some(first)
 }
@@ -67,13 +70,13 @@ pub(super) fn seed_to(limit: Option<f32>) -> String {
 }
 
 /// What they have in common: the category, the tags, the limits.
-fn in_common(list: &[Torrent]) -> Vec<(&'static str, String)> {
+fn in_common(list: &[&Torrent]) -> Vec<(&'static str, String)> {
     let mut out = vec![(
         L("Category", "Категория"),
-        common(list, |t| t.category.clone())
-            .map_or_else(various, |c| c.unwrap_or_else(|| L("none", "нет").to_owned())),
+        common(list, |t| t.category.as_deref())
+            .map_or_else(various, |c| c.unwrap_or(L("none", "нет")).to_owned()),
     )];
-    let tags = common(list, |t| t.tags.clone());
+    let tags = common(list, |t| &t.tags);
     if tags.as_ref().is_none_or(|t| !t.is_empty()) {
         out.push((L("Tags", "Метки"), tags.map_or_else(various, |t| t.join(", "))));
     }
@@ -88,8 +91,8 @@ fn in_common(list: &[Torrent]) -> Vec<(&'static str, String)> {
         });
         out.push((L("Speed limits", "Пределы"), said));
     }
-    let downloads: Vec<Torrent> =
-        list.iter().filter(|t| t.kind == Kind::Intake).cloned().collect();
+    let downloads: Vec<&Torrent> =
+        list.iter().copied().filter(|t| t.kind == Kind::Intake).collect();
     if !downloads.is_empty() {
         let to = common(&downloads, |t| t.ratio_limit).map_or_else(various, seed_to);
         out.push((L("Seed up to", "Раздавать до"), to));
@@ -98,7 +101,7 @@ fn in_common(list: &[Torrent]) -> Vec<(&'static str, String)> {
 }
 
 /// Their states with the counts, the commonest first: "downloading 3 · queued 1".
-fn states(list: &[Torrent]) -> String {
+fn states(list: &[&Torrent]) -> String {
     let mut all: Vec<(&'static str, usize)> = Vec::new();
     for t in list {
         let word = state_word(t);
@@ -119,7 +122,7 @@ fn run(
 }
 
 /// How long the last of them still takes at the speeds of now; None while one of them stands.
-fn all_done_in(list: &[Torrent]) -> Option<u64> {
+fn all_done_in(list: &[&Torrent]) -> Option<u64> {
     let mut left = list.iter().filter(|t| t.kind == Kind::Intake && !t.finished).peekable();
     left.peek()?;
     left.map(|t| t.eta_secs.filter(|_| t.down_bps > 0)).try_fold(0, |a, e| Some(a.max(e?)))
@@ -133,13 +136,17 @@ impl DetailsView {
         self.info_task = None;
         self.hash = None;
         self.popup = None;
-        let list = picked(self.model.read(cx));
+        let Some(snap) = self.model.read(cx).snap.clone() else {
+            return div().size_full().into_any_element();
+        };
+        let list: Vec<&Torrent> =
+            picked(self.model.read(cx), &snap).into_iter().map(|i| &snap.torrents[i]).collect();
         let mut p = theme::colors(cx);
         if let Some(kind) = common(&list, |t| t.kind) {
             (p.k, p.k_ink) = p.accent(kind);
         }
         self.measure_room(window, cx);
-        let s = Sum::of(&list.iter().collect::<Vec<_>>());
+        let s = Sum::of(&list);
 
         let top = div()
             .flex_shrink_0()
@@ -351,7 +358,7 @@ impl DetailsView {
     /// The foot, as one torrent's: round buttons, the wide one, «⋯» with the rest for all of them.
     fn many_foot(
         &self,
-        list: &[Torrent],
+        list: &[&Torrent],
         s: &Sum,
         p: &Palette,
         window: &mut Window,
@@ -460,10 +467,8 @@ mod tests {
             t.ratio_limit = Some(0.);
             t.tags = Vec::new();
         }
-        let of = |list: &[Torrent]| in_common(list);
-        let both = [a.clone(), b.clone()];
         assert_eq!(
-            of(&both),
+            in_common(&[&a, &b]),
             [("Category", "Films".to_owned()), ("Seed up to", "don't seed".to_owned())],
             "no tags and no limits of their own: nothing to say of them"
         );
@@ -471,11 +476,10 @@ mod tests {
         a.down_limit_kib = Some(500);
         a.tags = vec!["x".into()];
         a.ratio_limit = None;
-        let both = [a.clone(), b];
-        let said: Vec<String> = of(&both).into_iter().map(|x| x.1).collect();
+        let said: Vec<String> = in_common(&[&a, &b]).into_iter().map(|x| x.1).collect();
         assert_eq!(said, ["various"; 4]);
-        assert_eq!(of(&[a])[2], ("Speed limits", "↓ 500\u{a0}KB/s".to_owned()));
-        assert_eq!(states(&both), "downloading 1 · queued 1");
+        assert_eq!(in_common(&[&a])[2], ("Speed limits", "↓ 500\u{a0}KB/s".to_owned()));
+        assert_eq!(states(&[&a, &b]), "downloading 1 · queued 1");
     }
 
     #[test]
@@ -485,11 +489,11 @@ mod tests {
             (t.eta_secs, t.down_bps) = (eta, down);
             t
         };
-        assert_eq!(all_done_in(&[of(Some(60), 5), of(Some(4000), 5)]), Some(4000));
-        assert_eq!(all_done_in(&[of(Some(60), 5), of(None, 0)]), None, "one stands");
+        assert_eq!(all_done_in(&[&of(Some(60), 5), &of(Some(4000), 5)]), Some(4000));
+        assert_eq!(all_done_in(&[&of(Some(60), 5), &of(None, 0)]), None, "one stands");
         let mut done = of(None, 0);
         done.finished = true;
-        assert_eq!(all_done_in(&[of(Some(60), 5), done.clone()]), Some(60));
-        assert_eq!(all_done_in(&[done]), None);
+        assert_eq!(all_done_in(&[&of(Some(60), 5), &done]), Some(60));
+        assert_eq!(all_done_in(&[&done]), None);
     }
 }
