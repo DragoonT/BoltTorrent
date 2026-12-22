@@ -21,7 +21,7 @@
       let y = Y0;
       T.forEach(([n, l, z], i) => {
         const k = tick(i, t), hgt = H * (i < 2 ? 1 - g : 1), a = i < 2 ? 1 - smooth(clamp(g * 1.8)) : 1; if (hgt < .5) return;
-        s.clip(0, y, W, hgt, () => { s.with(() => { s.rect(0, y, W, H, P.lime, 0, .07 * k); s.tick(24, y + 20, 22, k); s.text(n, 62, y + 28, { size: 19, weight: 600, track: -.15 }); s.text(l, 62, y + 49, { size: 14.5, color: P.text2 }); s.text(`${z.toFixed(1)} GB`, W - 24, y + 38, { size: 19, weight: 600, align: "r" }); }, a); s.hline(0, y + hgt - 1, W, P.line); });
+        s.clip(0, y, W, hgt, () => { s.with(() => { s.rect(0, y, W, H, P.lime, 0, .07 * k); s.tick(24, y + 20, 22, k); s.text(n, 62, y + 28, { size: 19, weight: 600, track: -.15 }); s.text(l, 62, y + 49, { size: 14.5, color: P.text2 }); s.text(`${z.toFixed(1)} GB`, W - 24, y + 38, { size: 19, weight: 600, align: "r", a: inout(t, 1.0, 1.5) * (1 - inout(t, 5.9, 6.2)) }); }, a); s.hline(0, y + hgt - 1, W, P.line); });
         y += hgt;
       });
       const b = foot.begin("#202025"), v = t < FULL ? sum(t) * (1 - g) : 0, pr = click(t, DEL), any = v > .5;

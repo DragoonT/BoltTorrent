@@ -31,7 +31,7 @@
       s.icon("command", 420, 18, 21, P.text2); s.text("Commands", 450, 35, { size: 17, color: P.text2 }); s.frame(540, 15, 62, 27, P.line2, 7); s.text("Ctrl+P", 571, 34, { size: 14.5, align: "c", color: P.text2 });
       button(s, 704, 9, 116, 40, "Update", { bg: mix(P.lamp, "#ffffff", hov * .1 + pr * .4), color: P.ink, icon: "refresh-cw", press: pr * 2, size: 18, r: 10 });
       s.dot(848, 29, 5, P.lime); s.text("Connected", 862, 35, { size: 17, weight: 500 }); ["satellite-dish", "gauge", "settings"].forEach((n, i) => s.icon(n, 966 + i * 46, 18, 21, P.text2));
-      [["Download", "7.5", 30, 430], ["Upload", "1.3", 474, 250], ["Queue", "1:16", 738, 250]].forEach(([n, v, x, w]) => { s.rect(x, 82, w, 180, P.bg2, 16); s.frame(x, 82, w, 180, P.line2, 16); s.text(n, x + 20, 116, { size: 18, weight: 600 }); if (n === "Download") s.text(v, x + 18, 178, { size: 56, weight: 600, fam: "InterDisplay" }); });
+      [["Download", "7.5", 30, 430], ["Upload", "1.3", 474, 250], ["Queue", "1:16", 738, 250]].forEach(([n, v, x, w]) => { s.rect(x, 82, w, 180, P.bg2, 16); s.frame(x, 82, w, 180, P.line2, 16); if (n !== "Queue") s.text(n, x + 20, 116, { size: 18, weight: 600 }); if (n === "Download") s.text(v, x + 18, 178, { size: 56, weight: 600, fam: "InterDisplay" }); });
       s.rect(30, 290, 958, 460, P.bg2, 16); for (let i = 0; i < 6; i++) row(s, { icon: "fill/circle-arrow-down", name: ["Arch Linux 2026.12.01", "OpenStreetMap", "Kdenlive lessons", "Fedora 43 Live", "Nature sounds", "Sintel 4K"][i], line: "", k: [.64, .22, .07, 0, .41, 1][i], right: ["↓ 4.4 MB/s", "↓ 1.8 MB/s", "↓ 1.3 MB/s", "1st in line", "paused", "↑ 802 KB/s"][i] }, 296 + i * 74, { x: 30, w: 958, h: 74, size: 20, bar: [560, 160] });
     },
     place(t) {
