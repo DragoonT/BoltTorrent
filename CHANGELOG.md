@@ -18,6 +18,8 @@ items into the signed update file. -->
 - The bar in the list is one bar now, in rows and in the table: how much is here, and for what is here in full, how much
   of it you gave back on the way to its limit or the next milestone. It no longer turns into a map of pieces that made
   a download at 22% look full. The map is in the details, and what a torrent has grown into stands after its name.
+- A seeding torrent says how much it gave back and of how much, “sent 140 MB of 3.4 GB”, as a download says how much
+  is here. Without a limit it says how far the next milestone is: “14.8 GB more to 50×”.
 
 ### Fixed
 

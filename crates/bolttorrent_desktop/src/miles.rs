@@ -295,6 +295,18 @@ pub fn way(t: &Torrent, now: u64) -> (String, Option<String>) {
     (way, None)
 }
 
+/// The same in a line of facts: "14.8 GB more to 50×".
+pub fn ahead(t: &Torrent) -> Option<String> {
+    let next = Place::of(copies(t)).next?;
+    let left = bytes(left_to(next, t.selected_bytes, t.uploaded_bytes));
+    Some(match (lang(), next) {
+        (Lang::En, 1) => format!("{left} more to a full copy"),
+        (Lang::Ru, 1) => format!("до целой копии ещё {left}"),
+        (Lang::En, _) => format!("{left} more to {}", mile(next)),
+        (Lang::Ru, _) => format!("до {} ещё {left}", mile(next)),
+    })
+}
+
 /// The share limit a running torrent stops at, when it has one.
 pub fn stops_at(t: &Torrent) -> Option<f64> {
     t.ratio_limit
