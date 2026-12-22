@@ -39,6 +39,7 @@ pub(super) struct Kept {
     verified: Option<PathBuf>,
     /// When it let go of its files: one written to later is not the file that was checked.
     since: SystemTime,
+    /// When it left the list: one moment for all that went together.
     gone: Instant,
     /// Another record reads the same copy of the .torrent: it stays in its place.
     shared: bool,
@@ -199,7 +200,7 @@ impl Shared {
 
     /// Puts aside what `after_removal` would delete. The torrent is out of the saved list and out
     /// of its session already. False: it could not be done, and it is deleted as ever.
-    pub(super) async fn keep(&self, seed: &Seed, at: usize, days: Vec<(u64, u64)>) -> bool {
+    pub(super) async fn keep(&self, seed: &Seed, (at, gone): (usize, Instant), days: Vec<(u64, u64)>) -> bool {
         let verified = self.verified.lock().remove(&seed.info_hash);
         let shared = (self.store.lock().seeds.iter())
             .any(|s| s.torrent_file.as_os_str() == seed.torrent_file.as_os_str());
@@ -224,7 +225,7 @@ impl Shared {
             days,
             verified,
             since: SystemTime::now(),
-            gone: Instant::now(),
+            gone,
             shared,
         });
         true
@@ -275,11 +276,12 @@ impl Shared {
 
     async fn bring_torrents_back(self: &Arc<Self>, hashes: Vec<String>) -> anyhow::Result<Batch> {
         let mut batch = Batch::default();
-        // In the order they stood in, so that each finds its own place.
+        // The last removal first, each in the order the list had: every one finds its own place, and
+        // of two with one file the later has it.
         let order: Vec<String> = {
             let kept = self.kept.lock();
             let mut back: Vec<&Kept> = kept.iter().filter(|k| hashes.contains(&k.seed.info_hash)).collect();
-            back.sort_by_key(|k| k.at);
+            back.sort_by_key(|k| (std::cmp::Reverse(k.gone), k.at));
             back.into_iter().map(|k| k.seed.info_hash.clone()).collect()
         };
         let known: HashSet<&String> = order.iter().collect();

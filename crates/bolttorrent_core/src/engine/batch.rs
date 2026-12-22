@@ -501,10 +501,11 @@ impl Shared {
             }
             gone
         };
+        let now = Instant::now();
         for (at, seed) in gone {
             let deletion = going.remove(&seed.info_hash).flatten();
             let session = sessions.get(seed.kind);
-            self.after_removal(&seed, session, deletion.as_ref(), keep.then_some(at)).await;
+            self.after_removal(&seed, session, deletion.as_ref(), keep.then_some((at, now))).await;
             deletions.extend(deletion);
             batch.done.push(seed.info_hash);
         }

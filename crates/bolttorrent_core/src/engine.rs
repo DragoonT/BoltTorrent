@@ -4495,13 +4495,13 @@ impl Shared {
 
     /// The torrent is out of the saved list: out of the session too. The names of the files that
     /// are to go stay taken until `delete_content` is done with them. `keep`: it may come back
-    /// (`undo`) to this place in the list.
+    /// (`undo`) to this place in the list, which it left at that moment.
     async fn after_removal(
         &self,
         seed: &Seed,
         session: Option<&Arc<Session>>,
         deletion: Option<&placing::Deletion>,
-        keep: Option<usize>,
+        keep: Option<(usize, Instant)>,
     ) {
         let hash = seed.info_hash.as_str();
         let keep = keep.filter(|_| deletion.is_none() && self.can_keep(hash));
@@ -4526,7 +4526,7 @@ impl Shared {
             }
         }
         let kept = match keep {
-            Some(at) => self.keep(seed, at, days).await,
+            Some(place) => self.keep(seed, place, days).await,
             None => false,
         };
         if !kept {

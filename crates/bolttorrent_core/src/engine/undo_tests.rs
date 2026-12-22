@@ -369,6 +369,53 @@ async fn it_follows_the_sessions_pause_of_now() {
     assert_ne!(why(&all[0]), Some(PauseReason::Session));
 }
 
+/// A was removed, B with a file of the same name was added and removed after it: one "bring back" of
+/// both brings the last one, whose file that is now, and says it of the other.
+#[tokio::test]
+async fn two_with_one_file_do_not_come_back_together() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let engine = offline(root);
+    let a = download(&engine, root, "same").await;
+    engine.remove_many(vec![a.clone()], false, true).await.unwrap();
+    fs::write(root.join("b.torrent"), torrent_of("same", 5, 9)).unwrap();
+    let b = AddRequest {
+        source: Source::File(root.join("b.torrent")),
+        kind: Kind::Intake,
+        folder: root.join("in"),
+        only_files: None,
+        start_paused: false,
+        ratio_limit: None,
+        opts: Default::default(),
+    };
+    let b = engine.add_request(b).await.unwrap();
+    engine.remove_many(vec![b.clone()], false, true).await.unwrap();
+    let back = engine.bring_back(vec![a.clone(), b.clone()]).await.unwrap();
+    assert_eq!(back.done, std::slice::from_ref(&b));
+    assert!(back.failed.len() == 1 && back.failed[0].0 == a && back.failed[0].1.contains("is a file of the download \"same\""), "{back:?}");
+    assert_eq!(saved(root), std::slice::from_ref(&b));
+    assert!(engine.shared.saved_download_conflicts(&engine.seeds()).is_empty());
+    // With B gone again it can still come back.
+    engine.remove_many(vec![b], false, true).await.unwrap();
+    assert_eq!(engine.bring_back(vec![a.clone()]).await.unwrap().done, [a]);
+}
+
+/// Del, Del, Del, and one "bring back" of the three: each stands where it stood.
+#[tokio::test]
+async fn several_removals_undone_at_once_leave_the_order_as_it_was() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = offline(dir.path());
+    let all = several(&engine, dir.path(), 5).await;
+    let before = list(&engine);
+    // The first of the list each time: every one of them left from place 0.
+    let gone = vec![all[0].clone(), all[1].clone(), all[2].clone()];
+    for hash in &gone {
+        engine.remove_many(vec![hash.clone()], false, true).await.unwrap();
+    }
+    assert_eq!(engine.bring_back(gone).await.unwrap().done.len(), 3);
+    assert_eq!(list(&engine), before);
+}
+
 // ---- many at once, and what else goes on meanwhile ----------------------------------------------
 
 /// A .torrent of one file `name`, told apart from another of that name by its length and `fill`.
