@@ -24,6 +24,7 @@ mod pieces;
 pub mod plugins;
 mod qb_import;
 /// A qBittorrent on another computer, driven through its WebAPI (issue #16).
+pub mod release;
 mod remote;
 /// The way of BoltTorrent's own web requests: straight, or the system proxy when asked.
 mod route;
