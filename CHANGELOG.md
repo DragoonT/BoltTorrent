@@ -72,6 +72,9 @@ items into the signed update file. -->
 
 ### Easier
 
+- Every award has a new trophy animation in two parts. When you earn an award or open it, its trophy arrives with a
+  short scene of its own; after that it stays calm and moves only a little for as long as you look at it. Point at a
+  trophy in the list and it comes alive too. Several trophies, such as the owl, the chest and the cake, are drawn anew.
 - The mini window can pause and resume everything and open the main window.
 - The tiles over the list answer at a glance: when the queue will be done, how much of it is here and what
   happens then; what each of the last seven days brought (click for the statistics); and the upload over the
