@@ -81,35 +81,41 @@ and films of the window stay under 3 MB together, and a version with its films m
 
 ### Films made of pieces
 
-A torrent is made of pieces, and so are these films: lemon tiles on ink that lie on a table seen from above. All versions share
-this one style, so a release is known at a glance; what happens to the tiles is new each time. The language:
+A torrent is made of pieces, and so are these films. They have a style in common, not a story. **No two of them may look like
+one film with another feature put in**: each feature gets a scene thought up for it.
 
-| On the table | Means |
-|---|---|
-| a lemon tile | a piece that is here |
-| an outline | a piece that is not here, or not any more |
-| a white tile in the air | a piece on its way, coming or going |
-| a red tile | a piece being deleted, or a wrong one |
-| words lying on the table | names and sizes, as the app writes them |
+What they share:
 
-They are calm. Each one is told in the same four steps, in 6 to 7 seconds:
+- **The material.** Everything that happens, happens to tiles. A lemon tile is a piece that is here, an outline is one that is
+  not, a white tile is on its way, a red one is being deleted or is wrong. Ink behind them, chalk words in Inter Display.
+- **Calm.** Slow to start and slow to stop, one thing at a time. No flashes, shaking, explosions or bouncing. A small feature
+  gets a small film.
+- **Truth.** Names, numbers and buttons are the app's own, and what can be counted is right: 32 peers are 32 dots.
+- **Small and round.** It is understood at 400 px from its last picture alone, lasts 5 to 7.5 seconds, and its end runs into its
+  beginning. It weighs up to 2.5 MB; what costs most is a moving camera, because then every tile changes in every frame.
 
-1. close over the thing the feature is about, the camera still;
-2. one card of the app, in the app's own words and with its own buttons, and one click;
-3. the pieces do what the feature does, in one wave;
-4. the camera draws back once, slowly, and two short lines say it: "Delete one. / Seed the rest."
+What is thought up anew each time: what the tiles build; where it is seen from, and whether the camera moves at all; the one
+event; what else is in the picture (a card of the app, a window, a caption, nothing); the words and their place, if there are any.
 
-No flashes, no shaking, no explosions, no second camera move, nothing that spins or bounces. One thing moves at a time. The last
-picture must be understood at 400 px without having seen the rest, and the end runs into the beginning. Numbers on the
-table are true: the tiles of a file are as many as its size asks for. A film weighs 1.5 to 2.5 MB; what costs most is a moving
-camera, because then every tile changes in every frame, so between its two moves the camera does not drift.
+To find the scene, say in one sentence what the pieces do that only this feature makes them do. If the sentence still works with
+another feature's name in it, look for another scene. These are taken; a new film adds its line and repeats none:
 
-Start from `tools/release-art/films/delete.html` (or `rename.html`, for something small): copy it to
-`tools/release-art/<version>/<name>.film.html` and put `../films/` before `film.css`, `film.js` and `pieces.js`. `release-media.ps1`
-draws it with the pictures; `release.ps1` stops when a version has none.
+| Film | The tiles are | Seen | What happens | Words |
+|---|---|---|---|---|
+| delete | four files on a table | from above at a slant, the camera draws back once | one file turns red and leaves, its place says how much is free | the app's question; two lines at the end |
+| rename | the letters of a file's name | straight on, still | outlines regroup into the new name, then the download fills them | the ending and the per cent |
+| remote | the torrents of another computer, in the dark | straight on, still | a window slides over them, lights what it covers and opens wide | the window's own |
+| cache | a hard disk | from above, the disk turns and stops | one piece is read once and goes out to 32 peers | two lines under the arch of peers |
+| category | piles on shelves | from the side, still | a torrent comes down on the pile whose rule its name fits | names and rules under the piles |
+
+A film is a page of its own, `tools/release-art/<version>/<name>.film.html`. `film.css`, `film.js` and `pieces.js` in
+`tools/release-art/films` (from a version's folder: `../films/`) give it the tiles, the words, the camera and the blur. The five
+films there are samples: take code from them, never the scene. `release-media.ps1` draws a version's films with its pictures, and
+`release.ps1` stops when it has none.
 
 ```powershell
 py -3.12 tools\release-art\film.py 2.7.0\cache.film.html --at 0,1500,2500,4700      # moments on one sheet, and whether the loop closes
+py -3.12 tools\release-art\film.py wall                                          # one picture of every film so far: is the new one its own?
 py -3.12 tools\release-art\film.py 2.7.0 --out docs\media\releases\2.7.0           # the films of a version
 ```
 
