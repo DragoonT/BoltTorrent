@@ -109,8 +109,8 @@ export function machine(root: HTMLElement) {
     const before = swarm.gone, ended = !!swarm.end; swarm.turn(p, !p.on); swarm.news.length = 0; const lost = swarm.gone - before;
     say(p.on ? t('{name} is back.', { name: t(p.name) }) : join(t('{name} has left.', { name: t(p.name) }), lost > 0 && t('{n} piece left with it. | {n} pieces left with it.', { n: lost })), 4); if (ended && !swarm.end) run(true); show(); go();
   }
-  function build() {
-    view = table(fig, swarm, narrow.matches, { name, seed: seedOut, wake: go, point(i) { if (i === aimed) return; aimed = i; view.point(i); if (i < 0) news.textContent = line; else about(i); } });
+  function build(opening = false) {
+    view = table(fig, swarm, narrow.matches, opening, { name, seed: seedOut, wake: go, point(i) { if (i === aimed) return; aimed = i; view.point(i); if (i < 0) news.textContent = line; else about(i); } });
     show(); last = performance.now(); view.move(T, 0);
   }
   /** A new swarm: five peers and you, all with nothing. */
@@ -142,7 +142,7 @@ export function machine(root: HTMLElement) {
 
   // At rest it stands in the middle of its work: somebody has begun without you.
   swarm = begun(); swarm.order = order(); swarm.you.slots = giving(); T = swarm.t + 0.45;
-  line = news.textContent!; build();
-  narrow.addEventListener('change', build);
+  line = news.textContent!; build(true);
+  narrow.addEventListener('change', () => build());
   onScreen(fig, (v) => { seen = v; if (v) { last = performance.now(); go(); } });
 }
