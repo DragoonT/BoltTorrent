@@ -1,0 +1,23 @@
+---
+// The seam between two sections: strips of the next ground arrive over this one until they close.
+import { random } from '../lib/forms';
+
+interface Props { to: 'lemon' | 'ink' | 'chalk'; seed?: number }
+const { to, seed = 1 } = Astro.props;
+const rnd = random(seed * 977);
+const rows = 7, W = 1000;
+let d = '';
+for (let r = 0; r < rows; r++) {
+  const cover = (r + 1) / (rows + 0.6);
+  const n = 5 + Math.floor(rnd() * 3);
+  let x = -rnd() * 60;
+  for (let i = 0; i < n; i++) {
+    const cell = (W + 80) / n;
+    const w = Math.max(6, cell * Math.min(1, cover * (0.55 + rnd() * 0.9)));
+    const at = x + rnd() * Math.max(0, cell - w);
+    d += `M${at.toFixed(1)} ${r}h${w.toFixed(1)}v1.02h-${w.toFixed(1)}z`;
+    x += cell;
+  }
+}
+---
+<svg class={`edge edge--${to}`} viewBox={`0 0 ${W} ${rows}`} preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d={d} /></svg>

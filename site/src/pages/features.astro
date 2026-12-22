@@ -1,0 +1,31 @@
+---
+import Base from '../layouts/Base.astro';
+import Footer from '../components/Footer.astro';
+import Still from '../components/Still.astro';
+import { features, site } from '../data/site';
+const total = features.groups.reduce((n, g) => n + g.items.length, 0);
+---
+<Base title={features.title} description={features.description} theme="chalk">
+  <section class="sec all" data-ground="chalk" aria-labelledby="h1" data-filter>
+    <h1 id="h1">{features.h1}</h1>
+    <div class="all__bar" data-form="bar"><Still name="bar" aspect={30} /></div>
+    <div class="all__head">
+      <p>{features.lead}</p>
+      <div class="all__find">
+        <label for="find">Find a feature</label>
+        <input id="find" type="search" autocomplete="off" spellcheck="false" placeholder="proxy, RSS, priority" data-filter-input />
+        <p data-filter-count aria-live="polite">{total} lines</p>
+      </div>
+    </div>
+    <div class="all__groups">
+      {features.groups.map((g) => (
+        <section data-filter-group>
+          <h2>{g.t}</h2>
+          <ul>{g.items.map((i) => <li>{i}</li>)}</ul>
+        </section>
+      ))}
+    </div>
+    <p class="all__none" data-filter-none hidden>Nothing by that name here. <a href={site.links.issues}>Ask for it on GitHub</a>, or read <a href={site.links.readme}>the README</a>, which goes deeper.</p>
+    <Footer />
+  </section>
+</Base>
