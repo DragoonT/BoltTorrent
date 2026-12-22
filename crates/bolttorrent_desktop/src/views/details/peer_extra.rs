@@ -312,9 +312,9 @@ impl DetailsView {
             ui::popup_item(
                 "peer-menu-copy",
                 if i2p {
-                    L("Copy I2P address", "Копировать адрес I2P")
+                    L("Copy I2P address", "Скопировать адрес I2P")
                 } else {
-                    L("Copy IP:port", "Копировать IP:порт")
+                    L("Copy IP:port", "Скопировать IP:порт")
                 },
                 false,
                 true,
@@ -332,7 +332,7 @@ impl DetailsView {
             card = card.child(
                 ui::popup_item(
                     "peer-menu-host",
-                    L("Copy host name", "Копировать имя хоста"),
+                    L("Copy host name", "Скопировать имя хоста"),
                     false,
                     true,
                     p,

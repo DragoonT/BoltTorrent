@@ -89,7 +89,7 @@ impl SettingsView {
             )
             .hint(L(
                 "One amount for all torrents. What was read stays there for a minute at most.",
-                "Одна на все торренты. Прочитанное лежит в\u{a0}ней не\u{a0}дольше минуты",
+                "Одна на все раздачи. Прочитанное лежит в\u{a0}ней не\u{a0}дольше минуты",
             ))
             .unit(L("MB", "МБ"))
             .empty("64")

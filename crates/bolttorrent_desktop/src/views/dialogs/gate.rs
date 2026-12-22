@@ -1251,7 +1251,7 @@ impl Render for GateView {
                                 Size::Sm,
                                 None,
                                 if check_res.is_some() {
-                                    L("Choose another folder…", "Другая папка…")
+                                    L("Another folder…", "Другая папка…")
                                 } else {
                                     L("Choose folder…", "Выбрать папку…")
                                 },

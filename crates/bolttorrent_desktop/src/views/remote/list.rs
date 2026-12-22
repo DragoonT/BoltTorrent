@@ -154,7 +154,7 @@ impl Col {
             Col::Eta => L("Left", "Осталось"),
             Col::Ratio => L("Ratio", "Рейтинг"),
             Col::Category => L("Category", "Категория"),
-            Col::Added => L("Added", "Добавлен"),
+            Col::Added => L("Added", "Добавлена"),
         }
     }
 

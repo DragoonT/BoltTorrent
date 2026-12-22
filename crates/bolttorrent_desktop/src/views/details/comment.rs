@@ -565,7 +565,7 @@ impl DetailsView {
             ui::note(
                 L(
                     "The rest of the comment is too long to show here; «Copy comment» in its menu copies all of it.",
-                    "Остаток комментария слишком длинный, чтобы показать его здесь; «Копировать комментарий» в его меню копирует его целиком.",
+                    "Остаток комментария слишком длинный, чтобы показать его здесь; «Скопировать комментарий» в его меню копирует его целиком.",
                 ),
                 p,
             )
@@ -642,7 +642,7 @@ impl DetailsView {
                         })),
                 )
                 .child(
-                    ui::popup_item("comment-menu-link", L("Copy link", "Копировать ссылку"), false, true, p)
+                    ui::popup_item("comment-menu-link", L("Copy link", "Скопировать ссылку"), false, true, p)
                         .debug_selector(|| "comment-menu-link".into())
                         .on_click(cx.listener(move |this, _, _, cx| {
                             let u = short_url(&link);
@@ -653,7 +653,7 @@ impl DetailsView {
         }
         if let Some(picked) = menu.picked.clone() {
             card = card.child(
-                ui::popup_item("comment-menu-picked", L("Copy selected text", "Копировать выделенное"), false, true, p)
+                ui::popup_item("comment-menu-picked", L("Copy selected text", "Скопировать выделенное"), false, true, p)
                     .debug_selector(|| "comment-menu-picked".into())
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let said = L("Selected text copied", "Выделенное скопировано").to_owned();
@@ -662,7 +662,7 @@ impl DetailsView {
             );
         }
         card = card.child(
-            ui::popup_item("comment-menu-copy", L("Copy comment", "Копировать комментарий"), false, true, p)
+            ui::popup_item("comment-menu-copy", L("Copy comment", "Скопировать комментарий"), false, true, p)
                 .debug_selector(|| "comment-menu-copy".into())
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let said = L("Comment copied", "Комментарий скопирован").to_owned();

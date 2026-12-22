@@ -5,10 +5,13 @@ use std::{collections::HashMap, hash::{DefaultHasher, Hash as _, Hasher as _}};
 
 use crate::{
     api::{DiskRoom, Kind, LastUploads, PauseReason, StateName, Torrent},
-    format::{bytes, local, month_short, ratio},
+    format::{bytes, local, month_short},
     i18n::{L, Lang, count, lang, plural},
     present::copies,
-    views::fixes::{disk_full, disk_of},
+    views::{
+        classic::two,
+        fixes::{disk_full, disk_of},
+    },
 };
 
 /// A disk that holds something of the list.
@@ -258,13 +261,10 @@ pub fn row_words(t: &Torrent, last: Option<u64>, since: Option<u64>, now: u64) -
     if t.uploaded_bytes == 0 {
         return when;
     }
-    let gave = ratio(copies(t));
-    let gave = match (lang(), owes(t).map(|limit| ratio(f64::from(limit)))) {
-        (Lang::En, None) => format!("ratio {gave}"),
-        (Lang::Ru, None) => format!("роздано {gave}"),
-        // Still on its way to the share limit.
-        (Lang::En, Some(limit)) => format!("ratio {gave} of {limit}"),
-        (Lang::Ru, Some(limit)) => format!("роздано {gave} из {limit}"),
+    // As the row of the list says it, with the share limit it is still on its way to.
+    let gave = match owes(t) {
+        Some(limit) => crate::stops::ratio_fact(copies(t), f64::from(limit)),
+        None => format!("{} {}", L("ratio", "рейтинг"), two(copies(t))),
     };
     format!("{gave} · {when}")
 }
@@ -525,7 +525,7 @@ mod tests {
         assert_eq!(row_words(&t, None, None, NOW), "nothing uploaded yet", "said once");
         t.uploaded_bytes = 1 << 29;
         let said = row_words(&t, Some(NOW - 5 * DAY), None, NOW);
-        assert_eq!(said, "ratio 0.5× of 2.0× · last upload 5 days ago");
+        assert_eq!(said, "ratio 0.50 of 2.00 · last upload 5 days ago");
         t.state = StateName::Done;
         assert_eq!(owes(&t), None, "stopped at another limit: it owes nothing");
     }

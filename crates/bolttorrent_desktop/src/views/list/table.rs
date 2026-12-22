@@ -386,8 +386,8 @@ fn label(c: Column, has: &Has) -> &'static str {
             (false, true) => L("Copies", "Копии"),
             _ => L("Done", "Готово"),
         },
-        Column::Added => L("Added", "Добавлено"),
-        Column::Finished => L("Completed", "Скачано"),
+        Column::Added => L("Added", "Добавлена"),
+        Column::Finished => L("Completed", "Скачана"),
         Column::Ratio => L("Ratio", "Рейтинг"),
         c => c.label(),
     }

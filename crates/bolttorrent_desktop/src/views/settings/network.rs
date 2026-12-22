@@ -500,7 +500,7 @@ impl SettingsView {
                         "Torrents seeded through the VPN: {held}. Remove them first, then this can be turned off."
                     ),
                     format!(
-                        "Через VPN раздаётся торрентов: {held}. Чтобы выключить, сначала уберите их из\u{a0}списка"
+                        "Раздач через VPN: {held}. Чтобы выключить, сначала уберите их из\u{a0}списка"
                     ),
                 ))
                 .control(div().opacity(0.5).child(ui::switch_at(

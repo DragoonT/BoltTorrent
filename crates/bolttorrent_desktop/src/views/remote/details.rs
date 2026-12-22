@@ -345,10 +345,10 @@ impl RemoteScreen {
             (L("Server folder", "Папка на сервере"), t.save_path.clone()),
             (L("Category", "Категория"), if t.category.is_empty() { "—".into() } else { t.category.clone() }),
             (L("Tags", "Метки"), if t.tags.is_empty() { "—".into() } else { t.tags.join(", ") }),
-            (L("Added", "Добавлен"), moment(Some(t.added_on)).unwrap_or("—".into())),
+            (L("Added", "Добавлена"), moment(Some(t.added_on)).unwrap_or("—".into())),
         ];
         if let Some(at) = moment(t.finished_on) {
-            right.push((L("Finished", "Скачан"), at));
+            right.push((L("Finished", "Скачана"), at));
         }
         if let Some(g) = g {
             if g.pieces > 0 && t.size > 0 {
@@ -373,13 +373,13 @@ impl RemoteScreen {
                 right.push((L("Wasted", "Лишнее"), bytes(g.wasted)));
             }
             if g.private == Some(true) {
-                right.push((L("Private", "Закрытый"), L("yes", "да").to_owned()));
+                right.push((L("Private", "Закрытая"), L("yes", "да").to_owned()));
             }
             if let Some(at) = moment(g.created_on) {
-                right.push((L("Created", "Создан"), at));
+                right.push((L("Created", "Создана"), at));
             }
             if !g.created_by.is_empty() {
-                right.push((L("Created with", "Чем создан"), g.created_by.clone()));
+                right.push((L("Created with", "Чем создана"), g.created_by.clone()));
             }
             if !g.comment.is_empty() {
                 right.push((L("Comment", "Комментарий"), g.comment.clone()));

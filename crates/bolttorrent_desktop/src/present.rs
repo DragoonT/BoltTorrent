@@ -636,9 +636,9 @@ pub fn startup_text(s: &Startup) -> String {
         (StartupStep::Opening, Lang::En) => "Opening the network…".to_owned(),
         (StartupStep::Opening, Lang::Ru) => "Открываем сеть…".to_owned(),
         (StartupStep::Loading, Lang::En) => format!("Loading torrents {done} / {total} · {part}"),
-        (StartupStep::Loading, Lang::Ru) => format!("Открываем торренты: {done} из {total} · {part}"),
+        (StartupStep::Loading, Lang::Ru) => format!("Открываем раздачи: {done} из {total} · {part}"),
         (StartupStep::Checking, Lang::En) => format!("Checking torrents {done} / {total} · {part}"),
-        (StartupStep::Checking, Lang::Ru) => format!("Проверяем торренты: {done} из {total} · {part}"),
+        (StartupStep::Checking, Lang::Ru) => format!("Проверяем раздачи: {done} из {total} · {part}"),
     }
 }
 
@@ -958,7 +958,7 @@ fn ru_part(s: &str) -> Option<String> {
         ("qBittorrent's list is empty", "Список qBittorrent пуст"),
         // BEP 52 (v2 and hybrid torrents) and the torrent creator.
         ("Torrent creation cancelled", "Создание торрента отменено"),
-        ("Invalid web seed URL", "Неверный адрес веб-сида"),
+        ("Invalid web seed URL", "Неверный адрес HTTP-источника"),
         ("Magnet link has no info hash", "В magnet-ссылке нет хеша"),
         (
             "no peer sent the v2 piece layers of this torrent",
@@ -1035,7 +1035,7 @@ fn ru_part(s: &str) -> Option<String> {
             "Файлы Эфира не переименовываются: Эфир раздаёт ваши оригиналы как есть",
         ),
         ("Internal error", "Внутренняя ошибка"),
-        ("Torrent error", "Ошибка торрента"),
+        ("Torrent error", "Ошибка раздачи"),
         ("Torrent not found in the list", "Раздачи нет в списке"),
         (
             "It is not kept any more. Add it again",
@@ -1845,7 +1845,7 @@ mod tests {
         set_lang(Lang::Ru);
         let (text, details) = (startup_text(&s), startup_details(&s));
         set_lang(Lang::En);
-        assert!(text.starts_with("Открываем торренты: 65 из 3164 · "), "{text}");
+        assert!(text.starts_with("Открываем раздачи: 65 из 3164 · "), "{text}");
         assert_eq!(details, "Ещё не открыты 3099");
         for words in [text, details] {
             assert!(!words.to_lowercase().contains("загруз"), "{words}");

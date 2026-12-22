@@ -194,7 +194,7 @@ fn dht_lines(d: &DhtPart) -> Vec<(&'static str, String)> {
         (L("Nodes", "Узлов"), v6(d.nodes_v4, d.nodes_v6)),
         (L("Buckets", "Корзин"), v6(d.buckets_v4, d.buckets_v6)),
         (
-            L("Torrents using DHT", "Торрентов с DHT"),
+            L("Torrents using DHT", "Раздач с DHT"),
             d.searched.to_string(),
         ),
         (

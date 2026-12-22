@@ -440,7 +440,7 @@ mod win {
                         .as_ref()
                         .filter(|_| error)
                         .map_or(HICON::default(), |i| i.0);
-                    let label = HSTRING::from(L("Torrent error", "Ошибка торрента"));
+                    let label = HSTRING::from(L("Torrent error", "Ошибка раздачи"));
                     taskbar.SetOverlayIcon(
                         self.hwnd,
                         icon,

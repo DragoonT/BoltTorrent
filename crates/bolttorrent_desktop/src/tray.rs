@@ -896,7 +896,7 @@ mod tests {
         };
         assert_eq!(
             super::tip(false, 0, 0, Some(&start)),
-            "BoltTorrent\nОткрываем торренты: 1250 из 3163 · 39\u{a0}%"
+            "BoltTorrent\nОткрываем раздачи: 1250 из 3163 · 39\u{a0}%"
         );
         let t = super::tip(false, 0, 1 << 20, Some(&start));
         assert!(t.contains("39\u{a0}%\nПриём"), "{t}");

@@ -792,7 +792,7 @@ impl SettingsView {
                 (boxed, error, focus)
             }
         };
-        let browse = ui::button(pick_id, None, L("Browse…", "Обзор…"), p)
+        let browse = ui::button(pick_id, None, L("Choose file…", "Выбрать файл…"), p)
             .on_click(cx.listener(move |this, _, _, cx| this.pick_program(prog, cx)));
         // A program that is gone comes first: what it does with its arguments can wait.
         let gone = saved.as_deref().and_then(|c| self.program_gone(c, cx));

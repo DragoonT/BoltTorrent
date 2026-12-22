@@ -134,9 +134,9 @@ const SAYS: &[(&str, &str)] = &[
     ),
     (
         "Saved, but the torrent could not switch to the new web seeds. Pause and resume it",
-        "Сохранено, но раздача не перешла на новые веб-сиды. Поставьте её на паузу и продолжите",
+        "Сохранено, но раздача не перешла на новые HTTP-источники. Поставьте её на паузу и продолжите",
     ),
-    ("Air does not use web seeds", "Эфир не берёт веб-сиды"),
+    ("Air does not use web seeds", "Эфир не берёт файлы с HTTP-источников"),
     (
         "they would go around the adapter",
         "они пошли бы мимо адаптера",
@@ -977,7 +977,7 @@ mod tests {
             assert_eq!(said, ru.replace("{}", "D7"), "{en:?}");
             // As it comes: with a full stop, and after another reason.
             let after = engine_text(&format!("Torrent error: {}.", en.replace("{}", "D7")));
-            let after = after.strip_prefix("Ошибка торрента: ").expect(en);
+            let after = after.strip_prefix("Ошибка раздачи: ").expect(en);
             assert!(
                 after.to_lowercase() == said.to_lowercase(),
                 "{en:?}: {after}"

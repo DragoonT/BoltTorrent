@@ -1943,7 +1943,7 @@ impl DetailsView {
                     .text_color(p.text_3)
                     .child(l2(
                         format!("At {} seeding stops: the limit is in Options", ratio(l)),
-                        format!("На\u{a0}{} раздача остановится: предел задан в\u{a0}«Опциях»", ratio(l)),
+                        format!("На\u{a0}{} раздача остановится: предел задан в\u{a0}«Параметрах»", ratio(l)),
                     )),
             )
         });
@@ -2450,7 +2450,7 @@ impl DetailsView {
             let d = local(at);
             items.push(
                 row(
-                    L("Created", "Создан"),
+                    L("Created", "Создана"),
                     format!(
                         "{} {}",
                         crate::format::day(d.date_naive()),
@@ -2462,7 +2462,7 @@ impl DetailsView {
             );
         }
         if let Some(by) = &info.created_by {
-            items.push(row(L("Created with", "Чем создан"), by.clone(), p).into_any_element());
+            items.push(row(L("Created with", "Чем создана"), by.clone(), p).into_any_element());
         }
         let pieces = count(
             u64::from(info.pieces),
@@ -2481,12 +2481,8 @@ impl DetailsView {
         if t.web_seeds > 0 {
             items.push(
                 row(
-                    L("Web seeds", "Веб-сиды"),
-                    count(
-                        u64::from(t.web_seeds),
-                        ["HTTP source", "HTTP sources"],
-                        ["HTTP-источник", "HTTP-источника", "HTTP-источников"],
-                    ),
+                    L("HTTP sources", "HTTP-источники"),
+                    t.web_seeds.to_string(),
                     p,
                 )
                 .into_any_element(),
@@ -2494,7 +2490,7 @@ impl DetailsView {
         }
         if info.private {
             let what = L("yes: no DHT and no peer exchange", "да: без DHT и обмена пирами");
-            items.push(row(L("Private", "Закрытый"), what, p).into_any_element());
+            items.push(row(L("Private", "Закрытая"), what, p).into_any_element());
         }
         for (k, v) in super::v2::v2_facts(&t.info_hash, info) {
             items.push(row(k, v, p).into_any_element());

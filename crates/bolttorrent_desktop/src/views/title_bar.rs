@@ -1222,7 +1222,7 @@ impl Render for TitleBarView {
         )
         .tooltip(tip(L(
             "Command palette — search actions, torrents & settings (Ctrl+P)",
-            "Палитра команд — быстрый поиск действий, торрентов и настроек (Ctrl+P)",
+            "Палитра команд: быстрый поиск действий, раздач и настроек (Ctrl+P)",
         )))
         .on_click(cx.listener(|this, _, _, cx| {
             this.model.update(cx, |m, cx| m.toggle_palette(cx));

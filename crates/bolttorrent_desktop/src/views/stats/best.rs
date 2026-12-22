@@ -353,7 +353,7 @@ pub fn card(
             .children(tabs.map(|d| d.my(px(-2.))))
     } else {
         let title = match flow {
-            Flow::All => L("Torrents", "Торренты"),
+            Flow::All => L("Torrents", "Раздачи"),
             Flow::Up => L("Top uploads", "Лучшие раздачи"),
             Flow::Down => L("Biggest downloads", "Самые большие загрузки"),
         };

@@ -285,13 +285,13 @@ fn unix_now() -> u64 {
 
 fn tab_name(t: DetailsTab) -> &'static str {
     match t {
-        DetailsTab::Overview => L("Overview", "Обзор"),
+        DetailsTab::Overview => L("General", "Общее"),
         DetailsTab::Files => L("Files", "Файлы"),
         DetailsTab::Peers => L("Peers", "Пиры"),
         DetailsTab::Trackers => L("Trackers", "Трекеры"),
-        DetailsTab::Options => L("Options", "Опции"),
+        DetailsTab::Options => L("Options", "Параметры"),
         DetailsTab::Journal => L("Log", "Журнал"),
-        DetailsTab::Sources => L("Sources", "Источники"),
+        DetailsTab::Sources => L("HTTP sources", "HTTP-источники"),
     }
 }
 

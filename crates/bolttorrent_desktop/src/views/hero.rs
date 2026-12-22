@@ -113,17 +113,17 @@ fn after_label(v: AfterDone) -> &'static str {
     match v {
         AfterDone::Nothing => L("Then: nothing", "Потом: ничего"),
         AfterDone::Sleep => L("Then: sleep", "Потом: сон"),
-        AfterDone::Shutdown => L("Then: shut down", "Потом: выключить"),
-        AfterDone::Quit => L("Then: quit", "Потом: выйти"),
+        AfterDone::Shutdown => L("Then: shut down", "Потом: выключение"),
+        AfterDone::Quit => L("Then: quit", "Потом: выход"),
     }
 }
 
 /// The same in the tile's menu, which has room to say whom quitting closes.
 fn after_menu_label(v: AfterDone) -> &'static str {
     match v {
-        AfterDone::Nothing => L("Nothing", "Ничего"),
-        AfterDone::Sleep => L("Sleep", "Сон"),
-        AfterDone::Shutdown => L("Shut down", "Выключить"),
+        AfterDone::Nothing => L("Do nothing", "Ничего не делать"),
+        AfterDone::Sleep => L("Sleep", "Перевести в сон"),
+        AfterDone::Shutdown => L("Shut down", "Выключить компьютер"),
         AfterDone::Quit => L("Quit BoltTorrent", "Выйти из BoltTorrent"),
     }
 }
@@ -1064,7 +1064,7 @@ fn kind_switch(mode: Kind, p: &Palette, cx: &Context<HeroView>) -> Div {
             "inbox",
             L(
                 "Downloads: the speed coming in, the queue and what all torrents upload",
-                "Загрузки: приём, очередь и отдача всех торрентов",
+                "Загрузки: приём, очередь и отдача всех раздач",
             ),
         ))
         .child(item(
@@ -2538,7 +2538,7 @@ fn bubble(
         // Hours taken from the daily totals at the first start with a long history.
         (Some(_), None) if sum > 0 => L(
             "which torrents those were was not kept",
-            "какие это были торренты, не записано",
+            "какие это были раздачи, не записано",
         )
         .to_owned(),
         (Some(_), None) if !ran => L(

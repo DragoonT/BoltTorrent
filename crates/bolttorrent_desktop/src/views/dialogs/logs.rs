@@ -1326,12 +1326,12 @@ impl Render for LogsView {
                         if air_on {
                             L(
                                 "What happened to the VPN adapter and the torrents. Click an entry to see its torrent.",
-                                "Что происходило с адаптером VPN и торрентами. Щёлкните запись, чтобы открыть её торрент.",
+                                "Что происходило с адаптером VPN и раздачами. Щёлкните запись, чтобы открыть раздачу.",
                             )
                         } else {
                             L(
                                 "What happened to the torrents. Click an entry to see its torrent.",
-                                "Что происходило с торрентами. Щёлкните запись, чтобы открыть её торрент.",
+                                "Что происходило с раздачами. Щёлкните запись, чтобы открыть раздачу.",
                             )
                         }
                     } else {

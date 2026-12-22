@@ -157,10 +157,10 @@ impl SettingsView {
                 L(AT_ONCE_HINT[0], AT_ONCE_HINT[1]),
                 L(
                     "Seeding through the VPN counts in the same number: its torrents are checked right after the ones you asked for.",
-                    "Раздача через VPN входит в то же число: её торренты проверяются сразу после тех, о которых вы попросили.",
+                    "Раздача через VPN входит в то же число: её файлы проверяются сразу после тех, о которых вы попросили.",
                 ),
             ))
-            // As many as the box says: «2 торрента сразу», not «2 торрентов».
+            // As many as the box says: «2 раздачи сразу», not «2 раздач».
             .unit(at_once_unit(checking.unwrap_or(de.max_checking)))
             .empty("3")
             .default(Some(de.max_checking)),
@@ -173,7 +173,7 @@ impl SettingsView {
             .icon("scan-search")
             .about(L(
                 "How many torrents read their files at once to check them",
-                "Сколько торрентов одновременно читают свои файлы при проверке",
+                "Сколько раздач одновременно читают свои файлы при проверке",
             ))
             .row(at_once)
             .row(on_upload);
@@ -278,15 +278,15 @@ const AT_ONCE_HINT: [&str; 2] = [
     "Остальные ждут; первыми идут те, что вы добавили, запустили или перепроверяете. Для жёсткого диска лучше 1. Больше 4 остановили бы раздачу на время проверки.",
 ];
 
-/// The unit of «Проверять файлы» for `n` torrents: «1 торрент сразу», «2 торрента сразу»,
-/// «5 торрентов сразу».
+/// The unit of «Проверять файлы» for `n` torrents: «1 раздача сразу», «2 раздачи сразу»,
+/// «5 раздач сразу».
 fn at_once_unit(n: u32) -> String {
     format!(
         "{} {}",
         crate::i18n::plural(
             n.into(),
             ["torrent", "torrents"],
-            ["торрент", "торрента", "торрентов"]
+            ["раздача", "раздачи", "раздач"]
         ),
         L("at once", "сразу")
     )
@@ -307,12 +307,12 @@ mod tests {
         assert_eq!(
             ru,
             [
-                "торрент сразу",
-                "торрента сразу",
-                "торрента сразу",
-                "торрентов сразу",
-                "торрентов сразу",
-                "торрент сразу",
+                "раздача сразу",
+                "раздачи сразу",
+                "раздачи сразу",
+                "раздач сразу",
+                "раздач сразу",
+                "раздача сразу",
             ]
         );
         assert_eq!(at_once_unit(1), "torrent at once");

@@ -523,7 +523,7 @@ impl SettingsView {
         );
         let folder_label = match &self.cat_folder {
             Some(f) => leaf(f).to_owned(),
-            None => L("Folder…", "Папка…").to_owned(),
+            None => L("Choose folder…", "Выбрать папку…").to_owned(),
         };
         let folder_tip = self.cat_folder.clone().unwrap_or_else(|| {
             L(

@@ -93,7 +93,7 @@ impl Entry {
             n => Some(crate::i18n::count(
                 n as u64,
                 ["torrent", "torrents"],
-                ["торрент", "торрента", "торрентов"],
+                ["раздача", "раздачи", "раздач"],
             )),
         }
     }
@@ -245,7 +245,7 @@ mod tests {
         assert_eq!(days[0].lines[2].hash(), Some("kino"));
         assert_eq!(days[0].lines[2].times(), None);
         let tracker = &days[1].lines[1];
-        assert_eq!(tracker.name().as_deref(), Some("2 торрента"));
+        assert_eq!(tracker.name().as_deref(), Some("2 раздачи"));
         assert_eq!((tracker.hash(), tracker.times().as_deref()), (None, Some("какие")));
         let today = NaiveDate::from_ymd_opt(2026, 12, 22).unwrap();
         assert_eq!(day_name(days[1].date, today), "Вчера");

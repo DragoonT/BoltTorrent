@@ -1036,7 +1036,7 @@ impl Group {
 
     pub fn label(self) -> &'static str {
         match self {
-            Group::Torrent => L("Torrents", "Торренты"),
+            Group::Torrent => L("Torrents", "Раздачи"),
             Group::Category => L("Categories", "Категории"),
             Group::Tracker => L("Trackers", "Трекеры"),
         }

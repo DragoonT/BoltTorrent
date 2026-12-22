@@ -673,8 +673,8 @@ impl CreateView {
             },
             self.errors.path.clone().or_else(|| self.weight_words()).map(Into::into),
             vec![
-                button("cr-folder", L("Folder…", "Папка…"), true, cx),
-                button("cr-file", L("File…", "Файл…"), false, cx),
+                button("cr-folder", L("Choose folder…", "Выбрать папку…"), true, cx),
+                button("cr-file", L("Choose file…", "Выбрать файл…"), false, cx),
             ],
             p,
         )
