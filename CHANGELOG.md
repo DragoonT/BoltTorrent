@@ -18,6 +18,7 @@ items into the signed update file. -->
 - Tooltips are quicker to read in a row: only the first one waits, the next button answers at once. After
   you press a button its tooltip stays away until the pointer leaves, and tooltips stand a little lower,
   clear of the button.
+- Windows and menus open and close cleaner: the list no longer shows through their words on the way.
 
 ### Fixed
 
