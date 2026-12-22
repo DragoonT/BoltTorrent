@@ -46,6 +46,7 @@ mod vpn;
 /// Round 13, idea 10: the whole window by keyboard.
 mod keyboard;
 /// Selection, filtering and row commands on the demo engine.
+mod languages;
 mod list;
 /// Issue #37: a torrent's log and a peer's, "Search DHT now".
 mod log;

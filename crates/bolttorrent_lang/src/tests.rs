@@ -100,6 +100,18 @@ fn a_file_in_the_users_folder_is_a_language() {
 }
 
 #[test]
+fn the_made_up_language_marks_every_text() {
+    speaking(marked(), || {
+        assert_eq!(L("Settings", "Настройки"), "‹Settings›");
+        assert_eq!(Lf!("{n} left", "осталось {n}", n = 3), "‹3 left›");
+        assert_eq!(plural(1, ["peer", "peers"], ["пир", "пира", "пиров"]), "‹peer›");
+        assert_eq!(numbers::decimal("1.5".into()), "1.5", "the marks are no number");
+        assert_eq!(numbers::grouped(12_345), "12,345");
+    });
+    assert!(!Lang::all().contains(&marked()));
+}
+
+#[test]
 fn the_russian_text_tells_the_meaning() {
     let mut po = Po::parse(HUNGARIAN).unwrap();
     // The first two meanings of one English text, whatever they are.

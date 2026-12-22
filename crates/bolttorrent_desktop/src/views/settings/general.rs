@@ -147,7 +147,7 @@ impl SettingsView {
                 "The language and the window's look",
                 "Язык и вид окна",
             ))
-            .rows([language, translate, look, eta]);
+            .rows([language, look, eta, translate]);
 
         // ---- Startup and the tray
         let tray_text = if app.tray {

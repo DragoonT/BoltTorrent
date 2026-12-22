@@ -63,6 +63,7 @@ mod rules;
 mod scene;
 mod scenes;
 mod sources;
+mod spoken;
 
 use letters::Letters;
 use rules::{Fault, Words};
@@ -589,21 +590,20 @@ fn on_all_cores<J: Sync>(jobs: &[J], job: impl Fn(&J, &Arc<Letters>) + Sync) {
     });
 }
 
-/// The scenes by the windows they share, in every language: those that differ only in what is
+/// The scenes by the windows they share, in each of `langs`: those that differ only in what is
 /// opened go into one, `at_once` of them.
-fn shared(scenes: &[Scene], at_once: usize) -> Vec<(Lang, Vec<usize>)> {
+fn shared(scenes: &[Scene], at_once: usize, langs: &[Lang]) -> Vec<(Lang, Vec<usize>)> {
     let mut bases: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     for (n, s) in scenes.iter().enumerate() {
         bases.entry(s.base()).or_default().push(n);
     }
     let some = bases.values().flat_map(|all| all.chunks(at_once));
-    let langs = crate::i18n::checked();
     some.flat_map(|some| langs.iter().map(|l| (*l, some.to_vec())).collect::<Vec<_>>()).collect()
 }
 
 /// Every scene in every language and size.
 fn walk(scenes: &[Scene]) -> Vec<String> {
-    let jobs = shared(scenes, 12);
+    let jobs = shared(scenes, 12, &crate::i18n::checked());
     let found = Mutex::new(Found::new());
     let labels = Mutex::new(Vec::new());
     on_all_cores(&jobs, |(lang, some), letters| {

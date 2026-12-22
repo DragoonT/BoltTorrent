@@ -201,6 +201,17 @@ impl Lang {
     }
 }
 
+/// A made-up language for tests that says every text it is asked for in ‹marks›: a text on screen
+/// without them did not come through `L` and could not be translated. It is in no list.
+pub fn marked() -> Lang {
+    static MARKED: LazyLock<&'static Tongue> = LazyLock::new(|| {
+        let t = Tongue::new("qps", None);
+        t.catalog.store(Box::leak(Box::new(Catalog::marked())), Ordering::Release);
+        t
+    });
+    Lang::Other(*MARKED)
+}
+
 /// The languages of the user's Windows, the most wanted first. (A Mac's are asked for by
 /// `sys::mac`, which has its frameworks.)
 #[cfg(windows)]

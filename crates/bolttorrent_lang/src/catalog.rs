@@ -3,6 +3,7 @@
 use std::{
     collections::HashMap,
     hash::{BuildHasherDefault, Hasher},
+    sync::RwLock,
 };
 
 use crate::{forms::Forms, meanings, po::Po};
@@ -18,6 +19,8 @@ pub struct Catalog {
     pub name: Option<&'static str>,
     /// How many texts it has words for.
     pub done: usize,
+    /// Every text it was asked for, in its marks (`marked`).
+    marks: Option<RwLock<HashMap<String, &'static str>>>,
 }
 
 /// A translation, and which of the meanings of the English words it is for.
@@ -35,6 +38,21 @@ struct Counted {
 type Map<T> = HashMap<&'static str, T, BuildHasherDefault<Quick>>;
 
 impl Catalog {
+    /// A made-up language that says every English text in ‹marks›.
+    pub fn marked() -> Catalog {
+        Catalog { marks: Some(RwLock::default()), ..Default::default() }
+    }
+
+    fn mark(&self, en: &str) -> Option<&'static str> {
+        let known = self.marks.as_ref()?;
+        if let Some(said) = known.read().unwrap().get(en) {
+            return Some(said);
+        }
+        let said = keep(format!("‹{en}›"));
+        known.write().unwrap().insert(en.to_owned(), said);
+        Some(said)
+    }
+
     /// The texts stay for the life of the program: `L` hands them out as it does its own literals.
     pub fn of(po: Po) -> Result<Catalog, String> {
         let forms = po.field("Plural-Forms").map_or(Ok(Forms::default()), Forms::parse)?;
@@ -65,6 +83,9 @@ impl Catalog {
     /// its meanings is asked for, when it has several; words translated for another meaning are
     /// still better than English ones.
     pub fn text(&self, en: &str, ru: &str) -> Option<&'static str> {
+        if self.marks.is_some() {
+            return self.mark(en);
+        }
         let all = self.texts.get(en)?;
         if let [only] = all.as_slice() {
             return Some(only.text);
@@ -75,6 +96,9 @@ impl Catalog {
 
     /// The same for a meaning named outright.
     pub fn meant(&self, what: &str, en: &str) -> Option<&'static str> {
+        if self.marks.is_some() {
+            return self.mark(en);
+        }
         let all = self.texts.get(en)?;
         all.iter().find(|s| s.meaning == Some(what)).or(all.first()).map(|s| s.text)
     }
@@ -97,6 +121,9 @@ impl Catalog {
     }
 
     pub fn plural(&self, n: u64, en: [&str; 2], ru: [&str; 3]) -> Option<&'static str> {
+        if self.marks.is_some() {
+            return self.mark(en[usize::from(n != 1)]);
+        }
         let all = self.forms(en, ru)?;
         all.get(self.form(n)).or(all.last()).copied()
     }

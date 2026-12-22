@@ -32,7 +32,8 @@ impl Dictionary {
     pub fn of(lang: Lang) -> &'static Dictionary {
         static ALL: OnceLock<Vec<(Lang, Dictionary)>> = OnceLock::new();
         let all = ALL.get_or_init(read);
-        &all.iter().find(|d| d.0 == lang).expect("every language has words").1
+        // A made-up language has the English ones (`spoken.rs`).
+        &all.iter().find(|d| d.0 == lang).unwrap_or(&all[0]).1
     }
 
     pub fn has(&self, word: &str) -> bool {

@@ -191,7 +191,7 @@ fn the_menus_fit() {
     let each = |s: &Scene| s.0.contains("scenario=") && s.0.contains("pick=");
     scenes.retain(|s| Pane::of(s) != Pane::Mini && !s.0.contains("toast=") && (scenes::ask().is_some() || !each(s)));
     let all = Mutex::new(BTreeMap::new());
-    on_all_cores(&shared(&scenes, 12), |(lang, some), letters| {
+    on_all_cores(&shared(&scenes, 12, &crate::i18n::checked()), |(lang, some), letters| {
         let mut g = Glass::new(&scenes[some[0]], *lang, letters.clone());
         for &n in some {
             let spots = g.spots(&scenes[n]);
@@ -215,7 +215,7 @@ fn the_menus_fit() {
     let (found, menus) = (Mutex::new(BTreeMap::new()), Mutex::new(BTreeSet::new()));
     // Some forty presses for a window: one scene may have three hundred.
     let mut jobs: Vec<(Lang, Presses)> = Vec::new();
-    for (lang, some) in shared(&scenes, usize::MAX) {
+    for (lang, some) in shared(&scenes, usize::MAX, &crate::i18n::checked()) {
         let mut left = 0;
         for n in some {
             for spots in all[&(lang.as_str(), n)].chunks(40) {
