@@ -317,7 +317,7 @@ fn card(
             action
         };
         // An error told again counts itself; a note told again only stays longer.
-        let again = (error && t.times > 1).then(|| format!(" ×{}", t.times)).unwrap_or_default();
+        let again = if error && t.times > 1 { format!(" ×{}", t.times) } else { String::new() };
         line.child(sign)
             .child(
                 div()

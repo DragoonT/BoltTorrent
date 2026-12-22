@@ -1394,7 +1394,7 @@ impl PaletteView {
                 (targets.len() == 1 && playable(first)).then_some(RowAct::Play),
                 Some(RowAct::OpenFolder),
                 (targets.len() > 1).then_some(RowAct::Edit),
-                Some(RowAct::Check).filter(|_| first.state == StateName::Error),
+                (first.state == StateName::Error).then_some(RowAct::Check),
                 Some(RowAct::Remove),
             ];
             for act in wanted.into_iter().flatten().take(HERE_MAX) {
