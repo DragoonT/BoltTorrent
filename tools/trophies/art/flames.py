@@ -1,5 +1,6 @@
-"""Days in a row: 7, 30, 100, 365. One fire, carried higher: a candle the wind cannot put out, a torch
-that is tossed and caught, a bowl whose fire jumps out and back in, a sun with its year running round it."""
+"""Days in a row: 7, 30, 100, 365. One fire, carried higher: a candle lit by a flying spark, a torch that comes
+whirling and flares up as it is caught, a bowl a ball of fire dives into, a sun with its year running round it.
+All of them are solids that turn (`Turned`), with their stars, rings, wings and signs on them."""
 from space import *  # noqa: F403
 from art import trophy
 
@@ -23,14 +24,6 @@ def blaze(g, cx, y, w, h, tall, wide, lean, foot=None, fire=FIRE, seed=0.0, step
     g.stroke(m.inset(line * 0.6), lin(ends(1), ends(0), (0, inner[1], 0.9), (0.6, inner[0], 0.2), (1, inner[0], 0)), 4)
     g.fill(tongue(0.62, 0.60, 0.045, 0.17, 0.6, 1.2), lin(ends(0.62), ends(0), *inner))
     g.fill(tongue(0.32, 0.30, 0.07, 0.4, 0.3, 1.3), core)
-
-
-def embers(t, parent, cx, y, n, spread_, rise, colours=("#ffd23f", "#ff8a1e", "#fff3b8"), lean=0.0, r=6):
-    for i in range(n):
-        t0 = round(i * (END - 60) / max(n - 1, 1))
-        x = cx + spread_ * math.sin(i * 2.4)
-        pts = [(x + lean * k * 60 + 14 * math.sin(k * 5 + i), y - rise * k * (0.8 + 0.3 * math.sin(i * 1.3))) for k in (0, 0.25, 0.5, 0.75, 1)]
-        mote(t, pts, t0, t0 + 56, r * (0.7 + 0.3 * (i % 3)), colours[i % len(colours)], parent)
 
 
 SPARKS = ("#ffd23f", "#ff8a1e", "#fff3b8")
@@ -278,7 +271,7 @@ def torch(t):
         spark(t, 270, 226, 110, 36, parent=root, dur=40)
 
 
-def tube(s, behind, front, line, az, mat, w, t, step=None):
+def tube(s, behind, front, line, az, mat, w, step=None):
     """A bent tube in the plane of the axis, `line(f)`: a path of (256 + radius, y). It passes behind the body and in front."""
     x0, y0, x1, y1 = Morph(line).bbox()
     for g, near in ((behind, False), (front, True)):
@@ -320,7 +313,7 @@ def brazier(t):
         return spline((CX + 92, 332 + d), (CX + 116 + out, 398 + d * 0.62), (CX + 92 + out * 1.4, 438 + d * 0.26), (CX + 114, 468), closed=False)
     for az in (180, 62, -62):
         behind, front = legs.group(), near_legs.group()
-        tube(s, behind, front, leg, az, GOLD, 19, t, beats)
+        tube(s, behind, front, leg, az, GOLD, 19, beats)
         for g, near in ((behind, False), (front, True)):
             show = B(lambda f, az=az, near=near: 100 if (cos(az + yaw(f)) > 0) == near else 0, 1)
             if any(show.fn(f) for f in range(END + 1)):
@@ -339,13 +332,13 @@ def brazier(t):
     b = t.layer("bowl", top)
     near_grip = Group()
     for az in (102, -78):
-        tube(s, b, near_grip, lambda f: spline((CX + 150, 268), (CX + 178, 242), (CX + 204, 262), (CX + 196, 298), (CX + 150, 304), closed=False), az, GOLD, 13, t)
+        tube(s, b, near_grip, lambda f: spline((CX + 150, 268), (CX + 178, 242), (CX + 204, 262), (CX + 196, 298), (CX + 150, 304), closed=False), az, GOLD, 13)
         for g, near in ((b, False), (near_grip, True)):
             show = B(lambda f, az=az, near=near: 100 if (cos(az + yaw(f)) > 0) == near else 0, 1)
             if any(show.fn(f) for f in range(END + 1)):
                 jewel(g.group(d=B(lambda f, az=az: s.at(f, 203, 282, az)[:2], step), o=show), 0, 0, 12, "#ff203c")
     s.metal(b, [(20, 366, 0), (25, 380), (10, 398, 0)], GOLD, up=0, down=0.6, strips=False)
-    sh = s.metal(b, prof, GOLD, up=0.1, down=0.75, deep=True)
+    s.metal(b, prof, GOLD, up=0.1, down=0.75, deep=True)
     s.meridians(b, prof, 12, 300, 352, GOLD.dark, 50, 4, phase=15)
     for i in range(12):
         if i == 0:
@@ -412,122 +405,160 @@ def brazier(t):
         spark(t, 330, 312, 118, 34, parent=root, dur=40)
 
 
-@trophy("streak_365", fit=(1.0, (256, 486)))
+@trophy("streak_365", fit=(1.0, (256, 486)), acts=True)
 def year(t):
-    """The fire has become a sun; a push sets the rings whirling like a gyroscope, and the year runs round it."""
+    """A sun is kindled, its rings and its stand grow out of it; the Earth runs its year round it, lights a bead for
+    every month, and the sun shows its number."""
     c = (256, 218)
-    R, Q = 160, 196         # the meridian that stands upright, the orbit that lies slanted
-    # Both rings turn about a line that lies in the picture, so their near and far halves are always the same two.
-    yaw = keyed((0, 18), (16, 2, "go"), (128, 390), (150, 374), (170, 378), (END, 378))
-    pitch = keyed((0, 18), (12, 18), (28, 32, "go"), (136, -356), (156, -337), (172, -342), (END, -342))
-    lean = (lambda f: -18 + 34 * math.sin(TAU * swell(f, 20, 140)) * during(f, 20, 140, 16))
-    beat = keyed((0, 1), (14, 1), (32, 0.80, "out"), (48, 1.13), (64, 0.96), (82, 1.05), (104, 0.99), (126, 1), (END, 1))
-    day = (lambda f: 128 + 360 * f / END + 360 * swell(f, 20, 124))
-    shadow_of(t, 486, 124)
-    whole = pose(t, "whole", None, (256, 470), step=3, lean=lambda f: 0.022 * math.sin(f * 0.5) * during(f, 26, 116, 20) - 0.03 * during(f, 6, 26, 9))
+    R, Q = 160, 196         # the upright ring, the orbit that lies slanted outside of it
+    go, done = 46, 104      # the Earth sets off; the year is round
+    yaw = add(come(t, (0, -330, "go"), (54, 10), (78, -3), (96, 0), (END, 0)), t.live(sway(14)))
+    step = Glide([*range(0, 55, 3), 60, 68, 78, 88, 100, 114, 130, 146, 163], yaw, 54) if t.enters else swing()
+    s = Turned(yaw, foot=476, step=step)
+    born = come(t, (0, 0.0, "out"), (16, 1.08), (26, 0.97), (36, 1), (done - 3, 1, "out"), (done + 7, 1.12), (done + 22, 0.97), (done + 36, 1), (END, 1))
+    beat = add(born, t.live(lambda f: 0.016 * math.sin(TAU * 2 * f / END)))
+    opens = come(t, (0, 0.0), (9, 0.0, "out"), (34, 1.05), (46, 0.985), (58, 1), (END, 1))
+    wide = come(t, (0, 0.0), (15, 0.0, "out"), (40, 1.05), (52, 0.985), (64, 1), (END, 1))
+    stands = come(t, (0, 0.0), (24, 0.0, "out"), (42, 1.06), (52, 0.98), (62, 1), (END, 1))
+    day = add(come(t, (0, 128), (go, 128, "soft"), (done, 488), (END, 488)), t.live(sway(7, 1, 0.3)))
 
-    def only(fn, near, front, step=3):
-        """fn while that half is on this side; it stands still (and costs nothing) while it is hidden."""
-        return lambda f: fn(f) if any(near(q) == front for q in (f - step, f, f + step)) else fn(0)
+    # The orbit: its right end is raised by `up`, its near side lowered by `dip`.
+    up, dip = 19, 8
+    e1, e2 = (cos(up), -sin(up), 0.0), (sin(up) * sin(dip), cos(up) * sin(dip), cos(dip))
 
-    def meridian(name, front):
-        g = t.layer(name, whole)
-        for half in (0, 1):
-            # half 0 is the right one; it comes to the front when the ring turns its right side to us.
-            def way(f, half=half):
-                x = R * math.cos(math.radians(yaw(f))) * (1 if half == 0 else -1)
-                return arc(*c, x, R, -90, 90, 4)
+    def beyond(k, r):
+        """While a ring is still smaller than the sun it is inside of it, out of sight."""
+        return B(lambda f: 100 if k(f) * r > 72 else 0, 1)
 
-            def near(f, half=half):
-                return (math.sin(math.radians(yaw(f))) < 0) == (half == 0)
-            h = g.group(o=B(lambda f, near=near: 100 if near(f) == front else 0, 1))
-            p = Morph(only(way, near, front), 3)
-            h.stroke(p, PLAT.dark, 31)
-            h.stroke(p, lin((100, 60), (412, 380), *PLAT.fill), 16)
-            h.group(d=(-1, -2)).stroke(p, lin((100, 60), (380, 360), (0, "#ffffff", 1), (0.7, "#ffffff", 0.15)), 4)
+    def lies(f, a, k=1.0):
+        """A point of the orbit on the screen, and how near it is."""
+        p = [Q * k * (cos(a) * u + sin(a) * v) for u, v in zip(e1, e2)]
+        x, y, z = s.seen(f, p)
+        return c[0] + x, c[1] + y, z / Q
 
-    def orbit_at(a, f):
-        return c[0] + Q * math.cos(a), c[1] + Q * math.sin(math.radians(pitch(f))) * math.sin(a)
+    def orbit(name, near):
+        g = t.layer(name, None, o=beyond(wide, Q))
 
-    def orbit(name, front):
-        g = t.layer(name, tilt)
-        for half in (0, 1):
-            def way(f, half=half):
-                return arc(*c, Q, Q * math.sin(math.radians(pitch(f))), 180 * half, 180 * half + 180, 4)
+        def half(f):
+            a, b = s.seen(f, e1)[2], s.seen(f, e2)[2]
+            mid = math.degrees(math.atan2(b, a)) + (0 if near else 180)
+            k = max(wide(f), 0.02)
+            return arc(0, 0, 1, 1, mid - 90, mid + 90, 4).map(lambda u, v: tuple(q + w for q, w in zip(c, s.seen(f, [Q * k * (u * p + v * r) for p, r in zip(e1, e2)])[:2])))
+        p = Morph(half, step)
+        g.stroke(p, PLAT.dark, 30, cap=1)
+        g.stroke(p, lin((60, 120), (452, 320), *PLAT.fill), 15, cap=1)
+        g.stroke(p.move(-1, -4), PLAT.hi, 3.6, o=85, cap=1)
+        for i in range(12):
+            a = 30 * i + 143
+            show = B(lambda f, a=a: 100 if (lies(f, a)[2] > 0) == near and wide(f) > 0.5 else 0, 1)
+            if not any(show.fn(f) for f in range(END + 1)):
+                continue
+            h = g.group(d=B(frozen(lambda f, a=a: lies(f, a, wide(f))[:2], lambda f, show=show: show.fn(f) > 0), step), o=show)
+            h.fill(ell(0, 0, 10.5), PLAT.dark)
+            if t.enters:
+                # The month is over when the Earth has gone by.
+                at = next(f for f in range(go, done + 1) if day(f) >= a)
+                h.fill(ell(0, 0, 6.6), "#4454c4")
+                h.fill(ell(0, 0, 6.6), rad((-2, -2), 9, "#ffffff", "#a8f2ff", "#5fc4ff"), o=K((0, 0), (at, 0), (at + 6, 100), (END, 100)))
+                h.group(s=K((0, (30, 30)), (at, (30, 30), "out"), (at + 9, (100, 100)), (at + 26, (40, 40)), (END, (40, 40)))).fill(
+                    spark_path(24, 0.2), "#ffffff", o=K((0, 0), (at, 0, "out"), (at + 7, 95), (at + 26, 0), (END, 0)))
+            else:
+                h.fill(ell(0, 0, 6.6), rad((-2, -2), 9, "#ffffff", "#a8f2ff", "#5fc4ff"))
 
-            def near(f, half=half):
-                return (math.cos(math.radians(pitch(f))) > 0) == (half == 0)
-            h = g.group(o=B(lambda f, near=near: 100 if near(f) == front else 0, 1))
-            p = Morph(only(way, near, front), 3)
-            h.stroke(p, PLAT.dark, 30)
-            h.stroke(p, lin((60, 120), (452, 320), *PLAT.fill), 15)
-            h.group(d=(-1, -4)).stroke(p, PLAT.hi, 3.6, o=85)
-            for i in range(5):
-                a = math.radians(36 * i + 18 + 180 * half)
-                bead = h.group(d=B(only(lambda f, a=a: orbit_at(a, f), near, front, 4), 4))
-                bead.fill(ell(0, 0, 9.5), PLAT.dark)
-                bead.fill(ell(0, 0, 5.8), "#8be4ff")
+    turns = lambda f: 360 * (f - (END if t.enters else 0)) / END + 40
 
-    def earth(name, front):
-        def ang(f):
-            return math.radians(day(f))
+    def earth(name, near):
+        show = B(lambda f: 100 if (lies(f, day(f))[2] > 0) == near and wide(f) * Q > 72 else 0, 1)
+        if not any(show.fn(f) for f in range(END + 1)):
+            return
+        beats = [*range(15, done + 12, 2), *range(done + 14, END, 9), END] if t.enters else 9
+        g = t.layer(name, None, pivot=(0, 0), d=B(lambda f: lies(f, day(f), wide(f))[:2], beats), o=show, ip=15 if t.enters else 0,
+                    s=B(lambda f: (100 * wide(f) * (1.08 + 0.2 * lies(f, day(f))[2]),) * 2, beats))
+        ball, size = ell(0, 0, 32), (lambda y: math.sqrt(max(31.0 ** 2 - y * y, 60.0)))
+        g.stroke(ball, "#12307a", 15)
+        g.fill(ball, rad((-10, -12), 50, (0, "#c4f1ff"), (0.35, "#43b1ff"), (1, "#1546b8")))
+        # Its day is one round of the loop: the lands go by.
+        for az, p in ((0, spline((-15, -12), (-4, -23), (10, -18), (6, -6), (12, 4), (2, 18), (-7, 6))), (118, spline((-20, -16), (0, -24), (18, -14), (14, 0), (2, -2), (-8, 6), (-18, -4))),
+                      (150, spline((-9, 12), (3, 8), (9, 15), (0, 22))), (236, spline((-10, -20), (6, -16), (4, -2), (10, 8), (0, 20), (-8, 4)))):
+            e = Turned(lambda f, az=az: (az + turns(f) + 180) % 360 - 180, cx=0, foot=0, step=12)
+            g.fill(e.wrap(p, size), "#4fd07a", o=B(lambda f, e=e: 100 * clamp(cos(e.yaw(f)) * 3 + 0.9), 4))
+        g.fill(ball, rad((-6, -8), 40, (0, "#0c2470", 0), (0.62, "#0c2470", 0), (1, "#0c2470", 0.55)))
+        g.stroke(arc(0, 0, 25, 25, 190, 258, 3), "#ffffff", 5, o=90)
 
-        def near(f):
-            return math.sin(ang(f)) * math.cos(math.radians(pitch(f)))
-        g = t.layer(name, tilt, pivot=(0, 0), d=B(lambda f: orbit_at(ang(f), f), 2), s=B(lambda f: (100 * (1.06 + 0.24 * near(f)),) * 2, 3),
-                    r=B(lambda f: -lean(f), 4), o=B(lambda f: 100 if (near(f) >= 0) == front else 0, 1))
-        e = ell(0, 0, 31)
-        g.stroke(e, "#12307a", 15)
-        g.fill(e, rad((-10, -12), 50, (0, "#c4f1ff"), (0.35, "#43b1ff"), (1, "#1546b8")))
-        for p in (spline((-24, -8), (-12, -22), (2, -16), (-4, -4), (-12, 4)), spline((6, 2), (20, -4), (22, 10), (10, 20), (4, 12)), spline((-14, 14), (-4, 12), (-2, 22), (-10, 22))):
-            g.fill(p, "#4fd07a")
-        g.stroke(arc(0, 0, 24, 24, 190, 262, 3), "#ffffff", 5, o=90)
-    halo(t, c, 215, "#4fa8ff", 0.6, lambda f: beat(f) ** 2, whole)
-    tilt = t.null("tilt", whole, pivot=c, r=B(lean, 3))
+    shadow_of(t, 486, 124, height=lambda f: -170 * (1 - stands(f)))
+    halo(t, c, 215, "#4fa8ff", 0.6, lambda f: beat(f) ** 2)
     orbit("orbit far", False)
     earth("earth far", False)
-    base = t.layer("stand", whole)
-    plinth(base, 256, 446, 168, 22, PLAT, r=12)
-    st = lathe(256, [(13, 380, 0), (24, 398), (12, 418), (44, 446, 0)], 0.2)
-    base.stroke(st, PLAT.dark, 16)
-    base.fill(st, lin((212, 400), (300, 410), *round_bands(PLAT)))
+    base = t.layer("stand", None, pivot=(256, 380), s=B(lambda f: (100 * (0.3 + 0.7 * stands(f)) if stands(f) > 0.01 else 0, 100 * max(stands(f), 0)), 3))
+    foot_ = [(86, 446, 0), (96, 470, 0)]
+    s.metal(base, foot_, PLAT, up=0, down=0.35, strips=False)
+    base.paint(s.ring(86, 446), lin((170, 430), (342, 462), *PLAT.fill[::-1]), (lin((170, 446), (342, 446), *PLAT.line), 100, 5))
+    base.stroke(s.half(81, 446, True, 20, 160), PLAT.hi, 3, o=80)
+    for i in range(8):
+        q = s.spot(base, 92, 477, 45 * i)
+        jewel(q, CX, 477, 7, "#38c8ff", PLAT)
+    s.metal(base, [(13, 378, 0), (26, 398), (13, 418), (48, 446, 0)], PLAT, up=0, down=0.2)
+    s.meridians(base, [(13, 378, 0), (26, 398), (13, 418), (48, 446, 0)], 8, 420, 442, PLAT.dark, 60, 3.4)
+
+    # The upright ring turns about its two pins.
+    m = Turned(lambda f: yaw(f) + 24, foot=476, step=step)
+
+    def meridian(name, front):
+        g = t.layer(name, None, o=beyond(opens, R))
+        for side in (1, -1):
+            near = (lambda f, side=side: (sin(m.yaw(f)) < 0) == (side > 0))
+            show = B(lambda f, near=near: 100 if near(f) == front else 0, 1)
+            if not any(show.fn(f) for f in range(END + 1)):
+                continue
+
+            def way(f, side=side):
+                k = R * max(opens(f), 0.02)
+                return arc(0, 0, 1, 1, -90, 90, 4).map(lambda u, v: tuple(q + w for q, w in zip(c, m.seen(f, (side * u * k, v * k / cos(PITCH), 0))[:2])))
+            p = Morph(frozen(way, lambda f, show=show: show.fn(f) > 0), step)
+            h = g.group(o=show)
+            h.stroke(p, PLAT.dark, 31, cap=1)
+            h.stroke(p, lin((100, 60), (412, 380), *PLAT.fill), 16, cap=1)
+            h.stroke(p.move(-1, -2), lin((100, 60), (380, 360), (0, "#ffffff", 1), (0.7, "#ffffff", 0.15)), 4, cap=1)
     meridian("meridian far", False)
-    burst(t, whole, c, 11, 40, stars(13, PLAT), power=225, up=0.8, spread_=350, dur=46, seed=5, stagger=0.6, fall=0.0)
+
     # Seven long tongues: a seventh of a turn looks the same again, so the loop closes.
-    whirl = keyed((0, 0), (24, 6, "go"), (150, 360 / 7 * 4), (END, 360 / 7 * 4))
-    sun = t.layer("sun", whole, pivot=c, r=B(whirl, 3), s=B(lambda f: (100 * beat(f),) * 2, 3))
+    whirl = add(come(t, (0, -150, "out"), (70, 0), (END, 0)), lambda f: 360 / 7 * (f - (END if t.enters else 0)) / END)
+    sun = t.layer("sun", None, pivot=c, r=B(whirl, 3) if t.enters else K((0, 0, "lin"), (END, 360 / 7)), s=B(lambda f: (100 * beat(f),) * 2, 3))
 
     def corona(f, k=1.0, ph=0.0, n=14):
-        """Tongues of fire round the sun, a long one and a short one in turn, leaning as it turns."""
         pts = []
-        flare = 1 + 0.9 * (beat(max(f - 3, 0)) - 1)
         for i in range(n * 2):
-            a = TAU * i / (n * 2)
-            far = (118 if i % 4 == 0 else 100) * flare
-            r = (far + 7 * math.sin(TAU * 3 * f / END + i * 2.1 + ph) if i % 2 == 0 else 76) * k
-            a += 0.10 + 0.14 * during(f, 26, 120, 24) if i % 2 == 0 else 0
-            pts.append((c[0] + r * math.cos(a), c[1] + r * math.sin(a), 5 if i % 2 == 0 else 9))
+            a, tongue = TAU * i / (n * 2), i % 2 == 0
+            far = 116 if i % 4 == 0 else 99
+            r = (far + 4 * math.sin(TAU * 2 * f / END + i % 4 * 1.6 + ph) if tongue else 77) * k
+            a += 0.10 if tongue else 0
+            pts.append((c[0] + r * math.cos(a), c[1] + r * math.sin(a), 5 if tongue else 9))
         return poly(*pts)
-    m = Morph(corona, 6)
-    sun.stroke(m, BLUE_FIRE[0], 16)
-    sun.fill(m, rad(c, 112, (0.45, "#8be4ff"), (0.75, "#4f9dff"), (1, "#3f63ff")))
-    sun.fill(Morph(lambda f: corona(f, 0.83, 1.4), 9), rad(c, 92, (0.5, "#ffffff"), (1, "#a6ecff")), o=70)
+    p = Morph(corona, 15)
+    sun.stroke(p, BLUE_FIRE[0], 16)
+    sun.fill(p, rad(c, 112, (0.45, "#8be4ff"), (0.75, "#4f9dff"), (1, "#3f63ff")))
+    sun.fill(Morph(lambda f: corona(f, 0.83, 1.4), 18), rad(c, 92, (0.5, "#ffffff"), (1, "#a6ecff")), o=70)
     for i in range(7):
         a = i * TAU / 7
-        jewel(sun, 256+92*math.cos(a+0.1), 218+92*math.sin(a+0.1), 8, "#61e5ff", PLAT)
-    heart = t.layer("heart", whole, pivot=c, s=B(lambda f: (100 * (1 + 1.15 * (beat(f) - 1)),) * 2, 3))
-    k = ell(*c, 62)
+        jewel(sun, 256 + 92 * math.cos(a + 0.1), 218 + 92 * math.sin(a + 0.1), 8, "#61e5ff", PLAT)
+    heart = t.layer("heart", None, pivot=c, s=B(lambda f: (100 * (1 + 1.1 * (beat(f) - 1)) if beat(f) > 0.1 else 0,) * 2, 3))
+    k = ell(*c, 64)
     heart.stroke(k, "#3f7bff", 8, o=70)
-    heart.fill(k, rad((240, 198), 86, (0, "#ffffff"), (0.45, "#dcf8ff"), (1, "#7fcfff")))
-    heart.fill(text("365", FONT, 50, 255, 219, -2), "#2034b5")
+    heart.fill(k, rad((240, 198), 88, (0, "#ffffff"), (0.45, "#dcf8ff"), (0.85, "#8ed8ff"), (1, "#69bcff")))
+    # The number lies on the ball and goes round with it.
+    number = heart.group(pivot=(256, 219), s=K((0, (0, 0)), (done, (0, 0), "out"), (done + 10, (120, 120)), (done + 22, (95, 95)), (done + 33, (100, 100)), (END, (100, 100))) if t.enters else (100, 100))
+    reach = (lambda y: math.sqrt(max(64.0 ** 2 - (y - 218) ** 2, 900.0)))
+    number.fill(s.wrap(text("365", FONT, 53, 255, 219, -2), reach, step=Glide([done, 114, 130, 146, 163], yaw, 54) if t.enters else step), "#2034b5")
     meridian("meridian near", True)
-    pins = t.layer("pins", whole)
+    pins = t.layer("pins", None, pivot=c, o=beyond(opens, R), s=B(lambda f: (100 * max(opens(f), 0),) * 2, 3))
     for y in (56, 380):
         cap = ell(256, y, 16)
         pins.stroke(cap, PLAT.dark, 14)
         body(pins, cap, PLAT, w=5, edge=3)
     orbit("orbit near", True)
     earth("earth near", True)
-    spark(t, 148, 106, 0, 42, parent=whole, dur=26)
-    spark(t, 382, 138, 136, 40, parent=whole, dur=44)
-    spark(t, 196, 440, 118, 34, parent=whole)
+    if t.enters:
+        spark(t, 148, 106, 128, 38, dur=44)
+    else:
+        spark(t, 148, 106, 30, 38, dur=44)
+        spark(t, 196, 446, 112, 32, dur=40)
