@@ -1387,7 +1387,7 @@ impl Render for GateView {
                 btn(
                     "g-start",
                     Btn::Primary,
-                    Size::Lg,
+                    Size::Md,
                     match (already.filter(|_| !list), air) {
                         (Some(_), _) => None,
                         (None, true) => Some(glyph::AIR),

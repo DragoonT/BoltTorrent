@@ -1277,7 +1277,7 @@ impl Render for CreateView {
                 btn(
                     "cr-go",
                     Btn::Primary,
-                    Size::Lg,
+                    Size::Md,
                     Some(if link { glyph::LINK } else { glyph::CREATE }),
                     match (busy, link) {
                         (true, _) => L("Creating…", "Создаём…"),

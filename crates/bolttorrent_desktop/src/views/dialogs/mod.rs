@@ -751,8 +751,8 @@ pub enum Btn {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Size {
     Sm,
+    /// A foot's buttons, the main one too.
     Md,
-    Lg,
 }
 
 /// The pressed shade of a control: one step past its hover shade, away from its resting colour
@@ -849,7 +849,6 @@ fn btn_with(
     let (h, pad, font) = match size {
         Size::Sm => (28., 10., 12.),
         Size::Md => (32., 14., 13.),
-        Size::Lg => (36., 22., 14.),
     };
     div()
         .id(id)

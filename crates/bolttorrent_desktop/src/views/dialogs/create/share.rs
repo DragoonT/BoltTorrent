@@ -288,8 +288,8 @@ impl CreateView {
         } else {
             (glyph::COPY, L("Copy the link", "Скопировать ссылку"))
         };
-        let (kind, size) = if primary { (Btn::Primary, Size::Lg) } else { (Btn::Ghost, Size::Md) };
-        btn("cr-copy", kind, size, Some(icon), label, self.link.is_none(), p)
+        let kind = if primary { Btn::Primary } else { Btn::Ghost };
+        btn("cr-copy", kind, Size::Md, Some(icon), label, self.link.is_none(), p)
             .font_weight(FontWeight::SEMIBOLD)
             .when(self.link.is_some(), |b| {
                 b.on_click(cx.listener(|this, _, _, cx| this.copy_link(cx)))
