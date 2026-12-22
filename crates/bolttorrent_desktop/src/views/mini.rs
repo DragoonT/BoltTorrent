@@ -482,7 +482,7 @@ impl Render for MiniView {
                     .children(pause.map(|pause| {
                         let (icon, hint) = match pause {
                             true => ("pause", L("Pause all", "Приостановить все")),
-                            false => ("play", L("Resume all", "Возобновить все")),
+                            false => ("play", L("Resume all", "Продолжить все")),
                         };
                         tool("mini-pause", icon, hint)
                             .on_click(cx.listener(move |this, _, _, cx| {

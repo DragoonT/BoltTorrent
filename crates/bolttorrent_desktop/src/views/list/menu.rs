@@ -617,7 +617,7 @@ pub fn row_menu(t: &Torrent, kind: Kind) -> Vec<Entry> {
             if kind == Kind::Air {
                 L("Remove from Air…", "Убрать из Эфира…")
             } else {
-                L("Remove or delete…", "Убрать или удалить…")
+                L("Remove…", "Убрать…")
             },
             glyph::DELETE,
             RowAct::Remove,
@@ -917,7 +917,7 @@ mod tests {
             !whole(&t).contains(&"Start super seeding".to_owned()),
             "super seeding waits for the download to finish"
         );
-        assert_eq!(got.last().unwrap(), "Remove or delete…");
+        assert_eq!(got.last().unwrap(), "Remove…");
         let queue = submenu(&t, RowAct::QueueMenu).unwrap();
         assert_eq!(
             labels(&queue),

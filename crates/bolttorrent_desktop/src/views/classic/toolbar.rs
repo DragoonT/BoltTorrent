@@ -258,8 +258,8 @@ impl ClassicView {
             ),
             Tool::Start => f(
                 "play",
-                L("Start", "Старт"),
-                L("Resume the selected torrents", "Запустить выбранные раздачи").to_owned(),
+                L("Resume", "Продолжить"),
+                L("Resume the selected torrents", "Продолжить выбранные раздачи").to_owned(),
                 can_start,
             ),
             Tool::Pause => f(
@@ -270,9 +270,9 @@ impl ClassicView {
             ),
             Tool::Remove => f(
                 "trash",
-                L("Remove", "Удалить"),
+                L("Remove…", "Убрать…"),
                 key(
-                    L("Remove the selected torrents", "Удалить выбранные раздачи"),
+                    L("Remove the selected torrents", "Убрать выбранные раздачи"),
                     "Del",
                 ),
                 any,

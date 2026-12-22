@@ -107,7 +107,7 @@ pub fn pause_in(m: &mut AppModel, paused: bool, cx: &mut Context<AppModel>) {
         } else {
             L(
                 "Couldn't resume the session",
-                "Не удалось возобновить сессию",
+                "Не удалось продолжить сессию",
             )
         };
         let task = m.act(what, call, cx);

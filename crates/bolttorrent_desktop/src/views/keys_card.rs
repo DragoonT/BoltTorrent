@@ -72,7 +72,7 @@ fn words(keys: &str, table: &[(&'static str, Vec<settings::KeyLine>)]) -> String
         "F2" => L("Rename", "Переименовать"),
         "Ctrl+Shift+U" => L("Announce now", "Обновить трекеры"),
         "Ctrl+Shift+C" => L("Copy the link", "Скопировать ссылку"),
-        "Ctrl+Alt+P" => L("Pause all", "Остановить все"),
+        "Ctrl+Alt+P" => L("Pause all", "Приостановить все"),
         "Ctrl+Alt+R" => L("Resume all", "Продолжить все"),
         "Alt+↑ / Alt+↓" => L("Up, down the queue", "Выше, ниже в очереди"),
         "Alt+Home / Alt+End" => L("First or last in the queue", "Первой или последней в очереди"),

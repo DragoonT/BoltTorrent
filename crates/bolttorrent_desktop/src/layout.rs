@@ -503,7 +503,7 @@ impl RowOpen {
     pub fn name(self) -> &'static str {
         match self {
             RowOpen::Details => L("Show the details", "Показать подробности"),
-            RowOpen::Toggle => L("Start or pause", "Запустить или поставить на паузу"),
+            RowOpen::Toggle => L("Pause or resume", "Пауза или продолжить"),
             RowOpen::Folder => L("Open the folder", "Открыть папку"),
             RowOpen::Play => L("Play in your player", "Смотреть в плеере"),
         }

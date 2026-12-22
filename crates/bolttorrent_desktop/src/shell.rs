@@ -79,7 +79,7 @@ fn title(task: Task) -> &'static str {
         Task::Search => L("Search torrents", "Поиск торрентов"),
         Task::Rss => L("RSS feeds", "Ленты RSS"),
         Task::PauseAll => L("Pause all", "Приостановить все"),
-        Task::ResumeAll => L("Resume all", "Возобновить все"),
+        Task::ResumeAll => L("Resume all", "Продолжить все"),
         Task::Quiet => L("Quiet mode", "Тихий режим"),
         Task::Quit => L("Quit", "Выход"),
     }

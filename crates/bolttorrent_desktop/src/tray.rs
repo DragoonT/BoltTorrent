@@ -577,7 +577,7 @@ fn entries(state: &MenuState, locked: bool) -> Vec<Entry> {
         item(Command::Add, L("Add torrent…", "Добавить торрент…")),
         Entry::Line,
         item_if(state.running, Command::PauseAll, L("Pause all", "Приостановить все")),
-        item_if(state.paused, Command::ResumeAll, L("Resume all", "Возобновить все")),
+        item_if(state.paused, Command::ResumeAll, L("Resume all", "Продолжить все")),
         // Not «Тихо»: alone in a menu of the taskbar that reads as no sounds.
         Entry::Check(Command::Quiet, L("Quiet mode", "Тихий режим").to_owned(), state.quiet),
         Entry::Line,
@@ -774,7 +774,7 @@ mod tests {
                 "Мини-окно",
                 "Добавить торрент…",
                 "Приостановить все",
-                "Возобновить все",
+                "Продолжить все",
                 "Тихий режим",
                 "Выход"
             ]
@@ -787,7 +787,7 @@ mod tests {
         );
     }
 
-    /// «Приостановить все» with nothing running, «Возобновить все» with nothing paused: greyed.
+    /// «Приостановить все» with nothing running, «Продолжить все» with nothing paused: greyed.
     #[test]
     fn a_command_with_nothing_to_do_is_greyed() {
         let live = |s: &Snapshot| {

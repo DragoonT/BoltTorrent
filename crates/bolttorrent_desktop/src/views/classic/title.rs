@@ -321,7 +321,7 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
             item(L("Quit", "Выход"), "power", Quit),
         ],
         Menu::Edit => vec![
-            item_if(L("Start", "Старт"), "play", StartSelected, n.can_start),
+            item_if(L("Resume", "Продолжить"), "play", StartSelected, n.can_start),
             item_if(L("Pause", "Пауза"), "pause", PauseSelected, n.can_pause),
             item_if(
                 t.map_or(L("Force start", "Запустить вне очереди"), force_label),
@@ -329,12 +329,12 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
                 ForceStart,
                 any && t.is_none_or(can_force),
             ),
-            item_if(L("Remove…", "Удалить…"), "trash", RemoveSelected, n.can_remove),
+            item_if(L("Remove…", "Убрать…"), "trash", RemoveSelected, n.can_remove),
             // Ctrl+Z: what left the list a moment ago comes back whole.
             item_if(L("Bring back the removed", "Вернуть убранное"), "undo-2", BringBack, n.gone),
             Line::Sep,
-            item(L("Start all", "Запустить все"), "circle-play", ResumeAll),
-            item(L("Pause all", "Пауза для всех"), "hand", PauseAll),
+            item(L("Resume all", "Продолжить все"), "circle-play", ResumeAll),
+            item(L("Pause all", "Приостановить все"), "hand", PauseAll),
             check(
                 L("Pause the session", "Приостановить сессию"),
                 n.session_paused,

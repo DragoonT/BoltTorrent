@@ -873,16 +873,16 @@ impl PaletteView {
             Lang::Ru => format!("Что починить: {}", super::fixes::count_text(fixes_n)),
         };
         let pause_all = match m.scope() {
-            None => L("Pause all", "Поставить всё на паузу").to_owned(),
+            None => L("Pause all", "Приостановить все").to_owned(),
             Some(k) => format!(
                 "{}: {}",
-                L("Pause all", "Поставить всё на паузу"),
+                L("Pause all", "Приостановить все"),
                 m.kind_name(k)
             ),
         };
         let resume_all = match m.scope() {
-            None => L("Resume all", "Возобновить всё").to_owned(),
-            Some(k) => format!("{}: {}", L("Resume all", "Возобновить всё"), m.kind_name(k)),
+            None => L("Resume all", "Продолжить все").to_owned(),
+            Some(k) => format!("{}: {}", L("Resume all", "Продолжить все"), m.kind_name(k)),
         };
         // A tab a network has its key; what the tiles tell of has none.
         let net_key = |t: TabId| if tabs.merged { None } else { key_of(t) };
@@ -1204,14 +1204,14 @@ impl PaletteView {
             (
                 "pause",
                 &pause_all,
-                "pause stop all пауза все",
+                "pause stop all пауза поставить на паузу всё остановить",
                 Some("Ctrl+Alt+P"),
                 PaletteAction::PauseAll(m.scope()),
             ),
             (
                 "play",
                 &resume_all,
-                "resume start all продолжить возобновить",
+                "resume start all продолжить возобновить запустить всё",
                 Some("Ctrl+Alt+R"),
                 PaletteAction::ResumeAll(m.scope()),
             ),
