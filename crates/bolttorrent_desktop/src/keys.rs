@@ -81,6 +81,7 @@ mod mac {
         match stroke {
             // The key that removes is the one over Return, ⌫.
             "delete" => "backspace".to_owned(),
+            "shift-delete" => "shift-backspace".to_owned(),
             s => s.replacen("ctrl-", "cmd-", 1),
         }
     }
@@ -89,7 +90,7 @@ mod mac {
     static CHORD: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(concat!(
             r"(?P<mods>(?:(?:Ctrl|Alt|Shift)\+)+)",
-            r"(?P<key>Enter|Home|End|Space|Tab|F\d{1,2}|[A-Z]\b|\d|[↑↓←→,])",
+            r"(?P<key>Enter|Home|End|Space|Tab|Del|F\d{1,2}|[A-Z]\b|\d|[↑↓←→,])",
             r"|\bDel\b",
         ))
         .expect("the shortcuts' pattern")
@@ -114,6 +115,7 @@ mod mac {
                 }
                 out.push_str(match &c["key"] {
                     "Enter" => "↩",
+                    "Del" => "⌫",
                     k => k,
                 });
                 Cow::Owned(out)
@@ -140,6 +142,7 @@ mod tests {
             ("ctrl-shift-q", "cmd-shift-d"),
             ("alt-enter", "alt-enter"),
             ("delete", "backspace"),
+            ("shift-delete", "shift-backspace"),
             ("home", "cmd-up"),
             ("shift-home", "shift-home"),
             ("f2", "f2"),
@@ -162,6 +165,7 @@ mod tests {
             ("Тихо (Ctrl+Shift+Q)", "Тихо (⇧⌘D)"),
             ("Ctrl+H складывает их в одну строку", "⇧⌘H складывает их в одну строку"),
             ("Off: Del takes torrents off the list", "Off: ⌫ takes torrents off the list"),
+            ("Shift+Del", "⇧⌫"),
             ("The End of it", "The End of it"),
         ] {
             assert_eq!(mac::shown(text), want);

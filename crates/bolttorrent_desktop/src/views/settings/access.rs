@@ -261,6 +261,7 @@ pub fn key_groups() -> Vec<(&'static str, Vec<KeyLine>)> {
             vec![
                 (L("Space", "Пробел"), L("Pause or resume", "Пауза или продолжить")),
                 ("Del", L("Remove", "Убрать")),
+                ("Shift+Del", L("Classic: delete with the files", "Классика: удалить вместе с файлами")),
                 ("Ctrl+Z", L("Bring back what was just removed", "Вернуть только что убранное")),
                 ("Alt+Enter", L("Category, tags, limits", "Категория, метки, пределы")),
                 ("F2", L("Rename the torrent, or the file in focus", "Переименовать раздачу или файл в фокусе")),

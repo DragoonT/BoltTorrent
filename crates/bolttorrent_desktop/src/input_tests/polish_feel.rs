@@ -521,6 +521,7 @@ fn the_keys_at_hand_open_and_close_with_a_key(cx: &mut TestAppContext) {
         let has = |of: &[(String, Vec<Line>)], k: &str| of.iter().any(|(_, l)| l.iter().any(|x| x.keys == k));
         assert_eq!(has(&now, "Ctrl+H"), look == Look::Tablo);
         assert_eq!(has(&now, "Ctrl+J"), look == Look::Classic);
+        assert_eq!(has(&now, "Shift+Del"), look == Look::Classic);
         assert!(!has(&now, "Ctrl+Z"), "nothing to bring back");
         let hash = first_hash(&mut w);
         w.update_model(|m, cx| crate::views::list::actions::remove_now(m, vec![hash], cx));
