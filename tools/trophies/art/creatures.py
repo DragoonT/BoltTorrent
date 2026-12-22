@@ -260,183 +260,224 @@ def pelican(t):
         spark(t, 452, 128, 112, 32, parent=root, dur=40)
 
 
-@trophy("patience", fit=(1.0, (256, 478)))
+@trophy("patience", fit=(1.0, (256, 478)), acts=True)
 def snail(t):
-    """A nose from the finish at last, the pole knocks it back: into the shell, round like a top, and out again, slowly."""
-    ground(t, y=476, r=200, o=40)
+    """A pole grows up with its flag rolled; a snail comes crawling from very far away, touches it with its nose at last,
+    and the flag of the finish rolls out. Then it stands there, sleepy and content."""
     skin, shell = enamel("#f2b25e"), enamel("#9a5bd8")
-    touch, knock, land, still = 34, 40, 62, 108
-    gone = (lambda f: knock + 8 <= f < still + 2)           # all of it is in the shell
-    trail = t.layer("trail")
+    paces = (7, 22, 38, 55, 72)                             # when each pull of the crawl begins; the last one is over
+    touch = 84
+    yaw = add(come(t, (0, -22), (paces[1], -22), (paces[2], 4), (paces[3], -12), (touch, 12), (touch + 22, -4), (touch + 42, 0), (END, 0)), t.live(sway(14)))
+    turn_ = Glide([0, 8, 15, 22, 30, 38, 46, 55, 64, 73, 84, 95, 106, 116, 126, 141, 157, END], yaw, 126) if t.enters else beats(t)
+    size = come(t, (0, 0.0), (4, 0.0, "lin"), (8, 0.085), (paces[1], 0.18), (paces[2], 0.38), (paces[3], 0.68), (paces[4], 1), (END, 1))
+    ground(t, y=476, r=200, o=40) if not t.enters else None
+
+    def foot_at(k):
+        """Where on the way it is when it looks k as large as it will be: straight at us out of the distance."""
+        return 178 - 104 * (1 - k) + 12 * math.sin(TAU * k), 474 - 214 * (1 - k)
+    if t.enters:
+        shade = ground(t, 256, 476, 200, 40)
+        shade.tr["o"] = B(lambda f: 100 * smooth((size(f) - 0.4) / 0.6), 6)
+
+        def way(f):
+            """What it leaves behind it: narrow far away, wide near us."""
+            ks = [lerp(0.085, max(size(f), 0.086), (i / 7) ** 1.3) for i in range(8)]
+            side = [(foot_at(k)[0] - 118 * k, foot_at(k)[1] - 5 * k, 1 + 5.4 * k) for k in ks]
+            return join(spline(*[(x - w, y) for x, y, w in side], closed=False), spline(*[(x + w, y + 0.6 * w) for x, y, w in reversed(side)], closed=False))
+        far_trail = t.layer("way", o=K((0, 100), (paces[3], 100), (paces[4] - 2, 0), (END, 0)), ip=8, op=paces[4])
+        far_trail.fill(Morph(once(way), beats(t, (8, 74, 3), rest=60)), lin((60, 262), (60, 470), (0, "#bfe9ff", 0.1), (0.4, "#bfe9ff", 0.6), (1, "#ffffff", 0.9)))
+    trail = t.layer("trail", o=K((0, 0), (paces[3], 0), (paces[4] + 6, 100), (END, 100)) if t.enters else 100)
     trail.stroke(spline((34, 468), (130, 472), (240, 469), closed=False), lin((34, 0), (240, 0), (0, "#bfe9ff", 0), (0.5, "#bfe9ff", 0.7), (1, "#ffffff", 0.9)), 9)
 
-    # ---- the flag it has been going to for a month; the pole gives, and flips back
-    twang = keyed((0, 0), (touch, 0, "out"), (knock - 1, 3.4, "in"), (knock + 2, -5), (knock + 7, 3), (knock + 12, -3), (knock + 18, 2), (knock + 25, -1), (knock + 34, 0), (END, 0))
-    flap = (lambda f: 1 + 1.3 * during(f, touch, knock + 40, 12))
-    fl = t.layer("flag", pivot=(456, 474), r=B(twang, 2))
-    fl.stroke(poly((456, 74), (456, 472), closed=False), SILVER.dark, 21)
-    fl.stroke(poly((456, 74), (456, 472), closed=False), lin((449, 0), (463, 0), *SILVER.fill[:6]), 9)
+    # ---- the flag it has been going to for a month
+    twang = come(t, (0, 0), (touch - 2, 0, "out"), (touch + 3, 3.2, "in"), (touch + 8, -3.4), (touch + 15, 2.4), (touch + 23, -1.6), (touch + 32, 0.8), (touch + 42, 0), (END, 0))
+    grown = come(t, (0, 416, "out"), (12, -14), (19, 6), (26, 0), (END, 0))
+    out = come(t, (0, 0.0), (touch + 1, 0.0, "in"), (touch + 9, 0.55, "lin"), (touch + 16, 1), (END, 1))
+    flap = (lambda f: 1 + 1.5 * during(f, touch + 8, touch + 62, 22)) if t.enters else (lambda f: 1.0)
+    fl = t.layer("flag", pivot=(456, 474), r=B(twang, beats(t, (touch - 2, touch + 42, 3), rest=60)))
+    fl.clip(rrect(300, -30, 210, 508, 5))
+    fl = fl.group(d=B(lambda f: (0, grown(f)), beats(t, (0, 26, 2), rest=60)))
+    fl.stroke(poly((456, 74), (456, 510), closed=False), SILVER.dark, 21)
+    fl.stroke(poly((456, 74), (456, 510), closed=False), lin((449, 0), (463, 0), *SILVER.fill[:6]), 9)
     part(fl, ell(456, 66, 12), GOLD, w=4, edge=0.1, hi=0, lo=0)
+    waves = beats(t, (0, touch, 60), (touch, 150, 3), rest=7)
+    length = (lambda f: 122 * cos(12 + 1.2 * yaw(f)) / cos(12))
 
     def cell(u0, u1, v0, v1):
         def at(f):
             def q(u, v):
+                u = min(u, out(f))
                 k = flap(f) * u
-                return (449 - 122 * u + 5 * k * v * math.sin(TAU * 3 * f / END + 1), 88 + 98 * v + 8 * k * math.sin(TAU * (3 * f / END + u * 0.9)))
+                return (449 - length(f) * u + 5 * k * v * math.sin(TAU * 3 * f / END + 1), 88 + 98 * v + 8 * k * math.sin(TAU * (3 * f / END + u * 0.9)))
             us = [lerp(u0, u1, i / 2) for i in range(3)]
-            return whole(join(spline(*[q(u, v0) for u in us], closed=False), spline(*[q(u, v1) for u in reversed(us)], closed=False)))
-        return Morph(at, 5)
+            return join(spline(*[q(u, v0) for u in us], closed=False), spline(*[q(u, v1) for u in reversed(us)], closed=False))
+        return Morph(once(at), waves)
     cloth = cell(0, 1, 0, 1)
-    fl.stroke(cloth, "#1d2236", 15)
-    fl.fill(cloth, "#ffffff")
+    fl.paint(cloth, ("#1d2236", 100, 15), "#ffffff")
     for i in range(4):
         for j in range(3):
             if (i + j) % 2 == 0:
                 fl.fill(cell(i / 4, (i + 1) / 4, j / 3, (j + 1) / 3), "#262c45")
     fl.fill(cloth, lin((449, 90), (330, 190), (0, "#ffffff", 0.3), (0.5, "#1d2236", 0), (1, "#1d2236", 0.35)))
+    if t.enters:
+        # What is still rolled up.
+        thick = (lambda f: 13 * math.sqrt(max(0.0, 1 - out(f))))
+        roll_ = fl.group(pivot=(449, 137), d=B(lambda f: (-122 * out(f) - thick(f) * 0.7, 0), beats(t, (touch, touch + 18, 2), rest=60)), s=B(lambda f: (100 * thick(f) / 13, 100), beats(t, (touch, touch + 18, 2), rest=60)))
+        r = rrect(436, 84, 26, 106, 9)
+        roll_.stroke(r, "#1d2236", 11)
+        roll_.fill(r, lin((436, 0), (462, 0), "#c9d3ea", "#ffffff", "#8b97bb"))
+        for y in (102, 137, 172):
+            roll_.fill(rrect(436, y - 9, 26, 17, 3), "#262c45")
 
-    # ---- the body: 0 all in the shell, 1 at rest, 2 stretched to the pole
-    far = keyed((0, 1), (8, 1), (17, 0.86), (touch, 1.94), (knock - 1, 2.04), (knock + 1, 1.75, "in"), (knock + 8, 0), (132, 0), (144, 0.62), (155, 1.13), (166, 0.97), (174, 1), (END, 1))
+    # ---- the body: 1 at rest, 2 stretched to the pole; at every pull it goes long and then short
+    if t.enters:
+        keys = [(0, 1.0)]
+        for a, b in zip(paces, paces[1:]):
+            keys += [(a, 0.86), (lerp(a, b, 0.5), 1.42)]
+        far = keyed(*[(round(f), v) for f, v in keys], (paces[4], 0.88), (touch, 2.0, "out"), (touch + 5, 1.86), (touch + 20, 1.2), (touch + 34, 0.95), (touch + 46, 1), (END, 1))
+    else:
+        far = (lambda f: 1.0)
     ripple = (lambda f: math.sin(TAU * 2 * f / END))
+    nap = ((lambda f: during(f, 88, 158, 26)) if not t.enters else (lambda f: 0.0))         # it nearly falls asleep
 
-    def between(f, hid, rest, out):
+    def between(f, short, rest, long):
         e = far(f)
-        a, b, k = (hid, rest, e) if e < 1 else (rest, out, e - 1)
+        a, b, k = (short, rest, clamp((e - 0.7) / 0.3)) if e < 1 else (rest, long, e - 1)
         return tuple(lerp(u, v, k) for u, v in zip(a, b))
 
     @once
     def head_at(f):
-        x, y = between(f, (212, 392), (358, 340), (402, 330))
-        return x + 3 * ripple(f) * min(1, far(f)), y + 26 * math.sin(math.pi * clamp(far(f))) * (1 if f > still else 0)
+        x, y = between(f, (338, 350), (358, 340), (402, 330))
+        return x + 3 * ripple(f), y + 5 * nap(f)
 
     def foot(f):
-        tail, front, low, high = between(f, (150, 212, 428, 14), (50, 338, 467, 40), (74, 356, 467, 34))
-        l, low = front - tail, lerp(428, 467, clamp(far(f) * 2.4))
-        return whole(spline((tail, low, 0), (tail + 0.2 * l, low - 0.55 * high), (tail + 0.45 * l, low - high), (tail + 0.7 * l, low - high), (tail + 0.93 * l, low - 0.72 * high),
-                            (front, low - 0.25 * high), (front - 10, low, 0), (tail + 0.5 * l, low)))
+        tail, front, high = between(f, (66, 326, 46), (50, 338, 40), (74, 356, 34))
+        l, low = front - tail, 467
+        return spline((tail, low, 0), (tail + 0.2 * l, low - 0.55 * high), (tail + 0.45 * l, low - high), (tail + 0.7 * l, low - high), (tail + 0.93 * l, low - 0.72 * high),
+                      (front, low - 0.25 * high), (front - 10, low, 0), (tail + 0.5 * l, low))
 
     def neck(f):
-        h, e = head_at(f), clamp(far(f))
-        a, b = between(f, (190, 420), (232, 440), (238, 444)), between(f, (200, 414), (306, 428), (322, 420))
-        return whole(tube((a, b, (lerp(b[0], h[0], 0.62) + 4 * e, lerp(b[1], h[1], 0.5)), h), lambda u: lerp(20, 34, min(1, u * 2.2)) * lerp(0.5, 1, e), 5, ends=(0.3, 0.6)))
-    pace = Pace((0, 6), (8, 3), (knock - 1, 1), (knock + 9, 40), (131, 2), (160, 4))
-    b = t.layer("body", o=B(lambda f: 0 if gone(f) else 100, 1))
-    head = Morph(lambda f: whole(ell(*head_at(f), 47, 43)), pace)
+        h = head_at(f)
+        a, b = between(f, (228, 440), (232, 440), (238, 444)), between(f, (296, 430), (306, 428), (322, 420))
+        return tube((a, b, (lerp(b[0], h[0], 0.62) + 4, lerp(b[1], h[1], 0.5)), h), lambda u: lerp(20, 34, min(1, u * 2.2)), 5, ends=(0.3, 0.6))
+    pace = beats(t, (7, touch + 46, 4), rest=15)
+    root = t.null("snail", pivot=(178, 474), d=B(lambda f: (foot_at(size(f))[0] - 178, foot_at(size(f))[1] - 474), beats(t, (4, 74, 2), rest=60)), s=B(lambda f: (100 * size(f),) * 2, beats(t, (4, 74, 2), rest=60))) if t.enters else None
+    here = dict(ip=4) if t.enters else {}
+    b = t.layer("body", root, **here)
+    head = Morph(lambda f: ell(*head_at(f), 47, 43), pace)
     shapes = [Morph(once(foot), pace), Morph(once(neck), pace), head]
-    slot = t.layer("stalks", o=B(lambda f: 0 if gone(f) else 100, 1))
+    slot = t.layer("stalks", root, **here)
 
-    # ---- the eyes on their stalks, each with a will of its own
-    peep = (keyed((0, 0), (still + 3, 0), (still + 11, 1), (END, 1)), keyed((0, 0), (still + 14, 0), (still + 21, 1), (END, 1)))
-    stare = (lambda f: 0.32 * during(f, knock - 1, knock + 12, 3) + 0.12 * during(f, touch - 12, knock, 8))
+    # ---- the eyes on their stalks, each with a will of its own; one stands nearer to us than the other
+    look_yaw = add(yaw, lambda f: 0.0)
+    stare = (lambda f: 0.20 * during(f, touch - 1, touch + 24, 5)) if t.enters else (lambda f: 0.0)
     rest = ((-22, -112), (38, -116))
     ahead = ((-4, -100), (30, -112))
 
     def eye_at(i):
         def at(f):
-            e, h = far(f), head_at(max(0.0, f - 2) if 3 < f < still else f)
-            if f > still and e < 1:
-                h = (358, 340)                             # the eyes go first, the head comes after them
-            k = clamp(e - 1)
+            h, k = head_at(max(0.0, f - 3) if t.enters and f < 150 else f), clamp(far(f) - 1)
             on = tuple(h[j] + lerp(rest[i][j], ahead[i][j], k) for j in (0, 1))
-            on = (on[0] + 5 * math.sin(TAU * (2 * f / END + i * 0.35)) - (5 * math.sin(TAU * i * 0.35)), on[1])
-            if f <= knock + 1:
-                return on
-            hid = (226, 372)
-            if f < still:
-                return tuple(lerp(hid[j], on[j], clamp(e / 1.7) ** 1.4) for j in (0, 1))
-            out = ((338, 318), (346, 398))[i]
-            p, s = peep[i](f), smooth(e / 0.95)
-            return tuple(lerp(lerp(hid[j], out[j], p), on[j], s) for j in (0, 1))
+            z = (20, -20)[i]
+            return on[0] + 5 * math.sin(TAU * (2 * f / END + i * 0.35)) - 5 * math.sin(TAU * i * 0.35) + (z + 14) * sin(look_yaw(f)), on[1] + (4 + 5 * i) * nap(f) + 2.2 * math.sin(TAU * (f / END + 0.2 + 0.3 * i)) - 2.2 * math.sin(TAU * (0.2 + 0.3 * i))
         return once(at)
-    quick = Pace((0, 6), (8, 3), (knock - 1, 1), (knock + 10, 40), (still + 2, 2), (160, 4))
+    quick = beats(t, (7, touch + 46, 3), rest=9)
     for i in (0, 1):
         spot = eye_at(i)
 
         def stalk(f, i=i, spot=spot):
-            h, e, s = head_at(f), spot(f), clamp(far(f))
-            foot_ = (h[0] + (-20, 18)[i] * s, h[1] - 24 * s)
-            bend = (-12, 9)[i] * s
-            return whole(spline(foot_, (lerp(foot_[0], e[0], 0.5) + bend, lerp(foot_[1], e[1], 0.55)), e, closed=False))
+            h, e = head_at(f), spot(f)
+            foot_ = (h[0] + (-20, 18)[i] + (20, -20)[i] * 0.5 * sin(look_yaw(f)), h[1] - 24)
+            return spline(foot_, (lerp(foot_[0], e[0], 0.5) + (-12, 9)[i], lerp(foot_[1], e[1], 0.55)), e, closed=False)
         q = Morph(once(stalk), quick)
-        slot.stroke(q, skin.dark, 29)
-        slot.stroke(q, lin((310, 320), (380, 210), *skin.fill), 14)
+        slot.paint(q, (skin.dark, 100, 29), (lin((310, 320), (380, 210), *skin.fill), 100, 14))
         g = slot.group(d=B(spot, quick))
-        ball = g.group(s=B(lambda f: (100 * (1 + stare(f)),) * 2, 2))
+        ball = g.group(s=B(lambda f: (100 * (1 + stare(f)),) * 2, beats(t, (touch - 2, touch + 25, 4), rest=60)))
         ball.stroke(ell(0, 0, 25), "#8a4f1a", 12)
         ball.fill(ell(0, 0, 25), rad((-7, -9), 38, "#ffffff", "#ffffff", "#ccd6ea"))
 
         def look(f, i=i):
-            x, y = 6, 2
-            w = during(f, still + 8, 132, 5)
-            x, y = lerp(x, 9 * math.sin((f - still - 8) * 0.30), w), lerp(y, 1, w)
-            k = during(f, 12, knock, 8)
-            return lerp(x, 10, k), lerp(y, 3, k)
-        pup = ball.group(d=B(look, 3), s=B(lambda f: (100 * (1 - 0.45 * during(f, knock - 1, knock + 14, 3) + 0.10 * during(f, 14, knock - 1, 6)),) * 2, 2))
+            x, y = 6 + 9 * sin(look_yaw(f)), 2 + 3 * nap(f)
+            k = during(f, 10, touch + 6, 8) if t.enters else 0
+            up = during(f, touch + 6, touch + 50, 10) if t.enters else 0            # it looks up at what it has done
+            return lerp(lerp(x, 10, k), 4, up), lerp(lerp(y, 0, k), -9, up)
+        pup = ball.group(d=B(look, quick), s=B(lambda f: (100 * (1 - 0.8 * stare(f)),) * 2, beats(t, (touch - 2, touch + 25, 4), rest=60)))
         pup.fill(ell(0, 0, 13, 14.5), "#1d1426")
         pup.fill(ell(-4, -6, 5), "#ffffff")
         pup.fill(ell(4, 6, 2.2), "#ffffff", o=80)
         # Sleepy and patient, one lid after the other.
-        lid(ball, 0, 0, 26, lambda f, i=i: 0.24 * (1 - during(f, 6, 156, 12)) + 0.70 * max(during(f, 2 + 3 * i, 11 + 3 * i, 4) if f < 20 else 0, during(f, 158 + 4 * i, 170 + 4 * i, 5), during(f, still + 25, still + 32, 3)),
-            skin.fill[1], "#8a4f1a", tilt=(-9, 9)[i])
+        if t.enters:
+            drop_ = (lambda f, i=i: 0.24 * (1 - during(f, touch - 14, 152, 12)) + 0.70 * max(during(f, paces[3] - 2 + 3 * i, paces[3] + 9 + 3 * i, 4), during(f, 124 + 3 * i, 136 + 3 * i, 5)))
+        else:
+            drop_ = (lambda f, i=i: 0.24 + 0.70 * during(f, 34 + 4 * i, 47 + 4 * i, 5) + 0.42 * nap(f) + 0.28 * during(f, 112 + 5 * i, 132 + 5 * i, 8) - 0.14 * during(f, 156, 176, 8))
+        lid(ball, 0, 0, 26, drop_, skin.fill[1], "#8a4f1a", tilt=(-9, 9)[i], step=beats(t, (paces[3] - 2, paces[3] + 13, 2), (touch - 14, touch, 3), (122, 154, 2), rest=30) if t.enters else 3)
     for p in shapes:
         b.stroke(p, skin.dark, 17)
     for p in shapes:
         b.fill(p, lin((120, 290), (340, 470), *skin.fill))
-    b.stroke(Morph(lambda f: whole(arc(*head_at(f), 37, 33, 190, 280, 3)), pace), skin.hi, 6, o=80)
-    face = t.layer("face", pivot=(0, 0), d=B(head_at, pace), s=B(lambda f: (100 * clamp(far(f), 0.3, 1),) * 2, pace))
-    face.stroke(spline((2, 12), (17, 23), (33, 10), closed=False), skin.dark, 7, o=B(lambda f: 0 if touch + 2 <= f < still + 2 else 100, 1))
-    oh = face.group(o=B(lambda f: 100 if touch + 2 <= f < knock + 8 else 0, 1))
-    oh.stroke(ell(20, 16, 7, 9), skin.dark, 6)
-    oh.fill(ell(20, 16, 7, 9), "#6a2a1a")
-    face.fill(ell(-14, 10, 13, 8), "#ff8f6a", o=B(lambda f: 0 if gone(f) else 75, 1))
+    b.stroke(Morph(lambda f: arc(*head_at(f), 37, 33, 190, 280, 3), pace), skin.hi, 6, o=80)
+    # Its face slides over the round of its head.
+    face = t.layer("face", root, pivot=(0, 0), d=B(lambda f: (head_at(f)[0] + 34 * sin(look_yaw(f)), head_at(f)[1]), quick), **here)
+    if t.enters:
+        ooh = (lambda f: touch - 3 <= f < touch + 12)
+        face.stroke(spline((2, 12), (17, 23), (33, 10), closed=False), skin.dark, 7, o=B(lambda f: 0 if ooh(f) else 100, 1))
+        oh = face.group(o=B(lambda f: 100 if ooh(f) else 0, 1))
+        oh.stroke(ell(20, 16, 7, 9), skin.dark, 6)
+        oh.fill(ell(20, 16, 7, 9), "#6a2a1a")
+    else:
+        face.stroke(spline((2, 12), (17, 23), (33, 10), closed=False), skin.dark, 7)
+    face.fill(ell(-14, 10, 13, 8), "#ff8f6a", o=75)
 
-    # ---- the shell
+    # ---- the shell: a thick wheel, whose coil winds up towards us
     c = (178, 300)
-    way = keyed((0, 0), (knock + 4, 0, "out"), (land, -8), (84, 6), (99, -3), (still, 0), (END, 0))
-    sink = (lambda f: 30 * (1 - smooth(far(f) * 1.5)))
-    hop_ = keyed((0, 0), (knock + 7, 0, "out"), (knock + 14, -78, "in"), (land, 0, "out"), (land + 5, -14, "in"), (land + 9, 0), (END, 0))
-    spun = keyed((0, 0), (knock + 8, 0, "lin"), (land + 14, 560, "out"), (still, 1080), (END, 1080))
-    amp = keyed((0, 0), (land, 0), (land + 10, 3), (86, 5), (99, 10), (still, 5), (still + 9, 0), (END, 0))
-    tilt = (lambda f: 2.2 * math.sin(TAU * 2 * f / END) * calm(f) * (1 - during(f, knock, 160, 10)) + amp(f) * math.sin((f - land) * 0.46) - 6 * during(f, knock + 2, land, 6)
-            - 7 * during(f, 20, knock + 2, 10) + 3.4 * math.sin((f - 132) * 0.5) * during(f, 132, 158, 6) + 2.5 * settle(f, still + 11, 1, 9, 0.2) * (1 if f < 132 else 0))
-    sh = pose(t, "shell", None, (178, 432), d=lambda f: (way(f) + 5 * during(f, 20, knock + 2, 10), sink(f) + hop_(f)), r=tilt,
-              squash=lambda f: 0.13 * settle(f, land, 1, 15, 0.13) * (1 if f < 100 else 0) + 0.04 * settle(f, 157, 1, 12, 0.16) * calm(f) - 0.05 * during(f, knock + 4, land, 5), step=2)
-    sl = t.layer("shell", sh)
+    pull = (lambda f: 24 * (far(f) - far(max(f - 4, 0)))) if t.enters else (lambda f: 0.0)
+    rocks = t.live(sway(1.9))
+    sh = pose(t, "shell", root, (178, 432), d=lambda f: (7 * clamp(far(f) - 1), -2.4 * abs(far(f) - 1)), r=lambda f: rocks(f) - pull(f) + 1.0 * math.sin(TAU * 2 * f / END), step=beats(t, (4, touch + 46, 3), rest=9))
+    sl = t.layer("shell", sh, **here)
     disc = spline((178, 168), (268, 194), (310, 286), (286, 384), (204, 430), (110, 412), (54, 334), (62, 238), (112, 184))
-    turning = Pace((0, 40), (knock + 7, 1), (land + 24, 2), (still + 1, 40))
-    cos, sin = (lambda f: math.cos(math.radians(spun(f)))), (lambda f: math.sin(math.radians(spun(f))))
-    rim = Morph(once(lambda f: whole(disc.scale(math.hypot(cos(f), 0.70 * sin(f)), 1, c))), turning)
-    sl.stroke(rim, shell.dark, 17)
-    sl.fill(rim, lin((80, 180), (270, 420), *shell.fill))
-    # The keel of the shell, seen when it stands edge on.
-    keel = sl.group(o=B(lambda f: 100 * smooth((abs(sin(f)) - 0.2) / 0.3), turning))
-    for r_, o_, w_ in ((122, 0, 15), (112, 34, 7), (112, -34, 7)):
-        line = Morph(lambda f, r_=r_, o_=o_: whole(ell(c[0] + o_ * sin(f), c[1], max(4, r_ * abs(cos(f))), r_)), turning)
-        keel.stroke(line, "#ffb52e" if o_ == 0 else shell.dark, w_, o=100 if o_ == 0 else 55)
-    side = sl.group(pivot=c, d=B(lambda f: (62 * sin(f) * (1 if cos(f) >= 0 else -1), 0), turning), s=B(lambda f: (100 * (max(0.05, abs(cos(f))) * (1 if cos(f) >= 0 else -1)), 100), turning),
-                    o=B(lambda f: 100 if abs(cos(f)) > 0.12 else 0, 1))
+    sl.stroke(disc, shell.dark, 17)
+    sl.fill(disc, lin((80, 180), (270, 420), shell.fill[1], shell.fill[2], shell.dark))
+    # Its near side: more of the edge is seen on the left when it turns to the right, and the other way round.
+    plate = sl.group(pivot=c, d=B(lambda f: (54 * sin(yaw(f)), 0), turn_), s=B(lambda f: (100 * cos(yaw(f)), 100), turn_))
+    near = disc.scale(0.925, None, c)
+    plate.stroke(near, shell.dark, 7, o=60)
+    plate.fill(near, lin((80, 180), (270, 420), *shell.fill))
+    plate.stroke(near.inset(4), lin((80, 180), (270, 420), (0, shell.hi, 0.9), (0.45, shell.hi, 0)), 5)
+    for i in range(9):
+        a, r = 0.2 + i * 0.72, 109 - i * 1.5
+        plate.fill(ell(c[0] + r * math.cos(a), c[1] + r * math.sin(a) * 0.98, 6.4), "#e6c9ff", o=75)
+
+    def rises(r):
+        """How far off the wheel the coil stands, by its distance from the middle."""
+        return 54 + 46 * (1 - r / 100)
 
     def coil(r0, r1, turns, a0):
-        n = 26
-        return spline(*[(c[0] + lerp(r0, r1, i / n) * math.cos(a0 + TAU * turns * i / n) * 1.02, c[1] + lerp(r0, r1, i / n) * math.sin(a0 + TAU * turns * i / n)) for i in range(n + 1)], closed=False)
-    track = coil(104, 14, 2.1, 0.75)
-    side.stroke(track, lin((68, 214), (226, 383), "#95ebff", "#ca77ff", "#5729bf"), 39)
-    side.stroke(track, shell.dark, 17)
-    side.stroke(track, lin((70, 190), (290, 410), "#ffd66b", "#ffb52e", "#e07a1c"), 8)
-    side.stroke(track, "#fffbd9", 7, trim=(K((118, 0), (172, 100)), K((110, 0), (162, 100))))
-    jewel(side, *c, 16, "#6bddfa")
-    for i in range(9):
-        a, r = 0.2 + i * 0.72, 112 - i * 1.5
-        side.fill(ell(c[0] + r * math.cos(a), c[1] + r * math.sin(a) * 0.98, 7), "#e6c9ff", o=75)
-    sl.fill(ell(130, 222, 46, 24, -34), rad((130, 222), 46, (0, "#ffffff", 0.75), (1, "#ffffff", 0)))
-    sl.stroke(rim, shell.dark, 7)
+        n = 24
 
-    dust(t, None, 178, 470, land, 1.1)
-    for x0, t0, s in ((150, 76, -1), (206, 90, 1)):
-        dust(t, None, x0, 472, t0, 0.62, s, dur=22)
-    burst(t, None, (420, 306), 6, knock, stars(15), power=130, up=0.35, spread_=230, dur=24, fall=0.9, seed=11, stagger=0.5, lead=-120)
-    spark(t, 110, 226, 6, 40, dur=30)
-    spark(t, 456, 66, 146, 40, dur=32)
+        def at(f):
+            out_ = []
+            for i in range(n + 1):
+                r, a = lerp(r0, r1, i / n), a0 + TAU * turns * i / n
+                out_.append((c[0] + r * math.cos(a) * 1.02 * cos(yaw(f)) + rises(r) * sin(yaw(f)), c[1] + r * math.sin(a)))
+            return spline(*out_, closed=False)
+        return Morph(once(at), turn_)
+    track = coil(98, 14, 2.1, 0.75)
+    sl.paint(track, (lin((68, 214), (226, 383), "#95ebff", "#ca77ff", "#5729bf"), 100, 37), (shell.dark, 100, 17), (lin((70, 190), (290, 410), "#ffd66b", "#ffb52e", "#e07a1c"), 100, 8))
+    a, b_ = ((touch + 14, 0), (touch + 58, 100)) if t.enters else ((12, 0), (84, 100))
+    sl.stroke(track, "#fffbd9", 7, trim=(K((a[0] + 9, 0), (b_[0] + 10, 100)), K(a, b_)))
+    gem_ = sl.group(d=B(lambda f: (rises(0) * sin(yaw(f)), 0), turn_))
+    jewel(gem_, *c, 16, "#6bddfa")
+    sl.fill(ell(130, 222, 46, 24, -34), rad((130, 222), 46, (0, "#ffffff", 0.75), (1, "#ffffff", 0)))
+    sl.stroke(disc, shell.dark, 7)
+
+    if t.enters:
+        burst(t, None, (430, 322), 6, touch, stars(14), power=112, up=0.35, spread_=230, dur=24, fall=0.9, seed=11, stagger=0.5, lead=-120)
+        spark(t, 60, 262, 1, 40, dur=20)
+        spark(t, 456, 66, 14, 36, dur=22)
+        spark(t, 456, 66, touch + 20, 46, dur=32)
+    else:
+        spark(t, 110, 226, 20, 40, dur=40)
+        spark(t, 456, 66, 104, 40, dur=40)
 
 
 @trophy("faithful", fit=(0.97, (256, 490)))
