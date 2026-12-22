@@ -2245,9 +2245,8 @@ impl Shared {
         if self.shutdown.is_cancelled() {
             return;
         }
-        // Asked with the lock held: what was seen before waiting for it may be the adapter Air
-        // was bound to before the user chose another, and Air would start on the old one.
-        let probe = self.probe.probe();
+        // Before the adapter is asked about: `cut_off` may cancel the session in between, and an
+        // answer from before that would start Air again on an adapter that has just gone.
         let (current, cut) = {
             let v = self.view.lock();
             match (&v.link, &v.sessions.air) {
@@ -2257,7 +2256,9 @@ impl Shared {
                 _ => (None, false),
             }
         };
-        match (current, probe) {
+        // Asked with the lock held: what was seen before waiting for it may be the adapter Air
+        // was bound to before the user chose another, and Air would start on the old one.
+        match (current, self.probe.probe()) {
             (Some(cur), Ok(now)) if !cut && cur.same_for_air(&now, self.cfg.ipv6) => {
                 if cur != now
                     && let Link::Up { adapter, .. } = &mut self.view.lock().link
