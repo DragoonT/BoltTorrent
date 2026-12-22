@@ -104,6 +104,11 @@ fn web_precheck(s: &WebUiSettings) -> Option<String> {
 }
 
 impl WebPage {
+    /// The engine answered, one way or the other: the page has the rows it will have.
+    pub(super) fn settled(&self) -> bool {
+        self.view.is_some() || self.failed
+    }
+
     /// The section opens again: the boxes show the saved values again, without errors.
     pub(super) fn forget(&mut self) {
         self.synced.clear();

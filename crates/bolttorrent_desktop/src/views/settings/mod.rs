@@ -10,9 +10,8 @@
 //! settings (`set_app_settings`), the moment it changes, and the toast «Сохранено: … ·
 //! Отменить» at the bottom can take it back for 6 s (`saved`).
 //!
-//! The search finds rows: the pages listed in `row_search` are built in a search pass and only
-//! their rows that answer are shown, live, under the crumb of their section; the other pages are
-//! found by section. How to build a page: the documentation of `ui`.
+//! The search finds rows, the best first, and shows them live under the crumb of their section
+//! (`found`; what answers what: `ask`, `sayings`). How to build a page: the documentation of `ui`.
 //!
 //! One module per page or part of one: `general` (General), `appearance`, `layout`,
 //! `downloads` (+ `disk`, `watch_opts`, and the categories and watch folders in `privacy`),
@@ -24,6 +23,7 @@ mod access;
 mod advanced;
 mod alerts;
 mod appearance;
+mod ask;
 mod behaviour;
 mod category_rules;
 mod connections;
@@ -44,6 +44,7 @@ mod privacy;
 mod qb_import;
 mod read_cache;
 mod rotation;
+mod sayings;
 mod search;
 mod search_plugins;
 mod speed;
@@ -74,6 +75,8 @@ use gpui_kit::{
     point, prelude::FluentBuilder as _, px,
 };
 use serde::{Serialize, de::DeserializeOwned};
+
+use ask::Ask;
 
 use crate::{
     api::{
@@ -396,6 +399,12 @@ pub(crate) fn often_ids(s: SettingsSection, air: bool, look: Look) -> Vec<&'stat
     section_often(s, air, look).into_iter().map(|(id, _)| id).collect()
 }
 
+/// Each row that people call something else (`sayings`), with the first of those words.
+#[cfg(test)]
+pub(crate) fn said_rows() -> impl Iterator<Item = (&'static str, &'static str)> {
+    sayings::ids().map(|id| (id, sayings::of(id).split('|').next().unwrap_or_default()))
+}
+
 /// The rows of every page that say a word starting with `q`, by id.
 #[cfg(test)]
 pub(crate) fn rows_saying(
@@ -411,9 +420,9 @@ pub(crate) fn rows_saying(
     let p = theme::colors(cx);
     let mut out = Vec::new();
     for s in menu_order().filter(|s| row_search(*s)) {
-        ui::search_begin(q);
+        ui::search_begin();
         let _ = view.page(s, &app, &snap, &p, window, cx);
-        out.extend(ui::search_ids());
+        out.extend(ui::search_end().iter().flat_map(|f| f.saying(q)));
         assert!(!section_desc(s).to_lowercase().contains(q), "{s:?}: the line under its name");
     }
     out
@@ -532,6 +541,8 @@ pub(crate) fn section_svg(s: SettingsSection) -> &'static str {
 }
 
 pub use alerts::{ALERTS_KEYWORDS, RSS_KEYWORDS};
+#[allow(unused_imports)] // the palette's (Ctrl+P), when it takes it
+pub use found::find_pages;
 
 fn section_desc(s: SettingsSection) -> &'static str {
     match s {
@@ -732,12 +743,14 @@ fn nav_height() -> f32 {
     head + caption_room + nav_item_h() * rows as f32 + gaps + 10. + footer + 2.
 }
 
-/// Whether a section answers the search `q` (lowercase; empty: every one).
-fn section_matches(s: SettingsSection, q: &str) -> bool {
-    q.is_empty()
-        || s.label().to_lowercase().contains(q)
-        || section_desc(s).to_lowercase().contains(q)
-        || section_keywords(s).to_lowercase().contains(q)
+/// How well the page of `s` itself answers `ask`: by its name, its words, the line under it.
+fn section_score(s: SettingsSection, ask: &Ask) -> Option<u16> {
+    ask.score(&ask::Said {
+        title: s.label(),
+        keywords: section_keywords(s),
+        hint: section_desc(s),
+        ..Default::default()
+    })
 }
 
 pub struct SettingsView {
@@ -793,13 +806,13 @@ pub struct SettingsView {
     /// Last section change was keyboard Up/Down.
     nav_kbd: bool,
     /// The search that led to the open section (a result, a section of the menu or Enter
-    /// pressed during a search): its rows are marked, and the first one is brought into view
-    /// once it has been laid out (`find_at` is where it was drawn last).
-    find_q: String,
-    /// While searching: the section of the first result (Enter opens it).
-    first_found: Option<SettingsSection>,
-    find_pending: bool,
-    find_at: std::rc::Rc<std::cell::Cell<Option<gpui_kit::Bounds<gpui_kit::Pixels>>>>,
+    /// pressed during a search): its words are marked there.
+    find_ask: Rc<Ask>,
+    /// While searching: what it was read as, and the pages found with their best row, the best
+    /// first (Enter opens it).
+    found: found::Answer,
+    /// The row to bring into sight once the page it is on is open.
+    jump_next: Option<SharedString>,
     /// The change saved last, for the toast «Сохранено · Отменить» (`saved`).
     saved: Option<Saved>,
     saved_gen: u64,
@@ -887,10 +900,9 @@ impl SettingsView {
             plug: search_plugins::Page::default(),
             i2p: i2p::I2pPage::default(),
             nav_kbd: false,
-            find_q: String::new(),
-            first_found: None,
-            find_pending: false,
-            find_at: Default::default(),
+            find_ask: Rc::default(),
+            found: Default::default(),
+            jump_next: None,
             saved: None,
             saved_gen: 0,
             undoing: false,
@@ -949,8 +961,7 @@ impl SettingsView {
     fn open_changed_view(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.search_query.is_empty() {
             self.search_query.clear();
-            self.find_q.clear();
-            self.find_pending = false;
+            self.find_ask = Rc::default();
             if let Some(st) = self.search.clone() {
                 st.update(cx, |st, cx| st.set_value("", window, cx));
             }
@@ -2012,8 +2023,7 @@ impl SettingsView {
                     let was_empty = this.search_query.trim().is_empty();
                     this.search_query = value;
                     // The results start at the top; the page the search led to is forgotten.
-                    this.find_q.clear();
-                    this.find_pending = false;
+                    this.find_ask = Rc::default();
                     this.help_open = None;
                     this.jump = None;
                     if !this.search_query.trim().is_empty() {
@@ -2025,9 +2035,9 @@ impl SettingsView {
                     }
                     cx.notify();
                 }
-                // Enter opens the section of the first result, at its first row.
+                // Enter opens the page of the best result, at its row.
                 InputEvent::PressEnter { .. } => {
-                    if let Some(s) = this.first_found {
+                    if let Some(s) = this.found.pages.first().map(|(s, _)| *s) {
                         this.open_found(s, window, cx);
                     }
                 }
@@ -2054,20 +2064,47 @@ impl SettingsView {
         // has read them).
         self.load_alerts(cx);
         self.load_plugin_settings(cx);
+        // General: whether there is a qBittorrent to bring torrents over from.
+        self.qb_ask(cx);
     }
 
-    /// Opens section `s` from the search: the search box is emptied, the section shows its
-    /// rows with the query marked and brings the first of them into view.
+    /// Whether what page `s` reads from the engine is there (or could not be read): its rows
+    /// stand where they will stay.
+    fn settled(&self, s: SettingsSection) -> bool {
+        match s {
+            SettingsSection::Network => self.net.settled() && self.i2p.settled(),
+            SettingsSection::Privacy => self.net.settled(),
+            SettingsSection::Access => self.web.settled(),
+            SettingsSection::General => !matches!(self.assoc, None | Some(Load::Loading)),
+            SettingsSection::Notifications | SettingsSection::Rss => self.alerts.settled(),
+            SettingsSection::Search => {
+                self.plug.settled() && !matches!(self.idx, None | Some(Load::Loading))
+            }
+            _ => true,
+        }
+    }
+
+    /// Opens section `s` from the search: the search box is emptied, the section shows its rows
+    /// with the words marked and brings the best of them into view.
     fn open_found(&mut self, s: SettingsSection, window: &mut Window, cx: &mut Context<Self>) {
-        let q = self.search_query.trim().to_lowercase();
+        self.find_ask = self.found.ask.clone();
+        self.jump_next = self.found.pages.iter().find(|(x, _)| *x == s).and_then(|(_, row)| row.clone());
         self.search_query.clear();
         if let Some(st) = self.search.clone() {
             st.update(cx, |st, cx| st.set_value("", window, cx));
         }
-        self.find_q = q;
-        self.find_pending = true;
         self.nav_kbd = true;
         self.go(s, window, cx);
+        cx.notify();
+    }
+
+    /// Puts `word` into the search, as if it had been typed.
+    fn search_for(&mut self, word: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(st) = self.search.clone() {
+            st.update(cx, |st, cx| st.set_value(word.to_owned(), window, cx));
+        }
+        self.search_query = word.to_owned();
+        self.scroll.set_offset(point(px(0.), px(0.)));
         cx.notify();
     }
 
@@ -2094,8 +2131,7 @@ impl SettingsView {
     /// Empties the search and leaves the caret in it, for the next try.
     fn clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.search_query.clear();
-        self.find_q.clear();
-        self.find_pending = false;
+        self.find_ask = Rc::default();
         self.scroll.set_offset(point(px(0.), px(0.)));
         if let Some(s) = self.search.clone() {
             s.update(cx, |st, cx| st.set_value("", window, cx));
@@ -2201,7 +2237,7 @@ impl SettingsView {
                     this.help_open = None;
                     if this.search_query.trim().is_empty() {
                         this.nav_kbd = false;
-                        this.find_q.clear();
+                        this.find_ask = Rc::default();
                         this.go(s, window, cx);
                     } else {
                         // From a search: the section opens with its hits marked.
@@ -2631,7 +2667,7 @@ impl SettingsView {
                 let next = (i + step).clamp(0, all.len() as i32 - 1) as usize;
                 if all[next] != cur {
                     this.nav_kbd = true;
-                    this.find_q.clear();
+                    this.find_ask = Rc::default();
                     this.go(all[next], window, cx);
                 }
                 cx.stop_propagation();
@@ -2946,125 +2982,6 @@ impl SettingsView {
         }
     }
 
-    /// The search for `q`: the rows that answer it on the pages of `row_search` (each page in
-    /// a search pass), and a link to each other section whose name, description or keywords
-    /// hold it. In the order of the menu.
-    fn search_all(
-        &mut self,
-        q: &str,
-        app: &AppSettings,
-        snap: &Snapshot,
-        p: &Palette,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Vec<(SettingsSection, Vec<AnyElement>, bool)> {
-        let mut out = Vec::new();
-        for s in menu_order() {
-            let mut rows = Vec::new();
-            if row_search(s) {
-                ui::search_begin(q);
-                let _ = self.page(s, app, snap, p, window, cx);
-                rows = ui::search_end(p);
-            }
-            if !rows.is_empty() {
-                out.push((s, rows, true));
-            } else if section_matches(s, q) {
-                // No row says it, but the section is about it (its name, description or
-                // words): a link to the page, as for a page without rows.
-                ui::search_begin(q);
-                let link = ui::Row::new(SharedString::from(format!("set-find-{}", s.key())), s.label())
-                    .hint(section_desc(s))
-                    .control(ui::chevron(p))
-                    .link()
-                    .ends(true, true)
-                    .on_click(cx.listener(move |this, _, window, cx| this.open_found(s, window, cx)))
-                    .draw(p);
-                let _ = ui::search_end(p);
-                out.push((s, vec![link], false));
-            }
-        }
-        out
-    }
-
-    /// The body while searching: the results under the crumbs of their sections, or what to
-    /// try instead.
-    fn results(
-        &mut self,
-        q: &str,
-        found: Vec<(SettingsSection, Vec<AnyElement>, bool)>,
-        p: &Palette,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        if found.is_empty() {
-            let (hover, press) = (p.raise_2, p.raise_3);
-            return div()
-                .pt(px(70.))
-                .px(px(40.))
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap(px(8.))
-                .text_color(p.text_2)
-                .child(
-                    div()
-                        .size(px(48.))
-                        .rounded_full()
-                        .bg(p.raise_2)
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(theme::svg_icon("search", 20., p.text_2)),
-                )
-                .child(
-                    div()
-                        .text_size(theme::fs(15.))
-                        .line_height(theme::fs(20.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(p.text)
-                        .child(tr(
-                            format!("Nothing for “{q}”"),
-                            format!("По «{q}» ничего нет"),
-                        )),
-                )
-                .child(
-                    div()
-                        .text_size(theme::fs(12.5))
-                        .line_height(theme::fs(18.))
-                        .child(L(
-                            "Try another word: “folder”, “peers”, “limit”, “port”.",
-                            "Попробуйте другое слово: «папка», «пиры», «лимит», «порт»",
-                        )),
-                )
-                .child(
-                    div()
-                        .id("set-search-none-clear")
-                        .mt(px(6.))
-                        .h(px(28.))
-                        .px(px(10.))
-                        .rounded(theme::r(6.))
-                        .flex()
-                        .items_center()
-                        .text_size(theme::fs(12.5))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(p.text)
-                        .cursor_pointer()
-                        .key_stop()
-                        .hover(move |s| s.bg(hover))
-                        .active(move |s| s.bg(press))
-                        .child(L("Clear the search", "Очистить поиск"))
-                        .on_click(cx.listener(|this, _, window, cx| this.clear_search(window, cx))),
-                );
-        }
-        let mut body = div().flex().flex_col();
-        for (s, rows, _) in found {
-            let words = ui::crumb_words(group_of(s), s.label(), p);
-            let frame =
-                ui::group_frame(Some(section_svg(s)), words, None, None, ui::card(rows, p), p);
-            body = body.child(ui::part(s.label(), false, frame, p));
-        }
-        body
-    }
-
     /// The part of the page being read: its place in `parts`, as they were laid out last.
     fn part_now(&self, parts: &[ui::Part]) -> usize {
         let same = parts.len() == self.parts.len()
@@ -3328,8 +3245,8 @@ impl Render for SettingsView {
             if self.shown.take().is_some() {
                 self.menus.close();
                 self.search_query.clear();
-                self.find_q.clear();
-                self.find_pending = false;
+                self.find_ask = Rc::default();
+                self.jump_next = None;
                 self.nav_kbd = false;
                 self.saved = None;
                 self.look_page.forget();
@@ -3381,8 +3298,6 @@ impl Render for SettingsView {
             self.menus.close();
             self.scroll.set_offset(point(px(0.), px(0.)));
             self.part_held = None;
-            // Where the last section's search hit was is no place in this one.
-            self.find_at.set(None);
             // A section opened again starts from the saved values (React mounts it anew): a
             // box left with a refused value and its error shows the saved value again. Such a
             // box waits for `tell_refused`: this frame may build its page too (the count of
@@ -3506,27 +3421,12 @@ impl Render for SettingsView {
         let changed_n = self.changed_count.as_ref().map_or(0, |(n, _, _)| *n);
 
         if !q.is_empty() {
-            // A search: the rows that answer it, from every page that has rows.
-            let found = self.search_all(&q, &app, &snap, &p, window, cx);
-            self.first_found = found.first().map(|(s, _, _)| *s);
-            let hits: Vec<(SettingsSection, usize)> = found
-                .iter()
-                .map(|(s, rows, real)| (*s, if *real { rows.len() } else { 0 }))
-                .collect();
-            let total: usize = hits.iter().map(|(_, n)| n).sum();
-            let links = found.iter().filter(|(_, _, real)| !real).count();
-            let desc = if found.is_empty() {
-                L("Nothing found", "Ничего не нашлось").to_owned()
-            } else if total == 0 {
-                tr(
-                    format!("Sections: {links}"),
-                    format!("Разделов: {links}"),
-                )
-            } else {
-                tr(format!("Found: {total}"), format!("Найдено: {total}"))
-            };
+            // A search: the rows that answer it, from every page.
+            let results = self.search_all(&q, &app, &snap, &p, window, cx);
+            let desc = results.words();
+            let hits: Vec<(SettingsSection, usize)> = results.counts();
             ui::parts_begin();
-            let body = self.results(&q, found, &p, cx);
+            let body = self.results(&q, results, &p, cx);
             let aside = self.toc(toc, &p, cx);
             // A section found by its name (no rows) shows no number but is not dimmed.
             let nav = self.nav(section, Some(&hits), changed_n, &p, window, cx);
@@ -3543,7 +3443,7 @@ impl Render for SettingsView {
                 cx,
             );
         }
-        self.first_found = None;
+        self.found = Default::default();
 
         if self.changed_view {
             let list = changed_list.unwrap_or_default();
@@ -3580,20 +3480,15 @@ impl Render for SettingsView {
             );
         }
 
-        // The search's first hit on this page, laid out in the last frame, comes into view.
-        if self.find_pending
-            && let Some(hit) = self.find_at.get()
-        {
-            self.find_pending = false;
-            self.bring_into_view(hit);
+        if let Some(id) = self.jump_next.take() {
+            self.jump = Some((id, 0));
+            self.jump_at.set(None);
         }
-        self.find_at.set(None);
-        // The row a «Часто нужно» link asked for, laid out in the last frame, comes into view
+        // The row a link or the search asked for, laid out in the last frame, comes into view
         // and is lit; a row the page does not draw now is given up after a few frames.
-        // While Network waits for the engine, the rows above may still come and push it down:
+        // While the page waits for the engine, the rows above may still come and push it down:
         // the jump waits with it.
-        let settled =
-            section != SettingsSection::Network || (self.net.settled() && self.i2p.settled());
+        let settled = self.settled(section);
         let mut jumping = None;
         if !settled {
             jumping = self.jump.take();
@@ -3608,7 +3503,7 @@ impl Render for SettingsView {
                 None => {}
             }
         }
-        ui::page_begin(&self.find_q, self.find_at.clone());
+        ui::page_begin(self.find_ask.clone());
         if let Some((id, _)) = jumping.as_ref().filter(|_| settled) {
             ui::page_jump(id.clone(), self.jump_at.clone());
             window.request_animation_frame();
@@ -3616,10 +3511,7 @@ impl Render for SettingsView {
         self.jump = jumping;
         ui::parts_begin();
         let page = self.page(section, &app, &snap, &p, window, cx);
-        // A hit to bring into view is laid out in this frame: the next one scrolls to it.
-        if ui::page_end() && self.find_pending {
-            window.request_animation_frame();
-        }
+        ui::page_end();
         // The table of contents names every part of the page; without it, the most needed rows.
         let often = if toc.is_some() { None } else { self.often_line(section, &p, cx) };
         let lift = if often.is_some() { 0. } else { TOP_LIFT };
@@ -3982,19 +3874,20 @@ mod tests {
     /// `input_tests::settings_search_finds_limits_ratio_and_peer_countries`.
     #[test]
     fn the_sections_answer_their_words() {
+        let about = |s, q: &str| section_score(s, &Ask::new(q)).is_some();
         for q in ["geoip", "country", "страна", "dns", "host"] {
-            assert!(section_matches(SettingsSection::Connections, q), "{q}");
+            assert!(about(SettingsSection::Connections, q), "{q}");
         }
         for q in ["eta", "seconds", "секунд"] {
-            assert!(section_matches(SettingsSection::General, q), "{q}");
+            assert!(about(SettingsSection::General, q), "{q}");
         }
         for q in ["schedule", "расписание"] {
-            assert!(section_matches(SettingsSection::Speed, q), "{q}");
+            assert!(about(SettingsSection::Speed, q), "{q}");
         }
         for q in ["watch", "категории", "log", "журнал"] {
             assert!(
-                section_matches(SettingsSection::Downloads, q)
-                    || section_matches(SettingsSection::Advanced, q),
+                about(SettingsSection::Downloads, q)
+                    || about(SettingsSection::Advanced, q),
                 "{q}"
             );
         }

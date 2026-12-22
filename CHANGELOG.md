@@ -17,6 +17,9 @@ items into the signed update file. -->
   minutes. It returns to its place with its category, limits, queue position and counters, and its files are
   not checked from the start. Several removed one after another come back together. A removal with the files
   cannot be undone.
+- The search in Settings and Ctrl+P understand what you want, not only what a setting is called: “at night”, “don't seed”,
+  “bigger text”, “port closed”. The best match comes first, several words may stand in any order, one wrong letter is
+  forgiven, and a word typed in the other keyboard layout is still found. You can change a setting right in the results.
 
 ### Easier
 
