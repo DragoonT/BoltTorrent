@@ -46,6 +46,7 @@ items into the signed update file. -->
   shortcut, Ctrl+Shift+N.
 - Classic: with thousands of torrents the window no longer slows down as the pointer moves over the table. With larger
   text the settings button stays inside the window, and a long state is not cut to make room.
+- Classic: at the first start in a small window the “Add torrent” button is no longer cut in half.
 
 ## 2.6.0
 

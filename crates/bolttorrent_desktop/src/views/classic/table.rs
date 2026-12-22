@@ -580,6 +580,11 @@ fn content_color(c: ContentHint, p: &Palette) -> (gpui_kit::Hsla, &'static str) 
     }
 }
 
+/// About what the two lines of hints over an empty table take, and the least its title, its words
+/// and its button do.
+const HINTS_H: f32 = 112.;
+const EMPTY_H: f32 = 146.;
+
 /// Between a figure and its unit.
 const UNIT_GAP: f32 = 4.;
 
@@ -1156,6 +1161,10 @@ impl ClassicView {
                 })
                 .child(c.label())
                 .children(arrow)
+                // A short name says its long one («Рейт.», «#»).
+                .when(c.name() != c.label() && self.row_menu.is_none(), |d| {
+                    d.tooltip(ui::tip(c.name()))
+                })
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let s = this.sort.click(c);
                     this.sort = s;
@@ -1709,6 +1718,10 @@ impl ClassicView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let picture = window.viewport_size().height.as_f32() >= hints::SHORT_WINDOW;
+        // The button whole in the smallest window too: the words go first, the pane under the table
+        // says each of the ways at length.
+        let s = ui::text_scale();
+        let words = self.table_h - HINTS_H * s.max(1.) >= EMPTY_H * s;
         let air = self.model.read(cx).air_on();
         // One list: what it is empty of is torrents, not downloads.
         let one = self.model.read(cx).merged();
@@ -1770,15 +1783,15 @@ impl ClassicView {
                     .text_color(p.text)
                     .child(title),
             )
-            .child(
+            .children(words.then(|| {
                 div()
                     .max_w(px(420.))
                     .text_center()
                     .text_size(theme::fs(12.5))
                     .line_height(theme::fs(18.))
                     .text_color(p.text_2)
-                    .child(text),
-            )
+                    .child(text)
+            }))
             .child(
                 ui::tool_button(
                     "cl-empty-add",
@@ -1792,6 +1805,7 @@ impl ClassicView {
                     true,
                     p,
                 )
+                .debug_selector(|| "cl-empty-add".to_owned())
                 // The button's hit area reaches 4 px above its face: this leaves the face
                 // where it was.
                 .mt(px(0.))
@@ -2026,7 +2040,13 @@ impl ClassicView {
                 })
                 .into_any_element()
         };
-        let head = self.render_head(&cols, &p, window, cx);
+        // Nothing to sort and nothing under the names: an empty list has no header.
+        let bare = f.ready && f.whole == 0;
+        let head = if bare {
+            div().into_any_element()
+        } else {
+            self.render_head(&cols, &p, window, cx)
+        };
         let table: AnyElement = if l.wide && !f.lines.is_empty() {
             self.render_wide(full_w, head, body, &p)
         } else {

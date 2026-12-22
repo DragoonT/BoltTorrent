@@ -11,7 +11,7 @@ use std::{
 use gpui_kit::App;
 
 use crate::{
-    api::{Kind, Snapshot, Torrent},
+    api::{Kind, Snapshot},
     i18n::{Lang, lang},
     layout::GroupBy,
     theme::Palette,
@@ -208,7 +208,7 @@ mod tests {
     use super::*;
     use crate::{
         api::{
-            Backend as _,
+            Backend as _, Torrent,
             demo::{DemoBackend, DemoOptions},
         },
         prefs::Look,

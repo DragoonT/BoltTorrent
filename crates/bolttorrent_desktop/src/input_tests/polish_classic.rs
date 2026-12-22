@@ -522,3 +522,20 @@ fn the_toolbar_ends_inside_the_window(cx: &mut TestAppContext) {
     }
     crate::i18n::set_lang(Lang::En);
 }
+
+/// The first start in the smallest window: the button that adds a torrent is whole, over the pane.
+#[gpui_kit::test]
+fn the_first_button_is_whole_in_the_smallest_window(cx: &mut TestAppContext) {
+    for text in [100, 125] {
+        let start = StartOptions::default();
+        let prefs = with_density(Density::Normal, text);
+        let mut w = open_with(cx, Look::Classic, Scenario::Empty, prefs, start);
+        for (width, height) in [(960., 640.), (1200., 820.)] {
+            w.cx.simulate_resize(gpui_kit::size(px(width), px(height)));
+            w.frames(3);
+            let (add, pane) = (bounds(&mut w, "cl-empty-add"), bounds(&mut w, "cl-strip"));
+            assert!(add.bottom() <= pane.top(), "{text} %, {width}×{height}: {add:?} over {pane:?}");
+            assert!(!w.drawn("cl-head"), "no header over nothing");
+        }
+    }
+}

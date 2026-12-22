@@ -630,8 +630,9 @@ pub struct ClassicView {
     section_drop: Option<(Section, bool)>,
     /// A column's edge being dragged.
     resizing: Option<table::Resize>,
-    /// The table's width this frame.
+    /// The table's width this frame, and its height with its header and what stands over it.
     table_w: f32,
+    table_h: f32,
     /// The place of a unit after a size and after a speed (`amount`), this frame.
     units: (f32, f32),
     /// The menu bar is shown by Alt while the layout hides it.
@@ -725,6 +726,7 @@ impl ClassicView {
             section_drop: None,
             resizing: None,
             table_w: 0.,
+            table_h: 0.,
             units: (0., 0.),
             menu_peek: false,
             alt: Default::default(),
@@ -1464,6 +1466,12 @@ impl Render for ClassicView {
                 main_w - 1. - l.pane_w.min(ClassicLayout::pane_w_max(main_w, TABLE_MIN))
             }
             _ => main_w,
+        };
+
+        self.table_h = match pane_dock {
+            PaneDock::Bottom if folded => main_h - STRIP_H,
+            PaneDock::Bottom => main_h - l.pane_h.min(Self::pane_max(main_h)),
+            _ => main_h,
         };
 
         let main = if f.stats_open {
