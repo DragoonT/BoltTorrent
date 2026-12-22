@@ -160,7 +160,7 @@ class Medal:
         d.group(pivot=c, r=K((0, 0, "lin"), (END, turn))).fill(rays, rad(c, rr, (0.18, mat.hi, 0), (0.81, mat.hi, 0.29), (1, mat.hi, 0.08)))
         d.fill(ell(*c, rr), rad(c, rr, (0, mat.lo, 0), (0.78, mat.lo, 0.0), (1, mix(mat.dark, "#000000", 0.4), 0.6)))
         d.stroke(arc(*c, rr - 1, rr - 1, 38, 142), mat.hi, 3.5, o=76)
-        for side in (-1, 1):
+        for side in (-1, 1) if seal else ():
             d.stroke(arc(*c, rr - 17, rr - 17, 90 + side * 13, 90 + side * 44), mat.hi, 4, o=75)
         u = self.at(self.g, self.half - 6)
         for i, p in enumerate(studs):
@@ -196,110 +196,6 @@ class Medal:
 def rolls(t, amp=2.4):
     """The calm swing of the whole medal."""
     return t.live(sway(amp))
-
-
-def ribbon(t, root, mat, stripe, y_of, clasp, cy, sway, yaw):
-    # Front and reverse are separate pieces of one folded ribbon. Leave a margin
-    # above the fold at all times, even on the white background of a locked card.
-    band = t.layer("silk", root)
-    bridge = rrect(131, 32, 250, 50, 17)
-    band.stroke(bridge, mat.dark, 15)
-    band.fill(bridge, lin((139, 36), (378, 36), mat.lo, mat.fill[0], mat.fill[1], mat.lo))
-    band.stroke(arc(256, 49, 98, 9, 18, 162), mat.hi, 5, o=53)
-    for side in (1, -1):
-        # Interpolate the two seams to keep the embroidery on the moving silk.
-        def line(f, u, side=side):
-            end = cy + y_of(f)
-            x = 256 + side * lerp(53, 119, u)
-            toe = 256 + side * lerp(-30, 34, u)
-            # Silk with nothing pulling at it bellies out to the sides.
-            slack = side * max(0.0, -y_of(f)) * 0.42
-            return [(x, 32), (x + side*19 + slack * 0.5, 62),
-                    held((toe + side*43 + slack, end - 28), sway(f)), held((toe, end), sway(f))]
-
-        def panel(lo, hi, line=line):
-            def at(f):
-                a, b = line(f, lo), line(f, hi)
-                return spline(a[0], b[0], b[1], b[2], (*b[3], 0), (*a[3], 0), a[2], a[1], k=0.27)
-            return Morph(at, 4)
-        p = panel(0, 1)
-        start = (256 + side*114, 28)
-        band.stroke(p, mat.dark, 15)
-        band.fill(p, lin(start, (256, cy), mat.fill[0], mat.fill[1], mat.lo, mat.fill[1], mat.dark))
-        for left, right, shade in stripe:
-            band.fill(panel(left, right), shade)
-        band.fill(p, lin((256, 22), (256, 150), (0, mat.hi, 0.15), (0.23, mat.hi, 0.36),
-                         (0.24, mat.hi, 0.03), (0.68, mat.dark, 0.06), (1, mat.dark, 0.56)))
-        band.stroke(p, mat.dark, 6)
-    clasp_ = t.layer("clasp", root, pivot=(256, cy), d=B(lambda f: tuple(a - b for a, b in zip(held((256, cy + y_of(f)), sway(f)), (256, cy))), 3),
-                     r=B(sway, 3))
-    body(clasp_, rrect(210, cy - 15, 92, 26, 10), clasp, ang=12, w=6, edge=4)
-
-
-def medal(t, mat, path, text_paths, rib, stripe, sway, bounce, yaw, pop=None, depth=38, ring_r=None, under=None, cy=318, R=142,
-          cross=None, light=((10, 59), (89, 143))):
-    """sway: degrees the whole thing hangs aside; bounce: how far the disc is pulled down; yaw: its turn."""
-    c = (256, cy)
-    root = t.null("root", pivot=(256, 0))
-    ribbon(t, root, rib, stripe, bounce, mat, cy - R - 33, sway, yaw)
-
-    def at(f):
-        x, y = held((256, cy + bounce(f)), sway(f))
-        return x - 256, y - cy
-    size = pop or (lambda f: 1.0)
-    # The disc trails the ribbon it hangs on, and is thrown a little further.
-    hang = t.null("hang", root, pivot=c, d=B(at, 3), r=B(lambda f: 1.25 * sway(max(0, f - 2)), 3), s=B(lambda f: (100 * size(f),) * 2, 3))
-    eye = t.layer("eye", hang)
-    e = eye.group(pivot=(256, cy - R - 12), s=B(lambda f: (100 * max(abs(math.cos(math.radians(yaw(f)))), 0.3), 100), 3))
-    hook = rrect(256 - 35, cy - R - 34, 70, 50, 14)
-    e.stroke(hook, mat.dark, 23)
-    e.stroke(hook, lin((221, cy - R - 34), (291, cy - R + 16), *mat.fill), 9)
-    e.stroke(hook.move(-1, -1.5), mat.hi, 2.4, o=80)
-    l = t.layer("medal", hang)
-    if under:
-        under(l, yaw)
-    f = slab(l, c, path, depth, yaw, mat, step=2)
-    body(f, path, mat, w=5, edge=6)
-    if ring_r:
-        inner = ell(*c, ring_r)
-        deep = [mix(x, mat.lo, 0.46) for x in mat.fill]
-        f.fill(inner, lin(*diag(inner.bbox(), 238), *deep))
-        f.fill(inner, rad((256, cy), ring_r, (0, mat.lo, 0), (0.7, mat.lo, 0.06), (1, mat.lo, 0.5)))
-        f.stroke(inner, lin(*diag(inner.bbox(), 58), mat.line[0], mat.line[1], mat.line[2]), 7)
-        f.stroke(ell(*c, ring_r + 6), lin(*diag(inner.bbox(), 238), (0, mat.hi, 0.95), (0.5, mat.hi, 0.1)), 4)
-        # A sunburst of enamel under the lettering moves behind the number.
-        tint = {BRONZE: "#ce4c20", SILVER: "#5254da", GOLD: "#d51b4e", PLAT: "#234ccc"}[mat]
-        rr = ring_r - 7
-        f.fill(ell(*c, rr), rad((256, cy + 40), rr * 1.46, tone(tint, 0.18), tint, tone(tint, -0.22, 1, 18)))
-        rays = [poly(c, (256 - rr * 0.095, cy - rr + 1), (256 + rr * 0.095, cy - rr + 1)).rot(i * 22.5, c)
-                for i in range(16)]
-        f.group(pivot=c, r=K((0, 0, "lin"), (END, 45))).fill(rays, rad(c, rr, (0.18, mat.hi, 0), (0.81, mat.hi, 0.29), (1, mat.hi, 0.08)))
-        f.stroke(arc(*c, rr - 1, rr - 1, 38, 142), mat.hi, 3.5, o=76)
-        if mat is not PLAT:
-            y = cy - (75 if mat is BRONZE else 60)
-            if mat is BRONZE:
-                studs = [poly((256, y - 14), (268, y), (256, y + 14), (244, y))]
-            else:
-                studs = [star(256 + j * 31, y + abs(j) * 9, 17 - 6 * abs(j), 8 - 3 * abs(j), round_out=2)
-                         for j in (-1, 0, 1)]
-            f.fill(studs, lin((256, y - 13), (256, y + 18), mat.hi, mat.fill[1], mat.fill[0]))
-            for side in (-1, 1):
-                f.stroke(arc(*c, rr - 17, rr - 17, 90 + side * 13, 90 + side * 44), mat.hi, 4, o=75)
-            jewel(f, 256, cy + rr - 17, 7, tint, mat)
-    if cross:
-        cross(f, c)
-    if ring_r and cross:
-        # A raised centre under glass on the two gem-set medals.
-        dome = join(arc(*c, rr - 1, rr - 1, 202, 338),
-                    spline((256 + rr*0.9, cy - rr*0.38), (256, cy - rr*0.17),
-                           (256 - rr*0.9, cy - rr*0.38), closed=False))
-        f.fill(dome, lin((256, cy - rr), (256, cy), (0, "#ffffff", 0.06), (1, "#ffffff", 0.35)))
-    # The lettering stands proud of the disc, so it slides a little as the disc turns.
-    letters = f.group(d=B(lambda q: (6 * math.sin(math.radians(yaw(q))) * (1 if math.cos(math.radians(yaw(q))) >= 0 else -1), 0), 2))
-    relief(letters, text_paths, mat)
-    for a, b in light:
-        shine(f, path, path.bbox(), a, b, 0.58)
-    return hang
 
 
 @trophy("copies_10", fit=(1.04, (256, 14)), acts=True)
@@ -454,85 +350,109 @@ def copies_1000(t):
         spark(t, 372, 414, 118, 34, parent=m.hang, dur=42)
 
 
-def wing(l, side, foot, flap, mat, rows):
-    """A wing of feathers as groups of one layer; `flap(frame)` opens it. The far feathers come after."""
-    for r, (n, l_, wd, a0, a1) in enumerate(rows):
+def feather(ln, broad):
+    """One feather, from its quill at (0, 0) up."""
+    return Path([(0, 0, -broad * 0.2, -ln * 0.1, broad * 0.2, -ln * 0.1), (broad * 0.48, -ln * 0.6, broad * 0.5, -ln * 0.3, broad * 0.48, -ln * 0.84), (0, -ln, broad * 0.24, -ln, -broad * 0.24, -ln),
+                 (-broad * 0.46, -ln * 0.56, -broad * 0.46, -ln * 0.8, -broad * 0.46, -ln * 0.3)])
+
+
+def wing(m, g, side, foot, flap, rows):
+    """A wing of feathers that stands back from the plate: in a turn one opens to the eye and the other closes.
+    flap(f): how far it is let down, degrees; the outer feathers come after."""
+    t, back = m.t, 28
+
+    def wide(f):
+        return round(100 * max(cos(m.yaw(f) - side * back) / cos(back), 0.12), 1), 100
+    w = g.group(pivot=foot, s=B(wide, m.step), d=B(lambda f: (round(m.seen(f, -22)[1] - (256 - foot[0]) * (m.seen(f)[0] - 1), 1), 0), m.step))
+    for r, (n, long, broad, a0, a1) in enumerate(rows):
         for j in range(n):
             k = j / (n - 1)
-            w = l.group(pivot=foot, r=B(lambda f, k=k: side * flap(max(0.0, f - 5 * (1 - k))) * (0.55 + 0.45 * (1 - k)), 3))
-            ln = l_ * (0.52 + 0.48 * k ** 0.8)
-            p = Path([(0, 0, -wd * 0.2, -ln * 0.1, wd * 0.2, -ln * 0.1), (wd * 0.48, -ln * 0.6, wd * 0.5, -ln * 0.3, wd * 0.48, -ln * 0.84), (0, -ln, wd * 0.24, -ln, -wd * 0.24, -ln),
-                      (-wd * 0.46, -ln * 0.56, -wd * 0.46, -ln * 0.8, -wd * 0.46, -ln * 0.3)]).rot(lerp(a0, a1, k), (0, 0))
-            p = (p if side > 0 else p.map(lambda x, y: (-x, y)).reverse()).move(*foot)
-            e = p.pts[2][:2] if side > 0 else p.pts[1][:2]
-            w.stroke(p, mat.dark, 11)
-            w.fill(p, lin(foot, e, mat.fill[(r * 2) % 5], mat.fill[1], "#ffffff"))
-            w.stroke(poly((lerp(foot[0], e[0], 0.4), lerp(foot[1], e[1], 0.4)), (lerp(foot[0], e[0], 0.88), lerp(foot[1], e[1], 0.88)), closed=False), mat.line[1], 3, o=55)
+            turn = (lambda f, k=k: side * flap(max(0.0, f - 7 * (1 - k)) if t.enters else f - 7 * (1 - k)) * (0.55 + 0.45 * (1 - k)))
+            h = w.group(pivot=foot, r=B(turn, 3 if t.enters else 9))
+            ln = long * (0.52 + 0.48 * k ** 0.8)
+            p = feather(ln, broad).rot(lerp(a0, a1, k), (0, 0))
+            tip = (ln * sin(lerp(a0, a1, k)), -ln * cos(lerp(a0, a1, k)))
+            if side < 0:
+                p, tip = p.map(lambda x, y: (-x, y)).reverse(), (-tip[0], tip[1])
+            p, tip = p.move(*foot), (foot[0] + tip[0], foot[1] + tip[1])
+            h.stroke(p, PLAT.dark, 11)
+            h.fill(p, lin(foot, tip, PLAT.fill[(r * 2) % 5], PLAT.fill[1], "#ffffff"))
+            h.stroke(poly(*[(lerp(foot[0], tip[0], q), lerp(foot[1], tip[1], q)) for q in (0.4, 0.88)], closed=False), PLAT.line[1], 3, o=55, cap=1)
 
 
-@trophy("copies_10000", fit=(0.95, (256, 0)))
+@trophy("copies_10000", fit=(0.95, (256, 0)), acts=True)
 def copies_10000(t):
-    """Too great to hang: three beats of the wings carry it up, it hovers, and drops back with a spin."""
-    c = (256, 326)
-    points = star(*c, 136, 118, 16, round_out=8, round_in=6)
-    drop = 104
-    # Above zero the wings are down. Each beat pushes the medal one step higher.
-    flap = keyed((0, 0), (14, -24), (26, 34), (38, -22), (50, 34), (62, -22), (74, 30), (88, -30), (drop, -34), (drop + 10, 26), (drop + 26, -10),
-                 (drop + 42, 6), (drop + 58, 0), (END, 0))
-    bounce = keyed((0, 0), (14, 13), (28, -17), (38, -12), (52, -38), (62, -33), (77, -58), (90, -62, "in"), (drop + 2, 27, "out"),
-                   (drop + 17, -15), (drop + 32, 8), (drop + 48, -2), (drop + 60, 0), (END, 0))
-    turn = keyed((0, 0), (76, 0), (86, -16, "io"), (drop + 24, 372), (drop + 42, 356), (drop + 58, 360), (END, 360))
-    sway = (lambda f: 2.4 * math.sin(TAU * f / 48) * during(f, 6, 96, 14) + 2.5 * settle(f, drop + 2, 1, 30, 0.05) * smooth((f - drop - 2) / 5) * (1 - smooth((f - 152) / 24)))
+    """Too great to be hung up: it comes flying on its own wings, rises into the clasp, and as it takes hold the
+    wings open wide and the gold rays burst out behind it."""
+    c, R = (256, 326), 132
+    hook = 54
+    yaw = add(come(t, (0, 58, "io"), (22, -34), (44, 16), (hook + 8, -10), (hook + 28, 5), (hook + 48, 0), (END, 0)), t.live(sway(15)))
+    # The clasp hangs there empty, a little too high, till the weight comes on it.
+    pull = come(t, (0, -86), (22, -86, "out"), (34, -6), (44, -16), (hook, -14, "out"), (hook + 10, 17), (hook + 25, -9), (hook + 40, 4), (hook + 54, 0), (END, 0))
+    fly = come(t, (0, 150), (4, 150), (13, 60), (18, 74), (28, 6), (34, 30), (44, 32, "io"), (hook, -14), (END, 0))
+    aside = come(t, (0, -150, "io"), (30, 26), (hook - 6, 0), (END, 0))
+    size = come(t, (0, 0.0, "out"), (6, 0.14, "io"), (hook - 4, 0.96), (hook + 8, 1.03), (hook + 22, 1), (END, 1))
+    roll = add(come(t, (0, 0), (hook, 0, "out"), (hook + 12, 3.4), (hook + 32, -2.2), (hook + 52, 1), (hook + 68, 0), (END, 0)), rolls(t, 2.0))
+    m = Medal(t, PLAT, c[1], R, roll, yaw, pull, size, shift=(lambda f: (aside(f), fly(f) - pull(f)) if t.enters and f < hook else (0.0, 0.0)),
+              tilt=come(t, (0, 24, "io"), (24, -11), (hook - 4, 0), (END, 0)), busy=hook + 8)
+    m.ribbon(enamel("#2b46d8"), [(0.14, 0.26, "#ffdf7a"), (0.44, 0.56, "#ffffff"), (0.74, 0.86, "#ffdf7a")],
+             bar=come(t, (0, 0.0), (20, 0.0, "out"), (31, 1.05), (39, 1), (END, 1)) if t.enters else None)
+    m.eye()
 
-    def behind(l, yaw):
-        # The wings stay open to the eye while the disc turns between them.
-        rows = ((6, 250, 48, 108, 34), (5, 196, 42, 102, 36))
-        for s in (-1, 1):
-            wing(l, s, (256 + s * 30, 350), flap, PLAT, rows)
-        rays = star(*c, 164, 116, 16, rot=-78.75, round_out=4)
-        f = slab(l, c, rays, 12, yaw, GOLD, n=3)
-        f.fill(rays, rad(c, 164, (0.62, "#d97f14"), (0.84, "#ffcf52"), (1, "#fff3a8")))
+    # Above zero the wings are down: three beats, then they open wide and fold a little.
+    flap = add(come(t, (0, -30), (5, -30, "io"), (13, 36), (20, -28), (28, 36), (36, -26), (45, 32), (hook + 4, -21), (hook + 14, -25, "io"), (hook + 32, 9), (hook + 50, -4), (hook + 66, 0), (END, 0)),
+               lambda f: (1 if not t.enters else smooth((f - 130) / 50)) * 3.2 * math.sin(TAU * 2 * f / END))
+    wings = t.layer("wings", m.hang)
+    for side in (-1, 1):
+        wing(m, wings, side, (256 + side * 30, 350), flap, ((6, 250, 48, 108, 34), (5, 196, 42, 102, 36)))
 
-    def gems(f, c):
-        for i in range(16):
-            a = TAU * (i + 0.5) / 16 - math.pi / 2
-            x, y = c[0] + 113 * math.cos(a), c[1] + 113 * math.sin(a)
-            col = "#49b4ff" if i % 2 else "#ffffff"
-            f.fill(ell(x, y, 8.6), PLAT.dark)
-            f.fill(ell(x, y, 5.8), rad((x - 2, y - 2), 8, (0, "#ffffff"), (0.45, col), (1, mix(col, "#1c2f9c", 0.35))))
-        f.fill(ell(c[0], c[1] - 62, 17), PLAT.dark)
-        st = star(c[0], c[1] - 62, 13, 5.6, 5, round_out=1.5)
-        f.fill(st, "#ffe26b")
-        lw = laurel_small(c)
-        f.stroke(lw, PLAT.dark, 9)
-        for p in lw:
-            f.fill(p, lin(*diag(p.bbox(), 50), *GOLD.fill[:5]))
-    hang = medal(t, PLAT, points, text("10000", FONT, 55, 254, 326, -3), enamel("#2b46d8"), [(0.14, 0.26, "#ffdf7a"), (0.44, 0.56, "#ffffff"), (0.74, 0.86, "#ffdf7a")],
-                 sway, bounce, turn, ring_r=98, under=behind, cy=326, R=132, cross=gems, light=((4, 44), (136, 176)))
+    burst_ = hook + 10
+    fan = t.layer("rays", m.hang, ip=burst_ - 1 if t.enters else 0)
+    rays = star(*c, 166, 116, 16, rot=-78.75, round_out=4)
+    breath = (lambda f: 1.3 * math.sin(TAU * 2 * f / END))
+    grows = dict(pivot=c, s=K((0, (66, 66)), (burst_, (66, 66), "out"), (burst_ + 8, (110, 110)), (burst_ + 20, (96, 96)), (burst_ + 32, (100, 100)), (END, (100, 100))) if t.enters else B(lambda f: (100 + breath(f),) * 2, 9))
+    m.at(fan, -20).group(**grows).paint(rays, (GOLD.dark, 100, 14), GOLD.side[1])
+    g = m.at(fan, -10).group(**grows)
+    g.paint(rays, (GOLD.dark, 100, 13), rad(c, 166, (0.62, "#d97f14"), (0.84, "#ffcf52"), (1, "#fff3a8")))
 
-    def feather(g, i):
-        p = spline((0, -17, 0), (6, -4), (3, 12), (0, 17, 0), (-4, 10), (-6, -4))
-        g.stroke(p, PLAT.dark, 7)
-        g.fill(p, lin((0, -17), (0, 17), "#ffffff", PLAT.fill[0]))
-    # Two or three feathers come loose and rock down.
-    for i, (x, y, t0, s) in enumerate(((92, 300, 30, 1), (424, 290, 54, -1), (120, 330, 80, -1))):
-        life = 84
-        l = t.layer("feather", pivot=(0, 0), ip=t0, op=t0 + life, d=B(lambda f, x=x, y=y, t0=t0, s=s: (x + s * 26 * math.sin((f - t0) / 9), y + 150 * ((f - t0) / life) ** 1.2), 4, t0, t0 + life),
-                    r=B(lambda f, t0=t0, s=s: 55 * s * math.cos((f - t0) / 9), 4, t0, t0 + life),
-                    s=K((t0, (0, 0), "out"), (t0 + 10, (110, 110)), (t0 + life - 14, (100, 100), "in"), (t0 + life, (0, 0))))
-        feather(l, i)
-    spark(t, 150, 226, 0, 40, parent=hang, dur=24)
-    spark(t, 372, 262, 132, 40, parent=hang, dur=44)
-    spark(t, 330, 432, 112, 34, parent=hang)
+    m.plate(star(*c, 136, 118, 16, round_out=8, round_in=6))
+    m.enamel(98, seal=False)
+    rim = m.at(m.g, m.half + 2)
+    for i in range(16):
+        a = 22.5 * i - 78.75
+        x, y = c[0] + 113 * cos(a), c[1] + 113 * sin(a)
+        blue = i % 2
+        rim.fill(ell(x, y, 9), PLAT.dark)
+        at = burst_ + 14 + 2 * i
+        if t.enters:
+            rim.fill(ell(x, y, 5.8), "#3247a8")
+        q = rim.group(pivot=(x, y), s=K((0, (0, 0)), (at, (0, 0), "out"), (at + 7, (150, 150)), (at + 17, (100, 100)), (END, (100, 100))) if t.enters else (100, 100))
+        q.fill(ell(x, y, 6.2), rad((x - 2, y - 2), 9, "#ffffff", "#5cbcff" if blue else "#f4f8ff", "#1c49b8" if blue else "#a9b6ee"))
 
+    # A star over the number and two sprigs under it, of gold.
+    low = m.at(m.g, m.half - 5)
+    signs = [star(c[0], c[1] - 60, 15, 6.6, 5, round_out=1.5)]
+    for i, a in enumerate((100, 118, 136)):
+        p = leaf(c[0] + 70 * cos(a), c[1] + 70 * sin(a), a + 204, 25, 12)
+        signs += [p, p.mirror(c[0]).reverse()]
+    for i, p in enumerate(signs):
+        x0, y0, x1, y1 = p.bbox()
+        at = burst_ + 48 if i == 0 else burst_ + 26 + 6 * ((i - 1) // 2)
+        q = low.group(pivot=((x0 + x1) / 2, (y0 + y1) / 2), s=K((0, (0, 0)), (at, (0, 0), "out"), (at + 8, (155, 155)), (at + 18, (92, 92)), (at + 28, (100, 100)), (END, (100, 100))) if t.enters else (100, 100))
+        q.paint(p, (PLAT.dark, 100, 8), lin(*diag((x0, y0, x1, y1), 50), *GOLD.fill[:5]))
+    m.sign(text("10000", FONT, 55, 254, 326, -3))
 
-def laurel_small(c):
-    """Two short sprigs under the number."""
-    out = []
-    for s in (-1, 1):
-        for i, a in enumerate((100, 118, 136)):
-            q = math.radians(a)
-            x, y = c[0] + 70 * math.cos(q), c[1] + 70 * math.sin(q)
-            p = leaf(x, y, a + 180 + 24, 25, 12)
-            out.append(p if s < 0 else p.mirror(c[0]))
-    return out
+    if t.enters:
+        # Two feathers come loose as the wings snap open, and rock down.
+        for x, y, t0, s in ((66, 300, hook + 10, 1), (450, 290, hook + 22, -1)):
+            life = 74
+            l = t.layer("feather", pivot=(0, 0), ip=t0, op=t0 + life, d=B(lambda f, x=x, y=y, t0=t0, s=s: (x + s * 22 * math.sin((f - t0) / 10), y + 180 * ((f - t0) / life) ** 0.9), 4, t0, t0 + life),
+                        r=B(lambda f, t0=t0, s=s: 90 * s + 42 * s * math.cos((f - t0) / 10), 4, t0, t0 + life),
+                        s=K((t0, (0, 0), "out"), (t0 + 9, (100, 100)), (t0 + life, (100, 100))), o=K((t0, 100), (t0 + life - 12, 100), (t0 + life, 0)))
+            p = feather(56, 21).move(0, 28)
+            l.paint(p, (PLAT.dark, 100, 9), lin((0, -28), (0, 28), "#ffffff", PLAT.fill[1], PLAT.fill[0]))
+            l.stroke(poly((0, 36), (0, -8), closed=False), PLAT.line[1], 3, o=80, cap=1)
+        spark(t, 150, 226, 128, 42, parent=m.hang, dur=44)
+    else:
+        spark(t, 150, 226, 24, 42, parent=m.hang, dur=44)
+        spark(t, 352, 424, 112, 34, parent=m.hang, dur=42)
