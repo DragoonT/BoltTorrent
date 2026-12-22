@@ -588,6 +588,9 @@ pub struct ClassicView {
     /// The sidebar's trackers with their counts, kept for a snapshot: taking every tracker's
     /// host apart at each move of the pointer is dear with thousands of torrents.
     sites: RefCell<Option<side::Sites>>,
+    /// The sidebar lists every tracker, every folder (`side::cut`).
+    all_sites: bool,
+    all_folders: bool,
     /// A name being typed in the sidebar: a new category or tag, or another name for one.
     naming: Option<labels::Naming>,
     /// The rows of the last frame, in order: the keys move through them.
@@ -683,6 +686,8 @@ impl ClassicView {
             folded_groups: Default::default(),
             grouped_by: layout::GroupBy::None,
             wide_scroll: ScrollHandle::new(),
+            all_sites: false,
+            all_folders: false,
             naming: None,
             tall: true,
             sites: RefCell::new(None),
@@ -1439,7 +1444,7 @@ impl Render for ClassicView {
         // right edge resizes it.
         let side_w = Self::side_w(&l);
         let side = (side_w > 0.5).then(|| {
-            let content = self.render_side(&f, side_w, cx);
+            let content = self.render_side(&f, side_w, window, cx);
             let content = if self.side_turn == 0 {
                 content
             } else {

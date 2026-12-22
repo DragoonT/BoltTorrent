@@ -33,6 +33,8 @@ items into the signed update file. -->
   columns” makes each as wide as what it shows.
 - Classic: in a narrow window the table keeps the time left and more of each name. The numbers in a column line up,
   whether the unit after them is KB, MB or GB.
+- Classic: the sidebar reaches every tracker and folder, a long list opens under its first eight. The small speed
+  graph says how high it goes and how long it is, and the speeds stand once, in the status bar under it.
 
 ### Fixed
 

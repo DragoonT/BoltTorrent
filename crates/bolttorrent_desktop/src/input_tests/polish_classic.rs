@@ -381,3 +381,53 @@ fn figures_of_a_column_end_in_one_line(cx: &mut TestAppContext) {
         .collect();
     assert!(ends.windows(2).all(|x| (x[0] - x[1]).abs() < 0.01), "{ends:?}");
 }
+
+/// A tracker past the eighth is reached: «Ещё 12» opens the rest, and one chosen there stays in sight
+/// when the list closes again.
+#[gpui_kit::test]
+fn every_tracker_of_a_long_list_is_reached(cx: &mut TestAppContext) {
+    let mut w = plain(cx);
+    // Twenty sites on one torrent.
+    w.update_model(|m, cx| {
+        let mut s = m.snap.as_deref().unwrap().clone();
+        let like = s.torrents[0].trackers[0].clone();
+        s.torrents[0].trackers.extend((0..20).map(|i| crate::api::Tracker {
+            host: format!("tracker.site{i:02}.example"),
+            ..like.clone()
+        }));
+        m.win.snap_at = None;
+        m.on_event(crate::api::BackendEvent::Snapshot(Arc::new(s)), cx);
+    });
+    w.cx.simulate_resize(gpui_kit::size(px(1200.), px(1500.)));
+    w.frames(2);
+    let count = |w: &mut Win| (0..40).filter(|i| w.drawn(format!("cl-side-trk-{i}").leak())).count();
+    let short = count(&mut w);
+    assert_eq!(short, 9, "eight and the line that opens the rest");
+    w.click_at("cl-side-trk-8");
+    w.frames(2);
+    let long = count(&mut w);
+    assert!(long > 20, "{long}");
+    // The last site, then «Свернуть»: the chosen one stays.
+    let last: &'static str = format!("cl-side-trk-{}", long - 2).leak();
+    w.click_at(last);
+    w.frames(2);
+    assert_eq!(shown_of(&mut w), 1);
+    let fold: &'static str = format!("cl-side-trk-{}", long - 1).leak();
+    w.click_at(fold);
+    w.frames(2);
+    assert_eq!(count(&mut w), short + 1, "the chosen one is still there to be let go");
+    assert_eq!(shown_of(&mut w), 1);
+}
+
+/// The speeds stand in the status bar and once: over the graph only where the user took them from there.
+#[gpui_kit::test]
+fn the_speeds_are_said_once(cx: &mut TestAppContext) {
+    use crate::layout::StatusItem;
+    let mut w = plain(cx);
+    w.frames(2);
+    let high = bounds(&mut w, "cl-speed-card").size.height;
+    assert!(w.drawn("cl-speed-top"));
+    w.update_model(|m, cx| m.edit_layout(|l| l.classic.toggle_status(StatusItem::Down), cx));
+    w.frames(2);
+    assert!(bounds(&mut w, "cl-speed-card").size.height > high, "the numbers stand over the graph");
+}

@@ -296,17 +296,20 @@ impl ClassicView {
                 .into_any_element()
         };
         let (hover_bg, press_bg) = (p.raise_2, p.raise_3);
-        let conn = part("cl-sb-conn")
+        // What a click opens has a plate under the pointer; what only tells has none.
+        let pressed = |d: gpui_kit::Stateful<Div>| {
+            d.px(px(6.))
+                .h(px(22.))
+                .mx(px(-6.))
+                .rounded(theme::r(5.))
+                .cursor_pointer()
+                .key_stop()
+                .hover(move |s| s.bg(hover_bg))
+                .active(move |s| s.bg(press_bg))
+        };
+        let conn = pressed(part("cl-sb-conn"))
             .debug_selector(|| "cl-sb-conn".into())
-            .px(px(6.))
-            .h(px(22.))
-            .ml(px(-6.))
-            .rounded(theme::r(5.))
             .gap(px(6.))
-            .cursor_pointer()
-            .key_stop()
-            .hover(move |s| s.bg(hover_bg))
-            .active(move |s| s.bg(press_bg))
             .when(!ok && !wait, |d| d.text_color(p.red))
             // A start's words are the last to give way, cut short.
             .when(startup.is_some(), |d| d.flex_shrink_1().min_w_0())
@@ -448,8 +451,9 @@ impl ClassicView {
         let mut speeds = Vec::new();
         if shows(StatusItem::Down) {
             speeds.push(
-                part("cl-sb-down")
-                    .child(theme::svg_icon_inherit("arrow-down", 12.))
+                pressed(part("cl-sb-down"))
+                    // The colours of the graph right over them.
+                    .child(theme::svg_icon("arrow-down", 12., p.blue))
                     .child(strong(sp(down), p.text))
                     .when_some(down_limit, |d, l| d.child(format!("/ {l}")))
                     .when_some(st.filter(|_| totals), |d, st| {
@@ -459,8 +463,6 @@ impl ClassicView {
                         "Download now / its limit (this session). Click for the statistics",
                         "Приём сейчас / предел (за сессию). Нажмите, чтобы открыть статистику",
                     )))
-                    .cursor_pointer()
-                    .key_stop()
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.model
                             .update(cx, |m, cx| m.open_session_stats(true, cx));
@@ -470,8 +472,8 @@ impl ClassicView {
         }
         if shows(StatusItem::Up) {
             speeds.push(
-                part("cl-sb-up")
-                    .child(theme::svg_icon_inherit("arrow-up", 12.))
+                pressed(part("cl-sb-up"))
+                    .child(theme::svg_icon("arrow-up", 12., p.green))
                     .child(strong(sp(up), p.text))
                     .when_some(up_limit, |d, l| d.child(format!("/ {l}")))
                     .when_some(st.filter(|_| totals), |d, st| {
@@ -481,8 +483,6 @@ impl ClassicView {
                         "Upload now / its limit (this session). Click for the statistics",
                         "Отдача сейчас / предел (за сессию). Нажмите, чтобы открыть статистику",
                     )))
-                    .cursor_pointer()
-                    .key_stop()
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.model
                             .update(cx, |m, cx| m.open_session_stats(true, cx));
@@ -531,15 +531,13 @@ impl ClassicView {
                     .into_any_element(),
             };
             groups.push(vec![
-                part("cl-sb-vpn")
+                pressed(part("cl-sb-vpn"))
                     .debug_selector(|| "cl-sb-vpn".into())
                     .child(vpn)
                     .tooltip(tip(L(
                         "Air's adapter and the connections that came in through it. Click for Air's health",
                         "Адаптер Эфира и соединения, пришедшие через него. Нажмите, чтобы открыть «Здоровье Эфира»",
                     )))
-                    .cursor_pointer()
-                    .key_stop()
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.model.update(cx, |m, cx| m.open_health(true, cx));
                     }))
