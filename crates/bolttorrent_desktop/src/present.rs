@@ -4,7 +4,7 @@ use crate::{
     api::{
         CheckPhase, ContentHint, EngineEvent, EventKind, Kind, StateName, Startup, StartupStep, Torrent,
     },
-    format::{bytes, count, duration, percent, ratio},
+    format::{bytes, count, duration, percent},
     i18n::{L, Lang, lang},
     stops::{self, Stop},
     theme::glyph,
@@ -147,12 +147,45 @@ pub fn with_tracker_fact(story: String, t: &Torrent) -> String {
     }
 }
 
-fn tracker_host(t: &Torrent) -> Option<&str> {
-    t.trackers
-        .iter()
-        .find(|x| x.error.is_none() && x.contacted)
-        .or_else(|| t.trackers.first())
-        .map(|x| x.host.as_str())
+fn downloaded() -> String {
+    L("downloaded", "скачано").to_owned()
+}
+
+/// "sent 140 MB".
+fn sent(t: &Torrent) -> String {
+    if t.uploaded_bytes == 0 {
+        return L("nothing sent yet", "пока ничего не отдано").to_owned();
+    }
+    let sent = bytes(t.uploaded_bytes);
+    l2(format!("sent {sent}"), format!("отдано {sent}"))
+}
+
+/// What a seed gave back, and of how much: «отдано 140 МБ из 3,4 ГБ» up to its limit, the twin of
+/// a download's «856 МБ из 1,3 ГБ», so that nobody has to know what a ratio is. Without that limit,
+/// what holds it instead, or how far the next milestone is.
+fn given_back(t: &Torrent) -> Vec<String> {
+    if t.ratio_limit == Some(0.) {
+        return vec![L("don't seed", "не раздавать").to_owned()];
+    }
+    if let Some(limit) = crate::miles::goal_limit(t) {
+        let all = bytes((limit * t.selected_bytes as f64) as u64);
+        let part = bytes(t.uploaded_bytes);
+        return vec![l2(format!("sent {part} of {all}"), format!("отдано {part} из {all}"))];
+    }
+    let mut out = vec![sent(t)];
+    match (t.seed_time_limit_mins, t.inactive_limit_mins) {
+        (Some(m), _) => {
+            let d = duration(u64::from(m) * 60);
+            out.push(l2(format!("seeding for {d} at most"), format!("раздаём не дольше {d}")));
+        }
+        (None, Some(m)) => {
+            let d = duration(u64::from(m) * 60);
+            out.push(l2(format!("seeding until idle for {d}"), format!("раздаём до простоя в {d}")));
+        }
+        (None, None) if t.uploaded_bytes > 0 => out.extend(crate::miles::ahead(t)),
+        (None, None) => {}
+    }
+    out
 }
 
 fn peers(t: &Torrent) -> String {
@@ -187,6 +220,32 @@ fn queued_text(n: Option<u32>) -> String {
         },
         _ => L("queued", "в очереди").to_owned(),
     }
+}
+
+/// The place in the queue where the speed of a running one stands: "2nd in line", and in fewer
+/// letters.
+pub fn place_in_line(n: u32) -> (String, String) {
+    if n == 0 {
+        let s = L("queued", "в очереди").to_owned();
+        return (s.clone(), s);
+    }
+    (
+        l2(format!("{} in line", ordinal(n)), format!("{n}-я в очереди")),
+        l2(ordinal(n), format!("{n}-я")),
+    )
+}
+
+/// How much of a download is here: the line of one that waits, where its place is said elsewhere.
+pub fn what_is_here(t: &Torrent) -> String {
+    let size = bytes(t.selected_bytes);
+    let mut parts = vec![if t.progress_bytes > 0 {
+        let here = bytes(t.progress_bytes);
+        l2(format!("{here} of {size}"), format!("{here} из {size}"))
+    } else {
+        l2(format!("{size}, not started yet"), format!("{size}, ещё не начата"))
+    }];
+    parts.extend(rest_words(t));
+    parts.join(" · ")
 }
 
 /// Two texts with the same values; picks the one of the current language.
@@ -369,18 +428,17 @@ pub fn line(t: &Torrent, queue_no: Option<u32>) -> String {
     }
     let mut parts: Vec<String> = Vec::new();
     if t.kind == Kind::Air {
-        let sent = bytes(t.uploaded_bytes);
-        parts.push(l2(format!("{sent} sent"), format!("отдано {sent}")));
         if let Some(stop) = Stop::of(t) {
-            parts.insert(0, stop.low().to_owned());
+            parts.push(stop.low().to_owned());
             if stop == Stop::Limit {
-                parts.splice(1..1, stops::limit_facts_short(t));
+                parts.extend(stops::limit_facts_short(t));
             }
-        } else if t.state != StateName::WaitingAdapter {
+            parts.push(sent(t));
+        } else if t.state == StateName::Seeding {
+            parts.extend(given_back(t));
             parts.push(peers(t));
-        }
-        if let Some(host) = tracker_host(t) {
-            parts.push(host.to_owned());
+        } else {
+            parts.push(sent(t));
         }
         return parts.join(" · ");
     }
@@ -388,7 +446,6 @@ pub fn line(t: &Torrent, queue_no: Option<u32>) -> String {
         let (a, b) = (bytes(a), bytes(b));
         l2(format!("{a} of {b}"), format!("{a} из {b}"))
     };
-    let c = ratio(copies(t));
     match t.state {
         StateName::Downloading => {
             parts.push(of(t.progress_bytes, t.selected_bytes));
@@ -410,46 +467,16 @@ pub fn line(t: &Torrent, queue_no: Option<u32>) -> String {
             if let Some(stop) = Stop::of(t).filter(|s| *s != Stop::ByHand) {
                 parts.push(stop.low().to_owned());
             }
-            parts.push(if t.finished {
-                l2(
-                    format!("downloaded, shared {c}"),
-                    format!("скачано, роздано {c}"),
-                )
+            if t.finished {
+                parts.extend([downloaded(), sent(t)]);
             } else {
-                of(t.progress_bytes, t.selected_bytes)
-            });
+                parts.push(of(t.progress_bytes, t.selected_bytes));
+            }
             parts.extend(rest_words(t));
         }
         StateName::Seeding => {
-            parts.push(match t.ratio_limit {
-                Some(limit) => {
-                    let limit = ratio(limit as f64);
-                    l2(
-                        format!("downloaded · seeding to {limit}"),
-                        format!("скачано · раздаём до {limit}"),
-                    )
-                }
-                None => match (t.seed_time_limit_mins, t.inactive_limit_mins) {
-                    (Some(m), _) => {
-                        let d = duration(u64::from(m) * 60);
-                        l2(
-                            format!("downloaded · seeding for {d} at most"),
-                            format!("скачано · раздаём не дольше {d}"),
-                        )
-                    }
-                    (None, Some(m)) => {
-                        let d = duration(u64::from(m) * 60);
-                        l2(
-                            format!("downloaded · seeding until idle for {d}"),
-                            format!("скачано · раздаём до простоя в {d}"),
-                        )
-                    }
-                    (None, None) => l2(
-                        "downloaded · seeding with no limit".to_owned(),
-                        "скачано · раздаём без предела".to_owned(),
-                    ),
-                },
-            });
+            parts.push(downloaded());
+            parts.extend(given_back(t));
             if t.peers_connected > 0 {
                 parts.push(peers(t));
             }
@@ -457,9 +484,7 @@ pub fn line(t: &Torrent, queue_no: Option<u32>) -> String {
         // Which limit, with its numbers: "limit reached · ratio 3.00 of 3.00".
         StateName::Done => {
             parts.push(Stop::Limit.low().to_owned());
-            parts.push(stops::limit_facts_short(t).unwrap_or_else(|| {
-                l2(format!("shared {c}"), format!("роздано {c}"))
-            }));
+            parts.push(stops::limit_facts_short(t).unwrap_or_else(|| sent(t)));
         }
         // The chip says what is going on; the line keeps the numbers: nothing is lost while it
         // waits to be loaded.
@@ -470,10 +495,7 @@ pub fn line(t: &Torrent, queue_no: Option<u32>) -> String {
                 parts.push(state_word(t).to_owned());
             }
             parts.push(if t.finished {
-                l2(
-                    format!("downloaded · shared {c}"),
-                    format!("скачано · роздано {c}"),
-                )
+                format!("{} · {}", downloaded(), sent(t))
             } else if share_unknown(t) {
                 // Issue #24: what comes once it is open (it downloads on), not a «0 B of» that
                 // reads as lost.
@@ -665,6 +687,43 @@ pub fn engine_text(text: &str) -> String {
         })
         .collect();
     parts.join(": ")
+}
+
+/// What went wrong and no more, for a place without room for the sentence: the last link of the
+/// chain («не удалось записать "a.mkv": на диске нет места» → «на диске нет места»), or the
+/// beginning of a sentence that has its numbers and its advice after it.
+pub fn error_brief(text: &str) -> String {
+    if files_missing(text) {
+        return L("the files do not match", "файлы не совпадают").to_owned();
+    }
+    // The system's own words are a sentence with a number: in English the cause is said shorter.
+    if lang() == Lang::En
+        && let Some(ru) = os_error(text.trim())
+        && let Some(en) = brief_en(ru)
+    {
+        return en.to_owned();
+    }
+    let said = engine_text(text);
+    let brief = match whole_text(text.trim()) {
+        Some(whole) => whole.split([':', '.']).next().map(str::to_owned),
+        None => said.rsplit(": ").next().map(str::to_owned),
+    };
+    let brief = brief.map(|b| b.trim().trim_end_matches('.').to_owned());
+    after_colon(&brief.filter(|b| !b.is_empty()).unwrap_or(said))
+}
+
+/// The causes a disk has, by what [`os_error`] says of the code on either system.
+fn brief_en(ru: &str) -> Option<&'static str> {
+    Some(match ru {
+        "на диске нет места" => "the disk is full",
+        "нет доступа" => "no access",
+        "файл занят другой программой" => "the file is in use",
+        "файл не найден" => "file not found",
+        "папка не найдена" => "folder not found",
+        "диск не готов" => "the drive is not ready",
+        "диск только для чтения" => "the disk is read-only",
+        _ => return None,
+    })
 }
 
 /// `s` to follow a colon: its first letter in lower case, unless it starts a name or an
@@ -1536,7 +1595,10 @@ mod tests {
         assert_eq!(tone(blender), Tone::Green);
         assert_eq!(state_word(blender), "sharing");
         let l = line(blender, None);
-        assert!(l.ends_with(" · 5 peers · tracker.opentrackr.org"), "{l}");
+        assert_eq!(
+            l.replace('\u{a0}', " "),
+            "sent 230 GB · 89.6 GB more to 5× · 5 peers"
+        );
         assert_eq!(
             line(by("Shareware"), None),
             "the files do not match the torrent: 2.0\u{a0}GB of 2.4\u{a0}GB verified. Choose \
@@ -1547,6 +1609,24 @@ mod tests {
         assert!(line(by("Fedora"), Some(2)).starts_with("queued, 2nd in line · "));
         assert_eq!(ordinal(11), "11th");
         assert_eq!(ordinal(22), "22nd");
+    }
+
+    #[test]
+    fn an_error_has_a_short_form() {
+        let _g = TEST_LOCK.lock();
+        let full = "error writing to \"lesson-02.mkv\": There is not enough space on the disk. (os error 112)";
+        let gone = "The files do not match the torrent: verified 2147483648 of 2576980377 bytes (83.3%). \
+                    Choose the folder with the complete original files and check again";
+        set_lang(Lang::Ru);
+        let full = if cfg!(target_os = "macos") { full.replace("112", "28") } else { full.to_owned() };
+        let full = full.as_str();
+        assert_eq!(error_brief(full), "на диске нет места");
+        assert_eq!(error_brief(gone), "файлы не совпадают");
+        set_lang(Lang::En);
+        assert_eq!(error_brief(full), "the disk is full");
+        assert_eq!(error_brief(gone), "the files do not match");
+        assert_eq!(error_brief("something odd"), "something odd");
+        assert_eq!(error_brief(""), "");
     }
 
     /// Issue #32: a download that started before its check says both: what is here for sure and
@@ -1693,9 +1773,9 @@ mod tests {
         assert_eq!(line(&t, None), "ещё не открыт · не докачан · 922\u{a0}МБ");
         (t.progress_bytes, t.finished, t.uploaded_bytes) = (922 << 20, true, 0);
         assert!(!share_unknown(&t));
-        assert!(line(&t, None).starts_with("ещё не открыт · скачано · роздано "), "{}", line(&t, None));
+        assert_eq!(line(&t, None), "ещё не открыт · скачано · пока ничего не отдано");
         set_lang(Lang::En);
-        assert!(line(&t, None).starts_with("waiting to load · downloaded · shared "));
+        assert_eq!(line(&t, None), "waiting to load · downloaded · nothing sent yet");
     }
 
     /// Issue #24: the start says it opens its own list, in words no Russian reader takes for
@@ -1777,11 +1857,40 @@ mod tests {
         let mut t = crate::views::list::sort::tests::torrent("a", Kind::Intake, StateName::Seeding);
         t.finished = true;
         (t.ratio_limit, t.seed_time_limit_mins, t.inactive_limit_mins) = (None, None, None);
-        assert!(line(&t, None).contains("with no limit"));
+        assert_eq!(line(&t, None), "downloaded · nothing sent yet");
         t.inactive_limit_mins = Some(60);
         assert!(line(&t, None).contains("until idle for 1\u{a0}h"), "{}", line(&t, None));
         t.seed_time_limit_mins = Some(120);
         assert!(line(&t, None).contains("for 2\u{a0}h at most"), "{}", line(&t, None));
+    }
+
+    /// A seed's line is the twin of a download's «856 MB of 1.3 GB»: no ratio to know about.
+    #[test]
+    fn a_seed_says_what_it_gave_and_of_how_much() {
+        let _g = TEST_LOCK.lock();
+        let gb = 1024 * 1024 * 1024;
+        let mut t = crate::views::list::sort::tests::torrent("a", Kind::Intake, StateName::Seeding);
+        (t.finished, t.selected_bytes, t.uploaded_bytes) = (true, 2 * gb, gb / 2);
+        t.ratio_limit = Some(2.);
+        let say = |t: &Torrent, l: Lang| {
+            set_lang(l);
+            let s = line(t, None).replace('\u{a0}', " ");
+            set_lang(Lang::En);
+            s
+        };
+        assert_eq!(say(&t, Lang::En), "downloaded · sent 512 MB of 4.0 GB");
+        assert_eq!(say(&t, Lang::Ru), "скачано · отдано 512 МБ из 4,0 ГБ");
+        t.ratio_limit = None;
+        assert_eq!(say(&t, Lang::Ru), "скачано · отдано 512 МБ · до целой копии ещё 1,5 ГБ");
+        (t.kind, t.finished, t.uploaded_bytes) = (Kind::Air, false, 82 * gb);
+        assert_eq!(say(&t, Lang::Ru), "отдано 82,0 ГБ · до 50× ещё 18,0 ГБ · пиров пока нет");
+        assert_eq!(say(&t, Lang::En), "sent 82.0 GB · 18.0 GB more to 50× · no peers yet");
+        t.state = StateName::Paused;
+        assert_eq!(say(&t, Lang::En), "paused · sent 82.0 GB");
+        // A limit of nothing is no «0 of 0».
+        (t.kind, t.finished, t.state) = (Kind::Intake, true, StateName::Seeding);
+        t.ratio_limit = Some(0.);
+        assert_eq!(say(&t, Lang::Ru), "скачано · не раздавать");
     }
 
     /// An original of a moved file that stays is said on the row, and in full in Russian too.

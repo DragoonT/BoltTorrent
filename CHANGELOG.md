@@ -65,6 +65,28 @@ items into the signed update file. -->
   height and time written on it, and the speeds themselves stand once, in the status bar.
 - Classic: on the General tab a value stands right after its label, and the facts are in groups: the download, the
   swarm, the folder and dates.
+- The bar in the list is one bar now, in rows and in the table. For a download it shows how much is here; for a finished
+  one, how much of it you gave back on the way to its limit or the next milestone. It no longer turns into a map of
+  pieces, which made a download at 22% look full. The map is in the details, and the milestone's mark (a sprout, a tree)
+  stands after the name.
+- A seeding torrent says how much it gave back and of how much: “sent 140 MB of 3.4 GB”. Without a limit it says how far
+  the next milestone is: “14.8 GB more to 50×”.
+- A row's buttons (pause, play, folder, menu) come under the pointer in the bar's place, so its percent and speed stay in
+  sight. In a list too narrow for a bar they stand where the speed is, as before.
+- A torrent in error has the whole width for its sentence and a “Fix” button that opens “What to fix”. The table names
+  the cause in its narrow column: “the disk is full” instead of the beginning of a sentence.
+- Rows keep their places while the pointer moves over the list or a menu is open. Sorted by speed they no longer swap
+  under your hand, and a torrent you pause stays put. The order catches up when the pointer leaves the list or rests for
+  ten seconds.
+- After you remove a torrent, the next one in the list is selected.
+- One row over the list instead of two, so one more torrent fits. The filters and the category stand on the left, the
+  order and the search in the list on the right, then Find torrents, RSS and Add. The order, its other way round and the
+  view (Rows or Table) are one menu. Its button names the order when it is not the usual one.
+- The bar for several picked torrents shows only the commands that apply to them, and “⋯” opens the torrent menu for all
+  of them. It is there when the panel on the right is not: with the panel open, the panel speaks of them.
+- In Tablo's list, type the beginning of a name to go to it. PageUp and PageDown move by a screen, with Shift they
+  select it.
+- When nothing in the list has the name you typed, a button looks for it with Find torrents.
 
 ### Fixed
 
@@ -85,6 +107,13 @@ items into the signed update file. -->
 - Classic: with thousands of torrents the window no longer slows down as the pointer moves over the table. With larger
   text the settings button stays inside the window.
 - Classic: at the first start in a small window the “Add torrent” button is no longer cut in half.
+- Drag a download to its place in the queue, in Tablo's rows and in its table. A line shows where it lands, several
+  picked ones go together, and the list scrolls when you reach its edge. Alt+↑ and Alt+↓ move all the picked ones.
+  Every waiting download says its place, such as “2nd in line”. When the list is in another order, it says so and
+  offers to show the queue.
+- Pick several torrents in Tablo, and the panel on the right speaks of all of them: how much is left, the speeds,
+  what they have in common, and buttons that act on every one.
+- A long category or a dozen tags no longer push a torrent's name out of its row.
 
 ## 2.6.0 — 2026-12-22
 

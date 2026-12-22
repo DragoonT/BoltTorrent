@@ -7,7 +7,7 @@
 
 use crate::{
     api::{Snapshot, StateName, Torrent, copy_milestones},
-    format::{NB, bytes, ratio},
+    format::{NB, bytes, percent, ratio},
     i18n::{L, Lang, count, lang, plural},
     present::copies,
     views::classic::grouped,
@@ -295,6 +295,18 @@ pub fn way(t: &Torrent, now: u64) -> (String, Option<String>) {
     (way, None)
 }
 
+/// The same in a line of facts: "14.8 GB more to 50×".
+pub fn ahead(t: &Torrent) -> Option<String> {
+    let next = Place::of(copies(t)).next?;
+    let left = bytes(left_to(next, t.selected_bytes, t.uploaded_bytes));
+    Some(match (lang(), next) {
+        (Lang::En, 1) => format!("{left} more to a full copy"),
+        (Lang::Ru, 1) => format!("до целой копии ещё {left}"),
+        (Lang::En, _) => format!("{left} more to {}", mile(next)),
+        (Lang::Ru, _) => format!("до {} ещё {left}", mile(next)),
+    })
+}
+
 /// The share limit a running torrent stops at, when it has one.
 pub fn stops_at(t: &Torrent) -> Option<f64> {
     t.ratio_limit
@@ -302,15 +314,44 @@ pub fn stops_at(t: &Torrent) -> Option<f64> {
         .filter(|&l| l > 0. && !matches!(t.state, StateName::Paused | StateName::Done))
 }
 
+/// How far a torrent that is here in full came to its goal, 0..1: its own limit, where it stops,
+/// else the next milestone.
+pub fn given(t: &Torrent) -> f32 {
+    if t.state == StateName::Done {
+        return 1.;
+    }
+    let c = copies(t);
+    match goal_limit(t) {
+        Some(limit) => (c / limit) as f32,
+        None => Place::of(c).share,
+    }
+}
+
+/// The limit a torrent is on its way to; none once it is past it (it seeds on by its person's word).
+pub fn goal_limit(t: &Torrent) -> Option<f64> {
+    let c = copies(t);
+    t.ratio_limit.map(f64::from).filter(|l| *l > 0. && c < *l)
+}
+
 /// The strip's tooltip: what was given, what the torrent is now and the way on.
 pub fn title(t: &Torrent, now: u64) -> String {
     let c = copies(t);
-    let (sent, c_text) = (bytes(t.uploaded_bytes), ratio(c));
+    // «Это 8 % размера» needs no knowledge of ratios; past the first copy the number does.
+    let (sent, c_text) = (bytes(t.uploaded_bytes), if c < 1. { percent(c) } else { ratio(c) });
     let rank = Rank::of(c).map_or_else(String::new, |r| format!(": {}", r.name()));
     let so_far = match lang() {
+        Lang::En if c < 1. => format!("Sent {sent}, {c_text} of the size"),
         Lang::En => format!("Sent {sent}, {c_text} the size{rank}"),
         Lang::Ru => format!("Отдано {sent}, это {c_text} от размера{rank}"),
     };
+    // The limit ends the road, so it is the goal the bar shows.
+    if let Some(limit) = goal_limit(t).filter(|_| stops_at(t).is_some()) {
+        let left = bytes(((limit - c) * t.selected_bytes as f64) as u64);
+        return match lang() {
+            Lang::En => format!("{so_far}. Seeding stops at {}, {left} more", ratio(limit)),
+            Lang::Ru => format!("{so_far}. Раздача остановится на{NB}{}, ещё{NB}{left}", ratio(limit)),
+        };
+    }
     format!("{so_far}. {}", to_go(t, now))
 }
 

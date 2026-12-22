@@ -8,12 +8,11 @@
 //! flashes kept every downloading row blinking (the owner, 2026-12-11).
 
 use gpui_kit::{
-    Bounds, Canvas, Corners, Div, Hsla, ParentElement as _, Pixels, Styled as _, Window, canvas,
-    div, fill, point, prelude::FluentBuilder as _, px,
+    Bounds, Canvas, Corners, Div, Hsla, Pixels, Styled as _, Window, canvas, fill, point, px,
 };
 
 use crate::{
-    miles::{Place, Rank, mile},
+    miles::{Place, Rank},
     theme::{self, Palette},
 };
 
@@ -238,16 +237,10 @@ pub fn meter(frac: f32, h: f32, on: Hsla, miss: Hsla) -> Canvas<()> {
 
 // ---- the road of copies («Вехи») ---------------------------------------------------------------
 
-/// A step of the road beside the one being walked, in a row's strip.
-const PIP: f32 = 8.;
 /// Between two steps.
 pub const STEP_GAP: f32 = 3.;
 /// A road narrower than this shows the step being walked alone.
 const PIPS_MIN: f32 = 52.;
-/// A strip narrower than this leaves out the milestone after its road («50×»), and one
-/// narrower still the rank's mark before it.
-const GOAL_MIN: f32 = 120.;
-const MARK_MIN: f32 = 78.;
 
 /// The road to the next milestone, `h` high: the step being walked, lit by how far it is, with
 /// the other steps of its tenfold beside it, `pip` wide each: those behind in a softer ink, those
@@ -292,39 +285,6 @@ pub fn road(at: &Place, pip: f32, h: f32, p: &Palette) -> Canvas<()> {
 /// The mark of a rank: solid once it is reached, a line while it is ahead.
 pub fn rank_mark(rank: Rank, reached: bool, color: Hsla) -> Div {
     theme::svg_icon_as(rank.icon(), 16., color, reached)
-}
-
-/// The road of `copies` in a row or a cell `w` wide: what the torrent has grown into (the first
-/// rank as a line before the first copy), the way to the next milestone, and the milestone.
-/// When there is less room the milestone goes first, then the mark.
-pub fn copies_strip(copies: f64, w: f32, p: &Palette) -> Div {
-    let at = Place::of(copies);
-    let (mark, color) = match at.rank() {
-        Some(r) => ((r, true), p.text_2),
-        None => ((Rank::Shoot, false), p.text_3),
-    };
-    div()
-        .w(px(w))
-        .flex_shrink_0()
-        .flex()
-        .items_center()
-        .gap(px(7.))
-        .when(w >= MARK_MIN, |d| d.child(rank_mark(mark.0, mark.1, color)))
-        .child(road(&at, PIP, 5., p).flex_1())
-        .when(w >= GOAL_MIN, |d| {
-            d.child(
-                div()
-                    // One width up to 5000×, so the roads of a list end in one line.
-                    .min_w(theme::fs(35.))
-                    .flex_shrink_0()
-                    .whitespace_nowrap()
-                    .text_size(theme::fs(11.))
-                    .line_height(theme::fs(12.))
-                    .text_color(p.text_3)
-                    .font_features(theme::tnum())
-                    .children(at.next.map(mile)),
-            )
-        })
 }
 
 /// The softer ink of the steps already passed.

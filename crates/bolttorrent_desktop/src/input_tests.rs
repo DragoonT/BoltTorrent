@@ -79,6 +79,12 @@ mod trackers;
 mod delete_files;
 /// The window's frame, 2026-12-22: «Освободить место», the tiles, the mini window, the bars.
 mod polish_frame;
+/// Search and RSS (polish of December 2026).
+mod polish_find;
+/// Polishing Tablo's list: its bar and buttons, the queue by hand, the calm order, its header.
+mod polish_list;
+/// The details polished: several picked, why a download is slow, Options that save by themselves.
+mod polish_details;
 /// Issue #23: every text of the window seen whole, in every language.
 mod fit;
 /// Polish of 2026-12-22: Settings' search, moves, states with a way out.
@@ -577,7 +583,7 @@ fn click_first_row(w: &mut Win, look: Look) {
     let at = below.center(&mut w.cx);
     let row = gpui_kit::point(
         px(300.),
-        at.y + px(if look == Look::Tablo { 70. } else { 90. }),
+        at.y + px(if look == Look::Tablo { 28. } else { 90. }),
     );
     w.cx.simulate_click(row, Modifiers::none());
     w.settle();

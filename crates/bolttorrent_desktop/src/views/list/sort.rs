@@ -315,6 +315,14 @@ pub fn sort_label(k: SortKey) -> &'static str {
     }
 }
 
+/// The same in a list of `scope`: where downloads are, the order by state is the queue's.
+pub fn sort_label_in(scope: Option<Kind>, k: SortKey) -> &'static str {
+    match k {
+        SortKey::State if scope != Some(Kind::Air) => L("By state and queue", "по состоянию и очереди"),
+        k => sort_label(k),
+    }
+}
+
 /// What a click on the heading of `c` sorts by in a list of `scope`: the menu's own line where
 /// there is one that means the same.
 pub fn key_of(c: Column, scope: Option<Kind>) -> SortKey {

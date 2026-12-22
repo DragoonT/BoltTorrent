@@ -32,7 +32,7 @@ use crate::{
     format::{NB, bytes, duration, percent, ratio, speed_parts, when},
     i18n::{L, Lang, lang},
     layout::{self, Column, GroupBy, ListTable},
-    present::{after_colon, check_paused, copies, engine_text, rest_words, share_unknown, state_word},
+    present::{check_paused, copies, engine_text, error_brief, rest_words, share_unknown, state_word},
     stops::{self, Stop},
     theme::{self, KeyStop as _, Palette, glyph},
     views::{
@@ -47,15 +47,16 @@ use crate::{
         },
         drag,
         health_mark::sign,
-        tablo::{anim, figure::split_sign, meters, torrent_icon},
+        tablo::{anim, figure::split_sign, torrent_icon},
     },
 };
 
 use super::{
     Frame, ListView, PopupKind,
+    bar::{self, whole},
     columns::{Fitted, Name, Want, cut_middle, fit},
     menu::pause_label,
-    row::progress_title,
+    row::bar_words,
     sort::{errors_heading, key_of, marked, share_of, starts},
     ui::{icon, mix_over, tip},
 };
@@ -78,10 +79,7 @@ const UNIT_GAP: f32 = 3.;
 const ARROW: f32 = 12.;
 /// The bar of the progress cell: its least length, how much longer a wide window makes it.
 const BAR: f32 = 68.;
-/// Among seeds alone: the room for the mark of what a torrent has grown into.
-const BAR_SEEDS: f32 = 80.;
 const BAR_MORE: f32 = 70.;
-const BAR_H: f32 = 5.;
 /// The day's chart.
 const DAY: f32 = 96.;
 const DAY_MORE: f32 = 48.;
@@ -232,11 +230,6 @@ impl State {
     }
 }
 
-/// Whole: everything chosen is here, so what tells is how many copies it gave away.
-fn whole(t: &Torrent) -> bool {
-    !t.state.on_files() && (t.kind == Kind::Air || t.finished)
-}
-
 /// What the words of a state are: the time one waits for, a quiet word, trouble.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Ink {
@@ -250,10 +243,9 @@ fn words(t: &Torrent, queue: Option<u32>) -> Option<(String, Ink)> {
     let quiet = |s: &str| Some((s.to_owned(), Ink::Quiet));
     match t.state {
         StateName::Error => Some((
-            t.error.as_deref().map_or_else(
-                || L("error", "ошибка").to_owned(),
-                |e| after_colon(&engine_text(e)),
-            ),
+            t.error
+                .as_deref()
+                .map_or_else(|| L("error", "ошибка").to_owned(), error_brief),
             Ink::Red,
         )),
         StateName::Downloading => match t.eta_secs.filter(|_| t.down_bps > 0) {
@@ -265,13 +257,7 @@ fn words(t: &Torrent, queue: Option<u32>) -> Option<(String, Ink)> {
             None => None,
         },
         StateName::Queued => match queue.filter(|q| *q > 0) {
-            Some(q) => {
-                let text = match lang() {
-                    Lang::En => format!("queued #{q}"),
-                    Lang::Ru => format!("в{NB}очереди, {q}-я"),
-                };
-                Some((text, Ink::Quiet))
-            }
+            Some(q) => Some((crate::present::place_in_line(q).0, Ink::Quiet)),
             None => quiet(state_word(t)),
         },
         StateName::Seeding if t.forced => quiet(L("forced", "вне очереди")),
@@ -302,6 +288,8 @@ struct Has {
     /// Unfinished downloads, and the others: what the progress cell shows.
     part: bool,
     whole: bool,
+    /// Some of them have grown into something: a mark stands after the name.
+    ranks: bool,
     day: bool,
     /// Added in an earlier year: the date has the year.
     old: bool,
@@ -334,6 +322,7 @@ impl Has {
             let part = t.kind == Kind::Intake && !t.finished;
             h.part |= part;
             h.whole |= !part;
+            h.ranks = h.ranks || bar::rank_w(t) > 0.;
             h.day = h.day || t.up_hours.iter().any(|v| *v > 0);
             h.old |= t.added_unix < year;
             match t.state {
@@ -499,8 +488,7 @@ impl ListView {
             Column::Progress => {
                 more = BAR_MORE;
                 let (num, sign) = self.share_w(window);
-                let bar = if has.part { BAR } else { BAR_SEEDS };
-                bar + 8. + num + 2. + sign
+                BAR + 8. + num + 2. + sign
             }
             Column::Day => {
                 more = DAY_MORE;
@@ -553,7 +541,7 @@ impl ListView {
 
     /// The room the longest name asks for, its icon and padding with it. Worked out when the list
     /// itself changes, and only the few names with the most letters are measured.
-    fn name_room(&mut self, f: &Frame, window: &mut Window) -> Name {
+    fn name_room(&mut self, f: &Frame, has: &Has, window: &mut Window) -> Name {
         let size = theme::fs(TEXT).as_f32().to_bits();
         let now = hash_of((self.order_for, f.all.len(), theme::font_text(), size));
         if self.table.name_for != now {
@@ -573,7 +561,9 @@ impl ListView {
             self.table.name_for = now;
         }
         Name {
-            need: (NAME_X + self.table.name + 2. * PAD).ceil().min(NAME_MOST),
+            need: (NAME_X + self.table.name + if has.ranks { bar::RANK_W } else { 0. } + 2. * PAD)
+                .ceil()
+                .min(NAME_MOST),
             tools: TOOLS,
             grow: grown(1.),
         }
@@ -861,17 +851,15 @@ impl ListView {
             t.state,
             StateName::Seeding | StateName::Downloading | StateName::Checking | StateName::Moving
         );
-        let (bar, text, nothing) = if whole(t) {
+        let (text, nothing) = if whole(t) {
             let c = copies(t);
-            (meters::copies_strip(c, room, p), ratio(c), c <= 0.)
+            (ratio(c), c <= 0.)
         } else if share_unknown(t) {
-            // Its files wait for a check: an empty track and a dash, not the share it had.
-            let bar = meters::meter(0., BAR_H, p.text, p.piece_miss);
-            (div().w(px(room)).child(bar.w_full()), "—".to_owned(), true)
+            // Its files wait for a check: a dash, not the share it had.
+            ("—".to_owned(), true)
         } else {
             let share = share_of(t).0;
-            let bar = meters::meter(share as f32, BAR_H, p.text, p.piece_miss);
-            (div().w(px(room)).child(bar.w_full()), percent(share), share <= 0.)
+            (percent(share), share <= 0.)
         };
         let (num, sign) = split_sign(&text);
         let ink = match (nothing, still) {
@@ -883,10 +871,7 @@ impl ListView {
             .w_full()
             .flex()
             .items_center()
-            .child(
-                bar.flex_shrink_0()
-                    .when(still, |d| d.opacity(0.55)),
-            )
+            .child(bar::boxed(t, room, bar::CELL, p))
             .child(
                 div()
                     .ml(px(8.))
@@ -1186,9 +1171,10 @@ impl ListView {
         let name_w = self.table.fitted.name;
         // The row under the pointer has its buttons; the selected one keeps them while its whole
         // name fits beside them.
-        let beside = (name_w - NAME_X - PAD - TOOLS).max(0.);
+        let rank = bar::rank_w(t);
+        let beside = (name_w - NAME_X - PAD - TOOLS - rank).max(0.);
         let tools = over || (selected && self.table.cut(window, &t.name, beside).is_none());
-        let room = if tools { beside } else { name_w - NAME_X - PAD };
+        let room = if tools { beside } else { name_w - NAME_X - PAD - rank };
         let cut = self.table.cut(window, &t.name, room.max(0.));
         // No hint while a menu is open: it opens on the line, under the pointer.
         let full = (cut.is_some() && tips).then(|| t.name.clone());
@@ -1217,13 +1203,16 @@ impl ListView {
             .child(
                 div()
                     .id(key("name"))
-                    .flex_1()
                     .min_w_0()
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .child(name)
                     .when_some(full, |d, full| d.tooltip(tip(full))),
             )
+            .children(
+                bar::rank_mark(key("rank"), t, tips, p).map(|m| m.ml(px(bar::RANK_GAP))),
+            )
+            .child(div().flex_1())
             .when(tools, |d| d.child(self.tools(t, selected, p, cx)));
         let mut line = div()
             .id(SharedString::from(format!("tt-{h}")))
@@ -1248,7 +1237,8 @@ impl ListView {
                 None => cell.into_any_element(),
             });
         }
-        self.row_events(line, &h, cx).into_any_element()
+        let line = line.children(self.grip(t, 1., p, cx));
+        self.row_events(self.queue_row(line, t, cx), &h, cx).into_any_element()
     }
 
     pub(super) fn render_table(
@@ -1274,7 +1264,7 @@ impl ListView {
             .iter()
             .map(|c| self.want(*c, &has, &l, window))
             .collect();
-        let name = self.name_room(f, window);
+        let name = self.name_room(f, &has, window);
         let width = self.list_width(window, cx) - 2. - GUTTER;
         self.table.fitted = fit(&wants, width, name);
         self.table.empty = empty;
@@ -1295,6 +1285,7 @@ impl ListView {
         let foot = (l.totals && f.total.n > 1).then(|| self.render_foot(f, picked, &look, p));
         let mut body = div()
             .id("list-scroll")
+            .debug_selector(|| "list-scroll".into())
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
@@ -1342,6 +1333,7 @@ impl ListView {
                     .flex()
                     .flex_col()
                     .child(body.children(spare(below)).children(extra))
+                    .children(self.landing(p))
                     .children(crate::views::dialogs::scroll_thumb(&self.scroll, p.line_2)),
             )
             .children(foot)
@@ -1448,8 +1440,7 @@ fn cell_hint(c: Column, t: &Torrent, now: u64) -> Option<String> {
             let e = t.error.as_deref().filter(|_| t.state == StateName::Error)?;
             Some(engine_text(e))
         }
-        Column::Progress if whole(t) => Some(crate::miles::title(t, now)),
-        Column::Progress => Some(progress_title(t)),
+        Column::Progress => Some(bar_words(t)),
         Column::Day if day_sent(t) == 0 => None,
         c => cell_tip(c, t, now),
     }
@@ -1502,7 +1493,7 @@ mod tests {
         let hint = cell_hint(Column::Status, &t, 0).unwrap();
         assert!(hint.contains("waiting for check · no peers yet"), "{hint}");
         assert_eq!(words(&of(StateName::Paused), None).unwrap().0, "paused");
-        assert_eq!(words(&of(StateName::Queued), Some(2)).unwrap().0, "queued #2");
+        assert_eq!(words(&of(StateName::Queued), Some(2)).unwrap().0, "2nd in line");
         let mut e = of(StateName::Error);
         e.error = Some("No space left on the disk".into());
         let said = words(&e, None);

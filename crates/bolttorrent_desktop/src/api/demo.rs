@@ -30,6 +30,7 @@ mod unreached;
 mod stop_states;
 mod tracker_states;
 mod drop_files;
+mod queue;
 #[path = "demo_limits.rs"]
 mod limits;
 #[path = "demo_update.rs"]
@@ -105,6 +106,10 @@ pub enum Scenario {
     /// Four seeds whose long names differ only at the end, and nothing else (round 25: how the
     /// owner's own list looks).
     Few,
+    /// Two downloads at a time and five waiting for their turn (`demo/queue.rs`).
+    Queue,
+    /// Five thousand torrents (`demo/queue.rs`).
+    Many,
     /// Torrents all along the road of copies, 0× to 34 000× (`demo_miles.rs`).
     Miles,
     /// Hardly any room left on D:, and many finished downloads on it (`demo_full.rs`).
@@ -144,6 +149,8 @@ impl Scenario {
             "plain" => Some(Scenario::Plain),
             "unreached" => Some(Scenario::Unreached),
             "few" => Some(Scenario::Few),
+            "queue" => Some(Scenario::Queue),
+            "many" => Some(Scenario::Many),
             "miles" => Some(Scenario::Miles),
             "full" => Some(Scenario::Full),
             "loading" => Some(Scenario::Loading),
@@ -1460,6 +1467,7 @@ impl State {
         if !scenario.empty() {
             let list = match scenario {
                 Scenario::Few => few(),
+                Scenario::Queue => queue::seeds(),
                 Scenario::Miles => miles::seeds(),
                 Scenario::Full => full::seeds(),
                 Scenario::Checks => checks::seeds(),
@@ -1522,6 +1530,12 @@ impl State {
         }
         if scenario == Scenario::Unreached {
             unreached::set(&mut st);
+        }
+        if scenario == Scenario::Queue {
+            queue::set(&mut st);
+        }
+        if scenario == Scenario::Many {
+            queue::many(&mut st);
         }
         if scenario == Scenario::Checks {
             checks::set(&mut st);

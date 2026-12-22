@@ -244,6 +244,8 @@ pub(super) fn keys(p: &Palette) -> Div {
             &[
                 ("↑ / ↓", L("Previous, next torrent", "Предыдущая, следующая раздача")),
                 ("Home / End", L("First, last torrent", "Первая, последняя раздача")),
+                ("PageUp / PageDown", L("A screen up, down", "На экран вверх, вниз")),
+                (L("Letters", "Буквы"), L("Go to the name that begins so", "К названию, которое так начинается")),
                 ("Enter", L("Open the details", "Открыть подробности")),
                 ("Shift+↑ / Shift+↓", L("Select several", "Выбрать несколько")),
                 ("Ctrl+A", L("Select all", "Выбрать все")),

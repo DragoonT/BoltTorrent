@@ -191,7 +191,7 @@ fn a_limit_is_told_with_its_numbers_and_its_category() {
     t.limits_hit = Hits::default();
     assert_eq!((limit_facts(&t), asks(&t)), (None, false));
     assert!(hint(&t).unwrap().contains("changed since"));
-    assert_eq!(crate::present::line(&t, None), "limit reached · shared 3.0×");
+    assert_eq!(crate::present::line(&t, None), "limit reached · sent 2.9\u{a0}KB");
     // Air that its own limit stopped says so too, not only what it sent.
     t.kind = Kind::Air;
     t.limits_hit = Hits { ratio: true, ..Hits::default() };
