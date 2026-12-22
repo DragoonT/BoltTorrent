@@ -46,7 +46,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 last=${LOCALAPPDATA//\\//}/Temp/bolttorrent-wsl-$name.list
 (cd "$root" && git -c core.quotepath=off ls-files -co --exclude-standard |
-    grep -vE '^(docs/(internal|screenshots|media)|dist|site)/' | tr '\n' '\0' |
+    grep -vE '^(docs/(internal|screenshots)|dist|site)/' | tr '\n' '\0' |
     xargs -0 stat -c '%n|%s|%Y' 2>/dev/null | LC_ALL=C sort -u) > "$work/now" || true
 [ "$(wc -l < "$work/now")" -gt 100 ] || { echo "wsl.sh: git ls-files failed" >&2; exit 1; }
 [ -f "$last" ] || : > "$last"

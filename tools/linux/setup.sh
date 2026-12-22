@@ -26,5 +26,13 @@ apt-get install -y -qq --no-install-recommends \
   fonts-dejavu-core fonts-noto-cjk squashfs-tools patchelf podman strace gdb procps bsdmainutils >/tmp/apt.log 2>&1 || { tail -20 /tmp/apt.log; exit 1; }
 systemctl disable NetworkManager >/dev/null 2>&1 || true
 su - bolt -c 'curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal -c clippy --default-toolchain 1.100.0' 2>&1 | tail -3
+# Without the debug data of other people's crates a build folder is a third of the size.
+cat > /home/bolt/.cargo/config.toml <<'E'
+[profile.dev]
+debug = "line-tables-only"
+[profile.dev.package."*"]
+debug = false
+E
+chown bolt:bolt /home/bolt/.cargo/config.toml
 su - bolt -c '. ~/.cargo/env; rustc --version; cargo --version; mkdir -p ~/.places; touch ~/.places/1 ~/.places/2; chmod 666 ~/.places/*'
 echo "== ready"
