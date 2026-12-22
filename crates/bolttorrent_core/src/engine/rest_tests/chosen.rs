@@ -210,7 +210,7 @@ async fn a_damaged_file_of_a_seeding_torrent_downloads_what_it_lacks() {
     assert_eq!((row.state, row.finished), (SeedState::Paused, false), "paused, and not whole");
     assert_eq!(p.have(), [0, 2, 3, 4, 5, 6, 7, 8, 9], "c.bin is as it was thought to be");
     assert!(p.b.engine.events().iter().any(|e| {
-        e.text == "Chosen files checked, whole: 0 of 1. Damaged and downloaded again: 16.0 KB"
+        e.text == "Chosen files checked: 1, whole: 0, damaged and downloaded again: 16.0 KB"
     }), "{:?}", p.b.engine.events());
     let report = &p.b.engine.completion_report(vec![p.hash().into()]).await.unwrap()[0];
     assert!(report.refused[0].starts_with("Of a.bin only"), "{:?}", report.refused);

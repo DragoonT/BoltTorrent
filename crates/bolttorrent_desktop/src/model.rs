@@ -577,6 +577,8 @@ pub struct AppModel {
     pub picked: Vec<String>,
     /// Fixed end of a Shift range. A hash survives a reorder, a row number would not.
     range_anchor: Option<String>,
+    /// Files picked in the Files tab of a torrent, for the palette (issue #42).
+    pub files_picked: Option<(String, Vec<crate::views::check_files::Named>)>,
     pub filter: PerKind<Filter>,
     /// The merged tab's own filter (`cur_filter`).
     pub merged_filter: Filter,
@@ -791,6 +793,7 @@ impl AppModel {
             removing: None,
             remove_ticked: false,
             picked: Vec::new(),
+            files_picked: None,
             range_anchor: None,
             filter: PerKind::default(),
             merged_filter: Filter::All,

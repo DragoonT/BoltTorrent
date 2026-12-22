@@ -336,6 +336,13 @@ impl Shared {
             if handle.is_checking() || handle.looks_for_missing() {
                 continue;
             }
+            // Its own check reads nothing, and begins in this very look: it runs first.
+            if handle.trusts_saved_pieces()
+                && self.seed(&job.hash).is_ok_and(|seed| !seed.paused)
+                && !self.seed_errors.lock().contains_key(&job.hash)
+            {
+                continue;
+            }
             if handle.rest_of_check().is_some_and(|rest| rest.checking) {
                 // The check of the rest (issue #32) goes on from where it is, after this one.
                 handle.rest_stands_aside();
@@ -542,11 +549,11 @@ impl Shared {
 /// The journal's words. The window translates them link by link at ": ".
 fn event_text(checked: &FilesChecked) -> String {
     let (good, all) = (checked.good(), checked.files.len());
-    let whole = format!("Chosen files checked, whole: {good} of {all}");
+    let whole = format!("Chosen files checked: {all}, whole: {good}");
     match checked.again {
         0 => whole,
         again => {
-            format!("{whole}. Damaged and downloaded again: {}", crate::disk::size_text(again))
+            format!("{whole}, damaged and downloaded again: {}", crate::disk::size_text(again))
         }
     }
 }

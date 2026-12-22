@@ -547,6 +547,24 @@ impl Backend for LiveBackend {
         self.call(async move |s| s.delete_files(&hash, indices(files)).await)
     }
 
+    fn check_files(&self, hash: &str, files: Vec<u32>) -> Call<FilesChecked> {
+        let hash = hash.to_owned();
+        self.call(async move |s| s.check_files(&hash, indices(files)).await)
+    }
+
+    fn stop_file_check(&self, hash: &str) -> Call<()> {
+        let hash = hash.to_owned();
+        self.call(async move |s| {
+            s.stop_file_check(&hash);
+            Ok(())
+        })
+    }
+
+    fn cut_extra(&self, hash: &str, files: Vec<u32>) -> Call<CutFiles> {
+        let hash = hash.to_owned();
+        self.call(async move |s| s.cut_extra(&hash, indices(files)).await)
+    }
+
     fn trackers(&self, hash: &str) -> Call<Vec<TrackerRow>> {
         let hash = hash.to_owned();
         self.call(async move |s| Ok(s.trackers(&hash)?.into_iter().map(Into::into).collect()))
@@ -1244,6 +1262,7 @@ fn torrent(t: &core::TorrentRow, content: &str) -> Torrent {
         private: t.private,
         check: t.check.clone(),
         rest: t.rest,
+        file_check: t.file_check.clone(),
         copy_marks: t
             .copy_marks
             .iter()
@@ -1469,6 +1488,7 @@ impl From<core::FileRow> for FileRow {
             folder: v.folder.map(|p| p.display().to_string()),
             check: v.check,
             deleted: v.deleted,
+            found: v.found,
         }
     }
 }

@@ -15,8 +15,12 @@ fn open_alone(path: &Path) -> anyhow::Result<std::fs::File> {
         use std::os::windows::fs::OpenOptionsExt as _;
         options.share_mode(0);
     }
-    options.open(path).with_context(|| {
-        format!("{} is open in another program. Close it and try again", path.display())
+    options.open(path).map_err(|e| match e.raw_os_error() {
+        // ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION.
+        Some(32 | 33) if cfg!(windows) => {
+            anyhow!("{} is open in another program. Close it and try again", path.display())
+        }
+        _ => anyhow::Error::new(e).context(format!("Could not cut {}", path.display())),
     })
 }
 

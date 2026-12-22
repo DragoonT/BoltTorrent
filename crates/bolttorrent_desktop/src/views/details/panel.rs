@@ -98,6 +98,12 @@ fn status(t: &Torrent, place: Option<u32>, p: &Palette) -> (Hsla, bool, String, 
     if let Some((word, rest)) = crate::present::check_aside(t) {
         return (p.text_3, false, word.into(), rest.into());
     }
+    // Issue #42: a file somebody asked about is read now, whatever the torrent does.
+    if t.file_check.is_some()
+        && let Some((word, what)) = crate::present::check_now(t)
+    {
+        return (p.text_2, false, word.into(), what);
+    }
     match t.state {
         // The cause and what goes with it (issue #39). Its share is the big figure right under
         // the line.
@@ -768,6 +774,7 @@ impl DetailsView {
         } else if !self.close_peer_menu(cx)
             && !self.close_comment_menu(cx)
             && !self.close_file_menu(cx)
+            && !self.drop_picked_files(cx)
             && !self.esc_in_field(window, cx)
         {
             cx.propagate();

@@ -577,6 +577,7 @@ pub(crate) mod tests {
             private: false,
             check: None,
             rest: None,
+            file_check: None,
         }
     }
 

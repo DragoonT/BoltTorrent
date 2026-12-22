@@ -69,6 +69,12 @@ items into the signed update file. -->
   only if you tick it.
 - Report a problem without giving yourself away: the technical page of the log has “Copy for a report”. It copies the
   version, your system and the last 200 lines ready for GitHub, without names of torrents, addresses and folders.
+- Check only the files you choose. Right-click a file or a folder in the Files tab and take “Check file”, or pick several
+  lines with Ctrl or Shift first. Only these files are read, so one film in a torrent of a terabyte takes seconds. A paused
+  torrent stays paused, a running one goes on meanwhile. The file's line then says whether it is whole or damaged, or which
+  neighbouring file the rest depends on. If a file is longer than it should be and the rest of it is whole, BoltTorrent
+  offers to cut off the extra bytes. “Mark as complete” offers the same check for the files that stop it and then goes on by
+  itself. The Web API has it as `torrents/recheckFiles`.
 
 ### Easier
 

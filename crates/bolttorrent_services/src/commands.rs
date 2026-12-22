@@ -198,6 +198,10 @@ impl Services {
         self.state.engine.check_files(hash, files).await
     }
 
+    pub fn stop_file_check(&self, hash: &str) {
+        self.state.engine.stop_file_check(hash);
+    }
+
     /// Cuts off the bytes after the end of these files, once the user confirmed it.
     pub async fn cut_extra(
         &self,

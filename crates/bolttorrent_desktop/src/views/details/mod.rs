@@ -7,6 +7,7 @@
 //! when it opens and gives it back when it closes; Esc closes it (an open select first).
 
 mod chart;
+mod check_files;
 mod comment;
 mod copy_path;
 mod delete_files;
@@ -191,6 +192,8 @@ pub struct DetailsView {
     open_dirs: HashMap<String, bool>,
     /// Another torrent opened: empty the file filter on the next draw (it needs the window).
     clear_files_q: bool,
+    /// Another torrent opened: the palette offers nothing for the files picked in the last one.
+    forget_picked: bool,
     /// The line of the file list under the pointer ("f3" a file, "d<tree id>" a folder):
     /// Tablo shows the priority, Play, rename and copy of that line only.
     file_hover: Option<String>,
@@ -419,6 +422,7 @@ impl DetailsView {
     pub fn new(model: Entity<AppModel>, cx: &mut Context<Self>) -> Self {
         cx.observe(&model, |this, model, cx| {
             this.follow_screen(cx);
+            this.follow_file_check(cx);
             // Tablo's panel left the screen (the selection went, Statistics opened, the column
             // closed): its loads stop now, not at its next draw, which may never come. It
             // loads afresh when it shows again.
@@ -463,6 +467,7 @@ impl DetailsView {
             dirty: false,
             open_dirs: HashMap::new(),
             clear_files_q: false,
+            forget_picked: false,
             file_hover: None,
             file_key: None,
             files_pointed: false,
@@ -766,6 +771,7 @@ impl DetailsView {
         self.popup = None;
         self.popup_gone.set(None);
         self.extra = Default::default();
+        self.forget_picked = true;
         self.why = Default::default();
         self.renaming = None;
         self.log.forget();

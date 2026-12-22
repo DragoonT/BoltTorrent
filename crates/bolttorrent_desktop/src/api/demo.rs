@@ -32,6 +32,7 @@ mod unreached;
 mod slow;
 mod stop_states;
 mod tracker_states;
+mod check_files;
 mod drop_files;
 mod queue;
 #[path = "demo_limits.rs"]
@@ -142,6 +143,9 @@ pub enum Scenario {
     /// Downloads on the regular network, one held back by each cause «Почему медленно?» names
     /// (`demo/slow.rs`).
     Slow,
+    /// Chosen files of a download checked, each with another result, and such a check under way
+    /// (issue #42, `demo/check_files.rs`).
+    Chosen,
 }
 
 impl Scenario {
@@ -170,6 +174,7 @@ impl Scenario {
             "trackers" => Some(Scenario::Trackers),
             "stops" => Some(Scenario::Stops),
             "slow" => Some(Scenario::Slow),
+            "chosen" => Some(Scenario::Chosen),
             _ => None,
         }
     }
@@ -264,6 +269,8 @@ struct MockTorrent {
     cut: Option<f64>,
     /// Issue #34: its files that are not chosen, on the disk or deleted.
     dropped: drop_files::Dropped,
+    /// Issue #42: the check of chosen files of it, and what such checks found.
+    chosen: check_files::Chosen,
 }
 
 impl Clone for MockTorrent {
@@ -290,6 +297,7 @@ impl Clone for MockTorrent {
             quick: self.quick,
             cut: self.cut,
             dropped: self.dropped.clone(),
+            chosen: self.chosen.clone(),
         }
     }
 }
@@ -827,6 +835,7 @@ fn make_torrent(r: &mut Rng, hash_n: &mut u32, s: &Seed, now: u64) -> MockTorren
         private: s.private,
         check: None,
         rest: None,
+        file_check: None,
     };
     let mut t = t;
     // The milestones passed, spread over the days since it was added (the oldest before the
@@ -895,6 +904,7 @@ fn make_torrent(r: &mut Rng, hash_n: &mut u32, s: &Seed, now: u64) -> MockTorren
         quick: false,
         cut: None,
         dropped: Default::default(),
+        chosen: Default::default(),
     };
     m.sync_check();
     m
@@ -1490,6 +1500,7 @@ impl State {
                 Scenario::Checks => checks::seeds(),
                 Scenario::Stops => stop_states::seeds(),
                 Scenario::Slow => slow::seeds(),
+                Scenario::Chosen => check_files::seeds(),
                 _ => seeds(),
             };
             for s in list {
@@ -1570,6 +1581,9 @@ impl State {
         }
         if scenario == Scenario::Slow {
             slow::set(&mut st);
+        }
+        if scenario == Scenario::Chosen {
+            check_files::set(&mut st);
         }
         if scenario == Scenario::Found {
             let many = |t: &MockTorrent| {
@@ -2084,6 +2098,7 @@ impl State {
             };
             // One waiting in the line of checks (no fraction) waits for "Check first".
             checks::read_rest(t);
+            t.read_chosen();
             if t.t.state == StateName::Checking && t.t.check_fraction.is_some() && on {
                 let f = (t.t.check_fraction.unwrap_or(0.0) as f64 + 0.004).min(1.0);
                 t.t.check_fraction = Some(f as f32);
@@ -2440,6 +2455,9 @@ impl State {
                     (f.length as f64 * (share * (0.6 + (index % 3) as f64 * 0.3)).min(1.0)).floor()
                         as u64
                 };
+                // Issue #42: what was asked of this file by itself.
+                let (asked, found) = t.chosen_file(index);
+                let have = found.as_ref().map_or(have, |f| f.good);
                 FileRow {
                     index,
                     path: f.path.clone(),
@@ -2452,8 +2470,9 @@ impl State {
                         Priority::Skip
                     },
                     folder: None,
-                    check: check.map(|(state, _)| state),
+                    check: check.map(|(state, _)| state).or(asked),
                     deleted: t.deleted(index),
+                    found,
                 }
             })
             .collect())
@@ -4602,6 +4621,24 @@ impl Backend for DemoBackend {
 
     fn delete_files(&self, hash: &str, indices: Vec<u32>) -> Call<DeletedFiles> {
         self.now(|s| s.delete_files(hash, indices))
+    }
+
+    fn check_files(&self, hash: &str, indices: Vec<u32>) -> Call<FilesChecked> {
+        let asked = self.now(|s| s.ask_check_files(hash, indices)).now_or_never_result();
+        if let Err(e) = asked {
+            return ready(Err(e));
+        }
+        let hash = hash.to_owned();
+        // Long enough to be seen; the tests do not wait for that.
+        self.later(if cfg!(test) { 600 } else { 3200 }, move |s| s.files_checked(&hash))
+    }
+
+    fn stop_file_check(&self, hash: &str) -> Call<()> {
+        self.now(|s| s.stop_check_files(hash))
+    }
+
+    fn cut_extra(&self, hash: &str, indices: Vec<u32>) -> Call<CutFiles> {
+        self.now(|s| s.cut_extra(hash, indices))
     }
 
     fn trackers(&self, hash: &str) -> Call<Vec<TrackerRow>> {

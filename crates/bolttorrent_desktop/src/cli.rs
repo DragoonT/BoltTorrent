@@ -142,6 +142,7 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
              found           a download pointed at a folder with a part of its files
              stops           one torrent stopped by each cause (issue #39)
              slow            one download held back by each cause («Почему медленно?»)
+             chosen          chosen files of a download checked, each with another result
   --reach none               nobody has reached Air yet
   --help                     show this help
 ";
@@ -237,7 +238,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                 out.scenario = Scenario::parse(&value("a scenario")?).ok_or_else(|| {
                     bad(
                         &key,
-                        "normal, lost, empty, starting, firstday, young, noadapter, troubles, unwell, plain, unreached, few, queue, miles, full, loading, checks, found, waking or trackers",
+                        "normal, lost, empty, starting, firstday, young, noadapter, troubles, unwell, plain, unreached, few, queue, miles, full, loading, checks, found, waking, chosen or trackers",
                     )
                 })?
             }
