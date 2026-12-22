@@ -3031,9 +3031,9 @@ async fn files_and_folders_are_renamed_before_the_start() {
         assert_eq!(rename(&t, "renameFile", "a.mkv", "Серия 1.mkv").await.0, 200);
         assert_eq!(rename(&t, "renameFolder", "Sample", "Extras").await.0, 200);
         assert_eq!(rename(&t, "renameFile", "Extras/s.mkv", "Extras/s2.mkv").await.0, 200);
-        // A name that is taken, or that no drive has, is refused and changes nothing.
+        // A name that is taken, or that cannot be, is refused and changes nothing.
         assert_eq!(rename(&t, "renameFile", "Серия 1.mkv", "EXTRAS").await.0, 409);
-        assert_eq!(rename(&t, "renameFolder", "Extras", "NUL").await.0, 409);
+        assert_eq!(rename(&t, "renameFolder", "Extras", "dot.").await.0, 409);
         assert_eq!(names(&t).await, [format!("{root}Extras/s2.mkv"), format!("{root}Серия 1.mkv")]);
         let seed = t.json(&format!("torrents/info?hashes={hash}")).await[0].clone();
         assert_eq!(seed["name"], "In the list");
