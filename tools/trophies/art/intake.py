@@ -345,6 +345,10 @@ class Horseshoe:
         return 100 if self.side == way else 0 if self.side else B(lambda f: 100 if sin(self.yaw(f)) * way < 0 else 0, 1)
 
     # -- the iron
+    def light(self, mat, n):
+        """The colour of a side that looks along n, as it is lit at rest."""
+        return mat.shade(0.42 + (lit(View(self.yaw(END), self.pitch(END)).turn(*n)) - 0.5) * 1.15)
+
     def strip(self, g, mat, path, ks, way=0, up=lambda k: 0.0):
         """A piece of the side: `path` swept from the front to the back. ks: (x, y, the way it looks there) along the part that
         is seen. The light changes along the piece and is the same across it."""
@@ -363,12 +367,13 @@ class Horseshoe:
         o = v.at(*ks[0][:2], z)
         g.group(o=self.shows(way) if way else 100).fill(p, lin(o, (o[0] + d[0] * (us[-1] - us[0]), o[1] + d[1] * (us[-1] - us[0])), *stops))
 
-    def body(self, g, mat, glints=()):
+    def body(self, g, mat, glints=(), ends=False):
         r, w, leg, z = self.r, self.w, self.leg, self.deep / 2
         ri, ro = r - w / 2, r + w / 2
         u = horseshoe(0, 0, r, w, leg)
         face = self.on(u)
-        g.stroke([self.on(u, k * z) for k in (-1, -0.5, 0, 0.5, 1)], mat.dark, 15)
+        tops = [Morph(lambda f, x=x: Path([(*self.at(f, x + i * w / 2, -leg, k * z),) * 3 for i, k in ((-1, 1), (1, 1), (1, -1), (-1, -1))]), self.step) for x in (-r, r)] if ends else []
+        g.stroke([self.on(u, k * z) for k in (-1, -0.5, 0, 0.5, 1)] + tops, mat.dark, 15)
         x, y = View(self.yaw(END), self.pitch(END)).turn(0, 0, -1)[:2]
         turn = math.degrees(math.atan2(x, -y))          # where the round sides pass out of sight
 
@@ -391,6 +396,10 @@ class Horseshoe:
         g.paint(self.on(u.inset(6)), (lin(b, a, (0, mat.lo, 0.6), (0.28, mat.lo, 0.35), (0.6, mat.lo, 0)), 100, 6), (lin(a, b, (0, mat.hi, 0.95), (0.35, mat.hi, 0.75), (0.7, mat.hi, 0)), 100, 6))
         for R, a0, a1, o in ((r + 10, 26, 72, 42), (r - 8, 116, 172, 60)):
             g.stroke(self.on(arc(0, 0, R, R, a0, a1, 3)), mat.hi, 8, o=o)
+        if ends:
+            # The bare ends of the arms, before the poles are on.
+            for p in tops:
+                g.paint(p, (mat.dark, 100, 5), self.light(mat, (0, -1, 0)))
         for t0, t1 in glints:
             shine(g, face, box_, t0, t1, 0.55)
         return face
@@ -403,21 +412,30 @@ class Horseshoe:
             glow(l.group(pivot=(x, y), d=B(lambda f, s=s, p=(x, y): tuple(a - b for a, b in zip(self.at(f, s * self.r, self.top + 8), p)), self.step)), (x, y), 92, colour, 0.75,
                  opacity=B(lambda f: 100 * o(f), 4 if t.enters else swing(2)))
 
-    def cap(self, g, s, tip, drop=None, glow_=None):
-        """A pole on the arm s (-1: the left one), with its sign. `drop(f)`: how far it is still above its place."""
-        x, a = s * self.r, self.w / 2 + 5
-        b = (x - a, self.top, -self.deep / 2 - 5, x + a, -self.leg + 22, self.deep / 2 + 5)
-        lay = brick(g, lambda f: self.lifted(f, drop), b, tip, self.step, self.side, gloss_=0.3)
+    def cap(self, g, s, tip, over=5):
+        """A pole on the arm s (-1: the left one), with its sign."""
+        x, a = s * self.r, self.w / 2 + over
+        b = (x - a, self.top, -self.deep / 2 - over, x + a, -self.leg + 22, self.deep / 2 + over)
+        lay = brick(g, self.view, b, tip, self.step, self.side, gloss_=0.3)
         y = (b[1] + b[4]) / 2
         sign = [poly((x - 17, y), (x + 17, y), closed=False)] + ([poly((x, y - 17), (x, y + 17), closed=False)] if s < 0 else [])
         g.paint(lay(sign), (tip.dark, 100, 19), ("#ffffff", 100, 9))
-        return b, lay
 
-    def lifted(self, f, drop):
-        v = self.view(f)
-        if drop:
-            v.c = v.at(0, -drop(f), 0)
-        return v
+    def turn_of(self, g, wire, hot=None, behind=False, thick=20.0, over=4.0):
+        """One turn of a coil round an arm, drawn about (0, 0): a round wire laid over the front and the side that is seen, or
+        `behind`: over the other two. `hot`: how much it glows, an opacity."""
+        a, d, k = self.w / 2 + over, self.deep / 2 + over, thick / 20
+        X, O = self.side * a, -self.side * a
+        pts = ((O, d - 6), (O, -d), (X, -d), (X, -d + 6)) if behind else ((O, d), (X, d), (X, -d))
+        p = Morph(lambda f: Path([(*q,) * 3 for q in (View(self.yaw(f), self.pitch(f), c=(0, 0)).at(x, 0, z) for x, z in pts)], False), self.step)
+        dark, low, mid, high_, white = wire if not behind else [mix(c, wire[0], 0.45) for c in wire]
+        g.stroke(p, dark, thick + 9)
+        g.stroke(p, low, thick)
+        for i, (c, w, y) in enumerate(((mid, 13, -1.6), (high_, 6.5, -4), (white, 2.6, -5.4))):
+            h = g.group(d=(0, y * k))
+            h.stroke(p, c, w * k)
+            if hot and i < 2:
+                h.stroke(p, ("#ffb52e", "#fff0a0")[i], (15, 9)[i] * k, o=hot)
 
     def plate(self, g, mat, label, colour, size, half=None):
         """The number on the bend: a raised plate, enamel in metal."""
@@ -554,122 +572,107 @@ def downloads_10(t):
         spark(t, 150, 372, 104, 32, parent=root, dur=40)
 
 
-@trophy("downloads_100", fit=(0.96, (256, 486)))
+@trophy("downloads_100", fit=(1.0, (256, 480)), acts=True)
 def downloads_100(t):
-    """Three cubes hover over it. Current climbs its coils till they glow, an arc leaps between the poles, the cubes are
-    whirled round in the field and flung out; it kicks back, and catches them again one by one."""
-    go, out, backs = 42, 92, (116, 127, 138)
-    steel, copper = enamel("#2f62f0"), ("#7a2f0a", "#f7a160", "#ffd9b0", "#e07b34", "#a04a14")
-    live = (lambda f: smooth((f - go) / 10) * (1 - smooth((f - out) / 6)))
-    hum = (lambda f: live(f) * math.sin(f * 1.05))
-    tilt = keyed((0, -6), (8, -6), (24, -1), (go, 0, "out"), (go + 6, 5), (go + 14, -3), (66, 2), (80, -3), (out, 1, "out"), (out + 8, -13), (out + 19, 9), (backs[0], -2, "out"), (backs[0] + 6, -10),
-                 (backs[1], -5, "out"), (backs[1] + 6, 3), (backs[2], -3, "out"), (backs[2] + 6, -10), (154, -3), (166, -7), (175, -6), (END, -6))
-    squash = keyed((0, 0), (8, 0), (go - 6, 0.06), (go, -0.05), (go + 9, 0.02), (out - 12, -0.04), (out, -0.06, "out"), (out + 6, 0.17), (out + 17, -0.05), (backs[0], 0.01, "out"), (backs[0] + 4, 0.06),
-                   (backs[1], -0.01, "out"), (backs[1] + 4, 0.06), (backs[2], -0.01, "out"), (backs[2] + 4, 0.07), (152, -0.02), (162, 0), (END, 0))
-    give = keyed((0, 0), (8, 0), (go - 8, -9), (go, -12, "out"), (go + 6, 9), (go + 16, -4), (out - 10, -10), (out, -13, "out"), (out + 7, 30), (out + 18, -9), (backs[0], 3, "out"), (backs[0] + 5, 11),
-                 (backs[1], 0, "out"), (backs[1] + 5, 11), (backs[2], 0, "out"), (backs[2] + 5, 12), (152, -4), (163, 0), (END, 0))
-    shadow_of(t, 484, 128)
-    st = Stand(t, lambda f: tilt(f) + 0.7 * hum(f), squash, slide=lambda f: -1.2 * (tilt(f) + 6), cy=318)
+    """An electromagnet is put together: copper is threaded on its arms turn by turn, the poles drop on, the current climbs
+    the coils, an arc leaps, and three cubes float up into the field."""
+    wire = ("#7a2f0a", "#b9561c", "#f08c48", "#ffc391", "#fff1de")
+    N, up, on = 5, 18, 72                               # turns on an arm; it stands; the current is on
+    falls = {(s, i): 26 + 6 * i + (0 if s < 0 else 3) for s in (-1, 1) for i in range(N)}       # when each turn lands
+    caps = {-1: 60, 1: 65}
 
-    def dress(m, l):
-        """Copper wound round the arms; the current lights the turns from the bend up, faster and faster."""
+    def knock(f):
+        return sum(ring(f, b, 0.012, 13, 0.16) for b in falls.values()) + sum(ring(f, b, 0.05, 20, 0.10) for b in caps.values())
+    tilt = add(come(t, (0, 0), (up, -9), (up + 14, -2), (up + 26, -6), (END, -5)), (lambda f: ring(f, 60, -2.2, 26, 0.08) + ring(f, 65, 3.0, 26, 0.08) + ring(f, on + 6, 2.2, 24, 0.07)) if t.enters else (lambda f: 0.0), t.live(sway(-1.6)))
+    yaw = add(come(t, (0, 74, "out"), (up + 6, 16), (up + 22, 25), (100, 22), (END, 22)), t.live(sway(12)))
+    squash = add(come(t, (0, -0.10), (up - 5, -0.08, "out"), (up + 2, 0.06), (up + 12, -0.02), (up + 22, 0), (END, 0)), knock if t.enters else (lambda f: 0.0))
+    step = Glide([*range(0, 28, 4), 30, 36, 44, 58, 76, 94, 112, 130, 148, 165], yaw, 22) if t.enters else swing()
+    m = Horseshoe(yaw, lambda f: PITCH_M, step, r=108, w=80, leg=112, deep=76, foot=464, side=-1)
+    grow = come(t, (0, 0.0, "out"), (up - 2, 1.04), (up + 10, 1), (END, 1))
+    flat_shadow(t, 484, 132, grow)
+    root = rocking(t, m, tilt, squash, t.null("up", pivot=(CX, 480), s=B(lambda f: (100 * grow(f),) * 2, 2)) if t.enters else None)
+    live = add(come(t, (0, 0), (on - 4, 0), (on + 14, 1.25), (on + 40, 0.8), (END, 0.75)), t.live(sway(0.2, 2)))
+
+    def seat(f, s, i):
+        return m.at(f, s * m.r, 19 - 24 * i, 0)
+
+    def high(f, b, h=118):
+        """How far a part is still above its place, and how large it is already; b: when it lands."""
+        q = clamp((f - b + 15) / 15) if t.enters else 1.0
+        return h * (1 - q ** 2.0) - (5 * math.sin(math.pi * clamp((f - b) / 8)) if t.enters and f > b else 0), smooth(q / 0.36)
+
+    def on_arm(l, s, i):
+        b = falls[s, i]
+        frames = sorted({*range(b - 15, b + 9), *[f for f in step if f > b + 9]}) if t.enters else step
+        return l.group(d=B(lambda f: (seat(f, s, i)[0], seat(f, s, i)[1] - high(f, b, 168 - 23 * i)[0]), frames), s=B(lambda f: (100 * high(f, b)[1],) * 2, frames) if t.enters else (100, 100))
+    if t.enters:
+        for (s, i), b in sorted(falls.items(), key=lambda p: p[1]):
+            m.turn_of(on_arm(t.layer("turn behind", root, ip=b - 15, op=b + 10), s, i), wire, behind=True)
+    l = t.layer("magnet", root)
+    m.body(l, SILVER, () if t.enters else ((100, 160),), ends=t.enters)
+    m.plate(l, SILVER, "100", "#263d96", 48)
+
+    # ---- the coils: the current runs up them, first with a rush, then as a soft light
+    for i in range(N):
         for s in (-1, 1):
-            for i in range(5):
-                y = m.cy + 26 - 24 * i
-                x, g = m.band(l, s, y)
-                p = rrect(x - 49, y - 10.5, 98, 21, 10).rot(-4 * s, (x, y))
-                g.stroke(p, copper[0], 9)
-                g.fill(p, lin((x - 49, y), (x + 49, y), *copper[1:]))
-                g.stroke(poly((x - 34, y - 3 + 2 * s), (x + 8, y - 3 - s), closed=False), "#fff1de", 3.6, o=90)
+            def lights(f, i=i):
+                k = on - 12 + 3 * i
+                rush = 100 * math.sin(math.pi * clamp((f - k) / 34)) ** 0.7 if t.enters and 0 < f - k < 34 else 0
+                return min(100, rush + 60 * (0.5 - 0.5 * math.cos(TAU * (2 * f / END - i / 7))) * t.live(lambda f: 1.0)(f))
+            m.turn_of(on_arm(l, s, i), wire, B(lights, 4 if t.enters else swing(2)))
+    tip = enamel("#2f62f0")
+    for s in (-1, 1):
+        x, y = m.at(END, s * m.r, m.top + 36)
+        b = caps[s]
+        frames = [*range(b - 15, b + 10)] if t.enters else step
+        m.cap(l.group(pivot=(x, y), d=B(lambda f, b=b: (0, -high(f, b)[0]), frames), s=B(lambda f, b=b: (100 * high(f, b)[1],) * 2, frames)) if t.enters else l, s, tip, 9)
 
-                def lights(f, i=i):
-                    runs = sum(math.sin(math.pi * clamp((f - a - i * q) / (3 * q + 5))) for a, q in ((9, 4.5), (22, 3), (32, 2)))
-                    return 100 * min(1.0, runs + live(f) * (0.62 + 0.38 * math.sin(f * 0.8 - i * 1.2)))
-                g.fill(p, lin((x - 49, y), (x + 49, y), "#ffe27a", "#ffffff", "#fff3b8", "#ffc23d"), o=B(lights, 2))
+    # ---- the field and what floats in it
+    hub = (0, m.top - 26, 0)
+    x0, y0 = m.at(END, *hub)
+    field = t.layer("field", root, pivot=(x0, y0), s=B(lambda f: (100 * (0.4 + 0.6 * min(1.2, live(f))),) * 2, 4 if t.enters else swing(2)), o=B(lambda f: 100 * min(1, live(f)), 4 if t.enters else swing(2)))
+    glow(field, (x0, y0), 150, "#59b4ff", 0.62)
+    S = 25
+    for i, (colour, px, py, pz, lean, over) in enumerate((("#ff9d2e", -52, -40, 6, -9, 80), ("#2fc98a", 45, -50, -6, 8, -80), ("#ff4f86", -3, 13, 0, 6, 0))):
+        born = on + 12 + 6 * i
+        out = come(t, (0, 0), (born, 0, "out"), (born + 26, 1.08), (born + 42, 1), (END, 1))
+        size = come(t, (0, 0), (born, 0, "out"), (born + 18, 1.08), (born + 32, 1), (END, 1))
+        wheel = come(t, (0, over), (born, over, "out"), (born + 44, 0), (END, 0))         # they rise between the poles and part
+        bob = t.live(sway(5, 1, 0.33 * i))
+        own = add(come(t, (0, -300), (born, -300, "out"), (150, 0), (END, 0)), lambda f, i=i: 90 * (f - (END if t.enters else 0)) / END + 28 * i + 20)
 
-    # ---- the wheel of cubes over the poles: it drifts, winds up, and lets go
-    hub, drift, power = (CX, 98), 0.7, 0.0205
+        def place(f, px=px, py=py, pz=pz, out=out, wheel=wheel, bob=bob):
+            a = wheel(f)
+            x, y = (px * cos(a) - py * sin(a)) * out(f), (px * sin(a) + py * cos(a)) * out(f)
+            x, y = m.at(f, hub[0] + x, hub[1] + y + 60 * (1 - min(out(f), 1)), pz)
+            return x, y + bob(f)
+        frames = [born, *range(born + 3, born + 45, 4), *range(born + 48, END, 10)] if t.enters else 9
+        c = t.layer("cube", root, pivot=(0, 0), ip=born if t.enters else 0, d=B(place, frames), s=B(lambda f, z=size: (100 * z(f),) * 2, frames), r=B(add(lambda f, k=lean: k, t.live(sway(3, 1, 0.33 * i + 0.2))), 9))
+        solid3(c, box(-S, -S, -S, S, S, S), lambda f, own=own: View(own(f), PITCH_M + 6, c=(0, 0)), enamel(colour), w=14, edge=3, step=frames, gain=1.5, level=0.17, gloss_=0.22)
 
-    def turn(f):
-        return drift * f + power / 2.5 * max(0, f - 14) ** 2.5
-    wide = keyed((0, 47), (20, 47), (go, 43), (60, 48), (out, 52), (out + 10, 52), (END, 52))
-    bob = (lambda f: 4 * math.sin(TAU * 2 * f / END))
-    items = (("#ff9d2e", (74, 214), 1.12), ("#2fc98a", (440, 176), 1.12), ("#ff5a8a", (250, 262), 1.75))
-    S = 29
-    first = 210
-    plan = []
+    if t.enters:
+        # The arc: it leaps across, writhes and lets go on the other side.
+        a0, a1 = on - 2, on + 26
 
-    def slot(f, i, home=False):
-        a = math.radians(first + 120 * i + (drift * (f - END) if home else turn(f)))
-        r = 47 if home else wide(f)
-        return hub[0] + r * math.cos(a), hub[1] + r * math.sin(a) + bob(f)
-    for i, (_, aim, _k) in enumerate(items):
-        # It lets each cube go when that one flies toward its own side.
-        def miss(f):
-            (x0, y0), (x1, y1) = slot(f, i), slot(f + 0.5, i)
-            return abs((math.atan2(y1 - y0, x1 - x0) - math.atan2(aim[1] - y0, aim[0] - x0) + math.pi) % TAU - math.pi)
-        plan.append(min(range(out - 7, out + 8), key=miss))
-
-    # Light in the middle of the field.
-    field = t.layer("field", st.root, pivot=hub, s=B(lambda f: (100 * (0.35 + 0.65 * live(f)) + 4 * hum(f),) * 2, 2), o=B(lambda f: 100 * smooth((f - 26) / 18) * (1 - smooth((f - out) / 12)), 3))
-    glow(field, hub, 130, "#59b4ff", 0.8)
-    m = Magnet(t, SILVER, steel, st.root, "100", give, lambda f: max(live(f), 0.8 * during(f, 20, go + 4, 14)), r=108, w=82, leg=122, cy=318, dress=dress, plaque="#263d96", light=((112, 140), (146, 176)))
-
-    # ---- the cubes
-    for i, (colour, aim, k) in enumerate(items):
-        off, on = plan[i], backs[i]
-
-        def path(f, i=i, aim=aim, off=off, on=on):
-            if f <= off:
-                return slot(f, i)
-            if f >= on:
-                return slot(f, i, True)
-            p0, p1 = slot(off, i), slot(on, i, True)
-            q = 1 - (1 - clamp((f - off) / 17)) ** 2.6
-            e = clamp((f - on + 15) / 15) ** 2.4
-            x, y = lerp(p0[0], aim[0], q), lerp(p0[1], aim[1], q) + 0.5 * max(0, f - off - 12)
-            return lerp(x, p1[0], e), lerp(y, p1[1], e)
-
-        def own(f, i=i, off=off, on=on):
-            """Its own turning: with the wheel, then tumbling, then it comes round to where it began."""
-            w0 = turn(off) - turn(0)
-            if f <= off:
-                return turn(f) - turn(0)
-            full = 360 * (math.floor(w0 / 360) + 1)
-            return lerp(w0, full, 1 - (1 - clamp((f - off) / (on + 8 - off))) ** 1.8)
-
-        def size(f, k=k, off=off, on=on):
-            z = smooth((f - off) / 15) * (1 - clamp((f - on + 15) / 15) ** 2)
-            return lerp(1, k, z) + 0.16 * settle(f, on, 1, 12, 0.16) * calm(f)
-        l = t.layer("cube", st.root, pivot=(0, 0), d=B(path, 2), r=B(own, 2), s=B(lambda f, size=size: (100 * size(f),) * 2, 2))
-        cube(l, 0, 0, S, enamel(colour), w=8)
-        sparks_at(t, st.root, slot(on, i, True), on, "#8be9ff", n=6, power=66, seed=i + 5)
-
-    # ---- the arc: it leaps, writhes and dies when the cubes are gone
-    rnd = random.Random(7)
-    a = go
-    while a < out:
-        b = min(a + rnd.choice((4, 5, 6)), out)
-        l = t.layer("arc", st.root, ip=a, op=b)
-        (x0, y0), (x1, y1) = m.on_pole(a, -1, -4, 22), m.on_pole(a, 1, -4, -22)
-        n = 7
-        high = rnd.uniform(-20, 16)
-        pts = [(lerp(x0, x1, j / n) + (0 if j in (0, n) else rnd.uniform(-8, 8)), lerp(y0, y1, j / n) - high * math.sin(math.pi * j / n) + (0 if j in (0, n) else rnd.uniform(9, 26) * (1 if j % 2 else -1))) for j in range(n + 1)]
-        z = poly(*pts, closed=False)
-        k = rnd.choice((2, 3, 4, 5))
-        way = 1 if k % 2 else -1
-        fork = poly(pts[k], (pts[k][0] + rnd.uniform(-14, 14), pts[k][1] + 24 * way), (pts[k][0] + rnd.uniform(-30, 30), pts[k][1] + 44 * way), closed=False)
-        l.stroke(fork, "#1f4fe0", 15)
-        l.stroke(z, "#1f4fe0", 21)
-        l.stroke(fork, "#a8e8ff", 7)
-        l.stroke(z, "#7fdcff", 13)
-        l.stroke(z, "#ffffff", 7)
-        for x, y in (pts[0], pts[-1]):
-            glow(l, (x, y), 34, "#c9f4ff", 0.9)
-        a = b
-    burst(t, st.root, hub, 8, out, lambda g, i: g.fill(spark_path(26 if i % 2 else 17, 0.2), ("#ffffff", "#8be9ff")[i % 2]), power=92, up=0.7, spread_=350, dur=24, fall=0.3, seed=4, stagger=0.15)
-    spark(t, 152, 372, 2, 38, dur=30, parent=st.root)
-    spark(t, 366, 332, 150, 34, dur=30, parent=st.root)
+        def bolt(f):
+            p, q = m.at(f, -m.r + 38, m.top + 6, 12), m.at(f, m.r - 38, m.top + 6, 12)
+            n = 8
+            pts = []
+            for j in range(n + 1):
+                k = j / n
+                e = 0 if j in (0, n) else 1
+                zig = e * ((17 if j % 2 else -15) + 8 * math.sin(f * 0.5 + j * 2.1) + 5 * math.sin(f * 0.33 + j * 4.7))
+                pts.append((lerp(p[0], q[0], k) + e * 6 * math.sin(f * 0.41 + j * 3.3), lerp(p[1], q[1], k) - 20 * math.sin(math.pi * k) + zig))
+            return poly(*pts, closed=False)
+        l = t.layer("arc", root, ip=a0, op=a1)
+        z = Morph(bolt, 2, a0, a1)
+        run = K((a0, 0, "lin"), (a1 - 8, 0, "in"), (a1, 100)), K((a0, 0, "out"), (a0 + 6, 100), (a1, 100))
+        for colour, w in (("#1f4fe0", 21), ("#7fdcff", 13), ("#ffffff", 7)):
+            l.stroke(z, colour, w, trim=run)
+        spark(t, 366, 92, 122, 34, parent=root, dur=40)
+    else:
+        spark(t, 352, 90, 26, 32, parent=root, dur=40)
+        spark(t, 168, 384, 112, 34, parent=root, dur=40)
 
 
 @trophy("down_100g")
