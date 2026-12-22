@@ -100,10 +100,8 @@ impl NetExtras {
                 "The tracker list address must be an http:// or https:// link"
             );
         }
-        ensure!(
-            !self.add_trackers_url_enabled || !url.is_empty(),
-            "Enter the address of the tracker list"
-        );
+        // On without an address is a step on the way: the window turns it on first and then lets the
+        // address be typed (#52). There is nothing to fetch until it is there.
         ensure!(
             self.tracker_port > 0,
             "The embedded tracker needs a port from 1 to 65535"
@@ -610,7 +608,10 @@ mod tests {
         s.add_trackers = "udp://ok:1/a\nnope".into();
         assert!(s.validate().unwrap_err().to_string().contains("Line 2"));
         s.add_trackers.clear();
+        // The switch may come before the address, and the address may go while it is on (#52).
         s.add_trackers_url_enabled = true;
+        s.validate().unwrap();
+        s.add_trackers_url = "ftp://lists.example/trackers.txt".into();
         assert!(s.validate().is_err());
         s.add_trackers_url = "https://lists.example/trackers.txt".into();
         s.validate().unwrap();

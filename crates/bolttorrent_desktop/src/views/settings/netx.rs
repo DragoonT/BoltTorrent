@@ -607,7 +607,7 @@ impl SettingsView {
         );
         let url_on = s.add_trackers_url_enabled;
         let mut url_warn = None;
-        let url_hint = if !url_on {
+        let url_hint = if !url_on || s.add_trackers_url.is_empty() {
             L(
                 "A link to a text file with one tracker a line.",
                 "Ссылка на текстовый файл с трекером в каждой строке.",

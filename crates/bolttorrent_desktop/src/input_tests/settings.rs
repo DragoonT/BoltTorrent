@@ -317,3 +317,27 @@ fn the_rarest_first_is_turned_on_and_taken_back(cx: &mut TestAppContext) {
     assert!(w.drawn("set-num-RotationInterval") && w.drawn("set-num-RotationMinActive"));
     w.undo_until("off again", |w| w.read(on) == Some(false));
 }
+
+/// #52: the switch of the tracker list comes on while there is no address yet, and then the address
+/// can be typed. It was refused before, and the box took no text until the switch was on.
+#[gpui_kit::test]
+fn the_tracker_list_comes_on_before_its_address(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    w.section(SettingsSection::Network);
+    w.tick_until("the tracker settings are read", |w| w.drawn("set-net-urltr"));
+    let extras = |w: &mut Win| futures::executor::block_on(w.read(|m| m.backend()).net_extras()).unwrap().settings;
+    assert!(!extras(&mut w).add_trackers_url_enabled && extras(&mut w).add_trackers_url.is_empty());
+    w.scroll_to("set-net-urltr");
+    w.click_at("set-net-urltr");
+    w.tick_until("the switch is on", |w| extras(w).add_trackers_url_enabled);
+    w.scroll_to("set-net-Url");
+    // A press on the title of a box puts the caret into it.
+    let at = w.spot_of("set-net-Url");
+    w.cx.simulate_click(gpui_kit::point(at.left() + px(60.), at.top() + px(24.)), Modifiers::none());
+    w.frames(2);
+    w.type_text("https://lists.example/best.txt");
+    w.press("enter");
+    w.tick_until("the address is saved", |w| extras(w).add_trackers_url == "https://lists.example/best.txt");
+    assert!(extras(&mut w).add_trackers_url_enabled);
+    assert!(!w.drawn("set-net-Url-error"));
+}

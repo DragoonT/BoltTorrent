@@ -584,10 +584,6 @@ const SAYS: &[(&str, &str)] = &[
         "в нём нет диапазонов IP",
     ),
     (
-        "Enter the address of the tracker list",
-        "Введите адрес списка трекеров",
-    ),
-    (
         "The tracker list address must be an http:// or https:// link",
         "Адрес списка трекеров — ссылка http:// или https://",
     ),
