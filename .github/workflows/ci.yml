@@ -225,7 +225,8 @@ jobs:
   linux:
     name: Tests, clippy and AppImage (Linux)
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
-    runs-on: ubuntu-24.04
+    # Ubuntu 22.04 (glibc 2.35) keeps the built AppImage compatible with older distributions.
+    runs-on: ubuntu-22.04
     timeout-minutes: 120
     env:
       # what only Windows has: the classic window, the installer, the Windows integration

@@ -7,10 +7,19 @@ use std::{
     io,
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket},
     num::NonZeroU32,
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
 };
 
 use super::adapter::AdapterSummary;
 use crate::Error;
+
+/// Short TTL for `list_adapters()` to avoid repeated `getifaddrs` + `/etc/resolv.conf` reads
+/// within the same engine tick while staying well below the 1-second link-change polling interval.
+const ADAPTER_CACHE_TTL: Duration = Duration::from_millis(500);
 
 /// What `getifaddrs` says about one interface.
 #[derive(Default)]
@@ -92,8 +101,24 @@ fn parse_resolv_conf(text: &str) -> Vec<SocketAddr> {
         .collect()
 }
 
-/// Lists all network adapters with their unicast addresses.
+/// Lists all network adapters with their unicast addresses (cached briefly to avoid redundant
+/// `getifaddrs` and `/etc/resolv.conf` reads within the same tick).
 pub fn list_adapters() -> crate::Result<Vec<AdapterSummary>> {
+    static CACHE: Mutex<Option<(Instant, Vec<AdapterSummary>)>> = Mutex::new(None);
+    if let Ok(guard) = CACHE.lock()
+        && let Some((at, adapters)) = guard.as_ref()
+        && at.elapsed() < ADAPTER_CACHE_TTL
+    {
+        return Ok(adapters.clone());
+    }
+    let adapters = list_adapters_uncached()?;
+    if let Ok(mut guard) = CACHE.lock() {
+        *guard = Some((Instant::now(), adapters.clone()));
+    }
+    Ok(adapters)
+}
+
+fn list_adapters_uncached() -> crate::Result<Vec<AdapterSummary>> {
     let found =
         interfaces().map_err(|e| Error::ListAdapters(e.raw_os_error().unwrap_or(0) as u32))?;
     let dns_servers = resolv_conf_dns();
@@ -195,6 +220,11 @@ pub fn ipv4_default_gateway(
 }
 
 /// Pins the socket to the interface via `SO_BINDTODEVICE`.
+///
+/// Modern Linux kernels (>= 5.7) allow unprivileged `SO_BINDTODEVICE` for TCP/UDP sockets.
+/// On restricted environments (older kernels, containers, AppArmor) where the kernel returns
+/// `EPERM`/`EACCES`, this logs a warning once and falls back to the adapter's IP binding
+/// already enforced by `resolve_bind_addr`.
 pub fn pin(sref: &socket2::Socket, index: NonZeroU32, _is_v6: bool) -> io::Result<()> {
     let mut buf = [0 as libc::c_char; libc::IFNAMSIZ];
     // SAFETY: `buf` has length `IFNAMSIZ` as required by `if_indextoname`.
@@ -204,7 +234,20 @@ pub fn pin(sref: &socket2::Socket, index: NonZeroU32, _is_v6: bool) -> io::Resul
     }
     // SAFETY: `if_indextoname` NUL-terminates `buf` on success.
     let name = unsafe { CStr::from_ptr(buf.as_ptr()) };
-    sref.bind_device(Some(name.to_bytes_with_nul()))
+    match sref.bind_device(Some(name.to_bytes_with_nul())) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+            static WARNED: AtomicBool = AtomicBool::new(false);
+            if !WARNED.swap(true, Ordering::Relaxed) {
+                tracing::warn!(
+                    "SO_BINDTODEVICE denied ({e}); falling back to adapter IP binding only. \
+                     Grant CAP_NET_RAW (e.g. `setcap cap_net_raw+ep`) to enforce interface pinning."
+                );
+            }
+            Ok(())
+        }
+        Err(e) => Err(e),
+    }
 }
 
 pub fn pinned_index(sref: &socket2::Socket, _is_v6: bool) -> io::Result<u32> {
