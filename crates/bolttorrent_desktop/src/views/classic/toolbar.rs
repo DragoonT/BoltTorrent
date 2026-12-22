@@ -8,7 +8,7 @@ use crate::theme::KeyStop as _;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
     Anchor, AnyElement, AppContext as _, Context, Entity, Focusable as _, FontWeight,
-    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _,
+    InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, Window, div, point, prelude::FluentBuilder as _,
     px,
 };
@@ -514,6 +514,14 @@ fn placeholder() -> &'static str {
 const FIND_KEY: &str = "Ctrl+F";
 
 impl ClassicView {
+    /// From the filter box to what it found: Enter or ↓.
+    fn enter_rows(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.rows.is_empty() {
+            self.select_at(0, false, cx);
+            window.focus(&self.table_focus, cx);
+        }
+    }
+
     /// The filter box's state and its wiring to `AppModel::search`, made on the first draw.
     fn ensure_search(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<InputState> {
         if let Some(s) = &self.search {
@@ -536,9 +544,8 @@ impl ClassicView {
                             m.set_search(v, cx)
                         }
                     });
-                } else if matches!(ev, InputEvent::PressEnter { .. }) && !this.rows.is_empty() {
-                    this.select_at(0, false, cx);
-                    window.focus(&this.table_focus, cx);
+                } else if matches!(ev, InputEvent::PressEnter { .. }) {
+                    this.enter_rows(window, cx);
                 }
             }),
         );
@@ -827,6 +834,12 @@ impl ClassicView {
                 this.model
                     .update(cx, |m, cx| m.set_search(String::new(), cx));
                 window.focus(&this.table_focus, cx);
+            }))
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                if e.keystroke.key == "down" && !e.keystroke.modifiers.modified() {
+                    cx.stop_propagation();
+                    this.enter_rows(window, cx);
+                }
             }))
             // The whole box is the field: a press on its icon, its key hint or its padding
             // puts the caret in it too (a press on the text places the caret itself).

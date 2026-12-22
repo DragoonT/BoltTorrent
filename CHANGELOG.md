@@ -137,7 +137,7 @@ items into the signed update file. -->
 - The bar for several picked torrents shows only the commands that apply to them, and “⋯” opens the torrent menu for all
   of them. It is there when the panel on the right is not: with the panel open, the panel speaks of them.
 - In Tablo's list, type the beginning of a name to go to it. PageUp and PageDown move by a screen, with Shift they
-  select it.
+  select it. In both looks ↓ goes from the search box to the first torrent found.
 - When nothing in the list has the name you typed, a button looks for it with Find torrents.
 - The speed chart of a download shows the time before you opened its details too: the last half hour, day, week and
   month. It opens on the shortest one with something in it, and there is no empty box any more.

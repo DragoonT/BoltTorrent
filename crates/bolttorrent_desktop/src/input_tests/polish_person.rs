@@ -298,3 +298,23 @@ fn one_name_for_one_step(cx: &mut TestAppContext) {
     }
     crate::i18n::set_lang(Lang::En);
 }
+
+/// ↓ in the find box is Enter: the first row found, and the keys are the list's.
+#[gpui_kit::test]
+fn down_leaves_the_find_box(cx: &mut TestAppContext) {
+    for look in [Look::Tablo, Look::Classic] {
+        let mut w = plain(cx, look);
+        w.keys("ctrl-f");
+        w.type_text("a");
+        w.frames(2);
+        w.keys("down");
+        w.frames(2);
+        let first = w.read(|m| m.selected.get(m.mode).clone());
+        assert!(first.is_some(), "{look:?}");
+        w.keys("down");
+        w.frames(2);
+        let second = w.read(|m| m.selected.get(m.mode).clone());
+        assert!(second.is_some() && second != first, "{look:?}: the list has the keys");
+        assert_eq!(w.read(|m| m.search.clone()), "a", "{look:?}");
+    }
+}
