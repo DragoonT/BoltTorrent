@@ -1,5 +1,5 @@
 """The beasts of the secret awards: a whale, an ant, a squirrel in its wheel, a black cat, a frog."""
-from acting import *  # noqa: F403
+from space import *  # noqa: F403
 from acting import _shear
 from art import trophy
 
@@ -76,6 +76,23 @@ def posed(g, pivot, d=None, r=None, lean=None, squash=None, k=None, step=2):
     outer = g.group(pivot, B(d, step), B(lambda f: r(f) + _shear(-lean(f))[0], step),
                     B(lambda f: (100 * _shear(-lean(f))[1], 100 / _shear(-lean(f))[1]), step))
     return outer.group(pivot, (0, 0), B(lambda f: _shear(-lean(f))[2], step), B(size, step))
+
+
+def upright(yaw, c, z=0.0, step=9):
+    """Two transforms, one inside the other (for `group` or `null`), that lay what is drawn flat about the point c
+    on an upright plane turning with the rest, z in front of the axis: the place and the slope that `View` and
+    `Turned.xyz` give, but no path is written anew. For a plane that never turns quite edge-on."""
+    def slope(f):
+        return _shear(-math.tan(math.radians(yaw(f))) * sin(PITCH))
+    outer = dict(pivot=c, d=B(lambda f: (z * sin(yaw(f)), z * cos(yaw(f)) * sin(PITCH)), step), r=B(lambda f: -slope(f)[2], step),
+                 s=B(lambda f: (100 * slope(f)[1], 100 / slope(f)[1]), step))
+    return outer, dict(pivot=c, r=B(lambda f: -slope(f)[0], step), s=B(lambda f: (100 * cos(yaw(f)), 100), step))
+
+
+def on_plane(g, yaw, c, z=0.0, step=9):
+    """A group on such a plane."""
+    a, b = upright(yaw, c, z, step)
+    return g.group(**a).group(**b)
 
 
 def lids(wide, step=2):

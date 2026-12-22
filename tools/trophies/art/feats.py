@@ -4,7 +4,7 @@ Each of them plays the thing it is given for, once a loop: the shoe runs, the cl
 """
 from space import *  # noqa: F403
 from art import trophy
-from art.beasts import blinks, eye, part
+from art.beasts import blinks, eye, on_plane, part
 from art.intake import cube
 
 
@@ -596,143 +596,209 @@ def slot_machine(t):
     spark(t, 330, 60, 146, 36, parent=root, dur=32)
 
 
-@trophy("balance", fit=(0.93, (256, 490)))
+def weighed(blows, period=46, damp=0.17, still=(134, 172)):
+    """The beam of a pair of scales: blows are (frame, by how much its point of rest moves, push). It swings
+    about the point of rest, less and less, and has come to it by the end."""
+    w, v, a, rest, out = TAU / period, 0.0, 0.0, 0.0, []
+    for f in range(END + 1):
+        out.append(a)
+        for at, more, push in blows:
+            if at == f:
+                rest, v = rest + more, v + push
+        for _ in range(8):
+            v += (-w * w * (a - rest) - 2 * damp * w * v) / 8
+            a += v / 8
+
+    def at_(f):
+        i = min(int(f), END - 1)
+        return lerp(out[i], out[i + 1], f - i) * (1 - smooth((f - still[0]) / (still[1] - still[0])))
+    return at_
+
+
+@trophy("balance", fit=(0.93, (256, 492)), acts=True)
 def scales(t):
-    """A blue cube leaps over to the green pan: down goes one, up flies the other, and it is thrown back where it belongs."""
-    c, L = (256, 118), 158
-    hit, back, home = 40, 66, 96                                       # it lands on the green ones, is thrown off, is on its own pan again
-    swing_ = keyed((0, 0), (8, 0), (14, 4.5), (18, 5, "in"), (28, -6), (hit - 2, -8, "in"), (hit + 6, -25, "out"), (hit + 12, -22), (back, 11, "in"),
-                   (back + 8, 13, "out"), (home - 14, 3), (home - 2, -3), (home, -2, "in"), (home + 6, 15, "out"), (home + 7, 15.2, "lin"), (END, 0))
+    """The scales unfold; three blue blocks taken weigh one pan down, three green ones given bring it back to level."""
+    L, HANG = 158, 200
+    base, green, blue = enamel("#3a2c4a"), enamel("#34c77b"), enamel("#2f8cff")
+    lands = (50, 58, 66, 78, 86, 94)
+    yaw = add(come(t, (0, -74), (8, -74, "go"), (50, 7), (76, 0), (END, 0)), t.live(sway(13)))
+    thrown = weighed([(f, more, push) for f, more, push in zip(lands, (7, 5, 4, -6, -5, -5), (0.5, 0.35, 0.3, -0.5, -0.45, -0.4))]) if t.enters else (lambda f: 0.0)
+    tip = add(thrown, t.live(sway(-2.4)))
+    step = late(grid(t, yaw), 8, 60, 4) if t.enters else swing()
+    beat = [*range(0, 132, 3), *range(132, END, 8), END] if t.enters else swing()
+    s = Turned(yaw, step=step)
+    grow = come(t, (0, 0.0), (8, 0.02, "out"), (22, 1.05), (31, 0.985), (39, 1), (END, 1))        # the column
+    reach = come(t, (0, 0.1), (13, 0.12, "out"), (31, 1.05), (42, 0.985), (52, 1), (END, 1))       # the arms
+    drop_ = come(t, (0, 0.12), (20, 0.12, "in"), (33, 1.0, "out"), (38, 1.09), (45, 0.965), (53, 1.015), (61, 1), (END, 1))       # the chains
+    foot_ = come(t, (0, 0.0, "out"), (10, 1.06), (18, 1), (END, 1))
+    hub_y = (lambda f: 118 + 306 * (1 - grow(f)))
+    shadow_of(t, 476, 130)
+    root = pose(t, "scales", pivot=(256, 476), squash=lambda f: 0.02 * settle(f, 33, 1, 14, 0.1) * smooth((f - 33) / 3)) if t.enters else t.null("scales", pivot=(256, 476))
 
-    def tip(f):
-        """The angle of the beam; the blue pan is down when it is above nought."""
-        if f <= home + 6:
-            return swing_(f)
-        u = f - home - 6
-        return 15 * math.exp(-0.040 * u) * math.cos(TAU * u / 32) * calm(f, 22)
+    def beam_at(f, u, v, z=0.0):
+        """A point of the beam, u along it and v down from its middle."""
+        a = tip(f)
+        u *= reach(f)
+        x, y = u * cos(a) - v * sin(a), u * sin(a) + v * cos(a)
+        w = yaw(f)
+        return 256 + x * cos(w) + z * sin(w), hub_y(f) + y + (z * cos(w) - x * sin(w)) * sin(PITCH)
 
-    def end(s, f):
-        a = math.radians(tip(f))
-        return c[0] + s * L * math.cos(a) - 14 * math.sin(a), c[1] + s * L * math.sin(a) + 14 * math.cos(a)
+    def hang(side, f):
+        """The pans hang plumb; they trail behind the beam and fly out a little while it all swings round."""
+        v = thrown(min(f + 3, END)) - thrown(max(f - 3, 0))
+        out = 0.16 * (yaw(min(f + 2, END)) - yaw(max(f - 2, 0))) * (1 - smooth((f - 56) / 20)) * (f < 90) if t.enters else 0.0
+        return -side * (0.42 * v + out)
+    calm_hang = {-1: t.live(sway(1.1, 1, 0.05)), 1: t.live(sway(1.1, 1, 0.12))}
 
-    def hang(s, f):
-        """The pans hang plumb and only trail behind a little."""
-        return -s * 0.24 * (tip(max(f - 2, 0)) - tip(max(f - 8, 0))) + 1.0 * math.sin(TAU * f / END * 2 + s)
+    def swung(side, f):
+        return hang(side, f) + calm_hang[side](f)
 
-    def at(s, f, x, y):
-        p, a = end(s, f), math.radians(hang(s, f))
-        return p[0] + x * math.cos(a) - y * math.sin(a), p[1] + x * math.sin(a) + y * math.cos(a)
-    level = (lambda f: during(f, 142, 172, 9))
-    shadow_of(t, 484, 118)
-    halo(t, (256, 118), 150, "#ffd23f", 0.6, lambda f: 0.02 + 0.98 * level(f))
-    root = pose(t, "scales", pivot=(256, 474), lean=lambda f: math.radians(0.14 * tip(f)) * 1.0, squash=lambda f: (ring(f, hit, 0.08, 12, 0.14) + ring(f, home, 0.06, 12, 0.14)) * calm(f, 16))
-    st = t.layer("stand", root)
-    plinth(st, 256, 448, 200, 26, enamel("#3a2c4a"), r=8)
-    plinth(st, 256, 432, 158, 18, GOLD, r=6)
-    col = lathe(256, [(16, 128, 0), (13, 190), (19, 250), (13, 300), (17, 372), (34, 416), (46, 430, 0)], 0.16)
-    st.stroke(col, GOLD.dark, 15)
-    st.fill(col, lin((210, 0), (302, 0), *round_bands(GOLD)))
-    st.fill(col, lin((256, 120), (256, 430), (0, GOLD.hi, 0.2), (0.4, GOLD.lo, 0), (1, GOLD.lo, 0.5)))
-    for y, r in ((236, 24), (264, 24), (388, 30)):
-        q = rrect(256 - r, y - 7, 2 * r, 14, 7)
-        st.stroke(q, GOLD.dark, 11)
-        st.fill(q, lin((256 - r, 0), (256 + r, 0), *round_bands(GOLD)))
-    # Two tendrils grow from the stem and curl back towards the pan chains.
+    # ---- one pan: what hangs behind the load, and what lies before it
+    def pan(side):
+        null = t.null("pan", root, pivot=(0, 0), d=B(lambda f: beam_at(f, side * L, 14), beat), r=B(lambda f: swung(side, f), beat))
+        behind, before = t.layer("pan back", null, ip=13 if t.enters else 0), None
+        size = come(t, (0, 0.0), (13, 0.0, "out"), (32, 1), (END, 1))
+
+        def chain(g, az):
+            def at(f):
+                a = az + yaw(f)
+                return Path([(0, 4) * 3, (84 * size(f) * sin(a), HANG * drop_(f) + 84 * size(f) * cos(a) * sin(PITCH)) * 3], False)
+            m = Morph(at, [*range(13, 63, 3), *[q for q in step if q > 62]] if t.enters else step)
+            g.stroke(m, GOLD.dark, 11)
+            g.stroke(m, lin((0, 0), (10, 200), "#fff3a0", "#e3a03a", "#f9d672"), 4.5)
+        chain(behind, 180 - 24 * side)
+
+        def dish(l):
+            return l.group(pivot=(0, HANG), d=B(lambda f: (0, HANG * (drop_(f) - 1)), 2), s=B(lambda f: (100 * size(f),) * 2, 2)) if t.enters else l
+        g = dish(behind)
+        rim = ell(0, HANG, 86, 86 * sin(PITCH))
+        g.paint(rim, (GOLD.dark, 100, 15), lin((-86, 190), (86, 212), "#7a3a04", "#b86a12", "#dc9630"))
+        load(side)
+        before = t.layer("pan front", null, ip=13 if t.enters else 0)
+        g = dish(before)
+        bowl = join(arc(0, HANG, 86, 86 * sin(PITCH), 0, 180, 6), spline((-86, 200, 0), (-60, 234), (0, 248), (60, 234), (86, 200, 0), closed=False))
+        g.paint(bowl, (GOLD.dark, 100, 15), lin((-86, 200), (86, 214), *round_bands(GOLD)), lin((0, 208), (0, 248), (0, GOLD.lo, 0), (1, GOLD.lo, 0.5)))
+        g.stroke(arc(0, HANG, 80, 14.5, 12, 168, 6), GOLD.hi, 4, o=95)
+        g.stroke(arc(0, HANG + 15, 72, 15, 26, 154, 6), GOLD.line[0], 3.4, o=60)
+        # Beads round the bowl go by as it turns.
+        for i in range(14):
+            az = 360 * i / 14
+            shows = B(lambda f, az=az: 100 if cos(az + yaw(f)) > 0.1 else 0, 1)
+            if any(shows.fn(f) for f in range(40, END + 1)):
+                g.group(d=B(lambda f, az=az: (77 * sin(az + yaw(f)), HANG + 8 + 77 * cos(az + yaw(f)) * sin(PITCH)), step), o=shows).fill(ell(0, 0, 4.6), GOLD.hi)
+        for a in (-76, 76):
+            chain(before, a)
+        before.fill(ell(0, 0, 13), GOLD.dark)
+        before.fill(ell(0, 0, 7.5), rad((-2, -3), 11, "#fffbd1", "#ffc93a", "#c86408"))
+        return before
+
+    # ---- the blocks. Each knows its place in the pan, and in the entrance the moment it comes down there
+    E = 24
+    faces = box(-E, -E, -E, E, E, E)
+
+    def load(side):
+        m, turn_ = (green, blue)[side > 0], -15 * side
+        spots = ((-35, 180, 0), (35, 180, 0), (0, 180 - 2 * E * cos(20) - 1, 0))
+        order = sorted(range(2), key=lambda i: -spots[i][0] * sin(turn_)) + [2]          # the farther one first
+        for n, i in enumerate(order):
+            land = lands[(3 if side < 0 else 0) + n]
+            go = land - 21
+
+            def lies(f, i=i):
+                a, w = swung(side, f), yaw(f) + turn_
+                x, y, z = spots[i]
+                x, y = x * cos(w) + z * sin(w), y + (z * cos(w) - x * sin(w)) * sin(PITCH)
+                p = beam_at(f, side * L, 14)
+                return p[0] + x * cos(a) - y * sin(a), p[1] + x * sin(a) + y * cos(a)
+
+            def at(f, i=i, go=go, land=land, lies=lies):
+                if not t.enters or f >= land:
+                    return lies(f)
+                k = clamp((f - go) / (land - go))
+                a, b_ = (256 + side * 34, 446), lies(land)
+                return lerp(a[0], b_[0], k), lerp(a[1], b_[1], k) - 4 * 128 * k * (1 - k)
+
+            def press(f, land=land):
+                return 0.10 * settle(f, land, 1, 11, 0.17) * smooth((f - land) / 2) if t.enters else 0.0
+            size = come(t, (0, 0.0), (go, 0.0, "out"), (go + 13, 1), (END, 1))
+            whirl = come(t, (0, -200 * side), (go, -200 * side, "go"), (land, 0), (END, 0))
+            l = t.layer("block", root, pivot=(0, E), d=B(lambda f, at=at: at(f), sorted({*beat, land}) if t.enters else beat), ip=go if t.enters else 0,
+                        r=B(lambda f, w=whirl: swung(side, f) + 0.35 * w(f), beat),
+                        s=B(lambda f, size=size, press=press: (100 * size(f) * (1 + press(f)), 100 * size(f) * (1 - press(f))), 2))
+
+            def sign(face, h, lay, i=i):
+                if i == 2 and face < 4:
+                    a = poly((-6.5, 14), (-6.5, 1), (-15, 1), (0, -16), (15, 1), (6.5, 1), (6.5, 14))
+                    h.paint(lay(a if side < 0 else a.map(lambda x, y: (x, -y)).reverse()), (m.dark, 100, 8.5), "#ffffff")
+            solid3(l.group(d=(0, 0)), faces, lambda f, w=whirl: View(45 + turn_ + yaw(f) + w(f), 20, c=(0, 0)), m, w=14, edge=2.6,
+                   step=late(grid(t, yaw), go, land + 1, 4) if t.enters else swing(), on=sign, gain=1.9, level=0.42, edge_o=85, gloss_=0.2)
+    # ---- the stand
+    st = t.layer("stand", root, pivot=(256, 470), s=B(lambda f: (100 * foot_(f),) * 2, 2))
+    for y, h, r, more, m in ((448, 22, 100, 8, base), (430, 18, 78, 6, GOLD)):
+        s.metal(st, [(r, y, 0), (r + more, y + h, 0)], m, up=0, down=0.3, strips=m is GOLD)
+        st.paint(ell(256, y, r, r * sin(PITCH)), lin((256 - r, y - 14), (256 + r, y + 14), *m.fill[::-1]), (m.dark, 80, 4))
+        st.stroke(arc(256, y, r - 5, r * sin(PITCH) - 3, 20, 160, 4), m.hi, 3, o=85)
+        if m is base:
+            for i in range(12):
+                Y = y + 12 + r * sin(PITCH)
+                q = s.spot(st, r + 4, Y, 30 * i + 15)
+                q.fill(ell(256, Y, 9, 7.5), GOLD.dark)
+                q.fill(ell(256, Y, 5.6, 4.6), GOLD.fill[1])
+    col = t.layer("column", root, pivot=(256, 430), s=B(lambda f: (100, 100 * grow(f)), 2), ip=8 if t.enters else 0)
+    s.metal(col, [(20, 380, 0), (29, 404), (47, 428, 0)], GOLD, up=0.1, down=0.5)
+    stem = s.shape([(20, 128, 0), (18, 190), (24, 250), (18, 306), (23, 384, 0)])
+    col.paint(stem, (GOLD.dark, 100, 15), lin((234, 0), (278, 0), "#b04c06", "#f59a10", "#ffe564", "#fffbd1", "#ffd23f", "#ffab00", "#e87a08", "#ffc93a", "#a04404"),
+              lin((256, 128), (256, 384), (0, GOLD.lo, 0.35), (0.25, GOLD.lo, 0), (0.7, GOLD.lo, 0), (1, GOLD.lo, 0.5)))
+    # Two tendrils grow from the stem and curl back towards the chains; they lie in the plane of the beam.
     for side in (-1, 1):
         curl = svg("M251 227 C200 205 171 239 186 267 C204 292 228 253 205 253")[0]
-        if side > 0:
-            curl = curl.mirror()
-        st.stroke(curl, GOLD.dark, 21)
-        st.stroke(curl, lin((0, 210), (0, 279), *GOLD.fill), 11)
+        curl = curl if side < 0 else curl.mirror()
+        open_ = come(t, (0, 0.05), (24, 0.05, "out"), (38, 1.06), (48, 1), (END, 1))
+        g = on_plane(col, yaw, (256, 248), 0, step).group(pivot=(256, 248), s=B(lambda f: (100 * open_(f),) * 2, 2))
+        g.paint(curl, (GOLD.dark, 100, 21), (lin((0, 210), (0, 279), *GOLD.fill), 100, 11))
+        g.stroke(curl.move(-1.5, -2), GOLD.hi, 2.6, o=70)
+    for y, r in ((236, 29), (266, 29), (388, 32)):
+        q = rrect(256 - r, y - 7, 2 * r, 14, 7)
+        col.paint(q, (GOLD.dark, 100, 11), lin((256 - r, 0), (256 + r, 0), *round_bands(GOLD)))
+    for az in range(0, 360, 60):
+        jewel(s.spot(col, 27, 251, az), 256, 251, 6.4, "#ff3550", GOLD, 1.1)
 
-    green, blue = enamel("#34c77b"), enamel("#2f8cff")
-    pans = {}
-    for s in (-1, 1):
-        pan = pans[s] = t.null("pan", root, pivot=(0, 0), d=B(lambda f, s=s: end(s, f), 2), r=B(lambda f, s=s: hang(s, f), 2))
-        chains = t.layer("chains", pan)
-        for x in (-74, 74, 0):
-            p = poly((0, 4), (x, 196 if x else 206), closed=False)
-            chains.stroke(p, GOLD.dark, 11)
-            chains.stroke(p, lin((0, 0), (x or 10, 200), "#fff3a0", "#e3a03a", "#f9d672"), 4.5)
-        chains.stroke(ell(0, -2, 10), GOLD.dark, 13)
-        chains.stroke(ell(0, -2, 10), GOLD.fill[1], 6)
-        dish = ell(0, 200, 86, 18)
-        chains.stroke(dish, GOLD.dark, 15)
-        chains.fill(dish, lin((-86, 190), (86, 212), "#8a4606", "#c27618", "#e3a03a"))
-    beam = t.layer("beam", root, pivot=c, r=B(tip, 2))
-    for s in (-1, 1):
-        bm = spline((256, 98, 0), (256 + s * 70, 92), (256 + s * 126, 112), (256 + s * 158, 124, 0), (256 + s * 150, 138, 0), (256 + s * 112, 134), (256 + s * 66, 122), (256, 136, 0))
-        part(beam, bm, GOLD, w=6, edge=5, ang=80)
-        part(beam, ell(256 + s * 158, 128, 13), GOLD, w=5, edge=3)
-    hub = t.layer("hub", root)
-    crest = spline((256, 26, 0), (272, 52), (268, 80, 0), (244, 80, 0), (240, 52))
-    part(hub, crest, GOLD, w=5, edge=4)
-    ptr = t.layer("pointer", root, pivot=c, r=B(tip, 2))
-    ptr.stroke(poly((256, 146), (256, 200), closed=False), "#7a0f1c", 16)
-    ptr.stroke(poly((256, 146), (256, 200), closed=False), "#ff5a5f", 7)
-    boss = t.layer("boss", root)
-    part(boss, ell(256, 116, 33), GOLD, w=6, edge=5)
-    part(boss, ell(256, 116, 17), enamel("#e0222f"), w=4, edge=3, skirt=10)
-    boss.fill(ell(256, 116, 15), "#fff6c4", o=B(lambda f: 100 * level(f), 3))
-    boss.fill(ell(250, 109, 5), "#ffffff", o=95)
+    pan(-1)
+    right = pan(1)
 
-    def chip(g, i):
-        m, k = (blue, green)[i % 2], 7 + i % 3
-        g.stroke(rrect(-k, -k, 2 * k, 2 * k, 3), m.dark, 7)
-        g.fill(rrect(-k, -k, 2 * k, 2 * k, 3), m.fill[0])
-    burst(t, root, at(-1, hit, 0, 80), 8, hit, chip, power=170, spread_=230, dur=36, seed=4, stagger=0.4)
-    burst(t, root, at(1, home, 0, 118), 7, home, chip, power=118, spread_=170, lead=-108, dur=36, seed=9, stagger=0.4)
+    # ---- the beam, thick enough to be seen from its end
+    beam = t.layer("beam", root, ip=11 if t.enters else 0)
+    for z in (-8, 0, 8):
+        g = on_plane(beam, yaw, (256, 118), z, step).group(pivot=(256, 118), r=B(tip, beat), d=B(lambda f: (0, hub_y(f) - 118), 2), s=B(lambda f: (100 * reach(f), 100), 2))
+        for side in (-1, 1):
+            p = spline((0, -20, 0), (side * 70, -26), (side * 126, -6), (side * 158, 6, 0), (side * 150, 20, 0), (side * 112, 16), (side * 66, 4), (0, 18, 0)).move(256, 118)
+            if z < 8:
+                g.paint(p, (GOLD.dark, 100, 15), GOLD.side[1])
+            else:
+                body(g.stroke(p, GOLD.dark, 14), p, GOLD, ang=80, w=6, edge=4)
+    for side in (-1, 1):
+        g = beam.group(d=B(lambda f, side=side: beam_at(f, side * L, 10), beat))
+        g.fill(ell(0, 0, 18), GOLD.dark)
+        g.fill(ell(0, 0, 12.5), rad((-4, -5), 19, "#fffbd1", "#ffd23f", "#e08a10", "#a85204"))
+    hub = t.layer("hub", root, pivot=(256, 118), d=B(lambda f: (0, hub_y(f) - 118), 2), ip=11 if t.enters else 0, s=B(lambda f: (100 * clamp(0.3 + 0.7 * reach(f)),) * 2, 3))
+    crest = spline((256, 24, 0), (273, 54), (268, 84, 0), (244, 84, 0), (239, 54))
+    hub.paint(crest, (GOLD.dark, 100, 15), lin((239, 0), (273, 0), *round_bands(GOLD)), (lin((239, 30), (273, 80), (0, GOLD.hi, 0.9), (0.6, GOLD.hi, 0)), 100, 3))
+    needle = hub.group(o=s.facing(0))
+    q = Morph(lambda f: Path([(256 + (z_ * sin(yaw(f)) - v * sin(tip(f)) * cos(yaw(f))), 118 + v + z_ * cos(yaw(f)) * sin(PITCH)) * 3 for v, z_ in ((30, 24), (84, 24))], False), beat)
+    needle.paint(q, ("#7a0f1c", 100, 16), ("#ff5a5f", 100, 7))
+    face = slab(hub, (256, 117), ell(256, 117, 33), 26, yaw, GOLD, w=15, n=4, step=step)
+    face.paint(ell(256, 117, 33), lin((230, 92), (282, 142), *GOLD.fill), (GOLD.hi, 80, 3))
+    face.fill(ell(256, 117, 20), GOLD.dark)
+    red = enamel("#e0222f")
+    face.paint(ell(256, 117, 15.5), rad((258, 126), 26, "#ff9a8c", "#ef2f3c", "#a10d24"), ("#ff8a86", 70, 2))
+    face.fill(ell(250, 110, 6, 4.4, -26), "#ffffff", o=95)
 
-    # Each cube knows where it lies and when it flies: from, till, the place it comes down on, how high, how many turns.
-    low, top, stack = ((-33, 163), (33, 163)), (0, 109), (3, 50)
-    cubes = [(-1, low[0], green, [(back, back + 14, (-1, *low[0]), 22, 0)]), (-1, low[1], green, [(back, back + 16, (-1, *low[1]), 26, 0)]),
-             (1, low[0], blue, [(hit + 6, back + 2, (1, *low[0]), 150, -1)]), (1, low[1], blue, [(hit + 6, back + 6, (1, *low[1]), 196, 1)]),
-             (-1, top, green, [(back, back + 20, (-1, *top), 46, 0)]), (1, top, blue, [(16, hit, (-1, *stack), 190, -1), (back, home, (1, *top), 180, 1)])]
-    for i, (side, spot, m, flights) in enumerate(cubes):
-        def where(f, side=side, spot=spot, flights=flights):
-            place, turn = (side, *spot), 0
-            for a, b_, then, high, turns in flights:
-                if f < a:
-                    break
-                if f < b_:
-                    k = (f - a) / (b_ - a)
-                    p, q = at(place[0], a, *place[1:]), at(then[0], b_, *then[1:])
-                    spin_ = turn + lerp(hang(place[0], a), 360 * turns + hang(then[0], b_), k)
-                    return lerp(p[0], q[0], k) - (56 * k * (1 - k) if place[0] == then[0] == 1 else 0), lerp(p[1], q[1], k) - 4 * high * k * (1 - k), spin_
-                place, turn = then, turn + 360 * turns
-            x, y = at(place[0], f, *place[1:])
-            return x, y, turn + hang(place[0], f)
-
-        def press(f, flights=flights, i=i):
-            # It ducks before it leaps and is squashed as it lands, or as something lands on it.
-            v = 0.20 * during(f, 9, 16, 5) if i == 5 else 0
-            for a, b_, *_ in flights:
-                v += 0.26 * settle(f, b_, 1, 11, 0.2) * smooth((f - b_) / 3) * (f >= b_) - 0.10 * during(f, a, a + 8, 4)
-            for k in ((hit, home - 200)[i > 3], ) if i in (0, 1, 4) else (home,) if i in (2, 3) else ():
-                v += 0.17 * settle(f, k, 1, 11, 0.2) * smooth((f - k) / 3) * (f >= k)
-            return v * calm(f, 14)
-
-        def near(f, flights=flights, i=i):
-            return 1 + (0.26 * sum(math.sin(math.pi * clamp((f - a) / (b_ - a))) for a, b_, *_ in flights) if i == 5 else 0)
-        g = t.layer("cube", root, pivot=(0, 34), d=B(lambda f, w=where: w(f)[:2], 2), r=B(lambda f, w=where: w(f)[2], 2),
-                    s=B(lambda f, p=press, n=near: (100 * n(f) * (1 + 0.7 * p(f)), 100 * n(f) * (1 - p(f))), 2))
-        cube(g, 0, 0, 34, m, w=7)
-        if i > 3:
-            # What it stands for: given on one side, taken on the other.
-            a_ = poly((-10, 18), (-10, 0), (-21, 0), (0, -23), (21, 0), (10, 0), (10, 18), r=3)
-            a_ = a_ if side < 0 else a_.map(lambda x, y: (x, -y)).reverse()
-            g.stroke(a_, m.dark, 12)
-            g.fill(a_, "#ffffff")
-
-    for s in (-1, 1):
-        l = t.layer("bowl", pans[s])
-        bowl = join(arc(0, 200, 86, 18, 0, 180, 6), spline((-86, 200, 0), (-58, 232), (0, 244), (58, 232), (86, 200, 0), closed=False))
-        l.stroke(bowl, GOLD.dark, 15)
-        l.fill(bowl, lin((-86, 200), (86, 214), *round_bands(GOLD)))
-        l.stroke(arc(0, 200, 80, 15, 14, 166, 6), GOLD.hi, 4, o=95)
-        spark(t, 54 * s, 212, 146 if s < 0 else 152, 40, parent=pans[s])
-    shine(st, col, (200, 120, 312, 430), 140, 172, 0.8)
-    spark(t, 256, 60, 144, 50, parent=root)
+    if t.enters:
+        spark(t, 256, 44, 134, 40, parent=root, dur=36)
+    else:
+        spark(t, 256, 44, 22, 38, parent=root, dur=40)
+        spark(t, -58, 214, 86, 34, parent=right, dur=40)
+        spark(t, 196, 446, 134, 30, parent=root, dur=40)
 
 
 def iced(s, y, r, n, deep, lo, hi):
