@@ -134,9 +134,9 @@ impl MaybeDualstackSocket<Socket> {
         // With a bind device on Windows and macOS, wildcard addresses become the adapter's
         // address and foreign addresses are refused (this is a no-op on other platforms).
         let addr = match opts.device {
-            // The multicast socket: macOS gives such packets only to the wildcard address. Pinned
-            // below, the socket still hears its own adapter alone.
-            Some(_) if cfg!(target_os = "macos") && opts.reuseport => addr,
+            // The multicast socket: macOS and Linux give such packets only to the wildcard address.
+            // Pinned below, the socket still hears its own adapter alone.
+            Some(_) if cfg!(any(target_os = "macos", target_os = "linux")) && opts.reuseport => addr,
             Some(bd) => bd.resolve_bind_addr(addr)?,
             None => addr,
         };
@@ -193,7 +193,7 @@ impl MaybeDualstackSocket<Socket> {
         }
 
         #[cfg(not(windows))]
-        {
+        if !cfg!(target_os = "linux") || opts.reuseport || !is_udp {
             socket
                 .set_reuse_address(true)
                 .map_err(Error::ReuseAddress)?;
@@ -257,10 +257,10 @@ impl MaybeDualstackSocket<Socket> {
     /// Binds a UDP socket, and a second one for IPv4 where one cannot do both (see `v4`).
     fn bind_udp_pair(addr: SocketAddr, opts: BindOpts) -> crate::Result<Self> {
         let sock = Self::bind(addr, opts, true)?;
-        #[cfg(any(windows, target_os = "macos"))]
+        #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
         if let Some(device) = opts.device
             && device.ipv4().is_some()
-            && !(cfg!(target_os = "macos") && opts.reuseport)
+            && !(cfg!(any(target_os = "macos", target_os = "linux")) && opts.reuseport)
             && opts.request_dualstack
             && addr.ip() == Ipv6Addr::UNSPECIFIED
         {

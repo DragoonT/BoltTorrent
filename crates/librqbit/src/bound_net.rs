@@ -290,7 +290,7 @@ impl BoundTrackerNet {
                 async move { connector.connect(tls_host, stream).await }
             };
             // The system's own check would ask for missing certificates past the adapter.
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
             let connecting = crate::tls_roots::connect(tls_host, stream, insecure_tls)?;
             let tls = timeout(CONNECT_TIMEOUT, connecting)
                 .await

@@ -1551,7 +1551,8 @@ fn free_name(dir: &std::path::Path, name: &str, taken: &mut HashSet<String>) -> 
             format!("{name} ({n}).torrent")
         };
         let path = dir.join(&file);
-        if !path.exists() && taken.insert(file.to_lowercase()) {
+        let key = file.to_lowercase();
+        if taken.insert(key) && !path.exists() {
             return path;
         }
         n += 1;

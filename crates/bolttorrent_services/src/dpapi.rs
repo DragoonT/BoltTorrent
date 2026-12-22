@@ -115,11 +115,23 @@ fn take_blob(b: windows_sys::Win32::Security::Cryptography::CRYPT_INTEGER_BLOB) 
     v
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn secret_key() -> anyhow::Result<[u8; 32]> {
+    #[cfg(target_os = "macos")]
+    {
+        crate::mac::secret_key()
+    }
+    #[cfg(target_os = "linux")]
+    {
+        crate::linux::secret_key()
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn protect_bytes(plain: &[u8]) -> anyhow::Result<Vec<u8>> {
     use aws_lc_rs::aead;
     let failed = |_| anyhow::anyhow!("The password could not be encrypted");
-    let key = aead::RandomizedNonceKey::new(&aead::AES_256_GCM, &crate::mac::secret_key()?)
+    let key = aead::RandomizedNonceKey::new(&aead::AES_256_GCM, &secret_key()?)
         .map_err(failed)?;
     let mut sealed = plain.to_vec();
     let nonce = key
@@ -130,13 +142,17 @@ fn protect_bytes(plain: &[u8]) -> anyhow::Result<Vec<u8>> {
     Ok(out)
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn unprotect_bytes(blob: &[u8]) -> anyhow::Result<Vec<u8>> {
     use aws_lc_rs::aead;
-    let damaged = "The saved password is damaged, or was saved on another Mac";
+    let damaged = if cfg!(target_os = "macos") {
+        "The saved password is damaged, or was saved on another Mac"
+    } else {
+        "The saved password is damaged, or was saved on another machine"
+    };
     let (nonce, sealed) = blob.split_at_checked(aead::NONCE_LEN).context(damaged)?;
     let nonce = aead::Nonce::try_assume_unique_for_key(nonce).ok().context(damaged)?;
-    let key = aead::RandomizedNonceKey::new(&aead::AES_256_GCM, &crate::mac::secret_key()?)
+    let key = aead::RandomizedNonceKey::new(&aead::AES_256_GCM, &secret_key()?)
         .ok()
         .context(damaged)?;
     let mut sealed = sealed.to_vec();
@@ -148,15 +164,15 @@ fn unprotect_bytes(blob: &[u8]) -> anyhow::Result<Vec<u8>> {
 }
 
 /// What the encrypted text belongs to.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 const APP: &[u8] = crate::notify::APP_ID.as_bytes();
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 fn protect_bytes(_plain: &[u8]) -> anyhow::Result<Vec<u8>> {
     bail!("Saving a password is not available on this system")
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 fn unprotect_bytes(_blob: &[u8]) -> anyhow::Result<Vec<u8>> {
     bail!("Reading a saved password is not available on this system")
 }
@@ -172,7 +188,7 @@ mod tests {
         assert!(from_hex("0").is_err() && from_hex("zz").is_err());
     }
 
-    #[cfg(any(windows, target_os = "macos"))]
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     #[test]
     fn round_trip_for_the_current_user() {
         let secret = "pässwörd with spaces & symbols";

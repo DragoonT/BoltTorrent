@@ -1155,7 +1155,20 @@ fn recycle_by_system(paths: &[PathBuf], _ask: bool) -> Vec<Kept> {
         .collect()
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(target_os = "linux")]
+fn recycle_by_system(paths: &[PathBuf], _ask: bool) -> Vec<Kept> {
+    paths
+        .iter()
+        .filter_map(|path| {
+            trash::delete(path).err().map(|why| Kept {
+                path: path.clone(),
+                why: why.to_string(),
+            })
+        })
+        .collect()
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 fn recycle_by_system(paths: &[PathBuf], _ask: bool) -> Vec<Kept> {
     let why = "The Recycle Bin is not available on this system";
     let kept = |p: &PathBuf| Kept {

@@ -17,6 +17,8 @@ use crate::{
 
 #[cfg(target_os = "macos")]
 use crate::mac::toast as tauri_winrt_notification;
+#[cfg(target_os = "linux")]
+use crate::linux::toast as tauri_winrt_notification;
 
 /// The id Windows files our notifications under.
 pub const APP_ID: &str = bolttorrent_winint::APP_ID;
@@ -274,7 +276,7 @@ fn icon_file(data_dir: &Path) -> PathBuf {
 
 pub const ICON_PNG: &[u8] = include_bytes!("../icons/icon.png");
 
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 fn make_toast(title: &str, text: &str, icon: Option<&Path>, sound: bool) -> tauri_winrt_notification::Toast {
     use tauri_winrt_notification::{IconCrop, Toast};
     let mut t = Toast::new(APP_ID).title(title).text1(text);
@@ -291,19 +293,19 @@ fn make_toast(title: &str, text: &str, icon: Option<&Path>, sound: bool) -> taur
     t
 }
 
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 fn show_toast(t: tauri_winrt_notification::Toast) {
     if let Err(e) = t.show() {
         tracing::warn!("Could not show the notification: {e}");
     }
 }
 
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 fn toast(title: &str, text: &str, icon: Option<&Path>, sound: bool) {
     show_toast(make_toast(title, text, icon, sound));
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 fn toast(_title: &str, _text: &str, _icon: Option<&Path>, _sound: bool) {}
 
 #[cfg(any(windows, target_os = "macos"))]
@@ -349,6 +351,15 @@ pub fn sync_sender(state: &AppState) {
 fn register_sender(state: &AppState, on: bool) {
     // macOS knows the app by itself, and asks the user about the first notification.
     if state.background || cfg!(test) || cfg!(target_os = "macos") {
+        return;
+    }
+    if cfg!(target_os = "linux") {
+        if on {
+            let icon = icon_file(state.engine.data_dir());
+            if std::fs::read(&icon).map_or(true, |b| b != ICON_PNG) {
+                let _ = std::fs::write(&icon, ICON_PNG);
+            }
+        }
         return;
     }
     let root = crate::winint::Root::user();
@@ -407,7 +418,7 @@ pub fn on_after_done(state: &Arc<AppState>, action: AfterDone, countdown: Arc<()
     if cfg!(test) {
         return;
     }
-    #[cfg(any(windows, target_os = "macos"))]
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     {
         let Some(text) = after_done_text(action, localize) else {
             return;
@@ -433,12 +444,12 @@ pub fn on_after_done(state: &Arc<AppState>, action: AfterDone, countdown: Arc<()
             );
         });
     }
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     let _ = (action, countdown);
 }
 
 /// What the notification of the countdown says is coming.
-#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "macos", target_os = "linux")), allow(dead_code))]
 fn after_done_text(action: AfterDone, l: Translate) -> Option<&'static str> {
     Some(match action {
         AfterDone::Nothing => return None,
@@ -528,7 +539,7 @@ pub fn on_done(state: &Arc<AppState>, e: &Event) {
         let text = name.clone();
         let title = localize("Download complete", "Загрузка завершена");
         let sound = state.alerts.get().sound;
-        #[cfg(any(windows, target_os = "macos"))]
+        #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
         {
             let folder = row.map(|t| t.folder.clone());
             let events = state.events.clone();
@@ -559,7 +570,7 @@ pub fn on_done(state: &Arc<AppState>, e: &Event) {
                 );
             });
         }
-        #[cfg(not(any(windows, target_os = "macos")))]
+        #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
         state
             .rt
             .spawn_blocking(move || toast(title, &text, icon.as_deref(), sound));

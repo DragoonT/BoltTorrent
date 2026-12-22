@@ -533,6 +533,7 @@ pub(crate) fn analyze_metainfo(meta: &Metainfo, chosen: &Path) -> anyhow::Result
 mod tests {
     use super::*;
 
+    #[cfg(any(windows, target_os = "macos"))]
     fn files(paths: &[&str]) -> Vec<PreviewFile> {
         paths
             .iter()

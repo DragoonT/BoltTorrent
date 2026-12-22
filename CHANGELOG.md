@@ -167,6 +167,12 @@ items into the signed update file. -->
 - The mini window shows uploads too. It can also pause everything and open the main window.
 - An RSS rule without words can no longer be saved by accident for every feed.
 - Classic no longer slows down with thousands of torrents as the pointer moves over the table.
+## Next
+
+- Linux support: network adapter binding for Air (with `SO_BINDTODEVICE` and interface IP binding), StatusNotifierItem
+  system tray icon (compatible with Hyprland/Omarchy/QuickShell, Waybar, KDE and GNOME AppIndicator), FreeDesktop D-Bus
+  notifications, Trash support, free disk space reporting, single-instance forwarding, `xdg-open` integration, and
+  `x86_64` AppImage packaging (`tools/linux/build-appimage.sh`).
 
 ## 2.6.0 — 2026-12-22
 

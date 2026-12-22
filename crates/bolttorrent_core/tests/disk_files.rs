@@ -119,7 +119,7 @@ fn allocated(path: &Path) -> u64 {
     (u64::from(high) << 32) | u64::from(low)
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 fn allocated(path: &Path) -> u64 {
     use std::os::unix::fs::MetadataExt;
     std::fs::metadata(path).unwrap().blocks() * 512

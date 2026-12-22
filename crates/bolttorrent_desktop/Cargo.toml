@@ -43,6 +43,9 @@ ttf-parser = "0.25"
 # Headless windows for UI tests (clicks, keys, the test platform's clipboard).
 gpui-kit = { version = "1.0.0", features = ["test-support"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+ksni = { version = "0.3", features = ["blocking"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 tray-icon = { version = "0.27", default-features = false }
 raw-window-handle = "0.6"

@@ -190,6 +190,7 @@ mod imp {
     }
 
     /// Opens Finder on the folder, or with the file selected.
+    #[cfg(target_os = "macos")]
     pub fn reveal(path: &Path) -> io::Result<()> {
         let Some(target) = super::existing(path) else {
             return Err(io::Error::new(io::ErrorKind::NotFound, "Folder not found"));
@@ -202,25 +203,70 @@ mod imp {
     }
 
     /// Opens the Trash.
+    #[cfg(target_os = "macos")]
     pub fn open_bin() -> io::Result<()> {
         let home = std::env::home_dir()
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Folder not found"))?;
         tell("/usr/bin/open", &[home.join(".Trash").as_os_str()])
     }
 
+    /// Opens the file manager on the folder (or the parent folder of a file) via `xdg-open`.
+    #[cfg(not(target_os = "macos"))]
+    pub fn reveal(path: &Path) -> io::Result<()> {
+        let Some(target) = super::existing(path) else {
+            return Err(io::Error::new(io::ErrorKind::NotFound, "Folder not found"));
+        };
+        let dir = if target.is_file() {
+            target.parent().unwrap_or(&target)
+        } else {
+            &target
+        };
+        spawn_xdg_open(dir)
+    }
+
     /// Opens a file with the app macOS associates with it (a playlist in the user's player).
+    #[cfg(target_os = "macos")]
     pub fn shell_open(path: &Path) -> io::Result<()> {
         tell("/usr/bin/open", &[path.as_os_str()])
     }
 
+    /// Opens a file or URL with the desktop's default handler via `xdg-open`.
+    #[cfg(not(target_os = "macos"))]
+    pub fn shell_open(path: &Path) -> io::Result<()> {
+        spawn_xdg_open(path)
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn spawn_xdg_open(target: &Path) -> io::Result<()> {
+        Command::new("xdg-open")
+            .arg(target)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map(|_| ())
+    }
+
+    #[cfg(target_os = "macos")]
     pub fn sleep() -> bool {
         tell("/usr/bin/pmset", &["sleepnow".as_ref()]).is_ok()
     }
 
+    #[cfg(not(target_os = "macos"))]
+    pub fn sleep() -> bool {
+        tell("systemctl", &["suspend".as_ref()]).is_ok()
+    }
+
     /// macOS asks the user once whether BoltTorrent may control System Events.
+    #[cfg(target_os = "macos")]
     pub fn shutdown() -> io::Result<()> {
         let script = "tell application \"System Events\" to shut down";
         tell("/usr/bin/osascript", &["-e".as_ref(), script.as_ref()])
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub fn shutdown() -> io::Result<()> {
+        tell("systemctl", &["poweroff".as_ref()])
     }
 
     /// macOS quits the programs first, and says nothing of why.
@@ -228,9 +274,13 @@ mod imp {
         false
     }
 
-    /// The folder for locks and sockets of running copies. Not a temporary one: macOS clears
-    /// those of files nobody touched for three days.
+    /// The folder for locks and sockets of running copies.
+    /// On Linux, prefers `$XDG_RUNTIME_DIR/bolttorrent` when available.
     pub fn run_dir() -> PathBuf {
+        #[cfg(target_os = "linux")]
+        if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()) {
+            return PathBuf::from(runtime).join("bolttorrent");
+        }
         bolttorrent_core::Config::default_dir().join("run")
     }
 

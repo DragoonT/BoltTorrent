@@ -165,6 +165,12 @@
 - В мини-окне видны и отдачи. Ещё из него можно приостановить всё и открыть главное окно.
 - Правило RSS без слов больше нельзя случайно сохранить для всех лент.
 - Классика не замедляется при тысячах раздач, когда указатель идёт по таблице.
+## Дальше
+
+- Linux support: network adapter binding for Air (with `SO_BINDTODEVICE` and interface IP binding), StatusNotifierItem
+  system tray icon (compatible with Hyprland/Omarchy/QuickShell, Waybar, KDE and GNOME AppIndicator), FreeDesktop D-Bus
+  notifications, Trash support, free disk space reporting, single-instance forwarding, `xdg-open` integration, and
+  `x86_64` AppImage packaging (`tools/linux/build-appimage.sh`).
 
 ## 2.6.0 — 2026-12-22
 

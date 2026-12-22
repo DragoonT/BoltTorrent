@@ -744,7 +744,12 @@ async fn what_others_use_is_refused() {
     // Another torrent with a file of that name in the same folder.
     let source = w.root().join("made").join("Pack");
     fs::create_dir_all(&source).unwrap();
-    for rel in ["B.BIN", "other.bin"] {
+    let shared = if cfg!(any(windows, target_os = "macos")) {
+        "B.BIN"
+    } else {
+        "b.bin"
+    };
+    for rel in [shared, "other.bin"] {
         fs::write(source.join(rel), b"other").unwrap();
     }
     let created =
