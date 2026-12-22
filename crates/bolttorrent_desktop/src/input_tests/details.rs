@@ -82,11 +82,11 @@ fn files_that_are_gone_download_again_only_when_told(cx: &mut TestAppContext) {
             _ => pane(&mut w, PaneTab::General, gone),
         };
         w.click_at("mend-again");
-        let (title, text) = w.read(|m| {
+        let (about, text) = w.read(|m| {
             let c = m.win.confirm.as_ref().expect("it asks first");
-            (c.title.clone(), c.text.clone())
+            (c.about.clone(), c.text.clone())
         });
-        assert!(title.contains(&t.name) && text.contains(&t.folder), "{title} {text}");
+        assert!(about.as_ref() == Some(&t.name) && text.contains(&t.folder), "{about:?} {text}");
         assert_eq!(engine(&mut w, &t.info_hash).state, StateName::Error);
         w.keys("escape");
         assert_eq!(engine(&mut w, &t.info_hash).state, StateName::Error, "no is no");
