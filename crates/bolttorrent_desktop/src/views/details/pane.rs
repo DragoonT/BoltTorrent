@@ -26,11 +26,13 @@ use crate::{
     theme::{self, Palette, glyph},
     views::explain::{Explain, Term},
     views::list::sort,
-    views::tablo::{figures_width, meters, text_width},
+    views::tablo::{figures_width, meters},
 };
 
 use super::{
-    DetailsView, l2,
+    DetailsView,
+    facts::{self, Fact},
+    l2,
     peers::{PeerSort, sorted},
     ui,
 };
@@ -75,7 +77,7 @@ fn runs(v: &[Option<f32>]) -> Vec<(usize, Vec<f32>)> {
 
 /// The user's text size against the design's: widths made for text (labels, the peers'
 /// columns) grow with it, so bigger text keeps its room.
-fn text_scale() -> f32 {
+pub(super) fn text_scale() -> f32 {
     theme::fs(16.).as_f32() / 16.
 }
 
@@ -93,11 +95,6 @@ fn poll_tab(t: PaneTab) -> DetailsTab {
 }
 
 /// Two decimals with the reader's mark.
-/// Columns of facts for a pane `w` px wide: each wants about 230 px with its 26 px gap.
-fn fact_cols_for(w: f32, scale: f32) -> usize {
-    (((w - 32. + 26.) / (230. * scale + 26.)).floor() as usize).clamp(1, 3)
-}
-
 fn two(v: f64) -> String {
     // Hundredths of a thousand say nothing, and the column has no room for them.
     let s = format!("{v:.*}", if v < 1000. { 2 } else { 0 });
@@ -418,7 +415,7 @@ impl DetailsView {
     /// How many columns of facts fit: three in the bottom dock, fewer in a narrow right dock
     /// or a small window of their own.
     fn fact_cols(&self, window: &Window, cx: &Context<Self>) -> usize {
-        fact_cols_for(self.pane_width(window, cx), text_scale())
+        facts::columns(self.pane_width(window, cx), text_scale())
     }
 
     /// How wide the pane is: the window of its own, the right dock's width, or the window less
@@ -480,48 +477,10 @@ impl DetailsView {
         let reach = if counts.is_empty() { reachable(t) } else { 0. };
         let green = p.green.opacity(0.75);
 
-        let s = text_scale();
-        let bar_row = |label: &str, help: Option<Explain>, bar: AnyElement, value: String| {
-            div()
-                .flex()
-                .items_center()
-                .gap(px(12.))
-                .child(
-                    div()
-                        .w(px(96. * s))
-                        .flex_shrink_0()
-                        .flex()
-                        .items_center()
-                        .gap(px(2.))
-                        .whitespace_nowrap()
-                        .text_color(p.text_3)
-                        .child(label.to_owned())
-                        .children(help),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .h(px(14.))
-                        .rounded(theme::r(4.))
-                        .overflow_hidden()
-                        .child(bar),
-                )
-                .child(
-                    div()
-                        .w(px(60. * s))
-                        .flex_shrink_0()
-                        .flex()
-                        .justify_end()
-                        .font_weight(FontWeight::MEDIUM)
-                        .font_features(theme::tnum())
-                        .text_color(p.text)
-                        .child(value),
-                )
-        };
         let pieces_bar = cell_bar(cells, fill_c, track, 0.).into_any_element();
         let avail_bar = cell_bar(have, green, track, reach * 0.9).into_any_element();
 
-        // The facts, three columns of five (`.t-info`).
+        // The facts, in groups (`facts`).
         let of = |a: String, b: String| l2(format!("{a} of {b}"), format!("{a} из {b}"));
         let left = match t.eta_secs.filter(|_| t.down_bps > 0) {
             Some(s) => crate::format::eta(s),
@@ -547,6 +506,11 @@ impl DetailsView {
         );
         let ncols = self.fact_cols(window, cx);
         let ratio = match t.ratio_limit {
+            // A limit of 0: it stops as soon as it is here.
+            Some(r) if r <= 0. => l2(
+                format!("{} · don't seed", two(copies(t))),
+                format!("{} · не раздавать", two(copies(t))),
+            ),
             Some(r) => l2(
                 format!("{} → goal {}", two(copies(t)), two(r as f64)),
                 format!("{} → цель {}", two(copies(t)), two(r as f64)),
@@ -563,11 +527,9 @@ impl DetailsView {
                 });
                 let left = left.unwrap_or_default();
                 // The rank gives way first (the tooltip has it), then the way to the milestone.
-                let label = text_width(window, L("Ratio", "Рейтинг"), theme::fs(12.5), FontWeight::NORMAL);
-                let room = (self.pane_width(window, cx) - 32. - 26. * (ncols - 1) as f32) / ncols as f32
-                    - label - 2. - 16. - 20.;
+                let room = facts::value_w(self.pane_width(window, cx), ncols, text_scale()) - 4.;
                 let fits = |s: &String| {
-                    figures_width(window, s, theme::fs(12.5), FontWeight::MEDIUM) <= room
+                    figures_width(window, s, theme::fs(12.5), FontWeight::NORMAL) <= room
                 };
                 [said(&rank, &left), said("", &left)]
                     .into_iter()
@@ -648,133 +610,115 @@ impl DetailsView {
         } else {
             "—".to_owned()
         };
-        let facts: [(&str, String); 15] = [
-            (L("Time left", "Осталось"), left),
-            (L("Connections", "Соединения"), conns),
-            (L("Seeding time", "Время раздачи"), seeding),
-            (
-                L("Downloaded", "Скачано"),
-                if crate::present::share_unknown(t) {
-                    "—".to_owned()
-                } else {
-                    of(bytes(t.progress_bytes), bytes(t.selected_bytes))
-                },
-            ),
-            (L("Uploaded", "Отдано"), bytes(t.uploaded_bytes)),
-            (L("Ratio", "Рейтинг"), ratio),
-            (L("Seeds", "Сиды"), swarm(cs, ss)),
-            (L("Peers", "Пиры"), swarm(cl.to_string(), sl)),
-            (L("Speed", "Скорость"), speeds),
-            (L("Pieces", "Куски"), pieces),
-            (L("Folder", "Папка"), t.folder.clone()),
-            (L("Added", "Добавлен"), ago(t.added_unix, now)),
-            (L("Hash", "Хеш"), hash_short),
-            (L("Tracker", "Трекер"), tracker_text),
-            (L("Next announce", "Повтор анонса"), next),
+        let done_of = if crate::present::share_unknown(t) {
+            "—".to_owned()
+        } else {
+            of(bytes(t.progress_bytes), bytes(t.selected_bytes))
+        };
+        // The road's own words on the ratio of what is all here.
+        let road = (t.finished || t.kind == Kind::Air).then(|| crate::miles::title(t, now));
+        // The words people may not know have a mark: what they mean, and how to read the figures.
+        let download = vec![
+            Fact::new("pane-left", L("Time left", "Осталось"), left),
+            Fact::new("pane-done", L("Downloaded", "Скачано"), done_of),
+            Fact::new("pane-speed", L("Speed", "Скорость"), speeds),
+            Fact::new("pane-sent", L("Uploaded", "Отдано"), bytes(t.uploaded_bytes)),
+            Fact::new("pane-ratio-now", L("Ratio", "Рейтинг"), ratio)
+                .help(Explain::new("pane-ratio", &[Term::Ratio, Term::Miles], p))
+                .tip(road),
         ];
-        let mut grid = div().flex().gap(px(26.));
-        for col in 0..ncols {
-            let mut c = div().flex_1().min_w_0().flex().flex_col();
-            for (i, (k, v)) in facts.iter().enumerate().skip(col).step_by(ncols) {
-                let (row, col) = (i / 3, i % 3);
-                // The words people may not know: what they mean, and how to read the figures.
-                let help = match i {
-                    5 => Some(Explain::new("pane-ratio", &[Term::Ratio, Term::Miles], p)),
-                    6 => Some(Explain::new("pane-seeds", &[Term::Seed], p).note(L(
-                        "“3 of 12”: you are connected to 3, the tracker counts 12 in all.",
-                        "«3 из 12» — вы соединены с тремя, всего трекер насчитал двенадцать.",
-                    ))),
-                    7 => Some(Explain::new("pane-peers", &[Term::Peer], p).note(L(
-                        "Only those still downloading are counted here; the seeds have a line of their own.",
-                        "Здесь только те, кто ещё качает: сиды посчитаны отдельно, в строке «Сиды».",
-                    ))),
-                    9 => Some(Explain::new("pane-pieces", &[Term::Piece], p).note(L(
-                        "“333 × 4 MB (219)”: how many pieces, the size of one, and how many you have.",
-                        "«333 × 4 МБ (219)» — сколько всего кусков, размер одного и сколько уже есть у вас.",
-                    ))),
-                    _ => None,
-                };
-                let is_hash = row == 4 && col == 0;                let is_folder = row == 3 && col == 1;
-                let full = if is_hash {
-                    t.info_hash.clone()
-                } else {
-                    v.clone()
-                };
-                let mut cell = div()
-                    .id(SharedString::from(format!("pane-fact-{row}-{col}")))
-                    .flex()
-                    .justify_between()
-                    .gap(px(10.))
-                    .py(px(4.))
-                    .border_b_1()
-                    .border_color(p.line)
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .flex()
-                            .items_center()
-                            .gap(px(2.))
-                            .whitespace_nowrap()
-                            .text_color(p.text_3)
-                            .child(k.to_string())
-                            .children(help),
-                    )
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .font_weight(FontWeight::MEDIUM)
-                            .font_features(theme::tnum())
-                            .text_color(p.text)
-                            .child(v.clone()),
+        let peers = vec![
+            Fact::new("pane-swarm-seeds", L("Seeds", "Сиды"), swarm(cs, ss)).help(
+                Explain::new("pane-seeds", &[Term::Seed], p).note(L(
+                    "“3 of 12”: you are connected to 3, the tracker counts 12 in all.",
+                    "«3 из 12» — вы соединены с тремя, всего трекер насчитал двенадцать.",
+                )),
+            ),
+            Fact::new("pane-swarm-peers", L("Peers", "Пиры"), swarm(cl.to_string(), sl)).help(
+                Explain::new("pane-peers", &[Term::Peer], p).note(L(
+                    "Only those still downloading are counted here; the seeds have a line of their own.",
+                    "Здесь только те, кто ещё качает: сиды посчитаны отдельно, в строке «Сиды».",
+                )),
+            ),
+            Fact::new("pane-conns", L("Connections", "Соединения"), conns),
+            Fact::new("pane-tracker", L("Tracker", "Трекер"), tracker_text),
+            Fact::new("pane-next", L("Next announce", "Повтор анонса"), next),
+        ];
+        let (folder, hash) = (t.folder.clone(), t.info_hash.clone());
+        let place = vec![
+            Fact::new("pane-folder", L("Folder", "Папка"), folder.clone())
+                .tip(Some(l2(
+                    format!("{folder} — click to open"),
+                    format!("{folder} — нажмите, чтобы открыть"),
+                )))
+                .press(move |this, cx| {
+                    let folder = folder.clone();
+                    this.fire(
+                        L("Couldn't open the folder", "Не удалось открыть папку"),
+                        move |b| b.reveal(&folder),
+                        cx,
                     );
-                let (hover, press) = (p.raise_2, p.raise_3);
-                if is_hash {
-                    let h = t.info_hash.clone();
-                    cell = cell
-                        .cursor_pointer()
-                        .key_stop()
-                        .rounded(theme::r(4.))
-                        .hover(move |s| s.bg(hover))
-                        .active(move |s| s.bg(press))
-                        .tooltip(ui::tip(l2(
-                            format!("{full} — click to copy"),
-                            format!("{full} — нажмите, чтобы скопировать"),
-                        )))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(h.clone()));
-                            this.flash(|this, v| this.hash_copied = v, cx);
-                        }));
-                } else if is_folder {
-                    let f = t.folder.clone();
-                    cell = cell
-                        .cursor_pointer()
-                        .key_stop()
-                        .rounded(theme::r(4.))
-                        .hover(move |s| s.bg(hover))
-                        .active(move |s| s.bg(press))
-                        .tooltip(ui::tip(l2(
-                            format!("{full} — click to open"),
-                            format!("{full} — нажмите, чтобы открыть"),
-                        )))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            let f = f.clone();
-                            this.fire(
-                                L("Couldn't open the folder", "Не удалось открыть папку"),
-                                move |b| b.reveal(&f),
-                                cx,
-                            );
-                        }));
-                } else if i == 5 && (t.finished || t.kind == Kind::Air) {
-                    cell = cell.tooltip(ui::tip(crate::miles::title(t, now)));
-                } else if v.chars().count() > 18 {
-                    cell = cell.tooltip(ui::tip(full));
-                }
-                c = c.child(cell);
-            }
-            grid = grid.child(c);
-        }
+                }),
+            Fact::new("pane-added", L("Added", "Добавлен"), ago(t.added_unix, now)),
+            Fact::new("pane-seeding", L("Seeding time", "Время раздачи"), seeding),
+            Fact::new("pane-pieces-all", L("Pieces", "Куски"), pieces).help(
+                Explain::new("pane-pieces", &[Term::Piece], p).note(L(
+                    "“333 × 4 MB (219)”: how many pieces, the size of one, and how many you have.",
+                    "«333 × 4 МБ (219)» — сколько всего кусков, размер одного и сколько уже есть у вас.",
+                )),
+            ),
+            Fact::new("pane-hash", L("Hash", "Хеш"), hash_short)
+                .tip(Some(l2(
+                    format!("{hash} — click to copy"),
+                    format!("{hash} — нажмите, чтобы скопировать"),
+                )))
+                .press(move |this, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(hash.clone()));
+                    this.flash(|this, v| this.hash_copied = v, cx);
+                }),
+        ];
+        let mut groups = vec![download, peers, place];
+        groups.extend(self.about(t));
+        let label_w = facts::label_w(&groups, window);
+        let grid = facts::grid(groups, ncols, label_w, self.pane_width(window, cx), p, window, cx);
 
+        let bar_row = |label: &str, help: Option<Explain>, bar: AnyElement, value: String| {
+            div()
+                .flex()
+                .items_center()
+                .gap(px(facts::GAP))
+                .child(
+                    div()
+                        .w(px(label_w))
+                        .flex_shrink_0()
+                        .flex()
+                        .items_center()
+                        .gap(px(2.))
+                        .whitespace_nowrap()
+                        .text_color(p.text_3)
+                        .child(label.to_owned())
+                        .children(help),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .h(px(14.))
+                        .rounded(theme::r(4.))
+                        .overflow_hidden()
+                        .child(bar),
+                )
+                .child(
+                    div()
+                        .w(px(60. * text_scale()))
+                        .flex_shrink_0()
+                        .flex()
+                        .justify_end()
+                        .font_weight(FontWeight::MEDIUM)
+                        .font_features(theme::tnum())
+                        .text_color(p.text)
+                        .child(value),
+                )
+        };
         let mut body = div()
             .px(px(16.))
             .pt(px(12.))
@@ -851,8 +795,45 @@ impl DetailsView {
         .into_any_element()
     }
 
-    /// Below the numbers: what the .torrent file says, the torrent's own labels, and the
-    /// controls Tablo has on its Overview (the ratio limit, the magnet link, the edit dialog).
+    /// Under the numbers: the torrent's own labels, and what the .torrent file says.
+    fn about(&self, t: &Torrent) -> [Vec<Fact>; 3] {
+        let dash = |s: Option<String>| s.unwrap_or_else(|| "—".to_owned());
+        let tags = (!t.tags.is_empty()).then(|| t.tags.join(", "));
+        let labels = vec![
+            Fact::new("pane-category", L("Category", "Категория"), dash(t.category.clone())),
+            Fact::new("pane-tags", L("Tags", "Метки"), dash(tags)),
+        ];
+        let (mut made, mut rest) = (Vec::new(), Vec::new());
+        if let Some(i) = &self.info {
+            if let Some(at) = i.creation_unix {
+                let d = local(at);
+                let at = format!("{} {}", day(d.date_naive()), d.year());
+                made.push(Fact::new("pane-created", L("Created", "Создан"), at));
+            }
+            if let Some(by) = i.created_by.clone().filter(|b| !b.is_empty()) {
+                made.push(Fact::new("pane-created-by", L("Created with", "Чем создан"), by));
+            }
+            let private = if i.private {
+                L("yes: no DHT, no PEX", "да: без DHT и PEX")
+            } else {
+                L("no", "нет")
+            };
+            rest.push(Fact::new("pane-private", L("Private", "Закрытый"), private.to_owned()));
+        }
+        if t.web_seeds > 0 {
+            let n = t.web_seeds.to_string();
+            rest.push(Fact::new("pane-web-seeds", L("Web seeds", "Веб-сиды"), n));
+        }
+        if let Some(i) = &self.info {
+            let v2 = super::v2::v2_facts(&t.info_hash, i);
+            let ids = ["pane-format", "pane-hash-v2"];
+            rest.extend(ids.into_iter().zip(v2).map(|(id, (k, v))| Fact::new(id, k, v)));
+        }
+        [labels, made, rest]
+    }
+
+    /// Below the facts: the comment, and the controls Tablo has on its Overview (the ratio limit,
+    /// the magnet link, the edit dialog).
     fn render_about(
         &self,
         t: &Torrent,
@@ -860,83 +841,12 @@ impl DetailsView {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let mut about: Vec<(&str, String)> = Vec::new();
-        let mut comment = None;
-        if let Some(i) = &self.info {
-            if let Some(at) = i.creation_unix {
-                let d = local(at);
-                about.push((
-                    L("Created", "Создан"),
-                    format!("{} {}", day(d.date_naive()), d.year()),
-                ));
-            }
-            if let Some(by) = i.created_by.clone().filter(|b| !b.is_empty()) {
-                about.push((L("Created with", "Чем создан"), by));
-            }
-            about.push((
-                L("Private", "Закрытый"),
-                if i.private {
-                    L("yes: no DHT, no PEX", "да: без DHT и PEX")
-                } else {
-                    L("no", "нет")
-                }
-                .to_owned(),
-            ));
-            comment = self.comment_text("pane-comment", p, cx);
-            about.extend(super::v2::v2_facts(&t.info_hash, i));
-        }
-        if t.web_seeds > 0 {
-            about.push((L("Web seeds", "Веб-сиды"), t.web_seeds.to_string()));
-        }
-        about.push((
-            L("Category", "Категория"),
-            t.category.clone().unwrap_or_else(|| "—".to_owned()),
-        ));
-        about.push((
-            L("Tags", "Метки"),
-            if t.tags.is_empty() {
-                "—".to_owned()
-            } else {
-                t.tags.join(", ")
-            },
-        ));
-        let fact = |i: usize, k: &str, v: String| {
-            let tip = v.clone();
-            div()
-                .id(SharedString::from(format!("pane-about-{i}")))
-                .flex()
-                .justify_between()
-                .gap(px(10.))
-                .py(px(4.))
-                .border_b_1()
-                .border_color(p.line)
-                .child(
-                    div()
-                        .flex_shrink_0()
-                        .whitespace_nowrap()
-                        .text_color(p.text_3)
-                        .child(k.to_owned()),
-                )
-                .child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(p.text)
-                        .child(v),
-                )
-                .when(tip.chars().count() > 18, |d| d.tooltip(ui::tip(tip)))
-        };
-        let ncols = self.fact_cols(window, cx);
-        let mut grid = div().flex().gap(px(26.));
-        for col in 0..ncols {
-            let mut c = div().flex_1().min_w_0().flex().flex_col();
-            for (i, (k, v)) in about.iter().enumerate().skip(col).step_by(ncols) {
-                c = c.child(fact(i, k, v.clone()));
-            }
-            grid = grid.child(c);
-        }
-        let mut out = div().flex().flex_col().gap(px(8.)).child(grid);
+        let comment = self
+            .info
+            .is_some()
+            .then(|| self.comment_text("pane-comment", p, cx))
+            .flatten();
+        let mut out = div().flex().flex_col().gap(px(8.));
         // The comment, the pane's whole width under the facts: a fact's line would cut it.
         if let Some(c) = comment {
             out = out.child(
@@ -1602,19 +1512,6 @@ mod tests {
         api::{Haves, Peer},
         views::list::sort::tests::torrent,
     };
-
-    #[test]
-    fn facts_take_as_many_columns_as_fit() {
-        assert_eq!(fact_cols_for(1200. - 214., 1.), 3);
-        assert_eq!(fact_cols_for(480., 1.), 1);
-        assert_eq!(fact_cols_for(560., 1.), 2);
-        assert_eq!(fact_cols_for(760., 1.), 2);
-        assert_eq!(fact_cols_for(200., 1.), 1);
-        // Bigger text needs a wider column.
-        assert_eq!(fact_cols_for(1200. - 214., 1.25), 3);
-        assert_eq!(fact_cols_for(1120. - 214., 1.25), 2);
-        assert_eq!(fact_cols_for(560., 1.25), 1);
-    }
 
     #[test]
     fn the_pieces_stay_while_the_files_are_moved() {

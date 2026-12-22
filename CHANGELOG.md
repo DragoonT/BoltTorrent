@@ -35,6 +35,8 @@ items into the signed update file. -->
   whether the unit after them is KB, MB or GB.
 - Classic: the sidebar reaches every tracker and folder, a long list opens under its first eight. The small speed
   graph says how high it goes and how long it is, and the speeds stand once, in the status bar under it.
+- Classic: on the General tab each value stands right beside its label, and related facts are together: the download,
+  the swarm, the torrent's place and dates.
 
 ### Fixed
 

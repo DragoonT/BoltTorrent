@@ -431,3 +431,25 @@ fn the_speeds_are_said_once(cx: &mut TestAppContext) {
     w.frames(2);
     assert!(bounds(&mut w, "cl-speed-card").size.height > high, "the numbers stand over the graph");
 }
+
+/// «Общее»: a value begins right after its label, in one line with the bars; a press on the hash
+/// copies it whole.
+#[gpui_kit::test]
+fn the_facts_stand_beside_their_labels(cx: &mut TestAppContext) {
+    let mut w = plain(cx);
+    w.frames(3);
+    let hash = w.download("Arch");
+    w.click_at(row(&hash).leak());
+    w.frames(3);
+    let facts = ["pane-left", "pane-done", "pane-speed", "pane-sent", "pane-ratio-now"];
+    let lefts: Vec<_> = facts.iter().map(|f| bounds(&mut w, f).left()).collect();
+    assert!(lefts.windows(2).all(|x| x[0] == x[1]), "{lefts:?}");
+    let pane = bounds(&mut w, "cl-strip");
+    assert!(lefts[0] - pane.left() < px(130.), "beside the label: {:?} in {pane:?}", lefts[0]);
+    // The swarm is the next column, the place the third.
+    let (swarm, place) = (bounds(&mut w, "pane-swarm-seeds"), bounds(&mut w, "pane-folder"));
+    assert_eq!(swarm.top(), bounds(&mut w, "pane-left").top());
+    assert!(swarm.left() > lefts[0] && place.left() > swarm.left());
+    w.click_at("pane-hash");
+    assert_eq!(w.clipboard(), Some(hash));
+}
