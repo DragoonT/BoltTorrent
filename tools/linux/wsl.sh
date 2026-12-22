@@ -31,8 +31,8 @@ while [ $# -gt 0 ]; do
     shift
 done
 
-# wsl.exe warns about the Windows proxy on every start, in UTF-16.
-inside() { wsl.exe -d "$distro" -u "$1" -- bash -c "$2" 2> >(tr -d '\0' | grep -v 'localhost proxy' >&2); }
+# `-e`: without it wsl.exe hands the line to a shell first, which fills in every $ of it. wsl.exe warns about the Windows proxy on every start, in UTF-16.
+inside() { wsl.exe -d "$distro" -u "$1" -e bash -c "$2" 2> >(tr -d '\0' | grep -v 'localhost proxy' >&2); }
 seen=/mnt/$(sed -E 's|^([A-Za-z]):|\L\1|' <<< "$root")
 
 if [ -n "$setup" ]; then
@@ -72,9 +72,12 @@ inside "$user" "unset DISPLAY WAYLAND_DISPLAY PULSE_SERVER
     . /home/bolt/.cargo/env
     export CARGO_TARGET_DIR=/home/bolt/target/$name CARGO_BUILD_JOBS=${BT_JOBS:-8} CARGO_TERM_COLOR=never
     cd /home/bolt/src/$name
+    # Everything started here together gets at most 13 GB, the cache of files with it: WSL takes half of the
+    # computer's memory otherwise and gives none of the cache back.
+    sudo sh -c 'g=/sys/fs/cgroup/bolt; mkdir -p \$g; echo 9G > \$g/memory.high; echo 13G > \$g/memory.max; echo \$0 > \$g/cgroup.procs' \$\$
     # Two builds at a time, whoever starts them: the window's crate alone takes some 5 GB.
-    case ${heavy:-} in 1)
+    if [ -n '$heavy' ]; then
         exec 8<>/home/bolt/.places/1 9<>/home/bolt/.places/2
-        until flock -n 8 || flock -n 9; do sleep 1; done ;;
-    esac
+        until flock -n 8 || flock -n 9; do sleep 1; done
+    fi
     $*"
