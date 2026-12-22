@@ -120,7 +120,7 @@ def galaxy(t):
 @trophy("downloads_1000", fit=(1.0, (256, 480)), acts=True)
 def great_magnet(t):
     """The golden magnet swings up on its feet, a ruby grows out of the light between its poles, and out of the ruby bursts
-    a ring of cubes that goes on round it."""
+    a ring of cubes that flies round it and stays."""
     up, lit_, out = 26, 40, 68         # it stands; the light comes; the ring bursts out
     red, n = enamel("#e0222f"), 6
     pitch = come(t, (0, 82), (4, 82), (up, 7, "out"), (up + 13, 24), (up + 27, 16), (up + 41, PITCH_M), (END, PITCH_M))
@@ -139,8 +139,8 @@ def great_magnet(t):
     shine_ = add(come(t, (0, 0), (lit_ - 6, 0), (lit_ + 14, 0.9), (out - 2, 1.35, "out"), (out + 30, 0.85), (END, 0.8)), t.live(sway(0.08, 2)))
     halo(t, c, 205, "#ffc24a", 0.6, shine_, root)
     size = come(t, (0, 0.0), (out, 0.0, "out"), (out + 14, 1.03), (out + 27, 0.98), (out + 40, 1), (END, 1))
-    # Two places on in a loop, for its colours alternate; it comes to that pace out of a rush.
-    turn = add(come(t, (0, -330), (out, -330, "go"), (150, 0), (END, 0)), lambda f: 120 * (f - (END if t.enters else 0)) / END + 15)
+    # Out of its rush the ring comes to rest; then it only drifts a little to and fro.
+    turn = add(come(t, (0, -315), (out, -315, "out"), (150, 15), (END, 15)), t.live(sway(17, 1, 0.1)))
     roll = add(come(t, (0, 0), (out, 0, "out"), (out + 10, 7), (out + 25, -6), (out + 40, 3), (out + 56, 0), (END, 0)), t.live(sway(2, 1, 0.25)))
     lay = come(t, (0, 100), (out, 128, "out"), (out + 12, 66), (out + 27, 116), (out + 42, 92), (out + 58, 100), (END, 100))
 
