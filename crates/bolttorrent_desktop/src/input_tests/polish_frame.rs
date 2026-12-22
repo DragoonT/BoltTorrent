@@ -78,6 +78,7 @@ fn nothing_goes_without_a_tick_and_an_answer(cx: &mut TestAppContext) {
             })
         });
         assert!(w.read(|m| m.space_open), "{look:?}: it stays for more");
+        assert!(w.read(|m| m.toasts.is_empty()), "{look:?}: the window tells what it gave");
         w.keys("escape");
         assert!(!w.read(|m| m.space_open), "{look:?}");
         // Opened again it begins anew.

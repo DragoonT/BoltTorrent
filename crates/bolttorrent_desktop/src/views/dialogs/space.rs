@@ -451,6 +451,10 @@ impl SpaceView {
             let freed: u64 = gone.iter().filter_map(|h| sizes.get(h)).sum();
             model.update(cx, |m, cx| {
                 report_batch(m, L("Couldn't remove", "Не удалось убрать"), result, None, cx);
+                // The window says itself what it gave: a toast would lie over those very words.
+                if m.space_open && freed > 0 && !bin {
+                    return;
+                }
                 let Some(text) = remove::removed_text(gone.len(), 0, bin) else { return };
                 let open = bin.then(|| ToastAction {
                     label: L("Open the Recycle Bin", "Открыть корзину").to_owned(),
