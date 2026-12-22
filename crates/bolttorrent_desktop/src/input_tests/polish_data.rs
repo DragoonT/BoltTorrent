@@ -382,3 +382,34 @@ fn a_held_enter_answers_no_question(cx: &mut TestAppContext) {
         assert_eq!(said.get(), answered);
     }
 }
+
+// ---- «Вернуть» ----------------------------------------------------------------------------------
+
+/// Removed, the window away in the tray for a quarter of an hour: the engine keeps it no more, so
+/// nothing offers it back.
+#[gpui_kit::test]
+fn bring_back_is_not_offered_past_its_time(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    let hash = w.read(|m| m.snap.as_ref().unwrap().torrents[0].info_hash.clone());
+    let offers = |w: &mut Win| w.read(|m| m.toasts.iter().filter(|t| t.action.is_some()).count());
+    let remove = |w: &mut Win, hash: &str| {
+        let h = hash.to_owned();
+        w.update_model(|m, cx| crate::views::list::actions::remove_now(m, vec![h], cx));
+        w.tick_until("it is gone", |w| w.read(|m| m.torrent(hash).is_none()));
+        w.frames(2);
+    };
+    remove(&mut w, &hash);
+    assert_eq!(offers(&mut w), 1);
+    w.update_model(|m, cx| m.set_shown(false, cx));
+    // Another one five minutes later: the offer is the two of them, and its time begins anew.
+    w.cx.executor().advance_clock(Duration::from_secs(5 * 60));
+    let second = w.read(|m| m.snap.as_ref().unwrap().torrents[0].info_hash.clone());
+    remove(&mut w, &second);
+    w.cx.executor().advance_clock(Duration::from_secs(8 * 60));
+    w.frames(2);
+    assert_eq!(offers(&mut w), 1, "not over yet");
+    w.cx.executor().advance_clock(Duration::from_secs(3 * 60));
+    w.update_model(|m, cx| m.set_shown(true, cx));
+    w.frames(2);
+    assert_eq!(offers(&mut w), 0);
+}

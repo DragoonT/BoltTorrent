@@ -60,7 +60,10 @@ impl AppModel {
             let back = ToastAction {
                 label: L("Bring back", "Вернуть").to_owned(),
                 run: Rc::new(|m: &mut AppModel, cx: &mut Context<AppModel>| {
-                    m.bring_last_back(cx);
+                    if !m.bring_last_back(cx) {
+                        let what = L("Couldn't bring it back", "Не удалось вернуть");
+                        m.failed(what, &anyhow::anyhow!("It is not kept any more. Add it again"), cx);
+                    }
                 }),
             };
             let (tone, words) = (ToastTone::Info, removed_words);
@@ -75,6 +78,20 @@ impl AppModel {
         if let Some(t) = self.toasts.iter_mut().find(|t| t.id == id) {
             t.icon = Some("trash");
         }
+        // The toast's clock stands still while the window is away or the pointer is over it, the
+        // engine's does not: an offer that has run out goes.
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            cx.background_executor().timer(OFFERED).await;
+            let _ = this.update(cx, |m, cx| {
+                let now = cx.background_executor().now();
+                let over = |g: &Gone| now.saturating_duration_since(g.at) >= OFFERED;
+                if m.gone.iter().any(|g| g.toast == id && over(g)) {
+                    m.gone.retain(|g| !over(g));
+                    m.dismiss(id, cx);
+                }
+            });
+        })
+        .detach();
     }
 
     /// What «Вернуть» and Ctrl+Z would bring back now: the last removal, while the engine keeps
