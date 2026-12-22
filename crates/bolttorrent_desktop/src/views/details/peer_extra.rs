@@ -18,7 +18,6 @@ use crate::{
     i18n::{L, Lang, lang},
     model::ToastTone,
     theme::{self, Palette, glyph},
-    views::explain::{Explain, Term},
 };
 
 use super::{
@@ -443,39 +442,6 @@ impl DetailsView {
     }
 
     // ---- availability ---------------------------------------------------------------------------
-
-    /// The availability bar under the piece map, with its caption; None until the counts came.
-    pub(super) fn availability_block(&self, t: &Torrent, p: &Palette) -> Option<AnyElement> {
-        let counts = self.extra.avail.as_ref().filter(|c| !c.is_empty())?;
-        let copies = t
-            .availability
-            .or_else(|| bolttorrent_core::peer_facts::distributed_copies(counts))
-            .unwrap_or(0.);
-        Some(
-            div()
-                .mt(px(8.))
-                .flex()
-                .flex_col()
-                .gap(px(4.))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .text_size(theme::fs(11.5))
-                        .text_color(p.text_3)
-                        .child(L("Availability among peers", "Доступность у пиров"))
-                        .child(
-                            div()
-                                .ml(px(4.))
-                                .child(Explain::new("dt-avail", &[Term::Availability], p)),
-                        )
-                        .child(div().flex_1())
-                        .child(copies_text(copies)),
-                )
-                .children(self.availability_bar(p))
-                .into_any_element(),
-        )
-    }
 
     /// Which pieces the connected peers have, the rarer the fainter; None until the counts came.
     pub(super) fn availability_bar(&self, p: &Palette) -> Option<AnyElement> {

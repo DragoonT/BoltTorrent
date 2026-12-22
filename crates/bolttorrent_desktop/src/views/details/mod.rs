@@ -33,7 +33,6 @@ pub(crate) mod ui;
 mod v2;
 mod why_plate;
 
-use crate::theme::KeyStop as _;
 use std::{
     cell::Cell,
     collections::{BTreeSet, HashMap},
@@ -45,7 +44,7 @@ use std::{
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::{
     AnyElement, AppContext as _, AsyncApp, Context, Div, Entity, FocusHandle, Focusable as _,
-    FontWeight, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, ParentElement as _, Render,
+    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render,
     ScrollHandle, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Subscription, Task,
     WeakEntity, Window, anchored, deferred, div, point, prelude::FluentBuilder as _, px,
 };
@@ -57,11 +56,10 @@ use crate::{
     },
     i18n::{L, Lang, lang},
     model::{AppModel, DetailsTab, ToastAction, ToastTone},
-    present::{state_word, tone},
     theme::{self, Palette, glyph, size},
     views::{
         list::viewport::Lines,
-        tablo::{anim, torrent_icon},
+        tablo::anim,
     },
 };
 
@@ -288,32 +286,9 @@ fn tab_name(t: DetailsTab) -> &'static str {
         DetailsTab::Files => L("Files", "Файлы"),
         DetailsTab::Peers => L("Peers", "Пиры"),
         DetailsTab::Trackers => L("Trackers", "Трекеры"),
-        DetailsTab::Options => L("Options", "Настройки"),
-        DetailsTab::Journal => L("Log", "Журнал"),
-        DetailsTab::Sources => L("HTTP sources", "HTTP-источники"),
-    }
-}
-
-/// Compact tab title used in Tablo's narrow panel strip so all Intake tabs fit as text.
-fn panel_tab_name(t: DetailsTab) -> &'static str {
-    match t {
         DetailsTab::Options => L("Options", "Опции"),
+        DetailsTab::Journal => L("Log", "Журнал"),
         DetailsTab::Sources => L("Sources", "Источники"),
-        _ => tab_name(t),
-    }
-}
-
-/// The label of a tab, with the peer count and a mark for a tracker in error; `name` gives the
-/// tab's name (`tab_name`, or the short `panel_tab_name`).
-fn tab_label(k: DetailsTab, t: &Torrent, name: fn(DetailsTab) -> &'static str) -> String {
-    match k {
-        DetailsTab::Peers if t.peers_connected > 0 => {
-            format!("{} · {}", name(k), t.peers_connected)
-        }
-        DetailsTab::Trackers if t.trackers.iter().any(|x| x.error.is_some()) => {
-            format!("{} · !", name(k))
-        }
-        _ => name(k).to_owned(),
     }
 }
 
@@ -778,9 +753,9 @@ impl DetailsView {
         };
         let b = self.model.read(cx).backend();
         self.poll = match self.tab {
-            // The panel's Overview: the upload by the minute, and the piece map only while a
-            // download or a check changes it.
-            DetailsTab::Overview if self.panel => Some(cx.spawn(
+            // The panel's Overview, in its column or in the drawer: the upload by the minute, and
+            // the piece map only while a download or a check changes it.
+            DetailsTab::Overview if self.panel || !self.docked => Some(cx.spawn(
                 async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                     let mut n: u32 = 0;
                     loop {
@@ -1478,163 +1453,6 @@ impl DetailsView {
         wrap
     }
 
-    fn render_header(&self, t: &Torrent, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
-        let tn = tone(t);
-        let red = tn == crate::present::Tone::Red;
-        let kind_label = match t.kind {
-            Kind::Air => L("AIR · VPN · ", "ЭФИР · VPN · "),
-            Kind::Intake => "",
-        };
-        div()
-            .flex()
-            .items_start()
-            .gap(px(12.))
-            .pt(px(18.))
-            .pl(px(18.))
-            .pr(px(12.))
-            .pb(px(10.))
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .mt(px(2.))
-                    .size(px(38.))
-                    .rounded_full()
-                    .border_1()
-                    .border_color(p.line_2)
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(torrent_icon(t, 16., if red { p.red } else { p.text })),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(
-                        div()
-                            .text_size(theme::fs(10.5))
-                            .line_height(theme::fs(12.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(if red { p.red } else { p.text_3 })
-                            .child(format!("{kind_label}{}", state_word(t).to_uppercase())),
-                    )
-                    .child(
-                        div()
-                            .id("dr-title")
-                            .mt(px(4.))
-                            .font_family(theme::font_display())
-                            .text_size(theme::fs(19.))
-                            .line_height(theme::fs(24.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(p.text)
-                            .line_clamp(2)
-                            .overflow_hidden()
-                            .child(t.name.clone())
-                            .tooltip(ui::tip(t.name.clone())),
-                    ),
-            )
-            .child(
-                ui::icon_button_roomy(
-                    "dr-close",
-                    glyph::CLOSE,
-                    false,
-                    L("Close (Esc)", "Закрыть (Esc)"),
-                    5.,
-                    p,
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.model
-                        .update(cx, |m, cx| m.open_details(None, None, cx));
-                })),
-            )
-            .into_any_element()
-    }
-
-    fn render_tools(&self, t: &Torrent, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
-        let paused = matches!(t.state, StateName::Paused | StateName::Done);
-        let h = t.info_hash.clone();
-        let h2 = t.info_hash.clone();
-        let (folder, name) = (t.folder.clone(), t.name.clone());
-        let h3 = t.info_hash.clone();
-        let h4 = t.info_hash.clone();
-        div()
-            .flex()
-            .gap(px(8.))
-            .pt(px(4.))
-            .pr(px(16.))
-            .pb(px(12.))
-            .pl(px(18.))
-            .child(
-                button(
-                    "dr-pause",
-                    Variant::Primary,
-                    false,
-                    Some(if paused { glyph::PLAY } else { glyph::PAUSE }),
-                    if paused {
-                        L("Resume", "Продолжить")
-                    } else {
-                        L("Pause", "Пауза")
-                    },
-                    false,
-                    p,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    let h = h.clone();
-                    crate::views::list::actions::set_paused(&this.model, vec![h], !paused, cx);
-                })),
-            )
-            .child(
-                button(
-                    "dr-recheck",
-                    Variant::Ghost,
-                    false,
-                    Some(glyph::RECHECK),
-                    L("Recheck", "Проверить"),
-                    false,
-                    p,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    let h = h2.clone();
-                    this.fire(
-                        L("Couldn't start the recheck", "Не удалось начать проверку"),
-                        move |b| b.recheck(&h),
-                        cx,
-                    );
-                })),
-            )
-            .child(
-                ui::icon_button_roomy(
-                    "dr-save",
-                    glyph::SAVE,
-                    false,
-                    L("Save .torrent…", "Сохранить .torrent…"),
-                    5.,
-                    p,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.save_torrent(h3.clone(), &folder, &name, cx)
-                })),
-            )
-            .child(div().flex_1())
-            .child(
-                button(
-                    "dr-remove",
-                    Variant::Quiet,
-                    false,
-                    Some(glyph::DELETE),
-                    L("Remove…", "Убрать…"),
-                    false,
-                    p,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    let h = h4.clone();
-                    this.model
-                        .update(cx, |m, cx| m.ask_remove(Some(vec![h]), cx));
-                })),
-            )
-            .into_any_element()
-    }
-
     /// Asks where to save the .torrent and copies it there.
     fn save_torrent(&self, hash: String, folder: &str, name: &str, cx: &mut Context<Self>) {
         crate::views::dialogs::save_torrent_dialog(
@@ -1645,113 +1463,6 @@ impl DetailsView {
             false,
             cx,
         );
-    }
-
-    /// The drawer's tabs for `t`: as the panel's, Files only with more than one file and HTTP
-    /// sources only when it has some.
-    fn drawer_tabs(&self, t: &Torrent) -> Vec<DetailsTab> {
-        panel::shown_tabs(self.files.as_ref().map(Vec::len), self.has_sources(t))
-    }
-
-    fn render_tabs(
-        &self,
-        t: &Torrent,
-        window: &mut Window,
-        p: &Palette,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let focused = self.tabs_focus.is_focused(window);
-        let tabs = self.drawer_tabs(t);
-        // The strip keeps to the drawer: the full names when they fit (Russian ones with HTTP
-        // sources did not), else the short ones with tighter gaps; past that it scrolls.
-        let room = size::DRAWER - 2. * 18. - 2.;
-        let width = |window: &mut Window, name: fn(DetailsTab) -> &'static str, gap: f32| {
-            tabs.iter()
-                .map(|&k| {
-                    ui::text_width(
-                        window,
-                        &tab_label(k, t, name),
-                        theme::fs(12.5),
-                        FontWeight::MEDIUM,
-                    )
-                })
-                .sum::<f32>()
-                + gap * tabs.len().saturating_sub(1) as f32
-        };
-        let (name, gap): (fn(DetailsTab) -> &'static str, f32) =
-            if width(window, tab_name, 16.) <= room {
-                (tab_name, 16.)
-            } else if width(window, panel_tab_name, 12.) <= room {
-                (panel_tab_name, 12.)
-            } else {
-                (panel_tab_name, 10.)
-            };
-        let shown = tabs.clone();
-        let mut strip = div()
-            .id("dr-tabs")
-            .track_focus(&self.tabs_focus)
-            .on_key_down(cx.listener(move |this, e: &KeyDownEvent, _, cx| {
-                let right = match e.keystroke.key.as_str() {
-                    "right" => true,
-                    "left" => false,
-                    _ => return,
-                };
-                cx.stop_propagation();
-                let next = step_tab(&shown, this.tab, right);
-                this.set_tab(next, cx);
-            }))
-            .mx(px(18.))
-            // The keyboard's ring stands a little over the words.
-            .mt(px(-4.))
-            .pt(px(4.))
-            .mb(px(6.))
-            .border_b_1()
-            .border_color(p.line)
-            .flex()
-            .items_center()
-            .gap(px(gap))
-            .overflow_x_scroll()
-            .restrict_scroll_to_axis();
-        for (i, k) in tabs.into_iter().enumerate() {
-            let on = self.tab == k;
-            // A press shows where the underline will go, in the hairline's colour.
-            let (hover, line) = (p.text, p.line_2);
-            strip = strip.child(
-                div()
-                    .id(SharedString::from(format!("dr-tab-{i}")))
-                    .pb(px(8.))
-                    .flex()
-                    .items_center()
-                    .whitespace_nowrap()
-                    .text_size(theme::fs(12.5))
-                    .line_height(theme::fs(15.))
-                    .font_weight(FontWeight::MEDIUM)
-                    .cursor_pointer()
-                    // Every tab has the underline's room, so the labels share one baseline and
-                    // a press can show it without moving anything.
-                    .border_b_2()
-                    // The open tab keeps a hover that changes nothing: GPUI then keeps track of
-                    // the pointer over it, and it does not come back lit once another opens.
-                    .hover(move |s| s.text_color(hover))
-                    .map(|this| {
-                        if on {
-                            this.text_color(p.text).border_color(p.k)
-                        } else {
-                            this.text_color(p.text_3)
-                                .border_color(gpui_kit::transparent_black())
-                                .active(move |s| s.text_color(hover).border_color(line))
-                        }
-                    })
-                    .children(theme::tab_wash(on && focused))
-                    .flex_shrink_0()
-                    .child(tab_label(k, t, name))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        window.focus(&this.tabs_focus, cx);
-                        this.set_tab(k, cx);
-                    })),
-            );
-        }
-        strip.into_any_element()
     }
 }
 
@@ -1767,7 +1478,6 @@ impl Render for DetailsView {
             return self.render_panel(window, cx);
         }
         self.panel = false;
-        self.room = None;
         if std::mem::take(&mut self.docked) {
             self.hash = None;
             self.reset_for_torrent();
@@ -1802,28 +1512,15 @@ impl Render for DetailsView {
             return div().into_any_element();
         };
         // A tab the torrent has not got (Files of a single file, HTTP sources of Air's) shows
-        // the Overview, as in the panel.
-        if !leaving
-            && (self.files.is_some() || self.tab != DetailsTab::Files)
-            && !self.drawer_tabs(&t).contains(&self.tab)
-        {
+        // the Overview, as in the column.
+        let files_n = self.files.as_ref().map(Vec::len);
+        let tabs = panel::shown_tabs(files_n, self.has_sources(&t));
+        if !leaving && (files_n.is_some() || self.tab != DetailsTab::Files) && !tabs.contains(&self.tab) {
             self.set_tab(DetailsTab::Overview, cx);
         }
-        // The drawer's own palette: `--k` is its torrent's tab colour, whatever tab is open.
         let mut p = theme::colors(cx);
         (p.k, p.k_ink) = p.accent(t.kind);
-        if self.tab == DetailsTab::Options {
-            self.fill_inputs(&t, window, cx);
-            self.take_rename(&t, window, cx);
-        } else if self.tab == DetailsTab::Trackers {
-            self.ensure_inputs(window, cx);
-        }
-        if std::mem::take(&mut self.clear_trackers_box)
-            && let Some(i) = &self.inputs
-        {
-            i.trackers
-                .update(cx, |s, cx| s.set_value(String::new(), window, cx));
-        }
+        self.room = Some(size::DRAWER - 1. - 2. * 16.);
 
         let shadow = gpui_kit::BoxShadow {
             color: if p.dark {
@@ -1836,23 +1533,9 @@ impl Render for DetailsView {
             spread_radius: px(0.),
             inset: false,
         };
-
-        let body = match self.tab {
-            DetailsTab::Overview => self.render_overview(&t, &p, window, cx),
-            DetailsTab::Files => self.render_files(&t, window, &p, cx),
-            DetailsTab::Peers => self.render_peers(&t, window, &p, cx),
-            DetailsTab::Trackers => self.render_trackers(&t, window, &p, cx),
-            DetailsTab::Options => self.render_options(&t, window, &p, cx),
-            DetailsTab::Journal => self.render_log(&t, &p, window, cx),
-            DetailsTab::Sources => self.render_sources(&t, window, &p, cx),
-        };
-        let footer = (self.tab == DetailsTab::Files)
-            .then(|| self.render_files_apply(&t, &p, cx))
-            .flatten();
-        let head = self.log_head(&p, window, cx);
-
         let drawer = div()
             .id("drawer")
+            .debug_selector(|| "drawer".into())
             .track_focus(&self.focus)
             .occlude()
             .absolute()
@@ -1862,51 +1545,14 @@ impl Render for DetailsView {
             .w(px(size::DRAWER))
             .flex()
             .flex_col()
-            .bg(p.surface)
+            .bg(p.bg_2)
             .border_l_1()
             .border_color(p.line_2)
             .shadow(vec![shadow])
-            .text_size(theme::fs(14.))
-            .on_action(cx.listener(|this, _: &crate::app::CloseTop, window, cx| {
-                // Esc closes an open select or a menu first, then leaves a text box (what was
-                // typed stays); after that the window closes the drawer.
-                if this.popup.is_some() {
-                    this.close_select();
-                    cx.notify();
-                } else if !this.close_peer_menu(cx)
-                    && !this.close_comment_menu(cx)
-                    && !this.close_file_menu(cx)
-                    && !this.esc_in_field(window, cx)
-                {
-                    cx.propagate();
-                }
-            }))
-            .child(self.render_header(&t, &p, cx))
-            .child(self.render_tools(&t, &p, cx))
-            .child(self.render_tabs(&t, window, &p, cx))
-            .children(head)
-            .child(
-                div()
-                    .relative()
-                    .flex_1()
-                    .min_h_0()
-                    .flex()
-                    .flex_col()
-                    .child(
-                        div()
-                            .id("dr-c")
-                            .flex_1()
-                            .min_h_0()
-                            .overflow_y_scroll()
-                            .track_scroll(&self.scroll)
-                            .key_scroll(&self.scroll)
-                            .pb(px(16.))
-                            .child(body),
-                    )
-                    .children(crate::views::dialogs::scroll_thumb(&self.scroll, p.line_2))
-                    .children(self.log_newest(&p, cx)),
-            )
-            .children(footer)
+            .text_size(theme::fs(13.))
+            .on_action(cx.listener(Self::esc_in_panel));
+        let drawer = self
+            .panel_page(drawer, &t, &tabs, files_n, &p, window, cx)
             // On its way out it is only a picture: a clear sheet over it takes the clicks.
             .when(leaving, |d| {
                 d.child(

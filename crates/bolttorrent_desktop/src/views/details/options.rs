@@ -93,7 +93,7 @@ impl Filled {
     }
 }
 
-// Whether two texts of a box mean the same.
+/// Whether two texts of a box mean the same.
 pub(super) fn same_text(a: &str, b: &str) -> bool {
     a.trim() == b.trim()
 }

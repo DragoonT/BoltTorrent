@@ -36,6 +36,8 @@ items into the signed update file. -->
   sign of its state and says in plain words what is wrong. The box for new ones opens from “Add trackers…”.
 - The log of a torrent begins right under its switch: clearing it is a small icon at the end of that line.
 - In a narrow window the tabs of Tablo’s details stay words. The ones without room are under “More”, and Files comes second.
+- With Tablo’s right column hidden, the details that slide in over the list are the same as the column’s: the same order,
+  tabs and buttons. Before, they were a different page with its own layout.
 
 ### Fixed
 

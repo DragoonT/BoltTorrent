@@ -686,33 +686,6 @@ impl DetailsView {
         let mut p = theme::colors(cx);
         (p.k, p.k_ink) = p.accent(t.kind);
         self.measure_room(window, cx);
-        if self.tab == DetailsTab::Options {
-            self.fill_inputs(&t, window, cx);
-            self.take_rename(&t, window, cx);
-        } else if self.tab == DetailsTab::Trackers || self.tab == DetailsTab::Files {
-            self.ensure_inputs(window, cx);
-        }
-        if std::mem::take(&mut self.clear_trackers_box)
-            && let Some(i) = &self.inputs
-        {
-            i.trackers
-                .update(cx, |s, cx| s.set_value(String::new(), window, cx));
-        }
-
-        let cause = if self.tab == DetailsTab::Overview { self.cause(&t, cx) } else { None };
-        let body = match self.tab {
-            DetailsTab::Overview => self.panel_overview(&t, cause.as_ref(), &p, window, cx),
-            DetailsTab::Journal => self.render_log(&t, &p, window, cx),
-            DetailsTab::Files => self.render_files(&t, window, &p, cx),
-            DetailsTab::Peers => self.panel_peers(&t, window, &p, cx),
-            DetailsTab::Trackers => self.render_trackers(&t, window, &p, cx),
-            DetailsTab::Options => self.render_options(&t, window, &p, cx),
-            DetailsTab::Sources => self.render_sources(&t, window, &p, cx),
-        };
-        let files_apply = (self.tab == DetailsTab::Files)
-            .then(|| self.render_files_apply(&t, &p, cx))
-            .flatten();
-        let head = self.log_head(&p, window, cx);
 
         // Asked for while it shows already: it lights up once and fades.
         let called = self.model.read(cx).details_called;
@@ -729,15 +702,77 @@ impl DetailsView {
                 )
         });
 
-        self.panel_frame(&p, cx)
-            .child(self.panel_top(&t, cause.is_some(), &p, window, cx))
-            .child(self.panel_tabs(&t, &tabs, files_n, window, &p, cx))
-            .children(head)
-            .child(self.panel_scroll(body, &p, cx))
-            .children(files_apply)
-            .child(self.panel_foot(&t, &p, window, cx))
+        let frame = self.panel_frame(&p, cx);
+        self.panel_page(frame, &t, &tabs, files_n, &p, window, cx)
             .children(called)
             .into_any_element()
+    }
+
+    /// All of one torrent in `frame`: the column's card, or the drawer where there is no column.
+    pub(super) fn panel_page(
+        &mut self,
+        frame: Stateful<Div>,
+        t: &Torrent,
+        tabs: &[DetailsTab],
+        files_n: Option<usize>,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        if self.tab == DetailsTab::Options {
+            self.fill_inputs(t, window, cx);
+            self.take_rename(t, window, cx);
+        } else if self.tab == DetailsTab::Trackers || self.tab == DetailsTab::Files {
+            self.ensure_inputs(window, cx);
+        }
+        if std::mem::take(&mut self.clear_trackers_box)
+            && let Some(i) = &self.inputs
+        {
+            i.trackers
+                .update(cx, |s, cx| s.set_value(String::new(), window, cx));
+        }
+
+        let cause = if self.tab == DetailsTab::Overview { self.cause(t, cx) } else { None };
+        let body = match self.tab {
+            DetailsTab::Overview => self.panel_overview(t, cause.as_ref(), p, window, cx),
+            DetailsTab::Journal => self.render_log(t, p, window, cx),
+            DetailsTab::Files => self.render_files(t, window, p, cx),
+            DetailsTab::Peers => self.panel_peers(t, window, p, cx),
+            DetailsTab::Trackers => self.render_trackers(t, window, p, cx),
+            DetailsTab::Options => self.render_options(t, window, p, cx),
+            DetailsTab::Sources => self.render_sources(t, window, p, cx),
+        };
+        let files_apply = (self.tab == DetailsTab::Files)
+            .then(|| self.render_files_apply(t, p, cx))
+            .flatten();
+        let head = self.log_head(p, window, cx);
+        frame
+            .child(self.panel_top(t, cause.is_some(), p, window, cx))
+            .child(self.panel_tabs(t, tabs, files_n, window, p, cx))
+            .children(head)
+            .child(self.panel_scroll(body, p, cx))
+            .children(files_apply)
+            .child(self.panel_foot(t, p, window, cx))
+    }
+
+    /// Esc closes an open select or a menu first, then leaves a text box (Options puts back what
+    /// was there); after that it is the window's: the selection goes, or the drawer.
+    pub(super) fn esc_in_panel(
+        &mut self,
+        _: &crate::app::CloseTop,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.popup.is_some() {
+            self.close_select();
+            cx.notify();
+        } else if !self.close_peer_menu(cx)
+            && !self.close_comment_menu(cx)
+            && !self.close_file_menu(cx)
+            && !self.esc_in_field(window, cx)
+        {
+            cx.propagate();
+        }
     }
 
     /// How much room the column has: its width less the panel's hairlines and padding.
@@ -782,20 +817,7 @@ impl DetailsView {
             .border_1()
             .border_color(p.line)
             .text_size(theme::fs(13.))
-            .on_action(cx.listener(|this, _: &crate::app::CloseTop, window, cx| {
-                // Esc closes an open select or a menu first, then leaves a text box (what was
-                // typed stays); after that the window lets the selection go.
-                if this.popup.is_some() {
-                    this.close_select();
-                    cx.notify();
-                } else if !this.close_peer_menu(cx)
-                    && !this.close_comment_menu(cx)
-                    && !this.close_file_menu(cx)
-                    && !this.esc_in_field(window, cx)
-                {
-                    cx.propagate();
-                }
-            }))
+            .on_action(cx.listener(Self::esc_in_panel))
     }
 
     /// What scrolls between the panel's head and its foot.
@@ -950,7 +972,9 @@ impl DetailsView {
                             .text_color(p.text_3)
                             .child(eyebrow),
                     )
-                    .child(
+                    // The drawer lies over the list for a moment: a window of its own is the
+                    // column's.
+                    .when(self.panel, |d| d.child(
                         ib(
                             "panel-detach".into(),
                             "external-link",
@@ -962,16 +986,27 @@ impl DetailsView {
                                 crate::views::popout::toggle(cx, crate::layout::Panel::Details)
                             });
                         })),
-                    )
+                    ))
                     .child(
                         ib(
                             "panel-close".into(),
                             "x",
-                            L("Back to the tab's overview (Esc)", "Снять выбор (Esc)"),
+                            if self.panel {
+                                L("Back to the tab's overview (Esc)", "Снять выбор (Esc)")
+                            } else {
+                                L("Close (Esc)", "Закрыть (Esc)")
+                            },
                             p,
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.model.update(cx, |m, cx| m.select(None, cx));
+                            let column = this.panel;
+                            this.model.update(cx, |m, cx| {
+                                if column {
+                                    m.select(None, cx);
+                                } else {
+                                    m.open_details(None, None, cx);
+                                }
+                            });
                         })),
                     ),
             )
@@ -1072,7 +1107,7 @@ impl DetailsView {
             let of = |k: DetailsTab, w: &Window| {
                 let mark = mark(k, counts)
                     .map(|(s, _)| 5. + figures_width(w, &s, mark_size, FontWeight::NORMAL));
-                word(super::panel_tab_name(k), w) + mark.unwrap_or(0.)
+                word(super::tab_name(k), w) + mark.unwrap_or(0.)
             };
             tabs.iter().map(|k| (*k, of(*k, window))).collect()
         };
@@ -1101,7 +1136,7 @@ impl DetailsView {
                 };
                 cx.stop_propagation();
                 let next = super::step_tab(&shown, this.tab, right);
-                this.panel_to(next, cx);
+                this.turn_to(next, cx);
             }))
             .flex_shrink_0()
             // 12 px over the words, 4 of them inside: the keyboard's ring stands there.
@@ -1153,11 +1188,11 @@ impl DetailsView {
                 item(SharedString::from(format!("panel-tab-{k:?}")), on)
                     .debug_selector(move || format!("panel-tab-{k:?}"))
                     .children(theme::tab_wash(on && focused))
-                    .child(super::panel_tab_name(k))
+                    .child(super::tab_name(k))
                     .children(mark(k, counts).map(note))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         window.focus(&this.tabs_focus, cx);
-                        this.panel_to(k, cx);
+                        this.turn_to(k, cx);
                     })),
             );
         }
@@ -1179,7 +1214,7 @@ impl DetailsView {
             let choices = under
                 .iter()
                 .map(|k| {
-                    let name = super::panel_tab_name(*k);
+                    let name = super::tab_name(*k);
                     let label = match mark(*k, true) {
                         Some((s, true)) => format!("{name} {s}"),
                         Some((s, false)) => format!("{name} · {s}"),
@@ -1190,7 +1225,7 @@ impl DetailsView {
                 .collect();
             let pick: OnPick = Rc::new(move |this: &mut Self, i: usize, cx: &mut Context<Self>| {
                 if let Some(k) = under.get(i) {
-                    this.panel_to(*k, cx);
+                    this.turn_to(*k, cx);
                 }
             });
             let top = theme::fs(15.).as_f32() + 12.;
@@ -2124,7 +2159,7 @@ impl DetailsView {
                             format!("Не отвечают: {bad} — посмотреть"),
                         ))
                         .on_click(
-                            cx.listener(|this, _, _, cx| this.panel_to(DetailsTab::Trackers, cx)),
+                            cx.listener(|this, _, _, cx| this.turn_to(DetailsTab::Trackers, cx)),
                         ),
                     p,
                 )

@@ -415,3 +415,39 @@ fn a_narrow_panel_keeps_the_words_of_its_tabs(cx: &mut TestAppContext) {
     let foot = w.cx.debug_bounds("panel-close").unwrap();
     assert!(strip.right() <= foot.right(), "{strip:?} runs past the column {foot:?}");
 }
+
+/// Without the column on the right the details slide in over the list, and they are the same
+/// panel: its tabs, its order, its foot. What it does it does to its own torrent.
+#[gpui_kit::test]
+fn the_drawer_is_the_panel(cx: &mut TestAppContext) {
+    let mut prefs = Prefs::default();
+    prefs.layout.tablo.inspector = crate::layout::InspectorDock::Hidden;
+    let mut w = open_with(cx, Look::Tablo, Scenario::Plain, prefs, StartOptions::default());
+    let h = w.read(|m| {
+        let run = |t: &&Torrent| t.name.starts_with("Kdenlive");
+        m.list_torrents().into_iter().find(run).unwrap().info_hash.clone()
+    });
+    assert!(!w.drawn("drawer") && !w.drawn("panel-close"));
+    let open = |w: &mut Win, tab| {
+        let h = h.clone();
+        w.update_model(|m, cx| m.open_details(Some(h), tab, cx));
+        w.frames(4);
+    };
+    open(&mut w, None);
+    assert!(w.drawn("drawer") && w.drawn("panel-tab-Overview"));
+    w.tick_until("the chart, the folder and the files are drawn", |w| {
+        w.drawn("panel-to-files") && w.drawn("panel-tab-Files")
+    });
+    assert!(!w.drawn("panel-detach"), "a window of its own is the column's");
+    w.click_at("panel-tab-Peers");
+    w.tick_until("its peers are drawn", |w| w.drawn("panel-peer-0"));
+    w.click_at("panel-pause");
+    w.frames(3);
+    assert_eq!(at_the_engine(&mut w, &h).state, StateName::Paused);
+    w.click_at("panel-close");
+    w.tick_until("the drawer has gone", |w| !w.drawn("drawer"));
+    assert!(w.read(|m| m.details.is_none()));
+    // Options of the row's menu open on their tab, and what was typed there is kept.
+    open(&mut w, Some(DetailsTab::Options));
+    assert!(w.drawn("drawer") && !w.drawn("panel-peer-0"));
+}

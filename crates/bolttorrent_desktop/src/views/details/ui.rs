@@ -12,7 +12,6 @@ use gpui_kit::{
 };
 
 use crate::{
-    present::Tone,
     theme::{self, Palette, glyph, mix},
     views::tablo::anim::{hit_area, pressed},
 };
@@ -414,16 +413,6 @@ pub fn textarea(state: &Entity<TextareaState>, focused: bool, p: &Palette) -> Di
                 .h(px(30.))
                 .w_full(),
         )
-}
-
-/// The text colour of a tone (`.st-*`).
-pub fn tone_text(p: &Palette, t: Tone) -> Hsla {
-    match t {
-        Tone::Green => p.green,
-        Tone::Blue => p.blue_text,
-        Tone::Gray => p.text_2,
-        Tone::Red => p.red,
-    }
 }
 
 /// `color-mix(in srgb, a p, b)` the way CSS does it, with premultiplied alpha.
