@@ -197,7 +197,7 @@ impl RssView {
         );
         let off = empty || self.refreshing.is_some();
         let refresh = if self.refreshing.is_some() {
-            div().size(px(28.)).flex().items_center().justify_center().child(spinner("rss-spin-all", 14., p)).into_any_element()
+            div().size(px(28.)).flex().items_center().justify_center().child(spinner("rss-spin-all", 16., p)).into_any_element()
         } else {
             ibtn("rss-refresh-all", glyph::REFRESH, 28., L("Check all feeds now", "Проверить все ленты сейчас"), off, p)
                 .when(!off, |b| b.on_click(cx.listener(|this, _, _, cx| this.refresh(None, cx))))
@@ -303,7 +303,7 @@ impl RssView {
                     div()
                         .flex_shrink_0()
                         .text_color(if l.warns { p.amber } else { p.text_3 })
-                        .child(glyph_el(g, 14.)),
+                        .child(glyph_el(g, 16.)),
                 )
             })
             .child(
@@ -419,7 +419,7 @@ impl RssView {
             .text_color(p.text_2)
             .hover(move |s| s.bg(hover))
             .active(move |s| s.bg(press))
-            .child(glyph_el(glyph::ADD, 14.))
+            .child(glyph_el(glyph::ADD, 16.))
             .child(L("Add a feed", "Добавить ленту"))
             .on_click(cx.listener(|this, _, _, cx| this.start_add(cx)))
             .into_any_element()

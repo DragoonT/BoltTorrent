@@ -246,7 +246,7 @@ impl RssView {
             .text_size(theme::fs(12.))
             .line_height(theme::fs(17.))
             .text_color(p.text_3)
-            .child(div().pt(px(1.)).child(glyph_el(glyph::REFRESH, 14.)))
+            .child(div().pt(px(1.)).child(glyph_el(glyph::REFRESH, 16.)))
             .child(div().flex_1().min_w_0().child(l2(
                 format!("New ones come by themselves: feeds are checked every {every}."),
                 format!("Дальше всё само: ленты проверяются раз в {every}."),

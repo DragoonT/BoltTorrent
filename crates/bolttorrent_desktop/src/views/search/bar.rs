@@ -45,7 +45,7 @@ impl SearchView {
         let go = if busy {
             btn("sx-stop", Btn::Ghost, Size::Md, None, L("Stop", "Остановить"), false, p)
                 .gap(px(8.))
-                .child(spinner("sx-busy", 14., p))
+                .child(spinner("sx-busy", 16., p))
                 .on_click(cx.listener(|this, _, _, cx| this.stop(cx)))
         } else {
             btn("sx-go", Btn::Primary, Size::Md, Some(glyph::SEARCH), L("Search", "Найти"), !(typed && can), p)
@@ -105,7 +105,7 @@ impl SearchView {
                     .items_center()
                     .gap(px(8.))
                     .text_color(p.text_3)
-                    .child(glyph_el(glyph::SEARCH, 14.))
+                    .child(glyph_el(glyph::SEARCH, 16.))
                     .child(
                         div()
                             .flex_1()

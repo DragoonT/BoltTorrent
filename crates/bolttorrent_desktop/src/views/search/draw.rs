@@ -371,7 +371,7 @@ impl SearchView {
                 .items_center()
                 .gap(px(6.))
                 .text_color(p.amber)
-                .child(glyph_el(glyph::WARNING, 14.))
+                .child(glyph_el(glyph::WARNING, 16.))
                 .child(div().min_w_0().truncate().child(said))
                 .tooltip(tip(why.join("\n")))
         });
@@ -534,7 +534,7 @@ impl SearchView {
                 .hover(move |s| s.bg(hover))
                 .text_size(theme::fs(13.))
                 .text_color(p.text_2)
-                .child(div().text_color(p.text_3).child(glyph_el(glyph::HISTORY, 14.)))
+                .child(div().text_color(p.text_3).child(glyph_el(glyph::HISTORY, 16.)))
                 .child(sf::tab_label(q, 40))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.pending_text = Some(words.clone());
