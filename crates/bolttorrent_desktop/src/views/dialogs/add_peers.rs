@@ -259,7 +259,7 @@ impl Render for AddPeersView {
         dialog(
             Frame {
                 id: "add-peers",
-                width: 480.,
+                width: super::FORM_W,
                 title: L("Add peers", "Добавить пиров").into(),
                 sub: Some(t.name.clone().into()),
                 body: body.into_any_element(),

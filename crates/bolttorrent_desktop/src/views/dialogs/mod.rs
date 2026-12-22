@@ -208,6 +208,15 @@ pub fn focus_later<V: 'static>(h: FocusHandle, window: &mut Window, cx: &mut Con
     window.defer(cx, move |window, cx| window.focus(&h, cx));
 }
 
+/// How wide a dialog is, by what it is: a question, a form of a few boxes, a list or a card with
+/// a long path, the windows with a table (the log, Health) and those with two columns (Search,
+/// RSS).
+pub const QUESTION_W: f32 = 460.;
+pub const FORM_W: f32 = 560.;
+pub const LIST_W: f32 = 640.;
+pub const TABLE_W: f32 = 980.;
+pub const WINDOW_W: f32 = 1100.;
+
 /// The parts of one dialog (`Dialog` of Dialog.tsx).
 pub struct Frame {
     pub id: &'static str,

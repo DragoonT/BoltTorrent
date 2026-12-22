@@ -1046,7 +1046,7 @@ impl Render for EditView {
         dialog(
             Frame {
                 id: "edit",
-                width: 560.,
+                width: super::FORM_W,
                 title: title.into(),
                 sub: Some(sub.into()),
                 body: body.into_any_element(),

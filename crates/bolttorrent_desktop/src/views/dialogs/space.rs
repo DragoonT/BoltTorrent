@@ -1004,7 +1004,7 @@ impl Render for SpaceView {
         dialog(
             Frame {
                 id: "space",
-                width: 640.,
+                width: super::LIST_W,
                 title: L("Free up space", "Освободить место").into(),
                 sub: None,
                 body,

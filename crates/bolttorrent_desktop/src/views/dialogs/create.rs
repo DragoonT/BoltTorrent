@@ -1334,7 +1334,7 @@ impl Render for CreateView {
         let card = dialog(
             Frame {
                 id: "create",
-                width: 620.,
+                width: super::LIST_W,
                 title: title.into(),
                 sub: sub.map(Into::into),
                 body: scroll_body,

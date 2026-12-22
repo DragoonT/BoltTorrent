@@ -1407,7 +1407,7 @@ impl Render for GateView {
 
         let frame = Frame {
             id: "gate",
-            width: 640.,
+            width: dialogs::LIST_W,
             title,
             sub,
             body,

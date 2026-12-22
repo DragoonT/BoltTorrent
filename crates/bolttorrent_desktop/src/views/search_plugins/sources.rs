@@ -594,7 +594,7 @@ impl Render for PluginsDialog {
         dialog(
             Frame {
                 id: "plugins",
-                width: 640.,
+                width: crate::views::dialogs::LIST_W,
                 title: L("Where to search", "Где искать").into(),
                 sub: Some(
                     L(

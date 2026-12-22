@@ -110,7 +110,7 @@ impl Render for ConfirmView {
         question(
             Frame {
                 id: "confirm",
-                width: 440.,
+                width: super::QUESTION_W,
                 title: title.into(),
                 sub: None,
                 body: div()

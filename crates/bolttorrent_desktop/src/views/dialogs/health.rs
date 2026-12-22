@@ -29,7 +29,7 @@ use crate::{
     },
 };
 
-const WIDTH: f32 = 980.;
+const WIDTH: f32 = super::TABLE_W;
 /// The column of the checks and the room between it and the day.
 const CHECKS_W: f32 = 430.;
 const COLUMNS_GAP: f32 = 28.;

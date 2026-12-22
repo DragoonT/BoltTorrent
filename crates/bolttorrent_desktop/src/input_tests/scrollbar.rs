@@ -70,7 +70,7 @@ fn the_thumb_works(w: &mut Win, inside: Point<Pixels>, what: &str) {
     assert!(t.thumb.left() - grab.x >= px(5.), "{what}: {t:?}");
     w.cx.simulate_mouse_down(grab, MouseButton::Left, none);
     w.frames(1);
-    assert!(thumb::held(), "{what}: the press takes the thumb");
+    assert!(thumb::held(), "{what}: the press takes the thumb, at {grab:?} of {t:?}");
     // Down, far to the left over the rows and below the window: the end of the list.
     let left = t.list.left() + px(30.);
     w.cx.simulate_mouse_move(point(left, t.strip.bottom() + px(500.)), MouseButton::Left, none);
@@ -230,7 +230,8 @@ fn scroll_thumb_of_the_other_long_lists_is_dragged(cx: &mut TestAppContext) {
     let mut w = open_on(cx, Look::Tablo, b, Prefs::default(), StartOptions::default());
     w.update_model(|m, cx| m.open_rss(true, cx));
     w.frames(4);
-    let at = first(&mut w, "rss-it-0");
+    // Between the lists of the window under it, its own and the panel's: those are smaller.
+    let at = point(px(798.), first(&mut w, "rss-it-0").y);
     the_thumb_works(&mut w, at, "RSS articles");
 
     thumb::forget();

@@ -14,7 +14,7 @@ use crate::{
     i18n::L,
     theme::{self, Palette},
     views::{
-        dialogs::{DIALOG_EDGE, Frame, dialog, dialog_top, tinted},
+        dialogs::{DIALOG_EDGE, Frame, WINDOW_W, dialog, dialog_top, tinted},
         have::Have,
         popup,
     },
@@ -100,7 +100,7 @@ impl Render for RssView {
         let card = dialog(
             Frame {
                 id: "rss",
-                width: 1060.,
+                width: WINDOW_W,
                 title: L("RSS feeds", "RSS-ленты").into(),
                 sub: None,
                 body: body.into_any_element(),
@@ -260,7 +260,7 @@ impl RssView {
     }
 
     fn page(&mut self, window: &mut Window, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
-        let inner = (window.viewport_size().width.as_f32() - 2. * DIALOG_EDGE).min(1060.) - 2. * 24.;
+        let inner = (window.viewport_size().width.as_f32() - 2. * DIALOG_EDGE).min(WINDOW_W) - 2. * 24.;
         if self.draft.is_some() {
             return self.rule_page(inner, window, p, cx);
         }

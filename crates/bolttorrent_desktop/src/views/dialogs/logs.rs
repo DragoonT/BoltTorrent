@@ -1307,7 +1307,7 @@ impl Render for LogsView {
         dialog(
             Frame {
                 id: "logs",
-                width: 980.,
+                width: super::TABLE_W,
                 title: L("Log", "Журнал").into(),
                 sub: Some(
                     if peers {

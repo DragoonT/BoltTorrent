@@ -363,7 +363,7 @@ impl Render for RemoveView {
         ];
         let frame = Frame {
             id: "remove",
-            width: 460.,
+            width: super::QUESTION_W,
             title: said.title.into(),
             sub: None,
             body: body.into_any_element(),
