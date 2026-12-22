@@ -694,7 +694,9 @@ impl SettingsView {
                 NetBox::Url,
                 L("List address", "Адрес списка"),
                 url_hint,
-                "https://…/trackers.txt",
+                // Said as a text, so that the check of cut words knows its "…" for its own (a Mac has
+                // another one that begins the same).
+                L("https://…/trackers.txt", "https://…/trackers.txt"),
                 Look::Text(300.),
                 Some(url_on),
                 s,

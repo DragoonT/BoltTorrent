@@ -9,9 +9,9 @@ commit that makes the change; tools/release.ps1 gives it the version and the dat
 its cover and a link to its story (docs/releases), then the items under "###" headings. bolttorrent-sign puts the
 items into the signed update file. -->
 
-## Next
+## 2.6.0 — 2026-12-22
 
-### New
+![BoltTorrent 2.6: a window on your server](docs/media/releases/2.6.0/cover.png)
 
 ### Easier
 
@@ -27,20 +27,64 @@ items into the signed update file. -->
 - Shorter background checks go first within each priority group, so more torrents can start seeding sooner.
   Checks you request still take priority.
 - Mac downloads are smaller. Choose Apple silicon or Intel to get just the version for your Mac.
+**A window on your server.** [What is new, in pictures](docs/releases/2.6.0.md)
+
+### Remote qBittorrent
+
+- A qBittorrent on another computer, such as a server, a NAS or a seedbox, now has a page in BoltTorrent. Enter the
+  address of its Web UI, the user name and password (or an API key), and see its torrents with progress and speeds,
+  their files, trackers and peers. Add magnet links and .torrent files, start, stop, check and remove torrents, set
+  limits, categories and tags. Open it from File → Remote qBittorrent…, Settings → Access or the command palette.
+  Your own torrents stay on their page, and no action there touches them. Saved passwords are encrypted, and a
+  self-signed certificate is accepted only after you have seen it and agreed.
+- On the page of a qBittorrent on another computer, a torrent that reached its share limit says Limit reached, and the
+  hint shows the numbers. qBittorrent does not say what stopped the others, and the hint tells you so. If BoltTorrent
+  runs there, you see the exact cause.
+
+### Adding and files
+
+- Rename files and folders in the add dialog before the download starts: use the pencil beside a name, “Rename…” in
+  its right-click menu, or F2. The files are saved under the new names from the start, and the arrow beside a changed
+  name puts the torrent's own name back.
+- The add dialog shows which files are already in the chosen folder. Those of another size are marked, because the
+  download will overwrite them.
+- When you rename a file in a torrent's Files tab, only the name before the extension is selected, so typing keeps
+  the extension.
+- You can delete some files of a torrent from the disk and keep seeding the rest. Right-click a file or a folder in
+  the torrent's file list and choose “Delete from disk…”, or untick files and press the button that appears beside
+  Apply. BoltTorrent asks first and says how much space this frees. The files go to the Recycle Bin (the Trash on a
+  Mac) if Settings send removed files there. Pieces that a deleted file shares with the files you keep stay in a small
+  hidden folder, so the rest of the torrent remains complete. Tick a deleted file to download it again.
+  The Web API has it as `torrents/deleteFiles`.
+- You can choose the ending of unfinished files: `.!qB` as before, or your own, such as `.part` or `.!bt`
+  (Settings → Downloads, under “An ending on unfinished files”). The files you are downloading now are renamed too.
+  The Web API has the ending as `bolttorrent_incomplete_files_ext`; `incomplete_files_ext` still turns it on and off.
 - “Remember last download folder” is on by default. You can turn it off beside the folder in Add Torrent or Add Links,
   or in Settings → Downloads.
-- A download with none of its files on the disk yet starts at once instead of waiting for a check.
-  When only some files are there, the check reads only those. Files on a drive that is not connected,
-  or in a folder BoltTorrent cannot open, are never taken as missing.
-- The Web API's createCategory and editCategory take qBittorrent's fields for a category's share limits, the action
-  at them and its folder for unfinished files. torrents/categories and sync/maindata return them.
+
+### Categories
+
 - A category can have its own share limits (ratio, seeding time, inactive seeding time), the action at them, a folder
   for unfinished files, speed limits and tags. Open them with the gear beside the category in Settings → Downloads,
   or with “Options…” in Classic's sidebar. A torrent's own setting still wins over its category's.
 - A category can take new torrents by their name or their files, such as “podcast” or *.mkv. When several categories
   match, the one higher in the list wins; the arrow beside a category moves it up.
-- A torrent's Options say when a share limit or the action at it comes from its category.
 - The add dialog picks the category whose name rules the torrent matches. You can still choose another one or none.
+- A torrent's Options say when a share limit or the action at it comes from its category.
+
+### Starting and checking
+
+- A download with some of its files on the disk, and others missing or cut short, gets the missing pieces at once.
+  Its files on the disk are checked in their turn while it goes on. Until then nothing is written over them, no peer
+  is offered them, and the download does not count as finished. At a start, unfinished downloads go on the same way,
+  without waiting for a check.
+- Tablo and Classic say in the list and the details how much of a download still waits for its check, such as
+  “1.9 GB waiting for check”, or how far that check is. “Check first” works for it too.
+- A download with none of its files on the disk yet starts at once instead of waiting for a check.
+  When only some files are there, the check reads only those. Files on a drive that is not connected,
+  or in a folder BoltTorrent cannot open, are never taken as missing.
+- Shorter background checks go first within each priority group, so more torrents can start seeding sooner.
+  Checks you request still take priority.
 - New option in Settings → Advanced → Checking files: “Seed at once, check each piece on its first upload”. Downloads
   with saved check data start seeding without reading their files, and each piece is checked before it is first sent.
   A damaged piece is never sent, and its torrent is checked again in full. Off by default; also in the Web API.
@@ -48,21 +92,9 @@ items into the signed update file. -->
   whose files you copied in yourself starts seeding without a full check, keeping its category, tags and statistics.
   It asks first, and refuses when a chosen file is missing or has another size, naming the file. Each piece is then
   checked before it is first sent. The Web API has it as `torrents/setComplete`.
-- The Trackers tab says “updating…” while BoltTorrent is waiting for a tracker's answer, and the Web API reports
-  the torrent's tracker status as `updating` then.
-- Classic and Tablo's table can show a Tracker status column: Working, Updating…, Not working, Not contacted yet or
-  No trackers, with how many trackers work, such as “Working 1/3”. Sort by it to bring the torrents no tracker answers
-  to the top. Its hint shows what each tracker said, the seeds and peers it counted and when it is asked next.
-  In Tablo's rows, a running torrent says when no tracker works, and the tracker filter has “No tracker works”.
-- “Replace tracker address…” in the torrent menu changes the start of the tracker addresses of all selected
-  torrents at once, for example from `http://` to `https://`, and keeps each torrent's own key. The list is saved once.
-  The Web API has the same call, `torrents/replaceTrackers`.
-- You can delete some files of a torrent from the disk and keep seeding the rest. Right-click a file or a folder in
-  the torrent's file list and choose “Delete from disk…”, or untick files and press the button that appears beside
-  Apply. BoltTorrent asks first and says how much space this frees. The files go to the Recycle Bin (the Trash on a
-  Mac) if Settings send removed files there. Pieces that a deleted file shares with the files you keep stay in a small
-  hidden folder, so the rest of the torrent remains complete. Tick a deleted file to download it again.
-  The Web API has it as `torrents/deleteFiles`.
+
+### Seeding
+
 - “Read cache” in Settings → Advanced → Reading for upload is for seeding from a hard disk to many peers. BoltTorrent
   can read together the blocks a peer has already asked for, read ahead, or read the rest of a piece at once, and keeps
   what it read in memory (64 MB unless you change it). In our test with 32 peers a hard disk read the same data in 3 to
@@ -74,20 +106,18 @@ items into the signed update file. -->
   for half an hour. It asks the trackers for the numbers, so waiting downloads show their seeds and peers in the list
   too. Forced torrents keep running, and seeding through the VPN is not affected. Off by default. In the Web API:
   `bolttorrent_seed_rotation`, `bolttorrent_seed_rotation_interval` and `bolttorrent_seed_rotation_min_active`.
-- A qBittorrent on another computer, such as a server, a NAS or a seedbox, now has a page in BoltTorrent. Enter the
-  address of its Web UI, the user name and password (or an API key), and see its torrents with progress and speeds,
-  their files, trackers and peers. Add magnet links and .torrent files, start, stop, check and remove torrents, set
-  limits, categories and tags. Open it from File → Remote qBittorrent…, Settings → Access or the command palette.
-  Your own torrents stay on their page, and no action there touches them. Saved passwords are encrypted, and a
-  self-signed certificate is accepted only after you have seen it and agreed.
-- In the Web API, `log/main` takes `hash` and `peer` and answers with the log of that torrent, or of that peer:
-  trackers, the DHT, connections and why they ended, bans, damaged pieces, checks and moved files. The log keeps
-  tracker names only, never their keys. Without the two parameters the call answers as before.
-- The Web API has `torrents/searchDht`: it asks the DHT for the peers of public downloads at once, without announcing
-  to their trackers, and the torrent's log then says how many peers it found. Private torrents and those in Air are
-  refused with the reason. The web page has a “Search DHT” button, and `transfer/info` and `sync/maindata` describe the
-  DHT in `bolt_dht`.
-- Statistics shows how the DHT is doing: its state, nodes, buckets, searches and traffic, for downloads and Air apart.
+- Resuming a torrent that is past its share limit asks first, because it would stop again at once. You can seed it
+  without a limit, change the limit or leave it stopped. Several selected torrents get one question, and the ones below
+  their limits start without waiting for the answer. Force start asks the same way.
+
+### The list and the log
+
+- The list says why a torrent is stopped, in the same words in Tablo, Classic, the details and the web page: Paused,
+  All paused, Session paused, Low disk space, Not all files or Limit reached. Point at it to read more. For a limit,
+  the hint gives its numbers and the category it comes from, such as “ratio 3.00 of 3.00 (category “Series”)”.
+- “Completed” now means one thing: the download is complete. Only the filters use the word, also in Tablo, where the
+  filter was called “Done”. Classic's “Paused” filter is now “Stopped”, because it also holds torrents that reached
+  their limit.
 - The Journal tab of a torrent is now called Log and has two views. Highlights is what the tab showed before.
   Full log lists everything since BoltTorrent started: what the trackers and the DHT answered, which peers connected
   and why they left, refused bans, damaged pieces, checks and moved files. You can show only problems or errors,
@@ -97,32 +127,19 @@ items into the signed update file. -->
 - “Search DHT now” under More in the torrent menu, and in the command palette, asks the DHT for a download's peers
   without waiting for the next search, then says how many it found and how many are new. A torrent can be searched
   for again after 20 seconds. The command is not offered for private torrents and those in Air.
-- A download with some of its files on the disk, and others missing or cut short, gets the missing pieces at once.
-  Its files on the disk are checked in their turn while it goes on. Until then nothing is written over them, no peer
-  is offered them, and the download does not count as finished. At a start, unfinished downloads go on the same way,
-  without waiting for a check.
-- The Web API's torrent list says how many bytes of a running download are on the disk and not checked yet
-  (`bolttorrent_unchecked`) and how far their check is (`bolttorrent_unchecked_progress`, from 0 to 1, or null while
-  it waits). The built-in web page shows both beside the state.
-- Tablo and Classic say in the list and the details how much of a download still waits for its check, such as
-  “1.9 GB waiting for check”, or how far that check is. “Check first” works for it too.
-- The Web API's torrent list has `stop_reason` beside qBittorrent's `state`: one word for why a torrent is stopped, such
-  as `limit`, `user` or `low_disk`.
-- The list says why a torrent is stopped, in the same words in Tablo, Classic, the details and the web page: Paused,
-  All paused, Session paused, Low disk space, Not all files or Limit reached. Point at it to read more. For a limit,
-  the hint gives its numbers and the category it comes from, such as “ratio 3.00 of 3.00 (category “Series”)”.
-- “Completed” now means one thing: the download is complete. Only the filters use the word, also in Tablo, where the
-  filter was called “Done”. Classic's “Paused” filter is now “Stopped”, because it also holds torrents that reached
-  their limit.
-- Resuming a torrent that is past its share limit asks first, because it would stop again at once. You can seed it
-  without a limit, change the limit or leave it stopped. Several selected torrents get one question, and the ones below
-  their limits start without waiting for the answer. Force start asks the same way.
-- On the page of a qBittorrent on another computer, a torrent that reached its share limit says Limit reached, and the
-  hint shows the numbers. qBittorrent does not say what stopped the others, and the hint tells you so. If BoltTorrent
-  runs there, you see the exact cause.
-- You can choose the ending of unfinished files: `.!qB` as before, or your own, such as `.part` or `.!bt`
-  (Settings → Downloads, under “An ending on unfinished files”). The files you are downloading now are renamed too.
-  The Web API has the ending as `bolttorrent_incomplete_files_ext`; `incomplete_files_ext` still turns it on and off.
+- Statistics shows how the DHT is doing: its state, nodes, buckets, searches and traffic, for downloads and Air apart.
+- Classic and Tablo's table can show a Tracker status column: Working, Updating…, Not working, Not contacted yet or
+  No trackers, with how many trackers work, such as “Working 1/3”. Sort by it to bring the torrents no tracker answers
+  to the top. Its hint shows what each tracker said, the seeds and peers it counted and when it is asked next.
+  In Tablo's rows, a running torrent says when no tracker works, and the tracker filter has “No tracker works”.
+- The Trackers tab says “updating…” while BoltTorrent is waiting for a tracker's answer, and the Web API reports
+  the torrent's tracker status as `updating` then.
+- “Replace tracker address…” in the torrent menu changes the start of the tracker addresses of all selected
+  torrents at once, for example from `http://` to `https://`, and keeps each torrent's own key. The list is saved once.
+  The Web API has the same call, `torrents/replaceTrackers`.
+
+### Settings and the app
+
 - “Export settings…” in Settings → General puts your settings, categories, tags, RSS feeds and rules, the speed
   schedule, the Web UI options and the saved servers of Remote qBittorrent into one file. Tick Torrents for a full
   backup with the list and its .torrent files. Passwords stay out unless you tick them; they are written as plain
@@ -130,45 +147,62 @@ items into the signed update file. -->
 - “Import settings…” shows what a file would change before it changes anything. You choose which parts to take and say
   where folders of the other computer are on this one. Your present settings are saved to a file first. New torrents come
   in stopped, and those you have are not touched.
-- The Web API has both as `app/exportSettings` and `app/importSettings`, with a preview too.
-- Rename files and folders in the add dialog before the download starts: use the pencil beside a name, “Rename…” in
-  its right-click menu, or F2. The files are saved under the new names from the start, and the arrow beside a changed
-  name puts the torrent's own name back.
-- The add dialog shows which files are already in the chosen folder. Those of another size are marked, because the
-  download will overwrite them.
-- When you rename a file in a torrent's Files tab, only the name before the extension is selected, so typing keeps
-  the extension.
+- “Quit BoltTorrent” closes the app when downloads finish and leaves the computer on. You have a minute to cancel.
+  It applies once, in both Tablo and Classic.
+- Mac downloads are smaller. Choose Apple silicon or Intel to get just the version for your Mac.
 
-### Fixed
+### Moving from qBittorrent
 
-- Classic and the Web API leave torrents that are still opening or checking out of Completed.
-  Unknown progress at startup appears as a dash. The Russian labels distinguish opening the list from downloading.
-- Number fields in Settings now grow to fit longer units, leaving room for the value and the cursor.
-- You can drag the scrollbar in Classic and Tablo, even in lists with thousands of torrents.
-  Click above or below the thumb to move one page.
-- Before reading a block queued for upload, BoltTorrent checks that the piece is still marked as available.
 - The qBittorrent import brings over each category's share limits, the action at them, its folder for unfinished
   files, and automatic management. Torrents whose limits were “Default” there follow their category. A category that
   removed torrents at its limits stops them instead, and the import summary says so.
-- Importing from qBittorrent now recognises complete torrents with a packed piece map, including the last partial byte.
-  Those torrents can use the shorter sample check when their files are in place.
-- The Web API accepts full tracker addresses for edits and removals. When two trackers share a masked address,
-  it asks for the full address before making a change.
-- On a Mac, a torrent of a few hundred files, or a long list of them, no longer fails with "Too many open files":
-  BoltTorrent now asks macOS for room for as many open files as it allows, instead of the 256 an app starts with.
-- On macOS, the Dock icon now shows a bright yellow bolt against the dark background in Dark Mode.
 - Importing from qBittorrent keeps the pieces qBittorrent already had of an unfinished torrent, so they are not
   downloaded again. They are saved at once, even before downloading starts, and a restart does not lose them. A
   sample of them is checked first, and the whole torrent if one does not match or a file is missing.
+- Importing from qBittorrent now recognises complete torrents with a packed piece map, including the last partial byte.
+  Those torrents can use the shorter sample check when their files are in place.
+
+### Web API
+
+- The Web API's torrent list has `stop_reason` beside qBittorrent's `state`: one word for why a torrent is stopped, such
+  as `limit`, `user` or `low_disk`.
+- The Web API now reports the status, working count and message for each torrent's trackers in the torrent list.
+- The Web API's torrent list says how many bytes of a running download are on the disk and not checked yet
+  (`bolttorrent_unchecked`) and how far their check is (`bolttorrent_unchecked_progress`, from 0 to 1, or null while
+  it waits). The built-in web page shows both beside the state.
+- In the Web API, `log/main` takes `hash` and `peer` and answers with the log of that torrent, or of that peer:
+  trackers, the DHT, connections and why they ended, bans, damaged pieces, checks and moved files. The log keeps
+  tracker names only, never their keys. Without the two parameters the call answers as before.
+- The Web API has `torrents/searchDht`: it asks the DHT for the peers of public downloads at once, without announcing
+  to their trackers, and the torrent's log then says how many peers it found. Private torrents and those in Air are
+  refused with the reason. The web page has a “Search DHT” button, and `transfer/info` and `sync/maindata` describe the
+  DHT in `bolt_dht`.
+- The Web API's createCategory and editCategory take qBittorrent's fields for a category's share limits, the action
+  at them and its folder for unfinished files. torrents/categories and sync/maindata return them.
+- The Web API exports and imports the settings with `app/exportSettings` and `app/importSettings`, with a preview too.
 - The Web API's `torrents/trackers` gives full tracker addresses, as qBittorrent does, so a script can send them
   back to `editTracker` and `removeTrackers`. The window, the logs and the built-in web page still hide the keys.
-- In Classic, “Add an HTTP source…” under a torrent's trackers now opens the HTTP sources tab.
-- With less motion on, the arrow keys work in the list again after you close a question or another dialog.
+- The Web API accepts full tracker addresses for edits and removals. When two trackers share a masked address,
+  it asks for the full address before making a change.
+
+### Fixed
+
 - Labels, numbers and buttons no longer lose their ends or lie over each other in a small window with large text.
   This was wrong in the tiles, a torrent's details, its peers, Statistics, awards, Classic's file list and the add dialogs.
   A line that has no room now wraps or gives way to a shorter one. On a Mac the smallest window grows with the text size.
+- Number fields in Settings now grow to fit longer units, leaving room for the value and the cursor.
+- Classic and the Web API leave torrents that are still opening or checking out of Completed.
+  Unknown progress at startup appears as a dash. The Russian labels distinguish opening the list from downloading.
+- You can drag the scrollbar in Classic and Tablo, even in lists with thousands of torrents.
+  Click above or below the thumb to move one page.
+- Before reading a block queued for upload, BoltTorrent checks that the piece is still marked as available.
+- In Classic, “Add an HTTP source…” under a torrent's trackers now opens the HTTP sources tab.
+- With less motion on, the arrow keys work in the list again after you close a question or another dialog.
 - On a narrow screen the Web UI keeps each number in the status bar beside its unit, and a wide table of files
   scrolls by itself instead of stretching the page.
+- On a Mac, a torrent of a few hundred files, or a long list of them, no longer fails with "Too many open files":
+  BoltTorrent now asks macOS for room for as many open files as it allows, instead of the 256 an app starts with.
+- On macOS, the Dock icon now shows a bright yellow bolt against the dark background in Dark Mode.
 
 ## 2.5.0 — 2026-12-21
 
