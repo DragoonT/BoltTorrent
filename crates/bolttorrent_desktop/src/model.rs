@@ -348,12 +348,11 @@ pub struct LikeFrom {
     pub search: Option<NewFeed>,
 }
 
-/// A search of an indexer as a feed that is not added yet, with what it finds now.
+/// A search of an indexer as a feed that is not added yet.
 #[derive(Clone, Debug)]
 pub struct NewFeed {
     pub url: String,
     pub name: String,
-    pub items: Vec<crate::api::RssItem>,
 }
 
 /// The dialog of the settings file (`dialogs::settings_file`).

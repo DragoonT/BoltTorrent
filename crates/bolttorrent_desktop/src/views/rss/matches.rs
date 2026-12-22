@@ -7,14 +7,19 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, WeakEntity, div, prelude::FluentBuilder as _, px,
 };
 
-use super::{RssView, items::offer, l2, rules::validate};
+use super::{
+    RssView,
+    items::offer,
+    l2,
+    rules::{Look, validate},
+};
 use crate::{
     api::RssItem,
     format::duration,
     i18n::{L, count},
     theme::{self, KeyStop as _, Palette, glyph},
     views::{
-        dialogs::{glyph_el, scroll_thumb, spinner, tip},
+        dialogs::{Btn, Size, btn, glyph_el, scroll_thumb, spinner, tip},
         have,
     },
 };
@@ -56,10 +61,10 @@ impl RssView {
                     cx.notify();
                     return None;
                 }
-                // Its feed is not made yet: what the search found stands for it.
+                // Its feed is not made yet: what it was seen to have is what it will begin with.
                 if let Some(s) = &d.search {
                     let items: Vec<bolttorrent_services::PreviewItem> = s
-                        .items
+                        .items()?
                         .iter()
                         .map(|x| bolttorrent_services::PreviewItem {
                             id: &x.id,
@@ -112,7 +117,7 @@ impl RssView {
         };
         let fresh = self.draft.as_ref().is_some_and(|d| d.rule == *rule);
         let search = self.draft.as_ref().and_then(|d| d.search.as_ref());
-        let items = search.map_or(&self.items, |s| &s.items);
+        let items = search.map_or(self.items.as_slice(), |s| s.items().unwrap_or_default());
         let of = |id: &String| items.iter().find(|x| x.id == *id);
         (ids.iter().filter_map(of).collect(), fresh)
     }
@@ -126,6 +131,7 @@ impl RssView {
         let (items, fresh) = self.matched();
         let n = items.len();
         let now = self.at_once(cx);
+        let look = self.draft.as_ref().and_then(|d| d.search.as_ref()).map(|s| &s.look);
         let bad = self.draft.as_ref().is_some_and(|d| {
             let e = match d.search {
                 _ if d.nameless() => return true,
@@ -146,11 +152,45 @@ impl RssView {
                     .font_weight(FontWeight::SEMIBOLD)
                     .font_features(theme::tnum())
                     .text_color(p.text)
-                    .child(l2(format!("Fits now: {n}"), format!("Подходит сейчас: {n}"))),
+                    .child(match look {
+                        Some(Look::Has(_)) | None => l2(format!("Fits now: {n}"), format!("Подходит сейчас: {n}")),
+                        Some(_) => L("Fits now", "Подходит сейчас").to_owned(),
+                    }),
             )
-            .when(self.matches.is_none() || !fresh && self.matches.is_some() && !bad, |d| {
+            .when(!matches!(look, Some(Look::Failed(_))) && (self.matches.is_none() || !fresh && self.matches.is_some() && !bad), |d| {
                 d.child(spinner("rr-asking", 12., p))
             });
+        // The source of a search is asked first: without its answer nobody can say what the button does.
+        let look = match look {
+            Some(Look::Failed(why)) => Some(
+                super::rules::note(
+                    p.amber,
+                    glyph::WARNING,
+                    L(
+                        "The source didn't answer, so what would download is unknown.",
+                        "Источник не ответил. Что скачается, пока неизвестно.",
+                    ),
+                    p,
+                )
+                .debug_selector(|| "rr-silent".into())
+                .child(
+                    btn("rr-look", Btn::Ghost, Size::Sm, Some(glyph::REFRESH), L("Try again", "Повторить"), false, p)
+                        .tooltip(tip(why.clone()))
+                        .on_click(cx.listener(|this, _, _, cx| this.look(cx))),
+                )
+                .mt(px(8.)),
+            ),
+            Some(Look::Not | Look::Asked) => Some(
+                div()
+                    .debug_selector(|| "rr-looking".into())
+                    .pt(px(8.))
+                    .text_size(theme::fs(12.))
+                    .line_height(theme::fs(17.))
+                    .text_color(p.text_3)
+                    .child(L("Asking the source what it has\u{2026}", "Спрашиваем источник, что у него есть\u{2026}")),
+            ),
+            Some(Look::Has(_)) | None => None,
+        };
         let many = (now > MANY).then(|| {
             super::rules::note(
                 p.amber,
@@ -262,6 +302,7 @@ impl RssView {
             .flex()
             .flex_col()
             .child(head)
+            .children(look)
             .children(many)
             .child(
                 div()

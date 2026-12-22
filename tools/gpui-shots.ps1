@@ -227,6 +227,8 @@ $views = [ordered]@{
     "rss-rules"      = "mode=intake&open=rss&rss=rules"
     "rss-test"       = "mode=intake&open=rss&rss=test"
     "rss-more"       = "mode=intake&open=rss&rss=more"
+    "rss-found"      = "mode=intake&open=rss&rss=found"
+    "rss-unanswered" = "mode=intake&open=rss&rss=unanswered"
     "rss-more-light" = "mode=intake&open=rss&rss=more&theme=light"
     "search-noidx"   = "mode=intake&open=search&indexers=none"
     # Search plugins (qBittorrent's format): the dialog, and search in both looks.

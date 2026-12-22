@@ -116,7 +116,7 @@ impl RssView {
     pub(super) fn page_footer(&self, p: &Palette, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let changed = self.draft.as_ref().is_some_and(|d| d.changed());
         // As it is kept already: there is nothing to keep.
-        let off = !changed && self.draft.as_ref().is_some_and(|d| d.base.is_some());
+        let off = self.draft.as_ref().is_some_and(|d| !changed && d.base.is_some() || d.unread() || d.busy);
         vec![
             div().flex_1().into_any_element(),
             btn("rr-cancel", Btn::Ghost, Size::Md, None, L("Cancel", "Отмена"), false, p)

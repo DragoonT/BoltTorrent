@@ -751,6 +751,10 @@ impl Backend for LiveBackend {
         self.call(async move |s| s.rss_add_feed(&url, name))
     }
 
+    fn rss_look(&self, url: String) -> Call<Vec<RssItem>> {
+        self.call(async move |s| Ok(s.rss_look(&url).await?.into_iter().map(Into::into).collect()))
+    }
+
     fn rss_remove_feed(&self, id: &str) -> Call<()> {
         let id = id.to_owned();
         self.call(async move |s| s.rss_remove_feed(&id))

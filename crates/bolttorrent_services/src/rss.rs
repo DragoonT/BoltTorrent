@@ -22,7 +22,7 @@ mod carry;
 pub use carry::{RssCarried, RssCarry};
 
 use crate::{
-    feed::{self, ParsedFeed},
+    feed::{self, ParsedFeed, ParsedItem},
     files::{self, now_unix},
     rss_match::{self, Expr, SmartFilter},
     state::AppState,
@@ -141,8 +141,43 @@ struct Item {
 }
 
 impl Item {
+    fn new(feed_id: &str, p: ParsedItem, now: u64, read: bool) -> Self {
+        let key = if p.guid.is_empty() { &p.link } else { &p.guid };
+        Self {
+            id: item_id(feed_id, key),
+            feed_id: feed_id.to_owned(),
+            title: p.title,
+            link: p.link,
+            size: p.size,
+            pub_unix: p.pub_unix,
+            seen_unix: now,
+            info_url: p.info_url,
+            links: p.content_links,
+            page_link: p.page_link,
+            read,
+            info_hash: p.info_hash,
+        }
+    }
+
     fn when(&self) -> u64 {
         self.pub_unix.unwrap_or(self.seen_unix)
+    }
+
+    fn shown(&self, downloaded: bool) -> RssItem {
+        RssItem {
+            id: self.id.clone(),
+            feed_id: self.feed_id.clone(),
+            title: self.title.clone(),
+            link: self.link.clone(),
+            size: self.size,
+            pub_unix: self.pub_unix,
+            downloaded,
+            info_url: self.info_url.clone(),
+            content_links: self.links.clone(),
+            page_link: self.page_link,
+            read: self.read,
+            info_hash: self.info_hash.clone(),
+        }
     }
 }
 
@@ -572,6 +607,12 @@ fn migrate_rule(r: &mut Rule) -> bool {
     true
 }
 
+struct Looked {
+    url: String,
+    feed: ParsedFeed,
+    at: u64,
+}
+
 pub struct Rss {
     file: PathBuf,
     data: Mutex<Data>,
@@ -582,6 +623,9 @@ pub struct Rss {
     /// What each feed's server said its answer was, and when it was last read whole. Kept in
     /// memory only: the first fetch after a start reads every feed whole.
     versions: Mutex<HashMap<String, (feed::Version, u64)>>,
+    /// What a feed that is not in the list yet had when it was looked at (`look`). Added, it begins
+    /// with exactly that.
+    looked: Mutex<Option<Looked>>,
     /// One rules pass at a time, so two refreshes never add the same item twice.
     apply: tokio::sync::Mutex<()>,
     /// Bumped on every change of feeds or items; the window hears `rss-changed`.
@@ -614,6 +658,7 @@ impl Rss {
             failures: Mutex::new(HashMap::new()),
             removed: Mutex::new(HashMap::new()),
             versions: Mutex::new(HashMap::new()),
+            looked: Mutex::new(None),
             apply: tokio::sync::Mutex::new(()),
             changed: watch::channel(0).0,
             wake: Notify::new(),
@@ -734,9 +779,36 @@ impl Rss {
             return Err(e);
         }
         drop(d);
+        // A rule made from the look takes what was shown, not what another fetch would bring.
+        if let Some(l) = self.looked.lock().take_if(|l| l.url == url) {
+            self.merge(&id, l.feed, l.at);
+        }
         self.bump();
         self.wake.notify_one();
         Ok(id)
+    }
+
+    /// Fetches a feed that is not in the list: its items as the list would have them, in the order
+    /// it would take them in. Nothing is kept but for `add_feed` of the same address.
+    pub async fn look(&self, http: &reqwest::Client, url: &str) -> anyhow::Result<Vec<RssItem>> {
+        let url = feed_address(url)?;
+        let mut feed = feed::fetch(http, url, &[], FEED_TIMEOUT).await?;
+        let at = now_unix();
+        let items = {
+            let d = self.data.lock();
+            newest(&mut feed, d.options.max_articles as usize, at);
+            let taken: HashSet<&str> = d.taken.iter().map(String::as_str).collect();
+            let mut seen = HashSet::new();
+            let new = feed.items.iter().map(|p| Item::new("", p.clone(), at, false));
+            new.filter(|i| seen.insert(i.id.clone()))
+                .map(|i| {
+                    let had = torrent_key(&i.title, &i.link).is_some_and(|k| taken.contains(k.as_str()));
+                    RssItem { pub_unix: Some(i.when()), ..i.shown(had) }
+                })
+                .collect()
+        };
+        *self.looked.lock() = Some(Looked { url: url.to_owned(), feed, at });
+        Ok(items)
     }
 
     pub fn remove_feed(&self, id: &str) -> anyhow::Result<()> {
@@ -999,20 +1071,7 @@ impl Rss {
             .collect();
         list.sort_by_key(|i| std::cmp::Reverse(i.when()));
         list.into_iter()
-            .map(|i| RssItem {
-                id: i.id.clone(),
-                feed_id: i.feed_id.clone(),
-                title: i.title.clone(),
-                link: i.link.clone(),
-                size: i.size,
-                pub_unix: i.pub_unix,
-                downloaded: done.contains(i.id.as_str()),
-                info_url: i.info_url.clone(),
-                content_links: i.links.clone(),
-                page_link: i.page_link,
-                read: i.read,
-                info_hash: i.info_hash.clone(),
-            })
+            .map(|i| i.shown(done.contains(i.id.as_str())))
             .collect()
     }
 
@@ -1151,14 +1210,7 @@ impl Rss {
         let mut data = self.data.lock();
         let d = &mut *data;
         let max = d.options.max_articles as usize;
-        // A feed longer than what is kept: only its newest are looked at (those without a date in
-        // the feed's own order), or the rest would come back as new on every refresh.
-        if parsed.items.len() > max {
-            parsed
-                .items
-                .sort_by_key(|p| std::cmp::Reverse(p.pub_unix.unwrap_or(now)));
-            parsed.items.truncate(max);
-        }
+        newest(&mut parsed, max, now);
         let Some(feed) = d.feeds.iter_mut().find(|f| f.id == id) else {
             return 0;
         };
@@ -1201,20 +1253,7 @@ impl Rss {
             if have && !done.contains(iid.as_str()) {
                 again.push(iid.clone());
             }
-            d.items.push(Item {
-                id: iid,
-                feed_id: id.to_owned(),
-                title: p.title,
-                link: p.link,
-                size: p.size,
-                pub_unix: p.pub_unix,
-                seen_unix: now,
-                info_url: p.info_url,
-                links: p.content_links,
-                page_link: p.page_link,
-                read: have,
-                info_hash: p.info_hash,
-            });
+            d.items.push(Item::new(id, p, now, have));
         }
         d.downloaded.append(&mut again);
         // keep the newest items of this feed
@@ -1470,6 +1509,15 @@ impl Rss {
             .iter()
             .map(|f| (f.id.clone(), f.url.clone()))
             .collect()
+    }
+}
+
+/// A feed longer than what is kept: only its newest are looked at (those without a date in the
+/// feed's own order), or the rest would come back as new on every refresh.
+fn newest(feed: &mut ParsedFeed, max: usize, now: u64) {
+    if feed.items.len() > max {
+        feed.items.sort_by_key(|p| std::cmp::Reverse(p.pub_unix.unwrap_or(now)));
+        feed.items.truncate(max);
     }
 }
 
@@ -1758,6 +1806,11 @@ impl crate::Services {
         self.state.rss.add_feed(url, name)
     }
 
+    /// What a feed that is not in the list has now. Added after this, it begins with the same items.
+    pub async fn rss_look(&self, url: &str) -> anyhow::Result<Vec<RssItem>> {
+        self.state.rss.look(&self.state.http(), url).await
+    }
+
     pub fn rss_remove_feed(&self, id: &str) -> anyhow::Result<()> {
         self.state.rss.remove_feed(id)
     }
@@ -1848,7 +1901,6 @@ mod large_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::feed::ParsedItem;
 
     fn item(title: &str, link: &str, guid: &str, date: Option<u64>) -> ParsedItem {
         ParsedItem {
@@ -2485,6 +2537,60 @@ mod tests {
                 .iter()
                 .any(|i| i.link == "http://127.0.0.1/b.torrent" && i.size == Some(5))
         );
+    }
+
+    /// A rule made from a look downloads what the look showed, whatever the server says a moment
+    /// later, and nothing of a look is kept without the feed.
+    #[tokio::test]
+    async fn a_feed_that_was_looked_at_begins_with_what_was_shown() {
+        use crate::testserver::{Reply, serve};
+        let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let n = asked.clone();
+        let srv = serve(move |_| {
+            let last = 24 + n.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            // Half of them without a date; one twice.
+            let one = |e: usize| {
+                let date = if e.is_multiple_of(2) { "<pubDate>Mon, 07 Dec 2026 10:00:00 GMT</pubDate>" } else { "" };
+                format!("<item><title>[Grp] Open Show - {e:02} [1080p]</title><link>magnet:?xt=urn:btih:{e:040x}</link>{date}</item>")
+            };
+            let items: String = (1..=last).chain([1]).map(one).collect();
+            Reply::ok(&format!("<rss><channel><title>Jackett</title>{items}<item><title>Other - 01</title><link>magnet:?xt=urn:btih:{:040x}</link></item></channel></rss>", 999))
+        })
+        .await;
+        let dir = tempfile::tempdir().unwrap();
+        let rss = Rss::load(dir.path());
+        let http = reqwest::Client::builder().no_proxy().build().unwrap();
+        let url = format!("{srv}/api?t=search&q=Open+Show");
+        // One of them was downloaded before, from another feed.
+        rss.mark_downloaded("elsewhere", Some(&format!("{:040x}", 3)));
+        let shown = rss.look(&http, &url).await.unwrap();
+        assert_eq!(shown.len(), 25);
+        assert_eq!(shown.iter().filter(|i| i.downloaded).map(|i| i.title.as_str()).collect::<Vec<_>>(), ["[Grp] Open Show - 03 [1080p]"]);
+        assert!(rss.feeds().is_empty() && rss.items(None).is_empty());
+
+        // The page's own count, over what the look gave.
+        let r = crate::release::parse("[Grp] Open Show - 05 [1080p]");
+        let made = r.rule(&r.name, &r.usual_marks(&[]), r.starts()[0]);
+        let list: Vec<PreviewItem> = shown
+            .iter()
+            .map(|i| PreviewItem { id: &i.id, feed_id: &i.feed_id, title: &i.title, when: i.pub_unix.unwrap() })
+            .collect();
+        let fits = rule_preview(&made, &rss.options(), &list).unwrap();
+        let promised: Vec<&str> =
+            fits.iter().rev().filter_map(|id| shown.iter().find(|i| i.id == *id && !i.downloaded)).map(|i| i.title.as_str()).collect();
+        assert_eq!(promised.len(), 23);
+
+        let id = rss.add_feed(&url, None).unwrap();
+        rss.set_rules(vec![Rule { feeds: vec![id.clone()], ..made }]).unwrap();
+        let planned: Vec<String> = rss.plan(now_unix()).into_iter().map(|p| p.title).collect();
+        assert_eq!(planned, promised);
+        assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 1);
+        // The next check brings what is new since.
+        assert_eq!(rss.refresh_feed(&http, &id, false).await.unwrap(), 1);
+        // A look at another address is not this one's.
+        rss.look(&http, &format!("{srv}/other")).await.unwrap();
+        let id = rss.add_feed(&format!("{srv}/third"), None).unwrap();
+        assert!(rss.items(Some(&id)).is_empty());
     }
 
     #[tokio::test]

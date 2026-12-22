@@ -55,3 +55,59 @@ fn a_rule_without_a_name_is_not_kept(cx: &mut TestAppContext) {
     until(&mut w, "the rule is kept", |w| rules(w).len() == before + 1);
     assert_eq!(rules(&mut w)[before].must_contain, "\"Paper Boats\" 1080p");
 }
+
+/// The page of a search result: the words of its articles that fit, newest first.
+fn fitting(w: &mut Win) -> usize {
+    ["rr-fit-0", "rr-fit-1", "rr-fit-2", "rr-fit-3", "rr-fit-4", "rr-fit-5"].into_iter().filter(|id| w.drawn(id)).count()
+}
+
+/// «Качать новые серии» of a search result: what fits is counted over what the new feed has, not
+/// over what the search for one episode found, and exactly that is there once the rule is kept.
+#[gpui_kit::test]
+fn the_page_of_a_search_result_counts_what_its_feed_has(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    w.update_model(|m, cx| {
+        m.rss_start = Some("found".into());
+        m.open_rss(true, cx);
+    });
+    until(&mut w, "the page", |w| w.drawn("rr-looking"));
+    assert_eq!(fitting(&mut w), 0);
+    // Before the source has answered nobody can say what the button does.
+    let before = rules(&mut w).len();
+    w.click_at("rr-save");
+    w.keys("ctrl-enter");
+    w.frames(3);
+    assert_eq!(rules(&mut w).len(), before);
+    until(&mut w, "what the feed has", |w| w.drawn("rr-fit-0"));
+    assert!(!w.drawn("rr-looking"));
+    assert_eq!(fitting(&mut w), 1, "from this episode on, in this size");
+    // «С начала сезона».
+    w.click_at("rl-from-sel");
+    w.frames(2);
+    w.click_at("rl-from-opt-2");
+    until(&mut w, "the whole season", |w| fitting(w) == 4);
+    w.click_at("rr-save");
+    until(&mut w, "the rule is kept", |w| rules(w).len() == before + 1);
+    let rule = rules(&mut w).pop().unwrap();
+    let b = w.read(|m| m.backend());
+    assert_eq!(futures::executor::block_on(b.rss_test_rule(rule)).unwrap().len(), 4);
+}
+
+/// Its source is silent: that is said, nothing can be kept, and it can be asked again.
+#[gpui_kit::test]
+fn a_silent_source_makes_no_rule(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    w.update_model(|m, cx| {
+        m.rss_start = Some("unanswered".into());
+        m.open_rss(true, cx);
+    });
+    until(&mut w, "it is silent", |w| w.drawn("rr-silent"));
+    let before = rules(&mut w).len();
+    w.click_at("rr-save");
+    w.frames(3);
+    assert_eq!(rules(&mut w).len(), before);
+    w.click_at("rr-look");
+    w.frames(2);
+    assert!(w.drawn("rr-looking") && !w.drawn("rr-silent"));
+    until(&mut w, "it is silent again", |w| w.drawn("rr-silent"));
+}
