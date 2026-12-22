@@ -184,69 +184,98 @@ def candle(t):
         spark(t, 424, 392, 128, 34, parent=root, dur=40)
 
 
-@trophy("streak_30", fit=(0.96, (256, 268)))
+@trophy("streak_30", fit=(0.96, (256, 268)), acts=True)
 def torch(t):
-    """Tossed end over end and caught again, the fire streaming after it."""
-    up, down = 30, 84
-    turn = keyed((0, 0), (22, 21), (up, 12, "lin"), (down, -346), (down + 10, -378), (down + 24, -351), (down + 38, -364), (down + 52, -360), (END, -360))
-    hang = (lambda f: clamp((f - up) / (down - up)))
-    high = (lambda f: 34 * during(f, 8, up + 6, 10) - 4 * 26 * hang(f) * (1 - hang(f)) + 13 * settle(f, down + 4, 1, 28, 0.06) * smooth((f - down) / 6) * calm(f))
-    root = t.null("root", pivot=(256, 262), r=B(lambda f: 20 + turn(f) + 2 * math.sin(TAU * f / 60) * calm(f, 24), 2), d=B(lambda f: (-10 * during(f, 8, up + 8, 12), high(f)), 2),
-                  s=B(lambda f: (100 - 9 * during(f, up - 6, down + 6, 14),) * 2, 3))
-    speed = (lambda f: turn(min(f + 2, END)) - turn(max(f - 2, 0)))        # degrees in four frames
-    drag = (lambda f: clamp(-speed(max(f - 1, 0)) * 3.1, -90, 90))
-    tall = keyed((0, 1), (20, 0.84), (up + 8, 0.9), (down - 8, 0.8), (down + 6, 0.70, "out"), (down + 20, 0.97), (down + 34, 0.92), (down + 48, 1.02), (down + 60, 1), (END, 1))
-    one = (lambda f: 1 + 0.10 * during(f, down + 8, down + 30, 8))
+    """A torch comes whirling out of the distance with an ember in its bowl; it is caught, and the swing has fanned
+    the ember into a blaze."""
+    TILT, caught = 20, 44
+    turn = add(come(t, (0, -440, "go"), (caught, 17), (caught + 14, -8), (caught + 28, 3.5), (caught + 44, 0), (END, 0)), t.live(sway(2.6, 1, 0.12)))
+    yaw = add(come(t, (0, -14), (caught, 14), (caught + 26, 0), (END, 0)), t.live(sway(15)))
+    size = come(t, (0, 0.0, "out"), (10, 0.34, "soft"), (caught, 0.97), (caught + 12, 1), (END, 1))
+    x = come(t, (0, -120), (6, -118), (caught - 4, 12), (caught + 14, -4), (caught + 30, 0), (END, 0))
+    y = add(come(t, (0, 60, "out"), (22, -34), (caught + 2, 16), (caught + 18, -6), (caught + 34, 0), (END, 0)), t.live(sway(5)))
+    step = Glide([*range(0, caught + 1, 6), 52, 62, 74, 90, 108, 126, 144, 162], yaw, caught) if t.enters else swing()
+    s = Turned(yaw, foot=474, step=step)
+    root = pose(t, "torch", None, (256, 262), d=lambda f: (x(f), y(f)), r=lambda f: TILT + turn(f), k=size, step=2 if t.enters else 9)
+    drag = (lambda f: clamp(-(turn(min(f + 1, END)) - turn(max(f - 3, 0))) * 2.2, -66, 66))
+    burn = come(t, (0, 0.5), (caught - 8, 0.56), (caught + 2, 0.6, "go"), (caught + 18, 1.09), (caught + 32, 0.94), (caught + 48, 1), (END, 1))
+    breath = t.live(lambda f: 0.03 * math.sin(TAU * 2 * f / END))
+    prof = [(78, 200, 0), (74, 226), (50, 252), (34, 266, 0)]
+    r = radius(prof)
 
-    def off(f):
-        """Where the fire is on the canvas at frame f: the sparks it sheds stay there."""
-        a = math.radians(20 + turn(f))
-        return 256 + 150 * math.sin(a), 262 + high(f) - 150 * math.cos(a)
-    for i in range(14):
-        t0 = up + 2 + i * 4
-        x, y = off(t0)
-        k = 0.5 + 0.5 * ((i * 7) % 5) / 4
-        mote(t, [(x, y), (x + (256 - x) * 0.10 + 8 * math.sin(i), y + 10), (x + (256 - x) * 0.16, y + 34 + 14 * k)], t0, t0 + 34, 5 + 5 * k, ("#ffd23f", "#ff8a1e", "#ff5a1e")[i % 3])
-    f = t.layer("flame", root)
-    e = ell(256, 196, 78, 17)
-    f.stroke(e, SILVER.dark, 16)
-    f.fill(e, lin((178, 190), (334, 204), "#5a1c06", "#c4570f", "#ffb13a", "#8a3208"))
-    blaze(f, 292, 203, 86, 126, tall, one, lambda f: 20 + 0.8 * drag(f), seed=0.5)
-    blaze(f, 241, 209, 135, 174, tall, one, lambda f: -34 + drag(f), seed=0.3, cycles=4)
-    l = t.layer("torch", root)
-    body_ = lathe(256, [(30, 258, 0), (27, 330), (20, 420), (14, 468, 0)], 0.3, top=False)
-    l.stroke(body_, SILVER.dark, 16)
-    l.fill(body_, lin((226, 250), (286, 262), *round_bands(SILVER)))
+    if t.enters:
+        # What it sheds on the way stays where it was shed.
+        for i in range(9):
+            b = 8 + i * 4
+            a = math.radians(TILT + turn(b))
+            x0, y0 = 256 + x(b) + 120 * size(b) * math.sin(a), 262 + y(b) - 120 * size(b) * math.cos(a)
+            k = 0.5 + 0.5 * ((i * 7) % 5) / 4
+            mote(t, [(x0, y0), (x0 + 6 * math.sin(i), y0 + 8), (x0 + 9 * math.sin(i), y0 + 30 + 14 * k)], b, b + 32, 4 + 5 * k, ("#ffd23f", "#ff8a1e", "#ff5a1e")[i % 3])
+    if t.enters:
+        burst(t, root, (238, 130), 7, caught + 6, lambda g, i: g.fill(ell(0, 0, 5 + i % 3), SPARKS[i % 3]), power=140, spread_=160, dur=38, fall=0.1, stagger=0.8, seed=4, turn=0)
+    warm = t.layer("halo", root, pivot=(250, 205), s=B(lambda f: (100 * burn(f) * (1 + breath(f)),) * 2, 4))
+    glow(warm, (226, 124), 150, "#ff9a2a", 0.45)
+    l = t.layer("handle", root)
+    grip = [(29, 262, 0), (27, 330), (20, 420), (15, 466, 0)]
+    s.metal(l, grip, SILVER, up=0.05, down=0.35)
+    g_at = radius(grip)
     for i in range(6):
-        y = 312 + i * 22
-        w = 27 - i * 2.2
-        l.stroke(spline((256 - w, y + 8), (256, y + 4), (256 + w, y - 10), closed=False), "#2f55c4", 12)
-        l.stroke(spline((256 - w, y + 5), (256, y + 1), (256 + w, y - 13), closed=False), "#86b4ff", 3.4, o=90)
-    l.stroke(body_, lin((226, 250), (286, 470), *SILVER.line), 8)
-    knob = ell(256, 474, 21, 15)
-    l.stroke(knob, SILVER.dark, 15)
-    body(l, knob, SILVER, w=5, edge=3)
-    bowl_ = join(arc(256, 196, 78, 17, 180, 0, 6), spline((334, 196, 0), (330, 222), (308, 250), (290, 268, 0), closed=False),
-                 arc(256, 268, 34, 7, 0, 180, 4), spline((222, 268, 0), (204, 250), (182, 222), (178, 196, 0), closed=False))
-    l.stroke(bowl_, SILVER.dark, 16)
-    l.fill(bowl_, lin((178, 190), (334, 210), *round_bands(SILVER)))
-    l.fill(bowl_, lin((256, 190), (256, 276), (0, "#ffb347", 0.35), (0.5, "#ffffff", 0), (1, "#27324c", 0.5)))
-    mouth_ = arc(256, 196, 78, 17, 0, 180, 6)
-    l.stroke(mouth_, SILVER.dark, 23)
-    l.stroke(mouth_, lin((178, 196), (334, 200), *SILVER.fill), 10)
-    l.stroke(mouth_.move(0, -2), "#ffffff", 3, o=90)
-    for s in (-1, 1):
+        # A silk cord of three strands: as the torch turns, its windings climb.
+        def cord(q, i=i, dy=0.0):
+            pts = []
+            for j in range(5):
+                v = lerp(-90, 90, j / 4)
+                yy = 310 + 24 * i - 24 * (v - yaw(q)) / 180
+                pts.append((CX + (g_at(yy) + 0.5) * sin(v), yy + g_at(yy) * (cos(v) - 1) * sin(PITCH) + 6 + dy))
+            return spline(*pts, closed=False)
+        l.stroke(s.morph(cord), "#1f3f9e", 15)
+        l.stroke(s.morph(cord), "#3f6be0", 8.5)
+        l.stroke(s.morph(lambda q, c=cord: c(q, dy=-2.4)), "#a9c8ff", 2.6, o=90)
+    knob = ell(256, 474, 23, 19)
+    l.paint(knob, (SILVER.dark, 100, 15), rad((248, 466), 40, "#ffffff", SILVER.fill[4], SILVER.fill[5], SILVER.lo))
+    for yy, rr in ((270, 33),):
+        s.metal(l, [(rr, yy, 0), (rr + 2, yy + 11, 0)], GOLD, up=0, down=0.2, strips=False)
+        l.paint(s.ring(rr, yy), GOLD.fill[1], (GOLD.line[1], 100, 4))
+    f = t.layer("bowl", root)
+    sh = s.metal(f, prof, SILVER, up=0.1, down=0.5, deep=True)
+    f.fill(sh, lin((CX, 200), (CX, 280), (0, "#ffb347", 0.4), (0.4, "#ffffff", 0), (1, "#27324c", 0.4)))
+    s.bowl(f, 200, 78, SILVER, "#a8480c", 12)
+    f.fill(s.morph(lambda q: ell(CX, 205, 54, 9)), rad((CX, 206), 56, "#fff0a0", "#ff9a1e", ("#e23a12")))
+    fire = t.layer("flame", root)
+    beats = [*range(0, 78, 4), *range(80, END, 9), END] if t.enters else 9
+    tall = (lambda q: burn(q) * (1 + breath(q)))
+    girth = (lambda q: 0.72 + 0.28 * burn(q))
+
+    def stands(rr, az):
+        return lambda q: (rr * sin(az + yaw(q)), rr * cos(az + yaw(q)) * sin(PITCH))
+    blaze(fire, 256, 212, 86, 132, tall, girth, lambda q: 16 - 0.7 * turn(q) * (q > caught) + 0.8 * drag(q), stands(44, 112), seed=0.5, cycles=2, step=beats)
+    blaze(fire, 256, 212, 135, 178, tall, girth, lambda q: -34 - 0.9 * turn(q) * (q > caught) + drag(q), stands(17, -62), seed=0.3, cycles=2, step=beats)
+
+    b = t.layer("wings", root)
+    s.lip(b, 200, 78, SILVER, 12)
+    # A wing on either side of the bowl, a little to the front, so that one of them is always nearer.
+    for side in (-1, 1):
         for i in range(3):
-            feather = leaf(256 + s*42, 244-i*10, s*(55+i*10), 98-18*i, 25)
-            body(l, feather, SILVER, w=6, edge=4)
-    jewel(l, 256, 239, 27, "#1764df", SILVER)
-    star_ = star(256, 238, 21, 10, 5, round_out=2)
-    l.stroke(star_, GOLD.dark, 9)
-    l.fill(star_, lin((240, 222), (272, 254), *GOLD.fill[:6]))
-    shine(l, body_, body_.bbox(), 104, 146, 0.8)
-    burst(t, root, (256, 150), 9, down + 8, lambda g, i: g.fill(ell(0, 0, 5 + i % 3), ("#ffd23f", "#ff8a1e", "#fff3b8")[i % 3]), power=130, spread_=170, dur=40, fall=0.1, stagger=0.7, seed=4, turn=0)
-    spark(t, 196, 216, 0, 34, parent=root, dur=24)
-    spark(t, 300, 226, 122, 40, parent=root)
+            feather = leaf(36, 252 - i * 11, 54 + i * 11, 124 - 25 * i, 32 - 2 * i)
+
+            def laid(p, side=side):
+                return s.morph(lambda q: p.map(lambda u, v: s.at(q, u, v - 0.1 * u, 74 * side)[:2]))
+            x0, y0, x1, y1 = laid(feather).bbox()
+            e = [(x0, y1), (x1, y0)] if side > 0 else [(x1, y1), (x0, y0)]
+            b.paint(laid(feather), (SILVER.dark, 100, 14), lin(*e, SILVER.fill[5], SILVER.fill[2], "#ffffff", SILVER.fill[4], SILVER.fill[0]), ("#ffffff", 70, 2.4))
+            root_, tip = feather.pts[0][:2], feather.pts[1][:2]
+            rib = poly((lerp(root_[0], tip[0], 0.3), lerp(root_[1], tip[1], 0.3)), (lerp(root_[0], tip[0], 0.84), lerp(root_[1], tip[1], 0.84)), closed=False)
+            b.stroke(laid(rib), SILVER.line[1], 3.4, o=80)
+    q = s.spot(b, r(246) + 3, 246, 0)
+    jewel(q, CX, 246, 27, "#1764df", SILVER)
+    st = star(CX, 245, 21, 10, 5, round_out=2)
+    q.paint(st, (GOLD.dark, 100, 9), lin((CX - 16, 229), (CX + 16, 261), *GOLD.fill[:6]))
+    if t.enters:
+        q.fill(st, "#ffffff", o=K((0, 0), (caught + 8, 0, "out"), (caught + 15, 90), (caught + 36, 0), (END, 0)))
+        spark(t, 160, 232, 112, 34, parent=root, dur=40)
+    else:
+        spark(t, 160, 232, 24, 34, parent=root, dur=40)
+        spark(t, 270, 226, 110, 36, parent=root, dur=40)
 
 
 @trophy("streak_100", fit=(0.95, (256, 490)))
