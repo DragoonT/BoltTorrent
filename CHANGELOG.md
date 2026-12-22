@@ -11,316 +11,136 @@ items into the signed update file. -->
 
 ## Next
 
-### New
+### Updates
 
-- Free up space: click the free space in the status bar to see your disks and what you have finished on
-  them, biggest first or longest without uploads. Tick what you no longer need: you see at once how much that
-  frees and whether your downloads will fit. If another disk of yours has the room, “Move to E:…” takes them there, and
-  they seed on. Downloads that stopped for lack of space go on once there is enough.
-- The search in Settings and Ctrl+P understand what you want, not only what a setting is called: “at night”, “don't seed”,
-  “bigger text”, “port closed”. The best match comes first, the words may stand in any order, and one it does not know
-  does not get in the way: “where to save movies” finds the download folder. One wrong letter is forgiven, and a word
-  typed in the other keyboard layout is still found.
-- Settings → Network says whether others connect to you, by counting those who did; no outside service is asked. When nobody
-  does, it tells which port to open on the router and for which address, or asks the router for you.
-- “Don't seed” in Settings → Queue and seeding stops a download as soon as it is finished.
-- Notifications can come without a sound: Settings → Notifications → “With a sound”.
-- Classic: when several filters are on (a state, a category, a tag, a tracker, the search), a line over the table
-  names them and says how many torrents are left. Click one to remove it, or “Reset” to remove them all.
-- Classic: type the first letters of a name over the table to go to that torrent. Page Up and Page Down move by a
-  page, and with Shift they select it. Shift+Del asks whether to remove the torrent with its files. Alt or F10 goes to
-  the menu bar, and the arrows walk along it.
-- Drag a download to its place in the queue, in Tablo and in Classic. A line shows where it lands, several
-  picked ones go together, and the list scrolls when you reach its edge. Alt+↑ and Alt+↓ move all the picked ones.
-  Every waiting download says its place, such as “2nd in line”. When the list is in another order, it says so and
-  offers to show the queue.
-- Pick several torrents in Tablo, and the panel on the right speaks of all of them: how much is left, the speeds,
-  what they have in common, and buttons that act on every one.
-- Why is it slow? The details of a download that is slow or stands now say the reason in one sentence: its place in the
-  queue, a speed limit and whose it is, no seeds, silent trackers, a full or slow disk, nobody able to connect to you. Where something
-  helps, its button is right there. When nothing is wrong, there is no line.
+- Every new version has a window of its own: a cover, the main things with pictures and short films, and below them all
+  the changes and what came in the versions you skipped.
+- When a new version is ready, an “Update” button lights up in the title bar. A click opens what's new and restarts
+  nothing by itself. The pop-up notes about versions are gone.
+- A new version installs by itself when it is not in your way: as you quit, as you start, or while the window is
+  hidden. BoltTorrent opens where it was.
+- On a Mac BoltTorrent now updates itself as it does on Windows. If a new version does not start, the previous one
+  comes back.
+- On a Mac, BoltTorrent opened from the disk image or from Downloads moves itself to Applications if you agree.
+
+### Adding and sharing
+
+- The add dialog says less at once: the torrent's name and size, the folder, one line with the other options, and the
+  files. Enter starts the download. A long file name keeps its end, so the episode number stays in sight.
+- Several torrents are added in one window. Files dropped together, pasted links and anything that comes while it is
+  open stand in one list with one folder and one “Download” button, which does not wait for the links to be looked up.
+- The folder opens a menu of your last ten folders and the folders of your categories, with the free space on each
+  drive. A category's folder files the download there too.
+- Before the download starts, the add dialog says how much space the ticked files lack, whether the drive is connected
+  and whether the folder can be written to.
+- A season is ticked with one click: when a torrent has many files, its folders start closed. Ctrl+F finds files by a
+  part of the name, *.mkv or /regex/, and “Only these” ticks what it found.
+- A torrent that is already in the list is shown there, and its new trackers are added to it with one button.
+- Share a folder or a file with a friend by link: drop it on the window or press “Share a folder or file…” (it was
+  “Create .torrent”), then Enter, and copy the link. The form for a tracker is next to it.
+- A link to a web page no longer passes for a torrent: the add dialog says what it is and opens the page.
+
+### Search and RSS
+
 - Search works from the first minute. With no source of your own it looks in the Internet Archive for old films,
-  music, books and programs. Python and Jackett are not needed for that. Once you add a source of your own, the
-  Archive steps back.
-- Search says what you already have. Such a result reads “In the list” or “Downloading · 42 %”, and pressing it shows
-  the torrent.
-- “Download new episodes”: press it on an episode in RSS and the next ones will download by themselves. The title is
-  taken apart for you: the series, which episode to start from, the quality. What fits now is shown beside it, and
-  there is no mask to write.
-- “Download new episodes” on a search result does the same: from a feed that has the series, or from the search itself
-  when Jackett or Prowlarr found it.
-- A torrent removed from the list by mistake comes back: press Bring back in the note or Ctrl+Z within ten
-  minutes. It returns to its place with its category, limits, queue position and counters, and its files are
-  not checked from the start. Several removed one after another come back together. A removal with the files
-  cannot be undone.
-- F1, or ? outside a text box, shows the keyboard shortcuts that work here and now: for the selected
-  torrent, the list and the window, on one screen. Any key closes it, and a shortcut you have just read
-  works at once.
-- The folder in the add dialog opens a menu of the last folders you used and the folders of your categories, with the
-  free space on each drive. Choosing a category's folder files the download there too. The list keeps ten folders and
-  can be cleared.
-- Several torrents are added in one window. Files dropped or picked together, links pasted together and anything that
-  comes while it is open stand in one list with their names and sizes. The folder and the “Download” button are for
-  all of them; open a line to pick its files.
-- Share a folder or a file with a friend by link. Open “Share a folder or file…” (it was “Create .torrent”; Ctrl+P finds
-  it by either name) or drop it on the window, press Enter, and copy the link: there is nothing else to fill in. The form for a tracker is next to it, and the window
-  opens on the one you used last.
-- Month in review, in Statistics: how much you sent and received in the month and how that compares with the month
-  before, the torrent that gave the most and how many full copies that makes, and the busiest day. Earlier months
-  are in the menu beside it. “Picture” draws the month as an image to copy or save. The torrent's name is on it
-  only if you tick it.
-- Report a problem without giving yourself away: the technical page of the log has “Copy for a report”. It copies the
-  version, your system and the last 200 lines ready for GitHub, without names of torrents, addresses and folders.
-- Every new version has a window of its own now: its cover, the main things with pictures and short films, then all
-  changes by subject and what came in the versions you skipped. Press a picture to see it larger. The button that
-  updates and restarts is there too, and shows how far the download is. The same window tells what your own version
-  brought, with the note after an update.
-- A button lights up in the title bar when there is a new version. A ring shows how much of it is downloaded, then
-  the button says Update. A press shows what's new and never restarts BoltTorrent by itself. When BoltTorrent cannot
-  update itself, the button says why and what to do. The notes that popped up for new versions are gone.
-- On a Mac BoltTorrent updates itself, as on Windows. A new version is downloaded and checked while you work, and goes in
-  when you quit, at the next start or when you press the button. BoltTorrent is away for about a second. If the new
-  version does not start, the old one comes back by itself. A copy on a Mac with Apple silicon that was made for Intel
-  is replaced by the native one.
-- On a Mac BoltTorrent started from the disk image or from Downloads can move itself into Applications: it starts from
-  there and puts the image away.
-- Check only the files you choose. Right-click a file or a folder in the Files tab and take “Check file”, or pick several
-  lines with Ctrl or Shift first. Only these files are read, so one film in a torrent of a terabyte takes seconds. A paused
-  torrent stays paused, a running one goes on meanwhile. The file's line then says whether it is whole or damaged, or which
-  neighbouring file the rest depends on. If a file is longer than it should be and the rest of it is whole, BoltTorrent
-  offers to cut off the extra bytes. “Mark as complete” offers the same check for the files that stop it and then goes on by
-  itself. The Web API has it as `torrents/recheckFiles`.
+  music, books and programs, without Python or Jackett.
+- “Where to search” is one window for every source: the Internet Archive, the sites you added, your Jackett or
+  Prowlarr. Each has a switch. It replaces the plugins window.
+- A slow source no longer holds back the others: results come as each one answers. A result you already have says so,
+  for example “In the list” or “Downloading · 42 %”.
+- “Download new episodes” on an episode in RSS or on a search result makes the next ones download by themselves. The
+  series, the first episode and the quality are filled in for you.
+- RSS rules read as words and have a switch each. While you change a rule, you see what fits it. A feed that moved keeps
+  its items and rules: “Change the address…” is in its menu.
+- Search and RSS work from the keyboard: arrows, Enter to download, Ctrl+Enter to download without questions. The add
+  dialog opens over them and gives them back.
 
-### Easier
+### The list
 
-- On a new install, deleting a torrent with its files sends them to the Recycle Bin, so they can be brought back. If you
-  already use BoltTorrent, nothing changes: the choice is in Settings → Downloads.
-- Awards have a card of their own in Statistics, right under the chart. The newest one stands large: its trophy arrives
-  with its scene the first time you see it, then lives calmly. Beside it are the earlier ones and the next ones, which
-  fill with colour as you get closer and say what is left: “1 day to go”, “78 copies to go”. Point at a trophy to wake
-  it and read what it is for, click it to find it among all the awards.
-- Every award has a new trophy animation in two parts. When you earn an award or open it, its trophy arrives with a
-  short scene of its own; after that it stays calm and moves only a little for as long as you look at it. Point at a
-  trophy in the list and it comes alive too. Several trophies, such as the owl, the chest and the cake, are drawn anew.
-- The mini window can pause and resume everything and open the main window.
-- The tiles over the list answer at a glance: when the queue will be done, how much of it is here and what
-  happens then; what each of the last seven days brought (click for the statistics); and the upload over the
-  same time as the big chart.
-- In a low window the tiles fold into one line, so two more torrents fit in the list. Ctrl+H folds and unfolds
-  them by hand. In a wide window all of them share the room, not the chart alone.
-- With nothing selected, the column beside the list shows the latest finished downloads with their whole names,
-  then what happened. The rules of the queue are one line that leads to Settings.
-- In the tray menu “Quiet” is now “Quiet mode”, and “Pause all” and “Resume all” are gray when there is nothing
-  for them to do.
-- “Resume all” starts only what “Pause all” stopped, in the window, the tray and the mini window. A torrent you had
-  paused yourself stays paused, and a note offers to start it too.
-- The theme button is gone from the title bar: one careless click changed the whole look. The theme is in
-  Settings → Appearance and on Ctrl+Shift+T. Speed limits now show only in the title bar, beside a gauge and with
-  their numbers.
-- The status bar no longer repeats the tiles. When your downloads will not fit on the disk, the free space there
-  turns amber and says how much is missing, in Classic too.
-- Settings are easier to find your way in. “Queue and seeding” (it was “Connections”) says how much downloads and seeds at
-  once and when seeding stops; all about peers is in “Network”. “Remote access” (it was “Access”) stands next to Network and
-  Privacy. Moving from qBittorrent, the copy of your settings and a new “Reset settings” are together at the end of
-  General.
-- When something is wrong in Settings, the way out stands beside it. You can go back to a port another program had taken,
-  open the web interface to a phone and copy the address to type there, set the missing password, or go to the proxy that
-  turns other settings off. A folder on a drive that isn't connected and a program that is gone are told where you chose them.
-- The settings are written alike: “Remember folder” is a switch like the others, minutes and seconds say how many hours or
-  days they are, and the fine tuning in Advanced says who it is for.
-- The offer to bring torrents over from qBittorrent can be closed for good; it stays in Settings → General.
-- Classic: the percentage stands beside its bar and is easy to read in every theme. Finished torrents have paler bars,
-  and a torrent whose files are gone no longer says 100%.
-- Classic: “Compact” rows show 20 torrents where they showed 13. The table's header and the sidebar are lower too.
-- Classic: columns, row height, groups and the double click are in the View menu and in the right click on the table's
-  header, not behind a toolbar button. Quiet upload is the first line of the speed limits menu; a right click on the
-  toolbar brings its button back.
-- Classic: the Torrent menu has Rename (F2), Search DHT, Check first and Mark as complete. “Fit all the columns” in
-  the header's menu sets each width by what the column shows.
-- Classic: a narrow window keeps the time left and shows longer names. Numbers in a column stand exactly under each
-  other.
-- Classic: the sidebar reaches every tracker and folder, a long list opens with “12 more”. The speed graph has its
-  height and time written on it, and the speeds themselves stand once, in the status bar.
-- Classic: on the General tab a value stands right after its label, and the facts are in groups: the download, the
-  swarm, the folder and dates.
-- The bar in the list is one bar now, in rows and in the table. For a download it shows how much is here; for a finished
-  one, how much of it you gave back on the way to its limit or the next milestone. It no longer turns into a map of
-  pieces, which made a download at 22% look full. The map is in the details, and the milestone's mark (a sprout, a tree)
-  stands after the name.
-- A seeding torrent says how much it gave back and of how much: “sent 140 MB of 3.4 GB”. Without a limit it says how far
-  the next milestone is: “14.8 GB more to 50×”.
-- A row's buttons (pause, play, folder, menu) come under the pointer in the bar's place, so its percent and speed stay in
-  sight. In a list too narrow for a bar they stand where the speed is, as before.
-- A torrent in error has the whole width for its sentence and a “Fix” button that opens “What to fix”. The table names
-  the cause in its narrow column: “the disk is full” instead of the beginning of a sentence.
-- Rows keep their places while the pointer moves over the list or a menu is open. Sorted by speed they no longer swap
-  under your hand, and a torrent you pause stays put. The order catches up when the pointer leaves the list or rests for
-  ten seconds.
-- After you remove a torrent, the next one in the list is selected.
-- One row over the list instead of two, so one more torrent fits. The filters and the category stand on the left, the
-  order and the search in the list on the right, then Find torrents, RSS and Add. The order, its other way round and the
-  view (Rows or Table) are one menu. Its button names the order when it is not the usual one.
-- The bar for several picked torrents shows only the commands that apply to them, and “⋯” opens the torrent menu for all
-  of them. It is there when the panel on the right is not: with the panel open, the panel speaks of them.
-- In Tablo's list, type the beginning of a name to go to it. PageUp and PageDown move by a screen, with Shift they
-  select it. In both looks ↓ goes from the search box to the first torrent found.
-- When nothing in the list has the name you typed, a button looks for it with Find torrents.
-- The speed chart of a download shows the time before you opened its details too: the last half hour, day, week and
-  month. It opens on the shortest one with something in it, and there is no empty box any more.
-- The details in Tablo begin with what you open them for: how long a download still takes, how it goes, where it lies and
-  its files. The pieces and the technical facts come last. An error is said once, with how much room a full disk lacks.
-- In Tablo’s details ▷ always means “go on”, and the player has a clapperboard, as in the list. A finished torrent on
-  pause has ▷ too: it seeds on with one press.
-- Options of a torrent save by themselves: a choice at once, a box on Enter or when you leave it, and a tick says so. Esc
-  puts back what was there. Before, a category picked without “Save” was lost when you clicked another torrent. A category
-  that would move the files asks first and says where to. What does not apply to a torrent is not offered.
-- The Files page of a torrent begins with the files: one line over them ticks all of them or none, orders them and opens
-  the playlist. The box to find a file comes when there are 20 or more.
-- A peer in Tablo’s details takes two short lines: its program and speed, then its address and how much came from it. The
-  address is no longer cut. “Connected” and “All” are a switch. To ban a peer, right-click it: the icon for that is gone.
-- The Trackers page begins with whether they answer, with the button that asks them again beside it. Each tracker has a
-  sign of its state and says in plain words what is wrong. The box for new ones opens from “Add trackers…”.
-- The log of a torrent begins right under its switch: clearing it is a small icon at the end of that line.
-- In a narrow window the tabs of Tablo’s details stay words. The ones without room are under “More”, and Files comes second.
-- With Tablo’s right column hidden, the details that slide in over the list are the same as the column’s: the same order,
-  tabs and buttons. Before, they were a different page with its own layout.
-- The Speed tab of Classic shows the torrent you picked: what it received, or gave away after the download, over half an
-  hour, a day, a week or a month. The chart of all torrents is one click away, and the choice is kept.
-- A slow search source no longer holds back the others. Results appear as each one answers, and the window names those
-  it still waits for.
-- Search is calm: name, size and seeds stand out, and each row has one quiet button that speaks up under the pointer.
-  The exact filters are behind “Filters”, and the footer says who answered and who did not.
-- Search works from the keyboard: arrows walk the results, Enter downloads, Ctrl+Enter downloads without questions,
-  Shift+F10 or the right button opens a menu, Ctrl+F goes back to the box.
-- The add dialog opens over Search and RSS and gives them back: look at the files, change your mind, and the results
-  are still there.
-- The RSS window is for reading: feeds take one line each with the number of new items, and what you can do with a
-  feed is in its menu. Items look and work as in Search, with a filter by name.
-- An item of a feed remembers which torrent it became, whatever that torrent is called. It reads “Downloading · 42 %” or
-  “In the list” after a restart too, whether you added it or a rule did.
-- A feed that moved or got a new key no longer has to be added again: “Change the address…” keeps its items and rules.
-- RSS rules read as words: each says what it takes and when it last did, and has a switch. A rule opens on a page of
-  its own, where you see what fits while you write and how many downloads saving will start.
-- “Where to search” is one window for every source: the Internet Archive, the sites you added and your Jackett or
-  Prowlarr, each with a switch and explained in plain words. It replaces the plugins window.
-- Tooltips are quicker to read in a row: only the first one waits, the next button answers at once. After
-  you press a button its tooltip stays away until the pointer leaves, and tooltips stand a little lower,
-  clear of the button.
-- Windows and menus open and close cleaner: the list no longer shows through their words on the way.
-- Notes at the bottom of the window take less room: the same news again joins the note that is already there
-  ("Torrents added: 5"), at most three stand at once, and an error is red at a glance. The time of a note
-  stops while the pointer is over it and while the window is hidden, an error stays until you close it, and
-  Esc or a pull to the side closes one.
-- The question before a removal is short and stays still: it names the torrents with their sizes, ticking
-  the box moves nothing, and only a deletion that cannot be undone is red. Enter removes from the list but
-  never deletes files for good: that takes a press of the button, which says how much goes.
-- The lock screen tells when Caps Lock is on.
-- "Category, tags, limits" is lighter: it shows the category and the tags, and the limits on one line that
-  opens with a click. Tags are chips: give one to all the chosen torrents or take it off all of them. The
-  boxes hold what is set now, and the dialog says what will change before you apply it.
-- The command palette (Ctrl+P) opens with a few likely commands instead of fifty: the ones you ran last,
-  those for the selected torrent and the common ones. The rest come as you type, the best answer first, in
-  English or Russian, also in the wrong keyboard layout or with a letter wrong. Its last line looks for your
-  words on the web.
-- The add dialog says how much space is missing before the download starts, counting only the ticked files. It also
-  says when the drive is not connected, when the folder cannot be written to, and when a category chose the folder.
-- “Remember folder” moved into that menu. When it is off, no folder is kept, the recent ones included.
-- The add dialog is calmer. The torrent's name and size are at the top, then the folder, one line with the other
-  options, and the files. The download's own folder is now the first line of the files and is renamed there like the
-  rest. The pencil shows under the pointer; F2 does the same from the keyboard.
-- When a torrent has many files, its folders start closed, so a season is ticked with one click. The magnifier above
-  the files (Ctrl+F) finds them as you type, by a part of the name, *.mkv or /regex/, and “Only these” ticks what it
-  found.
-- A torrent that is already in the list opens a dialog that says how far along it is and leads to it. When it brings
-  trackers the one in the list does not have, you can add them there with one button.
-- Links are looked up at the same time instead of one after another, and “Download” does not wait for them: each is
-  added once its files are found. Files and links have one window and one command, “Add torrent or link…”, and a link
-  pasted into the window opens at once.
-- A link to a web page is told from a link to a torrent. The add dialog looks at what the address gives before anything
-  can be downloaded, and when it is a page it says so and opens it, so you can copy the right link there.
-- “Create .torrent” shows how many files you chose and what they weigh, starts with Enter, and gives a magnet link
-  when the torrent is ready, unless it is private.
-- While you drag files over the window, it says how many torrents you are adding. This works over the open add dialog
-  too, and “Create .torrent” takes a folder dropped on it.
-- Statistics starts with what you look for: how much, on which days, and which torrents give the most. That list
-  follows the period you picked (today, 7 or 30 days), can go by category or tracker, and a click opens the torrent.
-- The hours of the week show when you usually exchange: one big night no longer pales all the others, and an hour
-  without traffic is gray. The ratio line starts from zero, so a small dip looks small.
-- The log opens on events by the day. Show only downloading, seeding or problems, or one torrent; click an
-  entry to open its torrent. What happened several times in a day is one line, and so is a tracker that failed
-  for several torrents. “Clear all” is no longer the loudest button there.
-- What to fix: only the first way out is a bright button, and “Hide” shows under the pointer.
-- The list of a qBittorrent on another computer looks like your own: the state's icon stands before the name, and
-  what is not there is empty instead of a dash. A wrong password says where the right one is set.
-- An update hardly interrupts: the new files are unpacked and checked while BoltTorrent is still open, and it closes only to
-  let them in. If there is no room or something is wrong with the files, it stays open and says so. A version that was
-  downloaded before you switched the computer off goes in at the next start, before the window opens.
-- Settings → General → Updates says in one sentence how it stands with a new version and has the one button that
-  helps. Show opens what is new in it, and in the version you have.
-- Check for updates answers where you pressed it and no longer takes you to Settings. Once there is a new version,
-  the menu and the command palette say Update to 2.7.0…, and What's new in BoltTorrent opens the changes of the
-  version you have.
-- BoltTorrent does not restart for an update while something is open in its window: a torrent being added, Settings,
-  what a search found, words in the filter. After an update it opens where it was, on Statistics too.
+- Why is it slow? The details of a slow or waiting download name the reason in one sentence: its place in the queue, a
+  speed limit, no seeds, silent trackers, a full or slow disk, nobody able to connect to you. Where something helps,
+  its button is there. A torrent in error has a “Fix” button in its row.
+- Drag a download to its place in the queue, or move it with Alt+↑ and Alt+↓. Several picked ones move together, and
+  every waiting download says its place, such as “2nd in line”.
+- “Resume all” starts only what “Pause all” stopped. A torrent you had paused yourself before that waits on.
+- A torrent removed by mistake can be brought back within ten minutes: “Bring back” in the note or Ctrl+Z. It keeps its
+  category, limits and place, and is not checked again. A removal with the files cannot be undone.
+- Pick several torrents in Tablo, and the panel on the right speaks of all of them and acts on all of them.
+- One bar shows how much is downloaded and, after that, how much you gave back on the way to the limit or the next
+  milestone. The words under the name say the same: “sent 140 MB of 3.4 GB”.
+- Rows keep their places while the pointer moves over the list, also when it is sorted by speed.
+- Type the beginning of a name to go to that torrent. PageUp and PageDown move by a screen and select with Shift. When
+  nothing in the list has the name, a button in Tablo looks for it on the web.
+- One line over Tablo's list instead of two: filters on the left; order, search, RSS and “Add” on the right.
+
+### Details
+
+- Tablo's details begin with what you open them for: the time left, the speed, the folder and the files. Pieces and
+  technical facts come last. In a narrow window the tabs stay words.
+- Options save by themselves: a choice at once, a box on Enter or when you leave it. Esc puts back what was there. If a
+  new category would move the files, BoltTorrent asks first.
+- Check only the files you choose: “Check file” is in the menu of the Files tab, and Ctrl or Shift pick several. One film
+  of a huge torrent is checked quickly, and a paused torrent stays paused. BoltTorrent offers to cut off what is extra at
+  the end of a file. The Web API has it as `torrents/recheckFiles`.
+- The speed chart covers the time before you opened it: the last half hour, day, week or month.
+- In Tablo a peer shows its program, its whole address and how much came from it, and the Trackers page begins with
+  whether they answer.
+
+### Classic
+
+- The percentage stands beside its bar and is easy to read in every theme. “Compact” fits 20 torrents where 13 stood.
+- A line over the table names the filters that are on and removes each with a click.
+- The View menu holds the columns, row height, groups and the double click. “Fit all the columns” is in the header's
+  right-click menu.
+- The Speed tab shows the torrent you picked, over half an hour, a day, a week or a month.
+- Downloads can be dragged in the queue, and rows stand still under the pointer, as in Tablo.
+- Alt or F10 opens the menu bar for the arrows, F2 renames, and Shift+Del asks whether to remove the torrent with its
+  files.
+
+### The window and Settings
+
+- Free up space: click the free space at the bottom to see what you have downloaded, biggest first or longest without
+  uploads. Tick what is in the way and you see how much it frees; delete it or move it to another disk.
+- The tiles answer at a glance when the queue will be done, how the upload goes and what each of the last seven days
+  brought. In a low window they fold into one line, and Ctrl+H does it by hand.
+- The search in Settings and Ctrl+P understand “at night”, “don't seed” or “port closed”, forgive a wrong letter and
+  find a word typed in the other keyboard layout.
+- Settings → Network says whether others connect to you. If nobody does, it tells which port to open on the router, or
+  asks the router for you.
+- Settings have clearer places: “Queue and seeding”, “Remote access”, all about peers in “Network”. When something is
+  wrong, the button that helps stands beside it. New there: “Don't seed” and notifications without a sound.
+- F1 or ? shows the keyboard shortcuts that work where you are.
+- Notes at the bottom join into one (“Torrents added: 5”), wait while the pointer is over them and close with Esc.
+- In Statistics the awards stand right under the chart. The new trophies come alive, the latest one is large, and the
+  next ones show how much is left: the less it is, the more colour a trophy has.
+- Statistics begin with how much, on which days and which torrents give the most. The month in review can be shared as
+  a picture, with the torrent's name on it only if you tick it.
+- The log is sorted by days and shows one kind of event or one torrent. “Copy for a report” copies it for GitHub
+  without names of torrents, addresses and folders.
+
+- On a new install, the files of deleted torrents go to the Recycle Bin. If you already use BoltTorrent, nothing
+  changes: the choice is in Settings → Downloads.
 
 ### Fixed
 
-- When another torrent uses the same files, “Delete with files” now says so and keeps them. It used to ask for a
-  different folder.
-- The mini window shows uploads too. With one list it counts both networks; it used to say that nothing was
-  going on while files were being sent.
-- The journal beside the list says “yesterday” instead of a time that read as today's.
-- “Move up in queue”, “Move down in queue” and Alt+↑ / Alt+↓ move a download by one place again. Once some downloads
-  had finished they left it where it was or sent it to the end of the queue.
-- Classic: the toolbar's right-click menu opens whole, hints no longer cover menus, and “Create torrent” names its
-  real shortcut, Ctrl+Shift+N.
-- Classic: with thousands of torrents the window no longer slows down as the pointer moves over the table. With larger
-  text the settings button stays inside the window.
-- Classic: at the first start in a small window the “Add torrent” button is no longer cut in half.
-- A long category or a dozen tags no longer push a torrent's name out of its row.
-- Searching for the same words again no longer opens a second equal tab.
-- A rule with no words can no longer be saved by accident for every feed: it would have downloaded everything.
-- A filter or a search that hides the selected torrent no longer leaves the right column empty for a second.
-- Enter in the add dialog starts the download. It used to do nothing, and the keyboard had to walk to “Download” with
-  Tab.
-- Enter presses the main button of a dialog also after you clicked a box in it. It used to tick the box once more. Space
-  is the key for boxes, and what is deleted for good still takes a press of the button.
-- When the files of a link are not found, the add dialog says why in your language, keeps the folder you chose, and
-  lets you edit the link or pick another file.
-- A long file name in the add dialog takes one line and keeps its end, so the episode number stays in sight.
-- When a .torrent can't be created, the reason is said in your language.
-- The list no longer shows through the area for dropped files.
-- The big figures of the Statistics window of its own are set as in the main window.
-- On a Mac the window of the disk image shows its picture with the arrow also when another BoltTorrent image is still
-  open.
-- macOS no longer asks about your folders and the local network again after each new version. The first start of this one
-  asks for the last time.
-- With “Delete with files” chosen for the share limit, a press on 1×, 2× or 3×, or on “General”, no longer deletes a
-  finished download at once. If it is past that limit already, you are asked first: which one or how many, and how
-  much. The same in “Category, tags, limits”.
-- Enter no longer presses “Delete” where the files could not be brought back. Press the button itself.
-- If the VPN drops while BoltTorrent is busy with a long command, seeding through it stops at once, not after that
-  command.
-- Classic: the menu of a torrent closes when that torrent leaves the list.
-- With thousands of torrents selected, the question before removing them opens at once.
-- Classic: a click on “#” sorts by the queue again. After another column it left the order of that column.
-- A .torrent or a link opened while the awards or the command palette is open shows its dialog on top. It opened
-  behind them, and Enter started the download unseen.
-- A torrent that was complete is never downloaded again unless you say so. When its files are not found, it stands and
-  says which folder it looked in, and nothing is created there. Checking the files no longer downloads the missing
-  ones: point the torrent at the folder the files are in, put them back and check again, or press “Download again”,
-  which asks once more. The same holds for torrents brought over from qBittorrent, also for those with only some files
-  chosen.
-- When a check finds other files under the names of a complete torrent, the torrent is paused and shows what was
-  found. A few damaged pieces are repaired as before.
-- Torrents added before 2.5.0 whose names were read wrongly find their files again. If the files lie under the
-  torrent's UTF-8 names, BoltTorrent takes those names at the next start and checks the files. Nothing on the disk is
-  renamed or moved. Unfinished files that 2.6.0 made under the wrong names stay where they are, and the torrent's log
-  says where, so you can delete them.
-- “Use existing folder…” accepts the folder the torrent already has when the files in it have other names than the
-  list shows.
-- Files that qBittorrent saved with “_” in place of letters it could not read are found under those names, both in
-  the import from qBittorrent and in torrents already in the list.
+- A torrent that was complete is no longer downloaded again unless you say so. When its files are not found, it stands,
+  says where it looked, and offers to point at the folder, check again or “Download again”.
+- Torrents added before 2.5.0 whose names were read wrongly find their files again at the next start. So do files that
+  qBittorrent saved with “_” in place of letters it could not read. Nothing on the disk is renamed.
+- “Use existing folder…” accepts the folder the torrent already has when the files in it have other names.
+- “Move up in queue” and “Move down in queue” move a download by one place again, also when some downloads have
+  finished.
+- “Delete with files” no longer asks for another folder when a second torrent uses the same files: it says so and
+  keeps them.
+- Enter no longer presses “Delete” where the files can't be brought back. And when a new share limit would at once take
+  torrents together with their files, BoltTorrent asks first.
+- If the VPN goes away, seeding through it stops at once, even while BoltTorrent is busy with a long command.
+- The Mac disk image shows its picture with the arrow and its icons again.
+- macOS no longer asks about folders and the local network again after every version. The first start of this one asks
+  for the last time.
+- The mini window shows uploads too. It can also pause everything and open the main window.
+- An RSS rule without words can no longer be saved by accident for every feed.
+- Classic no longer slows down with thousands of torrents as the pointer moves over the table.
 
 ## 2.6.0 — 2026-12-22
 
