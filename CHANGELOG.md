@@ -30,6 +30,8 @@ items into the signed update file. -->
   that would move the files asks first and says where to. What does not apply to a torrent is not offered.
 - The Files page of a torrent begins with the files: one line over them ticks all of them or none, orders them and opens
   the playlist. The box to find a file comes when there are 20 or more.
+- A peer in Tablo’s details takes two short lines: its program and speed, then its address and how much came from it. The
+  address is no longer cut. “Connected” and “All” are a switch. To ban a peer, right-click it: the icon for that is gone.
 
 ### Fixed
 

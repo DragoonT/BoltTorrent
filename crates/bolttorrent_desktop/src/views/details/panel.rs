@@ -1408,8 +1408,8 @@ impl DetailsView {
         self.room.is_some_and(|r| r < 270. * text_scale())
     }
 
-    /// The peers in the column's width: who (the client, the address under it), how much it
-    /// has, the speed both ways, and a ban.
+    /// The peers in the column's width: who (the client, the address under it), how much it has
+    /// and what comes from it, with all of it so far under that.
     fn panel_peers(
         &mut self,
         t: &Torrent,
@@ -1427,59 +1427,39 @@ impl DetailsView {
         let known = rows.len();
         let all = self.peers_all;
         let h = t.info_hash.clone();
-        let k = p.k;
         // A narrow column: the share is a number without its bar, so the peer keeps its room.
         let narrow = self.room.is_some_and(|r| r < 330. * text_scale());
-        // Narrower still, the address has the row's second line to itself and the bin's column
-        // goes (a right click bans too): "46…" said nothing of who it is.
-        let tight = self.tight();
+        let connected = l2(format!("Connected {live}"), format!("На связи {live}"));
+        // The rest are those the trackers told of: a switch, where there are any.
+        let whom: AnyElement = if known > live {
+            let mut seg = ui::seg(p);
+            for (id, label, to) in [
+                ("panel-peers-live", connected, false),
+                ("panel-peers-all", l2(format!("All {known}"), format!("Все {known}")), true),
+            ] {
+                seg = seg.child(
+                    ui::seg_button(id, &label, all == to, p)
+                        .debug_selector(move || id.to_owned())
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.peers_all = to;
+                            cx.notify();
+                        })),
+                );
+            }
+            seg.into_any_element()
+        } else {
+            div().text_color(p.text_2).child(connected).into_any_element()
+        };
         let head = div()
             .flex()
             .items_center()
+            .justify_between()
             .gap(px(8.))
-            .mb(px(8.))
-            .text_size(theme::fs(12.))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_color(p.text_3)
-                    .font_features(theme::tnum())
-                    .child(if tight {
-                        l2(format!("{live} of {known}"), format!("{live} из {known}"))
-                    } else if narrow {
-                        l2(
-                            format!("{live} of {known} connected"),
-                            format!("на связи {live} из {known}"),
-                        )
-                    } else {
-                        l2(
-                            format!("{live} connected · {known} known"),
-                            format!("на связи {live} · известно {known}"),
-                        )
-                    }),
-            )
-            .when(known > live, |d| {
-                d.child(
-                    div()
-                        .id("panel-peers-all")
-                        .flex_shrink_0()
-                        .text_color(k)
-                        .cursor_pointer()
-                        .key_stop()
-                        .hover(|s| s.underline())
-                        .child(if all {
-                            L("Connected only", "Только на связи")
-                        } else {
-                            L("Show all", "Показать всех")
-                        })
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.peers_all = !this.peers_all;
-                            cx.notify();
-                        })),
-                )
-            })
+            .mb(px(10.))
+            .min_h(px(28.))
+            .text_size(theme::fs(12.5))
+            .font_features(theme::tnum())
+            .child(whom)
             .child(
                 ib(
                     "panel-add-peers".into(),
@@ -1500,7 +1480,9 @@ impl DetailsView {
         };
         let shown = super::peers::sorted(rows, key, false, all);
         if shown.is_empty() {
-            let text = if matches!(t.state, StateName::Seeding | StateName::Downloading) {
+            let text = if t.state == StateName::Downloading {
+                L("Nobody is connected yet.", "Пока ни с кем нет связи.")
+            } else if t.state == StateName::Seeding {
                 L(
                     "No one has connected yet. The trackers share our address: peers come when someone starts downloading.",
                     "Пока никто не подключился. Трекеры раздают наш адрес: пиры приходят, когда кто-то начинает качать.",
@@ -1513,7 +1495,7 @@ impl DetailsView {
                 .child(ui::note(text, p).mt_0())
                 .into_any_element();
         }
-        let has_w = if narrow { 40. } else { 64. };
+        let has_w = if narrow { 40. } else { 34. * text_scale() + 5. + 24. };
         let th = |s: &str, w: Option<f32>| {
             div()
                 .when_some(w, |d, w| d.w(px(w)).flex_shrink_0().flex().justify_end())
@@ -1538,77 +1520,19 @@ impl DetailsView {
                         L("We send ↑", "Отдаём ↑")
                     },
                     Some(76.),
-                ))
-                .when(!tight, |d| d.child(div().w(px(24.)).flex_shrink_0())),
+                )),
         );
+        // Two lines: who, how much it has and how fast it is; under it where it is and how much
+        // came or went in all. The rest (the port, the host's name, the transport, the flags) is
+        // in the address's hint, and what can be done with it under a right click.
         let rows = self.peer_list(&shown, 46., window, cx, |i, x, cx| {
             let live = x.state == "live";
-            // TCP as is, uTP in its own spelling.
-            let kind = x
-                .conn_kind
-                .as_deref()
-                .map(|k| {
-                    if k.eq_ignore_ascii_case("utp") {
-                        "uTP".to_owned()
-                    } else {
-                        k.to_uppercase()
-                    }
-                })
-                .unwrap_or_default();
-            let mut second = div()
-                .flex()
-                .items_center()
-                .gap(px(4.))
-                .min_w_0()
-                .text_size(theme::fs(11.))
-                .text_color(p.text_3);
-            // The lock's place is kept on every line, so the addresses start in one column; the
-            // transport stays whole after an address cut short.
-            second = second.child(if x.encrypted {
-                theme::svg_icon("lock-keyhole", 12., p.green).into_any_element()
-            } else {
-                div().w(px(10.)).flex_shrink_0().into_any_element()
-            });
-            if let Some(c) = &x.country {
-                second = second.child(
-                    div()
-                        .id(SharedString::from(format!("panel-cc-{i}")))
-                        .flex_shrink_0()
-                        .font_family(theme::font_mono())
-                        .text_color(p.text_2)
-                        .child(c.clone())
-                        .tooltip(ui::tip(super::peer_extra::country_tip(c))),
-                );
-            }
-            second = second
-                .child(
-                    div()
-                        .id(SharedString::from(format!("panel-addr-{i}")))
-                        .min_w_0()
-                        .truncate()
-                        .font_family(theme::font_mono())
-                        .child(x.host.clone().unwrap_or_else(|| x.addr.clone()))
-                        .tooltip(ui::tip(peer_tip(&x))),
-                )
-                // A narrow column gives the address the room (the tooltip names the transport).
-                .when(!kind.is_empty() && !narrow, |d| {
-                    d.child(
-                        div()
-                            .flex_shrink_0()
-                            .whitespace_nowrap()
-                            .font_family(theme::font_mono())
-                            .child(format!("· {kind}")),
-                    )
-                });
-            // The column has no room for the flags beside the address: they, the relevance,
-            // the contribution and the files are in the address's tooltip.
             let who = match &x.client {
                 Some(c) => div().truncate().text_color(p.text).child(c.clone()),
-                None => div().truncate().text_color(p.text_3).child(if tight {
-                    L("no name", "без имени")
-                } else {
-                    L("client didn't say", "клиент не назвался")
-                }),
+                None => div()
+                    .truncate()
+                    .text_color(p.text_3)
+                    .child(L("no name", "без имени")),
             };
             let has = x.progress.unwrap_or(0.).clamp(0., 1.);
             let (now, total) = if intake {
@@ -1616,75 +1540,12 @@ impl DetailsView {
             } else {
                 (x.up_bps, x.uploaded_bytes)
             };
-            let addr = x.addr.clone();
-            let (ban_hover, ban_fg) = (p.raise_2, p.red);
-            let menu_peer = x.clone();
-            let total = div()
-                .flex_shrink_0()
-                .text_size(theme::fs(11.))
-                .text_color(p.text_3)
-                .child(if total > 0 { bytes(total) } else { String::new() });
-            let (beside, under) = if tight {
-                let line = div().flex().items_center().gap(px(8.)).font_features(theme::tnum());
-                (None, Some(line.child(second.flex_1()).child(total)))
-            } else {
-                (Some((second, total)), None)
-            };
-            let (second, total) = beside.unzip();
-            let ban = (!tight).then(|| {
-                div()
-                    .id(SharedString::from(format!("panel-ban-{i}")))
-                    .w(px(24.))
-                    .h(px(24.))
-                    .flex_shrink_0()
-                    .rounded(theme::r(6.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_color(p.text_3)
-                    .opacity(0.)
-                    // An I2P peer has no IP address to ban: the place stays empty.
-                    .when(!addr.ends_with(".b32.i2p"), |d| d
-                    .group_hover(SharedString::from(format!("panel-peer-{i}")), |s| {
-                        s.opacity(1.)
-                    })
-                    .hover(move |s| s.bg(ban_hover).text_color(ban_fg))
-                    .cursor_pointer()
-                    .child(theme::icon_inherit(glyph::BAN_PEER, 12.))
-                    .tooltip(ui::tip(l2(
-                        format!("Ban {addr}"),
-                        format!("Заблокировать {addr}"),
-                    )))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let a = addr.clone();
-                        let ok = l2(
-                            format!("Banned {a}. Unban it in Settings → Privacy."),
-                            format!(
-                                "{a} заблокирован. Снять блокировку — в настройках, «Приватность»."
-                            ),
-                        );
-                        this.fire_then_toast(
-                            L("Couldn't ban the peer", "Не удалось заблокировать пира"),
-                            move |b| b.ban_peer(&a),
-                            ok,
-                            cx,
-                        );
-                    })))
-            });
-            let line = div()
+            let first = div()
                 .flex()
                 .items_center()
                 .gap(px(8.))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .gap(px(1.))
-                        .child(who)
-                        .children(second),
-                )
+                .font_features(theme::tnum())
+                .child(who.flex_1().min_w_0())
                 .child(
                     div()
                         .w(px(has_w))
@@ -1694,7 +1555,6 @@ impl DetailsView {
                         .justify_end()
                         .gap(px(5.))
                         .text_size(theme::fs(11.5))
-                        .font_features(theme::tnum())
                         .text_color(p.text_2)
                         .when(!narrow, |d| {
                             d.child(
@@ -1703,12 +1563,14 @@ impl DetailsView {
                                     .flex_shrink_0(),
                             )
                         })
+                        // One width for all, so the bars stand under each other.
                         .child(
                             div()
+                                .w(px(34. * text_scale()))
                                 .flex_shrink_0()
-                                .whitespace_nowrap()
                                 .flex()
                                 .justify_end()
+                                .whitespace_nowrap()
                                 .child(percent(f64::from(has))),
                         ),
                 )
@@ -1717,21 +1579,53 @@ impl DetailsView {
                         .w(px(76.))
                         .flex_shrink_0()
                         .flex()
-                        .flex_col()
-                        .items_end()
-                        .font_features(theme::tnum())
-                        .child(if now > 0 {
-                            speed(now)
-                        } else {
-                            "—".to_owned()
-                        })
-                        .children(total),
+                        .justify_end()
+                        .whitespace_nowrap()
+                        // Nothing in place of nothing: a column of dashes reads as data.
+                        .children((now > 0).then(|| speed(now))),
+                );
+            // The lock's place is kept on every line, so the addresses start in one column.
+            let lock = if x.encrypted {
+                theme::svg_icon("lock-keyhole", 12., p.green).into_any_element()
+            } else {
+                div().w(px(10.)).flex_shrink_0().into_any_element()
+            };
+            let country = x.country.as_ref().map(|c| {
+                div()
+                    .id(SharedString::from(format!("panel-cc-{i}")))
+                    .flex_shrink_0()
+                    .font_family(theme::font_mono())
+                    .text_color(p.text_2)
+                    .child(c.clone())
+                    .tooltip(ui::tip(super::peer_extra::country_tip(c)))
+            });
+            let second = div()
+                .flex()
+                .items_center()
+                .gap(px(4.))
+                .text_size(theme::fs(11.))
+                .text_color(p.text_3)
+                .font_features(theme::tnum())
+                .child(lock)
+                .children(country)
+                .child(
+                    div()
+                        .id(SharedString::from(format!("panel-addr-{i}")))
+                        .debug_selector(move || format!("panel-addr-{i}"))
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .font_family(theme::font_mono())
+                        .child(shown_address(&x))
+                        .tooltip(ui::tip(peer_tip(&x))),
                 )
-                .children(ban);
+                .children((total > 0).then(|| {
+                    div().flex_shrink_0().whitespace_nowrap().child(bytes(total))
+                }));
+            let menu_peer = x.clone();
             div()
                 .id(SharedString::from(format!("panel-peer-{i}")))
                 .debug_selector(move || format!("panel-peer-{i}"))
-                .group(SharedString::from(format!("panel-peer-{i}")))
                 .on_mouse_down(
                     MouseButton::Right,
                     cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
@@ -1747,8 +1641,8 @@ impl DetailsView {
                 .flex()
                 .flex_col()
                 .gap(px(1.))
-                .child(line)
-                .children(under)
+                .child(first)
+                .child(second)
                 .into_any_element()
         });
         body.child(head)
@@ -2606,6 +2500,18 @@ impl DetailsView {
     }
 }
 
+/// The address of a peer without its port, which tells nobody anything (the hint has it): whole
+/// where the host's name was cut. An I2P peer goes by the short form of its name.
+fn shown_address(x: &crate::api::PeerDetail) -> String {
+    if x.addr.ends_with(".b32.i2p") {
+        return x.host.clone().unwrap_or_else(|| x.addr.clone());
+    }
+    match x.addr.parse::<std::net::SocketAddr>() {
+        Ok(at) => at.ip().to_string(),
+        Err(_) => x.addr.clone(),
+    }
+}
+
 /// A peer's row tooltip in the narrow panel: its address and what the wide tables show in
 /// their own columns (relevance, contribution, files, flags).
 fn peer_tip(x: &crate::api::PeerDetail) -> String {
@@ -2663,6 +2569,21 @@ fn panel_tabs_level(full: f32, tight: f32, compact: f32, icons_open: f32, room: 
 mod tests {
     use super::*;
     use crate::i18n::Lang;
+
+    #[test]
+    fn a_peer_goes_by_its_address_without_the_port() {
+        let of = |addr: &str, host: Option<&str>| {
+            shown_address(&crate::api::PeerDetail {
+                addr: addr.into(),
+                host: host.map(Into::into),
+                ..Default::default()
+            })
+        };
+        assert_eq!(of("213.31.170.240:51413", Some("213-31-170-240.pool.example")), "213.31.170.240");
+        assert_eq!(of("[2001:db8::7]:6881", None), "2001:db8::7");
+        assert_eq!(of("cpfrxck5abcqrkq.b32.i2p", Some("cpfrxck5…qrkq.b32.i2p")), "cpfrxck5…qrkq.b32.i2p");
+        assert_eq!(of("odd", None), "odd");
+    }
 
     #[test]
     fn files_have_a_tab_only_when_there_are_several() {

@@ -352,4 +352,20 @@ fn the_files_begin_at_the_top(cx: &mut TestAppContext) {
     w.frames(1);
 }
 
+/// The peers of the panel: a switch between those connected and all that are known, and an
+/// address that is read whole.
+#[gpui_kit::test]
+fn the_peers_are_told_by_their_address(cx: &mut TestAppContext) {
+    let mut w = plain(cx, Look::Tablo);
+    let h = overview(&mut w, "Arch");
+    w.update_model(|m, cx| m.open_details(Some(h), Some(DetailsTab::Peers), cx));
+    w.tick_until("the peers are drawn", |w| w.drawn("panel-peer-0"));
+    assert!(w.drawn("panel-peers-live") && w.drawn("panel-peers-all"));
+    assert!(!w.drawn("panel-ban-0"), "a right click bans");
+    let live = w.cx.debug_bounds("panel-peers-live").unwrap();
+    w.click_at("panel-peers-all");
+    w.frames(1);
+    assert_eq!(w.cx.debug_bounds("panel-peers-live").unwrap(), live, "the switch stays put");
+}
+
 /
