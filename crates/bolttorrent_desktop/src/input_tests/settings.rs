@@ -50,14 +50,15 @@ fn settings_take_the_window_up_to_a_size(cx: &mut TestAppContext) {
 fn the_folder_controls_end_on_the_line_of_the_others(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Tablo);
     w.section(SettingsSection::Downloads);
-    for vw in [1300., 960.] {
+    // In a narrower window of a Mac, whose text is larger, they go under their title.
+    for vw in [1300., if crate::theme::on_mac() { 1100. } else { 960. }] {
         w.cx.simulate_resize(gpui_kit::size(px(vw), px(820.)));
         w.frames(2);
         let room = |w: &mut Win, row, control| {
             (w.spot_of(row).right() - w.spot_of(control).right()).as_f32()
         };
         let there = room(&mut w, "set-dl-dir", "set-dl-dir-pick");
-        assert!((there - 20.).abs() < 1., "«Обзор…» of the download folder: {there}");
+        assert!((there - 20.).abs() < 1., "«Выбрать папку…» of the download folder at {vw}: {there}");
         let mut at = Vec::new();
         for dir in [None, Some("D:\\Ready".to_owned())] {
             let some = dir.is_some();
