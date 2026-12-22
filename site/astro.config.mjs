@@ -9,7 +9,7 @@ const site = process.env.SITE_URL ?? 'https://bolttorrent.example';
 export default defineConfig({
   site,
   trailingSlash: 'always',
-  integrations: [sitemap({ filter: (page) => !page.includes('/404') })],
+  integrations: [sitemap({ filter: (page) => !/\/(404|window)\//.test(page) })],
   prefetch: { prefetchAll: true, defaultStrategy: 'hover' },
   devToolbar: { enabled: false },
   build: { inlineStylesheets: 'auto' },
