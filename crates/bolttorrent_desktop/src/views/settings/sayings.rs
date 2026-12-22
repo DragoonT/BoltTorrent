@@ -78,6 +78,7 @@ const SAYINGS: &[(&str, &str)] = &[
     ("set-density-row", "компактно|высота строк|плотнее|compact|row height|denser"),
     ("set-font-row-text", "шрифт|font"),
     ("set-motion-row", "анимация|анимации|движение|мельтешит|animation|animations|motion|reduce motion"),
+    #[cfg(not(target_os = "macos"))] // no such backdrop there
     ("set-mica", "прозрачность|фон окна|transparency|blur"),
     // ---- Layout
     ("lay-columns-row", "колонки|столбцы|columns"),
@@ -87,9 +88,11 @@ const SAYINGS: &[(&str, &str)] = &[
     // ---- Notifications
     (
         "set-al-show",
-        "уведомления|не показывать уведомления|звук|без звука|всплывающие окна|не отвлекать|\
-         notifications|no notifications|sound|mute|silent|pop-ups",
+        "уведомления|не показывать уведомления|всплывающие окна|не отвлекать|\
+         notifications|no notifications|pop-ups|do not disturb",
     ),
+    #[cfg(not(target_os = "macos"))] // a Mac asks about sounds in System Settings
+    ("set-al-sound", "звук|звуки|без звука|тихие уведомления|громко|sound|sounds|mute|silent"),
     (
         "set-al-on-done",
         "запустить программу|скрипт|распаковать|после загрузки|run a program|script|unpack|unrar|when done",

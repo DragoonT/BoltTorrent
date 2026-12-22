@@ -18,6 +18,8 @@ items into the signed update file. -->
   forgiven, and a word typed in the other keyboard layout is still found. You can change a setting right in the results.
 - Settings → Network says whether others connect to you, by counting those who did; no outside service is asked. When nobody
   does, it tells which port to open on the router and for which address, or asks the router for you.
+- “Don't seed” in Settings → Queue and seeding stops a download as soon as it is finished.
+- Notifications can come without a sound: Settings → Notifications → “With a sound”.
 
 ### Easier
 

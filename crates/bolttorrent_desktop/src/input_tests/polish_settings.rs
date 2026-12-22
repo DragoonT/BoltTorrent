@@ -99,7 +99,8 @@ const WISHES: &[(&str, &str)] = &[
     ("порт", "set-in-port-row"),
     ("темная", "set-look-mode-row"),
     ("gjhn", "set-in-port-row"),
-    ("звук", "set-al-show"),
+    #[cfg(not(target_os = "macos"))]
+    ("звук", "set-al-sound"),
     ("телефон", "set-web-on"),
     ("рейтинг 1.5", "set-ratio-row"),
     ("не спать", "set-keep-awake"),
@@ -342,4 +343,35 @@ fn the_rarest_first_leads_to_the_number_it_needs(cx: &mut TestAppContext) {
     w.keys("enter");
     w.tick_until("four at once", |w| w.read(seeds) == Some(4));
     w.tick_until("nothing to wait for", |w| !w.drawn("set-rotation-cap"));
+}
+
+/// «Не раздавать» is a ratio of 0: chosen, told what it means, and taken back.
+#[gpui_kit::test]
+fn seeding_is_turned_off_and_taken_back(cx: &mut TestAppContext) {
+    let limit = |m: &AppModel| m.engine_now().and_then(|s| s.default_ratio_limit);
+    let mut w = open_with(cx, Look::Tablo, Scenario::Plain, Prefs::default(), StartOptions::default());
+    w.section(SettingsSection::Connections);
+    let was = w.read(limit);
+    assert_ne!(was, Some(0.));
+    w.scroll_to("set-ratio-0");
+    w.click_at("set-ratio-0");
+    w.tick_until("a finished download stops at once", |w| w.read(limit) == Some(0.));
+    assert!(!w.drawn("set-ratio-own"), "it is one of the choices");
+    w.undo_until("as before", |w| w.read(limit) == was);
+}
+
+/// A sound is a switch under the notifications, still while they are off.
+#[cfg(not(target_os = "macos"))]
+#[gpui_kit::test]
+fn notifications_lose_their_sound(cx: &mut TestAppContext) {
+    let mut w = open_with(cx, Look::Tablo, Scenario::Plain, Prefs::default(), StartOptions::default());
+    w.section(SettingsSection::Notifications);
+    let backend = w.read(|m| m.backend());
+    let sound = |b: &Arc<dyn Backend>| futures::executor::block_on(b.alerts()).expect("alerts").sound;
+    w.tick_until("the page is read", |w| w.drawn("set-al-sound"));
+    assert!(sound(&backend), "as Windows does it");
+    w.click_at("set-al-sound");
+    let b = backend.clone();
+    w.tick_until("silent", move |_| !sound(&b));
+    w.undo_until("with a sound again", |_| sound(&backend));
 }

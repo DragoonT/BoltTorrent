@@ -7,15 +7,21 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Window, div,
 };
 
-use super::{Key, Num, SettingsView, defaults, help::Term, ui};
+use super::{
+    Key, Num, SettingsView,
+    advice::{Advice, advices},
+    defaults,
+    help::Term,
+    ui,
+};
 use crate::{
     api::{AppSettings, EngineSettings},
     i18n::L,
     theme::Palette,
 };
 
-/// The ratios of «Раздавать до»; None never stops.
-const RATIOS: [Option<f32>; 5] = [Some(1.0), Some(1.5), Some(2.0), Some(3.0), None];
+/// The ratios of «Раздавать до»; 0 stops a download as soon as it is here, None never stops it.
+const RATIOS: [Option<f32>; 6] = [Some(0.0), Some(1.0), Some(1.5), Some(2.0), Some(3.0), None];
 
 /// Which of `RATIOS` a limit is (a limit set elsewhere to another value is none of them).
 fn ratio_index(limit: Option<f32>) -> Option<usize> {
@@ -195,6 +201,7 @@ impl SettingsView {
     /// «Раздавать до»: the ratio new downloads seed to (Tablo's side panel sets the same).
     fn ratio_row(&mut self, limit: Option<f32>, p: &Palette, cx: &mut Context<Self>) -> ui::Row {
         let labels = [
+            L("Don't seed", "Не раздавать"),
             L("1.0×", "1,0×"),
             L("1.5×", "1,5×"),
             L("2.0×", "2,0×"),
@@ -202,7 +209,7 @@ impl SettingsView {
             "∞",
         ];
         let now = ratio_index(limit);
-        // A limit set elsewhere (the Web UI, the API: 1.2×) is none of the five: it shows as a
+        // A limit set elsewhere (the Web UI, the API: 1.2×) is none of these: it shows as a
         // chosen segment of its own, in its place by size, so the row says what is set.
         let mut own = limit.filter(|_| now.is_none());
         let mut control = ui::segmented(p);
@@ -227,9 +234,28 @@ impl SettingsView {
         let d = defaults::engine().default_ratio_limit;
         ui::Row::new("set-ratio-row", L("Seed up to ratio", "Раздавать до рейтинга"))
             .keywords("ratio share limit seeding рейтинг ратио предел раздача")
-            .hint(L(
-                "Ratio is uploaded ÷ size: 1.5× sends one and a half times the size. ∞ never stops. A torrent's own limit is in its details.",
-                "Рейтинг показывает, сколько отдано относительно размера: при 1,5× раздача отдаст в\u{a0}полтора раза больше. ∞\u{a0}— не останавливать. Свой предел задаётся в\u{a0}подробностях раздачи.",
+            .hint(if limit == Some(0.) {
+                L(
+                    "A finished download stops at once: those who still download get nothing more from you.",
+                    "Готовая загрузка сразу останавливается: тем, кто ещё качает, вы больше ничего не\u{a0}отдаёте.",
+                )
+            } else {
+                L(
+                    "Ratio is uploaded ÷ size: 1.5× sends one and a half times the size. ∞ never stops. A torrent's own limit is in its details.",
+                    "Рейтинг показывает, сколько отдано относительно размера: при 1,5× раздача отдаст в\u{a0}полтора раза больше. ∞\u{a0}— не останавливать. Свой предел задаётся в\u{a0}подробностях раздачи.",
+                )
+            })
+            .below_all(advices(
+                (limit == Some(0.))
+                    .then(|| {
+                        Advice::calm(L(
+                            "Private trackers count what you give back and may limit those who give nothing",
+                            "Закрытые трекеры считают отданное и\u{a0}могут ограничить тех, кто ничего не\u{a0}отдаёт",
+                        ))
+                    })
+                    .into_iter()
+                    .collect(),
+                p,
             ))
             .control(control)
             .help(Term::Ratio)

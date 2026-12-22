@@ -970,6 +970,20 @@ impl SettingsView {
             window,
             cx,
         );
+        // A Mac asks about sounds in System Settings.
+        let sound = (!cfg!(target_os = "macos")).then(|| {
+            self.alert_switch(
+                "set-al-sound",
+                L("With a sound", "Со\u{a0}звуком"),
+                "",
+                &a,
+                |a| &mut a.sound,
+                Some(a.show),
+                p,
+                window,
+                cx,
+            )
+        });
         let added = self.alert_check(
             "set-al-added",
             L("Torrent added", "Раздача добавлена"),
@@ -1053,6 +1067,7 @@ impl SettingsView {
                 "О чём BoltTorrent сообщает всплывающим окном",
             ))
             .row(show)
+            .rows(sound)
             .row(added)
             .row(done)
             .rows(self.air_on(cx).then_some(adapter))

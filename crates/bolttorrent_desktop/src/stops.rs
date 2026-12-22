@@ -191,8 +191,11 @@ fn facts(t: &Torrent, origin: bool) -> Option<String> {
     (!facts.is_empty()).then(|| facts.join(", "))
 }
 
-/// "ratio 3.00 of 3.00".
+/// "ratio 3.00 of 3.00"; a limit of 0 is no ratio to reach but a wish not to seed.
 pub fn ratio_fact(ratio: f64, limit: f64) -> String {
+    if limit <= 0. {
+        return L("set not to seed", "задано не раздавать").to_owned();
+    }
     let (a, b) = (two(ratio), two(limit));
     l2(format!("ratio {a} of {b}"), format!("рейтинг {a} из {b}"))
 }

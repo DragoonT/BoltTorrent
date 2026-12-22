@@ -187,6 +187,7 @@ const NAMES: &[(&str, &str, &str, As)] = &[
     ("window.run_on_done", "Program when a download finishes", "Программа после завершения загрузки", Plain),
     // ---- notifications
     ("alerts.show", "Show notifications", "Показывать уведомления", Plain),
+    ("alerts.sound", "Notifications with a sound", "Уведомления со звуком", Plain),
     ("alerts.added", "Notify: torrent added", "Уведомлять: раздача добавлена", Plain),
     ("alerts.io_errors", "Notify: torrent errors", "Уведомлять: ошибки раздач", Plain),
     ("alerts.tracker_errors", "Notify: tracker errors", "Уведомлять: ошибки трекеров", Plain),
