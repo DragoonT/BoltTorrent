@@ -77,6 +77,8 @@ mod trackers;
 mod delete_files;
 /// Search and RSS (polish of December 2026).
 mod polish_find;
+/// Polishing Tablo's list: its bar and buttons, the queue by hand, the calm order, its header.
+mod polish_list;
 /// Issue #23: every text of the window seen whole, in every language.
 mod fit;
 

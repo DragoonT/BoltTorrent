@@ -29,9 +29,11 @@ use super::{
     Frame, ListView,
     actions::l2,
     bar,
-    menu::pause_label,
+    menu::{RowAct, pause_label, playable},
     sort::{share_of, starts},
-    ui::{icon_button, mix_over, state_pill, tag_pill, text_width, tip},
+    ui::{
+        Variant, button, icon_button, mix_over, quiet_icon, state_pill, tag_pill, text_width, tip,
+    },
 };
 /// The look of a row or table line from its marks, in the order app.css settles them.
 pub(super) struct Marks {
@@ -39,8 +41,6 @@ pub(super) struct Marks {
     pub picked: bool,
     pub hl: bool,
     pub dim: bool,
-    /// The details of the selected torrent stand beside the list.
-    pub panel: bool,
 }
 
 impl ListView {
@@ -98,7 +98,6 @@ impl ListView {
         let shown = super::viewport::Rows::new(&self.scroll, n, crate::theme::row_h(crate::theme::grow(crate::theme::fit().tablo_row)), window);
         let strip = self.strip_width(&f.rows[shown.range.clone()], window);
         list = list.children(shown.before());
-        let panel = self.model.read(cx).tablo_panel();
         for i in shown.range.clone() {
             let t = f.rows[i];
             let share = f.shares.as_ref().and_then(|s| s.get(&t.info_hash));
@@ -107,7 +106,6 @@ impl ListView {
                 picked: picked.contains(t.info_hash.as_str()),
                 hl: f.brush && share.is_some(),
                 dim: f.brush && share.is_none(),
-                panel,
             };
             let amount = share
                 .map(|s| if t.kind == Kind::Air { s.up } else { s.down })
@@ -265,6 +263,15 @@ impl ListView {
             pill_texts.push(tag.clone());
             pills.push(tag_pill(tag, false, p));
         }
+        // The bar gives its place to the row's buttons while the pointer is on the row, so the
+        // percent and the speed stay in sight. A list too narrow for it has them where the speed
+        // is. An error needs no bar: its sentence takes that room, but for the buttons'.
+        let over = self.hovered.as_ref() == Some(&h);
+        let error = t.state == StateName::Error;
+        // Whoever walks with Tab sees the buttons of the selected row before coming to them.
+        let shows_tools = over || (marks.selected && crate::theme::walking());
+        let beside = strip_w.is_some_and(|w| w >= TOOLS_W);
+        let strip_w = strip_w.filter(|_| !error || (beside && shows_tools));
         let room = self.scroll.bounds().size.width.as_f32()
             - ROW_BASE
             - strip_w.map_or(0., |w| w + ROW_GAP);
@@ -285,7 +292,10 @@ impl ListView {
         } else {
             false
         };
-        let story_shown = fit_story(window, &story, room);
+        let story_shown = match t.error.as_deref().filter(|_| error) {
+            Some(e) => fit_error(window, &story, e, room),
+            None => fit_story(window, &story, room),
+        };
         // A tooltip says what the row could not: never the words that stand under the pointer.
         // Why one stands, the hint says in full (issue #39).
         let story_cut = story_shown != story;
@@ -339,16 +349,28 @@ impl ListView {
         // glide after each change kept the list moving all the time.
         // In a narrow list the strip gives way to the name: narrower, then gone (the number
         // after it stays, and says the same in its hint).
-        let meter = strip_w.map(|w| {
-            bar::boxed(t, w, bar::ROW, p)
-                .py(px(10.))
-                .id(key("bar"))
-                .when(tips, |d| d.tooltip(tip(bar_words(t))))
+        let tools = anim::fade(window, cx, key("tools"), shows_tools, self.kbd);
+        let place = strip_w.map(|w| {
+            div()
+                .relative()
+                .flex_shrink_0()
+                .child(
+                    bar::boxed(t, w, bar::ROW, p)
+                        .py(px(10.))
+                        .id(key("bar"))
+                        .debug_selector(|| format!("row-bar-{h}"))
+                        .opacity(if error { 0. } else if beside { 1. - tools } else { 1. })
+                        .when(tips && !shows_tools, |d| d.tooltip(tip(bar_words(t)))),
+                )
+                .when(beside && tools > 0.001, |d| {
+                    d.child(self.row_tools(t, true, tools, marks.selected, p, cx))
+                })
         });
 
         let pct = row_figure(t);
         let pct_el = div()
             .id(key("figure"))
+            .debug_selector(|| format!("row-figure-{h}"))
             .when(tips, |d| d.tooltip(tip(bar_words(t))))
             .w(px(48.))
             .flex_shrink_0()
@@ -363,6 +385,12 @@ impl ListView {
         // «пауза» only for a pause: a torrent that is done says so on its second line («готово
         // · раздача остановлена»), and a second state on the right contradicted it.
         let on_pause = t.state == StateName::Paused;
+        // What stands has no speed, whatever its last second was.
+        let sp = if matches!(t.state, StateName::Paused | StateName::Done | StateName::Error) {
+            0
+        } else {
+            sp
+        };
         let speed_text = if sp > 0 {
             format!("{} {}", if downloading { "↓" } else { "↑" }, speed(sp))
         } else if on_pause {
@@ -370,19 +398,11 @@ impl ListView {
         } else {
             "—".to_owned()
         };
-        // The speed gives way to the round buttons on hover and on the selected row; they
-        // cross-fade with the row's shade.
-        let tools = anim::fade(
-            window,
-            cx,
-            key("tools"),
-            // The selected torrent has the same buttons in the panel beside it: its row keeps
-            // its speed until the pointer or Tab comes to it.
-            self.hovered.as_ref() == Some(&h)
-                || (marks.selected && (!marks.panel || crate::theme::walking())),
-            self.kbd,
-        );
+        // In a row without a bar the speed gives way to the buttons; they cross-fade with the
+        // row's shade.
+        let covers = if beside { 0. } else { tools };
         let speed_el = div()
+            .debug_selector(|| format!("row-speed-{h}"))
             .absolute()
             .right_0()
             .top_0()
@@ -399,76 +419,38 @@ impl ListView {
             } else {
                 p.faint
             })
-            .opacity(1. - tools)
+            .opacity(1. - covers)
             .child(speed_text);
 
-        let (hp, hf, hm) = (h.clone(), h.clone(), h.clone());
+        // An error has no speed: the way to mend it stands there.
+        let fix = error.then(|| {
+            div()
+                .absolute()
+                .right_0()
+                .top_0()
+                .bottom_0()
+                .flex()
+                .items_center()
+                .opacity(1. - covers)
+                .child(
+                    button(key("fix"), Variant::Ghost, true, None, L("Fix", "Починить"), p)
+                        .debug_selector(|| format!("row-fix-{h}"))
+                        .tab_stop(marks.selected)
+                        .when(tips, |d| {
+                            d.tooltip(tip(L(
+                                "What is wrong and what mends it",
+                                "Что не так и чем это починить",
+                            )))
+                        })
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.model.update(cx, |m, cx| m.open_fixes(true, cx));
+                        })),
+                )
+        });
         // Tab goes to the buttons of the selected row alone: the others are out of sight, and the
         // arrows bring the selection to any row.
         let stop = marks.selected;
-        let actions = div()
-            .absolute()
-            .right_0()
-            .top_0()
-            .bottom_0()
-            .flex()
-            .items_center()
-            .gap(px(4.))
-            .opacity(tools)
-            .child(
-                icon_button(
-                    SharedString::from(format!("row-pause-{h}")),
-                    if starts(t) { glyph::PLAY } else { glyph::PAUSE },
-                    p,
-                )
-                .tab_stop(stop)
-                .when(tips, |d| d.tooltip(tip(pause_label(t))))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    cx.stop_propagation();
-                    this.select(Some(hp.clone()), cx);
-                    if let Some(t) = this.model.read(cx).torrent(&hp).cloned() {
-                        this.toggle_pause(&t, cx);
-                    }
-                })),
-            )
-            .child(
-                icon_button(
-                    SharedString::from(format!("row-folder-{h}")),
-                    glyph::FOLDER_OPEN,
-                    p,
-                )
-                .tab_stop(stop)
-                .when(tips, |d| d.tooltip(tip(L("Open folder", "Открыть папку"))))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    cx.stop_propagation();
-                    this.select(Some(hf.clone()), cx);
-                    if let Some(t) = this.model.read(cx).torrent(&hf).cloned() {
-                        this.reveal(&t, cx);
-                    }
-                })),
-            )
-            .child(
-                icon_button(SharedString::from(format!("row-more-{h}")), glyph::MORE, p)
-                    .tab_stop(stop)
-                    .when(tips, |d| d.tooltip(tip(L("More", "Ещё"))))
-                    .on_click(
-                        cx.listener(move |this, ev: &gpui_kit::ClickEvent, window, cx| {
-                            cx.stop_propagation();
-                            // A second click on «⋯» closes the menu it opened.
-                            if this.just_closed(0, ev) {
-                                return;
-                            }
-                            this.select(Some(hm.clone()), cx);
-                            let at = ev.position();
-                            this.open_row_menu(
-                                hm.clone(),
-                                gpui_kit::point(at.x, at.y + px(8.)),
-                                window,
-                                cx,
-                            );
-                        }),
-                    ),
-            );
         let hk = h.clone();
         let health = health.map(|m| {
             sign(key("health"), m, tips, stop, p).on_click(cx.listener(move |this, _, _, cx| {
@@ -483,8 +465,13 @@ impl ListView {
             .w(px(104.))
             .h(theme::ctl(30.))
             .flex_shrink_0()
-            .child(speed_el)
-            .child(actions);
+            .child(match fix {
+                Some(fix) => fix.into_any_element(),
+                None => speed_el.into_any_element(),
+            })
+            .when(covers > 0.001, |d| {
+                d.child(self.row_tools(t, false, covers, marks.selected, p, cx))
+            });
 
         // The height follows the density (theme::row_h); the selection mark stays centred. It
         // comes with the row's shade: it fades in from two thirds of its height (never from
@@ -536,13 +523,92 @@ impl ListView {
                 None => state_mark.into_any_element(),
             })
             .child(text)
-            .children(meter)
+            .children(place)
             .child(pct_el)
             .child(slot);
         self.row_events(el, &h, cx).into_any_element()
     }
+
+    /// The buttons of a row under the pointer: pause or resume, play what can be played, the
+    /// folder, the menu. In the bar's place (`beside`) without grounds of their own, or where the
+    /// speed is in a list too narrow for a bar; there «play» stays in the menu.
+    fn row_tools(
+        &self,
+        t: &Torrent,
+        beside: bool,
+        seen: f32,
+        stop: bool,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::Div {
+        let tips = self.popup.is_none();
+        let h = &t.info_hash;
+        let one = |what: &str, g: char, title: &'static str| {
+            let id = SharedString::from(format!("row-{what}-{h}"));
+            let name = id.to_string();
+            let b = if beside { quiet_icon(id, g, p) } else { icon_button(id, g, p) };
+            b.debug_selector(move || name)
+                .tab_stop(stop)
+                .when(tips, |d| d.tooltip(tip(title)))
+        };
+        let (hp, hv, hf, hm) = (h.clone(), h.clone(), h.clone(), h.clone());
+        let go = if starts(t) { glyph::PLAY } else { glyph::PAUSE };
+        div()
+            .absolute()
+            .right_0()
+            .top_0()
+            .bottom_0()
+            .flex()
+            .items_center()
+            .gap(px(if beside { 6. } else { 4. }))
+            .opacity(seen)
+            .child(
+                one("pause", go, pause_label(t)).on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.select(Some(hp.clone()), cx);
+                    if let Some(t) = this.model.read(cx).torrent(&hp).cloned() {
+                        this.toggle_pause(&t, cx);
+                    }
+                })),
+            )
+            .children((beside && playable(t)).then(|| {
+                one("play", glyph::PLAYER, L("Play in your player", "Смотреть в плеере")).on_click(
+                    cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.select(Some(hv.clone()), cx);
+                        this.run_row(RowAct::Play, &hv, cx);
+                    }),
+                )
+            }))
+            .child(
+                one("folder", glyph::FOLDER_OPEN, L("Open folder", "Открыть папку")).on_click(
+                    cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.select(Some(hf.clone()), cx);
+                        if let Some(t) = this.model.read(cx).torrent(&hf).cloned() {
+                            this.reveal(&t, cx);
+                        }
+                    }),
+                ),
+            )
+            .child(one("more", glyph::MORE, L("More", "Ещё")).on_click(cx.listener(
+                move |this, ev: &gpui_kit::ClickEvent, window, cx| {
+                    cx.stop_propagation();
+                    // A second click on «⋯» closes the menu it opened.
+                    if this.just_closed(0, ev) {
+                        return;
+                    }
+                    this.select(Some(hm.clone()), cx);
+                    let at = ev.position();
+                    let at = gpui_kit::point(at.x, at.y + px(8.));
+                    this.open_row_menu(hm.clone(), at, window, cx);
+                },
+            )))
+    }
 }
 
+/// The row's buttons in the bar's place: four of 28 px and three gaps.
+const TOOLS_W: f32 = 4. * 28. + 3. * 6.;
 /// The strip of a row: its width, at most and at least.
 const STRIP_W: f32 = 190.;
 const STRIP_MIN: f32 = 64.;
@@ -604,6 +670,20 @@ fn fit_story(window: &mut Window, story: &str, room: f32) -> String {
         .into_iter()
         .find(|short| w(window, short) <= room)
         .unwrap_or_else(|| story.to_owned())
+}
+
+/// An error in `room`: the whole of it, its first sentence, or what went wrong and no more. Never
+/// the beginning of a sentence whose end says what to do.
+fn fit_error(window: &mut Window, story: &str, error: &str, room: f32) -> String {
+    let fits = |window: &mut Window, s: &str| {
+        room <= 0. || text_width(window, s, crate::theme::fs(12.), FontWeight::NORMAL) <= room
+    };
+    let first = story.split_once(". ").map(|(first, _)| first);
+    [Some(story), first]
+        .into_iter()
+        .flatten()
+        .find(|s| fits(window, s))
+        .map_or_else(|| crate::present::error_brief(error), str::to_owned)
 }
 
 /// The ways to shorten a line for [`fit_story`], the longest first.

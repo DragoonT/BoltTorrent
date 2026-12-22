@@ -20,6 +20,10 @@ items into the signed update file. -->
   a download at 22% look full. The map is in the details, and what a torrent has grown into stands after its name.
 - A seeding torrent says how much it gave back and of how much, “sent 140 MB of 3.4 GB”, as a download says how much
   is here. Without a limit it says how far the next milestone is: “14.8 GB more to 50×”.
+- Under the pointer a row's pause, play, folder and menu buttons stand in the bar's place: its percent and speed stay
+  in sight. “Play in your player” is one of them now.
+- A torrent in error has the whole width for its sentence and a “Fix” button that opens “What to fix”. The table names
+  the cause in its narrow column: “not enough space on the disk” instead of the beginning of the sentence.
 
 ### Fixed
 
