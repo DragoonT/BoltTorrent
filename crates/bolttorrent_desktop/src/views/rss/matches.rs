@@ -229,7 +229,7 @@ impl RssView {
                     .line_height(theme::fs(17.))
                     .text_color(p.text_3)
                     .child(match bad {
-                        true => L("First put right what is marked red.", "Сначала исправьте то, что отмечено красным."),
+                        true => L("First put right what is marked red.", "Сначала исправьте отмеченное красным."),
                         false => L(
                             "Nothing fits right now. The rule will wait for new items.",
                             "Сейчас ничего не подходит. Правило подождёт новых записей.",

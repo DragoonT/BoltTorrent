@@ -233,9 +233,9 @@ impl RssView {
                             .child(name),
                     )
                     .child(
+                        // The name gives way: the list of feeds has it whole.
                         div()
-                            .min_w_0()
-                            .truncate()
+                            .flex_shrink_0()
                             .text_size(theme::fs(12.))
                             .font_features(theme::tnum())
                             .text_color(p.text_3)
