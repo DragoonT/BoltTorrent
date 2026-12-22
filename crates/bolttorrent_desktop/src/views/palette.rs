@@ -1280,17 +1280,19 @@ impl PaletteView {
                 keywords: kw.to_owned(),
             });
         }
+        // The language's name is beside the command, not in it: «port» asks for a setting before
+        // «Português».
         for l in Lang::all().into_iter().filter(|l| *l != lang()) {
             items.push(PaletteItem {
                 group: Group::Actions,
                 svg: Some("languages"),
                 glyph: None,
                 accent: None,
-                title: Lf!("Switch language to {name}", "Переключить язык на {name}", name = l.name()),
-                subtitle: None,
+                title: L("Switch language", "Переключить язык").to_owned(),
+                subtitle: Some(l.name().to_owned()),
                 shortcut: None,
                 action: PaletteAction::Speak(l),
-                keywords: format!("language translation {} english russian язык перевод русский английский", l.as_str()),
+                keywords: format!("{} {} translation перевод", l.name(), l.as_str()),
             });
         }
         // The spans of the speed tile's chart, where the tile is drawn; six more lines only for

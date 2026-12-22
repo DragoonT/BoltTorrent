@@ -25,7 +25,7 @@ use gpui_kit::{
 use crate::{
     api::{ContentHint, CopyMark, Kind, StateName, Torrent},
     format::{ago, bytes, duration, local, percent, ratio, speed},
-    i18n::{L, Lf, count},
+    i18n::{L, Lf, count, longer},
     miles::{self, Place, Rank, left_to, mile},
     model::{DetailsTab, UiEvent},
     present::copies,
@@ -262,7 +262,7 @@ pub(super) fn row(label: &str, value: impl IntoElement, p: &Palette) -> Div {
 /// The width of the labels' column, in the user's text size: «Доступность» with its «?» at 125 %
 /// lay over its value.
 pub(super) fn label_w() -> f32 {
-    (LABEL_W * text_scale()).round()
+    (LABEL_W * text_scale() * longer(&[("Availability", "Доступность")])).round()
 }
 
 fn row_with(
