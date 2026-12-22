@@ -2,6 +2,7 @@
 plunges into the map, the radio dances, the microphone takes a blow of voice, the satellite pulls in its
 wings for one turn of the moon, three friends send a wave along, a crowd tosses its king."""
 from space import *  # noqa: F403
+from acting import _shear
 from art import trophy
 
 INK = "#2b1230"
@@ -86,6 +87,85 @@ def mouth_of(g, x, y, w, gape, narrow=None, ink=INK, line=5, spans=((0, 3),)):
     g.fill(Flex(lambda f: ell(x, y + 1.16 * w * gape(f), 0.56 * w * (1 - 0.5 * narrow(f)) * gape(f), 0.30 * w * gape(f)), *spans), "#ff6f8e",
            o=B(lambda f: 100 if gape(f) > 0.25 else 0, 1))
     g.stroke(m, ink, line)
+
+
+class Upright:
+    """A thing built of upright planes (a set, a clock, a scroll, a letter box) that turns as one round the axis
+    through c. Whatever lies in one plane goes into one group, which is turned and slanted as that plane is seen: the
+    drawing itself is written once, and a hundred things on it weigh no more than one.
+
+    Points are given as on paper: at rest, seen from the front, what stands on the plane z = `front` is where it
+    was drawn. z goes towards the eye."""
+
+    def __init__(self, yaw, pitch=None, c=(CX, 300), front=0.0, step=9, tilt=PITCH):
+        self.yaw, self.pitch, self.c, self.front, self.step, self.tilt = yaw, pitch or (lambda f: tilt), c, front, step, tilt
+
+    def at(self, f, x, y, z=None):
+        """Where a point is seen."""
+        a, p, x, z = self.yaw(f), self.pitch(f), x - self.c[0], self.front if z is None else z
+        return (self.c[0] + x * cos(a) + z * sin(a),
+                self.c[1] + (y - self.c[1]) * cos(p) / cos(self.tilt) + (z * cos(a) - x * sin(a)) * sin(p) - self.front * sin(self.tilt))
+
+    def on(self, path, z=None, step=None):
+        """A path in the plane z, point by point: for what changes its shape there."""
+        return Morph(lambda f: path.at(f).map(lambda x, y: self.at(f, x, y, z)), step or self.step)
+
+    def _moves(self, az, o):
+        """The plane that stands at `az` degrees to the front, through the point o = (x, z) of the ground: how its
+        middle goes, how it is slanted, how it is narrowed."""
+        def go(f):
+            x, y = self.at(f, self.c[0] + o[0], self.c[1], o[1])
+            return x - self.c[0], y - self.c[1]
+
+        def slant(f):
+            return _shear(-math.tan(math.radians(self.yaw(f) + az)) * sin(self.pitch(f)))
+
+        def narrow(f):
+            return 100 * cos(self.yaw(f) + az), 100 * cos(self.pitch(f)) / cos(self.tilt)
+        st = self.step
+        return (dict(pivot=self.c, d=B(go, st), r=B(lambda f: -slant(f)[2], st), s=B(lambda f: (100 * slant(f)[1], 100 / slant(f)[1]), st)),
+                dict(pivot=self.c, r=B(lambda f: -slant(f)[0], st), s=B(narrow, st)))
+
+    def plane(self, g, z=None, az=0.0, o=None):
+        """A group for all that is drawn on one plane. o: a point of the ground it goes through, z: how far it
+        stands before that."""
+        a, b = self._moves(az, self._foot(z, az, o))
+        return g.group(**a).group(**b)
+
+    def _foot(self, z, az, o):
+        z = (self.front if z is None else z) if o is None else z or 0.0
+        x0, z0 = o or (0.0, 0.0)
+        return x0 + z * sin(az), z0 + z * cos(az)
+
+    def sheet(self, t, name, parent, z=None, az=0.0, o=None, **kw):
+        """The same as a layer of its own, for what needs a clip."""
+        a, b = self._moves(az, self._foot(z, az, o))
+        return t.layer(name, t.null(name + " plane", parent, **a), **b, **kw)
+
+    def deep(self, g, z, z0=None, az=0.0):
+        """A group in the plane group g, `z` before the axis where g itself stands at z0: what lies deeper slides."""
+        z0 = self.front if z0 is None else z0
+
+        def off(f):
+            a, p = self.yaw(f) + az, self.pitch(f)
+            return (z - z0) * math.tan(math.radians(a)), (z - z0) * sin(p) * cos(self.tilt) / cos(p) / cos(a)
+        return g.group(d=B(off, self.step))
+
+    def block(self, g, path, z0, z1, mat, side=None, w=15, n=7, at=None, az=0.0):
+        """A flat shape with thickness, from z0 to z1, in the plane group g that stands at `at`: its dark edge and
+        its sides. The face is drawn over it by the caller."""
+        at = self.front if at is None else at
+        zs = [lerp(z0, z1, i / (n - 1)) for i in range(n)]
+        for z in zs[::2] if n > 4 and n % 2 else zs:
+            self.deep(g, z, at, az).stroke(path, mat.dark, w)
+        x0, y0, x1, y1 = (path[0] if isinstance(path, list) else path).bbox()
+        for z in zs[:-1]:
+            self.deep(g, z, at, az).fill(path, side or lin((x0, y0), (x1, y1), *mat.side))
+
+
+def beats(t, a, b, n=3, calm=None):
+    """The frames of something that has a move of its own from a to b on the way in, and only sways after that."""
+    return sorted({0, *range(a, b, n), b, *range(b, END, 12), END}) if t.enters else calm or swing()
 
 
 # ---- found by a peer ---------------------------------------------------------------------------------
@@ -246,137 +326,150 @@ def notes(k=1.0, colours=("#ffd23f", "#ff7fb0", "#7be8ff", "#b9f05a")):
     return draw
 
 
-@trophy("air_day", fit=(0.93, (256, 492)))
+@trophy("air_day", fit=(0.98, (256, 492)), acts=True)
 def radio(t):
-    """It finds its song: it stamps from foot to foot, wider with every beat, and ends with a jump on both.
-    A sun and a moon go by behind the needle meanwhile."""
-    stamps, up, down = (42, 60, 78, 96), 106, 134
-    steps = ((21, 42, 8.0), (42, 60, -10.5), (60, 78, 12.0), (78, 96, -12.0))
-    y, q = leap(40, 96, down - up, wind=up - 96, crouch=0.13, stretch=0.10, land=0.17)
+    """It is put down on one foot and then the other, runs out its aerial, and a whole day goes by on its dial, sun,
+    moon and sun again, before the needle finds the song."""
+    down, up, day, song = 32, 62, 74, 116
+    yaw = add(come(t, (0, 80, "go"), (down + 4, -16), (56, -4), (72, 0), (END, 0)), t.live(sway(14)))
+    # It comes down slanting, knocks on its right foot, on its left one, and stands.
+    roll = come(t, (0, -20), (down - 4, 9, "in"), (down, 9.5, "out"), (down + 7, 5.5, "in"), (down + 14, -5, "out"), (down + 19, -3, "in"), (down + 25, 1.6), (down + 32, 0), (END, 0))
+    high = come(t, (0, -64, "out"), (14, -92, "in"), (down, 0), (END, 0))
+    size = come(t, (0, 0, "out"), (18, 0.88), (down, 1), (END, 1))
+    thump = (lambda f: settle(f, song, 1, 15, 0.13) * smooth((f - song) / 3) + 0.8 * settle(f, song + 16, 1, 15, 0.13) * smooth((f - song - 16) / 3) if t.enters else 0.0)
+    squash = add(come(t, (0, 0), (down - 6, -0.03), (down, 0, "out"), (down + 5, 0.07), (down + 14, -0.02), (down + 22, 0.02), (down + 32, 0), (END, 0)), lambda f: 0.018 * thump(f))
+    step = grid(t, yaw, 72)
 
-    def rock(f):
-        for a, b, k in steps:
-            if a < f < b:
-                return k * math.sin(math.pi * (f - a) / (b - a)) ** 0.8
-        return -5 * math.sin(TAU * (f - up) / (down - up)) if up < f < down else 0.0
+    def place(f):
+        # It stands on the foot it leans to.
+        a, w = math.radians(roll(f)), 116
+        return w * (1 - math.cos(a)) * (1 if a > 0 else -1), high(f) - w * math.sin(abs(a)) * (1 if f > 8 else f / 8)
+    sh = shadow_of(t, 474, 190, height=lambda f: 1.1 * high(f) if t.enters else 0)
+    if t.enters:
+        dust(t, None, 372, 466, down, 0.8, 1, dur=26)
+        dust(t, None, 140, 466, down + 14, 0.6, -1, dur=24)
+    root = pose(t, "radio", None, (256, 464), d=place, r=roll, k=size, squash=squash, step=beats(t, 0, down + 34, 2) if t.enters else 9)
+    F = 50.0
+    s = Upright(yaw, c=(256, 317), front=F, step=step)
+    if t.enters:
+        # The song comes out from behind it.
+        burst(t, root, (256, 250), 5, song, notes(1.5), power=236, up=0.86, spread_=176, dur=52, seed=4, stagger=2.2, fall=0.05, turn=26)
 
-    def feet(f):
-        """It turns about the foot it stands on, and steps a little back from where it leans."""
-        a, w = math.radians(rock(f)), 128
-        if f >= stamps[-1]:
-            return 0.0, y(f)
-        return w * (1 - math.cos(a)) * (1 if a > 0 else -1) - 1.7 * rock(f), -w * math.sin(abs(a))
-    thump = (lambda f: sum(settle(f, s, 1, 17, 0.12) * smooth((f - s) / 3) for s in stamps) + 1.5 * settle(f, down, 1, 20, 0.09) * smooth((f - down) / 3) * calm(f))
-    squash = (lambda f: 0.07 * during(f, 7, 24, 8) + 0.075 * (thump(f) if f < up else 0) + q(f))
-    lean = (lambda f: 0.0052 * rock(min(f + 2, END)) - 0.05 * during(f, 7, 24, 8))
-    ground(t, y=470, r=178, o=42).tr["s"] = B(lambda f: (100 * clamp(1 + y(f) / 160 - abs(rock(f)) * 0.012, 0.3), 14 * clamp(1 + y(f) / 160, 0.3)), 3)
-    for s, side in zip(stamps, (1, -1, 1, -1)):
-        dust(t, None, 256 - side * 128, 460, s, 0.72, side=-side, dur=24)
-    dust(t, None, 256, 462, down, 1.35)
-    root = pose(t, "radio", None, (256, 462), d=feet, r=rock, lean=lean, squash=squash)
-    # The song flies out from behind it when it lands.
-    burst(t, root, (256, 280), 11, down - 1, notes(1.4), power=238, up=0.84, spread_=226, dur=42, seed=4, stagger=0.25, fall=0.06, turn=30)
-
-    # The aerial is a whip: it bends against every move, and its tip arrives last.
-    whip = trail(lambda f: rock(f) + 57 * lean(f) + 0.35 * y(f), 0.06, 0.13, 1.15)
-    base, long = (360, 196), (lambda f: 178 * (1 - 0.24 * during(f, 20, up + 4, 14) - 0.30 * during(f, up - 8, down + 22, 16)))
-
-    def rod(f):
-        pts, x, yy = [base], *base
-        for i in range(5):
-            a = math.radians(21 + whip(f) * (0.12 + 0.34 * i))
-            x, yy = x + long(f) / 5 * math.sin(a), yy - long(f) / 5 * math.cos(a)
-            pts.append((x, yy))
-        return pts
-    spans = ((0, 6), (12, 2), (150, 3))
+    # The aerial stands behind, in its own socket: three tubes, one out of the other.
+    out = come(t, (0, 0.0), (up, 0.0, "out"), (up + 10, 1.0), (up + 14, 1.0, "out"), (up + 25, 2.09), (up + 32, 1.97), (up + 39, 2), (END, 2))
+    whip = add(come(t, (0, 14), (18, -9), (down, 10, "out"), (down + 8, -13), (down + 17, 9), (down + 28, -5), (up, 0), (up + 26, 0, "out"), (up + 33, 4), (up + 42, -2), (up + 52, 0), (END, 0)), t.live(sway(2.2, 1, -0.12)))
+    foot, L = (366, 192), 48
     ant = t.layer("aerial", root)
-    line = Flex(lambda f: spline(*rod(f), closed=False), *spans)
-    lower = Flex(lambda f: spline(*rod(f)[:4], closed=False), *spans)
-    ant.stroke(line, SILVER.dark, 20)
-    ant.stroke(line, lin((360, 200), (430, 30), "#8ea3c8", "#eef5ff", "#a9bbd8", "#ffffff", "#8ea3c8"), 8)
-    ant.stroke(lower, SILVER.dark, 23)
-    ant.stroke(lower, lin((360, 200), (400, 90), "#8ea3c8", "#ffffff", "#b4c5e0", "#ffffff"), 12)
-    ball = t.layer("tip", root, pivot=(0, 0), d=Beat(lambda f: rod(f)[-1], *spans))
-    glow(ball, (0, 0), 62, "#ff5a4a", 0.75, opacity=B(lambda f: clamp(25 + 75 * thump(f) + 20 * math.sin(TAU * 3 * f / END), 0, 100), 3))
-    ball.fill(ell(0, 0, 17), "#5c0a18")
-    ball.fill(ell(0, 0, 11.5), rad((-4, -5), 16, (0, "#ffffff"), (0.45, "#ff6a5e"), (1, "#b3101f")))
+    back = s.plane(ant, -30)
+    socket = rrect(foot[0] - 17, foot[1] - 16, 34, 30, 6)
+    rod = back.group(pivot=foot, r=B(lambda f: 21 + whip(f), beats(t, 0, up + 54, 3)))
+    tubes = [rod.group(pivot=foot, d=B(lambda f, i=i: (0, -L * min(out(f), i if i < 2 else 3)), beats(t, up, up + 40, 2)) if i else (0, 0)) for i in (2, 1, 0)]
+    tip = tubes[0].group()
+    x, y = foot
+    glow(tip, (x, y - L - 8), 58, "#ff5a4a", 0.75, opacity=B(lambda f: 100 * (come(t, (0, 0), (up + 30, 0), (up + 40, 1), (END, 1))(f)) * (0.55 + 0.3 * math.sin(TAU * (2 * f / END - 0.25))), 6))
+    tip.fill(ell(x, y - L - 8, 17), "#5c0a18")
+    tip.fill(ell(x, y - L - 8, 11.5), rad((x - 4, y - L - 13), 16, (0, "#ffffff"), (0.45, "#ff6a5e"), (1, "#b3101f")))
+    for i, w in ((1, 5.5), (2, 8.5), (3, 12)):
+        p = poly((x, y - L), (x, y + 4), closed=False)
+        g = tubes[i - 1]
+        g.stroke(p, SILVER.dark, w + 12)
+        g.stroke(p, lin((x - w / 2, 0), (x + w / 2, 0), "#a9bbd8", "#ffffff", "#c3d1e8", "#7f93b8"), w)
+    for col, w in ((SILVER.dark, 14), (None, 0)):
+        if col:
+            back.stroke(socket, col, w)
+        else:
+            back.fill(socket, lin((x - 17, 0), (x + 17, 0), *round_bands(SILVER)))
 
-    wood = enamel("#b5602c")
-    l = t.layer("case", root)
+    wood, l = enamel("#b5602c"), t.layer("case", root)
+    f_ = s.plane(l)
     for side in (-1, 1):
-        foot_ = rrect(256 + side * 128 - 33, 436, 66, 30, 11)
-        l.stroke(foot_, "#3b1408", 15)
-        l.fill(foot_, lin((0, 440), (0, 466), "#8d4322", "#5b2410"))
-    grip = l.group(pivot=(256, 200), s=B(lambda f: (100, 100 + 16 * thump(f)), 3))
-    handle_ = arc(256, 196, 108, 64, 180, 360, 6)
-    grip.stroke(handle_, BRONZE.dark, 32)
-    grip.stroke(handle_, lin((140, 130), (372, 190), *BRONZE.fill), 17)
-    grip.stroke(handle_.move(-2, -4), BRONZE.hi, 3.6, o=90)
+        q = rrect(256 + side * 128 - 33, 436, 66, 30, 11)
+        s.block(f_, q, -F + 8, F - 8, Mat(["#3b1408"], ["#8d4322"], "#8d4322", "#3b1408", ["#6b3018", "#4a1c0c"]), n=4)
+        s.deep(f_, F - 8).fill(q, lin((0, 440), (0, 466), "#8d4322", "#5b2410"))
     case = rrect(64, 188, 384, 258, 54)
-    l.stroke(case.move(0, 8), wood.dark, 15)
-    l.fill(case.move(0, 8), mix(wood.lo, wood.dark, 0.4))
-    l.stroke(case, wood.dark, 15)
-    body(l, case, wood, w=6, edge=7)
+    s.block(f_, case, -F, F, wood, lin((200, 188), (262, 446), (0, "#eda56c"), (0.08, "#d98548"), (0.22, "#a9582a"), (0.6, "#7f3c1a"), (1, "#54220e")), n=9)
+    # The handle stands in the middle of the lid.
+    grip = s.deep(f_, 0)
+    for side in (-1, 1):
+        grip.fill(ell(256 + side * 108, 188, 27, 9), wood.dark)
+    handle_ = arc(256, 186, 108, 62, 180, 360, 6)
+    grip.stroke(handle_, BRONZE.dark, 33)
+    grip.stroke(handle_.move(0, 3), "#8a3c18", 18)
+    grip.stroke(handle_, lin((140, 130), (372, 190), *BRONZE.fill), 15)
+    grip.stroke(handle_.move(-2, -4), BRONZE.hi, 3.6, o=90)
+    for side in (-1, 1):
+        q = rrect(256 + side * 108 - 16, 172, 32, 17, 6)
+        grip.stroke(q, BRONZE.dark, 11)
+        grip.fill(q, lin((256 + side * 108 - 16, 0), (256 + side * 108 + 16, 0), *round_bands(BRONZE)))
+    f_ = s.plane(l)
+    body(f_, case, wood, w=6, edge=7)
     # The grain of the wood in the frame round the front.
     for gy, a, b in ((198, 118, 236), (205, 262, 402), (434, 120, 300), (428, 330, 398)):
-        l.stroke(spline((a, gy + 3), ((a + b) / 2, gy), (b, gy + 3), closed=False), wood.dark, 3, o=42)
+        f_.stroke(spline((a, gy + 3), ((a + b) / 2, gy), (b, gy + 3), closed=False), wood.dark, 3, o=42)
     front = rrect(90, 212, 332, 210, 34)
-    l.stroke(front, BRONZE.dark, 13)
-    l.fill(front, lin((90, 208), (422, 420), "#d1fff1", "#51d4c8", "#1c8892", "#146576"))
-    l.stroke(front.inset(7), lin((90, 212), (330, 420), (0, BRONZE.hi, 1), (1, BRONZE.hi, 0)), 4)
+    f_.stroke(front, BRONZE.dark, 13)
+    f_.fill(front, lin((90, 208), (422, 420), "#d1fff1", "#51d4c8", "#1c8892", "#146576"))
+    f_.stroke(front.inset(7), lin((90, 212), (330, 420), (0, BRONZE.hi, 1), (1, BRONZE.hi, 0)), 4)
     c = (182, 316)
-    l.fill(ell(*c, 82), BRONZE.dark)
-    l.fill(ell(*c, 75), lin((120, 250), (240, 380), "#5b2c14", "#3a1809", "#2a1006"))
-    cone = l.group(pivot=c, s=B(lambda f: (96 + 15 * thump(f) + 2 * math.sin(TAU * 4 * f / END),) * 2, 2))
-    for r, col in ((62, "#7a3c1a"), (46, "#a45a2c"), (30, "#c97b40")):
+    f_.fill(ell(*c, 82), BRONZE.dark)
+    f_.fill(ell(*c, 75), lin((120, 250), (240, 380), "#5b2c14", "#3a1809", "#2a1006"))
+    # The cone goes down into the case: the further in, the less it goes along.
+    for i, (r, col) in enumerate(((62, "#7a3c1a"), (46, "#a45a2c"), (30, "#c97b40"))):
+        cone = s.deep(f_, F - 8 - 9 * i).group(pivot=c, s=B(lambda f, i=i: (100 + (5 + 3 * i) * thump(f) + (t.live(sway(1.1 + 0.5 * i, 2))(f)),) * 2, beats(t, song, song + 50, 2, 6)))
         cone.fill(ell(*c, r), rad((c[0] - 8, c[1] - 12), r * 1.3, tone(col, 0.13), col, tone(col, -0.14)))
         cone.stroke(ell(*c, r), "#2a1006", 4)
-    cone.fill(ell(*c, 16), rad((177, 309), 19, (0, "#fff0df"), (0.5, "#dd9c67"), (1, "#7a3c1a")))
+        if i == 2:
+            cone.fill(ell(*c, 16), rad((177, 309), 19, (0, "#fff0df"), (0.5, "#dd9c67"), (1, "#7a3c1a")))
     for i in range(-3, 4):
         h = math.sqrt(75 ** 2 - (i * 21) ** 2) - 4
-        l.stroke(poly((c[0] + i * 21, c[1] - h), (c[0] + i * 21, c[1] + h), closed=False), "#2a1006", 9, o=80)
-        l.stroke(poly((c[0] - 2 + i * 21, c[1] - h), (c[0] - 2 + i * 21, c[1] + h), closed=False), "#f2bf92", 3.6, o=90)
-    l.stroke(ell(*c, 78), lin((139, 232), (214, 396), *BRONZE.fill), 8)
+        f_.stroke(poly((c[0] + i * 21, c[1] - h), (c[0] + i * 21, c[1] + h), closed=False), "#2a1006", 9, o=80)
+        f_.stroke(poly((c[0] - 2 + i * 21, c[1] - h), (c[0] - 2 + i * 21, c[1] + h), closed=False), "#f2bf92", 3.6, o=90)
+    f_.stroke(ell(*c, 78), lin((139, 232), (214, 396), *BRONZE.fill), 8)
     for i in range(6):
         x = 299 + 17 * i
-        l.fill(rrect(x, 401, 11, 7, 3), "#0b465f")
-        l.fill(rrect(x, 401, 11, 7, 3), "#ffe782", o=B(lambda f, i=i: 100 * smooth(0.55 + 1.6 * thump(f) - i * 0.2), 3))
+        f_.fill(rrect(x, 401, 11, 7, 3), "#0b465f")
+        on_ = come(t, (0, 0), (song - 4, 0), (song + 8, 1), (END, 1))
+        f_.fill(rrect(x, 401, 11, 7, 3), "#ffe782", o=B(lambda f, i=i: 100 * on_(f) * clamp(0.62 + 0.3 * math.sin(TAU * (2 * f / END - 0.13 * i)) + 0.5 * thump(f) - 0.13 * i + 0.3), 5))
     # The dial: a strip of day, night and day goes by behind the needle.
     win = rrect(282, 234, 122, 72, 14)
-    l.stroke(win, BRONZE.dark, 14)
-    slide = keyed((0, 0), (22, 0), (58, -122), (74, -122), (down - 4, -244), (END, -244))
-    strip_ = t.layer("dial", root).clip(win)
-    sky_ = strip_.group(d=B(lambda f: (slide(f), 0), 3))
-    sky_.fill(rrect(280, 232, 370, 76, 0), lin((282, 0), (648, 0), (0, "#ffb84e"), (0.1667, "#fff0b8"), (0.3333, "#ffb84e"), (0.40, "#3a3f9c"), (0.5, "#1c2468"), (0.60, "#3a3f9c"), (0.6667, "#ffb84e"), (0.8333, "#fff0b8"), (1, "#ffb84e")))
+    f_.stroke(win, BRONZE.dark, 14)
+    slide = come(t, (0, 0), (day - 4, 0), (day + 16, -122), (day + 24, -122), (song, -244), (END, -244))
+    strip_ = s.sheet(t, "dial", root, F - 6).clip(win)
+    sky_ = strip_.group(d=B(lambda f: (slide(f), 0), beats(t, day - 4, song, 2)))
+    sky_.fill(rrect(272, 228, 386, 84, 0), lin((282, 0), (648, 0), (0, "#ffb84e"), (0.1667, "#fff0b8"), (0.3333, "#ffb84e"), (0.40, "#3a3f9c"), (0.5, "#1c2468"), (0.60, "#3a3f9c"), (0.6667, "#ffb84e"), (0.8333, "#fff0b8"), (1, "#ffb84e")))
     for k in (0, 244):
-        sky_.fill(star(343 + k, 279, 25, 18, 10, round_out=2, round_in=2), "#ff9d2e")
+        sky_.group(pivot=(343 + k, 279), r=B(lambda f: 36 * (f - (END if t.enters else 0)) / END, END)).fill(star(343 + k, 279, 25, 18, 10, round_out=2, round_in=2), "#ff9d2e")
         sky_.fill(ell(343 + k, 279, 15), rad((338 + k, 273), 21, "#fff7c9", "#ffd23f", "#ff9d2e"))
     moon = Path([(455, 262, 455, 262, 432, 262), (455, 296, 432, 296, 455, 296), (455, 262, 443, 288, 443, 270)])
     sky_.fill(moon.move(12, 0), lin((440, 260), (470, 298), "#ffffff", "#c9d6ff"))
     for x, yy, r in ((420, 284, 8), (492, 262, 9), (504, 290, 6)):
         sky_.fill(spark_path(r, 0.2).move(x, yy), "#ffffff")
-    dial = t.layer("needle", root)
+    top = t.layer("needle", root)
+    dial = s.plane(top)
     for i in range(9):
         dial.stroke(poly((295 + i * 12, 243), (295 + i * 12, 256 if i % 4 == 0 else 250), closed=False), "#5b2a10", 3.6)
-    needle = keyed((0, 0), (10, 0), (22, -40), (42, 34), (60, -26), (78, 38), (96, -34), (down, 44), (down + 16, -8), (down + 28, 3), (down + 38, 0), (END, 0))
-    n = dial.group(pivot=(343, 270), d=B(lambda f: (needle(f), 0), 3))
+    needle = add(come(t, (0, -46), (day - 4, -46), (day + 16, 38), (day + 30, -14), (song - 6, 12), (song + 4, -4), (song + 14, 0), (END, 0)), t.live(sway(3, 2)))
+    n = s.deep(dial, F - 3).group(pivot=(343, 270), d=B(lambda f: (needle(f), 0), beats(t, day - 4, song + 14, 2, swing(2))))
     n.stroke(poly((343, 247), (343, 297), closed=False), "#7a0f22", 9)
     n.stroke(poly((343, 247), (343, 297), closed=False), "#ff4a4a", 4.5)
     dial.fill(poly((284, 236), (344, 236), (316, 306), (284, 306)), "#ffffff", o=22)
+    # The knobs stand out of the front.
+    grey = Mat([BRONZE.dark], ["#fff6ea", "#e6c9ae", "#b98a66"], "#ffffff", "#8a5a38", ["#c79c78", "#8a5a38", "#6d3f22"])
     for x, sgn in ((314, 1), (374, -1)):
         o = (x, 358)
-        dial.fill(ell(o[0], o[1] + 4, 32), BRONZE.dark)
-        knob = dial.group(pivot=o, r=B(lambda f, sgn=sgn: sgn * 2.4 * needle(f), 3))
-        knob.fill(ell(*o, 25), lin((x - 20, 338), (x + 20, 380), "#fff6ea", "#e6c9ae", "#b98a66"))
-        knob.stroke(ell(*o, 25), BRONZE.dark, 5)
-        knob.stroke(poly((x, 338), (x, 353), closed=False), "#7a2c10", 6)
-    shine(dial, case, case.bbox(), 138, 172, 0.5)
-    # With every stamp two notes jump out of the speaker.
-    for j, s in enumerate(stamps):
-        side = 1 if j % 2 else -1
-        burst(t, root, (c[0], c[1] - 20), 2, s, lambda g, i, j=j: notes(1.3)(g, i + j), power=206, up=0.92, spread_=44, dur=44, seed=20 + j, stagger=5, fall=0.05, turn=26, lead=-90 + side * 22)
-    spark(t, 112, 220, 0, 38, parent=root, dur=24)
-    spark(t, 410, 214, 146, 38, parent=root, dur=34)
+        q = ell(*o, 25)
+        dial.fill(ell(x, 361, 33), "#0b465f", o=45)
+        s.block(dial, q, F, F + 15, grey, w=11, n=5)
+        knob = s.deep(dial, F + 15).group(pivot=o, r=B(lambda f, sgn=sgn: sgn * 2.4 * (needle(f)), beats(t, day - 4, song + 14, 3, swing(2))))
+        knob.fill(q, lin((x - 20, 338), (x + 20, 380), "#fffaf2", "#ecd2ba", "#c69a78"))
+        knob.stroke(ell(*o, 21), "#ffffff", 2.4, o=60)
+        knob.stroke(poly((x, 339), (x, 354), closed=False), "#7a2c10", 6.5)
+    if t.enters:
+        spark(t, 108, 214, song + 12, 36, parent=root, dur=36)
+    else:
+        shine(dial, case, case.bbox(), 22, 86, 0.4)
+        spark(t, 116, 214, 78, 34, parent=root, dur=40)
+        spark(t, 408, 428, 132, 30, parent=root, dur=40)
 
 
 # ---- a week on air -----------------------------------------------------------------------------------
