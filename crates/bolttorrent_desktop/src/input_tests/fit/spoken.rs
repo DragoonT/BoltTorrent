@@ -6,14 +6,16 @@ use super::*;
 use crate::input_tests::fit::sources::Dictionary;
 
 /// Names made of the same letters as the window's own words: a folder and an RSS folder of the demo, a
-/// country's code, a key, a site cut short.
-const NAMES: &[&str] = &["Downloads", "Series", "GB", "E", "Internet Archive — 19…"];
+/// country's code, a site cut short.
+const NAMES: &[&str] = &["Downloads", "Series", "GB", "Internet Archive — 19…"];
 
-/// A name, a path, or a page that is not translated: what a version brought is in English and Russian.
+/// A name, a path, a key (a Mac's has its signs before it), or a page that is not translated: what a
+/// version brought is in English and Russian.
 fn a_name(text: &str, scene: &Scene) -> bool {
     let version = |v: &str| v.trim().chars().all(|c| c.is_ascii_digit() || c == '.');
     NAMES.contains(&text)
         || text.strip_prefix("BoltTorrent").is_some_and(version)
+        || text.trim_start_matches(['⌘', '⇧', '⌥', '⌃']).chars().count() == 1
         || text.contains(":\\")
         || text.ends_with(':') && text.len() == 2
         || matches!(scene.open(), "news" | "whatsnew")
