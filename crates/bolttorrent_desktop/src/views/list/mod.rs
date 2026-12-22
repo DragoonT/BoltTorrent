@@ -672,7 +672,11 @@ impl ListView {
         } else {
             HashSet::new()
         };
-        self.shown_for = shown_for;
+        if self.shown_for != shown_for {
+            // Other names: the bars may have another width.
+            self.names_need = (0, 0.);
+            self.shown_for = shown_for;
+        }
         let passing: Vec<(usize, &Torrent)> = self
             .order
             .iter()
@@ -1978,7 +1982,7 @@ impl Render for ListView {
                 .on_drag_move(cx.listener(|this, ev: &DragMoveEvent<QueueMove>, _, cx| {
                     this.drag_moves(ev, cx)
                 }))
-                .on_drop(cx.listener(|this, m: &QueueMove, _, cx| this.drag_ends(m, cx)))
+                .on_drop(cx.listener(|this, m: &QueueMove, window, cx| this.drag_ends(m, window, cx)))
                 .on_action(cx.listener(|this, _: &SelectPrev, _, cx| this.step(false, false, cx)))
                 .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.step(true, false, cx)))
                 .on_action(cx.listener(|this, _: &ExtendPrev, _, cx| this.step(false, true, cx)))
@@ -2050,7 +2054,13 @@ impl Render for ListView {
                 }))
                 .on_action(cx.listener(|this, _: &PickAll, _, cx| this.pick_all(cx)))
                 .on_action(cx.listener(|this, _: &InvertPicked, _, cx| this.invert_picked(cx)))
-                .on_action(cx.listener(|this, _: &ClearPicked, _, cx| {
+                .on_action(cx.listener(|this, _: &ClearPicked, window, cx| {
+                    if this.dragged.take().is_some() {
+                        // Esc lets go of the drag, and of nothing else.
+                        cx.stop_active_drag(window);
+                        cx.notify();
+                        return;
+                    }
                     if this.model.read(cx).picked.is_empty() {
                         cx.propagate();
                     } else {

@@ -7,7 +7,7 @@ use std::{collections::HashMap, rc::Rc, time::Duration};
 
 use gpui_kit::{
     App, AsyncApp, Context, Div, DragMoveEvent, InteractiveElement as _, ParentElement as _, Pixels,
-    Point, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Task, WeakEntity,
+    Point, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Task, WeakEntity, Window,
     div, prelude::FluentBuilder as _, px,
 };
 
@@ -223,7 +223,7 @@ impl ListView {
         })
     }
 
-    pub(super) fn drag_ends(&mut self, m: &QueueMove, cx: &mut Context<Self>) {
+    pub(super) fn drag_ends(&mut self, m: &QueueMove, window: &Window, cx: &mut Context<Self>) {
         let Some(d) = self.dragged.take() else { return };
         cx.notify();
         let slip = (d.at - d.from).magnitude() as f32;
@@ -231,10 +231,17 @@ impl ListView {
             self.say_other_order(cx);
             return;
         }
-        // What was dragged is what one looks at now; a press that slipped was a click.
-        if !self.model.read(cx).picked.contains(&m.0) || slip <= SLIP {
-            self.model
-                .update(cx, |x, cx| x.pick_row(&self.rows, &m.0, false, false, cx));
+        if slip <= SLIP {
+            // A press that slipped was a click, with its Ctrl or Shift.
+            let mods = window.modifiers();
+            self.model.update(cx, |x, cx| {
+                x.pick_row(&self.rows, &m.0, mods.secondary(cx), mods.shift, cx)
+            });
+            return;
+        }
+        // What was dragged is what one looks at now.
+        if !self.model.read(cx).picked.contains(&m.0) {
+            self.select(Some(m.0.clone()), cx);
         }
         if let Some(land) = d.land {
             actions::move_in_line(&self.model, land.calls, cx);

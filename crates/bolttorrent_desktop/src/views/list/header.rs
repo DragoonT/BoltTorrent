@@ -176,7 +176,11 @@ impl ListView {
         if f.all.is_empty() && f.search.is_empty() {
             return None;
         }
-        let picked = !f.picked.is_empty() && !panel_speaks_of_many(self.model.read(cx));
+        // The panel has the commands for what is picked, for one of them as for many.
+        let m = self.model.read(cx);
+        let panel = panel_speaks_of_many(m)
+            || f.picked.len() == 1 && m.tablo_panel() && m.selected_torrent().is_some();
+        let picked = !f.picked.is_empty() && !panel;
         // The bar rises in where the header was; picked from the keyboard, it is simply there.
         let shown = motion::tween_unless(
             window,

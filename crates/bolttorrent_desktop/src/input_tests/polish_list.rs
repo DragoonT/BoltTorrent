@@ -142,6 +142,20 @@ fn an_error_says_all_of_it_and_leads_to_the_fix(cx: &mut TestAppContext) {
     assert!(w.at(format!("row-bar-{bad}")).is_none() && w.at(format!("row-bar-{good}")).is_some());
     w.click_at(format!("row-fix-{bad}").leak());
     assert!(w.read(|m| m.fixes_open));
+    // In a narrow list, where the buttons stand over the speed, it is not covered by them.
+    w.keys("escape");
+    w.engine_says(|all| {
+        for t in all {
+            (t.name, t.category) = ("A name that leaves no room for a bar beside it, 1".into(), None);
+        }
+    });
+    w.cx.simulate_resize(gpui_kit::size(px(960.), px(640.)));
+    w.frames(2);
+    let at = w.at(format!("torrent-row-{bad}")).unwrap().center();
+    w.point_at(at);
+    assert!(w.at(format!("row-pause-{bad}")).is_none());
+    w.click_at(format!("row-fix-{bad}").leak());
+    assert!(w.read(|m| m.fixes_open));
 }
 
 /// The clock of the window, so many seconds after noon: the order by speed is worked out every five.
@@ -328,6 +342,15 @@ fn a_download_is_dragged_to_another_place_in_the_queue(cx: &mut TestAppContext) 
         pull(&mut w, at, point(px(30.), px(20.)));
         drop_at(&mut w, point(px(30.), px(20.)));
         assert_eq!(queue(&mut w), was);
+        // Esc lets go of the drag.
+        let to = w.row("Tears").center();
+        pull(&mut w, at, point(to.x, to.y + px(9.)));
+        assert!(w.drawn("queue-landing"));
+        w.keys("escape");
+        w.frames(1);
+        assert!(!w.drawn("queue-landing"));
+        drop_at(&mut w, to);
+        assert_eq!(queue(&mut w), was);
     }
 }
 
@@ -471,8 +494,8 @@ fn del_goes_on_down_the_list(cx: &mut TestAppContext) {
     let at = w.row(&names[1]).center();
     w.cx.simulate_click(at, Modifiers::none());
     w.point_at(point(px(20.), px(20.)));
-    for k in 1..=2 {
-        let on = w.named(&names[k]);
+    for name in &names[1..=2] {
+        let on = w.named(name);
         w.keys("delete");
         assert_eq!(w.read(|m| m.removing.clone()), Some(vec![on.clone()]));
         w.keys("enter");

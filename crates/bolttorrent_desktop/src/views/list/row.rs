@@ -155,8 +155,6 @@ impl ListView {
         let room = width - ROW_BASE;
         let list = BuildHasherDefault::<DefaultHasher>::default().hash_one((
             self.order_for.map(|x| (x.asked.0, x.set)),
-            self.shown_for.0 as u8,
-            &self.shown_for.2,
             width.to_bits(),
             crate::theme::fs(1.).as_f32().to_bits(),
         ));
@@ -432,7 +430,8 @@ impl ListView {
         };
         // In a row without a bar the speed gives way to the buttons; they cross-fade with the
         // row's shade.
-        let covers = if beside { 0. } else { tools };
+        // «Починить» stays under the pointer there: it is what one comes to an error for.
+        let covers = if beside || error { 0. } else { tools };
         let speed_el = div()
             .debug_selector(|| format!("row-speed-{h}"))
             .absolute()
