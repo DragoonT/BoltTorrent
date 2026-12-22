@@ -296,13 +296,14 @@ fn row_with(
 }
 
 /// A value and a quieter tail: "41 GB · 3.4 copies".
-fn val(main: String, tail: Option<String>, p: &Palette) -> Div {
-    div()
-        .flex()
-        .flex_wrap()
-        .gap_x(px(4.))
-        .child(main)
-        .when_some(tail, |d, t| d.child(div().max_w_full().text_color(p.text_3).child(t)))
+/// When it was added: how long ago within a day, the date alone further back. Together they said
+/// the day twice («вт, 22 дек · сегодня в 07:49»).
+fn added_words(at: u64, now: u64) -> String {
+    if now.saturating_sub(at) < 86_400 {
+        ago(at, now)
+    } else {
+        crate::format::day(local(at).date_naive())
+    }
 }
 
 /// A line of a section with buttons at its end. In a column this narrow (`tight`) the label
@@ -2165,22 +2166,7 @@ impl DetailsView {
                 .into_any_element(),
             );
         }
-        let added = local(t.added_unix);
-        // "3 h ago" says something the date does not; a day further back it would only say
-        // the date again ("Wed, 9 Dec · Wed at 01:12").
-        let fresh = now.saturating_sub(t.added_unix) < 86_400;
-        items.push(
-            row(
-                L("Added", "Добавлена"),
-                val(
-                    crate::format::day(added.date_naive()),
-                    fresh.then(|| format!("· {}", ago(t.added_unix, now))),
-                    p,
-                ),
-                p,
-            )
-            .into_any_element(),
-        );
+        items.push(row(L("Added", "Добавлена"), added_words(t.added_unix, now), p).into_any_element());
         if let Some(at) = t.finished_unix.filter(|_| t.kind == Kind::Intake) {
             items.push(row(L("Downloaded", "Скачана"), ago(at, now), p).into_any_element());
         }
@@ -2622,6 +2608,20 @@ fn tabs_beside_more(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_day_it_was_added_is_said_once() {
+        let _g = crate::i18n::TEST_LOCK.lock();
+        crate::i18n::set_lang(crate::i18n::Lang::Ru);
+        let now = 1_800_000_000;
+        let days = |s: &str| ["сегодня", "вчера", "янв"].iter().filter(|d| s.contains(**d)).count();
+        for back in [10, 600, 3 * 3600, 20 * 3600, 5 * 86_400] {
+            let said = added_words(now - back, now);
+            assert!(days(&said) <= 1 && !said.contains('·'), "{said}");
+        }
+        assert!(added_words(now - 3 * 3600, now).contains(" в "), "the hour, while it says something");
+        crate::i18n::set_lang(crate::i18n::Lang::En);
+    }
 
     #[test]
     fn a_peer_goes_by_its_address_without_the_port() {
