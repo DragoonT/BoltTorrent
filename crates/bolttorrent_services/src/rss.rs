@@ -1712,7 +1712,10 @@ async fn add_one(state: &Arc<AppState>, p: Planned) {
                 tracing::info!("RSS: \"{}\" is already in the list", p.title);
                 rss.mark_downloaded(&p.item_id, None);
                 rss.accept(&p.rule_id, p.when, &p.episodes);
-            } else if p.page_link && text.contains("Invalid .torrent file") {
+            } else if p.page_link
+                && (text.contains(bolttorrent_core::engine::NOT_A_TORRENT)
+                    || text.contains("Invalid .torrent file"))
+            {
                 // The address answered, and not with a torrent. A server that is down or busy is
                 // another matter: it is asked again.
                 tracing::warn!(
