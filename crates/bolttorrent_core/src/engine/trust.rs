@@ -59,6 +59,8 @@ pub struct CompleteFile {
     pub both_names: bool,
     /// Why its length could not be read.
     pub unreadable: Option<String>,
+    /// Its size fits, and a check of it (issue #42) found only so many bytes whole.
+    pub damaged: Option<u64>,
 }
 
 impl CompleteFile {
@@ -73,6 +75,7 @@ impl CompleteFile {
     pub fn fits(&self) -> bool {
         !self.both_names
             && self.unreadable.is_none()
+            && self.damaged.is_none()
             && match self.found {
                 Some(length) => length == self.expected,
                 None => self.expected == 0,
@@ -173,6 +176,7 @@ fn report_of(seed: &Seed) -> anyhow::Result<CompleteReport> {
             found,
             both_names: placed.is_some_and(|p| p.twice()),
             unreadable,
+            damaged: None,
         };
         if entry.chosen {
             report.chosen_bytes += entry.expected;
@@ -266,7 +270,23 @@ impl Shared {
         let report = tokio::task::spawn_blocking(move || report_of(&look))
             .await
             .context("Could not look at the files of the torrent")?;
-        Ok(report.unwrap_or_else(|e| CompleteReport::refusal(&seed, format!("{e:#}"))))
+        let mut report = match report {
+            Ok(report) => report,
+            Err(e) => return Ok(CompleteReport::refusal(&seed, format!("{e:#}"))),
+        };
+        // Issue #42: a check of these very files found them damaged. Their size proves nothing then.
+        let damaged = self.file_checks.damaged(hash);
+        for file in report.files.iter_mut().filter(|f| f.chosen && f.fits()) {
+            if let Some(found) = damaged.get(&file.index).filter(|d| d.on_disk == file.found) {
+                file.damaged = Some(found.good);
+                report.claimed_bytes -= file.expected;
+                report.refused.push(format!(
+                    "Of {} only {} bytes of {} are whole",
+                    file.path, found.good, file.expected
+                ));
+            }
+        }
+        Ok(report)
     }
 
     async fn mark_complete(&self, hashes: Vec<String>, confirmed: bool) -> anyhow::Result<Batch> {
@@ -339,6 +359,7 @@ impl Shared {
         self.settle_held_move(hash, true)?;
         self.ensure_not_moving(hash)?;
         self.ensure_drop_over(hash)?;
+        self.end_file_check(hash, FilesCheckEnd::Interrupted).await;
         let old = session.load_fastresume(id).await?;
         self.collect(seed.kind, &session);
         drop(handle);

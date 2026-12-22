@@ -35,6 +35,8 @@ pub struct Extra {
     menu: Option<PeerMenu>,
     /// The menu of a line of the file list (`delete_files.rs`).
     pub file_menu: Option<super::delete_files::FileMenu>,
+    /// Its lines picked for a command on several (`check_files.rs`).
+    pub(super) picked: super::check_files::Picked,
     /// The box for new trackers is open.
     pub adding_trackers: bool,
     /// How many connected peers have each piece (Overview and General).

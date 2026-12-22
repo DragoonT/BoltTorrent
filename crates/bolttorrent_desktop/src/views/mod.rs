@@ -42,6 +42,7 @@ pub mod hints;
 pub mod jump;
 pub mod keys_card;
 pub mod list;
+pub mod check_files;
 pub mod mark_complete;
 pub mod mini;
 pub mod offers;

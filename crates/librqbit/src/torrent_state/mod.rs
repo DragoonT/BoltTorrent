@@ -1,4 +1,5 @@
 pub(crate) mod check_progress;
+pub mod file_check;
 pub mod initializing;
 mod known_first;
 pub mod live;
@@ -29,6 +30,7 @@ use librqbit_core::lengths::Lengths;
 
 use librqbit_core::spawn_utils::spawn_with_cancel;
 use librqbit_core::torrent_metainfo::ValidatedTorrentMetaV1Info;
+pub use file_check::{AskedPiece, FoundPiece, PieceToRead};
 pub use live::*;
 use parking_lot::RwLock;
 
@@ -253,6 +255,9 @@ pub struct ManagedTorrentShared {
     pub(crate) upload_gate: upload_gate::UploadGate,
     /// BoltTorrent (issue #37): the session's journal.
     pub(crate) journal: Arc<crate::Journal>,
+    /// BoltTorrent (issue #42): how many times the torrent went live. A piece read while it was
+    /// paused counts for nothing if it ran since.
+    pub(crate) runs: AtomicU64,
 }
 
 impl ManagedTorrentShared {
@@ -907,16 +912,7 @@ impl ManagedTorrent {
                         if hns.progress() < hns.total() {
                             // Seed-only: never go live (no announce, no download) unless every
                             // piece of the files on disk matches the torrent.
-                            let pct = if hns.total() > 0 {
-                                hns.progress() as f64 / hns.total() as f64 * 100.0
-                            } else {
-                                0.0
-                            };
-                            let err = anyhow::anyhow!(
-                                "The files do not match the torrent: verified {} of {} bytes ({pct:.1}%). This torrent is set to seed only. Choose the folder with the complete original files and check again",
-                                hns.progress(),
-                                hns.total()
-                            );
+                            let err = files_do_not_match(hns.progress(), hns.total());
                             // Replacing the state drops the storage handles, so files are closed.
                             let _ = g.state.take();
                             g.state = ManagedTorrentState::Error(err);
@@ -1299,6 +1295,14 @@ impl ManagedTorrent {
         g.only_files = Some(only_files.iter().copied().collect());
         Ok(())
     }
+}
+
+/// Why a torrent that only seeds stops: `whole` of the `total` bytes are what the torrent says.
+fn files_do_not_match(whole: u64, total: u64) -> anyhow::Error {
+    let pct = if total > 0 { whole as f64 / total as f64 * 100.0 } else { 0.0 };
+    anyhow::anyhow!(
+        "The files do not match the torrent: verified {whole} of {total} bytes ({pct:.1}%). This torrent is set to seed only. Choose the folder with the complete original files and check again"
+    )
 }
 
 /// The files of `now` that were not chosen before (None: every file was).

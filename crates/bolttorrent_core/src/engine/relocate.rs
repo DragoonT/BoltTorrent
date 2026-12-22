@@ -449,6 +449,8 @@ impl Shared {
                 folder.display()
             );
             self.check_place(&now, &folder, &meta)?;
+            self.end_file_check(hash, FilesCheckEnd::Interrupted).await;
+            self.file_checks.forget(hash);
             if let Some(session) = self.session(now.kind) {
                 self.collect(now.kind, &session);
                 if let Some(handle) = torrent_handle(Some(&session), hash) {
@@ -654,6 +656,7 @@ impl Shared {
             if let Some(job) = verifying.get(hash) {
                 job.check.stop();
             }
+            self.file_checks.stop(hash);
         }
     }
 

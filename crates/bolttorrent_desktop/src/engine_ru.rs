@@ -902,6 +902,36 @@ const SAYS: &[(&str, &str)] = &[
     ),
     ("Could not check {}", "Не удалось проверить {}"),
     ("Files deleted from the disk", "Удалено файлов с\u{a0}диска"),
+    // A check of chosen files (issue #42).
+    ("Chosen files checked", "Проверено выбранных файлов"),
+    ("{}, whole", "{}, целы"),
+    ("{}, damaged and downloaded again", "{}, повреждено и\u{a0}скачивается снова"),
+    ("Extra bytes cut off the end of a file", "Отрезано лишнее от конца файла, байт"),
+    ("Choose the files to check", "Выберите файлы для проверки"),
+    (
+        "Air seeds your own files and never changes one",
+        "Эфир раздаёт ваши файлы и не меняет их",
+    ),
+    ("Check the file first", "Сначала проверьте файл"),
+    (
+        "Only a file that was found whole, with something after its end, can be cut",
+        "Отрезать можно только от файла, который целиком цел и длиннее нужного",
+    ),
+    ("{} is a link", "{} это ссылка на другой файл"),
+    (
+        "{} changed since it was checked. Check it again",
+        "{} изменился после проверки. Проверьте его ещё раз",
+    ),
+    (
+        "{} is open in another program. Close it and try again",
+        "{} открыт в другой программе. Закройте её и попробуйте снова",
+    ),
+    ("{} is not longer than it should be", "{} не длиннее, чем нужно"),
+    ("Could not cut {}", "Не удалось обрезать {}"),
+    (
+        "Of {} only {} bytes of {} are whole",
+        "В {} целы только {} байт из {}",
+    ),
     ("the file was deleted from the disk", "файл удалён с\u{a0}диска"),
     ("{} was deleted from the disk", "{} удалён с\u{a0}диска"),
     ("the file got shorter meanwhile", "файл за это время стал короче"),

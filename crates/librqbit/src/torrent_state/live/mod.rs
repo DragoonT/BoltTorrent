@@ -43,6 +43,7 @@ mod bad_senders;
 pub mod peer;
 pub mod peers;
 pub mod stats;
+mod file_check;
 mod rest_check;
 mod superseed;
 mod v2_hashes;
@@ -329,6 +330,7 @@ impl TorrentStateLive {
         )>();
 
         let rest = rest_check::RestCheck::new(paused.metadata.file_infos.len());
+        paused.shared.runs.fetch_add(1, Ordering::AcqRel);
         let state = Arc::new(TorrentStateLive {
             rest,
             shared: paused.shared.clone(),

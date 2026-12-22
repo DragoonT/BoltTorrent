@@ -16,6 +16,7 @@ use librqbit::{Session, TorrentStatsState, file_info::PieceOrder};
 use super::{Engine, Shared, endings, path_key, paths, read_seed_metainfo, torrent_handle};
 use crate::{
     disk::{self, DiskLayout},
+    file_found::FilesCheckEnd,
     preflight::Metainfo,
     store::{Kind, Seed},
 };
@@ -388,6 +389,7 @@ impl Shared {
         self.ensure_not_moving(hash)?;
         self.ensure_drop_over(hash)?;
         self.ensure_no_leftover(hash)?;
+        self.end_file_check(hash, FilesCheckEnd::Interrupted).await;
         let meta = match self.metainfo(hash) {
             Ok(meta) => meta,
             Err(_) => Arc::new(read_seed_metainfo(&seed)?.1),

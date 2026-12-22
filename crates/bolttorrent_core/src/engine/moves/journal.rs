@@ -30,7 +30,7 @@ pub(in crate::engine) struct Stamp {
 }
 
 impl Stamp {
-    pub(super) fn read(file: &File) -> std::io::Result<Self> {
+    pub(in crate::engine) fn read(file: &File) -> std::io::Result<Self> {
         let meta = file.metadata()?;
         #[cfg(windows)]
         let (volume, id, lasting_id) = {

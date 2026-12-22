@@ -80,6 +80,7 @@ mod stats;
 /// Issues #36 and #28: the tracker column in both looks, «Заменить адрес трекера».
 mod trackers;
 /// Issue #34: files deleted from the disk, the torrent seeding the rest.
+mod check_files;
 mod delete_files;
 /// The window's frame, 2026-12-22: «Освободить место», the tiles, the mini window, the bars.
 mod polish_frame;

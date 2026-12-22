@@ -2154,6 +2154,7 @@ impl Session {
                 http_seeds: parking_lot::RwLock::new(http_seeds),
                 tracker_tiers: RwLock::new(tracker_tiers),
                 journal: self.journal.clone(),
+                runs: Default::default(),
                 upload_gate: Default::default(),
             });
 
@@ -2750,6 +2751,55 @@ impl Session {
                 crate::type_aliases::BF::from_boxed_slice(have),
             )
             .await?;
+        Ok(())
+    }
+
+    /// BoltTorrent (issue #42): a check of chosen files has read these pieces (`pieces` in all) of
+    /// a torrent whose own check has not begun: whole or not. What is saved of them changes, and
+    /// of no other piece: one nobody has read stays so (`<hash>.part`, issue #32), or stays what
+    /// the saved bitfield says. It is one new file under the old one's name: after a crash there is
+    /// the old state or this one. `anew`: when nothing is saved yet, that is made too.
+    pub async fn note_checked_pieces(
+        &self,
+        hash: Id20,
+        pieces: u32,
+        read: &[(u32, bool)],
+        anew: bool,
+    ) -> anyhow::Result<()> {
+        use crate::type_aliases::BF;
+        let id = TorrentIdOrHash::Hash(hash);
+        let pieces = pieces as usize;
+        let len = pieces.div_ceil(8);
+        let none = || BF::from_boxed_slice(vec![0u8; len].into_boxed_slice());
+        let put = |bits: &mut BF, on: &dyn Fn(bool) -> bool| {
+            for (piece, whole) in read.iter().filter(|(p, _)| (*p as usize) < pieces) {
+                bits.set(*piece as usize, on(*whole));
+            }
+        };
+        let saved = self.bitv_factory.load(id).await?;
+        if let Some(saved) = saved.filter(|s| s.as_bytes().len() == len) {
+            let mut here = BF::from_boxed_slice(saved.as_bytes().into());
+            put(&mut here, &|whole| whole);
+            self.bitv_factory.store_initial_check(id, here).await?;
+            return Ok(());
+        }
+        let (mut here, mut missing) = match self.bitv_factory.load_unread(id, len).await? {
+            Some(known) => known,
+            None if anew => (none(), none()),
+            None => return Ok(()),
+        };
+        put(&mut here, &|whole| whole);
+        put(&mut missing, &|whole| !whole);
+        let mut unknown = none();
+        for piece in 0..pieces {
+            unknown.set(piece, !here[piece] && !missing[piece]);
+        }
+        let unread = crate::chunk_tracker::Unread {
+            claimed: here,
+            unknown,
+            absent: none(),
+        };
+        self.bitv_factory.store_unread(id, &unread).await?;
         Ok(())
     }
 

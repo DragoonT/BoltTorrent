@@ -188,7 +188,11 @@ impl Shared {
     ) -> Vec<(Seed, Arc<ManagedTorrent>)> {
         let (checks, mut go): (Vec<_>, Vec<_>) =
             resume.into_iter().partition(|(_, h)| waits_for_check(h));
-        let (line, running) = self.check_line(kind, session, max);
+        let (mut line, mut running) = self.check_line(kind, session, max);
+        // Issue #42: chosen files somebody waits for go before everything else that waits, and
+        // their torrent's own check after them.
+        running += self.start_file_checks(kind, session, max.saturating_sub(running));
+        line.retain(|w| !self.file_checks.is_reading(&w.hash));
         if line.is_empty() {
             return go;
         }
@@ -298,6 +302,8 @@ impl Shared {
         // A folder pointed at by hand is read outside the sessions (`relocate.rs`): it starts at
         // once, as the user asked, and takes a place in the line while it reads.
         running += self.verifying.lock().len();
+        // Chosen files being read (issue #42).
+        running += self.file_checks.reading();
         if waiting.iter().all(HashMap::is_empty) {
             return (Vec::new(), running);
         }
@@ -339,6 +345,8 @@ impl Shared {
                 // As `reconcile` decides: let run, or paused with its check wanted.
                 let paused = match (seed.paused, handle.is_paused()) {
                     _ if errored => continue,
+                    // The rest waits while chosen files of it are asked for (issue #42).
+                    _ if rest.is_some() && self.file_checks.is_on(hash) => continue,
                     (false, false) if rest.is_some() || starts => false,
                     _ if rest.is_some() => continue,
                     (false, true) => false,

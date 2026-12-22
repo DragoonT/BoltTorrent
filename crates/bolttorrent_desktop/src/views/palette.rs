@@ -139,6 +139,9 @@ enum PaletteAction {
     Detach(crate::layout::Panel),
     /// A change of the arrangement (`layout.rs`).
     Arrange(fn(&mut crate::layout::Layout)),
+    /// The files picked in the Files tab are checked (issue #42), or that is stopped.
+    CheckFiles,
+    StopCheckFiles,
     /// A torrent command on the picked rows or the selected one.
     Row(RowAct),
     Events,
@@ -697,6 +700,18 @@ impl PaletteView {
         }
         self.model.update(cx, |m, cx| match action {
             PaletteAction::Row(_) | PaletteAction::AfterDone(_) => {}
+            PaletteAction::CheckFiles => {
+                if let Some((hash, files)) = m.files_picked.clone() {
+                    crate::views::check_files::start(m, hash, files, cx);
+                }
+            }
+            PaletteAction::StopCheckFiles => {
+                if let Some(h) = m.selected_torrent().map(|t| t.info_hash.clone()) {
+                    let what = L("Couldn't stop the check", "Не удалось остановить проверку");
+                    let call = m.backend().stop_file_check(&h);
+                    m.act(what, call, cx).detach();
+                }
+            }
             PaletteAction::BringBack => {
                 m.bring_last_back(cx);
             }
@@ -1344,6 +1359,44 @@ impl PaletteView {
                 keywords: "undo remove restore bring back removed torrents отменить удаление \
                            вернуть восстановить убранную убранные раздачи"
                     .to_owned(),
+            });
+        }
+
+        // Files picked in the Files tab, and a check of them under way.
+        let shown = m.selected_torrent();
+        let picked = shown.and_then(|t| {
+            let (hash, files) = m.files_picked.as_ref().filter(|(h, _)| *h == t.info_hash)?;
+            let can = crate::views::check_files::can_check(t) && !hash.is_empty();
+            can.then(|| match files.as_slice() {
+                [(_, name)] => (crate::views::check_files::label(1, false), name.clone()),
+                many => (crate::views::check_files::label(many.len(), false), t.name.clone()),
+            })
+        });
+        if let Some((title, of)) = picked {
+            items.push(PaletteItem {
+                group: Group::Actions,
+                svg: Some("scan-search"),
+                glyph: None,
+                accent: None,
+                title,
+                subtitle: Some(of),
+                shortcut: None,
+                action: PaletteAction::CheckFiles,
+                keywords: "check chosen picked files verify hash проверить выбранные файлы хеш"
+                    .to_owned(),
+            });
+        }
+        if let Some(t) = shown.filter(|t| t.file_check.is_some()) {
+            items.push(PaletteItem {
+                group: Group::Actions,
+                svg: Some("scan-search"),
+                glyph: None,
+                accent: None,
+                title: crate::views::check_files::stop_label().to_owned(),
+                subtitle: Some(t.name.clone()),
+                shortcut: None,
+                action: PaletteAction::StopCheckFiles,
+                keywords: "stop check files остановить проверку файлов".to_owned(),
             });
         }
 

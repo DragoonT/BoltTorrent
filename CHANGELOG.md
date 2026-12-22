@@ -84,6 +84,12 @@ items into the signed update file. -->
   is replaced by the native one.
 - On a Mac BoltTorrent started from the disk image or from Downloads can move itself into Applications: it starts from
   there and puts the image away.
+- Check only the files you choose. Right-click a file or a folder in the Files tab and take “Check file”, or pick several
+  lines with Ctrl or Shift first. Only these files are read, so one film in a torrent of a terabyte takes seconds. A paused
+  torrent stays paused, a running one goes on meanwhile. The file's line then says whether it is whole or damaged, or which
+  neighbouring file the rest depends on. If a file is longer than it should be and the rest of it is whole, BoltTorrent
+  offers to cut off the extra bytes. “Mark as complete” offers the same check for the files that stop it and then goes on by
+  itself. The Web API has it as `torrents/recheckFiles`.
 
 ### Easier
 

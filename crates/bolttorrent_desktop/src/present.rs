@@ -278,6 +278,12 @@ pub fn share_unknown(t: &Torrent) -> bool {
 /// part of a line («800 MB waiting for check», «checking files, 34%»); None where the state
 /// itself is the check's.
 pub fn rest_words(t: &Torrent) -> Option<String> {
+    // Issue #42: files somebody waits for, whatever the torrent does.
+    if t.state != StateName::Error
+        && let Some(words) = crate::views::check_files::row_words(t)
+    {
+        return Some(words);
+    }
     let rest = t.rest.filter(|_| !t.state.on_files() && t.state != StateName::Error)?;
     let left = bytes(rest.bytes);
     Some(match rest.fraction {
@@ -377,6 +383,14 @@ pub fn check_aside(t: &Torrent) -> Option<(&'static str, &'static str)> {
 /// file and how far into it («Checking» · «Episode 3.mkv, 1.2 GB of 4.0 GB»). A quick check of
 /// the saved progress reads a few pieces of each file: it counts them. None while nothing is read.
 pub fn check_now(t: &Torrent) -> Option<(&'static str, String)> {
+    // Issue #42: a file somebody asked about.
+    if let Some(f) = t.file_check.as_ref().and_then(|c| c.file.as_ref()) {
+        let (name, a, b) = (f.path.last().cloned().unwrap_or_default(), bytes(f.checked), bytes(f.length));
+        return Some((
+            L("Checking a file", "Проверяется файл"),
+            l2(format!("{name}, {a} of {b}"), format!("{name}, {a} из {b}")),
+        ));
+    }
     // Issue #32: a download's files are read while it goes on.
     let reads = t.state == StateName::Checking
         || (t.state == StateName::Downloading && t.rest.is_some_and(|r| r.fraction.is_some()));
@@ -463,6 +477,7 @@ pub fn line(t: &Torrent, queue_no: Option<u32>) -> String {
         } else {
             parts.push(sent(t));
         }
+        parts.extend(rest_words(t));
         return parts.join(" · ");
     }
     let of = |a: u64, b: u64| {
@@ -503,11 +518,13 @@ pub fn line(t: &Torrent, queue_no: Option<u32>) -> String {
             if t.peers_connected > 0 {
                 parts.push(peers(t));
             }
+            parts.extend(rest_words(t));
         }
         // Which limit, with its numbers: "limit reached · ratio 3.00 of 3.00".
         StateName::Done => {
             parts.push(Stop::Limit.low().to_owned());
             parts.push(stops::limit_facts_short(t).unwrap_or_else(|| sent(t)));
+            parts.extend(rest_words(t));
         }
         // The chip says what is going on; the line keeps the numbers: nothing is lost while it
         // waits to be loaded.

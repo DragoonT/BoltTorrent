@@ -51,6 +51,7 @@ use crate::{
     adding::{Filed, Root},
     adapter::{self, AdapterInfo, AdapterProbe, AdapterRow, IntakeBinding},
     config::{Config, EXAMPLE_DIR},
+    file_found::FilesCheckEnd,
     preflight::{Analysis, Metainfo, analyze_metainfo, validate_component},
     status::{
         AirReach, DhtStats, Event, EventKind, FileRow, History, IntakeLink, IntakeReach, Link, PeerDetail,
@@ -70,6 +71,8 @@ mod batch;
 pub use batch::{Batch, TorrentMeta};
 /// The ending of unfinished files, chosen in the settings (issue #37).
 mod endings;
+/// Issue #42: a check of chosen files of a torrent, and of no others.
+mod file_check;
 mod blocklist;
 /// Settings and torrents of a copy of another profile (issue #37).
 mod carry;
@@ -505,6 +508,8 @@ struct Shared {
     rotation: Mutex<rotation::SeedRotation>,
     /// Torrents just removed from the list that can still come back (`undo.rs`).
     kept: Mutex<Vec<undo::Kept>>,
+    /// Issue #42: the checks of chosen files, waiting and under way, and what they found.
+    file_checks: file_check::FileChecks,
 }
 
 mod limits_api;
@@ -673,6 +678,7 @@ impl Engine {
             read_cache,
             rotation: Mutex::new(Default::default()),
             kept: Mutex::new(Vec::new()),
+            file_checks: Default::default(),
         });
         undo::sweep(&shared.data_dir, |hash| shared.seed(hash).is_ok());
         shared.recover_drops();
@@ -1446,6 +1452,8 @@ impl Engine {
             }
             (None, None) => (Vec::new(), None),
         };
+        // Issue #42: the files somebody asked to check, and what was found of them.
+        let asked = self.shared.file_checks.rows(hash);
         let set = |files: &[usize]| files.iter().copied().collect::<HashSet<usize>>();
         let (only, high) = (seed.only_files.as_deref().map(set), set(&seed.high_files));
         Ok(metadata
@@ -1475,6 +1483,14 @@ impl Engine {
                         }),
                     ),
                 };
+                let known = progress.get(file.index).copied();
+                let found = asked.found(file.index, known).filter(|_| check.is_none());
+                // What its own check has not looked at yet, this one has.
+                let have_bytes = match &found {
+                    Some(found) if known.is_none() => found.good,
+                    _ => have_bytes,
+                };
+                let check = check.or_else(|| asked.check(file.index));
                 FileRow {
                     index: file.index,
                     path: metadata.own_path(file).to_vec(),
@@ -1492,6 +1508,7 @@ impl Engine {
                         .then(|| seed.file_folder(file.index).to_owned()),
                     check,
                     deleted: metadata.deleted.contains_key(&file.index),
+                    found,
                 }
             })
             .collect())
@@ -4513,6 +4530,8 @@ impl Shared {
     ) {
         let hash = seed.info_hash.as_str();
         let keep = keep.filter(|_| deletion.is_none() && self.can_keep(hash));
+        self.end_file_check(hash, FilesCheckEnd::Interrupted).await;
+        self.file_checks.forget(hash);
         // Not to be loaded any more, if it was still waiting for that.
         self.loaded(hash);
         let days = self.telemetry.lock().remove_seed(hash);
@@ -4624,6 +4643,9 @@ impl Shared {
     async fn check_again(&self, hash: &str) -> anyhow::Result<()> {
         let seed = self.seed(hash)?;
         let session = self.require_session(seed.kind)?;
+        // Issue #42: every file is read now, the chosen ones too.
+        self.end_file_check(hash, FilesCheckEnd::AllChecked).await;
+        self.file_checks.forget(hash);
         // A recheck reads every piece: nothing is taken on trust. Asked for, so it goes first.
         self.verified.lock().remove(hash);
         self.absent_files.lock().remove(hash);
@@ -5513,6 +5535,10 @@ impl Shared {
                 Fetching::Held
             };
             obs.count_stall(seed, fetching, seed.downloaded_total > down_before, now);
+            if check_done {
+                // What was found of chosen files before (issue #42) is not newer than this.
+                self.file_checks.forget(&seed.info_hash);
+            }
             if check_done && read {
                 telemetry.record_event(EventKind::CheckDone, Some(seed), "File check complete");
                 self.journal_checked(&seed.info_hash, &stats);
@@ -6139,6 +6165,7 @@ impl Shared {
                 row.check = Some(checking::check_row(&job.check.stats(), &job.files));
                 row.error = None;
             }
+            row.file_check = self.file_checks.row(&seed.info_hash);
             if let Some(error) = errors.get(&seed.info_hash)
                 && (seed.kind == Kind::Air || session.is_some())
             {

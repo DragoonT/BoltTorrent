@@ -47,6 +47,12 @@ $views = [ordered]@{
     "intake-brush"   = "mode=intake&brush=12-7"
     "intake-details" = "mode=intake&open=details&pick=arch"
     "intake-files"   = "mode=intake&open=details&pick=kdenlive&tab=2"
+    # Issue #42: what a check of chosen files found, file by file, and such a check under way.
+    "chosen-files"         = "mode=intake&scenario=chosen&open=details&pick=1080p&tab=2"
+    "chosen-files-classic" = "look=classic&mode=intake&scenario=chosen&open=details&pick=1080p&tab=2"
+    "chosen-reading"         = "mode=intake&scenario=chosen&open=details&pick=2024&tab=2"
+    "chosen-reading-classic" = "look=classic&mode=intake&scenario=chosen&open=details&pick=2024&tab=2"
+    "chosen-files-large"   = "mode=intake&scenario=chosen&open=details&pick=1080p&tab=2&appearance={'text_size':125}"
     "intake-gate"    = "mode=intake&open=gate"
     "intake-source"  = "mode=intake&open=gate&src=none"
     # Several torrents in the add dialog, one that is in the list already, a disk too small.

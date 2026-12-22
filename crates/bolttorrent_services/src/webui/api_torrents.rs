@@ -219,6 +219,10 @@ pub async fn call(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
         // BoltTorrent's own (issue #34): qBittorrent cannot delete chosen files of a torrent.
         // See `delete_files.rs`.
         "deleteFiles" => super::delete_files::delete(ctx).await,
+        // BoltTorrent's own (issue #42): qBittorrent checks the whole torrent only. See
+        // `recheck_files.rs`.
+        "recheckFiles" => super::recheck_files::start(ctx).await,
+        "stopRecheckFiles" => super::recheck_files::stop(ctx),
         "downloadLimit" | "uploadLimit" => {
             let hashes: HashSet<String> = ctx.hashes()?.0.into_iter().collect();
             let snap = engine.snapshot();
@@ -892,6 +896,10 @@ fn files(ctx: &Ctx) -> ApiResult {
         // And one deleted from the disk while the rest is seeded.
         if f.deleted {
             file["bolttorrent_deleted"] = json!(true);
+        }
+        // What a check of chosen files found of it (issue #42).
+        if let Some(found) = &f.found {
+            file["bolttorrent_checked"] = super::recheck_files::found(found);
         }
         out.push(file);
     }
@@ -1659,6 +1667,7 @@ mod tests {
             folder: None,
             check,
             deleted: false,
+            found: None,
         };
         assert_eq!(file_progress(&file(200, None)), 1.0);
         assert_eq!(file_progress(&file(50, None)), 0.25);

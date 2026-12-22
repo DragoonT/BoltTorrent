@@ -188,6 +188,29 @@ impl Services {
         self.state.engine.mark_complete(hashes, true).await
     }
 
+    /// Issue #42: checks these files of a torrent and no others. Ready when they are read, or the
+    /// check was stopped.
+    pub async fn check_files(
+        &self,
+        hash: &str,
+        files: Vec<usize>,
+    ) -> Result<bolttorrent_core::FilesChecked> {
+        self.state.engine.check_files(hash, files).await
+    }
+
+    pub fn stop_file_check(&self, hash: &str) {
+        self.state.engine.stop_file_check(hash);
+    }
+
+    /// Cuts off the bytes after the end of these files, once the user confirmed it.
+    pub async fn cut_extra(
+        &self,
+        hash: &str,
+        files: Vec<usize>,
+    ) -> Result<bolttorrent_core::CutFiles> {
+        self.state.engine.cut_extra(hash, files).await
+    }
+
     pub async fn remove_many(&self, hashes: Vec<String>, delete_files: bool) -> Result<Batch> {
         self.state.engine.remove_many(hashes, delete_files, true).await
     }

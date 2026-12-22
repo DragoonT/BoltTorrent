@@ -193,7 +193,14 @@ pub struct Torrent {
     pub check: Option<CheckRow>,
     /// Intake: it gets what is missing, and its files on the disk are not checked yet (issue #32).
     pub rest: Option<RestRow>,
+    /// Chosen files of it are checked, whatever it does itself (issue #42).
+    pub file_check: Option<FilesCheckRow>,
 }
+
+/// A check of chosen files, and what it found: the engine's own types (issue #42).
+pub use bolttorrent_core::{
+    CutFiles, FileFound, FileVerdict, FilesCheckEnd, FilesCheckRow, FilesChecked,
+};
 
 /// A check of the files, whole and file by file: the engine's own types (issue #9).
 pub use bolttorrent_core::{CheckPhase, CheckRow, CheckingFile, FileCheck, RestRow};
@@ -702,6 +709,8 @@ pub struct FileRow {
     pub check: Option<FileCheck>,
     /// "Delete from disk…" took it: it comes back when it is ticked (issue #34).
     pub deleted: bool,
+    /// What a check of chosen files found of it (issue #42).
+    pub found: Option<FileFound>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

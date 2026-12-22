@@ -111,7 +111,7 @@ pub use librqbit_core::spawn_utils::spawn as librqbit_spawn;
 pub use listen::{ListenerMode, ListenerOptions};
 pub use mse::EncryptionMode;
 pub use read_cache::{ReadCache, ReadCacheConfig, ReadCacheStats, ReadMode};
-pub use read_only_check::{CheckedPieces, ReadOnlyCheck, TorrentLayout};
+pub use read_only_check::{CheckedPieces, PieceRead, ReadOnlyCheck, TorrentLayout};
 pub use storage::kept::{KEPT_FOLDER, KeptEnds};
 pub use peer_connection::PeerConnectionOptions;
 pub use peer_rules::PeerRulesConfig;
@@ -125,8 +125,8 @@ pub use torrent_state::live::peer::stats::snapshot::{
     PeerStats, PeerStatsFilter, PeerStatsFilterState, PeerStatsSnapshot,
 };
 pub use torrent_state::{
-    CheckFiles, CheckPhase, CheckStats, CheckedFile, FileStream, ManagedTorrent,
-    ManagedTorrentShared, ManagedTorrentState, RestOfCheck, TorrentMetadata, TorrentStateLive,
+    AskedPiece, CheckFiles, CheckPhase, CheckStats, CheckedFile, FileStream, FoundPiece,
+    ManagedTorrent, ManagedTorrentShared, ManagedTorrentState, PieceToRead, RestOfCheck, TorrentMetadata, TorrentStateLive,
     TorrentStats, TorrentStatsState, TrackerStatus, UploadCheckFailure,
 };
 pub use type_aliases::FileInfos;

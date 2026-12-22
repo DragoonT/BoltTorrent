@@ -208,6 +208,12 @@ pub trait Backend: Send + Sync + 'static {
     fn file_deletion(&self, hash: &str, indices: Vec<u32>) -> Call<FileDeletion>;
     /// Deletes the files from the disk and unticks them; the torrent keeps the rest.
     fn delete_files(&self, hash: &str, indices: Vec<u32>) -> Call<DeletedFiles>;
+    /// Checks these files of a torrent and no others (issue #42). Answers when they are read, or
+    /// the check ended before that.
+    fn check_files(&self, hash: &str, indices: Vec<u32>) -> Call<FilesChecked>;
+    fn stop_file_check(&self, hash: &str) -> Call<()>;
+    /// Cuts off what is after the end of these files, once the person was asked.
+    fn cut_extra(&self, hash: &str, indices: Vec<u32>) -> Call<CutFiles>;
     fn trackers(&self, hash: &str) -> Call<Vec<TrackerRow>>;
     fn add_trackers(&self, hash: &str, urls: Vec<String>) -> Call<()>;
     /// By its address (`TrackerRow::id`); gives back what `restore_tracker` puts in its place.

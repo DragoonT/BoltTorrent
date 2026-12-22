@@ -13,6 +13,8 @@ use std::{
 use anyhow::{Context, anyhow, ensure};
 use librqbit::KeptEnds;
 
+use crate::file_found::FilesCheckEnd;
+
 use super::{
     super::{Shared, moves::journal, paths, torrent_handle},
     DropState, on_disk,
@@ -242,6 +244,7 @@ impl Shared {
                 .collect::<anyhow::Result<_>>()?,
             back: true,
         };
+        self.end_file_check(hash, FilesCheckEnd::Interrupted).await;
         let session = self.session(Kind::Intake);
         if let Some(session) = &session
             && let Some(handle) = torrent_handle(Some(session), hash)

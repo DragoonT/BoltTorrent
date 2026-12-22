@@ -33,7 +33,9 @@ pub struct FileMenu {
     path: Option<Vec<String>>,
     /// Where it is on the disk (Copy path).
     disk: Option<PathBuf>,
-    /// The file, or every file in the folder.
+    /// Opened on a folder's line.
+    folder: bool,
+    /// The file, all the picked ones, or every file in the folder.
     files: Vec<u32>,
     /// It takes the focus when it is drawn, so Esc reaches it (`PeerMenu`).
     focus: FocusHandle,
@@ -176,7 +178,11 @@ impl DetailsView {
         cx: &mut Context<Self>,
     ) -> impl Fn(&MouseDownEvent, &mut Window, &mut gpui_kit::App) + 'static {
         cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-            this.open_file_menu(e.position, Some(path.clone()), Some(disk.clone()), vec![file], cx)
+            let files = this.menu_files(file);
+            // Of several picked, only what is done to all of them.
+            let one = files.len() == 1;
+            let (path, disk) = (one.then(|| path.clone()), one.then(|| disk.clone()));
+            this.open_file_menu(e.position, path, disk, false, files, cx)
         })
     }
 
@@ -191,7 +197,7 @@ impl DetailsView {
         let disk = path.as_ref().map(|p| super::copy_path::disk_path(folder, p));
         cx.listener(move |this, e: &MouseDownEvent, _, cx| {
             let files = this.files_in(&id);
-            this.open_file_menu(e.position, path.clone(), disk.clone(), files, cx)
+            this.open_file_menu(e.position, path.clone(), disk.clone(), true, files, cx)
         })
     }
 
@@ -200,6 +206,7 @@ impl DetailsView {
         at: Point<Pixels>,
         path: Option<Vec<String>>,
         disk: Option<PathBuf>,
+        folder: bool,
         files: Vec<u32>,
         cx: &mut Context<Self>,
     ) {
@@ -207,6 +214,7 @@ impl DetailsView {
             at,
             path,
             disk,
+            folder,
             files,
             focus: cx.focus_handle(),
             focused: Cell::new(false),
@@ -275,6 +283,9 @@ impl DetailsView {
                     });
                 }),
             ));
+        }
+        for line in self.check_items(t, &menu.files, menu.folder, p, cx) {
+            card = card.child(line);
         }
         if t.kind == Kind::Intake {
             let these = self.deletable(Some(&menu.files));

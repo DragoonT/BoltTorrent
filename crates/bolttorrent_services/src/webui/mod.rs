@@ -24,6 +24,7 @@ pub(crate) mod auth;
 mod bencode;
 mod complete;
 mod delete_files;
+mod recheck_files;
 mod dyndns;
 mod form;
 mod http;

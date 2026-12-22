@@ -14,13 +14,13 @@ use std::{
 };
 
 use gpui_kit::{
-    AnyElement, Context, Div, Focusable as _, FontWeight, InteractiveElement as _, IntoElement,
+    AnyElement, ClickEvent, Context, Div, Focusable as _, FontWeight, InteractiveElement as _, IntoElement,
     MouseButton, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
     Window, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
-    api::{FileCheck, FileRow, Kind, Priority, Torrent},
+    api::{FileCheck, FileRow, FileVerdict, Kind, Priority, Torrent},
     format::{bytes, count, percent},
     i18n::{L, Lang, lang},
     layout::{FileKey, FileOrder},
@@ -29,6 +29,7 @@ use crate::{
 
 use super::{
     DetailsView, OnPick, Popup,
+    check_files::picked_line,
     file_sort::{self, Facts},
     l2,
     ui::{self, Variant, button, check_box, icon, icon_button},
@@ -321,6 +322,9 @@ struct TreeCtx<'a> {
     /// progress bars stand in one column: the priority and Play (Intake), Play alone (a
     /// torrent with media), or none.
     act_w: f32,
+    /// Chosen files are checked (issue #42), so a line shows its place in that whether it is ticked
+    /// or not.
+    chosen_check: bool,
     /// The torrent has media: a row without Play keeps its place empty, so every priority
     /// stands in one column.
     play_slot: bool,
@@ -505,6 +509,7 @@ impl DetailsView {
             two_lines,
             line_w: self.room.unwrap_or(0.),
             act_w,
+            chosen_check: t.file_check.is_some(),
             play_slot: any_media,
         };
         let mut lines: Vec<Line> = Vec::new();
@@ -1015,6 +1020,45 @@ impl DetailsView {
             .child(buttons.flex_shrink_0())
     }
 
+    /// The body of a file's line. Beside the name, and on all of a line that has no tick (Air), a
+    /// click with Ctrl or Shift picks the line (issue #42), as one on the name does.
+    fn file_line(&self, idx: u32, cx: &mut Context<Self>) -> gpui_kit::Stateful<Div> {
+        div().id(SharedString::from(format!("ft-f-{idx}"))).on_click(cx.listener(
+            move |this, e: &ClickEvent, _, cx| {
+                let keys = e.modifiers();
+                this.file_clicked(idx, keys.secondary(cx), keys.shift, cx);
+            },
+        ))
+    }
+
+    /// A click on a file's name: it ticks the file, or with Ctrl or Shift picks its line.
+    fn click_file(&mut self, idx: u32, on: bool, e: &ClickEvent, cx: &mut Context<Self>) {
+        let keys = e.modifiers();
+        // Not the line's click as well.
+        cx.stop_propagation();
+        if !self.file_clicked(idx, keys.secondary(cx), keys.shift, cx) {
+            self.set_ticks(&[idx], on, cx);
+        }
+    }
+
+    /// The files as their lines stand in the list now, folders closed or a filter on.
+    pub(super) fn files_in_sight(&self, cx: &gpui_kit::App) -> Vec<u32> {
+        let Some(tree) = &self.file_tree else { return Vec::new() };
+        let q = self.inputs.as_ref().map(|i| i.files_q.read(cx).value().trim().is_empty());
+        if q == Some(false) {
+            return tree.found.as_ref().map(|f| f.1.to_vec()).unwrap_or_default();
+        }
+        let mut lines = Vec::new();
+        self.unfold(&tree.top, 0, &mut lines);
+        lines
+            .iter()
+            .filter_map(|l| match l {
+                Line::File(f, _) => Some(f.index),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// Every file in a folder of the tree, by the folder's id.
     pub(super) fn files_in(&self, id: &str) -> Vec<u32> {
         let dir = self.file_tree.as_ref().and_then(|t| t.top.find(id));
@@ -1329,6 +1373,11 @@ impl DetailsView {
         // Issue #9: where the check of the files is with this one.
         let check = tc.row(idx).and_then(|r| r.check.map(|c| (r, c)));
         let reading = matches!(check, Some((_, FileCheck::Reading { .. })));
+        let width = window.viewport_size().width.as_f32() / scale();
+        // In a window this small the name of the file being read needs the place of its pencil and
+        // copy (the menu of the line has both), and in the smallest that of its mark too: the amber
+        // bar says the same.
+        let (small, smallest) = (width < 1100., width < 860.);
         // The file's own path (a filtered list shows it flattened).
         let real = tc
             .row(idx)
@@ -1381,11 +1430,12 @@ impl DetailsView {
                                 .text_color(if on { p.text } else { p.text_3 })
                                 .child(name.clone()),
                         )
-                        .children(reading.then(|| checking_tag(idx, p)))
-                        .child(pencil)
-                        .child(copy),
+                        .children((reading && !smallest).then(|| checking_tag(idx, p)))
+                        .when(!(reading && small), |d| d.child(pencil).child(copy)),
                 )
-                .on_click(cx.listener(move |this, _, _, cx| this.set_ticks(&[idx], !on, cx)))
+                .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
+                    this.click_file(idx, !on, e, cx)
+                }))
                 .into_any_element()
         } else {
             div()
@@ -1405,8 +1455,14 @@ impl DetailsView {
                 ))
                 .into_any_element()
         };
-        let bar = match check.filter(|_| on || !tc.editable) {
+        let bar = match check.filter(|_| on || !tc.editable || tc.chosen_check) {
             Some((r, c)) => Some(check_cell(idx, c, r, p)),
+            // What a check of this very file found (issue #42).
+            None if let Some(r) = tc.row(idx).filter(|r| r.found.is_some()) => Some(
+                classic_cell(format!("ft-p-{idx}"), file_progress(Some(r), on), p)
+                    .debug_selector(move || format!("ft-found-{idx}"))
+                    .tooltip(ui::tip(found_hint(r).unwrap_or_default())),
+            ),
             None if !on && tc.row(idx).is_some_and(|r| r.deleted) => Some(
                 classic_cell(format!("ft-p-{idx}"), Progress::Deleted, p)
                     .debug_selector(move || format!("ft-gone-{idx}"))
@@ -1437,8 +1493,7 @@ impl DetailsView {
             Some(r) if on && !unknown_yet(r.check) => bytes(r.length.saturating_sub(r.have_bytes)),
             _ => "—".to_owned(),
         };
-        let row = div()
-            .id(SharedString::from(format!("ft-f-{idx}")))
+        let row = picked_line(self.file_line(idx, cx), self.extra.picked.has(idx), p)
             .py(px(3.))
             .pr(px(12.))
             .pl(px(depth as f32 * 18. + 24.))
@@ -1563,9 +1618,9 @@ impl DetailsView {
                     .key_stop()
                     .child(check_box(on, false, p))
                     .child(words)
-                    .on_click(
-                        cx.listener(move |this, _, _, cx| this.set_ticks(&[idx], !on, cx)),
-                    )
+                    .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
+                        this.click_file(idx, !on, e, cx)
+                    }))
                     .into_any_element()
             } else {
                 words.flex_1().into_any_element()
@@ -1577,8 +1632,7 @@ impl DetailsView {
             && tc.editable
             && on;
         let size = size_cell(bytes(f.length), p).min_w(px(56. * scale()));
-        let row = div()
-            .id(SharedString::from(format!("ft-f-{idx}")))
+        let row = picked_line(self.file_line(idx, cx), self.extra.picked.has(idx), p)
             .pr(px(16.))
             .pl(px(16. + depth as f32 * 18.))
             .border_b_1()
@@ -1591,8 +1645,10 @@ impl DetailsView {
             )
             .on_hover(self.hover_listener(key.clone(), cx))
             .on_key_up(self.tab_listener(key, cx));
-        let progress = file_progress(tc.row(idx), on || !tc.editable);
-        let tip = tc.row(idx).and_then(|r| r.check.map(|c| check_words(c, r)));
+        let progress = file_progress(tc.row(idx), on || !tc.editable || tc.chosen_check);
+        let tip = tc
+            .row(idx)
+            .and_then(|r| r.check.map(|c| check_words(c, r)).or_else(|| found_hint(r)));
         if tc.two_lines {
             // The name's line, then its size under the name and at the end how far it is (the
             // file the check reads: its mark and percent), or under the pointer its priority
@@ -1908,6 +1964,14 @@ enum Progress {
     Checking(Option<f64>),
     /// The check could not read it.
     Unreadable,
+    /// What a check of this very file found (issue #42): whole, and so many bytes follow.
+    Longer(u64),
+    /// All that can be confirmed is whole; the rest hangs on another file.
+    Unsure,
+    /// Something that was here is damaged.
+    Damaged,
+    /// It is not on the disk.
+    Missing,
 }
 
 fn progress_of(share: Option<f64>, on: bool) -> Progress {
@@ -1923,6 +1987,19 @@ fn progress_of(share: Option<f64>, on: bool) -> Progress {
 /// past it, what it found, as any time); else how far it is.
 fn file_progress(f: Option<&FileRow>, on: bool) -> Progress {
     let check = f.and_then(|f| f.check);
+    if check.is_none()
+        && let Some(found) = f.and_then(|f| f.found.as_ref())
+    {
+        return match found.verdict() {
+            FileVerdict::Whole => Progress::Done,
+            FileVerdict::Longer { extra } => Progress::Longer(extra),
+            FileVerdict::Unsure => Progress::Unsure,
+            FileVerdict::Damaged => Progress::Damaged,
+            FileVerdict::Part => progress_of(file_share(f), true),
+            FileVerdict::Missing => Progress::Missing,
+            FileVerdict::Unreadable => Progress::Unreadable,
+        };
+    }
     match check {
         _ if !on && f.is_some_and(|f| f.deleted) => Progress::Deleted,
         Some(_) if !on => Progress::Skipped,
@@ -1933,6 +2010,22 @@ fn file_progress(f: Option<&FileRow>, on: bool) -> Progress {
         Some(FileCheck::Checked { unreadable: true }) => Progress::Unreadable,
         Some(FileCheck::Checked { .. }) | None => progress_of(file_share(f), on),
     }
+}
+
+/// What a check of this very file found, for its line's hint (issue #42).
+fn found_hint(f: &FileRow) -> Option<String> {
+    f.found.as_ref().map(crate::views::check_files::found_words)
+}
+
+/// A result of such a check in a word, and whether it is something wrong.
+fn found_word(progress: Progress) -> Option<(String, bool)> {
+    Some(match progress {
+        Progress::Longer(extra) => (format!("+{}", bytes(extra)), false),
+        Progress::Unsure => (L("unclear", "неясно").to_owned(), false),
+        Progress::Damaged => (L("damaged", "повреждён").to_owned(), true),
+        Progress::Missing => (L("not there", "нет файла").to_owned(), true),
+        _ => return None,
+    })
 }
 
 /// What «deleted» at the end of a file's line means.
@@ -2038,6 +2131,10 @@ fn classic_cell(id: String, progress: Progress, p: &Palette) -> gpui_kit::Statef
         Progress::Part(s) => cell.child(bar(s, p.text)),
         Progress::Deleted => cell.text_color(p.text_3).child(L("deleted", "удалён")),
         Progress::Skipped | Progress::Unknown => cell,
+        Progress::Longer(_) | Progress::Unsure | Progress::Damaged | Progress::Missing => {
+            let (word, wrong) = found_word(progress).unwrap_or_default();
+            cell.text_color(if wrong { p.red } else { p.text_2 }).child(word)
+        }
     }
 }
 
@@ -2106,6 +2203,14 @@ fn progress_cell(
             cell.text_color(p.red).child(L("unreadable", "не читается")),
             None,
         ),
+        Progress::Longer(_) | Progress::Unsure | Progress::Damaged | Progress::Missing => {
+            let (word, wrong) = found_word(progress).unwrap_or_default();
+            // Whole, and more than that.
+            let tick = matches!(progress, Progress::Longer(_))
+                .then(|| div().text_color(p.text_3).child(icon(glyph::CHECK, 12.)));
+            let cell = cell.text_color(if wrong { p.red } else { p.text_2 }).gap(px(6.));
+            (cell.children(tick).child(word), None)
+        }
     };
     match tip.or(said) {
         Some(t) => cell.tooltip(ui::tip(t)),
@@ -2202,6 +2307,7 @@ mod tests {
             folder: None,
             check: None,
             deleted: false,
+            found: None,
         };
         let rows = [
             row(0, &["Season 1", "E01.mkv"]),
@@ -2227,6 +2333,7 @@ mod tests {
             folder: None,
             check: None,
             deleted: false,
+            found: None,
         };
         let rows = [
             row(1, &["Show", "a.mkv"]),
@@ -2280,6 +2387,7 @@ mod tests {
             folder: None,
             check: None,
             deleted: false,
+            found: None,
         };
         let rows = [
             row(1, &["Show", "a.mkv"]),
@@ -2344,6 +2452,7 @@ mod tests {
             folder: None,
             check,
             deleted: false,
+            found: None,
         };
         let of = |have, check, on| file_progress(Some(&row(have, check)), on);
         assert_eq!(of(50, None, true), Progress::Part(0.25), "no check: as always");

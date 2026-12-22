@@ -104,6 +104,10 @@ impl Shared {
             self.settle_held_move(hash, true)?;
             self.ensure_not_moving(hash)?;
             self.ensure_drop_over(hash)?;
+            if pending.is_some() && self.file_checks.is_on(hash) {
+                return Err(MoveBusy("Files of the download are being checked".into()).into());
+            }
+            self.end_file_check(hash, FilesCheckEnd::Interrupted).await;
             let meta = match self.metainfo(hash) {
                 Ok(meta) => meta,
                 Err(_) => Arc::new(read_seed_metainfo(&seed)?.1),

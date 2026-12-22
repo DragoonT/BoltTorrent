@@ -579,6 +579,14 @@ A request for every file of a torrent, a file another torrent uses or a file see
 and deletes nothing. In `torrents/files` a deleted file has `bolttorrent_deleted: true`; `torrents/filePrio` with a
 priority above 0 downloads it again.
 
+`POST torrents/recheckFiles` with `hash` and `id` (as in `torrents/filePrio`) checks these files and no others: only the
+pieces that touch them are read, ahead of the checks that run in the background. A paused torrent stays paused. In
+`torrents/files` such a file has `bolttorrent_check` (`waiting` or `checking`), and then `bolttorrent_checked` with the
+`result` (`whole`, `longer`, `unsure`, `damaged`, `partial`, `missing` or `unreadable`), the bytes found `good`, the
+`extra` bytes after its end, and, for bytes that cannot be confirmed (`unsure`), the neighbouring files they depend on
+(`hangs_on`). With `cutExtra=true` a file that is good and longer than it should be loses the extra bytes; without it
+nothing on the disk changes. `POST torrents/stopRecheckFiles` with `hash` stops the check.
+
 `app/exportSettings` returns the file of Settings → General → Export settings, without passwords. `parts`
 takes any of `settings`, `categories`, `tags`, `rss`, `schedule`, `webui`, `remotes` and `torrents`,
 separated by commas; all but the torrents when it is missing. `POST app/importSettings` takes such a file as

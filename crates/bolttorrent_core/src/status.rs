@@ -401,6 +401,8 @@ pub struct TorrentRow {
     pub check: Option<CheckRow>,
     /// Intake: it downloads what it knows to be missing, the rest is not checked yet.
     pub rest: Option<RestRow>,
+    /// Chosen files of it are checked, or wait for their turn (issue #42), whatever it does itself.
+    pub file_check: Option<crate::file_found::FilesCheckRow>,
     /// Intake: its folder was pointed at by hand (`Seed::folder_by_hand`): it stays there.
     pub folder_by_hand: bool,
     /// Intake: only a part of its files was found in the folder pointed at by hand; it waits
@@ -606,6 +608,8 @@ pub struct FileRow {
     pub check: Option<FileCheck>,
     /// Deleted from the disk while the rest is seeded (issue #34). Chosen again it downloads anew.
     pub deleted: bool,
+    /// What a check of chosen files found of this one (issue #42), as long as it is so.
+    pub found: Option<crate::file_found::FileFound>,
 }
 
 /// A file in a check of the torrent's files (issue #9). The check reads the files in their

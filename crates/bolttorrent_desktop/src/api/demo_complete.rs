@@ -14,7 +14,11 @@ impl State {
         for h in hashes {
             let rows = self.files(h)?;
             let t = &self.find(h)?.t;
-            let (name, kind, nothing) = (t.name.clone(), t.kind, t.progress_bytes == 0);
+            let (name, kind) = (t.name.clone(), t.kind);
+            // Of the one with a file longer than it should be, everything else is there.
+            let mock = self.find(h)?;
+            let long = rows.iter().any(|f| mock.extra_of(f.index) > 0);
+            let nothing = mock.t.progress_bytes == 0 && !long && mock.t.state != StateName::Paused;
             let files: Vec<CompleteFile> = rows
                 .iter()
                 .map(|f| CompleteFile {
@@ -23,9 +27,10 @@ impl State {
                     expected: f.length,
                     chosen: f.included,
                     on_disk: None,
-                    found: (!nothing).then_some(f.length),
+                    found: (!nothing).then_some(f.length + mock.extra_of(f.index)),
                     both_names: false,
                     unreadable: None,
+                    damaged: None,
                 })
                 .collect();
             let chosen = files.iter().filter(|f| f.chosen);

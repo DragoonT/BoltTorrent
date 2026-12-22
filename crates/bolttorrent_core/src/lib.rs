@@ -11,6 +11,7 @@ pub mod category;
 pub mod config;
 pub mod disk;
 pub mod engine;
+mod file_found;
 pub mod i2p;
 pub mod miles;
 pub mod names;
@@ -58,6 +59,9 @@ pub use share::{
     ShareSettings, ShareTry, TorrentTry,
 };
 pub use speed_rules::{AltSpeed, PeerRules};
+pub use file_found::{
+    CutFiles, FileFound, FileVerdict, FilesCheckEnd, FilesCheckRow, FilesChecked,
+};
 pub use status::{
     AirReach, CheckPhase, CheckRow, CheckingFile, ConnStat, DhtPart, DhtStats, Event, EventKind,
     FileCheck,
