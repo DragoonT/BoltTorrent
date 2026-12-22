@@ -95,6 +95,8 @@ mod polish_rest;
 mod fit;
 /// Polish of 2026-12-22: Settings' search, moves, states with a way out.
 mod polish_settings;
+/// What the review of the window found: what lies over what, Classic's list under the hand.
+mod polish_fix_window;
 
 /// The text boxes made so far, in the order they were made.
 #[derive(Clone, Default)]

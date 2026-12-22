@@ -243,6 +243,8 @@ items into the signed update file. -->
 - When a .torrent can't be created, the reason is said in your language.
 - The list no longer shows through the area for dropped files.
 - The big figures of the Statistics window of its own are set as in the main window.
+- A .torrent or a link opened while the awards or the command palette is open shows its dialog on top. It opened
+  behind them, and Enter started the download unseen.
 
 ## 2.6.0 — 2026-12-22
 
