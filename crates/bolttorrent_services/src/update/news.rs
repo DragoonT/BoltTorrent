@@ -444,7 +444,8 @@ struct Feature {
     words: Words,
 }
 
-/// `docs/releases/<version>.md`: its title, the cover and the cells of its table.
+/// `docs/releases/<version>.md`: its title, the cover and the cells of its table. A drawn film (`slow.svg`) is shown in the
+/// window by `slow.webp`, a drawn cover by `cover.png`.
 struct Story {
     tagline: String,
     cover: Option<String>,
@@ -458,23 +459,25 @@ impl Story {
         static NAME: LazyLock<Regex> =
             LazyLock::new(|| Regex::new(r"(?s)<b>(.*?)</b>(.*)").expect("a pattern"));
         let ours = format!("../media/releases/{version}/");
-        let file = |s: &str| {
+        // GitHub plays a film as an SVG, the window cannot: it takes the picture of the same name beside it.
+        let file = |s: &str, instead: &str| {
             let rest = &s[s.find(&ours)? + ours.len()..];
-            Some(rest[..rest.find(['"', ')'])?].to_owned())
+            let name = &rest[..rest.find(['"', ')'])?];
+            Some(name.strip_suffix(".svg").map_or_else(|| name.to_owned(), |n| format!("{n}.{instead}")))
         };
         let features = CELL
             .captures_iter(text)
             .filter_map(|c| {
                 let name = NAME.captures(c.get(1)?.as_str())?;
                 Some(Feature {
-                    file: file(&c[1])?,
+                    file: file(&c[1], "webp")?,
                     words: words(&name[1], &name[2]),
                 })
             })
             .collect();
         Story {
             tagline: tagline(text),
-            cover: text.lines().find(|l| l.starts_with("![")).and_then(file),
+            cover: text.lines().find(|l| l.starts_with("![")).and_then(|l| file(l, "png")),
             features,
         }
     }
@@ -622,6 +625,17 @@ mod tests {
         let r = Russian::parse("<!-- x -->\n# BoltTorrent 2.2: сам\n\n- `one.webp` **Список.** Весь\n  сразу\n- no\n");
         assert_eq!((r.tagline.as_str(), r.features.len()), ("Сам", 1));
         assert_eq!(r.features[0].words.text, "Весь сразу");
+    }
+
+    #[test]
+    fn a_drawn_film_is_shown_by_the_picture_beside_it() {
+        let s = Story::parse(
+            "# BoltTorrent 2.2: hi\n\n![A cover](../media/releases/2.2.0/cover.svg)\n\n<td><img src=\"../media/releases/2.2.0/one.svg\" alt=\"x\"><br><b>One.</b> It moves.</td>\n<details><summary><picture><img src=\"../media/releases/2.2.0/two.svg\"></picture></summary><b>Two.</b> More.</details>",
+            "2.2.0",
+        );
+        assert_eq!(s.cover.as_deref(), Some("cover.png"));
+        // what opens under a line of the page is not among the main things
+        assert_eq!(s.features.iter().map(|f| f.file.as_str()).collect::<Vec<_>>(), ["one.webp"]);
     }
 
     /// The files of the repository themselves: a release cannot be made of a story nobody can read.
