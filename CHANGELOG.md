@@ -43,7 +43,7 @@ items into the signed update file. -->
   Archive steps back.
 - Search says what you already have. Such a result reads “In the list” or “Downloading · 42 %”, and pressing it shows
   the torrent.
-- “Download more like this”: press it on an episode in RSS and new ones will download by themselves. The title is
+- “Download new episodes”: press it on an episode in RSS and the next ones will download by themselves. The title is
   taken apart for you: the series, which episode to start from, the quality. What fits now is shown beside it, and
   there is no mask to write.
 - “Download new episodes” on a search result does the same: from a feed that has the series, or from the search itself

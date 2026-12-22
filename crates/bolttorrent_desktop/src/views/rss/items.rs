@@ -11,7 +11,7 @@ use gpui_kit::{
 
 use super::{
     Menu, Order, RssView, cell, empty_state, feeds::trouble, folder_name, full_date, ibtn,
-    in_folder, is_web, l2, text_box, text_scale, th, thead, unix_now,
+    in_folder, is_web, l2, more_like::next_words, text_box, text_scale, th, thead, unix_now,
 };
 use crate::{
     api::{RssItem, Torrent},
@@ -415,7 +415,7 @@ impl RssView {
             });
             let like = (lit && !narrow).then(|| {
                 let id = x.id.clone();
-                let said = L("Download more like this: new episodes, new releases", "Качать такие же: новые серии, новые выпуски");
+                let said = L("Download new episodes or releases", "Качать новые серии или выпуски");
                 ibtn(("rss-like", i), glyph::RSS, 28., said, false, p)
                     .debug_selector(move || format!("rss-like-{i}"))
                     .on_click(cx.listener(move |this, _, _, cx| this.more_like(&id, cx)))
@@ -634,7 +634,8 @@ impl RssView {
             ));
         }
         let i = id.clone();
-        out.push(Some(popup::item("rss-m-like", glyph::RSS, L("Download more like this\u{2026}", "Качать такие же\u{2026}"), move |t: &mut Self, _, cx| {
+        let next = next_words(super::rules::release(&x.title).is_series());
+        out.push(Some(popup::item("rss-m-like", glyph::RSS, format!("{next}\u{2026}"), move |t: &mut Self, _, cx| {
             t.more_like(&i, cx)
         })));
         for (n, l) in other_links(&x).enumerate() {

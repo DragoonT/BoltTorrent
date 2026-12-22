@@ -282,3 +282,19 @@ fn classic_warns_that_the_downloads_will_not_fit(cx: &mut TestAppContext) {
     w.tick_until("the disk answered", |w| w.drawn("cl-sb-free"));
     assert!(!w.drawn("cl-sb-short"));
 }
+
+/// The step of the panel is the menu's, and RSS's menu calls it as its page does.
+#[gpui_kit::test]
+fn one_name_for_one_step(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::TEST_LOCK.lock();
+    for lang in [Lang::En, Lang::Ru] {
+        crate::i18n::set_lang(lang);
+        let mut w = plain(cx, Look::Tablo);
+        let t = w.read(|m| {
+            let all = &m.snap.as_ref().unwrap().torrents;
+            all.iter().find(|t| !t.forced).unwrap().clone()
+        });
+        assert_eq!(crate::why::Act::StartNow.label(), crate::views::list::menu::force_label(&t));
+    }
+    crate::i18n::set_lang(Lang::En);
+}

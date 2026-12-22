@@ -1,6 +1,7 @@
-//! «Качать такие же» / "Download more like this": from one item to a rule that takes the next ones,
-//! without a mask to write. The title is taken apart (`services::release`), its parts are shown as
-//! chips to switch, and what comes of it is an ordinary rule.
+//! «Качать новые серии» / "Download new episodes": from one item to a rule that takes the next
+//! ones, without a mask to write. The title is taken apart (`services::release`), its parts are
+//! shown as chips to switch, and what comes of it is an ordinary rule. What is no series has new
+//! releases (`next_words`).
 
 use bolttorrent_services::release::{self, Kind, MarkKind, Release, Start};
 use gpui_kit::{
@@ -17,6 +18,15 @@ use crate::{
     theme::{self, KeyStop as _, Palette, glyph},
     views::dialogs::{Btn, Size, btn, glyph_el, select, tip},
 };
+
+/// What the step is called, in the menu, over its page and on its button; `series`: the title has
+/// episodes.
+pub(super) fn next_words(series: bool) -> &'static str {
+    match series {
+        true => L("Download new episodes", "Качать новые серии"),
+        false => L("Download new releases", "Качать новые выпуски"),
+    }
+}
 
 /// The parts of a title and what is chosen of them.
 pub(super) struct Like {

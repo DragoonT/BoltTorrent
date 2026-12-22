@@ -106,7 +106,7 @@ impl Act {
             Act::ResumeSession => L("Resume the session", "Продолжить сессию"),
             Act::MoveFiles => L("Move files…", "Перенести файлы…"),
             Act::CheckFirst => L("Check first", "Проверить первой"),
-            Act::StartNow => L("Start now", "Начать сейчас"),
+            Act::StartNow => L("Force start", "Запустить вне очереди"),
             Act::OwnLimit | Act::CategoryLimit(_) | Act::CommonLimit | Act::ScheduleLimit => {
                 L("Change", "Изменить")
             }

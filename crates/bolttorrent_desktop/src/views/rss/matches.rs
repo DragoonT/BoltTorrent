@@ -283,10 +283,7 @@ impl RssView {
             return String::new();
         };
         if let Some(l) = &d.like {
-            return match l.release.is_series() {
-                true => L("Download new episodes", "Качать новые серии").to_owned(),
-                false => L("Download new releases", "Качать новые выпуски").to_owned(),
-            };
+            return super::more_like::next_words(l.release.is_series()).to_owned();
         }
         match n {
             0 => L("Save", "Сохранить").to_owned(),

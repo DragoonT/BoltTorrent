@@ -642,7 +642,7 @@ struct Inputs {
     /// The season and the episode a rule starts from.
     season: Entity<InputState>,
     first: Entity<InputState>,
-    /// The name in «Качать такие же».
+    /// The name in «Качать новые серии».
     like: Entity<InputState>,
     days: Entity<InputState>,
     tags: Entity<InputState>,

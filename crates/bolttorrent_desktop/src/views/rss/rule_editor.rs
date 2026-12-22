@@ -78,8 +78,7 @@ impl RssView {
             return div();
         };
         let title = match (&d.like, &d.base) {
-            (Some(l), _) if l.release.is_series() => L("Download new episodes", "Качать новые серии").to_owned(),
-            (Some(_), _) => L("Download new releases", "Качать новые выпуски").to_owned(),
+            (Some(l), _) => super::more_like::next_words(l.release.is_series()).to_owned(),
             (None, Some(b)) => b.name.clone(),
             (None, None) => L("New rule", "Новое правило").to_owned(),
         };
