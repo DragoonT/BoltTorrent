@@ -190,3 +190,38 @@ fn a_list_of_thousands_draws_what_is_in_sight(cx: &mut TestAppContext) {
     w.click_at("space-go");
     assert_eq!(question(&mut w).unwrap().0, "Delete 2 torrents with files?");
 }
+
+// ---- the column beside a list with nothing selected ----------------------------------------------
+
+/// The choice of what comes after the queue stands once: in its tile, or in the column when the row
+/// of tiles is too narrow for that tile or it is hidden.
+#[gpui_kit::test]
+fn the_column_does_not_repeat_the_tile_beside_it(cx: &mut TestAppContext) {
+    use crate::layout::Tile;
+    let mut w = on(cx, Look::Tablo, Scenario::Plain);
+    w.update_model(|m, cx| m.select(None, cx));
+    let both = |w: &mut Win| (w.drawn("hero-after"), w.drawn("side-after"));
+    for (width, height) in [(1200., 820.), (960., 820.), (960., 640.)] {
+        w.cx.simulate_resize(gpui_kit::size(gpui_kit::px(width), gpui_kit::px(height)));
+        w.frames(3);
+        assert_eq!(both(&mut w), (true, false), "{width}x{height}");
+    }
+    w.update_model(|m, cx| m.edit_layout(|l| l.tablo.toggle_tile(Tile::Queue), cx));
+    w.frames(3);
+    assert_eq!(both(&mut w), (false, true), "its tile is hidden");
+    // The rules of the queue are a press away.
+    w.cx.simulate_resize(gpui_kit::size(gpui_kit::px(1200.), gpui_kit::px(820.)));
+    w.frames(3);
+    w.click_at("side-rules");
+    assert!(w.read(|m| m.settings_open));
+    w.tick_until("the row is in sight", |w| w.drawn("set-num-Downloads"));
+}
+
+#[gpui_kit::test]
+fn the_first_screen_has_no_empty_column(cx: &mut TestAppContext) {
+    let mut w = on(cx, Look::Tablo, Scenario::Empty);
+    assert!(!w.drawn("side-rules"), "nothing to tell of yet");
+    let mut w = on(cx, Look::Tablo, Scenario::Plain);
+    w.update_model(|m, cx| m.select(None, cx));
+    assert!(w.drawn("side-rules") && w.drawn("side-done-0"));
+}

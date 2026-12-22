@@ -560,7 +560,9 @@ impl AppView {
         let tl = &m.prefs.layout.tablo;
         // In the table view the inspector opens on demand, wherever it is docked.
         let show_side = match m.view {
-            ViewMode::Rows => tl.inspector != InspectorDock::Hidden,
+            // Before the first torrent the column has nothing to tell: the first screen has the
+            // window to itself.
+            ViewMode::Rows => tl.inspector != InspectorDock::Hidden && !m.nothing_yet(),
             ViewMode::Table => m.side_open,
         };
         let left = tl.inspector == InspectorDock::Left;

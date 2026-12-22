@@ -151,6 +151,15 @@ fn fitting(order: &[Tile], room: f32) -> Vec<Tile> {
     }
     out
 }
+
+/// Whether the row of tiles over a list `room` px wide shows the queue and what comes after it.
+/// Folded to one line it does in any window.
+pub fn queue_in_sight(m: &AppModel, room: f32) -> bool {
+    let l = &m.prefs.layout.tablo;
+    let order = l.tiles_of(Kind::Intake);
+    l.hero && order.contains(&Tile::Queue) && (m.hero_compact() || fitting(&order, room).contains(&Tile::Queue))
+}
+
 /// The size of the big figure and of the small tiles' figures, and of their units.
 fn big_size() -> f32 {
     (48. * k()).round()

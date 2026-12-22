@@ -4,44 +4,41 @@
 //! instead (`views::details`, the panel).
 //!
 //! Air: the upload heatmap (its own view), the Full / Quiet upload speed and the journal of the
-//! tab's events. Intake: what to do when everything is downloaded, the queue (downloads at once,
-//! the ratio to seed up to) and tiles of the latest finished downloads.
+//! tab's events. Intake: the latest finished downloads (a click opens the folder), what happened,
+//! and in one line the rules of the queue, which leads to them in Settings. What to do when
+//! everything is downloaded stands here only while no tile over the list has that choice.
 //!
-//! The small controls of ui.tsx (`Card`, `Segmented`, the stepper, the select) are drawn here
-//! for now; other regions have their own until they move into a shared module.
+//! The small controls of ui.tsx (`Card`, `Segmented`) are drawn here for now; other regions have
+//! their own until they move into a shared module.
 
 use crate::theme::KeyStop as _;
 use std::time::UNIX_EPOCH;
 
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, AsyncApp, BoxShadow, Context, Div, Entity, FontWeight, HighlightStyle,
+    AnyElement, App, AppContext as _, BoxShadow, Context, Div, Entity, FontWeight, HighlightStyle,
     InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render, ScrollHandle,
-    SharedString, StatefulInteractiveElement as _, Styled as _, StyledText, WeakEntity, Window,
-    anchored, deferred, div, point, prelude::FluentBuilder as _, px, rgba,
+    SharedString, StatefulInteractiveElement as _, Styled as _, StyledText, Window, div, point, prelude::FluentBuilder as _, px, rgba,
 };
 
 use crate::{
-    api::{AfterDone, ContentHint, Kind, ShareTry, SpeedMode, StateName},
+    api::{AfterDone, ContentHint, Kind, SpeedMode, StateName},
     format::{ago, bytes, journal_time, ratio, speed},
     i18n::{L, Lang, lang},
-    model::{AppModel, Lane},
+    model::{AppModel, SettingsSection},
     present::{EventTone, content_glyph, event_for, event_text, event_tone},
     theme::{self, Palette, glyph},
-    views::{heatmap::HeatmapView, removals, tablo::anim},
+    views::{heatmap::HeatmapView, tablo::anim},
 };
 
 /// The journal shows the latest this many events.
 const JOURNAL_MAX: usize = 30;
-/// The ratios "Seed up to" offers; None: no limit.
-const RATIOS: [Option<f32>; 5] = [Some(1.), Some(1.5), Some(2.), Some(3.), None];
+/// «Готово» names this many of the latest finished downloads.
+const LATEST: usize = 3;
 
 pub struct SideView {
     model: Entity<AppModel>,
     heatmap: Entity<HeatmapView>,
-    /// The "Seed up to" list is open, and where it is this frame as it comes and goes.
-    ratio_open: bool,
-    ratio_v: Option<f32>,
     journal_scroll: ScrollHandle,
     side_scroll: ScrollHandle,
 }
@@ -53,8 +50,6 @@ impl SideView {
         Self {
             model,
             heatmap,
-            ratio_open: false,
-            ratio_v: None,
             journal_scroll: ScrollHandle::new(),
             side_scroll: ScrollHandle::new(),
         }
@@ -140,20 +135,6 @@ fn note(text: impl Into<SharedString>, p: &Palette) -> Div {
         .child(text.into())
 }
 
-/// `.kv`: a label on the left, a control on the right.
-fn kv(label: &str, p: &Palette) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .justify_between()
-        .gap_2()
-        .min_h(px(34.))
-        .text_size(theme::fs(13.))
-        .text_color(p.text_2)
-        // The words wrap: the control beside them stays whole.
-        .child(div().flex_1().min_w_0().child(label.to_owned()))
-}
-
 struct Seg<T> {
     value: T,
     glyph: Option<char>,
@@ -232,53 +213,15 @@ fn segmented<T: Copy + PartialEq + 'static>(
     row
 }
 
-/// `.ibtn` of the stepper: 26 px, an icon of the set, dimmed and inert when `enabled` is false.
-/// It takes clicks on a 30 × 34 box around its circle (the row is 34 px high, the number
-/// beside it 4 px away).
-fn step_button(
-    id: &'static str,
-    svg: &'static str,
-    hint: &'static str,
-    enabled: bool,
-    p: &Palette,
-) -> gpui_kit::Stateful<Div> {
-    let (hover_bg, hover_fg) = (p.raise_3, p.text);
-    let press = anim::pressed(hover_bg, hover_fg);
-    let group = SharedString::from(format!("{id}-hit"));
-    let face = div()
-        .id(SharedString::from(format!("{id}-face")))
-        .size(px(26.))
-        .rounded_full()
-        .flex()
-        .items_center()
-        .justify_center()
-        .border_1()
-        .border_color(p.line_2)
-        .text_color(p.text_2)
-        .child(theme::svg_icon_inherit(svg, 12.))
-        .when(enabled, |this| {
-            this.group_hover(group.clone(), move |s| s.bg(hover_bg).text_color(hover_fg))
-                .group_active(group.clone(), move |s| s.bg(press).text_color(hover_fg))
-        })
-        .when(!enabled, |this| this.opacity(0.35));
-    anim::hit_area(SharedString::from(id), group.clone(), 2., 4.)
-        .when(!enabled, |this| this.cursor_default().tab_stop(false))
-        .child(face)
-        .tooltip(tip(hint))
-}
-
-fn ratio_label(r: Option<f32>) -> String {
-    match r {
-        None => L("no limit", "без предела").to_owned(),
-        Some(r) => ratio(r as f64),
-    }
-}
-
-fn same_ratio(a: Option<f32>, b: Option<f32>) -> bool {
-    match (a, b) {
-        (None, None) => true,
-        (Some(a), Some(b)) => (a - b).abs() < 1e-3,
-        _ => false,
+/// The queue's rules in one line: how many run at once and how long the finished ones seed.
+fn rules_line(at_once: u32, limit: Option<f32>) -> String {
+    match (lang(), limit) {
+        (Lang::En, None) => format!("{at_once} at once · seed without a limit"),
+        (Lang::Ru, None) => format!("Качать по {at_once} · раздавать без\u{a0}предела"),
+        (Lang::En, Some(0.)) => format!("{at_once} at once · don't seed"),
+        (Lang::Ru, Some(0.)) => format!("Качать по {at_once} · не\u{a0}раздавать"),
+        (Lang::En, Some(r)) => format!("{at_once} at once · seed up to {}", ratio(f64::from(r))),
+        (Lang::Ru, Some(r)) => format!("Качать по {at_once} · раздавать до\u{a0}{}", ratio(f64::from(r))),
     }
 }
 
@@ -427,7 +370,7 @@ impl SideView {
             )
             .child(
                 div()
-                    .w(px(38.))
+                    .w(theme::fs(16.) * 2.5)
                     .flex_shrink_0()
                     .text_color(p.text_3)
                     .whitespace_nowrap()
@@ -530,15 +473,12 @@ impl SideView {
 
     // ---- Intake ----------------------------------------------------------------------------
 
-    fn intake(&self, p: &Palette, wide: bool, cx: &mut Context<Self>) -> AnyElement {
+    /// `list_w`: how wide the list beside the column is, and the tiles over it.
+    fn intake(&self, p: &Palette, list_w: f32, cx: &mut Context<Self>) -> AnyElement {
         let m = self.model.read(cx);
-        // The queue's tile over the list has «когда всё»: a second one here only repeats it. A
-        // narrow row of tiles may have let that tile go.
-        let l = &m.prefs.layout.tablo;
-        let in_tile = wide
-            && l.hero
-            && !l.compact
-            && l.tiles_of(Kind::Intake).contains(&crate::layout::Tile::Queue);
+        // The queue's tile over the list has the choice of what comes then: a second one here would
+        // only repeat it. A narrow row of tiles may have let that tile go.
+        let in_tile = crate::views::hero::queue_in_sight(m, list_w);
         let list = m.torrents_of(Kind::Intake);
         let waiting = list
             .iter()
@@ -553,10 +493,10 @@ impl SideView {
         let done_count = done.len();
         let done_bytes: u64 = done.iter().map(|t| t.selected_bytes).sum();
         done.sort_by_key(|t| std::cmp::Reverse(t.finished_unix.unwrap_or(0)));
-        let tiles: Vec<Tile> = done
+        let tiles: Vec<Finished> = done
             .into_iter()
-            .take(3)
-            .map(|t| Tile {
+            .take(LATEST)
+            .map(|t| Finished {
                 hash: t.info_hash.clone(),
                 name: t.name.clone(),
                 folder: t.folder.clone(),
@@ -646,48 +586,6 @@ impl SideView {
             |m, v, cx| m.set_after_done(v, cx),
         );
 
-        let queue_what = L("Couldn't change the queue", "Не удалось изменить очередь");
-        let stepper = div()
-            .flex()
-            .items_center()
-            .gap_1()
-            .child(
-                step_button("q-fewer", "minus", L("Fewer", "Меньше"), n > 1, p).when(
-                    n > 1,
-                    |this| {
-                        this.on_click(cx.listener(move |this, _, _, cx| {
-                            this.model.update(cx, |m, cx| {
-                                let call = m.backend().set_max_active(n - 1);
-                                m.act(queue_what, call, cx).detach();
-                            });
-                        }))
-                    },
-                ),
-            )
-            .child(
-                div()
-                    .min_w(px(20.))
-                    .flex()
-                    .justify_center()
-                    .font_weight(FontWeight::BOLD)
-                    .font_features(theme::tnum())
-                    .text_color(p.text)
-                    .child(n.to_string()),
-            )
-            .child(
-                step_button("q-more", "plus", L("More", "Больше"), n < 10, p).when(
-                    n < 10,
-                    |this| {
-                        this.on_click(cx.listener(move |this, _, _, cx| {
-                            this.model.update(cx, |m, cx| {
-                                let call = m.backend().set_max_active(n + 1);
-                                m.act(queue_what, call, cx).detach();
-                            });
-                        }))
-                    },
-                ),
-            );
-
         let done_aside = (done_count > 0).then(|| format!("{done_count} · {}", bytes(done_bytes)));
 
         // The column scrolls when the window is too short for all three cards.
@@ -719,28 +617,10 @@ impl SideView {
                                         Some(when_aside),
                                         p,
                                     )
-                                    .child(after_seg)
+                                    .child(div().debug_selector(|| "side-after".into()).child(after_seg))
                                     .child(note(when_note, p)),
                                 )
                             })
-                            .child(
-                                card(L("Queue", "Очередь"), Some("list-ordered"), None, p)
-                                    .child(
-                                        kv(L("Downloads at once", "Качать одновременно"), p)
-                                            .child(stepper),
-                                    )
-                                    .child(
-                                        kv(L("Seed up to", "Раздавать до"), p)
-                                            .child(self.ratio_select(limit, p, cx)),
-                                    )
-                                    .child(note(
-                                        L(
-                                            "After a download, BoltTorrent seeds until it has sent this much. Applies to new downloads; change it for one in its Details.",
-                                            "После загрузки раздаём, пока не отдадим столько. Для новых загрузок; у каждой меняется в «Подробнее».",
-                                        ),
-                                        p,
-                                    )),
-                            )
                             .when(!tiles.is_empty(), |d| {
                                 d.child(
                                     card(
@@ -753,7 +633,8 @@ impl SideView {
                                 )
                             })
                             // What has been happening fills the rest of the column.
-                            .child(self.journal(Kind::Intake, p, cx).min_h(px(200.))),
+                            .child(self.journal(Kind::Intake, p, cx).min_h(px(200.)))
+                            .child(self.rules(n, limit, p, cx)),
                     ),
             )
             .children(crate::views::dialogs::scroll_thumb(
@@ -763,243 +644,84 @@ impl SideView {
             .into_any_element()
     }
 
-    fn pick_ratio(&mut self, r: Option<f32>, cx: &mut Context<Self>) {
-        let save = move |m: &mut AppModel, cx: &mut Context<AppModel>| {
-            m.save_engine_settings(
-                Lane::Settings,
-                L(
-                    "Couldn't change the ratio limit",
-                    "Не удалось сменить предел раздачи",
-                ),
-                move |s| s.default_ratio_limit = r,
-                move |b| b.set_default_ratio(r),
-                cx,
-            );
-        };
-        self.model.update(cx, |m, cx| {
-            let Some(s) = m.engine_now() else { return };
-            let next = ShareTry {
-                share: s.share,
-                ratio: r,
-                seed_time_mins: s.default_seed_time_mins,
-                categories: None,
-            };
-            if !removals::possible(m, &next) {
-                return save(m, cx);
-            }
-            let answer = removals::ask(m, next, false, cx);
-            cx.spawn(async move |this: WeakEntity<AppModel>, cx: &mut AsyncApp| {
-                if answer.await {
-                    let _ = this.update(cx, save);
-                }
-            })
-            .detach();
-        });
-    }
-
-    /// The "Seed up to" select: a button with the current ratio and, when open, the list of
-    /// ratios under it.
-    fn ratio_select(&self, limit: Option<f32>, p: &Palette, cx: &mut Context<Self>) -> Div {
-        let open = self.ratio_open;
-        let (hover_bg, line_2) = (p.raise_3, p.line_2);
-        let press = anim::pressed(hover_bg, p.text);
-        let button = div()
-            .id("ratio")
-            .h(px(30.))
-            .min_w(px(84.))
+    /// The line of the queue's rules; it leads to them in Settings.
+    fn rules(&self, at_once: u32, limit: Option<f32>, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        let (hover, press) = (p.text, p.raise_2);
+        div()
+            .id("side-rules")
+            .debug_selector(|| "side-rules".into())
+            .flex_shrink_0()
+            .px(px(14.))
+            .py(px(6.))
+            .rounded(theme::r(8.))
             .flex()
             .items_center()
-            .justify_between()
-            .gap_2()
-            .pl(px(10.))
-            .pr(px(8.))
-            .rounded(theme::r(9.))
-            .bg(p.bg)
-            .border_1()
-            .border_color(if open { p.line_2 } else { p.line })
-            .text_size(theme::fs(13.))
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(p.text)
+            .gap(px(7.))
+            .text_size(theme::fs(12.))
+            .line_height(theme::fs(17.))
+            .text_color(p.text_3)
             .cursor_pointer()
             .key_stop()
-            .hover(move |s| s.bg(hover_bg).border_color(line_2))
-            .active(move |s| s.bg(press).border_color(line_2))
-            .child(ratio_label(limit))
-            .child(theme::icon(glyph::CHEVRON_DOWN, 12., p.text_2))
-            // As a native select: ↑ and ↓ pick the neighbour.
-            .on_key_down(cx.listener(move |this, e: &gpui_kit::KeyDownEvent, _, cx| {
-                let by = match e.keystroke.key.as_str() {
-                    "down" => 1,
-                    "up" => -1,
-                    _ => return,
-                };
-                cx.stop_propagation();
-                let at = RATIOS.iter().position(|r| same_ratio(*r, limit));
-                let to = at.map_or(0, |i| i as i32 + by);
-                if let Some(r) = usize::try_from(to).ok().and_then(|i| RATIOS.get(i)) {
-                    this.pick_ratio(*r, cx);
-                }
-            }))
+            .hover(move |s| s.text_color(hover))
+            .active(move |s| s.bg(press))
+            .child(theme::svg_icon_inherit("list-ordered", 16.))
+            .child(div().flex_1().min_w_0().child(rules_line(at_once, limit)))
+            .child(theme::svg_icon_inherit("chevron-right", 12.))
+            .tooltip(tip(L(
+                "The rules for new downloads. Click to change them",
+                "Правила для новых загрузок. Щёлкните, чтобы изменить",
+            )))
             .on_click(cx.listener(|this, _, _, cx| {
-                this.ratio_open = !this.ratio_open;
-                cx.notify();
-            }));
-        // The list drops in under the button and leaves the same way; on its way out it takes
-        // no clicks.
-        let live = open;
-        let mut menu = div()
-            .id(if live {
-                "ratio-menu"
-            } else {
-                "ratio-menu-gone"
-            })
-            .when(live, |d| d.occlude())
-            .min_w(px(104.))
-            .flex()
-            .flex_col()
-            .p_1()
-            .rounded(theme::r(8.))
-            .border_1()
-            .border_color(p.line_2)
-            .bg(p.menu)
-            .shadow(p.shadow_sm());
-        for (i, r) in RATIOS.into_iter().enumerate() {
-            let on = same_ratio(r, limit);
-            let hover = p.raise_2;
-            let item_press = anim::pressed(hover, p.text);
-            let item = div()
-                .id(SharedString::from(format!("ratio-{i}")))
-                .h(px(28.))
-                .flex()
-                .items_center()
-                .gap_2()
-                .px_2()
-                .rounded(theme::r(5.))
-                .text_size(theme::fs(13.))
-                .text_color(p.text)
-                .child(
-                    div()
-                        .w(px(12.))
-                        .when(on, |this| this.child(theme::icon(glyph::CHECK, 12., p.k))),
-                )
-                .child(ratio_label(r));
-            if !live {
-                menu = menu.child(item);
-                continue;
-            }
-            menu = menu.child(
-                item.cursor_pointer()
-                    .hover(move |s| s.bg(hover))
-                    .active(move |s| s.bg(item_press))
-                    // Mouse down, not click: the column closes the list on any mouse down
-                    // outside it, and this one is outside too.
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _, _, cx| {
-                            this.ratio_open = false;
-                            cx.notify();
-                            if !on {
-                                this.pick_ratio(r, cx);
-                            }
-                        }),
-                    ),
-            );
-        }
-        div()
-            .relative()
-            .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                if this.ratio_open {
-                    this.ratio_open = false;
-                    cx.notify();
-                }
+                this.model.update(cx, |m, cx| {
+                    m.open_settings_at(SettingsSection::Connections, "set-num-Downloads", cx)
+                });
             }))
-            .child(button)
-            .when_some(self.ratio_v, |this, v| {
-                // A zero-size box at the button's bottom right corner: `anchored` hangs the
-                // list from where it is laid out.
-                this.child(
-                    div().absolute().top(px(34.)).right_0().child(
-                        deferred(
-                            anchored()
-                                .anchor(gpui_kit::Anchor::TopRight)
-                                .snap_to_window_with_margin(px(8.))
-                                .child(anim::popped(menu, v, false)),
-                        )
-                        .with_priority(1),
-                    ),
-                )
-            })
+            .into_any_element()
     }
 
-    /// `Library`: tiles of the latest three finished downloads; a click opens the folder, a
-    /// right click the details.
-    fn library(&self, tiles: Vec<Tile>, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
-        if tiles.is_empty() {
-            return note(
-                L(
-                    "Finished downloads show up here; one click opens the folder.",
-                    "Скачанное появится здесь — открыть папку в один клик.",
-                ),
-                p,
-            )
-            .mt_0()
-            .into_any_element();
-        }
+    /// The latest finished downloads, a line each: a click opens the folder, a right click the
+    /// details.
+    fn library(&self, list: Vec<Finished>, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let now = now_unix();
-        let mut row = div().flex().gap_2();
-        for t in tiles {
+        let hover = p.raise_2;
+        let press = anim::pressed(hover, p.text);
+        let mut rows = div().mx(px(-6.)).flex().flex_col();
+        for (i, t) in list.into_iter().enumerate() {
             let when = t.finished.map(|f| ago(f, now)).unwrap_or_default();
-            let hint = format!(
-                "{}\n{} · {when}\n{}",
-                t.name,
-                bytes(t.size),
-                L("Open folder", "Открыть папку")
-            );
-            let folder = t.folder.clone();
-            let hash = t.hash.clone();
-            let hover_line = p.line_2;
-            let tile_press = anim::pressed(p.menu, p.text);
-            row = row.child(
+            let hint = format!("{}\n{when}\n{}", t.name, L("Open folder", "Открыть папку"));
+            let (folder, hash) = (t.folder.clone(), t.hash.clone());
+            rows = rows.child(
                 div()
-                    .id(SharedString::from(format!("tile-{}", t.hash)))
-                    .relative()
-                    .flex_1()
-                    .min_w_0()
-                    // As high as its two lines need under the icon, in the user's text size.
-                    .min_h(theme::fs(16.) * (66. / 16.))
-                    .rounded(theme::r(12.))
+                    .id(SharedString::from(format!("done-{}", t.hash)))
+                    .debug_selector(move || format!("side-done-{i}"))
+                    .px(px(6.))
+                    .py(px(5.))
+                    .rounded(theme::r(6.))
                     .flex()
-                    .flex_col()
-                    .justify_end()
-                    .items_start()
-                    .p(px(8.))
-                    .text_color(p.text)
+                    .items_center()
+                    .gap(px(8.))
+                    .text_size(theme::fs(13.))
+                    .line_height(theme::fs(18.))
                     .cursor_pointer()
                     .key_stop()
-                    .border_1()
-                    .border_color(p.line)
-                    .bg(p.menu)
-                    .hover(move |s| s.border_color(hover_line))
-                    .active(move |s| s.border_color(hover_line).bg(tile_press))
+                    .hover(move |s| s.bg(hover))
+                    .active(move |s| s.bg(press))
+                    .child(theme::icon(content_glyph(t.content), 16., p.text_3))
                     .child(
                         div()
-                            .absolute()
-                            .top(px(7.))
-                            .right(px(7.))
-                            .child(theme::icon(content_glyph(t.content), 16., p.text_3)),
-                    )
-                    .child(
-                        div()
-                            .w_full()
+                            .flex_1()
+                            .min_w_0()
                             .truncate()
-                            .text_size(theme::fs(12.))
-                            .line_height(theme::fs(15.))
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(p.text)
                             .child(t.name.clone()),
                     )
                     .child(
                         div()
-                            .text_size(theme::fs(11.))
+                            .flex_shrink_0()
+                            .whitespace_nowrap()
+                            .text_size(theme::fs(12.))
+                            .font_features(theme::tnum())
                             .text_color(p.text_3)
                             .child(bytes(t.size)),
                     )
@@ -1026,11 +748,11 @@ impl SideView {
                     ),
             );
         }
-        row.into_any_element()
+        rows.into_any_element()
     }
 }
 
-struct Tile {
+struct Finished {
     hash: String,
     name: String,
     folder: String,
@@ -1049,16 +771,12 @@ impl Render for SideView {
             crate::layout::LIST_MIN,
         );
         let mode = self.model.read(cx).mode;
-        if mode != Kind::Intake && self.ratio_open {
-            self.ratio_open = false;
-        }
-        // The column follows the tab at once: its content swaps without an entrance.
-        let ratio_v = anim::pop(window, cx, "side-ratio-menu", self.ratio_open);
-        self.ratio_v = ratio_v;
         let body = match mode {
             Kind::Air => self.air(&p, cx),
             Kind::Intake => {
-                self.intake(&p, window.viewport_size().width.as_f32() >= 1200., cx)
+                // The window less the column, the padding on both sides and the gap between.
+                let list_w = window.viewport_size().width.as_f32() - width - 3. * 12.;
+                self.intake(&p, list_w, cx)
             }
         };
         let body = div().flex_1().min_h_0().flex().flex_col().child(body);

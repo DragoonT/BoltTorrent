@@ -265,8 +265,9 @@ fn a_marks_label_stands_alone_under_its_sign(cx: &mut TestAppContext) {
     w.frames(2);
     assert!(!w.drawn("hero-tip"));
     assert!(w.bounds("hero-ev-label").top() >= mark.bottom());
-    // In a window too narrow for it beside the sign the label moves, never past an edge.
-    w.cx.simulate_resize(gpui_kit::size(px(960.), px(640.)));
+    // In a window too narrow for it beside the sign the label moves, never past an edge. (In a low
+    // one the tiles fold and have no signs.)
+    w.cx.simulate_resize(gpui_kit::size(px(960.), px(720.)));
     w.frames(3);
     for id in ["hero-ev-0", "hero-ev-1", "hero-ev-2", "hero-ev-3", "hero-ev-4"] {
         let at = w.bounds(id).center();

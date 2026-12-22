@@ -25,6 +25,8 @@ items into the signed update file. -->
   same time as the big chart.
 - In a low window the tiles fold into one line, so two more torrents fit in the list. Ctrl+H folds and unfolds
   them by hand. In a wide window all of them share the room, not the chart alone.
+- With nothing selected, the column beside the list shows the latest finished downloads with their whole names,
+  then what happened. The rules of the queue are one line that leads to Settings.
 
 ### Fixed
 
@@ -32,6 +34,7 @@ items into the signed update file. -->
   different folder.
 - The mini window shows uploads too. With one list it counts both networks; it used to say that nothing was
   going on while files were being sent.
+- The journal in that column says “yesterday” instead of a time that read as today's.
 
 ## 2.6.0
 

@@ -1945,6 +1945,12 @@ impl AppModel {
             }
     }
 
+    /// No torrent is in the list and nothing ever happened.
+    pub fn nothing_yet(&self) -> bool {
+        self.snap.as_deref().is_some_and(|s| s.torrents.is_empty())
+            && self.events.iter().all(|e| e.hidden)
+    }
+
     /// Tablo's right column shows the details of this torrent already.
     pub fn details_shown(&self, hash: &str) -> bool {
         self.tablo_panel()
