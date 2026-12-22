@@ -484,114 +484,138 @@ def bolts(r=17, colours=("#ffe14a", "#5fe0ff", "#ffb13d")):
     return draw
 
 
-@trophy("air_week", fit=(0.95, (256, 486)))
+@trophy("air_week", fit=(0.95, (256, 486)), acts=True)
 def mic(t):
-    """A voice hits it like a punching ball: it swings on its neck, the sign lights up letter by letter,
-    and all it has heard goes out on the air."""
-    hit, letters_at, boom = 34, (46, 56, 66, 76, 86), 98
-    swing = keyed((0, 0), (8, 0), (hit - 3, -7.5, "out"), (hit + 9, 17), (hit + 25, -14), (hit + 41, 10), (hit + 55, -6), (boom - 2, 0), (boom + 10, 0), (END, 0))
-    thump = (lambda f: sum(settle(f, a, 1, 14, 0.16) * smooth((f - a) / 2.5) for a in letters_at))
-    roar = keyed((0, 0), (boom - 12, 0), (boom, -0.09, "out"), (boom + 7, 0.17), (boom + 19, -0.05), (boom + 31, 0.045), (boom + 43, -0.02), (boom + 56, 0), (END, 0))
-    drum = (lambda f: 0.5 * math.sin(f * 0.70) * during(f, hit, boom, 6))
-    twist = (lambda f: 1.5 * swing(max(0, f - 3)) + 7 * math.sin(TAU * (f - boom) / 40) * during(f, boom, END, 24))
-    lit_ = (lambda f: clamp(0.45 * during(f, hit, boom + 30, 10) + 0.4 * thump(f) + 0.7 * during(f, boom, boom + 44, 14)))
-    foot_y = 446
-    ground(t, y=484, r=122)
-    stand = t.layer("stand")
+    """It is put up piece by piece, foot, neck, yoke and head; its seven lamps light up, then the sign, letter by letter."""
+    down, grows, clicks, first, letters_at, boom = 14, 17, 50, 56, (82, 86, 90, 95, 99), 104
+    yaw = add(come(t, (0, -40), (down, -24), (clicks, 7), (clicks + 14, -3), (clicks + 26, 0), (END, 0)), t.live(sway(14)))
+    turn = add(come(t, (0, -76), (grows + 12, -76, "out"), (clicks, 16), (clicks + 11, -7), (clicks + 22, 3), (clicks + 34, 0), (END, 0)), t.live(sway(15, 1, -0.03)))
+    step, quick = grid(t, yaw, clicks + 34), grid(t, turn, clicks + 34)
+    s, face = Upright(yaw, c=(256, 254), step=step), Upright(turn, c=(256, 254), front=118, step=quick)
+    foot_y, SIN = 446, sin(PITCH)
+    # The foot drops first.
+    high = come(t, (0, -120, "in"), (down, 0, "out"), (down + 5, -9, "in"), (down + 10, 0), (END, 0))
+    if t.enters:
+        shadow_of(t, 484, 122, height=lambda f: 1.3 * high(f))
+        for q in (-1, 1):
+            dust(t, None, 256 + q * 96, 478, down, 0.8, q, dur=24)
+    else:
+        shadow_of(t, 484, 122)
+    base = pose(t, "base", None, (256, 480), d=lambda f: (0, high(f)), k=come(t, (0, 0, "out"), (down - 3, 1), (END, 1)),
+                squash=come(t, (0, 0), (down, 0, "out"), (down + 3, 0.09), (down + 9, -0.03), (down + 15, 0), (clicks, 0, "out"), (clicks + 4, 0.05), (clicks + 12, -0.015), (clicks + 20, 0), (END, 0)), step=beats(t, 0, clicks + 20, 2))
+    stand = t.layer("stand", base)
     plinth(stand, 256, foot_y, 166, 22, SILVER, r=11)
-    # Seven lamps in the foot, one for each day.
+    # Seven lamps stand round it, one for each day.
     for i in range(7):
-        a = math.radians(158 - 22.6 * i)
-        x, y = 256 + 88 * math.cos(a), foot_y + 14 + 15.5 * math.sin(a)
-        stand.fill(ell(x, y, 6.6, 6), "#27345c")
-        stand.fill(ell(x, y, 4.4, 4), "#6d7ca6")
-        on_at = hit + 9 * i
-        stand.fill(ell(x, y, 4.4, 4), "#ffe45c", o=B(lambda f, a=on_at: 100 * (1 - during(f, 14, a, 5) if f < a else 1), 3))
-    neck_a, neck_b = (256, 442), (256, 384)
+        az, a = -63 + 21 * i, first + 4 * i
+        rest = (256 + 88 * sin(az), foot_y + 12 + 88 * cos(az) * SIN)
+        g = stand.group(pivot=rest, d=B(lambda f, az=az, rest=rest: (256 + 88 * sin(az + yaw(f)) - rest[0], foot_y + 12 + 88 * cos(az + yaw(f)) * SIN - rest[1]), step),
+                        s=B(lambda f, az=az: (100 * max(0.3, cos(0.8 * (az + yaw(f)))), 100), step))
+        g.fill(ell(*rest, 7.4, 6.8), "#27345c")
+        on_ = g
+        if t.enters:
+            g.fill(ell(*rest, 4.8, 4.4), "#6d7ca6")
+            on_ = g.group(o=K((0, 0, "hold"), (a, 0, "lin"), (a + 2, 100, "hold"), (END, 100))).group(pivot=rest, s=B(lambda f, a=a: (100 + 90 * settle(f, a, 1, 18, 0.16),) * 2, beats(t, a - 1, a + 26, 2)))
+        on_.fill(ell(*rest, 4.8, 4.4), "#ffe45c")
+        on_.fill(ell(rest[0] - 1.4, rest[1] - 1.4, 1.7), "#ffffff")
 
-    def sway(p, deg, c=neck_a):
-        k, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
-        return c[0] + (p[0] - c[0]) * k - (p[1] - c[1]) * s, c[1] + (p[0] - c[0]) * s + (p[1] - c[1]) * k
-
-    def neck(f):
-        # A sprung neck: it leaves the foot upright and arrives at the yoke turned.
-        a, b = neck_a, sway(neck_b, swing(f))
-        far = sway((256, 404), swing(f))
-        return Path([(*a, *a, a[0], a[1] - 26), (*b, *far, *b)], False)
-    tube = Flex(neck, (0, 6), (8, 2), (boom, 6))
-    stand.stroke(tube, SILVER.dark, 34)
-    stand.stroke(tube, lin((244, 0), (268, 0), *SILVER.fill[:6]), 19)
-    stand.stroke(tube, SILVER.dark, 19, o=26)
-    root = pose(t, "root", None, neck_a, r=lambda f: swing(f) + drum(f))
-    # What comes to its ears: three bolts fly in from the left and hit.
-    for i, (x0, y0) in enumerate(((52, 92), (36, 176), (54, 262))):
-        a = hit - 15 + 2 * i
-        l = t.layer("voice", pivot=(0, 0), ip=a - 6, op=hit + 1, d=K((a - 6, (x0, y0), "in"), (hit + 1, (134, 176 + 14 * (i - 1)))),
-                    s=K((a - 6, (0, 0), "out"), (a, (130, 130)), (hit + 1, (112, 112))), r=K((a - 6, -80), (hit + 1, -110)))
-        bolts(28)(l, i)
-    for j, a in enumerate(letters_at):
-        side = 1 if j % 2 else -1
-        burst(t, None, (256 + side * 60, 180), 2, a, lambda g, i, j=j: bolts(29)(g, i + j), power=158, up=0.9, spread_=66, dur=36, seed=40 + j, stagger=2, fall=0.0, lead=-90 + side * 74, turn=50)
-    for side in (-1, 1):
-        burst(t, None, (256 + side * 84, 206), 8, boom - 1, lambda g, i: (bolts(33) if i % 3 else stars(19, GOLD))(g, i), power=150, up=0.84, spread_=142, dur=60, seed=7 + side, stagger=0.4, fall=0.0, turn=70, lead=-90 + side * 70)
-    yoke = t.layer("yoke", root)
+    # The neck comes up out of it, and the yoke opens like two arms.
+    up_ = come(t, (0, 74), (grows, 74, "out"), (grows + 11, -7), (grows + 17, 2), (grows + 23, 0), (END, 0))
+    neck = t.layer("neck", base, ip=grows if t.enters else 0).clip(poly((180, 300), (332, 300), (332, foot_y - 1), (292, foot_y + 6), (220, foot_y + 6), (180, foot_y - 1)))
+    ng = neck.group(d=B(lambda f: (0, up_(f)), beats(t, grows, grows + 23, 2))) if t.enters else neck
+    tube = poly((256, foot_y - 4), (256, 384), closed=False)
+    ng.stroke(tube, SILVER.dark, 34)
+    ng.stroke(tube, lin((246, 0), (266, 0), *SILVER.fill[:6]), 19)
+    ng.stroke(poly((256, 412), (256, 402), closed=False), SILVER.dark, 19, o=40)
+    # What carries the head: it gives a little when the head clicks in.
+    root = pose(t, "root", base, (256, 442), d=lambda f: (0, up_(f)), step=beats(t, grows, grows + 23, 2), r=add(come(t, (0, 0), (clicks, 0, "out"), (clicks + 6, 4), (clicks + 16, -2.4), (clicks + 26, 1), (clicks + 36, 0), (END, 0)), t.live(sway(0.7, 1, 0.1))))
+    # Behind it all, what goes out on the air.
+    if t.enters:
+        for q in (-1, 1):
+            burst(t, None, (256 + q * 84, 196), 3, boom, lambda g, i: bolts(36)(g, i), power=150, up=0.9, spread_=104, dur=46, seed=8 + q, stagger=1, fall=0.0, turn=50, lead=-90 + q * 68)
+    yl = t.layer("yoke", root, ip=grows if t.enters else 0)
+    yk = s.plane(yl, 0)
+    arms = come(t, (0, 0), (grows + 6, 0, "out"), (grows + 20, 1.0), (END, 1))
+    trim = dict(trim=(B(lambda f: 50 - 50 * arms(f), 1), B(lambda f: 50 + 50 * arms(f), 1))) if t.enters else {}
     y = arc(256, 258, 130, 122, 0, 180, 6)
-    yoke.stroke(y, SILVER.dark, 32)
-    yoke.stroke(y, lin((128, 250), (384, 380), *SILVER.fill), 17)
-    yoke.stroke(y.move(-2, -4), SILVER.hi, 4, o=85)
-    for x in (126, 386):
-        yoke.fill(ell(x, 254, 21), SILVER.dark)
-        yoke.fill(ell(x, 254, 14), lin((x - 12, 242), (x + 12, 268), *SILVER.fill[:6]))
-    body(yoke, rrect(229, 364, 54, 36, 11), SILVER, w=8)
-    # The head hangs in the yoke by its middle: it nods late, and swells with every beat.
-    nod = trail(lambda f: swing(f), 0.045, 0.10, 0.75)
-    head_ = t.null("head", root, pivot=(256, 254), r=B(lambda f: nod(f) + 1.5 * drum(f), 2),
-                   s=B(lambda f: (100 + 7.5 * thump(f) + 2.4 * drum(f) + 100 * roar(f), 100 + 5.0 * thump(f) - 2.4 * drum(f) + 74 * roar(f)), 2))
+    yk.stroke(y, SILVER.dark, 32, **trim)
+    yk.stroke(y, lin((128, 250), (384, 380), *SILVER.fill), 17, **trim)
+    yk.stroke(y.move(-2, -4), SILVER.hi, 4, o=85, **trim)
+    for i, x in enumerate((126, 386)):
+        k = yk.group(pivot=(x, 254), s=B(lambda f, h=come(t, (0, 0), (grows + 17, 0, "out"), (grows + 24, 1.25), (grows + 32, 1), (clicks, 1, "out"), (clicks + 4, 1.2), (clicks + 14, 1), (END, 1)): (100 * h(f),) * 2, beats(t, grows + 17, clicks + 14, 2))) if t.enters else yk
+        k.fill(ell(x, 254, 21), SILVER.dark)
+        k.fill(ell(x, 254, 14), lin((x - 12, 242), (x + 12, 268), *SILVER.fill[:6]))
+    collar = rrect(229, 364, 54, 36, 11)
+    s.block(yk, collar, -14, 14, SILVER, w=15, n=5, at=0)
+    body(s.deep(yk, 14, 0), collar, SILVER, w=1, edge=6)
+
+    # The head comes from afar, turning, and clicks into the yoke; it rocks there on its two pins.
+    size = come(t, (0, 0), (grows + 12, 0, "out"), (grows + 24, 0.72, "io"), (clicks - 4, 1.015), (clicks, 1), (END, 1))
+    rock = add(come(t, (0, 14), (grows + 12, 14), (clicks, 7, "out"), (clicks + 8, -8), (clicks + 18, 5), (clicks + 28, -2.4), (clicks + 38, 0), (boom, 0), (END, 0)), t.live(sway(1.3, 1, -0.14)))
+    beat = (lambda f: sum(settle(f, a, 1, 14, 0.2) * smooth((f - a + 1) / 3) for a in letters_at) + 2.2 * settle(f, boom, 1, 18, 0.12) * smooth((f - boom + 1) / 4)) if t.enters else (lambda f: 0.0)
+    head_ = t.null("head", root, pivot=(256, 254), d=B((lambda f, h=come(t, (0, 24), (grows + 12, 24, "io"), (clicks - 5, -14, "in"), (clicks, 0), (END, 0)): (0, h(f))), beats(t, grows + 12, clicks, 2)),
+                   r=B(rock, beats(t, clicks, clicks + 38, 2)), s=B(lambda f: (100 * size(f) * (1 + 0.012 * beat(f)), 100 * size(f) * (1 + 0.010 * beat(f))), beats(t, grows + 12, boom + 30, 2)))
+    ip = grows + 11 if t.enters else 0
     prof = ((0, 28), (70, 48), (101, 104), (110, 178), (102, 250), (74, 316), (0, 344))
     head = spline(*[(256 + r, yy) for r, yy in prof], *[(256 - r, yy) for r, yy in reversed(prof[1:-1])])
-    l = t.layer("mic", head_)
+    light = (lambda f: clamp(0.5 * sum(during(f, a, a + 9, 4) for a in letters_at) + during(f, boom - 2, boom + 26, 9))) if t.enters else (lambda f: 0.0)
+    l = t.layer("mic", head_, ip=ip)
     l.stroke(head, SILVER.dark, 17)
     l.fill(head, lin((146, 40), (366, 340), "#26356e", "#101a44", "#0a1030"))
-    glow_ = l.group(o=B(lambda f: 100 * lit_(f), 3))
-    glow_.fill(head, rad((256, 186), 190, (0, "#d8ffff", 1), (0.35, "#43e6ff", 0.95), (0.75, "#2f6bff", 0.55), (1, "#2f6bff", 0.12)))
+    if t.enters:
+        l.group(o=B(lambda f: 85 * light(f), beats(t, letters_at[0], boom + 28, 2))).fill(head, rad((256, 186), 190, (0, "#d8ffff", 1), (0.35, "#43e6ff", 0.95), (0.75, "#2f6bff", 0.55), (1, "#2f6bff", 0.12)))
 
+    # The cage goes round with it: every rib on its own meridian, seen a little from above.
     def bar(f, a):
         def edge(d):
-            s = math.sin(math.radians(clamp(a + twist(f) + d, -90, 90)))
-            return [(256 + r * s, yy) for r, yy in prof[1:-1]]
-        return Path([*spline(*edge(-4.6), closed=False).pts, *spline(*edge(4.6), closed=False).reverse().pts])
-    for i in range(-5, 6):
+            b = clamp(a + turn(f) + d, -90, 90)
+            return [(256 + 0.985 * r * sin(b), yy + (r * SIN * 1.2 - 14) * cos(b)) for r, yy in prof[1:-1]]
+        return Path([*spline(*edge(-4.8), closed=False).pts, *spline(*edge(4.8), closed=False).reverse().pts])
+    for i in range(-9 if t.enters else -6, 10 if t.enters else 7):
         a = 17 * i
-        rib = Flex(lambda f, a=a: bar(f, a), (0, 8), (8, 3), (boom + 30, 6))
-        k = clamp(0.80 - 0.0075 * abs(a + 22))
-        tint = SILVER.shade(0.35 + 0.65 * k)
-        l.fill(rib, lin((256, 46), (256, 330), mix(tint, "#ffffff", 0.75), tint, mix(tint, SILVER.dark, 0.45)))
-    l.fill(head, lin((256, 28), (256, 344), (0, "#ffffff", 0.30), (0.3, "#ffffff", 0), (0.62, "#1d2740", 0), (1, "#1d2740", 0.5)))
-    # Chrome caps close the cage above and below.
-    caps = t.layer("caps", head_).clip(head)
-    for yy, r, away in ((58, 92, -80), (300, 96, 80)):
-        edge_ = arc(256, yy, r, 16, 0, 180, 6)
+        if min(abs(a + turn(f)) for f in range(0, END, 2)) > 92:
+            continue
+        k = B(lambda f, a=a: mix(SILVER.shade(0.35 + 0.65 * clamp(0.80 - 0.0075 * abs(a + turn(f) + 22))), "#ffffff", 0.12), quick)
+        l.fill(Morph(lambda f, a=a: bar(f, a), quick), k)
+    l.fill(head, lin((256, 28), (256, 344), (0, "#ffffff", 0.34), (0.3, "#ffffff", 0), (0.62, "#1d2740", 0), (1, "#1d2740", 0.5)))
+    # Chrome caps close it above and below, a chrome belt holds the sign.
+    caps = t.layer("caps", head_, ip=ip).clip(head)
+    for yy, r, away in ((60, 92, -80), (296, 96, 80)):
+        edge_ = arc(256, yy, r, 19, 0, 180, 6)
         cap = join(edge_, Path([(100, yy + away) * 3, (412, yy + away) * 3], False))
         caps.stroke(cap, SILVER.dark, 14)
         caps.fill(cap, lin((164, 0), (348, 0), *round_bands(SILVER)))
         caps.fill(cap, lin((0, yy - 40), (0, yy + 44), (0, "#ffffff", 0.35), (0.5, "#ffffff", 0), (1, SILVER.dark, 0.35)))
-        caps.stroke(edge_.move(0, -5 if away < 0 else 6), SILVER.hi, 3.6, o=95)
-    top = t.layer("sign", head_)
-    belt = join(arc(256, 158, 113, 15, 180, 0, 6), arc(256, 214, 112, 17, 0, 180, 6))
+        caps.stroke(arc(256, yy, r, 19, 16, 164, 6).move(0, -5 if away < 0 else 6), SILVER.hi, 3.6, o=95)
+    # Four rivets on each cap show how it goes round.
+    for yy, r in ((49, 84), (312, 84)):
+        for az in (-70, -35, 0, 35, 70):
+            at = (lambda f, az=az, yy=yy, r=r: (256 + r * sin(az + turn(f)), yy + r * cos(az + turn(f)) * 0.2))
+            g = caps.group(pivot=(256, yy), d=B(lambda f, at=at, yy=yy: (at(f)[0] - 256, at(f)[1] - yy), quick), s=B(lambda f, az=az: (100 * max(0.12, cos(clamp(az + turn(f), -89, 89))), 100), quick))
+            g.fill(ell(256, yy, 5.4), SILVER.dark)
+            g.fill(ell(255, yy - 1, 3), "#ffffff")
+    top = t.layer("belt", head_, ip=ip)
+    belt = join(arc(256, 146, 113, 21, 180, 0, 6), arc(256, 196, 112, 24, 0, 180, 6))
     top.stroke(belt, SILVER.dark, 14)
     top.fill(belt, lin((143, 0), (369, 0), *round_bands(SILVER)))
-    top.stroke(arc(256, 162, 108, 14, 172, 8, 6), SILVER.hi, 3.6, o=95)
+    top.stroke(arc(256, 151, 107, 20, 172, 8, 6), SILVER.hi, 3.6, o=95)
     top.stroke(head, lin((150, 40), (360, 330), *SILVER.line), 8)
     top.stroke(arc(256, 150, 90, 104, 198, 246, 4), "#ffffff", 8, o=85)
-    # The sign rides on the belt; dark while it listens, then lit a letter at a time.
-    dead = (lambda f: during(f, 13, letters_at[0], 7) if f < letters_at[0] else 1.0 if f < boom - 4 else 0.0)
-    plate_ = on_front(top, 256, 190, 58, twist, 3)
+
+    # The sign stands on the front of the belt; dark at first, then lit a letter at a time.
+    sign = t.layer("sign", head_, ip=ip)
+    pl = face.plane(sign, 118)
+    dead = come(t, (0, 1), (letters_at[0], 1), (letters_at[-1], 0.45), (boom - 2, 0.4), (boom + 3, 0), (END, 0))
+    on = beats(t, letters_at[0], boom + 30, 2)
+    hum = t.live(lambda f: 9 * math.sin(TAU * 2 * f / END))
+    glow(pl, (256, 190), 150, "#ff3b3b", 0.75, opacity=B(lambda f: clamp(58 * (1 - dead(f)) + 40 * light(f) + hum(f), 0, 100), on))
     plate = rrect(170, 158, 172, 64, 17)
-    glow(plate_, (256, 190), 150, "#ff3b3b", 0.75, opacity=B(lambda f: clamp(66 * (1 - dead(f)) + 34 * lit_(f) + 6 * math.sin(TAU * 3 * f / END), 0, 100), 3))
-    plate_.stroke(plate, "#4a0712", 16)
-    plate_.fill(plate, lin((188, 160), (324, 222), "#8c2232", "#6a1222", "#4a0a18"))
-    plate_.fill(plate, lin((180, 158), (332, 222), "#ff7a6a", "#f0263a", "#b80f25"), o=B(lambda f: 100 * (1 - 0.72 * dead(f)), 3))
-    plate_.stroke(plate.inset(6.5), lin((180, 158), (320, 222), (0, "#ffe0da", 0.95), (1, "#ffe0da", 0)), 4)
+    s2 = Mat(["#4a0712"], ["#8c2232", "#4a0a18"], "#ff9a8a", "#4a0712", ["#a01a2c", "#5a0a18"])
+    face.block(pl, plate, 100, 118, s2, w=16, n=4, at=118)
+    if t.enters:
+        pl.fill(plate, lin((188, 160), (324, 222), "#8c2232", "#6a1222", "#4a0a18"))
+    pl.fill(plate, lin((180, 158), (332, 222), "#ff7a6a", "#f0263a", "#b80f25"), o=B(lambda f: 100 * (1 - 0.72 * dead(f)), on) if t.enters else 100)
+    pl.stroke(plate.inset(6.5), lin((180, 158), (320, 222), (0, "#ffe0da", 0.95), (1, "#ffe0da", 0)), 4)
     x = 188.0
     order_ = 0
     for ch, w in (("O", 32), ("N", 31), (" ", 11), ("A", 32), ("I", 14), ("R", 31)):
@@ -599,16 +623,19 @@ def mic(t):
             a = letters_at[order_]
             order_ += 1
             glyph = text(ch, FONT, 41, x + w / 2 - 6, 191)
-            on_ = (lambda f, a=a: 1 - during(f, 13, 200, 7) if f < a else 1.0)
-            g = plate_.group(pivot=(x + w / 2 - 6, 191), s=B(lambda f, a=a: (100 + 34 * settle(f, a, 1, 18, 0.14) * smooth((f - a) / 2),) * 2, 2))
-            g.fill(glyph, "#d98c8c")
-            g.fill(glyph, "#ffffff", o=B(lambda f, on_=on_: 100 * on_(f), 2))
+            if t.enters:
+                g = pl.group(pivot=(x + w / 2 - 6, 191), s=B(lambda f, a=a: (100 + 34 * settle(f, a, 1, 18, 0.14) * smooth((f - a + 1) / 3),) * 2, beats(t, a - 1, a + 30, 2)))
+                g.fill(glyph, "#d98c8c")
+                g.fill(glyph, "#ffffff", o=K((0, 0, "hold"), (a, 0, "lin"), (a + 3, 100, "hold"), (END, 100)))
+            else:
+                pl.fill(glyph, "#ffffff")
         x += w
-    for a, b in ((0, 26), (134, 172)):
-        shine(top, head, head.bbox(), a, b, 0.6)
-    spark(t, 190, 78, 0, 42, parent=head_, dur=22)
-    spark(t, 330, 96, 118, 42, parent=head_)
-    spark(t, 196, 300, 140, 34, parent=head_, dur=38)
+    if t.enters:
+        spark(t, 330, 96, boom + 8, 42, parent=head_, dur=36)
+    else:
+        shine(top, head, head.bbox(), 30, 84, 0.55)
+        spark(t, 190, 78, 92, 38, parent=head_, dur=38)
+        spark(t, 382, 250, 138, 34, parent=root, dur=38)
 
 
 # ---- a month on air ----------------------------------------------------------------------------------
