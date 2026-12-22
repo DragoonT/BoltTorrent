@@ -484,7 +484,7 @@ msgstr "Oszlopok"
 
 #. Russian: Строки
 #: crates/bolttorrent_desktop/src/views/classic/arrange.rs
-#: crates/bolttorrent_desktop/src/views/list/menu.rs
+#: crates/bolttorrent_desktop/src/views/list/header.rs
 msgid "Rows"
 msgstr "Sorok"
 
@@ -2390,7 +2390,6 @@ msgstr "Torrent"
 
 #. Russian: Вид
 #: crates/bolttorrent_desktop/src/views/classic/title.rs
-#: crates/bolttorrent_desktop/src/views/list/menu.rs
 #: crates/bolttorrent_desktop/src/views/settings/preview.rs
 msgid "View"
 msgstr "Nézet"
@@ -3077,6 +3076,11 @@ msgstr "Egyéb hiba"
 msgid "Warning"
 msgstr "Figyelmeztetés"
 
+#. Russian: Таблица
+#: crates/bolttorrent_desktop/src/views/list/header.rs
+msgid "Table"
+msgstr "Táblázat"
+
 #. Russian: Другие фильтры; есть раздачи с ошибками
 #: crates/bolttorrent_desktop/src/views/list/header.rs
 msgid "More filters; some torrents have errors"
@@ -3092,22 +3096,11 @@ msgstr "További szűrők"
 msgid "Category and tracker"
 msgstr "Kategória és tracker"
 
-#. Russian: строки
+#. Russian: Порядок
 #: crates/bolttorrent_desktop/src/views/list/header.rs
-msgid "rows"
-msgstr "sorok"
-
-#. Russian: таблица
-#: crates/bolttorrent_desktop/src/views/list/header.rs
-msgid "table"
-msgstr "táblázat"
-
-#. It may also use: {now}
-#. Russian: Порядок и вид: {now}, {view}
-#: crates/bolttorrent_desktop/src/views/list/header.rs
-#, python-brace-format
-msgid "Order and view: {order}, {view}"
-msgstr "Sorrend és nézet: {order}, {view}"
+#: crates/bolttorrent_desktop/src/views/list/menu.rs
+msgid "Order"
+msgstr "Sorrend"
 
 #. Russian: Найти в списке
 #: crates/bolttorrent_desktop/src/views/list/header.rs
@@ -3336,20 +3329,10 @@ msgstr "Részletek külön ablakban"
 msgid "Remove from Air…"
 msgstr "Eltávolítás az Airből…"
 
-#. Russian: Порядок
-#: crates/bolttorrent_desktop/src/views/list/menu.rs
-msgid "Order"
-msgstr "Sorrend"
-
 #. Russian: В обратном порядке
 #: crates/bolttorrent_desktop/src/views/list/menu.rs
 msgid "The other way round"
 msgstr "Fordított sorrendben"
-
-#. Russian: Таблица
-#: crates/bolttorrent_desktop/src/views/list/menu.rs
-msgid "Table"
-msgstr "Táblázat"
 
 #. Russian: Сводка и очередь рядом
 #: crates/bolttorrent_desktop/src/views/list/menu.rs
@@ -31544,6 +31527,15 @@ msgstr "URL"
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Wrong user name or password"
 msgstr "Hibás felhasználónév vagy jelszó"
+
+#~ msgid "rows"
+#~ msgstr "sorok"
+
+#~ msgid "table"
+#~ msgstr "táblázat"
+
+#~ msgid "Order and view: {order}, {view}"
+#~ msgstr "Sorrend és nézet: {order}, {view}"
 
 #~ msgid "categories"
 #~ msgstr "kategóriák"

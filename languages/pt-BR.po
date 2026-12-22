@@ -484,7 +484,7 @@ msgstr "Colunas"
 
 #. Russian: Строки
 #: crates/bolttorrent_desktop/src/views/classic/arrange.rs
-#: crates/bolttorrent_desktop/src/views/list/menu.rs
+#: crates/bolttorrent_desktop/src/views/list/header.rs
 msgid "Rows"
 msgstr "Linhas"
 
@@ -2390,7 +2390,6 @@ msgstr "Torrent"
 
 #. Russian: Вид
 #: crates/bolttorrent_desktop/src/views/classic/title.rs
-#: crates/bolttorrent_desktop/src/views/list/menu.rs
 #: crates/bolttorrent_desktop/src/views/settings/preview.rs
 msgid "View"
 msgstr "Exibir"
@@ -3077,6 +3076,11 @@ msgstr "Outro erro"
 msgid "Warning"
 msgstr "Aviso"
 
+#. Russian: Таблица
+#: crates/bolttorrent_desktop/src/views/list/header.rs
+msgid "Table"
+msgstr "Tabela"
+
 #. Russian: Другие фильтры; есть раздачи с ошибками
 #: crates/bolttorrent_desktop/src/views/list/header.rs
 msgid "More filters; some torrents have errors"
@@ -3092,22 +3096,11 @@ msgstr "Mais filtros"
 msgid "Category and tracker"
 msgstr "Categoria e tracker"
 
-#. Russian: строки
+#. Russian: Порядок
 #: crates/bolttorrent_desktop/src/views/list/header.rs
-msgid "rows"
-msgstr "linhas"
-
-#. Russian: таблица
-#: crates/bolttorrent_desktop/src/views/list/header.rs
-msgid "table"
-msgstr "tabela"
-
-#. It may also use: {now}
-#. Russian: Порядок и вид: {now}, {view}
-#: crates/bolttorrent_desktop/src/views/list/header.rs
-#, python-brace-format
-msgid "Order and view: {order}, {view}"
-msgstr "Ordem e visual: {order}, {view}"
+#: crates/bolttorrent_desktop/src/views/list/menu.rs
+msgid "Order"
+msgstr "Ordem"
 
 #. Russian: Найти в списке
 #: crates/bolttorrent_desktop/src/views/list/header.rs
@@ -3336,20 +3329,10 @@ msgstr "Detalhes em janela separada"
 msgid "Remove from Air…"
 msgstr "Remover do Air…"
 
-#. Russian: Порядок
-#: crates/bolttorrent_desktop/src/views/list/menu.rs
-msgid "Order"
-msgstr "Ordem"
-
 #. Russian: В обратном порядке
 #: crates/bolttorrent_desktop/src/views/list/menu.rs
 msgid "The other way round"
 msgstr "Ordem inversa"
-
-#. Russian: Таблица
-#: crates/bolttorrent_desktop/src/views/list/menu.rs
-msgid "Table"
-msgstr "Tabela"
 
 #. Russian: Сводка и очередь рядом
 #: crates/bolttorrent_desktop/src/views/list/menu.rs
@@ -31544,6 +31527,15 @@ msgstr "URL"
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Wrong user name or password"
 msgstr "Nome de usuário ou senha incorretos"
+
+#~ msgid "rows"
+#~ msgstr "linhas"
+
+#~ msgid "table"
+#~ msgstr "tabela"
+
+#~ msgid "Order and view: {order}, {view}"
+#~ msgstr "Ordem e visual: {order}, {view}"
 
 #~ msgid "categories"
 #~ msgstr "categorias"

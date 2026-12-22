@@ -1,5 +1,350 @@
 [
   {
+    "version": "2.7.0",
+    "date": "2026-12-23",
+    "tagline": [
+      "Ask away",
+      "Спрашивайте"
+    ],
+    "cover": {
+      "file": "cover.png",
+      "size": 50251,
+      "sha256": "fa38265bd6b89a1d7419d38c781b73927d9e825635db4287280fe950e8b60978",
+      "width": 1600,
+      "height": 533
+    },
+    "highlights": [
+      {
+        "en": {
+          "title": "A calmer window",
+          "text": "One line over the list instead of two, and tiles that say more: when the queue will be done, how uploads go, what came in on each of the last seven days. **Ctrl+H** folds them away."
+        },
+        "ru": {
+          "title": "Окно спокойнее",
+          "text": "Над списком одна строка вместо двух, а плитки говорят больше: когда закончится очередь, как идёт отдача, сколько пришло в каждый из последних семи дней. Ctrl+H складывает их в строку."
+        },
+        "picture": {
+          "file": "design.webp",
+          "size": 1121872,
+          "sha256": "909dfb2096e9baab6a8570ace63fff21041a19e0cc0c37389b1df27d1d5bb579",
+          "width": 720,
+          "height": 480
+        }
+      },
+      {
+        "en": {
+          "title": "Why is it slow?",
+          "text": "The details name the reason in one sentence: a speed limit, the queue, no seeds, a full disk, nobody able to connect to you. Where something helps, its button is next to it."
+        },
+        "ru": {
+          "title": "Почему медленно?",
+          "text": "В подробностях загрузки причина названа одной фразой: предел скорости, очередь, нет раздающих, мало места, к вам никто не может подключиться. Если что-то поможет, кнопка стоит рядом."
+        },
+        "picture": {
+          "file": "slow.webp",
+          "size": 1627310,
+          "sha256": "57819cfc84c045581c3888bdc26e4bb1292f004c8f84111a720af794f2e2979a",
+          "width": 720,
+          "height": 480
+        }
+      },
+      {
+        "en": {
+          "title": "Find one, get the next ones",
+          "text": "Search works from the first minute: with no source of your own it looks in the Internet Archive. **Download new episodes** on a result or in RSS, and the rest of the series comes by itself."
+        },
+        "ru": {
+          "title": "Нашли одну серию, остальные придут сами",
+          "text": "Поиск работает с первой минуты: пока своих мест нет, он ищет в Архиве Интернета. Нажмите «Качать новые серии» у результата или в RSS."
+        },
+        "picture": {
+          "file": "find.webp",
+          "size": 1507482,
+          "sha256": "6de8c954162a61146c5c5851f3af0da142a459185cfd36679eeb9296106eaf94",
+          "width": 720,
+          "height": 480
+        }
+      },
+      {
+        "en": {
+          "title": "Drag it up, bring it back",
+          "text": "Take a waiting download by its row and drop it where you want it. One removed by mistake returns to its place for ten minutes: **Bring back** in the note, or Ctrl+Z."
+        },
+        "ru": {
+          "title": "Перетащить вверх, вернуть убранное",
+          "text": "Возьмите загрузку за строку и поставьте в очереди куда нужно. Убранную по ошибке можно вернуть в течение десяти минут: «Вернуть» в уведомлении или Ctrl+Z."
+        },
+        "picture": {
+          "file": "list.webp",
+          "size": 1972416,
+          "sha256": "a62f5400e4d1e6502dc9f4ad2626a4ee5639023581dd4089013d2efb71fe3e7d",
+          "width": 720,
+          "height": 480
+        }
+      },
+      {
+        "en": {
+          "title": "Any file by its link",
+          "text": "Paste https://…/file.zip, and it downloads in the same list as the torrents, through the same VPN and speed limit. When the connection breaks, it goes on by itself."
+        },
+        "ru": {
+          "title": "Любой файл по ссылке",
+          "text": "Вставьте `https://…/file.zip`, и он скачается в том же списке, что и раздачи, через тот же VPN и с тем же пределом скорости. После обрыва связи загрузка продолжится сама."
+        },
+        "picture": {
+          "file": "link.webp",
+          "size": 1578832,
+          "sha256": "57ede9aaec8ea65019f7cc311c5fd4c6814cb9f680dfd3f342e614d9d98fd233",
+          "width": 720,
+          "height": 480
+        }
+      },
+      {
+        "en": {
+          "title": "It speaks your language",
+          "text": "Portuguese (Brazil), Hungarian and simplified Chinese join English and Russian. A language is one file, and anybody can send one: **Settings → General → How to translate**."
+        },
+        "ru": {
+          "title": "На вашем языке",
+          "text": "К русскому и английскому добавились португальский (Бразилия), венгерский и упрощённый китайский. Язык — это один файл, прислать его может каждый: «Настройки → Общие → Как перевести»."
+        },
+        "picture": {
+          "file": "lang.webp",
+          "size": 1859506,
+          "sha256": "3de803a9986a3dcdbcf513a347810dfcf03d5da50e6b2e58bb455c040eed7365",
+          "width": 720,
+          "height": 480
+        }
+      }
+    ],
+    "en": [
+      {
+        "title": "Updates",
+        "items": [
+          "Every new version has a window of its own: a cover, the main things with pictures and short films, and below them all the changes and what came in the versions you skipped.",
+          "When a new version is ready, an “Update” button lights up in the title bar. A click opens what's new and restarts nothing by itself. The pop-up notes about versions are gone.",
+          "A new version installs by itself when it is not in your way: as you quit, as you start, or while the window is hidden. BoltTorrent opens where it was.",
+          "On a Mac BoltTorrent now updates itself as it does on Windows. If a new version does not start, the previous one comes back.",
+          "On a Mac, BoltTorrent opened from the disk image or from Downloads moves itself to Applications if you agree."
+        ]
+      },
+      {
+        "title": "Adding and sharing",
+        "items": [
+          "A link to a file that is not a torrent downloads too: paste `https://…/file.zip`, choose the folder, and it stands in the list beside the torrents. Several download at once and the rest wait their turn. A paused one goes on where it stopped if the server allows it, and after a broken connection it goes on by itself. These downloads use the same VPN adapter, proxy and speed limit as your torrents.",
+          "The add dialog says less at once: the torrent's name and size, the folder, one line with the other options, and the files. Enter starts the download. A long file name keeps its end, so the episode number stays in sight.",
+          "Several torrents are added in one window. Files dropped together, pasted links and anything that comes while it is open stand in one list with one folder and one “Download” button, which does not wait for the links to be looked up.",
+          "The folder opens a menu of your last ten folders and the folders of your categories, with the free space on each drive. A category's folder files the download there too.",
+          "Before the download starts, the add dialog says how much space the ticked files lack, whether the drive is connected and whether the folder can be written to.",
+          "A season is ticked with one click: when a torrent has many files, its folders start closed. Ctrl+F finds files by a part of the name, *.mkv or /regex/, and “Only these” ticks what it found.",
+          "A torrent that is already in the list is shown there, and its new trackers are added to it with one button.",
+          "Share a folder or a file with a friend by link: drop it on the window or press “Share a folder or file…” (it was “Create .torrent”), then Enter, and copy the link. The form for a tracker is next to it.",
+          "A link to a web page no longer passes for a torrent: the add dialog says what it is and opens the page."
+        ]
+      },
+      {
+        "title": "Search and RSS",
+        "items": [
+          "Search works from the first minute. With no source of your own it looks in the Internet Archive for old films, music, books and programs, without Python or Jackett.",
+          "“Where to search” is one window for every source: the Internet Archive, the sites you added, your Jackett or Prowlarr. Each has a switch. It replaces the plugins window.",
+          "A slow source no longer holds back the others: results come as each one answers. A result you already have says so, for example “In the list” or “Downloading · 42 %”.",
+          "“Download new episodes” on an episode in RSS or on a search result makes the next ones download by themselves. The series, the first episode and the quality are filled in for you.",
+          "RSS rules read as words and have a switch each. While you change a rule, you see what fits it. A feed that moved keeps its items and rules: “Change the address…” is in its menu.",
+          "Search and RSS work from the keyboard: arrows, Enter to download, Ctrl+Enter to download without questions. The add dialog opens over them and gives them back."
+        ]
+      },
+      {
+        "title": "The list",
+        "items": [
+          "Why is it slow? The details of a slow or waiting download name the reason in one sentence: its place in the queue, a speed limit, no seeds, silent trackers, a full or slow disk, nobody able to connect to you. Where something helps, its button is there. A torrent in error has a “Fix” button in its row.",
+          "Drag a download to its place in the queue, or move it with Alt+↑ and Alt+↓. Several picked ones move together, and every waiting download says its place, such as “2nd in line”.",
+          "“Resume all” starts only what “Pause all” stopped. A torrent you had paused yourself before that waits on.",
+          "A torrent removed by mistake can be brought back within ten minutes: “Bring back” in the note or Ctrl+Z. It keeps its category, limits and place, and is not checked again. A removal with the files cannot be undone.",
+          "Pick several torrents in Tablo, and the panel on the right speaks of all of them and acts on all of them.",
+          "One bar shows how much is downloaded and, after that, how much you gave back on the way to the limit or the next milestone. The words under the name say the same: “sent 140 MB of 3.4 GB”.",
+          "Rows keep their places while the pointer moves over the list, also when it is sorted by speed.",
+          "Type the beginning of a name to go to that torrent. PageUp and PageDown move by a screen and select with Shift. When nothing in the list has the name, a button in Tablo looks for it on the web.",
+          "One line over Tablo's list instead of two: “Rows” or “Table” and the filters on the left; order, search, RSS and “Add” on the right."
+        ]
+      },
+      {
+        "title": "Details",
+        "items": [
+          "Tablo's details begin with what you open them for: the time left, the speed, the folder and the files. Pieces and technical facts come last. In a narrow window the tabs stay words.",
+          "Options save by themselves: a choice at once, a box on Enter or when you leave it. Esc puts back what was there. If a new category would move the files, BoltTorrent asks first.",
+          "Check only the files you choose: “Check file” is in the menu of the Files tab, and Ctrl or Shift pick several. One film of a huge torrent is checked quickly, and a paused torrent stays paused. BoltTorrent offers to cut off what is extra at the end of a file. The Web API has it as `torrents/recheckFiles`.",
+          "The speed chart covers the time before you opened it: the last half hour, day, week or month.",
+          "In Tablo a peer shows its program, its whole address and how much came from it, and the Trackers page begins with whether they answer."
+        ]
+      },
+      {
+        "title": "Classic",
+        "items": [
+          "The percentage stands beside its bar and is easy to read in every theme. “Compact” fits 20 torrents where 13 stood.",
+          "A line over the table names the filters that are on and removes each with a click.",
+          "The View menu holds the columns, row height, groups and the double click. “Fit all the columns” is in the header's right-click menu.",
+          "The Speed tab shows the torrent you picked, over half an hour, a day, a week or a month.",
+          "Downloads can be dragged in the queue, and rows stand still under the pointer, as in Tablo.",
+          "Alt or F10 opens the menu bar for the arrows, F2 renames, and Shift+Del asks whether to remove the torrent with its files."
+        ]
+      },
+      {
+        "title": "The window and Settings",
+        "items": [
+          "`.torrent` files have an icon of their own, on Windows and on a Mac: a dark sheet split by a glowing lightning. They no longer look like BoltTorrent itself.",
+          "BoltTorrent can speak any language. A language is one file that anybody can translate and send: the window, the notifications, the Web UI and the installer all use it. Settings → General → “How to translate” tells how.",
+          "Portuguese (Brazil), Hungarian and Simplified Chinese are in it from the start. A word that sounds wrong to you can be corrected the same way.",
+          "You can try a translation of your own without building anything: put the file into BoltTorrent's folder, choose it in the list of languages, and see the new words each time you save it.",
+          "A new BoltTorrent starts in the language of your system, if it speaks it well enough.",
+          "Free up space: click the free space at the bottom to see what you have downloaded, biggest first or longest without uploads. Tick what is in the way and you see how much it frees; delete it or move it to another disk.",
+          "The tiles answer at a glance when the queue will be done, how the upload goes and what each of the last seven days brought. In a low window they fold into one line, and Ctrl+H does it by hand.",
+          "The search in Settings and Ctrl+P understand “at night”, “don't seed” or “port closed”, forgive a wrong letter and find a word typed in the other keyboard layout.",
+          "Settings → Network says whether others connect to you. If nobody does, it tells which port to open on the router, or asks the router for you.",
+          "Settings have clearer places: “Queue and seeding”, “Remote access”, all about peers in “Network”. When something is wrong, the button that helps stands beside it. New there: “Don't seed” and notifications without a sound.",
+          "“When downloads finish” is in Settings → Downloads too: quit BoltTorrent, sleep or shut down once the whole queue is downloaded.",
+          "F1 or ? shows the keyboard shortcuts that work where you are.",
+          "Notes at the bottom join into one (“Torrents added: 5”), wait while the pointer is over them and close with Esc.",
+          "In Statistics the awards stand right under the chart. The new trophies come alive, the latest one is large, and the next ones show how much is left: the less it is, the more colour a trophy has.",
+          "Statistics begin with how much, on which days and which torrents give the most. The month in review can be shared as a picture, with the torrent's name on it only if you tick it.",
+          "The log is sorted by days and shows one kind of event or one torrent. “Copy for a report” copies it for GitHub without names of torrents, addresses and folders.",
+          "On a new install, the files of deleted torrents go to the Recycle Bin. If you already use BoltTorrent, nothing changes: the choice is in Settings → Downloads."
+        ]
+      },
+      {
+        "title": "Fixed",
+        "items": [
+          "A torrent that was complete is no longer downloaded again unless you say so. When its files are not found, it stands, says where it looked, and offers to point at the folder, check again or “Download again”.",
+          "Torrents added before 2.5.0 whose names were read wrongly find their files again at the next start. So do files that qBittorrent saved with “_” in place of letters it could not read. Nothing on the disk is renamed.",
+          "Pause, start and check answer at once, also while a big list loads or the disk is busy: the row says “Pausing…”, “Starting…” or “Will be checked”. A pause stops the traffic right away, and you can still take back what has not begun. The Web API no longer keeps a program waiting for minutes: it says that the command is accepted, and `bolttorrent_asked` in `torrents/info` tells what is still to be done.",
+          "Opening a .torrent or a magnet link while BoltTorrent is open reaches its window again. On some computers it waited half a minute and ended with an error. If it still cannot be handed over, the message names what was not taken and how to add it.",
+          "“Use existing folder…” accepts the folder the torrent already has when the files in it have other names.",
+          "“Move up in queue” and “Move down in queue” move a download by one place again, also when some downloads have finished.",
+          "“Delete with files” no longer asks for another folder when a second torrent uses the same files: it says so and keeps them.",
+          "Enter no longer presses “Delete” where the files can't be brought back. And when a new share limit would at once take torrents together with their files, BoltTorrent asks first.",
+          "If the VPN goes away, seeding through it stops at once, even while BoltTorrent is busy with a long command.",
+          "The Mac disk image shows its picture with the arrow and its icons again.",
+          "macOS no longer asks about folders and the local network again after every version. The first start of this one asks for the last time.",
+          "The mini window shows uploads too. It can also pause everything and open the main window.",
+          "An RSS rule without words can no longer be saved by accident for every feed.",
+          "Classic no longer slows down with thousands of torrents as the pointer moves over the table."
+        ]
+      }
+    ],
+    "ru": [
+      {
+        "title": "Обновления",
+        "items": [
+          "У каждой новой версии своё окно: обложка, главное с картинками и короткими фильмами, под ними все изменения и то, что было в пропущенных версиях.",
+          "Когда новая версия готова, в заголовке окна загорается кнопка «Обновить». Щелчок открывает, что нового, и сам ничего не перезапускает. Всплывающих сообщений о версиях больше нет.",
+          "Новая версия ставится сама, когда это не мешает: при выходе, при запуске или пока окно спрятано. BoltTorrent открывается там, где был.",
+          "На Маке BoltTorrent теперь обновляется так же, как на Windows. Если новая версия не запустится, вернётся прежняя.",
+          "На Маке BoltTorrent, запущенный с образа диска или из «Загрузок», сам переедет в «Программы», если вы согласитесь."
+        ]
+      },
+      {
+        "title": "Добавление и раздача файлов",
+        "items": [
+          "По ссылке скачивается не только торрент, но и обычный файл: вставьте `https://…/file.zip`, выберите папку, и он встанет в общий список. Качаются несколько сразу, остальные ждут очереди. После паузы загрузка продолжается с того же места, если сервер это умеет, а после обрыва связи продолжается сама. Идёт она через тот же адаптер VPN и прокси, что и торренты, и с тем же пределом скорости.",
+          "Окно добавления стало спокойнее: название и размер торрента, папка, одна строка с остальными параметрами и файлы. Enter начинает загрузку. У длинного имени файла всегда виден конец с номером серии.",
+          "Несколько торрентов добавляются в одном окне. Брошенные файлы, вставленные ссылки и всё, что пришло, пока оно открыто, стоят одним списком с общей папкой. Кнопка «Скачать» тоже одна и не ждёт, пока найдутся файлы по ссылкам.",
+          "По щелчку на папке открывается меню: десять последних папок, папки категорий и свободное место на каждом диске. С папкой категории загрузка получает и саму категорию.",
+          "Ещё до начала загрузки окно говорит, сколько места не хватает отмеченным файлам, подключён ли диск и можно ли записывать в папку.",
+          "Сезон отмечается одним щелчком: если файлов много, папки в списке закрыты. Ctrl+F ищет файлы по части имени, *.mkv или /regex/, а «Только эти» отмечает найденное.",
+          "Если торрент уже есть в списке, окно покажет его там, а новые трекеры добавит к нему одной кнопкой.",
+          "Папкой или файлом можно поделиться с другом по ссылке: бросьте их на окно или нажмите «Поделиться папкой или файлом…» (раньше «Создать .torrent»), потом Enter, и скопируйте ссылку. Форма для трекера рядом.",
+          "Ссылка на страницу больше не выдаёт себя за торрент: окно добавления так и говорит и открывает страницу."
+        ]
+      },
+      {
+        "title": "Поиск и RSS",
+        "items": [
+          "Поиск работает с первой минуты. Пока своих мест поиска нет, он ищет в Архиве Интернета старое кино, музыку, книги и программы. Python и Jackett для этого не нужны.",
+          "«Где искать»: одно окно для всех мест поиска. Архив Интернета, добавленные сайты, ваш Jackett или Prowlarr, у каждого свой выключатель. Оно заменяет «Поисковые плагины».",
+          "Медленное место поиска не задерживает остальные: результаты приходят по мере ответов. Если торрент у вас уже есть, так и написано: «В списке» или «Качается · 42 %».",
+          "«Качать новые серии» у серии в RSS или у результата поиска, и следующие будут скачиваться сами. Сериал, первую серию и качество программа впишет за вас.",
+          "Правила RSS написаны словами, у каждого есть выключатель. Пока меняете правило, видно, что под него подходит. Лента, которая переехала, сохранит записи и правила: в её меню есть «Изменить адрес…».",
+          "Поиск и RSS слушаются клавиатуры: стрелки, Enter скачивает, Ctrl+Enter скачивает без вопросов. Окно добавления открывается поверх и возвращает к ним."
+        ]
+      },
+      {
+        "title": "Список",
+        "items": [
+          "«Почему медленно?» В подробностях медленной или стоящей загрузки одной фразой названа причина: место в очереди, предел скорости, нет раздающих, трекеры молчат, на диске нет места или он не успевает, к вам никто не может подключиться. Если что-то поможет, рядом есть кнопка. У раздачи с ошибкой прямо в строке стоит «Починить».",
+          "Загрузку можно перетащить на другое место в очереди или сдвинуть клавишами Alt+↑ и Alt+↓. Выбранные едут вместе, а у каждой ждущей написано её место, например «2-я в очереди».",
+          "«Продолжить все» запускает только то, что остановили «Приостановить все». Раздача, которую вы раньше поставили на паузу сами, ждёт дальше.",
+          "Раздачу, убранную по ошибке, можно вернуть в течение десяти минут: «Вернуть» в уведомлении или Ctrl+Z. Категория, пределы и место останутся прежними, новой проверки не будет. Удаление вместе с файлами отменить нельзя.",
+          "Выберите в «Табло» несколько раздач, и панель справа расскажет обо всех сразу. Её кнопки действуют на все.",
+          "Полоса теперь одна: сначала показывает, сколько скачано, потом сколько отдано на пути к пределу или к следующей вехе. То же сказано словами под названием: «отдано 140 МБ из 3,4 ГБ».",
+          "Строки не меняются местами, пока указатель движется над списком, даже если порядок по скорости.",
+          "Наберите начало названия, и выделится эта раздача. PageUp и PageDown листают по экрану, а с Shift выделяют. Если такой раздачи нет, кнопка в «Табло» поищет её в интернете.",
+          "Над списком «Табло» одна строка вместо двух: слева вид («Строки» или «Таблица») и фильтры, справа порядок, поиск, RSS и «Добавить»."
+        ]
+      },
+      {
+        "title": "Подробности",
+        "items": [
+          "Подробности в «Табло» начинаются с главного: сколько ещё качать, скорость, папка и файлы. Куски и технические сведения в конце. В узком окне вкладки остаются словами.",
+          "Параметры раздачи сохраняются сами: выбор сразу, поле по Enter или когда вы из него вышли. Esc вернёт, как было. Если за новой категорией переедут файлы, программа сначала спросит.",
+          "Можно проверить только выбранные файлы: «Проверить файл» в меню на вкладке «Файлы», несколько выделяются с Ctrl или Shift. Один фильм из огромной раздачи проверяется быстро, а раздача на паузе остаётся на паузе. Лишнее в конце файла программа предложит отрезать. В Web API это `torrents/recheckFiles`.",
+          "График скорости показывает и время до того, как вы открыли подробности: полчаса, сутки, неделю или месяц.",
+          "У пира в «Табло» видны программа, полный адрес и сколько от него пришло, а вкладка «Трекеры» начинается с того, отвечают ли они."
+        ]
+      },
+      {
+        "title": "Классика",
+        "items": [
+          "Процент стоит рядом с полосой и читается в любой теме. «Плотно» показывает 20 раздач там, где было 13.",
+          "Строка над таблицей называет включённые фильтры, щелчок убирает любой из них.",
+          "Колонки, высота строк, группы и двойной щелчок собраны в меню «Вид». «Подогнать все колонки» есть в меню заголовка по правому щелчку.",
+          "Вкладка «Скорость» показывает выбранную раздачу за полчаса, сутки, неделю или месяц.",
+          "Загрузки можно перетаскивать в очереди мышью, а строки не прыгают под указателем, как и в «Табло».",
+          "Alt или F10 переводит в строку меню, F2 переименовывает, а Shift+Del спрашивает, убрать ли раздачу вместе с файлами."
+        ]
+      },
+      {
+        "title": "Окно и настройки",
+        "items": [
+          "У файлов `.torrent` теперь своя иконка, на Windows и на Маке: тёмный лист, который расколола светящаяся молния. С самой программой их больше не спутать.",
+          "BoltTorrent может говорить на любом языке. Язык теперь один файл, который может перевести и прислать кто угодно; его берут окно, уведомления, веб-интерфейс и установщик. Как это сделать, расскажет «Настройки → Общие → Как перевести».",
+          "Уже есть португальский (Бразилия), венгерский и упрощённый китайский. Слово, которое звучит не так, можно поправить тем же способом.",
+          "Свой перевод можно попробовать без сборки: положите файл в папку BoltTorrent, выберите язык в списке, и после каждого сохранения окно покажет новые слова.",
+          "Новый BoltTorrent открывается на языке вашей системы, если достаточно хорошо его знает.",
+          "«Освободить место»: щёлкните свободное место внизу окна и увидите всё скачанное, сначала большое или давно не раздававшееся. Отметьте лишнее, и станет видно, сколько освободится. Удалить это или перенести на другой диск, решать вам.",
+          "Плитки понятны с одного взгляда: когда докачается очередь, как идёт отдача и сколько пришло в каждый из последних семи дней. В низком окне они складываются в одну строку, вручную это делает Ctrl+H.",
+          "Поиск в настройках и Ctrl+P понимает «ночью», «не раздавать» или «порт закрыт», прощает одну неверную букву и находит слово, набранное в другой раскладке.",
+          "«Настройки → Сеть» показывает, подключаются ли к вам. Если никто, подскажет, какой порт открыть на роутере, или сам попросит об этом роутер.",
+          "В настройках проще найти нужное: «Очередь и раздача», «Удалённый доступ», всё о пирах в «Сети». Если что-то не так, рядом стоит кнопка, которая поможет. Новое там: «Не раздавать» и уведомления без звука.",
+          "«Когда всё скачается» теперь есть и в «Настройки → Загрузки»: выйти из BoltTorrent, перевести компьютер в сон или выключить его, когда скачается вся очередь.",
+          "F1 или «?» показывает клавиши, которые работают здесь и сейчас.",
+          "Уведомления внизу собираются в одно («Добавлено раздач: 5»), ждут, пока указатель над ними, и закрываются по Esc.",
+          "Награды переехали в «Статистике» под график. Новые трофеи оживают, последний показан крупно, а у ближайших видно, сколько осталось: чем меньше, тем больше в трофее цвета.",
+          "«Статистика» начинается с того, сколько, в какие дни и какие раздачи отдают больше всего. Итогами месяца можно поделиться картинкой, название раздачи попадёт на неё, только если отметить это галочкой.",
+          "Журнал разложен по дням и показывает один вид событий или одну раздачу. «Скопировать для отчёта» копирует его для GitHub без названий раздач, адресов и папок.",
+          "После новой установки файлы удалённых раздач уходят в корзину. Если BoltTorrent у вас уже стоит, всё останется как было: выбор есть в «Настройках» → «Загрузки»."
+        ]
+      },
+      {
+        "title": "Исправлено",
+        "items": [
+          "Торрент, скачанный целиком, больше не скачивается заново без вашего слова. Если его файлы не нашлись, он стоит, говорит, где искал, и предлагает указать папку, проверить снова или «Скачать заново».",
+          "Торренты, добавленные до 2.5.0, чьи имена прочитались неверно, при следующем запуске снова находят свои файлы. Так же находятся файлы, которые qBittorrent сохранил с «_» вместо непонятных ему букв. На диске ничего не переименовывается.",
+          "Пауза, запуск и проверка отвечают сразу, даже когда открывается большой список или диск занят: в строке написано «Пауза…», «Запуск…» или «Будет проверена». Обмен данными пауза останавливает сразу, а то, что ещё не началось, можно отменить. Web API больше не держит программу минутами: отвечает, что команда принята, а что ещё не сделано, видно в поле `bolttorrent_asked` в `torrents/info`.",
+          ".torrent или magnet-ссылка, открытые при запущенном BoltTorrent, снова попадают в его окно. На некоторых компьютерах они ждали полминуты и заканчивались ошибкой. Если передать всё же не вышло, сообщение назовёт, что не принято и как это добавить.",
+          "«Указать папку с файлами…» принимает и ту папку, которая у торрента уже есть, если файлы в ней называются иначе.",
+          "«Выше в очереди» и «Ниже в очереди» снова сдвигают загрузку на одно место, даже если часть загрузок уже скачалась.",
+          "«Удалить с файлами» больше не предлагает другую папку, если те же файлы нужны второй раздаче: так и говорит и не трогает их.",
+          "Enter больше не нажимает «Удалить» там, где файлы потом не вернуть. А если под новый предел раздачи сразу попадает то, что удаляется вместе с файлами, программа сначала спросит.",
+          "Если VPN пропал, раздача через него останавливается сразу, даже когда программа занята долгой командой.",
+          "В окне образа диска на Маке снова видны картинка со стрелкой и значки.",
+          "macOS больше не спрашивает о папках и локальной сети заново после каждой новой версии. Первый запуск этой версии спросит в последний раз.",
+          "В мини-окне видны и отдачи. Ещё из него можно приостановить всё и открыть главное окно.",
+          "Правило RSS без слов больше нельзя случайно сохранить для всех лент.",
+          "Классика не замедляется при тысячах раздач, когда указатель идёт по таблице."
+        ]
+      }
+    ]
+  },
+  {
     "version": "2.6.0",
     "date": "2026-12-22",
     "tagline": [
@@ -452,120 +797,8 @@
         }
       }
     ],
-    "en": [
-      {
-        "title": "New",
-        "items": [
-          "A torrent's file list can be ordered by name, progress, priority, size or what is left: click a column's name in Classic (again to reverse), or choose it above the list in Tablo with ↑↓ beside it. Folders come first with their totals, the files of each folder are ordered among themselves, and the order is remembered. Lines whose progress changes do not jump under the pointer. Classic's file list gets a **Left** column, and its header stays in view while the list scrolls.",
-          "A torrent's comment in its details can be selected and copied, and its web links open in the browser with a click. Its right-click menu copies the whole comment, or opens or copies the link under the pointer. Classic shows the comment in full under the facts instead of one cut line, and a very long comment shows its start with **Show all**.",
-          "Add Torrent and Add Links remember the last download folder you chose, even after a restart. Category folders and automatic management still take priority.",
-          "Clear one entry or the whole journal in Events or on a torrent’s Journal tab. When searching Events, you can clear just the matches. Cleared entries only leave the list: the charts, Health, What to fix and Awards still count them, and Undo in the note brings them back. The bin of an entry shows when the pointer is over it.",
-          "New in Settings → Downloads: \"Move finished files to their folder one by one\". With a folder for unfinished downloads set, each file goes to the download's folder as soon as it is complete and checked, and the rest keeps downloading. With a folder for completed downloads set, the files go straight there. Off by default. When the download's folder or category changes, the moved files go along. If another program keeps a file's old copy open, BoltTorrent says so in the download's details and in the events, with the path, and deletes it once it can (\"Check again\" tries at once); the other files keep moving meanwhile. If you remove the download from the list meanwhile, the old copy still goes once it can, also after a restart, when the moved file is in its place or was deleted with the download; when the old copy is all that is left of the file, it goes the way the download's files go (into the Recycle Bin if that is your choice). If it has to stay, the events say where it is.",
-          "Files you pick later in a download that is already in its folder download in the folder for unfinished downloads, when one is set, and join the others once the download is complete. The files it already has stay where they are: nothing is copied back.",
-          "A long start says what it is doing and how far it got: the title bar (with a bar), Classic's status bar and the tray icon say \"Opening the network\", then \"Loading torrents 1250 / 3163 · 39%\", then \"Checking torrents 12 / 40\", also once downloads already seed. Their tooltip tells the time left, the torrent it is at, and how many torrents wait to load, wait for their check, are being checked, are ready and are seeding. Where Classic's status bar is short of room, its other parts step aside first, then the words of the start (the numbers \"1250 / 3163\" stay, the words go to the tooltip), and the free space stays in view at its right edge. The Web API gives the same as `bolt_startup` in `transfer/info` and `sync/maindata`, and the built-in Web UI shows it in its status bar.",
-          "While a big list loads at a start, a download not loaded yet says \"Waiting to load\" instead of \"Waiting for network\" with nothing done: its progress and its pause stay as they were, and its row in Tablo reads \"waiting to load · 378 MB of 922 MB\", and Classic's Time left column and its details show a dash, not the ∞ of a download that stands for want of speed (so does one waiting for the network). The Web API shows it as `checkingResumeData`, like qBittorrent, and `bolttorrent_waits` tells it (`\"load\"`) from one waiting for its check (`\"check\"`).",
-          "Checks wait their turn in a line you can see: a torrent waiting for its check says \"Waiting for check\" (`checkingResumeData` in the Web API), the ones you add, recheck or start are checked first, then the ones you seed through the VPN, then the downloads with saved check data, and \"Check first\" in a torrent's menu, in the command palette or `torrents/checkFirst` in the Web API moves one up. How many are checked at once is a setting (Settings → Advanced → Checking files, 1 to 4, and `max_active_checking_torrents` in the Web API, which now says the real number). It counts downloads and seeding through the VPN together, rechecks of several torrents included: with 1, the torrents are checked one by one, which spares hard disks. A folder you point a torrent at with **Use existing folder…** is read at once, and the other checks wait for it.",
-          "\"Check every download again when it completes\" no longer skips a download whose files are being moved at that moment: the check runs once they are in their folder.",
-          "While a torrent's files are checked, its file list shows where the check is, in both looks: the file being read has a **checking** mark and how much of it was read, the files the check has not come to say **waiting**, and those it went past show what it found (all here, a part with its percent, or **unreadable**). A folder says **checking** while the check reads one of its files and **waiting** till it comes to them, and shows its percent once the check went past them all. The details name the file being read and how far into it, \"Checking · Episode 3.mkv, 1.2 GB of 4.0 GB\"; a quick check of the progress saved last time says \"quick check\" and counts the pieces it reads. A download waiting for its turn says \"waiting for check · in the line of checks\", with an icon of its own (a magnifier over a list, not the clock of a queued download) and a dash instead of a percent, of what it has and of the time left, in the list and the details; every file says **waiting** (its check reads them all) and the piece map waits for the check instead of showing none. One whose check you paused says \"check paused · starts over when resumed\" (in Classic's Status column too), with dashes as well, and its files keep what the check had found; the progress on the taskbar button (on the Dock icon on a Mac) leaves it out. A state cut short in Classic's narrow Status column shows in full under the pointer. That column is a little wider by default, so \"Waiting for check\" and \"Waiting to load\" read whole in it.",
-          "The add dialog asks for the name of the download's folder, in both looks: **Folder name** under the folder, filled in with the torrent's name, and under it the path the files will go to. Give it another name and the download gets its folder under that name and keeps it when it is moved by hand, by its category or into the folder for completed downloads; removed with its files, that folder goes too once it is empty. Files already there under that name are not downloaded again. A name Windows would not take (a dot at the end, `\\ / : * ? \" < > |`, CON, NUL, COM1…) turns the box red with the reason, and **Download** waits; the same rules hold on a Mac, so the folder can go to a Windows drive later. For a magnet link the box shows once its file list has arrived. Where the files go straight into the chosen folder (a single file with the layout **Original**, or **Don't create subfolder**), there is no box.",
-          "New in Settings → Privacy: **Use the system proxy (HTTP_PROXY, HTTPS_PROXY)**, off by default. Turned on, trackers, .torrent links, RSS, search, search plugins and updates go through the proxy those variables set for all programs; links to this computer still go straight. A SOCKS5 proxy in the settings comes first for trackers and links, and seeding through the VPN never uses it. In the Web API it is `bolttorrent_use_system_proxy` of `app/preferences`.",
-          "**Use existing folder…** points a torrent at a folder that already holds its files, maybe under another name, for instance after you moved them by hand. It is in a torrent's menu (under **More** for a download), in Classic's **Torrent** menu, in the command palette, in the details under **Options → Where the files are** and on the \"files are missing\" card. The files stay where they are: BoltTorrent reads them there and checks every piece against the torrent, writes nothing in that folder and leaves the old one alone. Before it asks, it tells how many files are there with their names and sizes; after the check, how many were checked by their hashes, only in part, could not be read or are missing. All of them found, the torrent goes on from there (a complete download seeds). A part found, a download waits on pause with **Download the rest here**. Nothing found, nothing changes. A folder chosen this way is not moved by the folder for completed downloads, by a category or by automatic management; **Move files…** still moves the files.",
-          "Torrents brought over from qBittorrent without their files are listed under **Moving from qBittorrent**, each with **Use existing folder…**. When exactly one folder beside theirs holds all their files under the same names and sizes (renamed by hand, say), it is offered as **Use \"…\"…**: it is taken only once you agree and every piece there has been read and checked. Such a torrent is no longer taken as checked on qBittorrent's word.",
-          "Web API: `torrents/setContentPath` (`hash`, `path`) points a torrent at a folder that already holds its files, maybe under another name. Nothing is moved: the files there are checked against the torrent by reading only, and the answer says what was found (`files`, `found`, `verified`, `missing` and so on, with a `summary`). Nothing of it found, it is refused and stays where it was. A download that found only a part of its files waits for `torrents/downloadRest` to download the rest there. `torrents/setLocation` still moves the files."
-        ]
-      },
-      {
-        "title": "Fixed",
-        "items": [
-          "A torrent whose names are in an old encoding with their UTF-8 copy beside them (`name.utf-8`, `path.utf-8`, which uTorrent, Tixati and libtorrent write) shows its real names and downloads into a folder of its real name: \"… - ТВ3\", not \"… - าย3\". Its comment and the program that made it come from their UTF-8 copies too. Torrents already in the list keep the names their files have on disk: nothing is renamed.",
-          "The path a program run when a download is added or finished gets (`%F`, `%R`) names a download's own folder once: it was \"…\\Name\\Name\" before.",
-          "The Web API gives a download's save path, content path, root path and file names by the folder it is really in, as qBittorrent does: one put straight into a folder that happens to have the torrent's name has no folder of its own there, and a single file in a subfolder is \"Subfolder/File\".",
-          "A download brought over from qBittorrent whose folder was renamed there keeps that folder as its own: moved by hand, by its category or when it completes, its files stay together in a folder of that name instead of landing loose in the new place, and removed with its files, the folder goes too once it is empty.",
-          "Air's \"Set location…\" (now **Use existing folder…**) names the new folder only once every piece of the files there has been read and checked, and nothing in that folder is written; with a file broken or missing there, Air keeps seeding from the old folder. Before, the new folder was written first and checked after.",
-          "A big list of downloads loads faster at a start, several times faster for downloads of many files: each folder of a download is read once, instead of asking the disk about every file three or four times.",
-          "While a big list of downloads loads, the window and the Web API no longer freeze on the first second of the start, and seeding through the VPN starts first instead of waiting for every download.",
-          "With a big list of downloads, the downloads' network, the Web UI and seeding start within seconds of a start, not after the whole list is loaded: the list goes in a few dozen at a time, the ones that can seed at once first, and the window and every command answer in between. Starting, force starting, rechecking or \"Check first\" on a download not loaded yet loads it at once; a pause or a removal is kept and the load follows it.",
-          "After a network setting changes (port, adapter, proxy, encryption, DHT and so on), or seeding through the VPN reconnects, torrents already checked since BoltTorrent started seed again at once: they are no longer read from the disk again or put behind the downloads that need a full check. A recheck still reads every piece.",
-          "A Web API client that changes several network settings at once (port, DHT, encryption, proxy and so on) restarts the download session once, not once for each of them: every restart loads the whole list again.",
-          "A check of the files that is paused and started again counts from the start: its percent no longer jumps ahead and stands at 100 % long before the check ends.",
-          "While the files are checked, a torrent's file list no longer shows every file as complete (or as empty) before the check has read it: a file shows what the check has found of it so far.",
-          "While the files are checked, the Web API says how far the check has read: `progress`, `completed` and `amount_left` of `torrents/info` no longer show a downloaded torrent as complete (or the others as empty) before the check has read it, and one waiting for its check has 0 there. In `torrents/files` a file's `progress` is what the check has found whole of it so far, and `bolttorrent_check` says where the check is with it: `waiting`, `checking`, `checked` or `unreadable`. A download whose check was paused midway has 0 there too and is `stoppedDL` (its check reads every file again when it is resumed), with `bolttorrent_check_paused` set.",
-          "The built-in Web UI says \"Waiting for check\" with a dash instead of a percent for a download waiting for its check, and \"Check paused\" with a dash for one whose check was paused midway, draws the bar of a check in amber, shows no time left while the files are checked, has a **Checking** filter, and in a download's files shows where the check is with each: **waiting**, **checking**, **unreadable**.",
-          "A link from an RSS feed or a search result that hides letters which show nothing or turn the text round, or that is longer than 2,048 characters, is no longer opened in the browser: it could look like another address.",
-          "Saving the list of downloads, the settings or BoltTorrent's other files no longer fails now and then with \"Access is denied\" while another program reads the file, such as the antivirus checking the copy saved a moment before. A command given right after another one (stop, start, from the window or the Web API) could fail with it.",
-          "A .torrent link of an indexer on this computer (Jackett, Prowlarr) is fetched directly also when a proxy for all programs is set in the HTTP_PROXY variable: through that proxy the download could break off or never reach the indexer.",
-          "BoltTorrent no longer goes through a proxy that the HTTP_PROXY or HTTPS_PROXY variable sets for all programs: trackers, .torrent links, RSS, search, search plugins and updates go straight out, the same way as the peers of the download, as in qBittorrent. Before, they went through that proxy while the peers went around it. A SOCKS5 proxy in BoltTorrent's settings works as before, and **Use the system proxy** in Settings → Privacy brings the old way back.",
-          "Creating a torrent no longer fails now and then with \"Access is denied\" while another program looks at the new .torrent file, such as the antivirus or a Web API client waiting for it.",
-          "The percent on a progress bar in Classic's list reads at every share, in the light and the dark theme: where the end of the bar's colour runs under the digits, the digits on the colour turn dark or white to suit it (dark on the yellow of a check) and those on the empty part keep the colour of the text. It was white with a thin rim and hard to read.",
-          "In Tablo's narrow details panel the words \"After download, seed up to\" no longer break in the middle of a word or stand one word to a line: where they do not fit beside the 1× 2× 3× ∞ buttons, they stand on a line above them.",
-          "The state under a torrent's name in Tablo's details panel is no longer cut short in a narrow panel (\"Waiting for check · in the line of ch…\"): where one line is too short, what follows the state's word goes to a second line under it.",
-          "In Tablo's narrow details panel the names in a torrent's file list are no longer cut to a letter or two (\"01. S…\"): a file's or a folder's name has the whole width of its line, and its size and how far it is (under the pointer, its priority and Play) stand on a line under it. The file the check reads keeps its **checking** mark and percent there, the files it has not come to say **waiting**."
-        ]
-      },
-      {
-        "title": "Licence",
-        "items": [
-          "BoltTorrent is now under the GNU GPL, version 3 or later. You can still use, change and share it; a changed version shared with others has to stay open, with its source code, and carry its own name. Versions up to 2.4.1 stay under Apache 2.0."
-        ]
-      }
-    ],
-    "ru": [
-      {
-        "title": "Новое",
-        "items": [
-          "Список файлов раздачи можно упорядочить по имени, готовности, приоритету, размеру или остатку: в Классике щелчком по названию столбца (повторный щелчок переворачивает порядок), в Табло выбором над списком и кнопкой ↑↓ рядом. Папки идут первыми со своими итогами, файлы упорядочиваются внутри каждой папки, выбранный порядок запоминается. Строки, у которых меняется прогресс, не прыгают под указателем. В Классике у списка файлов появился столбец **Осталось**, а заголовок остаётся на виду при прокрутке.",
-          "Комментарий раздачи в подробностях можно выделить и скопировать, а веб-ссылки в нём открываются в браузере по щелчку. Его меню (правая кнопка) копирует весь комментарий или открывает и копирует ссылку под указателем. Классика показывает комментарий целиком под сведениями, а не обрезанной строкой, а у очень длинного видно начало и **Показать целиком**.",
-          "Окна добавления торрента и ссылок запоминают последнюю выбранную папку загрузки даже после перезапуска. Папки категорий и автоуправление сохраняют приоритет.",
-          "В журнале событий и на вкладке «Журнал» раздачи можно убрать одну запись или очистить весь журнал. При поиске по событиям можно убрать только найденные записи. Записи уходят только из списка: графики, «Здоровье», «Что починить» и «Награды» их по-прежнему учитывают, а «Отменить» в уведомлении возвращает их. Корзина у записи появляется под указателем.",
-          "Новое в «Настройки → Загрузки»: «Переносить готовые файлы в папку загрузки по одному». Если задана папка для недокачанного, каждый файл переезжает в папку загрузки, как только он скачан и проверен, а остальное докачивается. Если задана папка для готовых загрузок, файлы переезжают прямо туда. По умолчанию выключено. Когда у загрузки меняется папка или категория, перенесённые файлы переезжают вместе с ней. Если старую копию файла держит открытой другая программа, BoltTorrent говорит об этом в подробностях загрузки и в событиях, с путём, и удаляет её, как только сможет («Проверить снова» пробует сразу); остальные файлы тем временем переезжают. Если тем временем убрать загрузку из списка, старая копия всё равно удаляется, как только это возможно, и после перезапуска, когда перенесённый файл на своём месте или удалён вместе с загрузкой; если от файла осталась только старая копия, она удаляется так же, как файлы загрузки (в Корзину, если выбрана она). Если ей приходится остаться, события говорят, где она.",
-          "Файлы, которые вы выбрали позже в загрузке, уже лежащей в своей папке, качаются в папке для недокачанного, если она задана, и переезжают к остальным, когда загрузка готова. Уже скачанные файлы остаются на месте: назад ничего не копируется.",
-          "Долгий запуск показывает, что он делает и сколько уже сделано: заголовок окна (с полосой), строка состояния Классики и значок в трее пишут «Открываем сеть», затем «Загружаем торренты: 1250 из 3163 · 39 %», затем «Проверяем торренты: 12 из 40», и тогда, когда загрузки уже раздаются. В подсказке видно, сколько осталось, на каком торренте он сейчас и сколько торрентов ждут загрузки, ждут проверки, проверяются, готовы и раздаются. Когда в строке состояния Классики тесно, сначала уходят другие её части, потом слова запуска (остаются числа «1250 / 3163», слова переходят в подсказку), а свободное место у правого края остаётся видно. Web API отдаёт то же в поле `bolt_startup` в `transfer/info` и `sync/maindata`, а встроенный веб-интерфейс показывает это в строке состояния.",
-          "Пока при запуске загружается большой список, загрузка, до которой ещё не дошла очередь, пишет «Ждёт загрузки», а не «Ждёт сеть» без единого байта: её готовность и пауза остаются какими были, а строка в Табло читается «ждёт загрузки · 378 МБ из 922 МБ». В колонке «Осталось» Классики и в подробностях у неё прочерк, а не ∞, как у загрузки, которой не хватает скорости (так же и у той, что ждёт сеть). Web API отдаёт её как `checkingResumeData`, как qBittorrent, а поле `bolttorrent_waits` отличает её (`\"load\"`) от загрузки, которая ждёт проверки (`\"check\"`).",
-          "У проверок файлов видимая очередь: торрент, который ждёт проверки, так и пишет «Ждёт проверки» (`checkingResumeData` в Web API), первыми проверяются те, что вы добавили, перепроверили или запустили, за ними раздачи через VPN, потом загрузки с сохранёнными данными проверки, а «Проверить первым» в меню торрента, в палитре команд или `torrents/checkFirst` в Web API поднимает его в очереди. Сколько проверять одновременно, задаётся в настройках (Настройки → Дополнительно → Проверка файлов, от 1 до 4, и `max_active_checking_torrents` в Web API, который теперь отдаёт настоящее число). Число одно на загрузки и раздачу через VPN вместе, перепроверка нескольких торрентов тоже его соблюдает: при 1 торренты проверяются по одному, и жёсткие диски не мечутся между файлами. Папку, указанную через **Указать папку с файлами…**, программа читает сразу, а остальные проверки её ждут.",
-          "«Перепроверять загрузку после завершения» больше не пропускает загрузку, файлы которой в этот момент переносятся: проверка идёт, когда они уже на месте.",
-          "Пока идёт проверка файлов раздачи, её список файлов показывает, где проверка сейчас, в обоих видах: у файла, который читается, метка **проверяется** и сколько из него прочитано, файлы, до которых проверка ещё не дошла, — **ждёт**, а пройденные — что она нашла (есть целиком, часть с процентом или **не читается**). Папка пишет **проверка**, пока читается один из её файлов, и **ждёт**, пока проверка до них не дошла, а процент показывает, когда проверка прошла их все. Подробности называют читаемый файл и сколько из него прочитано: «Проверяется · Серия 3.mkv, 1,2 ГБ из 4,0 ГБ»; быстрая проверка сохранённого прогресса так и пишет «быстрая проверка» и считает куски, которые читает. Загрузка, которая ждёт очереди на проверку, пишет «ждёт проверки · в очереди проверок», в списке и в подробностях у неё свой значок (лупа над списком, а не часы, как у загрузки в очереди) и прочерк вместо процента, скачанного и оставшегося времени, все её файлы **ждут** (проверка прочтёт их все), а карта кусков ждёт проверки, а не показывает пустую. Та, чью проверку вы поставили на паузу, пишет «проверка на паузе · начнётся заново» (в столбце «Статус» Классики — «Пауза проверки»), тоже с прочерками, а её файлы показывают то, что проверка успела найти; прогресс на кнопке в панели задач (на значке в Dock на Mac) её не учитывает. Столбец «Статус» Классики по умолчанию стал чуть шире, и «Ждёт проверки» и «Ждёт загрузки» в нём читаются целиком; состояние, которое не влезло в столбец поуже, видно целиком под указателем.",
-          "Окно добавления спрашивает имя папки загрузки, в обоих видах: под папкой поле **Имя папки** с именем торрента, а под ним путь, куда лягут файлы. Впишите другое имя, и загрузка получит папку с этим именем и сохранит его при переносе вручную, по категории или в папку для готовых загрузок; при удалении вместе с файлами опустевшая папка тоже удаляется. Файлы, которые уже лежат под этим именем, заново не качаются. Имя, которое Windows не примет (точка в конце, `\\ / : * ? \" < > |`, CON, NUL, COM1…), подсвечивает поле красным с причиной, и «Скачать» ждёт; на Маке правила те же, чтобы папку потом можно было перенести на диск Windows. У магнет-ссылки поле появляется, когда пришёл список файлов. Где файлы ложатся прямо в выбранную папку (один файл при раскладке **Как в торренте** или **Без подпапки**), поля нет.",
-          "Новое в «Настройки → Приватность»: **Использовать системный прокси (HTTP_PROXY, HTTPS_PROXY)**, по умолчанию выключено. Если включить, трекеры, ссылки на .torrent, RSS, поиск, поисковые плагины и обновления идут через прокси, который эти переменные задают всем программам; ссылки на этот компьютер по-прежнему идут напрямую. Прокси SOCKS5 из настроек для трекеров и ссылок главнее, а раздача через VPN этот прокси не использует никогда. В Web API это поле `bolttorrent_use_system_proxy` в `app/preferences`.",
-          "**Указать папку с файлами…** указывает раздаче папку, где её файлы уже лежат, может быть, под другим именем: например, после того как вы перенесли их вручную. Команда есть в меню раздачи (у загрузки в **Ещё**), в меню **Раздача** Классики, в палитре команд, в подробностях в **Параметры → Где лежат файлы** и на карточке «файлов нет на месте». Файлы остаются где лежат: BoltTorrent читает их там и сверяет каждый кусок с торрентом, в этой папке ничего не пишет, а старую не трогает. Перед вопросом он говорит, сколько файлов там совпадает по имени и размеру, а после проверки — сколько проверено по хэшам, сколько только частично, не читается или нет. Если нашлось всё, раздача продолжается оттуда (готовая загрузка раздаётся). Если нашлась часть, загрузка ждёт на паузе с кнопкой **Докачать недостающее сюда**. Если не нашлось ничего, ничего не меняется. Папку, указанную так, не переносят ни папка для завершённых, ни категория, ни автоуправление; **Перенести файлы…** по-прежнему переносит файлы.",
-          "Раздачи из qBittorrent, перенесённые без файлов, перечислены под **Переход с qBittorrent**, у каждой есть **Указать папку с файлами…**. Если рядом с их папкой ровно одна папка, где лежат все их файлы с теми же именами и размерами (например, переименованная вручную), она предлагается кнопкой **Взять «…»…**: берётся она только с вашего согласия и после того, как каждый кусок в ней прочитан и сверен. Такая раздача больше не считается проверенной на слово qBittorrent.",
-          "Web API: `torrents/setContentPath` (`hash`, `path`) указывает раздаче папку, где её файлы уже лежат, может быть, под другим именем. Ничего не переносится: файлы там сверяются с торрентом только чтением, а ответ говорит, что найдено (`files`, `found`, `verified`, `missing` и другие, со сводкой `summary`). Если не найдено ничего, команда отклоняется, и раздача остаётся где была. Загрузка, у которой нашлась только часть файлов, ждёт `torrents/downloadRest`, чтобы докачать недостающее туда же. `torrents/setLocation` по-прежнему переносит файлы."
-        ]
-      },
-      {
-        "title": "Исправлено",
-        "items": [
-          "Торрент, у которого имена в старой кодировке, а рядом их копия в UTF-8 (`name.utf-8`, `path.utf-8`: так пишут uTorrent, Tixati и libtorrent), показывает настоящие имена и качается в папку с настоящим именем: «… - ТВ3», а не «… - าย3». Комментарий и программа, которой он создан, тоже берутся из копии в UTF-8. Торренты, которые уже в списке, сохраняют имена, с которыми их файлы лежат на диске: ничего не переименовывается.",
-          "Путь, который получает программа, запускаемая при добавлении или завершении загрузки (`%F`, `%R`), называет собственную папку загрузки один раз: раньше выходило «…\\Имя\\Имя».",
-          "Web API отдаёт путь сохранения, путь содержимого, корневой путь и имена файлов загрузки по папке, в которой она лежит на самом деле, как qBittorrent: у загрузки, положенной прямо в папку с таким же именем, как у торрента, своей папки нет, а одиночный файл в подпапке называется «Подпапка/Файл».",
-          "Загрузка, перенесённая из qBittorrent, у которой там переименовали папку, считает эту папку своей: при переносе вручную, по категории или по завершении её файлы остаются вместе в папке с этим именем, а не рассыпаются по новому месту, а при удалении вместе с файлами опустевшая папка тоже удаляется.",
-          "«Указать новое место…» в Эфире (теперь **Указать папку с файлами…**) записывает новую папку только после того, как каждый кусок файлов в ней прочитан и сверен, а в самой папке ничего не пишется; если там файл повреждён или его нет, Эфир продолжает раздавать из старой папки. Раньше новая папка записывалась сразу, а проверялась потом.",
-          "Большой список загрузок при запуске загружается быстрее, а загрузки из множества файлов в несколько раз быстрее: каждая папка загрузки читается один раз вместо трёх-четырёх обращений к диску на каждый файл.",
-          "Пока загружается большой список загрузок, окно и Web API больше не застывают на первой секунде запуска, а раздача через VPN начинается первой, не дожидаясь всех загрузок.",
-          "С большим списком загрузок сеть загрузок, веб-интерфейс и раздача начинают работать через несколько секунд после запуска, а не после загрузки всего списка: список загружается по нескольку десятков, первыми те, что могут сразу раздавать, а окно и все команды отвечают в промежутках. Запуск, принудительный запуск, перепроверка или «Проверить первым» загрузки, до которой ещё не дошла очередь, загружают её сразу, а пауза или удаление сохраняются, и загрузка списка их учитывает.",
-          "После смены сетевой настройки (порт, адаптер, прокси, шифрование, DHT и другие) или переподключения раздачи через VPN торренты, уже проверенные с запуска BoltTorrent, сразу раздаются снова: их больше не читают с диска заново и не ставят в очередь за загрузками, которым нужна полная проверка. Перепроверка по-прежнему читает все куски.",
-          "Если программа через Web API меняет сразу несколько сетевых настроек (порт, DHT, шифрование, прокси и другие), сессия загрузок перезапускается один раз, а не после каждой: каждый перезапуск заново загружает весь список.",
-          "Проверка файлов, поставленная на паузу и запущенная снова, считает с начала: её процент больше не перескакивает вперёд и не стоит на 100 % задолго до конца проверки.",
-          "Пока идёт проверка файлов, список файлов раздачи больше не показывает все файлы целыми (или пустыми), пока проверка до них не дошла: у файла видно то, что проверка уже нашла в нём.",
-          "Во время проверки файлов Web API говорит, сколько проверка уже прочитала: `progress`, `completed` и `amount_left` в `torrents/info` больше не выдают скачанную загрузку за целую (а остальные за пустые), пока проверка её не прочла, а у ждущей проверки там 0. В `torrents/files` `progress` файла — то, что проверка уже нашла в нём целым, а `bolttorrent_check` говорит, где проверка с этим файлом: `waiting`, `checking`, `checked` или `unreadable`. У загрузки, чью проверку поставили на паузу посреди, там тоже 0 и состояние `stoppedDL` (после запуска проверка прочтёт все файлы заново), а `bolttorrent_check_paused` — `true`.",
-          "Встроенный веб-интерфейс пишет «Ждёт проверки» и прочерк вместо процента у загрузки, которая ждёт проверки, и «Проверка на паузе» с прочерком у той, чью проверку поставили на паузу посреди, рисует полоску проверки жёлтой, не показывает оставшееся время, пока файлы проверяются, получил фильтр «Проверяются», а в файлах загрузки показывает, где проверка с каждым: **ждёт**, **проверяется**, **не читается**.",
-          "Ссылка из RSS-ленты или результата поиска, в которой спрятаны невидимые знаки или знаки, переворачивающие текст, или которая длиннее 2048 знаков, больше не открывается в браузере: она могла выдавать себя за другой адрес.",
-          "Сохранение списка загрузок, настроек и других файлов BoltTorrent больше не срывается иногда с ошибкой «Отказано в доступе», когда файл в этот момент читает другая программа, например антивирус проверяет копию, сохранённую мгновение назад. Из-за этого могла не выполниться команда, отданная сразу после другой (остановка, запуск, из окна или через Web API).",
-          "Ссылка на .torrent от индексатора на этом компьютере (Jackett, Prowlarr) скачивается напрямую и тогда, когда прокси для всех программ задан в переменной HTTP_PROXY: через этот прокси скачивание могло оборваться или вовсе не дойти до индексатора.",
-          "BoltTorrent больше не ходит через прокси, который переменные HTTP_PROXY и HTTPS_PROXY задают всем программам: трекеры, ссылки на .torrent, RSS, поиск, поисковые плагины и обновления идут напрямую, тем же путём, что и пиры загрузки, как в qBittorrent. Раньше они шли через этот прокси, а пиры — мимо него. Прокси SOCKS5 из настроек BoltTorrent работает как прежде, а вернуть старый путь можно настройкой **Использовать системный прокси** в «Настройки → Приватность».",
-          "Создание торрента больше не срывается иногда с ошибкой «Отказано в доступе», когда новый файл .torrent в этот момент смотрит другая программа, например антивирус или клиент Web API, который его ждёт.",
-          "Процент на полосе в списке Классики читается при любой готовности, в светлой и тёмной теме: где край закрашенной части проходит под цифрами, цифры на заливке становятся тёмными или белыми под её цвет (тёмными на жёлтой полосе проверки), а на пустой части остаются цвета текста. Раньше процент был белым с тонкой обводкой и читался плохо.",
-          "В узкой панели подробностей Табло подпись «Раздавать после загрузки до» больше не рвётся посреди слова и не стоит по слову на строке: где ей тесно рядом с кнопками 1× 2× 3× ∞, она встаёт строкой над ними.",
-          "Состояние под названием торрента в панели подробностей Табло больше не обрезается в узкой панели («Ждёт проверки · в очереди пров…»): где одной строки мало, то, что идёт после слова состояния, переносится на вторую строку под ним.",
-          "В узкой панели подробностей Табло имена в списке файлов раздачи больше не обрезаются до одной-двух букв («01. С…»): имя файла или папки занимает всю ширину строки, а размер и готовность (под указателем — приоритет и «Смотреть») стоят строкой под ним. У файла, который читает проверка, там же остаются метка **проверяется** и процент, у файлов, до которых она ещё не дошла, — **ждёт**."
-        ]
-      },
-      {
-        "title": "Лицензия",
-        "items": [
-          "BoltTorrent теперь под лицензией GNU GPL версии 3 или новее. Его по-прежнему можно использовать, менять и распространять, а изменённая версия, которую раздают другим, должна оставаться открытой вместе с исходным кодом и называться по-своему. Версии до 2.4.1 остаются под Apache 2.0."
-        ]
-      }
-    ]
+    "en": [],
+    "ru": []
   },
   {
     "version": "2.4.1",
@@ -869,76 +1102,6 @@
           "Поиск в обоих видах понимает условия: `размер:>1гб`, `рейтинг:<1`, `добавлен:<7д`, `метка:linux`; минус перед словом исключает его. В «Классике» их список открывает кнопка в поле поиска.",
           "Если в «Классике» выбрать несколько раздач, панель снизу покажет сводку по ним и кнопки сразу для всех.",
           "Кнопки на панели «Классики» выбираете вы: щёлкните по ней правой кнопкой. Действие двойного щелчка тоже настраивается, отдельно для загрузок и для скачанного."
-        ]
-      }
-    ]
-  },
-  {
-    "version": "2.2.0",
-    "date": "2026-12-17",
-    "tagline": [
-      "",
-      ""
-    ],
-    "cover": null,
-    "highlights": [],
-    "en": [
-      {
-        "title": "",
-        "items": [
-          "Updates are safe: they never delete the installed program, wait until files are moved, and start BoltTorrent again if something goes wrong.",
-          "A tracker can no longer learn, through its certificate, the address that Air or a proxy hides. A tracker whose certificate chain is incomplete is refused.",
-          "Torrents come over from qBittorrent with their folders, trackers, categories, limits and counters (**Settings → Downloads**, or the line over an empty Intake).",
-          "Air's VPN adapter is picked from a list in **Settings → Network** and changes without a restart.",
-          "Files you deleted or moved by hand are not downloaded again by themselves; the torrent says what is missing.",
-          "Skipped files take no disk space, and finished files open in other programs while they seed.",
-          "Finished downloads reach their folder even after a restart or a missing drive. While files are moved, the download says so, shows how far it is, and the computer does not go to sleep.",
-          "Removing with files tells what could not be deleted, and never deletes for good without asking.",
-          "Before a seeding limit deletes downloads that have already reached it, BoltTorrent asks, and can apply it only from now on. \"Resume all\" leaves finished downloads and their limits alone.",
-          "A download no longer stays at 99% after a pause, connections hold longer, slow web seeds work, and a crafted magnet link or .torrent cannot take the program down.",
-          "Several magnet links are looked up at once, so a dead one no longer holds up the rest.",
-          "The blocklist loads even if the network comes up late, is refreshed daily and reads eMule lists.",
-          "After sleep, torrents find their peers again at once.",
-          "The time the computer was asleep no longer counts toward seeding limits.",
-          "Windows warns a minute before sleep or shutdown after downloads, with a Cancel button.",
-          "Lists with thousands of torrents, files, peers and articles stay quick, and long lists start several times faster. In the add dialog the wheel over a long file list moves only the list.",
-          "The lock covers every window and stays after a restart. Panel windows go to the tray and come back with the main one.",
-          "RSS rules without feeds take nothing, failed downloads are tried again, and the same torrent is never taken twice.",
-          "Web UI: works behind an HTTPS proxy, uses far less traffic, survives a wrong port or certificate, and saving one setting in a qBittorrent client no longer changes others.",
-          "Settings say \"Saved\" only once it is saved, quick changes do not undo each other, and a damaged settings file no longer resets everything.",
-          "Categories can be renamed. Adding several torrents shows \"1 of 20\" and offers \"Cancel all\".",
-          "Removing a tracker or a category can be undone. Errors from the engine are explained in Russian too.",
-          "One broken search plugin no longer stops the others, and Python from the Microsoft Store is found."
-        ]
-      }
-    ],
-    "ru": [
-      {
-        "title": "",
-        "items": [
-          "Обновления безопасны: они не удаляют установленную программу, ждут, пока закончится перенос файлов, и снова запускают BoltTorrent, если что-то пошло не так.",
-          "Трекер больше не может узнать через свой сертификат адрес, который скрывает Эфир или прокси. Трекер, который присылает неполную цепочку сертификатов, получает отказ.",
-          "Раздачи переносятся из qBittorrent с папками, трекерами, категориями, лимитами и счётчиками (**Настройки → Загрузки** или строка над пустой Приёмной).",
-          "VPN-адаптер Эфира выбирается из списка в разделе **Настройки → Сеть** и меняется без перезапуска.",
-          "Файлы, которые вы удалили или перенесли сами, не скачиваются заново без спроса: раздача говорит, чего не хватает.",
-          "Пропущенные файлы не занимают место на диске, а готовые открываются в других программах во время раздачи.",
-          "Готовые загрузки попадают в свою папку и после перезапуска, и если диск был отключён. Пока файлы переносятся, видно, сколько готово, и компьютер не засыпает.",
-          "При удалении с файлами видно, что удалить не удалось, и ничего не стирается насовсем без вопроса.",
-          "Прежде чем предел раздачи удалит загрузки, которые уже до него дошли, BoltTorrent спросит; предел можно применить только с этого момента. Общий запуск не трогает скачанное и его пределы.",
-          "Загрузка больше не застревает на 99% после паузы, соединения держатся дольше, медленные веб-сиды работают, а испорченная magnet-ссылка или .torrent не роняет программу.",
-          "Несколько magnet-ссылок ищутся одновременно: мёртвая больше не держит остальные.",
-          "Список блокировки загружается, даже если сеть появилась позже, обновляется раз в день и читает списки eMule.",
-          "После сна раздачи сразу снова находят пиров.",
-          "Время, пока компьютер спал, не идёт в счёт пределов раздачи.",
-          "За минуту до сна или выключения после загрузок Windows показывает уведомление с кнопкой «Отменить».",
-          "Списки из тысяч раздач, файлов, пиров и записей не тормозят, а длинный список запускается в несколько раз быстрее. В окне добавления колесо над длинным списком файлов двигает только список.",
-          "Блокировка закрывает все окна и остаётся после перезапуска. Окна панелей уходят в трей и возвращаются вместе с главным.",
-          "Правила RSS без лент ничего не качают, неудачные загрузки повторяются, одно и то же не качается дважды.",
-          "Веб-интерфейс работает за прокси с HTTPS, тратит гораздо меньше трафика, не отключается из-за неверного порта или сертификата, а сохранение одной настройки в программах для qBittorrent больше не меняет другие.",
-          "Настройки пишут «Сохранено», только когда всё сохранено, быстрые правки не отменяют друг друга, а повреждённый файл настроек не сбрасывает всё.",
-          "Категории можно переименовать. При добавлении нескольких раздач видно «1 из 20» и есть «Отменить все».",
-          "Удаление трекера или категории можно отменить. Ошибки движка объясняются по-русски.",
-          "Один сломанный поисковый плагин не мешает остальным, а Python из Microsoft Store находится сам."
         ]
       }
     ]

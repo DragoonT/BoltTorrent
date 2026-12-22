@@ -484,7 +484,7 @@ msgstr ""
 
 #. Russian: Строки
 #: crates/bolttorrent_desktop/src/views/classic/arrange.rs
-#: crates/bolttorrent_desktop/src/views/list/menu.rs
+#: crates/bolttorrent_desktop/src/views/list/header.rs
 msgid "Rows"
 msgstr ""
 
@@ -2390,7 +2390,6 @@ msgstr ""
 
 #. Russian: Вид
 #: crates/bolttorrent_desktop/src/views/classic/title.rs
-#: crates/bolttorrent_desktop/src/views/list/menu.rs
 #: crates/bolttorrent_desktop/src/views/settings/preview.rs
 msgid "View"
 msgstr ""
@@ -3077,6 +3076,11 @@ msgstr ""
 msgid "Warning"
 msgstr ""
 
+#. Russian: Таблица
+#: crates/bolttorrent_desktop/src/views/list/header.rs
+msgid "Table"
+msgstr ""
+
 #. Russian: Другие фильтры; есть раздачи с ошибками
 #: crates/bolttorrent_desktop/src/views/list/header.rs
 msgid "More filters; some torrents have errors"
@@ -3092,21 +3096,10 @@ msgstr ""
 msgid "Category and tracker"
 msgstr ""
 
-#. Russian: строки
+#. Russian: Порядок
 #: crates/bolttorrent_desktop/src/views/list/header.rs
-msgid "rows"
-msgstr ""
-
-#. Russian: таблица
-#: crates/bolttorrent_desktop/src/views/list/header.rs
-msgid "table"
-msgstr ""
-
-#. It may also use: {now}
-#. Russian: Порядок и вид: {now}, {view}
-#: crates/bolttorrent_desktop/src/views/list/header.rs
-#, python-brace-format
-msgid "Order and view: {order}, {view}"
+#: crates/bolttorrent_desktop/src/views/list/menu.rs
+msgid "Order"
 msgstr ""
 
 #. Russian: Найти в списке
@@ -3336,19 +3329,9 @@ msgstr ""
 msgid "Remove from Air…"
 msgstr ""
 
-#. Russian: Порядок
-#: crates/bolttorrent_desktop/src/views/list/menu.rs
-msgid "Order"
-msgstr ""
-
 #. Russian: В обратном порядке
 #: crates/bolttorrent_desktop/src/views/list/menu.rs
 msgid "The other way round"
-msgstr ""
-
-#. Russian: Таблица
-#: crates/bolttorrent_desktop/src/views/list/menu.rs
-msgid "Table"
 msgstr ""
 
 #. Russian: Сводка и очередь рядом

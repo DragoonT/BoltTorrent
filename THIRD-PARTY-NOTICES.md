@@ -18,19 +18,21 @@ Downloaded at run time, not part of the repository or the installer:
 
 | What | When | Licence |
 | --- | --- | --- |
-| "IP to Country Lite" database by [DB-IP](https://db-ip.com) | Monthly, only when peer countries are switched on (Settings → Network) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| "IP to Country Lite" database by [DB-IP](https://db-ip.com) | Monthly, only when peer countries are switched on (Settings → Connections) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | qBittorrent search plugins | Only the ones the user installs | Each plugin's own |
 
 ## BoltTorrent's own crates and the rqbit fork
 
 | Crate | Licence | Origin |
 | --- | --- | --- |
-| bolttorrent 2.6.0 | GPL-3.0-or-later | BoltTorrent |
+| bolttorrent 2.7.0 | GPL-3.0-or-later | BoltTorrent |
 | bolttorrent-core 0.1.0 | GPL-3.0-or-later | BoltTorrent |
-| bolttorrent-desktop 2.6.0 | GPL-3.0-or-later | BoltTorrent |
-| bolttorrent-services 2.6.0 | GPL-3.0-or-later | BoltTorrent |
-| bolttorrent-setup 2.6.0 | GPL-3.0-or-later | BoltTorrent |
-| bolttorrent-winint 2.6.0 | GPL-3.0-or-later | BoltTorrent |
+| bolttorrent-desktop 2.7.0 | GPL-3.0-or-later | BoltTorrent |
+| bolttorrent-lang 2.7.0 | GPL-3.0-or-later | BoltTorrent |
+| bolttorrent-lang-macros 2.7.0 | GPL-3.0-or-later | BoltTorrent |
+| bolttorrent-services 2.7.0 | GPL-3.0-or-later | BoltTorrent |
+| bolttorrent-setup 2.7.0 | GPL-3.0-or-later | BoltTorrent |
+| bolttorrent-winint 2.7.0 | GPL-3.0-or-later | BoltTorrent |
 | librqbit 9.1.0 | Apache-2.0 | https://github.com/ikatson/rqbit |
 | librqbit-bencode 9.1.0 | Apache-2.0 | https://github.com/ikatson/rqbit |
 | librqbit-buffers 9.1.0 | Apache-2.0 | BoltTorrent |

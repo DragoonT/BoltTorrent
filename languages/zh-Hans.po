@@ -484,7 +484,7 @@ msgstr "列"
 
 #. Russian: Строки
 #: crates/bolttorrent_desktop/src/views/classic/arrange.rs
-#: crates/bolttorrent_desktop/src/views/list/menu.rs
+#: crates/bolttorrent_desktop/src/views/list/header.rs
 msgid "Rows"
 msgstr "行"
 
@@ -2389,7 +2389,6 @@ msgstr "种子"
 
 #. Russian: Вид
 #: crates/bolttorrent_desktop/src/views/classic/title.rs
-#: crates/bolttorrent_desktop/src/views/list/menu.rs
 #: crates/bolttorrent_desktop/src/views/settings/preview.rs
 msgid "View"
 msgstr "视图"
@@ -3074,6 +3073,11 @@ msgstr "其他错误"
 msgid "Warning"
 msgstr "警告"
 
+#. Russian: Таблица
+#: crates/bolttorrent_desktop/src/views/list/header.rs
+msgid "Table"
+msgstr "表格"
+
 #. Russian: Другие фильтры; есть раздачи с ошибками
 #: crates/bolttorrent_desktop/src/views/list/header.rs
 msgid "More filters; some torrents have errors"
@@ -3089,22 +3093,11 @@ msgstr "更多筛选"
 msgid "Category and tracker"
 msgstr "分类和 Tracker"
 
-#. Russian: строки
+#. Russian: Порядок
 #: crates/bolttorrent_desktop/src/views/list/header.rs
-msgid "rows"
-msgstr "行"
-
-#. Russian: таблица
-#: crates/bolttorrent_desktop/src/views/list/header.rs
-msgid "table"
-msgstr "表格"
-
-#. It may also use: {now}
-#. Russian: Порядок и вид: {now}, {view}
-#: crates/bolttorrent_desktop/src/views/list/header.rs
-#, python-brace-format
-msgid "Order and view: {order}, {view}"
-msgstr "排序和视图：{order}，{view}"
+#: crates/bolttorrent_desktop/src/views/list/menu.rs
+msgid "Order"
+msgstr "排序"
 
 #. Russian: Найти в списке
 #: crates/bolttorrent_desktop/src/views/list/header.rs
@@ -3333,20 +3326,10 @@ msgstr "在单独窗口中显示详情"
 msgid "Remove from Air…"
 msgstr "从 Air 移除…"
 
-#. Russian: Порядок
-#: crates/bolttorrent_desktop/src/views/list/menu.rs
-msgid "Order"
-msgstr "排序"
-
 #. Russian: В обратном порядке
 #: crates/bolttorrent_desktop/src/views/list/menu.rs
 msgid "The other way round"
 msgstr "倒序"
-
-#. Russian: Таблица
-#: crates/bolttorrent_desktop/src/views/list/menu.rs
-msgid "Table"
-msgstr "表格"
 
 #. Russian: Сводка и очередь рядом
 #: crates/bolttorrent_desktop/src/views/list/menu.rs
@@ -31480,6 +31463,15 @@ msgstr "网址"
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Wrong user name or password"
 msgstr "用户名或密码错误"
+
+#~ msgid "rows"
+#~ msgstr "行"
+
+#~ msgid "table"
+#~ msgstr "表格"
+
+#~ msgid "Order and view: {order}, {view}"
+#~ msgstr "排序和视图：{order}，{view}"
 
 #~ msgid "categories"
 #~ msgstr "分类"
