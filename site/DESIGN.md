@@ -112,7 +112,7 @@ What a motion says is the same on every page. `src/styles/motion.css` holds what
   Read whatever the visitor may have changed meanwhile (day or night, the marks) once more on `prerenderingchange`: `late` in `core.ts`.
 
 The openings: the cover is taken apart, the rails of the swarm run in, the piles of the releases grow. Before the scripts come a picture is
-whole (the cover, the VPN sheet) or its place is empty and of the right size; never a half of it. An opening starts from what stands there. Motion that a script starts must hold when it is pressed ten times in a second.
+whole (the window, the keyboard, the bolt) or its place is empty and of the right size (the cover, the swarm); never a half of it. An opening starts from what stands there. Motion that a script starts must hold when it is pressed ten times in a second.
 
 ## Words
 
