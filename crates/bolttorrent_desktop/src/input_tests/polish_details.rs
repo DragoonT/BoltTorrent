@@ -317,4 +317,13 @@ fn what_moves_the_files_waits_for_a_word(cx: &mut TestAppContext) {
     let now = at_the_engine(&mut w, &hash);
     assert_eq!(now.category.as_ref(), Some(&cats[1].name));
     assert!(now.folder.starts_with("E:\\Films"), "{}", now.folder);
+    // The switch stands at the end of the page: its question comes into sight by itself.
+    let other = options(&mut w, "Kdenlive");
+    w.scroll_to("to-tmm");
+    w.click_at("to-tmm");
+    w.frames(2);
+    let ask = w.cx.debug_bounds("to-move-yes").expect("it asks");
+    let foot = w.cx.debug_bounds("panel-pause").unwrap();
+    assert!(ask.bottom() <= foot.top(), "{ask:?} lies under the foot {foot:?}");
+    assert!(!at_the_engine(&mut w, &other).auto_tmm, "not before the word");
 }

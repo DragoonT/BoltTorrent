@@ -911,6 +911,8 @@ impl DetailsView {
                             cx.notify();
                         } else if !on && this.would_move(&t, t.category.as_deref(), cx).is_some() {
                             this.edit.ask = Some(Ask::Auto);
+                            // The question comes under the last row of the page: into sight.
+                            this.scroll.scroll_to_bottom();
                             cx.notify();
                         } else {
                             this.set_auto(&t, !on, cx);
