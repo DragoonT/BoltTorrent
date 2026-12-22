@@ -28,7 +28,7 @@ html:not(.js) .fq-top { height: auto; min-height: 0; padding-block: 3rem 5rem; }
 .fq-row:focus-visible .f-thick { stroke-width: 2.6; }
 .fq-copy { pointer-events: none; }
 .fq-face text { font-weight: 500; letter-spacing: -.012em; fill: var(--ink); user-select: none; }
-.fq-face rect { fill: var(--lemon); } .fq-face .v { fill: var(--on-lemon); font-variant-numeric: normal; }
+.fq-face rect { fill: var(--lemon); } .settled .fq-face rect { transition: x .24s calc(var(--i) * 22ms) var(--snap), width .24s calc(var(--i) * 22ms) var(--snap); } .fq-face .v { fill: var(--on-lemon); font-variant-numeric: normal; }
 .fq-copy .fq-face text { fill: var(--on-lemon); } .fq-copy .fq-face rect { fill: #131215; } .fq-copy .fq-face .v { fill: #e4f21a; }
 .fq-copy .f-left, .fq-copy .f-right { transition: fill .3s; }
 .fq-copy.stopped .f-left { fill: var(--f-left); } .fq-copy.stopped .f-right { fill: var(--f-right); } .fq-copy.stopped .fq-face text:first-child { fill: var(--ink); }
@@ -40,7 +40,7 @@ html:not(.js) .fq-top { height: auto; min-height: 0; padding-block: 3rem 5rem; }
 .fq-one { grid-column: 1 / 4; } .fq-parts { margin: 2.5rem 2.5rem 0 var(--pad); } .fq-parts svg { width: 100%; height: auto; overflow: visible; } .fq-one .note { margin-top: 1rem; width: fit-content; }
 .fq-comes > div { transition: background-color .14s, color .14s; } .fq-moves .fq-comes > div.on { background: var(--lemon); color: var(--on-lemon); }
 .fq-moves .cols { row-gap: 5rem; }
-.fq-moves dl { padding: .375rem; border: 1px solid var(--line); border-radius: var(--r4); background: var(--card); }
+.fq-comes { --mark-r: 1.25rem; } .fq-moves dl { padding: .375rem; border: 1px solid var(--line); border-radius: var(--r4); background: var(--card); }
 .fq-moves dl > div { position: relative; display: grid; padding: .8rem .375rem 1rem; border-radius: 1.25rem; }
 .fq-moves dl > div + div::before { content: ""; position: absolute; inset: 0 1.125rem auto; height: 1px; background: var(--line); } .fq-moves dl > div.on::before, .fq-moves dl > div.on + div::before { visibility: hidden; }
 .fq-moves dt { font-weight: 500; font-size: 1.375rem; line-height: 1.3; letter-spacing: -.014em; padding-inline: var(--pad); } .fq-moves dd { padding-inline: var(--pad); text-wrap: pretty; }
@@ -60,7 +60,7 @@ html:not(.js) .fq-top { height: auto; min-height: 0; padding-block: 3rem 5rem; }
 .fq-says { grid-column: 5 / 9; margin-top: 4rem; align-self: start; border: 1px solid var(--line); border-radius: var(--r4); background: var(--card); overflow: hidden; } .fq-says h3 { padding: 1.1rem 1.25rem .8rem; font-size: 1.5rem; }
 .fq-says details { border-top: 1px solid var(--line); }
 .fq-says summary { display: flex; justify-content: space-between; gap: 1.5rem; padding: .75rem 1.25rem .85rem; font-weight: 500; font-size: 1.0625rem; line-height: 1.4; list-style: none; transition: background-color .14s, color .14s; } .fq-says summary::-webkit-details-marker { display: none; }
-.fq-says summary::after { content: "+"; font-weight: 400; } .fq-says [open] > summary::after { content: "−"; } .fq-says summary:hover { background: var(--lift); } .fq-says summary:focus-visible { outline-offset: -3px; border-radius: 1rem; }
+.fq-says summary:hover { background: var(--lift); } .fq-says summary:focus-visible { outline-offset: -3px; border-radius: 1rem; }
 .fq-says details p { padding: 0 3rem 1.1rem 1.25rem; }
 
 /* The Classic window */
@@ -93,7 +93,7 @@ html:not(.js) .fq-top { height: auto; min-height: 0; padding-block: 3rem 5rem; }
 
 @media (max-width: 860px) {
   .fq-top { height: auto; min-height: 0; padding-bottom: 2.5rem; } .fq-top > .cols { display: flex; flex-direction: column; height: auto; }
-  .fq-top h1, .fq-lead, .fq-do, .fq-things { position: static; width: auto; } .fq-top h1 { font-size: 2.875rem; margin-top: 1.5rem; } .fq-lead { font-size: 1.125rem; margin-top: 1rem; padding: 0; }
+  .fq-top h1, .fq-lead, .fq-do { position: static; width: auto; } .fq-things { position: relative; inset: auto; width: auto; } .fq-top h1 { font-size: 2.875rem; margin-top: 1.5rem; } .fq-lead { font-size: 1.125rem; margin-top: 1rem; padding: 0; }
   .fq-fig { position: relative; inset: auto; height: calc((100vw - 2rem) * .985); margin-top: 1rem; } .fq-top { display: flex; flex-direction: column; } .fq-top > .cols { display: contents; } .fq-top h1, .fq-lead, .fq-do, .fq-things { margin-inline: var(--m); } .fq-top h1 { order: 1; } .fq-lead { order: 2; } .fq-fig { order: 3; } .fq-do { order: 4; } .fq-things { order: 5; margin-top: 1.75rem; }
   .fq-do p { display: flex; align-items: end; min-height: 4.3em; font-size: 1.0625rem; } .fq-btns .btn { flex: 1 1 auto; justify-content: center; padding-inline: .7rem; font-size: 1.0625rem; }
   .fq-things { display: grid; grid-template-columns: 1fr 1fr; } .fq-things legend { padding-inline: 0; } .fq-things label { clear: none; } .fq-things legend { grid-column: 1 / -1; }

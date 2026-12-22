@@ -22,9 +22,9 @@ export function racks(root: HTMLElement, rows: Row[], on: (what: 'moved' | 'here
     const z = n - 1 - i; // the first row of the list stands highest, at the back
     const step = [plinth('dark'), plinth('dark')];
     const axis = el('path', { class: 'axis' }, g), sock = el('path', { class: 'fq-sock' }, g);
-    const left = el('g', { class: 'fq-row', tabindex: 0, role: 'button' }, g);
+    const left = el('g', { class: 'fq-row', tabindex: 0, role: 'button', style: `--i:${i}` }, g);
     const body = draw(left, box(0, 0, 0, 1, 1, 1)), text = words(left);
-    const copy = el('g', { class: 'fq-copy' }, g), cBody = draw(copy, box(0, 0, 0, 1, 1, 1), 'lemon'), clip = el('clipPath', { id: `fq-clip-${i}` }, defs), hole = el('rect', { y: -4 }, clip), inner = el('g', { 'clip-path': `url(#fq-clip-${i})` }, copy), cText = words(inner);
+    const copy = el('g', { class: 'fq-copy', style: `--i:${i}` }, g), cBody = draw(copy, box(0, 0, 0, 1, 1, 1), 'lemon'), clip = el('clipPath', { id: `fq-clip-${i}` }, defs), hole = el('rect', { y: -4 }, clip), inner = el('g', { 'clip-path': `url(#fq-clip-${i})` }, copy), cText = words(inner);
     return { row, z, step, axis, sock, left, body, text, copy, cBody, hole, inner, cText, s: new Glide(0, 9), over: false, landed: false, stopped: false, sent: row.sent, wait: 0 };
   });
   type R = (typeof all)[number];
