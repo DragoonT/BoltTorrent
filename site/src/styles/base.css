@@ -97,8 +97,6 @@ code { font: 400 .92em/1.45 ui-monospace, "Cascadia Mono", Consolas, Menlo, mono
 
 /* The window's pictures come in pairs, for paper and for night */
 [data-theme="night"] .day, html:not([data-theme="night"]) .night { display: none; }
-.shot { display: block; background: var(--card); outline: 1px solid var(--line-2); outline-offset: -1px; border-radius: .75rem; overflow: hidden; }
-.shot img { width: 100%; }
 
 /* The marker over a picture. By day it multiplies, like ink; at night the place is turned to its negative first. */
 .mark { position: absolute; border-radius: .5rem; pointer-events: none; }
