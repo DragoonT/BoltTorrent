@@ -122,7 +122,7 @@ impl ClassicView {
             .into_iter()
             .map(|d| {
                 let name = match d {
-                    Density::Compact => L("Compact", "Тесно"),
+                    Density::Compact => L("Compact", "Плотно"),
                     Density::Normal => L("Normal", "Обычно"),
                     Density::Comfortable => L("Roomy", "Просторно"),
                 };

@@ -19,7 +19,7 @@ use crate::{
     views::list::sort::cmp_names,
 };
 
-use super::{ClassicView, site, table::row_height, ui::tok};
+use super::{ClassicView, site, size, ui::tok};
 
 /// A group as this frame shows it: what passes the filters.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -231,7 +231,7 @@ impl ClassicView {
             .id(("cl-group", i))
             .debug_selector(|| format!("cl-group-{}", g.label))
             .flex_shrink_0()
-            .h(px(theme::row_h(row_height())))
+            .h(px(size::row()))
             .flex()
             .items_center()
             .gap(px(8.))

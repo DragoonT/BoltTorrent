@@ -41,12 +41,14 @@ use super::{
     ClassicView, Frame, LIST, Pop, anim,
     groups::{self, Line, cmp_labels},
     labels::RowsMove,
-    pop, row_actions, site,
+    pop, row_actions, site, size,
     ui::{self, cat_color, look_of, tok, two},
 };
 
 pub use crate::layout::Column as Col;
 
+/// The design's header and row, before the density: Tablo's table is measured by them too. This
+/// one's own heights are in [`size`].
 pub fn head_height() -> f32 {
     theme::grow(theme::fit().head)
 }
@@ -512,7 +514,7 @@ pub(crate) fn cell_text_of(
                 .unwrap_or_default(),
             0.,
         ),
-        Col::Name => (t.name.clone(), ICON_ROOM),
+        Col::Name => (t.name.clone(), icon_room()),
         Col::Category => (
             t.category.clone().unwrap_or_else(|| "—".to_owned()),
             15.,
@@ -577,8 +579,13 @@ fn content_color(c: ContentHint, p: &Palette) -> (gpui_kit::Hsla, &'static str) 
     }
 }
 
-/// The name's icon and the gap after it.
-const ICON_ROOM: f32 = 20. + 8.;
+/// The square of the name's icon, and with the gap after it.
+fn type_px() -> f32 {
+    size::part(20., 16.)
+}
+fn icon_room() -> f32 {
+    type_px() + 8.
+}
 
 /// A 20 px square tinted softly with what the content is: its icon in the same colour. The
 /// category has a column of its own.
@@ -590,13 +597,13 @@ fn type_icon(t: &Torrent, p: &Palette) -> Div {
     };
     div()
         .flex_shrink_0()
-        .size(px(20.))
-        .rounded(theme::r(6.))
+        .size(px(type_px()))
+        .rounded(theme::r(size::part(6., 4.)))
         .flex()
         .items_center()
         .justify_center()
         .bg(c.opacity(if p.dark { 0.16 } else { 0.12 }))
-        .child(theme::svg_icon(icon, 12., c))
+        .child(theme::svg_icon(icon, size::part(12., 11.), c))
 }
 
 /// A tag as a small chip.
@@ -604,7 +611,7 @@ fn tag_chip(tag: &str, p: &Palette) -> Div {
     div()
         .flex_shrink_0()
         .px(px(6.))
-        .h(px(18.))
+        .h(px(size::part(18., 15.)))
         .flex()
         .items_center()
         .rounded(theme::r(5.))
@@ -629,7 +636,7 @@ fn air_chip(p: &Palette) -> Div {
     div()
         .flex_shrink_0()
         .px(px(6.))
-        .h(px(18.))
+        .h(px(size::part(18., 15.)))
         .flex()
         .items_center()
         .rounded(theme::r(5.))
@@ -1061,7 +1068,7 @@ impl ClassicView {
             .id("cl-head")
             .relative()
             .flex_shrink_0()
-            .h(px(head_height()))
+            .h(px(size::head()))
             .flex()
             .items_center()
             .gap(px(GAP))
@@ -1281,7 +1288,8 @@ impl ClassicView {
             .debug_selector(|| format!("torrent-row-{h}"))
             .relative()
             .flex_shrink_0()
-            .h(px(theme::row_h(row_height())))
+            .h(px(size::row()))
+            .when(size::tight(), |d| d.line_height(px(size::row() - 3.)))
             .font_features(theme::tnum())
             .flex()
             .items_center()
@@ -1342,7 +1350,7 @@ impl ClassicView {
                         && t.state == StateName::Seeding
                         && (t.up_bps > 0 || t.peers_connected > 0);
                     // A name cut short shows in full under the pointer.
-                    let room = w - ICON_ROOM - if live_air { 56. } else { 0. };
+                    let room = w - icon_room() - if live_air { 56. } else { 0. };
                     let cut = name_cut(&t.name, room, window);
                     div()
                         .flex_1()
@@ -1403,7 +1411,7 @@ impl ClassicView {
                                 }))
                                 .into_any_element()
                         }
-                        None => theme::svg_icon_as(lk.icon, 16., lk.color, ui::solid(t))
+                        None => theme::svg_icon_as(lk.icon, size::icon(), lk.color, ui::solid(t))
                             .into_any_element(),
                     })
                     .child({
@@ -1412,7 +1420,7 @@ impl ClassicView {
                         // What follows the word ("Downloading · 1.9 GB waiting for check") shows
                         // where it fits whole.
                         let text = ui::state_text(t, &lk);
-                        let room = w - 16. - 6.;
+                        let room = w - size::icon() - 6.;
                         let cut = if text == lk.word {
                             name_cut(&text, room, window)
                         } else {
@@ -1521,7 +1529,7 @@ impl ClassicView {
                         .into_any_element()
                 }
                 Col::TrackerStatus => tracker_cell(t, p).into_any_element(),
-                Col::Day => match day_chart(t, 16., p) {
+                Col::Day => match day_chart(t, size::part(16., 13.), p) {
                     Some(chart) => chart.w_full().into_any_element(),
                     None => muted("—".into()).into_any_element(),
                 },
@@ -1589,7 +1597,8 @@ impl ClassicView {
             div()
                 .id(SharedString::from(format!("cl-rt-{what}-{h}")))
                 .debug_selector(|| format!("row-tool-{what}"))
-                .size(px(22.))
+                .h(px(size::part(22., 16.)))
+                .w(px(22.))
                 .rounded(theme::r(5.))
                 .flex()
                 .items_center()
@@ -1598,7 +1607,7 @@ impl ClassicView {
                 .cursor_pointer()
                 .hover(move |s| s.bg(hover).text_color(ink))
                 .active(move |s| s.bg(press))
-                .child(theme::svg_icon_inherit(icon, 16.))
+                .child(theme::svg_icon_inherit(icon, size::icon()))
                 .tooltip(ui::tip(hint))
                 // The press is the button's: it neither picks the row nor drags it.
                 .on_mouse_down(MouseButton::Left, |_, window, cx| {
@@ -1628,8 +1637,8 @@ impl ClassicView {
             .flex()
             .items_center()
             .gap(px(1.))
-            .p(px(1.))
-            .rounded(theme::r(7.))
+            .p(px(size::part(1., 0.)))
+            .rounded(theme::r(size::part(7., 5.)))
             .bg(p.menu)
             .border_1()
             .border_color(p.line_2)
@@ -1916,7 +1925,7 @@ impl ClassicView {
                 && let Some(i) = f.rows.iter().position(|t| &t.info_hash == sel)
                 && let Some(i) = groups::line_of(&f.lines, i)
             {
-                let h = theme::row_h(row_height());
+                let h = size::row();
                 // The first row of a group shows with its heading.
                 if i > 0 && matches!(f.lines[i - 1], Line::Head(_)) {
                     crate::views::list::viewport::Rows::reveal(&self.scroll, i - 1, h);
@@ -1952,7 +1961,7 @@ impl ClassicView {
                 .track_scroll(&self.scroll)
                 .flex()
                 .flex_col();
-            let shown = crate::views::list::viewport::Rows::new(&self.scroll, f.lines.len(), theme::row_h(row_height()), window);
+            let shown = crate::views::list::viewport::Rows::new(&self.scroll, f.lines.len(), size::row(), window);
             list = list.children(shown.before());
             for &line in &f.lines[shown.range.clone()] {
                 let i = match line {
@@ -2065,7 +2074,7 @@ impl ClassicView {
                 let at = crate::views::list::viewport::Rows::under(
                     &this.scroll,
                     groups::line_of(&this.lines, i).unwrap_or(i),
-                    theme::row_h(row_height()),
+                    size::row(),
                 );
                 this.open_row_menu(h, at, true, window, cx);
             }))
@@ -2148,7 +2157,7 @@ impl ClassicView {
             .child(
                 div()
                     .absolute()
-                    .top(px(head_height()))
+                    .top(px(size::head()))
                     .bottom_0()
                     .right_0()
                     .w(px(10.))

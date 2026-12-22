@@ -19,6 +19,7 @@ pub mod many;
 pub mod picker;
 mod pop;
 mod side;
+pub(crate) mod size;
 mod status;
 mod strip;
 pub(crate) mod table;
@@ -1092,7 +1093,7 @@ impl ClassicView {
     /// The highest the pane may be in a main column of `main_h`: the table keeps a header and
     /// three rows.
     fn pane_max(main_h: f32) -> f32 {
-        ClassicLayout::pane_max(main_h, table::head_height(), table::row_height())
+        ClassicLayout::pane_max(main_h, size::head(), size::row())
     }
 
     /// The pane's edge follows the pointer; `ev.bounds` is the main area (table and pane).

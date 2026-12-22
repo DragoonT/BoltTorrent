@@ -35,6 +35,7 @@ use crate::{
 use super::{
     ClassicView, Frame, Pop, Status,
     labels::{self, NameOf, RowsMove},
+    size,
     ui::{self, cat_color},
 };
 
@@ -52,14 +53,6 @@ pub(super) struct SectionMove(Section);
 
 fn section_name(s: Section) -> &'static str {
     s.name()
-}
-
-/// Height of an item and the step between items (`.t-f` and the 1 px gap of `.t-side`).
-fn item_h() -> f32 {
-    theme::grow(theme::fit().side_item)
-}
-fn pitch() -> f32 {
-    theme::grow(theme::fit().side_pitch)
 }
 
 /// What an item shows on its left.
@@ -179,8 +172,8 @@ impl ClassicView {
             .flex()
             .items_center()
             .gap(px(4.))
-            .pt(px(12.))
-            .pb(px(5.))
+            .pt(px(size::part(12., 9.)))
+            .pb(px(size::part(5., 3.)))
             .px(px(10.))
             .text_size(theme::fs(10.5))
             .font_weight(FontWeight::MEDIUM)
@@ -322,7 +315,7 @@ impl ClassicView {
         // The highlight stands on the chosen item at once: the filters are clicked all day long,
         // and a highlight sliding after every click only got in the way.
         let shown: f32 = if on.is_some() { 1. } else { 0. };
-        let y = on.map_or(0., |i| i as f32 * pitch());
+        let y = on.map_or(0., |i| i as f32 * size::side_pitch());
         let clicks: Vec<_> = items.iter().map(|i| i.click.clone()).collect();
         let keys = cx.listener(move |this, e: &gpui_kit::KeyDownEvent, _, cx| {
             let down = match e.keystroke.key.as_str() {
@@ -360,7 +353,7 @@ impl ClassicView {
                 .left_0()
                 .right_0()
                 .top(px(y))
-                .h(px(item_h()))
+                .h(px(size::side_item()))
                 .rounded(theme::r(7.))
                 .bg(p.raise_3.opacity(shown)),
         );
@@ -398,7 +391,7 @@ impl ClassicView {
                     .id(SharedString::from(format!("cl-side-{id}-{i}")))
                     .debug_selector(|| format!("cl-side-{id}-{i}"))
                     .relative()
-                    .h(px(item_h()))
+                    .h(px(size::side_item()))
                     .flex()
                     .items_center()
                     .gap(px(9.))

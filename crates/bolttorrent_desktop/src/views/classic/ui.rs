@@ -396,7 +396,7 @@ pub fn progress(frac: f32, text: String, fill: Hsla, width: f32, window: &Window
 
 /// How thick a progress bar is.
 fn bar_h() -> f32 {
-    6.
+    super::size::part(6., 5.)
 }
 
 /// `s` in the reader's quotation marks: «…» in Russian, “…” in English.

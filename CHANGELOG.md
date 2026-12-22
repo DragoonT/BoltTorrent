@@ -17,6 +17,8 @@ items into the signed update file. -->
 
 - Classic: the share of a torrent stands beside its bar in the text of the table, and is easy to read in every theme.
   Finished torrents have quieter bars, and one whose files are gone no longer says 100%.
+- Classic: “Compact” rows are really compact. The table shows 20 torrents where it showed 13, and the sidebar and the
+  table's header follow.
 
 ### Fixed
 
