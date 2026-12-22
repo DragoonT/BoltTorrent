@@ -183,7 +183,7 @@ impl ClassicView {
         let w = window.viewport_size().width.as_f32();
         let m = self.model.read(cx);
         // «5 ошибок» stands first and always; the parts after it step aside that much sooner.
-        let (fixes_n, fixes_red) = fixes::tally(m);
+        let (fixes_n, fixes_red) = self.mend(cx);
         let fixes_probe = fixes::badge_probe(m);
         let fixes_text = fixes::count_text(fixes_n);
         let w = if fixes_n > 0 {
@@ -368,11 +368,9 @@ impl ClassicView {
                 let of: std::collections::HashSet<&String> = f.picked.iter().collect();
                 let list = f.rows.iter().filter(|t| of.contains(&t.info_hash));
                 (picked, list.map(|t| t.selected_bytes).sum::<u64>())
-            } else if f.groups.is_empty() {
-                (f.shown(), f.rows.iter().map(|t| t.selected_bytes).sum())
             } else {
                 // Folded groups count as well.
-                (f.shown(), f.groups.iter().map(|g| g.bytes).sum())
+                (f.shown(), f.bytes)
             };
             let what = match (lang(), picked > 1) {
                 (Lang::En, true) => "Selected:",

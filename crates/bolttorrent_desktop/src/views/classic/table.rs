@@ -959,7 +959,7 @@ impl ClassicView {
         };
         let p = theme::colors(cx);
         let l = self.layout(cx);
-        let now = l.fit(self.table_w / ui::text_scale());
+        let now = l.fit_words(self.table_w / ui::text_scale(), self.status_need);
         let drawn = |c: Col| now.iter().find(|x| x.0 == c).map(|x| x.1);
         let room = drawn(Col::Name).map_or(0., |w| (w - NAME_MIN).max(0.));
         let mut widths = Vec::new();
@@ -1908,7 +1908,15 @@ impl ClassicView {
         } else {
             self.table_w
         };
-        let fit = l.fit(full_w / s);
+        self.status_need = match self.tally(f.scope, &p, cx) {
+            Some(t) => {
+                let size = theme::fs(12.5).as_f32();
+                let words = t.words.iter().map(|w| ui::text_w(window, w, size));
+                ((words.fold(0., f32::max) + size::icon() + 6. + 2.) / s).ceil()
+            }
+            None => 0.,
+        };
+        let fit = l.fit_words(full_w / s, self.status_need);
         let others: f32 = fit
             .iter()
             .filter(|x| x.0 != Col::Name)

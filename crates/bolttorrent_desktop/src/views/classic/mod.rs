@@ -25,6 +25,7 @@ mod side;
 pub(crate) mod size;
 mod status;
 mod strip;
+pub(crate) mod tally;
 pub(crate) mod table;
 pub(crate) mod title;
 #[cfg(target_os = "macos")]
@@ -36,6 +37,7 @@ use std::{
     cell::RefCell,
     collections::HashMap,
     rc::Rc,
+    sync::Arc,
     time::UNIX_EPOCH,
 };
 
@@ -50,7 +52,7 @@ use gpui_kit::{
 };
 
 use crate::{
-    api::{Kind, SessionStats, Source, StateName, Torrent},
+    api::{Kind, SessionStats, Snapshot, Source, StateName, Torrent},
     i18n::{L, Lang, lang},
     keys,
     layout::{self, ClassicLayout, Column, PaneDock, Panel, Section},
@@ -529,6 +531,8 @@ pub(crate) struct Frame<'a> {
     /// The headings the rows are gathered under, if they are, and what the table draws.
     pub groups: Vec<groups::Group>,
     pub lines: Vec<groups::Line>,
+    /// The size of all that passes, folded groups too.
+    pub bytes: u64,
     pub selected: Option<String>,
     pub picked: Vec<String>,
     pub search: String,
@@ -588,6 +592,12 @@ pub struct ClassicView {
     /// The sidebar's trackers with their counts, kept for a snapshot: taking every tracker's
     /// host apart at each move of the pointer is dear with thousands of torrents.
     sites: RefCell<Option<side::Sites>>,
+    /// The other numbers of the sidebar, and the rows that pass: once a snapshot (`tally`).
+    tally: RefCell<Option<Rc<tally::Tally>>>,
+    kept: Option<tally::Rows>,
+    mend: RefCell<Option<tally::Mend>>,
+    /// What the longest word of the Status column wants, in the design's px.
+    status_need: f32,
     /// The sidebar lists every tracker, every folder (`side::cut`).
     all_sites: bool,
     all_folders: bool,
@@ -691,6 +701,10 @@ impl ClassicView {
             naming: None,
             tall: true,
             sites: RefCell::new(None),
+            tally: RefCell::new(None),
+            kept: None,
+            mend: RefCell::new(None),
+            status_need: 0.,
             order: Vec::new(),
             numbers: HashMap::new(),
             order_for: None,
@@ -821,7 +835,8 @@ impl ClassicView {
         self.tracker = None;
     }
 
-    fn frame<'a>(&mut self, torrents: &'a [Torrent], cx: &mut Context<Self>) -> Frame<'a> {
+    fn frame<'a>(&mut self, snap: Option<&'a Arc<Snapshot>>, cx: &mut Context<Self>) -> Frame<'a> {
+        let torrents: &'a [Torrent] = snap.map_or(&[], |s| &s.torrents);
         self.let_through(torrents, cx);
         let m = self.model.read(cx);
         let by = m.prefs.layout.classic.group;
@@ -872,42 +887,48 @@ impl ClassicView {
             rows: Vec::new(),
             groups: Vec::new(),
             lines: Vec::new(),
+            bytes: 0,
             selected: m.selected.get(mode).clone(),
             picked: m.picked.clone(),
             search: m.search.clone(),
             all,
         };
-        self.reorder(&f, unix_now());
-        let text = f.search.trim().to_lowercase();
-        let query = crate::views::list::find::Query::new(&text);
-        f.groups = self
-            .group_names
-            .iter()
-            .map(|n| groups::Group {
-                label: n.clone(),
-                folded: self.folded_groups.contains(n),
-                ..Default::default()
-            })
-            .collect();
-        for (k, &i) in self.order.iter().enumerate() {
-            let t = f.all[i];
-            if !self.passes(t) || !query.matches(t) {
-                continue;
+        // Worked out once for a snapshot and what is asked of it, not for every frame.
+        let key = snap.map(|s| tally::RowsKey {
+            snap: s.clone(),
+            scope,
+            sort: self.sort,
+            by,
+            lang: lang(),
+            parts: self.filter_parts(&f.search),
+            folded: self.folded_groups.clone(),
+        });
+        let kept = self.kept.take().filter(|k| Some(&k.key) == key.as_ref());
+        let kept = match (kept, key) {
+            (Some(k), _) => Some(k),
+            (None, Some(key)) => {
+                self.reorder(&f, unix_now());
+                let k = self.pass(&f, key);
+                let rows: Vec<&Torrent> = k.at.iter().map(|&i| f.all[i]).collect();
+                crate::views::list::sort::update_rows(&mut self.rows, &rows);
+                Some(k)
             }
-            if let Some(&g) = self.group_at.get(k) {
-                f.groups[g].add(t);
-                if f.groups[g].folded {
-                    continue;
-                }
+            (None, None) => {
+                self.rows.clear();
+                None
             }
-            f.rows.push(t);
+        };
+        if let Some(k) = &kept {
+            f.rows = k.at.iter().map(|&i| f.all[i]).collect();
+            f.groups = k.groups.clone();
+            f.bytes = k.bytes;
         }
+        self.kept = kept;
         f.lines = groups::lines(&f.groups, f.rows.len());
         self.lines.clear();
         if !f.groups.is_empty() {
             self.lines.extend_from_slice(&f.lines);
         }
-        crate::views::list::sort::update_rows(&mut self.rows, &f.rows);
         if f.rows.len() < f.all.len() || self.net.is_some() {
             self.model.update(cx, |m, cx| {
                 m.retain_visible(&self.rows, cx);
@@ -916,6 +937,39 @@ impl ClassicView {
             });
         }
         f
+    }
+
+    /// The torrents of `f` that pass the filters, in the table's order (`reorder`).
+    fn pass(&self, f: &Frame, key: tally::RowsKey) -> tally::Rows {
+        #[cfg(test)]
+        tally::COUNTED.set(tally::COUNTED.get() + 1);
+        let text = f.search.trim().to_lowercase();
+        let query = crate::views::list::find::Query::new(&text);
+        let mut groups: Vec<groups::Group> = self
+            .group_names
+            .iter()
+            .map(|n| groups::Group {
+                label: n.clone(),
+                folded: self.folded_groups.contains(n),
+                ..Default::default()
+            })
+            .collect();
+        let (mut at, mut bytes) = (Vec::new(), 0);
+        for (k, &i) in self.order.iter().enumerate() {
+            let t = f.all[i];
+            if !self.passes(t) || !query.matches(t) {
+                continue;
+            }
+            bytes += t.selected_bytes;
+            if let Some(&g) = self.group_at.get(k) {
+                groups[g].add(t);
+                if groups[g].folded {
+                    continue;
+                }
+            }
+            at.push(i);
+        }
+        tally::Rows { key, at, groups, bytes }
     }
 
     /// The sidebar's filters (the search box is applied with them).
@@ -947,7 +1001,6 @@ impl ClassicView {
         if m.stats_open {
             return Vec::new();
         }
-        let list = m.list_torrents().into_iter();
         if m.picked.is_empty() {
             // One row, the usual case: no set of every row for it.
             let Some(sel) = m.selected.get(m.mode).as_ref() else {
@@ -956,12 +1009,14 @@ impl ClassicView {
             if !self.rows.contains(sel) {
                 return Vec::new();
             }
-            return list.filter(|t| t.info_hash == *sel).cloned().collect();
+            return m.torrent(sel).cloned().into_iter().collect();
         }
         let picked: std::collections::HashSet<_> = m.picked.iter().collect();
         let visible: std::collections::HashSet<_> =
             self.rows.iter().filter(|h| picked.contains(h)).collect();
-        list.filter(|t| visible.contains(&t.info_hash))
+        m.list_torrents()
+            .into_iter()
+            .filter(|t| visible.contains(&t.info_hash))
             .cloned()
             .collect()
     }
@@ -1319,7 +1374,7 @@ impl Render for ClassicView {
         let _prof = crate::prof::probe("classic");
         let p = theme::colors(cx);
         let snapshot = self.model.read(cx).snap.clone();
-        let f = self.frame(snapshot.as_deref().map_or(&[], |s| &s.torrents), cx);
+        let f = self.frame(snapshot.as_ref(), cx);
 
         // A press somewhere else took the keys from the menu bar.
         if self.walk.is_some() && !self.bar_focus.is_focused(window) {

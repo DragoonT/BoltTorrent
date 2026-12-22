@@ -658,7 +658,10 @@ impl ClassicView {
         // After the buttons: the box, the limits and Settings.
         let rest = find_need + limits_w + 32. + 3. * TOOL_GAP;
         let (full, short) = (sized(true, window), sized(false, window));
-        let words = l.labels && word(window, add_words) + width(&full) + rest <= room;
+        // What the words leave of the bar, the box at its least. Each word is drawn up to a pixel
+        // wider than it is measured.
+        let spare = room - word(window, add_words) - width(&full) - rest - 8.;
+        let words = l.labels && spare >= 0.;
         let add_w = match (l.labels, words) {
             (false, _) => 32.,
             (true, true) => word(window, add_words),
@@ -672,7 +675,7 @@ impl ClassicView {
         } else {
             fitting(&sizes, free - 32. - TOOL_GAP)
         };
-        let find_w = if words { (find_need + 40.).min(290.) } else { find_need };
+        let find_w = if words { (find_need + spare.min(40.)).min(290.) } else { find_need };
 
         let add = tool_button(
             "cl-add",
@@ -934,6 +937,7 @@ impl ClassicView {
             }));
 
         let settings_btn = tool_button("cl-settings", Btn::Icon, "settings", None, true, &p)
+            .debug_selector(|| "cl-settings".to_owned())
             .tooltip(tip(L("Settings (Ctrl+,)", "Настройки (Ctrl+,)")))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.model

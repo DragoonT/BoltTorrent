@@ -44,6 +44,8 @@ items into the signed update file. -->
   had finished they left it where it was or sent it to the end of the queue.
 - Classic: the menu of the toolbar opens whole, hints no longer lie over menus, and “Create torrent” names its real
   shortcut, Ctrl+Shift+N.
+- Classic: with thousands of torrents the window no longer slows down as the pointer moves over the table. With larger
+  text the settings button stays inside the window, and a long state is not cut to make room.
 
 ## 2.6.0
 

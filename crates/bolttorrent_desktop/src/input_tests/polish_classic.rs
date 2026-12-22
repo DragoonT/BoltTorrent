@@ -453,3 +453,72 @@ fn the_facts_stand_beside_their_labels(cx: &mut TestAppContext) {
     w.click_at("pane-hash");
     assert_eq!(w.clipboard(), Some(hash));
 }
+
+/// Milliseconds a frame takes while the pointer goes over the rows: what a long list costs the hand.
+#[gpui_kit::test]
+#[ignore = "a measurement, not a check"]
+fn numbers_of_a_long_table(cx: &mut TestAppContext) {
+    for n in [100, 5_000, 20_000] {
+        let mut w = plain(cx);
+        super::list::populate(&mut w, n);
+        w.frames(3);
+        let t = std::time::Instant::now();
+        for i in 0..60 {
+            let at = gpui_kit::point(px(500. + i as f32), px(130. + 5. * i as f32));
+            w.cx.simulate_mouse_move(at, None, Modifiers::none());
+            w.frames(1);
+        }
+        println!("{n} torrents: {:.1} ms a frame", t.elapsed().as_secs_f64() * 1000. / 60.);
+        w.keys("ctrl-f");
+        w.type_text("copy size:>1mb");
+        w.frames(2);
+        let t = std::time::Instant::now();
+        w.frames(20);
+        println!("{n} torrents, searched: {:.1} ms a frame", t.elapsed().as_secs_f64() * 1000. / 20.);
+    }
+}
+
+/// The pointer over the rows, the hints and the menus count nothing anew: that is done once for a
+/// snapshot, and again when something else is asked of it.
+#[gpui_kit::test]
+fn a_move_of_the_pointer_counts_nothing(cx: &mut TestAppContext) {
+    use crate::views::classic::tally::COUNTED;
+    let mut w = plain(cx);
+    super::list::populate(&mut w, 5_000);
+    w.frames(3);
+    let before = COUNTED.get();
+    for y in 0..20 {
+        let at = gpui_kit::point(px(500.), px(140. + 12. * y as f32));
+        w.cx.simulate_mouse_move(at, None, Modifiers::none());
+        w.frames(1);
+    }
+    w.keys("down down end");
+    w.frames(2);
+    assert_eq!(COUNTED.get(), before);
+    w.keys("ctrl-f");
+    w.type_text("00042");
+    w.frames(3);
+    assert_eq!(COUNTED.get(), before + 5, "the rows once a letter");
+    assert!(w.drawn("cl-sb-picked"));
+}
+
+/// The toolbar ends inside the window at every width and text size, in both languages: words go
+/// first, then buttons go under «⋯», and the gear stays whole.
+#[gpui_kit::test]
+fn the_toolbar_ends_inside_the_window(cx: &mut TestAppContext) {
+    use crate::i18n::Lang;
+    let _lang = crate::i18n::TEST_LOCK.lock();
+    for (lang, text) in [(Lang::Ru, 100), (Lang::Ru, 125), (Lang::En, 100), (Lang::En, 125)] {
+        crate::i18n::set_lang(lang);
+        let prefs = Prefs { lang, ..with_density(Density::Normal, text) };
+        let start = StartOptions::default();
+        let mut w = open_with(cx, Look::Classic, Scenario::Plain, prefs, start);
+        for width in (960..1500).step_by(20) {
+            w.cx.simulate_resize(gpui_kit::size(px(width as f32), px(700.)));
+            w.frames(1);
+            let gear = bounds(&mut w, "cl-settings");
+            assert!(gear.right() <= px(width as f32 - 8.), "{lang:?}, {text} %, {width}: {gear:?}");
+        }
+    }
+    crate::i18n::set_lang(Lang::En);
+}

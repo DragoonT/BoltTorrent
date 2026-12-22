@@ -787,12 +787,12 @@ impl ClassicLayout {
 
     /// The least a column gives itself up to before another one goes: the bar beside the percent and
     /// the room after a state's word are not worth a column of figures. A width set by hand holds.
-    fn soft_width(&self, c: Column) -> f32 {
+    fn soft_width(&self, c: Column, status: f32) -> f32 {
         let w = self.width_of(c);
         match c {
             _ if self.widths.contains_key(&c) => w,
             Column::Progress => w.min(92.),
-            Column::Status => w.min(106.),
+            Column::Status => w.min(status),
             _ => w,
         }
     }
@@ -802,6 +802,12 @@ impl ClassicLayout {
     /// roomy ones become narrower; then others go from the right. A short name gets some of the
     /// roomy ones' width too.
     pub fn fit(&self, width: f32) -> Vec<(Column, f32)> {
+        self.fit_words(width, 106.)
+    }
+
+    /// [`Self::fit`] where the longest word of the Status column wants `status` px: it is never cut
+    /// for the room.
+    pub fn fit_words(&self, width: f32, status: f32) -> Vec<(Column, f32)> {
         let mut cols = self.shown();
         let sum = |cols: &[Column], of: &dyn Fn(Column) -> f32| {
             cols.iter()
@@ -811,7 +817,7 @@ impl ClassicLayout {
                 + COL_GAP * cols.len().saturating_sub(1) as f32
                 + 2. * COL_PAD
         };
-        let fits = |cols: &[Column]| width - sum(cols, &|c| self.soft_width(c)) >= NAME_MIN;
+        let fits = |cols: &[Column]| width - sum(cols, &|c| self.soft_width(c, status)) >= NAME_MIN;
         let whole = |cols: &[Column]| width - sum(cols, &|c| self.width_of(c)) >= NAME_MIN;
         for c in Column::DROP {
             if whole(&cols) || (c.worth_room() && fits(&cols)) {
@@ -828,7 +834,7 @@ impl ClassicLayout {
             }
         }
         // What the name lacks comes from the roomy ones, in equal parts of what each can give.
-        let give = |c: Column| self.width_of(c) - self.soft_width(c);
+        let give = |c: Column| self.width_of(c) - self.soft_width(c, status);
         let all: f32 = cols.iter().map(|c| give(*c)).sum();
         let lacks = NAME_FAIR - (width - sum(&cols, &|c| self.width_of(c)));
         let part = if all > 0. { (lacks / all).clamp(0., 1.) } else { 0. };
@@ -1750,6 +1756,9 @@ mod tests {
             assert!(of(&c, w, Column::Progress).is_none_or(|x| (92. ..=128.).contains(&x)), "{w}");
             assert!(of(&c, w, Column::Status).is_none_or(|x| (106. ..=128.).contains(&x)), "{w}");
         }
+        // A long word of a state keeps its room.
+        let status = c.fit_words(760., 127.).into_iter().find(|x| x.0 == Column::Status).unwrap().1;
+        assert!(status >= 127., "{status}");
         // A width set by hand is the user's word.
         c.set_width(Column::Progress, 128.);
         assert_eq!(of(&c, 745., Column::Progress), Some(128.));

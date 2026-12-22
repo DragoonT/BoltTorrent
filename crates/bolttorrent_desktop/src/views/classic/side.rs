@@ -34,7 +34,7 @@ use crate::{
 
 use super::{
     ClassicView, Frame, Pop, Status,
-    labels::{self, NameOf, RowsMove},
+    labels::{NameOf, RowsMove},
     size,
     ui::{self, cat_color},
 };
@@ -503,6 +503,10 @@ impl ClassicView {
         let hide_empty = l.hide_empty;
         let naming = self.naming.as_ref().map(|n| &n.what);
 
+        let Some(n) = self.tally(f.scope, &p, cx) else {
+            return div().w(px(width)).h_full().bg(p.bg_2).into_any_element();
+        };
+
         // Status.
         let statuses: Vec<Item> = Status::ALL
             .into_iter()
@@ -511,7 +515,7 @@ impl ClassicView {
                 ..Item::new(
                     status_mark(s, &p),
                     s.label().to_owned(),
-                    f.all.iter().filter(|t| s.passes(t)).count(),
+                    n.status(s),
                     !stats && self.status == s,
                     Rc::new(
                         move |this: &mut ClassicView, cx: &mut Context<ClassicView>| {
@@ -547,7 +551,7 @@ impl ClassicView {
             nets.push(Item::new(
                 Mark::Icon(TabId::All.icon(), p.text),
                 L("Both", "Обе").to_owned(),
-                m.list_torrents().len(),
+                n.net(None),
                 !stats && net.is_none(),
                 Rc::new(
                     move |this: &mut ClassicView, cx: &mut Context<ClassicView>| {
@@ -568,7 +572,7 @@ impl ClassicView {
                     Kind::Air if !m.needs_adapter() => format!("{name} · {vpn}"),
                     _ => name,
                 },
-                m.torrents_of(k).len(),
+                n.net(Some(k)),
                 !stats && if merged { net == Some(k) } else { f.mode == k },
                 Rc::new(
                     move |this: &mut ClassicView, cx: &mut Context<ClassicView>| {
@@ -593,14 +597,15 @@ impl ClassicView {
                 Pop::item(L(what.0, what.1), Some("x"), move |this, _, cx| remove(this, cx)),
             ]
         };
-        let cats = labels::categories(m);
-        let any_cat = !cats.is_empty();
+        let any_cat = !n.cats.is_empty();
         let in_settings: Vec<String> = (m.snap.as_deref())
             .map(|s| s.settings.categories.iter().map(|c| c.name.clone()).collect())
             .unwrap_or_default();
-        let mut cat_items: Vec<Item> = cats
-            .into_iter()
-            .map(|c| {
+        let mut cat_items: Vec<Item> = n
+            .cats
+            .iter()
+            .cloned()
+            .map(|(c, count)| {
                 let (of, to, gone) = (c.clone(), c.clone(), c.clone());
                 let mut more = edit_lines(
                     NameOf::RenameCategory(c.clone()),
@@ -634,10 +639,7 @@ impl ClassicView {
                     ..Item::new(
                         Mark::Tag(cat_color(&c, &p)),
                         c.clone(),
-                        f.all
-                            .iter()
-                            .filter(|t| t.category.as_deref() == Some(c.as_str()))
-                            .count(),
+                        count,
                         // Statistics in the main area: no filter of the list is lit, as above.
                         !stats && self.category.as_deref() == Some(c.as_str()),
                         toggling(|v| &mut v.category, c.clone()),
@@ -645,7 +647,7 @@ impl ClassicView {
                 }
             })
             .collect();
-        let no_cat = f.all.iter().filter(|t| t.category.is_none()).count();
+        let no_cat = n.no_cat;
         if any_cat && (no_cat > 0 || self.category.as_deref() == Some("")) {
             cat_items.push(Item {
                 pass: Some(Rc::new(|t: &Torrent| t.category.is_none())),
@@ -661,11 +663,12 @@ impl ClassicView {
         }
 
         // Tags, by name; they live on the torrents.
-        let tags = labels::tags(f.all.iter().copied());
-        let any_tag = !tags.is_empty();
-        let mut tag_items: Vec<Item> = tags
-            .into_iter()
-            .map(|x| {
+        let any_tag = !n.tags.is_empty();
+        let mut tag_items: Vec<Item> = n
+            .tags
+            .iter()
+            .cloned()
+            .map(|(x, count)| {
                 let (of, to, gone) = (x.clone(), x.clone(), x.clone());
                 Item {
                     naming: naming == Some(&NameOf::RenameTag(x.clone())),
@@ -681,7 +684,7 @@ impl ClassicView {
                     ..Item::new(
                         Mark::Icon("tag", p.text_3),
                         x.clone(),
-                        f.all.iter().filter(|t| t.tags.contains(&x)).count(),
+                        count,
                         !stats && self.tag.as_ref() == Some(&x),
                         toggling(|v| &mut v.tag, x.clone()),
                     )
@@ -694,7 +697,7 @@ impl ClassicView {
                 ..Item::new(
                     Mark::Icon("circle-dashed", p.text_3),
                     L("No tags", "Без меток").to_owned(),
-                    f.all.iter().filter(|t| t.tags.is_empty()).count(),
+                    n.no_tag,
                     !stats && self.tag.as_deref() == Some(""),
                     toggling(|v| &mut v.tag, String::new()),
                 )
@@ -702,15 +705,7 @@ impl ClassicView {
         }
 
         // Folders, the fullest first; with one there is nothing to choose.
-        let mut folders: Vec<(String, usize)> = Vec::new();
-        {
-            let mut n: std::collections::HashMap<&str, usize> = Default::default();
-            for t in &f.all {
-                *n.entry(super::groups::place(t)).or_default() += 1;
-            }
-            folders.extend(n.into_iter().map(|(a, b)| (a.to_owned(), b)));
-            folders.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-        }
+        let folders = n.folders.clone();
         let many = folders.len() > 1;
         let chosen = self.folder.as_ref();
         let (first, long) = cut(folders.len(), self.all_folders);
@@ -741,7 +736,7 @@ impl ClassicView {
         // Trackers (qBittorrent's tracker filter): trackerless, tracker error, other error and
         // warning, then the sites, the busiest first. The groups show once a torrent has a
         // tracker; a group without torrents is faint but there, as in qBittorrent.
-        let any_tracker = f.all.iter().any(|t| !t.trackers.is_empty());
+        let any_tracker = n.any_tracker;
         let lines: Vec<(TrackerFilter, usize)> = match &m.snap {
             Some(snap) if any_tracker => {
                 let mut kept = self.sites.borrow_mut();
