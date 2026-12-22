@@ -220,6 +220,8 @@ items into the signed update file. -->
 - What to fix: only the first way out is a bright button, and “Hide” shows under the pointer.
 - The list of a qBittorrent on another computer looks like your own: the state's icon stands before the name, and
   what is not there is empty instead of a dash. A wrong password says where the right one is set.
+- Settings → General → Updates says in one sentence how it stands with a new version and has the one button that
+  helps. Show opens what is new in it, and in the version you have.
 
 ### Fixed
 

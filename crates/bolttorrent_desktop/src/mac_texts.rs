@@ -81,10 +81,10 @@ const TEXTS: &[(&str, &str)] = &[
      "macOS запоминает, что файл пришёл из интернета. Прежде чем открыть его в первый раз, она проверит файл и спросит вас."),
 
     // ---- updates
-    ("Downloaded in the background and installed when you quit BoltTorrent, or while it sits in the tray and nothing downloads.",
-     "BoltTorrent tells about a new version; it is downloaded from the project's page."),
-    ("Скачиваются в\u{a0}фоне и ставятся, когда вы выходите из BoltTorrent или он спрятан в\u{a0}трей и ничего не качает",
-     "BoltTorrent сообщает о\u{a0}новой версии, скачать её можно на странице проекта"),
+    ("The system did not let BoltTorrent change its own files. The version stayed the same.",
+     "macOS did not let BoltTorrent update itself. Turn it on in System Settings → Privacy & Security → App Management and try again."),
+    ("Система не дала BoltTorrent заменить собственные файлы. Версия осталась прежней.",
+     "macOS не\u{a0}дала BoltTorrent обновить себя. Включите его в\u{a0}«Системные настройки → Конфиденциальность и\u{a0}безопасность → Управление приложениями» и\u{a0}повторите."),
 
     // ---- files and the Trash
     ("Files in the Recycle Bin can be restored. If one doesn't fit there, Windows asks before deleting it; at a share limit or from the Web UI it stays.",
