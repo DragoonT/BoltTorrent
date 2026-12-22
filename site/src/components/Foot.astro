@@ -7,7 +7,7 @@ const path = Astro.url.pathname;
   <div class="cols">
     <nav class="foot-index" aria-label="All sheets">
       {sheets.map((s) => <a href={s.href} aria-current={path === s.href ? 'page' : undefined}><b>{s.t}</b><span>{s.d}</span><i data-have={s.href} aria-hidden="true"></i></a>)}
-      <div id="have" data-live><b></b><p><span></span><button type="button" hidden>Pass a copy on</button></p></div>
+      <div id="foot-have" data-live><b></b><p><span></span><button type="button" hidden>Pass a copy on</button></p></div>
     </nav>
     <div class="foot-out">
       <ul>

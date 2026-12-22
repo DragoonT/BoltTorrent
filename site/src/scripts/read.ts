@@ -10,7 +10,7 @@ const write = (e: Element, t: string) => { if (e.textContent !== t) e.textConten
 const bits = (n: number) => { let c = 0; for (let v = n; v; v &= v - 1) c++; return c; };
 
 const have = load(), bars = $$('.foot-index [data-have]'), path = document.body.dataset.sheet ?? '', own = bars.some((b) => b.dataset.have === path);
-const sum = $('#have'), pass = $<HTMLButtonElement>('button', sum), all = bars.length * PIECES;
+const sum = $('#foot-have'), pass = $<HTMLButtonElement>('button', sum), all = bars.length * PIECES;
 let given = 0;
 try { given = Number(localStorage.getItem('given')) || 0; } catch { /* the same */ }
 

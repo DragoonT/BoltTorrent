@@ -157,15 +157,15 @@ html:not([data-theme="night"]) .mark::before { display: none; }
 .foot-index a[aria-current] b::after { content: " (you are here)"; font-weight: 400; color: var(--grey); }
 .foot-index a[aria-current]:hover b::after { color: var(--on-lemon); }
 /* how much of each sheet has been on this screen, in pieces, like a torrent */
-.foot-index i, #have { display: none; }
+.foot-index i, #foot-have { display: none; }
 .js .foot-index i { display: block; height: .5rem; margin-top: .55rem; border: 1px solid var(--ink); background-color: var(--card); }
 .foot-index a:hover i { border-color: var(--on-lemon); }
-.js #have { display: block; border-top: 1px solid var(--ink); padding: .55rem var(--pad) .7rem; font-size: .9375rem; line-height: 1.35; }
-#have p { color: var(--grey); }
-#have.whole b { width: fit-content; margin-left: -.3rem; padding: 0 .3rem; background: var(--lemon); color: var(--on-lemon); }
-#have span { display: inline; }
-#have button { text-decoration: underline; text-underline-offset: .2em; color: var(--ink); min-height: 1.5rem; }
-#have button:hover { background: var(--lemon); color: var(--on-lemon); }
+.js #foot-have { display: block; border-top: 1px solid var(--ink); padding: .55rem var(--pad) .7rem; font-size: .9375rem; line-height: 1.35; }
+#foot-have p { color: var(--grey); }
+#foot-have.whole b { width: fit-content; margin-left: -.3rem; padding: 0 .3rem; background: var(--lemon); color: var(--on-lemon); }
+#foot-have span { display: inline; }
+#foot-have button { text-decoration: underline; text-underline-offset: .2em; color: var(--ink); min-height: 1.5rem; }
+#foot-have button:hover { background: var(--lemon); color: var(--on-lemon); }
 .foot-out { grid-column: 7 / 9; border-top: 1px solid var(--ink); padding: .6rem var(--pad); }
 .foot-out li { padding-bottom: .35rem; }
 .foot-out p { margin-top: 1rem; }
