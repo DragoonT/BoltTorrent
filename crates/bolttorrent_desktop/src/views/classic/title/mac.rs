@@ -26,9 +26,10 @@ use objc2_app_kit::{
 use objc2_foundation::NSString;
 
 use super::super::{
-    About, AirSettings, InvertSelection, LookClassic, LookTablo, PauseSelected,
-    QueueDownSelected, QueueUpSelected, Quit, RemoveSelected, SelectAll, ShowBothNets, ShowKeys,
-    StartSelected, ClassicView, TogglePane, ToggleSide, about, queue_room,
+    About, AirSettings, CheckFirst, DownloadRest, InvertSelection, LookClassic, LookTablo,
+    MarkComplete, PauseSelected, QueueDownSelected, QueueUpSelected, Quit, RemoveSelected,
+    ResetFilters, SearchDht, SelectAll, ShowBothNets, ShowKeys, StartSelected, ClassicView,
+    SwapPaneDock, TogglePane, ToggleSide, about, arrange::Arrange, queue_room,
 };
 use super::{Line, Menu, Now, item, lines};
 use crate::{
@@ -45,7 +46,7 @@ use crate::{
     sys,
     tray::WindowAction,
     views::{
-        list::{ListView, actions::*, sort::starts},
+        list::{ListView, actions::*, menu::RowAct, sort::starts},
         mini,
     },
 };
@@ -123,6 +124,8 @@ macro_rules! for_the_main_window {
             Reannounce, EditTorrents, SetLocation, UseFolder, SuperSeed, AddPeersTo, OpenFolder,
             ReplaceTrackerAddress, PlayTorrent, CopyName, CopyHash, CopyHashV2, CopyMagnet, CopyComment,
             CopyContentPath, ShowBothNets, ShowIntake, ShowAir, TogglePane, ToggleSide,
+            SwapPaneDock, ResetFilters, RenameTorrent, DownloadRest, MarkComplete, CheckFirst,
+            SearchDht,
             AirSettings,
             ToggleHero, ShowStats, ShowEvents, OpenLog, CycleTheme, LookTablo, LookClassic,
             OpenPalette, ToggleQuiet, LockWindow, ShowHealth, AfterDoneNothing, AfterDoneSleep,
@@ -140,6 +143,8 @@ fn forward_all(cx: &mut App) {
         )*};
     }
     for_the_main_window!(listen);
+    // One action for every line of the table's arrangement, each with what it changes.
+    cx.on_action(|a: &Arrange, cx| forward(a.boxed_clone(), cx));
 }
 
 /// The main window comes up and takes the action the window in front did not.
@@ -216,6 +221,13 @@ pub fn wire<V: 'static>(
         QueueDownSelected => |m: &M, l: &T, cx: &mut Context<V>| in_list(m, l, cx, |l, cx| l.queue_step(false, cx)),
         TogglePane => |_: &M, _: &T, _: &mut Context<V>| (),
         ToggleSide => |_: &M, _: &T, _: &mut Context<V>| (),
+        SwapPaneDock => |_: &M, _: &T, _: &mut Context<V>| (),
+        ResetFilters => |_: &M, _: &T, _: &mut Context<V>| (),
+        Arrange => |_: &M, _: &T, _: &mut Context<V>| (),
+        DownloadRest => |m: &M, _: &T, cx: &mut Context<V>| run(m, RowAct::DownloadRest, None, cx),
+        MarkComplete => |m: &M, _: &T, cx: &mut Context<V>| run(m, RowAct::MarkComplete, None, cx),
+        CheckFirst => |m: &M, _: &T, cx: &mut Context<V>| run(m, RowAct::CheckFirst, None, cx),
+        SearchDht => |m: &M, _: &T, cx: &mut Context<V>| run(m, RowAct::SearchDht, None, cx),
         AirSettings => |m: &M, _: &T, cx: &mut Context<V>| m.update(cx, |m, cx| {
             m.open_air_setting(cx)
         }),
@@ -259,6 +271,7 @@ pub fn now_in_tablo(m: &AppModel) -> Now {
         cursor,
         after: m.app.as_ref().map_or(AfterDone::Nothing, |a| a.after_done),
         session_paused: crate::views::session_ctl::session_paused(m),
+        table: None,
     }
 }
 
@@ -543,7 +556,10 @@ fn collect(menu: &NSMenu, out: &mut Vec<(Retained<NSMenuItem>, Option<Sel>)>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::i18n::{TEST_LOCK, set_lang};
+    use crate::{
+        i18n::{TEST_LOCK, set_lang},
+        views::classic::arrange::Table,
+    };
 
     fn now(look: Look) -> Now {
         Now {
@@ -564,6 +580,11 @@ mod tests {
             cursor: None,
             after: AfterDone::Nothing,
             session_paused: false,
+            table: (look == Look::Classic).then(|| Table {
+                l: Default::default(),
+                density: Default::default(),
+                filtered: false,
+            }),
         }
     }
 
@@ -590,13 +611,16 @@ mod tests {
             ($($action:ident),* $(,)?) => { known.extend([$($action.name()),*]) };
         }
         for_the_main_window!(names);
+        known.push(Arrange::name_for_type());
         for look in [Look::Tablo, Look::Classic] {
             let items = all(look);
             assert!(items.len() > 60, "{}", items.len());
             for i in &items {
                 assert!(known.contains(&i.action), "{} ({})", i.label, i.action);
             }
-            let mut names: Vec<_> = items.iter().map(|i| i.action).collect();
+            // `Arrange` stands in many lines, with another change in each.
+            let one = |i: &&Shown| i.action != Arrange::name_for_type();
+            let mut names: Vec<_> = items.iter().filter(one).map(|i| i.action).collect();
             names.sort_unstable();
             let before = names.len();
             names.dedup();

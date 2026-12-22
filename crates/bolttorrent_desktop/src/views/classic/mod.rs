@@ -11,6 +11,7 @@
 //! overlays of the root view.
 
 mod anim;
+pub(crate) mod arrange;
 pub mod empty_pane;
 mod filter_acts;
 mod filters;
@@ -59,7 +60,7 @@ use crate::{
     views::{
         details::DetailsView,
         drag,
-        list::{actions as row_actions, sort::starts},
+        list::{actions as row_actions, menu::RowAct, sort::starts},
         popout,
         stats::StatsView,
     },
@@ -109,6 +110,13 @@ actions!(
         About,
         /// Help → Keyboard shortcuts
         ShowKeys,
+        /// View → Reset the filters: the sidebar's and the search
+        ResetFilters,
+        /// Torrent → More: what the row menu's «Ещё» and the palette have for it too
+        DownloadRest,
+        MarkComplete,
+        CheckFirst,
+        SearchDht,
     ]
 );
 
@@ -1097,8 +1105,11 @@ impl ClassicView {
         let seps = items.iter().filter(|i| matches!(i, Pop::Sep)).count();
         let lines = (items.len() - seps, seps);
         let view = cx.weak_entity();
+        // As high as the window lets it: gpui-component stops a long menu halfway and gives it a
+        // bar to scroll, with room for all of it around.
+        let high = window.viewport_size().height - px(16.);
         let menu = PopupMenu::build(window, cx, move |menu, window, cx| {
-            Pop::fill(menu.min_w(px(220.)), items, &view, window, cx)
+            Pop::fill(menu.min_w(px(220.)).max_h(high), items, &view, window, cx)
         });
         self.show_menu(menu, at, corner, lines, tag, false, window, cx);
     }
@@ -1522,6 +1533,20 @@ impl Render for ClassicView {
                 crate::views::session_ctl::quit(&this.model, cx)
             }))
             .on_action(cx.listener(|this, _: &About, _, cx| this.about(cx)))
+            .on_action(cx.listener(Self::on_arrange))
+            .on_action(cx.listener(|this, _: &ResetFilters, _, cx| this.reset_filters(cx)))
+            .on_action(cx.listener(|this, _: &DownloadRest, _, cx| {
+                row_actions::run(&this.model, RowAct::DownloadRest, None, cx)
+            }))
+            .on_action(cx.listener(|this, _: &MarkComplete, _, cx| {
+                row_actions::run(&this.model, RowAct::MarkComplete, None, cx)
+            }))
+            .on_action(cx.listener(|this, _: &CheckFirst, _, cx| {
+                row_actions::run(&this.model, RowAct::CheckFirst, None, cx)
+            }))
+            .on_action(cx.listener(|this, _: &SearchDht, _, cx| {
+                row_actions::run(&this.model, RowAct::SearchDht, None, cx)
+            }))
             .on_action(cx.listener(|this, _: &ShowKeys, _, cx| {
                 this.model.update(cx, |m, cx| {
                     m.open_settings(true, Some(crate::model::SettingsSection::Keys), cx)

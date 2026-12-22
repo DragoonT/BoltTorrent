@@ -539,12 +539,14 @@ impl Tool {
     ];
 
     /// The buttons that wait in the toolbar's menu until the user puts them there.
-    pub const EXTRA: [Tool; 8] = [
+    pub const EXTRA: [Tool; 9] = [
         Tool::Create,
         Tool::Recheck,
         Tool::Announce,
         Tool::Edit,
         Tool::Play,
+        // The first line of the speed limits' menu, beside them.
+        Tool::Quiet,
         Tool::Stats,
         Tool::Journal,
         Tool::Mini,

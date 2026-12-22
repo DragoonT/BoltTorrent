@@ -1,6 +1,9 @@
 //! bolttorrent: BoltTorrent's window on GPUI + GPUI Kit.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+// The kit's own words for what the macros of GPUI write (`#[derive(Action)]`).
+extern crate gpui_kit as gpui;
+
 mod api;
 mod app;
 mod appearance;

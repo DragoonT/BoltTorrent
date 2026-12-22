@@ -28,6 +28,7 @@ use crate::{
     },
     brand,
     i18n::L,
+    layout::PaneDock,
     prefs::Look,
     theme::{self, Palette, glyph},
     views::list::{
@@ -37,10 +38,14 @@ use crate::{
             CopyHash, CopyHashV2, CopyMagnet,
             CopyName, EditTorrents, ForceStart, LockWindow, OpenFolder, OpenQueueSettings,
             OpenSpeedSettings, PauseAll, PlayTorrent, QueueBottom, QueueTop, Reannounce, Recheck,
-            ResumeAll, SaveTorrentFile, LookForUpdates, SetLocation, ShowEvents, ShowHealth, SuperSeed, ToggleSession,
+            RenameTorrent, ResumeAll, SaveTorrentFile, LookForUpdates, SetLocation, ShowEvents, ShowHealth, SuperSeed, ToggleSession,
             OpenSearchPlugins, ReplaceTrackerAddress, UseFolder,
         },
-        menu::{can_force, can_order, can_super_seed, force_label, playable, super_seed_label},
+        dht_search::can_search_dht,
+        menu::{
+            can_force, can_mark_complete, can_order, can_super_seed, force_label, playable,
+            super_seed_label,
+        },
     },
 };
 
@@ -48,9 +53,11 @@ use crate::{
 pub mod mac;
 
 use super::{
-    About, AirSettings, ClassicView, InvertSelection, LookClassic, LookTablo, PauseSelected,
-    QueueDownSelected, QueueUpSelected, Quit, RemoveSelected, SelectAll, ShowBothNets, ShowKeys,
-    StartSelected, TogglePane, ToggleSide,
+    About, AirSettings, CheckFirst, ClassicView, DownloadRest, InvertSelection, LookClassic,
+    LookTablo, MarkComplete, PauseSelected, QueueDownSelected, QueueUpSelected, Quit,
+    RemoveSelected, ResetFilters, SearchDht, SelectAll, ShowBothNets, ShowKeys, StartSelected,
+    SwapPaneDock, TogglePane, ToggleSide,
+    arrange::{Arrange, Node, Table},
 };
 
 
@@ -137,6 +144,8 @@ pub struct Now {
     after: AfterDone,
     /// The open tab's session is paused (Edit → Pause the session is ticked).
     session_paused: bool,
+    /// How Classic's table is arranged; none in Tablo.
+    table: Option<Table>,
 }
 
 impl ClassicView {
@@ -177,6 +186,7 @@ impl ClassicView {
             cursor,
             after: m.app.as_ref().map_or(AfterDone::Nothing, |a| a.after_done),
             session_paused: crate::views::session_ctl::session_paused(m),
+            table: Some(self.table_now(cx)),
         }
     }
 }
@@ -247,6 +257,19 @@ fn check(label: &str, on: bool, action: impl Action) -> Line {
         action: Box::new(action),
         disabled: false,
         check: Some(on),
+    }
+}
+
+/// A line of the table's arrangement (`arrange`).
+fn arrange(node: Node) -> Line {
+    match node {
+        Node::Sep => Line::Sep,
+        Node::Check(label, on, change) => check(label, on, Arrange(change)),
+        Node::Sub(label, icon, nodes) => Line::Sub {
+            label: label.to_owned(),
+            icon,
+            lines: nodes.into_iter().map(arrange).collect(),
+        },
     }
 }
 
@@ -347,6 +370,7 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
             item(L("Find…", "Найти…"), "search", FindTorrent),
         ],
         Menu::Torrent => vec![
+            item_if(L("Rename…", "Переименовать…"), "pencil", RenameTorrent, any),
             item_if(
                 L("Check files", "Проверить файлы"),
                 "file-check",
@@ -441,6 +465,36 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
                     ),
                 ],
             },
+            Line::Sub {
+                label: L("More", "Ещё").to_owned(),
+                icon: "ellipsis",
+                lines: vec![
+                    item_if(
+                        L("Search DHT now", "Искать в DHT"),
+                        "atom",
+                        SearchDht,
+                        t.is_some_and(can_search_dht),
+                    ),
+                    item_if(
+                        L("Check first", "Проверить первым"),
+                        "scan-search",
+                        CheckFirst,
+                        t.is_some_and(Torrent::in_check_line),
+                    ),
+                    item_if(
+                        crate::views::mark_complete::label(),
+                        "file-check",
+                        MarkComplete,
+                        t.is_some_and(can_mark_complete),
+                    ),
+                    item_if(
+                        crate::views::dialogs::use_folder::rest_label(),
+                        "download",
+                        DownloadRest,
+                        t.is_some_and(|t| t.kind == Kind::Intake && t.found_part.is_some()),
+                    ),
+                ],
+            },
         ],
         Menu::View => {
             // Split, the networks are the tabs; merged, they filter the one list as the
@@ -479,6 +533,24 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
                     n.pane_shown,
                     TogglePane,
                 ),
+            ]);
+            if let Some(t) = &n.table {
+                v.extend([
+                    check(
+                        L("Details beside the table", "Подробности справа"),
+                        t.l.pane == PaneDock::Right,
+                        SwapPaneDock,
+                    ),
+                    Line::Sep,
+                    arrange(t.columns()),
+                    arrange(t.rows()),
+                    arrange(t.groups()),
+                    arrange(t.double_click()),
+                    item_if(L("Reset the filters", "Сбросить фильтры"), "funnel-x", ResetFilters, t.filtered),
+                    Line::Sep,
+                ]);
+            }
+            v.extend([
                 item(L("Statistics", "Статистика"), "chart-column", ShowStats),
                 item(L("Event journal", "Журнал событий"), "history", ShowEvents),
                 item(L("App log", "Журнал программы"), "scroll-text", OpenLog),
@@ -712,6 +784,8 @@ impl ClassicView {
         let menu = PopupMenu::build(window, cx, move |menu, window, cx| {
             let menu =
                 menu.action_context(ctx)
+                    // No bar over a menu that fits, and none taller than the window.
+                    .max_h(window.viewport_size().height - at.y - px(8.))
                     .min_w(px(if which == Menu::Help { 230. } else { 260. }));
             build(menu, lines(which, &n), window, cx)
         });
@@ -922,6 +996,11 @@ mod tests {
             cursor,
             after: AfterDone::Sleep,
             session_paused: false,
+            table: Some(Table {
+                l: Default::default(),
+                density: Default::default(),
+                filtered: false,
+            }),
         }
     }
 
@@ -1013,6 +1092,86 @@ mod tests {
         ] {
             assert!(names.contains(&a), "{a} is not in the menu bar");
         }
+    }
+
+    /// What the palette can do with a torrent has a line in the menu bar.
+    #[test]
+    fn the_menu_bar_has_every_torrent_command_of_the_palette() {
+        use crate::views::list::menu::RowAct as R;
+        let _g = TEST_LOCK.lock();
+        set_lang(Lang::En);
+        let mut t = torrent("x", Kind::Intake, StateName::Checking);
+        t.queue_pos = Some(1);
+        t.content = crate::api::ContentHint::Video;
+        t.info_hash_v2 = Some("ff".into());
+        t.found_part = Some(crate::api::FoundFiles::default());
+        let mut names: Vec<&str> = all(&now_with(Some(t.clone()), Kind::Intake)).iter().map(|i| i.1).collect();
+        t.state = StateName::Downloading;
+        names.extend(all(&now_with(Some(t.clone()), Kind::Intake)).iter().map(|i| i.1));
+        let mut acts = Vec::new();
+        for state in [StateName::Checking, StateName::Downloading, StateName::Paused] {
+            t.state = state;
+            acts.extend(crate::views::palette::selection_commands(&t, true).into_iter().map(|c| c.4));
+        }
+        assert!(acts.len() > 60, "{}", acts.len());
+        for a in acts {
+            let name = match a {
+                R::AddPeers => AddPeersTo.name(),
+                R::Announce => Reannounce.name(),
+                R::Check => Recheck.name(),
+                R::CheckFirst => CheckFirst.name(),
+                R::CopyComment => CopyComment.name(),
+                R::CopyHash => CopyHash.name(),
+                R::CopyHashV2 => CopyHashV2.name(),
+                R::CopyMagnet => CopyMagnet.name(),
+                R::CopyName => CopyName.name(),
+                R::CopyPath => CopyContentPath.name(),
+                R::DownloadRest => DownloadRest.name(),
+                R::Edit => EditTorrents.name(),
+                R::Force => ForceStart.name(),
+                R::MarkComplete => MarkComplete.name(),
+                R::MoveFiles => SetLocation.name(),
+                R::OpenFolder => OpenFolder.name(),
+                R::Play => PlayTorrent.name(),
+                R::QueueBottom => QueueBottom.name(),
+                R::QueueTop => QueueTop.name(),
+                R::Rename => RenameTorrent.name(),
+                R::ReplaceTrackers => ReplaceTrackerAddress.name(),
+                R::SaveTorrent => SaveTorrentFile.name(),
+                R::SearchDht => SearchDht.name(),
+                R::SuperSeed => SuperSeed.name(),
+                R::UseFolder => UseFolder.name(),
+                // A tab of the pane under the table.
+                R::Options => continue,
+                a => panic!("{a:?} is in the palette and has no line in the menu bar"),
+            };
+            assert!(names.contains(&name), "{name} is not in the menu bar");
+        }
+    }
+
+    /// «Вид» has the whole look of the table, ticked as it is; Tablo's window (a Mac's bar) has none
+    /// of it.
+    #[test]
+    fn the_view_menu_arranges_the_table() {
+        let _g = TEST_LOCK.lock();
+        set_lang(Lang::Ru);
+        let mut n = now_with(None, Kind::Intake);
+        let view = items(&lines(Menu::View, &n));
+        let of = |label: &str| view.iter().find(|i| i.0 == label).unwrap_or_else(|| panic!("no «{label}»"));
+        assert_eq!(of("Обычно").3, Some(true));
+        assert_eq!(of("Плотно").3, Some(false));
+        assert_eq!(of("Размер").3, Some(true), "a column that shows");
+        assert_eq!(of("Папка").3, Some(false), "one that waits");
+        assert!(of("Сбросить фильтры").2, "nothing to reset");
+        n.table.as_mut().unwrap().filtered = true;
+        n.table.as_mut().unwrap().density = crate::appearance::Density::Compact;
+        let view = items(&lines(Menu::View, &n));
+        assert!(view.iter().any(|i| i.0 == "Сбросить фильтры" && !i.2));
+        assert!(view.iter().any(|i| i.0 == "Плотно" && i.3 == Some(true)));
+        n.table = None;
+        let view = items(&lines(Menu::View, &n));
+        assert!(!view.iter().any(|i| i.1 == Arrange::name_for_type() || i.1 == ResetFilters.name()));
+        set_lang(Lang::En);
     }
 
     #[test]

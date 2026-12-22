@@ -38,7 +38,7 @@ use crate::{
 };
 
 use super::{
-    ClassicView, Frame, LIST, Pop, anim, filters,
+    ClassicView, Frame, LIST, Pop, anim, arrange, filters,
     groups::{self, Line, cmp_labels},
     labels::RowsMove,
     pop, row_actions, site, size,
@@ -579,6 +579,9 @@ fn content_color(c: ContentHint, p: &Palette) -> (gpui_kit::Hsla, &'static str) 
     }
 }
 
+/// How many of the longest texts of a column are measured to fit it.
+const LONGEST: usize = 80;
+
 /// The square of the name's icon, and with the gap after it.
 fn type_px() -> f32 {
     size::part(20., 16.)
@@ -885,11 +888,10 @@ impl ClassicView {
 
     // ---- the columns' arrangement ------------------------------------------------------------
 
-    /// A double click on a column's edge: as wide as the widest of its cells and its header.
-    fn fit_column(&mut self, c: Col, window: &mut Window, cx: &mut Context<Self>) {
-        if c == Col::Name {
-            return;
-        }
+    /// A double click on a column's edge, and «Подогнать» of the header's menu: each of `cols` as
+    /// wide as the widest of its cells and its header. The name takes what is left; one column
+    /// alone does not push it under its least.
+    fn fit_columns(&mut self, cols: &[Col], window: &mut Window, cx: &mut Context<Self>) {
         let measure = |text: &str, size: f32, window: &mut Window| -> f32 {
             if text.is_empty() {
                 return 0.;
@@ -910,26 +912,34 @@ impl ClassicView {
                 .width
                 .as_f32()
         };
-        let head = measure(c.label(), 11.5, window) + 15.;
         let p = theme::colors(cx);
-        let m = self.model.read(cx);
-        let rows: Vec<Torrent> = m.torrents_of(m.mode).into_iter().cloned().collect();
-        let mut w = head;
-        for t in &rows {
-            let (text, extra) = cell_text_of(&self.numbers, c, t, &ui::state_text(t, &look_of(t, &p)));
-            w = w.max(measure(&text, 12.5, window) + extra);
-        }
-        // Measured at the design's text size: the layout's widths are, and grow with the
-        // user's text size when drawn.
-        let w = (w + 4.).ceil();
         let l = self.layout(cx);
-        let cols = l.fit(self.table_w / ui::text_scale());
-        let room = cols
+        let room = l
+            .fit(self.table_w / ui::text_scale())
             .iter()
             .find(|x| x.0 == Col::Name)
-            .map_or(0., |x| x.1 - NAME_MIN);
-        let w = w.min(l.width_of(c) + room.max(0.));
-        self.edit_layout(cx, |l| l.set_width(c, w));
+            .map_or(0., |x| (x.1 - NAME_MIN).max(0.));
+        let mut widths = Vec::new();
+        for &c in cols.iter().filter(|c| **c != Col::Name) {
+            let m = self.model.read(cx);
+            let mut texts: Vec<(String, f32)> = m
+                .list_torrents()
+                .into_iter()
+                .map(|t| cell_text_of(&self.numbers, c, t, &ui::state_text(t, &look_of(t, &p))))
+                .collect();
+            // The widest is among the longest: thousands of rows are not measured for it.
+            texts.sort_by_key(|x| std::cmp::Reverse(x.0.chars().count()));
+            texts.dedup();
+            let mut w = measure(c.label(), 11.5, window) + 15.;
+            for (text, extra) in texts.iter().take(LONGEST) {
+                w = w.max(measure(text, 12.5, window) + extra);
+            }
+            // Measured at the design's text size: the layout's widths are, and grow with the
+            // user's text size when drawn.
+            let w = (w + 4.).ceil();
+            widths.push((c, if cols.len() == 1 { w.min(l.width_of(c) + room) } else { w }));
+        }
+        self.edit_layout(cx, |l| widths.into_iter().for_each(|(c, w)| l.set_width(c, w)));
     }
 
     /// While a header is dragged, the one under the pointer takes it before or after itself.
@@ -960,57 +970,8 @@ impl ClassicView {
         }
     }
 
-    /// «Столбцы ›», in four groups: what the header's menu and the table's view offer.
-    pub(super) fn column_pops(&self, cx: &gpui_kit::App) -> Vec<Pop> {
-        let l = self.layout(cx);
-        let names = [
-            (L("Download", "Загрузка"), "download"),
-            (L("Network", "Сеть"), "network"),
-            (L("Seeding and dates", "Раздача и даты"), "calendar"),
-            (L("Labels and place", "Метки и место"), "tag"),
-        ];
-        layout::Column::GROUPS
-            .iter()
-            .zip(names)
-            .map(|(cols, (name, icon))| {
-                let items = cols
-                    .iter()
-                    .map(|&c| {
-                        Pop::check(c.name(), !l.hidden.contains(&c), false, move |this, _, cx| {
-                            this.edit_layout(cx, |l| l.toggle_column(c))
-                        })
-                    })
-                    .collect();
-                Pop::sub(name, icon, items)
-            })
-            .collect()
-    }
-
-    /// Whether columns that do not fit step aside or the table scrolls sideways.
-    pub(super) fn wide_pop(&self, cx: &gpui_kit::App) -> Pop {
-        Pop::check(
-            L("Scroll sideways, hide nothing", "Прокручивать вбок, а не прятать"),
-            self.layout(cx).wide,
-            false,
-            |this, _, cx| this.edit_layout(cx, |l| l.wide = !l.wide),
-        )
-    }
-
-    /// «Группировка ›».
-    pub(super) fn group_pop(&self, cx: &gpui_kit::App) -> Pop {
-        let now = self.layout(cx).group;
-        let items = GroupBy::ALL
-            .into_iter()
-            .map(|g| {
-                Pop::check(g.name(), now == g, false, move |this, _, cx| {
-                    this.edit_layout(cx, |l| l.group = g)
-                })
-            })
-            .collect();
-        Pop::sub(L("Group rows", "Группировка"), "rows", items)
-    }
-
-    /// The header's menu: the columns to show, fitting and resetting them.
+    /// The header's menu: the column pressed first, then the columns and the look of the rows
+    /// (`arrange`, as in «Вид» of the menu bar).
     fn header_menu(
         &mut self,
         on: Option<Col>,
@@ -1018,24 +979,31 @@ impl ClassicView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let mut items = vec![Pop::Title(L("Columns", "Колонки"))];
-        items.extend(self.column_pops(cx));
-        items.push(self.wide_pop(cx));
-        items.push(Pop::Sep);
-        items.push(self.group_pop(cx));
-        items.push(Pop::Sep);
+        let table = self.table_now(cx);
+        let mut items = Vec::new();
         if let Some(c) = on.filter(|c| *c != Col::Name) {
-            items.push(Pop::item(
-                format!("{} {}", L("Fit", "Подогнать"), ui::quoted(c.label())),
-                Some("columns-3"),
-                move |this, window, cx| this.fit_column(c, window, cx),
-            ));
             items.push(Pop::item(
                 format!("{} {}", L("Hide", "Скрыть"), ui::quoted(c.label())),
                 Some("eye-off"),
                 move |this, _, cx| this.edit_layout(cx, |l| l.toggle_column(c)),
             ));
+            items.push(Pop::item(
+                format!("{} {}", L("Fit", "Подогнать"), ui::quoted(c.label())),
+                Some("columns-3"),
+                move |this, window, cx| this.fit_columns(&[c], window, cx),
+            ));
         }
+        items.push(Pop::item(
+            L("Fit all the columns", "Подогнать все колонки"),
+            Some("table-2"),
+            |this, window, cx| {
+                let shown: Vec<Col> = this.layout(cx).shown();
+                this.fit_columns(&shown, window, cx)
+            },
+        ));
+        items.push(Pop::Sep);
+        items.extend([table.columns(), table.rows(), table.groups()].map(arrange::Node::pop));
+        items.push(Pop::Sep);
         items.push(Pop::item(
             L("Reset the columns", "Сбросить колонки"),
             Some("rotate-ccw"),
@@ -1209,13 +1177,13 @@ impl ClassicView {
             .on_drag(ColumnResize, |_, _, _, cx| cx.new(|_| gpui_kit::EmptyView))
             .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
                 if ev.click_count() == 2 {
-                    this.fit_column(d.col, window, cx);
+                    this.fit_columns(&[d.col], window, cx);
                 }
             }))
-            .tooltip(ui::tip(L(
+            .when(self.row_menu.is_none(), |d| d.tooltip(ui::tip(L(
                 "Drag to resize · double click to fit",
                 "Перетащите, чтобы изменить ширину · двойной щелчок — по содержимому",
-            )));
+            ))));
             head = head.child(grip);
         }
 

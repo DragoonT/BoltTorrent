@@ -204,7 +204,8 @@ impl ClassicView {
                     .child(section_name(s).to_uppercase()),
             )
             .children(right)
-            .tooltip(ui::tip(if folded {
+            // Not over the menu that a right click opened here.
+            .when(self.row_menu.is_none(), |d| d.tooltip(ui::tip(if folded {
                 L(
                     "Unfold · drag to move · right click for more",
                     "Развернуть · перетащите, чтобы переставить · правый щелчок — ещё",
@@ -214,7 +215,7 @@ impl ClassicView {
                     "Fold · drag to move · right click for more",
                     "Свернуть · перетащите, чтобы переставить · правый щелчок — ещё",
                 )
-            }))
+            })))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.edit_layout(cx, |l| l.toggle_fold(s));
             }))
@@ -275,6 +276,18 @@ impl ClassicView {
                 move |this, _, cx| this.edit_layout(cx, |l| l.toggle_section(s)),
             ),
             Pop::Sep,
+            Pop::check(
+                L("Hide empty filters", "Прятать пустые фильтры"),
+                l.hide_empty,
+                false,
+                |this, _, cx| this.edit_layout(cx, |l| l.hide_empty = !l.hide_empty),
+            ),
+            Pop::check(
+                L("Speed graph", "График скорости"),
+                l.speed_card,
+                false,
+                |this, _, cx| this.edit_layout(cx, |l| l.speed_card = !l.speed_card),
+            ),
             Pop::item(
                 L("Layout settings…", "Настроить раскладку…"),
                 Some("layout-dashboard"),

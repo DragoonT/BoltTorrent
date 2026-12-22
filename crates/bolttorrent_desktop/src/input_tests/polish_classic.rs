@@ -156,3 +156,40 @@ fn the_filter_line_counts_what_passes(cx: &mut TestAppContext) {
     assert_eq!(w.read(|m| m.search.clone()), "");
     assert!(w.box_in_focus().is_some(), "other words can be typed at once");
 }
+
+/// A line of «Вид» or of the header's menu changes the table at once and is kept.
+#[gpui_kit::test]
+fn the_view_menus_change_the_table(cx: &mut TestAppContext) {
+    use crate::{
+        layout::{Column, GroupBy},
+        views::classic::arrange::{Arrange, Change},
+    };
+    let mut w = plain(cx);
+    w.frames(2);
+    let rows = shown(&mut w);
+    let high = |w: &mut Win| bounds(w, &row(&rows[0])).size.height;
+    assert_eq!(high(&mut w), px(34.));
+    let say = |w: &mut Win, c: Change| {
+        w.cx.dispatch_action(Arrange(c));
+        w.frames(2);
+    };
+    say(&mut w, Change::Rows(Density::Compact));
+    assert_eq!(high(&mut w), px(20.));
+    assert_eq!(w.read(|m| m.prefs.appearance.density), Density::Compact);
+    say(&mut w, Change::Group(GroupBy::Category));
+    assert!(w.drawn("cl-group-Linux"));
+    say(&mut w, Change::Group(GroupBy::None));
+    assert!(!w.drawn("cl-group-Linux"));
+    say(&mut w, Change::Column(Column::Size));
+    assert!(w.read(|m| m.prefs.layout.classic.hidden.contains(&Column::Size)));
+    say(&mut w, Change::Column(Column::Size));
+    assert!(!w.read(|m| m.prefs.layout.classic.hidden.contains(&Column::Size)));
+    // The reset of «Вид» takes the search with it.
+    w.keys("ctrl-f");
+    w.type_text("arch");
+    w.click_at("cl-side-status-2");
+    w.cx.dispatch_action(crate::views::classic::ResetFilters);
+    w.frames(2);
+    assert_eq!(shown(&mut w).len(), rows.len());
+    assert_eq!(w.read(|m| m.search.clone()), "");
+}

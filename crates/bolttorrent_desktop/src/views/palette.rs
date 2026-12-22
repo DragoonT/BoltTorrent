@@ -239,7 +239,7 @@ fn more_actions(after: AfterDone, air: bool) -> Vec<Command<PaletteAction>> {
 
 /// The torrent commands the palette offers for the selection; `t` is its first torrent, `many`:
 /// there are more.
-fn selection_commands(t: &Torrent, many: bool) -> Vec<Command<RowAct>> {
+pub(crate) fn selection_commands(t: &Torrent, many: bool) -> Vec<Command<RowAct>> {
     let intake = t.kind == Kind::Intake;
     let mut out: Vec<Command<RowAct>> = vec![
         (

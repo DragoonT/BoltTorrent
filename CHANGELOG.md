@@ -23,11 +23,18 @@ items into the signed update file. -->
   Finished torrents have quieter bars, and one whose files are gone no longer says 100%.
 - Classic: “Compact” rows are really compact. The table shows 20 torrents where it showed 13, and the sidebar and the
   table's header follow.
+- Classic: columns, row height, groups and the double click are in the View menu, and in the right click on the
+  table's header. The toolbar has fewer buttons. Quiet upload is the first line of the speed limits next to it, and a
+  right click on the toolbar brings its button back.
+- Classic: the Torrent menu can rename (F2), search the DHT, check a torrent first and mark it complete. “Fit all the
+  columns” makes each as wide as what it shows.
 
 ### Fixed
 
 - “Move up in queue”, “Move down in queue” and Alt+↑ / Alt+↓ move a download by one place again. Once some downloads
   had finished they left it where it was or sent it to the end of the queue.
+- Classic: the menu of the toolbar opens whole, hints no longer lie over menus, and “Create torrent” names its real
+  shortcut, Ctrl+Shift+N.
 
 ## 2.6.0
 
