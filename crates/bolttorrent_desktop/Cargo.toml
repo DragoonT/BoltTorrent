@@ -17,6 +17,7 @@ pictures = ["gpui-kit/test-support"]
 [dependencies]
 gpui-kit = "1.0.0"
 bolttorrent-core = { path = "../bolttorrent_core" }
+bolttorrent-lang = { path = "../bolttorrent_lang" }
 bolttorrent-services = { path = "../bolttorrent_services" }
 tokio = { workspace = true, features = ["rt-multi-thread", "time", "sync", "net", "io-util"] }
 tracing.workspace = true

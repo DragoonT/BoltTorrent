@@ -14,7 +14,7 @@ use gpui_kit::{
 use crate::{
     api::{DeletedFiles, FileDeletion, FileRow, Kind, StateName, Torrent},
     format::{bytes, count},
-    i18n::{L, here, plural},
+    i18n::{L, Lf, here, plural},
     model::{AppModel, ToastRun, ToastTone},
     present::{after_colon, engine_text},
     theme::Palette,
@@ -22,7 +22,7 @@ use crate::{
 };
 
 use super::{
-    DetailsView, l2,
+    DetailsView,
     ui::{self, Variant, button},
 };
 
@@ -65,64 +65,53 @@ fn may_be_there(f: &FileRow) -> bool {
 fn question(d: &FileDeletion, name: Option<&str>, seeding: bool, run: ToastRun) -> Confirm {
     let n = d.files.len();
     let title = match name.filter(|_| n == 1) {
-        Some(name) => l2(
-            format!("Delete “{name}” from the disk?"),
-            format!("Удалить «{name}» с\u{a0}диска?"),
-        ),
-        None => l2(
-            format!("Delete {} from the disk?", files_n(n)),
-            format!("Удалить {} с\u{a0}диска?", files_n(n)),
-        ),
+        Some(name) => Lf!("Delete “{name}” from the disk?", "Удалить «{name}» с\u{a0}диска?"),
+        None => Lf!("Delete {files} from the disk?", "Удалить {files} с\u{a0}диска?", files = files_n(n)),
     };
     let room = bytes(d.freed_bytes);
     let mut text = match (d.to_bin, d.on_disk) {
-        (true, 1) => here(l2(
-            format!("The file goes to the Recycle Bin. Emptying it frees {room}."),
-            format!("Файл уйдёт в\u{a0}корзину. Когда вы её очистите, освободится {room}."),
+        (true, 1) => here(Lf!(
+            "The file goes to the Recycle Bin. Emptying it frees {room}.",
+            "Файл уйдёт в\u{a0}корзину. Когда вы её очистите, освободится {room}.",
         )),
-        (true, _) => here(l2(
-            format!("The files go to the Recycle Bin. Emptying it frees {room}."),
-            format!("Файлы уйдут в\u{a0}корзину. Когда вы её очистите, освободится {room}."),
+        (true, _) => here(Lf!(
+            "The files go to the Recycle Bin. Emptying it frees {room}.",
+            "Файлы уйдут в\u{a0}корзину. Когда вы её очистите, освободится {room}.",
         )),
-        (false, 1) => l2(
-            format!("This frees {room}. The file can't be restored."),
-            format!("Освободится {room}. Вернуть файл будет нельзя."),
+        (false, 1) => Lf!(
+            "This frees {room}. The file can't be restored.",
+            "Освободится {room}. Вернуть файл будет нельзя.",
         ),
-        (false, _) => l2(
-            format!("This frees {room}. The files can't be restored."),
-            format!("Освободится {room}. Вернуть файлы будет нельзя."),
+        (false, _) => Lf!(
+            "This frees {room}. The files can't be restored.",
+            "Освободится {room}. Вернуть файлы будет нельзя.",
         ),
     };
-    let mut say = |en: String, ru: String| {
+    let mut say = |more: &str| {
         text.push(' ');
-        text.push_str(&l2(en, ru));
+        text.push_str(more);
     };
     let there = d.on_disk as usize;
     if there < n {
-        say(
-            format!("Of these, {} on the disk.", if there == 1 { "1 is".into() } else { format!("{there} are") }),
-            format!("Из них на\u{a0}диске только {there}."),
-        );
+        say(&Lf!(
+            "Of these, {there_are} on the disk.",
+            "Из них на\u{a0}диске только {there}.",
+            there_are = count(there as u64, ["is", "are"], ["", "", ""]),
+        ));
     }
     if d.kept_bytes > 0 {
         let kept = bytes(d.kept_bytes);
-        say(
-            format!("{kept} stays in a hidden folder: pieces shared with the files you keep."),
-            format!("{kept} останется в\u{a0}скрытой папке: это куски, общие с\u{a0}остальными файлами."),
-        );
+        say(&Lf!(
+            "{kept} stays in a hidden folder: pieces shared with the files you keep.",
+            "{kept} останется в\u{a0}скрытой папке: это куски, общие с\u{a0}остальными файлами.",
+        ));
     }
-    if seeding {
-        say(
-            "The other files stay and keep seeding.".into(),
-            "Остальные файлы останутся и\u{a0}продолжат раздаваться.".into(),
-        );
+    say(if seeding {
+        L("The other files stay and keep seeding.", "Остальные файлы останутся и\u{a0}продолжат раздаваться.")
     } else {
-        say("The other files stay.".into(), "Остальные файлы останутся.".into());
-    }
-    say(
-        "To download a deleted file again, tick it.".into(),
-        "Чтобы снова скачать удалённый файл, отметьте его.".into(),
-    );
+        L("The other files stay.", "Остальные файлы останутся.")
+    });
+    say(L("To download a deleted file again, tick it.", "Чтобы снова скачать удалённый файл, отметьте его."));
     Confirm {
         title,
         about: None,
@@ -139,15 +128,9 @@ fn question(d: &FileDeletion, name: Option<&str>, seeding: bool, run: ToastRun) 
 fn said(done: &DeletedFiles, bin: bool) -> (String, ToastTone) {
     let gone = files_n(done.deleted as usize);
     let went = if bin {
-        here(l2(
-            format!("Moved to the Recycle Bin: {gone}"),
-            format!("Убрано в\u{a0}корзину: {gone}"),
-        ))
+        here(Lf!("Moved to the Recycle Bin: {gone}", "Убрано в\u{a0}корзину: {gone}"))
     } else {
-        l2(
-            format!("Deleted from the disk: {gone}"),
-            format!("Удалено с\u{a0}диска: {gone}"),
-        )
+        Lf!("Deleted from the disk: {gone}", "Удалено с\u{a0}диска: {gone}")
     };
     let Some(first) = done.kept.first() else {
         return (went, ToastTone::Ok);
@@ -157,9 +140,9 @@ fn said(done: &DeletedFiles, bin: bool) -> (String, ToastTone) {
     let what = failed();
     let mut text = match done.kept.len() {
         1 => format!("{}: {}.", L("Couldn't delete", "Не удалось удалить"), after_colon(why)),
-        n => l2(
-            format!("{what}: {n} stay on the disk. The first: {why}."),
-            format!("{what}: на\u{a0}диске остались {n}. Первый: {why}."),
+        n => Lf!(
+            "{what}: {n} stay on the disk. The first: {why}.",
+            "{what}: на\u{a0}диске остались {n}. Первый: {why}.",
         ),
     };
     if done.deleted > 0 {
@@ -292,9 +275,9 @@ impl DetailsView {
             let unticked = self.deletable(None);
             let all = (unticked.len() > 1 && unticked != these).then(|| {
                 let n = unticked.len();
-                let label = l2(
-                    format!("Delete all unticked from disk ({n})…"),
-                    format!("Удалить с\u{a0}диска все неотмеченные ({n})…"),
+                let label = Lf!(
+                    "Delete all unticked from disk ({n})…",
+                    "Удалить с\u{a0}диска все неотмеченные ({n})…",
                 );
                 (label, unticked)
             });
@@ -384,10 +367,7 @@ impl DetailsView {
             ["неотмеченный файл", "неотмеченных файла", "неотмеченных файлов"],
         );
         let stay = plural(n, ["stays", "stay"], ["останется", "останутся", "останутся"]);
-        let words = l2(
-            format!("{what} ({size}) {stay} on the disk"),
-            format!("{what} ({size}) {stay} на\u{a0}диске"),
-        );
+        let words = Lf!("{what} ({size}) {stay} on the disk", "{what} ({size}) {stay} на\u{a0}диске");
         let delete =
             button("dt-delete-files", Variant::Ghost, true, None, delete_label(), false, p)
                 .debug_selector(|| "dt-delete-files".into())

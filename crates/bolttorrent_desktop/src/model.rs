@@ -23,7 +23,7 @@ use crate::{
     },
     appearance::Appearance,
     format::{duration, speed},
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf, Lang, lang},
     layout::{Column, Layout, Panel},
     miles::{Grown, Rank},
     prefs::{JournalCleared, JournalKey, LastOpen, Look, Prefs},
@@ -403,25 +403,27 @@ impl Toast {
 
 fn power_message(action: AfterDone, seconds: u64) -> String {
     let d = duration(seconds);
-    match (lang(), action) {
-        (Lang::En, AfterDone::Shutdown) => {
-            format!("All downloaded. The computer shuts down in {d}.")
-        }
-        (Lang::En, AfterDone::Quit) => format!("All downloaded. BoltTorrent quits in {d}."),
-        (Lang::En, _) => format!("All downloaded. The computer goes to sleep in {d}."),
-        (Lang::Ru, AfterDone::Shutdown) => format!("Всё скачано. Через {d} компьютер выключится."),
-        (Lang::Ru, AfterDone::Quit) => format!("Всё скачано. Через {d} BoltTorrent закроется."),
-        (Lang::Ru, _) => format!("Всё скачано. Через {d} компьютер уснёт."),
+    match action {
+        AfterDone::Shutdown => Lf!(
+            "All downloaded. The computer shuts down in {d}.",
+            "Всё скачано. Через {d} компьютер выключится.",
+        ),
+        AfterDone::Quit => Lf!(
+            "All downloaded. BoltTorrent quits in {d}.",
+            "Всё скачано. Через {d} BoltTorrent закроется.",
+        ),
+        _ => Lf!(
+            "All downloaded. The computer goes to sleep in {d}.",
+            "Всё скачано. Через {d} компьютер уснёт.",
+        ),
     }
 }
 
 /// The toast of a clear of a journal: how many entries left the list.
 fn cleared_text(n: usize) -> String {
-    match (lang(), n) {
-        (Lang::En, 1) => "Entry cleared".to_owned(),
-        (Lang::Ru, 1) => "Запись убрана".to_owned(),
-        (Lang::En, n) => format!("Entries cleared: {n}"),
-        (Lang::Ru, n) => format!("Убрано записей: {n}"),
+    match n {
+        1 => L("Entry cleared", "Запись убрана").to_owned(),
+        n => Lf!("Entries cleared: {n}", "Убрано записей: {n}"),
     }
 }
 
@@ -1109,10 +1111,7 @@ impl AppModel {
                     let why = crate::present::after_colon(&crate::present::engine_text(&format!(
                         "{e:#}"
                     )));
-                    let text = match lang() {
-                        Lang::En => format!("The engine did not answer: {why}"),
-                        Lang::Ru => format!("Движок не ответил: {why}"),
-                    };
+                    let text = Lf!("The engine did not answer: {why}", "Движок не ответил: {why}");
                     m.toast(text, ToastTone::Error, Some(0), None, cx);
                 }
             });
@@ -2792,6 +2791,21 @@ impl AppModel {
         cx.notify();
     }
 
+    /// The window came to the front: a translation of the user's own that was saved meanwhile is read
+    /// again, so the translator sees the new words by going back from the editor. A file with a
+    /// mistake in it is told once, with its line; the words from before stay.
+    pub fn look_at_own_languages(&mut self, cx: &mut Context<Self>) {
+        let (changed, wrong) = crate::i18n::read_own_again();
+        if changed {
+            self.set_lang(lang(), cx);
+        }
+        for (path, why) in wrong {
+            let file = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            let text = Lf!("The translation {file} can't be read: {why}", "Перевод {file} не читается: {why}");
+            self.toast(text, ToastTone::Error, None, None, cx);
+        }
+    }
+
     /// The theme choice; the root view applies it. Saved unless this is the demo.
     pub fn set_theme(&mut self, t: ThemePref, cx: &mut Context<Self>) {
         self.prefs.theme = t;
@@ -2890,15 +2904,16 @@ impl AppModel {
             call,
             cx,
         );
-        let text = match (next, lang()) {
-            (SpeedMode::Quiet, Lang::En) => {
-                format!("Quiet mode on (upload capped at {})", speed(quiet_bps))
-            }
-            (SpeedMode::Quiet, Lang::Ru) => {
-                format!("Тихий режим включён (отдача до {})", speed(quiet_bps))
-            }
-            (SpeedMode::Full, Lang::En) => "Full upload speed restored".to_owned(),
-            (SpeedMode::Full, Lang::Ru) => "Полная скорость отдачи восстановлена".to_owned(),
+        let text = match next {
+            SpeedMode::Quiet => Lf!(
+                "Quiet mode on (upload capped at {speed})",
+                "Тихий режим включён (отдача до {speed})",
+                speed = speed(quiet_bps),
+            ),
+            SpeedMode::Full => L(
+                "Full upload speed restored",
+                "Полная скорость отдачи восстановлена",
+            ).to_owned(),
         };
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             if task.await.is_some() {
@@ -3257,19 +3272,15 @@ impl AppModel {
         if !self.air_on() {
             return;
         }
-        let text = match (lang(), name.is_empty()) {
-            (Lang::En, false) => {
-                format!("Adapter {name} is gone: seeding through the VPN stopped. It resumes when the adapter is back.")
-            }
-            (Lang::Ru, false) => {
-                format!("Адаптер {name} пропал: раздача через VPN стоит. Вернётся — продолжим.")
-            }
-            (Lang::En, true) => {
-                "The VPN's adapter is gone: seeding through it stopped. It resumes when the adapter is back.".to_owned()
-            }
-            (Lang::Ru, true) => {
-                "Адаптер VPN пропал: раздача через него стоит. Вернётся — продолжим.".to_owned()
-            }
+        let text = match name.is_empty() {
+            false => Lf!(
+                "Adapter {name} is gone: seeding through the VPN stopped. It resumes when the adapter is back.",
+                "Адаптер {name} пропал: раздача через VPN стоит. Вернётся — продолжим.",
+            ),
+            true => L(
+                "The VPN's adapter is gone: seeding through it stopped. It resumes when the adapter is back.",
+                "Адаптер VPN пропал: раздача через него стоит. Вернётся — продолжим.",
+            ).to_owned(),
         };
         let pick = ToastAction {
             label: L("Choose adapter", "Выбрать адаптер").to_owned(),

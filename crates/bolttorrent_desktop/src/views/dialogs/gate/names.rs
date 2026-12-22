@@ -22,7 +22,7 @@ use super::{GateView, files::Listed};
 use crate::{
     api::{Kind, Preview},
     format::count,
-    i18n::{L, Lang, lang, plural},
+    i18n::{L, Lf, plural},
     present::engine_text,
     theme::{self, Palette, glyph},
     views::{
@@ -538,11 +538,9 @@ impl GateView {
         let name = path.last().cloned().unwrap_or_else(|| self.own_folder());
         let (at, back_to) = (path.to_vec(), path.to_vec());
         let pencil: SharedString = format!("g-ren-{key}").into();
-        let words = match (lang(), file.is_none()) {
-            (Lang::En, true) => format!("Rename the folder “{name}”"),
-            (Lang::Ru, true) => format!("Переименовать папку «{name}»"),
-            (Lang::En, false) => format!("Rename “{name}”"),
-            (Lang::Ru, false) => format!("Переименовать «{name}»"),
+        let words = match file.is_none() {
+            true => Lf!("Rename the folder “{name}”", "Переименовать папку «{name}»"),
+            false => Lf!("Rename “{name}”", "Переименовать «{name}»"),
         };
         let mut buttons = vec![
             ui::icon_button(pencil.clone(), glyph::RENAME, true, &words, p)
@@ -811,17 +809,17 @@ impl GateView {
             return None;
         }
         let files = count(there, ["file is", "files are"], ["файл", "файла", "файлов"]);
-        let text = match (lang(), other) {
-            (Lang::En, 0) => format!("{files} already there and will be checked"),
-            (Lang::Ru, 0) => {
-                let them = plural(there, ["", ""], ["его", "их", "их"]);
-                format!("{files} уже на\u{a0}месте, проверим {them}")
-            }
-            (Lang::En, n) => format!("{files} already there, {n} will be overwritten"),
-            (Lang::Ru, n) => {
-                let will = plural(n, ["", ""], ["будет перезаписан", "будут перезаписаны", "будут перезаписаны"]);
-                format!("{files} уже на\u{a0}месте, {n} {will}")
-            }
+        let text = match other {
+            0 => Lf!(
+                "{files} already there and will be checked",
+                "{files} уже на\u{a0}месте, проверим {ru_them}",
+                ru_them = plural(there, ["", ""], ["его", "их", "их"]),
+            ),
+            n => Lf!(
+                "{files} already there, {n} will be overwritten",
+                "{files} уже на\u{a0}месте, {n} {ru_will}",
+                ru_will = plural(n, ["", ""], ["будет перезаписан", "будут перезаписаны", "будут перезаписаны"]),
+            ),
         };
         Some(
             line(text)
@@ -856,8 +854,5 @@ fn shortened(name: &str) -> String {
 }
 
 fn back_words(own: &str) -> String {
-    match lang() {
-        Lang::En => format!("Put back “{own}”"),
-        Lang::Ru => format!("Вернуть «{own}»"),
-    }
+    Lf!("Put back “{own}”", "Вернуть «{own}»")
 }

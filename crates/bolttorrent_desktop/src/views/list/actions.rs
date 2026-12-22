@@ -17,7 +17,7 @@ use gpui_kit::{
 
 use crate::{
     api::{AfterDone, Backend, Batch, Call, Kind, Torrent},
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf},
     keys,
     model::{AppModel, Gate, SettingsSection, ToastAction, ToastTone},
 };
@@ -369,9 +369,9 @@ pub(crate) fn report_batch(
         None if left.is_some() => return,
         None if !batch.own_pause.is_empty() => {
             let n = batch.own_pause.len();
-            let text = l2(
-                format!("Still paused, as you left them: {n}"),
-                format!("На паузе остались остановленные отдельно: {n}"),
+            let text = Lf!(
+                "Still paused, as you left them: {n}",
+                "На паузе остались остановленные отдельно: {n}",
             );
             let hashes = batch.own_pause;
             let too = ToastAction {
@@ -390,13 +390,6 @@ pub(crate) fn report_batch(
     };
 }
 
-pub(super) fn l2(en: String, ru: String) -> String {
-    match lang() {
-        Lang::En => en,
-        Lang::Ru => ru,
-    }
-}
-
 /// What a command could not be done to: how many of how many, and the first one's reason.
 pub(crate) fn batch_trouble(m: &AppModel, what: &str, batch: &Batch) -> Option<String> {
     let (hash, why) = batch.failed.first()?;
@@ -407,12 +400,12 @@ pub(crate) fn batch_trouble(m: &AppModel, what: &str, batch: &Batch) -> Option<S
         return Some(format!("{what}: {}.", crate::present::after_colon(why)));
     }
     let first = match m.torrent(hash) {
-        Some(t) => l2(format!("“{}”: ", t.name), format!("«{}»: ", t.name)),
+        Some(t) => Lf!("“{name}”: ", "«{name}»: ", name = t.name),
         None => String::new(),
     };
-    Some(l2(
-        format!("{what}: failed for {n} of {total}. {first}{why}."),
-        format!("{what}: не получилось для {n} из {total}. {first}{why}."),
+    Some(Lf!(
+        "{what}: failed for {n} of {total}. {first}{why}.",
+        "{what}: не получилось для {n} из {total}. {first}{why}.",
     ))
 }
 
@@ -424,9 +417,9 @@ fn left_text(batch: &Batch) -> Option<String> {
     let text = text.trim_end_matches('.');
     Some(match batch.left.len() - 1 {
         0 => format!("{text}."),
-        more => l2(
-            format!("{text}. Other torrents with files left: {more}."),
-            format!("{text}. Ещё раздач, от которых остались файлы: {more}."),
+        more => Lf!(
+            "{text}. Other torrents with files left: {more}.",
+            "{text}. Ещё раздач, от которых остались файлы: {more}.",
         ),
     })
 }
@@ -436,14 +429,12 @@ fn left_text(batch: &Batch) -> Option<String> {
 fn unlimited_text(m: &AppModel, hashes: &[String]) -> Option<String> {
     let first = hashes.first()?;
     Some(match (m.torrent(first), hashes.len()) {
-        (Some(t), 1) => l2(
-            format!("“{}” seeds on with no limit. You can set a new one in its options", t.name),
-            format!("«{}» раздаётся дальше, без предела. Новый можно задать в её настройках", t.name),
+        (Some(t), 1) => Lf!(
+            "“{name}” seeds on with no limit. You can set a new one in its options",
+            "«{name}» раздаётся дальше, без предела. Новый можно задать в её настройках",
+            name = t.name,
         ),
-        (_, n) => l2(
-            format!("Seeding on with no limit: {n}"),
-            format!("Раздаются дальше, без предела: {n}"),
-        ),
+        (_, n) => Lf!("Seeding on with no limit: {n}", "Раздаются дальше, без предела: {n}"),
     })
 }
 
@@ -556,12 +547,10 @@ pub(crate) fn report(
             let why = crate::present::after_colon(&crate::present::engine_text(&format!(
                 "{first:#}"
             )));
-            let text = match lang() {
-                Lang::En => format!("{what}: failed for {n} of {total}. The first: {why}"),
-                Lang::Ru => {
-                    format!("{what}: не получилось для {n} из {total}. Первая причина: {why}")
-                }
-            };
+            let text = Lf!(
+                "{what}: failed for {n} of {total}. The first: {why}",
+                "{what}: не получилось для {n} из {total}. Первая причина: {why}",
+            );
             m.toast(text, ToastTone::Error, None, None, cx);
         }
     }
@@ -721,11 +710,9 @@ fn copy<V: 'static>(model: &Entity<AppModel>, text: String, said: String, cx: &m
 
 /// "Name copied" for one, "Names copied: 3" for several.
 fn copied(n: usize, one: (&str, &str), many: (&str, &str)) -> String {
-    match (lang(), n) {
-        (Lang::En, 1) => one.0.to_owned(),
-        (Lang::Ru, 1) => one.1.to_owned(),
-        (Lang::En, n) => format!("{}: {n}", many.0),
-        (Lang::Ru, n) => format!("{}: {n}", many.1),
+    match n {
+        1 => L(one.0, one.1).to_owned(),
+        n => format!("{}: {n}", L(many.0, many.1)),
     }
 }
 

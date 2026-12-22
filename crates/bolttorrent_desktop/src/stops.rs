@@ -11,7 +11,7 @@ use gpui_kit::Context;
 use crate::{
     api::{Origin, PauseReason, ShareAction, StateName, Torrent},
     format::duration,
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf},
     model::{AppModel, ToastRun, ToastTone},
     views::{
         classic::two,
@@ -145,13 +145,6 @@ impl Stop {
     }
 }
 
-fn l2(en: String, ru: String) -> String {
-    match lang() {
-        Lang::En => en,
-        Lang::Ru => ru,
-    }
-}
-
 fn changed_since() -> String {
     L("the limit has changed since", "предел с тех пор изменился").to_owned()
 }
@@ -173,7 +166,7 @@ fn facts(t: &Torrent, origin: bool) -> Option<String> {
     let mut add = |fact: String, from: Origin| {
         let category = t.category.as_deref().filter(|_| origin && from == Origin::Category);
         facts.push(match category {
-            Some(c) => l2(format!("{fact} (category “{c}”)"), format!("{fact} (категория «{c}»)")),
+            Some(c) => Lf!("{fact} (category “{c}”)", "{fact} (категория «{c}»)"),
             None => fact,
         });
     };
@@ -185,7 +178,7 @@ fn facts(t: &Torrent, origin: bool) -> Option<String> {
     }
     if let Some(limit) = t.inactive_limit_mins.filter(|_| t.limits_hit.inactive) {
         let (a, b) = (duration(t.idle_secs), duration(u64::from(limit) * 60));
-        let fact = l2(format!("nothing sent for {a} of {b}"), format!("без отдачи {a} из {b}"));
+        let fact = Lf!("nothing sent for {a} of {b}", "без отдачи {a} из {b}");
         add(fact, t.share_from.inactive);
     }
     (!facts.is_empty()).then(|| facts.join(", "))
@@ -197,21 +190,18 @@ pub fn ratio_fact(ratio: f64, limit: f64) -> String {
         return L("set not to seed", "задано не раздавать").to_owned();
     }
     let (a, b) = (two(ratio), two(limit));
-    l2(format!("ratio {a} of {b}"), format!("рейтинг {a} из {b}"))
+    Lf!("ratio {a} of {b}", "рейтинг {a} из {b}")
 }
 
 /// "seeded 7 d of 7 d".
 pub fn seeded_fact(secs: u64, limit_mins: u64) -> String {
     let (a, b) = (duration(secs), duration(limit_mins * 60));
-    l2(format!("seeded {a} of {b}"), format!("раздача шла {a} из {b}"))
+    Lf!("seeded {a} of {b}", "раздача шла {a} из {b}")
 }
 
 /// "Seeding stopped at its limit: ratio 3.00 of 3.00."
 pub fn limit_hint(facts: &str) -> String {
-    l2(
-        format!("Seeding stopped at its limit: {facts}."),
-        format!("Раздача дошла до своего предела и остановлена: {facts}."),
-    )
+    Lf!("Seeding stopped at its limit: {facts}.", "Раздача дошла до своего предела и остановлена: {facts}.")
 }
 
 /// The whole reason of a state for the pointer: which limit with its numbers, what paused it and
@@ -240,9 +230,9 @@ pub fn hint(t: &Torrent) -> Option<String> {
     Some(match stop {
         Stop::LowDisk => {
             let disk = crate::views::fixes::disk_of(&t.folder);
-            l2(
-                format!("Too little space left on disk {disk}. The download goes on by itself once there is room."),
-                format!("На диске {disk} мало места. Загрузка продолжится сама, когда место освободится."),
+            Lf!(
+                "Too little space left on disk {disk}. The download goes on by itself once there is room.",
+                "На диске {disk} мало места. Загрузка продолжится сама, когда место освободится.",
             )
         }
         Stop::Limit => match limit_facts(t) {
@@ -310,9 +300,9 @@ pub fn ask(
 
 /// What is said instead of the question where nobody can answer it.
 pub fn left_text(n: usize) -> String {
-    l2(
-        format!("Past their share limit and left stopped: {n}. Resume them in the window to seed without a limit"),
-        format!("Дошли до предела и остались остановленными: {n}. Чтобы раздавать их без предела, продолжите их в окне"),
+    Lf!(
+        "Past their share limit and left stopped: {n}. Resume them in the window to seed without a limit",
+        "Дошли до предела и остались остановленными: {n}. Чтобы раздавать их без предела, продолжите их в окне",
     )
 }
 
@@ -330,9 +320,9 @@ fn question(list: &[&Torrent], started: usize, run: ToastRun, limits: ToastRun) 
             } else {
                 L("stops again at once", "сразу снова остановится")
             };
-            l2(
-                format!("Limit reached: {facts}. Resumed with that limit, it {then}. Without a limit it seeds until you stop it."),
-                format!("Предел достигнут: {facts}. С этим пределом раздача {then}. Без предела она идёт, пока вы её не остановите."),
+            Lf!(
+                "Limit reached: {facts}. Resumed with that limit, it {then}. Without a limit it seeds until you stop it.",
+                "Предел достигнут: {facts}. С этим пределом раздача {then}. Без предела она идёт, пока вы её не остановите.",
             )
         }
         _ => {
@@ -344,14 +334,14 @@ fn question(list: &[&Torrent], started: usize, run: ToastRun, limits: ToastRun) 
             } else {
                 L("stop again at once", "сразу снова остановятся")
             };
-            let mut text = l2(
-                format!("Torrents past their limits: {n}. Resumed with those limits, they {then}. Without limits they seed until you stop them."),
-                format!("Раздач, дошедших до предела: {n}. С этими пределами они {then}. Без пределов они идут, пока вы их не остановите."),
+            let mut text = Lf!(
+                "Torrents past their limits: {n}. Resumed with those limits, they {then}. Without limits they seed until you stop them.",
+                "Раздач, дошедших до предела: {n}. С этими пределами они {then}. Без пределов они идут, пока вы их не остановите.",
             );
             if started > 0 {
-                text += &l2(
-                    format!(" The other {started} have been resumed."),
-                    format!(" Остальные ({started}) уже продолжены."),
+                text += &Lf!(
+                    " The other {started} have been resumed.",
+                    " Остальные ({started}) уже продолжены.",
                 );
             }
             text

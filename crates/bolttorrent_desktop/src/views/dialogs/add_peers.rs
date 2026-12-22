@@ -12,7 +12,7 @@ use gpui_kit::{
 
 use crate::{
     api::{Kind, Torrent},
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf},
     model::{AppModel, ToastTone},
     theme::{self, glyph},
     views::dialogs::{
@@ -104,14 +104,10 @@ impl AddPeersView {
                     .map(|s| s.as_str())
                     .collect::<Vec<_>>()
                     .join(", ");
-                match lang() {
-                    Lang::En => format!(
-                        "Not an address: {few}. Use the form 1.2.3.4:51413 or [2001:db8::1]:51413."
-                    ),
-                    Lang::Ru => format!(
-                        "Не похоже на адрес: {few}. Нужен вид 1.2.3.4:51413 или [2001:db8::1]:51413."
-                    ),
-                }
+                Lf!(
+                    "Not an address: {few}. Use the form 1.2.3.4:51413 or [2001:db8::1]:51413.",
+                    "Не похоже на адрес: {few}. Нужен вид 1.2.3.4:51413 или [2001:db8::1]:51413.",
+                )
             });
             cx.notify();
             return;
@@ -140,15 +136,15 @@ impl AddPeersView {
                 cx.notify();
             });
             let Some(n) = n else { return };
-            let text = match (lang(), air) {
-                (Lang::En, true) => {
-                    format!("Peers accepted: {n} of {total}. They connect through the VPN adapter.")
-                }
-                (Lang::En, false) => format!("Peers accepted: {n} of {total}."),
-                (Lang::Ru, true) => {
-                    format!("Пиров принято: {n} из {total}. Соединение пойдёт через адаптер VPN.")
-                }
-                (Lang::Ru, false) => format!("Пиров принято: {n} из {total}."),
+            let text = match air {
+                true => Lf!(
+                    "Peers accepted: {n} of {total}. They connect through the VPN adapter.",
+                    "Пиров принято: {n} из {total}. Соединение пойдёт через адаптер VPN.",
+                ),
+                false => Lf!(
+                    "Peers accepted: {n} of {total}.",
+                    "Пиров принято: {n} из {total}.",
+                ),
             };
             model.update(cx, |m, cx| {
                 m.ask_add_peers(None, cx);

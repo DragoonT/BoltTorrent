@@ -21,7 +21,7 @@ use gpui_kit::{
 use crate::{
     api::{Kind, Link, Torrent},
     format::speed,
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf},
     layout::{Section, StatusItem},
     model::SettingsSection,
     tabs::TabId,
@@ -118,10 +118,9 @@ impl Item {
 
 /// The line that opens the rest of a long list, or closes it again.
 fn more_line(rest: usize, open: bool, field: fn(&mut ClassicView) -> &mut bool) -> Item {
-    let label = match (open, lang()) {
-        (true, _) => L("Fewer", "Свернуть").to_owned(),
-        (false, Lang::En) => format!("{rest} more"),
-        (false, Lang::Ru) => format!("Ещё {rest}"),
+    let label = match open {
+        true => L("Fewer", "Свернуть").to_owned(),
+        false => Lf!("{rest} more", "Ещё {rest}"),
     };
     let icon = if open { "chevron-up" } else { "chevron-down" };
     let click: OnClick = Rc::new(move |this: &mut ClassicView, cx: &mut Context<ClassicView>| {

@@ -22,7 +22,7 @@ use super::GateView;
 use crate::{
     api::{Category, DirLook},
     format::bytes,
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf},
     model_folders::same_folder,
     motion, theme,
 };
@@ -132,11 +132,10 @@ fn line(of: Option<&str>, folder: &str, first: bool, looks: &Looks) -> PopupMenu
         let away = look.is_some_and(|l| !l.drive);
         let right = match look {
             Some(l) if !l.drive => L("not connected", "не подключён").to_owned(),
-            Some(DirLook { free: Some(free), .. }) => match lang() {
-                _ if !first => bytes(free),
-                Lang::En => format!("{} free", bytes(free)),
-                Lang::Ru => format!("свободно {}", bytes(free)),
-            },
+            Some(DirLook { free: Some(free), .. }) if !first => bytes(free),
+            Some(DirLook { free: Some(free), .. }) => {
+                Lf!("{size} free", "свободно {size}", size = bytes(free))
+            }
             _ => String::new(),
         };
         let selector = format!("fm-{path}");

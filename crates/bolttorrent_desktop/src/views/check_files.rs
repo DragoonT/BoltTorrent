@@ -10,7 +10,7 @@ use gpui_kit::{AsyncApp, Context, WeakEntity};
 use crate::{
     api::{CutFiles, FileFound, FileVerdict, FilesCheckEnd, FilesChecked, Kind, StateName, Torrent},
     format::{bytes, count, percent},
-    i18n::{L, Lang, lang, plural},
+    i18n::{L, Lf, plural},
     model::{AppModel, ToastAction, ToastRun, ToastTone},
     present::{after_colon, engine_text},
     views::session_ctl::{self, Confirm},
@@ -22,19 +22,12 @@ pub type Named = (u32, String);
 /// How long the sentence stands, in seconds: it may hold a button.
 const STANDS: u32 = 12;
 
-fn l2(en: String, ru: String) -> String {
-    match lang() {
-        Lang::En => en,
-        Lang::Ru => ru,
-    }
-}
-
 /// "Check file", "Check files (3)", "Check folder".
 pub fn label(files: usize, folder: bool) -> String {
     match files {
         _ if folder => L("Check folder", "Проверить папку").to_owned(),
         1 => L("Check file", "Проверить файл").to_owned(),
-        n => l2(format!("Check files ({n})"), format!("Проверить файлы ({n})")),
+        n => Lf!("Check files ({n})", "Проверить файлы ({n})"),
     }
 }
 
@@ -44,10 +37,7 @@ pub fn stop_label() -> &'static str {
 
 pub fn cut_label(extra: u64) -> String {
     let size = bytes(extra);
-    l2(
-        format!("Cut off the extra {size}…"),
-        format!("Отрезать лишние {size}…"),
-    )
+    Lf!("Cut off the extra {size}…", "Отрезать лишние {size}…")
 }
 
 fn failed() -> &'static str {
@@ -78,12 +68,12 @@ pub fn row_words(t: &Torrent) -> Option<String> {
     Some(match c.fraction {
         Some(f) => {
             let (n, p) = (of_files(c.files), percent(f64::from(f)));
-            l2(format!("checking {n}, {p}"), format!("проверка {n}, {p}"))
+            Lf!("checking {n}, {p}", "проверка {n}, {p}")
         }
         None => {
             let n = count(u64::from(c.files), ["file", "files"], ["файл", "файла", "файлов"]);
             let wait = plural(u64::from(c.files), ["waits", "wait"], ["ждёт", "ждут", "ждут"]);
-            l2(format!("{n} {wait} to be checked"), format!("{n} {wait} проверки"))
+            Lf!("{n} {wait} to be checked", "{n} {wait} проверки")
         }
     })
 }
@@ -93,11 +83,8 @@ fn neighbours(f: &FileFound) -> String {
     let name = |path: &String| path.rsplit('/').next().unwrap_or(path).to_owned();
     let first = f.hangs_on.first().map(name).unwrap_or_default();
     match f.hangs_on.len() + f.hangs_on_more as usize {
-        0 | 1 => l2(format!("“{first}”"), format!("«{first}»")),
-        n => l2(
-            format!("“{first}” and {} more", n - 1),
-            format!("«{first}» и\u{a0}ещё {}", n - 1),
-        ),
+        0 | 1 => Lf!("“{first}”", "«{first}»"),
+        n => Lf!("“{first}” and {n} more", "«{first}» и\u{a0}ещё {n}", n = n - 1),
     }
 }
 
@@ -105,36 +92,29 @@ fn neighbours(f: &FileFound) -> String {
 pub fn found_words(f: &FileFound) -> String {
     let (good, all) = (bytes(f.good), bytes(f.length));
     let part = || {
-        l2(
-            format!("Checked: {good} of {all} is whole"),
-            format!("Проверен: цело {good} из {all}"),
-        )
+        Lf!("Checked: {good} of {all} is whole", "Проверен: цело {good} из {all}")
     };
     match f.verdict() {
         FileVerdict::Whole => L("Checked: all of it is whole", "Проверен: цел").to_owned(),
         FileVerdict::Longer { extra } => {
             let extra = bytes(extra);
-            l2(
-                format!("Checked: the file is whole, and {extra} after its end is extra"),
-                format!("Проверен: файл цел, но\u{a0}после его конца {extra} лишних"),
+            Lf!(
+                "Checked: the file is whole, and {extra} after its end is extra",
+                "Проверен: файл цел, но\u{a0}после его конца {extra} лишних",
             )
         }
         FileVerdict::Unsure => {
             let (unsure, other) = (bytes(f.unsure), neighbours(f));
-            l2(
-                format!(
-                    "Checked: {good} is whole. The other {unsure} can't be confirmed: they share a piece with {other}, which is missing or damaged"
-                ),
-                format!(
-                    "Проверен: цело {good}. Ещё {unsure} не\u{a0}подтвердить: этот кусок общий с\u{a0}{other}, а\u{a0}там данные повреждены или их нет"
-                ),
+            Lf!(
+                "Checked: {good} is whole. The other {unsure} can't be confirmed: they share a piece with {other}, which is missing or damaged",
+                "Проверен: цело {good}. Ещё {unsure} не\u{a0}подтвердить: этот кусок общий с\u{a0}{other}, а\u{a0}там данные повреждены или их нет",
             )
         }
         FileVerdict::Damaged => {
             let lost = bytes(f.lost);
-            l2(
-                format!("Checked: {lost} is damaged, {good} of {all} is whole"),
-                format!("Проверен: повреждено {lost}, цело {good} из {all}"),
+            Lf!(
+                "Checked: {lost} is damaged, {good} of {all} is whole",
+                "Проверен: повреждено {lost}, цело {good} из {all}",
             )
         }
         FileVerdict::Part if f.good == 0 => {
@@ -147,7 +127,7 @@ pub fn found_words(f: &FileFound) -> String {
         FileVerdict::Unreadable => {
             let why = f.unreadable.as_deref().map(engine_text).unwrap_or_default();
             let why = after_colon(why.trim_end_matches('.'));
-            l2(format!("It could not be read: {why}"), format!("Прочитать не\u{a0}удалось: {why}"))
+            Lf!("It could not be read: {why}", "Прочитать не\u{a0}удалось: {why}")
         }
     }
 }
@@ -160,12 +140,12 @@ fn again_words(again: u64, t: Option<&Torrent>) -> Option<String> {
     let size = bytes(again);
     (again > 0).then(|| {
         if t.is_some_and(|t| matches!(t.state, StateName::Paused | StateName::Done)) {
-            l2(
-                format!("{size} will download again once the torrent runs"),
-                format!("{size} скачаются снова, когда раздача заработает"),
+            Lf!(
+                "{size} will download again once the torrent runs",
+                "{size} скачаются снова, когда раздача заработает",
             )
         } else {
-            l2(format!("{size} download again"), format!("{size} скачиваются снова"))
+            Lf!("{size} download again", "{size} скачиваются снова")
         }
     })
 }
@@ -193,9 +173,9 @@ pub(crate) fn sentence(
         }
         FilesCheckEnd::Stopped => {
             let n = done.files.len();
-            let text = l2(
-                format!("The check was stopped. Files checked: {n}"),
-                format!("Проверка остановлена. Проверено файлов: {n}"),
+            let text = Lf!(
+                "The check was stopped. Files checked: {n}",
+                "Проверка остановлена. Проверено файлов: {n}",
             );
             return (text, ToastTone::Info);
         }
@@ -209,9 +189,9 @@ pub(crate) fn sentence(
         let words = words.split_once(": ").map_or(words.as_str(), |(_, rest)| rest);
         parts.push(match f.verdict() {
             FileVerdict::Unreadable => {
-                l2(format!("“{name}” could not be read: {words}"), format!("Не\u{a0}удалось прочитать «{name}»: {words}"))
+                Lf!("“{name}” could not be read: {words}", "Не\u{a0}удалось прочитать «{name}»: {words}")
             }
-            _ => l2(format!("“{name}”: {words}"), format!("«{name}»: {words}")),
+            _ => Lf!("“{name}”: {words}", "«{name}»: {words}"),
         });
         tone = match f.verdict() {
             FileVerdict::Whole | FileVerdict::Longer { .. } => ToastTone::Ok,
@@ -220,7 +200,7 @@ pub(crate) fn sentence(
         };
     } else {
         let n = done.files.len();
-        parts.push(l2(format!("Files checked: {n}"), format!("Проверено файлов: {n}")));
+        parts.push(Lf!("Files checked: {n}", "Проверено файлов: {n}"));
         let of = |is: &dyn Fn(FileVerdict) -> bool| {
             done.files.iter().filter(|(_, f)| is(f.verdict())).count()
         };
@@ -322,26 +302,17 @@ pub fn cut_question(files: &[Longer], run: ToastRun) -> Confirm {
     let (title, text) = match files {
         [(_, name, _)] => (
             L("Cut off the end of the file?", "Отрезать лишнее от\u{a0}файла?"),
-            l2(
-                format!(
-                    "“{name}” is longer than the torrent says. All of it that belongs to the torrent was read and is whole, and it stays. The {extra} after that are deleted for good."
-                ),
-                format!(
-                    "«{name}» длиннее, чем указано в\u{a0}торренте. Всё, что относится к\u{a0}раздаче, прочитано и\u{a0}цело, оно останется. {extra} после этого удалятся насовсем."
-                ),
+            Lf!(
+                "“{name}” is longer than the torrent says. All of it that belongs to the torrent was read and is whole, and it stays. The {extra} after that are deleted for good.",
+                "«{name}» длиннее, чем указано в\u{a0}торренте. Всё, что относится к\u{a0}раздаче, прочитано и\u{a0}цело, оно останется. {extra} после этого удалятся насовсем.",
             ),
         ),
         many => (
             L("Cut off the ends of the files?", "Отрезать лишнее от\u{a0}файлов?"),
-            l2(
-                format!(
-                    "{} files are longer than the torrent says. All of them that belongs to the torrent was read and is whole, and it stays. The {extra} after that are deleted for good.",
-                    many.len()
-                ),
-                format!(
-                    "Файлов длиннее, чем указано в\u{a0}торренте: {}. Всё, что относится к\u{a0}раздаче, прочитано и\u{a0}цело, оно останется. {extra} после этого удалятся насовсем.",
-                    many.len()
-                ),
+            Lf!(
+                "{many} files are longer than the torrent says. All of them that belongs to the torrent was read and is whole, and it stays. The {extra} after that are deleted for good.",
+                "Файлов длиннее, чем указано в\u{a0}торренте: {many}. Всё, что относится к\u{a0}раздаче, прочитано и\u{a0}цело, оно останется. {extra} после этого удалятся насовсем.",
+                many = many.len(),
             ),
         ),
     };
@@ -375,15 +346,12 @@ pub fn ask_cut(m: &mut AppModel, hash: String, files: Vec<Longer>, cx: &mut Cont
 /// What the cut did, and why a file stayed as it was.
 pub(crate) fn cut_words(done: &CutFiles) -> (String, ToastTone) {
     let gone = exact(done.cut.iter().map(|(_, n)| n).sum());
-    let went = l2(format!("Cut off: {gone}"), format!("Отрезано: {gone}"));
+    let went = Lf!("Cut off: {gone}", "Отрезано: {gone}");
     let Some((_, why)) = done.kept.first() else {
         return (went, ToastTone::Ok);
     };
     let why = engine_text(why);
-    let kept = l2(
-        format!("Not cut: {}", after_colon(&why)),
-        format!("Не\u{a0}отрезано: {}", after_colon(&why)),
-    );
+    let kept = Lf!("Not cut: {why}", "Не\u{a0}отрезано: {why}", why = after_colon(&why));
     let text = if done.cut.is_empty() { kept } else { format!("{went}. {kept}") };
     (text, ToastTone::Error)
 }
@@ -391,7 +359,7 @@ pub(crate) fn cut_words(done: &CutFiles) -> (String, ToastTone) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::i18n::{TEST_LOCK, set_lang};
+    use crate::i18n::{Lang, TEST_LOCK, set_lang};
 
     fn found(length: u64, good: u64, on_disk: Option<u64>) -> FileFound {
         FileFound { length, good, on_disk, ..Default::default() }

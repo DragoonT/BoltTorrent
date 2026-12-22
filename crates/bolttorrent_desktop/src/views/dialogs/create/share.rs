@@ -14,7 +14,7 @@ use super::CreateView;
 use crate::{
     api::{CreateRequest, Created, Kind, NetworkSettings},
     format::bytes,
-    i18n::{L, Lang, count, lang},
+    i18n::{L, Lf, count},
     model::{AppModel, ToastAction, ToastTone},
     theme::{self, Palette, glyph},
     views::{
@@ -314,10 +314,7 @@ impl CreateView {
 }
 
 fn link_ready(name: &str) -> String {
-    match lang() {
-        Lang::En => format!("The link to “{name}” is ready"),
-        Lang::Ru => format!("Ссылка на «{name}» готова"),
-    }
+    Lf!("The link to “{name}” is ready", "Ссылка на «{name}» готова")
 }
 
 fn copy_action(link: String) -> ToastAction {

@@ -16,7 +16,7 @@ use gpui_kit::{
 use crate::{
     api::{IntakeLink, Kind, Link, StartupStep},
     format::{bytes, speed},
-    i18n::{L, Lang, lang, plural},
+    i18n::{L, Lf, plural},
     layout::StatusItem,
     model::AppModel,
     motion,
@@ -196,7 +196,6 @@ impl ClassicView {
         // Bigger text needs a wider window for the same parts.
         let w = w / super::ui::text_scale();
         let snap = m.snap.as_deref();
-        let ru = lang() == Lang::Ru;
         // A first start without an adapter says so, not that one is missing.
         let unset = m.needs_adapter();
         let air = m.air_on();
@@ -260,11 +259,9 @@ impl ClassicView {
                 Link::Starting { adapter, .. } => (
                     false,
                     true,
-                    match (lang(), adapter.is_empty()) {
-                        (Lang::En, false) => format!("Looking for {adapter}…"),
-                        (Lang::Ru, false) => format!("Ищем {adapter}…"),
-                        (Lang::En, true) => "Looking for the adapter…".to_owned(),
-                        (Lang::Ru, true) => "Ищем адаптер…".to_owned(),
+                    match adapter.is_empty() {
+                        false => Lf!("Looking for {adapter}…", "Ищем {adapter}…"),
+                        true => L("Looking for the adapter…", "Ищем адаптер…").to_owned(),
                     },
                     None,
                 ),
@@ -373,17 +370,16 @@ impl ClassicView {
                 // Folded groups count as well.
                 (f.shown(), f.bytes)
             };
-            let what = match (lang(), picked > 1) {
-                (Lang::En, true) => "Selected:",
-                (Lang::Ru, true) => "Выбрано:",
-                (Lang::En, false) => "Torrents:",
-                (Lang::Ru, false) => "Раздач:",
+            let what = match picked > 1 {
+                true => L("Selected:", "Выбрано:"),
+                false => L("Torrents:", "Раздач:"),
             };
             // With a filter on: of how many.
-            let of = (picked <= 1 && n < f.whole).then(|| match lang() {
-                Lang::En => format!("of {}", grouped(f.whole as u64)),
-                Lang::Ru => format!("из {}", grouped(f.whole as u64)),
-            });
+            let of = (picked <= 1 && n < f.whole).then(|| Lf!(
+                "of {n}",
+                "из {n}",
+                n = grouped(f.whole as u64),
+            ));
             groups.push(vec![
                 part("cl-sb-picked")
                     .debug_selector(|| "cl-sb-picked".into())
@@ -504,15 +500,12 @@ impl ClassicView {
                     adapter, address, ..
                 } => {
                     let n = s.air_reach.incoming;
-                    let came = if ru {
-                        format!(
-                            ", {} {}",
-                            grouped(n),
-                            plural(n, ["", ""], ["входящее", "входящих", "входящих"])
-                        )
-                    } else {
-                        format!(", {} incoming", grouped(n))
-                    };
+                    let came = Lf!(
+                        ", {n} incoming",
+                        ", {n} {ru_word}",
+                        n = grouped(n),
+                        ru_word = plural(n, ["", ""], ["входящее", "входящих", "входящих"]),
+                    );
                     div()
                         .flex()
                         .child(format!("{adapter}: "))
@@ -609,11 +602,9 @@ impl ClassicView {
             let drive = drive_of(dir);
             let label = match (short > 0, drive.is_empty()) {
                 (false, true) => L("Free:", "Свободно:").to_owned(),
-                (false, false) if ru => format!("Свободно на {drive}"),
-                (false, false) => format!("Free on {drive}"),
+                (false, false) => Lf!("Free on {drive}", "Свободно на {drive}"),
                 (true, true) => L("Short of room:", "Не хватит места:").to_owned(),
-                (true, false) if ru => format!("На {drive} не хватит"),
-                (true, false) => format!("Short on {drive}"),
+                (true, false) => Lf!("Short on {drive}", "На {drive} не хватит"),
             };
             let ink = if short > 0 { p.amber } else { p.text };
             bar = bar.child(

@@ -10,7 +10,7 @@ use gpui_kit::{AsyncApp, Context, Entity, WeakEntity};
 
 use crate::{
     api::{FolderLook, FoundFiles, Kind},
-    i18n::{L, Lang, lang, plural},
+    i18n::{L, Lf, plural},
     model::{AppModel, ToastAction, ToastTone},
     views::session_ctl::Confirm,
 };
@@ -37,17 +37,10 @@ pub fn short_rest_label() -> &'static str {
     L("Get the rest", "Докачать")
 }
 
-fn l2(en: String, ru: String) -> String {
-    match lang() {
-        Lang::En => en,
-        Lang::Ru => ru,
-    }
-}
-
 /// "of 13 files" / «из 13 файлов».
 fn of_files(total: u32) -> String {
     let files = plural(u64::from(total), ["file", "files"], ["файла", "файлов", "файлов"]);
-    l2(format!("of {total} {files}"), format!("из {total} {files}"))
+    Lf!("of {total} {files}", "из {total} {files}")
 }
 
 /// What a check found, in the reader's words: "Found 9 of 13 files: 8 checked by their hashes,
@@ -59,9 +52,9 @@ pub fn found_words(f: &FoundFiles) -> String {
             1 => L("The file is checked by its hashes", "Файл проверен по хэшам").to_owned(),
             total => {
                 let files = plural(n(total), ["files", "files"], ["файл", "файла", "файлов"]);
-                l2(
-                    format!("All {total} {files} are checked by their hashes"),
-                    format!("Все {total} {files} проверены по хэшам"),
+                Lf!(
+                    "All {total} {files} are checked by their hashes",
+                    "Все {total} {files} проверены по хэшам",
                 )
             }
         };
@@ -101,19 +94,18 @@ pub fn found_words(f: &FoundFiles) -> String {
     .filter(|(count, _)| *count > 0)
     .map(|(count, words)| format!("{count} {words}"))
     .collect();
-    let mut text = l2(
-        format!("Found {} {}", f.found, of_files(f.total)),
-        format!("Найдено {} {}", f.found, of_files(f.total)),
+    let mut text = Lf!(
+        "Found {found} {of_files}",
+        "Найдено {found} {of_files}",
+        found = f.found,
+        of_files = of_files(f.total),
     );
     if !parts.is_empty() {
         text.push_str(": ");
         text.push_str(&parts.join(", "));
     }
     if f.missing() > 0 {
-        text.push_str(&l2(
-            format!("; {} missing", f.missing()),
-            format!("; {} нет", f.missing()),
-        ));
+        text.push_str(&Lf!("; {missing} missing", "; {missing} нет", missing = f.missing()));
     }
     text
 }
@@ -121,30 +113,22 @@ pub fn found_words(f: &FoundFiles) -> String {
 /// What a first look found, before anything is read: "9 of 13 files are there with their
 /// names and sizes, 1 with another size; 3 are not there".
 pub fn look_words(look: &FolderLook) -> String {
-    let mut text = l2(
-        format!(
-            "{} {} {} there with their names and sizes",
-            look.sized,
-            of_files(look.total),
-            if look.sized == 1 { "is" } else { "are" }
-        ),
-        format!(
-            "{} {} на месте: совпадают имя и размер",
-            look.sized,
-            of_files(look.total)
-        ),
+    let mut text = Lf!(
+        "{sized} {of_files} {are} there with their names and sizes",
+        "{sized} {of_files} на месте: совпадают имя и размер",
+        sized = look.sized,
+        of_files = of_files(look.total),
+        are = plural(look.sized.into(), ["is", "are"], ["", "", ""]),
     );
     if look.other_size > 0 {
-        text.push_str(&l2(
-            format!(", {} with another size", look.other_size),
-            format!(", у {} другой размер", look.other_size),
+        text.push_str(&Lf!(
+            ", {other_size} with another size",
+            ", у {other_size} другой размер",
+            other_size = look.other_size,
         ));
     }
     if look.missing() > 0 {
-        text.push_str(&l2(
-            format!("; {} not there", look.missing()),
-            format!("; {} нет", look.missing()),
-        ));
+        text.push_str(&Lf!("; {missing} not there", "; {missing} нет", missing = look.missing()));
     }
     text
 }
@@ -189,9 +173,9 @@ pub async fn ask(model: Entity<AppModel>, hashes: Vec<String>, dir: String, cx: 
         }
         let there = looks.iter().any(|(_, l)| l.sized + l.other_size > 0);
         if !there {
-            let text = l2(
-                format!("{what}: none of the files are in {dir}. Nothing was changed."),
-                format!("{what}: в {dir} нет ни одного из файлов. Ничего не изменилось."),
+            let text = Lf!(
+                "{what}: none of the files are in {dir}. Nothing was changed.",
+                "{what}: в {dir} нет ни одного из файлов. Ничего не изменилось.",
             );
             m.toast(text, ToastTone::Error, None, None, cx);
             return;
@@ -207,9 +191,10 @@ fn question(m: &AppModel, looks: Vec<(String, FolderLook)>, dir: &str) -> Confir
     let (title, about) = match looks.as_slice() {
         [(h, _)] => (L("Use this folder?", "Указать эту папку?").to_owned(), Some(name(h))),
         _ => (
-            l2(
-                format!("Use this folder for {} torrents?", looks.len()),
-                format!("Указать эту папку для раздач: {}?", looks.len()),
+            Lf!(
+                "Use this folder for {looks} torrents?",
+                "Указать эту папку для раздач: {looks}?",
+                looks = looks.len(),
             ),
             None,
         ),
@@ -218,8 +203,8 @@ fn question(m: &AppModel, looks: Vec<(String, FolderLook)>, dir: &str) -> Confir
     for (h, look) in &looks {
         let place = look.folder.display().to_string();
         let line = match looks.len() {
-            1 => l2(format!("In {place}: "), format!("В {place}: ")),
-            _ => l2(format!("“{}” in {place}: ", name(h)), format!("«{}» в {place}: ", name(h))),
+            1 => Lf!("In {place}: ", "В {place}: "),
+            _ => Lf!("“{name}” in {place}: ", "«{name}» в {place}: ", name = name(h)),
         };
         text.push_str(&line);
         text.push_str(&look_words(look));
@@ -285,9 +270,10 @@ fn tell(
         match result {
             Err(e) if several => {
                 let why = crate::present::engine_text(&format!("{e:#}"));
-                let text = l2(
-                    format!("{what} for “{name}”: {}", crate::present::after_colon(&why)),
-                    format!("{what} для «{name}»: {}", crate::present::after_colon(&why)),
+                let text = Lf!(
+                    "{what} for “{name}”: {why}",
+                    "{what} для «{name}»: {why}",
+                    why = crate::present::after_colon(&why),
                 );
                 m.toast(text, ToastTone::Error, None, None, cx);
             }
@@ -296,9 +282,10 @@ fn tell(
                 whole += 1;
                 if !several {
                     let place = found.folder.display().to_string();
-                    let text = l2(
-                        format!("“{name}” goes on from {place}. {}", found_words(&found)),
-                        format!("«{name}» теперь берётся из {place}. {}", found_words(&found)),
+                    let text = Lf!(
+                        "“{name}” goes on from {place}. {found}",
+                        "«{name}» теперь берётся из {place}. {found}",
+                        found = found_words(&found),
                     );
                     m.toast(text, ToastTone::Ok, None, None, cx);
                 }
@@ -306,9 +293,10 @@ fn tell(
             // Short, beside its button: what was found file by file is on the details' plate.
             Ok(found) => {
                 let of = of_files(found.total);
-                let text = l2(
-                    format!("“{name}”: found {} {of}, it waits on pause.", found.found),
-                    format!("«{name}»: найдено {} {of}, загрузка на паузе.", found.found),
+                let text = Lf!(
+                    "“{name}”: found {found} {of}, it waits on pause.",
+                    "«{name}»: найдено {found} {of}, загрузка на паузе.",
+                    found = found.found,
                 );
                 let rest = ToastAction {
                     label: L("Download the rest", "Докачать").to_owned(),
@@ -319,10 +307,7 @@ fn tell(
         }
     }
     if several && whole > 0 {
-        let text = l2(
-            format!("Checked and in use: {whole}"),
-            format!("Проверены и указаны: {whole}"),
-        );
+        let text = Lf!("Checked and in use: {whole}", "Проверены и указаны: {whole}");
         m.toast(text, ToastTone::Ok, None, None, cx);
     }
 }
@@ -353,7 +338,7 @@ pub fn ask_about<V: 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::i18n::{TEST_LOCK, set_lang};
+    use crate::i18n::{Lang, TEST_LOCK, set_lang};
 
     fn found(total: u32, found: u32, verified: u32, partly: u32) -> FoundFiles {
         FoundFiles {

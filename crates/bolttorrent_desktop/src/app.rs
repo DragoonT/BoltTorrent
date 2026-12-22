@@ -247,6 +247,13 @@ impl AppView {
         .detach();
         cx.observe_window_appearance(window, |this, window, cx| this.sync_theme(window, cx))
             .detach();
+        // A translation of the user's own that was saved in an editor is read when they come back.
+        cx.observe_window_activation(window, |this, window, cx| {
+            if window.is_window_active() {
+                this.model.update(cx, |m, cx| m.look_at_own_languages(cx));
+            }
+        })
+        .detach();
         // The first start asks for the look; checks off screen get Tablo without asking.
         if !offscreen && model.read(cx).prefs.look.is_none() {
             model.update(cx, |m, _| m.picking_look = true);

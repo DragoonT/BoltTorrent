@@ -13,7 +13,7 @@ use gpui_kit::{
 use super::{SpaceView, facts::{self, Disk, Picked}};
 use crate::{
     format::bytes,
-    i18n::{L, Lang, count, lang},
+    i18n::{L, Lf, count},
     model::{AppModel, ToastTone},
     theme::Palette,
     views::{
@@ -49,15 +49,19 @@ impl SpaceView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let fits = picked.bytes <= takes;
-        let label = match lang() {
-            Lang::En => format!("Move to {}…", to.name),
-            Lang::Ru => format!("Перенести на\u{a0}{}…", to.name),
-        };
-        let hint = match (fits, lang()) {
-            (true, Lang::En) => format!("The files go to another disk of yours and seed on from there. It has room for {}", bytes(takes)),
-            (true, Lang::Ru) => format!("Файлы переедут на другой ваш диск, раздача продолжится оттуда. Там поместится {}", bytes(takes)),
-            (false, Lang::En) => format!("Too much for it: {} has room for {}", to.name, bytes(takes)),
-            (false, Lang::Ru) => format!("Столько не поместится: на\u{a0}{} есть место для {}", to.name, bytes(takes)),
+        let label = Lf!("Move to {name}…", "Перенести на\u{a0}{name}…", name = to.name);
+        let hint = match fits {
+            true => Lf!(
+                "The files go to another disk of yours and seed on from there. It has room for {size}",
+                "Файлы переедут на другой ваш диск, раздача продолжится оттуда. Там поместится {size}",
+                size = bytes(takes),
+            ),
+            false => Lf!(
+                "Too much for it: {name} has room for {size}",
+                "Столько не поместится: на\u{a0}{name} есть место для {size}",
+                name = to.name,
+                size = bytes(takes),
+            ),
         };
         let off = off || !fits;
         let (disk, folder) = (to.name.clone(), to.base.clone());
@@ -158,10 +162,11 @@ impl SpaceView {
                 // The window says it itself; closed, a toast does.
                 if moved > 0 && !m.space_open {
                     let of = n - errors.len();
-                    let text = match lang() {
-                        Lang::En => format!("Moved {} to {folder}", count(of as u64, ["torrent", "torrents"], [""; 3])),
-                        Lang::Ru => format!("Перенесено в\u{a0}{folder}: {of}"),
-                    };
+                    let text = Lf!(
+                        "Moved {torrents} to {folder}",
+                        "Перенесено в\u{a0}{folder}: {of}",
+                        torrents = count(of as u64, ["torrent", "torrents"], [""; 3]),
+                    );
                     m.toast(text, ToastTone::Ok, None, None, cx);
                 }
             });
@@ -188,11 +193,9 @@ impl SpaceView {
     /// The two lines at the foot meanwhile.
     pub(super) fn moving_words(&self) -> [String; 2] {
         let Some(Moving { at, n, to }) = &self.moving else { return Default::default() };
-        let first = match (n, lang()) {
-            (1, Lang::En) => format!("Moving to {to}…"),
-            (1, Lang::Ru) => format!("Переносим на\u{a0}{to}…"),
-            (_, Lang::En) => format!("Moving {at} of {n} to {to}"),
-            (_, Lang::Ru) => format!("Переносим {at} из {n} на\u{a0}{to}"),
+        let first = match n {
+            1 => Lf!("Moving to {to}…", "Переносим на\u{a0}{to}…"),
+            _ => Lf!("Moving {at} of {n} to {to}", "Переносим {at} из {n} на\u{a0}{to}"),
         };
         // One line: the buttons do not move.
         [first, L("You can close this window", "Окно можно закрыть").to_owned()]

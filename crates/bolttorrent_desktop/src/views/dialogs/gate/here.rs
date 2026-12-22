@@ -11,7 +11,7 @@ use super::{GateView, one::One};
 use crate::{
     api::{Kind, Preview, Source, Torrent},
     format::percent,
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf},
     model::{AppModel, ToastAction, ToastTone},
     present::state_word,
     theme::{self, Palette, glyph},
@@ -30,10 +30,7 @@ pub fn show_action(hash: String) -> ToastAction {
 
 /// Says that `name` is in the list already, with the way to it.
 pub fn tell_it_is_here(m: &mut AppModel, name: &str, hash: String, cx: &mut Context<AppModel>) {
-    let text = match lang() {
-        Lang::En => format!("“{name}” is already in the list"),
-        Lang::Ru => format!("«{name}» уже в списке"),
-    };
+    let text = Lf!("“{name}” is already in the list", "«{name}» уже в списке");
     m.toast(text, ToastTone::Info, None, Some(show_action(hash)), cx);
 }
 

@@ -14,7 +14,7 @@ use gpui_kit::{
 
 use crate::{
     api::{Torrent, TrackerReplace},
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf},
     model::{AppModel, ToastTone},
     theme::{self, glyph},
     views::dialogs::{
@@ -38,10 +38,10 @@ pub fn check(from: &str, to: &str) -> Result<(), String> {
                 .iter()
                 .any(|p| lower.strip_prefix(p).is_some_and(|host| !host.is_empty() && !host.starts_with('/')))
     };
-    let bad = |which: &str| match lang() {
-        Lang::En => format!("{which} must start with http://, https:// or udp:// and the tracker's host."),
-        Lang::Ru => format!("{which} должно начинаться с http://, https:// или udp:// и сайта трекера."),
-    };
+    let bad = |which: &str| Lf!(
+        "{which} must start with http://, https:// or udp:// and the tracker's host.",
+        "{which} должно начинаться с http://, https:// или udp:// и сайта трекера.",
+    );
     if !whole(from) {
         return Err(bad(L("The old start", "Старое начало")));
     }
@@ -78,10 +78,12 @@ pub fn outcome(r: &TrackerReplace) -> Option<(String, ToastTone)> {
     if r.torrents == 0 && r.failed.is_empty() {
         return None;
     }
-    let mut text = match lang() {
-        Lang::En => format!("Addresses replaced: {} in {} torrents.", r.trackers, r.torrents),
-        Lang::Ru => format!("Заменено адресов: {}, раздач: {}.", r.trackers, r.torrents),
-    };
+    let mut text = Lf!(
+        "Addresses replaced: {trackers} in {torrents} torrents.",
+        "Заменено адресов: {trackers}, раздач: {torrents}.",
+        trackers = r.trackers,
+        torrents = r.torrents,
+    );
     if !r.failed.is_empty() {
         let few: Vec<String> = r
             .failed
@@ -93,15 +95,15 @@ pub fn outcome(r: &TrackerReplace) -> Option<(String, ToastTone)> {
             })
             .collect();
         let more = r.failed.len().saturating_sub(few.len());
-        let tail = match (lang(), more) {
-            (_, 0) => String::new(),
-            (Lang::En, n) => format!(" And {n} more."),
-            (Lang::Ru, n) => format!(" И ещё {n}."),
+        let tail = match more {
+            0 => String::new(),
+            n => Lf!(" And {n} more.", " И ещё {n}."),
         };
-        text.push_str(&match lang() {
-            Lang::En => format!(" Left as they were: {}.{tail}", few.join("; ")),
-            Lang::Ru => format!(" Остались как были: {}.{tail}", few.join("; ")),
-        });
+        text.push_str(&Lf!(
+            " Left as they were: {few}.{tail}",
+            " Остались как были: {few}.{tail}",
+            few = few.join("; "),
+        ));
     }
     let tone = if r.failed.is_empty() { ToastTone::Ok } else { ToastTone::Error };
     Some((text, tone))
@@ -189,10 +191,10 @@ impl ReplaceTrackersView {
                 this.busy = false;
                 // Nothing started with it: the boxes stay, to be put right.
                 if let Some(None) = said {
-                    this.error = Some(match lang() {
-                        Lang::En => format!("No tracker address of these torrents starts with {from}."),
-                        Lang::Ru => format!("Ни один адрес трекера этих раздач не начинается с {from}."),
-                    });
+                    this.error = Some(Lf!(
+                        "No tracker address of these torrents starts with {from}.",
+                        "Ни один адрес трекера этих раздач не начинается с {from}.",
+                    ));
                 }
                 cx.notify();
             });
@@ -273,18 +275,15 @@ impl Render for ReplaceTrackersView {
                 div()
                     .text_size(theme::fs(12.))
                     .text_color(p.text_3)
-                    .child(match (lang(), targets.len()) {
-                        (Lang::En, 1) => format!("Its trackers: {few}"),
-                        (Lang::En, _) => format!("Their trackers: {few}"),
-                        (Lang::Ru, 1) => format!("Трекеры раздачи: {few}"),
-                        (Lang::Ru, _) => format!("Трекеры этих раздач: {few}"),
+                    .child(match targets.len() {
+                        1 => Lf!("Its trackers: {few}", "Трекеры раздачи: {few}"),
+                        _ => Lf!("Their trackers: {few}", "Трекеры этих раздач: {few}"),
                     }),
             );
         }
-        let sub = match (targets.len(), lang()) {
-            (1, _) => targets[0].name.clone(),
-            (n, Lang::En) => format!("{n} torrents"),
-            (n, Lang::Ru) => format!("Раздач: {n}"),
+        let sub = match targets.len() {
+            1 => targets[0].name.clone(),
+            n => Lf!("{n} torrents", "Раздач: {n}"),
         };
         let footer = vec![
             btn("rt-cancel", Btn::Ghost, Size::Md, None, L("Cancel", "Отмена"), false, &p)
@@ -324,6 +323,7 @@ impl Render for ReplaceTrackersView {
 
 #[cfg(test)]
 mod tests {
+    use crate::i18n::Lang;
     use super::*;
     use bolttorrent_core::TrackerReplaceFailure;
 

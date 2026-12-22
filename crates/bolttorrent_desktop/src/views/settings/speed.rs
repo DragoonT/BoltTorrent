@@ -7,11 +7,11 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 
-use super::{Key, Num, SettingsView, defaults, tr, ui};
+use super::{Key, Num, SettingsView, defaults, ui};
 use crate::{
     api::{AppSettings, EngineSettings},
     format::{speed, weekday_short},
-    i18n::L,
+    i18n::{L, Lf},
     theme::Palette,
 };
 
@@ -42,13 +42,13 @@ fn scheduled_now(s: &EngineSettings) -> Option<String> {
     };
     let (up, down) = (show(up), show(down));
     Some(match &now.until {
-        Some(t) => tr(
-            format!("Until {t} the schedule's limits apply: ↑ {up}, ↓ {down}. Then the limits in these boxes return."),
-            format!("До\u{a0}{t} действуют пределы расписания: ↑\u{a0}{up}, ↓\u{a0}{down}. Потом вернутся пределы из этих полей"),
+        Some(t) => Lf!(
+            "Until {t} the schedule's limits apply: ↑ {up}, ↓ {down}. Then the limits in these boxes return.",
+            "До\u{a0}{t} действуют пределы расписания: ↑\u{a0}{up}, ↓\u{a0}{down}. Потом вернутся пределы из этих полей",
         ),
-        None => tr(
-            format!("Today the schedule's limits apply: ↑ {up}, ↓ {down}. Then the limits in these boxes return."),
-            format!("Сегодня действуют пределы расписания: ↑\u{a0}{up}, ↓\u{a0}{down}. Потом вернутся пределы из этих полей"),
+        None => Lf!(
+            "Today the schedule's limits apply: ↑ {up}, ↓ {down}. Then the limits in these boxes return.",
+            "Сегодня действуют пределы расписания: ↑\u{a0}{up}, ↓\u{a0}{down}. Потом вернутся пределы из этих полей",
         ),
     })
 }
@@ -185,9 +185,11 @@ impl SettingsView {
         let (from, from_err, from_focus) = self.time_box(Key::SchFrom, &s.from, !on, p, window, cx);
         let (to, to_err, _) = self.time_box(Key::SchTo, &s.to, !on, p, window, cx);
         let time_hint = if s.from > s.to {
-            tr(
-                format!("Overnight: from {} until {} the next day.", s.from, s.to),
-                format!("Через полночь: с\u{a0}{} до {} следующего дня", s.from, s.to),
+            Lf!(
+                "Overnight: from {from} until {to} the next day.",
+                "Через полночь: с\u{a0}{from} до {to} следующего дня",
+                from = s.from,
+                to = s.to,
             )
         } else {
             L(

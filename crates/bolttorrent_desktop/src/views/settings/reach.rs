@@ -7,11 +7,11 @@ use gpui_kit::{Context, StatefulInteractiveElement as _};
 use super::{
     SettingsView,
     advice::{Advice, advices},
-    tr, ui,
+    ui,
 };
 use crate::{
     api::{AdapterInfo, EngineSettings, IntakeLink, Kind, NetExtrasStatus, Snapshot, StateName},
-    i18n::L,
+    i18n::{L, Lf},
     theme::Palette,
     trouble,
 };
@@ -83,19 +83,19 @@ fn router_said(st: &NetExtrasStatus) -> String {
             if inner == outer {
                 inner.to_string()
             } else {
-                tr(format!("{inner} (outside {outer})"), format!("{inner} (снаружи {outer})"))
+                Lf!("{inner} (outside {outer})", "{inner} (снаружи {outer})")
             }
         })
         .collect();
     let list = list.join(", ");
     let ip = st.natpmp_external_ip.as_ref();
     let at = ip.map_or(String::new(), |ip| {
-        tr(format!(" Your address on the internet: {ip}."), format!(". Ваш адрес в\u{a0}интернете: {ip}"))
+        Lf!(" Your address on the internet: {ip}.", ". Ваш адрес в\u{a0}интернете: {ip}")
     });
     if ports.len() == 1 {
-        tr(format!("It forwards port {list} to this computer.{at}"), format!("Ведёт порт {list} на этот компьютер{at}"))
+        Lf!("It forwards port {list} to this computer.{at}", "Ведёт порт {list} на этот компьютер{at}")
     } else {
-        tr(format!("It forwards ports {list} to this computer.{at}"), format!("Ведёт порты {list} на этот компьютер{at}"))
+        Lf!("It forwards ports {list} to this computer.{at}", "Ведёт порты {list} на этот компьютер{at}")
     }
 }
 
@@ -129,15 +129,11 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Option<Advice> {
         let trouble::PortMove { wanted, now } = trouble::port_moved(snap, Kind::Intake)?;
-        let text = tr(
-            format!(
-                "Another program had port {wanted}, so {now} is in use now. If your router forwards {wanted}, others don't get to you."
-            ),
-            format!(
-                "Порт {wanted} был занят другой программой, сейчас работает {now}. Если на роутере открыт {wanted}, до вас не доберутся"
-            ),
+        let text = Lf!(
+            "Another program had port {wanted}, so {now} is in use now. If your router forwards {wanted}, others don't get to you.",
+            "Порт {wanted} был занят другой программой, сейчас работает {now}. Если на роутере открыт {wanted}, до вас не доберутся",
         );
-        let label = tr(format!("Go back to port {wanted}"), format!("Вернуть порт {wanted}"));
+        let label = Lf!("Go back to port {wanted}", "Вернуть порт {wanted}");
         Some(Advice::warn(text).act(
             ui::button("set-in-port-back", Some("rotate-ccw"), label, p).on_click(cx.listener(
                 move |this, _, _, cx| this.set_intake(Some(wanted), Some(now), cx),
@@ -166,10 +162,7 @@ impl SettingsView {
             .keywords("do others connect to you reachable connectable check port подключаются ли к вам доступен проверить порт");
         let advice = match reach(st, sharing) {
             Reach::Yes(n) => {
-                return Some(row.hint(tr(
-                    format!("{} since the start", super::fmt_num(n)),
-                    format!("{} с\u{a0}запуска", super::fmt_num(n)),
-                )));
+                return Some(row.hint(Lf!("{n} since the start", "{n} с\u{a0}запуска", n = super::fmt_num(n))));
             }
             Reach::Unknown => {
                 return Some(row.hint(L(
@@ -201,18 +194,14 @@ impl SettingsView {
             Reach::Nobody => {
                 let port = listen_port.or(s.intake_port)?;
                 let home = self.home_ip(s.intake_adapter.as_deref());
-                let (to_en, to_ru) = match &home {
-                    Some(ip) => (format!("for {ip}"), format!("для {ip}")),
-                    None => ("for this computer".to_owned(), "для этого компьютера".to_owned()),
+                let to = match &home {
+                    Some(ip) => Lf!("for {ip}", "для {ip}"),
+                    None => L("for this computer", "для этого компьютера").to_owned(),
                 };
                 let copied = home.map_or(format!("{port} TCP + UDP"), |ip| format!("{port} TCP + UDP → {ip}"));
-                Advice::warn(tr(
-                    format!(
-                        "Nobody so far. Downloads work without it, but fewer peers can take from you. Open port {port} (TCP and UDP) {to_en} in your router's settings."
-                    ),
-                    format!(
-                        "Пока никто. Качать это не мешает, но забирать у\u{a0}вас смогут не все. Откройте в\u{a0}настройках роутера порт {port} (TCP и\u{a0}UDP) {to_ru}"
-                    ),
+                Advice::warn(Lf!(
+                    "Nobody so far. Downloads work without it, but fewer peers can take from you. Open port {port} (TCP and UDP) {to} in your router's settings.",
+                    "Пока никто. Качать это не мешает, но забирать у\u{a0}вас смогут не все. Откройте в\u{a0}настройках роутера порт {port} (TCP и\u{a0}UDP) {to}",
                 ))
                 .act(
                     ui::button("set-reach-copy", Some("copy"), L("Copy", "Скопировать"), p)

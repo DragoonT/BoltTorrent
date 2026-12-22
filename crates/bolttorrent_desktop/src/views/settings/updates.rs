@@ -9,7 +9,7 @@ use super::{SettingsView, defaults, ui};
 use crate::{
     api::{AppSettings, UpdateFault, UpdateMode, UpdatePhase, UpdatePlace, UpdateView},
     format::{ago, bytes, percent},
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf, Lang, lang},
     model::unix_now,
     theme::Palette,
     views::update::{
@@ -53,10 +53,7 @@ impl SettingsView {
         let news = v.found.as_ref().map_or(&v.news, |f| &f.news);
         let first = news.list(lang() == Lang::Ru).first();
         let version = v.found.as_ref().map_or(&v.current, |f| &f.version);
-        let title = match lang() {
-            Lang::En => format!("What's new in {version}"),
-            Lang::Ru => format!("Что нового в\u{a0}{version}"),
-        };
+        let title = Lf!("What's new in {version}", "Что нового в\u{a0}{version}");
         // What it is about in a few words, else its first things.
         let about = first.map(|n| match n.tagline.as_str() {
             "" => {
@@ -198,62 +195,45 @@ impl SettingsView {
 pub fn state_words(v: &UpdateView, say: &Say, now: u64) -> String {
     let size = v.found.as_ref().map(|f| bytes(f.size)).unwrap_or_default();
     let version = say.version().unwrap_or_default();
-    match (say, lang()) {
-        (Say::Nothing, l) => match (&v.phase, l) {
-            (UpdatePhase::Checking, Lang::En) => "Checking…".into(),
-            (UpdatePhase::Checking, Lang::Ru) => "Проверяем…".into(),
-            (UpdatePhase::Fresh, l) => {
-                let at = v.checked_unix.map(|t| ago(t, now)).unwrap_or_default();
-                match l {
-                    Lang::En => format!("This is the latest version · checked {at}"),
-                    Lang::Ru => format!("Это последняя версия · проверено {at}"),
-                }
-            }
-            (_, Lang::En) => "Not checked for a newer version yet".into(),
-            (_, Lang::Ru) => "Ещё не проверяли, есть ли версия новее".into(),
+    match say {
+        Say::Nothing => match &v.phase {
+            UpdatePhase::Checking => L("Checking…", "Проверяем…").into(),
+            UpdatePhase::Fresh => Lf!(
+                "This is the latest version · checked {when}",
+                "Это последняя версия · проверено {when}",
+                when = v.checked_unix.map(|t| ago(t, now)).unwrap_or_default(),
+            ),
+            _ => L("Not checked for a newer version yet", "Ещё не проверяли, есть ли версия новее").into(),
         },
-        (Say::Out(_), Lang::En) if v.place == UpdatePlace::Portable => format!(
-            "Version {version} is out. This is a portable copy: download the new one and replace the files."
+        Say::Out(_) if v.place == UpdatePlace::Portable => Lf!(
+            "Version {version} is out. This is a portable copy: download the new one and replace the files.",
+            "Вышла версия {version}. Эта копия переносная: скачайте новую и замените файлы",
         ),
-        (Say::Out(_), Lang::Ru) if v.place == UpdatePlace::Portable => format!(
-            "Вышла версия {version}. Эта копия переносная: скачайте новую и замените файлы"
+        Say::Out(_) => Lf!("Version {version} is out, {size}", "Вышла версия {version}, {size}"),
+        Say::Coming(_, part) => Lf!(
+            "Downloading version {version}: {part} of {size}",
+            "Скачиваем версию {version}: {part} из {size}",
+            part = percent(f64::from(*part)),
         ),
-        (Say::Out(_), Lang::En) => format!("Version {version} is out, {size}"),
-        (Say::Out(_), Lang::Ru) => format!("Вышла версия {version}, {size}"),
-        (Say::Coming(_, part), l) => {
-            let part = percent(f64::from(*part));
-            match l {
-                Lang::En => format!("Downloading version {version}: {part} of {size}"),
-                Lang::Ru => format!("Скачиваем версию {version}: {part} из {size}"),
-            }
-        }
-        (Say::Ready(_), Lang::En) => format!(
-            "Version {version} is downloaded and checked. BoltTorrent closes for a few seconds, then downloads carry on."
+        Say::Ready(_) => Lf!(
+            "Version {version} is downloaded and checked. BoltTorrent closes for a few seconds, then downloads carry on.",
+            "Версия {version} скачана и\u{a0}проверена. BoltTorrent закроется на\u{a0}несколько секунд, загрузки продолжатся",
         ),
-        (Say::Ready(_), Lang::Ru) => format!(
-            "Версия {version} скачана и\u{a0}проверена. BoltTorrent закроется на\u{a0}несколько секунд, загрузки продолжатся"
-        ),
-        (Say::Trouble(Trouble::Image { .. }, _), _) => L(
+        Say::Trouble(Trouble::Image { .. }, _) => L(
             "BoltTorrent runs from the disk image and can't update itself there. Install it into Applications.",
             "BoltTorrent запущен с\u{a0}образа диска и\u{a0}обновляться там не\u{a0}может. Установите его в\u{a0}«Программы»",
         )
         .into(),
-        (Say::Trouble(Trouble::NoRight, _), Lang::En) => format!(
-            "Version {version} is out, but BoltTorrent may not change its own files in this folder. Download it and install it yourself."
+        Say::Trouble(Trouble::NoRight, _) => Lf!(
+            "Version {version} is out, but BoltTorrent may not change its own files in this folder. Download it and install it yourself.",
+            "Вышла версия {version}, но менять свои файлы в\u{a0}этой папке BoltTorrent не\u{a0}может. Скачайте её и\u{a0}поставьте сами",
         ),
-        (Say::Trouble(Trouble::NoRight, _), Lang::Ru) => format!(
-            "Вышла версия {version}, но менять свои файлы в\u{a0}этой папке BoltTorrent не\u{a0}может. Скачайте её и\u{a0}поставьте сами"
-        ),
-        (Say::Trouble(Trouble::Refused | Trouble::Failed, _), l) => {
+        Say::Trouble(Trouble::Refused | Trouble::Failed, _) => {
             let why = v.fault.as_ref().map(fault_words);
-            why.unwrap_or_else(|| match l {
-                Lang::En => format!(
-                    "Version {version} would not install. Download it and install it yourself."
-                ),
-                Lang::Ru => format!(
-                    "Версия {version} не\u{a0}установилась. Скачайте её и\u{a0}поставьте сами"
-                ),
-            })
+            why.unwrap_or_else(|| Lf!(
+                "Version {version} would not install. Download it and install it yourself.",
+                "Версия {version} не\u{a0}установилась. Скачайте её и\u{a0}поставьте сами",
+            ))
         }
     }
 }
@@ -306,10 +286,7 @@ pub fn fault_words(f: &UpdateFault) -> String {
             "Мало места на диске, где лежит папка данных BoltTorrent.",
         )
         .into(),
-        UpdateFault::Disk(e) => match lang() {
-            Lang::En => format!("Couldn't save the update: {e}"),
-            Lang::Ru => format!("Не удалось сохранить обновление: {e}"),
-        },
+        UpdateFault::Disk(e) => Lf!("Couldn't save the update: {e}", "Не удалось сохранить обновление: {e}"),
         UpdateFault::Moving => L(
             "BoltTorrent is moving files to another folder. Update when that is done.",
             "BoltTorrent переносит файлы в\u{a0}другую папку. Обновите, когда перенос закончится.",
@@ -343,12 +320,10 @@ pub fn fault_words(f: &UpdateFault) -> String {
         .into(),
         UpdateFault::Install(code) => {
             let code = code.map(|c| format!(" ({c})")).unwrap_or_default();
-            match lang() {
-                Lang::En => {
-                    format!("The update didn't install{code}. The version stayed the same.")
-                }
-                Lang::Ru => format!("Обновление не установилось{code}. Версия осталась прежней."),
-            }
+            Lf!(
+                "The update didn't install{code}. The version stayed the same.",
+                "Обновление не установилось{code}. Версия осталась прежней.",
+            )
         }
     }
 }

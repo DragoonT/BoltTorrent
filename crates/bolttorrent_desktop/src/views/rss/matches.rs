@@ -10,13 +10,12 @@ use gpui_kit::{
 use super::{
     RssView,
     items::offer,
-    l2,
     rules::{Look, validate},
 };
 use crate::{
     api::RssItem,
     format::duration,
-    i18n::{L, count},
+    i18n::{L, Lf, count},
     theme::{self, KeyStop as _, Palette, glyph},
     views::{
         dialogs::{Btn, Size, btn, glyph_el, scroll_thumb, spinner, tip},
@@ -153,7 +152,7 @@ impl RssView {
                     .font_features(theme::tnum())
                     .text_color(p.text)
                     .child(match look {
-                        Some(Look::Has(_)) | None => l2(format!("Fits now: {n}"), format!("Подходит сейчас: {n}")),
+                        Some(Look::Has(_)) | None => Lf!("Fits now: {n}", "Подходит сейчас: {n}"),
                         Some(_) => L("Fits now", "Подходит сейчас").to_owned(),
                     }),
             )
@@ -195,9 +194,9 @@ impl RssView {
             super::rules::note(
                 p.amber,
                 glyph::WARNING,
-                l2(
-                    format!("{now} items will download at once. Check the words."),
-                    format!("Сразу скачается записей: {now}. Проверьте условия."),
+                Lf!(
+                    "{now} items will download at once. Check the words.",
+                    "Сразу скачается записей: {now}. Проверьте условия.",
                 ),
                 p,
             )
@@ -259,7 +258,7 @@ impl RssView {
                     .py(px(6.))
                     .text_size(theme::fs(12.))
                     .text_color(p.text_3)
-                    .child(l2(format!("and {more} more"), format!("и ещё {more}"))),
+                    .child(Lf!("and {more} more", "и ещё {more}")),
             );
         }
         if n == 0 && self.matches.is_some() {
@@ -288,9 +287,9 @@ impl RssView {
             .line_height(theme::fs(17.))
             .text_color(p.text_3)
             .child(div().pt(px(1.)).child(glyph_el(glyph::REFRESH, 16.)))
-            .child(div().flex_1().min_w_0().child(l2(
-                format!("New ones come by themselves: feeds are checked every {every}."),
-                format!("Дальше всё само: ленты проверяются раз в {every}."),
+            .child(div().flex_1().min_w_0().child(Lf!(
+                "New ones come by themselves: feeds are checked every {every}.",
+                "Дальше всё само: ленты проверяются раз в {every}.",
             )));
         div()
             .flex_1()
@@ -331,7 +330,7 @@ impl RssView {
             0 => L("Save", "Сохранить").to_owned(),
             n => {
                 let what = count(n, ["item", "items"], ["запись", "записи", "записей"]);
-                l2(format!("Save and download {what}"), format!("Сохранить и скачать {what}"))
+                Lf!("Save and download {what}", "Сохранить и скачать {what}")
             }
         }
     }

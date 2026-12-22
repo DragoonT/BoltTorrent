@@ -7,7 +7,7 @@ use serde_json::Value;
 use crate::{
     api::BackupChange,
     format,
-    i18n::{L, count},
+    i18n::{L, Lang, count},
 };
 
 /// How a value is read.
@@ -278,8 +278,6 @@ const WORDS: &[(&str, &str, &str, &str)] = &[
     ("read_mode", "asked", "Asked blocks", "Запрошенное"),
     ("read_mode", "ahead", "Read ahead", "Наперёд"),
     ("read_mode", "whole", "Whole pieces", "Кусок целиком"),
-    ("window.lang", "en", "English", "English"),
-    ("window.lang", "ru", "Русский", "Русский"),
     ("window.look", "tablo", "Tablo", "Табло"),
     ("window.look", "classic", "Classic", "Классика"),
     ("window.theme", "system", "Match Windows", "Как в Windows"),
@@ -380,6 +378,9 @@ fn value(key: &str, how: As, v: &Value) -> String {
         (_, Value::String(s)) if s.trim().is_empty() => off(),
         (Lines, Value::String(s)) => lines(s.lines().filter(|l| !l.trim().is_empty()).count()),
         (Link, Value::String(s)) => site(s.trim()),
+        (_, Value::String(s)) if key == "window.lang" => {
+            Lang::parse(s).map_or_else(|| s.clone(), |l| l.name().to_owned())
+        }
         (_, Value::String(s)) => {
             match WORDS.iter().find(|(k, w, ..)| key.ends_with(k) && w == s) {
                 Some((_, _, en, ru)) => L(en, ru).to_owned(),

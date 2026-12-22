@@ -14,7 +14,7 @@ use gpui_kit::{
 
 use crate::{
     api::{StateName, Torrent},
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf},
     model::{AppModel, SortKey, ToastAction, ToastTone},
     theme::{self, Palette},
     views::{classic::groups::Line, drag},
@@ -403,9 +403,8 @@ impl ListView {
         el.when(self.held.has(&t.info_hash), |d| d.opacity(0.4))
             .on_drag(QueueMove(t.info_hash.clone()), move |v, at, _, cx| {
                 let n = taken(model.read(cx), &v.0).len();
-                let mut label = match (n > 1, lang()) {
-                    (true, Lang::En) => format!("{n} downloads"),
-                    (true, Lang::Ru) => format!("Загрузок: {n}"),
+                let mut label = match n > 1 {
+                    true => Lf!("{n} downloads", "Загрузок: {n}"),
                     _ if name.chars().count() > 40 => name.chars().take(39).chain(['…']).collect(),
                     _ => name.clone(),
                 };

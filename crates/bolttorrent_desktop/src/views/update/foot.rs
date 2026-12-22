@@ -11,7 +11,7 @@ use gpui_kit::{
 use crate::{
     api::{UpdateMode, UpdatePhase, UpdatePlace},
     format::{bytes, percent},
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf},
     model::AppModel,
     theme::{self, Palette},
     views::{
@@ -213,10 +213,10 @@ impl NewsView {
                 }
                 buttons.push(filling(*part, wide, p));
                 (
-                    match lang() {
-                        Lang::En => format!("{done} of {total} downloaded. You can close this window, the download goes on."),
-                        Lang::Ru => format!("Скачано {done} из\u{a0}{total}. Можно закрыть это окно, загрузка продолжится."),
-                    },
+                    Lf!(
+                        "{done} of {total} downloaded. You can close this window, the download goes on.",
+                        "Скачано {done} из\u{a0}{total}. Можно закрыть это окно, загрузка продолжится.",
+                    ),
                     false,
                     buttons,
                 )
@@ -248,10 +248,7 @@ impl NewsView {
                         "news-go",
                         {
                             let size = bytes(found.size);
-                            match lang() {
-                                Lang::En => format!("Download, {size}"),
-                                Lang::Ru => format!("Скачать, {size}"),
-                            }
+                            Lf!("Download, {size}", "Скачать, {size}")
                         },
                         true,
                     )
@@ -289,10 +286,7 @@ fn will_happen() -> &'static str {
 /// The button while the version is on its way: it fills from the left, as much as is here.
 fn filling(part: f32, wide: f32, p: &Palette) -> AnyElement {
     let share = percent(f64::from(part));
-    let label = match lang() {
-        Lang::En => format!("Downloading {share}"),
-        Lang::Ru => format!("Скачиваем {share}"),
-    };
+    let label = Lf!("Downloading {share}", "Скачиваем {share}");
     let r = theme::r(6.);
     div()
         .id("news-go")

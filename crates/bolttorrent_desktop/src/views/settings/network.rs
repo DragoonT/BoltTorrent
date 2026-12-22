@@ -16,10 +16,10 @@ use gpui_kit::{
     Styled as _, WeakEntity, Window, div, prelude::FluentBuilder as _, px,
 };
 
-use super::{Key, SettingsView, advice::advices, defaults, help::Term, tr, ui};
+use super::{Key, SettingsView, advice::advices, defaults, help::Term, ui};
 use crate::{
     api::{AppSettings, Encryption, EngineSettings, IntakeLink, Kind, Link, NetworkSettings, Snapshot},
-    i18n::L,
+    i18n::{L, Lf},
     model::{AppModel, SettingsSection, ToastAction, ToastTone},
     theme::{self, Palette},
     views::dialogs::{OnPick, select},
@@ -86,13 +86,9 @@ fn state_word(text: &str, p: &Palette) -> Div {
 
 /// The row of a port that config.toml sets (`key`): what it is and where to change it.
 fn fixed_port(row: ui::Row, port: u16, key: &str, p: &Palette) -> ui::Row {
-    row.hint(tr(
-        format!(
-            "Set in config.toml ({key}), so it can't be changed here. Change it there and restart BoltTorrent, or put 0 there to set it here."
-        ),
-        format!(
-            "Задан в\u{a0}config.toml ({key}), поэтому здесь не меняется. Смените его там и перезапустите BoltTorrent или впишите туда 0, чтобы задавать порт здесь"
-        ),
+    row.hint(Lf!(
+        "Set in config.toml ({key}), so it can't be changed here. Change it there and restart BoltTorrent, or put 0 there to set it here.",
+        "Задан в\u{a0}config.toml ({key}), поэтому здесь не меняется. Смените его там и перезапустите BoltTorrent или впишите туда 0, чтобы задавать порт здесь",
     ))
     .control(state_word(&port.to_string(), p))
 }
@@ -271,9 +267,9 @@ impl SettingsView {
     /// An adapter that does not look like a VPN was picked for Air: nothing changes before the
     /// toast's button says so, because Air would announce from the user's own address at once.
     fn ask_plain_adapter(&mut self, name: String, cx: &mut Context<Self>) {
-        let text = tr(
-            format!("{name} doesn't look like a VPN: through it, peers and trackers would see your ordinary address."),
-            format!("{name} не похож на VPN: через него пиры и\u{a0}трекеры увидят ваш обычный адрес."),
+        let text = Lf!(
+            "{name} doesn't look like a VPN: through it, peers and trackers would see your ordinary address.",
+            "{name} не похож на VPN: через него пиры и\u{a0}трекеры увидят ваш обычный адрес.",
         );
         let use_it = ToastAction {
             label: L("Use it anyway", "Всё равно выбрать").to_owned(),
@@ -495,13 +491,9 @@ impl SettingsView {
         let title = L("Seed through a VPN", "Раздавать через VPN");
         let switch = if held > 0 {
             ui::Row::new(crate::model::AIR_ROW, title)
-                .hint(tr(
-                    format!(
-                        "Torrents seeded through the VPN: {held}. Remove them first, then this can be turned off."
-                    ),
-                    format!(
-                        "Раздач через VPN: {held}. Чтобы выключить, сначала уберите их из\u{a0}списка"
-                    ),
+                .hint(Lf!(
+                    "Torrents seeded through the VPN: {held}. Remove them first, then this can be turned off.",
+                    "Раздач через VPN: {held}. Чтобы выключить, сначала уберите их из\u{a0}списка",
                 ))
                 .control(div().opacity(0.5).child(ui::switch_at(
                     crate::model::AIR_ROW,
@@ -546,9 +538,10 @@ impl SettingsView {
             .flatten()
             .find(|a| a.air && a.up && !a.vpn)
             .map(|a| {
-                tr(
-                    format!("{} doesn't look like a VPN: peers and trackers see your ordinary address.", a.name),
-                    format!("{} не похож на VPN: пиры и\u{a0}трекеры видят ваш обычный адрес", a.name),
+                Lf!(
+                    "{name} doesn't look like a VPN: peers and trackers see your ordinary address.",
+                    "{name} не похож на VPN: пиры и\u{a0}трекеры видят ваш обычный адрес",
+                    name = a.name,
                 )
             });
         let mut adapter = ui::Row::new(crate::model::ADAPTER_ROW, L("VPN adapter", "Адаптер VPN"))
@@ -648,15 +641,10 @@ impl SettingsView {
             )
         } else if reach.incoming > 0 {
             (
-                tr(
-                    format!(
-                        "Yes: {} incoming connections since Air started.",
-                        reach.incoming
-                    ),
-                    format!(
-                        "Да: {} входящих подключений с\u{a0}запуска Эфира",
-                        reach.incoming
-                    ),
+                Lf!(
+                    "Yes: {incoming} incoming connections since Air started.",
+                    "Да: {incoming} входящих подключений с\u{a0}запуска Эфира",
+                    incoming = reach.incoming,
                 ),
                 false,
             )
@@ -785,9 +773,9 @@ impl SettingsView {
             .when(air, |r| r.help(Term::Networks))
             .map(|r| match &snap.intake_link {
                 IntakeLink::Up { .. } => r.hint(L("Running", "Работает")),
-                IntakeLink::Error { reason } => r.error(Some(tr(
-                    format!("Not working: {reason}"),
-                    format!("Не работает: {reason}"),
+                IntakeLink::Error { reason } => r.error(Some(Lf!(
+                    "Not working: {reason}",
+                    "Не работает: {reason}",
                 ))),
                 IntakeLink::Starting { .. } => {
                     r.hint(L("Starting…", "Запускается…"))
@@ -803,23 +791,16 @@ impl SettingsView {
             .is_some_and(|a| a.vpn);
         let on_vpn = s.intake_adapter.is_none() && windows_default.as_ref().is_some_and(|a| a.vpn);
         let adapter_text = match (&s.intake_adapter, &windows_default) {
-            (Some(name), _) => tr(
-                format!("Traffic goes through {name} only."),
-                format!("Трафик идёт только через {name}."),
-            ),
-            (None, Some(w)) if w.vpn => crate::i18n::here(tr(
-                format!(
-                    "Windows sends traffic through {}, a VPN. Pick your Wi-Fi or Ethernet to keep downloads off the VPN.",
-                    w.name
-                ),
-                format!(
-                    "Windows отправляет трафик через {}, а это VPN. Выберите Wi-Fi или Ethernet, чтобы загрузки шли мимо VPN.",
-                    w.name
-                ),
+            (Some(name), _) => Lf!("Traffic goes through {name} only.", "Трафик идёт только через {name}."),
+            (None, Some(w)) if w.vpn => crate::i18n::here(Lf!(
+                "Windows sends traffic through {name}, a VPN. Pick your Wi-Fi or Ethernet to keep downloads off the VPN.",
+                "Windows отправляет трафик через {name}, а это VPN. Выберите Wi-Fi или Ethernet, чтобы загрузки шли мимо VPN.",
+                name = w.name,
             )),
-            (None, Some(w)) => crate::i18n::here(tr(
-                format!("Windows sends traffic through {}.", w.name),
-                format!("Windows отправляет трафик через {}.", w.name),
+            (None, Some(w)) => crate::i18n::here(Lf!(
+                "Windows sends traffic through {name}.",
+                "Windows отправляет трафик через {name}.",
+                name = w.name,
             )),
             (None, None) => L(
                 "Windows decides where the traffic goes.",
@@ -878,9 +859,9 @@ impl SettingsView {
                     .and_then(|c| c.split(" · ").next())
                     .unwrap_or_default()
                     .to_owned();
-                let text = tr(
-                    format!("{name} isn't connected: it can be picked once it has an address."),
-                    format!("{name} не подключён: его можно выбрать, когда у него появится адрес."),
+                let text = Lf!(
+                    "{name} isn't connected: it can be picked once it has an address.",
+                    "{name} не подключён: его можно выбрать, когда у него появится адрес.",
                 );
                 this.toast_info(&text, cx);
                 return;

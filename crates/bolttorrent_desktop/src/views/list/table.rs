@@ -30,7 +30,7 @@ use gpui_kit::{
 use crate::{
     api::{Kind, Snapshot, StateName, Torrent},
     format::{NB, bytes, duration, percent, ratio, speed_parts, when},
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf, Lang, lang},
     layout::{self, Column, GroupBy, ListTable},
     present::{check_paused, copies, engine_text, error_brief, rest_words, share_unknown, state_word},
     stops::{self, Stop},
@@ -276,10 +276,7 @@ fn no_data() -> &'static str {
 }
 
 fn time_left(d: &str) -> String {
-    match lang() {
-        Lang::En => format!("{d} left"),
-        Lang::Ru => format!("ещё {d}"),
-    }
+    Lf!("{d} left", "ещё {d}")
 }
 
 /// What the torrents of the list have to show: a column nobody fills stays away, and the others
@@ -1356,11 +1353,9 @@ impl ListView {
         }
         let g = if some.n > 0 { &some } else { &f.total };
         let (n, all) = (g.n, f.all.len());
-        let text = match (some.n > 0, n < all, lang()) {
-            (true, _, Lang::En) => format!("{n} selected"),
-            (true, _, Lang::Ru) => format!("Выбрано {n}"),
-            (_, true, Lang::En) => format!("{n} of {all}"),
-            (_, true, Lang::Ru) => format!("{n} из {all}"),
+        let text = match (some.n > 0, n < all) {
+            (true, _) => Lf!("{n} selected", "Выбрано {n}"),
+            (_, true) => Lf!("{n} of {all}", "{n} из {all}"),
             _ => L("Total", "Всего").to_owned(),
         };
         div()

@@ -25,7 +25,7 @@ use gpui_kit::{
 use crate::{
     api::{ContentHint, CopyMark, Kind, StateName, Torrent},
     format::{ago, bytes, duration, local, percent, ratio, speed},
-    i18n::{L, count},
+    i18n::{L, Lf, count},
     miles::{self, Place, Rank, left_to, mile},
     model::{DetailsTab, UiEvent},
     present::copies,
@@ -40,7 +40,7 @@ use crate::{
 };
 
 use super::{
-    DetailsView, OnPick, Popup, l2,
+    DetailsView, OnPick, Popup,
     trackers::tracker_sub,
     ui,
     ui::text_width,
@@ -151,7 +151,7 @@ fn status(t: &Torrent, place: Option<u32>, p: &Palette) -> (Hsla, bool, String, 
             false,
             L("Queued", "В очереди").into(),
             place
-                .map(|q| l2(format!("number {q}"), format!("№ {q}")))
+                .map(|q| Lf!("number {q}", "№ {q}"))
                 .unwrap_or_default(),
         ),
         StateName::Downloading => {
@@ -189,9 +189,10 @@ fn status(t: &Torrent, place: Option<u32>, p: &Palette) -> (Hsla, bool, String, 
                     p.text_3,
                     false,
                     L("Connected", "На связи").into(),
-                    l2(
-                        format!("{}, nobody is downloading now", peers_n(t.peers_connected)),
-                        format!("{}, сейчас никто не качает", peers_n(t.peers_connected)),
+                    Lf!(
+                        "{peers}, nobody is downloading now",
+                        "{peers}, сейчас никто не качает",
+                        peers = peers_n(t.peers_connected),
                     ),
                 )
             } else {
@@ -944,7 +945,7 @@ impl DetailsView {
             if let Some(eta) = t.eta_secs.filter(|_| t.down_bps > 0) {
                 facts.push((crate::format::eta(eta), L("left", "осталось").to_owned()));
             }
-            let of = l2(format!("of {size}"), format!("из {size}"));
+            let of = Lf!("of {size}", "из {size}");
             facts.push((bytes(t.progress_bytes), of));
         } else {
             // While the files of a download are checked nothing of its upload is asked about.
@@ -1484,13 +1485,13 @@ impl DetailsView {
         let h = t.info_hash.clone();
         // A narrow column: the share is a number without its bar, so the peer keeps its room.
         let narrow = self.room.is_some_and(|r| r < 330. * text_scale());
-        let connected = l2(format!("Connected {live}"), format!("На связи {live}"));
+        let connected = Lf!("Connected {live}", "На связи {live}");
         // The rest are those the trackers told of: a switch, where there are any.
         let whom: AnyElement = if known > live {
             let mut seg = ui::seg(p);
             for (id, label, to) in [
                 ("panel-peers-live", connected, false),
-                ("panel-peers-all", l2(format!("All {known}"), format!("Все {known}")), true),
+                ("panel-peers-all", Lf!("All {known}", "Все {known}"), true),
             ] {
                 seg = seg.child(
                     ui::seg_button(id, &label, all == to, p)
@@ -1951,7 +1952,7 @@ impl DetailsView {
                 m,
                 false,
                 Rank::opened_by(m).map_or_else(|| div().into_any_element(), |r| grows(r, false)),
-                l2(format!("{left} more"), format!("ещё {left}")),
+                Lf!("{left} more", "ещё {left}"),
             ));
         }
         next = next.when_some(stop, |d, l| {
@@ -1960,9 +1961,10 @@ impl DetailsView {
                     .text_size(theme::fs(12.))
                     .line_height(theme::fs(17.))
                     .text_color(p.text_3)
-                    .child(l2(
-                        format!("At {} seeding stops: the limit is in Options", ratio(l)),
-                        format!("На\u{a0}{} раздача остановится: предел задан в\u{a0}«Параметрах»", ratio(l)),
+                    .child(Lf!(
+                        "At {ratio} seeding stops: the limit is in Options",
+                        "На\u{a0}{ratio} раздача остановится: предел задан в\u{a0}«Параметрах»",
+                        ratio = ratio(l),
                     )),
             )
         });
@@ -1997,7 +1999,7 @@ impl DetailsView {
                     _ => s,
                 })
                 .map(duration)
-                .map(|s| l2(format!("in {s}"), format!("за {s}")));
+                .map(|s| Lf!("in {s}", "за {s}"));
             let what = match Rank::opened_by(m.copies) {
                 Some(r) => grows(r, true),
                 None => div()
@@ -2015,14 +2017,12 @@ impl DetailsView {
                 L("Show less", "Свернуть").to_owned()
             } else {
                 let n = older.len() as u64;
-                l2(
-                    format!("Earlier: {n} milestones, {} to {}", mile(from), mile(to)),
-                    format!(
-                        "Раньше: {}, от {} до {}",
-                        count(n, ["", ""], ["веха", "вехи", "вех"]),
-                        mile(from),
-                        mile(to)
-                    ),
+                Lf!(
+                    "Earlier: {milestones}, {from} to {to}",
+                    "Раньше: {milestones}, от {from} до {to}",
+                    milestones = count(n, ["milestone", "milestones"], ["веха", "вехи", "вех"]),
+                    from = mile(from),
+                    to = mile(to),
                 )
             };
             reached = reached.child(
@@ -2173,10 +2173,7 @@ impl DetailsView {
                         .cursor_pointer()
                         .key_stop()
                         .underline()
-                        .child(l2(
-                            format!("{bad} not answering. Show"),
-                            format!("Не отвечают: {bad}. Показать"),
-                        ))
+                        .child(Lf!("{bad} not answering. Show", "Не отвечают: {bad}. Показать"))
                         .on_click(
                             cx.listener(|this, _, _, cx| this.turn_to(DetailsTab::Trackers, cx)),
                         ),
@@ -2207,14 +2204,15 @@ impl DetailsView {
         let copies = t.availability.filter(|_| t.peers_connected > 0);
         let said = copies.map(|c| {
             if c < 1. {
-                l2(
-                    format!("the peers together have {}", percent(f64::from(c))),
-                    format!("у пиров вместе {}", percent(f64::from(c))),
+                Lf!(
+                    "the peers together have {percent}",
+                    "у пиров вместе {percent}",
+                    percent = percent(f64::from(c)),
                 )
             } else {
                 let n = c.floor() as u64;
                 let of = count(n, ["copy", "copies"], ["копия", "копии", "копий"]);
-                l2(format!("the peers have {of} of each"), format!("у пиров {of} каждого"))
+                Lf!("the peers have {of} of each", "у пиров {of} каждого")
             }
         });
         let rare = copies.is_some_and(|c| c < 2.);
@@ -2232,9 +2230,9 @@ impl DetailsView {
         let free = self.model.update(cx, |m, cx| m.free_space_of(&t.folder, cx))?;
         let disk = crate::views::fixes::disk_of(&t.folder);
         let (free, need) = (bytes(free), bytes(t.selected_bytes.saturating_sub(t.progress_bytes)));
-        Some(l2(
-            format!("{free} is free on disk {disk}, and {need} is still to come."),
-            format!("На диске {disk} свободно {free}, а скачать осталось {need}."),
+        Some(Lf!(
+            "{free} is free on disk {disk}, and {need} is still to come.",
+            "На диске {disk} свободно {free}, а скачать осталось {need}.",
         ))
     }
 
@@ -2309,11 +2307,11 @@ impl DetailsView {
         let mut said = if wanted == all {
             count(all as u64, ["file", "files"], ["файл", "файла", "файлов"])
         } else {
-            l2(format!("{wanted} of {all} chosen"), format!("выбрано {wanted} из {all}"))
+            Lf!("{wanted} of {all} chosen", "выбрано {wanted} из {all}")
         };
         if t.selected_bytes != t.total_bytes {
             let (a, b) = (bytes(t.selected_bytes), bytes(t.total_bytes));
-            said += &l2(format!(" · {a} of {b}"), format!(" · {a} из {b}"));
+            said += &Lf!(" · {a} of {b}", " · {a} из {b}");
         }
         let open = ib("panel-to-files".into(), "chevron-right", L("Show the files", "Показать файлы"), p)
             .debug_selector(|| "panel-to-files".into())
@@ -2487,7 +2485,7 @@ impl DetailsView {
         items.push(
             row(
                 L("Pieces", "Куски"),
-                l2(format!("{pieces} of {len}"), format!("{pieces} по {len}")),
+                Lf!("{pieces} of {len}", "{pieces} по {len}"),
                 p,
             )
             .into_any_element(),
@@ -2557,21 +2555,15 @@ fn peer_tip(x: &crate::api::PeerDetail) -> String {
         lines.push(h.clone());
     }
     if let Some(r) = x.relevance {
-        lines.push(l2(
-            format!("Relevance {}", pct1(f64::from(r))),
-            format!("Нужность {}", pct1(f64::from(r))),
-        ));
+        lines.push(Lf!("Relevance {percent}", "Нужность {percent}", percent = pct1(f64::from(r))));
     }
     if x.uploaded_bytes > 0 {
         let c = pct1(f64::from(x.contribution));
-        lines.push(l2(
-            format!("Our contribution {c}"),
-            format!("Наш вклад {c}"),
-        ));
+        lines.push(Lf!("Our contribution {c}", "Наш вклад {c}"));
     }
     let files = files_text(x);
     if !files.is_empty() {
-        lines.push(l2(format!("Files: {files}"), format!("Файлы: {files}")));
+        lines.push(Lf!("Files: {files}", "Файлы: {files}"));
     }
     if !x.flags.is_empty() {
         lines.push(super::peer_extra::flags_legend(&x.flags));

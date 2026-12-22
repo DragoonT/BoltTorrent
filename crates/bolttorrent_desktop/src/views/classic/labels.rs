@@ -11,7 +11,7 @@ use gpui_kit::{
 use crate::{
     api::{Category, Torrent, TorrentMeta},
     format::speed,
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf},
     model::{AppModel, Lane, ToastAction, ToastTone},
     theme::{self, Palette},
     views::list::{actions as row_actions, sort::cmp_names},
@@ -433,10 +433,7 @@ impl ClassicView {
             self.file_under(&was, None, cx);
         }
         self.category = None;
-        let text = match lang() {
-            Lang::En => format!("Category “{name}” removed"),
-            Lang::Ru => format!("Категория «{name}» удалена"),
-        };
+        let text = Lf!("Category “{name}” removed", "Категория «{name}» удалена");
         let filed: Vec<crate::api::Filed> = was
             .iter()
             .map(|t| crate::api::Filed {
@@ -471,10 +468,11 @@ impl ClassicView {
             self.tag = None;
         }
         self.send_metas(edits, None, cx);
-        let text = match lang() {
-            Lang::En => format!("Tag “{tag}” removed from {} torrents", back.len()),
-            Lang::Ru => format!("Метка «{tag}» снята, раздач: {}", back.len()),
-        };
+        let text = Lf!(
+            "Tag “{tag}” removed from {back} torrents",
+            "Метка «{tag}» снята, раздач: {back}",
+            back = back.len(),
+        );
         self.undo_toast(text, cx, move |m, cx| {
             let back = back.clone();
             row_actions::batch_in(

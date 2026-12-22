@@ -8,7 +8,7 @@ use gpui_kit::Context;
 
 use crate::{
     format::bytes,
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf},
     model::AppModel,
     views::session_ctl::Confirm,
 };
@@ -23,24 +23,11 @@ pub fn ask(m: &mut AppModel, hash: String, cx: &mut Context<AppModel>) {
     let Some(t) = m.torrent(&hash) else { return };
     let (name, folder, size) = (&t.name, &t.folder, bytes(t.selected_bytes));
     let instead = super::use_folder::label();
-    let (title, text) = match lang() {
-        Lang::En => (
-            "Download the files again?",
-            format!(
-                "BoltTorrent checks what is in {folder} and downloads the missing files there, up \
-                 to {size}.\nIf they lie in another folder, choose “{instead}”: then nothing has to \
-                 be downloaded."
-            ),
-        ),
-        Lang::Ru => (
-            "Скачать файлы заново?",
-            format!(
-                "BoltTorrent проверит, что есть в {folder}, и скачает туда недостающие файлы, до \
-                 {size}.\nЕсли они лежат в другой папке, выберите «{instead}»: тогда качать ничего \
-                 не придётся."
-            ),
-        ),
-    };
+    let title = L("Download the files again?", "Скачать файлы заново?");
+    let text = Lf!(
+        "BoltTorrent checks what is in {folder} and downloads the missing files there, up to {size}.\nIf they lie in another folder, choose “{instead}”: then nothing has to be downloaded.",
+        "BoltTorrent проверит, что есть в {folder}, и скачает туда недостающие файлы, до {size}.\nЕсли они лежат в другой папке, выберите «{instead}»: тогда качать ничего не придётся.",
+    );
     m.win.confirm = Some(Confirm {
         title: title.to_owned(),
         about: Some(name.clone()),

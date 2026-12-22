@@ -9,7 +9,7 @@ use crate::views::{classic::table::eta_in, tablo::figures_width};
 fn a_time_left_fits_its_cell() {
     let letters = Arc::new(Letters::new());
     let _lang = crate::i18n::TEST_LOCK.lock();
-    for lang in Lang::ALL {
+    for lang in crate::i18n::checked() {
         let scene = Scene::new("look=classic&mode=intake&scenario=slow");
         let mut g = Glass::new(&scene, lang, letters.clone());
         g.cx().update(|window, _| {

@@ -17,7 +17,7 @@ use crate::{
     api::{Backend, Kind, StateName, Torrent},
     brand,
     format::{duration, percent, ratio, speed, speed_parts},
-    i18n::{L, Lang, lang, plural},
+    i18n::{L, Lf, plural},
     model::AppModel,
     motion, present, sys,
     theme::{self, Palette},
@@ -301,10 +301,7 @@ fn busy_line(torrents: &[Torrent], scope: Option<Kind>) -> Option<String> {
         (down, _) => (down, "downloading", ["качается", "качаются", "качаются"]),
     };
     let word = plural(n, [en, en], ru);
-    Some(match lang() {
-        Lang::En => format!("{n} {word}"),
-        Lang::Ru => format!("{word} {n}"),
-    })
+    Some(Lf!("{n} {word}", "{word} {n}"))
 }
 
 /// What «Приостановить все» would do: stop what runs or waits (true), start again what was
@@ -328,10 +325,7 @@ fn empty_words(torrents: &[Torrent], scope: Option<Kind>) -> String {
         .filter(|t| within(t, scope) && t.state == StateName::Paused)
         .count();
     if paused > 0 {
-        return match lang() {
-            Lang::En => format!("Paused: {paused}"),
-            Lang::Ru => format!("На паузе: {paused}"),
-        };
+        return Lf!("Paused: {paused}", "На паузе: {paused}");
     }
     match scope {
         None => L("Nothing is moving right now", "Сейчас ничего не передаётся"),

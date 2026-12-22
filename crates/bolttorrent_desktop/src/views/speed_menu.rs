@@ -15,7 +15,7 @@ use gpui_kit::{
 use crate::{
     api::{EngineSettings, SpeedMode},
     format::speed,
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf},
     model::{AppModel, SettingsSection},
     theme,
     views::tablo::anim,
@@ -50,11 +50,13 @@ pub fn limits_text(s: &EngineSettings) -> Option<String> {
 /// What Quiet mode holds the speeds to.
 fn quiet_text(s: &EngineSettings) -> String {
     let up = kib(s.quiet_up_kib());
-    match (s.alt.down_kib, lang()) {
-        (None, Lang::En) => format!("Quiet mode: upload up to {up}"),
-        (None, Lang::Ru) => format!("Тихий режим: отдача до {up}"),
-        (Some(d), Lang::En) => format!("Quiet mode: ↓ {} · ↑ {up}", kib(d)),
-        (Some(d), Lang::Ru) => format!("Тихий режим: ↓ {} · ↑ {up}", kib(d)),
+    match s.alt.down_kib {
+        None => Lf!("Quiet mode: upload up to {up}", "Тихий режим: отдача до {up}"),
+        Some(d) => Lf!(
+            "Quiet mode: ↓ {down} · ↑ {up}",
+            "Тихий режим: ↓ {down} · ↑ {up}",
+            down = kib(d),
+        ),
     }
 }
 
@@ -252,7 +254,7 @@ impl SpeedMenu {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::i18n::{TEST_LOCK, set_lang};
+    use crate::i18n::{Lang, TEST_LOCK, set_lang};
 
     #[test]
     fn a_whole_limit_has_no_tenths() {

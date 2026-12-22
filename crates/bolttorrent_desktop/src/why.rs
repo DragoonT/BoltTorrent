@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use crate::{
     api::{IntakeLink, Kind, Snapshot, SpeedMode, StateName, Torrent},
     format::duration,
-    i18n::{L, Lang, lang, plural},
+    i18n::{L, Lf, plural, count},
     mark::{self, Mark, Trackers},
     present::{after_colon, engine_text},
     stops::Stop,
@@ -114,13 +114,6 @@ impl Act {
             Act::FindAnother => L("Find another", "Найти другую"),
             Act::AskTrackers => L("Announce now", "Обновить трекеры"),
         }
-    }
-}
-
-fn l2(en: String, ru: String) -> String {
-    match lang() {
-        Lang::En => en,
-        Lang::Ru => ru,
     }
 }
 
@@ -260,9 +253,9 @@ impl Why {
                     .strip_prefix("Could not start the download session: ")
                     .unwrap_or(reason);
                 let why = after_colon(engine_text(why).trim_end_matches('.'));
-                l2(
-                    format!("The network did not start: {why}. BoltTorrent keeps trying."),
-                    format!("Сеть не запустилась: {why}. BoltTorrent пробует снова."),
+                Lf!(
+                    "The network did not start: {why}. BoltTorrent keeps trying.",
+                    "Сеть не запустилась: {why}. BoltTorrent пробует снова.",
                 )
             }
             Why::PausedAll => L(
@@ -273,9 +266,9 @@ impl Why {
             Why::PausedSession => {
                 L("The whole session is paused.", "На паузе вся сессия.").to_owned()
             }
-            Why::LowDisk { disk, gb } => l2(
-                format!("Less than {gb} GB is free on disk {disk}. It goes on by itself once there is room."),
-                format!("На диске {disk} свободно меньше {gb} ГБ. Загрузка продолжится сама, когда место появится."),
+            Why::LowDisk { disk, gb } => Lf!(
+                "Less than {gb} GB is free on disk {disk}. It goes on by itself once there is room.",
+                "На диске {disk} свободно меньше {gb} ГБ. Загрузка продолжится сама, когда место появится.",
             ),
             Why::Checking => L(
                 "Its files are checked first; the download goes on by itself after that.",
@@ -284,33 +277,29 @@ impl Why {
             .to_owned(),
             Why::CheckWaits { at_once } => {
                 let n = *at_once;
-                l2(
-                    format!("Waiting for its files to be checked: {n} at a time."),
-                    format!("Ждёт проверки файлов. Одновременно проверяется не больше {n}."),
+                Lf!(
+                    "Waiting for its files to be checked: {n} at a time.",
+                    "Ждёт проверки файлов. Одновременно проверяется не больше {n}.",
                 )
             }
             Why::Queue { ahead, at_once, all } => {
                 let line = match ahead {
                     None => L("Waiting its turn.", "Ждёт своей очереди.").to_owned(),
                     Some(0) => L("Next in the queue.", "Следующая в очереди.").to_owned(),
-                    Some(n) => l2(
-                        format!("Waiting in the queue, {n} before it."),
-                        format!("Ждёт в очереди, перед ней {n}."),
-                    ),
+                    Some(n) => Lf!("Waiting in the queue, {n} before it.", "Ждёт в очереди, перед ней {n}."),
                 };
                 let n = *at_once;
                 let runs = if *all {
-                    l2(
-                        format!("{n} {} at once.", plural(u64::from(n), ["torrent runs", "torrents run"], ["", "", ""])),
-                        format!("Одновременно работают не больше {n}."),
+                    Lf!(
+                        "{torrents_run} at once.",
+                        "Одновременно работают не больше {n}.",
+                        torrents_run = count(u64::from(n), ["torrent runs", "torrents run"], ["", "", ""]),
                     )
                 } else {
-                    l2(
-                        format!("{n} {} at once.", plural(u64::from(n), ["downloads", "download"], ["", "", ""])),
-                        format!(
-                            "Одновременно {} {n}.",
-                            plural(u64::from(n), ["", ""], ["качается", "качаются", "качаются"])
-                        ),
+                    Lf!(
+                        "{n} {download} at once.",
+                        "Одновременно {download} {n}.",
+                        download = plural(u64::from(n), ["downloads", "download"], ["качается", "качаются", "качаются"]),
                     )
                 };
                 format!("{line} {runs}")
@@ -319,29 +308,26 @@ impl Why {
                 // The unit is not broken at its slash (U+FEFF joins, and the font has it).
                 let k = kib(*k).replace('/', "/\u{feff}");
                 match of {
-                    Cap::Own => l2(
-                        format!("Held by its own limit: {k}."),
-                        format!("Скорость держит её предел: {k}."),
+                    Cap::Own => Lf!("Held by its own limit: {k}.", "Скорость держит её предел: {k}."),
+                    Cap::Category(c) => Lf!(
+                        "Held by the limit of the category “{c}”: {k}.",
+                        "Скорость держит предел категории «{c}»: {k}.",
                     ),
-                    Cap::Category(c) => l2(
-                        format!("Held by the limit of the category “{c}”: {k}."),
-                        format!("Скорость держит предел категории «{c}»: {k}."),
+                    Cap::Common => Lf!(
+                        "Held by the limit of all downloads together: {k}.",
+                        "Скорость держит общий предел: {k} на все загрузки.",
                     ),
-                    Cap::Common => l2(
-                        format!("Held by the limit of all downloads together: {k}."),
-                        format!("Скорость держит общий предел: {k} на все загрузки."),
+                    Cap::Quiet => Lf!(
+                        "Quiet mode is on: {k} for all downloads together.",
+                        "Включён тихий режим: {k} на все загрузки.",
                     ),
-                    Cap::Quiet => l2(
-                        format!("Quiet mode is on: {k} for all downloads together."),
-                        format!("Включён тихий режим: {k} на все загрузки."),
+                    Cap::Schedule(Some(until)) => Lf!(
+                        "The schedule limits all downloads to {k} until {until}.",
+                        "По расписанию до {until} на все загрузки {k}.",
                     ),
-                    Cap::Schedule(Some(until)) => l2(
-                        format!("The schedule limits all downloads to {k} until {until}."),
-                        format!("По расписанию до {until} на все загрузки {k}."),
-                    ),
-                    Cap::Schedule(None) => l2(
-                        format!("The schedule limits all downloads to {k}."),
-                        format!("По расписанию на все загрузки {k}."),
+                    Cap::Schedule(None) => Lf!(
+                        "The schedule limits all downloads to {k}.",
+                        "По расписанию на все загрузки {k}.",
                     ),
                 }
             }
@@ -356,31 +342,32 @@ impl Why {
             )
             .to_owned(),
             Why::Disk { ms } => {
-                let secs = format!("{:.1}", f64::from(*ms) / 1000.);
-                l2(
-                    format!("The disk can't keep up: each write waits {secs}\u{a0}s."),
-                    format!("Диск не успевает: каждая запись ждёт {}\u{a0}с.", secs.replace('.', ",")),
+                let secs = crate::format::decimal(format!("{:.1}", f64::from(*ms) / 1000.));
+                Lf!(
+                    "The disk can't keep up: each write waits {secs}\u{a0}s.",
+                    "Диск не успевает: каждая запись ждёт {secs}\u{a0}с.",
                 )
             }
             Why::Unreached { secs, port } => {
                 let d = duration(*secs);
                 match port {
-                    Some(p) => l2(
-                        format!("No peer has connected to you in {d}. Check that port {p} is open in the router."),
-                        format!("За {d} ни один пир не подключился к вам сам. Проверьте, открыт ли порт {p} в роутере."),
+                    Some(p) => Lf!(
+                        "No peer has connected to you in {d}. Check that port {p} is open in the router.",
+                        "За {d} ни один пир не подключился к вам сам. Проверьте, открыт ли порт {p} в роутере.",
                     ),
-                    None => l2(
-                        format!("No peer has connected to you in {d}. Check the port in the router."),
-                        format!("За {d} ни один пир не подключился к вам сам. Проверьте порт в роутере."),
+                    None => Lf!(
+                        "No peer has connected to you in {d}. Check the port in the router.",
+                        "За {d} ни один пир не подключился к вам сам. Проверьте порт в роутере.",
                     ),
                 }
             }
             // How long it stands goes first: the sentence of the mark has it in its title.
             Why::Mark(m @ Mark::Stands { secs, .. }) if *secs >= 300 => {
                 let d = duration(*secs);
-                l2(
-                    format!("Nothing has come for {d}. {}", m.text()),
-                    format!("Уже {d} ничего не приходит. {}", m.text()),
+                Lf!(
+                    "Nothing has come for {d}. {text}",
+                    "Уже {d} ничего не приходит. {text}",
+                    text = m.text(),
                 )
             }
             Why::Mark(m) => m.text(),

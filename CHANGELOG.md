@@ -99,6 +99,12 @@ items into the signed update file. -->
 
 ### The window and Settings
 
+- BoltTorrent can speak any language. A language is one file that anybody can translate and send: the window, the
+  notifications, the Web UI and the installer all use it. Settings → General → “How to translate” tells how.
+- Portuguese (Brazil) is the first one. What is not translated yet is in English.
+- You can try a translation of your own without building anything: put the file into BoltTorrent's folder, choose it in
+  the list of languages, and see the new words each time you save it.
+- A new BoltTorrent starts in the language of your system, if it speaks it well enough.
 - Free up space: click the free space at the bottom to see what you have downloaded, biggest first or longest without
   uploads. Tick what is in the way and you see how much it frees; delete it or move it to another disk.
 - The tiles answer at a glance when the queue will be done, how the upload goes and what each of the last seven days

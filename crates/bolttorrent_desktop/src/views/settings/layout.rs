@@ -18,7 +18,7 @@ use gpui_kit::{
 use super::{Key, SettingsView, ui};
 use crate::{
     api::{AppSettings, Kind},
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf},
     layout::{
         ClassicLayout, Column, InspectorDock, Layout, PaneDock, Panel, Section, StatusItem,
         TabloLayout, Tile,
@@ -59,13 +59,16 @@ fn tab_line(t: TabId) -> &'static str {
 
 /// The keys that open the `n` tabs of the bar, as many as there are.
 fn tab_keys(n: usize) -> String {
-    crate::i18n::here(match (lang(), n) {
-        (Lang::En, 1) => "Ctrl+1 opens it.".to_owned(),
-        (Lang::Ru, 1) => "Ctrl+1 открывает её.".to_owned(),
-        (Lang::En, 2) => "Ctrl+1 and 2 open them in this order.".to_owned(),
-        (Lang::Ru, 2) => "Ctrl+1 и 2 открывают их в этом порядке.".to_owned(),
-        (Lang::En, _) => "Ctrl+1, 2 and 3 open them in this order.".to_owned(),
-        (Lang::Ru, _) => "Ctrl+1, 2 и 3 открывают их в этом порядке.".to_owned(),
+    crate::i18n::here(match n {
+        1 => L("Ctrl+1 opens it.", "Ctrl+1 открывает её.").to_owned(),
+        2 => L(
+            "Ctrl+1 and 2 open them in this order.",
+            "Ctrl+1 и 2 открывают их в этом порядке.",
+        ).to_owned(),
+        _ => L(
+            "Ctrl+1, 2 and 3 open them in this order.",
+            "Ctrl+1, 2 и 3 открывают их в этом порядке.",
+        ).to_owned(),
     })
 }
 
@@ -454,10 +457,10 @@ impl SettingsView {
                         .when(room, |d| d.child(if hidden {
                             // The key after the shown tabs' opens a hidden Statistics.
                             let n = n_shown + 1;
-                            crate::i18n::here(match lang() {
-                                Lang::En => format!("Hidden: Ctrl+{n} still opens it"),
-                                Lang::Ru => format!("Скрыта: Ctrl+{n} по-прежнему открывает"),
-                            })
+                            crate::i18n::here(Lf!(
+                                "Hidden: Ctrl+{n} still opens it",
+                                "Скрыта: Ctrl+{n} по-прежнему открывает",
+                            ))
                         } else {
                             tab_line(t).to_owned()
                         })),
@@ -594,21 +597,17 @@ impl SettingsView {
             }))
         });
         let width_line = match t.inspector_w {
-            Some(w) => match lang() {
-                Lang::En => format!("{w:.0} px, set by dragging its edge."),
-                Lang::Ru => format!("{w:.0} пкс, задана перетаскиванием края"),
-            },
+            Some(w) => Lf!(
+                "{w:.0} px, set by dragging its edge.",
+                "{w:.0} пкс, задана перетаскиванием края",
+            ),
             // The widths of `layout::Tablo::inspector_width`.
             None => {
                 let (wide, narrow) = (crate::layout::INSPECTOR_W, crate::layout::INSPECTOR_NARROW);
-                match lang() {
-                    Lang::En => format!(
-                        "Follows the window: {wide:.0} px, {narrow:.0} in a narrow one. Drag its inner edge to change it."
-                    ),
-                    Lang::Ru => format!(
-                        "Следует за окном: {wide:.0} пкс, в узком {narrow:.0}. Перетащите внутренний край, чтобы изменить"
-                    ),
-                }
+                Lf!(
+                    "Follows the window: {wide:.0} px, {narrow:.0} in a narrow one. Drag its inner edge to change it.",
+                    "Следует за окном: {wide:.0} пкс, в узком {narrow:.0}. Перетащите внутренний край, чтобы изменить",
+                )
             }
         };
 
@@ -736,16 +735,11 @@ impl SettingsView {
                 }),
             );
 
-        let side_line = match lang() {
-            Lang::En => format!(
-                "{:.0} px. Drag its right edge to change it; a double click there makes it 214 again.",
-                c.side_w
-            ),
-            Lang::Ru => format!(
-                "{:.0} пкс. Перетащите правый край, чтобы изменить; двойной щелчок по нему вернёт\u{a0}214",
-                c.side_w
-            ),
-        };
+        let side_line = Lf!(
+            "{side_w:.0} px. Drag its right edge to change it; a double click there makes it 214 again.",
+            "{side_w:.0} пкс. Перетащите правый край, чтобы изменить; двойной щелчок по нему вернёт\u{a0}214",
+            side_w = c.side_w,
+        );
         let d_side = d.side;
         let side = ui::switch_row(
             "lay-side",
@@ -861,11 +855,9 @@ impl SettingsView {
             } else {
                 let w = c.width_of(col);
                 let set = c.widths.contains_key(&col);
-                match (lang(), set) {
-                    (Lang::En, true) => format!("{w:.0} px, set by hand"),
-                    (Lang::En, false) => format!("{w:.0} px"),
-                    (Lang::Ru, true) => format!("{w:.0} пкс, задана вручную"),
-                    (Lang::Ru, false) => format!("{w:.0} пкс"),
+                match set {
+                    true => Lf!("{w:.0} px, set by hand", "{w:.0} пкс, задана вручную"),
+                    false => Lf!("{w:.0} px", "{w:.0} пкс"),
                 }
                 .into()
             };

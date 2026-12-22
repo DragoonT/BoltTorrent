@@ -28,7 +28,7 @@ use crate::{
     },
     app::CloseTop,
     format::{bytes, clock, duration, when},
-    i18n::{L, Lang, lang, plural},
+    i18n::{L, Lf, plural},
     model::{AppModel, SettingsSection, ToastAction, ToastTone},
     motion,
     prefs::Look,
@@ -162,18 +162,11 @@ pub fn collect(f: &Facts) -> Vec<Fix> {
     out
 }
 
-fn l2(en: String, ru: String) -> String {
-    match lang() {
-        Lang::En => en,
-        Lang::Ru => ru,
-    }
-}
-
 /// "since 14:33" for what still lasts; an older day as elsewhere ("yesterday").
 fn since(at: u64, now: u64) -> String {
     let short = when(at, now);
     if short == clock(at, false) {
-        l2(format!("since {short}"), format!("с {short}"))
+        Lf!("since {short}", "с {short}")
     } else {
         short
     }
@@ -206,9 +199,10 @@ fn session(f: &Facts, net: Kind, out: &mut Vec<Fix>) {
                     .filter(|l| l.gone)
                     .map(|l| l.at);
                 let stands = match lost.map(|at| f.now.saturating_sub(at)) {
-                    Some(s) if s >= 60 => l2(
-                        format!("Air has stood for {}.", duration(s)),
-                        format!("Эфир стоит {}.", duration(s)),
+                    Some(s) if s >= 60 => Lf!(
+                        "Air has stood for {time}.",
+                        "Эфир стоит {time}.",
+                        time = duration(s),
                     ),
                     _ => L("Air has stopped.", "Эфир стоит.").to_owned(),
                 };
@@ -258,10 +252,7 @@ fn session(f: &Facts, net: Kind, out: &mut Vec<Fix>) {
                     net,
                     red: true,
                     icon: "server",
-                    title: l2(
-                        format!("The network did not start: {why}"),
-                        format!("Сеть не запустилась: {why}"),
-                    ),
+                    title: Lf!("The network did not start: {why}", "Сеть не запустилась: {why}"),
                     text: if port.is_some() {
                         L(
                             "It keeps trying by itself. You can take another port",
@@ -296,10 +287,7 @@ fn session(f: &Facts, net: Kind, out: &mut Vec<Fix>) {
     };
     let (wanted, now) = (moved.wanted, moved.now);
     let back = act(
-        l2(
-            format!("Go back to port {wanted}"),
-            format!("Вернуть порт {wanted}"),
-        ),
+        Lf!("Go back to port {wanted}", "Вернуть порт {wanted}"),
         "rotate-ccw",
         Tone::Main,
         Act::RestorePort(net),
@@ -322,13 +310,9 @@ fn session(f: &Facts, net: Kind, out: &mut Vec<Fix>) {
                 red: false,
                 icon: "router",
                 title: L("Nobody connects to Air", "К Эфиру никто не подключается").to_owned(),
-                text: l2(
-                    format!(
-                        "{d} without an incoming connection. Port {wanted} was busy, and Air listens on {now}. If the VPN forwards {wanted}, go back to it"
-                    ),
-                    format!(
-                        "{d} без входящих. Порт {wanted} был занят, и Эфир слушает {now}. Если VPN пробрасывает {wanted}, верните его"
-                    ),
+                text: Lf!(
+                    "{d} without an incoming connection. Port {wanted} was busy, and Air listens on {now}. If the VPN forwards {wanted}, go back to it",
+                    "{d} без входящих. Порт {wanted} был занят, и Эфир слушает {now}. Если VPN пробрасывает {wanted}, верните его",
                 ),
                 when: Some(since(up, f.now)),
                 hash: None,
@@ -346,17 +330,13 @@ fn session(f: &Facts, net: Kind, out: &mut Vec<Fix>) {
                 net,
                 red: false,
                 icon: "router",
-                title: l2(
-                    format!("The port for incoming connections changed to {now}"),
-                    format!("Порт для входящих сменился на {now}"),
+                title: Lf!(
+                    "The port for incoming connections changed to {now}",
+                    "Порт для входящих сменился на {now}",
                 ),
-                text: l2(
-                    format!(
-                        "Port {wanted} was busy. If the router forwards {wanted}, go back to it"
-                    ),
-                    format!(
-                        "Порт {wanted} был занят. Если роутер пробрасывает {wanted}, верните его"
-                    ),
+                text: Lf!(
+                    "Port {wanted} was busy. If the router forwards {wanted}, go back to it",
+                    "Порт {wanted} был занят. Если роутер пробрасывает {wanted}, верните его",
                 ),
                 when: at.map(|e| since(e.at_unix, f.now)),
                 hash: None,
@@ -422,27 +402,28 @@ fn trackers(f: &Facts, net: Kind, out: &mut Vec<Fix>) {
                 Kind::Intake => ["загрузки", "загрузок", "загрузок"],
             },
         );
-        let its = match (net, one) {
+        let ru_its = match (net, one) {
             (Kind::Air, true) => "этой раздачи",
             (Kind::Air, false) => "этих раздач",
             (Kind::Intake, true) => "этой загрузки",
             (Kind::Intake, false) => "этих загрузок",
         };
         let text = match (b.others_answer, one) {
-            (true, _) => l2(
-                format!(
-                    "On {whose}. The other trackers of {} answer",
-                    if one { "it" } else { "these torrents" }
-                ),
-                format!("У {whose}. Другие трекеры {its} отвечают"),
+            (true, true) => Lf!(
+                "On {whose}. The other trackers of it answer",
+                "У {whose}. Другие трекеры {ru_its} отвечают",
             ),
-            (false, true) => l2(
-                format!("On {whose}. No other tracker of it answers"),
-                format!("У {whose}. Другие трекеры {its} тоже не отвечают"),
+            (true, false) => Lf!(
+                "On {whose}. The other trackers of these torrents answer",
+                "У {whose}. Другие трекеры {ru_its} отвечают",
             ),
-            (false, false) => l2(
-                format!("On {whose}. Some of them have no other tracker that answers"),
-                format!("У {whose}. Не у всех отвечает другой трекер"),
+            (false, true) => Lf!(
+                "On {whose}. No other tracker of it answers",
+                "У {whose}. Другие трекеры {ru_its} тоже не отвечают",
+            ),
+            (false, false) => Lf!(
+                "On {whose}. Some of them have no other tracker that answers",
+                "У {whose}. Не у всех отвечает другой трекер",
             ),
         };
         // Only a tracker they can do without is offered to be removed: with none that answers
@@ -453,7 +434,7 @@ fn trackers(f: &Facts, net: Kind, out: &mut Vec<Fix>) {
                 if one {
                     L("Remove the tracker", "Убрать трекер").to_owned()
                 } else {
-                    l2(format!("Remove from all {n}"), format!("Убрать у всех {n}"))
+                    Lf!("Remove from all {n}", "Убрать у всех {n}")
                 },
                 "trash",
                 Tone::Plain,
@@ -619,11 +600,12 @@ fn torrent(f: &Facts, t: &Torrent) -> Option<Fix> {
         let disk = disk_of(&t.folder);
         let need = bytes(t.selected_bytes.saturating_sub(t.progress_bytes));
         let text = match f.free.get(&t.folder) {
-            Some(free) => l2(
-                format!("{need} more needed, {} free", bytes(*free)),
-                format!("Нужно ещё {need}, свободно {}", bytes(*free)),
+            Some(free) => Lf!(
+                "{need} more needed, {size} free",
+                "Нужно ещё {need}, свободно {size}",
+                size = bytes(*free),
             ),
-            None => l2(format!("{need} more needed"), format!("Нужно ещё {need}")),
+            None => Lf!("{need} more needed", "Нужно ещё {need}"),
         };
         let mut acts = Vec::new();
         // Air's files are seeded where they are: only a download's can be carried over.
@@ -641,20 +623,14 @@ fn torrent(f: &Facts, t: &Torrent) -> Option<Fix> {
         }
         return Some(fix(
             "hard-drive",
-            l2(
-                format!("no room on disk {disk}"),
-                format!("на диске {disk} нет места"),
-            ),
+            Lf!("no room on disk {disk}", "на диске {disk} нет места"),
             text,
             acts,
         ));
     }
     let shut = match os_code(error) {
         Some(5) => Some((
-            l2(
-                format!("no access to {}", t.folder),
-                format!("нет доступа к {}", t.folder),
-            ),
+            Lf!("no access to {folder}", "нет доступа к {folder}", folder = t.folder),
             L(
                 "Windows does not let the files be read. Check the folder's permissions",
                 "Windows не даёт открыть файлы. Проверьте права на папку",
@@ -674,10 +650,7 @@ fn torrent(f: &Facts, t: &Torrent) -> Option<Fix> {
         Some(21) => Some((
             {
                 let disk = disk_of(&t.folder);
-                l2(
-                    format!("disk {disk} is not ready"),
-                    format!("диск {disk} не готов"),
-                )
+                Lf!("disk {disk} is not ready", "диск {disk} не готов")
             },
             L(
                 "Connect the disk and check again",
@@ -726,10 +699,7 @@ fn files_text(error: &str, net: Kind) -> String {
             "Укажите, где файлы теперь, или верните их и проверьте снова",
         ),
     };
-    l2(
-        format!("{done} of {total} verified. {todo}"),
-        format!("Сверено {done} из {total}. {todo}"),
-    )
+    Lf!("{done} of {total} verified. {todo}", "Сверено {done} из {total}. {todo}")
 }
 
 /// Downloads the disk guard stopped: one line a disk.
@@ -752,9 +722,9 @@ fn guarded(f: &Facts, net: Kind, out: &mut Vec<Fix>) {
         let first = list[0];
         let one = list.len() == 1;
         let gb = f.guard_gb;
-        let what = l2(
-            format!("paused, less than {gb} GB left on disk {disk}"),
-            format!("пауза, на диске {disk} меньше {gb} ГБ"),
+        let what = Lf!(
+            "paused, less than {gb} GB left on disk {disk}",
+            "пауза, на диске {disk} меньше {gb} ГБ",
         );
         out.push(Fix {
             key: format!("guard-{disk}"),
@@ -846,7 +816,7 @@ fn split(m: &AppModel, all: Vec<Fix>) -> (Vec<Fix>, Vec<Fix>) {
 
 /// «Скрытые ошибки: 2».
 pub fn hidden_text(n: usize) -> String {
-    l2(format!("Hidden problems: {n}"), format!("Скрытые ошибки: {n}"))
+    Lf!("Hidden problems: {n}", "Скрытые ошибки: {n}")
 }
 
 /// The engine is given this long to say what is wrong before a hidden trouble counts as mended:
@@ -959,10 +929,7 @@ pub fn count_text(n: usize) -> String {
 }
 
 pub fn badge_tip(n: usize) -> String {
-    l2(
-        format!("{}: what to fix and how", count_text(n)),
-        format!("{}: что починить и как", count_text(n)),
-    )
+    Lf!("{problems}: what to fix and how", "{problems}: что починить и как", problems = count_text(n))
 }
 
 /// The badge's red, or amber when nothing stands: its words, its ground and its edge.
@@ -1710,7 +1677,7 @@ mod tests {
             Backend as _, Tracker,
             demo::{DemoBackend, DemoOptions},
         },
-        i18n::{TEST_LOCK, set_lang},
+        i18n::{Lang, TEST_LOCK, set_lang},
         views::list::sort::tests::torrent as a_torrent,
     };
 

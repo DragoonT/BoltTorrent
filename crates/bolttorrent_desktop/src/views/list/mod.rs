@@ -40,7 +40,7 @@ use gpui_kit::{
 
 use crate::{
     api::{Kind, Torrent, WindowShare},
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf, lang},
     keys,
     layout::GroupBy,
     model::{AppModel, Filter, Order, SortKey, UiEvent, ViewMode},
@@ -254,7 +254,7 @@ struct Gone {
 }
 
 /// What the list was asked for: its network, the order, the headings, the language.
-type Asked = (Option<Kind>, Order, GroupBy, u8);
+type Asked = (Option<Kind>, Order, GroupBy, crate::i18n::Lang);
 
 /// What one frame of the list reads from the model.
 struct Frame<'a> {
@@ -612,7 +612,7 @@ impl ListView {
             order_key(&f.all, order.by, f.now).hash(&mut h);
             // Edits of what the rows are gathered by; the days turn with the hour.
             if by != GroupBy::None {
-                (f.now / 3600, lang() as u8).hash(&mut h);
+                (f.now / 3600, lang()).hash(&mut h);
                 for t in &f.all {
                     (t.state as u8).hash(&mut h);
                     groups::stamp(by, t, &mut h);
@@ -629,7 +629,7 @@ impl ListView {
             h.finish()
         };
         let now_for = calm::For {
-            asked: (scope, order, by, lang() as u8),
+            asked: (scope, order, by, lang()),
             set,
             values: stamp,
         };
@@ -1642,14 +1642,17 @@ impl ListView {
             scope.push(self.cat.label());
         }
         let scope = scope.join(" · ");
-        let text = match (q.is_empty(), scope.is_empty(), lang()) {
-            (false, false, Lang::En) => format!("No matches for “{q}” in “{scope}”."),
-            (false, false, Lang::Ru) => format!("В «{scope}» ничего не найдено по запросу «{q}»."),
-            (false, true, Lang::En) => format!("No matches for “{q}”."),
-            (false, true, Lang::Ru) => format!("По запросу «{q}» ничего не найдено."),
-            (true, false, Lang::En) => format!("Nothing is in “{scope}” right now."),
-            (true, false, Lang::Ru) => format!("Сейчас в «{scope}» ничего нет."),
-            (true, true, _) => L("Nothing found.", "Ничего не нашлось.").to_owned(),
+        let text = match (q.is_empty(), scope.is_empty()) {
+            (false, false) => Lf!(
+                "No matches for “{q}” in “{scope}”.",
+                "В «{scope}» ничего не найдено по запросу «{q}».",
+            ),
+            (false, true) => Lf!("No matches for “{q}”.", "По запросу «{q}» ничего не найдено."),
+            (true, false) => Lf!(
+                "Nothing is in “{scope}” right now.",
+                "Сейчас в «{scope}» ничего нет.",
+            ),
+            (true, true) => L("Nothing found.", "Ничего не нашлось.").to_owned(),
         };
         // Under another filter there may be some: that is not «not in the list».
         let low = q.to_lowercase();
@@ -1664,10 +1667,7 @@ impl ListView {
         let hint = if q.is_empty() {
             L("The filter hides the other torrents.", "Остальные раздачи скрыты фильтром.").to_owned()
         } else if aside > 0 {
-            match lang() {
-                Lang::En => format!("Among all torrents: {aside}."),
-                Lang::Ru => format!("Среди всех раздач нашлось: {aside}."),
-            }
+            Lf!("Among all torrents: {aside}.", "Среди всех раздач нашлось: {aside}.")
         } else if seek {
             L(
                 "Your list has no such torrent. It may be on the internet.",
@@ -1684,10 +1684,7 @@ impl ListView {
         };
         let query = q.to_owned();
         let seek = seek.then(|| {
-            let label = match lang() {
-                Lang::En => format!("Find torrents: “{words}”"),
-                Lang::Ru => format!("Найти торрент «{words}»"),
-            };
+            let label = Lf!("Find torrents: “{words}”", "Найти торрент «{words}»");
             button("list-seek", Variant::Primary, true, Some(glyph::FIND), label, p)
                 .debug_selector(|| "list-seek".into())
                 .on_click(cx.listener(move |this, _, _, cx| {

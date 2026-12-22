@@ -19,7 +19,7 @@ use gpui_kit::{
 use crate::{
     api::{CreateRequest, Created, Kind, TorrentFormat},
     format::{bytes, percent},
-    i18n::{L, Lang, count, lang},
+    i18n::{L, Lf, count},
     model::{AppModel, ToastTone},
     theme::{self, glyph},
     views::dialogs::{
@@ -56,14 +56,8 @@ fn piece_labels() -> Vec<String> {
         .iter()
         .map(|p| match p {
             None => L("automatic", "сам подберу").to_owned(),
-            Some(b) if *b < 1024 * 1024 => match lang() {
-                Lang::En => format!("{} KB", b / 1024),
-                Lang::Ru => format!("{} КБ", b / 1024),
-            },
-            Some(b) => match lang() {
-                Lang::En => format!("{} MB", b / (1024 * 1024)),
-                Lang::Ru => format!("{} МБ", b / (1024 * 1024)),
-            },
+            Some(b) if *b < 1024 * 1024 => Lf!("{b} KB", "{b} КБ", b = b / 1024),
+            Some(b) => Lf!("{b} MB", "{b} МБ", b = b / (1024 * 1024)),
         })
         .collect()
 }
@@ -238,11 +232,13 @@ impl CreateView {
     /// What the folded fields are set to: the format and the piece size, and whatever else is
     /// not as it comes.
     fn more_said(&self, cx: &App) -> Vec<String> {
-        let piece = match (PIECES[self.piece], lang()) {
-            (None, Lang::En) => "automatic piece size".to_owned(),
-            (None, Lang::Ru) => "размер куска подберём сами".to_owned(),
-            (Some(_), Lang::En) => format!("pieces of {}", piece_labels()[self.piece]),
-            (Some(_), Lang::Ru) => format!("куски по {}", piece_labels()[self.piece]),
+        let piece = match PIECES[self.piece] {
+            None => L("automatic piece size", "размер куска подберём сами").to_owned(),
+            Some(_) => Lf!(
+                "pieces of {piece_labels}",
+                "куски по {piece_labels}",
+                piece_labels = piece_labels()[self.piece],
+            ),
         };
         let mut said = vec![
             match FORMATS[self.format] {
@@ -270,10 +266,7 @@ impl CreateView {
             }
             let source = i.source.read(cx).value().trim().to_owned();
             if !source.is_empty() {
-                said.push(match lang() {
-                    Lang::En => format!("source {source}"),
-                    Lang::Ru => format!("источник {source}"),
-                });
+                said.push(Lf!("source {source}", "источник {source}"));
             }
         }
         if self.ignore_dotfiles {
@@ -445,10 +438,10 @@ impl CreateView {
             let lower = w.to_ascii_lowercase();
             !(lower.starts_with("http://") || lower.starts_with("https://")) || lower.len() < 10
         }) {
-            e.web_seeds = Some(match lang() {
-                Lang::En => format!("A web seed address starts with http:// or https://: {bad}"),
-                Lang::Ru => format!("Адрес веб-сида начинается с http:// или https://: {bad}"),
-            });
+            e.web_seeds = Some(Lf!(
+                "A web seed address starts with http:// or https://: {bad}",
+                "Адрес веб-сида начинается с http:// или https://: {bad}",
+            ));
         }
         if self.path.is_empty() {
             e.path = Some(
@@ -460,14 +453,10 @@ impl CreateView {
             );
         }
         if let Some(bad) = list.iter().find(|t| !is_tracker(t)) {
-            e.trackers = Some(match lang() {
-                Lang::En => format!(
-                    "A tracker address starts with http://, https:// or udp:// — this one doesn't: {bad}"
-                ),
-                Lang::Ru => format!(
-                    "Адрес трекера начинается с http://, https:// или udp:// — не подходит: {bad}"
-                ),
-            });
+            e.trackers = Some(Lf!(
+                "A tracker address starts with http://, https:// or udp:// — this one doesn't: {bad}",
+                "Адрес трекера начинается с http://, https:// или udp:// — не подходит: {bad}",
+            ));
         }
         let private = self.private_now(cx);
         if private && list.is_empty() {
@@ -586,24 +575,21 @@ impl CreateView {
                                 format!("{} {}", made(&done.name), not_seeded(&done))
                             }
                             (None, None) => made(&done.name),
-                            (None, Some(Kind::Intake)) => match lang() {
-                                Lang::En => format!("“{}” created and seeding", done.name),
-                                Lang::Ru => format!("«{}» создан и раздаётся", done.name),
-                            },
-                            (None, Some(Kind::Air)) => match (lang(), up) {
-                                (Lang::En, true) => {
-                                    format!("“{}” created and seeding through the VPN", done.name)
-                                }
-                                (Lang::Ru, true) => {
-                                    format!("«{}» создан и раздаётся через VPN", done.name)
-                                }
-                                (Lang::En, false) => format!(
-                                    "“{}” created. Seeding starts once the VPN adapter is back.",
-                                    done.name
+                            (None, Some(Kind::Intake)) => Lf!(
+                                "“{name}” created and seeding",
+                                "«{name}» создан и раздаётся",
+                                name = done.name,
+                            ),
+                            (None, Some(Kind::Air)) => match up {
+                                true => Lf!(
+                                    "“{name}” created and seeding through the VPN",
+                                    "«{name}» создан и раздаётся через VPN",
+                                    name = done.name,
                                 ),
-                                (Lang::Ru, false) => format!(
-                                    "«{}» создан. Раздача начнётся, когда вернётся адаптер VPN.",
-                                    done.name
+                                false => Lf!(
+                                    "“{name}” created. Seeding starts once the VPN adapter is back.",
+                                    "«{name}» создан. Раздача начнётся, когда вернётся адаптер VPN.",
+                                    name = done.name,
                                 ),
                             },
                         };
@@ -704,10 +690,7 @@ impl CreateView {
             Some((done, total)) => {
                 let share = percent(done as f64 / total.max(1) as f64);
                 let total = bytes(total);
-                match lang() {
-                    Lang::En => format!("Reading the files: {share} of {total}"),
-                    Lang::Ru => format!("Читаем файлы: {share} из {total}"),
-                }
+                Lf!("Reading the files: {share} of {total}", "Читаем файлы: {share} из {total}")
             }
             None => L("Getting ready…", "Готовимся…").to_owned(),
         };
@@ -800,10 +783,7 @@ impl CreateView {
 }
 
 fn made(name: &str) -> String {
-    match lang() {
-        Lang::En => format!("“{name}” created."),
-        Lang::Ru => format!("«{name}» создан."),
-    }
+    Lf!("“{name}” created.", "«{name}» создан.")
 }
 
 /// Why nothing was made.
@@ -824,14 +804,10 @@ fn not_made(way: Way, why: &str) -> String {
 fn not_seeded(done: &Created) -> String {
     let why = crate::present::engine_text(done.seed_error.as_deref().unwrap_or_default());
     let why = why.trim_end_matches('.');
-    match lang() {
-        Lang::En => format!(
-            "It wasn't added to the list: {why}. The .torrent file is ready: add it by hand."
-        ),
-        Lang::Ru => format!(
-            "В\u{a0}список он не\u{a0}добавился: {why}. Файл .torrent готов: добавьте его вручную."
-        ),
-    }
+    Lf!(
+        "It wasn't added to the list: {why}. The .torrent file is ready: add it by hand.",
+        "В\u{a0}список он не\u{a0}добавился: {why}. Файл .torrent готов: добавьте его вручную.",
+    )
 }
 
 impl Render for CreateView {
@@ -1185,10 +1161,7 @@ impl Render for CreateView {
                     ["кусок", "куска", "кусков"],
                 );
                 let size = bytes(done.piece_length);
-                match lang() {
-                    Lang::En => format!("Done: {pieces} of {size}"),
-                    Lang::Ru => format!("Готово: {pieces} по {size}"),
-                }
+                Lf!("Done: {pieces} of {size}", "Готово: {pieces} по {size}")
             };
             let file = done.file.clone();
             vec![
@@ -1372,6 +1345,7 @@ impl Render for CreateView {
 
 #[cfg(test)]
 mod tests {
+    use crate::i18n::Lang;
     use super::*;
 
     #[test]

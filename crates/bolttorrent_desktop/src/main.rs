@@ -192,10 +192,10 @@ fn run_live(mut args: cli::Args) -> anyhow::Result<i32> {
         .enable_all()
         .build()?;
     // What is said before the window is there follows its language too.
+    i18n::find_own(&data_dir);
     i18n::set_lang(args.lang.unwrap_or_else(|| {
-        std::fs::read_to_string(data_dir.join("window.json"))
-            .map_or_else(|_| prefs::Prefs::default(), |t| prefs::Prefs::from_json(&t))
-            .lang
+        let saved = std::fs::read_to_string(data_dir.join("window.json"));
+        prefs::Prefs::from_json(&saved.unwrap_or_default()).lang
     }));
     #[cfg(target_os = "macos")]
     if !args.offscreen {
@@ -271,7 +271,7 @@ fn run_live(mut args: cli::Args) -> anyhow::Result<i32> {
     let handle = rt.handle();
     let probe = Arc::new(SystemProbe::new(cfg.interface.clone()));
     let Some(engine) = recover_list::start(cfg, probe, handle.clone(), !args.offscreen,
-        args.lang.map(|l| l == i18n::Lang::Ru))? else { return Ok(0) };
+        Some(i18n::lang()))? else { return Ok(0) };
     let engine = Arc::new(engine);
     let offscreen = args.offscreen;
     let services = Services::new(engine, handle.clone(), &config_path, logging, offscreen);

@@ -8,7 +8,7 @@
 use crate::{
     api::{Snapshot, StateName, Torrent, copy_milestones},
     format::{NB, bytes, percent, ratio},
-    i18n::{L, Lang, count, lang, plural},
+    i18n::{L, Lf, count, plural},
     present::copies,
     views::classic::grouped,
 };
@@ -218,10 +218,7 @@ pub fn about(secs: u64) -> String {
     let d = h / 24.;
     let some = |v: f64, en: [&str; 2], ru: [&str; 3]| {
         let n = count(v.round().max(2.) as u64, en, ru).replace(' ', &NB.to_string());
-        match lang() {
-            Lang::En => format!("about {n}"),
-            Lang::Ru => format!("примерно {n}"),
-        }
+        Lf!("about {n}", "примерно {n}")
     };
     if h < 0.75 {
         L("under an hour", "меньше часа").to_owned()
@@ -261,11 +258,18 @@ pub fn way(t: &Torrent, now: u64) -> (String, Option<String>) {
         return (String::new(), None);
     };
     let left = left_to(next, t.selected_bytes, t.uploaded_bytes);
-    let way = match (lang(), next) {
-        (Lang::En, 1) => format!("{} more to the first full copy", bytes(left)),
-        (Lang::Ru, 1) => format!("До первой полной копии ещё{NB}{}", bytes(left)),
-        (Lang::En, _) => format!("{} more to {}", bytes(left), mile(next)),
-        (Lang::Ru, _) => format!("До {} ещё{NB}{}", mile(next), bytes(left)),
+    let way = match next {
+        1 => Lf!(
+            "{size} more to the first full copy",
+            "До первой полной копии ещё\u{a0}{size}",
+            size = bytes(left),
+        ),
+        _ => Lf!(
+            "{size} more to {ratio}",
+            "До {ratio} ещё\u{a0}{size}",
+            size = bytes(left),
+            ratio = mile(next),
+        ),
     };
     let no_telling = L("so no telling when", "срок не угадать");
     let way = match pace(t, next, left, now) {
@@ -274,19 +278,17 @@ pub fn way(t: &Torrent, now: u64) -> (String, Option<String>) {
             "{way}, {}",
             L("once seeding goes on", "если продолжить раздачу")
         ),
-        Pace::Limit(r) => match lang() {
-            Lang::En => format!("{way}, but seeding stops before that, at {}", ratio(r)),
-            Lang::Ru => format!("{way}, но раздача остановится раньше, на{NB}{}", ratio(r)),
-        },
+        Pace::Limit(r) => Lf!(
+            "{way}, but seeding stops before that, at {ratio}",
+            "{way}, но раздача остановится раньше, на\u{a0}{ratio}",
+            ratio = ratio(r),
+        ),
         Pace::Quiet(s) => {
             let hours = s / HOUR;
-            let quiet = match lang() {
-                Lang::En if hours >= 23 => "Nobody has downloaded for a day".to_owned(),
-                Lang::Ru if hours >= 23 => "За сутки никто не качал".to_owned(),
-                Lang::En if hours > 0 => format!("Nobody has downloaded for {hours}{NB}h"),
-                Lang::Ru if hours > 0 => format!("Уже {hours}{NB}ч никто не качает"),
-                Lang::En => "Nobody is downloading yet".to_owned(),
-                Lang::Ru => "Пока никто не качает".to_owned(),
+            let quiet = match hours {
+                23.. => L("Nobody has downloaded for a day", "За сутки никто не качал").to_owned(),
+                0 => L("Nobody is downloading yet", "Пока никто не качает").to_owned(),
+                _ => Lf!("Nobody has downloaded for {hours}\u{a0}h", "Уже {hours}\u{a0}ч никто не качает"),
             };
             return (way, Some(format!("{quiet}, {no_telling}")));
         }
@@ -299,11 +301,9 @@ pub fn way(t: &Torrent, now: u64) -> (String, Option<String>) {
 pub fn ahead(t: &Torrent) -> Option<String> {
     let next = Place::of(copies(t)).next?;
     let left = bytes(left_to(next, t.selected_bytes, t.uploaded_bytes));
-    Some(match (lang(), next) {
-        (Lang::En, 1) => format!("{left} more to a full copy"),
-        (Lang::Ru, 1) => format!("до целой копии ещё {left}"),
-        (Lang::En, _) => format!("{left} more to {}", mile(next)),
-        (Lang::Ru, _) => format!("до {} ещё {left}", mile(next)),
+    Some(match next {
+        1 => Lf!("{left} more to a full copy", "до целой копии ещё {left}"),
+        _ => Lf!("{left} more to {ratio}", "до {ratio} ещё {left}", ratio = mile(next)),
     })
 }
 
@@ -339,18 +339,19 @@ pub fn title(t: &Torrent, now: u64) -> String {
     // «Это 8 % размера» needs no knowledge of ratios; past the first copy the number does.
     let (sent, c_text) = (bytes(t.uploaded_bytes), if c < 1. { percent(c) } else { ratio(c) });
     let rank = Rank::of(c).map_or_else(String::new, |r| format!(": {}", r.name()));
-    let so_far = match lang() {
-        Lang::En if c < 1. => format!("Sent {sent}, {c_text} of the size"),
-        Lang::En => format!("Sent {sent}, {c_text} the size{rank}"),
-        Lang::Ru => format!("Отдано {sent}, это {c_text} от размера{rank}"),
+    let so_far = if c < 1. {
+        Lf!("Sent {sent}, {share} of the size", "Отдано {sent}, это {share} от размера", share = c_text)
+    } else {
+        Lf!("Sent {sent}, {ratio} the size", "Отдано {sent}, это {ratio} от размера", ratio = c_text) + &rank
     };
     // The limit ends the road, so it is the goal the bar shows.
     if let Some(limit) = goal_limit(t).filter(|_| stops_at(t).is_some()) {
         let left = bytes(((limit - c) * t.selected_bytes as f64) as u64);
-        return match lang() {
-            Lang::En => format!("{so_far}. Seeding stops at {}, {left} more", ratio(limit)),
-            Lang::Ru => format!("{so_far}. Раздача остановится на{NB}{}, ещё{NB}{left}", ratio(limit)),
-        };
+        return Lf!(
+            "{so_far}. Seeding stops at {ratio}, {left} more",
+            "{so_far}. Раздача остановится на\u{a0}{ratio}, ещё\u{a0}{left}",
+            ratio = ratio(limit),
+        );
     }
     format!("{so_far}. {}", to_go(t, now))
 }
@@ -407,11 +408,16 @@ pub fn grown_text(list: &[Grown]) -> String {
     if let [one] = list {
         let n = one.rank.opens_at();
         let (name, rank) = (short(&one.name), one.rank.name());
-        return match (lang(), n) {
-            (Lang::En, 1) => format!("{name}\nNow a {rank}, the first copy"),
-            (Lang::Ru, 1) => format!("{name}\nТеперь {rank}, первая копия"),
-            (Lang::En, _) => format!("{name}\nNow a {rank}, {} copies", grouped(n.into())),
-            (Lang::Ru, _) => format!("{name}\nТеперь {rank}, {} копий", grouped(n.into())),
+        return match n {
+            1 => Lf!(
+                "{name}\nNow a {rank}, the first copy",
+                "{name}\nТеперь {rank}, первая копия",
+            ),
+            _ => Lf!(
+                "{name}\nNow a {rank}, {n} copies",
+                "{name}\nТеперь {rank}, {n} копий",
+                n = grouped(n.into()),
+            ),
         };
     }
     let mut named: Vec<String> = list
@@ -421,19 +427,15 @@ pub fn grown_text(list: &[Grown]) -> String {
         .collect();
     let rest = list.len().saturating_sub(2) as u64;
     if rest > 0 {
-        named.push(match lang() {
-            Lang::En => format!("and {rest} more"),
-            Lang::Ru => format!("и{NB}ещё {rest}"),
-        });
+        named.push(Lf!("and {rest} more", "и\u{a0}ещё {rest}"));
     }
-    let head = match lang() {
-        Lang::En => count(list.len() as u64, ["torrent", "torrents"], ["", "", ""]) + " have grown",
-        Lang::Ru => {
-            let n = list.len() as u64;
-            let grew = plural(n, ["", ""], ["Подросла", "Подросли", "Подросли"]);
-            format!("{grew} {}", count(n, ["", ""], ["раздача", "раздачи", "раздач"]))
-        }
-    };
+    let n = list.len() as u64;
+    let head = Lf!(
+        "{torrents} have grown",
+        "{ru_grew} {torrents}",
+        torrents = count(n, ["torrent", "torrents"], ["раздача", "раздачи", "раздач"]),
+        ru_grew = plural(n, ["", ""], ["Подросла", "Подросли", "Подросли"]),
+    );
     format!("{head}\n{}", named.join("\n"))
 }
 
@@ -442,7 +444,7 @@ mod tests {
     use super::*;
     use crate::{
         api::{CopyMark, Kind},
-        i18n::{TEST_LOCK, set_lang},
+        i18n::{Lang, TEST_LOCK, set_lang},
         views::list::sort::tests::torrent,
     };
 

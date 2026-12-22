@@ -227,7 +227,8 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
             }
             "--lang" => {
                 out.lang =
-                    Some(Lang::parse(&value("en or ru")?).ok_or_else(|| bad(&key, "en or ru"))?)
+                    Some(Lang::parse(&value("en, ru or a file of languages/")?)
+                        .ok_or_else(|| bad(&key, "en, ru or a file of languages/"))?)
             }
             "--look" => {
                 out.look = Some(

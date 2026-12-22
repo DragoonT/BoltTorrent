@@ -199,6 +199,12 @@ pub fn of(text: &str) -> &str {
     })
 }
 
+/// The text as a Mac says it, but with its keys still written as on Windows: what another language
+/// than the two of the code is looked up by.
+pub fn words(text: &str) -> &str {
+    TABLE.get(text).copied().unwrap_or(text)
+}
+
 /// The same for a text put together with numbers and names, which differs every time.
 pub fn made(text: String) -> String {
     let mut text = if names_keys(&text) { crate::keys::shown(&text) } else { text };

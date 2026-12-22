@@ -12,10 +12,10 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, WeakEntity, div, px,
 };
 
-use super::{SettingsView, tr, ui};
+use super::{SettingsView, ui};
 use crate::{
     api::{QbImported, QbLook, QbLost},
-    i18n::{L, count},
+    i18n::{L, Lf, count},
     model::{QB_ROW, SettingsSection, ToastTone},
     theme::{self, Palette},
     views::dialogs::use_folder,
@@ -56,60 +56,64 @@ fn category_names(names: &BTreeSet<String>) -> String {
     let mut list = names
         .iter()
         .take(3)
-        .map(|name| tr(format!("“{name}”"), format!("«{name}»")))
+        .map(|name| Lf!("“{name}”", "«{name}»"))
         .collect::<Vec<_>>()
         .join(", ");
     if names.len() > 3 {
         let more = names.len() - 3;
-        list.push_str(&tr(format!(" and {more} more"), format!(" и ещё {more}")));
+        list.push_str(&Lf!(" and {more} more", " и ещё {more}"));
     }
     format!("{noun} {list}")
 }
 
 /// How the import went, in one line.
 fn outcome(r: &QbImported) -> String {
-    let mut parts = vec![tr(
-        format!("Brought over: {}", torrents(r.added)),
-        format!("Перенесено: {}", torrents(r.added)),
+    let mut parts = vec![Lf!(
+        "Brought over: {torrents}",
+        "Перенесено: {torrents}",
+        torrents = torrents(r.added),
     )];
     let lost = r.lost.len();
     if lost > 0 {
-        parts.push(tr(
-            format!("{lost} without their files on the disk, stopped"),
-            format!("без файлов на\u{a0}диске: {lost}, они остановлены"),
+        parts.push(Lf!(
+            "{lost} without their files on the disk, stopped",
+            "без файлов на\u{a0}диске: {lost}, они остановлены",
         ));
     }
     if r.already > 0 {
-        parts.push(tr(
-            format!("{} were here already", r.already),
-            format!("уже были в\u{a0}списке: {}", r.already),
+        parts.push(Lf!(
+            "{already} were here already",
+            "уже были в\u{a0}списке: {already}",
+            already = r.already,
         ));
     }
     if !r.failed.is_empty() {
-        parts.push(tr(
-            format!("{} left out, the reasons are in the log", r.failed.len()),
-            format!("не\u{a0}перенесено: {}, причины в\u{a0}журнале", r.failed.len()),
+        parts.push(Lf!(
+            "{failed} left out, the reasons are in the log",
+            "не\u{a0}перенесено: {failed}, причины в\u{a0}журнале",
+            failed = r.failed.len(),
         ));
     }
     if r.kept_manual > 0 {
-        parts.push(tr(
-            format!("{} keep their own folder instead of the category's", r.kept_manual),
-            format!("со\u{a0}своей папкой вместо папки категории: {}", r.kept_manual),
+        parts.push(Lf!(
+            "{kept_manual} keep their own folder instead of the category's",
+            "со\u{a0}своей папкой вместо папки категории: {kept_manual}",
+            kept_manual = r.kept_manual,
         ));
     }
     // Issue #27: nothing is removed by surprise after the move.
     if !r.stopped_category_removals.is_empty() {
         let names = category_names(&r.stopped_category_removals);
-        parts.push(tr(
-            format!("for {names}, downloads stop at the share limit instead of being removed"),
-            format!("для {names} загрузки на\u{a0}пределе раздачи останавливаются, а\u{a0}не\u{a0}удаляются"),
+        parts.push(Lf!(
+            "for {names}, downloads stop at the share limit instead of being removed",
+            "для {names} загрузки на\u{a0}пределе раздачи останавливаются, а\u{a0}не\u{a0}удаляются",
         ));
     }
     if !r.skipped_category_download_paths.is_empty() {
         let names = category_names(&r.skipped_category_download_paths);
-        parts.push(tr(
-            format!("incomplete download folder settings were not imported for {names}"),
-            format!("для {names} не перенесены настройки папки незавершённых загрузок"),
+        parts.push(Lf!(
+            "incomplete download folder settings were not imported for {names}",
+            "для {names} не перенесены настройки папки незавершённых загрузок",
         ));
     }
     parts.join("; ")
@@ -238,9 +242,9 @@ impl SettingsView {
         );
         if busy {
             let at = match self.qb.progress {
-                Some((i, all)) if all > 0 => tr(
-                    format!("Bringing them over: {i} of {all}…"),
-                    format!("Переношу: {i} из\u{a0}{all}…"),
+                Some((i, all)) if all > 0 => Lf!(
+                    "Bringing them over: {i} of {all}…",
+                    "Переношу: {i} из\u{a0}{all}…",
                 ),
                 _ => L("Reading the list…", "Читаю список…").to_owned(),
             };
@@ -254,19 +258,16 @@ impl SettingsView {
             row = row.hint(done.map(outcome).unwrap_or_default());
         } else {
             let found = match done {
-                Some(r) => tr(
-                    format!("{}. Not here yet: {}.", outcome(r), torrents(look.fresh)),
-                    format!("{}. Ещё не\u{a0}здесь: {}", outcome(r), torrents(look.fresh)),
+                Some(r) => Lf!(
+                    "{outcome}. Not here yet: {torrents}.",
+                    "{outcome}. Ещё не\u{a0}здесь: {torrents}",
+                    outcome = outcome(r),
+                    torrents = torrents(look.fresh),
                 ),
-                None => tr(
-                    format!(
-                        "Found {} that are not here. They go on here from the same folders, with their trackers, category names, torrent limits and counters. Nothing changes in qBittorrent. Don't run the same torrents in both programs.",
-                        torrents(look.fresh)
-                    ),
-                    format!(
-                        "Нашлось: {}. Раздачи продолжатся из\u{a0}тех\u{a0}же папок. Сохранятся трекеры, названия категорий, пределы отдельных раздач и\u{a0}счётчики. В\u{a0}qBittorrent ничего не\u{a0}изменится. Не\u{a0}запускайте одни и\u{a0}те\u{a0}же раздачи в\u{a0}обеих программах",
-                        torrents(look.fresh)
-                    ),
+                None => Lf!(
+                    "Found {torrents} that are not here. They go on here from the same folders, with their trackers, category names, torrent limits and counters. Nothing changes in qBittorrent. Don't run the same torrents in both programs.",
+                    "Нашлось: {torrents}. Раздачи продолжатся из\u{a0}тех\u{a0}же папок. Сохранятся трекеры, названия категорий, пределы отдельных раздач и\u{a0}счётчики. В\u{a0}qBittorrent ничего не\u{a0}изменится. Не\u{a0}запускайте одни и\u{a0}те\u{a0}же раздачи в\u{a0}обеих программах",
+                    torrents = torrents(look.fresh),
                 ),
             };
             // Closing it comes first; then, whose network the torrents would go on in.
@@ -280,15 +281,10 @@ impl SettingsView {
                 )
             } else {
                 look.bound.as_ref().filter(|_| ordinary).map(|name| {
-                    tr(
-                        format!(
-                            "Found {}. qBittorrent worked only through {name}, and BoltTorrent goes through your ordinary network. Choose the adapter in Network first, or bring them over stopped.",
-                            torrents(look.fresh)
-                        ),
-                        format!(
-                            "Нашлось: {}. qBittorrent работал только через {name}, а\u{a0}BoltTorrent ходит через обычную сеть. Сначала выберите этот адаптер в\u{a0}разделе «Сеть» или перенесите раздачи остановленными",
-                            torrents(look.fresh)
-                        ),
+                    Lf!(
+                        "Found {torrents}. qBittorrent worked only through {name}, and BoltTorrent goes through your ordinary network. Choose the adapter in Network first, or bring them over stopped.",
+                        "Нашлось: {torrents}. qBittorrent работал только через {name}, а\u{a0}BoltTorrent ходит через обычную сеть. Сначала выберите этот адаптер в\u{a0}разделе «Сеть» или перенесите раздачи остановленными",
+                        torrents = torrents(look.fresh),
                     )
                 })
             };
@@ -358,23 +354,24 @@ impl SettingsView {
         let mut list = div().mt(px(8.)).flex().flex_col().gap(px(10.));
         for (i, l) in lost.iter().take(LOST_SHOWN).enumerate() {
             let folder = l.folder.display().to_string();
-            let mut where_ = tr(format!("Not in {folder}"), format!("Нет в\u{a0}{folder}"));
+            let mut where_ = Lf!("Not in {folder}", "Нет в\u{a0}{folder}");
             let mut buttons = div().flex().flex_wrap().gap(px(8.));
             if let Some(beside) = &l.beside {
                 let name = match beside.file_name() {
                     Some(name) => name.to_string_lossy().into_owned(),
                     None => beside.display().to_string(),
                 };
-                where_.push_str(&tr(
-                    format!(". Files of the same names and sizes are in {}", beside.display()),
-                    format!(". Файлы с\u{a0}теми\u{a0}же именами и\u{a0}размерами есть в\u{a0}{}", beside.display()),
+                where_.push_str(&Lf!(
+                    ". Files of the same names and sizes are in {beside}",
+                    ". Файлы с\u{a0}теми\u{a0}же именами и\u{a0}размерами есть в\u{a0}{beside}",
+                    beside = beside.display(),
                 ));
                 let (h, dir) = (l.info_hash.clone(), beside.display().to_string());
                 buttons = buttons.child(
                     ui::button(
                         format!("set-qb-beside-{i}"),
                         Some("folder-search"),
-                        tr(format!("Use “{name}”…"), format!("Взять «{name}»…")),
+                        Lf!("Use “{name}”…", "Взять «{name}»…"),
                         p,
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -416,9 +413,9 @@ impl SettingsView {
                 div()
                     .text_size(theme::fs(12.))
                     .text_color(p.text_3)
-                    .child(tr(
-                        format!("And {more} more: their menus have “Use existing folder…”."),
-                        format!("И\u{a0}ещё {more}: в\u{a0}их меню есть «Указать папку с\u{a0}файлами…»"),
+                    .child(Lf!(
+                        "And {more} more: their menus have “Use existing folder…”.",
+                        "И\u{a0}ещё {more}: в\u{a0}их меню есть «Указать папку с\u{a0}файлами…»",
                     )),
             );
         }

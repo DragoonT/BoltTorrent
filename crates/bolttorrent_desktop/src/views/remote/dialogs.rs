@@ -12,7 +12,7 @@ use gpui_kit::{
 
 use crate::{
     api::{RemoteAct, RemoteCategory, RemoteServerAct, RemoteTorrent},
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf},
     theme::{self, Palette},
     views::{
         classic::ui::quoted,
@@ -148,11 +148,15 @@ impl RemoteScreen {
             Ask::Add => return self.submit_add(cx),
             Ask::Remove { list, files } => {
                 let some = named(&list);
-                let done = match (lang(), files) {
-                    (Lang::En, false) => format!("Removed from the server: {some}. The files are still there"),
-                    (Lang::Ru, false) => format!("Убрано с сервера: {some}. Файлы остались там"),
-                    (Lang::En, true) => format!("Deleted from the server with the files: {some}"),
-                    (Lang::Ru, true) => format!("Удалено с сервера вместе с файлами: {some}"),
+                let done = match files {
+                    false => Lf!(
+                        "Removed from the server: {some}. The files are still there",
+                        "Убрано с сервера: {some}. Файлы остались там",
+                    ),
+                    true => Lf!(
+                        "Deleted from the server with the files: {some}",
+                        "Удалено с сервера вместе с файлами: {some}",
+                    ),
                 };
                 self.act(hashes(&list), RemoteAct::Remove { files }, Some(done), cx);
             }
@@ -209,10 +213,7 @@ impl RemoteScreen {
         }
         if list.len() > 5 {
             let more = list.len() - 5;
-            names = names.child(div().text_color(p.text_3).child(match lang() {
-                Lang::En => format!("and {more} more"),
-                Lang::Ru => format!("и ещё {more}"),
-            }));
+            names = names.child(div().text_color(p.text_3).child(Lf!("and {more} more", "и ещё {more}")));
         }
         let body = div()
             .flex()
@@ -252,9 +253,9 @@ impl RemoteScreen {
         } else {
             (Btn::Caution, L("Remove", "Убрать"))
         };
-        let title = match lang() {
-            Lang::En => format!("Remove {} from {server}?", if list.len() == 1 { "this torrent".to_owned() } else { torrents(list.len()) }),
-            Lang::Ru => format!("Убрать {} с {server}?", if list.len() == 1 { "этот торрент".to_owned() } else { torrents(list.len()) }),
+        let title = match list.len() {
+            1 => Lf!("Remove this torrent from {server}?", "Убрать этот торрент с {server}?"),
+            n => Lf!("Remove {torrents} from {server}?", "Убрать {torrents} с {server}?", torrents = torrents(n)),
         };
         let footer = self.footer("rq-remove-ok", kind, label, true, p, cx);
         let frame = frame("rq-remove-ask", title, None, body.into_any_element(), footer, at);

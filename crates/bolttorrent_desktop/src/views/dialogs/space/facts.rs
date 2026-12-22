@@ -6,7 +6,7 @@ use std::{collections::HashMap, hash::{DefaultHasher, Hash as _, Hasher as _}};
 use crate::{
     api::{DiskRoom, Kind, LastUploads, PauseReason, StateName, Torrent},
     format::{bytes, local, month_short},
-    i18n::{L, Lang, count, lang, plural},
+    i18n::{L, Lf, count, plural},
     present::copies,
     views::{
         classic::two,
@@ -257,24 +257,20 @@ pub fn other_disk(
 pub fn move_words(p: Picked, only: Option<&str>, to: &str, folder: &str) -> [String; 2] {
     let what = what_of(p, only);
     let size = bytes(p.bytes);
-    match lang() {
-        Lang::En => [
-            format!("Move {what} to {to}?"),
-            format!("The files ({size}) go to {folder}. Seeding goes on from there."),
-        ],
-        Lang::Ru => [
-            format!("Перенести {what} на\u{a0}{to}?"),
-            format!("Файлы ({size}) лягут в\u{a0}{folder}. Раздача продолжится оттуда."),
-        ],
-    }
+    [
+        Lf!("Move {what} to {to}?", "Перенести {what} на\u{a0}{to}?"),
+        Lf!(
+            "The files ({size}) go to {folder}. Seeding goes on from there.",
+            "Файлы ({size}) лягут в\u{a0}{folder}. Раздача продолжится оттуда.",
+        ),
+    ]
 }
 
 /// «Sintel», «3 раздачи».
 fn what_of(p: Picked, only: Option<&str>) -> String {
-    match (only, lang()) {
-        (Some(name), Lang::En) => format!("“{name}”"),
-        (Some(name), Lang::Ru) => format!("«{name}»"),
-        (None, _) => count(p.n as u64, ["torrent", "torrents"], ["раздачу", "раздачи", "раздач"]),
+    match only {
+        Some(name) => Lf!("“{name}”", "«{name}»"),
+        None => count(p.n as u64, ["torrent", "torrents"], ["раздачу", "раздачи", "раздач"]),
     }
 }
 
@@ -295,10 +291,7 @@ pub fn last_words(t: &Torrent, last: Option<u64>, since: Option<u64>, now: u64) 
     let Some(at) = last else {
         // Nobody saw it upload since the days are counted, or since it came.
         let from = since.unwrap_or(0).max(t.finished_unix.unwrap_or(t.added_unix));
-        return match lang() {
-            Lang::En => format!("no upload since {}", day_of(from)),
-            Lang::Ru => format!("не отдавала с\u{a0}{}", day_of(from)),
-        };
+        return Lf!("no upload since {day}", "не отдавала с\u{a0}{day}", day = day_of(from));
     };
     let days = (local(now).date_naive() - local(at).date_naive()).num_days().max(0) as u64;
     match days {
@@ -306,17 +299,11 @@ pub fn last_words(t: &Torrent, last: Option<u64>, since: Option<u64>, now: u64) 
         1 => L("last upload yesterday", "отдавала вчера").to_owned(),
         2..=59 => {
             let n = count(days, ["day", "days"], ["день", "дня", "дней"]);
-            match lang() {
-                Lang::En => format!("last upload {n} ago"),
-                Lang::Ru => format!("отдавала {n} назад"),
-            }
+            Lf!("last upload {n} ago", "отдавала {n} назад")
         }
         _ => {
             let n = count(days / 30, ["month", "months"], ["месяц", "месяца", "месяцев"]);
-            match lang() {
-                Lang::En => format!("last upload {n} ago"),
-                Lang::Ru => format!("отдавала {n} назад"),
-            }
+            Lf!("last upload {n} ago", "отдавала {n} назад")
         }
     }
 }
@@ -360,26 +347,21 @@ pub fn sum_words(p: Picked, disk: &str, room: Option<DiskRoom>, short: u64, bin:
     let size = bytes(p.bytes);
     if bin {
         return [
-            match lang() {
-                Lang::En => crate::i18n::here(format!("{size} go to the Recycle Bin")),
-                Lang::Ru => format!("В корзину: {size}"),
-            },
+            crate::i18n::here(Lf!("{size} go to the Recycle Bin", "В корзину: {size}")),
             L("The space is free once you empty it", "Место освободится, когда вы её очистите").to_owned(),
         ];
     }
-    let frees = match lang() {
-        Lang::En => format!("Frees {size}"),
-        Lang::Ru => format!("Освободится {size}"),
-    };
+    let frees = Lf!("Frees {size}", "Освободится {size}");
     let then = match (short, room) {
         (0, None) => String::new(),
         (0, Some(room)) => {
             let free = bytes(room.free + p.bytes);
-            match (lang(), disk.is_empty()) {
-                (Lang::En, false) => format!("{disk} will have {free} free"),
-                (Lang::Ru, false) => format!("На\u{a0}{disk} станет свободно {free}"),
-                (Lang::En, true) => format!("{free} will be free"),
-                (Lang::Ru, true) => format!("Станет свободно {free}"),
+            match disk.is_empty() {
+                false => Lf!(
+                    "{disk} will have {free} free",
+                    "На\u{a0}{disk} станет свободно {free}",
+                ),
+                true => Lf!("{free} will be free", "Станет свободно {free}"),
             }
         }
         (short, _) if p.bytes >= short => {
@@ -387,10 +369,7 @@ pub fn sum_words(p: Picked, disk: &str, room: Option<DiskRoom>, short: u64, bin:
         }
         (short, _) => {
             let more = bytes(short - p.bytes);
-            match lang() {
-                Lang::En => format!("The downloads need {more} more"),
-                Lang::Ru => format!("Загрузкам нужно ещё {more}"),
-            }
+            Lf!("The downloads need {more} more", "Загрузкам нужно ещё {more}")
         }
     };
     [frees, then]
@@ -404,10 +383,7 @@ pub fn sum_with_move(p: Picked, disk: &str, room: Option<DiskRoom>, short: u64, 
     }
     let size = bytes(p.bytes);
     [
-        match lang() {
-            Lang::En => format!("{size} ticked"),
-            Lang::Ru => format!("Отмечено {size}"),
-        },
+        Lf!("{size} ticked", "Отмечено {size}"),
         crate::i18n::here(
             L(
                 "Moving frees it at once, the Recycle Bin has to be emptied",
@@ -447,14 +423,14 @@ fn against(p: Picked) -> Option<String> {
         }
     } else {
         let (n, m) = (p.private, p.owing);
-        match (private, owing, lang()) {
-            (Some(a), Some(b), Lang::En) => format!("{n} of them {a} {and} {m} {b}."),
-            (Some(a), Some(b), Lang::Ru) => format!("Из них {n} {a} {and} {m} {b}."),
-            (Some(a), None, Lang::En) => format!("{n} of them {a}."),
-            (Some(a), None, Lang::Ru) => format!("Из них {n} {a}."),
-            (None, Some(b), Lang::En) => format!("{m} of them {b}."),
-            (None, Some(b), Lang::Ru) => format!("Из них {m} {b}."),
-            (None, None, _) => return None,
+        match (private, owing) {
+            (Some(a), Some(b)) => Lf!(
+                "{n} of them {a} {and} {m} {b}.",
+                "Из них {n} {a} {and} {m} {b}.",
+            ),
+            (Some(a), None) => Lf!("{n} of them {a}.", "Из них {n} {a}."),
+            (None, Some(b)) => Lf!("{m} of them {b}.", "Из них {m} {b}."),
+            (None, None) => return None,
         }
     };
     Some(said)
@@ -463,20 +439,18 @@ fn against(p: Picked) -> Option<String> {
 /// The one question before it: title and text.
 pub fn question_words(p: Picked, only: Option<&str>, bin: bool) -> [String; 2] {
     let what = what_of(p, only);
-    let title = match lang() {
-        Lang::En => format!("Delete {what} with files?"),
-        Lang::Ru => format!("Удалить {what} вместе с\u{a0}файлами?"),
-    };
+    let title = Lf!("Delete {what} with files?", "Удалить {what} вместе с\u{a0}файлами?");
     let size = bytes(p.bytes);
-    let mut text = match (lang(), bin) {
-        (Lang::En, false) => format!("This frees {size}. The files can't be restored."),
-        (Lang::Ru, false) => format!("Освободится {size}. Вернуть файлы будет нельзя."),
-        (Lang::En, true) => crate::i18n::here(format!(
-            "The files ({size}) go to the Recycle Bin. The space is free once you empty it."
-        )),
-        (Lang::Ru, true) => format!(
-            "Файлы ({size}) окажутся в\u{a0}корзине. Место освободится, когда вы её очистите."
-        ),
+    let mut text = if bin {
+        crate::i18n::here(Lf!(
+            "The files ({size}) go to the Recycle Bin. The space is free once you empty it.",
+            "Файлы ({size}) окажутся в\u{a0}корзине. Место освободится, когда вы её очистите.",
+        ))
+    } else {
+        Lf!(
+            "This frees {size}. The files can't be restored.",
+            "Освободится {size}. Вернуть файлы будет нельзя.",
+        )
     };
     if let Some(but) = against(p) {
         text.push(' ');
@@ -489,7 +463,7 @@ pub fn question_words(p: Picked, only: Option<&str>, bin: bool) -> [String; 2] {
 mod tests {
     use super::*;
     use crate::{
-        i18n::{TEST_LOCK, set_lang},
+        i18n::{Lang, TEST_LOCK, set_lang},
         views::list::sort::tests::torrent,
     };
 

@@ -20,7 +20,7 @@ use crate::{
         Indexer, IndexerError, Kind, PluginSearchPage, PluginsView, PythonState, SavedFilter,
         SavedTab, SearchResult, SearchSession, Source,
     },
-    i18n::L,
+    i18n::{L, Lf},
     model::{AppModel, Gate, ToastTone},
     views::{
         dialogs::{DialogFocus, Menus, Shown},
@@ -28,7 +28,7 @@ use crate::{
         list::viewport::{Lines, line_key},
         offers::Walk,
         popup::Popup,
-        rss::{l2, no_source, source_of},
+        rss::{no_source, source_of},
         search_filter as sf,
     },
 };
@@ -246,18 +246,17 @@ fn waiting_text(waiting: &[String], asked: u32) -> String {
         [] => return L("Searching\u{2026}", "Ищем\u{2026}").to_owned(),
         [a] => source_name(a).to_owned(),
         [a, b] => format!("{}, {}", source_name(a), source_name(b)),
-        [a, ..] => l2(
-            format!("{} and {} more", source_name(a), left - 1),
-            format!("{} и ещё {}", source_name(a), left - 1),
+        [a, ..] => Lf!(
+            "{first} and {left} more",
+            "{first} и ещё {left}",
+            first = source_name(a),
+            left = left - 1,
         ),
     };
     if done == 0 {
-        l2(format!("Asking {who}"), format!("Спрашиваем: {who}"))
+        Lf!("Asking {who}", "Спрашиваем: {who}")
     } else {
-        l2(
-            format!("{done} of {asked} answered, waiting for {who}"),
-            format!("Ответили {done} из {asked}, ждём: {who}"),
-        )
+        Lf!("{done} of {asked} answered, waiting for {who}", "Ответили {done} из {asked}, ждём: {who}")
     }
 }
 

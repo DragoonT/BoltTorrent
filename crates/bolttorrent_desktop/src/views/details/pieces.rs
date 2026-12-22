@@ -9,7 +9,7 @@ use gpui_kit::{
 
 use crate::{
     api::Haves,
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf, count},
     theme::Palette,
     views::tablo::meters::{self, BarStyle},
 };
@@ -69,18 +69,12 @@ pub fn piece_map(
                 .text_size(crate::theme::fs(12.))
                 .text_color(p.text_3)
                 .font_features(crate::theme::tnum())
-                .child(match lang() {
-                    Lang::En => format!("{n} of {all} pieces{peers}"),
-                    Lang::Ru => format!(
-                        "{n} из {all} {}{peers}",
-                        // "из" wants the genitive: из 1 куска, из 21 куска, из 333 кусков.
-                        if all % 10 == 1 && all % 100 != 11 {
-                            "куска"
-                        } else {
-                            "кусков"
-                        }
-                    ),
-                }),
+                .child(Lf!(
+                    "{n} of {pieces}{peers}",
+                    "{n} из {pieces}{peers}",
+                    // «из» wants the genitive: из 1 куска, из 21 куска, из 333 кусков.
+                    pieces = count(all.into(), ["piece", "pieces"], ["куска", "кусков", "кусков"]),
+                )),
         );
     }
     col.into_any_element()

@@ -54,7 +54,7 @@ use gpui_kit::{
 
 use crate::{
     api::{Kind, SessionStats, Snapshot, Source, StateName, Torrent},
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf, Lang, lang},
     keys,
     layout::{self, ClassicLayout, Column, PaneDock, Panel, Section},
     model::{AppModel, Gate, ToastTone},
@@ -215,10 +215,10 @@ pub(crate) fn queue_room(m: &AppModel, t: Option<&Torrent>) -> (bool, bool) {
 /// Help → About, as a toast.
 pub(crate) fn about(m: &mut AppModel, cx: &mut Context<AppModel>) {
     let name = m.adapter_name().unwrap_or_else(|| "VPN".to_owned());
-    let more = match lang() {
-        _ if !m.air_on() => String::new(),
-        Lang::En => format!(" · Air seeds only through {name}"),
-        Lang::Ru => format!(" · Эфир раздаёт только через {name}"),
+    let more = if m.air_on() {
+        Lf!(" · Air seeds only through {name}", " · Эфир раздаёт только через {name}")
+    } else {
+        String::new()
     };
     let text = format!("BoltTorrent {}{more}", bolttorrent_services::update::VERSION);
     let news = m.whats_new_action();

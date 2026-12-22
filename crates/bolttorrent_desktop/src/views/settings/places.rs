@@ -9,7 +9,8 @@ use std::{
 
 use gpui_kit::{AsyncApp, Context, WeakEntity};
 
-use super::{SettingsView, tr};
+use super::SettingsView;
+use crate::i18n::{L, Lf};
 
 /// How long an answer stands.
 const FRESH: Duration = Duration::from_secs(10);
@@ -74,9 +75,9 @@ impl SettingsView {
         );
         let drive = drive_name(folder);
         (!there).then(|| {
-            tr(
-                format!("{drive} isn't connected now. Connect it or choose another folder."),
-                format!("Диск {drive} сейчас не подключён. Подключите его или выберите другую папку"),
+            Lf!(
+                "{drive} isn't connected now. Connect it or choose another folder.",
+                "Диск {drive} сейчас не подключён. Подключите его или выберите другую папку",
             )
         })
     }
@@ -86,10 +87,10 @@ impl SettingsView {
         let asked = command.to_owned();
         let there = self.is_there(command, move |b| b.program_there(&asked), cx);
         (!there).then(|| {
-            tr(
-                "This program is not there any more. Choose it again.".to_owned(),
-                "Этой программы на месте нет. Выберите её заново".to_owned(),
-            )
+            L(
+                "This program is not there any more. Choose it again.",
+                "Этой программы на месте нет. Выберите её заново",
+            ).to_owned()
         })
     }
 }

@@ -6,10 +6,8 @@ use chrono::{Datelike as _, Timelike as _};
 use crate::{
     api::{ChartSpan, UploadDays},
     format::local,
-    i18n::{Lang, lang},
+    i18n::{L, Lf},
 };
-
-use super::l2;
 
 /// The bars of the long charts: 28 quarters of a day, or 30 days.
 pub(super) fn long_bars(d: &UploadDays, span: ChartSpan) -> Vec<u64> {
@@ -59,22 +57,17 @@ pub(super) fn long_caption(
     let since = d.since_unix.unwrap_or(now).max(added);
     let whole = since + secs <= now + 86_400;
     let over = if whole {
-        match (lang(), span) {
-            (Lang::En, ChartSpan::Week) => "in the last week".to_owned(),
-            (Lang::En, _) => "in the last month".to_owned(),
-            (Lang::Ru, ChartSpan::Week) => "за неделю".to_owned(),
-            (Lang::Ru, _) => "за месяц".to_owned(),
+        match span {
+            ChartSpan::Week => L("in the last week", "за неделю").to_owned(),
+            _ => L("in the last month", "за месяц").to_owned(),
         }
     } else {
         let date = local(since).date_naive();
         let day = format!("{}\u{a0}{}", date.day(), crate::format::month_short(date));
-        l2(format!("since {day}"), format!("с\u{a0}{day}"))
+        Lf!("since {day}", "с\u{a0}{day}")
     };
-    let most = most.map(|at| match lang() {
-        Lang::En => format!(", most on {at}"),
-        Lang::Ru => format!(", больше всего — {at}"),
-    });
-    let said = l2(format!("{total} {over}"), format!("{over} {total}"));
+    let most = most.map(|at| Lf!(", most on {at}", ", больше всего — {at}"));
+    let said = Lf!("{total} {over}", "{over} {total}");
     let mut first = said.chars();
     let said = match first.next() {
         Some(c) => c.to_uppercase().chain(first).collect::<String>(),
@@ -86,7 +79,7 @@ pub(super) fn long_caption(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::i18n::{TEST_LOCK, set_lang};
+    use crate::i18n::{Lang, TEST_LOCK, set_lang};
 
     /// 18 Dec 2026 is day 20805 since 1970, a Friday.
     const FRIDAY: u64 = 20_805;

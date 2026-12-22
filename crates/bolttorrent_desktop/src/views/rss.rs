@@ -18,7 +18,7 @@ use gpui_kit::{
 use crate::{
     api::{Call, DirLook, FeedOp, Kind, RssFeed, RssItem, RssOptions, RssRule, Source},
     format::local,
-    i18n::{L, Lang, lang},
+    i18n::{L, Lc, Lf},
     model::{AppModel, Gate, ToastAction, ToastTone},
     theme::{self, KeyStop as _, Palette},
     views::{
@@ -37,14 +37,6 @@ pub(crate) fn unix_now() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0)
-}
-
-/// The text in the current language, when both are made at run time.
-pub(crate) fn l2(en: String, ru: String) -> String {
-    match lang() {
-        Lang::En => en,
-        Lang::Ru => ru,
-    }
 }
 
 /// Whether `link` starts with `scheme`, in any case.
@@ -133,30 +125,15 @@ pub(crate) fn no_source() -> &'static str {
 /// "7 Dec 2026, 12:50" / "7 дек. 2026 г., 12:50": the `title` of a date cell
 /// (`toLocaleString` with `dateStyle: medium, timeStyle: short`).
 pub(crate) fn full_date(unix: u64) -> String {
-    const EN: [&str; 12] = [
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sept", "Oct", "Nov", "Dec",
-    ];
-    const RU: [&str; 12] = [
-        "янв.",
-        "февр.",
-        "мар.",
-        "апр.",
-        "мая",
-        "июн.",
-        "июл.",
-        "авг.",
-        "сент.",
-        "окт.",
-        "нояб.",
-        "дек.",
-    ];
     let d = local(unix);
-    let (day, m, y) = (d.day(), d.month0() as usize, d.year());
+    let month = [
+        Lc(crate::format::SHORT_MONTH, "Jan", "янв."), Lc(crate::format::SHORT_MONTH, "Feb", "февр."), Lc(crate::format::SHORT_MONTH, "Mar", "мар."), Lc(crate::format::SHORT_MONTH, "Apr", "апр."), Lc(crate::format::SHORT_MONTH, "May", "мая"), Lc(crate::format::SHORT_MONTH, "Jun", "июн."),
+        Lc(crate::format::SHORT_MONTH, "Jul", "июл."), Lc(crate::format::SHORT_MONTH, "Aug", "авг."), Lc(crate::format::SHORT_MONTH, "Sept", "сент."), Lc(crate::format::SHORT_MONTH, "Oct", "окт."), Lc(crate::format::SHORT_MONTH, "Nov", "нояб."), Lc(crate::format::SHORT_MONTH, "Dec", "дек."),
+    ][d.month0() as usize];
+    let (day, year) = (d.day(), d.year());
     let (h, min) = (d.hour(), d.minute());
-    match lang() {
-        Lang::En => format!("{day} {} {y}, {h:02}:{min:02}", EN[m]),
-        Lang::Ru => format!("{day} {} {y} г., {h:02}:{min:02}", RU[m]),
-    }
+    // translators: A date with its time. A language may put its parts in another order.
+    Lf!("{day} {month} {year}, {h:02}:{min:02}", "{day} {month} {year} г., {h:02}:{min:02}")
 }
 
 /// `.ibtn`: a square button with a glyph and a tooltip (`size` 30, or 28 in a feed's row).
@@ -408,14 +385,11 @@ pub fn expr_error(p: &str, use_regex: bool) -> Option<String> {
         None => err.root_cause().to_string(),
     };
     Some(if use_regex {
-        l2(
-            format!("This regular expression has an error: {why}."),
-            format!("В регулярном выражении ошибка: {why}."),
-        )
+        Lf!("This regular expression has an error: {why}.", "В регулярном выражении ошибка: {why}.")
     } else {
-        l2(
-            format!("This /regex/ has an error: {why}. Fix it or use plain words."),
-            format!("В этом /выражении/ ошибка: {why}. Исправьте его или напишите просто слова."),
+        Lf!(
+            "This /regex/ has an error: {why}. Fix it or use plain words.",
+            "В этом /выражении/ ошибка: {why}. Исправьте его или напишите просто слова.",
         )
     })
 }
@@ -449,10 +423,7 @@ fn feeds_note(r: &RssRule, feeds: &[RssFeed]) -> Option<&'static str> {
 
 /// A copy of a rule under a new name and id, for "Clone rule".
 pub fn clone_rule(r: &RssRule, taken: &[RssRule]) -> RssRule {
-    let base = match lang() {
-        Lang::En => format!("{} (copy)", r.name.trim()),
-        Lang::Ru => format!("{} (копия)", r.name.trim()),
-    };
+    let base = Lf!("{r} (copy)", "{r} (копия)", r = r.name.trim());
     let mut name = base.clone();
     let mut n = 2;
     while taken.iter().any(|x| x.name == name) {
@@ -895,9 +866,9 @@ impl RssView {
         };
         self.model.update(cx, |m, cx| {
             m.toast(
-                l2(
-                    format!("Folder \u{201c}{name}\u{201d} removed; its feeds moved up"),
-                    format!("Папка «{name}» убрана, её ленты поднялись выше"),
+                Lf!(
+                    "Folder \u{201c}{name}\u{201d} removed; its feeds moved up",
+                    "Папка «{name}» убрана, её ленты поднялись выше",
                 ),
                 ToastTone::Info,
                 Some(UNDO_FOR),
@@ -1228,10 +1199,7 @@ impl RssView {
         };
         f.enabled = enabled;
         let name = f.name.clone();
-        let what = l2(
-            format!("Couldn't change \u{201c}{name}\u{201d}"),
-            format!("Не удалось изменить «{name}»"),
-        );
+        let what = Lf!("Couldn't change \u{201c}{name}\u{201d}", "Не удалось изменить «{name}»");
         let call = self
             .model
             .read(cx)
@@ -1250,10 +1218,7 @@ impl RssView {
 
     fn remove(&mut self, id: String, name: String, cx: &mut Context<Self>) {
         self.confirm = None;
-        let what = l2(
-            format!("Couldn't remove \u{201c}{name}\u{201d}"),
-            format!("Не удалось удалить «{name}»"),
-        );
+        let what = Lf!("Couldn't remove \u{201c}{name}\u{201d}", "Не удалось удалить «{name}»");
         let call = self.model.read(cx).backend().rss_remove_feed(&id);
         self.run(what, call, cx, move |this, ok, cx| {
             if ok.is_none() {
@@ -1263,10 +1228,7 @@ impl RssView {
                 this.feed = None;
             }
             this.toast(
-                l2(
-                    format!("Feed \u{201c}{name}\u{201d} removed"),
-                    format!("Лента «{name}» удалена"),
-                ),
+                Lf!("Feed \u{201c}{name}\u{201d} removed", "Лента «{name}» удалена"),
                 cx,
             );
         });
@@ -1660,6 +1622,7 @@ fn seg_btn(id: &'static str, label: &str, on: bool, p: &Palette) -> Stateful<Div
 
 #[cfg(test)]
 mod tests {
+    use crate::i18n::Lang;
     use super::*;
 
     fn rule(name: &str, must: &str, not: &str) -> RssRule {

@@ -22,7 +22,7 @@ use gpui_kit::{
 use crate::{
     api::{EngineEvent, Kind, LogLevel, LogLine},
     format::{clock, day},
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf},
     model::{AppModel, SettingsSection, ToastAction, ToastTone},
     present::{EventTone, event_icon, event_text, event_tone},
     theme::{self, Palette, glyph},
@@ -577,10 +577,7 @@ impl LogsView {
             .text_color(p.text_2)
             .font_features(theme::tnum());
         let rest = (more > 0).then(|| {
-            div().text_color(p.text_3).child(match lang() {
-                Lang::En => format!("and {more} more"),
-                Lang::Ru => format!("и ещё {more}"),
-            })
+            div().text_color(p.text_3).child(Lf!("and {more} more", "и ещё {more}"))
         });
         if !several {
             let times = entry.events.iter().take(MOST).map(|e| div().child(clock(e.at_unix, false)));
@@ -974,10 +971,7 @@ impl Render for LogsView {
         };
         if skip > 0 && !self.events {
             let more = skip.min(LOG_PAGE);
-            let label = match lang() {
-                Lang::En => format!("Show {more} earlier · {skip} hidden"),
-                Lang::Ru => format!("Показать ещё {more} · скрыто {skip}"),
-            };
+            let label = Lf!("Show {more} earlier · {skip} hidden", "Показать ещё {more} · скрыто {skip}");
             rows = rows.child(div().flex().justify_center().py(px(4.)).child(
                 btn("logs-earlier", Btn::Ghost, Size::Sm, None, label, false, &p).on_click(
                     cx.listener(|this, _, _, cx| {
@@ -1198,10 +1192,10 @@ impl Render for LogsView {
             ["entry", "entries"],
             ["запись", "записи", "записей"],
         );
-        let sum: SharedString = match lang() {
-            _ if n == total => all,
-            Lang::En => format!("{n} of {all}"),
-            Lang::Ru => format!("{n} из {total}"),
+        let sum: SharedString = if n == total {
+            all
+        } else {
+            Lf!("{n} of {entries}", "{n} из {total}", entries = all)
         }
         .into();
         let mut footer = vec![

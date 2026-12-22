@@ -17,7 +17,7 @@ use crate::{
         RemoteTorrent, RemoteTracker,
     },
     format::{bytes, duration, eta, percent, ratio, speed, when},
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf},
     motion,
     prefs::Look,
     theme::{self, KeyStop as _, Palette},
@@ -312,19 +312,13 @@ impl RemoteScreen {
         let lk = words::look(t, p);
         let moment = |at: Option<i64>| at.and_then(|t| u64::try_from(t).ok()).filter(|t| *t > 0).map(|t| when(t, now));
         let limit = |v: u64| if v > 0 { speed(v) } else { L("no limit", "без предела").to_owned() };
-        let of = |a: u64, b: u64| match lang() {
-            Lang::En => format!("{a} of {b}"),
-            Lang::Ru => format!("{a} из {b}"),
-        };
+        let of = |a: u64, b: u64| Lf!("{a} of {b}", "{a} из {b}");
         let mut left: Vec<(&'static str, String)> = vec![
             (L("Status", "Статус"), lk.word.to_owned()),
             (L("Done", "Готово"), {
                 let share = percent(t.progress);
                 if t.left > 0 {
-                    match lang() {
-                        Lang::En => format!("{share}, {} left", bytes(t.left)),
-                        Lang::Ru => format!("{share}, осталось {}", bytes(t.left)),
-                    }
+                    Lf!("{share}, {size} left", "{share}, осталось {size}", size = bytes(t.left))
                 } else {
                     share
                 }
@@ -643,10 +637,13 @@ impl RemoteScreen {
                 })
         };
         for (i, x) in list[shown.range.clone()].iter().enumerate() {
-            let hint = match lang() {
-                Lang::En => format!("Received from it {}, sent {} · {}", bytes(x.downloaded), bytes(x.uploaded), x.flags),
-                Lang::Ru => format!("Скачано у него {}, отдано {} · {}", bytes(x.downloaded), bytes(x.uploaded), x.flags),
-            };
+            let hint = Lf!(
+                "Received from it {size}, sent {size2} · {flags}",
+                "Скачано у него {size}, отдано {size2} · {flags}",
+                size = bytes(x.downloaded),
+                size2 = bytes(x.uploaded),
+                flags = x.flags,
+            );
             rows = rows.child(
                 div()
                     .id(SharedString::from(format!("rq-peer-{}", shown.range.start + i)))

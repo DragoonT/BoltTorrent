@@ -13,14 +13,14 @@ use gpui_kit::{
 use gpui_kit::component::input::InputState;
 
 use super::{
-    Inputs, RssView, ed_field, episode_error, expr_error, feeds_note, ibtn, l2,
+    Inputs, RssView, ed_field, episode_error, expr_error, feeds_note, ibtn,
     rules::{Series, starts_at},
     seg_btn, text_box, text_scale, unix_now,
 };
 use crate::{
     api::{Category, ContentLayout, RssRule},
     format::ago,
-    i18n::L,
+    i18n::{L, Lf},
     theme::{self, KeyStop as _, Palette, glyph},
     views::dialogs::{
         Btn, Size, btn, check, field_err,
@@ -583,12 +583,12 @@ impl RssView {
             .when(remembers, |d| {
                 let last = rule.last_match.map(|t| ago(t, unix_now()));
                 let said = match (&last, taken) {
-                    (Some(t), 0) => l2(format!("It took one {t}."), format!("Последний раз взяло {t}.")),
-                    (Some(t), n) => l2(
-                        format!("It remembers {n} episodes, the last from {t}."),
-                        format!("Помнит серий: {n}, последняя {t}."),
+                    (Some(t), 0) => Lf!("It took one {t}.", "Последний раз взяло {t}."),
+                    (Some(t), n) => Lf!(
+                        "It remembers {n} episodes, the last from {t}.",
+                        "Помнит серий: {n}, последняя {t}.",
                     ),
-                    (None, n) => l2(format!("It remembers {n} episodes."), format!("Помнит серий: {n}.")),
+                    (None, n) => Lf!("It remembers {n} episodes.", "Помнит серий: {n}."),
                 };
                 d.child(
                     div()

@@ -24,7 +24,7 @@ use gpui_kit::{
 use crate::{
     api::{Kind, Source},
     format::bytes,
-    i18n::{L, Lang, count, lang},
+    i18n::{L, Lf, count},
     model::{AppModel, ToastTone, source_of},
     motion,
     prefs::Look,
@@ -137,10 +137,10 @@ impl FileDrag {
             let name = Path::new(&path)
                 .file_name()
                 .map_or_else(|| path.clone(), |n| n.to_string_lossy().into_owned());
-            let text = match lang() {
-                Lang::En => format!("A torrent is made of one file or folder: took “{name}”"),
-                Lang::Ru => format!("Торрент делается из одного файла или папки: взяли «{name}»"),
-            };
+            let text = Lf!(
+                "A torrent is made of one file or folder: took “{name}”",
+                "Торрент делается из одного файла или папки: взяли «{name}»",
+            );
             m.toast(text, ToastTone::Info, None, None, cx);
         }
         m.open_create_from(path, cx);
@@ -323,10 +323,9 @@ fn download_half(
 fn folder_note(model: &Entity<AppModel>, cx: &mut App) -> Option<(&'static str, String)> {
     let folder = hints::download_folder(model.read(cx))?;
     let free = model.update(cx, |m, cx| m.free_space_of(&folder, cx));
-    let room = match (free, lang()) {
-        (None, _) => String::new(),
-        (Some(b), Lang::En) => format!(" · {} free", bytes(b)),
-        (Some(b), Lang::Ru) => format!(" · свободно {}", bytes(b)),
+    let room = match free {
+        None => String::new(),
+        Some(b) => Lf!(" · {size} free", " · свободно {size}", size = bytes(b)),
     };
     Some(("folder", format!("{folder}{room}")))
 }
@@ -395,31 +394,23 @@ fn whole(
 }
 
 fn seed_half(drag: &FileDrag, on: bool, vpn: &str, p: &Palette) -> AnyElement {
-    let text = match (drag, lang()) {
-        (FileDrag::Torrents(list), Lang::En) if list.len() > 1 => {
-            format!("Through {vpn}. We'll ask which folder the files of each are in")
-        }
-        (FileDrag::Torrents(list), Lang::Ru) if list.len() > 1 => {
-            format!("Через {vpn}. О каждом спросим, в какой папке лежат его файлы")
-        }
-        (FileDrag::Torrents(_), Lang::En) => {
-            format!("Through {vpn}. We'll ask which folder this torrent's files are in")
-        }
-        (FileDrag::Torrents(_), Lang::Ru) => {
-            format!("Через {vpn}. Спросим, в какой папке лежат файлы этого торрента")
-        }
-        (FileDrag::Folder { .. }, Lang::En) => {
-            format!("We'll make a .torrent of this folder and seed it through {vpn}")
-        }
-        (FileDrag::Folder { .. }, Lang::Ru) => {
-            format!("Сделаем .torrent из этой папки и раздадим через {vpn}")
-        }
-        (FileDrag::File { .. }, Lang::En) => {
-            format!("We'll make a .torrent of this file and seed it through {vpn}")
-        }
-        (FileDrag::File { .. }, Lang::Ru) => {
-            format!("Сделаем .torrent из этого файла и раздадим через {vpn}")
-        }
+    let text = match drag {
+        FileDrag::Torrents(list) if list.len() > 1 => Lf!(
+            "Through {vpn}. We'll ask which folder the files of each are in",
+            "Через {vpn}. О каждом спросим, в какой папке лежат его файлы",
+        ),
+        FileDrag::Torrents(_) => Lf!(
+            "Through {vpn}. We'll ask which folder this torrent's files are in",
+            "Через {vpn}. Спросим, в какой папке лежат файлы этого торрента",
+        ),
+        FileDrag::Folder { .. } => Lf!(
+            "We'll make a .torrent of this folder and seed it through {vpn}",
+            "Сделаем .torrent из этой папки и раздадим через {vpn}",
+        ),
+        FileDrag::File { .. } => Lf!(
+            "We'll make a .torrent of this file and seed it through {vpn}",
+            "Сделаем .torrent из этого файла и раздадим через {vpn}",
+        ),
     };
     half(
         "drop-right",

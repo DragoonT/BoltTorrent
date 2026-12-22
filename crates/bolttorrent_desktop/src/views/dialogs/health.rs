@@ -19,7 +19,7 @@ use crate::{
         Act, Check, Day, Health, Hour, Input, Level, Line, Row, Run, Sign, State, Verdict,
         hour_tip, line_time,
     },
-    i18n::{L, Lang, lang, plural},
+    i18n::{L, Lf, plural},
     model::{AppModel, SettingsSection},
     theme::{self, Palette},
     trouble,
@@ -137,12 +137,10 @@ impl HealthView {
             Act::RemoveTracker { hashes, all, .. } => (
                 Btn::Ghost,
                 "trash",
-                match (hashes.len(), *all, lang()) {
-                    (1, true, _) => L("Remove it", "Убрать").to_owned(),
-                    (n, true, Lang::En) => format!("Remove from all {n}"),
-                    (n, true, Lang::Ru) => format!("Убрать у всех {n}"),
-                    (n, false, Lang::En) => format!("Remove from {n}"),
-                    (n, false, Lang::Ru) => format!("Убрать у {n}"),
+                match (hashes.len(), *all) {
+                    (1, true) => L("Remove it", "Убрать").to_owned(),
+                    (n, true) => Lf!("Remove from all {n}", "Убрать у всех {n}"),
+                    (n, false) => Lf!("Remove from {n}", "Убрать у {n}"),
                 },
             ),
             Act::AskAgain(_) => (

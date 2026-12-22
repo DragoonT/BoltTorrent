@@ -3,20 +3,13 @@ use std::{collections::HashMap, rc::Rc};
 use super::*;
 use crate::{
     api::{CheckPhase, CheckRow, Hits, Kind, Origins},
-    i18n::{TEST_LOCK, set_lang},
+    i18n::{Lang, TEST_LOCK, set_lang},
     theme::Palette,
     views::{classic, details, list::sort},
 };
 use sort::tests::torrent;
 
 const LANGS: [Lang; 2] = [Lang::En, Lang::Ru];
-
-/// The languages above are all there are: one more does not compile until it is among them.
-fn known(l: Lang) {
-    match l {
-        Lang::En | Lang::Ru => {}
-    }
-}
 
 fn finished(state: StateName, reason: PauseReason) -> Torrent {
     let mut t = torrent("a", Kind::Intake, state);
@@ -109,7 +102,6 @@ fn every_state_and_every_cause_has_words_of_its_own() {
         ]
     };
     for l in LANGS {
-        known(l);
         set_lang(l);
         let filters = [
             classic::Status::Completed.label().to_lowercase(),

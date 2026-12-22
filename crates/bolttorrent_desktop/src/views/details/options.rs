@@ -17,13 +17,13 @@ use gpui_kit::{
 use crate::{
     api::{Kind, LimitChoice, StateName, TmmChange, Torrent},
     format::bytes,
-    i18n::L,
+    i18n::{L, Lf},
     theme::{self, KeyStop as _, Palette, glyph},
     views::speed_menu,
 };
 
 use super::{
-    DetailsView, OnPick, Popup, l2,
+    DetailsView, OnPick, Popup,
     panel::{label_w, rows, sec, text_scale},
     share::Which,
     ui::{self, Variant, button},
@@ -487,10 +487,7 @@ impl DetailsView {
                 .flex_col()
                 .gap(px(8.))
                 .child(small(
-                    &l2(
-                        format!("The files will move to {to} ({size})."),
-                        format!("Файлы переедут в {to} ({size})."),
-                    ),
+                    &Lf!("The files will move to {to} ({size}).", "Файлы переедут в {to} ({size})."),
                     p,
                 )
                 .text_color(p.text))
@@ -727,16 +724,17 @@ impl DetailsView {
                 c.rules.down_limit_kib.filter(|_| t.down_limit_kib.is_none()),
                 c.rules.up_limit_kib.filter(|_| t.up_limit_kib.is_none()),
             )?;
-            Some(l2(
-                format!("While a box is empty, the category “{}” limits it: {own}.", c.name),
-                format!("Пока поле пустое, действует предел категории «{}»: {own}.", c.name),
+            Some(Lf!(
+                "While a box is empty, the category “{name}” limits it: {own}.",
+                "Пока поле пустое, действует предел категории «{name}»: {own}.",
+                name = c.name,
             ))
         });
         let (up, down) = s.limits_now();
-        let of_all = arrows(down, up).map(|x| {
-            l2(
-                format!("All torrents together are limited too: {x}."),
-                format!("Общий предел на все раздачи тоже действует: {x}."),
+        let of_all = arrows(down, up).map(|limits| {
+            Lf!(
+                "All torrents together are limited too: {limits}.",
+                "Общий предел на все раздачи тоже действует: {limits}.",
             )
         });
         let said: Vec<String> = [of_category, of_all].into_iter().flatten().collect();
@@ -893,10 +891,7 @@ impl DetailsView {
         if let Some(to) = &t.final_folder {
             // Kept in the folder for incomplete downloads until it is complete.
             col = col.child(small(
-                &l2(
-                    format!("When it is complete, it moves to {to}"),
-                    format!("Когда загрузится, переедет в {to}"),
-                ),
+                &Lf!("When it is complete, it moves to {to}", "Когда загрузится, переедет в {to}"),
                 p,
             ));
         }

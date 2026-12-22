@@ -40,7 +40,7 @@ use bolttorrent_core::DailyArchive;
 use crate::{
     api::DayTotal,
     format::{self, parse_ymd},
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf},
     model::{AppModel, Gate, ToastTone},
     motion,
     prefs::Flow,
@@ -344,10 +344,7 @@ impl StatsView {
                 .await;
             model.update(cx, |m, cx| match written {
                 Ok(()) => {
-                    let text = match lang() {
-                        Lang::En => format!("Saved: {shown}"),
-                        Lang::Ru => format!("Сохранено: {shown}"),
-                    };
+                    let text = Lf!("Saved: {shown}", "Сохранено: {shown}");
                     m.toast(text, ToastTone::Ok, None, None, cx);
                 }
                 Err(e) => m.failed(what, &e.into(), cx),
@@ -1184,6 +1181,7 @@ fn intro(skin: &Skin, model: &Entity<AppModel>, docked: bool) -> Div {
 
 #[cfg(test)]
 mod tests {
+    use crate::i18n::Lang;
     use super::*;
 
     fn date(s: &str) -> NaiveDate {

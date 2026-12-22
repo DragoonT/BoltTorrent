@@ -20,7 +20,9 @@
 //! while a view drawn over the window cannot be opened so. Menus need nothing: `the_menus_fit`
 //! presses whatever opens one.
 //!
-//! **A new language** goes into `Lang::ALL` (`i18n.rs`).
+//! **The languages** are English and Russian; `BT_FIT_LANG=hu` in the environment (or `all`) looks at
+//! those of `languages/` too (`i18n::checked`). CI does that in a job of its own. A translation that
+//! does not fit is told like any other text, with its English words.
 //!
 //! **A failure** tells the scene (`tools\gpui-shots.ps1 -Extra @{ x = '<scene>' }` takes its
 //! picture), the language, the size of the window and of its text, the text with its place, and
@@ -595,7 +597,8 @@ fn shared(scenes: &[Scene], at_once: usize) -> Vec<(Lang, Vec<usize>)> {
         bases.entry(s.base()).or_default().push(n);
     }
     let some = bases.values().flat_map(|all| all.chunks(at_once));
-    some.flat_map(|some| Lang::ALL.map(|l| (l, some.to_vec()))).collect()
+    let langs = crate::i18n::checked();
+    some.flat_map(|some| langs.iter().map(|l| (*l, some.to_vec())).collect::<Vec<_>>()).collect()
 }
 
 /// Every scene in every language and size.
@@ -690,7 +693,7 @@ fn every_text_fits() {
 
 /// What each frame of a scene shows, for one who looks into a failure.
 fn tell(scene: &Scene) {
-    for lang in Lang::ALL {
+    for lang in crate::i18n::checked() {
         let mut g = Glass::new(scene, lang, Arc::new(Letters::new()));
         g.show(scene);
         for size in Pane::of(scene).sizes() {

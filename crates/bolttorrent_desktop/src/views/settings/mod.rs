@@ -85,7 +85,7 @@ use crate::{
     api::{
         AdapterInfo, AppSettings, Associations, EngineOptions, EngineSettings, Indexer, Snapshot,
     },
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf, Lang, lang},
     model::{AppModel, Lane, Saving, SettingsSection, ToastAction, ToastTone},
     motion,
     prefs::Look,
@@ -1186,10 +1186,7 @@ impl SettingsView {
                         });
                     }),
                 };
-                let text = tr(
-                    format!("Reset to default: {}", b.done),
-                    format!("Возвращено как было: {}", b.done),
-                );
+                let text = Lf!("Reset to default: {done}", "Возвращено как было: {done}", done = b.done);
                 this.model.update(cx, |m, cx| {
                     m.toast(text, ToastTone::Ok, Some(8), Some(undo), cx);
                 });
@@ -1202,10 +1199,7 @@ impl SettingsView {
         let Some(b) = self.bulk.take() else { return };
         let n = b.done;
         let undos = b.undos;
-        let name = tr(
-            format!("Reset to default: {n}"),
-            format!("Возвращено как было: {n}"),
-        );
+        let name = Lf!("Reset to default: {n}", "Возвращено как было: {n}");
         self.show_saved(
             Some(name.into()),
             true,
@@ -1458,8 +1452,8 @@ impl SettingsView {
         }
         let Some((title, why)) = told else { return };
         let text = match title {
-            Some(t) => tr(format!("Not saved: {t}. {why}"), format!("Не сохранено: {t}. {why}")),
-            None => tr(format!("Not saved. {why}"), format!("Не сохранено. {why}")),
+            Some(t) => Lf!("Not saved: {t}. {why}", "Не сохранено: {t}. {why}"),
+            None => Lf!("Not saved. {why}", "Не сохранено. {why}"),
         };
         self.model
             .update(cx, |m, cx| m.toast(text, ToastTone::Error, None, None, cx));
@@ -2152,7 +2146,7 @@ impl SettingsView {
     /// Puts `text` on the clipboard and says so.
     pub(super) fn copy(&mut self, text: &str, cx: &mut Context<Self>) {
         cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text.to_owned()));
-        let said = tr(format!("Copied: {text}"), format!("Скопировано: {text}"));
+        let said = Lf!("Copied: {text}", "Скопировано: {text}");
         self.toast_info(&said, cx);
     }
 
@@ -3527,14 +3521,13 @@ impl Render for SettingsView {
             let desc = if n == 0 {
                 L("Everything is as installed", "Всё как после установки").to_owned()
             } else {
-                tr(
-                    format!(
-                        "{n} {} not as installed",
-                        if n == 1 { "setting" } else { "settings" }
-                    ),
-                    format!(
-                        "{n} {} не как после установки",
-                        plural_ru(n, "настройка", "настройки", "настроек")
+                Lf!(
+                    "{settings} not as installed",
+                    "{settings} не как после установки",
+                    settings = crate::i18n::count(
+                        n as u64,
+                        ["setting", "settings"],
+                        ["настройка", "настройки", "настроек"],
                     ),
                 )
             };
@@ -3614,18 +3607,6 @@ impl Render for SettingsView {
             window,
             cx,
         )
-    }
-}
-
-/// The Russian form of a count: 1 настройка, 2 настройки, 5 настроек.
-fn plural_ru(n: usize, one: &'static str, few: &'static str, many: &'static str) -> &'static str {
-    let (a, b) = (n % 10, n % 100);
-    if a == 1 && b != 11 {
-        one
-    } else if (2..=4).contains(&a) && !(12..=14).contains(&b) {
-        few
-    } else {
-        many
     }
 }
 
@@ -3730,16 +3711,11 @@ fn number_value(key: Key, s: &EngineSettings, app: &AppSettings) -> Option<u32> 
 
 /// The range of a number box and what to say outside it.
 fn number_spec(key: Key) -> (u32, u32, String) {
-    let whole = |max: u32| match lang() {
-        Lang::En => format!(
-            "Enter a whole number from 1 to {}, or leave it empty for no limit.",
-            fmt_num(max as u64)
-        ),
-        Lang::Ru => format!(
-            "Целое число от 1 до {}. Пусто: без предела",
-            fmt_num(max as u64)
-        ),
-    };
+    let whole = |max: u32| Lf!(
+        "Enter a whole number from 1 to {max}, or leave it empty for no limit.",
+        "Целое число от 1 до {max}. Пусто: без предела",
+        max = fmt_num(max as u64),
+    );
     match key {
         Key::DiskGuardMinGb => (
             1,
@@ -3766,16 +3742,11 @@ fn number_spec(key: Key) -> (u32, u32, String) {
         Key::SeedTime => (
             1,
             525_600,
-            match lang() {
-                Lang::En => format!(
-                    "Enter whole minutes from 1 to {} (a year), or leave it empty.",
-                    fmt_num(525_600)
-                ),
-                Lang::Ru => format!(
-                    "Целое число минут от 1 до {} (год), или пусто.",
-                    fmt_num(525_600)
-                ),
-            },
+            Lf!(
+                "Enter whole minutes from 1 to {max} (a year), or leave it empty.",
+                "Целое число минут от 1 до {max} (год), или пусто.",
+                max = fmt_num(525_600),
+            ),
         ),
         _ => (
             16,
@@ -3794,11 +3765,9 @@ fn number_spec(key: Key) -> (u32, u32, String) {
 pub(super) fn comes_to(n: u32, secs: u64) -> Option<String> {
     let all = u64::from(n) * secs;
     let much = crate::format::duration(all);
-    (all >= secs * 60 * 2 || (secs == 1 && all >= 120)).then(|| match (lang(), secs) {
-        (Lang::En, 1) => format!("{n} s is {much}"),
-        (Lang::En, _) => format!("{n} min is {much}"),
-        (Lang::Ru, 1) => format!("{n}\u{a0}с это {much}"),
-        (Lang::Ru, _) => format!("{n}\u{a0}мин это {much}"),
+    (all >= secs * 60 * 2 || (secs == 1 && all >= 120)).then(|| match secs {
+        1 => Lf!("{n} s is {much}", "{n}\u{a0}с это {much}"),
+        _ => Lf!("{n} min is {much}", "{n}\u{a0}мин это {much}"),
     })
 }
 
@@ -3821,29 +3790,7 @@ fn number_check(key: Key, t: &str) -> Result<Option<u32>, String> {
     }
 }
 
-fn fmt_num(n: u64) -> String {
-    let digits = n.to_string();
-    let sep = match lang() {
-        Lang::En => ",",
-        Lang::Ru => "\u{a0}",
-    };
-    let mut out = String::new();
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push_str(sep);
-        }
-        out.push(c);
-    }
-    out
-}
-
-/// The text in the current language, both already made.
-fn tr(en: String, ru: String) -> String {
-    match lang() {
-        Lang::En => en,
-        Lang::Ru => ru,
-    }
-}
+use crate::format::grouped as fmt_num;
 
 /// A time of day, "H:MM" or "HH:MM" (00:00–23:59), as "HH:MM".
 fn parse_hhmm(t: &str) -> Option<String> {
@@ -3881,9 +3828,9 @@ fn dht_nodes(text: &str) -> Result<Vec<String>, String> {
         .iter()
         .find(|n| bolttorrent_core::behaviour::check_node(n).is_err())
     {
-        Some(bad) => Err(tr(
-            format!("“{bad}” is not host:port, such as router.bittorrent.com:6881."),
-            format!("«{bad}» не похоже на хост:порт. Пример: router.bittorrent.com:6881"),
+        Some(bad) => Err(Lf!(
+            "“{bad}” is not host:port, such as router.bittorrent.com:6881.",
+            "«{bad}» не похоже на хост:порт. Пример: router.bittorrent.com:6881",
         )),
         None => Ok(nodes),
     }

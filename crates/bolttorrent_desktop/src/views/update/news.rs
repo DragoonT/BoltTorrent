@@ -17,7 +17,7 @@ use gpui_kit::{
 
 use crate::{
     api::{Call, News, Picture, UpdateView},
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf, Lang, lang},
     model::AppModel,
     theme::{self, KeyStop as _},
     views::dialogs::{
@@ -209,10 +209,9 @@ impl Render for NewsView {
         let date = first.and_then(|v| page::day(&v.date));
         // The cover says it in English; here it is in the language of the window.
         let about = first.map(|v| v.tagline.clone()).filter(|t| !t.is_empty());
-        let yours = match (news, lang()) {
-            (NewsOf::Update, Lang::En) => format!("you have {current}"),
-            (NewsOf::Update, Lang::Ru) => format!("у\u{a0}вас {current}"),
-            (NewsOf::Current, _) => L("the version you have now", "эта версия у\u{a0}вас сейчас").into(),
+        let yours = match news {
+            NewsOf::Update => Lf!("you have {current}", "у\u{a0}вас {current}"),
+            NewsOf::Current => L("the version you have now", "эта версия у\u{a0}вас сейчас").into(),
         };
         let sub = about.into_iter().chain(date).chain([yours]).collect::<Vec<_>>().join(" · ");
 

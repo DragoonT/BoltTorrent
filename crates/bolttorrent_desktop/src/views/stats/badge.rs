@@ -14,7 +14,7 @@ use gpui_kit::{
 
 use crate::{
     api::{Award, AwardState},
-    i18n::{L, Lang, count, lang},
+    i18n::{L, Lf, count},
     model::AppModel,
     theme,
     views::{
@@ -233,10 +233,7 @@ impl Page<'_> {
         let a = self.list.iter().find(|s| copy::hidden(s))?.award;
         let place = Place::Shelf(a);
         let left = count(n as u64, ["secret", "secrets"], ["секрет", "секрета", "секретов"]);
-        let text = match lang() {
-            Lang::En => format!("{left} to find"),
-            Lang::Ru => format!("Ещё {left}"),
-        };
+        let text = Lf!("{left} to find", "Ещё {left}");
         let hint = L(
             "Each has a hint in the gallery",
             "В окне наград у каждой есть подсказка",
@@ -328,11 +325,10 @@ pub(super) fn card(page: &Page, skin: &Skin, cx: &gpui_kit::App) -> Div {
         .child(L("All awards →", "Все награды →"))
         .on_click(page.opens(None));
     let earned = page.list.iter().filter(|s| s.earned()).count();
-    let of = match (lang(), page.list.len()) {
+    let of = match page.list.len() {
         // The list is on its way.
-        (_, 0) => None,
-        (Lang::En, all) => Some(format!("{earned} of {all}")),
-        (Lang::Ru, all) => Some(format!("{earned} из {all}")),
+        0 => None,
+        all => Some(Lf!("{earned} of {all}", "{earned} из {all}")),
     };
     let head = skin.head(L("Awards", "Награды"), of, Some(div().child(all)));
 

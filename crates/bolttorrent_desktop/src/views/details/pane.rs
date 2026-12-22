@@ -17,8 +17,8 @@ use gpui_kit::{
 
 use crate::{
     api::{ChartSpan, Kind, PeerDetail, StateName, Torrent},
-    format::{ago, bytes, day, duration, local, speed},
-    i18n::{L, Lang, lang},
+    format::{ago, bytes, day, decimal, duration, local, percent_sign, speed},
+    i18n::{L, Lf},
     model::{DetailsTab, PaneTab},
     model_chart::{ChartAt, span_short},
     present::copies,
@@ -32,7 +32,6 @@ use crate::{
 use super::{
     DetailsView,
     facts::{self, Fact},
-    l2,
     peers::{PeerSort, sorted},
     ui,
 };
@@ -109,10 +108,7 @@ fn poll_tab(t: PaneTab) -> DetailsTab {
 fn two(v: f64) -> String {
     // Hundredths of a thousand say nothing, and the column has no room for them.
     let s = format!("{v:.*}", if v < 1000. { 2 } else { 0 });
-    match lang() {
-        Lang::Ru => s.replace('.', ","),
-        Lang::En => s,
-    }
+    decimal(s)
 }
 
 /// One decimal and a percent sign: "9.4%" / "9,4 %".
@@ -123,10 +119,7 @@ fn pct(f: f64) -> String {
     } else {
         format!("{p:.1}")
     };
-    match lang() {
-        Lang::Ru => format!("{} %", s.replace('.', ",")),
-        Lang::En => format!("{s}%"),
-    }
+    format!("{}{}", decimal(s), percent_sign())
 }
 
 /// How many copies of the torrent the connected swarm holds, counting ours (qBittorrent's
@@ -509,7 +502,7 @@ impl DetailsView {
         let avail_bar = cell_bar(have, green, track, reach * 0.9).into_any_element();
 
         // The facts, in groups (`facts`).
-        let of = |a: String, b: String| l2(format!("{a} of {b}"), format!("{a} из {b}"));
+        let of = |a: String, b: String| Lf!("{a} of {b}", "{a} из {b}");
         let left = match t.eta_secs.filter(|_| t.down_bps > 0) {
             Some(s) => crate::format::eta(s),
             // Nothing is downloaded while the files are checked or wait for it, nor while it
@@ -528,20 +521,24 @@ impl DetailsView {
             })
             .map(|n| n.to_string())
             .unwrap_or_else(|| "∞".to_owned());
-        let conns = l2(
-            format!("{} (of {limit})", t.peers_connected),
-            format!("{} (из {limit})", t.peers_connected),
+        let conns = Lf!(
+            "{peers_connected} (of {limit})",
+            "{peers_connected} (из {limit})",
+            peers_connected = t.peers_connected,
         );
         let ncols = self.fact_cols(window, cx);
         let ratio = match t.ratio_limit {
             // A limit of 0: it stops as soon as it is here.
-            Some(r) if r <= 0. => l2(
-                format!("{} · don't seed", two(copies(t))),
-                format!("{} · не раздавать", two(copies(t))),
+            Some(r) if r <= 0. => Lf!(
+                "{ratio} · don't seed",
+                "{ratio} · не раздавать",
+                ratio = two(copies(t)),
             ),
-            Some(r) => l2(
-                format!("{} → goal {}", two(copies(t)), two(r as f64)),
-                format!("{} → цель {}", two(copies(t)), two(r as f64)),
+            Some(r) => Lf!(
+                "{ratio} → goal {ratio2}",
+                "{ratio} → цель {ratio2}",
+                ratio = two(copies(t)),
+                ratio2 = two(r as f64),
             ),
             // Without a limit the road goes on: the rank, and what is left to the next milestone.
             None if t.finished || t.kind == Kind::Air => {
@@ -551,7 +548,7 @@ impl DetailsView {
                 let left = at.next.map(|m| {
                     let left = bytes(crate::miles::left_to(m, t.selected_bytes, t.uploaded_bytes));
                     let m = crate::miles::mile(m);
-                    l2(format!(" · {left} to {m}"), format!(" · до {m} ещё {left}"))
+                    Lf!(" · {left} to {m}", " · до {m} ещё {left}")
                 });
                 let left = left.unwrap_or_default();
                 // The rank gives way first (the tooltip has it), then the way to the milestone.
@@ -614,7 +611,7 @@ impl DetailsView {
             .and_then(|x| x.next_announce_secs)
             .map(|s| {
                 let d = duration(s);
-                l2(format!("in {d}"), format!("через {d}"))
+                Lf!("in {d}", "через {d}")
             })
             .unwrap_or_else(|| "—".to_owned());
         let hash_short = if t.info_hash.len() > 12 {
@@ -675,10 +672,7 @@ impl DetailsView {
         let (folder, hash) = (t.folder.clone(), t.info_hash.clone());
         let place = vec![
             Fact::new("pane-folder", L("Folder", "Папка"), folder.clone())
-                .tip(Some(l2(
-                    format!("{folder} — click to open"),
-                    format!("{folder} — нажмите, чтобы открыть"),
-                )))
+                .tip(Some(Lf!("{folder} — click to open", "{folder} — нажмите, чтобы открыть")))
                 .press(move |this, cx| {
                     let folder = folder.clone();
                     this.fire(
@@ -696,10 +690,7 @@ impl DetailsView {
                 )),
             ),
             Fact::new("pane-hash", L("Hash", "Хеш"), hash_short)
-                .tip(Some(l2(
-                    format!("{hash} — click to copy"),
-                    format!("{hash} — нажмите, чтобы скопировать"),
-                )))
+                .tip(Some(Lf!("{hash} — click to copy", "{hash} — нажмите, чтобы скопировать")))
                 .press(move |this, cx| {
                     cx.write_to_clipboard(ClipboardItem::new_string(hash.clone()));
                     this.flash(|this, v| this.hash_copied = v, cx);
@@ -979,9 +970,10 @@ impl DetailsView {
             .gap_x(px(14.))
             .text_size(theme::fs(11.5))
             .text_color(p.text_3)
-            .child(l2(
-                format!("{live} connected, {} known", rows.len()),
-                format!("на связи {live}, известно {}", rows.len()),
+            .child(Lf!(
+                "{live} connected, {rows} known",
+                "на связи {live}, известно {rows}",
+                rows = rows.len(),
             ))
             .child(div().flex_1())
             .child(
@@ -1366,17 +1358,12 @@ impl DetailsView {
                     .hover(move |s| s.bg(hover).text_color(ink))
                     .active(move |s| s.bg(press).text_color(ink))
                     .child(theme::svg_icon_inherit("user-x", 12.))
-                    .tooltip(ui::tip(l2(
-                        format!("Ban {addr}"),
-                        format!("Заблокировать {addr}"),
-                    )))
+                    .tooltip(ui::tip(Lf!("Ban {addr}", "Заблокировать {addr}")))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let a = addr.clone();
-                        let ok = l2(
-                            format!("Banned {a}. Unban it in Settings → Privacy."),
-                            format!(
-                                "{a} заблокирован. Снять блокировку — в настройках, «Приватность»."
-                            ),
+                        let ok = Lf!(
+                            "Banned {a}. Unban it in Settings → Privacy.",
+                            "{a} заблокирован. Снять блокировку — в настройках, «Приватность».",
                         );
                         this.fire_then_toast(
                             L("Couldn't ban the peer", "Не удалось заблокировать пира"),
@@ -1489,9 +1476,10 @@ impl DetailsView {
                     .child(div().flex_1())
                     // The scale's top, not the peak: it stands a little above the fastest
                     // second (and at no less than 64 KiB/s).
-                    .child(div().text_color(p.text_3).whitespace_nowrap().child(l2(
-                        format!("scale to {}", speed(top as u64)),
-                        format!("шкала до {}", speed(top as u64)),
+                    .child(div().text_color(p.text_3).whitespace_nowrap().child(Lf!(
+                        "scale to {speed}",
+                        "шкала до {speed}",
+                        speed = speed(top as u64),
                     )))
                     .child(self.speed_spans(span, p, cx)),
             )

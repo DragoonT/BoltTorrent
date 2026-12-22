@@ -10,7 +10,7 @@ use gpui_kit::{
 use crate::{
     api::{DayTotal, StateName, Torrent},
     format::{bytes, day, weekday_short},
-    i18n::{L, Lang, lang, plural},
+    i18n::{L, Lf, plural},
     theme::{self, Palette},
     views::dialogs::tip,
 };
@@ -61,26 +61,21 @@ impl Queue {
     /// The line under the title, the longest first: what runs and what waits, or how many run at
     /// once while none does.
     pub fn captions(&self, at_once: u32) -> [String; 2] {
-        let runs = || match lang() {
-            Lang::En => format!("{} downloading", self.running),
-            Lang::Ru => format!(
-                "{} {}",
-                plural(self.running as u64, ["", ""], ["качается", "качаются", "качаются"]),
-                self.running
-            ),
-        };
-        let waits = || match lang() {
-            Lang::En => format!("{} waiting", self.waiting),
-            Lang::Ru => {
-                format!("{} {}", plural(self.waiting as u64, ["", ""], ["ждёт", "ждут", "ждут"]), self.waiting)
-            }
-        };
+        let runs = || Lf!(
+            "{running} downloading",
+            "{ru_word} {running}",
+            running = self.running,
+            ru_word = plural(self.running as u64, ["", ""], ["качается", "качаются", "качаются"]),
+        );
+        let waits = || Lf!(
+            "{waiting} waiting",
+            "{ru_word} {waiting}",
+            waiting = self.waiting,
+            ru_word = plural(self.waiting as u64, ["", ""], ["ждёт", "ждут", "ждут"]),
+        );
         match (self.running, self.waiting) {
             (0, 0) => {
-                let text = match lang() {
-                    Lang::En => format!("up to {at_once} at once"),
-                    Lang::Ru => format!("до {at_once} сразу"),
-                };
+                let text = Lf!("up to {at_once} at once", "до {at_once} сразу");
                 [text.clone(), text]
             }
             (_, 0) => [runs(), runs()],
@@ -111,10 +106,7 @@ impl Queue {
         } else if self.waiting > 0 {
             L("Waiting", "В очереди").to_owned()
         } else if self.paused > 0 {
-            match lang() {
-                Lang::En => format!("{} paused", self.paused),
-                Lang::Ru => format!("На паузе {}", self.paused),
-            }
+            Lf!("{paused} paused", "На паузе {paused}", paused = self.paused)
         } else if self.done {
             L("All done", "Всё скачано").to_owned()
         } else {
@@ -126,10 +118,7 @@ impl Queue {
     pub fn progress(&self) -> Option<(f32, String)> {
         (self.want > 0).then(|| {
             let (have, want) = (bytes(self.have), bytes(self.want));
-            let hint = match lang() {
-                Lang::En => format!("The whole queue: {have} of {want}"),
-                Lang::Ru => format!("Вся очередь: {have} из {want}"),
-            };
+            let hint = Lf!("The whole queue: {have} of {want}", "Вся очередь: {have} из {want}");
             ((self.have as f64 / self.want as f64) as f32, hint)
         })
     }
@@ -246,7 +235,7 @@ mod tests {
     use super::*;
     use crate::{
         api::Kind,
-        i18n::{TEST_LOCK, set_lang},
+        i18n::{Lang, TEST_LOCK, set_lang},
         views::list::sort::tests::torrent,
     };
 

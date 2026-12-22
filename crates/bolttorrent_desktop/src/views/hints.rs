@@ -13,7 +13,7 @@ use gpui_kit::{
 
 use crate::{
     format::bytes,
-    i18n::{L, Lang, count, lang},
+    i18n::{L, Lf, count},
     model::AppModel,
     theme::{self, KeyStop as _, Palette},
     views::dialogs::tip,
@@ -38,14 +38,10 @@ pub fn adapter_button() -> &'static str {
 
 /// «Качаем в D:\Downloads · свободно 412 ГБ»: the words before it, the folder, and its disk's free space once known.
 pub fn folder_text(folder: &str, free: Option<u64>) -> (String, String, Option<String>) {
-    let (before, room) = match lang() {
-        Lang::En => ("Downloading to", "free"),
-        Lang::Ru => ("Качаем в", "свободно"),
-    };
     (
-        before.to_owned(),
+        L("Downloading to", "Качаем в").to_owned(),
         folder.to_owned(),
-        free.map(|b| format!("{room} {}", bytes(b))),
+        free.map(|b| format!("{} {}", L("free", "свободно"), bytes(b))),
     )
 }
 
@@ -167,10 +163,7 @@ pub fn qb_text(n: usize) -> String {
         ["torrent", "torrents"],
         ["раздачу", "раздачи", "раздач"],
     );
-    match lang() {
-        Lang::En => format!("{n} can be brought over from qBittorrent"),
-        Lang::Ru => format!("Из\u{a0}qBittorrent можно перенести {n}"),
-    }
+    Lf!("{n} can be brought over from qBittorrent", "Из\u{a0}qBittorrent можно перенести {n}")
 }
 
 /// The line's button.
@@ -256,6 +249,7 @@ pub fn pick_download_dir(model: Entity<AppModel>, cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
+    use crate::i18n::Lang;
     use super::*;
 
     #[test]

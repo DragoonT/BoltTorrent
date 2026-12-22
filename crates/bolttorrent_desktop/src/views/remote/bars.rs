@@ -12,7 +12,7 @@ use gpui_kit::{
 use crate::{
     chrome,
     format::{bytes, speed},
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf},
     motion,
     prefs::Look,
     theme::{self, KeyStop as _, Palette, mix},
@@ -169,10 +169,11 @@ impl RemoteScreen {
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(p.text)
                         .child(theme::svg_icon("satellite-dish", 20., k))
-                        .child(match lang() {
-                            Lang::En => format!("Add to {}", cl::quoted(&v.server.name)),
-                            Lang::Ru => format!("Добавить на {}", cl::quoted(&v.server.name)),
-                        }),
+                        .child(Lf!(
+                            "Add to {server}",
+                            "Добавить на {server}",
+                            server = cl::quoted(&v.server.name),
+                        )),
                 ),
         )
     }
@@ -501,10 +502,11 @@ impl RemoteScreen {
                         .child(speed(now)),
                 )
                 .when(limit > 0, |d| {
-                    d.child(div().text_color(p.text_3).child(match lang() {
-                        Lang::En => format!("of {}", speed(limit)),
-                        Lang::Ru => format!("из {}", speed(limit)),
-                    }))
+                    d.child(div().text_color(p.text_3).child(Lf!(
+                        "of {speed}",
+                        "из {speed}",
+                        speed = speed(limit),
+                    )))
                 })
         };
         let hover = p.raise_2;
@@ -550,15 +552,19 @@ impl RemoteScreen {
         };
         let sent = words(
             "rq-sent",
-            match lang() {
-                Lang::En => format!("Sent {} · received {}", bytes(t.uploaded), bytes(t.downloaded)),
-                Lang::Ru => format!("Отдано {} · скачано {}", bytes(t.uploaded), bytes(t.downloaded)),
-            },
+            Lf!(
+                "Sent {size} · received {size2}",
+                "Отдано {size} · скачано {size2}",
+                size = bytes(t.uploaded),
+                size2 = bytes(t.downloaded),
+            ),
             match (t.all_time_up, t.all_time_down) {
-                (Some(up), Some(down)) => match lang() {
-                    Lang::En => format!("Since qBittorrent was started there. All time: sent {}, received {}", bytes(up), bytes(down)),
-                    Lang::Ru => format!("С запуска qBittorrent на сервере. За всё время: отдано {}, скачано {}", bytes(up), bytes(down)),
-                },
+                (Some(up), Some(down)) => Lf!(
+                    "Since qBittorrent was started there. All time: sent {size}, received {size2}",
+                    "С запуска qBittorrent на сервере. За всё время: отдано {size}, скачано {size2}",
+                    size = bytes(up),
+                    size2 = bytes(down),
+                ),
                 _ => L("Since qBittorrent was started there", "С запуска qBittorrent на сервере").to_owned(),
             },
         );
@@ -576,10 +582,7 @@ impl RemoteScreen {
             .when_some(t.free_space.filter(|_| room >= 700.), |d, free| {
                 d.child(words(
                     "rq-free",
-                    match lang() {
-                        Lang::En => format!("{} free there", bytes(free)),
-                        Lang::Ru => format!("Там свободно {}", bytes(free)),
-                    },
+                    Lf!("{size} free there", "Там свободно {size}", size = bytes(free)),
                     L(
                         "On the disk of the server's download folder",
                         "На диске папки загрузок сервера",

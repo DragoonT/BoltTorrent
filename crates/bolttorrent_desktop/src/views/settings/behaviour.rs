@@ -14,10 +14,10 @@ use gpui_kit::{
 };
 use bolttorrent_services::log_file::{AgeUnit, LogFileSettings};
 
-use super::{Key, Num, SettingsView, carry, defaults, fmt_num, tr, ui};
+use super::{Key, Num, SettingsView, carry, defaults, fmt_num, ui};
 use crate::{
     api::{AppSettings, EngineBehaviour, EngineSettings},
-    i18n::{L, Lang, lang, plural},
+    i18n::{L, Lf, plural},
     model::ToastTone,
     theme::Palette,
     views::dialogs::{OnPick, select},
@@ -62,19 +62,12 @@ pub(super) fn spec(key: Key) -> (u32, u32, String) {
         (
             min,
             max,
-            tr(
-                format!(
-                    "Enter a whole number from {} to {}, or leave it empty {}.",
-                    fmt_num(min.into()),
-                    fmt_num(max.into()),
-                    empty.0
-                ),
-                format!(
-                    "Целое число от {} до {}. Пусто: {}",
-                    fmt_num(min.into()),
-                    fmt_num(max.into()),
-                    empty.1
-                ),
+            Lf!(
+                "Enter a whole number from {min} to {max}, or leave it empty {empty}.",
+                "Целое число от {min} до {max}. Пусто: {empty}",
+                min = fmt_num(min.into()),
+                max = fmt_num(max.into()),
+                empty = L(empty.0, empty.1),
             ),
         )
     };
@@ -492,10 +485,7 @@ impl SettingsView {
         );
         let (keep, age_unit) = (d.keep, d.unit);
         ui::Row::new("set-log-keep", title)
-            .hint(match lang() {
-                Lang::En => "Counted from the backup's last change.",
-                Lang::Ru => "Считается от последнего изменения копии.",
-            })
+            .hint(L("Counted from the backup's last change.", "Считается от последнего изменения копии."))
             .error(error)
             .focus_on_label(focus)
             .control(

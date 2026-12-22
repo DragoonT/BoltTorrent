@@ -4,20 +4,20 @@
 //! rows of «Группы», with the changed marks against what a new install has. «Подтверждения» and
 //! «Окно» are two groups since round 13 (they were one, «Подтверждения и окно»).
 
-use std::sync::LazyLock;
+use std::{rc::Rc, sync::LazyLock};
 
 use gpui_kit::{
     AsyncApp, Context, Div, ParentElement as _, StatefulInteractiveElement as _, Styled as _,
-    WeakEntity, Window, div, prelude::FluentBuilder as _,
+    WeakEntity, Window, div, prelude::FluentBuilder as _, px,
 };
 
-use super::{Load, SettingsView, defaults, help::Term, tr, ui};
+use super::{Load, SettingsView, defaults, help::Term, ui};
 use crate::{
     api::{AppSettings, Associations, EngineBehaviour, EngineSettings},
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf, Lang, lang},
     model::SettingsSection,
     theme::Palette,
-    views::dialogs::settings_file,
+    views::dialogs::{OnPick, select, settings_file},
 };
 
 /// The window's settings of a new install, as the services fill them in (they have no
@@ -65,13 +65,45 @@ impl SettingsView {
             .on_click(
                 cx.listener(|this, _, window, cx| this.go(SettingsSection::Appearance, window, cx)),
             );
-        // Each language is named in itself, so it reads the same in both.
-        let langs = [(Lang::En, "English"), (Lang::Ru, "Русский")];
+        // Each language is named in itself, so whoever got lost in another one finds theirs.
+        let langs = Lang::all();
+        let named = |l: &Lang| match l.done() {
+            100.. => l.name().to_owned(),
+            done => format!("{} · {done}{}", l.name(), crate::format::percent_sign()),
+        };
+        let names: Vec<String> = langs.iter().map(named).collect();
+        let chosen = langs.iter().position(|l| *l == lang()).unwrap_or(0);
+        let pick: OnPick<Self> = Rc::new(move |this: &mut Self, i, _, cx| {
+            if let Some(l) = langs.get(i) {
+                this.pick_lang(*l, cx);
+            }
+        });
+        let open_menu = self.menus.open == Some("set-lang");
+        let list = select("set-lang", &names, chosen, 30., p, window, cx, |this: &mut Self| &mut this.menus, pick, open_menu);
         let language = ui::Row::new("set-lang-row", L("Language", "Язык"))
-            .keywords("language english russian язык английский русский")
-            .control(ui::choice("set-lang", &langs, lang(), p, |l| {
-                Box::new(cx.listener(move |this, _, _, cx| this.pick_lang(l, cx)))
-            }));
+            .keywords("language english russian translation язык английский русский перевод")
+            .control(list);
+        let translate = ui::Row::new("set-translate-row", L("Your own translation", "Свой перевод"))
+            .hint(L(
+                "A file in this folder appears in the list above. Saved again, it is read as soon as you come back to this window.",
+                "Файл из\u{a0}этой папки появится в\u{a0}списке выше. Сохраните его снова, и\u{a0}он перечитается, как только вы вернётесь в\u{a0}это окно",
+            ))
+            .keywords("translate translation language po poedit contribute перевод перевести переводчик язык добавить свой")
+            .control(
+                div()
+                    .flex()
+                    .gap(px(8.))
+                    .child(
+                        ui::button("set-translate-how", Some("book-open"), L("How to translate", "Как перевести"), p)
+                            .on_click(|_, _, cx| {
+                                cx.open_url(&format!("{}/tree/main/languages", bolttorrent_services::update::REPOSITORY));
+                            }),
+                    )
+                    .child(
+                        ui::button("set-translate-folder", Some("folder-open"), L("Open the folder", "Открыть папку"), p)
+                            .on_click(cx.listener(|this, _, _, cx| this.open_own_languages(cx))),
+                    ),
+            );
         let eta = self.app_switch(
             "set-eta-seconds",
             app.eta_seconds,
@@ -91,9 +123,10 @@ impl SettingsView {
         );
         let data_dir = app.data_dir.clone();
         let data = ui::Row::new("set-data-row", L("BoltTorrent's data folder", "Папка данных BoltTorrent"))
-            .hint(tr(
-                format!("The torrent list, event log, daily history and .torrent copies\n{}", app.data_dir),
-                format!("Список раздач, журнал событий, история по дням и\u{a0}копии .torrent\n{}", app.data_dir),
+            .hint(Lf!(
+                "The torrent list, event log, daily history and .torrent copies\n{data_dir}",
+                "Список раздач, журнал событий, история по дням и\u{a0}копии .torrent\n{data_dir}",
+                data_dir = app.data_dir,
             ))
             .keywords("folder data папка")
             .control(
@@ -114,7 +147,7 @@ impl SettingsView {
                 "The language and the window's look",
                 "Язык и вид окна",
             ))
-            .rows([language, look, eta]);
+            .rows([language, translate, look, eta]);
 
         // ---- Startup and the tray
         let tray_text = if app.tray {
@@ -484,6 +517,14 @@ impl SettingsView {
                     this.edit_engine_behaviour(cx, |b| *flag(b) = default)
                 }),
             )
+    }
+
+    /// The folder of the user's own translations; made now, if nobody needed it before.
+    fn open_own_languages(&mut self, cx: &mut Context<Self>) {
+        let Some(folder) = crate::i18n::own_folder() else { return };
+        let _ = std::fs::create_dir_all(folder);
+        let folder = folder.to_string_lossy().into_owned();
+        self.call(L("Couldn't open the folder", "Не удалось открыть папку"), cx, move |b| b.reveal(&folder));
     }
 
     /// The window's language; «Отменить» brings the old one back.

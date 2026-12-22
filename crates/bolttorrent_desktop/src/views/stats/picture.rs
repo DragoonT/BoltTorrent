@@ -13,7 +13,7 @@ use ttf_parser::{
 
 use chrono::{Datelike as _, NaiveDate};
 
-use crate::{format, i18n::{L, Lang, lang}, theme::{self, Palette}};
+use crate::{format, i18n::{L, Lf}, theme::{self, Palette}};
 
 use super::{
     data::month_start,
@@ -109,10 +109,11 @@ impl Sheet {
             title: title(f.month),
             under: match (f.from, f.going) {
                 (_, true) => L("Month in review, so far", "Итоги месяца, пока он идёт").to_owned(),
-                (Some(from), _) => match lang() {
-                    Lang::En => format!("Month in review, since {}", day_full(from)),
-                    Lang::Ru => format!("Итоги месяца, с {}", day_full(from)),
-                },
+                (Some(from), _) => Lf!(
+                    "Month in review, since {day}",
+                    "Итоги месяца, с {day}",
+                    day = day_full(from),
+                ),
                 _ => L("Month in review", "Итоги месяца").to_owned(),
             },
             sums: [
@@ -445,7 +446,7 @@ pub fn bgra(s: &Sheet, ink: &Ink, width: u32) -> Option<(Vec<u8>, u32, u32)> {
 mod tests {
     use super::*;
     use crate::{
-        i18n::{TEST_LOCK, set_lang},
+        i18n::{Lang, TEST_LOCK, set_lang},
         prefs::Look,
         views::stats::month::{NoTop, Top},
     };

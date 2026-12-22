@@ -305,14 +305,6 @@ fn step_tab(shown: &[DetailsTab], cur: DetailsTab, right: bool) -> DetailsTab {
     shown[(i + if right { 1 } else { n - 1 }) % n]
 }
 
-/// Two texts with the same values; the one of the current language.
-fn l2(en: String, ru: String) -> String {
-    match lang() {
-        Lang::En => en,
-        Lang::Ru => ru,
-    }
-}
-
 /// Waits while the details are not on screen (`DetailsView::on_screen`): the loads of the open
 /// tab do not run for nobody. False once the view is gone.
 async fn wait_shown(this: &WeakEntity<DetailsView>, cx: &mut AsyncApp) -> bool {

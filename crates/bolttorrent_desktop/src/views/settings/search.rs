@@ -10,10 +10,10 @@ use gpui_kit::{
     Styled as _, WeakEntity, Window, div, px,
 };
 
-use super::{IdxRow, Load, SettingsView, help::Term, is_http_url, tr, ui};
+use super::{IdxRow, Load, SettingsView, help::Term, is_http_url, ui};
 use crate::{
     api::Indexer,
-    i18n::L,
+    i18n::{L, Lf},
     model::ToastTone,
     theme::{self, Palette, glyph},
     views::dialogs::{Btn, Size, btn, spinner},
@@ -478,7 +478,7 @@ impl SettingsView {
         let remove_label = if x.name.is_empty() {
             L("Remove this address", "Удалить этот адрес").to_owned()
         } else {
-            tr(format!("Remove {}", x.name), format!("Удалить {}", x.name))
+            Lf!("Remove {name}", "Удалить {name}", name = x.name)
         };
         let (show_label, show_icon, show_tip) = if shown {
             (L("Hide", "Скрыть"), "eye-off", L("Hide the API key", "Скрыть API-ключ"))

@@ -13,7 +13,7 @@ use gpui_kit::{
 use crate::{
     api::{Kind, StateName, Torrent},
     format::{bytes, percent, ratio, speed},
-    i18n::L,
+    i18n::{L, Lf},
     present::{Tone, copies, line, share_unknown, tone},
     theme::{self, Palette, glyph},
     views::{
@@ -27,7 +27,6 @@ use crate::{
 
 use super::{
     Frame, ListView,
-    actions::l2,
     bar,
     menu::{RowAct, pause_label, playable},
     queue_drag::QueueList as _,
@@ -813,7 +812,7 @@ fn progress_title(t: &Torrent) -> String {
         return line(t, None);
     }
     let share = percent(share_of(t).0);
-    l2(format!("{share} of it is here"), format!("Скачано {share}"))
+    Lf!("{share} of it is here", "Скачано {share}")
 }
 
 #[cfg(test)]

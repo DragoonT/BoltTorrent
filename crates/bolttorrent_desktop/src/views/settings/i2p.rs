@@ -12,10 +12,10 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Subscription, WeakEntity, Window,
 };
 
-use super::{SettingsView, Turns, carry, defaults, newest, tr, ui, help::Term};
+use super::{SettingsView, Turns, carry, defaults, newest, ui, help::Term};
 use crate::{
     api::{I2pSettings, I2pView},
-    i18n::L,
+    i18n::{L, Lf},
     theme::Palette,
 };
 
@@ -97,10 +97,7 @@ fn copy_box(b: I2pBox, to: &mut I2pSettings, from: &I2pSettings) {
 fn number(t: &str, lo: i32, hi: i32) -> Result<i32, String> {
     match t.trim().replace('−', "-").parse::<i32>() {
         Ok(n) if (lo..=hi).contains(&n) => Ok(n),
-        _ => Err(tr(
-            format!("A whole number from {lo} to {hi}"),
-            format!("Нужно целое число от {lo} до {hi}"),
-        )),
+        _ => Err(Lf!("A whole number from {lo} to {hi}", "Нужно целое число от {lo} до {hi}")),
     }
 }
 
@@ -446,14 +443,14 @@ impl SettingsView {
         } else if st.connected {
             let addr = st.b32.clone().unwrap_or_default();
             let ver = st.version.clone().unwrap_or_else(|| "3".to_owned());
-            status.hint(tr(
-                format!("Connected (SAM {ver}). Your address: {addr}. It stays the same: its key is kept in the data folder."),
-                format!("Подключено (SAM {ver}). Ваш адрес: {addr}. Он не меняется: ключ хранится в папке данных."),
+            status.hint(Lf!(
+                "Connected (SAM {ver}). Your address: {addr}. It stays the same: its key is kept in the data folder.",
+                "Подключено (SAM {ver}). Ваш адрес: {addr}. Он не меняется: ключ хранится в папке данных.",
             ))
         } else if let Some(e) = &st.error {
-            status.hint(keep).warn(Some(tr(
-                format!("Not connected: {e}. Check that the I2P router runs and SAM is on."),
-                format!("Нет связи: {e}. Проверьте, что маршрутизатор I2P запущен и SAM включён."),
+            status.hint(keep).warn(Some(Lf!(
+                "Not connected: {e}. Check that the I2P router runs and SAM is on.",
+                "Нет связи: {e}. Проверьте, что маршрутизатор I2P запущен и SAM включён.",
             )))
         } else {
             status.hint(format!(
@@ -477,7 +474,7 @@ impl SettingsView {
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.write_to_clipboard(ClipboardItem::new_string(addr.clone()));
-                    let said = tr(format!("Copied {addr}"), format!("Скопировано: {addr}"));
+                    let said = Lf!("Copied {addr}", "Скопировано: {addr}");
                     this.model.update(cx, |m, cx| {
                         m.toast(said, crate::model::ToastTone::Info, None, None, cx)
                     });

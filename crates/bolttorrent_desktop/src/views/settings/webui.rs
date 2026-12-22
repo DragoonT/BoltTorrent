@@ -18,11 +18,11 @@ use super::{
     advice::{Advice, advices},
     carry,
     help::Term,
-    tr, ui,
+    ui,
 };
 use crate::{
     api::{DynDnsService, WebUiSettings, WebUiView},
-    i18n::L,
+    i18n::{L, Lf},
     theme::{self, Palette},
     views::dialogs::{OnPick, select},
 };
@@ -100,10 +100,7 @@ fn web_precheck(s: &WebUiSettings) -> Option<String> {
             );
         }
         if !std::path::Path::new(dir).is_dir() {
-            return Some(tr(
-                format!("Folder not found: {dir}"),
-                format!("Папка не найдена: {dir}"),
-            ));
+            return Some(Lf!("Folder not found: {dir}", "Папка не найдена: {dir}"));
         }
     }
     None
@@ -174,10 +171,7 @@ fn copy_box(b: WebBox, to: &mut WebUiSettings, from: &WebUiSettings) {
 fn number(t: &str, lo: u32, hi: u32) -> Result<u32, String> {
     match t.trim().parse::<u32>() {
         Ok(n) if (lo..=hi).contains(&n) => Ok(n),
-        _ => Err(tr(
-            format!("A whole number from {lo} to {hi}"),
-            format!("Нужно целое число от {lo} до {hi}"),
-        )),
+        _ => Err(Lf!("A whole number from {lo} to {hi}", "Нужно целое число от {lo} до {hi}")),
     }
 }
 
@@ -700,9 +694,9 @@ impl SettingsView {
             );
         } else if let Some(ip) = self.phone_address(&s.address) {
             let url = format!("{}://{ip}:{}/", if s.https { "https" } else { "http" }, s.port);
-            let said = tr(
-                format!("From a phone on the same network: {url}"),
-                format!("С\u{a0}телефона в\u{a0}этой\u{a0}же сети: {url}"),
+            let said = Lf!(
+                "From a phone on the same network: {url}",
+                "С\u{a0}телефона в\u{a0}этой\u{a0}же сети: {url}",
             );
             out.push(Advice::calm(said).act(
                 ui::button("set-web-phone-copy", Some("copy"), L("Copy the address", "Скопировать адрес"), p)
@@ -821,21 +815,22 @@ impl SettingsView {
             let e = crate::present::engine_text(e);
             (
                 String::new(),
-                Some(tr(
-                    format!("Works with the old certificate. The new one is not in use: {e}"),
-                    format!("Работает со\u{a0}старым сертификатом. Новый не\u{a0}используется: {e}"),
+                Some(Lf!(
+                    "Works with the old certificate. The new one is not in use: {e}",
+                    "Работает со\u{a0}старым сертификатом. Новый не\u{a0}используется: {e}",
                 )),
             )
         } else if let Some(e) = &st.error {
             let e = crate::present::engine_text(e);
-            (String::new(), Some(tr(format!("Not running: {e}"), format!("Не\u{a0}работает: {e}"))))
+            (String::new(), Some(Lf!("Not running: {e}", "Не\u{a0}работает: {e}")))
         } else if !running {
             (L("Starting…", "Запускается…").to_owned(), None)
         } else {
             (
-                tr(
-                    format!("Running. On this computer: {}", view.url),
-                    format!("Работает. На этом компьютере: {}", view.url),
+                Lf!(
+                    "Running. On this computer: {url}",
+                    "Работает. На этом компьютере: {url}",
+                    url = view.url,
                 ),
                 None,
             )
@@ -1436,15 +1431,9 @@ impl SettingsView {
         service = if let Some(e) = &st.dyndns_error {
             service
                 .hint(L("Where the name is kept.", "Где хранится имя"))
-                .error(Some(tr(
-                    format!("Last update failed: {e}"),
-                    format!("Последнее обновление не удалось: {e}"),
-                )))
+                .error(Some(Lf!("Last update failed: {e}", "Последнее обновление не удалось: {e}")))
         } else if let Some(ip) = &st.dyndns_ip {
-            service.hint(tr(
-                format!("Points to {ip}."),
-                format!("Указывает на {ip}."),
-            ))
+            service.hint(Lf!("Points to {ip}.", "Указывает на {ip}."))
         } else {
             service.hint(L(
                 "Updates while the Web UI is on.",

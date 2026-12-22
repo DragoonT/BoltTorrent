@@ -9,7 +9,7 @@ use chrono::NaiveDate;
 use crate::{
     api::{EngineEvent, EventKind},
     format::{self, local},
-    i18n::{L, Lang, lang},
+    i18n::L,
     present::event_text,
 };
 
@@ -110,10 +110,10 @@ impl Entry {
             return None;
         }
         let one_each = self.torrents() == n;
-        Some(match lang() {
-            _ if one_each => L("which", "какие").to_owned(),
-            Lang::En => format!("{n} times"),
-            Lang::Ru => format!("{n} {}", crate::i18n::plural(n as u64, ["", ""], ["раз", "раза", "раз"])),
+        Some(if one_each {
+            L("which", "какие").to_owned()
+        } else {
+            crate::i18n::count(n as u64, ["time", "times"], ["раз", "раза", "раз"])
         })
     }
 }
@@ -199,7 +199,7 @@ pub fn filter<'a>(events: &[&'a EngineEvent], sort: Sort, q: &str) -> Vec<&'a En
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::i18n::{TEST_LOCK, set_lang};
+    use crate::i18n::{Lang, TEST_LOCK, set_lang};
 
     fn at(day: u32, hour: u32) -> u64 {
         use chrono::TimeZone as _;

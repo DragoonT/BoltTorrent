@@ -7,7 +7,7 @@ use gpui_kit::{AsyncApp, Context, Entity};
 
 use crate::{
     api::{AddRequest, Kind, Preview, Source},
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf},
     model::{AppModel, ToastAction, ToastTone},
     present::{after_colon, engine_text},
     views::dialogs::gate::{
@@ -204,10 +204,7 @@ pub fn tell_not_added(m: &mut AppModel, source: Source, e: &anyhow::Error, cx: &
 /// Says why a torrent was not added, with the way to try it again in the dialog.
 pub fn tell_failed(m: &mut AppModel, source: Source, why: &str, cx: &mut Context<AppModel>) {
     let (name, why) = (name_of(&source), why.trim_end_matches('.'));
-    let text = match lang() {
-        Lang::En => format!("Couldn't add “{name}”: {why}"),
-        Lang::Ru => format!("Не удалось добавить «{name}»: {why}"),
-    };
+    let text = Lf!("Couldn't add “{name}”: {why}", "Не удалось добавить «{name}»: {why}");
     let again = ToastAction {
         label: L("Retry", "Повторить").to_owned(),
         // It joins what the dialog has, when one is open.

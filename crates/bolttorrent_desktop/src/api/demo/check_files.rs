@@ -10,7 +10,7 @@ use crate::{
         CheckingFile, CutFiles, EventKind, FileCheck, FileFound, FileVerdict, FilesCheckEnd,
         FilesCheckRow, FilesChecked, Kind, PauseReason, StateName,
     },
-    i18n::L,
+    i18n::{L, Lf},
 };
 
 use super::{ContentHint, GB, MB, MockFile, MockTorrent, Seed, State};
@@ -237,10 +237,7 @@ pub(super) fn seeds() -> Vec<Seed> {
 }
 
 pub(super) fn set(st: &mut State) {
-    let part = |n: usize| match crate::i18n::lang() {
-        crate::i18n::Lang::En => format!("Part {n}. The northern shore.mkv"),
-        crate::i18n::Lang::Ru => format!("Часть {n}. Северный берег.mkv"),
-    };
+    let part = |n: usize| Lf!("Part {n}. The northern shore.mkv", "Часть {n}. Северный берег.mkv");
     if let Some(t) = st.torrents.first_mut() {
         let each = t.t.total_bytes / 8;
         t.files = (0..8).map(|n| MockFile { path: vec![part(n + 1)], length: each }).collect();

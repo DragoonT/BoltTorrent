@@ -22,7 +22,7 @@ use gpui_kit::{
 use crate::{
     api::{FileCheck, FileRow, FileVerdict, Kind, Priority, Torrent},
     format::{bytes, count, percent},
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf, Lang, lang},
     layout::{FileKey, FileOrder},
     theme::{Palette, glyph},
 };
@@ -31,7 +31,6 @@ use super::{
     DetailsView, OnPick, Popup,
     check_files::picked_line,
     file_sort::{self, Facts},
-    l2,
     ui::{self, Variant, button, check_box, icon, icon_button},
 };
 
@@ -72,10 +71,7 @@ fn resort_due(
 /// The width of a file's priority select.
 fn prio_width() -> f32 {
     scale()
-        * match lang() {
-            Lang::En => 70.,
-            Lang::Ru => 86.,
-        }
+        * if lang() == Lang::En { 70. } else { 86. }
 }
 
 /// Classic's columns of how far a file is, and of its size and what is left of it.
@@ -733,7 +729,7 @@ impl DetailsView {
         let shown = if q.is_empty() {
             count(all as u64, ["file", "files"], ["файл", "файла", "файлов"])
         } else {
-            l2(format!("{} of {all}", found.len()), format!("{} из {all}", found.len()))
+            Lf!("{found} of {all}", "{found} из {all}", found = found.len())
         };
         let words = div()
             .whitespace_nowrap()
@@ -851,10 +847,7 @@ impl DetailsView {
             };
             this.model.update(cx, |m, cx| m.set_file_order(next, cx));
         });
-        let width = match lang() {
-            Lang::En => 92.,
-            Lang::Ru => 110.,
-        };
+        let width = if lang() == Lang::En { 92. } else { 110. };
         let select = self.select_with_popup(
             "ft-order",
             order.by.label(),
@@ -874,10 +867,7 @@ impl DetailsView {
             (_, true) => L("The most first", "Сначала больше"),
             (_, false) => L("The least first", "Сначала меньше"),
         };
-        let tip = l2(
-            format!("{now}. A click turns the order round."),
-            format!("{now}. Щелчок переворачивает порядок."),
-        );
+        let tip = Lf!("{now}. A click turns the order round.", "{now}. Щелчок переворачивает порядок.");
         let turned = FileOrder {
             turned: !order.turned,
             ..order
@@ -985,7 +975,7 @@ impl DetailsView {
             this.reload_files(cx);
             cx.notify();
         }));
-        let selected = l2(format!("{n} selected, {s}"), format!("Выбрано {n}, {s}"));
+        let selected = Lf!("{n} selected, {s}", "Выбрано {n}, {s}");
         let buttons = div().flex().gap(px(8.)).child(discard).child(apply);
         Some(
             div()
@@ -1905,7 +1895,7 @@ impl DetailsView {
         if media {
             let h = tc.hash.clone();
             let idx = f.index;
-            let tip = l2(format!("Play “{name}”"), format!("Смотреть «{name}»"));
+            let tip = Lf!("Play “{name}”", "Смотреть «{name}»");
             act = act.child(
                 icon_button(
                     SharedString::from(format!("ft-play-{idx}")),
@@ -2051,10 +2041,7 @@ fn check_words(c: FileCheck, f: &FileRow) -> String {
         .to_owned(),
         FileCheck::Reading { checked: Some(n) } => {
             let (a, b) = (bytes(n), bytes(f.length));
-            l2(
-                format!("Being checked: {a} of {b} read"),
-                format!("Проверяется: прочитано {a} из {b}"),
-            )
+            Lf!("Being checked: {a} of {b} read", "Проверяется: прочитано {a} из {b}")
         }
         FileCheck::Reading { checked: None } => L(
             "Quick check: a few of its pieces are read against the progress saved last time",
@@ -2072,7 +2059,7 @@ fn check_words(c: FileCheck, f: &FileRow) -> String {
             }
             Some(s) if s > 0. => {
                 let s = percent(s);
-                l2(format!("Checked: {s} of it is whole"), format!("Проверен: цел на {s}"))
+                Lf!("Checked: {s} of it is whole", "Проверен: цел на {s}")
             }
             _ => L("Checked: none of it is here", "Проверен: его нет").to_owned(),
         },

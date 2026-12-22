@@ -14,13 +14,13 @@ use gpui_kit::{
 use crate::{
     api::{ChartSpan, Kind, Torrent, UploadDays},
     format::{bytes, local, speed},
-    i18n::L,
+    i18n::{L, Lf},
     theme::{self, KeyStop as _, Palette},
     views::tablo::meters,
 };
 
 use super::{
-    DetailsView, l2,
+    DetailsView,
     long_chart::{bar_start, long_bars, long_caption, long_label},
     panel::{sec, text_scale},
     ui, unix_now,
@@ -138,7 +138,7 @@ impl Past<'_> {
                 L("the last minute", "последняя минута").to_owned()
             } else {
                 let m = n - 1 - i;
-                l2(format!("{m}–{} min ago", m + 1), format!("{m}–{} мин назад", m + 1))
+                Lf!("{m}–{m2} min ago", "{m}–{m2} мин назад", m2 = m + 1)
             }
         };
         let by_minute = !long(span) && span != ChartSpan::Day;
@@ -169,7 +169,7 @@ impl Past<'_> {
             [at(0), at(n / 2), L("now", "сейчас").to_owned()]
         } else {
             [
-                l2(format!("{n} min ago"), format!("{n} мин назад")),
+                Lf!("{n} min ago", "{n} мин назад"),
                 (n - n / 2).to_string(),
                 L("now", "сейчас").to_owned(),
             ]
@@ -177,7 +177,7 @@ impl Past<'_> {
         let total: u64 = vals.iter().sum();
         let most = (0..n).max_by_key(|&i| vals[i]).filter(|&i| vals[i] > 0);
         let sum = if self.at_least {
-            l2(format!("at least {}", bytes(total)), format!("не меньше {}", bytes(total)))
+            Lf!("at least {size}", "не меньше {size}", size = bytes(total))
         } else {
             bytes(total)
         };
@@ -188,28 +188,19 @@ impl Past<'_> {
         } else if span == ChartSpan::Day {
             let at = most.map(|i| label(i).split('–').next().unwrap_or("").to_owned());
             let at = at.unwrap_or_default();
-            l2(
-                format!("{sum} in the last day, most at {at}"),
-                format!("За сутки {sum}, больше всего в {at}"),
-            )
+            Lf!("{sum} in the last day, most at {at}", "За сутки {sum}, больше всего в {at}")
         } else if self.receiving {
             let of = n - vals.iter().position(|v| *v > 0).unwrap_or(0);
             if of < 2 {
-                l2(format!("{sum} in the last minute"), format!("За последнюю минуту {sum}"))
+                Lf!("{sum} in the last minute", "За последнюю минуту {sum}")
             } else {
                 let mean = speed(total / (of as u64 * 60));
-                l2(
-                    format!("{sum} in {of} min, {mean} on average"),
-                    format!("За {of} мин {sum}, в среднем {mean}"),
-                )
+                Lf!("{sum} in {of} min, {mean} on average", "За {of} мин {sum}, в среднем {mean}")
             }
         } else {
             // The bar drawn brighter is the busiest minute: the caption says which it is.
             let at = most.map(label).unwrap_or_default();
-            l2(
-                format!("{sum} in the last 30 minutes, most {at}"),
-                format!("За 30 минут {sum}, больше всего {at}"),
-            )
+            Lf!("{sum} in the last 30 minutes, most {at}", "За 30 минут {sum}, больше всего {at}")
         };
         Some(Bars { vals, tips, axis, caption })
     }

@@ -13,13 +13,13 @@ use gpui_kit::{
 use crate::{
     api::{Kind, RemovedTracker, StateName, Torrent, Tracker, TrackerRow},
     format::duration,
-    i18n::{L, plural},
+    i18n::{L, Lf, plural},
     present::{TrackerState, human_error, tracker_summary},
     theme::{self, Palette, glyph},
 };
 
 use super::{
-    DetailsView, l2,
+    DetailsView,
     ui::{self, Variant, button, icon_button},
 };
 
@@ -35,7 +35,7 @@ pub fn tracker_sub(x: &Tracker) -> String {
         Some(s) if s < 60 => L("replied just now", "ответил только что").to_owned(),
         Some(s) => {
             let d = duration(s);
-            l2(format!("replied {d} ago"), format!("ответил {d} назад"))
+            Lf!("replied {d} ago", "ответил {d} назад")
         }
         None if x.contacted => L("waiting for a reply", "ждём ответа").to_owned(),
         None => L("not contacted yet", "ещё не спрашивали").to_owned(),
@@ -74,13 +74,13 @@ fn verdict(t: &Torrent, dht: bool) -> String {
     match s.state {
         TrackerState::Working if s.working == n && n > 1 => {
             let of = plural(n as u64, [""; 2], ["трекер", "трекера", "трекеров"]);
-            l2(format!("All {n} trackers respond."), format!("Все {n} {of} отвечают."))
+            Lf!("All {n} trackers respond.", "Все {n} {of} отвечают.")
         }
         TrackerState::Working if n > 1 => {
             let k = s.working;
             let answer = plural(k as u64, [""; 2], ["Отвечает", "Отвечают", "Отвечают"]);
             let of = plural(k as u64, [""; 2], ["трекер", "трекера", "трекеров"]);
-            l2(format!("{k} of {n} trackers respond."), format!("{answer} {k} {of} из {n}."))
+            Lf!("{k} of {n} trackers respond.", "{answer} {k} {of} из {n}.")
         }
         TrackerState::Working => L("The tracker responds.", "Трекер отвечает.").to_owned(),
         TrackerState::Updating => L("Asking them…", "Спрашиваем…").to_owned(),
@@ -146,10 +146,7 @@ impl DetailsView {
     ) {
         let host = bolttorrent_core::host_of(url);
         self.offer_back(
-            l2(
-                format!("Tracker {host} removed"),
-                format!("Трекер {host} убран"),
-            ),
+            Lf!("Tracker {host} removed", "Трекер {host} убран"),
             L(
                 "Couldn't put the tracker back",
                 "Не удалось вернуть трекер",
@@ -229,13 +226,11 @@ impl DetailsView {
             let said = match x.seeders.filter(|_| x.state() == TrackerState::Working) {
                 Some(s) => {
                     let l = x.leechers.unwrap_or(0);
-                    l2(
-                        format!("{s} seeding · {l} downloading"),
-                        format!(
-                            "{s} {} · {l} {}",
-                            plural(u64::from(s), ["", ""], ["раздаёт", "раздают", "раздают"]),
-                            plural(u64::from(l), ["", ""], ["качает", "качают", "качают"]),
-                        ),
+                    Lf!(
+                        "{s} seeding · {l} downloading",
+                        "{s} {ru_word} · {l} {ru_word2}",
+                        ru_word = plural(u64::from(s), ["", ""], ["раздаёт", "раздают", "раздают"]),
+                        ru_word2 = plural(u64::from(l), ["", ""], ["качает", "качают", "качают"]),
                     )
                 }
                 // The error names the tracker, whose name stands right over it.
@@ -245,7 +240,7 @@ impl DetailsView {
             let address = own.as_ref().map_or(&x.host, |(_, r)| &r.url).clone();
             let next = x.next_announce_secs.filter(|_| !x.updating).map(|s| {
                 let d = duration(s);
-                l2(format!("in {d}"), format!("через {d}"))
+                Lf!("in {d}", "через {d}")
             });
             // The hint has the rest: when it answered, a warning, the error in its own words.
             let mut hint = vec![x.error.clone().unwrap_or(when)];
@@ -342,7 +337,7 @@ impl DetailsView {
             SharedString::from(format!("dt-url-rm-{index}")),
             glyph::DELETE,
             false,
-            &l2(format!("Remove {url}"), format!("Убрать {url}")),
+            &Lf!("Remove {url}", "Убрать {url}"),
             p,
         )
         .debug_selector(move || format!("dt-url-rm-{index}"))

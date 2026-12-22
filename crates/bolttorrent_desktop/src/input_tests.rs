@@ -1083,7 +1083,7 @@ fn settings_search_finds_rows_and_enter_opens_their_page(cx: &mut TestAppContext
     w.click(&find);
     let word = match crate::i18n::lang() {
         crate::i18n::Lang::En => "minimum",
-        crate::i18n::Lang::Ru => "минимум",
+        _ => "минимум",
     };
     w.type_text(word);
     // The rows that answer, from Downloads, live: the minimum's box (empty means 2); the queue

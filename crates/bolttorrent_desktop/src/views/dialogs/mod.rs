@@ -43,7 +43,7 @@ use gpui_kit::{
 use crate::{
     api::{Kind, Torrent},
     app::CloseTop,
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf},
     model::{AppModel, ToastTone},
     motion::{self, Presence},
     theme::{self, Palette, glyph, size as sz},
@@ -1439,10 +1439,7 @@ pub fn save_torrent_dialog<V: 'static>(
             m.act(what, call, cx)
         });
         if task.await.is_some() {
-            let text = match lang() {
-                Lang::En => format!("Saved: {to}"),
-                Lang::Ru => format!("Сохранено: {to}"),
-            };
+            let text = Lf!("Saved: {to}", "Сохранено: {to}");
             model.update(cx, |m, cx| {
                 m.toast(text, ToastTone::Ok, None, None, cx);
             });
@@ -1496,10 +1493,7 @@ pub fn move_storage_dialog<V: 'static>(
         let ok = task.await.is_some();
         let _ = this.update(cx, |this, cx| on_moving(this, false, cx));
         if ok {
-            let text = match lang() {
-                Lang::En => format!("Moved to {to}"),
-                Lang::Ru => format!("Перенесено в {to}"),
-            };
+            let text = Lf!("Moved to {to}", "Перенесено в {to}");
             model.update(cx, |m, cx| {
                 m.note_folder(&to, cx);
                 m.toast(text, ToastTone::Ok, None, None, cx);
@@ -1592,10 +1586,7 @@ pub fn save_torrents_dialog<V: 'static>(
             }
         }
         let n = torrents.len() - errors.len();
-        let ok = match lang() {
-            Lang::En => format!("Saved {n} .torrent files to {dir}"),
-            Lang::Ru => format!("Сохранено .torrent-файлов: {n}, в {dir}"),
-        };
+        let ok = Lf!("Saved {n} .torrent files to {dir}", "Сохранено .torrent-файлов: {n}, в {dir}");
         model.update(cx, |m, cx| {
             crate::views::list::actions::report(
                 m,
@@ -1637,10 +1628,7 @@ pub fn to_folder_dialog<V: 'static>(
         }
         let n = hashes.len() - errors.len();
         let what = L("Couldn't move the files", "Не удалось перенести файлы");
-        let ok = match lang() {
-            Lang::En => format!("Moved {n} to {dir}"),
-            Lang::Ru => format!("Перенесено в {dir}: {n}"),
-        };
+        let ok = Lf!("Moved {n} to {dir}", "Перенесено в {dir}: {n}");
         model.update(cx, |m, cx| {
             if n > 0 {
                 m.note_folder(&dir, cx);

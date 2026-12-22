@@ -13,7 +13,7 @@ use gpui_kit::{
 
 use crate::{
     format,
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf},
     motion,
     prefs::Flow,
     theme,
@@ -550,13 +550,10 @@ pub fn ratio(line: &RatioLine, span: Span, skin: &Skin) -> Div {
 pub fn pace(pace: &Pace, flow: Flow, period: Period, span: Span, skin: &Skin) -> Div {
     let p = &skin.p;
     let sent = flow != Flow::Down;
-    let over = match (period, lang()) {
-        (Period::Day, Lang::En) => "today".to_owned(),
-        (Period::Day, Lang::Ru) => "сегодня".to_owned(),
-        (Period::All, Lang::En) => "over all time".to_owned(),
-        (Period::All, Lang::Ru) => "за всё время".to_owned(),
-        (_, Lang::En) => format!("over {}", period.label()),
-        (_, Lang::Ru) => format!("за {}", period.label()),
+    let over = match period {
+        Period::Day => L("today", "сегодня").to_owned(),
+        Period::All => L("over all time", "за всё время").to_owned(),
+        _ => Lf!("over {label}", "за {label}", label = period.label()),
     };
     let caption = format!(
         "{} {over}",

@@ -12,7 +12,7 @@ use gpui_kit::{
 };
 
 use crate::{
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf},
     model::{AppModel, ToastTone},
     theme,
     views::dialogs::{
@@ -190,10 +190,7 @@ impl MonthPictureView {
                 .await;
             model.update(cx, |m, cx| match written {
                 Ok(()) => {
-                    let text = match lang() {
-                        Lang::En => format!("Saved: {shown}"),
-                        Lang::Ru => format!("Сохранено: {shown}"),
-                    };
+                    let text = Lf!("Saved: {shown}", "Сохранено: {shown}");
                     m.toast(text, ToastTone::Ok, None, None, cx);
                 }
                 Err(e) => m.failed(what, &e, cx),

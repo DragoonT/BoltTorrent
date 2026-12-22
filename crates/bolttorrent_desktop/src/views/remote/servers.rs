@@ -14,7 +14,7 @@ use crate::{
     api::{RemoteAuth, RemoteCert, RemoteEdit, RemoteFault, RemoteServer, RemoteWay, remote_url,
         remote_way},
     format,
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf},
     model::ToastTone,
     motion,
     prefs::Look,
@@ -273,10 +273,7 @@ impl RemoteScreen {
                     Ok(s) => {
                         this.read_servers(cx);
                         this.held.remove(&s.id);
-                        let text = match lang() {
-                            Lang::En => format!("{} is saved", quoted(&s.name)),
-                            Lang::Ru => format!("{} сохранён", quoted(&s.name)),
-                        };
+                        let text = Lf!("{server} is saved", "{server} сохранён", server = quoted(&s.name));
                         this.toast(text, ToastTone::Ok, cx);
                         this.form.wants = Some(Some(s));
                         this.form.forget_words();
@@ -359,10 +356,7 @@ impl RemoteScreen {
                     .text_size(theme::fs(14.))
                     .text_color(p.text)
                     .child(motion::spinner_in("rq-spin", 20., p.k, cx.reduce_motion()))
-                    .child(match lang() {
-                        Lang::En => format!("Connecting to {}…", quoted(name)),
-                        Lang::Ru => format!("Подключаемся к {}…", quoted(name)),
-                    }),
+                    .child(Lf!("Connecting to {server}…", "Подключаемся к {server}…", server = quoted(name))),
             )
             .child(
                 btn("rq-connect-cancel", Btn::Ghost, Size::Sm, None, L("Cancel", "Отмена"), false, p)

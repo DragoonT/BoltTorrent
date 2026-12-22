@@ -10,10 +10,10 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, div, px,
 };
 
-use super::{SettingsView, carry, help::Term, tr, ui};
+use super::{SettingsView, carry, help::Term, ui};
 use crate::{
     api::{PluginSettings, PluginsView},
-    i18n::L,
+    i18n::{L, Lf},
     model::SettingsSection,
     theme::Palette,
     views::{search::PYTHON_DOWNLOAD, search_plugins::python_line},
@@ -47,10 +47,7 @@ impl Page {
 fn history_len(t: &str) -> Result<u32, String> {
     match t.trim().parse::<u32>() {
         Ok(n) if n <= 500 => Ok(n),
-        _ => Err(tr(
-            "A whole number from 0 to 500".into(),
-            "Нужно целое число от 0 до 500".into(),
-        )),
+        _ => Err(L("A whole number from 0 to 500", "Нужно целое число от 0 до 500").to_owned()),
     }
 }
 
@@ -256,7 +253,7 @@ impl SettingsView {
                 )
                 .to_owned()
             } else {
-                tr(format!("Sites of your own: {on} of {n} on."), format!("Своих сайтов включено: {on} из {n}"))
+                Lf!("Sites of your own: {on} of {n} on.", "Своих сайтов включено: {on} из {n}")
             })
             .keywords("nova qbittorrent installed search plugins indexers установленные поисковые плагины индексаторы")
             .control(
@@ -279,10 +276,7 @@ impl SettingsView {
                 found = sm;
                 match path {
                     Some(_) => py_line,
-                    None => tr(
-                        format!("{py_line}, found by itself"),
-                        format!("{py_line}, нашёлся сам"),
-                    ),
+                    None => Lf!("{py_line}, found by itself", "{py_line}, нашёлся сам"),
                 }
             }
             Some(sm) => format!("{py_line}. {sm}"),

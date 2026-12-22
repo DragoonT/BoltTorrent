@@ -10,9 +10,9 @@ use gpui_kit::{
     Subscription, WeakEntity, Window, div, px,
 };
 
-use crate::{i18n::L, present::engine_text, theme::Palette, theme::glyph};
+use crate::{i18n::{L, Lf}, present::engine_text, theme::Palette, theme::glyph};
 
-use super::{DetailsView, l2, ui};
+use super::{DetailsView, ui};
 
 pub(super) struct Renaming {
     /// The file's or the folder's path in the torrent, as `files` gives it.
@@ -199,15 +199,9 @@ impl DetailsView {
     ) -> AnyElement {
         let name = path.last().cloned().unwrap_or_default();
         let tip = if folder {
-            l2(
-                format!("Rename the folder “{name}”"),
-                format!("Переименовать папку «{name}»"),
-            )
+            Lf!("Rename the folder “{name}”", "Переименовать папку «{name}»")
         } else {
-            l2(
-                format!("Rename “{name}”"),
-                format!("Переименовать «{name}»"),
-            )
+            Lf!("Rename “{name}”", "Переименовать «{name}»")
         };
         ui::icon_button(id, glyph::RENAME, true, &tip, p)
             .flex_shrink_0()

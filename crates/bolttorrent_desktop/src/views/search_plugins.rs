@@ -15,12 +15,11 @@ use gpui_kit::{
 
 use crate::{
     api::{Call, Indexer, PluginSettings, PluginUpdated, PluginsView, PythonState, SearchPlugin},
-    i18n::L,
+    i18n::{L, Lf},
     model::{AppModel, ToastAction, ToastTone},
     views::{
         dialogs::{DialogFocus, Shown},
         popup::Popup,
-        rss::l2,
     },
 };
 
@@ -57,17 +56,14 @@ fn update_texts(done: &[PluginUpdated], plugins: &[SearchPlugin]) -> (Option<Str
         (true, false) => None,
         _ => {
             let list = list.join(", ");
-            Some(l2(format!("Updated: {list}"), format!("Обновлено: {list}")))
+            Some(Lf!("Updated: {list}", "Обновлено: {list}"))
         }
     };
     let names: Vec<String> = failed.iter().map(|u| name(u)).collect();
     let failed = failed.first().and_then(|u| u.error.as_deref()).map(|e| {
         let names = names.join(", ");
         let why = crate::present::engine_text(e);
-        l2(
-            format!("Not updated: {names}. {why}"),
-            format!("Не обновлено: {names}. {why}"),
-        )
+        Lf!("Not updated: {names}. {why}", "Не обновлено: {names}. {why}")
     });
     (updated, failed)
 }
@@ -239,10 +235,7 @@ impl PluginsDialog {
         };
         self.model.update(cx, |m, cx| {
             m.toast(
-                l2(
-                    format!("\u{201c}{name}\u{201d} removed"),
-                    format!("«{name}» удалён"),
-                ),
+                Lf!("\u{201c}{name}\u{201d} removed", "«{name}» удалён"),
                 ToastTone::Info,
                 Some(UNDO_FOR),
                 Some(back),
@@ -386,10 +379,7 @@ impl PluginsDialog {
                     this.going.take_if(|(old, _)| old.id == p.id);
                     let (name, v) = (p.display_name().to_owned(), p.version.clone());
                     this.toast(
-                        l2(
-                            format!("\u{201c}{name}\u{201d} {v} installed"),
-                            format!("«{name}» {v} установлен"),
-                        ),
+                        Lf!("\u{201c}{name}\u{201d} {v} installed", "«{name}» {v} установлен"),
                         ToastTone::Ok,
                         cx,
                     );
@@ -515,39 +505,28 @@ pub fn python_line(v: &PluginsView) -> (String, Option<String>, bool) {
     let min = &py.min;
     match py.state {
         PythonState::Ok => (
-            l2(
-                format!("Python {}", py.version.clone().unwrap_or_default()),
-                format!("Python {}", py.version.clone().unwrap_or_default()),
-            ),
+            Lf!("Python {version}", "Python {version}", version = py.version.clone().unwrap_or_default()),
             py.exe.clone(),
             true,
         ),
         PythonState::TooOld => (
-            l2(
-                format!(
-                    "Python {} is too old: plugins need {min} or later",
-                    py.version.clone().unwrap_or_default()
-                ),
-                format!(
-                    "Python {} слишком старый: плагинам нужен {min} или новее",
-                    py.version.clone().unwrap_or_default()
-                ),
+            Lf!(
+                "Python {version} is too old: plugins need {min} or later",
+                "Python {version} слишком старый: плагинам нужен {min} или новее",
+                version = py.version.clone().unwrap_or_default(),
             ),
             py.exe.clone(),
             false,
         ),
         PythonState::BadPath => (
-            l2(
-                "The chosen python.exe doesn't run".into(),
-                "Выбранный python.exe не запускается".into(),
-            ),
+            L("The chosen python.exe doesn't run", "Выбранный python.exe не запускается").to_owned(),
             py.exe.clone(),
             false,
         ),
         PythonState::Missing => (
-            l2(
-                format!("Python isn't installed: plugins need Python {min} or later"),
-                format!("Python не установлен: плагинам нужен Python {min} или новее"),
+            Lf!(
+                "Python isn't installed: plugins need Python {min} or later",
+                "Python не установлен: плагинам нужен Python {min} или новее",
             ),
             Some(
                 L(

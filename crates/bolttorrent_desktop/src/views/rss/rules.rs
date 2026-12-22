@@ -12,12 +12,12 @@ use std::rc::Rc;
 
 use super::{
     Field, Menu, RssView, Tab, UNDO_FOR, clone_rule, empty_state, episode_error, expr_error, ibtn,
-    l2, more_like::{Like, takes}, new_rule, text_scale, unix_now,
+    more_like::{Like, takes}, new_rule, text_scale, unix_now,
 };
 use crate::{
     api::{RssItem, RssOptions, RssRule},
     format::ago,
-    i18n::L,
+    i18n::{L, Lf},
     model::{AppModel, LikeFrom, NewFeed, ToastAction, ToastTone},
     theme::{self, KeyStop as _, Palette, glyph},
     views::{
@@ -219,17 +219,21 @@ pub(super) fn rule_line(r: &RssRule) -> String {
         w => w,
     });
     match starts_at(&r.episode_filter) {
-        Some((s, 0)) => parts.push(l2(format!("from season {s}"), format!("с сезона {s}"))),
-        Some((s, e)) => parts.push(l2(format!("from S{s:02}E{e:02}"), format!("с S{s:02}E{e:02}"))),
+        Some((s, 0)) => parts.push(Lf!("from season {s}", "с сезона {s}")),
+        Some((s, e)) => parts.push(Lf!("from S{s:02}E{e:02}", "с S{s:02}E{e:02}")),
         None if !r.episode_filter.trim().is_empty() => {
-            parts.push(l2(format!("episodes {}", r.episode_filter.trim()), format!("серии {}", r.episode_filter.trim())))
+            parts.push(Lf!(
+                "episodes {episode_filter}",
+                "серии {episode_filter}",
+                episode_filter = r.episode_filter.trim(),
+            ))
         }
         None => {}
     }
     let not = r.must_not_contain.trim();
     if !not.is_empty() && not != "s??e" {
         let not = not.replace('|', ", ");
-        parts.push(l2(format!("without {not}"), format!("кроме {not}")));
+        parts.push(Lf!("without {not}", "кроме {not}"));
     }
     parts.extend(r.category.clone());
     parts.join(" \u{b7} ")
@@ -491,12 +495,12 @@ impl RssView {
             this.back_to_search(cx);
             let name = rule.name.clone();
             let said = match (new, like) {
-                (_, true) => l2(
-                    format!("\u{201c}{name}\u{201d}: new ones will download by themselves"),
-                    format!("«{name}»: новые скачаются сами"),
+                (_, true) => Lf!(
+                    "\u{201c}{name}\u{201d}: new ones will download by themselves",
+                    "«{name}»: новые скачаются сами",
                 ),
-                (true, _) => l2(format!("Rule \u{201c}{name}\u{201d} added"), format!("Правило «{name}» добавлено")),
-                _ => l2(format!("Rule \u{201c}{name}\u{201d} saved"), format!("Правило «{name}» сохранено")),
+                (true, _) => Lf!("Rule \u{201c}{name}\u{201d} added", "Правило «{name}» добавлено"),
+                _ => Lf!("Rule \u{201c}{name}\u{201d} saved", "Правило «{name}» сохранено"),
             };
             let undo = new.then(|| this.undo(rule.id.clone(), made, cx));
             this.model.update(cx, |m, cx| m.toast(said, ToastTone::Ok, None, undo, cx));
@@ -549,7 +553,7 @@ impl RssView {
         };
         self.rules = Some(next.clone());
         self.put_rules(next, cx, move |this, cx| {
-            let said = l2(format!("Rule \u{201c}{name}\u{201d} removed"), format!("Правило «{name}» удалено"));
+            let said = Lf!("Rule \u{201c}{name}\u{201d} removed", "Правило «{name}» удалено");
             this.model.update(cx, |m, cx| m.toast(said, ToastTone::Info, Some(UNDO_FOR), Some(back), cx));
         });
     }
@@ -588,9 +592,9 @@ impl RssView {
                     let _ = this.update(cx, |this, cx| {
                         let shown = to.display().to_string();
                         this.toast(
-                            l2(
-                                format!("Rules saved for qBittorrent: {shown}"),
-                                format!("Правила сохранены для qBittorrent: {shown}"),
+                            Lf!(
+                                "Rules saved for qBittorrent: {shown}",
+                                "Правила сохранены для qBittorrent: {shown}",
                             ),
                             cx,
                         );
@@ -705,9 +709,9 @@ impl RssView {
             note(
                 p.k,
                 glyph::IMPORT,
-                l2(
-                    format!("Rules in the file: {n}. Those that are on start downloading at once."),
-                    format!("Правил в файле: {n}. Включённые начнут качать сразу."),
+                Lf!(
+                    "Rules in the file: {n}. Those that are on start downloading at once.",
+                    "Правил в файле: {n}. Включённые начнут качать сразу.",
                 ),
                 p,
             )
@@ -835,10 +839,7 @@ impl RssView {
             n => n.to_owned(),
         };
         let last = match r.last_match {
-            Some(t) => l2(
-                format!("last download {}", ago(t, unix_now())),
-                format!("последняя загрузка {}", ago(t, unix_now())),
-            ),
+            Some(t) => Lf!("last download {when}", "последняя загрузка {when}", when = ago(t, unix_now())),
             None => L("nothing downloaded yet", "ещё ничего не скачало").to_owned(),
         };
         let line = if broken {

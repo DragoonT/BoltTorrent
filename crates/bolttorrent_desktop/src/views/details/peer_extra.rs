@@ -14,14 +14,15 @@ use gpui_kit::{
 use std::sync::Arc;
 
 use crate::{
+    format::{decimal, percent_sign},
     api::{Backend, Call, HttpSource, Kind, PeerDetail, Torrent},
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf},
     model::ToastTone,
     theme::{self, Palette, glyph},
 };
 
 use super::{
-    DetailsView, l2,
+    DetailsView,
     ui::{self, Variant, button, icon_button},
 };
 
@@ -63,10 +64,7 @@ struct PeerMenu {
 /// A share with one decimal, not capped (a contribution can pass 100 %): "65.8%" / "65,8 %".
 pub fn pct1(v: f64) -> String {
     let s = format!("{:.1}", (v * 100.).max(0.));
-    match lang() {
-        Lang::Ru => format!("{}\u{a0}%", s.replace('.', ",")),
-        Lang::En => format!("{s}%"),
-    }
+    format!("{}{}", decimal(s), percent_sign())
 }
 
 /// What each flag of `flags` means, one per line (the Flags column's tooltip).
@@ -107,9 +105,9 @@ pub fn flags_legend(flags: &str) -> String {
 
 /// The Country cell's tooltip.
 pub fn country_tip(code: &str) -> String {
-    l2(
-        format!("Country: {code} (IP to Country Lite by DB-IP.com)"),
-        format!("Страна: {code} (IP to Country Lite от DB-IP.com)"),
+    Lf!(
+        "Country: {code} (IP to Country Lite by DB-IP.com)",
+        "Страна: {code} (IP to Country Lite от DB-IP.com)",
     )
 }
 
@@ -247,10 +245,7 @@ impl DetailsView {
                 }
                 let host = bolttorrent_core::host_of(&src.url);
                 this.offer_back(
-                    l2(
-                        format!("HTTP source {host} removed"),
-                        format!("HTTP-источник {host} убран"),
-                    ),
+                    Lf!("HTTP source {host} removed", "HTTP-источник {host} убран"),
                     L(
                         "Couldn't put the HTTP source back",
                         "Не удалось вернуть HTTP-источник",
@@ -325,7 +320,7 @@ impl DetailsView {
             .on_click(cx.listener({
                 let addr = addr.clone();
                 move |this, _, _, cx| {
-                    let said = l2(format!("Copied {addr}"), format!("Скопировано: {addr}"));
+                    let said = Lf!("Copied {addr}", "Скопировано: {addr}");
                     this.copy_and_say(addr.clone(), said, cx);
                 }
             })),
@@ -340,7 +335,7 @@ impl DetailsView {
                     p,
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    let said = l2(format!("Copied {host}"), format!("Скопировано: {host}"));
+                    let said = Lf!("Copied {host}", "Скопировано: {host}");
                     this.copy_and_say(host.clone(), said, cx);
                 })),
             );
@@ -372,11 +367,9 @@ impl DetailsView {
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.extra.menu = None;
                     let a = addr.clone();
-                    let ok = l2(
-                        format!("Banned {a}. Unban it in Settings → Privacy."),
-                        format!(
-                            "{a} заблокирован. Снять блокировку — в настройках, «Приватность»."
-                        ),
+                    let ok = Lf!(
+                        "Banned {a}. Unban it in Settings → Privacy.",
+                        "{a} заблокирован. Снять блокировку — в настройках, «Приватность».",
                     );
                     this.fire_then_toast(
                         L("Couldn't ban the peer", "Не удалось заблокировать пира"),
@@ -580,13 +573,9 @@ impl DetailsView {
                             .text_color(if editing { p.k_text() } else { p.text })
                             .child(url.clone())
                             .tooltip(ui::tip(if src.bep17 {
-                                l2(
-                                    format!(
-                                        "{url}\nBEP 17 HTTP seed: asked for whole pieces by number"
-                                    ),
-                                    format!(
-                                        "{url}\nHTTP-сид BEP 17: отдаёт куски целиком по номеру"
-                                    ),
+                                Lf!(
+                                    "{url}\nBEP 17 HTTP seed: asked for whole pieces by number",
+                                    "{url}\nHTTP-сид BEP 17: отдаёт куски целиком по номеру",
                                 )
                             } else {
                                 url.clone()
@@ -606,7 +595,7 @@ impl DetailsView {
                             SharedString::from(format!("dt-src-edit-{i}")),
                             EDIT,
                             false,
-                            &l2(format!("Edit {url}"), format!("Изменить {url}")),
+                            &Lf!("Edit {url}", "Изменить {url}"),
                             p,
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -620,7 +609,7 @@ impl DetailsView {
                             SharedString::from(format!("dt-src-rm-{i}")),
                             glyph::DELETE,
                             false,
-                            &l2(format!("Remove {url_r}"), format!("Убрать {url_r}")),
+                            &Lf!("Remove {url_r}", "Убрать {url_r}"),
                             p,
                         )
                         .debug_selector(move || format!("dt-src-rm-{i}"))
@@ -703,15 +692,12 @@ impl DetailsView {
 
 /// "2.37 copies" / "2,37 копии".
 pub fn copies_text(v: f32) -> String {
-    let s = format!("{v:.2}");
-    match lang() {
-        Lang::Ru => s.replace('.', ","),
-        Lang::En => s,
-    }
+    decimal(format!("{v:.2}"))
 }
 
 #[cfg(test)]
 mod tests {
+    use crate::i18n::Lang;
     use super::*;
 
     #[test]

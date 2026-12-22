@@ -23,7 +23,7 @@ use bolttorrent_core::MonthGiven;
 use crate::{
     api::Torrent,
     format,
-    i18n::{L, Lang, lang, plural},
+    i18n::{L, Lc, Lf, Lang, lang, plural},
     theme::{self, KeyStop as _},
     views::{dialogs::tip, tablo::{anim, meters::{self, Snap}}},
 };
@@ -39,43 +39,43 @@ use super::{
 
 /// "November" / "Ноябрь".
 pub fn month_full(date: NaiveDate) -> &'static str {
-    const EN: [&str; 12] = [
-        "January", "February", "March", "April", "May", "June", "July", "August", "September",
-        "October", "November", "December",
-    ];
-    const RU: [&str; 12] = [
-        "Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь",
-        "Октябрь", "Ноябрь", "Декабрь",
-    ];
-    let i = date.month0() as usize;
-    L(EN[i], RU[i])
+    [
+        L("January", "Январь"), L("February", "Февраль"), L("March", "Март"), L("April", "Апрель"),
+        L("May", "Май"), L("June", "Июнь"), L("July", "Июль"), L("August", "Август"),
+        L("September", "Сентябрь"), L("October", "Октябрь"), L("November", "Ноябрь"), L("December", "Декабрь"),
+    ][date.month0() as usize]
 }
 
 /// "in November" / "в ноябре".
 fn month_in(date: NaiveDate) -> String {
-    const RU: [&str; 12] = [
-        "январе", "феврале", "марте", "апреле", "мае", "июне", "июле", "августе", "сентябре",
-        "октябре", "ноябре", "декабре",
-    ];
-    match lang() {
-        Lang::En => format!("in {}", month_full(date)),
-        Lang::Ru => format!("в\u{a0}{}", RU[date.month0() as usize]),
-    }
+    let i = date.month0() as usize;
+    [
+        L("in January", "в\u{a0}январе"), L("in February", "в\u{a0}феврале"), L("in March", "в\u{a0}марте"),
+        L("in April", "в\u{a0}апреле"), L("in May", "в\u{a0}мае"), L("in June", "в\u{a0}июне"),
+        L("in July", "в\u{a0}июле"), L("in August", "в\u{a0}августе"), L("in September", "в\u{a0}сентябре"),
+        L("in October", "в\u{a0}октябре"), L("in November", "в\u{a0}ноябре"), L("in December", "в\u{a0}декабре"),
+    ][i]
+    .to_owned()
 }
+
+const AFTER_A_DAY: &str = "a month after its day, as in “27 January”";
 
 /// "27 November" / "27 ноября".
 pub fn day_full(date: NaiveDate) -> String {
-    const RU: [&str; 12] = [
-        "января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября",
-        "октября", "ноября", "декабря",
-    ];
-    let month = L(month_full(date), RU[date.month0() as usize]);
-    format!("{}\u{a0}{month}", date.day())
+    let i = date.month0() as usize;
+    let month = [
+        Lc(AFTER_A_DAY, "January", "января"), Lc(AFTER_A_DAY, "February", "февраля"), Lc(AFTER_A_DAY, "March", "марта"), Lc(AFTER_A_DAY, "April", "апреля"),
+        Lc(AFTER_A_DAY, "May", "мая"), Lc(AFTER_A_DAY, "June", "июня"), Lc(AFTER_A_DAY, "July", "июля"), Lc(AFTER_A_DAY, "August", "августа"),
+        Lc(AFTER_A_DAY, "September", "сентября"), Lc(AFTER_A_DAY, "October", "октября"), Lc(AFTER_A_DAY, "November", "ноября"), Lc(AFTER_A_DAY, "December", "декабря"),
+    ][i];
+    // translators: A day with the whole name of its month: "27 November".
+    Lf!("{day}\u{a0}{month}", "{day}\u{a0}{month}", day = date.day())
 }
 
 /// "November 2026" / "Ноябрь 2026".
 pub fn title(month: NaiveDate) -> String {
-    format!("{} {}", month_full(month), month.year())
+    // translators: A month with its year: "November 2026".
+    Lf!("{month} {year}", "{month} {year}", month = month_full(month), year = month.year())
 }
 
 /// "3.2 full copies" / "3,2 полной копии"; None below a tenth of one.
@@ -261,14 +261,12 @@ impl Facts {
                 let (what, than) = change_than(share, &than);
                 (what, than, share >= 0.005)
             }
-            None if was == 0 => match lang() {
-                Lang::En => ("nothing".into(), format!(" {than}"), false),
-                Lang::Ru => (String::new(), format!("{than} ничего"), false),
+            None if lang() == Lang::Ru => match was {
+                0 => (String::new(), format!("{than} ничего"), false),
+                was => (String::new(), format!("{than} {}", format::bytes(was)), false),
             },
-            None => match lang() {
-                Lang::En => (String::new(), format!("{} {than}", format::bytes(was)), false),
-                Lang::Ru => (String::new(), format!("{than} {}", format::bytes(was)), false),
-            },
+            None if was == 0 => (L("nothing", "ничего").to_owned(), format!(" {than}"), false),
+            None => (String::new(), format!("{} {than}", format::bytes(was)), false),
         })
     }
 

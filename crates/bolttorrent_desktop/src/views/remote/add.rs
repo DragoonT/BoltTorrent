@@ -14,7 +14,7 @@ use gpui_kit::{
 
 use crate::{
     api::{RemoteAdd, RemoteAdded, RemoteFault},
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf},
     model::ToastTone,
     theme::{self, Palette},
     views::{
@@ -175,10 +175,10 @@ impl RemoteScreen {
         let (links, bad) = links_in(&b.links.read(cx).value());
         if !bad.is_empty() {
             let few = bad.iter().take(3).cloned().collect::<Vec<_>>().join(", ");
-            self.add.bad = Some(match lang() {
-                Lang::En => format!("Not a link: {few}. It has to begin with magnet:? or http(s)://."),
-                Lang::Ru => format!("Не ссылка: {few}. Она начинается с magnet:? или http(s)://."),
-            });
+            self.add.bad = Some(Lf!(
+                "Not a link: {few}. It has to begin with magnet:? or http(s)://.",
+                "Не ссылка: {few}. Она начинается с magnet:? или http(s)://.",
+            ));
             cx.notify();
             return;
         }
@@ -236,11 +236,12 @@ impl RemoteScreen {
 
     fn said_added(&mut self, n: RemoteAdded, server: &str, cx: &mut Context<Self>) {
         let (some, to) = (torrents(n.added as usize), quoted(server));
-        let text = match (lang(), n.failed) {
-            (Lang::En, 0) => format!("Sent to {to}: {some}"),
-            (Lang::Ru, 0) => format!("Отправлено на {to}: {some}"),
-            (Lang::En, f) => format!("Sent to {to}: {some}. Not taken: {f}, maybe they are there already"),
-            (Lang::Ru, f) => format!("Отправлено на {to}: {some}. Не принято: {f}, возможно, они там уже есть"),
+        let text = match n.failed {
+            0 => Lf!("Sent to {to}: {some}", "Отправлено на {to}: {some}"),
+            f => Lf!(
+                "Sent to {to}: {some}. Not taken: {f}, maybe they are there already",
+                "Отправлено на {to}: {some}. Не принято: {f}, возможно, они там уже есть",
+            ),
         };
         let tone = if n.failed == 0 { ToastTone::Ok } else { ToastTone::Info };
         self.toast(text, tone, cx);
@@ -312,10 +313,7 @@ impl RemoteScreen {
         if self.add.files.len() > 40 {
             let n = self.add.files.len() - 40;
             files = files.child(hint(
-                match lang() {
-                    Lang::En => format!("and {n} more"),
-                    Lang::Ru => format!("и ещё {n}"),
-                },
+                Lf!("and {n} more", "и ещё {n}"),
                 p,
             ));
         }
@@ -438,10 +436,11 @@ impl RemoteScreen {
                 .when(!busy, |d| d.on_click(cx.listener(|this, _, _, cx| this.submit_add(cx))))
                 .into_any_element(),
         ];
-        let sub = match lang() {
-            Lang::En => format!("{} downloads them, not this computer", quoted(&v.server.name)),
-            Lang::Ru => format!("Качать будет {}, а не этот компьютер", quoted(&v.server.name)),
-        };
+        let sub = Lf!(
+            "{server} downloads them, not this computer",
+            "Качать будет {server}, а не этот компьютер",
+            server = quoted(&v.server.name),
+        );
         dialog(
             Frame {
                 id: "rq-add",

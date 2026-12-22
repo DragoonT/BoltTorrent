@@ -16,7 +16,7 @@ use gpui_kit::{
 use crate::{
     api::SpeedMode,
     format::speed,
-    i18n::{L, Lang, lang},
+    i18n::{L, lang},
     layout::Tool,
     model::{Gate, UiEvent},
     prefs::Look,
@@ -947,13 +947,15 @@ impl ClassicView {
                     .child(value(up_l, if quiet { p.amber } else { p.text })),
             )
             .when(!open, |d| {
-                d.tooltip(tip(match (quiet, lang()) {
-                    (true, Lang::En) => "Quiet mode is on. Click to change the speed limits",
-                    (true, Lang::Ru) => {
-                        "Включён тихий режим. Нажмите, чтобы сменить пределы скорости"
-                    }
-                    (false, Lang::En) => "Speed limits: click to change them",
-                    (false, Lang::Ru) => "Пределы скорости: нажмите, чтобы сменить",
+                d.tooltip(tip(match quiet {
+                    true => L(
+                        "Quiet mode is on. Click to change the speed limits",
+                        "Включён тихий режим. Нажмите, чтобы сменить пределы скорости",
+                    ),
+                    false => L(
+                        "Speed limits: click to change them",
+                        "Пределы скорости: нажмите, чтобы сменить",
+                    ),
                 }))
             })
             // The menu opens on the press, so a second press can put it away.

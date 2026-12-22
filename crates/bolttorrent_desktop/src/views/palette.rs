@@ -27,7 +27,7 @@ mod rank;
 use crate::{
     api::{AfterDone, ChartSpan, Kind, SpeedMode, StateName, Torrent},
     format::{bytes, speed},
-    i18n::{L, Lang, count, in_other, lang},
+    i18n::{L, Lf, Lang, in_other, lang, count},
     layout::Tile,
     model::{AppModel, Gate, SettingsSection, ViewMode},
     model_chart::ChartAt,
@@ -115,7 +115,8 @@ enum PaletteAction {
     ToggleQuiet,
     CycleTheme,
     FreeSpace,
-    ToggleLang,
+    /// Another language of the window.
+    Speak(Lang),
     ToggleHero,
     /// The speed tile's chart shows this much time.
     Chart(ChartSpan),
@@ -744,13 +745,7 @@ impl PaletteView {
             PaletteAction::ToggleQuiet => m.toggle_quiet(cx),
             PaletteAction::CycleTheme => m.cycle_theme(cx),
             PaletteAction::FreeSpace => m.open_space(None, cx),
-            PaletteAction::ToggleLang => {
-                let next = match lang() {
-                    Lang::En => Lang::Ru,
-                    Lang::Ru => Lang::En,
-                };
-                m.set_lang(next, cx);
-            }
+            PaletteAction::Speak(l) => m.set_lang(l, cx),
             PaletteAction::ToggleHero => m.toggle_hero_compact(cx),
             PaletteAction::Chart(s) => m.set_chart(ChartAt::Tile, Some(s), cx),
             PaletteAction::ToggleMini => cx.defer(super::mini::toggle),
@@ -865,10 +860,7 @@ impl PaletteView {
                 .copied()
         };
         let air_on = m.air_on();
-        let go = |t: TabId| match lang() {
-            Lang::En => format!("Switch to {}", tabs.name(t)),
-            Lang::Ru => format!("Перейти: {}", tabs.name(t)),
-        };
+        let go = |t: TabId| Lf!("Switch to {name}", "Перейти: {name}", name = tabs.name(t));
         let vpn = L("VPN seeding", "раздача через VPN");
         let go_all = go(TabId::All);
         // In the one list the two networks have no tab: the choice is what the tiles tell of.
@@ -881,31 +873,29 @@ impl PaletteView {
         } else {
             (format!("{} ({vpn})", go(TabId::Air)), go(TabId::Intake))
         };
-        let go_stats = match lang() {
-            Lang::En => format!("Open {}", tabs.name(TabId::Stats)),
-            Lang::Ru => format!("Открыть: {}", tabs.name(TabId::Stats)),
-        };
+        let go_stats = Lf!("Open {name}", "Открыть: {name}", name = tabs.name(TabId::Stats));
         let (air_name, intake_name) = (tabs.name(TabId::Air), tabs.name(TabId::Intake));
         let merge = if tabs.merged {
-            match lang() {
-                Lang::En => format!("Split into «{air_name}» and «{intake_name}»"),
-                Lang::Ru => format!("Разделить на «{air_name}» и «{intake_name}»"),
-            }
+            Lf!(
+                "Split into «{air_name}» and «{intake_name}»",
+                "Разделить на «{air_name}» и «{intake_name}»",
+            )
         } else {
-            match lang() {
-                Lang::En => format!("Merge «{air_name}» and «{intake_name}» into one tab"),
-                Lang::Ru => format!("Объединить «{air_name}» и «{intake_name}» в одну вкладку"),
-            }
+            Lf!(
+                "Merge «{air_name}» and «{intake_name}» into one tab",
+                "Объединить «{air_name}» и «{intake_name}» в одну вкладку",
+            )
         };
         let air_hay = format!("air seed upload эфир отдача {}", air_name.to_lowercase());
         let intake_hay = format!("download загрузки {}", intake_name.to_lowercase());
 
         // 1. Actions
         let (fixes_n, _) = super::fixes::tally(m);
-        let fixes_label = match lang() {
-            Lang::En => format!("What to fix: {}", super::fixes::count_text(fixes_n)),
-            Lang::Ru => format!("Что починить: {}", super::fixes::count_text(fixes_n)),
-        };
+        let fixes_label = Lf!(
+            "What to fix: {problems}",
+            "Что починить: {problems}",
+            problems = super::fixes::count_text(fixes_n),
+        );
         let pause_all = match m.scope() {
             None => L("Pause all", "Приостановить все").to_owned(),
             Some(k) => format!(
@@ -1146,16 +1136,6 @@ impl PaletteView {
                 PaletteAction::SetLook(Look::Classic),
             ),
             (
-                "languages",
-                match lang() {
-                    Lang::En => "Switch language to Русский",
-                    Lang::Ru => "Переключить язык на English",
-                },
-                "language english russian язык русский английский",
-                None,
-                PaletteAction::ToggleLang,
-            ),
-            (
                 if compact {
                     "chevrons-down"
                 } else {
@@ -1298,6 +1278,19 @@ impl PaletteView {
                 shortcut: sc,
                 action,
                 keywords: kw.to_owned(),
+            });
+        }
+        for l in Lang::all().into_iter().filter(|l| *l != lang()) {
+            items.push(PaletteItem {
+                group: Group::Actions,
+                svg: Some("languages"),
+                glyph: None,
+                accent: None,
+                title: Lf!("Switch language to {name}", "Переключить язык на {name}", name = l.name()),
+                subtitle: None,
+                shortcut: None,
+                action: PaletteAction::Speak(l),
+                keywords: format!("language translation {} english russian язык перевод русский английский", l.as_str()),
             });
         }
         // The spans of the speed tile's chart, where the tile is drawn; six more lines only for
@@ -1649,10 +1642,7 @@ impl PaletteView {
                 svg: Some("telescope"),
                 glyph: None,
                 accent: None,
-                title: match lang() {
-                    Lang::En => format!("Look for “{words}” on the web"),
-                    Lang::Ru => format!("Искать «{words}» в интернете"),
-                },
+                title: Lf!("Look for “{words}” on the web", "Искать «{words}» в интернете"),
                 subtitle: None,
                 shortcut: None,
                 action: PaletteAction::SearchFor(words),

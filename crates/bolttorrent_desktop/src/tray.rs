@@ -564,7 +564,7 @@ impl MenuState {
 /// window, as its tooltip shows no speeds. The words are those of the taskbar's jump list (`shell::title`) and the title bar.
 #[cfg(any(windows, target_os = "macos", test))]
 fn entries(state: &MenuState, locked: bool) -> Vec<Entry> {
-    use crate::i18n::L;
+    use crate::i18n::{L, Lf};
     let item = |c: Command, label: &str| Entry::Item(c, label.to_owned());
     let item_if = |on: bool, c: Command, label: &str| {
         if on { item(c, label) } else { Entry::Off(label.to_owned()) }
@@ -594,10 +594,7 @@ fn entries(state: &MenuState, locked: bool) -> Vec<Entry> {
     if let Some(version) = &state.update {
         menu.push(Entry::Item(
             Command::Update,
-            match crate::i18n::lang() {
-                crate::i18n::Lang::En => format!("Restart and update to {version}"),
-                crate::i18n::Lang::Ru => format!("Обновить до {version} и перезапустить"),
-            },
+            Lf!("Restart and update to {version}", "Обновить до {version} и перезапустить"),
         ));
     }
     menu.push(item(Command::Quit, L("Quit", "Выход")));
@@ -628,7 +625,7 @@ fn menu_name(name: &str) -> String {
 /// The tray icon's tooltip: «BoltTorrent», the speeds when something moves, and the lock.
 #[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 fn tip(locked: bool, down: u64, up: u64, startup: Option<&crate::api::Startup>) -> String {
-    use crate::i18n::{L, Lang, lang};
+    use crate::i18n::{L, Lf};
     if locked {
         return L("BoltTorrent — locked", "BoltTorrent — заблокирован").to_owned();
     }
@@ -640,10 +637,7 @@ fn tip(locked: bool, down: u64, up: u64, startup: Option<&crate::api::Startup>) 
         tip.push_str(&crate::present::startup_text(s));
         if let Some(secs) = s.eta_secs {
             let left = crate::format::duration(secs.max(1));
-            tip.push_str(&match lang() {
-                Lang::En => format!("\nAbout {left} left"),
-                Lang::Ru => format!("\nОсталось около {left}"),
-            });
+            tip.push_str(&Lf!("\nAbout {left} left", "\nОсталось около {left}"));
         }
     }
     if down != 0 || up != 0 {

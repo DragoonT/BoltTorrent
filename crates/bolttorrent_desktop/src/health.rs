@@ -4,8 +4,8 @@
 
 use crate::{
     api::{AirHour, EngineEvent, EventKind, Kind, Link, SessionStats, Snapshot, StateName},
-    format::{NB, bytes, clock, duration, when},
-    i18n::{L, Lang, count, lang, plural},
+    format::{bytes, clock, duration, when},
+    i18n::{L, Lf, count, plural},
     present::{after_colon, engine_text, event_for, event_text, human_error},
     trouble::{self, PortMove},
     views::hero::since,
@@ -206,13 +206,6 @@ pub struct Health {
     pub unreached: bool,
 }
 
-fn l2(en: String, ru: String) -> String {
-    match lang() {
-        Lang::En => en,
-        Lang::Ru => ru,
-    }
-}
-
 /// What the verdict and the checks read, worked out once.
 struct Facts<'a> {
     i: &'a Input<'a>,
@@ -352,10 +345,9 @@ fn verdict(f: &Facts) -> Verdict {
                 .map(|l| duration(f.i.now.saturating_sub(l.at)));
             let reason = engine_text(reason);
             let reason = reason.trim_end_matches('.');
-            let lasts = match (gone, lang()) {
-                (Some(d), Lang::En) => format!(", for {d} now"),
-                (Some(d), Lang::Ru) => format!(", уже {d}"),
-                (None, _) => String::new(),
+            let lasts = match gone {
+                Some(d) => Lf!(", for {d} now", ", уже {d}"),
+                None => String::new(),
             };
             let then = L(
                 "Air goes on by itself once it is back; nothing goes out past the VPN.",
@@ -409,9 +401,9 @@ fn verdict(f: &Facts) -> Verdict {
                 ["torrent has", "torrents have"],
                 ["раздачи", "раздач", "раздач"],
             );
-            l2(
-                format!("The adapter works, but {n} an error. «Errors» over the list shows them."),
-                format!("Адаптер работает, но у {n} ошибка. Их покажет фильтр «Ошибки»."),
+            Lf!(
+                "The adapter works, but {n} an error. «Errors» over the list shows them.",
+                "Адаптер работает, но у {n} ошибка. Их покажет фильтр «Ошибки».",
             )
         } else {
             L(
@@ -429,36 +421,32 @@ fn verdict(f: &Facts) -> Verdict {
     let up_for = f.up_for.unwrap_or(0);
     if f.unreached {
         let d = duration(up_for);
-        let lead = l2(
-            format!("Only peers with an open port get anything: not one came in for {d}."),
-            format!("Раздача идёт только тем, у кого открыт порт: за {d} ни одного входящего."),
+        let lead = Lf!(
+            "Only peers with an open port get anything: not one came in for {d}.",
+            "Раздача идёт только тем, у кого открыт порт: за {d} ни одного входящего.",
         );
         if let Some(m) = f.moved {
             return say(
                 Level::Red,
                 L("Peers can't connect to Air", "Пиры не могут подключиться к Эфиру").to_owned(),
-                l2(
-                    format!(
-                        "{lead} Most likely the VPN still forwards the old port {}, while Air listens on {}.",
-                        m.wanted, m.now
-                    ),
-                    format!(
-                        "{lead} Скорее всего, VPN пробрасывает старый порт {}, а Эфир слушает {}.",
-                        m.wanted, m.now
-                    ),
+                Lf!(
+                    "{lead} Most likely the VPN still forwards the old port {wanted}, while Air listens on {now}.",
+                    "{lead} Скорее всего, VPN пробрасывает старый порт {wanted}, а Эфир слушает {now}.",
+                    wanted = m.wanted,
+                    now = m.now,
                 ),
             );
         }
         let port = f.port.map_or_else(String::new, |p| format!(" {p}"));
         let why = if s.air_reach.private_address {
-            l2(
-                format!("The adapter's address is a private one: the VPN has to forward port{port} to this computer."),
-                format!("Адрес у адаптера частный: нужно, чтобы VPN пробрасывал порт{port} на этот компьютер."),
+            Lf!(
+                "The adapter's address is a private one: the VPN has to forward port{port} to this computer.",
+                "Адрес у адаптера частный: нужно, чтобы VPN пробрасывал порт{port} на этот компьютер.",
             )
         } else {
-            l2(
-                format!("Check that port{port} is open on the VPN's side."),
-                format!("Проверьте, открыт ли порт{port} на стороне VPN."),
+            Lf!(
+                "Check that port{port} is open on the VPN's side.",
+                "Проверьте, открыт ли порт{port} на стороне VPN.",
             )
         };
         return say(
@@ -486,9 +474,9 @@ fn verdict(f: &Facts) -> Verdict {
         return say(
             Level::Amber,
             L("Nobody has come in for long", "Давно никто не подключался").to_owned(),
-            l2(
-                format!("Peers used to connect by themselves, but none has for more than {d}. If that goes on, check the port on the VPN's side."),
-                format!("Раньше пиры подключались сами, но уже больше {d} — никто. Если так и останется, проверьте порт на стороне VPN."),
+            Lf!(
+                "Peers used to connect by themselves, but none has for more than {d}. If that goes on, check the port on the VPN's side.",
+                "Раньше пиры подключались сами, но уже больше {d} — никто. Если так и останется, проверьте порт на стороне VPN.",
             ),
         );
     }
@@ -497,18 +485,21 @@ fn verdict(f: &Facts) -> Verdict {
             return say(
                 Level::Amber,
                 L("Air's port has changed", "Порт Эфира сменился").to_owned(),
-                l2(
-                    format!("Port {} was busy, so Air listens on {}. If the VPN forwards the old one, peers won't get in.", m.wanted, m.now),
-                    format!("Порт {} был занят, и Эфир слушает {}. Если VPN пробрасывает старый, пиры не подключатся.", m.wanted, m.now),
+                Lf!(
+                    "Port {wanted} was busy, so Air listens on {now}. If the VPN forwards the old one, peers won't get in.",
+                    "Порт {wanted} был занят, и Эфир слушает {now}. Если VPN пробрасывает старый, пиры не подключатся.",
+                    wanted = m.wanted,
+                    now = m.now,
                 ),
             );
         }
         return say(
             Level::Calm,
             L("Air has just started", "Эфир недавно запущен").to_owned(),
-            l2(
-                format!("It has run for {}. Whether peers get in shows after 10 minutes.", duration(up_for)),
-                format!("Работает {}. Подключаются ли к нему пиры, будет видно через 10 минут.", duration(up_for)),
+            Lf!(
+                "It has run for {time}. Whether peers get in shows after 10 minutes.",
+                "Работает {time}. Подключаются ли к нему пиры, будет видно через 10 минут.",
+                time = duration(up_for),
             ),
         );
     }
@@ -527,19 +518,12 @@ fn verdict(f: &Facts) -> Verdict {
     say(
         Level::Calm,
         L("All is well with Air", "С Эфиром всё в порядке").to_owned(),
-        l2(
-            format!(
-                "Seeding {}, {} connected; peers came in by themselves {}.",
-                count(f.seeding as u64, ["torrent", "torrents"], ["", "", ""]),
-                count(f.peers, ["peer", "peers"], ["", "", ""]),
-                count(n, ["time", "times"], ["", "", ""]),
-            ),
-            format!(
-                "Раздаётся {}, на связи {}; пиры сами подключались {}.",
-                count(f.seeding as u64, ["", ""], ["раздача", "раздачи", "раздач"]),
-                count(f.peers, ["", ""], ["пир", "пира", "пиров"]),
-                count(n, ["", ""], ["раз", "раза", "раз"]),
-            ),
+        Lf!(
+            "Seeding {torrents}, {peers} connected; peers came in by themselves {times}.",
+            "Раздаётся {torrents}, на связи {peers}; пиры сами подключались {times}.",
+            torrents = count(f.seeding as u64, ["torrent", "torrents"], ["раздача", "раздачи", "раздач"]),
+            peers = count(f.peers, ["peer", "peers"], ["пир", "пира", "пиров"]),
+            times = count(n, ["time", "times"], ["раз", "раза", "раз"]),
         ),
     )
 }
@@ -575,7 +559,7 @@ fn adapter(f: &Facts) -> Check {
         Link::Waiting { reason, .. } => {
             let gone = f.losses.last().filter(|l| l.gone);
             let value = match gone.map(|l| duration(f.i.now.saturating_sub(l.at))) {
-                Some(d) => l2(format!("gone for {d}"), format!("нет уже {d}")),
+                Some(d) => Lf!("gone for {d}", "нет уже {d}"),
                 None if f.i.needs_adapter => L("not chosen", "не выбран").to_owned(),
                 None => L("not there", "нет").to_owned(),
             };
@@ -603,9 +587,10 @@ fn protection(f: &Facts) -> Check {
     let value = if n == 0 {
         L("was not needed", "не понадобилась").to_owned()
     } else {
-        l2(
-            format!("{} in 24 h", count(n, ["time", "times"], ["", "", ""])),
-            format!("{} за сутки", count(n, ["", ""], ["раз", "раза", "раз"])),
+        Lf!(
+            "{times} in 24 h",
+            "{times} за сутки",
+            times = count(n, ["time", "times"], ["раз", "раза", "раз"]),
         )
     };
     let text = if n == 0 {
@@ -615,11 +600,15 @@ fn protection(f: &Facts) -> Check {
         )
         .to_owned()
     } else {
-        let end = match (n, lang()) {
-            (1, Lang::En) => "Air stopped: nothing went out past the VPN",
-            (1, Lang::Ru) => "Эфир вставал: мимо VPN раздача не шла",
-            (_, Lang::En) => "Air stopped each time: nothing went out past the VPN",
-            (_, Lang::Ru) => "Эфир каждый раз вставал: мимо VPN раздача не шла",
+        let end = match n {
+            1 => L(
+                "Air stopped: nothing went out past the VPN",
+                "Эфир вставал: мимо VPN раздача не шла",
+            ),
+            _ => L(
+                "Air stopped each time: nothing went out past the VPN",
+                "Эфир каждый раз вставал: мимо VPN раздача не шла",
+            ),
         };
         format!("{}. {end}", tell(&day))
     };
@@ -635,14 +624,12 @@ fn protection(f: &Facts) -> Check {
 /// «Адаптер пропадал в 03:02 на 6 мин и в 11:19 на 40 с, в 14:33 сменил адрес».
 fn tell(day: &[Loss]) -> String {
     let (moves, drops): (Vec<&Loss>, Vec<&Loss>) = day.iter().partition(|l| l.moved);
-    let at = |l: &Loss| l2(format!("at {}", clock(l.at, false)), format!("в{NB}{}", clock(l.at, false)));
+    let at = |l: &Loss| Lf!("at {time}", "в\u{a0}{time}", time = clock(l.at, false));
     let one = |l: &Loss| {
-        let lasted = match (l.secs(), l.gone, lang()) {
-            (Some(s), _, Lang::En) => format!(" for {}", duration(s)),
-            (Some(s), _, Lang::Ru) => format!(" на {}", duration(s)),
-            (None, true, Lang::En) => " and is still gone".to_owned(),
-            (None, true, Lang::Ru) => " и ещё не вернулся".to_owned(),
-            (None, false, _) => String::new(),
+        let lasted = match (l.secs(), l.gone) {
+            (Some(s), _) => Lf!(" for {time}", " на {time}", time = duration(s)),
+            (None, true) => L(" and is still gone", " и ещё не вернулся").to_owned(),
+            (None, false) => String::new(),
         };
         format!("{}{lasted}", at(l))
     };
@@ -662,21 +649,21 @@ fn tell(day: &[Loss]) -> String {
             let times = drops.len() as u64;
             let whole = duration(drops.iter().filter_map(|l| l.secs()).sum());
             let last = one(drops[drops.len() - 1]);
-            out = l2(
-                format!("{went} {times} times, {whole} in all, last {last}"),
-                format!(
-                    "{went} {}, всего на {whole}, последний раз {last}",
-                    count(times, ["", ""], ["раз", "раза", "раз"])
-                ),
+            out = Lf!(
+                "{went} {times}, {whole} in all, last {last}",
+                "{went} {times}, всего на {whole}, последний раз {last}",
+                times = count(times, ["time", "times"], ["раз", "раза", "раз"]),
             );
         }
     }
     if let Some(last) = moves.last() {
-        let changed = match (moves.len() as u64, lang()) {
-            (1, Lang::En) => format!("changed its address {}", at(last)),
-            (1, Lang::Ru) => format!("{} сменил адрес", at(last)),
-            (n, Lang::En) => format!("changed its address {n} times"),
-            (n, Lang::Ru) => format!("{} менял адрес", count(n, ["", ""], ["раз", "раза", "раз"])),
+        let changed = match moves.len() as u64 {
+            1 => Lf!("changed its address {when}", "{when} сменил адрес", when = at(last)),
+            n => Lf!(
+                "changed its address {times}",
+                "{times} менял адрес",
+                times = count(n, ["time", "times"], ["раз", "раза", "раз"]),
+            ),
         };
         out = if out.is_empty() {
             format!("{} {changed}", L("The adapter", "Адаптер"))
@@ -697,7 +684,7 @@ fn incoming(f: &Facts) -> Check {
     let (state, value, text) = if n > 0 {
         let hour = reach.hours[23].map(|h| h.incoming).filter(|h| *h > 0);
         let lately = hour.map_or_else(String::new, |h| {
-            l2(format!(". {h} in this hour"), format!(". В этом часу — {h}"))
+            Lf!(". {h} in this hour", ". В этом часу — {h}")
         });
         (
             State::Ok,
@@ -708,11 +695,11 @@ fn incoming(f: &Facts) -> Check {
             ),
         )
     } else {
-        let value = l2(format!("0 in {}", duration(up_for)), format!("0 за {}", duration(up_for)));
+        let value = Lf!("0 in {time}", "0 за {time}", time = duration(up_for));
         if f.unreached {
             let before = before(f, up_since).map_or_else(String::new, |h| {
                 let at = clock(up_since, false);
-                l2(format!(". Before {at} it was {h} an hour"), format!(". До {at} — {h} за час"))
+                Lf!(". Before {at} it was {h} an hour", ". До {at} — {h} за час")
             });
             (
                 State::Bad,
@@ -775,11 +762,12 @@ fn port(f: &Facts) -> Check {
             } else {
                 State::Warn
             },
-            l2(format!("{now} instead of {}", m.wanted), format!("{now} вместо {}", m.wanted)),
+            Lf!("{now} instead of {wanted}", "{now} вместо {wanted}", wanted = m.wanted),
             Part {
-                text: l2(
-                    format!("Port {0} was busy at the start, so Air took {now}. If the VPN forwards {0}, go back to it", m.wanted),
-                    format!("При запуске порт {0} был занят, Эфир взял {now}. Если VPN пробрасывает {0}, верните его", m.wanted),
+                text: Lf!(
+                    "Port {wanted} was busy at the start, so Air took {now}. If the VPN forwards {wanted}, go back to it",
+                    "При запуске порт {wanted} был занят, Эфир взял {now}. Если VPN пробрасывает {wanted}, верните его",
+                    wanted = m.wanted,
                 ),
                 acts: vec![Act::RestorePort(m.wanted)],
             },
@@ -824,18 +812,20 @@ fn trackers(f: &Facts) -> Check {
             ),
         };
     }
-    let value = l2(
-        format!("{ok} of {all} answer"),
-        format!("{ok} из {all} {}", plural(ok as u64, ["", ""], ["отвечает", "отвечают", "отвечают"])),
+    let value = Lf!(
+        "{ok} of {all} answer",
+        "{ok} из {all} {ru_word}",
+        ru_word = plural(ok as u64, ["", ""], ["отвечает", "отвечают", "отвечают"]),
     );
     let mut parts: Vec<Part> = bad
         .iter()
         .take(TRACKERS)
         .map(|b| {
             let n = b.hashes.len() as u64;
-            let whose = l2(
-                format!("on {}", count(n, ["torrent", "torrents"], ["", "", ""])),
-                format!("у {}", count(n, ["", ""], ["раздачи", "раздач", "раздач"])),
+            let whose = Lf!(
+                "on {torrents}",
+                "у {torrents}",
+                torrents = count(n, ["torrent", "torrents"], ["раздачи", "раздач", "раздач"]),
             );
             // The engine keeps a private torrent's only tracker, and without any a public one
             // would be found through DHT alone: it stays there.
@@ -867,9 +857,9 @@ fn trackers(f: &Facts) -> Check {
         .collect();
     let rest = bad.len().saturating_sub(TRACKERS) as u64;
     if rest > 0 {
-        parts.extend(plain(l2(
-            format!("And {rest} more; each torrent's are on its Trackers tab"),
-            format!("И ещё {rest}; свои у каждой раздачи — на вкладке «Трекеры»"),
+        parts.extend(plain(Lf!(
+            "And {rest} more; each torrent's are on its Trackers tab",
+            "И ещё {rest}; свои у каждой раздачи — на вкладке «Трекеры»",
         )));
     }
     if parts.is_empty() {
@@ -907,9 +897,11 @@ fn outgoing(f: &Facts) -> Check {
         };
     };
     let made = |name: &str, c: &crate::api::ConnStat| {
-        l2(
-            format!("{name} {} of {} succeeded", c.successes, c.attempts),
-            format!("{name} {} из {} удачно", c.successes, c.attempts),
+        Lf!(
+            "{name} {successes} of {attempts} succeeded",
+            "{name} {successes} из {attempts} удачно",
+            successes = c.successes,
+            attempts = c.attempts,
         )
     };
     let mut facts = Vec::new();
@@ -1055,20 +1047,23 @@ fn loss_text(l: &Loss, i: &Input) -> String {
         n => n,
     };
     if l.moved {
-        return match (l.secs(), lang()) {
-            (Some(s), Lang::En) => format!("The adapter changed its address: Air restarted in {}", duration(s)),
-            (Some(s), Lang::Ru) => format!("Адаптер сменил адрес: Эфир перезапущен за {}", duration(s)),
-            (None, Lang::En) => "The adapter changed its address".to_owned(),
-            (None, Lang::Ru) => "Адаптер сменил адрес".to_owned(),
+        return match l.secs() {
+            Some(s) => Lf!(
+                "The adapter changed its address: Air restarted in {time}",
+                "Адаптер сменил адрес: Эфир перезапущен за {time}",
+                time = duration(s),
+            ),
+            None => L("The adapter changed its address", "Адаптер сменил адрес").to_owned(),
         };
     }
-    match (l.secs(), l.gone, lang()) {
-        (Some(s), _, Lang::En) => format!("{name} went for {}, back by itself", duration(s)),
-        (Some(s), _, Lang::Ru) => format!("{name} пропал на {}, вернулся сам", duration(s)),
-        (None, true, Lang::En) => format!("{name} went and is not back yet"),
-        (None, true, Lang::Ru) => format!("{name} пропал и ещё не вернулся"),
-        (None, false, Lang::En) => format!("{name} went"),
-        (None, false, Lang::Ru) => format!("{name} пропадал"),
+    match (l.secs(), l.gone) {
+        (Some(s), _) => Lf!(
+            "{name} went for {time}, back by itself",
+            "{name} пропал на {time}, вернулся сам",
+            time = duration(s),
+        ),
+        (None, true) => Lf!("{name} went and is not back yet", "{name} пропал и ещё не вернулся"),
+        (None, false) => Lf!("{name} went", "{name} пропадал"),
     }
 }
 
@@ -1118,11 +1113,13 @@ pub fn hour_tip(h: &Hour, row: Row) -> String {
         (Row::Adapter, Run::Up) => L("the adapter worked", "адаптер работал").to_owned(),
         (Row::Adapter, Run::Unknown) => unknown(),
         (_, Run::Down) => stood(),
-        (Row::Up, _) => l2(format!("{} sent", bytes(h.up)), format!("отдано {}", bytes(h.up))),
+        (Row::Up, _) => Lf!("{size} sent", "отдано {size}", size = bytes(h.up)),
         (Row::In, _) => match h.air {
-            Some(a) => l2(
-                format!("{} came in", count(a.incoming, ["peer", "peers"], ["", "", ""])),
-                count(a.incoming, ["", ""], ["входящее", "входящих", "входящих"]),
+            Some(a) => Lf!(
+                "{peers} came in",
+                "{ru_count}",
+                peers = count(a.incoming, ["peer", "peers"], ["", "", ""]),
+                ru_count = count(a.incoming, ["", ""], ["входящее", "входящих", "входящих"]),
             ),
             None => unknown(),
         },
@@ -1139,6 +1136,7 @@ pub enum Row {
 
 #[cfg(test)]
 mod tests {
+    use crate::i18n::Lang;
     use super::*;
     use crate::{
         api::{

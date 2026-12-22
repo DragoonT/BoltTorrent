@@ -1,7 +1,9 @@
-//! What the engine and the services say in English, in Russian: the reasons the user meets when
-//! something cannot be done. `present::engine_text` cuts a message at ": " and asks here for each
+//! What the engine and the services say in English, in the reader's words: the reasons the user meets
+//! when something cannot be done, with their Russian; another language has them in its file. `present::engine_text` cuts a message at ": " and asks here for each
 //! part; a part nobody knows here keeps its English words. `{}` stands for what the message
 //! carries (a name, a path, a number) and goes into the Russian in the same order.
+
+use crate::i18n::L;
 
 const SAYS: &[(&str, &str)] = &[
     // ---- torrents and their commands
@@ -972,6 +974,42 @@ const SAYS: &[(&str, &str)] = &[
         "Удалённый файл возвращался в раздачу. Подключён ли диск с {}?",
     ),
     ("The files of \"{}\" are not known", "Файлы раздачи «{}» неизвестны"),
+    // ---- adapters, the port, names (bolttorrent_core)
+    ("Adapter \"{}\" not found", "Адаптер {} не найден"),
+    ("Adapter \"{}\" is down", "Адаптер {} отключён"),
+    ("Adapter \"{}\" has no IP address", "У адаптера {} нет IP-адреса"),
+    ("Adapter \"{}\" has no IPv4 address", "У адаптера {} нет IP-адреса"),
+    ("Adapter \"{}\"", "Адаптер {}"),
+    (
+        "The port is set in config.toml ({}). Change it there and restart BoltTorrent",
+        "Порт задан в\u{a0}config.toml ({}). Смените его там и перезапустите BoltTorrent",
+    ),
+    ("error opening {} in read/write mode", "Не удалось открыть {}"),
+    ("The torrent already has a file named \"{}\"", "В торренте уже есть файл «{}»"),
+    ("\"{}\" would be both a file and a folder", "«{}» стал бы сразу и файлом, и папкой"),
+    ("\"{}\" is reserved by Windows", "Имя «{}» занято Windows"),
+    ("\"{}\" cannot be used as a name", "«{}» не годится в имя"),
+    (
+        "Every file the magnet link chooses has an excluded name, so there is nothing to download",
+        "Все файлы, выбранные в магнет-ссылке, попадают под исключённые имена — скачивать нечего",
+    ),
+    (
+        "{} is on a drive without a Recycle Bin, so nothing was deleted. Delete the files by hand, or choose \"Permanently, at once\" in Settings → Downloads",
+        "{} на диске без корзины, поэтому ничего не удалено. Удалите файлы вручную или выберите «Сразу насовсем» в\u{a0}настройках загрузок",
+    ),
+    ("{} already exists. Choose a different name", "{} уже есть. Выберите другое имя"),
+    (
+        "{} is being seeded in Air ({}). Choose a different name",
+        "{} раздаётся в Эфире («{}»). Выберите другое имя",
+    ),
+    (
+        "{} is being seeded in Air ({}). The download would overwrite it. Choose a different folder",
+        "{} раздаётся в Эфире («{}»): загрузка перезапишет его. Выберите другую папку",
+    ),
+    (
+        "{} belongs to the download \"{}\". Remove it from the list first and keep its files",
+        "{} принадлежит загрузке «{}». Сначала уберите её из списка, оставив файлы",
+    ),
 ];
 
 /// `s` by a pattern of `SAYS`: what it has in place of the `{}`s, if it is that message.
@@ -993,18 +1031,11 @@ fn parts<'a>(pattern: &str, s: &'a str) -> Option<Vec<&'a str>> {
     (rest.is_empty() && found.iter().all(|x| !x.is_empty())).then_some(found)
 }
 
-/// A part of the engine's message in Russian, if it is known here.
+/// A part of the engine's message in the reader's words, if it is known here.
 pub fn say(s: &str) -> Option<String> {
     SAYS.iter().find_map(|(en, ru)| {
         let found = parts(en, s)?;
-        let mut out = String::new();
-        let mut pieces = ru.split("{}");
-        out.push_str(pieces.next().unwrap_or_default());
-        for (piece, x) in pieces.zip(found) {
-            out.push_str(x);
-            out.push_str(piece);
-        }
-        Some(out)
+        Some(bolttorrent_lang::fill_in_order(L(en, ru), &found))
     })
 }
 

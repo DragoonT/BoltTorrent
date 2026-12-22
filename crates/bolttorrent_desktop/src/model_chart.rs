@@ -5,7 +5,7 @@ use gpui_kit::{AsyncApp, Context, WeakEntity};
 
 use crate::{
     api::{ChartSpan, History, Sample, Snapshot},
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf},
     model::AppModel,
 };
 
@@ -165,10 +165,7 @@ impl AppModel {
     /// The chosen span in words, for the commands («График скорости: неделя»).
     pub fn chart_command(span: ChartSpan) -> String {
         let name = span_name(span);
-        match lang() {
-            Lang::En => format!("Speed chart: {}", name.to_lowercase()),
-            Lang::Ru => format!("График скорости: {}", name.to_lowercase()),
-        }
+        Lf!("Speed chart: {name}", "График скорости: {name}", name = name.to_lowercase())
     }
 }
 

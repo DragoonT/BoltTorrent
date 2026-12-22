@@ -18,7 +18,7 @@ use gpui_kit::{
 use crate::{
     api::{Kind, Torrent},
     format::bytes,
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf},
     model::{Filter, Gate, SortKey, ViewMode},
     motion,
     theme::{self, Palette, glyph},
@@ -404,10 +404,11 @@ impl ListView {
         };
         let now = words.unwrap_or_else(|| sort_label_in(f.scope, f.order.by).to_owned());
         let face = face.when(!open, |d| {
-            d.tooltip(tip(match lang() {
-                Lang::En => format!("Order and view: {}, {view}", now.to_lowercase()),
-                Lang::Ru => format!("Порядок и вид: {now}, {view}"),
-            }))
+            d.tooltip(tip(Lf!(
+                "Order and view: {order}, {view}",
+                "Порядок и вид: {now}, {view}",
+                order = now.to_lowercase(),
+            )))
         });
         self.opens(face, PopupKind::Sort, true, p, cx)
     }
@@ -592,10 +593,7 @@ impl ListView {
         let list: Vec<&Torrent> =
             f.all.iter().copied().filter(|t| picked.contains(&t.info_hash)).collect();
         let n = list.len();
-        let count_text = match lang() {
-            Lang::En => format!("{n} selected"),
-            Lang::Ru => format!("Выбрано {n}"),
-        };
+        let count_text = Lf!("{n} selected", "Выбрано {n}");
         let size_text = bytes(list.iter().map(|t| t.selected_bytes).sum());
         // Only what does something to some of them.
         let (pauses, resumes) = (list.iter().any(|t| !starts(t)), list.iter().any(|t| starts(t)));

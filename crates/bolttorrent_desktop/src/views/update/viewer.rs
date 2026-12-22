@@ -14,7 +14,7 @@ use gpui_kit::{
 use crate::{
     api::Picture,
     app::CloseTop,
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf},
     motion::{self, Presence},
     theme::{self, Palette, size as sz},
     views::{
@@ -247,10 +247,7 @@ impl NewsView {
 
         let many = self.shots.len();
         let count = (many > 1).then(|| {
-            let text = match lang() {
-                Lang::En => format!("{} of {many}", at + 1),
-                Lang::Ru => format!("{} из\u{a0}{many}", at + 1),
-            };
+            let text = Lf!("{at} of {many}", "{at} из\u{a0}{many}", at = at + 1);
             div()
                 .flex_shrink_0()
                 .text_size(theme::fs(12.))

@@ -17,7 +17,7 @@ use gpui_kit::{
 use crate::{
     api::{GivenBy, Kind, Snapshot, Torrent},
     format,
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf, Lang, lang},
     prefs::Flow,
     theme::{self, KeyStop as _},
     views::{dialogs::tip, tablo::meters},
@@ -229,10 +229,9 @@ fn caption(of: &Of, h: &History) -> String {
     }) {
         return format!("{} {}", L("since", "с"), short_date(since));
     }
-    match (of.period, lang()) {
-        (Period::Day, _) => L("today", "сегодня").to_owned(),
-        (p, Lang::En) => format!("last {}", p.label()),
-        (p, Lang::Ru) => format!("за {}", p.label()),
+    match of.period {
+        Period::Day => L("today", "сегодня").to_owned(),
+        p => Lf!("last {label}", "за {label}", label = p.label()),
     }
 }
 
@@ -373,10 +372,7 @@ pub fn card(
         div()
             .text_size(theme::fs(11.5))
             .text_color(p.text_3)
-            .child(match lang() {
-                Lang::En => format!("and {} more", rows.more),
-                Lang::Ru => format!("и ещё {}", rows.more),
-            })
+            .child(Lf!("and {more} more", "и ещё {more}", more = rows.more))
     });
     skin.panel().debug_selector(|| "stats-best".into()).child(head).child(
         div()

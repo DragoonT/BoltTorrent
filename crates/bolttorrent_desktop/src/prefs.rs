@@ -384,12 +384,14 @@ pub fn path() -> Option<PathBuf> {
     std::env::var_os("APPDATA").map(|d| PathBuf::from(d).join("bolttorrent").join("window.json"))
 }
 
-/// The language until one is chosen: on a Mac, which has no installer to ask, the system's.
+/// The language until one is chosen: the system's, if BoltTorrent speaks it well enough. English
+/// where nobody is asked (the demo, the tests).
 fn first_lang() -> Lang {
+    #[cfg(all(windows, not(test)))]
+    return Lang::of_system(bolttorrent_lang::windows_languages());
     #[cfg(all(target_os = "macos", not(test)))]
-    if crate::sys::speaks_russian() {
-        return Lang::Ru;
-    }
+    return Lang::of_system(crate::sys::languages());
+    #[allow(unreachable_code)]
     Lang::default()
 }
 
@@ -580,7 +582,7 @@ impl Prefs {
         match std::fs::read_to_string(&path) {
             Ok(text) => Prefs::from_json(&text),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                let p = Prefs::default();
+                let p = Prefs { lang: first_lang(), ..Prefs::default() };
                 if let Err(e) = p.save_to(Some(&path)) {
                     eprintln!("Could not create {}: {e:#}", path.display());
                 }

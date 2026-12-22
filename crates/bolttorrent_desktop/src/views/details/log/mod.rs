@@ -27,7 +27,7 @@ use gpui_kit::{
 use crate::{
     api::{Backend, EventKind, JournalEvent, JournalLevel, JournalLine, JournalTopic, LogEvent, Torrent},
     format::{clock, local},
-    i18n::{L, count},
+    i18n::{L, Lf, count},
     model::{DetailsTab, ToastTone},
     theme::{self, KeyStop as _, Palette, glyph},
     views::{
@@ -37,7 +37,7 @@ use crate::{
 };
 
 use super::{
-    DetailsView, Popup, l2,
+    DetailsView, Popup,
     ui::{self, Variant},
     unix_now, wait_shown,
 };
@@ -395,9 +395,10 @@ impl DetailsView {
             return;
         }
         cx.write_to_clipboard(ClipboardItem::new_string(text));
-        let said = l2(
-            format!("Copied {}", count(n as u64, ["line", "lines"], ["", "", ""])),
-            format!("Скопировано: {}", count(n as u64, ["", ""], ["строка", "строки", "строк"])),
+        let said = Lf!(
+            "Copied {lines}",
+            "Скопировано: {lines}",
+            lines = count(n as u64, ["line", "lines"], ["строка", "строки", "строк"]),
         );
         self.model.update(cx, |m, cx| m.toast(said, ToastTone::Ok, None, None, cx));
         cx.notify();
@@ -572,9 +573,10 @@ impl DetailsView {
         );
         let copy = match self.log.picked.len() {
             0 => L("Copy all these lines", "Скопировать все эти строки").to_owned(),
-            n => l2(
-                format!("Copy {}", count(n as u64, ["line", "lines"], ["", "", ""])),
-                format!("Скопировать {}", count(n as u64, ["", ""], ["строку", "строки", "строк"])),
+            n => Lf!(
+                "Copy {lines}",
+                "Скопировать {lines}",
+                lines = count(n as u64, ["line", "lines"], ["строку", "строки", "строк"]),
             ),
         };
         Some(
@@ -893,9 +895,10 @@ impl DetailsView {
         let n = self.log.picked.len();
         let mut card = ui::popup_card("log-menu", 200., true, p);
         if n > 0 {
-            let label = l2(
-                format!("Copy {}", count(n as u64, ["line", "lines"], ["", "", ""])),
-                format!("Скопировать {}", count(n as u64, ["", ""], ["строку", "строки", "строк"])),
+            let label = Lf!(
+                "Copy {lines}",
+                "Скопировать {lines}",
+                lines = count(n as u64, ["line", "lines"], ["строку", "строки", "строк"]),
             );
             card = card.child(
                 item("log-menu-copy", label)

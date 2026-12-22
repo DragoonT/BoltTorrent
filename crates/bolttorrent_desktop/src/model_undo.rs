@@ -12,7 +12,7 @@ use std::{
 use gpui_kit::{AsyncApp, Context, WeakEntity};
 
 use crate::{
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf},
     model::{AppModel, ToastAction, ToastTone},
 };
 
@@ -34,11 +34,9 @@ pub struct Gone {
 
 /// «Убрано: Ubuntu 24.04», «Убрано раздач: 5».
 pub fn removed_words(names: &[String]) -> String {
-    match (names, lang()) {
-        ([one], Lang::En) => format!("Removed: {one}"),
-        ([one], Lang::Ru) => format!("Убрано: {one}"),
-        (many, Lang::En) => format!("Torrents removed: {}", many.len()),
-        (many, Lang::Ru) => format!("Убрано раздач: {}", many.len()),
+    match names {
+        [one] => Lf!("Removed: {one}", "Убрано: {one}"),
+        many => Lf!("Torrents removed: {many}", "Убрано раздач: {many}", many = many.len()),
     }
 }
 
@@ -158,10 +156,11 @@ impl AppModel {
 fn some_stayed(name: &str, why: &str, back: usize, of: usize) -> String {
     let why = crate::present::after_colon(&crate::present::engine_text(why));
     let why = why.trim_end_matches('.');
-    match (lang(), of) {
-        (Lang::En, 1) => format!("Couldn't bring back “{name}”: {why}."),
-        (Lang::Ru, 1) => format!("Не удалось вернуть «{name}»: {why}."),
-        (Lang::En, _) => format!("{back} of {of} are back. “{name}”: {why}."),
-        (Lang::Ru, _) => format!("Вернулись {back} из {of}. «{name}»: {why}."),
+    match of {
+        1 => Lf!("Couldn't bring back “{name}”: {why}.", "Не удалось вернуть «{name}»: {why}."),
+        _ => Lf!(
+            "{back} of {of} are back. “{name}”: {why}.",
+            "Вернулись {back} из {of}. «{name}»: {why}.",
+        ),
     }
 }

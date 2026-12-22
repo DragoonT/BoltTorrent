@@ -15,10 +15,10 @@ use gpui_kit::{
     WeakEntity, Window, div, prelude::FluentBuilder as _, px,
 };
 
-use super::{Key, SettingsView, Turns, carry, defaults, help::Term, newest, tr, ui};
+use super::{Key, SettingsView, Turns, carry, defaults, help::Term, newest, ui};
 use crate::{
     api::{Alerts, AppSettings, MailSecurity, RssOptions},
-    i18n::L,
+    i18n::{L, Lf},
     theme::{self, Palette},
     views::dialogs::spinner,
 };
@@ -529,15 +529,10 @@ impl SettingsView {
                 }
                 _ => bad(
                     self,
-                    &tr(
-                        format!(
-                            "A whole number from 0 to {}",
-                            bolttorrent_services::MAX_MAX_ARTICLES
-                        ),
-                        format!(
-                            "Целое число от 0 до {}",
-                            bolttorrent_services::MAX_MAX_ARTICLES
-                        ),
+                    &Lf!(
+                        "A whole number from 0 to {max_max_articles}",
+                        "Целое число от 0 до {max_max_articles}",
+                        max_max_articles = bolttorrent_services::MAX_MAX_ARTICLES,
                     ),
                     cx,
                 ),
@@ -1164,10 +1159,7 @@ impl SettingsView {
             ABox::Server,
             "set-al-server",
             L("SMTP server", "SMTP-сервер"),
-            tr(
-                format!("Without a port it is {port}."),
-                format!("Если порт не указан, берётся {port}"),
-            ),
+            Lf!("Without a port it is {port}.", "Если порт не указан, берётся {port}"),
             "smtp.example.org:587",
             Some(320.),
             None,
@@ -1300,13 +1292,13 @@ impl SettingsView {
         let testing = self.alerts.testing;
         let (hint, error, sent) = match &self.alerts.test_result {
             Some(Ok(to)) => (
-                tr(format!("Sent to {to}."), format!("Отправлено: {to}.")),
+                Lf!("Sent to {to}.", "Отправлено: {to}."),
                 None,
                 true,
             ),
             Some(Err(e)) => (
                 String::new(),
-                Some(tr(format!("Not sent: {e}"), format!("Не отправлено: {e}"))),
+                Some(Lf!("Not sent: {e}", "Не отправлено: {e}")),
                 false,
             ),
             None => (

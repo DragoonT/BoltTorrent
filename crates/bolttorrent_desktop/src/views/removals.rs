@@ -10,7 +10,7 @@ use gpui_kit::{AsyncApp, Context, Task, WeakEntity};
 use crate::{
     api::{RemoveMode, SeedLimits, ShareTry, Torrent, TorrentTry},
     format::bytes,
-    i18n::{L, Lang, count, lang},
+    i18n::{L, Lf, count},
     model::{AppModel, ToastRun},
     views::session_ctl::Confirm,
 };
@@ -99,27 +99,20 @@ pub fn ask_for(m: &mut AppModel, next: Vec<TorrentTry>, cx: &mut Context<AppMode
 
 /// What becomes of the files of `one` or several.
 fn files_go(files: bool, bin: bool, one: bool) -> &'static str {
-    let say = |en1, en: &'static str, ru1, ru| if one { L(en1, ru1) } else { L(en, ru) };
     match (files, bin) {
-        (false, _) => say(
-            " Its files stay on the disk.",
-            " Their files stay on the disk.",
-            " Её\u{a0}файлы останутся на\u{a0}диске.",
-            " Их\u{a0}файлы останутся на\u{a0}диске.",
-        ),
+        (false, _) if one => L(" Its files stay on the disk.", " Её\u{a0}файлы останутся на\u{a0}диске."),
+        (false, _) => L(" Their files stay on the disk.", " Их\u{a0}файлы останутся на\u{a0}диске."),
         // Nobody is asked at a share limit, so nothing is deleted for good (`Deletion::attended`).
-        (true, true) => say(
+        (true, true) if one => L(
             " Its files go to the Recycle Bin; what doesn't fit there stays on disk.",
-            " Their files go to the Recycle Bin; what doesn't fit there stays on disk.",
             " Её файлы окажутся в\u{a0}корзине, а\u{a0}что туда не\u{a0}поместится, останется на\u{a0}диске.",
+        ),
+        (true, true) => L(
+            " Their files go to the Recycle Bin; what doesn't fit there stays on disk.",
             " Их файлы окажутся в\u{a0}корзине, а\u{a0}что туда не\u{a0}поместится, останется на\u{a0}диске.",
         ),
-        (true, false) => say(
-            " Its files can't be restored.",
-            " Their files can't be restored.",
-            " Вернуть её файлы будет нельзя.",
-            " Вернуть их файлы будет нельзя.",
-        ),
+        (true, false) if one => L(" Its files can't be restored.", " Вернуть её файлы будет нельзя."),
+        (true, false) => L(" Their files can't be restored.", " Вернуть их файлы будет нельзя."),
     }
 }
 
@@ -137,29 +130,31 @@ fn question_for(
         due.iter().filter(|(_, f)| *f == files).filter_map(|(h, _)| m.torrent(h)).collect();
     let size = bytes(list.iter().map(|t| t.selected_bytes).sum());
     let many = |n: usize| count(n as u64, ["download", "downloads"], ["загрузку", "загрузки", "загрузок"]);
-    let (title, what) = match (list.as_slice(), lang()) {
-        ([_], Lang::En) => (
-            if files { "Delete the download with its files?" } else { "Remove the download from the list?" }.to_owned(),
-            format!("{size}. It has already reached this limit, so it goes at once."),
+    let one = list.len() == 1;
+    let title = match (one, files) {
+        (true, true) => L("Delete the download with its files?", "Удалить загрузку вместе с\u{a0}файлами?").to_owned(),
+        (true, false) => L("Remove the download from the list?", "Убрать загрузку из\u{a0}списка?").to_owned(),
+        (false, true) => Lf!(
+            "Delete {downloads} with their files?",
+            "Удалить {downloads} вместе с\u{a0}файлами?",
+            downloads = many(list.len()),
         ),
-        ([_], Lang::Ru) => (
-            if files { "Удалить загрузку вместе с\u{a0}файлами?" } else { "Убрать загрузку из\u{a0}списка?" }.to_owned(),
-            format!("{size}. Она уже дошла до\u{a0}этого предела, поэтому уйдёт сразу."),
+        (false, false) => Lf!(
+            "Remove {downloads} from the list?",
+            "Убрать {downloads} из\u{a0}списка?",
+            downloads = many(list.len()),
         ),
-        (list, Lang::En) => (
-            match files {
-                true => format!("Delete {} with their files?", many(list.len())),
-                false => format!("Remove {} from the list?", many(list.len())),
-            },
-            format!("{size} in all. They have already reached this limit, so they go at once."),
-        ),
-        (list, Lang::Ru) => (
-            match files {
-                true => format!("Удалить {} вместе с\u{a0}файлами?", many(list.len())),
-                false => format!("Убрать {} из\u{a0}списка?", many(list.len())),
-            },
-            format!("Всего {size}. Они уже дошли до\u{a0}этого предела, поэтому уйдут сразу."),
-        ),
+    };
+    let what = if one {
+        Lf!(
+            "{size}. It has already reached this limit, so it goes at once.",
+            "{size}. Она уже дошла до\u{a0}этого предела, поэтому уйдёт сразу.",
+        )
+    } else {
+        Lf!(
+            "{size} in all. They have already reached this limit, so they go at once.",
+            "Всего {size}. Они уже дошли до\u{a0}этого предела, поэтому уйдут сразу.",
+        )
     };
     let text = format!("{what}{}", files_go(files, bin, list.len() == 1));
     let about = match list.as_slice() {
@@ -198,27 +193,37 @@ fn question(
         ["download", "downloads"],
         ["загрузку", "загрузки", "загрузок"],
     );
-    let title = match (lang(), files) {
-        (Lang::En, true) => format!("Delete {list} with files now?"),
-        (Lang::En, false) => format!("Remove {list} from the list now?"),
-        (Lang::Ru, true) => format!("Удалить {list} вместе с\u{a0}файлами сейчас?"),
-        (Lang::Ru, false) => format!("Убрать {list} из списка сейчас?"),
+    let title = match files {
+        true => Lf!(
+            "Delete {list} with files now?",
+            "Удалить {list} вместе с\u{a0}файлами сейчас?",
+        ),
+        false => Lf!("Remove {list} from the list now?", "Убрать {list} из списка сейчас?"),
     };
     let one = n == 1;
-    let say = |en1, en: &'static str, ru1, ru| if one { L(en1, ru1) } else { L(en, ru) };
-    let why = say(
-        "It has already reached its limit, so this setting takes it at once.",
-        "They have already reached their limit, so this setting takes them at once.",
-        "Она уже дошла до\u{a0}своего предела, поэтому настройка сработает для неё сразу.",
-        "Они уже дошли до\u{a0}своего предела, поэтому настройка сработает для них сразу.",
-    );
+    let why = if one {
+        L(
+            "It has already reached its limit, so this setting takes it at once.",
+            "Она уже дошла до\u{a0}своего предела, поэтому настройка сработает для неё сразу.",
+        )
+    } else {
+        L(
+            "They have already reached their limit, so this setting takes them at once.",
+            "Они уже дошли до\u{a0}своего предела, поэтому настройка сработает для них сразу.",
+        )
+    };
     let gone = if files { files_go(files, bin, one) } else { "" };
-    let later = say(
-        " “Only from now on” leaves it as it is.",
-        " “Only from now on” leaves them as they are.",
-        " «Только с\u{a0}этого момента» оставит её как есть.",
-        " «Только с\u{a0}этого момента» оставит их как есть.",
-    );
+    let later = if one {
+        L(
+            " “Only from now on” leaves it as it is.",
+            " «Только с\u{a0}этого момента» оставит её как есть.",
+        )
+    } else {
+        L(
+            " “Only from now on” leaves them as they are.",
+            " «Только с\u{a0}этого момента» оставит их как есть.",
+        )
+    };
     let tx = Rc::new(RefCell::new(Some(tx)));
     let answer = move |keep: bool| -> ToastRun {
         let tx = tx.clone();

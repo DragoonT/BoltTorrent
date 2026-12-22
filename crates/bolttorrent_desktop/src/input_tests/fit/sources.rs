@@ -1,4 +1,5 @@
-//! The words of the window as the sources have them, in both languages. A test hears what `L` and
+//! The words of the window as the sources have them, in both languages, and as the files of
+//! `languages/` have them in the others. A test hears what `L` and
 //! `plural` give (`i18n::said`), but a sentence put together with `format!` ("23 of 29 connected")
 //! is only a text to it, as a torrent's name is. So the string literals of the program are read
 //! too: a Russian one, and the English one of its pair. What stands around the `{…}` of a sentence
@@ -14,7 +15,7 @@ use crate::i18n::Lang;
 
 /// The engine's messages in the reader's words (`present::engine_text`): an error is as long as it
 /// comes, and a row of the list may shorten it. The details have it whole.
-const SENTENCES_OF_THE_ENGINE: [&str; 2] = ["fn whole_text(", "fn ru_part("];
+const SENTENCES_OF_THE_ENGINE: [&str; 2] = ["fn whole_text(", "fn part_text("];
 
 /// Names in the sentences: a peer's client is one too, and a row may shorten it.
 const NAMES: [&str; 1] = ["qBittorrent"];
@@ -85,7 +86,7 @@ fn read() -> Vec<(Lang, Dictionary)> {
     let src = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut files = Vec::new();
     sources(&src, &mut files);
-    let mut all = Lang::ALL.map(|l| (l, HashMap::<String, String>::new()));
+    let mut all = [Lang::En, Lang::Ru].map(|l| (l, HashMap::<String, String>::new()));
     for f in files {
         let text = std::fs::read_to_string(&f).unwrap().replace("\r\n", "\n");
         let text = text.split("#[cfg(test)]\nmod ").next().unwrap();
@@ -106,14 +107,19 @@ fn read() -> Vec<(Lang, Dictionary)> {
             }
         }
     }
-    let sorted = all.map(|(lang, words)| {
+    let others = crate::i18n::checked().into_iter().filter(|l| matches!(l, Lang::Other(_)));
+    let others = others.map(|l| {
+        let texts = bolttorrent_lang::texts(l).into_iter().flat_map(around_the_braces);
+        (l, texts.map(|part| (part, format!("languages/{}.po", l.as_str()))).collect())
+    });
+    let sorted = all.into_iter().chain(others).map(|(lang, words): (Lang, HashMap<String, String>)| {
         let mut words: Vec<_> = words.into_iter().collect();
         words.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then(a.0.cmp(&b.0)));
         // The scan would find next to nothing if the sources wrote their pairs another way.
-        assert!(words.len() > 1500, "only {} words of {lang:?} in the sources", words.len());
+        assert!(words.len() > 1500 || matches!(lang, Lang::Other(_)), "only {} words of {lang:?} in the sources", words.len());
         (lang, Dictionary { words, told: Mutex::default() })
     });
-    sorted.into()
+    sorted.collect()
 }
 
 /// The program's files without its tests and the demo's torrents, whose names are names.

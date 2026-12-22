@@ -6,8 +6,8 @@
 
 use crate::{
     api::{Kind, StateName, Torrent, Tracker},
-    format::{NB, duration, percent},
-    i18n::{L, Lang, count, lang, plural},
+    format::{duration, percent},
+    i18n::{L, Lf, count, plural},
     model::DetailsTab,
     trouble,
 };
@@ -166,17 +166,13 @@ impl Mark {
             Mark::Few { .. } => L("Few sources", "Мало источников").to_owned(),
             Mark::Stands { secs, .. } => {
                 let d = duration(secs);
-                match lang() {
-                    Lang::En => format!("Receiving nothing for {d}"),
-                    Lang::Ru => format!("Стоит, ничего не приходит {d}"),
-                }
+                Lf!("Receiving nothing for {d}", "Стоит, ничего не приходит {d}")
             }
             Mark::Silent { secs, .. } => {
                 let name = L("The trackers are silent", "Трекеры молчат");
-                match (lang(), secs.map(duration)) {
-                    (Lang::En, Some(d)) => format!("{name} for {d}"),
-                    (Lang::Ru, Some(d)) => format!("{name} {d}"),
-                    (_, None) => name.to_owned(),
+                match secs.map(duration) {
+                    Some(d) => Lf!("{name} for {d}", "{name} {d}"),
+                    None => name.to_owned(),
                 }
             }
         }
@@ -184,15 +180,13 @@ impl Mark {
 
     /// The sentence that explains it.
     pub fn text(&self) -> String {
-        let ru = lang() == Lang::Ru;
         match *self {
             Mark::WontFinish { have } => {
                 let share = percent(f64::from(have));
-                if ru {
-                    format!("Целиком её нет ни у кого: у пиров вместе {share} кусков. Докачается, если придёт раздающий.")
-                } else {
-                    format!("Nobody has all of it: the peers together have {share} of the pieces. It finishes only if a seed comes.")
-                }
+                Lf!(
+                    "Nobody has all of it: the peers together have {share} of the pieces. It finishes only if a seed comes.",
+                    "Целиком её нет ни у кого: у пиров вместе {share} кусков. Докачается, если придёт раздающий.",
+                )
             }
             Mark::Stands { alone: false, .. } => L(
                 "Peers are connected, but none of them sends anything.",
@@ -231,8 +225,10 @@ impl Mark {
                         "Трекеры не знают сейчас ни одного раздающего.",
                     )
                     .to_owned(),
-                    Some(n) if ru => format!("Раздающих {n}, но сейчас ни с кем нет связи."),
-                    Some(n) => format!("Seeds: {n}, but none of them is connected now."),
+                    Some(n) => Lf!(
+                        "Seeds: {n}, but none of them is connected now.",
+                        "Раздающих {n}, но сейчас ни с кем нет связи.",
+                    ),
                     None => L(
                         "Nobody is connected, and the trackers don't say whether anyone seeds it.",
                         "На связи никого, и трекеры не говорят, раздаёт ли её кто-нибудь.",
@@ -241,22 +237,24 @@ impl Mark {
                 },
             },
             Mark::Few { seeders, copies } => {
-                let swarm = seeders.map(|n| match (n, ru) {
-                    (0, true) => "В рое нет раздающих".to_owned(),
-                    (0, false) => "The swarm has no seeds".to_owned(),
-                    (n, true) => format!(
-                        "В рое {n}{NB}{}",
-                        plural(u64::from(n), ["", ""], ["раздающий", "раздающих", "раздающих"])
+                let swarm = seeders.map(|n| match n {
+                    0 => L("The swarm has no seeds", "В рое нет раздающих").to_owned(),
+                    n => Lf!(
+                        "The swarm has {seeds}",
+                        "В рое {n}\u{a0}{ru_seeds}",
+                        seeds = count(u64::from(n), ["seed", "seeds"], ["", "", ""]),
+                        ru_seeds = plural(u64::from(n), ["", ""], ["раздающий", "раздающих", "раздающих"]),
                     ),
-                    (n, false) => {
-                        format!("The swarm has {}", count(u64::from(n), ["seed", "seeds"], ["", "", ""]))
-                    }
                 });
-                let near = copies.map(|c| match (c < 1., ru) {
-                    (true, true) => "у подключённых пиров есть не все куски",
-                    (true, false) => "the connected peers lack some pieces",
-                    (false, true) => "у подключённых пиров каждый кусок есть примерно у одного",
-                    (false, false) => "about one of the connected peers has each piece",
+                let near = copies.map(|c| {
+                    if c < 1. {
+                        L("the connected peers lack some pieces", "у подключённых пиров есть не все куски")
+                    } else {
+                        L(
+                            "about one of the connected peers has each piece",
+                            "у подключённых пиров каждый кусок есть примерно у одного",
+                        )
+                    }
                 });
                 let facts = match (swarm, near) {
                     (Some(s), Some(n)) => format!("{s}, {n}"),
@@ -300,6 +298,7 @@ fn capital(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use crate::i18n::Lang;
     use super::*;
     use crate::{api::Peer, views::list::sort::tests::torrent};
 

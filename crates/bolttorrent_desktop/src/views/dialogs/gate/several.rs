@@ -22,7 +22,7 @@ use super::{
 use crate::{
     api::{Kind, Source},
     format::bytes,
-    i18n::{L, Lang, count, lang, plural},
+    i18n::{L, Lf, count, plural},
     model::{AppModel, Gate, ToastTone},
     present::{after_colon, engine_text},
     theme::{self, Palette, glyph},
@@ -250,10 +250,7 @@ impl GateView {
             return calm(L("the same as one above", "то же, что выше"));
         }
         if let Some(t) = self.twin_of(one, self.model.read(cx)) {
-            let mut here = match lang() {
-                Lang::En => format!("already in the list, {}", how_it_is(t)),
-                Lang::Ru => format!("уже в списке, {}", how_it_is(t)),
-            };
+            let mut here = Lf!("already in the list, {how}", "уже в списке, {how}", how = how_it_is(t));
             if one.gives && one.on {
                 here.push_str(L(" · its new trackers will be added", " · добавим новые трекеры"));
             }
@@ -263,20 +260,19 @@ impl GateView {
             return calm(L("no files ticked", "не отмечен ни один файл"));
         }
         let (n, all) = (one.sel.len(), p.files.len());
-        let mut text = match lang() {
-            _ if n == all => count(all as u64, ["file", "files"], ["файл", "файла", "файлов"]),
-            Lang::En => format!("{n} of {}", count(all as u64, ["file", "files"], [""; 3])),
-            Lang::Ru => {
-                format!("{n} из {all} {}", plural(all as u64, [""; 2], ["файла", "файлов", "файлов"]))
-            }
+        let mut text = if n == all {
+            count(all as u64, ["file", "files"], ["файл", "файла", "файлов"])
+        } else {
+            Lf!(
+                "{n} of {files}",
+                "{n} из {files}",
+                files = count(all as u64, ["file", "files"], ["файла", "файлов", "файлов"]),
+            )
         };
         // What is said of all of them is not said of each.
         let category = if self.cat_by_hand { "" } else { one.filed.as_str() };
         if !category.is_empty() && category != self.category {
-            text.push_str(&match lang() {
-                Lang::En => format!(" · category {category}"),
-                Lang::Ru => format!(" · категория {category}"),
-            });
+            text.push_str(&Lf!(" · category {category}", " · категория {category}"));
         }
         // Not where the others go: the category has a folder of its own.
         let folder = self.folder_for(one, cx);
@@ -423,15 +419,15 @@ impl GateView {
         let sought = self.ones().filter(|one| one.sought() && one.is_link()).count() as u64;
         let known = self.ones().filter_map(|one| one.preview.as_ref());
         let size: u64 = known.map(|p| p.total_bytes).sum();
-        let sub = match (lang(), sought) {
-            (_, 0) => bytes(size),
-            (Lang::En, _) if size == 0 => "Looking for the files…".to_owned(),
-            (Lang::Ru, _) if size == 0 => "Ищем файлы…".to_owned(),
-            (Lang::En, s) => format!("{}, the files of {s} more are being looked for", bytes(size)),
-            (Lang::Ru, s) => {
-                let of = plural(s, [""; 2], ["ищет", "ищут", "ищут"]);
-                format!("{}, ещё {s} {of} файлы", bytes(size))
-            }
+        let sub = match sought {
+            0 => bytes(size),
+            _ if size == 0 => L("Looking for the files…", "Ищем файлы…").to_owned(),
+            s => Lf!(
+                "{size}, the files of {s} more are being looked for",
+                "{size}, ещё {s} {ru_seek} файлы",
+                size = bytes(size),
+                ru_seek = plural(s, [""; 2], ["ищет", "ищут", "ищут"]),
+            ),
         };
         (title.into(), Some(sub.into()))
     }
@@ -439,13 +435,11 @@ impl GateView {
     /// Beside the button: how many of them go, when it is not all.
     pub(super) fn list_summary(&self, on: usize, size: u64) -> String {
         let all = self.all.len();
-        match lang() {
-            _ if on == 0 => L("Tick at least one", "Отметьте хотя бы один").to_owned(),
+        match on {
+            0 => L("Tick at least one", "Отметьте хотя бы один").to_owned(),
             _ if on == all => String::new(),
-            Lang::En if size == 0 => format!("{on} of {all}"),
-            Lang::En => format!("{on} of {all}, {}", bytes(size)),
-            Lang::Ru if size == 0 => format!("{on} из {all}"),
-            Lang::Ru => format!("{on} из {all}, {}", bytes(size)),
+            _ if size == 0 => Lf!("{on} of {all}", "{on} из {all}"),
+            _ => Lf!("{on} of {all}, {size}", "{on} из {all}, {size}", size = bytes(size)),
         }
     }
 

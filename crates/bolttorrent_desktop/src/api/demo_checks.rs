@@ -8,7 +8,7 @@ use super::{
     CheckPhase, CheckRow, ContentHint, FileCheck, GB, Kind, MB, MockTorrent, PauseReason, RestRow,
     Seed, State, StateName, check_files,
 };
-use crate::i18n::{L, lang, Lang};
+use crate::i18n::{L, Lf};
 
 /// The four in the check come first, in that order ([`set`] takes them by it), then the one that
 /// downloads meanwhile; a download and a seed as usual stand beside them. Each name has a part the
@@ -102,27 +102,27 @@ pub(super) fn seeds() -> Vec<Seed> {
 pub(super) fn set(st: &mut State) {
     let names: [fn(usize) -> String; 4] = [
         |n| {
-            say(
-                format!("Episode {n}. The longest journey of migrating birds across the continent.mkv"),
-                format!("Серия {n}. Самый долгий перелёт птиц через весь континент и обратно.mkv"),
+            Lf!(
+                "Episode {n}. The longest journey of migrating birds across the continent.mkv",
+                "Серия {n}. Самый долгий перелёт птиц через весь континент и обратно.mkv",
             )
         },
         |n| {
-            say(
-                format!("{n:02}. Symphony No. {n} in D minor, live in the great hall.flac"),
-                format!("{n:02}. Симфония № {n} ре минор, запись из большого зала филармонии.flac"),
+            Lf!(
+                "{n:02}. Symphony No. {n} in D minor, live in the great hall.flac",
+                "{n:02}. Симфония № {n} ре минор, запись из большого зала филармонии.flac",
             )
         },
         |n| {
-            say(
-                format!("Lecture {n}. Vector spaces, bases and the dimension of a subspace.mkv"),
-                format!("Лекция {n}. Векторные пространства, базисы и размерность подпространства.mkv"),
+            Lf!(
+                "Lecture {n}. Vector spaces, bases and the dimension of a subspace.mkv",
+                "Лекция {n}. Векторные пространства, базисы и размерность подпространства.mkv",
             )
         },
         |n| {
-            say(
-                format!("Sheet {n:03}, topographic map of the northern districts, 1 to 42000.tif"),
-                format!("Лист {n:03}, топографическая карта северных уездов, 1 к 42000.tif"),
+            Lf!(
+                "Sheet {n:03}, topographic map of the northern districts, 1 to 42000.tif",
+                "Лист {n:03}, топографическая карта северных уездов, 1 к 42000.tif",
             )
         },
     ];
@@ -223,11 +223,4 @@ pub(super) fn rest_files(t: &MockTorrent) -> Vec<Option<(FileCheck, u64)>> {
         start += f.length;
     }
     out
-}
-
-fn say(en: String, ru: String) -> String {
-    match lang() {
-        Lang::En => en,
-        Lang::Ru => ru,
-    }
 }

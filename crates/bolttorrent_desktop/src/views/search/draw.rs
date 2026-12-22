@@ -14,7 +14,7 @@ use super::{PYTHON_DOWNLOAD, SearchView, source_name, waiting_text};
 use crate::{
     api::{Kind, PythonState},
     app::FindTorrent,
-    i18n::{L, count},
+    i18n::{L, Lf, count},
     theme::{self, KeyStop as _, Palette, glyph},
     views::{
         dialogs::{
@@ -23,7 +23,7 @@ use crate::{
         },
         have::Have,
         popup,
-        rss::{empty_state, l2, source_error},
+        rss::{empty_state, source_error},
         search_filter as sf,
     },
 };
@@ -241,7 +241,7 @@ impl SearchView {
         if t.restored {
             return empty_state(
                 glyph::REFRESH,
-                l2(format!("\u{201c}{q}\u{201d} from last time"), format!("«{q}» с прошлого раза")),
+                Lf!("\u{201c}{q}\u{201d} from last time", "«{q}» с прошлого раза"),
                 L(
                     "Its results weren't kept. Search again to see what there is now.",
                     "Результаты не сохранялись. Повторите поиск, чтобы увидеть, что есть сейчас.",
@@ -275,10 +275,7 @@ impl SearchView {
             }));
             return empty_state(
                 glyph::SEARCH,
-                l2(
-                    format!("Nobody to ask about \u{201c}{cat}\u{201d}"),
-                    format!("В категории «{cat}» искать негде"),
-                ),
+                Lf!("Nobody to ask about \u{201c}{cat}\u{201d}", "В категории «{cat}» искать негде"),
                 L(
                     "None of your sources has this category, so none was asked.",
                     "Ни в одном из ваших мест поиска такой категории нет, поэтому никого не спрашивали.",
@@ -318,10 +315,7 @@ impl SearchView {
             }));
         empty_state(
             glyph::SEARCH,
-            l2(
-                format!("Nothing found for \u{201c}{q}\u{201d}"),
-                format!("По запросу «{q}» ничего нет"),
-            ),
+            Lf!("Nothing found for \u{201c}{q}\u{201d}", "По запросу «{q}» ничего нет"),
             L("Try fewer words, or the original title.", "Попробуйте меньше слов или название на другом языке."),
             Some(change.into_any_element()),
             p,
@@ -344,7 +338,7 @@ impl SearchView {
             } else if total == 0 {
                 String::new()
             } else if shown != total {
-                l2(format!("{shown} of {n}"), format!("Показано {shown} из {total}"))
+                Lf!("{shown} of {n}", "Показано {shown} из {total}")
             } else {
                 n
             }
@@ -352,8 +346,8 @@ impl SearchView {
         let failed = tab.filter(|t| !t.errors.is_empty()).map(|t| {
             let names: Vec<&str> = t.errors.iter().map(|e| source_name(&e.indexer)).collect();
             let said = match names[..] {
-                [one] => l2(format!("{one} didn't answer"), format!("Нет ответа: {one}")),
-                _ => l2(format!("{} didn't answer", names.len()), format!("Нет ответа: {}", names.len())),
+                [one] => Lf!("{one} didn't answer", "Нет ответа: {one}"),
+                _ => Lf!("{names} didn't answer", "Нет ответа: {names}", names = names.len()),
             };
             let why: Vec<String> = t
                 .errors
@@ -434,17 +428,17 @@ impl SearchView {
         let min = &v.python.min;
         let has = v.python.version.clone().unwrap_or_default();
         let text = match v.python.state {
-            PythonState::TooOld => l2(
-                format!("The sites you added need Python {min} or later; this computer has {has}. Until it's updated they aren't asked."),
-                format!("Добавленным сайтам нужен Python {min} или новее, а здесь {has}. Пока он не обновлён, их не спрашиваем."),
+            PythonState::TooOld => Lf!(
+                "The sites you added need Python {min} or later; this computer has {has}. Until it's updated they aren't asked.",
+                "Добавленным сайтам нужен Python {min} или новее, а здесь {has}. Пока он не обновлён, их не спрашиваем.",
             ),
-            PythonState::BadPath => l2(
-                format!("The Python chosen in Settings \u{2192} Search doesn't start. The sites you added need Python {min} and aren't asked until it's fixed."),
-                format!("Python, выбранный в настройках поиска, не запускается. Добавленным сайтам нужен Python {min}: пока путь не исправлен, их не спрашиваем."),
+            PythonState::BadPath => Lf!(
+                "The Python chosen in Settings \u{2192} Search doesn't start. The sites you added need Python {min} and aren't asked until it's fixed.",
+                "Python, выбранный в настройках поиска, не запускается. Добавленным сайтам нужен Python {min}: пока путь не исправлен, их не спрашиваем.",
             ),
-            _ => l2(
-                format!("The sites you added need Python {min} or later, and it isn't installed. Get it from python.org, then search again."),
-                format!("Добавленным сайтам нужен Python {min} или новее, а он не установлен. Скачайте его с python.org и повторите поиск."),
+            _ => Lf!(
+                "The sites you added need Python {min} or later, and it isn't installed. Get it from python.org, then search again.",
+                "Добавленным сайтам нужен Python {min} или новее, а он не установлен. Скачайте его с python.org и повторите поиск.",
             ),
         };
         Some(
@@ -502,9 +496,9 @@ impl SearchView {
             .to_owned()
         } else {
             let names = names.join(", ");
-            l2(
-                format!("Type a name and press Enter. We'll look in: {names}."),
-                format!("Введите название и нажмите Enter. Поищем здесь: {names}."),
+            Lf!(
+                "Type a name and press Enter. We'll look in: {names}.",
+                "Введите название и нажмите Enter. Поищем здесь: {names}.",
             )
         };
         let add = btn(

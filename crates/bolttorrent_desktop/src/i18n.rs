@@ -1,124 +1,103 @@
-//! Two languages: English (the default) and Russian. Each text sits next to its use as a pair,
-//! `L("English", "Русский")`, so a change never leaves one language behind (ui/src/app/i18n.ts).
+//! The window's languages. English (the default) and Russian stand in the code: each text sits next
+//! to its use as a pair, `L("English", "Русский")`, a sentence with values in it as
+//! `Lf!("{n} of {total}", "{n} из {total}")`, so a change never leaves one of them behind. Every
+//! other language is a file of `languages/` (`bolttorrent_lang`), looked up by the English text.
 //!
 //! The choice is saved in `%APPDATA%\bolttorrent\window.json` by `prefs`; Settings changes it with
 //! `set_lang` and every view draws again.
 
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::{
+    path::{Path, PathBuf},
+    sync::OnceLock,
+};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum Lang {
-    #[default]
-    En,
-    Ru,
-}
-
-impl Lang {
-    /// Every language of the window: the layout check (`input_tests/fit.rs`) lays the whole window
-    /// out in each of them.
-    #[cfg(test)]
-    pub const ALL: [Lang; 2] = [Lang::En, Lang::Ru];
-
-    pub fn parse(s: &str) -> Option<Lang> {
-        match s {
-            "en" => Some(Lang::En),
-            "ru" => Some(Lang::Ru),
-            _ => None,
-        }
-    }
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Lang::En => "en",
-            Lang::Ru => "ru",
-        }
-    }
-}
-
-#[cfg(not(test))]
-static CURRENT: AtomicU8 = AtomicU8::new(0);
-
-// Each test runs on a thread of its own: one that switches to Russian leaves the windows of the
-// others in English.
-#[cfg(test)]
-thread_local! {
-    static CURRENT: AtomicU8 = const { AtomicU8::new(0) };
-}
-
-#[cfg(not(test))]
-fn current<R>(f: impl FnOnce(&AtomicU8) -> R) -> R {
-    f(&CURRENT)
-}
-
-#[cfg(test)]
-fn current<R>(f: impl FnOnce(&AtomicU8) -> R) -> R {
-    CURRENT.with(f)
-}
-
-thread_local! {
-    /// The language of what `in_other` runs, on this thread alone.
-    static ASIDE: std::cell::Cell<Option<Lang>> = const { std::cell::Cell::new(None) };
-}
-
-/// Runs `f` as if the window spoke its other language: for texts that are only looked through,
-/// never shown (the palette finds a command by its name in both).
-pub fn in_other<R>(f: impl FnOnce() -> R) -> R {
-    struct Back(Option<Lang>);
-    impl Drop for Back {
-        fn drop(&mut self) {
-            ASIDE.set(self.0);
-        }
-    }
-    let other = match lang() {
-        Lang::En => Lang::Ru,
-        Lang::Ru => Lang::En,
-    };
-    let _back = Back(ASIDE.replace(Some(other)));
-    f()
-}
-
-pub fn lang() -> Lang {
-    if let Some(l) = ASIDE.get() {
-        return l;
-    }
-    match current(|c| c.load(Ordering::Relaxed)) {
-        1 => Lang::Ru,
-        _ => Lang::En,
-    }
-}
+pub use bolttorrent_lang::{Lang, Lf, lang};
 
 /// Changes the language of every text drawn from now on (the caller refreshes the window).
 pub fn set_lang(l: Lang) {
-    current(|c| c.store(l as u8, Ordering::Relaxed));
+    // Each test runs on a thread of its own: one that switches to Russian leaves the windows of the
+    // others in English.
+    if cfg!(test) {
+        bolttorrent_lang::set_lang_here(Some(l));
+    } else {
+        bolttorrent_lang::set_lang(l);
+    }
+}
+
+/// The folder of the user's own translations, `languages` beside the settings.
+static OWN: OnceLock<PathBuf> = OnceLock::new();
+
+pub fn own_folder() -> Option<&'static Path> {
+    OWN.get().map(PathBuf::as_path)
+}
+
+/// At the start: the user's own translations are languages too.
+pub fn find_own(data_dir: &Path) {
+    let folder = OWN.get_or_init(|| data_dir.join("languages"));
+    for (path, why) in bolttorrent_lang::add_folder(folder).1 {
+        tracing::warn!("Translation {}: {why}", path.display());
+    }
+}
+
+/// Whether the user's own translations changed since they were read, and what is wrong with those
+/// that could not be read now.
+pub fn read_own_again() -> (bool, Vec<(PathBuf, String)>) {
+    own_folder().map_or_else(Default::default, bolttorrent_lang::add_folder)
+}
+
+/// Runs `f` as if the window spoke its other language: for texts that are only looked through,
+/// never shown (the palette finds a command by its name in both). Whatever the window speaks,
+/// English is the other one; with English it is Russian.
+pub fn in_other<R>(f: impl FnOnce() -> R) -> R {
+    bolttorrent_lang::speaking(if lang() == Lang::En { Lang::Ru } else { Lang::En }, f)
 }
 
 /// The text in the current language.
 #[allow(non_snake_case)]
 #[cfg_attr(test, track_caller)]
 pub fn L<'a>(en: &'a str, ru: &'a str) -> &'a str {
-    let text = of_here(match lang() {
-        Lang::En => en,
-        Lang::Ru => ru,
-    });
+    let text = match lang() {
+        Lang::En => of_here(en),
+        Lang::Ru => of_here(ru),
+        other => {
+            let (en, ru) = (words_here(en), words_here(ru));
+            of_here(bolttorrent_lang::translated(other, en, ru).unwrap_or(en))
+        }
+    };
     #[cfg(test)]
     said::note(of_here(en), text);
     text
 }
 
-/// A text as this computer's system has it: on a Mac with its own names and keys
-/// (`crate::mac_texts`).
-#[cfg(target_os = "macos")]
-fn of_here(text: &str) -> &str {
-    crate::mac_texts::of(text)
+/// `L` with the meaning named, for words the Russian text does not tell apart
+/// (`bolttorrent_lang::Lc`).
+#[allow(non_snake_case)]
+#[cfg_attr(test, track_caller)]
+pub fn Lc<'a>(what: &str, en: &'a str, ru: &'a str) -> &'a str {
+    let text = bolttorrent_lang::Lc(what, en, ru);
+    #[cfg(test)]
+    said::note(en, text);
+    text
 }
 
-#[cfg(not(target_os = "macos"))]
-fn of_here(text: &str) -> &str {
+/// Whether the texts are a Mac's: on one, or in a test that lays its window out on Windows.
+fn on_mac() -> bool {
     #[cfg(test)]
     if crate::theme::AS_MAC.get() {
-        return crate::mac_texts::of(text);
+        return true;
     }
-    text
+    cfg!(target_os = "macos")
+}
+
+/// A text as this computer's system has it: on a Mac with its own names and keys
+/// (`crate::mac_texts`).
+fn of_here(text: &str) -> &str {
+    if on_mac() { crate::mac_texts::of(text) } else { text }
+}
+
+/// The same without the keys, which a translation writes as Windows does.
+fn words_here(text: &str) -> &str {
+    if on_mac() { crate::mac_texts::words(text) } else { text }
 }
 
 /// The same for a text put together with `format!`.
@@ -130,30 +109,13 @@ pub fn here(text: String) -> String {
     }
 }
 
-/// Russian plural form of a whole number: 0 one ("1 пир", "21 пир"), 1 few ("2 пира"),
-/// 2 many ("5 пиров", "11 пиров"), as `Intl.PluralRules("ru")` picks them.
-fn ru_form(n: u64) -> usize {
-    let (d10, d100) = (n % 10, n % 100);
-    if d10 == 1 && d100 != 11 {
-        0
-    } else if (2..=4).contains(&d10) && !(12..=14).contains(&d100) {
-        1
-    } else {
-        2
-    }
-}
-
 /// A word for a count: `plural(3, ["peer", "peers"], ["пир", "пира", "пиров"])` → "peers".
-/// Russian takes the forms for one, few and many.
+/// Russian takes the forms for one, few and many, another language those of its file.
 #[cfg_attr(test, track_caller)]
 pub fn plural<'a>(n: u64, en: [&'a str; 2], ru: [&'a str; 3]) -> &'a str {
-    let one = if n == 1 { en[0] } else { en[1] };
-    let text = match lang() {
-        Lang::Ru => ru[ru_form(n)],
-        Lang::En => one,
-    };
+    let text = bolttorrent_lang::plural(n, en, ru);
     #[cfg(test)]
-    said::note(one, text);
+    said::note(if n == 1 { en[0] } else { en[1] }, text);
     text
 }
 
@@ -161,6 +123,28 @@ pub fn plural<'a>(n: u64, en: [&'a str; 2], ru: [&'a str; 3]) -> &'a str {
 #[cfg_attr(test, track_caller)]
 pub fn count(n: u64, en: [&str; 2], ru: [&str; 3]) -> String {
     format!("{n} {}", plural(n, en, ru))
+}
+
+/// How much wider than the English one a place has to be for these texts in the language of a
+/// translation, where the width was measured for the two languages of the code. Never narrower.
+pub fn longer(texts: &[(&str, &str)]) -> f32 {
+    if !matches!(lang(), Lang::Other(_)) {
+        return 1.;
+    }
+    let longest = |all: &dyn Fn(&(&str, &str)) -> usize| texts.iter().map(all).max().unwrap_or(1).max(1) as f32;
+    let own = longest(&|(en, ru)| L(en, ru).chars().count());
+    (own / longest(&|(en, _)| en.chars().count())).max(1.)
+}
+
+/// The languages the tests lay the window out in: the two of the code, and those of `languages/`
+/// that `BT_FIT_LANG` names (`hu`, `pt-BR,hu`, `all`). Each takes most of a minute, so the others
+/// have a job of their own in CI (`.github/workflows/ci.yml`).
+#[cfg(test)]
+pub fn checked() -> Vec<Lang> {
+    let asked = std::env::var("BT_FIT_LANG").unwrap_or_default();
+    let wanted = |l: &Lang| asked == "all" || asked.split(',').any(|a| a.trim() == l.as_str());
+    let others = Lang::packed().into_iter().filter(|l| matches!(l, Lang::Other(_)) && wanted(l));
+    [Lang::En, Lang::Ru].into_iter().chain(others).collect()
 }
 
 /// Every text the window took from its languages while a test listened, with the English one it
@@ -222,14 +206,6 @@ mod tests {
 
     const PEER_EN: [&str; 2] = ["peer", "peers"];
     const PEER_RU: [&str; 3] = ["пир", "пира", "пиров"];
-
-    /// A language that is not in `ALL` would never be laid out.
-    #[test]
-    fn all_has_every_language() {
-        let list = include_str!("i18n.rs").split_once("pub enum Lang {").unwrap().1;
-        let list = list.split_once('}').unwrap().0;
-        assert_eq!(Lang::ALL.len(), list.lines().filter(|l| l.trim().ends_with(',')).count());
-    }
 
     #[test]
     fn english_has_one_and_many() {

@@ -14,21 +14,17 @@ use super::{
 };
 use crate::{
     api::EngineSettings,
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf},
     theme::Palette,
 };
 
 /// The range of both boxes, and what to say outside it.
 pub(super) fn spec() -> (u32, u32, String) {
     let max = fmt_num(u64::from(MAX_MINS));
-    let text = match lang() {
-        Lang::En => format!(
-            "Enter whole minutes from 1 to {max} (a week), or leave it empty for the default."
-        ),
-        Lang::Ru => format!(
-            "Целое число минут от 1 до {max} (неделя). Пусто: по умолчанию"
-        ),
-    };
+    let text = Lf!(
+        "Enter whole minutes from 1 to {max} (a week), or leave it empty for the default.",
+        "Целое число минут от 1 до {max} (неделя). Пусто: по умолчанию",
+    );
     (1, MAX_MINS, text)
 }
 

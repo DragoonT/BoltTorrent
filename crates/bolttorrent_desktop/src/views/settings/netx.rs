@@ -12,10 +12,10 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, div, px,
 };
 
-use super::{SettingsView, Turns, carry, defaults, help::Term, newest, tr, ui};
+use super::{SettingsView, Turns, carry, defaults, help::Term, newest, ui};
 use crate::{
     api::{BanRule, NetExtras, NetExtrasView},
-    i18n::{L, plural},
+    i18n::{L, Lf, plural},
     theme::{self, Palette},
 };
 
@@ -101,10 +101,7 @@ fn copy_box(b: NetBox, to: &mut NetExtras, from: &NetExtras) {
 fn number(t: &str, lo: u32, hi: u32) -> Result<u32, String> {
     match t.trim().parse::<u32>() {
         Ok(n) if (lo..=hi).contains(&n) => Ok(n),
-        _ => Err(tr(
-            format!("A whole number from {lo} to {hi}"),
-            format!("Нужно целое число от {lo} до {hi}"),
-        )),
+        _ => Err(Lf!("A whole number from {lo} to {hi}", "Нужно целое число от {lo} до {hi}")),
     }
 }
 
@@ -154,10 +151,10 @@ fn ago_text(unix: u64) -> String {
     if mins < 1 {
         L("just now", "только что").to_owned()
     } else if mins < 60 {
-        tr(format!("{mins} min ago"), format!("{mins} мин назад"))
+        Lf!("{mins} min ago", "{mins} мин назад")
     } else {
         let h = mins / 60;
-        tr(format!("{h} h ago"), format!("{h} ч назад"))
+        Lf!("{h} h ago", "{h} ч назад")
     }
 }
 
@@ -408,9 +405,9 @@ impl SettingsView {
         let t = self.net_list_text(cx);
         let bad = bad_lines(&t);
         if let Some(&first) = bad.first() {
-            self.net.list_error = Some(tr(
-                format!("Line {first} is not a tracker address: use http://, https:// or udp://"),
-                format!("В строке {first} не адрес трекера: нужен http://, https:// или udp://"),
+            self.net.list_error = Some(Lf!(
+                "Line {first} is not a tracker address: use http://, https:// or udp://",
+                "В строке {first} не адрес трекера: нужен http://, https:// или udp://",
             ));
             cx.notify();
             return;
@@ -617,9 +614,9 @@ impl SettingsView {
             )
             .to_owned()
         } else if let Some(e) = &st.url_error {
-            url_warn = Some(tr(
-                format!("Couldn't load it: {e}. Trying again in 10 minutes."),
-                format!("Не удалось загрузить: {e}. Новая попытка через 10 минут."),
+            url_warn = Some(Lf!(
+                "Couldn't load it: {e}. Trying again in 10 minutes.",
+                "Не удалось загрузить: {e}. Новая попытка через 10 минут.",
             ));
             L(
                 "A link to a text file with one tracker a line.",
@@ -633,10 +630,7 @@ impl SettingsView {
                 ["tracker", "trackers"],
                 ["трекер", "трекера", "трекеров"],
             );
-            tr(
-                format!("Loaded {n} {word}, {}.", ago_text(at)),
-                format!("Загружено: {n} {word}, {}.", ago_text(at)),
-            )
+            Lf!("Loaded {n} {word}, {when}.", "Загружено: {n} {word}, {when}.", when = ago_text(at))
         } else {
             L(
                 "Loads once the network is up.",
@@ -698,19 +692,16 @@ impl SettingsView {
         let mut tracker_warn = None;
         let tracker_hint = match (&st.tracker_error, st.tracker_listening) {
             (Some(e), _) if tracker_on => {
-                tracker_warn = Some(tr(
-                    format!("Not listening: {e}."),
-                    format!("Не слушает: {e}"),
-                ));
+                tracker_warn = Some(Lf!("Not listening: {e}.", "Не слушает: {e}"));
                 L("The port it listens on.", "Порт, который он слушает").to_owned()
             }
             (_, Some(port)) => {
                 let (t, n) = (st.tracker_torrents as u64, st.tracker_peers as u64);
                 let tw = plural(t, ["torrent", "torrents"], ["раздача", "раздачи", "раздач"]);
                 let pw = plural(n, ["peer", "peers"], ["пир", "пира", "пиров"]);
-                tr(
-                    format!("Listening on port {port}: {t} {tw}, {n} {pw}."),
-                    format!("Слушает порт {port}: {t} {tw}, {n} {pw}"),
+                Lf!(
+                    "Listening on port {port}: {t} {tw}, {n} {pw}.",
+                    "Слушает порт {port}: {t} {tw}, {n} {pw}",
                 )
             }
             _ => L(
@@ -1080,10 +1071,7 @@ impl SettingsView {
 
     /// Bans an address or a range; «Отменить» unbans it.
     pub(super) fn ban(&mut self, text: String, cx: &mut Context<Self>) {
-        let what = tr(
-            format!("Couldn't ban {text}"),
-            format!("Не удалось заблокировать {text}"),
-        );
+        let what = Lf!("Couldn't ban {text}", "Не удалось заблокировать {text}");
         let t = text.clone();
         let task = self.model.update(cx, |m, cx| {
             let call = m.backend().ban_peer(&t);
@@ -1098,10 +1086,7 @@ impl SettingsView {
 
     /// Unbans an address or a range; «Отменить» bans it again.
     pub(super) fn unban(&mut self, text: String, cx: &mut Context<Self>) {
-        let what = tr(
-            format!("Couldn't unban {text}"),
-            format!("Не удалось разблокировать {text}"),
-        );
+        let what = Lf!("Couldn't unban {text}", "Не удалось разблокировать {text}");
         let t = text.clone();
         let task = self.model.update(cx, |m, cx| {
             let call = m.backend().unban_peer(&t);

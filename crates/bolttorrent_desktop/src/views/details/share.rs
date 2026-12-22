@@ -16,13 +16,14 @@ use gpui_kit::{
 
 use crate::{
     api::{Category, EngineSettings, Kind, LimitChoice, SeedLimits, ShareAction, Torrent},
-    i18n::{L, Lang, lang},
+    format::decimal,
+    i18n::{L, Lf},
     theme::Palette,
     views::explain::{Explain, Term},
 };
 
 use super::{
-    DetailsView, OnPick, Popup, l2,
+    DetailsView, OnPick, Popup,
     options::num,
     ui::{self, Variant, button},
 };
@@ -89,11 +90,7 @@ pub(super) fn same_ratio(a: &str, b: &str) -> bool {
 
 /// "2.0×" / "2,0×".
 pub fn ratio_text(r: f32) -> String {
-    let s = format!("{}×", ratio_digits(r));
-    match lang() {
-        Lang::En => s,
-        Lang::Ru => s.replace('.', ","),
-    }
+    decimal(format!("{}×", ratio_digits(r)))
 }
 
 /// A ratio as typed: "1.5" or "1,5", above zero.
@@ -206,15 +203,17 @@ fn general_label_of(
         }
     };
     match (category, of_category) {
-        (Some(c), Some(LimitChoice::Own(v))) => l2(
-            format!("Category {}: {v}", c.name),
-            format!("Категория «{}»: {v}", c.name),
+        (Some(c), Some(LimitChoice::Own(v))) => Lf!(
+            "Category {name}: {v}",
+            "Категория «{name}»: {v}",
+            name = c.name,
         ),
-        (Some(c), Some(LimitChoice::Unlimited)) => l2(
-            format!("Category {}: none", c.name),
-            format!("Категория «{}»: нет", c.name),
+        (Some(c), Some(LimitChoice::Unlimited)) => Lf!(
+            "Category {name}: none",
+            "Категория «{name}»: нет",
+            name = c.name,
         ),
-        _ => l2(format!("General: {global}"), format!("Общий: {global}")),
+        _ => Lf!("General: {global}", "Общий: {global}"),
     }
 }
 
@@ -747,13 +746,15 @@ impl DetailsView {
             .and_then(|n| self.model.read(cx).snap.as_deref()?.settings.categories.iter().find(|c| &c.name == n).cloned());
         let of_category = category.as_ref().and_then(|c| Some((c.name.clone(), c.rules.share.action?)));
         let text = |a: Option<ShareAction>| match (a, &of_category) {
-            (None, Some((name, a))) => l2(
-                format!("As in category {name}: {}", action_label(*a).to_lowercase()),
-                format!("Как в\u{a0}категории «{name}»: {}", action_label(*a).to_lowercase()),
+            (None, Some((name, a))) => Lf!(
+                "As in category {name}: {action_label}",
+                "Как в\u{a0}категории «{name}»: {action_label}",
+                action_label = action_label(*a).to_lowercase(),
             ),
-            (None, None) => l2(
-                format!("As in Settings: {}", action_label(*global).to_lowercase()),
-                format!("Как в настройках: {}", action_label(*global).to_lowercase()),
+            (None, None) => Lf!(
+                "As in Settings: {action_label}",
+                "Как в настройках: {action_label}",
+                action_label = action_label(*global).to_lowercase(),
             ),
             (Some(a), _) => action_label(a).to_owned(),
         };
@@ -811,6 +812,7 @@ impl DetailsView {
 
 #[cfg(test)]
 mod tests {
+    use crate::i18n::Lang;
     use super::*;
 
     #[test]

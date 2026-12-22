@@ -8,7 +8,7 @@ use gpui_kit::{AsyncApp, Context, WeakEntity};
 use super::gate::here::{show_action, tell_it_is_here};
 use crate::{
     api::{AddRequest, Kind, Source},
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf},
     model::{AppModel, ToastTone},
     model_toasts::added_words,
 };
@@ -23,10 +23,10 @@ pub fn skips_dialog(m: &AppModel, kind: Kind) -> bool {
 
 /// What is said of a torrent that was in the list already and got the trackers of another one.
 pub fn merged_text(name: &str) -> String {
-    match lang() {
-        Lang::En => format!("“{name}” is already in the list. Its trackers were added."),
-        Lang::Ru => format!("«{name}» уже в списке. Трекеры добавлены."),
-    }
+    Lf!(
+        "“{name}” is already in the list. Its trackers were added.",
+        "«{name}» уже в списке. Трекеры добавлены.",
+    )
 }
 
 /// What the list had of an added torrent.

@@ -8,10 +8,10 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Window, div,
 };
 
-use super::{Key, SettingsView, defaults, help::Term, tr, ui};
+use super::{Key, SettingsView, defaults, help::Term, ui};
 use crate::{
     api::AppSettings,
-    i18n::L,
+    i18n::{L, Lf},
     theme::Palette,
     views::dialogs::{OnPick, select},
 };
@@ -60,9 +60,10 @@ impl SettingsView {
         let error = self.fields.get(&Key::ApiPort).and_then(|f| f.error.clone());
         let port = ui::Row::new("set-api-port", port_title)
             .hint(if on {
-                tr(
-                    format!("Address: http://127.0.0.1:{}/", app.api_port),
-                    format!("Адрес: http://127.0.0.1:{}/", app.api_port),
+                Lf!(
+                    "Address: http://127.0.0.1:{api_port}/",
+                    "Адрес: http://127.0.0.1:{api_port}/",
+                    api_port = app.api_port,
                 )
             } else {
                 L(

@@ -11,12 +11,12 @@ use gpui_kit::{
 
 use crate::{
     api::Torrent,
-    i18n::{L, Lang, lang},
+    i18n::{L, longer, Lf, Lang, lang},
     theme::{self, KeyStop as _, Palette, glyph},
     views::{
         dialogs::{glyph_el, press_shade, tip},
         have,
-        rss::{l2, trow},
+        rss::{trow},
     },
 };
 
@@ -131,8 +131,8 @@ pub enum Take<'a> {
 pub fn take_width() -> f32 {
     // "Downloading · 100 %", «Скачать снова».
     let w = match lang() {
-        Lang::En => 156.,
         Lang::Ru => 140.,
+        _ => 156. * longer(&[("Download again", "Скачать снова"), ("Downloading", "Качается")]),
     };
     (w * theme::fs(12.).as_f32() / 12.).round()
 }
@@ -149,7 +149,7 @@ pub fn take(id: impl Into<SharedString>, what: Take, title: &str, lit: bool, p: 
         Take::Get => (
             glyph::DOWNLOAD,
             L("Download", "Скачать").to_owned(),
-            l2(format!("Download {title}"), format!("Скачать {title}")),
+            Lf!("Download {title}", "Скачать {title}"),
         ),
         Take::Getting => (
             glyph::DOWNLOAD,
@@ -159,12 +159,12 @@ pub fn take(id: impl Into<SharedString>, what: Take, title: &str, lit: bool, p: 
         Take::Here(t) => (
             glyph::CHECK,
             have::words(t),
-            l2(format!("Show {} in the list", t.name), format!("Показать в списке: {}", t.name)),
+            Lf!("Show {name} in the list", "Показать в списке: {name}", name = t.name),
         ),
         Take::Again => (
             if lit { glyph::DOWNLOAD } else { glyph::CHECK },
             if lit { L("Download again", "Скачать снова") } else { L("Downloaded", "Скачано") }.to_owned(),
-            l2(format!("Download {title} again"), format!("Скачать снова: {title}")),
+            Lf!("Download {title} again", "Скачать снова: {title}"),
         ),
         Take::Page => (
             glyph::OPEN,

@@ -5,7 +5,7 @@ use crate::{
         demo::{DemoBackend, DemoOptions, Scenario},
     },
     api::{Peer, ScheduleNow},
-    i18n::{TEST_LOCK, set_lang},
+    i18n::{Lang, TEST_LOCK, set_lang},
     views::list::sort::tests::torrent,
 };
 

@@ -13,8 +13,8 @@ use gpui_kit::{
 
 use crate::{
     api::{DhtPart, SessionStats},
-    format::{bytes, percent},
-    i18n::{L, Lang, lang},
+    format::{bytes, decimal, percent},
+    i18n::{L, Lf},
     model::AppModel,
     theme::{self, Palette},
     views::{
@@ -35,11 +35,7 @@ pub struct SessionStatsView {
 
 /// A number with its decimals in the reader's way.
 fn dec(v: f64, digits: usize) -> String {
-    let s = format!("{v:.digits$}");
-    match lang() {
-        Lang::Ru => s.replace('.', ","),
-        Lang::En => s,
-    }
+    decimal(format!("{v:.digits$}"))
 }
 
 /// Milliseconds: one decimal under ten.
@@ -49,10 +45,7 @@ fn ms(v: f64) -> String {
     } else {
         dec(v.round(), 0)
     };
-    match lang() {
-        Lang::Ru => format!("{n}\u{a0}мс"),
-        Lang::En => format!("{n}\u{a0}ms"),
-    }
+    Lf!("{n}\u{a0}ms", "{n}\u{a0}мс")
 }
 
 /// The dialog's lines: a group's title, then its label and value pairs.
@@ -160,14 +153,12 @@ fn read_cache(c: &ReadCacheStats) -> Option<(&'static str, Vec<(&'static str, St
             (L("Read in vain", "Прочитано зря"), bytes(c.wasted_bytes)),
             (
                 L("Memory in use", "Занято памяти"),
-                match lang() {
-                    Lang::Ru => {
-                        format!("{} из {}", bytes(c.resident_bytes), bytes(c.capacity_bytes))
-                    }
-                    Lang::En => {
-                        format!("{} of {}", bytes(c.resident_bytes), bytes(c.capacity_bytes))
-                    }
-                },
+                Lf!(
+                    "{size} of {size2}",
+                    "{size} из {size2}",
+                    size = bytes(c.resident_bytes),
+                    size2 = bytes(c.capacity_bytes),
+                ),
             ),
         ],
     ))
@@ -354,6 +345,7 @@ impl Render for SessionStatsView {
 
 #[cfg(test)]
 mod tests {
+    use crate::i18n::Lang;
     use super::*;
     use crate::api::DhtStats;
 

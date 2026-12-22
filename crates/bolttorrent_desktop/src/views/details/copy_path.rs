@@ -8,9 +8,9 @@ use gpui_kit::{
     Styled as _,
 };
 
-use super::{DetailsView, l2, ui};
+use super::{DetailsView, ui};
 use crate::{
-    i18n::L,
+    i18n::{L, Lf},
     model::ToastTone,
     theme::{Palette, glyph},
 };
@@ -34,10 +34,7 @@ impl DetailsView {
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let tip = l2(
-            format!("Copy the path of “{name}”"),
-            format!("Скопировать путь к «{name}»"),
-        );
+        let tip = Lf!("Copy the path of “{name}”", "Скопировать путь к «{name}»");
         let model = self.model.clone();
         ui::icon_button(id, glyph::COPY, true, &tip, p)
             .flex_shrink_0()

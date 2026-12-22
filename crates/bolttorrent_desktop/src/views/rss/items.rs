@@ -11,12 +11,12 @@ use gpui_kit::{
 
 use super::{
     Menu, Order, RssView, cell, empty_state, feeds::trouble, folder_name, full_date, ibtn,
-    in_folder, is_web, l2, more_like::next_words, text_box, text_scale, th, thead, unix_now,
+    in_folder, is_web, more_like::next_words, text_box, text_scale, th, thead, unix_now,
 };
 use crate::{
     api::{RssItem, Torrent},
     format::{ago, bytes},
-    i18n::{L, Lang, count, lang},
+    i18n::{L, longer, Lf, Lang, count, lang},
     theme::{self, Palette, glyph},
     views::{
         dialogs::{Btn, Size, btn, glyph_el, leaf, scroll_thumb, tip, wait},
@@ -184,10 +184,7 @@ impl RssView {
         if let Some(f) = feed {
             facts.push(match f.last_unix {
                 _ if !f.enabled => L("not checked", "не проверяется").to_owned(),
-                Some(t) => l2(
-                    format!("checked {}", ago(t, unix_now())),
-                    format!("проверена {}", ago(t, unix_now())),
-                ),
+                Some(t) => Lf!("checked {when}", "проверена {when}", when = ago(t, unix_now())),
                 None => L("not checked yet", "ещё не проверялась").to_owned(),
             });
         }
@@ -293,9 +290,9 @@ impl RssView {
         empty_state(
             glyph::RSS,
             L("Nothing here yet", "Здесь пока пусто"),
-            l2(
-                format!("What is new comes by itself: feeds are checked every {every}."),
-                format!("Новинки придут сами: ленты проверяются раз в {every}."),
+            Lf!(
+                "What is new comes by itself: feeds are checked every {every}.",
+                "Новинки придут сами: ленты проверяются раз в {every}.",
             ),
             Some(now.into_any_element()),
             p,
@@ -316,9 +313,9 @@ impl RssView {
         // The fixed columns grow with the text size. «вчера в 23:13» needs less than "yesterday at
         // 23:13".
         let s = text_scale();
-        let date_w = s * match lang() {
-            Lang::En => 146.,
-            Lang::Ru => 124.,
+        let date_w = match lang() {
+            Lang::Ru => 124. * s,
+            _ => 146. * s * longer(&[("yesterday at {at}", "вчера в {at}")]),
         };
         let size_w = 80. * s;
         let take_w = offers::take_width() + 8.;
@@ -644,7 +641,7 @@ impl RssView {
                 false => leaf(l.split(['?', '#']).next().unwrap_or(l)).to_owned(),
             };
             let (i, l) = (id.clone(), l.clone());
-            let label = l2(format!("Download {name}"), format!("Скачать {name}"));
+            let label = Lf!("Download {name}", "Скачать {name}");
             out.push(Some(popup::item(format!("rss-m-link-{n}"), glyph::DOWNLOAD, label, move |t: &mut Self, _, cx| {
                 t.mark_item_read(&i, cx);
                 t.download(l.clone(), false, cx)

@@ -290,15 +290,10 @@ pub fn startup_disk() -> String {
     .clone()
 }
 
-/// Russian comes before English among the user's languages.
+/// The user's languages, the most wanted first ("pt-BR", "en-US").
 #[cfg_attr(test, allow(dead_code))]
-pub fn speaks_russian() -> bool {
-    NSLocale::preferredLanguages()
-        .to_vec()
-        .iter()
-        .map(|l| l.to_string())
-        .find(|l| l.starts_with("ru") || l.starts_with("en"))
-        .is_some_and(|l| l.starts_with("ru"))
+pub fn languages() -> Vec<String> {
+    NSLocale::preferredLanguages().to_vec().iter().map(|l| l.to_string()).collect()
 }
 
 /// macOS opened the app at login, not the user: it starts with its window closed.

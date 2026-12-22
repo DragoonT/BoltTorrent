@@ -9,7 +9,7 @@ use gpui_kit::{Context, Focusable, Window};
 use super::{Key, SettingsView, defaults, help::Term, ui};
 use crate::{
     api::EngineSettings,
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf},
     theme::Palette,
 };
 
@@ -140,16 +140,11 @@ impl SettingsView {
             window,
             cx,
         )
-        .hint(match lang() {
-            Lang::En => format!(
-                "Until it's complete a file is named “name{}”, so nothing opens it by mistake.",
-                s.incomplete_suffix
-            ),
-            Lang::Ru => format!(
-                "Пока файл не докачан, он называется «имя{}», и его не откроют по ошибке",
-                s.incomplete_suffix
-            ),
-        })
+        .hint(Lf!(
+            "Until it's complete a file is named “name{incomplete_suffix}”, so nothing opens it by mistake.",
+            "Пока файл не докачан, он называется «имя{incomplete_suffix}», и его не откроют по ошибке",
+            incomplete_suffix = s.incomplete_suffix,
+        ))
         .help(Term::QbExt)
         .on_click(cx.listener(|this, _, _, cx| this.save_disk(cx, |d| d.ext = !d.ext)))
         .changed(

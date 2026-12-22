@@ -14,7 +14,7 @@ use super::{GateView, opts};
 use crate::{
     api::{DirLook, Kind, dir_look::drive_of},
     format::bytes,
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf},
     theme::{self, KeyStop as _, Palette, glyph},
     views::dialogs::tip,
 };
@@ -126,10 +126,7 @@ impl GateView {
         let (tone, mut text) = says(&look, &self.folder, self.still_needed(cx), keep);
         // Why it is another folder than the usual one.
         if tone != Tone::Bad && self.folder_of_category(cx) {
-            let of = match lang() {
-                Lang::En => format!("Folder of “{}”", self.category),
-                Lang::Ru => format!("Папка категории «{}»", self.category),
-            };
+            let of = Lf!("Folder of “{category}”", "Папка категории «{category}»", category = self.category);
             text = format!("{of} · {text}");
         }
         (tone, text)
@@ -266,32 +263,28 @@ pub(crate) fn says(look: &DirLook, folder: &str, need: Option<u64>, keep: Option
         return (Tone::Calm, if look.there { "\u{a0}".to_owned() } else { new.to_owned() });
     };
     let left = need.map(|n| free.checked_sub(n).ok_or(n));
-    let (tone, text) = match (left, lang()) {
-        (Some(Err(need)), Lang::En) => (
+    let (tone, text) = match left {
+        Some(Err(need)) => (
             Tone::Bad,
-            format!("{} short: {} needed, {} free", bytes(need - free), bytes(need), bytes(free)),
-        ),
-        (Some(Err(need)), Lang::Ru) => (
-            Tone::Bad,
-            format!(
-                "Не хватает {}: нужно {}, свободно {}",
-                bytes(need - free),
-                bytes(need),
-                bytes(free)
+            Lf!(
+                "{short} short: {need} needed, {free} free",
+                "Не хватает {short}: нужно {need}, свободно {free}",
+                short = bytes(need - free),
+                need = bytes(need),
+                free = bytes(free),
             ),
         ),
-        (Some(Ok(left)), l) if keep.is_some_and(|keep| left < keep) => {
-            let (left, keep) = (bytes(left), bytes(keep.unwrap_or(0)));
-            let text = match l {
-                Lang::En => format!("{left} will be left. Downloads pause when less than {keep} is free."),
-                Lang::Ru => format!("Останется {left}. Когда свободно меньше {keep}, загрузки встают на паузу."),
-            };
-            (Tone::Mind, text)
-        }
-        (Some(Ok(_)), Lang::En) => (Tone::Calm, format!("{} free, enough", bytes(free))),
-        (Some(Ok(_)), Lang::Ru) => (Tone::Calm, format!("Свободно {}, хватит", bytes(free))),
-        (None, Lang::En) => (Tone::Calm, format!("{} free", bytes(free))),
-        (None, Lang::Ru) => (Tone::Calm, format!("Свободно {}", bytes(free))),
+        Some(Ok(left)) if keep.is_some_and(|keep| left < keep) => (
+            Tone::Mind,
+            Lf!(
+                "{left} will be left. Downloads pause when less than {keep} is free.",
+                "Останется {left}. Когда свободно меньше {keep}, загрузки встают на паузу.",
+                left = bytes(left),
+                keep = bytes(keep.unwrap_or(0)),
+            ),
+        ),
+        Some(Ok(_)) => (Tone::Calm, Lf!("{size} free, enough", "Свободно {size}, хватит", size = bytes(free))),
+        None => (Tone::Calm, Lf!("{size} free", "Свободно {size}", size = bytes(free))),
     };
     if tone == Tone::Calm && !look.there {
         return (tone, format!("{text} · {}", crate::present::after_colon(new)));
@@ -303,18 +296,22 @@ pub(crate) fn says(look: &DirLook, folder: &str, need: Option<u64>, keep: Option
 fn away(folder: &str) -> String {
     let drive = drive_of(folder.as_ref()).map(|d| d.display().to_string()).unwrap_or_default();
     let drive = drive.trim_end_matches(std::path::MAIN_SEPARATOR);
-    match (drive.starts_with("\\\\") || drive.is_empty(), lang()) {
-        (true, Lang::En) => "The network folder can't be reached. Choose another one.".to_owned(),
-        (true, Lang::Ru) => "Сетевая папка недоступна. Выберите другую.".to_owned(),
-        (false, Lang::En) => format!("Drive {drive} isn't connected. Choose another folder."),
-        (false, Lang::Ru) => format!("Диск {drive} не подключён. Выберите другую папку."),
+    match drive.starts_with("\\\\") || drive.is_empty() {
+        true => L(
+            "The network folder can't be reached. Choose another one.",
+            "Сетевая папка недоступна. Выберите другую.",
+        ).to_owned(),
+        false => Lf!(
+            "Drive {drive} isn't connected. Choose another folder.",
+            "Диск {drive} не подключён. Выберите другую папку.",
+        ),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::i18n::{TEST_LOCK, set_lang};
+    use crate::i18n::{Lang, TEST_LOCK, set_lang};
 
     #[test]
     fn the_disks_word_in_both_languages() {

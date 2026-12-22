@@ -7,7 +7,7 @@ use gpui_kit::{Context, Pixels, Point, Window};
 
 use crate::{
     api::Torrent,
-    i18n::{L, Lang, lang},
+    i18n::L,
     views::list::{actions as row_actions, menu::can_force, sort::starts},
 };
 
@@ -141,10 +141,7 @@ impl ClassicView {
         let n = |act| affected(&refs, act).len();
         let line = |en: &str, ru: &str, act: FilterAct| {
             let count = n(act);
-            let label = match lang() {
-                Lang::En => format!("{en} ({count})"),
-                Lang::Ru => format!("{ru} ({count})"),
-            };
+            let label = format!("{} ({count})", L(en, ru));
             let icon = match act {
                 FilterAct::Start => "play",
                 FilterAct::ForceStart => "fast-forward",

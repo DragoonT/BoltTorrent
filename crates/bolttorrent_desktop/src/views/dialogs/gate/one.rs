@@ -13,7 +13,7 @@ use gpui_kit::{App, AsyncApp, Context, Entity, WeakEntity};
 use super::{GateView, WAIT_H, files, names, opts, why_not};
 use crate::{
     api::{AddRequest, Kind, Preview, Snapshot, Source},
-    i18n::{L, Lang, lang, plural},
+    i18n::{L, Lf, count},
     model::{AppModel, ToastAction, ToastTone},
     views::dialogs::links,
 };
@@ -42,24 +42,22 @@ impl SearchNote {
     /// For these links; `start`: the downloads begin as soon as they can.
     fn say(of: &[Source], start: bool, m: &mut AppModel, cx: &mut Context<AppModel>) -> Self {
         let n = of.len();
-        let text = match (of, lang(), start) {
-            ([one], Lang::En, true) => {
-                format!("Looking for the files of “{}”. The download starts once they are found.", links::name_of(one))
-            }
-            ([one], Lang::En, false) => {
-                format!("Looking for the files of “{}”. It is added once they are found.", links::name_of(one))
-            }
-            ([one], Lang::Ru, true) => {
-                format!("Ищем файлы: «{}». Начнём, как найдутся.", links::name_of(one))
-            }
-            ([one], Lang::Ru, false) => {
-                format!("Ищем файлы: «{}». Добавим, как найдутся.", links::name_of(one))
-            }
-            (_, Lang::En, _) => format!("Looking for the files of {n} links. Each is added once they are found."),
-            (_, Lang::Ru, _) => {
-                let of = plural(n as u64, [""; 2], ["ссылки", "ссылок", "ссылок"]);
-                format!("Ищем файлы {n} {of}. Добавим, как найдутся.")
-            }
+        let text = match (of, start) {
+            ([one], true) => Lf!(
+                "Looking for the files of “{name}”. The download starts once they are found.",
+                "Ищем файлы: «{name}». Начнём, как найдутся.",
+                name = links::name_of(one),
+            ),
+            ([one], false) => Lf!(
+                "Looking for the files of “{name}”. It is added once they are found.",
+                "Ищем файлы: «{name}». Добавим, как найдутся.",
+                name = links::name_of(one),
+            ),
+            _ => Lf!(
+                "Looking for the files of {links}. Each is added once they are found.",
+                "Ищем файлы {links}. Добавим, как найдутся.",
+                links = count(n as u64, ["link", "links"], ["ссылки", "ссылок", "ссылок"]),
+            ),
         };
         let off = Rc::new(Cell::new(false));
         let stop = {

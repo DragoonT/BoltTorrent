@@ -26,7 +26,7 @@ use gpui_kit::{
 
 use crate::{
     api::{Award, AwardGroup, AwardState, Tier},
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf},
     model::{AppModel, Toast, ToastAction, ToastTone},
     motion,
     prefs::Look,
@@ -358,10 +358,7 @@ pub fn toast_line(t: &Toast, narrow: bool, p: &Palette, action: Option<AnyElemen
         let more = t.awards.len().saturating_sub(3);
         let mut list = names.join(", ");
         if more > 0 {
-            list = match lang() {
-                Lang::En => format!("{list} and {more} more"),
-                Lang::Ru => format!("{list} и ещё {more}"),
-            };
+            list = Lf!("{list} and {more} more", "{list} и ещё {more}");
         }
         div()
             .flex_1()
@@ -876,10 +873,7 @@ impl Render for AchievementsView {
                                     .child(copy::group_name(g)),
                             )
                             .child(div().text_size(theme::fs(12.)).text_color(p.text_3).child(
-                                match lang() {
-                                    Lang::En => format!("{got} of {}", in_group.len()),
-                                    Lang::Ru => format!("{got} из {}", in_group.len()),
-                                },
+                                Lf!("{got} of {in_group}", "{got} из {in_group}", in_group = in_group.len()),
                             )),
                     )
                     .child(cards),
@@ -972,15 +966,9 @@ fn detail(
     let state_line = if let Some(at) = s.earned_unix {
         let when = copy::earned_on(at);
         let text = if s.past {
-            match lang() {
-                Lang::En => format!("Earned from history, {when}"),
-                Lang::Ru => format!("Получено по истории, {when}"),
-            }
+            Lf!("Earned from history, {when}", "Получено по истории, {when}")
         } else {
-            match lang() {
-                Lang::En => format!("Earned {when}"),
-                Lang::Ru => format!("Получено {when}"),
-            }
+            Lf!("Earned {when}", "Получено {when}")
         };
         // The words wrap under a bigger text instead of running out of the panel.
         div()
@@ -1068,10 +1056,7 @@ fn detail(
                     .text_center()
                     .text_size(theme::fs(12.))
                     .text_color(p.text_3)
-                    .child(match lang() {
-                        Lang::En => format!("Step {got} of {}", family.len()),
-                        Lang::Ru => format!("Ступень {got} из {}", family.len()),
-                    }),
+                    .child(Lf!("Step {got} of {family}", "Ступень {got} из {family}", family = family.len())),
             )
             .child(row)
     });

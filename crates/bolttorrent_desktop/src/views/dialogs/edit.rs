@@ -20,7 +20,7 @@ use gpui_kit::{
 use crate::{
     api::{Kind, LimitChoice, SeedLimits, Torrent, TorrentMeta, TorrentTry},
     format::{ratio, speed},
-    i18n::{L, Lang, count, lang},
+    i18n::{L, Lf, count},
     model::AppModel,
     theme::{self, KeyStop as _, Palette, glyph},
     views::{
@@ -506,11 +506,10 @@ impl EditView {
                 }
             }
             let done = total - errors.len();
-            let ok = match lang() {
-                Lang::En if total == 1 => "Saved".to_owned(),
-                Lang::Ru if total == 1 => "Сохранено".to_owned(),
-                Lang::En => format!("Saved for {done} torrents"),
-                Lang::Ru => format!("Сохранено для раздач: {done}"),
+            let ok = if total == 1 {
+                L("Saved", "Сохранено").to_owned()
+            } else {
+                Lf!("Saved for {done} torrents", "Сохранено для раздач: {done}")
             };
             let _ = this.update(cx, |this, cx| {
                 this.busy = false;
@@ -726,9 +725,8 @@ impl EditView {
                 .child(theme::svg_icon_inherit(icon, 12.))
                 .tooltip(tip(words))
         };
-        let words = match (chip, lang()) {
-            (Chip::Some(k), Lang::En) => Some(format!("{k} of {n}")),
-            (Chip::Some(k), Lang::Ru) => Some(format!("у {k} из {n}")),
+        let words = match chip {
+            Chip::Some(k) => Some(Lf!("{k} of {n}", "у {k} из {n}")),
             _ => None,
         };
         let (a, b) = (tag.clone(), tag.clone());
@@ -1069,10 +1067,7 @@ impl Render for EditView {
         } else {
             let many =
                 count(n as u64, ["torrent", "torrents"], ["раздачу", "раздачи", "раздач"]);
-            match lang() {
-                Lang::En => format!("Change {many}"),
-                Lang::Ru => format!("Изменить {many}"),
-            }
+            Lf!("Change {many}", "Изменить {many}")
         };
         dialog(
             Frame {

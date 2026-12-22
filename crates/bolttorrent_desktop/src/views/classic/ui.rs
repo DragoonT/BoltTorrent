@@ -10,7 +10,7 @@ use gpui_kit::{
 
 use crate::{
     api::{StateName, Torrent},
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf},
     stops::Stop,
     theme::{self, Palette, mix},
 };
@@ -334,10 +334,7 @@ pub fn bar_ink(color: Hsla, dim: bool, frac: f32) -> Hsla {
 /// How wide the figure of a progress cell is: the same in every row, so the figures stand in one
 /// line and the bars end in one.
 pub fn figure_w(window: &Window) -> f32 {
-    let widest = match lang() {
-        Lang::En => "99.9%",
-        Lang::Ru => "99,9 %",
-    };
+    let widest = L("99.9%", "99,9 %");
     crate::views::tablo::figures_width(window, widest, theme::fs(12.5), FontWeight::NORMAL).ceil()
 }
 
@@ -403,28 +400,10 @@ fn bar_h() -> f32 {
 
 /// `s` in the reader's quotation marks: «…» in Russian, “…” in English.
 pub fn quoted(s: &str) -> String {
-    match lang() {
-        Lang::Ru => format!("«{s}»"),
-        Lang::En => format!("“{s}”"),
-    }
+    Lf!("“{s}”", "«{s}»")
 }
 
-/// A number with its thousands apart: "1 063" / "1,063".
-pub fn grouped(n: u64) -> String {
-    let s = n.to_string();
-    let sep = match lang() {
-        Lang::Ru => '\u{a0}',
-        Lang::En => ',',
-    };
-    let mut out = String::new();
-    for (i, c) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i).is_multiple_of(3) {
-            out.push(sep);
-        }
-        out.push(c);
-    }
-    out
-}
+pub use crate::format::grouped;
 
 /// Two decimals with the reader's decimal mark: "0,00" / "12.04".
 pub fn two(v: f64) -> String {
@@ -433,10 +412,7 @@ pub fn two(v: f64) -> String {
     }
     // Hundredths of a thousand say nothing, and the column has no room for them.
     let s = format!("{v:.*}", if v < 1000. { 2 } else { 0 });
-    match lang() {
-        Lang::Ru => s.replace('.', ","),
-        Lang::En => s,
-    }
+    crate::format::decimal(s)
 }
 
 /// The colour of a category's tag, steady for its name.
@@ -453,7 +429,7 @@ pub fn cat_color(name: &str, p: &Palette) -> Hsla {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{i18n::{TEST_LOCK, set_lang}, theme::contrast};
+    use crate::{i18n::{Lang, TEST_LOCK, set_lang}, theme::contrast};
 
     #[test]
     fn numbers_read_the_local_way() {

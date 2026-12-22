@@ -11,7 +11,7 @@ use gpui_kit::{
 use crate::{
     api::{Kind, Torrent},
     format::{bytes, percent, speed},
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf},
     model::AppModel,
     theme::{self, Palette},
     views::list::{actions as row_actions, menu::RowAct, sort::starts},
@@ -87,10 +87,7 @@ pub fn render<V: 'static>(
 ) -> AnyElement {
     let s = Sum::of(list);
     let share = if s.size == 0 { 0. } else { s.here as f64 / s.size as f64 };
-    let title = match lang() {
-        Lang::En => format!("{} torrents selected", s.n),
-        Lang::Ru => format!("Выбрано раздач: {}", s.n),
-    };
+    let title = Lf!("{n} torrents selected", "Выбрано раздач: {n}", n = s.n);
     let mut chips = div().flex().flex_wrap().gap(px(6.));
     for (t, word, n) in states(list, p) {
         let lk = look_of(t, p);

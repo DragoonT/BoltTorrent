@@ -23,7 +23,7 @@ use gpui_kit::{
 use crate::{
     api::{AfterDone, ContentHint, Kind, SpeedMode, StateName},
     format::{ago, bytes, journal_time, ratio, speed},
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf},
     model::{AppModel, SettingsSection},
     present::{content_glyph, event_for, event_text},
     theme::{self, Palette, glyph},
@@ -211,13 +211,20 @@ fn segmented<T: Copy + PartialEq + 'static>(
 
 /// The queue's rules in one line: how many run at once and how long the finished ones seed.
 fn rules_line(at_once: u32, limit: Option<f32>) -> String {
-    match (lang(), limit) {
-        (Lang::En, None) => format!("{at_once} at once · seed without a limit"),
-        (Lang::Ru, None) => format!("Качать по {at_once} · раздавать без\u{a0}предела"),
-        (Lang::En, Some(0.)) => format!("{at_once} at once · don't seed"),
-        (Lang::Ru, Some(0.)) => format!("Качать по {at_once} · не\u{a0}раздавать"),
-        (Lang::En, Some(r)) => format!("{at_once} at once · seed up to {}", ratio(f64::from(r))),
-        (Lang::Ru, Some(r)) => format!("Качать по {at_once} · раздавать до\u{a0}{}", ratio(f64::from(r))),
+    match limit {
+        None => Lf!(
+            "{at_once} at once · seed without a limit",
+            "Качать по {at_once} · раздавать без\u{a0}предела",
+        ),
+        Some(0.) => Lf!(
+            "{at_once} at once · don't seed",
+            "Качать по {at_once} · не\u{a0}раздавать",
+        ),
+        Some(r) => Lf!(
+            "{at_once} at once · seed up to {ratio}",
+            "Качать по {at_once} · раздавать до\u{a0}{ratio}",
+            ratio = ratio(f64::from(r)),
+        ),
     }
 }
 
@@ -389,18 +396,16 @@ impl SideView {
         let settings = m.snap.as_deref().map(|s| &s.settings);
         let mode = settings.map_or(SpeedMode::Full, |s| s.speed_mode);
         let quiet = speed(settings.map_or(0, |s| u64::from(s.quiet_up_kib()) * 1024));
-        let explain = match (mode, lang()) {
-            (SpeedMode::Full, _) => L(
+        let explain = match mode {
+            SpeedMode::Full => L(
                 "Sending as fast as the adapter allows.",
                 "Отдаём сколько пропускает адаптер.",
             )
             .to_owned(),
-            (SpeedMode::Quiet, Lang::En) => {
-                format!("At most {quiet} in total, so the network stays free for games and calls.")
-            }
-            (SpeedMode::Quiet, Lang::Ru) => {
-                format!("Не больше {quiet} на всё — сеть остаётся свободной для игр и звонков.")
-            }
+            SpeedMode::Quiet => Lf!(
+                "At most {quiet} in total, so the network stays free for games and calls.",
+                "Не больше {quiet} на всё — сеть остаётся свободной для игр и звонков.",
+            ),
         };
         let speed_seg = segmented(
             "speed",
@@ -505,15 +510,9 @@ impl SideView {
             .filter(|t| t.state == StateName::Paused && !t.finished)
             .count();
         let when_aside = if waiting == 0 && stands > 0 {
-            match lang() {
-                Lang::En => format!("{stands} paused"),
-                Lang::Ru => format!("на паузе {stands}"),
-            }
+            Lf!("{stands} paused", "на паузе {stands}")
         } else if waiting > 0 {
-            match lang() {
-                Lang::En => format!("{waiting} to go"),
-                Lang::Ru => format!("ждём ещё {waiting}"),
-            }
+            Lf!("{waiting} to go", "ждём ещё {waiting}")
         } else {
             L("all downloaded", "всё скачано").to_owned()
         };

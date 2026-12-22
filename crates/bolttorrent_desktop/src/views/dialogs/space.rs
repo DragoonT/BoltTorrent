@@ -29,7 +29,7 @@ use gpui_kit::{
 use crate::{
     api::{DiskRoom, InUse, LastUploads},
     format::bytes,
-    i18n::{L, Lang, count, lang},
+    i18n::{L, Lf, count},
     model::{AppModel, ToastAction, ToastTone},
     theme::{self, KeyStop as _, Palette},
     views::{
@@ -550,10 +550,12 @@ impl SpaceView {
         match self.rooms.get(&d.name) {
             None => "…".to_owned(),
             Some(None) => L("not answering", "не отвечает").to_owned(),
-            Some(Some(r)) => match lang() {
-                Lang::En => format!("{} free of {}", bytes(r.free), bytes(r.total)),
-                Lang::Ru => format!("свободно {} из {}", bytes(r.free), bytes(r.total)),
-            },
+            Some(Some(r)) => Lf!(
+                "{size} free of {size2}",
+                "свободно {size} из {size2}",
+                size = bytes(r.free),
+                size2 = bytes(r.total),
+            ),
         }
     }
 
@@ -586,10 +588,7 @@ impl SpaceView {
             .child(div().h_full().w(relative(part(used - ours))).bg(p.text.opacity(0.36)));
         let hint = room.map(|_| {
             let (a, b) = (bytes(ours), bytes(used - ours));
-            match lang() {
-                Lang::En => format!("BoltTorrent's files {a}, everything else {b}"),
-                Lang::Ru => format!("Файлы BoltTorrent {a}, всё остальное {b}"),
-            }
+            Lf!("BoltTorrent's files {a}, everything else {b}", "Файлы BoltTorrent {a}, всё остальное {b}")
         });
         let (name, folder) = (d.name.clone(), d.folder.clone());
         let hover = p.raise;
@@ -765,11 +764,17 @@ impl SpaceView {
             .overflow_hidden();
         let away = self.rooms.get(&d.name) == Some(&None);
         if away || self.rows.is_empty() {
-            let text = match (away, lang()) {
-                (true, Lang::En) => format!("{} is not answering. Connect it to delete files there.", d.name),
-                (true, Lang::Ru) => format!("Диск {} не отвечает. Подключите его, чтобы удалить файлы.", d.name),
-                (false, Lang::En) => format!("No finished downloads on {}", d.name),
-                (false, Lang::Ru) => format!("На\u{a0}{} нет скачанных раздач", d.name),
+            let text = match away {
+                true => Lf!(
+                    "{name} is not answering. Connect it to delete files there.",
+                    "Диск {name} не отвечает. Подключите его, чтобы удалить файлы.",
+                    name = d.name,
+                ),
+                false => Lf!(
+                    "No finished downloads on {name}",
+                    "На\u{a0}{name} нет скачанных раздач",
+                    name = d.name,
+                ),
             };
             return frame
                 .h(px(row_h() * 2.5))
@@ -822,10 +827,10 @@ impl SpaceView {
         let name = &d.name;
         let warn = (short > 0).then(|| {
             let short = bytes(short);
-            let text = match lang() {
-                Lang::En => format!("Downloads on {name} are {short} short"),
-                Lang::Ru => format!("Загрузкам на\u{a0}{name} не хватает {short}"),
-            };
+            let text = Lf!(
+                "Downloads on {name} are {short} short",
+                "Загрузкам на\u{a0}{name} не хватает {short}",
+            );
             div()
                 .mt(px(6.))
                 .px(px(12.))
@@ -877,16 +882,11 @@ impl SpaceView {
         });
         let air = (d.air.0 > 0 && self.model.read(cx).air_on()).then(|| {
             let (n, size) = (d.air.0 as u64, bytes(d.air.1));
-            let text = match lang() {
-                Lang::En => format!(
-                    "Air seeds {} from here ({size}). BoltTorrent never deletes their files.",
-                    count(n, ["torrent", "torrents"], ["", "", ""])
-                ),
-                Lang::Ru => format!(
-                    "Эфир раздаёт отсюда {} ({size}). Их файлы BoltTorrent не\u{a0}удаляет.",
-                    count(n, ["", ""], ["раздачу", "раздачи", "раздач"])
-                ),
-            };
+            let text = Lf!(
+                "Air seeds {torrents} from here ({size}). BoltTorrent never deletes their files.",
+                "Эфир раздаёт отсюда {torrents} ({size}). Их файлы BoltTorrent не\u{a0}удаляет.",
+                torrents = count(n, ["torrent", "torrents"], ["раздачу", "раздачи", "раздач"]),
+            );
             div()
                 .mt(px(8.))
                 .text_size(theme::fs(12.))
@@ -946,34 +946,41 @@ impl SpaceView {
             _ if self.moving.is_some() => self.moving_words(),
             (Some(n), _) => {
                 let n = n as u64;
-                let what = match lang() {
-                    Lang::En => format!("Deleting {}…", count(n, ["torrent", "torrents"], ["", "", ""])),
-                    Lang::Ru => format!("Удаляем {}…", count(n, ["", ""], ["раздачу", "раздачи", "раздач"])),
-                };
+                let what = Lf!(
+                    "Deleting {torrents}…",
+                    "Удаляем {torrents}…",
+                    torrents = count(n, ["torrent", "torrents"], ["раздачу", "раздачи", "раздач"]),
+                );
                 [what, String::new()]
             }
             (None, Some(freed)) if picked.n == 0 => {
-                let said = match (&self.moved_to, lang()) {
-                    (Some(to), Lang::En) => format!("{} moved to {to}", bytes(freed)),
-                    (Some(to), Lang::Ru) => format!("Перенесли {} на\u{a0}{to}", bytes(freed)),
-                    (None, Lang::En) => format!("{} freed", bytes(freed)),
-                    (None, Lang::Ru) => format!("Освободилось {}", bytes(freed)),
+                let said = match &self.moved_to {
+                    Some(to) => Lf!(
+                        "{size} moved to {to}",
+                        "Перенесли {size} на\u{a0}{to}",
+                        size = bytes(freed),
+                    ),
+                    None => Lf!("{size} freed", "Освободилось {size}", size = bytes(freed)),
                 };
-                let now = room.map_or_else(String::new, |r| match lang() {
-                    Lang::En => format!("{} free now", bytes(r.free)),
-                    Lang::Ru => format!("Теперь свободно {}", bytes(r.free)),
-                });
+                let now = room.map_or_else(String::new, |r| Lf!(
+                    "{size} free now",
+                    "Теперь свободно {size}",
+                    size = bytes(r.free),
+                ));
                 [said, now]
             }
             _ if other.is_some() => facts::sum_with_move(picked, &d.name, room, short, bin),
             _ => facts::sum_words(picked, &d.name, room, short, bin),
         };
         // Beside a second button there is no room for how many: the words say it.
-        let label = match (picked.n, lang()) {
+        let label = match picked.n {
             _ if other.is_some() => L("Delete…", "Удалить…").to_owned(),
-            (0, _) => L("Delete…", "Удалить…").to_owned(),
-            (n, Lang::En) => format!("Delete {}…", count(n as u64, ["torrent", "torrents"], ["", "", ""])),
-            (n, Lang::Ru) => format!("Удалить {}…", count(n as u64, ["", ""], ["раздачу", "раздачи", "раздач"])),
+            0 => L("Delete…", "Удалить…").to_owned(),
+            n => Lf!(
+                "Delete {torrents}…",
+                "Удалить {torrents}…",
+                torrents = count(n as u64, ["torrent", "torrents"], ["раздачу", "раздачи", "раздач"]),
+            ),
         };
         let off = picked.n == 0 || self.busy();
         let words = div()

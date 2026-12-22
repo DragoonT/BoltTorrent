@@ -9,8 +9,8 @@ use gpui_kit::{AppContext as _, AsyncApp, Context, WeakEntity};
 use super::SearchView;
 use crate::{
     api::{Indexer, SearchResult},
+    i18n::Lf,
     model::{LikeFrom, NewFeed},
-    views::rss::l2,
 };
 
 /// How a result can be followed.
@@ -81,7 +81,7 @@ impl SearchView {
             Some(Way::Search(ix)) => {
                 let name = release::parse(&r.title).name;
                 let Some(url) = ix.search_feed(&name) else { return };
-                let name = l2(format!("Search: {name}"), format!("Поиск: {name}"));
+                let name = Lf!("Search: {name}", "Поиск: {name}");
                 (Vec::new(), Some(NewFeed { url, name }))
             }
         };

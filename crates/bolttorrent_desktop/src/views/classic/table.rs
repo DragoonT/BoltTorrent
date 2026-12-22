@@ -20,8 +20,8 @@ use gpui_kit::{
 
 use crate::{
     api::{ContentHint, Kind, StateName, Torrent},
-    format::{bytes, duration, speed, when},
-    i18n::{L, Lang, lang},
+    format::{bytes, decimal, duration, percent_sign, speed, when},
+    i18n::{L, Lf, lang},
     layout::{self, COL_GAP as GAP, COL_PAD as PAD, ClassicLayout, GroupBy, NAME_MIN, PaneDock, RowOpen},
     model::{Gate, SettingsSection, SortKey},
     motion,
@@ -329,10 +329,7 @@ fn day_title(t: &Torrent, now: u64) -> Option<String> {
     let back = (t.up_hours.len() - 1 - i) as u64;
     let at = crate::format::clock((now / 3600).saturating_sub(back) * 3600, false);
     let sum = bytes(sum);
-    Some(match lang() {
-        Lang::En => format!("{sum} sent in 24 hours, most of it at {at}"),
-        Lang::Ru => format!("За сутки отдано {sum}, больше всего в {at}"),
-    })
+    Some(Lf!("{sum} sent in 24 hours, most of it at {at}", "За сутки отдано {sum}, больше всего в {at}"))
 }
 
 /// The day's chart of a torrent: an upright bar for each of the 24 hours, the tallest as high as
@@ -470,10 +467,7 @@ pub fn order<'a>(base: &[&'a Torrent], sort: Sort) -> Vec<&'a Torrent> {
 /// "64.2%" / "64,2 %": one decimal while it moves.
 fn pct(f: f64) -> String {
     let p = (f.clamp(0., 1.) * 100.).max(0.);
-    let sign = match lang() {
-        Lang::En => "%",
-        Lang::Ru => " %",
-    };
+    let sign = percent_sign();
     if p >= 100. {
         return format!("100{sign}");
     }
@@ -482,11 +476,7 @@ fn pct(f: f64) -> String {
     }
     // 100% only when everything is there.
     let s = format!("{:.1}", p.min(99.9));
-    let s = match lang() {
-        Lang::Ru => s.replace('.', ","),
-        Lang::En => s,
-    };
-    format!("{s}{sign}")
+    format!("{}{sign}", decimal(s))
 }
 
 /// How much of a torrent the progress cell says is there; none where nobody knows it now: while the
@@ -729,7 +719,7 @@ impl ClassicView {
             h.finish()
         };
         let key = calm::For {
-            asked: (f.scope, self.sort, group, lang() as u8),
+            asked: (f.scope, self.sort, group, lang()),
             set,
             values: stamp,
         };
@@ -1595,10 +1585,7 @@ impl ClassicView {
         row = row.on_drag(RowsMove(h.clone()), move |v, at, _, cx| {
             let n = row_actions::targets(model.read(cx), Some(&v.0)).len();
             let label = if n > 1 {
-                match lang() {
-                    Lang::En => format!("{n} torrents"),
-                    Lang::Ru => format!("Раздач: {n}"),
-                }
+                Lf!("{n} torrents", "Раздач: {n}")
             } else if name.chars().count() > 40 {
                 name.chars().take(39).chain(['…']).collect()
             } else {
@@ -1664,10 +1651,7 @@ impl ClassicView {
 
     /// How wide the place of a unit is: of a size, of a speed. The widest there is, once a frame.
     fn unit_slots(window: &mut Window) -> (f32, f32) {
-        let units = match lang() {
-            Lang::En => ["B", "KB", "MB", "GB", "TB"],
-            Lang::Ru => ["Б", "КБ", "МБ", "ГБ", "ТБ"],
-        };
+        let units = &crate::format::units()[..5];
         let size = theme::fs(12.5).as_f32();
         let widest = |after: &str, window: &mut Window| {
             let one = |u: &&str| ui::figures_w(window, &format!("{u}{after}"), size);
@@ -2376,6 +2360,7 @@ impl ClassicView {
 
 #[cfg(test)]
 mod tests {
+    use crate::i18n::Lang;
     use super::*;
     use crate::views::list::sort::tests::torrent;
 
@@ -2666,7 +2651,7 @@ mod tests {
         assert_eq!(pct(0.99999), "99.9%", "100% only when it is all there");
         assert_eq!(pct(0.0), "0%");
         crate::i18n::set_lang(Lang::Ru);
-        assert_eq!(pct(0.094), "9,4 %");
+        assert_eq!(pct(0.094), "9,4\u{a0}%");
         crate::i18n::set_lang(Lang::En);
     }
 }

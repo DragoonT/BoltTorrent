@@ -5,11 +5,11 @@
 
 use gpui_kit::{AsyncApp, Context, WeakEntity, Window};
 
-use super::{Key, Num, SettingsView, carry, defaults, fmt_num, help::Term, tr, ui};
+use super::{Key, Num, SettingsView, carry, defaults, fmt_num, help::Term, ui};
 use crate::{
     api::{EngineSettings, PeerRules, ShareAction, ShareSettings, ShareTry},
     format::speed,
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf},
     theme::Palette,
     views::removals,
 };
@@ -54,34 +54,23 @@ pub(super) fn value(key: Key, s: &EngineSettings) -> Option<u32> {
 
 /// (min, max, what to say outside the range) of one of this module's boxes.
 pub(super) fn spec(key: Key) -> (u32, u32, String) {
-    let whole = |max: u32, empty: (&str, &str)| match lang() {
-        Lang::En => format!(
-            "Enter a whole number from 1 to {}, or leave it empty {}.",
-            fmt_num(max as u64),
-            empty.0
-        ),
-        Lang::Ru => format!(
-            "Целое число от 1 до {}. Пусто: {}",
-            fmt_num(max as u64),
-            empty.1
-        ),
-    };
+    let whole = |max: u32, empty: (&str, &str)| Lf!(
+        "Enter a whole number from 1 to {max}, or leave it empty {empty}.",
+        "Целое число от 1 до {max}. Пусто: {empty}",
+        max = fmt_num(max as u64),
+        empty = L(empty.0, empty.1),
+    );
     let none = ("for no limit", "без предела");
     let default = ("for the default", "по умолчанию");
     match key {
         Key::Inactive => (
             1,
             525_600,
-            match lang() {
-                Lang::En => format!(
-                    "Enter whole minutes from 1 to {} (a year), or leave it empty.",
-                    fmt_num(525_600)
-                ),
-                Lang::Ru => format!(
-                    "Целое число минут от 1 до {} (год), или пусто.",
-                    fmt_num(525_600)
-                ),
-            },
+            Lf!(
+                "Enter whole minutes from 1 to {max} (a year), or leave it empty.",
+                "Целое число минут от 1 до {max} (год), или пусто.",
+                max = fmt_num(525_600),
+            ),
         ),
         Key::MaxActive | Key::Slots | Key::SlotsTorrent => (1, 10_000, whole(10_000, none)),
         Key::PeerRequests => (1, 100_000, whole(100_000, none)),
@@ -285,13 +274,9 @@ impl SettingsView {
             || L("no limit", "без предела").to_owned(),
             |k| k.to_string(),
         );
-        let up_hint = crate::i18n::here(tr(
-            format!(
-                "Turned on by the speed button in the title bar (in Classic, in the toolbar) or Ctrl+Shift+Q. Empty: {file_value} from config.toml."
-            ),
-            format!(
-                "Включается кнопкой скорости в\u{a0}заголовке окна (в\u{a0}Классике на\u{a0}панели кнопок) или Ctrl+Shift+Q. Пусто: {file_value} из config.toml"
-            ),
+        let up_hint = crate::i18n::here(Lf!(
+            "Turned on by the speed button in the title bar (in Classic, in the toolbar) or Ctrl+Shift+Q. Empty: {file_value} from config.toml.",
+            "Включается кнопкой скорости в\u{a0}заголовке окна (в\u{a0}Классике на\u{a0}панели кнопок) или Ctrl+Shift+Q. Пусто: {file_value} из config.toml",
         ));
         vec![
             self.num_row(

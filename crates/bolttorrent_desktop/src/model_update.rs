@@ -15,7 +15,7 @@ use gpui_kit::{AsyncApp, Context, WeakEntity};
 
 use crate::{
     api::{UpdateFault, UpdateMode, UpdatePhase, UpdateView},
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf},
     model::{AppModel, SettingsSection, ToastAction, ToastTone},
     views::{
         session_ctl::Confirm,
@@ -76,10 +76,11 @@ impl AppModel {
             self.news = None;
         }
         if v.updated_from.is_some() && old.updated_from.is_none() {
-            let text = match lang() {
-                Lang::En => format!("BoltTorrent is updated to {}", v.current),
-                Lang::Ru => format!("BoltTorrent обновлён до {}", v.current),
-            };
+            let text = Lf!(
+                "BoltTorrent is updated to {current}",
+                "BoltTorrent обновлён до {current}",
+                current = v.current,
+            );
             let news = self.whats_new_action();
             self.toast_instead(UPDATED, text, ToastTone::Ok, Some(15), news, cx);
         }
@@ -117,10 +118,11 @@ impl AppModel {
                 self.open_news(cx);
             }
         } else {
-            let text = match lang() {
-                Lang::En => format!("You have the latest version, {}", v.current),
-                Lang::Ru => format!("У вас последняя версия, {}", v.current),
-            };
+            let text = Lf!(
+                "You have the latest version, {current}",
+                "У вас последняя версия, {current}",
+                current = v.current,
+            );
             let news = self.whats_new_action();
             self.toast_instead(CHECK, text, ToastTone::Ok, Some(8), news, cx);
         }

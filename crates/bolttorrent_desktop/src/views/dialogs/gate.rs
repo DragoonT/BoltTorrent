@@ -17,7 +17,7 @@ use gpui_kit::{
 use crate::{
     api::{AddRequest, Kind, Link, Source},
     format::bytes,
-    i18n::{L, Lang, count, lang, plural},
+    i18n::{L, Lf, count},
     model::{AppModel, Gate, ToastTone},
     theme::{self, Palette, glyph},
     views::{
@@ -189,12 +189,7 @@ fn ratio_label(r: Option<f32>) -> String {
         None => L("no limit", "без предела").to_owned(),
         Some(r) if r < 0.005 => L("don't seed", "не раздавать").to_owned(),
         Some(r) if (r * 10.0).fract().abs() < 0.001 => {
-            let s = format!("{r:.1}×");
-            if lang() == Lang::Ru {
-                s.replace('.', ",")
-            } else {
-                s
-            }
+            crate::format::decimal(format!("{r:.1}×"))
         }
         Some(r) => crate::format::ratio(f64::from(r)),
     }
@@ -607,14 +602,13 @@ impl GateView {
                 }
             });
             let Some(hash) = hash else { return };
-            let text = match (lang(), air) {
-                (Lang::En, true) => {
-                    format!("“{}” — checking the files, then seeding through the VPN", p.name)
-                }
-                (Lang::Ru, true) => {
-                    format!("«{}» — проверяем файлы и раздаём через VPN", p.name)
-                }
-                (_, false) => String::new(),
+            let text = match air {
+                true => Lf!(
+                    "“{name}” — checking the files, then seeding through the VPN",
+                    "«{name}» — проверяем файлы и раздаём через VPN",
+                    name = p.name,
+                ),
+                false => String::new(),
             };
             let same_gate = this
                 .update(cx, |this, _| this.gate_gen == gate_gen)
@@ -839,10 +833,7 @@ impl GateView {
                 "gc-air",
                 glyph::AIR,
                 L("Seed your own files", "Раздать свои файлы"),
-                match lang() {
-                    Lang::En => format!("only through {adapter}"),
-                    Lang::Ru => format!("только через {adapter}"),
-                },
+                Lf!("only through {adapter}", "только через {adapter}"),
             ),
         };
         div()
@@ -907,11 +898,7 @@ impl GateView {
             ),
         };
         // Several were opened together: which of them this is.
-        let sub = match lang() {
-            _ if all < 2 => sub,
-            Lang::En => format!("{at_now} of {all} · {sub}"),
-            Lang::Ru => format!("{at_now} из {all} · {sub}"),
-        };
+        let sub = if all < 2 { sub } else { Lf!("{at_now} of {all} · {sub}", "{at_now} из {all} · {sub}") };
         (title.into(), Some(sub.into()))
     }
 
@@ -1119,24 +1106,28 @@ impl Render for GateView {
         if !list && preview.is_some() && already.is_none() {
             if !air {
                 let (n, all) = (chosen.len(), files.len());
-                summary = match lang() {
-                    _ if n == all => String::new(),
-                    _ if n == 0 => L("Tick at least one file", "Отметьте хотя бы один файл").to_owned(),
-                    Lang::En => format!("{n} of {}, {}", count(all as u64, ["file", "files"], [""; 3]), bytes(size)),
-                    Lang::Ru => {
-                        let of = plural(all as u64, [""; 2], ["файла", "файлов", "файлов"]);
-                        format!("{n} из {all} {of}, {}", bytes(size))
-                    }
+                summary = if n == all {
+                    String::new()
+                } else if n == 0 {
+                    L("Tick at least one file", "Отметьте хотя бы один файл").to_owned()
+                } else {
+                    Lf!(
+                        "{n} of {files}, {size}",
+                        "{n} из {files}, {size}",
+                        files = count(all as u64, ["file", "files"], ["файла", "файлов", "файлов"]),
+                        size = bytes(size),
+                    )
                 };
             } else if let Some(c) = &check_res {
                 summary = if air_ready {
                     String::new()
                 } else {
                     let miss = c.files_total - c.files_found;
-                    match lang() {
-                        Lang::En => format!("Missing {miss} of {}", c.files_total),
-                        Lang::Ru => format!("Не хватает {miss} из {}", c.files_total),
-                    }
+                    Lf!(
+                        "Missing {miss} of {files_total}",
+                        "Не хватает {miss} из {files_total}",
+                        files_total = c.files_total,
+                    )
                 };
             } else {
                 summary = L(
@@ -1150,10 +1141,7 @@ impl Render for GateView {
         // In sight whatever the list shows: the folder's card may have scrolled away.
         let missing = self.missing_room(cx).filter(|_| !air && (list || already.is_none()));
         if let Some(b) = missing {
-            summary = match lang() {
-                Lang::En => format!("{} short", bytes(b)),
-                Lang::Ru => format!("Не хватает {}", bytes(b)),
-            };
+            summary = Lf!("{size} short", "Не хватает {size}", size = bytes(b));
         }
 
         // Air's others wait for their turn.
@@ -1220,27 +1208,18 @@ impl Render for GateView {
                             "Укажите папку — проверим, что все файлы на месте и размеры совпадают",
                         )
                         .into(),
-                        Some(c) if air_ready => match lang() {
-                            Lang::En => format!(
-                                "All {} are in place and the sizes match. The contents are verified after the start.",
-                                c.files_total
-                            ),
-                            Lang::Ru => format!(
-                                "Все {} на месте, размеры совпадают. Содержимое сверим после запуска.",
-                                c.files_total
-                            ),
-                        }
+                        Some(c) if air_ready => Lf!(
+                            "All {files_total} are in place and the sizes match. The contents are verified after the start.",
+                            "Все {files_total} на месте, размеры совпадают. Содержимое сверим после запуска.",
+                            files_total = c.files_total,
+                        )
                         .into(),
-                        Some(c) => match lang() {
-                            Lang::En => format!(
-                                "Found {} of {}. Files marked red are missing or have a different size.",
-                                c.files_found, c.files_total
-                            ),
-                            Lang::Ru => format!(
-                                "Найдено {} из {}. Отмеченные красным не найдены или другого размера.",
-                                c.files_found, c.files_total
-                            ),
-                        }
+                        Some(c) => Lf!(
+                            "Found {files_found} of {files_total}. Files marked red are missing or have a different size.",
+                            "Найдено {files_found} из {files_total}. Отмеченные красным не найдены или другого размера.",
+                            files_found = c.files_found,
+                            files_total = c.files_total,
+                        )
                         .into(),
                     };
                     b = b.child(folder_box(
@@ -1553,17 +1532,16 @@ impl GateView {
             .to_owned(),
         ];
         if !self.category.is_empty() {
-            said.push(match lang() {
-                Lang::En => format!("category {}", self.category),
-                Lang::Ru => format!("категория {}", self.category),
-            });
+            said.push(Lf!("category {category}", "категория {category}", category = self.category));
         }
-        said.push(match (self.ratio, lang()) {
-            (Some(r), _) if r < 0.005 => L("don't seed", "не раздавать").to_owned(),
-            (Some(r), Lang::En) => format!("seed to {r:.1}×"),
-            (Some(r), Lang::Ru) => format!("раздавать до {}×", format!("{r:.1}").replace('.', ",")),
-            (None, Lang::En) => "seed with no limit".to_owned(),
-            (None, Lang::Ru) => "раздавать без предела".to_owned(),
+        said.push(match self.ratio {
+            Some(r) if r < 0.005 => L("don't seed", "не раздавать").to_owned(),
+            Some(r) => Lf!(
+                "seed to {ratio}×",
+                "раздавать до {ratio}×",
+                ratio = crate::format::decimal(format!("{r:.1}")),
+            ),
+            None => L("seed with no limit", "раздавать без предела").to_owned(),
         });
         dialogs::more_line("g-more", open, &said, p)
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -1576,6 +1554,7 @@ impl GateView {
 
 #[cfg(test)]
 mod tests {
+    use crate::i18n::Lang;
     use super::*;
 
     #[test]

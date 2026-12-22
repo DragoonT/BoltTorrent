@@ -51,7 +51,7 @@ impl Hand {
 }
 
 /// What the table was asked for: its network, the order, the headings, the language.
-pub(super) type Asked = (Option<Kind>, Sort, GroupBy, u8);
+pub(super) type Asked = (Option<Kind>, Sort, GroupBy, crate::i18n::Lang);
 
 impl ClassicView {
     /// Whether the rows keep their places now: a menu is open, something is dragged, the pointer

@@ -17,7 +17,7 @@ use gpui_kit::{AsyncApp, Context, Entity, WeakEntity};
 use crate::{
     api::{CompleteFile, CompleteReport, FilesChecked},
     format,
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf},
     model::{AppModel, ToastRun, ToastTone},
     present::{after_colon, engine_text},
     views::{
@@ -108,14 +108,10 @@ pub(crate) fn offer(r: &CompleteReport) -> Option<Confirm> {
         return Some(Confirm {
             title: L("Can't be marked as complete yet", "Отметить завершённой пока нельзя").to_owned(),
             about: None,
-            text: match lang() {
-                Lang::En => format!(
-                    "Every chosen file must be there with its size: {what}. The files that are there can be checked by themselves, without reading the rest of the torrent."
-                ),
-                Lang::Ru => format!(
-                    "Все выбранные файлы должны быть на\u{a0}месте и\u{a0}нужного размера: {what}. Файлы, которые есть, можно проверить отдельно, не\u{a0}читая всю раздачу."
-                ),
-            },
+            text: Lf!(
+                "Every chosen file must be there with its size: {what}. The files that are there can be checked by themselves, without reading the rest of the torrent.",
+                "Все выбранные файлы должны быть на\u{a0}месте и\u{a0}нужного размера: {what}. Файлы, которые есть, можно проверить отдельно, не\u{a0}читая всю раздачу.",
+            ),
             ok: check_label,
             danger: false,
             run: check,
@@ -125,10 +121,7 @@ pub(crate) fn offer(r: &CompleteReport) -> Option<Confirm> {
     let bytes = check_files::exact(files.iter().map(|f| extra(f)).sum());
     let names = some_of(
         (named.iter())
-            .map(|(_, name)| match lang() {
-                Lang::En => format!("“{name}”"),
-                Lang::Ru => format!("«{name}»"),
-            })
+            .map(|(_, name)| Lf!("“{name}”", "«{name}»"))
             .collect(),
     );
     let go: ToastRun = Rc::new(move |m, cx| check_cut_mark(m, hash.clone(), named.clone(), cx));
@@ -140,16 +133,11 @@ pub(crate) fn offer(r: &CompleteReport) -> Option<Confirm> {
         }
         .to_owned(),
         about: None,
-        text: match lang() {
-            Lang::En => format!(
-                "{names}: {bytes} extra at the end. BoltTorrent reads only {these}. If all that belongs to the torrent is whole, the extra is deleted for good and the torrent is marked as complete. The other files are not read now: each piece is checked before it is first sent.",
-                these = if one { "this file" } else { "these files" },
-            ),
-            Lang::Ru => format!(
-                "{names}: лишнее в\u{a0}конце, {bytes}. BoltTorrent прочитает только {these}. Если всё, что относится к\u{a0}раздаче, цело, лишнее удалится насовсем, а\u{a0}раздача отметится завершённой. Остальные файлы сейчас не\u{a0}читаются: каждый кусок проверяется перед первой отдачей.",
-                these = if one { "этот файл" } else { "эти файлы" },
-            ),
-        },
+        text: Lf!(
+            "{names}: {bytes} extra at the end. BoltTorrent reads only {these}. If all that belongs to the torrent is whole, the extra is deleted for good and the torrent is marked as complete. The other files are not read now: each piece is checked before it is first sent.",
+            "{names}: лишнее в\u{a0}конце, {bytes}. BoltTorrent прочитает только {these}. Если всё, что относится к\u{a0}раздаче, цело, лишнее удалится насовсем, а\u{a0}раздача отметится завершённой. Остальные файлы сейчас не\u{a0}читаются: каждый кусок проверяется перед первой отдачей.",
+            these = if one { L("this file", "этот файл") } else { L("these files", "эти файлы") },
+        ),
         ok: L("Mark complete", "Отметить").to_owned(),
         danger: false,
         run: go,
@@ -211,11 +199,9 @@ fn goes_on(done: &FilesChecked, files: &[check_files::Named]) -> bool {
 /// The question before marking: what it claims, what it does not do, what guards the peers.
 pub(crate) fn question(reports: &[CompleteReport], go: ToastRun) -> Confirm {
     let size = format::bytes(reports.iter().map(|r| r.claimed_bytes).sum());
-    let (about, what) = match (lang(), reports) {
-        (Lang::En, [one]) => (Some(one.name.clone()), format!("Size: {size}")),
-        (Lang::Ru, [one]) => (Some(one.name.clone()), format!("Размер: {size}")),
-        (Lang::En, many) => (None, format!("Torrents: {}, {size}", many.len())),
-        (Lang::Ru, many) => (None, format!("Раздач: {}, {size}", many.len())),
+    let (about, what) = match reports {
+        [one] => (Some(one.name.clone()), Lf!("Size: {size}", "Размер: {size}")),
+        many => (None, Lf!("Torrents: {n}, {size}", "Раздач: {n}, {size}", n = many.len())),
     };
     Confirm {
         about,
@@ -224,14 +210,10 @@ pub(crate) fn question(reports: &[CompleteReport], go: ToastRun) -> Confirm {
             "Отметить завершённой без проверки?",
         )
         .to_owned(),
-        text: match lang() {
-            Lang::En => format!(
-                "{what}. The files are there with the right sizes, but their contents are not read now. Each piece is checked before it is first sent: a damaged one is never sent, and the torrent is then checked in full. Use this only for files you know are right."
-            ),
-            Lang::Ru => format!(
-                "{what}. Файлы на месте и нужного размера, но их содержимое сейчас не читается. Каждый кусок проверяется перед первой отдачей: повреждённый не уйдёт пирам, а раздача тогда проверится целиком. Отмечайте так только файлы, в которых уверены."
-            ),
-        },
+        text: Lf!(
+            "{what}. The files are there with the right sizes, but their contents are not read now. Each piece is checked before it is first sent: a damaged one is never sent, and the torrent is then checked in full. Use this only for files you know are right.",
+            "{what}. Файлы на месте и нужного размера, но их содержимое сейчас не читается. Каждый кусок проверяется перед первой отдачей: повреждённый не уйдёт пирам, а раздача тогда проверится целиком. Отмечайте так только файлы, в которых уверены.",
+        ),
         ok: L("Mark complete", "Отметить").to_owned(),
         danger: false,
         run: go,
@@ -280,10 +262,7 @@ fn some_of(mut items: Vec<String>) -> String {
     items.truncate(3);
     let mut text = items.join(", ");
     if more > 0 {
-        text.push_str(&match lang() {
-            Lang::En => format!(" and {more} more"),
-            Lang::Ru => format!(" и ещё {more}"),
-        });
+        text.push_str(&Lf!(" and {more} more", " и ещё {more}"));
     }
     text
 }
@@ -293,39 +272,30 @@ fn file_problem(f: &CompleteFile) -> String {
     let path = &f.path;
     if f.both_names {
         let ending = f.ending().unwrap_or(bolttorrent_core::disk::INCOMPLETE_EXT);
-        return match lang() {
-            Lang::En => format!("{path} is there twice, with {ending} and without"),
-            Lang::Ru => format!("{path} лежит дважды: с {ending} и без"),
-        };
+        return Lf!(
+            "{path} is there twice, with {ending} and without",
+            "{path} лежит дважды: с {ending} и без",
+        );
     }
     if f.unreadable.is_some() {
-        return match lang() {
-            Lang::En => format!("the size of {path} could not be read"),
-            Lang::Ru => format!("не удалось узнать размер {path}"),
-        };
+        return Lf!("the size of {path} could not be read", "не удалось узнать размер {path}");
     }
     if let Some(good) = f.damaged {
         let (good, all) = (format::bytes(good), format::bytes(f.expected));
-        return match lang() {
-            Lang::En => format!("{path} was checked, and {good} of {all} is whole"),
-            Lang::Ru => format!("{path} проверен, в нём цело {good} из {all}"),
-        };
+        return Lf!(
+            "{path} was checked, and {good} of {all} is whole",
+            "{path} проверен, в нём цело {good} из {all}",
+        );
     }
     match f.found {
-        None => match lang() {
-            Lang::En => format!("{path} is missing"),
-            Lang::Ru => format!("нет файла {path}"),
-        },
+        None => Lf!("{path} is missing", "нет файла {path}"),
         Some(found) => {
             let (mut have, mut want) = (format::bytes(found), format::bytes(f.expected));
             if have == want {
                 // Close enough to read the same: the exact numbers.
                 (have, want) = (found.to_string(), f.expected.to_string());
             }
-            match lang() {
-                Lang::En => format!("{path} is {have} instead of {want}"),
-                Lang::Ru => format!("{path}: {have} вместо {want}"),
-            }
+            Lf!("{path} is {have} instead of {want}", "{path}: {have} вместо {want}")
         }
     }
 }
@@ -333,7 +303,7 @@ fn file_problem(f: &CompleteFile) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::i18n::{TEST_LOCK, set_lang};
+    use crate::i18n::{Lang, TEST_LOCK, set_lang};
 
     fn file(path: &str, expected: u64, found: Option<u64>) -> CompleteFile {
         CompleteFile {

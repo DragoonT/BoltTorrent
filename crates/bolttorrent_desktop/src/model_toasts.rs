@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use gpui_kit::{App, AsyncApp, Context, WeakEntity};
 
 use crate::{
-    i18n::{Lang, lang},
+    i18n::Lf,
     model::{AppModel, Toast, ToastAction, ToastTone},
 };
 
@@ -58,11 +58,9 @@ impl Toast {
 
 /// «Добавлено: Ubuntu 24.04», «Добавлено раздач: 5»: for `toast_joined`.
 pub fn added_words(names: &[String]) -> String {
-    match (names, lang()) {
-        ([one], Lang::En) => format!("Added: {one}"),
-        ([one], Lang::Ru) => format!("Добавлено: {one}"),
-        (many, Lang::En) => format!("Torrents added: {}", many.len()),
-        (many, Lang::Ru) => format!("Добавлено раздач: {}", many.len()),
+    match names {
+        [one] => Lf!("Added: {one}", "Добавлено: {one}"),
+        many => Lf!("Torrents added: {many}", "Добавлено раздач: {many}", many = many.len()),
     }
 }
 

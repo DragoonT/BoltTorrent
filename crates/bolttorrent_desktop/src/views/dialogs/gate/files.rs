@@ -14,7 +14,7 @@ use super::{GateView, mask_matcher, names};
 use crate::{
     api::{Kind, Preview},
     format::bytes,
-    i18n::{L, Lang, count, lang},
+    i18n::{L, Lf, count},
     theme::{self, KeyStop as _, Palette, glyph},
     views::{
         details::ui,
@@ -507,10 +507,10 @@ impl GateView {
         let focused = mask.focus_handle(cx).contains_focused(window, cx);
         let bad = matches!(self.one.finder.found, Some(Found::Unreadable));
         let n = self.found().map_or(0, BTreeSet::len);
-        let only = match lang() {
-            Lang::En if n > 0 => format!("Only these {n}"),
-            Lang::Ru if n > 0 => format!("Только эти {n}"),
-            _ => L("Only these", "Только эти").to_owned(),
+        let only = if n > 0 {
+            Lf!("Only these {n}", "Только эти {n}")
+        } else {
+            L("Only these", "Только эти").to_owned()
         };
         Some(
             div()

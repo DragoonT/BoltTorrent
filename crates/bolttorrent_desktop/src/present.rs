@@ -5,7 +5,7 @@ use crate::{
         CheckPhase, ContentHint, EngineEvent, EventKind, Kind, StateName, Startup, StartupStep, Torrent,
     },
     format::{bytes, count, duration, percent},
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf, Lang, lang},
     stops::{self, Stop},
     theme::glyph,
 };
@@ -103,15 +103,15 @@ pub fn tracker_status_tip(t: &Torrent) -> Option<String> {
             }
             match (x.seeders, x.leechers) {
                 (Some(s), Some(l)) => {
-                    parts.push(l2(format!("{s} seeds, {l} peers"), format!("сидов {s}, пиров {l}")))
+                    parts.push(Lf!("{s} seeds, {l} peers", "сидов {s}, пиров {l}"))
                 }
-                (Some(s), None) => parts.push(l2(format!("{s} seeds"), format!("сидов {s}"))),
-                (None, Some(l)) => parts.push(l2(format!("{l} peers"), format!("пиров {l}"))),
+                (Some(s), None) => parts.push(Lf!("{s} seeds", "сидов {s}")),
+                (None, Some(l)) => parts.push(Lf!("{l} peers", "пиров {l}")),
                 (None, None) => {}
             }
             if let Some(n) = x.next_announce_secs.filter(|_| !x.updating) {
                 let d = if n < 60 { L("a minute", "минуту").to_owned() } else { duration(n) };
-                parts.push(l2(format!("next in {d}"), format!("снова через {d}")));
+                parts.push(Lf!("next in {d}", "снова через {d}"));
             }
             parts.join(" · ")
         })
@@ -128,7 +128,7 @@ pub fn tracker_fact(t: &Torrent) -> Option<String> {
     (s.state == TrackerState::NotWorking).then(|| {
         let n = s.total;
         if n > 1 {
-            l2(format!("no tracker works, 0/{n}"), format!("трекеры не работают, 0/{n}"))
+            Lf!("no tracker works, 0/{n}", "трекеры не работают, 0/{n}")
         } else {
             L("tracker not working", "трекер не работает").to_owned()
         }
@@ -157,7 +157,7 @@ fn sent(t: &Torrent) -> String {
         return L("nothing sent yet", "пока ничего не отдано").to_owned();
     }
     let sent = bytes(t.uploaded_bytes);
-    l2(format!("sent {sent}"), format!("отдано {sent}"))
+    Lf!("sent {sent}", "отдано {sent}")
 }
 
 /// What a seed gave back, and of how much: «отдано 140 МБ из 3,4 ГБ» up to its limit, the twin of
@@ -170,17 +170,17 @@ fn given_back(t: &Torrent) -> Vec<String> {
     if let Some(limit) = crate::miles::goal_limit(t) {
         let all = bytes((limit * t.selected_bytes as f64) as u64);
         let part = bytes(t.uploaded_bytes);
-        return vec![l2(format!("sent {part} of {all}"), format!("отдано {part} из {all}"))];
+        return vec![Lf!("sent {part} of {all}", "отдано {part} из {all}")];
     }
     let mut out = vec![sent(t)];
     match (t.seed_time_limit_mins, t.inactive_limit_mins) {
         (Some(m), _) => {
             let d = duration(u64::from(m) * 60);
-            out.push(l2(format!("seeding for {d} at most"), format!("раздаём не дольше {d}")));
+            out.push(Lf!("seeding for {d} at most", "раздаём не дольше {d}"));
         }
         (None, Some(m)) => {
             let d = duration(u64::from(m) * 60);
-            out.push(l2(format!("seeding until idle for {d}"), format!("раздаём до простоя в {d}")));
+            out.push(Lf!("seeding until idle for {d}", "раздаём до простоя в {d}"));
         }
         (None, None) if t.uploaded_bytes > 0 => out.extend(crate::miles::ahead(t)),
         (None, None) => {}
@@ -214,10 +214,7 @@ fn ordinal(n: u32) -> String {
 /// "queued, 2nd in line".
 fn queued_text(n: Option<u32>) -> String {
     match n {
-        Some(n) if n > 0 => match lang() {
-            Lang::En => format!("queued, {} in line", ordinal(n)),
-            Lang::Ru => format!("в очереди, {n}-я"),
-        },
+        Some(n) if n > 0 => Lf!("queued, {nth} in line", "в очереди, {n}-я", nth = ordinal(n)),
         _ => L("queued", "в очереди").to_owned(),
     }
 }
@@ -230,8 +227,9 @@ pub fn place_in_line(n: u32) -> (String, String) {
         return (s.clone(), s);
     }
     (
-        l2(format!("{} in line", ordinal(n)), format!("{n}-я в очереди")),
-        l2(ordinal(n), format!("{n}-я")),
+        Lf!("{nth} in line", "{n}-я в очереди", nth = ordinal(n)),
+        // translators: The place in the queue in as few letters as it can be: "2nd", or only {n}.
+        Lf!("{nth}", "{n}-я", nth = ordinal(n)),
     )
 }
 
@@ -240,20 +238,12 @@ pub fn what_is_here(t: &Torrent) -> String {
     let size = bytes(t.selected_bytes);
     let mut parts = vec![if t.progress_bytes > 0 {
         let here = bytes(t.progress_bytes);
-        l2(format!("{here} of {size}"), format!("{here} из {size}"))
+        Lf!("{here} of {size}", "{here} из {size}")
     } else {
-        l2(format!("{size}, not started yet"), format!("{size}, ещё не начата"))
+        Lf!("{size}, not started yet", "{size}, ещё не начата")
     }];
     parts.extend(rest_words(t));
     parts.join(" · ")
-}
-
-/// Two texts with the same values; picks the one of the current language.
-fn l2(en: String, ru: String) -> String {
-    match lang() {
-        Lang::En => en,
-        Lang::Ru => ru,
-    }
 }
 
 /// Issue #9: the check of its files was paused midway (the engine keeps where it stood). It reads
@@ -289,13 +279,13 @@ pub fn rest_words(t: &Torrent) -> Option<String> {
     Some(match rest.fraction {
         Some(f) => {
             let p = percent(f64::from(f));
-            l2(format!("checking files, {p}"), format!("проверка файлов, {p}"))
+            Lf!("checking files, {p}", "проверка файлов, {p}")
         }
         None if t.state == StateName::Downloading => {
-            l2(format!("{left} waiting for check"), format!("{left} ждут проверки"))
+            Lf!("{left} waiting for check", "{left} ждут проверки")
         }
         // It stands: nothing is read till it goes on.
-        None => l2(format!("{left} not checked yet"), format!("{left} ещё не проверено")),
+        None => Lf!("{left} not checked yet", "{left} ещё не проверено"),
     })
 }
 
@@ -306,14 +296,14 @@ pub fn rest_aside(t: &Torrent) -> Option<(&'static str, String)> {
     match t.state {
         StateName::Downloading => Some((
             L("Waiting for check", "Ждёт проверки"),
-            l2(
-                format!("{left} on the disk; what is missing downloads meanwhile"),
-                format!("{left} на диске; недостающее пока качается"),
+            Lf!(
+                "{left} on the disk; what is missing downloads meanwhile",
+                "{left} на диске; недостающее пока качается",
             ),
         )),
         StateName::Paused | StateName::Queued => Some((
             L("Not checked yet", "Ещё не проверено"),
-            l2(format!("{left} on the disk"), format!("{left} на диске")),
+            Lf!("{left} on the disk", "{left} на диске"),
         )),
         _ => None,
     }
@@ -388,7 +378,7 @@ pub fn check_now(t: &Torrent) -> Option<(&'static str, String)> {
         let (name, a, b) = (f.path.last().cloned().unwrap_or_default(), bytes(f.checked), bytes(f.length));
         return Some((
             L("Checking a file", "Проверяется файл"),
-            l2(format!("{name}, {a} of {b}"), format!("{name}, {a} из {b}")),
+            Lf!("{name}, {a} of {b}", "{name}, {a} из {b}"),
         ));
     }
     // Issue #32: a download's files are read while it goes on.
@@ -400,16 +390,13 @@ pub fn check_now(t: &Torrent) -> Option<(&'static str, String)> {
     Some(match c.phase {
         CheckPhase::Quick { done, total } => (
             L("Quick check", "Быстрая проверка"),
-            l2(
-                format!("{name}, piece {done} of {total}"),
-                format!("{name}, кусок {done} из {total}"),
-            ),
+            Lf!("{name}, piece {done} of {total}", "{name}, кусок {done} из {total}"),
         ),
         CheckPhase::Full | CheckPhase::Waiting => {
             let (a, b) = (bytes(f.checked), bytes(f.length));
             (
                 L("Checking", "Проверяется"),
-                l2(format!("{name}, {a} of {b}"), format!("{name}, {a} из {b}")),
+                Lf!("{name}, {a} of {b}", "{name}, {a} из {b}"),
             )
         }
     })
@@ -439,15 +426,9 @@ pub fn line(t: &Torrent, queue_no: Option<u32>) -> String {
             let p = percent(t.check_fraction.unwrap_or(0.0) as f64);
             // A quick check reads a few pieces against the progress saved last time.
             if t.check.as_ref().is_some_and(|c| matches!(c.phase, CheckPhase::Quick { .. })) {
-                return l2(
-                    format!("quick check · {p}"),
-                    format!("быстрая проверка · {p}"),
-                );
+                return Lf!("quick check · {p}", "быстрая проверка · {p}");
             }
-            return l2(
-                format!("checking files · {p}"),
-                format!("проверка файлов · {p}"),
-            );
+            return Lf!("checking files · {p}", "проверка файлов · {p}");
         }
         // What it had is not known until the check runs again: no «0 B of 4 GB».
         StateName::Paused if check_paused(t) => {
@@ -459,7 +440,7 @@ pub fn line(t: &Torrent, queue_no: Option<u32>) -> String {
         }
         StateName::Moving => {
             let p = percent(t.check_fraction.unwrap_or(0.0) as f64);
-            return l2(format!("moving files · {p}"), format!("перенос файлов · {p}"));
+            return Lf!("moving files · {p}", "перенос файлов · {p}");
         }
         _ => {}
     }
@@ -482,7 +463,7 @@ pub fn line(t: &Torrent, queue_no: Option<u32>) -> String {
     }
     let of = |a: u64, b: u64| {
         let (a, b) = (bytes(a), bytes(b));
-        l2(format!("{a} of {b}"), format!("{a} из {b}"))
+        Lf!("{a} of {b}", "{a} из {b}")
     };
     match t.state {
         StateName::Downloading => {
@@ -490,7 +471,7 @@ pub fn line(t: &Torrent, queue_no: Option<u32>) -> String {
             parts.extend(rest_words(t));
             if let Some(eta) = t.eta_secs.filter(|_| t.down_bps > 0) {
                 let d = crate::format::eta(eta);
-                parts.push(l2(format!("{d} left"), format!("ещё {d}")));
+                parts.push(Lf!("{d} left", "ещё {d}"));
             }
             parts.push(peers(t));
         }
@@ -540,7 +521,7 @@ pub fn line(t: &Torrent, queue_no: Option<u32>) -> String {
                 // Issue #24: what comes once it is open (it downloads on), not a «0 B of» that
                 // reads as lost.
                 let size = bytes(t.selected_bytes);
-                l2(format!("not finished · {size}"), format!("не докачана · {size}"))
+                Lf!("not finished · {size}", "не докачана · {size}")
             } else {
                 of(t.progress_bytes, t.selected_bytes)
             })
@@ -626,19 +607,13 @@ pub fn human_error(text: &str) -> String {
     }
     // The tracker answered, but with an error of its own: its words are kept.
     if let Some(code) = rest.strip_prefix("tracker responded with HTTP ") {
-        return say(&l2(
-            format!("the tracker answered with HTTP {code}"),
-            format!("трекер ответил ошибкой HTTP {code}"),
-        ));
+        return say(&Lf!("the tracker answered with HTTP {code}", "трекер ответил ошибкой HTTP {code}"));
     }
     let refusal = rest
         .strip_prefix("tracker returned failure. Failure reason: ")
         .or_else(|| rest.strip_prefix("remote errored: "));
     if let Some(why) = refusal {
-        return say(&l2(
-            format!("the tracker refused: {why}"),
-            format!("трекер отказал: {why}"),
-        ));
+        return say(&Lf!("the tracker refused: {why}", "трекер отказал: {why}"));
     }
     say(&engine_text(rest))
 }
@@ -649,13 +624,16 @@ pub fn human_error(text: &str) -> String {
 pub fn startup_text(s: &Startup) -> String {
     let (done, total) = (s.done.min(s.total), s.total);
     let part = percent(startup_part(s).into());
-    match (s.step, lang()) {
-        (StartupStep::Opening, Lang::En) => "Opening the network…".to_owned(),
-        (StartupStep::Opening, Lang::Ru) => "Открываем сеть…".to_owned(),
-        (StartupStep::Loading, Lang::En) => format!("Loading torrents {done} / {total} · {part}"),
-        (StartupStep::Loading, Lang::Ru) => format!("Открываем раздачи: {done} из {total} · {part}"),
-        (StartupStep::Checking, Lang::En) => format!("Checking torrents {done} / {total} · {part}"),
-        (StartupStep::Checking, Lang::Ru) => format!("Проверяем раздачи: {done} из {total} · {part}"),
+    match s.step {
+        StartupStep::Opening => L("Opening the network…", "Открываем сеть…").to_owned(),
+        StartupStep::Loading => Lf!(
+            "Loading torrents {done} / {total} · {part}",
+            "Открываем раздачи: {done} из {total} · {part}",
+        ),
+        StartupStep::Checking => Lf!(
+            "Checking torrents {done} / {total} · {part}",
+            "Проверяем раздачи: {done} из {total} · {part}",
+        ),
     }
 }
 
@@ -681,10 +659,7 @@ pub fn startup_part(s: &Startup) -> f32 {
 pub fn startup_details(s: &Startup) -> String {
     let mut now = Vec::new();
     if let Some(secs) = s.eta_secs {
-        now.push(match lang() {
-            Lang::En => format!("About {} left", duration(secs.max(1))),
-            Lang::Ru => format!("Осталось около {}", duration(secs.max(1))),
-        });
+        now.push(Lf!("About {time} left", "Осталось около {time}", time = duration(secs.max(1))));
     }
     if let Some(name) = &s.current {
         now.push(format!("{} {name}", L("now:", "сейчас:")));
@@ -712,8 +687,8 @@ pub fn startup_details(s: &Startup) -> String {
 }
 
 /// What the engine said (an error, a notice), in the reader's words. The engine writes
-/// English, as a chain of reasons "outer: inner: cause"; in Russian each link it sends often
-/// is said in Russian, and a link it does not know keeps the engine's words (a reason in
+/// English, as a chain of reasons "outer: inner: cause"; in another language each link it sends
+/// often is said in that one, and a link it does not know keeps the engine's words (a reason in
 /// English beats none). A path or a name in it stays as it is.
 pub fn engine_text(text: &str) -> String {
     let text = text.trim();
@@ -726,10 +701,10 @@ pub fn engine_text(text: &str) -> String {
     let parts: Vec<String> = text
         .split(": ")
         .enumerate()
-        .map(|(i, part)| match ru_part(part) {
+        .map(|(i, part)| match part_text(part) {
             // Only the first link starts the sentence.
-            Some(ru) if i > 0 => after_colon(&ru),
-            Some(ru) => ru,
+            Some(said) if i > 0 => after_colon(&said),
+            Some(said) => said,
             None => part.to_owned(),
         })
         .collect();
@@ -745,10 +720,10 @@ pub fn error_brief(text: &str) -> String {
     }
     // The system's own words are a sentence with a number: in English the cause is said shorter.
     if lang() == Lang::En
-        && let Some(ru) = os_error(text.trim())
-        && let Some(en) = brief_en(ru)
+        && let Some(cause) = os_error(text.trim())
+        && DISK_CAUSES.contains(&cause)
     {
-        return en.to_owned();
+        return cause.to_owned();
     }
     let said = engine_text(text);
     let brief = match whole_text(text.trim()) {
@@ -759,19 +734,16 @@ pub fn error_brief(text: &str) -> String {
     after_colon(&brief.filter(|b| !b.is_empty()).unwrap_or(said))
 }
 
-/// The causes a disk has, by what [`os_error`] says of the code on either system.
-fn brief_en(ru: &str) -> Option<&'static str> {
-    Some(match ru {
-        "на диске нет места" => "the disk is full",
-        "нет доступа" => "no access",
-        "файл занят другой программой" => "the file is in use",
-        "файл не найден" => "file not found",
-        "папка не найдена" => "folder not found",
-        "диск не готов" => "the drive is not ready",
-        "диск только для чтения" => "the disk is read-only",
-        _ => return None,
-    })
-}
+/// The causes a disk has, as [`os_error`] says them in English on either system.
+const DISK_CAUSES: [&str; 7] = [
+    "the disk is full",
+    "no access",
+    "the file is in use",
+    "file not found",
+    "folder not found",
+    "the drive is not ready",
+    "the disk is read-only",
+];
 
 /// `s` to follow a colon: its first letter in lower case, unless it starts a name or an
 /// abbreviation ("HTTP", "TorrentVPN", "E:\").
@@ -801,99 +773,86 @@ fn whole_text(text: &str) -> Option<String> {
         let (done, rest) = rest.split_once(" of ")?;
         let (total, _) = rest.split_once(" bytes")?;
         let (done, total) = (bytes(done.parse().ok()?), bytes(total.parse().ok()?));
-        return Some(l2(
-            format!(
-                "The files do not match the torrent: {done} of {total} verified. Choose the folder with the complete original files and check again"
-            ),
-            format!(
-                "Файлы не совпадают с торрентом: сверено {done} из {total}. Укажите папку с полными исходными файлами и проверьте снова"
-            ),
+        return Some(Lf!(
+            "The files do not match the torrent: {done} of {total} verified. Choose the folder with the complete original files and check again",
+            "Файлы не совпадают с торрентом: сверено {done} из {total}. Укажите папку с полными исходными файлами и проверьте снова",
         ));
     }
     // bolttorrent_core's engine/trust.rs: a piece taken on trust that failed before its upload
     // (issue #21). The names of the files stay as they are.
-    if lang() == Lang::Ru
-        && let Some(rest) = text.strip_prefix("Piece ")
+    if lang() == Lang::En {
+        return None;
+    }
+    // "a.mkv, b.mkv and 3 more"
+    let more = |files: &str| match files.rsplit_once(" and ").map(|(head, n)| (head, n.strip_suffix(" more"))) {
+        Some((head, Some(n))) => Lf!("{head} and {n} more", "{head} и ещё {n}"),
+        _ => files.to_owned(),
+    };
+    if let Some(rest) = text.strip_prefix("Piece ")
         && let Some((piece, rest)) = rest.split_once(" in ")
     {
-        const TAIL: &str = ". Nothing of it was sent. All files are checked again";
-        const TAIL_RU: &str = ". Из него ничего не отправлено. Все файлы проверяются заново";
-        let rest = rest.strip_suffix(TAIL)?;
-        let more = |files: &str| match files.rsplit_once(" and ") {
-            Some((head, n)) => match n.strip_suffix(" more") {
-                Some(n) => format!("{head} и ещё {n}"),
-                None => files.to_owned(),
-            },
-            None => files.to_owned(),
-        };
+        let rest = rest.strip_suffix(". Nothing of it was sent. All files are checked again")?;
         if let Some(files) = rest.strip_suffix(" did not match its hash before upload") {
-            let files = more(files);
-            return Some(format!(
-                "Кусок {piece} в {files} не совпал с хешем перед отдачей{TAIL_RU}"
+            return Some(Lf!(
+                "Piece {piece} in {files} did not match its hash before upload. Nothing of it was sent. All files are checked again",
+                "Кусок {piece} в {files} не совпал с хешем перед отдачей. Из него ничего не отправлено. Все файлы проверяются заново",
+                files = more(files),
             ));
         }
         let (files, why) = rest.split_once(" could not be read before upload (")?;
-        let (files, why) = (more(files), why.strip_suffix(')').unwrap_or(why));
-        return Some(format!(
-            "Кусок {piece} в {files} не прочитался перед отдачей ({why}){TAIL_RU}"
+        return Some(Lf!(
+            "Piece {piece} in {files} could not be read before upload ({why}). Nothing of it was sent. All files are checked again",
+            "Кусок {piece} в {files} не прочитался перед отдачей ({why}). Из него ничего не отправлено. Все файлы проверяются заново",
+            files = more(files),
+            why = why.strip_suffix(')').unwrap_or(why),
         ));
     }
-    if lang() == Lang::Ru && text.trim_end_matches('.') == "Expected a magnet: link" {
-        return Some("Нужна magnet-ссылка".to_owned());
+    if text.trim_end_matches('.') == "Expected a magnet: link" {
+        return Some(L("Expected a magnet: link", "Нужна magnet-ссылка").to_owned());
     }
     // bolttorrent_core's check of a folder for Air (`Analysis::problem`).
-    if lang() == Lang::Ru
-        && let Some(rest) = text.strip_prefix("In ")
+    if let Some(rest) = text.strip_prefix("In ")
         && let Some((folder, rest)) = rest.split_once(", found ")
         && let Some((found, rest)) = rest.split_once(" of ")
         && let Some((total, rest)) = rest.split_once(" files. ")
     {
-        let n: u64 = total.parse().ok()?;
-        let files = if n % 10 == 1 && n % 100 != 11 {
-            "файла"
-        } else {
-            "файлов"
-        };
-        let list = |s: &str| match s.rsplit_once(" and ") {
-            Some((head, more)) => match more.strip_suffix(" more") {
-                Some(k) => format!("{head} и ещё {k}"),
-                None => s.to_owned(),
-            },
-            None => s.to_owned(),
-        };
         let parts: Vec<String> = rest
             .split("; ")
             .map(|part| {
                 if let Some(names) = part.strip_prefix("missing files: ") {
-                    format!("нет файлов: {}", list(names))
+                    Lf!("missing files: {names}", "нет файлов: {names}", names = more(names))
                 } else if let Some(names) = part.strip_prefix("size mismatch: ") {
-                    format!("другой размер: {}", list(names))
+                    Lf!("size mismatch: {names}", "другой размер: {names}", names = more(names))
                 } else {
                     part.to_owned()
                 }
             })
             .collect();
-        let parts = upper_first(&parts.join("; "));
-        return Some(format!(
-            "В {folder} найдено {found} из {total} {files}. {parts}"
+        return Some(Lf!(
+            "In {folder}, found {found} of {files}. {parts}",
+            "В {folder} найдено {found} из {files}. {parts}",
+            files = count(total.parse().ok()?, ["file", "files"], ["файла", "файлов", "файлов"]),
+            parts = upper_first(&parts.join("; ")),
         ));
     }
     // A port fallback ("Air port 51413 is reserved or in use. Using port 50122."; without
     // "Air" for the regular network, and with "Intake" in journals up to 2.2.0).
-    if lang() == Lang::Ru
-        && let Some((of, rest)) = text.split_once(" is reserved or in use. Using port ")
+    if let Some((of, rest)) = text.split_once(" is reserved or in use. Using port ")
         && let Some((whose, old)) = of.rsplit_once(' ')
     {
         let new = rest.trim_end_matches('.');
         let tab = match whose {
-            "Air port" => "Эфир",
+            "Air port" => L("Air", "Эфир"),
             "Port" | "Intake port" => "BoltTorrent",
             _ => return None,
         };
         return Some(if cfg!(target_os = "macos") {
-            format!("Порт {old} занят: {tab} слушает порт {new}")
+            Lf!("Port {old} is in use: {tab} listens on port {new}", "Порт {old} занят: {tab} слушает порт {new}")
         } else {
-            format!("Порт {old} занят или зарезервирован Windows: {tab} слушает порт {new}")
+            Lf!(
+                "Port {old} is in use or reserved by Windows: {tab} listens on port {new}",
+                "Порт {old} занят или зарезервирован Windows: {tab} слушает порт {new}",
+            )
         });
     }
     None
@@ -908,8 +867,8 @@ fn upper_first(s: &str) -> String {
     }
 }
 
-/// One link of the engine's chain of reasons, in Russian; None for one not known here.
-fn ru_part(s: &str) -> Option<String> {
+/// One link of the engine's chain of reasons in the reader's words; None for one not known here.
+fn part_text(s: &str) -> Option<String> {
     let s = s.trim().trim_end_matches('.');
     // What a move of single files left (bolttorrent_core's engine/moves/files.rs): the reason
     // first, then the way out.
@@ -932,8 +891,8 @@ fn ru_part(s: &str) -> Option<String> {
     ];
     for (en, ru) in LEFT {
         if let Some(why) = s.strip_suffix(en) {
-            let why = ru_part(why).unwrap_or_else(|| why.to_owned());
-            return Some(format!("{why}{ru}"));
+            let why = part_text(why).unwrap_or_else(|| why.to_owned());
+            return Some(format!("{why}{}", L(en, ru)));
         }
     }
     const FIXED: &[(&str, &str)] = &[
@@ -1181,11 +1140,11 @@ fn ru_part(s: &str) -> Option<String> {
             "Не удалось заново проверить файлы",
         ),
     ];
-    if let Some((_, ru)) = FIXED.iter().find(|(en, _)| *en == s) {
-        return Some((*ru).to_owned());
+    if let Some((en, ru)) = FIXED.iter().find(|(en, _)| *en == s) {
+        return Some(L(en, ru).to_owned());
     }
-    if let Some(ru) = crate::engine_ru::say(s) {
-        return Some(ru);
+    if let Some(said) = crate::engine_ru::say(s) {
+        return Some(said);
     }
     // bolttorrent_core's sizes: "Not enough room in D:\\ (12.4 GB needed, 3.1 GB free)".
     if let Some((folder, sizes)) = s
@@ -1193,20 +1152,17 @@ fn ru_part(s: &str) -> Option<String> {
         .and_then(|r| r.strip_suffix(" free)")?.rsplit_once(" ("))
         && let Some((needed, free)) = sizes.split_once(" needed, ")
     {
-        let ru = |size: &str| {
-            let mut size = size.replace('.', ",").replace(' ', "\u{a0}");
-            for (en, ru) in [("TB", "ТБ"), ("GB", "ГБ"), ("MB", "МБ"), ("KB", "КБ"), ("B", "Б")] {
-                if let Some(n) = size.strip_suffix(en) {
-                    size = format!("{n}{ru}");
-                    break;
-                }
-            }
-            size
+        let here = |size: &str| {
+            let Some((n, unit)) = size.split_once(' ') else { return size.to_owned() };
+            let at = ["B", "KB", "MB", "GB", "TB"].iter().position(|u| *u == unit);
+            let unit = at.map_or(unit, |i| crate::format::units()[i]);
+            format!("{}\u{a0}{unit}", crate::format::decimal(n.to_owned()))
         };
-        return Some(format!(
-            "В {folder} не хватает места: нужно {}, свободно {}",
-            ru(needed),
-            ru(free)
+        return Some(Lf!(
+            "Not enough room in {folder}: {needed} needed, {free} free",
+            "В {folder} не хватает места: нужно {needed}, свободно {free}",
+            needed = here(needed),
+            free = here(free),
         ));
     }
     // What follows these is a path or a name, kept as it is.
@@ -1235,108 +1191,19 @@ fn ru_part(s: &str) -> Option<String> {
     for (en, ru) in LEAD {
         if let Some(rest) = s.strip_prefix(en) {
             return Some(match *en {
-                // The parser's detail and the session's name add nothing in Russian.
+                // The parser's detail and the session's name add nothing.
                 "Invalid .torrent file" | "Could not open a free TCP and UDP port" => {
-                    (*ru).to_owned()
+                    L(en, ru).to_owned()
                 }
-                _ => format!("{ru}{rest}"),
+                _ => format!("{}{rest}", L(en, ru)),
             });
         }
-    }
-    let between = |pre: &str, post: &str| {
-        s.strip_prefix(pre)
-            .and_then(|r| r.strip_suffix(post))
-            .map(str::to_owned)
-    };
-    if let Some(name) = between("Adapter \"", "\" not found") {
-        return Some(format!("Адаптер {name} не найден"));
-    }
-    if let Some(name) = between("Adapter \"", "\" is down") {
-        return Some(format!("Адаптер {name} отключён"));
-    }
-    if let Some(name) = between("Adapter \"", "\" has no IP address")
-        .or_else(|| between("Adapter \"", "\" has no IPv4 address"))
-    {
-        return Some(format!("У адаптера {name} нет IP-адреса"));
-    }
-    if let Some(name) = between("Adapter \"", "\"") {
-        return Some(format!("Адаптер {name}"));
-    }
-    if let Some(line) = between(
-        "The port is set in config.toml (",
-        "). Change it there and restart BoltTorrent",
-    ) {
-        return Some(format!(
-            "Порт задан в\u{a0}config.toml ({line}). Смените его там и перезапустите BoltTorrent"
-        ));
-    }
-    if let Some(path) = between("error opening ", " in read/write mode") {
-        return Some(format!("Не удалось открыть {path}"));
-    }
-    if let Some(name) = between("The torrent already has a file named \"", "\"") {
-        return Some(format!("В торренте уже есть файл «{name}»"));
-    }
-    if let Some(name) = between("\"", "\" would be both a file and a folder") {
-        return Some(format!("«{name}» стал бы сразу и файлом, и папкой"));
-    }
-    if let Some(name) = between("\"", "\" is reserved by Windows") {
-        return Some(format!("Имя «{name}» занято Windows"));
-    }
-    if let Some(name) = between("\"", "\" cannot be used as a name") {
-        return Some(format!("«{name}» не годится в имя"));
-    }
-    if s == "Every file the magnet link chooses has an excluded name, so there is nothing to download" {
-        return Some(
-            "Все файлы, выбранные в магнет-ссылке, попадают под исключённые имена — скачивать нечего"
-                .to_owned(),
-        );
-    }
-    if let Some(path) = between(
-        "",
-        " is on a drive without a Recycle Bin, so nothing was deleted. Delete the files by hand, or choose \"Permanently, at once\" in Settings → Downloads",
-    ) {
-        return Some(format!(
-            "{path} на диске без корзины, поэтому ничего не удалено. Удалите файлы вручную или выберите «Сразу насовсем» в\u{a0}настройках загрузок"
-        ));
-    }
-    if let Some(path) = between("", " already exists. Choose a different name") {
-        return Some(format!("{path} уже есть. Выберите другое имя"));
-    }
-    if let Some((path, name)) = s.split_once(" is being seeded in Air (").and_then(|(path, rest)| {
-        rest.strip_suffix("). Choose a different name")
-            .map(|name| (path, name))
-    }) {
-        return Some(format!(
-            "{path} раздаётся в Эфире («{name}»). Выберите другое имя"
-        ));
-    }
-    if let Some((path, name)) =
-        s.split_once(" is being seeded in Air (")
-            .and_then(|(path, rest)| {
-                rest.strip_suffix("). The download would overwrite it. Choose a different folder")
-                    .map(|name| (path, name))
-            })
-    {
-        return Some(format!(
-            "{path} раздаётся в Эфире («{name}»): загрузка перезапишет его. Выберите другую папку"
-        ));
-    }
-    if let Some((path, name)) =
-        s.split_once(" belongs to the download \"")
-            .and_then(|(path, rest)| {
-                rest.strip_suffix("\". Remove it from the list first and keep its files")
-                    .map(|name| (path, name))
-            })
-    {
-        return Some(format!(
-            "{path} принадлежит загрузке «{name}». Сначала уберите её из списка, оставив файлы"
-        ));
     }
     os_error(s).map(str::to_owned)
 }
 
-/// Windows' own reason ("Access is denied. (os error 5)") in Russian, for the codes the engine
-/// meets on files and sockets.
+/// Windows' own reason ("Access is denied. (os error 5)") in the reader's words, for the codes the
+/// engine meets on files and sockets.
 fn os_error(s: &str) -> Option<&'static str> {
     let code = s
         .rsplit_once("(os error ")?
@@ -1349,19 +1216,19 @@ fn os_error(s: &str) -> Option<&'static str> {
         return mac_error(code);
     }
     Some(match code {
-        2 => "файл не найден",
-        3 => "папка не найдена",
-        5 => "нет доступа",
-        21 => "диск не готов",
-        32 | 33 => "файл занят другой программой",
-        39 | 112 => "на диске нет места",
-        10013 => "Windows не даёт открыть этот порт",
-        10048 => "порт уже занят",
-        10051 | 10065 => "сеть недоступна",
-        10054 => "соединение оборвано",
-        10060 => "нет ответа вовремя",
-        10061 => "соединение отклонено",
-        11001 => "адрес не найден",
+        2 => L("file not found", "файл не найден"),
+        3 => L("folder not found", "папка не найдена"),
+        5 => L("no access", "нет доступа"),
+        21 => L("the drive is not ready", "диск не готов"),
+        32 | 33 => L("the file is in use", "файл занят другой программой"),
+        39 | 112 => L("the disk is full", "на диске нет места"),
+        10013 => L("Windows does not let this port be opened", "Windows не даёт открыть этот порт"),
+        10048 => L("the port is in use", "порт уже занят"),
+        10051 | 10065 => L("the network is unreachable", "сеть недоступна"),
+        10054 => L("the connection was lost", "соединение оборвано"),
+        10060 => L("no answer in time", "нет ответа вовремя"),
+        10061 => L("the connection was refused", "соединение отклонено"),
+        11001 => L("the address was not found", "адрес не найден"),
         _ => return None,
     })
 }
@@ -1369,22 +1236,22 @@ fn os_error(s: &str) -> Option<&'static str> {
 /// The same for a Mac's numbers (`errno`).
 fn mac_error(code: u32) -> Option<&'static str> {
     Some(match code {
-        1 | 13 => "нет доступа",
-        2 => "файл не найден",
-        5 => "ошибка чтения или записи диска",
-        16 | 26 => "файл занят другой программой",
-        17 => "такой файл уже есть",
-        20 => "это не папка",
-        27 => "файл слишком большой для этого диска",
-        28 | 69 => "на диске нет места",
-        30 => "диск только для чтения",
-        48 => "порт уже занят",
-        49 => "у Мака нет такого адреса",
-        50 | 51 | 64 | 65 => "сеть недоступна",
-        54 => "соединение оборвано",
-        60 => "нет ответа вовремя",
-        61 => "соединение отклонено",
-        63 => "слишком длинное имя",
+        1 | 13 => L("no access", "нет доступа"),
+        2 => L("file not found", "файл не найден"),
+        5 => L("the disk could not be read or written", "ошибка чтения или записи диска"),
+        16 | 26 => L("the file is in use", "файл занят другой программой"),
+        17 => L("there is such a file already", "такой файл уже есть"),
+        20 => L("it is not a folder", "это не папка"),
+        27 => L("the file is too big for this disk", "файл слишком большой для этого диска"),
+        28 | 69 => L("the disk is full", "на диске нет места"),
+        30 => L("the disk is read-only", "диск только для чтения"),
+        48 => L("the port is in use", "порт уже занят"),
+        49 => L("the Mac has no such address", "у Мака нет такого адреса"),
+        50 | 51 | 64 | 65 => L("the network is unreachable", "сеть недоступна"),
+        54 => L("the connection was lost", "соединение оборвано"),
+        60 => L("no answer in time", "нет ответа вовремя"),
+        61 => L("the connection was refused", "соединение отклонено"),
+        63 => L("the name is too long", "слишком длинное имя"),
         _ => return None,
     })
 }
@@ -1418,24 +1285,15 @@ fn adapter_lost(reason: &str) -> String {
             .map(str::to_owned)
     };
     if let Some(n) = between("Adapter \"", "\" not found") {
-        return l2(
-            format!("Adapter {n} went away: Air stopped"),
-            format!("Адаптер {n} пропал: Эфир встал"),
-        );
+        return Lf!("Adapter {n} went away: Air stopped", "Адаптер {n} пропал: Эфир встал");
     }
     if let Some(n) = between("Adapter \"", "\" is down") {
-        return l2(
-            format!("Adapter {n} is down: Air stopped"),
-            format!("Адаптер {n} отключился: Эфир встал"),
-        );
+        return Lf!("Adapter {n} is down: Air stopped", "Адаптер {n} отключился: Эфир встал");
     }
     if let Some(n) = between("Adapter \"", "\" has no IP address")
         .or_else(|| between("Adapter \"", "\" has no IPv4 address"))
     {
-        return l2(
-            format!("Adapter {n} lost its address: Air stopped"),
-            format!("Адаптер {n} потерял адрес: Эфир встал"),
-        );
+        return Lf!("Adapter {n} lost its address: Air stopped", "Адаптер {n} потерял адрес: Эфир встал");
     }
     if reason == "Adapter address changed" {
         return L(
@@ -1445,10 +1303,7 @@ fn adapter_lost(reason: &str) -> String {
         .to_owned();
     }
     // Any other reason is Windows' own wording: in English it says more than nothing.
-    l2(
-        format!("The adapter went away: Air stopped ({reason})"),
-        "Адаптер пропал: Эфир встал".to_owned(),
-    )
+    Lf!("The adapter went away: Air stopped ({reason})", "Адаптер пропал: Эфир встал")
 }
 
 /// "5 full copies given away" / "Отдано 5 полных копий"; one copy is the first. A milestone that
@@ -1463,15 +1318,11 @@ pub fn copies_given(n: u32) -> String {
             ["полная копия", "полные копии", "полных копий"],
         );
         let n = crate::views::classic::grouped(u64::from(n));
-        match lang() {
-            Lang::En => format!("{n} {w} given away"),
-            Lang::Ru => format!("Отдано {n} {w}"),
-        }
+        Lf!("{n} {w} given away", "Отдано {n} {w}")
     };
-    match (crate::miles::Rank::opened_by(n.max(1)), lang()) {
-        (Some(r), Lang::En) => format!("{given}: a {} now", r.name()),
-        (Some(r), Lang::Ru) => format!("{given}: теперь {}", r.name()),
-        (None, _) => given,
+    match crate::miles::Rank::opened_by(n.max(1)) {
+        Some(r) => Lf!("{given}: a {name} now", "{given}: теперь {name}", name = r.name()),
+        None => given,
     }
 }
 
@@ -1484,17 +1335,11 @@ pub fn spell_text(s: &crate::api::UploadSpell) -> String {
             ["peer", "peers"],
             ["пира", "пиров", "пиров"],
         );
-        match lang() {
-            Lang::En => format!(", up to {n}"),
-            Lang::Ru => format!(", до {n}"),
-        }
+        Lf!(", up to {n}", ", до {n}")
     } else {
         String::new()
     };
-    match lang() {
-        Lang::En => format!("Sent {b} in {d}{peers}"),
-        Lang::Ru => format!("Отдано {b} за {d}{peers}"),
-    }
+    Lf!("Sent {b} in {d}{peers}", "Отдано {b} за {d}{peers}")
 }
 
 /// What an engine event says. The engine writes English; in Russian the plain events get their
@@ -1518,9 +1363,9 @@ pub fn event_words(kind: EventKind, text: &str) -> String {
         }
         _ => {}
     }
-    if lang() == Lang::Ru {
+    if lang() != Lang::En {
         if kind == EventKind::RatioReached {
-            return share_limit_ru(text);
+            return share_limit(text);
         }
         // Marked complete without a check (issue #29): no check was done.
         if kind == EventKind::CheckDone && text.starts_with("Marked complete by hand") {
@@ -1535,11 +1380,11 @@ pub fn event_words(kind: EventKind, text: &str) -> String {
             return engine_text(text);
         }
         let plain = match kind {
-            EventKind::AdapterBack => Some("Адаптер снова на месте"),
-            EventKind::CheckDone => Some("Файлы проверены"),
-            EventKind::DownloadDone => Some("Скачано"),
-            EventKind::Added => Some("Добавлено"),
-            EventKind::Removed => Some("Убрано"),
+            EventKind::AdapterBack => Some(L("The adapter is back", "Адаптер снова на месте")),
+            EventKind::CheckDone => Some(L("Files checked", "Файлы проверены")),
+            EventKind::DownloadDone => Some(L("Downloaded", "Скачано")),
+            EventKind::Added => Some(L("Added", "Добавлено")),
+            EventKind::Removed => Some(L("Removed", "Убрано")),
             _ => None,
         };
         if let Some(p) = plain {
@@ -1556,23 +1401,23 @@ pub fn event_words(kind: EventKind, text: &str) -> String {
     }
 }
 
-/// A share limit event in Russian: which limit, and what was done ("Ratio limit reached ·
-/// removing" and the like, see `bolttorrent_core::share`).
-fn share_limit_ru(text: &str) -> String {
+/// A share limit event: which limit, and what was done ("Ratio limit reached · removing" and the
+/// like, see `bolttorrent_core::share`).
+fn share_limit(text: &str) -> String {
     // In the words of the state it leaves the torrent in (issue #39).
     let limit = if text.starts_with("Seeding time") {
-        "Предел достигнут: время раздачи"
+        L("Limit reached: seeding time", "Предел достигнут: время раздачи")
     } else if text.starts_with("Inactive") {
-        "Предел достигнут: время без отдачи"
+        L("Limit reached: time without upload", "Предел достигнут: время без отдачи")
     } else {
-        "Предел достигнут: рейтинг"
+        L("Limit reached: ratio", "Предел достигнут: рейтинг")
     };
     let done = if text.ends_with("removing with files") {
-        " · убрано вместе с файлами"
+        L(" · removed with its files", " · убрано вместе с файлами")
     } else if text.ends_with("removing") {
-        " · убрано из списка"
+        L(" · removed from the list", " · убрано из списка")
     } else if text.ends_with("super seeding on") {
-        " · включён суперсид"
+        L(" · super seeding is on", " · включён суперсид")
     } else {
         ""
     };

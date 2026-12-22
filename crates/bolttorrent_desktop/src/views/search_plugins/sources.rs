@@ -15,7 +15,7 @@ use super::{Menu, Pending, PluginsDialog, python_line};
 use crate::{
     api::{Kind, PluginSettings, PluginsView, PythonState},
     app::CloseTop,
-    i18n::L,
+    i18n::{L, Lf},
     model::SettingsSection,
     present::engine_text,
     theme::{self, KeyStop as _, Palette, glyph},
@@ -24,7 +24,7 @@ use crate::{
             Btn, Frame, Size, btn, dialog, field_err, glyph_el, input_frame, tinted, wait,
         },
         popup::{self, Item, Popup},
-        rss::{empty_state, ibtn, is_web, l2, open_web},
+        rss::{empty_state, ibtn, is_web, open_web},
         search::PYTHON_DOWNLOAD,
         settings::ui::switch_at,
     },
@@ -231,7 +231,7 @@ impl PluginsDialog {
             let (a, b) = (x.id.clone(), x.id.clone());
             let mut facts = vec![host(&x.url).to_owned()];
             if !x.version.is_empty() {
-                facts.push(l2(format!("version {}", x.version), format!("версия {}", x.version)));
+                facts.push(Lf!("version {version}", "версия {version}", version = x.version));
             }
             facts.retain(|f| !f.is_empty());
             let s = Source {

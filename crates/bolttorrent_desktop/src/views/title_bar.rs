@@ -20,7 +20,7 @@ use crate::{
     api::{IntakeLink, Kind, Link, SpeedMode, StartupStep},
     app::CloseTop,
     brand, chrome,
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf},
     model::{AppModel, SettingsSection},
     motion,
     present::{engine_text, startup_details, startup_part, startup_short, startup_text},
@@ -161,15 +161,12 @@ impl TitleBarView {
             // One network has nothing to split.
             if t != TabId::Stats && air_on {
                 let label = if tabs.merged {
-                    match lang() {
-                        Lang::En => format!("Split into «{air}» and «{intake}»"),
-                        Lang::Ru => format!("Разделить на «{air}» и «{intake}»"),
-                    }
+                    Lf!("Split into «{air}» and «{intake}»", "Разделить на «{air}» и «{intake}»")
                 } else {
-                    match lang() {
-                        Lang::En => format!("Merge «{air}» and «{intake}» into one tab"),
-                        Lang::Ru => format!("Объединить «{air}» и «{intake}» в одну вкладку"),
-                    }
+                    Lf!(
+                        "Merge «{air}» and «{intake}» into one tab",
+                        "Объединить «{air}» и «{intake}» в одну вкладку",
+                    )
                 };
                 menu = menu.item(
                     theme::menu_item(label).on_click(edit(|tabs, _| tabs.merged = !tabs.merged)),
@@ -181,19 +178,17 @@ impl TitleBarView {
                         .on_click(edit(|tabs, _| tabs.stats_hidden = true)),
                 );
             } else if tabs.stats_hidden {
-                let label = match lang() {
-                    Lang::En => format!("Show «{}»", tabs.name(TabId::Stats)),
-                    Lang::Ru => format!("Показать «{}»", tabs.name(TabId::Stats)),
-                };
+                let label = Lf!("Show «{name}»", "Показать «{name}»", name = tabs.name(TabId::Stats));
                 menu = menu.item(
                     theme::menu_item(label).on_click(edit(|tabs, _| tabs.stats_hidden = false)),
                 );
             }
             if tabs.renamed(t) {
-                let label = match lang() {
-                    Lang::En => format!("Back to «{}»", t.default_name()),
-                    Lang::Ru => format!("Вернуть название «{}»", t.default_name()),
-                };
+                let label = Lf!(
+                    "Back to «{default_name}»",
+                    "Вернуть название «{default_name}»",
+                    default_name = t.default_name(),
+                );
                 menu = menu
                     .item(theme::menu_item(label).on_click(edit(|tabs, t| tabs.set_name(t, ""))));
             }
@@ -357,10 +352,9 @@ fn pill(p: &Palette, m: &AppModel) -> Pill {
         tip,
         progress: None,
     };
-    let port = |n: Option<u16>| match (n, lang()) {
-        (Some(n), Lang::En) => format!(", port {n}"),
-        (Some(n), Lang::Ru) => format!(", порт {n}"),
-        (None, _) => String::new(),
+    let port = |n: Option<u16>| match n {
+        Some(n) => Lf!(", port {n}", ", порт {n}"),
+        None => String::new(),
     };
     if m.mode == Kind::Intake {
         // A start with a long list takes minutes: its step and how far it got, in the pill
@@ -416,28 +410,20 @@ fn pill(p: &Palette, m: &AppModel) -> Pill {
                 // How peers are found is for the tooltip: nobody acts on «DHT · UPnP · LSD».
                 let on = (!extras.is_empty()).then(|| {
                     let list = extras.join(", ");
-                    match lang() {
-                        Lang::En => format!(" Also on: {list}."),
-                        Lang::Ru => format!(" Включены {list}."),
-                    }
+                    Lf!(" Also on: {list}.", " Включены {list}.")
                 });
                 let label = short.to_owned();
-                let tip = match (lang(), air, listen_port) {
-                    (Lang::En, true, n) => format!(
-                        "Everything except VPN seeding uses your regular internet connection{}. It keeps going when the VPN adapter is gone.",
-                        port(*n)
+                let tip = match (air, listen_port) {
+                    (true, n) => Lf!(
+                        "Everything except VPN seeding uses your regular internet connection{port}. It keeps going when the VPN adapter is gone.",
+                        "Всё, кроме раздачи через VPN, идёт через обычный интернет{port}. Без адаптера VPN это не останавливается.",
+                        port = port(*n),
                     ),
-                    (Lang::Ru, true, n) => format!(
-                        "Всё, кроме раздачи через VPN, идёт через обычный интернет{}. Без адаптера VPN это не останавливается.",
-                        port(*n)
+                    (false, Some(n)) => Lf!(
+                        "BoltTorrent takes connections on port {n}. Click for the network settings.",
+                        "BoltTorrent принимает подключения на порту {n}. Щёлкните, чтобы открыть настройки сети.",
                     ),
-                    (Lang::En, false, Some(n)) => format!(
-                        "BoltTorrent takes connections on port {n}. Click for the network settings."
-                    ),
-                    (Lang::Ru, false, Some(n)) => format!(
-                        "BoltTorrent принимает подключения на порту {n}. Щёлкните, чтобы открыть настройки сети."
-                    ),
-                    (_, false, None) => L(
+                    (false, None) => L(
                         "Click for the network settings.",
                         "Щёлкните, чтобы открыть настройки сети.",
                     )
@@ -451,11 +437,9 @@ fn pill(p: &Palette, m: &AppModel) -> Pill {
     let name = m.adapter_name();
     match snap.map(|s| &s.link) {
         None | Some(Link::Starting { .. }) => wait(
-            &match (lang(), &name) {
-                (Lang::En, Some(n)) => format!("Checking {n}…"),
-                (Lang::Ru, Some(n)) => format!("Проверяем {n}…"),
-                (Lang::En, None) => "Checking the adapter…".to_owned(),
-                (Lang::Ru, None) => "Проверяем адаптер…".to_owned(),
+            &match &name {
+                Some(n) => Lf!("Checking {n}…", "Проверяем {n}…"),
+                None => L("Checking the adapter…", "Проверяем адаптер…").to_owned(),
             },
             L("Checking…", "Проверка…"),
             L(
@@ -510,20 +494,11 @@ fn pill(p: &Palette, m: &AppModel) -> Pill {
             listen_port,
         }) => {
             let where_ = format!("{address}{}", port(*listen_port));
-            let (label, tip) = match lang() {
-                Lang::En => (
-                    format!("Only {adapter} · kill switch"),
-                    format!(
-                        "Air, seeding through the VPN, goes only through {adapter} ({where_}). If the adapter disappears, Air stops at once; everything else keeps going. Click for Air's health."
-                    ),
-                ),
-                Lang::Ru => (
-                    format!("Только через {adapter}"),
-                    format!(
-                        "Эфир, раздача через VPN, идёт только через {adapter} ({where_}). Если адаптер пропадёт, Эфир сразу остановится, а остальное продолжит работать. Щёлкните, чтобы открыть «Здоровье Эфира»."
-                    ),
-                ),
-            };
+            let label = Lf!("Only {adapter} · kill switch", "Только через {adapter}");
+            let tip = Lf!(
+                "Air, seeding through the VPN, goes only through {adapter} ({where_}). If the adapter disappears, Air stops at once; everything else keeps going. Click for Air's health.",
+                "Эфир, раздача через VPN, идёт только через {adapter} ({where_}). Если адаптер пропадёт, Эфир сразу остановится, а остальное продолжит работать. Щёлкните, чтобы открыть «Здоровье Эфира».",
+            );
             // The light theme tints the pill a little less (`:root.light .pill-ok`).
             Pill {
                 name: true,
@@ -907,34 +882,29 @@ impl Render for TitleBarView {
                 TabId::All => L("Seeds and downloads together", "Раздачи и загрузки вместе"),
             };
             // What the number counts, in the words of the chip that shows the same.
-            let counted = match (t, lang()) {
-                (TabId::Air, Lang::En) => format!(" · {count} seeding"),
-                (TabId::Air, Lang::Ru) => format!(
-                    " · {count} {}",
-                    crate::i18n::plural(count as u64, ["", ""], ["отдаёт", "отдают", "отдают"])
+            let counted = match t {
+                TabId::Air => Lf!(
+                    " · {count} seeding",
+                    " · {count} {ru_word}",
+                    ru_word = crate::i18n::plural(count as u64, ["", ""], ["отдаёт", "отдают", "отдают"]),
                 ),
-                (TabId::Intake, Lang::En) => format!(" · {count} downloading"),
-                (TabId::Intake, Lang::Ru) => format!(
-                    " · {count} {}",
-                    crate::i18n::plural(count as u64, ["", ""], ["качается", "качаются", "качаются"])
+                TabId::Intake => Lf!(
+                    " · {count} downloading",
+                    " · {count} {ru_word}",
+                    ru_word = crate::i18n::plural(count as u64, ["", ""], ["качается", "качаются", "качаются"]),
                 ),
-                (TabId::All, Lang::En) => format!(" · {count} active"),
-                (TabId::All, Lang::Ru) => format!(
-                    " · {count} {}",
-                    crate::i18n::plural(count as u64, ["", ""], ["активна", "активны", "активны"])
+                TabId::All => Lf!(
+                    " · {count} active",
+                    " · {count} {ru_word}",
+                    ru_word = crate::i18n::plural(count as u64, ["", ""], ["активна", "активны", "активны"]),
                 ),
-                (TabId::Stats, _) => String::new(),
+                TabId::Stats => String::new(),
             };
-            let hint = match lang() {
-                Lang::En => format!(
-                    "{what}{counted} (Ctrl+{}) · double-click to rename, right-click for more",
-                    slot + 1
-                ),
-                Lang::Ru => format!(
-                    "{what}{counted} (Ctrl+{}) · двойной щелчок — переименовать, правый — ещё",
-                    slot + 1
-                ),
-            };
+            let hint = Lf!(
+                "{what}{counted} (Ctrl+{slot}) · double-click to rename, right-click for more",
+                "{what}{counted} (Ctrl+{slot}) · двойной щелчок — переименовать, правый — ещё",
+                slot = slot + 1,
+            );
             let hint = crate::i18n::here(hint);
             // The label lights up as the highlight arrives under it (same weight, only colour).
             let color = theme::mix(p.text, p.text_2, lit[slot]);
@@ -1270,13 +1240,19 @@ impl Render for TitleBarView {
         } else {
             (gpui_kit::transparent_black(), tool_hover_bg, p.text_2, tool_hover_fg)
         };
-        let speed_tip = match (&limits, quiet_on, lang()) {
-            (None, _, Lang::En) => "No speed limits. Click to set one\nCtrl+Shift+Q: Quiet mode at once".to_owned(),
-            (None, _, Lang::Ru) => "Скорость без пределов. Щёлкните, чтобы задать предел\nCtrl+Shift+Q — сразу тихий режим".to_owned(),
-            (Some(l), true, Lang::En) => format!("Quiet mode: {l}. Click to change the limits\nCtrl+Shift+Q: back to full speed"),
-            (Some(l), true, Lang::Ru) => format!("Тихий режим: {l}. Щёлкните, чтобы сменить пределы\nCtrl+Shift+Q — вернуть полную скорость"),
-            (Some(l), false, Lang::En) => format!("Speed limits: {l}. Click to change them\nCtrl+Shift+Q: Quiet mode at once"),
-            (Some(l), false, Lang::Ru) => format!("Пределы скорости: {l}. Щёлкните, чтобы сменить\nCtrl+Shift+Q — сразу тихий режим"),
+        let speed_tip = match (&limits, quiet_on) {
+            (None, _) => L(
+                "No speed limits. Click to set one\nCtrl+Shift+Q: Quiet mode at once",
+                "Скорость без пределов. Щёлкните, чтобы задать предел\nCtrl+Shift+Q — сразу тихий режим",
+            ).to_owned(),
+            (Some(l), true) => Lf!(
+                "Quiet mode: {l}. Click to change the limits\nCtrl+Shift+Q: back to full speed",
+                "Тихий режим: {l}. Щёлкните, чтобы сменить пределы\nCtrl+Shift+Q — вернуть полную скорость",
+            ),
+            (Some(l), false) => Lf!(
+                "Speed limits: {l}. Click to change them\nCtrl+Shift+Q: Quiet mode at once",
+                "Пределы скорости: {l}. Щёлкните, чтобы сменить\nCtrl+Shift+Q — сразу тихий режим",
+            ),
         };
         let speed_face = div()
             .relative()

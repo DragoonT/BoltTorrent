@@ -18,11 +18,11 @@ use gpui_kit::{
 
 use super::{
     SettingsView, ask::{ABOUT_IT, Ask, Said}, group_of, menu_order, row_search, section_desc,
-    section_score, section_svg, tr, ui,
+    section_score, section_svg, ui,
 };
 use crate::{
     api::{AppSettings, Snapshot},
-    i18n::L,
+    i18n::{L, Lf},
     model::SettingsSection,
     theme::{self, KeyStop as _, Palette},
 };
@@ -81,18 +81,20 @@ impl Results {
         let said = self.ask.text();
         match self.read {
             _ if self.pages.is_empty() => L("Nothing found", "Ничего не нашлось").to_owned(),
-            Read::OtherKeys => tr(
-                format!("In the other keyboard layout it is “{said}”. Found: {}", total + links),
-                format!("В другой раскладке это «{said}». Найдено: {}", total + links),
+            Read::OtherKeys => Lf!(
+                "In the other keyboard layout it is “{said}”. Found: {links}",
+                "В другой раскладке это «{said}». Найдено: {links}",
+                links = total + links,
             ),
-            Read::Forgiven | Read::Partly => tr(
-                format!("No exact match. Close to it: {}", total + links),
-                format!("Точного совпадения нет. Похожих: {}", total + links),
+            Read::Forgiven | Read::Partly => Lf!(
+                "No exact match. Close to it: {links}",
+                "Точного совпадения нет. Похожих: {links}",
+                links = total + links,
             ),
             Read::AsTyped if total == 0 => {
-                tr(format!("Sections: {links}"), format!("Разделов: {links}"))
+                Lf!("Sections: {links}", "Разделов: {links}")
             }
-            Read::AsTyped => tr(format!("Found: {total}"), format!("Найдено: {total}")),
+            Read::AsTyped => Lf!("Found: {total}", "Найдено: {total}"),
         }
     }
 }
@@ -325,7 +327,7 @@ impl SettingsView {
                     .line_height(theme::fs(20.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(p.text)
-                    .child(tr(format!("Nothing for “{q}”"), format!("По «{q}» ничего нет"))),
+                    .child(Lf!("Nothing for “{q}”", "По «{q}» ничего нет")),
             )
             .child(
                 div()

@@ -11,7 +11,7 @@ use gpui_kit::{
 
 use crate::{
     api::Kind,
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf},
     layout::{ClassicLayout, Section},
     model::AppModel,
     theme::{self, KeyStop as _, Palette},
@@ -112,10 +112,7 @@ fn line_shows(parts: &[Part], l: &ClassicLayout) -> bool {
 /// «3 из 214»: how many torrents the filters leave of all.
 pub(super) fn of_all(shown: usize, all: usize) -> String {
     let (n, all) = (grouped(shown as u64), grouped(all as u64));
-    match lang() {
-        Lang::En => format!("{n} of {all}"),
-        Lang::Ru => format!("{n} из {all}"),
-    }
+    Lf!("{n} of {all}", "{n} из {all}")
 }
 
 impl ClassicView {

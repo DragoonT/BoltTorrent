@@ -12,13 +12,13 @@ use gpui_kit::{
 use std::rc::Rc;
 
 use super::{
-    Field, RssView, ed_field, l2, new_rule,
+    Field, RssView, ed_field, new_rule,
     rules::{Draft, Look, Search, note},
     text_box,
 };
 use crate::{
     api::{RssItem, RssRule},
-    i18n::L,
+    i18n::{L, Lf},
     model::NewFeed,
     theme::{self, KeyStop as _, Palette, glyph},
     views::dialogs::{Btn, Size, btn, field_err, glyph_el, select, tip},
@@ -159,9 +159,9 @@ impl RssView {
             note(
                 p.k,
                 glyph::INFO,
-                l2(
-                    format!("The rule \u{201c}{name}\u{201d} takes this already."),
-                    format!("Это уже качает правило «{name}»."),
+                Lf!(
+                    "The rule \u{201c}{name}\u{201d} takes this already.",
+                    "Это уже качает правило «{name}».",
                 ),
                 p,
             )
@@ -335,11 +335,11 @@ fn start_words(r: &Release, s: Start) -> String {
     let e = r.episode(s).unwrap_or_default();
     let season = r.season_number().unwrap_or(1);
     match s {
-        Start::This => l2(format!("From this one, {e}"), format!("С этой, {e}")),
-        Start::Next => l2(format!("From the next one, {e}"), format!("Со следующей, {e}")),
+        Start::This => Lf!("From this one, {e}", "С этой, {e}"),
+        Start::Next => Lf!("From the next one, {e}", "Со следующей, {e}"),
         Start::Season => match r.kind {
-            Kind::Words { .. } => l2(format!("Only season {season}"), format!("Только сезон {season}")),
-            _ => l2(format!("From the start of season {season}"), format!("С начала сезона {season}")),
+            Kind::Words { .. } => Lf!("Only season {season}", "Только сезон {season}"),
+            _ => Lf!("From the start of season {season}", "С начала сезона {season}"),
         },
         Start::All => L("All seasons", "Все сезоны").to_owned(),
     }

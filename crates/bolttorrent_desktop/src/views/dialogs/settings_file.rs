@@ -14,10 +14,10 @@ use gpui_kit::{
     Styled as _, WeakEntity, Window, div, prelude::FluentBuilder as _, px,
 };
 
-use self::words::{part_name, say};
+use self::words::part_name;
 use crate::{
     api::{BackupDone, BackupLook, BackupPart, BackupParts, BackupTake},
-    i18n::L,
+    i18n::{L, Lf},
     model::{AppModel, SettingsFile, ToastAction, ToastTone},
     present::engine_text,
     theme::{self, Palette, glyph},
@@ -190,10 +190,7 @@ impl SettingsFileView {
             return;
         }
         let today = crate::clock::local().format("%Y-%m-%d");
-        let name = say(
-            format!("BoltTorrent settings {today}.json"),
-            format!("Настройки BoltTorrent {today}.json"),
-        );
+        let name = Lf!("BoltTorrent settings {today}.json", "Настройки BoltTorrent {today}.json");
         let rx = cx.prompt_for_new_path(&super::downloads_dir(), Some(&name));
         let (parts, secrets, turn) = (self.parts.clone(), self.secrets, self.turn);
         let model = self.model.clone();
@@ -580,7 +577,7 @@ impl SettingsFileView {
             .child(list);
         if some_only || self.all_changes {
             let label = if some_only {
-                say(format!("Show all {all}"), format!("Показать все: {all}"))
+                Lf!("Show all {all}", "Показать все: {all}")
             } else {
                 L("Show fewer", "Свернуть").to_owned()
             };

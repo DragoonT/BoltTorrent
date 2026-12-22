@@ -11,7 +11,7 @@ use bolttorrent_core::{DailyArchive, UpDown};
 use crate::{
     api::{DayPeak, DayTotal, Kind, Torrent},
     format::{self, parse_ymd},
-    i18n::{L, Lang, lang, plural},
+    i18n::{L, Lf, plural},
     prefs::Flow,
 };
 
@@ -237,16 +237,14 @@ pub fn change_words(share: f64, period: Period) -> (String, String) {
 
 /// The same against anything ("in October").
 pub fn change_than(share: f64, than: &str) -> (String, String) {
-    let percent = |p: f64| match lang() {
-        Lang::En => format!("{p}%"),
-        Lang::Ru => format!("{p}\u{a0}%"),
-    };
+    let percent = |p: f64| format!("{p}{}", format::percent_sign());
     let p = (share.abs() * 100.).round();
     if p < 1. {
-        return match lang() {
-            Lang::En => ("as much".into(), format!(" as {than}")),
-            Lang::Ru => ("столько\u{a0}же".into(), format!(", сколько {than}")),
-        };
+        return (
+            L("as much", "столько\u{a0}же").to_owned(),
+            // translators: Follows "as much": what it is compared with.
+            Lf!(" as {than}", ", сколько {than}"),
+        );
     }
     if share >= 1. {
         let times = 1. + share;
@@ -256,36 +254,23 @@ pub fn change_than(share: f64, than: &str) -> (String, String) {
             let (whole, rest) = n.split_once(['.', ','])?;
             (rest == "0").then(|| whole.parse().ok())?
         });
-        return match lang() {
-            Lang::En => match whole {
-                Some(w) => (format!("{w} times as much"), format!(" as {than}")),
-                None => (format!("{n} times as much"), format!(" as {than}")),
-            },
-            Lang::Ru => {
-                let word = whole.map_or("раза", |w| plural(w, ["", ""], ["раз", "раза", "раз"]));
-                let n = whole.map_or(n, |w| w.to_string());
-                (
-                    format!("в\u{a0}{n}\u{a0}{word} больше"),
-                    format!(", чем {than}"),
-                )
-            }
-        };
+        let much = Lf!(
+            "{n} times as much",
+            "в\u{a0}{n}\u{a0}{ru_times} больше",
+            ru_times = whole.map_or("раза", |w| plural(w, ["", ""], ["раз", "раза", "раз"])),
+            n = whole.map_or_else(|| n.clone(), |w| w.to_string()),
+        );
+        // translators: Follows "3 times as much": what it is compared with.
+        return (much, Lf!(" as {than}", ", чем {than}"));
     }
-    let more = share > 0.;
-    match lang() {
-        Lang::En => (
-            format!("{} {}", percent(p), if more { "more" } else { "less" }),
-            format!(" than {than}"),
-        ),
-        Lang::Ru => (
-            format!(
-                "на\u{a0}{} {}",
-                percent(p),
-                if more { "больше" } else { "меньше" }
-            ),
-            format!(", чем {than}"),
-        ),
-    }
+    let by = percent(p);
+    let what = if share > 0. {
+        Lf!("{by} more", "на\u{a0}{by} больше")
+    } else {
+        Lf!("{by} less", "на\u{a0}{by} меньше")
+    };
+    // translators: Follows "12% more": what it is compared with.
+    (what, Lf!(" than {than}", ", чем {than}"))
 }
 
 /// How a ratio moved against the period before: "на 0,3× выше, чем за прошлые 30 дней".
@@ -293,18 +278,13 @@ pub fn ratio_words(now: f64, was: f64, period: Period) -> String {
     let than = period.before();
     let d = now - was;
     if d.abs() < 0.05 {
-        return match lang() {
-            Lang::En => format!("the same as {than}"),
-            Lang::Ru => format!("такой\u{a0}же, как {than}"),
-        };
+        return Lf!("the same as {than}", "такой\u{a0}же, как {than}");
     }
     let by = format::ratio(d.abs());
-    match lang() {
-        Lang::En => format!("{by} {} than {than}", if d > 0. { "higher" } else { "lower" }),
-        Lang::Ru => format!(
-            "на\u{a0}{by} {}, чем {than}",
-            if d > 0. { "выше" } else { "ниже" }
-        ),
+    if d > 0. {
+        Lf!("{by} higher than {than}", "на\u{a0}{by} выше, чем {than}")
+    } else {
+        Lf!("{by} lower than {than}", "на\u{a0}{by} ниже, чем {than}")
     }
 }
 
@@ -317,10 +297,7 @@ pub fn before_words(was: u64, period: Period) -> String {
     } else {
         format::bytes(was)
     };
-    match lang() {
-        Lang::En => format!("{what} {before}"),
-        Lang::Ru => format!("{before} {what}"),
-    }
+    Lf!("{what} {before}", "{before} {what}")
 }
 
 /// One column of the chart: an hour of today, a day, or a month of long periods.
@@ -1177,7 +1154,7 @@ pub fn csv(days: &[DayTotal], flow: Flow) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::i18n::{TEST_LOCK, set_lang};
+    use crate::i18n::{Lang, TEST_LOCK, set_lang};
     use bolttorrent_core::DayHours;
 
     fn date(s: &str) -> NaiveDate {

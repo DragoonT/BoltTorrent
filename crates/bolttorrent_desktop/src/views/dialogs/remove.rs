@@ -17,7 +17,7 @@ use gpui_kit::{
 use crate::{
     api::{Kind, RemoveMode, Snapshot, Torrent},
     format::bytes,
-    i18n::{L, Lang, count, here, lang},
+    i18n::{L, Lf, count, here},
     model::{AppModel, ToastTone},
     theme::{self, KeyStop as _, Palette},
     views::{
@@ -176,11 +176,10 @@ pub(crate) fn to_bin(m: &AppModel) -> bool {
 
 /// The toast after removing with the files: how many (`bin`: they are in the Recycle Bin).
 pub(crate) fn deleted_text(n: usize, bin: bool) -> String {
-    match (lang(), bin) {
-        (Lang::En, false) => format!("Deleted with files: {n}"),
-        (Lang::Ru, false) => format!("Удалено с файлами: {n}"),
-        (Lang::En, true) => here(format!("Removed, files in the Recycle Bin: {n}")),
-        (Lang::Ru, true) => format!("Удалено, файлы в\u{a0}корзине: {n}"),
+    if bin {
+        here(Lf!("Removed, files in the Recycle Bin: {n}", "Удалено, файлы в\u{a0}корзине: {n}"))
+    } else {
+        Lf!("Deleted with files: {n}", "Удалено с файлами: {n}")
     }
 }
 
@@ -207,7 +206,6 @@ struct About {
 }
 
 fn words(a: About, with_files: bool) -> Words {
-    let ru = lang() == Lang::Ru;
     let one = a.n == 1;
     let many = count(
         a.n as u64,
@@ -217,10 +215,10 @@ fn words(a: About, with_files: bool) -> Words {
     let title = match (with_files, one) {
         (false, true) => L("Remove from the list?", "Убрать из списка?").to_owned(),
         (true, true) => L("Delete with the files?", "Удалить вместе с файлами?").to_owned(),
-        (false, false) if ru => format!("Убрать {many} из списка?"),
-        (false, false) => format!("Remove {many} from the list?"),
-        (true, false) if ru => format!("Удалить {many} вместе с файлами?"),
-        (true, false) => format!("Delete {many} with the files?"),
+        (false, false) => Lf!("Remove {torrents} from the list?", "Убрать {torrents} из списка?", torrents = many),
+        (true, false) => {
+            Lf!("Delete {torrents} with the files?", "Удалить {torrents} вместе с файлами?", torrents = many)
+        }
     };
     let mut text = match (with_files, a.bin) {
         (true, true) => vec![L("The files go to the Recycle Bin.", "Файлы уйдут в\u{a0}корзину.")],
@@ -257,8 +255,7 @@ fn words(a: About, with_files: bool) -> Words {
     let go = match (with_files, a.bin) {
         (false, _) => L("Remove", "Убрать").to_owned(),
         (true, true) => L("Move to the Recycle Bin", "Удалить в\u{a0}корзину").to_owned(),
-        (true, false) if ru => format!("Удалить {size} навсегда"),
-        (true, false) => format!("Delete {size} for good"),
+        (true, false) => Lf!("Delete {size} for good", "Удалить {size} навсегда"),
     };
     Words { title, text, go }
 }
@@ -398,10 +395,13 @@ impl Render for RemoveView {
         if !about.air {
             // The size stands in the label only when there is one: a download that has nothing
             // yet may still have made its files.
-            let label = match (lang(), about.bytes) {
-                (_, 0) => L("Delete the files too", "Удалить и файлы").to_owned(),
-                (Lang::En, b) => format!("Delete the files too, {}", bytes(b)),
-                (Lang::Ru, b) => format!("Удалить и файлы, {}", bytes(b)),
+            let label = match about.bytes {
+                0 => L("Delete the files too", "Удалить и файлы").to_owned(),
+                b => Lf!(
+                    "Delete the files too, {size}",
+                    "Удалить и файлы, {size}",
+                    size = bytes(b),
+                ),
             };
             let mut tick = p;
             if for_good {
@@ -460,6 +460,7 @@ impl Render for RemoveView {
 
 #[cfg(test)]
 mod tests {
+    use crate::i18n::Lang;
     use super::*;
 
     /// Every state of the question in both languages: a tick changes what is said, never how

@@ -17,7 +17,7 @@ use gpui_kit::{
 use crate::{
     api::{ConnStat, Link, SessionStats},
     format::{bytes, duration, speed},
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf},
     model::AppModel,
     theme::{self, glyph, size},
     views::{
@@ -184,10 +184,12 @@ fn conn(c: &ConnStat) -> String {
     if c.attempts == 0 {
         return "—".to_owned();
     }
-    match lang() {
-        Lang::En => format!("{} of {}", c.successes, c.attempts),
-        Lang::Ru => format!("{} из {}", c.successes, c.attempts),
-    }
+    Lf!(
+        "{successes} of {attempts}",
+        "{successes} из {attempts}",
+        successes = c.successes,
+        attempts = c.attempts,
+    )
 }
 
 impl Render for StatusBarView {
@@ -201,7 +203,6 @@ impl Render for StatusBarView {
             snap.is_some_and(|s| matches!(s.link, Link::Up { .. }) || s.intake_link.is_up());
         // With a change that is still on its way: the limits answer their menu at once.
         let settings = m.engine_now();
-        let ru = lang() == Lang::Ru;
 
         // The texts of the parts first, then which of them fit (`keep`).
         let st = self.stats.as_ref();
@@ -213,8 +214,8 @@ impl Render for StatusBarView {
             }
             tcp
         });
-        let dht = st.map(|st| match (&st.dht, ru) {
-            (Some(d), _) => format!(
+        let dht = st.map(|st| match &st.dht {
+            Some(d) => format!(
                 "DHT {} {}",
                 d.nodes,
                 crate::i18n::plural(
@@ -223,7 +224,7 @@ impl Render for StatusBarView {
                     ["узел", "узла", "узлов"],
                 )
             ),
-            (None, _) => L("DHT off", "DHT выкл").to_owned(),
+            None => L("DHT off", "DHT выкл").to_owned(),
         });
         let session = st.map(|st| {
             format!(
@@ -241,15 +242,11 @@ impl Render for StatusBarView {
         let free = self.free.as_ref().map(|(dir, n)| {
             let disk = drive_of(dir);
             let n = bytes(if short > 0 { short } else { *n });
-            match (short > 0, disk.is_empty(), ru) {
-                (false, true, true) => format!("свободно {n}"),
-                (false, true, false) => format!("{n} free"),
-                (false, false, true) => format!("свободно на {disk} {n}"),
-                (false, false, false) => format!("{n} free on {disk}"),
-                (true, true, true) => format!("не хватит места: {n}"),
-                (true, true, false) => format!("{n} short"),
-                (true, false, true) => format!("на {disk} не хватит {n}"),
-                (true, false, false) => format!("{n} short on {disk}"),
+            match (short > 0, disk.is_empty()) {
+                (false, true) => Lf!("{n} free", "свободно {n}"),
+                (false, false) => Lf!("{n} free on {disk}", "свободно на {disk} {n}"),
+                (true, true) => Lf!("{n} short", "не хватит места: {n}"),
+                (true, false) => Lf!("{n} short on {disk}", "на {disk} не хватит {n}"),
             }
         });
         let room = window.viewport_size().width.as_f32();
@@ -311,25 +308,15 @@ impl Render for StatusBarView {
 
         if let Some(st) = st {
             // The bar keeps qBittorrent's short words; its tooltips say them plainly.
-            let peers_tip = if ru {
-                format!(
-                    "Пиры — другие компьютеры с теми же раздачами.\nПодключены {}, подключаются {} (ещё не ответили), ждут очереди {}, отвалились {}, известны {}",
-                    st.peers_live,
-                    st.peers_connecting,
-                    st.peers_queued,
-                    st.peers_dead,
-                    st.peers_seen
-                )
-            } else {
-                format!(
-                    "Peers are other computers with the same torrents.\nConnected {}, connecting {} (no answer yet), waiting their turn {}, dropped {}, known {}",
-                    st.peers_live,
-                    st.peers_connecting,
-                    st.peers_queued,
-                    st.peers_dead,
-                    st.peers_seen
-                )
-            };
+            let peers_tip = Lf!(
+                "Peers are other computers with the same torrents.\nConnected {peers_live}, connecting {peers_connecting} (no answer yet), waiting their turn {peers_queued}, dropped {peers_dead}, known {peers_seen}",
+                "Пиры — другие компьютеры с теми же раздачами.\nПодключены {peers_live}, подключаются {peers_connecting} (ещё не ответили), ждут очереди {peers_queued}, отвалились {peers_dead}, известны {peers_seen}",
+                peers_live = st.peers_live,
+                peers_connecting = st.peers_connecting,
+                peers_queued = st.peers_queued,
+                peers_dead = st.peers_dead,
+                peers_seen = st.peers_seen,
+            );
             // How they are reached and found: numbers to look at when something is wrong.
             let peers_tip = [Some(peers_tip), tcp, dht]
                 .into_iter()

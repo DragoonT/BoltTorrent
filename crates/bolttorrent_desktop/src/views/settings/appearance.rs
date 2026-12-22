@@ -33,7 +33,7 @@ use super::{SettingsView, help::Term, preview, ui};
 use crate::{
     api::{AppSettings, Kind, ThemePref},
     appearance::{self as ap, Appearance, Corners, Density, FontSlot, MotionPref, TEXT_SIZES},
-    i18n::{L, Lang, lang},
+    i18n::{L, Lf, Lang, lang},
     model::{AppModel, ToastTone},
     prefs::Look,
     theme::{self, Palette, Preset, glyph},
@@ -333,10 +333,7 @@ impl SettingsView {
     }
 
     fn pick_look(&mut self, l: Look, cx: &mut Context<Self>) {
-        let name = match lang() {
-            Lang::En => format!("window look “{}”", look_name(l)),
-            Lang::Ru => format!("вид окна «{}»", look_name(l)),
-        };
+        let name = Lf!("window look “{look}”", "вид окна «{look}»", look = look_name(l));
         self.undoable(Some(name), cx, |this, cx| {
             this.model.update(cx, |m, cx| {
                 if m.look() != l {
@@ -348,10 +345,7 @@ impl SettingsView {
 
     /// A preset picks it for its mode and, when the other mode is on screen, switches to it.
     fn pick_preset(&mut self, pr: &'static Preset, shown_dark: bool, cx: &mut Context<Self>) {
-        let name = match lang() {
-            Lang::En => format!("theme “{}”", pr.name()),
-            Lang::Ru => format!("тема «{}»", pr.name()),
-        };
+        let name = Lf!("theme “{name}”", "тема «{name}»", name = pr.name());
         let (look, dark, key) = (pr.look, pr.dark, pr.key);
         self.undoable(Some(name), cx, |this, cx| {
             this.model.update(cx, |m, cx| {
@@ -379,10 +373,9 @@ impl SettingsView {
         // the choice was already this one).
         self.look_page.hex_bad = false;
         self.look_page.hex_synced = None;
-        let name = match (lang(), rgb) {
-            (Lang::En, Some(_)) => format!("accent “{name}”"),
-            (Lang::Ru, Some(_)) => format!("акцент «{name}»"),
-            (_, None) => L("the theme's own accent", "акцент из темы").to_owned(),
+        let name = match rgb {
+            Some(_) => Lf!("accent “{name}”", "акцент «{name}»"),
+            None => L("the theme's own accent", "акцент из темы").to_owned(),
         };
         self.undoable(Some(name), cx, |this, cx| {
             this.model.update(cx, |m, cx| {
@@ -1191,10 +1184,11 @@ impl SettingsView {
                         .text_size(theme::fs(12.))
                         .line_height(theme::fs(16.))
                         .text_color(p.amber)
-                        .child(match lang() {
-                            Lang::En => format!("“{f}” is not installed; {} stands in.", theme::font_name(now)),
-                            Lang::Ru => format!("Шрифта «{f}» нет в системе, вместо него {}", theme::font_name(now)),
-                        }),
+                        .child(Lf!(
+                            "“{f}” is not installed; {font} stands in.",
+                            "Шрифта «{f}» нет в системе, вместо него {font}",
+                            font = theme::font_name(now),
+                        )),
                 )
             });
         ui::Row::new(
@@ -1229,10 +1223,7 @@ impl SettingsView {
                 Some(f) => a.font(slot).is_some_and(|g| g.eq_ignore_ascii_case(f)),
             };
             let label = if save.is_none() {
-                match lang() {
-                    Lang::En => format!("{} · default", theme::font_name(family)),
-                    Lang::Ru => format!("{} · по умолчанию", theme::font_name(family)),
-                }
+                Lf!("{font} · default", "{font} · по умолчанию", font = theme::font_name(family))
             } else {
                 family.to_owned()
             };
@@ -1301,10 +1292,7 @@ impl SettingsView {
         .track_scroll(&self.look_page.fonts)
         .h(px(FONT_ROW_H * 6.5));
 
-        let found = match lang() {
-            Lang::En => format!("{count} fonts"),
-            Lang::Ru => format!("Шрифтов: {count}"),
-        };
+        let found = Lf!("{count} fonts", "Шрифтов: {count}");
         div()
             .px(px(ui::ROW_X))
             .pt(px(12.))
@@ -1707,10 +1695,11 @@ impl SettingsView {
                 .and_then(|text| std::fs::write(&path, text).map_err(anyhow::Error::from));
             model.update(cx, |m, cx| match written {
                 Ok(()) => {
-                    let text = match lang() {
-                        Lang::En => format!("Appearance saved to {}", path.display()),
-                        Lang::Ru => format!("Оформление сохранено в {}", path.display()),
-                    };
+                    let text = Lf!(
+                        "Appearance saved to {path}",
+                        "Оформление сохранено в {path}",
+                        path = path.display(),
+                    );
                     m.toast(text, ToastTone::Info, None, None, cx);
                 }
                 Err(e) => m.failed(

@@ -12,14 +12,14 @@ use gpui_kit::{
 };
 
 use super::{
-    Entry, Field, Menu, Renaming, RssView, folder_name, ibtn, in_folder, intervals, is_feed_url, l2,
+    Entry, Field, Menu, Renaming, RssView, folder_name, ibtn, in_folder, intervals, is_feed_url,
     source_error, text_box, tree, without_folder,
 };
 use crate::{
     api::{FeedOp, RssFeed},
     app::CloseTop,
     format::duration,
-    i18n::L,
+    i18n::{L, Lf},
     theme::{self, KeyStop as _, Palette, glyph},
     views::{
         dialogs::{Btn, Size, btn, field_err, glyph_el, press_shade, scroll_thumb, select, spinner, tip},
@@ -633,10 +633,10 @@ pub(super) fn trouble(f: &RssFeed) -> Option<String> {
     let why = source_error(f.error.as_ref()?);
     let why = why.trim_end_matches('.');
     Some(match f.fails {
-        0 | 1 => l2(format!("This feed didn't open: {why}."), format!("Лента не открылась: {why}.")),
-        _ => l2(
-            format!("This feed doesn't open: {why}. It is checked less often until it does."),
-            format!("Лента не открывается: {why}. Пока так, проверяем её реже."),
+        0 | 1 => Lf!("This feed didn't open: {why}.", "Лента не открылась: {why}."),
+        _ => Lf!(
+            "This feed doesn't open: {why}. It is checked less often until it does.",
+            "Лента не открывается: {why}. Пока так, проверяем её реже.",
         ),
     })
 }

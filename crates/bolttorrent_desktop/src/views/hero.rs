@@ -41,7 +41,7 @@ use crate::{
     },
     app::CloseTop,
     format::{NB, bytes, clock, duration, local, month_short, speed, speed_parts, weekday_short},
-    i18n::{L, Lang, count, lang, plural},
+    i18n::{L, Lf, count, plural},
     layout::Tile,
     miles::{Place, left_to, mile},
     model::{AppModel, Brush, SettingsSection},
@@ -1386,18 +1386,12 @@ impl Render for HeroView {
 
         let session_down = (mode == Kind::Intake && !snap.is_some_and(|s| s.intake_link.is_up()))
             .then(|| match snap.map(|s| &s.intake_link) {
-                Some(IntakeLink::Error { reason }) => match lang() {
+                Some(IntakeLink::Error { reason }) => Lf!(
+                    "The download session stopped: {reason}. BoltTorrent retries by itself.",
+                    "Сессия загрузок остановилась: {reason}. BoltTorrent повторит сам.",
                     // The engine's reason in the reader's words, after the colon.
-                    Lang::Ru => {
-                        let reason = after_colon(&engine_text(reason));
-                        format!("Сессия загрузок остановилась: {reason}. BoltTorrent повторит сам.")
-                    }
-                    Lang::En => {
-                        format!(
-                            "The download session stopped: {reason}. BoltTorrent retries by itself."
-                        )
-                    }
-                },
+                    reason = after_colon(&engine_text(reason)),
+                ),
                 _ => match snap.and_then(|s| s.startup.as_ref()) {
                     Some(st) => crate::present::startup_text(st),
                     None => L("Starting the download session…", "Запускаем сессию загрузок…")
@@ -1467,20 +1461,15 @@ impl Render for HeroView {
                             // The clock for today, the date for an older day.
                             let at = since(lost_at, now);
                             let today = at == clock(lost_at, false);
-                            Some(match (lang(), today) {
-                                (Lang::En, true) => {
-                                    format!("Lost for {lasted} at {at}, back by itself")
-                                }
-                                (Lang::En, false) => {
-                                    format!("Lost for {lasted} on {at}, back by itself")
-                                }
-                                // "в" keeps to its time: it never hangs at a line's end.
-                                (Lang::Ru, true) => {
-                                    format!("Пропадал на {lasted} в{NB}{at}, вернулся сам")
-                                }
-                                (Lang::Ru, false) => {
-                                    format!("Пропадал на {lasted} {at}, вернулся сам")
-                                }
+                            Some(match today {
+                                true => Lf!(
+                                    "Lost for {lasted} at {at}, back by itself",
+                                    "Пропадал на {lasted} в\u{a0}{at}, вернулся сам",
+                                ),
+                                false => Lf!(
+                                    "Lost for {lasted} on {at}, back by itself",
+                                    "Пропадал на {lasted} {at}, вернулся сам",
+                                ),
                             })
                         } else {
                             reach.up_since_unix.map(|t| {
@@ -1529,15 +1518,15 @@ impl Render for HeroView {
                                 .to_owned(),
                             brief: gone.as_ref().map(|a| format!("{} {a}", L("Gone for", "Нет уже"))),
                             // Two lines at the most: the tile's footer stays on the row's line.
-                            note: Some(match (lang(), gone) {
-                                (Lang::En, Some(a)) => {
-                                    format!("Gone for {a}; resumes when it is back")
-                                }
-                                (Lang::Ru, Some(a)) => {
-                                    format!("Нет уже {a}. Вернётся{NB}— продолжим")
-                                }
-                                (Lang::En, None) => "Resumes when it is back".to_owned(),
-                                (Lang::Ru, None) => format!("Вернётся{NB}— продолжим"),
+                            note: Some(match gone {
+                                Some(a) => Lf!(
+                                    "Gone for {a}; resumes when it is back",
+                                    "Нет уже {a}. Вернётся\u{a0}— продолжим",
+                                ),
+                                None => Lf!(
+                                    "Resumes when it is back",
+                                    "Вернётся\u{a0}— продолжим",
+                                ),
                             }),
                             warn: false,
                             incoming: reach.incoming,
@@ -1843,13 +1832,11 @@ impl Render for HeroView {
                     .child(tile_head(
                         L("Upload", "Отдача"),
                         Some((
-                            match lang() {
-                                Lang::En => format!("{seeding} seeding"),
-                                Lang::Ru => format!(
-                                    "{} {seeding}",
-                                    plural(seeding as u64, ["", ""], ["раздаётся", "раздаются", "раздаются"])
-                                ),
-                            },
+                            Lf!(
+                                "{seeding} seeding",
+                                "{ru_word} {seeding}",
+                                ru_word = plural(seeding as u64, ["", ""], ["раздаётся", "раздаются", "раздаются"]),
+                            ),
                             false,
                         )),
                         false,
@@ -1858,10 +1845,11 @@ impl Render for HeroView {
                     .child(readout(up_led, up_unit, small_size(), &p))
                     .child({
                         let sum = bytes(up_sum);
-                        let hint = match lang() {
-                            Lang::En => format!("{}: {sum} sent", span_short(span)),
-                            Lang::Ru => format!("{}: отдано {sum}", span_short(span)),
-                        };
+                        let hint = Lf!(
+                            "{period}: {sum} sent",
+                            "{period}: отдано {sum}",
+                            period = span_short(span),
+                        );
                         let peak = up_cols.iter().flatten().fold(64. * 1024., |a: f64, &b| a.max(b));
                         div()
                             .id("hero-up-chart")
@@ -1967,10 +1955,8 @@ impl Render for HeroView {
                     let at = Place::of(c);
                     let m = at.next?;
                     let left = crate::format::bytes(left_to(m, size, sent));
-                    let (to, left) = match lang() {
-                        Lang::En => (format!("to {}", mile(m)), format!("{left} more")),
-                        Lang::Ru => (format!("до {}", mile(m)), format!("ещё {left}")),
-                    };
+                    let to = Lf!("to {ratio}", "до {ratio}", ratio = mile(m));
+                    let left = Lf!("{left} more", "ещё {left}");
                     Some(
                         div()
                             .mt_auto()
@@ -2294,10 +2280,7 @@ fn event_mark(
         .text_size(theme::fs(11.5))
         .children(told.iter().take(MARK_LINES).map(|e| line(e)))
         .when(more > 0, |d| {
-            d.child(div().text_color(p.text_2).child(match crate::i18n::lang() {
-                crate::i18n::Lang::En => format!("and {more} more"),
-                crate::i18n::Lang::Ru => format!("и\u{a0}ещё {more}"),
-            }))
+            d.child(div().text_color(p.text_2).child(Lf!("and {more} more", "и\u{a0}ещё {more}")))
         })
         .child(div().text_color(p.text_2).child(if to_torrent {
             L(
@@ -2517,10 +2500,7 @@ fn bubble(
                     ["peer", "peers"],
                     ["пира", "пиров", "пиров"],
                 );
-                match crate::i18n::lang() {
-                    crate::i18n::Lang::En => format!(", up to {n}"),
-                    crate::i18n::Lang::Ru => format!(", до {n}"),
-                }
+                Lf!(", up to {n}", ", до {n}")
             } else {
                 String::new()
             };
@@ -2558,11 +2538,12 @@ fn bubble(
             ["more", "more"],
             ["раздача", "раздачи", "раздач"],
         );
-        match (crate::i18n::lang(), cut) {
-            (Lang::En, false) => format!("and {n}, highlighted in the list"),
-            (Lang::En, true) => format!("and {n} of the largest, highlighted in the list"),
-            (Lang::Ru, false) => format!("и ещё {n} — подсвечены в списке"),
-            (Lang::Ru, true) => format!("и ещё {n} из самых крупных — подсвечены в списке"),
+        match cut {
+            false => Lf!("and {n}, highlighted in the list", "и ещё {n} — подсвечены в списке"),
+            true => Lf!(
+                "and {n} of the largest, highlighted in the list",
+                "и ещё {n} из самых крупных — подсвечены в списке",
+            ),
         }
     });
 
@@ -2607,6 +2588,7 @@ fn bubble(
 
 #[cfg(test)]
 mod tests {
+    use crate::i18n::Lang;
     use super::*;
 
     #[test]

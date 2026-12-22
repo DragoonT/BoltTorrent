@@ -3,7 +3,7 @@
 use crate::{
     api::{Award, AwardGroup, AwardState, Metric, Tier, Unit},
     format,
-    i18n::{L, Lang, count, lang, plural},
+    i18n::{L, Lf, count, plural},
 };
 
 pub fn group_name(g: AwardGroup) -> &'static str {
@@ -429,10 +429,7 @@ fn amount(unit: Unit, v: u64) -> String {
             } else {
                 return grouped(x as u64);
             };
-            match lang() {
-                Lang::Ru => s.replace('.', ","),
-                Lang::En => s,
-            }
+            format::decimal(s)
         }
         Unit::Count | Unit::Days | Unit::Steps | Unit::Flag => grouped(v),
     }
@@ -440,22 +437,7 @@ fn amount(unit: Unit, v: u64) -> String {
 
 /// A whole number; five digits and more stand in threes: "10 000", "10,000".
 pub fn grouped(v: u64) -> String {
-    let digits = v.to_string();
-    if digits.len() < 5 {
-        return digits;
-    }
-    let comma = match lang() {
-        Lang::Ru => '\u{a0}',
-        Lang::En => ',',
-    };
-    let mut out = String::new();
-    for (i, d) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(comma);
-        }
-        out.push(d);
-    }
-    out
+    if v < 10_000 { v.to_string() } else { format::grouped(v) }
 }
 
 /// "5 h", "3 d 4 h": whole hours, days past two of them.
@@ -502,10 +484,7 @@ pub fn progress(s: &AwardState) -> Option<String> {
             format!("{v} {of} {t} {days}")
         }
         Unit::Copies => {
-            let copies = match lang() {
-                Lang::En => "copies",
-                Lang::Ru => "копий",
-            };
+            let copies = L("copies", "копий");
             format!("{v} {of} {t} {copies}")
         }
         _ => format!("{v} {of} {t}"),
@@ -528,11 +507,8 @@ pub fn left(s: &AwardState, value: u64) -> String {
         if tenths >= 100 || tenths.is_multiple_of(10) {
             return whole(tenths.div_ceil(10), ["copy", "copies"], ["копия", "копии", "копий"]);
         }
-        let (a, b) = (tenths / 10, tenths % 10);
-        match lang() {
-            Lang::En => format!("{a}.{b} copies"),
-            Lang::Ru => format!("{a},{b} копии"),
-        }
+        let n = format::decimal(format!("{}.{}", tenths / 10, tenths % 10));
+        Lf!("{n} copies", "{n} копии")
     };
     let what = match (s.award.rule().metric, s.unit) {
         (Metric::Downloads, _) => whole(
@@ -562,25 +538,18 @@ pub fn left(s: &AwardState, value: u64) -> String {
             whole(n, ["step", "steps"], ["шаг", "шага", "шагов"])
         }
     };
-    match lang() {
-        Lang::En => format!("{what} to go"),
-        Lang::Ru => format!("Ещё {what}"),
-    }
+    Lf!("{what} to go", "Ещё {what}")
 }
 
 /// The month and year an award was earned: "Mar 2026" / "мар 2026".
 pub fn earned_on(unix: u64) -> String {
-    use chrono::Datelike as _;
     let d = format::local(unix).date_naive();
-    format!("{} {} {}", d.day(), format::month_short(d), d.year())
+    format::day_month_year(d)
 }
 
 /// "Earned 12 of 40".
 pub fn counter(earned: usize, all: usize) -> String {
-    match lang() {
-        Lang::En => format!("Earned {earned} of {all}"),
-        Lang::Ru => format!("Получено {earned} из {all}"),
-    }
+    Lf!("Earned {earned} of {all}", "Получено {earned} из {all}")
 }
 
 /// The summary toast of several unlocks.
@@ -590,21 +559,21 @@ pub fn summary(n: usize, past: bool) -> String {
         ["award", "awards"],
         ["награда", "награды", "наград"],
     );
-    match (lang(), past) {
-        (Lang::En, true) => format!("From your history: {n} {what}"),
-        (Lang::Ru, true) => format!("За прошлое: {n} {what}"),
-        (Lang::En, false) => format!("{n} new {what}"),
-        (Lang::Ru, false) => {
-            let new = plural(n as u64, ["", ""], ["новая", "новые", "новых"]);
-            format!("{n} {new} {what}")
-        }
+    if past {
+        return Lf!("From your history: {n} {awards}", "За прошлое: {n} {awards}", awards = what);
     }
+    Lf!(
+        "{n} new {awards}",
+        "{n} {ru_new} {awards}",
+        awards = what,
+        ru_new = plural(n as u64, ["", ""], ["новая", "новые", "новых"]),
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::i18n::{TEST_LOCK, set_lang};
+    use crate::i18n::{Lang, TEST_LOCK, set_lang};
 
     fn state(award: Award, value: u64) -> AwardState {
         let r = award.rule();

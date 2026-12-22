@@ -21,13 +21,13 @@ use gpui_kit::{
 };
 
 use crate::{
-    i18n::L,
+    i18n::{L, Lf},
     model::ToastTone,
     theme::Palette,
     views::rss::{is_hidden, is_web, open_web},
 };
 
-use super::{DetailsView, l2, ui};
+use super::{DetailsView, ui};
 
 /// How much of a comment shows before «Show all», in letters.
 const SHORT: usize = 4000;
@@ -646,7 +646,7 @@ impl DetailsView {
                         .debug_selector(|| "comment-menu-link".into())
                         .on_click(cx.listener(move |this, _, _, cx| {
                             let u = short_url(&link);
-                            let said = l2(format!("Copied {u}"), format!("Скопировано: {u}"));
+                            let said = Lf!("Copied {u}", "Скопировано: {u}");
                             this.copy_said(link.clone(), said, cx);
                         })),
                 );

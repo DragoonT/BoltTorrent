@@ -13,7 +13,7 @@ use gpui_kit::{
 use crate::{
     api::{Kind, Snapshot, StateName, Torrent},
     format::{bytes, percent, ratio, speed},
-    i18n::L,
+    i18n::{L, Lf},
     model::{AppModel, UiEvent},
     present::{self, state_word},
     theme::{self, KeyStop as _, Palette, glyph},
@@ -26,7 +26,7 @@ use crate::{
 };
 
 use super::{
-    DetailsView, l2,
+    DetailsView,
     panel::{MainAct, head_figures, ib, main_button, round, row, rows, sec},
     ui::{self, text_width},
 };
@@ -196,10 +196,7 @@ impl DetailsView {
                     .line_height(theme::fs(21.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(p.text)
-                    .child(l2(
-                        format!("{} torrents selected", s.n),
-                        format!("Выбрано раздач: {}", s.n),
-                    )),
+                    .child(Lf!("{n} torrents selected", "Выбрано раздач: {n}", n = s.n)),
             )
             .child(
                 div()
@@ -250,7 +247,7 @@ impl DetailsView {
                     .py(px(7.))
                     .text_size(theme::fs(12.))
                     .text_color(p.text_3)
-                    .child(l2(format!("and {more} more"), format!("и ещё {more}")))
+                    .child(Lf!("and {more} more", "и ещё {more}"))
                     .into_any_element(),
             );
         }
