@@ -109,7 +109,8 @@ items into the signed update file. -->
 
 - BoltTorrent can speak any language. A language is one file that anybody can translate and send: the window, the
   notifications, the Web UI and the installer all use it. Settings → General → “How to translate” tells how.
-- Portuguese (Brazil) is the first one. What is not translated yet is in English.
+- Portuguese (Brazil), Hungarian and Simplified Chinese are in it from the start. A word that sounds wrong to you
+  can be corrected the same way.
 - You can try a translation of your own without building anything: put the file into BoltTorrent's folder, choose it in
   the list of languages, and see the new words each time you save it.
 - A new BoltTorrent starts in the language of your system, if it speaks it well enough.

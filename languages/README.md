@@ -52,9 +52,11 @@ To correct a translation, change its lines and send it the same way. If you only
 
 * **`{n}`, `{name}`, `{size}` are values.** Keep them as they are, in any order: `{done} of {total} files` may
   become `{total} fájlból {done}`. A line “It may also use: {n}” names values the English text does without.
-* **Spaces at the beginning and the end** belong to the text: it is joined to another one there. Keep them.
+* **Spaces at the beginning and the end** belong to the text: it is joined to another one there. Keep them. Only Chinese
+  and Japanese may leave one out beside their own signs.
 * **Numbers, dates and units** are texts too. Translate `1.5` as your language writes one and a half (`1,5`), `1,000`
-  as it writes a thousand, `50%` as it writes fifty percent, and every number in the window follows.
+  as it writes a thousand, `50%` as it writes fifty percent, and every number in the window follows. `1, 2`, `1. 2` and
+  `1: 2` tell the same way how it writes a comma, a full stop and a colon between two things.
 * **Plurals** have a line for each form: `msgstr[0]`, `msgstr[1]` and so on, as many as the header promises.
 * **One English word, two meanings:** `Open` is a button in one place and a state in another. Such texts stand in the file
   once for each meaning, and the `msgctxt` line says which one it is.

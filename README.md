@@ -121,7 +121,7 @@ rearranged.
 
 **Window and keyboard**
 
-- English, Russian and [the languages people translated it into](languages/README.md), yours too if you like; tray icon, start with Windows, `.torrent` and magnet links opened by BoltTorrent
+- English, Russian, Portuguese (Brazil), Hungarian and Simplified Chinese, and [any language you translate it into](languages/README.md); tray icon, start with Windows, `.torrent` and magnet links opened by BoltTorrent
 - [Updates itself](#updates) with signed releases, or only tells you, or never checks: your choice
 - **At home on a Mac**: the menu bar with every command, ⌘ shortcuts, the window's own traffic lights,
   progress on the Dock icon, an icon with the speeds in the menu bar if you want one, opening at login,
