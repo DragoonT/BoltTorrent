@@ -2489,6 +2489,9 @@ impl State {
         if !self.previews.contains_key(&key) {
             let base = if let Some((name, ..)) = &real {
                 name.clone()
+            } else if let (true, Some(name)) = (link, crate::views::dialogs::links::name_in(&key)) {
+                // A magnet is what it says it is.
+                name
             } else if link {
                 "Wikipedia — article dump, December 2026".to_owned()
             } else {

@@ -49,16 +49,21 @@ pub fn name_in(link: &str) -> Option<String> {
         .split(['?', '&'])
         .find_map(|p| p.strip_prefix("dn="))
         .filter(|d| !d.is_empty())?;
-    let (bytes, mut out, mut i) = (dn.as_bytes(), Vec::new(), 0);
+    Some(unescaped(dn, true)).filter(|s| !s.is_empty())
+}
+
+/// A part of a link with its `%20` read, and its `+` too where that is a space (`plus`).
+fn unescaped(s: &str, plus: bool) -> String {
+    let (bytes, mut out, mut i) = (s.as_bytes(), Vec::new(), 0);
     while let Some(&b) = bytes.get(i) {
         let hex = (b == b'%')
-            .then(|| dn.get(i + 1..i + 3))
+            .then(|| s.get(i + 1..i + 3))
             .flatten()
             .and_then(|h| u8::from_str_radix(h, 16).ok());
         i += if hex.is_some() { 3 } else { 1 };
-        out.push(hex.unwrap_or(if b == b'+' { b' ' } else { b }));
+        out.push(hex.unwrap_or(if plus && b == b'+' { b' ' } else { b }));
     }
-    Some(String::from_utf8_lossy(&out).trim().to_owned()).filter(|s| !s.is_empty())
+    String::from_utf8_lossy(&out).trim().to_owned()
 }
 
 /// A link shortened for a line of text: the name of a magnet (`dn=`), else its start.
@@ -71,6 +76,27 @@ pub fn short(link: &str) -> String {
         format!("{head}…")
     } else {
         link.to_owned()
+    }
+}
+
+/// What to call a torrent whose files are not known yet: what the magnet says, or the file's name.
+pub fn name_of(source: &Source) -> String {
+    let key = source.key();
+    if let Source::Magnet(_) = source {
+        return name_in(key).unwrap_or_else(|| L("Magnet link", "Magnet-ссылка").to_owned());
+    }
+    let path = match source {
+        Source::Url(_) => key.split(['?', '#']).next().unwrap_or(key),
+        _ => key,
+    };
+    let name = path.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or(path);
+    let cut = name.len().saturating_sub(".torrent".len());
+    let ending = name.is_char_boundary(cut) && name[cut..].eq_ignore_ascii_case(".torrent");
+    let stem = if ending && cut > 0 { &name[..cut] } else { name };
+    match source {
+        _ if stem.is_empty() => short(key),
+        Source::Url(_) => unescaped(stem, false),
+        _ => stem.to_owned(),
     }
 }
 
@@ -783,6 +809,11 @@ mod tests {
             "Фильм 100%"
         );
         assert_eq!(name_in("magnet:?xt=urn:btih:aa"), None);
+        let name = |s: Source| name_of(&s);
+        assert_eq!(name(Source::Magnet("magnet:?dn=A+B".into())), "A B");
+        assert_eq!(name(Source::File("C:\\dl\\Фильм.TORRENT".into())), "Фильм");
+        assert_eq!(name(Source::Url("https://x.org/t/a%20b.torrent?key=1".into())), "a b");
+        assert_eq!(name(Source::Url("https://x.org/download.php?id=7".into())), "download.php");
         assert_eq!(short("https://x.org/a.torrent"), "https://x.org/a.torrent");
         assert!(short(&format!("https://x.org/{}", "a".repeat(80))).ends_with('…'));
     }

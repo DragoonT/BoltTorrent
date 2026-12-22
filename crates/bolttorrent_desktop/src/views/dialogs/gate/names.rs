@@ -3,8 +3,8 @@
 //! its files are looked for and made under these names from the first byte. Intake only: Air seeds
 //! the person's own files as they are called.
 //!
-//! The torrent's own folder is not in the tree: its name is the box «Имя папки» over it
-//! (`root.rs`), the only place for it.
+//! The torrent's own folder is the first line, with the path of nothing: what it is called is kept
+//! apart (`root.rs`), for it is no part of the torrent's paths.
 
 use std::{cell::Cell, collections::HashMap, rc::Rc, time::Duration};
 
@@ -18,7 +18,7 @@ use gpui_kit::{
     deferred, div, point, px,
 };
 
-use super::{GateView, Listed};
+use super::{GateView, files::Listed};
 use crate::{
     api::{Kind, Preview},
     format::count,
@@ -126,6 +126,11 @@ impl Names {
         self.editing.as_ref().map(|e| &e.input)
     }
 
+    /// The line of a file that is alone is on screen: its name is being changed, or was.
+    pub(super) fn shows_alone(&self) -> bool {
+        self.editing.is_some() || self.last.is_some()
+    }
+
     pub(super) fn menu_open(&self) -> bool {
         self.menu.is_some()
     }
@@ -165,6 +170,15 @@ impl GateView {
         self.listed = Rc::new(Listed::of(preview, names));
     }
 
+    /// The torrent's own name for a line that has another one: of a file, or of a folder (`file`
+    /// None).
+    fn own_name(&self, path: &[String], file: Option<u32>) -> Option<String> {
+        if path.is_empty() {
+            return self.own_changed();
+        }
+        self.names.own_name(path, file).map(str::to_owned)
+    }
+
     /// After a change of names: the tree is put together anew, the folders opened or closed by
     /// hand stay so.
     fn names_changed(&mut self, cx: &mut Context<Self>) {
@@ -185,6 +199,10 @@ impl GateView {
             })
             .collect();
         self.list_files(&preview);
+        if let Some(listed) = Rc::get_mut(&mut self.listed) {
+            listed.opened_as(&before);
+        }
+        self.find_again(cx);
         self.toggled = toggled
             .into_iter()
             .filter_map(|(file, depth)| {
@@ -196,9 +214,24 @@ impl GateView {
     }
 
     /// Turns the name of `path` into a box with it, the name before a file's ending selected.
-    fn start_name(&mut self, path: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
-        let name = path.last().cloned().unwrap_or_default();
+    pub(super) fn start_name(&mut self, path: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
+        let name = path.last().cloned().unwrap_or_else(|| self.own_folder());
         self.name_box(path, name, window, cx);
+    }
+
+    /// F2 with no line under the keys: the name of a torrent of one file.
+    pub(super) fn rename_alone(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.file_alone().is_some() {
+            let path = self.listed.files[0].path.clone();
+            self.start_name(path, window, cx);
+        }
+    }
+
+    /// The layout gives the download no folder of its own any more: nor a name to be put right.
+    pub(super) fn forget_root_box(&mut self) {
+        if self.own_default().is_none() {
+            self.names.editing.take_if(|e| e.path.is_empty());
+        }
     }
 
     fn name_box(
@@ -213,11 +246,15 @@ impl GateView {
         if open || self.busy || !self.can_rename() || !self.take_name(cx) {
             return;
         }
-        let folder = (self.listed.top.as_ref()).is_some_and(|top| top.at(&path).is_some());
-        if !folder && !self.listed.files.iter().any(|f| f.path == path) {
+        let there = |p: &[String]| (self.listed.top.as_ref()).is_some_and(|top| top.at(p).is_some());
+        let folder = path.is_empty() || there(&path);
+        if path.is_empty() && self.own_default().is_none()
+            || !folder && !self.listed.files.iter().any(|f| f.path == path)
+        {
             // The name just taken was of a folder over it: the line has another path now.
             return;
         }
+        self.unfold_to(&path);
         let stem = if folder { text.len() } else { stem_len(&text) };
         let input = cx.new(|cx| InputState::new(window, cx).default_value(text));
         let sub = cx.subscribe_in(&input, window, |this, _, ev: &InputEvent, window, cx| match ev {
@@ -257,32 +294,54 @@ impl GateView {
         cx.notify();
     }
 
+    /// Opens the folders over the line at `path`.
+    fn unfold_to(&mut self, path: &[String]) {
+        let listed = self.listed.clone();
+        let Some(top) = &listed.top else { return };
+        for depth in 0..path.len() {
+            let Some(dir) = (if depth == 0 { Some(top) } else { top.at(&path[..depth]) }) else {
+                return;
+            };
+            if !self.is_open(&dir.id, depth) && !self.toggled.remove(&dir.id) {
+                self.toggled.insert(dir.id.clone());
+            }
+        }
+    }
+
     /// Takes the name in the box, if one is open. False: it cannot be, the box stays and says why.
     pub(super) fn take_name(&mut self, cx: &mut Context<Self>) -> bool {
-        let Some(e) = &mut self.names.editing else {
+        let Some(e) = &self.names.editing else {
             return true;
         };
         let name = e.input.read(cx).value().to_string();
         let mut path = e.path.clone();
-        if path.last() == Some(&name) {
-            self.names.editing = None;
-            self.names.last = Some(path);
-            cx.notify();
-            return true;
-        }
-        if let Err(why) = self.names.files.rename(&path, &name) {
-            e.error = Some(engine_text(&format!("{why:#}")));
-            e.refused = name;
+        let root = path.is_empty();
+        let refused = if root {
+            self.take_root(&name).err().map(str::to_owned)
+        } else if path.last() == Some(&name) {
+            None
+        } else {
+            let renamed = self.names.files.rename(&path, &name);
+            renamed.err().map(|why| engine_text(&format!("{why:#}")))
+        };
+        if let Some(why) = refused {
+            if let Some(e) = &mut self.names.editing {
+                (e.error, e.refused) = (Some(why), name);
+            }
             self.names.show.set(true);
             cx.notify();
             return false;
         }
         self.names.editing = None;
+        let same = root || path.last() == Some(&name);
         if let Some(last) = path.last_mut() {
             *last = name;
         }
         self.names.last = Some(path);
-        self.names_changed(cx);
+        if !same {
+            self.names_changed(cx);
+        }
+        cx.notify();
         true
     }
 
@@ -328,6 +387,12 @@ impl GateView {
         if !self.can_rename() || !self.take_name(cx) {
             return;
         }
+        if path.is_empty() {
+            self.root_name = None;
+            self.names.last = Some(path);
+            self.back_to_line(window, cx);
+            return;
+        }
         let Some(own) = self.names.files.own_name(&path).map(str::to_owned) else {
             return;
         };
@@ -348,14 +413,21 @@ impl GateView {
     /// `--rename`: names given, for pictures. "a/b.mkv=c.mkv", several separated by "|"; "?"
     /// before the name leaves it in its box, "!" tries to take it from there.
     pub(super) fn names_for_pictures(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.preview.is_none() || self.model.read(cx).gate_names.is_none() {
+        let m = self.model.read(cx);
+        if self.preview.is_none() || m.gate_names.is_none() && m.gate_folder_name.is_none() {
             return;
         }
-        let given = self.model.update(cx, |m, _| m.gate_names.take()).unwrap_or_default();
-        for (at, name) in given.split('|').filter_map(|one| one.split_once('=')) {
-            let path: Vec<String> = at.split('/').map(str::to_owned).collect();
+        let (given, folder) =
+            self.model.update(cx, |m, _| (m.gate_names.take(), m.gate_folder_name.take()));
+        // `--folder-name`: its own folder's, the line without a path.
+        let folder = folder.map(|name| (String::new(), name));
+        let given = given.unwrap_or_default();
+        let given = given.split('|').filter_map(|one| one.split_once('='));
+        let given = given.map(|(at, name)| (at.to_owned(), name.to_owned()));
+        for (at, name) in folder.into_iter().chain(given) {
+            let path: Vec<String> = at.split('/').filter(|p| !p.is_empty()).map(str::to_owned).collect();
             let typed = name.strip_prefix(['?', '!']);
-            self.name_box(path, typed.unwrap_or(name).to_owned(), window, cx);
+            self.name_box(path, typed.unwrap_or(&name).to_owned(), window, cx);
             if !name.starts_with('?') {
                 self.take_name(cx);
             }
@@ -442,12 +514,14 @@ impl GateView {
         }
     }
 
-    /// The pencil after a name and, after one that is not the torrent's own, the way back to it.
-    /// `file`: the file's index, None for a folder.
+    /// The pencil after a name, under the pointer over its line (`group`), and, after one that is
+    /// not the torrent's own, the way back to it. `file`: the file's index, None for a folder. With
+    /// the keys it is F2 on the line: the pencil is no stop of its own.
     pub(super) fn name_buttons(
         &self,
         path: &[String],
         file: Option<u32>,
+        group: &SharedString,
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
@@ -455,8 +529,12 @@ impl GateView {
             return Vec::new();
         }
         // By the file, or by the folder's path: the line keeps its buttons when others change.
-        let key = file.map_or_else(|| path.join("/"), |index| index.to_string());
-        let name = path.last().map(String::as_str).unwrap_or_default();
+        let key = match file {
+            Some(index) => index.to_string(),
+            None if path.is_empty() => "root".to_owned(),
+            None => path.join("/"),
+        };
+        let name = path.last().cloned().unwrap_or_else(|| self.own_folder());
         let (at, back_to) = (path.to_vec(), path.to_vec());
         let pencil: SharedString = format!("g-ren-{key}").into();
         let words = match (lang(), file.is_none()) {
@@ -468,6 +546,9 @@ impl GateView {
         let mut buttons = vec![
             ui::icon_button(pencil.clone(), glyph::RENAME, true, &words, p)
                 .debug_selector(move || pencil.to_string())
+                .tab_stop(false)
+                .opacity(0.)
+                .group_hover(group.clone(), |s| s.opacity(1.))
                 .flex_shrink_0()
                 .text_color(p.text_3)
                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -477,7 +558,7 @@ impl GateView {
                 }))
                 .into_any_element(),
         ];
-        if let Some(own) = self.names.own_name(path, file) {
+        if let Some(own) = self.own_name(path, file) {
             let id: SharedString = format!("g-back-{key}").into();
             buttons.push(
                 dialogs::icon_button(
@@ -491,7 +572,7 @@ impl GateView {
                     p,
                 )
                 .debug_selector(move || id.to_string())
-                .tooltip(tip(back_words(own)))
+                .tooltip(tip(back_words(&own)))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     cx.stop_propagation();
                     this.put_back(back_to.clone(), window, cx);
@@ -568,10 +649,14 @@ impl GateView {
                 },
             )),
         );
-        if let Some(own) = self.names.files.own_name(&menu.path) {
+        let own = match menu.path.as_slice() {
+            [] => self.own_changed(),
+            path => self.names.files.own_name(path).map(str::to_owned),
+        };
+        if let Some(own) = own {
             let path = menu.path.clone();
             card = card.child(
-                item("g-menu-back", &back_words(&shortened(own))).on_click(
+                item("g-menu-back", &back_words(&shortened(&own))).on_click(
                     cx.listener(move |this, _, window, cx| {
                         this.names.menu = None;
                         this.put_back(path.clone(), window, cx);
@@ -626,15 +711,14 @@ impl GateView {
     // ---- files that are there already ---------------------------------------------------------
 
     /// Asks which of the files lie in the folder they go to already, when that folder or a name
-    /// is another one than before. A folder's name being typed is waited for.
+    /// is another one than before.
     pub(super) fn look_there(&mut self, cx: &mut Context<Self>) {
         // On its way out the dialog stays as it was.
         if self.model.read(cx).gate.is_none() {
             return;
         }
         let wanted = self.can_rename() && !self.loading && !self.folder.is_empty();
-        let want = (wanted && self.root_problem(cx).is_none())
-            .then(|| (self.goes_to(cx).display().to_string(), self.names.rev));
+        let want = wanted.then(|| (self.goes_to().display().to_string(), self.names.rev));
         if want == self.names.asked {
             return;
         }
@@ -746,9 +830,9 @@ impl GateView {
     }
 
     /// The folder the files go to: the one chosen, or the torrent's own in it.
-    pub(super) fn goes_to(&self, cx: &App) -> std::path::PathBuf {
+    pub(super) fn goes_to(&self) -> std::path::PathBuf {
         let base = std::path::PathBuf::from(&self.folder);
-        match self.folder_name(cx).or_else(|| self.own_default()) {
+        match self.folder_name().or_else(|| self.own_default()) {
             Some(name) => base.join(name),
             None => base,
         }

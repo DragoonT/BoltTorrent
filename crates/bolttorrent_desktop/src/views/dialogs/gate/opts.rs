@@ -5,16 +5,16 @@
 use std::{collections::BTreeSet, rc::Rc};
 
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _,
+    AnyElement, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 
-use super::GateView;
+use super::{GateView, ratio_choices, ratio_label};
 use crate::{
-    api::{AddOptions, AddingSettings, Category, ContentLayout, Preview, StopCondition},
+    api::{AddOptions, AddingSettings, Category, ContentLayout, Preview, Source, StopCondition},
     i18n::L,
-    theme::{self, Palette},
-    views::dialogs::{check, select, tip},
+    theme::{self, Palette, glyph},
+    views::dialogs::{Btn, Size, btn, check, select, tip},
 };
 
 /// What the dialog will ask for; starts from the settings for each new torrent.
@@ -149,9 +149,9 @@ pub fn stop_label(s: StopCondition) -> &'static str {
 }
 
 impl GateView {
-    /// The second line of `.g-opts`: layout and stop condition, then automatic management,
-    /// first in the queue and skipping the check.
-    pub(super) fn render_more(
+    /// The options under «Ещё параметры»: what is chosen from a list in two columns (one, with
+    /// bigger text), then what is ticked, then what the torrent is.
+    pub(super) fn render_opts(
         &self,
         categories: &[Category],
         p: &Palette,
@@ -159,16 +159,78 @@ impl GateView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let c = &self.adding;
-        let labelled = |label: &'static str, el: AnyElement| {
+        let column = theme::fs(13.) * (278. / 13.);
+        let choice = |label: &'static str, el: AnyElement| {
             div()
-                .flex_shrink_0()
+                .flex_grow(1.)
+                .flex_basis(column)
                 .flex()
                 .items_center()
+                .justify_between()
                 .gap(px(8.))
                 .text_color(p.text_2)
                 .child(div().flex_shrink_0().child(label))
                 .child(el)
         };
+        let category = (!categories.is_empty()).then(|| {
+            let mut choices = vec![L("None", "Без категории").to_owned()];
+            choices.extend(categories.iter().map(|c| c.name.clone()));
+            let chosen = categories.iter().position(|c| c.name == self.category);
+            let cats = categories.to_vec();
+            select(
+                "g-cat",
+                &choices,
+                chosen.map_or(0, |i| i + 1),
+                30.,
+                p,
+                window,
+                cx,
+                |this: &mut Self| &mut this.menus,
+                Rc::new(move |this: &mut Self, i, _, cx| {
+                    this.cat_by_hand = true;
+                    this.category = match i {
+                        0 => String::new(),
+                        i => cats.get(i - 1).map(|c| c.name.clone()).unwrap_or_default(),
+                    };
+                    if !this.by_hand {
+                        let auto = this.adding.auto_tmm;
+                        let dir = this.model.read(cx).add_folder(auto);
+                        this.folder = folder_of(auto, &cats, &this.category, &dir);
+                        this.look_at_folder(cx);
+                    }
+                    cx.notify();
+                }),
+                self.menus.open == Some("g-cat"),
+            )
+        });
+        let ratios = ratio_choices(self.ratio);
+        let labels: Vec<String> = ratios.iter().map(|r| ratio_label(*r)).collect();
+        let ratio = select(
+            "g-ratio",
+            &labels,
+            ratios.iter().position(|r| *r == self.ratio).unwrap_or(0),
+            30.,
+            p,
+            window,
+            cx,
+            |this: &mut Self| &mut this.menus,
+            Rc::new(move |this: &mut Self, i, _, cx| {
+                if let Some(r) = ratios.get(i) {
+                    this.ratio = *r;
+                }
+                cx.notify();
+            }),
+            self.menus.open == Some("g-ratio"),
+        );
+        let start = check("g-start-now", self.start_now, false, L("Start now", "Начать сразу"), p)
+            .tooltip(tip(L(
+                "In queue order. Unticked, it is added on pause.",
+                "В порядке очереди. Без галочки торрент добавится на паузе.",
+            )))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.start_now = !this.start_now;
+                cx.notify();
+            }));
         let layouts: Vec<String> = LAYOUTS
             .iter()
             .map(|l| layout_label(*l).to_owned())
@@ -184,6 +246,7 @@ impl GateView {
             |this: &mut Self| &mut this.menus,
             Rc::new(|this: &mut Self, i, _, cx| {
                 this.adding.layout = LAYOUTS[i];
+                this.forget_root_box();
                 cx.notify();
             }),
             self.menus.open == Some("g-layout"),
@@ -252,26 +315,61 @@ impl GateView {
             cx.notify();
         }));
         div()
+            .mt(px(12.))
             .flex()
-            .flex_wrap()
-            .items_center()
+            .flex_col()
             .gap(px(12.))
-            .gap_y(px(8.))
-            .mt(px(8.))
             .text_size(theme::fs(13.))
-            .child(labelled(L("Layout", "Раскладка"), layout))
-            .child(labelled(L("Stop when", "Остановить, когда"), stop))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_x(px(32.))
+                    .gap_y(px(8.))
+                    .children(category.map(|el| choice(L("Category", "Категория"), el)))
+                    .child(choice(L("Seed up to", "Раздавать до"), ratio))
+                    .child(choice(L("Layout", "Раскладка"), layout))
+                    .child(choice(L("Stop when", "Остановить, когда"), stop)),
+            )
             .child(
                 div()
                     .id("g-checks")
                     .flex()
                     .flex_wrap()
-                    .gap(px(14.))
-                    .child(auto)
+                    .gap_x(px(20.))
+                    .gap_y(px(8.))
+                    .child(start)
                     .child(top)
+                    .child(auto)
                     .child(skip),
             )
+            .children(self.about_torrent(p, cx))
             .into_any_element()
+    }
+
+    /// The rarest of all, last: which kind of torrent it is (BEP 52, its hashes under the pointer)
+    /// and, for one that came by a link, its .torrent file.
+    fn about_torrent(&self, p: &Palette, cx: &mut Context<Self>) -> Option<Div> {
+        let pv = self.preview.as_ref()?;
+        let format = pv.info_hash_v2.as_ref().map(|v2| {
+            let (words, hashes) = if v2.starts_with(&pv.info_hash) {
+                (L("Format: v2", "Формат: v2"), format!("v2 {v2}"))
+            } else {
+                (
+                    L("Format: v1 and v2 (hybrid)", "Формат: v1 и v2 (гибрид)"),
+                    format!("v1 {}\nv2 {v2}", pv.info_hash),
+                )
+            };
+            div().id("g-bep52").text_color(p.text_3).child(words).tooltip(tip(hashes))
+        });
+        let save = (!matches!(self.source, Some(Source::File(_)))).then(|| {
+            let words = L("Save .torrent…", "Сохранить .torrent…");
+            btn("g-save", Btn::Ghost, Size::Sm, Some(glyph::SAVE), words, false, p)
+                .on_click(cx.listener(|this, _, _, cx| this.save_torrent(cx)))
+        });
+        (format.is_some() || save.is_some()).then(|| {
+            div().w_full().flex().items_center().gap(px(14.)).children(save).children(format)
+        })
     }
 }
 

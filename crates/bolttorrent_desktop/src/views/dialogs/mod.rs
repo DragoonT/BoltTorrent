@@ -526,6 +526,9 @@ fn dialog_with<V: 'static>(
                         .line_height(theme::fs(28.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(p.text)
+                        // A torrent's name, where that is the title, may take two lines.
+                        .line_clamp(2)
+                        .text_ellipsis()
                         .child(f.title),
                 )
                 .when_some(f.sub, |this, sub| {

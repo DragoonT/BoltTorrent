@@ -77,7 +77,7 @@ fn a_magnet_can_use_a_folder_once_without_remembering_it(cx: &mut TestAppContext
         m.snap.as_ref().is_some_and(|s| {
             s.torrents
                 .iter()
-                .any(|t| t.name.starts_with("Wikipedia") && t.folder.starts_with(&folder))
+                .any(|t| t.name == "Torrent 7" && t.folder.starts_with(&folder))
         })
     });
     assert!(w.read(|m| m.prefs.last_download.is_none()));
@@ -99,7 +99,7 @@ fn the_add_dialogs_share_the_last_manual_destination(cx: &mut TestAppContext) {
             cx,
         );
     });
-    w.tick_until("the file preview", |w| w.drawn("g-folder"));
+    w.tick_until("the file preview", |w| w.drawn("g-dir-root"));
     w.click_at("g-folder");
     w.click_at("fm-pick");
     w.cx.simulate_path_prompt_response(|_| Some(vec![picked.clone()]));
@@ -124,7 +124,7 @@ fn the_add_dialogs_share_the_last_manual_destination(cx: &mut TestAppContext) {
             && m.snap.as_ref().is_some_and(|s| {
                 s.torrents
                     .iter()
-                    .any(|t| t.name.starts_with("Wikipedia") && t.folder.starts_with(&folder))
+                    .any(|t| t.name == "Torrent 9" && t.folder.starts_with(&folder))
             })
     });
 }
@@ -312,8 +312,9 @@ fn series_torrent(dir: &std::path::Path) -> String {
 
 const SERIES: &str = "Сериал - ТВ3";
 
-/// «Имя папки» (issue #14), in both looks: filled with the torrent's name, a name Windows
-/// refuses said under it with «Скачать» held back, and the name typed is the download's folder.
+/// The download's own folder (issue #14), in both looks: the first line of the files, with the
+/// torrent's name; one Windows refuses is said under it with «Скачать» held back, and the name typed
+/// is the download's folder.
 #[gpui_kit::test]
 fn the_folder_name_of_a_download_is_asked_and_checked(cx: &mut TestAppContext) {
     let dir = std::env::temp_dir().join(format!("bolt-root-{}", std::process::id()));
@@ -322,22 +323,33 @@ fn the_folder_name_of_a_download_is_asked_and_checked(cx: &mut TestAppContext) {
         let mut w = open(cx, look);
         let source = Source::File(file.clone());
         w.update_model(|m, cx| m.receive_as(Kind::Intake, vec![source], cx));
-        w.tick_until("the file preview", |w| w.drawn("g-root"));
-        let name = w.find(&[SERIES]);
-        assert_eq!(name.value(&mut w.cx), SERIES, "{look:?}");
-        assert!(!w.drawn("g-root-err"), "{look:?}");
+        w.tick_until("the file preview", |w| w.drawn("g-dir-root"));
+        w.click_at("g-ren-root");
+        assert_eq!(w.typed_name(), SERIES, "{look:?}");
         // A name Windows keeps for a device: said, and nothing is added.
-        w.click(&name);
         w.keys("ctrl-a");
         w.type_text("CON");
-        assert!(w.drawn("g-root-err"), "{look:?}");
+        w.keys("enter");
+        assert!(w.drawn("g-name-err"), "{look:?}");
         w.click_at("g-start");
         assert!(w.read(|m| m.gate.is_some()), "{look:?}: «Download» waits for a good name");
-        // Another name: the download's folder is called so.
-        w.click(&name);
-        w.keys("ctrl-a");
-        w.type_text("Мой сериал");
-        assert!(!w.drawn("g-root-err"), "{look:?}");
+        // Another name: the download's folder is called so. The arrow gives back its own.
+        for (name, back) in [("Не то", true), ("Мой сериал", false)] {
+            if !w.drawn("g-name-box") {
+                w.click_at("g-ren-root");
+            }
+            w.click_at("g-name-box");
+            w.keys("ctrl-a");
+            w.type_text(name);
+            w.keys("enter");
+            w.frames(2);
+            assert!(!w.drawn("g-name-err") && w.drawn("g-back-root"), "{look:?}");
+            if back {
+                w.click_at("g-back-root");
+                w.frames(2);
+                assert!(!w.drawn("g-back-root"), "{look:?}");
+            }
+        }
         w.click_at("g-start");
         w.wait(|m| m.gate.is_none());
         w.wait(|m| {

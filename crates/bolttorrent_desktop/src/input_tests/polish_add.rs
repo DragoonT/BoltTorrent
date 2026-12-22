@@ -161,7 +161,7 @@ fn the_last_folders_are_offered(cx: &mut TestAppContext) {
     // The demo's own: two on E:, one on D:, and one on a stick that is not plugged in.
     let before = recent(&mut w);
     assert_eq!(before.len(), 4);
-    w.add_dialog(Kind::Intake, dir.torrent("One", &[("a.bin", 5)]), "g-file-0");
+    w.add_dialog(Kind::Intake, dir.torrent("One", &[("a.bin", 5)]), "g-ren-0");
     w.click_at("g-folder");
     for folder in &before {
         assert!(w.here(&format!("fm-{folder}")), "{folder}");
@@ -183,7 +183,7 @@ fn the_last_folders_are_offered(cx: &mut TestAppContext) {
     assert_eq!((&now[0], &now[1]), (&before[1], &before[0]));
 
     // With the keys, and a category's folder: it is filed there.
-    w.add_dialog(Kind::Intake, dir.torrent("Two", &[("b.bin", 5)]), "g-file-0");
+    w.add_dialog(Kind::Intake, dir.torrent("Two", &[("b.bin", 5)]), "g-ren-0");
     w.click_at("g-folder");
     w.click_on("fm-D:\\Downloads\\Linux");
     w.click_at("g-start");
@@ -193,7 +193,7 @@ fn the_last_folders_are_offered(cx: &mut TestAppContext) {
     assert_eq!(category.as_deref(), Some("Linux"));
     assert_eq!(recent(&mut w), now, "a category's is no folder chosen by hand");
 
-    w.add_dialog(Kind::Intake, dir.torrent("Three", &[("c.bin", 5)]), "g-file-0");
+    w.add_dialog(Kind::Intake, dir.torrent("Three", &[("c.bin", 5)]), "g-ren-0");
     w.click_at("g-folder");
     w.click_at("fm-clear");
     assert!(recent(&mut w).is_empty());
@@ -203,4 +203,36 @@ fn the_last_folders_are_offered(cx: &mut TestAppContext) {
     w.click_at("g-folder");
     w.click_at("fm-remember");
     assert!(recent(&mut w).is_empty() && w.read(|m| !m.prefs.remembers_download_folder()));
+}
+
+/// A series: the seasons are closed and ticked one by one; what is found shows wherever it lies,
+/// and «Все» and «Ничего» are then for what is found.
+#[gpui_kit::test]
+fn seasons_are_ticked_and_episodes_found(cx: &mut TestAppContext) {
+    let dir = Temp::new("series");
+    let names: Vec<String> =
+        (1..4).flat_map(|s| (1..9).map(move |e| format!("Season {s}/Show.S0{s}E0{e}.mkv"))).collect();
+    let files: Vec<(&str, u64)> = names.iter().map(|n| (n.as_str(), 5)).collect();
+    let mut w = open(cx, Look::Classic);
+    w.add_dialog(Kind::Intake, dir.torrent("Show", &files), "g-dir-Season 1");
+    assert!(!w.here("g-file-0"), "closed");
+    w.click_on("g-dir-Season 1");
+    w.click_at("g-find");
+    w.type_text("e03");
+    assert!(w.here("g-file-2") && w.here("g-file-10") && !w.here("g-file-3"));
+    w.click_at("g-none");
+    let mask = w.find(&["part of a name, *.mkv or /regex/", "часть имени, *.mkv или /regex/"]);
+    w.click(&mask);
+    w.type_text("+");
+    w.frames(2);
+    assert!(w.drawn("g-found-none"));
+    w.click_at("g-find");
+    w.frames(2);
+    assert!(w.here("g-dir-Season 3") && !w.here("g-file-2"), "closed again");
+    w.click_at("g-start");
+    w.wait(|m| m.gate.is_none());
+    let hash = w.read(|m| m.selected.get(Kind::Intake).clone()).expect("the added one");
+    let files = futures::executor::block_on(w.read(|m| m.backend()).files(&hash)).unwrap();
+    let taken = files.iter().filter(|f| f.included).count();
+    assert_eq!(taken, 14, "two seasons without their third episodes");
 }

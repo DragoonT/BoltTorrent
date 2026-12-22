@@ -171,6 +171,12 @@ items into the signed update file. -->
 - The add dialog says how much space is missing before the download starts, counting only the ticked files. It also
   says when the drive is not connected, when the folder cannot be written to, and when a category chose the folder.
 - “Remember folder” moved into that menu. When it is off, no folder is kept, the recent ones included.
+- The add dialog is calmer. The torrent's name and size are at the top, then the folder, one line with the other
+  options, and the files. The download's own folder is now the first line of the files and is renamed there like the
+  rest. The pencil shows under the pointer; F2 does the same from the keyboard.
+- When a torrent has many files, its folders start closed, so a season is ticked with one click. The magnifier above
+  the files (Ctrl+F) finds them as you type, by a part of the name, *.mkv or /regex/, and “Only these” ticks what it
+  found.
 
 ### Fixed
 
@@ -204,6 +210,7 @@ items into the signed update file. -->
   Tab.
 - When the files of a link are not found, the add dialog says why in your language, keeps the folder you chose, and
   lets you edit the link or pick another file.
+- A long file name in the add dialog takes one line and keeps its end, so the episode number stays in sight.
 
 ## 2.6.0 — 2026-12-22
 

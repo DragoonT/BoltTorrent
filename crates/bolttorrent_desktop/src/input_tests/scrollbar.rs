@@ -246,9 +246,15 @@ fn scroll_thumb_of_the_other_long_lists_is_dragged(cx: &mut TestAppContext) {
     });
     w.tick_until("the files are listed", |w| {
         w.frames(1);
-        w.drawn("g-file-0")
+        w.drawn("g-dir-Archive")
     });
-    // The first line: in this low window the next ones lie behind the buttons.
+    // All of them at once: the folders of so many start closed.
+    w.keys("ctrl-f");
+    w.type_text("Chapter");
+    w.frames(2);
+    // The dialog stood elsewhere before them.
+    thumb::forget();
+    w.frames(1);
     let at = first(&mut w, "g-dir-Archive");
     the_thumb_works(&mut w, at, "the add dialog's files");
 
