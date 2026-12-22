@@ -577,6 +577,14 @@ qBittorrent подключаются к нему как к qBittorrent 5.3.1; е
 HTTP 409, и ничего не удаляется. В `torrents/files` у удалённого файла стоит `bolttorrent_deleted: true`;
 `torrents/filePrio` с приоритетом выше 0 скачивает его снова.
 
+`POST torrents/recheckFiles` с `hash` и `id` (как в `torrents/filePrio`) проверяет эти файлы и никакие другие: читаются
+только куски, в которых они лежат, раньше фоновых проверок. Раздача на паузе остаётся на паузе. В `torrents/files` у
+такого файла есть `bolttorrent_check` (`waiting` или `checking`), а потом `bolttorrent_checked`: `result` (`whole`,
+`longer`, `unsure`, `damaged`, `partial`, `missing` или `unreadable`), сколько байт целы (`good`), сколько лишних после
+конца (`extra`), а для тех, что подтвердить нельзя (`unsure`), соседние файлы, от которых это зависит (`hangs_on`).
+С `cutExtra=true` целый файл, который длиннее нужного, теряет лишние байты; без него на диске ничего не меняется.
+`POST torrents/stopRecheckFiles` с `hash` останавливает проверку.
+
 `app/exportSettings` отдаёт файл из «Настройки → Общие → Экспорт настроек», без паролей. В `parts` через
 запятую перечисляются `settings`, `categories`, `tags`, `rss`, `schedule`, `webui`, `remotes` и `torrents`;
 без него — всё, кроме торрентов. `POST app/importSettings` принимает такой файл как multipart-форму (до 64

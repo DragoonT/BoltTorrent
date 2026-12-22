@@ -184,6 +184,8 @@ const POST_ONLY: &[&str] = &[
     "torrents/bottomPrio",
     "torrents/filePrio",
     "torrents/deleteFiles",
+    "torrents/recheckFiles",
+    "torrents/stopRecheckFiles",
     "torrents/setDownloadLimit",
     "torrents/setShareLimits",
     "torrents/setUploadLimit",

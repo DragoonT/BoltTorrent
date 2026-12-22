@@ -2330,6 +2330,78 @@ async fn delete_files_of_a_torrent_that_seeds() {
     t.state.engine.shutdown().await;
 }
 
+/// A check of chosen files over the Web API (issue #42): the answers of its neighbours for a wrong
+/// hash or number, what `files` says after it, and that nothing is cut unless that was asked for.
+#[tokio::test(flavor = "multi_thread")]
+async fn recheck_files_reads_only_the_ones_named() {
+    let mut t = start_engine(|_| {}, true).await;
+    t.login().await;
+    let files: Vec<(&str, Vec<u8>)> = [("a.bin", 5000u32), ("b.bin", 40_000), ("c.bin", 9000)]
+        .into_iter()
+        .map(|(name, len)| (name, (0..len).map(|i| (i * 7 % 251) as u8).collect()))
+        .collect();
+    let (torrent, hash) = make_folder_torrent("Pack", &files);
+    let folder = t.dir.path().join("downloads").join("Pack");
+    std::fs::create_dir_all(&folder).unwrap();
+    for (name, data) in &files {
+        std::fs::write(folder.join(name), data).unwrap();
+    }
+    let (status, body) = t.add_files(&[("a.torrent", torrent)], &[]).await;
+    assert_eq!(status, 200, "{body}");
+    until("it seeds", || {
+        t.state.engine.snapshot().torrents.iter().any(|r| {
+            r.info_hash == hash && r.finished && r.state == bolttorrent_core::SeedState::Seeding
+        })
+    })
+    .await;
+    assert_eq!(t.post("torrents/stop", &[("hashes", &hash)]).await.0, 200);
+
+    let (web, hash) = (&t, hash.as_str());
+    let ask = |id: &'static str, more: &'static [(&'static str, &'static str)]| async move {
+        let mut form = vec![("hash", hash), ("id", id)];
+        form.extend(more);
+        web.post("torrents/recheckFiles", &form).await
+    };
+    assert_eq!(ask("x", &[]).await.0, 400);
+    assert_eq!(ask("0|7", &[]).await.0, 409);
+    assert_eq!(t.post("torrents/recheckFiles", &[("hash", hash)]).await.0, 400);
+    let nobody = "0".repeat(40);
+    let unknown = [("hash", nobody.as_str()), ("id", "0")];
+    assert_eq!(t.post("torrents/recheckFiles", &unknown).await.0, 404);
+    assert_eq!(t.get(&format!("torrents/recheckFiles?hash={hash}&id=1")).await.0, 405);
+    assert_eq!(t.post("torrents/stopRecheckFiles", &[("hash", hash)]).await.0, 200);
+
+    // The last file is longer than the torrent says.
+    let long = [&files[2].1[..], &[9; 300]].concat();
+    std::fs::write(folder.join("c.bin"), &long).unwrap();
+    let list = async || web.json(&format!("torrents/files?hash={hash}")).await;
+    for (more, result, extra) in [
+        (&[][..], "longer", 300),
+        (&[("cutExtra", "false")][..], "longer", 300),
+        (&[("cutExtra", "true")][..], "whole", 0),
+    ] {
+        let (status, body) = ask("1|2", more).await;
+        assert_eq!(status, 200, "{body}");
+        let mut listed = list().await;
+        for _ in 0..500 {
+            if listed[2]["bolttorrent_checked"]["result"] == result {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            listed = list().await;
+        }
+        let checked = &listed[2]["bolttorrent_checked"];
+        assert_eq!((&checked["result"], &checked["extra"]), (&result.into(), &extra.into()));
+        assert_eq!(checked["good"], 9000);
+        assert_eq!(listed[1]["bolttorrent_checked"]["result"], "whole");
+        assert!(listed[0]["bolttorrent_checked"].is_null(), "nobody asked");
+        assert!(listed[2]["bolttorrent_check"].is_null());
+        let there = std::fs::read(folder.join("c.bin")).unwrap();
+        assert!(there == if extra > 0 { &long[..] } else { &files[2].1[..] });
+    }
+    t.state.engine.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_port_or_certificate_that_does_not_work_is_refused() {
     let mut t = start(|_| {}).await;
