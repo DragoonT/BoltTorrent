@@ -713,7 +713,7 @@ impl DetailsView {
         self.tracker_rows = None;
         self.clear_trackers_box = true;
         self.own_open = Default::default();
-        self.edit = Default::default();
+        self.edit.begin();
         self.skip_blur = false;
         self.minutes = None;
         self.received = None;

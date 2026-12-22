@@ -144,7 +144,16 @@ pub(super) struct Edit {
     limits: Option<Limits>,
     /// What was saved last: its tick stands for a moment.
     saved: Option<Field>,
-    ticks: usize,
+    /// How many changes were sent.
+    turn: usize,
+}
+
+impl Edit {
+    /// For another torrent; a change of the last one that is still on its way is not taken for
+    /// one of the new.
+    pub(super) fn begin(&mut self) {
+        *self = Self { turn: self.turn + 1, ..Self::default() };
+    }
 }
 
 fn meta_of(t: &Torrent) -> Meta {
@@ -370,27 +379,31 @@ impl DetailsView {
         cx: &mut Context<Self>,
     ) {
         let hash = t.info_hash.clone();
+        self.edit.turn += 1;
+        let turn = self.edit.turn;
         cx.notify();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let done = task.await.is_some();
-            let turn = this.update(cx, |this, cx| {
-                if this.hash.as_deref() != Some(hash.as_str()) {
-                    return None;
+            let ours = this.update(cx, |this, cx| {
+                let ours = this.hash.as_deref() == Some(hash.as_str());
+                if ours {
+                    this.edit.saved = done.then_some(f);
+                    if !done {
+                        (this.edit.meta, this.edit.limits) = (None, None);
+                    }
+                    cx.notify();
                 }
-                cx.notify();
-                if !done {
-                    (this.edit.meta, this.edit.limits) = (None, None);
-                    return None;
-                }
-                this.edit.saved = Some(f);
-                this.edit.ticks += 1;
-                Some(this.edit.ticks)
+                ours && done
             });
-            let Ok(Some(turn)) = turn else { return };
+            if !ours.unwrap_or(false) {
+                return;
+            }
             cx.background_executor().timer(Duration::from_millis(1500)).await;
             let _ = this.update(cx, |this, cx| {
-                if this.edit.ticks == turn {
+                if this.edit.turn == turn {
                     this.edit.saved = None;
+                    // The list has it by now, in the engine's own words if they differ.
+                    (this.edit.meta, this.edit.limits) = (None, None);
                     cx.notify();
                 }
             });
