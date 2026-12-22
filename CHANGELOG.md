@@ -19,10 +19,14 @@ items into the signed update file. -->
 
 ### Easier
 
+- The mini window can pause and resume everything and open the main window.
+
 ### Fixed
 
 - When another torrent uses the same files, “Delete with files” now says so and keeps them. It used to ask for a
   different folder.
+- The mini window shows uploads too. With one list it counts both networks; it used to say that nothing was
+  going on while files were being sent.
 
 ## 2.6.0
 

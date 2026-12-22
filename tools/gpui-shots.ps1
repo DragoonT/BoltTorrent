@@ -224,6 +224,9 @@ $views = [ordered]@{
     "mini"           = "mode=intake&open=mini"
     "mini-air"       = "open=mini"
     "mini-light"     = "mode=intake&open=mini&theme=light"
+    # Only uploads run, and both kinds together: one list, one mini window.
+    "mini-uploads"   = "scenario=few&open=mini"
+    "mini-plain"     = "scenario=plain&open=mini"
     # Tablo's details panel (round 8): the journal tab, light and dark, a single-file torrent.
     "air-journal"         = "open=details&pick=blender&tab=6"
     "air-journal-light"   = "open=details&pick=blender&tab=6&theme=light"
