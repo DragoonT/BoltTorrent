@@ -156,6 +156,7 @@ fn open_with(
         scenario,
         reach_none: false,
         theme: ThemePref::Dark,
+        ..Default::default()
     });
     open_on(cx, look, Arc::new(backend), prefs, start)
 }

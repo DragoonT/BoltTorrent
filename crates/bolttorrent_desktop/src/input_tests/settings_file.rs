@@ -10,6 +10,7 @@ fn demo() -> Arc<DemoBackend> {
         scenario: Scenario::Normal,
         reach_none: false,
         theme: ThemePref::Dark,
+        ..Default::default()
     }))
 }
 

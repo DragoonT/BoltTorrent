@@ -435,6 +435,12 @@ pub trait Backend: Send + Sync + 'static {
     /// Starts the installer of the downloaded version; the window then quits. `minimized`: where
     /// BoltTorrent comes back.
     fn install_update(&self, minimized: bool) -> Call<()>;
+    /// The file of a picture of the news (`VersionNews`): downloaded once, checked and kept. An error
+    /// is no matter for a message: the page is drawn without it.
+    fn update_picture(&self, p: &Picture) -> Call<PathBuf>;
+    /// A Mac (`UpdatePlace::Image`): BoltTorrent copies itself into Applications and starts from
+    /// there once this window has quit, which it does after an Ok, as with `install_update`.
+    fn move_to_applications(&self) -> Call<()>;
     /// A restart would cut something off: a file sent to a player, a move of files.
     fn busy(&self) -> bool {
         false

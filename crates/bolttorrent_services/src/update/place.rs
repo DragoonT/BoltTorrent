@@ -4,6 +4,8 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
+use super::UpdatePlace;
+
 /// `bolttorrent_setup::state::UNINSTALL_KEY`: the Settings > Apps entry.
 const UNINSTALL_KEY: &str = "Microsoft\\Windows\\CurrentVersion\\Uninstall\\BoltTorrent";
 /// `bolttorrent_setup::state::RECORD`: what the installer leaves beside the app.
@@ -16,6 +18,16 @@ pub enum Place {
     Installed { sandbox: Option<PathBuf> },
     /// A portable copy or a build: never changed by itself.
     Loose,
+}
+
+impl Place {
+    /// As the window knows it.
+    pub fn shown(&self) -> UpdatePlace {
+        match self {
+            Place::Installed { .. } => UpdatePlace::Installed,
+            Place::Loose => UpdatePlace::Portable,
+        }
+    }
 }
 
 #[derive(Deserialize)]

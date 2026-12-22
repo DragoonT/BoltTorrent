@@ -194,6 +194,7 @@ impl Glass {
             scenario: args.scenario,
             reach_none: args.reach_none,
             theme: ThemePref::Dark,
+            update: args.update,
         });
         let prefs = Prefs {
             lang,

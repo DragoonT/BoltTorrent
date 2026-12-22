@@ -8,7 +8,7 @@ use gpui_kit::TestAppContext;
 use super::{Win, open, open_with};
 use crate::{
     api::{
-        BackendEvent, FoundUpdate, UpdateFault, UpdateMode, UpdatePhase, UpdateView,
+        BackendEvent, FoundUpdate, UpdateFault, UpdateMode, UpdatePhase, UpdatePlace, UpdateView,
         demo::Scenario,
     },
     model::{SettingsSection, StartOptions},
@@ -19,12 +19,12 @@ const LONG: Duration = Duration::from_secs(3600);
 
 fn out(phase: UpdatePhase) -> UpdateView {
     UpdateView {
-        installed: true,
+        place: UpdatePlace::Installed,
         phase,
         found: Some(FoundUpdate {
             version: "9.1.0".into(),
             size: 60_000_000,
-            notes: Default::default(),
+            news: Default::default(),
         }),
         ..UpdateView::default()
     }
@@ -134,7 +134,7 @@ fn the_window_restarts_alone_only_when_nobody_is_looking(cx: &mut TestAppContext
     w.mode(UpdateMode::Auto);
     w.news(UpdateView { alone: false, ..out(UpdatePhase::Ready) });
     assert!(!may(&mut w, LONG), "it has failed twice already");
-    w.news(UpdateView { installed: false, ..out(UpdatePhase::Ready) });
+    w.news(UpdateView { place: UpdatePlace::Portable, ..out(UpdatePhase::Ready) });
     assert!(!may(&mut w, LONG), "a portable copy");
     w.news(out(UpdatePhase::Ready));
 

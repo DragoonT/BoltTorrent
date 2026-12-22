@@ -145,6 +145,21 @@ impl Backend for LiveBackend {
         })
     }
 
+    fn update_picture(&self, p: &Picture) -> Call<PathBuf> {
+        let p = p.clone();
+        self.call(async move |s| {
+            s.update_picture(&p).await.map_err(|f| anyhow::anyhow!("{}: {f:?}", p.file))
+        })
+    }
+
+    fn move_to_applications(&self) -> Call<()> {
+        self.call(async move |s| {
+            s.move_to_applications()
+                .await
+                .map_err(|f| anyhow::anyhow!(crate::views::settings::updates::fault_words(&f)))
+        })
+    }
+
     fn busy(&self) -> bool {
         self.services.busy()
     }
