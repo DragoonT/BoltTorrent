@@ -524,6 +524,7 @@ impl Shared {
         let (plan, have) = {
             let _guard = self.op_lock.lock().await;
             let plan = self.plan_drop(hash, files)?;
+            self.end_file_check(hash, FilesCheckEnd::Interrupted).await;
             let (session, handle, have) = self.pieces_now(hash).await?;
             let have = self.take_out(&session, &handle).await?.unwrap_or(have);
             // Nothing else may touch its files, and their names stay taken.

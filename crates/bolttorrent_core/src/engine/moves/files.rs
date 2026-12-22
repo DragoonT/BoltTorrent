@@ -164,6 +164,7 @@ impl Shared {
             if self.moving.lock().contains_key(hash)
                 || self.held_moves.lock().contains_key(hash)
                 || leftovers.contains(hash)
+                || self.file_checks.is_on(hash)
             {
                 continue;
             }

@@ -198,7 +198,7 @@ pub(crate) fn volume_root(folder: &Path) -> PathBuf {
 /// The nearest one that is there must be a folder, or a link (a junction, a folder a drive is
 /// mounted on) that leads to one. A link to a drive that is gone, or a folder that cannot be
 /// asked ("access denied"), is an error: the file may well be behind it.
-fn ensure_reachable(path: &Path) -> anyhow::Result<()> {
+pub(crate) fn ensure_reachable(path: &Path) -> anyhow::Result<()> {
     for dir in path.ancestors().skip(1) {
         match std::fs::symlink_metadata(dir) {
             Ok(m) if m.file_type().is_symlink() => {
