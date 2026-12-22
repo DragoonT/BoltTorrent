@@ -200,7 +200,9 @@ impl CreateView {
         let (model, backend) = (self.model.clone(), self.model.read(cx).backend());
         let demo = backend.is_demo();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let link = backend.magnet_link(&hash).await;
+            // The one that is there may have been made for a tracker: its announce address, with the
+            // person's own key in it, is not for a friend.
+            let link = backend.friend_link(&hash).await;
             if !demo {
                 cx.background_executor()
                     .spawn(async move { std::fs::remove_file(&file) })

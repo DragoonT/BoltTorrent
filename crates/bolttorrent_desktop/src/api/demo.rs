@@ -4939,6 +4939,10 @@ impl Backend for DemoBackend {
         })
     }
 
+    fn friend_link(&self, hash: &str) -> Call<String> {
+        self.now(|s| Ok(s.magnet_link(hash)?.split("&tr=").next().unwrap_or_default().to_owned()))
+    }
+
     fn magnet_link(&self, hash: &str) -> Call<String> {
         self.now(|s| s.magnet_link(hash))
     }

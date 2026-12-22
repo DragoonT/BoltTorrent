@@ -250,6 +250,8 @@ pub trait Backend: Send + Sync + 'static {
     fn set_torrents_meta(&self, edits: Vec<TorrentMeta>) -> Call<Batch>;
     fn torrent_info(&self, hash: &str) -> Call<TorrentInfo>;
     fn magnet_link(&self, hash: &str) -> Call<String>;
+    /// The same for another person: without a tracker, whose address may hold the owner's key.
+    fn friend_link(&self, hash: &str) -> Call<String>;
     fn set_engine_options(&self, o: EngineOptions) -> Call<()>;
     fn set_categories(&self, categories: Vec<Category>) -> Call<()>;
     /// Renames a category for its torrents, the watched folders and the RSS rules.

@@ -501,6 +501,33 @@ async fn downloads_already_at_their_limit_are_counted_and_can_be_kept() {
     assert!(engine.shared.seed(&hash).is_ok());
 }
 
+/// A folder made for a tracker, then shared with a friend by a link: it is the same torrent, so the
+/// one that is there answers, and its announce address with the owner's key stays out of the link.
+#[tokio::test]
+async fn a_friends_link_has_no_trackers_key() {
+    let (dir, engine, _) = setup().await;
+    let folder = dir.path().join("Photos");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("one.jpg"), vec![7; 50_000]).unwrap();
+    let make = |output: &str, trackers: Vec<String>| CreateRequest {
+        path: folder.clone(),
+        output: dir.path().join(output),
+        trackers,
+        seed: Some(Kind::Intake),
+        ..Default::default()
+    };
+    let key = "http://tracker.example/0123456789abcdef/announce";
+    let first = engine.create_torrent(make("a.torrent", vec![key.into()])).await.unwrap();
+    assert!(first.seed_error.is_none(), "{first:?}");
+    let again = engine.create_torrent(make("b.torrent", Vec::new())).await.unwrap();
+    assert_eq!(again.info_hash, first.info_hash);
+    assert!(again.seed_error.is_some_and(|e| e.contains("already in the list")));
+    let link = engine.magnet_link(&first.info_hash).unwrap();
+    assert!(link.contains("0123456789abcdef"), "the person's own link has it: {link}");
+    let link = engine.bare_link(&first.info_hash).unwrap();
+    assert_eq!(link, format!("magnet:?xt=urn:btih:{}&dn=Photos", first.info_hash));
+}
+
 /// The same for limits given to one torrent: "delete with files" is the global action, and its own
 /// limit, or the global one it goes back to, is one it is past already.
 #[tokio::test]

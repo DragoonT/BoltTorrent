@@ -641,6 +641,11 @@ impl Backend for LiveBackend {
         self.call(async move |s| s.torrent_info(&hash).map(Into::into))
     }
 
+    fn friend_link(&self, hash: &str) -> Call<String> {
+        let hash = hash.to_owned();
+        self.call(async move |s| s.bare_link(&hash))
+    }
+
     fn magnet_link(&self, hash: &str) -> Call<String> {
         let hash = hash.to_owned();
         self.call(async move |s| s.magnet_link(&hash))

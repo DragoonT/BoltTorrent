@@ -1898,10 +1898,21 @@ impl Engine {
     /// A magnet link with the torrent's name and its trackers (personal keys included: the
     /// link is for the user to copy).
     pub fn magnet_link(&self, hash: &str) -> anyhow::Result<String> {
+        let mut link = self.bare_link(hash)?;
+        let (seed, meta) = (self.shared.seed(hash)?, self.shared.metainfo(hash)?);
+        for tracker in effective_trackers(&seed, &meta) {
+            link.push_str("&tr=");
+            link.extend(url::form_urlencoded::byte_serialize(tracker.url.as_bytes()));
+        }
+        Ok(link)
+    }
+
+    /// `magnet_link` without a tracker, for another person: whoever opens it finds this computer
+    /// through the DHT. An announce address may hold the owner's personal key, which no one can tell
+    /// by looking at it, and the torrent may be in the list from the day it was made for a tracker.
+    pub fn bare_link(&self, hash: &str) -> anyhow::Result<String> {
         let seed = self.shared.seed(hash)?;
         let meta = self.shared.metainfo(hash)?;
-        let encode =
-            |s: &str| url::form_urlencoded::byte_serialize(s.as_bytes()).collect::<String>();
         // BEP 52: a hybrid torrent has both hashes in its link; a pure v2 one only `btmh`.
         let mut link = match meta.info_hash_v2.as_deref() {
             Some(v2) if meta.v2_only => format!("magnet:?xt=urn:btmh:1220{v2}"),
@@ -1910,11 +1921,7 @@ impl Engine {
         };
         if !meta.name.is_empty() {
             link.push_str("&dn=");
-            link.push_str(&encode(&meta.name));
-        }
-        for tracker in effective_trackers(&seed, &meta) {
-            link.push_str("&tr=");
-            link.push_str(&encode(&tracker.url));
+            link.extend(url::form_urlencoded::byte_serialize(meta.name.as_bytes()));
         }
         Ok(link)
     }
