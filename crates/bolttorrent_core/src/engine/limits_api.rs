@@ -1,16 +1,10 @@
 //! The engine's calls for share limits, queue extras, rate-limit rules and the Quiet mode's
 //! own limits (`crate::share`, `crate::speed_rules`).
 
-use std::{future::Future, sync::Arc};
-
-use anyhow::ensure;
-
-use super::{Engine, Shared, seed_limit_reached, selected_seed_bytes, validate_ratio};
+use super::*;
 use crate::{
     share::{LimitChoice, SeedLimits, ShareAction, ShareSettings, ShareTry, TorrentTry, due_removal, resolve},
     speed_rules::{AltSpeed, PeerRules},
-    status::EventKind,
-    store::{Kind, PauseReason},
 };
 
 impl Engine {
@@ -267,5 +261,234 @@ impl Shared {
             self.delete_content(deletion).await?;
         }
         Ok(())
+    }
+}
+
+impl Engine {
+    pub fn set_ratio_limit(
+        &self,
+        hash: &str,
+        limit: Option<f32>,
+    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
+        let sh = self.shared.clone();
+        let hash = hash.to_owned();
+        self.on_rt(async move { sh.set_ratio_limit(&hash, limit).await })
+    }
+
+    /// Seeding stops at whichever comes first: the ratio or the seeding time.
+    pub fn set_seed_limits(
+        &self,
+        hash: &str,
+        ratio: Option<f32>,
+        seed_time_mins: Option<u32>,
+    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
+        let sh = self.shared.clone();
+        let hash = hash.to_owned();
+        self.on_rt(async move { sh.set_seed_limits(&hash, ratio, seed_time_mins).await })
+    }
+
+    /// This torrent's own upload and download limits in KiB/s (None or 0 = none; the global
+    /// limits still apply on top) and its peer limit (None = the default). Applied at once.
+    pub fn set_torrent_limits(
+        &self,
+        hash: &str,
+        up_kib: Option<u32>,
+        down_kib: Option<u32>,
+        peer_limit: Option<u32>,
+    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
+        let sh = self.shared.clone();
+        let hash = hash.to_owned();
+        self.on_rt(async move {
+            sh.set_torrent_limits(&hash, up_kib, down_kib, peer_limit)
+                .await
+        })
+    }
+
+    /// Switches super seeding (BEP 16) of a torrent on or off, at once and for later
+    /// sessions. It acts while the torrent has every piece (Air always; Intake once
+    /// finished): peers that connect get one rare piece at a time instead of the full list.
+    pub fn set_super_seeding(
+        &self,
+        hash: &str,
+        on: bool,
+    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
+        let sh = self.shared.clone();
+        let hash = hash.to_owned();
+        self.on_rt(async move { sh.set_super_seeding(&hash, on).await })
+    }
+}
+
+impl Shared {
+    async fn set_ratio_limit(&self, hash: &str, limit: Option<f32>) -> anyhow::Result<()> {
+        validate_ratio(limit)?;
+        let _guard = self.op_lock.lock().await;
+        let metadata = self.metainfo(hash)?;
+        let settings = self.store.lock().settings.clone();
+        self.edit_seed(hash, |seed| {
+            ensure!(
+                seed.kind == Kind::Intake,
+                "The ratio limit is available only for downloads"
+            );
+            seed.ratio_limit = limit;
+            seed.share.ratio_global = false;
+            if seed.pause_reason == Some(PauseReason::Ratio)
+                && !seed_limit_reached(
+                    seed,
+                    metadata.selected_bytes(seed.only_files.as_deref()),
+                    &settings,
+                )
+            {
+                seed.set_pause_reason(None);
+            }
+            Ok(())
+        })?;
+        self.finish_action(Kind::Intake, self.session(Kind::Intake).as_ref())
+            .await
+    }
+
+    async fn set_seed_limits(
+        &self,
+        hash: &str,
+        ratio: Option<f32>,
+        seed_time_mins: Option<u32>,
+    ) -> anyhow::Result<()> {
+        validate_ratio(ratio)?;
+        let _guard = self.op_lock.lock().await;
+        let metadata = self.metainfo(hash)?;
+        let settings = self.store.lock().settings.clone();
+        self.edit_seed(hash, |seed| {
+            ensure!(
+                seed.kind == Kind::Intake,
+                "Seeding limits are available only for downloads. Air seeds your files until you pause it"
+            );
+            seed.ratio_limit = ratio;
+            seed.seed_time_limit_mins = seed_time_mins;
+            seed.share.ratio_global = false;
+            seed.share.seed_time_global = false;
+            if seed.pause_reason == Some(PauseReason::Ratio)
+                && !seed_limit_reached(
+                    seed,
+                    metadata.selected_bytes(seed.only_files.as_deref()),
+                    &settings,
+                )
+            {
+                seed.set_pause_reason(None);
+            }
+            Ok(())
+        })?;
+        self.finish_action(Kind::Intake, self.session(Kind::Intake).as_ref())
+            .await
+    }
+
+    async fn set_torrent_limits(
+        &self,
+        hash: &str,
+        up_kib: Option<u32>,
+        down_kib: Option<u32>,
+        peer_limit: Option<u32>,
+    ) -> anyhow::Result<()> {
+        ensure!(
+            peer_limit != Some(0),
+            "The peer limit must be at least 1. Leave it empty for no limit"
+        );
+        let _guard = self.op_lock.lock().await;
+        let seed = self.edit_seed(hash, |seed| {
+            seed.up_limit_kib = up_kib.filter(|&k| k > 0);
+            seed.down_limit_kib = down_kib.filter(|&k| k > 0);
+            seed.peer_limit = peer_limit;
+            Ok(())
+        })?;
+        let ratelimits = torrent_limits(&seed, &self.store.lock().settings);
+        if let Some(handle) = torrent_handle(self.session(seed.kind).as_ref(), hash) {
+            handle.set_ratelimits(ratelimits);
+            handle.set_peer_limit(seed.peer_limit.map(|n| n as usize));
+        }
+        self.publish();
+        Ok(())
+    }
+
+    /// Gives the running downloads (those of `only`, or all) their speed limits again: their
+    /// category, or its limits, changed.
+    pub(super) fn apply_speed_limits(&self, only: Option<&HashSet<String>>) {
+        let Some(session) = self.session(Kind::Intake) else {
+            return;
+        };
+        let limits: Vec<(String, LimitsConfig)> = {
+            let store = self.store.lock();
+            store
+                .seeds
+                .iter()
+                .filter(|s| s.kind == Kind::Intake)
+                .filter(|s| only.is_none_or(|o| o.contains(&s.info_hash)))
+                .map(|s| (s.info_hash.clone(), torrent_limits(s, &store.settings)))
+                .collect()
+        };
+        for (hash, limits) in limits {
+            if let Some(handle) = torrent_handle(Some(&session), &hash) {
+                handle.set_ratelimits(limits);
+            }
+        }
+    }
+
+    pub(super) async fn set_super_seeding(&self, hash: &str, on: bool) -> anyhow::Result<()> {
+        let _guard = self.op_lock.lock().await;
+        let seed = self.edit_seed(hash, |seed| {
+            seed.super_seeding = on;
+            Ok(())
+        })?;
+        if let Some(handle) = torrent_handle(self.session(seed.kind).as_ref(), hash) {
+            handle.set_super_seeding(on);
+        }
+        self.publish();
+        Ok(())
+    }
+}
+
+pub(super) fn kib_to_bps(kib: Option<u32>) -> Option<NonZeroU32> {
+    // The limiter hands out whole 16 KiB blocks: a smaller budget would stall every transfer.
+    kib.filter(|&k| k > 0)
+        .and_then(|k| NonZeroU32::new(k.max(16).saturating_mul(1024)))
+}
+
+pub(super) fn validate_ratio(limit: Option<f32>) -> anyhow::Result<()> {
+    ensure!(
+        limit.is_none_or(|r| r.is_finite() && r >= 0.0),
+        "The ratio limit must be a finite, non-negative number"
+    );
+    Ok(())
+}
+
+/// The torrent's speed limits for the library: its own, else its category's.
+pub(super) fn torrent_limits(seed: &Seed, settings: &EngineSettings) -> LimitsConfig {
+    let (up, down) = crate::category::speed_limits(seed, settings);
+    LimitsConfig {
+        upload_bps: kib_to_bps(up),
+        download_bps: kib_to_bps(down),
+    }
+}
+
+/// The torrent is due for its share limit action (`share`).
+pub(super) fn seed_limit_reached(seed: &Seed, selected_bytes: u64, settings: &EngineSettings) -> bool {
+    crate::share::reached(seed, selected_bytes, &crate::share::resolve(seed, settings)).is_some()
+}
+
+pub(super) fn selected_seed_bytes(seed: &Seed, metadata: &HashMap<String, Arc<Metainfo>>) -> u64 {
+    metadata
+        .get(&seed.info_hash)
+        .map_or(seed.total_bytes, |meta| {
+            meta.selected_bytes(seed.only_files.as_deref())
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn limits_in_kib_become_bytes_per_second() {
+        assert_eq!(kib_to_bps(None), None);
+        assert_eq!(kib_to_bps(Some(0)), None);
+        assert_eq!(kib_to_bps(Some(1)), NonZeroU32::new(16 * 1024));
+        assert_eq!(kib_to_bps(Some(256)), NonZeroU32::new(256 * 1024));
     }
 }

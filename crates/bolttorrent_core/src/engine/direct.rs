@@ -974,3 +974,11 @@ impl Shared {
         Ok(())
     }
 }
+
+impl Engine {
+    /// Where the file of a direct download (issue #46) lies, or will once it is whole; None: a
+    /// torrent, or nothing of the list.
+    pub fn direct_file(&self, id: &str) -> Option<PathBuf> {
+        self.shared.direct_file(id)
+    }
+}

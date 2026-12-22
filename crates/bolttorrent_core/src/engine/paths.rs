@@ -1,5 +1,8 @@
 //! File ownership, aliases, and checks shared by add, rename, move and removal.
-use super::*;
+use super::{
+    moves::waiting::MoveBusy,
+    *,
+};
 use std::collections::BTreeSet;
 
 /// Every file the entries of Air or Intake use, with the torrent's name.
