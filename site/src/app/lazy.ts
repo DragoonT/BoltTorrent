@@ -1,12 +1,13 @@
 // Windows that are drawn only when they are about to be seen: <Window view="…" lazy /> leaves an empty frame, and this puts the window into it.
 // It comes from the view's own page, /window/<view>/, once for each view. The program speaks English and Russian, so /ru/window/<view>/ is the only other one.
+import { base } from '../i18n/base';
 import { icons } from './kit';
 
 const pages = new Map<string, Promise<HTMLElement>>();
 export const get = (view: string) => {
   let page = pages.get(view);
   if (!page) {
-    page = fetch(`${document.documentElement.lang === 'ru' ? '/ru' : ''}/window/${view}/`).then((r) => { if (!r.ok) throw new Error(`${r.status} ${view}`); return r.text(); }).then((t) => new DOMParser().parseFromString(t, 'text/html').querySelector<HTMLElement>('.app')!);
+    page = fetch(`${base}${document.documentElement.lang === 'ru' ? '/ru' : ''}/window/${view}/`).then((r) => { if (!r.ok) throw new Error(`${r.status} ${view}`); return r.text(); }).then((t) => new DOMParser().parseFromString(t, 'text/html').querySelector<HTMLElement>('.app')!);
     pages.set(view, page);
   }
   return page;

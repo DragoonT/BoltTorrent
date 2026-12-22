@@ -1,9 +1,10 @@
 // The parts every drawn window is made of. They are functions that return markup, so that the page and the browser draw with the same ones.
 // Sizes and colours are the program's own (crates/bolttorrent_desktop/src/theme.rs and views/), at its text size of 110 %.
+import { base } from '../i18n/base';
 import { wordmark } from '../data/letters';
 
 /** Where the icons are: a file of their own, or this page itself once a live window has taken them in (then a redrawn icon does not blink) */
-export const icons = { at: '/window/icons.svg' };
+export const icons = { at: `${base}/window/icons.svg` };
 /** An icon of the program's set by the name of its file: 12, 16, 20 or 24 px; `solid` is the one for what is on or at work. */
 export const ic = (name: string, size = 16, solid = false) => `<svg class="i" width="${size}" height="${size}" aria-hidden="true"><use href="${icons.at}#${solid ? 'f-' : 'i-'}${name}"/></svg>`;
 export const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');

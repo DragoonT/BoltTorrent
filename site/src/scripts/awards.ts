@@ -1,6 +1,7 @@
 // /awards/: the cabinet, its covered ones, and the rulers that light up what you would hold.
 import type { AnimationItem } from 'lottie-web';
 import { ahead, ALL, awardOf, deeds, parse, placeOf, refusals, ROPE, round, rulers, SIGN, valueAt, words, type Ruler } from '../data/awards-cabinet';
+import { base } from '../i18n/base';
 import { t } from '../i18n/t';
 import { $, $$, clamp, Glide, mover, onMac, onScreen, run, still, wake } from './util';
 
@@ -39,7 +40,7 @@ function show(cell: HTMLButtonElement, first = false) {
   how.textContent = a ? t(a.how) : t('Covered. Number {n} of 19.', { n: cell.dataset.covered! });
   lift.hidden = !covered; big.classList.toggle('covered', covered);
   barrier(); tries.textContent = '';
-  const img = $<HTMLImageElement>('img', big); if (!first) { big.classList.remove('live'); $('.moving', big)?.remove(); if (playing?.box === big) { playing.film.destroy(); playing = null; } img.src = `/trophies/${a ? a.id : 'hidden'}.webp`; }
+  const img = $<HTMLImageElement>('img', big); if (!first) { big.classList.remove('live'); $('.moving', big)?.remove(); if (playing?.box === big) { playing.film.destroy(); playing = null; } img.src = `${base}/trophies/${a ? a.id : 'hidden'}.webp`; }
   attend();
   clearTimeout(address);
   address = window.setTimeout(() => { try { history.replaceState(history.state, '', a ? `#${a.id}` : location.pathname); } catch { /* the browser has had enough of it for now */ } }, first ? 1e8 : 350);

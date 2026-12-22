@@ -3,6 +3,7 @@
 //   t('Copied')    t('{n} mark | {n} marks', { n })    t('It was {time}.', { time })
 // With " | " the text has one form for each kind of number, chosen by n: two in English and Portuguese, three in Russian (1, 2, 5), one in
 // Chinese and Hungarian. On the server t() answers in English, because page.ts translates the finished page.
+import { base } from './base';
 import { inLang, isLang, langs, type Lang } from './langs';
 
 const here = typeof document === 'undefined' ? null : document;
@@ -22,7 +23,7 @@ export function t(key: string, values?: Record<string, string | number>): string
   return s.replace(/\{(\w+)\}/g, (all, k) => { const v = values[k]; return v === undefined ? all : typeof v === 'number' ? num(v) : v; });
 }
 /** The words of the finder are a file of their own, fetched when it is first opened. */
-export async function more() { if (lang !== 'en') try { Object.assign(words, await (await fetch(`/words/${lang}.json`)).json()); } catch { /* it stays in English */ } }
+export async function more() { if (lang !== 'en') try { Object.assign(words, await (await fetch(`${base}/words/${lang}.json`)).json()); } catch { /* it stays in English */ } }
 /** Closes a sentence that ends with a value or with words from the page. */
 export const dot = (s = '') => s + (lang === 'zh' ? '。' : '.');
 /** Puts sentences one after the other; an empty one is left out. */
@@ -34,6 +35,6 @@ export const capital = (s: string) => s[0].toUpperCase() + s.slice(1);
 /** A text of a list that t() is given later, so that `npm run words` finds it. */
 export const w = <T extends string>(text: T) => text;
 /** The address of a page of this site in the language of the reader */
-export const to = (path: string) => inLang(path, lang);
+export const to = (path: string) => base + inLang(path, lang);
 /** "a, b and c" */
 export const list = (items: string[]) => new Intl.ListFormat(tag === 'en-US' ? 'en-GB' : tag, { type: 'conjunction' }).format(items);

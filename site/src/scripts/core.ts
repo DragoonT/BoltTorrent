@@ -1,5 +1,6 @@
 // On every sheet: the negative print, the finder, the marker, and the bolt of the name at the foot.
 import type { Entry } from '../data/find';
+import { base } from '../i18n/base';
 import { lang, more, t } from '../i18n/t';
 import './read';
 import { begins, fold, known, opens, letter, split } from './search';
@@ -168,7 +169,7 @@ function showMarks() {
   const fill = () => {
     title.textContent = marks.length ? t('What you marked') : t('Nothing is marked yet'); box.replaceChildren();
     $$('[data-copy], [data-wipe]', d).forEach((b) => { b.hidden = !marks.length; });
-    for (const m of marks) { const a = document.createElement('a'); a.href = `${m.path}#marked-${m.s}`; a.innerHTML = '<span></span><small></small>'; a.children[0].textContent = m.q.replace(/\s+/g, ' '); a.children[1].textContent = m.path; a.addEventListener('click', () => { d.close(); if (m.path === location.pathname) setTimeout(toMark); }); box.append(a); }
+    for (const m of marks) { const a = document.createElement('a'); a.href = `${m.path}#marked-${m.s}`; a.innerHTML = '<span></span><small></small>'; a.children[0].textContent = m.q.replace(/\s+/g, ' '); a.children[1].textContent = m.path.slice(base.length); a.addEventListener('click', () => { d.close(); if (m.path === location.pathname) setTimeout(toMark); }); box.append(a); }
     if (!marks.length) box.innerHTML = `<p class="find-none">${t('Pick up the marker at the top right and drag over any words.')}</p>`;
   };
   $('[data-copy]', d).addEventListener('click', (e) => { copy(marks.map((m) => m.q.replace(/\s+/g, ' ')).join('\n\n')); (e.target as HTMLElement).textContent = t('Copied'); });

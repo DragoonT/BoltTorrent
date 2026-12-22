@@ -2,6 +2,7 @@
 // three downloads at once, and when one stops, the next in line starts. Nothing moves by itself.
 import { classicPane, classicRow, catFilters, statusFilters } from './classic';
 import { speed, torrents, type Torrent } from './demo';
+import { base } from '../i18n/base';
 import { icons } from './kit';
 import { details, filters, hero, row } from './tablo';
 
@@ -80,7 +81,7 @@ export function start(box: HTMLElement, onPick?: (id: string) => void) {
 }
 /** Takes the icons into the page: one that is drawn again from the file would blink */
 let taken: Promise<void> | undefined;
-export const takeIcons = () => (taken ??= fetch('/window/icons.svg').then((r) => r.text()).then((t) => {
+export const takeIcons = () => (taken ??= fetch(`${base}/window/icons.svg`).then((r) => r.text()).then((t) => {
   const box = document.createElement('div'); box.hidden = true; box.innerHTML = t.slice(t.indexOf('<svg')); document.body.append(box); const from = icons.at; icons.at = '';
   document.querySelectorAll(`use[href^="${from}#"]`).forEach((u) => u.setAttribute('href', u.getAttribute('href')!.slice(from.length)));
 }).catch(() => { taken = undefined; }));

@@ -43,7 +43,7 @@ const bundle = async (code, url, canonical) => {
         b.onResolve({ filter: /^\// }, (a) => (a.path.startsWith('/_astro/') ? { path: path.join(dist, a.path) } : undefined));
         // nothing to load ahead, and the icons are in the page already
         b.onLoad({ filter: /preload-helper\.[^/\\]*\.js$/ }, () => ({ contents: 'const t = (f) => f(); export { t };', loader: 'js' }));
-        b.onLoad({ filter: /_astro[/\\].*\.js$/ }, async (a) => ({ contents: (await readFile(a.path, 'utf8')).replace(/at:([`'"])\/window\/icons\.svg\1/, 'at:""'), loader: 'js' }));
+        b.onLoad({ filter: /_astro[/\\].*\.js$/ }, async (a) => ({ contents: (await readFile(a.path, 'utf8')).replace(/at:[^,;]*?\/window\/icons\.svg[`'"]/, 'at:""'), loader: 'js' }));
       },
     }],
   });

@@ -18,6 +18,11 @@ The address the site will live at goes into the build, for the canonical links, 
 SITE_URL=https://example.org npm run build
 ```
 
+It may be a folder of a host, as on GitHub Pages, where the site stands: `SITE_URL=https://piwqust.github.io/BoltTorrent npm run build`. In a page, in
+`src/data` and in a style write addresses from the root as always (`/help/`): `astro.config.mjs` puts the folder into the finished files, and stops
+if it finds one it does not know. A script that asks for an address itself writes `to('/help/')` or `${base}/trophies/…` (`src/i18n/base.ts`).
+The finished site is the branch `gh-pages` of the repository.
+
 ## After a release
 
 ```sh
