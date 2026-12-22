@@ -2,7 +2,7 @@
 import { columns, cx, dice, dot, each, help, ic, meter, pieceMap, pieces, select, statusBar, tag, titleBar, when } from './kit';
 import { halfHour, speed, stateIcon, torrents, type Torrent } from './demo';
 
-export const readout = (n: string, unit: string, big = false) => `<span ${cx('a-readout', big && 'big')}><b>${n}</b><span ${cx(/^[%×]$/.test(unit) && 'sign')}>${unit}</span></span>`;
+export const readout = (n: string, unit: string, big = false) => `<span ${cx('a-readout', big && 'big')}><b>${n}</b><span ${cx(/^[%×]$/.test(unit) && 'a-sign')}>${unit}</span></span>`;
 const tile = (name: string, head: string, sub: string, body: string) => `<div class="a-tile" data-tile="${name}"><span class="t">${head}</span>${when(sub, `<span class="s">${sub}</span>`)}${body}</div>`;
 
 /** What the big tiles say; the live window works it out again when something stops */
@@ -49,11 +49,11 @@ export const facts = (rows: [string, string, boolean?][]) => `<div class="a-fact
 const pace = (t: Torrent) => { const r = dice(`pace${t.id}`), on = t.down || t.up; return Array.from({ length: 30 }, (_, i) => (on ? Math.min(1, .35 + .5 * Math.sin(i / 7 + t.pieces) ** 2 + r() * .25) * (i < 4 ? .3 : 1) : 0)); };
 export const overview = (t: Torrent) => {
   const have = pieces(t.id, 330, t.part), n = t.id === 'arch' ? 219 : Math.round(t.pieces * t.part);
-  return `<div class="body"><span class="sec first">Pieces ${help()}</span>${pieceMap(have, 350.4, 5, 8, 5)}<span class="a-cap">${n} of ${t.pieces} pieces</span>
+  return `<div class="body"><span class="a-sec first">Pieces ${help()}</span>${pieceMap(have, 350.4, 5, 8, 5)}<span class="a-cap">${n} of ${t.pieces} pieces</span>
 <span class="avail"><span>Availability among peers ${help()}</span><span>${t.avail}</span></span><span ${cx('a-avail', t.avail === '0' && 'none')}></span>
-<span class="sec">${t.part < 1 ? 'Download' : 'Upload'}</span><span class="pace">${columns(pace(t), 350.4, 84, { gap: 2, last: false })}</span><span class="a-axis"><span>30 min ago</span><span>15</span><span>now</span></span>
+<span class="a-sec">${t.part < 1 ? 'Download' : 'Upload'}</span><span class="pace">${columns(pace(t), 350.4, 84, { gap: 2, last: false })}</span><span class="a-axis"><span>30 min ago</span><span>15</span><span>now</span></span>
 <span class="a-cap up">${t.down || t.up ? `${t.part < 1 ? 'Coming in' : 'Going out'} at ${speed(t.down || t.up)} now` : 'Nothing has moved in this half an hour'}</span>
-<span class="sec">Torrent</span>${facts([['Swarm', t.swarm[0] ? `${t.swarm[0]} seeding · ${t.swarm[1]} downloading` : 'not asked yet', true], ['Tracker', 'tracker.opentrackr.org · replied 17 min ago'], ['Added', 'today at 09:13']])}</div>`;
+<span class="a-sec">Torrent</span>${facts([['Swarm', t.swarm[0] ? `${t.swarm[0]} seeding · ${t.swarm[1]} downloading` : 'not asked yet', true], ['Tracker', 'tracker.opentrackr.org · replied 17 min ago'], ['Added', 'today at 09:13']])}</div>`;
 };
 export const details = (t: Torrent, live = false) => `<div class="a-details" data-of="${t.id}">${detailHead(t)}${overview(t)}<i class="a-scroll" style="top:189px;height:231px"></i>${detailFoot(t, live)}</div>`;
 

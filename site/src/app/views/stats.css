@@ -1,0 +1,75 @@
+/* The Stats tab (views/stats.rs, stats/ui.rs, chart.rs, tiles.rs). The page is set so that 0.8 px here is one pixel of the pictures. */
+.sts-view { position: relative; flex: 1; min-height: 0; overflow: hidden; --sts-ink: color-mix(in srgb, #e4f21a 52%, var(--k)); --sts-got: color-mix(in srgb, var(--text) 23%, transparent); --sts-area: 8%; --sts-drop: #00000014; }
+[data-theme="night"] .app:not([data-side="light"]) .sts-view, .app[data-side="dark"] .sts-view { --sts-ink: var(--k); --sts-got: color-mix(in srgb, var(--text) 27%, transparent); --sts-area: 12.5%; --sts-drop: #0000004d; }
+.app.classic .sts-view { --sts-ink: var(--green); --sts-got: color-mix(in srgb, var(--blue) 62%, transparent); }
+.sts-page { position: absolute; left: 12.6px; top: 11.7px; width: 1321.6px; white-space: nowrap; }
+.sts-bar { display: flex; align-items: center; gap: 13px; height: 32.8px; margin-bottom: 9.6px; color: var(--text-2); }
+.sts-bar .dates { font-size: 13px; color: var(--text-3); }
+.sts-bar .csv { display: flex; align-items: center; gap: 7.2px; height: 32.8px; margin-right: 5.6px; padding: 0 12px; border: 1px solid var(--line-2); border-radius: 11px; font-size: 14px; font-weight: 500; color: var(--text); }
+.sts-bar > .i { margin-right: 5.6px; }
+.sts-seg { flex: none; display: flex; gap: 2px; padding: 1.6px; border: 1px solid var(--line); border-radius: 11px; background: var(--bg-2); }
+.sts-seg > span { display: flex; align-items: center; height: 28px; padding: 0 12px; border-radius: 9px; font-size: 14px; font-weight: 500; color: var(--text-2); }
+.sts-seg > .sts-on { background: var(--menu); box-shadow: 0 1px 3px var(--sts-drop); color: var(--text); }
+.sts-seg.small { gap: 1.6px; margin-block: -2px; border: 0; background: var(--raise-2); }
+.sts-seg.small > span { height: 21.6px; padding: 0 8.5px; font-size: 12.5px; }
+
+.sts-row { display: flex; gap: 9.6px; margin-bottom: 9.6px; }
+.sts-card { position: relative; flex: 1; min-width: 0; padding: 11.8px 13.6px; border: 1px solid var(--line); border-radius: 16px; background: var(--bg-2); }
+.sts-head { position: relative; top: .8px; display: flex; align-items: center; gap: 8.8px; height: 21.6px; font-size: 12.5px; color: var(--text-3); }
+.sts-head > b { font-size: 14px; font-weight: 600; color: var(--text); }
+.sts-head .r { margin-right: 1.2px; color: var(--text-2); }
+.sts-mark { position: relative; top: .8px; display: flex; align-items: center; gap: 4.8px; margin-left: 5.2px; color: var(--text-2); }
+.sts-mark i { width: 8px; height: 8px; border-radius: 2.5px; background: var(--sts-ink); }
+.sts-mark.got i { background: var(--sts-got); }
+.sts-view .sts-figures .sts-card { height: 132px; }
+.sts-card .n { display: flex; align-items: baseline; gap: 5.6px; margin-top: 10.6px; height: 48px; }
+.sts-card .n b { font: 600 40px/48px "Inter app display", "Segoe UI", sans-serif; }
+.sts-card .n span { font-size: 15px; font-weight: 500; color: var(--text-2); }
+.sts-card .n .x { position: relative; top: -2.4px; margin-left: -3px; font-size: 20px; font-weight: 600; }
+.sts-card .f { margin-top: 10.8px; font-size: 12px; line-height: 16px; color: var(--text-2); }
+.sts-card .f b { font-weight: 500; color: var(--text); }
+.sts-card .f .good { color: var(--sts-ink); }
+
+/* The columns */
+.sts-view .sts-traffic { height: 283.2px; margin-bottom: 9.6px; }
+.sts-traffic .sts-head { top: 0; }
+.sts-chart { position: absolute; left: 82.4px; top: 48.4px; width: 1224px; height: 196px; font-size: 11.5px; line-height: 14px; font-feature-settings: "tnum"; color: var(--text-3); }
+.sts-chart svg { position: absolute; inset: 0; width: 1224px; height: 196px; overflow: visible; }
+.sts-chart i { position: absolute; left: 0; right: 0; height: .8px; background: var(--line); }
+.sts-chart .y { position: absolute; right: 1232px; margin-top: -7px; }
+.sts-chart .x { position: absolute; top: 208px; transform: translateX(-50%); }
+.sts-view .sent { fill: var(--sts-ink); }
+.sts-view .got { fill: var(--sts-got); }
+
+.sts-view .sts-two .sts-card { height: 216.8px; }
+.sts-records { margin-top: 6.6px; }
+.sts-records > div { display: flex; align-items: center; height: 27.2px; font-size: 13px; color: var(--text-2); }
+.sts-records > div + div { border-top: 1px solid var(--line); }
+.sts-records > div > :first-child { flex: 1; }
+.sts-records b { font-weight: 600; font-feature-settings: "tnum"; color: var(--text); }
+.sts-records b + span { width: 182.4px; text-align: right; font-size: 12.5px; font-feature-settings: "tnum"; color: var(--text-3); }
+.sts-ratio { position: absolute; left: 13.2px; top: 45.6px; width: 606.4px; height: 132.8px; font-size: 11.5px; line-height: 14px; font-feature-settings: "tnum"; color: var(--text-3); }
+.sts-ratio svg { width: 571.2px; height: 100%; overflow: visible; }
+.sts-ratio path { fill: none; }
+.sts-ratio .line { stroke: var(--sts-ink); stroke-width: 2.4; stroke-linejoin: round; }
+.sts-ratio .area { fill: var(--sts-ink); opacity: var(--sts-area); }
+.sts-ratio .base { stroke: var(--line-2); }
+.sts-ratio circle { fill: var(--sts-ink); }
+.sts-ratio :is(span, b) { position: absolute; left: 580px; margin-top: -7px; }
+.sts-ratio b { font-weight: 600; color: var(--text); }
+.sts-ratio .from { left: 0; top: 149px; }
+.sts-ratio .to { left: auto; right: 36.6px; top: 149px; }
+
+/* The two cards the bottom of the window cuts */
+.sts-view .sts-last .sts-card { flex: none; width: 707.2px; height: 200px; }
+.sts-view .sts-last .sts-card + .sts-card { width: 604.8px; }
+.sts-hours { position: absolute; left: 13.6px; top: 44px; display: flex; gap: 2.1px; font-size: 11.5px; line-height: 20px; color: var(--text-3); }
+.sts-hours span { width: 27.5px; }
+.sts-hours i { width: 24.9px; height: 20px; border-radius: 3px; background: color-mix(in srgb, var(--sts-ink) 23.5%, transparent); }
+.sts-hours .h2 { background: color-mix(in srgb, var(--sts-ink) 40%, transparent); }
+.sts-hours .h3 { background: color-mix(in srgb, var(--sts-ink) 57%, transparent); }
+.sts-hours .h4 { background: color-mix(in srgb, var(--sts-ink) 76%, transparent); }
+.sts-top { display: flex; align-items: center; height: 24px; margin-top: 8px; font-size: 13px; }
+.sts-top i { width: 96px; height: 4.8px; margin-left: auto; border-radius: 2.4px; background: var(--sts-ink); }
+.sts-top b { width: 76.6px; text-align: right; font-weight: 500; }
+.sts-thumb { position: absolute; right: 4px; top: .8px; width: 3.2px; height: 450px; border-radius: 1.6px; background: var(--line-2); }
