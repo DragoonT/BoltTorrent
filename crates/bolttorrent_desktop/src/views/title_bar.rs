@@ -8,7 +8,6 @@ use std::{cell::Cell, rc::Rc};
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Bounds, ClickEvent, Context, DismissEvent, DragMoveEvent,
     Entity, Focusable as _, FontWeight, Hsla, InteractiveElement as _, IntoElement, MouseButton,
@@ -300,10 +299,7 @@ fn measure(
     .size_full()
 }
 
-fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> gpui_kit::AnyView {
-    let text: SharedString = text.into();
-    move |window, cx| Tooltip::new(text.clone()).build(window, cx)
-}
+use crate::views::tip::tip;
 
 /// What the pill says about the network of the open tab: colours (text, background, border),
 /// glyph, label, the label short (for a narrow bar), tooltip.

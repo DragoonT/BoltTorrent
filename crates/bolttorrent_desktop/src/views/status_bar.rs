@@ -7,11 +7,10 @@
 use crate::theme::KeyStop as _;
 use std::time::Duration;
 
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
-    App, AsyncApp, ClickEvent, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    MouseButton, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, WeakEntity, Window, div, prelude::FluentBuilder as _, px,
+    AsyncApp, ClickEvent, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
+    MouseButton, ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _,
+    WeakEntity, Window, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
@@ -187,10 +186,7 @@ impl StatusBarView {
     }
 }
 
-fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> gpui_kit::AnyView {
-    let text: SharedString = text.into();
-    move |window, cx| Tooltip::new(text.clone()).build(window, cx)
-}
+use crate::views::tip::tip;
 
 /// One part of the bar with its tooltip.
 fn part(id: &'static str, hint: String) -> gpui_kit::Stateful<gpui_kit::Div> {

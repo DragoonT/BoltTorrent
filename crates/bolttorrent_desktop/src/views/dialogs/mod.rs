@@ -27,11 +27,9 @@ pub mod use_folder;
 use crate::theme::KeyStop as _;
 use std::{collections::HashSet, path::PathBuf, rc::Rc};
 
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
-    Anchor, AnyElement, AnyView, App, AsyncApp, Bounds, Context, Div, Entity, FocusHandle,
-    FontWeight, Hsla, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton,
-    MouseDownEvent,
+    Anchor, AnyElement, App, AsyncApp, Bounds, Context, Div, Entity, FocusHandle, FontWeight, Hsla,
+    InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
     ParentElement as _, PathPromptOptions, Pixels, Point, ScrollHandle, SharedString, Stateful,
     StatefulInteractiveElement as _, Styled, WeakEntity, Window, anchored, canvas, deferred, div,
     prelude::FluentBuilder as _, px,
@@ -705,11 +703,7 @@ pub fn card_at<E: Styled>(card: E, at: At) -> E {
 
 // ---- controls -----------------------------------------------------------------------------
 
-/// A tooltip with one line of text (the `title` of the React buttons).
-pub fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView {
-    let text: SharedString = text.into();
-    move |window, cx| Tooltip::new(text.clone()).build(window, cx)
-}
+pub use crate::views::tip::tip;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Btn {

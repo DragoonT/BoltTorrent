@@ -56,6 +56,7 @@ pub mod speed_menu;
 pub mod stats;
 pub mod status_bar;
 pub mod tablo;
+pub mod tip;
 pub mod title_bar;
 pub mod toasts;
 pub mod tree;

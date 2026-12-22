@@ -15,6 +15,10 @@ items into the signed update file. -->
 
 ### Easier
 
+- Tooltips are quicker to read in a row: only the first one waits, the next button answers at once. After
+  you press a button its tooltip stays away until the pointer leaves, and tooltips stand a little lower,
+  clear of the button.
+
 ### Fixed
 
 ## 2.6.0

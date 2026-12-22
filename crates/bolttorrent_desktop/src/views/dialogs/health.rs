@@ -8,7 +8,7 @@ use std::{rc::Rc, time::Duration};
 use gpui_kit::{
     AnyElement, AnyView, App, AsyncApp, Context, Div, Entity, FontWeight, Hsla,
     InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, component::tooltip::Tooltip,
+    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window,
     div, prelude::FluentBuilder as _, px, relative,
 };
 
@@ -338,17 +338,13 @@ fn with_text(w: f32) -> f32 {
 
 /// A tooltip of several lines.
 fn lines_tip(lines: Vec<String>) -> impl Fn(&mut Window, &mut App) -> AnyView {
-    move |window, cx| {
-        let lines = lines.clone();
-        Tooltip::element(move |_, _| {
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(2.))
-                .children(lines.iter().map(|l| div().child(l.clone())))
-        })
-        .build(window, cx)
-    }
+    crate::views::tip::tip_of(move |_, _| {
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(2.))
+            .children(lines.iter().map(|l| div().child(l.clone())))
+    })
 }
 
 fn sign(s: Sign, p: &Palette) -> Div {

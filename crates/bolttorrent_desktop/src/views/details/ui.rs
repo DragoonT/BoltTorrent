@@ -4,11 +4,10 @@
 
 use crate::theme::KeyStop as _;
 use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
-    AnyElement, AnyView, App, Div, Entity, FontWeight, Hsla, InteractiveElement as _,
-    ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
-    Window, div, prelude::FluentBuilder as _, px,
+    AnyElement, Div, Entity, FontWeight, Hsla, InteractiveElement as _, ParentElement as _,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, div,
+    prelude::FluentBuilder as _, px,
 };
 
 use crate::{
@@ -19,11 +18,7 @@ use crate::{
 
 pub use crate::views::tablo::text_width;
 
-/// A tooltip with one line of text (the `title` of the React buttons).
-pub fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView {
-    let text: SharedString = text.into();
-    move |window, cx| Tooltip::new(text.clone()).build(window, cx)
-}
+pub use crate::views::tip::tip;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Variant {

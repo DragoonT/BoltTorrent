@@ -13,7 +13,6 @@
 use crate::theme::KeyStop as _;
 use std::time::UNIX_EPOCH;
 
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
     AnyElement, App, AppContext as _, AsyncApp, BoxShadow, Context, Div, Entity, FontWeight, HighlightStyle,
     InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render, ScrollHandle,
@@ -63,10 +62,7 @@ impl SideView {
 
 // ---- small controls (ui.tsx) -------------------------------------------------------------------
 
-fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> gpui_kit::AnyView {
-    let text: SharedString = text.into();
-    move |window, cx| Tooltip::new(text.clone()).build(window, cx)
-}
+use crate::views::tip::tip;
 
 fn shadow(color: u32, y: f32, blur: f32) -> Vec<BoxShadow> {
     vec![BoxShadow {

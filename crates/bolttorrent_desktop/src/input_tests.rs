@@ -77,6 +77,8 @@ mod trackers;
 mod delete_files;
 /// Issue #23: every text of the window seen whole, in every language.
 mod fit;
+/// The polish of 22 December 2026: what all windows share.
+mod polish_feel;
 
 /// The text boxes made so far, in the order they were made.
 #[derive(Clone, Default)]
