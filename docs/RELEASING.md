@@ -41,7 +41,10 @@ For maintainers. A release is a tag; GitHub Actions builds it, signs it and leav
    "Next release" takes what is still in work.
 
 Between releases, issues and pull requests move with the same script: `take N` when work on them starts (In progress),
-`ready N` when the change is in the code (In review). `list` shows where everything stands. With `--quiet` they only mark
+`ready N` when the change is in the code (In review). `list` shows where everything stands. Labels come from the form's
+answers and from the changed files (the [Labels workflow](../.github/workflows/labels.yml) runs `label N` on everything
+new); `label N --add "area: window"` adds what they could not tell. The table of labels is `LABELS` in the script, and
+`labels` gives it to GitHub. With `--quiet` they only mark
 the task, and that is how they are used since 2026-12-22. When a note is wanted (`--note-file`, or `released … --notes
 notes.json` with `{"12": "…"}`, where `{url}` becomes the release link), it is written for that one issue or pull request:
 the script refuses a very short note, one that repeats an earlier note, and one that fails the unslop lint (its path in `UNSLOP_LINT`; `--no-lint` for a note written without it).

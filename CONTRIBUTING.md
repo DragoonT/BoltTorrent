@@ -89,7 +89,12 @@ version ships.
 
 Issues go the same way. The status at the top of an issue shows where it stands: Backlog until someone picks it
 up, In progress while it is being worked on, In review when it is done in the code, Done once the version with it
-is out.
+is out. The milestone "Next release" holds what the next version brings.
+
+Labels tell the kind of task (`bug`, `enhancement`, `translation`, `documentation`), the part of the app (`area: …`)
+and the system, when it is about one (`windows`, `macos`, `linux`). They are set from the form's answers and from the
+files a pull request changes. [`help wanted`](https://github.com/Piwqust/BoltTorrent/labels/help%20wanted) marks what
+is free to take, and `needs info` what waits for an answer from the person who opened it.
 
 ## How the code is written
 
