@@ -1161,6 +1161,9 @@ mod tests {
         for a in acts {
             let name = match a {
                 R::AddPeers => AddPeersTo.name(),
+                R::Pause => PauseSelected.name(),
+                R::Resume => StartSelected.name(),
+                R::Remove => RemoveSelected.name(),
                 R::Announce => Reannounce.name(),
                 R::Check => Recheck.name(),
                 R::CheckFirst => CheckFirst.name(),

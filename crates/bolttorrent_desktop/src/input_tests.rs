@@ -2460,7 +2460,7 @@ fn folding_the_tiles_is_tablos_and_is_kept(cx: &mut TestAppContext) {
     for (look, there) in [(Look::Tablo, true), (Look::Classic, false)] {
         let mut w = open(cx, look);
         w.keys("ctrl-p");
-        w.type_text("compact");
+        w.type_text("collapse");
         w.keys("enter");
         assert_eq!(w.read(|m| !m.palette_open && m.hero_compact()), there, "{look:?}");
     }

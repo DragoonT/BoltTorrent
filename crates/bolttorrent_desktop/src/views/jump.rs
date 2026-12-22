@@ -41,7 +41,7 @@ impl Typed {
 }
 
 /// The letter a key types into a name, none for a shortcut and for a key without one. A Space is
-/// one only inside a name ([`Typed::typing`]).
+/// one only inside a name ([`Typed::typing`]); "?" asks for the shortcuts (`views::keys_card`).
 pub fn letter(k: &Keystroke) -> Option<String> {
     let m = k.modifiers;
     if m.control || m.alt || m.platform || m.function {
@@ -53,7 +53,7 @@ pub fn letter(k: &Keystroke) -> Option<String> {
     })?;
     let mut chars = typed.chars();
     match (chars.next(), chars.next()) {
-        (Some(c), None) if !c.is_whitespace() && !c.is_control() => Some(typed),
+        (Some(c), None) if !c.is_whitespace() && !c.is_control() && c != '?' => Some(typed),
         _ => None,
     }
 }
