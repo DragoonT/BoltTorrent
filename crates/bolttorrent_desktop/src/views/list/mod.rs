@@ -1636,25 +1636,44 @@ impl ListView {
             (true, false, Lang::Ru) => format!("Сейчас в «{scope}» ничего нет."),
             (true, true, _) => L("Nothing found.", "Ничего не нашлось.").to_owned(),
         };
-        let hint = if q.is_empty() {
-            L(
-                "The filter hides the rest of the tab.",
-                "Остальное на вкладке скрыто фильтром.",
-            )
-        } else {
-            L(
-                "Try part of the name or at least 6 digits of the info hash.",
-                "Введите часть названия или хотя бы 6 символов хеша раздачи.",
-            )
+        // Not here is where Search begins: the words go with it.
+        let seek = !q.is_empty() && f.scope != Some(Kind::Air);
+        let hint = match (q.is_empty(), seek) {
+            (true, _) => L("The filter hides the other torrents.", "Остальные раздачи скрыты фильтром."),
+            (_, true) => L(
+                "Your list has no such torrent. It may be on the internet.",
+                "В списке такого торрента нет. Возможно, он есть в интернете.",
+            ),
+            _ => L("Try another part of the name.", "Попробуйте другую часть названия."),
         };
+        let words: String = if q.chars().count() > 28 {
+            q.chars().take(27).chain(['…']).collect()
+        } else {
+            q.to_owned()
+        };
+        let query = q.to_owned();
+        let seek = seek.then(|| {
+            let label = match lang() {
+                Lang::En => format!("Find torrents: “{words}”"),
+                Lang::Ru => format!("Найти торрент «{words}»"),
+            };
+            button("list-seek", Variant::Primary, true, Some(glyph::FIND), label, p)
+                .debug_selector(|| "list-seek".into())
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let query = query.clone();
+                    this.model.update(cx, |m, cx| m.search_for(query, cx));
+                }))
+        });
         div()
             .id("list-none")
+            .flex_1()
             .flex()
             .flex_col()
             .items_center()
+            .justify_center()
             .gap(px(6.))
             .px(px(24.))
-            .py(px(28.))
+            .py(px(20.))
             .child(
                 div()
                     .size(theme::ctl(36.))
@@ -1684,25 +1703,20 @@ impl ListView {
                     .child(hint),
             )
             .child(
-                button(
-                    "list-show-all",
-                    Variant::Ghost,
-                    true,
-                    None,
-                    L("Show all", "Показать все"),
-                    p,
-                )
-                .mt(px(6.))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    // List.tsx clears the search and the filter; the category goes too, or
-                    // "Show all" could still show nothing.
-                    this.cat = Cat::All;
-                    cx.notify();
-                    this.model.update(cx, |m, cx| {
-                        m.set_search(String::new(), cx);
-                        m.set_filter(Filter::All, cx);
-                    });
-                })),
+                div().mt(px(6.)).flex().flex_wrap().justify_center().gap(px(8.)).children(seek).child(
+                    button("list-show-all", Variant::Ghost, true, None, L("Show all", "Показать все"), p)
+                        .debug_selector(|| "list-show-all".into())
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            // The search, the filter and the category: any of them alone could
+                            // still show nothing.
+                            this.cat = Cat::All;
+                            cx.notify();
+                            this.model.update(cx, |m, cx| {
+                                m.set_search(String::new(), cx);
+                                m.set_filter(Filter::All, cx);
+                            });
+                        })),
+                ),
             )
             .into_any_element()
     }

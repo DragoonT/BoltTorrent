@@ -528,3 +528,21 @@ fn typing_goes_to_a_name_and_pages_by_the_screen(cx: &mut TestAppContext) {
         assert_eq!(on(&mut w), "Archive 000");
     }
 }
+
+/// Nothing in the list under that name: Search takes the words, or everything is shown again.
+#[gpui_kit::test]
+fn a_name_that_is_not_in_the_list_goes_to_search(cx: &mut TestAppContext) {
+    let mut w = list(cx, Scenario::Plain, ViewMode::Rows);
+    w.keys("ctrl-f");
+    w.type_text("dune part");
+    w.frames(1);
+    assert!(w.names().is_empty());
+    w.click_at("list-seek");
+    assert!(w.read(|m| m.search_open));
+    w.update_model(|m, cx| m.open_search(false, cx));
+    w.frames(1);
+    w.click_at("list-show-all");
+    assert!(w.read(|m| m.search.is_empty()));
+    w.frames(1);
+    assert!(!w.names().is_empty());
+}

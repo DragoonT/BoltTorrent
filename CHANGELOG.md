@@ -41,6 +41,7 @@ items into the signed update file. -->
   has the whole torrent menu for all of them under “⋯”. It appears where the panel does not speak of them.
 - In Tablo's list, type the beginning of a name to go to it. PageUp and PageDown move by a screen, with Shift they
   select it.
+- When nothing in the list has the name you typed, a button looks for it with Find torrents.
 
 ### Fixed
 
