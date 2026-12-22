@@ -63,7 +63,7 @@ const eights = (s: string) => s.match(/.{8}/g)!;
     </div>
   </section>
 
-  <section class="g-check next" id="check" aria-labelledby="g-h-check">
+  <section class="g-check" id="check" aria-labelledby="g-h-check">
     <div class="cols g-check-top">
       <div class="g-says ink" role="status" data-live><h2 id="g-h-check">Check the file.</h2></div>
       <p class="g-why ink" id="g-why" data-live>Give it to this page. It is read in your browser and sent nowhere, and its SHA-256 sum is held against the published ones. A sum is 64 digits made from every byte. Change one byte, and about 60 of them change.</p>
@@ -91,14 +91,14 @@ const eights = (s: string) => s.match(/.{8}/g)!;
     <p class="g-list note">The same list is on GitHub: <a href={site.links.sums}>SHA256SUMS.txt</a>.</p>
   </section>
 
-  <section class="g-type next" id="terminal" aria-labelledby="g-h-type">
+  <section class="g-type" id="terminal" aria-labelledby="g-h-type">
     <h2 id="g-h-type" class="cols"><span class="ink">Or type it.</span></h2>
     <ul class="g-cmds">
       {terminal.map((t) => <li class={t.os === 'both' ? '' : `only-${t.os}`}><p class="g-cmd"><code>{t.c.split(' ').map((w) => <><span>{w}</span>{' '}</>)}</code><button type="button" data-copy={t.c} aria-label={`Copy the command for ${t.t}`}>Copy</button></p><p class="g-cmd-t"><b>{t.t}</b> {t.d}</p></li>)}
     </ul>
   </section>
 
-  <section class="g-start next" id="start" aria-labelledby="g-h-start">
+  <section class="g-start" id="start" aria-labelledby="g-h-start">
     <div class="cols">
       <h2 id="g-h-start" class="ink"><span class="for-windows">Windows stops it once.</span><span class="for-mac">macOS stops it once.</span></h2>
       <div class="g-switch"><fieldset class="pair"><legend>System</legend>{systems.map((os) => <label><input type="radio" name="g-os" value={os} /><span>{os === 'mac' ? 'Mac' : 'Windows'}</span></label>)}</fieldset></div>
@@ -149,12 +149,12 @@ const eights = (s: string) => s.match(/.{8}/g)!;
     </div>
   </section>
 
-  <section class="g-source next" id="build" aria-labelledby="g-h-build">
+  <section class="g-source" id="build" aria-labelledby="g-h-build">
     <div class="cols"><h2 id="g-h-build">Or build it yourself.</h2>{systems.map((os) => <p class={`for-${os}`}>{source[os].need}</p>)}</div>
     {systems.map((os) => <ul class={`g-cmds for-${os}`}>{source[os].lines.map((l) => <li><p class="g-cmd"><code>{l.c.split(' ').map((w) => <><span>{w}</span>{' '}</>)}</code><button type="button" data-copy={l.c} aria-label={`Copy: ${l.d}`}>Copy</button></p><p class="g-cmd-t">{l.d}</p></li>)}</ul>)}
   </section>
 
-  <section class="g-next next" aria-label="Where to go from here">
+  <section class="g-next" aria-label="Where to go from here">
     <ul class="cols">
       <li><a href="/from-qbittorrent/"><b>Coming from qBittorrent</b><span>What comes over, and what stays</span></a></li>
       <li><a href="/keyboard/"><b>The keyboard</b><span>Every shortcut, and a drill</span></a></li>
