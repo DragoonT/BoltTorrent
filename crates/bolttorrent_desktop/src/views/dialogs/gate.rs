@@ -22,7 +22,7 @@ use crate::{
     theme::{self, Palette, glyph},
     views::{
         dialogs::{
-            self, Btn, DialogFocus, Frame, Menus, Shown, Size, btn, dialog, field_err,
+            self, Btn, DialogFocus, Frame, Menus, Shown, Size, btn, field_err,
             folder_box, glyph_el, note, scroll_thumb, tinted, tip,
         },
         explain::{Explain, Term},
@@ -1418,12 +1418,21 @@ impl Render for GateView {
         let close = Rc::new(|this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
             this.close(window, cx)
         });
-        let card = match self.rename_act(&p, cx) {
-            Some(act) => {
-                dialogs::dialog_acting(frame, act, &self.focus.handle, &p, window, cx, close)
-            }
-            None => dialog(frame, &self.focus.handle, &p, window, cx, close),
-        };
+        let act = self.rename_act(&p, cx);
+        // «Скачать» is pressed while a link's files are looked for: it stays under the pointer
+        // whatever is found.
+        let stays = !list && self.one.is_link() && !self.one.sought();
+        let foot = self.one.foot.clone();
+        let card = dialogs::dialog_on_foot(
+            frame,
+            act,
+            (&foot, stays),
+            &self.focus.handle,
+            &p,
+            window,
+            cx,
+            close,
+        );
         div()
             .absolute()
             .top_0()

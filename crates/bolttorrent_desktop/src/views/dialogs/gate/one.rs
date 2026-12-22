@@ -117,6 +117,8 @@ pub(super) struct One {
     pub(super) finder: files::Finder,
     /// The list keeps this height: a link's files take the place that was held for them.
     pub(super) held_h: f32,
+    /// Where the dialog's foot stood while its files were looked for.
+    pub(super) foot: super::dialogs::Foot,
     pub(super) loading: bool,
     /// It waits for its turn to be looked for (`AT_ONCE`).
     pub(super) waits: bool,
@@ -163,6 +165,7 @@ impl One {
             listed: Rc::default(),
             finder: files::Finder::default(),
             held_h: 0.,
+            foot: super::dialogs::Foot::default(),
             loading: false,
             waits: false,
             early: Rc::default(),
@@ -282,8 +285,8 @@ impl GateView {
         one.req += 1;
         one.loading = true;
         one.waits = false;
-        // A link's files take a while: they get the place where they were waited for, and the
-        // buttons under them stay where the pointer is.
+        // A link's files take a while: they get the place where they were waited for, and what is
+        // more of them goes upward (`dialogs::Foot`).
         one.held_h = if one.is_link() { WAIT_H } else { 0. };
         one.early = Rc::default();
         let (req, early) = (one.req, one.early.clone());
