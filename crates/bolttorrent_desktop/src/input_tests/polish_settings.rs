@@ -375,3 +375,22 @@ fn notifications_lose_their_sound(cx: &mut TestAppContext) {
     w.tick_until("silent", move |_| !sound(&b));
     w.undo_until("with a sound again", |_| sound(&backend));
 }
+
+/// × on the offer to move from qBittorrent takes it away for good, in both looks; the toast can
+/// bring it back.
+#[gpui_kit::test]
+fn the_offer_of_qbittorrent_is_declined_once(cx: &mut TestAppContext) {
+    for (look, go) in [(Look::Tablo, "intake-qb-go"), (Look::Classic, "cl-intake-qb-go")] {
+        let mut w = open_with(cx, look, Scenario::NoAdapter, Prefs::default(), StartOptions::default());
+        w.update_model(|m, cx| m.set_mode(Kind::Intake, cx));
+        w.tick_until("the offer", |w| w.drawn(go));
+        w.click_at("qb-line-x");
+        assert!(!w.drawn(go), "{look:?}: it is gone");
+        assert!(w.read(|m| m.prefs.qb_declined));
+        w.frames(3);
+        assert!(!w.drawn(go));
+        let undo = w.read(|m| m.toasts.last().and_then(|t| t.action.clone())).expect("«Отменить»");
+        w.update_model(|m, cx| (undo.run)(m, cx));
+        w.tick_until("it is back", |w| w.drawn(go));
+    }
+}

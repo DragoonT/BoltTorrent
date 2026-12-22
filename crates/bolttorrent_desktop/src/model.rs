@@ -3005,6 +3005,7 @@ impl AppModel {
             mini: now.mini,
             main: now.main,
             air_worked: now.air_worked,
+            qb_declined: now.qb_declined,
             last: now.last,
             last_download: now.last_download.filter(|_| came.remember_download_folder != Some(false)),
             locked: now.locked,
@@ -3173,6 +3174,9 @@ impl AppModel {
     /// How many torrents of qBittorrent could come over, as last answered (0 until the first
     /// answer); asked again when the answer is half a minute old.
     pub fn qb_waiting(&mut self, cx: &mut Context<Self>) -> usize {
+        if self.prefs.qb_declined {
+            return 0;
+        }
         let (known, fresh) = match self.qb_fresh {
             Some((n, at)) => (n, at.elapsed() < FREE_EVERY),
             None => (0, false),
@@ -3195,6 +3199,29 @@ impl AppModel {
             .detach();
         }
         known
+    }
+
+    /// × on the offer to move from qBittorrent: it does not come back by itself; the toast says
+    /// where it is, and «Отменить» brings it back.
+    pub fn decline_qb(&mut self, declined: bool, cx: &mut Context<Self>) {
+        self.prefs.qb_declined = declined;
+        if let Some(path) = &self.prefs_path
+            && let Err(e) = crate::prefs::save_qb_declined(path, declined)
+        {
+            eprintln!("Could not save the window's settings: {e:#}");
+        }
+        if declined {
+            let undo = ToastAction {
+                label: L("Undo", "Отменить").to_owned(),
+                run: Rc::new(|m, cx| m.decline_qb(false, cx)),
+            };
+            let said = L(
+                "You can bring the torrents over later: Settings → General → Moving and backup",
+                "Раздачи можно перенести и\u{a0}позже: Настройки → Общие → Перенос и\u{a0}копия",
+            );
+            self.toast(said, ToastTone::Info, Some(8), Some(undo), cx);
+        }
+        cx.notify();
     }
 
     /// «Перенести…»: Settings → General, brought to the row that does it and lit.

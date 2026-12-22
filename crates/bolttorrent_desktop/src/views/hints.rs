@@ -6,7 +6,8 @@
 
 use gpui_kit::{
     AnyElement, App, AsyncApp, Div, Entity, FontWeight, InteractiveElement as _,
-    ParentElement as _, PathPromptOptions, SharedString, Stateful, Styled as _, div,
+    ParentElement as _, PathPromptOptions, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, div,
     prelude::FluentBuilder as _, px,
 };
 
@@ -14,7 +15,8 @@ use crate::{
     format::bytes,
     i18n::{L, Lang, count, lang},
     model::AppModel,
-    theme::{self, Palette},
+    theme::{self, KeyStop as _, Palette},
+    views::dialogs::tip,
 };
 
 /// Under this height of the window the empty lists leave out their picture: with a hint over
@@ -177,8 +179,34 @@ pub fn qb_button() -> &'static str {
 }
 
 /// The line under the folder's while a qBittorrent on this computer has torrents that are not
-/// here; the look's button opens the row in Settings that does it (`AppModel::open_qb_import`).
-pub fn qb_line(n: usize, button: AnyElement, dense: bool, p: &Palette) -> Stateful<Div> {
+/// here; the look's button opens the row in Settings that does it (`AppModel::open_qb_import`), ×
+/// takes the offer away for good (`AppModel::decline_qb`).
+pub fn qb_line(
+    n: usize,
+    button: AnyElement,
+    model: &Entity<AppModel>,
+    dense: bool,
+    p: &Palette,
+) -> Stateful<Div> {
+    let model = model.clone();
+    let (hover, press, ink) = (p.raise_2, p.raise_3, p.text);
+    let close = div()
+        .id("qb-line-x")
+        .debug_selector(|| "qb-line-x".into())
+        .key_stop()
+        .flex_shrink_0()
+        .size(px(28.))
+        .rounded(theme::r(6.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_color(p.text_3)
+        .cursor_pointer()
+        .hover(move |s| s.bg(hover).text_color(ink))
+        .active(move |s| s.bg(press))
+        .child(theme::svg_icon_inherit("x", 12.))
+        .tooltip(tip(L("Don't offer again", "Больше не\u{a0}предлагать")))
+        .on_click(move |_, _, cx| model.update(cx, |m, cx| m.decline_qb(true, cx)));
     card("intake-qb-line", false, dense, p)
         .child(
             div()
@@ -188,6 +216,7 @@ pub fn qb_line(n: usize, button: AnyElement, dense: bool, p: &Palette) -> Statef
         )
         .child(div().flex_1().min_w_0().truncate().child(qb_text(n)))
         .child(button)
+        .child(close)
 }
 
 /// «Изменить»: the folder picker Settings uses; the folder chosen is saved with «Отменить»

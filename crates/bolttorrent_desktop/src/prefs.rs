@@ -33,6 +33,8 @@ pub struct Prefs {
     /// Air's adapter has been up at least once here: from then on a missing adapter is «Нет
     /// адаптера», never «Адаптер не выбран» (`AppModel::adapter_chosen`).
     pub air_worked: bool,
+    /// «Из qBittorrent можно перенести…» over the empty list was closed: it is not offered again.
+    pub qb_declined: bool,
     /// The tab and the torrent open when the window was last used.
     pub last: LastOpen,
     /// Unset in older installations, which already remember the last folder.
@@ -236,6 +238,18 @@ pub fn save_locked(path: &std::path::Path, locked: bool) -> anyhow::Result<()> {
     })
 }
 
+/// Notes in window.json whether the offer to move from qBittorrent was declined
+/// (`Prefs::qb_declined`).
+pub fn save_qb_declined(path: &std::path::Path, declined: bool) -> anyhow::Result<()> {
+    bolttorrent_services::update_window_json(path, |m| {
+        if declined {
+            m.insert("qb_declined".into(), true.into());
+        } else {
+            m.remove("qb_declined");
+        }
+    })
+}
+
 /// Notes in window.json that Air's adapter was up once (`Prefs::air_worked`).
 pub fn save_air_worked(path: &std::path::Path) -> anyhow::Result<()> {
     bolttorrent_services::update_window_json(path, |m| {
@@ -379,6 +393,10 @@ impl Prefs {
                 .filter(MainPlacement::sane),
             air_worked: m
                 .get("air_worked")
+                .and_then(Value::as_bool)
+                .unwrap_or_default(),
+            qb_declined: m
+                .get("qb_declined")
                 .and_then(Value::as_bool)
                 .unwrap_or_default(),
             remember_download_folder,
@@ -786,6 +804,12 @@ mod tests {
         save_air(&file, true).unwrap();
         let on = Prefs::from_json(&std::fs::read_to_string(&file).unwrap());
         assert_eq!(on.air, Some(true));
+        let declined = || Prefs::from_json(&std::fs::read_to_string(&file).unwrap()).qb_declined;
+        assert!(!declined());
+        save_qb_declined(&file, true).unwrap();
+        assert!(declined(), "the offer of qBittorrent stays closed after a restart");
+        save_qb_declined(&file, false).unwrap();
+        assert!(!declined());
         p.forget_use();
         assert!(!p.locked, "the demo is never locked by the user's lock");
         assert!(!p.air_worked && p.last == LastOpen::default());
