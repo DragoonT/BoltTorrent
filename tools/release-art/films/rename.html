@@ -19,7 +19,7 @@ function START() {
   const files = table([["01 — part 1.iso", "982 MB", 982], ["02 — part 2.iso", "607 MB", 607], ["03 — part 3.iso", "824 MB", 824], ["04 — part 4.iso", "968 MB", 968]], 14);
   const OLD = "01 — part 1", NEW = "01 installer";
   const [l1, l2] = $$("#phrase div"), A = letters(l1, "Rename it"), B = letters(l2, "before it lands.");
-  const PICK = 420, TYPE = 900, KEY = 62, ASK = 1840, PRESS = 2860, LAND = PRESS + 140, BACK = 3000, SAY = 3750, OUT = 5900;
+  const PICK = 420, TYPE = 900, KEY = 2 * FRAME, ASK = 1840, PRESS = 2860, LAND = PRESS + 140, BACK = 3000, SAY = 3750, OUT = 5900;
   const near = { x: 300, y: 104, s: 2.05, tilt: 40, rot: -11, ox: -20, oy: -110 };
 
   FILM.seek = (t) => {
@@ -27,7 +27,7 @@ function START() {
     b.look({ x: mix(near.x, 603, p), y: mix(near.y, files.height / 2, p), s: mix(near.s, 0.985, p), tilt: mix(near.tilt, 52, p), rot: mix(near.rot, 0, p), ox: mix(near.ox, 0, p), oy: mix(near.oy, 178, p) });
 
     // the name being typed over; at the end the old one is there again
-    const y = files[0].y + 40, n = clamp(Math.floor((t - TYPE) / KEY) + 1, 0, NEW.length), fresh = 1 - seg(t, OUT + 250, OUT + 600), lemon = seg(t, ASK - 100, ASK + 300);
+    const y = files[0].y + 40, n = clamp(Math.floor((t - TYPE) / KEY + 0.001) + 1, 0, NEW.length), fresh = 1 - seg(t, OUT + 250, OUT + 600), lemon = seg(t, ASK - 100, ASK + 300);
     b.font(41);
     if (t < TYPE) {
       const w = b.width(OLD), k = seg(t, PICK, PICK + 300, E.io3);

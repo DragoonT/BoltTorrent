@@ -6,6 +6,8 @@
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const mix = (a, b, p) => a + (b - a) * p;
 const TAU = Math.PI * 2;
+// What changes at once (a typed letter) has to do it at the start of a frame, or the blur shows both states over each other.
+const FRAME = 1000 / 30;
 
 const E = {
   lin: (p) => p,

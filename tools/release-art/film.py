@@ -75,7 +75,7 @@ def part(job):
     page, scale, fps, frames, folder = job
     s = Stage(page, scale)
     for i in frames:
-        Image.fromarray(s.frame(i * 1000 / fps, 1000 / FPS * SHUTTER)).save(Path(folder) / f"{i:05d}.png", compress_level=1)
+        Image.fromarray(s.frame(i * 1000 / fps, 1000 / FPS * SHUTTER * 0.98)).save(Path(folder) / f"{i:05d}.png", compress_level=1)
     s.close()
     return s.errors
 
