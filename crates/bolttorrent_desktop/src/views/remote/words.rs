@@ -145,8 +145,8 @@ pub fn said(f: &RemoteFault, auth: RemoteAuth) -> Said {
         RemoteFault::WrongLogin => s(
             L("Wrong user name or password.", "Неверное имя или пароль."),
             L(
-                "After several wrong tries the server blocks this computer for a while.",
-                "После нескольких неверных попыток сервер на время заблокирует этот компьютер.",
+                "They are the ones of the Web UI in qBittorrent's settings there. After several wrong tries the server blocks this computer for a while.",
+                "Нужны те, что заданы для веб-интерфейса в настройках qBittorrent на сервере. После нескольких неверных попыток он на время заблокирует этот компьютер.",
             ),
         ),
         RemoteFault::WrongKey => s(
