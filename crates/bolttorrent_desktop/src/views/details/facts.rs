@@ -34,9 +34,9 @@ const HELP: f32 = 18.;
 type Press = Box<dyn Fn(&mut DetailsView, &mut Context<DetailsView>)>;
 
 pub(super) struct Fact {
-    id: &'static str,
+    pub(super) id: &'static str,
     label: &'static str,
-    value: String,
+    pub(super) value: String,
     help: Option<Explain>,
     /// What the pointer reads; without it, the value where it is cut.
     tip: Option<String>,
@@ -84,9 +84,9 @@ pub(super) fn columns(w: f32, scale: f32) -> usize {
     (((w - 32. + BETWEEN) / (one + BETWEEN)).floor() as usize).clamp(1, 3)
 }
 
-/// How wide the value of a fact is in a pane `w` px wide.
-pub(super) fn value_w(w: f32, cols: usize, scale: f32) -> f32 {
-    (w - 32. - BETWEEN * (cols - 1) as f32) / cols as f32 - LABEL * scale - GAP
+/// How wide the value of a fact is in a pane `w` px wide, beside labels `label` wide (`label_w`).
+pub(super) fn value_w(w: f32, cols: usize, label: f32) -> f32 {
+    (w - 32. - BETWEEN * (cols - 1) as f32) / cols as f32 - label - GAP
 }
 
 /// Which column each of `n` groups stands in: one after the other, round the columns, so that two
@@ -195,7 +195,7 @@ mod tests {
         assert_eq!(columns(560., 1.25), 1);
         for w in [400., 560., 745., 985., 1200., 1900.] {
             let n = columns(w, 1.);
-            assert!(value_w(w, n, 1.) >= VALUE || n == 1, "{w}: {n} columns");
+            assert!(value_w(w, n, LABEL) >= VALUE || n == 1, "{w}: {n} columns");
         }
     }
 

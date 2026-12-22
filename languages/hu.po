@@ -8428,7 +8428,7 @@ msgstr "eltér"
 #: crates/bolttorrent_desktop/src/views/rss/rule_editor.rs
 #: crates/bolttorrent_desktop/src/views/settings/category_rules.rs
 msgid "As in Settings"
-msgstr "Beállítások szerint"
+msgstr "Alapbeállítás"
 
 #. Russian: Не раздавать
 #: crates/bolttorrent_desktop/src/views/dialogs/edit.rs
@@ -8535,7 +8535,7 @@ msgstr "Peerek max."
 #. Russian: как в настройках
 #: crates/bolttorrent_desktop/src/views/dialogs/edit.rs
 msgid "as in Settings"
-msgstr "beállítás szerint"
+msgstr "alapbeállítás"
 
 #. Russian: Раздавать до рейтинга
 #: crates/bolttorrent_desktop/src/views/dialogs/edit.rs

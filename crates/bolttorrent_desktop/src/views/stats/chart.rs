@@ -463,8 +463,8 @@ pub fn chart(
     let room = theme::fs(match a.unit {
         Unit::Hour => 46.,
         Unit::Month => 52.,
-        Unit::Day if n <= 7 => 96.,
-        Unit::Day => 64.,
+        Unit::Day if n <= 7 => 96. * format::day_wide(),
+        Unit::Day => 64. * format::day_wide(),
     })
     .as_f32();
     let mut every = ((n as f32 * room / width).ceil() as usize).max(1);

@@ -7544,13 +7544,13 @@ msgstr "Ativar super-semeadura"
 #: crates/bolttorrent_desktop/src/views/details/share.rs
 #, python-brace-format
 msgid "Category {name}: {v}"
-msgstr "Categoria “{name}”: {v}"
+msgstr "Categoria {name}: {v}"
 
 #. Russian: Категория «{name}»: нет
 #: crates/bolttorrent_desktop/src/views/details/share.rs
 #, python-brace-format
 msgid "Category {name}: none"
-msgstr "Categoria “{name}”: nenhum"
+msgstr "Categoria {name}: nenhum"
 
 #. Russian: Общий: {global}
 #: crates/bolttorrent_desktop/src/views/details/share.rs

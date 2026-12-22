@@ -53,6 +53,16 @@ pub fn day_month_year(d: NaiveDate) -> String {
     Lf!("{day} {month} {year}", "{day} {month} {year}", day = d.day(), month = month_short(d), year = d.year())
 }
 
+/// How much wider "28 Sep" has to be in the language of a translation («szept. 28.»), where a
+/// column or a step of a chart was measured for the two languages of the code. Never narrower.
+pub fn day_wide() -> f32 {
+    if !matches!(crate::i18n::lang(), crate::i18n::Lang::Other(_)) {
+        return 1.;
+    }
+    let of = |m| NaiveDate::from_ymd_opt(2026, m, 28).map_or(0, |d| day_month(d).chars().count());
+    ((1..=12).map(of).max().unwrap_or(0) as f32 / 6.).max(1.)
+}
+
 /// "3 Dec" that stays on one line.
 pub fn day_month_whole(d: NaiveDate) -> String {
     day_month(d).replace(' ', "\u{a0}")

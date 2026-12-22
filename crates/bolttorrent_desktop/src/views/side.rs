@@ -367,7 +367,7 @@ impl SideView {
             )
             .child(
                 div()
-                    .w(theme::fs(16.) * 2.5)
+                    .w(theme::fs(16.) * 2.5 * crate::format::day_wide())
                     .flex_shrink_0()
                     .text_color(p.text_3)
                     .whitespace_nowrap()

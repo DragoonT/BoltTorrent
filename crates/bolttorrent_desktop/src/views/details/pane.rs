@@ -250,6 +250,9 @@ fn stop_aside(t: &Torrent) -> Option<(&'static str, String)> {
     Some((stop.word(), parts.join(" · ")))
 }
 
+/// The fact whose words are as many as its place has room for.
+const RATIO: &str = "pane-ratio-now";
+
 impl DetailsView {
     /// The torrent's file count, once the Files tab has loaded it.
     pub fn pane_files_count(&self, hash: &str) -> Option<usize> {
@@ -531,7 +534,9 @@ impl DetailsView {
             peers_connected = t.peers_connected,
         );
         let ncols = self.fact_cols(window, cx);
-        let ratio = match t.ratio_limit {
+        let pane_w = self.pane_width(window, cx);
+        // As much as fits beside the labels, which are as wide as the language makes them.
+        let ratio = |label_w: f32, window: &Window| match t.ratio_limit {
             // A limit of 0: it stops as soon as it is here.
             Some(r) if r <= 0. => Lf!(
                 "{ratio} · don't seed",
@@ -556,7 +561,7 @@ impl DetailsView {
                 });
                 let left = left.unwrap_or_default();
                 // The rank gives way first (the tooltip has it), then the way to the milestone.
-                let room = facts::value_w(self.pane_width(window, cx), ncols, text_scale()) - 4.;
+                let room = facts::value_w(pane_w, ncols, label_w) - 4.;
                 let fits = |s: &String| {
                     figures_width(window, s, theme::fs(12.5), FontWeight::NORMAL) <= room
                 };
@@ -652,7 +657,7 @@ impl DetailsView {
             Fact::new("pane-done", L("Downloaded", "Скачано"), done_of),
             Fact::new("pane-speed", L("Speed", "Скорость"), speeds),
             Fact::new("pane-sent", L("Uploaded", "Отдано"), bytes(t.uploaded_bytes)),
-            Fact::new("pane-ratio-now", L("Ratio", "Рейтинг"), ratio)
+            Fact::new(RATIO, L("Ratio", "Рейтинг"), String::new())
                 .help(Explain::new("pane-ratio", &[Term::Ratio, Term::Miles], p))
                 .tip(road),
         ];
@@ -703,7 +708,10 @@ impl DetailsView {
         let mut groups = vec![download, peers, place];
         groups.extend(self.about(t));
         let label_w = facts::label_w(&groups, window);
-        let grid = facts::grid(groups, ncols, label_w, self.pane_width(window, cx), p, window, cx);
+        if let Some(f) = groups[0].iter_mut().find(|f| f.id == RATIO) {
+            f.value = ratio(label_w, window);
+        }
+        let grid = facts::grid(groups, ncols, label_w, pane_w, p, window, cx);
 
         let bar_row = |label: &str, help: Option<Explain>, bar: AnyElement, value: String| {
             div()
