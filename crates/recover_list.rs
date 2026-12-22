@@ -1,6 +1,6 @@
 //! The startup question about a damaged list, shared by both windows. Always default to leaving
 //! files alone.
-use bolttorrent_core::{AdapterProbe, Config, Engine, store::recovery::Recovery};
+use bolttorrent_core::{AddingSettings, AdapterProbe, Config, Engine, store::recovery::Recovery};
 use std::sync::Arc;
 
 pub fn start(
@@ -10,8 +10,15 @@ pub fn start(
     interactive: bool,
     russian: Option<bool>,
 ) -> anyhow::Result<Option<Engine>> {
+    let new = !cfg.data_dir().join("seeds.json").exists();
     let error = match Engine::start(cfg.clone(), probe.clone(), handle.clone()) {
-        Ok(engine) => return Ok(Some(engine)),
+        Ok(engine) => {
+            if new {
+                // Not saved, it stays as in an old list, and the settings say so.
+                let _ = handle.block_on(engine.set_adding(AddingSettings::of_new_list()));
+            }
+            return Ok(Some(engine));
+        }
         Err(e) if !interactive || !cfg!(any(windows, target_os = "macos")) => return Err(e),
         Err(e) => e,
     };

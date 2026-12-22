@@ -157,6 +157,13 @@ impl Default for AddingSettings {
 }
 
 impl AddingSettings {
+    /// What a new list starts with. `default()` is what a list saved before a setting existed
+    /// means, so what is better for newcomers alone is said here: deleted files go to the
+    /// Recycle Bin.
+    pub fn of_new_list() -> Self {
+        Self { remove_mode: RemoveMode::RecycleBin, ..Self::default() }
+    }
+
     /// The options of a watched folder (case and a trailing slash do not matter).
     pub fn watch_folder(&self, folder: &Path) -> Option<&WatchFolder> {
         self.watch.iter().find(|w| same_folder(&w.folder, folder))
@@ -1401,6 +1408,8 @@ mod tests {
         assert!(s.show_dialog && !s.start_paused && !s.auto_tmm);
         assert_eq!(s.content_layout, ContentLayout::Original);
         assert_eq!(s.remove_mode, RemoveMode::Delete);
+        // Only a new list starts with the Recycle Bin.
+        assert_eq!(AddingSettings::of_new_list().remove_mode, RemoveMode::RecycleBin);
         let s: AddingSettings = serde_json::from_str(
             r#"{"content_layout":"no_subfolder","watch":[{"folder":"D:\\W","start_paused":true}]}"#,
         )

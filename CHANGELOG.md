@@ -87,6 +87,8 @@ items into the signed update file. -->
 
 ### Easier
 
+- On a new install, deleting a torrent with its files sends them to the Recycle Bin, so they can be brought back. If you
+  already use BoltTorrent, nothing changes: the choice is in Settings → Downloads.
 - Every award has a new trophy animation in two parts. When you earn an award or open it, its trophy arrives with a
   short scene of its own; after that it stays calm and moves only a little for as long as you look at it. Point at a
   trophy in the list and it comes alive too. Several trophies, such as the owl, the chest and the cake, are drawn anew.
