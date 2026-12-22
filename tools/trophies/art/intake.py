@@ -315,59 +315,243 @@ def sparks_at(t, parent, p, t0, colour, n=7, power=70, seed=1):
     burst(t, parent, p, n, t0, lambda g, i: g.fill(spark_path(17 if i % 2 else 12, 0.2), ("#ffffff", colour)[i % 2]), power=power, up=0.6, spread_=340, dur=22, fall=0.1, seed=seed, stagger=0.1)
 
 
-@trophy("downloads_10", fit=(0.96, (256, 486)))
-def downloads_10(t):
-    """It shakes off its load, opens its arms for more, and staggers as three new cubes slam onto it."""
-    slams = (67, 78, 89)
-    tilt = keyed((0, 6), (7, 6), (17, -13), (25, 19), (33, -19), (42, 8), (51, -4), (slams[0], -2, "out"), (slams[0] + 6, 15), (slams[1], 12, "out"), (slams[1] + 7, -17), (slams[2], -13, "out"),
-                 (slams[2] + 9, 16), (112, -13), (125, 13), (138, 0), (150, 9), (162, 4.5), (172, 6), (END, 6))
-    squash = keyed((0, 0), (7, 0), (15, 0.05), (24, -0.04), (34, 0.03), (44, 0), (56, 0.07), (slams[0] - 2, -0.02, "out"), (slams[0] + 4, 0.09), (slams[1] - 1, 0.01, "out"), (slams[1] + 4, 0.11),
-                   (slams[2] - 1, 0.02, "out"), (slams[2] + 4, 0.15), (slams[2] + 15, -0.03), (slams[2] + 27, 0.02), (slams[2] + 38, 0), (END, 0))
-    bend = keyed((0, 0), (8, 0), (20, 7), (30, -7), (40, 3), (56, 26), (slams[0], 6, "out"), (slams[0] + 4, 18), (slams[1], 0, "out"), (slams[1] + 4, 20), (slams[2], 0, "out"), (slams[2] + 5, 14), (slams[2] + 15, -8),
-                 (slams[2] + 25, 6), (slams[2] + 36, 0), (END, 0))
-    pull = (lambda f: during(f, 44, 98, 14) * (0.75 + 0.25 * math.sin(f * 0.45)))
-    g = ground(t, y=484, r=128)
-    g.tr["d"] = B(lambda f: (-1.5 * tilt(f) + 9, 0), 4)
-    st = Stand(t, tilt, squash, slide=lambda f: -1.5 * (tilt(f) - 6), cy=322)
+class Horseshoe:
+    """A horseshoe magnet as a solid: a thick U that stands on its bend, turned by `yaw(f)` and seen from `pitch(f)` above.
+    Its own points are (x to the right, y down, z to the eye) from the middle of the bend; `at` puts them on the canvas.
+    `side`: 1 if it is always its right side that is seen (yaw below 0), -1 the left one, 0 both in turn."""
 
-    def dress(m, l):
+    def __init__(self, yaw, pitch, step, r=106, w=80, leg=96, deep=72, foot=468, side=1):
+        self.yaw, self.pitch, self.step, self.r, self.w, self.leg, self.deep, self.foot, self.side = yaw, pitch, step, r, w, leg, deep, foot, side
+        self.top = -leg - 50            # the upper side of the poles
+
+    # -- where things are
+    def view(self, f, c=None):
+        """The View of the whole magnet, or of something whose middle is the point c of it."""
+        v = View(self.yaw(f), self.pitch(f), c=(CX, self.foot - (self.r + self.w / 2) * cos(self.pitch(f))))
+        return v if c is None else View(self.yaw(f), self.pitch(f), c=v.at(*c))
+
+    def at(self, f, x, y, z=0.0):
+        return self.view(f).at(x, y, z)
+
+    def on(self, path, z=None, step=None):
+        """A flat drawing on its front (or on the plane z)."""
+        z = self.deep / 2 if z is None else z
+        if isinstance(path, (list, tuple)):
+            return [self.on(p, z, step) for p in path]
+        return Morph(lambda f: path.map(lambda x, y, v=self.view(f): v.at(x, y, z)), step or self.step)
+
+    def shows(self, way):
+        """The opacity of a side that looks to the right (1) or to the left (-1)."""
+        return 100 if self.side == way else 0 if self.side else B(lambda f: 100 if sin(self.yaw(f)) * way < 0 else 0, 1)
+
+    # -- the iron
+    def strip(self, g, mat, path, ks, way=0, up=lambda k: 0.0):
+        """A piece of the side: `path` swept from the front to the back. ks: (x, y, the way it looks there) along the part that
+        is seen. The light changes along the piece and is the same across it."""
+        if way and self.shows(way) == 0:
+            return
+        z = self.deep / 2
+        p = Morph(lambda f: join(*[q.map(lambda x, y, v=self.view(f), z=z_: v.at(x, y, z)) for q, z_ in ((path, z), (path.reverse(), -z))]), self.step)
+        turn = self.yaw(END) or -way * 10
+        v = View(turn, self.pitch(END), c=self.view(END).c)
+        (x0, y0), (x1, y1) = v.at(0, 0, z), v.at(0, 0, -z)
+        l = math.hypot(x1 - x0, y1 - y0)
+        d = (y0 - y1) / l, (x1 - x0) / l
+        us = [sum(a * b for a, b in zip(v.at(x, y, z), d)) for x, y, _ in ks]
+        # The light falls on a side as it looks to the eye at rest.
+        stops = [((u - us[0]) / (us[-1] - us[0]), mat.shade(0.42 + (lit(v.turn(*n, 0)) - 0.5) * 1.15 + up(i / (len(ks) - 1)))) for i, (u, (_, _, n)) in enumerate(zip(us, ks))]
+        o = v.at(*ks[0][:2], z)
+        g.group(o=self.shows(way) if way else 100).fill(p, lin(o, (o[0] + d[0] * (us[-1] - us[0]), o[1] + d[1] * (us[-1] - us[0])), *stops))
+
+    def body(self, g, mat, glints=()):
+        r, w, leg, z = self.r, self.w, self.leg, self.deep / 2
+        ri, ro = r - w / 2, r + w / 2
+        u = horseshoe(0, 0, r, w, leg)
+        face = self.on(u)
+        g.stroke([self.on(u, k * z) for k in (-1, -0.5, 0, 0.5, 1)], mat.dark, 15)
+        x, y = View(self.yaw(END), self.pitch(END)).turn(0, 0, -1)[:2]
+        turn = math.degrees(math.atan2(x, -y))          # where the round sides pass out of sight
+
+        def arm(x, way):
+            self.strip(g, mat, _rail((x, -leg), (x, 0)), [(x, y, (way, 0)) for y in (-leg, -leg * 0.4, 0)], way, lambda k: 0.12 * (1 - k))
+
+        def bend(R, a0, a1, out, way=0):
+            seen = [lerp(a0, a1, i / 6) for i in range(7)]
+            self.strip(g, mat, arc(0, 0, R, R, 0, 180, 4) if out < 0 else arc(0, 0, R, R, 0 if way > 0 else 180, 90, 3), [(R * cos(a), R * sin(a), (out * cos(a), out * sin(a))) for a in seen], way)
+        arm(-ri, 1)
+        arm(ri, -1)
+        bend(ri, min(180, turn + 180), max(0, turn), -1)
+        arm(ro, 1)
+        arm(-ro, -1)
+        bend(ro, 0, turn if turn > 5 else 35, 1, 1)
+        bend(ro, 180, turn + 180 if turn < -5 else 145, 1, -1)
+        box_ = face.bbox()
+        a, b = diag(box_, 62)
+        g.paint(face, lin(a, b, *mat.fill))
+        g.paint(self.on(u.inset(6)), (lin(b, a, (0, mat.lo, 0.6), (0.28, mat.lo, 0.35), (0.6, mat.lo, 0)), 100, 6), (lin(a, b, (0, mat.hi, 0.95), (0.35, mat.hi, 0.75), (0.7, mat.hi, 0)), 100, 6))
+        for R, a0, a1, o in ((r + 10, 26, 72, 42), (r - 8, 116, 172, 60)):
+            g.stroke(self.on(arc(0, 0, R, R, a0, a1, 3)), mat.hi, 8, o=o)
+        for t0, t1 in glints:
+            shine(g, face, box_, t0, t1, 0.55)
+        return face
+
+    def pull(self, t, parent, colour, o):
+        """The light at the poles when they pull. `o(f)`: how strong it is, 0 to 1."""
+        l = t.layer("pull", parent)
         for s in (-1, 1):
-            for y in (m.cy - 40, m.cy - 8):
-                x, g = m.band(l, s, y)
-                jewel(g, x, y, 9, "#0eeeeb", BRONZE)
-    m = Magnet(t, BRONZE, enamel("#12b8bd"), st.root, "10", bend, pull, r=106, w=80, leg=98, cy=322, dress=dress)
-    # The cubes: which arm, which floor of the pile, colour; when each is lost and when its follower lands.
-    S = 37
-    late = (lambda f, k: k * 1.5 * (tilt(max(0, f - 5)) - tilt(f)))
+            x, y = self.at(END, s * self.r, self.top + 8)
+            glow(l.group(pivot=(x, y), d=B(lambda f, s=s, p=(x, y): tuple(a - b for a, b in zip(self.at(f, s * self.r, self.top + 8), p)), self.step)), (x, y), 92, colour, 0.75,
+                 opacity=B(lambda f: 100 * o(f), 4 if t.enters else swing(2)))
 
-    def seat(f, s, level):
-        return m.on_pole(f, s, 1.05 * S + 4 + level * 1.98 * S, late(f, 0.5 + level))
+    def cap(self, g, s, tip, drop=None, glow_=None):
+        """A pole on the arm s (-1: the left one), with its sign. `drop(f)`: how far it is still above its place."""
+        x, a = s * self.r, self.w / 2 + 5
+        b = (x - a, self.top, -self.deep / 2 - 5, x + a, -self.leg + 22, self.deep / 2 + 5)
+        lay = brick(g, lambda f: self.lifted(f, drop), b, tip, self.step, self.side, gloss_=0.3)
+        y = (b[1] + b[4]) / 2
+        sign = [poly((x - 17, y), (x + 17, y), closed=False)] + ([poly((x, y - 17), (x, y + 17), closed=False)] if s < 0 else [])
+        g.paint(lay(sign), (tip.dark, 100, 19), ("#ffffff", 100, 9))
+        return b, lay
 
-    def rest_turn(f, s, level):
-        return m.pole(f, s)[2] + (0, -5)[level] + late(f, 0.25 * level)
-    for i, (s, level, colour, lost, way, start) in enumerate(((1, 0, "#ff4f66", 26, (5.0, -3.4), (262, 58)), (-1, 0, "#2f8cff", 33, (-5.2, -3.6), (62, 88)), (1, 1, "#ffb52e", 24, (4.2, -3.0), (440, 60)))):
-        mat, land = enamel(colour), slams[i]
-        p0, r0 = st.world(lost, seat(lost, s, level)), rest_turn(lost, s, level) + tilt(lost)
-        p1, r1 = st.world(land, seat(land, s, level)), rest_turn(land, s, level) + tilt(land)
-        gone, comes = lost + 21, land - 23
+    def lifted(self, f, drop):
+        v = self.view(f)
+        if drop:
+            v.c = v.at(0, -drop(f), 0)
+        return v
 
-        def off(f, p0=p0, way=way, lost=lost):
-            q = f - lost
-            return p0[0] + way[0] * q, p0[1] + way[1] * q + 0.30 * q * q
+    def plate(self, g, mat, label, colour, size, half=None):
+        """The number on the bend: a raised plate, enamel in metal."""
+        y, half, z = self.r - 5, half or 36 + 16 * len(label), self.deep / 2
+        p = rrect(-half, y - 33, 2 * half, 66, 27)
+        g.stroke([self.on(p, z), self.on(p, z + 10)], mat.dark, 12)
+        g.fill([self.on(p, z), self.on(p, z + 5)], mix(mat.fill[-1], mat.dark, 0.35))
+        top = self.on(p, z + 10)
+        g.paint(top, lin(*diag(top.bbox(), 62), *mat.fill))
+        g.stroke(self.on(p.inset(3.5), z + 10), mat.hi, 2.6, o=85)
+        x0, y0, x1, y1 = top.bbox()
+        g.paint(self.on(p.inset(9), z + 10), (mat.line[1], 100, 5), lin((CX, y0), (CX, y1), tone(colour, -0.08), colour, tone(colour, 0.08)))
+        ls = self.on(text(label, FONT, size, 0, y, -1), z + 12)
+        g.paint(ls, (mix(mat.dark, "#000000", 0.16), 100, 9), lin((x0 + 14, y0 + 8), (x1 - 14, y1 - 8), *[mix(c, mat.hi, 0.42) for c in mat.fill]), (mat.hi, 75, 2.2))
 
-        def on(f, p1=p1, start=start, comes=comes, land=land):
-            q = (f - comes) / (land - comes)
-            e = q ** 2.6
-            return lerp(start[0], p1[0], e) - 16 * math.sin(math.pi * q) * s, lerp(start[1], p1[1], e ** 1.15) - 12 * math.sin(math.pi * q)
-        flying(t, "cube", st.root, mat, S, 0, lost, lambda f, s=s, k=level: seat(f, s, k), lambda f, s=s, k=level: rest_turn(f, s, k), step=3)
-        flying(t, "cube lost", None, mat, S, lost, gone, off, lambda f, r0=r0, w=way, lost=lost: r0 + 9 * (f - lost) * (1 if w[0] > 0 else -1), lambda f, gone=gone: smooth((gone - f) / 12), 3)
-        flying(t, "cube new", None, mat, S, comes, land, on, lambda f, r1=r1, land=land, s=s: r1 + s * 11 * (land - f), lambda f, comes=comes: smooth((f - comes) / 9))
-        flying(t, "cube", st.root, mat, S, land, END, lambda f, s=s, k=level: seat(f, s, k), lambda f, s=s, k=level: rest_turn(f, s, k), step=3)
-        hit = m.on_pole(land, s, level * 2 * S)
-        sparks_at(t, st.root, hit, land, "#8ffcff", seed=i + 2)
-    spark(t, 206, 336, 0, 34, dur=24, parent=st.root)
-    spark(t, 372, 62, 136, 38, parent=None, dur=38)
-    spark(t, 146, 250, 150, 34, parent=st.root, dur=30)
+
+def brick(g, view, b, mat, step=9, side=1, w=15, gloss_=0.0, edge=3.0, front=None):
+    """A box of which the front, the top and one side are seen all the time: six corners for its outline and three faces,
+    lighter than `solid3`. `side` 0: any side, then it is `solid3`. Returns lay(path): a drawing in x, y on its front."""
+    x0, y0, z0, x1, y1, z1 = b
+
+    def quad(*pts, stp=step):
+        return Morph(lambda f: Path([(*q,) * 3 for q in (view(f).at(*p) for p in pts)]), stp)
+
+    def lay(path, z=z1):
+        if isinstance(path, (list, tuple)):
+            return [lay(p, z) for p in path]
+        return Morph(lambda f: path.map(lambda x, y, v=view(f): v.at(x, y, z)), step)
+    if not side:
+        solid3(g, box(*b), view, mat, w=w, step=step, gain=1.1, level=0.46, edge=edge, gloss_=gloss_)
+        return lay
+    X, O = (x1, x0) if side > 0 else (x0, x1)
+    g.stroke(quad((O, y0, z0), (X, y0, z0), (X, y1, z0), (X, y1, z1), (O, y1, z1), (O, y0, z1)), mat.dark, w)
+    f0 = quad((O, y0, z1), (X, y0, z1), (X, y1, z1), (O, y1, z1))
+    s0 = quad((X, y0, z1), (X, y0, z0), (X, y1, z0), (X, y1, z1))
+    t0 = quad((O, y0, z1), (X, y0, z1), (X, y0, z0), (O, y0, z0))
+    fa, fb = f0.bbox()[:2], f0.bbox()[2:]
+    sa, sb = s0.bbox()[:2], s0.bbox()[2:]
+    ta, tb = t0.bbox()[:2], t0.bbox()[2:]
+    if side > 0:
+        g.paint(s0, lin(sa, sb, mat.fill[-1], mix(mat.fill[-1], mat.dark, 0.4)), (mat.hi, 35, edge * 0.8))
+        g.paint(f0, lin(fa, fb, *(front or (mat.fill[0], mat.fill[1], mix(mat.fill[1], mat.fill[-1], 0.55)))), (mat.hi, 70, edge))
+    else:
+        g.paint(s0, lin(sa, sb, mix(mat.fill[0], mat.hi, 0.25), mat.fill[1]), (mat.hi, 60, edge * 0.8))
+        g.paint(f0, lin(fa, fb, *(front or (mat.fill[1], mix(mat.fill[1], mat.fill[-1], 0.6), mix(mat.fill[-1], mat.dark, 0.25)))), (mat.hi, 60, edge))
+    if gloss_:
+        g.fill(f0, lin(fa, fb, (0, "#ffffff", gloss_), (0.45, "#ffffff", gloss_ * 0.2), (0.46, "#ffffff", 0), (1, "#ffffff", 0)))
+    g.paint(t0, lin(ta, tb, mix(mat.fill[0], mat.hi, 0.8), mix(mat.fill[0], mat.hi, 0.35)), (mat.hi, 90, edge))
+    return lay
+
+
+def flat_shadow(t, y, r, grow, cx=CX):
+    """The shadow on the floor under a thing that comes from far away: it is there when the thing is."""
+    l = ground(t, cx, y, r)
+    l.tr["s"] = B(lambda f: (100 * grow(f), 14 * grow(f)), 4)
+    return l
+
+
+def rocking(t, m, tilt, squash, fly=None):
+    """The null a magnet stands on: it rolls on its round bend, and gives a little under a blow.
+    `fly`: a null that it hangs on while it is in the air."""
+    R, foot = m.r + m.w / 2, m.foot + m.deep / 2 * sin(PITCH_M)
+    under = pose(t, "foot", fly, (CX, foot), squash=squash, step=2 if t.enters else swing())
+    cy = m.foot - R * cos(PITCH_M)
+    return t.null("rock", under, pivot=(CX, cy), d=B(lambda f: (R * math.radians(tilt(f)), 0), 2 if t.enters else swing()), r=B(tilt, 2 if t.enters else swing()))
+
+
+PITCH_M = 18        # from how far above the magnets are seen
+
+
+@trophy("downloads_10", fit=(1.04, (256, 480)), acts=True)
+def downloads_10(t):
+    """Thrown like a horseshoe, it turns over in the air, lands on its bend and rocks; then three cubes come flying to its
+    poles from far away and clap on, one, two, three."""
+    land, slams = 34, (62, 74, 87)
+    blows = tuple(zip(slams, (5.5, -6.5, 5.0)))         # when each cube hits, and how far it pushes the magnet over
+
+    def blow(amp, period, decay):
+        return (lambda f: amp * sum(ring(f, s, k, period, decay) for s, k in blows)) if t.enters else (lambda f: 0.0)
+    tilt = add(come(t, (0, 8), (land, 8, "out"), (land + 7, 12.5), (land + 20, -4), (land + 32, 6), (110, 5), (END, 5)), blow(1.3, 30, 0.065), t.live(sway(1.6)))
+    yaw = add(come(t, (0, -62), (land, -34, "out"), (land + 18, -18), (100, -22), (END, -22)), blow(1.0, 34, 0.06), t.live(sway(12)))
+    squash = come(t, (0, 0), (land - 6, -0.03), (land, -0.03, "out"), (land + 5, 0.075), (land + 15, -0.025), (land + 26, 0), (slams[0], 0, "out"), (slams[0] + 4, 0.035), (slams[1], 0, "out"), (slams[1] + 4, 0.045),
+                  (slams[2], 0, "out"), (slams[2] + 4, 0.055), (slams[2] + 14, -0.02), (slams[2] + 26, 0), (END, 0))
+    step = Glide([*range(0, 40, 4), *range(40, 106, 6), 112, 124, 138, 152, 166], yaw, 34) if t.enters else swing()
+    m = Horseshoe(yaw, lambda f: PITCH_M, step, r=106, w=82, leg=92, deep=80, foot=464)
+    size = come(t, (0, 0.0, "out"), (land, 1), (END, 1))
+    flat_shadow(t, 484, 132, come(t, (0, 0), (12, 0.1), (land, 1), (END, 1)))
+
+    def thrown(f):
+        """Up from far away on the left and down to its place; it turns about its middle."""
+        q = 1 - clamp(f / land)
+        return -140 * q ** 1.3, 60 * q - 150 * q * (1 - q)
+    fly = t.null("fly", pivot=(CX, 300), d=B(thrown, 2), r=B(come(t, (0, -330, "lin"), (land, 0, "lin"), (END, 0)), 2), s=B(lambda f: (100 * size(f),) * 2, 2)) if t.enters else None
+    root = rocking(t, m, tilt, squash, fly)
+    m.pull(t, root, "#4fe3ff", add(come(t, (0, 0), (land + 8, 0), (land + 22, 1), (slams[2], 1, "out"), (slams[2] + 26, 0.3), (END, 0.3)), t.live(sway(0.2, 2))))
+    l = t.layer("magnet", root)
+    m.body(l, BRONZE, () if t.enters else ((96, 156),))
+    for s in (-1, 1):
+        for y in (-m.leg + 47, -m.leg + 76):
+            x, y0 = m.at(END, s * m.r, y, m.deep / 2)
+            jewel(l.group(d=B(lambda f, s=s, y=y, p=(x, y0): tuple(a - b for a, b in zip(m.at(f, s * m.r, y, m.deep / 2), p)), m.step)), x, y0, 10, "#0eeeeb", BRONZE)
+    m.plate(l, BRONZE, "10", "#096069", 52)
+    for s in (-1, 1):
+        m.cap(l, s, enamel("#12b8bd"))
+
+    # ---- the cubes: on which pole, on which floor, how each is turned on its place, where it comes from
+    S = 33
+    for i, (s, level, colour, own, start) in enumerate(((1, 0, "#ff4f66", -24, (368, 112)), (-1, 0, "#2f8cff", -17, (84, 122)), (1, 1, "#ffb52e", -44, (214, 96)))):
+        hit = slams[i]
+        b0 = hit - 24
+
+        def seat(f, s=s, level=level):
+            x, y = m.at(f, s * m.r, m.top - S * (1 + 2 * level), 0)
+            # The upper one is late after the magnet.
+            return x + (1.3 * (tilt(max(0, f - 5)) - tilt(f)) if level and t.enters else 0), y
+
+        def way(f, seat=seat, start=start, b0=b0, hit=hit):
+            q = clamp((f - b0) / (hit - b0)) if t.enters else 1
+            x, y = seat(f)
+            return lerp(start[0], x, q ** 3), lerp(start[1], y, q ** 3) - 22 * math.sin(math.pi * q)
+        if t.enters:
+            x, y = seat(hit)
+            burst(t, root, (x, y + S), 6, hit, lambda g, i: g.fill(spark_path(17 if i % 2 else 13, 0.2), ("#ffffff", "#8ffcff")[i % 2]), power=84, up=0.7, spread_=230, dur=20, fall=0.1, seed=i + 2, stagger=0.1)
+        frames = [b0, *range(b0 + 2, hit, 2), *range(hit, 120, 3), *range(120, END, 8)] if t.enters else swing()
+        near = come(t, (0, 0), (b0, 0, "out"), (b0 + 8, 0.42, "in"), (hit, 1), (END, 1))
+        bump = come(t, (0, 0), (hit, 0, "out"), (hit + 3, 0.09), (hit + 9, -0.03), (hit + 16, 0), (END, 0))
+        roll = add(come(t, (0, 0), (b0, 230 * (-1) ** i, "out"), (hit, 0), (END, 0)), t.live(sway(2.2, 1, 0.12)) if level else (lambda f: 0.0))
+        c = t.layer("cube", root, pivot=(0, 0), ip=b0 if t.enters else 0, d=B(way, frames), r=B(roll, frames), s=B(lambda f, g=near, b=bump: (100 * g(f) * (1 + b(f)), 100 * g(f) / (1 + b(f))), frames))
+        brick(c, lambda f, own=own: View(yaw(f) + own, PITCH_M, 0, c=(0, 0)), (-S, -S, -S, S, S, S), enamel(colour), Glide([b0, *[f for f in step if f > hit]], yaw) if t.enters else step, 1, w=14, gloss_=0.25)
+    if t.enters:
+        spark(t, 398, 74, 112, 34, parent=root, dur=40)
+    else:
+        spark(t, 398, 74, 34, 34, parent=root, dur=40)
+        spark(t, 150, 372, 104, 32, parent=root, dur=40)
 
 
 @trophy("downloads_100", fit=(0.96, (256, 486)))
