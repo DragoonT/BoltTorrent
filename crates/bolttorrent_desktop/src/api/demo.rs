@@ -59,6 +59,7 @@ mod complete;
 pub mod remote;
 #[path = "demo_dirs.rs"]
 mod dirs;
+pub use dirs::recent_folders;
 #[path = "demo_settings_file.rs"]
 mod settings_file;
 

@@ -71,6 +71,7 @@ pub const OWN_WINDOW: [&str; 18] = [
     "last_tab",
     "last_torrent",
     "last_download",
+    "recent_folders",
     "locked",
     "air_worked",
     "qb_declined",

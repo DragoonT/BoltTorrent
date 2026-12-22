@@ -5,17 +5,18 @@
 use std::collections::HashMap;
 
 use gpui_kit::{
-    AsyncApp, Context, Div, FontWeight, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, WeakEntity, div, px,
+    App, AsyncApp, Context, Div, FontWeight, InteractiveElement as _, ParentElement as _, Stateful,
+    StatefulInteractiveElement as _, Styled as _, WeakEntity, canvas, div,
+    prelude::FluentBuilder as _, px,
 };
 
-use super::{GateView, opts, remember_folder_check};
+use super::{GateView, opts};
 use crate::{
     api::{DirLook, Kind, dir_look::drive_of},
     format::bytes,
     i18n::{L, Lang, lang},
-    theme::{self, Palette, glyph},
-    views::dialogs::{Btn, Size, btn, tip},
+    theme::{self, KeyStop as _, Palette, glyph},
+    views::dialogs::tip,
 };
 
 /// What is known of the chosen folder.
@@ -122,7 +123,7 @@ impl GateView {
     }
 
     /// The card: the folder, what the disk says of it, and the way to another one.
-    pub(super) fn render_folder(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
+    pub(super) fn render_folder(&self, p: &Palette, cx: &mut Context<Self>) -> Stateful<Div> {
         let (tone, says) = self.folder_says(cx);
         let (edge, icon, words) = match tone {
             Tone::Calm => (p.line_2, p.text_2, p.text_3),
@@ -134,8 +135,23 @@ impl GateView {
         } else {
             self.folder.clone()
         };
+        let (hover, press) = (p.raise, p.raise_2);
+        let spot = self.folders.card.clone();
         div()
-            .debug_selector(|| "g-place".into())
+            .id("g-folder")
+            .debug_selector(|| "g-folder".into())
+            .relative()
+            .key_stop()
+            .cursor_pointer()
+            .hover(move |s| s.bg(hover))
+            .active(move |s| s.bg(press))
+            .child(
+                canvas(move |b, _, _| spot.set(b), |_, _, _, _| {})
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full(),
+            )
             .flex()
             .items_center()
             .gap(px(12.))
@@ -173,21 +189,27 @@ impl GateView {
                             .child(says),
                     ),
             )
-            .child(remember_folder_check("g-remember-folder", &self.model, p, cx))
-            .child(
-                btn("g-folder", Btn::Ghost, Size::Sm, None, L("Change…", "Изменить…"), false, p)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.pick(true, cx, |this, f, cx| {
-                            this.folder = f;
-                            this.by_hand = true;
-                            // A folder chosen by hand: manual management.
-                            this.adding.auto_tmm = false;
-                            this.look_at_folder(cx);
-                            cx.notify();
-                        })
-                    }))
-                    .into_any_element(),
-            )
+            .child(self.change_face(p, cx))
+            .on_click(cx.listener(|this, _, window, cx| this.press_folder(window, cx)))
+    }
+
+    /// The words on the card that say what a press on it does.
+    fn change_face(&self, p: &Palette, cx: &App) -> Div {
+        let menu = self.offers_folders(cx);
+        div()
+            .flex_shrink_0()
+            .h(px(28.))
+            .px(px(10.))
+            .rounded(theme::r(6.))
+            .bg(p.raise_2)
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .text_size(theme::fs(12.))
+            .line_height(theme::fs(12.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(if menu { L("Change", "Изменить") } else { L("Change…", "Изменить…") })
+            .when(menu, |d| d.child(theme::icon(glyph::CHEVRON_DOWN, 12., p.text_2)))
     }
 
     /// The folder is there because of the category, not by hand.

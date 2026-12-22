@@ -1458,6 +1458,7 @@ pub fn move_storage_dialog<V: 'static>(
                 Lang::Ru => format!("Перенесено в {to}"),
             };
             model.update(cx, |m, cx| {
+                m.note_folder(&to, cx);
                 m.toast(text, ToastTone::Ok, None, None, cx);
             });
         }
@@ -1598,6 +1599,9 @@ pub fn to_folder_dialog<V: 'static>(
             Lang::Ru => format!("Перенесено в {dir}: {n}"),
         };
         model.update(cx, |m, cx| {
+            if n > 0 {
+                m.note_folder(&dir, cx);
+            }
             crate::views::list::actions::report(m, what, hashes.len(), &errors, Some(ok), cx)
         });
     })

@@ -41,6 +41,8 @@ pub struct Prefs {
     pub remember_download_folder: Option<bool>,
     /// Last manual destination shared by the two download dialogs.
     pub last_download: Option<LastDownload>,
+    /// Where downloads were last sent to by hand, newest first (`model_folders.rs`).
+    pub recent_folders: Vec<String>,
     /// The window was locked when BoltTorrent closed: it opens locked.
     pub locked: bool,
     /// Seeding through a VPN adapter (Air), a feature for those who publish torrents: shown
@@ -205,6 +207,13 @@ impl LastDownload {
             m.insert("last_download".into(), serde_json::json!(self));
         })
     }
+}
+
+/// Keeps in window.json the folders last chosen by hand (`Prefs::recent_folders`).
+pub fn save_recent_folders(path: &std::path::Path, list: &[String]) -> anyhow::Result<()> {
+    bolttorrent_services::update_window_json(path, |m| {
+        m.insert("recent_folders".into(), serde_json::json!(list));
+    })
 }
 
 /// The network's tab and the torrent selected in it, for the next start
@@ -417,6 +426,14 @@ impl Prefs {
             } else {
                 object_key(&m, "last_download")
             },
+            recent_folders: if remember_download_folder == Some(false) {
+                Vec::new()
+            } else {
+                let mut list: Vec<String> = object_key(&m, "recent_folders");
+                list.retain(|f| !f.trim().is_empty());
+                list.truncate(crate::model_folders::RECENT);
+                list
+            },
             last: LastOpen {
                 // A file from before the one list kept the tab of the two: the one list opens
                 // on the tiles of everything.
@@ -450,7 +467,8 @@ impl Prefs {
         self.remember_download_folder.unwrap_or(true)
     }
 
-    /// Save both keys together. Only Undo supplies a folder when turning this back on.
+    /// Save both keys together. Only Undo supplies a folder when turning this back on. Off, the
+    /// recent folders go too: nothing of where downloads went is kept.
     pub fn set_remember_download_folder(
         &mut self,
         enabled: bool,
@@ -466,10 +484,16 @@ impl Prefs {
                 } else {
                     m.remove("last_download");
                 }
+                if !enabled {
+                    m.remove("recent_folders");
+                }
             })?;
         }
         self.remember_download_folder = Some(enabled);
         self.last_download = last;
+        if !enabled {
+            self.recent_folders.clear();
+        }
         Ok(())
     }
 
@@ -498,6 +522,7 @@ impl Prefs {
         self.air_worked = false;
         self.last = LastOpen::default();
         self.last_download = None;
+        self.recent_folders.clear();
         self.locked = false;
         self.air = None;
         self.hidden_fixes.clear();
@@ -747,6 +772,26 @@ mod tests {
         assert!(back.remembers_download_folder());
         assert!(back.last_download.is_none());
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_recent_folders_survive_a_restart_and_go_with_the_setting() {
+        let dir = std::env::temp_dir().join(format!("sb-recent-folders-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("window.json");
+        std::fs::write(&file, r#"{"download_dir":"base","kept":7}"#).unwrap();
+        // An older file has none of them, and a spoilt one costs only itself.
+        assert!(Prefs::load_from(Some(&file)).recent_folders.is_empty());
+        assert!(Prefs::from_json(r#"{"recent_folders":"E:"}"#).recent_folders.is_empty());
+        let list = ["films".to_owned(), "series".to_owned()];
+        save_recent_folders(&file, &list).unwrap();
+        let mut prefs = Prefs::load_from(Some(&file));
+        assert_eq!(prefs.recent_folders, list);
+        prefs.set_remember_download_folder(false, None, Some(&file)).unwrap();
+        assert!(prefs.recent_folders.is_empty());
+        let saved = object(Some(&std::fs::read_to_string(&file).unwrap()));
+        assert!(!saved.contains_key("recent_folders") && saved["kept"] == 7);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

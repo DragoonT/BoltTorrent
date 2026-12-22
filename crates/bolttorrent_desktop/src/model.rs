@@ -734,6 +734,10 @@ impl AppModel {
         cx: &mut Context<Self>,
     ) -> Self {
         let remote_saved = !backend.remote().servers().0.is_empty();
+        let mut prefs = prefs;
+        if backend.is_demo() && prefs.recent_folders.is_empty() {
+            prefs.recent_folders = crate::api::demo::recent_folders();
+        }
         let mut m = AppModel {
             backend,
             snap: None,
@@ -3143,6 +3147,10 @@ impl AppModel {
             qb_declined: now.qb_declined,
             last: now.last,
             last_download: now.last_download.filter(|_| came.remember_download_folder != Some(false)),
+            recent_folders: match came.remember_download_folder {
+                Some(false) => Vec::new(),
+                _ => now.recent_folders,
+            },
             locked: now.locked,
             hidden_fixes: now.hidden_fixes,
             journal_cleared: now.journal_cleared,
@@ -3453,6 +3461,7 @@ impl AppModel {
         // A torrent was just added there: it is there.
         self.add_folder_there = Some((last.folder.clone(), true));
         self.prefs.last_download = Some(last);
+        self.note_folder(folder, cx);
         cx.notify();
     }
 

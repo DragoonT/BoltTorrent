@@ -52,7 +52,7 @@ impl SettingsView {
         if before == enabled {
             return;
         }
-        let last = prefs.last_download.clone();
+        let (last, recent) = (prefs.last_download.clone(), prefs.recent_folders.clone());
         if self.model.update(cx, |m, cx| {
             m.set_remember_download_folder(enabled, None, cx)
         }) {
@@ -60,6 +60,7 @@ impl SettingsView {
                 move |this, cx| {
                     this.model.update(cx, |m, cx| {
                         m.set_remember_download_folder(before, last, cx);
+                        m.set_recent_folders(recent, cx);
                     });
                 },
                 cx,

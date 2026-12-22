@@ -47,6 +47,10 @@ items into the signed update file. -->
   there is no mask to write.
 - “Download new episodes” on a search result does the same: from a feed that has the series, or from the search itself
   when Jackett or Prowlarr found it.
+  frees and whether your downloads will fit. Downloads that stopped for lack of space go on by themselves.
+- The folder in the add dialog opens a menu of the last folders you used and the folders of your categories, with the
+  free space on each drive. Choosing a category's folder files the download there too. The list keeps ten folders and
+  can be cleared.
 
 ### Easier
 
@@ -166,6 +170,7 @@ items into the signed update file. -->
   words on the web.
 - The add dialog says how much space is missing before the download starts, counting only the ticked files. It also
   says when the drive is not connected, when the folder cannot be written to, and when a category chose the folder.
+- “Remember folder” moved into that menu. When it is off, no folder is kept, the recent ones included.
 
 ### Fixed
 

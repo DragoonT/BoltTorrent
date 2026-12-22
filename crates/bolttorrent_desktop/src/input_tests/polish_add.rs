@@ -142,3 +142,65 @@ fn the_folder_says_whether_the_ticked_files_fit(cx: &mut TestAppContext) {
     w.wait(|m| m.gate.is_none());
     assert!(w.has("Big"));
 }
+
+/// «Недавние папки»: a folder chosen by hand comes first in the menu of the card, once; the
+/// category's own files the torrent there too; the list can be cleared and brought back, and goes
+/// with «Запоминать папку».
+#[gpui_kit::test]
+fn the_last_folders_are_offered(cx: &mut TestAppContext) {
+    let dir = Temp::new("recent");
+    let mut w = open(cx, Look::Tablo);
+    let recent = |w: &mut Win| w.read(|m| m.prefs.recent_folders.clone());
+    let place = |w: &mut Win, name: &str| {
+        w.read(|m| {
+            let all = &m.snap.as_ref().unwrap().torrents;
+            let t = all.iter().find(|t| t.original_name == name).expect("it was added");
+            (t.folder.clone(), t.category.clone())
+        })
+    };
+    // The demo's own: two on E:, one on D:, and one on a stick that is not plugged in.
+    let before = recent(&mut w);
+    assert_eq!(before.len(), 4);
+    w.add_dialog(Kind::Intake, dir.torrent("One", &[("a.bin", 5)]), "g-file-0");
+    w.click_at("g-folder");
+    for folder in &before {
+        assert!(w.here(&format!("fm-{folder}")), "{folder}");
+    }
+    // The stick's line takes no press.
+    w.click_on(&format!("fm-{}", before[3]));
+    assert!(w.drawn("g-folders"));
+    // Esc closes the menu and leaves the dialog.
+    w.keys("escape");
+    w.frames(2);
+    assert!(w.read(|m| m.gate.is_some()));
+    w.click_at("g-folder");
+    w.click_on(&format!("fm-{}", before[1]));
+    w.click_at("g-start");
+    w.wait(|m| m.gate.is_none());
+    assert!(place(&mut w, "One").0.starts_with(&before[1]));
+    let now = recent(&mut w);
+    assert_eq!(now.len(), 4, "once each: {now:?}");
+    assert_eq!((&now[0], &now[1]), (&before[1], &before[0]));
+
+    // With the keys, and a category's folder: it is filed there.
+    w.add_dialog(Kind::Intake, dir.torrent("Two", &[("b.bin", 5)]), "g-file-0");
+    w.click_at("g-folder");
+    w.click_on("fm-D:\\Downloads\\Linux");
+    w.click_at("g-start");
+    w.wait(|m| m.gate.is_none());
+    let (folder, category) = place(&mut w, "Two");
+    assert!(folder.starts_with("D:\\Downloads\\Linux"), "{folder}");
+    assert_eq!(category.as_deref(), Some("Linux"));
+    assert_eq!(recent(&mut w), now, "a category's is no folder chosen by hand");
+
+    w.add_dialog(Kind::Intake, dir.torrent("Three", &[("c.bin", 5)]), "g-file-0");
+    w.click_at("g-folder");
+    w.click_at("fm-clear");
+    assert!(recent(&mut w).is_empty());
+    let undo = w.read(|m| m.toasts.iter().rev().find_map(|t| t.action.clone())).expect("a way back");
+    w.update_model(|m, cx| (undo.run)(m, cx));
+    assert_eq!(recent(&mut w), now);
+    w.click_at("g-folder");
+    w.click_at("fm-remember");
+    assert!(recent(&mut w).is_empty() && w.read(|m| !m.prefs.remembers_download_folder()));
+}

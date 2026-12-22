@@ -41,6 +41,8 @@ pub(super) mod opts;
 mod names;
 /// The folder it goes into, and what the disk says of it.
 mod folder;
+/// The folders it offers: the last ones, the categories' («Недавние папки»).
+mod folder_menu;
 /// «Имя папки»: the name of the download's own folder.
 mod root;
 
@@ -161,6 +163,7 @@ pub struct GateView {
     cat_by_hand: bool,
     /// What the disk says of `folder`.
     place: folder::Place,
+    folders: folder_menu::FolderMenu,
     busy: bool,
     /// The torrent whose files are on screen: switching Air/Intake keeps the choice.
     last_hash: Option<String>,
@@ -316,6 +319,7 @@ impl GateView {
             category: String::new(),
             cat_by_hand: false,
             place: Default::default(),
+            folders: Default::default(),
             busy: false,
             last_hash: None,
             req: 0,
@@ -587,6 +591,9 @@ impl GateView {
     }
 
     fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.folders.close(cx) {
+            return;
+        }
         if self.menus.close() {
             cx.notify();
             return;
@@ -898,6 +905,7 @@ impl GateView {
             && (!theme::walking() || self.focus.handle.is_focused(window))
             && !self.typing(window, cx)
             && self.menus.open.is_none()
+            && !self.folders.is_open()
             && !self.names.menu_open()
     }
 
@@ -1659,6 +1667,7 @@ impl Render for GateView {
         }
         if gate.is_none() {
             self.menus.close();
+            self.folders.close(cx);
         }
         // The view keeps what it shows: on its way out it looks as it was.
         let Some(at) = self.shown.tick_open(gate.is_some(), window, cx) else {
@@ -2229,6 +2238,7 @@ impl Render for GateView {
             .child(inner_body)
             .children(scroll_thumb(&self.body_scroll, p.line_2))
             .children(self.names_menu(window, &p, cx))
+            .children(self.folder_menu(window, cx))
             .into_any_element();
 
         let footer = self.source.as_ref().map(|source| {

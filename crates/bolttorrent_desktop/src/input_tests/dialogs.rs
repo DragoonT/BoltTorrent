@@ -60,8 +60,10 @@ fn a_magnet_can_use_a_folder_once_without_remembering_it(cx: &mut TestAppContext
     // The checkbox is available while a magnet is still looking for its files.
     assert!(w.read(|m| m.prefs.remembers_download_folder()));
     w.click_at("g-folder");
+    w.click_at("fm-pick");
     w.cx.simulate_path_prompt_response(|_| Some(vec![picked.clone()]));
-    w.click_at("g-remember-folder");
+    w.click_at("g-folder");
+    w.click_at("fm-remember");
     assert!(w.read(|m| !m.prefs.remembers_download_folder() && m.prefs.last_download.is_none()));
     w.click_at("g-start");
     w.wait(|m| m.gate.is_none());
@@ -99,6 +101,7 @@ fn the_add_dialogs_share_the_last_manual_destination(cx: &mut TestAppContext) {
     });
     w.tick_until("the file preview", |w| w.drawn("g-folder"));
     w.click_at("g-folder");
+    w.click_at("fm-pick");
     w.cx.simulate_path_prompt_response(|_| Some(vec![picked.clone()]));
     w.click_at("g-start");
     w.wait(|m| m.gate.is_none());
