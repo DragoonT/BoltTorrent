@@ -1,4 +1,5 @@
-"""Two years, three years, ten torrents saved, a hundred nights."""
+"""Two years, three years, ten torrents saved, a hundred nights. A house is put up in the oak; an island comes up
+from far below and gets its golden crown; a lighthouse is pulled out of its rock like a telescope."""
 from art import trophy
 from art.beasts import drop, part
 from art.nature import BUOY_RED, BUOY_WHITE, Few, Sparse, beside, buoy, clump, cloud, deep, limb, riding, wood
@@ -728,197 +729,246 @@ def helicopter(t):
         spark(t, 302, 158, 92, 34, parent=fly, dur=36)
 
 
-@trophy("night_100", fit=(0.97, (256, 492)))
+@trophy("night_100", fit=(0.98, (256, 494)), acts=True)
 def lighthouse(t):
-    """A hundred nights the light did not go out. A storm wave rears up, breaks over the rock and bends the
-    tower; the lamp goes dark for a blink, blazes, and its beam goes right round."""
-    swell_, hit, blaze = 16, 53, 64
-    deep = enamel("#2467d6")
+    """A hundred nights the light did not go out. A rock breaks out of the sea with the lamp on it, the tower pulls
+    out under it like a telescope, the lamp catches and its two beams swing round."""
+    risen, pull, blaze = 27, 32, 64
+    yaw = add(come(t, (0, -46), (12, -46), (risen + 4, 9), (risen + 24, -4), (risen + 44, 0), (END, 0)), t.live(sway(16)))
+    s = Turned(yaw, cx=256, foot=404, step=grid(t, yaw, 45))
+    far, step = sin(PITCH), s.step
     lamp = (256, 134)
+    blue, red, rock = enamel("#2467d6"), enamel("#e8313d"), enamel("#77708f")
+    rise = come(t, (0, 236), (9, 236, "out"), (risen, -16), (risen + 10, 7), (risen + 20, -3), (risen + 30, 0), (END, 0))
+    press = come(t, (0, 0), (pull, 0), (56, 0.0, "out"), (60, 0.03), (67, -0.018), (76, 0.006), (86, 0), (END, 0))
+    whole = [0, *range(8, 92, 2), *range(96, END, 9), END] if t.enters else 9
 
-    lean = keyed((0, 0), (swell_, 0), (swell_ + 18, -0.035), (hit - 1, -0.05, "in"), (hit + 9, 0.235, "out"), (hit + 23, -0.15), (hit + 37, 0.08), (hit + 51, -0.045), (hit + 65, 0.02), (hit + 80, 0), (END, 0))
-    press = keyed((0, 0), (swell_ + 10, 0), (hit - 3, -0.035, "in"), (hit + 5, 0.06), (hit + 18, -0.03), (hit + 32, 0.015), (hit + 46, 0), (END, 0))
-    power = keyed((0, 0.72), (hit - 16, 0.72), (hit - 13, 0.4), (hit - 9, 0.75), (hit - 5, 0.3), (hit, 0.05), (blaze - 3, 0.05, "out"), (blaze + 2, 1.7), (blaze + 14, 1.3), (blaze + 58, 1.25), (blaze + 78, 0.72), (END, 0.72))
-    # Two beams, so half a turn looks like a whole one; this is the whole one. It rests looking aside.
-    turn = keyed((0, 0.16), (swell_, 0.10), (hit, 0.16), (blaze - 1, 0.16, "in"), (blaze + 12, 1.2, "lin"), (blaze + 56, 5.6, "out"), (blaze + 80, TAU + 0.16), (END, TAU + 0.16))
-    tower_ = pose(t, "tower", None, (256, 410), lean=lean, squash=press)
+    # ---- the sea ----
+    well = come(t, (0, 0.0, "out"), (13, 1.05), (21, 0.985), (30, 1), (END, 1))
+    sea_y = 462
 
-    def beam(front):
-        """The beams on one side of the tower: long when they look aside, short and wide when at us."""
-        for j in (0, 1):
-            def a(f, j=j):
-                return turn(f) + math.pi * j
-            side = [(math.sin(a(f)) > 0) == front for f in range(END)]
-            cuts = [0, *[f for f in range(1, END) if side[f] != side[f - 1]], END]
-            for b, e in zip(cuts, cuts[1:]):
-                if not side[b]:
-                    continue
+    def rough(f):
+        """What the rock does to the water as it comes up: it heaves in the middle, and a ring of waves goes out."""
+        q = f - 9
+        return smooth(q / 9) * math.exp(-0.05 * max(q, 0)) if t.enters else 0.0
 
-                def shape(f, k=1.0, a=a):
-                    x, z = math.cos(a(f)), math.sin(a(f))
-                    half, y = (26 + 20 * abs(x) + 30 * max(z, 0)) * k, lamp[1] + 24 * z
-                    return poly((lamp[0], lamp[1] - 8 * k), (lamp[0] + 206, y - half), (lamp[0] + 206, y + half), (lamp[0], lamp[1] + 8 * k))
-                l = t.layer("beam", tower_, pivot=lamp, ip=b, op=e, s=Few(lambda f, a=a: (100 * math.copysign(max(abs(math.cos(a(f))), 0.03), math.cos(a(f))), 100), 0.7, b, e),
-                            o=Few(lambda f, a=a: min(100, (62 + 30 * max(math.sin(a(f)), 0)) * min(power(f), 1.25)), 2, b, e))
-                l.fill(Sparse(shape, 1, b, e), rad(lamp, 206, (0, "#fff6c0", 1), (0.3, "#ffe26b", 0.72), (0.65, "#ffd23f", 0.32), (0.97, "#ffd23f", 0.0), (1, "#ffd23f", 0.0)))
-                l.fill(Sparse(lambda f, shape=shape: shape(f, 0.5), 1, b, e), rad(lamp, 206, (0, "#ffffff", 1), (0.45, "#fff3b0", 0.55), (0.92, "#fff3b0", 0.0), (1, "#fff3b0", 0.0)))
-    beam(False)
+    def water(name, x0, x1, y, amp, ph, bottom, dark, foam_):
+        beats = [0, 9, *range(12, 60, 4), *range(66, 130, 8), *range(138, END, 10), END] if t.enters else 9
 
-    # The sea: long waves that run, a slope that tips over when the big one has passed.
-    slope = keyed((0, 0), (swell_, 0), (hit - 10, -13), (hit + 8, 17), (hit + 26, -12), (hit + 44, 7), (hit + 62, -3), (hit + 80, 0), (END, 0))
-    rough = keyed((0, 1), (swell_, 1), (hit - 6, 1.7), (hit + 30, 1.8), (hit + 80, 1), (END, 1))
-
-    def water(name, x0, x1, y, amp, ph, bottom, mat, foam_):
-        def crest(f, d=0.0, dy=0.0):
+        def crest(f, d=0.0, dy=0.0, a=0, b=10):
             pts = []
-            for i in range(11):
+            for i in range(a, b + 1):
                 k = i / 10
-                pts.append((lerp(x0 + d, x1 - d, k), y + dy + amp * rough(f) * math.sin(TAU * (2 * k - 2 * f / END) + ph) * math.sin(math.pi * k) ** 0.4 - slope(f) * (2 * k - 1)))
+                v = amp * math.sin(TAU * (2 * k - f / END) + ph) * math.sin(math.pi * k) ** 0.4
+                away = abs(k - 0.5)
+                v += rough(f) * (-34 * math.exp(-(away / 0.16) ** 2) + 26 * math.sin(TAU * (away * 2.2 - (f - 9) / 26)) * math.sin(math.pi * k) ** 0.5)
+                pts.append((lerp(x0 + d, x1 - d, k), y + dy + v))
             return spline(*pts, closed=False)
 
-        def whole(f):
+        def body_(f):
             c = crest(f).pts
             u, v = c[0], c[-1]
             return Path([(u[0], u[1], u[0] - 2, u[1] + 16, u[4], u[5]), *c[1:-1], (v[0], v[1], v[2], v[3], v[0] + 2, v[1] + 16),
                          (x1 - 62, bottom - 10, x1 - 26, bottom - 24, x1 - 110, bottom + 3), (x0 + 62, bottom - 10, x0 + 110, bottom + 3, x0 + 26, bottom - 24)])
-        l = t.layer(name)
-        m = Sparse(whole, 1.1)
-        l.stroke(m, mat.dark, 16)
+        l = t.layer(name, pivot=(256, 480), s=B(lambda f: (100 * (0.25 + 0.75 * well(f)) if well(f) > 0.01 else 0, 100 * well(f)), [*range(0, 34, 3), END]) if t.enters else (100, 100))
+        m = Morph(body_, beats)
+        l.stroke(m, dark, 16)
         l.fill(m, lin((256, y - 14), (256, bottom), *foam_))
-        return l, crest
-    back, crest = water("sea back", 46, 466, 412, 8, 0.6, 470, deep, ("#4c9bf5", "#1f5cc4", "#143f96"))
-    back.stroke(Sparse(lambda f: crest(f, 16, 11), 1.3), "#a9dcff", 5, o=80)
+        return l, lambda *a: Morph(lambda f: crest(f, *a), beats)
+    back, crest = water("sea back", 46, 466, 412, 11, 0.6, 470, blue.dark, ("#4c9bf5", "#1f5cc4", "#143f96"))
+    back.stroke(crest(16, 11), "#a9dcff", 5, o=80)
 
-    rock = enamel("#77708f")
-    rk = t.layer("rock", pivot=(256, 440), d=Few(lambda f: (3.2 * settle(f, hit, 1, 7, 0.10), 0), 0.4))
-    crag = poly((66, 480), (84, 436), (132, 422), (158, 396), (214, 384), (300, 384), (356, 396), (380, 420), (428, 432), (446, 480), r=5)
-    part(rk, crag, rock, w=7, edge=6)
-    rk.fill([poly((90, 440), (134, 426), (162, 452), (130, 480), (74, 480)), poly((162, 400), (214, 389), (226, 420), (190, 446), (168, 450), (140, 424)), poly((300, 389), (352, 400), (330, 440), (292, 424))], "#ffffff", o=24)
-    rk.fill([poly((226, 420), (292, 424), (326, 440), (306, 480), (206, 480), (190, 446)), poly((352, 400), (377, 424), (424, 436), (440, 480), (352, 480), (330, 440))], "#231552", o=26)
+    land = t.null("land", pivot=(256, 440), d=B(lambda f: (0, rise(f)), whole))
+    spin = [0, 8, *range(12, 40, 4), *range(46, 90, 7), *range(100, END, 14), END] if t.enters else 9
 
-    red = enamel("#e8313d")
-    tw = t.layer("tower", tower_)
-    tower = Path([(208, 182) * 3, (304, 182) * 3, (334, 404, 334, 404, 300, 421), (178, 404, 212, 421, 178, 404)])
-    tw.stroke(tower, red.dark, 17)
-    tw.fill(tower, lin((184, 0), (328, 0), "#cdbfc4", "#ffffff", "#ffffff", "#efe6e4", "#cbb9b4", "#a08d92"))
-    bands = t.layer("bands", tower_)
-    bands.clip(tower)
-    for y, h in ((214, 44), (318, 46)):
-        bands.fill(join(arc(256, y, 90, 12, 180, 0, 6), arc(256, y + h, 90, 12, 0, 180, 6)), lin((184, 0), (328, 0), "#b81526", "#ff6a68", "#f0323e", "#e0222f", "#a30d1e", "#7a0f1c"))
-    bands.fill(tower, lin((0, 182), (0, 412), (0, "#1d1426", 0.42), (0.12, "#1d1426", 0.0), (0.8, "#1d1426", 0.0), (1, "#1d1426", 0.34)))
-    bands.fill(poly((214, 170), (228, 170), (214, 420), (192, 420)), "#ffffff", o=30)
-    e = t.layer("tower edge", tower_)
-    e.stroke(tower, red.dark, 7)
-    hundred = text("100", FONT, 40, 257, 288, 0)
-    e.stroke(hundred, red.dark, 12)
-    e.fill(hundred, lin((226, 270), (286, 306), *GOLD.fill[1:6]))
-    shut = (lambda f: clamp(power(f) * 1.45))
-    for x, y, w, h in ((256, 236, 10, 12), (256, 384, 14, 16)):
-        q = join(arc(x, y, w, h, 180, 360, 4), poly((x + w, y + h + 6), (x - w, y + h + 6), closed=False))
-        e.stroke(q, red.dark, 11)
-        e.fill(q, Few(lambda f: mix("#5a2a3a", "#ffdf70", shut(f)), 0.04))
-    e.stroke(poly((236, 412), (276, 412), closed=False), red.dark, 14)
-    e.stroke(poly((236, 412), (276, 412), closed=False), "#e9dcd6", 5)
+    def above(path):
+        """Only what is over the water is seen of a thing that comes up out of it."""
+        return Morph(lambda f: path.map(lambda x, y: (x, min(y, sea_y + 10 - rise(f)))), whole) if t.enters else path
 
-    g = t.layer("gallery", tower_)
-    part(g, poly((190, 170), (322, 170), (308, 194), (204, 194), r=5), GOLD, w=6, edge=5, ang=80)
-    room = rrect(220, 98, 72, 74, 6)
-    g.stroke(room, GOLD.dark, 15)
-    g.fill(room, "#7a4a1a")
-    g.fill(room, rad(lamp, 58, (0, "#ffffff"), (0.4, "#fff3a0"), (1, "#ffb52e")), o=Few(lambda f: 100 * clamp(0.15 + power(f)), 2))
-    for x in (239, 273):
-        g.stroke(poly((x, 100), (x, 168), closed=False), GOLD.dark, 5)
-    for x in (198, 227, 256, 285, 314):
-        g.stroke(poly((x, 146), (x, 172), closed=False), GOLD.dark, 11)
-        g.stroke(poly((x, 146), (x, 172), closed=False), GOLD.fill[1], 4)
-    g.stroke(poly((194, 146), (318, 146), closed=False), GOLD.dark, 16)
-    g.stroke(poly((194, 146), (318, 146), closed=False), lin((194, 0), (318, 0), *GOLD.fill), 7)
-    part(g, spline((206, 102, 0), (218, 64), (256, 44), (294, 64), (306, 102, 0)), red, w=6, edge=5)
-    g.stroke(spline((224, 84), (234, 66), (252, 58), closed=False), "#ffffff", 7, o=85)
-    g.stroke(poly((256, 44), (256, 22), closed=False), GOLD.dark, 14)
-    part(g, ell(256, 20, 10), GOLD, w=4, edge=0.1, hi=0, lo=0, skirt=12)
+    # ---- the beams: two cones of light, seen from any side ----
+    power = add(come(t, (0, 0.0), (blaze, 0.0, "hold"), (blaze + 1, 0.9), (blaze + 4, 0.15), (blaze + 7, 0.8), (blaze + 9, 0.4, "out"), (blaze + 15, 1.3), (blaze + 40, 1.05), (blaze + 70, 0.8), (END, 0.8)), t.live(sway(0.05, 2, 0.1)))
+    reach = come(t, (0, 0.0), (blaze + 8, 0.0, "out"), (blaze + 21, 1.06), (blaze + 32, 1), (END, 1))
 
-    fl = t.layer("flash", tower_, pivot=lamp, s=Few(lambda f: ((56 + 26 * power(f) + 26 * max(0, abs(math.sin(turn(f))) ** 5) * (power(f) > 0.5) * smooth(power(f))),) * 2, 1), o=Few(lambda f: min(100, 100 * power(f)), 2))
-    glow(fl, lamp, 112, "#fff0a0", 1.0)
-    fl.fill(ell(*lamp, 18), "#ffffff")
-    beam(True)
+    def aim(f):
+        """Where the first beam points: 0 to the right, 90 to us. Half a turn looks like a whole one, for there are two."""
+        run = 9 + 180 * f / END - 17 * math.sin(TAU * f / END)          # it lingers aside and is soon past us
+        return run - 180 - 200 * (1 - smooth((f - blaze) / 78)) ** 1.5 if t.enters else run
+    H = {0: 32, 1: 46, 2: 58, 3: 46}
+    pulled = {i: come(t, (0, 0.0), (a, 0.0, "out"), (a + 9, 1.07), (a + 15, 0.98), (a + 22, 1), (END, 1)) for i, a in ((3, pull), (2, pull + 6), (1, pull + 12), (0, pull + 18))}
 
-    # The wave. Eight points go through its poses: up out of the sea, over, down on the rock, away to the right.
-    low = [(70, 478, 0), (74, 468), (112, 464), (150, 464), (190, 466, 0), (176, 474), (152, 478), (230, 478, 0)]
-    poses = ((swell_ - 4, low, "io"),
-             (swell_ + 12, [(40, 466, 0), (32, 430), (54, 368), (98, 338), (146, 356, 0), (136, 374), (138, 420), (236, 476, 0)], "io"),
-             (hit - 13, [(38, 466, 0), (24, 390), (34, 268), (82, 166), (166, 146, 0), (138, 184), (112, 300), (232, 476, 0)], "io"),
-             (hit - 7, [(38, 466, 0), (30, 386), (48, 258), (118, 148), (232, 168, 0), (180, 190), (136, 304), (240, 476, 0)], "in"),
-             (hit, [(46, 466, 0), (58, 416), (88, 318), (170, 222), (322, 300, 0), (256, 292), (206, 364), (300, 476, 0)], "lin"),
-             (hit + 7, [(46, 466, 0), (92, 436), (148, 386), (252, 344), (418, 414, 0), (376, 430), (330, 446), (420, 476, 0)], "out"),
-             (hit + 22, [(76, 476, 0), (150, 452), (232, 432), (330, 408), (456, 440, 0), (430, 456), (400, 466), (420, 476, 0)], "io"),
-             (hit + 40, [(120, 478, 0), (190, 476), (250, 470), (330, 466), (430, 472, 0), (410, 478), (390, 480), (420, 476, 0)], "io"))
+    def sunk(i):
+        """How far below its place the band i of the tower is: all that are not pulled out yet under it."""
+        return lambda f: sum(H[j] * (1 - pulled[j](f)) for j in range(i, 4))
+    tower_ = pose(t, "tower", land, (256, 404), squash=press, step=whole)
+    head = t.null("head", tower_, pivot=(256, 180), d=B(lambda f: (0, sunk(0)(f)), whole))
+    first = blaze + 8 if t.enters else 0
+    bk = [first, *range(first + 3, 120, 4), *range(122, END, 5), END] if t.enters else 6
 
-    def at(f):
-        """The eight points at frame f."""
-        for (f0, p, e_), (f1, q, _) in zip(poses, poses[1:]):
-            if f <= f1:
-                k = keyed((f0, 0, e_), (f1, 1))(f)
-                return [(lerp(u[0], v[0], k), lerp(u[1], v[1], k), *u[2:]) for u, v in zip(p, q)]
-        return poses[-1][1]
-    w0, w1 = poses[0][0], poses[-1][0]
-    wv = t.layer("wave", ip=w0, op=w1)
-    whole = Sparse(lambda f: spline(*at(f)), 0.9, w0, w1)
-    wv.stroke(whole, deep.dark, 17)
-    wv.fill(whole, lin((256, 150), (256, 480), "#8fdcff", "#3f9df8", "#2467d6", "#1a4db4"))
+    def beams(front):
+        for j in (0, 1):
+            def seen(f, j=j):
+                return f >= first and (sin(aim(f) + 180 * j) > 0) == front
+            if not any(seen(f) for f in range(END + 1)):
+                continue
 
-    def hollow(f):
-        a, b, c, d, e_, h, i, j = at(f)
-        return spline(e_, h, i, j, (lerp(j[0], b[0], 0.42), j[1]), (lerp(i[0], b[0], 0.42), lerp(i[1], b[1], 0.4)), (lerp(h[0], c[0], 0.36), lerp(h[1], c[1], 0.36)), (lerp(e_[0], d[0], 0.45), lerp(e_[1], d[1], 0.45) + 6))
-    wv.fill(Sparse(hollow, 1.2, w0, w1), "#123c98", o=46)
+            def cone(k, j=j):
+                def now(f):
+                    a, L = aim(f) + 180 * j, 212 * reach(f)
+                    c, z = cos(a), sin(a)
+                    near = 1 + 0.42 * z * L / 212                 # it widens as it comes to us
+                    x0, y0, x1, y1 = lamp[0] + 34 * c, lamp[1] + 34 * z * far, lamp[0] + L * c, lamp[1] + L * z * far
+                    r0, r1 = 15 * k, 44 * k * near
+                    way = 1 if c >= 0 else -1
+                    # Its far end is a disc across the beam; seen from its side it is a line, from the front it is round.
+                    return Path([(x0, y0 - r0, x0 - way * 0.55 * r0 * abs(z), y0 - r0, x0, y0 - r0), (x1, y1 - r1, x1, y1 - r1, x1 + way * 0.55 * r1 * abs(z), y1 - r1),
+                                 (x1 + way * max(r1 * abs(z), 1), y1, x1 + way * max(r1 * abs(z), 1), y1 - 0.55 * r1, x1 + way * max(r1 * abs(z), 1), y1 + 0.55 * r1),
+                                 (x1, y1 + r1, x1 + way * 0.55 * r1 * abs(z), y1 + r1, x1, y1 + r1), (x0, y0 + r0, x0, y0 + r0, x0 - way * 0.55 * r0 * abs(z), y0 + r0),
+                                 (x0 - way * r0 * abs(z), y0, x0 - way * r0 * abs(z), y0 + 0.55 * r0, x0 - way * r0 * abs(z), y0 - 0.55 * r0)])
+                return Morph(frozen(now, seen), bk)
 
-    def vein(k):
-        def line(f):
-            a, b, c, d, e_, h, i, j = at(f)
-            return spline(*[(lerp(u[0], v[0], k), lerp(u[1], v[1], k)) for u, v in ((a, j), (b, i), (c, h))], (lerp(d[0], e_[0], k * 0.9), lerp(d[1], e_[1], k * 0.9) + 14), closed=False)
-        return Sparse(line, 1.3, w0, w1)
-    for k, w, o in ((0.24, 6, 70), (0.46, 5, 60), (0.68, 4, 50)):
-        wv.stroke(vein(k), "#c9efff", w, o=o)
+            def rim(f, j=j):
+                a = aim(f) + 180 * j
+                return lamp[0] + 212 * reach(f) * max(abs(cos(a)), 0.36), lamp[1]
+            l = t.layer("beam", head, ip=first, o=B(lambda f, seen=seen: 100 if seen(f) else 0, 1))
+            g = l.group(o=B(lambda f: min(100, 76 * power(f)), bk))
+            end = B(frozen(rim, seen), bk)
+            g.fill(cone(1.0), Grad(2, lamp, end, [(0, "#fff6c0", 0), (0.13, "#fff6c0", 0.1), (0.24, "#fff0a8", 0.85), (0.36, "#ffe26b", 0.68), (0.65, "#ffd23f", 0.32), (0.98, "#ffd23f", 0), (1, "#ffd23f", 0)]))
+            g.fill(cone(0.5), Grad(2, lamp, end, [(0, "#ffffff", 0), (0.13, "#ffffff", 0.1), (0.26, "#ffffff", 0.9), (0.45, "#fff3b0", 0.55), (0.92, "#fff3b0", 0), (1, "#fff3b0", 0)]))
+    beams(False)
 
-    def lip(f):
-        a, b, c, d, e_, h, i, j = at(f)
-        return spline((lerp(b[0], c[0], 0.6) + 6, lerp(b[1], c[1], 0.6)), (c[0] + 7, c[1] + 4), (d[0] + 3, d[1] + 9), (lerp(d[0], e_[0], 0.6), lerp(d[1], e_[1], 0.6) + 2), (e_[0] - 6, e_[1] + 2), closed=False)
-    wv.stroke(Sparse(lip, 1, w0, w1), "#ffffff", 15)
-    # Foam rides on the crest and is thrown ahead of it.
-    for i, (k, r, dy) in enumerate(((0.0, 13, 0), (0.28, 17, -6), (0.55, 20, -7), (0.8, 18, -3), (1.0, 15, 4), (1.12, 9, 12))):
-        def top(f, k=k, dy=dy):
-            d, e_ = at(f)[3], at(f)[4]
-            return lerp(d[0], e_[0], k), lerp(d[1], e_[1], k) - 16 * math.sin(math.pi * clamp(k)) + dy + 3 * math.sin(f * 0.6 + 7 * k)
-        g = t.layer("foam", pivot=(0, 0), ip=w0 + 4, op=w1, d=Few(top, 1.2, w0 + 4, w1), r=Few(lambda f, i=i: 4 * (f - w0) + 60 * i, 3, w0 + 4, w1),
-                    s=Few(lambda f: (100 * smooth((f - w0 - 6) / 16) * (1 - smooth((f - hit - 16) / 22)),) * 2, 2, w0 + 4, w1))
-        p = cloud(0, 0, r, r, 6, i)
-        g.stroke(p, "#4f9ae8", 9)
-        g.fill(p, "#ffffff")
+    # ---- the rock ----
+    rnd, n = random.Random(8), 9
+    rings = [[(r * q * sin(a), y - 430 + 8 * (rnd.random() - 0.5) * (j > 0), r * q * cos(a)) for i in range(n)
+              for a, q in ((360 * (i + 0.5 * (j % 2)) / n + 8 * (rnd.random() - 0.5) + 6, 1 + jit * 2 * (rnd.random() - 0.5)),)]
+             for j, (r, y, jit) in enumerate(((104, 398, 0.05), (152, 424, 0.07), (184, 456, 0.03)))]
+    faces = [rings[0]]
+    for j in range(2):
+        for i in range(n):
+            a, b, i1 = rings[j], rings[j + 1], (i + 1) % n
+            faces += [[a[i], a[i1], b[i]], [a[i1], b[i1], b[i]]] if (i + j) % 3 == 0 else [[a[i], a[i1], b[i1], b[i]]]
+    rk = t.layer("rock", land, ip=9 if t.enters else 0)
+    if t.enters:
+        rk.clip(above(poly((20, 340), (492, 340), (492, 500), (20, 500))))
+    solid3(rk, outward(faces, (0, 40, 0)), s.view(430), rock, w=16, edge=2, edge_o=30, step=step, gain=1.5, level=0.22)
 
-    # It breaks: white water jumps up on both sides of the tower and falls back.
-    for i, (x, y, rx, ry, late_, up_) in enumerate(((150, 398, 50, 44, 0, 64), (356, 404, 54, 46, 5, 74), (206, 412, 44, 38, 2, 40), (306, 416, 44, 38, 4, 46), (256, 430, 54, 34, 1, 22), (404, 440, 34, 28, 8, 40), (104, 442, 32, 26, 2, 34))):
-        b = hit - 1 + late_
-        jump = keyed((b, 26, "out"), (b + 11, -up_), (b + 17, -up_ * 0.94, "in"), (b + 38, 40))
-        size = keyed((b, 0.2, "out"), (b + 8, 1.08), (b + 18, 0.98, "in"), (b + 38, 0.42))
-        l = t.layer("white water", pivot=(x, y), ip=b, op=b + 38, d=Few(lambda f, jump=jump: (0, jump(f)), 1, b, b + 38), s=Few(lambda f, size=size: (100 * size(f),) * 2, 1, b, b + 38),
-                    r=Few(lambda f, i=i, b=b: (12 if i % 2 else -12) * (f - b) / 38, 1, b, b + 38))
-        p = cloud(x, y, rx, ry, 8, 40 + i)
-        l.stroke(p, "#3f86dc", 14)
-        l.fill(p, lin((x - rx * 0.4, y - ry), (x + rx * 0.3, y + ry), "#ffffff", "#f2faff", "#a9d8fb"))
-        l.fill(cloud(x - rx * 0.2, y - ry * 0.25, rx * 0.5, ry * 0.42, 6, 60 + i), "#ffffff")
+    # ---- the tower: five bands, each a little wider than the one above ----
+    def r_at(y):
+        return lerp(48, 78, (y - 182) / 222)          # one straight line all the way down
+    rk.stroke(arc(256, 404, 78, 78 * far, 0, 180, 6), red.dark, 17)
+    white = lin((184, 0), (328, 0), "#cdbfc4", "#ffffff", "#ffffff", "#efe6e4", "#cbb9b4", "#a08d92")
+    crimson = lin((184, 0), (328, 0), "#b81526", "#ff6a68", "#f0323e", "#e0222f", "#a30d1e", "#7a0f1c")
+    tw = t.layer("tower", tower_, ip=9 if t.enters else 0)
+    if t.enters:
+        # What is not pulled out yet is inside the lowest band.
+        foot = arc(256, 404, 86, 86 * far, 0, 180, 6)
+        tw.clip(above(Path([(40, 0) * 3, *[(p[0], p[1], p[2], p[3], p[4], p[5]) for p in join(poly((40, 404), closed=False), foot.reverse(), poly((472, 404), closed=False)).pts], (472, 0) * 3])))
+    glim = come(t, (0, 0.0), (blaze, 0.0), (blaze + 12, 1), (END, 1))
+    wk = [blaze - 1, *range(blaze, blaze + 14, 3), END] if t.enters else 9
+    lit = B(lambda f: mix("#5a2a3a", "#ffdf70", glim(f)), wk) if t.enters else "#ffdf70"
+    girth = radius([(r_at(182), 182), (r_at(404), 404)])
 
-    def bead(g, i):
-        drop(g, 0.85 + 0.2 * (i % 3))
-    burst(t, None, (246, 350), 24, hit, bead, power=240, up=0.45, spread_=150, dur=40, fall=0.82, lead=-84, seed=6, stagger=0.35, turn=60)
-    burst(t, None, (372, 400), 9, hit + 6, bead, power=130, up=0.5, spread_=80, dur=34, fall=0.95, lead=-72, seed=3, stagger=0.4, turn=60)
+    def window(g, y, w, h, az):
+        q = join(arc(256, y, w, h, 180, 360, 4), poly((256 + w, y + h + 6), (256 - w, y + h + 6), closed=False))
+        p = s.wrap(q, girth, az)
+        g.group(o=s.facing(az, 8)).paint(p, (red.dark, 100, 11), lit)
+    for i, (y0, y1) in enumerate(((182, 214), (214, 260), (260, 318), (318, 364), (364, 404))):
+        g = tw.group(d=B(lambda f, i=i: (0, sunk(i)(f)), whole)) if i < 4 and t.enters else tw
+        low = y1 + (9 if i < 4 else 0)
+        a, b = r_at(y0), r_at(low)
+        y2 = y0 + (7 if i else 0)          # above that the band over it has drawn its own edge
+        g.stroke([poly((256 + q * r_at(y2), y2), (256 + q * b, low), closed=False) for q in (-1, 1)], red.dark, 17, cap=1)
+        band = join(arc(256, y0, a, a * far, 180, 0, 6), arc(256, low, b, b * far, 0, 180, 6))
+        g.fill(band, crimson if i % 2 else white)
+        g.stroke(arc(256, y0 + 2, a, a * far, 8, 172, 6), "#ffffff" if i % 2 else "#8b7480", 3, o=35) if i else None
+        if i == 0:
+            g.fill(band, lin((0, 186), (0, 226), (0, "#1d1426", 0.55), (1, "#1d1426", 0)))
+        if i == 4:
+            g.fill(band, lin((0, 368), (0, 420), (0, "#1d1426", 0), (1, "#1d1426", 0.36)))
+        g.fill(poly((256 - 0.86 * a, y0 + a * far * 0.5), (256 - 0.6 * a, y0 + a * far * 0.8), (256 - 0.6 * b, low + b * far * 0.8), (256 - 0.86 * b, low + b * far * 0.5)), "#ffffff", o=26)
+        if i == 1:
+            for az in (-57, 0, 57):
+                window(g, 242, 10, 12, az)
+        if i == 2:
+            for q in s.wrap(text("100", FONT, 44, 257, 301, 0), girth):
+                g.paint(q, (red.dark, 100, 12), lin((226, 280), (286, 322), *GOLD.fill[1:6]))
+        if i == 3:
+            for az in (-50, 50):
+                window(g, 346, 9, 11, az)
+        if i == 4:
+            window(g, 392, 14, 14, 0)
 
-    front, crest = water("sea", 26, 486, 450, 10, 0.0, 498, enamel("#2f7fe0"), ("#5cc0ff", "#2a86ee", "#1c60ca", "#154a9e"))
-    front.stroke(Sparse(lambda f: crest(f, 15, 12), 1.1), "#ffffff", 8, o=92)
-    front.stroke(Sparse(lambda f: Path(crest(f, 30, 28).pts[2:7], False), 1.4), "#a9e2ff", 5, o=60)
-    for x, y in ((130, 480), (204, 487), (326, 486), (392, 477)):
-        front.stroke(spline((x - 14, y + 2), (x, y - 4), (x + 14, y + 2), closed=False), "#8fd6ff", 4, o=60)
-    for i, (x, y, t0) in enumerate(((186, 402, hit + 30), (322, 404, hit + 34), (138, 430, hit + 38), (372, 428, hit + 42), (232, 398, hit + 46))):
-        # Water runs off the rock.
-        mote(t, [(x, y), (x + (x - 256) * 0.06, y + 16), (x + (x - 256) * 0.12, y + 40)], t0, t0 + 26, shape=lambda g: drop(g, 0.85))
-    for x, y, t0, s in ((92, 96, 0, 34), (424, 74, 136, 40), (110, 220, 146, 34), (402, 236, 4, 30)):
-        spark(t, x, y, t0, s, dur=30, tint="#cfe0ff")
+    # ---- the lamp room ----
+    hd = t.layer("lamp room", head, ip=9 if t.enters else 0)
+    if t.enters:
+        hd.clip(Morph(lambda f: (lambda y: poly((40, -20), (472, -20), (472, y), (40, y)))(min(260, sea_y + 10 - rise(f) - sunk(0)(f))), whole))
+    floor_ = lathe(256, [(68, 164, 0), (68, 172, 0), (53, 192, 0)], far)
+    hd.paint(floor_, (GOLD.dark, 100, 15), lin((188, 170), (324, 176), *round_bands(GOLD)))
+    hd.fill(ell(256, 164, 64, 64 * far), lin((192, 152), (320, 176), "#6b3508", "#8f500c", "#5a2c06"))
+    posts = 12
+
+    def railing(front):
+        way = (0, 180) if front else (180, 360)
+        ring_ = arc(256, 136, 63, 63 * far, *way, 6)
+        for i in range(posts):
+            az = 360 * i / posts
+            show = B(lambda f, az=az: 100 if (cos(az + yaw(f)) > 0) == front else 0, 1)
+            if any(show.fn(f) for f in range(0, END + 1, 2)):
+                g = hd.group(d=B(lambda f, az=az: s.at(f, 63, 0, az)[:2], step), o=show)
+                g.stroke(poly((0, 136), (0, 162), closed=False), GOLD.dark, 9)
+                g.stroke(poly((0, 136), (0, 162), closed=False), GOLD.fill[1], 3.2)
+        hd.stroke(ring_, GOLD.dark, 13)
+        hd.stroke(ring_, lin((193, 0), (319, 0), *GOLD.fill), 5.5)
+    railing(False)
+    room = join(arc(256, 98, 36, 36 * far, 180, 360, 4), arc(256, 166, 36, 36 * far, 0, 180, 4))
+    hd.stroke(room, GOLD.dark, 14)
+    hd.fill(room, "#6b4218")
+    hd.fill(room, rad(lamp, 58, (0, "#ffffff"), (0.4, "#fff3a0"), (1, "#ffb52e")), o=B(lambda f: 100 * clamp(0.12 + power(f)), [0, blaze - 1, *range(blaze, blaze + 18, 2), *range(blaze + 22, END, 9), END] if t.enters else 9))
+    for i in range(8):
+        az = 45 * i + 22
+        show = B(lambda f, az=az: 100 if cos(az + yaw(f)) > 0.08 else 0, 1)
+        if any(show.fn(f) for f in range(0, END + 1, 2)):
+            hd.group(d=B(lambda f, az=az: s.at(f, 36, 0, az)[:2], step), o=show).stroke(poly((0, 98), (0, 166), closed=False), GOLD.dark, 4.5)
+    pk = [blaze - 1, *range(blaze, blaze + 20, 2), *range(blaze + 24, END, 9), END] if t.enters else 9
+    core = hd.group(o=B(lambda f: min(100, 110 * power(f)), pk))
+    glow(core, lamp, 44, "#ffffff", 0.95)
+    core.fill(ell(*lamp, 13), "#ffffff")
+    railing(True)
+    cap = join(spline((205, 102, 0), (217, 66), (256, 44), (295, 66), (307, 102, 0), closed=False), arc(256, 102, 51, 51 * far, 0, 180, 5))
+    hd.stroke(cap, red.dark, 16)
+    body(hd, cap, red, w=6, edge=5)
+    for i in range(10):
+        # The ribs of the dome.
+        az = 36 * i
+        show = B(lambda f, az=az: 55 * clamp(3 * cos(az + yaw(f))), step)
+        if any(show.fn(f) > 0 for f in range(0, END + 1, 2)):
+            hd.stroke(s.morph(lambda f, az=az: spline((256, 46), (256 + 38 * sin(az + yaw(f)), 63 + 38 * far * cos(az + yaw(f))), (256 + 50 * sin(az + yaw(f)), 101 + 50 * far * cos(az + yaw(f))), closed=False)), red.dark, 4, o=show)
+    hd.stroke(spline((222, 86), (232, 68), (250, 58), closed=False), "#ffffff", 7, o=85)
+    hd.stroke(poly((256, 44), (256, 24), closed=False), GOLD.dark, 14)
+    hd.stroke(ell(256, 20, 10), GOLD.dark, 12)
+    body(hd, ell(256, 20, 10), GOLD, w=4, edge=0.1, hi=0, lo=0)
+
+    fl = t.layer("flash", head, pivot=lamp, ip=blaze if t.enters else 0, s=B(lambda f: ((60 + 24 * power(f) + 10 * abs(sin(aim(f))) ** 3),) * 2, pk), o=B(lambda f: min(100, 84 * power(f)), pk))
+    glow(fl, lamp, 112, "#fff0a0", 0.85)
+    beams(True)
+
+    # ---- the near water ----
+    front, crest = water("sea", 26, 486, 450, 12, 0.0, 498, "#154a9e", ("#5cc0ff", "#2a86ee", "#1c60ca", "#154a9e"))
+    front.stroke(crest(15, 12), "#ffffff", 8, o=92)
+    front.stroke(crest(30, 28, 2, 6), "#a9e2ff", 5, o=60)
+    for i, (x, y) in enumerate(((130, 480), (204, 487), (326, 486), (392, 477))):
+        g = front.group(d=B(lambda f, i=i: (9 * math.sin(TAU * (f / END + i * 0.23)), 2 * math.sin(TAU * (f / END + i * 0.3))), 9))
+        g.stroke(spline((x - 14, y + 2), (x, y - 4), (x + 14, y + 2), closed=False), "#8fd6ff", 4, o=60)
+
+    if t.enters:
+        def bead(g, i):
+            drop(g, 0.8 + 0.2 * (i % 3))
+        for q in (-1, 1):
+            burst(t, None, (256 + 140 * q, 424), 5, 13, bead, power=160, up=0.6, spread_=84, dur=36, fall=0.95, lead=-90 + 20 * q, seed=6 + q, stagger=1.4, turn=30)
+        for i, (x, y, t0) in enumerate(((150, 424, 30), (362, 426, 33), (186, 432, 38), (326, 434, 42))):
+            # Water runs off the rock.
+            mote(t, [(x, y), (x + (x - 256) * 0.05, y + 14), (x + (x - 256) * 0.09, y + 30)], t0, t0 + 24, shape=lambda g: drop(g, 0.8))
+        for x, y, t0, k in ((92, 74, 96, 34), (424, 60, 116, 38)):
+            spark(t, x, y, t0, k, dur=44, tint="#cfe0ff")
+    else:
+        for x, y, t0, k in ((92, 74, 14, 34), (424, 60, 74, 38), (104, 236, 128, 30)):
+            spark(t, x, y, t0, k, dur=46, tint="#cfe0ff")
