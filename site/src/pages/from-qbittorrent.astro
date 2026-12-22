@@ -1,6 +1,6 @@
 ---
 import Sheet from '../layouts/Sheet.astro';
-import Shot from '../components/Shot.astro';
+import Window from '../app/Window.astro';
 import { site } from '../data/site';
 import { changes, comes, rows, same, says, stays, things } from '../data/from-qbittorrent';
 import '../styles/from-qbittorrent.css';
@@ -38,7 +38,7 @@ const mark = ([x, y, w, h]: number[]) => `left:${pc(x, 1682)};top:${pc(y, 1054)}
       </div>
     </section>
 
-    <section class="fq-moves sheet next" id="moves" aria-labelledby="h-moves">
+    <section class="fq-moves sheet" id="moves" aria-labelledby="h-moves">
       <div class="cols">
         <div class="fq-one"><h2 class="ink" id="h-moves">What comes over</h2>
           <div class="fq-parts fq-js"></div><p class="note ink fq-js">One torrent of the list, taken apart. Pick a line.</p></div>
@@ -54,7 +54,7 @@ const mark = ([x, y, w, h]: number[]) => `left:${pc(x, 1682)};top:${pc(y, 1054)}
       </div>
     </section>
 
-    <section class="fq-how sheet next" id="how" aria-labelledby="h-how">
+    <section class="fq-how sheet" id="how" aria-labelledby="h-how">
       <div class="cols">
         <h2 class="ink" id="h-how">Quit one program, press a button in the other.</h2>
         <ol class="fq-steps">
@@ -74,12 +74,12 @@ const mark = ([x, y, w, h]: number[]) => `left:${pc(x, 1682)};top:${pc(y, 1054)}
       </div>
     </section>
 
-    <section class="fq-way sheet next" id="classic" aria-labelledby="h-way">
+    <section class="fq-way sheet" id="classic" aria-labelledby="h-way">
       <div class="cols">
         <h2 class="ink" id="h-way">You will find your way.</h2>
         <p class="ink lead">At the first start choose the Classic look. Menus, filters, table and tabs stand where you know them from.</p>
         <ul class="fq-same">{same.map((s, i) => <li><button type="button" aria-pressed={i === 1 ? 'true' : 'false'} data-m={i}><b>{s.t}</b><span>{s.d}</span></button></li>)}</ul>
-        <figure class="fq-classic"><div class="shot"><Shot name="classic" sizes="(max-width: 860px) 150vw, 72vw" alt="BoltTorrent in the Classic look: menus and a toolbar on top, filters by status, category and tracker on the left, a table of eight torrents and tabs with the details of one below" />{same.map((s, i) => <i class:list={['mark', i === 1 && 'lit']} style={mark(s.m)}></i>)}</div></figure>
+        <figure class="fq-classic" tabindex="0" aria-label="The Classic window. On a narrow screen it scrolls sideways."><div class="fq-win"><Window view="classic" alt="BoltTorrent in the Classic look: menus and a toolbar on top, filters by status, category and tracker on the left, a table of eight torrents and tabs with the details of one below" lazy />{same.map((s, i) => <i class:list={['mark', i === 1 && 'lit']} style={mark(s.m)}></i>)}</div></figure>
         <div class="fq-diff">
           <h3>What is different</h3>
           <ul>
@@ -102,7 +102,7 @@ const mark = ([x, y, w, h]: number[]) => `left:${pc(x, 1682)};top:${pc(y, 1054)}
       </div>
     </section>
 
-    <section class="fq-tools sheet next" id="tools" aria-labelledby="h-tools">
+    <section class="fq-tools sheet" id="tools" aria-labelledby="h-tools">
       <div class="cols">
         <h2 class="ink" id="h-tools">Your tools will take it for qBittorrent.</h2>
         <div class="fq-told ink">
@@ -121,7 +121,7 @@ const mark = ([x, y, w, h]: number[]) => `left:${pc(x, 1682)};top:${pc(y, 1054)}
           </dl>
           <p class="note" id="fq-note" data-live>For this alone you can set <b>Listen on</b> to 127.0.0.1. Then no other computer can reach it.</p>
         </div>
-        <figure class="fq-access"><div class="shot"><Shot name="access" sizes="(max-width: 860px) 150vw, 72vw" alt="Settings, Access in BoltTorrent: the switch Turn on the Web UI, its status and address, Listen on, and the port 8080" /><i class="mark" data-on="here there" style={mark([376, 298, 916, 72])}></i><i class="mark" data-on="here" style={mark([380, 566, 910, 58])}></i><i class="mark" data-on="there" style={mark([380, 754, 910, 50])}></i></div></figure>
+        <figure class="fq-access"><div class="fq-win"><Window view="access" alt="Settings, Access in BoltTorrent: the switch Turn on the Web UI, its status and address, Listen on, and the port 8080" lazy /><i class="mark" data-on="here there" style={mark([376, 298, 916, 72])}></i><i class="mark" data-on="here" style={mark([380, 566, 910, 58])}></i><i class="mark" data-on="there" style={mark([380, 754, 910, 50])}></i></div></figure>
         <div class="fq-talk">
           <h3>What they hear</h3>
           <pre tabindex="0"><code>GET /api/v2/app/version
@@ -134,12 +134,12 @@ GET /api/v2/app/webapiVersion
       </div>
     </section>
 
-    <section class="fq-remote next" id="remote" aria-labelledby="h-remote">
+    <section class="fq-remote" id="remote" aria-labelledby="h-remote">
       <div class="cols">
         <h2 class="ink" id="h-remote">Leave it on the server.</h2>
         <p class="ink lead">A qBittorrent on a server, a NAS or a seedbox does not have to move. It gets a page of its own in BoltTorrent.</p>
       </div>
-      <figure class="fq-server"><Shot name="remote" sizes="(max-width: 860px) 190vw, 100vw" alt="A remote qBittorrent in BoltTorrent: a violet title bar with Back to this computer, the name Seedbox and its address, and the thirteen torrents of the server in a table" /><i class="mark" style={mark([12, 8, 812, 38])}></i></figure>
+      <figure class="fq-server"><Window view="remote" alt="A remote qBittorrent in BoltTorrent: a violet title bar with Back to this computer, the name Seedbox and its address, and the thirteen torrents of the server in a table" lazy /><i class="mark" style={mark([12, 8, 812, 38])}></i></figure>
       <div class="cols fq-rem">
         <p class="ink"><b>To open it</b> choose <b>Remote qBittorrent…</b> in the File menu of Classic, or press <kbd class="fq-mod">Ctrl</kbd> <kbd>P</kbd> and type “remote”. It asks for the address of the Web UI, such as <code>http://192.168.1.20:8080</code>, a user name and a password. From qBittorrent 5.2 on an API key will do.</p>
         <p class="ink"><b>From there</b> you see its torrents, files, trackers and peers. You can add, start, stop, check and remove them, and set limits, categories and tags. Files stay on the server when you remove a torrent, unless you tick them.</p>
@@ -147,7 +147,7 @@ GET /api/v2/app/webapiVersion
       </div>
     </section>
 
-    <section class="fq-end sheet next" aria-labelledby="h-end">
+    <section class="fq-end sheet" aria-labelledby="h-end">
       <div class="cols">
         <h2 class="ink" id="h-end">Look around before you decide.</h2>
         <div class="ink"><p class="lead">Install BoltTorrent, bring the list over stopped and see how it feels. If you change your mind, open qBittorrent: its list is where you left it.</p></div>

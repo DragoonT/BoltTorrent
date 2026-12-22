@@ -1,6 +1,6 @@
 ---
 import Sheet from '../layouts/Sheet.astro';
-import Shot from '../components/Shot.astro';
+import Window from '../app/Window.astro';
 import { faq } from '../data/faq';
 import { first, folder, lines, outline, paths, report, troubles, write } from '../data/help';
 import { HOUSE, house } from '../draw/help';
@@ -52,18 +52,18 @@ const begin = first.map((id) => all.find((q) => q.id === id)!);
   </div>
 </section>
 
-<section class="sheet next hp-fixes" id="fixes">
+<section class="sheet hp-fixes" id="fixes">
   <div class="cols">
     <div class="ink hp-fixtext">
       <h2>It keeps such a list itself.</h2>
       <p>When something needs you, a triangle with a number appears in the title bar. Press it and <b>What to fix</b> opens: one line for each trouble, with the button that ends it.</p>
       <p><b>Hide</b> puts a line away until you bring it back. When there is nothing to fix, there is no triangle.</p>
     </div>
-    <div class="hp-shot"><div class="hp-frame"><Shot name="fixes" sizes="(max-width: 860px) 250vw, 172vw" alt="The list What to fix in BoltTorrent: a tracker that did not answer, with Remove from all 2 and Ask again, and a disk without room, with Move to another disk and Open folder" /><i class="mark lit" style="left:48.4%;top:77.5%;width:10.2%;height:2.9%"></i></div></div>
+    <div class="hp-shot"><div class="hp-frame"><Window view="fixes" alt="The list What to fix in BoltTorrent: a tracker that did not answer, with Remove from all 2 and Ask again, and a disk without room, with Move to another disk and Open folder" lazy /><i class="mark lit" style="left:48.4%;top:77.5%;width:10.2%;height:2.9%"></i></div></div>
   </div>
 </section>
 
-<section class="sheet next hp-answers" id="answers">
+<section class="sheet hp-answers" id="answers">
   <div class="cols">
     <h2 class="ink">Answers.</h2>
     <p class="ink hp-tally"><span data-tally data-live>All {all.length} of them.</span> <button type="button" class="more" data-every>Open all</button></p>
@@ -79,7 +79,7 @@ const begin = first.map((id) => all.find((q) => q.id === id)!);
   </div>
 </section>
 
-<section class="sheet next hp-talks" id="talks">
+<section class="sheet hp-talks" id="talks">
   <div class="cols">
     <div class="ink hp-talkhead">
       <h2>Everything it talks to.</h2>
@@ -109,7 +109,7 @@ const begin = first.map((id) => all.find((q) => q.id === id)!);
   </div>
 </section>
 
-<section class="sheet next hp-folder" id="folder">
+<section class="sheet hp-folder" id="folder">
   <div class="cols">
     <div class="ink hp-where">
       <h2>Your list lives in one folder.</h2>
@@ -131,7 +131,7 @@ const begin = first.map((id) => all.find((q) => q.id === id)!);
   </div>
 </section>
 
-<section class="sheet next hp-report" id="report">
+<section class="sheet hp-report" id="report">
   <div class="cols">
     <div class="ink hp-bad">
       <h2><span class="hp-struck">“It does not work.”</span></h2>
