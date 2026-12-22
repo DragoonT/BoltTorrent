@@ -1,6 +1,6 @@
-"""What grows and what is saved: the first copy, the old-timer, the rescuer, the last seed. A sprout dives
-into its pot and shoots up again, an oak lives through a year, a lifebuoy turns over in the air, a bud
-opens under a lifted glass."""
+"""What grows and what is saved: the first copy, the old-timer, the rescuer, the last seed. A sprout comes up
+with its shell for a hat, an oak grows, blossoms and bears acorns, a lifebuoy is thrown into the sea, the last
+seed opens under its glass. Afterwards they stand, turn a little and sway."""
 from space import *  # noqa: F403
 from art import trophy
 
@@ -163,6 +163,25 @@ def blade(g, skin, l, w, mat, curl=0.0, light=60, line=8, dew=True):
     return p
 
 
+def in_air(yaw, root, side, l, a, lean, step, size=None, shut=None, flap=None, droop=None, far=sin(PITCH)):
+    """The skin of a leaf in space, for `blade`: it grows from root(f) at the angle `a` (0 up, to the right of it
+    where `side` is 1) and comes to the eye by `lean` of its length. shut(f): 1 folded along its vein and upright,
+    0 open; flap(f) lifts it, droop(f) bends its tip, both in degrees. `far`: how far from above it is seen."""
+    zero = (lambda f: 0.0)
+    size, shut, flap, droop = size or (lambda f: 1.0), shut or zero, flap or zero, droop or zero
+
+    def at(f, x, y):
+        q, k = shut(f), size(f)
+        ang = lerp(a, side * 5, q) + flap(f) + (droop(f) - side * 22 * max(0.0, -q)) * -y / l
+        wide = x * (1 - 0.56 * clamp(q, -0.1, 1))
+        X, Y = k * (-y * sin(ang) + wide * cos(ang)), k * (y * cos(ang) + wide * sin(ang))
+        # The fold: the vein lies lower than the edges, and the lower edge nearer than the upper one.
+        Z = k * (-y * lean + side * wide * 0.55 + 0.10 * abs(wide))
+        c, d, (x0, y0) = cos(yaw(f)), sin(yaw(f)), root(f)
+        return x0 + X * c + Z * d, y0 + Y + (Z * c - X * d) * far - Z * far
+    return Skin(at, step)
+
+
 def big_leaf(g, x, y, l, w, ang, mat=LEAF, curl=0.0, line=8, light=None):
     """A leaf from its foot, with its vein; `ang` 0 points up. `light`: where the light comes from in the
     leaf's own drawing, when its layer turns it."""
@@ -252,25 +271,10 @@ def sprout(t):
     # Two leaves and the bud between them. Shut, they stand upright, folded along the vein.
     shut = come(t, (0, 1), (open_ - 1, 1, "in"), (open_ + 9, 0.1, "out"), (open_ + 15, -0.17), (open_ + 27, 0.09), (open_ + 39, -0.03), (open_ + 50, 0), (END, 0))
 
-    def leaf_on(side, l, a, late, lean, ph):
-        """The skin of a leaf that grows from the head at the angle a. `lean`: how much it comes to the eye."""
-        flap, droop = t.live(sway(2.2, 1, ph)), t.live(sway(5, 1, ph - 0.14))
-
-        def at(f, x, y):
-            q, k = shut(max(0.0, f - late)), grown(f)
-            u = -y / l
-            ang = lerp(a, side * 5, q) + flap(f) + (droop(f) - side * 22 * max(0.0, -q)) * u
-            wide = x * (1 - 0.56 * clamp(q, -0.1, 1))
-            X = k * (-y * sin(ang) + wide * cos(ang))
-            Y = k * (y * cos(ang) + wide * sin(ang))
-            # The fold: the vein lies lower than the edges, and the lower edge nearer than the upper one.
-            Z = k * (-y * lean + side * wide * 0.55 + 0.10 * abs(wide))
-            c, d = cos(yaw(f)), sin(yaw(f))
-            x0, y0 = head(f)
-            return x0 + X * c + Z * d, y0 + 31 * k + Y + (Z * c - X * d) * far - Z * far
-        return Skin(at, frames)
     for side, l, w, a, late, lean, ph in ((1, 178, 112, 58, 4, 0.20, -0.05), (-1, 196, 122, -54, 0, 0.26, -0.12)):
-        blade(plant, leaf_on(side, l, a, late, lean, ph), l, w, LEAF, curl=side * 0.12, light=60 - a)
+        skin = in_air(yaw, lambda f: (head(f)[0], head(f)[1] + 31 * grown(f)), side, l, a, lean, frames, grown, lambda f, late=late: shut(max(0.0, f - late)),
+                      t.live(sway(2.2, 1, ph)), t.live(sway(5, 1, ph - 0.14)), far)
+        blade(plant, skin, l, w, LEAF, curl=side * 0.12, light=60 - a)
 
     def bud(f, x, y):
         k = grown(f) * lerp(1, 0.94, shut(f))
@@ -916,140 +920,229 @@ def lifebuoy(t):
 
 # ---- the last seed ---------------------------------------------------------------------------------------
 
-@trophy("last_seed", fit=(0.9, (250, 498)))
+@trophy("last_seed", fit=(1.02, (256, 496)), acts=True)
 def cloche(t):
-    """The bud lifts its glass, leans out, opens into a flower of light and gives its pollen away; then the glass
-    comes down and rings."""
-    lift, out, open_, throw, close, back, land = 24, 44, 50, 63, 104, 116, 134
-    shadow_of(t, 484, 172)
-    base = t.layer("base", pivot=(256, 484), s=B(lambda f: (100 + 2.5 * settle(f, land, 1, 16, 0.10) * calm(f), 100 - 5 * settle(f, land, 1, 16, 0.10) * calm(f)), 2))
-    plinth(base, 256, 438, 344, 30, enamel("#6f3f8c"), k=0.17, r=10)
-    plinth(base, 256, 420, 306, 18, GOLD, k=0.17, r=4)
-    base.fill(ell(256, 420, 132, 21), lin((124, 404), (388, 436), "#7a3f0a", "#b8701a", "#8a4a0e"))
+    """The last seed there is: it floats down all alight, a glass is put over it, and under the glass it comes up, opens
+    in a flood of light and folds its petals round itself again."""
+    lies, land, up, open_, close = 25, 41, 46, 62, 88
+    yaw = add(come(t, (0, -190, "go"), (38, 8), (58, 0), (END, 0)), t.live(sway(16)))
+    s = Turned(yaw, step=grid(t, yaw, 40))
+    far = sin(PITCH)
+    size = come(t, (0, 0.0, "out"), (13, 1.05), (21, 0.985), (29, 1), (END, 1))
+    press = come(t, (0, 0), (9, -0.05), (15, 0.05), (23, -0.015), (land, 0, "out"), (land + 4, 0.05), (land + 11, -0.02), (land + 19, 0), (END, 0))
+    shadow_of(t, 488, 172, height=lambda f: -150 * (1 - size(f)))
+    root = pose(t, "root", None, (256, 494), k=size, squash=press)
 
-    # The glass hinges on the right edge of its foot. It trembles, flies open, hovers, and drops.
-    turn = keyed((0, 0), (lift, 0, "out"), (lift + 14, 32.5), (lift + 28, 27.5), (lift + 42, 31), (close - 4, 29.5), (close + 7, 33, "in"), (land, 0, "out"), (land + 7, 4.5, "in"), (land + 14, 0, "out"),
-                 (land + 19, 1.5, "in"), (land + 24, 0), (END, 0))
-    rise = keyed((0, 0), (lift, 0, "out"), (lift + 15, 32), (lift + 28, 23), (lift + 42, 28), (close - 4, 24), (close + 7, 30, "in"), (land, 0), (END, 0))
-    press = (lambda f: 0.03 * during(f, 8, lift + 4, 10) - 0.04 * during(f, lift + 1, lift + 14, 6) + 0.045 * settle(f, land, 1, 15, 0.10) * calm(f))
-    shake = (lambda f: math.sin(f * 0.72) * during(f, 10, lift + 3, 10))
-    glass = pose(t, "glass", None, (400, 424), d=lambda f: (-0.55 * rise(f), -rise(f)), r=lambda f: turn(f) + 0.9 * shake(f), squash=press)
+    violet = enamel("#6f3f8c")
+    base = t.layer("base", root)
+    plinth(base, 256, 430, 344, 28, violet, k=far, r=10)
+    for i in range(12):
+        h = s.spot(base, 177, 478, 30 * i)
+        h.paint(poly((256, 468), (268, 478), (256, 488), (244, 478), r=2), (violet.dark, 80, 7), lin((244, 468), (268, 488), *GOLD.fill[1:5]), ("#fff3b8", 70, 2.5))
+        h = s.spot(base, 177, 478, 30 * i + 15)
+        h.fill(ell(256, 478, 3.6), "#d9a5f2")
+    plinth(base, 256, 414, 306, 16, GOLD, k=far, r=4)
+    base.fill(ell(256, 414, 132, 25), lin((124, 394), (388, 434), "#7a3f0a", "#b8701a", "#8a4a0e"))
 
-    dome = join(Path([(116, 412, 116, 412, 116, 300)], False), Path([(116, 196, 116, 250, 116, 104), (256, 70, 184, 70, 328, 70), (396, 196, 396, 104, 396, 250), (396, 412, 396, 300, 396, 412)], False),
-                arc(256, 412, 140, 24, 0, 180, 6))
-    far = t.layer("glass back", glass)
-    far.fill(dome, lin((116, 80), (396, 430), (0, "#d6fbff", 0.26), (0.45, "#4fa9cf", 0.08), (1, "#bff3ff", 0.22)))
-    far.stroke(arc(256, 416, 143, 25, 180, 360, 6), GOLD.dark, 14)
-    far.stroke(arc(256, 416, 143, 25, 180, 360, 6), lin((112, 0), (400, 0), *[mix(c, GOLD.lo, 0.4) for c in GOLD.fill[:6]]), 6)
+    # The glass comes down over it, near to far: it grows as it comes, knocks on its foot and rocks once.
+    ks = come(t, (0, 0.0), (22, 0.0, "lin"), (25, 0.24, "in"), (land, 1), (END, 1))
+    drop = come(t, (0, -250), (22, -250, "lin"), (25, -246, "in"), (land, 0, "out"), (land + 5, -9, "in"), (land + 11, 0, "out"), (land + 15, -2.5, "in"), (land + 19, 0), (END, 0))
+    rock = come(t, (0, -16), (24, -16), (land, 2.4, "out"), (land + 5, 3.2), (land + 11, -1.4), (land + 17, 0.9), (land + 24, 0), (END, 0))
+    glass = pose(t, "glass", root, (256, 424), d=lambda f: (0, drop(f)), r=rock, k=ks)
+    there = 22 if t.enters else 0
+    dome = join(Path([(116, 410, 116, 410, 116, 300)], False), Path([(116, 196, 116, 250, 116, 104), (256, 70, 184, 70, 328, 70), (396, 196, 396, 104, 396, 250), (396, 410, 396, 300, 396, 410)], False),
+                arc(256, 410, 140, 27, 0, 180, 6))
+    back = t.layer("glass back", glass, ip=there)
+    back.fill(dome, lin((116, 80), (396, 430), (0, "#d6fbff", 0.26), (0.45, "#4fa9cf", 0.08), (1, "#bff3ff", 0.22)))
+    back.stroke(arc(256, 414, 143, 28, 180, 360, 6), GOLD.dark, 14)
+    back.stroke(arc(256, 414, 143, 28, 180, 360, 6), lin((112, 0), (400, 0), *[mix(c, GOLD.lo, 0.4) for c in GOLD.fill[:6]]), 6)
 
-    # Light gathers in the bud, beats twice, and floods out as it opens.
-    blaze = keyed((0, 0.55), (8, 0.5), (14, 0.85), (19, 0.6), (26, 1.0), (33, 0.8), (open_, 0.9, "out"), (throw, 1.75), (throw + 22, 1.35), (close, 1.2), (close + 16, 0.6), (land, 0.5, "out"), (land + 7, 1.0), (land + 24, 0.55), (END, 0.55))
-    m = t.layer("mound")
+    # ---- how the plant stands ----
+    frames = [0, up, up + 2, *range(up + 4, 72, 4), 77, 82, *range(87, 107, 4), 111, 118, 126, 136, 150, 164, END] if t.enters else 9
+    grown = come(t, (0, 0.0), (up, 0.0, "out"), (up + 16, 1.02), (up + 26, 0.97), (open_ + 14, 1.12), (close + 2, 1.10), (close + 14, 0.97), (close + 26, 1.01), (close + 36, 1), (END, 1))
+    lean_ = add(come(t, (0, 0), (up, 0), (up + 9, 9), (up + 20, -7), (open_ + 14, 3), (close, 2), (close + 13, -5), (close + 25, 2.5), (close + 38, 0), (END, 0)), t.live(sway(7, 1, -0.05)))
+    bloom = come(t, (0, 0.24), (open_ - 4, 0.24, "in"), (open_ + 6, 1.10, "out"), (open_ + 14, 0.95), (open_ + 21, 1), (close - 3, 1.03), (close + 11, -0.07), (close + 20, 0.03), (close + 29, 0), (END, 0))
+    petals = come(t, (0, 0.0), (open_ - 5, 0.0, "out"), (open_ + 6, 1.04), (open_ + 15, 1), (END, 1))
+    nod = come(t, (0, 0), (up + 4, 0), (open_ + 8, 64), (close - 3, 61), (close + 13, -5), (close + 25, 2), (close + 35, 0), (END, 0))
+    roll = lambda f: 0.75 * lean_(f) + t.live(sway(2, 1, -0.17))(f)
+    blaze = add(come(t, (0, 0.6), (lies, 0.6), (up, 1.0), (open_ - 2, 0.8, "out"), (open_ + 7, 1.6), (open_ + 18, 1.35), (close, 1.2), (close + 18, 0.6), (END, 0.6)), t.live(sway(0.1, 1, 0.3)))
+
+    def head(f):
+        """Where the petals grow from."""
+        k = grown(f)
+        b = 12 * k * sin(yaw(f)) if f > up or not t.enters else 0
+        return 256 + lean_(f) * k + b, 382 - 104 * k - 6 * (1 - k)
+
+    def stalk(f, dx=0.0):
+        x, y = head(f)
+        k = max(grown(f), 0.02)
+        return spline((256 + dx, 390), (256 + dx + 9 * k + (x - 256) * 0.12, lerp(390, y, 0.36)), (256 + dx - 5 * k + (x - 256) * 0.6, lerp(390, y, 0.72)), (x + dx, y + 6), closed=False)
+
+    # ---- the soil, and the light behind the flower ----
+    m = t.layer("mound", root)
     soil = enamel("#7a4a2c")
-    p = spline((160, 424, 0), (190, 398), (256, 380), (322, 398), (352, 424, 0), (256, 438))
+    p = spline((160, 420, 0), (190, 394), (256, 374), (322, 394), (352, 420, 0), (256, 440))
     m.stroke(p, soil.dark, 14)
     body(m, p, soil, ang=80, w=5, edge=5)
-    for x, y in ((206, 412), (246, 402), (300, 412), (274, 420)):
-        m.fill(ell(x, y, 6, 3.6), "#b98658", o=85)
-    # The stem goes through a handful of poses: up; ducked; out under the rim of the glass; up again in front of it,
-    # in flower; and home. Each is (x, y of the two bends, x, y of the head, its turn).
-    rest, duck, tall = (268, 354, 244, 304, 256, 250, 0), (276, 366, 264, 318, 266, 272, 9), (262, 350, 250, 296, 254, 238, -4)
-    peek, bloomed = (246, 330, 184, 322, 126, 305, -76), (206, 384, 150, 316, 170, 246, -17)
+    for i in range(11):
+        # Clods lie on the round of the mound and go round with it.
+        r, az, k = (34, 58, 78, 48)[i % 4], 360 * i / 11 + 9 * (i % 3), (6.5, 5, 7)[i % 3]
 
-    def moves(*keys):
-        parts_ = [keyed(*((k[0], k[1][i], *k[2:]) for k in keys)) for i in range(7)]
-        return lambda f: tuple(p(f) for p in parts_)
-    stand = moves((0, rest), (7, rest), (lift - 6, duck), (lift + 4, tall, "in"), (out + 2, peek, "io"), (throw - 5, (222, 392, 160, 334, 158, 272, -36), "in"), (throw + 3, (200, 378, 146, 306, 176, 230, -8), "out"),
-                  (throw + 15, bloomed), (throw + 27, (204, 382, 148, 312, 168, 240, -21)), (close - 4, bloomed), (back - 1, peek), (back + 12, (274, 356, 262, 304, 268, 246, 14)), (land, tall, "out"), (land + 7, duck), (land + 18, tall), (land + 30, rest), (END, rest))
+        def on(f, r=r, az=az):
+            a = az + yaw(f)
+            return 256 + r * sin(a), 419 - 40 * (1 - (r / 96) ** 2) + r * far * 1.15 * cos(a)
+        shows = B(lambda f, az=az: 100 if cos(az + yaw(f)) > 0.0 else 0, 1)
+        if any(shows.fn(f) for f in range(0, END + 1, 3)):
+            h = m.group(d=B(lambda f, on=on: tuple(round(v, 1) for v in on(f)), s.step), o=shows)
+            h.fill(ell(0, 0, k, k * 0.58), "#b98658", o=85)
+    if t.enters:
+        # A little hole of light where it goes in.
+        glow(m, (256, 384), 70, "#ffe066", 0.9, opacity=K((lies - 6, 0), (lies + 2, 70), (up, 100, "out"), (up + 12, 0)))
+    lamp = t.layer("light", root, pivot=(0, 0), ip=up if t.enters else 0, d=B(lambda f: (head(f)[0], head(f)[1] - 46 * smooth(grown(f)) - 18), frames), s=B(lambda f: (100 * (0.55 + 0.42 * blaze(f)),) * 2, frames),
+                   o=B(lambda f: min(100, 72 * blaze(f)), frames))
+    glow(lamp, (0, 0), 166, "#ffe066", 0.95)
 
-    def stalk(f, k0=0.0):
-        """The stem at frame f, from k0 of its length to the head."""
-        x1, y1, x2, y2, x3, y3, _ = stand(f)
-        p = [(256, 410), (x1, y1), (x2, y2), (x3, y3)]
-        if k0:
-            q = [[a[i] + (b[i] - a[i]) * k0 for i in (0, 1)] for a, b in zip(p, p[1:])]
-            r = [[a[i] + (b[i] - a[i]) * k0 for i in (0, 1)] for a, b in zip(q, q[1:])]
-            u = [r[0][i] + (r[1][i] - r[0][i]) * k0 for i in (0, 1)]
-            p = [u, r[1], q[2], p[3]]
-        return Path([(*p[0], *p[0], *p[1]), (*p[3], *p[2], *p[3])], False)
-
-    def stem(ip, op, k0=0.0):
-        st = t.layer("stem", ip=ip, op=op)
-        m = Sparse(lambda f: stalk(f, k0), 0.8, ip, op)
-        st.stroke(m, LEAF.dark, 27, cap=2 if not k0 else 1)
-        st.stroke(m, "#46b944", 14, cap=2 if not k0 else 1)
-        st.stroke(Sparse(lambda f: stalk(f, k0).move(-3, -1), 0.8, ip, op), LEAF.hi, 4, o=75, cap=2 if not k0 else 1)
-
-    stem(0, END)
-    for side, k, l_, w, a, late in ((1, 0.36, 98, 58, 60, 4), (-1, 0.50, 106, 62, -58, 0)):
+    plant = t.layer("plant", root, ip=up if t.enters else 0)
+    thick = B(lambda f: 14 * clamp(0.45 + 0.55 * grown(f), 0.4, 1.05), frames)
+    stem = Morph(stalk, frames)
+    plant.stroke(stem, LEAF.dark, thick.map(lambda v: v + 13))
+    plant.stroke(stem, "#46b944", thick)
+    plant.stroke(Morph(lambda f: stalk(f, -3), frames), LEAF.hi, 4, o=75)
+    shut = come(t, (0, 1), (up + 8, 1, "in"), (up + 18, 0.1, "out"), (up + 25, -0.17), (up + 36, 0.08), (up + 47, 0), (END, 0))
+    leafy = come(t, (0, 0.05), (up + 3, 0.05, "io"), (up + 23, 1.03), (up + 34, 1), (END, 1))
+    for side, k, l, w, a, late_, lean, ph in ((1, 0.30, 104, 64, 60, 4, 0.22, -0.05), (-1, 0.46, 112, 68, -58, 0, 0.28, -0.12)):
         def foot(f, k=k):
-            return stalk(f, k).pts[0][:2]
+            x, y = head(f)
+            return 256 + (x - 256) * k + 3, lerp(390, y, k)
+        skin = in_air(yaw, foot, side, l, a, lean, [0, up, up + 3, *range(up + 7, 72, 5), 79, 88, 97, 106, 116, 128, 144, 162, END] if t.enters else 9, leafy, lambda f, late_=late_: shut(max(0.0, f - late_)), t.live(sway(2.4, 1, ph)), t.live(sway(5, 1, ph - 0.14)), far)
+        blade(plant, skin, l, w, LEAF, curl=side * 0.12, light=60 - a)
 
-        def swing(f, side=side, late=late):
-            # Leaves are heavy: they come after the stem and swing on when it stops.
-            g = f - 3 - late
-            tilt = 0.55 * stand(max(0, g))[6]
-            return (side * 3 * math.sin(TAU * (2 * f / END + late * 0.05)) + clamp(tilt, -30, 30) + side * (12 * during(f, 8, lift + 8, 14) - 20 * during(g, out, close + 8, 14)
-                    - 10 * settle(g, throw, 1, 22, 0.07) * calm(f) + 11 * settle(g, land, 1, 18, 0.08) * calm(f)))
-        x, y = foot(0)
-        lf = t.layer("leaf", pivot=(x, y), d=B(lambda f, foot=foot, x=x, y=y: (foot(f)[0] - x, foot(f)[1] - y), 2), r=B(swing, 2))
-        big_leaf(lf, x + side * 2, y, l_, w, a, curl=side * 0.1)
+    # ---- the flower ----
+    def put(f, x, y, z):
+        """A point of the flower (x right, y up from its root, z to the eye) as it nods, leans and turns."""
+        n, q, w = nod(f), roll(f), yaw(f)
+        y, z = y * cos(n) - z * sin(n), z * cos(n) + y * sin(n)
+        x, y = x * cos(q) + y * sin(q), y * cos(q) - x * sin(q)
+        x, z = x * cos(w) + z * sin(w), z * cos(w) - x * sin(w)
+        x0, y0 = head(f)
+        return x0 + x, y0 - y + z * far
 
-    # The flower: rows of petals that stand shut round the seed and fall open one row after another.
-    bloom = keyed((0, 0), (8, 0), (lift - 4, -0.10), (open_, 0.02), (throw - 5, 0.34, "in"), (throw + 3, 1.12, "out"), (throw + 14, 0.93), (throw + 26, 1.02), (close - 3, 1), (back - 2, 0.0), (back + 6, 0.05), (land + 8, -0.05), (land + 20, 0), (END, 0))
-    pale, deep = ("#ff9d1c", "#ffd23f", "#fff3a6", "#fffce0"), ("#f07d0c", "#ffb51f", "#ffdc5c", "#fff2b0")
+    def spine(f, row, late_):
+        """The middle line of a petal of that row: (distance from the axis, height, its slope) for ten steps."""
+        l, _, (a0, a1), (b0, b1) = row
+        q, l = bloom(max(0.0, f - late_)), l * petals(max(0.0, f - late_))
+        out, r, h = [], 0.0, 0.0
+        for i in range(11):
+            v = i / 10
+            a = lerp(lerp(a0, a1, v), lerp(b0, b1, v), q)
+            out.append((r, h, a))
+            r, h = r + l / 10 * sin(a), h + l / 10 * cos(a)
+        return out
+    wide = {0: 0.30, 2: 0.74, 5: 1.0, 8: 0.66, 10: 0.0}
 
-    def flower(ip, op):
-        whip = (lambda f: 8 * settle(f, throw, 1, 24, 0.07) * smooth((f - throw) / 4) * (1 - smooth((f - close) / 10)) + 3 * math.sin(TAU * f / END + 1))
-        head = t.null("head", pivot=(0, 0), d=Few(lambda f: stand(f)[4:6], 0.5, ip, op), r=Few(lambda f: stand(f)[6] + whip(f), 0.4, ip, op))
-        warm = t.layer("light", head, pivot=(0, -34), ip=ip, op=op, s=Few(lambda f: (100 * (0.5 + 0.5 * blaze(f)),) * 2, 1, ip, op), o=Few(lambda f: min(100, 72 * blaze(f)), 1, ip, op))
-        glow(warm, (0, -34), 160, "#ffe066", 0.95)
+    def leafed(row, az, late_):
+        """The outline of a petal, its middle line, and whether the eye sees its inner side."""
+        def edge(f, i, u):
+            r, h, a = spine(f, row, late_)[i]
+            w = row[1] * wide[i] * max(petals(max(0.0, f - late_)), 0.01)
+            R = max(w * 0.85, lerp(max(r, 1), 3 * row[1], clamp(bloom(max(0.0, f - late_)))))
+            tan_, in_ = u * R * math.sin(w / R), R * (1 - math.cos(w / R))
+            r, h = r - in_ * cos(a), h + in_ * sin(a)
+            return put(f, r * sin(az) + tan_ * cos(az), h, r * cos(az) - tan_ * sin(az))
 
-        def petal(shut, wide, l_, w_, small, paint, late=0, big_=1.0):
-            """One petal: `shut` and `wide` are its angles, `small` and `big_` its size shut and open."""
-            def q(f):
-                return bloom(max(0.0, f - late))
-            g = t.layer("petal", head, pivot=(0, 0), ip=ip, op=op, r=Few(lambda f: lerp(shut, wide, q(f)), 0.5, ip, op),
-                        s=Few(lambda f: (100 * lerp(small, big_, clamp(q(f), -0.2, 1.15)),) * 2, 0.6, ip, op))
-            shape = Path([(0, 4, -w_ * 0.5, -l_ * 0.10, w_ * 0.5, -l_ * 0.10), (w_ * 0.56, -l_ * 0.56, w_ * 0.60, -l_ * 0.30, w_ * 0.50, -l_ * 0.80), (0, -l_, w_ * 0.16, -l_ * 0.95, -w_ * 0.16, -l_ * 0.95),
-                          (-w_ * 0.56, -l_ * 0.56, -w_ * 0.50, -l_ * 0.80, -w_ * 0.60, -l_ * 0.30)])
-            g.stroke(shape, "#b0560a", 14)
-            g.fill(shape, lin((0, 0), (0, -l_), *paint))
-            g.fill(Path(shape.pts[:3], True), "#c96a08", o=18)
-            g.stroke(shape.inset(5), lin((-w_ * 0.5, -l_), (w_ * 0.3, 0), (0, "#ffffff", 0.95), (0.55, "#fff6c0", 0.35), (1, "#fff6c0", 0)), 4)
-            g.stroke(spline((0, -l_ * 0.12), (0, -l_ * 0.5), (0, -l_ * 0.82), closed=False), "#d9820f", 3.5, o=60)
-        for a, b, late in ((-16, -38, 2), (16, 38, 3)):
-            petal(a, b, 132, 72, 0.62, deep, late)
-        petal(0, 0, 138, 70, 0.62, deep, 1)
-        for a, b, late in ((-34, -76, 1), (34, 76, 2)):
-            petal(a, b, 122, 66, 0.70, deep, late)
-        # The seed itself: it sinks into the open flower and blazes there.
-        sd = t.layer("seed", head, pivot=(0, 0), ip=ip, op=op, s=Few(lambda f: (100 - 22 * clamp(bloom(f), -0.3, 1.1), 100 - 42 * clamp(bloom(f), -0.3, 1.1)), 0.5, ip, op))
-        seed = Path([(0, -102, -7, -88, 7, -88), (41, -38, 41, -66, 41, -10), (0, 6, 25, 6, -25, 6), (-41, -38, -41, -10, -41, -66)])
-        sd.stroke(seed, "#9a5a08", 15)
-        body(sd, seed, enamel("#ffc531"), w=5, edge=6)
-        sd.fill(seed, rad((-10, -42), 62, (0, "#ffffff", 0.95), (0.5, "#fff6b8", 0.45), (1, "#fff6b8", 0)), o=Few(lambda f: min(100, 85 * blaze(f)), 2, ip, op))
-        sd.stroke(spline((0, -86), (6, -44), (0, -4), closed=False), "#b8720e", 5, o=70)
-        sd.stroke(spline((-22, -60), (-28, -42), (-24, -22), closed=False), "#ffffff", 7, o=90)
-        for a, b, late in ((-52, -114, 0), (52, 114, 1)):
-            petal(a, b, 96, 54, 0.78, pale, late, 1.12)
-        for a, b, late in ((-26, -152, 0), (26, 152, 1)):
-            petal(a, b, 74, 46, 0.72, pale, late, 1.2)
-        # The light in its heart, and the threads that carry the pollen.
-        heart = t.layer("heart", head, pivot=(0, -8), ip=ip, op=op, s=Few(lambda f: (100 * max(0.0, bloom(f)),) * 2, 1, ip, op))
-        glow(heart, (0, -26), 66, "#fff9d8", 0.95)
-        for i in range(9):
-            a = math.radians(-90 + 25 * (i - 4))
-            tip = ((56 + 9 * (i % 2)) * math.cos(a), -14 + (56 + 9 * (i % 2)) * math.sin(a))
-            heart.stroke(poly((0, -10), tip, closed=False), "#ffffff", 3.5, o=90)
-            heart.fill(ell(*tip, 7.5), "#e0820c")
-            heart.fill(ell(*tip, 5.2), "#fffbe0")
+        def outline(f):
+            return spline((*edge(f, 0, -1), 0), *[edge(f, i, -1) for i in (2, 5, 8)], (*edge(f, 10, 0), 0), *[edge(f, i, 1) for i in (8, 5, 2)], (*edge(f, 0, 1), 0))
 
-    flower(0, out + 2)
-    flower(back, END)
+        def mid(f, i):
+            r, h, _ = spine(f, row, late_)[i]
+            return put(f, r * sin(az), h, r * cos(az))
 
-    # The glass in front. Thick at its edges, thin in the middle, with the window of the room in it.
-    g = t.layer("glass", glass)
+        def inside(f):
+            a = spine(f, row, late_)[5][2]
+            nr, nh, n = -cos(a), sin(a), nod(f)
+            z, y = nr * cos(az), nh
+            return (y * cos(n) - z * sin(n)) * far + z * cos(n) + y * sin(n) > 0
+        return outline, mid, inside
+    outer = (132, 46, (86, -52), (54, 94))
+    inner = (142, 45, (70, -46), (42, 80))
+    first = open_ - 5 if t.enters else 0
+
+    def petal(g, row, az, late_, within):
+        """Drawn in the bunch behind the seed while its inner side is seen, before the seed while its back is."""
+        outline, mid, inside = leafed(row, az, late_)
+
+        def shown(f):
+            return f >= first and inside(f) == within
+        if not any(shown(f) for f in range(END + 1)):
+            return
+        o = B(lambda f: 100 if shown(f) else 0, 1) if t.enters else 100
+        h = g.group(o=o)
+        step = [first, *range(first + 3, 71, 3), 73, 79, 86, *range(89, 103, 4), 108, 116, 126, 140, 158, END] if t.enters else 9
+        at = lambda fn: B(frozen(fn, shown), step)
+        colours = ("#e87408", "#ffb021", "#ffdc62", "#fff4bc") if within else ("#e26a08", "#ff9f1a", "#ffcf45", "#fff0a6") if row is outer else ("#e67408", "#ffa91f", "#ffd955", "#fff5ba")
+        h.paint(Morph(frozen(outline, shown), step), ("#a34d08", 100, 14), lin(at(lambda f: mid(f, 0)), at(lambda f: mid(f, 10)), *colours), ("#fff8d0", 60, 4.5))
+        if not (within and row is outer and abs(az) == 36):
+            h.stroke(Morph(frozen(lambda f: spline(mid(f, 2), mid(f, 5), mid(f, 8), closed=False), shown), step), "#d9820f", 3.5, o=60)
+    turn_ = ((outer, (180, 108, -108, 36, -36), 0), (inner, (144, -144, 72, -72, 0), 3))
+    bud = t.layer("petals back", root, ip=first)
+    for row, azs, late_ in turn_:
+        for az in azs:
+            petal(bud, row, az, late_, True)
+
+    # The seed. It burns; it lies on the soil at first, and the stem lifts it up.
+    fall = come(t, (0, 0.0), (6, 0.0, "in"), (lies, 1), (END, 1))
+    hop = come(t, (0, 0), (lies, 0, "out"), (lies + 5, -11, "in"), (lies + 10, 0), (END, 0))
+    swim = come(t, (0, 60), (6, 60), (16, -22), (lies, 0), (END, 0))
+    lifted = come(t, (0, 0.0), (up, 0.0, "io"), (up + 10, 1), (END, 1))
+    born = come(t, (0, 0.0), (4, 0.0, "out"), (12, 1), (END, 1))
+
+    def seat(f):
+        x, y = put(f, 0, 8, 0)
+        k = lifted(f)
+        return lerp(256 + swim(f), x, k), lerp(lerp(122, 384, fall(f)) + hop(f), y, k)
+    seed_step = [0, 4, *range(6, up, 3), *frames[1:]] if t.enters else 9
+    kernel = t.layer("seed", root, pivot=(0, 0), ip=4 if t.enters else 0, d=B(seat, seed_step),
+                     r=B(lambda f: lerp(-1.1 * swim(f) + (36 if t.enters else 0), roll(f) + (0.35 * yaw(f) if f > up or not t.enters else 0), lifted(f)), seed_step),
+                     s=B(lambda f: tuple(100 * born(f) * lerp(0.46, 1 - 0.36 * clamp(bloom(f), 0, 1) * petals(f), lifted(f)) * v for v in (1, 1 - 0.42 * sin(max(nod(f), 0)))), seed_step))
+    if t.enters:
+        glow(kernel, (0, -44), 138, "#ffe066", 0.9, opacity=K((0, 100), (up, 100), (up + 12, 0)))
+    husk = Path([(0, -124, -7, -108, 7, -108), (39, -44, 38, -74, 40, -12), (0, 4, 25, 4, -25, 4), (-39, -44, -40, -12, -38, -74)])
+    kernel.stroke(husk, "#9a5a08", 14)
+    body(kernel, husk, enamel("#ffc531"), w=5, edge=6)
+    kernel.fill(husk, rad((-10, -46), 66, (0, "#ffffff", 0.95), (0.5, "#fff6b8", 0.45), (1, "#fff6b8", 0)), o=B(lambda f: min(100, 85 * blaze(f)), 9 if not t.enters else 6))
+    # Its seams go round with it.
+    for az in (-52, 8, 68):
+        line = Morph(lambda f, az=az: spline((0, -106), (37 * sin(az + yaw(f)), -46), (6 * sin(az + yaw(f)), -4), closed=False), s.step)
+        kernel.stroke(line, "#b8720e", 4.5, o=60)
+    kernel.stroke(spline((-20, -72), (-27, -50), (-23, -28), closed=False), "#ffffff", 7, o=90)
+
+    if t.enters:
+        # Open, it shows the threads round its heart.
+        threads = t.layer("threads", root, ip=open_, op=close + 9)
+        for i in range(10):
+            def tip(f, k, i=i):
+                r = (62 + 10 * (i % 2)) * k * smooth((f - open_) / 9) * clamp(bloom(f))
+                return put(f, r * sin(36 * i + 18), 16 + 46 * k * clamp(bloom(f)), r * cos(36 * i + 18))
+            step = [*range(open_, open_ + 13, 3), 79, *range(close - 2, close + 10, 4)]
+            threads.stroke(Morph(lambda f, tip=tip: spline(tip(f, 0.3), tip(f, 0.7), tip(f, 1), closed=False), step), "#fffbe0", 3.5)
+            g = threads.group(d=B(lambda f, tip=tip: tip(f, 1), step))
+            g.fill(ell(0, 0, 7.5), "#e0820c")
+            g.fill(ell(0, 0, 5), "#fffbe0")
+    front = t.layer("petals", root, ip=first)
+    for row, azs, late_ in turn_[::-1]:
+        for az in azs:
+            petal(front, row, az, late_, False)
+
+    # ---- the glass before it ----
+    # Grains of light go up in it.
+    if t.enters:
+        for i, (x, y, dx, h, t0) in enumerate(((196, 214, -26, 70, 66), (318, 226, 28, 84, 68), (256, 190, 8, 70, 71), (224, 250, -44, 60, 75), (300, 180, 12, 44, 78), (178, 262, -14, 96, 82), (338, 268, 10, 90, 86))):
+            mote(t, [(x, y), (x + dx, y - 0.55 * h), (x + 0.6 * dx, y - h)], t0, t0 + 46, 4.5 + 1.4 * (i % 3), ("#fff3a0", "#ffffff", "#ffe27a")[i % 3], parent=root)
+    else:
+        for x, y, dx, h, t0, r in ((172, 330, 14, 92, 8, 4.5), (344, 318, -12, 104, 64, 5.5), (190, 240, 12, 84, 118, 4)):
+            mote(t, [(x, y), (x + dx, y - 0.5 * h), (x, y - h)], t0, t0 + 58, r, "#fff3a0", parent=root)
+    g = t.layer("glass", glass, ip=there)
+    g.fill(dome, rad((256, 230), 190, (0, "#ffe066", 0.10), (0.5, "#ffe066", 0.22), (1, "#ffe066", 0.16)), o=B(lambda f: 100 * clamp((blaze(f) - 0.7) / 1.1), 6)) if t.enters else None
     g.stroke(dome.inset(13), lin((116, 80), (396, 420), (0, "#e6fdff", 0.30), (0.5, "#7fd4ee", 0.14), (1, "#e6fdff", 0.26)), 20)
     g.stroke(dome, "#27738c", 13, o=88)
     g.stroke(dome, lin((116, 60), (396, 430), "#ffffff", "#a5eaf7", "#62bfdb", "#dcfbff"), 6)
@@ -1059,42 +1152,26 @@ def cloche(t):
     g.stroke(Path([(136, 350, 136, 350, 136, 366), (138, 384, 137, 376, 138, 384)], False), "#ffffff", 9, o=45)
     g.fill(Path([(380, 380, 380, 380, 381, 310), (380, 214, 383, 250, 376, 190), (366, 176, 372, 182, 366, 176), (366, 226, 367, 200, 370, 300), (368, 380, 370, 330, 368, 380)]), lin((372, 180), (372, 384), (0, "#ffffff", 0.05), (0.5, "#ffffff", 0.34), (1, "#ffffff", 0.52)))
     g.fill(poly((250, 420), (330, 84), (362, 104), (296, 424)), lin((310, 90), (270, 424), (0, "#ffffff", 0.14), (0.7, "#ffffff", 0.05), (1, "#ffffff", 0)))
-    for a, b in ((land - 1, land + 28),):
-        # The ring runs up the glass.
-        g.fill(dome, Grad(1, K((a, (256, 440), "out"), (b, (256, 40))), K((a, (256, 330), "out"), (b, (256, -90))), [(0, "#ffffff", 0), (0.4, "#e6fdff", 0.55), (0.6, "#ffffff", 0.75), (0.8, "#e6fdff", 0.2), (1, "#ffffff", 0)]),
-               o=K((a - 1, 0, "hold"), (a, 100), (b, 0)))
-    shine(g, dome, dome.bbox(), 2, 34, 0.4)
+    if t.enters:
+        # The knock rings up the glass.
+        g.fill(dome, Grad(1, K((land, (256, 440), "out"), (land + 24, (256, 40))), K((land, (256, 330), "out"), (land + 24, (256, -90))), [(0, "#ffffff", 0), (0.4, "#e6fdff", 0.4), (0.6, "#ffffff", 0.6), (0.8, "#e6fdff", 0.15), (1, "#ffffff", 0)]),
+               o=K((land - 1, 0, "hold"), (land, 90), (land + 24, 0)))
     neck, knob = rrect(243, 60, 26, 18, 5), ell(256, 50, 20)
     for q in (neck, knob):
         g.stroke(q, GOLD.dark, 15)
     body(g, neck, GOLD, w=4, edge=0.1, hi=0, lo=0)
     body(g, knob, GOLD, w=5, edge=4)
-    hoop = join(arc(256, 412, 146, 26, 0, 180, 8), arc(256, 426, 146, 26, 180, 0, 8))
+    hoop = join(arc(256, 410, 146, 29, 0, 180, 8), arc(256, 424, 146, 29, 180, 0, 8))
     g.stroke(hoop, GOLD.dark, 12)
     g.fill(hoop, lin((110, 412), (402, 440), *round_bands(GOLD)))
-    g.stroke(arc(256, 414, 144, 25, 20, 160, 6), GOLD.hi, 3, o=90)
-    wink(g, hoop, land, 24, 90, "#fffbe0")
-    # While it is out it stands in front of the glass.
-    stem(out + 2, back, 0.55)
-    flower(out + 2, back)
-
-    # Its pollen: a puff of light, and grains that go up and out on their own.
-    x, y = 168, 214
-
-    def grain(g, i):
-        k = 5 + 2.4 * (i % 3)
-        glow(g, (0, 0), k * 3.1, ("#ffd84a", "#b8ffcf", "#fff0a0")[i % 3], 0.75)
-        g.fill(ell(0, 0, k), "#fffbe0")
-    burst(t, None, (x, y), 22, throw + 1, grain, power=205, up=0.34, spread_=310, dur=66, fall=0.10, seed=21, stagger=0.45, turn=0)
-    for i in range(6):
-        a = math.radians(-150 + 24 * i)
-        far_ = 90 + 26 * (i % 3)
-        t0 = throw + 10 + 5 * i
-        mote(t, [(x + 30 * math.cos(a), y + 30 * math.sin(a)), (x + far_ * 0.6 * math.cos(a) + 14, y + far_ * 0.7 * math.sin(a)), (x + far_ * math.cos(a) - 6, y + far_ * math.sin(a)), (x + far_ * 1.2 * math.cos(a) + 8, y + far_ * 1.15 * math.sin(a) - 14)],
-             t0, t0 + 52, 4.5 + i % 3, ("#fff3a0", "#b8ffcf", "#ffffff")[i % 3])
-    for i, (mx, my, t0) in enumerate(((176, 330, 0), (330, 300, 0), (210, 214, 134), (322, 250, 140), (168, 300, 146))):
-        mote(t, [(mx, my), (mx + 9, my - 28), (mx - 6, my - 58)], t0, t0 + 34, 4.5 + i % 3, ("#fff3a0", "#b8ffcf", "#ffffff")[i % 3])
-    spark(t, 152, 150, 2, 38, dur=26, parent=glass)
-    spark(t, 122, 432, land, 44, dur=38)
-    spark(t, 392, 430, land + 3, 40, dur=38)
-    spark(t, 318, 98, land + 20, 34, dur=30, parent=glass)
+    g.stroke(arc(256, 412, 144, 28, 20, 160, 6), GOLD.hi, 3, o=90)
+    for i in range(18):
+        h = s.spot(g, 146, 446, 20 * i)
+        h.paint(ell(256, 446, 4.2), ("#b5520a", 100, 3), "#fff3b8")
+    if t.enters:
+        spark(t, 122, 430, land, 42, dur=34, parent=root)
+        spark(t, 390, 428, land + 3, 38, dur=34, parent=root)
+        spark(t, 152, 150, 122, 38, dur=44, parent=root)
+    else:
+        spark(t, 152, 150, 20, 38, dur=44, parent=root)
+        spark(t, 264, 44, 108, 32, dur=44, parent=root)
