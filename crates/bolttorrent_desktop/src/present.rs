@@ -696,6 +696,13 @@ pub fn error_brief(text: &str) -> String {
     if files_missing(text) {
         return L("the files do not match", "файлы не совпадают").to_owned();
     }
+    // The system's own words are a sentence with a number: in English the cause is said shorter.
+    if lang() == Lang::En
+        && let Some(ru) = os_error(text.trim())
+        && let Some(en) = brief_en(ru)
+    {
+        return en.to_owned();
+    }
     let said = engine_text(text);
     let brief = match whole_text(text.trim()) {
         Some(whole) => whole.split([':', '.']).next().map(str::to_owned),
@@ -703,6 +710,20 @@ pub fn error_brief(text: &str) -> String {
     };
     let brief = brief.map(|b| b.trim().trim_end_matches('.').to_owned());
     after_colon(&brief.filter(|b| !b.is_empty()).unwrap_or(said))
+}
+
+/// The causes a disk has, by what [`os_error`] says of the code on either system.
+fn brief_en(ru: &str) -> Option<&'static str> {
+    Some(match ru {
+        "на диске нет места" => "the disk is full",
+        "нет доступа" => "no access",
+        "файл занят другой программой" => "the file is in use",
+        "файл не найден" => "file not found",
+        "папка не найдена" => "folder not found",
+        "диск не готов" => "the drive is not ready",
+        "диск только для чтения" => "the disk is read-only",
+        _ => return None,
+    })
 }
 
 /// `s` to follow a colon: its first letter in lower case, unless it starts a name or an
@@ -1597,9 +1618,12 @@ mod tests {
         let gone = "The files do not match the torrent: verified 2147483648 of 2576980377 bytes (83.3%). \
                     Choose the folder with the complete original files and check again";
         set_lang(Lang::Ru);
+        let full = if cfg!(target_os = "macos") { full.replace("112", "28") } else { full.to_owned() };
+        let full = full.as_str();
         assert_eq!(error_brief(full), "на диске нет места");
         assert_eq!(error_brief(gone), "файлы не совпадают");
         set_lang(Lang::En);
+        assert_eq!(error_brief(full), "the disk is full");
         assert_eq!(error_brief(gone), "the files do not match");
         assert_eq!(error_brief("something odd"), "something odd");
         assert_eq!(error_brief(""), "");

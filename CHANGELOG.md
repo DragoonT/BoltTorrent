@@ -31,7 +31,7 @@ items into the signed update file. -->
 - A row's buttons (pause, play, folder, menu) come under the pointer in the bar's place, so its percent and speed stay in
   sight. In a list too narrow for a bar they stand where the speed is, as before.
 - A torrent in error has the whole width for its sentence and a “Fix” button that opens “What to fix”. The table names
-  the cause in its narrow column: “not enough space on the disk” instead of the beginning of the sentence.
+  the cause in its narrow column: “the disk is full” instead of the beginning of a sentence.
 - Rows keep their places while the pointer moves over the list or a menu is open. Sorted by speed they no longer swap
   under your hand, and a torrent you pause stays put. The order catches up when the pointer leaves the list or rests for
   ten seconds.
