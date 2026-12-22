@@ -20,7 +20,7 @@ use std::{
 use gpui_kit::{
     AnyElement, App, AsyncApp, Context, Div, Entity, FontWeight, Hsla, InteractiveElement as _,
     IntoElement, ParentElement as _, Render, ScrollHandle, SharedString,
-    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
+    StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, div,
     prelude::FluentBuilder as _, px,
 };
 
@@ -37,7 +37,7 @@ use crate::{
     },
 };
 
-use art::{Place, Shown, badge, playing};
+use art::{Place, Play, Shown, badge, playing};
 
 // ---- the model's part -------------------------------------------------------------------------
 
@@ -289,12 +289,13 @@ pub fn status_line(s: &AwardState, w: f32, p: &Palette) -> Div {
 
 /// The inside of an achievement toast: its trophies, what happened and what it was, and the
 /// toast's button under the words. In a narrow toast the trophies stand over the words. The
-/// trophy of a single unlock plays once as the toast comes.
+/// trophy of a single unlock comes as the toast does, lives for a loop and rests.
 pub fn toast_line(t: &Toast, narrow: bool, p: &Palette, action: Option<AnyElement>) -> Div {
     let single = t.awards.len() == 1;
     let mut stack = div().relative().flex_shrink_0();
     if single {
-        let tick = art::tick(t.born + motion::d(motion::TOAST_IN), Instant::now());
+        let play = Play::enter(t.born + motion::d(motion::TOAST_IN)).loops(1);
+        let tick = play.tick(Instant::now());
         let (a, place) = (t.awards[0], Place::Toast(t.id));
         stack = stack
             .my(px(-2.))
@@ -466,10 +467,12 @@ pub struct AchievementsView {
     picked: Option<Award>,
     /// When the reader last picked another award: its words fade in from then.
     picked_at: Option<Instant>,
-    /// The trophies that play and since when; each comes to rest after one loop.
-    plays: HashMap<Place, Instant>,
-    /// The one under the pointer: it goes on playing.
+    /// The trophies that play. The big one lives for as long as the reader has the window before
+    /// them, one on a card while the pointer rests on it; then they finish their loop.
+    plays: HashMap<Place, Play>,
     hovered: Option<Place>,
+    /// The window in front or not: seen from here while the gallery is open.
+    _front: Option<Subscription>,
     filter: Filter,
     scroll: ScrollHandle,
     detail_scroll: ScrollHandle,
@@ -488,6 +491,7 @@ impl AchievementsView {
             picked_at: None,
             plays: HashMap::new(),
             hovered: None,
+            _front: None,
             filter: Filter::All,
             scroll: ScrollHandle::new(),
             detail_scroll: ScrollHandle::new(),
@@ -521,14 +525,14 @@ impl AchievementsView {
         if self.picked != Some(a) {
             self.picked = Some(a);
             self.picked_at = Some(Instant::now());
-            self.plays.insert(Place::Panel, Instant::now());
+            self.plays.insert(Place::Panel, Play::enter(Instant::now()));
             self.detail_scroll
                 .set_offset(gpui_kit::point(px(0.), px(0.)));
             cx.notify();
         }
     }
 
-    /// The pointer came over a trophy or left it. Left, it plays its loop to the end.
+    /// The pointer came over a trophy or left it.
     fn hover(&mut self, place: Place, over: bool, cx: &mut Context<Self>) {
         if !over {
             if self.hovered == Some(place) {
@@ -541,7 +545,9 @@ impl AchievementsView {
             cx.background_executor().timer(REST).await;
             let _ = this.update(cx, |this, cx| {
                 if this.hovered == Some(place) {
-                    this.plays.entry(place).or_insert_with(Instant::now);
+                    this.plays
+                        .entry(place)
+                        .or_insert_with(|| Play::calm(Instant::now()));
                     cx.notify();
                 }
             });
@@ -549,18 +555,15 @@ impl AchievementsView {
         .detach();
     }
 
-    /// Takes the finished loops away; the one under the pointer starts again.
-    fn tick_plays(&mut self, now: Instant) {
-        let (length, hovered) = (art::length(), self.hovered);
-        self.plays.retain(|place, since| {
-            let played = now.saturating_duration_since(*since);
-            if played < length {
-                return true;
-            }
-            // In step with the loop before it, unless nothing was drawn for long.
-            *since = if played < length * 2 { *since + length } else { now };
-            hovered == Some(*place)
+    /// Takes the ones that came to rest away. `front`: the window is the one the reader is in.
+    fn tick_plays(&mut self, front: bool, now: Instant) {
+        let hovered = self.hovered;
+        self.plays.retain(|place, play| {
+            play.go_on(hovered == Some(*place) || (front && *place == Place::Panel), now)
         });
+        if front {
+            self.plays.entry(Place::Panel).or_insert_with(|| Play::calm(now));
+        }
     }
 
     /// How far the panel of the picked award has faded in: a short fade after a pick, none
@@ -643,10 +646,11 @@ impl Render for AchievementsView {
             self.picked = asked;
             self.picked_at = None;
             self.hovered = None;
-            // The trophy it opens at plays once, when the dialog has come in.
+            // The trophy it opens at comes when the dialog has.
             self.plays.clear();
-            self.plays
-                .insert(Place::Panel, Instant::now() + motion::d(motion::DIALOG_IN));
+            let comes = Instant::now() + motion::d(motion::DIALOG_IN);
+            self.plays.insert(Place::Panel, Play::enter(comes));
+            self._front = Some(cx.observe_window_activation(window, |_, _, cx| cx.notify()));
             self.filter = Filter::All;
             self.detail_scroll
                 .set_offset(gpui_kit::point(px(0.), px(0.)));
@@ -667,7 +671,7 @@ impl Render for AchievementsView {
         }
         // One moment for the whole frame: no loop ends between here and the painting.
         let now = Instant::now();
-        self.tick_plays(now);
+        self.tick_plays(window.is_window_active(), now);
         let classic = p.look == Look::Classic;
         let radius = if classic { 6. } else { 12. };
         let card_bg = flat(p.raise, p.surface);
@@ -798,7 +802,7 @@ impl Render for AchievementsView {
                 let picked = self.picked == Some(a);
                 let dim = !s.earned();
                 let place = Place::Card(a);
-                let tick = self.plays.get(&place).and_then(|since| art::tick(*since, now));
+                let tick = self.plays.get(&place).and_then(|play| play.tick(now));
                 cards = cards.child(
                     div()
                         .id(SharedString::from(format!("ach-{}", a.rule().key)))
@@ -883,7 +887,7 @@ impl Render for AchievementsView {
         }
 
         let fade = self.detail_fade(window, cx);
-        let tick = self.plays.get(&Place::Panel).and_then(|since| art::tick(*since, now));
+        let tick = self.plays.get(&Place::Panel).and_then(|play| play.tick(now));
         let detail = self
             .picked
             .and_then(|a| list.iter().find(|s| s.award == a))

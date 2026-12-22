@@ -55,10 +55,9 @@ items into the signed update file. -->
   Mac) if Settings send removed files there. Pieces that a deleted file shares with the files you keep stay in a small
   hidden folder, so the rest of the torrent remains complete. Tick a deleted file to download it again.
   The Web API has it as `torrents/deleteFiles`.
-- Every award has a new trophy animation: a three-second scene of its own instead of a gentle sway. The phoenix burns
-  down to an egg and bursts out of it, the dragon sneezes fire, a wave breaks over the lighthouse. Several trophies,
-  such as the owl, the chest and the cake, are drawn anew. A trophy still plays only when you open it, point at it or
-  have just earned it.
+- Every award has a new trophy animation in two parts. When you earn an award or open it, its trophy arrives with a
+  short scene of its own; after that it stays calm and moves only a little for as long as you look at it. Point at a
+  trophy in the list and it comes alive too. Several trophies, such as the owl, the chest and the cake, are drawn anew.
 
 ### Fixed
 
