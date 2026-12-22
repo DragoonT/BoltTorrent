@@ -1,5 +1,6 @@
 // On every sheet: the negative print, the finder, the marker, and the bolt of the name at the foot.
 import type { Entry } from '../data/find';
+import './read';
 import { $, $$, copy, onMac, still } from './util';
 
 const root = document.documentElement;

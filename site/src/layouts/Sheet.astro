@@ -49,7 +49,7 @@ const jsonLd = {
       })(document.documentElement);
     </script>
   </head>
-  <body>
+  <body data-sheet={Astro.url.pathname}>
     <a class="skip" href="#main">Skip to content</a>
     <Head />
     <main id="main" tabindex="-1"><slot /></main>
