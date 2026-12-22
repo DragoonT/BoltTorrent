@@ -2,7 +2,10 @@
 //! `docs/internal/polish-2026-12-22/review-person.md`).
 
 use super::{polish_settings::Finder, *};
-use crate::i18n::Lang;
+use crate::{
+    api::StateName,
+    i18n::Lang,
+};
 
 /// A window with what most people have.
 fn plain(cx: &mut TestAppContext, look: Look) -> Win {
@@ -47,4 +50,45 @@ fn a_word_too_many_does_not_empty_the_search(cx: &mut TestAppContext) {
     }
     crate::i18n::set_lang(Lang::En);
     assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// Every download as its state is now, by name.
+fn states(w: &mut Win) -> Vec<(String, StateName)> {
+    w.read(|m| {
+        let all = &m.snap.as_ref().unwrap().torrents;
+        all.iter().map(|t| (t.info_hash.clone(), t.state)).collect()
+    })
+}
+
+/// «Возобновить все» undoes «Приостановить все»: a download paused by itself before that stays
+/// paused, a note tells of it and can start it too. With nothing paused so, all are meant.
+#[gpui_kit::test]
+fn resume_all_leaves_what_was_paused_by_hand(cx: &mut TestAppContext) {
+    for look in [Look::Tablo, Look::Classic] {
+        let mut w = plain(cx, look);
+        let by_hand = |w: &mut Win| {
+            w.read(|m| {
+                let all = &m.snap.as_ref().unwrap().torrents;
+                all.iter().filter(|t| t.state == StateName::Paused).count()
+            })
+        };
+        // The one paused on purpose.
+        let mine = states(&mut w).into_iter().find(|(_, s)| *s == StateName::Downloading).unwrap().0;
+        let others = by_hand(&mut w);
+        let call = w.read(|m| m.backend().set_paused(vec![mine.clone()], true));
+        w.update_model(|m, cx| m.act("", call, cx).detach());
+        w.wait(|m| m.torrent(&mine).unwrap().state == StateName::Paused);
+        w.keys("ctrl-alt-p");
+        w.tick_until("all stand", |w| {
+            states(w).iter().all(|(_, s)| !matches!(s, StateName::Downloading | StateName::Seeding))
+        });
+        w.keys("ctrl-alt-r");
+        w.tick_until("the others go on", |w| by_hand(w) == others + 1);
+        assert_eq!(w.read(|m| m.torrent(&mine).unwrap().state), StateName::Paused, "{look:?}");
+        let note = w.read(|m| m.toasts.iter().find(|t| t.action.is_some()).map(|t| t.text.clone()));
+        assert!(note.is_some_and(|t| t.ends_with(&format!(": {}", others + 1))), "{look:?}");
+        // Pressed again there is nothing of «Приостановить все» left: those that wait are meant.
+        w.keys("ctrl-alt-r");
+        w.tick_until("all go on", |w| by_hand(w) == 0);
+    }
 }

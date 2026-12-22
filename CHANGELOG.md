@@ -86,6 +86,8 @@ items into the signed update file. -->
   then what happened. The rules of the queue are one line that leads to Settings.
 - In the tray menu “Quiet” is now “Quiet mode”, and “Pause all” and “Resume all” are gray when there is nothing
   for them to do.
+- “Resume all” starts only what “Pause all” stopped, in the window, the tray and the mini window. A torrent you had
+  paused yourself stays paused, and a note offers to start it too.
 - The theme button is gone from the title bar: one careless click changed the whole look. The theme is in
   Settings → Appearance and on Ctrl+Shift+T. Speed limits now show only in the title bar, beside a gauge and with
   their numbers.

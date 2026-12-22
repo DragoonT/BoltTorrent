@@ -8,7 +8,7 @@
 //! save (`batch`); other commands run one call after another (`bulk`). The failures of either
 //! come back as one toast.
 
-use std::{collections::HashSet, sync::Arc};
+use std::{collections::HashSet, rc::Rc, sync::Arc};
 
 use gpui_kit::{
     App, AsyncApp, ClipboardItem, Context, Entity, InteractiveElement, Task,
@@ -19,7 +19,7 @@ use crate::{
     api::{AfterDone, Backend, Batch, Call, Kind, Torrent},
     i18n::{L, Lang, lang},
     keys,
-    model::{AppModel, Gate, SettingsSection, ToastTone},
+    model::{AppModel, Gate, SettingsSection, ToastAction, ToastTone},
 };
 
 use super::{
@@ -364,6 +364,22 @@ pub(crate) fn report_batch(
     match batch_trouble(m, what, &batch) {
         Some(text) => m.toast(text, ToastTone::Error, None, None, cx),
         None if left.is_some() => return,
+        None if !batch.own_pause.is_empty() => {
+            let n = batch.own_pause.len();
+            let text = l2(
+                format!("Still paused, as you left them: {n}"),
+                format!("На паузе остались остановленные отдельно: {n}"),
+            );
+            let hashes = batch.own_pause;
+            let too = ToastAction {
+                label: L("Resume them too", "Продолжить и их").to_owned(),
+                run: Rc::new(move |m: &mut AppModel, cx: &mut Context<AppModel>| {
+                    let hashes = hashes.clone();
+                    batch_in(m, pause_what(false), |b| b.set_paused(hashes, false), None, cx);
+                }),
+            };
+            m.toast(text, ToastTone::Info, None, Some(too), cx)
+        }
         None => match unlimited_text(m, &batch.unlimited).or(ok) {
             Some(ok) => m.toast(ok, ToastTone::Ok, None, None, cx),
             None => return,
@@ -685,7 +701,8 @@ pub(crate) fn add_from_clipboard<V: 'static>(model: &Entity<AppModel>, cx: &mut 
     });
 }
 
-/// Every torrent of the open tab paused, or every one paused by hand resumed.
+/// Every torrent of the open tab paused, or those that were paused so resumed (all that are
+/// paused, when none was).
 pub(crate) fn pause_all<V: 'static>(model: &Entity<AppModel>, pause: bool, cx: &mut Context<V>) {
     let scope = model.read(cx).scope();
     batch(model, pause_what(pause), |b| b.pause_all(scope, pause), None, cx);

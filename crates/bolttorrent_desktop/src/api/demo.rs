@@ -2753,10 +2753,16 @@ impl State {
             .filter(|t| match paused {
                 true => !matches!(t.t.state, Paused | Done | Error),
                 false => t.t.state == Paused,
-            })
-            .map(|t| t.t.info_hash.clone());
-        let hashes: Vec<String> = hashes.collect();
-        let batch = self.set_paused_many(&hashes, paused);
+            });
+        // Resuming, those paused each by itself wait on while there are others.
+        let (with_all, alone): (Vec<_>, Vec<_>) =
+            hashes.map(|t| (t.t.paused_with_all, t.t.info_hash.clone())).partition(|(all, _)| *all);
+        let names = |of: Vec<(bool, String)>| of.into_iter().map(|(_, h)| h).collect::<Vec<_>>();
+        let (mut hashes, mut own_pause) = (names(with_all), names(alone));
+        if paused || hashes.is_empty() {
+            hashes.append(&mut own_pause);
+        }
+        let batch = Batch { own_pause, ..self.set_paused_many(&hashes, paused) };
         for t in self.torrents.iter_mut().filter(|t| batch.done.contains(&t.t.info_hash)) {
             t.t.paused_with_all = paused;
         }
