@@ -31,6 +31,8 @@ items into the signed update file. -->
   right click on the toolbar brings its button back.
 - Classic: the Torrent menu can rename (F2), search the DHT, check a torrent first and mark it complete. “Fit all the
   columns” makes each as wide as what it shows.
+- Classic: in a narrow window the table keeps the time left and more of each name. The numbers in a column line up,
+  whether the unit after them is KB, MB or GB.
 
 ### Fixed
 

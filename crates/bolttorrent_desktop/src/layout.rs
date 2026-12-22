@@ -175,6 +175,8 @@ pub const COL_GAP: f32 = 8.;
 pub const COL_PAD: f32 = 12.;
 /// The name keeps at least this much before other columns go.
 pub const NAME_MIN: f32 = 150.;
+/// Where the name is narrower than this, the roomy columns beside it give it some of theirs.
+pub const NAME_FAIR: f32 = 200.;
 /// The name's width in a table that scrolls sideways.
 pub const NAME_WIDE: f32 = 300.;
 /// No column is made wider than this by hand.
@@ -245,13 +247,18 @@ impl Column {
         Column::Ratio,
         Column::Peers,
         Column::Seeds,
+        Column::Num,
         Column::Eta,
         // Only shown by hand, to find the torrents no tracker answers: it outlasts the other
         // extras and the swarm's numbers.
         Column::TrackerStatus,
-        Column::Num,
         Column::Size,
     ];
+
+    /// The last ones to go: for them the roomy columns become narrower first.
+    fn worth_room(self) -> bool {
+        matches!(self, Column::Eta | Column::TrackerStatus | Column::Size)
+    }
 
     /// The header menu's groups, so that two dozen names read at a glance.
     pub const GROUPS: [&'static [Column]; 4] = [
@@ -778,21 +785,36 @@ impl ClassicLayout {
         (others + gaps + NAME_WIDE).max(width)
     }
 
+    /// The least a column gives itself up to before another one goes: the bar beside the percent and
+    /// the room after a state's word are not worth a column of figures. A width set by hand holds.
+    fn soft_width(&self, c: Column) -> f32 {
+        let w = self.width_of(c);
+        match c {
+            _ if self.widths.contains_key(&c) => w,
+            Column::Progress => w.min(92.),
+            Column::Status => w.min(106.),
+            _ => w,
+        }
+    }
+
     /// The columns that fit in a table `width` wide, with their widths (the name's is what is
-    /// left). A narrow window lets the minor ones go first, then others from the right.
+    /// left). A narrow window lets the minor ones go; before the time left and the size go the
+    /// roomy ones become narrower; then others go from the right. A short name gets some of the
+    /// roomy ones' width too.
     pub fn fit(&self, width: f32) -> Vec<(Column, f32)> {
         let mut cols = self.shown();
-        let fixed = |cols: &[Column]| {
+        let sum = |cols: &[Column], of: &dyn Fn(Column) -> f32| {
             cols.iter()
                 .filter(|c| **c != Column::Name)
-                .map(|c| self.width_of(*c))
+                .map(|c| of(*c))
                 .sum::<f32>()
                 + COL_GAP * cols.len().saturating_sub(1) as f32
                 + 2. * COL_PAD
         };
-        let fits = |cols: &[Column]| width - fixed(cols) >= NAME_MIN;
+        let fits = |cols: &[Column]| width - sum(cols, &|c| self.soft_width(c)) >= NAME_MIN;
+        let whole = |cols: &[Column]| width - sum(cols, &|c| self.width_of(c)) >= NAME_MIN;
         for c in Column::DROP {
-            if fits(&cols) {
+            if whole(&cols) || (c.worth_room() && fits(&cols)) {
                 break;
             }
             cols.retain(|x| *x != c);
@@ -805,16 +827,15 @@ impl ClassicLayout {
                 None => break,
             }
         }
-        let name = (width - fixed(&cols)).max(0.);
+        // What the name lacks comes from the roomy ones, in equal parts of what each can give.
+        let give = |c: Column| self.width_of(c) - self.soft_width(c);
+        let all: f32 = cols.iter().map(|c| give(*c)).sum();
+        let lacks = NAME_FAIR - (width - sum(&cols, &|c| self.width_of(c)));
+        let part = if all > 0. { (lacks / all).clamp(0., 1.) } else { 0. };
+        let drawn = |c: Column| self.width_of(c) - (give(c) * part).ceil();
+        let name = (width - sum(&cols, &drawn)).max(0.);
         cols.into_iter()
-            .map(|c| {
-                let w = if c == Column::Name {
-                    name
-                } else {
-                    self.width_of(c)
-                };
-                (c, w)
-            })
+            .map(|c| (c, if c == Column::Name { name } else { drawn(c) }))
             .collect()
     }
 
@@ -1697,10 +1718,43 @@ mod tests {
         assert!(c.wide_width(600.) > 1000. && c.wide_width(4000.) == 4000.);
         let at_min = names(c.fit(960. - 215.));
         assert!(at_min.contains(&Column::Name) && at_min.contains(&Column::Progress));
-        for gone in [Column::Ratio, Column::Peers, Column::Seeds, Column::Eta] {
+        for gone in [Column::Ratio, Column::Peers, Column::Seeds, Column::Num] {
             assert!(!at_min.contains(&gone), "{gone:?} should go at 960 px");
         }
-        assert!(at_min.contains(&Column::Down) && at_min.contains(&Column::Up));
+        // How long it still takes is worth more than room after a word.
+        for kept in [Column::Size, Column::Down, Column::Up, Column::Eta] {
+            assert!(at_min.contains(&kept), "{kept:?} stays at 960 px");
+        }
+    }
+
+    #[test]
+    fn roomy_columns_give_way_before_one_goes() {
+        let mut c = ClassicLayout::default();
+        let of = |c: &ClassicLayout, w: f32, x: Column| {
+            c.fit(w).into_iter().find(|y| y.0 == x).map(|y| y.1)
+        };
+        // With room for all of it nothing is narrower.
+        assert_eq!(of(&c, 1400., Column::Progress), Some(128.));
+        assert_eq!(of(&c, 1400., Column::Status), Some(128.));
+        // The minor ones do not come back at the name's cost.
+        assert_eq!(of(&c, 1071., Column::Category), None);
+        // At every width the table is full, the name keeps its least, and nothing is under its own.
+        for w in (420..1500).step_by(7) {
+            let w = w as f32;
+            let cols = c.fit(w);
+            let sum: f32 = cols.iter().map(|x| x.1).sum::<f32>()
+                + COL_GAP * (cols.len() - 1) as f32
+                + 2. * COL_PAD;
+            assert!((sum - w).abs() < 0.01, "{w}: {sum}");
+            assert!(of(&c, w, Column::Name).unwrap() >= NAME_MIN - 0.01, "{w}: {cols:?}");
+            assert!(of(&c, w, Column::Progress).is_none_or(|x| (92. ..=128.).contains(&x)), "{w}");
+            assert!(of(&c, w, Column::Status).is_none_or(|x| (106. ..=128.).contains(&x)), "{w}");
+        }
+        // A width set by hand is the user's word.
+        c.set_width(Column::Progress, 128.);
+        assert_eq!(of(&c, 745., Column::Progress), Some(128.));
+        let gives = |w: i32| of(&c, w as f32, Column::Status).is_some_and(|x| x < 128.);
+        assert!((700..1000).any(gives), "the other one gives way alone");
     }
 
     #[test]

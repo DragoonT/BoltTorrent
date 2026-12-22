@@ -619,6 +619,8 @@ pub struct ClassicView {
     resizing: Option<table::Resize>,
     /// The table's width this frame.
     table_w: f32,
+    /// The place of a unit after a size and after a speed (`amount`), this frame.
+    units: (f32, f32),
     /// The menu bar is shown by Alt while the layout hides it.
     menu_peek: bool,
     /// Alt on its way down and up; the bar while the keys walk along it.
@@ -704,6 +706,7 @@ impl ClassicView {
             section_drop: None,
             resizing: None,
             table_w: 0.,
+            units: (0., 0.),
             menu_peek: false,
             alt: Default::default(),
             walk: None,

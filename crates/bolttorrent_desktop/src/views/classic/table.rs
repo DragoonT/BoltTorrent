@@ -580,6 +580,9 @@ fn content_color(c: ContentHint, p: &Palette) -> (gpui_kit::Hsla, &'static str) 
     }
 }
 
+/// Between a figure and its unit.
+const UNIT_GAP: f32 = 4.;
+
 /// How many of the longest texts of a column are measured to fit it.
 const LONGEST: usize = 80;
 
@@ -956,11 +959,9 @@ impl ClassicView {
         };
         let p = theme::colors(cx);
         let l = self.layout(cx);
-        let room = l
-            .fit(self.table_w / ui::text_scale())
-            .iter()
-            .find(|x| x.0 == Col::Name)
-            .map_or(0., |x| (x.1 - NAME_MIN).max(0.));
+        let now = l.fit(self.table_w / ui::text_scale());
+        let drawn = |c: Col| now.iter().find(|x| x.0 == c).map(|x| x.1);
+        let room = drawn(Col::Name).map_or(0., |w| (w - NAME_MIN).max(0.));
         let mut widths = Vec::new();
         for &c in cols.iter().filter(|c| **c != Col::Name) {
             let m = self.model.read(cx);
@@ -979,7 +980,7 @@ impl ClassicView {
             // Measured at the design's text size: the layout's widths are, and grow with the
             // user's text size when drawn.
             let w = (w + 4.).ceil();
-            widths.push((c, if cols.len() == 1 { w.min(l.width_of(c) + room) } else { w }));
+            widths.push((c, if cols.len() == 1 { w.min(drawn(c).unwrap_or_else(|| l.width_of(c)) + room) } else { w }));
         }
         self.edit_layout(cx, |l| widths.into_iter().for_each(|(c, w)| l.set_width(c, w)));
     }
@@ -1197,7 +1198,8 @@ impl ClassicView {
             ClassicLayout::dividers(cols)
         };
         for (i, d) in edges.into_iter().enumerate() {
-            let start_w = self.layout_width(d.col, cx);
+            // From the width it is drawn at: a narrow window may have made it narrower.
+            let start_w = cols.iter().find(|x| x.0 == d.col).map_or(0., |x| x.1) / s;
             let grip = drag::grip(
                 SharedString::from(format!("cl-th-edge-{i}")),
                 true,
@@ -1248,10 +1250,6 @@ impl ClassicView {
         head.into_any_element()
     }
 
-    fn layout_width(&self, c: Col, cx: &gpui_kit::App) -> f32 {
-        self.model.read(cx).prefs.layout.classic.width_of(c)
-    }
-
     /// One row. The hover fades; the selection and the cursor's mark do not: rows are picked a
     /// hundred times a day, often with the keys, and the answer has to be there at once. The
     /// mark shows only while the table has the keyboard.
@@ -1289,9 +1287,6 @@ impl ClassicView {
         let shown = share_shown(t).unwrap_or(0.) as f32;
         let err = t.state == StateName::Error;
         let muted = |s: String| div().text_color(p.text_3).child(s);
-        let num = |s: String, zero: bool| {
-            if zero { muted(s) } else { div().child(s) }
-        };
         let running = matches!(t.state, StateName::Downloading | StateName::Seeding);
 
         let mut row = div()
@@ -1392,7 +1387,7 @@ impl ClassicView {
                         )
                         .into_any_element()
                 }
-                Col::Size => div().child(bytes(size_of(t))).into_any_element(),
+                Col::Size => self.amount((c, &h), bytes(size_of(t)), w, p, window),
                 Col::Progress => {
                     let ink = ui::bar_ink(lk.color, lk.dim, shown);
                     ui::progress(shown, progress_text(t), ink, w, window, p)
@@ -1463,24 +1458,10 @@ impl ClassicView {
                         muted("—".into()).into_any_element()
                     }
                 }
-                Col::Down => num(
-                    if running {
-                        speed(t.down_bps)
-                    } else {
-                        "—".into()
-                    },
-                    t.down_bps == 0,
-                )
-                .into_any_element(),
-                Col::Up => num(
-                    if running {
-                        speed(t.up_bps)
-                    } else {
-                        "—".into()
-                    },
-                    t.up_bps == 0,
-                )
-                .into_any_element(),
+                Col::Down | Col::Up => {
+                    let bps = if c == Col::Down { t.down_bps } else { t.up_bps };
+                    self.amount((c, &h), speed(if running { bps } else { 0 }), w, p, window)
+                }
                 Col::Eta => match eta(t) {
                     Some(s) => {
                         // As the details pane says it; a column too narrow for both units
@@ -1520,14 +1501,14 @@ impl ClassicView {
                     .gap(px(4.))
                     .children(t.tags.iter().map(|x| tag_chip(x, p)))
                     .into_any_element(),
+                Col::Left | Col::Downloaded | Col::Uploaded => {
+                    self.amount((c, &h), cell_text_of(&self.numbers, c, t, "").0, w, p, window)
+                }
                 Col::Tags
                 | Col::Tracker
                 | Col::Folder
                 | Col::Added
                 | Col::Finished
-                | Col::Left
-                | Col::Downloaded
-                | Col::Uploaded
                 | Col::Seeding
                 | Col::Limits => {
                     let text = cell_text_of(&self.numbers, c, t, "").0;
@@ -1595,6 +1576,54 @@ impl ClassicView {
             }),
         )
         .into_any_element()
+    }
+
+    /// A size or a speed: its unit in a place of one width, so that the figures of a column end in
+    /// one line («1,3» over «922»), whatever stands after them. One without a unit is a dash.
+    fn amount(
+        &self,
+        (c, hash): (Col, &str),
+        text: String,
+        w: f32,
+        p: &Palette,
+        window: &mut Window,
+    ) -> AnyElement {
+        let Some((figure, unit)) = text.split_once('\u{a0}') else {
+            return div().text_color(p.text_3).child(text).into_any_element();
+        };
+        let slot = if unit.contains('/') { self.units.1 } else { self.units.0 };
+        let size = theme::fs(12.5);
+        let figure_w = crate::views::tablo::figures_width(window, figure, size, FontWeight::NORMAL);
+        if figure_w + slot > w {
+            // A column made narrower than its figures: cut at the end, never at the front.
+            return div().min_w_0().truncate().child(text).into_any_element();
+        }
+        div()
+            .flex()
+            .child(figure.to_owned())
+            .child(
+                div()
+                    .debug_selector(|| format!("cl-unit-{c:?}-{hash}"))
+                    .flex_shrink_0()
+                    .w(px(slot))
+                    .pl(px(UNIT_GAP))
+                    .child(unit.to_owned()),
+            )
+            .into_any_element()
+    }
+
+    /// How wide the place of a unit is: of a size, of a speed. The widest there is, once a frame.
+    fn unit_slots(window: &mut Window) -> (f32, f32) {
+        let units = match lang() {
+            Lang::En => ["B", "KB", "MB", "GB", "TB"],
+            Lang::Ru => ["Б", "КБ", "МБ", "ГБ", "ТБ"],
+        };
+        let size = theme::fs(12.5).as_f32();
+        let widest = |after: &str, window: &mut Window| {
+            let one = |u: &&str| ui::text_w(window, &format!("{u}{after}"), size);
+            units.iter().map(one).fold(0., f32::max).ceil() + UNIT_GAP
+        };
+        (widest("", window), widest(L("/s", "/с"), window))
     }
 
     /// The buttons over the end of the name while the pointer is on the row: pause or start,
@@ -1916,6 +1945,7 @@ impl ClassicView {
             self.scrolled_to = f.selected.clone();
         }
 
+        self.units = Self::unit_slots(window);
         let parts = self.filter_parts(&f.search);
         let line = self.render_filters(f, &parts, &p, cx);
         let body: AnyElement = if !f.ready {

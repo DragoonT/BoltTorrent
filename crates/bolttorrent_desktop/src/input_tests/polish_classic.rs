@@ -341,3 +341,43 @@ fn alt_walks_the_menu_bar(cx: &mut TestAppContext) {
     w.frames(2);
     assert!(!w.drawn("cl-menu-file"));
 }
+
+/// A column's edge follows the pointer from where it is drawn, also in a window that made the
+/// column narrower than its own width.
+#[gpui_kit::test]
+fn a_narrowed_column_is_resized_from_where_it_is(cx: &mut TestAppContext) {
+    use crate::layout::Column;
+    let mut w = plain(cx);
+    w.cx.simulate_resize(gpui_kit::size(px(960.), px(700.)));
+    w.frames(3);
+    let hash = shown(&mut w)[0].clone();
+    let cell = |w: &mut Win| bounds(w, &format!("cl-progress-{hash}"));
+    let was = cell(&mut w);
+    assert!(was.size.width < px(128.), "it gave way: {was:?}");
+    // Its left edge, eight pixels to the right (the name has nothing more to give).
+    let head = bounds(&mut w, "cl-head");
+    let from = gpui_kit::point(was.left() - px(4.), head.center().y);
+    let to = gpui_kit::point(from.x + px(8.), from.y);
+    let button = gpui_kit::MouseButton::Left;
+    w.cx.simulate_mouse_down(from, button, Modifiers::none());
+    w.cx.simulate_mouse_move(gpui_kit::point(from.x + px(4.), from.y), button, Modifiers::none());
+    w.cx.simulate_mouse_move(to, button, Modifiers::none());
+    w.cx.simulate_mouse_up(to, button, Modifiers::none());
+    w.frames(2);
+    let set = w.read(|m| m.prefs.layout.classic.widths.get(&Column::Progress).copied());
+    let left = (was.size.width - px(8.)).as_f32();
+    assert!(set.is_some_and(|w| (w - left).abs() < 1.5), "{set:?} after {was:?}");
+}
+
+/// The figures of a column end in one line: «1,3 ГБ» over «922 МБ».
+#[gpui_kit::test]
+fn figures_of_a_column_end_in_one_line(cx: &mut TestAppContext) {
+    let mut w = plain(cx);
+    w.frames(2);
+    let rows = shown(&mut w);
+    let ends: Vec<f32> = rows
+        .iter()
+        .map(|h| bounds(&mut w, &format!("cl-unit-Size-{h}")).left().as_f32())
+        .collect();
+    assert!(ends.windows(2).all(|x| (x[0] - x[1]).abs() < 0.01), "{ends:?}");
+}
