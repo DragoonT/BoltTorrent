@@ -37,14 +37,13 @@ items into the signed update file. -->
 
 ### Fixed
 
-## 2.6.0 — 2026-12-22
 - When another torrent uses the same files, “Delete with files” now says so and keeps them. It used to ask for a
   different folder.
 - The mini window shows uploads too. With one list it counts both networks; it used to say that nothing was
   going on while files were being sent.
 - The journal beside the list says “yesterday” instead of a time that read as today's.
 
-## 2.6.0
+## 2.6.0 — 2026-12-22
 
 ![BoltTorrent 2.6: a window on your server](docs/media/releases/2.6.0/cover.png)
 
