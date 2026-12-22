@@ -34,6 +34,11 @@ items into the signed update file. -->
 - Rows keep their places while the pointer is over the list or a menu is open: sorted by speed they no longer swap
   under your hand, and a row you pause stays put. The order settles when the pointer leaves or rests.
 - After you remove a torrent, the next one in the list is selected.
+- One row over the list instead of two, so one more torrent fits. The filters and the category stand on the left, the
+  order and the search in the list on the right, then Find torrents, RSS and Add. The order, its other way round and
+  Rows or Table are one menu; its button names the order when it is not the usual one.
+- The bar for several picked torrents shows only the commands that apply, keeps their words as long as they fit, and
+  has the whole torrent menu for all of them under “⋯”. It appears where the panel does not speak of them.
 
 ### Fixed
 

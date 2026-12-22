@@ -62,7 +62,9 @@ pub(super) fn set(st: &mut State) {
 
 /// The torrents of the list again and again, to five thousand, under names of every kind.
 pub(super) fn many(st: &mut State) {
-    let own = st.torrents.clone();
+    let mut own = st.torrents.clone();
+    // Three hundred errors would be another story.
+    own.retain(|t| t.t.state != StateName::Error);
     let long = L(
         "Documentary films and series about nature and travel",
         "Документальные фильмы и сериалы о природе и путешествиях",

@@ -394,3 +394,93 @@ fn the_keys_move_the_picked_in_the_queue(cx: &mut TestAppContext) {
     w.frames(2);
     assert_eq!(queue(&mut w)[..6], ["Cosmos", "Open", "Project", "Sintel", "OpenStreetMap", "Tears"]);
 }
+
+/// One row over the list. The bar of the picked takes its place, not one pixel moves under it, and
+/// the search box stays beside it.
+#[gpui_kit::test]
+fn the_bar_of_the_picked_takes_the_headers_place(cx: &mut TestAppContext) {
+    // The table has no panel beside it: the bar is the only place for the commands.
+    let mut w = list(cx, Scenario::Plain, ViewMode::Table);
+    assert!(w.drawn("list-add") && w.drawn("list-tsearch") && w.drawn("list-search"));
+    let (head, rows) = (w.at("list-header".into()).unwrap(), w.at("list-scroll".into()).unwrap());
+    let two = vec![w.named("Arch"), w.named("Kdenlive")];
+    w.update_model(|m, cx| m.set_picked(two.clone(), cx));
+    w.frames(2);
+    assert_eq!(w.at("list-header".into()).unwrap(), head);
+    assert_eq!(w.at("list-scroll".into()).unwrap(), rows);
+    assert!(!w.drawn("list-add") && w.drawn("list-search"));
+    // Both run: there is nothing to resume.
+    assert!(w.drawn("bulk-pause") && !w.drawn("bulk-resume"));
+    w.click_at("bulk-pause");
+    w.wait(|m| two.iter().all(|h| m.torrent(h).unwrap().state == StateName::Paused));
+    w.frames(2);
+    assert!(!w.drawn("bulk-pause") && w.drawn("bulk-resume"));
+    // The rest is the row's menu, for all of them.
+    w.click_at("bulk-more");
+    w.frames(1);
+    assert!(w.drawn("menu-Check"));
+    w.keys("escape");
+    assert_eq!(w.read(|m| m.picked.len()), 2, "Esc closed the menu, not the picked");
+    w.click_at("bulk-remove");
+    assert_eq!(w.read(|m| m.removing.clone().map(|v| v.len())), Some(2));
+    w.keys("escape escape");
+    w.frames(2);
+    assert!(w.drawn("list-add"));
+}
+
+/// The order, the other way round and the view are one menu; the order that is on stays as it runs
+/// when it is picked again.
+#[gpui_kit::test]
+fn the_order_and_the_view_are_one_menu(cx: &mut TestAppContext) {
+    let mut w = list(cx, Scenario::Plain, ViewMode::Rows);
+    let pick = |w: &mut Win, label: &str| {
+        w.click_at("list-sort");
+        w.frames(1);
+        let i = w.read(|m| {
+            crate::views::list::menu::order_menu(m.scope(), m.cur_order(), m.view, m.side_open)
+                .iter()
+                .position(|e| e.item().is_some_and(|i| i.label == label))
+                .unwrap_or_else(|| panic!("no {label}"))
+        });
+        w.click_at(format!("list-popup-{i}").leak());
+        w.frames(2);
+    };
+    pick(&mut w, "By size");
+    let order = |w: &mut Win| w.read(|m| (m.cur_order().by, m.cur_order().turned));
+    assert_eq!(order(&mut w), (SortKey::Size, false));
+    pick(&mut w, "By size");
+    assert_eq!(order(&mut w), (SortKey::Size, false));
+    let down = w.names();
+    pick(&mut w, "The other way round");
+    assert_eq!(order(&mut w), (SortKey::Size, true));
+    let mut up = w.names();
+    up.reverse();
+    assert_eq!(up, down);
+    pick(&mut w, "Table");
+    assert_eq!(w.read(|m| m.view), ViewMode::Table);
+    assert!(!w.read(|m| m.side_open));
+    pick(&mut w, "Summary and queue beside it");
+    assert!(w.read(|m| m.side_open));
+}
+
+/// Del, Enter, Del: the dialog gives the keys back to the rows, and the next one is on.
+#[gpui_kit::test]
+fn del_goes_on_down_the_list(cx: &mut TestAppContext) {
+    let mut w = list(cx, Scenario::Plain, ViewMode::Rows);
+    let names = w.names();
+    let at = w.row(&names[1]).center();
+    w.cx.simulate_click(at, Modifiers::none());
+    w.point_at(point(px(20.), px(20.)));
+    for k in 1..=2 {
+        let on = w.named(&names[k]);
+        w.keys("delete");
+        assert_eq!(w.read(|m| m.removing.clone()), Some(vec![on.clone()]));
+        w.keys("enter");
+        w.wait(|m| m.torrent(&on).is_none());
+        w.frames(2);
+    }
+    assert_eq!(w.names().len(), names.len() - 2);
+    w.keys("down");
+    let next = w.named(&names[4]);
+    assert_eq!(selected(&mut w), Some(next));
+}

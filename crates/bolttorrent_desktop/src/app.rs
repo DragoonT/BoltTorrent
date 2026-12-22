@@ -255,6 +255,9 @@ impl AppView {
             let home = this.remote.read(cx).home();
             let back = home
                 .or_else(|| window.focus_lost_restore_target(cx))
+                .filter(|h| *h != this.focus)
+                // A dialog closed: the keys are the list's again (Del, Del, Del down the rows).
+                .or_else(|| this.list.read(cx).home(cx))
                 .unwrap_or_else(|| this.focus.clone());
             window.focus(&back, cx);
         });

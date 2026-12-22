@@ -116,6 +116,8 @@ pub fn icon_button(id: impl Into<SharedString>, g: char, p: &Palette) -> Statefu
 }
 
 /// `.chip`: a filter with its count.
+///
+/// Only the chosen one has a face: five outlines in a row were louder than the list under them.
 pub fn chip(
     id: impl Into<SharedString>,
     label: &str,
@@ -132,8 +134,14 @@ pub fn chip(
         p.text_3
     };
     chip_face(id, on, p)
+        .when(!on, |d| d.border_color(gpui_kit::transparent_black()))
         .child(label.to_owned())
         .child(div().text_color(num).child(n.to_string()))
+}
+
+/// A chip that is on, without its words.
+pub fn chosen_chip(id: impl Into<SharedString>, p: &Palette) -> Stateful<Div> {
+    chip_face(id, true, p)
 }
 
 /// The chip that holds the filters a narrow header has no room for: «More» and a chevron, with
@@ -204,6 +212,11 @@ fn chip_face(id: impl Into<SharedString>, on: bool, p: &Palette) -> Stateful<Div
 /// A quiet button with only its glyph, 28 px round: `button(Quiet, sm)` when the row has no
 /// room for its word (the tooltip says it).
 pub fn quiet_icon(id: impl Into<SharedString>, g: char, p: &Palette) -> Stateful<Div> {
+    quiet_face(id, p).child(icon(g, 16.))
+}
+
+/// The same without its glyph, for an icon that has no key.
+pub fn quiet_face(id: impl Into<SharedString>, p: &Palette) -> Stateful<Div> {
     let (hover_bg, hover_fg) = (p.raise_2, p.text);
     let id: SharedString = id.into();
     div()
@@ -219,106 +232,6 @@ pub fn quiet_icon(id: impl Into<SharedString>, g: char, p: &Palette) -> Stateful
         .key_stop()
         .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
         .active(move |s| s.bg(pressed(hover_bg, hover_fg)).text_color(hover_fg))
-        .child(icon(g, 16.))
-}
-
-/// One button of `.seg.seg-sm`; an empty `label` leaves the glyph alone.
-pub fn seg_button(
-    id: impl Into<SharedString>,
-    g: char,
-    label: &str,
-    on: bool,
-    p: &Palette,
-) -> Stateful<Div> {
-    let hover_fg = p.text;
-    let id: SharedString = id.into();
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .justify_center()
-        .gap(px(6.))
-        .px(px(10.))
-        .py(px(3.))
-        .rounded(theme::r(6.))
-        .text_size(theme::fs(12.))
-        .line_height(theme::fs(18.))
-        .font_weight(FontWeight::MEDIUM)
-        .whitespace_nowrap()
-        .cursor_pointer()
-        .key_stop()
-        .map(|this| {
-            if on {
-                // Hover and press change nothing on the chosen one; they keep GPUI tracking the
-                // pointer over it, so it does not come back lit when another one is chosen.
-                let this = this
-                    .text_color(p.text)
-                    .hover(move |s| s.text_color(hover_fg))
-                    .active(move |s| s.text_color(hover_fg));
-                if p.dark {
-                    this.bg(p.raise_3).shadow(vec![small_shadow(0.2)])
-                } else {
-                    this.bg(gpui_kit::white()).shadow(vec![small_shadow(0.12)])
-                }
-            } else {
-                // The chosen one's surface, faintly, while the pointer presses.
-                let press = p.raise_2;
-                this.text_color(p.text_2)
-                    .hover(move |s| s.text_color(hover_fg))
-                    .active(move |s| s.bg(press).text_color(hover_fg))
-            }
-        })
-        // The chosen view's glyph is filled.
-        .child(theme::icon_inherit_as(g, 16., on))
-        .when(!label.is_empty(), |d| d.child(label.to_owned()))
-}
-
-/// `0 1px 2px rgba(0,0,0,a)`.
-pub fn small_shadow(a: f32) -> gpui_kit::BoxShadow {
-    gpui_kit::BoxShadow {
-        color: gpui_kit::black().opacity(a),
-        offset: gpui_kit::point(px(0.), px(1.)),
-        blur_radius: px(2.),
-        spread_radius: px(0.),
-        inset: false,
-    }
-}
-
-/// `.select` inside `.sortsel`: the chosen label and a chevron; `width` fits the longest
-/// choice, as a native select does.
-pub fn select_box(
-    id: impl Into<SharedString>,
-    label: &str,
-    width: f32,
-    open: bool,
-    p: &Palette,
-) -> Stateful<Div> {
-    let id: SharedString = id.into();
-    let (hover_line, press) = (p.line_2, pressed(p.bg_2, p.text));
-    div()
-        .id(id)
-        .flex_shrink_0()
-        .w(px(width))
-        .h(theme::ctl(28.))
-        .pl(px(10.))
-        .pr(px(8.))
-        .rounded(theme::r(9.))
-        .border_1()
-        .border_color(if open { p.line_2 } else { p.line })
-        .bg(p.bg_2)
-        .when(!open, |s| s.hover(move |s| s.border_color(hover_line)))
-        .active(move |s| s.bg(press))
-        .flex()
-        .items_center()
-        .justify_between()
-        .gap(px(6.))
-        .text_size(theme::fs(12.))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(p.text)
-        .cursor_pointer()
-        .key_stop()
-        .child(div().min_w_0().truncate().child(label.to_owned()))
-        .child(icon(glyph::CHEVRON_DOWN, 12.).text_color(p.text_2))
 }
 
 /// `.row-st`: the state word as a small pill.

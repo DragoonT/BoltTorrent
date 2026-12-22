@@ -577,7 +577,7 @@ fn click_first_row(w: &mut Win, look: Look) {
     let at = below.center(&mut w.cx);
     let row = gpui_kit::point(
         px(300.),
-        at.y + px(if look == Look::Tablo { 70. } else { 90. }),
+        at.y + px(if look == Look::Tablo { 28. } else { 90. }),
     );
     w.cx.simulate_click(row, Modifiers::none());
     w.settle();
