@@ -69,6 +69,12 @@ items into the signed update file. -->
   only if you tick it.
 - Report a problem without giving yourself away: the technical page of the log has “Copy for a report”. It copies the
   version, your system and the last 200 lines ready for GitHub, without names of torrents, addresses and folders.
+- On a Mac BoltTorrent updates itself, as on Windows. A new version is downloaded and checked while you work, and goes in
+  when you quit, at the next start or when you press the button. BoltTorrent is away for about a second. If the new
+  version does not start, the old one comes back by itself. A copy on a Mac with Apple silicon that was made for Intel
+  is replaced by the native one.
+- On a Mac BoltTorrent started from the disk image or from Downloads can move itself into Applications: it starts from
+  there and puts the image away.
 
 ### Easier
 

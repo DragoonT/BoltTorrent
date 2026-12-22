@@ -86,7 +86,7 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
   --film <dir>               photograph the window frame after frame into <dir>, then exit
   --film-span <from>-<to>    when the frames are taken, in ms (default 0-3000)
   --act '<ms> <act>; ...'    what happens meanwhile: open <what>, close, air, intake,
-                             stats, update, toast <kind>, move|pull|down|up|click|menu <x>,<y>,
+                             stats, update, applications, toast <kind>, move|pull|down|up|click|menu <x>,<y>,
                              key <k>,
                              drag <path|path> <x>,<y>, dragto|drop <x>,<y>, dragout (files)
   --slow <x>                 the window's animations take x times longer

@@ -2,18 +2,22 @@
 //!
 //! 1. Twice a day (and when asked) it reads `bolttorrent-update.json` of the latest release over the
 //!    regular network, never Air's. The file is signed (`manifest`); anything else is refused.
-//! 2. A newer version's `bolttorrent-setup.exe` is downloaded into `<data>\updates` and kept only when
-//!    its size and SHA-256 are the signed ones.
-//! 3. The installer does the rest (`bolttorrent-setup --update`): it waits for BoltTorrent to quit, puts
-//!    the new files in place, rolls everything back if a step fails, and starts BoltTorrent again.
-//!    It runs when the user presses the button; with [`UpdateMode::Auto`] also by itself, when
-//!    nobody is looking: on quitting, at a start into the tray, or after a while in the tray with
-//!    nothing downloading (the window decides that, `AppModel::update_alone`).
+//! 2. The file of a newer version for this system (`bolttorrent-setup.exe`; a Mac: the packed app) is
+//!    downloaded into `<data>\updates` and kept only when its size and SHA-256 are the signed ones.
+//!    What can be done while BoltTorrent runs is done now: the new files are unpacked and checked.
+//! 3. The rest is done once BoltTorrent has quit, by `bolttorrent-setup --update` or, on a Mac, by the
+//!    program itself as a helper (`mac`): the new files take their place, everything goes back if a
+//!    step fails, and BoltTorrent is started again. That happens when the user presses the button;
+//!    with [`UpdateMode::Auto`] also by itself, when nobody is looking: on quitting, at the next
+//!    start before there is a window, or after a while in the tray with nothing downloading (the
+//!    window decides that, `AppModel::update_alone`).
 //! 4. The next start sees what became of it (`Memo::pending`) and says so.
 //!
-//! A copy that was not installed (the portable zip, a build from source) is never changed: it only
-//! hears of new versions.
+//! A copy that was not installed (the portable zip, a build from source; a Mac: one that runs from
+//! the disk image) is never changed: it only hears of new versions.
 
+#[cfg(target_os = "macos")]
+pub mod mac;
 pub mod manifest;
 pub mod news;
 pub mod pictures;
@@ -34,7 +38,7 @@ use sha2::{Digest as _, Sha256};
 use tokio::sync::{Notify, broadcast};
 
 use crate::{ServiceEvent, state::AppState, sys};
-use manifest::{MANIFEST_FILE, MANIFEST_MAX, Manifest, PUBLIC_KEYS, SETUP_FILE, Version};
+use manifest::{MANIFEST_FILE, MANIFEST_MAX, Manifest, PUBLIC_KEYS, Pack, System, Version};
 use news::News;
 pub use news::{Highlight, Picture, Section, VersionNews};
 use place::Place;
@@ -64,6 +68,8 @@ const PATIENCE: u64 = 10 * 60;
 /// How many times one version is installed without being asked: a version that cannot be installed
 /// here must not restart BoltTorrent for ever.
 const ALONE_TRIES: u32 = 2;
+/// `mac::code::REFUSED`: the system did not let the app be changed.
+const NOT_ALLOWED: i32 = 20;
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
 #[serde(rename_all = "lowercase")]
@@ -239,9 +245,15 @@ struct Pending {
 }
 
 /// How BoltTorrent is started again after an update.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Relaunch {
-    pub minimized: bool,
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Relaunch {
+    /// The user pressed the button and waits for the window, whatever «Start minimized» says.
+    #[default]
+    Shown,
+    /// It was out of sight and stays there.
+    Hidden,
+    /// It was being started and had shown nothing yet: as if nothing had happened.
+    Plain,
 }
 
 /// Where updates come from, and what they are measured against.
@@ -249,6 +261,9 @@ struct Source {
     base: String,
     keys: Vec<String>,
     current: String,
+    /// Whose file is taken, and for which version of the system.
+    system: System,
+    os: (u32, u32),
     /// A local server stands in for GitHub.
     local: bool,
 }
@@ -264,6 +279,11 @@ impl Source {
             base: local.unwrap_or_else(|| REPOSITORY.to_owned()),
             keys: PUBLIC_KEYS.iter().map(|k| (*k).to_owned()).collect(),
             current: VERSION.to_owned(),
+            system: System::here(),
+            #[cfg(target_os = "macos")]
+            os: mac::system(),
+            #[cfg(not(target_os = "macos"))]
+            os: (0, 0),
         }
     }
 
@@ -276,8 +296,13 @@ impl Source {
         format!("{}/raw/v{v}/docs/media/releases/{v}/{}", self.base, p.file, v = p.version)
     }
 
-    fn setup_url(&self, version: &str) -> String {
-        format!("{}/releases/download/v{version}/{SETUP_FILE}", self.base)
+    fn pack_url(&self, version: &str, pack: &Pack) -> String {
+        format!("{}/releases/download/v{version}/{}", self.base, pack.file)
+    }
+
+    /// The file of `m` for this computer. None: it brings nothing new here.
+    fn pack(&self, m: &Manifest) -> Option<Pack> {
+        m.pack(self.system, self.os)
     }
 }
 
@@ -302,6 +327,8 @@ pub struct Updates {
     stopped: Notify,
     /// Quitting must not start the installer (`Services::hold_update`).
     held: AtomicBool,
+    /// This BoltTorrent is a check off screen.
+    unseen: AtomicBool,
 }
 
 impl Updates {
@@ -370,6 +397,7 @@ impl Updates {
             stop: AtomicBool::new(false),
             stopped: Notify::new(),
             held: AtomicBool::new(false),
+            unseen: AtomicBool::new(false),
             src,
         }
     }
@@ -408,7 +436,7 @@ impl Updates {
     }
 
     fn installed(&self) -> bool {
-        matches!(self.place, Place::Installed { .. })
+        self.place.shown() == UpdatePlace::Installed
     }
 
     // ---- what is there after a start ---------------------------------------------------------
@@ -437,7 +465,10 @@ impl Updates {
                     p.to
                 );
                 self.remember(|m| m.pending = None);
-                fault = Some(UpdateFault::Install(code));
+                fault = Some(match code {
+                    Some(NOT_ALLOWED) => UpdateFault::NotAllowed,
+                    code => UpdateFault::Install(code),
+                });
             }
             // Else its installer may still be at work; the next start looks again.
         }
@@ -469,8 +500,44 @@ impl Updates {
         code
     }
 
-    fn setup_path(&self, version: &str) -> PathBuf {
-        self.dir.join(format!("bolttorrent-setup-{version}.exe"))
+    /// Where the file of `version` is kept.
+    fn pack_path(&self, version: &str) -> PathBuf {
+        self.dir.join(match self.src.system {
+            System::MacArm | System::MacIntel => format!("bolttorrent-update-{version}.tar.xz"),
+            _ => format!("bolttorrent-setup-{version}.exe"),
+        })
+    }
+
+    /// Does with a file that has just come and is the signed one what can be done before BoltTorrent
+    /// quits.
+    async fn make_ready(&self, _m: &Manifest) -> Result<(), UpdateFault> {
+        #[cfg(target_os = "macos")]
+        if let Place::Bundle { app } = &self.place {
+            let (pack, ready) = (self.pack_path(&_m.version), mac::ready_path(&self.dir, app));
+            let (app, version) = (app.clone(), _m.version.clone());
+            let file = pack.clone();
+            let made = tokio::task::spawn_blocking(move || mac::make_ready(&pack, &ready, &app, &version));
+            made.await.unwrap_or_else(|e| Err(UpdateFault::Disk(e.to_string())))?;
+            // The app itself is here now.
+            let _ = std::fs::remove_file(file);
+        }
+        Ok(())
+    }
+
+    /// What `install` is about to use is there, whole and the one that was signed.
+    async fn is_ready(&self, m: &Manifest) -> bool {
+        #[cfg(target_os = "macos")]
+        if let Place::Bundle { app } = &self.place {
+            let ready = mac::ready_path(&self.dir, app);
+            let (app, version) = (app.clone(), m.version.clone());
+            return tokio::task::spawn_blocking(move || mac::is_ready(&ready, &app, &version))
+                .await
+                .unwrap_or(false);
+        }
+        match self.src.pack(m) {
+            Some(pack) => fits(self.pack_path(&m.version), &pack).await,
+            None => false,
+        }
     }
 
     /// A version downloaded earlier: its signed file and an installer that still fits it. What
@@ -482,7 +549,7 @@ impl Updates {
             .ok()
             .filter(|m| m.number().is_some_and(|v| v > self.current()));
         if let Some(m) = m
-            && fits(self.setup_path(&m.version), &m).await
+            && self.is_ready(&m).await
         {
             return Some((m, raw));
         }
@@ -493,7 +560,7 @@ impl Updates {
     fn take_found(&self, found: Option<(Manifest, Vec<u8>)>) {
         let shown = found.as_ref().map(|(m, _)| FoundUpdate {
             version: m.version.clone(),
-            size: m.setup.size,
+            size: self.src.pack(m).map_or(0, |p| p.size),
             news: Arc::new(m.news_after(self.current())),
         });
         let alone = found
@@ -517,11 +584,19 @@ impl Updates {
     fn clear_files(&self) {
         for f in std::fs::read_dir(&self.dir).into_iter().flatten().flatten() {
             let name = f.file_name().to_string_lossy().into_owned();
-            if name == MANIFEST_FILE || name.starts_with("bolttorrent-setup-") {
+            if name == MANIFEST_FILE
+                || name.starts_with("bolttorrent-setup-")
+                || name.starts_with("bolttorrent-update-")
+            {
                 // The installer that has just started this run may still hold its file: the next
                 // look takes it.
                 let _ = std::fs::remove_file(f.path());
             }
+        }
+        // On a Mac after an update this is the version before it: the new one runs, so it may go.
+        #[cfg(target_os = "macos")]
+        if let Place::Bundle { app } = &self.place {
+            mac::clear(&mac::ready_path(&self.dir, app));
         }
     }
 
@@ -557,7 +632,11 @@ impl Updates {
                     memo.checked_unix = Some(now);
                     memo.newest = Some(m.version.clone());
                 });
-                let newer = m.number().is_some_and(|v| v > self.current());
+                let mut newer = m.number().is_some_and(|v| v > self.current());
+                if newer && self.src.pack(&m).is_none() {
+                    tracing::info!("BoltTorrent {} is out, but not for this system", m.version);
+                    newer = false;
+                }
                 let phase = if !newer {
                     self.take_found(None);
                     self.clear_files();
@@ -567,7 +646,9 @@ impl Updates {
                         .found
                         .lock()
                         .as_ref()
-                        .is_some_and(|(old, _)| old.version == m.version && old.setup == m.setup);
+                        .is_some_and(|(old, _)| {
+                            old.version == m.version && self.src.pack(old) == self.src.pack(&m)
+                        });
                     tracing::info!("BoltTorrent {} is out", m.version);
                     self.take_found(Some((m, raw)));
                     if same && was == UpdatePhase::Ready {
@@ -632,12 +713,15 @@ impl Updates {
             return true;
         }
         self.stop.store(false, Ordering::SeqCst);
-        let total = m.setup.size;
+        let Some(pack) = self.src.pack(&m) else {
+            return true;
+        };
+        let total = pack.size;
         self.set(|v| {
             v.phase = UpdatePhase::Downloading { done: 0, total };
             v.fault = None;
         });
-        let got = self.fetch_setup(&m, &raw).await;
+        let got = self.fetch_pack(&m, &pack, &raw).await;
         let (phase, fault) = match got {
             Ok(true) => {
                 tracing::info!("BoltTorrent {} is downloaded and checked", m.version);
@@ -659,23 +743,20 @@ impl Updates {
     }
 
     /// Ok(false): stopped by the user.
-    async fn fetch_setup(&self, m: &Manifest, raw: &[u8]) -> Result<bool, UpdateFault> {
+    async fn fetch_pack(&self, m: &Manifest, pack: &Pack, raw: &[u8]) -> Result<bool, UpdateFault> {
         use std::io::Write as _;
 
-        let disk = |e: std::io::Error| match e.raw_os_error() {
-            Some(112 | 39) => UpdateFault::NoSpace,
-            _ => UpdateFault::Disk(e.to_string()),
-        };
+        let disk = |e: std::io::Error| disk_fault(&e);
         self.clear_files();
         std::fs::create_dir_all(&self.dir).map_err(disk)?;
-        let total = m.setup.size;
+        let total = pack.size;
         // The installer unpacks about twice its size beside this file.
         if sys::free_space(&self.dir).is_some_and(|free| free < total * 4) {
             return Err(UpdateFault::NoSpace);
         }
-        let mut resp = self.get(&self.src.setup_url(&m.version)).await?;
-        let target = self.setup_path(&m.version);
-        let part = target.with_extension("exe.part");
+        let mut resp = self.get(&self.src.pack_url(&m.version, pack)).await?;
+        let target = self.pack_path(&m.version);
+        let part = target.with_added_extension("part");
         let mut file = std::fs::File::create(&part).map_err(disk)?;
         let (mut hash, mut done) = (Sha256::new(), 0u64);
         let mut told = Instant::now();
@@ -691,7 +772,7 @@ impl Updates {
             match chunk {
                 Err(e) => break Err(offline(e)),
                 Ok(None) if done != total => break wrong("the installer came cut short"),
-                Ok(None) if hex::encode(hash.finalize_reset()) != m.setup.sha256 => {
+                Ok(None) if hex::encode(hash.finalize_reset()) != pack.sha256 => {
                     break wrong("the installer's checksum does not match");
                 }
                 Ok(None) => break Ok(true),
@@ -711,14 +792,12 @@ impl Updates {
                 }
             }
         };
-        let result = match result {
+        let mut result = match result {
             Ok(true) => file
                 .sync_all()
                 .and_then(|()| {
                     drop(file);
-                    std::fs::rename(&part, &target)?;
-                    // Last: a signed file in the folder means a whole installer beside it.
-                    write_whole(&self.dir.join(MANIFEST_FILE), raw)
+                    std::fs::rename(&part, &target)
                 })
                 .map(|()| true)
                 .map_err(disk),
@@ -727,7 +806,16 @@ impl Updates {
                 other
             }
         };
-        if !matches!(result, Ok(true)) {
+        if let Ok(true) = result {
+            result = self.make_ready(m).await.and_then(|()| {
+                // Last: a signed file in the folder means that everything beside it is whole.
+                write_whole(&self.dir.join(MANIFEST_FILE), raw).map_err(disk)?;
+                Ok(true)
+            });
+            if result.is_err() {
+                self.clear_files();
+            }
+        } else {
             let _ = std::fs::remove_file(&part);
         }
         result
@@ -747,12 +835,11 @@ impl Updates {
         let Some((m, _)) = self.found.lock().clone() else {
             return Err(UpdateFault::Untrusted("nothing is downloaded".into()));
         };
-        let Place::Installed { sandbox } = &self.place else {
+        if !self.installed() {
             return Err(UpdateFault::Install(None));
-        };
-        let setup = self.setup_path(&m.version);
+        }
         // Looked at once more: it may have lain there for days.
-        if self.phase() != UpdatePhase::Ready || !fits(setup.clone(), &m).await {
+        if self.phase() != UpdatePhase::Ready || !self.is_ready(&m).await {
             self.clear_files();
             let fault = UpdateFault::Untrusted("the downloaded installer has changed".into());
             self.set(|v| {
@@ -772,13 +859,8 @@ impl Updates {
                 at_unix: unix_now(),
             });
         });
-        let args = setup_args(
-            &result,
-            again.map(|r| launch_args(r, &self.config)),
-            sandbox.as_deref(),
-        );
         tracing::info!("Installing BoltTorrent {}", m.version);
-        if let Err(e) = place::start(&setup, &args) {
+        if let Err(e) = self.start_installing(&m, &result, again) {
             self.remember(|memo| memo.pending = None);
             let fault = UpdateFault::Disk(e.to_string());
             self.set(|v| v.fault = Some(fault.clone()));
@@ -791,9 +873,91 @@ impl Updates {
         Ok(())
     }
 
+    fn launch_args(&self, r: &Relaunch) -> Vec<String> {
+        let mut args = launch_args(r, &self.config);
+        if self.unseen.load(Ordering::SeqCst) {
+            // A check: the new one keeps off the screen as well.
+            args.push("--offscreen".into());
+        }
+        args
+    }
+
+    /// A Mac: what a check gives on to the next BoltTorrent.
+    #[cfg(target_os = "macos")]
+    fn launch_env(&self) -> Vec<String> {
+        let base = self.src.local.then(|| format!("{BASE_VAR}={}", self.src.base));
+        base.into_iter().collect()
+    }
+
+    /// Starts what waits for this process to end and then puts the new version in.
+    fn start_installing(
+        &self,
+        m: &Manifest,
+        result: &Path,
+        again: Option<&Relaunch>,
+    ) -> std::io::Result<()> {
+        let args = again.map(|r| self.launch_args(r));
+        match &self.place {
+            Place::Installed { sandbox } => place::start(
+                &self.pack_path(&m.version),
+                &setup_args(result, args.map(|a| command_line(&a)), sandbox.as_deref()),
+            ),
+            #[cfg(target_os = "macos")]
+            Place::Bundle { app } => {
+                let own = mac::Bundle::read(app).map_err(std::io::Error::other)?;
+                let job = mac::Job {
+                    wait: std::process::id() as i32,
+                    swap: Some(mac::Swap {
+                        ready: mac::ready_path(&self.dir, app),
+                        app: app.clone(),
+                        id: own.id,
+                        from: self.src.current.clone(),
+                        to: m.version.clone(),
+                    }),
+                    open: args.map(|args| mac::Open {
+                        app: app.clone(),
+                        args,
+                        hidden: again == Some(&Relaunch::Hidden),
+                        env: self.launch_env(),
+                    }),
+                    eject: None,
+                    result: result.to_owned(),
+                };
+                mac::start(&own.exe, &self.dir.join("job.json"), &job)
+            }
+            _ => Err(std::io::Error::other("this copy is not updated by itself")),
+        }
+    }
+
     /// Quitting leaves a downloaded version alone from now on.
     pub fn hold(&self) {
         self.held.store(true, Ordering::SeqCst);
+    }
+
+    /// See `Services::move_to_applications`.
+    async fn move_to_applications(&self) -> Result<(), UpdateFault> {
+        let _job = self.job.lock().await;
+        #[cfg(target_os = "macos")]
+        if let Place::Passing { app, from, can_move: true } = &self.place {
+            let (app, from, dir) = (app.clone(), from.clone(), self.dir.clone());
+            let (args, env) = (self.launch_args(&Relaunch::Shown), self.launch_env());
+            let moved = tokio::task::spawn_blocking(move || {
+                mac::move_to_applications(&app, &from, &dir, args, env)
+            });
+            return match moved.await {
+                Ok(Ok(())) => {
+                    // What was found while it ran from there is looked for again by the new one.
+                    self.held.store(true, Ordering::SeqCst);
+                    Ok(())
+                }
+                Ok(Err(e)) => {
+                    tracing::warn!("BoltTorrent could not move into Applications: {e:#}");
+                    Err(UpdateFault::Disk(format!("{e:#}")))
+                }
+                Err(e) => Err(UpdateFault::Disk(e.to_string())),
+            };
+        }
+        Err(UpdateFault::NotAllowed)
     }
 
     /// Whether a downloaded version may be installed now without asking.
@@ -829,20 +993,41 @@ fn setup_args(result: &Path, again: Option<String>, sandbox: Option<&Path>) -> V
 }
 
 /// How BoltTorrent is started again: as it was, with its own config file if it had one.
-fn launch_args(r: &Relaunch, config: &Path) -> String {
-    // `--shown`: the user pressed the button and waits for the window, whatever «Start
-    // minimized» says.
-    let mut args = vec![if r.minimized { "--minimized" } else { "--shown" }.to_owned()];
+fn launch_args(r: &Relaunch, config: &Path) -> Vec<String> {
+    let mut args: Vec<String> = match r {
+        Relaunch::Shown => vec!["--shown".into()],
+        Relaunch::Hidden => vec!["--minimized".into()],
+        Relaunch::Plain => Vec::new(),
+    };
     if config != bolttorrent_core::Config::default_dir().join("config.toml") {
         let full = std::path::absolute(config).unwrap_or_else(|_| config.to_owned());
-        args.push(format!("--config \"{}\"", full.display()));
+        args.push("--config".into());
+        args.push(full.display().to_string());
     }
-    args.join(" ")
+    args
+}
+
+/// Arguments as one line of Windows'. A path holds no quotes there.
+fn command_line(args: &[String]) -> String {
+    let quoted = |a: &String| {
+        let plain = a.starts_with("--") && !a.contains(' ');
+        if plain { a.clone() } else { format!("\"{a}\"") }
+    };
+    args.iter().map(quoted).collect::<Vec<_>>().join(" ")
+}
+
+/// A full disk, as Windows and as a Mac say it, or another trouble with files.
+fn disk_fault(e: &std::io::Error) -> UpdateFault {
+    let full: &[i32] = if cfg!(windows) { &[112, 39] } else { &[28, 69] };
+    match e.raw_os_error() {
+        Some(n) if full.contains(&n) => UpdateFault::NoSpace,
+        _ => UpdateFault::Disk(e.to_string()),
+    }
 }
 
 /// The file is there, whole and the one that was signed.
-async fn fits(file: PathBuf, m: &Manifest) -> bool {
-    let want = m.setup.clone();
+async fn fits(file: PathBuf, want: &Pack) -> bool {
+    let want = want.clone();
     tokio::task::spawn_blocking(move || {
         let f = std::fs::File::open(file)?;
         if f.metadata()?.len() != want.size {
@@ -935,6 +1120,7 @@ fn tell(state: &AppState) {
 /// The background job: what an earlier update came to, then a look twice a day.
 pub(crate) fn start(state: &Arc<AppState>) {
     // Checks off screen never go online, unless a local server stands in for GitHub.
+    state.updates.unseen.store(state.background && cfg!(target_os = "macos"), Ordering::SeqCst);
     if state.background && !state.updates.src.local {
         return;
     }
@@ -998,7 +1184,7 @@ impl crate::Services {
         if self.state.engine.moves_running() {
             return Err(UpdateFault::Moving);
         }
-        Err(UpdateFault::NotAllowed)
+        self.state.updates.move_to_applications().await
     }
 
     /// A restart would cut something off: a player is being sent a file, or files are on their way
@@ -1033,20 +1219,25 @@ impl crate::Services {
     }
 }
 
-/// A start into the tray with a downloaded version waiting: installs it before anything is opened.
-/// True: the installer is running and starts BoltTorrent again, this one must end.
-pub async fn install_at_start(data_dir: &Path, config: &Path) -> bool {
+/// A start with a downloaded version waiting: installs it before anything is opened. Quitting does it
+/// as a rule; who switches the computer off never quits.
+/// True: the installer is running and starts BoltTorrent again (`again`), this one must end.
+pub async fn install_at_start(data_dir: &Path, config: &Path, again: Relaunch, offscreen: bool) -> bool {
     if crate::state::saved_update_mode(data_dir) != UpdateMode::Auto {
         return false;
     }
     // Installs what is there already: no request.
     let u = Updates::load(data_dir, config, broadcast::channel(8).0, Default::default());
+    if offscreen && !u.src.local {
+        return false;
+    }
+    u.unseen.store(offscreen && cfg!(target_os = "macos"), Ordering::SeqCst);
     if !u.installed() || u.memo.lock().pending.is_some() {
         return false;
     }
     u.settle().await;
     u.may_install_alone(UpdateMode::Auto)
-        && u.install(Some(&Relaunch { minimized: true })).await.is_ok()
+        && u.install(Some(&again)).await.is_ok()
 }
 
 #[cfg(test)]
