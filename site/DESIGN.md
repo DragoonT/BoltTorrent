@@ -111,8 +111,8 @@ What a motion says is the same on every page. `src/styles/motion.css` holds what
 - **Another sheet.** It comes in from the side on which it lies in the head, and the marker of the head runs to it. A link that is pointed at is drawn ahead, so nothing is waited for.
   Read whatever the visitor may have changed meanwhile (day or night, the marks) once more on `prerenderingchange`: `late` in `core.ts`.
 
-The openings: the cover is taken apart, the rails of the swarm run in, the piles of the releases grow. The first picture is in the page before the scripts come, in its place and
-size; an opening starts from what stands there. Motion that a script starts must hold when it is pressed ten times in a second.
+The openings: the cover is taken apart, the rails of the swarm run in, the piles of the releases grow. Before the scripts come a picture is
+whole (the cover, the VPN sheet) or its place is empty and of the right size; never a half of it. An opening starts from what stands there. Motion that a script starts must hold when it is pressed ten times in a second.
 
 ## Words
 
