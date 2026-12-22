@@ -104,7 +104,7 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
   What to show at start (the demo address options of the React window):
   --mode air|intake          the tab
   --open <what>              details | gate | settings | logs | rss | search | create |
-                             addpeers | remove | palette | mini | stats | look |
+                             addpeers | remove | palette | keys | mini | stats | look |
                              stats-window | details-window | links | edit | limits | events |
                              achievements | sessionstats | plugins | fixes | health |
                              updates | remote | exportsettings | importsettings
@@ -250,7 +250,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                 )
             }
             "--open" => {
-                const OPEN: [&str; 34] = [
+                const OPEN: [&str; 35] = [
                     // The question of "Use existing folder…" (issue #14), as for the torrent
                     // picked and a folder under D:\Video.
                     "usefolder",
@@ -278,6 +278,8 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                     "importsettings",
                     "remove",
                     "palette",
+                    // The shortcuts that work now (F1).
+                    "keys",
                     "mini",
                     "stats",
                     "look",

@@ -209,14 +209,16 @@ impl SettingsView {
     }
 }
 
-/// «Клавиши» (Shortcuts): the window's real key bindings (`app.rs`, `views/list`,
-/// `views/classic`), one group per area, each row what the keys do and their keycaps.
-pub(super) fn keys(p: &Palette) -> Div {
-    type Line = (&'static str, &'static str);
-    let groups: [(&str, &[Line]); 6] = [
+/// A shortcut as it is written, and what it does.
+pub type KeyLine = (&'static str, &'static str);
+
+/// The window's real key bindings (`app.rs`, `views/list`, `views/classic`), one group per area:
+/// the page «Клавиши», and the card of those that work now (`views::keys_card`).
+pub fn key_groups() -> Vec<(&'static str, Vec<KeyLine>)> {
+    vec![
         (
             L("Windows and search", "Окна и поиск"),
-            &[
+            vec![
                 ("Ctrl+P", L("Command palette", "Палитра команд")),
                 ("Ctrl+1 / 2 / 3", L("Tabs of the window, in their order", "Вкладки окна по порядку")),
                 ("Ctrl+F", L("Filter the list", "Фильтр по списку")),
@@ -227,12 +229,13 @@ pub(super) fn keys(p: &Palette) -> Div {
                 ("Ctrl+,", L("Settings", "Настройки")),
                 ("Ctrl+Shift+M", L("Mini window", "Мини-окно")),
                 ("Ctrl+Alt+L", L("Lock the window", "Заблокировать окно")),
+                ("F1 / ?", L("The shortcuts that work here", "Клавиши, которые работают здесь")),
                 ("Esc", L("Close a panel or a dialog", "Закрыть панель или окно")),
             ],
         ),
         (
             L("Adding", "Добавление"),
-            &[
+            vec![
                 ("Ctrl+O / Ctrl+N", L("Add a .torrent file", "Добавить файл .torrent")),
                 ("Ctrl+V", L("Paste a magnet or http link", "Вставить magnet- или http-ссылку")),
                 ("Ctrl+Shift+O", L("Add several links", "Добавить несколько ссылок")),
@@ -241,7 +244,7 @@ pub(super) fn keys(p: &Palette) -> Div {
         ),
         (
             L("The list", "Список"),
-            &[
+            vec![
                 ("↑ / ↓", L("Previous, next torrent", "Предыдущая, следующая раздача")),
                 ("Home / End", L("First, last torrent", "Первая, последняя раздача")),
                 ("Enter", L("Open the details", "Открыть подробности")),
@@ -253,9 +256,10 @@ pub(super) fn keys(p: &Palette) -> Div {
         ),
         (
             L("Torrents", "Раздачи"),
-            &[
+            vec![
                 (L("Space", "Пробел"), L("Pause or resume", "Пауза или продолжить")),
                 ("Del", L("Remove", "Убрать")),
+                ("Ctrl+Z", L("Bring back what was just removed", "Вернуть только что убранное")),
                 ("Alt+Enter", L("Category, tags, limits", "Категория, метки, пределы")),
                 ("F2", L("Rename the torrent, or the file in focus", "Переименовать раздачу или файл в фокусе")),
                 ("Ctrl+Shift+F", L("Force start, out of the queue", "Запустить вне очереди")),
@@ -271,14 +275,14 @@ pub(super) fn keys(p: &Palette) -> Div {
         ),
         (
             L("Download queue", "Очередь загрузок"),
-            &[
+            vec![
                 ("Alt+↑ / Alt+↓", L("Up, down the queue", "Выше, ниже в очереди")),
                 ("Alt+Home / Alt+End", L("To the top, to the bottom", "В начало, в конец очереди")),
             ],
         ),
         (
             L("View and speed chart", "Вид и график скорости"),
-            &[
+            vec![
                 ("Ctrl+H", L("Fold or unfold the speed chart", "Свернуть или развернуть график")),
                 ("Ctrl+Shift+Q", L("Quiet upload mode", "Тихий режим отдачи")),
                 ("Ctrl+Shift+T", L("Next theme: system, dark, light", "Следующая тема: системная, тёмная, светлая")),
@@ -288,7 +292,12 @@ pub(super) fn keys(p: &Palette) -> Div {
                 ("Shift+← / Shift+→", L("Chart: select a stretch of time", "График: выделить отрезок времени")),
             ],
         ),
-    ];
+    ]
+}
+
+/// «Клавиши» (Shortcuts): each row what the keys do and their keycaps.
+pub(super) fn keys(p: &Palette) -> Div {
+    let groups = key_groups();
     // The keys' groups need no «что здесь» line: each row says what its keys do.
     let icons = ["app-window", "square-plus", "list", "play", "list-ordered", "chart-line"];
     let mut out = div().flex().flex_col();

@@ -152,6 +152,8 @@ enum PaletteAction {
     BringBack,
     /// The search for torrents with these words.
     SearchFor(String),
+    /// The shortcuts that work now (F1).
+    Keys,
 }
 
 impl PaletteAction {
@@ -209,6 +211,13 @@ fn more_actions(after: AfterDone, air: bool) -> Vec<Command<PaletteAction>> {
             "vpn seed air adapter kill switch settings раздача эфир адаптер впн настройки",
             None,
             PaletteAction::AirSetting,
+        ),
+        (
+            "keyboard",
+            L("Shortcuts that work here", "Клавиши, которые работают здесь").to_owned(),
+            "keys keyboard shortcuts hotkeys help клавиатура клавиши сочетания горячие справка",
+            Some("F1"),
+            PaletteAction::Keys,
         ),
         (
             "package",
@@ -678,6 +687,7 @@ impl PaletteView {
                 m.bring_last_back(cx);
             }
             PaletteAction::SearchFor(words) => m.search_for(words, cx),
+            PaletteAction::Keys => m.open_keys(true, cx),
             PaletteAction::AddLinks => m.open_links(Some(String::new()), cx),
             PaletteAction::Events => m.open_events(cx),
             PaletteAction::Health => m.open_health(true, cx),
@@ -1495,7 +1505,7 @@ impl PaletteView {
                 },
             ));
         }
-        for s in settings::found::find_pages(self.query.trim()) {
+        for s in settings::find_pages(self.query.trim()) {
             // A page whose rows are listed is reached through them.
             let named = score(s.label()) > 60;
             if named || !self.found.iter().any(|f| f.section == s) {

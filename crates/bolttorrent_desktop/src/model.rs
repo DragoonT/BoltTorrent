@@ -595,6 +595,8 @@ pub struct AppModel {
     pub settings_open: bool,
     pub settings_section: SettingsSection,
     pub palette_open: bool,
+    /// The card with the shortcuts that work now (`views::keys_card`).
+    pub keys_open: bool,
     pub removing: Option<Vec<String>>,
     /// That question opens with «Удалить и файлы» ticked (Shift+Del in Classic).
     pub remove_ticked: bool,
@@ -802,6 +804,7 @@ impl AppModel {
             settings_open: false,
             settings_section: SettingsSection::General,
             palette_open: false,
+            keys_open: false,
             removing: None,
             remove_ticked: false,
             picked: Vec::new(),
@@ -2493,6 +2496,15 @@ impl AppModel {
         }
     }
 
+    /// F1, «?»: the shortcuts that work now. Not over the lock or the first choice of the look.
+    pub fn open_keys(&mut self, open: bool, cx: &mut Context<Self>) {
+        let open = open && !self.win.locked && !self.picking_look;
+        if self.keys_open != open {
+            self.keys_open = open;
+            cx.notify();
+        }
+    }
+
     pub fn toggle_palette(&mut self, cx: &mut Context<Self>) {
         self.palette_open = !self.palette_open;
         cx.notify();
@@ -2521,6 +2533,15 @@ impl AppModel {
     }
 
     fn dialog_open(&self) -> bool {
+        self.keys_open || self.dialog_under_keys()
+    }
+
+    /// A dialog, or the page of a remote server, has the keys under the card that tells of them.
+    pub fn modal_open_under_keys(&self) -> bool {
+        self.remote_open || self.dialog_under_keys()
+    }
+
+    fn dialog_under_keys(&self) -> bool {
         self.palette_open
             || self.picking_look
             || self.gate.is_some()
@@ -2547,6 +2568,7 @@ impl AppModel {
     pub fn close_all_dialogs(&mut self, cx: &mut Context<Self>) {
         self.fixes_open = false;
         self.palette_open = false;
+        self.keys_open = false;
         self.gate = None;
         self.settings_open = false;
         self.removing = None;
@@ -3785,6 +3807,7 @@ impl AppModel {
                 self.logs_open = true;
                 self.logs_events = true;
             }
+            Some("keys") => self.keys_open = true,
             Some("palette") => self.palette_open = true,
             Some("lock") => self.win.locked = true,
             Some("confirm") => {

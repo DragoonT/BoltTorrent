@@ -20,6 +20,9 @@ items into the signed update file. -->
 - The search in Settings and Ctrl+P understand what you want, not only what a setting is called: “at night”, “don't seed”,
   “bigger text”, “port closed”. The best match comes first, several words may stand in any order, one wrong letter is
   forgiven, and a word typed in the other keyboard layout is still found. You can change a setting right in the results.
+- F1, or ? outside a text box, shows the keyboard shortcuts that work here and now: for the selected
+  torrent, the list and the window, on one screen. Any key closes it, and a shortcut you have just read
+  works at once.
 
 ### Easier
 

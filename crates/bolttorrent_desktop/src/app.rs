@@ -112,6 +112,8 @@ actions!(
         CloseTop,
         /// Ctrl+V with a magnet or http(s) link (or a .torrent path) outside a text box
         PasteLink,
+        /// F1
+        ShowKeys,
         /// Ctrl+Z outside a text box: the torrents just removed come back
         BringBack,
         /// Ctrl+Shift+L, demo only: drop or bring back the adapter
@@ -153,6 +155,7 @@ pub fn bind_keys(cx: &mut App) {
         keys::bind("ctrl-shift-m", ToggleMini, None),
         keys::bind("escape", CloseTop, w),
         keys::bind("ctrl-v", PasteLink, w),
+        keys::bind("f1", ShowKeys, w),
         keys::bind("ctrl-z", BringBack, w),
         keys::bind("ctrl-shift-l", ToggleAdapter, w),
     ]);
@@ -196,6 +199,7 @@ pub struct AppView {
     remote: Entity<crate::views::remote::RemoteScreen>,
     plugins: Entity<PluginsDialog>,
     palette: Entity<PaletteView>,
+    keys: Entity<crate::views::keys_card::KeysCard>,
     achievements: Entity<AchievementsView>,
     toasts: Entity<ToastsView>,
     classic: Entity<ClassicView>,
@@ -304,6 +308,7 @@ impl AppView {
             remote: cx.new(|cx| crate::views::remote::RemoteScreen::new(m.clone(), cx)),
             plugins: cx.new(|cx| PluginsDialog::new(m.clone(), cx)),
             palette: cx.new(|cx| PaletteView::new(m.clone(), cx).with_settings(settings, cx)),
+            keys: cx.new(|cx| crate::views::keys_card::KeysCard::new(m.clone(), window, cx)),
             achievements: cx.new(|cx| AchievementsView::new(m.clone(), cx)),
             toasts: cx.new(|cx| ToastsView::new(m.clone(), cx)),
             classic: cx.new(|cx| ClassicView::new(m.clone(), d, s, cx)),
@@ -948,6 +953,15 @@ impl Render for AppView {
                 this.model.update(cx, |m, cx| m.escape(cx));
             }))
             .on_action(cx.listener(|this, _: &PasteLink, _, cx| this.paste(cx)))
+            .on_action(cx.listener(|this, _: &ShowKeys, _, cx| {
+                this.model.update(cx, |m, cx| m.open_keys(true, cx));
+            }))
+            // «?» is another key in every layout: the sign counts, not where it is.
+            .on_key_down(cx.listener(|this, e: &gpui_kit::KeyDownEvent, window, cx| {
+                if e.keystroke.key_char.as_deref() == Some("?") && !typing(window) {
+                    this.model.update(cx, |m, cx| m.open_keys(true, cx));
+                }
+            }))
             .on_action(cx.listener(|this, _: &BringBack, window, cx| this.bring_back(window, cx)))
             // A Mac's menu «Правка → Отменить» takes ⌘Z first and says it so.
             .on_action(cx.listener(|this, _: &Undo, window, cx| this.bring_back(window, cx)))
@@ -1000,6 +1014,7 @@ impl Render for AppView {
             .child(self.gate.clone())
             .child(self.achievements.clone())
             .child(self.palette.clone())
+            .child(self.keys.clone())
             .child(self.confirm.clone())
             .child(self.toasts.clone())
             .child(self.picker.clone())

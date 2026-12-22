@@ -481,3 +481,56 @@ fn the_palette_has_one_highlight(cx: &mut TestAppContext) {
     w.settle();
     assert_eq!(w.read(|m| m.prefs.palette_recent.clone()), ran);
 }
+
+/// F1 and «?» show the keys that work now; a plain key only closes the card, one with Ctrl also
+/// works; in a text box «?» is a sign.
+#[gpui_kit::test]
+fn the_keys_at_hand_open_and_close_with_a_key(cx: &mut TestAppContext) {
+    use crate::views::keys_card::{Line, groups};
+    for look in [Look::Tablo, Look::Classic] {
+        let mut w = open_with(cx, look, Scenario::Plain, Prefs::default(), StartOptions::default());
+        let list = |w: &mut Win| {
+            let model = w.model.clone();
+            w.cx.update(|_, cx| groups(model.read(cx), cx))
+        };
+        let open = |w: &mut Win| w.read(|m| m.keys_open);
+        w.keys("f1");
+        assert!(open(&mut w) && w.drawn("keys-card"));
+        // Down would take the selection along: it only closes.
+        let was = w.read(|m| m.selected_torrent().map(|t| t.info_hash.clone()));
+        w.keys("down");
+        assert!(!open(&mut w));
+        assert_eq!(w.read(|m| m.selected_torrent().map(|t| t.info_hash.clone())), was);
+        w.keys("shift-?");
+        assert!(open(&mut w), "«?» in any layout");
+        w.keys("ctrl-k");
+        assert!(!open(&mut w) && w.read(|m| m.search_open), "the one just read works");
+        w.keys("f1");
+        assert_eq!(list(&mut w).len(), 1, "a dialog has keys of its own");
+        w.keys("escape");
+        assert!(w.read(|m| m.search_open), "Esc closed the card alone");
+        w.keys("escape");
+        // Every line has its words, all of them in Settings' list.
+        let all: Vec<&str> =
+            crate::views::settings::key_groups().iter().flat_map(|(_, l)| l.iter().map(|(k, _)| *k)).collect();
+        let now = list(&mut w);
+        assert_eq!(now.len(), 4, "{look:?}");
+        for l in now.iter().flat_map(|(_, l)| l) {
+            assert!(!l.what.is_empty() && all.contains(&l.keys), "{look:?}: {}", l.keys);
+        }
+        let has = |of: &[(String, Vec<Line>)], k: &str| of.iter().any(|(_, l)| l.iter().any(|x| x.keys == k));
+        assert_eq!(has(&now, "Ctrl+H"), look == Look::Tablo);
+        assert_eq!(has(&now, "Ctrl+J"), look == Look::Classic);
+        assert!(!has(&now, "Ctrl+Z"), "nothing to bring back");
+        let hash = first_hash(&mut w);
+        w.update_model(|m, cx| crate::views::list::actions::remove_now(m, vec![hash], cx));
+        w.tick_until("the toast", |w| !w.toast_texts().is_empty());
+        assert!(has(&list(&mut w), "Ctrl+Z"));
+        // In the list's search box the sign is typed.
+        w.keys("ctrl-f");
+        w.type_text("what?");
+        assert!(!open(&mut w));
+        w.keys("f1");
+        assert!(open(&mut w));
+    }
+}
