@@ -575,6 +575,31 @@ async fn get(
     known: Option<&Version>,
     timeout: Duration,
 ) -> anyhow::Result<Option<(ParsedFeed, Version)>> {
+    let Some((text, version)) = get_text(http, url, query, known, timeout).await? else {
+        return Ok(None);
+    };
+    let feed = parse(&text).context("could not read the answer")?;
+    Ok(Some((feed, version)))
+}
+
+/// Downloads a text (at most 8 MiB).
+pub async fn fetch_text(
+    http: &reqwest::Client,
+    url: &str,
+    query: &[(&str, &str)],
+    timeout: Duration,
+) -> anyhow::Result<String> {
+    let got = get_text(http, url, query, None, timeout).await?;
+    Ok(got.context("the server sent no answer")?.0)
+}
+
+async fn get_text(
+    http: &reqwest::Client,
+    url: &str,
+    query: &[(&str, &str)],
+    known: Option<&Version>,
+    timeout: Duration,
+) -> anyhow::Result<Option<(String, Version)>> {
     use reqwest::{StatusCode, header};
     let mut url =
         reqwest::Url::parse(url.trim()).map_err(|_| anyhow!("the address is not valid"))?;
@@ -624,9 +649,7 @@ async fn get(
     if body.starts_with(&[0x1f, 0x8b]) {
         body = unpack(&body)?;
     }
-    let text = to_utf8(&body, content_type.as_deref());
-    let feed = parse(&text).context("could not read the answer")?;
-    Ok(Some((feed, version)))
+    Ok(Some((to_utf8(&body, content_type.as_deref()), version)))
 }
 
 fn unpack(packed: &[u8]) -> anyhow::Result<Vec<u8>> {

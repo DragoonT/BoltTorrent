@@ -134,6 +134,32 @@ fn hit(item: feed::ParsedItem, indexer: &str) -> Hit {
     }
 }
 
+/// Asks one indexer.
+pub(crate) async fn ask_one(
+    http: &reqwest::Client,
+    ix: &Indexer,
+    query: &str,
+    category: Option<&str>,
+    timeout: Duration,
+) -> anyhow::Result<Vec<Hit>> {
+    let mut params: Vec<(&str, &str)> = vec![("t", "search")];
+    if !ix.api_key.is_empty() {
+        params.push(("apikey", &ix.api_key));
+    }
+    let query = query.trim();
+    if !query.is_empty() {
+        params.push(("q", query));
+    }
+    if let Some(c) = category {
+        params.push(("cat", c));
+    }
+    let answer = feed::fetch(http, &ix.url, &params, timeout);
+    match tokio::time::timeout(timeout + Duration::from_secs(1), answer).await {
+        Ok(r) => Ok(r?.items.into_iter().map(|i| hit(i, &ix.name)).collect()),
+        Err(_) => bail!("the indexer did not answer in time"),
+    }
+}
+
 /// Asks every indexer given at once. Results come sorted by seeders, most first; an indexer
 /// that fails or is too slow gives an entry in `errors` and the others still count.
 pub async fn ask_all(
@@ -152,25 +178,7 @@ pub async fn ask_all(
             .filter(|c| !c.is_empty())
             .map(str::to_owned);
         set.spawn(async move {
-            let mut params: Vec<(&str, &str)> = vec![("t", "search")];
-            if !ix.api_key.is_empty() {
-                params.push(("apikey", &ix.api_key));
-            }
-            if !query.is_empty() {
-                params.push(("q", &query));
-            }
-            if let Some(c) = &category {
-                params.push(("cat", c));
-            }
-            let res = tokio::time::timeout(
-                timeout + Duration::from_secs(1),
-                feed::fetch(&http, &ix.url, &params, timeout),
-            )
-            .await;
-            let res = match res {
-                Ok(r) => r,
-                Err(_) => Err(anyhow::anyhow!("the indexer did not answer in time")),
-            };
+            let res = ask_one(&http, &ix, &query, category.as_deref(), timeout).await;
             (ix.name, res)
         });
     }
@@ -180,9 +188,7 @@ pub async fn ask_all(
             continue;
         };
         match res {
-            Ok(parsed) => found
-                .results
-                .extend(parsed.items.into_iter().map(|i| hit(i, &name))),
+            Ok(hits) => found.results.extend(hits),
             Err(e) => {
                 let error = format!("{e:#}");
                 tracing::warn!("Search: {name}: {error}");

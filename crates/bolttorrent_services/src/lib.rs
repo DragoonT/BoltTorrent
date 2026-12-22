@@ -10,6 +10,7 @@ mod commands;
 mod content;
 mod dpapi;
 mod feed;
+mod find;
 mod files;
 mod limits;
 mod logs;
@@ -63,6 +64,7 @@ pub use backup::{
     BackupService, BackupSource, BackupTake, FolderGap, FolderOf, OWN_WINDOW,
 };
 pub use commands::TorrentExport;
+pub use find::{ARCHIVE, archive_on};
 pub use logs::{LogLine, Logging};
 pub use notify::{APP_ID, ICON_PNG, check_program, program_warning, set_notification_localizer};
 pub use plugins::{
