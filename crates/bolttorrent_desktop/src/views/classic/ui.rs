@@ -38,9 +38,16 @@ pub fn probe(probes: Probes, key: &'static str) -> impl IntoElement {
     .size_full()
 }
 
-/// How wide `text` is in the body font at `size` px: whether a name fits its cell.
+/// How wide `text` is in the body font at `size` px, its figures as they come. For a text drawn
+/// with figures of one width (`theme::tnum`: a row of the table) it is [`figures_w`].
 pub fn text_w(window: &mut Window, text: &str, size: f32) -> f32 {
     text_w_in(window, text, size, FontWeight::NORMAL)
+}
+
+/// How wide `text` is where its figures are all of one width, as the rows of the table draw them:
+/// «11 ч 11 мин» is a good deal wider there than in the font's own figures.
+pub fn figures_w(window: &Window, text: &str, size: f32) -> f32 {
+    crate::views::tablo::figures_width(window, text, px(size), FontWeight::NORMAL)
 }
 
 /// [`text_w`] in another weight.

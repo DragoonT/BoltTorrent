@@ -243,6 +243,17 @@ fn coarse_duration(secs: u64) -> String {
     }
 }
 
+/// A time left in a cell `w` px wide, as the details pane says it; a column too narrow for both
+/// units keeps the larger one.
+pub(crate) fn eta_in(secs: u64, w: f32, window: &Window) -> String {
+    let full = crate::format::eta(secs);
+    if ui::figures_w(window, &full, theme::fs(12.5).as_f32()) <= w {
+        full
+    } else {
+        coarse_duration(secs)
+    }
+}
+
 /// What is still to come of a download (none said while its files wait for a check).
 pub(super) fn left(t: &Torrent) -> u64 {
     if t.finished || t.kind == Kind::Air || crate::present::share_unknown(t) {
@@ -640,7 +651,7 @@ fn name_cut(name: &str, room: f32, window: &mut Window) -> bool {
     if name.chars().count() as f32 * size * 0.25 < room {
         return false;
     }
-    ui::text_w(window, name, size) > room
+    ui::figures_w(window, name, size) > room
 }
 
 /// `.t-chip.t-air`: a torrent going out through TorrentVPN right now.
@@ -1439,7 +1450,7 @@ impl ClassicView {
                         let cut = if text == lk.word {
                             name_cut(&text, room, window)
                         } else {
-                            ui::text_w(window, &text, theme::fs(12.5).as_f32()) > room
+                            ui::figures_w(window, &text, theme::fs(12.5).as_f32()) > room
                         };
                         let shown = if cut { lk.word.to_owned() } else { text.clone() };
                         div()
@@ -1473,15 +1484,7 @@ impl ClassicView {
                 }
                 Col::Eta => match eta(t) {
                     Some(s) => {
-                        // As the details pane says it; a column too narrow for both units
-                        // keeps the larger one.
-                        let full = crate::format::eta(s);
-                        let size = theme::fs(12.5).as_f32();
-                        if ui::text_w(window, &full, size) <= w {
-                            div().child(full).into_any_element()
-                        } else {
-                            div().child(coarse_duration(s)).into_any_element()
-                        }
+                        div().min_w_0().truncate().child(eta_in(s, w, window)).into_any_element()
                     }
                     None => muted(no_eta(t).into()).into_any_element(),
                 },
@@ -1629,7 +1632,7 @@ impl ClassicView {
         };
         let size = theme::fs(12.5).as_f32();
         let widest = |after: &str, window: &mut Window| {
-            let one = |u: &&str| ui::text_w(window, &format!("{u}{after}"), size);
+            let one = |u: &&str| ui::figures_w(window, &format!("{u}{after}"), size);
             units.iter().map(one).fold(0., f32::max).ceil() + UNIT_GAP
         };
         (widest("", window), widest(L("/s", "/с"), window))
@@ -1925,7 +1928,7 @@ impl ClassicView {
         self.status_need = match self.tally(f.scope, &p, cx) {
             Some(t) => {
                 let size = theme::fs(12.5).as_f32();
-                let words = t.words.iter().map(|w| ui::text_w(window, w, size));
+                let words = t.words.iter().map(|w| ui::figures_w(window, w, size));
                 ((words.fold(0., f32::max) + 16. + 6. + 2.) / s).ceil()
             }
             None => 0.,

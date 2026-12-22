@@ -213,7 +213,7 @@ impl ClassicView {
         let (w, tight) = match startup {
             Some(st) => {
                 let words = theme::fs(11.5).as_f32();
-                let words = super::ui::text_w(window, &crate::present::startup_text(st), words);
+                let words = super::ui::figures_w(window, &crate::present::startup_text(st), words);
                 let bar = if st.step == StartupStep::Opening { 0. } else { START_BAR };
                 let w = w - (words + bar - CONN_ROOM).max(0.) / super::ui::text_scale();
                 (w, w < NO_WORDS)
