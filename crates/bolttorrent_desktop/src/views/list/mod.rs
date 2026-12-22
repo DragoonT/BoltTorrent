@@ -6,6 +6,7 @@
 //! `UiEvent::FocusSearch` from the model and focuses the search box.
 
 pub(crate) mod actions;
+mod bar;
 mod columns;
 pub(crate) mod dht_search;
 pub(crate) mod find;
@@ -22,21 +23,20 @@ use std::{
     cell::RefCell,
     collections::{HashMap, HashSet},
     rc::Rc,
-    sync::Arc,
-    time::{Duration, UNIX_EPOCH},
+    time::UNIX_EPOCH,
 };
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
-    AnyElement, App, AppContext as _, AsyncApp, Bounds, ClickEvent, Context, Div, Entity,
+    AnyElement, App, AppContext as _, Bounds, ClickEvent, Context, Div, Entity,
     FocusHandle, Focusable as _, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
     MouseDownEvent, ParentElement as _, Pixels, Point, Render, ScrollHandle, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Task, TextRun, WeakEntity, Window,
+    StatefulInteractiveElement as _, Styled as _, Subscription, TextRun, Window,
     actions, anchored, canvas, deferred, div, font, point, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
-    api::{Backend, Haves, Kind, StateName, Torrent, WindowShare},
+    api::{Kind, Torrent, WindowShare},
     format::bytes,
     i18n::{L, Lang, lang},
     keys,
@@ -325,15 +325,7 @@ pub struct ListView {
     hovered: Option<String>,
     /// The selection the list last scrolled to.
     scrolled_to: Option<String>,
-    /// Piece maps of the rows still downloading, for their piece bars.
-    haves: HashMap<String, Haves>,
-    _haves_poll: Task<()>,
 }
-
-/// How often the strips of downloading rows reload their piece maps.
-const HAVES_EVERY: Duration = Duration::from_millis(1500);
-/// At most this many maps per round: the rows a window shows.
-const HAVES_MAX: usize = 16;
 
 fn unix_now() -> u64 {
     crate::clock::now()
@@ -360,29 +352,6 @@ impl ListView {
             }
         })
         .detach();
-        let poll = cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            loop {
-                let Ok((backend, hashes)) = this.update(cx, |this, cx| this.haves_wanted(cx))
-                else {
-                    break;
-                };
-                for hash in hashes {
-                    if let Ok(h) = backend.haves(&hash).await
-                        && this
-                            .update(cx, |this, cx| {
-                                if this.haves.get(&hash) != Some(&h) {
-                                    this.haves.insert(hash, h);
-                                    cx.notify();
-                                }
-                            })
-                            .is_err()
-                    {
-                        return;
-                    }
-                }
-                cx.background_executor().timer(HAVES_EVERY).await;
-            }
-        });
         Self {
             model,
             focus: cx.focus_handle().tab_stop(true).tab_index(0),
@@ -412,37 +381,7 @@ impl ListView {
             kbd: false,
             hovered: None,
             scrolled_to: None,
-            haves: HashMap::new(),
-            _haves_poll: poll,
         }
-    }
-
-    /// The rows whose strips need a piece map (unfinished Intake rows that are not just
-    /// queued), and forgets the maps of the others.
-    fn haves_wanted(&mut self, cx: &App) -> (Arc<dyn Backend>, Vec<String>) {
-        let m = self.model.read(cx);
-        // Off screen nothing is drawn: the maps wait (and the old ones stay for the return). The
-        // table draws plain bars.
-        if !m.shown || m.view == ViewMode::Table {
-            return (m.backend(), Vec::new());
-        }
-        let h = row_height();
-        let first = ((-self.scroll.offset().y.as_f32() / h).floor() as usize).saturating_sub(1);
-        let wanted: Vec<String> = self
-            .rows
-            .iter().skip(first).take(100)
-            .filter_map(|h| m.torrent(h))
-            .filter(|t| {
-                t.kind == Kind::Intake
-                    && !t.finished
-                    && t.progress_bytes > 0
-                    && matches!(t.state, StateName::Downloading | StateName::Paused)
-            })
-            .take(HAVES_MAX)
-            .map(|t| t.info_hash.clone())
-            .collect();
-        self.haves.retain(|h, _| wanted.contains(h));
-        (m.backend(), wanted)
     }
 
     /// The search box's state, and the wiring between it and `AppModel::search`; `words` is its

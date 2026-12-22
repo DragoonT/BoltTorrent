@@ -15,6 +15,10 @@ items into the signed update file. -->
 
 ### Easier
 
+- The bar in the list is one bar now, in rows and in the table: how much is here, and for what is here in full, how much
+  of it you gave back on the way to its limit or the next milestone. It no longer turns into a map of pieces that made
+  a download at 22% look full. The map is in the details, and what a torrent has grown into stands after its name.
+
 ### Fixed
 
 - “Move up in queue”, “Move down in queue” and Alt+↑ / Alt+↓ move a download by one place again. Once some downloads

@@ -1,6 +1,6 @@
 //! The rows view (`Row` of List.tsx, Tablo): one line per torrent in a single panel, with its
-//! state icon, name and tags, a story line, a solid strip (the pieces while it downloads, the
-//! copies given away in Air), the number, and the speed or the round buttons.
+//! state icon, name and tags, a story line, the bar (`bar.rs`), the number, and the speed or the
+//! round buttons.
 
 use std::collections::HashSet;
 
@@ -13,14 +13,13 @@ use gpui_kit::{
 use crate::{
     api::{Kind, StateName, Torrent},
     format::{bytes, percent, ratio, speed},
-    i18n::{L, Lang, lang},
+    i18n::L,
     present::{Tone, copies, line, share_unknown, tone},
     theme::{self, Palette, glyph},
     views::{
-        health_mark::{SIDE, sign},
+        health_mark::sign,
         tablo::{
             anim,
-            meters::{self, BarStyle},
             torrent_icon,
         },
     },
@@ -28,6 +27,8 @@ use crate::{
 
 use super::{
     Frame, ListView,
+    actions::l2,
+    bar,
     menu::pause_label,
     sort::{share_of, starts},
     ui::{icon_button, mix_over, state_pill, tag_pill, text_width, tip},
@@ -156,26 +157,6 @@ impl ListView {
         strip_for(width - ROW_BASE, need)
     }
 
-    /// The piece cells of a row's strip: the real map while it downloads, full once done;
-    /// without a map, `fill` (the share as it glides to the latest, see [`fill_of`]) lit from
-    /// the left.
-    fn strip_cells(&self, t: &Torrent, n: usize, fill: f32) -> Vec<f32> {
-        // Its files wait for a check: what is there is not known yet.
-        if share_unknown(t) {
-            return vec![0.; n];
-        }
-        if t.share_is_of_files() {
-            return meters::cells_from_left(fill, n);
-        }
-        if t.finished || t.kind == Kind::Air {
-            return vec![1.; n];
-        }
-        match self.haves.get(&t.info_hash) {
-            Some(h) if h.pieces > 0 => meters::cells_of(h, n),
-            _ => meters::cells_from_left(fill, n),
-        }
-    }
-
     #[allow(clippy::too_many_arguments)]
     fn row(
         &self,
@@ -197,13 +178,7 @@ impl ListView {
         let story = crate::present::with_tracker_fact(line(t, queue_no), t);
         let h = t.info_hash.clone();
         let key = |what: &str| SharedString::from(format!("row-{what}-{h}"));
-        // The health mark stands before the strip and takes its room from it, so the names and
-        // the right edge stay where they are in every row.
         let health = crate::mark::mark(t);
-        let strip_w = match health {
-            Some(_) => strip_w.map(|w| w - SIDE - ROW_GAP),
-            None => strip_w,
-        };
         // A menu opens under the pointer, right on the row: a row's hint would cover it.
         let tips = self.popup.is_none();
 
@@ -292,15 +267,14 @@ impl ListView {
         }
         let room = self.scroll.bounds().size.width.as_f32()
             - ROW_BASE
-            - strip_w.map_or(0., |w| w + ROW_GAP)
-            - health.map_or(0., |_| SIDE + ROW_GAP);
+            - strip_w.map_or(0., |w| w + ROW_GAP);
         let cut = if room > 0. {
-            let taken: f32 = pill_texts
+            let taken: f32 = bar::rank_w(t) + pill_texts
                 .iter()
                 .map(|s| {
                     7. + PILL_PAD + text_width(window, s, crate::theme::fs(10.5), FontWeight::NORMAL)
                 })
-                .sum();
+                .sum::<f32>();
             let name_w = text_width(
                 window,
                 &t.name,
@@ -323,7 +297,7 @@ impl ListView {
         let name_line = div()
             .flex()
             .items_center()
-            .gap(px(7.))
+            .gap(px(bar::RANK_GAP))
             .min_w_0()
             .child(
                 div()
@@ -336,6 +310,7 @@ impl ListView {
                     .child(t.name.clone())
                     .when(cut && tips, |d| d.tooltip(tip(t.name.clone()))),
             )
+            .children(bar::rank_mark(key("rank"), t, tips, p))
             .children(pills);
 
         let text = div()
@@ -359,53 +334,22 @@ impl ListView {
                     .when_some(story_tip.filter(|_| tips), |d, s| d.tooltip(tip(s))),
             );
 
-        // The strip: pieces while it downloads, copies given away in Air.
-        let miss = p.piece_miss;
         // The strip sits in a box as high as the row's text, centred, so the tooltip has room.
         // The bars show the latest numbers as they come: data changes twice a second, and a
         // glide after each change kept the list moving all the time.
         // In a narrow list the strip gives way to the name: narrower, then gone (the number
-        // after it stays).
-        let meter: Option<AnyElement> = strip_w.map(|w| {
-            if gives(t) {
-                // «Вехи»: what it has grown into, the way from the last milestone to the next,
-                // and the next one.
-                div()
-                    .id(SharedString::from(format!("copies-{h}")))
-                    .py(px(6.))
-                    .flex_shrink_0()
-                    .when(
-                        matches!(t.state, StateName::Paused | StateName::Queued),
-                        |d| d.opacity(0.55),
-                    )
-                    .child(meters::copies_strip(copies(t), w, p))
-                    .when(tips, |d| {
-                        d.tooltip(tip(crate::miles::title(t, crate::model::unix_now())))
-                    })
-                    .into_any_element()
-            } else {
-                let fill = fill_of(t);
-                let cells = self.strip_cells(t, STRIP_CELLS, fill);
-                let strip =
-                    meters::piece_bar(cells, BarStyle::line(STRIP_H, p.text, miss)).w_full();
-                div()
-                    .id(SharedString::from(format!("prog-{h}")))
-                    .w(px(w))
-                    .py(px(10.))
-                    .flex_shrink_0()
-                    .when(
-                        matches!(t.state, StateName::Paused | StateName::Queued)
-                            || t.check_waits(),
-                        |d| d.opacity(0.55),
-                    )
-                    .child(strip)
-                    .when(tips, |d| d.tooltip(tip(progress_title(t))))
-                    .into_any_element()
-            }
+        // after it stays, and says the same in its hint).
+        let meter = strip_w.map(|w| {
+            bar::boxed(t, w, bar::ROW, p)
+                .py(px(10.))
+                .id(key("bar"))
+                .when(tips, |d| d.tooltip(tip(bar_words(t))))
         });
 
         let pct = row_figure(t);
         let pct_el = div()
+            .id(key("figure"))
+            .when(tips, |d| d.tooltip(tip(bar_words(t))))
             .w(px(48.))
             .flex_shrink_0()
             .flex()
@@ -580,9 +524,18 @@ impl ListView {
                         .bg(p.k.opacity(mark_v)),
                 )
             })
-            .child(state_mark)
+            // What troubles it stands in the state icon's place, as in the table.
+            .child(match health {
+                Some(sign) => div()
+                    .w(px(18.))
+                    .flex()
+                    .justify_center()
+                    .flex_shrink_0()
+                    .child(sign)
+                    .into_any_element(),
+                None => state_mark.into_any_element(),
+            })
             .child(text)
-            .children(health)
             .children(meter)
             .child(pct_el)
             .child(slot);
@@ -590,12 +543,9 @@ impl ListView {
     }
 }
 
-/// The strip of a row: its width (at most and at least), height and how many piece cells it
-/// shows.
+/// The strip of a row: its width, at most and at least.
 const STRIP_W: f32 = 190.;
 const STRIP_MIN: f32 = 64.;
-const STRIP_H: f32 = 6.;
-const STRIP_CELLS: usize = 96;
 /// The mark on the selected row's left edge, at full height.
 const MARK_H: f32 = 28.;
 /// The gap between a row's parts.
@@ -637,7 +587,7 @@ fn name_need(window: &mut Window, t: &Torrent) -> f32 {
         .chain(t.tags.iter())
         .map(|s| 7. + PILL_PAD + text_width(window, s, crate::theme::fs(10.5), FontWeight::NORMAL))
         .sum();
-    name + pills
+    name + bar::rank_w(t) + pills
 }
 
 /// A row's second line in `room`: whole facts from the start (they are split by «·», their
@@ -666,19 +616,6 @@ fn story_cuts(story: &str) -> Vec<String> {
     ends.into_iter().map(|i| format!("{}…", &story[..i])).collect()
 }
 
-/// How full a row's strip is without a piece map: how far the check or the move of the files is,
-/// else the share of the wanted bytes here.
-fn fill_of(t: &Torrent) -> f32 {
-    if t.share_is_of_files() {
-        return t.check_fraction.unwrap_or(0.);
-    }
-    if t.selected_bytes > 0 {
-        t.progress_bytes as f32 / t.selected_bytes as f32
-    } else {
-        0.
-    }
-}
-
 /// The number of a row: the copies given away of what is whole, else how much is here (or how far
 /// its check is). A dash while its files wait for a check: the percent would be the one it had
 /// before, or 0 %.
@@ -694,34 +631,23 @@ fn row_figure(t: &Torrent) -> String {
     }
 }
 
-/// Its strip is the road of copies: everything in Air, and a download that is here in full and
-/// gives itself away. One that its limit has stopped keeps the full bar of what is done.
-fn gives(t: &Torrent) -> bool {
-    let files = t.state.on_files();
-    if t.kind == Kind::Air {
-        t.state != StateName::Checking
+/// What the bar and the number beside it say in words.
+pub(super) fn bar_words(t: &Torrent) -> String {
+    if bar::whole(t) && t.state != StateName::Error {
+        crate::miles::title(t, crate::model::unix_now())
     } else {
-        t.finished && !files && !matches!(t.state, StateName::Done | StateName::Error)
+        progress_title(t)
     }
 }
 
-pub(super) fn progress_title(t: &Torrent) -> String {
+/// How much of a download is here, or what its check or its error says.
+fn progress_title(t: &Torrent) -> String {
     // A check is no share of the pieces here: its line says how far it is, or why it waits.
     if t.state.on_files() || share_unknown(t) {
-        return crate::present::line(t, None);
+        return line(t, None);
     }
-    let (share, seed) = share_of(t);
-    let limit = t.ratio_limit.unwrap_or(0.0) as f64;
-    match seed {
-        Some(_) => match lang() {
-            Lang::En => format!("Shared {} of {}", ratio(copies(t)), ratio(limit)),
-            Lang::Ru => format!("Роздано {} из {}", ratio(copies(t)), ratio(limit)),
-        },
-        None => match lang() {
-            Lang::En => format!("{} of the pieces are here", percent(share)),
-            Lang::Ru => format!("Есть {} кусков", percent(share)),
-        },
-    }
+    let share = percent(share_of(t).0);
+    l2(format!("{share} of it is here"), format!("Скачано {share}"))
 }
 
 #[cfg(test)]
