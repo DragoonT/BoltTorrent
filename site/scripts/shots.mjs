@@ -21,5 +21,7 @@ for (const f of (await readdir(raw)).filter((n) => /^w-.*\.png$/.test(n))) {
   const full = await cut.clone().webp({ quality: 82, effort: 6, smartSubsample: true }).toFile(path.join(out, `${name}.webp`));
   const small = await cut.clone().resize(1000).webp({ quality: 84, effort: 6, smartSubsample: true }).toFile(path.join(out, `${name}-1000.webp`));
   sum += full.size + small.size;
+  // the window lying flat on the cover: a large picture that small shimmers
+  if (/^tablo-/.test(name)) sum += (await cut.clone().resize(480).webp({ quality: 84, effort: 6, smartSubsample: true }).toFile(path.join(out, `${name}-480.webp`))).size;
 }
 console.log(Math.round(sum / 1024), 'KB');
