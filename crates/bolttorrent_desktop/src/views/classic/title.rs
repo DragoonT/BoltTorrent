@@ -11,10 +11,10 @@
 use gpui_kit::component::{
     Selectable as _, Sizable as _,
     button::{Button, ButtonCustomVariant, ButtonVariants as _},
-    menu::{PopupMenu, PopupMenuItem},
+    menu::PopupMenu,
 };
 use gpui_kit::{
-    Action, Anchor, AnyElement, Context, Div, Focusable as _, FontWeight, Hsla,
+    Action, Anchor, AnyElement, Context, Div, FocusHandle, Focusable as _, FontWeight, Hsla,
     InteractiveElement as _, IntoElement, MouseButton, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, Window, WindowControlArea, div, point,
     prelude::FluentBuilder as _, px,
@@ -659,10 +659,22 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
     }
 }
 
-/// Draws the lines into a gpui-component menu.
+/// The keys that run `action` in the layout, the shorter of two (the palette has Ctrl+P and
+/// Ctrl+Shift+P).
+fn keys_of(action: &dyn Action, layout: &FocusHandle, window: &Window) -> Option<String> {
+    let mut all = window.bindings_for_action_in(action, layout);
+    if all.is_empty() {
+        all = window.bindings_for_action(action);
+    }
+    all.iter().filter_map(crate::keys::written).min_by_key(|k| k.chars().count())
+}
+
+/// Draws the lines into a gpui-component menu. `layout`: what their actions are run on. The keys
+/// are written as everywhere in the program, which gpui-kit would write its own way.
 fn build(
     mut menu: PopupMenu,
     lines: Vec<Line>,
+    layout: &FocusHandle,
     window: &mut Window,
     cx: &mut Context<PopupMenu>,
 ) -> PopupMenu {
@@ -678,41 +690,40 @@ fn build(
             Line::Sep => menu.separator(),
             Line::Item {
                 label,
-                action,
-                disabled,
-                check: Some(on),
-                ..
-            } if !slots => menu.menu_with_check_and_disabled(label, on, action, disabled),
-            Line::Item {
-                label,
                 icon,
                 action,
                 disabled,
                 check,
-            } if slots => menu.item(
-                PopupMenuItem::new(label)
-                    .icon(theme::menu_icon(icon, check == Some(true)))
-                    .checked(check == Some(true))
-                    .disabled(disabled)
-                    .action(action),
-            ),
-            Line::Item {
-                label,
-                action,
-                disabled,
-                ..
-            } => menu.menu_with_disabled(label, action, disabled),
+            } => {
+                let on = check == Some(true);
+                let item = match keys_of(&*action, layout, window) {
+                    Some(keys) => theme::menu_keyed(label, keys, disabled),
+                    None => theme::menu_item(label).disabled(disabled),
+                };
+                let layout = layout.clone();
+                let mut item = item.checked(on).on_click(move |_, window, cx| {
+                    layout.focus(window, cx);
+                    window.dispatch_action(action.boxed_clone(), cx);
+                });
+                if slots {
+                    item = item.icon(theme::menu_icon(icon, on));
+                }
+                menu.item(item)
+            }
             Line::Sub {
                 label,
                 icon: i,
                 lines,
-            } => menu.submenu_with_icon(
-                Some(theme::menu_icon(Some(i), false)),
-                label,
-                window,
-                cx,
-                move |m, w, cx| build(m.min_w(px(220.)), lines.clone(), w, cx),
-            ),
+            } => {
+                let layout = layout.clone();
+                menu.submenu_with_icon(
+                    Some(theme::menu_icon(Some(i), false)),
+                    label,
+                    window,
+                    cx,
+                    move |m, w, cx| build(m.min_w(px(220.)), lines.clone(), &layout, w, cx),
+                )
+            }
         };
     }
     menu
@@ -819,11 +830,11 @@ impl ClassicView {
         let ctx = self.focus.clone();
         let menu = PopupMenu::build(window, cx, move |menu, window, cx| {
             let menu =
-                menu.action_context(ctx)
+                menu.action_context(ctx.clone())
                     // No bar over a menu that fits, and none taller than the window.
                     .max_h(window.viewport_size().height - at.y - px(8.))
                     .min_w(px(if which == Menu::Help { 230. } else { 260. }));
-            build(menu, lines(which, &n), window, cx)
+            build(menu, lines(which, &n), &ctx, window, cx)
         });
         let sub = cx.subscribe_in(
             &menu,
