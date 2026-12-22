@@ -731,6 +731,12 @@ impl Engine {
         self.shared.snap_tx.borrow().clone()
     }
 
+    /// Where the file of a direct download (issue #46) lies, or will once it is whole; None: a
+    /// torrent, or nothing of the list.
+    pub fn direct_file(&self, id: &str) -> Option<PathBuf> {
+        self.shared.direct_file(id)
+    }
+
     /// The snapshot without the direct downloads (issue #46), for what knows torrents only: the
     /// Web API and the programs that speak to it, the achievements.
     pub fn torrents_snapshot(&self) -> Arc<Snapshot> {
@@ -1386,7 +1392,10 @@ impl Engine {
 
     /// What the torrent received lately: by the minute, the hour and the quarter of a day.
     pub fn received(&self, hash: &str) -> Received {
-        let since = self.shared.seed(hash).map_or(0, |s| s.added_unix);
+        let since = match self.shared.directs.added(hash) {
+            Some(at) => at,
+            None => self.shared.seed(hash).map_or(0, |s| s.added_unix),
+        };
         self.shared.telemetry.lock().received(hash, since)
     }
 
@@ -3528,6 +3537,7 @@ impl Shared {
     }
 
     fn seed(&self, hash: &str) -> anyhow::Result<Seed> {
+        ensure!(!self.directs.has(hash), "It came from a link and is no torrent, so this is not for it");
         self.store
             .lock()
             .find(hash)

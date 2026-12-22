@@ -28,7 +28,7 @@ use crate::{
 use super::{
     Frame, ListView, PopupKind, SEARCH, SearchEscape, actions, chip_list,
     menu::{Cat, RowAct},
-    sort::{filter_label_in, sort_label_in, starts},
+    sort::{filter_label_in, pauses, sort_label_in, starts},
     tracker_lines,
     ui::{self, Variant, button, icon, icon_button, quiet_icon, text_width, tip},
 };
@@ -596,7 +596,7 @@ impl ListView {
         let count_text = Lf!("{n} selected", "Выбрано {n}");
         let size_text = bytes(list.iter().map(|t| t.selected_bytes).sum());
         // Only what does something to some of them.
-        let (pauses, resumes) = (list.iter().any(|t| !starts(t)), list.iter().any(|t| starts(t)));
+        let (pauses, resumes) = (list.iter().any(|t| pauses(t)), list.iter().any(|t| starts(t)));
         let (pause_l, resume_l, edit_l, remove_l) = (
             L("Pause", "Пауза"),
             L("Resume", "Продолжить"),

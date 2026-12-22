@@ -68,6 +68,8 @@ rearranged.
 
 **Downloading and seeding**
 
+- Download ordinary files by an http(s) link (`.zip`, `.mp4`, an installer) in the same list: several at once, a queue,
+  pause and resume, another try after a broken connection, through the same adapter, proxy and speed limit
 - Add by `.torrent`, magnet or http(s) link; pick files by checkbox or mask (`*.mkv`, `/regex/`); file
   priorities; sequential order or first and last pieces first
 - Watch video or listen to audio while it downloads: needed pieces come first, seeking works, and there

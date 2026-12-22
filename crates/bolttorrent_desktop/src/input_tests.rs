@@ -109,6 +109,8 @@ mod fit;
 mod polish_settings;
 /// What the review of the window found: what lies over what, Classic's list under the hand.
 mod polish_fix_window;
+/// Issue #46: files from links.
+mod links;
 
 /// The text boxes made so far, in the order they were made.
 #[derive(Clone, Default)]
@@ -577,7 +579,7 @@ fn assert_clean(out: Vec<String>) {
 const MAGNET: &str = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=test";
 /// The placeholder of «Add links» (`views::dialogs::links`).
 const PEERS_PLACEHOLDER: &str = "203.0.113.7:51413\n[2001:db8::1]:6881";
-const LINK_PLACEHOLDERS: [&str; 2] = ["magnet:?… or https://….torrent", "magnet:?… или https://….torrent"];
+const LINK_PLACEHOLDERS: [&str; 2] = ["magnet:?… or any https:// link", "magnet:?… или ссылка https://"];
 
 #[gpui_kit::test]
 fn ctrl_v_pastes_into_the_list_search_tablo(cx: &mut TestAppContext) {

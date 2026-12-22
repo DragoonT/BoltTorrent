@@ -189,6 +189,14 @@ fn size_of(t: &Torrent) -> u64 {
     }
 }
 
+/// Its size; a dash while the server of a file from a link (issue #46) does not say it.
+fn size_text(t: &Torrent) -> String {
+    match &t.direct {
+        Some(d) if !d.size_known && !t.finished => "—".to_owned(),
+        _ => bytes(size_of(t)),
+    }
+}
+
 /// Connected seeds (peers with every piece) and the swarm's seeds as the tracker counts them.
 /// The connected count is known only when the peer list covers every connection and each
 /// peer's share: a partial list would call most seeds leeches.
@@ -224,7 +232,7 @@ fn eta(t: &Torrent) -> Option<u64> {
 /// means nothing now ([`crate::present::no_time_left`]), never at this rate for a download
 /// standing still.
 fn no_eta(t: &Torrent) -> &'static str {
-    if crate::present::no_time_left(t) {
+    if t.direct.is_some() || crate::present::no_time_left(t) {
         "—"
     } else {
         "∞"
@@ -543,7 +551,7 @@ pub(crate) fn cell_text_of(
         Col::Seeding if t.seeding_secs > 0 => (coarse_duration(t.seeding_secs), 0.),
         Col::Limits => (limits(t), 0.),
         Col::Tags | Col::Left | Col::Seeding | Col::Folder => ("—".to_owned(), 0.),
-        Col::Size => (bytes(size_of(t)), 0.),
+        Col::Size => (size_text(t), 0.),
         // The gaps and a bar long enough to compare with the others.
         Col::Progress => (progress_text(t), 64.),
         Col::Status => (status.to_owned(), 19.),
@@ -1434,7 +1442,7 @@ impl ClassicView {
                         )
                         .into_any_element()
                 }
-                Col::Size => self.amount((c, &h), bytes(size_of(t)), w, p, window),
+                Col::Size => self.amount((c, &h), size_text(t), w, p, window),
                 Col::Progress => {
                     let ink = ui::bar_ink(lk.color, lk.dim, shown);
                     ui::progress(shown, progress_text(t), ink, w, window, p)
@@ -1499,7 +1507,8 @@ impl ClassicView {
                         let (n, s) = leeches(t);
                         (Some(n), s)
                     };
-                    if running || v.0.is_some_and(|n| n > 0) {
+                    // A file from a link (issue #46) has none.
+                    if t.direct.is_none() && (running || v.0.is_some_and(|n| n > 0)) {
                         div().child(pair(v)).into_any_element()
                     } else {
                         muted("—".into()).into_any_element()

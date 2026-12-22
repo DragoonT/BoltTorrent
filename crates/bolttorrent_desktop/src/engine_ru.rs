@@ -6,6 +6,34 @@
 use crate::i18n::L;
 
 const SAYS: &[(&str, &str)] = &[
+    // ---- files from links (issue #46)
+    ("The server has no such file any more (HTTP {})", "На сервере больше нет этого файла (HTTP {})"),
+    (
+        "The server refused the file (HTTP {}). The link may have expired or need a sign-in",
+        "Сервер не отдаёт файл (HTTP {}). Возможно, ссылка устарела или нужен вход на сайт",
+    ),
+    ("The server is busy or has a problem (HTTP {})", "Сервер занят или неисправен (HTTP {})"),
+    ("The server answered with HTTP status {}", "Сервер ответил кодом HTTP {}"),
+    (
+        "The link opens a web page now, not the file. It may have expired or need a sign-in",
+        "По ссылке теперь открывается страница, а не файл. Возможно, ссылка устарела или нужен вход на сайт",
+    ),
+    ("Not enough space on the disk for the file", "На диске не хватает места для файла"),
+    ("The server did not answer within 60 seconds", "Сервер не ответил за минуту"),
+    ("The server sent nothing for 60 seconds", "Сервер минуту ничего не присылал"),
+    ("The connection broke", "Связь прервалась"),
+    ("The connection ended before the file did", "Связь прервалась раньше, чем файл скачался"),
+    ("Could not open the link", "Не удалось открыть ссылку"),
+    ("Could not give the file its name in {}", "Не удалось дать файлу его имя в папке {}"),
+    ("This download is already in the list", "Эта загрузка уже есть в списке"),
+    ("Choose a folder for the download", "Выберите папку для загрузки"),
+    ("\"{}\" cannot be a file's name", "Файл нельзя назвать «{}»"),
+    ("The file is there already", "Файл уже на месте"),
+    ("Removed from the list, but {} stays", "Убрано из списка, но {} остался"),
+    (
+        "It came from a link and is no torrent, so this is not for it",
+        "Это файл по ссылке, а не торрент: для него этого нет",
+    ),
     // ---- torrents and their commands
     (
         "The torrent is not running. Start it, then announce again",

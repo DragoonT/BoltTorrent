@@ -25,7 +25,7 @@ use crate::{
 use super::{
     dht_search::can_search_dht,
     menu::{RowAct, can_force, can_order, can_super_seed, playable},
-    sort::starts,
+    sort::{pauses, rests, starts},
 };
 
 actions!(
@@ -558,12 +558,19 @@ pub(crate) fn report(
 
 /// Pauses a running torrent, resumes a paused or finished one, lets a failed one try again.
 pub(crate) fn toggle_pause<V: 'static>(model: &Entity<AppModel>, t: &Torrent, cx: &mut Context<V>) {
+    if rests(t) {
+        return reveal(model, t, cx);
+    }
     set_paused(model, vec![t.info_hash.clone()], !starts(t), cx);
 }
 
 /// Space on a row: what its button does, to every picked row when it is one of them.
 pub(crate) fn toggle_row<V: 'static>(model: &Entity<AppModel>, t: &Torrent, cx: &mut Context<V>) {
-    let act = if starts(t) { RowAct::Resume } else { RowAct::Pause };
+    let act = match starts(t) {
+        _ if rests(t) => RowAct::OpenFolder,
+        true => RowAct::Resume,
+        false => RowAct::Pause,
+    };
     run(model, act, Some(&t.info_hash), cx);
 }
 
@@ -727,6 +734,16 @@ pub(crate) fn run_row<V: 'static>(
     run(model, act, Some(hash), cx);
 }
 
+fn say_only_torrents<V: 'static>(model: &Entity<AppModel>, name: &str, cx: &mut Context<V>) {
+    let text = Lf!(
+        "“{name}” came from a link. This command is only for torrents.",
+        "«{name}» скачан по ссылке. Эта команда только для торрентов.",
+    );
+    model.update(cx, |m, cx| {
+        m.toast(text, ToastTone::Info, None, None, cx);
+    });
+}
+
 /// Runs a command on its targets (see the module's comment).
 pub(crate) fn run<V: 'static>(
     model: &Entity<AppModel>,
@@ -740,9 +757,20 @@ pub(crate) fn run<V: 'static>(
         let t = anchor(m, hash, &all);
         (all, t)
     };
-    let Some(t) = t else {
+    let Some(mut t) = t else {
         return;
     };
+    let mut all = all;
+    if !super::menu::for_a_file(act) {
+        // Picked together with torrents, a file from a link (issue #46) is left out.
+        all.retain(|x| x.direct.is_none());
+        if t.direct.is_some() {
+            match all.first() {
+                Some(torrent) => t = torrent.clone(),
+                None => return say_only_torrents(model, &t.name, cx),
+            }
+        }
+    }
     let h = t.info_hash.clone();
     let hashes = |keep: &dyn Fn(&Torrent) -> bool| -> Vec<String> {
         all.iter()
@@ -751,7 +779,7 @@ pub(crate) fn run<V: 'static>(
             .collect()
     };
     match act {
-        RowAct::Pause => set_paused(model, hashes(&|x| !starts(x)), true, cx),
+        RowAct::Pause => set_paused(model, hashes(&pauses), true, cx),
         RowAct::Resume => set_paused(model, hashes(&starts), false, cx),
         RowAct::Details => model.update(cx, |m, cx| m.open_details(Some(h), None, cx)),
         RowAct::DetailsWindow => {
@@ -1099,11 +1127,20 @@ fn copy_magnets<V: 'static>(model: &Entity<AppModel>, hashes: Vec<String>, cx: &
             if !links.is_empty() {
                 cx.write_to_clipboard(ClipboardItem::new_string(links.join("\n")));
             }
-            let said = copied(
-                links.len(),
-                ("Magnet link copied", "Magnet-ссылка скопирована"),
-                ("Magnet links copied", "Скопировано magnet-ссылок"),
-            );
+            // A file from a link (issue #46) gives the link it came from.
+            let said = if links.iter().all(|l| l.starts_with("magnet:")) {
+                copied(
+                    links.len(),
+                    ("Magnet link copied", "Magnet-ссылка скопирована"),
+                    ("Magnet links copied", "Скопировано magnet-ссылок"),
+                )
+            } else {
+                copied(
+                    links.len(),
+                    ("Link copied", "Ссылка скопирована"),
+                    ("Links copied", "Скопировано ссылок"),
+                )
+            };
             report(
                 m,
                 L(

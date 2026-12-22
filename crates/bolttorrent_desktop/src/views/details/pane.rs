@@ -362,6 +362,11 @@ impl DetailsView {
         }
 
         let body = match tab {
+            _ if t.direct.is_some() && !super::direct::has_tab(tab) => Self::no_tab_of_a_file(&p),
+            PaneTab::General if t.direct.is_some() => {
+                let d = t.direct.clone().unwrap_or_default();
+                self.file_general(&t, &d, &p, window, cx)
+            }
             PaneTab::General => {
                 let cause = self.cause(&t, cx);
                 let plate = cause.map(|w| {

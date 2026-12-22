@@ -58,7 +58,7 @@ use super::{
     menu::pause_label,
     queue_drag::QueueList as _,
     row::bar_words,
-    sort::{errors_heading, key_of, marked, share_of, starts},
+    sort::{errors_heading, key_of, marked, rests, share_of, starts},
     ui::{icon, mix_over, tip},
 };
 
@@ -252,6 +252,7 @@ fn words(t: &Torrent, queue: Option<u32>) -> Option<(String, Ink)> {
         StateName::Downloading => match t.eta_secs.filter(|_| t.down_bps > 0) {
             // Issue #32: with files on the disk not checked yet, its hint says so (`cell_hint`).
             Some(s) => Some((time_left(&crate::format::eta(s)), Ink::Time)),
+            None if t.direct.is_some() => quiet(&t.direct.as_ref().map(of_a_file).unwrap_or_default()),
             None if t.rest.is_some() => quiet(&rest_words(t).unwrap_or_default()),
             None if t.peers_connected == 0 => quiet(no_peers()),
             None if t.down_bps == 0 => quiet(no_data()),
@@ -264,6 +265,19 @@ fn words(t: &Torrent, queue: Option<u32>) -> Option<(String, Ink)> {
         StateName::Seeding if t.forced => quiet(L("forced", "вне очереди")),
         StateName::Seeding => None,
         _ => quiet(state_word(t)),
+    }
+}
+
+/// A file from a link (issue #46) that receives nothing now, or whose server does not say when it
+/// ends.
+fn of_a_file(d: &crate::api::DirectRow) -> String {
+    match &d.retry {
+        // The row says it whole; here is room for the time alone.
+        Some(again) => {
+            let time = crate::present::soon(again.in_secs);
+            Lf!("again in {time}", "снова через {time}")
+        }
+        None => d.host.clone(),
     }
 }
 
@@ -1070,7 +1084,7 @@ impl ListView {
             .flex()
             .flex_shrink_0()
             .gap(px(1.))
-            .child(
+            .children((!rests(t)).then(|| {
                 quiet(format!("tt-pause-{h}"), go, false, p)
                     .tab_stop(stop)
                     .when(tips, |d| d.tooltip(tip(pause_label(t))))
@@ -1080,8 +1094,8 @@ impl ListView {
                         if let Some(t) = this.model.read(cx).torrent(&hp).cloned() {
                             this.toggle_pause(&t, cx);
                         }
-                    })),
-            )
+                    }))
+            }))
             .child(
                 quiet(format!("tt-folder-{h}"), "folder-open", false, p)
                     .tab_stop(stop)

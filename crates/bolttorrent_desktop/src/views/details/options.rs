@@ -512,6 +512,16 @@ impl DetailsView {
         if self.edit.limits == Some(limits_of(t)) {
             self.edit.limits = None;
         }
+        if t.direct.is_some() {
+            // A file from a link (issue #46) has a name and a category, and no limits of its own.
+            return div()
+                .px(px(16.))
+                .pt(px(14.))
+                .pb(px(20.))
+                .max_w(px(600.))
+                .child(self.name_and_category(t, window, p, cx))
+                .into_any_element();
+        }
         let downloading = t.kind == Kind::Intake && !t.finished;
         let mut body = div()
             .px(px(16.))

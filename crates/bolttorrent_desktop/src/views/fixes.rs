@@ -561,6 +561,16 @@ fn torrent(f: &Facts, t: &Torrent) -> Option<Fix> {
             Act::Reveal(t.folder.clone()),
         )
     };
+    if t.direct.is_some() {
+        // A file from a link (issue #46): its server is asked again.
+        let mut acts = vec![act(details::mend_label(t), "play", Tone::Main, Act::Mend(hash()))];
+        if error.starts_with("Not enough space") {
+            acts.insert(0, free_space(&disk_of(&t.folder)));
+        }
+        acts.push(reveal(L("Open folder", "Открыть папку")));
+        let what = L("couldn't be downloaded", "не удалось скачать").to_owned();
+        return Some(fix("triangle-alert", what, engine_text(error), acts));
+    }
     // The files were moved by hand: the torrent is pointed at where they are now (read and
     // checked there, nothing moved), or they are put back and checked again.
     if files_gone(error) {

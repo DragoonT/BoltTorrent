@@ -39,7 +39,7 @@ use crate::{
         list::{
             dht_search::can_search_dht,
             actions as row_actions,
-            sort::starts,
+            sort::{pauses, starts},
             menu::{RowAct, can_force, can_super_seed, force_label, playable, super_seed_label},
         },
         settings::{self, SettingsView, found::Found},
@@ -547,6 +547,13 @@ pub(crate) fn selection_commands(t: &Torrent, many: bool) -> Vec<Command<RowAct>
             Some("Alt+End"),
             RowAct::QueueBottom,
         ));
+    }
+    if t.direct.is_some() {
+        // A file from a link (issue #46): only what means something for it.
+        out.retain(|c| super::list::menu::for_a_file(c.4));
+        if super::list::sort::rests(t) {
+            out.retain(|c| !matches!(c.4, RowAct::Pause | RowAct::Resume));
+        }
     }
     out
 }
@@ -1470,7 +1477,7 @@ impl PaletteView {
         }
         // Whether anything runs says which of the two «all» commands is of use.
         let runs = m.snap.as_deref().is_some_and(|s| {
-            s.torrents.iter().any(|t| m.scope().is_none_or(|k| t.kind == k) && !starts(t))
+            s.torrents.iter().any(|t| m.scope().is_none_or(|k| t.kind == k) && pauses(t))
         });
         let common: [&dyn Fn(&PaletteAction) -> bool; 7] = [
             &|a| matches!(a, PaletteAction::BringBack),

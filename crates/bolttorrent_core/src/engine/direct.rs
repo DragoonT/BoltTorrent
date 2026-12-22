@@ -78,6 +78,10 @@ impl Directs {
         self.list.lock().iter().any(|d| d.id == id)
     }
 
+    pub(super) fn added(&self, id: &str) -> Option<u64> {
+        self.get(id).map(|d| d.added_unix)
+    }
+
     fn get(&self, id: &str) -> Option<Direct> {
         self.list.lock().iter().find(|d| d.id == id).cloned()
     }
@@ -471,7 +475,7 @@ impl Shared {
         for edit in edits {
             let category = own(edit.category);
             if let Some(c) = category.as_ref().filter(|c| !categories.contains(*c)) {
-                batch.fail(&edit.hash, &anyhow!("No such category: {c}"));
+                batch.fail(&edit.hash, &anyhow!("There is no category \"{c}\""));
                 continue;
             }
             self.directs.edit(&edit.hash, |d| {
@@ -528,11 +532,8 @@ impl Shared {
                     let files: Vec<PathBuf> = [file].into_iter().filter(|f| f.is_file()).collect();
                     match mode {
                         _ if files.is_empty() => Vec::new(),
-                        // Half a file is of no use to anybody: it does not go to the bin.
-                        crate::adding::RemoveMode::RecycleBin if d.finished_unix.is_some() => {
-                            crate::adding::recycle(&files, attended)
-                        }
-                        _ => crate::adding::delete(&files),
+                        crate::adding::RemoveMode::RecycleBin => crate::adding::recycle(&files, attended),
+                        crate::adding::RemoveMode::Delete => crate::adding::delete(&files),
                     }
                 });
                 if let Ok(Some(k)) = kept.await.map(|k| k.into_iter().next()) {

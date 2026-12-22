@@ -237,8 +237,8 @@ impl GateView {
         }
         let link = cx.new(|cx| {
             InputState::new(window, cx).placeholder(L(
-                "magnet:?… or https://….torrent",
-                "magnet:?… или https://….torrent",
+                "magnet:?… or any https:// link",
+                "magnet:?… или ссылка https://",
             ))
         });
         let mask = cx.new(|cx| {
@@ -1182,7 +1182,7 @@ impl Render for GateView {
             scroll_body().child(b).children(files)
         } else {
             let mut b = div().flex_shrink_0().flex().flex_col();
-            if choice && already.is_none() {
+            if choice && already.is_none() && !self.is_file() {
                 let adapter = adapter.unwrap_or_else(|| L("the adapter", "адаптер").to_owned());
                 b = b.child(
                     div()
@@ -1534,6 +1534,9 @@ impl GateView {
         if !self.category.is_empty() {
             said.push(Lf!("category {category}", "категория {category}", category = self.category));
         }
+        if self.is_file() {
+            return self.more_line(open, &said, p, cx);
+        }
         said.push(match self.ratio {
             Some(r) if r < 0.005 => L("don't seed", "не раздавать").to_owned(),
             Some(r) => Lf!(
@@ -1543,7 +1546,16 @@ impl GateView {
             ),
             None => L("seed with no limit", "раздавать без предела").to_owned(),
         });
-        dialogs::more_line("g-more", open, &said, p)
+        self.more_line(open, &said, p, cx)
+    }
+
+    /// The dialog has one thing to add, and that is a file from a link (issue #46).
+    fn is_file(&self) -> bool {
+        !self.is_list() && self.one.preview.as_ref().is_some_and(|p| p.direct.is_some())
+    }
+
+    fn more_line(&self, open: bool, said: &[String], p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        dialogs::more_line("g-more", open, said, p)
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.opts_open = !open;
                 cx.notify();

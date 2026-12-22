@@ -35,6 +35,8 @@ pub enum Stop {
     PartFound,
     /// Seeding stopped at a share limit.
     Limit,
+    /// A file from a link (issue #46) is here, and nothing is left to do.
+    Here,
 }
 
 impl Stop {
@@ -44,6 +46,7 @@ impl Stop {
 
     pub fn of(t: &Torrent) -> Option<Self> {
         match t.state {
+            StateName::Done if t.direct.is_some() => Some(Stop::Here),
             StateName::Done => Some(Stop::Limit),
             StateName::Paused => Some(match t.pause_reason {
                 _ if t.found_part.is_some() => Stop::PartFound,
@@ -65,6 +68,7 @@ impl Stop {
             Stop::LowDisk => L("Low disk space", "Мало места"),
             Stop::PartFound => L("Not all files", "Не все файлы"),
             Stop::Limit => L("Limit reached", "Предел достигнут"),
+            Stop::Here => L("Downloaded", "Скачан"),
         }
     }
 
@@ -77,12 +81,16 @@ impl Stop {
             Stop::LowDisk => L("low disk space", "мало места"),
             Stop::PartFound => L("not all files", "не все файлы"),
             Stop::Limit => L("limit reached", "предел достигнут"),
+            Stop::Here => L("downloaded", "скачан"),
         }
     }
 
     /// What goes after the word in the details: the numbers of a limit, or how it goes on.
     pub fn aside(self, t: &Torrent) -> String {
         match self {
+            Stop::ByHand if t.direct.as_ref().is_some_and(|d| !d.resumes && t.progress_bytes > 0) => {
+                L("starts over when resumed", "начнётся заново").to_owned()
+            }
             Stop::ByHand if t.kind == crate::api::Kind::Air || t.finished => {
                 L("not announced to the trackers", "трекерам не сообщает").to_owned()
             }
@@ -96,6 +104,7 @@ impl Stop {
                 L("the rest waits for your choice", "остальное ждёт вашего решения").to_owned()
             }
             Stop::Limit => limit_facts(t).unwrap_or_else(changed_since),
+            Stop::Here => String::new(),
         }
     }
 }
@@ -141,6 +150,7 @@ impl Stop {
                 "Seeding stopped at its share limit.",
                 "Раздача дошла до своего предела и остановлена.",
             ),
+            Stop::Here => L("The file is in its folder.", "Файл лежит в своей папке."),
         }
     }
 }

@@ -8,7 +8,7 @@ use gpui_kit::{Context, Pixels, Point, Window};
 use crate::{
     api::Torrent,
     i18n::L,
-    views::list::{actions as row_actions, menu::can_force, sort::starts},
+    views::list::{actions as row_actions, menu::can_force, sort::{pauses, starts}},
 };
 
 use super::{ClassicView, Pop};
@@ -33,7 +33,7 @@ pub(super) fn affected<'a>(list: &[&'a Torrent], act: FilterAct) -> Vec<&'a Torr
         .filter(|t| match act {
             FilterAct::Start => starts(t),
             FilterAct::ForceStart => can_force(t) && !t.forced,
-            FilterAct::Stop => !starts(t),
+            FilterAct::Stop => pauses(t),
             FilterAct::Remove => true,
         })
         .collect()

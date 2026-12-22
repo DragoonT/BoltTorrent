@@ -58,7 +58,17 @@ pub fn have_of(t: &Torrent) -> f64 {
 
 /// Paused or done: the play button resumes it (`pausedNow`).
 pub fn paused_now(t: &Torrent) -> bool {
-    matches!(t.state, StateName::Paused | StateName::Done)
+    matches!(t.state, StateName::Paused | StateName::Done) && !rests(t)
+}
+
+/// A file from a link (issue #46) that is here: there is nothing left to start or to pause.
+pub fn rests(t: &Torrent) -> bool {
+    t.direct.is_some() && t.finished
+}
+
+/// Pausing it does something.
+pub fn pauses(t: &Torrent) -> bool {
+    !starts(t) && !rests(t)
 }
 
 /// What the pause button and Space do to it: they start one that is paused, done or in error
@@ -377,7 +387,7 @@ pub fn gathered<'a>(
     }
     groups::gather_by(sorted, |t| {
         let (place, name) = state_group(t);
-        (if turned { 4 - place } else { place }, name.to_owned())
+        (if turned { 5 - place } else { place }, name.to_owned())
     })
 }
 
@@ -385,6 +395,8 @@ pub fn gathered<'a>(
 pub fn state_group(t: &Torrent) -> (u8, &'static str) {
     match t.state {
         StateName::Error => (0, errors_heading()),
+        // Nobody stopped it: a file from a link (issue #46) is here, and that is all.
+        _ if rests(t) => (5, L("Downloaded files", "Скачанные файлы")),
         StateName::Paused | StateName::Done => (4, L("Stopped", "Остановлены")),
         StateName::WaitingAdapter | StateName::WaitingNetwork => {
             (3, L("Waiting for network", "Ждут сеть"))
@@ -499,10 +511,14 @@ pub fn queue_numbers(all: &[&Torrent]) -> Vec<(String, u32)> {
         .filter(|t| t.state == StateName::Queued)
         .collect();
     q.sort_by_key(|t| t.queue_pos.unwrap_or(0));
-    q.iter()
-        .enumerate()
-        .map(|(i, t)| (t.info_hash.clone(), i as u32 + 1))
-        .collect()
+    // Files from links (issue #46) wait in a line of their own.
+    let (mut torrents, mut files) = (0, 0);
+    let mut number = |t: &Torrent| {
+        let line = if t.direct.is_some() { &mut files } else { &mut torrents };
+        *line += 1;
+        *line
+    };
+    q.iter().map(|t| (t.info_hash.clone(), number(t))).collect()
 }
 
 #[cfg(test)]

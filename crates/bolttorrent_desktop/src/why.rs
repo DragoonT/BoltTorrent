@@ -119,7 +119,8 @@ impl Act {
 
 /// Why `t` is slow or stands; None: it is not, or there is nothing sure to say.
 pub fn why(t: &Torrent, s: &Snapshot, w: &World) -> Option<Why> {
-    if t.error.is_some() {
+    // A file from a link (issue #46) says it all in its own line: it has a server, no swarm.
+    if t.error.is_some() || t.direct.is_some() {
         return None;
     }
     if t.kind == Kind::Air || t.finished {
@@ -140,7 +141,7 @@ pub fn why(t: &Torrent, s: &Snapshot, w: &World) -> Option<Why> {
                 gb: w.guard_gb,
             }),
             // Its person knows; the button under it says how it goes on.
-            Stop::ByHand | Stop::PartFound | Stop::Limit => None,
+            Stop::ByHand | Stop::PartFound | Stop::Limit | Stop::Here => None,
         },
         StateName::Checking if t.check_waits() => {
             Some(Why::CheckWaits { at_once: s.settings.behaviour.max_checking })

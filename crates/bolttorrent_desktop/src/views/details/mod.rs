@@ -11,6 +11,7 @@ mod check_files;
 mod comment;
 mod copy_path;
 mod delete_files;
+pub(crate) mod direct;
 mod file_sort;
 mod facts;
 mod files;
@@ -78,7 +79,9 @@ fn files_astray(t: &Torrent) -> bool {
 /// What mends a torrent in error: "Use existing folder…" when its files are not where the list
 /// has them (checked there by reading, nothing moved), else a download's files are moved.
 pub fn mend_label(t: &Torrent) -> &'static str {
-    if files_astray(t) {
+    if t.direct.is_some() {
+        L("Try again", "Попробовать ещё раз")
+    } else if files_astray(t) {
         crate::views::dialogs::use_folder::label()
     } else {
         L("Move files…", "Перенести файлы…")
@@ -87,7 +90,9 @@ pub fn mend_label(t: &Torrent) -> &'static str {
 
 /// The same in fewer words, for the column at its narrowest.
 fn mend_short(t: &Torrent) -> &'static str {
-    if files_astray(t) {
+    if t.direct.is_some() {
+        L("Try again", "Ещё раз")
+    } else if files_astray(t) {
         crate::views::dialogs::use_folder::short_label()
     } else {
         L("Move…", "Перенести…")
@@ -97,7 +102,10 @@ fn mend_short(t: &Torrent) -> &'static str {
 /// Asks for the folder and does what `mend_label` says.
 pub fn mend<V: 'static>(model: &Entity<AppModel>, t: &Torrent, cx: &mut Context<V>) {
     let (model, h) = (model.clone(), t.info_hash.clone());
-    if files_astray(t) {
+    if t.direct.is_some() {
+        // Its server is asked again (issue #46).
+        crate::views::list::actions::set_paused(&model, vec![h], false, cx);
+    } else if files_astray(t) {
         crate::views::dialogs::use_folder::use_folder_dialog(model, vec![h], cx);
     } else {
         crate::views::dialogs::move_storage_dialog(model, h, |_: &mut V, _, _| {}, cx);
@@ -1579,7 +1587,7 @@ impl Render for DetailsView {
         // A tab the torrent has not got (Files of a single file, HTTP sources of Air's) shows
         // the Overview, as in the column.
         let files_n = self.files.as_ref().map(Vec::len);
-        let tabs = panel::shown_tabs(files_n, self.has_sources(&t));
+        let tabs = panel::tabs_of(&t, files_n, self.has_sources(&t));
         if !leaving && (files_n.is_some() || self.tab != DetailsTab::Files) && !tabs.contains(&self.tab) {
             self.set_tab(DetailsTab::Overview, cx);
         }

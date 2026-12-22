@@ -232,7 +232,7 @@ impl GateView {
     fn said(&self, one: &One, cx: &App) -> (String, bool) {
         if let Some(why) = one.refused.as_ref().or(one.error.as_ref()) {
             return match one.page {
-                true => (L("a web page, not a torrent", "это страница, а не торрент").to_owned(), true),
+                true => (L("a web page, not a file", "это страница, а не файл").to_owned(), true),
                 false => (why.clone(), true),
             };
         }
@@ -260,7 +260,10 @@ impl GateView {
             return calm(L("no files ticked", "не отмечен ни один файл"));
         }
         let (n, all) = (one.sel.len(), p.files.len());
-        let mut text = if n == all {
+        let mut text = if let Some(d) = &p.direct {
+            // A file from a link (issue #46): where it comes from says more than "1 file".
+            d.host.clone()
+        } else if n == all {
             count(all as u64, ["file", "files"], ["файл", "файла", "файлов"])
         } else {
             Lf!(

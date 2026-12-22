@@ -738,6 +738,14 @@ fn size_cell(text: String, p: &Palette) -> Div {
 
 /// «38 файлов, 21,4 ГБ», under the name of the torrent.
 pub(super) fn size_words(preview: &Preview) -> String {
+    if let Some(d) = &preview.direct {
+        // A file from a link (issue #46): where it comes from says as much as its size.
+        let size = match d.size_known {
+            true => bytes(preview.total_bytes),
+            false => L("size unknown", "размер неизвестен").to_owned(),
+        };
+        return format!("{size} · {}", d.host);
+    }
     let n = preview.files.len() as u64;
     let files = count(n, ["file", "files"], ["файл", "файла", "файлов"]);
     let size = bytes(preview.total_bytes);

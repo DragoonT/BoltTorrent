@@ -48,6 +48,8 @@ mod health;
 mod miles;
 #[path = "demo_full.rs"]
 mod full;
+#[path = "demo_links.rs"]
+mod links;
 #[path = "demo_trend.rs"]
 mod trend;
 #[path = "demo_search.rs"]
@@ -147,6 +149,8 @@ pub enum Scenario {
     /// Chosen files of a download checked, each with another result, and such a check under way
     /// (issue #42, `demo/check_files.rs`).
     Chosen,
+    /// Files from http(s) links (issue #46, `demo_links.rs`).
+    Links,
 }
 
 impl Scenario {
@@ -176,6 +180,7 @@ impl Scenario {
             "stops" => Some(Scenario::Stops),
             "slow" => Some(Scenario::Slow),
             "chosen" => Some(Scenario::Chosen),
+            "links" => Some(Scenario::Links),
             _ => None,
         }
     }
@@ -1649,6 +1654,9 @@ impl State {
         if scenario == Scenario::Chosen {
             check_files::set(&mut st);
         }
+        if scenario == Scenario::Links {
+            links::set(&mut st);
+        }
         if scenario == Scenario::Found {
             let many = |t: &MockTorrent| {
                 t.t.kind == Kind::Intake && t.files.iter().filter(|f| f.length > 0).count() > 2
@@ -2104,6 +2112,8 @@ impl State {
         let mut active = 0;
         let mut queue: Vec<usize> = (0..self.torrents.len())
             .filter(|&i| self.torrents[i].t.kind == Kind::Intake && !self.torrents[i].t.finished)
+            // A file from a link has places of its own (issue #46).
+            .filter(|&i| self.torrents[i].t.direct.is_none())
             .collect();
         queue.sort_by_key(|&i| self.torrents[i].t.queue_pos.unwrap_or(0));
         for i in queue {
@@ -2187,7 +2197,11 @@ impl State {
                 t.sync_check();
             }
             t.t.uploaded_bytes += t.t.up_bps;
-            if t.t.down_bps > 0 {
+            links::tick(t);
+            if t.t.down_bps > 0 && t.t.direct.as_ref().is_some_and(|d| !d.size_known) {
+                t.t.progress_bytes += t.t.down_bps;
+                t.t.downloaded_bytes += t.t.down_bps;
+            } else if t.t.down_bps > 0 {
                 // What waits for its check is not asked for.
                 let unread = t.t.rest.map_or(0, |r| r.bytes);
                 let need = t.t.selected_bytes.saturating_sub(t.t.progress_bytes + unread);
@@ -2199,7 +2213,7 @@ impl State {
                     t.t.finished = true;
                     t.t.finished_unix = Some(now);
                     t.t.queue_pos = None;
-                    t.t.state = StateName::Seeding;
+                    t.t.state = if t.t.direct.is_some() { StateName::Done } else { StateName::Seeding };
                     t.t.down_bps = 0;
                     t.t.eta_secs = None;
                     t.up_base = 0.3 * MB;
@@ -2694,6 +2708,13 @@ impl State {
 
     fn add(&mut self, req: AddRequest) -> anyhow::Result<String> {
         let key = req.source.key().to_owned();
+        if links::gives_a_file(&key) {
+            let name = req.opts.renames.get(&0).and_then(|p| p.last().cloned());
+            let category = req.opts.category.filter(|c| !c.is_empty());
+            let id = links::add(self, &key, &req.folder, name, req.start_paused, category);
+            self.emit();
+            return id.context("This download is already in the list");
+        }
         let Some(mut t) = self.previews.remove(&key) else {
             bail!("Preview the torrent first");
         };
@@ -2934,6 +2955,11 @@ impl State {
             t.t.state = StateName::Checking;
             t.t.check_fraction = Some(0.0);
             t.t.pause_reason = None;
+        } else if t.t.direct.is_some() && !t.t.finished {
+            // A file from a link (issue #46) has places of its own; here there is always one.
+            t.t.state = StateName::Downloading;
+            t.t.pause_reason = None;
+            t.down_base = t.down_base.max(6. * MB);
         } else if t.t.kind == Kind::Intake && !t.t.finished {
             t.t.state = StateName::Queued;
             t.t.pause_reason = Some(PauseReason::Queue);
@@ -4441,6 +4467,9 @@ impl Backend for DemoBackend {
             );
             // Any address that is not one of a .torrent is a page here, unless a feed gave it:
             // some give the .torrent without saying so.
+            if let Some(p) = links::preview(s, source.key()) {
+                return Ok(p);
+            }
             let fed = s.rss_list.iter().any(|x| x.link == source.key());
             anyhow::ensure!(
                 fed || crate::views::dialogs::links::surely_torrent(&source),

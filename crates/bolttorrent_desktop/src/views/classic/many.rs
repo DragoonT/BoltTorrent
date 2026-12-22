@@ -14,7 +14,7 @@ use crate::{
     i18n::{L, Lf},
     model::AppModel,
     theme::{self, Palette},
-    views::list::{actions as row_actions, menu::RowAct, sort::starts},
+    views::list::{actions as row_actions, menu::RowAct, sort::{pauses, starts}},
 };
 
 use super::ui::{self, Btn, look_of, tok, two};
@@ -110,7 +110,7 @@ pub fn render<V: 'static>(
 
     // One button does one thing to all of them; what would change nothing is asleep.
     let can_start = list.iter().any(|t| starts(t));
-    let can_pause = list.iter().any(|t| !starts(t));
+    let can_pause = list.iter().any(|t| pauses(t));
     let edit = L("Category, tags, limits…", "Категория, метки, пределы…");
     let magnets = L("Copy magnet links", "Скопировать magnet-ссылки");
     let all = [

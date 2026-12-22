@@ -64,7 +64,7 @@ use crate::{
     views::{
         details::DetailsView,
         drag,
-        list::{actions as row_actions, menu::RowAct, sort::starts},
+        list::{actions as row_actions, menu::RowAct, sort::{pauses, starts}},
         popout,
         stats::StatsView,
     },
@@ -1067,7 +1067,7 @@ impl ClassicView {
         let targets = self.targets(cx);
         (
             targets.iter().any(starts),
-            targets.iter().any(|t| !starts(t)),
+            targets.iter().any(pauses),
             !targets.is_empty(),
         )
     }
@@ -1089,7 +1089,7 @@ impl ClassicView {
     }
 
     fn set_paused_selected(&mut self, paused: bool, cx: &mut Context<Self>) {
-        let targets = self.targets(cx).into_iter().filter(|t| starts(t) != paused);
+        let targets = self.targets(cx).into_iter().filter(|t| if paused { pauses(t) } else { starts(t) });
         let hashes = targets.map(|t| t.info_hash).collect();
         row_actions::set_paused(&self.model, hashes, paused, cx);
     }

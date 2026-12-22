@@ -176,7 +176,7 @@ pub(crate) fn save(path: &Path, list: &[Direct]) -> anyhow::Result<()> {
 }
 
 /// An id in the form of an info hash, the same for the same link.
-pub(crate) fn id_of(url: &str) -> String {
+pub fn id_of(url: &str) -> String {
     let fnv = |seed: u64| {
         let step = |h: u64, b: &u8| (h ^ u64::from(*b)).wrapping_mul(0x0000_0100_0000_01b3);
         url.as_bytes().iter().fold(0xcbf2_9ce4_8422_2325 ^ seed, step)

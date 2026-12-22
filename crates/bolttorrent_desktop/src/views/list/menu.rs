@@ -80,6 +80,55 @@ pub enum RowAct {
     ReplaceTrackers,
 }
 
+/// The commands that mean something for a file from a link (issue #46), too: it has no pieces, no
+/// peers, no trackers and no place among the torrents of the queue, and it stays where it was put.
+pub fn for_a_file(act: RowAct) -> bool {
+    use RowAct::*;
+    matches!(
+        act,
+        Pause | Resume | Details | DetailsWindow | OpenFolder | Options | Rename | Force | CopyMagnet
+            | Remove | CopyName | Edit | Play | CopyMenu | CopyPath
+    )
+}
+
+/// The menu of a file from a link.
+fn file_menu(t: &Torrent) -> Vec<Entry> {
+    let mut items = Vec::new();
+    if !super::sort::rests(t) {
+        let start = starts(t);
+        items.push(hinted(
+            pause_label(t),
+            if start { glyph::PLAY } else { glyph::PAUSE },
+            if start { RowAct::Resume } else { RowAct::Pause },
+            L("Space", "Пробел"),
+        ));
+        if waits(t) || t.forced {
+            items.push(force_entry(t));
+        }
+    }
+    items.push(hinted(L("Open folder", "Открыть папку"), glyph::FOLDER_OPEN, RowAct::OpenFolder, "Ctrl+E"));
+    if playable(t) {
+        items.push(Entry::Item(row(L("Play in your player", "Смотреть в плеере"), glyph::PLAYER, RowAct::Play)));
+    }
+    items.extend([
+        hinted(L("Details", "Подробнее"), glyph::INFO, RowAct::Details, "Enter"),
+        Entry::Sep,
+        hinted(L("Category and tags…", "Категория и метки…"), glyph::EDIT, RowAct::Edit, "Alt+Enter"),
+        hinted(L("Rename in the list…", "Переименовать в списке…"), glyph::RENAME, RowAct::Rename, "F2"),
+        Entry::Sep,
+        hinted(L("Copy link", "Скопировать ссылку"), glyph::COPY, RowAct::CopyMagnet, "Ctrl+Shift+C"),
+        hinted(L("Copy name", "Скопировать название"), glyph::COPY, RowAct::CopyName, "Ctrl+C"),
+        Entry::Item(row(L("Copy the path", "Скопировать путь"), glyph::PATH, RowAct::CopyPath)),
+        Entry::Sep,
+        Entry::Item(Item {
+            hint: Some("Del"),
+            danger: true,
+            ..row(L("Remove…", "Убрать…"), glyph::DELETE, RowAct::Remove)
+        }),
+    ]);
+    items
+}
+
 /// "Copy ›" (qBittorrent 5.3): name, info hashes v1 and v2, magnet link, comment, content
 /// path. "Info hash v2" works only for a v2 or hybrid torrent (BEP 52).
 pub fn copy_menu(t: &Torrent) -> Vec<Entry> {
@@ -157,6 +206,8 @@ fn order_toggles(t: &Torrent) -> Vec<Entry> {
 pub fn playable(t: &Torrent) -> bool {
     matches!(t.content, ContentHint::Video | ContentHint::Audio)
         && (t.kind == Kind::Air || t.progress_bytes > 0)
+        // A file from a link (issue #46) is opened as it is, once it is whole.
+        && (t.direct.is_none() || t.finished)
 }
 
 /// Super seeding is for torrents that are complete: Air's, and downloads once finished.
@@ -172,7 +223,7 @@ pub fn can_mark_complete(t: &Torrent) -> bool {
 
 /// Force start jumps the queue, and Air never waits in one.
 pub fn can_force(t: &Torrent) -> bool {
-    t.kind == Kind::Intake
+    t.kind == Kind::Intake && !super::sort::rests(t)
 }
 
 /// It has a place in the queue of downloads.
@@ -518,6 +569,9 @@ pub fn with_details_shown(mut menu: Vec<Entry>) -> Vec<Entry> {
 /// the window's (`actions::bind_keys`); a command picked on one of several picked rows applies
 /// to all of them.
 pub fn row_menu(t: &Torrent, kind: Kind) -> Vec<Entry> {
+    if t.direct.is_some() {
+        return file_menu(t);
+    }
     let start = starts(t);
     let mut items = vec![if t.found_part.is_some() {
         // A download pointed at a folder that holds a part of its files goes on only when it is

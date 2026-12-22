@@ -253,7 +253,7 @@ pub fn look_of(t: &Torrent, p: &Palette) -> Look {
         StateName::Seeding => l(p.green, "circle-arrow-up", L("Seeding", "Раздаётся")),
         StateName::Done => Look {
             dim: true,
-            ..l(p.green, "circle-check", Stop::Limit.word())
+            ..l(p.green, "circle-check", Stop::of(t).map_or("", Stop::word))
         },
         // Issue #9: its check stands where it was paused, and starts over when resumed. The
         // short Russian word fits the Status column as «Пауза» does.

@@ -2,7 +2,7 @@
 
 use crate::{
     api::{
-        CheckPhase, ContentHint, EngineEvent, EventKind, Kind, StateName, Startup, StartupStep, Torrent,
+        CheckPhase, ContentHint, DirectRetry, DirectRow, EngineEvent, EventKind, Kind, StateName, Startup, StartupStep, Torrent,
     },
     format::{bytes, count, duration, percent},
     i18n::{L, Lf, Lang, lang},
@@ -243,6 +243,7 @@ pub fn what_is_here(t: &Torrent) -> String {
         Lf!("{size}, not started yet", "{size}, ещё не начата")
     }];
     parts.extend(rest_words(t));
+    parts.extend(t.direct.as_ref().map(|d| d.host.clone()));
     parts.join(" · ")
 }
 
@@ -258,6 +259,10 @@ pub fn check_paused(t: &Torrent) -> bool {
 /// is shown then, neither the last one nor 0 %: a dash, and the words of [`check_aside`] or
 /// [`line`].
 pub fn share_unknown(t: &Torrent) -> bool {
+    // Issue #46: the server did not say how large its file is.
+    if let Some(d) = &t.direct {
+        return !d.size_known && !t.finished;
+    }
     // Issue #32: of one that downloads before its check is over, what is here for sure is known.
     t.rest.is_none()
         && (t.check_waits() || check_paused(t) || (t.state == StateName::Loading && !t.finished))
@@ -404,6 +409,9 @@ pub fn check_now(t: &Torrent) -> Option<(&'static str, String)> {
 
 /// The second line of a list row. `queue_no` is the place in line among queued torrents.
 pub fn line(t: &Torrent, queue_no: Option<u32>) -> String {
+    if let Some(d) = t.direct.as_ref().filter(|_| t.state != StateName::Error) {
+        return file_line(t, d);
+    }
     match t.state {
         StateName::Error => {
             // In the row's lower case, like the other lines; the details say it as a sentence.
@@ -533,6 +541,57 @@ pub fn line(t: &Torrent, queue_no: Option<u32>) -> String {
         parts.push(L("a moved file's original stays", "оригинал перенесённого файла остался").to_owned());
     }
     parts.join(" · ")
+}
+
+/// The line of a file from a link (issue #46): how much is here, and where it comes from.
+fn file_line(t: &Torrent, d: &DirectRow) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    match t.state {
+        StateName::Paused => parts.extend(Stop::of(t).filter(|s| *s != Stop::ByHand).map(|s| s.low().to_owned())),
+        StateName::Done | StateName::Queued | StateName::WaitingNetwork => parts.push(state_word(t).to_owned()),
+        _ => {}
+    }
+    if t.finished {
+        parts.push(bytes(t.total_bytes));
+    } else {
+        parts.push(how_much(t, d));
+    }
+    if let Some(again) = &d.retry {
+        parts.push(asked_again(again));
+    } else if let Some(eta) = t.eta_secs.filter(|_| t.state == StateName::Downloading && t.down_bps > 0) {
+        let time = crate::format::eta(eta);
+        parts.push(Lf!("{time} left", "ещё {time}"));
+    }
+    parts.push(d.host.clone());
+    parts.join(" · ")
+}
+
+/// "12 MB of 40 MB", or only what came while the server does not say how much there is.
+pub fn how_much(t: &Torrent, d: &DirectRow) -> String {
+    let here = bytes(t.progress_bytes);
+    if d.size_known {
+        let all = bytes(t.total_bytes);
+        Lf!("{here} of {all}", "{here} из {all}")
+    } else {
+        Lf!("{here}, size unknown", "{here}, размер неизвестен")
+    }
+}
+
+/// When a file from a link that failed is asked for again.
+pub fn asked_again(r: &DirectRetry) -> String {
+    if r.in_secs == 0 {
+        return L("trying again now", "пробуем снова").to_owned();
+    }
+    let time = soon(r.in_secs);
+    Lf!("trying again in {time}", "попробуем снова через {time}")
+}
+
+/// A short wait that is watched: in seconds under a minute.
+pub fn soon(secs: u64) -> String {
+    match secs {
+        0..60 => Lf!("{n} s", "{n} с", n = secs),
+        _ => duration(secs),
+    }
 }
 
 /// A tracker's or a torrent's error in plain words. Network errors come from the OS in its own
@@ -2091,5 +2150,31 @@ mod tests {
             "Отмечено завершённой без проверки. Каждый кусок проверяется перед первой отдачей"
         );
         assert_eq!(failed, "Не удалось заново проверить файлы: движок остановлен");
+    }
+
+    /// Issue #46: a file from a link says how much of it is here and where it comes from, never a
+    /// word of peers, seeds or a ratio.
+    #[test]
+    fn a_file_from_a_link_tells_its_own_story() {
+        let _g = crate::i18n::TEST_LOCK.lock();
+        crate::i18n::set_lang(Lang::En);
+        let mut t = crate::views::list::sort::tests::torrent("a.zip", Kind::Intake, StateName::Downloading);
+        (t.total_bytes, t.selected_bytes, t.progress_bytes) = (4 << 20, 4 << 20, 1 << 20);
+        t.direct = Some(DirectRow { host: "h.example".into(), size_known: true, resumes: true, retry: None });
+        (t.down_bps, t.eta_secs) = (1 << 20, Some(3));
+        let said = line(&t, None);
+        assert!(said.contains(" of ") && said.contains("left") && said.ends_with("h.example"), "{said}");
+        (t.down_bps, t.eta_secs) = (0, None);
+        t.direct.as_mut().unwrap().retry =
+            Some(DirectRetry { in_secs: 20, tries: 1, why: "The connection broke".into() });
+        assert!(line(&t, None).contains("trying again in 20 s"));
+        let d = t.direct.as_mut().unwrap();
+        (d.retry, d.size_known) = (None, false);
+        assert!(share_unknown(&t) && line(&t, None).contains("size unknown"));
+        (t.state, t.finished) = (StateName::Done, true);
+        let said = line(&t, None);
+        assert!(said.starts_with("downloaded") && !said.contains("limit"), "{said}");
+        assert!(!share_unknown(&t));
+        assert_eq!(state_word(&t), "downloaded");
     }
 }

@@ -30,7 +30,7 @@ use super::{
     bar,
     menu::{RowAct, pause_label, playable},
     queue_drag::QueueList as _,
-    sort::{share_of, starts},
+    sort::{rests, share_of, starts},
     ui::{
         Variant, button, icon_button, mix_over, quiet_icon, state_pill, tag_pill, text_width, tip,
     },
@@ -597,15 +597,15 @@ impl ListView {
             .items_center()
             .gap(px(if beside { 6. } else { 4. }))
             .opacity(seen)
-            .child(
+            .children((!rests(t)).then(|| {
                 one("pause", go, pause_label(t)).on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
                     this.select(Some(hp.clone()), cx);
                     if let Some(t) = this.model.read(cx).torrent(&hp).cloned() {
                         this.toggle_pause(&t, cx);
                     }
-                })),
-            )
+                }))
+            }))
             .children((beside && playable(t)).then(|| {
                 one("play", glyph::PLAYER, L("Play in your player", "Смотреть в плеере")).on_click(
                     cx.listener(move |this, _, _, cx| {
@@ -786,7 +786,7 @@ fn story_cuts(story: &str) -> Vec<String> {
 /// before, or 0 %.
 fn row_figure(t: &Torrent) -> String {
     let (share, seed) = share_of(t);
-    let shares_now = !t.state.on_files() && (t.kind == Kind::Air || t.finished || seed.is_some());
+    let shares_now = bar::whole(t) || !t.state.on_files() && seed.is_some();
     if shares_now {
         ratio(copies(t))
     } else if share_unknown(t) {

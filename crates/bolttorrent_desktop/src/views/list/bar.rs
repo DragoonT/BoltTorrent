@@ -29,7 +29,7 @@ pub(super) enum Fill {
 
 /// Everything chosen is here, so what tells is how many copies it gave away.
 pub(super) fn whole(t: &Torrent) -> bool {
-    !t.state.on_files() && (t.kind == Kind::Air || t.finished)
+    !t.state.on_files() && (t.kind == Kind::Air || t.finished) && t.direct.is_none()
 }
 
 impl Fill {

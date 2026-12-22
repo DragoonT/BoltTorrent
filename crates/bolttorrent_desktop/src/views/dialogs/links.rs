@@ -85,6 +85,9 @@ pub fn name_of(source: &Source) -> String {
         return name_in(key).unwrap_or_else(|| L("Magnet link", "Magnet-ссылка").to_owned());
     }
     if !surely_torrent(source) {
+        if let Some(file) = file_in(key) {
+            return file;
+        }
         // "download.php" or a number says nothing; the site does.
         let site = key.split_once("://").map_or(key, |(_, rest)| rest);
         return site.split(['/', '?', '#']).next().unwrap_or(site).to_owned();
@@ -102,6 +105,17 @@ pub fn name_of(source: &Source) -> String {
         Source::Url(_) => unescaped(stem, false),
         _ => stem.to_owned(),
     }
+}
+
+/// The name of the file an address ends with ("setup.exe"), unless it is a program of the site
+/// that gives one ("get.php").
+fn file_in(url: &str) -> Option<String> {
+    let path = url.split_once("://")?.1.split(['?', '#']).next()?;
+    let name = path.split_once('/')?.1.rsplit('/').next()?;
+    let ending = name.rsplit_once('.')?.1.to_ascii_lowercase();
+    let page = ["php", "html", "htm", "asp", "aspx", "jsp", "cgi"].contains(&ending.as_str());
+    let looks = (1..=5).contains(&ending.len()) && ending.chars().all(|c| c.is_ascii_alphanumeric());
+    (looks && !page).then(|| unescaped(name, false))
 }
 
 /// Whether a torrent of the list takes the trackers of this one: with `merge` (`merges`) on, a
@@ -126,8 +140,8 @@ pub fn gave_a_page(e: &anyhow::Error) -> bool {
 /// What is said of such an address, and what to do.
 pub fn page_words() -> &'static str {
     L(
-        "This is a web page, not a torrent. Copy the .torrent or magnet link from it.",
-        "Это страница, а не торрент. Скопируйте на ней ссылку на .torrent или magnet.",
+        "This is a web page. Copy the link to the file, the .torrent or the magnet from it.",
+        "Это страница. Скопируйте на ней ссылку на сам файл, .torrent или magnet.",
     )
 }
 

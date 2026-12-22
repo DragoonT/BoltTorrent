@@ -46,7 +46,7 @@ use crate::{
     sys,
     tray::WindowAction,
     views::{
-        list::{ListView, actions::*, menu::RowAct, sort::starts},
+        list::{ListView, actions::*, menu::RowAct, sort::{pauses, starts}},
         mini,
     },
 };
@@ -202,7 +202,7 @@ pub fn wire<V: 'static>(
     type M = Entity<AppModel>;
     type T = Entity<ListView>;
     fn pause<V: 'static>(m: &M, paused: bool, cx: &mut Context<V>) {
-        let targets = targets(m.read(cx), None).into_iter().filter(|t| starts(t) != paused);
+        let targets = targets(m.read(cx), None).into_iter().filter(|t| if paused { pauses(t) } else { starts(t) });
         let hashes = targets.map(|t| t.info_hash).collect();
         set_paused(m, hashes, paused, cx);
     }
@@ -258,7 +258,7 @@ pub fn now_in_tablo(m: &AppModel, cx: &gpui_kit::App) -> Now {
         pane_shown: false,
         has_target: !targets.is_empty(),
         can_start: targets.iter().any(starts),
-        can_pause: targets.iter().any(|t| !starts(t)),
+        can_pause: targets.iter().any(pauses),
         can_remove: !targets.is_empty(),
         gone: m.last_gone(cx).is_some(),
         can_up,

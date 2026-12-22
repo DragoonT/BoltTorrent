@@ -313,6 +313,14 @@ impl GateView {
     }
 
     fn take_found(&mut self, id: Id, req: u64, found: anyhow::Result<Preview>, cx: &mut Context<Self>) {
+        // Air only seeds: what a link gives that is no .torrent is looked at as a download.
+        if self.kind == Kind::Air
+            && found.as_ref().is_err_and(links::gave_a_page)
+            && self.one.id == id
+            && self.one.req == req
+        {
+            return self.set_kind(Kind::Intake, cx);
+        }
         let snap = self.model.read(cx).snap.clone();
         let (kind, alone) = (self.kind, self.all.is_empty());
         let Some(one) = self.one_mut(id).filter(|one| one.req == req) else {

@@ -104,6 +104,10 @@ fn status(t: &Torrent, place: Option<u32>, p: &Palette) -> (Hsla, bool, String, 
     {
         return (p.text_2, false, word.into(), what);
     }
+    if let Some(r) = t.direct.as_ref().and_then(|d| d.retry.as_ref()) {
+        let word = L("The connection broke", "Связь прервалась");
+        return (p.amber, false, word.into(), crate::present::asked_again(r));
+    }
     match t.state {
         // The cause and what goes with it (issue #39). Its share is the big figure right under
         // the line.
@@ -305,7 +309,7 @@ fn row_with(
 /// A value and a quieter tail: "41 GB · 3.4 copies".
 /// When it was added: how long ago within a day, the date alone further back. Together they said
 /// the day twice («вт, 22 дек · сегодня в 07:49»).
-fn added_words(at: u64, now: u64) -> String {
+pub(super) fn added_words(at: u64, now: u64) -> String {
     if now.saturating_sub(at) < 86_400 {
         ago(at, now)
     } else {
@@ -315,7 +319,7 @@ fn added_words(at: u64, now: u64) -> String {
 
 /// A line of a section with buttons at its end. In a column this narrow (`tight`) the label
 /// stands over it: beside it two letters of the folder were left.
-fn line(
+pub(super) fn line(
     label: &str,
     value: AnyElement,
     buttons: Vec<AnyElement>,
@@ -347,7 +351,7 @@ fn line(
 }
 
 /// A path or a hash, the whole of it in the tooltip.
-fn mono(id: &'static str, s: String, p: &Palette) -> AnyElement {
+pub(super) fn mono(id: &'static str, s: String, p: &Palette) -> AnyElement {
     div()
         .id(id)
         .truncate()
@@ -423,7 +427,7 @@ pub(super) fn main_button(
 ) -> Stateful<Div> {
     let loud = act.loud();
     let (bg, fg, hover, disc) = match act {
-        MainAct::OpenFolder | MainAct::Mend | MainAct::Rest => (
+        MainAct::OpenFolder | MainAct::Mend | MainAct::Again | MainAct::Rest => (
             p.k,
             p.k_ink,
             theme::mix(p.k, gpui_kit::white(), 0.88),
@@ -563,15 +567,27 @@ pub enum MainAct {
     OpenFolder,
     /// A torrent in error: the way out its error names (`DetailsView::mend`).
     Mend,
+    /// A file from a link (issue #46) that failed: its server is asked again.
+    Again,
     /// A download pointed at a folder that holds a part of its files: "Download the rest here"
     /// (it does not resume without being told so, issue #14).
     Rest,
 }
 
+/// `shown_tabs` of this torrent; a file from a link (issue #46) has its own few.
+pub(super) fn tabs_of(t: &Torrent, files: Option<usize>, sources: bool) -> Vec<DetailsTab> {
+    match t.direct {
+        Some(_) => super::direct::TABS.to_vec(),
+        None => shown_tabs(files, sources),
+    }
+}
+
 impl MainAct {
     pub fn of(t: &Torrent) -> Self {
         let paused = matches!(t.state, StateName::Paused | StateName::Done);
-        if t.state == StateName::Error {
+        if t.state == StateName::Error && t.direct.is_some() {
+            MainAct::Again
+        } else if t.state == StateName::Error {
             MainAct::Mend
         } else if t.found_part.is_some() {
             MainAct::Rest
@@ -587,7 +603,7 @@ impl MainAct {
     /// All of it in the accent only when there is something to do; Pause and Resume are never
     /// the loudest thing on screen.
     pub fn loud(self) -> bool {
-        matches!(self, MainAct::OpenFolder | MainAct::Mend | MainAct::Rest)
+        matches!(self, MainAct::OpenFolder | MainAct::Mend | MainAct::Again | MainAct::Rest)
     }
 
     pub fn glyph(self) -> char {
@@ -595,7 +611,7 @@ impl MainAct {
             MainAct::Pause => glyph::PAUSE,
             MainAct::Resume => glyph::PLAY,
             MainAct::OpenFolder | MainAct::Mend => glyph::FOLDER_OPEN,
-            MainAct::Rest => glyph::DOWNLOAD,
+            MainAct::Rest | MainAct::Again => glyph::DOWNLOAD,
         }
     }
 }
@@ -680,7 +696,10 @@ impl DetailsView {
         };
         let want = t.as_ref().map(|t| t.info_hash.clone());
         let files_n = self.files.as_ref().map(Vec::len);
-        let tabs = shown_tabs(files_n, t.as_ref().is_some_and(|t| self.has_sources(t)));
+        let tabs = t.as_ref().map_or_else(
+            || shown_tabs(files_n, false),
+            |t| tabs_of(t, files_n, self.has_sources(t)),
+        );
         // A tab the torrent has not got (Files of a single file) shows the Overview.
         let tab = if tabs.contains(&tab) || (files_n.is_none() && tab == DetailsTab::Files) {
             tab
@@ -741,6 +760,10 @@ impl DetailsView {
 
         let cause = if self.tab == DetailsTab::Overview { self.cause(t, cx) } else { None };
         let body = match self.tab {
+            DetailsTab::Overview if t.direct.is_some() => {
+                let d = t.direct.clone().unwrap_or_default();
+                self.file_overview(t, &d, p, window, cx)
+            }
             DetailsTab::Overview => self.panel_overview(t, cause.as_ref(), p, window, cx),
             DetailsTab::Journal => self.render_log(t, p, window, cx),
             DetailsTab::Files => self.render_files(t, window, p, cx),
@@ -919,7 +942,10 @@ impl DetailsView {
         let unknown = crate::present::share_unknown(t);
         let checking = t.share_is_of_files() && !unknown;
         let share_view = checking || (!air && !t.finished);
-        let (digits, unit) = if share_view && unknown {
+        let file = t.direct.is_some();
+        let (digits, unit) = if file && t.finished {
+            split_sign(&percent(1.))
+        } else if share_view && unknown {
             ("—".to_owned(), String::new())
         } else if share_view {
             let f = if checking {
@@ -949,12 +975,18 @@ impl DetailsView {
             facts.push((bytes(t.progress_bytes), of));
         } else {
             // While the files of a download are checked nothing of its upload is asked about.
-            if air || t.finished {
+            if file && !t.finished {
+                facts.push((bytes(t.progress_bytes), L("so far", "скачано").to_owned()));
+            } else if air || t.finished && !file {
                 facts.push((bytes(t.uploaded_bytes), L("sent", "отдано").to_owned()));
             }
-            facts.push((size, L("size", "размер").to_owned()));
+            if !file || t.finished {
+                facts.push((size, L("size", "размер").to_owned()));
+            }
         }
-        facts.push((t.peers_connected.to_string(), peers_word.to_owned()));
+        if !file {
+            facts.push((t.peers_connected.to_string(), peers_word.to_owned()));
+        }
         // The dash is dim: there is no figure to read, and in white it looked like an empty bar.
         let ink = if share_view && unknown { p.text_3 } else { p.text };
         let figures = head_figures(digits, unit, ink, facts, self.room, p, window, cx);
@@ -1307,7 +1339,15 @@ impl DetailsView {
                 }))
         };
         let mut rounds = Vec::new();
-        if act == MainAct::OpenFolder {
+        if t.direct.is_some() {
+            // Nothing to check and nothing to seed.
+            if act != MainAct::OpenFolder {
+                rounds.push(folder_btn(format!("panel-folder-{h}"), t.folder.clone(), cx));
+            }
+            if playable {
+                rounds.push(play_btn(h.clone(), L("Play in your player", "Смотреть в плеере"), cx));
+            }
+        } else if act == MainAct::OpenFolder {
             let hs = h.clone();
             rounds.push(
                 round(format!("panel-seed-{h}"), glyph::PLAY, p)
@@ -1346,12 +1386,12 @@ impl DetailsView {
             MainAct::Pause => L("Pause", "Пауза"),
             MainAct::Resume => L("Resume", "Продолжить"),
             MainAct::OpenFolder => L("Open folder", "Открыть папку"),
-            MainAct::Mend => Self::mend_label(t),
+            MainAct::Mend | MainAct::Again => Self::mend_label(t),
             MainAct::Rest => crate::views::dialogs::use_folder::rest_label(),
         };
         // The same in fewer words, for a column too narrow for all of them.
         let short = match act {
-            MainAct::Mend => super::mend_short(t),
+            MainAct::Mend | MainAct::Again => super::mend_short(t),
             MainAct::Rest => crate::views::dialogs::use_folder::short_rest_label(),
             _ => whole,
         };
@@ -1383,7 +1423,7 @@ impl DetailsView {
         let wide = main_button(format!("panel-pause-{h}"), act, label, tail, p)
             .when(label != whole, |d| d.tooltip(ui::tip(whole)));
         let wide = match act {
-            MainAct::Mend => {
+            MainAct::Mend | MainAct::Again => {
                 let t2 = t.clone();
                 wide.debug_selector(|| "panel-mend".into())
                     .on_click(cx.listener(move |this, _, _, cx| this.mend(&t2, cx)))
@@ -2322,7 +2362,7 @@ impl DetailsView {
     }
 
     /// Where it lies: the folder, and its file, or how many there are.
-    fn panel_where(
+    pub(super) fn panel_where(
         &self,
         t: &Torrent,
         p: &Palette,

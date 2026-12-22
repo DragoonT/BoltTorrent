@@ -394,3 +394,28 @@ async fn it_goes_through_the_adapter_and_keeps_the_limit() {
     assert_eq!(server.asked.lock().len(), asked);
     engine.shutdown().await;
 }
+
+/// By hand, over the internet: `BT_LINK` downloads into `BT_FOLDER`, with a pause half way.
+/// `cargo test -p bolttorrent-core --test direct -- --ignored a_real_link`
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "asks a server on the internet"]
+async fn a_real_link() {
+    let (url, folder) = (std::env::var("BT_LINK").unwrap(), std::env::var("BT_FOLDER").unwrap());
+    let dir = tempfile::tempdir().unwrap();
+    let engine = start(dir.path()).await;
+    let look = engine.preview_any(Kind::Intake, Source::Url(url.clone()), None).await.unwrap();
+    println!("{} {} {:?}", look.name, look.total_bytes, look.direct);
+    let from = Instant::now();
+    let id = engine.add_any(link(url, Path::new(&folder))).await.unwrap();
+    let half = look.total_bytes / 2;
+    wait_until("half of it", 120, || is(&engine, &id, |t| t.finished || t.progress_bytes > half)).await;
+    if !row(&engine, &id).finished {
+        engine.set_paused(&id, true).await.unwrap();
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        println!("paused at {}, {:?}", row(&engine, &id).progress_bytes, row(&engine, &id).direct);
+        engine.set_paused(&id, false).await.unwrap();
+    }
+    wait_until("the whole of it", 300, || is(&engine, &id, |t| t.finished || t.state == SeedState::Error)).await;
+    println!("{:?} in {:?}: {:?}", row(&engine, &id).state, from.elapsed(), row(&engine, &id).error);
+    engine.shutdown().await;
+}

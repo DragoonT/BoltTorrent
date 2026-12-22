@@ -29,6 +29,10 @@ items into the signed update file. -->
 
 ### Adding and sharing
 
+- A link to a file that is not a torrent downloads too: paste `https://…/file.zip`, choose the folder, and it stands in
+  the list beside the torrents. Several download at once and the rest wait their turn. A paused one goes on where it
+  stopped if the server allows it, and after a broken connection it goes on by itself. These downloads use the same VPN
+  adapter, proxy and speed limit as your torrents.
 - The add dialog says less at once: the torrent's name and size, the folder, one line with the other options, and the
   files. Enter starts the download. A long file name keeps its end, so the episode number stays in sight.
 - Several torrents are added in one window. Files dropped together, pasted links and anything that comes while it is

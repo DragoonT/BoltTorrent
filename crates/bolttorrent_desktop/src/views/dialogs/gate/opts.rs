@@ -6,7 +6,7 @@ use std::{collections::BTreeSet, rc::Rc};
 
 use gpui_kit::{
     AnyElement, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px, prelude::FluentBuilder as _,
 };
 
 use super::{GateView, ratio_choices, ratio_label};
@@ -141,6 +141,8 @@ impl GateView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let c = &self.adding;
+        // A file from a link (issue #46) has a category and a time to start, nothing of a torrent.
+        let file = self.is_file();
         let column = theme::fs(13.) * (278. / 13.);
         let choice = |label: &'static str, el: AnyElement| {
             div()
@@ -300,9 +302,11 @@ impl GateView {
                     .gap_x(px(32.))
                     .gap_y(px(8.))
                     .children(category.map(|el| choice(L("Category", "Категория"), el)))
-                    .child(choice(L("Seed up to", "Раздавать до"), ratio))
-                    .child(choice(L("Layout", "Раскладка"), layout))
-                    .child(choice(L("Stop when", "Остановить, когда"), stop)),
+                    .when(!file, |d| {
+                        d.child(choice(L("Seed up to", "Раздавать до"), ratio))
+                            .child(choice(L("Layout", "Раскладка"), layout))
+                            .child(choice(L("Stop when", "Остановить, когда"), stop))
+                    }),
             )
             .child(
                 div()
@@ -313,10 +317,9 @@ impl GateView {
                     .gap_y(px(8.))
                     .child(start)
                     .child(top)
-                    .child(auto)
-                    .child(skip),
+                    .when(!file, |d| d.child(auto).child(skip)),
             )
-            .children(self.about_torrent(p, cx))
+            .children((!file).then(|| self.about_torrent(p, cx)).flatten())
             .into_any_element()
     }
 

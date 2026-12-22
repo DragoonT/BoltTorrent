@@ -68,7 +68,7 @@ const LONG_SECS: u64 = 30 * 60;
 
 /// The mark of `t`, the worst when several hold.
 pub fn mark(t: &Torrent) -> Option<Mark> {
-    if t.error.is_some() || t.running_secs < YOUNG_SECS {
+    if t.error.is_some() || t.direct.is_some() || t.running_secs < YOUNG_SECS {
         return None;
     }
     let downloading = match t.kind {

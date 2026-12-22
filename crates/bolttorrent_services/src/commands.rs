@@ -729,6 +729,10 @@ impl Services {
 
     /// Writes a playlist to the temporary files and opens it in the default player.
     pub async fn open_in_player(&self, hash: &str, file_index: Option<usize>) -> Result<()> {
+        // A file from a link (issue #46) is whole when this is offered: it is opened as it is.
+        if let Some(file) = self.state.engine.direct_file(hash) {
+            return Ok(sys::shell_open(&file)?);
+        }
         let streams = self
             .state
             .streams
