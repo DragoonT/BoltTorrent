@@ -92,7 +92,7 @@ items into the signed update file. -->
   Settings → Appearance and on Ctrl+Shift+T. Speed limits now show only in the title bar, beside a gauge and with
   their numbers.
 - The status bar no longer repeats the tiles. When your downloads will not fit on the disk, the free space there
-  turns amber and says how much is missing.
+  turns amber and says how much is missing, in Classic too.
 - Settings are easier to find your way in. “Queue and seeding” (it was “Connections”) says how much downloads and seeds at
   once and when seeding stops; all about peers is in “Network”. “Remote access” (it was “Access”) stands next to Network and
   Privacy. Moving from qBittorrent, the copy of your settings and a new “Reset settings” are together at the end of

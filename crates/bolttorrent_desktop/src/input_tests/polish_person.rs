@@ -251,3 +251,34 @@ fn one_door_for_files_and_links(cx: &mut TestAppContext) {
         w.frames(3);
     }
 }
+
+/// Classic's bar tells of a disk too small for what still downloads, as Tablo's does.
+#[gpui_kit::test]
+fn classic_warns_that_the_downloads_will_not_fit(cx: &mut TestAppContext) {
+    let full = |cx: &mut TestAppContext, scenario| {
+        open_with(cx, Look::Classic, scenario, Prefs::default(), StartOptions::default())
+    };
+    let mut w = full(cx, Scenario::Full);
+    w.tick_until("the disk answered", |w| w.drawn("cl-sb-free"));
+    assert!(w.drawn("cl-sb-short"), "D: has 317 MB");
+    // Room made in «Освободить место» is seen as soon as it closes.
+    w.click_at("cl-sb-free");
+    w.tick_until("the finished ones are listed", |w| w.drawn("space-row-0"));
+    w.click_at("space-row-0");
+    w.click_at("space-go");
+    w.click_at("confirm-ok");
+    w.tick_until("it is gone", |w| !w.drawn("space-spin") && w.read(|m| m.win.confirm.is_none()));
+    w.frames(3);
+    std::thread::sleep(Duration::from_millis(50));
+    w.update_model(|m, cx| m.close_space(cx));
+    w.frames(2);
+    for _ in 0..20 {
+        w.cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    w.frames(2);
+    assert!(w.drawn("cl-sb-free") && !w.drawn("cl-sb-short"), "at once, not half a minute later");
+    let mut w = full(cx, Scenario::Plain);
+    w.tick_until("the disk answered", |w| w.drawn("cl-sb-free"));
+    assert!(!w.drawn("cl-sb-short"));
+}

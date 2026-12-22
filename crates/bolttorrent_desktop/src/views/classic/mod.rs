@@ -616,8 +616,10 @@ pub struct ClassicView {
     bar: Option<pop::Shown>,
     probes: Probes,
     session: Option<SessionStats>,
-    /// The drive of the download folder and its free bytes.
+    /// The folder new downloads go to and the free bytes of its disk.
     free: Option<(String, u64)>,
+    /// «Освободить место» is open: once it closes the disk is asked again.
+    freeing: bool,
     focus_taken: bool,
     /// A dialog was open last frame (`AppModel::modal_open`), and until when the table takes
     /// back a focus the closed dialog left outside the layout.
@@ -666,8 +668,16 @@ impl ClassicView {
         stats: Entity<StatsView>,
         cx: &mut Context<Self>,
     ) -> Self {
-        cx.observe(&model, |_, _, cx| cx.notify()).detach();
+        cx.observe(&model, |this: &mut Self, model, cx| {
+            let open = model.read(cx).space_open;
+            if std::mem::replace(&mut this.freeing, open) && !open {
+                this._polls[1] = status::poll_free(&model, cx);
+            }
+            cx.notify();
+        })
+        .detach();
         let mode = model.read(cx).mode;
+        // The second one is started anew above.
         let polls = vec![
             status::poll_session(&model, cx),
             status::poll_free(&model, cx),
@@ -718,6 +728,7 @@ impl ClassicView {
             probes: Probes::default(),
             session: None,
             free: None,
+            freeing: false,
             focus_taken: false,
             modal_was: false,
             reclaim_until: None,

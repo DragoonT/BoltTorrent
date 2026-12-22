@@ -117,6 +117,21 @@ pub fn lacking(m: &AppModel, disk: &str, free: u64) -> u64 {
     facts::short(&d, DiskRoom { free, total: 0 }, SpaceView::keep(m))
 }
 
+/// What the free space of a status bar says under the pointer; `short`: the downloads will not fit.
+pub fn room_hint(short: bool) -> &'static str {
+    if short {
+        L(
+            "The queue will not fit on the disk. Click to free up space",
+            "Очередь не поместится на диск. Щёлкните, чтобы освободить место",
+        )
+    } else {
+        L(
+            "Room on the disk new downloads go to. Click to free up space",
+            "Место на диске, куда идут новые загрузки. Щёлкните, чтобы освободить",
+        )
+    }
+}
+
 impl SpaceView {
     pub fn new(model: Entity<AppModel>, cx: &mut Context<Self>) -> Self {
         cx.observe(&model, |this, _, cx| {
