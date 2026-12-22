@@ -281,6 +281,8 @@ def add_labels(item, more=()):
         found = labels_of_pull(api_list(f"repos/{REPO}/pulls/{item['number']}/files"))
     else:
         found = labels_of_issue(item)
+    if set(more) & set(KINDS):
+        found -= set(KINDS)             # the kind you chose, not the one the form suggests
     new = sorted((found | set(more)) - {l["name"] for l in item["labels"]})
     if new:
         api(f"repos/{REPO}/issues/{item['number']}/labels", "POST", {"labels": new})
