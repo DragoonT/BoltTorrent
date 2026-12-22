@@ -472,14 +472,18 @@ fn pct(f: f64) -> String {
     format!("{s}{sign}")
 }
 
-/// The figure of the progress cell: a dash while the files wait for a check (the share it had,
-/// or 0 %, would say what nobody knows yet).
+/// How much of a torrent the progress cell says is there; none where nobody knows it now: while the
+/// files wait for a check, and where a finished one has an error. Its files are gone or changed,
+/// and the 100 % it had is no longer true.
+fn share_shown(t: &Torrent) -> Option<f64> {
+    let share = share_of(t).0;
+    let broken = t.state == StateName::Error && share >= 1.;
+    (!broken && !crate::present::share_unknown(t)).then_some(share)
+}
+
+/// The figure of the progress cell: a dash for a share nobody knows.
 fn progress_text(t: &Torrent) -> String {
-    if crate::present::share_unknown(t) {
-        "—".to_owned()
-    } else {
-        pct(share_of(t).0)
-    }
+    share_shown(t).map_or_else(|| "—".to_owned(), pct)
 }
 
 /// «connected (swarm)»; a dash where the connected count is not known.
@@ -533,7 +537,8 @@ pub(crate) fn cell_text_of(
         Col::Limits => (limits(t), 0.),
         Col::Tags | Col::Left | Col::Seeding | Col::Folder => ("—".to_owned(), 0.),
         Col::Size => (bytes(size_of(t)), 0.),
-        Col::Progress => (progress_text(t), 36.),
+        // The gaps and a bar long enough to compare with the others.
+        Col::Progress => (progress_text(t), 64.),
         Col::Status => (status.to_owned(), 19.),
         Col::Seeds => (pair(seeds(t)), 0.),
         Col::Peers => {
@@ -1262,9 +1267,8 @@ impl ClassicView {
             0.
         };
         let lk = look_of(t, p);
-        let share = share_of(t).0;
         // New data shows as it comes: a bar gliding after every update kept the table moving.
-        let shown = if crate::present::share_unknown(t) { 0. } else { share as f32 };
+        let shown = share_shown(t).unwrap_or(0.) as f32;
         let err = t.state == StateName::Error;
         let muted = |s: String| div().text_color(p.text_3).child(s);
         let num = |s: String, zero: bool| {
@@ -1371,14 +1375,10 @@ impl ClassicView {
                 }
                 Col::Size => div().child(bytes(size_of(t))).into_any_element(),
                 Col::Progress => {
-                    // A finished, stopped torrent's bar is paler: the fill as it shows over the
-                    // track, so its figure's ink is chosen against what is really there.
-                    let fill = if lk.dim {
-                        mix(lk.color, tk.track, 0.55)
-                    } else {
-                        lk.color
-                    };
-                    ui::progress(shown, progress_text(t), fill, w, p).into_any_element()
+                    let ink = ui::bar_ink(lk.color, lk.dim, shown);
+                    ui::progress(shown, progress_text(t), ink, w, window, p)
+                        .debug_selector(|| format!("cl-progress-{h}"))
+                        .into_any_element()
                 }
                 Col::Status => div()
                     .flex()
@@ -2287,6 +2287,23 @@ mod tests {
         for state in [StateName::Queued, StateName::Paused, StateName::Downloading] {
             assert_eq!(eta(state, |_| ()), "∞", "{state:?}");
         }
+    }
+
+    /// A finished torrent whose files are gone had 100 % once: nobody knows what it has now.
+    #[test]
+    fn a_share_nobody_knows_is_a_dash() {
+        let of = |state, have: u64| {
+            let mut t = torrent("x", Kind::Intake, state);
+            t.progress_bytes = t.selected_bytes * have / 100;
+            t.finished = have == 100;
+            t
+        };
+        let whole = of(StateName::Error, 100);
+        assert_eq!((share_shown(&whole), progress_text(&whole).as_str()), (None, "—"));
+        // A download that failed midway knows how far it got.
+        assert_eq!(share_shown(&of(StateName::Error, 50)), Some(0.5));
+        assert_eq!(share_shown(&of(StateName::Seeding, 100)), Some(1.));
+        assert_eq!(share_shown(&of(StateName::Checking, 50)), None, "it waits for its check");
     }
 
     fn tr(host: &str, error: Option<&str>, contacted: bool, updating: bool) -> crate::api::Tracker {

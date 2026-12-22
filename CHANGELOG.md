@@ -15,6 +15,9 @@ items into the signed update file. -->
 
 ### Easier
 
+- Classic: the share of a torrent stands beside its bar in the text of the table, and is easy to read in every theme.
+  Finished torrents have quieter bars, and one whose files are gone no longer says 100%.
+
 ### Fixed
 
 ## 2.6.0
