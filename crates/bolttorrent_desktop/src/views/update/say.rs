@@ -1,6 +1,9 @@
 //! What there is to say of a newer version now, once for every place that says it.
 
-use crate::api::{UpdateFault, UpdateMode, UpdatePhase, UpdatePlace, UpdateView};
+use crate::{
+    api::{UpdateFault, UpdateMode, UpdatePhase, UpdatePlace, UpdateView},
+    i18n::{L, Lang, here, lang},
+};
 
 /// What needs the person before BoltTorrent can go on by itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,5 +72,71 @@ impl Say {
             Say::Out(v) | Say::Coming(v, _) | Say::Ready(v) => Some(v),
             Say::Trouble(_, v) => v.as_deref(),
         }
+    }
+
+    /// The word on the pill.
+    pub fn word(&self) -> String {
+        match self {
+            Say::Nothing => String::new(),
+            Say::Out(v) | Say::Coming(v, _) => v.clone(),
+            Say::Ready(_) => L("Update", "Обновить").to_owned(),
+            Say::Trouble(Trouble::Image { .. }, _) => {
+                L("Not installed", "Не\u{a0}установлен").to_owned()
+            }
+            Say::Trouble(Trouble::NoRight, _) => L("No access", "Нет доступа").to_owned(),
+            Say::Trouble(Trouble::Refused | Trouble::Failed, _) => L("Not updated", "Не\u{a0}обновился").to_owned(),
+        }
+    }
+
+    /// What is so, and what a press does.
+    pub fn hint(&self) -> String {
+        let text = match (self, lang()) {
+            (Say::Nothing, _) => String::new(),
+            (Say::Out(v), Lang::En) => format!("BoltTorrent {v} is out. Click to see what's new"),
+            (Say::Out(v), Lang::Ru) => {
+                format!("Вышел BoltTorrent {v}. Щёлкните, чтобы посмотреть, что нового")
+            }
+            (Say::Coming(v, part), l) => {
+                let part = crate::format::percent(f64::from(*part));
+                match l {
+                    Lang::En => format!("Downloading BoltTorrent {v}: {part}. Click to see what's new"),
+                    Lang::Ru => format!(
+                        "Скачиваем BoltTorrent {v}: {part}. Щёлкните, чтобы посмотреть, что нового"
+                    ),
+                }
+            }
+            (Say::Ready(v), Lang::En) => {
+                format!("BoltTorrent {v} is downloaded. Click to see what's new and update")
+            }
+            (Say::Ready(v), Lang::Ru) => format!(
+                "BoltTorrent {v} скачан. Щёлкните, чтобы посмотреть, что нового, и\u{a0}обновить"
+            ),
+            (Say::Trouble(Trouble::Image { .. }, _), _) => L(
+                "BoltTorrent runs from the disk image. Click to install it",
+                "BoltTorrent запущен с\u{a0}образа диска. Щёлкните, чтобы установить его",
+            )
+            .to_owned(),
+            (Say::Trouble(Trouble::NoRight, v), l) => {
+                let v = v.as_deref().unwrap_or_default();
+                match l {
+                    Lang::En => format!(
+                        "BoltTorrent {v} is out, but BoltTorrent may not change its own files here. Click to see what to do"
+                    ),
+                    Lang::Ru => format!(
+                        "Вышел BoltTorrent {v}, но заменить свои файлы здесь BoltTorrent не\u{a0}может. Щёлкните, чтобы посмотреть, что делать"
+                    ),
+                }
+            }
+            (Say::Trouble(Trouble::Refused | Trouble::Failed, v), l) => {
+                let v = v.as_deref().unwrap_or_default();
+                match l {
+                    Lang::En => format!("BoltTorrent {v} would not install. Click to see what to do"),
+                    Lang::Ru => {
+                        format!("BoltTorrent {v} не\u{a0}установился. Щёлкните, чтобы посмотреть, что делать")
+                    }
+                }
+            }
+        };
+        here(text)
     }
 }

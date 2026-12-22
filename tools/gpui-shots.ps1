@@ -78,6 +78,15 @@ $views = [ordered]@{
     "classic-logs"        = "look=classic&open=logs&theme=light"
     # A newer version (--update): the pill in the bar, the window of its news, what it says when
     # it needs the person, Settings' group.
+    "update-coming"       = "scenario=plain&update=downloading"
+    "update-ready"        = "scenario=plain&update=ready"
+    "update-image"        = "scenario=plain&update=image&open=news"
+    "update-stuck"        = "look=classic&update=image-stuck&open=news&theme=light"
+    "update-no-right"     = "scenario=plain&update=no-right"
+    "update-refused"      = "update=refused"
+    "update-updated"      = "scenario=plain&update=updated"
+    "update-classic"      = "look=classic&update=ready&theme=light"
+    "update-classic-out"  = "look=classic&update=portable&theme=dark"
     "news"                = "scenario=plain&update=ready&open=news"
     "news-coming"         = "scenario=plain&update=downloading&open=news"
     "news-found"          = "scenario=plain&update=found&open=news"

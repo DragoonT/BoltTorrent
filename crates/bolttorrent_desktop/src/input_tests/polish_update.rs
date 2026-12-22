@@ -1,5 +1,5 @@
-//! The updates made anew (22 December 2026): the window of a version's news with its pictures, and the
-//! answers of «Проверить обновления».
+//! The updates made anew (22 December 2026): the pill of a newer version in both looks, the window of its
+//! news with the pictures, the answers of «Проверить обновления», and the copy that needs the person.
 
 use std::sync::Arc;
 
@@ -8,12 +8,15 @@ use gpui_kit::TestAppContext;
 use super::{Win, open_on};
 use crate::{
     api::{
-        BackendEvent, UpdateFault, UpdateMode, UpdatePhase, UpdateView,
+        BackendEvent, UpdateFault, UpdateMode, UpdatePhase, UpdatePlace, UpdateView,
         demo::{DemoBackend, DemoOptions},
     },
     model::StartOptions,
     prefs::{Look, Prefs},
-    views::update::news::NewsOf,
+    views::update::{
+        news::NewsOf,
+        say::{Say, Trouble},
+    },
 };
 
 /// A window whose demo stands so with a new version (`--update`).
@@ -55,6 +58,59 @@ impl Win {
 /// No newer version, nothing wrong.
 fn fresh(v: &mut UpdateView) {
     (v.phase, v.found, v.fault) = (UpdatePhase::Fresh, None, None);
+}
+
+/// Nothing there when there is nothing; else it is in the bar of both looks, and a press shows
+/// the news and restarts nothing.
+#[gpui_kit::test]
+fn the_pill_lights_up_and_opens_the_news(cx: &mut TestAppContext) {
+    let part = UpdatePhase::Downloading { done: 1, total: 3 };
+    let there = [
+        (UpdatePlace::Installed, UpdatePhase::Found, None),
+        (UpdatePlace::Installed, part, None),
+        (UpdatePlace::Installed, UpdatePhase::Ready, None),
+        (UpdatePlace::Installed, UpdatePhase::Ready, Some(UpdateFault::NotAllowed)),
+        (UpdatePlace::Installed, UpdatePhase::Installing, None),
+        (UpdatePlace::Portable, UpdatePhase::Found, None),
+        (UpdatePlace::NoRight, UpdatePhase::Found, None),
+    ];
+    for look in [Look::Tablo, Look::Classic] {
+        // Its pictures do not come: here they are not what is looked at.
+        let mut w = open_at(cx, look, "plain", "");
+        let found = w.read(|m| m.update.found.clone());
+        w.update_says(fresh);
+        for phase in [UpdatePhase::Idle, UpdatePhase::Checking, UpdatePhase::Fresh] {
+            w.update_says(|v| v.phase = phase.clone());
+            assert!(!w.on_screen("update-pill"), "{look:?}, {phase:?}");
+        }
+        w.update_says(|v| v.fault = Some(UpdateFault::Offline("no route".into())));
+        assert!(!w.on_screen("update-pill"), "{look:?}: a failed look is the row's matter");
+        for (place, phase, fault) in there.clone() {
+            w.update_says(|v| {
+                v.found = found.clone();
+                (v.place, v.phase, v.fault) = (place, phase.clone(), fault);
+            });
+            assert!(w.on_screen("update-pill"), "{look:?}, {place:?}, {phase:?}");
+            w.click_at("update-pill");
+            assert_eq!(w.read(|m| m.news), Some(NewsOf::Update), "{look:?}, {phase:?}");
+            assert!(w.on_screen("news-line"));
+            assert_eq!(w.read(|m| m.update.phase.clone()), phase, "a press only opens it");
+            w.update_model(|m, cx| m.close_news(cx));
+        }
+    }
+}
+
+/// Twice a day BoltTorrent looks again: what was said stays while it does.
+#[gpui_kit::test]
+fn a_new_look_does_not_put_the_pill_out(cx: &mut TestAppContext) {
+    let mut w = open_at(cx, Look::Tablo, "plain", "");
+    let said = w.read(|m| m.update_say());
+    assert!(matches!(said, Say::Ready(_)));
+    w.update_says(|v| v.phase = UpdatePhase::Checking);
+    assert_eq!(w.read(|m| m.update_say()), said);
+    assert!(w.on_screen("update-pill"));
+    w.update_says(fresh);
+    assert!(!w.on_screen("update-pill"), "it was taken back");
 }
 
 /// «Скачать», then «Обновить и перезапустить», with one button in one place; and afterwards the news
@@ -140,6 +196,30 @@ fn the_news_are_walked_with_the_keys(cx: &mut TestAppContext) {
     assert_eq!(w.read(|m| m.news), Some(NewsOf::Update));
 }
 
+/// Started from the disk image there is something to do before any update, with a newer version or
+/// without one.
+#[gpui_kit::test]
+fn from_the_disk_image_it_offers_to_move_itself(cx: &mut TestAppContext) {
+    let mut w = open_at(cx, Look::Tablo, "image", "");
+    assert_eq!(
+        w.read(|m| match m.update_say() {
+            Say::Trouble(t, _) => Some(t),
+            _ => None,
+        }),
+        Some(Trouble::Image { can_move: true })
+    );
+    w.click_at("update-pill");
+    assert!(w.read(|m| m.win.confirm.is_some() && m.news.is_none()));
+    w.click_at("confirm-ok");
+    w.wait(|m| m.update.place == UpdatePlace::Installed);
+    w.update_says(|v| {
+        v.place = UpdatePlace::Image { can_move: false };
+        v.found = None;
+        v.phase = UpdatePhase::Fresh;
+    });
+    assert!(w.on_screen("update-pill"), "a copy that cannot update itself says so");
+}
+
 /// «Проверить обновления» answers where one is: Settings do not open.
 #[gpui_kit::test]
 fn a_check_answers_where_one_is(cx: &mut TestAppContext) {
@@ -169,6 +249,16 @@ fn a_check_answers_where_one_is(cx: &mut TestAppContext) {
         });
         assert!(w.read(|m| m.toasts.len() == 1 && m.toasts[0].action.is_some()));
     }
+}
+
+/// A check nobody asked for opens nothing and says nothing.
+#[gpui_kit::test]
+fn a_version_found_by_itself_only_lights_the_pill(cx: &mut TestAppContext) {
+    let mut w = open_at(cx, Look::Tablo, "fresh", "");
+    w.update_model(|m, cx| m.check_update(cx));
+    w.wait(|m| m.update.phase == UpdatePhase::Ready);
+    assert!(w.read(|m| m.news.is_none()) && w.toasts_said().is_empty());
+    assert!(w.on_screen("update-pill"));
 }
 
 /// «Что нового» is there at any time: for this version, also in a build that has none to tell.

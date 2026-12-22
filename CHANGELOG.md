@@ -73,6 +73,9 @@ items into the signed update file. -->
   changes by subject and what came in the versions you skipped. Press a picture to see it larger. The button that
   updates and restarts is there too, and shows how far the download is. The same window tells what your own version
   brought, with the note after an update.
+- A button lights up in the title bar when there is a new version. A ring shows how much of it is downloaded, then
+  the button says Update. A press shows what's new and never restarts BoltTorrent by itself. When BoltTorrent cannot
+  update itself, the button says why and what to do. The notes that popped up for new versions are gone.
 
 ### Easier
 

@@ -657,6 +657,13 @@ impl ClassicView {
         };
         // After the buttons: the box, the limits and Settings.
         let rest = find_need + limits_w + 32. + 3. * TOOL_GAP;
+        // A Mac's window has no bar over this one: a newer version lights up here.
+        let pill = if super::title_h() <= 0. {
+            crate::views::update::button::widths(&self.model.read(cx).update_say(), window)
+        } else {
+            [0.; 2]
+        };
+        let rest = rest + if pill[1] > 0. { pill[1] + TOOL_GAP } else { 0. };
         let (full, short) = (sized(true, window), sized(false, window));
         // What the words leave of the bar, the box at its least. Each word is drawn up to a pixel
         // wider than it is measured.
@@ -675,6 +682,9 @@ impl ClassicView {
         } else {
             fitting(&sizes, free - 32. - TOOL_GAP)
         };
+        // Its word takes only what nobody else wants.
+        let pill_word = words && spare >= pill[0] - pill[1];
+        let spare = if pill_word { spare - (pill[0] - pill[1]) } else { spare };
         let find_w = if words { (find_need + spare.min(40.)).min(290.) } else { find_need };
 
         let add = tool_button(
@@ -759,6 +769,13 @@ impl ClassicView {
             );
         }
 
+        let update = (super::title_h() <= 0.)
+            .then(|| {
+                let model = self.model.clone();
+                self.update.draw(&model, pill_word, &p, window, cx)
+            })
+            .flatten();
+
         // The filter box.
         let state = self.ensure_search(window, cx);
         let focused = state.focus_handle(cx).is_focused(window);
@@ -834,7 +851,7 @@ impl ClassicView {
                 // The layout's root would hand the keys to the table otherwise.
                 window.prevent_default();
             })
-            .ml_auto()
+            .when(update.is_none(), |d| d.ml_auto())
             .flex_shrink_0()
             .w(px(find_w))
             .h(theme::ctl(32.))
@@ -970,6 +987,7 @@ impl ClassicView {
             .border_color(p.line)
             .child(add)
             .children(tools)
+            .children(update.map(|pill| div().ml_auto().child(pill)))
             .child(find)
             .child(limits)
             .child(settings_btn)

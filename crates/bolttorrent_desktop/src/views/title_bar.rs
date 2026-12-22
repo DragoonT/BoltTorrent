@@ -33,6 +33,7 @@ use crate::{
             anim::{self, hit_area, pressed},
             figures_width,
         },
+        update::button,
     },
 };
 
@@ -56,6 +57,8 @@ pub struct TitleBarView {
     tab_drop: Option<(TabId, bool)>,
     /// The speed menu under the gauge.
     speed: SpeedMenu,
+    /// The pill of a newer version (`views::update::button`).
+    update: button::Pill,
 }
 
 /// A tab being dragged to another place.
@@ -74,6 +77,7 @@ impl TitleBarView {
             menu_gone: None,
             tab_drop: None,
             speed: SpeedMenu::default(),
+            update: button::Pill::default(),
         }
     }
 
@@ -579,6 +583,9 @@ struct Widths {
     limits_brief: f32,
     /// The badge of what needs mending with its gap; 0 while there is nothing.
     fixes: f32,
+    /// The pill of a newer version with its gap: with its word, and its sign alone; 0 while there
+    /// is none.
+    update: [f32; 2],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -597,6 +604,8 @@ struct Fit {
     limits: bool,
     /// The limits in one word.
     brief: bool,
+    /// The pill of a newer version says its word.
+    update: bool,
     name: bool,
     counts: bool,
     /// Between the parts of the bar.
@@ -613,13 +622,26 @@ struct Fit {
 /// mark goes; the tabs drop their counts, the parts stand closer, and
 /// at last the tabs' names are cut short. The tabs, the badge «Что починить» and the window buttons
 /// always stay.
+///
+/// The pill of a newer version pushes nothing out: it says its word only where the rest of the bar
+/// stays as it is beside its sign alone.
 fn fit(w: &Widths) -> Fit {
+    let with = |update: f32| fit_beside(w, update);
+    let sign = with(w.update[1]);
+    // At its narrowest the bar gives nothing more, whatever stands in it.
+    let word = sign.tab_max > TAB_MIN && Fit { update: false, ..with(w.update[0]) } == sign;
+    Fit { update: word, ..sign }
+}
+
+/// `fit` with so much of the bar taken by the pill of a newer version.
+fn fit_beside(w: &Widths, update: f32) -> Fit {
     let mut f = Fit {
         net: Net::Full,
         kbd: true,
         word: true,
         limits: true,
         brief: false,
+        update: false,
         name: true,
         counts: true,
         gap: GAP,
@@ -646,6 +668,7 @@ fn fit(w: &Widths) -> Fit {
                 _ => w.limits,
             }
             + w.fixes
+            + update
             + SPACER
             + f.gap * 6.
     };
@@ -721,6 +744,7 @@ impl Render for TitleBarView {
         let pill = pill(&p, m);
         let (fixes_n, fixes_red) = fixes::tally(m);
         let fixes_probe = fixes::badge_probe(m);
+        let say = m.update_say();
         let maximized = window.is_maximized();
         let tabs = m.tabs();
         let shown = tabs.shown();
@@ -775,7 +799,8 @@ impl Render for TitleBarView {
                 tabs_frame: 8. + 2. + 6. + 2. * (n - 1.).max(0.) + n * (10. + 12. + 16. + 8.),
                 tabs: tab_widths,
                 palette: 34.,
-                word: 8. + tw(window, L("Commands", "Команды"), 12., FontWeight::NORMAL),
+                // Its edges too: without the word the box is a square of its own width.
+                word: 2. + 8. + tw(window, L("Commands", "Команды"), 12., FontWeight::NORMAL),
                 kbd: 8. + 12. + 7. + tw(window, &crate::keys::shown("Ctrl+P"), 10.5, FontWeight::MEDIUM),
                 net_full: 16. + dot + 8. + tw(window, &pill.label, 11.5, FontWeight::MEDIUM),
                 net_short: 16. + dot + 8. + tw(window, &pill.short, 11.5, FontWeight::MEDIUM),
@@ -792,6 +817,8 @@ impl Render for TitleBarView {
                 } else {
                     0.
                 },
+                update: button::widths(&say, window)
+                    .map(|w| if w > 0. { GAP + w } else { 0. }),
             })
         };
 
@@ -1176,6 +1203,9 @@ impl Render for TitleBarView {
                 }))
         });
 
+        let model = self.model.clone();
+        let update = self.update.draw(&model, fit.update, &p, window, cx);
+
         let (tool_hover_bg, tool_hover_fg) = (p.raise_2, p.text);
         // Short of room it drops its shortcut, then its word: a square with the magnifier.
         let palette_face = div()
@@ -1466,6 +1496,7 @@ impl Render for TitleBarView {
                     .child(switch)
                     .child(palette_btn)
                     .child(div().flex_1().min_w(px(SPACER)))
+                    .children(update)
                     .children(fixes_badge)
                     .child(net)
                     .children(remote)
@@ -1500,6 +1531,7 @@ mod tests {
             limits: 0.,
             limits_brief: 0.,
             fixes: 0.,
+            update: [0.; 2],
         }
     }
 
@@ -1518,6 +1550,20 @@ mod tests {
         assert_eq!(with(REST + 60. + 220.), fit(&widths(REST + 220.)));
         assert_eq!(with(REST + 220.).net, Net::Short);
         assert_eq!(with(REST + 22.), fit(&widths(REST + 22. - 60.)));
+    }
+
+    /// A newer version pushes nothing out with its word, and with its sign no more than the sign.
+    #[test]
+    fn the_pill_of_a_newer_version_says_its_word_where_there_is_room_to_spare() {
+        let with = |room: f32| fit(&Widths { update: [110., 40.], ..widths(room) });
+        let f = with(REST + 110. + 220.);
+        assert!(f.update && f.net == Net::Full);
+        let f = with(REST + 109. + 220.);
+        assert!(!f.update && f.net == Net::Full, "the network keeps its words, the pill its sign");
+        for room in [300., 500., 700., 800., 900., 1000., 1100.] {
+            let beside = Fit { update: false, ..with(room) };
+            assert_eq!(beside, Fit { update: false, ..fit(&widths(room - 40.)) }, "{room}");
+        }
     }
 
     /// The words of the speed button go after those of the command box, before the name.
