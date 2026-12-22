@@ -1,7 +1,7 @@
 """Air and network: found by a peer, a day, a week and a month on air, 25 and 100 peers at once. The pin
 plunges into the map, the radio dances, the microphone takes a blow of voice, the satellite pulls in its
 wings for one turn of the moon, three friends send a wave along, a crowd tosses its king."""
-from acting import *  # noqa: F403
+from space import *  # noqa: F403
 from art import trophy
 
 INK = "#2b1230"
@@ -772,69 +772,132 @@ def company(t):
     spark(t, 330, 440, 150, 36, parent=mid, dur=28)
 
 
-@trophy("crowd_100", fit=(0.92, (256, 492)))
+def coronet(g, x, y, k, yaw, keys, tilt=17):
+    """The king's crown as a ring with ten points, seen from a little above: the far half, the velvet, the near half.
+    It may turn by less than 18 degrees either way: then no point goes round the edge."""
+    pick = math.radians(tilt)
+
+    def at(a, r, h):
+        return x + k * r * sin(a), y + k * (h * math.cos(pick) + r * cos(a) * math.sin(pick))
+
+    def rim(a):
+        """Radius and height of the upper edge at an angle of the crown itself."""
+        u = abs(((a / 36) % 1) - 0.5) * 2             # 1 at a point, 0 in the valley between two
+        return 45 + 11 * u, -9 - 40 * u
+
+    def half(f, far):
+        turn_, mid = yaw(f), 180 if far else 0
+        # The points and valleys of this half, held at the edge when they would go round it.
+        ang = [clamp(18 * i + (turn_ if not far else turn_), -90, 90) for i in range(-6, 7)]
+        top = [at(mid + a, *rim(mid + a - turn_)) for a in ang]
+        low = [at(mid + a, 43, 15) for a in (90, 45, 0, -45, -90)]
+        return top, low
+
+    def near(f):
+        top, low = half(f, False)
+        return spline(*[(*p, 0) for p in top], (*low[0], 0), *low[1:-1], (*low[-1], 0))
+
+    def far(f):
+        top, low = half(f, True)
+        return spline(*[(*p, 0) for p in top], (*low[0], 0), *low[1:-1], (*low[-1], 0))
+    back, front = Morph(far, keys), Morph(near, keys)
+    gems_ = ("#ff4d63", "#4fb6ff")
+
+    def balls(which):
+        for i in which:
+            a = 36 * i
+            b = g.group(d=B(lambda f, a=a: at(a + yaw(f), 56, -52), keys))
+            b.fill(ell(0, 0, 10.5 * k), GOLD.dark)
+            b.fill(ell(0, 0, 6.6 * k), rad((-2, -2), 9 * k, (0, "#ffffff"), (0.5, gems_[i % 2]), (1, tone(gems_[i % 2], -0.25))))
+    g.paint(back, (GOLD.dark, 100, 14), lin((x - 50 * k, y - 50 * k), (x + 50 * k, y), "#c8780f", "#8f4706", "#e09a33"))
+    balls((4, 5, 6))
+    dome = spline(at(-90, 43, 4), (x - 33 * k, y - 27 * k), (x, y - 38 * k), (x + 33 * k, y - 27 * k), at(90, 43, 4), at(0, 43, 4))
+    g.paint(dome, ("#6d0a2a", 100, 9), rad((x - 12 * k, y - 26 * k), 56 * k, "#ff6a86", "#d81f4b", "#8c0f34"))
+    balls((3, 7))
+    g.paint(front, (GOLD.dark, 100, 14), lin((x - 52 * k, y - 30 * k), (x + 52 * k, y + 20 * k), *GOLD.fill), (GOLD.hi, 90, 3.4))
+    band = spline(*[at(a, 45, 3) for a in (-84, -42, 0, 42, 84)], closed=False)
+    g.stroke(band, GOLD.line[0], 3.4, o=75)
+    balls((8, 9, 0, 1, 2))
+    for i in range(-2, 3):
+        c = ("#ff3d58", "#35d9c4")[i % 2]
+        s = g.group(d=B(lambda f, a=36 * i: at(a + yaw(f), 46, 6), keys), s=(100 * cos(34 * i), 100))
+        s.fill(ell(0, 0, 8 * k), GOLD.dark)
+        s.fill(ell(0, 0, 5.4 * k), rad((-2, -2), 8 * k, (0, "#ffffff"), (0.45, c), (1, tone(c, -0.25))))
+
+
+@trophy("crowd_100", fit=(0.92, (256, 492)), acts=True)
 def crowd(t):
-    """The crowd tosses its king: he turns over in the air, his crown flies higher still; they catch him,
-    it comes down askew, and he puts it straight."""
+    """They pop up one after another, the king last; his crown drops from above, sits askew, and he puts it straight."""
     ground(t, y=476, r=222)
-    throw, catch, crowned = 32, 90, 110
-    kx, ky, kk = 256, 442, 1.24
     cols = ("#ff5a6b", "#ffb52e", "#9a6bff", "#2fc2d6", "#ff7d3c", "#34c77b", "#2f8cff", "#ff6ab0")
-    high = keyed((0, 0), (12, 0), (throw - 4, 20, "out"), (60, -168, "in"), (catch, -52, "out"), (catch + 7, -24), (catch + 17, -44), (catch + 32, 0), (END, 0))
-    # The whole crowd bends, throws and gives under his weight; each a little in their own time.
-    heave = keyed((0, 0), (8, 0), (throw - 5, 0.19, "out"), (throw + 5, -0.14), (throw + 17, -0.03), (catch - 4, -0.05, "out"), (catch + 6, 0.15), (catch + 17, -0.06), (catch + 28, 0.03), (catch + 40, 0), (END, 0))
-    reach = keyed((0, 0), (10, 0), (throw - 5, 0.18, "out"), (throw + 4, 1), (60, 0.86), (catch - 2, 1), (catch + 7, 0.72), (catch + 17, 0.9), (catch + 32, 0.0), (END, 0))
-    cheer = (lambda f, a: during(f, a, a + 26, 8))
+    kx, ky, kk = 256, 442, 1.24
+    crowned, nudge = 88, 112
+    # The eye goes slowly round them: the near ones pass before the far ones.
+    turn = t.live(sway(5.6))
+    keys = swing()
+    cheer = (lambda f, a, n=30: during(f, a, a + n, 9)) if t.enters else (lambda f, a, n=30: 0.0)
 
-    def one(i, x, y, k, small=True):
-        lag, side = (i * 3) % 5 - 1, (1 if x > 256 else -1)
-        a = crowned + 14 + (i * 4) % 14
-        hop_, bend = leap(26 * k, a - 6, 20, wind=7, crouch=0.08, stretch=0.06, land=0.09)
-        act = Act(y=lambda f: hop_(f), q=lambda f: heave(f - lag) + bend(f),
-                  r=lambda f: -side * (6 * during(f, 10, throw + 2, 8) + 7 * during(f, catch - 12, catch + 24, 12)) + 2 * math.sin(f * 0.2 + i) * during(f, throw, catch, 10),
-                  arms=lambda f: reach(clamp(f - lag, 0, END)) + 0.9 * cheer(f, a - 2),
-                  look=lambda f: (-side * 4.5 * during(f, 6, crowned + 40, 10), -8.5 * during(f, throw - 4, catch, 10) - 3.5 * during(f, catch - 8, crowned + 40, 10)),
-                  shut=blinks(2 + (i * 5) % 11, 164 + (i * 2) % 6 if i % 2 else 150),
-                  glad=lambda f: a - 1 <= f < a + 22,
-                  gape=lambda f: 0.85 * during(f, throw - 3, catch + 4, 7) + 0.9 * cheer(f, a - 2),
-                  narrow=lambda f: (1.0 if i % 2 else 0.2) * during(f, throw + 6, catch + 2, 7))
-        pawn(t, None, x, y, k, enamel(cols[i]), act, small=small, step=4)
-    for i, (x, y) in enumerate(((66, 312), (170, 292), (342, 292), (446, 312))):
-        one(i, x, y, 0.64)
-    for i, (x, y) in enumerate(((94, 398), (418, 398))):
-        one(4 + i, x, y, 0.82)
-    burst(t, None, (256, 230), 16, catch + 2, confetti(w=17, h=11), power=240, up=0.6, spread_=250, dur=64, seed=21, stagger=0.6, fall=0.5, flip=True)
+    def stand(name, x, y, k, z, t0, hop, side):
+        """The null one of them stands on: up out of the floor with a hop, then moved with the eye."""
+        rise = come(t, (0, 0.0), (t0, 0.0, "out"), (t0 + 9, 1.06), (t0 + 20, 1), (END, 1))
+        up = come(t, (0, 0), (t0, 0, "out"), (t0 + 10, -hop, "in"), (t0 + 20, 0), (END, 0))
+        slide = come(t, (0, side * 60), (t0, side * 60, "out"), (t0 + 20, 0), (END, 0))
+        give = come(t, (0, 0), (t0 + 2, -0.12), (t0 + 16, -0.05), (t0 + 20, 0.0, "out"), (t0 + 25, 0.13), (t0 + 34, -0.05), (t0 + 44, 0.02), (t0 + 54, 0), (END, 0))
+        return pose(t, name, None, (x, y + 6 * k), d=lambda f: (slide(f) + z * sin(turn(f)), up(f)), k=lambda f: max(rise(f), 0.001), squash=give, step=3)
 
-    # He hangs on one null for the way he goes and one for the turn about his own middle.
-    size = (lambda f: 1 - 0.16 * during(f, throw - 2, catch, 16))
-    flip = keyed((0, 0), (throw - 2, 0), (throw + 6, 12, "io"), (catch - 3, 366), (catch + 8, 357), (catch + 18, 360), (END, 360))
-    fly = t.null("fly", pivot=(kx, ky), d=B(lambda f: (0, high(f)), 2), s=B(lambda f: (100 * size(f),) * 2, 3))
-    over = t.null("over", fly, pivot=(kx, ky - 118 * kk), r=B(flip, 2))
-    nudge = crowned + 20
-    act = Act(q=lambda f: 0.75 * heave(f) * (f < throw + 20 or f > catch - 6) - 0.05 * during(f, throw + 6, catch - 4, 10) + 0.05 * settle(f, crowned, 1, 16, 0.12) * smooth((f - crowned) / 3) * calm(f),
-              lean=lambda f: 0.10 * during(f, crowned + 6, nudge + 4, 8) - 0.07 * settle(f, nudge + 6, 1, 22, 0.09) * smooth((f - nudge - 4) / 4) * calm(f),
-              arms=lambda f: keyed((0, 0), (16, 0.1), (throw, 0.3), (throw + 10, 0.9), (58, 0.55), (74, 0.95), (catch, 0.6), (catch + 14, 0.1), (nudge - 8, 0.1), (nudge + 3, 1.0), (nudge + 10, 0.94), (nudge + 26, 0), (END, 0))(f),
-              look=lambda f: (4 * during(f, 44, 74, 8), 4 * during(f, 12, throw, 6) - 8 * during(f, catch + 4, nudge + 12, 7)),
-              shut=blinks(crowned - 1, 162), glad=lambda f: nudge + 8 <= f < nudge + 34,
-              gape=lambda f: 0.95 * during(f, throw - 4, catch + 14, 7) + 0.9 * during(f, nudge + 4, nudge + 38, 8),
-              narrow=lambda f: during(f, throw - 4, 62, 6), wide=lambda f: 1 + 0.35 * during(f, throw, catch + 10, 7))
-    king, body_ = pawn(t, over, kx, ky, kk, SILVER, act, name="king", tie=("#df154d", "#ec3d50"), floor=False)
-    top = (kx, ky - 214 * kk)
-    askew = keyed((0, 0), (throw, 0), (crowned, 17), (crowned + 7, 24), (crowned + 15, 19), (nudge, 21), (nudge + 5, -7), (nudge + 13, 3), (nudge + 21, 0), (END, 0))
-    for ip, op in ((0, throw), (crowned, END)):
-        # The last frame of a layer still shows it: only the opacity makes the change of crowns clean.
-        c = t.layer("crown", king, pivot=(top[0], top[1] + 12), ip=ip, op=op, r=B(lambda f: askew(f) if f >= crowned else 0.0, 2, ip, op),
-                    o=B(lambda f: 100 if f < throw or f >= crowned else 0, 1, ip, op),
-                    d=B(lambda f: (0, -9 * max(0.0, math.sin(TAU * (f - crowned) / 24)) * during(f, crowned, crowned + 13, 3)), 2, ip, op))
-        tiara(c, *top, kk)
-    # On its own way it goes to the side his head does not, higher, and turns against him.
-    away_x = keyed((throw, kx), (throw + 18, 112), (throw + 44, 116), (crowned, kx))
-    away_y = keyed((throw, top[1] + high(throw), "out"), (throw + 20, 92, "io"), (throw + 48, 66, "in"), (crowned, top[1] + high(crowned)))
-    c = t.layer("crown away", pivot=(0, 0), ip=throw, op=crowned, d=B(lambda f: (away_x(f), away_y(f)), 2, throw, crowned),
-                r=B(keyed((throw, 0, "go"), (crowned, -343)), 3, throw, crowned), o=B(lambda f: 100 if f < crowned else 0, 1, throw, crowned))
-    tiara(c, 0, 0, kk)
-    for i, (x, y) in enumerate(((150, 466), (362, 466))):
-        one(6 + i, x, y, 0.96)
-    spark(t, 208, 146, 0, 42, dur=26)
-    spark(t, 300, 96, nudge + 8, 46)
-    spark(t, 446, 196, 96, 32)
+    def one(i, x, y, k, z, t0, hop=34, side=0, waves=None):
+        to_king = 1 if x < 256 else -1
+        root = stand("stand", x, y, k, z, t0, hop, side)
+        a = nudge + 6 + (i * 5) % 13
+        jump, bend = leap(20 * k, a - 4, 20, wind=7, crouch=0.07, stretch=0.05, land=0.08) if t.enters else ((lambda f: 0.0),) * 2
+        wave = (lambda f: during(f, waves, waves + 62, 12) * (0.93 + 0.1 * math.sin(TAU * (f - waves) / 17))) if waves is not None and not t.enters else (lambda f: 0.0)
+        glance = t.live(sway(2.6, 1, 0.13 * i))
+        gaze = come(t, (0, 0.0), (crowned - 34, 0.0, "io"), (crowned - 16, 1), (nudge + 6, 1, "io"), (nudge + 26, 0.0), (END, 0))
+        act = Act(y=jump, q=add(bend, t.live(sway(0.016, 2, 0.17 * i))),
+                  arms=lambda f: 0.92 * cheer(f, a - 6, 32) + wave(f),
+                  look=lambda f: (to_king * 4.0 * gaze(f) + glance(f) + 0.62 * turn(f), -6.5 * during(f, crowned - 30, crowned, 9) * gaze(f) - 1.5 * gaze(f)),
+                  shut=blinks(*((118 + (i * 7) % 20 + 30,) if t.enters else (12 + (i * 37) % 120, 28 + (i * 37 + 60) % 130))),
+                  glad=lambda f: (t.enters and a - 2 <= f < a + 24) or (not t.enters and waves is not None and waves + 6 <= f < waves + 60),
+                  gape=lambda f: 0.9 * cheer(f, a - 4, 30) + (0.8 * during(f, waves, waves + 62, 9) if waves is not None and not t.enters else 0),
+                  narrow=lambda f: 0.2)
+        mat = enamel(cols[i])
+        _, l = pawn(t, root, x, y, k, mat, act, small=True, step=3 if t.enters else 5)
+        base = arc(x, y - 19, 59, 14, 16, 164, 4)
+        l.stroke(base, mat.dark, 5, o=55)
+        l.stroke(base.move(0, 5), mat.hi, 3.4, o=65)
+    for i, (x, y, t0) in enumerate(((66, 312, 2), (170, 292, 12), (342, 292, 7), (446, 312, 17))):
+        one(i, x, y, 0.64, -190, t0, 26)
+    one(4, 94, 398, 0.82, -70, 24)
+    one(5, 418, 398, 0.82, -70, 30, waves=46)
+    if t.enters:
+        burst(t, None, (256, 220), 16, nudge + 8, confetti(w=17, h=11), power=230, up=0.6, spread_=250, dur=56, seed=21, stagger=0.6, fall=0.5, flip=True)
+
+    # ---- the king
+    root = stand("king's place", kx, ky, kk, 0, 38, 46, 0)
+    weight = come(t, (0, 0), (crowned - 2, 0, "out"), (crowned + 5, 0.10), (crowned + 16, -0.04), (crowned + 28, 0.015), (crowned + 40, 0), (END, 0))
+    arms = come(t, (0, 0), (nudge - 12, 0), (nudge, 1.0), (nudge + 16, 0.96), (nudge + 34, 0), (END, 0))
+    up_ = come(t, (0, 0.0), (crowned - 32, 0.0), (crowned - 18, 1), (nudge + 4, 0.8), (nudge + 20, 0), (END, 0))
+    aside = t.live(sway(3.6, 1, 0.06))
+    act = Act(q=add(weight, t.live(sway(0.013, 2))), lean=lambda f: 0.05 * during(f, crowned + 2, nudge - 2, 8) if t.enters else 0.0, arms=arms,
+              look=lambda f: (aside(f) + 0.8 * turn(f), -8 * up_(f)), shut=blinks(*((crowned, 158) if t.enters else (34, 126, 134))),
+              glad=lambda f: t.enters and nudge + 8 <= f < nudge + 36,
+              gape=lambda f: 0.75 * during(f, crowned - 24, crowned, 7) + 0.9 * during(f, nudge + 4, nudge + 40, 9) if t.enters else 0.0,
+              narrow=lambda f: 0.8 * during(f, crowned - 24, crowned, 6) if t.enters else 0.0)
+    spans = ((0, 30), (60, 4), (150, 10)) if t.enters else ((0, 60),)
+    king, _ = pawn(t, root, kx, ky, kk, SILVER, act, name="king", tie=("#df154d", "#ec3d50"), step=3 if t.enters else 5, spans=spans)
+    tx, ty = kx, ky - 217 * kk
+    drop = come(t, (0, -66), (crowned - 24, -66, "out"), (crowned - 12, -76, "in"), (crowned, 0, "out"), (crowned + 9, -20, "in"), (crowned + 18, 0), (END, 0))
+    askew = add(come(t, (0, -20), (crowned - 26, -20), (crowned - 12, -8, "in"), (crowned, 15), (crowned + 9, 21), (crowned + 18, 15), (nudge, 16, "out"), (nudge + 7, -5), (nudge + 16, 2), (nudge + 25, 0), (END, 0)), t.live(sway(0.9, 2, 0.2)))
+    spun = add(come(t, (0, -15), (crowned - 26, -15), (crowned + 12, 12), (nudge, 12), (nudge + 14, 0), (END, 0)), lambda f: 2.2 * turn(f))
+    there = B(lambda f: 100 if f >= crowned - 25 else 0, 1) if t.enters else 100
+    size = come(t, (0, 0.02), (crowned - 26, 0.02, "out"), (crowned - 17, 1.1), (crowned - 10, 1), (END, 1))
+    crown = t.layer("crown", king, pivot=(tx, ty + 14), o=there, d=B(lambda f: (0.35 * turn(f), drop(f)), 2) if t.enters else B(lambda f: (0.35 * turn(f), 0), keys), r=B(askew, 2 if t.enters else swing(2)),
+                    s=B(lambda f: (100 * size(f),) * 2, 3))
+    coronet(crown, tx, ty, kk * 0.96, spun, Glide([*range(crowned - 25, crowned + 14, 6), nudge, nudge + 7, nudge + 14, 140, 160], spun, 0) if t.enters else keys)
+    for i, x in enumerate((150, 362)):
+        one(6 + i, x, 466, 0.96, 110, 50 + 7 * i, 30, side=-1 if i == 0 else 1)
+    if t.enters:
+        spark(t, 300, 96, nudge + 10, 46)
+    else:
+        spark(t, 206, 140, 8, 40, dur=36)
+        spark(t, 316, 108, 104, 40, dur=36)
