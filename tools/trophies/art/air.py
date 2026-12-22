@@ -640,121 +640,155 @@ def mic(t):
 
 # ---- a month on air ----------------------------------------------------------------------------------
 
-@trophy("air_month", fit=(0.95, (256, 256)))
+@trophy("air_month", fit=(0.95, (256, 256)), acts=True)
 def satellite(t):
-    """It draws in its wings and spins like a skater while the moon goes from full to new and back to full;
-    then the wings snap open, light up cell by cell, and the dish sends word home."""
-    shut_at, open_at = 40, 92
-    # 1: a wing is folded up like a screen. The outer leaves go first and come last.
-    fold = keyed((0, 0), (8, 0), (15, -0.0), (shut_at, 1), (open_at, 1, "out"), (open_at + 10, 0.0), (open_at + 17, 0.26), (open_at + 25, 0), (open_at + 32, 0.09), (open_at + 40, 0), (END, 0))
-    spin_ = keyed((0, 0), (12, 0), (34, -17, "io"), (open_at + 8, 378), (open_at + 26, 353), (open_at + 44, 363), (open_at + 60, 360), (END, 360))
-    bob = (lambda f: -7 * math.sin(TAU * f / END))
-    tight = (lambda f: during(f, 24, open_at + 6, 14))
-    root = pose(t, "root", None, (256, 256), d=lambda f: (4 * math.sin(TAU * f / END + 1) - 4 * math.sin(1) - 20 * tight(f), bob(f) + 22 * tight(f)),
-                r=lambda f: -24 + spin_(f) + 3 * math.sin(TAU * f / END), k=lambda f: 1 + 0.13 * tight(f) - 0.05 * settle(f, open_at + 4, 1, 20, 0.08) * smooth((f - open_at) / 4))
-    # The month it has been up for: the moon goes through all its shapes behind it.
+    """It comes round from behind the new moon, brakes, unfolds its wings and its dish and calls home, and the moon is full."""
+    brake, opens, runs, send = 44, 48, 84, 104
+    yaw = add(come(t, (0, -76), (8, -74), (brake - 6, 34), (brake + 8, -12), (opens + 26, 5), (opens + 42, 0), (END, 0)), t.live(sway(15)))
+    step = grid(t, yaw, opens + 42)
+    C, SIN = (256, 270), sin(PITCH)
+    s = Upright(yaw, c=C, step=step)
+    # A month: the moon grows from new to full.
     mc, R = (384, 126), 74
-    moon = t.layer("moon", pivot=mc, d=B(lambda f: (0, 4 * math.sin(TAU * f / END)), 6))
-    age = keyed((0, 0), (24, 0), (open_at + 16, 1), (END, 1))      # 0 full, 0.5 new, 1 full again
-    glow(moon, mc, 150, "#cfe0ff", 0.42, opacity=B(lambda f: 100 * abs(math.cos(math.pi * age(f))), 4))
+    grow = come(t, (0, 0), (18, 1.05), (27, 1), (END, 1))
+    roll = add(come(t, (0, -26), (send, 0), (END, 0)), t.live(sway(13, 1, 0.08)))
+    slow = beats(t, 0, send, 6)
+    moon = t.layer("moon", pivot=mc, d=(0, 0) if t.enters else B(lambda f: (0, 3 * math.sin(TAU * f / END)), 9), s=B(lambda f: (100 * grow(f),) * 2, beats(t, 0, 28, 3)))
+    age = come(t, (0, 0.52), (14, 0.55), (send + 10, 1), (END, 1))      # 0.5 new, 1 full
+    glow(moon, mc, 150, "#cfe0ff", 0.42, opacity=B(lambda f: 100 * abs(math.cos(math.pi * age(f))), slow) if t.enters else B(lambda f: 92 + 8 * math.sin(TAU * f / END), 18))
     moon.fill(ell(*mc, R + 8), "#39446a")
     moon.fill(ell(*mc, R), rad((mc[0] - 26, mc[1] - 28), 116, (0, "#ffffff"), (0.45, "#e6ecfa"), (1, "#8d9cc4")))
-    for x, y, r in ((-24, -16, 14), (22, -36, 9), (26, 14, 18), (-14, 28, 10), (-42, 16, 6)):
-        moon.fill(ell(mc[0] + x, mc[1] + y, r), "#9aa8cc", o=80)
-        moon.stroke(arc(mc[0] + x, mc[1] + y, r - 1, r - 1, 20, 160, 3), "#ffffff", 3, o=80)
-    q = 0.5523
-
-    def night(f, side):
-        # The shadow comes in from the right and leaves on the left.
-        a = min(age(f), 0.5) if side > 0 else max(age(f), 0.5)
-        x, y, e, lim, term = *mc, R + 1, side * (R + 1), side * R * math.cos(TAU * a)
-        return Path([(x, y - e, x + term * q, y - e, x + lim * q, y - e), (x + lim, y, x + lim, y - e * q, x + lim, y + e * q),
-                     (x, y + e, x + lim * q, y + e, x + term * q, y + e), (x + term, y, x + term, y + e * q, x + term, y - e * q)])
-    new = next(f for f in range(END) if age(f) >= 0.5)
-    for side, lo, hi in ((1, 0, new), (-1, new, END)):
-        dark_ = moon.group(o=B(lambda f, lo=lo, hi=hi: 100 if lo <= f < hi and 0.004 < age(f) < 0.996 else 0, 1))
-        dark_.fill(Morph(lambda f, side=side: night(f, side), 3), "#27315a", o=95)
-    # Stars come out while it is new.
-    for i, (x, y, r, t0) in enumerate(((60, 96, 22, 0), (462, 352, 22, 30), (120, 440, 26, 40), (408, 452, 22, 52), (40, 290, 18, 58), (150, 52, 24, 64), (474, 236, 18, 68), (70, 384, 20, 118), (330, 474, 18, 128))):
+    for x, y, r in ((-24, -16, 14), (22, -36, 9), (26, 14, 18), (-14, 28, 10), (-48, 16, 7), (52, -8, 7)):
+        # The hollows lie on a ball: they slide over it and grow narrow at its edge.
+        q = math.sqrt(R * R - y * y)
+        az = math.degrees(math.asin(x / q))
+        g = moon.group(pivot=(mc[0] + x, mc[1] + y), d=B(lambda f, q=q, az=az, x=x: (q * sin(az + roll(f)) - x, 0), slow), s=B(lambda f, az=az: (100 * max(0.15, cos(az + roll(f)) / cos(az)), 100), slow))
+        g.fill(ell(mc[0] + x, mc[1] + y, r), "#9aa8cc", o=80)
+        g.stroke(arc(mc[0] + x, mc[1] + y, r - 1, r - 1, 20, 160, 3), "#ffffff", 3, o=80)
+    if t.enters:
+        def night(f):
+            x, y, e, lim = *mc, R + 1, -(R + 1)
+            term, k = -R * math.cos(TAU * age(f)), 0.5523
+            return Path([(x, y - e, x + term * k, y - e, x + lim * k, y - e), (x + lim, y, x + lim, y - e * k, x + lim, y + e * k),
+                         (x, y + e, x + lim * k, y + e, x + term * k, y + e), (x + term, y, x + term, y + e * k, x + term, y - e * k)])
+        moon.fill(Morph(night, beats(t, 0, send + 10, 5)), "#27315a", o=K((0, 95), (send + 4, 95, "lin"), (send + 11, 0), (END, 0)))
+    for i, (x, y, r, t0) in enumerate(((60, 96, 20, 104), (462, 352, 22, 84), (120, 440, 24, 126), (408, 452, 20, 62)) if t.enters else ((462, 352, 22, 24), (120, 440, 24, 72), (60, 96, 20, 124))):
         spark(t, x, y, t0, r, 50, 90, (0, 0), "#fff4cf")
 
-    wing = t.layer("wings", root, pivot=(256, 270))
-    act = ((0, 6), (8, 2), (shut_at, 40), (open_at - 1, 1), (open_at + 26, 2), (open_at + 42, 6))
-    leaf_w, half_h = 47, 64
+    # It swings in on an arc, from the edge of the moon.
+    fx, fy = come(t, (0, 92), (8, 92, "out"), (brake - 8, -30, "io"), (brake + 8, 8), (brake + 22, 0), (END, 0)), come(t, (0, -96), (8, -96, "in"), (brake - 8, 34, "out"), (brake + 8, -8), (brake + 22, 0), (END, 0))
+    root = pose(t, "root", None, (256, 256), d=lambda f, u=t.live(lambda f: 1.0): (fx(f) + 4 * u(f) * math.sin(TAU * f / END), fy(f) - 7 * u(f) * math.sin(TAU * f / END + 0.9) + 7 * u(f) * math.sin(0.9)),
+                r=add(lambda f: -24, come(t, (0, 96), (8, 96), (brake - 6, -16), (brake + 8, 9), (brake + 24, -3), (brake + 38, 0), (send, 0, "out"), (send + 7, 3), (send + 20, -1), (send + 32, 0), (END, 0)), t.live(sway(2.4, 1, -0.1))),
+                k=come(t, (0, 0), (8, 0, "lin"), (brake - 6, 0.97, "out"), (brake + 6, 1.03), (brake + 20, 1), (END, 1)), step=beats(t, 6, send + 32, 2))
+
+    # The wings: three leaves each, hinged. Shut they lie on each other, open they still stand a little in folds.
+    FAR = 1000
+
+    def at(f, x, y, z=0.0):
+        a, b = cos(yaw(f)), sin(yaw(f))
+        x, z = x * a + z * b, z * a - x * b
+        k = FAR / (FAR - z * cos(PITCH) + y * SIN)
+        return C[0] + x * k, C[1] + (y + z * SIN) * k
+    keys = [come(t, (0, 1), (a, 1, "io"), (a + 13, -0.06), (a + 22, 0.24), (a + 32, 0.11), (a + 42, 0.14), (END, 0.14)) for a in (opens, opens + 6, opens + 12)]
+    long, half = 48, 64
+
+    def hinge(f, j, side):
+        x, z = 90.0, 0.0
+        for i in range(j):
+            a = (86 * keys[i](f) + t.live(sway(3.5, 1, -0.1 * i - 0.05))(f)) * (1 if i % 2 == 0 else -1)
+            x, z = x + long * cos(a), z + long * sin(a)
+        return side * x, z
+    act = beats(t, 6, opens + 56, 2, step)
+    if t.enters:
+        act = sorted({*range(8, opens, 5), *range(opens, opens + 40, 2), *range(opens + 40, opens + 56, 4), *range(opens + 56, END, 16), END})
+    wing = t.layer("wings", root)
     for side in (-1, 1):
-        rod_ = poly((256, 270), (256 + side * 100, 270), closed=False)
-        wing.stroke(rod_, GOLD.dark, 22)
-        wing.stroke(rod_, lin((0, 264), (0, 277), *GOLD.fill[:4]), 9)
+        rod_ = Morph(lambda f, side=side: poly(at(f, side * 40, 0), at(f, side * 98, 0), closed=False), act)
+        wing.stroke(rod_, GOLD.dark, 24)
+        wing.stroke(rod_, lin((0, 264), (0, 277), *GOLD.fill[:4]), 10)
 
-        def hinge(f, j, side=side):
-            """Where the j-th hinge is and how near: half the height of the wing there."""
-            x, z = 92.0, 0.0
-            for i in range(j):
-                a = math.radians(86 * clamp(fold(min(f + 1.5 * (2 - i), END) if f < shut_at else max(0, f - 1.5 * i))))
-                x += leaf_w * math.cos(a)
-                z = leaf_w * math.sin(a) if i % 2 == 0 else 0.0
-            return 256 + side * x, half_h * (1 + z / 260)
+        def cut(f, i, u0, u1, v0=-1.0, v1=1.0, side=side):
+            (xa, za), (xb, zb) = hinge(f, i, side), hinge(f, i + 1, side)
+            return Path([(*at(f, lerp(xa, xb, u), v * half, lerp(za, zb, u)),) * 3 for u, v in ((u0, v0), (u1, v0), (u1, v1), (u0, v1))])
 
-        def cut(f, i, u0, u1, v0=-1.0, v1=1.0):
-            (xa, ha), (xb, hb) = hinge(f, i), hinge(f, i + 1)
-
-            def p(u, v):
-                return lerp(xa, xb, u), 270 + v * lerp(ha, hb, u)
-            return Path([(*p(u, v),) * 3 for u, v in ((u0, v0), (u1, v0), (u1, v1), (u0, v1))])
-        leaves = [Flex(lambda f, i=i: cut(f, i, 0, 1), *act) for i in range(3)]
+        def light(f, i, side=side):
+            (xa, za), (xb, zb) = hinge(f, i, side), hinge(f, i + 1, side)
+            n = View(yaw(f), PITCH).turn(-(zb - za) * side, 0, (xb - xa) * side)
+            return lit(n)
+        leaves = [Morph(lambda f, i=i: cut(f, i, 0, 1), act) for i in range(3)]
         wing.stroke(leaves, GOLD.dark, 19)
         for i, p in enumerate(leaves):
             wing.stroke(p, lin((256 + side * 92, 206), (256 + side * 236, 334), *GOLD.fill), 8)
-            wing.fill(p, lin((256 - 164 * (side < 0) + 0, 200), (256 + 164 * (side > 0), 340), "#6be6ff", "#2660f1", "#3736c5", "#62bfff", "#19257d"))
-            grid_ = Flex(lambda f, i=i: cut(f, i, 0.5, 0.5), *act)
-            wing.stroke([grid_, *[Flex(lambda f, i=i, v=v: cut(f, i, 0.03, 0.97, v, v), *act) for v in (-0.34, 0.34)]], "#0c1f66", 4.6)
-            wing.stroke(Flex(lambda f, i=i: cut(f, i, 0.12, 0.88, -0.9, -0.9), *act), "#cfe6ff", 4, o=85)
-            # A leaf turned away from the light goes dark.
-            wing.fill(p, "#0b1240" if i % 2 else "#ffffff", o=B(lambda f, i=i: (62 if i % 2 else 26) * clamp(fold(f)), 3))
-            for v, row in ((-1, 0), (-0.34, 1), (0.34, 2)):
-                for half in (0, 1):
-                    a = open_at + 22 + 5 * (2 * i + half) + 3 * row
-                    wing.fill(cut(0, i, half / 2, half / 2 + 0.5, v, v + 0.67), "#d9ffff", o=K((a, 0, "out"), (a + 5, 92, "soft"), (a + 20, 0)))
-    l = t.layer("body", root)
-    box = poly((204, 206), (308, 206), (320, 226), (320, 320), (308, 340), (204, 340), (192, 320), (192, 226), r=8)
-    l.stroke(box, GOLD.dark, 17)
-    body(l, box, GOLD, w=6, edge=6)
-    for p in (svg("M196 250 L228 232 L262 252 L316 226")[0], svg("M196 300 L240 286 L276 312 L316 292")[0], svg("M228 232 L240 286 L222 338")[0], svg("M262 252 L276 312 L264 338")[0]):
-        l.stroke(p, GOLD.lo, 3.4, o=55)
-        l.stroke(p.move(1.5, 3), GOLD.hi, 2.6, o=70)
-    for x, c in ((226, "#ff4d4d"), (256, "#5dff9b"), (286, "#58c4ff")):
-        l.fill(ell(x, 323, 8.5), GOLD.dark)
-        i = (x - 226) // 30
-        l.fill(ell(x, 323, 5.4), B(lambda f, c=c, i=i: mix(mix(c, "#301000", 0.55), c, 0.5 + 0.5 * math.sin(TAU * (4 * f / END - i / 3))), 5))
-    jewel(l, 256, 268, 27, "#1ecdf5")
-    # The dish nods back, then forward: off it goes.
-    send = open_at + 38
-    nod = keyed((0, 0), (10, 0), (26, 12), (open_at, 9, "out"), (open_at + 9, -13), (open_at + 22, 6), (send - 4, 15, "out"), (send + 6, -11), (send + 20, 5), (send + 34, 0), (END, 0))
-    pull = (lambda f: 24 * tight(f) + 10 * during(f, send - 14, send + 2, 6) - 5 * settle(f, send + 3, 1, 18, 0.1) * smooth((f - send) / 3) * calm(f))
-    burst(t, root, (256, 110), 7, send, lambda g, i: (stars(18) if i % 3 else bolts(27))(g, i), power=122, up=0.5, spread_=84, dur=42, seed=9, stagger=1.0, fall=0.0, turn=120)
-    dish = t.layer("dish", root, pivot=(256, 210), r=B(nod, 2), d=B(lambda f: (0, pull(f)), 2))
-    neck = poly((246, 170), (266, 170), (272, 232), (240, 232), r=3)
-    dish_neck = t.layers.pop()
-    t.layers.insert(t.layers.index(l), dish_neck)
-    body(dish, neck, SILVER, w=8)
-    bowl = join(arc(256, 118, 92, 26, 180, 0, 6).reverse().reverse(), spline((348, 118, 0), (316, 164), (256, 184), (196, 164), (164, 118, 0), closed=False))
+            wing.fill(p, lin((256 - 164 * (side < 0), 200), (256 + 164 * (side > 0), 340), "#6be6ff", "#2660f1", "#3736c5", "#62bfff", "#19257d"))
+            wing.stroke([Morph(lambda f, i=i: Path(cut(f, i, 0.5, 0.5).pts[1:3], False), act), *[Morph(lambda f, i=i, v=v: Path(cut(f, i, 0.03, 0.97, v, v).pts[:2], False), act) for v in (-0.34, 0.34)]], "#0c1f66", 4.6)
+            wing.stroke(Morph(lambda f, i=i: Path(cut(f, i, 0.12, 0.88, -0.9, -0.9).pts[:2], False), act), "#cfe6ff", 4, o=85)
+            # Each leaf takes the light as it stands.
+            wing.fill(p, "#070c38", o=B(lambda f, i=i: 100 * clamp((0.76 - light(f, i)) * 1.9, 0, 0.7), act))
+            wing.fill(p, "#e6fbff", o=B(lambda f, i=i: 100 * clamp((light(f, i) - 0.80) * 2.6, 0, 0.55), act))
+            if t.enters:
+                for h in (0, 1):
+                    a = runs + 4 * (2 * i + h)
+                    wing.fill(cut(END, i, h / 2, h / 2 + 0.5), "#e2ffff", o=K((a, 0, "out"), (a + 5, 80, "soft"), (a + 20, 0)))
+
+    # The dish, on its neck: a turned bowl whose struts go round with everything.
+    nod = add(come(t, (0, 74), (opens + 8, 74, "io"), (opens + 24, -11), (opens + 36, 6), (opens + 48, 0), (send - 10, 0), (send - 3, 9, "out"), (send + 5, -7), (send + 16, 3), (send + 28, 0), (END, 0)), t.live(sway(3, 1, -0.18)))
+    size = come(t, (0, 0.5), (opens + 8, 0.5, "io"), (opens + 24, 1.04), (opens + 36, 1), (END, 1))
+    dish = t.layer("dish", root, pivot=(256, 214), r=B(nod, beats(t, opens + 8, send + 28, 2)), s=B(lambda f: (100 * size(f),) * 2, beats(t, opens + 8, opens + 36, 2)))
+    body(dish, poly((246, 170), (266, 170), (272, 236), (240, 236), r=3), SILVER, w=8)
+    bowl = join(arc(256, 118, 92, 26, 180, 0, 6), spline((348, 118, 0), (316, 164), (256, 184), (196, 164), (164, 118, 0), closed=False))
     dish.stroke(bowl, SILVER.dark, 16)
     dish.fill(bowl, lin((164, 110), (348, 150), *round_bands(SILVER)))
+    for i in range(12):
+        az = 30 * i + 15
+        if max(cos(az + yaw(f)) for f in range(0, END, 3)) > 0.05:
+            dish.stroke(Morph(lambda f, az=az: spline(*[(256 + r * sin(clamp((az + yaw(f) + 180) % 360 - 180, -90, 90)), y + 0.26 * r * max(cos(az + yaw(f)), 0)) for r, y in ((90, 120), (66, 146), (24, 172))], closed=False), step), SILVER.line[1], 3.4,
+                        o=B(lambda f, az=az: 55 * clamp(3 * cos(az + yaw(f))), step))
     rim = ell(256, 118, 92, 26)
     dish.fill(rim, lin((170, 100), (340, 140), "#8b99b2", "#d5deea", "#ffffff", "#c3cedd"))
     dish.fill(ell(256, 124, 60, 14), lin((200, 110), (312, 138), "#66748f", "#b9c6da", "#ffffff"), o=70)
     dish.stroke(rim, SILVER.dark, 6)
     dish.stroke(arc(256, 118, 86, 22, 20, 160, 5), "#ffffff", 4, o=90)
-    for x in (206, 306):
-        dish.stroke(poly((x, 120), (256, 84), closed=False), SILVER.dark, 6.5)
-    beat = (lambda f: 1 + 0.75 * during(f, send - 14, send + 3, 6))
-    lamp = dish.group(pivot=(256, 80), s=B(lambda f: (100 * beat(f),) * 2, 2))
-    glow(lamp, (256, 80), 56, "#ffd45a", 0.8, opacity=B(lambda f: 100 * (beat(f) - 1) / 0.75, 3))
+    for az in (180, 60, -60):
+        dish.stroke(Morph(lambda f, az=az: poly((256 + 78 * sin(az + yaw(f)), 118 + 21 * cos(az + yaw(f))), (256, 84), closed=False), step), SILVER.dark, 6.5)
+    call = (lambda f: during(f, send - 3, send + 26, 6)) if t.enters else (lambda f: 0.0)
+    lamp = dish.group(pivot=(256, 80), s=B(lambda f: (100 + 45 * call(f),) * 2, beats(t, send - 4, send + 28, 2))) if t.enters else dish
+    glow(lamp, (256, 80), 56, "#ffd45a", 0.8, opacity=B(lambda f: 100 * call(f), beats(t, send - 4, send + 28, 3)) if t.enters else B(lambda f: 30 + 30 * math.sin(TAU * 2 * f / END), 7.5))
     lamp.fill(ell(256, 80, 15), GOLD.dark)
     lamp.fill(ell(256, 80, 10), rad((252, 76), 13, (0, "#ffffff"), (0.5, "#ffd45a"), (1, "#c9771a")))
-    spark(t, 214, 224, 0, 40, parent=root, dur=24)
-    spark(t, 392, 220, 128, 40, parent=root)
-    spark(t, 300, 214, 60, 40, parent=root, dur=30)
+    if t.enters:
+        # It calls home: three rings go up from the dish.
+        for i in range(3):
+            a = send + 6 * i
+            w = dish.group(pivot=(256, 80), s=K((a, (24, 24), "out"), (a + 34, (100 + 6 * i, 100 + 6 * i))), o=K((a - 1, 0, "lin"), (a + 4, 100, "lin"), (a + 18, 100, "soft"), (a + 34, 0)))
+            q = arc(256, 80, 78, 78, 234, 306, 4)
+            w.stroke(q, GOLD.dark, 17)
+            w.stroke(q, "#ffe45c", 8)
+
+    # The body: a block with bevelled edges, wrapped in foil.
+    def ring_(k, y):
+        return [(x * k, y, z * k) for x, z in ((-46, 60), (46, 60), (64, 42), (64, -42), (46, -60), (-46, -60), (-64, -42), (-64, 42))]
+    a, b, c, e = ring_(0.80, -68), ring_(1, -52), ring_(1, 52), ring_(0.80, 68)
+    faces = outward([a, e, *[[p[i], p[(i + 1) % 8], q[(i + 1) % 8], q[i]] for p, q in ((a, b), (b, c), (c, e)) for i in range(8)]])
+    l = t.layer("body", root)
+    solid3(l, faces, lambda f: View(yaw(f), PITCH, c=C), GOLD, w=17, step=step, gain=0.95, level=0.42, edge=2.4, edge_o=60)
+    front = s.plane(l, 60)
+    pane = poly((212, 220), (300, 220), (300, 320), (212, 320), r=3)
+    front.fill(pane, lin((210, 218), (302, 322), *GOLD.fill))
+    front.stroke(pane, GOLD.hi, 3, o=80)
+    for p in (svg("M212 246 L232 234 L262 250 L300 230")[0], svg("M212 300 L238 288 L276 310 L300 298")[0], svg("M232 234 L238 288 L224 320")[0], svg("M262 250 L276 310 L268 320")[0]):
+        front.stroke(p, GOLD.lo, 3.4, o=55)
+        front.stroke(p.move(1.5, 3), GOLD.hi, 2.6, o=70)
+    for i, (x, col) in enumerate(((228, "#ff4d4d"), (256, "#5dff9b"), (284, "#58c4ff"))):
+        front.fill(ell(x, 309, 8), GOLD.dark)
+        front.fill(ell(x, 309, 5.2), B(lambda f, col=col, i=i: mix(mix(col, "#301000", 0.45), col, 0.5 + 0.5 * math.sin(TAU * (2 * f / END - i / 3))), 9))
+    for z in (62, 66, 70):
+        s.deep(front, z, 60).fill(ell(256, 262, 36), GOLD.dark)
+    jewel(s.deep(front, 73, 60), 256, 262, 27, "#1ecdf5")
+    if t.enters:
+        spark(t, 214, 216, brake + 6, 40, parent=root, dur=34)
+    else:
+        spark(t, 398, 216, 44, 38, parent=root, dur=38)
+        spark(t, 100, 212, 100, 34, parent=root, dur=38)
 
 
 # ---- people of the board -----------------------------------------------------------------------------
