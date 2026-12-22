@@ -450,3 +450,34 @@ fn the_question_about_thousands_draws_a_handful(cx: &mut TestAppContext) {
     w.keys("enter");
     w.wait(|m| m.removing.is_none());
 }
+
+/// Each picture of the month drawn anew lets the last one go, and the closed dialog its own.
+#[gpui_kit::test]
+fn a_months_picture_leaves_the_graphics_memory(cx: &mut TestAppContext) {
+    use crate::views::stats::month_dialog::DROPPED;
+    let mut w = open_with(cx, Look::Tablo, Scenario::Normal, Prefs::default(), StartOptions::default());
+    w.update_model(|m, cx| m.open_stats(cx));
+    w.scroll_to("stats-month-picture");
+    w.click_at("stats-month-picture");
+    w.tick_until("the picture is there", |w| {
+        w.frames(1);
+        w.drawn("month-named")
+    });
+    for _ in 0..3 {
+        w.frames(1);
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        w.cx.executor().advance_clock(std::time::Duration::from_millis(100));
+        w.settle();
+    }
+    let was = DROPPED.get();
+    w.click_at("month-named");
+    w.tick_until("the other picture is drawn", |w| {
+        w.frames(1);
+        DROPPED.get() == was + 1
+    });
+    w.keys("escape");
+    w.tick_until("it is closed", |w| {
+        w.frames(1);
+        DROPPED.get() == was + 2
+    });
+}
