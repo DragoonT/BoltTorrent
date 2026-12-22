@@ -107,6 +107,8 @@ items into the signed update file. -->
 
 ### The window and Settings
 
+- `.torrent` files have an icon of their own, on Windows and on a Mac: a dark sheet split by a glowing lightning. They no
+  longer look like BoltTorrent itself.
 - BoltTorrent can speak any language. A language is one file that anybody can translate and send: the window, the
   notifications, the Web UI and the installer all use it. Settings → General → “How to translate” tells how.
 - Portuguese (Brazil), Hungarian and Simplified Chinese are in it from the start. A word that sounds wrong to you

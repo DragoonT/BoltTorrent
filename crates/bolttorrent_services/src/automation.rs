@@ -23,6 +23,8 @@ pub fn start(state: &Arc<AppState>) {
         }
     });
     notify::sync_sender(state);
+    #[cfg(windows)]
+    sync_file_icon(state);
     let st = state.clone();
     // Told by the journal's revision, each event once and none from before the start. Not by the
     // time on them: a clock that was set back would silence everything until it catches up.
@@ -94,6 +96,20 @@ pub fn apply_settings(
     match problem {
         Some(p) => anyhow::bail!(p),
         None => Ok(()),
+    }
+}
+
+/// `.torrent` files registered by an older version get the icon they have now.
+#[cfg(windows)]
+fn sync_file_icon(state: &AppState) {
+    if state.background || cfg!(test) {
+        return;
+    }
+    let done = exe().and_then(|exe| Ok(winint::update_file_icon(&Root::user(), &exe)?));
+    match done {
+        Ok(true) => winint::refresh_shell(),
+        Ok(false) => {}
+        Err(e) => tracing::warn!("Could not change the icon of .torrent files: {e}"),
     }
 }
 

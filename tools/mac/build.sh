@@ -125,6 +125,7 @@ for l in en ru; do
 done
 cp "$root/LICENSE" "$root/NOTICE" "$root/THIRD-PARTY-NOTICES.md" \
     "$root/crates/bolttorrent_setup/assets/LICENSE-with-icons.txt" "$app/Contents/Resources/"
+cp "$here/TorrentFile.icns" "$app/Contents/Resources/"  # the icon of .torrent files
 # Assets.car for macOS 26 and later (light, dark, tinted), AppIcon.icns for those before
 xcrun actool "$here/AppIcon.icon" --compile "$app/Contents/Resources" --app-icon AppIcon \
     --platform macosx --minimum-deployment-target "$MACOSX_DEPLOYMENT_TARGET" \
