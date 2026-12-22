@@ -47,11 +47,17 @@ use crate::preflight::{DeletedFile, Metainfo, validate_component};
 /// qBittorrent, until the chosen one takes its place (`engine/endings.rs`).
 pub const INCOMPLETE_EXT: &str = ".!qB";
 
-/// The longest ending of unfinished files that can be chosen, in UTF-16 units (Windows counts
-/// those, 255 in a name, and the file's own name needs the rest).
+/// The longest ending of unfinished files that can be chosen, in UTF-16 units: a name has 255
+/// (`name_units`), and the file's own needs the rest.
 pub const MAX_SUFFIX_UTF16: usize = 24;
-/// The longest file name, in the same units.
-const MAX_NAME_UTF16: usize = 255;
+/// The longest name of a file or folder, in `name_units`.
+pub(crate) const MAX_NAME: usize = 255;
+
+/// The length of a name or a part of it as the drive counts it: Windows and a Mac in UTF-16 units,
+/// Linux in bytes, of which a Russian letter takes two and a Chinese one three.
+pub(crate) fn name_units(name: &str) -> usize {
+    if cfg!(target_os = "linux") { name.len() } else { name.encode_utf16().count() }
+}
 
 /// Endings that would let a double click run an unfinished file, or let a watched folder take
 /// it for a torrent to add. Compared without case, with what follows the ending's last dot.
@@ -234,12 +240,12 @@ pub(crate) fn names_of(path: &Path, endings: &Endings) -> Vec<PathBuf> {
 /// that name (`a.mkv` and `a.mkv.part` with the ending `.part`; Windows ignores case), and none
 /// gets too long for a name. One deleted from the disk (issue #34) counts: it may come back.
 pub(crate) fn suffix_fits(meta: &Metainfo, suffix: &str) -> bool {
-    let (small, units) = (suffix.to_lowercase(), suffix.encode_utf16().count());
+    let (small, units) = (suffix.to_lowercase(), name_units(suffix));
     let last = |f: &crate::PreviewFile| meta.own_path(f).last().cloned().unwrap_or_default();
     if meta
         .files
         .iter()
-        .any(|f| last(f).encode_utf16().count() + units > MAX_NAME_UTF16)
+        .any(|f| name_units(&last(f)) + units > MAX_NAME)
     {
         return false;
     }
@@ -299,11 +305,10 @@ pub fn validate_file_name_with(name: &str, suffix: &str) -> anyhow::Result<()> {
             "A name cannot end with {ending}, which marks unfinished files"
         );
     }
-    // Windows counts UTF-16 units, 255 of them in a name, and an unfinished file needs room for
-    // its ending.
-    let room = INCOMPLETE_EXT.len().max(suffix.encode_utf16().count());
+    // An unfinished file needs room for its ending.
+    let room = INCOMPLETE_EXT.len().max(name_units(suffix));
     ensure!(
-        name.encode_utf16().count() + room <= MAX_NAME_UTF16,
+        name_units(name) + room <= MAX_NAME,
         "The name is too long"
     );
     validate_component(name).map_err(|_| anyhow::anyhow!("\"{name}\" is reserved by Windows"))
@@ -1839,9 +1844,10 @@ mod tests {
         for device in ["CON", "con.txt", "LPT1", "COM9.log", "NUL"] {
             assert_eq!(validate_file_name(device).is_err(), cfg!(windows), "{device:?}");
         }
-        // Windows counts UTF-16 units, and ".!qB" must still fit.
-        validate_file_name(&"ю".repeat(251)).unwrap();
-        for long in ["ю".repeat(252), "a".repeat(252), "😀".repeat(126)] {
+        // As the drive counts, and ".!qB" must still fit.
+        let letters = 251 / name_units("ю");
+        validate_file_name(&"ю".repeat(letters)).unwrap();
+        for long in ["ю".repeat(letters + 1), "a".repeat(252), "😀".repeat(126)] {
             assert!(validate_file_name(&long).is_err());
         }
     }
@@ -1875,7 +1881,7 @@ mod tests {
         assert!(validate_file_name_with("film.PART", ".part").is_err());
         assert!(validate_file_name_with("film.!qB", ".part").is_err());
         let suffix = ".incomplete-file";
-        let fits = "ю".repeat(255 - suffix.len());
+        let fits = "ю".repeat((255 - suffix.len()) / name_units("ю"));
         validate_file_name_with(&fits, suffix).unwrap();
         assert!(validate_file_name_with(&format!("{fits}ю"), suffix).is_err());
         let mut m = meta(&["a.bin"]);
@@ -1898,7 +1904,7 @@ mod tests {
         assert_eq!(suffix_for_new(&meta(&["a.part", "b.mkv"]), ".part"), ".part");
         // A setting that is not valid falls back to qBittorrent's.
         assert_eq!(suffix_for_new(&meta(&["a.mkv"]), "../x"), ".!qB");
-        let long = "ю".repeat(250);
+        let long = format!("{}{}", "ю".repeat(100), "a".repeat(250 - 100 * name_units("ю")));
         assert_eq!(suffix_for_new(&meta(&[long.as_str()]), ".incomplete"), ".!qB");
         assert_eq!(suffix_for_new(&meta(&[long.as_str()]), ".part"), ".part");
     }
