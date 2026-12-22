@@ -173,6 +173,12 @@ pub fn faults(f: &Frame, words: &Words, letters: &Letters) -> Vec<Fault> {
             if facts && full.iter().any(|x| words.own(x)) || full.iter().filter(|x| words.own(x)).any(|x| beside(&x)) {
                 continue;
             }
+            // A name that begins like one of the window's texts («qBittorrent 5.1» in the list of
+            // peers, «qBittorrent on another computer» in a hint): which of the two it was cannot
+            // be told, and a name may be shortened.
+            if full.iter().any(|x| !words.own(x)) {
+                continue;
+            }
             if let Some(full) = full.iter().find(|x| words.own(x)) {
                 found(t, full, 0, None, format!("is shortened to «{}», {at:?}", t.text));
             } else if start.trim().chars().count() < 3 && !full.is_empty() {
