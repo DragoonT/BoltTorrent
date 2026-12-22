@@ -1403,6 +1403,12 @@ pub fn files_missing(error: &str) -> bool {
     .any(|w| e.contains(w))
 }
 
+/// Whether a complete download stands because its files are not found: it downloads them again
+/// only when it is told to.
+pub fn files_gone(error: &str) -> bool {
+    error.contains("iles are not in ")
+}
+
 /// The adapter went away: what it was and that Air stopped, like the torrent's journal says.
 fn adapter_lost(reason: &str) -> String {
     let between = |pre: &str, post: &str| {
@@ -1518,6 +1524,10 @@ pub fn event_words(kind: EventKind, text: &str) -> String {
         }
         // Marked complete without a check (issue #29): no check was done.
         if kind == EventKind::CheckDone && text.starts_with("Marked complete by hand") {
+            return engine_text(text);
+        }
+        // Found under other names (issues #43 and #44): which, and what was left alone.
+        if kind == EventKind::CheckDone && text.starts_with("Its files were found") {
             return engine_text(text);
         }
         // Files deleted from the disk, the torrent stays (issue #34).
@@ -2120,6 +2130,37 @@ mod tests {
             "В E:\\Games найдено 5 из 8 файлов. Нет файлов: A.EXE, B.DAT, C.CFG и ещё 1"
         );
         // Files of a finished download deleted or moved by hand (bolttorrent_core::engine::paths).
+        let gone = "2 of 3 files are not in D:\\dl. Put them back and check again, choose the folder \
+                    they are in, or download them again";
+        assert!(files_missing(gone) && files_gone(gone));
+        assert_eq!(
+            engine_text(gone),
+            "Не хватает файлов (2 из 3) в D:\\dl. Верните их и проверьте снова, укажите папку, где \
+             они лежат, или скачайте их заново"
+        );
+        let gone = "2 of 3 files are not in D:\\dl, but 1 found in D:\\new. Put them back and check \
+                    again, choose the folder they are in, or download them again";
+        assert!(files_gone(gone));
+        assert!(engine_text(gone).starts_with("Не хватает файлов (2 из 3) в D:\\dl, зато нашлось 1 в D:\\new."));
+        let found = "Its files were found under the names they have on the disk in D:\\dl, 8 of 9. \
+                     Nothing was renamed or moved";
+        let ru = "Файлы нашлись под теми именами, какие у них на диске, в D:\\dl, 8 из 9. Ничего не \
+                  переименовано и не перенесено";
+        assert_eq!(event_words(EventKind::CheckDone, found), ru);
+        set_lang(Lang::En);
+        assert_eq!(event_words(EventKind::CheckDone, found), found);
+        set_lang(Lang::Ru);
+        let left = format!(
+            "{found}. What lies under the names it had before was left alone, 8 files, such as \
+             D:\\dl\\a.zip"
+        );
+        assert_eq!(
+            event_words(EventKind::CheckDone, &left),
+            format!(
+                "{ru}. То, что лежит под прежними именами, не тронуто, файлов 8, например \
+                 D:\\dl\\a.zip"
+            )
+        );
         let gone = "The files are not in D:\\dl. Put them back and check again. A check without \
                     them downloads them once more";
         assert!(files_missing(gone));

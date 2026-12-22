@@ -69,6 +69,39 @@ pub(super) fn column(w: &mut Win, tab: DetailsTab, like: impl Fn(&Torrent) -> bo
     t
 }
 
+/// A complete download whose files are gone offers to download them again, asks once more with
+/// the folder and the size, and only then does it. A mismatch of Air's files offers no such thing.
+#[gpui_kit::test]
+fn files_that_are_gone_download_again_only_when_told(cx: &mut TestAppContext) {
+    use crate::api::StateName;
+    for look in [Look::Tablo, Look::Classic] {
+        let mut w = open_with(cx, look, Scenario::Found, Prefs::default(), StartOptions::default());
+        let gone = |t: &Torrent| t.error.as_deref().is_some_and(crate::present::files_gone);
+        let t = match look {
+            Look::Tablo => column(&mut w, DetailsTab::Overview, gone),
+            _ => pane(&mut w, PaneTab::General, gone),
+        };
+        w.click_at("mend-again");
+        let (title, text) = w.read(|m| {
+            let c = m.win.confirm.as_ref().expect("it asks first");
+            (c.title.clone(), c.text.clone())
+        });
+        assert!(title.contains(&t.name) && text.contains(&t.folder), "{title} {text}");
+        assert_eq!(engine(&mut w, &t.info_hash).state, StateName::Error);
+        w.keys("escape");
+        assert_eq!(engine(&mut w, &t.info_hash).state, StateName::Error, "no is no");
+        w.click_at("mend-again");
+        w.keys("enter");
+        assert_eq!(engine(&mut w, &t.info_hash).state, StateName::Downloading);
+        let air = |t: &Torrent| t.state == StateName::Error && t.kind == Kind::Air;
+        match look {
+            Look::Tablo => column(&mut w, DetailsTab::Overview, air),
+            _ => pane(&mut w, PaneTab::General, air),
+        };
+        assert!(w.drawn("mend-check") && !w.drawn("mend-again"));
+    }
+}
+
 fn seeded_download(t: &Torrent) -> bool {
     t.kind == Kind::Intake && t.finished && t.uploaded_bytes > 0 && t.seeding_secs > 600
 }

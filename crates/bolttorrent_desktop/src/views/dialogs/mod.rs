@@ -26,6 +26,7 @@ pub mod session_stats;
 pub mod settings_file;
 pub mod space;
 pub mod thumb;
+pub mod again;
 pub mod use_folder;
 
 use crate::theme::KeyStop as _;

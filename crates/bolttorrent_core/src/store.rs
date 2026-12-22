@@ -658,7 +658,9 @@ pub struct Seed {
     pub split: Option<Split>,
     /// The rules its .torrent's names are read by (`Seed::name_rules`), as when it was added:
     /// 0 in a record from before `name.utf-8` was read, whose files keep the names they got
-    /// then; `NAMES_NOW` in a new one. Nothing on the disk is renamed when the rules change.
+    /// then; `NAMES_NOW` in a new one, and in an old one whose files turned out to lie under
+    /// today's names (`engine/found_names.rs`). Nothing on the disk is renamed when the rules
+    /// change.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub names: u32,
     /// What the last part of `folder` is: a folder of its own, the folder it was found in, or
@@ -692,6 +694,10 @@ pub struct Seed {
     /// more, so a crash in between, or a file another program holds, loses no file.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub suffixes_before: Vec<String>,
+    /// Intake: complete once, its files not found, and the user let it download them again
+    /// (`Engine::download_again`). Until it is complete a start does not ask once more.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fetch_again: bool,
 }
 
 /// Files of a download kept apart from its folder: the new files of a finished download in the

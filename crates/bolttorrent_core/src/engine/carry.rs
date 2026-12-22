@@ -308,6 +308,8 @@ impl Returning {
         seed.set_pause_reason(Some(PauseReason::Manual));
         seed.forced = false;
         seed.stop_when_checked = false;
+        // Asked for over there, where the files were missing.
+        seed.fetch_again = false;
         // No bitfield comes with it: a full check reads its pieces.
         seed.marked_complete = false;
         // No file moves because of a copy.

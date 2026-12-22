@@ -3,6 +3,8 @@
 //! it checked against what the engine holds now and given to the session (`attach_prepared`).
 
 use super::{
+    again,
+    found_names::{self, Mended, Names},
     look::{self, Look},
     *,
 };
@@ -18,10 +20,15 @@ pub(super) struct Prepared {
     pub(super) found: Vec<(usize, Option<PathBuf>)>,
     /// Intake: a saved bitfield is there, so its check reads a sample.
     pub(super) saved_bitfield: bool,
+    /// Its files lie under other names than the list reads: the record as it becomes. The rest
+    /// here is of that one.
+    pub(super) mended: Option<Box<Mended>>,
+    /// Not all of them do, and it was complete: it is refused once the list has the names.
+    pub(super) lost: Option<again::FilesLost>,
 }
 
 /// Reads the torrent's .torrent file and looks at its folders: `check_output_paths` in its folder
-/// and in the folder of the files it keeps apart, `ensure_files_in_place` for a finished one, the
+/// and in the folder of the files it keeps apart, `again::ensure_there` for a finished one, the
 /// names `path_key` gives its files and where each is on disk. Blocks; asks nothing of `Shared`.
 pub(super) fn prepare(seed: &Seed, data_dir: &Path, look: &mut Look) -> anyhow::Result<Prepared> {
     let (bytes, meta) = read_seed_metainfo(seed)?;
@@ -77,8 +84,65 @@ fn drive_of(folder: &Path) -> PathBuf {
     }
 }
 
-/// What `prepare` finds, after `plan`.
+/// What `prepare` finds, after `plan`: where the list has the files, or under the other names they
+/// have on the disk (`found_names`), when something of them is not there.
 fn look_at(
+    seed: &Seed,
+    data_dir: &Path,
+    look: &mut Look,
+    bytes: Bytes,
+    meta: Metainfo,
+) -> anyhow::Result<Prepared> {
+    let mut looked = look_where_listed(seed, data_dir, look, bytes.clone(), meta);
+    let doubtful = match &looked {
+        Ok(p) => seed.finished_unix.is_none() || !under_own_names(seed, p),
+        Err(e) => e.is::<again::FilesLost>(),
+    };
+    if seed.kind != Kind::Intake || !doubtful {
+        return looked;
+    }
+    match found_names::look_for(seed, &bytes) {
+        None => {}
+        Some(Names::Partly { folder, found }) => {
+            if let Err(e) = &mut looked
+                && let Some(lost) = e.downcast_mut::<again::FilesLost>()
+            {
+                lost.other = Some((folder, found));
+            }
+        }
+        Some(Names::Mended(mended)) => {
+            let (bytes, meta) = with_names(&mended.seed, bytes)?;
+            let mut look = Look::default();
+            plan(&mut look, &mended.seed, &meta);
+            let again =
+                look_where_listed(&mended.seed, data_dir, &mut look, bytes.clone(), meta.clone());
+            looked = match again {
+                Ok(p) => Ok(Prepared { mended: Some(mended), saved_bitfield: false, ..p }),
+                Err(e) => e.downcast::<again::FilesLost>().map(|lost| Prepared {
+                    bytes,
+                    meta,
+                    keys: Ok(Vec::new()),
+                    found: Vec::new(),
+                    saved_bitfield: false,
+                    mended: Some(mended),
+                    lost: Some(lost),
+                }),
+            };
+        }
+    }
+    looked
+}
+
+/// Every chosen file is where the list has it, under its own name.
+fn under_own_names(seed: &Seed, prepared: &Prepared) -> bool {
+    again::wanted(seed, &prepared.meta).all(|f| {
+        let at = prepared.found.binary_search_by_key(&f.index, |(index, _)| *index);
+        let there = at.ok().and_then(|at| prepared.found[at].1.as_ref());
+        there.is_some_and(|p| *p == seed.file_folder(f.index).join(f.path.iter().collect::<PathBuf>()))
+    })
+}
+
+fn look_where_listed(
     seed: &Seed,
     data_dir: &Path,
     look: &mut Look,
@@ -92,6 +156,8 @@ fn look_at(
             keys: Ok(Vec::new()),
             found: Vec::new(),
             saved_bitfield: false,
+            mended: None,
+            lost: None,
         });
     }
     if !meta.deleted.is_empty() {
@@ -112,7 +178,18 @@ fn look_at(
         .collect();
     where_now.extend(apart.iter().map(|p| (p.index, p)));
     if seed.finished_unix.is_some() {
-        files_in_place(seed, &meta, &where_now)?;
+        again::ensure_there(seed, &meta, |f| {
+            where_now.get(&f.index).is_some_and(|p| p.there.iter().any(|t| *t))
+        })?;
+    } else if again::was_complete(seed) {
+        // One left of its files is enough: it was on its way.
+        let left = |f: &PreviewFile| {
+            let path = where_now.get(&f.index).and_then(|p| p.on_disk());
+            path.is_some_and(|p| !again::is_blank(&p, f.length))
+        };
+        if !again::wanted(seed, &meta).any(left) {
+            again::ensure_there(seed, &meta, |_| false)?;
+        }
     }
     let keys = home
         .iter()
@@ -135,43 +212,9 @@ fn look_at(
         keys,
         found,
         saved_bitfield,
+        mended: None,
+        lost: None,
     })
-}
-
-/// `paths::ensure_files_in_place` from what `Look::files` saw: the same answer, the same words.
-fn files_in_place(
-    seed: &Seed,
-    meta: &Metainfo,
-    where_now: &HashMap<usize, &look::Placed>,
-) -> anyhow::Result<()> {
-    let wanted: Vec<_> = meta
-        .files
-        .iter()
-        .filter(|f| {
-            f.length > 0
-                && seed
-                    .only_files
-                    .as_ref()
-                    .is_none_or(|chosen| chosen.contains(&f.index))
-        })
-        .collect();
-    let missing = wanted
-        .iter()
-        .filter(|f| !where_now.get(&f.index).is_some_and(|p| p.there.iter().any(|t| *t)))
-        .count();
-    // No ": " in these messages: the window translates them link by link at ": ".
-    let todo = "Put them back and check again. A check without them downloads them once more";
-    let folder = seed.folder.display();
-    ensure!(
-        missing < wanted.len() || wanted.is_empty(),
-        "The files are not in {folder}. {todo}"
-    );
-    ensure!(
-        missing == 0,
-        "{missing} of {} files are not in {folder}. {todo}",
-        wanted.len()
-    );
-    Ok(())
 }
 
 impl Shared {

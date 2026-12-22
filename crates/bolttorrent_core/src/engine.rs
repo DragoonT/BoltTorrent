@@ -67,12 +67,16 @@ use crate::{
     trend::{ChartSpan, GivenDays, LastUploads, MonthGiven, Received, UploadDays},
 };
 
+/// What was complete is downloaded again only on the user's word.
+mod again;
 mod batch;
 pub use batch::{Batch, TorrentMeta};
 /// The ending of unfinished files, chosen in the settings (issue #37).
 mod endings;
 /// Issue #42: a check of chosen files of a torrent, and of no others.
 mod file_check;
+/// Files that lie on the disk under other names than the list reads (issues #43 and #44).
+mod found_names;
 mod blocklist;
 /// Settings and torrents of a copy of another profile (issue #37).
 mod carry;
@@ -4184,6 +4188,8 @@ impl Shared {
                 keys: Ok(Vec::new()),
                 found: Vec::new(),
                 saved_bitfield: false,
+                mended: None,
+                lost: None,
             }
         } else {
             self.prepare_off_thread(seed).await?
@@ -4208,8 +4214,17 @@ impl Shared {
             keys,
             found,
             saved_bitfield,
-            ..
+            mended,
+            lost,
         } = prepared;
+        let renamed = match &mended {
+            Some(mended) => Some(self.take_names(mended, &meta).await?),
+            None => None,
+        };
+        if let Some(lost) = lost {
+            return Err(lost.into());
+        }
+        let seed = renamed.as_ref().unwrap_or(seed);
         let intake = seed.kind == Kind::Intake;
         let mut only_files = if intake {
             seed.only_files.clone()
@@ -4315,9 +4330,10 @@ impl Shared {
             ..Default::default()
         };
         // Paused, its files are checked all the same, as before the line: Air's paused ones at
-        // every start, a download rechecked while it stood paused or at its limits.
+        // every start, a download rechecked while it stood paused or at its limits, and one whose
+        // files were just found under other names, so that the list knows it is complete.
         let check_paused = if intake {
-            recheck
+            (recheck || renamed.as_ref().is_some_and(|s| s.finished_unix.is_none()))
                 && matches!(
                     seed.pause_reason,
                     Some(PauseReason::Manual | PauseReason::Ratio)
@@ -4643,6 +4659,9 @@ impl Shared {
     async fn check_again(&self, hash: &str) -> anyhow::Result<()> {
         let seed = self.seed(hash)?;
         let session = self.require_session(seed.kind)?;
+        self.settle_held_move(hash, true)?;
+        self.ensure_not_moving(hash)?;
+        let seed = self.ensure_there_to_check(&session, seed).await?;
         // Issue #42: every file is read now, the chosen ones too.
         self.end_file_check(hash, FilesCheckEnd::AllChecked).await;
         self.file_checks.forget(hash);
@@ -4650,8 +4669,6 @@ impl Shared {
         self.verified.lock().remove(hash);
         self.absent_files.lock().remove(hash);
         self.check_soon(hash);
-        self.settle_held_move(hash, true)?;
-        self.ensure_not_moving(hash)?;
         let id = Id20::from_str(hash).map_err(|e| anyhow!("{e}"))?;
         if session.get(TorrentIdOrHash::Hash(id)).is_some() {
             session.delete(TorrentIdOrHash::Hash(id), false).await?;
@@ -4731,11 +4748,16 @@ impl Shared {
                 return Err(e);
             }
         }
-        let verified_complete = handle.as_ref().is_some_and(|h| h.stats().finished);
+        // Still complete with fewer files; and one whose files are gone does not become a new
+        // download by this: it asks before it downloads any of them.
+        let fewer = seed.only_files.as_ref().is_none_or(|had| files.iter().all(|i| had.contains(i)));
+        let complete = handle.as_ref().is_some_and(|h| h.stats().finished)
+            || seed.finished_unix.is_some() && fewer
+            || handle.is_none() && self.is_lost(&seed).await;
         let result = self.edit_seed(hash, |seed| {
             seed.high_files.retain(|i| files.contains(i));
             seed.only_files = Some(files);
-            if !verified_complete {
+            if !complete {
                 seed.finished_unix = None;
                 if seed.pause_reason == Some(PauseReason::Ratio) {
                     seed.set_pause_reason(None);
@@ -5583,6 +5605,9 @@ impl Shared {
                 self.motw_due(seed);
             }
             if has_pieces && stats.finished {
+                // Every file is there, whatever was missing before.
+                changed |= std::mem::take(&mut seed.fetch_again);
+                changed |= seed.found_part.take().is_some();
                 // Finished now, and by downloading: files that were there already (a torrent
                 // added over them, a check of all of them) are no "Download complete".
                 let just_done = seed.kind == Kind::Intake
@@ -5639,6 +5664,17 @@ impl Shared {
                     );
                 }
             } else if has_pieces {
+                if seed.finished_unix.is_some()
+                    && seed.kind == Kind::Intake
+                    && let Some(meta) = metadata.get(&seed.info_hash)
+                    && let Some(found) = again::not_its_files(seed, meta, &stats.file_progress)
+                {
+                    let text = format!("Files in {}: {}", found.folder.display(), found.summary());
+                    telemetry.record_event(EventKind::CheckDone, Some(seed), &text);
+                    seed.found_part = Some(found);
+                    seed.forced = false;
+                    seed.set_pause_reason(Some(PauseReason::Manual));
+                }
                 changed |= seed.finished_unix.take().is_some();
                 (seed.move_due, seed.done_due) = (false, false);
                 if seed.pause_reason == Some(PauseReason::Ratio) {
@@ -5855,10 +5891,12 @@ impl Shared {
             }
             let resume = self.queue_checks(kind, session, resume, max_checking);
             for (seed, handle) in resume {
-                // One waiting for its check is let through: the user may have asked for it.
+                // One waiting for its check was looked at as it came into the session; it may have
+                // waited for long when the user starts it.
                 if kind == Kind::Intake
                     && seed.finished_unix.is_some()
-                    && matches!(handle.stats().state, TorrentStatsState::Paused)
+                    && (matches!(handle.stats().state, TorrentStatsState::Paused)
+                        || self.check_first.lock().contains(&seed.info_hash))
                     && let Ok(meta) = self.metainfo(&seed.info_hash)
                     && let Err(e) = paths::ensure_files_in_place(&seed, &meta)
                 {
@@ -6267,6 +6305,11 @@ fn live_rates(session: Option<&Arc<Session>>, hash: &str) -> Option<(u64, u64)> 
 fn read_seed_metainfo(seed: &Seed) -> anyhow::Result<(Bytes, Metainfo)> {
     let bytes = std::fs::read(&seed.torrent_file)
         .with_context(|| format!("File not found: {}", seed.torrent_file.display()))?;
+    with_names(seed, bytes.into())
+}
+
+/// The .torrent of `seed` with the names its record gives the files.
+fn with_names(seed: &Seed, bytes: Bytes) -> anyhow::Result<(Bytes, Metainfo)> {
     let mut meta = Metainfo::parse_with(&bytes, seed.name_rules())?;
     ensure!(
         meta.info_hash == seed.info_hash,
@@ -6275,7 +6318,7 @@ fn read_seed_metainfo(seed: &Seed) -> anyhow::Result<(Bytes, Metainfo)> {
     crate::disk::apply_renames(&mut meta, &seed.renames);
     crate::disk::apply_deleted(&mut meta, &seed.deleted_files);
     meta.endings = seed.endings();
-    Ok((bytes.into(), meta))
+    Ok((bytes, meta))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

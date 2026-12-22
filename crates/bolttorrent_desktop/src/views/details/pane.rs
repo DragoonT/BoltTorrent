@@ -756,12 +756,14 @@ impl DetailsView {
             .gap(px(10.));
         if let Some(e) = &t.error {
             // The engine's words in the user's language; the original stays in the tooltip.
-            // The two ways out are on the plate's right: the folder, a new check.
+            // The ways out are on the plate's right: the folder, a new check. Under the words where
+            // both have no room side by side.
             let (said, raw) = (crate::present::engine_text(e), e.clone());
             let mend = self.mend_buttons(t, true, p, cx);
             body = body.child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .gap(px(10.))
                     .px(px(10.))
@@ -775,7 +777,7 @@ impl DetailsView {
                             .id("pane-error")
                             .tooltip(ui::tip(raw))
                             .flex_1()
-                            .min_w_0()
+                            .min_w(theme::fs(300.))
                             .flex()
                             .items_center()
                             .gap(px(8.))

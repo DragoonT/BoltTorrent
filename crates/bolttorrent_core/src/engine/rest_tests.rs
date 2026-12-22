@@ -13,8 +13,10 @@ use super::{
 use crate::status::{FileCheck, RestRow};
 
 mod chosen;
+mod complete;
 mod dropped;
 mod endings;
+mod names;
 
 type Files = Vec<(&'static str, Vec<u8>)>;
 

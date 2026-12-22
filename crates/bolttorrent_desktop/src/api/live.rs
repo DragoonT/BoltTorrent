@@ -650,6 +650,11 @@ impl Backend for LiveBackend {
         self.call(async move |s| s.download_rest(&hash).await)
     }
 
+    fn download_again(&self, hash: &str) -> Call<()> {
+        let hash = hash.to_owned();
+        self.call(async move |s| s.download_again(&hash).await)
+    }
+
     fn set_forced(&self, hash: &str, forced: bool) -> Call<()> {
         let hash = hash.to_owned();
         self.call(async move |s| s.set_forced(&hash, forced).await)

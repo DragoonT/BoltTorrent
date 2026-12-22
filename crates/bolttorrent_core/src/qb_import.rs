@@ -17,9 +17,10 @@ use anyhow::{Context, bail, ensure};
 
 use crate::{
     adding::{AddOptions, Carried, ContentLayout, StopCondition},
-    disk::INCOMPLETE_EXT,
+    disk::{INCOMPLETE_EXT, Lies},
     engine::{AddRequest, Source},
     preflight::{Metainfo, validate_component},
+    qb_names::QbNames,
     share::{LimitChoice, SeedLimits, ShareAction},
     store::Kind,
 };
@@ -368,13 +369,24 @@ pub fn read(backup: &Path, hash: &str, global: GlobalLimits) -> anyhow::Result<F
         "qBittorrent has only its magnet link yet, not its list of files"
     );
     let torrent = file("torrent")?;
-    let mut found = take(&resume, &torrent, global)?;
+    let mut found = take_with(&resume, &torrent, global, &crate::disk::lies)?;
     found.look_at_pieces();
     Ok(found)
 }
 
-/// The same from the bytes of the two files.
+/// The same from the bytes of the two files, no file of it being there.
+#[cfg(test)]
 fn take(resume: &[u8], torrent: &[u8], global: GlobalLimits) -> anyhow::Result<Found> {
+    take_with(resume, torrent, global, &|_, _| Lies::Not)
+}
+
+/// The same from the bytes of the two files. `lies` looks at a file of a length on the disk.
+fn take_with(
+    resume: &[u8],
+    torrent: &[u8],
+    global: GlobalLimits,
+    lies: &dyn Fn(&Path, u64) -> Lies,
+) -> anyhow::Result<Found> {
     let r = parse(resume).context("qBittorrent's record of it is damaged")?;
     let torrent = with_sources(torrent, &r)?;
     let meta = Metainfo::parse(&torrent)?;
@@ -387,11 +399,14 @@ fn take(resume: &[u8], torrent: &[u8], global: GlobalLimits) -> anyhow::Result<F
     );
 
     // The names its files have now, whole paths inside `save_path`; none where not renamed.
-    let mapped: Vec<Option<Vec<String>>> = r
+    let mut mapped: Vec<Option<Vec<String>>> = r
         .list("mapped_files")
         .iter()
         .map(|n| n.as_text().filter(|t| !t.is_empty()).map(|t| now_named(&t)))
         .collect();
+    if mapped.iter().all(Option::is_none) {
+        mapped = as_saved(&meta, &torrent, &base, lies);
+    }
     let (layout, root, renames) = place(&meta, &mapped)?;
     // Its own folder by the torrent's name too, when qBittorrent kept that name.
     let content = match crate::adding::root_folder_name(layout, &meta, root.as_deref()) {
@@ -412,6 +427,20 @@ fn take(resume: &[u8], torrent: &[u8], global: GlobalLimits) -> anyhow::Result<F
     let all = wanted.len() == meta.files.len();
 
     let (map, complete) = pieces_had(&r, meta.pieces);
+    // Where the bytes of each file are, for the map; a v2-only torrent has pieces of every file
+    // apart: not this map.
+    let offsets = file_offsets(&torrent);
+    let map = map.filter(|_| !meta.v2_only);
+    // Complete for what was chosen there: qBittorrent had nothing left to download either.
+    let done = complete
+        || offsets.as_deref().zip(map.as_deref()).is_some_and(|(offsets, map)| {
+            let mut chosen = meta.files.iter().filter(|f| priority(f.index) > 0);
+            chosen.all(|f| {
+                offsets.get(f.index).is_some_and(|&at| {
+                    has_file(map, at, f.length, u64::from(meta.piece_length), meta.pieces)
+                })
+            })
+        });
 
     let flag = |key: &str| r.number(key) == Some(1);
     let (paused, managed) = (flag("paused"), flag("auto_managed"));
@@ -469,9 +498,8 @@ fn take(resume: &[u8], torrent: &[u8], global: GlobalLimits) -> anyhow::Result<F
     let added_unix = date("added_time");
     let carried = Carried {
         added_unix,
-        finished_unix: complete
-            .then(|| date("completed_time").or(added_unix))
-            .flatten(),
+        // Without a date it was finished all the same, and its files are not downloaded again.
+        finished_unix: done.then(|| date("completed_time").or(added_unix).unwrap_or_else(now)),
         uploaded_total: count("total_uploaded").unwrap_or(0),
         downloaded_total: count("total_downloaded").unwrap_or(0),
         seeding_secs: count("seeding_time").unwrap_or(0),
@@ -487,8 +515,7 @@ fn take(resume: &[u8], torrent: &[u8], global: GlobalLimits) -> anyhow::Result<F
         super_seeding: flag("super_seeding"),
         forced: !paused && !managed,
         final_folder,
-        // A v2-only torrent has pieces of every file apart: not this map.
-        have: map.filter(|_| !meta.v2_only),
+        have: map,
         // qBittorrent names unfinished files `.!qB`: they are found by that name here, and take
         // the chosen ending once the download is in its session (`engine/endings.rs`).
         incomplete_suffix: None,
@@ -501,10 +528,9 @@ fn take(resume: &[u8], torrent: &[u8], global: GlobalLimits) -> anyhow::Result<F
     let files = meta
         .files
         .iter()
-        .filter(|f| complete && priority(f.index) > 0)
+        .filter(|f| done && priority(f.index) > 0)
         .map(|f| (on_disk(f), f.length))
         .collect();
-    let offsets = file_offsets(&torrent);
     let spans = meta
         .files
         .iter()
@@ -602,6 +628,26 @@ fn has_piece(map: &[u8], piece: u64) -> bool {
     map[(piece / 8) as usize] & (0x80 >> (piece % 8)) != 0
 }
 
+/// Whether a packed map has every piece of a file that begins at byte `at` of the torrent.
+fn has_file(map: &[u8], at: u64, length: u64, piece_length: u64, pieces: u32) -> bool {
+    if length == 0 {
+        return true;
+    }
+    let last = |end: u64| (end - 1) / piece_length;
+    match at.checked_add(length) {
+        Some(end) if piece_length > 0 && last(end) < u64::from(pieces) => {
+            (at / piece_length..=last(end)).all(|p| has_piece(map, p))
+        }
+        _ => false,
+    }
+}
+
+fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(1, |d| d.as_secs())
+}
+
 fn own_or_none<T>(v: Option<T>) -> LimitChoice<T> {
     v.map_or(LimitChoice::Unlimited, LimitChoice::Own)
 }
@@ -623,6 +669,59 @@ fn now_named(path: &str) -> Vec<String> {
         .filter(|c| !c.is_empty() && *c != ".unwanted")
         .map(str::to_owned)
         .collect()
+}
+
+/// The names its files have when qBittorrent's record names none (issue #44): it saved them under
+/// the torrent's names as it reads them (`qb_names`). Where those are not the ones read here, the
+/// disk says which: a file is taken under qBittorrent's name when it is there (what lies under the
+/// one read here, no program but ours has made), and the folder of the torrent is the one with
+/// more of them. Empty when nothing of it is told apart.
+fn as_saved(
+    meta: &Metainfo,
+    torrent: &[u8],
+    base: &Path,
+    lies: &dyn Fn(&Path, u64) -> Lies,
+) -> Vec<Option<Vec<String>>> {
+    let Ok(qb) = QbNames::of(torrent) else {
+        return Vec::new();
+    };
+    let others = qb.others(meta.files.iter().map(|f| (f.index, f.path.as_slice())));
+    let mut roots = vec![meta.multi_file.then_some(meta.name.as_str())];
+    if meta.multi_file && qb.root != meta.name && validate_component(&qb.root).is_ok() {
+        roots.insert(0, Some(&qb.root));
+    }
+    if others.is_empty() && roots.len() == 1 {
+        return Vec::new();
+    }
+    let mut best: (usize, Vec<Option<Vec<String>>>) = (0, Vec::new());
+    for root in roots {
+        let full = |path: &[String]| -> Vec<String> {
+            root.map(str::to_owned).into_iter().chain(path.iter().cloned()).collect()
+        };
+        let at = |path: &[String], length: u64| {
+            let lies = lies(&full(path).iter().fold(base.to_owned(), |p, c| p.join(c)), length);
+            (lies, full(path))
+        };
+        let mut sum = 0;
+        let mut names = vec![None; meta.files.last().map_or(0, |f| f.index + 1)];
+        for f in meta.files.iter().filter(|f| f.length > 0) {
+            let own = at(&f.path, f.length);
+            let (lies, path) = match others.get(&f.index).map(|p| at(p, f.length)) {
+                Some(other) if other.0 > Lies::Not => other,
+                _ => own,
+            };
+            sum += lies as usize;
+            names[f.index] = Some(path);
+        }
+        // An empty file goes with the others.
+        for f in meta.files.iter().filter(|f| f.length == 0) {
+            names[f.index] = Some(full(&f.path));
+        }
+        if sum > best.0 {
+            best = (sum, names);
+        }
+    }
+    best.1
 }
 
 type Placed = (ContentLayout, Option<String>, BTreeMap<usize, Vec<String>>);
@@ -950,6 +1049,100 @@ mod tests {
         check(13, &[0xff], false);
         check(13, &[0xff; 3], false);
         check(13, &[1; 14], false);
+    }
+
+    /// Complete there for the files chosen in it: it was finished, and its files are not taken for
+    /// ones still to come when they are not where they should be (issue #44). One without a date
+    /// was finished all the same.
+    #[test]
+    fn complete_for_the_chosen_files_is_finished() {
+        let chosen = |priorities: [i64; 3], pieces: &[u8]| {
+            let list = listed(priorities.into_iter().map(num));
+            found(&[("pieces", string(pieces)), ("file_priority", list)])
+        };
+        // a.mkv ends in the second piece with the other two.
+        let f = chosen([1, 0, 0], &[1, 1]);
+        assert!(carried(&f).finished_unix.is_some() && f.files.len() == 1);
+        assert!(f.files_lost(), "nothing is at that place here");
+        let f = chosen([0, 1, 1], &[0, 1]);
+        assert!(carried(&f).finished_unix.is_some() && !f.request.opts.skip_check);
+        assert_eq!(f.files.len(), 2);
+        let f = chosen([1, 0, 0], &[0, 1]);
+        assert!(carried(&f).finished_unix.is_none() && f.files.is_empty());
+        let nothing = [("completed_time", num(0)), ("added_time", num(0))];
+        assert!(carried(&found(&nothing)).finished_unix.is_some());
+    }
+
+    /// Issue #44: names of Windows-1252 without UTF-8 beside them, which qBittorrent saved with "_"
+    /// and does not name in its record. They are found on the disk, also beside the files 2.6.0
+    /// began under the names it read, and in a folder with such a name; one that is not there is
+    /// still looked for by the name read here.
+    #[test]
+    fn files_saved_with_underscores_are_found() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (backup, base) = (tmp.path().join("BT_backup"), tmp.path().join("Torrents"));
+        let names: [&[u8]; 3] = [b"The week\x92s end.zip", b"\x91a\x92.zip", b"plain.zip"];
+        let read = ["The week’s end.zip", "‘a’.zip", "plain.zip"];
+        let there = ["The week_s end.zip", "_a_.zip", "plain.zip"];
+        let write = |folder: &str, name: &str, bytes: &[u8]| {
+            std::fs::create_dir_all(base.join(folder)).unwrap();
+            std::fs::write(base.join(folder).join(name), bytes).unwrap();
+        };
+        let find = |top: &[u8]| {
+            let files = names.iter().map(|n| {
+                dict(&[("length", num(5)), ("path", listed([string(n)].into_iter()))])
+            });
+            let info = dict(&[
+                ("files", listed(files)),
+                ("name", string(top)),
+                ("piece length", num(16_384)),
+                ("pieces", string(&[7; HASH_LEN])),
+            ]);
+            let torrent = dict(&[("info", info)]);
+            let hash = info_hash(&torrent).unwrap();
+            std::fs::create_dir_all(&backup).unwrap();
+            std::fs::write(backup.join(format!("{hash}.torrent")), torrent).unwrap();
+            let folder = base.display().to_string().replace('\\', "/");
+            let resume = resume(&[("save_path", text(&folder)), ("pieces", string(&[1]))]);
+            std::fs::write(backup.join(format!("{hash}.fastresume")), resume).unwrap();
+            super::read(&backup, &hash, GlobalLimits::default()).unwrap()
+        };
+        let renames = |f: &Found| -> Vec<String> {
+            carried(f).renames.values().map(|p| p.join("/")).collect()
+        };
+        // Nowhere: as it was read, and lost.
+        let f = find(b"Show");
+        assert!(f.files_lost() && carried(&f).renames.is_empty());
+        for name in there {
+            write("Show", name, b"12345");
+        }
+        let f = find(b"Show");
+        assert!(!f.files_lost());
+        assert_eq!(renames(&f), there[..2]);
+        assert_eq!(f.content(), base.join("Show"));
+        assert!(carried(&f).have.is_some() && f.request.opts.skip_check);
+        assert!(f.request.opts.folder_name.is_none());
+        // Begun anew by 2.6.0: the whole size, and nothing in it.
+        for name in &read[..2] {
+            let file = std::fs::File::create(base.join("Show").join(name)).unwrap();
+            #[cfg(windows)]
+            librqbit::storage::filesystem::mark_file_sparse(&file);
+            file.set_len(5).unwrap();
+        }
+        assert_eq!(renames(&find(b"Show")), there[..2]);
+        // One of them is gone from the disk.
+        std::fs::remove_file(base.join("Show").join(there[1])).unwrap();
+        std::fs::remove_file(base.join("Show").join(read[1])).unwrap();
+        let f = find(b"Show");
+        assert!(f.files_lost() && renames(&f) == there[..1]);
+        // The torrent's own folder.
+        for name in there {
+            write("It_s a show", name, b"12345");
+        }
+        let f = find(b"It\x92s a show");
+        assert!(!f.files_lost());
+        assert_eq!(f.request.opts.folder_name.as_deref(), Some("It_s a show"));
+        assert_eq!(renames(&f), there[..2]);
     }
 
     #[test]

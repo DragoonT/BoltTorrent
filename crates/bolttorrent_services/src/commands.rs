@@ -476,6 +476,11 @@ impl Services {
         self.state.engine.download_rest(hash).await
     }
 
+    /// "Download again": the files of a complete download that are not found any more.
+    pub async fn download_again(&self, hash: &str) -> Result<()> {
+        self.state.engine.download_again(hash).await
+    }
+
     pub async fn set_seed_limits(
         &self,
         hash: &str,

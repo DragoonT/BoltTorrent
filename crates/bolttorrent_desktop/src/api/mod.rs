@@ -245,6 +245,8 @@ pub trait Backend: Send + Sync + 'static {
     /// "Download the rest here": a download that found only a part of its files in the folder
     /// it was pointed at downloads the rest there.
     fn download_rest(&self, hash: &str) -> Call<()>;
+    /// A download that was complete and whose files are not found: the missing ones download again.
+    fn download_again(&self, hash: &str) -> Call<()>;
     fn set_forced(&self, hash: &str, forced: bool) -> Call<()>;
     fn set_torrent_meta(
         &self,

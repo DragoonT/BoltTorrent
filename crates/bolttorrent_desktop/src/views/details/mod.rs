@@ -620,8 +620,9 @@ impl DetailsView {
         mend(&self.model, t, cx);
     }
 
-    /// The two ways out of an error, under its words: the folder (`folder`: where no wide button
-    /// says it), and checking the files again (after they were put back by hand).
+    /// The ways out of an error, under its words: the folder (`folder`: where no wide button says
+    /// it), checking the files again (after they were put back by hand), and for ones that are
+    /// gone, downloading them again.
     fn mend_buttons(
         &self,
         t: &Torrent,
@@ -632,6 +633,7 @@ impl DetailsView {
         let (t1, h) = (t.clone(), t.info_hash.clone());
         let tight = self.tight();
         let label = Self::mend_label(t);
+        let again = t.error.as_deref().is_some_and(crate::present::files_gone).then(|| h.clone());
         div()
             .flex()
             .flex_wrap()
@@ -670,6 +672,22 @@ impl DetailsView {
                     );
                 })),
             )
+            .children(again.map(|h| {
+                button(
+                    SharedString::from(format!("mend-again-{h}")),
+                    Variant::Ghost,
+                    true,
+                    Some(glyph::DOWNLOAD),
+                    crate::views::dialogs::again::label(),
+                    false,
+                    p,
+                )
+                .debug_selector(|| "mend-again".into())
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let h = h.clone();
+                    this.model.update(cx, |m, cx| crate::views::dialogs::again::ask(m, h, cx));
+                }))
+            }))
             .into_any_element()
     }
 

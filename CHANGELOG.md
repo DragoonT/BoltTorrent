@@ -306,6 +306,21 @@ items into the signed update file. -->
 - Classic: a click on “#” sorts by the queue again. After another column it left the order of that column.
 - A .torrent or a link opened while the awards or the command palette is open shows its dialog on top. It opened
   behind them, and Enter started the download unseen.
+- A torrent that was complete is never downloaded again unless you say so. When its files are not found, it stands and
+  says which folder it looked in, and nothing is created there. Checking the files no longer downloads the missing
+  ones: point the torrent at the folder the files are in, put them back and check again, or press “Download again”,
+  which asks once more. The same holds for torrents brought over from qBittorrent, also for those with only some files
+  chosen.
+- When a check finds other files under the names of a complete torrent, the torrent is paused and shows what was
+  found. A few damaged pieces are repaired as before.
+- Torrents added before 2.5.0 whose names were read wrongly find their files again. If the files lie under the
+  torrent's UTF-8 names, BoltTorrent takes those names at the next start and checks the files. Nothing on the disk is
+  renamed or moved. Unfinished files that 2.6.0 made under the wrong names stay where they are, and the torrent's log
+  says where, so you can delete them.
+- “Use existing folder…” accepts the folder the torrent already has when the files in it have other names than the
+  list shows.
+- Files that qBittorrent saved with “_” in place of letters it could not read are found under those names, both in
+  the import from qBittorrent and in torrents already in the list.
 
 ## 2.6.0 — 2026-12-22
 
