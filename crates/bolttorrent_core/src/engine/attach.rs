@@ -3,6 +3,7 @@
 //! it checked against what the engine holds now and given to the session (`attach_prepared`).
 
 use super::{
+    again,
     look::{self, Look},
     *,
 };
@@ -21,7 +22,7 @@ pub(super) struct Prepared {
 }
 
 /// Reads the torrent's .torrent file and looks at its folders: `check_output_paths` in its folder
-/// and in the folder of the files it keeps apart, `ensure_files_in_place` for a finished one, the
+/// and in the folder of the files it keeps apart, `again::ensure_there` for a finished one, the
 /// names `path_key` gives its files and where each is on disk. Blocks; asks nothing of `Shared`.
 pub(super) fn prepare(seed: &Seed, data_dir: &Path, look: &mut Look) -> anyhow::Result<Prepared> {
     let (bytes, meta) = read_seed_metainfo(seed)?;
@@ -112,7 +113,18 @@ fn look_at(
         .collect();
     where_now.extend(apart.iter().map(|p| (p.index, p)));
     if seed.finished_unix.is_some() {
-        files_in_place(seed, &meta, &where_now)?;
+        again::ensure_there(seed, &meta, |f| {
+            where_now.get(&f.index).is_some_and(|p| p.there.iter().any(|t| *t))
+        })?;
+    } else if again::was_complete(seed) {
+        // One left of its files is enough: it was on its way.
+        let left = |f: &PreviewFile| {
+            let path = where_now.get(&f.index).and_then(|p| p.on_disk());
+            path.is_some_and(|p| !again::is_blank(&p, f.length))
+        };
+        if !again::wanted(seed, &meta).any(left) {
+            again::ensure_there(seed, &meta, |_| false)?;
+        }
     }
     let keys = home
         .iter()
@@ -136,42 +148,6 @@ fn look_at(
         found,
         saved_bitfield,
     })
-}
-
-/// `paths::ensure_files_in_place` from what `Look::files` saw: the same answer, the same words.
-fn files_in_place(
-    seed: &Seed,
-    meta: &Metainfo,
-    where_now: &HashMap<usize, &look::Placed>,
-) -> anyhow::Result<()> {
-    let wanted: Vec<_> = meta
-        .files
-        .iter()
-        .filter(|f| {
-            f.length > 0
-                && seed
-                    .only_files
-                    .as_ref()
-                    .is_none_or(|chosen| chosen.contains(&f.index))
-        })
-        .collect();
-    let missing = wanted
-        .iter()
-        .filter(|f| !where_now.get(&f.index).is_some_and(|p| p.there.iter().any(|t| *t)))
-        .count();
-    // No ": " in these messages: the window translates them link by link at ": ".
-    let todo = "Put them back and check again. A check without them downloads them once more";
-    let folder = seed.folder.display();
-    ensure!(
-        missing < wanted.len() || wanted.is_empty(),
-        "The files are not in {folder}. {todo}"
-    );
-    ensure!(
-        missing == 0,
-        "{missing} of {} files are not in {folder}. {todo}",
-        wanted.len()
-    );
-    Ok(())
 }
 
 impl Shared {

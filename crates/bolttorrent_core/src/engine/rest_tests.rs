@@ -12,6 +12,7 @@ use super::{
 };
 use crate::status::{FileCheck, RestRow};
 
+mod complete;
 mod dropped;
 mod endings;
 

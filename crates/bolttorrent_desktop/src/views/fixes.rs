@@ -32,13 +32,13 @@ use crate::{
     model::{AppModel, SettingsSection, ToastAction, ToastTone},
     motion,
     prefs::Look,
-    present::{after_colon, engine_text, files_missing, human_error},
+    present::{after_colon, engine_text, files_gone, files_missing, human_error},
     theme::{self, KeyStop as _, Palette, size as sz},
     trouble,
     views::{
         classic::status_h,
         details,
-        dialogs::{inert_cover, press_shade, scroll_thumb, tip},
+        dialogs::{again, inert_cover, press_shade, scroll_thumb, tip},
     },
 };
 
@@ -65,6 +65,8 @@ pub enum Act {
     /// A download's files go to another folder.
     MoveFiles(String),
     Check(String),
+    /// A complete download whose files are gone: they download again, once it is confirmed.
+    Again(String),
     /// A folder in Explorer.
     Reveal(String),
 }
@@ -569,7 +571,7 @@ fn torrent(f: &Facts, t: &Torrent) -> Option<Fix> {
     };
     // The files were moved by hand: the torrent is pointed at where they are now (read and
     // checked there, nothing moved), or they are put back and checked again.
-    if error.contains("iles are not in ") {
+    if files_gone(error) {
         return Some(fix(
             "triangle-alert",
             L("the files are missing", "файлов нет на месте").to_owned(),
@@ -582,7 +584,7 @@ fn torrent(f: &Facts, t: &Torrent) -> Option<Fix> {
                     Act::Mend(hash()),
                 ),
                 check(Tone::Plain),
-                reveal(L("Open folder", "Открыть папку")),
+                act(again::label(), "download", Tone::Quiet, Act::Again(hash())),
             ],
         ));
     }
@@ -1145,6 +1147,7 @@ impl FixesView {
                 )
                 .detach();
             }),
+            Act::Again(hash) => model.update(cx, |m, cx| again::ask(m, hash, cx)),
             Act::Reveal(folder) => model.update(cx, |m, cx| {
                 let call = m.backend().reveal(&folder);
                 m.act(
@@ -1958,16 +1961,16 @@ mod tests {
                 "{code}"
             );
         }
-        let moved = "2 of 3 files are not in D:\\dl. Put them back and check again. A check without them downloads them once more";
+        let moved = "2 of 3 files are not in D:\\dl. Put them back and check again, choose the folder they are in, or download them again";
         let x = one(broken("e", Kind::Intake, moved));
         assert_eq!(
             acts(&x),
             [
                 &Act::Mend("e".into()),
                 &Act::Check("e".into()),
-                &Act::Reveal("D:\\Downloads\\x".into())
+                &Act::Again("e".into())
             ],
-            "files moved by hand: the folder they are in now comes first"
+            "files moved by hand: the folder they are in now comes first, downloading them last"
         );
         assert_eq!(x.acts[0].label, "Указать папку с файлами…");
         let x = one(broken("d", Kind::Intake, "something else"));

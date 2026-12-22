@@ -307,6 +307,15 @@ const SAYS: &[(&str, &str)] = &[
         "Не удалось открыть {}. Подключён ли этот диск?",
     ),
     (
+        "The files are not in {}. Put them back and check again, choose the folder they are in, or download them again",
+        "Файлов нет в {}. Верните их и проверьте снова, укажите папку, где они лежат, или скачайте их заново",
+    ),
+    (
+        "{} of {} files are not in {}. Put them back and check again, choose the folder they are in, or download them again",
+        "Не хватает файлов ({} из {}) в {}. Верните их и проверьте снова, укажите папку, где они лежат, или скачайте их заново",
+    ),
+    // The same up to 2.6.0: journals keep it.
+    (
         "The files are not in {}. Put them back and check again. A check without them downloads them once more",
         "Файлов нет в {}. Верните их на место и проверьте снова. Проверка без них скачает их заново",
     ),

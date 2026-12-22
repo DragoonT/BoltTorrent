@@ -1523,6 +1523,17 @@ impl State {
                 found_in(t, &look);
                 (t.t.up_bps, t.t.down_bps, t.up_base, t.down_base) = (0, 0, 0.0, 0.0);
             }
+            // A complete one whose files are not found: nothing is downloaded before a word.
+            let gone = |t: &MockTorrent| t.t.kind == Kind::Intake && t.t.finished;
+            if let Some(t) = st.torrents.iter_mut().find(|t| gone(t)) {
+                t.t.state = StateName::Error;
+                t.t.error = Some(format!(
+                    "The files are not in {}. Put them back and check again, choose the folder \
+                     they are in, or download them again",
+                    t.t.folder
+                ));
+                (t.t.up_bps, t.t.down_bps, t.up_base, t.down_base) = (0, 0, 0.0, 0.0);
+            }
         }
 
         // 30 minutes of history, with the adapter gone for 40 seconds 14 minutes ago. The
@@ -4521,6 +4532,22 @@ impl Backend for DemoBackend {
             );
             s.emit();
             Ok(found)
+        })
+    }
+
+    fn download_again(&self, hash: &str) -> Call<()> {
+        self.now(|s| {
+            let t = s.find(hash)?;
+            if t.t.kind != Kind::Intake {
+                bail!("Air only seeds and downloads nothing");
+            }
+            t.t.error = None;
+            t.t.state = StateName::Downloading;
+            t.t.pause_reason = None;
+            t.t.finished = false;
+            t.t.progress_bytes = 0;
+            s.emit();
+            Ok(())
         })
     }
 

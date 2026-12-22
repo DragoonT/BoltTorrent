@@ -692,6 +692,10 @@ pub struct Seed {
     /// more, so a crash in between, or a file another program holds, loses no file.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub suffixes_before: Vec<String>,
+    /// Intake: complete once, its files not found, and the user let it download them again
+    /// (`Engine::download_again`). Until it is complete a start does not ask once more.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fetch_again: bool,
 }
 
 /// Files of a download kept apart from its folder: the new files of a finished download in the

@@ -281,7 +281,7 @@ async fn finished_files_are_free_for_other_programs() {
 }
 
 /// A finished download whose files were deleted or moved by hand while BoltTorrent was closed
-/// says so and leaves the disk alone. Only a check the user asks for downloads them again.
+/// says so and leaves the disk alone, a check too. Only the user's word downloads them again.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn finished_files_deleted_by_hand_are_not_downloaded_again() {
     init_logs();
@@ -328,8 +328,12 @@ async fn finished_files_deleted_by_hand_are_not_downloaded_again() {
     assert_eq!(row(&engine, &a.hash).downloaded_bytes, before);
     assert!(row(&engine, &a.hash).finished_unix.is_some());
 
-    engine.recheck(&a.hash).await.unwrap();
-    wait_until("downloaded once more after a check", 30, || {
+    let refused = engine.recheck(&a.hash).await.unwrap_err();
+    assert!(refused.to_string().contains("The files are not in"), "{refused:#}");
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(!files[0].exists(), "a check downloads nothing");
+    engine.download_again(&a.hash).await.unwrap();
+    wait_until("downloaded once more, as asked", 30, || {
         files[0].exists() && row(&engine, &a.hash).state == SeedState::Seeding
     })
     .await;

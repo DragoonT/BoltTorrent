@@ -4,7 +4,7 @@
 //! and folders inside a torrent. The file side lives in `crate::disk`.
 
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeSet, HashSet},
     future::Future,
     path::{Path, PathBuf},
     sync::Arc,
@@ -289,9 +289,16 @@ impl Shared {
     /// and closes the complete ones for writing. Whether the list changed (`endings.rs`).
     pub(super) fn sync_disk_names(&self, session: Option<&Arc<Session>>) -> bool {
         let Some(session) = session else { return false };
-        let chosen = {
+        // One that waits for the user's word keeps every name: a file in it may not be its own.
+        let (chosen, waiting) = {
             let store = self.store.lock();
-            disk::checked_suffix(Some(&store.settings.incomplete_suffix)).to_owned()
+            let waiting: HashSet<String> = store
+                .seeds
+                .iter()
+                .filter(|s| s.found_part.is_some())
+                .map(|s| s.info_hash.clone())
+                .collect();
+            (disk::checked_suffix(Some(&store.settings.incomplete_suffix)).to_owned(), waiting)
         };
         fn not_read(unread: &[u64]) -> impl Fn(usize) -> bool + '_ {
             |index| unread.get(index).is_some_and(|bytes| *bytes > 0)
@@ -302,6 +309,7 @@ impl Shared {
             .layouts
             .lock()
             .iter()
+            .filter(|(h, _)| !waiting.contains(*h))
             .map(|(h, l)| (h.clone(), l.clone()))
             .collect();
         for (hash, layout) in layouts {

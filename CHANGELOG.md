@@ -9,6 +9,18 @@ commit that makes the change; tools/release.ps1 gives it the version and the dat
 its cover and a link to its story (docs/releases), then the items under "###" headings. bolttorrent-sign puts the
 items into the signed update file. -->
 
+## Next
+
+### Fixed
+
+- A torrent that was complete is never downloaded again unless you say so. When its files are not found, it stands and
+  says which folder it looked in, and nothing is created there. Checking the files no longer downloads the missing
+  ones: point the torrent at the folder the files are in, put them back and check again, or press “Download again”,
+  which asks once more. The same holds for torrents brought over from qBittorrent, also for those with only some files
+  chosen.
+- When a check finds other files under the names of a complete torrent, the torrent is paused and shows what was
+  found. A few damaged pieces are repaired as before.
+
 ## 2.6.0 — 2026-12-22
 
 ![BoltTorrent 2.6: a window on your server](docs/media/releases/2.6.0/cover.png)

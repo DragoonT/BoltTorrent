@@ -1293,6 +1293,12 @@ pub fn files_missing(error: &str) -> bool {
     .any(|w| e.contains(w))
 }
 
+/// Whether a complete download stands because its files are not found: it downloads them again
+/// only when it is told to.
+pub fn files_gone(error: &str) -> bool {
+    error.contains("iles are not in ")
+}
+
 /// The adapter went away: what it was and that Air stopped, like the torrent's journal says.
 fn adapter_lost(reason: &str) -> String {
     let between = |pre: &str, post: &str| {
@@ -1942,6 +1948,14 @@ mod tests {
             "В E:\\Games найдено 5 из 8 файлов. Нет файлов: A.EXE, B.DAT, C.CFG и ещё 1"
         );
         // Files of a finished download deleted or moved by hand (bolttorrent_core::engine::paths).
+        let gone = "2 of 3 files are not in D:\\dl. Put them back and check again, choose the folder \
+                    they are in, or download them again";
+        assert!(files_missing(gone) && files_gone(gone));
+        assert_eq!(
+            engine_text(gone),
+            "Не хватает файлов (2 из 3) в D:\\dl. Верните их и проверьте снова, укажите папку, где \
+             они лежат, или скачайте их заново"
+        );
         let gone = "The files are not in D:\\dl. Put them back and check again. A check without \
                     them downloads them once more";
         assert!(files_missing(gone));

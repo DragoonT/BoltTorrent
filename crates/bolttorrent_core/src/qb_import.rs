@@ -412,6 +412,20 @@ fn take(resume: &[u8], torrent: &[u8], global: GlobalLimits) -> anyhow::Result<F
     let all = wanted.len() == meta.files.len();
 
     let (map, complete) = pieces_had(&r, meta.pieces);
+    // Where the bytes of each file are, for the map; a v2-only torrent has pieces of every file
+    // apart: not this map.
+    let offsets = file_offsets(&torrent);
+    let map = map.filter(|_| !meta.v2_only);
+    // Complete for what was chosen there: qBittorrent had nothing left to download either.
+    let done = complete
+        || offsets.as_deref().zip(map.as_deref()).is_some_and(|(offsets, map)| {
+            let mut chosen = meta.files.iter().filter(|f| priority(f.index) > 0);
+            chosen.all(|f| {
+                offsets.get(f.index).is_some_and(|&at| {
+                    has_file(map, at, f.length, u64::from(meta.piece_length), meta.pieces)
+                })
+            })
+        });
 
     let flag = |key: &str| r.number(key) == Some(1);
     let (paused, managed) = (flag("paused"), flag("auto_managed"));
@@ -469,9 +483,8 @@ fn take(resume: &[u8], torrent: &[u8], global: GlobalLimits) -> anyhow::Result<F
     let added_unix = date("added_time");
     let carried = Carried {
         added_unix,
-        finished_unix: complete
-            .then(|| date("completed_time").or(added_unix))
-            .flatten(),
+        // Without a date it was finished all the same, and its files are not downloaded again.
+        finished_unix: done.then(|| date("completed_time").or(added_unix).unwrap_or_else(now)),
         uploaded_total: count("total_uploaded").unwrap_or(0),
         downloaded_total: count("total_downloaded").unwrap_or(0),
         seeding_secs: count("seeding_time").unwrap_or(0),
@@ -487,8 +500,7 @@ fn take(resume: &[u8], torrent: &[u8], global: GlobalLimits) -> anyhow::Result<F
         super_seeding: flag("super_seeding"),
         forced: !paused && !managed,
         final_folder,
-        // A v2-only torrent has pieces of every file apart: not this map.
-        have: map.filter(|_| !meta.v2_only),
+        have: map,
         // qBittorrent names unfinished files `.!qB`: they are found by that name here, and take
         // the chosen ending once the download is in its session (`engine/endings.rs`).
         incomplete_suffix: None,
@@ -501,10 +513,9 @@ fn take(resume: &[u8], torrent: &[u8], global: GlobalLimits) -> anyhow::Result<F
     let files = meta
         .files
         .iter()
-        .filter(|f| complete && priority(f.index) > 0)
+        .filter(|f| done && priority(f.index) > 0)
         .map(|f| (on_disk(f), f.length))
         .collect();
-    let offsets = file_offsets(&torrent);
     let spans = meta
         .files
         .iter()
@@ -600,6 +611,26 @@ fn pieces_had(resume: &Node<'_>, count: u32) -> (Option<Box<[u8]>>, bool) {
 /// Whether a packed map has `piece`.
 fn has_piece(map: &[u8], piece: u64) -> bool {
     map[(piece / 8) as usize] & (0x80 >> (piece % 8)) != 0
+}
+
+/// Whether a packed map has every piece of a file that begins at byte `at` of the torrent.
+fn has_file(map: &[u8], at: u64, length: u64, piece_length: u64, pieces: u32) -> bool {
+    if length == 0 {
+        return true;
+    }
+    let last = |end: u64| (end - 1) / piece_length;
+    match at.checked_add(length) {
+        Some(end) if piece_length > 0 && last(end) < u64::from(pieces) => {
+            (at / piece_length..=last(end)).all(|p| has_piece(map, p))
+        }
+        _ => false,
+    }
+}
+
+fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(1, |d| d.as_secs())
 }
 
 fn own_or_none<T>(v: Option<T>) -> LimitChoice<T> {
@@ -950,6 +981,28 @@ mod tests {
         check(13, &[0xff], false);
         check(13, &[0xff; 3], false);
         check(13, &[1; 14], false);
+    }
+
+    /// Complete there for the files chosen in it: it was finished, and its files are not taken for
+    /// ones still to come when they are not where they should be (issue #44). One without a date
+    /// was finished all the same.
+    #[test]
+    fn complete_for_the_chosen_files_is_finished() {
+        let chosen = |priorities: [i64; 3], pieces: &[u8]| {
+            let list = listed(priorities.into_iter().map(num));
+            found(&[("pieces", string(pieces)), ("file_priority", list)])
+        };
+        // a.mkv ends in the second piece with the other two.
+        let f = chosen([1, 0, 0], &[1, 1]);
+        assert!(carried(&f).finished_unix.is_some() && f.files.len() == 1);
+        assert!(f.files_lost(), "nothing is at that place here");
+        let f = chosen([0, 1, 1], &[0, 1]);
+        assert!(carried(&f).finished_unix.is_some() && !f.request.opts.skip_check);
+        assert_eq!(f.files.len(), 2);
+        let f = chosen([1, 0, 0], &[0, 1]);
+        assert!(carried(&f).finished_unix.is_none() && f.files.is_empty());
+        let nothing = [("completed_time", num(0)), ("added_time", num(0))];
+        assert!(carried(&found(&nothing)).finished_unix.is_some());
     }
 
     #[test]
