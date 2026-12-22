@@ -112,6 +112,12 @@ say "$name.app"
 number=$(date -u +%Y%m%d.%H%M)
 sed -e "s/@VERSION@/$version/" -e "s/@BUILD@/$number/" -e "s/@COMMIT@/${commit:-unknown}/" \
     "$here/Info.plist" > "$app/Contents/Info.plist"
+# The languages of languages/ beside the two of the code: macOS says its own parts of the app (the file
+# panels, the lines it adds to the menus) in a language only when the app has it in this list.
+for po in "$here"/../../languages/*.po; do
+    [ -e "$po" ] || continue
+    plutil -insert CFBundleLocalizations.0 -string "$(basename "$po" .po)" "$app/Contents/Info.plist"
+done
 printf 'APPL????' > "$app/Contents/PkgInfo"
 for l in en ru; do
     mkdir -p "$app/Contents/Resources/$l.lproj"
