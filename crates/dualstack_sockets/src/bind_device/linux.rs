@@ -1,5 +1,5 @@
 //! The network adapters of Linux: `getifaddrs` for addresses and flags, netlink for what kind of
-//! interface each one is, `/proc/net/route` for IPv4 gateways.
+//! interface each one is, `/proc/net` for the state of IPv6 addresses and for IPv4 gateways.
 //! Their DNS servers are asked for apart (`dns`): a listing is made every second.
 
 use std::{
@@ -196,12 +196,49 @@ fn describe(net: &Path, name: &str, kind: Option<&str>, loopback: bool) -> (Stri
     (what, false)
 }
 
+/// The state of every IPv6 address: `/proc/net/if_inet6`, "address index prefix scope flags name",
+/// all in hexadecimal.
+fn ipv6_flags(table: &str) -> HashMap<(u32, Ipv6Addr), u8> {
+    table
+        .lines()
+        .filter_map(|line| {
+            let mut cols = line.split_whitespace();
+            let ip = u128::from_str_radix(cols.next()?, 16).ok()?;
+            let index = u32::from_str_radix(cols.next()?, 16).ok()?;
+            let flags = u8::from_str_radix(cols.nth(2)?, 16).ok()?;
+            Some(((index, ip.into()), flags))
+        })
+        .collect()
+}
+
+/// The addresses new connections may start from, the best first. Not one that is still checked, was
+/// refused, or is on its way out; a temporary one, which is another tomorrow, only when there is
+/// nothing else. An address `flags` does not know is taken: binding to it says the rest.
+fn usable_ipv6(index: u32, all: &[Ipv6Addr], flags: &HashMap<(u32, Ipv6Addr), u8>) -> Vec<Ipv6Addr> {
+    const TEMPORARY: u8 = 0x01;
+    const OPTIMISTIC: u8 = 0x04;
+    const DAD_FAILED: u8 = 0x08;
+    const DEPRECATED: u8 = 0x20;
+    const TENTATIVE: u8 = 0x40;
+    let of = |ip: &Ipv6Addr| flags.get(&(index, *ip)).copied().unwrap_or(0);
+    let mut out: Vec<Ipv6Addr> = all
+        .iter()
+        .copied()
+        .filter(|ip| !ip.is_unspecified() && !ip.is_unicast_link_local())
+        .filter(|ip| of(ip) & (DAD_FAILED | DEPRECATED) == 0)
+        .filter(|ip| of(ip) & (TENTATIVE | OPTIMISTIC) != TENTATIVE)
+        .collect();
+    out.sort_by_key(|ip| of(ip) & TEMPORARY);
+    out
+}
+
 /// Lists all network adapters with their unicast addresses.
 pub fn list_adapters() -> crate::Result<Vec<AdapterSummary>> {
     let found =
         interfaces().map_err(|e| Error::ListAdapters(e.raw_os_error().unwrap_or(0) as u32))?;
-    // Without it an adapter has less to say about itself, and is there all the same.
+    // Without either of them an adapter has less to say about itself, and is there all the same.
     let kinds = kinds().unwrap_or_default();
+    let flags = ipv6_flags(&std::fs::read_to_string("/proc/net/if_inet6").unwrap_or_default());
     let running = (libc::IFF_UP | libc::IFF_RUNNING) as u32;
     let mut out = Vec::with_capacity(found.len());
     for (system_name, i) in found {
@@ -209,12 +246,7 @@ pub fn list_adapters() -> crate::Result<Vec<AdapterSummary>> {
         ipv4.retain(|ip| !ip.is_unspecified());
         // Prefer a configured address to a self-assigned link-local address.
         ipv4.sort_by_key(Ipv4Addr::is_link_local);
-        let ipv6 = i
-            .ipv6
-            .iter()
-            .copied()
-            .filter(|ip| !ip.is_unspecified() && (ip.segments()[0] & 0xffc0) != 0xfe80)
-            .collect();
+        let ipv6 = usable_ipv6(i.index, &i.ipv6, &flags);
         let (description, internal) = describe(
             Path::new("/sys/class/net"),
             &system_name,
@@ -331,6 +363,29 @@ pub fn pinned_index(sref: &socket2::Socket, _is_v6: bool) -> io::Result<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An address of yesterday, one still checked and one refused start no connection; a temporary
+    /// one comes after the lasting one.
+    #[test]
+    fn only_lasting_ipv6_addresses_are_picked() {
+        let table = "\
+20010db8000000000000000000000001 02 40 00 a0     eth0
+20010db8000000000000000000000002 02 40 00 01     eth0
+20010db8000000000000000000000003 02 40 00 80     eth0
+20010db8000000000000000000000004 02 40 00 c0     eth0
+20010db8000000000000000000000005 02 40 00 88     eth0
+20010db8000000000000000000000006 02 40 00 44     eth0
+20010db8000000000000000000000003 03 40 00 21     wlan0
+fe800000000000000000000000000001 02 40 20 80     eth0
+";
+        let flags = ipv6_flags(table);
+        assert_eq!(flags.len(), 8);
+        let ip = |last| Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, last);
+        let all: Vec<_> = (1..=6).map(ip).chain(["fe80::1".parse().unwrap()]).collect();
+        assert_eq!(usable_ipv6(2, &all, &flags), [ip(3), ip(6), ip(2)]);
+        assert!(usable_ipv6(3, &[ip(3)], &flags).is_empty(), "the same address elsewhere is another");
+        assert_eq!(usable_ipv6(9, &[ip(3)], &flags), [ip(3)], "nothing known about it");
+    }
 
     /// What the list says about an adapter comes from its kind, whatever its name.
     #[test]
