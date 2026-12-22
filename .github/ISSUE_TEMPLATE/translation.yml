@@ -10,6 +10,7 @@ body:
     id: kind
     attributes:
       label: What is it about?
+      multiple: true    # so that GitHub does not fill in the first answer by itself
       options:
         - A text is wrong or unclear
         - A text is cut off or does not fit its place

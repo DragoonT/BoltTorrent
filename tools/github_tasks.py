@@ -250,10 +250,10 @@ def answers(body):
 
 def labels_of_issue(item):
     form = answers(item.get("body"))
-    found = [ANSWERS[h].get(form[h]) for h in ANSWERS if h in form]
+    found = [l for h in ANSWERS for option, l in ANSWERS[h].items() if option in form.get(h, "")]   # one answer or several
     if not {l["name"] for l in item["labels"]} & set(KINDS):
         found += [kind for h, kind in HEADINGS.items() if h in form or h.rstrip("?") + "?" in form][:1]
-    return {l for l in found if l}
+    return set(found)
 
 
 def labels_of_pull(files):

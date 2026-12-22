@@ -34,6 +34,9 @@ body:
     id: system
     attributes:
       label: System
+      description: Every one you have seen it on.
+      # GitHub fills in the first answer of a required list by itself, and people leave it; with `multiple` it does not.
+      multiple: true
       options:
         - Windows 11
         - Windows 10
