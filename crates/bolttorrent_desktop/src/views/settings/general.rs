@@ -427,8 +427,6 @@ impl SettingsView {
             )
     }
 
-    /// An on/off setting of the engine's behaviour, as `app_switch`.
-    #[allow(clippy::too_many_arguments)]
     /// Whether Windows is told that a download came from the internet; it stands with what is
     /// done to finished files (Downloads).
     pub(super) fn motw_row(
@@ -458,6 +456,8 @@ impl SettingsView {
         .help(Term::Motw)
     }
 
+    /// An on/off setting of the engine's behaviour, as `app_switch`.
+    #[allow(clippy::too_many_arguments)]
     fn engine_switch(
         &mut self,
         id: &'static str,

@@ -107,7 +107,7 @@ fn pages_about(ask: &Ask) -> Vec<(SettingsSection, u16)> {
 /// forgiven; as typed when nothing answers at all.
 fn read(q: &str, rows: &Rows) -> (Ask, Read) {
     let answered = |ask: &Ask| {
-        rows.iter().any(|(s, f)| f.iter().any(|f| f.best(ask, s.label()).is_some()))
+        rows.iter().any(|(s, f)| f.iter().any(|f| f.answers(ask, s.label())))
             || !pages_about(ask).is_empty()
     };
     let typed = Ask::new(q);
@@ -124,6 +124,7 @@ fn read(q: &str, rows: &Rows) -> (Ask, Read) {
 
 /// The sections of Settings that answer what was typed by their name or what they are about, the
 /// best first; as `find_rows` reads it (words apart, wishes, the other layout, one wrong letter).
+#[allow(dead_code)] // the palette's, when it takes it
 pub fn find_pages(q: &str) -> Vec<SettingsSection> {
     let mut asks = std::iter::once(Ask::new(q)).chain(Ask::others(q));
     let found = asks.find_map(|a| Some(pages_about(&a)).filter(|p| !p.is_empty()));
@@ -205,21 +206,21 @@ impl SettingsView {
         let (ask, read) = read(q, &rows);
         let ask = Rc::new(ask);
         let mut pages = Vec::new();
-        let about_it = rows.iter().any(|(s, families)| {
-            families.iter().any(|f| f.best(&ask, s.label()).is_some_and(|(score, _)| score >= ABOUT_IT))
-        });
+        // Each row is read once a frame.
+        let read_rows: Vec<(SettingsSection, Vec<ui::Hit>)> = rows
+            .into_iter()
+            .map(|(s, families)| {
+                (s, families.into_iter().filter_map(|f| f.hit(&ask, s.label())).collect())
+            })
+            .collect();
+        let about_it = read_rows.iter().flat_map(|(_, hits)| hits).any(|h| h.best >= ABOUT_IT);
         let least = if about_it { ABOUT_IT } else { 0 };
-        for (section, families) in rows {
-            let name = section.label();
-            let mut hits: Vec<_> = families
-                .into_iter()
-                .filter_map(|f| f.best(&ask, name).map(|(score, i)| (score, i, f)))
-                .filter(|(score, ..)| *score >= least)
-                .collect();
-            hits.sort_by_key(|(score, ..)| std::cmp::Reverse(*score));
-            let Some((best, i, f)) = hits.first() else { continue };
-            let (best, row) = (*best, f.row(*i).id().clone());
-            let rows = hits.into_iter().flat_map(|(.., f)| f.answer(&ask, name, least)).collect();
+        for (section, mut hits) in read_rows {
+            hits.retain(|h| h.best >= least);
+            hits.sort_by_key(|h| std::cmp::Reverse(h.best));
+            let Some(first) = hits.first() else { continue };
+            let (best, row) = (first.best, first.id());
+            let rows = hits.into_iter().flat_map(|h| h.rows(least)).collect();
             pages.push((best, Some(row), Page { section, rows: ui::draw_found(ask.clone(), rows, p), real: true }));
         }
         pages.sort_by_key(|(score, ..)| std::cmp::Reverse(*score));

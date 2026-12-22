@@ -12,6 +12,9 @@ pub fn fold(c: char) -> char {
         'ё' | 'Ё' => 'е',
         '\u{a0}' | '\u{202f}' => ' ',
         c if c.is_ascii() => c.to_ascii_lowercase(),
+        // The two alphabets most is typed in, without the tables of all the others.
+        'а'..='я' => c,
+        'А'..='Я' => char::from_u32(c as u32 + 0x20).unwrap_or(c),
         c => c.to_lowercase().next().unwrap_or(c),
     }
 }
@@ -91,11 +94,14 @@ pub fn fit(text: &str, q: &str, typos: bool) -> Option<(Fit, Range<usize>)> {
     if !q.chars().all(char::is_alphabetic) {
         return None;
     }
-    if let Some(w) = words(text).find(|w| same_stem(&text[w.clone()], q)) {
+    // Both kinds below begin with the same letter: most words are done with at a glance.
+    let first = q.chars().next().map(fold);
+    let alike = || words(text).filter(|w| text[w.clone()].chars().next().map(fold) == first);
+    if let Some(w) = alike().find(|w| same_stem(&text[w.clone()], q)) {
         return Some((Fit::Stem, w));
     }
     let near = |w: &Range<usize>| one_off_start(&text[w.clone()], q);
-    typos.then(|| words(text).find(near)).flatten().map(|w| (Fit::Typo, w))
+    typos.then(|| alike().find(near)).flatten().map(|w| (Fit::Typo, w))
 }
 
 fn same(a: &str, b: &str) -> bool {
@@ -197,6 +203,13 @@ mod tests {
 
     fn how(text: &str, q: &str) -> Option<Fit> {
         fit(text, q, true).map(|(f, _)| f)
+    }
+
+    #[test]
+    fn letters_are_compared_small() {
+        for (c, want) in [('Я', 'я'), ('А', 'а'), ('Ё', 'е'), ('Q', 'q'), ('É', 'é'), ('Ї', 'ї'), ('7', '7')] {
+            assert_eq!(fold(c), want);
+        }
     }
 
     #[test]

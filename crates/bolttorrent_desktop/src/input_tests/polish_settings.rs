@@ -419,3 +419,34 @@ fn not_seeding_and_erasing_together_is_warned_of(cx: &mut TestAppContext) {
     w.tick_until("it only stops", |w| w.read(action) == Some(ShareAction::Stop));
     w.tick_until("nothing to warn of", |w| !w.drawn("set-ratio-only-stop"));
 }
+
+/// A setting is changed right among the results and taken back, without leaving them; Enter leads
+/// to its page, with the row in sight.
+#[cfg(not(target_os = "macos"))]
+#[gpui_kit::test]
+fn a_setting_is_changed_among_the_results(cx: &mut TestAppContext) {
+    let mut w = open_with(cx, Look::Tablo, Scenario::Plain, Prefs::default(), StartOptions::default());
+    let sound = |b: &Arc<dyn Backend>| futures::executor::block_on(b.alerts()).expect("alerts").sound;
+    let backend = w.read(|m| m.backend());
+    w.section(SettingsSection::General);
+    let find = w.find(&["Find a setting", "Найти настройку"]);
+    w.click(&find);
+    w.type_text("sound");
+    w.tick_until("the row is found", |w| w.drawn("set-al-sound"));
+    assert!(!w.drawn("set-lang-row") && !w.drawn("set-al-added"), "only what was asked for");
+    w.click_at("set-al-sound");
+    let b = backend.clone();
+    w.tick_until("silent", move |_| !sound(&b));
+    assert!(w.drawn("set-al-sound") && !w.drawn("set-al-added"), "the results stay");
+    w.undo_until("with a sound again", |_| sound(&backend));
+
+    w.click(&find);
+    w.keys("ctrl-a");
+    w.type_text("repack");
+    w.keys("enter");
+    w.tick_until("its page", |w| w.read(|m| m.settings_section) == SettingsSection::Rss);
+    w.tick_until("the row is in sight", |w| {
+        let vp = w.cx.update(|window, _| window.viewport_size());
+        w.cx.debug_bounds("set-rss-repack").is_some_and(|b| b.top() > px(60.) && b.bottom() < vp.height)
+    });
+}

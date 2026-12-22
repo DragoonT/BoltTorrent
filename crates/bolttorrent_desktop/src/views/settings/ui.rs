@@ -249,31 +249,23 @@ impl Family {
         })
     }
 
-    /// The best of its rows (its place in the family) and how well it answers.
-    pub fn best(&self, ask: &Ask, section: &str) -> Option<(u16, usize)> {
-        let at = |i| self.row_score(i, ask, section).map(|s| (s, i));
-        // Of two alike the first: the one the others hang on.
-        (0..self.rows.len()).filter_map(at).max_by_key(|(s, i)| (*s, std::cmp::Reverse(*i)))
+    /// Whether any of its rows answers.
+    pub fn answers(&self, ask: &Ask, section: &str) -> bool {
+        (0..self.rows.len()).any(|i| self.row_score(i, ask, section).is_some())
     }
 
-    /// The rows to show for `ask`: the first one, and the dependents that answer with `least` or
-    /// more; all of them when the first is what was asked for.
-    pub fn answer(self, ask: &Ask, section: &str, least: u16) -> Vec<Row> {
-        let well = |i, than| self.row_score(i, ask, section).is_some_and(|s| s >= than);
-        let all = well(0, ABOUT_IT);
-        let keep: Vec<bool> = (0..self.rows.len()).map(|i| i == 0 || all || well(i, least)).collect();
-        self.rows.into_iter().zip(keep).filter(|(_, k)| *k).map(|(r, _)| r).collect()
+    /// The family as an answer to `ask`; none when none of its rows is one.
+    pub fn hit(self, ask: &Ask, section: &str) -> Option<Hit> {
+        let scores: Vec<Option<u16>> =
+            (0..self.rows.len()).map(|i| self.row_score(i, ask, section)).collect();
+        let best = scores.iter().flatten().max().copied()?;
+        Some(Hit { best, scores, rows: self.rows })
     }
 
     /// Each of its rows that answers, with how well.
     pub fn each(&self, ask: &Ask, section: &str) -> Vec<(u16, &Row)> {
         let at = |i| self.row_score(i, ask, section).map(|s| (s, &self.rows[i]));
         (0..self.rows.len()).filter_map(at).collect()
-    }
-
-    /// The row at `i` of the family.
-    pub fn row(&self, i: usize) -> &Row {
-        &self.rows[i]
     }
 
     /// Its rows that say a word that starts with `q` (small letters), or all when what stands
@@ -287,6 +279,30 @@ impl Family {
                 || word_at(r.keywords, q).is_some()
         };
         self.rows.iter().filter(says).map(|r| r.id.to_string()).collect()
+    }
+}
+
+/// A family that answers the search: how well its best row does, and each of them.
+pub struct Hit {
+    pub best: u16,
+    scores: Vec<Option<u16>>,
+    rows: Vec<Row>,
+}
+
+impl Hit {
+    /// Its best row; of two alike the first, the one the others hang on.
+    pub fn id(&self) -> SharedString {
+        let i = self.scores.iter().position(|s| *s == Some(self.best)).unwrap_or(0);
+        self.rows[i].id.clone()
+    }
+
+    /// The rows to show: the first one, and the dependents that answer with `least` or more; all
+    /// of them when the first is what was asked for.
+    pub fn rows(self, least: u16) -> Vec<Row> {
+        let all = self.scores[0].is_some_and(|s| s >= ABOUT_IT);
+        let keep = |(i, s): (usize, &Option<u16>)| i == 0 || all || s.is_some_and(|s| s >= least);
+        let keep: Vec<bool> = self.scores.iter().enumerate().map(keep).collect();
+        self.rows.into_iter().zip(keep).filter(|(_, k)| *k).map(|(r, _)| r).collect()
     }
 }
 
@@ -2566,8 +2582,8 @@ mod tests {
             let ask = Ask::new(q);
             families(&"Группа".into(), &None, rows)
                 .into_iter()
-                .filter(|f| f.best(&ask, "Раздел").is_some())
-                .flat_map(|f| f.answer(&ask, "Раздел", 0))
+                .filter_map(|f| f.hit(&ask, "Раздел"))
+                .flat_map(|h| h.rows(0))
                 .map(|r| r.id.to_string())
                 .collect()
         };
