@@ -77,6 +77,8 @@ mod trackers;
 mod delete_files;
 /// Issue #23: every text of the window seen whole, in every language.
 mod fit;
+/// Polish of 2026-12-22: Settings' search, moves, states with a way out.
+mod polish_settings;
 
 /// The text boxes made so far, in the order they were made.
 #[derive(Clone, Default)]

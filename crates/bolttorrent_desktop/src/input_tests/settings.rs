@@ -5,12 +5,12 @@ use super::*;
 use crate::model::SettingsSection;
 
 impl Win {
-    fn section(&mut self, s: SettingsSection) {
+    pub(super) fn section(&mut self, s: SettingsSection) {
         self.update_model(|m, cx| m.open_settings(true, Some(s), cx));
         self.frames(2);
     }
 
-    fn spot_of(&mut self, selector: &'static str) -> gpui_kit::Bounds<Pixels> {
+    pub(super) fn spot_of(&mut self, selector: &'static str) -> gpui_kit::Bounds<Pixels> {
         self.settle();
         self.cx
             .debug_bounds(selector)

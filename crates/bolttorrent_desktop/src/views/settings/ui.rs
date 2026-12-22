@@ -1537,7 +1537,12 @@ impl Row {
             .children(help_btn)
             .children(in_title);
         let line = match (error, warn, hint) {
-            (Some(e), _, _) => Some(div().text_color(p.red).child(e)),
+            (Some(e), _, _) => Some(
+                div()
+                    .debug_selector(|| format!("{id}-error"))
+                    .text_color(p.red)
+                    .child(e),
+            ),
             (None, Some(w), _) => Some(div().text_color(warn_color(p)).child(w)),
             (None, None, Some(h)) => {
                 let quiet = if inert { p.text_3 } else { p.text_2 };
