@@ -212,15 +212,21 @@ impl SettingsView {
 /// A shortcut as it is written, and what it does.
 pub type KeyLine = (&'static str, &'static str);
 
+/// The keys of a window with `n` tabs: without a VPN it has the list and Statistics.
+pub fn tab_keys(n: usize) -> &'static str {
+    if n > 2 { "Ctrl+1 / 2 / 3" } else { "Ctrl+1 / 2" }
+}
+
 /// The window's real key bindings (`app.rs`, `views/list`, `views/classic`), one group per area:
-/// the page «Клавиши», and the card of those that work now (`views::keys_card`).
-pub fn key_groups() -> Vec<(&'static str, Vec<KeyLine>)> {
+/// the page «Клавиши», and the card of those that work now (`views::keys_card`). `tabs`: how many
+/// the window has.
+pub fn key_groups(tabs: usize) -> Vec<(&'static str, Vec<KeyLine>)> {
     vec![
         (
             L("Windows and search", "Окна и поиск"),
             vec![
                 ("Ctrl+P", L("Command palette", "Палитра команд")),
-                ("Ctrl+1 / 2 / 3", L("Tabs of the window, in their order", "Вкладки окна по порядку")),
+                (tab_keys(tabs), L("Tabs of the window, in their order", "Вкладки окна по порядку")),
                 ("Ctrl+F", L("Filter the list", "Фильтр по списку")),
                 ("Ctrl+K", L("Search for torrents", "Поиск торрентов")),
                 ("Ctrl+R", L("RSS feeds and rules", "RSS-ленты и правила")),
@@ -248,7 +254,7 @@ pub fn key_groups() -> Vec<(&'static str, Vec<KeyLine>)> {
                 ("↑ / ↓", L("Previous, next torrent", "Предыдущая, следующая раздача")),
                 ("Home / End", L("First, last torrent", "Первая, последняя раздача")),
                 ("PageUp / PageDown", L("A screen up, down", "На экран вверх, вниз")),
-                (L("Letters", "Буквы"), L("Go to the name that begins so", "К названию, которое так начинается")),
+                (L("Letters", "Буквы"), L("Go to the torrent that starts with them", "К раздаче, название которой так начинается")),
                 ("Enter", L("Open the details", "Открыть подробности")),
                 ("Shift+↑ / Shift+↓", L("Select several", "Выбрать несколько")),
                 ("Ctrl+A", L("Select all", "Выбрать все")),
@@ -285,7 +291,7 @@ pub fn key_groups() -> Vec<(&'static str, Vec<KeyLine>)> {
         (
             L("View and speed chart", "Вид и график скорости"),
             vec![
-                ("Ctrl+H", L("Fold or unfold the speed chart", "Свернуть или развернуть график")),
+                ("Ctrl+H", L("Fold or unfold the tiles", "Свернуть или развернуть плитки")),
                 ("Ctrl+Shift+Q", L("Quiet upload mode", "Тихий режим отдачи")),
                 ("Ctrl+Shift+T", L("Next theme: system, dark, light", "Следующая тема: системная, тёмная, светлая")),
                 ("Ctrl+J", L("Classic: show or hide the details pane", "Классика: показать или скрыть подробности")),
@@ -298,8 +304,8 @@ pub fn key_groups() -> Vec<(&'static str, Vec<KeyLine>)> {
 }
 
 /// «Клавиши» (Shortcuts): each row what the keys do and their keycaps.
-pub(super) fn keys(p: &Palette) -> Div {
-    let groups = key_groups();
+pub(super) fn keys(tabs: usize, p: &Palette) -> Div {
+    let groups = key_groups(tabs);
     // The keys' groups need no «что здесь» line: each row says what its keys do.
     let icons = ["app-window", "square-plus", "list", "play", "list-ordered", "chart-line"];
     let mut out = div().flex().flex_col();

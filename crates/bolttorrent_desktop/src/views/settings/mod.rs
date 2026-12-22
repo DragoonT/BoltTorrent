@@ -558,7 +558,7 @@ pub(crate) fn section_svg(s: SettingsSection) -> &'static str {
 }
 
 #[allow(unused_imports)] // the palette's (Ctrl+P), when it takes it
-pub use access::{KeyLine, key_groups};
+pub use access::{KeyLine, key_groups, tab_keys};
 pub use found::find_pages;
 
 fn section_desc(s: SettingsSection) -> &'static str {
@@ -3047,7 +3047,7 @@ impl SettingsView {
             SettingsSection::Rss => self.rss_settings(app, p, window, cx),
             SettingsSection::Access => self.access(app, p, window, cx),
             SettingsSection::Advanced => self.advanced(app, es, p, window, cx),
-            SettingsSection::Keys => access::keys(p),
+            SettingsSection::Keys => access::keys(self.model.read(cx).tabs_by_keys(), p),
         }
     }
 

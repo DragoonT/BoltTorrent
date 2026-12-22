@@ -126,3 +126,18 @@ fn what_stands_has_one_name() {
     }
     crate::i18n::set_lang(Lang::En);
 }
+
+/// F1 offers a number for each tab there is.
+#[gpui_kit::test]
+fn the_card_of_keys_counts_the_tabs(cx: &mut TestAppContext) {
+    use crate::views::keys_card::groups;
+    let offered = |w: &mut Win, keys: &str| {
+        let model = w.model.clone();
+        let all = w.cx.update(|_, cx| groups(model.read(cx), cx));
+        all.iter().any(|(_, l)| l.iter().any(|x| x.keys == keys))
+    };
+    let mut w = plain(cx, Look::Tablo);
+    assert!(offered(&mut w, "Ctrl+1 / 2") && !offered(&mut w, "Ctrl+1 / 2 / 3"));
+    let mut w = open_with(cx, Look::Tablo, Scenario::Normal, split(air_on()), StartOptions::default());
+    assert!(offered(&mut w, "Ctrl+1 / 2 / 3"));
+}

@@ -1830,6 +1830,12 @@ impl AppModel {
         }
     }
 
+    /// How many tabs Ctrl and a number open: a hidden Statistics too.
+    pub fn tabs_by_keys(&self) -> usize {
+        let tabs = self.tabs();
+        tabs.shown().len() + usize::from(tabs.stats_hidden)
+    }
+
     /// Changes the tabs' arrangement (and saves it with the layout). Merging carries the
     /// selection over to both lists; splitting gives each list back only its own.
     pub fn edit_tabs(&mut self, edit: impl FnOnce(&mut Tabs), cx: &mut Context<Self>) {
