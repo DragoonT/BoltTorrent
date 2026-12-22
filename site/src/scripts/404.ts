@@ -3,6 +3,7 @@ import { sheets } from '../data/site';
 import { drawBolt } from '../draw/bolt';
 import { ISO, bar, box, draw, el, line, poly, proj } from '../draw/iso';
 import { D, SLOT, T, W, forestPlate, keysPlate, plate, switchPlate, tree } from '../draw/plates';
+import { base } from '../i18n/base';
 import { lang, t, to, w } from '../i18n/t';
 import { $, Glide, mover, narrow, still, wake } from './util';
 
@@ -72,9 +73,11 @@ frame(); narrow.addEventListener('change', frame);
 if (!started) talk(t('Perhaps one of the spares fits.'));
 
 /* What was asked for, and the sheet that sounds most like it */
+const at = new URLSearchParams(location.search).get('at'); // the page in English sent the reader here
+if (at?.startsWith(`${base}/${lang}/`)) history.replaceState(history.state, '', at);
 const read = () => { try { return decodeURI(location.pathname); } catch { return location.pathname; } };
 const path = read().slice(0, 80), pairs = (words: string) => { const s = words.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''); return new Set(Array.from({ length: Math.max(0, s.length - 1) }, (_, i) => s.slice(i, i + 2))); };
-const bare = lang !== 'en' && path.startsWith(`/${lang}/`) ? path.slice(lang.length + 1) : path; // /ru/hepl/ asks for /hepl/
+const inside = path.slice(base.length), bare = lang !== 'en' && inside.startsWith(`/${lang}/`) ? inside.slice(lang.length + 1) : inside; // /ru/hepl/ asks for /hepl/
 if (!/^\/404(\.html)?\/?$/.test(bare)) {
   $('#m-path').textContent = path; $('#m-asked').hidden = false;
   const asked = pairs(bare), score = (words: string) => { const p = pairs(words); let n = 0; for (const x of p) if (asked.has(x)) n++; return (2 * n) / (p.size + asked.size || 1); };
