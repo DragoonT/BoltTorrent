@@ -3,6 +3,4 @@ contact_links:
   - name: Question or help
     url: https://github.com/Piwqust/BoltTorrent/discussions/new?category=q-a
     about: How something works, or how to set it up. Ask in Discussions, where the next person finds the answer too.
-  - name: Security problem
-    url: https://github.com/Piwqust/BoltTorrent/security/advisories/new
-    about: Report it privately. Only the maintainer sees it until a fix is out.
+  # The link to a private security report GitHub adds here by itself.
