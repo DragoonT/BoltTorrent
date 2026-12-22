@@ -699,126 +699,167 @@ def lotus(t):
         spark(t, 350, 408, 118, 32, dur=40)
 
 
-@trophy("lightspeed", fit=(0.98, (256, 256)))
+@trophy("lightspeed", fit=(0.98, (256, 256)), acts=True)
 def bolt(t):
-    """The bolt winds itself up and is gone: from corner to corner through its own ring, thin as a wire,
-    and back with a snap, while the ring is left spinning like a hoop."""
-    c, R = (256, 256), 222
-    go, home = 40, 77
-    # The ring's speed: it winds up with the bolt, is driven on by every pass and runs down.
-    pace = [smooth((f - 8) / 34) * (1 - smooth((f - 74) / 68)) for f in range(END + 1)]
-    turned_ = [0.0]
-    for v in pace[1:]:
-        turned_.append(turned_[-1] + v)
-    whirl = (lambda f: (lambda i: lerp(turned_[i], turned_[min(i + 1, END)], f - i))(min(int(f), END)) / turned_[-1])
-    lean0 = 19.5
-    tilt = (lambda f: math.radians(lean0 + 720 * whirl(f) + 11 * math.sin((f - 122) * 0.15) * during(f, 122, 174, 16)))
-    roll = (lambda f: -24 + 15 * math.sin((f - 30) * 0.105) * during(f, 20, 158, 26) + 1.5 * math.sin(TAU * f / END))
+    """Two sparks run out and leave a ring of light behind them; the bolt comes from far away, from corner to corner,
+    thin as a wire, and snaps home inside it. Then it floats there, and the sparks go round and round."""
+    c, R = (256, 256), 216
+    go, home = 24, 54               # the bolt sets out; it is there
+    tilt = add(come(t, (0, 27), (home, 24, "in"), (home + 8, 40), (home + 22, 8), (home + 38, 26), (home + 54, 17), (home + 68, 19.5), (END, 19.5)), t.live(sway(5, 1, 0.2)))
+    roll = add(come(t, (0, -32), (home - 2, -26, "in"), (home + 9, -12), (home + 24, -31), (home + 40, -21), (home + 56, -25), (home + 68, -24), (END, -24)), t.live(sway(3.2)))
+    run = add(lambda f: 360 * f / END, come(t, (0, -182, "lin"), (24, -48, "out"), (60, 0), (END, 0)))
+    drawn = (lambda f: clamp((run(f) + 180) / 180)) if t.enters else (lambda f: 1.0)
+    beat = beats(t, (0, 28, 2), (home - 2, home + 70, 3), rest=12)
 
-    warm = keyed((0, 0.9), (10, 0.85), (go - 3, 1.25, "out"), (go + 4, 0.8), (home - 1, 0.75, "out"), (home + 5, 1.35), (home + 40, 0.95), (END, 0.9))
+    warm = add(come(t, (0, 0.0), (20, 0.55), (home - 1, 0.75, "out"), (home + 6, 1.3), (home + 40, 0.92), (END, 0.9)), t.live(sway(0.12, 2)))
     halo(t, c, 246, "#4f7bff", 0.62, warm)
-    hoop = t.null("ring", pivot=c, r=B(roll, 3), s=B(lambda f: (100 - 7 * during(f, 14, go + 2, 16) + 4 * settle(f, home + 2, 1, 20, 0.07) * (f > home + 2),) * 2, 3))
+    hoop = t.null("ring", pivot=c, r=B(roll, beat), s=B(lambda f: (100 + 4.5 * settle(f, home + 1, 1, 20, 0.07) * smooth((f - home - 1) / 3),) * 2, beats(t, (home, home + 45, 4), rest=60)))
     blue = enamel("#3f6bff")
 
-    # Every other frame will do, but for those where the ring goes over its edge.
-    over = [f for f in range(END) if (math.sin(tilt(f)) > 0) != (math.sin(tilt(f + 1)) > 0)]
-    beats = sorted({*range(0, END + 1, 2), *over, *[f + 1 for f in over]})
+    def ring(f, a, off=0.0, lift=0.0):
+        """The point at the angle a of the ring, `off` its middle line: nearer things are larger."""
+        z = R * sin(a) * cos(tilt(f))
+        k = 1 / (1 - z / 1500)
+        x, y = R * cos(a), R * sin(a) * sin(tilt(f))
+        nx, ny = cos(a) * sin(tilt(f)), sin(a)
+        n = math.hypot(nx, ny) or 1
+        w = off * (1 + 0.13 * z / R)
+        return c[0] + x * k + nx / n * w, c[1] + y * k + ny / n * w - lift
 
-    class Turning(Morph):
-        def frames(self):
-            return beats
+    def band(a0, off, lift=0.0, more=0.0):
+        def now(f):
+            to = 180 * drawn(f)
+            # Closer together at the two ends of the hoop, where it bends round.
+            ang = [a0 - more + (to + 2 * more) * (1 - cos(180 * i / 8)) / 2 for i in range(9)]
 
-    def half(name, front):
-        """The half of the ring this side of the bolt, or beyond it: which one that is changes as it turns."""
-        for low in (1, -1):
-            g = t.layer(name, hoop, o=B(lambda f, low=low: 100 if (math.cos(tilt(f)) * low >= 0) == front else 0, 1))
+            def line(o, back=False):
+                out = []
+                for i, a in enumerate(ang):
+                    p = ring(f, a, o, lift)
+                    q, s = ring(f, a - 0.5, o, lift), ring(f, a + 0.5, o, lift)
+                    h0, h1 = (a - ang[max(i - 1, 0)]) / 3, (ang[min(i + 1, 8)] - a) / 3
+                    v = (s[0] - q[0], s[1] - q[1])
+                    into, away = (p[0] - v[0] * h0, p[1] - v[1] * h0), (p[0] + v[0] * h1, p[1] + v[1] * h1)
+                    out.append((*p, *away, *into) if back else (*p, *into, *away))
+                return out[::-1] if back else out
+            return Path(line(0), False) if off is None else Path(line(off) + line(-off, True))
+        return Morph(once(now), beat)
 
-            def at(f, more=0.0, dy=0.0, low=low):
-                flat = math.sin(tilt(f))
-                return arc(c[0], c[1] + dy, R, low * R * math.copysign(max(abs(flat), 0.09), flat), -more, 180 + more, 4)
-            # The near half has square ends and lies over the round ones of the far half: no seam at any tilt.
-            g.stroke(Turning(at), blue.dark, 37, cap=1 if front else 2)
-            g.stroke(Turning(lambda f, at=at: at(f, 1.2)), lin((34, 220), (478, 300), "#7fe3ff", "#3f6bff", "#b98cff", "#ffffff", "#5ba8ff", "#3f49d8", "#8fe9ff"), 21, cap=1 if front else 2)
-            g.stroke(Turning(lambda f, at=at: at(f, 0, -5)), "#ffffff", 5, o=85, cap=1)
+    def half(name, a0):
+        more = 0 if a0 == 0 else 2.5
+        if t.enters:
+            # Its first end is round until the other half comes round to it.
+            g = t.layer(name + " end", hoop, pivot=(0, 0), op=23, d=B(lambda f: ring(f, a0), 6), s=B(lambda f: (100 * smooth(f / 4),) * 2, [0, 1, 2, 3, 4, END]))
+            g.fill(ell(0, 0, 17.6), blue.dark)
+            g.fill(ell(0, 0, 10.4), "#8fe9ff" if a0 == 0 else "#7fe3ff")
+        g = t.layer(name, hoop)
+        g.fill(band(a0, 18.5, more=more), blue.dark)
+        g.fill(band(a0, 10.8, more=more), lin((34, 220), (478, 300), "#7fe3ff", "#3f6bff", "#b98cff", "#ffffff", "#5ba8ff", "#3f49d8", "#8fe9ff"))
+        g.stroke(band(a0, None, 4.4), "#ffffff", 4.6, o=85)
 
     def runner(name, front):
-        """Two sparks that chase each other round the ring."""
+        """Two sparks that go round the ring, one after the other."""
         for j in range(2):
             def at(f, j=j):
-                a = math.radians(360 * 2 * f / END + 180 * j + 720 * whirl(f))
-                return c[0] + R * math.cos(a), c[1] + R * math.sin(a) * math.sin(tilt(f)), math.sin(a) * math.cos(tilt(f))
-            g = t.layer(name, hoop, pivot=(0, 0), d=B(lambda f, at=at: at(f)[:2], 2), o=B(lambda f, at=at: 100 if (at(f)[2] >= 0) == front else 0, 1))
+                a = run(f) + 180 * j
+                return ring(f, a), sin(a) * cos(tilt(f)), sin(a)
+            g = t.layer(name, hoop, pivot=(0, 0), d=B(lambda f, at=at: at(f)[0], beats(t, (0, 60, 2), rest=4)),
+                        s=B(lambda f, at=at: (100 * (1 + 0.22 * at(f)[1]) * (smooth(f / 6) if t.enters else 1),) * 2, beats(t, (0, 60, 4), rest=12)),
+                        o=B(lambda f, at=at: 100 if (at(f)[2] >= -1e-6) == front else 0, 1))
             glow(g, (0, 0), 46, "#a9f0ff", 0.95)
             g.fill(ell(0, 0, 12.5), "#ffffff")
-    half("ring back", False)
+    half("ring back", 180)
     runner("run back", False)
 
     # The way of the dash: the head goes from point to point, the tail comes after, and the bolt is what is between.
-    stops = [(go, c), (go + 6, (404, 108)), (go + 15, (108, 404)), (go + 22, (110, 112)), (go + 31, (396, 394)), (home, c)]
+    stops = [(go, (446, 74)), (go + 8, (104, 388)), (go + 15, (112, 118)), (go + 23, (400, 392)), (home, c)]
 
     def head(f):
-        if f <= stops[0][0] or f >= stops[-1][0]:
+        if not t.enters or f >= stops[-1][0]:
             return c
+        if f <= stops[0][0]:
+            return stops[0][1]
         for (a, p), (b, q) in zip(stops, stops[1:]):
             if f <= b:
                 k = clamp((f - a) / (b - a))
-                k = k * k * k * (k * (6 * k - 15) + 10) if a != go else k ** 1.6 * (2 - k ** 1.6)
+                k = k * k * k * (k * (6 * k - 15) + 10)
                 return lerp(p[0], q[0], k), lerp(p[1], q[1], k)
-
     lag = 3.2
+    small = come(t, (0, 0.0), (go - 1, 0.0), (go + 5, 0.24), (go + 15, 0.44), (home - 3, 0.56, "out"), (home + 4, 1.0), (END, 1))
+    white = come(t, (0, 1), (home, 1), (home + 13, 0), (END, 0))
 
     def streak(f):
         """(middle, along, across): where the bolt is and how far it is drawn out."""
         h, q = head(f), head(f - lag)
         far = math.dist(h, q)
-        small = keyed((0, 1), (go - 2, 1), (go + 4, 0.56), (home - 2, 0.54, "out"), (home + 5, 1), (END, 1))(f)
-        return ((h[0] + q[0]) / 2, (h[1] + q[1]) / 2), small + far / 500, small / (1 + far / 150)
-    heading = keyed((0, 0), (go - 6, 0), (go, 24.5), (go + 14, 24.5), (go + 17, -20.5), (go + 20, -20.5), (go + 23, -65.5), (home - 1, -65.5, "out"),
-                    (home + 9, 16), (home + 20, -9), (home + 32, 5), (home + 46, -2), (home + 60, 0), (END, 0))
-    gather = keyed((0, 0), (8, 0), (go - 3, 1, "in"), (go + 2, 0), (END, 0))
-    shake = (lambda f: math.sin(f * 0.72) * smooth((f - 10) / 24) * (f < go))
-    snap = (lambda f: 0.20 * settle(f, home + 2, 1, 19, 0.075) * smooth((f - home - 1) / 4) if f > home else 0.0)
-
-    def size(f):
-        _, along, across = streak(f)
-        g, s = gather(f), snap(f)
-        return 100 * across * (1 - 0.05 * g) * (1 - 0.6 * s), 100 * along * (1 - 0.30 * g) * (1 + s)
-    place = t.null("dash", pivot=c, d=B(lambda f: (streak(f)[0][0] - 256 + 4 * shake(f), streak(f)[0][1] - 256 - 3 * shake(f) + 14 * gather(f) - 5 * math.sin(TAU * f / END) * calm(f)), 1),
-                   r=B(lambda f: 20.5 + heading(f) + 2.4 * shake(f), 1))
+        return ((h[0] + q[0]) / 2, (h[1] + q[1]) / 2), small(f) * (1 + far / 330), small(f) / (1 + far / 150)
+    heading = come(t, (0, 27), (go + 7, 27), (go + 10, -20.5), (go + 13, -20.5), (go + 16, -65.5), (home - 1, -65.5, "out"), (home + 8, 16), (home + 19, -9), (home + 31, 5),
+                   (home + 45, -2), (home + 58, 0), (END, 0))
+    snap = (lambda f: 0.17 * settle(f, home + 2, 1, 19, 0.075) * smooth((f - home - 1) / 4) if t.enters else 0.0)
+    float_ = t.live(sway(6, 1, 0.35))
+    fine = beats(t, (go, home + 40, 1), rest=9)
+    place = t.null("dash", pivot=c, d=B(lambda f: (streak(f)[0][0] - 256, streak(f)[0][1] - 256 + float_(f)), fine), r=B(lambda f: 20.5 + heading(f), fine))
     # Its own axis stands upright here, so that it is drawn out along its length.
-    along = t.null("stretch", place, pivot=c, s=B(size, 1))
-    hit = t.null("bolt", along, pivot=c, r=-12.5)
-    l = t.layer("bolt", hit, pivot=c, s=(96, 96))
+    along = t.null("stretch", place, pivot=c, s=B(lambda f: (100 * streak(f)[2] * (1 - 0.6 * snap(f)), 100 * streak(f)[1] * (1 + snap(f))), fine))
+    hit = t.null("bolt", along, pivot=c, r=-12.5, s=(96, 96))
+
+    # ---- the bolt: a thick plate whose face is cut like a stone, with a ridge down it
     z = poly((300, 22), (132, 282), (238, 282), (196, 490), (384, 204), (276, 204), r=12)
-    yaw = keyed((0, 0), (go - 4, -22), (go + 2, 0), (home, 0), (home + 14, 34), (home + 34, -22), (home + 54, 12), (home + 74, -3), (home + 90, 0), (END, 0))
-    f_ = slab(l, c, z, 46, yaw, GOLD, w=17, n=6, step=3)
-    body(f_, z, GOLD, w=6, edge=8, fill=["#fffbd0", "#ffe45c", "#ffc927", "#fff3a0", "#ffb81e", "#f79411"])
-    f_.fill(poly((288, 68), (259, 237), (212, 264), (170, 265)), "#fffdb4")
-    f_.fill(poly((258, 240), (352, 224), (220, 447)), lin((265, 233), (272, 406), "#ff8616", "#f25119"))
-    f_.stroke(poly((284, 87), (259, 237), (223, 420), closed=False), "#ffffed", 5, o=88)
-    # Cut like a stone: a ridge runs down it.
-    for tri, col, o in ((poly((288, 58), (146, 276), (206, 250)), "#ffffff", 45), (poly((278, 210), (364, 212), (286, 244)), "#ffffff", 50), (poly((240, 288), (212, 440), (272, 300)), "#ffffff", 30),
-                        (poly((366, 218), (216, 448), (286, 262)), "#d8620c", 40)):
-        f_.fill(tri.scale(0.92, None, (sum(p[0] for p in tri.pts) / 3, sum(p[1] for p in tri.pts) / 3)), col, o=o)
-    # White hot while it is wound up and while it flies.
-    f_.fill(z, "#ffffff", o=B(lambda f: 78 * smooth((f - 16) / 24) * (1 - smooth((f - home) / 12)), 2))
-    for a, b in ((home + 16, home + 48), (146, 178)):
-        shine(f_, z, z.bbox(), a, b, 0.85)
-    half("ring front", True)
+    yaw = add(come(t, (0, 0), (home, 0), (home + 13, 30), (home + 32, -21), (home + 50, 11), (home + 66, -3), (home + 80, 0), (END, 0)), t.live(sway(19, 1, 0.0)))
+    turn_ = beats(t, (home, home + 80, 4), rest=9)
+    thick, high = 46, 20
+    l = t.layer("bolt", hit, ip=go if t.enters else 0)
+    slab(l, c, z, thick, yaw, GOLD, w=17, n=6, step=turn_)
+    f_ = t.layer("bolt face", hit, pivot=c, d=B(lambda f: (thick / 2 * sin(yaw(f)), 0), turn_), s=B(lambda f: (100 * cos(yaw(f)), 100), turn_), ip=go if t.enters else 0)
+    f_.clip(z)
+    A, B_, C, D, E, F = (302, 8), (116, 288), (238, 282), (190, 506), (400, 198), (276, 204)
+    P, Q = (232, 236), (284, 250)
+    f_.fill(z, lin((288, 30), (220, 480), "#fff6a0", "#ffd83c", "#ffc02a", "#fb8d18", "#f05a14"))
+    facets = [((A, B_, P), "#fff9b4"), ((B_, C, P), "#ffcf38"), ((C, D, Q), "#ffa21c"), ((C, Q, P), "#ffc02a"), ((A, P, Q, F), "#ffe04c"), ((F, Q, E), "#ffc22e"), ((E, Q, D), "#f7641a")]
+
+    def turned_(f, p):
+        x, y, h = p[0] - c[0], p[1] - c[1], high if p in (P, Q) else 0
+        return x * cos(yaw(f)) + h * sin(yaw(f)), y, h * cos(yaw(f)) - x * sin(yaw(f))
+    for pts, colour in facets:
+        def shape(f, pts=pts):
+            return poly(*[(p[0] + (high * sin(yaw(f)) / cos(yaw(f)) if p in (P, Q) else 0), p[1]) for p in pts])
+
+        def light(f, pts=pts):
+            n = normal(*[turned_(f, p) for p in pts[:3]])
+            return lit(n if n[2] > 0 else tuple(-v for v in n))
+        m = Morph(shape, turn_)
+        rest = light(END)
+        g = f_.group()
+        g.fill(m, colour, o=88)
+        g.fill(m, mix(colour, "#fffbc0", 0.55), o=B(lambda f, light=light, rest=rest: 100 * clamp((light(f) - rest) * 3.4), turn_))
+        g.fill(m, tone(colour, -0.13, 1.1, -8), o=B(lambda f, light=light, rest=rest: 100 * clamp((rest - light(f)) * 2.2), turn_))
+    ridge = Morph(lambda f: (lambda s: poly(A, (P[0] + s, P[1]), (Q[0] + s, Q[1]), D, closed=False))(high * sin(yaw(f)) / cos(yaw(f))), turn_)
+    f_.stroke(ridge, "#ffffe6", 5, o=85)
+    f_.stroke(z, lin((300, 22), (220, 490), (0, "#ffffff", 0.95), (0.5, "#fff3a0", 0.7), (1, "#ffb03a", 0.5)), 9)
+    # White hot while it flies.
+    if t.enters:
+        f_.fill(z, "#ffffff", o=B(lambda f: 86 * white(f), beats(t, (home, home + 14, 2), rest=60)))
+        shine(f_, z, z.bbox(), home + 22, home + 52, 0.85)
+    else:
+        shine(f_, z, z.bbox(), 96, 134, 0.8)
+    half("ring front", 0)
     runner("run front", True)
 
     def fleck(g, i):
         col = ("#ffffff", "#8fe9ff", "#ffe26b")[i % 3]
         glow(g, (0, 0), 20, col, 0.6)
         g.fill(poly((0, -11), (4.5, 0), (0, 11), (-4.5, 0)), col)
-    for n, (f0, p) in enumerate(stops[1:-1]):
-        # Where it turns on its heel sparks fly on, out of the corner.
-        burst(t, None, (lerp(p[0], 256, 0.1), lerp(p[1], 256, 0.1)), 6, f0 - 1, fleck, power=74, spread_=210, dur=32, seed=3 + n, stagger=0.2, fall=0.25,
-              lead=math.degrees(math.atan2(256 - p[1], 256 - p[0])))
-    burst(t, None, c, 14, home, fleck, power=212, up=0.78, spread_=352, dur=44, seed=17, stagger=0.2, fall=0.1)
-    spark(t, 262, 120, 0, 44, parent=hit, dur=26)
-    spark(t, 262, 120, home + 26, 46, parent=hit)
-    spark(t, 232, 400, 138, 40, parent=hit, dur=40)
+    if t.enters:
+        for n, (f0, p) in enumerate(stops[1:-1]):
+            # Where it turns on its heel sparks fly on, out of the corner.
+            burst(t, None, (lerp(p[0], 256, 0.1), lerp(p[1], 256, 0.1)), 5, f0 - 1, fleck, power=70, spread_=210, dur=28, seed=3 + n, stagger=0.2, fall=0.25,
+                  lead=math.degrees(math.atan2(256 - p[1], 256 - p[0])))
+        burst(t, None, c, 14, home + 1, fleck, power=212, up=0.78, spread_=352, dur=44, seed=17, stagger=0.2, fall=0.1)
+        spark(t, 446, 74, go - 9, 36, dur=18)
+        spark(t, 262, 120, home + 26, 46, parent=hit)
+    else:
+        spark(t, 276, 92, 14, 42, parent=hit, dur=44)
+        spark(t, 226, 408, 104, 38, parent=hit, dur=44)
 
 
 @trophy("new_year", fit=(0.97, (256, 256)))
