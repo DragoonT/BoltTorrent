@@ -7,7 +7,7 @@ use gpui_kit::{
     ParentElement as _, Pixels, Point, Render, SharedString, Styled as _, Window, div, point, px,
 };
 
-use crate::theme;
+use crate::theme::{self, TextFont as _};
 
 /// The chip that follows the pointer while something of the layout is dragged.
 pub struct Ghost {
@@ -51,7 +51,7 @@ impl Render for Ghost {
                 inset: false,
             }])
             .text_size(theme::fs(12.))
-            .font_family(theme::font_text())
+            .text_font()
             .font_weight(FontWeight::MEDIUM)
             .text_color(p.text)
             .whitespace_nowrap()

@@ -73,7 +73,7 @@ pub fn rich(parts: &[(&str, Option<(Hsla, FontWeight)>)], base: Hsla) -> gpui_ki
             len: s.len(),
             font: gpui_kit::Font {
                 weight,
-                ..gpui_kit::font(theme::font_text())
+                ..theme::font_of(theme::font_text())
             },
             color,
             background_color: None,

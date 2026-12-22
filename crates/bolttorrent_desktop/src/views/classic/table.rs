@@ -991,7 +991,7 @@ impl ClassicView {
             if text.is_empty() {
                 return 0.;
             }
-            let mut font = gpui_kit::font(theme::font_text());
+            let mut font = theme::font_of(theme::font_text());
             font.features = theme::tnum();
             let run = TextRun {
                 len: text.len(),

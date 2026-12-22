@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use gpui_kit::{Font, FontWeight, Hsla, SharedString, StyledText, TextRun, font};
+use gpui_kit::{Font, FontWeight, Hsla, SharedString, StyledText, TextRun};
 
 use crate::theme;
 
@@ -161,7 +161,7 @@ impl Words {
                 let weight = if bold { FontWeight::SEMIBOLD } else { FontWeight::NORMAL };
                 runs.push(TextRun {
                     len: to - from,
-                    font: Font { weight, ..font(family) },
+                    font: Font { weight, ..theme::font_of(family) },
                     color: if to <= first || code { ink.first } else { ink.rest },
                     background_color: None,
                     underline: None,

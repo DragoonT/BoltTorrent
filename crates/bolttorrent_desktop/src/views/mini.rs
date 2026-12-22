@@ -2,7 +2,7 @@
 //! there is room, what uploads. With one list it tells of both networks, as the list does; with a
 //! tab for each it shows one of them and has a switch.
 
-use crate::theme::KeyStop as _;
+use crate::theme::{KeyStop as _, TextFont as _};
 use std::{cmp::Reverse, sync::Arc, time::Duration};
 
 use gpui_kit::{
@@ -528,7 +528,7 @@ impl Render for MiniView {
             .border_color(p.line)
             .bg(p.bg)
             .text_color(p.text)
-            .font_family(theme::font_text())
+            .text_font()
             .font_features(theme::tnum())
             .px(px(14.))
             .py(px(12.))

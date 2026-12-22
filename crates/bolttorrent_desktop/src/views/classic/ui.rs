@@ -59,7 +59,7 @@ pub fn text_w_in(window: &mut Window, text: &str, size: f32, weight: FontWeight)
         len: text.len(),
         font: gpui_kit::Font {
             weight,
-            ..gpui_kit::font(theme::font_text())
+            ..theme::font_of(theme::font_text())
         },
         color: gpui_kit::black(),
         background_color: None,

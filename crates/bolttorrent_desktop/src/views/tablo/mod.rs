@@ -6,7 +6,7 @@ pub mod figure;
 pub mod glance;
 pub mod meters;
 
-use gpui_kit::{FontWeight, Hsla, Pixels, SharedString, TextRun, Window, font};
+use gpui_kit::{FontWeight, Hsla, Pixels, SharedString, TextRun, Window};
 
 use crate::{
     api::{StateName, Torrent},
@@ -16,7 +16,7 @@ use crate::{
 /// How wide `text` is drawn in the text font at `size` and `weight`: to tell whether a name is
 /// cut short, and which parts of a row of controls still fit before it is laid out.
 pub fn text_width(window: &Window, text: &str, size: Pixels, weight: FontWeight) -> f32 {
-    let mut f = font(theme::font_text());
+    let mut f = theme::font_of(theme::font_text());
     f.weight = weight;
     let run = TextRun {
         len: text.len(),

@@ -193,7 +193,7 @@ impl State {
             font: gpui_kit::Font {
                 weight,
                 features: theme::tnum(),
-                ..gpui_kit::font(theme::font_text())
+                ..theme::font_of(theme::font_text())
             },
             color: gpui_kit::black(),
             background_color: None,

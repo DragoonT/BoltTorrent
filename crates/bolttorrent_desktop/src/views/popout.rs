@@ -22,7 +22,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _, px, size,
 };
 
-use crate::theme::KeyStop as _;
+use crate::theme::{KeyStop as _, TextFont as _};
 use crate::{
     brand, chrome,
     i18n::{L, Lang, lang},
@@ -723,7 +723,7 @@ impl Render for PopView {
             .flex_col()
             .bg(p.window_bg())
             .text_color(p.text)
-            .font_family(theme::font_text())
+            .text_font()
             // As in the main window: Statistics sets the figures of its columns itself, and its
             // big ones stand as letters do.
             .when(panel == Panel::Details, |d| d.font_features(theme::tnum()))

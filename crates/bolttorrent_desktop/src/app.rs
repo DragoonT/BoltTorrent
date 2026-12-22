@@ -7,7 +7,7 @@
 //! details pane and status bar. Dialogs and toasts lie over either; the first-start choice of
 //! the look lies over everything.
 
-use crate::theme::KeyStop as _;
+use crate::theme::{KeyStop as _, TextFont as _};
 use std::{
     cell::OnceCell,
     rc::Rc,
@@ -877,7 +877,7 @@ impl Render for AppView {
             .flex_col()
             .bg(p.window_bg())
             .text_color(p.text)
-            .font_family(theme::font_text())
+            .text_font()
             // No tabular figures here: they widen Inter's hyphen. Elements that show live numbers
             // set `theme::tnum()` themselves.
             .text_size(theme::fs(14.))

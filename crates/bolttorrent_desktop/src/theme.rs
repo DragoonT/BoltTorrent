@@ -14,7 +14,7 @@ use std::{
 
 use gpui_kit::component::{Theme, ThemeMode, ThemeRegistry};
 use gpui_kit::{
-    App, BoxShadow, FontFeatures, Global, Hsla, Pixels, Rgba, SharedString, point, px, rgba,
+    App, BoxShadow, FontFallbacks, FontFeatures, Global, Hsla, Pixels, Rgba, SharedString, point, px, rgba,
 };
 
 #[cfg(test)]
@@ -1544,6 +1544,43 @@ pub const SYSTEM: &str = ".SystemUIFont";
 pub fn font_display() -> &'static str {
     live().display.unwrap_or_else(default_display)
 }
+
+/// Who draws the letters the chosen font has not. One Han character has a shape of its own in
+/// Chinese, in Japanese and in Korean, and the system goes by its own language, not by the
+/// window's: a Chinese window on a Russian Windows would be written partly in Japanese shapes.
+/// The names are Windows' and the Mac's; one that is not installed is passed over.
+pub fn font_rest() -> Option<FontFallbacks> {
+    let code = crate::i18n::lang().as_str();
+    let [windows, mac] = match code.split('-').next()? {
+        "zh" if ["Hant", "TW", "HK", "MO"].iter().any(|t| code.contains(t)) => ["Microsoft JhengHei UI", "PingFang TC"],
+        "zh" => ["Microsoft YaHei UI", "PingFang SC"],
+        "ja" => ["Yu Gothic UI", "Hiragino Sans"],
+        "ko" => ["Malgun Gothic", "Apple SD Gothic Neo"],
+        _ => return None,
+    };
+    let name = if cfg!(target_os = "macos") { mac } else { windows };
+    Some(FontFallbacks::from_fonts(vec![name.to_owned()]))
+}
+
+/// A font for text that is measured or drawn by hand, with the same letters as in the window.
+pub fn font_of(family: &'static str) -> gpui_kit::Font {
+    gpui_kit::Font { fallbacks: font_rest(), ..gpui_kit::font(family) }
+}
+
+/// The text font on what stands by itself: a window, a tooltip, a row being dragged. What is
+/// inside takes it from there.
+pub trait TextFont: gpui_kit::Styled {
+    fn text_font(self) -> Self {
+        self.font_family(font_text()).font_rest()
+    }
+
+    fn font_rest(mut self) -> Self {
+        self.text_style().font_fallbacks = font_rest();
+        self
+    }
+}
+
+impl<T: gpui_kit::Styled> TextFont for T {}
 
 /// Tabular figures: live numbers keep their width while they change. Set it on the element that
 /// holds numbers (a figure, a table, a status bar), never on the whole window: Inter's tabular set
