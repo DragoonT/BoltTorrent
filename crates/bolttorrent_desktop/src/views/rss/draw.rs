@@ -4,18 +4,17 @@ use std::rc::Rc;
 
 use gpui_kit::{
     AnyElement, Context, Div, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Window, div,
-    prelude::FluentBuilder as _, px,
+    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 
-use super::{Field, RssView, Tab, fx_tab};
+use super::{Field, RssView, Tab, fx_tab, rules::starts_at};
 use crate::{
     api::Kind,
-    app::FindTorrent,
+    app::{CloseTop, FindTorrent},
     i18n::L,
-    theme::{self, Palette, glyph},
+    theme::{self, Palette},
     views::{
-        dialogs::{Btn, DIALOG_EDGE, Frame, Size, btn, dialog, dialog_top, tinted},
+        dialogs::{DIALOG_EDGE, Frame, dialog, dialog_top, tinted},
         have::Have,
         popup,
     },
@@ -28,6 +27,7 @@ impl Render for RssView {
         self.ensure_inputs(window, cx);
         if !open && self.shown {
             self.shown = false;
+            self.from_search = false;
             self.era += 1;
             self.confirm = None;
             self.add_open = false;
@@ -46,19 +46,32 @@ impl Render for RssView {
             self.greet = true;
             self.rev = rev;
             self.load(cx);
-            // Unsaved rule edits survive closing the window; only a clean list is read again.
-            if !self.dirty() {
-                self.load_rules(cx);
-            }
+            // A rule being written survives closing the window: it is apart from the list.
+            self.load_rules(cx);
         } else if open && rev != self.rev {
             self.rev = rev;
             self.load(cx);
+            // What the engine's rules took meanwhile is in them.
+            self.load_rules(cx);
+        }
+        if self.like_first && self.feeds.is_some() && self.rules.is_some() {
+            self.like_first = false;
+            self.like_first_item(cx);
+        }
+        // «Качать новые серии» of a search result.
+        if open && self.feeds.is_some() && self.rules.is_some() && self.model.read(cx).rss_like.is_some() {
+            let from = self.model.update(cx, |m, _| m.rss_like.take());
+            if let Some(f) = from {
+                self.greet = false;
+                self.from_search = true;
+                self.more_like_title(&f.title, f.feeds, f.had, f.search, cx);
+            }
         }
         self.have.follow(self.model.read(cx));
         self.fill_boxes(open, window, cx);
 
         let p = tinted(&theme::colors(cx), Kind::Intake);
-        let footer = (self.tab == Tab::Rules).then(|| self.rules_footer(&p, cx));
+        let footer = self.draft.is_some().then(|| self.page_footer(&p, cx));
         // The window's height less the dialog's header, footer and its room around it: the card
         // is as high with a footer as without one.
         let room = window.viewport_size().height.as_f32() - dialog_top() - DIALOG_EDGE;
@@ -72,11 +85,12 @@ impl Render for RssView {
         }
         let lines = self.menu_lines(cx);
         let menu = popup::layer(self.popup.as_ref(), lines, |v: &mut Self| &mut v.popup, &p, window, cx);
+        let head = if self.draft.is_some() { self.page_head(&p, cx) } else { self.tabs(&p, cx) };
         let body = div()
             .h(px(body_h))
             .flex()
             .flex_col()
-            .child(self.tabs(&p, cx))
+            .child(head)
             .child(main)
             .children(menu);
         let card = dialog(
@@ -101,6 +115,13 @@ impl Render for RssView {
         div()
             .absolute()
             .inset_0()
+            // Esc leaves the page of a rule, not the window; an open list goes before it.
+            .capture_action(cx.listener(|this, _: &CloseTop, _, cx| {
+                if this.draft.is_some() && this.menus.open.is_none() && this.popup.is_none() {
+                    cx.stop_propagation();
+                    this.leave_draft(cx);
+                }
+            }))
             .on_action(cx.listener(|this, _: &FindTorrent, window, cx| {
                 if this.tab == Tab::Items
                     && let Some(i) = &this.inputs
@@ -120,7 +141,9 @@ impl RssView {
     /// The boxes follow the chosen rule and what was asked of them; then whatever asked for the
     /// focus gets it.
     fn fill_boxes(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let rule = self.rule().cloned();
+        let draft = self.draft.as_ref().filter(|_| self.filled != self.page);
+        let rule = draft.map(|d| d.rule.clone());
+        let name = draft.and_then(|d| d.like.as_ref()).map(|l| l.name.clone());
         if let Some(i) = &self.inputs {
             if self.clear_add {
                 self.clear_add = false;
@@ -138,12 +161,13 @@ impl RssView {
                 self.clear_folder_box = false;
                 i.new_folder.update(cx, |s, cx| s.set_value("", window, cx));
             }
-            if self.editing != self.rule_id {
-                if let Some(r) = &rule {
+            if let Some(r) = &rule {
+                {
                     let days = match r.ignore_days {
                         0 => String::new(),
                         n => n.to_string(),
                     };
+                    let (s, e) = starts_at(&r.episode_filter).unwrap_or((1, 1));
                     for (s, v) in [
                         (&i.name, r.name.clone()),
                         (&i.must, r.must_contain.clone()),
@@ -151,11 +175,15 @@ impl RssView {
                         (&i.episodes, r.episode_filter.clone()),
                         (&i.days, days),
                         (&i.tags, r.tags.join(", ")),
+                        (&i.season, s.to_string()),
+                        (&i.first, e.to_string()),
+                        (&i.like, name.unwrap_or_default()),
                     ] {
                         s.update(cx, |s, cx| s.set_value(v, window, cx));
                     }
                 }
-                self.editing = rule.map(|r| r.id);
+                // From here on the boxes speak for this rule.
+                self.filled = self.page;
             }
             if let Some(f) = self.focus_next.take().filter(|_| open) {
                 let h = match f {
@@ -164,6 +192,7 @@ impl RssView {
                     Field::Must => i.must.clone(),
                     Field::Not => i.not.clone(),
                     Field::Episodes => i.episodes.clone(),
+                    Field::Like => i.like.clone(),
                     Field::Rename => i.rename.clone(),
                     Field::NewFolder => i.new_folder.clone(),
                 };
@@ -183,13 +212,9 @@ impl RssView {
         }
         if std::mem::take(&mut self.focus_dialog) && open {
             // The articles take the keys: the arrows walk them as soon as the window is open.
-            let rows = self.tab == Tab::Items && !self.order.rows.is_empty();
+            let rows = self.tab == Tab::Items && self.draft.is_none() && !self.order.rows.is_empty();
             let h = if rows { self.walk.focus.clone() } else { self.focus.handle.clone() };
             window.defer(cx, move |window, cx| window.focus(&h, cx));
-        }
-        if self.show_test {
-            self.show_test = false;
-            self.ed_scroll.scroll_to_bottom();
         }
     }
 
@@ -221,6 +246,9 @@ impl RssView {
 
     fn page(&mut self, window: &mut Window, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let inner = (window.viewport_size().width.as_f32() - 2. * DIALOG_EDGE).min(1060.) - 2. * 24.;
+        if self.draft.is_some() {
+            return self.rule_page(inner, window, p, cx);
+        }
         match self.tab {
             Tab::Rules => div()
                 .flex_1()
@@ -247,19 +275,5 @@ impl RssView {
                     .into_any_element()
             }
         }
-    }
-
-    /// The rules' page: the note that they are not saved yet, and the button.
-    fn rules_footer(&self, p: &Palette, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let dirty = self.dirty();
-        let note = div().flex_1().min_w_0().when(dirty, |d| {
-            d.text_size(theme::fs(12.)).text_color(p.amber).child(L(
-                "Rule changes aren't saved yet",
-                "Изменения правил ещё не сохранены",
-            ))
-        });
-        let save = btn("rss-save", Btn::Primary, Size::Md, Some(glyph::SAVE), L("Save rules", "Сохранить правила"), !dirty, p)
-            .when(dirty, |b| b.on_click(cx.listener(|this, _, _, cx| this.save_rules(cx))));
-        vec![note.into_any_element(), save.into_any_element()]
     }
 }

@@ -225,6 +225,8 @@ pub struct SearchView {
     /// The torrents of the list, to tell what is there already.
     have: Have,
     order: Order,
+    /// The names of what the RSS feeds have, and the feeds: their next episodes can be had.
+    fed: HashMap<String, Vec<String>>,
     /// The words in the box are chosen whole: the next letter starts a new query.
     select_query: bool,
     /// The tab strip: a new or picked tab is scrolled into sight (`reveal_tab`).
@@ -303,6 +305,7 @@ impl SearchView {
             menu: Menu::History,
             have: Have::default(),
             order: Order::default(),
+            fed: HashMap::new(),
             select_query: false,
             tabs_scroll: ScrollHandle::new(),
             reveal_tab: false,
@@ -868,6 +871,7 @@ impl SearchView {
         let b = self.model.read(cx).backend();
         let (ix_call, pl_call) = (b.indexers(), b.search_plugins(false));
         let session_call = (!self.session_loaded).then(|| b.search_session());
+        self.read_fed(cx);
         let task = self.model.update(cx, |m, cx| {
             m.act(
                 L(
@@ -939,6 +943,7 @@ impl SearchView {
 
 mod bar;
 mod draw;
+mod follow;
 mod table;
 
 #[cfg(test)]

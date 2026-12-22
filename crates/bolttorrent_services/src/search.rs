@@ -29,6 +29,23 @@ pub struct Indexer {
     pub enabled: bool,
 }
 
+impl Indexer {
+    /// The address of a search for `query`, as `ask_one` asks it: its answer is a feed, so new
+    /// releases can be followed by it.
+    pub fn search_feed(&self, query: &str) -> Option<String> {
+        let mut url = url::Url::parse(self.url.trim()).ok()?;
+        {
+            let mut q = url.query_pairs_mut();
+            q.append_pair("t", "search");
+            if !self.api_key.is_empty() {
+                q.append_pair("apikey", &self.api_key);
+            }
+            q.append_pair("q", query);
+        }
+        Some(url.into())
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Hit {
     pub title: String,
@@ -324,6 +341,23 @@ mod tests {
             found.errors.iter().all(|e| !e.error.contains("k1")),
             "no API key in errors"
         );
+    }
+
+    #[test]
+    fn a_search_is_the_address_of_a_feed() {
+        let ix = |url: &str, key: &str| Indexer {
+            name: "Jackett".into(),
+            url: url.into(),
+            api_key: key.into(),
+            enabled: true,
+        };
+        let all = ix("http://127.0.0.1:9117/api/v2.0/indexers/all/results/torznab/", "k 1");
+        assert_eq!(
+            all.search_feed("Open Movie").as_deref(),
+            Some("http://127.0.0.1:9117/api/v2.0/indexers/all/results/torznab/?t=search&apikey=k+1&q=Open+Movie")
+        );
+        assert_eq!(ix("http://p/1/api?x=1", "").search_feed("Ё").as_deref(), Some("http://p/1/api?x=1&t=search&q=%D0%81"));
+        assert_eq!(ix("nonsense", "").search_feed("a"), None);
     }
 
     #[test]

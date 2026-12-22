@@ -447,7 +447,7 @@ pub fn parse(title: &str) -> Release {
     };
     marks.sort_by_key(|m| (order(m.1.kind), m.0));
     let marks = marks.into_iter().map(|m| m.1).chain(version_words).collect();
-    let counted = SmartFilter::new(&default_smart_filters()).is_ok_and(|f| f.episode(whole).is_some())
+    let counted = memory(whole).is_some()
         && matches!(kind, Kind::Episodes { .. } | Kind::Date);
     let filtered = match kind {
         Kind::Episodes { season, first, .. } => matches_episode_filter(&format!("{season}x{first};"), whole),
@@ -464,6 +464,11 @@ pub fn parse(title: &str) -> Release {
         counted,
         filtered,
     }
+}
+
+/// The episode or the day of a title as a rule's memory keeps it ("1x2", "2026.12.11").
+pub fn memory(title: &str) -> Option<String> {
+    SmartFilter::new(&default_smart_filters()).ok()?.episode(title)
 }
 
 impl Release {

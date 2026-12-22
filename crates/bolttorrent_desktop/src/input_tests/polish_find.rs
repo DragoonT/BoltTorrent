@@ -271,3 +271,134 @@ fn a_copied_feed_address_is_in_the_box(cx: &mut TestAppContext) {
         assert!(w.drawn("rss-add-open") && w.read(|m| m.rss_open));
     }
 }
+
+/// The demo's rules as its engine has them.
+fn kept(w: &mut Win) -> Vec<crate::api::RssRule> {
+    let b = w.read(|m| m.backend());
+    futures::executor::block_on(b.rss_rules()).unwrap()
+}
+
+/// Opens «Качать такие же» for the first item whose title holds `words`.
+fn like(w: &mut Win, words: &str) {
+    w.keys("ctrl-f");
+    w.type_text(words);
+    w.frames(2);
+    right(w, "rss-it-0");
+    w.click_at("rss-m-like");
+    w.frames(2);
+    // What fits is asked for a moment after.
+    w.cx.executor().advance_clock(std::time::Duration::from_millis(400));
+    w.frames(3);
+}
+
+/// One press makes the rule: the series, from this episode on, in this size, from this feed; what
+/// it takes now is shown, and the rule downloads each episode once.
+#[gpui_kit::test]
+fn more_like_this_makes_a_rule_by_one_press(cx: &mut TestAppContext) {
+    let mut w = feeds(cx);
+    let before = kept(&mut w).len();
+    like(&mut w, "paper s02e06");
+    assert!(w.drawn("rl-chip-0") && w.drawn("rr-fit-0"), "the parts, and what fits");
+    assert!(!w.drawn("rl-known"), "no rule takes it yet");
+    assert_eq!(kept(&mut w).len(), before, "nothing is kept before the press");
+    w.click_at("rr-save");
+    w.frames(3);
+    let rules = kept(&mut w);
+    let r = rules.last().unwrap();
+    assert_eq!(rules.len(), before + 1);
+    assert_eq!((r.name.as_str(), r.episode_filter.as_str()), ("Paper Boats", "2x6-;"));
+    assert_eq!(r.must_contain, "Paper?Boats?S??E 1080p");
+    assert!(r.enabled && r.smart_filter && r.feeds == ["f3"]);
+    assert!(w.drawn("rss-it-0"), "the items are back");
+    // The same item now says which rule takes it.
+    like(&mut w, "paper s02e06");
+    assert!(w.drawn("rl-known"));
+}
+
+/// A chip switched off lets the other quality in; «Отмена» keeps nothing and can be undone.
+#[gpui_kit::test]
+fn the_parts_of_a_title_are_switched(cx: &mut TestAppContext) {
+    let mut w = feeds(cx);
+    let before = kept(&mut w).len();
+    like(&mut w, "paper s02e05 720p");
+    assert!(w.drawn("rr-fit-0") && !w.drawn("rr-fit-1"), "720p alone");
+    w.click_at("rl-chip-0");
+    w.cx.executor().advance_clock(std::time::Duration::from_millis(400));
+    w.frames(3);
+    assert!(w.drawn("rr-fit-1"), "any size: the next episode fits too");
+    w.keys("escape");
+    w.frames(2);
+    assert!(w.read(|m| m.rss_open), "Esc leaves the page, not the window");
+    assert!(w.drawn("rss-it-0") && !w.drawn("rl-chip-0"));
+    assert_eq!(kept(&mut w).len(), before);
+    assert!(w.read(|m| m.toasts.iter().any(|t| t.action.is_some())), "«Вернуть»");
+}
+
+/// The rules' list: the switch acts at once, a rule opens as a page, one without words from every
+/// feed is not kept, a removed one comes back in its place.
+#[gpui_kit::test]
+fn rules_are_switched_written_and_removed(cx: &mut TestAppContext) {
+    let mut w = feeds(cx);
+    w.click_at("rss-tab-rules");
+    w.frames(2);
+    w.click_at("rr-on-0");
+    w.frames(2);
+    assert!(!kept(&mut w)[0].enabled && !w.drawn("rr-save"), "only switched, not opened");
+    w.click_at("rr-item-1");
+    w.frames(3);
+    assert!(w.drawn("rr-from"), "«Начиная с» is read from 1x1-;");
+    w.keys("escape");
+    w.frames(2);
+    // A new one: a name alone is not enough while it reads every feed.
+    w.click_at("rr-add");
+    w.frames(2);
+    w.type_text("Everything");
+    w.click_at("rr-save");
+    w.frames(2);
+    assert_eq!(kept(&mut w).len(), 2, "it would download everything from every feed");
+    assert!(w.drawn("rr-save"), "the page stays with the reason");
+    w.keys("escape");
+    w.frames(2);
+    let first = kept(&mut w)[0].clone();
+    right(&mut w, "rr-item-0");
+    w.click_at("rr-m-del");
+    w.frames(3);
+    assert_eq!(kept(&mut w).len(), 1);
+    let back = w.read(|m| m.toasts.iter().rev().find_map(|t| t.action.clone())).expect("«Вернуть»");
+    w.update_model(|m, cx| (back.run)(m, cx));
+    w.frames(3);
+    let rules = kept(&mut w);
+    assert_eq!((rules.len(), rules[0].id.as_str()), (2, first.id.as_str()));
+}
+
+/// From a search result: by the feed that has the series, or by the search itself, whose feed is
+/// made only when the rule is kept.
+#[gpui_kit::test]
+fn a_search_result_is_followed(cx: &mut TestAppContext) {
+    let mut w = searched(cx, "s01e04 lighthouse", "sx-r-0");
+    let b = w.read(|m| m.backend());
+    let feeds = |b: &std::sync::Arc<dyn crate::api::Backend>| futures::executor::block_on(b.rss_feeds()).unwrap();
+    let before = feeds(&b).len();
+    right(&mut w, "sx-r-0");
+    w.click_at("sx-m-follow");
+    w.frames(4);
+    w.cx.executor().advance_clock(std::time::Duration::from_millis(400));
+    w.frames(3);
+    assert!(w.read(|m| m.rss_open && !m.search_open));
+    assert!(w.drawn("rr-fit-0"), "what the search found stands for its feed");
+    // Left: nothing was made, and the results are back.
+    w.keys("escape");
+    w.frames(3);
+    assert!(w.read(|m| m.search_open && !m.rss_open));
+    assert_eq!(feeds(&b).len(), before);
+    right(&mut w, "sx-r-0");
+    w.click_at("sx-m-follow");
+    w.frames(4);
+    w.click_at("rr-save");
+    w.tick_until("the rule is kept", |w| kept(w).len() == 3);
+    let all = feeds(&b);
+    let made = all.iter().find(|f| f.url.contains("q=The+Lighthouse")).expect("the search is a feed");
+    assert_eq!(kept(&mut w)[2].feeds, [made.id.clone()]);
+    w.frames(3);
+    assert!(w.read(|m| m.search_open), "one stays in the results");
+}

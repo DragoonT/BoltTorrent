@@ -385,6 +385,26 @@ pub struct ToastAction {
     pub run: ToastRun,
 }
 
+/// «Качать новые серии» pressed on a search result: RSS opens on the page that makes the rule.
+#[derive(Clone, Debug, Default)]
+pub struct LikeFrom {
+    pub title: String,
+    /// It is in the list, or was downloaded.
+    pub had: bool,
+    /// The feeds that have releases of the same name.
+    pub feeds: Vec<String>,
+    /// None of them has: the search itself becomes a feed.
+    pub search: Option<NewFeed>,
+}
+
+/// A search of an indexer as a feed that is not added yet, with what it finds now.
+#[derive(Clone, Debug)]
+pub struct NewFeed {
+    pub url: String,
+    pub name: String,
+    pub items: Vec<crate::api::RssItem>,
+}
+
 /// The dialog of the settings file (`dialogs::settings_file`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SettingsFile {
@@ -550,6 +570,8 @@ pub struct AppModel {
     pub rss_rev: u64,
     /// `--rss rules|test`: what the RSS window opens on, taken by it once.
     pub rss_start: Option<String>,
+    /// A search result whose next episodes are wanted; taken by the RSS window once.
+    pub rss_like: Option<LikeFrom>,
     /// `--stats-hover`: where Statistics is pointed at when it first shows.
     pub stats_hover: Option<String>,
     /// `--folder-name`: what the add dialog's «Имя папки» says once its torrent is known, taken
@@ -765,6 +787,7 @@ impl AppModel {
             log_lines: Vec::new(),
             rss_rev: 0,
             rss_start: None,
+            rss_like: None,
             stats_hover: None,
             gate_folder_name: None,
             gate_folder: None,

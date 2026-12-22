@@ -51,8 +51,8 @@ impl SearchView {
         const W_FROM: f32 = 150.;
         // Too little left for the names (960 px, larger text): from where and when go under the
         // name instead of having columns of their own.
-        let narrow = body_w - (w_size + w_seed + w_date + w_take + 30. + W_FROM) < 300.;
-        let w_act = if narrow { w_take } else { w_take + 30. };
+        let narrow = body_w - (w_size + w_seed + w_date + w_take + 60. + W_FROM) < 280.;
+        let w_act = if narrow { w_take } else { w_take + 60. };
         let now = unix_now();
         let head = self.head(w_size, w_seed, W_FROM, w_date, w_act, narrow, p, cx);
 
@@ -146,6 +146,12 @@ impl SearchView {
                 ibtn(("sx-page", i), glyph::OPEN, 28., L("Open its page", "Открыть страницу раздачи"), false, p)
                     .on_click(move |_, _, cx| open_web(&url, cx))
             });
+            let follow = (lit && !narrow && self.follows(&r).is_some()).then(|| {
+                let said = L("Download new episodes by themselves", "Качать новые серии самим");
+                ibtn(("sx-follow", i), glyph::RSS, 28., said, false, p)
+                    .debug_selector(move || format!("sx-follow-{i}"))
+                    .on_click(cx.listener(move |this, _, _, cx| this.follow(k, cx)))
+            });
             let row = offers::row(("sx-r", i), on, p)
                 .debug_selector(move || format!("sx-r-{i}"))
                 .on_hover(cx.listener(move |this, over: &bool, _, cx| {
@@ -215,6 +221,7 @@ impl SearchView {
                         .justify_end()
                         .gap(px(2.))
                         .children(page)
+                        .children(follow)
                         .child(take),
                 );
             drawn.push((k, row.into_any_element()));
@@ -310,7 +317,7 @@ impl SearchView {
     }
 
     /// The torrent of the list that is this result.
-    fn here(&self, r: &SearchResult, cx: &Context<Self>) -> Option<Torrent> {
+    pub(super) fn here(&self, r: &SearchResult, cx: &Context<Self>) -> Option<Torrent> {
         self.have.find(offer(r), self.model.read(cx)).cloned()
     }
 
@@ -444,6 +451,11 @@ impl SearchView {
                 })
                 .keys("Ctrl+Enter"),
             ));
+        }
+        if self.follows(&r).is_some() {
+            out.push(Some(popup::item("sx-m-follow", glyph::RSS, L("Download new episodes\u{2026}", "Качать новые серии\u{2026}"), move |this: &mut Self, _, cx| {
+                this.follow(k, cx)
+            })));
         }
         out.push(None);
         if let Some(url) = r.info_url.clone().filter(|u| is_web(u)) {

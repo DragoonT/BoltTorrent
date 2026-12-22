@@ -1,25 +1,22 @@
 //! RSS (components/Rss.tsx): feeds, their items and the rules that add matching items to
-//! Intake. Feeds and items are read again when `AppModel::rss_rev` changes; unsaved rule edits
-//! survive closing the window.
+//! Intake. Feeds, items and rules are read again when `AppModel::rss_rev` changes; a rule being
+//! written survives closing the window.
 //!
 //! The parts it shares with Search (`.fx-*`, `.empty`, `.btn-tint`) are here too.
 
-use std::{
-    collections::HashMap,
-    rc::Rc,
-    time::UNIX_EPOCH,
-};
+use std::{rc::Rc, time::UNIX_EPOCH};
 
 use chrono::{Datelike as _, Timelike as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
     AnyElement, AppContext as _, AsyncApp, ClipboardItem, Context, Div, Entity, FontWeight,
-    InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
+    InteractiveElement as _, IntoElement, ParentElement as _, ScrollHandle,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
     Subscription, WeakEntity, Window, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
-    api::{Call, Category, ContentLayout, FeedOp, Kind, RssFeed, RssItem, RssRule, Source},
+    api::{Call, FeedOp, Kind, RssFeed, RssItem, RssOptions, RssRule, Source},
     format::local,
     i18n::{L, Lang, lang},
     model::{AppModel, Gate, ToastAction, ToastTone},
@@ -313,6 +310,7 @@ fn fx_tab(id: &'static str, label: &str, n: usize, on: bool, p: &Palette) -> Sta
     let hover = p.text_2;
     div()
         .id(id)
+        .debug_selector(move || id.into())
         .flex()
         .items_center()
         .gap(px(6.))
@@ -419,22 +417,6 @@ pub fn episode_error(f: &str) -> Option<String> {
     })
 }
 
-/// The second line of a rule in the list: what it looks for, and why it takes nothing.
-fn rule_line(r: &RssRule) -> String {
-    let mut parts = Vec::new();
-    if !r.enabled {
-        parts.push(L("off", "выключено"));
-    }
-    if r.has_no_feeds() {
-        parts.push(L("no feeds chosen", "ленты не выбраны"));
-    }
-    parts.push(match r.must_contain.trim() {
-        "" => L("every item", "все записи"),
-        w => w,
-    });
-    parts.join(" \u{b7} ")
-}
-
 /// Why a rule with chosen feeds takes nothing: none is chosen, or none of them is in the list.
 fn feeds_note(r: &RssRule, feeds: &[RssFeed]) -> Option<&'static str> {
     if r.has_no_feeds() {
@@ -470,22 +452,6 @@ pub fn clone_rule(r: &RssRule, taken: &[RssRule]) -> RssRule {
         take_state: true,
         ..r.clone()
     }
-}
-
-/// Imported rules laid over the list: one of the same name is replaced (keeping its id), the
-/// others are added at the end.
-pub fn merge_imported(list: &mut Vec<RssRule>, imported: Vec<RssRule>) -> usize {
-    let n = imported.len();
-    for mut r in imported {
-        match list.iter_mut().find(|x| x.name == r.name) {
-            Some(old) => {
-                r.id = old.id.clone();
-                *old = r;
-            }
-            None => list.push(r),
-        }
-    }
-    n
 }
 
 fn bad_address() -> &'static str {
@@ -533,54 +499,6 @@ fn new_rule(feed: Option<&str>) -> RssRule {
     }
 }
 
-/// What a rule's fields say is wrong (the red lines under them).
-#[derive(Clone, Default, Debug, PartialEq)]
-pub struct RuleErr {
-    pub name: Option<String>,
-    pub must: Option<String>,
-    pub not: Option<String>,
-    pub episodes: Option<String>,
-}
-
-impl RuleErr {
-    fn any(&self) -> bool {
-        self.name.is_some() || self.must.is_some() || self.not.is_some() || self.episodes.is_some()
-    }
-}
-
-/// The errors of every rule, by id (`saveRules`).
-///
-/// A rule that is off may keep an expression that cannot be read here (it came from
-/// qBittorrent): its box says so, and it does not hold up the other rules.
-pub fn validate(rules: &[RssRule]) -> HashMap<String, RuleErr> {
-    let mut out = HashMap::new();
-    for r in rules {
-        let e = RuleErr {
-            name: r.name.trim().is_empty().then(|| {
-                L(
-                    "Name the rule, for example \u{201c}Fedora releases\u{201d}.",
-                    "Назовите правило, например «Выпуски Fedora».",
-                )
-                .to_owned()
-            }),
-            must: expr_error(&r.must_contain, r.use_regex).filter(|_| r.enabled),
-            not: expr_error(&r.must_not_contain, r.use_regex).filter(|_| r.enabled),
-            episodes: episode_error(&r.episode_filter).filter(|_| r.enabled),
-        };
-        if e.any() {
-            out.insert(r.id.clone(), e);
-        }
-    }
-    out
-}
-
-/// An expression or an episode filter of the rule cannot be read here.
-fn unreadable(r: &RssRule) -> bool {
-    expr_error(&r.must_contain, r.use_regex).is_some()
-        || expr_error(&r.must_not_contain, r.use_regex).is_some()
-        || episode_error(&r.episode_filter).is_some()
-}
-
 /// The refresh intervals of the footer, in minutes; the current one is always among them.
 pub fn intervals(mins: u32) -> Vec<u32> {
     let mut every = vec![5, 15, 30, 60, 120, 360, 1440];
@@ -606,6 +524,7 @@ enum Field {
     Must,
     Not,
     Episodes,
+    Like,
     Rename,
     NewFolder,
 }
@@ -628,6 +547,10 @@ enum Menu {
     Folder(String),
     /// The folders a feed can go to.
     MoveFeed(String),
+    /// A rule, by its id.
+    Rule(String),
+    /// qBittorrent's rule files.
+    Rules,
 }
 
 /// The articles shown, by their places in `items`, and the key of each: worked out again when the
@@ -702,6 +625,11 @@ struct Inputs {
     must: Entity<InputState>,
     not: Entity<InputState>,
     episodes: Entity<InputState>,
+    /// The season and the episode a rule starts from.
+    season: Entity<InputState>,
+    first: Entity<InputState>,
+    /// The name in «Качать такие же».
+    like: Entity<InputState>,
     days: Entity<InputState>,
     tags: Entity<InputState>,
     rename: Entity<InputState>,
@@ -722,24 +650,26 @@ pub struct RssView {
     feeds: Option<Vec<RssFeed>>,
     items: Vec<RssItem>,
     rules: Option<Vec<RssRule>>,
-    /// The rules as the engine has them: different from `rules` means unsaved edits.
-    saved: Vec<RssRule>,
     /// The feed whose items are shown; None: all.
     feed: Option<String>,
     tab: Tab,
-    rule_id: Option<String>,
-    /// The rule whose words are in the editor's boxes.
-    editing: Option<String>,
+    /// The rule being written, or read closely: a page of its own over both others.
+    draft: Option<Draft>,
+    /// Counts the pages opened: the boxes are filled anew for each.
+    page: u64,
+    filled: u64,
     /// A refresh under way: Some(None) for all feeds.
     refreshing: Option<Option<String>>,
     /// The feed whose removal is being confirmed.
     confirm: Option<String>,
-    /// The last test: the rule as tested and the ids it took.
-    test: Option<(RssRule, Vec<String>)>,
-    testing: bool,
-    /// The test answer just came: the editor scrolls to it.
-    show_test: bool,
-    rule_err: HashMap<String, RuleErr>,
+    /// What the draft takes now: the rule as it was asked about, and the ids.
+    matches: Option<(RssRule, Vec<String>)>,
+    /// Counts the changes of the draft: only the answer to the last one is taken.
+    asked: u64,
+    /// Rules read from qBittorrent's file, until it is said how they are added.
+    imported: Option<Vec<RssRule>>,
+    /// The settings that stop every rule.
+    options: Option<RssOptions>,
     failed: bool,
     add_err: Option<String>,
     adding: bool,
@@ -787,6 +717,10 @@ pub struct RssView {
     items_rev: u64,
     /// The window has just opened: once the feeds are read, the articles get the keys.
     greet: bool,
+    /// `--rss more`.
+    like_first: bool,
+    /// The page was opened from a search result: leaving it leads back there.
+    from_search: bool,
 }
 
 /// How long «Вернуть» is offered after a folder is removed.
@@ -843,8 +777,6 @@ fn follow_feeds(rules: &mut [RssRule], old: &[RssFeed], new: &[RssFeed]) {
     }
 }
 
-mod rule_editor;
-
 impl RssView {
     pub fn new(model: Entity<AppModel>, cx: &mut Context<Self>) -> Self {
         cx.observe(&model, |_, _, cx| cx.notify()).detach();
@@ -872,17 +804,17 @@ impl RssView {
             feeds: None,
             items: Vec::new(),
             rules: None,
-            saved: Vec::new(),
             feed: None,
             tab: Tab::Items,
-            rule_id: None,
-            editing: None,
+            draft: None,
+            page: 0,
+            filled: 0,
             refreshing: None,
             confirm: None,
-            test: None,
-            testing: false,
-            show_test: false,
-            rule_err: HashMap::new(),
+            matches: None,
+            asked: 0,
+            imported: None,
+            options: None,
             failed: false,
             add_err: None,
             adding: false,
@@ -913,6 +845,8 @@ impl RssView {
             order: Order::default(),
             items_rev: 0,
             greet: false,
+            like_first: false,
+            from_search: false,
         }
     }
 
@@ -982,6 +916,17 @@ impl RssView {
         let must = cx.new(|cx| InputState::new(window, cx).placeholder("fedora workstation"));
         let not = cx.new(|cx| InputState::new(window, cx).placeholder("beta|rc"));
         let episodes = cx.new(|cx| InputState::new(window, cx).placeholder("1x2;8-15;5;30-;"));
+        let number = |window: &mut Window, cx: &mut Context<Self>| {
+            cx.new(|cx| {
+                InputState::new(window, cx)
+                    .validate(|s, _| s.len() <= 4 && s.chars().all(|c| c.is_ascii_digit()))
+            })
+        };
+        let season = number(window, cx);
+        let first = number(window, cx);
+        let like = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(L("Part of the name", "Часть названия"))
+        });
         // Whole days only: a letter typed or pasted here is refused instead of reading as 0.
         let days = cx.new(|cx| {
             InputState::new(window, cx)
@@ -1063,6 +1008,21 @@ impl RssView {
                 }
                 _ => {}
             }),
+            cx.subscribe(&season, |this, _, ev: &InputEvent, cx| {
+                if let InputEvent::Change = ev {
+                    this.start_typed(cx);
+                }
+            }),
+            cx.subscribe(&first, |this, _, ev: &InputEvent, cx| {
+                if let InputEvent::Change = ev {
+                    this.start_typed(cx);
+                }
+            }),
+            cx.subscribe(&like, |this, _, ev: &InputEvent, cx| {
+                if let InputEvent::Change = ev {
+                    this.like_changed(cx);
+                }
+            }),
             cx.subscribe(&filter, |_, _, ev: &InputEvent, cx| {
                 if let InputEvent::Change = ev {
                     cx.notify();
@@ -1106,6 +1066,9 @@ impl RssView {
             must,
             not,
             episodes,
+            season,
+            first,
+            like,
             days,
             tags,
             rename,
@@ -1141,15 +1104,6 @@ impl RssView {
         });
     }
 
-    fn dirty(&self) -> bool {
-        self.rules.as_ref().is_some_and(|r| *r != self.saved)
-    }
-
-    fn rule(&self) -> Option<&RssRule> {
-        let id = self.rule_id.as_deref()?;
-        self.rules.as_ref()?.iter().find(|r| r.id == id)
-    }
-
     // ---- reading ------------------------------------------------------------------------
 
     fn load(&mut self, cx: &mut Context<Self>) {
@@ -1174,9 +1128,12 @@ impl RssView {
                         }
                         let old = this.feeds.replace(feeds).unwrap_or_default();
                         let new = this.feeds.as_deref().unwrap_or_default();
-                        follow_feeds(&mut this.saved, &old, new);
                         if let Some(rules) = &mut this.rules {
                             follow_feeds(rules, &old, new);
+                        }
+                        if let Some(d) = &mut this.draft {
+                            follow_feeds(std::slice::from_mut(&mut d.rule), &old, new);
+                            follow_feeds(d.base.as_mut_slice(), &old, new);
                         }
                         this.items = items;
                         this.items_rev += 1;
@@ -1188,47 +1145,16 @@ impl RssView {
         );
     }
 
-    fn load_rules(&mut self, cx: &mut Context<Self>) {
-        let start = self.model.update(cx, |m, _| m.rss_start.take());
-        let call = self.model.read(cx).backend().rss_rules();
-        let era = self.era;
-        self.run(
-            L("Couldn't read the rules", "Не удалось прочитать правила"),
-            call,
-            cx,
-            move |this, r, cx| {
-                let Some(r) = r else { return };
-                if this.era != era {
-                    return;
-                }
-                this.saved = r.clone();
-                this.rule_err.clear();
-                this.rule_id = match this.rule_id.take() {
-                    Some(cur) if r.iter().any(|x| x.id == cur) => Some(cur),
-                    _ => r.first().map(|x| x.id.clone()),
-                };
-                this.editing = None;
-                let first = r.first().cloned();
-                this.rules = Some(r);
-                // The demo opens on the rules (`--rss rules`), or tests the first (`--rss test`).
-                if matches!(start.as_deref(), Some("rules" | "test")) {
-                    this.tab = Tab::Rules;
-                }
-                if start.as_deref() == Some("test")
-                    && let Some(first) = first
-                {
-                    this.run_test(first, cx);
-                }
-            },
-        );
-    }
-
     // ---- feeds --------------------------------------------------------------------------
 
     fn close(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         if self.menus.close() || self.popup.take().is_some() {
             cx.notify();
             return;
+        }
+        // A page nothing was changed on is not worth coming back to.
+        if self.draft.as_ref().is_some_and(|d| !d.changed()) {
+            self.draft = None;
         }
         self.confirm = None;
         self.model.update(cx, |m, cx| m.open_rss(false, cx));
@@ -1644,141 +1570,6 @@ impl RssView {
 
     // ---- rules: clone, episodes, qBittorrent's file ----------------------------------------
 
-    fn clone_current(&mut self, cx: &mut Context<Self>) {
-        let Some(r) = self.rule().cloned() else {
-            return;
-        };
-        let Some(rules) = self.rules.as_mut() else {
-            return;
-        };
-        let copy = clone_rule(&r, rules);
-        self.rule_id = Some(copy.id.clone());
-        rules.push(copy);
-        self.focus_next = Some(Field::Name);
-        cx.notify();
-    }
-
-    fn clear_episodes(&mut self, cx: &mut Context<Self>) {
-        self.edit_rule(cx, |r| {
-            let changed = !r.previously_matched.is_empty() || r.last_match.is_some();
-            r.previously_matched.clear();
-            r.last_match = None;
-            r.take_state = true;
-            changed
-        });
-    }
-
-    /// Saves the rules shown (with unsaved edits) as qBittorrent's `download_rules.json`.
-    fn export_rules(&mut self, cx: &mut Context<Self>) {
-        let Some(rules) = self.rules.clone() else {
-            return;
-        };
-        let dir = crate::views::dialogs::downloads_dir();
-        let rx = cx.prompt_for_new_path(&dir, Some("download_rules.json"));
-        let model = self.model.clone();
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let what = L("Couldn't export the rules", "Не удалось сохранить правила");
-            let to = match rx.await {
-                Ok(Ok(Some(path))) => path,
-                Ok(Err(e)) => {
-                    model.update(cx, |m, cx| m.failed(what, &e, cx));
-                    return;
-                }
-                _ => return,
-            };
-            let task = model.update(cx, |m, cx| {
-                let call = m.backend().rss_rules_to_qb(rules);
-                m.act(what, call, cx)
-            });
-            let Some(text) = task.await else { return };
-            match std::fs::write(&to, text) {
-                Ok(()) => {
-                    let _ = this.update(cx, |this, cx| {
-                        let shown = to.display().to_string();
-                        this.toast(
-                            l2(
-                                format!("Rules saved for qBittorrent: {shown}"),
-                                format!("Правила сохранены для qBittorrent: {shown}"),
-                            ),
-                            cx,
-                        );
-                    });
-                }
-                Err(e) => {
-                    let e = anyhow::Error::from(e);
-                    model.update(cx, |m, cx| m.failed(what, &e, cx));
-                }
-            }
-        })
-        .detach();
-    }
-
-    /// Reads a qBittorrent rules file into the list as unsaved changes.
-    fn import_rules(&mut self, cx: &mut Context<Self>) {
-        let rx = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: None,
-        });
-        let model = self.model.clone();
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let what = L("Couldn't import the rules", "Не удалось загрузить правила");
-            let path = match rx.await {
-                Ok(Ok(Some(paths))) => match paths.into_iter().next() {
-                    Some(p) => p,
-                    None => return,
-                },
-                Ok(Err(e)) => {
-                    model.update(cx, |m, cx| m.failed(what, &e, cx));
-                    return;
-                }
-                _ => return,
-            };
-            let text = match std::fs::read_to_string(&path) {
-                Ok(t) => t,
-                Err(e) => {
-                    let e = anyhow::Error::from(e);
-                    model.update(cx, |m, cx| m.failed(what, &e, cx));
-                    return;
-                }
-            };
-            let task = model.update(cx, |m, cx| {
-                let call = m.backend().rss_rules_from_qb(text);
-                m.act(what, call, cx)
-            });
-            let Some(rules) = task.await else { return };
-            let _ = this.update(cx, |this, cx| {
-                let list = this.rules.get_or_insert_with(Vec::new);
-                let off = rules.iter().filter(|r| unreadable(r)).count();
-                let n = merge_imported(list, rules);
-                this.tab = Tab::Rules;
-                if this.rule_id.is_none() {
-                    this.rule_id = list.first().map(|r| r.id.clone());
-                }
-                this.editing = None;
-                this.toast(
-                    l2(
-                        format!("{n} rules read; save them to keep them"),
-                        format!("Прочитано правил: {n}; сохраните, чтобы они остались"),
-                    ),
-                    cx,
-                );
-                if off > 0 {
-                    this.toast(
-                        l2(
-                            format!("Switched off, as their expressions don't work here: {off}"),
-                            format!("Выключено, потому что выражения здесь не работают: {off}"),
-                        ),
-                        cx,
-                    );
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
     fn set_interval(&mut self, mins: u32, cx: &mut Context<Self>) {
         self.model.update(cx, |m, cx| {
             m.save_app_settings(
@@ -1794,181 +1585,19 @@ impl RssView {
 
     // ---- rules --------------------------------------------------------------------------
 
-    /// Changes the open rule; `f` says whether anything changed (the boxes echo their own
-    /// value when a rule is chosen). A change clears that rule's errors.
-    fn edit_rule(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut RssRule) -> bool) {
-        let Some(id) = self.rule_id.clone() else {
-            return;
-        };
-        if self.editing.as_deref() != Some(id.as_str()) {
-            return;
-        }
-        let Some(r) = self
-            .rules
-            .as_mut()
-            .and_then(|rs| rs.iter_mut().find(|r| r.id == id))
-        else {
-            return;
-        };
-        if f(r) {
-            if let Some(e) = self.rule_err.get_mut(&id) {
-                *e = RuleErr::default();
-            }
-            cx.notify();
-        }
-    }
-
-    fn add_rule(&mut self, cx: &mut Context<Self>) {
-        let r = new_rule(self.feed.as_deref());
-        self.rule_id = Some(r.id.clone());
-        self.rules.get_or_insert_with(Vec::new).push(r);
-        self.tab = Tab::Rules;
-        self.focus_next = Some(Field::Name);
-        cx.notify();
-    }
-
-    fn delete_rule(&mut self, cx: &mut Context<Self>) {
-        let (Some(rules), Some(id)) = (self.rules.as_mut(), self.rule_id.clone()) else {
-            return;
-        };
-        let Some(i) = rules.iter().position(|r| r.id == id) else {
-            return;
-        };
-        rules.remove(i);
-        self.rule_id = rules
-            .get(i.min(rules.len().saturating_sub(1)))
-            .map(|r| r.id.clone());
-        cx.notify();
-    }
-
-    fn run_test(&mut self, rule: RssRule, cx: &mut Context<Self>) {
-        self.testing = true;
-        let call = self.model.read(cx).backend().rss_test_rule(rule.clone());
-        self.run(
-            L("Couldn't test the rule", "Не удалось проверить правило"),
-            call,
-            cx,
-            move |this, ids, _| {
-                this.testing = false;
-                if let Some(ids) = ids {
-                    this.test = Some((rule, ids));
-                    this.show_test = true;
-                }
-            },
-        );
-        cx.notify();
-    }
-
-    fn save_rules(&mut self, cx: &mut Context<Self>) {
-        let Some(rules) = self.rules.clone() else {
-            return;
-        };
-        let errs = validate(&rules);
-        let bad = rules.iter().find(|r| errs.contains_key(&r.id)).cloned();
-        self.rule_err = errs;
-        if let Some(bad) = bad {
-            let e = &self.rule_err[&bad.id];
-            self.focus_next = Some(if e.name.is_some() {
-                Field::Name
-            } else if e.must.is_some() {
-                Field::Must
-            } else if e.not.is_some() {
-                Field::Not
-            } else {
-                Field::Episodes
-            });
-            self.tab = Tab::Rules;
-            self.rule_id = Some(bad.id);
-            cx.notify();
-            return;
-        }
-        let next: Vec<RssRule> = rules
-            .into_iter()
-            .map(|r| RssRule {
-                name: r.name.trim().to_owned(),
-                ..r
-            })
-            .collect();
-        let call = self.model.read(cx).backend().rss_set_rules(next.clone());
-        self.run(
-            L("Couldn't save the rules", "Не удалось сохранить правила"),
-            call,
-            cx,
-            move |this, ok, cx| {
-                if ok.is_none() {
-                    return;
-                }
-                // the engine took the episodes it was given; later saves keep its own
-                let next: Vec<RssRule> = next
-                    .into_iter()
-                    .map(|r| RssRule {
-                        take_state: false,
-                        ..r
-                    })
-                    .collect();
-                this.rules = Some(next.clone());
-                this.saved = next;
-                this.toast(L("Rules saved", "Правила сохранены").to_owned(), cx);
-            },
-        );
-        cx.notify();
-    }
-
-    fn pick_folder(&mut self, cx: &mut Context<Self>) {
-        let rx = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: None,
-        });
-        let model = self.model.clone();
-        cx.spawn(
-            async move |this: WeakEntity<Self>, cx: &mut AsyncApp| match rx.await {
-                Ok(Ok(Some(paths))) => {
-                    if let Some(path) = paths.into_iter().next() {
-                        let path = path.to_string_lossy().into_owned();
-                        let _ = this.update(cx, |this, cx| {
-                            this.edit_rule(cx, move |r| {
-                                r.folder = Some(path);
-                                true
-                            })
-                        });
-                    }
-                }
-                Ok(Err(e)) => {
-                    model.update(cx, |m, cx| {
-                        m.failed(
-                            L(
-                                "Couldn't open the folder picker",
-                                "Не удалось открыть выбор папки",
-                            ),
-                            &e,
-                            cx,
-                        )
-                    });
-                }
-                _ => {}
-            },
-        )
-        .detach();
-    }
 }
 
 mod draw;
 mod feeds;
 mod items;
+mod matches;
+mod more_like;
+mod rule_editor;
+mod rules;
+
+use rules::Draft;
 
 // ---- small parts ----------------------------------------------------------------------------
-
-fn feed_name(text: &str, off: bool, p: &Palette) -> Div {
-    div()
-        .truncate()
-        .text_size(theme::fs(13.))
-        .line_height(theme::fs(18.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(if off { p.text_3 } else { p.text })
-        .child(text.to_owned())
-}
 
 /// `.rr-ed .field`: a 12 px label over a control, 10 px below the one before.
 fn ed_field(label: &str, control: impl IntoElement, p: &Palette) -> Div {
@@ -1982,16 +1611,6 @@ fn ed_field(label: &str, control: impl IntoElement, p: &Palette) -> Div {
         .text_color(p.text_2)
         .child(div().text_size(theme::fs(12.)).child(label.to_owned()))
         .child(control)
-}
-
-/// `.cs.rr-h`: the quiet line under a box.
-fn small_hint(text: &str, p: &Palette) -> Div {
-    div()
-        .mt(px(4.))
-        .text_size(theme::fs(12.))
-        .line_height(theme::fs(17.))
-        .text_color(p.text_3)
-        .child(text.to_owned())
 }
 
 /// A button of `.seg.seg-sm`.
@@ -2051,35 +1670,13 @@ mod tests {
     }
 
     #[test]
-    fn saving_needs_names_and_valid_patterns() {
-        let _g = crate::i18n::TEST_LOCK.lock();
-        crate::i18n::set_lang(Lang::En);
-        let ok = rule("Fedora", "fedora", "beta");
-        let nameless = rule("  ", "x", "");
-        let broken = rule("Bad", "/(/", "/[/");
-        let errs = validate(&[ok.clone(), nameless.clone(), broken.clone()]);
-        assert!(!errs.contains_key(&ok.id));
-        assert!(errs[&nameless.id].name.is_some());
-        assert!(errs[&broken.id].must.is_some() && errs[&broken.id].not.is_some());
-        // switched off, it keeps its expression and lets the others be saved
-        let off = RssRule {
-            enabled: false,
-            ..broken
-        };
-        assert!(validate(&[ok, off.clone()]).is_empty());
-        assert!(unreadable(&off));
-    }
-
-    #[test]
     fn a_rule_without_feeds_says_so() {
         let _g = crate::i18n::TEST_LOCK.lock();
         crate::i18n::set_lang(Lang::En);
         let feeds = [feed("a", "")];
         let mut r = rule("R", "", "");
-        assert_eq!(rule_line(&r), "every item");
         r.feeds = vec![bolttorrent_services::NO_FEEDS.into()];
         r.enabled = false;
-        assert_eq!(rule_line(&r), "off \u{b7} no feeds chosen \u{b7} every item");
         assert!(feeds_note(&r, &feeds).unwrap().contains("takes nothing"));
         r.feeds = vec!["gone".into()];
         assert!(feeds_note(&r, &feeds).unwrap().contains("available"));
@@ -2230,7 +1827,7 @@ mod tests {
     }
 
     #[test]
-    fn clone_import_and_episode_checks() {
+    fn clone_and_episode_checks() {
         let _g = crate::i18n::TEST_LOCK.lock();
         crate::i18n::set_lang(Lang::En);
         let mut a = rule("Show", "show", "");
@@ -2243,23 +1840,11 @@ mod tests {
         let again = clone_rule(&a, &[a.clone(), copy.clone()]);
         assert_eq!(again.name, "Show (copy) 2");
 
-        let mut list = vec![a.clone()];
-        let mut imported = rule("Show", "other", "");
-        imported.id = "new".into();
-        let n = merge_imported(&mut list, vec![imported, rule("New", "x", "")]);
-        assert_eq!(n, 2);
-        assert_eq!(list.len(), 2);
-        assert_eq!(list[0].id, a.id, "a rule of the same name keeps its id");
-        assert_eq!(list[0].must_contain, "other");
-
         assert!(episode_error("1x2;8-15;").is_none());
         assert!(episode_error("").is_none());
         assert!(episode_error("1x2").is_some());
         assert!(expr_error("(", true).is_some());
         assert!(expr_error("(", false).is_none(), "a plain word");
-        let mut bad = rule("Bad", "x", "");
-        bad.episode_filter = "s1e2".into();
-        assert!(validate(&[bad.clone()])[&bad.id].episodes.is_some());
     }
 
     #[test]
@@ -2731,6 +2316,6 @@ pub(crate) mod ui {
         assert_eq!(r.must_contain, "show 1080p");
         assert_eq!(r.ignore_days, 3);
         assert_eq!(value(&days, cx), "3", "a letter is refused, not read as 0");
-        assert!(rss.read_with(cx, |r, _| r.dirty()));
+        assert!(rss.read_with(cx, |r, _| r.draft.as_ref().is_some_and(|d| d.changed())));
     }
 }

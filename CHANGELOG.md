@@ -18,6 +18,11 @@ items into the signed update file. -->
   Archive steps back.
 - Search says what you already have. Such a result reads “In the list” or “Downloading · 42 %”, and pressing it shows
   the torrent.
+- “Download more like this”: press it on an episode in RSS and new ones will download by themselves. The title is
+  taken apart for you: the series, which episode to start from, the quality. What fits now is shown beside it, and
+  there is no mask to write.
+- “Download new episodes” on a search result does the same: from a feed that has the series, or from the search itself
+  when Jackett or Prowlarr found it.
 
 ### Easier
 
@@ -32,10 +37,13 @@ items into the signed update file. -->
 - The RSS window is for reading: feeds take one line each with the number of new items, and what you can do with a
   feed is in its menu. Items look and work as in Search, with a filter by name.
 - A feed that moved or got a new key no longer has to be added again: “Change the address…” keeps its items and rules.
+- RSS rules read as words: each says what it takes and when it last did, and has a switch. A rule opens on a page of
+  its own, where you see what fits while you write and how many downloads saving will start.
 
 ### Fixed
 
 - Searching for the same words again no longer opens a second equal tab.
+- A rule with no words can no longer be saved by accident for every feed: it would have downloaded everything.
 
 ## 2.6.0
 

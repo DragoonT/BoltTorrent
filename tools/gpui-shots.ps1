@@ -215,6 +215,8 @@ $views = [ordered]@{
     "search"         = "mode=intake&open=search&q=amd64"
     "rss-rules"      = "mode=intake&open=rss&rss=rules"
     "rss-test"       = "mode=intake&open=rss&rss=test"
+    "rss-more"       = "mode=intake&open=rss&rss=more"
+    "rss-more-light" = "mode=intake&open=rss&rss=more&theme=light"
     "search-noidx"   = "mode=intake&open=search&indexers=none"
     # Search plugins (qBittorrent's format): the dialog, and search in both looks.
     "search-plugins" = "mode=intake&open=plugins"
@@ -403,6 +405,7 @@ $views = [ordered]@{
     # -Width 960 -Height 640 (the feed list and the form then scroll together).
     "rss-large"            = "mode=intake&open=rss&appearance={'text_size':125}"
     "rss-rules-large"      = "mode=intake&open=rss&rss=rules&appearance={'text_size':125}"
+    "rss-more-large"       = "mode=intake&open=rss&rss=more&appearance={'text_size':125}"
     "rss-test-large"       = "mode=intake&open=rss&rss=test&appearance={'text_size':125}"
     "search-large"         = "mode=intake&open=search&q=amd64&appearance={'text_size':125}"
     "search-plugins-large" = "look=classic&mode=intake&open=plugins&theme=light&appearance={'text_size':125}"

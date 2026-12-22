@@ -3230,6 +3230,11 @@ impl State {
             ("Open Movie S01E03 1080p WEB", 1.2, 8, false),
             ("Open Movie S01E03 1080p x265", 0.6, 7, false),
             ("Open Movie S01E04 1080p WEB", 1.3, 1, false),
+            // A series no rule takes yet, in two qualities, with whose voices it has.
+            ("Paper Boats S02E04 1080p WEB-DL LostFilm", 1.6, 170, true),
+            ("Paper Boats S02E05 720p WEB-DL LostFilm", 0.8, 31, false),
+            ("Paper Boats S02E05 1080p WEB-DL LostFilm", 1.7, 29, false),
+            ("Paper Boats S02E06 1080p WEB-DL LostFilm", 1.6, 2, false),
         ];
         let mut list = Vec::new();
         for (i, (title, size, h)) in distros.into_iter().enumerate() {
@@ -3362,6 +3367,10 @@ impl State {
             ("Big Buck Bunny 60fps 4K", 0.87, 311, 9),
             ("Sintel 4K", 4.4, 208, 6),
             ("Blender Open Movies collection", 64.0, 57, 14),
+            // One the demo's feeds have, and one they have not.
+            ("Paper Boats S02E06 1080p WEB-DL LostFilm", 1.6, 84, 3),
+            ("The Lighthouse S01E03 1080p WEB", 1.9, 61, 4),
+            ("The Lighthouse S01E04 1080p WEB", 1.9, 240, 12),
         ];
         let mut results: Vec<SearchResult> = Vec::new();
         let matching = all

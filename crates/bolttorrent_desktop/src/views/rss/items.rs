@@ -30,7 +30,7 @@ use crate::{
 /// A row of two lines, until one was drawn.
 const ROW: f32 = 50.;
 
-fn offer(x: &RssItem) -> Offer<'_> {
+pub(super) fn offer(x: &RssItem) -> Offer<'_> {
     Offer { link: &x.link, hash: x.info_hash.as_deref(), title: &x.title, size: x.size }
 }
 
@@ -50,9 +50,7 @@ impl RssView {
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.failed = false;
                     this.load(cx);
-                    if !this.dirty() {
-                        this.load_rules(cx);
-                    }
+                    this.load_rules(cx);
                     cx.notify();
                 }));
             let said = empty_state(
@@ -193,11 +191,14 @@ impl RssView {
                 None => L("not checked yet", "ещё не проверялась").to_owned(),
             });
         }
+        // In a narrow window the last of them is enough, and the button is its icon.
+        let short = main_w < 640. * text_scale();
+        if short {
+            facts.drain(..facts.len() - 1);
+        }
         let unread = self.order.unread;
         let boxed = self.inputs.as_ref().map(|i| i.filter.clone());
         let focused = boxed.as_ref().is_some_and(|b| b.focus_handle(cx).contains_focused(window, cx));
-        // In a narrow window the button is its icon.
-        let short = main_w < 640. * text_scale();
         let read = (unread > 0).then(|| {
             let label = L("Mark all as read", "Отметить всё прочитанным");
             match short {
@@ -323,8 +324,8 @@ impl RssView {
         let take_w = offers::take_width() + 8.;
         // Too little left for the titles (960 px, larger text): the date goes under the title, and
         // the page is opened from the menu.
-        let narrow = main_w - size_w - date_w - take_w - 30. < 280.;
-        let act_w = if narrow { take_w } else { take_w + 30. };
+        let narrow = main_w - size_w - date_w - take_w - 60. < 260.;
+        let act_w = if narrow { take_w } else { take_w + 60. };
         let head = thead(p)
             .child(th(L("Name", "Название"), None, false).pl(px(14.)))
             .child(th(L("Size", "Размер"), Some(size_w), true))
@@ -412,6 +413,13 @@ impl RssView {
                 ibtn(("rss-open", i), glyph::OPEN, 28., L("Open its page", "Открыть страницу раздачи"), false, p)
                     .on_click(cx.listener(move |this, _, _, cx| this.open_page(id.clone(), url.clone(), cx)))
             });
+            let like = (lit && !narrow).then(|| {
+                let id = x.id.clone();
+                let said = L("Download more like this: new episodes, new releases", "Качать такие же: новые серии, новые выпуски");
+                ibtn(("rss-like", i), glyph::RSS, 28., said, false, p)
+                    .debug_selector(move || format!("rss-like-{i}"))
+                    .on_click(cx.listener(move |this, _, _, cx| this.more_like(&id, cx)))
+            });
             let row = offers::row(("rss-it", i), on, p)
                 .debug_selector(move || format!("rss-it-{i}"))
                 .on_hover(cx.listener(move |this, over: &bool, _, cx| {
@@ -468,6 +476,7 @@ impl RssView {
                         .justify_end()
                         .gap(px(2.))
                         .children(page)
+                        .children(like)
                         .child(take),
                 );
             drawn.push((k, row.into_any_element()));
@@ -508,7 +517,7 @@ impl RssView {
         self.items.get(self.order.rows[i]).cloned()
     }
 
-    fn here(&self, x: &RssItem, cx: &Context<Self>) -> Option<Torrent> {
+    pub(super) fn here(&self, x: &RssItem, cx: &Context<Self>) -> Option<Torrent> {
         self.have.find(offer(x), self.model.read(cx)).cloned()
     }
 
@@ -584,6 +593,8 @@ impl RssView {
             Menu::Feed(id) => self.feed_menu(&id),
             Menu::Folder(path) => self.folder_menu(&path),
             Menu::MoveFeed(id) => self.move_menu(&id),
+            Menu::Rule(id) => self.rule_menu(&id),
+            Menu::Rules => self.rules_menu(),
         }
     }
 
@@ -621,6 +632,10 @@ impl RssView {
                 .keys("Ctrl+Enter"),
             ));
         }
+        let i = id.clone();
+        out.push(Some(popup::item("rss-m-like", glyph::RSS, L("Download more like this\u{2026}", "Качать такие же\u{2026}"), move |t: &mut Self, _, cx| {
+            t.more_like(&i, cx)
+        })));
         for (n, l) in other_links(&x).enumerate() {
             let name = match l.to_ascii_lowercase().starts_with("magnet:") {
                 true => L("the magnet link in its text", "magnet-ссылку из текста").to_owned(),
