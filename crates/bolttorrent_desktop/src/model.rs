@@ -530,6 +530,8 @@ pub struct AppModel {
     events_rev: Option<u64>,
     pub daily: Vec<DayTotal>,
     pub daily_archive: bolttorrent_core::DailyArchive,
+    /// What each torrent gave in the last days and by the month.
+    pub given: Arc<crate::api::GivenBy>,
     pub app: Option<AppSettings>,
     confirmed_app: Option<AppSettings>,
     app_in_flight: bool,
@@ -751,6 +753,7 @@ impl AppModel {
             events_rev: None,
             daily: Vec::new(),
             daily_archive: Default::default(),
+            given: Default::default(),
             app: None,
             confirmed_app: None,
             app_in_flight: false,
@@ -1675,6 +1678,7 @@ impl AppModel {
     fn set_daily(&mut self, daily: DailyHistory, cx: &mut Context<Self>) {
         self.daily = daily.days;
         self.daily_archive = daily.archive;
+        self.given = Arc::new(daily.given);
         cx.notify();
     }
 
