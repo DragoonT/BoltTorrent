@@ -862,27 +862,36 @@ def bolt(t):
         spark(t, 226, 408, 104, 38, parent=hit, dur=44)
 
 
-@trophy("new_year", fit=(0.97, (256, 256)))
+@trophy("new_year", fit=(0.97, (256, 490)), acts=True)
 def globe(t):
-    """A snow globe is turned upside down and back: all the snow runs into the dome, then storms round the
-    tree till there is no tree to be seen, and as it clears the lights come on one after another."""
+    """A snow globe comes from far away, head over heels, and lands with a rock; the storm inside it lies down and the
+    lights of the tree come on from the lowest up to the star. Then it snows, softly."""
     c, R, mid = (256, 220), 170, (256, 262)
-    tip = keyed((0, 0), (13, -15, "go"), (37, 194), (47, 173), (57, 183, "go"), (79, -14), (91, 7), (104, -3), (117, 1), (128, 0), (END, 0))
-    # It is picked up for the turn, and drawn a little smaller, or its foot would leave the picture.
-    held = (lambda f: during(f, 8, 92, 18))
-    small = (lambda f: 1 - 0.115 * held(f))
-    hand = (lambda f: (6 * math.sin(f * 0.16) * held(f), -9 * held(f) + 7 * settle(f, 93, 1, 13, 0.16) * (f > 92) * calm(f)))
-    gone = (lambda f: during(f, 28, 108, 14))                                            # the snow is off the ground
-    storm = keyed((0, 0), (61, 0), (82, 1), (106, 1), (140, 0), (END, 0))
-    shadow_of(t, 486, 150, height=lambda f: -110 * held(f))
-    root = pose(t, "globe", pivot=mid, d=hand, r=tip, k=small, step=1)
+    land = 36
+    tip = come(t, (0, -214), (6, -204, "in"), (land - 4, 2, "lin"), (land + 1, 13, "out"), (land + 10, -9), (land + 21, 5), (land + 31, -2.4), (land + 42, 0), (END, 0))
+    size = come(t, (0, 0.0, "lin"), (6, 0.10, "lin"), (20, 0.60, "lin"), (land, 1), (END, 1))
+    down = come(t, (0, -60), (20, -34), (land - 9, -26, "in"), (land, 0), (END, 0))
+    aside = come(t, (0, 96), (land, 0), (END, 0))
+    stands = (lambda f: smooth((f - land + 4) / 5)) if t.enters else (lambda f: 1.0)
+    # On the ground it rocks over the edge of its foot.
+    root = pose(t, "globe", pivot=mid, d=(lambda f: (aside(f) + 150 * sin(tip(f)) * stands(f), down(f) - 150 * abs(sin(tip(f))) * stands(f))), r=tip, k=size,
+                step=beats(t, (0, land + 44, 2), rest=60)) if t.enters else None
+    yaw = add(come(t, (0, -26), (land - 2, -26), (land + 28, 14), (land + 54, -5), (land + 76, 0), (END, 0)), t.live(sway(14)))
+    turn_ = Glide([0, 34, 40, 46, 52, 58, 64, 71, 80, 90, 101, 112, 126, 141, 157, END], yaw, 112) if t.enters else beats(t)
+    shadow_of(t, 484, 158, height=(lambda f: -190 * (1 - smooth((f - 10) / (land - 10)))) if t.enters else None)
 
     def ball_at(f):
         """Where the middle of the ball is: what lies on the glass is light and does not turn with it."""
-        a, k, h = math.radians(tip(f)), small(f), hand(f)
+        a, k = math.radians(tip(f)), size(f)
+        h = (aside(f) + 150 * sin(tip(f)) * stands(f), down(f) - 150 * abs(sin(tip(f))) * stands(f))
         x, y = c[0] - mid[0], c[1] - mid[1]
         return mid[0] + h[0] + k * (x * math.cos(a) - y * math.sin(a)) - c[0], mid[1] + h[1] + k * (x * math.sin(a) + y * math.cos(a)) - c[1]
-    light = t.null("light on the glass", pivot=c, d=B(ball_at, 1), s=B(lambda f: (100 * small(f),) * 2, 2))
+    light = t.null("light on the glass", pivot=c, d=B(ball_at, beats(t, (0, land + 44, 2), rest=60)), s=B(lambda f: (100 * size(f),) * 2, beats(t, (0, land + 44, 2), rest=60))) if t.enters else None
+
+    # ---- how the storm goes: it is over at 104
+    storm = come(t, (0, 1), (land + 22, 1), (land + 62, 0), (END, 0))
+    lain = come(t, (0, 0.0), (land + 14, 0.0), (land + 62, 1), (END, 1))            # the snow on the ground and on the tree
+    whirl = come(t, (0, 0, "lin"), (land, 480, "lin"), (land + 30, 830, "out"), (land + 72, 1010), (END, 1010))
 
     ball = ell(*c, R)
     back = t.layer("glass back", light)
@@ -890,162 +899,201 @@ def globe(t):
     back.fill(ball, rad((230, 170), 240, (0, "#4a78c9"), (0.5, "#27488f"), (1, "#152a5e")))
     glow(back, (256, 250), 150, "#ffe08a", 0.3)
 
+    ax = Turned(yaw, foot=482, step=turn_)
     sc = t.layer("scene", root)
     sc.clip(ell(*c, R - 4))
-    # Bare ground, and the snow on it, which comes and goes.
-    for cx, cy, rx, ry in ((140, 380, 130, 62), (370, 384, 140, 66), (256, 400, 220, 66)):
-        sc.fill(ell(cx, cy, rx, ry), lin((cx, cy - ry), (cx, cy + ry * 0.4), "#7f9be0", "#5a76c4", "#465fa9"))
-    cover = sc.group(pivot=(256, 400), d=B(lambda f: (0, 84 * gone(f)), 3))
-    for cx, cy, rx, ry, col in ((140, 372, 130, 66, "#b9cdf0"), (370, 376, 140, 70, "#cbdcf6"), (256, 392, 220, 70, "#ffffff")):
-        cover.fill(ell(cx, cy, rx, ry), lin((cx, cy - ry), (cx, cy + ry * 0.4), "#ffffff", col, tone(col, -0.1)))
-    cabin = sc.group(pivot=(151, 312), r=-5)
-    body(cabin, rrect(110, 255, 88, 63, 9), enamel("#a86249"), w=7, edge=3)
-    roof = poly((99, 261), (153, 213), (209, 261), closed=False)
-    cabin.stroke(roof, "#51447d", 31)
-    cabin.stroke(roof, "#8f7ac0", 19)
-    cabin.stroke(roof, "#fffaff", 19, o=B(lambda f: 100 * (1 - gone(f)), 4))
-    cabin.stroke(roof.move(0, 6), "#b3e8ff", 6, o=B(lambda f: 100 * (1 - gone(f)), 4))
-    for x in (132, 164):
-        glow(cabin, (x, 286), 42, "#ffc831", 0.8)
-        cabin.fill(rrect(x - 9, 273, 18, 24, 4), "#fff9b8")
-    drift = sc.group(pivot=(164, 340), d=B(lambda f: (0, 80 * gone(f)), 3))
-    drift.fill(ell(164, 330, 76, 22), "#edfaff")
 
-    # The snow in the storm: puffs that whirl round the tree. They come out of the dome and sink to the ground.
-    whirl_ = [0.0]
-    for f in range(1, END + 1):
-        whirl_.append(whirl_[-1] + 0.052 + 0.052 * during(f, 62, 128, 24))
-    whirl = (lambda f: lerp(whirl_[int(f)], whirl_[min(int(f) + 1, END)], f - int(f)))
+    def drifts(g, cols, spots):
+        for (x, y, z, rx, ry), col in zip(spots, cols):
+            h = g.group(d=B(lambda f, x=x, y=y, z=z: (round(ax.xyz(f, x, y, z)[0] - ax.xyz(END, x, y, z)[0] if not t.enters else ax.xyz(f, x, y, z)[0] - 256 - x, 1), 0), turn_))
+            h.fill(ell(256 + x, y, rx, ry), lin((256 + x, y - ry), (256 + x, y + ry * 0.4), "#ffffff", col, tone(col, -0.1 if col != "#ffffff" else -0.03)))
+    # Bare ground, and the snow on it.
+    if t.enters:
+        drifts(sc, ("#5a76c4", "#5a76c4", "#5a76c4"), ((-116, 380, -70, 130, 62), (114, 384, -70, 140, 66), (0, 400, 0, 220, 66)))
+    cover = sc.group(pivot=(256, 400), d=B(lambda f: (0, 84 * (1 - lain(f))), beats(t, (land + 10, land + 64, 6), rest=60)))
+    drifts(cover, ("#b9cdf0", "#cbdcf6"), ((-116, 372, -70, 130, 66), (114, 376, -70, 140, 70)))
+
+    # ---- the cabin: a box with a gable, and two slabs of snow for its roof
+    place = (-90, 299, -34)
+
+    def cab(f):
+        x, y = ax.xyz(f, place[0], place[1], place[2])
+        return View(yaw(f) - 14, PITCH, c=(x, y), k=0.98)
+    wood, fall_ = enamel("#a86249"), enamel("#dbe8ff")
+    house = [[(x, y, z_) for x, y in ((40, 32), (-40, 32), (-40, -16), (0, -50), (40, -16))] for z_ in (27, -27)]
+    a, b = house
+    house += [[a[i], a[(i + 1) % 5], b[(i + 1) % 5], b[i]] for i in range(5)]
+
+    def windows(i, g, lay):
+        if i == 0:
+            for x in (-17, 17):
+                g.paint(lay(rrect(x - 9.5, 3, 19, 25, 4)), ("#ffc831", 55, 9), ("#6e3320", 100, 3), "#fff6a8")
+    solid3(sc.group(), outward(house, (0, 0, 0)), cab, wood, w=12, edge=2, step=turn_, on=windows, gain=0.8)
+    glow(sc.group(d=B(lambda f: (cab(f).at(0, 10, 27)[0] - 160, cab(f).at(0, 10, 27)[1] - 312), turn_)), (160, 312), 60, "#ffc831", 0.55)
+    for s in (1, -1):
+        q = [(0, -66), (0, -48), (s * 56, -1), (s * 60, -15)]
+        slab_ = [[(x, y, z_) for x, y in q] for z_ in (36, -36)]
+        slab_ += [[slab_[0][i], slab_[0][(i + 1) % 4], slab_[1][(i + 1) % 4], slab_[1][i]] for i in range(4)]
+        mid_ = (s * 29, -32, 0)
+        bare = sc.group(o=B(lambda f: 100 * (1 - 0.0 * lain(f)), 60))
+        solid3(bare, outward(slab_, mid_), cab, fall_, w=11, edge=2, step=turn_, gain=0.5, level=0.72)
+    near = sc.group(pivot=(256, 400), d=B(lambda f: (0, 84 * (1 - lain(f))), beats(t, (land + 10, land + 64, 6), rest=60)))
+    drifts(near, ("#ffffff", "#ffffff"), ((0, 392, 0, 220, 66), (-108, 352, 10, 64, 20)))
+
+    # ---- the storm: streaks of snow that go round the tree, behind it and before it
     rnd = random.Random(8)
-    n = 15
-    puffs = []
-    for i in range(n):
-        y = 112 + 210 * ((i * 7) % n) / (n - 1)
-        room = math.sqrt(max(0, 150 ** 2 - (y - 220) ** 2))
-        puffs.append((y, room * rnd.uniform(0.45, 0.86), TAU * i * 0.382, rnd.uniform(44, 60), i * 0.8))
+    bands = [(118, 104, 0), (160, 138, 150), (206, 152, 40), (250, 152, 250), (296, 130, 110)]
 
-    def whirling(name, which):
-        l = t.layer(name, root, ip=56, op=146)
+    def ribbons(name, front):
+        l = t.layer(name, root, op=land + 64)
         l.clip(ell(*c, R - 4))
-        for i in which:
-            y0, rr, ph, size, late = puffs[i]
+        for i, (y, r, ph) in enumerate(bands if front else bands[1:4]):
+            def now(f, y=y, r=r, ph=ph, i=i):
+                a, long = (ph + whirl(f) * (1 + 0.08 * (i % 3))) % 360, 128
+                lo, hi = (-90, 90) if front else (90, 270)
+                for k in (-360, 0, 360):
+                    p, q = max(a + k, lo), min(a + k + long, hi)
+                    if q > p + 1:
+                        break
+                else:
+                    p = q = hi if (a + 180 - hi) % 360 < 180 else lo
+                return spline(*[(256 + r * sin(p + (q - p) * j / 3), y + r * 0.24 * cos(p + (q - p) * j / 3) - 10 * j / 3) for j in range(4)], closed=False)
+            l.stroke(Morph(once(now), [*range(0, land, 6), *range(land, land + 60, 4), END]), "#ffffff", 15 + 5 * (i % 3) if front else 13, o=B(lambda f, i=i: (72 if front else 50) * clamp(storm(f) * (1.6 - 0.12 * i)), [0, land + 20, land + 30, land + 40, land + 50, land + 62, END]))
+    if t.enters:
+        ribbons("storm behind", False)
 
-            def at(f, y0=y0, rr=rr, ph=ph, late=late):
-                a = ph + whirl(f)
-                out, down = smooth((f - 60 - late * 0.5) / 20), smooth((f - 108 - late) / 28) ** 1.4
-                x, y = 256 + rr * math.cos(a) * lerp(0.55, 1, out), lerp(lerp(76, y0, out), 338, down) + 14 * math.sin(a)
-                return x, y
-
-            def big(f, ph=ph, late=late):
-                k = smooth((f - 57 - late * 0.4) / 14) * (1 - smooth((f - 114 - late) / 20))
-                return (100 * k * (1 + 0.16 * math.sin(ph + whirl(f))), 100 * k * (0.86 + 0.14 * math.sin(ph + whirl(f))))
-            g = l.group(pivot=(0, 0), d=B(at, 3), s=B(big, 3))
-            for dx, dy, k in ((-0.62, 0.16, 0.62), (0.64, 0.2, 0.58), (0, 0, 1)):
-                r = size * k
-                g.fill(ell(size * dx, size * dy, r, r * 0.86), lin((size * dx - r * 0.2, size * dy - r * 0.8), (size * dx + r * 0.2, size * dy + r * 0.8), "#ffffff", "#eef5ff", "#b4cdf3"))
-        return l
-    whirling("storm behind", range(0, 4))
-
-    lag = (lambda f: -0.26 * (tip(f) - tip(max(f - 4, 0))))
-    tree = t.null("tree", root, pivot=(256, 344), d=(22, -22), s=(84, 100), r=B(lambda f: lag(f) + 1.2 * math.sin(TAU * f / END), 2))
+    # ---- the tree: three skirts of twigs that turn round the trunk
+    tx = 278
+    tree = t.null("tree", root, pivot=(tx, 330), r=B(add(come(t, (0, -6), (land, 9, "out"), (land + 10, -8), (land + 22, 4), (land + 36, -1), (land + 48, 0), (END, 0)), t.live(sway(1.1, 1, 0.15))), beats(t, (land - 4, land + 48, 5), rest=15)))
+    T = Turned(yaw, cx=tx, foot=330, step=turn_)
     tr = t.layer("fir", tree)
-    tr.stroke(poly((256, 318), (256, 352), closed=False), "#4a2410", 36)
-    tr.stroke(poly((256, 318), (256, 352), closed=False), "#9a5a30", 20)
+    trunk = poly((tx - 11, 300), (tx + 11, 300), (tx + 13, 336), (tx - 13, 336), r=3)
+    tr.stroke(trunk, "#4a2410", 13)
+    tr.fill(trunk, lin((tx - 12, 0), (tx + 12, 0), "#7a4322", "#b9764a", "#7a4322"))
     green = enamel("#2fa655")
-    caps = B(lambda f: 92 * (1 - gone(f)), 4)
-    for y, w, h in ((332, 108, 92), (276, 88, 84), (222, 66, 78)):
-        p = Path([(256, y - h, 244, y - h * 0.7, 268, y - h * 0.7), (256 + w, y - 4, 256 + w * 0.5, y - h * 0.26, 256 + w + 2, y + 8), (256 + w * 0.5, y + 8, 256 + w * 0.76, y + 12, 256 + w * 0.36, y - 2),
-                  (256, y + 8, 256 + w * 0.22, y + 14, 256 - w * 0.22, y + 14), (256 - w * 0.5, y + 8, 256 - w * 0.36, y - 2, 256 - w * 0.76, y + 12), (256 - w, y - 4, 256 - w - 2, y + 8, 256 - w * 0.5, y - h * 0.26)])
-        tr.stroke(p, green.dark, 15)
-        body(tr, p, green, w=6, edge=5, ang=64)
-        for dx in (-0.62, 0.05, 0.66):
-            tr.stroke(arc(256 + w * dx, y - 6 - (1 - abs(dx)) * 12, 18, 8, 200, 340, 3), "#ffffff", 8, o=caps)
-    cols = ("#ff4d5e", "#ffd23f", "#4fb6ff", "#ff8ad0", "#ffffff")
-    bulbs = ((210, 312), (256, 322), (304, 310), (228, 262), (284, 264), (244, 212), (270, 208), (180, 326), (332, 324))
-    # From the lowest on the left up to the star.
-    order = sorted(range(len(bulbs)), key=lambda i: (-round(bulbs[i][1] / 56), bulbs[i][0]))
-    for i, (x, y) in enumerate(bulbs):
-        off, on = 24 + 1.5 * order.index(i), 109 + 4.4 * order.index(i)
-        lit = keyed((0, 1), (off, 1), (off + 5, 0), (on, 0, "out"), (on + 5, 1.6), (on + 17, 1), (END, 1))
-        beat = (lambda f, i=i, lit=lit: lit(f) * (0.62 + 0.38 * math.sin(TAU * (3 * f / END + i * 0.37))) if lit(f) <= 1 else lit(f) * 0.8)
-        g = t.layer("light", tree, pivot=(x, y), s=B(lambda f, lit=lit: (100 * (0.92 + 0.08 * min(lit(f), 1) + 0.8 * max(lit(f) - 1, 0)),) * 2, 2))
-        col = cols[i % 5]
-        glow(g, (x, y), 30, col, 0.95, opacity=B(lambda f, beat=beat: 100 * clamp(beat(f)), 4))
-        g.fill(ell(x, y, 11), green.dark)
-        g.fill(ell(x, y, 8), tone(col, -0.38))
-        g.fill(ell(x, y, 8), tone(col, 0.04), o=B(lambda f, lit=lit, beat=beat: 100 * clamp(0.35 * min(lit(f), 1) + 0.65 * beat(f)), 4))
-        g.fill(ell(x - 2.4, y - 2.8, 2.6), "#ffffff", o=95)
-    lit = keyed((0, 1), (22, 1), (28, 0), (152, 0, "out"), (158, 1.5), (172, 1), (END, 1))
-    top = t.layer("star", tree, pivot=(256, 140), r=B(lambda f: 10 * math.sin(TAU * f / END) + 72 * (1 - smooth((f - 150) / 20)) * (f > 90), 2),
-                  s=B(lambda f: (100 * (0.94 + 0.06 * min(lit(f), 1) + 0.7 * max(lit(f) - 1, 0)) + 5 * math.sin(TAU * 3 * f / END) * calm(f),) * 2, 2))
-    glow(top, (256, 140), 74, "#ffe26b", 0.95, opacity=B(lambda f: 100 * clamp(lit(f)), 3))
-    s = star(256, 140, 29, 13, 5, round_out=3)
-    top.stroke(s, GOLD.dark, 13)
-    top.fill(s, lin((230, 112), (282, 168), "#d9a24a", "#b9782a", "#93581c"))
-    top.fill(s, lin((230, 112), (282, 168), *GOLD.fill[1:6]), o=B(lambda f: 100 * clamp(lit(f)), 3))
+    tiers = ((298, 94, 92), (247, 76, 82), (197, 57, 76))
+    for n, (yh, w, h) in enumerate(tiers):
+        def skirt(f, yh=yh, w=w, h=h, n=n):
+            """Its hem hangs in lobes, each at its own place round the trunk."""
+            pts, off = [], 10 * (n % 2) + yaw(f)
 
-    veil = t.layer("veil", root)
-    veil.fill(ell(*c, R - 4), rad((256, 240), 180, (0, "#f4f9ff", 0.96), (0.7, "#dbe8ff", 0.82), (1, "#b9d0f7", 0.6)), o=B(lambda f: 84 * storm(f), 3))
-    whirling("storm", range(4, n))
-    # What lies in the dome while it stands on its head.
-    heap = t.layer("snow in the dome", root, ip=26, op=80)
-    heap.clip(ell(*c, R - 4))
-    pile = heap.group(pivot=(256, 50), d=B(lambda f: (10 * math.sin((f - 40) * 0.3) * during(f, 38, 70, 8), 0), 3), s=B(lambda f: (100, 100 * keyed((0, 0), (29, 0, "out"), (43, 1.08), (50, 1), (60, 1, "in"), (74, 0), (END, 0))(f)), 2))
-    pile.fill(join(arc(256, 50, 190, 74, 0, 180, 8), poly((60, 20), (452, 20), closed=False)), lin((256, 50), (256, 126), "#ffffff", "#f2f8ff", "#bcd3f5"))
+            def hem(az):
+                k = abs(cos((az - off) * 4.5))         # 1 at the lowest of a lobe, 0 between two
+                r = w * lerp(0.93, 1.03, k)
+                return tx + r * sin(az), yh + lerp(-4, 7, k) + r * cos(az) * 0.2
+            for j in range(6, -7, -1):
+                az = 20 * j + off
+                pts.append((*hem(clamp(az, -88, 88)), *(() if j % 2 == 0 or abs(az) > 80 else (0,))))
+            return spline((tx, yh - h, 0), (tx + w * 0.44, yh - h * 0.42), *pts, (tx - w * 0.44, yh - h * 0.42))
+        m = Morph(once(skirt), turn_)
+        tr.paint(m, (green.dark, 100, 15), lin((tx - w * 0.5, yh - h), (tx + w * 0.3, yh + w * 0.2), "#1f8a48", "#2fa655", "#57cf6d", "#35ad58"), lin((tx - w, 0), (tx + w, 0), (0, "#a6f59a", 0.5), (0.35, "#a6f59a", 0), (0.65, "#0d5c3a", 0), (1, "#0d5c3a", 0.6)),
+                 lin((tx, yh - h), (tx, yh - h * 0.35), (0, "#0b4a33", 0.75), (1, "#0b4a33", 0)))
+        # Snow on the lobes.
+        for j in range(-4, 5):
+            az = 40 * j + 20 * (n % 2)
+            if not any(cos(az + yaw(f)) > 0.05 for f in range(END + 1)):
+                continue
+
+            def cap(f, az=az, yh=yh, w=w):
+                q = az + yaw(f)
+                return spline(*[(tx + w * 0.93 * sin(clamp(q + e, -88, 88)), yh - 9 - (4 if e == 0 else 0) + w * 0.93 * cos(clamp(q + e, -88, 88)) * 0.2) for e in (-13, 0, 13)], closed=False)
+            tr.stroke(Morph(once(cap), turn_), "#ffffff", 8, o=B(lambda f, az=az: 94 * lain(f) * smooth(cos(az + yaw(f)) * 5), turn_))
+    cols = ("#ff4d5e", "#ffd23f", "#4fb6ff", "#ff8ad0", "#ffffff")
+    bulbs = [(0, az) for az in (-62, -22, 18, 58)] + [(1, az) for az in (-42, 2, 44)] + [(2, az) for az in (-26, 24)]
+    for i, (n, az) in enumerate(bulbs):
+        yh, w, _ = tiers[n]
+        on = land + 58 + 4 * i
+        lit = come(t, (0, 0), (on, 0, "out"), (on + 5, 1.6), (on + 17, 1), (END, 1))
+        beat = (lambda f, i=i, lit=lit: lit(f) * (0.74 + 0.26 * math.sin(TAU * (2 * f / END + i * 0.37))) if lit(f) <= 1 else lit(f) * 0.8)
+
+        def at(f, yh=yh, w=w, az=az):
+            return T.at(f, w * 0.99, yh - 1 + (3 if abs(az) % 40 < 5 else 0), az)[:2]
+        x, y = at(END)
+        g = t.layer("light", tree, pivot=(x, y), d=B(lambda f, at=at, x=x, y=y: (at(f)[0] - x, at(f)[1] - y), turn_),
+                    s=B(lambda f, lit=lit: (100 * (0.92 + 0.08 * min(lit(f), 1) + 0.8 * max(lit(f) - 1, 0)),) * 2, beats(t, (on, on + 18, 3), rest=60)))
+        col = cols[i % 5]
+        slow = beats(t, (on, on + 18, 3), rest=12)
+        glow(g, (x, y), 28, col, 0.95, opacity=B(lambda f, beat=beat: 100 * clamp(beat(f)), slow))
+        g.fill(ell(x, y, 10.4), green.dark)
+        g.fill(ell(x, y, 7.6), tone(col, -0.38))
+        g.fill(ell(x, y, 7.6), tone(col, 0.04), o=B(lambda f, lit=lit, beat=beat: 100 * clamp(0.35 * min(lit(f), 1) + 0.65 * beat(f)), slow))
+        g.fill(ell(x - 2.4, y - 2.8, 2.5), "#ffffff", o=95)
+    on = land + 58 + 4 * len(bulbs) + 4
+    lit = come(t, (0, 0), (on, 0, "out"), (on + 6, 1.5), (on + 20, 1), (END, 1))
+    fast = beats(t, (on, on + 20, 2), rest=15)
+    sy = 112
+    top = t.layer("star", tree, pivot=(tx, sy), s=B(lambda f: (100 * (0.94 + 0.06 * min(lit(f), 1) + 0.7 * max(lit(f) - 1, 0)),) * 2, fast))
+    glow(top, (tx, sy), 74, "#ffe26b", 0.95, opacity=B(lambda f: 100 * clamp(lit(f)) * (0.88 + 0.12 * math.cos(TAU * 2 * f / END)), fast))
+    s = star(tx, sy, 30, 13.5, 5, round_out=3)
+    face = slab(top, (tx, sy), s, 13, lambda f: 1.6 * yaw(f), GOLD, w=12, n=3, step=turn_)
+    face.fill(s, lin((tx - 26, sy - 28), (tx + 26, sy + 28), "#d9a24a", "#b9782a", "#93581c"))
+    face.fill(s, lin((tx - 26, sy - 28), (tx + 26, sy + 28), *GOLD.fill[1:6]), o=B(lambda f: 100 * clamp(lit(f)), fast))
+    face.stroke(s, "#fff6c0", 2.4, o=B(lambda f: 90 * clamp(lit(f)), fast))
+
+    if t.enters:
+        veil = t.layer("veil", root, op=land + 64)
+        veil.fill(ell(*c, R - 4), rad((256, 240), 180, (0, "#f4f9ff", 0.9), (0.7, "#dbe8ff", 0.86), (1, "#b9d0f7", 0.7)), o=B(lambda f: 78 * storm(f), [0, *range(land + 20, land + 64, 6), END]))
+        ribbons("storm", True)
 
     snow = t.layer("snow", root)
     snow.clip(ell(*c, R - 6))
-    for i in range(24):
-        x0 = 100 + (i * 73) % 312
-        v = 1 if i % 3 else 2
-        y0 = (i * 97) % 360
-        r = 3.8 + (i * 7) % 4
-        hx = 256 + (x0 - 256) * 0.62
-        hy = 220 - math.sqrt(160 ** 2 - (hx - 256) ** 2) + 26 + (i * 5) % 22
-        ry, rr, ph = 104 + (i * 41) % 226, 70 + (i * 29) % 74, i * 2.4
+    for i in range(24 if not t.enters else 36):
+        x0, y0, r, z = 100 + (i * 73) % 312, (i * 97) % 360, 3.8 + (i * 7) % 4, 90 * math.sin(i * 1.9)
+        ry, rr, ph = 104 + (i * 41) % 206, 70 + (i * 29) % 74, i * 137.5
 
-        def at(f, x0=x0, v=v, y0=y0, i=i, hx=hx, hy=hy, ry=ry, rr=rr, ph=ph):
-            x, y = x0 + 14 * math.sin(TAU * (2 * f / END) + i), 40 + (y0 + 360 * v * f / END) % 360
-            down = clamp((f - 25 - i % 6) / 15) ** 1.7
-            a = ph + 1.7 * whirl(f)
-            sx, sy = 256 + rr * math.cos(a), ry + 18 * math.sin(a)
-            fly, home = smooth((f - 60 - i % 7) / 18), smooth((f - 122 - i % 9) / 26)
-            x, y = (lerp(x, hx, down), lerp(y, hy, down)) if f < 90 else (x, y)
-            x, y = lerp(lerp(x, sx, fly), x, home) if f >= 90 else lerp(x, sx, fly), lerp(lerp(y, sy, fly), y, home) if f >= 90 else lerp(y, sy, fly)
+        def at(f, x0=x0, y0=y0, i=i, z=z, ry=ry, rr=rr, ph=ph):
+            x, y = x0 + 14 * math.sin(TAU * f / END + i) + z * sin(yaw(f)), 40 + (y0 + 360 * f / END) % 360
+            if t.enters:
+                a, k = ph + whirl(f) * 1.1, smooth((f - land - 26 - i % 9) / 30)
+                x, y = lerp(256 + rr * sin(a), x, k), lerp(ry + 22 * cos(a), y, k)
             return x - 256, y - 220
 
-        def seen(f, v=v, y0=y0, i=i):
-            k = ((y0 + 360 * v * f / END) % 360) / 360
-            own = smooth((f - 24 - i % 6) / 6) * (1 - smooth((f - 132 - i % 9) / 14))
-            own *= 1 - smooth((f - 37 - i % 6) / 5) * (1 - smooth((f - 60 - i % 7) / 6)) if f < 90 else 1
-            return 100 * (own if 30 < f < 90 else lerp(clamp(min(k, 1 - k) * 14), 1, own))
-        g = snow.group(pivot=c, d=B(at, 3), o=B(seen, 3))
+        def seen(f, y0=y0, i=i):
+            k = ((y0 + 360 * f / END) % 360) / 360
+            return 100 * lerp(clamp(min(k, 1 - k) * 14), 1, 1 - smooth((f - land - 26 - i % 9) / 30) if t.enters else 0) * (1 if i < 24 else storm(f))
+        # A flake that has come down begins again at the top, and nobody sees it go.
+        again = round((360 - y0) / 360 * END) % END
+        jump = {q for q in (again - 1, again, again + 1, again - 9, again + 9) if 0 < q < END}
+        g = snow.group(pivot=c, d=B(at, sorted({*beats(t, (0, land, 9), (land, land + 66, 6), rest=30), *jump})), o=B(seen, sorted({*beats(t, rest=30), *jump})))
         g.fill(ell(*c, r), "#ffffff")
 
     gl = t.layer("glass", light)
     gl.fill(ball, rad(c, R, (0.62, "#bfe6ff", 0), (0.9, "#bfe6ff", 0.22), (1, "#e9f8ff", 0.5)))
     gl.stroke(ball, lin((120, 60), (390, 380), "#f2fbff", "#8fd0f5", "#4a90cf", "#cdeeff"), 8)
+
+    # ---- the foot: turned wood between two rims of gold
     base = t.layer("base", root)
     red = enamel("#d8263a")
+    side = [(124, 372, 0), (129, 396), (139, 424), (156, 452, 0)]
     foot_ = join(arc(256, 372, 124, 24, 180, 0, 6), spline((380, 372, 0), (396, 420), (412, 452, 0), closed=False), arc(256, 452, 156, 26, 0, 180, 8), spline((100, 452, 0), (116, 420), (132, 372, 0), closed=False))
     base.stroke(foot_, red.dark, 16)
     base.fill(foot_, lin((100, 380), (412, 400), "#a80f24", "#f0485a", "#ff8f94", "#e0303f", "#b01226", "#7f0819"))
+    reach = radius(side)
+    for az in (-76, -52, 52, 76, 100, -100):
+        r_ = reach(440)
+        g = ax.spot(base, r_, 440 - r_ * sin(PITCH), az)
+        g.fill(poly((256, 422), (270, 440), (256, 458), (242, 440), r=3), GOLD.dark)
+        g.fill(poly((256, 428), (265, 440), (256, 452), (247, 440), r=2), lin((250, 428), (262, 452), "#fff2a0", "#ffc72e", "#d97a10"))
+    # Both rims are turned: nothing on them tells how far they have gone round.
     for y, r0, r1 in ((372, 126, 128), (446, 155, 158)):
         h = join(arc(256, y, r0 + 3, 25, 0, 180, 8), arc(256, y + 17, r1 + 3, 25, 180, 0, 8))
         base.stroke(h, GOLD.dark, 12)
         base.fill(h, lin((96, y), (416, y), *round_bands(GOLD)))
         base.stroke(arc(256, y + 5, r0, 24.5, 14, 166, 8), GOLD.hi, 3.4, o=90)
-    plate = rrect(196, 412, 120, 42, 12)
-    base.stroke(plate, GOLD.dark, 14)
-    body(base, plate, GOLD, w=5, edge=4)
-    base.fill(text("01.01", FONT, 30, 255, 434, -1), GOLD.dark)
+    plate = rrect(196, 410, 120, 42, 12)
+    base.paint(ax.wrap(plate, reach), (GOLD.dark, 100, 14), lin((196, 410), (316, 452), *GOLD.fill), (GOLD.hi, 90, 4))
+    base.fill(ax.wrap(text("01.01", FONT, 30, 255, 432, -1), reach), GOLD.dark)
+
     hi = t.layer("highlights", light)
     hi.stroke(arc(*c, R - 24, R - 24, 192, 244, 5), "#ffffff", 15, o=85)
     hi.stroke(arc(*c, R - 24, R - 24, 254, 264, 3), "#ffffff", 15, o=85)
     hi.stroke(arc(*c, R - 20, R - 20, 12, 50, 4), "#ffffff", 7, o=50)
-    spark(t, 278, 118, 153, 52, parent=tree, dur=24)
-    spark(t, 148, 120, 0, 36, parent=light, dur=26)
-    spark(t, 372, 408, 100, 38, parent=root)
+    if t.enters:
+        spark(t, tx + 4, sy - 6, on + 2, 54, parent=tree, dur=28)
+        spark(t, 372, 404, land + 20, 36, parent=root)
+    else:
+        spark(t, 148, 120, 30, 36, dur=44)
+        spark(t, 372, 404, 112, 34, dur=44)
 
 
 @trophy("hidden", fit=(0.97, (256, 490)))
