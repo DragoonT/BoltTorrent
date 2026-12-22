@@ -347,6 +347,7 @@ pub fn cut_question(files: &[Longer], run: ToastRun) -> Confirm {
     };
     Confirm {
         title: title.to_owned(),
+        about: None,
         text,
         ok: L("Cut off", "Отрезать").to_owned(),
         danger: true,

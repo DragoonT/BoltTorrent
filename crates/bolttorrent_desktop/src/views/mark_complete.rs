@@ -107,6 +107,7 @@ pub(crate) fn offer(r: &CompleteReport) -> Option<Confirm> {
     if !all_longer {
         return Some(Confirm {
             title: L("Can't be marked as complete yet", "Отметить завершённой пока нельзя").to_owned(),
+            about: None,
             text: match lang() {
                 Lang::En => format!(
                     "Every chosen file must be there with its size: {what}. The files that are there can be checked by themselves, without reading the rest of the torrent."
@@ -138,6 +139,7 @@ pub(crate) fn offer(r: &CompleteReport) -> Option<Confirm> {
             L("Files are longer than the torrent says", "Файлы длиннее, чем указано в\u{a0}торренте")
         }
         .to_owned(),
+        about: None,
         text: match lang() {
             Lang::En => format!(
                 "{names}: {bytes} extra at the end. BoltTorrent reads only {these}. If all that belongs to the torrent is whole, the extra is deleted for good and the torrent is marked as complete. The other files are not read now: each piece is checked before it is first sent.",
