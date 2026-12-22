@@ -1,6 +1,6 @@
 ---
 import Sheet from '../layouts/Sheet.astro';
-import Shot from '../components/Shot.astro';
+import Window from '../app/Window.astro';
 import { awards, SECRET } from '../data/awards';
 import { ahead, apart, awardOf, bays, deeds, JUDGED, placeOf, rulers, ticks, words } from '../data/awards-cabinet';
 import '../styles/awards.css';
@@ -58,7 +58,7 @@ const away = { hidden: true };
   </div>
 </section>
 
-<section class="sheet next aw-yours" id="yours">
+<section class="sheet aw-yours" id="yours">
   <div class="cols">
     <div class="ink aw-sum">
       <div class="aw-stick">
@@ -100,10 +100,10 @@ const away = { hidden: true };
   </div>
 </section>
 
-<section class="sheet next aw-rules" id="counting">
+<section class="sheet aw-rules" id="counting">
   <div class="cols">
     <h2 class="ink">Counted from what the client did.</h2>
-    <div class="aw-shot"><Shot name="stats" sizes="(max-width: 860px) 190vw, 125vw" alt="Statistics in BoltTorrent, the Records panel: best day, best week, longest streak 24 days, most peers at once 187" /><i class="mark" style="left:.9%;top:69.5%;width:98%;height:25.5%"></i></div>
+    <div class="aw-shot"><Window view="stats" alt="Statistics in BoltTorrent, the Records panel: best day, best week, longest streak 24 days, most peers at once 187" lazy /><i class="mark" style="left:.9%;top:69.5%;width:98%;height:25.5%"></i></div>
     <p class="ink note aw-cap">Records, on the Stats page of the program. The longest streak and the most peers at once are two of the rulers above.</p>
     <dl class="facts">
       <div><dt>What counts</dt><dd>What the client uploaded, downloaded and seeded, and a few things you set up in it. A value only goes up: what a removed torrent gave away still counts.</dd></div>

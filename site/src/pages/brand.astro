@@ -5,6 +5,8 @@ import { site } from '../data/site';
 import { wordmark } from '../data/letters';
 import { assets, chalk, code, contrast, ink, lemon, paper } from '../data/brand';
 import { outline, sign } from '../draw/brand';
+import { accents } from '../data/accents';
+import Window from '../app/Window.astro';
 import '../styles/brand.css';
 
 const whole = outline(sign()), [headD, shankD] = sign().map((s) => outline([s]));
@@ -12,10 +14,10 @@ const against = (a: string, b: string) => { const c = contrast(a, b); return c >
 const size = (f: string) => { const n = statSync(`public/brand/${f}`).size; return n < 1000 ? `${n} bytes` : `${(n / 1000).toFixed(1)} KB`; };
 const own = [16, 20, 24, 32, 40, 48, 64];
 const bars = [
-  { shot: 'tablo-dark', t: 'Tablo, dark', d: 'The accent is lemon, and so is the bolt.' },
-  { shot: 'tablo-light', t: 'Tablo, light', d: 'Lemon is too pale for paper, so the bolt goes over to ink.' },
-  { shot: 'classic-light', t: 'Classic', d: 'A menu bar has room for the tile only. The tile never changes.' },
-];
+  { view: 'tablo', side: 'dark', t: 'Tablo, dark', d: 'The accent is the one you picked, and so is the bolt.' },
+  { view: 'tablo', side: 'light', t: 'Tablo, light', d: 'A colour too pale for paper stays out of the way there, and the bolt goes over to ink.' },
+  { view: 'classic', side: 'light', t: 'Classic', d: 'A menu bar has room for the tile only. The tile never changes.' },
+] as const;
 const W = 735.93, H = 101.1, ROOM = 82.82; // the name, and the width of the bolt's head in it
 ---
 <Sheet title="Brand: the bolt, the name, the colours" description="How the logo of BoltTorrent is built: the bolt that stands for the T, its fifteen numbers, the drawings for small sizes, the typeface, the colours, and the files to take.">
@@ -40,7 +42,7 @@ const W = 735.93, H = 101.1, ROOM = 82.82; // the name, and the width of the bol
     </div>
   </section>
 
-  <section class="b-numbers next" id="numbers" aria-labelledby="h-numbers">
+  <section class="b-numbers" id="numbers" aria-labelledby="h-numbers">
     <div class="cols"><h2 class="ink" id="h-numbers">The whole logo is fifteen numbers.</h2></div>
     <div class="b-code" role="group" aria-label="The two lines that draw the logo. Point at a number, or walk along them with the arrow keys" data-live>
       {code.map((l) => <p><code>{l.name}(</code>{l.args.map((a, i) => <span class="b-arg"><button type="button" class="b-n" tabindex={l.name === 'shank' && i === 0 ? 0 : -1} data-part={l.name} data-i={i} aria-pressed="false" aria-label={`${l.name}, ${a.n}`}>{a.n}</button><code>{i < l.args.length - 1 ? ',' : ')'}</code></span>)}</p>)}
@@ -54,7 +56,7 @@ const W = 735.93, H = 101.1, ROOM = 82.82; // the name, and the width of the bol
     </div>
   </section>
 
-  <section class="b-gap next" id="gap" aria-labelledby="h-gap">
+  <section class="b-gap" id="gap" aria-labelledby="h-gap">
     <div class="b-gap-words">
       <h2 id="h-gap">Put the head on.</h2>
       <p>The two parts never touch. Take the head and leave the gap above the lightning that looks right to you. The drawing knows the answer.</p>
@@ -68,7 +70,7 @@ const W = 735.93, H = 101.1, ROOM = 82.82; // the name, and the width of the bol
     </svg>
   </section>
 
-  <section class="b-small sheet next" id="small" aria-labelledby="h-small">
+  <section class="b-small sheet" id="small" aria-labelledby="h-small">
     <div class="cols">
       <h2 class="ink" id="h-small">Too small to shrink.</h2>
       <p class="ink lead">Shrink the bolt to 16 pixels and the gap under its head is thinner than one of them. It blurs, and the two parts grow together. So the six sizes that Windows shows most are drawn apart, with every level edge on a whole pixel.</p>
@@ -83,7 +85,7 @@ const W = 735.93, H = 101.1, ROOM = 82.82; // the name, and the width of the bol
     </div>
   </section>
 
-  <section class="b-name next" id="name" aria-labelledby="h-name">
+  <section class="b-name" id="name" aria-labelledby="h-name">
     <div class="b-room">
       <svg viewBox={`${-ROOM} ${-ROOM * 0.5} ${W + 2 * ROOM} ${H + ROOM}`} role="img" aria-label="The name BoltTorrent with a clear space round it, measured in heads of the bolt">
         <rect class="room" x={-ROOM + 0.5} y={-ROOM * 0.5 + 0.5} width={W + 2 * ROOM - 1} height={H + ROOM - 1} />
@@ -103,7 +105,7 @@ const W = 735.93, H = 101.1, ROOM = 82.82; // the name, and the width of the bol
     </div>
   </section>
 
-  <section class="b-paint next" id="colours" aria-labelledby="h-colours">
+  <section class="b-paint" id="colours" aria-labelledby="h-colours">
     <h2 class="vh" id="h-colours">The colours</h2>
     <button type="button" class="b-band b-lemon" data-copy={lemon} title="Copy the value"><b>{lemon}</b><span class="b-c"><i>Lemon</i><small>Ink on it reads at {against(ink, lemon)} to 1</small></span></button>
     <button type="button" class="b-band b-ink-band" data-copy={ink} title="Copy the value"><b>{ink}</b><span class="b-c"><i>Ink</i><small>Lemon on it reads at {against(lemon, ink)} to 1, chalk ({chalk}) at {against(chalk, ink)} to 1</small></span></button>
@@ -111,15 +113,16 @@ const W = 735.93, H = 101.1, ROOM = 82.82; // the name, and the width of the bol
     <div class="b-never"><p aria-hidden="true">You can only read this because you selected it.</p><p class="vh">On the page this sentence is set in lemon on paper and cannot be read until it is selected.</p><p class="note">Above, a sentence in lemon on paper: {against(lemon, paper)} to 1. Select it to read it. That is why lemon is a ground here, or a stroke of the marker, and never the ink.</p></div>
   </section>
 
-  <section class="b-in sheet next" id="window" aria-labelledby="h-in">
+  <section class="b-in sheet" id="window" aria-labelledby="h-in">
     <div class="cols">
       <h2 class="ink" id="h-in">Inside, you choose its colour.</h2>
       <p class="ink lead">Lemon belongs to the icon, the installer and the covers. In the window the bolt takes the accent of the theme that is on, and the accent is yours to pick.</p>
-      <ul class="b-bars">{bars.map((b) => <li><span class="b-bar"><img src={`/shots/${b.shot}.webp`} alt={`The title bar of the window, ${b.t}`} width="1682" height="1054" loading="lazy" /><i><img src={`/shots/${b.shot}.webp`} alt="" width="1682" height="1054" loading="lazy" /></i></span><p><b>{b.t}</b> {b.d}</p></li>)}</ul>
+      <fieldset class="b-accent" id="accent"><legend>Accent</legend>{accents.map((a, i) => <label title={a.name}><input type="radio" name="accent" value={a.hex} data-name={a.name} checked={!i} aria-label={a.name} /><i style={`--c:${a.hex}`}></i></label>)}<output>Lime, its own</output></fieldset>
+      <ul class="b-bars">{bars.map((b) => <li class:list={[b.view === 'classic' && 'thin']}><span class="b-bar"><Window view={b.view} side={b.side} lazy alt={`The top of the BoltTorrent window, ${b.t}`} /></span><p><b>{b.t}</b> {b.d}</p></li>)}</ul>
     </div>
   </section>
 
-  <section class="b-things next" id="things" aria-labelledby="h-things">
+  <section class="b-things" id="things" aria-labelledby="h-things">
     <div class="cols"><h2 class="ink" id="h-things">Where it already is.</h2></div>
     <div class="b-wall">
       <figure class="b-t1"><img src="/brand/cover-2.5.0.webp" alt="Cover of BoltTorrent 2.5, Awake in seconds: the bolt goes through a list that is loading" width="1600" height="533" loading="lazy" /></figure>
@@ -130,7 +133,7 @@ const W = 735.93, H = 101.1, ROOM = 82.82; // the name, and the width of the bol
     </div>
   </section>
 
-  <section class="b-files sheet next" id="files" aria-labelledby="h-files">
+  <section class="b-files sheet" id="files" aria-labelledby="h-files">
     <div class="cols">
       <h2 class="ink" id="h-files">Take the files.</h2>
       <ul class="b-list">
@@ -156,7 +159,8 @@ const W = 735.93, H = 101.1, ROOM = 82.82; // the name, and the width of the bol
   import { numbers } from '../scripts/brand/numbers';
   import { gap } from '../scripts/brand/gap';
   import { sizes } from '../scripts/brand/sizes';
-  turn($('#turn')); numbers($('#numbers')); gap($('#gap')); sizes($('#small'));
+  import { accent } from '../scripts/brand/accent';
+  turn($('#turn')); numbers($('#numbers')); gap($('#gap')); sizes($('#small')); accent();
 
   // Press a colour, and its value is yours
   $$('.b-band').forEach((b) => {
