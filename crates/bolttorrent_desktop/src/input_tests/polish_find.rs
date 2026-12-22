@@ -307,7 +307,7 @@ fn more_like_this_makes_a_rule_by_one_press(cx: &mut TestAppContext) {
     let r = rules.last().unwrap();
     assert_eq!(rules.len(), before + 1);
     assert_eq!((r.name.as_str(), r.episode_filter.as_str()), ("Paper Boats", "2x6-;"));
-    assert_eq!(r.must_contain, "Paper?Boats?S??E 1080p");
+    assert_eq!(r.must_contain, "\"Paper Boats\" 1080p");
     assert!(r.enabled && r.smart_filter && r.feeds == ["f3"]);
     assert!(w.drawn("rss-it-0"), "the items are back");
     // The same item now says which rule takes it.

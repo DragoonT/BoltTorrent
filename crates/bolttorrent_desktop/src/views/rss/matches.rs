@@ -51,7 +51,7 @@ impl RssView {
                 let feeds = if d.search.is_some() { vec!["new".into()] } else { d.rule.feeds.clone() };
                 let bad = validate(&crate::api::RssRule { enabled: true, name: "x".into(), feeds, ..d.rule.clone() });
                 // What cannot be read, and what would take everything, is not asked.
-                if bad.any() {
+                if bad.any() || d.nameless() {
                     this.matches = Some((d.rule.clone(), Vec::new()));
                     cx.notify();
                     return None;
@@ -128,6 +128,7 @@ impl RssView {
         let now = self.at_once(cx);
         let bad = self.draft.as_ref().is_some_and(|d| {
             let e = match d.search {
+                _ if d.nameless() => return true,
                 Some(_) => return false,
                 None => validate(&d.rule),
             };

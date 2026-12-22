@@ -72,6 +72,11 @@ impl Draft {
         Self { rule, base, like: None, err: RuleErr::default(), series, search: None }
     }
 
+    /// Made of a title, and the box of its name is empty: it would take any series.
+    pub fn nameless(&self) -> bool {
+        self.like.is_some() && self.rule.name.is_empty()
+    }
+
     /// Something of the person's own is on the page.
     pub fn worth_keeping(&self) -> bool {
         self.changed() && self.like.as_ref().is_none_or(|l| l.touched)
@@ -148,21 +153,26 @@ fn merge_imported(list: &mut Vec<RssRule>, imported: Vec<RssRule>) {
     }
 }
 
-/// What a rule looks for, for people: a name kept in one piece ("Open?Movie?s??e") reads as it is
-/// written, one who wrote his own words sees them.
+/// What a rule looks for, for people: a name kept in one piece (`"Open Movie"`, `Open?Movie?s??e`)
+/// reads as it is written, one who wrote his own words sees them.
 fn words_of(must: &str) -> String {
     static MARK: std::sync::LazyLock<regex::Regex> =
         std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)(?:[?*]+s[?*]+e?|[?*]+x|\[0-9\]|\[!0-9\]|[?*])+$").expect("a fixed pattern"));
     let must = must.trim();
-    if must.contains('|') || !must.contains(['?', '*']) {
+    if must.contains('|') || !must.contains(['?', '*', '"']) {
         return must.to_owned();
     }
     let plain = |w: &str| {
+        if let Some((name, _)) = bolttorrent_services::rule_name_of(w) {
+            return name.to_owned();
+        }
         let w = MARK.replace(w, "");
         let w = w.trim_start_matches("[!0-9]");
         w.split(['?', '*']).filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" ")
     };
-    must.split_whitespace().map(plain).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" \u{b7} ")
+    let words = bolttorrent_services::rule_words(must).into_iter().map(plain);
+    // What is left of a number alone ("S[0-9][0-9]", "-?[0-9][0-9]") says nothing.
+    words.filter(|w| !matches!(w.as_str(), "" | "S" | "s" | "-" | "\u{2013}")).collect::<Vec<_>>().join(" \u{b7} ")
 }
 
 /// The second line of a rule in the list: what it takes, in words.
@@ -352,6 +362,11 @@ impl RssView {
     pub(super) fn save_draft(&mut self, cx: &mut Context<Self>) {
         let Some(d) = self.draft.as_mut() else { return };
         d.err = validate(&d.rule);
+        // Without a name nothing else of the page counts, and its box is on it.
+        if d.err.name.is_some() && d.like.is_some() {
+            self.focus_next = Some(Field::Like);
+            return cx.notify();
+        }
         if d.err.any() {
             self.focus_next = Some(match &d.err {
                 e if e.name.is_some() => Field::Name,
@@ -962,6 +977,9 @@ mod tests {
         };
         assert_eq!(line("Open?Movie?S??E 1080p", "", "1x5-;"), "Open Movie · 1080p · from S01E05 · Series");
         assert_eq!(line("Open?Movie??x?? 720p", "", "2x0-;"), "Open Movie · 720p · from season 2 · Series");
+        assert_eq!(line(r#""Open Movie" 1080p"#, "", "1x5-;"), "Open Movie · 1080p · from S01E05 · Series");
+        assert_eq!(line(r#""Mr. Lamp"S[0-9][0-9] WEB?DL"#, "s??e", ""), "Mr. Lamp · WEB DL · Series");
+        assert_eq!(line(r#""Тед" S[0-9][0-9] 720p"#, "s??e", ""), "Тед · 720p · Series");
         assert_eq!(line("fedora workstation", "beta|rc", ""), "fedora workstation · without beta, rc · Series");
         assert_eq!(line("Fedora?Workstation?[0-9] x86_64", "", ""), "Fedora Workstation · x86_64 · Series");
         assert_eq!(line("Открытое?кино Сезон??1[!0-9]", "", ""), "Открытое кино · Сезон 1 · Series");

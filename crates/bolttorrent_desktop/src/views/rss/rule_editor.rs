@@ -198,6 +198,10 @@ impl RssView {
                 "Left empty, it takes every new item of the feeds chosen below.",
                 "Если оставить пустым, подойдёт каждая новая запись выбранных ниже лент.",
             )),
+            None if bolttorrent_services::rule_has_name(&rule.must_contain) => small(L(
+                "In quotation marks is the whole name, the other words stand anywhere. | means \u{201c}or\u{201d}, ? any one character, * any text.",
+                "В кавычках название целиком, остальные слова в любом месте. | значит «или», ? любой один знак, * любой текст.",
+            )),
             None => small(L(
                 "All of them, in any order. | means \u{201c}or\u{201d}, ? any one character, * any text.",
                 "Все эти слова в любом порядке. | значит «или», ? любой один знак, * любой текст.",

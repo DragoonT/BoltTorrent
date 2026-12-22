@@ -5,7 +5,8 @@
 use bolttorrent_services::release::{self, Kind, MarkKind, Release, Start};
 use gpui_kit::{
     AnyElement, Context, Focusable as _, FontWeight, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 use std::rc::Rc;
 
@@ -15,7 +16,7 @@ use crate::{
     i18n::L,
     model::NewFeed,
     theme::{self, KeyStop as _, Palette, glyph},
-    views::dialogs::{Btn, Size, btn, glyph_el, select, tip},
+    views::dialogs::{Btn, Size, btn, field_err, glyph_el, select, tip},
 };
 
 /// The parts of a title and what is chosen of them.
@@ -137,6 +138,7 @@ impl RssView {
             return div().into_any_element();
         };
         let focused = i.like.focus_handle(cx).contains_focused(window, cx);
+        let nameless = d.nameless();
         let known = l.known.clone().map(|(id, name)| {
             note(
                 p.k,
@@ -160,10 +162,16 @@ impl RssView {
         });
         let name = ed_field(
             if l.release.is_series() { L("Series", "Сериал") } else { L("Name", "Название") },
-            text_box(&i.like, focused, false, false, p),
+            text_box(&i.like, focused, nameless, false, p).debug_selector(|| "rl-name".into()),
             p,
         )
-        .mt_0();
+        .mt_0()
+        .when(nameless, |d| {
+            d.child(
+                field_err(L("Write the name. Without it anything would fit.", "Напишите название. Без него подойдёт что угодно.").to_owned(), p)
+                    .mt(px(4.)),
+            )
+        });
 
         // Where it starts.
         let (starts, from) = (l.release.starts(), l.from);

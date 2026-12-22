@@ -163,8 +163,9 @@ pub struct Rule {
     /// Feed ids; empty = every feed, `NO_FEEDS` = none. An address here is a feed of an imported
     /// rule that is not in the list yet: it becomes its id when that feed is added.
     pub feeds: Vec<String>,
-    /// Wildcards (`*`, `?`), all required, `|` between alternatives; or one regular expression
-    /// with `use_regex` (or BoltTorrent's older `/regex/`).
+    /// Wildcards (`*`, `?`), all required, `|` between alternatives, the whole name in quotation
+    /// marks (`rss_match`); or one regular expression with `use_regex` (or BoltTorrent's older
+    /// `/regex/`).
     pub must_contain: String,
     /// The same; any alternative that matches excludes the item.
     pub must_not_contain: String,

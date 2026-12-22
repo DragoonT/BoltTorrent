@@ -2,8 +2,8 @@
 //! quality. And the way back: an RSS rule (`Rule`) that takes the releases like it, written in the
 //! rule's own wildcards, so that it can be read and changed as any other.
 //!
-//! The name in a rule stays in one piece and is held to what follows it in the title
-//! (`castle?s??e`): "Castle" must not take "Castle of the North".
+//! The name in a rule stands in quotation marks (`rss_match`): it is the whole name of the title,
+//! so "Castle" takes neither "Castle of the North" nor "The Old Castle".
 
 use std::sync::LazyLock;
 
@@ -11,7 +11,7 @@ use regex::Regex;
 
 use crate::{
     rss::{RULE_SYNTAX, Rule},
-    rss_match::{SmartFilter, default_smart_filters, matches_episode_filter},
+    rss_match::{Expr, SmartFilter, default_smart_filters, matches_episode_filter, quoted},
 };
 
 /// What a mark of a title is about.
@@ -75,12 +75,15 @@ pub struct Release {
     pub year: Option<u32>,
     pub kind: Kind,
     pub marks: Vec<Mark>,
-    /// The name as a rule looks for it.
-    mask: String,
-    /// What follows it, held to it: "?s??e", "?[0-9]".
-    tail: String,
+    /// The title as it came.
+    title: String,
+    /// The number, the season or the day as a rule looks for it ("S[0-9][0-9]"), where the episode
+    /// filter cannot. True: it stands right behind the name.
+    tail: Option<(String, bool)>,
     /// The words of the season, on their own: "Сезон??1[!0-9]".
     season: Option<String>,
+    /// The same of any season: "Сезон??[0-9]".
+    season_any: Option<String>,
     /// The smart filter knows this title's episode or date.
     counted: bool,
     /// The episode filter reads this title's episode (it does not between underscores).
@@ -124,20 +127,24 @@ static DATE: LazyLock<Regex> = LazyLock::new(|| {
 /// A year follows a space, a dot or a bracket; one at the very start is a name ("1917", "2012").
 static YEAR: LazyLock<Regex> = LazyLock::new(|| re(r"[^\p{L}\p{N}]((?:19|20)\d\d)(?:[^\p{L}\p{N}]|$)"));
 
+/// The marks of the quality that end a name by themselves: sizes, sources, codecs.
+pub(crate) const ENDS: [&str; 4] = [
+    r"(?:4320|2160|1440|1080|720|576|540|480|360)[pi]",
+    "[48]k|uhd",
+    r"web-?dl-?rip|web[ ._-]?dl|web-?rip|blu-?ray|bd-?remux|bd-?rip|br-?rip|hdtv-?rip|hdtv|hd-?rip|dvd-?rip|dvd-?[59]|sat-?rip|tv-?rip|cam-?rip|telesync",
+    r"[xh][ .]?26[45]|hevc|xvid|divx|av1|vp9",
+];
+
 /// Marks of the quality: what they are and how they are written, the longest first. The last word
 /// says whether the mark ends a name by itself: "web" and "cam" are words of names too.
 static MARKS: LazyLock<Vec<(MarkKind, Regex, bool)>> = LazyLock::new(|| {
     let m = |k, s: &str, ends| (k, re(&format!("(?i){L}({s}){R}")), ends);
     vec![
-        m(MarkKind::Size, r"(?:4320|2160|1440|1080|720|576|540|480|360)[pi]", true),
-        m(MarkKind::Size, "[48]k|uhd", true),
-        m(
-            MarkKind::Source,
-            r"web-?dl-?rip|web[ ._-]?dl|web-?rip|blu-?ray|bd-?remux|bd-?rip|br-?rip|hdtv-?rip|hdtv|hd-?rip|dvd-?rip|dvd-?[59]|sat-?rip|tv-?rip|cam-?rip|telesync",
-            true,
-        ),
+        m(MarkKind::Size, ENDS[0], true),
+        m(MarkKind::Size, ENDS[1], true),
+        m(MarkKind::Source, ENDS[2], true),
         m(MarkKind::Source, "web|remux|dvd|cam|ts", false),
-        m(MarkKind::Codec, r"[xh][ .]?26[45]|hevc|xvid|divx|av1|vp9", true),
+        m(MarkKind::Codec, ENDS[3], true),
         m(MarkKind::Codec, r"avc|hdr10\+?|hdr|dv|10-?bit", false),
         m(
             MarkKind::Voice,
@@ -175,19 +182,36 @@ fn mask(text: &str) -> String {
     out
 }
 
-/// The same with `?` for each other character and each figure: "S01.E" → "S???E".
+/// The same with `?` for each other character; `figures`: and `[0-9]` for each figure
+/// ("S01.E" → "S[0-9][0-9]?E").
 fn mask_exact(text: &str, figures: bool) -> String {
-    text.chars()
-        .map(|c| if !c.is_alphanumeric() || figures && c.is_ascii_digit() { '?' } else { c })
-        .collect()
+    let mut out = String::new();
+    for c in text.chars() {
+        match c {
+            c if figures && c.is_ascii_digit() => out.push_str(FIGURE),
+            c => out.push(if c.is_alphanumeric() { c } else { '?' }),
+        }
+    }
+    out
 }
 
-/// `n` characters between a name and what follows it.
-fn joint(between: &str) -> String {
-    match between.chars().count() {
-        n @ 0..=4 => "?".repeat(n),
-        _ => "*".into(),
-    }
+const FIGURE: &str = "[0-9]";
+
+/// The words of a season or an episode with any number: "Сезон: 1" → "Сезон??[0-9]", "2-й сезон" →
+/// "[0-9]?й?сезон".
+fn mask_counted(text: &str) -> String {
+    let figure = |c: char| c.is_ascii_digit();
+    let text = match text.starts_with(figure) {
+        true => &text[text.find(|c: char| !c.is_ascii_digit()).unwrap_or(text.len()) - 1..],
+        false => &text[..text.find(figure).map_or(text.len(), |i| i + 1)],
+    };
+    mask_exact(text, true)
+}
+
+/// The words of a name as two sources write it alike.
+fn words(name: &str) -> Vec<String> {
+    let words = name.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty());
+    words.map(str::to_lowercase).collect()
 }
 
 /// The episode after `e`; the filter reads four figures.
@@ -239,7 +263,7 @@ pub fn parse(title: &str) -> Release {
     let mut at = body.len();
     let mut end = at;
     let mut kind = Kind::Plain;
-    let mut season = None;
+    let (mut season, mut season_any) = (None, None);
     let mut tail_of: Option<String> = None;
     if let Some(c) = EPISODE.captures(body) {
         let (m, s, first) = (c.get(1).unwrap(), number(&c, 2).unwrap_or(1), number(&c, 3).unwrap_or(1));
@@ -268,6 +292,7 @@ pub fn parse(title: &str) -> Release {
             words.push_str("[!0-9]");
         }
         season = Some(words);
+        season_any = Some(mask_counted(m.as_str()));
         // Behind the season as a rule ("Season 2 Episode 7"), else before it.
         let eps = [(end, body.len()), (0, at)].into_iter().find_map(|(a, b)| {
             let e = EPISODE_WORD.captures(&body[a..b])?;
@@ -291,6 +316,7 @@ pub fn parse(title: &str) -> Release {
         {
             let last = number(&e, 3).or_else(|| number(&e, 5)).unwrap_or(first);
             season = Some(mask_exact(&body[at..c.get(2).unwrap().end()], false));
+            season_any = Some(mask_exact(&body[at..c.get(2).unwrap().end()], true));
             kind = Kind::Words { season: number(&c, 2), episodes: Some((first, last)) };
             tail_of = None;
             let e = e.get(1).unwrap();
@@ -306,6 +332,7 @@ pub fn parse(title: &str) -> Release {
         (at, end) = (m.start(), m.end());
         let first = number(&c, 2).or_else(|| number(&c, 4)).unwrap_or(1);
         let last = number(&c, 3).or_else(|| number(&c, 5)).unwrap_or(first);
+        season_any = Some(mask_counted(m.as_str()));
         kind = Kind::Words { season: None, episodes: Some((first, last)) };
     } else if let Some(c) = NUMBER.captures(body) {
         let m = c.get(1).unwrap();
@@ -313,7 +340,9 @@ pub fn parse(title: &str) -> Release {
         if !matches!(m.as_str().parse(), Ok(1900..=2099)) {
             (at, end) = (m.start(), m.end());
             kind = Kind::Number(m.as_str().parse().unwrap_or(0));
-            tail_of = Some(format!("{}[0-9]", "?".repeat(m.as_str().len() - 1)));
+            // With its dash: "Name 2012" has none.
+            let dash = body[..at].trim_end().chars().last().unwrap_or('-');
+            tail_of = Some(format!("{dash}?{}", FIGURE.repeat(m.as_str().len())));
         }
     }
 
@@ -376,7 +405,7 @@ pub fn parse(title: &str) -> Release {
             if c.is_ascii_digit() && starts && seen {
                 name_end = i;
                 kind = Kind::Version;
-                tail_of = Some("[0-9]".into());
+                tail_of = Some(FIGURE.into());
                 let rest = body[i..].split(|c: char| c.is_whitespace() || "-()[],".contains(c)).skip(1);
                 version_words = rest
                     .filter(|w| w.chars().any(char::is_alphabetic))
@@ -393,26 +422,17 @@ pub fn parse(title: &str) -> Release {
     let named = &body[..name_end.min(body.len())];
     let one = named.split(" / ").find(|n| n.chars().any(char::is_alphanumeric)).unwrap_or("");
     let mut name = tidy(one);
-    let mut name_mask = mask(one);
-    let mut tail = String::new();
+    let mut close = false;
     if name.is_empty() {
         // The number comes first: the name is what follows, up to the marks.
         let to = found.iter().map(|f| f.0).filter(|a| *a > end).min().unwrap_or(body.len());
         let after = &body[end.min(to)..to];
-        let one = after.split(" / ").find(|n| n.chars().any(char::is_alphanumeric)).unwrap_or("");
-        name = tidy(one);
-        name_mask = mask(one);
-        if let Some(t) = &tail_of
-            && !name_mask.is_empty()
-        {
-            name_mask = format!("{t} {name_mask}");
-        }
-    } else if let Some(t) = &tail_of {
-        // Held to the name; something between them (a second name, a year) is any text.
-        let last = one.trim_end_matches(|c: char| !c.is_alphanumeric()).len();
-        let start = named.find(one).unwrap_or(0) + last;
+        name = tidy(after.split(" / ").find(|n| n.chars().any(char::is_alphanumeric)).unwrap_or(""));
+    } else {
+        // Between them may be a second name.
+        let start = named.find(one).unwrap_or(0) + one.len();
         let stop = if kind == Kind::Version { name_end } else { at };
-        tail = format!("{}{t}", joint(&body[start..stop]));
+        close = body.get(start..stop).is_none_or(|b| !b.chars().any(char::is_alphanumeric));
     }
 
     // "-GROUP" at the very end, behind at least one mark; "MVO (Studio)": one word there is whose
@@ -467,9 +487,10 @@ pub fn parse(title: &str) -> Release {
         year: year.map(|y| y.2),
         kind,
         marks,
-        mask: name_mask,
-        tail,
+        title: whole.to_owned(),
+        tail: tail_of.map(|t| (t, close)),
         season,
+        season_any,
         counted,
         filtered,
     }
@@ -525,7 +546,7 @@ impl Release {
     /// other mark by which this feed gives the same episode twice.
     pub fn usual_marks(&self, others: &[Release]) -> Vec<bool> {
         let same = |o: &&Release| {
-            o.mask.eq_ignore_ascii_case(&self.mask) && self.kind != Kind::Plain && o.kind == self.kind
+            self.kind != Kind::Plain && o.kind == self.kind && words(&o.name) == words(&self.name)
         };
         let twins: Vec<&Release> = others.iter().filter(same).collect();
         let has = |o: &Release, m: &Mark| o.marks.iter().any(|x| x.mask.eq_ignore_ascii_case(&m.mask));
@@ -545,19 +566,36 @@ impl Release {
             .collect()
     }
 
+    /// The words of a rule that hold it to the name `typed`.
+    fn held(&self, typed: &str) -> Vec<String> {
+        // The end of the title's own name: a site wrote something before it, which stays.
+        let own = words(&self.name).ends_with(&words(typed));
+        let name = quoted(if own { &self.name } else { typed });
+        // The episode filter reads the numbers of most series.
+        let held = match self.tail.as_ref().filter(|_| !self.filtered) {
+            Some((t, true)) => vec![format!("{name}{t}")],
+            Some((t, false)) => vec![name, t.clone()],
+            None => vec![name],
+        };
+        // A title whose name could not be told from the rest is still what the rule is made of.
+        let reads = |w: &String| Expr::new(w, false, "").is_ok_and(|e| e.any(&self.title));
+        match own && !held.iter().all(reads) {
+            true => vec![mask(typed)],
+            false => held,
+        }
+    }
+
     /// The rule that takes the releases like this one. `name`: as the user left it (this one's
     /// name: the title's own words); `picked`: the marks it keeps to, by their places in `marks`.
+    /// Without a name it is no rule: it has neither a name nor words, and is off.
     pub fn rule(&self, name: &str, picked: &[bool], from: Start) -> Rule {
         let name = name.trim();
-        let mut words = Vec::new();
-        let named = if name == self.name { self.mask.clone() } else { mask(name) };
-        let first = format!("{named}{}", if named.is_empty() { self.tail.trim_start_matches(['?', '*']) } else { &self.tail });
-        if !first.is_empty() {
-            words.push(first);
+        if quoted(name).is_empty() {
+            return Rule { syntax: RULE_SYNTAX, ..Default::default() };
         }
-        if let (Some(s), true) = (&self.season, from != Start::All) {
-            words.push(s.clone());
-        }
+        let mut words = self.held(name);
+        let season = if from == Start::All { &self.season_any } else { &self.season };
+        words.extend(season.clone().or_else(|| self.season_any.clone()));
         let on = self.marks.iter().zip(picked.iter().chain(std::iter::repeat(&false)));
         words.extend(on.filter(|(_, on)| **on).map(|(m, _)| m.mask.clone()));
         let episode_filter = match (self.kind, from) {
@@ -569,7 +607,7 @@ impl Release {
             _ => String::new(),
         };
         Rule {
-            name: if name.is_empty() { self.name.clone() } else { name.to_owned() },
+            name: name.to_owned(),
             enabled: true,
             must_contain: words.join(" "),
             // A pack of a season, never its episodes one by one.
