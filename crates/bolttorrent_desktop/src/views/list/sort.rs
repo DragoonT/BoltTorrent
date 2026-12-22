@@ -8,7 +8,7 @@ use std::{
 };
 
 use crate::{
-    api::{Kind, StateName, Torrent},
+    api::{Asked, Kind, StateName, Torrent},
     i18n::L,
     layout::{Column, GroupBy},
     model::{Filter, Order, SortKey},
@@ -72,9 +72,14 @@ pub fn pauses(t: &Torrent) -> bool {
 }
 
 /// What the pause button and Space do to it: they start one that is paused, done or in error
-/// (it tries again), and pause any other.
+/// (it tries again), and pause any other. One whose pause or start waits for its turn takes that
+/// back (issue #50).
 pub fn starts(t: &Torrent) -> bool {
-    paused_now(t) || t.state == StateName::Error
+    match t.asked {
+        Some(Asked::Pause) => true,
+        Some(Asked::Start) => false,
+        Some(Asked::Check) | None => paused_now(t) || t.state == StateName::Error,
+    }
 }
 
 /// Compare runs without allocating a vector or a string per run. A byte boundary
@@ -586,6 +591,7 @@ pub(crate) mod tests {
             share_action: crate::api::ShareAction::Stop,
             share_from: Default::default(),
             limits_hit: Default::default(),
+            asked: None,
             auto_tmm: false,
             folder_by_hand: false,
             found_part: None,

@@ -55,7 +55,7 @@ use crate::{
     preflight::{Analysis, Metainfo, analyze_metainfo, validate_component},
     status::{
         AirReach, DhtStats, Event, EventKind, FileRow, History, IntakeLink, IntakeReach, Link, PeerDetail,
-        PeerRow, RemovedTracker, SeedState, SessionStats, Snapshot, Startup, StartupStep,
+        Asked, PeerRow, RemovedTracker, SeedState, SessionStats, Snapshot, Startup, StartupStep,
         TorrentInfo, TorrentRow, TrackerListRow, TrackerReplace, TrackerReplaceFailure, TrackerRow,
         WindowShare, host_of, sanitize,
     },
@@ -69,6 +69,8 @@ use crate::{
 
 /// What was complete is downloaded again only on the user's word.
 mod again;
+/// Issue #50: what the user asked and the engine has not come to yet.
+mod asked;
 mod batch;
 pub use batch::{Batch, TorrentMeta};
 /// The ending of unfinished files, chosen in the settings (issue #37).
@@ -401,6 +403,8 @@ struct Shared {
     view: Mutex<View>,
     /// Serialises session lifecycle, queue decisions, and commands.
     op_lock: tokio::sync::Mutex<()>,
+    /// What the user asked while it is held (issue #50).
+    asked: asked::AskedFor,
     /// Restarts asked for while settings change together (`Engine::hold_restarts`).
     held_restarts: Mutex<HeldRestarts>,
     /// Torrents whose pieces a check (or the download itself) confirmed in this run, with the
@@ -633,6 +637,7 @@ impl Engine {
                 sessions: Sessions::default(),
             }),
             op_lock: tokio::sync::Mutex::new(()),
+            asked: asked::AskedFor::default(),
             held_restarts: Mutex::new(HeldRestarts::default()),
             verified: Mutex::new(HashMap::new()),
             check_first: Mutex::new(HashSet::new()),
@@ -4694,7 +4699,12 @@ impl Shared {
     }
 
     async fn recheck(&self, hash: &str) -> anyhow::Result<()> {
-        let _guard = self.op_lock.lock().await;
+        let ticket = self.asked.ask(Asked::Check, self.in_list([hash]));
+        let _guard = self.my_turn().await;
+        if ticket.overtaken(hash) {
+            return Ok(());
+        }
+        ticket.done(hash);
         self.recheck_locked(hash).await
     }
 
@@ -4947,7 +4957,8 @@ impl Shared {
             self.force_direct(hash, forced);
             return Ok(());
         }
-        let _guard = self.op_lock.lock().await;
+        let ticket = forced.then(|| self.asked.ask(Asked::Start, self.in_list([hash])));
+        let _guard = self.my_turn().await;
         if forced {
             self.check_soon(hash);
         }
@@ -4984,7 +4995,13 @@ impl Shared {
             // Started now, also when the start has not loaded it yet.
             self.load_now(&[hash.to_owned()]).await;
         }
-        self.finish_action(Kind::Intake, session.as_ref()).await
+        let done = self.finish_action(Kind::Intake, session.as_ref()).await;
+        if ticket.is_some() {
+            // What the window hears next is what came of it.
+            drop(ticket);
+            self.publish();
+        }
+        done
     }
 
     async fn set_torrent_limits(
@@ -5944,12 +5961,28 @@ impl Shared {
         }
         if let Some(session) = session {
             for (seed, handle) in pause {
-                if let Err(e) = session.pause(&handle).await {
+                if let Err(e) = asked::pause_handle(session, &handle).await {
                     self.record_fault(&seed, e.context("Could not pause torrent"));
                 }
             }
-            let resume = self.queue_checks(kind, session, resume, max_checking);
+            let mut resume = self.queue_checks(kind, session, resume, max_checking);
+            // Issue #50: what the user has just started goes first. While another command waits,
+            // one more is started and the others are left to the next look, a second later: on a
+            // busy disk each takes long.
+            let wanted = |seed: &Seed| self.asked.is(&seed.info_hash, Asked::Start);
+            resume.sort_by_key(|(seed, _)| !wanted(seed));
+            let mut one_more = true;
             for (seed, handle) in resume {
+                if self.asked.is(&seed.info_hash, Asked::Pause) {
+                    continue;
+                }
+                if self.asked.somebody_waits()
+                    && !wanted(&seed)
+                    && matches!(handle.stats().state, TorrentStatsState::Paused)
+                    && !std::mem::take(&mut one_more)
+                {
+                    continue;
+                }
                 // One waiting for its check was looked at as it came into the session; it may have
                 // waited for long when the user starts it.
                 if kind == Kind::Intake
@@ -6058,6 +6091,7 @@ impl Shared {
         let errors = self.seed_errors.lock().clone();
         let verifying = self.verifying.lock().clone();
         let unloaded = self.unloaded();
+        let asked = self.asked.all();
         let mut rows = Vec::with_capacity(seeds.len());
         let mut total_up_speed_bps = 0u64;
         let mut total_down_speed_bps = 0u64;
@@ -6085,6 +6119,7 @@ impl Shared {
                 seed_time_limit_mins: limits.seed_time_mins,
                 seeding_secs: seed.seeding_secs,
                 forced: seed.forced,
+                asked: asked.get(&seed.info_hash).map(|(_, what)| *what),
                 category: seed.category.clone(),
                 tags: seed.tags.clone(),
                 kind: seed.kind,

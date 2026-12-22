@@ -1,7 +1,7 @@
 //! A starting Intake session and its list (issues #11, #12). The session is published as soon as
 //! it listens, and the list goes into it a batch at a time in the background: each batch is looked
-//! at on the disk without `op_lock`, then attached under it, so the window, the Web API, Air's
-//! kill switch and every command get the lock in between. Until a download is in, its row says
+//! at on the disk without `op_lock`, then attached under it one by one, so the window, the Web API,
+//! Air's kill switch and every command get the lock in between. Until a download is in, its row says
 //! "Waiting to load", not "Waiting for network": the network is up, and nothing of it is lost.
 //!
 //! What keeps this safe:
@@ -183,7 +183,7 @@ impl Shared {
         Some(startup)
     }
 
-    async fn load_list(self: Arc<Self>, generation: u64, session: Arc<Session>) {
+    pub(super) async fn load_list(self: Arc<Self>, generation: u64, session: Arc<Session>) {
         let order = self.load_order().await;
         for chunk in order.chunks(BATCH) {
             if self.shutdown.is_cancelled() {
@@ -215,12 +215,23 @@ impl Shared {
                 prepared = self.prepare_many(&looked) => prepared,
                 () = self.shutdown.cancelled() => return,
             };
+            // One at a time (issue #50): on a busy disk each takes seconds, and a command of the
+            // user, or the look of every second, goes in between, not after the whole batch.
+            for (seed, prepared) in looked.into_iter().zip(prepared) {
+                let _guard = self.op_lock.lock().await;
+                {
+                    let mut load = self.intake_load.lock();
+                    if self.shutdown.is_cancelled() || load.generation != generation {
+                        return;
+                    }
+                    load.current = Some(seed.name.clone());
+                }
+                self.attach_waiting(&session, vec![(seed, Some(prepared))]).await;
+            }
             let _guard = self.op_lock.lock().await;
             if self.shutdown.is_cancelled() || self.intake_load.lock().generation != generation {
                 return;
             }
-            let batch = looked.into_iter().zip(prepared.into_iter().map(Some)).collect();
-            self.attach_waiting(&session, batch).await;
             // The ones in now take their places in the queue, the ones with checks to make
             // start them: the first seed comes within seconds, not after the whole list.
             self.collect(Kind::Intake, &session);

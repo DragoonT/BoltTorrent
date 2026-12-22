@@ -883,6 +883,7 @@ fn make_torrent(r: &mut Rng, hash_n: &mut u32, s: &Seed, now: u64) -> MockTorren
         share_action: ShareAction::Stop,
         share_from: Default::default(),
         limits_hit: Default::default(),
+        asked: None,
         auto_tmm: false,
         folder_by_hand: false,
         found_part: None,

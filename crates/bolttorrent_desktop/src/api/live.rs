@@ -1321,6 +1321,7 @@ fn torrent(t: &core::TorrentRow, content: &str) -> Torrent {
         share_action: t.share_action,
         share_from: t.share_from,
         limits_hit: t.limits_hit,
+        asked: t.asked,
         paused_with_all: t.paused_with_all,
         kind: t.kind.into(),
         state,

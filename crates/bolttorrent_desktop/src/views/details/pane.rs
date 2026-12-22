@@ -210,7 +210,7 @@ fn pieces_share(t: &Torrent) -> f64 {
 /// Issue #9, under General's bars: the file the check reads now and how far into it, or why the
 /// check reads nothing (it waits its turn, or was paused midway), as Tablo's status line says it.
 fn check_line(t: &Torrent, p: &Palette) -> Option<gpui_kit::Stateful<Div>> {
-    let (icon, ink, line) = match crate::present::check_now(t) {
+    let (icon, ink, line) = match crate::present::check_now(t).filter(|_| t.asked.is_none()) {
         Some((word, what)) => ("scan-search", p.amber, format!("{word}{colon}{what}", colon = crate::i18n::colon())),
         None => {
             let (word, what) = match crate::present::check_aside(t) {
@@ -218,7 +218,9 @@ fn check_line(t: &Torrent, p: &Palette) -> Option<gpui_kit::Stateful<Div>> {
                 // Why it stands (issue #39), or what of a download waits for its check.
                 None => stop_aside(t).or_else(|| crate::present::rest_aside(t))?,
             };
-            let icon = if t.check_waits() || t.rest.is_some() {
+            let icon = if t.asked.is_some() {
+                crate::views::tablo::ASKED_SVG
+            } else if t.check_waits() || t.rest.is_some() {
                 crate::views::tablo::CHECK_WAITS_SVG
             } else {
                 crate::views::tablo::state_svg(t.state)

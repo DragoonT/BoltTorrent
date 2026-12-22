@@ -46,6 +46,15 @@ impl IntakeLink {
     }
 }
 
+/// A command of the user on a torrent that the engine has taken and not begun yet (issue #50).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Asked {
+    Pause,
+    Start,
+    /// Its files are to be checked again.
+    Check,
+}
+
 #[derive(Debug, Default, Clone, PartialEq)]
 pub enum SeedState {
     /// The adapter is not available, so the torrent is not running.
@@ -312,6 +321,8 @@ pub struct TorrentRow {
     pub category: Option<String>,
     pub tags: Vec<String>,
     pub state: SeedState,
+    /// What the user asked of it while the engine is still at something else (issue #50).
+    pub asked: Option<Asked>,
     pub total_bytes: u64,
     /// Everything uploaded since the torrent was added (kept across restarts).
     pub uploaded_bytes: u64,

@@ -76,7 +76,7 @@ pub enum ContentHint {
     Other,
 }
 
-pub use bolttorrent_core::status::TrackerRow as Tracker;
+pub use bolttorrent_core::status::{Asked, TrackerRow as Tracker};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Peer {
@@ -177,6 +177,9 @@ pub struct Torrent {
     pub share_from: Origins,
     /// The share limits it has reached; none while it is not due for its action.
     pub limits_hit: Hits,
+    /// What was asked of it while the engine is still at something else (issue #50): its row says
+    /// so at once, in place of the state it is about to leave.
+    pub asked: Option<Asked>,
     /// Automatic torrent management (Intake): the folder follows the category.
     pub auto_tmm: bool,
     /// Intake: its folder was pointed at by hand ("Use existing folder…"): it is not moved when

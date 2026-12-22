@@ -248,6 +248,9 @@ pub fn look_of(t: &Torrent, p: &Palette) -> Look {
         word,
         dim: false,
     };
+    if let Some(asked) = t.asked {
+        return l(p.gray, crate::views::tablo::ASKED_SVG, crate::present::asked_word(asked));
+    }
     match t.state {
         StateName::Downloading => l(p.blue, "circle-arrow-down", L("Downloading", "Качается")),
         StateName::Seeding => l(p.green, "circle-arrow-up", L("Seeding", "Раздаётся")),
@@ -306,7 +309,7 @@ pub fn state_text(t: &Torrent, look: &Look) -> String {
 /// Whether a torrent's icon is the solid one ([`crate::views::tablo::state_solid`]): one waiting
 /// its turn for a check stands, as a queued one does.
 pub fn solid(t: &Torrent) -> bool {
-    crate::views::tablo::state_solid(t.state) && !t.check_waits()
+    crate::views::tablo::state_solid(t.state) && !t.check_waits() && t.asked.is_none()
 }
 
 /// The track of a progress bar as a part of the text colour: seen on every ground a row has, also

@@ -2,7 +2,7 @@
 
 use crate::{
     api::{
-        CheckPhase, ContentHint, DirectRetry, DirectRow, EngineEvent, EventKind, Kind, StateName, Startup, StartupStep, Torrent,
+        Asked, CheckPhase, ContentHint, DirectRetry, DirectRow, EngineEvent, EventKind, Kind, StateName, Startup, StartupStep, Torrent,
     },
     format::{bytes, count, duration, percent},
     i18n::{L, Lf, Lang, lang},
@@ -30,7 +30,34 @@ pub fn tone(t: &Torrent) -> Tone {
     }
 }
 
+/// What was asked of a torrent and has not begun (issue #50): the engine is still at something else.
+/// As the details and Classic's Status column say it.
+pub fn asked_word(asked: Asked) -> &'static str {
+    match asked {
+        Asked::Pause => L("Pausing…", "Пауза…"),
+        Asked::Start => L("Starting…", "Запуск…"),
+        Asked::Check => L("Will be checked", "Будет проверена"),
+    }
+}
+
+/// `asked_word` in a row of the list.
+fn asked_low(asked: Asked) -> &'static str {
+    match asked {
+        Asked::Pause => L("pausing…", "пауза…"),
+        Asked::Start => L("starting…", "запуск…"),
+        Asked::Check => L("will be checked", "будет проверена"),
+    }
+}
+
+/// What the wait is for, after either.
+fn asked_after() -> &'static str {
+    L("once BoltTorrent is free", "когда программа освободится")
+}
+
 pub fn state_word(t: &Torrent) -> &'static str {
+    if let Some(asked) = t.asked {
+        return asked_low(asked);
+    }
     match t.state {
         StateName::Seeding if t.kind == Kind::Intake => L("seeding", "раздаётся"),
         StateName::Seeding => L("sharing", "отдаёт"),
@@ -355,11 +382,14 @@ pub fn all_done_in<'a>(list: impl IntoIterator<Item = &'a Torrent>) -> Option<u6
     Some(u64::try_from(left.div_ceil(rate)).unwrap_or(u64::MAX).max(slowest))
 }
 
-/// A check that reads nothing now, as the details say it: the word, then what follows. The same
+/// What was asked of it and has not begun (issue #50), or a check that reads nothing now, as the
+/// details say it: the word, then what follows. The same
 /// words in Tablo's status line and under Classic's bars.
 pub fn check_aside(t: &Torrent) -> Option<(&'static str, &'static str)> {
     // Short: a narrow column cuts what follows the word.
-    if t.check_waits() {
+    if let Some(asked) = t.asked {
+        Some((asked_word(asked), asked_after()))
+    } else if t.check_waits() {
         Some((
             L("Waiting for check", "Ждёт проверки"),
             L("in the line of checks", "в очереди проверок"),
@@ -411,6 +441,9 @@ pub fn check_now(t: &Torrent) -> Option<(&'static str, String)> {
 pub fn line(t: &Torrent, queue_no: Option<u32>) -> String {
     if let Some(d) = t.direct.as_ref().filter(|_| t.state != StateName::Error) {
         return file_line(t, d);
+    }
+    if let Some(asked) = t.asked {
+        return format!("{} · {}", asked_low(asked), asked_after());
     }
     match t.state {
         StateName::Error => {
@@ -1808,6 +1841,17 @@ mod tests {
         air.kind = Kind::Air;
         assert!(air.check_waits() && share_unknown(&air));
         assert_eq!(line(&air, None), "waiting for check · in the line of checks");
+        // Issue #50: what was asked of it is said at once, before what it does.
+        for (asked, says) in [
+            (Asked::Pause, "pausing… · once BoltTorrent is free"),
+            (Asked::Start, "starting… · once BoltTorrent is free"),
+            (Asked::Check, "will be checked · once BoltTorrent is free"),
+        ] {
+            t.asked = Some(asked);
+            assert_eq!(line(&t, None), says);
+            assert_eq!(check_aside(&t).map(|(word, _)| word), Some(asked_word(asked)));
+        }
+        t.asked = None;
         // Its check runs: the fraction is how far it read.
         t.check_fraction = Some(0.3);
         assert!(!share_unknown(&t) && check_aside(&t).is_none());

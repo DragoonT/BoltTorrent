@@ -115,7 +115,7 @@ impl Shared {
             && handle.live().is_some()
         {
             self.collect(seed.kind, session);
-            session.pause(&handle).await?;
+            super::super::asked::pause_handle(session, &handle).await?;
         }
         let done = tokio::task::spawn_blocking(move || {
             plan.into_iter()

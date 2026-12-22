@@ -86,7 +86,7 @@ pub(crate) fn status_words(t: &Torrent, p: &Palette) -> (String, String) {
 /// `place` is the place in line among the queued torrents, as the list counts it.
 fn status(t: &Torrent, place: Option<u32>, p: &Palette) -> (Hsla, bool, String, String) {
     let air = t.kind == Kind::Air;
-    if let Some(e) = &t.error {
+    if let Some(e) = t.error.as_ref().filter(|_| t.asked.is_none()) {
         let word = if air {
             L("Not sharing", "Не отдаёт")
         } else {

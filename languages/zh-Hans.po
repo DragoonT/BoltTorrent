@@ -1380,6 +1380,7 @@ msgstr "状态栏"
 #: crates/bolttorrent_desktop/src/views/settings/network.rs
 #: crates/bolttorrent_desktop/src/views/settings/webui.rs
 #: crates/bolttorrent_desktop/src/views/title_bar.rs
+#: crates/bolttorrent_desktop/src/present.rs
 msgid "Starting…"
 msgstr "正在启动…"
 
@@ -2691,6 +2692,18 @@ msgstr "99.9%"
 #, python-brace-format
 msgid "“{s}”"
 msgstr "“{s}”"
+
+#. Russian: Принято, раздач на очереди: {n}. Список ещё открывается, они пойдут вперемежку с ним
+#: crates/bolttorrent_desktop/src/views/list/actions.rs
+#, python-brace-format
+msgid "Accepted, torrents in line: {n}. The list is still loading, they go in between"
+msgstr "已接受，排队的种子：{n}。列表仍在加载，它们会穿插进行"
+
+#. Russian: Принято, раздач на очереди: {n}. Очередь дойдёт, когда программа освободится
+#: crates/bolttorrent_desktop/src/views/list/actions.rs
+#, python-brace-format
+msgid "Accepted, torrents in line: {n}. They start once BoltTorrent is free"
+msgstr "已接受，排队的种子：{n}。BoltTorrent 空闲后立即执行"
 
 #. Russian: На паузе остались остановленные отдельно: {n}
 #: crates/bolttorrent_desktop/src/views/list/actions.rs
@@ -26176,6 +26189,17 @@ msgstr "BoltTorrent 已经以管理员身份打开。请使用那个窗口，或
 msgid "BoltTorrent is still starting or closing. It may be finishing a file move. Wait a minute and start it again."
 msgstr "BoltTorrent 还在启动或关闭中，可能正在完成文件移动。请等一分钟再启动。"
 
+#. Russian: Открытый BoltTorrent это не принял:\n\n{what}\n\nДобавьте в его окне: Ctrl+O.
+#: crates/bolttorrent_desktop/src/sys.rs
+#, python-brace-format
+msgid "The open BoltTorrent did not take this:\n\n{what}\n\nAdd it in its window: Ctrl+O."
+msgstr "已打开的 BoltTorrent 没有接收：\n\n{what}\n\n请在它的窗口中添加：Ctrl+O。"
+
+#. Russian: Открытый BoltTorrent не ответил. Попробуйте ещё раз или откройте его окно.
+#: crates/bolttorrent_desktop/src/sys.rs
+msgid "The open BoltTorrent did not answer. Try again, or use its window."
+msgstr "已打开的 BoltTorrent 没有响应。请重试，或使用它的窗口。"
+
 #. Russian: Статистика
 #: crates/bolttorrent_desktop/src/tabs.rs
 msgid "Stats"
@@ -29542,6 +29566,36 @@ msgstr "{} 正在 Air 中做种（{}）。下载会覆盖它。请换个文件�
 #, python-brace-format
 msgid "{} belongs to the download \"{}\". Remove it from the list first and keep its files"
 msgstr "{} 属于下载任务“{}”。请先把它从列表移除并保留文件"
+
+#. Russian: Пауза…
+#: crates/bolttorrent_desktop/src/present.rs
+msgid "Pausing…"
+msgstr "正在暂停…"
+
+#. Russian: Будет проверена
+#: crates/bolttorrent_desktop/src/present.rs
+msgid "Will be checked"
+msgstr "将会校验"
+
+#. Russian: пауза…
+#: crates/bolttorrent_desktop/src/present.rs
+msgid "pausing…"
+msgstr "正在暂停…"
+
+#. Russian: запуск…
+#: crates/bolttorrent_desktop/src/present.rs
+msgid "starting…"
+msgstr "正在启动…"
+
+#. Russian: будет проверена
+#: crates/bolttorrent_desktop/src/present.rs
+msgid "will be checked"
+msgstr "将会校验"
+
+#. Russian: когда программа освободится
+#: crates/bolttorrent_desktop/src/present.rs
+msgid "once BoltTorrent is free"
+msgstr "待 BoltTorrent 空闲"
 
 #. Russian: отдаёт
 #: crates/bolttorrent_desktop/src/present.rs

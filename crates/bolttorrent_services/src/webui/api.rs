@@ -21,6 +21,9 @@ use super::{
 };
 use crate::state::AppState;
 
+/// How long the answer to a command waits for the engine to have done it (`Ctx::accepted`).
+const ACCEPT_WAIT: std::time::Duration = std::time::Duration::from_millis(700);
+
 /// An error reply: qBittorrent's status code and a short text.
 #[derive(Debug)]
 pub struct ApiError(pub StatusCode, pub String);
@@ -121,6 +124,31 @@ impl Ctx<'_> {
             Some((_, why)) if !all => Err(anyhow::anyhow!(why).into()),
             _ => Ok(Reply::ok()),
         }
+    }
+
+    /// The answer to a command the engine may come to only after what it is doing (issue #50): what
+    /// it did when that is known soon, otherwise that it is taken. It goes on without its caller;
+    /// `bolttorrent_asked` of `torrents/info` says so until it begins, and a refusal that comes
+    /// later goes to the log.
+    pub async fn accepted(
+        all: bool,
+        work: impl Future<Output = anyhow::Result<Batch>> + Send + 'static,
+    ) -> ApiResult {
+        let mut work = Box::pin(work);
+        if let Ok(done) = tokio::time::timeout(ACCEPT_WAIT, &mut work).await {
+            return Self::answer(all, done?);
+        }
+        tokio::spawn(async move {
+            match work.await {
+                Ok(batch) => {
+                    for (hash, why) in batch.failed.iter().chain(&batch.left) {
+                        tracing::warn!("A command of the Web API was not done to {hash}: {why}");
+                    }
+                }
+                Err(e) => tracing::warn!("A command of the Web API was not done: {e:#}"),
+            }
+        });
+        Ok(Reply::ok())
     }
 
     /// Runs `f` for each torrent of `hashes`. With `all`, a torrent that refuses is skipped;

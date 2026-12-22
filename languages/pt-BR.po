@@ -1380,6 +1380,7 @@ msgstr "Barra de status"
 #: crates/bolttorrent_desktop/src/views/settings/network.rs
 #: crates/bolttorrent_desktop/src/views/settings/webui.rs
 #: crates/bolttorrent_desktop/src/views/title_bar.rs
+#: crates/bolttorrent_desktop/src/present.rs
 msgid "Starting…"
 msgstr "Iniciando…"
 
@@ -2692,6 +2693,18 @@ msgstr "99,9%"
 #, python-brace-format
 msgid "“{s}”"
 msgstr "“{s}”"
+
+#. Russian: Принято, раздач на очереди: {n}. Список ещё открывается, они пойдут вперемежку с ним
+#: crates/bolttorrent_desktop/src/views/list/actions.rs
+#, python-brace-format
+msgid "Accepted, torrents in line: {n}. The list is still loading, they go in between"
+msgstr "Aceito, torrents na fila: {n}. A lista ainda está carregando, eles entram no meio"
+
+#. Russian: Принято, раздач на очереди: {n}. Очередь дойдёт, когда программа освободится
+#: crates/bolttorrent_desktop/src/views/list/actions.rs
+#, python-brace-format
+msgid "Accepted, torrents in line: {n}. They start once BoltTorrent is free"
+msgstr "Aceito, torrents na fila: {n}. Começam assim que o BoltTorrent estiver livre"
 
 #. Russian: На паузе остались остановленные отдельно: {n}
 #: crates/bolttorrent_desktop/src/views/list/actions.rs
@@ -26236,6 +26249,17 @@ msgstr "O BoltTorrent já está aberto como administrador. Use aquela janela ou 
 msgid "BoltTorrent is still starting or closing. It may be finishing a file move. Wait a minute and start it again."
 msgstr "O BoltTorrent ainda está iniciando ou fechando. Talvez esteja concluindo uma movimentação de arquivos. Aguarde um minuto e inicie-o novamente."
 
+#. Russian: Открытый BoltTorrent это не принял:\n\n{what}\n\nДобавьте в его окне: Ctrl+O.
+#: crates/bolttorrent_desktop/src/sys.rs
+#, python-brace-format
+msgid "The open BoltTorrent did not take this:\n\n{what}\n\nAdd it in its window: Ctrl+O."
+msgstr "O BoltTorrent aberto não recebeu isto:\n\n{what}\n\nAdicione na janela dele: Ctrl+O."
+
+#. Russian: Открытый BoltTorrent не ответил. Попробуйте ещё раз или откройте его окно.
+#: crates/bolttorrent_desktop/src/sys.rs
+msgid "The open BoltTorrent did not answer. Try again, or use its window."
+msgstr "O BoltTorrent aberto não respondeu. Tente de novo ou use a janela dele."
+
 #. Russian: Статистика
 #: crates/bolttorrent_desktop/src/tabs.rs
 msgid "Stats"
@@ -29606,6 +29630,36 @@ msgstr "{} está sendo semeado no Air ({}). O download o sobrescreveria. Escolha
 #, python-brace-format
 msgid "{} belongs to the download \"{}\". Remove it from the list first and keep its files"
 msgstr "{} pertence ao download “{}”. Primeiro remova-o da lista mantendo os arquivos"
+
+#. Russian: Пауза…
+#: crates/bolttorrent_desktop/src/present.rs
+msgid "Pausing…"
+msgstr "Pausando…"
+
+#. Russian: Будет проверена
+#: crates/bolttorrent_desktop/src/present.rs
+msgid "Will be checked"
+msgstr "Será verificado"
+
+#. Russian: пауза…
+#: crates/bolttorrent_desktop/src/present.rs
+msgid "pausing…"
+msgstr "pausando…"
+
+#. Russian: запуск…
+#: crates/bolttorrent_desktop/src/present.rs
+msgid "starting…"
+msgstr "iniciando…"
+
+#. Russian: будет проверена
+#: crates/bolttorrent_desktop/src/present.rs
+msgid "will be checked"
+msgstr "será verificado"
+
+#. Russian: когда программа освободится
+#: crates/bolttorrent_desktop/src/present.rs
+msgid "once BoltTorrent is free"
+msgstr "quando o BoltTorrent estiver livre"
 
 #. Russian: отдаёт
 #: crates/bolttorrent_desktop/src/present.rs

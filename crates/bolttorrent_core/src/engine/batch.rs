@@ -277,7 +277,12 @@ impl Shared {
                 Which::All(_) => {}
             }
         }
-        let _guard = self.op_lock.lock().await;
+        // Issue #50: said at once, and a pause stops the traffic, whatever holds the lock.
+        let ticket = self.ask_pause(&which, paused);
+        if paused {
+            self.brake(&ticket).await;
+        }
+        let _guard = self.my_turn().await;
         // Started by name: if it still has to check its files, that check comes next.
         if !paused {
             match &which {
@@ -298,12 +303,7 @@ impl Shared {
             let mut store = self.store.lock();
             let settings = store.settings.clone();
             let metadata = self.metadata.lock();
-            let errored: HashSet<String> = {
-                let faults = self.seed_errors.lock();
-                let telemetry = self.telemetry.lock();
-                let failed = telemetry.observed.iter().filter(|(_, o)| o.errored);
-                faults.keys().chain(failed.map(|(h, _)| h)).cloned().collect()
-            };
+            let errored = self.errored();
             let wanted: Option<HashSet<&str>> = match &which {
                 Which::One(hash) => Some(HashSet::from([hash.as_str()])),
                 Which::Picked(hashes) => Some(hashes.iter().map(String::as_str).collect()),
@@ -338,7 +338,7 @@ impl Shared {
             });
             let mut before = Vec::new();
             for (at, seed) in store.seeds.iter_mut().enumerate() {
-                if !is_wanted(seed) {
+                if !is_wanted(seed) || ticket.overtaken(&seed.info_hash) {
                     continue;
                 }
                 if together && !seed.paused_with_all {
@@ -403,6 +403,10 @@ impl Shared {
                 return Err(e);
             }
         }
+        if paused {
+            // The list has it now; the queue below may still start others.
+            ticket.all_done();
+        }
         for seed in again {
             if let Some(session) = sessions.get(seed.kind) {
                 self.try_again(session, &seed).await;
@@ -412,8 +416,66 @@ impl Shared {
             // Started by name while the start has not loaded them yet: they go in now.
             self.load_now(&batch.done).await;
         }
-        self.settle(&sessions).await;
+        self.decide(&sessions).await;
+        // What the window hears next is what came of it.
+        drop(ticket);
+        self.save_events();
+        self.publish();
         Ok(batch)
+    }
+
+    /// The torrents in error: the ones that never got into their session too.
+    fn errored(&self) -> HashSet<String> {
+        let faults = self.seed_errors.lock();
+        let telemetry = self.telemetry.lock();
+        let failed = telemetry.observed.iter().filter(|(_, o)| o.errored);
+        faults.keys().chain(failed.map(|(h, _)| h)).cloned().collect()
+    }
+
+    /// Notes a pause or a resume for the torrents it will change, as the list has them now: what
+    /// comes of it is decided when its turn comes.
+    fn ask_pause(&self, which: &Which, paused: bool) -> asked::Ticket<'_> {
+        let what = if paused { Asked::Pause } else { Asked::Start };
+        let errored = self.errored();
+        let torrents: Vec<(String, bool)> = {
+            let store = self.store.lock();
+            let named: Option<HashSet<&str>> = match which {
+                Which::One(hash) => Some(HashSet::from([hash.as_str()])),
+                Which::Picked(hashes) => Some(hashes.iter().map(String::as_str).collect()),
+                Which::All(_) => None,
+            };
+            let meant = |s: &&Seed| match (&named, which) {
+                (Some(named), _) => named.contains(s.info_hash.as_str()),
+                (None, Which::All(Some(kind))) => s.kind == *kind,
+                (None, _) => true,
+            };
+            // "Resume all" leaves alone what was paused by itself, when there are others.
+            let together = !paused
+                && named.is_none()
+                && store.seeds.iter().filter(meant).any(|s| s.paused_with_all && s.found_part.is_none());
+            store
+                .seeds
+                .iter()
+                .filter(meant)
+                .filter(|s| !together || s.paused_with_all)
+                .map(|s| {
+                    let failed = errored.contains(&s.info_hash);
+                    let changes = pause_step(s, which, paused, failed, false).is_some();
+                    (s.info_hash.clone(), changes)
+                })
+                .collect()
+        };
+        self.asked.ask(what, torrents)
+    }
+
+    /// Those of `hashes` that are in the list, as `AskedFor::ask` takes them.
+    pub(super) fn in_list<'h>(
+        &self,
+        hashes: impl IntoIterator<Item = &'h str>,
+    ) -> Vec<(String, bool)> {
+        let store = self.store.lock();
+        let known: HashSet<&str> = store.seeds.iter().map(|s| s.info_hash.as_str()).collect();
+        hashes.into_iter().filter(|h| known.contains(h)).map(|h| (h.to_owned(), true)).collect()
     }
 
     /// Starts a torrent in error again the way a start of the program does: from the pieces it
@@ -457,6 +519,13 @@ impl Shared {
 
     /// After a command that has saved its change: the queue decides, the window hears of it.
     pub(super) async fn settle(&self, sessions: &Sessions) {
+        self.decide(sessions).await;
+        self.save_events();
+        self.publish();
+    }
+
+    /// The queue decides for both networks.
+    async fn decide(&self, sessions: &Sessions) {
         for kind in [Kind::Air, Kind::Intake] {
             let session = sessions.get(kind);
             if let Some(session) = session {
@@ -464,19 +533,25 @@ impl Shared {
             }
             self.reconcile(kind, session).await;
         }
-        self.save_events();
-        self.publish();
     }
 
     async fn recheck_many(&self, hashes: Vec<String>) -> anyhow::Result<Batch> {
-        let _guard = self.op_lock.lock().await;
+        let ticket = self.asked.ask(Asked::Check, self.in_list(hashes.iter().map(String::as_str)));
         let mut batch = Batch::default();
+        // One at a time (issue #50): another command goes in between, and one paused meanwhile
+        // is not checked.
         for hash in hashes {
+            let _guard = self.my_turn().await;
+            if ticket.overtaken(&hash) {
+                continue;
+            }
             match self.check_again(&hash).await {
-                Ok(_) => batch.done.push(hash),
+                Ok(_) => batch.done.push(hash.clone()),
                 Err(e) => batch.fail(&hash, &e),
             }
+            ticket.done(&hash);
         }
+        let _guard = self.my_turn().await;
         let sessions = self.view.lock().sessions.clone();
         self.settle(&sessions).await;
         self.save().await?;
@@ -515,7 +590,7 @@ impl Shared {
         delete_files: bool,
         attended: bool,
     ) -> anyhow::Result<(Batch, Vec<placing::Deletion>)> {
-        let _guard = self.op_lock.lock().await;
+        let _guard = self.my_turn().await;
         ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
         let sessions = self.view.lock().sessions.clone();
         for kind in [Kind::Air, Kind::Intake] {

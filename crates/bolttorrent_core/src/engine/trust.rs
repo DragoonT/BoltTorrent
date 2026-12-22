@@ -294,7 +294,7 @@ impl Shared {
             confirmed,
             "Marking a torrent complete needs a confirmation. Its files are not read; each piece is checked before it is uploaded"
         );
-        let _guard = self.op_lock.lock().await;
+        let _guard = self.my_turn().await;
         ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
         let mut batch = Batch::default();
         let mut reports = Vec::with_capacity(hashes.len());

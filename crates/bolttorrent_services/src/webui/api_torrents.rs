@@ -109,12 +109,11 @@ pub async fn call(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
         "stop" | "pause" | "start" | "resume" => {
             let paused = matches!(name, "stop" | "pause");
             let (hashes, all) = ctx.hashes()?;
-            let batch = if all {
-                engine.pause_all(None, paused).await?
+            if all {
+                Ctx::accepted(all, engine.pause_all(None, paused)).await
             } else {
-                engine.set_paused_many(hashes, paused).await?
-            };
-            Ctx::answer(all, batch)
+                Ctx::accepted(all, engine.set_paused_many(hashes, paused)).await
+            }
         }
         "delete" => {
             let files = ctx.p.bool("deleteFiles").unwrap_or(false);
@@ -124,7 +123,7 @@ pub async fn call(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
         }
         "recheck" => {
             let (hashes, all) = ctx.hashes()?;
-            Ctx::answer(all, engine.recheck_many(hashes).await?)
+            Ctx::accepted(all, engine.recheck_many(hashes)).await
         }
         // BoltTorrent's own (issues #10, #17): qBittorrent has no line of checks to skip. Air's
         // torrents wait in the same line as the downloads. Unknown hashes are left out rather
@@ -462,9 +461,16 @@ pub async fn call(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
         }
         "setForceStart" => {
             let on = ctx.p.bool("value").unwrap_or(false);
-            ctx.each(|h| {
-                let e = engine.clone();
-                async move { e.set_forced(&h, on).await }
+            let (hashes, all) = ctx.hashes()?;
+            Ctx::accepted(all, async move {
+                let mut batch = bolttorrent_core::Batch::default();
+                for h in hashes {
+                    match engine.set_forced(&h, on).await {
+                        Ok(()) => batch.done.push(h),
+                        Err(e) => batch.failed.push((h, format!("{e:#}"))),
+                    }
+                }
+                Ok(batch)
             })
             .await
         }

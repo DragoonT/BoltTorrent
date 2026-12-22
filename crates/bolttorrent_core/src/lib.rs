@@ -66,7 +66,7 @@ pub use file_found::{
     CutFiles, FileFound, FileVerdict, FilesCheckEnd, FilesCheckRow, FilesChecked,
 };
 pub use status::{
-    AirReach, CheckPhase, CheckRow, CheckingFile, ConnStat, DhtPart, DhtStats, Event, EventKind,
+    AirReach, Asked, CheckPhase, CheckRow, CheckingFile, ConnStat, DhtPart, DhtStats, Event, EventKind,
     FileCheck,
     FileRow, FolderLook, FoundFiles, History, IntakeLink, IntakeReach, Link, PeerDetail, PeerRow,
     RemovedTracker, RestRow, Sample, SeedState, SessionStats, Snapshot, Startup, StartupStep, TorrentInfo,

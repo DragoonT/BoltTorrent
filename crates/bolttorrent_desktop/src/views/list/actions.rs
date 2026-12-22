@@ -8,7 +8,9 @@
 //! save (`batch`); other commands run one call after another (`bulk`). The failures of either
 //! come back as one toast.
 
-use std::{collections::{HashMap, HashSet}, rc::Rc, sync::Arc};
+use std::{collections::{HashMap, HashSet}, rc::Rc, sync::Arc, time::Duration};
+
+use futures::future::{Either, select};
 
 use gpui_kit::{
     App, AsyncApp, ClipboardItem, Context, Entity, InteractiveElement, Task,
@@ -16,7 +18,7 @@ use gpui_kit::{
 };
 
 use crate::{
-    api::{AfterDone, Backend, Batch, Call, Kind, Torrent},
+    api::{AfterDone, Backend, Batch, Call, Kind, StartupStep, Torrent},
     i18n::{L, Lf},
     keys,
     model::{AppModel, Gate, SettingsSection, ToastAction, ToastTone},
@@ -322,10 +324,56 @@ pub(crate) fn batch<V: 'static>(
     let model = model.clone();
     let call = make(&model.read(cx).backend());
     cx.spawn(async move |_: WeakEntity<V>, cx: &mut AsyncApp| {
-        let result = call.await;
+        let result = answered(call, &model.downgrade(), cx).await;
         model.update(cx, |m, cx| report_batch(m, what, result, ok, cx));
     })
     .detach();
+}
+
+/// How long a command on several torrents is waited for without a word.
+const PATIENCE: Duration = Duration::from_secs(2);
+
+/// What a command came to. While the engine is busy with something else its rows say what waits
+/// (`Torrent::asked`); for several, one note says that they are taken, and what comes before them
+/// (issue #50).
+async fn answered(
+    call: Call<Batch>,
+    model: &WeakEntity<AppModel>,
+    cx: &mut AsyncApp,
+) -> anyhow::Result<Batch> {
+    let patience = cx.background_executor().timer(PATIENCE);
+    match select(call, patience).await {
+        Either::Left((result, _)) => result,
+        Either::Right((_, call)) => {
+            let _ = model.update(cx, |m, cx| {
+                if let Some(text) = taken_text(m) {
+                    m.toast(text, ToastTone::Info, None, None, cx);
+                }
+            });
+            call.await
+        }
+    }
+}
+
+/// How many torrents wait for what was asked of them; None for one, whose row says it.
+fn taken_text(m: &AppModel) -> Option<String> {
+    let snap = m.snap.as_deref()?;
+    let n = snap.torrents.iter().filter(|t| t.asked.is_some()).count();
+    if n < 2 {
+        return None;
+    }
+    let loads = snap.startup.as_ref().is_some_and(|s| s.step != StartupStep::Checking);
+    Some(if loads {
+        Lf!(
+            "Accepted, torrents in line: {n}. The list is still loading, they go in between",
+            "Принято, раздач на очереди: {n}. Список ещё открывается, они пойдут вперемежку с ним",
+        )
+    } else {
+        Lf!(
+            "Accepted, torrents in line: {n}. They start once BoltTorrent is free",
+            "Принято, раздач на очереди: {n}. Очередь дойдёт, когда программа освободится",
+        )
+    })
 }
 
 /// `batch` from inside the model (a question's answer, the palette): the model is the one being
@@ -339,7 +387,7 @@ pub(crate) fn batch_in(
 ) {
     let call = make(&m.backend());
     cx.spawn(async move |this: WeakEntity<AppModel>, cx: &mut AsyncApp| {
-        let result = call.await;
+        let result = answered(call, &this, cx).await;
         let _ = this.update(cx, |m, cx| report_batch(m, what, result, ok, cx));
     })
     .detach();

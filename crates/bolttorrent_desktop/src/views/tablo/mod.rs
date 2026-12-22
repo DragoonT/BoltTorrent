@@ -74,9 +74,15 @@ pub fn state_solid(state: StateName) -> bool {
 /// (`scan-search`) works, and it is not the clock of one queued to download.
 pub const CHECK_WAITS_SVG: &str = "text-search";
 
+/// What was asked of it waits for its turn (issue #50), in both looks.
+pub const ASKED_SVG: &str = "hourglass";
+
 /// The icon of a torrent in the list and whether it is the solid one: its state's, but
 /// [`CHECK_WAITS_SVG`] while it waits its turn for a check (it stands, as Classic draws it).
 pub fn torrent_svg(t: &Torrent) -> (&'static str, bool) {
+    if t.asked.is_some() {
+        return (ASKED_SVG, false);
+    }
     if t.check_waits() {
         return (CHECK_WAITS_SVG, false);
     }
